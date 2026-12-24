@@ -11,6 +11,7 @@ import { rectContains, type CityLayout, type GroundPatch } from '../../world/lay
 import { nearestOnLine, OutlineIndex } from '../../world/outline';
 import type { StaticWorld } from '../../world/staticWorld';
 import { riseAt } from '../../world/terrain';
+import type { Kerb } from '../../world/streets';
 import { Curve, KerbLine, type P } from './shapes';
 
 /** The squares (m) a NearIndex sorts its curves' pieces into. */
@@ -75,7 +76,7 @@ export class NearIndex {
 /** A kerb of no block, as it is paved. */
 export interface OuterKerb {
   line: KerbLine;
-  kind: 'ring' | 'quay';
+  kind: Kerb['kind'];
 }
 
 const outer = new WeakMap<CityLayout, { kerbs: OuterKerb[]; index: NearIndex }>();

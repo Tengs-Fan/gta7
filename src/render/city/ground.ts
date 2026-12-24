@@ -263,7 +263,8 @@ export function buildGround(view: CityView): void {
   }
 
   // The kerbs of no block (the ring road's outer one, those along the bays and docks) and their pavements.
-  outerKerbs(layout).kerbs.forEach(({ line }, k) => {
+  outerKerbs(layout).kerbs.forEach(({ line, kind }, k) => {
+    if (kind === 'bank') return;
     paveKerb(walk, line, y, false, layout.blocks.length + k);
     for (let i = 0; i + 1 < line.s.length; i++) kerbFace(curbs, line.at(line.s[i]!), line.at(line.s[i + 1]!), line.s[i]!, line.s[i + 1]!, y);
   });

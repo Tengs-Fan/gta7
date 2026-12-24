@@ -4,14 +4,13 @@
 //   npx tsx scripts/react/arrival.ts [--plan bend|grid] [--stars 2] [--n 40] [--where]
 
 import { StaticWorld } from '../../src/world/staticWorld';
-import { streetPlan } from '../../src/world/streetPlan';
-import { GRID_PLAN } from '../../src/world/streets';
+import { planByName } from '../../src/world/plans';
 import { Sim } from '../../src/sim/sim';
 import type { Vehicle } from '../../src/sim/entities';
 import { input, teleport } from '../../tests/unit/helpers';
 import { arg, DT, f1, mean, nums } from './common';
 
-const plan = arg('plan', 'bend') === 'bend' ? streetPlan() : GRID_PLAN;
+const plan = planByName(arg('plan', 'bend'));
 const n = Number(arg('n', '40'));
 const where = process.argv.includes('--where');
 const LONGEST = 60;
