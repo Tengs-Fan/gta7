@@ -377,8 +377,8 @@ export class Place<K extends RoomKind = PlaceKind> {
   }
 }
 
-/** The width (m) of a gun shop's room along its front on a plan that bends. */
-const GUNS_RUN = 5.6;
+/** The width (m) of a gun shop's front with the door, and of the room behind it, on a plan that bends (the width at which frontageSplit puts the front, its door where that room has it). */
+const GUNS_RUN = 6.5;
 
 /**
  * A spec's front in a city on a plan that bends: at the same place (its poi's building, or its cell's), on the same side

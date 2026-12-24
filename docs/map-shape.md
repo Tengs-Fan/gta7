@@ -43,7 +43,7 @@ This page is the contract for changing that. It replaces "The road network stays
 - `decks` with a frame: wherever a street is not wholly on land a bridge carries it, in straight pieces along its bends.
 
 A lane that bends has its points in `Lane.pts`; `laneX`, `laneZ`, `laneDX`, `laneDZ`, `laneHeading`, `laneAlong` and `laneRight` (`src/world/roads.ts`) read a straight one and a bent one alike.
-The shops with rooms find their fronts by block on a bent plan. A gun shop's room is the first 5.6 m of its wall, the bank's the last 27.6 m: `Place.spec.run` says so, and the fronts drawn there have to keep to it.
+The shops with rooms find their fronts by block on a bent plan. A gun shop's room is the first 6.5 m of its wall, the bank's the last 27.6 m: `Place.spec.run` says so, and the fronts drawn there have to keep to it.
 
 `tests/support/bentPlan.ts` is a plan to try all this with, and `tests/unit/bent_city.test.ts` says what must hold of any plan. The dev build (`npm run dev`) stands on it with `?plan=bent`, and on the old straight grid with `?plan=grid`.
 
