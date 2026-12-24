@@ -399,7 +399,7 @@ describe('High: gear that follows the vehicle', () => {
 
 describe('wheel rims', () => {
   it('each vehicle wears its kind of rim, no more triangles than the alloy it replaces', () => {
-    const want: Partial<Record<VehicleKind, string>> = { sedan: 'alloy', compact: 'alloy', sports: 'twin', muscle: 'mag', taxi: 'hubcap', police: 'hubcap', pickup: 'steel', van: 'steel', bus: 'steel', swat: 'steel', ambulance: 'steel', firetruck: 'steel', tractor: 'tractor' };
+    const want: Partial<Record<VehicleKind, string>> = { sedan: 'alloy', compact: 'alloy', sports: 'twin', muscle: 'mag', taxi: 'hubcap', police: 'hubcap', pickup: 'steel', van: 'steel', bus: 'steel', swat: 'steel', ambulance: 'steel', firetruck: 'steel', tractor: 'tractor', streetcar: 'steel', streetcarmid: 'steel', streetcarrear: 'steel' };
     for (const kind of KINDS) {
       expect(rimKindOf(kind), kind).toBe(want[kind]);
       expect(tris(rimGeometry(0.4, kind)), kind).toBeLessThanOrEqual(tris(alloyGeometry(0.4, kind)));

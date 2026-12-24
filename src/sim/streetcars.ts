@@ -168,20 +168,12 @@ export class Train {
   /** Off the rails: each rear section's joint follows the one before it, and its wheels roll where it points. */
   private trail(dt: number, sim: Sim): void {
     for (let i = 1; i < 3; i++) {
-      const [before, v] = [this.cars[i - 1]!, this.cars[i]!];
-      const back = i === 1 ? TO_JOINT : MIDDLE / 2;
-      const [jx, jz] = [before.pos.x - Math.sin(before.heading) * back, before.pos.z - Math.cos(before.heading) * back];
-      // (From the joint to its middle, and to the wheels it rolls on.)
-      const [mid, roll] = i === 1 ? [MIDDLE / 2, MIDDLE] : [TO_JOINT, TO_JOINT + TRUCK];
-      const wx = v.pos.x - Math.sin(v.heading) * (roll - mid);
-      const wz = v.pos.z - Math.cos(v.heading) * (roll - mid);
-      let h = Math.atan2(jx - wx, jz - wz);
-      h = before.heading + clamp(wrapAngle(h - before.heading), -JOINT_MOST, JOINT_MOST);
-      const [x, z] = [jx - Math.sin(h) * mid, jz - Math.cos(h) * mid];
-      v.angVel = clamp(wrapAngle(h - v.heading) / dt, -3, 3);
+      const v = this.cars[i]!;
+      const { x, z, heading } = trailing(this.cars[i - 1]!, v, i as 1 | 2);
+      v.angVel = clamp(wrapAngle(heading - v.heading) / dt, -3, 3);
       v.vel.x = clamp((x - v.pos.x) / dt, -30, 30);
       v.vel.z = clamp((z - v.pos.z) / dt, -30, 30);
-      v.heading = wrapAngle(h);
+      v.heading = heading;
       v.pos.x = x;
       v.pos.z = z;
       v.pos.y = sim.world.groundHeight(x, z);
@@ -209,6 +201,23 @@ export class Train {
       before.vel.z -= (ez / e) * against;
     }
   }
+}
+
+interface Pose {
+  readonly pos: { readonly x: number; readonly z: number };
+  readonly heading: number;
+}
+
+/** Where a rear section `v` (the `i`th from the front) comes to behind the one `before` it: its joint on that one's end, and its wheels rolling where it points. */
+export function trailing(before: Pose, v: Pose, i: 1 | 2): { x: number; z: number; heading: number } {
+  const back = i === 1 ? TO_JOINT : MIDDLE / 2;
+  const [jx, jz] = [before.pos.x - Math.sin(before.heading) * back, before.pos.z - Math.cos(before.heading) * back];
+  // (From the joint to its middle, and to the wheels it rolls on.)
+  const [mid, roll] = i === 1 ? [MIDDLE / 2, MIDDLE] : [TO_JOINT, TO_JOINT + TRUCK];
+  const wx = v.pos.x - Math.sin(v.heading) * (roll - mid);
+  const wz = v.pos.z - Math.cos(v.heading) * (roll - mid);
+  const h = before.heading + clamp(wrapAngle(Math.atan2(jx - wx, jz - wz) - before.heading), -JOINT_MOST, JOINT_MOST);
+  return { x: jx - Math.sin(h) * mid, z: jz - Math.cos(h) * mid, heading: wrapAngle(h) };
 }
 
 /** How fast it may go by the metres along a track: the bend its nose is in or comes to, and the one its tail is still in. */

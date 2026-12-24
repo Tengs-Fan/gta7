@@ -570,7 +570,7 @@ function modelProfile(kind: VehicleKind, m: CarModel): Profile {
   const top = m.beltY - BEVEL;
   const body: Pt[] = [[-half, m.bottom], [half, m.bottom], [half, top], [-half, top]];
   const base = baseProfile(kind);
-  return { body, cabin: m.cabin.map((p) => [p[0], p[1]] as Pt), cabinInset: s.width / 2 - m.cabinHalf, wheelR: m.wheelR, rearR: m.rearR, wheelFront: AXLE, wheelRear: -AXLE, lightY: base.lightY, panes: [], ports: [], rearSeats: base.rearSeats, drop: 0 };
+  return { body, cabin: m.cabin.map((p) => [p[0], p[1]] as Pt), cabinInset: Math.max(0, s.width / 2 - m.cabinHalf), wheelR: m.wheelR, rearR: m.rearR, wheelFront: AXLE, wheelRear: -AXLE, lightY: base.lightY, panes: [], ports: [], rearSeats: base.rearSeats, drop: 0 };
 }
 
 function fitProfile(kind: VehicleKind, p: Profile): Profile {

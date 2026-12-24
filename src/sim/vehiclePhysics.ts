@@ -9,7 +9,7 @@ import type { StaticWorld } from '../world/staticWorld';
 import { bikeTouchdown, stepBike } from './bikePhysics';
 import { stepBoat } from './boatPhysics';
 import type { Vehicle } from './entities';
-import type { VehicleSpec } from './specs';
+import { STREETCAR_DOORS, streetcarFront, type VehicleSpec } from './specs';
 
 export const VEHICLE_GRAVITY = 17;
 /**
@@ -822,11 +822,13 @@ export function collideVehicles(vehicles: Vehicle[], host: VehiclePhysicsHost): 
     const ra = radius[i]!;
     for (let j = i + 1; j < n; j++) {
       const b = vehicles[j]!;
-      if (b.removed || (a.train && a.train === b.train)) continue;
+      if (b.removed) continue;
       const rb = radius[j]!;
       const dx = a.pos.x - b.pos.x;
       const dz = a.pos.z - b.pos.z;
       if (dx * dx + dz * dz > (ra + rb) * (ra + rb)) continue;
+      // (On a client a streetcar's sections have no Train: by their numbers.)
+      if (STREETCAR_DOORS[a.kind] !== undefined && streetcarFront(a) === streetcarFront(b)) continue;
       // Vertical separation (airborne car flying over another).
       if (a.pos.y > b.pos.y + b.spec.height - 0.2 || b.pos.y > a.pos.y + a.spec.height - 0.2) continue;
       vehicleObb(a, obbA);

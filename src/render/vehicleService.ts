@@ -1165,8 +1165,8 @@ export function ownGear(kind: VehicleKind): GearPiece[] | null {
   if (kind === 'streetcar' || kind === 'streetcarrear') {
     // The number and destination behind the glass at the top of its end, and in the window by the door.
     const way = kind === 'streetcar' ? 1 : -1;
-    out.push({ shape: 'box', size: [1.76, 0.193, 0.004], at: [0, 2.68, way * 2.93], turn: way > 0 ? [-0.2, 0, 0] : [0.2, Math.PI, 0], role: 'sign' });
-    out.push({ shape: 'box', size: [1.1, 0.12, 0.004], at: [-(hw - 0.09), 2.4, way * -0.56], turn: [0, -Math.PI / 2, 0], role: 'sign' });
+    out.push({ shape: 'box', size: [1.76, 0.193, 0.0003], at: [0, 2.68, way * 2.93], turn: way > 0 ? [-0.2, 0, 0] : [0.2, Math.PI, 0], role: 'sign' });
+    out.push({ shape: 'box', size: [1.1, 0.12, 0.0003], at: [-(hw - 0.09), 2.4, way * -0.56], turn: [0, -Math.PI / 2, 0], role: 'sign' });
     for (const side of [-1, 1]) out.push({ shape: 'box', size: [0.1, 0.012, 5.4], at: [side * 0.62, 2.712, way * -0.95], role: 'cabinLight' });
     return out;
   }
