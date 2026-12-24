@@ -97,9 +97,12 @@ export interface CourtSolid {
 }
 
 /** What of a court stops bodies. */
-export function courtSolids({ use, frame, w, d }: Court): CourtSolid[] {
+export function courtSolids(c: Court): CourtSolid[] {
+  const { use, frame, w, d } = c;
   const box = (x0: number, z0: number, x1: number, z1: number, high: number, tag: CourtSolid['tag'] = 'rock'): CourtSolid => ({ rect: planRect(frame, { minX: x0, minZ: z0, maxX: x1, maxZ: z1 }), y1: CURB_H + high, tag });
   const t = 0.06;
+  const l = courtLamp(c);
+  const post = box(l.x - t, l.z - t, l.x + t, l.z + t, 3.5);
   switch (use) {
     case 'ball': {
       const g = -w / 2 + 0.6 + BALL.gate;
@@ -110,9 +113,19 @@ export function courtSolids({ use, frame, w, d }: Court): CourtSolid[] {
       ];
     }
     case 'garages': return [box(-w / 2, -d / 2, w / 2, d / 2, UNIT.high, 'building')];
-    case 'lines': return [-1, 1].map((k) => box(k * (w / 2 - 0.1) - 0.07, -0.07, k * (w / 2 - 0.1) + 0.07, 0.07, LINES.high));
-    case 'plots': return plotRects(w).map((r) => box(r.minX, r.minZ, r.maxX, r.maxZ, PLOTS.high));
-    case 'bins': return [box(-w / 2, -d / 2, -w / 2 + BINS.pen, -d / 2 + 0.2, BINS.high + 0.25), box(-w / 2 + 0.25, -d / 2 + 0.3, -w / 2 + BINS.pen - 0.25, -d / 2 + BINS.deep, BINS.high), box(w / 2 - 1.5, -d / 2 + 0.2, w / 2 - 0.2, -d / 2 + 1.3, 1)];
+    case 'lines': return [post, ...[-1, 1].map((k) => box(k * (w / 2 - 0.1) - 0.07, -0.07, k * (w / 2 - 0.1) + 0.07, 0.07, LINES.high))];
+    case 'plots': return [post, ...plotRects(w).map((r) => box(r.minX, r.minZ, r.maxX, r.maxZ, PLOTS.high))];
+    case 'bins': return [post, box(-w / 2, -d / 2, -w / 2 + BINS.pen, -d / 2 + 0.2, BINS.high + 0.25), box(-w / 2 + 0.25, -d / 2 + 0.3, -w / 2 + BINS.pen - 0.25, -d / 2 + BINS.deep, BINS.high), box(w / 2 - 1.5, -d / 2 + 0.2, w / 2 - 0.2, -d / 2 + 1.3, 1)];
+  }
+}
+
+/** Each court's lamp: on the ball court's fence, over the garages' doors, and on a post of its own behind the lines, the plots and by the bins. Where its post stands in the court's plan and from what height (m); it hangs out towards +z. */
+export function courtLamp({ use, w, d }: Court): { x: number; z: number; foot: number } {
+  switch (use) {
+    case 'ball': return { x: 0, z: -d / 2, foot: 0 };
+    case 'garages': return { x: 0, z: d / 2 - 0.05, foot: UNIT.high };
+    case 'bins': return { x: -w / 2 + BINS.pen + 0.2, z: -d / 2 + 0.1, foot: 0 };
+    default: return { x: 0, z: -d / 2 + 0.05, foot: 0 };
   }
 }
 

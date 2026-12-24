@@ -41,7 +41,7 @@ describe('shop windows', () => {
   it('show no picture of a room where the room itself stands behind the glass', () => {
     const got = vi.spyOn(assets, 'texture').mockReturnValue(new THREE.Texture());
     const compile = (mirror?: object): string => {
-      const mat = shopGlassMaterial({ parallax: { value: 1 }, skyline: { value: 1 } }, {} as never, mirror as never);
+      const mat = shopGlassMaterial({ parallax: { value: 1 }, skyline: { value: 1 }, blotch: { value: 3 } }, {} as never, mirror as never);
       const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
       mat.onBeforeCompile(shader as never, null as never);
       return shader.fragmentShader;

@@ -413,6 +413,7 @@ export class GameRenderer {
     this.city = new CityView(world, chunk, this.software);
     this.cameraCtl.overhangs = this.city.overhangs;
     this.props = new PropsView(world, chunk, this.city.planters);
+    this.city.wind = this.props.windUniforms;
     this.streetLighting = new StreetLighting(world);
     this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
     this.sites = new SiteView(world);

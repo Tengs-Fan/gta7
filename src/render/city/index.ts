@@ -14,6 +14,7 @@ import type { PlaceViews } from './placeView';
 import { LOD_REACH, thinned, type LodBatch, type LodMesh } from './kitLod';
 import type { BuildingUniforms } from './facadeShader';
 import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
+import type { WindUniforms } from '../props';
 import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
 import { ironDepth, ironMaterial } from './ironwork';
@@ -48,7 +49,7 @@ export class CityView {
   readonly storefronts = new Map<string, ShopFrontage>();
   readonly nightU: NightUniforms = { night: { value: 0 }, occupancy: { value: 0 }, hour: { value: 12 }, time: { value: 0 }, rain: { value: 0 } };
   /** Tier switches of the building shading (uniforms: no program changes). */
-  readonly buildingU: BuildingUniforms = { parallax: { value: 1 }, skyline: { value: 1 } };
+  readonly buildingU: BuildingUniforms = { parallax: { value: 1 }, skyline: { value: 1 }, blotch: { value: 3 } };
   readonly visibility = new StaticVisibility();
   /** The materials of detail drawn on the High tier only (the set pieces': the stadium's gates, the bridges' piers); setQuality shows them. */
   readonly highDetail: THREE.Material[] = [];
@@ -160,11 +161,18 @@ export class CityView {
   }
 
   /** The buildings' trim: far off without its thinnest faces, and in cells of half the side, for it has more triangles than all else. */
-  addTrim(geo: THREE.BufferGeometry, mat: THREE.Material, name: string): void {
-    if (this.software) return this.add(geo, mat, { shadow: true, name });
-    this.addLodMeshes(thinned(geo, mat, this.chunkSize / 2), name, true);
+  addTrim(geo: THREE.BufferGeometry, mat: THREE.Material, name: string): THREE.Mesh[] {
+    if (this.software) {
+      this.add(geo, mat, { shadow: true, name });
+      return [];
+    }
+    const meshes = this.addLodMeshes(thinned(geo, mat, this.chunkSize / 2), name, true);
     geo.dispose();
+    return meshes;
   }
+
+  /** The wind that moves the foliage (PropsView's, once that stands), for the washing. */
+  wind: WindUniforms = { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2(1, 0) } };
 
   private addLodMeshes(meshes: LodMesh[], name: string, shadow: boolean): THREE.Mesh[] {
     for (const m of meshes) {
