@@ -8,6 +8,7 @@ import { makeContact } from '../../src/core/collision';
 import { laneAlong, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { streetPlan } from '../../src/world/streetPlan';
+import { bedGeometry, railGeometry } from '../../src/render/city/streetcar';
 import { streetcarLine, trackAt, WIRE_Y } from '../../src/world/streetcar';
 
 describe("the streetcar's street", () => {
@@ -96,6 +97,18 @@ describe("the streetcar's street", () => {
         }
       }
     });
+  });
+
+  it('lays its bed and rails face up', () => {
+    const line = streetcarLine(roads)!;
+    for (const g of [bedGeometry(line, 2), railGeometry(line)]) {
+      const [at, idx] = [g.getAttribute('position'), g.getIndex()!];
+      for (let i = 0; i < idx.count; i += 3) {
+        const [a, b, c] = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
+        const up = (at.getZ(b) - at.getZ(a)) * (at.getX(c) - at.getX(a)) - (at.getX(b) - at.getX(a)) * (at.getZ(c) - at.getZ(a));
+        if (up <= 0) throw new Error(`triangle ${i / 3} looks down`);
+      }
+    }
   });
 
   it('hangs a contact wire 5.6 m over each track, held at least every 50 m', () => {

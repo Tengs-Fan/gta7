@@ -30,7 +30,7 @@ function strip(out: { pos: number[]; rail: number[]; idx: number[] }, t: Streetc
       out.pos.push(x - dz * c, y, z + dx * c);
       out.rail.push(c - mid, t.cum[k]!);
     }
-    if (k) out.idx.push(base + 2 * k - 2, base + 2 * k, base + 2 * k - 1, base + 2 * k - 1, base + 2 * k, base + 2 * k + 1);
+    if (k) out.idx.push(base + 2 * k - 2, base + 2 * k - 1, base + 2 * k, base + 2 * k - 1, base + 2 * k + 1, base + 2 * k);
   }
 }
 
@@ -106,6 +106,25 @@ function patched(mat: THREE.MeshStandardMaterial, key: string, map: string, more
   return mat;
 }
 
+type Line = NonNullable<ReturnType<typeof streetcarLine>>;
+
+/** Both tracks' beds, `tile` m a repeat of the concrete. */
+export function bedGeometry(line: Line, tile: number): THREE.BufferGeometry {
+  return stripGeometry(tile, (out) => line.forEach((t, k) => strip(out, t, BED.left, BED.right, BED_Y + k * 0.001, 0)));
+}
+
+/** The four rails; aRail runs outwards from the middle of its track on all of them. */
+export function railGeometry(line: Line): THREE.BufferGeometry {
+  return stripGeometry(1, (out) => {
+    for (const t of line) for (const side of [-1, 1]) {
+      const mid = (side * GAUGE) / 2;
+      const from = out.pos.length / 3;
+      strip(out, t, mid - RAIL_HALF, mid + RAIL_HALF, RAIL_Y, mid);
+      if (side < 0) for (let i = from; i < out.pos.length / 3; i++) out.rail[2 * i]! *= -1;
+    }
+  });
+}
+
 /** The bed and the rails in it. */
 export function buildRails(view: CityView): void {
   const line = streetcarLine(view.world.roads);
@@ -115,7 +134,7 @@ export function buildRails(view: CityView): void {
   bed.polygonOffsetFactor = -0.5;
   bed.polygonOffsetUnits = -0.5;
   bed.name = 'rail-bed';
-  view.add(stripGeometry(view.ground.tile('kerb'), (out) => line.forEach((t, k) => strip(out, t, BED.left, BED.right, BED_Y + k * 0.001, 0))), bed, { name: 'rail-bed' });
+  view.add(bedGeometry(line, view.ground.tile('kerb')), bed, { name: 'rail-bed' });
   const steel = patched(
     view.wet.patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
     'rails', RAIL_GLSL,
@@ -125,15 +144,7 @@ export function buildRails(view: CityView): void {
       .replace('reflectedLight.directSpecular += wetSum * wetGain;', 'reflectedLight.directSpecular += wetSum * wetGain * ( 1.0 + 3.0 * railSteel );'),
   );
   steel.name = 'rails';
-  view.add(stripGeometry(1, (out) => {
-    for (const t of line) for (const side of [-1, 1]) {
-      const mid = (side * GAUGE) / 2;
-      const from = out.pos.length / 3;
-      strip(out, t, mid - RAIL_HALF, mid + RAIL_HALF, RAIL_Y, mid);
-      // Outwards from the track's middle on both.
-      if (side < 0) for (let i = from; i < out.pos.length / 3; i++) out.rail[2 * i]! *= -1;
-    }
-  }), steel, { name: 'rails' });
+  view.add(railGeometry(line), steel, { name: 'rails' });
 }
 
 /** The contact wire's half thickness and the span wires' (m), as drawn from near by. */
