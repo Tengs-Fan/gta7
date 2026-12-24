@@ -510,7 +510,7 @@ It is 27.3 by 23.2 m and 6 m high, its floor 0.36 m over the pavement: the hall,
 
 ## The Lakefront's landmarks
 
-Six buildings of their own stand on the Lakefront (`?plan=lake` in a dev build): the Halcyon Tower (330 m, twice as high as the next), the City Hall with its square, pool and arches, the Azura Dome over the bowl, the flatiron at Heron Corner, the Market Hall and Wrenfield Castle on Hillcrest Green.
+Six buildings of their own stand on the Lakefront (`?plan=lake` in a dev build): the Halcyon Tower (330 m, twice as high as the next), the City Hall with its square, pool and arches, the Halcyon Dome over the bowl, with a forecourt towards the water, the flatiron at Heron Corner, the Market Hall and Wrenfield Castle on Hillcrest Green.
 The plan names the block and the street each fronts (`StreetPlan.sights`); `src/world/sights.ts` has the ground each needs, its solids and its square's trees, lamps and raised beds.
 `buildRows` places them before the houses; the City Hall and the Market Hall have their blocks to themselves.
 The dome stands in the bowl's own box and has its own solids instead of the bowl's.

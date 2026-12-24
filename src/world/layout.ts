@@ -1399,19 +1399,15 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     taken.push(bowl);
   }
   for (const { id, front } of sights) {
-    if (id === 'dome') {
-      layout.sights.push(sightOn(id, bowl!, front));
-      continue;
-    }
     const { wide, deep, alone, corner, spots, trees, lamps } = SIGHTS[id];
     // Along the street it fronts, or, on a block that street runs aslant past, in the middle of the block's lot.
     const along = front === 'N' || front === 'S' ? [wide, deep] : [deep, wide];
     const { lot } = block;
-    const stand = (corner ? cornerStand(sides, wide, deep) : standOn(block.outline, sides, front, wide, deep, taken))
+    const stand = id === 'dome' ? bowl : (corner ? cornerStand(sides, wide, deep) : standOn(block.outline, sides, front, wide, deep, taken))
       ?? (alone && rectW(lot) >= along[0]! && rectD(lot) >= along[1]! ? planRect(block.frame, mkRect(rectCX(lot) - along[0]! / 2, rectCZ(lot) - along[1]! / 2, rectCX(lot) + along[0]! / 2, rectCZ(lot) + along[1]! / 2)) : null);
     if (!stand) throw new Error(`No room for ${id}`);
-    taken.push(stand);
-    if (!corner) layout.ground.push({ frame: stand.frame, rect: mkRect(stand.minX, stand.minZ, stand.maxX, stand.maxZ), kind: 'plaza' });
+    if (stand !== bowl) taken.push(stand);
+    if (!corner && stand !== bowl) layout.ground.push({ frame: stand.frame, rect: mkRect(stand.minX, stand.minZ, stand.maxX, stand.maxZ), kind: 'plaza' });
     const sight = sightOn(id, stand, front);
     layout.sights.push(sight);
     const before = marks(layout);
@@ -1419,6 +1415,13 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     for (const [x, z] of lamps) addProp(layout, 'lamp', x, z, x < 0 ? Math.PI / 2 : -Math.PI / 2, 1);
     for (const [x, z] of spots) layout.openSpots.push({ x, z, district: block.district });
     settle(layout, sight.frame, before);
+  }
+  const dome = layout.sights.find((s) => s.ground === bowl);
+  if (dome && bowl) {
+    // Towards the water both the dome and the tower beside it stand free: a forecourt along the whole block, no houses.
+    const tower = layout.sights.find((s) => s.id === 'tower');
+    const foot = tower ? localZ(bowl.frame, tower.frame.x, tower.frame.z) + SIGHTS.tower.deep / 2 : bowl.maxZ;
+    taken.push(planRect(bowl.frame, mkRect(bowl.minX, bowl.maxZ, bowl.maxX + 60, bowl.maxZ + 60)), planRect(bowl.frame, mkRect(bowl.minX - 90, foot, bowl.minX, bowl.maxZ + 60)));
   }
   for (const s of [...SPECIALS, ...SITES]) {
     if (!inBlock(block, s)) continue;

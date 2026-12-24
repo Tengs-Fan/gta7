@@ -55,8 +55,11 @@ export const SIGHTS: Readonly<Record<SightId, { name: string; wide: number; deep
     lamps: [[-30.8, 30.7], [-30.8, 18], [30.4, 36], [30.4, 26], [-15.5, 54.8], [-24.5, 63]],
     beds: [{ x0: -13, x1: 5, z: 50.5, deep: 2.4 }, { x0: -13, x1: -4.5, z: 57.5, deep: 2.4 }, { x0: -33, x1: -27, z: 50.5, deep: 2.4 }, { x0: -33, x1: -27, z: 57.5, deep: 2.4 }, { x0: -33, x1: -27, z: 66, deep: 2.4 }],
   },
-  // On the ground the generator gives the bowl.
-  dome: { name: 'Azura Dome', wide: 107.4, deep: 74, alone: false, open: 14, spots: [], trees: [], lamps: [], beds: [] },
+  // On the ground the generator gives the bowl; its trees and beds on the forecourt towards the water, none before its porch, the tower or the bus stop.
+  dome: { name: 'Halcyon Dome', wide: 107.4, deep: 74, alone: false, open: 17, spots: [[0, 45]],
+    trees: [-48, -38, -28, -18, 18, 28, 38, 48].flatMap((x): Spot[] => [[x, 40], [x + (x < 0 ? 5 : -5), 46.5]]).filter(([x]) => Math.abs(x) >= 18),
+    lamps: [[-43, 44.5], [-23, 44.5], [23, 44.5], [43, 44.5], [-68, 44], [-100, 40]],
+    beds: [{ x0: -47, x1: -18, z: 41.6, deep: 1.7 }, { x0: 18, x1: 47, z: 41.6, deep: 1.7 }] },
   flatiron: { name: 'Heron Corner', wide: 32, deep: 60, alone: false, corner: true, open: 0, spots: [], trees: [[-13, -26], [13, -26]], lamps: [[0, -25]], beds: [{ x0: -9, x1: -1.5, z: -14, deep: 2.2 }, { x0: 1.5, x1: 9, z: -14, deep: 2.2 }] },
   market: { name: 'Market Hall', wide: 34, deep: 68, alone: true, open: 9, spots: [], trees: [[-24, -28], [-24, -17], [-24, -6], [-24, 5], [-24, 16], [-24, 27]], lamps: [[-20.5, -11.5], [-20.5, 10.5]], beds: [] },
   castle: { name: 'Wrenfield Castle', wide: 45, deep: 31, alone: true, open: 15, spots: [], trees: [], lamps: [], beds: [] },

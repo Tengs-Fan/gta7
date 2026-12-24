@@ -90,6 +90,7 @@ uniform float uTower;
 uniform vec3 uWash;
 uniform vec3 uLamps;
 uniform float uOpen;
+uniform float uGroup;
 #ifdef SIGHT_MASONRY
 uniform sampler2D uBrick;
 uniform sampler2D uBrickRelief;
@@ -163,8 +164,13 @@ if ( layer <= 1 ) {
   }
 } else if ( layer == 2 ) {
   vec2 cell = floor( vSurf );
+  // Lit by the room, as many windows wide on every floor as uGroup says and a few more or less, one here and there not as its neighbours.
+  float wide = uGroup * ( 0.7 + 0.6 * nightHash( vec2( cell.y, 3.0 ) ) );
+  vec2 room = vec2( floor( ( cell.x + 40.0 * nightHash( vec2( cell.y, 17.0 ) ) ) / wide ), cell.y );
   float h = nightHash( cell + 11.0 );
-  float k = nightHash( cell * 1.7 + 5.0 );
+  float k = nightHash( room * 1.7 + 5.0 );
+  float dark = nightHash( room + 23.0 );
+  dark = mix( dark, h, step( 0.93, nightHash( cell * 2.3 + 1.0 ) ) );
   // Too far to tell one window from the next, all of them are their mean.
   float blur = smoothstep( 0.35, 1.1, max( fwidth( vSurf.x ), fwidth( vSurf.y ) ) );
   float blind = mix( step( 0.7, h ), 0.3, blur );
@@ -178,8 +184,8 @@ if ( layer <= 1 ) {
 #endif
   // One great room behind all its windows is lit evenly.
   k = mix( k, 0.55, step( 0.9, share ) );
-  float lit = mix( step( 1.0 - share, h ) * ( 0.28 + 0.5 * k ), share * 0.5, blur );
-  vec3 warm = mix( vec3( 1.0, 0.63, 0.32 ), vec3( 0.8, 0.88, 1.0 ), mix( step( 0.86, k ), 0.14, blur ) );
+  float lit = mix( step( 1.0 - share, dark ) * ( 0.28 + 0.5 * k ), share * 0.5, blur );
+  vec3 warm = mix( vec3( 1.0, 0.68, 0.38 ), vec3( 1.0, 0.86, 0.66 ), mix( k, 0.5, blur ) );
   // The room behind: brighter to its ceiling, a dark floor.
   float up = fract( vSurf.y );
   lit *= mix( 0.35 + 0.8 * smoothstep( 0.1, 0.85, up ), 0.8, blur );
@@ -215,7 +221,7 @@ if ( layer <= 1 ) {
 } else if ( layer == 6 ) {
   tone = vec3( 0.5 );
   sightRough = 0.3;
-  sightGlow = towerLight( vOwn.y ) * 2.6 * uNight;
+  sightGlow = mix( uWash * 3.0, towerLight( vOwn.y ) * 2.6, uTower ) * uNight;
 } else if ( layer == 7 ) {
   float beat = fract( uTime / 3.0 );
   float flash = 0.12 + smoothstep( 0.0, 0.08, beat ) * ( 1.0 - smoothstep( 0.45, 0.7, beat ) );
@@ -272,6 +278,8 @@ const MASONRY: ReadonlySet<SightId> = new Set<SightId>(['flatiron', 'market', 'c
 const LAMPS: Readonly<Record<SightId, readonly [number, number, number]>> = { tower: [0, 1e6, 1e6], hall: [7.6, 18, 9], dome: [18.4, 10, 5], flatiron: [4.9, 3, 3], market: [4, 5, 5], castle: [1, 8, 10] };
 /** The share of its windows lit by night; -1: as the city's. */
 const OPEN: Readonly<Record<SightId, number>> = { tower: 0.86, hall: -1, dome: 0.93, flatiron: -1, market: 0.96, castle: 0.5 };
+/** How many windows side by side have one room behind them. */
+const GROUP: Readonly<Record<SightId, number>> = { tower: 9, hall: 6, dome: 14, flatiron: 1, market: 60, castle: 2 };
 /** The colour of a landmark's own light on its walls (the tower's goes round). */
 const WASH = { warm: new THREE.Vector3(0.5, 0.4, 0.28), white: new THREE.Vector3(0.36, 0.42, 0.52) } as const;
 
@@ -282,7 +290,7 @@ export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUnifo
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uScan: { value: sharedAtlas('tex.concrete_wall_008.albedo', true) }, uNight: nu.night, uOccupancy: nu.occupancy, uTime: nu.time,
-      uTower: { value: id === 'tower' ? 1 : 0 }, uWash: { value: id === 'dome' ? WASH.white : WASH.warm }, uLamps: { value: new THREE.Vector3(...LAMPS[id]) }, uOpen: { value: OPEN[id] }, uStep: { value: of.scale.x }, uMid: { value: of.position },
+      uTower: { value: id === 'tower' ? 1 : 0 }, uWash: { value: id === 'dome' ? WASH.white : WASH.warm }, uLamps: { value: new THREE.Vector3(...LAMPS[id]) }, uOpen: { value: OPEN[id] }, uGroup: { value: GROUP[id] }, uStep: { value: of.scale.x }, uMid: { value: of.position },
     });
     if (masonry) {
       const scan = (name: string) => ({ value: sharedAtlas(`tex.${name}`, true) });
