@@ -169,7 +169,7 @@ export class StaticWorld {
     };
     for (const s of [...country.places.solids, ...country.lakeland.solids]) solid(s);
     for (const h of country.valley.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
-    for (const s of [...country.valley.solids, ...country.oddities.solids]) solid(s);
+    for (const s of [...country.valley.solids, ...country.oddities.solids, ...country.shoreThings.solids]) solid(s);
     // The signals on the drowned cells' corners (layout.ts drown), after every older collider.
     for (let i = this.layout.firstQuaySignal; i < this.layout.firstDockFence; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.

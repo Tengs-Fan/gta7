@@ -22,6 +22,8 @@ import { buildDriveIn } from './driveIn';
 import { FarmsView } from './farms';
 import { FieldsView } from './fields';
 import { buildCountryGround } from './ground';
+import { buildShoreThings } from './shoreThings';
+import type { LodBatch } from '../city/kitLod';
 import { buildHills, rockMaterial } from './hills';
 import { setLandTier, shoreStones, type LandMap } from './land';
 import { CountryLife } from './life';
@@ -139,6 +141,7 @@ export class CountryView {
     this.fields.crops.push(this.flowers as THREE.MeshStandardMaterial);
     // (The dock, the decks and the landing's boards are ground too, for the headlights.)
     this.valley.lit.push(lakeKit.finish(this));
+    buildShoreThings(this, wind);
     this.camp = new Campfire(this);
     this.meadow = new Meadow(this, this.landMap, wind);
     this.moving.add(this.meadow.group);
@@ -178,6 +181,11 @@ export class CountryView {
     cam.z = z;
     for (const f of this.animated) f(night, time, sim, cam);
     this.camp.update(hours, time, cam);
+  }
+
+  /** What is drawn whole near the camera and simpler beyond, hidden past the fog as the county's layers are. */
+  addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false): void {
+    for (const m of this.city.addLod(batch, mat, name, shadow, COUNTRY_CELL)) this.visibility.add(m);
   }
 
   /** A static layer of the county, cut into COUNTRY_CELL cells (unless `split` is false: a few pieces across it). */

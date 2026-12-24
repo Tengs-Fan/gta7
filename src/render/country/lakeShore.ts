@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { WATER_Y } from '../../world/constants';
-import type { CountyLakeland } from '../../world/country/lakeland';
+import type { CountyLakeland, Reed } from '../../world/country/lakeland';
 import { LodBatch } from '../city/kitLod';
 import { scaleRgb, type GeoBuilder, type RGB } from '../geo';
 import type { WindUniforms } from '../props';
@@ -48,8 +48,30 @@ export function tube(g: GeoBuilder, a: V, b: V, ra: number, rb: number, n: numbe
 export function reedBatch(view: CountryView, land: CountyLakeland): LodBatch {
   const batch = new LodBatch();
   const rng = new Rng(8113);
+  const { near } = batch;
+  reedClumps(batch, land.reeds, rng);
+  // Sedge: low tufts between the mud and the grass.
+  const shore = shoreMap(view);
+  for (let k = 0; k < 5200; k++) {
+    const [i, j] = [rng.int(0, shore.w - 1), rng.int(0, shore.h - 1)];
+    const off = (shore.data[j * shore.w + i]! / 255) * SHORE_REACH;
+    const patch = Math.sin(i * 0.21) + Math.cos(j * 0.17 + i * 0.05);
+    if (off < 2.5 || off > 13 || patch < off * 0.12 - 0.5) continue;
+    const [x, z] = [shore.box.minX + i + rng.next(), shore.box.minZ + j + rng.next()];
+    if (kept(land, x, z)) continue;
+    batch.open(x, z);
+    const y = view.world.groundHeight(x, z) - 0.06;
+    const h = rng.range(0.28, 0.75);
+    const c = rng.chance(0.55) ? rng.pick(DEAD) : rng.pick(GREENS);
+    for (let q = 0; q < 9; q++) leaf(near, x + rng.range(-0.1, 0.1), y, z + rng.range(-0.1, 0.1), h * rng.range(0.6, 1), 0.016, q * 2.4, rng.range(0.25, 0.8), 2, scaleRgb(c, 0.7 * rng.range(0.8, 1.2)), c);
+  }
+  return batch;
+}
+
+/** Clumps of reeds, whole and as a few broad blades. */
+export function reedClumps(batch: LodBatch, reeds: readonly Reed[], rng: Rng): void {
   const { near, far } = batch;
-  for (const r of land.reeds) {
+  for (const r of reeds) {
     batch.open(r.x, r.z);
     const y = r.y - 0.1;
     // A bed is of one kind, some 30 m across.
@@ -91,22 +113,6 @@ export function reedBatch(view: CountryView, land: CountyLakeland): LodBatch {
       }
     }
   }
-  // Sedge: low tufts between the mud and the grass.
-  const shore = shoreMap(view);
-  for (let k = 0; k < 5200; k++) {
-    const [i, j] = [rng.int(0, shore.w - 1), rng.int(0, shore.h - 1)];
-    const off = (shore.data[j * shore.w + i]! / 255) * SHORE_REACH;
-    const patch = Math.sin(i * 0.21) + Math.cos(j * 0.17 + i * 0.05);
-    if (off < 2.5 || off > 13 || patch < off * 0.12 - 0.5) continue;
-    const [x, z] = [shore.box.minX + i + rng.next(), shore.box.minZ + j + rng.next()];
-    if (kept(land, x, z)) continue;
-    batch.open(x, z);
-    const y = view.world.groundHeight(x, z) - 0.06;
-    const h = rng.range(0.28, 0.75);
-    const c = rng.chance(0.55) ? rng.pick(DEAD) : rng.pick(GREENS);
-    for (let q = 0; q < 9; q++) leaf(near, x + rng.range(-0.1, 0.1), y, z + rng.range(-0.1, 0.1), h * rng.range(0.6, 1), 0.016, q * 2.4, rng.range(0.25, 0.8), 2, scaleRgb(c, 0.7 * rng.range(0.8, 1.2)), c);
-  }
-  return batch;
 }
 
 /** Whether something of the lake's own stands or people walk at (x, z). */
