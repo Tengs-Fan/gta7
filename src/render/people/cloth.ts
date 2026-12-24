@@ -10,12 +10,28 @@ import { hash } from './body';
 type Key = number[];
 const cloth = CLOTH as Record<string, { top?: Key; legs?: Key; apart?: number }>;
 
-/** What people wear, in sRGB: shirts and jackets, then trousers and skirts. */
-const TOPS = [0x23262c, 0xd8d4cb, 0x6d7379, 0x22314f, 0x5a1f27, 0x3f4a35, 0x7d8fa6, 0x8c6a4a, 0x2f5a5c, 0xa85a3c, 0xc7a65b, 0x4d3a5c];
-const LEGS = [0x1f2126, 0x2c3a55, 0x4a5d7c, 0x6b6250, 0x8a7d66, 0x3b3a37, 0x4b4f38];
-const linear = (list: number[]) => list.map((h) => new THREE.Color(h));
+/**
+ * What people wear, in sRGB, and how often: shirts and jackets, then trousers and skirts. Nearly all of a street is black,
+ * grey, navy, white and beige; a strong colour turns up now and then. (Dark ones are nearly grey: in full sun navy with
+ * five times as much blue as red in it is royal blue.)
+ */
+const TOPS: ReadonlyArray<readonly [number, number]> = [
+  [0x202124, 20], [0x2b2f38, 14], [0x3a3c40, 10], [0x6c6f74, 10], [0x98999b, 7], [0xcfccc4, 11], [0x7a828e, 6], [0x8b8069, 5], [0xa89c86, 5], [0x4a4438, 4],
+  [0x44483c, 3], [0x4b2a2d, 2], [0x33494a, 1.5], [0x8a5a44, 1], [0xa38c5c, 1],
+];
+const LEGS: ReadonlyArray<readonly [number, number]> = [[0x1f2023, 24], [0x2d323d, 20], [0x434c5b, 16], [0x5f6a79, 9], [0x3a3936, 10], [0x645d50, 8], [0x857b68, 7], [0x484a3e, 4]];
+const linear = (list: ReadonlyArray<readonly [number, number]>) => list.map(([h, often]) => ({ as: new THREE.Color(h), often }));
 const tops = linear(TOPS);
 const legs = linear(LEGS);
+/** The one of `list` at `u` (0..1) of all that is worn. */
+const pick = (list: typeof tops, u: number): THREE.Color => {
+  let at = u * list.reduce((sum, e) => sum + e.often, 0);
+  for (const e of list) if ((at -= e.often) < 0) return e.as;
+  return list[0]!.as;
+};
+/** How light a linear colour looks (0..1), and how far apart two must be for the clothes to be told from each other. */
+const light = (r: number, g: number, b: number) => Math.cbrt(0.2126 * r + 0.7152 * g + 0.0722 * b);
+const TOLD_APART = 0.12;
 
 /** Whether a body can be dressed in other colours at all. */
 export const plain = (name: string): boolean => !!(cloth[name]?.top || cloth[name]?.legs);
@@ -46,11 +62,12 @@ const washed = (hex: number): THREE.Color => {
   return T.setHSL(HSL.h, HSL.s * 0.72, Math.min(HSL.l, 0.8) * 0.92, THREE.SRGBColorSpace);
 };
 /**
- * The colours `c` wears them in, as two texels (linear colour, how much of it) into `out`. A gang's, a guest's in a
+ * The colours `c`, drawn as `name`, wears them in, as two texels (linear colour, how much of it) into `out`. A gang's, a guest's in a
  * multiplayer room, a named man's and those worn for work are the simulation's (they say who he is); one in three of the others wears what
- * he was photographed in, and so does the player here till he buys something else (sim/outfits.ts).
+ * he was photographed in, and so does the player here till he buys something else (sim/outfits.ts). Where his double
+ * stands near, in the colours `unlike`, he wears others, lighter or darker ones.
  */
-export function dye(c: Character, local: boolean, out: Float32Array): void {
+export function dye(c: Character, local: boolean, name: string, out: Float32Array, unlike?: Float32Array): void {
   const told = !!c.appearance.wear || c.role === 'gang' || c.role === 'mission' || (c.role === 'player' && !local);
   const bought = local && c.role === 'player' && (outfitOf(c.appearance) ?? OUTFITS[0]) !== OUTFITS[0];
   if (bought) {
@@ -61,12 +78,20 @@ export function dye(c: Character, local: boolean, out: Float32Array): void {
     return;
   }
   const own = local || (!told && c.role !== 'civilian');
+  const keys = clothKeys(name);
   [tops, legs].forEach((list, i) => {
-    const as = told ? washed(i ? c.appearance.pants : c.appearance.shirt) : list[Math.floor(hash(c.id, 51 + i) * list.length)]!;
+    let as = told ? washed(i ? c.appearance.pants : c.appearance.shirt) : pick(list, hash(c.id, 51 + i));
+    let photographed = own || (!told && hash(c.id, 61 + i) < 0.34);
+    if (unlike && !own && !told) {
+      const key = keys[i]!;
+      const worn = unlike[i * 4 + 3]! > 0 ? light(unlike[i * 4]!, unlike[i * 4 + 1]!, unlike[i * 4 + 2]!) : light(key.x, key.y, key.z);
+      photographed = false;
+      as = pick(list.filter((e) => Math.abs(light(e.as.r, e.as.g, e.as.b) - worn) > TOLD_APART), hash(c.id, 51 + i));
+    }
     out[i * 4] = as.r;
     out[i * 4 + 1] = as.g;
     out[i * 4 + 2] = as.b;
-    out[i * 4 + 3] = own || (!told && hash(c.id, 61 + i) < 0.34) ? 0 : 1;
+    out[i * 4 + 3] = photographed ? 0 : 1;
   });
 }
 

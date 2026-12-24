@@ -49,6 +49,11 @@ export function randomAppearance(rng: Rng, role: CharacterRole): Appearance {
   }
 }
 
+/** `a` dressed for work at the docks: a bright or a plain work shirt, dark trousers, and mostly a helmet. */
+export function workwear(rng: Rng, a: Appearance): Appearance {
+  return { ...a, shirt: rng.pick([0xe8731a, 0xd6cf2a, 0x24324a, 0x5a6068]), pants: rng.pick([0x1f2a3c, 0x3a342c, 0x2b2d30]), hat: rng.chance(0.75) ? rng.pick([0xf2c230, 0xf0f0ea, 0xe8731a]) : 0 };
+}
+
 /**
  * Multiplayer players' colours, one per PlayerSlot id (mod 8): their shirt, and the name tag, radar blip and race car
  * that go with them. Far apart in hue, and none the police blue or the contacts' pink.

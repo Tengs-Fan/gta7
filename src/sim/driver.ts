@@ -7,7 +7,7 @@ import type { Rng } from '../core/rng';
 import { isSolidForSight, makeRayHit, type StaticCollider } from '../world/colliders';
 import { LANE_W, STREET_W } from '../world/constants';
 import { slotOf } from '../world/country';
-import { axisOf, type Lane, laneAlong, laneDist, laneDX, laneDZ, laneX, laneZ, reverseDir, type RoadNetwork, type Turn } from '../world/roads';
+import { axisOf, type Lane, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ, reverseDir, type RoadNetwork, type Turn } from '../world/roads';
 import { lineCum, subLine } from '../world/outline';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Character, Vehicle } from './entities';
@@ -301,6 +301,29 @@ function turnRadius(turn: Turn): number {
 /** Highest speed at which full steering lock still follows a curve of `radius` (vehiclePhysics' bicycle model). */
 function steerSpeed(spec: VehicleSpec, radius: number): number {
   return (spec.steerFade ?? STEER_FADE) * (spec.steer / Math.atan((spec.length * 0.6) / radius) - 1);
+}
+
+/** A lane's own bends tighter than BEND_R, sampled every BEND_STEP m: how far down it and the radius there (over 12 m). */
+const BEND_R = 90;
+const BEND_STEP = 4;
+const bendCache = new WeakMap<Lane, ReadonlyArray<{ readonly s: number; readonly r: number }>>();
+
+function laneBends(lane: Lane): ReadonlyArray<{ readonly s: number; readonly r: number }> {
+  let out = bendCache.get(lane);
+  if (out) return out;
+  const found: Array<{ s: number; r: number }> = [];
+  for (let s = 0; s <= lane.length; s += BEND_STEP) {
+    const r = 12 / Math.max(1e-6, Math.abs(wrapAngle(laneHeading(lane, Math.min(lane.length, s + 6)) - laneHeading(lane, Math.max(0, s - 6)))));
+    if (r < BEND_R) found.push({ s, r });
+  }
+  out = found;
+  bendCache.set(lane, out);
+  return out;
+}
+
+/** Whether a stretch of the way is a street's or a junction's on a plan that bends (Las Lomas County's roads have their own speeds). */
+function bends(seg: PathSeg): boolean {
+  return seg.turn ? seg.turn.radius !== undefined : seg.lane!.pts !== null && seg.lane!.line.index >= 0;
 }
 
 const throughCache = new WeakMap<RoadNetwork, ReadonlySet<Lane>>();
@@ -798,8 +821,14 @@ export class DriverAI {
         if (best) return best;
       }
     }
+    return rng.weighted(this.ordinary(turns).map((t) => [t, t.kind === 'straight' ? 3 : 1.4] as const));
+  }
+
+  /** Those of `turns` that ordinary traffic takes: a bus only the avenues' and, like every long vehicle, those it can steer. */
+  private ordinary(turns: readonly Turn[]): readonly Turn[] {
+    const roads = this.host.roads;
     const legal = turns.filter((t) => t.legal);
-    let pool = legal.length > 0 ? legal : turns;
+    let pool: readonly Turn[] = legal.length > 0 ? legal : turns;
     // A bus keeps to the avenues that go on: not into one cut short by a bay, which it could leave only by a side street.
     if (this.vehicle.kind === 'bus') {
       const through = throughAvenues(roads);
@@ -811,9 +840,7 @@ export class DriverAI {
     }
     // Skip turns tighter than the vehicle can steer (a bus into a side street) when it can go elsewhere.
     const steerable = pool.filter((t) => t.kind === 'straight' || steerSpeed(this.vehicle.spec, turnRadius(t)) >= CRAWL_SPEED);
-    if (steerable.length > 0) pool = steerable;
-    const weights = pool.map((t) => [t, t.kind === 'straight' ? 3 : 1.4] as const);
-    return rng.weighted(weights);
+    return steerable.length > 0 ? steerable : pool;
   }
 
   /**
@@ -1679,9 +1706,48 @@ export class DriverAI {
     return vs;
   }
 
-  /** Whether `o` is a car someone drives our way (or stands in line in). */
+  /** Whether the way ahead has bends to look round (see wayAt): not in Bayside's straight streets. */
+  private get winding(): boolean {
+    return this.segs.length > 0 && this.pathOffset < 1.5 && (bends(this.segs[0]!) || (this.segs.length > 1 && bends(this.segs[1]!)));
+  }
+
+  /**
+   * Where (x, z) lies on the way he has planned: metres along it from here, how far off it, and which way it runs there
+   * (a unit); null when it is not within `off` m of its next `range` m.
+   */
+  private wayAt(x: number, z: number, range: number, off: number): { along: number; off: number; tx: number; tz: number } | null {
+    let best = off;
+    let found: { along: number; off: number; tx: number; tz: number } | null = null;
+    let start = -this.s;
+    for (const seg of this.segs) {
+      if (start > range) break;
+      const p = seg.pts;
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const from = start + seg.cum[i / 2]!;
+        const len = seg.cum[i / 2 + 1]! - seg.cum[i / 2]!;
+        if (from + len < 0 || len < 1e-6) continue;
+        if (from > range) break;
+        const tx = (p[i + 2]! - p[i]!) / len;
+        const tz = (p[i + 3]! - p[i + 1]!) / len;
+        const dx = x - p[i]!;
+        const dz = z - p[i + 1]!;
+        const t = clamp(dx * tx + dz * tz, 0, len);
+        const d = Math.hypot(dx - tx * t, dz - tz * t);
+        if (d < best && from + t > 0 && from + t <= range) {
+          best = d;
+          found = { along: from + t, off: d, tx, tz };
+        }
+      }
+      start += seg.length;
+    }
+    return found;
+  }
+
+  /** Whether `o` is a car someone drives our way (or stands in line in): the way as it runs where `o` is. */
   private leads(o: Vehicle | Character | null): o is Vehicle {
     if (!o || !('kind' in o) || !o.driver || o.destroyed) return false;
+    const at = this.winding ? this.wayAt(o.pos.x, o.pos.z, 70, 3) : null;
+    if (at) return Math.sin(o.heading) * at.tx + Math.cos(o.heading) * at.tz > 0.7;
     return Math.cos(o.heading - this.vehicle.heading) > 0.7;
   }
 
@@ -1696,10 +1762,19 @@ export class DriverAI {
     const lane = this.segs[0]?.lane;
     if (!lead && gap === Infinity && lane && lane.line.index >= 0) {
       const range = 10 + Math.max(0, v.forwardSpeed) * 2.6;
+      const winding = this.winding;
       for (const o of this.host.vehicles) {
         if (o === v || o.removed) continue;
         const dx = o.pos.x - v.pos.x;
         const dz = o.pos.z - v.pos.z;
+        if (winding) {
+          const reach = Math.min(d, range) + v.halfL + o.halfL;
+          const at = Math.abs(dx) < reach && Math.abs(dz) < reach ? this.wayAt(o.pos.x, o.pos.z, reach, 1.5) : null;
+          if (!at || !this.leads(o)) continue;
+          lead = o;
+          d = at.along - v.halfL - o.halfL;
+          continue;
+        }
         const along = dx * lane.dx + dz * lane.dz;
         if (along <= 0 || along - v.halfL - o.halfL > Math.min(d, range) || Math.abs(dx * lane.dz - dz * lane.dx) > 1.5 || !this.leads(o)) continue;
         lead = o;
@@ -1710,7 +1785,8 @@ export class DriverAI {
       this.lined = false;
       return Infinity;
     }
-    const u = Math.max(0, lead.vel.x * Math.sin(v.heading) + lead.vel.z * Math.cos(v.heading));
+    const on = this.winding ? this.wayAt(lead.pos.x, lead.pos.z, 70, 3) : null;
+    const u = Math.max(0, on ? lead.vel.x * on.tx + lead.vel.z * on.tz : lead.vel.x * Math.sin(v.heading) + lead.vel.z * Math.cos(v.heading));
     const turning = !lane;
     // (In a junction he closes up, to leave it clear.)
     const room = turning ? Math.min(2.2, t.gap) : t.gap;
@@ -1741,6 +1817,21 @@ export class DriverAI {
         if (vs < limit) {
           limit = vs;
           if (vs < this.maxSpeed) this.limiter = 'turn';
+        }
+      }
+      // The street's own bends.
+      if (seg.lane && bends(seg)) {
+        const lane = seg.lane;
+        for (const b of laneBends(lane)) {
+          const d = dist + b.s - (lane.length - seg.length);
+          if (d < -BEND_STEP) continue;
+          if (d > 60) break;
+          const top = Math.min(seg.speed, Math.sqrt(this.cornering * b.r), this.obeyLights ? Math.max(CRAWL_SPEED, steerSpeed(v.spec, b.r)) : Infinity) * this.speedMul;
+          const vs = this.plan(Math.max(0, d), top);
+          if (vs < limit) {
+            limit = vs;
+            if (vs < this.maxSpeed) this.limiter = 'turn';
+          }
         }
       }
       // Signal at the end of a lane, guarding the next turn.
@@ -2496,6 +2587,16 @@ export class DriverAI {
     // nearer to it (see clearBeside). The corridor's extents take in a car at an angle beside us that we pull away from:
     // a bus turning in past a car coming the other way stopped with its tail out, and one passing a bus stood wedged.
     const beside = this.overtake > 0 || this.merging ? (o: Vehicle, gap: number, margin: number) => gap < 0 && o.speed < 0.5 && this.clearBeside(o, aimX, aimZ, range, margin) : null;
+    if (this.overtake <= 0 && !this.merging && this.winding) {
+      // Along the way as it bends, and straight ahead only as far as the next few metres.
+      const near = this.corridor(v, fx, fz, Math.min(range, v.halfL + 4), 0.5, 0.9, ignore, true, 0.5, beside, true);
+      const close = this.nearest;
+      const far = this.wayGap(v, range, 0.5, 0.9, ignore);
+      if (near <= far) this.nearest = close;
+      this.blockerGap = Math.min(near, far);
+      this.blocker = this.nearest;
+      return this.blockerGap;
+    }
     this.blockerGap = this.corridor(v, fx, fz, range, 0.5, 0.9, ignore, this.overtake <= 0 && !this.merging && this.pathOffset < 1.5, this.squeeze ? SQUEEZE_MARGIN : 0.5, beside);
     this.blocker = this.nearest;
     return this.blockerGap;
@@ -2641,6 +2742,7 @@ export class DriverAI {
     onPath: boolean,
     standingMargin = carMargin,
     beside: ((o: Vehicle, gap: number, margin: number) => boolean) | null = null,
+    exactly = false,
   ): number {
     const rx = -fz;
     const rz = fx;
@@ -2654,7 +2756,7 @@ export class DriverAI {
       const ox = o.pos.x - v.pos.x;
       const oz = o.pos.z - v.pos.z;
       const along = ox * fx + oz * fz;
-      if (along <= 0 || along > range + 6) continue;
+      if (along <= 0 || along > range + (exactly ? o.halfL : 6)) continue;
       const ofx = Math.sin(o.heading);
       const ofz = Math.cos(o.heading);
       const extAlong = Math.abs(ofx * fx + ofz * fz) * o.halfL + Math.abs(ofx * rx + ofz * rz) * o.halfW;
@@ -2680,6 +2782,46 @@ export class DriverAI {
     return best;
   }
 
+  /** `corridor` along the planned way instead of straight ahead: what stands or moves on it round the bend, not what is beside it. */
+  private wayGap(v: Vehicle, range: number, carMargin: number, pedMargin: number, ignore: Character | Vehicle | null): number {
+    let best = Infinity;
+    this.nearest = null;
+    const reach = range + 6;
+    for (const o of this.host.vehicles) {
+      if (o === v || o.removed || Math.abs(o.pos.x - v.pos.x) > reach || Math.abs(o.pos.z - v.pos.z) > reach) continue;
+      if (ignore && (o === ignore || ('kind' in ignore ? false : o === ignore.vehicle))) continue;
+      const at = this.wayAt(o.pos.x, o.pos.z, reach, v.halfW + o.halfL + carMargin);
+      if (!at) continue;
+      const ofx = Math.sin(o.heading);
+      const ofz = Math.cos(o.heading);
+      const same = ofx * at.tx + ofz * at.tz;
+      const across = Math.abs(ofx * at.tz - ofz * at.tx);
+      if (at.off > v.halfW + across * o.halfL + Math.abs(same) * o.halfW + carMargin) continue;
+      if (same < -0.7 && this.pathClearOf(o, v.halfW + 0.8, reach)) continue;
+      if (o === this.avoid && this.avoiding() && o.speed < 0.5 && this.pathClearOf(o, v.halfW + DETOUR_MARGIN, reach, true)) continue;
+      const gap = at.along - v.halfL - Math.abs(same) * o.halfL - across * o.halfW;
+      if (gap < best) {
+        best = gap;
+        this.nearest = o;
+      }
+    }
+    for (const ch of this.host.characters) {
+      if (ch === ignore || Math.abs(ch.pos.x - v.pos.x) > range || Math.abs(ch.pos.z - v.pos.z) > range || !this.inHisWay(ch)) continue;
+      const at = this.wayAt(ch.pos.x, ch.pos.z, range, v.halfW + pedMargin);
+      if (!at || at.along - v.halfL - 0.4 >= best) continue;
+      best = at.along - v.halfL - 0.4;
+      this.nearest = ch;
+    }
+    return best;
+  }
+
+  /** Whether he minds `ch`: anyone a car can run over; nobody but a driver running for it (or after someone) drives over the dead. */
+  private inHisWay(ch: Character): boolean {
+    if (ch.removed) return false;
+    if (ch.state === 'normal' || ch.state === 'knocked') return true;
+    return ch.state === 'dead' && ch.deadTime < BODY_STOPS && this.obeyLights && this.host.streetCrime?.panic === true && this.host.time >= this.overBody;
+  }
+
   /**
    * The people part of `corridor`: bumper gap to the nearest person a vehicle can run over (knocked
    * down ones included) in the corridor, who is kept in `nearestPerson`.
@@ -2689,10 +2831,8 @@ export class DriverAI {
     const rz = fx;
     let best = Infinity;
     let found: Character | null = null;
-    // Nobody but a driver running for it (or after someone) drives over the dead.
-    const bodies = this.obeyLights && this.host.streetCrime?.panic === true && this.host.time >= this.overBody;
     for (const ch of this.host.characters) {
-      if (ch.removed || (ch.state !== 'normal' && ch.state !== 'knocked' && !(bodies && ch.state === 'dead' && ch.deadTime < BODY_STOPS)) || ch === ignore) continue;
+      if (ch === ignore || !this.inHisWay(ch)) continue;
       const ox = ch.pos.x - v.pos.x;
       const oz = ch.pos.z - v.pos.z;
       const along = ox * fx + oz * fz;

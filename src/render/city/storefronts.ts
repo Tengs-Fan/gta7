@@ -4,154 +4,20 @@
 
 import * as THREE from 'three';
 import type { GeoBuilder, RGB } from '../geo';
-import { toWorld } from '../../world/frame';
-import { hashInts, type Building, type CityLayout, type Side } from '../../world/layout';
+import { hashInts, type Building } from '../../world/layout';
 import {
   ATLAS_CELLS, ATLAS_SIZE, BANK_ROOM, BLADE_SIZE, CELL_DESIGN, CELLS, DOOR_OPENING, DOOR_U, INTERIORS, OPEN_SIGN, ROOM_LOOK, SHOP_AWNING_TOP, SHOP_BOARD, SHOP_CELLS, SHOPS,
   bladeUv, digitUv, interiorUv, shopNumberRect, shopWindowRect, type StorefrontAtlas,
 } from '../textures';
 import { patchBuildingFog, type BuildingUniforms } from './facadeShader';
 import { ALWAYS_OPEN, BANK_HOURS, LOBBY_DIM_GLSL, OPEN_AT_GLSL, openAt, type FrontHours } from './openHours';
-import { frontageSplit } from './buildings';
+import type { AwningStyle, ShopFrontage } from '../../world/shopFronts';
 
-export type AwningStyle = 'none' | 'slope' | 'striped' | 'dome' | 'box';
+export * from '../../world/shopFronts';
 
 /** What an awning style is on the street kit's fronts (shopKit.ts): cloth, striped cloth or a metal canopy. */
 export function awningKind(style: AwningStyle): 'cloth' | 'striped' | 'metal' {
   return style === 'box' ? 'metal' : style === 'striped' ? 'striped' : 'cloth';
-}
-
-export interface FrontDesign {
-  /** Shop atlas cell (SHOPS index). */
-  shop: number;
-  awning: AwningStyle;
-  /** Awning colour (packed sRGB); -1 with no awning. */
-  color: number;
-}
-
-export interface ShopFrontage extends FrontDesign {
-  building: number;
-  side: Side;
-  /** Index of the quad along its wall. */
-  index: number;
-  /** Centre of the quad at the foot of the wall. */
-  x: number;
-  z: number;
-  /** The frontage's seed in thousandths (0-999), as its quads carry it: what varies between fronts of a kind comes from it. */
-  seed: number;
-}
-
-/** Awning colours offered besides a shop's own. */
-const PALETTE = [0xc0392b, 0x1e7b46, 0x1f4e79, 0xf2c14e, 0x6b3f2a, 0x2b2b2b, 0x8e44ad, 0xe67e22, 0x16a085, 0xe85a9a];
-const NEUTRAL = [0x2b2b2b, 0x4a4f55, 0x6b3f2a, 0x1f4e79, 0x7b1e1e];
-
-/** The awning styles and colours a shop's front may take, its own colour first. */
-export function frontVariants(shop: number): Array<{ awning: AwningStyle; color: number }> {
-  const own = SHOPS[shop]!.awning;
-  const out: Array<{ awning: AwningStyle; color: number }> = [];
-  if (own >= 0) {
-    for (const awning of ['striped', 'slope', 'dome', 'box'] as const) out.push({ awning, color: own });
-    for (const c of PALETTE) if (c !== own) for (const awning of ['slope', 'dome', 'striped', 'box'] as const) out.push({ awning, color: c });
-  } else {
-    out.push({ awning: 'none', color: -1 });
-    for (const c of NEUTRAL) for (const awning of ['box', 'slope'] as const) out.push({ awning, color: c });
-  }
-  return out;
-}
-
-const SIDE_INDEX: Record<Side, number> = { N: 0, E: 1, S: 2, W: 3 };
-/** Fronts that count as near each other (centre distance, m). */
-export const FRONT_REPEAT_DISTANCE = 40;
-
-export function frontKey(b: number, side: Side, i: number): string {
-  return `${b}:${side}:${i}`;
-}
-
-/**
- * The seed (thousandths, 0-999) of frontage quad `i` on wall `side` of building `b`: the fraction of the `aSeed` the
- * building batch writes on its vertices, read back by the shader.
- */
-export function frontSeed(b: number, side: Side, i: number): number {
-  return hashInts(hashInts(b, SIDE_INDEX[side], i, 0xf00d), 99) % 1000;
-}
-
-/** The street walls of a building's first tier, walked as the ground floor is drawn. */
-function walls(b: Building): Array<{ side: Side; x0: number; z0: number; x1: number; z1: number }> {
-  const t = b.tiers[0]!;
-  return [
-    { side: 'S' as Side, x0: t.minX, z0: t.maxZ, x1: t.maxX, z1: t.maxZ },
-    { side: 'E' as Side, x0: t.maxX, z0: t.maxZ, x1: t.maxX, z1: t.minZ },
-    { side: 'N' as Side, x0: t.maxX, z0: t.minZ, x1: t.minX, z1: t.minZ },
-    { side: 'W' as Side, x0: t.minX, z0: t.minZ, x1: t.minX, z1: t.maxZ },
-  ].filter((w) => b.groundSides.includes(w.side));
-}
-
-const BEACH_SHOPS = SHOPS.map((s, i) => (s.beach && s.street ? i : -1)).filter((i) => i >= 0);
-const INLAND_SHOPS = SHOPS.map((s, i) => (s.name === 'SURF SHOP' || !s.street ? -1 : i)).filter((i) => i >= 0);
-
-/**
- * Every shop frontage in the layout with its design, in a fixed order (building, wall, quad), chosen greedily:
- * a shop not seen within FRONT_REPEAT_DISTANCE if one is left in the district's pool, else the same shop in an
- * awning style and colour not used by that shop within the distance; never the shop of the quad before it.
- */
-export function storefrontPlan(layout: CityLayout): ShopFrontage[] {
-  const out: ShopFrontage[] = [];
-  const cell = FRONT_REPEAT_DISTANCE;
-  const grid = new Map<string, ShopFrontage[]>();
-  const near = (x: number, z: number): ShopFrontage[] => {
-    const gx = Math.floor(x / cell);
-    const gz = Math.floor(z / cell);
-    const res: ShopFrontage[] = [];
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const f of grid.get(`${gx + i},${gz + j}`) ?? []) if (Math.hypot(f.x - x, f.z - z) <= cell) res.push(f);
-    return res;
-  };
-  for (const b of layout.buildings) {
-    if (b.ground !== 'shops' || b.special === 'gunshop' || b.tiers.length === 0) continue;
-    let prev = -1;
-    for (const wl of walls(b)) {
-      const len = Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
-      const ux = (wl.x1 - wl.x0) / len;
-      const uz = (wl.z1 - wl.z0) / len;
-      const split = frontageSplit(len, null);
-      for (let i = 0; i + 1 < split.edges.length; i++) {
-        const mid = (split.edges[i]! + split.edges[i + 1]!) / 2;
-        const { x, z } = toWorld(b.frame, wl.x0 + ux * mid, wl.z0 + uz * mid);
-        const h = hashInts(b.id, SIDE_INDEX[wl.side], i, 0xf00d);
-        const rnd = (k: number) => hashInts(h, k) / 4294967296;
-        const pool = b.district === 'beachfront' && rnd(2) < 0.75 ? BEACH_SHOPS : INLAND_SHOPS;
-        const start = Math.floor(rnd(3) * pool.length);
-        const around = near(x, z);
-        let choice: FrontDesign | null = null;
-        // First a shop nobody shows nearby, in its usual dress (or another at random).
-        for (let k = 0; k < pool.length && !choice; k++) {
-          const shop = pool[(start + k) % pool.length]!;
-          if (shop === prev || around.some((f) => f.shop === shop)) continue;
-          const vs = frontVariants(shop);
-          const v = rnd(4) < 0.6 ? vs[0]! : vs[Math.floor(rnd(5) * Math.min(vs.length, 12))]!;
-          choice = { shop, ...v };
-        }
-        // Else the same shop in a dress no nearby front of it wears.
-        for (let k = 0; k < pool.length && !choice; k++) {
-          const shop = pool[(start + k) % pool.length]!;
-          if (shop === prev) continue;
-          for (const v of frontVariants(shop)) {
-            if (around.some((f) => f.shop === shop && f.awning === v.awning && f.color === v.color)) continue;
-            choice = { shop, ...v };
-            break;
-          }
-        }
-        if (!choice) choice = { shop: pool[start]!, awning: 'none', color: -1 };
-        const f: ShopFrontage = { ...choice, building: b.id, side: wl.side, index: i, x, z, seed: frontSeed(b.id, wl.side, i) };
-        out.push(f);
-        const key = `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
-        let list = grid.get(key);
-        if (!list) grid.set(key, (list = []));
-        list.push(f);
-        prev = f.shop;
-      }
-    }
-  }
-  return out;
 }
 
 // ---------------------------------------------------------------------------

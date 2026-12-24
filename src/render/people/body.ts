@@ -2,7 +2,7 @@
 // aim, the ground under his feet and the blows he takes. CrowdView says what he is doing (Act) and moves his arms to what
 // he holds; AvatarCrowd (avatars.ts) draws him.
 import * as THREE from 'three';
-import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
+import { clamp, damp, lerp, moveTowards, smoothstep, wrapAngle } from '../../core/math';
 import { CROUCH_DOWN, CROUCH_LEAN } from '../../sim/pose';
 import type { Clip, Moves, Temper } from './motions';
 import { Blend } from './motions';
@@ -13,7 +13,7 @@ import {
 } from './rig';
 
 /** What someone is doing, for his whole body. */
-export type Mode = 'move' | 'talk' | 'listen' | 'text' | 'wave' | 'crouch' | 'sit' | 'joints' | 'fall' | 'rise';
+export type Mode = 'move' | 'talk' | 'listen' | 'text' | 'wave' | 'crouch' | 'sit' | 'joints' | 'fall' | 'rise' | 'work';
 
 /** What CrowdView knows of someone this frame. */
 /** What his face does: a mouth speaking (0..1 open, -1 round .. 1 spread; `speaks` 0 is his own), and what he feels (0..1 each). */
@@ -31,6 +31,9 @@ export const STILL: Readonly<Mien> = { speaks: 0, open: 0, wide: 0, anger: 0, fe
 
 export interface Act extends Mien {
   mode: Mode;
+  /** Of a docker at work (mode 'work'): which of the work clips he is at, and how long he has been (s). */
+  task: number;
+  taskFor: number;
   /** Which sentence of what he says he is at, and whether he says it with his hands held up. */
   beat: number;
   pleads: boolean;
@@ -75,7 +78,7 @@ export interface Act extends Mien {
 }
 
 export function makeAct(): Act {
-  return { mode: 'move', beat: 0, pleads: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
+  return { mode: 'move', task: 0, taskFor: 0, beat: 0, pleads: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
 }
 
 interface Foot {
@@ -151,6 +154,9 @@ export class Body {
   private mode: Mode | null = null;
 
   private phase: number;
+  /** How far he is at each of his work clips, and how far through it (s). */
+  private readonly tasks = [0, 0, 0, 0];
+  private readonly taskAt = [0, 0, 0, 0];
   private speed = 0;
   private walk = 0;
   /** How he speeds up or slows down (m/s2, eased), and the velocity it is taken from. */
@@ -404,6 +410,17 @@ export class Body {
         else this.gesturing(M.talk, M.hears, temper, mode, 0, time, dt, spot);
       }
       else if (mode === 'wave') here(M.wave, 1);
+      else if (mode === 'work' && M.work.length) {
+        // From one thing to the next over half a second.
+        this.tasks.forEach((w, i) => {
+          this.tasks[i] = moveTowards(w, i === act.task ? 1 : 0, dt / 0.5);
+          if (i === act.task) this.taskAt[i] = act.taskFor;
+          else this.taskAt[i]! += dt;
+          add(M.work[i]!, this.taskAt[i]! / M.work[i]!.seconds, smoothstep(0, 1, this.tasks[i]!) * spot);
+        });
+        const all = this.tasks.reduce((sum, w) => sum + smoothstep(0, 1, w), 0);
+        if (all < 0.98) add(M.stand[0]!, own, (1 - all) * spot);
+      }
       else {
         // Standing, and every so often a long look up and down the street.
         const stand = M.stand[Math.floor(hash(this.id, 13) * M.stand.length)]!;
