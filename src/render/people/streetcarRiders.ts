@@ -10,9 +10,9 @@ import { STREETCAR_DOORS } from '../../sim/specs';
 import { inStreetcar, sameBench, seatOf, STREETCAR_FLOOR, STREETCAR_SEATS, STREETCAR_SIT, type StreetcarSeat } from '../streetcarSeats';
 import { BENCH_SIT } from '../../sim/streetLife';
 
-/** Drawn within this far of the camera (m), and kept a little further. */
-const NEAR = 58;
-const KEPT = 66;
+/** Drawn within this far of the camera (m), and kept a little further: past it the panes have closed (GLASS_FAR). */
+const NEAR = 36;
+const KEPT = 40;
 /** How many a section has at first, at most. */
 const SOME = { high: 6, medium: 4, low: 2 } as const;
 /** To his seat at this pace (m/s), and as long to sit down (s). */
