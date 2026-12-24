@@ -429,7 +429,7 @@ function* job(m: MissionCtx): Script {
         [LOU, 'Give it here. Smell that. It is the best thing he ever made, and he made it to get away from me.'],
         [LOU, 'First glass is yours, baby. The second is mine, and so is the third.'],
       ],
-      { at: { who, ...spots.lane }, gift: 'cash', giftLine: 0, key: 0.5 },
+      { at: { who, ...spots.lane }, gift: 'cash', giftLine: 0, key: 0.12 },
     );
     return;
   }

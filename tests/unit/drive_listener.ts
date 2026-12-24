@@ -39,6 +39,8 @@ export class Listener {
 
 /** Standing about in traffic for longer than this (s), the bot is stuck in it. */
 const JAMMED = 12;
+/** So long (s) behind a car whose driver has left it, and he goes round it, as a player does at once: the bot would push it down the street. */
+const ROUND = 4;
 
 /** Takes the traffic within `r` m of `car` off the road. */
 export function clearRoad(sim: Sim, car: Vehicle, r: number): void {
@@ -61,13 +63,30 @@ export function driveTo(sim: Sim, car: Vehicle, to: { x: number; z: number }, r:
   const on = sim.roads.nearestLane(to.x, to.z);
   const at = { x: laneX(on.lane, on.s), z: laneZ(on.lane, on.s) };
   let mark = { x: car.pos.x, z: car.pos.z, t: 0 };
+  let behind = 0;
+  /** The way he was last going at a drive's pace. */
+  let way = car.heading;
   for (let t = 0; t < max; t += DT) {
     if (Math.hypot(car.pos.x - mark.x, car.pos.z - mark.z) > 8) mark = { x: car.pos.x, z: car.pos.z, t };
     // Nose to nose with traffic, or against a wall beside the road: a player backs out, and this bot does not. The others
     // are let go, and he is back on his lane.
+    const [sn, cs] = [Math.sin(car.heading), Math.cos(car.heading)];
+    const left = sim.vehicles.find((o) => {
+      if (o === car || o.driver || o.persistent || o.missionTag !== '') return false;
+      const [dx, dz] = [o.pos.x - car.pos.x, o.pos.z - car.pos.z];
+      const on = dx * sn + dz * cs;
+      return on > 0 && on < 9 && Math.abs(dx * cs - dz * sn) < 2.2;
+    });
+    behind = left ? behind + DT : 0;
+    if (left && behind > ROUND) {
+      sim.removeVehicle(left);
+      behind = 0;
+    }
+    if (car.speed > 8) way = car.heading;
     if (t - mark.t > JAMMED) {
       clearRoad(sim, car, 16);
-      const { lane, s } = sim.roads.nearestLane(car.pos.x, car.pos.z);
+      // (On the side of the road he was going down, not on the other, where he would be sent back the way he came.)
+      const { lane, s } = sim.roads.nearestLane(car.pos.x, car.pos.z, way);
       park(car, { x: laneX(lane, s), z: laneZ(lane, s) });
       car.heading = laneHeading(lane, s);
       bot.ai.resetPath();
