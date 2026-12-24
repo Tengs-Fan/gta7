@@ -14,7 +14,11 @@ const LUMA = 0.161;
 const ROCK = /* glsl */ `
 float rkL = 1.0;
 {
-  vec3 rkN = normalize( cross( dFdx( vRock ), dFdy( vRock ) ) + vec3( 0.0, 1e-9, 0.0 ) );
+  // A sheet of rock seen on its edge, less than a pixel wide: the neighbour pixel may lie past its horizon, where nothing is
+  // finite. (Comparisons with a NaN are false, here and in the relief: one such pixel would blacken the screen through the bloom.)
+  vec3 rkF = cross( dFdx( vRock ), dFdy( vRock ) );
+  float rkM = dot( rkF, rkF );
+  vec3 rkN = rkM > 0.0 && rkM < 1e12 ? normalize( rkF ) : vec3( 0.0, 1.0, 0.0 );
   vec3 rkW = pow( abs( rkN ), vec3( 6.0 ) );
   rkW /= rkW.x + rkW.y + rkW.z;
   vec3 rkP = vRock / ${TILE.toFixed(1)};
@@ -57,7 +61,7 @@ export function withRockScan<T extends THREE.MeshStandardMaterial>(mat: T): T {
   float rkD = dot( rkX, rkR1 );
   float rkH = min( rkL, 2.0 ) * 0.045;
   vec3 rkG = sign( rkD ) * ( clamp( dFdx( rkH ), - 0.03, 0.03 ) * rkR1 + clamp( dFdy( rkH ), - 0.03, 0.03 ) * rkR2 );
-  normal = normalize( max( abs( rkD ), 1e-9 ) * normal - rkG );
+  if ( abs( rkD ) > 0.0 && abs( rkD ) < 1e6 && dot( rkG, rkG ) < 1e12 ) normal = normalize( abs( rkD ) * normal - rkG );
 }`);
   };
   mat.customProgramCacheKey = () => `${key()}|gta7-rock-scan`;
