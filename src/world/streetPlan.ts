@@ -138,7 +138,8 @@ const SEAS: CityPlan['sea'] = [
 
 /** The city's shore: from the causeway round the north, down the crescent, along the spit and back past the docks. */
 const SHORE_NORTH: readonly Shore[] = [
-  [-498, -292, 'rock'], [-490, -330, 'rock'], [-456, -374, 'rock'], [-420, -416, 'rock'], [-370, -432, 'quay'], [-322, -440, 'quay'], [-322, -486, 'quay'], [-292, -516, 'quay'], [-200, -528, 'quay'], [-60, -530, 'quay'],
+  // (Straight where the county's causeway lands, and its bridge below: both end at x -512.)
+  [-512.2, -290, 'rock', 'cut'], [-494, -330, 'rock'], [-456, -374, 'rock'], [-420, -416, 'rock'], [-370, -432, 'quay'], [-322, -440, 'quay'], [-322, -486, 'quay'], [-292, -516, 'quay'], [-200, -528, 'quay'], [-60, -530, 'quay'],
   // Gull Bay, then the cape.
   [-10, -526, 'rock'], [-8, -480, 'rock'], [-18, -418, 'rock'], [-4, -398, 'rock'], [12, -432, 'rock'], [30, -484, 'cliff'], [24, -545, 'cliff'], [40, -590, 'cliff'], [50, -640, 'cliff'], [72, -670, 'cliff'], [98, -676, 'cliff'], [126, -656, 'cliff'], [132, -606, 'cliff'], [160, -562, 'cliff'], [210, -532, 'rock'],
   // Northshore Bay, then round the north-east corner.
@@ -148,9 +149,9 @@ const SHORE_SOUTH: readonly Shore[] = [
   // The spit, Coral Bay, the south shore.
   [640, 566, 'rock'], [706, 640, 'rock'], [728, 682, 'rock'], [706, 690, 'rock'], [642, 640, 'rock'], [584, 588, 'rock'], [510, 546, 'rock'], [414, 550, 'rock'], [400, 520, 'quay'], [380, 482, 'quay'], [344, 466, 'quay'], [312, 480, 'quay'], [322, 524, 'quay'], [312, 554, 'quay'], [215, 572, 'quay'], [130, 566, 'quay'], [70, 556, 'quay'], [0, 562, 'quay'], [-90, 564, 'quay'], [-200, 552, 'quay'],
   // Port Basin: a wharf along Dock St and two finger piers.
-  [-250, 542, 'quay', 'cut'], [-268, 424, 'quay', 'cut'], [-330, 424, 'quay', 'cut'], [-332, 510, 'quay', 'cut'], [-362, 510, 'quay', 'cut'], [-364, 424, 'quay', 'cut'], [-410, 424, 'quay', 'cut'], [-412, 535, 'quay', 'cut'], [-442, 535, 'quay', 'cut'], [-444, 424, 'quay', 'cut'], [-505, 424, 'quay', 'cut'], [-505, 300, 'quay', 'cut'],
+  [-250, 542, 'quay', 'cut'], [-268, 424, 'quay', 'cut'], [-330, 424, 'quay', 'cut'], [-332, 510, 'quay', 'cut'], [-362, 510, 'quay', 'cut'], [-364, 424, 'quay', 'cut'], [-410, 424, 'quay', 'cut'], [-412, 535, 'quay', 'cut'], [-442, 535, 'quay', 'cut'], [-444, 424, 'quay', 'cut'], [-505, 424, 'quay', 'cut'], [-512.2, 290, 'quay', 'cut'], [-512.2, 246, 'quay', 'cut'],
   // Pelican Harbor.
-  [-498, 180, 'quay'], [-456, 134, 'quay'], [-424, 108, 'quay'], [-414, 50, 'quay'], [-436, 26, 'quay'], [-490, 26, 'quay'], [-508, 0, 'quay'], [-509, -70, 'quay'], [-505, -190, 'quay'],
+  [-498, 180, 'quay'], [-456, 134, 'quay'], [-424, 108, 'quay'], [-414, 50, 'quay'], [-436, 26, 'quay'], [-490, 26, 'quay'], [-508, 0, 'quay'], [-509, -70, 'quay'], [-505, -190, 'quay'], [-512.2, -246, 'quay', 'cut'],
 ];
 /** The beach's two ends, by height. */
 const SAND_Z = [-285, 505] as const;
