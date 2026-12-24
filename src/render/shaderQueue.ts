@@ -96,8 +96,11 @@ export class ShaderQueue {
             built = now;
           } while (this.left > 0 && !over() && this.entries[this.next]!.shadow === shadow);
         };
+        const at = this.next;
         renderer.compile(this.carrier, this.camera, scene);
         scene.fog = fog;
+        // A renderer that does not walk over them compiles nothing ahead.
+        if (this.next === at) this.next = this.entries.length;
       }
     } catch {
       // Compiling ahead is an optimisation only: what is missing is built when it is first drawn.

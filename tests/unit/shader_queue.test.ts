@@ -25,7 +25,7 @@ function bench(parallel: boolean) {
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xffffff);
   const queue = new ShaderQueue(renderer as unknown as THREE.WebGLRenderer, scene, new THREE.PerspectiveCamera(), true);
-  return { queue, seen, scene, programs, waited: () => waited, target: () => target };
+  return { renderer, queue, seen, scene, programs, waited: () => waited, target: () => target };
 }
 
 const mesh = (m = new THREE.MeshBasicMaterial()) => new THREE.Mesh(new THREE.BoxGeometry(), m);
@@ -77,5 +77,13 @@ describe('the shader queue', () => {
     expect(b.seen.every((s) => s.target)).toBe(true);
     expect(b.scene.fog).not.toBeNull();
     expect(b.target()).toBeNull();
+  });
+
+  it('ends with a renderer that takes nothing from it', () => {
+    const b = bench(true);
+    (b.renderer as { compile: unknown }).compile = () => {};
+    b.queue.add(mesh());
+    expect(b.queue.run()).toBe(false);
+    expect(b.queue.left).toBe(0);
   });
 });

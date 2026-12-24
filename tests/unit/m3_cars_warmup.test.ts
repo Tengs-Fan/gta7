@@ -53,15 +53,14 @@ vi.mock('three', async (importOriginal) => {
     setOpaqueSort(): void {}
     setEffects(): void {}
     compile(scene: InstanceType<typeof actual.Object3D>, _camera?: unknown, targetScene?: InstanceType<typeof actual.Scene>): void {
-      // The shadow stand-ins (Effects.shadowProbes) compile without the scene's fog: not a compile of the scene's cars.
-      if (!targetScene?.fog) return;
       const out: Array<{ name: string; material: THREE.Material }> = [];
       scene.traverse((o) => {
         const m = (o as InstanceType<typeof actual.Mesh>).material as THREE.Material | THREE.Material[] | undefined;
         if (!m) return;
         for (const x of Array.isArray(m) ? m : [m]) out.push({ name: o.name, material: x });
       });
-      compiled.push(out);
+      // The shadow stand-ins (Effects.shadowProbes) compile without the scene's fog: not a compile of the scene's cars.
+      if (targetScene?.fog) compiled.push(out);
     }
     getRenderTarget(): unknown {
       return null;
