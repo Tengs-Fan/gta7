@@ -10,7 +10,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True); scene = bpy.context.scene
 M = models.ALL[KIND](LOD == 'near'); xs, ys, zs = zip(*M.v); print(f'{KIND} {LOD}: {M.tris()} triangles, x {min(xs):.1f}..{max(xs):.1f} y {min(ys):.1f}..{max(ys):.1f} z {min(zs):.1f}..{max(zs):.1f}')
 me = bpy.data.meshes.new(KIND); me.from_pydata(M.v, [], M.f); uv = me.uv_layers.new(name='uv'); uv.data.foreach_set('uv', np.array([c for f in M.uv for c in f], np.float32).ravel())
 t = me.color_attributes.new('tint', 'FLOAT_COLOR', 'CORNER'); t.data.foreach_set('color', np.array([(*q, 1) for f, q in zip(M.f, M.tint) for _ in f], np.float32).ravel())
-SCAN = dict(concrete=('concrete_wall_008', .62), paving=('concrete_pavement', .5), brick=('red_brick_03', 1), stone=('castle_wall_slates', 1), slate=('roof_slates_03', 1), metal=(None, .8), plain=(None, .8), copper=(None, .8), glass=(None, .1), water=(None, .3), light=(None, .8), beacon=(None, .5))
+SCAN = dict(concrete=('concrete_wall_008', .62), paving=('concrete_pavement', .5), brick=('red_brick_03', 1), paint=('red_brick_03', 1), stone=('castle_wall_slates', 1), slate=('roof_slates_03', 1), metal=(None, .8), plain=(None, .8), copper=(None, .8), glass=(None, .1), water=(None, .3), light=(None, .8), beacon=(None, .5))
 for l in models.LAYERS:
     mt = bpy.data.materials.new(l); mt.use_nodes = True; nt = mt.node_tree; bs = nt.nodes['Principled BSDF']; a = nt.nodes.new('ShaderNodeAttribute'); a.attribute_name = 'tint'; scan, gain = SCAN[l]; col = a.outputs['Color']
     mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'; mix.inputs[0].default_value = 1; nt.links.new(col, mix.inputs[6]); mix.inputs[7].default_value = (gain, gain, gain, 1)
@@ -18,6 +18,7 @@ for l in models.LAYERS:
         im = nt.nodes.new('ShaderNodeTexImage'); im.image = bpy.data.images.load(f'{PH}/{scan}/diff_1k.jpg'); px = np.empty(len(im.image.pixels), np.float32); im.image.pixels.foreach_get(px); mean = float((px.reshape(-1, 4)[:, :3] ** 2.2).mean()); g = nt.nodes.new('ShaderNodeRGBToBW'); nt.links.new(im.outputs[0], g.inputs[0])
         k = nt.nodes.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = gain / mean; nt.links.new(g.outputs[0], k.inputs[0]); nt.links.new(k.outputs[0], mix.inputs[7])
         nm = nt.nodes.new('ShaderNodeTexImage'); nm.image = bpy.data.images.load(f'{PH}/{scan}/nor_gl_1k.jpg'); nm.image.colorspace_settings.name = 'Non-Color'; nn = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(nm.outputs[0], nn.inputs['Color']); nt.links.new(nn.outputs[0], bs.inputs['Normal'])
+    if l == 'brick': [nt.links.remove(k) for k in (*mix.inputs[6].links, *mix.inputs[7].links)]; nt.links.new(im.outputs[0], mix.inputs[6]); mix.inputs[7].default_value = (1.5, 1.45, 1.4, 1)  # the scan's own colour, as the street's houses have it
     out = mix.outputs[2]
     if l in ('concrete', 'glass'):
         # What the game's shader will do as well. Concrete: a joint every casting (6 m), boards, rain's streaks. Glass: a blind or a lit room here and there.

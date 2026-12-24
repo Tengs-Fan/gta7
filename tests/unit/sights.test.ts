@@ -57,7 +57,12 @@ describe('landmarks', () => {
         }
       }
       const inside = layout.props.filter((p) => own(p.x, p.z, 0.3));
-      expect(inside.length).toBe(SIGHTS[s.id].trees.length + SIGHTS[s.id].lamps.length);
+      expect(inside.length).toBe([...SIGHTS[s.id].trees, ...SIGHTS[s.id].lamps].filter(([, z]) => z < deep / 2).length);
+      // What stands before its ground is off the pavement, too, and clear of the street.
+      for (const [x, z] of [...SIGHTS[s.id].trees, ...SIGHTS[s.id].lamps]) {
+        const p = toWorld(s.frame, x, z);
+        for (let a = 0; a < 8; a++) expect(world.roads.isOnRoad(p.x + 3 * Math.cos(a), p.z + 3 * Math.sin(a))).toBe(false);
+      }
       // Nothing solid of it reaches off its ground.
       for (const q of s.solids) for (const [x, z] of [[q.rect.minX, q.rect.minZ], [q.rect.maxX, q.rect.minZ], [q.rect.minX, q.rect.maxZ], [q.rect.maxX, q.rect.maxZ]] as const) {
         if (q.round) continue;

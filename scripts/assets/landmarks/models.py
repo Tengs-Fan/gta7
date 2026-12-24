@@ -3,8 +3,8 @@
 # streets round it, the far one for the skyline. Run by preview.py (looks) in Blender; no modifiers, so the numbers here are the model.
 import math
 PI = math.pi
-LAYERS = ['concrete', 'paving', 'glass', 'metal', 'plain', 'water', 'light', 'beacon', 'brick', 'copper', 'stone', 'slate']
-TILE = dict(concrete=4.0, paving=3.0, glass=3.1, metal=3.0, plain=4.0, water=6.0, light=1.0, beacon=1.0, brick=1.2, copper=3.0, stone=2.2, slate=2.0)
+LAYERS = ['concrete', 'paving', 'glass', 'metal', 'plain', 'water', 'light', 'beacon', 'brick', 'copper', 'stone', 'slate', 'paint']
+TILE = dict(concrete=4.0, paving=3.0, glass=3.1, metal=3.0, plain=4.0, water=6.0, light=1.0, beacon=1.0, brick=1.0, copper=3.0, stone=2.2, slate=2.0, paint=1.0)
 WARM, PALE, DARK, WHITE = (.66, .625, .57), (.82, .79, .74), (.34, .34, .35), (.90, .90, .88)
 
 class Mesh:
@@ -299,8 +299,18 @@ def roof(m, x0, x1, y0, y1, z, h, axis='x', over=.4, layer='slate', tint=(.36, .
     if walls:
         for a, sg in ((a0, 1), (a1, -1)): t = [T(a, b0, z), T(a, mid, z + h), T(a, b1, z)]; t = t if (sg > 0) == (axis == 'x') else t[::-1]; m.face(t, *walls)
 
+FONT = {'A': [(0, 0, 2, 6), (2, 6, 4, 0), (.8, 2, 3.2, 2)], 'Z': [(0, 6, 4, 6), (4, 6, 0, 0), (0, 0, 4, 0)], 'U': [(0, 6, 0, 1), (0, 1, 1, 0), (1, 0, 3, 0), (3, 0, 4, 1), (4, 1, 4, 6)], 'R': [(0, 0, 0, 6), (0, 6, 3, 6), (3, 6, 4, 5), (4, 5, 4, 4), (4, 4, 3, 3), (3, 3, 0, 3), (2, 3, 4, 0)],
+        'M': [(0, 0, 0, 6), (0, 6, 2, 2.6), (2, 2.6, 4, 6), (4, 6, 4, 0)], 'K': [(0, 0, 0, 6), (4, 6, 0, 2.4), (1.4, 3.6, 4, 0)], 'E': [(4, 0, 0, 0), (0, 0, 0, 6), (0, 6, 4, 6), (0, 3, 3.2, 3)], 'T': [(0, 6, 4, 6), (2, 6, 2, 0)], 'H': [(0, 0, 0, 6), (4, 0, 4, 6), (0, 3, 4, 3)], 'L': [(0, 6, 0, 0), (0, 0, 4, 0)]}
+def letters(m, P, text, mid, z, high, out, tint):
+    """Sign writing in strokes, `high` tall about u = mid on the wall P."""
+    k = high / 6; adv = 5.7 * k; u = mid - (len(text) * adv - 1.7 * k) / 2; w = .42 * k * 1.15
+    for ch in text:
+        for x0, y0, x1, y1 in FONT.get(ch, []):
+            L = math.hypot(x1 - x0, y1 - y0); dx, dy = (x1 - x0) / L, (y1 - y0) / L; a, b = (u + x0 * k - dx * w, z + y0 * k - dy * w), (u + x1 * k + dx * w, z + y1 * k + dy * w); m.face([P(a[0] + dy * w, a[1] - dx * w, out), P(b[0] + dy * w, b[1] - dx * w, out), P(b[0] - dy * w, b[1] + dx * w, out), P(a[0] - dy * w, a[1] + dx * w, out)], 'plain', tint)
+        u += adv
+
 # --- The domed stadium --------------------------------------------------------------------------------------------------------------
-DOME_A, DOME_B = 48.0, 31.5
+DOME_A, DOME_B, SHELL = 48.0, 31.5, (.62, .635, .63)
 def dome(near=True):
     """A drum of ribbed concrete with a ring of glass under its eaves, and over it a white roof of ribbed shells that slide one under the other."""
     m = Mesh(); n = 144 if near else 28; e = 2 / 2.7; se = lambda c: math.copysign(abs(c) ** e, c)
@@ -328,14 +338,15 @@ def dome(near=True):
     for x0, x1, k in shells:
         end = abs(x0 + x1) > 60; k0 = (9 if end else 6) if near else (3 if end else 1); xs = [x0 + (x1 - x0) * i / k0 for i in range(k0 + 1)]
         if end: xs = [math.copysign(A * math.sin(PI / 2 * (.44 + .56 * i / k0)), x0 + x1) for i in range(k0 + 1)]; xs = sorted(xs); xs[0], xs[-1] = (x0, xs[-1]) if x0 < 0 else (xs[0], x1); xs = [x0 if x0 < 0 and i == 0 else v for i, v in enumerate(xs)]
-        sheet(m, [arc(x, k) for x in xs], 'plain', (.86, .87, .86))
+        sheet(m, [arc(x, k) for x in xs], 'plain', SHELL)
         if near:  # ribs, and gutters lengthwise
             ribs = [x0 + (x1 - x0) * (i + .5) / max(1, round((x1 - x0) / 2.7)) for i in range(max(1, round((x1 - x0) / 2.7)))] if not end else [q for q in [math.copysign(29 + 2.7 * (i + .5), x0 + x1) for i in range(6)] if abs(q) < A - 1.2]
             for x in ribs:
                 lo, hi = arc(x, k), arc(x, k); mid = (0, 0, 18.2); up = lambda p, h: (p[0], p[1] * (1 + h / 30), p[2] + h * max(.2, (p[2] - 18.2) / (H * k)))
+                sheet(m, [[up(p, .03) for p in arc(x + o, k)] for o in (-.62, .62)], 'plain', tuple(c * .8 for c in SHELL))  # the dirt that gathers along it
                 for p, q in zip(lo, lo[1:]):
                     a, b, c, d = up(p, .3), up(q, .3), (p[0], p[1], p[2] - .05), (q[0], q[1], q[2] - .05); f = lambda t, o: (t[0] + o, t[1], t[2]); W = .16
-                    [m.face(q, 'plain', WHITE) for q in ([f(a, -W), f(b, -W), f(b, W), f(a, W)], [f(a, W), f(b, W), f(d, W), f(c, W)], [f(c, -W), f(d, -W), f(b, -W), f(a, -W)])]
+                    [m.face(q, 'plain', (.70, .71, .70)) for q in ([f(a, -W), f(b, -W), f(b, W), f(a, W)], [f(a, W), f(b, W), f(d, W), f(c, W)], [f(c, -W), f(d, -W), f(b, -W), f(a, -W)])]
         for xe, sg in ((x0, -1), (x1, 1)):  # the lip where a shell rides over its neighbour
             if abs(xe) >= A or (abs(xe) > 20) == end and end: continue
             lo = .87 if abs(xe) > 20 else .94
@@ -407,7 +418,7 @@ def flatiron(near=True):
         for x, y in ((-7.0, 7.5), (7.0, 7.5), (0, 1)): m.box(x - .7, x + .7, y - .5, y + .5, top + 4.4, top + 6.6, 'brick', BRICK); m.box(x - .85, x + .85, y - .65, y + .65, top + 6.4, top + 6.7, 'plain', CREAM, True)
     # The blunt end, painted: a heron over the lake before a low sun, on the bare brick.
     A, B = R1, L0; W = math.dist(A, B); P = on(A, B); m.face([P(0, 0), P(W, 0), P(W, top), P(0, top)], 'brick', BRICK, [(0, 0), (W, 0), (W, top), (0, top)]); wall = [0]
-    def paint(pts, tint): wall[0] += 1; o = .012 * wall[0]; m.face([P(u, z, o) for u, z in pts], 'brick', tint, pts)
+    def paint(pts, tint): wall[0] += 1; o = .012 * wall[0]; m.face([P(u, z, o) for u, z in pts], 'paint', tint, pts)
     x0, x1, z0, z1 = 1.0, W - 1.0, 3.4, top - .7; mid = W / 2; paint([(x0, z0), (x1, z0), (x1, z1), (x0, z1)], (.86, .56, .24)); hz = 8.6; k = 40 if near else 14
     sun = (W * .64, hz + 1.9)
     for i, (R, t) in enumerate(((8.6, (.88, .44, .16)), (6.6, (.84, .31, .11)), (4.7, (.74, .17, .07)), (3.0, (.98, .66, .28)))):
@@ -450,7 +461,7 @@ def market(near=True):
         line = lambda u: EAVE + 1.4 + (c - abs(u - c)) * k; arch = [(c + ro * math.cos(PI * i / seg), base + ro * math.sin(PI * i / seg)) for i in range(seg + 1)]
         # Under the arch: the wall with its doors; beside it, and over it up to the slope.
         for i, (u0, u1) in enumerate(((c - ro, c - 2.2), (c - 2.2, c + 2.2), (c + 2.2, c + ro))):
-            a, b = P(u0, 0)[:2], P(u1, 0)[:2]; d = u1 - u0; m.pane = (1.5, 3, 0, False); pierce(m, a, b, 0, base, .7, d - .7, .06, 3.9 + (.5 if i == 1 else 0), (d - 1.4) / 2 * .5, .5, trim=pale if near else None, bars=(1, 1) if near else None, off=u0, door=True)
+            a, b = P(u0, 0)[:2], P(u1, 0)[:2]; d = u1 - u0; m.pane = (1.5, 3, 0, False); pierce(m, a, b, 0, base, .7, d - .7, .06, 3.45, (d - 1.4) / 2 * .45, .5, trim=pale if near else None, bars=(1, 1) if near else None, off=u0, door=True)
         m.pane = (1.6, 2.2, base, False); Q([(0, 0), (c - ro, 0), (c - ro, line(c - ro)), (0, line(0))]); Q([(c + ro, 0), (W, 0), (W, line(W)), (c + ro, line(c + ro))])
         for a, b in zip(arch, arch[1:]): Q([b, a, (a[0], line(a[0])), (b[0], line(b[0]))]); m.face([P(*a), P(*b), P(*b, -.6), P(*a, -.6)], 'brick', BRICK)
         Q(arch, 'glass', (.42, .50, .54), -.45); m.face([P(c - ro, base), P(c + ro, base), P(c + ro, base, -.6), P(c - ro, base, -.6)], 'plain', pale)
@@ -459,7 +470,10 @@ def market(near=True):
                 a0, a1 = PI * i / seg, PI * (i + 1) / seg; f = lambda r_, a: (c + r_ * math.cos(a), base + r_ * math.sin(a)); Q([f(ro, a0), f(ro + .55, a0), f(ro + .55, a1), f(ro, a1)], 'plain', pale, .1); m.face([P(*f(ro + .55, a0), .1), P(*f(ro + .55, a0)), P(*f(ro + .55, a1)), P(*f(ro + .55, a1), .1)], 'plain', pale); m.face([P(*f(ro, a1), .1), P(*f(ro, a1), 0), P(*f(ro, a0), 0), P(*f(ro, a0), .1)], 'plain', pale)
                 b0, b1 = PI * i / seg, PI * (i + 1) / seg; Q([f(3.1, b0), f(3.25, b0), f(3.25, b1), f(3.1, b1)], 'plain', pale, -.38)
             for i in range(1, 8): a = PI * i / 8; s, d = math.sin(a), math.cos(a); Q([(c + d * .9 + s * .06, base + s * .9 - d * .06), (c + d * ro + s * .06, base + s * ro - d * .06), (c + d * ro - s * .06, base + s * ro + d * .06), (c + d * .9 - s * .06, base + s * .9 + d * .06)], 'plain', pale, -.38)
-            box_on(m, P, c - ro, c + ro, base - .3, base + .12, .12, 'plain', pale); q = [(c + 1.25 * math.cos(2 * PI * i / 24), 13.55 + 1.25 * math.sin(2 * PI * i / 24)) for i in range(24)]; Q([(c + (u - c) * 1.18, 13.55 + (z - 13.55) * 1.18) for u, z in q], 'plain', (.2, .28, .25), .06); Q(q, 'plain', (.93, .92, .86), .1)  # a clock
+            box_on(m, P, c - ro - .7, c + ro + .7, base - .15, base + .12, .16, 'plain', pale); box_on(m, P, c - 5.4, c + 5.4, 3.98, 4.92, .14, 'plain', (.045, .105, .085)); letters(m, P, 'AZURA MARKET HALL', c, 4.18, .54, .15, (.80, .66, .36))
+            for u in (c - 11.0, c - 7.6, c + 7.6, c + 11.0): box_on(m, P, u - .45, u + .45, 0, line(u) - .75, .32, 'brick', BRICK); box_on(m, P, u - .55, u + .55, 0, .8, .4, 'plain', pale); box_on(m, P, u - .55, u + .55, line(u) - .95, line(u) - .65, .42, 'plain', pale)
+            for a, b in ((1.4, c - ro - .75), (c + ro + .75, W - 1.4)): box_on(m, P, a, b, EAVE - .15, EAVE + .25, .2, 'plain', pale); box_on(m, P, a, b, 4.2, 4.45, .14, 'plain', pale)
+            q = [(c + 1.25 * math.cos(2 * PI * i / 24), 13.55 + 1.25 * math.sin(2 * PI * i / 24)) for i in range(24)]; Q([(c + (u - c) * 1.18, 13.55 + (z - 13.55) * 1.18) for u, z in q], 'plain', (.2, .28, .25), .06); Q(q, 'plain', (.93, .92, .86), .1)  # a clock
             Q([(c - .05, 13.4), (c + .05, 13.4), (c + .04, 14.55), (c - .04, 14.55)], 'metal', DARK, .13); Q([(c - .1, 13.5), (c + .02, 13.42), (c + .8, 13.95), (c + .75, 14.03)], 'metal', DARK, .13)
         for a, b in ((0, c), (c, W)):  # the coping
             q = [(a, line(a)), (b, line(b))]; f = [P(*q[0], .2), P(*q[1], .2), P(q[1][0], q[1][1] + .35, .2), P(q[0][0], q[0][1] + .35, .2)]; m.face(f, 'plain', pale); m.face([P(*q[0]), P(*q[1]), P(*q[1], .2), P(*q[0], .2)], 'plain', pale); m.face([P(q[0][0], q[0][1] + .35, .2), P(q[1][0], q[1][1] + .35, .2), P(q[1][0], q[1][1] + .35, -.5), P(q[0][0], q[0][1] + .35, -.5)], 'plain', pale); m.face([P(*q[1], -.5), P(*q[0], -.5), P(q[0][0], q[0][1] + .35, -.5), P(q[1][0], q[1][1] + .35, -.5)], 'brick', BRICK); m.face([P(*q[1], -.5), P(*q[0], -.5), P(q[0][0], EAVE, -.5), P(q[1][0], EAVE, -.5)][::-1], 'brick', BRICK)
@@ -484,7 +498,7 @@ def market(near=True):
 # --- The castle ---------------------------------------------------------------------------------------------------------------------
 def castle(near=True):
     """A rich man's castle on the ridge: rubble walls and red tiles, a round tower with a pointed roof, a taller one with battlements, a gatehouse one drives under, a glass house at its end."""
-    m = Mesh(); S, D, TILES = STONE, (.70, .65, .55), (.50, .20, .13); LA = 'stone'
+    m = Mesh(); S, D, TILES = STONE, (.70, .65, .55), (.235, .155, .13); LA = 'stone'
     def house(x0, x1, y0, y1, h, floors, wins, skip=()):
         c = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]; fh = h / floors; z = 0
         for s in range(4):
@@ -574,4 +588,9 @@ def glow(kind, x, y, z, layer):
         if y < -17: return .5 if z > .8 else 0
         if q < 15 and z < 19: return .7 if z < 15 else .15
         return .75 * math.exp(-(z - POD_H) / 16) if q > 24 and z > POD_H - .1 else 0
+    if layer in ('paint',): return .8 * math.exp(-max(0, z - 3) / 16)
+    if kind == 'dome': return .85 * math.exp(-(z - 18.4) / 9) if z > 18.4 and math.hypot(x / 48, y / 31.5) < 1 and layer == 'plain' else .5 * math.exp(-abs(z - 6.4) / 3) if z < 14 and z > 4.7 else 0
+    if kind == 'market': return .6 * math.exp(-max(0, z - 4) / 5) if abs(y) > 31.9 and z > .5 else .35 * math.exp(-abs(z - 3.6) / 1.2)
+    if kind == 'castle': return .75 * math.exp(-max(0, z - .5) / 7) if z > .1 and layer in ('stone', 'plain') else 0
+    if kind == 'flatiron': return .5 * math.exp(-abs(z - 4.9) / 1.6) if layer != 'paving' else 0
     return 0

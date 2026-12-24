@@ -37,16 +37,18 @@ export interface Sight {
 
 type Spot = readonly [x: number, z: number];
 
-/** The ground each needs along its street and away from it (m), whether it has the block to itself, and what the city puts on it: open spots, trees, lamps. */
-export const SIGHTS: Readonly<Record<SightId, { wide: number; deep: number; alone: boolean; spots: readonly Spot[]; trees: readonly Spot[]; lamps: readonly Spot[] }>> = {
-  tower: { wide: 44, deep: 44, alone: false, spots: [], trees: [], lamps: [] },
+/** The ground each needs along its street and away from it (m), whether it has the block to itself, and what the city puts on it and before it: open spots, trees, lamps, raised beds (from x0 to x1, `deep` out from z). */
+export const SIGHTS: Readonly<Record<SightId, { wide: number; deep: number; alone: boolean; spots: readonly Spot[]; trees: readonly Spot[]; lamps: readonly Spot[]; beds: ReadonlyArray<{ x0: number; x1: number; z: number; deep: number }> }>> = {
+  tower: { wide: 44, deep: 44, alone: false, spots: [], trees: [], lamps: [], beds: [] },
   hall: {
     wide: 66,
     deep: 93,
     alone: true,
     spots: [[-23.5, 31], [0, 15]],
-    trees: [[-31.3, 44], [-31.3, 37.5], [-31.3, 24], [30.6, 41], [30.6, 31], [30.6, 21]],
-    lamps: [[-30.8, 30.7], [-30.8, 18], [30.4, 36], [30.4, 26]],
+    // Three on each side of the square; the others on the paving that widens before it where the avenue runs aslant, a way open between them.
+    trees: [[-31.3, 37.5], [-31.3, 24], [30.6, 41], [30.6, 31], [30.6, 21], [-10, 51.7], [-1, 51.7], [-8.5, 58.7], [-30, 51.7], [-30, 58.7], [-30, 67.2]],
+    lamps: [[-30.8, 30.7], [-30.8, 18], [30.4, 36], [30.4, 26], [-15.5, 54.8], [-24.5, 63]],
+    beds: [{ x0: -13, x1: 5, z: 50.5, deep: 2.4 }, { x0: -13, x1: -4.5, z: 57.5, deep: 2.4 }, { x0: -33, x1: -27, z: 50.5, deep: 2.4 }, { x0: -33, x1: -27, z: 57.5, deep: 2.4 }, { x0: -33, x1: -27, z: 66, deep: 2.4 }],
   },
 };
 

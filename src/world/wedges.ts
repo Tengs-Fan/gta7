@@ -3,9 +3,10 @@
 // and what stands behind it, so that the drawing, the props and the colliders agree. The old grid has no such ground.
 
 import { CURB_H, SIDEWALK_W } from './constants';
-import { frameAt, inPlanRect, localX, localZ, planRect, rectCentre, type Frame, type PlanRect } from './frame';
+import { frameAt, inPlanRect, localX, localZ, planRect, rectCentre, toWorld, type Frame, type PlanRect } from './frame';
 import { addProp, hashInts, type Block, type CityLayout, type Rect } from './layout';
 import { Places } from './shops';
+import { SIGHTS } from './sights';
 import { insetLoop, lineLength, OutlineIndex, pointAt } from './outline';
 import { yardOn } from './yards';
 
@@ -317,6 +318,13 @@ export function wedges(L: CityLayout): Wedges {
       out.bays.push(...y.bays);
       for (const t of out.trees.slice(before)) taken.push([t.x, t.z, 1]);
       for (const q of y.beds) for (const p of q.line) taken.push([p.x + (p.nx * p.deep) / 2, p.z + (p.nz * p.deep) / 2, 1.5]);
+    }
+  }
+  // The landmarks' own beds (sights.ts).
+  for (const { id, frame } of L.sights) {
+    for (const { x0, x1, z, deep } of SIGHTS[id].beds) {
+      const line = Array.from({ length: Math.round((x1 - x0) / STEP) + 1 }, (_, i) => ({ ...toWorld(frame, x0 + i * STEP, z), nx: frame.sin, nz: frame.cos, deep }));
+      out.beds.push({ line, seed: hashInts(Math.round(x0 * 2), Math.round(z * 2), 0x51f) });
     }
   }
   return out;
