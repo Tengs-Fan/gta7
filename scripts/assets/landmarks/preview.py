@@ -10,7 +10,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True); scene = bpy.context.scene
 M = models.ALL[KIND](LOD == 'near'); xs, ys, zs = zip(*M.v); print(f'{KIND} {LOD}: {M.tris()} triangles, x {min(xs):.1f}..{max(xs):.1f} y {min(ys):.1f}..{max(ys):.1f} z {min(zs):.1f}..{max(zs):.1f}')
 me = bpy.data.meshes.new(KIND); me.from_pydata(M.v, [], M.f); uv = me.uv_layers.new(name='uv'); uv.data.foreach_set('uv', np.array([c for f in M.uv for c in f], np.float32).ravel())
 t = me.color_attributes.new('tint', 'FLOAT_COLOR', 'CORNER'); t.data.foreach_set('color', np.array([(*q, 1) for f, q in zip(M.f, M.tint) for _ in f], np.float32).ravel())
-SCAN = dict(concrete=('concrete_wall_008', .62), paving=('concrete_pavement', .5), brick=('red_brick_03', 1), metal=(None, .8), plain=(None, .8), copper=(None, .8), glass=(None, .1), water=(None, .3), light=(None, .8), beacon=(None, .5))
+SCAN = dict(concrete=('concrete_wall_008', .62), paving=('concrete_pavement', .5), brick=('red_brick_03', 1), stone=('castle_wall_slates', 1), slate=('roof_slates_03', 1), metal=(None, .8), plain=(None, .8), copper=(None, .8), glass=(None, .1), water=(None, .3), light=(None, .8), beacon=(None, .5))
 for l in models.LAYERS:
     mt = bpy.data.materials.new(l); mt.use_nodes = True; nt = mt.node_tree; bs = nt.nodes['Principled BSDF']; a = nt.nodes.new('ShaderNodeAttribute'); a.attribute_name = 'tint'; scan, gain = SCAN[l]; col = a.outputs['Color']
     mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'; mix.inputs[0].default_value = 1; nt.links.new(col, mix.inputs[6]); mix.inputs[7].default_value = (gain, gain, gain, 1)
@@ -40,6 +40,8 @@ for l in models.LAYERS:
         m2 = N('ShaderNodeMix'); m2.data_type = 'RGBA'; m2.blend_type = 'MULTIPLY'; m2.inputs[0].default_value = 1; L(out, m2.inputs[6]); cc = N('ShaderNodeCombineColor'); [L(f, cc.inputs[i]) for i in range(3)]; L(cc.outputs[0], m2.inputs[7]); out = m2.outputs[2]
     nt.links.new(out, bs.inputs['Base Color']); bs.inputs['Roughness'].default_value = dict(glass=.06, water=.03, metal=.35, plain=.45).get(l, .85); bs.inputs['Metallic'].default_value = dict(glass=.55, metal=.6).get(l, 0)
     if l == 'beacon': bs.inputs['Emission Color'].default_value = (1, .04, .02, 1); bs.inputs['Emission Strength'].default_value = 2
+    # What the game would not draw, the back of a face, shows as magenta.
+    if not os.environ.get('CLEAN'): ge, em, mx, ou = (nt.nodes.new(f'ShaderNode{q}') for q in ('NewGeometry', 'Emission', 'MixShader', 'OutputMaterial')); em.inputs[0].default_value = (1, 0, 1, 1); em.inputs[1].default_value = 3; nt.links.new(ge.outputs['Backfacing'], mx.inputs[0]); nt.links.new(bs.outputs[0], mx.inputs[1]); nt.links.new(em.outputs[0], mx.inputs[2]); nt.links.new(mx.outputs[0], ou.inputs[0]); ou.is_active_output = True
     me.materials.append(mt)
 me.polygons.foreach_set('material_index', [models.LAYERS.index(l) for l in M.layer]); me.validate(); me.update()
 ob = bpy.data.objects.new(KIND, me); scene.collection.objects.link(ob); bpy.context.view_layer.objects.active = ob; ob.select_set(True)
