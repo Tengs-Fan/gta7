@@ -11,7 +11,7 @@ import { groundSurface, type GroundTex } from '../textures';
 import { Overhangs } from '../overhangs';
 import { buildBuildings, buildSigns, buildingTextures, occupancy } from './buildings';
 import type { PlaceViews } from './placeView';
-import { LOD_REACH, type LodBatch, type LodMesh } from './kitLod';
+import { LOD_REACH, thinned, type LodBatch, type LodMesh } from './kitLod';
 import type { BuildingUniforms } from './facadeShader';
 import { setStorefrontDetail, STORE_NIGHT, type ShopFrontage } from './storefronts';
 import type { QualityTier } from '../quality';
@@ -105,7 +105,7 @@ export class CityView {
   readonly kitTextures: THREE.Texture[] = [];
 
   /** `split: false` keeps a shadow caster in one mesh: for a few pieces across the city, cells would only add draws; `split: true` gives a big batch that casts none its cells all the same. `fine` halves the cells' sides, for a batch of so many triangles that culling them is worth the draws. */
-  add(geo: THREE.BufferGeometry, mat: THREE.Material, opts: { shadow?: boolean; receive?: boolean; name?: string; split?: boolean; fine?: boolean } = {}): void {
+  add(geo: THREE.BufferGeometry, mat: THREE.Material, opts: { shadow?: boolean; receive?: boolean; name?: string; split?: boolean } = {}): void {
     if (this.software) {
       const mesh = new CulledStaticMesh(geo, mat, this.chunkSize);
       mesh.name = opts.name ?? '';
@@ -114,7 +114,7 @@ export class CityView {
       return;
     }
     // Layers that cast no shadow are thin ground surfaces: a few triangles a cell, so culling them saves nothing but draws.
-    const parts = (opts.split ?? opts.shadow) ? cityCells(geo, opts.fine ? this.chunkSize / 2 : this.chunkSize) : [geo];
+    const parts = (opts.split ?? opts.shadow) ? cityCells(geo, this.chunkSize) : [geo];
     for (const part of parts) {
       const m = new THREE.Mesh(part, mat);
       m.castShadow = opts.shadow ?? false;
@@ -146,7 +146,17 @@ export class CityView {
 
   /** The kit's fronts, drawn whole near the camera and coarse beyond (city/kitLod.ts; hardware tiers only). */
   addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false, size = this.chunkSize): THREE.Mesh[] {
-    const meshes = batch.meshes(mat, size);
+    return this.addLodMeshes(batch.meshes(mat, size), name, shadow);
+  }
+
+  /** The buildings' trim: far off without its thinnest faces, and in cells of half the side, for it has more triangles than all else. */
+  addTrim(geo: THREE.BufferGeometry, mat: THREE.Material, name: string): void {
+    if (this.software) return this.add(geo, mat, { shadow: true, name });
+    this.addLodMeshes(thinned(geo, mat, this.chunkSize / 2), name, true);
+    geo.dispose();
+  }
+
+  private addLodMeshes(meshes: LodMesh[], name: string, shadow: boolean): THREE.Mesh[] {
     for (const m of meshes) {
       m.name = name;
       m.castShadow = shadow;

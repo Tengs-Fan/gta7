@@ -10,7 +10,7 @@ import { WATER_Y } from '../world/constants';
 import { CAUSEWAY_NAME } from '../world/country';
 import { mkRect, type CityLayout, type Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
-import { countyShore, patchSeaMaterial, SEA_MID, SEA_RIPPLE, SEA_ROUGHNESS, seaGrid, seaPlane, seaUniforms, setCountyShore, setSeaFade, setSeaShelter, setShore, SKY_SUN_GLOW, snapSea, softwareSeaMaterial, updateSea, type SeaSky, type SeaUniforms } from './sea';
+import { countyShore, LAST_LIGHT, patchSeaMaterial, SEA_MID, SEA_RIPPLE, SEA_ROUGHNESS, seaGrid, seaPlane, seaUniforms, setCountyShore, setSeaFade, setSeaShelter, setShore, SKY_SUN_GLOW, snapSea, softwareSeaMaterial, updateSea, type SeaSky, type SeaUniforms } from './sea';
 import { seaShore } from './seaShore';
 import { bakeSeaShelter } from './seaShelter';
 import { waterNormalTexture } from './textures';
@@ -471,6 +471,11 @@ function envIntensity(night: number): number {
   return 0.4 + 0.35 * (1 - night);
 }
 
+/** By night the sea mirrors the map this much stronger than the ground takes it: about as bright as the clouds drawn over it. */
+const SEA_NIGHT_LIFT = 0.73;
+/** ...and this much more while the afterglow and the clouds in it shine over the dome's own dark blue. */
+const SEA_AFTERGLOW = 1.8;
+
 /** Colour of the baked sky's lower half (envMat): a dark haze under the horizon. */
 const HAZE = new THREE.Color(0.16, 0.15, 0.14);
 
@@ -740,6 +745,8 @@ export function shadeGain(sunlit: number): number {
 const DECK_LIGHT = 1.25;
 /** The night sky's light on open ground: the moon's and the city's glow off the air. */
 const NIGHT_SKY = 0.12;
+/** What the sky still has of the day an hour after sunset and before sunrise, the moon hardly up: gone two hours after. */
+const AFTERGLOW_SKY = 0.1;
 /** The moon's share of its old strength: it was the night's key light, and the lamps are now. */
 const CITY_MOON = 0.25;
 /** What the walls and streets send back of the sky's light they catch. */
@@ -848,10 +855,10 @@ export class Environment {
         uNoon: { value: 0 },
         uMoonPhase: { value: 0 },
         uHalo: { value: 0 },
-        uDusk: { value: 0 },
+        uDusk: this.sea.uDusk,
         uDuskGlow: col(),
-        uHorizonSun: col(),
-        uHorizonAway: col(),
+        uHorizonSun: this.sea.uHorizonSun,
+        uHorizonAway: this.sea.uHorizonAway,
         uEarthShadow: { value: 0 },
         uEarthShadowH: { value: 0 },
         uEarthShadowCol: col(),
@@ -1079,6 +1086,8 @@ export class Environment {
     (u.uTop!.value as THREE.Color).copy(s.top);
     (u.uHorizon!.value as THREE.Color).copy(s.horizon);
     u.uHdriMix!.value = this.hdri ? this.bakedHdriMix : 0;
+    const mapTop = this.sea.uMapTop.value.copy(s.top);
+    const mapHor = this.sea.uMapHorizon.value.copy(s.horizon);
     if (this.hdri) {
       // Per channel: what the HDRI must give an up-facing surface so the whole map gives the analytic sky's light (sun
       // included) times bakedRatio (iblSmoothing): the gradient's share, plus the change of the whole, over the HDRI's.
@@ -1107,6 +1116,9 @@ export class Environment {
         const kc = Math.max(0, grad[c] + all[c] * d) / Math.max(got, 1e-6);
         gt[c] = t0 * kc;
         gh[c] = h0 * kc;
+        const mix = this.bakedHdriMix;
+        mapTop[c] = lerp(s.top[c], hdri.meanTop[c] * gt[c], mix);
+        mapHor[c] = lerp(s.horizon[c], hdri.meanHorizon[c] * gh[c], mix);
       }
     }
     (u.uSun!.value as THREE.Color).copy(sun);
@@ -1298,7 +1310,12 @@ export class Environment {
 
     this.fog.color.copy(s.horizon).lerp(NIGHT_HORIZON_GLOW, dark * FOG_GLOW_STRENGTH * (1 - FOG_GLOW_AWAY * away)).lerp(s.top, 0.15 * (1 - night));
     // The dome's own horizon is orange on the sun's side alone (updateSky's uHorizonAway faces it).
-    if (this.canyon) this.fog.color.lerp(u.uHorizonAway!.value as THREE.Color, EVENING_AIR * evening(sunDir.y) * (1 - dark) * (1 - cloud));
+    if (this.canyon) this.fog.color.lerp(u.uHorizonAway!.value as THREE.Color, EVENING_AIR * evening(sunDir.y) * (1 - smoothstep(...LAST_LIGHT, night)) * (1 - cloud));
+    // Under a deck a low sun's sky has no colour at its foot, and the hills stand darker than the clouds, not paler.
+    if (this.canyon && !this.marchedAir) {
+      const deck = cloud * (1 - smoothstep(0.12, 0.75, sunDir.y));
+      weatherTint(this.fog.color, luminance(this.fog.color), 0.75 * deck, 1 - 0.5 * deck);
+    }
     this.fog.near = (this.software ? lerp(70, 50, night) : lerp(180, 90, night)) * (1 - (1 - HAZE_NEAR) * haze);
     // Clear daylight in the county needs a longer atmospheric runway so the far fields and ridge
     // settle into blue distance instead of collapsing into a pale strip at the camera's horizon.
@@ -1403,9 +1420,12 @@ export class Environment {
   private lightCity(hours: number, night: number, cloud: number, rain: number, storm: number, haze: number, flash: number): void {
     const y = this.sunDir.y;
     const day = skyShare(y, 1 - cloud) * smoothstep(-0.2, 0.06, y) * lerp(1, DECK_LIGHT * (1 - 0.2 * rain - 0.12 * storm), cloud);
-    const open = day + NIGHT_SKY * night * (1 + 0.3 * cloud);
+    const after = smoothstep(-0.55, -0.3, y) * (1 - 0.5 * cloud);
+    const open = day + NIGHT_SKY * night * (1 + 0.3 * cloud) + AFTERGLOW_SKY * night * after;
     const up = this.envFill ? this.upNow : this.bakedUp;
     this.scene.environmentIntensity = open / (Math.PI * Math.max(luminance(up), 1e-4));
+    // The map is as strong as the light it gives the ground, more than the dome draws at noon; the sea mirrors the dome.
+    if (this.scene.environment) this.sea.uSkyLift.value = lerp(1 / this.scene.environmentIntensity, Math.max(1 / this.scene.environmentIntensity, SEA_NIGHT_LIFT) * (1 + SEA_AFTERGLOW * after), smoothstep(...LAST_LIGHT, night));
     const f = this.frame;
     f.sky.set(up.r, up.g, up.b).multiplyScalar(Math.PI * this.scene.environmentIntensity);
     f.veil.set(cloud, 0, 0);

@@ -14,7 +14,7 @@ export type HitKind = 'none' | 'world' | 'flesh' | 'vehicle';
 export const PLAYER_SCOPED_EVENTS: ReadonlySet<string> = new Set([
   'money', 'wanted', 'dispatch', 'wasted', 'busted', 'respawn', 'message', 'subtitle', 'big', 'objective', 'stunt',
   'shopOpen', 'screenOpen', 'saveRequested', 'sprayed', 'fade', 'missionStarted', 'missionEnded', 'activityEnded',
-  'activityMilestone', 'streetRunCountdown', 'streetRunCheckpoint', 'streetRunFinished',
+  'activityMilestone', 'streetRunCountdown', 'streetRunCheckpoint', 'streetRunFinished', 'slept', 'homeRadio',
 ]);
 
 /** The player an event is about; absent means player slot 0, the single-player seat. */
@@ -80,6 +80,10 @@ export interface SimEvents {
   /** A sim-side marker asks the game to open one of its screens (ui/screens registry), e.g. 'exportBoard' or 'customs'. */
   screenOpen: { screen: string } & PlayerScoped;
   saveRequested: { poi: string } & PlayerScoped;
+  /** The clock has just gone on by a night in the flat's bed (sim/home.ts). */
+  slept: PlayerScoped;
+  /** The player turns the knob of the radio in his flat. */
+  homeRadio: PlayerScoped;
   sprayed: { cost: number } & PlayerScoped;
   scream: { x: number; y: number; z: number };
   /** Someone has just dashed out of the way of a car a player is driving at him (PedSystem.dodge): where his head is, and his id. */

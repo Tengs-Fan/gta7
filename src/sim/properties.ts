@@ -82,13 +82,15 @@ function rt(sim: Sim): GarageRuntime {
       if (e.character === sim.player) fresh.lastExit = e.vehicle;
     });
     // The six hours in hospital (twelve minutes in a cell) the respawn skips earn no takings: at $1,500 a day a death
-    // with no stars ($100) would earn $375 of them, a farm of $1,000 a minute.
-    sim.events.on('respawn', (e) => {
+    // with no stars ($100) would earn $375 of them, a farm of $1,000 a minute. Nor does a night in the flat's bed.
+    const skipped = (e: { playerId?: number }): void => {
       const s = propertyState(sim.progress);
       // A runtime dropped by a new game's reset leaves its listener behind: only the live one counts.
       if (runtime.get(sim) !== fresh || (e.playerId ?? 0) !== 0 || !s.business) return;
       s.accrueFrom += Math.max(0, gameHours(sim) - fresh.lastHours);
-    });
+    };
+    sim.events.on('respawn', skipped);
+    sim.events.on('slept', skipped);
     r = fresh;
     runtime.set(sim, r);
   }
@@ -230,7 +232,8 @@ function updateTakings(sim: Sim): void {
   const r = rt(sim);
   const s = propertyState(sim.progress);
   if (s.business) accrue(sim, s);
-  const home = sim.interactions.current(sim.players[0]!)?.kind === 'save';
+  const at = sim.interactions.current(sim.players[0]!);
+  const home = at?.kind === 'save' || at?.id === 'home:bed';
   if (home && !r.atHome) collectTakings(sim);
   r.atHome = home;
   r.lastHours = gameHours(sim);

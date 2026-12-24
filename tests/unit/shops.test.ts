@@ -269,8 +269,10 @@ describe('the other kinds', () => {
       expect(sim.progress.money).toBe(50 - GOODS[item].price);
       step(sim, 3);
       expect(sim.player.sit).toBe(1);
+      expect(sim.player.act).toBe(item);
       step(sim, 5);
       expect(sim.player.sit).toBe(0);
+      expect(sim.player.act).toBe('none');
       expect(Math.abs(sim.player.health - 20 - GOODS[item].health)).toBeLessThan(3);
     }
   });

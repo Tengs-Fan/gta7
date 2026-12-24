@@ -13,7 +13,7 @@ export interface Yard {
   beds: WedgeBed[];
   trees: Array<{ x: number; z: number; seed: number }>;
   bushes: Array<{ x: number; z: number; seed: number }>;
-  seats: Array<{ kind: 'bench' | 'bin'; x: number; z: number; rot: number }>;
+  seats: Array<{ kind: 'bench' | 'bin' | 'lamp'; x: number; z: number; rot: number }>;
   bays: Array<{ x: number; z: number; heading: number }>;
 }
 
@@ -76,6 +76,7 @@ export function yardOn(frame: Frame, r: Rect, kind: CityLayout['ground'][number]
     const b = (k - (rows - 1) / 2) * apart;
     for (const way of [-1, 1]) {
       let a = GAP / 2;
+      let placed = 0;
       while (a < long / 2 - (parking ? EDGE_BAYS : EDGE)) {
         const run = RUNS.find((l) => {
           if (a + l > long / 2 - (parking ? EDGE_BAYS : EDGE)) return false;
@@ -111,6 +112,9 @@ export function yardOn(frame: Frame, r: Rect, kind: CityLayout['ground'][number]
             if (seed % 5 < 3 && free(q.x, q.z, 0.2, 1.5)) out.seats.push({ kind: 'bin', ...q, rot: 0 });
           }
         }
+        // A lamp in every other way between two, or the yard is black at night.
+        const l = at(way * (a + run + GAP / 2), b);
+        if (++placed % 2 === 1 && free(l.x, l.z, 0.4, OFF)) out.seats.push({ kind: 'lamp', ...l, rot: Math.atan2(across.x, across.z) });
         a += run + GAP;
       }
     }
