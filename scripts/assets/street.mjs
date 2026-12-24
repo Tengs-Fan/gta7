@@ -11,7 +11,7 @@ const acg = (id, size = 1024) => ({
 
 const shingles = { set: 'shingles', license: 'bake-shingles', size: 1024, ormSize: 512, maps: { albedo: 'baked/shingles_diff.png', normal: 'baked/shingles_nor_gl.png', orm: 'baked/shingles_arm.png' } };
 
-export const streetSets = [{ ...acg('Ground054'), ormSize: 512 }, ph('red_brick'), ph('red_brick_03'), acg('Bricks105'), { ...acg('WoodSiding009'), ormSize: 512 }, ph('concrete_wall_008'), ph('plastered_wall'), ph('asphalt_04'), shingles];
+export const streetSets = [{ ...acg('Ground054'), ormSize: 512 }, ph('red_brick'), ph('red_brick_03'), acg('Bricks105'), { ...acg('WoodSiding009'), ormSize: 512 }, ph('concrete_wall_008'), ph('plastered_wall'), { ...ph('castle_wall_slates'), ormSize: 512 }, ph('asphalt_04'), shingles];
 
 /** Single maps: window joinery (albedo with a joinery mask in alpha; normal xy with occlusion in blue), rooms and shops seen through glass. */
 export const bakedMaps = [

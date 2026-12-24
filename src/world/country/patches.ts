@@ -88,12 +88,16 @@ function lay(layout: CityLayout): Patch[] {
     const [s, m, n] = key.split(',').map(Number) as [number, number, number];
     const seed = hashInts(s + 11, m * 31 + n);
     if ((seed >>> 8) % 100 < FALLOW * 100) continue;
-    const f = (x: number, z: number): number => {
-      const [i, j] = [Math.round((x - b.minX) / STEP), Math.round((z - b.minZ) / STEP)];
+    const point = (i: number, j: number): number => {
       const k = j * nx + i;
       if (i < 0 || j < 0 || i >= nx || j >= nz || side[k] !== s) return -STEP;
       const inner = n === 0 ? off[k]! - BANDS[0] : off[k]! - BANDS[n]! - BALK;
       return Math.max(-STEP, Math.min(free[k]!, inner, BANDS[n + 1]! - BALK - off[k]!, along[k]! - m * LONG - BALK, (m + 1) * LONG - BALK - along[k]!));
+    };
+    const f = (x: number, z: number): number => {
+      const [u, v] = [(x - b.minX) / STEP, (z - b.minZ) / STEP];
+      const [i, j] = [Math.floor(u), Math.floor(v)];
+      return (point(i, j) * (1 - u + i) + point(i + 1, j) * (u - i)) * (1 - v + j) + (point(i, j + 1) * (1 - u + i) + point(i + 1, j + 1) * (u - i)) * (v - j);
     };
     for (const loop of traceField(f, box.minX - 2 * STEP, box.minZ - 2 * STEP, box.maxX + 2 * STEP, box.maxZ + 2 * STEP, STEP)) {
       if (loopArea2(loop) / 2 < LEAST) continue;

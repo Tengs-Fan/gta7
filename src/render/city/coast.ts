@@ -7,7 +7,7 @@ import { CURB_H, DECK_SLAB, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../
 import { frameAt, IDENTITY, rectCentre, worldBounds, worldX, worldZ } from '../../world/frame';
 import { PARAPET_H, PARAPET_T, rectContains, type CityLayout, type Rect, type RoadLine } from '../../world/layout';
 import { foreshoreReach, shores, type Shore } from '../../world/shore';
-import { bluffRise, lookoutRail, type Rise } from '../../world/terrain';
+import { bluffRise, lookoutRail, riseAt, type Rise } from '../../world/terrain';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Street } from '../../world/streets';
 import { spatialKey } from '../spatial';
@@ -493,9 +493,12 @@ function revetments(view: CityView, shore: Shore[]): void {
   });
 }
 
-/** The ground at the land's edge of shore `s` at (x, z): the top of its wall or cliff. */
+/**
+ * The ground at the land's edge of shore `s` at (x, z): the top of its wall or cliff. (Not groundHeight: a millimetre in from one
+ * side of a sharp corner is past the other, where that is the seabed.)
+ */
 function cliffTop(world: StaticWorld, s: Shore, x: number, z: number): number {
-  return world.groundHeight(x - s.nx * 1e-3, z - s.nz * 1e-3);
+  return CURB_H + riseAt(world.layout.rises, x - s.nx * 1e-3, z - s.nz * 1e-3);
 }
 
 /**
@@ -541,5 +544,5 @@ function cliffs(view: CityView, shore: Shore[]): void {
       for (let k = 0; k < rows; k++) g.quad(...pts[i]![k]!, ...pts[i + 1]![k]!, ...pts[i + 1]![k + 1]!, ...pts[i]![k + 1]!, [0, 0, 1, 0, 1, 1, 0, 1]);
     }
   }
-  view.add(g.build(), withRockScan(new THREE.MeshStandardMaterial({ color: CLIFF_ROCK, roughness: 0.95, flatShading: true })), { shadow: true, name: 'cliffs' });
+  view.add(g.build(), withRockScan(new THREE.MeshStandardMaterial({ color: CLIFF_ROCK, roughness: 0.95, flatShading: true }), true), { shadow: true, name: 'cliffs' });
 }

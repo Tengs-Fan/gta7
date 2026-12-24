@@ -154,10 +154,10 @@ describe('a block of five sides', () => {
       expect(inRing(line.inner, p.x, p.z), `${p.x},${p.z}`).toBe(true);
     }
     const ground = [{ frame, rect: { ...lot, maxX: 110 }, kind: 'parking' }, { frame, rect: { ...lot, minX: 110 }, kind: 'yard' }] as GroundPatch[];
-    const [w] = wedgesOf({ blocks: [block], ground } as unknown as CityLayout);
+    const [w] = wedgesOf({ blocks: [block], ground, buildings: [], plan: {} } as unknown as CityLayout);
     expect(w!.kind).toBe('yard');
     const f = new Flats(3);
-    layWedge(f, w!, [1e5, 1e5, 1e5, 1e5], CURB_H);
+    layWedge(f, w!, () => [1e5, 1e5, 1e5, 1e5], CURB_H);
     const g = f.build();
     const flat = new THREE.BufferGeometry().copy(g);
     // The fill alone, below the lip that hangs over the paving.

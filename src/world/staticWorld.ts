@@ -13,6 +13,7 @@ import { inPlanRect, rectCentre, worldBounds, frameAt, IDENTITY } from './frame'
 import { cellBlock, generateCity, headlandAt, insetRect, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
+import { cemeteryWall, type WallPiece } from './cemeteryWall';
 import { PARK_LAMP, parkLamps, type ParkLamp } from './parkLamps';
 import { RoadNetwork } from './roads';
 import { SidewalkGraph } from './sidewalks';
@@ -50,6 +51,9 @@ export const FERRIS_HUB = 28.5;
 export const FERRIS_LEG_X = 12.1;
 export const FERRIS_LEG_Z = 3.2;
 
+/** From a room's doorstep to its marker on the pavement (m), as in the old city. */
+const DOOR_TO_MARKER = 2;
+
 export class StaticWorld {
   readonly layout: CityLayout;
   readonly roads: RoadNetwork;
@@ -67,6 +71,8 @@ export class StaticWorld {
   /** Decks and ramps by grid cell, for groundHeight. */
   /** The lanterns of the parks and the promenade: solid, but no props. */
   readonly parkLamps: readonly ParkLamp[];
+  /** The wall round the cemetery and its gate's piers, solid after the lanterns. */
+  readonly cemeteryWall: readonly WallPiece[];
   private readonly surfaces: SurfaceGrid;
   readonly scratchHit = makeRayHit();
   /** The ground Las Lomas County's rises stand on (countryFloor), for riseRay. */
@@ -80,11 +86,26 @@ export class StaticWorld {
     const b = this.layout.bounds;
     this.grid = new StaticGrid(b.worldMinX, b.worldMinZ, b.worldMaxX, b.worldMaxZ, 12);
     this.places = new Places(this.layout);
+    // On a plan that bends a room lies where its building's front has space for it: the marker moves from the middle of the front to its door.
+    if (this.layout.shape) {
+      for (const { spec, outside: o, inside: i } of this.places.rooms) {
+        const poi = this.layout.pois.find((p) => p.id === spec.poi);
+        if (!poi) continue;
+        const d = Math.hypot(o.x - i.x, o.z - i.z);
+        poi.x = o.x + ((o.x - i.x) / d) * DOOR_TO_MARKER;
+        poi.z = o.z + ((o.z - i.z) / d) * DOOR_TO_MARKER;
+      }
+    }
     this.buildColliders();
     this.surfaces = buildSurfaceGrid(this.layout.decks.map((d) => worldBounds(d.frame, d.rect)), this.layout.ramps.map(rampBounds));
     // After every other collider, so each keeps its id.
     this.parkLamps = parkLamps(this);
     for (const p of this.parkLamps) this.grid.addCircle(p.x, p.z, PARK_LAMP.radius, p.y, p.y + PARK_LAMP.top, 'lamp');
+    this.cemeteryWall = cemeteryWall(this.layout);
+    const { frame } = attractionOf(this.layout, 'cemetery');
+    for (const { rect, top } of this.cemeteryWall) this.grid.addPlanBox(frame, rect, CURB_H, top, 'wall');
+    const props = this.layout.props;
+    for (let i = this.layout.firstDockFence; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
   }
 
   private buildColliders(): void {
@@ -149,8 +170,8 @@ export class StaticWorld {
     for (const s of [...country.places.solids, ...country.lakeland.solids]) solid(s);
     for (const h of country.valley.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
     for (const s of [...country.valley.solids, ...country.oddities.solids]) solid(s);
-    // The signals on the drowned cells' corners (layout.ts drown), the last props, after every older collider.
-    for (let i = this.layout.firstQuaySignal; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
+    // The signals on the drowned cells' corners (layout.ts drown), after every older collider.
+    for (let i = this.layout.firstQuaySignal; i < this.layout.firstDockFence; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.
     for (const [id, rooms] of this.placesByBuilding()) {
       const b = this.layout.buildings.find((o) => o.id === id)!;
@@ -283,9 +304,10 @@ export class StaticWorld {
         // The tower's legs, and the stock tank beside it (low, so no hiding place).
         g.addCircle(p.x + STOCK_TANK.dx, p.z, STOCK_TANK.r, p.y, p.y + STOCK_TANK.h, 'rock');
         return g.addCircle(p.x, p.z, p.w / 2, p.y, p.y + p.h, 'pillar').id;
-      case 'fence': {
-        // A run of post-and-rail: it gives way like a bench.
-        const along = Math.abs(Math.sin(p.rot)) > 0.7;
+      case 'fence':
+      case 'chainlink': {
+        // A run of post-and-rail or of chain link: it gives way like a bench, and hides nothing.
+        const along = Math.abs(Math.sin(p.rot)) > Math.SQRT1_2;
         const hw = along ? p.d / 2 : p.w / 2;
         const hd = along ? p.w / 2 : p.d / 2;
         return this.addPropBox(p, hw, hd, p.y + p.h, 'bench', i, true);

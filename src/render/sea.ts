@@ -52,14 +52,20 @@ export const SEA_ROUGHNESS = 0.06;
  * still: its ripples are this share of the sea's, and its body is what a city's water is, a dark green brown.
  */
 const STILL_SHELTER = [0.04, 0.3] as const;
+/** That look fades this far (m) out from the walls, and over the county's shoals, these depths (m), into the shallows' own. */
+const STILL_OUT = [40, 150] as const;
+const STILL_SHOAL = [4, 6.5] as const;
 const STILL_RIPPLES = 0.2;
 const STILL_BODY = [0.011, 0.016, 0.0105] as const;
+/** Along the open shore, however still it lies there, the water takes no more of that than this: the rest is the sea's blue. */
+const STILL_OPEN = 0.45;
+/** The share of the sunlight in the water that a shadow on its surface leaves in it. */
+const SHADE_GLOW = 0.4;
 /** The quay's top stands this high over the water (m), and the fronts behind it this far back (m). */
 const BANK_TOP = CURB_H - WATER_Y + 0.9;
 const BANK_BACK = 15;
-/** The reads of the shore map a mirrored ray takes to find it, and how far (m) from a wall it may end and still have found it. */
+/** The reads of the shore map a mirrored ray takes to find it. */
 const BANK_STEPS = 8;
-const BANK_MISS = 4;
 /**
  * The baked sky's sun (Environment's envMat): its colour times gain times pow(cos, pow) of the angle from it, a glow
  * some 28 degrees across, far brighter than the dome's own (SKY_SUN_HALO). The sea takes `taken` of it back out of the
@@ -690,7 +696,8 @@ float seaCountyOut(vec2 p) {
 }
 /**
  * The city's shore at a point: x, the depth; y, the metres out from the nearest wall, z, from the land and its sand (both
- * less than 0 inside them, and past the map's edge going on from there); w, 1 over the beach, fading off its ends.
+ * less than 0 inside them, and past the map's edge going on from there); w, 1 over the beach, fading off its ends, and below
+ * 0 in the water cut into the land, to -1 in the middle of it.
  */
 vec4 seaShoreAt(vec2 p) {
   vec2 t = (p - uShoreBox.xy) * uShoreBox.zw;
@@ -702,7 +709,7 @@ vec4 seaShoreAt(vec2 p) {
 }
 /** 1 where the surf bands and the swash may run: over the city's beach and off its ends, and round the county, all beach. */
 float seaOnBeach(vec2 p, vec4 shore) {
-  return max(shore.w, seaInCounty(p)) * (1.0 - ${n(LAKE_SURF)} * seaInLake(p));
+  return max(max(shore.w, 0.0), seaInCounty(p)) * (1.0 - ${n(LAKE_SURF)} * seaInLake(p));
 }
 float seaDepthAt(vec2 p, vec4 shore) {
   return min(shore.x, seaCountyDepth(p));
@@ -881,8 +888,8 @@ void RE_Direct_Sea( const in IncidentLight directLight, const in vec3 geometryPo
  */
 /**
  * What still water mirrors along the world ray `r` from `p`: the far bank out of the last frame (waterMirror.ts), where
- * the ray meets the quay or, over its top, the fronts behind it; `sky` where that frame does not
- * reach. Three reads up the wall, as far apart as the ripples there would smear it.
+ * the ray meets the quay or, over its top, the fronts behind it, or far out past any wall, where parallax no longer
+ * tells; `sky` where that frame does not reach. Three reads up the wall, as far apart as the ripples there would smear it.
  */
 const SEA_BANK_GLSL = /* glsl */ `
 uniform sampler2D uBankTex;
@@ -899,7 +906,6 @@ vec3 seaBank( vec3 p, vec3 r, vec3 sky ) {
     d = seaShoreAt( p.xz + r.xz * t ).y;
     t += max( d, 0.0 ) / flat2;
   }
-  if ( d > ${n(BANK_MISS)} ) return sky;
   t += ${n(BANK_BACK)} / flat2 * smoothstep( ${n(BANK_TOP - 0.3)}, ${n(BANK_TOP + 0.3)}, r.y * t );
   vec4 sum = vec4( 0.0 );
   for ( int i = - 1; i <= 1; i ++ ) sum += bankRead( p + ( r + vec3( 0.0, float( i ) * 0.022, 0.0 ) ) * t );
@@ -1112,7 +1118,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   vec4 seaShore = seaShoreAt( vSeaXZ );
   float seaDepth = seaDepthAt( vSeaXZ, seaShore );
   // The city beach's waterline bends (shoreBay): short of it the sea is not drawn and the wet sand under it shows.
-  float seaBay = shoreBay( vSeaXZ.y ) * seaShore.w * ( 1.0 - smoothstep( 0.0, 1.5, seaDepth ) );
+  float seaBay = shoreBay( vSeaXZ.y ) * max( seaShore.w, 0.0 ) * ( 1.0 - smoothstep( 0.0, 1.5, seaDepth ) );
   if ( seaBay > 0.0 && seaDepth < seaBay ) discard;
   seaDepth -= seaBay;
   float lake = seaInLake( vSeaXZ );
@@ -1125,8 +1131,10 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   float seaFoamAmt = 0.0;
   SeaWave seaW = seaWave( vSeaXZ, dFdx( vSeaXZ ), dFdy( vSeaXZ ), uSeaSkip * step( ${n(SURF_REACH)}, seaDepth ) );
   vec4 seaSh = seaShelterAt( vSeaXZ );
-  // How far the water lies still here (and is not the beach's, nor the lake's, which has its own look).
-  float seaStill = ( 1.0 - smoothstep( ${n(STILL_SHELTER[0])}, ${n(STILL_SHELTER[1])}, seaSh.x ) ) * ( 1.0 - lake ) * ( 1.0 - seaOnBeach( vSeaXZ, seaShore ) );
+  // How far the water lies still here (and is not the beaches', nor the lake's, which has its own look): out from the walls it
+  // turns into the open sea, whatever its shelter.
+  float seaStill = ( 1.0 - smoothstep( ${n(STILL_SHELTER[0])}, ${n(STILL_SHELTER[1])}, seaSh.x ) ) * ( 1.0 - lake ) * ( 1.0 - smoothstep( ${n(STILL_OUT[0])}, ${n(STILL_OUT[1])}, seaShore.y ) )
+    * ( 1.0 - max( seaShore.w, seaInCounty( vSeaXZ ) * ( 1.0 - smoothstep( ${n(STILL_SHOAL[0])}, ${n(STILL_SHOAL[1])}, seaDepth ) ) ) );
   vec3 seaBrk = vec3( 0.0 );
   if ( seaW.deep < 0.5 ) seaBrk = seaSurfAt( seaW.surf, vSeaXZ.y, seaSh.x );
   // How much of a breaker one pixel spans.
@@ -1150,7 +1158,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   // A breaker's face darkens as it rears up before it breaks.
   float seaFace = 0.0;
   if ( seaW.deep < 0.5 ) seaFace = ${n(SURF_FACE)} * seaSurfFace( seaBrk, seaW.surfDepth, seaCyc ) * seaSurfShelve( seaSh ) * seaOnBeach( vSeaXZ, seaShore );
-  vec3 seaBody = mix( seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ, seaShore ) * ( 1.0 - seaFace ), vec3( ${STILL_BODY.map(n).join(', ')} ), seaStill );
+  vec3 seaBody = mix( seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ, seaShore ) * ( 1.0 - seaFace ), vec3( ${STILL_BODY.map(n).join(', ')} ), seaStill * mix( ${n(STILL_OPEN)}, 1.0, max( - seaShore.w, 0.0 ) ) );
 #if defined( USE_NORMALMAP ) && defined( SEA_NEAR )
   {
     // On High the bed shows through the shallows (SEA_BED): the surface's ripples focus the sun into a net of bright
@@ -1175,7 +1183,11 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   diffuseColor.rgb = mix( seaBody, vec3( 0.82, 0.86, 0.86 ), seaFoamAmt );`,
       )
       .replace('#include <clearcoat_normal_fragment_begin>', '#if defined( USE_NORMALMAP ) && defined( SEA_NEAR )\n#undef texture2D\n#define texture2D texture\n#endif\n#include <clearcoat_normal_fragment_begin>')
-      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;\n#include <aomap_fragment>`)
+      .replace('#include <aomap_fragment>', `#if NUM_DIR_LIGHTS > 0
+  // Water is lit through its depth: in the shadow of a pier or a wall it keeps light from the sunlit water round it.
+  reflectedLight.directDiffuse = max( reflectedLight.directDiffuse, ${n(SHADE_GLOW)} * ( 1.0 - seaFoamAmt ) * directionalLights[ 0 ].color * saturate( dot( geometryNormal, directionalLights[ 0 ].direction ) ) * BRDF_Lambert( material.diffuseColor ) );
+#endif
+  reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;\n#include <aomap_fragment>`)
       .replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>

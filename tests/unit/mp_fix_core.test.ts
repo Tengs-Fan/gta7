@@ -109,7 +109,8 @@ describe('witness calls end with the player who committed the crime (MP-SCR-CORE
     const mine = r.sim.witnesses.calls.find((c) => c.slot === stays)!;
     r.leave(b);
     expect(theirs.state).toBe('lost');
-    for (let k = 0; k < 9 * 60 && mine.state === 'calling'; k++) r.step();
+    // He gets away first, takes out his phone after about 3 s and talks for 5.
+    for (let k = 0; k < 14 * 60 && mine.state === 'calling'; k++) r.step();
     expect(mine.state).toBe('reported');
     expect(stays.wanted.level).toBe(1);
     expect(r.tickErrors).toBe(0);

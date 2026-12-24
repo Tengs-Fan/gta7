@@ -10,6 +10,7 @@ import type { CrowdView } from '../../src/render/crowd';
 import { neutralInput, type PlayerInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
 import { StaticWorld } from '../../src/world/staticWorld';
+import { GRID_PLAN } from '../../src/world/streets';
 
 const DT = 1 / 60;
 export const CROWD_FRAMES = 240;
@@ -53,7 +54,7 @@ function samplePart(mesh: THREE.InstancedMesh): CrowdPartSample {
 
 /** Walks, then aims and fires a pistol, among a civilian, a cop and a second civilian, drawing every frame. */
 export function recordCrowdScene(cv: CrowdView, localId: (sim: Sim) => number): CrowdBaseline {
-  const sim = new Sim({ world: new StaticWorld(), ambient: false, police: false });
+  const sim = new Sim({ world: new StaticWorld(undefined, GRID_PLAN), ambient: false, police: false });
   const p = sim.player;
   const x = p.pos.x;
   const z = p.pos.z;

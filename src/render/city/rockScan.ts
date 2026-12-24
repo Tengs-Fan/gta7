@@ -29,8 +29,11 @@ float rkL = 1.0;
   diffuseColor.rgb *= mix( vec3( 1.0 ), rkC / ${LUMA.toFixed(3)} * vec3( 0.72, 1.06, 1.7 ), 0.45 ) * pow( rkL, 0.7 ) * clamp( mix( 1.0, rkB, 0.6 ), 0.6, 1.4 );
 }`;
 
-/** Chains the scan onto a rock's material, after its own patches. */
-export function withRockScan<T extends THREE.MeshStandardMaterial>(mat: T): T {
+/**
+ * Chains the scan onto a rock's material, after its own patches. `sheet`: an open face, not a closed stone; seen on its edge
+ * some of its samples have no light that is a number (finite.ts), and those are left out.
+ */
+export function withRockScan<T extends THREE.MeshStandardMaterial>(mat: T, sheet = false): T {
   const scan = assets.texture(ROCK_ID);
   if (!scan) return mat;
   scan.wrapS = scan.wrapT = THREE.RepeatWrapping;
@@ -50,6 +53,7 @@ export function withRockScan<T extends THREE.MeshStandardMaterial>(mat: T): T {
   #endif
   vRock = ( modelMatrix * rkAt ).xyz;
 }`);
+    if (sheet) shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif ( ! ( dot( abs( gl_FragColor.rgb ), vec3( 1.0 ) ) < 1e9 ) ) discard;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D uRock;\nvarying vec3 vRock;')
       .replace('#include <color_fragment>', `#include <color_fragment>\n${ROCK}`)
@@ -64,6 +68,6 @@ export function withRockScan<T extends THREE.MeshStandardMaterial>(mat: T): T {
   if ( abs( rkD ) > 0.0 && abs( rkD ) < 1e6 && dot( rkG, rkG ) < 1e12 ) normal = normalize( abs( rkD ) * normal - rkG );
 }`);
   };
-  mat.customProgramCacheKey = () => `${key()}|gta7-rock-scan`;
+  mat.customProgramCacheKey = () => `${key()}|gta7-rock-scan${sheet ? '-sheet' : ''}`;
   return mat;
 }

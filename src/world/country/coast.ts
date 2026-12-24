@@ -126,3 +126,32 @@ export function inlandRects(shore: ShoreField, holes: readonly Rect[]): Rect[] {
   }
   return rectsMinus(out, holes);
 }
+
+/** How many rectangles the sea's shader can take for the shelf (render/sea.ts MAX_COUNTY_LAND). */
+const SHELF_RECTS = 14;
+
+/**
+ * The land as the sea's shelf falls away from it: strips from the north shore to the south, each to where most of it is
+ * land. The shelf begins 25 m out and is seen only as the water's colour, so a cove or a cape in a strip makes no odds.
+ */
+export function shelfRects(shore: ShoreField): Rect[] {
+  const b = shore.box;
+  const land = (x: number, z: number) => shore.at(x, z) < 0;
+  const middle = (v: number[]) => v.sort((p, q) => p - q)[v.length >> 1]!;
+  const xs: number[] = [];
+  const reach = new Map<number, readonly [number, number]>();
+  for (let x = b.minX; x <= b.maxX; x += CELL) {
+    let [z0, z1] = [b.minZ, b.maxZ];
+    while (z0 < z1 && !land(x, z0)) z0 += CELL;
+    while (z1 > z0 && !land(x, z1)) z1 -= CELL;
+    // The Sound's capes and the west's: a strip ends where the shore still runs for half the county's length.
+    if (z1 - z0 < (b.maxZ - b.minZ) / 2) continue;
+    xs.push(x);
+    reach.set(x, [z0, z1]);
+  }
+  const wide = xs.length / SHELF_RECTS;
+  return Array.from({ length: SHELF_RECTS }, (_, k) => {
+    const own = xs.slice(Math.round(k * wide), Math.round((k + 1) * wide) + 1);
+    return { minX: own[0]!, minZ: middle(own.map((x) => reach.get(x)![0])), maxX: own[own.length - 1]!, maxZ: middle(own.map((x) => reach.get(x)![1])) };
+  });
+}

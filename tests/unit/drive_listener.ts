@@ -2,7 +2,7 @@
 import { expect } from 'vitest';
 import type { Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
-import type { Lane, Turn } from '../../src/world/roads';
+import { type Lane, laneHeading, laneX, laneZ, type Turn } from '../../src/world/roads';
 import { input } from './helpers';
 import { boardCar, routeBot } from './story2_bots';
 
@@ -59,7 +59,7 @@ export function driveTo(sim: Sim, car: Vehicle, to: { x: number; z: number }, r:
   };
   bot.ai.resetPath();
   const on = sim.roads.nearestLane(to.x, to.z);
-  const at = { x: on.lane.sx + on.lane.dx * on.s, z: on.lane.sz + on.lane.dz * on.s };
+  const at = { x: laneX(on.lane, on.s), z: laneZ(on.lane, on.s) };
   let mark = { x: car.pos.x, z: car.pos.z, t: 0 };
   for (let t = 0; t < max; t += DT) {
     if (Math.hypot(car.pos.x - mark.x, car.pos.z - mark.z) > 8) mark = { x: car.pos.x, z: car.pos.z, t };
@@ -68,8 +68,8 @@ export function driveTo(sim: Sim, car: Vehicle, to: { x: number; z: number }, r:
     if (t - mark.t > JAMMED) {
       clearRoad(sim, car, 16);
       const { lane, s } = sim.roads.nearestLane(car.pos.x, car.pos.z);
-      park(car, { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s });
-      car.heading = lane.heading;
+      park(car, { x: laneX(lane, s), z: laneZ(lane, s) });
+      car.heading = laneHeading(lane, s);
       bot.ai.resetPath();
       mark.t = t;
     }
@@ -95,7 +95,7 @@ export function car(sim: Sim, x: number, z: number): Vehicle {
   const near = sim.roads.nearestLane(x, z);
   const l = near.lane;
   const s = Math.min(Math.max(near.s, 8), l.length - 8);
-  const v = sim.spawnVehicle('sedan', l.sx + l.dx * s, l.sz + l.dz * s, l.heading);
+  const v = sim.spawnVehicle('sedan', laneX(l, s), laneZ(l, s), laneHeading(l, s));
   v.persistent = true;
   boardCar(sim, v);
   return v;
