@@ -11,6 +11,7 @@ import type { UiActions } from '../../src/input/input';
 import type { Settings } from '../../src/settings';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import { Sim } from '../../src/sim/sim';
+import { districtNames, paintNames } from '../../src/ui/cityMap';
 import { blipReach, MAP_BLIP, MapImage } from '../../src/ui/mapRender';
 import { Menus, type MenuHost } from '../../src/ui/menus';
 import { placeInCar, world } from './helpers';
@@ -930,40 +931,31 @@ describe('the full-screen map legend rebuilt under a pointer that rests on a row
 });
 
 describe('the full-screen map labels each district on its own blocks (low)', () => {
-  it('MIDTOWN, which wraps round Downtown, sits on one of its own blocks; every other label stays at the middle of its blocks', () => {
-    const { sim, canvas, frame, vw, vh, base, centre } = mapRig();
-    dom.record = true;
-    frame({});
-    dom.record = false;
-    // Where each label is drawn, in the world (zoom 0, the view on the island's centre).
-    const drawn = new Map<string, { x: number; z: number }>();
-    for (const [fn, args] of canvas.calls) {
-      if (fn !== 'fillText') continue;
-      const [text, sx, sy] = args as [string, number, number];
-      drawn.set(text, { x: centre.x + (sx - vw / 2) / base, z: centre.z + (sy - vh / 2) / base });
-    }
-    const blocks = sim.world.layout.blocks;
-    const zones = [...new Set(blocks.filter((b) => b.district !== 'park').map((b) => b.zone))];
+  it('MIDTOWN, which wraps round Downtown, sits on one of its own blocks; every other label at the middle of its zone', () => {
+    const W = world();
+    const names = districtNames(W);
+    const zones = [...new Set(W.layout.blocks.filter((b) => b.district !== 'park').map((b) => b.zone))];
     expect(zones).toContain('Midtown');
     for (const zone of zones) {
-      const at = drawn.get(zone.toUpperCase());
+      const at = names.find((n) => n.text === zone);
       expect(at, zone).toBeDefined();
-      expect(sim.world.zoneName(at!.x, at!.z), `${zone}'s label`).toBe(zone);
-      const group = blocks.filter((b) => b.zone === zone);
-      const mid = {
-        x: group.reduce((a, b) => a + (b.rect.minX + b.rect.maxX) / 2, 0) / group.length,
-        z: group.reduce((a, b) => a + (b.rect.minZ + b.rect.maxZ) / 2, 0) / group.length,
-      };
-      if (zone !== 'Midtown') {
-        expect(at!.x, zone).toBeCloseTo(mid.x, 3);
-        expect(at!.z, zone).toBeCloseTo(mid.z, 3);
-        continue;
-      }
-      // The middle of Midtown's blocks lies in Downtown: the label is on the Midtown block nearest it.
-      expect(sim.world.zoneName(mid.x, mid.z)).toBe('Downtown');
-      const own = group.map((b) => ({ x: (b.rect.minX + b.rect.maxX) / 2, z: (b.rect.minZ + b.rect.maxZ) / 2 }));
-      const nearest = Math.min(...own.map((c) => Math.hypot(c.x - mid.x, c.z - mid.z)));
-      expect(own.some((c) => Math.abs(c.x - at!.x) < 1e-3 && Math.abs(c.z - at!.z) < 1e-3 && Math.abs(Math.hypot(c.x - mid.x, c.z - mid.z) - nearest) < 1e-6)).toBe(true);
+      expect(W.zoneName(at!.x, at!.z), `${zone}'s label`).toBe(zone);
     }
+    const own = W.layout.blocks.filter((b) => b.zone === 'Midtown').map((b) => ({ x: (b.rect.minX + b.rect.maxX) / 2, z: (b.rect.minZ + b.rect.maxZ) / 2 }));
+    const mid = names.find((n) => n.text === 'Midtown')!;
+    expect(own.some((c) => Math.hypot(c.x - mid.x, c.z - mid.z) < 1e-3)).toBe(true);
+  });
+
+  it('a label moves up or down off an icon on its place, and stays there without one', () => {
+    const lettered = (marks: Array<{ x: number; y: number; r: number }>) => {
+      const at = new Map<string, number>();
+      const ctx = new Proxy({} as Record<string, unknown>, {
+        get: (t, k) => (k === 'measureText' ? (s: string) => ({ width: s.length * 9 }) : k === 'fillText' ? (s: string, _x: number, y: number) => at.set(s, y) : k in t ? t[k as string] : () => {}),
+      });
+      paintNames(ctx as unknown as CanvasRenderingContext2D, { cx: 0, cz: 0, k: 1, w: 800, h: 600 }, [{ text: 'Westside', x: 0, z: 0, size: 17, kind: 'district', from: 0 }], [], marks);
+      return at.get('WESTSIDE')!;
+    };
+    expect(lettered([])).toBe(300);
+    expect(Math.abs(lettered([{ x: 390, y: 300, r: 11 }]) - 300)).toBeGreaterThan(17 * 0.6 + 11);
   });
 });

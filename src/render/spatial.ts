@@ -65,6 +65,20 @@ export function spatialGeometry(source: THREE.BufferGeometry, size = STATIC_CHUN
   return out;
 }
 
+/** Below this many triangles to a cell a draw costs more than the triangles its culling saves. */
+const LIGHT_CELL = 600;
+
+/**
+ * A batch of the city in cells of `size`, or of twice that where the cells would be nearly empty: a facade's walls are a
+ * hundred triangles to a cell, and eight styles of them were ninety draws down a street. Not in one piece, for the
+ * renderer draws the nearest first and a wall's shader is dear where another wall hides it.
+ */
+export function cityCells(source: THREE.BufferGeometry, size: number): THREE.BufferGeometry[] {
+  const parts = spatialGeometry(source, size);
+  const triangles = (source.index?.count ?? source.getAttribute('position')?.count ?? 0) / 3;
+  return parts.length > 4 && triangles / parts.length < LIGHT_CELL ? spatialGeometry(source, size * 2) : parts;
+}
+
 /** Distance culling complements three's frustum culling on the software renderer. */
 export class StaticVisibility {
   private readonly items: Array<{ object: THREE.Object3D; bounds: THREE.Box3 }> = [];

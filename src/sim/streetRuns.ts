@@ -57,6 +57,8 @@ interface CourseDesign {
    * from a county junction or bend it takes the shortest way on (roads.findRoute), never back the way it came.
    */
   corners: readonly Waypoint[];
+  /** Its length (m) on the straight grid, for which the times are. */
+  metres: number;
   gold: number;
   silver: number;
   bronze: number;
@@ -71,19 +73,19 @@ const DESIGNS: readonly CourseDesign[] = [
     id: 'magnolia', name: 'Magnolia Rush',
     description: 'Wide avenues, four fast corners. Find your rhythm through the city.',
     corners: [[5, 2], [8, 2], [8, 5], [5, 5], [5, 2]],
-    gold: 55, silver: 70, bronze: 95, reward: 1000,
+    metres: 1072, gold: 55, silver: 70, bronze: 95, reward: 1000,
   },
   {
     id: 'coastline', name: 'Coastline Circuit',
     description: 'Open the throttle on Ocean Drive, then bring it home along Sunset.',
     corners: [[8, 2], [10, 2], [10, 7], [8, 7], [8, 2]],
-    gold: 65, silver: 85, bronze: 115, reward: 1400,
+    metres: 1290, gold: 65, silver: 85, bronze: 115, reward: 1400,
   },
   {
     id: 'dockside', name: 'Dockside Switchback',
     description: 'A technical run through the docks and twice over the canal. Brake early and link the turns.',
     corners: [[2, 8], [5, 8], [5, 9], [4, 9], [4, 10], [2, 10], [2, 8]],
-    gold: 52, silver: 66, bronze: 90, reward: 1250,
+    metres: 948, gold: 52, silver: 66, bronze: 90, reward: 1250,
   },
 ];
 
@@ -99,7 +101,7 @@ const COUNTY_DESIGNS: readonly CourseDesign[] = [
     id: 'laslomas', name: 'Las Lomas Loop',
     description: 'Out to the farms and back. Mind the cows; they have the right of way and they know it.',
     corners: [[2, 2], [0, 2], 'drycreek', 'hollister', 'northwest curve', 'southwest curve', 'creek', [0, 8], [2, 8], [2, 2]],
-    gold: 155, silver: 198, bronze: 270, reward: 2200,
+    metres: 3046, gold: 155, silver: 198, bronze: 270, reward: 2200,
   },
 ];
 
@@ -205,5 +207,9 @@ function buildCourse(roads: RoadNetwork, design: CourseDesign): StreetRunCourse 
   }
   checkpoints.push({ x: start.x, z: start.z, radius: 8, label: 'Finish', nodeId: nodes[0]! });
   distance += Math.hypot(start.x - px, start.z - pz);
-  return { ...design, start, checkpoints, nodes, distance: Math.round(distance) };
+  // On a plan that bends the same corners lie further apart or nearer: the medals ask for the same average.
+  const { metres, ...course } = design;
+  const k = roads.layout.shape ? distance / metres : 1;
+  const times = { gold: Math.round(design.gold * k), silver: Math.round(design.silver * k), bronze: Math.round(design.bronze * k) };
+  return { ...course, ...times, start, checkpoints, nodes, distance: Math.round(distance) };
 }

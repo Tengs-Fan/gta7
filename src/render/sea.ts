@@ -59,6 +59,8 @@ const STILL_RIPPLES = 0.2;
 const STILL_BODY = [0.011, 0.016, 0.0105] as const;
 /** Along the open shore, however still it lies there, the water takes no more of that than this: the rest is the sea's blue. */
 const STILL_OPEN = 0.45;
+/** The share of the sunlight in the water that a shadow on its surface leaves in it. */
+const SHADE_GLOW = 0.4;
 /** The quay's top stands this high over the water (m), and the fronts behind it this far back (m). */
 const BANK_TOP = CURB_H - WATER_Y + 0.9;
 const BANK_BACK = 15;
@@ -111,6 +113,8 @@ export const SEA_MOON_PATH = { gain: 5, stretch: 0.3 } as const;
  * which still mixes in the sunset's red at 20:30 and turned the night sea mauve.
  */
 export const SEA_NIGHT_SKY = [0.78, 0.99, 1.73] as const;
+/** The darkness (uNight) over which the last of the sunset goes: until then the sea mirrors it, and the haze has its colours. */
+export const LAST_LIGHT = [0.85, 1] as const;
 /**
  * The dome's moon halo (Environment's sky): its colour, and the strength and falloff with the distance from the moon of
  * its tight and wide parts. The environment map has no moon, so the sea adds the halo to the sky it reflects: the
@@ -437,6 +441,13 @@ export interface SeaUniforms extends SeaWaveUniforms, WaterMirrorUniforms {
    * scene's daytime environment intensity: grazing water mirrors the sky as brightly as it shines, with no seam.
    */
   uSkyLift: { value: number };
+  /** The colours the environment map's sky has at its top and its horizon, as last baked (its evening leans to a neutral white). */
+  uMapTop: { value: THREE.Color };
+  uMapHorizon: { value: THREE.Color };
+  /** The dome's horizon towards the low sun and away from it, and how far they show (shared with it). */
+  uHorizonSun: { value: THREE.Color };
+  uHorizonAway: { value: THREE.Color };
+  uDusk: { value: number };
   /** The sky dome's horizon glow and city glow (shared with it: SKY_GLOW_FALL), and its bearing to the city. */
   uSkyGlow: { value: THREE.Color };
   uCityGlow: { value: THREE.Color };
@@ -519,6 +530,11 @@ export function seaUniforms(): SeaUniforms {
     uSkySunDir: { value: new THREE.Vector3(0, 1, 0) },
     uSkySunHalo: { value: new THREE.Color(0, 0, 0) },
     uSkyLift: { value: 1 },
+    uMapTop: { value: new THREE.Color(1, 1, 1) },
+    uMapHorizon: { value: new THREE.Color(1, 1, 1) },
+    uHorizonSun: { value: new THREE.Color() },
+    uHorizonAway: { value: new THREE.Color() },
+    uDusk: { value: 0 },
     uSkyGlow: { value: new THREE.Color(0, 0, 0) },
     uCityGlow: { value: new THREE.Color(0, 0, 0) },
     uCityGlowDir: { value: new THREE.Vector2() },
@@ -919,6 +935,11 @@ uniform vec3 uSkySun;
 uniform vec3 uSkySunDir;
 uniform vec3 uSkySunHalo;
 uniform float uSkyLift;
+uniform vec3 uMapTop;
+uniform vec3 uMapHorizon;
+uniform vec3 uHorizonSun;
+uniform vec3 uHorizonAway;
+uniform float uDusk;
 uniform vec3 uSkyGlow;
 uniform vec3 uCityGlow;
 uniform vec2 uCityGlowDir;
@@ -948,15 +969,18 @@ vec3 seaSkyRadiance( vec3 viewDir, vec3 normal, float roughness ) {
   float sunPow = 1.0 / ( ${n(1 / SKY_SUN_GLOW.pow)} + 2.0 * pow4( roughness ) );
   vec3 sun = uSkySun * ${n(SKY_SUN_GLOW.gain * SKY_SUN_GLOW.taken / SKY_SUN_GLOW.pow)} * sunPow * pow( toSun, sunPow );
   // The map grades its sky from the horizon colour by smoothstep( 0, 0.6, h ), the dome by pow( h, 0.55 ): a few degrees
-  // up the map is still the horizon's colour where the dome has turned towards its top. Regraded as the dome draws it,
+  // up the map is still the horizon's colour where the dome has turned towards its top; and the map's own colours lean
+  // to white at dusk, for the streets' light (uMapTop, uMapHorizon). Regraded as the dome draws it,
   // up to some 20 degrees: higher, the map has reached its top colour while the dome still holds some of the horizon's,
   // and the ratio of a near-black channel would multiply the clouds and the sun's glow several times over.
-  vec3 dome = mix( mix( uSkyHorizon, uSkyTop, pow( r.y, 0.55 ) ) / mix( uSkyHorizon, uSkyTop, smoothstep( 0.0, 0.6, r.y ) ), vec3( 1.0 ), smoothstep( 0.3, 0.5, r.y ) );
+  float warm = clamp( 0.5 + 0.5 * dot( bearingDir, normalize( uSkySunDir.xz + vec2( 1e-5 ) ) ), 0.0, 1.0 );
+  vec3 foot = mix( uSkyHorizon, mix( uHorizonSun, uHorizonAway, 1.0 - warm * warm ), uDusk );
+  vec3 dome = mix( mix( foot, uSkyTop, pow( r.y, 0.55 ) ) / max( mix( uMapHorizon, uMapTop, smoothstep( 0.0, 0.6, r.y ) ), vec3( 1e-4 ) ), vec3( 1.0 ), smoothstep( 0.3, 0.5, r.y ) );
   vec3 sky = max( textureCubeUV( envMap, envMapRotation * r, roughness ).rgb - sun, 0.0 ) * dome * envMapIntensity;
 #else
   vec3 sky = mix( uSkyHorizon, uSkyTop, pow( r.y, 0.55 ) ) * uSkyI;
 #endif
-  sky = mix( sky, dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( ${SEA_NIGHT_SKY.map(n).join(', ')} ), uNight );
+  sky = mix( sky, dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( ${SEA_NIGHT_SKY.map(n).join(', ')} ), smoothstep( ${n(LAST_LIGHT[0])}, ${n(LAST_LIGHT[1])}, uNight ) );
   return sky * uSkyLift + glow;
 }
 `;
@@ -1181,7 +1205,11 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   diffuseColor.rgb = mix( seaBody, vec3( 0.82, 0.86, 0.86 ), seaFoamAmt );`,
       )
       .replace('#include <clearcoat_normal_fragment_begin>', '#if defined( USE_NORMALMAP ) && defined( SEA_NEAR )\n#undef texture2D\n#define texture2D texture\n#endif\n#include <clearcoat_normal_fragment_begin>')
-      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;\n#include <aomap_fragment>`)
+      .replace('#include <aomap_fragment>', `#if NUM_DIR_LIGHTS > 0
+  // Water is lit through its depth: in the shadow of a pier or a wall it keeps light from the sunlit water round it.
+  reflectedLight.directDiffuse = max( reflectedLight.directDiffuse, ${n(SHADE_GLOW)} * ( 1.0 - seaFoamAmt ) * directionalLights[ 0 ].color * saturate( dot( geometryNormal, directionalLights[ 0 ].direction ) ) * BRDF_Lambert( material.diffuseColor ) );
+#endif
+  reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;\n#include <aomap_fragment>`)
       .replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>

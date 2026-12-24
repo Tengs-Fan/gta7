@@ -711,8 +711,10 @@ describe('the full-screen map without a mouse (medium)', () => {
     press({ left: true, up: true });
     expect(viewCentre().x).toBeCloseTo(centre.x, 6);
     expect(viewCentre().z).toBeCloseTo(centre.z, 6);
-    // A press still held when Input polls: the step, then the held pan (0.8 of the 720 px view a second).
-    menus.input(ui({ right: true, panX: 1 }), 1 / 60);
+    // A press still held when Input polls: the step alone, however slow the frame; then the held pan (0.8 of the 720 px view a second).
+    menus.input(ui({ right: true, panX: 1 }), 1 / 20);
+    expect((viewCentre().x - centre.x) * k).toBeCloseTo(60, 6);
+    menus.input(ui({ panX: 1 }), 1 / 60);
     expect((viewCentre().x - centre.x) * k).toBeCloseTo(60 + (0.8 * 720) / 60, 6);
   });
 

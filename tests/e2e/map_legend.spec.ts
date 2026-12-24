@@ -259,8 +259,12 @@ test.describe('the map legend and icon names', () => {
     await page.mouse.click(700, 360);
     await page.mouse.move(1100, 620);
     await expect(tip(page)).toBeHidden();
-    // An arrow key pans the waypoint onto the cross, and the tip names it there, with the pointer still where it was.
-    await key(page, 'ArrowRight');
+    // An arrow key pans the waypoint onto the cross, and the tip names it there, with the pointer still where it was. The key
+    // goes down and up in one task: keyboard.press sends the two apart, and a game that polls between them sees the key held
+    // for a frame and pans on by 0.8 x 720 px/s x 33 ms = 19 px, past the icon.
+    await page.evaluate(() => {
+      for (const type of ['keydown', 'keyup']) (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent(type, { code: 'ArrowRight', key: 'ArrowRight', bubbles: true, cancelable: true }));
+    });
     await expect(tip(page)).toContainText('Waypoint');
     const at = async () => {
       const box = (await tip(page).boundingBox())!;

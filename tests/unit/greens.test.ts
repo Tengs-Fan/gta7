@@ -45,3 +45,13 @@ describe('the greens round the bays', () => {
     expect(benches).toBeGreaterThan(paths.length * 1.4);
   });
 });
+
+describe('the lawns of Azura Point', () => {
+  it('begin at the end of the promenade across the whole foot of the hill', () => {
+    const { box } = L.headlands.find((h) => h.name === 'Azura Point')!;
+    for (let x = 50; x <= 150; x += 5) {
+      expect(shoreLawn(L, x, box!.maxZ - 4), `promenade at ${x}`).toBeLessThan(0);
+      expect(shoreLawn(L, x, box!.maxZ - 21), `lawn at ${x}`).toBeGreaterThan(5);
+    }
+  });
+});

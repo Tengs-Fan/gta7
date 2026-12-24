@@ -82,7 +82,7 @@ export interface Wedge {
   rows: boolean;
   /** The private drives into it. */
   drives: readonly PlanDrive[];
-  /** The kind of ground the block has the most of. */
+  /** The kind of ground the block has the most of; paved before a garage. */
   kind: GroundKind;
   /** The sidewalk's inner edge, clockwise, each corner once. */
   ring: Float64Array;
@@ -118,7 +118,9 @@ export function wedgesOf(layout: CityLayout): Wedge[] {
       // Between shops there is paving, however many cars are parked behind them.
       if (!rows || g.kind !== 'parking') share.set(g.kind, (share.get(g.kind) ?? 0) + (g.rect.maxX - g.rect.minX) * (g.rect.maxZ - g.rect.minZ));
     }
-    const kind = [...share].sort((p, q) => q[1] - p[1])[0]?.[0] ?? 'plaza';
+    // (Cars are driven over it into a garage that stands back on its lot: Lou's.)
+    const garage = !rows && layout.garages.some((g) => inRing(block.outline, rectCentre(g.frame, g.rect).x, rectCentre(g.frame, g.rect).z));
+    const kind = garage ? 'plaza' : [...share].sort((p, q) => q[1] - p[1])[0]?.[0] ?? 'plaza';
     const xs = ring.filter((_, i) => i % 2 === 0);
     const zs = ring.filter((_, i) => i % 2 === 1);
     out.push({ block, laid: rows ? laid : [planRect(block.frame, block.lot)], rows, drives: (layout.plan.drives ?? []).filter((d) => inRing(block.outline, d.pts[d.pts.length - 2]!, d.pts[d.pts.length - 1]!)), kind, ring: Float64Array.from(ring), box: { minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs) } });

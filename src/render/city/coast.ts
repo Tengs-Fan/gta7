@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import { CURB_H, DECK_SLAB, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../world/constants';
-import { frameAt, IDENTITY, rectCentre, worldBounds, worldX, worldZ } from '../../world/frame';
+import { frameAt, IDENTITY, inPlanRect, rectCentre, worldBounds, worldX, worldZ } from '../../world/frame';
 import { PARAPET_H, PARAPET_T, rectContains, type CityLayout, type Rect, type RoadLine } from '../../world/layout';
 import { foreshoreReach, shores, type Shore } from '../../world/shore';
-import { bluffRise, lookoutRail, type Rise } from '../../world/terrain';
+import { bluffRise, lookoutRail, riseAt, type Rise } from '../../world/terrain';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Street } from '../../world/streets';
 import { spatialKey } from '../spatial';
@@ -440,6 +440,7 @@ function revetments(view: CityView, shore: Shore[]): void {
   const variants = specs.map((spec, k) => [boulder(11 + k, spec.detail), boulder(23 + k, spec.detail), boulder(37 + k, spec.detail)]);
   const placed: THREE.Matrix4[][][] = specs.map(() => [[], [], []]);
   const tints: THREE.Color[][][] = specs.map(() => [[], [], []]);
+  const decks = view.world.layout.decks.filter((d) => d.bridge);
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
   for (const s of shore) {
@@ -462,8 +463,12 @@ function revetments(view: CityView, shore: Shore[]): void {
       e.set(rng.range(-0.3, 0.3), rng.range(0, Math.PI * 2), rng.range(-0.3, 0.3));
       q.setFromEuler(e);
       const v = rng.int(0, 2);
-      placed[k]![v]!.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(size * rng.range(0.9, 1.4), size, size * rng.range(0.9, 1.3))));
-      tints[k]![v]!.push(new THREE.Color(0x7d766c).multiplyScalar(rng.range(0.75, 1.15)).lerp(new THREE.Color(0x5e564b), rng.next() * 0.5));
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(size * rng.range(0.9, 1.4), size, size * rng.range(0.9, 1.3)));
+      const tint = new THREE.Color(0x7d766c).multiplyScalar(rng.range(0.75, 1.15)).lerp(new THREE.Color(0x5e564b), rng.next() * 0.5);
+      // None under a bridge, whose deck lies lower than most of them stand, nor on the land where the shore turns in on itself.
+      if (decks.some((d) => inPlanRect(d.frame, d.rect, x, z, size * 1.4)) || view.world.baseGround(x, z) > WATER_Y) continue;
+      placed[k]![v]!.push(m);
+      tints[k]![v]!.push(tint);
     }
   }
   const mat = withRockScan(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }));
@@ -493,9 +498,12 @@ function revetments(view: CityView, shore: Shore[]): void {
   });
 }
 
-/** The ground at the land's edge of shore `s` at (x, z): the top of its wall or cliff. */
+/**
+ * The ground at the land's edge of shore `s` at (x, z): the top of its wall or cliff. (Not groundHeight: a millimetre in from one
+ * side of a sharp corner is past the other, where that is the seabed.)
+ */
 function cliffTop(world: StaticWorld, s: Shore, x: number, z: number): number {
-  return world.groundHeight(x - s.nx * 1e-3, z - s.nz * 1e-3);
+  return CURB_H + riseAt(world.layout.rises, x - s.nx * 1e-3, z - s.nz * 1e-3);
 }
 
 /**
@@ -519,11 +527,15 @@ function cliffs(view: CityView, shore: Shore[]): void {
   for (const s of shore) {
     const long = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
     const [dx, dz] = [(s.x1 - s.x0) / long, (s.z1 - s.z0) / long];
-    // Along an axis its columns stand on the lattice, wherever it begins; a slanting shore's are spread over it.
-    const from = Math.abs(dx) === 1 ? s.x0 * dx : Math.abs(dz) === 1 ? s.z0 * dz : 0;
-    const ts = [0];
-    for (let t = (Math.floor(from / CLIFF_STEP) + 1) * CLIFF_STEP - from; t < long - 1e-6; t += CLIFF_STEP) if (t > 1e-6) ts.push(t);
-    ts.push(long);
+    // Its columns stand where it crosses the lattice's lines, as the corners of the ground's edge do (shoreLand.ts): elsewhere
+    // the sea showed through between the two.
+    const at = [0, long];
+    for (const [p, d] of [[s.x0, dx], [s.z0, dz]] as const) if (Math.abs(d) > 1e-6) {
+      const [lo, hi] = [Math.min(p, p + d * long), Math.max(p, p + d * long)];
+      for (let v = (Math.floor(lo / CLIFF_STEP) + 1) * CLIFF_STEP; v < hi; v += CLIFF_STEP) at.push((v - p) / d);
+    }
+    const ts = at.sort((p, q) => p - q).filter((t, i, all) => i === 0 || t - all[i - 1]! > 1e-4);
+    ts[ts.length - 1] = long;
     // GeoBuilder.wall's winding: the face looks to (-dz, dx) of the way the columns run; turn them to face the water.
     if (-dz * s.nx + dx * s.nz < 0) ts.reverse();
     const cols = ts.map((t) => {

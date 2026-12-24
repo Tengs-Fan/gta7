@@ -6,6 +6,7 @@ import type { Character } from '../../src/sim/entities';
 import type { PlayerInput } from '../../src/sim/input';
 import type { PlayerSlot } from '../../src/sim/playerSlot';
 import type { Sim } from '../../src/sim/sim';
+import { laneHeading, laneX, laneZ } from '../../src/world/roads';
 import { input, legacyLane } from './helpers';
 
 export const DT = 1 / 60;
@@ -69,7 +70,7 @@ export function stateHash(sim: Sim): string {
 /** A point on the sidewalk-free road `lane` at `s` m along it. */
 export function onLane(sim: Sim, laneIndex: number, s = 20): { x: number; z: number; heading: number } {
   const lane = legacyLane(sim, laneIndex);
-  return { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s, heading: lane.heading };
+  return { x: laneX(lane, s), z: laneZ(lane, s), heading: laneHeading(lane, s) };
 }
 
 /** Moves a slot's character (or his car) to (x, z). */

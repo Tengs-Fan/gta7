@@ -73,7 +73,8 @@ test.describe('GTA 7 vehicle damage', () => {
     expect(after.condition).toBeLessThan(0.55);
     expect(after.parts).toBeGreaterThanOrEqual(1);
     expect(after.parts).toBeLessThanOrEqual(3);
-    expect(after.glassOpacity).toBeGreaterThan(0.4);
+    // (Clear glass, 0.3: one sees the driver through it; its cracks are drawn on it.)
+    expect(after.glassOpacity).toBeGreaterThanOrEqual(0.3);
     // Now grind along the container's side.
     await page.evaluate(() => {
       const g = (window as Api).__gta7;

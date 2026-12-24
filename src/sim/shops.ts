@@ -270,6 +270,16 @@ function perch(p: Place, c: Character, i: number, sit: number): void {
   c.heading = seat.heading;
   c.sit = sit;
   c.seatLift = STOOL * k;
+  // His glass is before him while he sits.
+  c.act = sit >= 0.999 && (at.item === 'pint' || at.item === 'whiskey') ? at.item : drinking(c) ? 'none' : c.act;
+}
+
+const drinking = (c: Character): boolean => c.act === 'pint' || c.act === 'whiskey';
+
+/** `c` is off his stool at once. */
+function unseat(c: Character): void {
+  c.sit = c.seatLift = 0;
+  if (drinking(c)) c.act = 'none';
 }
 
 /** Keeps a stool for somebody of a job's: `sit` puts them on it, `up` has them on their feet again and gives it back. */
@@ -278,7 +288,7 @@ export function reserveSeat(sim: Sim, place: Place, at: number): { sit(c: Charac
   const kept: Shop['kept'] = (s.kept = { at, by: null });
   // Whoever sits there already has had his meal.
   for (const o of s.customers) if (o.shelf === at) {
-    o.c.sit = o.c.seatLift = 0;
+    unseat(o.c);
     o.shelf = -1;
     o.state = 'leave';
   }
@@ -298,7 +308,7 @@ function updateMeals(sim: Sim, s: Shop, dt: number): void {
     if (!slot) return false;
     const c = slot.character;
     if (slot.down || c.state !== 'normal') {
-      c.sit = c.seatLift = 0;
+      unseat(c);
       return false;
     }
     m.time += dt;
@@ -392,7 +402,7 @@ export function release(c: Character): void {
   c.persistent = false;
   c.owner = 'ped';
   c.shopAct = 0;
-  c.sit = c.seatLift = 0;
+  unseat(c);
   if (c.brain) c.brain.indoors = false;
 }
 
@@ -751,7 +761,7 @@ function updateShop(sim: Sim, s: Shop, dt: number): void {
   for (const o of s.customers) {
     if (ours(o.c)) updateCustomer(sim, s, o, dt);
     // Knocked off his stool, or up from it in a hurry.
-    else o.c.sit = o.c.seatLift = 0;
+    else unseat(o.c);
   }
   if (s.closing) {
     if (s.within.size === 0 && s.alarm <= 0 && !s.customers.some((o) => s.place.contains(o.c.pos.x, o.c.pos.z)) && !(near < 12 && sim.isVisible(s.place.till.x, s.place.floor, s.place.till.z))) {

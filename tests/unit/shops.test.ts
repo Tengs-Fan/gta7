@@ -59,7 +59,7 @@ function robbed(ambient = false): { sim: Sim; place: Place; shop: Shop } {
 describe('a room behind the front', () => {
   it('stands behind a front of its own kind, inside its building', () => {
     const sim = makeSim();
-    const plan = storefrontPlan(sim.world.layout);
+    const plan = storefrontPlan(sim.world.layout, sim.world.places);
     for (const p of sim.world.places.list) {
       const b = sim.world.layout.buildings.find((o) => o.id === p.spec.building)!;
       const t = b.tiers[0]!;
@@ -87,7 +87,8 @@ describe('a room behind the front', () => {
 
   it('puts its own sign over its front, where the city would have hung another', () => {
     const { layout, places } = makeSim().world;
-    expect(storefrontPlan(layout, places)).toEqual(storefrontPlan(layout));
+    // (The grid's rooms were put behind fronts of their kind; a plan that bends finds them others, and changes the signs.)
+    if (!layout.shape) expect(storefrontPlan(layout, places)).toEqual(storefrontPlan(layout));
     const pawn = storefrontPlan(layout).find((f) => SHOPS[f.shop]!.name === 'PAWN')!;
     const behind = (key: string) => (key === `${pawn.building}:${pawn.side}:${pawn.index}` ? places.list.find((p) => p.spec.kind === 'bar') : undefined);
     const moved = storefrontPlan(layout, { behind } as Places).find((f) => f.building === pawn.building && f.side === pawn.side && f.index === pawn.index)!;
@@ -268,8 +269,10 @@ describe('the other kinds', () => {
       expect(sim.progress.money).toBe(50 - GOODS[item].price);
       step(sim, 3);
       expect(sim.player.sit).toBe(1);
+      expect(sim.player.act).toBe(item);
       step(sim, 5);
       expect(sim.player.sit).toBe(0);
+      expect(sim.player.act).toBe('none');
       expect(Math.abs(sim.player.health - 20 - GOODS[item].health)).toBeLessThan(3);
     }
   });

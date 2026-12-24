@@ -481,6 +481,20 @@ describe('5. Rush Hour (three runners in trouble)', () => {
     console.log(`Rush Hour: the bus was in after ${t.toFixed(0)} s`);
   });
 
+  it('a runner who still has his envelope stays, however far off he drives meanwhile', () => {
+    const sim = storySim('rush_hour');
+    startRush(sim);
+    const at = rushStops(sim);
+    parkAt(sim, at.teo.x, at.teo.z, at.teo.heading);
+    step(sim, 2);
+    const teo = runner(sim, 'teo')!;
+    const { x, z } = sim.world.layout.pois.reduce((a, b) => (Math.hypot(b.x - teo.pos.x, b.z - teo.pos.z) > Math.hypot(a.x - teo.pos.x, a.z - teo.pos.z) ? b : a));
+    teleport(sim, x, z);
+    step(sim, 3);
+    expect(sim.distToPlayer(teo.pos.x, teo.pos.z)).toBeGreaterThan(400);
+    expect(teo.removed).toBe(false);
+  });
+
   it('a runner who cannot get to him, for a wall between them, has him sent over', () => {
     const sim = storySim('rush_hour');
     startRush(sim);

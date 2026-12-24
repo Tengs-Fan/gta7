@@ -47,6 +47,8 @@ const ROOM: Readonly<Record<string, number>> = {
 };
 const LOBBY_ROOMS = [7, 8] as const;
 const BANK_ROOM = 9;
+/** What stands in the glass of the player's flat until its room is drawn. */
+const HOME_ROOM = 5;
 
 /** What a kit front leaves for the night lights: its doorway's middle, width, soffit and depth. */
 export interface KitDoorway {
@@ -735,6 +737,60 @@ export class ShopKit {
     }
     w.box(s + h - 0.09, s + h - 0.05, 0.01, 0.07, sill + 0.94, sill + 1.06, lin(0x9c8550));
     w.face(s - h, s + h, 0.012, top + 0.05, top + 0.34, lin(0x20262a));
+  }
+
+  /** The front of the player's flat in its house's wall: a sash window with its reveals, a panelled door one can open. */
+  home(f: FrontFrame, place: Place<'flat'>): void {
+    const w = this.front(f, true);
+    const own: PlaceFront = { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), doors: [] };
+    const { door, window, front, bays } = { ...place.plan, bays: place.plan.front.bays };
+    const s = place.spec.run![0] + SIDE_WALL;
+    const white = lin(0xb9b5aa);
+    const paint = lin(HOUSE_DOORS[Math.floor((hashInts(f.seed, 1, 0xd00f) / 4294967296) * HOUSE_DOORS.length)]!);
+    const [w0, w1] = [s + window![0], s + window![1]];
+    const { bulk, top } = front;
+    for (const g of [own.far, own.near]) this.pane(w, w0, w1, -0.07, bulk, top, HOME_ROOM, packHours(ALWAYS_OPEN), 0, false, g);
+    // Casing on the wall, reveals and a sill, then the sashes and the bars between the panes.
+    for (const [a, b] of [[w0 - 0.1, w0], [w1, w1 + 0.1]] as const) w.box(a, b, -0.02, 0.04, bulk - 0.02, top + 0.1, white);
+    w.box(w0 - 0.14, w1 + 0.14, -0.02, 0.06, top, top + 0.12, white);
+    w.box(w0 - 0.15, w1 + 0.15, -0.12, 0.11, bulk - 0.06, bulk, white);
+    for (const a of [w0, w1]) w.quad([[a, -0.12, bulk], [a, 0, bulk], [a, 0, top], [a, -0.12, top]], [0, 0, 1, 0, 1, 1, 0, 1], mul(white, 0.85));
+    w.quad([[w0, -0.12, top], [w1, -0.12, top], [w1, 0, top], [w0, 0, top]], [0, 0, 1, 0, 1, 1, 0, 1], mul(white, 0.8));
+    for (let i = 0; i <= bays; i++) {
+      const c = w0 + ((w1 - w0) * i) / bays;
+      const half = i === 0 || i === bays ? 0.05 : 0.035;
+      w.box(Math.max(w0, c - half), Math.min(w1, c + half), -0.09, -0.03, bulk, top, white, 'tb');
+    }
+    const mid = (bulk + top) / 2;
+    for (const [a, b] of [[bulk, bulk + 0.06], [mid - 0.025, mid + 0.025], [top - 0.05, top]] as const) w.box(w0, w1, -0.09, -0.035, a, b, white, 'e');
+    // The doorway: casing, reveals, the threshold; the door itself is placeView.ts's, and far off a panel in its place.
+    const [d0, d1] = [s + door.x - door.half, s + door.x + door.half];
+    for (const [a, b] of [[d0 - 0.12, d0], [d1, d1 + 0.12]] as const) w.box(a, b, -0.02, 0.05, 0, DOOR_H + 0.1, white);
+    w.box(d0 - 0.16, d1 + 0.16, -0.02, 0.09, DOOR_H, DOOR_H + 0.14, white);
+    for (const a of [d0, d1]) w.quad([[a, -0.12, 0], [a, 0, 0], [a, 0, DOOR_H], [a, -0.12, DOOR_H]], [0, 0, 1, 0, 1, 1, 0, 1], mul(white, 0.85));
+    w.quad([[d0, -0.12, DOOR_H], [d1, -0.12, DOOR_H], [d1, 0, DOOR_H], [d0, 0, DOOR_H]], [0, 0, 1, 0, 1, 1, 0, 1], mul(white, 0.8));
+    w.box(d0, d1, -0.12, 0.05, -0.02, 0.015, lin(0x6d6a64), 'e');
+    w.afar.face(d0, d1, -0.1, 0, DOOR_H, paint);
+    const [x, , z] = w.at(d1, -0.06, 0);
+    this.houseLeaf(own, { x, z }, d1 - d0, paint);
+    this.places.push(own);
+  }
+
+  /** A house's door hung from its right as seen from the street, `len` wide: two tall panels over two short ones, on both its faces. */
+  private houseLeaf(own: PlaceFront, hinge: { x: number; z: number }, len: number, c: RGB): void {
+    const door: FrontDoor = { leaf: new GeoBuilder(true), glass: new GeoBuilder(true, true), hinge, turn: 1, way: 0 };
+    own.doors.push(door);
+    const box = (a: number, b: number, y0: number, y1: number, z0: number, z1: number, color: RGB) => door.leaf.box(-b, y0, z0, -a, y1, z1, { uv: { kind: 'unit' }, color, bottom: true });
+    box(0.008, len - 0.008, 0.02, DOOR_H - 0.01, -0.02, 0.02, c);
+    for (const k of [-1, 1]) {
+      for (const [a, b] of [[0.1, len / 2 - 0.05], [len / 2 + 0.05, len - 0.1]] as const) {
+        for (const [y0, y1] of [[0.2, 0.82], [1.0, DOOR_H - 0.16]] as const) {
+          box(a, b, y0, y1, Math.min(0, k * 0.027), Math.max(0, k * 0.027), mul(c, 1.12));
+          box(a + 0.04, b - 0.04, y0 + 0.04, y1 - 0.04, Math.min(0, k * 0.03), Math.max(0, k * 0.03), mul(c, 0.86));
+        }
+      }
+      box(len - 0.11, len - 0.06, 0.96, 1.01, Math.min(0, k * 0.075), Math.max(0, k * 0.075), lin(0x9c8550));
+    }
   }
 
   /** A loading bay's roller shutter from `s0` to `s1`, `h` high: slats in guides under a housing, a dented foot rail, bollards. */

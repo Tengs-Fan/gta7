@@ -111,7 +111,14 @@ function layoutHash(older = false): string {
   // Without what the straight grid's street plan adds to it (docs/map-shape.md): its streets, kerbs and coast, and below every frame and outline;
   // and without the docks' fences (world/dockFence.ts), which follow every other prop.
   const { streets: _s, plan: _p, shape: _h, kerbs: _k, coast: _c, beach: _b, firstDockFence, ...rest } = generateCity();
-  const full = { ...rest, props: rest.props.slice(0, firstDockFence) };
+  // The county's drawn coast (world/country/coast.ts) is another plan's: here its two fields are empty.
+  const { coast, shore, ...country } = rest.country;
+  expect([coast, shore]).toEqual([[], null]);
+  // AzuraLink's line has a bent plan's names since 682d2ab3 (metres along it, headings, frames): on the grid those metres are z.
+  const { line, x, beamY, s0, s1, pylons, stations } = rest.monorail;
+  expect(line).toBeNull();
+  const monorail = { x, beamY, z0: s0, z1: s1, pylons: pylons.map((q) => ({ x: q.x, z: q.z })), stations: stations.map(({ s: _along, x: _x, frame: _frame, ...st }) => st) };
+  const full = { ...rest, monorail, country, props: rest.props.slice(0, firstDockFence) };
   const { firstQuaySignal, ...before } = full;
   const L = older ? { ...before, props: full.props.slice(0, firstQuaySignal) } : full;
   const buildings = L.buildings.map((b) => {

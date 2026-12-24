@@ -1113,6 +1113,14 @@ const BAG_GRIP = gripAt(0, new THREE.Vector3(), new THREE.Vector3(0, -1, 0), new
 const CUP_GRIP = gripAt(1, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.cup);
 /** Whoever has a cup drinks from it once in this long (s). */
 const SIP_EVERY = 13;
+/** At a bar he drinks from his glass once in this long (s); between, his hand is round it on the counter, this high and this far before the stool and to his right (m). */
+const DRINK_EVERY = 11;
+const COUNTER = { y: 1.1, ahead: 0.52, right: 0.13 } as const;
+/** The two glasses: how tall, the middle of the hand over the foot, the foot's and the rim's radius, and how high it is filled (m). */
+const GLASSES = {
+  pint: { kind: 0, tall: 0.145, held: 0.078, foot: 0.03, rim: 0.042, full: 0.112 },
+  whiskey: { kind: 1, tall: 0.09, held: 0.045, foot: 0.036, rim: 0.04, full: 0.034 },
+} as const;
 /** Things let fall: how many lie about at most, and for how long (s). */
 const FALLEN_MOST = 12;
 const FALLEN_FOR = 40;
@@ -1194,6 +1202,32 @@ function babble(time: number, id: number, out: Mien): void {
   out.wide = (w - 0.45) * 1.6;
 }
 
+/** GLASSES held by their middle, upright: what is in them, then the glass round it (drawn in this order, so that it shows through). */
+function glassesGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const { kind, tall, held, foot, rim, full } of Object.values(GLASSES)) {
+    const wide = (y: number): number => foot + ((rim - foot) * y) / tall;
+    const add = (y0: number, y1: number, inset: number, open: boolean, colour: number, alpha: number): void => {
+      const g = new THREE.CylinderGeometry(wide(y1) - inset, wide(y0) - inset, y1 - y0, 20, 1, open).toNonIndexed();
+      g.translate(0, (y0 + y1) / 2 - held, 0);
+      const n = g.getAttribute('position').count;
+      const c = new THREE.Color(colour);
+      g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b, alpha]).flat(), 4));
+      g.setAttribute('aKind', new THREE.Float32BufferAttribute(new Array<number>(n).fill(kind), 1));
+      g.deleteAttribute('uv');
+      parts.push(g);
+    };
+    if (kind === 0) {
+      add(0.012, full, 0.0025, false, 0xa04a04, 1);
+      add(full, full + 0.016, 0.003, false, 0xeee2c4, 1);
+    } else add(0.012, full, 0.003, false, 0x8a3d0a, 0.9);
+    add(0, 0.012, 0, false, 0xc4ccca, 0.4);
+    add(0.012, tall, 0, true, 0xdfe8e6, 0.07);
+    add(tall - 0.004, tall, -0.0004, true, 0xf2f6f5, 0.3);
+  }
+  return mergeGeometries(parts);
+}
+
 /** A cigarette along +y, a little thicker than one is, its filter the lower third, a glow at the end. */
 function cigaretteGeometry(): THREE.BufferGeometry {
   const parts = ([[0, 0.03, 0xc98a4b], [0.03, CIGARETTE_LONG - 0.006, 0xf4f1ea], [CIGARETTE_LONG - 0.006, CIGARETTE_LONG, 0xff5a1c]] as const).map(([y0, y1, color]) => {
@@ -1225,6 +1259,7 @@ export class CrowdView {
   private readonly cake: Part;
   private readonly keys: Part;
   private readonly cigarette: Part;
+  private readonly glasses: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
   smoke: ((what: 'glow' | 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
   private puffs = 0;
@@ -1423,6 +1458,10 @@ export class CrowdView {
     this.keys.mesh.name = 'held-keys';
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
+    this.glasses = make(glassesGeometry(), 12);
+    this.glasses.mesh.name = 'held-glass';
+    this.glasses.mesh.castShadow = false;
+    Object.assign(this.glasses.mesh.material, { transparent: true, roughness: 0.08 });
     this.things = make(carriedGeometry(), MAX);
     this.things.mesh.name = 'carried';
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
@@ -2019,7 +2058,7 @@ export class CrowdView {
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = 0;
-    this.cigarette.n = this.things.n = 0;
+    this.cigarette.n = this.glasses.n = this.things.n = 0;
     this.frame++;
     this.time += dt;
     this.player = null;
@@ -2157,6 +2196,7 @@ export class CrowdView {
     finish(this.cake);
     finish(this.keys);
     finish(this.cigarette);
+    finish(this.glasses);
     this.drops(dt);
     finish(this.things);
     const far = this.far;
@@ -2566,7 +2606,8 @@ export class CrowdView {
     const habit = hash(c.id, 81);
     const phone = calm && (c.phoneTimer > 0 || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
     const smokes = idles && c.act === 'smoke';
-    const reads = alone && !phone && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
+    const drinks = calm && c.sit >= 0.999 && (c.act === 'pint' || c.act === 'whiskey') ? GLASSES[c.act] : null;
+    const reads = alone && !phone && !drinks && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
 
     a.x = c.pos.x;
     a.y = c.pos.y;
@@ -2756,6 +2797,9 @@ export class CrowdView {
     } else if (smokes) {
       this.smoking(c, b, s);
       free = 1;
+    } else if (drinks) {
+      this.drinking(c, b, s, drinks);
+      free = 1;
     } else if (phone || texting || reads) {
       this.put(this.phone, b.carried(1, phone ? PHONE_EAR : PHONE_READ, S.inst), 0x1c1c22);
       b.fingers(1, phone ? HAND.phone : HAND.text);
@@ -2839,6 +2883,32 @@ export class CrowdView {
     S.worn.makeRotationFromQuaternion(S.q.setFromUnitVectors(UP, S.wrist)).setPosition(at);
     put(load.held, S.worn, load.heldColour);
     return took | 2;
+  }
+
+  /** His glass on the bar with his hand round it, and up to his lips for a mouthful now and then. */
+  private drinking(c: Character, b: Body, s: number, glass: (typeof GLASSES)[keyof typeof GLASSES]): void {
+    const { left, up, fwd, pole } = S;
+    // (The player sits for a few seconds only: he takes one mouthful after the other.)
+    const every = c.isPlayer ? 3.6 : DRINK_EVERY;
+    const t = (this.time + hash(c.id, 97) * every) % every;
+    const k = smoothstep(0, 1, t) * (1 - smoothstep(2.2, 3.3, t));
+    const lips = b.lips(S.pc);
+    const face = S.d3.set(0, 0, 1).applyQuaternion(b.headTurn(S.q));
+    const tip = 1.05 * smoothstep(0.55, 1, k);
+    const axis = S.pb.set(0, Math.cos(tip), 0).addScaledVector(face, -Math.sin(tip)).normalize();
+    // (The counter is as high as it is, whatever his size.)
+    const [sin, cos] = [Math.sin(c.heading), Math.cos(c.heading)];
+    S.pa.set(c.pos.x + sin * COUNTER.ahead - cos * COUNTER.right, c.pos.y + COUNTER.y + glass.held, c.pos.z + cos * COUNTER.ahead + sin * COUNTER.right);
+    S.d1.copy(lips).addScaledVector(face, 0.03).addScaledVector(axis, -(glass.tall - glass.held));
+    S.pa.lerp(S.d1, k).addScaledVector(fwd, 0.05 * s * Math.sin(Math.PI * k));
+    pole.copy(up).negate().addScaledVector(left, -0.6).addScaledVector(fwd, -0.2);
+    S.wrist.copy(axis);
+    this.fist(b, 1, S.pa, S.wrist, pole);
+    b.fingers(1, HAND.cup);
+    const at = S.d1.setFromMatrixPosition(b.carried(1, CUP_GRIP, S.inst));
+    this.drawShape = glass.kind;
+    this.put(this.glasses, S.worn.makeRotationFromQuaternion(S.q.setFromUnitVectors(UP, S.wrist)).setPosition(at), 0xffffff);
+    this.drawShape = 0;
   }
 
   /** What a docker at a container's doors is about now (one of WORK, motions.ts Moves.work), how long, and for how long in all (s). */

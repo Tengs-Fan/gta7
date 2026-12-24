@@ -1,0 +1,118 @@
+// San Azura as the player has it: the game, the server and a multiplayer client on one street plan, and what a job, a
+// robbery, a gang war and an old save must find in it. (Every other unit test stands on the straight grid.)
+
+import { describe, expect, it } from 'vitest';
+import { Predictor } from '../../src/net/predictor';
+import { places } from '../../src/sim/activities/places';
+import { gangAt, turfBorders } from '../../src/sim/gangs';
+import { applySave, parseSave, serialize } from '../../src/sim/progress';
+import { applyExt, saveCodecKeys, serializeExt } from '../../src/sim/saveExt';
+import { Sim } from '../../src/sim/sim';
+import { toWorld } from '../../src/world/frame';
+import { StaticWorld } from '../../src/world/staticWorld';
+import { GRID_PLAN } from '../../src/world/streets';
+import { input, step, teleport } from './helpers';
+
+const W = new StaticWorld();
+const game = (seed: number, opts = {}) => new Sim({ world: new StaticWorld(), ambient: true, police: true, serviceVehicles: true, streetCrime: true, seed, ...opts });
+
+it("is the city of the game, of a server and of its client", () => {
+  expect(W.layout.plan.name).toBe('bend');
+  const sum = (w: StaticWorld) => JSON.stringify([w.layout.buildings.map((b) => [b.frame, b.tiers]), w.layout.props.map((p) => [p.kind, p.x, p.z, p.rot]), w.roads.nodes.map((n) => [n.x, n.z]), w.roads.lanes.map((l) => [l.from, l.to, l.length]), w.layout.parking]);
+  expect(sum(new Predictor().sim.world)).toBe(sum(W));
+});
+
+it('runs the same twice from one seed', () => {
+  const run = () => {
+    const sim = game(5);
+    teleport(sim, sim.roads.node(5, 5).x + 12, sim.roads.node(5, 5).z + 12);
+    sim.wanted.setLevel(2);
+    const trace: number[] = [];
+    for (let t = 0; t < 40; t++) {
+      step(sim, 0.5, input({ moveZ: 1, cameraYaw: t / 9 }));
+      for (const o of [...sim.vehicles, ...sim.characters]) trace.push(o.id, o.pos.x, o.pos.z, o.heading);
+    }
+    return trace;
+  };
+  const a = run();
+  expect(a.length).toBeGreaterThan(5000);
+  expect(run()).toEqual(a);
+});
+
+it("leaves the bank's alley and the ready vehicles' stands clear", () => {
+  const bank = W.layout.buildings.find((b) => b.id === W.places.bank!.spec.building)!;
+  const { maxX, minZ, maxZ } = bank.tiers[0]!;
+  // Along the middle of the alley, a car wide, from the loading bay out over the pavement at its north end; on foot to the south.
+  for (let z = minZ - 2; z < maxZ; z += 0.5) {
+    const p = toWorld(bank.frame, maxX + 1.3, z);
+    expect(W.isFree(p.x, p.z, z < minZ + 24 ? 1 : 0.45), `${z}`).toBe(true);
+  }
+  for (const d of places(W).depots) for (const a of [-3, 0, 3]) expect(W.isFree(d.x + Math.sin(d.heading) * a, d.z + Math.cos(d.heading) * a, 1.2), d.kind).toBe(true);
+});
+
+describe('the gangs', () => {
+  it('meet somewhere: a war breaks out where their turfs touch, each on his own side', () => {
+    const borders = turfBorders(W.layout);
+    expect(borders.length).toBeGreaterThan(0);
+    for (const b of borders) {
+      const sim = game(1, { ambient: false });
+      sim.cheats.godMode = true;
+      const at = sim.world.findFreeSpot((b.ax + b.bx) / 2 + 35, (b.az + b.bz) / 2, 0.5, 20)!;
+      teleport(sim, at.x, at.z);
+      const war = sim.gangs.startWar(b, true)!;
+      expect(war, `${b.ax}, ${b.az}`).not.toBeNull();
+      for (const c of war.members) expect(gangAt(sim.world.layout, c.pos.x, c.pos.z)).toBe(c.gang);
+      let hits = 0;
+      sim.events.on('damage', (e) => void (e.attacker?.gang && e.victim.gang && e.attacker.gang !== e.victim.gang && hits++));
+      step(sim, 40);
+      expect(hits).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('a game saved in the old, straight city', () => {
+  // A save holds no place: money, jobs done, indices of packages and ramps, what stands in the garage by its kind.
+  const grid = new StaticWorld(undefined, GRID_PLAN);
+  const old = new Sim({ world: grid, ambient: false, police: false });
+  old.progress.money = 5000;
+  old.progress.packages.push(0, 3, 7);
+  old.progress.markDone('wheels');
+  const KINDS = ['sedan', 'bus', 'sports', 'pickup'];
+  const ext: Record<string, unknown> = { ...serializeExt(old) };
+  for (const k of saveCodecKeys()) if (/garage/i.test(k)) ext[k] = { owned: true, cars: KINDS.map((kind) => ({ kind, color: 1 })) };
+  const save = parseSave(JSON.parse(JSON.stringify(serialize(old.progress, [{ id: 'pistol', ammo: 50 }], 50, 9, 3, ext))))!;
+
+  it('finds as many packages and ramps', () => {
+    const packages = (w: StaticWorld) => new Sim({ world: w, ambient: false, police: false }).pickups.filter((p) => p.kind === 'package').length;
+    expect(packages(W)).toBe(packages(grid));
+    expect(W.layout.ramps.length).toBe(grid.layout.ramps.length);
+  });
+
+  it('wakes him at the safehouse, on dry free ground off the road', () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      // (As Game.startSim does.)
+      const sim = game(seed, { startHour: save.hours });
+      sim.resetSystems();
+      applySave(sim.progress, save);
+      sim.pickupSys.syncCollected();
+      applyExt(sim, save.ext);
+      sim.populate();
+      const { x, z } = sim.player.pos;
+      const home = W.layout.pois.find((p) => p.id === 'safehouse')!;
+      expect(Math.hypot(x - home.x, z - home.z)).toBeLessThan(6);
+      expect(W.isFree(x, z, 0.4)).toBe(true);
+      expect(W.waterDepth(x, z)).toBeLessThan(0);
+      expect(W.isOnRoad(x, z)).toBe(false);
+      expect(sim.progress.money).toBe(5000);
+      expect(sim.pickups.filter((p) => p.kind === 'package' && !p.active).length).toBe(3);
+    }
+  });
+
+  it('has room for his cars in the bays', () => {
+    for (const b of places(W).garageBays) {
+      expect(W.waterDepth(b.x, b.z)).toBeLessThan(0);
+      expect(W.isOnRoad(b.x, b.z)).toBe(false);
+      expect(W.isFree(b.x, b.z, 1)).toBe(true);
+    }
+  });
+});
