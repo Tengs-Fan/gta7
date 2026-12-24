@@ -117,7 +117,7 @@ export function pavementCells(world: StaticWorld): Cell[] {
       let kind: PavementKind = 'homes';
       let full = 0.03;
       if (!district) [kind, full] = world.districtAt(x, z) === 'beach' ? ['beach', 0.34] : ['coast', 0.035];
-      else if (district === 'docks') [kind, full] = ['works', 0.03];
+      else if (district === 'docks') [kind, full] = ['works', 0.05];
       else if (district === 'park') [kind, full] = ['park', 0.07];
       else if (district === 'hillcrest') [kind, full] = ground === 'shops' ? ['shops', 0.045] : ['homes', 0.024];
       else if (ground === 'shops') [kind, full] = ['shops', district === 'midtown' ? 0.135 : district === 'beachfront' ? 0.13 : district === 'southgate' ? 0.12 : 0.09];

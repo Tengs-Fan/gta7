@@ -176,7 +176,8 @@ export class CrowdSystem implements SimSystem {
     let ahead = 0;
     let off = 0;
     for (const o of this.walkers) {
-      if (o === c || o.removed) continue;
+      // (Not round the one he is out with, who goes as he goes.)
+      if (o === c || o.removed || o.id === b.mate || o.brain?.mate === c.id) continue;
       const dx = o.pos.x - c.pos.x;
       const dz = o.pos.z - c.pos.z;
       const see = o.isPlayer ? SEE_PLAYER : SEE;
@@ -201,30 +202,31 @@ export class CrowdSystem implements SimSystem {
     const room = who.isPlayer ? ROOM_PLAYER : ROOM;
     // By the side he is on already; dead ahead, each keeps right (-1), and so they pass.
     const keeps = b.passing === who.id && sim.time < b.sideUntil;
+    const over = !!sim.world.walk.edge(b.fromNode, b.toNode)?.crosswalk;
     const first = keeps ? b.side : Math.abs(off) > 0.25 ? -Math.sign(off) : -1;
     for (const way of [first, -first]) {
       const shift = room + off * way;
       const angle = Math.atan2(Math.max(0.15, shift), Math.max(0.55, ahead - 0.35));
       const turn = clamp(angle, 0, 1.25) * way;
-      if (!this.clear(c, ux, uz, turn, Math.min(1.8, Math.max(0.9, ahead)))) continue;
+      if (!this.clear(c, ux, uz, turn, Math.min(1.8, Math.max(0.9, ahead)), over)) continue;
       b.asideTo = turn;
       if (b.passing !== who.id || b.side !== way) b.sideUntil = sim.time + KEEP_SIDE;
       b.passing = who.id;
       b.side = way;
       return;
     }
-    // No room on either side: he stops short of him.
-    if (ahead < 1.6) b.waits = true;
+    // No room on either side: he stops short of him. Of two who stop for each other the elder (by id) goes on.
+    if (ahead < 1.6 && !(who.brain?.waits && c.id < who.id)) b.waits = true;
   }
 
-  /** Whether he can walk `far` m at `turn` rad to the left of (ux, uz): clear of walls and water, and on the pavement if he is. */
-  private clear(c: Character, ux: number, uz: number, turn: number, far: number): boolean {
+  /** Whether he can walk `far` m at `turn` rad to the left of (ux, uz): clear of walls and water, and on the pavement if he is and is not crossing (`over`). */
+  private clear(c: Character, ux: number, uz: number, turn: number, far: number, over: boolean): boolean {
     const world = this.sim.world;
     const cos = Math.cos(turn);
     const sin = Math.sin(turn);
     const x = c.pos.x + (ux * cos + uz * sin) * far;
     const z = c.pos.z + (uz * cos - ux * sin) * far;
-    return world.isFree(x, z, 0.32) && (world.isOnRoad(c.pos.x, c.pos.z) || !world.isOnRoad(x, z));
+    return world.isFree(x, z, 0.32) && (over || world.isOnRoad(c.pos.x, c.pos.z) || !world.isOnRoad(x, z));
   }
 
   /** Out of the way of a player running at him, whatever he was doing; true while he steps. */
@@ -258,7 +260,7 @@ export class CrowdSystem implements SimSystem {
       for (const way of [side, -side]) {
         const nx = uz * way;
         const nz = -ux * way;
-        if (!this.clear(c, nx, nz, 0, 1.1)) continue;
+        if (!this.clear(c, nx, nz, 0, 1.1, false)) continue;
         b.dodgeX = nx;
         b.dodgeZ = nz;
         b.step = STEP_TIME;
@@ -593,7 +595,7 @@ export class CrowdSystem implements SimSystem {
       const far = w.keep - d > 3;
       const nx = -dx / d;
       const nz = -dz / d;
-      if (this.clear(c, nx, nz, 0, 1)) {
+      if (this.clear(c, nx, nz, 0, 1, false)) {
         c.act = far ? 'none' : ACT[w.doing] ?? 'none';
         c.moveX = nx;
         c.moveZ = nz;
