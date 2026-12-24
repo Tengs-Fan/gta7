@@ -50,6 +50,8 @@ export interface ParkArea {
   paths: P2[][];
   beds: Bed[];
   lawns: Rect[];
+  /** The castle's ground, all paving. */
+  court: Rect | null;
   pit: { x: number; z: number } | null;
   /** A cemetery's headstones: it has no paved cross, and the grass before each is worn. */
   graves?: Array<{ x: number; z: number }>;
@@ -122,7 +124,7 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
   const letters = hillSignLetters(layout.rises).map((l) => l.box);
   for (const block of layout.blocks) {
     const square = block.zone === 'Civic Plaza';
-    if (!square && block.district !== 'park') continue;
+    if (square ? layout.sights.some((s) => s.id === 'hall') : block.district !== 'park') continue;
     const [cx, cz] = [(block.lot.minX + block.lot.maxX) / 2, (block.lot.minZ + block.lot.maxZ) / 2];
     const box = square ? { minX: cx - 34, minZ: block.lot.minZ, maxX: cx + 34, maxZ: block.lot.maxZ } : block.lot;
     const inside = (p: { x: number; z: number }) => p.x > box.minX && p.x < box.maxX && p.z > box.minZ && p.z < box.maxZ;
@@ -130,7 +132,8 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
     const trees = growing('tree', 0.32);
     const bushes = growing('bush', 0.85);
     const lawns = layout.ground.filter((g) => g.kind === 'grass' && g.frame === block.frame && g.rect.minX >= box.minX && g.rect.maxX <= box.maxX && g.rect.minZ >= box.minZ && g.rect.maxZ <= box.maxZ).map((g) => g.rect);
-    const area: ParkArea = { zone: block.zone, square, frame: block.frame, box, cx, cz, trees, bushes, paths: [], beds: [], lawns, pit: null };
+    const area: ParkArea = { zone: block.zone, square, frame: block.frame, box, cx, cz, trees, bushes, paths: [], beds: [], lawns, court: layout.sights.find((s) => s.ground.frame === block.frame)?.ground ?? null, pit: null };
+    const inCourt = (x: number, z: number, by: number) => !!area.court && x > area.court.minX - by && x < area.court.maxX + by && z > area.court.minZ - by && z < area.court.maxZ + by;
     const salt = Math.round(cx * 7 + cz);
     if (square) {
       // Planted along each lawn's long sides, in runs with gaps to walk through.
@@ -172,6 +175,7 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
           if (Math.abs(x - cx) < PIT + CROSS + 2.2 || Math.abs(z - cz) < PIT + CROSS + 2.2 || Math.hypot(x - cx, z - cz) < RING + PIT + 4) continue;
           if (area.paths.some((p) => lineDist(p, x, z) < PIT + GRAVEL + 0.4)) continue;
           if (letters.some((l) => x > l.minX - PIT - 4 && x < l.maxX + PIT + 4 && z > l.minZ - PIT - 4 && z < l.maxZ + PIT + 4)) continue;
+          if (inCourt(x, z, PIT + 4)) continue;
           // Level ground.
           const crowd = trees.reduce((n, t) => n + Math.max(0, 1 - Math.hypot(t.x - x, t.z - z) / (PIT + 1)), 0);
           const slope = layout.rises.length && area.zone === 'Hillcrest Green' ? Math.max(0, 70 - Math.hypot(x - cx, z - cz)) * 0.05 : 0;
@@ -183,6 +187,7 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
         }
       }
     }
+    area.beds = area.beds.filter((b) => !b.line.some(([x, z]) => inCourt(x, z, b.half + 0.3)));
     out.push(area);
   }
   plans.set(layout, out);
@@ -223,7 +228,7 @@ export function groundPlan(layout: CityLayout): MapArea[] {
     paths.push([[x, z], [x, to - 1]]);
   }
   const at = (kind: string, r: number) => layout.props.filter((p) => p.kind === kind && inPlanRect(frame, box, p.x, p.z)).map((p) => ({ ...toPlan(frame, p), r }));
-  const area: ParkArea = { zone: 'Eternal Palms Cemetery', square: false, frame, box: all, cx, cz, trees: [...at('cypress', 0.25), ...at('palm', 0.25)], bushes: [], paths, beds: [], lawns: [], pit: null, graves: at('headstone', 0) };
+  const area: ParkArea = { zone: 'Eternal Palms Cemetery', square: false, frame, box: all, cx, cz, trees: [...at('cypress', 0.25), ...at('palm', 0.25)], bushes: [], paths, beds: [], lawns: [], court: null, pit: null, graves: at('headstone', 0) };
   // Side by side: the first in a column of its own, the others over each other beside it, the cemetery where the map stays lowest.
   const spots = [...parks, area].map((a) => ({ a, w: Math.ceil((a.box.maxX - a.box.minX + 2 * PARK_MARGIN) / PARK_STEP), h: Math.ceil((a.box.maxZ - a.box.minZ + 2 * PARK_MARGIN) / PARK_STEP), u: 0, v: 0 }));
   const [big, last] = [spots[0]!, spots[spots.length - 1]!];
@@ -277,6 +282,10 @@ export function parkMapData(layout: CityLayout): Uint8Array {
       if (!a.square) return 0.5 + Math.max(CROSS - Math.min(Math.abs(x - cx), Math.abs(z - cz)), RING - Math.hypot(x - cx, z - cz));
       return 0.5 + Math.min(...a.lawns.map((l) => -Math.min(x - l.minX, l.maxX - x, z - l.minZ, l.maxZ - z)));
     });
+    if (a.court) {
+      const { minX, minZ, maxX, maxZ } = a.court;
+      paint(minX, minZ, maxX, maxZ, 1, 0, (x, z) => 0.5 + Math.min(x - minX, maxX - x, z - minZ, maxZ - z));
+    }
     for (const b of a.beds) along(b.line, b.half + 1, 2, (d) => 0.5 + b.half - d);
     if (a.square) {
       for (const t of a.trees) paint(t.x, t.z, t.x, t.z, 2, 2, (x, z, k) => (data[k]! < 128 ? 1.4 - Math.hypot(t.x - x, t.z - z) : 0));

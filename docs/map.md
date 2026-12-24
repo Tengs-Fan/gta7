@@ -508,6 +508,18 @@ It is 27.3 by 23.2 m and 6 m high, its floor 0.36 m over the pavement: the hall,
 - `src/sim/bank.ts` runs it. `takeBank` hands it to a mission with its people, its vault and its alarm, and it is given back when the mission ends.
 - While it is robbed, officers on foot go round the block to its front (`roundBlock`) and not through the alley.
 
+## The Lakefront's landmarks
+
+Six buildings of their own stand on the Lakefront (`?plan=lake` in a dev build): the Halcyon Tower (330 m, twice as high as the next), the City Hall with its square, pool and arches, the Halcyon Dome over the bowl, with a forecourt towards the water, the flatiron at Heron Corner, the Market Hall and Wrenfield Castle on Hillcrest Green.
+The plan names the block and the street each fronts (`StreetPlan.sights`); `src/world/sights.ts` has the ground each needs, its solids and its square's trees, lamps and raised beds.
+`buildRows` places them before the houses; the City Hall and the Market Hall have their blocks to themselves.
+The dome stands in the bowl's own box and has its own solids instead of the bowl's.
+The flatiron takes the sharpest corner of its block, and its ground reaches 20 m past the painted wall, so that one sees it from both streets.
+The castle stands where the park's fountain is on the other plans, at the height of the hill; the path up from the south runs through its gate.
+One can walk up the City Hall's stair onto the podium between its towers (`sightFloor`); the others are solid.
+None of them is a zone or a place with a name that is spoken; the map alone names them.
+`tests/unit/sights.test.ts` holds all this.
+
 ## Known limits
 
 - Bridges are decks, like the pier: boats cannot pass under them, so the canal is for looking at from a boat rather than for sailing through, and a swimmer passing under a bridge climbs out onto it.
@@ -515,6 +527,7 @@ It is 27.3 by 23.2 m and 6 m high, its floor 0.36 m over the pavement: the hall,
 - The foreshore's boulders are decoration: a swimmer or a boat passes through them, and through the wreck on Smuggler's Key.
 - The farm stand is decoration too: people and cars pass through it.
 - The police helicopter does not steer round the turbines and flies through their blades.
+- Nor does it steer round the Halcyon Tower: when its way leads over it, it stops and climbs over the mast, as over any skyscraper, which takes it far up from the chase.
 - AzuraLink's beam is drawn only, and its pylons stop only boats and swimmers.
 - The Magnolia Causeway and the Southgate Bridge close the middle of Lomas Sound, and Pelican Harbor with it, to boats: decks and headlands stop them.
 - Pedestrians can spawn on the promenade's two crossings at the links' mouths, which keep their places among the walking edges.
