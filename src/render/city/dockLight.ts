@@ -25,7 +25,7 @@ const STEP = 1;
  * walk the city by, gives a box turned away from the masts four fifths of its light and every side the same; the eye beside a
  * floodlight sees nothing in the gaps. (The city's volume, canyonLight.ts, has the masts too, straight through the stacks: a little.)
  */
-const DIM = 0.38;
+const DIM = 0.62;
 /** Of the sky a box hides, what its lit side sends back. */
 const BOUNCE = 0.22;
 
