@@ -27,7 +27,7 @@ This page is the contract for changing that. It replaces "The road network stays
 
 ## What the plan gives, and what comes of it
 
-`generateCity(seed, plan)` and `new StaticWorld(seed, plan)` take a `StreetPlan` (`src/world/streets.ts`); without one they stand on `GRID_PLAN`, or on what `setStreetPlan` was given last.
+`generateCity(seed, plan)` and `new StaticWorld(seed, plan)` take a `StreetPlan` (`src/world/streets.ts`); without one they stand on San Azura's own, `streetPlan()` (`src/world/streetPlan.ts`), or on what `setStreetPlan` was given last.
 
 - `nodes`: x, z of junction (i, j) at `2 * (j * 11 + i)`. The gateways (0, 2) and (0, 8) stay where the grid has them; the city throws if they do not.
 - `bends['h<i>,<j>']`, `bends['v<i>,<j>']`: the points between a street's two junctions, from west to east or from north to south, taken as they are. The canal's stretches are `v3,<j>`. With `smooth` a spline runs through them instead.
@@ -43,9 +43,26 @@ This page is the contract for changing that. It replaces "The road network stays
 - `decks` with a frame: wherever a street is not wholly on land a bridge carries it, in straight pieces along its bends.
 
 A lane that bends has its points in `Lane.pts`; `laneX`, `laneZ`, `laneDX`, `laneDZ`, `laneHeading`, `laneAlong` and `laneRight` (`src/world/roads.ts`) read a straight one and a bent one alike.
-The shops with rooms find their fronts by block on a bent plan. A gun shop's room is the first 5.6 m of its wall, the bank's the last 27.6 m: `Place.spec.run` says so, and the fronts drawn there have to keep to it.
+The shops with rooms find their fronts by block on a bent plan. A gun shop's room is the first 6.5 m of its wall, the bank's the last 27.6 m: `Place.spec.run` says so, and the fronts drawn there have to keep to it.
 
-`tests/support/bentPlan.ts` is a plan to try all this with, and `tests/unit/bent_city.test.ts` says what must hold of any plan. The dev build (`npm run dev`) stands on it with `?plan=bent`.
+`tests/support/bentPlan.ts` is a plan to try all this with, and `tests/unit/bent_city.test.ts` says what must hold of any plan. The dev build (`npm run dev`) stands on it with `?plan=bent`, and on the old straight grid with `?plan=grid`.
+
+## Two cities
+
+The game, the server and a multiplayer client stand on San Azura's own plan; a server and a client that disagree are kept apart by `PROTOCOL_VERSION`.
+The unit tests stand on `GRID_PLAN` (`tests/support/gridCity.ts`): it is the engine's test bench, and its coordinates, recorded traces and hashes are its own.
+`vitest.config.ts` has two projects: `grid` runs every file, `bend` runs `tests/unit/bend.test.ts` and, a second time and unchanged, the files named in `BEND`.
+A test that is to run on both must name places (`roads.node(i, j)`, a POI, `laneX(lane, s)`) and measure along the lane or in a building's frame, never along x or z.
+In the browser tests a single-player page stands on the grid unless `boot` is told `plan: 'bend'`; a multiplayer page and its server are always on the player's city.
+
+## On a bent plan only
+
+- A special block (`STANDS` in `src/world/rows.ts`) puts its place on its street's building line and closes the block with rows; what else it holds is in `layout.sites`.
+- A turn is an arc of a circle, `Turn.radius` its tightest; drivers take it, and a street that bends in a junction, at the speed that radius allows.
+- AzuraLink's places are metres `s` along its line: `railAt(m, s)`, `carsAt(m, s)`.
+- Where two gangs' turfs have only the canal between them, they meet on its bridges (`turfBorders`).
+- A front with a room behind it shows what the room is (`storefrontPlan`); on the grid the fronts come out that way by themselves.
+- A street run's medal times grow and shrink with its length.
 
 ## Stages
 
