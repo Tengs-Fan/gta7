@@ -5,6 +5,8 @@
 // node strictly nearer. Only what the county legitimately touches is left out: the west arm the two gateways gain
 // (neighbors[3] and degree of nodes 22 and 88), the promenade's two mouth edges turned crosswalks, the four props moved
 // out of the mouths, and the ground and lookups on the two links and west of x -650.
+// Recorded again for Saint-Azur's names (the lanes', courses' and zones' strings, nothing else in them) and its longer
+// letters on the hill: nine of the lawn's trees and bushes changed kind, and the letters' colliders with them.
 
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
@@ -79,7 +81,7 @@ describe('city guard: the grid', () => {
       return grid.map((t) => [t.kind, t.to.id, Array.from(t.pts), t.length, t.legal]);
     });
     expect({ lanes: sha(lanes.map(laneRow)), turns: sha(turns) }).toEqual({
-      lanes: 'c43093987fbcc17d4e070dd2c6128d54f57bde8ca61298c18edc649463ccfe2b',
+      lanes: '39e5e531eab279a580e4f1ee55dde4eb80fe4b9e154c9fda48753e262bec04fc',
       turns: 'fb08f10d3af0f457b774f5d315361707db91f22f145fc31b04c572289e9fae3a',
     });
   });
@@ -119,7 +121,7 @@ describe('city guard: the grid', () => {
   });
 
   it('keeps the three street-run courses', () => {
-    expect(sha(buildStreetRunCourses(roads))).toBe('466c187a5d164bafe33c8f8f8f02c8b204d43fc275a9c8decb3cf03de466a95a');
+    expect(sha(buildStreetRunCourses(roads))).toBe('587fcb37fe911176f6800d9987b9314a5675a33930a119d1edab6a58ee6d398b');
   });
 });
 
@@ -157,9 +159,9 @@ describe('city guard: the walk graph, the props and the colliders', () => {
     );
     const propColliders = W.propColliders.slice(0, PROPS);
     expect({ props: sha(rows), colliders: sha(colliders), propColliders: sha(propColliders) }).toEqual({
-      props: '80cbb257efb5af5bb0e4279be72316d288c9efb1b7d70ba4667aa716d35dba7b',
-      colliders: 'cd10b880ddac64af3f54e334f7505bc47b8428bf2050a01aa0125a623b466762',
-      propColliders: 'ca4f8326dadc6bc1281d071e44384f0375d42c06ea6fc36e658095b3cac3007f',
+      props: 'a68671e3331cd78cf39171e4b4a0dfee1a39386c306f803946fd3f195f4baaaf',
+      colliders: '231902fac189cc5b853de04f141cee4a84a697671eacb7803da08861a93ae1e6',
+      propColliders: '4b8ccc37fc121fc344f82423157d3ed23ec4296a60f2dae083cc78520f52138d',
     });
   });
 });
@@ -178,7 +180,7 @@ describe('city guard: the ground and the lookups over the old world', () => {
       rows.push(`${W.baseGround(x, z)} ${W.groundHeight(x, z)} ${W.waterDepth(x, z)} ${W.isOnRoad(x, z) ? 1 : 0} ${W.zoneName(x, z)} ${W.districtAt(x, z)}`);
     }
     // Recorded again with the bank one can walk into: its floor, at 0.51, is the only ground that differs (45 of the points).
-    expect(sha(rows)).toBe('f7226b011364c0d40c1b2c47c0d33acbbf0d067b9ef8ce396be87dc5b34413ac');
+    expect(sha(rows)).toBe('2f21b3f34a9df15d4e9f819aee7965a1521c9dced9f310cc558ffec6f5b17445');
   });
 
   it('answers nearestLane and nearestNode as the city did, or with a county lane or node strictly nearer', () => {

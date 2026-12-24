@@ -99,7 +99,8 @@ describe('the landscape keeps off everything that assumes flat ground', () => {
 
   it('keeps every collider the county had before, and its props, appending the ridge\'s', () => {
     const rows = olderColliders(W).slice(0, COLLIDERS).map((c) => [c.id, c.circle, c.minX, c.minZ, c.maxX, c.maxZ, c.cx, c.cz, c.r, c.y0, c.y1, c.tag, c.breakable, c.propIndex]);
-    expect(sha(rows)).toBe('2aeae4f3892af32178650ec7814f28a94a7f0b2486351722d6a1922203709d85');
+    // Recorded again for the longer SAINT-AZUR letters on the hill and the lawn's trees and bushes they changed; nothing outside the park differs.
+    expect(sha(rows)).toBe('0352922089fede9130cd24aea81030f6917a2dac5cbb963370e6fb1b8a5d6772');
     const turbines = L.props.filter((p) => p.kind === 'turbine' && p.x < L.bounds.landMinX);
     expect(turbines.length).toBe(6);
     expect(L.props.indexOf(turbines[0]!)).toBeGreaterThanOrEqual(country.firstProp);
