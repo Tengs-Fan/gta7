@@ -576,8 +576,13 @@ export class DriverAI {
 
   /** The vehicle this driver stands held up behind, if any. */
   get heldUpBy(): Vehicle | null {
-    const b = this.blocker;
-    return b && 'kind' in b && this.limiter === 'obstacle' && Math.abs(this.vehicle.forwardSpeed) < 0.5 ? b : null;
+    const b = this.standsBehind;
+    return b && 'kind' in b ? b : null;
+  }
+
+  /** The same, or whoever is on foot in his way. */
+  get standsBehind(): Vehicle | Character | null {
+    return this.limiter === 'obstacle' && Math.abs(this.vehicle.forwardSpeed) < 0.5 ? this.blocker : null;
   }
 
   /** `rng`: the generator the driver's cruising speed is drawn from (the host's unless given). */
