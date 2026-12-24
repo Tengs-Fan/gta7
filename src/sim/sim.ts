@@ -100,6 +100,8 @@ export interface StreetCrime {
   buses: boolean;
   /** Every driver of the ordinary traffic brakes, waits and pulls away in his own way (sim/temper.ts). */
   tempers: boolean;
+  /** The pavements fill by what stands on them, the hour and the weather, and by where the player looks (sim/pavements.ts). */
+  pavements: boolean;
 }
 
 const PHYSICS_STEP = 1 / 120;
@@ -178,7 +180,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.policeEnabled = opts.police ?? true;
     this.serviceVehicles = opts.serviceVehicles ?? false;
     const extras = opts.streetCrime ?? false;
-    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras, buses: extras, tempers: extras };
+    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras, buses: extras, tempers: extras, pavements: extras };
     this.multiplayer = opts.multiplayer ?? false;
 
     // Start on the sidewalk a few steps from the safehouse door, facing the street.

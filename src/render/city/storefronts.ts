@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { GeoBuilder, RGB } from '../geo';
 import { toWorld } from '../../world/frame';
 import { hashInts, type Building, type CityLayout, type Side } from '../../world/layout';
+import type { PlaceKind, Places } from '../../world/shops';
 import {
   ATLAS_CELLS, ATLAS_SIZE, BANK_ROOM, BLADE_SIZE, CELL_DESIGN, CELLS, DOOR_OPENING, DOOR_U, INTERIORS, OPEN_SIGN, ROOM_LOOK, SHOP_AWNING_TOP, SHOP_BOARD, SHOP_CELLS, SHOPS,
   bladeUv, digitUv, interiorUv, shopNumberRect, shopWindowRect, type StorefrontAtlas,
@@ -88,13 +89,16 @@ function walls(b: Building): Array<{ side: Side; x0: number; z0: number; x1: num
 
 const BEACH_SHOPS = SHOPS.map((s, i) => (s.beach && s.street ? i : -1)).filter((i) => i >= 0);
 const INLAND_SHOPS = SHOPS.map((s, i) => (s.name === 'SURF SHOP' || !s.street ? -1 : i)).filter((i) => i >= 0);
+/** The front (SHOPS name) of each kind of room. */
+const ROOM_SIGN: Readonly<Record<PlaceKind, string>> = { deli: 'DELI', liquor: 'LIQUOR', diner: 'DINER', bar: 'BAR', clothes: 'SURF SHOP', guns: 'GUNS' };
 
 /**
  * Every shop frontage in the layout with its design, in a fixed order (building, wall, quad), chosen greedily:
  * a shop not seen within FRONT_REPEAT_DISTANCE if one is left in the district's pool, else the same shop in an
- * awning style and colour not used by that shop within the distance; never the shop of the quad before it.
+ * awning style and colour not used by that shop within the distance; never the shop of the quad before it. A front with
+ * one of `rooms` behind it is that shop's.
  */
-export function storefrontPlan(layout: CityLayout): ShopFrontage[] {
+export function storefrontPlan(layout: CityLayout, rooms?: Places): ShopFrontage[] {
   const out: ShopFrontage[] = [];
   const cell = FRONT_REPEAT_DISTANCE;
   const grid = new Map<string, ShopFrontage[]>();
@@ -118,7 +122,8 @@ export function storefrontPlan(layout: CityLayout): ShopFrontage[] {
         const { x, z } = toWorld(b.frame, wl.x0 + ux * mid, wl.z0 + uz * mid);
         const h = hashInts(b.id, SIDE_INDEX[wl.side], i, 0xf00d);
         const rnd = (k: number) => hashInts(h, k) / 4294967296;
-        const pool = b.district === 'beachfront' && rnd(2) < 0.75 ? BEACH_SHOPS : INLAND_SHOPS;
+        const room = rooms?.behind(frontKey(b.id, wl.side, i));
+        const pool = room ? [SHOPS.findIndex((o) => o.name === ROOM_SIGN[room.spec.kind])] : b.district === 'beachfront' && rnd(2) < 0.75 ? BEACH_SHOPS : INLAND_SHOPS;
         const start = Math.floor(rnd(3) * pool.length);
         const around = near(x, z);
         let choice: FrontDesign | null = null;

@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { CANYON_MIN, CANYON_SIZE } from './canyonLight';
+import { FINITE } from './finite';
 
 /** What the air is made of this frame (Environment.air): how thick it is, and what lights it. */
 export interface Air {
@@ -104,6 +105,7 @@ uniform float uFar;
 float metres( float d ) { return uNear * uFar / ( uFar - d * ( uFar - uNear ) ); }
 void main() {
   vec4 c = textureLod( tDiffuse, vUv, 0.0 );
+  ${FINITE('c')}
   if ( uAo > 0.0 ) {
     float ao = textureLod( tAo, vUv, 0.0 ).r;
     // Sunlight is not occluded: the brighter the surface, the more of its light is the sun's.

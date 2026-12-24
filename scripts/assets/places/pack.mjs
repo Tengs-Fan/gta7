@@ -17,6 +17,32 @@ fs.mkdirSync(out, { recursive: true });
 await MeshoptEncoder.ready;
 const TYPES = { float32: Float32Array, uint32: Uint32Array };
 
+/** A part's corners that differ by nothing but the grain of their baked light made one, with the mean of it (the weapons' faces come with corners of their own). */
+function welded(p) {
+  const n = p.p.length / 3;
+  const first = new Map();
+  const to = new Uint32Array(n);
+  const count = [];
+  const keep = [];
+  for (let i = 0; i < n; i++) {
+    const at = (a, k, by) => Array.from(p[a].subarray(i * k, i * k + k), (x) => Math.round(x * by)).join();
+    const key = [at('p', 3, 1000), at('n', 3, 127), at('uv', 2, 16384), at('t', 3, 255), at('m', 3, 255), at('lm', 2, 65535)].join('|');
+    let j = first.get(key);
+    if (j === undefined) first.set(key, (j = keep.push(i) - 1)), count.push(0);
+    to[i] = j;
+    count[j]++;
+  }
+  const pick = (a, k) => Float32Array.from(keep.flatMap((i) => Array.from(p[a].subarray(i * k, i * k + k))));
+  const l = new Float32Array(keep.length * 4);
+  for (let i = 0; i < n; i++) for (let q = 0; q < 4; q++) l[to[i] * 4 + q] += p.l[i * 4 + q] / count[to[i]];
+  const i = [];
+  for (let t = 0; t < p.i.length; t += 3) {
+    const [a, b, c] = [to[p.i[t]], to[p.i[t + 1]], to[p.i[t + 2]]];
+    if (a !== b && b !== c && c !== a) i.push(a, b, c);
+  }
+  return { p: pick('p', 3), n: pick('n', 3), uv: pick('uv', 2), t: pick('t', 3), m: pick('m', 3), lm: pick('lm', 2), l, i: Uint32Array.from(i) };
+}
+
 for (const kind of kinds) {
   const head = JSON.parse(fs.readFileSync(path.join(src, `${kind}.json`), 'utf8'));
   const bin = fs.readFileSync(path.join(src, `${kind}.bin`));
@@ -30,7 +56,7 @@ for (const kind of kinds) {
   const buffer = doc.createBuffer();
   const scene = doc.createScene();
   const mesh = (name, keys) => {
-    const parts = keys.map((k) => Object.fromEntries(Object.entries(head.parts[k]).map(([a, d]) => [a, read(d)])));
+    const parts = keys.map((k) => Object.fromEntries(Object.entries(head.parts[k]).map(([a, d]) => [a, read(d)]))).map(welded);
     const n = parts.reduce((s, p) => s + p.p.length / 3, 0);
     const pos = new Int16Array(n * 3), nrm = new Int8Array(n * 3), uv = new Int16Array(n * 2), lm = new Uint16Array(n * 2), col = new Uint8Array(n * 4), light = new Uint8Array(n * 4), mat = new Uint8Array(n * 4);
     const index = [];
@@ -71,7 +97,7 @@ for (const kind of kinds) {
   await doc.transform(reorder({ encoder: MeshoptEncoder, target: 'size' }));
   const glb = await io.writeBinary(doc);
   fs.writeFileSync(path.join(out, `${kind}.glb`), glb);
-  const light = await sharp(path.join(src, `${kind}_light.png`)).removeAlpha().webp({ quality: kind === 'bank' ? 84 : 88, smartSubsample: true, effort: 6 }).toBuffer();
+  const light = await sharp(path.join(src, `${kind}_light.png`)).removeAlpha().webp({ quality: 84, smartSubsample: true, effort: 6 }).toBuffer();
   fs.writeFileSync(path.join(out, `${kind}_light.webp`), light);
   console.log(kind, n, 'vertices', (glb.length / 1024).toFixed(0), 'KB, light', (light.length / 1024).toFixed(0), 'KB');
 }

@@ -66,6 +66,7 @@ import { PANEL } from './carPanels';
 import { carModel } from './vehicleModels';
 import { fadeMaterial, freezeVehicleParts, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
 import { assets } from './assets';
+import { FINITE } from './finite';
 
 export type Quality = QualityTier;
 
@@ -234,7 +235,7 @@ function capBloom(bloom: UnrealBloomPass): void {
   if (!m.fragmentShader.includes(BLOOM_TEXEL) || !m.fragmentShader.includes(BLOOM_MIX)) throw new Error("GameRenderer: the bloom cap no longer applies; check three's LuminosityHighPassShader");
   const knee = BLOOM_KNEE.toFixed(3);
   m.fragmentShader = m.fragmentShader
-    .replace(BLOOM_TEXEL, `${BLOOM_TEXEL}\n\t\t\ttexel.rgb *= min( 1.0, ${BLOOM_CEIL.toFixed(1)} / max( max( texel.r, max( texel.g, texel.b ) ), 1e-4 ) );`)
+    .replace(BLOOM_TEXEL, `${BLOOM_TEXEL}\n\t\t\t${FINITE('texel')}\n\t\t\ttexel.rgb *= min( 1.0, ${BLOOM_CEIL.toFixed(1)} / max( max( texel.r, max( texel.g, texel.b ) ), 1e-4 ) );`)
     .replace(
       BLOOM_MIX,
       `float soft = clamp( v - luminosityThreshold + ${knee}, 0.0, ${(2 * BLOOM_KNEE).toFixed(3)} );\n\t\t\tfloat share = max( soft * soft / ${(4 * BLOOM_KNEE).toFixed(3)}, v - luminosityThreshold ) / max( v, 1e-4 );\n\t\t\tgl_FragColor = vec4( texel.rgb * share, texel.a );`,
@@ -1527,7 +1528,7 @@ export class GameRenderer {
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.boarding.cars = sim.vehicles;
       this.crowd.sync(sim.characters, cam.position.x, cam.position.z, dt, this.me(sim).character.id);
-      this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId);
+      this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
