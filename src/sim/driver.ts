@@ -798,8 +798,14 @@ export class DriverAI {
         if (best) return best;
       }
     }
+    return rng.weighted(this.ordinary(turns).map((t) => [t, t.kind === 'straight' ? 3 : 1.4] as const));
+  }
+
+  /** Those of `turns` that ordinary traffic takes: a bus only the avenues' and, like every long vehicle, those it can steer. */
+  private ordinary(turns: readonly Turn[]): readonly Turn[] {
+    const roads = this.host.roads;
     const legal = turns.filter((t) => t.legal);
-    let pool = legal.length > 0 ? legal : turns;
+    let pool: readonly Turn[] = legal.length > 0 ? legal : turns;
     // A bus keeps to the avenues that go on: not into one cut short by a bay, which it could leave only by a side street.
     if (this.vehicle.kind === 'bus') {
       const through = throughAvenues(roads);
@@ -811,9 +817,7 @@ export class DriverAI {
     }
     // Skip turns tighter than the vehicle can steer (a bus into a side street) when it can go elsewhere.
     const steerable = pool.filter((t) => t.kind === 'straight' || steerSpeed(this.vehicle.spec, turnRadius(t)) >= CRAWL_SPEED);
-    if (steerable.length > 0) pool = steerable;
-    const weights = pool.map((t) => [t, t.kind === 'straight' ? 3 : 1.4] as const);
-    return rng.weighted(weights);
+    return steerable.length > 0 ? steerable : pool;
   }
 
   /**

@@ -10,6 +10,7 @@ import type { Vehicle } from '../../src/sim/entities';
 import { neutralInput } from '../../src/sim/input';
 import { bodyGapAt } from '../../src/sim/driver';
 import { Sim } from '../../src/sim/sim';
+import type { Lane } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { streetPlan } from '../../src/world/streetPlan';
 import { GRID_PLAN } from '../../src/world/streets';
@@ -27,6 +28,8 @@ const sum = { carSecs: 0, dist: 0, moving: 0, over20: 0, jamSecs: 0, longest: 0,
 const notes: string[] = [];
 const kinds = new Map<string, number>();
 const why = new Map<string, number>();
+/** What the driver was braking for by his own account (DriverAI's limiter), and whether his lane bends. */
+const forWhat = new Map<string, number>();
 for (const [k, seed] of seeds.entries()) {
   const world = new StaticWorld(undefined, plan === 'bend' ? streetPlan() : GRID_PLAN);
   const sim = new Sim({ world, ambient: true, police: false, seed, startHour: 17, streetCrime: true, serviceVehicles: true });
@@ -92,6 +95,11 @@ for (const [k, seed] of seeds.entries()) {
           const lane = roads.nearestLane(v.pos.x, v.pos.z, v.heading);
           const by = sim.characters.some((c) => !c.vehicle && !c.removed && Math.hypot(c.pos.x - v.pos.x, c.pos.z - v.pos.z) < 9 && world.isOnRoad(c.pos.x, c.pos.z)) ? 'people on the road' : near.some((o) => o !== v && Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z) < 11) ? 'a car near' : lane.lane.length - lane.s < 14 || lane.s < 3 || lane.dist > 2 ? 'at a junction' : 'on the open street';
           why.set(by, (why.get(by) ?? 0) + 1);
+          const ai = v.ai as unknown as { limiter: string; blocker: { kind?: string } | null; currentLane(): Lane | null };
+          const on = ai.currentLane();
+          const what = `${ai.limiter === 'obstacle' ? (ai.blocker ? (ai.blocker.kind ? 'a car' : 'somebody') : 'the car in front') : ai.limiter}, ${on ? (on.pts ? 'bent lane' : 'straight lane') : 'turning'}`;
+          forWhat.set(what, (forWhat.get(what) ?? 0) + 1);
+          if (where && process.argv.includes('--hard')) note(`hard, ${what}`, v, `${old.speed.toFixed(1)} to ${v.speed.toFixed(1)} m/s`);
         }
         if (v.kind === 'bus') {
           sum.busSecs += 0.1;
@@ -134,4 +142,5 @@ console.log(`${plan}, seeds ${seeds.join(',')}, ${places} places of ${secs} s ea
 console.log(`jams: ${sum.over20} drivers over 20 s, longest ${sum.longest.toFixed(0)} s, ${sum.jamSecs.toFixed(0)} s in all past the 20 (${f2(sum.jamSecs / cm)} a car-minute)`);
 console.log(`touches ${sum.touches} (${f2((100 * sum.touches) / cm)} per 100 car-minutes: ${[...kinds].map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}); impacts ${sum.impacts}; near misses ${sum.near} (${f2((100 * sum.near) / cm)})`);
 console.log(`hard stops over 6 m/s2 ${sum.hard} (tenths of a second; ${f2(sum.hard / cm)} a car-minute: ${[...why].map(([k, n]) => `${k} ${n}`).join(', ')}); mean speed ${f2(sum.dist / sum.carSecs)} m/s, ${((100 * sum.moving) / sum.carSecs).toFixed(0)} % moving; a corner over the kerb ${((100 * sum.off) / sum.moving).toFixed(2)} % of the time moving`);
+console.log(`  braking for: ${[...forWhat].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join('; ')}`);
 console.log(`buses: ${f1(sum.busSecs / 60)} bus-minutes, ${sum.busStops} stops (${f2(sum.busStops / (sum.busSecs / 60 || 1))} a bus-minute), ${f2(sum.busDist / (sum.busSecs || 1))} m/s`);
