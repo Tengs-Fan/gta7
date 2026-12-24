@@ -97,4 +97,8 @@ export function buildOffshore(layout: CityLayout): void {
   for (const [x, z] of [[220, -653], [279, -655], [223, -616]] as const) addProp(layout, 'palm', x, z, rng.range(0, Math.PI * 2), rng.range(0.95, 1.25));
   layout.decks.push({ frame: IDENTITY, rect: mkRect(248, -612, 252, -586), y: 0.45, name: KEY_NAME, bridge: false });
   addProp(layout, 'lamp', 251.4, -588.5, -Math.PI / 2, 1, 0.45);
+  for (const { name, rect } of layout.plan.jetties ?? []) {
+    layout.decks.push({ frame: IDENTITY, rect, y: 0.45, name, bridge: false });
+    addProp(layout, 'lamp', rect.maxX - 0.6, (rect.minZ + rect.maxZ) / 2, -Math.PI / 2, 1, 0.45);
+  }
 }

@@ -5,9 +5,9 @@
 import { Rng } from '../core/rng';
 import { clamp } from '../core/math';
 import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
-import { buildCountry, noCountry, type Country } from './country';
+import { buildCountry, noCountry, type Country, type SteelArch } from './country';
 import { CityShape, type FaceSide } from './cityShape';
-import { IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
+import { frameAt, IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
 import { crossing, lineCum, lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
@@ -283,6 +283,8 @@ export interface CityLayout {
   headlands: Headland[];
   /** On a plan that bends, the lots kept free for the activities (SITES); on the grid they lie on car parks where they always did. */
   sites?: Partial<Record<SiteId, PlanRect>>;
+  /** Steel arches over the city's bridges (StreetPlan.arches). */
+  arches: SteelArch[];
   /** Parapets along the bridges' footways over the water, PARAPET_H high above the footway. */
   parapets: PlanRect[];
   buildings: Building[];
@@ -697,6 +699,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     water: [],
     headlands: [],
     parapets: [],
+    arches: [],
     buildings: [],
     ground: [],
     props: [],
@@ -1004,6 +1007,12 @@ function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): voi
         for (const [z0, z1, gap] of stretches(span.half, open)) if (!gap) layout.parapets.push(planRect(span.frame, side < 0 ? mkRect(-edge - PARAPET_T, z0, -edge, z1) : mkRect(edge, z0, edge + PARAPET_T, z1)));
       }
     }
+  }
+  for (const { j, half, rise } of layout.plan.arches ?? []) {
+    const node = j * (layout.n + 1) + CANAL.line;
+    const [o, way, street] = [shape.node(node), shape.armDir(node, 1)!, layout.streets.find((q) => q.a === node && !q.line.vertical)!];
+    const out = street.width / 2 + SIDEWALK_W - PARAPET_T / 2;
+    layout.arches.push({ frame: frameAt(0, 0, o.x, o.z, Math.atan2(-way.z, way.x)), x0: -half, x1: half, ribs: [-out, out], rise, post: 0.45, postTop: 6.6 });
   }
 }
 

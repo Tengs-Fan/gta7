@@ -7,6 +7,7 @@
 
 import { BEND, drawPlan, type CityPlan, type Corner, type Drawing } from './streetPlan';
 import { closedCurve, type Shore } from './outline';
+import { mkRect } from './layout';
 
 /** The circle on Vista Ave and Central Ave: its middle and its radius. Its four junctions stand on its diagonals. */
 export const CIRCLE = { x: -374, z: -98, r: 60 } as const;
@@ -73,10 +74,10 @@ const south: Shore[] = [
 /** The islands: a crescent open to the city, its outer side one long bar, the lagoons between. */
 const ISLANDS: ReadonlyArray<{ name: string; sandy: number; shore: readonly (readonly [number, number])[] }> = [
   // Broad and ragged in the west, with two inlets, and a bar of sand no wider than a football pitch in the east.
-  { name: 'Halfmoon Island', sandy: 0.5, shore: [[-176, 742], [-128, 716], [-86, 728], [-74, 762], [-104, 786], [-84, 806], [-44, 800], [-22, 826], [-30, 850], [6, 862], [40, 846], [72, 858], [96, 882], [160, 878], [236, 872], [308, 846], [366, 806], [410, 768], [446, 754], [466, 768], [446, 800], [394, 844], [322, 886], [236, 914], [130, 930], [20, 926], [-72, 900], [-146, 854], [-190, 796]] },
-  { name: 'Ferry Island', sandy: 0.35, shore: [[-42, 736], [6, 714], [56, 722], [92, 714], [116, 736], [100, 766], [110, 796], [74, 814], [38, 806], [8, 820], [-6, 790], [-36, 770]] },
-  { name: 'Willow Island', sandy: 0.3, shore: [[144, 752], [182, 732], [220, 746], [268, 734], [292, 756], [278, 790], [232, 802], [204, 834], [156, 842], [130, 818], [142, 786]] },
-  { name: 'Heron Island', sandy: 0.1, shore: [[332, 726], [368, 702], [398, 716], [392, 748], [360, 778], [328, 796], [316, 768]] },
+  { name: 'Halfmoon Island', sandy: 0.5, shore: [[-176, 742], [-128, 716], [-86, 728], [-74, 762], [-104, 786], [-86, 808], [-54, 808], [-38, 832], [-40, 854], [6, 862], [40, 846], [72, 858], [96, 882], [160, 878], [236, 872], [308, 846], [366, 806], [410, 768], [446, 754], [466, 768], [446, 800], [394, 844], [322, 886], [236, 914], [130, 930], [20, 926], [-72, 900], [-146, 854], [-190, 796]] },
+  { name: 'Ferry Island', sandy: 0.35, shore: [[-42, 736], [6, 714], [56, 722], [92, 714], [116, 736], [100, 766], [106, 790], [74, 808], [38, 800], [12, 808], [0, 780], [-30, 760]] },
+  { name: 'Willow Island', sandy: 0.3, shore: [[158, 752], [188, 732], [222, 746], [264, 734], [282, 754], [268, 784], [230, 798], [206, 828], [168, 836], [146, 814], [156, 784]] },
+  { name: 'Heron Island', sandy: 0.1, shore: [[334, 722], [366, 700], [396, 712], [390, 740], [362, 760], [336, 766], [324, 746]] },
   { name: 'Gull Island', sandy: 0.6, shore: [[-78, 682], [-46, 672], [-20, 684], [-40, 698], [-70, 700]] },
 ];
 
@@ -90,7 +91,14 @@ export const LAKEFRONT: Drawing = {
   south,
   extras: {
     valley: 36,
+    arches: [{ j: 5, half: 27, rise: 14 }],
     southSea: 480,
+    // From the foot of Azura Ave across the harbour to Ferry Island.
+    jetties: [
+      { name: 'Ferry Dock', rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },
+      { name: 'Ferry Island', rect: mkRect(16, 674, 20, 722), boat: 'dinghy' },
+    ],
+    mountainsFrom: (150 * Math.PI) / 180,
     islands: ISLANDS.map(({ name, sandy, shore }) => ({ name, sandy, pts: closedCurve(shore, 3) })),
   },
 };

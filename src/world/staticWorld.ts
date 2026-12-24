@@ -9,7 +9,7 @@ import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
-import { inPlanRect, rectCentre, worldBounds, frameAt, IDENTITY } from './frame';
+import { inPlanRect, rectCentre, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
 import { cellBlock, generateCity, headlandAt, insetRect, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
@@ -146,7 +146,7 @@ export class StaticWorld {
     // Las Lomas County's (world/country), after every older collider so each keeps its id: the bridge's parapets and its
     // arch's portal posts, and the county's props.
     for (const r of parapets.slice(country.firstParapet)) g.addPlanBox(r.frame, r, CURB_H, CURB_H + PARAPET_H, 'wall');
-    for (const x of [BRIDGE_ARCH.x0, BRIDGE_ARCH.x1]) for (const z of BRIDGE_ARCH.ribs) g.addCircle(x, z, BRIDGE_ARCH.post, WATER_Y - 1.5, BRIDGE_ARCH.postTop, 'pillar');
+    for (const a of [BRIDGE_ARCH, ...this.layout.arches]) for (const x of [a.x0, a.x1]) for (const z of a.ribs) g.addCircle(worldX(a.frame, x, z), worldZ(a.frame, x, z), a.post, WATER_Y - 1.5, a.postTop, 'pillar');
     for (let i = country.firstProp; i < this.layout.firstQuaySignal; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // Its rises' sight cores, and Lookout Point's parapet and fire lookout tower on Coyote Ridge (world/country/hills.ts).
     for (const c of countyCores(country)) g.addBox(c.minX, c.minZ, c.maxX, c.maxZ, -1, c.y1, 'terrain');

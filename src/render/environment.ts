@@ -1,7 +1,7 @@
 // Sky dome (clouds, stars, moon, hills across the bay), sun/moon lighting, fog, environment map and the ocean.
 
 import * as THREE from 'three';
-import { farRange } from './farRange';
+import { farRange, type FarRange } from './farRange';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { darkness, sunIntensity } from '../sim/clock';
 import { duskLamps } from '../sim/lamps';
@@ -893,6 +893,7 @@ export class Environment {
         uBolt: { value: Array.from({ length: BOLTS }, () => new THREE.Vector4(0, 1, 1000, 1)) },
         uBoltGlow: { value: 0 },
         uBoltTop: { value: new THREE.Vector3(0, 1, 0) },
+        uSouthOpen: { value: 0 },
       },
       side: THREE.BackSide,
       // Drawn after the opaque scene at the far plane: pixels already covered fail the depth test
@@ -907,9 +908,9 @@ export class Environment {
     this.sky.renderOrder = 1000;
     scene.add(this.sky);
     // The mountains across the bay, in place of the hills the sky paints without them.
-    const range = this.software ? null : farRange(this.sky);
-    if (range) {
-      this.sky.add(range);
+    this.range = this.software ? null : farRange(this.sky);
+    if (this.range) {
+      this.sky.add(this.range.group);
       this.skyMat.defines.FAR_RANGE = 1;
     }
 
@@ -1138,6 +1139,7 @@ export class Environment {
     if (this.scene.environment !== target.texture) this.scene.environment = target.texture;
   }
 
+  private readonly range: FarRange | null;
   /** The city's land for its glow (cityLand), and its centre; until setShore the whole world is the city's. */
   private glowLand = [mkRect(-Infinity, -Infinity, Infinity, Infinity)];
   private readonly cityCentre = new THREE.Vector2();
@@ -1148,6 +1150,9 @@ export class Environment {
    */
   setShore(world: StaticWorld): void {
     const layout = world.layout;
+    const from = layout.plan.mountainsFrom ?? null;
+    this.range?.open(from);
+    this.skyMat.uniforms.uSouthOpen!.value = from === null ? 0 : 1;
     const b = layout.bounds;
     this.sea.uShore.value.dispose();
     setShore(this.sea, seaShore(layout));
