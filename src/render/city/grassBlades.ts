@@ -9,7 +9,7 @@ import { hashInts, type CityLayout, type Rect } from '../../world/layout';
 import { riseAt } from '../../world/terrain';
 import { housePaving } from './houses';
 import { offLawn } from './parkMap';
-import { shoreLawn } from './shoreLand';
+import { isPointLawn, shoreLawn } from './shoreLand';
 import { onWedge, vergesOf, wedgesOf } from './verges';
 
 const TILE = 8;
@@ -98,7 +98,7 @@ export class GrassBlades {
       }
     };
     for (const v of vergesOf(layout)) each(this.tiles, v.box, { on: (x, z, rim) => v.contains(x, z, -rim), tall: 1.15 });
-    for (const g of layout.ground) if (g.kind === 'grass' || g.kind === 'yard') each(this.tiles, worldBounds(g.frame, g.rect), { on: (x, z, rim) => inPlanRect(g.frame, g.rect, x, z, -rim), tall: g.kind === 'grass' ? 0.75 : 0.95 });
+    for (const g of layout.ground) if ((g.kind === 'grass' && !isPointLawn(layout, g)) || g.kind === 'yard') each(this.tiles, worldBounds(g.frame, g.rect), { on: (x, z, rim) => inPlanRect(g.frame, g.rect, x, z, -rim), tall: g.kind === 'grass' ? 0.75 : 0.95 });
     // By the water: everywhere the outer kerbs are near.
     const shores = new Map<string, true[]>();
     for (const k of layout.shape ? layout.kerbs : []) each(shores, boxRound(k.back), true);

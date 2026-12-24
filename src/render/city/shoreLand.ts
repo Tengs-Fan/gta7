@@ -135,7 +135,7 @@ function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boole
   const { quay, rock } = coastCurves(layout);
   const near = (i: NearIndex) => Math.abs(i.near(x, z)?.right ?? i.reach);
   const [left, rocks] = [near(quay), near(rock)];
-  if (ring) return Math.min(d - LAWN_FROM, Math.max((left - rocks) * 0.7, Math.min(d - DEEP.from, left - DEEP.short)));
+  if (ring) return Math.min(d - LAWN_FROM, Math.max((left - rocks) * 0.7, left - INLAND, Math.min(d - DEEP.from, left - DEEP.short)));
   if (layout.shape!.seaName(x, z) === 'Port Basin') return -FAR;
   let lawn = Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);
   if (lawn > -1) for (const p of greenPaths(layout)) if (Math.hypot(p.pts[0]! - x, p.pts[1]! - z) < 50) lawn = Math.min(lawn, nearestOnLine(p.pts, x, z).d - p.width / 2);
@@ -163,6 +163,8 @@ const CELL = 2;
 const LAWN_FROM = 12.8;
 /** Behind a quay the promenade gives way to lawn this far out, short of the water by this much. */
 const DEEP = { from: 26, short: 9 } as const;
+/** Farther than this (m) from any quay there is no promenade to pave, only the park: the middle of Azura Point. */
+const INLAND = 30;
 /** Paving past the reach of any kerb. */
 const FAR = 60;
 /** The pattern of plain slabs begins this far out (promenade.ts): a quay in a bay or a dock has no cycle path. */
