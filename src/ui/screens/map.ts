@@ -23,7 +23,7 @@ import {
   type Blip,
   type MapCategory,
 } from '../mapRender';
-import { mapPlaces, paintMap, paintNames, paintTurf, streetRuns, turfName, turfNames } from '../cityMap';
+import { mapPlaces, paintMap, paintNames, paintTurf, streetRuns, turfNames } from '../cityMap';
 import { h, localPlayer, type MenuCtx } from './shared';
 
 /** The map zooms out to this many 1.5x steps (negative) from fitting the city, to show the county and the valley beyond it whole. */
@@ -244,31 +244,6 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     }
     ctx.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
     const k = scale();
-    // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and only when the view has changed.
-    const turf = layerOn('turf');
-    const view = [cx, cz, k, bw, bh, turf, document.fonts?.status].join();
-    if (view !== sheetView) {
-      sheetView = view;
-      sheet.width = bw;
-      sheet.height = bh;
-      const s = sheet.getContext('2d')!;
-      const kx = (k * bw) / vw;
-      const kz = (k * bh) / vh;
-      s.setTransform(kx, 0, 0, kz, bw / 2 - cx * kx, bh / 2 - cz * kz);
-      paintMap(s, sim.world, kx);
-      if (turf) paintTurf(s, sim.world.layout, kx);
-      s.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
-      paintNames(s, { cx, cz, k, w: vw, h: vh }, places, runs);
-      if (turf) for (const g of gangs) turfName(s, g, vw / 2 + (g.x - cx) * k, vh / 2 + (g.z - cz) * k);
-    }
-    ctx.drawImage(sheet, 0, 0, vw, vh);
-    ctx.save();
-    ctx.translate(vw / 2, vh / 2);
-    ctx.scale(k / MAP_SCALE, k / MAP_SCALE);
-    ctx.translate(-(cx - menus.map.minX) * MAP_SCALE, -(cz - menus.map.minZ) * MAP_SCALE);
-    drawPoliceOverlay(ctx, sim, menus.map, time, k / MAP_SCALE, localId);
-    drawRegattaCourse(ctx, sim, menus.map, k / MAP_SCALE);
-    ctx.restore();
     // The waypoint goes first, under the rest: a contact's L / D on the same spot stays on top; you go on top of all.
     const wp = menus.host.waypoint();
     const p = me.pos();
@@ -281,6 +256,32 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     // The legend lists the hidden categories' icons too.
     buildLegend(blips);
     drawn = visibleBlips(blips, menus.host.settings().mapLayers).map((b) => ({ b, x: vw / 2 + (b.x - cx) * k, y: vh / 2 + (b.z - cz) * k }));
+    // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and only when the view has changed.
+    const turf = layerOn('turf');
+    const view = [cx, cz, k, bw, bh, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
+    if (view !== sheetView) {
+      sheetView = view;
+      sheet.width = bw;
+      sheet.height = bh;
+      const s = sheet.getContext('2d')!;
+      const kx = (k * bw) / vw;
+      const kz = (k * bh) / vh;
+      s.setTransform(kx, 0, 0, kz, bw / 2 - cx * kx, bh / 2 - cz * kz);
+      paintMap(s, sim.world, kx);
+      if (turf) paintTurf(s, sim.world.layout, kx);
+      s.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
+      // The names keep clear of the icons that stay where they are: the player and the police move over them.
+      const marks = drawn.filter((d) => d.b.kind !== 'you' && blipKind(d.b.kind).category).map((d) => ({ x: d.x, y: d.y, r: blipReach(d.b.shape, MAP_BLIP) }));
+      paintNames(s, { cx, cz, k, w: vw, h: vh }, turf ? [...places, ...gangs] : places, runs, marks);
+    }
+    ctx.drawImage(sheet, 0, 0, vw, vh);
+    ctx.save();
+    ctx.translate(vw / 2, vh / 2);
+    ctx.scale(k / MAP_SCALE, k / MAP_SCALE);
+    ctx.translate(-(cx - menus.map.minX) * MAP_SCALE, -(cz - menus.map.minZ) * MAP_SCALE);
+    drawPoliceOverlay(ctx, sim, menus.map, time, k / MAP_SCALE, localId);
+    drawRegattaCourse(ctx, sim, menus.map, k / MAP_SCALE);
+    ctx.restore();
     // A legend row hovered or picked: the other icons fade, and its own pulse on top of them. Not for a row with none
     // drawn (turf, an area, a switched-off category, no waypoint): the map stays as it is.
     const r = hover ?? rows[pick];

@@ -12,7 +12,7 @@ import { IDENTITY, planRect } from '../frame';
 import { addProp, mkRect, PARAPET_T, rectContains, rectsMinus, type CityLayout, type Rect } from '../layout';
 import type { Coast } from '../streets';
 import { riseAt, type Rise } from '../terrain';
-import { countyCoast, inlandRects, ShoreField } from './coast';
+import { countyCoast, inlandRects, ShoreField, shelfRects } from './coast';
 import { buildFarms, noFarms, type CountyFarms } from './farms';
 import { buildHills } from './hills';
 import { buildOddities, noOddities, type CountyOddities } from './oddities';
@@ -555,7 +555,7 @@ export function buildCountry(layout: CityLayout): void {
     land: shore ? inlandRects(shore, LAKE_RECTS) : COUNTY_LAND,
     coast,
     shore,
-    shelf: COUNTY_SHELF,
+    shelf: shore ? shelfRects(shore) : COUNTY_SHELF,
     lake: LAKE,
     bounds,
     roads: COUNTRY_ROADS,
