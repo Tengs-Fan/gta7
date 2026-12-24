@@ -218,7 +218,7 @@ export class AvatarCrowd {
     this.motions = decodeMoves(raw);
   }
 
-  /** The motions of anger and fear, the other walks and the rest, after them (moods.json). */
+  /** The motions of anger, fear and work, after them (moods.json). */
   setMoods(raw: Pick<RawMoves, 'clips'>): void {
     if (this.motions) addLate(this.motions, raw);
   }

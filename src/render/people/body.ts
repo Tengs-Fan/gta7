@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { clamp, damp, lerp, moveTowards, smoothstep, wrapAngle } from '../../core/math';
 import { CROUCH_DOWN, CROUCH_LEAN } from '../../sim/pose';
 import type { Clip, Moves, Temper } from './motions';
-import { armsOf, Blend } from './motions';
+import { Blend } from './motions';
 import { HAND, type Grip, type HandPose } from './hands';
 import { Ragdoll, type Solid } from './ragdoll';
 import {
@@ -97,7 +97,7 @@ interface Foot {
 const foot = (): Foot => ({ x: 0, z: 0, yaw: 0, step: 1, fromX: 0, fromZ: 0, fromYaw: 0, lift: 0 });
 
 /** Someone standing looks round once in this long (s). */
-const LOOK_EVERY = 15;
+const LOOK_EVERY = 24;
 /** Stopped, he stands plainly for this long (s) before he puts his hands on his hips. */
 const SETTLES = 5;
 /** A change of what he does is eased over this (s): the pose he was in fades out of the one he goes into. */
@@ -154,11 +154,6 @@ export class Body {
   private mode: Mode | null = null;
 
   private phase: number;
-  /** His own walk, stroll and way to stand, and what he does next while he stands. */
-  private plain: Clip | null = null;
-  private stroll: Clip | null = null;
-  private stands: Clip | null = null;
-  private looks: Clip | null = null;
   /** How far he is at each of his work clips, and how far through it (s). */
   private readonly tasks = [0, 0, 0, 0];
   private readonly taskAt = [0, 0, 0, 0];
@@ -428,16 +423,10 @@ export class Body {
       }
       else {
         // Standing, and every so often a long look up and down the street.
-        // (Which way he stands he takes up as he stops.)
-        if (!this.stands || this.still < SETTLES) this.stands = M.stand[Math.floor(hash(this.id, 13) * M.stand.length)]!;
-        const stand = this.stands;
+        const stand = M.stand[Math.floor(hash(this.id, 13) * M.stand.length)]!;
         // (Just come to a stop he only stands; how he waits comes after a while.)
         const wait = smoothstep(SETTLES, SETTLES + 1.6, this.still);
-        // That look, and by turns with it one of the things people do who wait.
-        const turn = Math.floor(this.still / LOOK_EVERY);
-        const fidget = M.fidgets.length && (turn + Math.floor(hash(this.id, 14) * 2)) % 2 ? M.fidgets[Math.floor(hash(this.id, 40 + turn) * M.fidgets.length)]! : null;
-        if (this.still % LOOK_EVERY < 1) this.looks = fidget ?? M.look;
-        const look = this.looks ?? M.look;
+        const look = M.look;
         const at = (this.still % LOOK_EVERY) - (LOOK_EVERY - look.seconds);
         const l = clamp(Math.min(at, look.seconds - at) / 0.6, 0, 1) * (1 - this.aim) * (1 - this.stance);
         here(stand, (1 - l) * wait);
@@ -450,14 +439,6 @@ export class Body {
     const yaw = T.yaw.setFromAxisAngle(UP, act.yaw + this.hipTurn);
     const { q, p } = this;
     for (let b = 0; b < N; b++) q[b]!.copy(blend.q[b]!).normalize().premultiply(yaw);
-    // Each swings his arms as far as he does, one often less than the other.
-    if (mode === 'move' && this.plain && this.walk > 0.01 && v < 2.4) {
-      const hang = armsOf(this.plain);
-      ARMS.forEach((r, side) => {
-        const less = (1 - (0.45 + 0.55 * hash(this.id, 19 + side))) * this.walk * (1 - this.aim);
-        for (let b = 0; b < 3; b++) q[r + b]!.slerp(T.q.copy(hang[side * 3 + b]!).premultiply(yaw), less);
-      });
-    }
     const root = p[PELVIS]!.copy(blend.p).multiplyScalar(this.k / Math.max(1e-6, blend.weight));
     if (mode === 'sit') {
       // Over the seat, his feet drawn in under the clip's own seat height.
@@ -494,15 +475,8 @@ export class Body {
   private gait(M: Moves, act: Act, v: number, dt: number, w: number): void {
     if (w <= 0.001) return;
     const pace = (c: Clip) => c.stride / c.seconds;
-    const [, , brisk, run, sprint] = M.gaits as [Clip, Clip, Clip, Clip, Clip];
-    // His own walk and stroll, chosen as he sets off: those that load after the start change nobody's step under way.
-    if (!this.plain || this.walk < 0.05) {
-      this.plain = M.walks[Math.floor(hash(this.id, 17) * M.walks.length)]!;
-      this.stroll = M.strolls[Math.floor(hash(this.id, 18) * M.strolls.length)]!;
-      if (pace(this.stroll) > 0.95 * pace(this.plain)) this.stroll = M.strolls[0]!;
-    }
-    const { plain } = this;
-    const stroll = this.stroll!;
+    const [stroll, walk, brisk, run, sprint] = M.gaits as [Clip, Clip, Clip, Clip, Clip];
+    const plain = hash(this.id, 17) < 0.5 ? walk : M.saunter;
     const jog = act.panic ? M.panic : run;
     const running = smoothstep(0, 1, (v - 1.85) / 0.7);
     const parts: Array<[Clip, number]> = [];
