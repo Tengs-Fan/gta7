@@ -18,7 +18,7 @@ import { dialogueKey, SPEECH } from '../../src/sim/speech';
 import { STORY } from '../../src/sim/missions';
 import { HintSystem } from '../../src/ui/hints';
 import type { HintOptions } from '../../src/ui/hud';
-import type { Lane } from '../../src/world/roads';
+import { laneAlong, laneHeading, laneRight, laneX, laneZ, type Lane } from '../../src/world/roads';
 import { BARKS, CAST, SPEAKERS } from '../../scripts/assets/speech/script';
 import { input, legacyLane, makeSim, placeInCar, step, teleport } from './helpers';
 
@@ -31,10 +31,10 @@ const AHEAD = 35;
  * road, a step in.
  */
 function curbside(sim: Sim, lane: Lane, s: number, side = 1): { x: number; z: number } {
-  const rx = -Math.cos(lane.heading) * side;
-  const rz = Math.sin(lane.heading) * side;
-  const x0 = lane.sx + lane.dx * s;
-  const z0 = lane.sz + lane.dz * s;
+  const rx = -Math.cos(laneHeading(lane, s)) * side;
+  const rz = Math.sin(laneHeading(lane, s)) * side;
+  const x0 = laneX(lane, s);
+  const z0 = laneZ(lane, s);
   for (let d = 1; d < 20; d += 0.25) {
     const x = x0 + rx * d;
     const z = z0 + rz * d;
@@ -59,10 +59,10 @@ function laneOf(sim: Sim, legacy: number): Lane {
 }
 
 function placeOnLane(v: Vehicle, sim: Sim, lane: Lane, s: number): void {
-  v.pos.x = lane.sx + lane.dx * s;
-  v.pos.z = lane.sz + lane.dz * s;
+  v.pos.x = laneX(lane, s);
+  v.pos.z = laneZ(lane, s);
   v.pos.y = sim.world.groundHeight(v.pos.x, v.pos.z);
-  v.heading = lane.heading;
+  v.heading = laneHeading(lane, s);
   v.vel.x = 0;
   v.vel.z = 0;
   v.angVel = 0;
@@ -92,7 +92,7 @@ interface Rig {
 /** The player at the wheel of a stopped taxi long enough for a hail (the first one's wait spent), a pedestrian ahead. */
 function rig(sim = makeSim({ ambient: false, police: false }), legacy = 40): Rig {
   const lane = laneOf(sim, legacy);
-  const taxi = sim.spawnVehicle('taxi', lane.sx + lane.dx * START, lane.sz + lane.dz * START, lane.heading);
+  const taxi = sim.spawnVehicle('taxi', laneX(lane, START), laneZ(lane, START), laneHeading(lane, START));
   placeInCar(sim, taxi);
   const ped = plantPed(sim, curbside(sim, lane, START + AHEAD));
   const hails: Array<SimEvents['taxiHail']> = [];
@@ -107,7 +107,7 @@ function rig(sim = makeSim({ ambient: false, police: false }), legacy = 40): Rig
 
 /** Along-lane position of `c` on `lane`. */
 function alongOf(lane: Lane, c: Character): number {
-  return (c.pos.x - lane.sx) * lane.dx + (c.pos.z - lane.sz) * lane.dz;
+  return laneAlong(lane, c.pos.x, c.pos.z);
 }
 
 function taxiJob(sim: Sim, who?: PlayerSlot): TaxiJob {
@@ -176,12 +176,12 @@ describe('a pedestrian waves down the taxi the player drives', () => {
     // The inner lane of the avenue, the oncoming two to its left.
     const lane = sim.roads.lanesBetween(outer.from, outer.to).find((l) => l.index === 0)!;
     expect(outer.index).toBe(1);
-    const taxi = sim.spawnVehicle('taxi', lane.sx + lane.dx * START, lane.sz + lane.dz * START, lane.heading);
+    const taxi = sim.spawnVehicle('taxi', laneX(lane, START), laneZ(lane, START), laneHeading(lane, START));
     placeInCar(sim, taxi);
     const across = plantPed(sim, curbside(sim, lane, START + AHEAD - 5, -1));
     const near = plantPed(sim, curbside(sim, lane, START + AHEAD));
     // Out of reach of the cab stopped level with him in its lane, the far one; the near one just within it.
-    const side = (c: Character) => Math.abs((c.pos.x - lane.sx) * lane.dz - (c.pos.z - lane.sz) * lane.dx);
+    const side = (c: Character) => Math.abs(laneRight(lane, c.pos.x, c.pos.z));
     expect(side(across)).toBeGreaterThan(BOARD_RANGE);
     expect(side(near)).toBeLessThan(BOARD_RANGE);
     step(sim, 6.5);
@@ -234,7 +234,7 @@ describe('a pedestrian waves down the taxi the player drives', () => {
     // Riding in the back of a cab somebody else drives.
     const ride = makeSim({ ambient: false, police: false });
     const lane = laneOf(ride, 40);
-    const cab = ride.spawnVehicle('taxi', lane.sx + lane.dx * START, lane.sz + lane.dz * START, lane.heading);
+    const cab = ride.spawnVehicle('taxi', laneX(lane, START), laneZ(lane, START), laneHeading(lane, START));
     ride.seat(ride.spawnCharacter('civilian', cab.pos.x, cab.pos.z), cab, 0);
     ride.seat(ride.player, cab, 1);
     const ped = plantPed(ride, curbside(ride, lane, START + AHEAD));
@@ -264,7 +264,7 @@ describe('a pedestrian waves down the taxi the player drives', () => {
     const a = rig(sim, 40);
     const laneB = laneOf(sim, 400);
     const slotB = sim.addPlayer(laneB.sx, laneB.sz);
-    const taxiB = sim.spawnVehicle('taxi', laneB.sx + laneB.dx * START, laneB.sz + laneB.dz * START, laneB.heading);
+    const taxiB = sim.spawnVehicle('taxi', laneX(laneB, START), laneZ(laneB, START), laneHeading(laneB, START));
     sim.seat(slotB.character, taxiB, 0);
     const pedB = plantPed(sim, curbside(sim, laneB, START + AHEAD));
     expect(Math.hypot(taxiB.pos.x - a.taxi.pos.x, taxiB.pos.z - a.taxi.pos.z)).toBeGreaterThan(150);
@@ -287,7 +287,7 @@ describe('a pedestrian waves down the taxi the player drives', () => {
     const sim = makeSim({ ambient: false, police: false });
     const laneB = laneOf(sim, 400);
     const slotB = sim.addPlayer(laneB.sx, laneB.sz);
-    const taxiB = sim.spawnVehicle('taxi', laneB.sx + laneB.dx * START, laneB.sz + laneB.dz * START, laneB.heading);
+    const taxiB = sim.spawnVehicle('taxi', laneX(laneB, START), laneZ(laneB, START), laneHeading(laneB, START));
     sim.seat(slotB.character, taxiB, 0);
     const ped = plantPed(sim, curbside(sim, laneB, START + AHEAD));
     const hails: Array<SimEvents['taxiHail']> = [];
@@ -316,7 +316,7 @@ describe('the taxi job started with the job key', () => {
     expect(fare.hailTimer).toBe(0);
     // 30 m off, stopped on the road beside him.
     const lane = sim.roads.nearestLane(fare.pos.x, fare.pos.z).lane;
-    const s = (fare.pos.x - lane.sx) * lane.dx + (fare.pos.z - lane.sz) * lane.dz;
+    const s = alongOf(lane, fare);
     placeOnLane(taxi, sim, lane, Math.max(0, s - 30));
     expect(Math.hypot(taxi.pos.x - fare.pos.x, taxi.pos.z - fare.pos.z)).toBeLessThan(40);
     step(sim, 0.5);
@@ -432,13 +432,13 @@ describe('the first-time taxi hints', () => {
   it('tell a cab driver about hails and the job key, and a taxi job about pay and how to end it', () => {
     const sim = makeSim({ ambient: false, police: false });
     const lane = laneOf(sim, 40);
-    const sedan = sim.spawnVehicle('sedan', lane.sx + lane.dx * START, lane.sz + lane.dz * START, lane.heading);
+    const sedan = sim.spawnVehicle('sedan', laneX(lane, START), laneZ(lane, START), laneHeading(lane, START));
     placeInCar(sim, sedan);
     const h = hintRig(sim);
     h.update();
     expect(h.pending.has('taxi')).toBe(false);
     sim.unseat(sim.player);
-    const taxi = sim.spawnVehicle('taxi', lane.sx + lane.dx * (START + 30), lane.sz + lane.dz * (START + 30), lane.heading);
+    const taxi = sim.spawnVehicle('taxi', laneX(lane, START + 30), laneZ(lane, START + 30), laneHeading(lane, START + 30));
     placeInCar(sim, taxi);
     sim.wanted.setLevel(HAIL_STARS + 1);
     h.update();

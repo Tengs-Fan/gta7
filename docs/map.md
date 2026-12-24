@@ -133,7 +133,7 @@ Each flat-ground assumption is kept like this:
 Two cells are rebuilt once the city stands, by `buildAttractions` in `src/world/attractions.ts`, a pass modelled on `drown()`:
 
 - **Hollister Farm** on cell (3,0), between the canal and Gull Bay: a gravel lane from a gate on Hillcrest Rd, the farmhouse (a city house the farm's renderer gives the county's farmhouse porch, shallow enough that Old Man Hollister stands clear of its step), a red barn (a garage, under the county's gambrel roof), a silo, forty pumpkins and a corn maze either side of the lane's mown aisle, with a hay-bale kicker on the lane that throws a car down the aisle.
-- **Eternal Palms Cemetery** on cell (1,1), across Hillcrest Rd from the cove: paths in a grid, about 140 headstones in rows, twelve of them epitaph stones, a chapel with a bell tower, three family mausoleums, cypresses and an iron fence.
+- **Eternal Palms Cemetery** on cell (1,1), across Hillcrest Rd from the cove: paths in a grid, about 140 headstones in rows, twelve of them epitaph stones, a chapel with a bell tower, three family mausoleums, cypresses and a low stone wall (`world/cemeteryWall.ts`) that is solid, 1.05 m over the pavement, and open at the gate (6 m between its piers), at the four paths to the west and behind the bin and the two benches that stand in it.
 
 The pass runs in `generateCity` just before the ground floors, after the street furniture, the drowned bays, the coast, the stunt ramps and the water filters; only the ground floors, Turbine Row and Smuggler's Key, AzuraLink and the hills' settling come after it.
 So every shared random draw is made as before, and the pass draws only from its own generator per attraction (`hashInts(seed, 9001, k)`).
@@ -513,7 +513,7 @@ It is 27.3 by 23.2 m and 6 m high, its floor 0.36 m over the pavement: the hall,
 - Bridges are decks, like the pier: boats cannot pass under them, so the canal is for looking at from a boat rather than for sailing through, and a swimmer passing under a bridge climbs out onto it.
 - The gang turf overlay on the map still covers Port Basin.
 - The foreshore's boulders are decoration: a swimmer or a boat passes through them, and through the wreck on Smuggler's Key.
-- The cemetery's iron fence and gate, and the farm stand, are decoration too: people and cars pass through them.
+- The farm stand is decoration too: people and cars pass through it.
 - The police helicopter does not steer round the turbines and flies through their blades.
 - AzuraLink's beam is drawn only, and its pylons stop only boats and swimmers.
 - The Magnolia Causeway and the Southgate Bridge close the middle of Lomas Sound, and Pelican Harbor with it, to boats: decks and headlands stop them.

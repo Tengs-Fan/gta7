@@ -7,6 +7,7 @@
 import { Vehicle } from './entities';
 import { MAX_MOD_LEVEL, setMods, type ModLevels } from './mods';
 import { registerSaveCodec } from './saveExt';
+import { type Frame, localX, localZ, worldHeading, worldX, worldZ } from '../world/frame';
 import type { Sim } from './sim';
 import { VEHICLE_SPECS } from './specs';
 import { registerSystem } from './systems';
@@ -18,15 +19,15 @@ const KIND = 'pickup';
 /** A blue that has seen some sun. */
 const PAINT = 0x6d8f8c;
 
-/**
- * Where it stands, nose to the street: beside the garage's wall, and on the forecourt beside the safehouse's door. As
- * seen from the mark at each place, facing the way that does (to the street): so far (m) to its left, and so far back.
- */
-const PLACES = {
-  yard: { poi: 'lou', left: 1.8, back: 9.8 },
-  home: { poi: 'safehouse', left: 7.5, back: 3.4 },
-} as const;
-export type PlaceId = keyof typeof PLACES;
+/** Where it stands, nose to the street: beside Lou's garage, and beside the safehouse. */
+export type PlaceId = 'yard' | 'home';
+/** In the yard its middle is this far (m) off the garage's wall, between the tyres and Lou, and this far behind the garage's front. */
+const OFF_WALL = 3.7;
+const BEHIND_FRONT = 8;
+/** At home its nose is this far back from the pavement on its drive (layout.sites). */
+const FROM_PAVEMENT = 0.7;
+/** On the old grid, where the safehouse has a forecourt: this far to the left of its mark, and back from it. */
+const FORECOURT = { left: 7.5, back: 3.4 } as const;
 
 /** It is put out within NEAR m of the player, where he does not see it come, and taken away past LEFT m, on a job past LEFT_ON_JOB. */
 const NEAR = 150;
@@ -66,10 +67,16 @@ export const hasOwnCar = (sim: Sim): boolean => !sim.multiplayer && sim.progress
 
 /** Where it stands at one of its places. */
 export function spotOf(sim: Sim, id: PlaceId): { x: number; z: number; heading: number } {
-  const { poi, left, back } = PLACES[id];
-  const { x, z, heading } = sim.world.layout.pois.find((p) => p.id === poi)!;
-  const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
-  return { x: x + cos * left - sin * back, z: z - sin * left - cos * back, heading };
+  const { garages, pois, sites } = sim.world.layout;
+  const at = (f: Frame, x: number, z: number, heading: number) => ({ x: worldX(f, x, z), z: worldZ(f, x, z), heading: worldHeading(f, heading) });
+  if (id === 'yard') {
+    const { frame, rect } = garages.find((g) => g.poi === 'lou')!;
+    return at(frame, rect.maxX + OFF_WALL, rect.minZ + BEHIND_FRONT, Math.PI);
+  }
+  const drive = sites?.truck;
+  if (drive) return at(drive.frame, (drive.minX + drive.maxX) / 2, drive.maxZ - VEHICLE_SPECS[KIND].length / 2 - FROM_PAVEMENT, 0);
+  const { frame, x, z } = pois.find((p) => p.id === 'safehouse')!;
+  return at(frame, localX(frame, x, z) + FORECOURT.left, localZ(frame, x, z) - FORECOURT.back, 0);
 }
 
 /** What stands where it is to stand leaves no room for it. */

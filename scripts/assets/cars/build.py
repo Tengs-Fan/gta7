@@ -108,7 +108,15 @@ def write(path, c, s, pieces):
         head['arrays'][name] = [sum(len(b) for b in blob), int(a.size), 'f' if kind == np.float32 else 'u']
         blob.append(a.tobytes())
 
-    N = s.normals(s.V if s.O is None else s.O)
+    O = s.V if s.O is None else s.O
+    N = s.normals(O)
+    # The flanks mirror the street: their normals are those of the shape evened out over a hand's breadth. (The crease along a
+    # sill is finer than the mesh, which caught it here and missed it there, and the mirrored horizon ran in waves.)
+    g = s.grad(O, 0.024)
+    even = g / np.maximum(np.linalg.norm(g, axis=1), 1e-9)[:, None]
+    t = np.clip((np.minimum(np.abs(N[:, 0]), np.abs(even[:, 0])) - 0.8) / 0.12, 0, 1)[:, None]
+    N = N + (even - N) * t
+    N /= np.linalg.norm(N, axis=1)[:, None]
     uv = np.zeros((len(s.V), 2))
     for name, end in (('head', 1), ('tail', -1)):
         vid = np.unique(s.F[s.is_(name)])

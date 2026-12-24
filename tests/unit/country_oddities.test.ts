@@ -112,7 +112,7 @@ describe('the telephone poles', () => {
     const cs = olderColliders(W);
     // The oddities' colliders are the last of those but the drowned corners' signals' (layout.firstQuaySignal on), in
     // order, and none of them breaks.
-    const first = cs.length - (L.props.length - L.firstQuaySignal) - odd.solids.length;
+    const first = cs.length - (L.firstDockFence - L.firstQuaySignal) - odd.solids.length;
     expect(first).toBeGreaterThan(4000);
     for (const [k, s] of odd.solids.entries()) {
       const c = cs[first + k]!;

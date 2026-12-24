@@ -157,7 +157,7 @@ describe('a block of five sides', () => {
     const [w] = wedgesOf({ blocks: [block], ground, buildings: [], plan: {} } as unknown as CityLayout);
     expect(w!.kind).toBe('yard');
     const f = new Flats(3);
-    layWedge(f, w!, [1e5, 1e5, 1e5, 1e5], CURB_H);
+    layWedge(f, w!, () => [1e5, 1e5, 1e5, 1e5], CURB_H);
     const g = f.build();
     const flat = new THREE.BufferGeometry().copy(g);
     // The fill alone, below the lip that hangs over the paving.

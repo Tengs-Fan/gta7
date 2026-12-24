@@ -13,7 +13,7 @@ import { missionSpots } from '../../src/sim/missions/spots';
 import { Sim, type SimOptions } from '../../src/sim/sim';
 import { vehicleObb } from '../../src/sim/vehiclePhysics';
 import { ARRIVE_RADIUS } from '../../src/sim/driver';
-import { SIGNAL_CYCLE, SIGNAL_GREEN } from '../../src/world/roads';
+import { laneAlong, laneDX, laneDZ, laneHeading, laneX, laneZ, SIGNAL_CYCLE, SIGNAL_GREEN } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { handsUp, keyTurned, OUT, robTheBank } from './bank_bot';
 import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
@@ -94,10 +94,10 @@ function overlapping(sim: Sim, v: Vehicle): Vehicle[] {
 function driveOff(sim: Sim, m: MissionCtx): Vehicle {
   const pick = missionSpots(sim.world).packagePickup;
   const lane = sim.roads.lanes.filter((l) => l.length > 90).reduce((a, b) => (Math.hypot(a.sx - pick.x, a.sz - pick.z) < Math.hypot(b.sx - pick.x, b.sz - pick.z) ? a : b));
-  const car = sim.spawnVehicle('sedan', lane.sx + lane.dx * 80, lane.sz + lane.dz * 80, lane.heading);
+  const car = sim.spawnVehicle('sedan', laneX(lane, 80), laneZ(lane, 80), laneHeading(lane, 80));
   placeInCar(sim, car);
-  car.vel.x = lane.dx * 12;
-  car.vel.z = lane.dz * 12;
+  car.vel.x = laneDX(lane, 80) * 12;
+  car.vel.z = laneDZ(lane, 80) * 12;
   stepUntil(sim, () => m.vehicles.length > 0, 1);
   return m.vehicles[0]!;
 }
@@ -150,10 +150,10 @@ describe('route drivers reach their destination', () => {
         const dl = rng.pick(lanes);
         const ds = rng.range(0, dl.length);
         dest = { x: dl.sx + dl.dx * ds, z: dl.sz + dl.dz * ds };
-        const d = Math.hypot(lane.sx + lane.dx * s - dest.x, lane.sz + lane.dz * s - dest.z);
+        const d = Math.hypot(laneX(lane, s) - dest.x, laneZ(lane, s) - dest.z);
         if (d >= 300 && d <= 900) break;
       }
-      const car = sim.spawnVehicle('sedan', lane.sx + lane.dx * s, lane.sz + lane.dz * s, lane.heading);
+      const car = sim.spawnVehicle('sedan', laneX(lane, s), laneZ(lane, s), laneHeading(lane, s));
       sim.addDriver(car, 'civilian', 'route');
       car.ai!.setLane(lane, s);
       car.ai!.setDestination(dest.x, dest.z);
@@ -215,7 +215,7 @@ describe('route drivers reach their destination', () => {
     const lane = sim.roads.lanes.find((l) => l.length > 60 && l.turns.some((t) => t.kind === 'straight' && t.length < 30))!;
     const next = lane.turns.find((t) => t.kind === 'straight')!.to;
     const dest = { x: next.sx + next.dx * 40, z: next.sz + next.dz * 40 };
-    const car = sim.spawnVehicle('sedan', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
+    const car = sim.spawnVehicle('sedan', laneX(lane, 10), laneZ(lane, 10), laneHeading(lane, 10));
     sim.addDriver(car, 'civilian', 'route');
     car.ai!.setLane(lane, 10);
     car.ai!.setDestination(dest.x, dest.z);
@@ -233,8 +233,8 @@ describe('route drivers reach their destination', () => {
   it('a new destination clears the arrival, however it is set', () => {
     const sim = new Sim({ world: world(), ambient: false, police: false });
     const lane = sim.roads.lanes.find((l) => l.length > 60 && l.turns.length > 0)!;
-    const near = { x: lane.sx + lane.dx * 30, z: lane.sz + lane.dz * 30 };
-    const car = sim.spawnVehicle('sedan', lane.sx + lane.dx * 5, lane.sz + lane.dz * 5, lane.heading);
+    const near = { x: laneX(lane, 30), z: laneZ(lane, 30) };
+    const car = sim.spawnVehicle('sedan', laneX(lane, 5), laneZ(lane, 5), laneHeading(lane, 5));
     sim.addDriver(car, 'civilian', 'route');
     car.ai!.setLane(lane, 5);
     car.ai!.setDestination(near.x, near.z);
@@ -264,7 +264,7 @@ describe('route drivers reach their destination', () => {
     expect(m.characters).toContain(d);
     expect(v.ai!.policy).toBe('route');
     expect(v.ai!.dest).toEqual(dest);
-    expect(dist(v.pos, { x: lane.sx + lane.dx * 12, z: lane.sz + lane.dz * 12 })).toBeLessThan(0.01);
+    expect(dist(v.pos, { x: laneX(lane, 12), z: laneZ(lane, 12) })).toBeLessThan(0.01);
     const c = m.spawnDriver('muscle', lane, 30, 'gang', 'chase');
     expect(c.ai!.policy).toBe('chase');
     expect(c.ai!.dest).toBeNull();
@@ -277,16 +277,16 @@ describe('mission and activity fixes', () => {
   it('pays nothing for a fare who bailed out of a burning cab, and finds a new fare', () => {
     const sim = makeSim({ police: false, ambient: false });
     const lane = sim.roads.lanes.find((l) => l.lanesInDir === 1 && l.length > 60 && Math.abs(l.sx) < 300 && Math.abs(l.sz) < 300)!;
-    const x = lane.sx + lane.dx * lane.length * 0.5;
-    const z = lane.sz + lane.dz * lane.length * 0.5;
-    const taxi = sim.spawnVehicle('taxi', x, z, lane.heading);
+    const x = laneX(lane, lane.length * 0.5);
+    const z = laneZ(lane, lane.length * 0.5);
+    const taxi = sim.spawnVehicle('taxi', x, z, laneHeading(lane, lane.length * 0.5));
     placeInCar(sim, taxi);
     step(sim, 0.05);
     sim.activities.toggleJob();
     const job = () => sim.activities.job as unknown as { kind: string; stage: string; fare: Character | null; destX: number; destZ: number };
     const fare = job().fare!;
-    fare.pos.x = x - Math.cos(lane.heading) * 3.5;
-    fare.pos.z = z + Math.sin(lane.heading) * 3.5;
+    fare.pos.x = x - Math.cos(taxi.heading) * 3.5;
+    fare.pos.z = z + Math.sin(taxi.heading) * 3.5;
     // He walks to the cab's door first.
     step(sim, 2);
     expect(job().stage).toBe('dropoff');
@@ -390,7 +390,7 @@ describe('retrying a failed mission', () => {
     const big = record(sim, 'big');
     const m = collectParcel(sim);
     const lane = sim.roads.nearestLane(sim.player.pos.x, sim.player.pos.z).lane;
-    placeInCar(sim, sim.spawnVehicle('sedan', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading));
+    placeInCar(sim, sim.spawnVehicle('sedan', laneX(lane, 10), laneZ(lane, 10), laneHeading(lane, 10)));
     m.setTimer('DELIVERY', 0.05, 'The buyer walked.');
     step(sim, 0.2);
     expect(big.at(-1)).toEqual(expect.objectContaining({ text: 'MISSION FAILED', sub: 'The buyer walked. - Get out of the vehicle to retry' }));
@@ -636,7 +636,7 @@ describe('retrying a failed mission', () => {
     expect(sim.missions.active).toBeNull();
     sim.wanted.clear();
     const lane = sim.roads.nearestLane(sim.player.pos.x, sim.player.pos.z).lane;
-    const car = sim.spawnVehicle('sedan', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
+    const car = sim.spawnVehicle('sedan', laneX(lane, 10), laneZ(lane, 10), laneHeading(lane, 10));
     placeInCar(sim, car);
     expect(sim.interactions.prompt()).toBe('Get out of the vehicle to retry "Hot Delivery"');
     expect(sim.missions.retryNow()).toBe(false);
@@ -669,7 +669,7 @@ describe('retrying a failed mission', () => {
     startMission(sim, 'delivery').fail('test');
     step(sim, 0.1);
     const lane = sim.roads.nearestLane(sim.player.pos.x + 20, sim.player.pos.z).lane;
-    placeInCar(sim, sim.spawnVehicle('sedan', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading));
+    placeInCar(sim, sim.spawnVehicle('sedan', laneX(lane, 10), laneZ(lane, 10), laneHeading(lane, 10)));
     sim.wanted.setLevel(1);
     expect(sim.interactions.prompt()).toBe('Lose the cops before retrying.');
   });
@@ -712,7 +712,7 @@ describe('retrying a failed mission', () => {
     expect(sim.missions.lineSkippable).toBe(true);
     // From a car as on foot: a fresh interact press skips it (Input sends one for E in a car only then).
     const lane = sim.roads.nearestLane(sim.player.pos.x, sim.player.pos.z).lane;
-    placeInCar(sim, sim.spawnVehicle('sedan', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading));
+    placeInCar(sim, sim.spawnVehicle('sedan', laneX(lane, 10), laneZ(lane, 10), laneHeading(lane, 10)));
     press(sim);
     expect(subs.filter((s) => s.text)).toHaveLength(2);
     expect(sim.missions.lineSkippable).toBe(false);
@@ -775,13 +775,13 @@ describe('staged missions', () => {
     expect(buyer).toBeDefined();
     // Beside the drop, outside its 4 m marker by more than a car's reach, facing it.
     const drop = spots.packageDrop;
-    expect(dist(buyer!.pos, drop)).toBeGreaterThanOrEqual(4 + 3.1 + 0.4);
+    expect(dist(buyer!.pos, drop)).toBeGreaterThanOrEqual(4 + 3.1 + 0.4 - 1e-6);
     expect(dist(buyer!.pos, drop)).toBeLessThanOrEqual(9);
     expect(Math.abs(wrapAngle(buyer!.heading - Math.atan2(drop.x - buyer!.pos.x, drop.z - buyer!.pos.z)))).toBeLessThan(0.01);
     stepUntil(sim, () => objective(sim) === 'Collect the package', 20);
     // Not from a car.
     const lane = sim.roads.nearestLane(spots.packagePickup.x, spots.packagePickup.z).lane;
-    const car = sim.spawnVehicle('sedan', lane.sx, lane.sz, lane.heading);
+    const car = sim.spawnVehicle('sedan', lane.sx, lane.sz, laneHeading(lane, 0));
     placeInCar(sim, car);
     teleport(sim, spots.packagePickup.x, spots.packagePickup.z);
     step(sim, 0.5);
@@ -852,8 +852,8 @@ describe('staged missions', () => {
     const drop = spots.packageDrop;
     teleport(sim, drop.x, drop.z);
     const lane = sim.roads.nearestLane(drop.x, drop.z).lane;
-    const s = Math.min(lane.length - 5, Math.max(5, (drop.x - lane.sx) * lane.dx + (drop.z - lane.sz) * lane.dz));
-    const near = sim.world.findFreeSpot(lane.sx + lane.dx * s, lane.sz + lane.dz * s, 2.5, 20)!;
+    const s = Math.min(lane.length - 5, Math.max(5, laneAlong(lane, drop.x, drop.z)));
+    const near = sim.world.findFreeSpot(laneX(lane, s), laneZ(lane, s), 2.5, 20)!;
     // Parked 30-60 m off, held there.
     const hold = () => {
       tail.pos.x = near.x;
@@ -1017,9 +1017,9 @@ describe('staged missions', () => {
         expect(m.failedReason).toBe('Benny is singing to the SAPD.');
       } else {
         const lane = sim.roads.nearestLane(police.x, police.z).lane;
-        const s = (police.x - lane.sx) * lane.dx + (police.z - lane.sz) * lane.dz;
+        const s = laneAlong(lane, police.x, police.z);
         const along = s > lane.length / 2 ? s - 19 : s + 19;
-        parkIn(sim, car, lane.sx + lane.dx * along, lane.sz + lane.dz * along);
+        parkIn(sim, car, laneX(lane, along), laneZ(lane, along));
         step(sim, 0.1);
         expect(m.failedReason).toBe('Benny is singing to the SAPD.');
       }
@@ -1111,7 +1111,7 @@ describe('staged missions', () => {
     const m = startMission(sim, 'big_score');
     stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
     const lane = sim.roads.nearestLane(bank.x, bank.z).lane;
-    const car = sim.spawnVehicle('sedan', lane.sx, lane.sz, lane.heading);
+    const car = sim.spawnVehicle('sedan', lane.sx, lane.sz, laneHeading(lane, 0));
     placeInCar(sim, car);
     teleport(sim, bank.x, bank.z);
     step(sim, 0.1);
@@ -1122,7 +1122,7 @@ describe('staged missions', () => {
     // In by the door on his own feet, which stands open whatever the hour.
     sim.clock.hours = 23;
     teleport(sim, bank.x, bank.z);
-    for (let t = 0; t < 4 && objective(sim) !== 'Draw a gun and point it at somebody'; t += 1 / 60) sim.update(1 / 60, input({ moveZ: 1, cameraYaw: Math.PI / 2 }));
+    for (let t = 0; t < 4 && objective(sim) !== 'Draw a gun and point it at somebody'; t += 1 / 60) sim.update(1 / 60, input({ moveZ: 1, cameraYaw: bank.heading + Math.PI }));
     expect(objective(sim)).toBe('Draw a gun and point it at somebody');
   });
 
@@ -1144,7 +1144,7 @@ describe('finished objectives clear', () => {
     const m = startMission(sim, 'wheels');
     stepUntil(sim, () => m.objectiveText === 'Steal a car', 20);
     const lane = sim.roads.nearestLane(spots.lou.x, spots.lou.z).lane;
-    const car = sim.spawnVehicle('sedan', lane.sx + lane.dx * 20, lane.sz + lane.dz * 20, lane.heading);
+    const car = sim.spawnVehicle('sedan', laneX(lane, 20), laneZ(lane, 20), laneHeading(lane, 20));
     enterVehicle(sim, car);
     stepUntil(sim, () => m.objectiveText.startsWith('Drive'), 2);
     parkIn(sim, car, spots.louBay.x, spots.louBay.z);

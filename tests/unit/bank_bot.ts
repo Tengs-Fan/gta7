@@ -6,6 +6,7 @@ import { bankOf } from '../../src/sim/bank';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim } from '../../src/sim/sim';
+import { localX, localZ } from '../../src/world/frame';
 import { aimAt, input, teleport } from './helpers';
 import { gameSim, routeBot } from './story2_bots';
 import { drive, type FinaleRun } from './story2_runs';
@@ -120,7 +121,13 @@ export function getaway(seed: number, max = 300): FinaleRun {
   const t0 = sim.time;
   while (!sim.player.vehicle && sim.player.alive && sim.time - t0 < 25) sim.update(TICK, walk());
   const { marina } = missionSpots(sim.world);
-  const alley = (v: Vehicle) => v.pos.x > 32 && v.pos.x < 38 && v.pos.z > -160 && v.pos.z < -130;
+  // The alley beside the bank, in its building's plan: out by its north mouth first.
+  const { frame, tiers } = sim.world.layout.buildings.find((o) => o.id === sim.world.places.bank!.spec.building)!;
+  const t = tiers[0]!;
+  const alley = (v: Vehicle) => {
+    const [x, z] = [localX(frame, v.pos.x, v.pos.z), localZ(frame, v.pos.x, v.pos.z)];
+    return x > t.maxX - 3 && x < t.maxX + 3 && z > t.minZ && z < t.minZ + 30;
+  };
   return drive(
     sim,
     seed,

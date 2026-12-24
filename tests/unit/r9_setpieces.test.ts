@@ -12,7 +12,8 @@ import { BALUSTRADE, bridgeChains, bridgeParapet, NAVIGABLE, PIERS, STEEL_ARCH }
 import { BOWL } from '../../src/render/city/setPieces';
 import { GeoBuilder } from '../../src/render/geo';
 import { MonorailView, noseRings, shell } from '../../src/render/monorail';
-import { CONTAINER, containerGeometry, ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from '../../src/render/setPieceModels';
+import { CONTAINER, containerGeometry } from '../../src/render/city/container';
+import { ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from '../../src/render/setPieceModels';
 import { CURB_H, SEABED_Y, WATER_Y } from '../../src/world/constants';
 import { PARAPET_H } from '../../src/world/layout';
 import { lookoutRail } from '../../src/world/terrain';

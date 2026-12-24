@@ -2,18 +2,22 @@
 
 import * as THREE from 'three';
 import { CROSSWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
-import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, type Frame } from '../../world/frame';
+import { inPlanRect, localX, localZ, rectCentre, toWorld, worldBounds, worldX, worldZ, type Frame } from '../../world/frame';
 import { mkRect, rectsOverlap, waterAt, type Block, type CityLayout, type GroundKind, type GroundPatch, type Rect } from '../../world/layout';
+import { greenPaths } from '../../world/greens';
 import { crossing, offsetLine } from '../../world/outline';
 import type { RoadNetwork } from '../../world/roads';
 import type { PlanDrive } from '../../world/streets';
 import { riseAt, riseBounds } from '../../world/terrain';
 import { Flats, type FlatVertex } from './flats';
 import type { CityView } from './index';
+import { dockLight } from './dockLight';
+import { dockYards } from './dockPlan';
+import { DOCK_GROUND, dockYardMaterial, yardValues } from './dockYard';
 import { lotSeed, PAINT_BAY } from './groundDetail';
 import { paintLine } from './roads';
 import { addParkGround, parkOf, parkValues, PARK_GROUND } from './parkGround';
-import { parkPlan } from './parkMap';
+import { groundPlan } from './parkMap';
 import { louYardRect } from './louYard';
 import { promenadeMaterial, promenadePlan } from './promenade';
 import { armAt, Band, blockRound, courseAt, Curve, kerbOf, KerbLine, streetArms, type P } from './shapes';
@@ -142,6 +146,9 @@ function layBand(f: Flats, b: Band, y: number, at: (along: number, d: number) =>
   }
 }
 
+/** Where on the promenade's pattern (m out from the pavement) the paths of the greens lie: slabs alone. */
+const PATH_SLABS = 15;
+
 export function buildGround(view: CityView): void {
   const layout = view.world.layout;
   const surfaces = view.ground;
@@ -170,11 +177,20 @@ export function buildGround(view: CityView): void {
     } else f.face([at(r.minX, r.minZ), at(r.maxX, r.minZ), at(r.maxX, r.maxZ), at(r.minX, r.maxZ)], h);
   };
   // The parks' own ground, lawns and paving in one (parkGround.ts); the software tier keeps the plain patches.
-  const plan = view.software ? [] : parkPlan(layout);
+  const plan = view.software ? [] : groundPlan(layout);
   const park = new Flats(surfaces.tile('grass'), PARK_GROUND);
   const louGarage = layout.garages.find((g) => g.poi === 'lou')!;
   const louYard = louYardRect(view.world);
+  // The docks' yards are paved in a material of their own (dockYard.ts).
+  const docks = view.software ? [] : dockYards(layout);
+  const dock = new Flats(surfaces.tile('lot'), DOCK_GROUND);
   for (const gp of layout.ground) {
+    const yard = docks.find((d) => d.rect === gp.rect);
+    if (yard) {
+      const values = yardValues(yard, layout);
+      lay(dock, gp.frame, gp.rect, y + 0.004, (x, z) => [...NO_EDGE, ...values(x, z)]);
+      continue;
+    }
     const mid = rectCentre(gp.frame, gp.rect);
     const blk = blockRound(layout, mid.x, mid.z);
     // Lou's yard and garage floor are laid with the promenade.
@@ -199,7 +215,13 @@ export function buildGround(view: CityView): void {
       lay(f, gp.frame, r, y + 0.004, (x, z) => (area ? [...NO_EDGE, ...parkValues(area, x, z, false)] : tex === 'asphalt' ? [...insideOf(r, x, z), ...seed] : NO_EDGE));
     }
   }
-  if (park.vertexCount) addParkGround(view, park);
+  if (dock.vertexCount) {
+    const paved = dockYardMaterial(surfaces.patch(view.wet.patch(surfaces.material('lot', 'asphalt')), 'lot'), dockLight(layout));
+    paved.polygonOffset = true;
+    paved.polygonOffsetFactor = -1;
+    paved.polygonOffsetUnits = -1;
+    view.add(dock.build(), paved, { name: 'ground-docks' });
+  }
   for (const blk of layout.blocks) {
     const line = kerbOf(blk);
     paveKerb(walk, line, y, true, blk.id);
@@ -213,9 +235,13 @@ export function buildGround(view: CityView): void {
   }
   for (const w of wedgesOf(layout)) {
     const tex = GROUND_TEX[w.kind];
-    layWedge(patch(tex), w, tex === 'grass' ? [...NO_EDGE, 0, 0, 0, 0, 0, 1, 0, 0] : tex === 'asphalt' ? [...NO_EDGE, 0, 0] : NO_EDGE, y);
+    // The cemetery's lawn outside its wall is laid as the one inside.
+    const area = plan.find((a) => a.graves && a.frame === w.block.frame);
+    const values = tex === 'grass' ? [...NO_EDGE, 0, 0, 0, 0, 0, 1, 0, 0] : tex === 'asphalt' ? [...NO_EDGE, 0, 0] : NO_EDGE;
+    layWedge(area ? park : patch(tex), w, (x, z) => (area ? [...NO_EDGE, ...parkValues(area, localX(area.frame, x, z), localZ(area.frame, x, z), false)] : values), y);
     for (const d of w.drives) layDrive(patch('asphalt'), d, w.block.outline, y + 0.008);
   }
+  if (park.vertexCount) addParkGround(view, park);
   for (const v of vergesOf(layout)) {
     // Frayed on the footpath's side only.
     layBand(patch('grass'), v, y + 0.004, (along, d) => [d - v.near + 1, v.far - LAWN_OVERHANG - d, along + 1, v.to - v.from - along + 1, -1, -1, -1, -1, 0, 1, 0, 0]);
@@ -257,6 +283,15 @@ export function buildGround(view: CityView): void {
     else if (view.software) put(plaza, 0, () => NO_EDGE);
     // How far along its kerb and out from the pavement, for the promenade's bands and paths (promenade.ts).
     else put(prom, 0, (p) => [...NO_EDGE, p.a, p.d, p.d + p.left, 0]);
+  }
+  // The paths over the greens by the bays, slabs as the walk they lead to.
+  for (const { pts, width } of greenPaths(layout)) {
+    const way = new Curve(pts);
+    for (let k = 0; k + 1 < way.n; k++) {
+      const v = (s: number, d: number): FlatVertex => ({ ...way.at(s, d), a: view.software ? NO_EDGE : [...NO_EDGE, s, PATH_SLABS + d, PATH_SLABS + 99, 0] });
+      const [s0, s1] = [way.s[k]!, way.s[k + 1]!];
+      (view.software ? plaza : prom).face([v(s0, -width / 2), v(s1, -width / 2), v(s1, width / 2), v(s0, width / 2)], y + 0.012);
+    }
   }
   if (!view.software) {
     // Lou's yard, from the middle of the garage's opening.
@@ -389,8 +424,8 @@ function layDrive(f: Flats, d: PlanDrive, outline: Float64Array, y: number): voi
   f.face(Array.from({ length: 32 }, (_, k) => ({ x: p[n - 2]! + Math.cos((k * Math.PI) / 16) * d.circle, z: p[n - 1]! + Math.sin((k * Math.PI) / 16) * d.circle, a })), y + 0.002);
 }
 
-/** Lays a wedge between a block's sidewalk and its lot, each corner with the values `a`. */
-export function layWedge(f: Flats, { block, kind, ring, laid, rows }: Wedge, a: readonly number[], y: number): void {
+/** Lays a wedge between a block's sidewalk and its lot, each corner with the values `a` has for its place. */
+export function layWedge(f: Flats, { block, kind, ring, laid, rows }: Wedge, a: (x: number, z: number) => readonly number[], y: number): void {
   const contour = Array.from({ length: ring.length / 2 }, (_, i) => new THREE.Vector2(ring[2 * i]!, ring[2 * i + 1]!));
   const { minX, minZ, maxX, maxZ } = block.lot;
   const hole = ([[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]] as const).map(([x, z]) => {
@@ -399,7 +434,7 @@ export function layWedge(f: Flats, { block, kind, ring, laid, rows }: Wedge, a: 
   });
   // Rows leave slits and corners all over the block: the ground runs on under their parcels, a little lower.
   const faces = THREE.ShapeUtils.triangulateShape(contour, rows ? [] : [hole]);
-  f.mesh([...contour, ...(rows ? [] : hole)].map((p) => ({ x: p.x, z: p.y, a })), faces, y + (rows ? -UNDER : 0.004));
+  f.mesh([...contour, ...(rows ? [] : hole)].map((p) => ({ x: p.x, z: p.y, a: a(p.x, p.y) })), faces, y + (rows ? -UNDER : 0.004));
   if (GROUND_TEX[kind] !== 'grass') return;
   const edge = new Curve(ring, true);
   const st = edge.stations(0, edge.length).flatMap((s, i, all) => {
@@ -408,7 +443,10 @@ export function layWedge(f: Flats, { block, kind, ring, laid, rows }: Wedge, a: 
   });
   for (let k = 0; k + 1 < st.length; k++) {
     // Where the lot comes near the sidewalk its own ground lies there.
-    const at = (s: number, d: number): FlatVertex => ({ ...edge.at(s, d), a: [d, ...a.slice(1)] });
+    const at = (s: number, d: number): FlatVertex => {
+      const p = edge.at(s, d);
+      return { ...p, a: [d, ...a(p.x, p.z).slice(1)] };
+    };
     const free = [st[k]!, (st[k]! + st[k + 1]!) / 2, st[k + 1]! - 1e-6].every((s) => {
       const p = edge.at(s, WEDGE_LIP);
       return !laid.some((r) => inPlanRect(r.frame, r, p.x, p.z));

@@ -629,37 +629,37 @@ def build(c, h=None):
         s.region(name, side_view, rounded(outline), lambda P: P[:, 0] > 0.45, over=('paint',))
 
     # Shut lines ---------------------------------------------------------------------------------------------------------------
-    W = 0.006
+    W = 0.004
     outer = lambda P: P[:, 0] > 0.45
     for d in c.doors:
-        s.stroke(side_view, smooth_line(d), W, outer)
+        s.shut(side_view, smooth_line(d), W, outer)
     for d in [c.door_foot, *c.side_lines]:
-        s.stroke(side_view, smooth_line(d), W, outer)
+        s.shut(side_view, smooth_line(d), W, outer)
     if c.bonnet_front:
-        s.stroke(top_view, smooth_line(c.bonnet_front), W, lambda P: (P[:, 2] > 1.8) & (P[:, 1] > 0.78))
+        s.shut(top_view, smooth_line(c.bonnet_front), W, lambda P: (P[:, 2] > 1.8) & (P[:, 1] > 0.78))
     elif c.bonnet_edge:
-        s.stroke(fv, smooth_line(c.bonnet_edge), W, front)
+        s.shut(fv, smooth_line(c.bonnet_edge), W, front)
     if c.bonnet_side:
-        s.stroke(top_view, smooth_line(c.bonnet_side), W, lambda P: (P[:, 2] > 0) & (P[:, 1] > c.top(P[:, 2]) - 0.12))
-    s.stroke(fv, smooth_line(c.bumper_f), W * 0.8, front)
-    s.stroke(rv, smooth_line(c.bumper_r), W, rear)
+        s.shut(top_view, smooth_line(c.bonnet_side), W, lambda P: (P[:, 2] > 0) & (P[:, 1] > c.top(P[:, 2]) - 0.12))
+    s.shut(fv, smooth_line(c.bumper_f), W * 0.8, front)
+    s.shut(rv, smooth_line(c.bumper_r), W, rear)
     if c.boot_side:
-        s.stroke(top_view, smooth_line(c.boot_side), W, lambda P: (P[:, 1] > c.boot_lip) & (P[:, 2] < -1.2))
-        s.stroke(front_view, np.array([(c.boot_side[-1][0], c.boot_foot), (c.boot_side[-1][0], c.boot_lip + 0.05)]), W, lambda P: (P[:, 2] < -half + 0.3) & (P[:, 1] <= c.boot_lip) & (P[:, 1] > c.boot_foot - 0.01))
+        s.shut(top_view, smooth_line(c.boot_side), W, lambda P: (P[:, 1] > c.boot_lip) & (P[:, 2] < -1.2))
+        s.shut(front_view, np.array([(c.boot_side[-1][0], c.boot_foot), (c.boot_side[-1][0], c.boot_lip + 0.05)]), W, lambda P: (P[:, 2] < -half + 0.3) & (P[:, 1] <= c.boot_lip) & (P[:, 1] > c.boot_foot - 0.01))
 
     # The cups behind the door handles.
     for z, y in c.handles:
-        s.region_fn('cup', lambda P: np.hypot((P[:, 2] - z) / 1.9, P[:, 1] - y + 0.002) - 0.031, lambda P: (P[:, 0] > 0.5) & (np.abs(P[:, 2] - z) < 0.12) & (np.abs(P[:, 1] - y) < 0.08), over=('paint',))
+        s.region_fn('cup', lambda P: np.hypot((P[:, 2] - z) / 1.9, P[:, 1] - y + 0.002) - 0.031, lambda P: (P[:, 0] > 0.5) & (np.abs(P[:, 2] - z) < 0.12) & (np.abs(P[:, 1] - y) < 0.08), over=('paint', 'lip'))
     for d in c.gate:
-        s.stroke(front_view, np.array(d, float) if len(d) == 2 else smooth_line(d), W, lambda P: P[:, 2] < -half + 0.45)
+        s.shut(front_view, np.array(d, float) if len(d) == 2 else smooth_line(d), W, lambda P: P[:, 2] < -half + 0.45)
     if c.livery:
         doors = np.vstack([smooth_line(c.doors[0]), smooth_line(c.doors[c.livery])[::-1]])
-        s.region('livery', side_view, doors, lambda P: P[:, 0] > 0.45, over=('paint', 'cup'))
-        s.region_fn('livery', lambda P: c.H - 0.075 - P[:, 1], lambda P: P[:, 1] > c.H - 0.16, over=('paint',))
+        s.region('livery', side_view, doors, lambda P: P[:, 0] > 0.45, over=('paint', 'cup', 'lip'))
+        s.region_fn('livery', lambda P: c.H - 0.075 - P[:, 1], lambda P: P[:, 1] > c.H - 0.16, over=('paint', 'lip'))
     if c.bed:
         x1, z0, z1, depth = c.bed
         o = rounded([(-1, z0, 0), (x1, z0, 0.05), (x1, z1, 0.05), (-1, z1, 0)])
-        s.region('bed', top_view, o, lambda P: (P[:, 1] > c.top(P[:, 2]) - 0.12) & (P[:, 2] < z1 + 0.05), over=('paint', 'gap'))
+        s.region('bed', top_view, o, lambda P: (P[:, 1] > c.top(P[:, 2]) - 0.12) & (P[:, 2] < z1 + 0.05), over=('paint', 'gap', 'seam', 'lip'))
         pieces.append(s.inset(('bed',), lambda V, N: np.stack([0 * V[:, 0], (c.top(z0) - depth) - V[:, 1], 0 * V[:, 2]], 1), 'plastic'))
     pieces += recesses(c, s, fv, rv)
     s.keep(~s.is_('hole'))
@@ -836,12 +836,15 @@ def mirror(c):
     # The shell: a squared egg, its back cut flat for the glass.
     nu, nv = 13, 22
     G = np.zeros((nu, nv, 3))
-    p = 2.6
-    for i, u in enumerate(np.linspace(0.02, math.pi - 0.02, nu)):
+    # (A working vehicle's is a box with rounded edges: as an egg this tall it was a ball on a stalk.)
+    p, ahead = (2.9, 1.0) if c.mirror_cap else (6.5, 0.62)
+    for i, u in enumerate(np.linspace(1e-9, math.pi - 1e-9, nu)):
         for j in range(nv):
             v = 2 * math.pi * j / nv
             sg = lambda t: math.copysign(abs(t) ** (2 / p), t)
             q = np.array([sg(math.cos(u)) * 0.115, sg(math.sin(u)) * sg(math.sin(v)) * 0.072, sg(math.sin(u)) * sg(math.cos(v)) * 0.085])
+            if q[2] > 0:
+                q[2] *= ahead
             q[2] -= 0.30 * max(0, q[0] + 0.03) * 1.0
             q[1] *= 1 - 0.25 * (q[0] / 0.115) * 0.5
             G[i, j] = q
@@ -864,7 +867,7 @@ def mirror(c):
     ring = []
     for j in range(20):
         v = 2 * math.pi * j / 20
-        sg = lambda t: math.copysign(abs(t) ** (2 / 3.2), t)
+        sg = lambda t: math.copysign(abs(t) ** (2 / (3.2 if c.mirror_cap else 7)), t)
         qx, qy = sg(math.cos(v)) * 0.098, sg(math.sin(v)) * 0.058
         ring.append(cen + np.array([qx, qy * c.mirror_tall, back - 0.30 * max(0, qx + 0.03) - 0.002]) * k)
     ring = np.array(ring)

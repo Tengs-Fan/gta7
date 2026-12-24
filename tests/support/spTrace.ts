@@ -9,6 +9,7 @@ import type { PlayerInput } from '../../src/sim/input';
 import { neutralInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
 import { StaticWorld } from '../../src/world/staticWorld';
+import { GRID_PLAN } from '../../src/world/streets';
 
 const DT = 1 / 60;
 export const TRACE_FRAMES = 3600;
@@ -72,7 +73,7 @@ export interface TraceOptions {
 }
 
 function record(seed: number, end: 'wasted' | 'busted', extra: TraceOptions = {}): SeedTrace {
-  const sim = new Sim({ world: new StaticWorld(), ambient: true, police: true, seed, weather: 'dynamic', startHour: 20, ...extra });
+  const sim = new Sim({ world: new StaticWorld(undefined, GRID_PLAN), ambient: true, police: true, seed, weather: 'dynamic', startHour: 20, ...extra });
   let pending: Array<[string, unknown]> = [];
   const emit = sim.events.emit.bind(sim.events);
   sim.events.emit = ((type: string, payload: unknown) => {
