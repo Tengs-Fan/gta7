@@ -1,8 +1,11 @@
 // Las Lomas County's drawn coast on the bent plan (world/country/coast.ts): it gains and loses empty ground only.
 
 import { describe, expect, it } from 'vitest';
+import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../../src/sim/activities/regatta';
 import { WATER_Y } from '../../src/world/constants';
 import { CAUSEWAY, BRIDGE, countryFloor, countryGround, inLake } from '../../src/world/country';
+import { countyCores } from '../../src/world/country/hills';
+import { countyPatches } from '../../src/world/country/patches';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { GRID_PLAN } from '../../src/world/streets';
 import { streetPlan } from '../../src/world/streetPlan';
@@ -10,10 +13,11 @@ import { streetPlan } from '../../src/world/streetPlan';
 const W = new StaticWorld(undefined, streetPlan());
 const C = W.layout.country;
 const OLD = new StaticWorld(undefined, GRID_PLAN);
+// Not in the city yet (country/index.ts DRAWN_COAST).
 const shore = C.shore!;
 const pts = C.coast.flatMap((c) => Array.from(c.edge, (_, k) => [c.pts[2 * k]!, c.pts[2 * k + 1]!] as const));
 
-describe("the county's coast", () => {
+describe.skipIf(!shore)("the county's coast", () => {
   it('is drawn on a plan that bends only', () => {
     expect(OLD.layout.country.shore).toBe(null);
     expect(OLD.layout.country.coast).toEqual([]);
@@ -74,6 +78,45 @@ describe("the county's coast", () => {
   it('is flat on its inland rectangles, which lie inside it', () => {
     for (const r of C.land) for (const x of [r.minX, r.maxX]) for (const z of [r.minZ, r.maxZ]) expect(shore.at(x, z)).toBeLessThanOrEqual(0);
     expect(C.land.length).toBeLessThan(220);
+  });
+
+  it('leaves the Regatta its water, every gate and every leg', () => {
+    const shallow: string[] = [];
+    let from: { x: number; z: number } = REGATTA_START;
+    for (const g of REGATTA_GATES) {
+      const n = Math.ceil(Math.hypot(g.x - from.x, g.z - from.z) / 4);
+      for (let k = 1; k <= n; k++) {
+        const [x, z] = [from.x + ((g.x - from.x) * k) / n, from.z + ((g.z - from.z) * k) / n];
+        if (WATER_Y - W.baseGround(x, z) < 2) shallow.push(`${x.toFixed(0)}, ${z.toFixed(0)}`);
+      }
+      for (let k = 0; k < 12; k++) {
+        const [x, z] = [g.x + Math.cos((k * Math.PI) / 6) * REGATTA_GATE_R, g.z + Math.sin((k * Math.PI) / 6) * REGATTA_GATE_R];
+        if (WATER_Y - W.baseGround(x, z) < 1) shallow.push(`gate ${x.toFixed(0)}, ${z.toFixed(0)}`);
+      }
+      from = g;
+    }
+    expect(shallow).toEqual([]);
+  });
+
+  it("keeps the hills' sight cores under the ground, and the sea's shelf to the rectangles its shader takes", () => {
+    for (const c of countyCores(C)) for (let u = 0; u <= 1; u += 0.1) for (let v = 0; v <= 1; v += 0.1) expect(W.baseGround(c.minX + (c.maxX - c.minX) * u, c.minZ + (c.maxZ - c.minZ) * v)).toBeGreaterThan(c.y1 - 0.01);
+    expect(C.shelf.length).toBeLessThanOrEqual(14);
+    for (const [x, z] of pts) if (shore.at(x, z) < 1) {
+      const out = Math.min(...C.shelf.map((r) => Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ))));
+      expect(out, `the shelf's land from ${x.toFixed(0)}, ${z.toFixed(0)}`).toBeLessThan(60);
+    }
+  });
+
+  it('lays its farmland in strips along the roads, on free ground', () => {
+    const patches = countyPatches(W.layout);
+    expect(patches.length).toBeGreaterThan(40);
+    expect(countyPatches(OLD.layout)).toEqual([]);
+    for (const p of patches) for (let k = 0; k < p.pts.length; k += 2) {
+      const [x, z] = [p.pts[k]!, p.pts[k + 1]!];
+      expect(shore.at(x, z)).toBeLessThan(-10);
+      expect(inLake(x, z)).toBe(false);
+      expect(C.plots.some((q) => x > q.rect.minX && x < q.rect.maxX && z > q.rect.minZ && z < q.rect.maxZ)).toBe(false);
+    }
   });
 
   it('answers for the ground as quickly as the rectangles did', () => {

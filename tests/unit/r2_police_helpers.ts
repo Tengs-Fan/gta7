@@ -4,9 +4,10 @@ import { DriverAI } from '../../src/sim/driver';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import type { PlayerInput } from '../../src/sim/input';
 import type { Sim } from '../../src/sim/sim';
-import type { Lane, Turn } from '../../src/world/roads';
+import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ, type Turn } from '../../src/world/roads';
 import { LANE_W } from '../../src/world/constants';
 import { input, makeSim, placeInCar, step } from './helpers';
+import { roadView } from './road_view';
 
 /** PoliceSystem internals the scenarios set up or inspect. */
 export interface PoliceInternals {
@@ -22,7 +23,7 @@ export function longestLane(sim: Sim, avenue = false): Lane {
 }
 
 export function at(lane: Lane, s: number): { x: number; z: number } {
-  return { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s };
+  return { x: laneX(lane, s), z: laneZ(lane, s) };
 }
 
 export const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -168,16 +169,12 @@ export function fleeBot(sim: Sim, car: Vehicle, maxSpeed = Infinity, county = fa
       target = 0;
       return;
     }
-    const fx = lane.dx;
-    const fz = lane.dz;
-    const lx = fz;
-    const lz = -fx;
+    const road = roadView(lane, car.pos);
     // Room across the road, from the lane centre: to the near curb, and over the oncoming lanes to the far one.
     const centre = (lane.index + 0.5) * LANE_W;
     const half = lane.line.width / 2;
     const maxLeft = centre + half - car.halfW - 0.4;
     const maxRight = half - centre - car.halfW - 0.4;
-    const own = (car.pos.x - lane.sx) * lx + (car.pos.z - lane.sz) * lz;
     const speed = Math.max(car.speed, 8);
     const cruise = ai.maxSpeed;
     const reach = 20 + speed * 6;
@@ -185,9 +182,10 @@ export function fleeBot(sim: Sim, car: Vehicle, maxSpeed = Infinity, county = fa
     const obs: Array<{ lat: number; side: number; gap: number; v: number }> = [];
     for (const o of sim.vehicles) {
       if (o === car || o.removed) continue;
-      const dx = o.pos.x - car.pos.x;
-      const dz = o.pos.z - car.pos.z;
-      const a = dx * fx + dz * fz;
+      const seen = road.of(o.pos, reach);
+      if (!seen) continue;
+      const { a, lat, fx, fz } = seen;
+      const [lx, lz] = [fz, -fx];
       if (a > reach || a < -12) continue;
       const ofx = Math.sin(o.heading);
       const ofz = Math.cos(o.heading);
@@ -199,15 +197,13 @@ export function fleeBot(sim: Sim, car: Vehicle, maxSpeed = Infinity, county = fa
       const extSide = Math.abs(ofx * lx + ofz * lz) * o.halfL + Math.abs(dot) * o.halfW;
       const gap = a - car.halfL - extAlong;
       if (gap < -2 * car.halfL - 1) continue;
-      obs.push({ lat: own + dx * lx + dz * lz, side: extSide + 1, gap, v });
+      obs.push({ lat, side: extSide + 1, gap, v });
     }
     for (const c of sim.characters) {
       if (c.removed || c.state === 'inVehicle' || c.state === 'dead') continue;
-      const dx = c.pos.x - car.pos.x;
-      const dz = c.pos.z - car.pos.z;
-      const a = dx * fx + dz * fz;
-      if (a > reach || a < 0) continue;
-      obs.push({ lat: own + dx * lx + dz * lz, side: 1.5, gap: a - car.halfL - 0.4, v: 0 });
+      const seen = road.of(c.pos, reach);
+      if (!seen || seen.a > reach || seen.a < 0) continue;
+      obs.push({ lat: seen.lat, side: 1.5, gap: seen.a - car.halfL - 0.4, v: 0 });
     }
     // The speed the bot can hold along a line `o` metres left of the lane centre (negative: ruled out).
     const value = (o: number): number => {
@@ -302,10 +298,10 @@ export function startLane(sim: Sim, seed: number): Lane {
 export function getaway(sim: Sim, seed: number, kind: 'sports' | 'sedan' = 'sports'): { car: Vehicle; bot: (dt?: number) => PlayerInput } {
   const lane = startLane(sim, seed);
   const p = at(lane, 10);
-  const car = sim.spawnVehicle(kind, p.x, p.z, lane.heading);
+  const car = sim.spawnVehicle(kind, p.x, p.z, laneHeading(lane, 10));
   placeInCar(sim, car);
-  car.vel.x = lane.dx * 15;
-  car.vel.z = lane.dz * 15;
+  car.vel.x = laneDX(lane, 10) * 15;
+  car.vel.z = laneDZ(lane, 10) * 15;
   return { car, bot: fleeBot(sim, car) };
 }
 

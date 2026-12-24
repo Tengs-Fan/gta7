@@ -59,6 +59,8 @@ function windowOf(sim: Sim, v: Vehicle): { x: number; z: number } {
 /** He has come this close (m) and got no closer for so long (s): it goes over by a long arm. */
 const LONG_ARM = 4.5;
 const TRIED = 8;
+/** No nearer for this long (s), he is held up by something he does not get round. */
+const HEDGED = 3;
 /** The envelope handed over, he walks off to the pavement after this long (s). */
 const OFF_AGAIN = 1.9;
 
@@ -66,15 +68,26 @@ const OFF_AGAIN = 1.9;
 function* handOver(m: MissionCtx, c: Character, line: Line): Script {
   const { sim } = m;
   const [name] = line;
-  m.objective(`Wait for ${name}`);
+  const say = (text: string) => m.objectiveText !== text && m.objective(text);
+  say(`Wait for ${name}`);
   const mk = m.mark(c, name, 0x3dd9ff, 0);
   let tried = 0;
+  /** The nearest he has got to where he is wanted, and since when (s) he gets no nearer. */
+  let best = Infinity;
+  let held = 0;
   yield m.until((dt) => {
     if (c.state !== 'normal') return false;
     const v = sim.player.vehicle;
     const p = sim.playerPos();
     const to = v ? windowOf(sim, v) : p;
     walkTo(sim, c, to.x, to.z, 4.2);
+    const off = flat(c.pos, to);
+    // Behind a hedge or a wall from him: it is the player who has to come round.
+    if (off < best - 0.3 || off > best + 2) {
+      best = off;
+      held = 0;
+      say(`Wait for ${name}`);
+    } else if ((held += dt) > HEDGED && off > LONG_ARM) say(`Go to ${name}`);
     if ((v?.speed ?? 0) >= 2) return false;
     tried = flat(c.pos, p) < LONG_ARM ? tried + dt : 0;
     return flat(c.pos, to) < (v ? 0.7 : 1.25) || tried > TRIED;

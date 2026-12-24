@@ -94,7 +94,8 @@ export function gunner(sim: Sim, targets: () => Character[]): () => ReturnType<t
       }
     }
     if (!best) return input();
-    const fire = f % 6 === 0;
+    // (Not at somebody behind a corner: the rounds would go into the wall, and run out.)
+    const fire = f % 6 === 0 && sim.world.lineOfSight(p.x, p.y + 1.5, p.z, best.pos.x, best.pos.y + 1.2, best.pos.z);
     return aimAt(sim, { x: best.pos.x, y: best.pos.y + 1.2, z: best.pos.z }, { aim: true, fire, firePressed: fire });
   };
 }

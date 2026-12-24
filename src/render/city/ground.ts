@@ -116,6 +116,26 @@ export function paveKerb(walk: Flats, line: KerbLine, y: number, walled: boolean
   }
 }
 
+/** How wide and half how long (m) the grass is told a lawn by the water is (groundDetail.ts): large enough for a mower's stripes, longer than wide. */
+const LAWN_W = 90;
+const LAWN_L = 400;
+/** The way a piece of such a lawn gets farther from its edge, a unit. */
+function lawnWay(ring: readonly ShorePoint[]): P {
+  const [cx, cz, c] = [0, 1, 2].map((k) => ring.reduce((n, p) => n + [p.x, p.z, p.lawn][k]!, 0) / ring.length) as [number, number, number];
+  let [xx, xz, zz, xl, zl] = [0, 0, 0, 0, 0];
+  for (const p of ring) {
+    const [x, z, l] = [p.x - cx, p.z - cz, p.lawn - c];
+    xx += x * x;
+    xz += x * z;
+    zz += z * z;
+    xl += x * l;
+    zl += z * l;
+  }
+  const [gx, gz] = [xl * zz - zl * xz, zl * xx - xl * xz];
+  const l = Math.hypot(gx, gz);
+  return l > 1e-6 ? { x: gx / l, z: gz / l } : { x: 1, z: 0 };
+}
+
 /** Lays a band of a pavement, `at` giving each corner's values from how far along it and how far in from the kerb it is. */
 function layBand(f: Flats, b: Band, y: number, at: (along: number, d: number) => readonly number[]): void {
   const st = b.line.stations(b.from, b.to);
@@ -251,7 +271,11 @@ export function buildGround(view: CityView): void {
   for (const piece of shoreLand(view.world)) {
     const put = (f: Flats, lift: number, a: (p: ShorePoint) => readonly number[], uv?: (p: ShorePoint) => readonly [number, number]) => f.face(piece.ring.map((p) => ({ ...p, a: a(p), ...(uv && { uv: uv(p) }) })), (v) => v.y + lift, piece.steep ? slope : undefined);
     if (piece.kind === 'boards') put(wood, 0, () => [], (p) => [p.d / 4, p.a / 4]);
-    else if (piece.kind === 'lawn') put(patch('grass'), 0.004, (p) => [p.lawn, NO_EDGE[1]!, NO_EDGE[2]!, NO_EDGE[3]!, -1, -1, -1, -1, 0, 1, 0, 0]);
+    else if (piece.kind === 'lawn') {
+      // Mown in stripes along its edges: a lawn of its own, wide and without ends, across which `inward` runs.
+      const inward = lawnWay(piece.ring);
+      put(patch('grass'), 0.004, (p) => [p.lawn, NO_EDGE[1]!, NO_EDGE[2]!, NO_EDGE[3]!, p.lawn, LAWN_W - p.lawn, LAWN_L, LAWN_L, 0, inward.x, inward.z, 0]);
+    }
     else if (view.software) put(plaza, 0, () => NO_EDGE);
     // How far along its kerb and out from the pavement, for the promenade's bands and paths (promenade.ts).
     else put(prom, 0, (p) => [...NO_EDGE, p.a, p.d, p.d + p.left, 0]);
