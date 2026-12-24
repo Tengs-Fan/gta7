@@ -20,6 +20,7 @@ import { streetPlan } from './streetPlan';
 import { layRows, sharpestCorner, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
 import { layWedges } from './wedges';
+import { distilleryOn, type Distillery, type Shed } from './distillery';
 import { gabledHouse, GABLED_LEAST, inFrom, type Gabled } from './gables';
 import { FLATIRON_IN, SIGHTS, sightOn, type Sight } from './sights';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
@@ -117,6 +118,8 @@ export interface Building {
   parcel?: { block: number; rect: Rect; fronts: readonly Side[] };
   /** One of a row of narrow gabled houses (gables.ts). */
   gabled?: Gabled;
+  /** One of the distillery's sheds (distillery.ts). */
+  shed?: Shed;
 }
 
 export interface Block {
@@ -306,6 +309,8 @@ export interface CityLayout {
   stadium: Rect | null;
   /** The landmarks of the plan (sights.ts). */
   sights: Sight[];
+  /** The old distillery, on a plan that has it (distillery.ts). */
+  distillery?: Distillery;
   /** Turbine Row's sea and Smuggler's Key: the battery's walls and the Key's dressing (world/offshore.ts). */
   offshore: Offshore;
   /** The ground's rises (world/terrain.ts): set by settleTerrain, last, once every prop stands. */
@@ -1378,8 +1383,25 @@ function castleStand(layout: CityLayout, block: Block): PlanRect | null {
   return planRect(block.frame, mkRect(cx - wide / 2, cz - deep / 2, cx + wide / 2, cz + deep / 2));
 }
 
+/** The old distillery, which has its block to itself: the sheds round their lane, its benches, and two spots things may lie. */
+function buildDistillery(layout: CityLayout, block: Block): void {
+  const before = marks(layout);
+  const { plan, sheds } = distilleryOn(block);
+  for (const s of sheds) layout.buildings.push({ ...s, id: layout.buildings.length });
+  layout.ground.push({ frame: IDENTITY, rect: block.lot, kind: 'plaza' });
+  for (const b of plan.benches) addProp(layout, 'bench', b.x, b.z, b.rot, 1);
+  const { lane, ways } = plan;
+  layout.openSpots.push({ x: rectCX(lane), z: rectCZ(lane), district: block.district }, { x: rectCX(ways[0]!), z: rectCZ(ways[0]!) + 3, district: block.district });
+  settle(layout, block.frame, before);
+  layout.distillery = plan;
+}
+
 /** Lays a block out in rows along its streets, round what has a place of its own on it; whether it did. */
 function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): boolean {
+  if (layout.plan.distillery && inBlock(block, layout.plan.distillery)) {
+    buildDistillery(layout, block);
+    return true;
+  }
   const sights = (layout.plan.sights ?? []).filter((s) => inBlock(block, s));
   if (block.district === 'park' || [...SPECIALS.filter((s) => !STANDS[s.id]), ...ATTRACTIONS, ...(sights.length ? [] : [PLAZA_BLOCK])].some((s) => inBlock(block, s))) return false;
   const rng = new Rng((layout.seed * 7919 + block.id * 104729) >>> 0);

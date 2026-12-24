@@ -13,6 +13,7 @@ import {
   SPECIALS, blockOf, hashInts, rectD, rectW,
   type Block, type Building, type FacadeStyle, type Side, type Tier,
 } from '../../world/layout';
+import { assets } from '../assets';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { standSpots, toPlan } from '../placed';
 import { type WallGap, balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
@@ -32,6 +33,7 @@ import { joints } from './joints';
 import { bar } from './promenade';
 import { BLANK_V, blankUv, cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
 import { GARDEN } from '../../world/gables';
+import { drawDistillery, drawShed, settMaterial } from './distillery';
 import { drawGabled, gabledColor, gabledFront, GABLED_SILL, shopLid } from './gables';
 import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitReady, streetWallOf } from './streetFacade';
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
@@ -112,7 +114,7 @@ const FRONT_FRAG_MAIN = /* glsl */ `
  * The city's fixed night lights as the buildings are laid: lamp lenses go in the trim (`relief`, lit by its glow), their
  * halos and the light they and the lit frontages lay on the ground go to CityLights (High).
  */
-interface NightLights {
+export interface NightLights {
   relief: GeoBuilder;
   halos: CityHalo[];
   pools: CityPool[];
@@ -307,6 +309,12 @@ export function buildBuildings(view: CityView): void {
       standing(b.frame, from);
       continue;
     }
+    if (b.shed && houses) {
+      tones.set(b.id, blockWall(b));
+      drawShed(houses, gb, b);
+      standing(b.frame, from);
+      continue;
+    }
     const cell = FACADE_CELL[b.style];
     const tints = allTints[b.style];
     const tint = hexToRgb(tints[Math.floor(b.tint * tints.length) % tints.length]!);
@@ -465,6 +473,15 @@ export function buildBuildings(view: CityView): void {
     standing(b.frame, from);
   }
 
+  if (layout.distillery && houses && assets.texture('tex.brick_pavement_02.albedo')) {
+    const from = { halos: lights.halos.length, pools: lights.pools.length, planters: view.planters.length };
+    const setts = new GeoBuilder(true);
+    const dark = layout.buildings.find((b) => b.shed?.wall === 1)!;
+    drawDistillery(houses, builderOf(dark, 'brick'), setts, lights, layout.distillery);
+    setts.stand(layout.distillery.frame);
+    standing(layout.distillery.frame, from);
+    view.add(setts.build(), settMaterial(view.buildingU), { name: 'setts' });
+  }
   if (kit) for (const b of backsOf(layout)) {
     drawBack(relief, b, b.building.tiers[0]!.y1);
     relief.stand(b.frame);
