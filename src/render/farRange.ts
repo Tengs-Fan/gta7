@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { assets } from './assets';
+import { HAZE_GLSL } from './haze';
 import { hashInts } from '../world/layout';
 
 /** The maps' frame, as the bake's: distances (m), the greatest height (m), the first bearing (from east through south) and the span. */
@@ -59,6 +60,7 @@ const FRAG = /* glsl */ `
 uniform sampler2D uSlope;
 uniform sampler2D uGround;
 uniform vec3 uFog;
+${HAZE_GLSL}
 uniform vec3 uTop;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
@@ -88,7 +90,7 @@ void main() {
   // Haze: thickest over the water, thinner with height, thicker in bad weather and by night.
   float air = ( dist - 1500.0 ) / 1000.0 * ( 0.1 + 0.16 * exp( - high / 140.0 ) ) * ( 1.0 + 3.0 * uOvercast + 0.8 * uNight );
   float haze = 1.0 - exp( - air );
-  vec3 col = mix( lit, mix( uFog, uTop, 0.12 * ( 1.0 - uNight ) ), haze );
+  vec3 col = mix( lit, mix( gta7Air( uFog, normalize( vP ) ), uTop, 0.12 * ( 1.0 - uNight ) ), haze );
   gl_FragColor = vec4( col, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -134,7 +136,7 @@ export function farRange(sky: THREE.Mesh): FarRange | null {
   slope.format = height.format = THREE.RedFormat;
   for (const t of [slope, height, ground]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   const from = (sky.material as THREE.ShaderMaterial).uniforms;
-  const shared = Object.fromEntries(['uFog', 'uTop', 'uSunDir', 'uSunColor', 'uNight', 'uOvercast', 'uCamY'].map((k) => [k, from[k]!]));
+  const shared = Object.fromEntries(['uFog', 'uTop', 'uSunDir', 'uSunColor', 'uNight', 'uOvercast', 'uCamY', 'gta7Haze'].map((k) => [k, from[k]!]));
   const uniforms = { ...shared, uSlope: { value: slope }, uHeight: { value: height }, uGround: { value: ground }, uTime: { value: 0 }, uOpen: { value: 0 } };
 
   const group = new THREE.Group();
