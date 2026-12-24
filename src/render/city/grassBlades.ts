@@ -7,6 +7,7 @@ import { CURB_H } from '../../world/constants';
 import { inPlanRect, planRect, worldBounds, type PlanRect } from '../../world/frame';
 import { hashInts, type CityLayout, type Rect } from '../../world/layout';
 import { riseAt } from '../../world/terrain';
+import { gabledPath } from './gables';
 import { housePaving } from './houses';
 import { offLawn } from './parkMap';
 import { isPointLawn, shoreLawn } from './shoreLand';
@@ -104,7 +105,7 @@ export class GrassBlades {
     for (const k of layout.shape ? layout.kerbs : []) each(shores, boxRound(k.back), true);
     for (const key of shores.keys()) (this.tiles.get(key) ?? this.tiles.set(key, []).get(key)!).push({ on: (x, z, rim) => shoreLawn(layout, x, z) > rim, tall: 0.75 });
     for (const w of wedgesOf(layout)) if (w.kind === 'grass' || w.kind === 'yard') each(this.tiles, w.box, { on: (x, z) => onWedge(w, x, z), tall: w.kind === 'grass' ? 0.75 : 0.95 });
-    for (const b of [...layout.buildings.map((q) => planRect(q.frame, q.rect)), ...housePaving(layout)]) each(this.houses, worldBounds(b.frame, b), b);
+    for (const b of [...layout.buildings.map((q) => planRect(q.frame, q.rect)), ...housePaving(layout), ...layout.buildings.filter((q) => q.gabled && !q.gabled.shop).map((q) => planRect(q.frame, gabledPath(q)))]) each(this.houses, worldBounds(b.frame, b), b);
   }
 
   setEnabled(on: boolean): void {

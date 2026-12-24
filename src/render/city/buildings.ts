@@ -13,6 +13,7 @@ import {
   SPECIALS, blockOf, hashInts, rectD, rectW,
   type Block, type Building, type FacadeStyle, type Side, type Tier,
 } from '../../world/layout';
+import { assets } from '../assets';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { standSpots, toPlan } from '../placed';
 import { type WallGap, balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
@@ -30,7 +31,13 @@ import { lotsOf, type HouseLot } from './houseLots';
 import { drawBack } from './backs';
 import { joints } from './joints';
 import { bar } from './promenade';
-import { blankUv, cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
+import { BLANK_V, blankUv, cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
+import { GARDEN } from '../../world/gables';
+import { wedgesOf } from '../../world/wedges';
+import { drawCourts } from './courts';
+import { drawDistillery, drawShed, settMaterial } from './distillery';
+import { ghostSigns, openEnds } from './ghostSigns';
+import { drawGabled, gabledColor, gabledFront, GABLED_SILL, shopLid } from './gables';
 import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitReady, streetWallOf } from './streetFacade';
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
 import {
@@ -110,7 +117,7 @@ const FRONT_FRAG_MAIN = /* glsl */ `
  * The city's fixed night lights as the buildings are laid: lamp lenses go in the trim (`relief`, lit by its glow), their
  * halos and the light they and the lit frontages lay on the ground go to CityLights (High).
  */
-interface NightLights {
+export interface NightLights {
   relief: GeoBuilder;
   halos: CityHalo[];
   pools: CityPool[];
@@ -261,6 +268,7 @@ export function buildBuildings(view: CityView): void {
 
   // The low tier's painted facades have no blank wall.
   const party = kit ? partyWalls(layout) : new Map<number, ReadonlySet<Side>>();
+  const ends = openEnds(layout, party);
   /** Each building's wall as trim shows it. */
   const tones = new Map<number, RGB>();
   // Everything of a building is laid out in its plan and stood in the world when it is done.
@@ -285,6 +293,32 @@ export function buildBuildings(view: CityView): void {
     // Per-building seed (k / 1000) for the night windows, so neighbours of one style never match; each tier's walls carry
     // it under their roof's height (facadeSeed).
     const night = (hashInts(b.id, 0x5eed) % 1000) / 1000;
+    if (b.gabled && houses && shops) {
+      const color = gabledColor(b);
+      const brick = blockWall(b);
+      tones.set(b.id, [brick[0]! * color[0], brick[1]! * color[1], brick[2]! * color[2]]);
+      const t = b.tiers[0]!;
+      if (b.gabled.shop) {
+        const cell = FACADE_CELL.brick;
+        gb.seed = facadeSeed(b.height, night);
+        groundTier(view, gb, front, decor, relief, b, blockOf(layout, b)!, t, new Set(b.groundSides), { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU: 0, offV: BLANK_V, baseY: t.y0 }, color, b.style, lights, shops, null, new Set());
+        shopLid(houses, roofs, b, color);
+      } else {
+        const { wl, door } = gabledFront(b);
+        const [ax, az, bx, bz] = [wl.x0, wl.z0, wl.x0 + wl.ux * wl.len, wl.z0 + wl.uz * wl.len];
+        shops.houseDoor({ ax, az, bx, bz, y0: t.y0, y1: t.y1, gap: GARDEN, seed: hashInts(b.id, 0xd0) }, door, GABLED_SILL);
+        porch(decor, ax, az, wl.ux, wl.uz, door, t.y0, b, lights, FRONT_HOME + night, true, GABLED_SILL);
+      }
+      drawGabled(houses, gb, b, color, night, ends.get(b.id));
+      standing(b.frame, from);
+      continue;
+    }
+    if (b.shed && houses) {
+      tones.set(b.id, blockWall(b));
+      drawShed(houses, gb, b);
+      standing(b.frame, from);
+      continue;
+    }
     const cell = FACADE_CELL[b.style];
     const tints = allTints[b.style];
     const tint = hexToRgb(tints[Math.floor(b.tint * tints.length) % tints.length]!);
@@ -443,6 +477,18 @@ export function buildBuildings(view: CityView): void {
     standing(b.frame, from);
   }
 
+  if (houses) drawCourts(houses, wedgesOf(layout).courts);
+  const adverts = houses && shops ? ghostSigns(layout, ends, view.buildingU) : null;
+  if (adverts) view.add(adverts.geometry, adverts.material, { name: 'ghost-signs' });
+  if (layout.distillery && houses && assets.texture('tex.brick_pavement_02.albedo')) {
+    const from = { halos: lights.halos.length, pools: lights.pools.length, planters: view.planters.length };
+    const setts = new GeoBuilder(true);
+    const dark = layout.buildings.find((b) => b.shed?.wall === 1)!;
+    drawDistillery(houses, builderOf(dark, 'brick'), setts, lights, layout.distillery);
+    setts.stand(layout.distillery.frame);
+    standing(layout.distillery.frame, from);
+    view.add(setts.build(), settMaterial(view.buildingU), { name: 'setts' });
+  }
   if (kit) for (const b of backsOf(layout)) {
     drawBack(relief, b, b.building.tiers[0]!.y1);
     relief.stand(b.frame);

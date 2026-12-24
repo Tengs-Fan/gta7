@@ -4,6 +4,8 @@
 
 import { CURB_H, SIDEWALK_W } from './constants';
 import { frameAt, inPlanRect, localX, localZ, planRect, rectCentre, toWorld, type Frame, type PlanRect } from './frame';
+import { courtsOn, courtSolids, type Court } from './courts';
+import { BOUND_HIGH, gardenOf } from './gables';
 import { addProp, hashInts, type Block, type CityLayout, type Rect } from './layout';
 import { Places } from './shops';
 import { SIGHTS } from './sights';
@@ -37,6 +39,8 @@ export interface Wedges {
   /** The lawns' bushes, props as well, and the bays the big car parks get in their middle (yards.ts). */
   bushes: Array<{ x: number; z: number; seed: number }>;
   bays: Array<{ x: number; z: number; heading: number }>;
+  /** What the yards are for, on a plan that says so (courts.ts). */
+  courts: Court[];
 }
 
 export const STEP = 0.5;
@@ -65,7 +69,7 @@ const TIP = 5;
 const LOOK = 14;
 
 const plans = new WeakMap<CityLayout, Wedges>();
-const NONE: Wedges = { beds: [], hedges: [], racks: [], trees: [], seats: [], bushes: [], bays: [] };
+const NONE: Wedges = { beds: [], hedges: [], racks: [], trees: [], seats: [], bushes: [], bays: [], courts: [] };
 
 /** What layWedges put on this layout. */
 export function wedgesOf(L: CityLayout): Wedges {
@@ -176,7 +180,7 @@ function behind(L: CityLayout, b: Block, rooms: Places['rooms']): Behind {
 
 /** The wedges of a layout: a bed or a hedge along every stretch of kerb with room behind it. */
 export function wedges(L: CityLayout): Wedges {
-  const out: Wedges = { beds: [], hedges: [], racks: [], trees: [], seats: [], bushes: [], bays: [] };
+  const out: Wedges = { beds: [], hedges: [], racks: [], trees: [], seats: [], bushes: [], bays: [], courts: [] };
   const { rooms } = new Places(L);
   const grown = L.props.filter((p) => p.kind === 'tree' || p.kind === 'palm');
   for (const b of L.blocks) {
@@ -309,6 +313,15 @@ export function wedges(L: CityLayout): Wedges {
     for (const g of L.ground) {
       const c = rectCentre(g.frame, g.rect);
       if (!inner.contains(c.x, c.z)) continue;
+      if (L.plan.courts) {
+        for (const q of courtsOn(g.frame, g.rect, g.kind, open)) {
+          out.courts.push(q);
+          for (let a = -q.w / 2; a <= q.w / 2; a++) for (let e = -q.d / 2; e <= q.d / 2; e++) {
+            const p = toWorld(q.frame, a, e);
+            taken.push([p.x, p.z, 1.2]);
+          }
+        }
+      }
       const y = yardOn(g.frame, g.rect, g.kind, STEP, open);
       const before = out.trees.length;
       for (const t of y.trees) plantTree(t.x, t.z, t.seed);
@@ -318,6 +331,16 @@ export function wedges(L: CityLayout): Wedges {
       out.bays.push(...y.bays);
       for (const t of out.trees.slice(before)) taken.push([t.x, t.z, 1]);
       for (const q of y.beds) for (const p of q.line) taken.push([p.x + (p.nx * p.deep) / 2, p.z + (p.nz * p.deep) / 2, 1.5]);
+    }
+  }
+  // The narrow houses' front gardens (gables.ts).
+  for (const b of L.buildings) {
+    const garden = gardenOf(b);
+    if (garden?.bound !== 'hedge') continue;
+    for (const [ax, az, bx, bz] of garden.lines) {
+      const [p, q] = [toWorld(b.frame, ax, az), toWorld(b.frame, bx, bz)];
+      const n = Math.max(1, Math.round(Math.hypot(q.x - p.x, q.z - p.z) / STEP));
+      out.hedges.push(Array.from({ length: n + 1 }, (_, i) => ({ x: p.x + ((q.x - p.x) * i) / n, z: p.z + ((q.z - p.z) * i) / n })));
     }
   }
   // The landmarks' own beds (sights.ts).
@@ -346,7 +369,7 @@ export interface WedgeSolid {
   rect: PlanRect;
   y1: number;
   /** A bed stops people and cars and hides nothing; a garden hedge stops people and slows cars. */
-  tag: 'rock' | 'crop';
+  tag: 'rock' | 'crop' | 'building';
 }
 
 /** A box from one spot to another, `from` to `to` m in from the line between them (to the right of the way). */
@@ -359,7 +382,8 @@ function boxAlong(a: { x: number; z: number }, b: { x: number; z: number }, from
 export function wedgeSolids(L: CityLayout): WedgeSolid[] {
   const out: WedgeSolid[] = [];
   const n = 2 / STEP;
-  const { beds, hedges } = wedgesOf(L);
+  const { beds, hedges, courts } = wedgesOf(L);
+  for (const c of courts) out.push(...courtSolids(c));
   for (const { line } of beds) {
     for (let i = 0; i + 1 < line.length; i += n) {
       const j = Math.min(line.length - 1, i + n);
@@ -368,6 +392,11 @@ export function wedgeSolids(L: CityLayout): WedgeSolid[] {
   }
   for (const line of hedges) {
     for (let i = 0; i + 1 < line.length; i += n) out.push({ rect: boxAlong(line[i]!, line[Math.min(line.length - 1, i + n)]!, -0.25, 0.25), y1: CURB_H + HEDGE_HIGH, tag: 'crop' });
+  }
+  for (const b of L.buildings) {
+    const garden = gardenOf(b);
+    if (!garden || garden.bound === 'open' || garden.bound === 'hedge') continue;
+    for (const [ax, az, bx, bz] of garden.lines) out.push({ rect: boxAlong(toWorld(b.frame, ax, az), toWorld(b.frame, bx, bz), -0.12, 0.12), y1: CURB_H + BOUND_HIGH[garden.bound], tag: 'rock' });
   }
   return out;
 }

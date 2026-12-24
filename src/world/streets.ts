@@ -3,6 +3,7 @@
 // between them is the street plan's business (streetPlan.ts).
 
 import type { CityLayout, Rect, RoadLine } from './layout';
+import type { Quarter } from './gables';
 import type { SightPlan } from './sights';
 
 export interface Street {
@@ -106,6 +107,12 @@ export interface StreetPlan {
   southSea?: number;
   /** The landmarks (sights.ts): each on the block over its cell, before the street on the side it fronts. */
   sights?: readonly SightPlan[];
+  /** The blocks with rows of narrow gabled houses (gables.ts). */
+  quarters?: readonly Quarter[];
+  /** Whether the yards behind the rows each have their use (courts.ts). */
+  courts?: boolean;
+  /** The cell of the block with the old distillery (distillery.ts). */
+  distillery?: { bi: number; bj: number };
   /** Wooden jetties along the axes, a boat moored on the west side of each. */
   jetties?: ReadonlyArray<{ rect: Rect; boat: 'dinghy' | 'speedboat' }>;
   /** The bearing (rad, from east through south) at which the mountains across the bay begin: open sea before it. In the south-east when left out. */

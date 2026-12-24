@@ -35,7 +35,7 @@ const CONCRETE: RGB = [0.52, 0.51, 0.48];
 type P3 = readonly [number, number, number];
 
 /** A roof plane through three or four corners, its shingles' courses level and climbing, whichever way round the corners go. */
-function roofPlane(g: GeoBuilder, p: readonly P3[], color: RGB): void {
+export function roofPlane(g: GeoBuilder, p: readonly P3[], color: RGB): void {
   const [a, b] = p as [P3, P3];
   const c = p[2]!;
   const u = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);

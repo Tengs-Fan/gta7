@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { axisOf, type Dir } from '../world/roads';
-import { inPlanRect } from '../world/frame';
+import { inPlanRect, toWorld } from '../world/frame';
 import type { CityLayout } from '../world/layout';
 import { mastSources } from './city/dockYard';
 import { PARK_LAMP, type ParkLamp } from '../world/parkLamps';
@@ -31,6 +31,9 @@ const LANTERN_LIGHT = 42;
 const WALL_LAMP_LIGHT = 80;
 const FOUNTAIN_LIGHT = [27, 26, 22] as const;
 const CAFE_LIGHT = [15, 11, 6] as const;
+/** A string of nine bulbs, and how high over the lane its middle hangs (m). */
+const STRING_LIGHT = [15, 10, 5] as const;
+const STRING_Y = 4.5;
 
 /** The lanterns, the lit fountains and the cafe on Civic Plaza (render/city/parks.ts sets its tables 16 to 19.4 m either side of the fountain). */
 function parkSources(layout: CityLayout, lanterns: readonly ParkLamp[]): NightSource[] {
@@ -58,7 +61,13 @@ export function nightSources({ layout, parkLamps }: Pick<StaticWorld, 'layout' |
     dx: 0, dy: -1, dz: 0, r: c.r * k, g: c.g * k, b: c.b * k,
   }]);
   const walls = wallLamps(layout).map((p) => ({ x: p.x, y: p.y, z: p.z, dx: p.dx * 0.6, dy: -0.8, dz: p.dz * 0.6, r: c.r * WALL_LAMP_LIGHT, g: c.g * WALL_LAMP_LIGHT, b: c.b * WALL_LAMP_LIGHT }));
-  return [...lamps, ...walls, ...mastSources(layout), ...parkSources(layout, parkLamps), ...shopSources(layout, SHOP_LIGHT)];
+  // The strings of bulbs over the distillery's lane, each as one light in its middle.
+  const d = layout.distillery;
+  const strings = (d?.strings ?? []).map((z): NightSource => {
+    const p = toWorld(d!.frame, (d!.lane.minX + d!.lane.maxX) / 2, z);
+    return { ...p, y: STRING_Y, dx: 0, dy: 0, dz: 0, r: STRING_LIGHT[0], g: STRING_LIGHT[1], b: STRING_LIGHT[2] };
+  });
+  return [...lamps, ...walls, ...strings, ...mastSources(layout), ...parkSources(layout, parkLamps), ...shopSources(layout, SHOP_LIGHT)];
 }
 
 /** A small, stable pool of real lamp light: cars and facades pick up warm light as they pass. */

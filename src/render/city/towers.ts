@@ -36,6 +36,8 @@ const STONE_CROWNS: readonly Crown[] = ['hip', 'lantern', 'fins', 'drum', 'twin'
 const LOW_CROWNS: readonly Crown[] = ['hip', 'lantern', 'screen', 'drum', 'frame'];
 /** How far off (m) a neighbour still counts as one. */
 const NEAR = 130;
+/** One this near (m) stands beside it: its crown is not used again, however many farther ones have the others. */
+const BESIDE = 45;
 /** From this height (m) a building is part of the skyline. */
 const TALL = 38;
 
@@ -50,16 +52,16 @@ export function towerLooks(layout: CityLayout, landmarks: ReadonlySet<number>): 
     const top = b.tiers[b.tiers.length - 1]!;
     if (Math.min(rectW(top), rectD(top)) < 6) continue;
     const { x, z } = rectCentre(b.frame, b.rect);
-    const near = placed.map((p) => ({ look: p.look, w: 1 - Math.hypot(p.x - x, p.z - z) / NEAR })).filter((p) => p.w > 0);
+    const near = placed.map((p) => ({ look: p.look, w: 1 - Math.hypot(p.x - x, p.z - z) / NEAR, beside: Math.hypot(p.x - x, p.z - z) <= BESIDE })).filter((p) => p.w > 0);
     const h = (k: number) => hashInts(b.id, k, 0x70e4) / 4294967296;
     /** The one its neighbours use least, the nearest counting most; the hash settles it among equals. */
-    const pick = <T>(all: readonly T[], key: (l: TowerLook) => T, salt: number): T => {
+    const pick = <T>(all: readonly T[], key: (l: TowerLook) => T, salt: number, beside = 0): T => {
       const from = Math.floor(h(salt) * all.length);
-      return all.map((v, i) => ({ v, cost: near.reduce((s, p) => s + (key(p.look) === v ? p.w : 0), 0) + ((i - from + all.length) % all.length) * 1e-3 })).reduce((a, c) => (c.cost < a.cost ? c : a)).v;
+      return all.map((v, i) => ({ v, cost: near.reduce((s, p) => s + (key(p.look) === v ? p.w + (p.beside ? beside : 0) : 0), 0) + ((i - from + all.length) % all.length) * 1e-3 })).reduce((a, c) => (c.cost < a.cost ? c : a)).v;
     };
     const tower = b.tiers.length >= 3;
     const kept = landmarks.has(b.id) || b.roof === 'helipad';
-    const crown = kept ? 'flat' : pick(!tower ? LOW_CROWNS : isGlass(b) ? GLASS_CROWNS : STONE_CROWNS, (l) => l.crown, 1);
+    const crown = kept ? 'flat' : pick(!tower ? LOW_CROWNS : isGlass(b) ? GLASS_CROWNS : STONE_CROWNS, (l) => l.crown, 1, 10);
     const look: TowerLook = {
       shaft: tower ? pick(SHAFTS, (l) => l.shaft, 2) : 'plain',
       rhythm: tower ? pick(RHYTHMS, (l) => l.rhythm, 3) : 'grid',

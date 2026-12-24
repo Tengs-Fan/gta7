@@ -9,7 +9,7 @@ import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
-import { inPlanRect, rectCentre, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
+import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
 import { cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
@@ -22,6 +22,7 @@ import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
 import { dumpsters } from './backs';
 import { wedgeSolids } from './wedges';
+import { BARREL, BOLLARD, CHIMNEY } from './distillery';
 import { sightFloor } from './sights';
 
 /**
@@ -199,6 +200,17 @@ export class StaticWorld {
     for (const s of wedgeSolids(this.layout)) g.addPlanBox(s.rect.frame, s.rect, CURB_H, s.y1, s.tag);
     // The dumpsters in the yards of a bent block's rows (backs.ts).
     for (const d of dumpsters(this.layout)) g.addPlanBox(d.rect.frame, d.rect, CURB_H, d.y1, 'rock');
+    // The distillery's chimney, bollards and barrels.
+    const old = this.layout.distillery;
+    if (old) {
+      const post = (x: number, z: number, r: number, h: number, tag: ColliderTag) => {
+        const p = toWorld(old.frame, x, z);
+        g.addCircle(p.x, p.z, r, CURB_H, CURB_H + h, tag);
+      };
+      post(old.chimney.x, old.chimney.z, CHIMNEY.r + 0.15, CHIMNEY.high, 'building');
+      for (const [x, z] of old.bollards) post(x, z, BOLLARD.r, BOLLARD.h, 'rock');
+      for (const [x, z] of old.barrels) post(x, z, BARREL.r, BARREL.h, 'rock');
+    }
     // The landmarks (sights.ts).
     for (const { solids } of this.layout.sights) {
       for (const { frame, rect: r, round, y0, y1, tag } of solids) {
