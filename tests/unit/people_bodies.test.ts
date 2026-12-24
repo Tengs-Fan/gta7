@@ -8,14 +8,14 @@ import MOODS from '../../src/assets/people/moods.json';
 import MOVES from '../../src/assets/people/moves.json';
 import { Body, makeAct } from '../../src/render/people/body';
 import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
-import { addMoods, decodeMoves, type RawMoves } from '../../src/render/people/motions';
+import { addLate, decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
 import { ARMS, CHEST, FINGERS, FINGERS_AT, HEAD, LEGS, makeRig, N, PELVIS, type RestBone } from '../../src/render/people/rig';
 import { wrapAngle } from '../../src/core/math';
 
 const ROOT = join(process.cwd(), 'src/assets/people');
 const moves = decodeMoves(MOVES as RawMoves);
-addMoods(moves, MOODS as Pick<RawMoves, 'clips'>);
+addLate(moves, MOODS as Pick<RawMoves, 'clips'>);
 const rigs = readdirSync(ROOT).filter((f) => f.endsWith('.glb')).map((f) => {
   const buf = readFileSync(join(ROOT, f));
   const json = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));

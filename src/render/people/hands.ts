@@ -6,7 +6,7 @@ import { WEAPON_POINTS } from '../../sim/pose';
 import { handFrame, ARMS, FINGERS, FINGERS_AT, PER_HAND, Q, V, type Rig } from './rig';
 
 /** The poses in the table, by number. */
-export const HAND = { relaxed: 0, open: 1, grip: 2, trigger: 3, fist: 4, forend: 5, phone: 6, text: 7, wheel: 8, smoke: 9, point: 10, leaf: 11 } as const;
+export const HAND = { relaxed: 0, open: 1, grip: 2, trigger: 3, fist: 4, forend: 5, phone: 6, text: 7, wheel: 8, smoke: 9, point: 10, leaf: 11, cup: 12 } as const;
 export type HandPose = (typeof HAND)[keyof typeof HAND];
 export const HAND_POSES = Object.keys(HAND).length;
 /** Texels a body takes in the table: three rows of a matrix a finger joint a pose. */
@@ -25,6 +25,8 @@ const SHAPES: Partial<Record<keyof typeof HAND, Shape>> = {
   fist: { bend: all(76, 96, 58), thumb: [[0.6, 0.3, 0.72], [0.7, -0.3, 0.7], [0.3, -0.85, 0.42]] },
   forend: { bend: all(38, 58, 40), thumb: [[0.72, 0.55, 0.42], [0.88, 0.22, 0.42], [0.93, -0.05, 0.35]] },
   point: { bend: [[4, 6, 4], [62, 80, 46], [66, 80, 46], [70, 76, 44]], thumb: [[0.7, 0.42, 0.58], [0.8, -0.2, 0.6], [0.6, -0.5, 0.5]] },
+  // Round a paper cup, the fingers not closed.
+  cup: { bend: all(34, 46, 26), thumb: [[0.66, 0.5, 0.56], [0.8, 0.1, 0.6], [0.82, -0.25, 0.5]] },
   // The first two fingers out, what is between them held there, the others and the thumb folded in.
   smoke: { bend: [[14, 12, 8], [18, 16, 10], [58, 66, 40], [64, 68, 40]], thumb: [[0.7, 0.5, 0.5], [0.86, 0.1, 0.5], [0.85, -0.2, 0.48]] },
   // Paper lying on the straight fingers, the thumb over its edge.
