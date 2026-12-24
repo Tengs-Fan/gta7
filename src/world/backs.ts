@@ -123,7 +123,7 @@ function layBacks(layout: CityLayout): Back[] {
             // Among houses the ground is lawn but where a yard is paved.
             const lawn = block.district === 'hillcrest' || block.district === 'westside';
             const on = layout.ground.filter((g) => inPlanRect(g.frame, g.rect, p.x, p.z, 0.8));
-            if (on.some((g) => g.kind === 'grass' || g.kind === 'yard') || (lawn && !on.some((g) => g.kind === 'plaza' || g.kind === 'parking'))) return false;
+            if (on.some((g) => g.kind === 'grass' || g.kind === 'yard') || (lawn && !on.some((g) => (g.kind === 'plaza' || g.kind === 'parking') && inPlanRect(g.frame, g.rect, p.x, p.z, -0.5)))) return false;
             return !layout.parking.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < 4);
           };
           dumpster = [2.4, -2.4, 3.4, -3.4, 5, -5].map((d) => doors[0]! + d).find(fits) ?? null;
