@@ -67,9 +67,10 @@ export function pointAt(p: ArrayLike<number>, s: number): { x: number; z: number
   let k = 2;
   for (; ; k += 2) {
     const l = Math.hypot(p[k]! - p[k - 2]!, p[k + 1]! - p[k - 1]!);
-    if (s <= l || k + 2 >= p.length) {
-      const dx = (p[k]! - p[k - 2]!) / l;
-      const dz = (p[k + 1]! - p[k - 1]!) / l;
+    // (Two points in one place, as an inset loop has beside a corner, have no direction: the next piece's counts.)
+    if ((s <= l && l > 0) || k + 2 >= p.length) {
+      const dx = (p[k]! - p[k - 2]!) / (l || 1);
+      const dz = (p[k + 1]! - p[k - 1]!) / (l || 1);
       return { x: p[k - 2]! + dx * s, z: p[k - 1]! + dz * s, dx, dz };
     }
     s -= l;

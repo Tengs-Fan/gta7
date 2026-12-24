@@ -48,13 +48,15 @@ varying vec4 vTint;
 varying vec2 vSurf;
 varying vec3 vOwn;
 flat varying vec3 vKind;
+varying float vLight;
 uniform float uStep;
 uniform vec3 uMid;`;
 
 const VERT_BEGIN = /* glsl */ `
 vTint = vec4( _tint.rgb * _tint.rgb, _tint.a );
 vSurf = uv / 64.0;
-vKind = vec3( _kind.x, _kind.y / 255.0, step( 127.0, _kind.z ) );
+vKind = vec3( _kind.x, 0.0, step( 127.0, _kind.z ) );
+vLight = _kind.y / 255.0;
 // The point in the landmark's own frame: its origin on the pavement, z out to the street.
 vOwn = transformed * uStep + uMid;
 #ifndef DEPTH_PACKING
@@ -79,12 +81,16 @@ varying vec4 vTint;
 varying vec2 vSurf;
 varying vec3 vOwn;
 flat varying vec3 vKind;
+varying float vLight;
 uniform sampler2D uScan;
 uniform float uNight;
 uniform float uOccupancy;
 uniform float uTime;
 uniform float uTower;
 uniform vec3 uWash;
+uniform vec3 uLamps;
+uniform float uOpen;
+uniform float uGroup;
 #ifdef SIGHT_MASONRY
 uniform sampler2D uBrick;
 uniform sampler2D uBrickRelief;
@@ -143,12 +149,12 @@ if ( layer <= 1 ) {
   // The scan's grain up close, and what the rain and the castings did to it.
   float grain = texture2D( uScan, vSurf / 4.0 ).g / 0.242;
   if ( layer == 0 ) {
-    float cast = floor( vSurf.y / 6.0 );
+    float pour = floor( vSurf.y / 6.0 );
     float joint = bars( vSurf.y / 6.0, 0.012 );
     float board = bars( vSurf.x / 0.24, 0.07 ) * ( 1.0 - smoothstep( 12.0, 45.0, away ) );
     float streak = texture2D( uScan, vec2( vSurf.x * 0.21, vSurf.y * 0.006 ) ).g / 0.242;
     float cloud = texture2D( uScan, vec2( vSurf.x * 0.013, vSurf.y * 0.009 ) + 0.37 ).g / 0.242;
-    tone *= mix( 1.0, grain, 0.8 ) * ( 1.0 - 0.34 * joint ) * ( 1.0 - 0.2 * board ) * ( 0.94 + 0.12 * nightHash( vec2( cast, 7.0 ) ) );
+    tone *= mix( 1.0, grain, 0.8 ) * ( 1.0 - 0.34 * joint ) * ( 1.0 - 0.2 * board ) * ( 0.94 + 0.12 * nightHash( vec2( pour, 7.0 ) ) );
     tone *= mix( 1.0, clamp( streak, 0.5, 1.5 ), 0.55 ) * mix( 1.0, clamp( cloud, 0.6, 1.4 ), 0.6 );
     tone *= 0.62;
   } else {
@@ -158,17 +164,28 @@ if ( layer <= 1 ) {
   }
 } else if ( layer == 2 ) {
   vec2 cell = floor( vSurf );
+  // Lit by the room, as many windows wide on every floor as uGroup says and a few more or less, one here and there not as its neighbours.
+  float wide = uGroup * ( 0.7 + 0.6 * nightHash( vec2( cell.y, 3.0 ) ) );
+  vec2 room = vec2( floor( ( cell.x + 40.0 * nightHash( vec2( cell.y, 17.0 ) ) ) / wide ), cell.y );
   float h = nightHash( cell + 11.0 );
-  float k = nightHash( cell * 1.7 + 5.0 );
+  float k = nightHash( room * 1.7 + 5.0 );
+  float dark = nightHash( room + 23.0 );
+  dark = mix( dark, h, step( 0.93, nightHash( cell * 2.3 + 1.0 ) ) );
   // Too far to tell one window from the next, all of them are their mean.
   float blur = smoothstep( 0.35, 1.1, max( fwidth( vSurf.x ), fwidth( vSurf.y ) ) );
   float blind = mix( step( 0.7, h ), 0.3, blur );
   tone = tone * tone * ( 0.12 + 0.3 * blind );
   sightRough = 0.09;
   sightF0 = vec3( 0.15, 0.17, 0.19 );
-  float share = mix( 0.1 + 0.75 * uOccupancy, 0.86, uTower );
-  float lit = mix( step( 1.0 - share, h ) * ( 0.45 + 0.75 * k ), share * 0.8, blur );
-  vec3 warm = mix( vec3( 1.0, 0.72, 0.42 ), vec3( 0.86, 0.94, 1.0 ), mix( step( 0.72, k ), 0.25, blur ) );
+  float share = uOpen < 0.0 ? 0.1 + 0.75 * uOccupancy : uOpen;
+#ifdef SIGHT_MASONRY
+  // Shops at the street are lit, all of them.
+  if ( uOpen < 0.0 && vOwn.y < 4.7 ) share = 0.96;
+#endif
+  // One great room behind all its windows is lit evenly.
+  k = mix( k, 0.55, step( 0.9, share ) );
+  float lit = mix( step( 1.0 - share, dark ) * ( 0.28 + 0.5 * k ), share * 0.5, blur );
+  vec3 warm = mix( vec3( 1.0, 0.68, 0.38 ), vec3( 1.0, 0.86, 0.66 ), mix( k, 0.5, blur ) );
   // The room behind: brighter to its ceiling, a dark floor.
   float up = fract( vSurf.y );
   lit *= mix( 0.35 + 0.8 * smoothstep( 0.1, 0.85, up ), 0.8, blur );
@@ -199,11 +216,12 @@ if ( layer <= 1 ) {
   tone = vec3( 0.012, 0.034, 0.04 );
   sightRough = 0.05;
   sightF0 = vec3( 0.03 );
-  sightGlow = vec3( 0.02, 0.11, 0.13 ) * uNight;
+  // Lamps under water along its edges, broken by the ripples.
+  sightGlow = vec3( 0.006, 0.04, 0.046 ) * uNight * ( 0.7 + 0.5 * sin( vOwn.x * 1.9 + sin( vOwn.z * 1.3 + uTime ) ) * sin( vOwn.z * 1.6 + sin( vOwn.x * 1.1 - uTime * 0.8 ) ) );
 } else if ( layer == 6 ) {
   tone = vec3( 0.5 );
   sightRough = 0.3;
-  sightGlow = towerLight( vOwn.y ) * 2.6 * uNight;
+  sightGlow = mix( uWash * 3.0, towerLight( vOwn.y ) * 2.6, uTower ) * uNight;
 } else if ( layer == 7 ) {
   float beat = fract( uTime / 3.0 );
   float flash = 0.12 + smoothstep( 0.0, 0.08, beat ) * ( 1.0 - smoothstep( 0.45, 0.7, beat ) );
@@ -219,7 +237,7 @@ else if ( layer == 9 ) {
 } else if ( layer >= 8 ) {
   float streak = texture2D( uScan, vec2( vSurf.x * 0.21, vSurf.y * 0.006 ) ).g / 0.242;
   float cloud = texture2D( uScan, vSurf * 0.017 + 0.37 ).g / 0.242;
-  if ( layer == 8 ) tone = texture2D( uBrick, vSurf ).rgb * vec3( 1.5, 1.45, 1.4 );
+  if ( layer == 8 ) tone = texture2D( uBrick, vSurf ).rgb * vec3( 1.55, 1.5, 1.45 );
   else if ( layer == 12 ) tone *= 0.8 * mix( 1.0, texture2D( uBrick, vSurf ).g / 0.1, 0.4 );
   else if ( layer == 10 ) {
     vec3 stone = texture2D( uStone, vSurf / 2.2 ).rgb;
@@ -232,8 +250,14 @@ else if ( layer == 9 ) {
 }
 #endif
 // The building's own light on its walls.
-vec3 wash = mix( uWash, towerLight( vOwn.y ) * 0.95, uTower );
-sightGlow += tone * wash * vKind.y * uNight * 1.5;
+vec3 wash = mix( uWash, towerLight( vOwn.y ) * 0.36, uTower );
+float over = vOwn.y - uLamps.x;
+float reach = vLight * exp( - abs( over ) / ( over > 0.0 ? uLamps.y : uLamps.z ) );
+#ifdef SIGHT_MASONRY
+// The painted wall has lamps of its own at its foot.
+if ( layer == 12 ) reach = 0.6 * exp( - max( 0.0, vOwn.y - 4.0 ) / 13.0 );
+#endif
+sightGlow += tone * wash * reach * uNight * 1.3;
 diffuseColor.rgb = tone;`;
 
 /** Rings on the water. */
@@ -250,17 +274,23 @@ else if ( away < 130.0 && layer == 10 ) normal = relief( normal, texture2D( uSto
 
 /** Those of brick and stone; the others are of concrete, and their program does without the scans of these. */
 const MASONRY: ReadonlySet<SightId> = new Set<SightId>(['flatiron', 'market', 'castle']);
+/** How high (m) a landmark's lamps stand and how far up and down from them their light reaches (the tower's is in its model). */
+const LAMPS: Readonly<Record<SightId, readonly [number, number, number]>> = { tower: [0, 1e6, 1e6], hall: [7.6, 18, 9], dome: [18.4, 10, 5], flatiron: [4.9, 3, 3], market: [4, 5, 5], castle: [1, 8, 10] };
+/** The share of its windows lit by night; -1: as the city's. */
+const OPEN: Readonly<Record<SightId, number>> = { tower: 0.86, hall: -1, dome: 0.93, flatiron: -1, market: 0.96, castle: 0.5 };
+/** How many windows side by side have one room behind them. */
+const GROUP: Readonly<Record<SightId, number>> = { tower: 9, hall: 6, dome: 14, flatiron: 1, market: 60, castle: 2 };
 /** The colour of a landmark's own light on its walls (the tower's goes round). */
 const WASH = { warm: new THREE.Vector3(0.5, 0.4, 0.28), white: new THREE.Vector3(0.36, 0.42, 0.52) } as const;
 
-function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
+export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial();
   mat.name = 'landmark';
   const masonry = MASONRY.has(id);
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uScan: { value: sharedAtlas('tex.concrete_wall_008.albedo', true) }, uNight: nu.night, uOccupancy: nu.occupancy, uTime: nu.time,
-      uTower: { value: id === 'tower' ? 1 : 0 }, uWash: { value: id === 'dome' ? WASH.white : WASH.warm }, uStep: { value: of.scale.x }, uMid: { value: of.position },
+      uTower: { value: id === 'tower' ? 1 : 0 }, uWash: { value: id === 'dome' ? WASH.white : WASH.warm }, uLamps: { value: new THREE.Vector3(...LAMPS[id]) }, uOpen: { value: OPEN[id] }, uGroup: { value: GROUP[id] }, uStep: { value: of.scale.x }, uMid: { value: of.position },
     });
     if (masonry) {
       const scan = (name: string) => ({ value: sharedAtlas(`tex.${name}`, true) });

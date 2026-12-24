@@ -7,7 +7,7 @@ import { clamp } from '../core/math';
 import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
 import { buildCountry, noCountry, type Country, type SteelArch } from './country';
 import { CityShape, type FaceSide } from './cityShape';
-import { frameAt, IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
+import { frameAt, IDENTITY, inPlanRect, localX, localZ, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
 import { crossing, lineCum, lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
@@ -821,6 +821,11 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
   buildRamps(layout);
   removePropsInRamps(layout);
   layout.props = layout.props.filter((p) => (p.kind === 'boat' ? !bent || !layout.shape!.isLand(p.x, p.z) : !waterAt(layout, p.x, p.z)));
+  // No street tree before a landmark's front.
+  for (const { id, frame } of layout.sights) {
+    const { open, deep } = SIGHTS[id];
+    layout.props = layout.props.filter((p) => (p.kind !== 'tree' && p.kind !== 'palm') || Math.abs(localX(frame, p.x, p.z)) > open || Math.abs(localZ(frame, p.x, p.z) - deep / 2 - 3) > 5);
+  }
   layout.parking = layout.parking.filter((p) => !waterAt(layout, p.x, p.z));
   layout.openSpots = layout.openSpots.filter((p) => !waterAt(layout, p.x, p.z));
   buildAttractions(layout);
@@ -1419,19 +1424,15 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     taken.push(bowl);
   }
   for (const { id, front } of sights) {
-    if (id === 'dome') {
-      layout.sights.push(sightOn(id, bowl!, front));
-      continue;
-    }
     const { wide, deep, alone, corner, spots, trees, lamps } = SIGHTS[id];
     // Along the street it fronts, or, on a block that street runs aslant past, in the middle of the block's lot.
     const along = front === 'N' || front === 'S' ? [wide, deep] : [deep, wide];
     const { lot } = block;
-    const stand = (corner ? cornerStand(sides, wide, deep) : standOn(block.outline, sides, front, wide, deep, taken))
+    const stand = id === 'dome' ? bowl : (corner ? cornerStand(sides, wide, deep) : standOn(block.outline, sides, front, wide, deep, taken))
       ?? (alone && rectW(lot) >= along[0]! && rectD(lot) >= along[1]! ? planRect(block.frame, mkRect(rectCX(lot) - along[0]! / 2, rectCZ(lot) - along[1]! / 2, rectCX(lot) + along[0]! / 2, rectCZ(lot) + along[1]! / 2)) : null);
     if (!stand) throw new Error(`No room for ${id}`);
-    taken.push(stand);
-    if (!corner) layout.ground.push({ frame: stand.frame, rect: mkRect(stand.minX, stand.minZ, stand.maxX, stand.maxZ), kind: 'plaza' });
+    if (stand !== bowl) taken.push(stand);
+    if (!corner && stand !== bowl) layout.ground.push({ frame: stand.frame, rect: mkRect(stand.minX, stand.minZ, stand.maxX, stand.maxZ), kind: 'plaza' });
     const sight = sightOn(id, stand, front);
     layout.sights.push(sight);
     const before = marks(layout);
@@ -1439,6 +1440,13 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     for (const [x, z] of lamps) addProp(layout, 'lamp', x, z, x < 0 ? Math.PI / 2 : -Math.PI / 2, 1);
     for (const [x, z] of spots) layout.openSpots.push({ x, z, district: block.district });
     settle(layout, sight.frame, before);
+  }
+  const dome = layout.sights.find((s) => s.ground === bowl);
+  if (dome && bowl) {
+    // Towards the water both the dome and the tower beside it stand free: a forecourt along the whole block, no houses.
+    const tower = layout.sights.find((s) => s.id === 'tower');
+    const foot = tower ? localZ(bowl.frame, tower.frame.x, tower.frame.z) + SIGHTS.tower.deep / 2 : bowl.maxZ;
+    taken.push(planRect(bowl.frame, mkRect(bowl.minX, bowl.maxZ, bowl.maxX + 60, bowl.maxZ + 60)), planRect(bowl.frame, mkRect(bowl.minX - 90, foot, bowl.minX, bowl.maxZ + 60)));
   }
   for (const s of [...SPECIALS, ...SITES]) {
     if (!inBlock(block, s)) continue;
@@ -1873,8 +1881,8 @@ function buildPark(layout: CityLayout, block: Block, rng: Rng): void {
       if ((spot.x - x) ** 2 + (spot.z - z) ** 2 < 3 * 3) continue;
       placed.push({ x, z });
       const grown = [rng.chance(0.8) ? 'tree' : 'bush', rng.range(0, 6.28), rng.range(0.85, 1.35)] as const;
-      // (Clear of the castle's walls, crowns and all.)
-      if (!castle || !inPlanRect(IDENTITY, castle, x, z, 4)) addProp(layout, grown[0], x, z, grown[1], grown[2]);
+      // (Clear of the castle's walls, crowns and all, and of the lawn before its gate.)
+      if (!castle || (!inPlanRect(IDENTITY, castle, x, z, 4) && (z < cz || z > castle.maxZ + 26 || Math.abs(x - cx) > SIGHTS.castle.open))) addProp(layout, grown[0], x, z, grown[1], grown[2]);
     }
     layout.openSpots.push({ ...spot, district: 'park' });
   }

@@ -40,28 +40,32 @@ export interface Sight {
 
 type Spot = readonly [x: number, z: number];
 
-/** What the map calls each, the ground it needs along its street and away from it (m), whether it has the block to itself, whether it stands in the sharpest corner of its block, and what the city puts on it and before it: open spots, trees, lamps, raised beds (from x0 to x1, `deep` out from z). */
-export const SIGHTS: Readonly<Record<SightId, { name: string; wide: number; deep: number; alone: boolean; corner?: true; spots: readonly Spot[]; trees: readonly Spot[]; lamps: readonly Spot[]; beds: ReadonlyArray<{ x0: number; x1: number; z: number; deep: number }> }>> = {
-  tower: { name: 'Halcyon Tower', wide: 44, deep: 44, alone: false, spots: [], trees: [], lamps: [], beds: [] },
+/** What the map calls each, the ground it needs along its street and away from it (m), whether it has the block to itself, whether it stands in the sharpest corner of its block, how far to either side of its front's middle no tree stands before it, and what the city puts on it and before it: open spots, trees, lamps, raised beds (from x0 to x1, `deep` out from z). */
+export const SIGHTS: Readonly<Record<SightId, { name: string; wide: number; deep: number; alone: boolean; corner?: true; open: number; spots: readonly Spot[]; trees: readonly Spot[]; lamps: readonly Spot[]; beds: ReadonlyArray<{ x0: number; x1: number; z: number; deep: number }> }>> = {
+  tower: { name: 'Halcyon Tower', wide: 44, deep: 44, alone: false, open: 6, spots: [], trees: [], lamps: [], beds: [] },
   hall: {
     name: 'City Hall',
     wide: 66,
     deep: 93,
     alone: true,
+    open: 0,
     spots: [[-23.5, 31], [0, 15]],
     // Three on each side of the square; the others on the paving that widens before it where the avenue runs aslant, a way open between them.
     trees: [[-31.3, 37.5], [-31.3, 24], [30.6, 41], [30.6, 31], [30.6, 21], [-10, 51.7], [-1, 51.7], [-8.5, 58.7], [-30, 51.7], [-30, 58.7], [-30, 67.2]],
     lamps: [[-30.8, 30.7], [-30.8, 18], [30.4, 36], [30.4, 26], [-15.5, 54.8], [-24.5, 63]],
     beds: [{ x0: -13, x1: 5, z: 50.5, deep: 2.4 }, { x0: -13, x1: -4.5, z: 57.5, deep: 2.4 }, { x0: -33, x1: -27, z: 50.5, deep: 2.4 }, { x0: -33, x1: -27, z: 57.5, deep: 2.4 }, { x0: -33, x1: -27, z: 66, deep: 2.4 }],
   },
-  // On the ground the generator gives the bowl.
-  dome: { name: 'Azura Dome', wide: 107.4, deep: 74, alone: false, spots: [], trees: [], lamps: [], beds: [] },
-  flatiron: { name: 'Heron Corner', wide: 27.6, deep: 36, alone: false, corner: true, spots: [], trees: [], lamps: [], beds: [] },
-  market: { name: 'Market Hall', wide: 34, deep: 68, alone: true, spots: [], trees: [[-24, -28], [-24, -17], [-24, -6], [-24, 5], [-24, 16], [-24, 27]], lamps: [[-20.5, -11.5], [-20.5, 10.5]], beds: [] },
-  castle: { name: 'Wrenfield Castle', wide: 45, deep: 31, alone: true, spots: [], trees: [], lamps: [], beds: [] },
+  // On the ground the generator gives the bowl; its trees and beds on the forecourt towards the water, none before its porch, the tower or the bus stop.
+  dome: { name: 'Halcyon Dome', wide: 107.4, deep: 74, alone: false, open: 17, spots: [[0, 45]],
+    trees: [-48, -38, -28, -18, 18, 28, 38, 48].flatMap((x): Spot[] => [[x, 40], [x + (x < 0 ? 5 : -5), 46.5]]).filter(([x]) => Math.abs(x) >= 18),
+    lamps: [[-43, 44.5], [-23, 44.5], [23, 44.5], [43, 44.5], [-68, 44], [-100, 40]],
+    beds: [{ x0: -47, x1: -18, z: 41.6, deep: 1.7 }, { x0: 18, x1: 47, z: 41.6, deep: 1.7 }] },
+  flatiron: { name: 'Heron Corner', wide: 32, deep: 60, alone: false, corner: true, open: 0, spots: [], trees: [[-13, -26], [13, -26]], lamps: [[0, -25]], beds: [{ x0: -9, x1: -1.5, z: -14, deep: 2.2 }, { x0: 1.5, x1: 9, z: -14, deep: 2.2 }] },
+  market: { name: 'Market Hall', wide: 34, deep: 68, alone: true, open: 9, spots: [], trees: [[-24, -28], [-24, -17], [-24, -6], [-24, 5], [-24, 16], [-24, 27]], lamps: [[-20.5, -11.5], [-20.5, 10.5]], beds: [] },
+  castle: { name: 'Wrenfield Castle', wide: 45, deep: 31, alone: true, open: 15, spots: [], trees: [], lamps: [], beds: [] },
 };
 
-/** (The flatiron's ground reaches past its painted wall, so that nothing stands before it.) From where the two walls of the flatiron would meet to the middle of its ground. */
+/** (The flatiron's ground reaches 20 m past its painted wall, so that one sees it from both streets.) From where the two walls of the flatiron would meet to the middle of its ground. */
 export const FLATIRON_IN = 22.3;
 
 const TURN: Readonly<Record<Side, number>> = { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 };

@@ -89,8 +89,8 @@ def tower(near=True):
     zs = [0, 4, 9, 15, 22, 30, 40, 52, 66, 84, 104, 126, 150, 176, POD - 6] if near else [0, 9, 22, 42, 75, 120, POD - 6]
     rs = [ring(z) for z in zs]; m.sweep([r[0] for r in rs], rs[0][1], [dict(glass=(.5, .58, .62), light=(1., 1., 1.)).get(l, WARM) for l in rs[0][1]])
     # The pod: a corbelled cone, a white ring like a tyre, a leaning band of glass, a second one, an open terrace, a smaller drum, a shallow roof.
-    s = 96 if near else 14; p = POD; G = (.42, .52, .58); m.pane = (1.35, 3.3, 0, False); arc = [(12.0 + 2.9 * math.sin(q), p + 1.6 - 3.1 * math.cos(q)) for q in [PI * (.02 + .74 * k / (9 if near else 2)) for k in range((10 if near else 3))]]
-    m.turn([(4.4, p - 13), (6.6, p - 9), (9.2, p - 3.2), (11.7, p - 1.6)] + [(r - .3, z, 'concrete', PALE) for r, z in arc] + [(13.75, arc[-1][1], 'plain', WHITE), (13.75, arc[-1][1] + .3), (13.3, arc[-1][1] + .3, 'glass', G), (15.9, p + 8.2, 'plain', WHITE), (16.5, p + 8.2), (16.5, p + 9.1), (15.7, p + 9.1, 'glass', G), (15.7, p + 12.4, 'plain', WHITE), (16.4, p + 12.4), (16.4, p + 13.1), (12.4, p + 13.1, 'glass', G), (12.4, p + 16.4, 'plain', WHITE), (13.1, p + 16.4), (13.1, p + 17), (5.2, p + 20.6, 'concrete', WARM), (4.4, p + 20.6)], s)
+    s = 96 if near else 13; p = POD; G = (.42, .52, .58); m.pane = (1.35, 3.3, 0, False); arc = [(12.0 + 2.9 * math.sin(q), p + 1.6 - 3.1 * math.cos(q)) for q in [PI * (.02 + .74 * k / (9 if near else 2)) for k in range((10 if near else 3))]]
+    m.turn([(4.4, p - 13), (6.6, p - 9), (9.2, p - 3.2), (11.7, p - 1.6)] + [(r - .3, z, 'concrete', PALE) for r, z in arc] + [(13.75, arc[-1][1], 'plain', WHITE), (13.75, arc[-1][1] + .3), (13.3, arc[-1][1] + .3, 'glass', G), (15.9, p + 8.2, 'plain', WHITE), (16.5, p + 8.2), (16.5, p + 8.5, 'light', (1., 1., 1.)), (16.5, p + 8.75, 'plain', WHITE), (16.5, p + 9.1), (15.7, p + 9.1, 'glass', G), (15.7, p + 12.4, 'plain', WHITE), (16.4, p + 12.4), (16.4, p + 13.1), (12.4, p + 13.1, 'glass', G), (12.4, p + 16.4, 'plain', WHITE), (13.1, p + 16.4), (13.1, p + 17), (5.2, p + 20.6, 'concrete', WARM), (4.4, p + 20.6)], s)
     if near:
         for k in range(24):  # corbels under the pod
             a = 2 * PI * (k + .5) / 24; c, d = math.cos(a), math.sin(a); g = lambda r, o, z: (c * r - d * o, d * r + c * o, z); P = [(6.3, p - 9.4), (11.6, p - 2.3), (11.9, p - 1.4), (6.3, p - 6)]
@@ -300,13 +300,14 @@ def roof(m, x0, x1, y0, y1, z, h, axis='x', over=.4, layer='slate', tint=(.36, .
         for a, sg in ((a0, 1), (a1, -1)): t = [T(a, b0, z), T(a, mid, z + h), T(a, b1, z)]; t = t if (sg > 0) == (axis == 'x') else t[::-1]; m.face(t, *walls)
 
 FONT = {'A': [(0, 0, 2, 6), (2, 6, 4, 0), (.8, 2, 3.2, 2)], 'Z': [(0, 6, 4, 6), (4, 6, 0, 0), (0, 0, 4, 0)], 'U': [(0, 6, 0, 1), (0, 1, 1, 0), (1, 0, 3, 0), (3, 0, 4, 1), (4, 1, 4, 6)], 'R': [(0, 0, 0, 6), (0, 6, 3, 6), (3, 6, 4, 5), (4, 5, 4, 4), (4, 4, 3, 3), (3, 3, 0, 3), (2, 3, 4, 0)],
-        'M': [(0, 0, 0, 6), (0, 6, 2, 2.6), (2, 2.6, 4, 6), (4, 6, 4, 0)], 'K': [(0, 0, 0, 6), (4, 6, 0, 2.4), (1.4, 3.6, 4, 0)], 'E': [(4, 0, 0, 0), (0, 0, 0, 6), (0, 6, 4, 6), (0, 3, 3.2, 3)], 'T': [(0, 6, 4, 6), (2, 6, 2, 0)], 'H': [(0, 0, 0, 6), (4, 0, 4, 6), (0, 3, 4, 3)], 'L': [(0, 6, 0, 0), (0, 0, 4, 0)]}
-def letters(m, P, text, mid, z, high, out, tint):
+        'M': [(0, 0, 0, 6), (0, 6, 2, 2.6), (2, 2.6, 4, 6), (4, 6, 4, 0)], 'K': [(0, 0, 0, 6), (4, 6, 0, 2.4), (1.4, 3.6, 4, 0)], 'E': [(4, 0, 0, 0), (0, 0, 0, 6), (0, 6, 4, 6), (0, 3, 3.2, 3)], 'T': [(0, 6, 4, 6), (2, 6, 2, 0)], 'H': [(0, 0, 0, 6), (4, 0, 4, 6), (0, 3, 4, 3)], 'L': [(0, 6, 0, 0), (0, 0, 4, 0)], 'C': [(4, 5, 3, 6), (3, 6, 1, 6), (1, 6, 0, 5), (0, 5, 0, 1), (0, 1, 1, 0), (1, 0, 3, 0), (3, 0, 4, 1)], 'Y': [(0, 6, 2, 3), (4, 6, 2, 3), (2, 3, 2, 0)], 'N': [(0, 0, 0, 6), (0, 6, 4, 0), (4, 0, 4, 6)],
+        'O': [(1, 0, 3, 0), (3, 0, 4, 1), (4, 1, 4, 5), (4, 5, 3, 6), (3, 6, 1, 6), (1, 6, 0, 5), (0, 5, 0, 1), (0, 1, 1, 0)], 'D': [(0, 0, 0, 6), (0, 6, 2.6, 6), (2.6, 6, 4, 4.6), (4, 4.6, 4, 1.4), (4, 1.4, 2.6, 0), (2.6, 0, 0, 0)]}
+def letters(m, P, text, mid, z, high, out, tint, layer='plain'):
     """Sign writing in strokes, `high` tall about u = mid on the wall P."""
     k = high / 6; adv = 5.7 * k; u = mid - (len(text) * adv - 1.7 * k) / 2; w = .42 * k * 1.15
     for ch in text:
         for x0, y0, x1, y1 in FONT.get(ch, []):
-            L = math.hypot(x1 - x0, y1 - y0); dx, dy = (x1 - x0) / L, (y1 - y0) / L; a, b = (u + x0 * k - dx * w, z + y0 * k - dy * w), (u + x1 * k + dx * w, z + y1 * k + dy * w); m.face([P(a[0] + dy * w, a[1] - dx * w, out), P(b[0] + dy * w, b[1] - dx * w, out), P(b[0] - dy * w, b[1] + dx * w, out), P(a[0] - dy * w, a[1] + dx * w, out)], 'plain', tint)
+            L = math.hypot(x1 - x0, y1 - y0); dx, dy = (x1 - x0) / L, (y1 - y0) / L; a, b = (u + x0 * k - dx * w, z + y0 * k - dy * w), (u + x1 * k + dx * w, z + y1 * k + dy * w); m.face([P(a[0] + dy * w, a[1] - dx * w, out), P(b[0] + dy * w, b[1] - dx * w, out), P(b[0] - dy * w, b[1] + dx * w, out), P(a[0] - dy * w, a[1] + dx * w, out)], layer, tint)
         u += adv
 
 # --- The domed stadium --------------------------------------------------------------------------------------------------------------
@@ -354,6 +355,7 @@ def dome(near=True):
             a, b = arc(xe, k), arc(xe, lo - .02); sheet(m, [a, b] if sg > 0 else [b, a], 'plain', (.45, .46, .47))
     if near:  # the way in, on the street: a slab on fins, and lamps on masts at the shoulders of the roof
         m.box(-13, 13, -36.2, -28.5, 5.0, 5.5, 'plain', WHITE, True)
+        letters(m, on((-13, -36.0), (13, -36.0)), 'HALCYON DOME', 13, 5.75, 1.75, 0, (.95, .95, .95), 'light'); [m.box(x - .05, x + .05, -35.95, -35.85, 5.5, 7.5, 'metal', DARK) for x in (-9.5, -5.7, -1.9, 1.9, 5.7, 9.5)]
         for x in (-12.4, -6.2, 0, 6.2, 12.4): m.box(x - .2, x + .2, -35.6, -33.9, 0, 5.0, 'concrete', PALE)
         for i in range(12): x = -11 + 2 * i; m.box(x - .06, x + .06, -31.3, -30.6, 0, 4.6, 'metal', DARK)
     m.box(-DOME_A - .6, DOME_A + .6, -36.5, 32.4, -.3, .02, 'paving', PALE)
@@ -498,7 +500,7 @@ def market(near=True):
 # --- The castle ---------------------------------------------------------------------------------------------------------------------
 def castle(near=True):
     """A rich man's castle on the ridge: rubble walls and red tiles, a round tower with a pointed roof, a taller one with battlements, a gatehouse one drives under, a glass house at its end."""
-    m = Mesh(); S, D, TILES = STONE, (.70, .65, .55), (.235, .155, .13); LA = 'stone'
+    m = Mesh(); S, D, TILES = STONE, (.70, .65, .55), (.115, .092, .086); LA = 'stone'
     def house(x0, x1, y0, y1, h, floors, wins, skip=()):
         c = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]; fh = h / floors; z = 0
         for s in range(4):
@@ -580,17 +582,13 @@ def glow(kind, x, y, z, layer):
     if layer in ('glass', 'water', 'beacon', 'light'): return 0
     if kind == 'tower':
         if z < POD - 6:
-            c = min(abs((math.atan2(y, x) - q + PI) % (2 * PI) - PI) for q in (-PI / 2, PI / 6, 5 * PI / 6)); return (.16 + .84 * math.exp(-((r * math.sin(min(c, PI / 2)) / 3.0) ** 2))) * smooth((z - 8) / 14)
-        if z < POD + 5: return .75 * (1 - .6 * smooth((z - POD + 6) / 11)) + .1
-        return .5 if POD + 19 < z < POD + 26 else .28 if z < 262 else .4 if z > 271 else .1
+            c = min(abs((math.atan2(y, x) - q + PI) % (2 * PI) - PI) for q in (-PI / 2, PI / 6, 5 * PI / 6)); return .8 * math.exp(-((r * math.sin(min(c, PI / 2)) / 1.7) ** 2)) * smooth((z - 8) / 14)
+        return 0
+    # The others: which walls the lamps light; how that falls off up and down from the lamps is the shader's (sightView.ts LAMPS), so that no triangle shows.
+    if layer in ('paving', 'copper', 'slate', 'metal'): return 0
     if kind == 'hall':
         q = math.hypot(x, y - HALL_Y)
-        if y < -17: return .5 if z > .8 else 0
-        if q < 15 and z < 19: return .7 if z < 15 else .15
-        return .75 * math.exp(-(z - POD_H) / 16) if q > 24 and z > POD_H - .1 else 0
-    if layer in ('paint',): return .8 * math.exp(-max(0, z - 3) / 16)
-    if kind == 'dome': return .85 * math.exp(-(z - 18.4) / 9) if z > 18.4 and math.hypot(x / 48, y / 31.5) < 1 and layer == 'plain' else .5 * math.exp(-abs(z - 6.4) / 3) if z < 14 and z > 4.7 else 0
-    if kind == 'market': return .6 * math.exp(-max(0, z - 4) / 5) if abs(y) > 31.9 and z > .5 else .35 * math.exp(-abs(z - 3.6) / 1.2)
-    if kind == 'castle': return .75 * math.exp(-max(0, z - .5) / 7) if z > .1 and layer in ('stone', 'plain') else 0
-    if kind == 'flatiron': return .5 * math.exp(-abs(z - 4.9) / 1.6) if layer != 'paving' else 0
-    return 0
+        return .45 if y < -17 else .8 if q < 15 and z < 19 else .75 if q > 24 and z > POD_H - .1 else .25
+    if kind == 'dome': return .8 if z > 18.3 and layer == 'plain' else .7 if layer == 'concrete' and math.hypot(x / 48, y / 31.5) < 1.06 else 0
+    if kind == 'market': return .75 if abs(y) > 31.9 else .4
+    return .7

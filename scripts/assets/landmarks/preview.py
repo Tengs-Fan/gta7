@@ -18,7 +18,7 @@ for l in models.LAYERS:
         im = nt.nodes.new('ShaderNodeTexImage'); im.image = bpy.data.images.load(f'{PH}/{scan}/diff_1k.jpg'); px = np.empty(len(im.image.pixels), np.float32); im.image.pixels.foreach_get(px); mean = float((px.reshape(-1, 4)[:, :3] ** 2.2).mean()); g = nt.nodes.new('ShaderNodeRGBToBW'); nt.links.new(im.outputs[0], g.inputs[0])
         k = nt.nodes.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = gain / mean; nt.links.new(g.outputs[0], k.inputs[0]); nt.links.new(k.outputs[0], mix.inputs[7])
         nm = nt.nodes.new('ShaderNodeTexImage'); nm.image = bpy.data.images.load(f'{PH}/{scan}/nor_gl_1k.jpg'); nm.image.colorspace_settings.name = 'Non-Color'; nn = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(nm.outputs[0], nn.inputs['Color']); nt.links.new(nn.outputs[0], bs.inputs['Normal'])
-    if l == 'brick': [nt.links.remove(k) for k in (*mix.inputs[6].links, *mix.inputs[7].links)]; nt.links.new(im.outputs[0], mix.inputs[6]); mix.inputs[7].default_value = (1.5, 1.45, 1.4, 1)  # the scan's own colour, as the street's houses have it
+    if l == 'brick': [nt.links.remove(k) for k in (*mix.inputs[6].links, *mix.inputs[7].links)]; nt.links.new(im.outputs[0], mix.inputs[6]); mix.inputs[7].default_value = (1.55, 1.5, 1.45, 1)  # the scan's own colour, as the street's houses have it
     out = mix.outputs[2]
     if l in ('concrete', 'glass'):
         # What the game's shader will do as well. Concrete: a joint every casting (6 m), boards, rain's streaks. Glass: a blind or a lit room here and there.
