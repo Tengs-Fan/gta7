@@ -46,9 +46,9 @@ test.describe('chapter 2: Vera Salgado', () => {
         g.godMode(true);
         g.markDone(...done);
       }, [...CHAPTER1, ...CHAPTER2.slice(0, n).map((m) => m.id)]);
-      // Only this mission is offered by Vera, and nothing by Lou or Dex.
+      // Vera offers this mission alone, Dex nothing, and Lou only her night job over the harbour, which waits beside the story.
       const offers = await page.evaluate(() => (window as Api).__gta7.sim.missions.offers().map((d: Api) => d.id));
-      expect(offers).toEqual([mission.id]);
+      expect(offers.filter((id: string) => id !== 'angels_share')).toEqual([mission.id]);
       await walkInAndStart(page, mission.id);
       await expect(page.locator('.big')).toContainText(mission.title.toUpperCase(), { timeout: 3000 });
       await expect(page.locator('.big')).toContainText('Vera Salgado');

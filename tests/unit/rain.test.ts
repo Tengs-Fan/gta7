@@ -202,7 +202,7 @@ describe('rain streaks', () => {
     const { r } = setup('high');
     const seen: string[] = [];
     const compile = vi.spyOn(r.renderer, 'compile').mockImplementation((scene: THREE.Object3D) => {
-      scene.traverseVisible((o) => {
+      scene.traverse((o) => {
         if (o.name) seen.push(o.name);
       });
       return new Set() as never;

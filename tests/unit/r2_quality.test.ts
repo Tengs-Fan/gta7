@@ -102,13 +102,13 @@ vi.mock('three', async (importOriginal) => {
     }
     /** Compiles of the shadow stand-ins (Effects.shadowProbes: their own scene, the main scene's lights). */
     shadowCompiles = 0;
-    compile(_scene?: unknown, _camera?: unknown, targetScene?: unknown): void {
-      // (Revised, mission 3 effects: the warm-up also compiles the shadow stand-ins in a scene of their own, with the
-      // scene's lights; that compile is counted apart, so each warm-up is still one compile of the scene.)
-      if (targetScene) {
-        this.shadowCompiles++;
-        return;
-      }
+    compile(list: THREE.Object3D, _camera: THREE.Camera, scene: THREE.Scene): void {
+      // The warm-up hands its list over in parts: what stands in the scene, the shadows' stand-ins (without the scene's
+      // fog) and the rarer variants. The rain is in it once, so a warm-up is counted by it.
+      const names: string[] = [];
+      list.traverse((o) => names.push(o.name));
+      if (!scene.fog) this.shadowCompiles++;
+      if (!names.includes('rain')) return;
       this.compiles++;
       this.compileTargets.push(this.target);
     }
