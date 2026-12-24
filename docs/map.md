@@ -527,6 +527,7 @@ None of them is a zone or a place with a name that is spoken; the map alone name
 - The foreshore's boulders are decoration: a swimmer or a boat passes through them, and through the wreck on Smuggler's Key.
 - The farm stand is decoration too: people and cars pass through it.
 - The police helicopter does not steer round the turbines and flies through their blades.
+- Nor does it steer round the Halcyon Tower: when its way leads over it, it stops and climbs over the mast, as over any skyscraper, which takes it far up from the chase.
 - AzuraLink's beam is drawn only, and its pylons stop only boats and swimmers.
 - The Magnolia Causeway and the Southgate Bridge close the middle of Lomas Sound, and Pelican Harbor with it, to boats: decks and headlands stop them.
 - Pedestrians can spawn on the promenade's two crossings at the links' mouths, which keep their places among the walking edges.
