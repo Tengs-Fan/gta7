@@ -283,9 +283,9 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       paintNames(s, { cx, cz, k, w, h }, turf ? [...places, ...gangs] : places, runs, marks);
     }
     // Laid on whole pixels of the screen, or a pan would blur it.
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(sheet, Math.round((bw - sheet.width) / 2 + ((sheetX - cx) * k * bw) / vw), Math.round((bh - sheet.height) / 2 + ((sheetZ - cz) * k * bh) / vh));
-    ctx.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
+    const onPixel = (v: number, scale: number) => Math.round(v * scale) / scale;
+    const [sw, sh] = [(sheet.width * vw) / bw, (sheet.height * vh) / bh];
+    ctx.drawImage(sheet, onPixel((vw - sw) / 2 + (sheetX - cx) * k, bw / vw), onPixel((vh - sh) / 2 + (sheetZ - cz) * k, bh / vh), sw, sh);
     ctx.save();
     ctx.translate(vw / 2, vh / 2);
     ctx.scale(k / MAP_SCALE, k / MAP_SCALE);
