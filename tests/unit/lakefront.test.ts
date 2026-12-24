@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { shoreLawn } from '../../src/render/city/shoreLand';
 import { countyDepthAt, countyShore } from '../../src/render/sea';
 import { jettyMoorings } from '../../src/sim/boats';
-import { VEHICLE_SPECS } from '../../src/sim/vehicleSpecs';
+import { VEHICLE_SPECS } from '../../src/sim/specs';
 import { CURB_H, SEABED_Y } from '../../src/world/constants';
 import { worldX, worldZ } from '../../src/world/frame';
 import { rectContains } from '../../src/world/layout';
@@ -16,7 +16,6 @@ import { StaticWorld } from '../../src/world/staticWorld';
 const W = new StaticWorld(undefined, lakePlan());
 const L = W.layout;
 const isles = L.country.isles!;
-const islands = L.plan.islands!;
 
 describe('the islands off the harbour', () => {
   it('lie in the world, clear of its edge and of the city', () => {
