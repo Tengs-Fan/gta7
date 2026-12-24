@@ -50,10 +50,13 @@ export function shopDoors(world: StaticWorld): ShopDoor[] {
   const add = (b: Building, side: Side, s: number, lobby: boolean) => {
     const w = wallOf(b, side);
     const f = b.frame;
+    // (Not one that would lead into a room behind another wall of the house: a corner shop's.)
+    const inside = toWorld(f, w.x + w.ux * s - w.nx, w.z + w.uz * s - w.nz);
+    if (world.places.containing(inside.x, inside.z, 0.5)) return;
     out.push({ ...toWorld(f, w.x + w.ux * s, w.z + w.uz * s), nx: f.cos * w.nx + f.sin * w.nz, nz: f.cos * w.nz - f.sin * w.nx, lobby, building: b.id });
   };
   const byId = new Map(layout.buildings.map((b) => [b.id, b]));
-  for (const front of storefrontPlan(layout)) {
+  for (const front of storefrontPlan(layout, world.places)) {
     const b = byId.get(front.building)!;
     // (A shop one can walk into has a door of its own, world/shops.ts.)
     if (b.special || world.places.behind(frontKey(b.id, front.side, front.index))) continue;

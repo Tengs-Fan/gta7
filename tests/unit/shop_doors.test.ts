@@ -33,6 +33,8 @@ describe.each([['grid', () => GRID_PLAN], ['bend', () => streetPlan()]] as const
       if (!b.tiers[0] || b.special) continue;
       const put = (side: Side, s: number, lobby: boolean) => {
         const w = wallOf(b, side);
+        const inside = toWorld(b.frame, w.x + w.ux * s - w.nx, w.z + w.uz * s - w.nz);
+        if (W.places.containing(inside.x, inside.z, 0.5)) return;
         drawn.push({ building: b.id, ...toWorld(b.frame, w.x + w.ux * s, w.z + w.uz * s), lobby });
       };
       if (b.ground === 'shops') {

@@ -257,7 +257,7 @@ export function buildBuildings(view: CityView): void {
   const lights: NightLights = { relief, halos: [], pools: [] };
   view.storefronts.clear();
   view.planters.length = 0;
-  for (const f of storefrontPlan(layout)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
+  for (const f of storefrontPlan(layout, view.world.places)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
 
   // The low tier's painted facades have no blank wall.
   const party = kit ? partyWalls(layout) : new Map<number, ReadonlySet<Side>>();
@@ -800,6 +800,11 @@ function entranceSide(b: Building, block: Block, walls: TierWall[]): Side {
   return walls.reduce((best, wl) => (wl.gap < best.gap - 0.01 || (Math.abs(wl.gap - best.gap) <= 0.01 && len(wl) > len(best)) ? wl : best)).side;
 }
 
+/** Whether a room behind another wall of the building lies where a front's door would be set back (a corner shop's side wall). */
+function besideRoom(view: CityView, b: Building, side: Side, ax: number, az: number, bx: number, bz: number): boolean {
+  return view.world.places.rooms.some(({ spec, rect: r }) => spec.building === b.id && spec.side !== side && r.minX < Math.max(ax, bx) + 1 && r.maxX > Math.min(ax, bx) - 1 && r.minZ < Math.max(az, bz) + 1 && r.maxZ > Math.min(az, bz) - 1);
+}
+
 /** The facade batch and grid a street wall's band is drawn in where its ground floor is plain wall (houses, loading bays). */
 interface BandWall { gb: GeoBuilder; uv: Extract<UvMode, { kind: 'facade' }>; u: number }
 
@@ -877,7 +882,7 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
         if (plan && plan.awning !== 'none') view.overhangs.addOnWall(ax, az, ux, uz, 0.2, seg - 0.2, awningDepth(wl.gap), y1 - 2.1, b.frame);
         if (shops && plan) {
           const place = view.world.places.behind(frontKey(b.id, wl.side, i));
-          const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, plan, door && split.mirror, place);
+          const kitDoor = shops.shop({ ax, az, bx, bz, y0, y1, gap: wl.gap, seed: h }, plan, door && split.mirror, place, besideRoom(view, b, wl.side, ax, az, bx, bz));
           frontLight(lights, 'shop', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, packHours(place ? ALWAYS_OPEN : shopHours(plan.shop, plan.seed)), kitDoor);
           continue;
         }
