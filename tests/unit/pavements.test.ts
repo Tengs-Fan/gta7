@@ -150,7 +150,8 @@ describe('the pavements', () => {
       }
     }
     console.log(`[pavements] at the docks: ${dockers} dockers' seconds, ${others} of others`);
-    expect(dockers).toBeGreaterThan(200);
+    // (Two of them at any time; each box has its doors, and so a place to work, at one end only.)
+    expect(dockers).toBeGreaterThan(120);
     expect(others).toBeLessThan(dockers * 0.15);
   });
 

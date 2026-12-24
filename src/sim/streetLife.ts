@@ -17,6 +17,7 @@ import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
 import { randomAppearance, workwear } from './appearance';
 import { makeBrain, type PedBrain } from './brains';
+import { containerDoors } from '../world/containers';
 import { shopDoors, type ShopDoor } from '../world/shopDoors';
 import type { Character, CharacterAct, Vehicle } from './entities';
 import { SKELETON } from './pose';
@@ -594,17 +595,13 @@ export class StreetLife {
       }
     }
     for (const p of world.layout.props) {
-      // (The lowest of a stack; its doors are at its ends.)
+      // (The lowest of a stack, where its doors are.)
       if (p.kind !== 'container' || !p.w || !p.d || p.y > 1) continue;
-      const [sin, cos] = [Math.sin(p.rot), Math.cos(p.rot)];
-      const [ux, uz] = p.w > p.d ? [cos, -sin] : [sin, cos];
-      for (const end of [-1, 1]) {
-        const out = end * (Math.max(p.w, p.d) / 2 + WORK_OUT);
-        const [x, z] = [p.x + ux * out, p.z + uz * out];
-        // (Between two end to end there is room for one.)
-        if (this.posts.some((o) => o.kind === 'work' && Math.hypot(o.x - x, o.z - z) < 1.6)) continue;
-        add('work', x, z, Math.atan2(-end * ux, -end * uz));
-      }
+      const door = containerDoors(p);
+      const [x, z] = [door.x + door.nx * WORK_OUT, door.z + door.nz * WORK_OUT];
+      // (Between two that stand door to door there is room for one.)
+      if (this.posts.some((o) => o.kind === 'work' && Math.hypot(o.x - x, o.z - z) < 1.6)) continue;
+      add('work', x, z, Math.atan2(-door.nx, -door.nz));
     }
   }
 
