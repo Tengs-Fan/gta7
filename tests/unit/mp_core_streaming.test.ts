@@ -360,10 +360,12 @@ describe('single player is unchanged by the multiplayer core (VAL-MPSIM-010)', (
     // benches, stood together and looked in shop windows (sp_trace.test.ts says what moved and when), and once crashes
     // broke a car's tyres loose, the player's car slipped in fast corners and seed 30 took seed 29's place (with the
     // two car changes switched off and seed 29 back, it is still the recording before: 5ce789b5...), and once the player
-    // took a step or two to start, stop and turn, and people hit were staggered.
+    // took a step or two to start, stop and turn, and people hit were staggered, and once the pavements had their crowd by the
+    // kind of street, the hour and the rain, with dockers at their containers and people going in and out of the shops'
+    // doors, and walkers kept to their line of the pavement.
     const now = `${JSON.stringify(recordSpTrace({ streetCrime: true }))}\n`;
     const hash = createHash('sha256').update(now).digest('hex');
     console.log(`[mpsim-010] streetCrime trace sha256 ${hash}`);
-    expect(hash).toBe('2cde8897ef051e5e4ca1f38816c355fbd2eb6ee0d0292aa068dea0bd85c3c8a9');
+    expect(hash).toBe('e12c67f2606f5a16dc74e658556d32ebd3c72d2c373511c6712ac61ae63da41b');
   }, 120_000);
 });
