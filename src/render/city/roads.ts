@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CROSSWALK_W, CURB_H, LANE_W, SIDEWALK_W } from '../../world/constants';
 import { hashInts, type CityLayout } from '../../world/layout';
 import type { RoadNetwork } from '../../world/roads';
+import { streetcarLine, trackNear } from '../../world/streetcar';
 import type { Street } from '../../world/streets';
 import { GeoBuilder, type RGB } from '../geo';
 import { manhole } from '../cityArchitecture';
@@ -318,6 +319,7 @@ export function buildRoads(view: CityView): void {
   const yellow = new Flats(1);
   const yM = 0.02;
   const arms = streetArms(layout);
+  const rails = streetcarLine(roads);
   // A junction carries how far a point lies from the middle of the two streets that cross there, and half their widths,
   // the second negated (the shader's mark of a junction).
   for (const n of roads.gridNodes) {
@@ -354,6 +356,8 @@ export function buildRoads(view: CityView): void {
     const a1 = to - CROSSWALK_W;
     for (const d of drainsOf(st)) stormDrain(ironwork, d);
     for (const m of manholesOf(st)) {
+      // (The streetcar's bed has none.)
+      if (rails?.some((t) => trackNear(t, m.x, m.z).d < 1.9)) continue;
       manhole(ironwork, m.x, m.z);
       surfaces.manholes.push(m);
     }

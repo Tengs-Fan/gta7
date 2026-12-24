@@ -10,7 +10,7 @@ import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } f
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
 import { inPlanRect, rectCentre, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
-import { cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
+import { addProp, cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
 import { cemeteryWall, type WallPiece } from './cemeteryWall';
@@ -21,6 +21,7 @@ import type { StreetPlan } from './streets';
 import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
 import { dumpsters } from './backs';
+import { SHELTER, streetcarStreet, WIRE_POLE_H, type StreetcarWires } from './streetcarStreet';
 import { wedgeSolids } from './wedges';
 
 /**
@@ -73,6 +74,8 @@ export class StaticWorld {
   readonly parkLamps: readonly ParkLamp[];
   /** The wall round the cemetery and its gate's piers, solid after the lanterns. */
   readonly cemeteryWall: readonly WallPiece[];
+  /** What holds the streetcar's wires up, on a plan with a line. */
+  readonly streetcar: StreetcarWires | null;
   private readonly surfaces: SurfaceGrid;
   readonly scratchHit = makeRayHit();
   /** The ground Las Lomas County's rises stand on (countryFloor), for riseRay. */
@@ -106,6 +109,12 @@ export class StaticWorld {
     for (const { rect, top } of this.cemeteryWall) this.grid.addPlanBox(frame, rect, CURB_H, top, 'wall');
     const props = this.layout.props;
     for (let i = this.layout.firstDockFence; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
+    // The streetcar's poles and shelters, last of all: where they may stand hangs on everything older.
+    this.streetcar = streetcarStreet(this, (kind, x, z, rot, color) => {
+      const p = addProp(this.layout, kind, x, z, rot, 1);
+      p.color = color;
+      this.propColliders[props.length - 1] = this.addPropCollider(p, props.length - 1);
+    });
   }
 
   private buildColliders(): void {
@@ -235,6 +244,14 @@ export class StaticWorld {
     switch (p.kind) {
       case 'lamp':
         return g.addCircle(p.x, p.z, 0.17, p.y, p.y + 6.5, 'lamp', i, true).id;
+      // (As a lamp post, but as tall as it is.)
+      case 'wirePole':
+        return g.addCircle(p.x, p.z, 0.17, p.y, p.y + WIRE_POLE_H, 'lamp', i, true).id;
+      // Its back pane: the roof hangs on that, open to the road and at both ends.
+      case 'tramShelter': {
+        const along = Math.abs(Math.sin(p.rot)) > Math.SQRT1_2;
+        return this.addPropBox(p, along ? 0.06 : SHELTER.half, along ? SHELTER.half : 0.06, p.y + SHELTER.h, 'bench', i);
+      }
       case 'signal':
         return g.addCircle(p.x, p.z, 0.2, p.y, p.y + 5.5, 'signal', i, true).id;
       case 'tree':

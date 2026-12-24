@@ -6,6 +6,7 @@ import { throughAvenues } from '../sim/driver';
 import { laneAlong, laneHeading, laneRight, type Lane, type RoadNetwork } from './roads';
 import type { StaticWorld } from './staticWorld';
 import { streetcarLine, trackNear } from './streetcar';
+import { ownStops } from './streetcarStreet';
 
 export interface BusStop {
   /** The lamp post's index among the props, its foot, and which way the road is (as Prop.rot). */
@@ -21,6 +22,8 @@ export interface BusStop {
   /** The lane along the kerb, which buses use, and how far down it (m) the sign stands. */
   lane: Lane;
   s: number;
+  /** No bus calls here: a stop the streetcar has to itself, on a pole of its wires (streetcarStreet.ts). */
+  streetcarOnly?: true;
 }
 
 /** The streetcar's stops are no farther apart along its track than about this (m). */
@@ -81,8 +84,10 @@ export function busStops(world: StaticWorld): BusStop[] {
     const along = new Set(track.pieces.flatMap((p) => (p.lane ? [`${p.lane.from},${p.lane.to}`] : [])));
     const on = (lane: Lane) => along.has(`${lane.from},${lane.to}`);
     const posts = lamps.flatMap(({ p, i, h }) => {
+      const near = trackNear(track, p.x, p.z);
+      if (near.d > 9 || out.some((s) => s.prop === i)) return [];
       const at = laneAt(world.roads, p.x, p.z);
-      return at && on(at.lane) && !out.some((s) => s.prop === i) ? [{ p, i, h, at, m: trackNear(track, p.x, p.z).s }] : [];
+      return at && on(at.lane) ? [{ p, i, h, at, m: near.s }] : [];
     });
     const called = out.filter((s) => on(s.lane)).map((s) => trackNear(track, s.x, s.z).s).sort((a, b) => a - b);
     called.forEach((from, k) => {
@@ -96,6 +101,7 @@ export function busStops(world: StaticWorld): BusStop[] {
       }
     });
   }
+  ownStops(world).forEach((s) => out.push({ ...s, side: -1, line: 1 + (hashInts(layout.seed, 0xb05, s.prop) >>> 0) % 5, streetcarOnly: true }));
   return out;
 }
 

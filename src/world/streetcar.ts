@@ -139,7 +139,15 @@ export function trackAt(t: StreetcarTrack, s: number): { x: number; z: number; d
 export function trackNear(t: StreetcarTrack, x: number, z: number): { s: number; d: number } {
   let best = { s: 0, d: Infinity };
   for (let k = 0; k + 1 < t.cum.length; k++) {
-    const [ax, az] = [t.pts[2 * k]!, t.pts[2 * k + 1]!];
+    const ax = t.pts[2 * k]!;
+    const az = t.pts[2 * k + 1]!;
+    // No nearer than the best for as many metres as it is farther here.
+    const skip = t.cum[k]! + Math.hypot(x - ax, z - az) - best.d;
+    if (skip > t.cum[k + 1]!) {
+      while (k + 2 < t.cum.length && t.cum[k + 1]! < skip) k++;
+      if (t.cum[k + 1]! >= skip) k--;
+      continue;
+    }
     const len = t.cum[k + 1]! - t.cum[k]!;
     const [ux, uz] = [(t.pts[2 * k + 2]! - ax) / len, (t.pts[2 * k + 3]! - az) / len];
     const along = Math.min(len, Math.max(0, (x - ax) * ux + (z - az) * uz));
