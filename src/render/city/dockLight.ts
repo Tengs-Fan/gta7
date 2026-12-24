@@ -4,8 +4,9 @@
 
 import * as THREE from 'three';
 import { CURB_H } from '../../world/constants';
+import { isTurned } from '../../world/containers';
 import { inPlanRect, worldBounds } from '../../world/frame';
-import { hashInts, type CityLayout, type Prop } from '../../world/layout';
+import type { CityLayout, Prop } from '../../world/layout';
 import { CONTAINER, dockThings, dockYards, MAST } from './dockPlan';
 
 /** A box's sheet: five faces side by side (its two sides, its two ends, its roof), this many texels each. */
@@ -173,9 +174,6 @@ export function dockLight(layout: CityLayout): DockLight {
   cache.set(layout, out);
   return out;
 }
-
-/** Which end of its place a box has its doors at. */
-export const isTurned = (p: Prop): boolean => (hashInts(Math.round(p.x), Math.round(p.z), Math.round(p.y * 4)) & 1) === 1;
 
 const TINT = `vec3( ${SODIUM.map((v) => v.toFixed(2)).join(', ')} )`;
 /** Before aomap_fragment: `sheet` (light, sky) onto what the lamps and the sky send a surface. */

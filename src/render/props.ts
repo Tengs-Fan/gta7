@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import { SEABED_Y } from '../world/constants';
+import { isTurned } from '../world/containers';
 import { attractionOf } from '../world/attractions';
 import { landmarkTowers } from './city/landmarks';
 import { streetModel } from './city/streetModel';
@@ -40,7 +41,7 @@ import { dressingItems, type DressingItem, type DressingKind } from './dressing'
 import { WIND_GLSL, windAmplitude } from './wind';
 import { SHADOW_LAYER } from './vehicleBatches';
 import { containerGeometry, containerMaterial, containerPaint } from './city/container';
-import { boxMatrix, dockLight, isTurned } from './city/dockLight';
+import { boxMatrix, dockLight } from './city/dockLight';
 import { ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from './setPieceModels';
 import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, headstoneLetters, HEADSTONE_NAMES, HEADSTONE_SHAPES, lettered, pumpkinGeometry } from './attractionModels';
 import { weathered } from './city/masonry';

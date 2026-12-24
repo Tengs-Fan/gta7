@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Character } from '../../src/sim/entities';
-import { MOST, pavementCells, share } from '../../src/sim/pavements';
+import { atWork, MOST, pavementCells, share } from '../../src/sim/pavements';
 import type { Sim } from '../../src/sim/sim';
 import { input, makeSim, teleport, world } from './helpers';
 
@@ -73,17 +73,49 @@ describe('the pavements', () => {
         if (known.has(c)) continue;
         came++;
         expect(sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z), `${c.id} at ${sim.time.toFixed(1)}`).toBe(false);
-        expect(Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z)).toBeGreaterThan(16);
+        expect(Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z)).toBeGreaterThan(c.doorway ? 11 : 16);
       }
       for (const c of known) {
         if (now.has(c) || !c.removed || !c.alive) continue;
         went++;
+        // (In at a door is an honest way to go, before his eyes and near him too.)
+        if (c.doorway) continue;
+        expect(Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z), `${c.id} went at ${sim.time.toFixed(1)}`).toBeGreaterThan(25);
         expect(sim.isVisible(c.pos.x, c.pos.y, c.pos.z), `${c.id} went at ${sim.time.toFixed(1)}`).toBe(false);
       }
       known = now;
     }
     expect(came).toBeGreaterThan(5);
     expect(went).toBeGreaterThan(3);
+  });
+
+  it('people come out of the shops and go in, through no other wall, and a fright ends it on the pavement', () => {
+    const { sim, look } = street(SHOPS);
+    const [out, gone] = [new Set<Character>(), new Set<Character>()];
+    let inWall = 0;
+    for (let t = 0; t < 90; t += DT) {
+      const doing = folk(sim).filter((c) => c.doorway);
+      sim.update(DT, look());
+      for (const c of doing) (c.removed ? gone : out).add(c);
+      // (Nobody goes in through the shut leaf before his nose.)
+      for (const c of doing) if (c.removed) expect(Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z)).toBeGreaterThan(11);
+      for (const c of folk(sim)) if (!c.doorway && c.seatProp < 0 && c.state === 'normal' && !sim.world.isFree(c.pos.x, c.pos.z, 0.05, true, true)) inWall++;
+    }
+    console.log(`[pavements] seen in doorways ${out.size}, in at the doors ${gone.size}`);
+    expect(out.size - gone.size).toBeGreaterThan(8);
+    expect(gone.size).toBeGreaterThan(2);
+    expect(inWall).toBe(0);
+    // Frightened in the doorway.
+    let c: Character | undefined;
+    for (let t = 0; t < 60 && !c; t += DT) {
+      sim.update(DT, look());
+      c = folk(sim).find((o) => o.doorway && !sim.world.isFree(o.pos.x, o.pos.z, 0.05, true, true));
+    }
+    expect(c).toBeDefined();
+    sim.peds.flee(c!, sim.player.pos.x, sim.player.pos.z, sim.player);
+    for (let i = 0; i < 3; i++) sim.update(DT, look());
+    expect(c!.doorway).toBe(false);
+    expect(sim.world.isFree(c!.pos.x, c!.pos.z, 0.2, true, true)).toBe(true);
   });
 
   it('those out together stay side by side', () => {
@@ -102,6 +134,25 @@ describe('the pavements', () => {
     }
     expect(pairs).toBeGreaterThan(50);
     expect(near / pairs).toBeGreaterThan(0.85);
+  });
+
+  it('at the docks there are men at work, and hardly a stroller', () => {
+    const { sim, look } = street({ x: -322, z: 178 });
+    let [dockers, others] = [0, 0];
+    for (let t = 0; t < 60; t += DT) {
+      sim.update(DT, look());
+      if (sim.frame % 60 !== 0) continue;
+      for (const c of folk(sim)) {
+        const b = c.brain!;
+        if (b.fromNode < 0 || b.toNode < 0 || c.role !== 'civilian' || !atWork(sim.world, b.fromNode, b.toNode)) continue;
+        if (b.docker) dockers++;
+        else others++;
+      }
+    }
+    console.log(`[pavements] at the docks: ${dockers} dockers' seconds, ${others} of others`);
+    // (Two of them at any time; each box has its doors, and so a place to work, at one end only.)
+    expect(dockers).toBeGreaterThan(120);
+    expect(others).toBeLessThan(dockers * 0.15);
   });
 
   it('with the plan off, the crowd is the number it was', () => {

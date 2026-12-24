@@ -1,11 +1,14 @@
 // The docks' fences and yards and the cemetery's wall on a street plan that bends: laid out in plans, standing in the world.
 
 import { describe, expect, it } from 'vitest';
-import { boxGaps, dockThings, dockYards } from '../../src/render/city/dockPlan';
+import * as THREE from 'three';
+import { boxMatrix } from '../../src/render/city/dockLight';
+import { boxGaps, CONTAINER, dockThings, dockYards } from '../../src/render/city/dockPlan';
 import { groundPlan, parkAt, PARK_STEP } from '../../src/render/city/parkMap';
 import { makeContact, obbVsObb, type OBB } from '../../src/core/collision';
 import { attractionOf } from '../../src/world/attractions';
 import { SIDEWALK_W } from '../../src/world/constants';
+import { containerDoors, isTurned } from '../../src/world/containers';
 import { containerYards, docksBlock, FENCE } from '../../src/world/dockFence';
 import { inPlanRect, localX, localZ, planRect, rectCentre, toWorld } from '../../src/world/frame';
 import { nearestOnLine } from '../../src/world/outline';
@@ -112,6 +115,25 @@ describe.each([BENT_PLAN, streetPlan()])('on a city that bends: $name', (plan) =
       if (nearestOnLine(block.outline, p.x, p.z, true).d < SIDEWALK_W + 1) break;
       expect(parkAt(L, p.x, p.z)![1], `${lot.minZ - z} m before the gate`).toBeGreaterThan(200);
     }
+  });
+
+  it('draws every box as its collider stands, its doors where the dockers work', () => {
+    const [m, v] = [new THREE.Matrix4(), new THREE.Vector3()];
+    L.props.forEach((p, i) => {
+      if (p.kind !== 'container') return;
+      boxMatrix(p, isTurned(p), m);
+      const doors = containerDoors(p);
+      v.set(0, 0, CONTAINER.len / 2).applyMatrix4(m);
+      expect(Math.hypot(v.x - doors.x, v.z - doors.z)).toBeLessThan(0.01);
+      const { obb, minX, maxX, minZ, maxZ } = W.grid.colliders[W.propColliders[i]!]!;
+      const solid = obb ?? { x: p.x, z: p.z, hw: (maxX - minX) / 2, hl: (maxZ - minZ) / 2, h: 0 };
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        v.set((a * CONTAINER.wid) / 2, 0, (b * CONTAINER.len) / 2).applyMatrix4(m);
+        const [dx, dz] = [v.x - solid.x, v.z - solid.z];
+        expect(Math.abs(Math.cos(solid.h) * dx - Math.sin(solid.h) * dz)).toBeCloseTo(solid.hw, 2);
+        expect(Math.abs(Math.sin(solid.h) * dx + Math.cos(solid.h) * dz)).toBeCloseTo(solid.hl, 2);
+      }
+    });
   });
 
   it("paves the docks' yards alone, and stands what lies about in the gaps between two boxes", () => {
