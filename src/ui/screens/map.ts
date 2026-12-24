@@ -421,13 +421,14 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       if (ui.zoomOut) setZoom(zoom - 0.5);
       // Each press (arrows / WASD, the D-pad) steps the view 60 px, also a tap whose key is up again before
       // Input polls and so is never seen held. Held, they and the left stick pan it on, by up to 0.8 of its
-      // height a second (its size on the page, as the pointer handlers measure it), once let go since it opened.
+      // height a second (its size on the page, as the pointer handlers measure it), once let go since it opened. The
+      // frame of a press only steps: at 20 frames a second a tap would go on by half a step more.
       const k = scale();
       cx += (((ui.right ? 1 : 0) - (ui.left ? 1 : 0)) * 60) / k;
       cz += (((ui.down ? 1 : 0) - (ui.up ? 1 : 0)) * 60) / k;
       const speed = (0.8 * Math.min(vw, vh)) / k;
-      if (freeX) cx += (ui.panX ?? 0) * speed * dt;
-      if (freeY) cz += (ui.panY ?? 0) * speed * dt;
+      if (freeX && !ui.left && !ui.right) cx += (ui.panX ?? 0) * speed * dt;
+      if (freeY && !ui.up && !ui.down) cz += (ui.panY ?? 0) * speed * dt;
       // Moved by the keys or a pad, the tip names what is under the cross.
       if (ui.confirm || ui.zoomIn || ui.zoomOut || ui.up || ui.down || ui.left || ui.right || (freeX && ui.panX) || (freeY && ui.panY)) aim = 'cross';
     },
