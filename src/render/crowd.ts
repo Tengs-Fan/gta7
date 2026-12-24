@@ -23,7 +23,7 @@ import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, CHEST, HEAD, LEGS, PELVIS, UP } from './people/rig';
-import { carriedGeometry, CUP, KIND, loadOf, onlyItsKind, STRAP_HELD, wornAt, type Kind, type Load } from './people/carry';
+import { carriedGeometry, CUP, KIND, loadOf, onlyItsKind, PACK_LOW, PACK_MIDDLE, SHOPPING_LOW, SHOPPING_MIDDLE, STRAP_HELD, STRAPS_FLAT, wornAt, type Kind, type Load } from './people/carry';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
@@ -663,6 +663,7 @@ const S = {
   handNow: V(),
   ahead: V(),
   worn: new THREE.Matrix4(),
+  setQ: new THREE.Quaternion(),
   cigThere: new THREE.Quaternion(),
   cigNow: new THREE.Quaternion(),
   cigAt: new THREE.Matrix4(),
@@ -1119,6 +1120,11 @@ const TASK = { crate: 0, paper: 1, stretch: 2, bar: 3 } as const;
 const WORK: ReadonlyArray<readonly [number, number]> = [[TASK.bar, 6.2], [TASK.crate, 11], [TASK.bar, 6.2], [TASK.stretch, 6.6], [TASK.paper, 14], [TASK.crate, 11]];
 /** A sheet of paper by its lower corner in the left hand. */
 const SHEET_GRIP = gripAt(0, new THREE.Vector3(-0.03, -0.09, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), HAND.leaf);
+/** How long (s) it takes to set a bag down beside one's feet, or to have it on again. */
+const SET_DOWN = 0.8;
+/** The wall behind who leans on it, from where he stands (m; streetLife.ts LEAN_OUT). */
+const WALL_AT = -LEAN_OUT;
+const UPRIGHT = new THREE.Vector3(0, 1, 0);
 /** What people carry is drawn on whoever is this tall on the screen (pixels). */
 const CARRY_PIXELS = 26;
 /** How the left hand has the cords of a shopping bag, and the right a cup. */
@@ -1745,12 +1751,6 @@ export class CrowdView {
     return fade.far;
   }
 
-  /** Starts the far figure of the person about to be posed, drawn `far` of the way (farShare). */
-  private beginFar(far: number): void {
-    this.nearShare = 1 - far;
-    this.farAt = -1;
-    const f = this.far;
-    const body = this.posing && this.avatars.start(this.posing, this.posing === this.player);
   /** How much of `c` is drawn for the lens being so near him (LENS_NEAR): his middle is an upright line from his feet to his crown. */
   private offTheLens(c: Character, fade: Fade, dt: number): number {
     const L = this.lensNow;
@@ -1764,6 +1764,12 @@ export class CrowdView {
     return fade.lens;
   }
 
+  /** Starts the far figure of the person about to be posed, drawn `far` of the way (farShare). */
+  private beginFar(far: number): void {
+    this.nearShare = 1 - far;
+    this.farAt = -1;
+    const f = this.far;
+    const body = this.posing && this.avatars.start(this.posing, this.posing === this.player);
     if (body) this.feel(this.posing!);
     if (body || far <= 0 || f.n >= MAX) {
       this.nearShare = 1;
@@ -2806,7 +2812,10 @@ export class CrowdView {
     if (!load) this.loads.set(c, (load = loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
     const { left, up, fwd, pole } = S;
     const a = this.act;
-    const put = (kind: Kind, m: THREE.Matrix4, colour: number) => {
+    // Sitting, or with his back to a wall, he has his bag beside his feet.
+    const rests = a.sit > 0.5 || a.back > 0;
+    load.down = moveTowards(load.down ?? (rests ? 1 : 0), rests ? 1 : 0, this.dt / SET_DOWN);
+    const put = (kind: number, m: THREE.Matrix4, colour: number) => {
       this.drawShape = kind;
       this.put(this.things, m, colour);
       this.drawShape = 0;
@@ -2815,7 +2824,10 @@ export class CrowdView {
     const trunk = this.avatars.trunk;
     if (load.worn !== null) {
       const m = wornAt(b.rig, trunk, b.p[CHEST]!, b.chestTurn(S.q), b.k, S.worn);
-      put(load.worn, m, load.wornColour);
+      const down = load.worn === KIND.backpack ? load.down : 0;
+      if (down > 0) this.setDown(b, m, PACK_MIDDLE, PACK_LOW, 0, down);
+      // (The straps of a pack that stands lie against it: onlyItsKind.)
+      put(load.worn + down * STRAPS_FLAT, m, load.wornColour);
       if (load.worn === KIND.handbag && free & 1 && a.mode !== 'fall' && a.mode !== 'crouch') {
         // Her hand on the strap, the elbow over the bag.
         S.pa.set(...STRAP_HELD).applyMatrix4(m);
@@ -2834,7 +2846,11 @@ export class CrowdView {
       load.held = null;
       return took;
     }
-    if (!(free & (side ? 2 : 1)) || a.sit > 0) return took;
+    if (side === 0 && load.down === 1) {
+      put(load.held, this.setDown(b, S.worn.identity(), SHOPPING_MIDDLE, SHOPPING_LOW, 1, 1), load.heldColour);
+      return took;
+    }
+    if (!(free & (side ? 2 : 1))) return took;
     const [sin, cos] = [Math.sin(a.yaw), Math.cos(a.yaw)];
     if (side === 0) {
       // Down his side by its weight: the arm swings a third as far as an empty one.
@@ -2848,6 +2864,7 @@ export class CrowdView {
       // (It hangs from his fist, a little behind its swing.)
       const at = S.d1.setFromMatrixPosition(b.carried(0, BAG_GRIP, S.inst));
       S.worn.makeRotationFromEuler(S.e.set(clamp(-swing * 1.4, -0.2, 0.2), a.yaw, 0, 'YXZ')).setPosition(at);
+      if (load.down > 0) this.setDown(b, S.worn, SHOPPING_MIDDLE, SHOPPING_LOW, 1, load.down);
       put(load.held, S.worn, load.heldColour);
       return took | 1;
     }
@@ -2903,6 +2920,33 @@ export class CrowdView {
       return 2;
     }
     return 3;
+  }
+
+  /**
+   * Moves what is at `m` `down` of the way (0..1) to the ground beside his foot of `side` (0 left), upright; `middle` and
+   * `low` are its middle and how far its underside is below that, in its own frame. Returns `m`.
+   */
+  private setDown(b: Body, m: THREE.Matrix4, middle: THREE.Vector3, low: number, side: 0 | 1, down: number): THREE.Matrix4 {
+    const a = this.act;
+    const [sin, cos] = [Math.sin(a.yaw), Math.cos(a.yaw)];
+    const sg = side ? -1 : 1;
+    const foot = b.p[LEGS[side] + 2]!;
+    m.decompose(S.d1, S.q, S.d2);
+    const from = S.d3.copy(middle).multiply(S.d2).applyQuaternion(S.q).add(S.d1);
+    const leans = a.back > 0;
+    // (Its narrow side to his leg on a bench; against a wall beside him, its back to it.)
+    const across = sg * (leans ? 0.36 : 0.2) * b.k;
+    const ahead = leans ? WALL_AT + 0.13 : 0;
+    const to = S.pa.set((leans ? a.x : foot.x) + cos * across + sin * ahead, Math.min(b.p[LEGS[0] + 2]!.y, b.p[LEGS[1] + 2]!.y) - b.rig.ankle * b.k + low * S.d2.y, (leans ? a.z : foot.z) - sin * across + cos * ahead);
+    const k = smoothstep(0, 1, down);
+    // Round his side, not through him.
+    const round = sg * 0.38 * Math.sin(Math.PI * k);
+    from.lerp(to, k);
+    from.x += cos * round;
+    from.z -= sin * round;
+    S.q.slerp(S.setQ.setFromAxisAngle(UPRIGHT, a.yaw + (leans ? Math.PI : sg * -Math.PI / 2)), k);
+    S.d1.copy(middle).multiply(S.d2).applyQuaternion(S.q);
+    return m.compose(from.sub(S.d1), S.q, S.d2);
   }
 
   /** What was let go of: it falls, tips over and lies there a while. */

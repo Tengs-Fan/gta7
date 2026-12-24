@@ -566,4 +566,63 @@ enter: door({ eye: [4.2, 1.5, -2.6], out: 1.6, ahead: -0.6 }),
   face: { eye: [0.25, 1.68, 0.75], at: [0, 1.62, 0.05], fov: 30, frames: 12, cols: 6, size: [330, 330], every: 9, setup: (k) => { k.track = k.person(0, 0); const w = k.R.crowd.avatars.people?.get('female_adult_03'); if (w) k.R.crowd.avatars.cast?.set(k.track, w); }, each: (f, k) => { if (f === 60) k.track.phoneTimer = 5; } },
   kerb: { eye: [4.6, 0.7, 0.4], at: [2.6, 0.3, 0], fov: 30, frames: 4, size: [440, 330], every: 10, setup: (k) => { for (let i = 0; i < 4; i++) k.person(2.2 + i * 0.35, -1.2 + i * 0.8, { heading: Math.PI / 2 }); } },
   gangs: { eye: [0, 1.6, 6], at: [0, 1.0, 0], fov: 46, frames: 1, cols: 1, size: [1500, 640], setup: (k) => { for (let i = 0; i < 5; i++) { const c = k.person(-4 + i * 0.8, 0, { role: 'gang', heading: 0.2 }); c.appearance.shirt = i % 2 ? 0x7b1424 : 0x0e7c7b; c.appearance.pants = i % 2 ? 0xd9cfb8 : 0x1b1b1b; } for (let i = 0; i < 3; i++) k.person(0.3 + i * 0.8, 0, { role: 'cop', heading: -0.1 }); k.person(2.9, 0, { role: 'swat', gun: 'rifle' }); } },
+  // The street seen by someone standing in it, a third of a second between the pictures: how they walk, and where they look.
+  ...Object.fromEntries([['guns_west', 'West'], ['bank', 'Bank'], ['vera', 'Vera']].map(([poi, name]) => [`street${name}`, {
+    fov: 30, frames: 8, cols: 2, size: [960, 540], every: 20, warm: 0,
+    setup: new Function('k', `
+      const { sim, g } = k; const p = sim.player; const q = g.poi('${poi}');
+      sim.ambient = true; k.wasDense ??= sim.peds.density; sim.peds.density = k.wasDense * 3; g.setTime(12); g.teleport(q.x, q.z); sim.populate(); k.log = [];
+      for (let i = 0; i < 900; i++) k.tick();
+      let best = null;
+      const all = sim.characters.filter((c) => !c.isPlayer && !c.vehicle && c.alive && !c.brain?.indoors);
+      for (const c of all) {
+        if (c.sit > 0 || Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z) > 70) continue;
+        for (const turn of [0, Math.PI]) {
+          const h = c.heading + turn; const fx = Math.sin(h); const fz = Math.cos(h);
+          const n = all.filter((o) => { const z = (o.pos.x - c.pos.x) * fx + (o.pos.z - c.pos.z) * fz; const x = (o.pos.x - c.pos.x) * fz - (o.pos.z - c.pos.z) * fx; return o !== c && z > 4 && z < 15 && Math.abs(x) < z * 0.45 && o.speed > 0.5; }).length;
+          if (!best || n > best.n) best = { c, fx, fz, n };
+        }
+      }
+      k.log.push('walkers ' + best.n);
+      k.home = { x: best.c.pos.x, z: best.c.pos.z }; k.eye = [0, 1.62, 0]; k.at = [best.fx * 10, 1.15, best.fz * 10];
+      sim.removeCharacter(best.c);`),
+  }])),
+  // The same street, along with one who walks towards others: his face from 2 m ahead of him.
+  ...Object.fromEntries([0, 1, 2].map((nth) => [`eyes${nth}`, {
+    fov: 20, frames: 12, cols: 6, size: [320, 400], every: 24, warm: 0,
+    setup: new Function('k', `
+      const { sim, g } = k; const p = sim.player; const q = g.poi('guns_west');
+      sim.ambient = true; k.wasDense ??= sim.peds.density; sim.peds.density = k.wasDense * 3; g.setTime(12); g.teleport(q.x, q.z); sim.populate(); k.log = [];
+      for (let i = 0; i < 900; i++) k.tick();
+      const all = sim.characters.filter((c) => !c.isPlayer && !c.vehicle && c.alive && !c.brain?.indoors && c.speed > 0.8);
+      const met = (c) => all.filter((o) => { const z = (o.pos.x - c.pos.x) * Math.sin(c.heading) + (o.pos.z - c.pos.z) * Math.cos(c.heading); return z > 3 && z < 14 && Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z) < z * 1.1 && Math.cos(o.heading - c.heading) < -0.7; }).length;
+      k.track = all.map((c) => ({ c, n: met(c) })).sort((a, b) => b.n - a.n || a.c.id - b.c.id)[${nth}].c;`),
+    each: (f, k) => { const c = k.track; const s = Math.sin(c.heading); const z = Math.cos(c.heading); k.eye = [s * 2 + z * 0.35, 1.62, z * 2 - s * 0.35]; k.at = [0, 1.55, 0]; },
+  }])),
+  // Someone who walks close by the lens, and one who comes straight at it.
+  ...Object.fromEntries([[0.35, 'By'], [0.05, 'At']].map(([off, name]) => [`lens${name}`, {
+    eye: [0, 1.62, 0], at: [0, 1.5, 6], fov: 60, frames: 12, cols: 4, size: [480, 320], every: 4, warm: 40,
+    setup: new Function('k', `for (const [x, z] of [[${off}, 2.75], [-1.1, 4.4], [0.9, 6]]) k.person(x, z, { heading: Math.PI, speed: 1.4 });`),
+  }])),
+  // Ten side by side at one pace, then waiting: each has his own walk and his own way to wait.
+  waysRow: {
+    eye: [0, 1.5, 9.5], at: [0, 0.95, 0], fov: 30, frames: 8, cols: 1, size: [1700, 300], every: 14, warm: 60,
+    setup: (k) => { for (let i = 0; i < 10; i++) k.person(-4 + i * 0.9, -5, { heading: 0, speed: 1.35 }); },
+    each: (f, k) => { k.eye = [0, 1.5, k.made[0].pos.z - k.home.z + 7.5]; k.at = [0, 0.95, k.made[0].pos.z - k.home.z]; },
+  },
+  waitRow: {
+    eye: [0, 1.5, 7.5], at: [0, 0.95, 0], fov: 30, frames: 8, cols: 1, size: [1700, 300], every: 90, warm: 60,
+    setup: (k) => { for (let i = 0; i < 10; i++) k.person(-4 + i * 0.9, 0, { heading: 0 }); },
+  },
+  // Packs and shopping on a bench and against a wall.
+  benchPack: { ...about({ kind: 'bench', eye: [1.3, 1.5, 3.0], at: [0, 0.6, 0], frames: 4, cols: 2, size: [640, 480], every: 40 }), each: (f, k) => {
+    const L = k.sim.peds.life; const b = L.benches.find((b) => b.seats[0] && b.seats[1] && Math.hypot(b.x - k.home.x, b.z - k.home.z) < 1);
+    if (f === -90) b?.seats.forEach((c, i) => k.R.crowd.loads.set(c, { worn: i ? null : 0, held: i ? 2 : null, wornColour: 0x2b323f, heldColour: 0xd8d2c4 }));
+  } },
+  benchDown: { eye: [2.6, 1.4, 2.6], at: [0, 0.6, 0.2], frames: 12, cols: 6, size: [320, 360], every: 9, warm: 20,
+    setup: (k) => { [0, 2].forEach((kind, i) => { const c = k.person(i * 0.8 - 0.4, 0); c.sitting = 0; k.R.crowd.loads.set(c, { worn: kind ? null : 0, held: kind || null, wornColour: 0x5a2a2c, heldColour: 0xd8d2c4 }); }); },
+    each: (f, k) => { for (const c of k.made) c.sit = Math.max(0, Math.min(1, f / 54)); } },
+  wallPack: { ...about({ kind: 'wall', skip: 6, who: [[0, 'smoke', 0, 1], [1.1, 'lean', 0.25, 0.6], [2.2, 'lean', 0, 0.2], [3.2, 'lean', 0.65, 1]], eye: [3.4, 1.5, 4.6], at: [1.5, 0.75, 0], size: [960, 640], frames: 1, cols: 1 }), each: (f, k) => {
+    if (f === -90) k.made.forEach((c, i) => k.R.crowd.loads.set(c, { worn: i % 2 ? null : 0, held: i % 2 ? 2 : null, wornColour: 0x2b323f, heldColour: 0xd8d2c4 }));
+  } },
 };
