@@ -765,18 +765,19 @@ export function towelGeometry(far = false): THREE.BufferGeometry {
   return b.build('towel');
 }
 
+/** Its seat is a bench's height (sim/streetLife.ts BENCH_SIT): people sit on its foot. */
 export function loungerGeometry(): THREE.BufferGeometry {
   const b = new ModelBuilder();
   const frame = 0xe9e7e2;
   for (const x of [-0.3, 0.3]) {
-    b.add('frame', beam(v3(x, 0.3, -0.85), v3(x, 0.3, 0.55), 0.04), frame);
-    b.add('frame', beam(v3(x, 0.3, 0.55), v3(x, 0.85, 1.0), 0.04), frame);
-    for (const z of [-0.8, 0.45]) b.add('leg', beam(v3(x, 0, z), v3(x, 0.3, z), 0.04), frame);
+    b.add('frame', beam(v3(x, 0.42, -0.85), v3(x, 0.42, 0.55), 0.04), frame);
+    b.add('frame', beam(v3(x, 0.42, 0.55), v3(x, 0.97, 1.0), 0.04), frame);
+    for (const z of [-0.8, 0.45]) b.add('leg', beam(v3(x, 0, z), v3(x, 0.42, z), 0.04), frame);
   }
-  for (let k = 0; k < 7; k++) b.add('slat', box(0.56, 0.025, 0.16, 0, 0.33, -0.78 + k * 0.2), 0xffffff, 0.95);
+  for (let k = 0; k < 7; k++) b.add('slat', box(0.56, 0.025, 0.16, 0, 0.45, -0.78 + k * 0.2), 0xffffff, 0.95);
   for (let k = 0; k < 3; k++) {
     const t = (k + 0.5) / 3;
-    b.add('slat', box(0.56, 0.025, 0.16, 0, 0.33 + t * 0.53, 0.58 + t * 0.42).rotateX(0), 0xffffff, 0.95);
+    b.add('slat', box(0.56, 0.025, 0.16, 0, 0.45 + t * 0.53, 0.58 + t * 0.42).rotateX(0), 0xffffff, 0.95);
   }
   return b.build('lounger');
 }
