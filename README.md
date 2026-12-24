@@ -264,7 +264,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   Six stunt ramps each pay a unique stunt bonus once, for the first clean jump off it (a jump again shows its distance and air time and pays nothing); the sixth is a hay-bale kicker on Hollister Farm's lane, which throws you down the aisle through the corn.
   Corn falls flat under the bumper and only takes a little speed off a car.
   Drive off Azura Point's cliffs and the car sails into the bay and sinks; jump off on foot from more than 8 m up and you come up swimming with a CLIFF DIVE bonus of $100, once a game day.
-  (On the city's bent shore the edge is that high at one place, straight north of the lighthouse, where a sign says NO DIVING.)
+  The place for it is the gap in the lookout's rail in front of the lighthouse, where a sign says NO DIVING: there the water is deep right under the edge, while the bluffs to either side stand on a strip of beach.
   The bikes lean into turns, the sport bike pulls wheelies, a hard crash throws the rider off, and bikes ride in traffic, park in the bays and can be stolen like cars.
   Boats wait at the Marina: step aboard from the pier (or climb in from the water) with F, run them on the open sea where they ride the waves; they run aground on the beach, stop at quays, piers and the turbines' towers, and leaving one puts you on the pier or in the water.
 - **On foot and in the water.** Jog, sprint and jump (long falls hurt), or hold Z to walk.
