@@ -616,6 +616,31 @@ describe('car models', () => {
     }
   });
 
+  it('the dark walls round the cabin stay inside the skin, seen from the side', () => {
+    // (The van's front one stood out of its wings, a black line with a wedge at the windscreen's foot.)
+    const ray = new THREE.Raycaster();
+    let checked = 0;
+    for (const kind of MODEL_KINDS) {
+      const m = carModel(kind)!;
+      if (kind === 'bus' || kind === 'tractor') continue;
+      const p = m.liner.getAttribute('position');
+      const skin = new THREE.Mesh(m.paint, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      const facing = m.liner.getAttribute('normal');
+      for (let i = 0; i < p.count; i++) {
+        const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+        // (The walls stand straight across the car; the rest of the lining is the skin itself, turned round.)
+        const t = i - (i % 3);
+        if (x < 0 || Math.abs(facing.getZ(i)) !== 1 || p.getZ(t) !== p.getZ(t + 1) || p.getZ(t) !== p.getZ(t + 2)) continue;
+        ray.set(new THREE.Vector3(3, y, z), new THREE.Vector3(-1, 0, 0));
+        const hit = ray.intersectObject(skin, false).find((h) => h.point.x > 0.3);
+        if (!hit) continue;
+        expect(x, `${kind} at y ${y.toFixed(2)}, z ${z.toFixed(2)}`).toBeLessThan(hit.point.x + 1e-4);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(30);
+  });
+
   it('a far car draws its fittings with a polygon offset, not lifted off the paint; near the eye (the drive-in) the near ones on High', () => {
     const batches = new VehiclePartBatches();
     setVehicleDetail(true);
