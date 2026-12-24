@@ -21,6 +21,12 @@ export default async function (t) {
   t.note(`objective "Steal a car" at ${since()} s`);
   await t.shot('steal-a-car');
 
+  // Everything said from here on, by whom.
+  await t.page.evaluate(() => {
+    const lines = (window.__lines = []);
+    window.__gta7.sim.events.on('subtitle', (e) => e.text && lines.push(`${e.speaker}: ${e.text}`));
+  });
+
   // On foot to the nearest car standing still (not a police car), the view turned to it, and F beside it.
   await t.page.evaluate(() => {
     const g = window.__gta7;
@@ -186,21 +192,42 @@ export default async function (t) {
       await t.shot('at-her-street');
       // The scripted driver cannot park through a doorway, which a person does by eye: the car is stood in front of
       // her door, facing in, with the debug hook (the one step here that is not played), and driven in by the keys.
-      await t.page.evaluate((m) => {
+      // It is stood there once it has stopped and nobody is on the way in.
+      await t.page.evaluate(async (m) => {
         const g = window.__gta7;
         const a = window.__auto;
         a.on = false;
         a.release();
+        const press = (down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code: 'Space', key: ' ', bubbles: true }));
+        const until = async (ok, tries) => {
+          for (let k = 0; k < tries && !ok(); k++) await new Promise((r) => setTimeout(r, 100));
+        };
+        const v = g.sim.player.vehicle;
+        press(true);
+        await until(() => Math.hypot(v.vel.x, v.vel.z) < 0.3, 60);
+        press(false);
         // The bay (the mission's marker) is beside her own marker on the pavement; its door faces the way she does.
         const lou = g.poi('lou');
+        const [fx, fz] = [Math.sin(lou.heading), Math.cos(lou.heading)];
+        // Someone between `from` and `to` metres out from the marker, on the car's width and a step either side.
+        window.__inTheWay = (from, to) =>
+          g.sim.characters.some((c) => {
+            if (c.removed || c.isPlayer || c.vehicle) return false;
+            const out = (c.pos.x - m.x) * fx + (c.pos.z - m.z) * fz;
+            return out > from && out < to && Math.abs((c.pos.x - m.x) * fz - (c.pos.z - m.z) * fx) < 2.4;
+          });
+        window.__out = () => (v.pos.x - m.x) * fx + (v.pos.z - m.z) * fz;
+        await until(() => !window.__inTheWay(-2, 18), 200);
         g.place(m.x + Math.sin(lou.heading) * 13, m.z + Math.cos(lou.heading) * 13, lou.heading + Math.PI);
       }, marker);
       await t.wait(600);
       await t.shot('at-her-door');
-      for (let k = 0; k < 60 && !passed; k++) {
+      for (let k = 0; k < 120 && !passed; k++) {
+        // (Not at anyone who walks across in front of it.)
         const speed = await t.page.evaluate(() => {
           const v = window.__gta7.sim.player.vehicle;
-          return v ? Math.hypot(v.vel.x, v.vel.z) : 99;
+          if (!v || window.__inTheWay(window.__out() - 7, window.__out() - 1)) return 99;
+          return Math.hypot(v.vel.x, v.vel.z);
         });
         await key(t.page, 'KeyW', speed < 3.5);
         await t.wait(150);
@@ -215,6 +242,7 @@ export default async function (t) {
     window.__auto.release();
   });
   t.note('incidents ' + JSON.stringify(await t.page.evaluate(() => window.__incidents)));
+  t.note('said ' + JSON.stringify(await t.page.evaluate(() => window.__lines)));
   t.note('streets ' + JSON.stringify(await t.page.evaluate(() => window.__streets)));
   // Where it ended: the cars within 14 m ahead of it and the people within 10 m, for a run that stood still to its end.
   t.note(
