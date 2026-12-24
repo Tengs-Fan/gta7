@@ -205,7 +205,7 @@ export class StaticWorld {
     for (const s of [...country.places.solids, ...country.lakeland.solids]) solid(s);
     for (const h of country.valley.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
     for (const s of [...country.valley.solids, ...country.oddities.solids, ...country.shoreThings.solids]) solid(s);
-    for (const s of marketStalls(this.layout.plan)) g.addPlanBox(frameAt(0, 0, s.x, s.z, s.rot), mkRect(-STALL.w / 2, -STALL.d / 2, STALL.w / 2, STALL.d / 2), 0, STALL.h, 'building');
+    for (const s of marketStalls(this.layout.plan)) for (const [r, h] of STALL) g.addPlanBox(frameAt(0, 0, s.x, s.z, s.rot), r, 0, h, 'wall');
     // The signals on the drowned cells' corners (layout.ts drown), after every older collider.
     for (let i = this.layout.firstQuaySignal; i < this.layout.firstDockFence; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.
@@ -573,9 +573,10 @@ export class StaticWorld {
     if (!indoors && this.places.containing(x, z, r)) return false;
     const b = this.layout.bounds;
     if (x < b.worldMinX + 1 || x > b.worldMaxX - 1 || z < b.worldMinZ + 1 || z > b.worldMaxZ - 1) return false;
-    const depth = this.waterDepth(x, z);
+    const ground = this.groundHeight(x, z);
+    const depth = WATER_Y - ground;
     if (!allowWater && depth > 0.3) return false;
-    const y = depth > SWIM_DEPTH ? WATER_Y - FLOAT_FEET : this.groundHeight(x, z);
+    const y = depth > SWIM_DEPTH ? WATER_Y - FLOAT_FEET : ground;
     let free = true;
     this.grid.query(x - r, z - r, x + r, z + r, (c) => {
       if (!free) return;

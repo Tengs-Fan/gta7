@@ -8,7 +8,7 @@ import { planByName } from '../../src/world/plans';
 import { Sim } from '../../src/sim/sim';
 import type { Vehicle } from '../../src/sim/entities';
 import { input, teleport } from '../../tests/unit/helpers';
-import { arg, DT, f1, mean, nums } from './common';
+import { arg, DT, f1, isNear, mean, nums } from './common';
 
 const plan = planByName(arg('plan', 'bend'));
 const n = Number(arg('n', '40'));
@@ -18,7 +18,7 @@ interface Unit { v: Vehicle; at: number; d: number; seen: boolean; near: number;
 
 const nodes = (() => {
   const w = new StaticWorld(undefined, plan);
-  return w.walk.nodes.filter((o) => Math.abs(o.x) < 480 && Math.abs(o.z) < 480 && w.isFree(o.x, o.z, 0.6));
+  return w.walk.nodes.filter((o) => Math.abs(o.x) < 480 && Math.abs(o.z) < 480 && w.isFree(o.x, o.z, 0.6) && isNear(o.x, o.z));
 })();
 for (const stars of nums(arg('stars', '1,2,3'))) {
   const took: number[] = [];

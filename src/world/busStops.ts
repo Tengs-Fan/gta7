@@ -4,6 +4,7 @@
 import { hashInts, type Prop } from './layout';
 import { throughAvenues } from '../sim/driver';
 import { laneAlong, laneHeading, laneRight, type Lane, type RoadNetwork } from './roads';
+import { LineIndex } from './outline';
 import type { StaticWorld } from './staticWorld';
 import { streetcarLine, trackNear } from './streetcar';
 import { ownStops } from './streetcarStreet';
@@ -83,7 +84,9 @@ export function busStops(world: StaticWorld): BusStop[] {
   for (const track of streetcarLine(world.roads) ?? []) {
     const along = new Set(track.pieces.flatMap((p) => (p.lane ? [`${p.lane.from},${p.lane.to}`] : [])));
     const on = (lane: Lane) => along.has(`${lane.from},${lane.to}`);
+    const by = new LineIndex([track.pts], 10);
     const posts = lamps.flatMap(({ p, i, h }) => {
+      if (by.dist(p.x, p.z) > 9.5) return [];
       const near = trackNear(track, p.x, p.z);
       if (near.d > 9 || out.some((s) => s.prop === i)) return [];
       const at = laneAt(world.roads, p.x, p.z);
