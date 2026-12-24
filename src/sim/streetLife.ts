@@ -595,7 +595,8 @@ export class StreetLife {
     for (const p of world.layout.props) {
       // (The lowest of a stack; its doors are at its ends.)
       if (p.kind !== 'container' || !p.w || !p.d || p.y > 1) continue;
-      const [ux, uz] = [Math.sin(p.rot), Math.cos(p.rot)];
+      const [sin, cos] = [Math.sin(p.rot), Math.cos(p.rot)];
+      const [ux, uz] = p.w > p.d ? [cos, -sin] : [sin, cos];
       for (const end of [-1, 1]) {
         const out = end * (Math.max(p.w, p.d) / 2 + WORK_OUT);
         const [x, z] = [p.x + ux * out, p.z + uz * out];

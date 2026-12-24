@@ -1,11 +1,11 @@
-// The street doors people go in and out by (sim/streetLife.ts): one in every shop front, one in every tower's lobby.
-// Where the renderer draws them follows from which shop it puts on which front (render/city/storefronts.ts), which the
-// simulation cannot ask; so they are kept here as metres along their walls, in the plan of their building. The test
-// tests/unit/shop_doors.test.ts holds them against the drawn ones, and writes them again with UPDATE_DOORS=1.
+// The street doors people go in and out by (sim/streetLife.ts): one in every shop front, one in every tower's lobby. They
+// follow from the layout as the drawn ones do (shopFronts.ts), whichever plan the streets have; the test
+// tests/unit/shop_doors.test.ts holds them against what the renderer draws, on both plans.
 
-import type { Building, Side } from './layout';
+import { toWorld } from './frame';
+import { blockOf, type Building, type Side } from './layout';
+import { frontageSplit, frontKey, shopDoorU, storefrontPlan } from './shopFronts';
 import type { StaticWorld } from './staticWorld';
-import DOORS from './shopDoors.json' with { type: 'json' };
 
 export interface ShopDoor {
   /** Its middle, on the face of the wall, and the way out. */
@@ -14,30 +14,60 @@ export interface ShopDoor {
   nx: number;
   nz: number;
   lobby: boolean;
+  building: number;
 }
 
-/** By building id: each door's side, its metres along the wall and whether it is a lobby's. */
-export type DoorTable = Record<string, Array<[string, number, number]>>;
-
-/** Where wall `side` of a building starts, which way it runs and which way it faces, as the renderer walks it. */
-export function wallOf(b: Building, side: Side): { x: number; z: number; ux: number; uz: number; nx: number; nz: number } {
+/** Where wall `side` of a building starts in its plan, which way it runs, which way it faces and how long it is, as the renderer walks it. */
+export function wallOf(b: Building, side: Side): { x: number; z: number; ux: number; uz: number; nx: number; nz: number; len: number } {
   const t = b.tiers[0]!;
+  const [w, d] = [t.maxX - t.minX, t.maxZ - t.minZ];
   switch (side) {
-    case 'S': return { x: t.minX, z: t.maxZ, ux: 1, uz: 0, nx: 0, nz: 1 };
-    case 'E': return { x: t.maxX, z: t.maxZ, ux: 0, uz: -1, nx: 1, nz: 0 };
-    case 'N': return { x: t.maxX, z: t.minZ, ux: -1, uz: 0, nx: 0, nz: -1 };
-    case 'W': return { x: t.minX, z: t.minZ, ux: 0, uz: 1, nx: -1, nz: 0 };
+    case 'S': return { x: t.minX, z: t.maxZ, ux: 1, uz: 0, nx: 0, nz: 1, len: w };
+    case 'E': return { x: t.maxX, z: t.maxZ, ux: 0, uz: -1, nx: 1, nz: 0, len: d };
+    case 'N': return { x: t.maxX, z: t.minZ, ux: -1, uz: 0, nx: 0, nz: -1, len: w };
+    case 'W': return { x: t.minX, z: t.minZ, ux: 0, uz: 1, nx: -1, nz: 0, len: d };
   }
 }
 
-/** Every door, in the world. (A building's plan is the world yet: with frames, this is the place to turn them.) */
+/** The street wall that has a lobby's door: the one nearest the edge of its lot, then the longest. */
+function lobbySide(world: StaticWorld, b: Building): Side | null {
+  const lot = b.parcel?.rect ?? blockOf(world.layout, b)?.lot;
+  if (!lot) return null;
+  const t = b.tiers[0]!;
+  const gap: Record<Side, number> = { S: lot.maxZ - t.maxZ, E: lot.maxX - t.maxX, N: t.minZ - lot.minZ, W: t.minX - lot.minX };
+  let best: Side | null = null;
+  for (const side of ['S', 'E', 'N', 'W'] as Side[]) {
+    if (!b.groundSides.includes(side)) continue;
+    if (!best || gap[side] < gap[best] - 0.01 || (Math.abs(gap[side] - gap[best]) <= 0.01 && wallOf(b, side).len > wallOf(b, best).len)) best = side;
+  }
+  return best;
+}
+
+/** Every door, in the world. */
 export function shopDoors(world: StaticWorld): ShopDoor[] {
   const out: ShopDoor[] = [];
-  for (const b of world.layout.buildings) {
-    for (const [side, s, lobby] of (DOORS as unknown as DoorTable)[b.id] ?? []) {
-      const w = wallOf(b, side as Side);
-      out.push({ x: w.x + w.ux * s, z: w.z + w.uz * s, nx: w.nx, nz: w.nz, lobby: lobby === 1 });
-    }
+  const { layout } = world;
+  const add = (b: Building, side: Side, s: number, lobby: boolean) => {
+    const w = wallOf(b, side);
+    const f = b.frame;
+    out.push({ ...toWorld(f, w.x + w.ux * s, w.z + w.uz * s), nx: f.cos * w.nx + f.sin * w.nz, nz: f.cos * w.nz - f.sin * w.nx, lobby, building: b.id });
+  };
+  const byId = new Map(layout.buildings.map((b) => [b.id, b]));
+  for (const front of storefrontPlan(layout)) {
+    const b = byId.get(front.building)!;
+    // (A shop one can walk into has a door of its own, world/shops.ts.)
+    if (b.special || world.places.behind(frontKey(b.id, front.side, front.index))) continue;
+    const { edges } = frontageSplit(wallOf(b, front.side).len, null);
+    const [from, to] = [edges[front.index]!, edges[front.index + 1]!];
+    add(b, front.side, from + (to - from) * shopDoorU(front.shop), false);
+  }
+  for (const b of layout.buildings) {
+    if (b.ground !== 'lobby' || b.special || !b.tiers[0]) continue;
+    const side = lobbySide(world, b);
+    if (!side) continue;
+    const len = wallOf(b, side).len;
+    const { edges, door } = frontageSplit(len, { at: len / 2, u: 0.5, pull: 0.3 });
+    add(b, side, (edges[door]! + edges[door + 1]!) / 2, true);
   }
   return out;
 }
