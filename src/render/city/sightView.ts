@@ -355,7 +355,7 @@ export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUnifo
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat sky = mix( 0.42, 1.0, vTint.a );\nreflectedLight.indirectDiffuse *= sky;\nreflectedLight.indirectSpecular *= mix( 1.0, vTint.a, 0.7 );');
     patchBuildingFog(shader, bu);
     // The haze thins with the height also when it is thick: else a tower of 330 m has the horizon's colour up to its tip, before a sky that is dark there.
-    shader.fragmentShader = shader.fragmentShader.replace(FOG_MIX, `fogFactor *= 1.0 - 0.62 * ( 1.0 - smoothstep( 350.0, 760.0, fogFar ) ) * smoothstep( 25.0, 220.0, vBFogY );\n  ${FOG_MIX}`);
+    shader.fragmentShader = shader.fragmentShader.replace(FOG_MIX, `fogFactor *= 1.0 - 0.86 * ( 1.0 - smoothstep( 350.0, 760.0, fogFar ) ) * smoothstep( 20.0, 170.0, vBFogY );\n  ${FOG_MIX}`);
   };
   mat.customProgramCacheKey = () => (masonry ? 'landmark-masonry' : 'landmark');
   return mat;
