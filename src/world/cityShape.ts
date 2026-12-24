@@ -230,8 +230,8 @@ export class CityShape {
     const past = turn > PAST[0] && turn < PAST[1];
     const hit = past ? null : crossing(b.left, a.right);
     if (!hit) {
-      // Straight past, from one width to the other over a few metres.
-      const by = Math.abs(a.half - b.half) > 0.5 ? 6 : 1.5;
+      // Straight past, from one width to the other over a few metres; a canal's green banks run on without a gap where no street crosses it.
+      const by = a.canal && b.canal && this.valleyHalf > this.canalHalf ? 0 : Math.abs(a.half - b.half) > 0.5 ? 6 : 1.5;
       c = { sb: RUN_ON + by, sa: RUN_ON + by, pts: [] };
     } else {
       const canal = a.canal || b.canal;
