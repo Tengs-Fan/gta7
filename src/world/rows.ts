@@ -24,8 +24,11 @@ export interface Parcel {
   way: boolean;
 }
 
-/** Widths along the street and depths of a district's parcels (m). */
-const SIZES: Record<District, { wide: readonly [number, number]; deep: readonly [number, number] }> = {
+/** Widths along the street and depths of a district's parcels, and the narrowest with a front (m). */
+interface Size { wide: readonly [number, number]; deep: readonly [number, number]; least: number }
+/** The narrowest parcel with a front (m), but in a quarter of narrow houses. */
+const NARROW = 9;
+const SIZES: Record<District, Omit<Size, 'least'>> = {
   hillcrest: { wide: [12, 18], deep: [20, 26] },
   westside: { wide: [13, 20], deep: [17, 24] },
   midtown: { wide: [14, 24], deep: [16, 24] },
@@ -37,6 +40,9 @@ const SIZES: Record<District, { wide: readonly [number, number]; deep: readonly 
   country: { wide: [24, 45], deep: [24, 34] },
 };
 
+/** The parcels of the narrow gabled houses (gables.ts), and how wide the widest of them grows (m). */
+const GABLED: Size = { wide: [5.7, 6.6], deep: [20, 23], least: 5.2 };
+const GABLED_MOST = 8;
 /** The building line's play (m): a front stands this far behind the pavement at the least and at the most. */
 const FRONT = 0.03;
 const PLAY = 0.5;
@@ -44,9 +50,8 @@ const PLAY = 0.5;
 const GROW = 9.5;
 /** How far (m) a row's end may stand from the pavement and still be a front. */
 const FLANK = 11;
-/** The shallowest and the narrowest parcel with a front (m), and the least yard (m, m2). */
+/** The shallowest parcel with a front (m), and the least yard (m, m2). */
 const SHALLOW = 10;
-const NARROW = 9;
 const YARD = 7;
 const YARD_AREA = 90;
 /** A yard longer than this is cut in two (m). */
@@ -257,7 +262,7 @@ class Ground {
   }
 
   /** Lets the parcels at a street grow along it, turn by turn, into gaps with something close on their other side; a corner's grows along both its streets. */
-  grow(): void {
+  grow(most = Infinity): void {
     const ends: Array<{ p: Parcel; k: number; key: keyof Rect; by: number }> = [];
     this.parcels.forEach((p, k) => {
       if (p.kind === 'paved') return;
@@ -272,7 +277,7 @@ class Ground {
       for (let e = ends.length - 1; e >= 0; e--) {
         const { p, k, key, by } = ends[e]!;
         const wider = { ...p.rect, [key]: p.rect[key] + by };
-        if (!this.fits(p.frame, wider, this.boxes[k])) {
+        if (!this.fits(p.frame, wider, this.boxes[k]) || (key.endsWith('X') ? wider.maxX - wider.minX : wider.maxZ - wider.minZ) > most) {
           ends.splice(e, 1);
           continue;
         }
@@ -370,7 +375,7 @@ function angleBetween(a: FaceSide, b: FaceSide): number {
 }
 
 /** The stretches of a building line with open ground behind them, from and to in metres. */
-function openRuns(g: Ground, line: Line): Array<[number, number]> {
+function openRuns(g: Ground, line: Line, narrow: number): Array<[number, number]> {
   const out: Array<[number, number]> = [];
   let from = -1;
   for (let s = 0; s < line.length + 0.5; s += 0.5) {
@@ -378,7 +383,7 @@ function openRuns(g: Ground, line: Line): Array<[number, number]> {
     const ok = s <= line.length && [0.6, SHALLOW / 2].every((d) => g.open(p.x - p.dz * d, p.z + p.dx * d));
     if (ok && from < 0) from = s;
     if (!ok && from >= 0) {
-      if (s - from > NARROW - 1) out.push([Math.max(0, from - 0.5), s]);
+      if (s - from > narrow - 1) out.push([Math.max(0, from - 0.5), s]);
       from = -1;
     }
   }
@@ -386,8 +391,8 @@ function openRuns(g: Ground, line: Line): Array<[number, number]> {
 }
 
 /** How much of a side its first and its last parcel take, from an even division of it (m). */
-function shares(s: FaceSide, district: District, rng: Rng): [number, number] {
-  const [least, most] = SIZES[district].wide;
+function shares(s: FaceSide, size: Size, rng: Rng): [number, number] {
+  const [least, most] = size.wide;
   const l = lineLength(s.pts);
   const n = Math.max(1, Math.round(l / ((least + most) / 2)));
   if (n === 1) return [l, l];
@@ -399,16 +404,16 @@ function shares(s: FaceSide, district: District, rng: Rng): [number, number] {
 }
 
 /** The corner parcel between side `i` and the next, turned to the longer of them. */
-function corner(g: Ground, lines: readonly Line[], share: ReadonlyArray<readonly [number, number]>, i: number, district: District): void {
+function corner(g: Ground, lines: readonly Line[], share: ReadonlyArray<readonly [number, number]>, i: number, size: Size): void {
   const j = (i + 1) % lines.length;
   const own = lines[i]!.length >= lines[j]!.length;
   const line = own ? lines[i]! : lines[j]!;
   const wide = own ? share[i]![1] : share[j]![0];
-  const deepest = Math.min(own ? share[j]![0] : share[i]![1], SIZES[district].deep[1] * 1.15);
+  const deepest = Math.min(own ? share[j]![0] : share[i]![1], size.deep[1] * 1.15);
   // The other street's way over that length, against which the second front leans.
   const other = own ? lines[j]! : lines[i]!;
   const [from, to] = [other.at(own ? EXT : other.length - EXT - deepest), other.at(own ? EXT + deepest : other.length - EXT)];
-  for (const w of [wide, wide * 0.8, Math.max(NARROW, wide * 0.6)]) {
+  for (const w of [wide, wide * 0.8, Math.max(size.least, wide * 0.6)]) {
     for (let back = 0; back < EXT + 12; back += 0.25) {
       const [s0, s1] = own ? [line.length - back - w, line.length - back] : [back, back + w];
       const { spot: q } = spotOn(line, s0, s1, null);
@@ -426,17 +431,17 @@ function corner(g: Ground, lines: readonly Line[], share: ReadonlyArray<readonly
 }
 
 /** Fills a building line's open stretches with parcels, and leaves a way in at the joint nearest to `way` (m) if one is asked for. */
-function row(g: Ground, line: Line, district: District, rng: Rng, way: number | null, slanted: readonly [boolean, boolean]): void {
-  const size = SIZES[district];
+function row(g: Ground, line: Line, size: Size, rng: Rng, way: number | null, slanted: readonly [boolean, boolean]): void {
+  const narrow = size.least;
   const [least, most] = size.wide;
   const deepOf = () => rng.range(...size.deep);
   let deep = deepOf();
   let led = false;
-  const runs = openRuns(g, line);
+  const runs = openRuns(g, line, narrow);
   runs.forEach(([from, to], r) => {
     let s = from;
     let last: Spot | null = null;
-    while (to - s >= NARROW) {
+    while (to - s >= narrow) {
       const rest = to - s;
       let w = rng.range(least, most);
       // What is left over goes to the last ones, so that no gap is left that no parcel fits.
@@ -463,13 +468,13 @@ function row(g: Ground, line: Line, district: District, rng: Rng, way: number | 
         const q = at(width);
         return g.fits(q.frame, onFront(q.front, q.a0, q.a1, q.at, SHALLOW));
       };
-      if (!stands(NARROW)) {
+      if (!stands(narrow)) {
         s += 0.25;
         last = null;
         continue;
       }
       // As wide as it was meant, or as there is room.
-      let [lo, hi] = [NARROW, w];
+      let [lo, hi] = [narrow, w];
       if (stands(w)) lo = w;
       while (hi - lo > 0.25) {
         const mid = (lo + hi) / 2;
@@ -579,13 +584,16 @@ export function sharpestCorner(sides: readonly FaceSide[]): { x: number; z: numb
 /**
  * The parcels of the block within `outline` (its kerb, clockwise from above), whose `sides` are its streets' kerbs between
  * the roundings. No two overlap, and none lies on the pavement
- * or on a private drive of the block's (`drives`), which houses stand along and about, or on what is `taken`.
+ * or on a private drive of the block's (`drives`), which houses stand along and about, or on what is `taken`. `gabled`: for
+ * narrow houses in rows, those of side `first` laid before the others.
  */
-export function layRows(outline: Float64Array, sides: readonly FaceSide[], district: District, rng: Rng, drives: readonly PlanDrive[] = [], taken: readonly PlanRect[] = []): Parcel[] {
+export function layRows(outline: Float64Array, sides: readonly FaceSide[], district: District, rng: Rng, drives: readonly PlanDrive[] = [], taken: readonly PlanRect[] = [], gabled = false, first = -1): Parcel[] {
+  const size = gabled ? GABLED : { ...SIZES[district], least: NARROW };
   const lines = sides.map(sideLine);
   const angles = sides.map((s, i) => angleBetween(s, sides[(i + 1) % sides.length]!));
   const order = lines.map((_, i) => i).sort((a, b) => lines[b]!.length - lines[a]!.length || a - b);
   const long = lines[order[0]!]!;
+  if (first >= 0) order.unshift(...order.splice(order.indexOf(first), 1));
   const seed = rng.int(0, 0x7fffffff);
   const mid = long.at(long.length / 2);
   const { frame } = turnedTo(mid.x, mid.z, mid.dx, mid.dz);
@@ -598,16 +606,17 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
   const lay = (on: number, way: number): Ground => {
     const own = new Rng(seed);
     const g = new Ground(outline, [...drives.flatMap(driveBoxes), ...taken.map((r) => boxOf(r.frame, r, -0.01))]);
-    const share = sides.map((s) => shares(s, district, own));
+    const share = sides.map((s) => shares(s, size, own));
     const square = angles.map((a) => a >= SQUARE[0] && a <= SQUARE[1]);
     square.forEach((ok, i) => {
-      if (ok) corner(g, lines, share, i, district);
+      // (A row of narrow houses runs out to the corner, and its last house shows the other street its side.)
+      if (ok && !gabled) corner(g, lines, share, i, size);
     });
     const n = sides.length;
     const slanted = (i: number) => !square[i]! && Math.abs(Math.PI - angles[i]!) > TURN;
-    for (const i of order) row(g, lines[i]!, district, own, i === on ? way : null, [slanted((i + n - 1) % n), slanted(i)]);
-    for (const d of drives) row(g, driveLine(d), district, own, null, [false, false]);
-    g.grow();
+    for (const i of order) row(g, lines[i]!, size, own, i === on ? way : null, [slanted((i + n - 1) % n), slanted(i)]);
+    for (const d of drives) row(g, driveLine(d), size, own, null, [false, false]);
+    g.grow(gabled ? GABLED_MOST : Infinity);
     g.lead();
     inside(g, frame, bounds);
     g.flanks();

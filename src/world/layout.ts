@@ -20,6 +20,7 @@ import { streetPlan } from './streetPlan';
 import { layRows, sharpestCorner, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
 import { layWedges } from './wedges';
+import { gabledHouse, GABLED_LEAST, inFrom, type Gabled } from './gables';
 import { FLATIRON_IN, SIGHTS, sightOn, type Sight } from './sights';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { HEAD_BROW, riseAt, settleTerrain, type Rise } from './terrain';
@@ -114,6 +115,8 @@ export interface Building {
   groundSides: Side[];
   /** On a parcel of its own in a row along the street (rows.ts): the block it is in, and the parcel, in the building's plan. */
   parcel?: { block: number; rect: Rect; fronts: readonly Side[] };
+  /** One of a row of narrow gabled houses (gables.ts). */
+  gabled?: Gabled;
 }
 
 export interface Block {
@@ -1442,19 +1445,38 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     }
     settle(layout, frame, before);
   }
+  const quarter = layout.plan.quarters?.find((q) => inBlock(block, q));
   // The city hall has its block to itself: what its ground leaves is paving round the square.
-  const parcels = sights.some((s) => SIGHTS[s.id].alone) ? [] : layRows(block.outline, sides, block.district, rng, drives, taken);
-  for (const p of parcels) buildParcel(layout, p, block, rng, taken.length + parcels.length > 2);
+  const parcels = sights.some((s) => SIGHTS[s.id].alone) ? [] : layRows(block.outline, sides, block.district, rng, drives, taken, !!quarter, quarter?.market ? sides.findIndex((s) => s.street?.line.name === quarter.market) : -1);
+  for (const p of parcels) buildParcel(layout, p, block, rng, taken.length + parcels.length > 2, quarter && { market: onStreet(p, sides) === quarter.market });
   return taken.length + parcels.length > 0;
 }
 
+/** How wide a parcel is along its street. */
+const wide = (p: Parcel) => (p.fronts[0] === 'N' || p.fronts[0] === 'S' ? rectW(p.rect) : rectD(p.rect));
+
+/** The name of the street a parcel is turned to. */
+function onStreet(p: Parcel, sides: readonly FaceSide[]): string | null {
+  if (!p.fronts[0]) return null;
+  const c = rectCentre(p.frame, inFrom(p.rect, p.fronts[0], 0, 0));
+  const off = (s: FaceSide) => nearestOnLine(s.pts, c.x, c.z).d;
+  return sides.reduce((a, s) => (off(s) < off(a) ? s : a)).street?.line.name ?? null;
+}
+
 /** What comes on a parcel of a row (rows.ts): a building by the block's district, and within the block its yards and car parks. */
-function buildParcel(layout: CityLayout, p: Parcel, block: Block, rng: Rng, parking: boolean): void {
+function buildParcel(layout: CityLayout, p: Parcel, block: Block, rng: Rng, parking: boolean, quarter?: { market: boolean }): void {
   const from = marks(layout);
   const d = block.district;
   const least = Math.min(rectW(p.rect), rectD(p.rect));
   if (p.kind === 'paved') layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: 'plaza' });
-  else if (p.kind === 'inside' && d !== 'hillcrest' && d !== 'westside') {
+  else if (quarter && p.kind !== 'inside' && wide(p) < GABLED_LEAST) layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: 'yard' });
+  else if (quarter && p.kind !== 'inside') {
+    const last = layout.buildings[from.buildings - 1];
+    const b = gabledHouse(from.buildings, p, block, quarter.market, last?.parcel?.block === block.id ? last.gabled : undefined, rng);
+    b.parcel = { block: block.id, rect: p.rect, fronts: p.fronts };
+    layout.buildings.push(b);
+    layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: b.gabled!.shop ? 'plaza' : 'yard' });
+  } else if (p.kind === 'inside' && d !== 'hillcrest' && d !== 'westside') {
     if (d === 'docks' && least >= 24) makeContainerYard(layout, p.rect, rng);
     else if (p.way && least >= COURT_PARKING) makeParkingLot(layout, p.rect, rng);
     // One that no car gets to is a garden.
@@ -1990,6 +2012,10 @@ function assignGroundFloors(layout: CityLayout): void {
     const f = front.get(b);
     const t0 = b.tiers[0];
     if (!f || !t0 || f.sides.length === 0) continue;
+    if (b.gabled) {
+      [b.ground, b.groundSides] = [b.gabled.shop ? 'shops' : 'house', f.sides];
+      continue;
+    }
     const rng = new Rng(hashInts(layout.seed, b.id));
     const special = b.special;
     let ground: GroundFloor;

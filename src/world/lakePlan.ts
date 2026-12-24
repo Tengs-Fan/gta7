@@ -96,6 +96,8 @@ export const LAKEFRONT: Drawing = {
     arches: [{ j: 5, half: 27, rise: 14 }],
     southSea: 480,
     sights: [{ id: 'tower', bi: 6, bj: 9, front: 'W' }, { id: 'hall', bi: 5, bj: 6, front: 'W' }, { id: 'dome', bi: 6, bj: 9, front: 'N' }, { id: 'flatiron', bi: 5, bj: 4, front: 'S' }, { id: 'market', bi: 4, bj: 9, front: 'S' }, { id: 'castle', bi: 5, bj: 0, front: 'S' }],
+    // Narrow brick houses in and below the circle, and the market street that leads to it.
+    quarters: [{ bi: 1, bj: 4 }, { bi: 1, bj: 5 }, { bi: 0, bj: 2, market: 'Palmetto St' }, { bi: 1, bj: 2, market: 'Palmetto St' }, { bi: 0, bj: 3, market: 'Palmetto St' }],
     // From the foot of Azura Ave across the harbour to Ferry Island.
     jetties: [
       { rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },

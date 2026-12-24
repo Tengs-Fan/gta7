@@ -30,7 +30,9 @@ import { lotsOf, type HouseLot } from './houseLots';
 import { drawBack } from './backs';
 import { joints } from './joints';
 import { bar } from './promenade';
-import { blankUv, cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
+import { BLANK_V, blankUv, cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
+import { GARDEN } from '../../world/gables';
+import { drawGabled, gabledColor, gabledFront, GABLED_SILL, shopLid } from './gables';
 import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitReady, streetWallOf } from './streetFacade';
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
 import {
@@ -285,6 +287,26 @@ export function buildBuildings(view: CityView): void {
     // Per-building seed (k / 1000) for the night windows, so neighbours of one style never match; each tier's walls carry
     // it under their roof's height (facadeSeed).
     const night = (hashInts(b.id, 0x5eed) % 1000) / 1000;
+    if (b.gabled && houses && shops) {
+      const color = gabledColor(b);
+      const brick = blockWall(b);
+      tones.set(b.id, [brick[0]! * color[0], brick[1]! * color[1], brick[2]! * color[2]]);
+      const t = b.tiers[0]!;
+      if (b.gabled.shop) {
+        const cell = FACADE_CELL.brick;
+        gb.seed = facadeSeed(b.height, night);
+        groundTier(view, gb, front, decor, relief, b, blockOf(layout, b)!, t, new Set(b.groundSides), { kind: 'facade', w: cell.w * FACADE_COLS, h: cell.h * FACADE_ROWS, offU: 0, offV: BLANK_V, baseY: t.y0 }, color, b.style, lights, shops, null, new Set());
+        shopLid(houses, roofs, b, color);
+      } else {
+        const { wl, door } = gabledFront(b);
+        const [ax, az, bx, bz] = [wl.x0, wl.z0, wl.x0 + wl.ux * wl.len, wl.z0 + wl.uz * wl.len];
+        shops.houseDoor({ ax, az, bx, bz, y0: t.y0, y1: t.y1, gap: GARDEN, seed: hashInts(b.id, 0xd0) }, door, GABLED_SILL);
+        porch(decor, ax, az, wl.ux, wl.uz, door, t.y0, b, lights, FRONT_HOME + night, true, GABLED_SILL);
+      }
+      drawGabled(houses, gb, b, color, night);
+      standing(b.frame, from);
+      continue;
+    }
     const cell = FACADE_CELL[b.style];
     const tints = allTints[b.style];
     const tint = hexToRgb(tints[Math.floor(b.tint * tints.length) % tints.length]!);
