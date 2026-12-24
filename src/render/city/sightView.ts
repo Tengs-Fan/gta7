@@ -10,6 +10,7 @@ import { NIGHT_HASH, patchBuildingFog, type BuildingUniforms } from './facadeSha
 import type { NightUniforms } from './shared';
 import { assets } from '../assets';
 import { sharedAtlas, streetKitReady } from './streetFacade';
+import type { QualityTier } from '../quality';
 
 const URLS = import.meta.glob('../../assets/landmarks/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
@@ -38,6 +39,8 @@ export async function fetchSights(sights: ReadonlyArray<{ id: SightId }>): Promi
   await Promise.race([all, new Promise((r) => setTimeout(r, TIMEOUT_MS))]);
 }
 
+/** From how far (m) on the great concrete surfaces go without their scans, and windows without the rooms behind them, on Medium and below: they fill the view at the city hall. */
+const PLAIN = 40;
 /** How far (m) from its middle the full model is drawn, against the reach of the shop fronts' detail on the tier (kitLod.ts). */
 const REACH = 2.4;
 
@@ -50,7 +53,9 @@ varying vec3 vOwn;
 flat varying vec3 vKind;
 varying float vLight;
 uniform float uStep;
-uniform vec3 uMid;`;
+uniform vec3 uMid;
+// To the last bit the same in the program that lays down the depth.
+invariant gl_Position;`;
 
 const VERT_BEGIN = /* glsl */ `
 vTint = vec4( _tint.rgb * _tint.rgb, _tint.a );
@@ -92,6 +97,7 @@ uniform vec3 uLamps;
 uniform float uOpen;
 uniform float uGroup;
 uniform float uDusk;
+uniform float uPlain;
 #ifdef SIGHT_MASONRY
 uniform sampler2D uBrick;
 uniform sampler2D uBrickRelief;
@@ -140,9 +146,11 @@ vec3 inside( vec2 on, vec2 way, float room ) {
 /**
  * The scan's lightness against its mean, one look at the level of detail that fits a pixel away m off: read as usual, a scan
  * drawn out into streaks would cost up to sixteen looks. dense: the scan's points to a metre along its finer way.
+ * Beyond uPlain it is its own mean.
  */
 float scanAt( vec2 uv, float dense, float away ) {
-  return textureLod( uScan, uv, log2( max( 1.0, away * 0.0021 * dense ) ) ).g / 0.242;
+  if ( away > uPlain ) return 1.0;
+  return mix( textureLod( uScan, uv, log2( max( 1.0, away * 0.0021 * dense ) ) ).g / 0.242, 1.0, smoothstep( 0.6 * uPlain, uPlain, away ) );
 }
 /** How much of a pixel round x lies in the first w of each whole step. */
 float bars( float x, float w ) {
@@ -194,55 +202,57 @@ if ( layer <= 1 ) {
   }
 } else if ( layer == 2 ) {
   vec2 cell = floor( vSurf );
-  // Lit by the room, as many windows wide on every floor as uGroup says and a few more or less, one here and there not as its neighbours.
-  float wide = uGroup * ( 0.7 + 0.6 * nightHash( vec2( cell.y, 3.0 ) ) );
-  vec2 room = vec2( floor( ( cell.x + 40.0 * nightHash( vec2( cell.y, 17.0 ) ) ) / wide ), cell.y );
   float h = nightHash( cell + 11.0 );
-  float k = nightHash( room * 1.7 + 5.0 );
-  float dark = nightHash( room + 23.0 );
-  dark = mix( dark, h, step( 0.93, nightHash( cell * 2.3 + 1.0 ) ) );
   // Too far to tell one window from the next, all of them are their mean.
   float blur = smoothstep( 0.35, 1.1, max( fwidth( vSurf.x ), fwidth( vSurf.y ) ) );
   float blind = mix( step( 0.7, h ), 0.3, blur );
   tone = tone * tone * ( 0.12 + 0.3 * blind );
   sightRough = 0.09;
   sightF0 = vec3( 0.15, 0.17, 0.19 );
-  float share = uOpen < 0.0 ? 0.1 + 0.75 * uOccupancy : uOpen;
+  if ( uNight > 0.0 ) {
+    // Lit by the room, as many windows wide on every floor as uGroup says and a few more or less, one here and there not as its neighbours.
+    float wide = uGroup * ( 0.7 + 0.6 * nightHash( vec2( cell.y, 3.0 ) ) );
+    vec2 room = vec2( floor( ( cell.x + 40.0 * nightHash( vec2( cell.y, 17.0 ) ) ) / wide ), cell.y );
+    float k = nightHash( room * 1.7 + 5.0 );
+    float dark = nightHash( room + 23.0 );
+    dark = mix( dark, h, step( 0.93, nightHash( cell * 2.3 + 1.0 ) ) );
+    float share = uOpen < 0.0 ? 0.1 + 0.75 * uOccupancy : uOpen;
 #ifdef SIGHT_MASONRY
-  // Shops at the street are lit, all of them.
-  if ( uOpen < 0.0 && vOwn.y < 4.7 ) share = 0.96;
+    // Shops at the street are lit, all of them.
+    if ( uOpen < 0.0 && vOwn.y < 4.7 ) share = 0.96;
 #endif
-  // One great room behind all its windows is lit evenly.
-  k = mix( k, 0.55, step( 0.9, share ) );
-  float lit = mix( step( 1.0 - share, dark ) * ( 0.28 + 0.5 * k ), share * 0.5, blur );
-  vec3 warm = mix( vec3( 1.0, 0.68, 0.38 ), vec3( 1.0, 0.86, 0.66 ), mix( k, 0.5, blur ) );
-  // The room behind: brighter to its ceiling, a dark floor.
-  float up = fract( vSurf.y );
-  lit *= mix( 0.35 + 0.8 * smoothstep( 0.1, 0.85, up ), 0.8, blur );
-  if ( uTower > 0.5 && vOwn.y < 190.0 && vOwn.y > 11.0 ) {
-    // The shaft's three lifts, each a lit cabin on its way up or down, behind glass that is dark else.
-    float which = floor( mod( atan( - vOwn.z, vOwn.x ) / 2.0944 + 0.25, 3.0 ) );
-    float way = abs( fract( uTime / 96.0 + which * 0.37 ) * 2.0 - 1.0 );
-    float cabin = 14.0 + 172.0 * smoothstep( 0.04, 0.96, way );
-    lit = 0.05 + 2.2 * ( 1.0 - smoothstep( 1.3, 1.7, abs( vOwn.y - cabin ) ) );
-  }
-  sightGlow = warm * lit * uNight * 0.95;
-  // Up close one looks into the room.
-  float close = 1.0 - smoothstep( 30.0, 75.0, away );
-  if ( close > 0.0 && uNight > 0.0 && lit > 0.0 && vKind.z < 0.5 && ( uTower < 0.5 || vOwn.y < 11.0 || vOwn.y > 190.0 ) ) {
-    vec3 n = normalize( vNormal );
-    vec3 q0 = dFdx( - vViewPosition );
-    vec3 q1 = dFdy( - vViewPosition );
-    vec2 s0 = dFdx( vSurf );
-    vec2 s1 = dFdy( vSurf );
-    vec3 a = cross( q1, n );
-    vec3 b = cross( n, q0 );
-    float det = dot( q0, a );
-    vec3 ray = normalize( - vViewPosition );
-    float into = max( 0.08, - dot( ray, n ) );
-    if ( abs( det ) > 1e-12 ) {
-      vec2 way = vec2( dot( ray, a * s0.x + b * s1.x ), dot( ray, a * s0.y + b * s1.y ) ) / ( det * into );
-      sightGlow *= mix( vec3( 1.0 ), inside( vSurf, way, room.x + room.y * 7.0 ) / max( 0.35, 0.35 + 0.8 * smoothstep( 0.1, 0.85, up ) ), close );
+    // One great room behind all its windows is lit evenly.
+    k = mix( k, 0.55, step( 0.9, share ) );
+    float lit = mix( step( 1.0 - share, dark ) * ( 0.28 + 0.5 * k ), share * 0.5, blur );
+    vec3 warm = mix( vec3( 1.0, 0.68, 0.38 ), vec3( 1.0, 0.86, 0.66 ), mix( k, 0.5, blur ) );
+    // The room behind: brighter to its ceiling, a dark floor.
+    float up = fract( vSurf.y );
+    lit *= mix( 0.35 + 0.8 * smoothstep( 0.1, 0.85, up ), 0.8, blur );
+    if ( uTower > 0.5 && vOwn.y < 190.0 && vOwn.y > 11.0 ) {
+      // The shaft's three lifts, each a lit cabin on its way up or down, behind glass that is dark else.
+      float which = floor( mod( atan( - vOwn.z, vOwn.x ) / 2.0944 + 0.25, 3.0 ) );
+      float way = abs( fract( uTime / 96.0 + which * 0.37 ) * 2.0 - 1.0 );
+      float cabin = 14.0 + 172.0 * smoothstep( 0.04, 0.96, way );
+      lit = 0.05 + 2.2 * ( 1.0 - smoothstep( 1.3, 1.7, abs( vOwn.y - cabin ) ) );
+    }
+    sightGlow = warm * lit * uNight * 0.95;
+    // Up close one looks into the room.
+    float close = 1.0 - smoothstep( min( 30.0, 0.6 * uPlain ), min( 75.0, uPlain ), away );
+    if ( close > 0.0 && lit > 0.0 && vKind.z < 0.5 && ( uTower < 0.5 || vOwn.y < 11.0 || vOwn.y > 190.0 ) ) {
+      vec3 n = normalize( vNormal );
+      vec3 q0 = dFdx( - vViewPosition );
+      vec3 q1 = dFdy( - vViewPosition );
+      vec2 s0 = dFdx( vSurf );
+      vec2 s1 = dFdy( vSurf );
+      vec3 a = cross( q1, n );
+      vec3 b = cross( n, q0 );
+      float det = dot( q0, a );
+      vec3 ray = normalize( - vViewPosition );
+      float into = max( 0.08, - dot( ray, n ) );
+      if ( abs( det ) > 1e-12 ) {
+        vec2 way = vec2( dot( ray, a * s0.x + b * s1.x ), dot( ray, a * s0.y + b * s1.y ) ) / ( det * into );
+        sightGlow *= mix( vec3( 1.0 ), inside( vSurf, way, room.x + room.y * 7.0 ) / max( 0.35, 0.35 + 0.8 * smoothstep( 0.1, 0.85, up ) ), close );
+      }
     }
   }
   if ( vKind.z > 0.5 ) {
@@ -335,14 +345,14 @@ const GROUP: Readonly<Record<SightId, number>> = { tower: 9, hall: 6, dome: 14, 
 /** The colour of a landmark's own light on its walls (the tower's goes round). */
 const WASH = { warm: new THREE.Vector3(0.5, 0.4, 0.28), white: new THREE.Vector3(0.36, 0.42, 0.52) } as const;
 
-export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUniforms, nu: NightUniforms): THREE.MeshStandardMaterial {
+export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUniforms, nu: NightUniforms, plain: { value: number } = { value: 1e6 }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial();
   mat.name = 'landmark';
   const masonry = MASONRY.has(id);
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uScan: { value: sharedAtlas('tex.concrete_wall_008.albedo', true) }, uNight: nu.night, uOccupancy: nu.occupancy, uTime: nu.time,
-      uTower: { value: id === 'tower' ? 1 : 0 }, uWash: { value: id === 'dome' ? WASH.white : WASH.warm }, uLamps: { value: new THREE.Vector3(...LAMPS[id]) }, uOpen: { value: OPEN[id] }, uGroup: { value: GROUP[id] }, uDusk: { value: id === 'dome' ? 0.8 : 0 }, uStep: { value: of.scale.x }, uMid: { value: of.position },
+      uTower: { value: id === 'tower' ? 1 : 0 }, uWash: { value: id === 'dome' ? WASH.white : WASH.warm }, uLamps: { value: new THREE.Vector3(...LAMPS[id]) }, uOpen: { value: OPEN[id] }, uGroup: { value: GROUP[id] }, uDusk: { value: id === 'dome' ? 0.8 : 0 }, uPlain: masonry ? { value: 1e6 } : plain, uStep: { value: of.scale.x }, uMid: { value: of.position },
     });
     if (masonry) {
       const scan = (name: string) => ({ value: sharedAtlas(`tex.${name}`, true) });
@@ -368,9 +378,23 @@ export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUnifo
   return mat;
 }
 
-/** The landmarks of a city, for CityView: near or far by the camera, one draw each, seen from as far as one gets. */
+/** Lays down a landmark's depth alone, by its own program's vertices, so that no surface is worked out that another of its own hides. */
+export function depthFirst(like: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ colorWrite: false });
+  mat.name = 'landmark-depth';
+  mat.onBeforeCompile = (shader, renderer) => {
+    like.onBeforeCompile(shader, renderer);
+    shader.fragmentShader = 'void main() {}';
+  };
+  mat.customProgramCacheKey = () => 'landmark-depth';
+  return mat;
+}
+
+/** The landmarks of a city, for CityView: near (its depth first) or far by the camera, seen from as far as one gets. */
 export class SightViews {
   readonly group = new THREE.Group();
+  /** PLAIN on the tiers that have it, else out of reach. */
+  private readonly plainFrom = { value: 1e6 };
   private readonly views: Array<{ sight: Sight; near: THREE.Mesh; far: THREE.Mesh }> = [];
 
   constructor(sights: readonly Sight[], bu: BuildingUniforms, nu: NightUniforms, private readonly software: boolean) {
@@ -382,10 +406,18 @@ export class SightViews {
       const at = new THREE.Matrix4().makeRotationY(sight.frame.rot).setPosition(sight.frame.x, sight.y, sight.frame.z);
       const put = (of: THREE.Mesh, lod: string): THREE.Mesh => {
         of.updateMatrix();
-        const mat = plain ? new THREE.MeshLambertMaterial({ color: 0xa9a49a }) : sightMaterial(sight.id, of, bu, nu);
+        const mat = plain ? new THREE.MeshLambertMaterial({ color: 0xa9a49a }) : sightMaterial(sight.id, of, bu, nu, this.plainFrom);
         const mesh = new THREE.Mesh(of.geometry, mat);
         mesh.name = `landmark-${sight.id}-${lod}`;
         mesh.castShadow = mesh.receiveShadow = !software;
+        // After the other solid things: much of a landmark stands behind them, and its surface costs more than theirs.
+        mesh.renderOrder = 1;
+        if (lod === 'near' && mat instanceof THREE.MeshStandardMaterial) {
+          const depth = new THREE.Mesh(of.geometry, depthFirst(mat));
+          depth.name = `${mesh.name}-depth`;
+          depth.renderOrder = 0.5;
+          mesh.add(depth);
+        }
         mesh.matrixAutoUpdate = false;
         mesh.matrix.multiplyMatrices(at, of.matrix);
         mesh.matrixWorldNeedsUpdate = true;
@@ -398,6 +430,10 @@ export class SightViews {
       this.views.push(view);
     }
     this.update(0, 0, 0);
+  }
+
+  setQuality(tier: QualityTier): void {
+    this.plainFrom.value = tier === 'high' ? 1e6 : PLAIN;
   }
 
   update(x: number, z: number, reach: number): void {

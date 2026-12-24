@@ -11,26 +11,29 @@ test.describe('the attractions', () => {
       g.godMode(true);
       g.setTime(11);
       const farm = g.sim.world.layout.attractions.find((a: { kind: string }) => a.kind === 'farm');
+      // The farm's rectangles lie in its block's own frame: he starts west of its rows and drives along that.
+      const f = farm.frame;
       const m = farm.anchors.mazes[0];
-      const x = m.rect.minX - 6;
-      const z = m.rect.minZ + 4.5 * m.cell + 1;
+      const [lx, lz] = [m.rect.minX - 6, m.rect.minZ + 4.5 * m.cell + 1];
+      const [x, z] = [f.x + f.cos * lx + f.sin * lz, f.z - f.sin * lx + f.cos * lz];
+      const yaw = Math.PI / 2 + f.rot;
       g.teleport(x, z);
       g.spawnVehicle('muscle', true);
-      g.place(x, z, Math.PI / 2);
-      g.setCamera(Math.PI / 2, -0.1);
+      g.place(x, z, yaw);
+      g.setCamera(yaw, -0.1);
       const w = window as unknown as { __corn: number };
       w.__corn = 0;
       g.sim.events.on('propBroken', (e: { index: number }) => {
         if (g.sim.world.layout.props[e.index].kind === 'corn') w.__corn++;
       });
-      return { x, end: m.rect.maxX };
+      return { x, z };
     });
     await page.keyboard.down('w');
     await expect.poll(() => page.evaluate(() => (window as unknown as { __corn: number }).__corn), { timeout: 8000 }).toBeGreaterThanOrEqual(3);
     await page.keyboard.up('w');
     const s = await state(page);
     expect(s.player.vehicle).toBe('muscle');
-    expect(s.player.x).toBeGreaterThan(start.x + 8);
+    expect(Math.hypot(s.player.x - start.x, s.player.z - start.z)).toBeGreaterThan(8);
     await expect(page.locator('body')).toContainText('Hollister Farm');
     expect(errors).toEqual([]);
   });
