@@ -31,59 +31,13 @@ export interface BoxOpts {
   sides?: boolean;
 }
 
-/** Numbers added one after another, in a typed array that doubles when it is full: millions are added while the city is built. */
-class Numbers<A extends Float64Array | Float32Array | Uint32Array> {
-  n = 0;
-
-  constructor(public a: A) {}
-
-  /** Room for `k` more; returns where they go. */
-  room(k: number): number {
-    const at = this.n;
-    this.n += k;
-    if (this.n > this.a.length) {
-      const old = this.a;
-      this.a = new (old.constructor as new (n: number) => A)(Math.max(this.n, old.length * 2));
-      this.a.set(old);
-    }
-    return at;
-  }
-
-  push2(x: number, y: number): void {
-    const at = this.room(2);
-    this.a[at] = x;
-    this.a[at + 1] = y;
-  }
-
-  push3(x: number, y: number, z: number): void {
-    const at = this.room(3);
-    const a = this.a;
-    a[at] = x;
-    a[at + 1] = y;
-    a[at + 2] = z;
-  }
-
-  all(v: readonly number[]): void {
-    const at = this.room(v.length);
-    for (let i = 0; i < v.length; i++) this.a[at + i] = v[i]!;
-  }
-
-  /** What was added, in an array of its own. */
-  done(): A {
-    return this.a.slice(0, this.n) as A;
-  }
-}
-
-const WHITE: RGB = [1, 1, 1];
-
 export class GeoBuilder {
-  // (In full precision till build(), for stand() turns them.)
-  private readonly pos = new Numbers(new Float64Array(48));
-  private readonly nrm = new Numbers(new Float64Array(48));
-  private readonly uv = new Numbers(new Float32Array(32));
-  private readonly col = new Numbers(new Float32Array(48));
-  private readonly seeds = new Numbers(new Float32Array(16));
-  private readonly idx = new Numbers(new Uint32Array(24));
+  private pos: number[] = [];
+  private nrm: number[] = [];
+  private uv: number[] = [];
+  private col: number[] = [];
+  private seeds: number[] = [];
+  private idx: number[] = [];
   private n = 0;
   /** The first vertex that stand() has not been asked about. */
   private plan = 0;
@@ -100,7 +54,7 @@ export class GeoBuilder {
   }
 
   get indexCount(): number {
-    return this.idx.n;
+    return this.idx.length;
   }
 
   /**
@@ -109,22 +63,15 @@ export class GeoBuilder {
    */
   stand(f: Frame): void {
     if (f !== IDENTITY) {
-      const [pos, nrm] = [this.pos.a, this.nrm.a];
-      for (let i = this.plan * 3; i < this.pos.n; i += 3) {
-        const [x, z, nx, nz] = [pos[i]!, pos[i + 2]!, nrm[i]!, nrm[i + 2]!];
-        pos[i] = worldX(f, x, z);
-        pos[i + 2] = worldZ(f, x, z);
-        nrm[i] = f.cos * nx + f.sin * nz;
-        nrm[i + 2] = f.cos * nz - f.sin * nx;
+      for (let i = this.plan * 3; i < this.pos.length; i += 3) {
+        const [x, z, nx, nz] = [this.pos[i]!, this.pos[i + 2]!, this.nrm[i]!, this.nrm[i + 2]!];
+        this.pos[i] = worldX(f, x, z);
+        this.pos[i + 2] = worldZ(f, x, z);
+        this.nrm[i] = f.cos * nx + f.sin * nz;
+        this.nrm[i + 2] = f.cos * nz - f.sin * nx;
       }
     }
     this.plan = this.n;
-  }
-
-  /** The seed of `n` more vertices. */
-  private sow(n: number): void {
-    const at = this.seeds.room(n);
-    this.seeds.a.fill(this.seed, at, at + n);
   }
 
   /** Adds a quad with vertices a, b, c, d in counter-clockwise order seen from the front. */
@@ -151,19 +98,15 @@ export class GeoBuilder {
     ny /= l;
     nz /= l;
     const base = this.n;
-    this.pos.push3(ax, ay, az);
-    this.pos.push3(bx, by, bz);
-    this.pos.push3(cx, cy, cz);
-    this.pos.push3(dx, dy, dz);
-    for (let i = 0; i < 4; i++) this.nrm.push3(nx, ny, nz);
-    this.uv.all(uvs);
+    this.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
+    for (let i = 0; i < 4; i++) this.nrm.push(nx, ny, nz);
+    this.uv.push(...uvs);
     if (this.colored) {
-      const c = color ?? WHITE;
-      for (let i = 0; i < 4; i++) this.col.push3(c[0], c[1], c[2]);
+      const c = color ?? [1, 1, 1];
+      for (let i = 0; i < 4; i++) this.col.push(c[0], c[1], c[2]);
     }
-    if (this.seeded) this.sow(4);
-    this.idx.push3(base, base + 1, base + 2);
-    this.idx.push3(base, base + 2, base + 3);
+    if (this.seeded) this.seeds.push(this.seed, this.seed, this.seed, this.seed);
+    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     this.n += 4;
   }
 
@@ -183,17 +126,15 @@ export class GeoBuilder {
     ny /= l;
     nz /= l;
     const base = this.n;
-    this.pos.push3(ax, ay, az);
-    this.pos.push3(bx, by, bz);
-    this.pos.push3(cx, cy, cz);
-    for (let i = 0; i < 3; i++) this.nrm.push3(nx, ny, nz);
-    this.uv.all(uvs);
+    this.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    for (let i = 0; i < 3; i++) this.nrm.push(nx, ny, nz);
+    this.uv.push(...uvs);
     if (this.colored) {
-      const c = color ?? WHITE;
-      for (let i = 0; i < 3; i++) this.col.push3(c[0], c[1], c[2]);
+      const c = color ?? [1, 1, 1];
+      for (let i = 0; i < 3; i++) this.col.push(c[0], c[1], c[2]);
     }
-    if (this.seeded) this.sow(3);
-    this.idx.push3(base, base + 1, base + 2);
+    if (this.seeded) this.seeds.push(this.seed, this.seed, this.seed);
+    this.idx.push(base, base + 1, base + 2);
     this.n += 3;
   }
 
@@ -224,7 +165,7 @@ export class GeoBuilder {
     for (const z of zs) {
       for (const x of xs) {
         const y = h(x, z);
-        this.pos.push3(x, y, z);
+        this.pos.push(x, y, z);
         const x0 = Math.max(minX, x - e);
         const x1 = Math.min(maxX, x + e);
         const z0 = Math.max(minZ, z - e);
@@ -232,14 +173,14 @@ export class GeoBuilder {
         const gx = (h(x1, z) - h(x0, z)) / (x1 - x0);
         const gz = (h(x, z1) - h(x, z0)) / (z1 - z0);
         const l = Math.hypot(gx, 1, gz);
-        this.nrm.push3(-gx / l, 1 / l, -gz / l);
-        if (uv.kind === 'world') this.uv.push2(x * s, -z * s);
-        else this.uv.push2((x - minX) / (maxX - minX), (maxZ - z) / (maxZ - minZ));
+        this.nrm.push(-gx / l, 1 / l, -gz / l);
+        if (uv.kind === 'world') this.uv.push(x * s, -z * s);
+        else this.uv.push((x - minX) / (maxX - minX), (maxZ - z) / (maxZ - minZ));
         if (this.colored) {
-          const c = color ?? WHITE;
-          this.col.push3(c[0], c[1], c[2]);
+          const c = color ?? [1, 1, 1];
+          this.col.push(c[0], c[1], c[2]);
         }
-        if (this.seeded) this.sow(1);
+        if (this.seeded) this.seeds.push(this.seed);
       }
     }
     const row = xs.length;
@@ -250,8 +191,7 @@ export class GeoBuilder {
         const c = d + 1;
         const a = d + row;
         const b = a + 1;
-        this.idx.push3(a, b, c);
-        this.idx.push3(a, c, d);
+        this.idx.push(a, b, c, a, c, d);
       }
     }
     this.n += xs.length * zs.length;
@@ -281,11 +221,11 @@ export class GeoBuilder {
       const gx = (h(x1, z) - h(x0, z)) / (x1 - x0);
       const gz = (h(x, z1) - h(x, z0)) / (z1 - z0);
       const l = Math.hypot(gx, 1, gz);
-      this.pos.push3(x, h(x, z), z);
-      this.nrm.push3(-gx / l, 1 / l, -gz / l);
-      this.uv.push2(x / scale, -z / scale);
-      if (this.colored) this.col.push3(1, 1, 1);
-      if (this.seeded) this.sow(1);
+      this.pos.push(x, h(x, z), z);
+      this.nrm.push(-gx / l, 1 / l, -gz / l);
+      this.uv.push(x / scale, -z / scale);
+      if (this.colored) this.col.push(1, 1, 1);
+      if (this.seeded) this.seeds.push(this.seed);
       ids.set(key, this.n);
       return this.n++;
     };
@@ -308,7 +248,7 @@ export class GeoBuilder {
             if (on[p]! <= 0) out.push(add(p, ...point(p)));
             if ((on[p]! < 0 && on[q]! > 0) || (on[p]! > 0 && on[q]! < 0)) out.push(cut(p, q));
           });
-          for (let k = 2; k < out.length; k++) this.idx.push3(out[0]!, out[k - 1]!, out[k]!);
+          for (let k = 2; k < out.length; k++) this.idx.push(out[0]!, out[k - 1]!, out[k]!);
         }
       }
     }
@@ -371,21 +311,16 @@ export class GeoBuilder {
         const [ux, uy, uz, vx, vy, vz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2], d[0] - c[0], d[1] - c[1], d[2] - c[2]];
         const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
         const l = (Math.hypot(nx, ny, nz) || 1) * side;
-        this.pos.push3(...p);
-        this.nrm.push3(nx / l, ny / l, nz / l);
-        this.uv.push2(i / (row - 1), 1 - j / (rows.length - 1));
-        if (this.colored) this.col.push3(...color);
-        if (this.seeded) this.sow(1);
+        this.pos.push(...p);
+        this.nrm.push(nx / l, ny / l, nz / l);
+        this.uv.push(i / (row - 1), 1 - j / (rows.length - 1));
+        if (this.colored) this.col.push(...color);
+        if (this.seeded) this.seeds.push(this.seed);
       }));
       for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i + 1 < row; i++) {
         const [a, b, c, d] = [base + (j + 1) * row + i, base + (j + 1) * row + i + 1, base + j * row + i + 1, base + j * row + i];
-        if (side > 0) {
-          this.idx.push3(a, b, c);
-          this.idx.push3(a, c, d);
-        } else {
-          this.idx.push3(b, a, d);
-          this.idx.push3(b, d, c);
-        }
+        if (side > 0) this.idx.push(a, b, c, a, c, d);
+        else this.idx.push(b, a, d, b, d, c);
       }
       this.n += rows.length * row;
     }
@@ -393,13 +328,12 @@ export class GeoBuilder {
 
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos.a.subarray(0, this.pos.n)), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.nrm.a.subarray(0, this.nrm.n)), 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(this.uv.done(), 2));
-    if (this.colored) g.setAttribute('color', new THREE.BufferAttribute(this.col.done(), 3));
-    if (this.seeded) g.setAttribute('aSeed', new THREE.BufferAttribute(this.seeds.done(), 1));
-    const idx = this.idx.done();
-    g.setIndex(new THREE.BufferAttribute(this.n > 65535 ? idx : new Uint16Array(idx), 1));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    if (this.colored) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    if (this.seeded) g.setAttribute('aSeed', new THREE.Float32BufferAttribute(this.seeds, 1));
+    g.setIndex(this.n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;
