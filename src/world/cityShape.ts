@@ -76,6 +76,8 @@ export class CityShape {
   /** Cortez Canal's middle line from beyond the north shore to beyond the south shore, and its half width. */
   readonly canal: Float64Array;
   readonly canalHalf: number;
+  /** From the canal's middle to the blocks' kerbs: at its water, or beyond its green banks. */
+  readonly valleyHalf: number;
   /** The centre line of every grid street, closed ones too, by streetKey. */
   readonly lines = new Map<string, Float64Array>();
   /** Junctions' corners by node * 4 + the arm clockwise of the corner. */
@@ -103,11 +105,12 @@ export class CityShape {
     this.layLines();
     const canalLine = vLines.findIndex((l) => l.name === 'Cortez Canal');
     this.canalHalf = vLines[canalLine]!.width / 2;
+    this.valleyHalf = Math.max(this.canalHalf, plan.valley ?? 0);
     const addArms = (vertical: boolean, i: number, j: number, street: Street | null) => {
       const a = this.id(i, j);
       const b = vertical ? this.id(i, j + 1) : this.id(i + 1, j);
       const line = this.lines.get(streetKey(vertical, i, j))!;
-      const half = (vertical ? vLines[i]! : hLines[j]!).width / 2;
+      const half = street ? street.width / 2 : this.valleyHalf;
       const dir = vertical ? 2 : 1;
       this.arms.set(a * 4 + dir, arm(a, dir, b, street, half, line));
       this.arms.set(b * 4 + ((dir + 2) % 4), arm(b, (dir + 2) % 4, a, street, half, reversed(line)));
@@ -260,7 +263,7 @@ export class CityShape {
     const right = this.corner(this.nextArm(a.node, a.dir, 1));
     count(right, right.sa, a.right);
     // At the canal the bridge runs from bank to bank.
-    for (let d = 0; d < 4; d++) if (this.arms.get(a.node * 4 + d)?.canal) out = Math.max(out, this.canalHalf);
+    for (let d = 0; d < 4; d++) if (this.arms.get(a.node * 4 + d)?.canal) out = Math.max(out, this.valleyHalf);
     return out;
   }
 

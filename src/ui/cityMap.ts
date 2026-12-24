@@ -198,12 +198,14 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.beginPath();
     for (const c of coast) trace(ctx, c, true);
   };
+  const islands = layout.plan.islands ?? [];
   ctx.strokeStyle = PAPER.shoal;
   for (const [w, a] of [[56, 0.16], [32, 0.24], [14, 0.4]] as const) {
     ctx.globalAlpha = a;
     ctx.lineWidth = w;
     shoreline();
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
+    for (const c of islands) trace(ctx, c.pts, true);
     ctx.stroke();
     ctx.beginPath();
     if (country.coast.length) for (const c of country.coast) trace(ctx, c.pts, true);
@@ -211,6 +213,17 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
+
+  // The islands off the city: lawn, with a rim of sand.
+  if (islands.length) {
+    ctx.beginPath();
+    for (const c of islands) trace(ctx, c.pts, true);
+    ctx.fillStyle = GROUND.grass!;
+    ctx.fill();
+    ctx.strokeStyle = PAPER.sand;
+    ctx.lineWidth = 7;
+    ctx.stroke();
+  }
 
   // Las Lomas County: Lake Lomas first, so the beach laid round the land's rectangles covers its edge, then the land and its plots.
   if (!country.coast.length) for (const r of LAKE_RECTS) fillRect(ctx, r, PAPER.lake);
@@ -320,6 +333,13 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.save();
     shoreline();
     ctx.clip();
+    if (layout.plan.valley) {
+      ctx.beginPath();
+      trace(ctx, canal.pts, false);
+      ctx.strokeStyle = BLOCK.park[0];
+      ctx.lineWidth = layout.plan.valley * 2;
+      ctx.stroke();
+    }
     for (const [w, color] of [[canal.width + 2 * hair(1, 2), PAPER.shoreLine], [canal.width, PAPER.sea], [canal.width * 0.6, PAPER.shoal]] as const) {
       ctx.globalAlpha = color === PAPER.shoal ? 0.25 : 1;
       ctx.beginPath();
