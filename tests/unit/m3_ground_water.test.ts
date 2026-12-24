@@ -21,6 +21,7 @@ import { coverWetness, puddleMask, WET_DARKEN, WET_FLATTEN, WET_ROUGHNESS } from
 import { BEACH_W, CROSSWALK_W, CURB_H, LANE_W, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../src/world/constants';
 import { sandHeight } from '../../src/world/layout';
 import { input, makeSim, world } from './helpers';
+import { oneAtATime } from './one_renderer';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -97,7 +98,7 @@ vi.mock('three', async (importOriginal) => {
 const HDR = { renderer: '', halfFloat: true };
 const SOFTWARE = { renderer: 'Google SwiftShader', halfFloat: true };
 const canvas = (): HTMLCanvasElement => document.createElement('canvas') as unknown as HTMLCanvasElement;
-const renderer = (quality: 'high' | 'medium' | 'low', gpu = HDR): GameRenderer => new GameRenderer(canvas(), world(), { quality, fov: 68, gpu });
+const renderer = oneAtATime((quality: 'high' | 'medium' | 'low', gpu: typeof HDR = HDR) => new GameRenderer(canvas(), world(), { quality, fov: 68, gpu }));
 
 /** A GLSL expression of floats in mix, pow, smoothstep and clamp, run in JavaScript with the given variables. */
 function glsl(expr: string, vars: Record<string, number>): number {
