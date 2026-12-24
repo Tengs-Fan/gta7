@@ -15,7 +15,7 @@ import { foamLaceGlsl, foamTexture, sandRipplesTexture } from '../shoreFoam';
 import { SURF_SWASH_GLSL } from '../waves';
 import { streetFrom, streetTo } from './shapes';
 import { KERBSTONE_W, LAWN_OVERHANG } from './verges';
-import { cityRoadGlsl, crackGlsl, DETAIL_PARS_GLSL, grassHighGlsl, KERB_HIGH_GLSL, LOT_HIGH_GLSL, PAINT_HIGH_GLSL, PAVING_HIGH_GLSL, ROAD_DECODE_GLSL, PLAIN_HIGH_GLSL, ROAD_HIGH_GLSL, SAND_HIGH_GLSL, SAND_NORMAL_HIGH_GLSL, STREET_WEAR_GLSL } from './groundDetail';
+import { cityRoadGlsl, COURT_GLSL, crackGlsl, DETAIL_PARS_GLSL, grassHighGlsl, KERB_HIGH_GLSL, LOT_HIGH_GLSL, PAINT_HIGH_GLSL, PAVING_HIGH_GLSL, ROAD_DECODE_GLSL, PLAIN_HIGH_GLSL, ROAD_HIGH_GLSL, SAND_HIGH_GLSL, SAND_NORMAL_HIGH_GLSL, STREET_WEAR_GLSL } from './groundDetail';
 
 export type GroundDetail = 'road' | 'lot' | 'kerb' | 'curb' | 'grass' | 'sand' | 'paving' | 'plain';
 export type AnisoTier = 'high' | 'medium' | 'low' | 'software';
@@ -367,16 +367,18 @@ ${high ? SAND_HIGH_GLSL : ''}
 
 /**
  * Plazas, forecourts and park paths: the texture's 0.75 m pavers each take their own tone, about one in twenty-five
- * weathered darker and warmer, under the plain surface's broad variation; the per-paver tone fades out before it would shimmer.
+ * weathered darker and warmer, under the plain surface's broad variation; the per-paver tone fades out before it would shimmer. The city's courts wear COURT_GLSL as well.
  */
-const FS_PAVING = (high: boolean) => /* glsl */ `
+const FS_PAVING = (high: boolean, city: boolean) => /* glsl */ `
 {
   vec2 pv = floor( gp / 0.75 );
   float fade = 1.0 - smoothstep( 0.2, 0.45, gpx );
   float stain = step( 0.96, gHash( pv + 4.2 ) );
   vec3 tone = mix( 0.88, 1.08, gHash( pv ) ) * mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.96, 0.99, 1.04 ), gHash( pv + 2.7 ) ) * mix( vec3( 1.0 ), vec3( 0.84, 0.8, 0.74 ), stain );
-  diffuseColor.rgb *= mix( vec3( 1.0 ), tone, fade ) * mix( 0.9, 1.06, gN( gp * 0.05 + 0.3 ) ) * mix( 0.95, 1.03, gN( gp * 0.21 + 0.8 ) );
-${high ? PAVING_HIGH_GLSL : ''}
+  float slow = gN( gp * 0.05 + 0.3 );
+  float quick = gN( gp * 0.21 + 0.8 );
+  diffuseColor.rgb *= mix( vec3( 1.0 ), tone, fade ) * mix( 0.9, 1.06, slow ) * mix( 0.95, 1.03, quick );
+${city ? COURT_GLSL : ''}${high ? PAVING_HIGH_GLSL : ''}
 }`;
 
 const FS_PLAIN = (high: boolean) => /* glsl */ `
@@ -426,7 +428,7 @@ export function albedoGlsl(detail: GroundDetail, high: boolean, city: boolean, s
     case 'sand':
       return FS_SAND(high);
     case 'paving':
-      return FS_PAVING(high);
+      return FS_PAVING(high, city);
     case 'plain':
       return FS_PLAIN(high);
   }
@@ -576,7 +578,7 @@ export class GroundSurfaces {
    * Adds the surface's detail patch (no-op on the software tier). Chains any patch already on the material. `city`: the
    * city's own variant, whose High detail reads the city's attributes (aRoadSide on its roads, aLawn on its lawns) and
    * draws what belongs to a kerbed street (oil at the stop lines, trenches, junction boxes, car parks' bays, mown parks);
-   * Las Lomas County's materials never take it. Below High both variants compile the same program.
+   * Las Lomas County's materials never take it. Below High both variants compile the same program, but for the city's paved courts (COURT_GLSL on every tier).
    */
   patch(mat: THREE.MeshStandardMaterial, detail: GroundDetail, city = false): THREE.MeshStandardMaterial {
     if (this.software) return mat;
@@ -600,7 +602,7 @@ export class GroundSurfaces {
       if (detail === 'sand') fs = fs.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL_SAND(high)}`);
       shader.fragmentShader = fs;
     };
-    mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}|gta7-ground-${detail}${this.high ? (city ? '-high-city' : '-high') : ''}`;
+    mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}|gta7-ground-${detail}${this.high ? (city ? '-high-city' : '-high') : city && detail === 'paving' ? '-city' : ''}`;
     this.patched.push(mat);
     return mat;
   }

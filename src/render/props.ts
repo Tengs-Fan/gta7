@@ -55,6 +55,9 @@ import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
 import { chainFrameGeometry, chainFrameMaterial, chainWireGeometry, chainWireMaterial, noticeGeometry, noticeMaterial } from './city/chainLink';
 
+/** A billboard on posts is a closed case, thicker (m) than its posts. */
+const BOARD_THICK = 0.72;
+
 interface InstanceRef {
   mesh: THREE.InstancedMesh;
   index: number;
@@ -1974,10 +1977,10 @@ export class PropsView {
   private readonly boardFaces: THREE.BufferGeometry[] = [];
   private readonly boardSteel: THREE.BufferGeometry[] = [];
 
-  /** One board: `ad` printed on both faces of a panel of w by h, its middle `y` over the foot, on `legs`. */
-  private addBoard(at: { x: number; y: number; z: number; rot: number }, w: number, h: number, y: number, ad: number, legs: THREE.BufferGeometry[], steel: number): void {
+  /** One board: `ad` printed on both faces of a panel of w by h and `thick`, its middle `y` over the foot, on `legs`. */
+  private addBoard(at: { x: number; y: number; z: number; rot: number }, w: number, h: number, y: number, ad: number, legs: THREE.BufferGeometry[], steel: number, thick = 0.3): void {
     const m = new THREE.Matrix4().makeRotationY(at.rot).setPosition(at.x, at.y, at.z);
-    const panel = box(w, h, 0.3, 0, y, 0).toNonIndexed();
+    const panel = box(w, h, thick, 0, y, 0).toNonIndexed();
     // A box's faces run +x, -x, +y, -y, +z, -z, six vertices each: the last two carry the print, the rest is the rim.
     const part = (from: number, to: number): THREE.BufferGeometry => {
       const g = new THREE.BufferGeometry();
@@ -1996,7 +1999,8 @@ export class PropsView {
   }
 
   private addBillboard(p: Prop, k: number): void {
-    this.addBoard(p, 12, 6, 8.2, k, [cyl(0.25, 0.3, 9, 8, -4.5, 0, 0), cyl(0.25, 0.3, 9, 8, 4.5, 0, 0), box(11, 0.3, 0.3, 0, 4.6, 0)], 0x55585e);
+    // The posts end inside it: through a thinner one they stood before the print, on both faces.
+    this.addBoard(p, 12, 6, 8.2, k, [cyl(0.25, 0.3, 9, 8, -4.5, 0, 0), cyl(0.25, 0.3, 9, 8, 4.5, 0, 0), box(11, 0.3, 0.3, 0, 4.6, 0)], 0x55585e, BOARD_THICK);
   }
 
   /** Every billboard of the map, on its roof or on its posts, in two draws: seven each for some forty of them was a sixth of a street view. */
