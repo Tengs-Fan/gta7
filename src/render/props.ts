@@ -17,6 +17,7 @@ import { BeachLitter } from './city/beachLitter';
 import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
+import { FENCE_GATE, FENCE_NOTICE } from '../world/dockFence';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
 import { PARK_LAMP } from '../world/parkLamps';
 import { wallLamps } from '../world/wallLamps';
@@ -37,7 +38,9 @@ import {
 import { dressingItems, type DressingItem, type DressingKind } from './dressing';
 import { WIND_GLSL, windAmplitude } from './wind';
 import { SHADOW_LAYER } from './vehicleBatches';
-import { CONTAINER, containerGeometry, containerTexture, ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from './setPieceModels';
+import { containerGeometry, containerMaterial, containerPaint } from './city/container';
+import { boxMatrix, dockLight, isTurned } from './city/dockLight';
+import { ferrisLegsGeometry, ferrisWheelGeometry, gondolaGeometry } from './setPieceModels';
 import { CORN_H, cornGeometry, cornTexture, headstoneGeometry, HEADSTONE_SHAPES, ironFenceGeometry, pumpkinGeometry } from './attractionModels';
 import { speakerGeometry } from './country/driveIn';
 import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFenceGeometry, propaneGeometry, scarecrowGeometry } from './country/farmModels';
@@ -45,6 +48,7 @@ import { roadsideAtlas, roadsideGeometry } from './country/roadside';
 import { PINE_H, CONIFER_ID, coniferGeometry, patchPine, PINE_BARK_ID, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
 import { pumpGeometry } from './country/town';
+import { chainFrameGeometry, chainFrameMaterial, chainWireGeometry, chainWireMaterial, noticeGeometry, noticeMaterial } from './city/chainLink';
 
 interface InstanceRef {
   mesh: THREE.InstancedMesh;
@@ -940,6 +944,7 @@ export class PropsView {
     this.buildSimple(get('bench'), benchGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0.15 }));
     this.buildSimple(get('bin'), binGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }));
     this.buildContainers(get('container'));
+    this.buildChainLink(get('chainlink'));
     this.buildCorn(get('corn'));
     this.makeInstanced(pumpkinGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.55 }), get('pumpkin'), PropsView.standard, {
       color: (p, c) => c.setHSL(0.05 + (p.rot % 1) * 0.02, 0.95, 0.3 + (p.scale - 1) * 0.1),
@@ -1787,21 +1792,27 @@ export class PropsView {
     return { at, color: this.litColors[mesh.geometry.getAttribute('aLit').getY(q)]!.clone() };
   }
 
+  /** The docks' fences (city/chainLink.ts): the wire casts no shadow, only what holds it up. All in one place: a batch each, not one per cell. */
+  private buildChainLink(list: number[]): void {
+    const kind = (i: number) => this.world.layout.props[i]!.color;
+    const [frame, wire] = [chainFrameMaterial(), chainWireMaterial()];
+    for (const gate of [false, true]) {
+      const own = list.filter((i) => (kind(i) === FENCE_GATE) === gate);
+      this.makeInstanced(chainFrameGeometry(gate), frame, own, PropsView.standard, { chunked: true });
+      this.makeInstanced(chainWireGeometry(gate), wire, own, PropsView.standard, { shadow: false, chunked: true });
+    }
+    this.makeInstanced(noticeGeometry(), noticeMaterial(), list.filter((i) => kind(i) === FENCE_NOTICE), PropsView.standard, { shadow: false, chunked: true });
+  }
+
   /**
-   * The docks' containers: the framed, corrugated model (setPieceModels.ts), its length turned along the prop's long side
-   * and scaled to its box, one instanced batch per cell as the plain boxes were.
+   * The docks' containers (city/container.ts), the length turned along the prop's long side and scaled to its box, one
+   * instanced batch per cell. By their place, half of them show their doors to the other end.
    */
   private buildContainers(list: number[]): void {
-    const mat = new THREE.MeshStandardMaterial({ map: containerTexture(), vertexColors: true, roughness: 0.65, metalness: 0.3 });
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    this.makeInstanced(containerGeometry(), mat, list, (p, m) => {
-      const alongX = p.w > p.d;
-      q.setFromAxisAngle(up, alongX ? Math.PI / 2 : 0);
-      const len = Math.max(p.w, p.d);
-      const wid = Math.min(p.w, p.d);
-      m.compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(wid / CONTAINER.wid, p.h / CONTAINER.h, len / CONTAINER.len));
-    }, { color: (p, c) => c.setHex(p.color) });
+    const light = dockLight(this.world.layout);
+    const geo = containerGeometry();
+    geo.setAttribute('aBoxRow', new THREE.InstancedBufferAttribute(Float32Array.from(list, (i) => light.row.get(i)!), 1));
+    this.makeInstanced(geo, containerMaterial(light), list, (p, m) => void boxMatrix(p, isTurned(p), m), { color: (p, c) => c.setHex(containerPaint(p.color)) });
   }
 
   private buildFountain(p: Prop): void {

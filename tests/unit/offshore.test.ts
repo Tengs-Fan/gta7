@@ -110,11 +110,13 @@ describe('Turbine Row', () => {
       ...L.country.valley.hedges.map(() => 'hedge'),
       ...L.country.valley.solids.map((s) => s.tag),
       ...L.country.oddities.solids.map((s) => s.tag),
-      ...L.props.slice(L.firstQuaySignal).map(() => 'signal'),
+      ...L.props.slice(L.firstQuaySignal, L.firstDockFence).map(() => 'signal'),
       // The shops' rooms (world/shops.ts), whose own tests know them.
-      ...rest.slice(olderColliders(W).length - first, rest.length - W.parkLamps.length).map((c) => c.tag),
+      ...rest.slice(olderColliders(W).length - first, rest.length - W.parkLamps.length - (L.props.length - L.firstDockFence)).map((c) => c.tag),
       // The parks' and the promenade's lanterns, after everything older (world/parkLamps.ts).
       ...W.parkLamps.map(() => 'lamp'),
+      // The docks' fences, last (world/dockFence.ts).
+      ...L.props.slice(L.firstDockFence).map(() => 'bench'),
     ]);
     for (const [i, t] of turbines.entries()) {
       const c = rest[i]!;

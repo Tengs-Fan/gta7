@@ -11,6 +11,7 @@ import {
   AVENUE_W, BEACH_W, BOARDWALK_W, CITY_SEED, CROSSWALK_W, CURB_H, GRID_N, PED_INSET,
   PROMENADE_W, PROP_INSET, SAND_DROP, SIDEWALK_W, STREET_W, WATER_Y,
 } from './constants';
+import { dockFence } from './dockFence';
 import { buildOffshore, type Offshore } from './offshore';
 import { settleTerrain, type Rise } from './terrain';
 
@@ -40,7 +41,9 @@ export type PropKind =
   // Las Lomas County's roadside oddities (world/country/oddities.ts): a mailbox or a hand-painted sign on its post, which one in `color`.
   | 'roadside'
   // Pinewood's pines and the valley's (world/country/lakeland.ts): a tall narrow conifer, not the broadleaf trees' round crown.
-  | 'pine';
+  | 'pine'
+  // The docks' container yards' fences (world/dockFence.ts): which length one is, in `color`.
+  | 'chainlink';
 /** The `contact...` kinds are mission givers' places: which one a POI is, and how it is built, is the SPECIALS row's business. */
 export type PoiKind = 'safehouse' | 'hospital' | 'police' | 'spray' | 'gunshop' | 'bank' | 'marina' | `contact${string}`;
 export type RoofPropKind = 'ac' | 'tank' | 'antenna' | 'billboard' | 'helipad';
@@ -267,6 +270,8 @@ export interface CityLayout {
    * so every older prop keeps its index.
    */
   firstQuaySignal: number;
+  /** The docks' fences stand after those, from this index on (world/dockFence.ts). */
+  firstDockFence: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -607,6 +612,7 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
     monorail: noMonorail(),
     country: noCountry(),
     firstQuaySignal: 0,
+    firstDockFence: 0,
   };
 
   // Blocks: one per cell, one per superblock, none on a sea cell.
@@ -686,6 +692,8 @@ export function generateCity(seed: number = CITY_SEED): CityLayout {
   buildCountry(layout);
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
+  layout.firstDockFence = layout.props.length;
+  layout.props.push(...dockFence(layout));
 
   // Final sanity: never leave NaN in generated data.
   for (const b of layout.buildings) {

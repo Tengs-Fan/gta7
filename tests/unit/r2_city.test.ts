@@ -108,7 +108,9 @@ const STREET_FACING_DIST = 10;
  * corners' signals (the props from firstQuaySignal on) and that field, as the layout stood before they stood again.
  */
 function layoutHash(older = false): string {
-  const full = generateCity();
+  // Without the docks' fences (world/dockFence.ts), which follow every other prop.
+  const { firstDockFence, ...rest } = generateCity();
+  const full = { ...rest, props: rest.props.slice(0, firstDockFence) };
   const { firstQuaySignal, ...before } = full;
   const L = older ? { ...before, props: full.props.slice(0, firstQuaySignal) } : full;
   const buildings = L.buildings.map((b) => {

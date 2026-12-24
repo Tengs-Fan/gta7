@@ -8,9 +8,11 @@ import type { StaticWorld } from '../../world/staticWorld';
 import { DRESSING_SIZE, DressingRules } from '../dressing';
 import { drumGeometry, ModelBuilder, tyreRackGeometry, tyreStackGeometry } from '../furniture';
 import type { GeoBuilder } from '../geo';
+import { dockThings } from './dockPlan';
+import { DOCK_FAR, forkliftGeometry, mastGeometry, timberGeometry } from './dockYard';
 import type { LodBatch } from './kitLod';
 
-type Kind = 'tyres' | 'tyrerack' | 'drum' | 'pallets';
+type Kind = 'tyres' | 'tyrerack' | 'drum' | 'pallets' | 'forklift' | 'mast' | 'timber';
 export interface YardThing { kind: Kind; x: number; z: number; rot: number; color: number; hx: number; hz: number; back: boolean }
 
 const PALLETS = [0.62, 0.52] as const;
@@ -32,7 +34,7 @@ export function louYardThings(world: StaticWorld): YardThing[] {
   const yard = louYardRect(world);
   const out: YardThing[] = [];
   const add = (kind: Kind, x: number, z: number, rot: number, color = 0xffffff): void => {
-    const [hx, hz] = kind === 'pallets' ? PALLETS : DRESSING_SIZE[kind];
+    const [hx, hz] = kind === 'pallets' ? PALLETS : DRESSING_SIZE[kind as 'tyres' | 'tyrerack' | 'drum'];
     const it = { kind, x, z, rot, color, hx, hz, back: kind === 'tyrerack' };
     // Against the garage's own walls, which keep everything else a metre and a half off.
     const why = rules.violation(it);
@@ -87,8 +89,12 @@ const FAR: Record<Kind, () => THREE.BufferGeometry> = {
   tyrerack: () => new ModelBuilder().add('far', box(1.5, 1.3, 0.16, 0, 0.72, 0.1), 0x1c1c1c).build('tyrerack'),
   drum: () => new ModelBuilder().add('far', new THREE.CylinderGeometry(0.29, 0.29, 0.88, 7).translate(0, 0.44, 0), 0xffffff).build('drum'),
   pallets: () => new ModelBuilder().add('far', box(1.2, 0.72, 1, 0, 0.36, 0), 0x6f5d44).build('pallets'),
+  // Looked up as they are drawn: this file and dockYard.ts need each other.
+  forklift: () => DOCK_FAR.forklift(),
+  mast: () => DOCK_FAR.mast(),
+  timber: () => DOCK_FAR.timber(),
 };
-const NEAR: Record<Kind, () => THREE.BufferGeometry> = { tyres: tyreStackGeometry, tyrerack: tyreRackGeometry, drum: drumGeometry, pallets: palletsGeometry };
+const NEAR: Record<Kind, () => THREE.BufferGeometry> = { tyres: tyreStackGeometry, tyrerack: tyreRackGeometry, drum: drumGeometry, pallets: palletsGeometry, forklift: () => forkliftGeometry(), mast: () => mastGeometry(), timber: () => timberGeometry() };
 
 /** A model's triangles set down at an item's place, flat shaded, its colours times the item's. */
 function stamp(g: GeoBuilder, geo: THREE.BufferGeometry, m: THREE.Matrix4, tint: THREE.Color): void {
@@ -100,10 +106,11 @@ function stamp(g: GeoBuilder, geo: THREE.BufferGeometry, m: THREE.Matrix4, tint:
   }
 }
 
-export function dressLouYard(world: StaticWorld, things: LodBatch): void {
+/** Lou's yard and the docks'. */
+export function dressYards(world: StaticWorld, things: LodBatch): void {
   const models = new Map<Kind, readonly [THREE.BufferGeometry, THREE.BufferGeometry]>();
   const [m, tint] = [new THREE.Matrix4(), new THREE.Color()];
-  for (const it of louYardThings(world)) {
+  for (const it of [...louYardThings(world), ...dockThings(world)]) {
     let pair = models.get(it.kind);
     if (!pair) models.set(it.kind, (pair = [NEAR[it.kind](), FAR[it.kind]()]));
     m.makeRotationY(it.rot).setPosition(it.x, world.groundHeight(it.x, it.z), it.z);

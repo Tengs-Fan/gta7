@@ -7,6 +7,9 @@ import type { RoadNetwork } from '../../world/roads';
 import { riseAt, riseBounds } from '../../world/terrain';
 import { GeoBuilder, type UvMode } from '../geo';
 import type { CityView } from './index';
+import { dockLight } from './dockLight';
+import { dockYards } from './dockPlan';
+import { dockYardMaterial, pavedSides, yardAt, yardKind } from './dockYard';
 import { PAINT_BAY } from './groundDetail';
 import { paintLine } from './roads';
 import { addParkGround, parkOf } from './parkGround';
@@ -164,7 +167,20 @@ export function buildGround(view: CityView): void {
   const parkSpans: Parameters<typeof addParkGround>[2][number][] = [];
   const louGarage = layout.garages.find((g) => g.poi === 'lou')!.rect;
   const louYard = louYardRect(view.world);
+  // The docks' yards are paved in a material of their own (dockYard.ts).
+  const docks = view.software ? [] : dockYards(layout);
+  const dock = new GeoBuilder(false);
+  const dockAt: GroundRange[] = [];
+  const dockKind: GroundRange[] = [];
   for (const gp of layout.ground) {
+    const yard = docks.find((d) => d.rect === gp.rect);
+    if (yard) {
+      const start = dock.vertexCount;
+      patchSurface(dock, gp.rect.minX, gp.rect.minZ, gp.rect.maxX, gp.rect.maxZ, { kind: 'world', scale: surfaces.tile('lot') });
+      dockAt.push({ start, end: dock.vertexCount, fill: yardAt(yard) });
+      dockKind.push({ start, end: dock.vertexCount, fill: yardKind(yard, pavedSides(yard, layout)) });
+      continue;
+    }
     // Lou's yard and garage floor are laid with the promenade.
     if (!view.software && gp.kind === 'plaza' && (gp.rect === louYard || rectsOverlap(gp.rect, louGarage))) continue;
     const tex = GROUND_TEX[gp.kind];
@@ -197,6 +213,14 @@ export function buildGround(view: CityView): void {
     }
   }
   if (parkSpans.length) addParkGround(view, park, parkSpans);
+  if (docks.length) {
+    const paved = dockYardMaterial(surfaces.patch(view.wet.patch(surfaces.material('lot', 'asphalt')), 'lot'), dockLight(layout));
+    paved.polygonOffset = true;
+    paved.polygonOffsetFactor = -1;
+    paved.polygonOffsetUnits = -1;
+    const geo = setGroundAttribute(setGroundAttribute(dock.build(), dockAt, [0, 0, 0, 0], 'aYard'), dockKind, [0, 0, 0, 0], 'aYardIn');
+    view.add(setGroundAttribute(geo, [], NO_RECT), paved, { name: 'ground-docks' });
+  }
   for (const v of vergesOf(layout)) {
     const p = patch('grass');
     const start = p.g.vertexCount;
