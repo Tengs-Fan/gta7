@@ -22,6 +22,8 @@ const SECTORS = 9;
 const PLACE = /* glsl */ `
 uniform sampler2D uHeight;
 uniform float uCamY;
+/** The bearing the range begins at; before it the sea is open. */
+uniform float uOpen;
 const float LOG_REACH = ${Math.log(FAR / NEAR).toFixed(6)};
 /** Where bearing t and distance s (0 to 1) are on the maps: two half turns, the first over the second. */
 vec2 rangeUv( vec2 q ) {
@@ -34,7 +36,7 @@ vec3 rangePoint( vec2 q, float up ) {
   // Read as coarsely as the grid is, or its corners would land on single crests and pits.
   float h = textureLod( uHeight, rangeUv( q ), 1.0 ).r * ${MAX_H.toFixed(1)};
   // The range sinks into the sea where the ocean opens.
-  h *= smoothstep( 0.0, 0.1, q.x ) * smoothstep( 1.0, 0.9, q.x ) * smoothstep( 0.0, 0.02, q.y );
+  h *= smoothstep( uOpen, uOpen + 0.1, q.x ) * smoothstep( 1.0, 0.9, q.x ) * smoothstep( 0.0, 0.02, q.y );
   return vec3( r * cos( a ), h - 6.0 + up - uCamY, r * sin( a ) );
 }
 /** A point's place on the screen, its depth squeezed in between the far plane and all that is nearer. */
@@ -63,12 +65,14 @@ uniform vec3 uSunColor;
 uniform float uNight;
 uniform float uOvercast;
 uniform float uCamY;
+uniform float uOpen;
 varying vec2 vQ;
 varying vec3 vP;
 void main() {
   // Where the range sinks into the sea at either end, what lies under the water is not drawn: from up in the air the sheet's
   // last bearing stood there as a straight edge. In the middle all of it is drawn, 6 m under the water at its foot.
-  if ( vP.y + uCamY < 6.0 * smoothstep( 0.22, 0.4, abs( vQ.x - 0.5 ) ) - 6.01 ) discard;
+  float ends = max( smoothstep( 0.22, 0.4, abs( vQ.x - 0.5 ) ), 1.0 - smoothstep( uOpen + 0.1, uOpen + 0.18, vQ.x ) );
+  if ( vP.y + uCamY < 6.0 * ends - 6.01 ) discard;
   float k = step( 0.5, vQ.x );
   vec2 uv = vec2( clamp( vQ.x * 2.0 - k, 0.0002, 0.9998 ), ( 1.0 - k ) * 0.5 + 0.006 + 0.488 * ( 1.0 - clamp( vQ.y, 0.0, 1.0 ) ) );
   vec2 at = vec2( uv.x, uv.y * 0.5 );
@@ -101,7 +105,7 @@ void main() {
   gl_Position = rangeClip( p );
   float mast = step( tone.g * 6.0, tone.r );
   float blink = mix( 1.0, step( 0.55, fract( uTime * 0.45 + position.x * 37.0 ) ), mast );
-  vTone = tone * blink * smoothstep( 0.35, 0.9, uNight );
+  vTone = tone * blink * smoothstep( 0.35, 0.9, uNight ) * step( uOpen + 0.1 * step( 0.001, uOpen ), position.x );
   gl_PointSize = mix( 1.7, 3.2, mast );
 }`;
 const LAMP_FRAG = /* glsl */ `
@@ -114,8 +118,14 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+export interface FarRange {
+  group: THREE.Group;
+  /** Opens the sea from the south-east round to `bearing` (rad, from east through south); all of the range stands when it is null. */
+  open(bearing: number | null): void;
+}
+
 /** The range, to hang on the sky (`sky`: its mesh, whose place, sun and haze it shares); null without its maps. */
-export function farRange(sky: THREE.Mesh): THREE.Group | null {
+export function farRange(sky: THREE.Mesh): FarRange | null {
   const slope = assets.texture('tex.ranges.normal');
   const height = assets.texture('tex.ranges.orm');
   const ground = assets.texture('tex.ranges.albedo');
@@ -125,7 +135,7 @@ export function farRange(sky: THREE.Mesh): THREE.Group | null {
   for (const t of [slope, height, ground]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   const from = (sky.material as THREE.ShaderMaterial).uniforms;
   const shared = Object.fromEntries(['uFog', 'uTop', 'uSunDir', 'uSunColor', 'uNight', 'uOvercast', 'uCamY'].map((k) => [k, from[k]!]));
-  const uniforms = { ...shared, uSlope: { value: slope }, uHeight: { value: height }, uGround: { value: ground }, uTime: { value: 0 } };
+  const uniforms = { ...shared, uSlope: { value: slope }, uHeight: { value: height }, uGround: { value: ground }, uTime: { value: 0 }, uOpen: { value: 0 } };
 
   const group = new THREE.Group();
   const cols = COLS / SECTORS;
@@ -136,6 +146,7 @@ export function farRange(sky: THREE.Mesh): THREE.Group | null {
     index.push(a, a + 1, a + cols + 1, a + 1, a + cols + 2, a + cols + 1);
   }
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms, side: THREE.DoubleSide });
+  const sectors: THREE.Mesh[] = [];
   for (let k = 0; k < SECTORS; k++) {
     const at = new Float32Array((cols + 1) * (ROWS + 1) * 3);
     for (let j = 0, o = 0; j <= ROWS; j++) for (let i = 0; i <= cols; i++, o += 3) at.set([(k * cols + i) / COLS, j / ROWS, 0], o);
@@ -150,6 +161,7 @@ export function farRange(sky: THREE.Mesh): THREE.Group | null {
     // After the land and the sea have filled the depth, before the sky fills what is left.
     range.renderOrder = 998;
     group.add(range);
+    sectors.push(range);
   }
 
   const spots: number[] = [];
@@ -179,5 +191,11 @@ export function farRange(sky: THREE.Mesh): THREE.Group | null {
   lamps.renderOrder = 999;
   lamps.frustumCulled = false;
   group.add(lamps);
-  return group;
+  return {
+    group,
+    open(bearing) {
+      uniforms.uOpen.value = bearing === null ? 0 : (bearing - FROM) / SPAN;
+      sectors.forEach((m, k) => (m.visible = (k + 1) / SECTORS > uniforms.uOpen.value));
+    },
+  };
 }

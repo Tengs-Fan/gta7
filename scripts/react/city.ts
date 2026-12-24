@@ -12,8 +12,7 @@ import { bodyGapAt } from '../../src/sim/driver';
 import { Sim } from '../../src/sim/sim';
 import type { Lane } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
-import { streetPlan } from '../../src/world/streetPlan';
-import { GRID_PLAN } from '../../src/world/streets';
+import { planByName } from '../../src/world/plans';
 import { arg, DT, f1, f2, nums, setOnFoot } from './common';
 
 const plan = arg('plan', 'grid');
@@ -31,7 +30,7 @@ const why = new Map<string, number>();
 /** What the driver was braking for by his own account (DriverAI's limiter), and whether his lane bends. */
 const forWhat = new Map<string, number>();
 for (const [k, seed] of seeds.entries()) {
-  const world = new StaticWorld(undefined, plan === 'bend' ? streetPlan() : GRID_PLAN);
+  const world = new StaticWorld(undefined, planByName(plan));
   const sim = new Sim({ world, ambient: true, police: false, seed, startHour: 17, streetCrime: true, serviceVehicles: true });
   sim.cheats.godMode = true;
   sim.missions.noBust = true;

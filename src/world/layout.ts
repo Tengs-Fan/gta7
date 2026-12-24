@@ -5,9 +5,9 @@
 import { Rng } from '../core/rng';
 import { clamp } from '../core/math';
 import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
-import { buildCountry, noCountry, type Country } from './country';
+import { buildCountry, noCountry, type Country, type SteelArch } from './country';
 import { CityShape, type FaceSide } from './cityShape';
-import { IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
+import { frameAt, IDENTITY, inPlanRect, localX, localZ, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
 import { crossing, lineCum, lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
@@ -17,11 +17,15 @@ import {
 import { dockFence } from './dockFence';
 import { buildOffshore, type Offshore } from './offshore';
 import { streetPlan } from './streetPlan';
-import { layRows, standOn, type Parcel } from './rows';
+import { layRows, sharpestCorner, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
+import { layQuays } from './quays';
 import { layWedges } from './wedges';
+import { distilleryOn, type Distillery, type Shed } from './distillery';
+import { gabledHouse, GABLED_LEAST, inFrom, type Gabled } from './gables';
+import { FLATIRON_IN, SIGHTS, sightOn, type Sight } from './sights';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
-import { HEAD_BROW, settleTerrain, type Rise } from './terrain';
+import { HEAD_BROW, riseAt, settleTerrain, type Rise } from './terrain';
 
 export interface Rect {
   minX: number;
@@ -51,7 +55,9 @@ export type PropKind =
   // Pinewood's pines and the valley's (world/country/lakeland.ts): a tall narrow conifer, not the broadleaf trees' round crown.
   | 'pine'
   // The docks' container yards' fences (world/dockFence.ts): which length one is, in `color`.
-  | 'chainlink';
+  | 'chainlink'
+  // The Lakefront's streetcar (world/streetcarStreet.ts): a pole that holds its wires up (one with a stop's sign on it has color 1), and a stop's shelter.
+  | 'wirePole' | 'tramShelter';
 /** The `contact...` kinds are mission givers' places: which one a POI is, and how it is built, is the SPECIALS row's business. */
 export type PoiKind = 'safehouse' | 'hospital' | 'police' | 'spray' | 'gunshop' | 'bank' | 'marina' | `contact${string}`;
 export type RoofPropKind = 'ac' | 'tank' | 'antenna' | 'billboard' | 'helipad';
@@ -113,6 +119,10 @@ export interface Building {
   groundSides: Side[];
   /** On a parcel of its own in a row along the street (rows.ts): the block it is in, and the parcel, in the building's plan. */
   parcel?: { block: number; rect: Rect; fronts: readonly Side[] };
+  /** One of a row of narrow gabled houses (gables.ts). */
+  gabled?: Gabled;
+  /** One of the distillery's sheds (distillery.ts). */
+  shed?: Shed;
 }
 
 export interface Block {
@@ -283,6 +293,8 @@ export interface CityLayout {
   headlands: Headland[];
   /** On a plan that bends, the lots kept free for the activities (SITES); on the grid they lie on car parks where they always did. */
   sites?: Partial<Record<SiteId, PlanRect>>;
+  /** Steel arches over the city's bridges (StreetPlan.arches). */
+  arches: SteelArch[];
   /** Parapets along the bridges' footways over the water, PARAPET_H high above the footway. */
   parapets: PlanRect[];
   buildings: Building[];
@@ -298,6 +310,10 @@ export interface CityLayout {
   /** Single cells rebuilt as places of their own (attractions.ts): the farm, the cemetery. */
   attractions: Attraction[];
   stadium: Rect | null;
+  /** The landmarks of the plan (sights.ts). */
+  sights: Sight[];
+  /** The old distillery, on a plan that has it (distillery.ts). */
+  distillery?: Distillery;
   /** Turbine Row's sea and Smuggler's Key: the battery's walls and the Key's dressing (world/offshore.ts). */
   offshore: Offshore;
   /** The ground's rises (world/terrain.ts): set by settleTerrain, last, once every prop stands. */
@@ -387,7 +403,7 @@ export function waterAt(layout: CityLayout, x: number, z: number): WaterBody | n
 }
 
 /** The sea off a coast that has moved in from the land rectangle's edge. */
-const OPEN_SEA: WaterBody = { name: 'San Azura Bay', rects: [], bounds: { minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, area: [] };
+export const OPEN_SEA: WaterBody = { name: 'San Azura Bay', rects: [], bounds: { minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, area: [] };
 
 /** The headland at (x, z), or null. */
 export function headlandAt(layout: CityLayout, x: number, z: number): Headland | null {
@@ -643,7 +659,12 @@ export function setStreetPlan(plan: StreetPlan): void {
   cityPlan = plan;
 }
 
-export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityPlan ??= streetPlan())): CityLayout {
+/** The plan cities are generated on when told none. */
+export function standingPlan(): StreetPlan {
+  return (cityPlan ??= streetPlan());
+}
+
+export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standingPlan()): CityLayout {
   const bent = plan !== GRID_PLAN;
   const rng = new Rng(seed);
   const n = GRID_N;
@@ -676,7 +697,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     // The north sea reaches 384 m further, out past Turbine Row: exactly 32 cells of the StaticGrid, so every collider
     // keeps its cell boundaries.
     worldMinZ: cityMinZ - PROMENADE_W - 544,
-    worldMaxZ: cityMaxZ + PROMENADE_W + 160,
+    worldMaxZ: cityMaxZ + PROMENADE_W + 160 + (plan.southSea ?? 0),
   };
 
   const layout: CityLayout = {
@@ -697,6 +718,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     water: [],
     headlands: [],
     parapets: [],
+    arches: [],
     buildings: [],
     ground: [],
     props: [],
@@ -708,6 +730,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     openSpots: [],
     attractions: [],
     stadium: null,
+    sights: [],
     offshore: { solids: [], cannons: [], wrecks: [], signs: [], stash: [] },
     rises: [],
     bounds,
@@ -801,6 +824,11 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
   buildRamps(layout);
   removePropsInRamps(layout);
   layout.props = layout.props.filter((p) => (p.kind === 'boat' ? !bent || !layout.shape!.isLand(p.x, p.z) : !waterAt(layout, p.x, p.z)));
+  // No street tree before a landmark's front.
+  for (const { id, frame } of layout.sights) {
+    const { open, deep } = SIGHTS[id];
+    layout.props = layout.props.filter((p) => (p.kind !== 'tree' && p.kind !== 'palm') || Math.abs(localX(frame, p.x, p.z)) > open || Math.abs(localZ(frame, p.x, p.z) - deep / 2 - 3) > 5);
+  }
   layout.parking = layout.parking.filter((p) => !waterAt(layout, p.x, p.z));
   layout.openSpots = layout.openSpots.filter((p) => !waterAt(layout, p.x, p.z));
   buildAttractions(layout);
@@ -808,6 +836,12 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
   buildOffshore(layout);
   buildMonorail(layout);
   settleTerrain(layout);
+  for (const block of layout.blocks) {
+    const stand = castleStand(layout, block);
+    if (!stand) continue;
+    const c = rectCentre(stand.frame, stand);
+    layout.sights.push(sightOn('castle', stand, 'S', CURB_H + riseAt(layout.rises, c.x, c.z)));
+  }
   buildCountry(layout);
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
@@ -815,6 +849,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     lightBridges(layout, layout.shape!);
     layWedges(layout);
     layGreens(layout);
+    layQuays(layout);
   }
 
   // Once drown() has closed the bays' roads.
@@ -1004,6 +1039,12 @@ function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): voi
         for (const [z0, z1, gap] of stretches(span.half, open)) if (!gap) layout.parapets.push(planRect(span.frame, side < 0 ? mkRect(-edge - PARAPET_T, z0, -edge, z1) : mkRect(edge, z0, edge + PARAPET_T, z1)));
       }
     }
+  }
+  for (const { j, half, rise } of layout.plan.arches ?? []) {
+    const node = j * (layout.n + 1) + CANAL.line;
+    const [o, way, street] = [shape.node(node), shape.armDir(node, 1)!, layout.streets.find((q) => q.a === node && !q.line.vertical)!];
+    const out = street.width / 2 + SIDEWALK_W - PARAPET_T / 2;
+    layout.arches.push({ frame: frameAt(0, 0, o.x, o.z, Math.atan2(-way.z, way.x)), x0: -half, x1: half, ribs: [-out, out], rise, post: 0.45, postTop: 6.6 });
   }
 }
 
@@ -1337,22 +1378,79 @@ function rowFootprint(row: Parcel, setback: number, beside: number, rng: Rng): R
 /** The least side (m) of a parcel within a block that cars are parked on. */
 const COURT_PARKING = 15;
 
+/** The ground of the flatiron, its front (S in its own frame) out to the junction at the block's sharpest corner. */
+function cornerStand(sides: readonly FaceSide[], wide: number, deep: number): PlanRect {
+  const { x, z, rot } = sharpestCorner(sides);
+  return planRect(frameAt(0, 0, x - FLATIRON_IN * Math.sin(rot), z - FLATIRON_IN * Math.cos(rot), rot), mkRect(-wide / 2, -deep / 2, wide / 2, deep / 2));
+}
+
+/** The castle's ground in the middle of a park, on top of its hill, on a plan that has it there. */
+function castleStand(layout: CityLayout, block: Block): PlanRect | null {
+  if (!layout.plan.sights?.some((s) => s.id === 'castle' && inBlock(block, s))) return null;
+  const { wide, deep } = SIGHTS.castle;
+  const [cx, cz] = [rectCX(block.lot), rectCZ(block.lot)];
+  return planRect(block.frame, mkRect(cx - wide / 2, cz - deep / 2, cx + wide / 2, cz + deep / 2));
+}
+
+/** The old distillery, which has its block to itself: the sheds round their lane, its benches, and two spots things may lie. */
+function buildDistillery(layout: CityLayout, block: Block): void {
+  const before = marks(layout);
+  const { plan, sheds } = distilleryOn(block);
+  for (const s of sheds) layout.buildings.push({ ...s, id: layout.buildings.length });
+  layout.ground.push({ frame: IDENTITY, rect: block.lot, kind: 'plaza' });
+  for (const b of plan.benches) addProp(layout, 'bench', b.x, b.z, b.rot, 1);
+  const { lane, ways } = plan;
+  layout.openSpots.push({ x: rectCX(lane), z: rectCZ(lane), district: block.district }, { x: rectCX(ways[0]!), z: rectCZ(ways[0]!) + 3, district: block.district });
+  settle(layout, block.frame, before);
+  layout.distillery = plan;
+}
+
 /** Lays a block out in rows along its streets, round what has a place of its own on it; whether it did. */
 function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): boolean {
-  if (block.district === 'park' || [...SPECIALS.filter((s) => !STANDS[s.id]), ...ATTRACTIONS, PLAZA_BLOCK].some((s) => inBlock(block, s))) return false;
+  if (layout.plan.distillery && inBlock(block, layout.plan.distillery)) {
+    buildDistillery(layout, block);
+    return true;
+  }
+  const sights = (layout.plan.sights ?? []).filter((s) => inBlock(block, s));
+  if (block.district === 'park' || [...SPECIALS.filter((s) => !STANDS[s.id]), ...ATTRACTIONS, ...(sights.length ? [] : [PLAZA_BLOCK])].some((s) => inBlock(block, s))) return false;
   const rng = new Rng((layout.seed * 7919 + block.id * 104729) >>> 0);
   const within = new OutlineIndex([block.outline]);
   const drives = (layout.plan.drives ?? []).filter((d) => within.contains(d.pts[d.pts.length - 2]!, d.pts[d.pts.length - 1]!));
   const { sides } = layout.shape!.faceOfBlock(block);
   const taken: PlanRect[] = [];
+  let bowl: PlanRect | null = null;
   if (inBlock(block, STADIUM_BLOCK)) {
     // The bowl as large as it goes.
-    let bowl: PlanRect | null = null;
     for (let deep = rectD(block.lot); !bowl; deep -= 2) bowl = standOn(block.outline, sides, 'N', 1.45 * deep, deep);
     const before = marks(layout);
     buildStadium(layout, { ...block, frame: bowl.frame, lot: mkRect(bowl.minX, bowl.minZ, bowl.maxX, bowl.maxZ) }, rng);
     settle(layout, bowl.frame, before);
     taken.push(bowl);
+  }
+  for (const { id, front } of sights) {
+    const { wide, deep, alone, corner, spots, trees, lamps } = SIGHTS[id];
+    // Along the street it fronts, or, on a block that street runs aslant past, in the middle of the block's lot.
+    const along = front === 'N' || front === 'S' ? [wide, deep] : [deep, wide];
+    const { lot } = block;
+    const stand = id === 'dome' ? bowl : (corner ? cornerStand(sides, wide, deep) : standOn(block.outline, sides, front, wide, deep, taken))
+      ?? (alone && rectW(lot) >= along[0]! && rectD(lot) >= along[1]! ? planRect(block.frame, mkRect(rectCX(lot) - along[0]! / 2, rectCZ(lot) - along[1]! / 2, rectCX(lot) + along[0]! / 2, rectCZ(lot) + along[1]! / 2)) : null);
+    if (!stand) throw new Error(`No room for ${id}`);
+    if (stand !== bowl) taken.push(stand);
+    if (!corner && stand !== bowl) layout.ground.push({ frame: stand.frame, rect: mkRect(stand.minX, stand.minZ, stand.maxX, stand.maxZ), kind: 'plaza' });
+    const sight = sightOn(id, stand, front);
+    layout.sights.push(sight);
+    const before = marks(layout);
+    for (const [x, z] of trees) addProp(layout, 'tree', x, z, rng.range(0, 6.28), rng.range(0.85, 1.1));
+    for (const [x, z] of lamps) addProp(layout, 'lamp', x, z, x < 0 ? Math.PI / 2 : -Math.PI / 2, 1);
+    for (const [x, z] of spots) layout.openSpots.push({ x, z, district: block.district });
+    settle(layout, sight.frame, before);
+  }
+  const dome = layout.sights.find((s) => s.ground === bowl);
+  if (dome && bowl) {
+    // Towards the water both the dome and the tower beside it stand free: a forecourt along the whole block, no houses.
+    const tower = layout.sights.find((s) => s.id === 'tower');
+    const foot = tower ? localZ(bowl.frame, tower.frame.x, tower.frame.z) + SIGHTS.tower.deep / 2 : bowl.maxZ;
+    taken.push(planRect(bowl.frame, mkRect(bowl.minX, bowl.maxZ, bowl.maxX + 60, bowl.maxZ + 60)), planRect(bowl.frame, mkRect(bowl.minX - 90, foot, bowl.minX, bowl.maxZ + 60)));
   }
   for (const s of [...SPECIALS, ...SITES]) {
     if (!inBlock(block, s)) continue;
@@ -1381,18 +1479,50 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     }
     settle(layout, frame, before);
   }
-  const parcels = layRows(block.outline, sides, block.district, rng, drives, taken);
-  for (const p of parcels) buildParcel(layout, p, block, rng, taken.length + parcels.length > 2);
+  const quarter = layout.plan.quarters?.find((q) => inBlock(block, q));
+  // The city hall has its block to itself: what its ground leaves is paving round the square.
+  const parcels = sights.some((s) => SIGHTS[s.id].alone) ? [] : layRows(block.outline, sides, block.district, rng, drives, taken, !!quarter, quarter?.market ? sides.findIndex((s) => s.street?.line.name === quarter.market) : -1);
+  if (quarter?.lot) carPark(layout, parcels, quarter.lot, rng);
+  for (const p of parcels) buildParcel(layout, p, block, rng, taken.length + parcels.length > 2, quarter && { market: onStreet(p, sides) === quarter.market });
   return taken.length + parcels.length > 0;
 }
 
+/** The three neighbouring plots of a row nearest to `at` are a car park between the old houses: taken out of `parcels`. */
+function carPark(layout: CityLayout, parcels: Parcel[], at: { x: number; z: number }, rng: Rng): void {
+  const from = marks(layout);
+  const off = (p: Parcel) => { const c = rectCentre(p.frame, p.rect); return Math.hypot(c.x - at.x, c.z - at.z); };
+  const plots = parcels.filter((p) => p.kind === 'row').sort((a, b) => off(a) - off(b)).slice(0, 3);
+  for (const p of plots) parcels.splice(parcels.indexOf(p), 1);
+  const over = (k: keyof Rect, f: (...v: number[]) => number) => f(...plots.map((p) => p.rect[k]));
+  makeParkingLot(layout, mkRect(over('minX', Math.min), over('minZ', Math.min), over('maxX', Math.max), over('maxZ', Math.max)), rng);
+  settle(layout, plots[0]!.frame, from);
+}
+
+/** How wide a parcel is along its street. */
+const wide = (p: Parcel) => (p.fronts[0] === 'N' || p.fronts[0] === 'S' ? rectW(p.rect) : rectD(p.rect));
+
+/** The name of the street a parcel is turned to. */
+function onStreet(p: Parcel, sides: readonly FaceSide[]): string | null {
+  if (!p.fronts[0]) return null;
+  const c = rectCentre(p.frame, inFrom(p.rect, p.fronts[0], 0, 0));
+  const off = (s: FaceSide) => nearestOnLine(s.pts, c.x, c.z).d;
+  return sides.reduce((a, s) => (off(s) < off(a) ? s : a)).street?.line.name ?? null;
+}
+
 /** What comes on a parcel of a row (rows.ts): a building by the block's district, and within the block its yards and car parks. */
-function buildParcel(layout: CityLayout, p: Parcel, block: Block, rng: Rng, parking: boolean): void {
+function buildParcel(layout: CityLayout, p: Parcel, block: Block, rng: Rng, parking: boolean, quarter?: { market: boolean }): void {
   const from = marks(layout);
   const d = block.district;
   const least = Math.min(rectW(p.rect), rectD(p.rect));
   if (p.kind === 'paved') layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: 'plaza' });
-  else if (p.kind === 'inside' && d !== 'hillcrest' && d !== 'westside') {
+  else if (quarter && p.kind !== 'inside' && wide(p) < GABLED_LEAST) layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: 'yard' });
+  else if (quarter && p.kind !== 'inside') {
+    const last = layout.buildings[from.buildings - 1];
+    const b = gabledHouse(from.buildings, p, block, quarter.market, last?.parcel?.block === block.id ? last.gabled : undefined, rng);
+    b.parcel = { block: block.id, rect: p.rect, fronts: p.fronts };
+    layout.buildings.push(b);
+    layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: b.gabled!.shop ? 'plaza' : 'yard' });
+  } else if (p.kind === 'inside' && d !== 'hillcrest' && d !== 'westside') {
     if (d === 'docks' && least >= 24) makeContainerYard(layout, p.rect, rng);
     else if (p.way && least >= COURT_PARKING) makeParkingLot(layout, p.rect, rng);
     // One that no car gets to is a garden.
@@ -1743,8 +1873,9 @@ function buildPark(layout: CityLayout, block: Block, rng: Rng): void {
   layout.ground.push({ frame: IDENTITY, rect: mkRect(cx - pw, lot.minZ, cx + pw, lot.maxZ), kind: 'plaza' });
   layout.ground.push({ frame: IDENTITY, rect: mkRect(lot.minX, cz - pw, cx - pw, cz + pw), kind: 'plaza' });
   layout.ground.push({ frame: IDENTITY, rect: mkRect(cx + pw, cz - pw, lot.maxX, cz + pw), kind: 'plaza' });
-  addProp(layout, 'fountain', cx, cz, 0, 1);
-  for (let i = 0; i < 4; i++) {
+  const castle = castleStand(layout, block);
+  if (!castle) addProp(layout, 'fountain', cx, cz, 0, 1);
+  for (let i = 0; i < 4 && !castle; i++) {
     const a = (i * Math.PI) / 2 + Math.PI / 4;
     addProp(layout, 'bench', cx + Math.cos(a) * 7.5, cz + Math.sin(a) * 7.5, -a + Math.PI / 2, 1);
   }
@@ -1765,7 +1896,9 @@ function buildPark(layout: CityLayout, block: Block, rng: Rng): void {
       if (placed.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 25)) continue;
       if ((spot.x - x) ** 2 + (spot.z - z) ** 2 < 3 * 3) continue;
       placed.push({ x, z });
-      addProp(layout, rng.chance(0.8) ? 'tree' : 'bush', x, z, rng.range(0, 6.28), rng.range(0.85, 1.35));
+      const grown = [rng.chance(0.8) ? 'tree' : 'bush', rng.range(0, 6.28), rng.range(0.85, 1.35)] as const;
+      // (Clear of the castle's walls, crowns and all, and of the lawn before its gate.)
+      if (!castle || (!inPlanRect(IDENTITY, castle, x, z, 4) && (z < cz || z > castle.maxZ + 26 || Math.abs(x - cx) > SIGHTS.castle.open))) addProp(layout, grown[0], x, z, grown[1], grown[2]);
     }
     layout.openSpots.push({ ...spot, district: 'park' });
   }
@@ -1925,6 +2058,10 @@ function assignGroundFloors(layout: CityLayout): void {
     const f = front.get(b);
     const t0 = b.tiers[0];
     if (!f || !t0 || f.sides.length === 0) continue;
+    if (b.gabled) {
+      [b.ground, b.groundSides] = [b.gabled.shop ? 'shops' : 'house', f.sides];
+      continue;
+    }
     const rng = new Rng(hashInts(layout.seed, b.id));
     const special = b.special;
     let ground: GroundFloor;

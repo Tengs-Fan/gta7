@@ -934,8 +934,13 @@ function outerTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {
 /** About the radius (m) of a right turn on a plan that bends. */
 const RIGHT_R = 6.4;
 
+/** A right turn as wide as the junction lets it be, for what runs on rails: no lane has it among its own. */
+export function wideRight(from: Lane, to: Lane): Turn {
+  return bentTurn('right', from, to, false, Infinity);
+}
+
 /** A turn between two lanes at any angle: a cubic Bezier that leaves the one and meets the other as they run there. */
-function bentTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {
+function bentTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean, most = RIGHT_R): Turn {
   const [ax, az] = [laneDX(from, from.length), laneDZ(from, from.length)];
   const [bx, bz] = [laneDX(to, 0), laneDZ(to, 0)];
   const [ox, oz] = [to.sx - from.ex, to.sz - from.ez];
@@ -947,7 +952,7 @@ function bentTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {
   const corner = kind !== 'straight' && Math.abs(den) > 0.1 && t0 > 0 && u0 < 0;
   if (corner) {
     const turn = Math.acos(Math.max(-1, Math.min(1, ax * bx + az * bz)));
-    const m = Math.min(t0, -u0, kind === 'right' ? RIGHT_R * Math.tan(turn / 2) : Infinity);
+    const m = Math.min(t0, -u0, kind === 'right' ? most * Math.tan(turn / 2) : Infinity);
     const radius = m / Math.tan(turn / 2);
     const [p0, p1] = [t0 - m, -u0 - m];
     const [sx, sz] = [from.ex + ax * p0, from.ez + az * p0];

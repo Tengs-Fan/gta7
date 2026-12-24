@@ -11,6 +11,7 @@ import { RoomManager, DEFAULT_ROOM, type ManagerOptions } from './rooms';
 import type { Peer, RoomOptions } from './room';
 import { PuppetSlotProvider } from './slots';
 import { serveStatic } from './static';
+import { StaticWorld } from '../src/world/staticWorld';
 import type { Sim } from '../src/sim/sim';
 
 export interface ServerOptions {
@@ -95,6 +96,8 @@ export async function startServer(options: Partial<ServerOptions> & { distDir: s
   const log = opts.log;
   const started = performance.now();
   const puppets = opts.dev && opts.puppets ? { slotProvider: (sim: Sim) => new PuppetSlotProvider(sim, 8) } : {};
+  // Lays the city out before the first player asks for a room: it takes seconds, and every room stands still meanwhile.
+  new StaticWorld();
   const manager = new RoomManager({ ...opts.manager, log, room: { dev: opts.dev, log, ...puppets, ...opts.room } });
   const sockets = new Set<WebSocket>();
 

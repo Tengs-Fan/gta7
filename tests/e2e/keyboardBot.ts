@@ -4,7 +4,7 @@
 // returns; a unit test feeds it a headless Sim the same way.
 
 import type { StreetRunCourse } from '../../src/sim/streetRuns';
-import type { RoadNetwork } from '../../src/world/roads';
+import { laneX, laneZ, type Lane, type RoadNetwork } from '../../src/world/roads';
 
 export interface PathPoint {
   x: number;
@@ -74,6 +74,11 @@ export function coursePath(roads: RoadNetwork, course: StreetRunCourse): PathPoi
     const n = Math.max(1, Math.ceil(Math.hypot(x - previous.x, z - previous.z) / 2));
     for (let i = 1; i <= n; i++) path.push({ x: previous.x + (x - previous.x) * i / n, z: previous.z + (z - previous.z) * i / n, speed });
   };
+  // Along a lane from `a` to `b` metres: a lane that bends is followed where it runs, a straight one goes to its point at once.
+  const along = (l: Lane, a: number, b: number) => {
+    if (l.pts) for (let q = a + 4; q < b - 2; q += 4) add(laneX(l, q), laneZ(l, q), STRAIGHT_SPEED);
+    add(laneX(l, b), laneZ(l, b), STRAIGHT_SPEED);
+  };
   let lane = roads.lanesBetween(nodes[0]!, nodes[1]!)[0]!;
   let s = 12;
   add(course.start.x, course.start.z, STRAIGHT_SPEED);
@@ -88,11 +93,12 @@ export function coursePath(roads: RoadNetwork, course: StreetRunCourse): PathPoi
     if (into !== lane) {
       const from = Math.min(lane.length * 0.3, s + 10);
       const to = Math.max(from + 5, Math.min(lane.length - 10, from + 25));
-      add(lane.sx + lane.dx * from, lane.sz + lane.dz * from, STRAIGHT_SPEED);
-      add(into.sx + into.dx * to, into.sz + into.dz * to, STRAIGHT_SPEED);
+      along(lane, s, from);
+      add(laneX(into, to), laneZ(into, to), STRAIGHT_SPEED);
       lane = into;
+      s = to;
     }
-    add(lane.ex, lane.ez, STRAIGHT_SPEED);
+    along(lane, s, lane.length);
     const turn = roads.turnTowards(lane, next);
     if (!turn) throw new Error(`No turn from ${lane.from}->${lane.to} to ${next}`);
     s = 0;
@@ -102,7 +108,7 @@ export function coursePath(roads: RoadNetwork, course: StreetRunCourse): PathPoi
     lane = turn.to;
   }
   // Through the finish gate (12 m along the first lane) and on, so it is crossed at speed.
-  add(lane.sx + lane.dx * 30, lane.sz + lane.dz * 30, STRAIGHT_SPEED);
+  along(lane, 0, 30);
   return path;
 }
 

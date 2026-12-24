@@ -179,8 +179,23 @@ export function pileUp(m: MissionCtx, to: { x: number; z: number }, after: numbe
 export function patrol(m: MissionCtx, to: { x: number; z: number }, after: number): () => Vehicle | null {
   const { sim } = m;
   return once(m, after, () => {
-    const at = aheadOf(sim, to, 90, 240, 1, true) ?? aheadOf(sim, to, 90, 240, 1);
-    return at && sim.police.patrol(at.lane, at.s);
+    const oncoming = aheadOf(sim, to, 90, 240, 1, true);
+    const at = oncoming ?? aheadOf(sim, to, 90, 240, 1);
+    if (!at) return null;
+    const v = sim.police.patrol(at.lane, at.s);
+    if (oncoming) comeBy(m, v);
+    return v;
+  });
+}
+
+/** Has a car that comes the other way make for where the player is now, so as not to turn off before they meet; it is a car like any other once it is there. */
+function comeBy(m: MissionCtx, v: Vehicle): void {
+  const { x, z } = m.sim.player.pos;
+  v.ai?.setDestination(x, z);
+  const id = m.watch(() => {
+    if (v.ai?.policy === 'route' && !v.removed && Math.hypot(v.pos.x - x, v.pos.z - z) > 25) return;
+    if (v.ai?.policy === 'route') v.ai.setPolicy('traffic');
+    m.unwatch(id);
   });
 }
 

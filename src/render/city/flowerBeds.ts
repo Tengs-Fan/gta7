@@ -1,7 +1,8 @@
 // The parks' flower beds: thousands of plants of a few kinds. Those within a few steps of the camera are drawn whole, as
 // instances of each kind's models; the others in sight as a cap of colour on a skirt of green, all in one mesh whose index list
 // is written anew when a stretch of bed changes. It changes from the one to the other at once, so nothing is drawn twice, and
-// past SIGHT, where a plant is well under a pixel, only the bed's soil is left.
+// past SIGHT, where a plant is well under a pixel, only the bed's soil is left. The streets' small beds lose their plants much
+// sooner; up to SIGHT they then have a low cover in their flowers' colours (cover), so as not to look like bare earth.
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
@@ -14,7 +15,7 @@ import type { V } from '../setPieceModels';
 const REACH = 1 / 6;
 /** How far off they are drawn at all, as a share of the same: 450 m on High, 275 on Medium. */
 const SIGHT = 2.5;
-/** The same for the flowers of the streets' many small beds (wedges.ts): 60 m on High, 37 on Medium. Past it their hedge and soil are left. */
+/** The same for the flowers of the streets' many small beds (wedges.ts): 60 m on High, 37 on Medium. Past it their hedge and their cover are left. */
 export const STREET_SIGHT = 1 / 3;
 const LEAF: readonly RGB[] = [[0.06, 0.12, 0.03], [0.085, 0.15, 0.04], [0.05, 0.1, 0.035]];
 const HEDGE_LEAF: RGB = [0.06, 0.11, 0.035];
@@ -119,7 +120,8 @@ function hedgeModel(rng: Rng): THREE.BufferGeometry {
   return g;
 }
 
-interface Stretch { bounds: THREE.Box3; sight: number; whole: boolean; seen: boolean; far: [number, number]; near: Array<{ model: number; m: THREE.Matrix4 }> }
+/** `past`: what is drawn instead of the plants once they are out of their sight, and whether it is now. */
+interface Stretch { bounds: THREE.Box3; sight: number; whole: boolean; seen: boolean; far: [number, number]; past?: [number, number]; left: boolean; near: Array<{ model: number; m: THREE.Matrix4 }> }
 
 export class FlowerBeds {
   private readonly models: THREE.BufferGeometry[] = [];
@@ -144,7 +146,7 @@ export class FlowerBeds {
 
   /** What is planted from here on belongs to another stretch of bed, drawn as far as `sight` of the fronts' reach. */
   open(sight = SIGHT): void {
-    this.stretches.push({ sight, bounds: new THREE.Box3(), whole: false, seen: true, far: [this.g.indexCount, this.g.indexCount], near: [] });
+    this.stretches.push({ sight, bounds: new THREE.Box3(), whole: false, seen: true, left: false, far: [this.g.indexCount, this.g.indexCount], near: [] });
   }
 
   private put(model: number, m: THREE.Matrix4): GeoBuilder {
@@ -166,6 +168,13 @@ export class FlowerBeds {
       g.quad(...on(q + 1, 1.1, 0), ...on(q, 1.1, 0), ...on(q, 1, h * 0.72), ...on(q + 1, 1, h * 0.72), UV, green);
     }
     this.close();
+  }
+
+  /** What the stretch just planted looks like from past its plants' sight: `draw` adds it to the far mesh. */
+  cover(draw: (g: GeoBuilder) => void): void {
+    const from = this.g.indexCount;
+    draw(this.g);
+    this.stretches[this.stretches.length - 1]!.past = [from, this.g.indexCount];
   }
 
   /** A clipped hedge from a to b on ground at y. */
@@ -256,14 +265,19 @@ export class FlowerBeds {
       const d = Math.hypot(Math.max(b.min.x - x, 0, x - b.max.x), Math.max(b.min.z - z, 0, z - b.max.z));
       const whole = d <= (s.whole ? r + 2 : r);
       const seen = d <= reach * s.sight + (s.seen ? Math.min(20, reach * s.sight * 0.1) : 0);
-      if (whole !== s.whole || seen !== s.seen) changed = true;
+      const left = !!s.past && !seen && d <= reach * SIGHT + (s.left ? 20 : 0);
+      if (whole !== s.whole || seen !== s.seen || left !== s.left) changed = true;
       s.whole = whole;
       s.seen = seen;
+      s.left = left;
     }
     if (!changed) return;
     const index = this.mesh.geometry.index!;
     let n = 0;
-    for (const s of this.stretches) if (s.seen && !s.whole) for (let i = s.far[0]; i < s.far[1]; i++) index.array[n++] = this.all[i]!;
+    for (const s of this.stretches) {
+      const range = s.left ? s.past : s.seen && !s.whole ? s.far : undefined;
+      if (range) for (let i = range[0]; i < range[1]; i++) index.array[n++] = this.all[i]!;
+    }
     index.clearUpdateRanges();
     index.addUpdateRange(0, n);
     index.needsUpdate = true;

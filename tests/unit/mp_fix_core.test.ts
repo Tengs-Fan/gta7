@@ -278,9 +278,12 @@ describe('a roadblock making way stays within its target pursuit’s unit cap (M
     const b = sim.addPlayer(a.pos().x + 500, a.pos().z);
     a.cheats.godMode = true;
     b.cheats.godMode = true;
-    const lane = sim.roads.lanes
-      .filter((l) => l.line.avenue && Math.abs(l.dx) < 0.1 && l.dz > 0 && l.sz < -150 && l.sz > -260 && l.length > 60)
-      .sort((x, y) => Math.abs(x.line.pos) - Math.abs(y.line.pos))[0]!;
+    // Straight south where the plan has such an avenue, else on one that slants (the Lakefront's do there).
+    const southward = (slant: number) =>
+      sim.roads.lanes
+        .filter((l) => l.line.avenue && Math.abs(l.dx) < slant && l.dz > 0 && l.sz < -150 && l.sz > -260 && l.length > 60)
+        .sort((x, y) => Math.abs(x.line.pos) - Math.abs(y.line.pos))[0];
+    const lane = (southward(0.1) ?? southward(0.4))!;
     const car = sim.spawnVehicle('sedan', lane.sx + lane.dx * 4, lane.sz + lane.dz * 4, lane.heading);
     sim.seat(a.character, car, 0);
     car.usedByPlayer = true;

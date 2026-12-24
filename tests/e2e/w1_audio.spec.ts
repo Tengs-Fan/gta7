@@ -452,7 +452,11 @@ test.describe('GTA 7 wave-1 audio', () => {
         const w = sim.world;
         g.godMode(true);
         sim.policeEnabled = false;
-        if (where === 'beach') g.teleport(w.bounds.beachStartX + 20, 30);
+        if (where === 'beach') {
+          let x = w.bounds.beachStartX - 80;
+          while (w.districtAt(x, 30) !== 'beach' && x < w.bounds.beachStartX + 40) x++;
+          g.teleport(x + 20, 30);
+        }
         else {
           const b = w.layout.blocks.find((q: Api) => q.bi === 4 && q.bj === 4);
           g.teleport(...(window as Api).__planPoint(b.frame, b.rect, b.rect.minX + 2.2));

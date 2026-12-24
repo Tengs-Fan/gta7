@@ -24,7 +24,7 @@ const W = new StaticWorld();
 const game = (seed: number, opts = {}) => new Sim({ world: new StaticWorld(), ambient: true, police: true, serviceVehicles: true, streetCrime: true, seed, ...opts });
 
 it("is the city of the game, of a server and of its client", () => {
-  expect(W.layout.plan.name).toBe('bend');
+  expect(['bend', 'lakefront']).toContain(W.layout.plan.name);
   const sum = (w: StaticWorld) => JSON.stringify([w.layout.buildings.map((b) => [b.frame, b.tiers]), w.layout.props.map((p) => [p.kind, p.x, p.z, p.rot]), w.roads.nodes.map((n) => [n.x, n.z]), w.roads.lanes.map((l) => [l.from, l.to, l.length]), w.layout.parking]);
   expect(sum(new Predictor().sim.world)).toBe(sum(W));
 });
@@ -77,8 +77,9 @@ it('sounds the surf from the shore it has: loud on the sand, over the canal none
       // (On the quay's very edge there is no way to point.)
       else if (x >= W.layout.bounds.landMinX && (s.dirX || s.dirZ)) {
         // The beach's waterline, or a wall that counts 60 m farther; where the causeway leaves the city it covers the quay.
-        const wet = [0, 60].some((extra) => {
-          const [px, pz] = [x + s.dirX * (s.dist - extra + 1.5), z + s.dirZ * (s.dist - extra + 1.5)];
+        // (Or a hand's breadth to the side: into a corner where a pier leaves the shore the way runs along the pier's edge.)
+        const wet = [0, 60].flatMap((extra) => [-0.3, 0, 0.3].map((aside) => [extra, aside] as const)).some(([extra, aside]) => {
+          const [px, pz] = [x + s.dirX * (s.dist - extra + 1.5) - s.dirZ * aside, z + s.dirZ * (s.dist - extra + 1.5) + s.dirX * aside];
           return W.baseGround(px, pz) < WATER_Y || rectContains(CAUSEWAY, px, pz);
         });
         expect(wet, `${x}, ${z}: ${s.dist} m`).toBe(true);

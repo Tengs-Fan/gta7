@@ -9,8 +9,9 @@ import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
-import { inPlanRect, rectCentre, worldBounds, frameAt, IDENTITY } from './frame';
-import { cellBlock, generateCity, headlandAt, insetRect, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
+import { marketStalls, STALL } from './quays';
+import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
+import { addProp, cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, standingPlan, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
 import { cemeteryWall, type WallPiece } from './cemeteryWall';
@@ -21,7 +22,10 @@ import type { StreetPlan } from './streets';
 import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
 import { dumpsters } from './backs';
+import { SHELTER, streetcarStreet, WIRE_POLE_H, type StreetcarWires } from './streetcarStreet';
 import { wedgeSolids } from './wedges';
+import { BARREL, BOLLARD, CHIMNEY } from './distillery';
+import { sightFloor } from './sights';
 
 /**
  * The roof slab over a garage's walls, as render/city/structures.ts draws it: from the top of the walls up this
@@ -54,6 +58,21 @@ export const FERRIS_LEG_Z = 3.2;
 /** From a room's doorstep to its marker on the pavement (m), as in the old city. */
 const DOOR_TO_MARKER = 2;
 
+const cities = new WeakMap<StreetPlan, CityLayout>();
+/** The streetcar's street of a layout whose first world has set its poles and shelters out among the layout's props. */
+const streetcars = new WeakMap<CityLayout, StreetcarWires | null>();
+
+/**
+ * The game's own city on `plan`, laid out once: that takes seconds on a plan that bends, and nothing changes a layout
+ * after its first world stands (locks, broken props and the like belong to the world). Another seed's is made anew.
+ */
+function cityOf(seed: number, plan: StreetPlan = standingPlan()): CityLayout {
+  if (seed !== CITY_SEED) return generateCity(seed, plan);
+  let city = cities.get(plan);
+  if (!city) cities.set(plan, (city = generateCity(seed, plan)));
+  return city;
+}
+
 export class StaticWorld {
   readonly layout: CityLayout;
   readonly roads: RoadNetwork;
@@ -73,13 +92,15 @@ export class StaticWorld {
   readonly parkLamps: readonly ParkLamp[];
   /** The wall round the cemetery and its gate's piers, solid after the lanterns. */
   readonly cemeteryWall: readonly WallPiece[];
+  /** What holds the streetcar's wires up, on a plan with a line. */
+  readonly streetcar: StreetcarWires | null;
   private readonly surfaces: SurfaceGrid;
   readonly scratchHit = makeRayHit();
   /** The ground Las Lomas County's rises stand on (countryFloor), for riseRay. */
   private readonly countyFloor = (x: number, z: number) => countryFloor(this.layout.country, x, z);
 
   constructor(seed: number = CITY_SEED, plan?: StreetPlan) {
-    this.layout = generateCity(seed, plan);
+    this.layout = cityOf(seed, plan);
     this.epitaphStones = new Set(attractionOf(this.layout, 'cemetery').anchors.epitaphs.map((e) => e.prop));
     this.roads = new RoadNetwork(this.layout);
     this.walk = new SidewalkGraph(this.layout, this.roads);
@@ -106,12 +127,26 @@ export class StaticWorld {
     for (const { rect, top } of this.cemeteryWall) this.grid.addPlanBox(frame, rect, CURB_H, top, 'wall');
     const props = this.layout.props;
     for (let i = this.layout.firstDockFence; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
+    // The streetcar's poles and shelters, last of all: where they may stand hangs on everything older. The layout's first
+    // world sets them out; a later one has found them among the props.
+    let street = streetcars.get(this.layout);
+    if (street === undefined) {
+      street = streetcarStreet(this, (kind, x, z, rot, color) => {
+        const p = addProp(this.layout, kind, x, z, rot, 1);
+        p.color = color;
+        this.propColliders[props.length - 1] = this.addPropCollider(p, props.length - 1);
+      });
+      streetcars.set(this.layout, street);
+    }
+    this.streetcar = street;
   }
 
   private buildColliders(): void {
     const g = this.grid;
     const country = this.layout.country;
-    for (const b of this.layout.buildings.slice(0, country.firstBuilding)) this.addBuilding(b);
+    // (The dome over the bowl has its own solids.)
+    const dome = this.layout.sights.some((s) => s.id === 'dome');
+    for (const b of this.layout.buildings.slice(0, country.firstBuilding)) if (!dome || b.special !== 'stadium') this.addBuilding(b);
     for (const gar of this.layout.garages.slice(0, country.firstGarage)) this.addGarage(gar);
     const parapets = this.layout.parapets;
     const props = this.layout.props;
@@ -145,7 +180,7 @@ export class StaticWorld {
     // Las Lomas County's (world/country), after every older collider so each keeps its id: the bridge's parapets and its
     // arch's portal posts, and the county's props.
     for (const r of parapets.slice(country.firstParapet)) g.addPlanBox(r.frame, r, CURB_H, CURB_H + PARAPET_H, 'wall');
-    for (const x of [BRIDGE_ARCH.x0, BRIDGE_ARCH.x1]) for (const z of BRIDGE_ARCH.ribs) g.addCircle(x, z, BRIDGE_ARCH.post, WATER_Y - 1.5, BRIDGE_ARCH.postTop, 'pillar');
+    for (const a of [BRIDGE_ARCH, ...this.layout.arches]) for (const x of [a.x0, a.x1]) for (const z of a.ribs) g.addCircle(worldX(a.frame, x, z), worldZ(a.frame, x, z), a.post, WATER_Y - 1.5, a.postTop, 'pillar');
     for (let i = country.firstProp; i < this.layout.firstQuaySignal; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // Its rises' sight cores, and Lookout Point's parapet and fire lookout tower on Coyote Ridge (world/country/hills.ts).
     for (const c of countyCores(country)) g.addBox(c.minX, c.minZ, c.maxX, c.maxZ, -1, c.y1, 'terrain');
@@ -170,6 +205,7 @@ export class StaticWorld {
     for (const s of [...country.places.solids, ...country.lakeland.solids]) solid(s);
     for (const h of country.valley.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
     for (const s of [...country.valley.solids, ...country.oddities.solids, ...country.shoreThings.solids]) solid(s);
+    for (const s of marketStalls(this.layout.plan)) g.addPlanBox(frameAt(0, 0, s.x, s.z, s.rot), mkRect(-STALL.w / 2, -STALL.d / 2, STALL.w / 2, STALL.d / 2), 0, STALL.h, 'building');
     // The signals on the drowned cells' corners (layout.ts drown), after every older collider.
     for (let i = this.layout.firstQuaySignal; i < this.layout.firstDockFence; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.
@@ -196,6 +232,24 @@ export class StaticWorld {
     for (const s of wedgeSolids(this.layout)) g.addPlanBox(s.rect.frame, s.rect, CURB_H, s.y1, s.tag);
     // The dumpsters in the yards of a bent block's rows (backs.ts).
     for (const d of dumpsters(this.layout)) g.addPlanBox(d.rect.frame, d.rect, CURB_H, d.y1, 'rock');
+    // The distillery's chimney, bollards and barrels.
+    const old = this.layout.distillery;
+    if (old) {
+      const post = (x: number, z: number, r: number, h: number, tag: ColliderTag) => {
+        const p = toWorld(old.frame, x, z);
+        g.addCircle(p.x, p.z, r, CURB_H, CURB_H + h, tag);
+      };
+      post(old.chimney.x, old.chimney.z, CHIMNEY.r + 0.15, CHIMNEY.high, 'building');
+      for (const [x, z] of old.bollards) post(x, z, BOLLARD.r, BOLLARD.h, 'rock');
+      for (const [x, z] of old.barrels) post(x, z, BARREL.r, BARREL.h, 'rock');
+    }
+    // The landmarks (sights.ts).
+    for (const { solids } of this.layout.sights) {
+      for (const { frame, rect: r, round, y0, y1, tag } of solids) {
+        if (round) g.addCircle(frame.x, frame.z, r.maxX, y0, y1, tag);
+        else g.addPlanBox(frame, r, y0, y1, tag);
+      }
+    }
   }
 
   private placesByBuilding(): Map<number, Place[]> {
@@ -235,6 +289,14 @@ export class StaticWorld {
     switch (p.kind) {
       case 'lamp':
         return g.addCircle(p.x, p.z, 0.17, p.y, p.y + 6.5, 'lamp', i, true).id;
+      // (As a lamp post, but as tall as it is.)
+      case 'wirePole':
+        return g.addCircle(p.x, p.z, 0.17, p.y, p.y + WIRE_POLE_H, 'lamp', i, true).id;
+      // Its back pane: the roof hangs on that, open to the road and at both ends.
+      case 'tramShelter': {
+        const along = Math.abs(Math.sin(p.rot)) > Math.SQRT1_2;
+        return this.addPropBox(p, along ? 0.06 : SHELTER.half, along ? SHELTER.half : 0.06, p.y + SHELTER.h, 'bench', i);
+      }
       case 'signal':
         return g.addCircle(p.x, p.z, 0.2, p.y, p.y + 5.5, 'signal', i, true).id;
       case 'tree':
@@ -425,6 +487,7 @@ export class StaticWorld {
         if (top > h) h = top;
       }
     }
+    for (const s of this.layout.sights) h = Math.max(h, sightFloor(s, x, z));
     return Math.max(h, this.places.floorAt(x, z));
   }
 
@@ -474,6 +537,8 @@ export class StaticWorld {
    */
   private countyZone(x: number, z: number): string {
     const country = this.layout.country;
+    // The dispatcher, the newsdesk and the fares speak every zone's name: the islands off the harbour are the bay's until theirs are recorded.
+    if (country.isles && rectContains(country.isles, x, z)) return OPEN_SEA.name;
     const plot = plotAt(country, x, z);
     if (countryGround(country, x, z) > WATER_Y) return plot?.name ?? (inValley(x, z) ? VALLEY_NAME : COUNTY_NAME);
     return plot?.id === 'lake' ? plot.name : 'San Azura Bay';
