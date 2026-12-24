@@ -17,6 +17,7 @@ import { CONTACTS, contactColorNumber, contactUnlocked } from '../sim/missions/c
 import { STORY } from '../sim/missions';
 import { MP_NO_STORY } from '../sim/missions/runner';
 import { Progress } from '../sim/progress';
+import { homeMarkers } from '../sim/home';
 import { placeMarkers } from '../sim/shops';
 import type { InteractionsView, PlayerView } from '../sim/viewState';
 import type { Sim } from '../sim/sim';
@@ -58,6 +59,7 @@ function markersOf(world: StaticWorld): Marker[] {
   // The shops one walks into work here as they do alone (the server's sim keeps them).
   for (const p of world.places.list) out.push(...placeMarkers(p));
   out.push(...bankMarkers(world, MP_NO_BANK));
+  out.push(...homeMarkers(world, MP_NO_SAVE));
   out.push(...jobMarkers(world, MP_NO_PLACE_JOB));
   return out;
 }

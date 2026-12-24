@@ -127,10 +127,11 @@ export class Curve {
     let right = 0;
     const p = this.pts;
     const m = this.s.length - 1;
-    for (let k = to > this.length ? 1 : 0; k >= 0; k--) for (let i = 0; i < m; i++) {
+    for (let k = to > this.length ? 1 : 0; k >= 0; k--) for (let i = k === 0 && from > 0 ? this.piece(from) : 0; i < m; i++) {
       const s0 = this.s[i]! + k * this.length;
       const l = this.s[i + 1]! - this.s[i]!;
-      if (s0 + l < from || s0 > to) continue;
+      if (s0 > to) break;
+      if (s0 + l < from) continue;
       const j = (i + 1) % this.n;
       const dx = (p[2 * j]! - p[2 * i]!) / l;
       const dz = (p[2 * j + 1]! - p[2 * i + 1]!) / l;

@@ -65,6 +65,8 @@ export interface RoomState {
   bag: number;
   /** The bank's: how far its gate and its vault stand open (0 to 1), the loads of money left in the vault, whether the police have taped its doors, and whether its back door is unlocked. */
   bank?: { gate: number; vault: number; loads: number; tape: boolean; back: boolean };
+  /** The flat's: which of the story's keepsakes stand in it, a bit each (sim/home.ts). */
+  keepsakes?: number;
 }
 
 const VERT = /* glsl */ `
@@ -192,6 +194,8 @@ interface Kind {
   glass: THREE.BufferGeometry | null;
   /** What moves in the bank: its gate, its vault's door and one load of the vault's money. */
   parts: { gate: THREE.BufferGeometry; vault: THREE.BufferGeometry; load: THREE.BufferGeometry } | null;
+  /** What the story brings into the flat, one by one. */
+  keepsakes: THREE.BufferGeometry[];
   light: THREE.Texture;
 }
 
@@ -222,6 +226,8 @@ interface View {
   doors: Door[];
   glassMat: THREE.Material;
   moving: { gate: THREE.Mesh; vault: THREE.Mesh; loads: THREE.Mesh; load: number } | null;
+  /** The flat's keepsakes: every one's triangles after one another, how many each has, and which are drawn. */
+  kept: { mesh: THREE.Mesh; all: ArrayLike<number>; counts: number[]; shown: number } | null;
   /** The police's tape before the bank's doors. */
   tape: THREE.Mesh | null;
   room: THREE.Mesh | null;
@@ -367,22 +373,49 @@ function tillBag(): THREE.Group {
   return g;
 }
 
-/** `geo` once at each of `at`, in one, in their order (so that a draw range shows the first few). */
-function repeated(geo: THREE.BufferGeometry, at: ReadonlyArray<readonly [number, number, number]>): THREE.BufferGeometry {
-  const n = geo.getAttribute('position').count;
-  const g = new THREE.BufferGeometry();
-  for (const name of Object.keys(geo.attributes)) {
-    const from = geo.getAttribute(name);
-    const move = name === 'position';
-    // (The positions may be packed in whole numbers too small for the room.)
-    const a = new Float32Array(n * at.length * from.itemSize);
-    for (let k = 0; k < at.length; k++) for (let i = 0; i < n; i++) for (let c = 0; c < from.itemSize; c++) a[(k * n + i) * from.itemSize + c] = from.getComponent(i, c) + (move ? at[k]![c]! : 0);
-    g.setAttribute(name, new THREE.BufferAttribute(a, from.itemSize));
+/** A room's geometry with the triangles of its floor, and of what lies flat on it, in a group of their own before all the others. */
+function floorFirst(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const [pos, from] = [geo.getAttribute('position'), geo.index!.array];
+  const [floor, rest]: [number[], number[]] = [[], []];
+  for (let i = 0; i < from.length; i += 3) {
+    const tri = [from[i]!, from[i + 1]!, from[i + 2]!];
+    // (In millimetres.)
+    (tri.every((k) => pos.getY(k) < 40) ? floor : rest).push(...tri);
   }
-  const ix = Array.from(geo.index!.array);
-  g.setIndex(at.flatMap((_, k) => ix.map((i) => i + k * n)));
+  const g = geo.clone();
+  g.setIndex([...floor, ...rest]);
+  g.addGroup(0, floor.length, 0);
+  g.addGroup(floor.length, rest.length, 1);
   return g;
 }
+
+/** Geometries of the same make in one, in their order, each moved by its offset. */
+function joined(parts: ReadonlyArray<readonly [geo: THREE.BufferGeometry, by: readonly [number, number, number]]>): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const total = parts.reduce((n, [geo]) => n + geo.getAttribute('position').count, 0);
+  for (const name of Object.keys(parts[0]![0].attributes)) {
+    const size = parts[0]![0].getAttribute(name).itemSize;
+    // (The positions may be packed in whole numbers too small for the room.)
+    const a = new Float32Array(total * size);
+    let k = 0;
+    for (const [geo, by] of parts) {
+      const from = geo.getAttribute(name);
+      for (let i = 0; i < from.count; i++) for (let c = 0; c < size; c++) a[k++] = from.getComponent(i, c) + (name === 'position' ? by[c]! : 0);
+    }
+    g.setAttribute(name, new THREE.BufferAttribute(a, size));
+  }
+  let base = 0;
+  const index: number[] = [];
+  for (const [geo] of parts) {
+    for (let i = 0; i < geo.index!.count; i++) index.push(geo.index!.getX(i) + base);
+    base += geo.getAttribute('position').count;
+  }
+  g.setIndex(index);
+  return g;
+}
+
+/** `geo` once at each of `at`, in one, in their order (so that a draw range shows the first few). */
+const repeated = (geo: THREE.BufferGeometry, at: ReadonlyArray<readonly [number, number, number]>): THREE.BufferGeometry => joined(at.map((by) => [geo, by]));
 
 /** A world spot in a room's own axes, whichever way its building stands: x along its front, z out of it to the street. */
 const inRoom = (p: Place<RoomKind>, x: number, y: number, z: number): [number, number, number] => [x * p.ux + z * p.uz, y, z * p.ux - x * p.uz];
@@ -458,7 +491,7 @@ export class PlaceViews {
         if (glass) glass.visible = false;
         return { leaf, glass, turn: f.turn, way: f.way, open: 0 };
       });
-      this.views.push({ front, place, eye, far: put(front.far.build(), farGlass, 'shop-glass'), doors, glassMat, moving: null, tape: null, room: null, glass: null, bag: null, u, lit: 1 });
+      this.views.push({ front, place, eye, far: put(front.far.build(), farGlass, 'shop-glass'), doors, glassMat, moving: null, kept: null, tape: null, room: null, glass: null, bag: null, u, lit: 1 });
     }
   }
 
@@ -479,7 +512,9 @@ export class PlaceViews {
       const [glb, light] = await Promise.all([fetch(url(`${kind}.glb`)).then((r) => r.arrayBuffer()).then((d) => parseGlb(createGltfLoader(), d)), loadTexture(`${kind}_light.webp`, false)]);
       const of = (name: string) => (glb.scene.getObjectByName(name) as THREE.Mesh | undefined)?.geometry ?? null;
       const [gate, vault, load] = [of('gate'), of('vault'), of('load')];
-      this.kinds.set(kind, { room: of('room')!, glass: of('glass'), parts: gate && vault && load ? { gate, vault, load } : null, light });
+      const keepsakes: THREE.BufferGeometry[] = [];
+      for (let g = of('keepsake0'); g; g = of(`keepsake${keepsakes.length}`)) keepsakes.push(g);
+      this.kinds.set(kind, { room: of('room')!, glass: of('glass'), parts: gate && vault && load ? { gate, vault, load } : null, keepsakes, light });
     } catch {
       // The painted front stays; the next visit tries again.
       this.kinds.delete(kind);
@@ -490,8 +525,8 @@ export class PlaceViews {
     const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag(), uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...v.u }, fog: true });
     // (The block's paving runs on under the shop.)
     mat.polygonOffset = true;
-    // (By the slope only where a front is replaced in its own plane; it drew the bank's corridor through the bay's wall.)
-    mat.polygonOffsetFactor = v.place.spec.kind === 'bank' ? 0 : -1;
+    // (By the slope only where a front is replaced in its own plane: it drew the bank's corridor through the bay's wall, and the edges of the flat's ceiling through its boards.)
+    mat.polygonOffsetFactor = ['bank', 'flat'].includes(v.place.spec.kind) ? 0 : -1;
     mat.polygonOffsetUnits = -4;
     mat.name = 'shop-room';
     mat.onBeforeCompile = (shader) => patchBuildingFog(shader, this.bu);
@@ -500,7 +535,17 @@ export class PlaceViews {
     v.u.uGoods!.value = this.sheets!.goods;
     v.u.uSurfaces!.value = this.sheets!.surfaces;
     v.u.uLight.value = k.light;
-    const m = new THREE.Mesh(k.room, mat);
+    const m = new THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>(k.room, mat);
+    if (v.place.spec.kind === 'flat') {
+      // (Its floor and rugs alone go by the slope, as every shop's do: the paving before the house runs in under it.)
+      const floor = mat.clone();
+      floor.uniforms = mat.uniforms;
+      floor.onBeforeCompile = mat.onBeforeCompile;
+      floor.customProgramCacheKey = mat.customProgramCacheKey;
+      floor.polygonOffsetFactor = -1;
+      m.geometry = floorFirst(k.room);
+      m.material = [floor, mat];
+    }
     m.name = 'shop-room';
     m.matrixAutoUpdate = false;
     m.matrix.copy(this.frame(v.place, 0.001));
@@ -528,6 +573,15 @@ export class PlaceViews {
     v.glass.name = 'shop-room-glass';
     v.glass.renderOrder = 1;
     this.group.add(v.glass);
+    if (k.keepsakes.length) {
+      const mesh = new THREE.Mesh(joined(k.keepsakes.map((geo) => [geo, [0, 0, 0]])), mat);
+      mesh.name = 'shop-room';
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(m.matrix);
+      this.group.add(mesh);
+      v.kept = { mesh, all: mesh.geometry.index!.array, counts: k.keepsakes.map((g) => g.index!.count), shown: -1 };
+      return;
+    }
     if (k.parts) {
       const part = (geo: THREE.BufferGeometry): THREE.Mesh => {
         const o = new THREE.Mesh(geo, mat);
@@ -547,6 +601,19 @@ export class PlaceViews {
     v.bag.position.set(v.place.bag.x, v.place.till.y, v.place.bag.z);
     v.bag.visible = false;
     this.group.add(v.bag);
+  }
+
+  /** The keepsakes the story has brought home, of all there are in one mesh. */
+  private keep(kept: NonNullable<View['kept']>, which: number): void {
+    if (kept.shown === which) return;
+    kept.shown = which;
+    let at = 0;
+    const index: number[] = [];
+    kept.counts.forEach((n, i) => {
+      if (which & (1 << i)) for (let k = at; k < at + n; k++) index.push(kept.all[k]!);
+      at += n;
+    });
+    kept.mesh.geometry.setIndex(index);
   }
 
   /** The bank's gate slid into its wall, its vault's door turned on its hinge, and the money that is left. */
@@ -621,7 +688,8 @@ export class PlaceViews {
       const s = state(p);
       const shut = s?.shut ?? false;
       v.lit += Math.max(-dt * 1.5, Math.min(dt * 1.5, (shut ? 0.06 : 1) - v.lit));
-      v.u.uRoomLamps.value.copy(LAMP_COLOR_DAY).lerp(LAMP_COLOR, night).multiplyScalar((LAMPS_DAY + (LAMPS_NIGHT - LAMPS_DAY) * night) * v.lit);
+      const byDay = p.spec.kind === 'flat' ? LAMPS_DAY * 0.6 : LAMPS_DAY;
+      v.u.uRoomLamps.value.copy(LAMP_COLOR_DAY).lerp(LAMP_COLOR, night).multiplyScalar((byDay + (LAMPS_NIGHT - byDay) * night) * v.lit);
       if (frame) v.u.uDay.value.copy(frame.sky).multiplyScalar(0.55 / Math.PI).addScaledVector(frame.sun, 0.05 / Math.PI);
       for (const l of v.doors) {
         const way = p.doors[l.way]!;
@@ -634,6 +702,10 @@ export class PlaceViews {
       }
       if (v.tape) v.tape.visible = near && !!s?.bank?.tape;
       if (v.moving && near) this.move(v, s?.bank ?? { gate: 0, vault: 0, loads: 10, tape: false, back: false });
+      if (v.kept) {
+        v.kept.mesh.visible = near && !!s?.keepsakes;
+        if (near) this.keep(v.kept, s?.keepsakes ?? 0);
+      }
       if (v.bag) {
         v.bag.visible = near && !!s && s.bag > 0;
       }
@@ -654,8 +726,10 @@ export class PlaceViews {
       const { minX, minZ, maxX, maxZ } = roomBox(nearest.place);
       frame.sunY.y = nearest.place.ux;
       frame.sunY.z = nearest.place.uz;
-      frame.roomMin.set(minX, minZ, nearest.place.floor);
-      frame.roomMax.set(maxX, maxZ, nearest.place.ceiling);
+      // (Seen from the street, the lamps' light must not reach the outer face of a house's plain wall: the shader fades it 0.35 m out.)
+      const [front, side] = nearest.place.spec.kind === 'flat' && this.inside !== nearest.place ? [0.38, 0.2] : [0, 0];
+      frame.roomMin.set(minX + side, minZ, nearest.place.floor);
+      frame.roomMax.set(maxX - side, maxZ - front, nearest.place.ceiling);
       const l = nearest.u.uRoomLamps.value;
       frame.roomLight.set(l.r, l.g, l.b).multiplyScalar(Math.PI * 1.25);
       nearest.u.uBeacon.value.forEach((b, i) => {

@@ -146,11 +146,14 @@ export default async function (t) {
     const v = g.sim.player.vehicle;
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const press = (code, down) => window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code.replace('Key', '').toLowerCase(), bubbles: true }));
-    // A parked car stands nose to its bay's wall: back out of it first, as anyone would.
-    press('KeyS', true);
-    await wait(1700);
-    press('KeyS', false);
-    await wait(500);
+    // A parked car stands nose to its bay's wall: back out of it first, as anyone would. (Walt's stands in the road, and he runs up behind it.)
+    const [fx, fz] = [Math.sin(v.heading), Math.cos(v.heading)];
+    if (!g.sim.world.isFree(v.pos.x + fx * 6, v.pos.z + fz * 6, 1)) {
+      press('KeyS', true);
+      await wait(1700);
+      press('KeyS', false);
+      await wait(500);
+    }
     const a = window.__auto;
     // D lowers the heading (scripts/playtests/motion.mjs finds this by trying it; here there is a wall in the way).
     a.sign = -1;
