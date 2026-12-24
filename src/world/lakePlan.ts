@@ -100,6 +100,14 @@ export const LAKEFRONT: Drawing = {
     jetties: [
       { rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },
       { rect: mkRect(16, 674, 20, 722), boat: 'dinghy' },
+      // The small boats' own quay.
+      { rect: mkRect(66, 591, 69, 614), boat: 'dinghy' },
+      { rect: mkRect(77, 590, 80, 618), boat: 'speedboat' },
+    ],
+    quays: [
+      { use: 'market', rect: mkRect(-124, 563, -48, 628), lane: { x: -88, z0: 570, z1: 606 } },
+      { use: 'boats', rect: mkRect(54, 552, 94, 600) },
+      { use: 'sand', rect: mkRect(108, 564, 136, 622) },
     ],
     // The spit, from the end of Ocean Dr to its tip.
     wild: Float64Array.of(606, 556, 640, 588, 676, 628, 672, 690, 686, 740, 700, 800, 692, 850, 682, 880, 692, 925, 684, 960, 664, 995),

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { carriedGeometry, KIND, loadOf, onlyItsKind, trunkOf } from '../../src/render/people/carry';
+import { carriedGeometry, KIND, loadOf, onlyItsKind, PACK_LOW, PACK_MIDDLE, SHOPPING_LOW, SHOPPING_MIDDLE, STRAPS_FLAT, trunkOf } from '../../src/render/people/carry';
 import { ARMS, makeRig, type RestBone } from '../../src/render/people/rig';
 
 const PEOPLE = join(process.cwd(), 'src/assets/people');
@@ -72,6 +72,9 @@ describe('what people carry', () => {
     expect(size[KIND.shopping]!.y).toBeCloseTo(0.45, 1);
     expect(size[KIND.cup]!.y).toBeCloseTo(0.12, 1);
     expect(size[KIND.handbag]!.z).toBeGreaterThan(0.25);
+    // (What is set down beside its owner's feet stands on the ground, neither in it nor over it.)
+    expect(boxes[KIND.backpack]!.min.y).toBeCloseTo(PACK_MIDDLE.y - PACK_LOW, 2);
+    expect(boxes[KIND.shopping]!.min.y).toBeCloseTo(SHOPPING_MIDDLE.y - SHOPPING_LOW, 2);
     for (let i = 0; i < p.count * 3; i++) expect(Number.isFinite(g.getAttribute('normal').array[i])).toBe(true);
   });
 
@@ -79,6 +82,9 @@ describe('what people carry', () => {
     const shader = { vertexShader: '#include <common>\nvoid main() {\n#include <begin_vertex>\n}' };
     onlyItsKind(shader);
     expect(shader.vertexShader).toContain('abs( aKind - instanceKind )');
+    // (A pack set down is still a pack.)
+    expect(STRAPS_FLAT).toBeLessThan(0.5);
+    expect(shader.vertexShader).toContain(`instanceKind * ${1 / STRAPS_FLAT}`);
   });
 
   it('has straps over the shoulders of everybody, not through them: every trunk is found on its mesh', async () => {

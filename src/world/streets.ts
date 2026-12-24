@@ -108,8 +108,18 @@ export interface StreetPlan {
   sights?: readonly SightPlan[];
   /** Wooden jetties along the axes, a boat moored on the west side of each. */
   jetties?: ReadonlyArray<{ rect: Rect; boat: 'dinghy' | 'speedboat' }>;
+  /** Quays of the harbour with a use of their own (world/quays.ts), each a rectangle over its lawn. */
+  quays?: readonly Quay[];
   /** The bearing (rad, from east through south) at which the mountains across the bay begin: open sea before it. In the south-east when left out. */
   mountainsFrom?: number;
+}
+
+/** `market`: stalls either side of a lane, `sand`: a small beach, `boats`: a yard by the jetties. */
+export interface Quay {
+  use: 'market' | 'sand' | 'boats';
+  rect: Rect;
+  /** The market's lane: its middle, and from where to where its stalls stand. */
+  lane?: { x: number; z0: number; z1: number };
 }
 
 /** The straight grid: the city as it was. */

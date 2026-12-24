@@ -25,8 +25,8 @@ const lin = (hex: number): RGB => {
 };
 const mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 
-/** Shop paint seen on real streets: blacks, deep greens and reds gone dull, creams, greys, bare aluminium. */
-const PAINTS = [0x1d1e1f, 0x24332b, 0x4b2420, 0x222c38, 0xb7ab90, 0x5e6163, 0x3e2d22, 0x4d605c, 0x7c7f80, 0x2a2826];
+/** Shop paint seen on real streets (none under 3.5 % of the light: black gloss sends that much back, and what is darker is a hole in the street at night): blacks, deep greens and reds gone dull, creams, greys, bare aluminium. */
+const PAINTS = [0x343536, 0x2a3f33, 0x5a2b26, 0x2b3b4b, 0xb7ab90, 0x5e6163, 0x483427, 0x4d605c, 0x7c7f80, 0x3a3633];
 const AWNINGS = [0x24382c, 0x58241f, 0x202a36, 0x262626, 0x86775b, 0x6c7072, 0x4a3a2a, 0x39504f];
 const HOUSE_DOORS = [0x3a2219, 0x2a3a34, 0x4a1f1c, 0x26303c, 0x5a4028, 0x2b2b2a];
 const SHUTTERS = [0x7d8182, 0x6a7474, 0x8a8477, 0x4f5a63];
@@ -205,7 +205,7 @@ export class ShopKit {
     const k = w.len / CELL_DESIGN.shop.w;
     const band = f.y1 - f.y0;
     const metal = r(1) < 0.3;
-    const paint = metal ? lin(r(2) < 0.5 ? 0x8a8c8c : 0x2b2c2d) : lin(PAINTS[Math.floor(r(2) * PAINTS.length)]!);
+    const paint = metal ? lin(r(2) < 0.5 ? 0x8a8c8c : 0x373839) : lin(PAINTS[Math.floor(r(2) * PAINTS.length)]!);
     const frame = metal ? paint : mul(paint, 0.92);
     const top = band - 0.98;
     const winTop = place ? place.plan.front.top : Math.min(top - 0.12, 3.35);

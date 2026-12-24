@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { BOARDWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
 import { inPlanRect } from '../../world/frame';
 import { GREEN_WALK, greenPaths } from '../../world/greens';
+import { quayAt } from '../../world/quays';
 import { rectContains, type CityLayout, type GroundPatch } from '../../world/layout';
 import { nearestOnLine, OutlineIndex } from '../../world/outline';
 import type { StaticWorld } from '../../world/staticWorld';
@@ -141,6 +142,8 @@ function toCoast(layout: CityLayout, x: number, z: number): { left: number; rock
  * (world/greens.ts; its paths lie on the lawn, ground.ts); the docks and the canal are paved to their edge.
  */
 function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boolean, { left, rocks } = toCoast(layout, x, z)): number {
+  // The market and the boats' yard have no lawn.
+  for (const { use, rect: r } of layout.plan.quays ?? []) if (use !== 'sand' && rectContains(r, x, z)) return -Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z);
   if (ring) return Math.min(d - LAWN_FROM, Math.max((left - rocks) * 0.7, left - INLAND, Math.min(d - DEEP.from, left - DEEP.short)));
   if (layout.shape!.seaName(x, z) === 'Port Basin') return -FAR;
   return Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);
@@ -148,6 +151,7 @@ function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boole
 
 /** The same at any place of the city, for what grows there: clear of the paths too. */
 export function shoreLawn(layout: CityLayout, x: number, z: number): number {
+  if (quayAt(layout.plan, x, z)?.use === 'sand') return -FAR;
   const { kerbs, index } = outerKerbs(layout);
   const n = index.near(x, z);
   if (!layout.shape?.isLand(x, z) || !n || n.right < SIDEWALK_W || (beachX(layout.beach.top, z) ?? Infinity) - BOARDWALK_W - 12 < x) return -FAR;

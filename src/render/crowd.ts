@@ -23,7 +23,7 @@ import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, CHEST, HEAD, LEGS, PELVIS, UP } from './people/rig';
-import { carriedGeometry, CUP, KIND, loadOf, onlyItsKind, STRAP_HELD, wornAt, type Kind, type Load } from './people/carry';
+import { carriedGeometry, CUP, KIND, loadOf, onlyItsKind, PACK_LOW, PACK_MIDDLE, SHOPPING_LOW, SHOPPING_MIDDLE, STRAP_HELD, STRAPS_FLAT, wornAt, type Kind, type Load } from './people/carry';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
@@ -199,6 +199,14 @@ function makeGunState(): GunState {
  */
 export const LENS_FADE_GONE = 0.42;
 export const LENS_FADE_FULL = 0.62;
+/**
+ * Before that a passer-by is gone as a whole: his middle nearer the lens than LENS_NEAR (m) he fades out over
+ * LENS_NEAR_FADE seconds, a few frames, and he is back from LENS_CLEAR on. By depth alone half a face was a screen door
+ * and the other half the flat faces of its mesh. (Not the player, whom the camera sees to, nor who speaks to him.)
+ */
+export const LENS_NEAR = 1.0;
+export const LENS_CLEAR = 1.2;
+export const LENS_NEAR_FADE = 0.13;
 /**
  * How far the shoulder's frame turns from the arm's towards the chest's (heldToParent), and the heights on the upper
  * arm (m, from the shoulder joint down) between which its vertices go from the arm's frame to the shoulder's. Wholly the
@@ -549,6 +557,9 @@ interface Fade {
   /** How far he is drawn as the far figure (0 near, 1 far: FAR_PIXELS), and whether that has been worked out yet. */
   far: number;
   farKnown: boolean;
+  /** How much of him is left with the lens right before him (1 all: LENS_NEAR; -1 not worked out yet), and whether he is going. */
+  lens: number;
+  touches: boolean;
 }
 
 function box(w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
@@ -652,6 +663,7 @@ const S = {
   handNow: V(),
   ahead: V(),
   worn: new THREE.Matrix4(),
+  setQ: new THREE.Quaternion(),
   cigThere: new THREE.Quaternion(),
   cigNow: new THREE.Quaternion(),
   cigAt: new THREE.Matrix4(),
@@ -1101,11 +1113,18 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** How long (s) somebody on his way has his eyes on one thing, or on nothing. */
+const GLANCE = 2.6;
 /** What a docker does by turns, and for how long (s): the places are those of Moves.work. */
 const TASK = { crate: 0, paper: 1, stretch: 2, bar: 3 } as const;
 const WORK: ReadonlyArray<readonly [number, number]> = [[TASK.bar, 6.2], [TASK.crate, 11], [TASK.bar, 6.2], [TASK.stretch, 6.6], [TASK.paper, 14], [TASK.crate, 11]];
 /** A sheet of paper by its lower corner in the left hand. */
 const SHEET_GRIP = gripAt(0, new THREE.Vector3(-0.03, -0.09, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), HAND.leaf);
+/** How long (s) it takes to set a bag down beside one's feet, or to have it on again. */
+const SET_DOWN = 0.8;
+/** The wall behind who leans on it, from where he stands (m; streetLife.ts LEAN_OUT). */
+const WALL_AT = -LEAN_OUT;
+const UPRIGHT = new THREE.Vector3(0, 1, 0);
 /** What people carry is drawn on whoever is this tall on the screen (pixels). */
 const CARRY_PIXELS = 26;
 /** How the left hand has the cords of a shopping bag, and the right a cup. */
@@ -1250,6 +1269,9 @@ export class CrowdView {
   /** Backpacks, handbags, shopping bags and cups (people/carry.ts), what each is out with, and those let fall. */
   private readonly things: Part;
   private readonly loads = new WeakMap<Character, Load>();
+  /** Everybody there is, and whom each on his way has last looked at as they met (glance). */
+  private everyone: readonly Character[] = [];
+  private readonly meets = new WeakMap<Character, { n: number; who: Character | null }>();
   private readonly fallen: Fallen[] = [];
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
@@ -1768,6 +1790,19 @@ export class CrowdView {
     return fade.far;
   }
 
+  /** How much of `c` is drawn for the lens being so near him (LENS_NEAR): his middle is an upright line from his feet to his crown. */
+  private offTheLens(c: Character, fade: Fade, dt: number): number {
+    const L = this.lensNow;
+    if (!L.focal) return 1;
+    const up = L.at.y - c.pos.y;
+    const d = Math.hypot(c.pos.x - L.at.x, up - clamp(up, 0, FIGURE_TALL * c.appearance.height), c.pos.z - L.at.z);
+    fade.touches = d < (fade.touches ? LENS_CLEAR : LENS_NEAR);
+    // (First seen so near, he is not there to begin with.)
+    if (fade.lens < 0) fade.lens = fade.touches ? 0 : 1;
+    fade.lens = clamp(fade.lens + (fade.touches ? -dt : dt) / LENS_NEAR_FADE, 0, 1);
+    return fade.lens;
+  }
+
   /** Starts the far figure of the person about to be posed, drawn `far` of the way (farShare). */
   private beginFar(far: number): void {
     this.nearShare = 1 - far;
@@ -2035,6 +2070,7 @@ export class CrowdView {
    */
   sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1): void {
     this.dt = dt;
+    this.everyone = chars;
     this.nightLight.value = this.night;
     const cam = this.lens.camera;
     const L = this.lensNow;
@@ -2122,9 +2158,10 @@ export class CrowdView {
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
       // Player characters (the local one and the other players' in multiplayer) are whole at once; pedestrians fade in.
-      const fade = this.fadeFor(c, c === this.player || c.role === 'player' || !!c.talk || this.saysNow(c), dt);
+      const whole = c === this.player || c.role === 'player' || !!c.talk || this.saysNow(c);
+      const fade = this.fadeFor(c, whole, dt);
       fade.foot = true;
-      this.drawFade = fade.f;
+      this.drawFade = fade.f * (whole ? 1 : this.offTheLens(c, fade, dt));
       const share = this.farShare(c, fade, dt);
       this.trackShot(c, dt);
       if (c !== this.player && !this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
@@ -2218,7 +2255,7 @@ export class CrowdView {
   private fadeFor(c: Character, whole: boolean, dt: number): Fade {
     let s = this.fades.get(c);
     if (!s) {
-      s = { f: whole ? 1 : 0, out: false, frame: this.frame, foot: false, far: 0, farKnown: false };
+      s = { f: whole ? 1 : 0, out: false, frame: this.frame, foot: false, far: 0, farKnown: false, lens: -1, touches: false };
       this.fades.set(c, s);
       if (!whole) {
         this.firstDrawn.push({ id: c.id, x: c.pos.x, z: c.pos.z, fade: 0, frame: this.frame });
@@ -2819,7 +2856,10 @@ export class CrowdView {
     if (!load) this.loads.set(c, (load = loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
     const { left, up, fwd, pole } = S;
     const a = this.act;
-    const put = (kind: Kind, m: THREE.Matrix4, colour: number) => {
+    // Sitting, or with his back to a wall, he has his bag beside his feet.
+    const rests = a.sit > 0.5 || a.back > 0;
+    load.down = moveTowards(load.down ?? (rests ? 1 : 0), rests ? 1 : 0, this.dt / SET_DOWN);
+    const put = (kind: number, m: THREE.Matrix4, colour: number) => {
       this.drawShape = kind;
       this.put(this.things, m, colour);
       this.drawShape = 0;
@@ -2828,7 +2868,10 @@ export class CrowdView {
     const trunk = this.avatars.trunk;
     if (load.worn !== null) {
       const m = wornAt(b.rig, trunk, b.p[CHEST]!, b.chestTurn(S.q), b.k, S.worn);
-      put(load.worn, m, load.wornColour);
+      const down = load.worn === KIND.backpack ? load.down : 0;
+      if (down > 0) this.setDown(b, m, PACK_MIDDLE, PACK_LOW, 0, down);
+      // (The straps of a pack that stands lie against it: onlyItsKind.)
+      put(load.worn + down * STRAPS_FLAT, m, load.wornColour);
       if (load.worn === KIND.handbag && free & 1 && a.mode !== 'fall' && a.mode !== 'crouch') {
         // Her hand on the strap, the elbow over the bag.
         S.pa.set(...STRAP_HELD).applyMatrix4(m);
@@ -2847,7 +2890,11 @@ export class CrowdView {
       load.held = null;
       return took;
     }
-    if (!(free & (side ? 2 : 1)) || a.sit > 0) return took;
+    if (side === 0 && load.down === 1) {
+      put(load.held, this.setDown(b, S.worn.identity(), SHOPPING_MIDDLE, SHOPPING_LOW, 1, 1), load.heldColour);
+      return took;
+    }
+    if (!(free & (side ? 2 : 1))) return took;
     const [sin, cos] = [Math.sin(a.yaw), Math.cos(a.yaw)];
     if (side === 0) {
       // Down his side by its weight: the arm swings a third as far as an empty one.
@@ -2861,6 +2908,7 @@ export class CrowdView {
       // (It hangs from his fist, a little behind its swing.)
       const at = S.d1.setFromMatrixPosition(b.carried(0, BAG_GRIP, S.inst));
       S.worn.makeRotationFromEuler(S.e.set(clamp(-swing * 1.4, -0.2, 0.2), a.yaw, 0, 'YXZ')).setPosition(at);
+      if (load.down > 0) this.setDown(b, S.worn, SHOPPING_MIDDLE, SHOPPING_LOW, 1, load.down);
       put(load.held, S.worn, load.heldColour);
       return took | 1;
     }
@@ -2942,6 +2990,33 @@ export class CrowdView {
       return 2;
     }
     return 3;
+  }
+
+  /**
+   * Moves what is at `m` `down` of the way (0..1) to the ground beside his foot of `side` (0 left), upright; `middle` and
+   * `low` are its middle and how far its underside is below that, in its own frame. Returns `m`.
+   */
+  private setDown(b: Body, m: THREE.Matrix4, middle: THREE.Vector3, low: number, side: 0 | 1, down: number): THREE.Matrix4 {
+    const a = this.act;
+    const [sin, cos] = [Math.sin(a.yaw), Math.cos(a.yaw)];
+    const sg = side ? -1 : 1;
+    const foot = b.p[LEGS[side] + 2]!;
+    m.decompose(S.d1, S.q, S.d2);
+    const from = S.d3.copy(middle).multiply(S.d2).applyQuaternion(S.q).add(S.d1);
+    const leans = a.back > 0;
+    // (Its narrow side to his leg on a bench; against a wall beside him, its back to it.)
+    const across = sg * (leans ? 0.36 : 0.2) * b.k;
+    const ahead = leans ? WALL_AT + 0.13 : 0;
+    const to = S.pa.set((leans ? a.x : foot.x) + cos * across + sin * ahead, Math.min(b.p[LEGS[0] + 2]!.y, b.p[LEGS[1] + 2]!.y) - b.rig.ankle * b.k + low * S.d2.y, (leans ? a.z : foot.z) - sin * across + cos * ahead);
+    const k = smoothstep(0, 1, down);
+    // Round his side, not through him.
+    const round = sg * 0.38 * Math.sin(Math.PI * k);
+    from.lerp(to, k);
+    from.x += cos * round;
+    from.z -= sin * round;
+    S.q.slerp(S.setQ.setFromAxisAngle(UPRIGHT, a.yaw + (leans ? Math.PI : sg * -Math.PI / 2)), k);
+    S.d1.copy(middle).multiply(S.d2).applyQuaternion(S.q);
+    return m.compose(from.sub(S.d1), S.q, S.d2);
   }
 
   /** What was let go of: it falls, tips over and lies there a while. */
@@ -3106,9 +3181,53 @@ export class CrowdView {
       a.gaze = 0.9;
       return;
     }
+    if (!at && b && (b.mode === 'wander' || b.mode === 'cross') && a.phone === 0 && c.speed < 2.2) return this.glance(c, b.mode === 'cross' && c.speed < 0.3);
     if (!at || at === c) return;
     // Nobody looks over his shoulder at a passer-by.
     this.lookAt(c, at, speaker ? 1.75 : 1.4);
+  }
+
+  /**
+   * Where the eyes of someone on his way go when nothing is up, a few seconds each: to the face of whoever comes towards
+   * him, into a window or over the street, to the ground before his feet, and half the time just ahead; `kerb`: up and down
+   * the road he is about to cross.
+   */
+  private glance(c: Character, kerb: boolean): void {
+    const a = this.act;
+    const t = this.time / GLANCE + hash(c.id, 101) * 7;
+    const n = Math.floor(t);
+    const r = hash(c.id, n + 200);
+    const aside = (yaw: number, pitch: number, gaze: number) => {
+      a.look.set(Math.sin(c.heading + yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(c.heading + yaw) * Math.cos(pitch));
+      a.gaze = gaze;
+    };
+    if (kerb) return r < 0.65 ? aside(n % 2 ? 1.15 : -1.15, -0.05, 0.85) : undefined;
+    // (Each look over before the next: he does not stare from the one to the other.)
+    if (t - n > 0.35 + 0.6 * hash(c.id, n + 300)) return;
+    if (r < 0.4) {
+      let met = this.meets.get(c);
+      if (!met || met.n !== n) this.meets.set(c, (met = { n, who: this.oncoming(c) }));
+      const { who } = met;
+      if (who && !who.removed && this.lookAt(c, who, 0.9)) return;
+    }
+    if (r < 0.62) aside((hash(c.id, n + 400) < 0.5 ? -1 : 1) * (0.55 + 0.6 * hash(c.id, n + 500)), -0.06, 0.7);
+    else if (r < 0.74) aside(0.1, -0.42, 0.6);
+  }
+
+  /** The nearest who comes towards `c` within a few metres. */
+  private oncoming(c: Character): Character | null {
+    const [sin, cos] = [Math.sin(c.heading), Math.cos(c.heading)];
+    let who: Character | null = null;
+    let near = 9;
+    for (const o of this.everyone) {
+      const dx = o.pos.x - c.pos.x;
+      const dz = o.pos.z - c.pos.z;
+      const ahead = dx * sin + dz * cos;
+      if (o === c || ahead < 2 || ahead > near || Math.abs(dx * cos - dz * sin) > 0.6 * ahead || o.state !== 'normal' || Math.cos(o.heading - c.heading) > 0.2) continue;
+      who = o;
+      near = ahead;
+    }
+    return who;
   }
 
   /** `c` looks `at` someone in the face, if his neck goes round that far (rad). */
