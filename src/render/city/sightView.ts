@@ -137,6 +137,13 @@ vec3 inside( vec2 on, vec2 way, float room ) {
   vec3 wall = mix( vec3( 0.72, 0.66, 0.56 ), vec3( 0.5, 0.36, 0.24 ), step( 0.62, panel ) ) * ( 0.65 + 0.45 * y );
   return mix( wall, wall * 0.3, step( y, 0.2 + 0.45 * thing ) * step( 0.35, thing ) );
 }
+/**
+ * The scan's lightness against its mean, one look at the level of detail that fits a pixel away m off: read as usual, a scan
+ * drawn out into streaks would cost up to sixteen looks. dense: the scan's points to a metre along its finer way.
+ */
+float scanAt( vec2 uv, float dense, float away ) {
+  return textureLod( uScan, uv, log2( max( 1.0, away * 0.0021 * dense ) ) ).g / 0.242;
+}
 /** How much of a pixel round x lies in the first w of each whole step. */
 float bars( float x, float w ) {
   float f = max( fwidth( x ), 1e-4 );
@@ -169,14 +176,14 @@ sightF0 = vec3( 0.04 );
 sightGlow = vec3( 0.0 );
 vec3 tone = vTint.rgb;
 if ( layer <= 1 ) {
-  // The scan's grain up close, and what the rain and the castings did to it.
-  float grain = texture2D( uScan, vSurf / 4.0 ).g / 0.242;
+  // The scan's grain up close (from afar it is its own mean), and what the rain and the castings did to it.
+  float grain = away < 70.0 ? mix( scanAt( vSurf / 4.0, 256.0, away ), 1.0, smoothstep( 45.0, 70.0, away ) ) : 1.0;
   if ( layer == 0 ) {
     float pour = floor( vSurf.y / 6.0 );
     float joint = bars( vSurf.y / 6.0, 0.012 );
     float board = bars( vSurf.x / 0.24, 0.07 ) * ( 1.0 - smoothstep( 12.0, 45.0, away ) );
-    float streak = texture2D( uScan, vec2( vSurf.x * 0.21, vSurf.y * 0.006 ) ).g / 0.242;
-    float cloud = texture2D( uScan, vec2( vSurf.x * 0.013, vSurf.y * 0.009 ) + 0.37 ).g / 0.242;
+    float streak = scanAt( vec2( vSurf.x * 0.21, vSurf.y * 0.006 ), 215.0, away );
+    float cloud = scanAt( vec2( vSurf.x * 0.013, vSurf.y * 0.009 ) + 0.37, 13.0, away );
     tone *= mix( 1.0, grain, 0.8 ) * ( 1.0 - 0.34 * joint ) * ( 1.0 - 0.2 * board ) * ( 0.94 + 0.12 * nightHash( vec2( pour, 7.0 ) ) );
     tone *= mix( 1.0, clamp( streak, 0.5, 1.5 ), 0.55 ) * mix( 1.0, clamp( cloud, 0.6, 1.4 ), 0.6 );
     tone *= 0.62;
@@ -222,7 +229,7 @@ if ( layer <= 1 ) {
   sightGlow = warm * lit * uNight * 0.95;
   // Up close one looks into the room.
   float close = 1.0 - smoothstep( 30.0, 75.0, away );
-  if ( close > 0.0 && vKind.z < 0.5 && ( uTower < 0.5 || vOwn.y < 11.0 || vOwn.y > 190.0 ) ) {
+  if ( close > 0.0 && uNight > 0.0 && lit > 0.0 && vKind.z < 0.5 && ( uTower < 0.5 || vOwn.y < 11.0 || vOwn.y > 190.0 ) ) {
     vec3 n = normalize( vNormal );
     vec3 q0 = dFdx( - vViewPosition );
     vec3 q1 = dFdy( - vViewPosition );
@@ -252,7 +259,7 @@ if ( layer <= 1 ) {
   tone *= 0.8;
 } else if ( layer == 4 ) {
   sightRough = 0.5;
-  tone *= 0.72 * mix( 1.0, texture2D( uScan, vSurf * vec2( 0.09, 0.011 ) ).g / 0.242, 0.22 );
+  tone *= 0.72 * mix( 1.0, scanAt( vSurf * vec2( 0.09, 0.011 ), 92.0, away ), 0.22 );
 } else if ( layer == 5 ) {
   tone = vec3( 0.012, 0.034, 0.04 );
   sightRough = 0.05;
@@ -262,7 +269,7 @@ if ( layer <= 1 ) {
 } else if ( layer == 6 ) {
   tone = vec3( mix( 0.8, 0.5, uTower ) );
   sightRough = 0.3;
-  sightGlow = mix( uWash * 3.0, towerLight( vOwn.y ) * 2.6, uTower ) * uNight;
+  sightGlow = ( uTower > 0.5 ? towerLight( vOwn.y ) * 2.6 : uWash * 3.0 ) * uNight;
 } else if ( layer == 7 ) {
   float beat = fract( uTime / 3.0 );
   float flash = 0.12 + smoothstep( 0.0, 0.08, beat ) * ( 1.0 - smoothstep( 0.45, 0.7, beat ) );
@@ -272,12 +279,12 @@ if ( layer <= 1 ) {
 #ifdef SIGHT_MASONRY
 else if ( layer == 9 ) {
   // Copper sheet, green where the rain stands on it, browner in its runs.
-  float runs = texture2D( uScan, vSurf * vec2( 0.31, 0.012 ) ).g / 0.242;
-  tone *= vec3( 0.74, 0.8, 0.78 ) * mix( 1.0, runs, 0.5 ) * mix( 1.0, texture2D( uScan, vSurf * 0.05 ).g / 0.242, 0.6 );
+  float runs = scanAt( vSurf * vec2( 0.31, 0.012 ), 317.0, away );
+  tone *= vec3( 0.74, 0.8, 0.78 ) * mix( 1.0, runs, 0.5 ) * mix( 1.0, scanAt( vSurf * 0.05, 51.0, away ), 0.6 );
   sightRough = 0.58;
 } else if ( layer >= 8 ) {
-  float streak = texture2D( uScan, vec2( vSurf.x * 0.21, vSurf.y * 0.006 ) ).g / 0.242;
-  float cloud = texture2D( uScan, vSurf * 0.017 + 0.37 ).g / 0.242;
+  float streak = scanAt( vec2( vSurf.x * 0.21, vSurf.y * 0.006 ), 215.0, away );
+  float cloud = scanAt( vSurf * 0.017 + 0.37, 17.0, away );
   if ( layer == 8 ) tone = texture2D( uBrick, vSurf ).rgb * vec3( 1.55, 1.5, 1.45 );
   else if ( layer == 12 ) tone *= 0.8 * mix( 1.0, texture2D( uBrick, vSurf ).g / 0.1, 0.4 );
   else if ( layer == 10 ) {
@@ -291,7 +298,8 @@ else if ( layer == 9 ) {
 }
 #endif
 // The building's own light on its walls.
-vec3 wash = mix( uWash, towerLight( vOwn.y ) * 0.36, uTower );
+if ( uNight > 0.0 ) {
+vec3 wash = uTower > 0.5 ? towerLight( vOwn.y ) * 0.36 : uWash;
 float over = vOwn.y - uLamps.x;
 float reach = vLight * exp( - abs( over ) / ( over > 0.0 ? uLamps.y : uLamps.z ) );
 #ifdef SIGHT_MASONRY
@@ -299,6 +307,7 @@ float reach = vLight * exp( - abs( over ) / ( over > 0.0 ? uLamps.y : uLamps.z )
 if ( layer == 12 ) reach = 0.6 * exp( - max( 0.0, vOwn.y - 4.0 ) / 13.0 );
 #endif
 sightGlow += tone * wash * reach * uNight * 1.3;
+}
 // Lit from below only, a great pale roof goes dark towards its top.
 tone *= 1.0 - uDusk * uNight * smoothstep( uLamps.x, uLamps.x + 17.0, vOwn.y );
 diffuseColor.rgb = tone;`;
