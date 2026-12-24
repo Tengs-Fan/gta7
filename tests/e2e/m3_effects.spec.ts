@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { boot, newGame, type Api } from './helpers';
+import { boot, newGame, type Api, shadersBuilt } from './helpers';
 
 // Effects and weapons (mission 3): a car explosion draws a fireball, debris, a scorch and a smoke plume within the tier's
 // caps without building a shader mid-game, on High, Medium and Low; guns are the modelled ones; and a burning wreck's
@@ -42,6 +42,7 @@ test.describe('effects and weapons', () => {
         const g = (window as Api).__gta7;
         g.game.applySettings({ ...g.game.settings, quality: q }, false);
       }, q);
+      await shadersBuilt(page);
       await sedan(page);
       // A tier switched to in play compiles its shadows' programs with its first frames: not the explosion's doing.
       await page.waitForTimeout(2500);

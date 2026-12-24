@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, newGame, type Api } from './helpers';
+import { boot, newGame, type Api, shadersBuilt } from './helpers';
 
 // Lighting and sky (mission 3): the sky HDRI is the image-based light on every hardware tier; the night's lamp haze,
 // tinted wet-road streaks, city glow and black-level lift follow the clock and the weather; and all of it is back
@@ -50,6 +50,7 @@ test.describe('lighting and sky', () => {
         const g = (window as Api).__gta7;
         g.game.applySettings({ ...g.game.settings, quality: q }, false);
       }, q);
+      await shadersBuilt(page);
       const noon = await look(page, 12, 'clear');
       const night = await look(page, 23, 'rain');
       for (const s of [noon, night]) {

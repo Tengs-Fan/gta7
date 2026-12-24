@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { QUALITY, type QualityTier } from '../../src/render/quality';
-import { boot, newGame, state, type Api } from './helpers';
+import { boot, newGame, shadersBuilt, state, type Api } from './helpers';
 
 // Graphics quality tiers (Auto, Low, Medium, High) and recovery from a lost WebGL context.
 // What Auto means depends on the machine's GPU (High on the reference RTX machine, Low under
@@ -70,6 +70,7 @@ test.describe('graphics quality', () => {
     await page.evaluate(() => (window as Api).__gta7.game.pause());
     await page.getByRole('button', { name: 'SETTINGS', exact: true }).click();
     await select.selectOption('low');
+    await shadersBuilt(page);
     const low = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       return { tier: g.state().render.tier, traffic: g.sim.traffic.density, peds: g.sim.peds.density, px: g.samplePixels() };
@@ -78,6 +79,7 @@ test.describe('graphics quality', () => {
     expect(low).toMatchObject({ tier: 'low', traffic: 0.65, peds: 0.55 });
     expect(low.px.colors).toBeGreaterThan(6);
     await select.selectOption('auto');
+    await shadersBuilt(page);
     const back = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       return { tier: g.state().render.tier, traffic: g.sim.traffic.density, setting: g.game.settings.quality, px: g.samplePixels() };
@@ -202,6 +204,7 @@ test.describe('traffic lights by tier', () => {
       const g = (window as Api).__gta7.game;
       g.applySettings({ ...g.settings, quality: 'high' }, false);
     });
+    await shadersBuilt(page);
     const high = await signalPixels(page);
     const [hr, hg, hb] = high.red!.halo as [number, number, number];
     expect(hr - Math.max(hg, hb), `red halo ${high.red!.halo}`).toBeGreaterThan(60);
@@ -239,6 +242,7 @@ test.describe('WebGL context loss', () => {
     await expect(overlay).toHaveCount(0);
     expect(await page.evaluate(() => (window as Api).__gta7.game.contextLost)).toBe(false);
     await expect(page.locator('.panel h2:visible')).toHaveText('PAUSED');
+    await shadersBuilt(page);
     await page.waitForTimeout(300);
     const px = await page.evaluate(() => (window as Api).__gta7.samplePixels());
     expect(px.colors).toBeGreaterThan(6);
@@ -270,6 +274,7 @@ test.describe('WebGL context loss', () => {
         const g = (window as Api).__gta7.game;
         g.applySettings({ ...g.settings, quality: q }, false);
       }, quality);
+      await shadersBuilt(page);
       await page.waitForTimeout(300);
       const px = await page.evaluate(() => (window as Api).__gta7.samplePixels());
       expect(px.colors).toBeGreaterThan(6);
