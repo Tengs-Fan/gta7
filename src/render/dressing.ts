@@ -8,6 +8,8 @@ import { IDENTITY, localX, localZ, toWorld, worldBounds, worldX, worldZ, type Fr
 import { mkRect, rectContains, rectsOverlap, type Rect, type Side } from '../world/layout';
 import { marketTables } from '../world/quays';
 import { nearestOnLine } from '../world/outline';
+import { CURB_H } from '../world/constants';
+import { gardenOf } from '../world/gables';
 import { beachX } from './city/shoreLand';
 import { toPlan, turned } from './placed';
 import type { StaticWorld } from '../world/staticWorld';
@@ -299,6 +301,12 @@ export function houseLots(world: StaticWorld): HouseLot[] {
 function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
   // Hollister Farm's farmhouse stands in a lot like any, but the attraction draws its porch across the front wall (render/city/attractions.ts): no shrubs or planter there.
   const farmhouse = attractionOf(world.layout, 'farm').anchors.house;
+  for (const b of world.layout.buildings) {
+    const bin = gardenOf(b)?.bin;
+    if (!bin) continue;
+    const it = stand(b.frame, item('wheelie', 'yard', bin.x, CURB_H, bin.z, bin.rot, hash01(b.id, 5) < 0.5 ? 0x24452f : 0x2f3a40, b.id));
+    if (!rules.violation(it)) out.push(it);
+  }
   for (const { building: b, lot, front } of houseLots(world)) {
     const id = b.id;
     const f = b.frame;

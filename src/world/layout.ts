@@ -21,6 +21,8 @@ import { layRows, sharpestCorner, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
 import { layQuays } from './quays';
 import { layWedges } from './wedges';
+import { distilleryOn, type Distillery, type Shed } from './distillery';
+import { gabledHouse, GABLED_LEAST, inFrom, type Gabled } from './gables';
 import { FLATIRON_IN, SIGHTS, sightOn, type Sight } from './sights';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { HEAD_BROW, riseAt, settleTerrain, type Rise } from './terrain';
@@ -115,6 +117,10 @@ export interface Building {
   groundSides: Side[];
   /** On a parcel of its own in a row along the street (rows.ts): the block it is in, and the parcel, in the building's plan. */
   parcel?: { block: number; rect: Rect; fronts: readonly Side[] };
+  /** One of a row of narrow gabled houses (gables.ts). */
+  gabled?: Gabled;
+  /** One of the distillery's sheds (distillery.ts). */
+  shed?: Shed;
 }
 
 export interface Block {
@@ -304,6 +310,8 @@ export interface CityLayout {
   stadium: Rect | null;
   /** The landmarks of the plan (sights.ts). */
   sights: Sight[];
+  /** The old distillery, on a plan that has it (distillery.ts). */
+  distillery?: Distillery;
   /** Turbine Row's sea and Smuggler's Key: the battery's walls and the Key's dressing (world/offshore.ts). */
   offshore: Offshore;
   /** The ground's rises (world/terrain.ts): set by settleTerrain, last, once every prop stands. */
@@ -1382,8 +1390,25 @@ function castleStand(layout: CityLayout, block: Block): PlanRect | null {
   return planRect(block.frame, mkRect(cx - wide / 2, cz - deep / 2, cx + wide / 2, cz + deep / 2));
 }
 
+/** The old distillery, which has its block to itself: the sheds round their lane, its benches, and two spots things may lie. */
+function buildDistillery(layout: CityLayout, block: Block): void {
+  const before = marks(layout);
+  const { plan, sheds } = distilleryOn(block);
+  for (const s of sheds) layout.buildings.push({ ...s, id: layout.buildings.length });
+  layout.ground.push({ frame: IDENTITY, rect: block.lot, kind: 'plaza' });
+  for (const b of plan.benches) addProp(layout, 'bench', b.x, b.z, b.rot, 1);
+  const { lane, ways } = plan;
+  layout.openSpots.push({ x: rectCX(lane), z: rectCZ(lane), district: block.district }, { x: rectCX(ways[0]!), z: rectCZ(ways[0]!) + 3, district: block.district });
+  settle(layout, block.frame, before);
+  layout.distillery = plan;
+}
+
 /** Lays a block out in rows along its streets, round what has a place of its own on it; whether it did. */
 function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): boolean {
+  if (layout.plan.distillery && inBlock(block, layout.plan.distillery)) {
+    buildDistillery(layout, block);
+    return true;
+  }
   const sights = (layout.plan.sights ?? []).filter((s) => inBlock(block, s));
   if (block.district === 'park' || [...SPECIALS.filter((s) => !STANDS[s.id]), ...ATTRACTIONS, ...(sights.length ? [] : [PLAZA_BLOCK])].some((s) => inBlock(block, s))) return false;
   const rng = new Rng((layout.seed * 7919 + block.id * 104729) >>> 0);
@@ -1452,19 +1477,50 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
     }
     settle(layout, frame, before);
   }
+  const quarter = layout.plan.quarters?.find((q) => inBlock(block, q));
   // The city hall has its block to itself: what its ground leaves is paving round the square.
-  const parcels = sights.some((s) => SIGHTS[s.id].alone) ? [] : layRows(block.outline, sides, block.district, rng, drives, taken);
-  for (const p of parcels) buildParcel(layout, p, block, rng, taken.length + parcels.length > 2);
+  const parcels = sights.some((s) => SIGHTS[s.id].alone) ? [] : layRows(block.outline, sides, block.district, rng, drives, taken, !!quarter, quarter?.market ? sides.findIndex((s) => s.street?.line.name === quarter.market) : -1);
+  if (quarter?.lot) carPark(layout, parcels, quarter.lot, rng);
+  for (const p of parcels) buildParcel(layout, p, block, rng, taken.length + parcels.length > 2, quarter && { market: onStreet(p, sides) === quarter.market });
   return taken.length + parcels.length > 0;
 }
 
+/** The three neighbouring plots of a row nearest to `at` are a car park between the old houses: taken out of `parcels`. */
+function carPark(layout: CityLayout, parcels: Parcel[], at: { x: number; z: number }, rng: Rng): void {
+  const from = marks(layout);
+  const off = (p: Parcel) => { const c = rectCentre(p.frame, p.rect); return Math.hypot(c.x - at.x, c.z - at.z); };
+  const plots = parcels.filter((p) => p.kind === 'row').sort((a, b) => off(a) - off(b)).slice(0, 3);
+  for (const p of plots) parcels.splice(parcels.indexOf(p), 1);
+  const over = (k: keyof Rect, f: (...v: number[]) => number) => f(...plots.map((p) => p.rect[k]));
+  makeParkingLot(layout, mkRect(over('minX', Math.min), over('minZ', Math.min), over('maxX', Math.max), over('maxZ', Math.max)), rng);
+  settle(layout, plots[0]!.frame, from);
+}
+
+/** How wide a parcel is along its street. */
+const wide = (p: Parcel) => (p.fronts[0] === 'N' || p.fronts[0] === 'S' ? rectW(p.rect) : rectD(p.rect));
+
+/** The name of the street a parcel is turned to. */
+function onStreet(p: Parcel, sides: readonly FaceSide[]): string | null {
+  if (!p.fronts[0]) return null;
+  const c = rectCentre(p.frame, inFrom(p.rect, p.fronts[0], 0, 0));
+  const off = (s: FaceSide) => nearestOnLine(s.pts, c.x, c.z).d;
+  return sides.reduce((a, s) => (off(s) < off(a) ? s : a)).street?.line.name ?? null;
+}
+
 /** What comes on a parcel of a row (rows.ts): a building by the block's district, and within the block its yards and car parks. */
-function buildParcel(layout: CityLayout, p: Parcel, block: Block, rng: Rng, parking: boolean): void {
+function buildParcel(layout: CityLayout, p: Parcel, block: Block, rng: Rng, parking: boolean, quarter?: { market: boolean }): void {
   const from = marks(layout);
   const d = block.district;
   const least = Math.min(rectW(p.rect), rectD(p.rect));
   if (p.kind === 'paved') layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: 'plaza' });
-  else if (p.kind === 'inside' && d !== 'hillcrest' && d !== 'westside') {
+  else if (quarter && p.kind !== 'inside' && wide(p) < GABLED_LEAST) layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: 'yard' });
+  else if (quarter && p.kind !== 'inside') {
+    const last = layout.buildings[from.buildings - 1];
+    const b = gabledHouse(from.buildings, p, block, quarter.market, last?.parcel?.block === block.id ? last.gabled : undefined, rng);
+    b.parcel = { block: block.id, rect: p.rect, fronts: p.fronts };
+    layout.buildings.push(b);
+    layout.ground.push({ frame: IDENTITY, rect: p.rect, kind: b.gabled!.shop ? 'plaza' : 'yard' });
+  } else if (p.kind === 'inside' && d !== 'hillcrest' && d !== 'westside') {
     if (d === 'docks' && least >= 24) makeContainerYard(layout, p.rect, rng);
     else if (p.way && least >= COURT_PARKING) makeParkingLot(layout, p.rect, rng);
     // One that no car gets to is a garden.
@@ -2000,6 +2056,10 @@ function assignGroundFloors(layout: CityLayout): void {
     const f = front.get(b);
     const t0 = b.tiers[0];
     if (!f || !t0 || f.sides.length === 0) continue;
+    if (b.gabled) {
+      [b.ground, b.groundSides] = [b.gabled.shop ? 'shops' : 'house', f.sides];
+      continue;
+    }
     const rng = new Rng(hashInts(layout.seed, b.id));
     const special = b.special;
     let ground: GroundFloor;

@@ -42,6 +42,9 @@ The dome and the tower share one block, so the tower's base takes the houses at 
 | Main street | yes: Azura Ave is one straight line from the quay to the north shore | nothing |
 | Second avenue round a circle | yes: Vista Ave and Central Ave, 60 m radius | its four junctions turn the avenue by 46 to 61 degrees where the plan's rule allows 14: traffic, police and the runs through it must be tried |
 | Long narrow blocks | yes, in Southgate and along the valley | the lanes behind the houses: a plan has only dead-end drives now |
+| Narrow gabled houses, market street | yes: `quarters` | nothing |
+| Old distillery | yes: `distillery` | nothing |
+| Yards with uses | yes: `courts` | nothing |
 | Flatiron corner | yes, about 50 degrees where the plan's rule asks for 60 | the building |
 | Quays with a use | yes (`extras.quays`): a market of 12 stalls at (-88, 588), a small beach at (124, 595), the small boats' two jetties at (72, 600); the ferry's and the long pier stay lawn | nothing |
 | Spit | yes, 450 m long, with a dirt track, trees and bushes (`extras.wild`) | nothing |
@@ -55,5 +58,5 @@ So the valley is green and shallow, and one arch stands above the deck, seen fro
 
 Every shop, contact and safehouse moves by 60 m at most, along with its street.
 Lou's garage 51 m, Bang Bang Guns in Westside 60 m, First Azura Bank 32 m, Moreau Tower 32 m, SAPD Central 38 m, the others less.
-One of the three vans stands about 160 m from where it stood, and the car Lou wants back about 300 m, still in Westside.
+One of the three vans stands about 160 m from where it stood, and the car Lou wants back stands in the car park on the side street behind the market, at about (-326, -218), still in Westside.
 The recorded traces of the Bend do not hold for this plan.
