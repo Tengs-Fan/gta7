@@ -3,6 +3,7 @@
 // kerb it lies, how far out from the pavement and how far from the quay. The ground (ground.ts) lays the promenade, the
 // boardwalk and the lawns towards the rocks with it, and what stands there (promenade.ts) is placed by the same kerbs.
 
+import * as THREE from 'three';
 import { BOARDWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
 import { inPlanRect } from '../../world/frame';
 import { GREEN_WALK, greenPaths } from '../../world/greens';
@@ -187,6 +188,67 @@ function half(ring: readonly P[], q: P, dx: number, dz: number, side: 1 | -1): P
   return out;
 }
 
+/** A stretch of a line: its first point and the way it runs. */
+type Stretch = readonly [P, P];
+
+/** A line without the points that fall together with the last. */
+function thinned(pts: Float64Array, closed: boolean): Curve {
+  const out: number[] = [];
+  for (let k = 0; k < pts.length; k += 2) if (!out.length || Math.hypot(pts[k]! - out[out.length - 2]!, pts[k + 1]! - out[out.length - 1]!) > 0.02) out.push(pts[k]!, pts[k + 1]!);
+  if (closed && Math.hypot(out[0]! - out[out.length - 2]!, out[1]! - out[out.length - 1]!) < 0.02) out.length -= 2;
+  return new Curve(Float64Array.from(out), closed);
+}
+
+/** The stretches of a line within a cell's reach of (x, z), in their order. */
+function stretchesBy(line: Curve, x: number, z: number): Stretch[] {
+  const at: number[] = [];
+  const m = line.s.length - 1;
+  const p = line.pts;
+  for (let i = 0; i < m; i++) {
+    const j = (i + 1) % line.n;
+    const [ax, az, bx, bz] = [p[2 * i]!, p[2 * i + 1]!, p[2 * j]!, p[2 * j + 1]!];
+    if (Math.min(ax, bx) > x + CELL || Math.max(ax, bx) < x - CELL || Math.min(az, bz) > z + CELL || Math.max(az, bz) < z - CELL) continue;
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
+    if (Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t) < CELL) at.push(i);
+  }
+  // Across a closed line's first point the last ones come before it.
+  const gap = at.findIndex((i, k) => k > 0 && i !== at[k - 1]! + 1);
+  const run = line.closed && gap > 0 && at[0] === 0 && at[at.length - 1] === m - 1 ? [...at.slice(gap), ...at.slice(0, gap)] : at;
+  return run.map((i) => [{ x: p[2 * i]!, z: p[2 * i + 1]! }, line.dir((line.s[i]! + line.s[i + 1]!) / 2)] as const);
+}
+
+/** What of some convex pieces lies to the right of a line that bends as its stretches do, in convex pieces. */
+function beyond(rings: P[][], stretches: readonly Stretch[]): P[][] {
+  const cut = (of: P[][], [q, d]: Stretch, side: 1 | -1) => of.map((r) => half(r, q, d.x, d.z, side)).filter((r) => r.length > 2);
+  let out = rings;
+  let rest: P[][] = [];
+  stretches.forEach((t, k) => {
+    const last = stretches[k - 1];
+    // Where the line turns to the left, some of what lay to the left of it so far lies to its right now.
+    if (last && last[1].x * t[1].z - last[1].z * t[1].x < 0) [out, rest] = [[...out, ...cut(rest, t, 1)], cut(rest, t, -1)];
+    else [out, rest] = [cut(out, t, 1), [...rest, ...cut(out, t, -1)]];
+  });
+  return out;
+}
+
+/** A ring in convex pieces, without the ways out and back along its own edge that cutting leaves in it. */
+function convex(ring: P[]): P[][] {
+  const r = ring.slice();
+  const cross = (a: P, b: P, c: P) => (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+  for (let k = 0; k < r.length && r.length > 2; ) {
+    const [a, b, c] = [r[(k + r.length - 1) % r.length]!, r[k]!, r[(k + 1) % r.length]!];
+    const back = Math.abs(cross(a, b, c)) < 1e-6 && (b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z) <= 0;
+    if (back || Math.hypot(b.x - a.x, b.z - a.z) < 1e-5) {
+      r.splice(k, 1);
+      k = Math.max(0, k - 2);
+    } else k++;
+  }
+  if (r.length < 3) return [];
+  const turns = r.map((b, k) => cross(r[(k + r.length - 1) % r.length]!, b, r[(k + 1) % r.length]!));
+  if (turns.every((t) => t > -1e-6) || turns.every((t) => t < 1e-6)) return [r];
+  return THREE.ShapeUtils.triangulateShape(r.map((p) => new THREE.Vector2(p.x, p.z)), []).map((t) => t.map((k) => r[k]!));
+}
+
 /** What of a closed curve's inside lies in the box. */
 function within(pts: Float64Array, x0: number, z0: number, x1: number, z1: number): P[] {
   let ring: P[] = [];
@@ -200,6 +262,8 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
   const { layout, roads } = world;
   const { bounds: b, beach, rises } = layout;
   const { kerbs, index } = outerKerbs(layout);
+  const backs = kerbs.map((k) => thinned(k.line.inner, k.line.closed));
+  const shoulder = new Curve(beach.top);
   const { curves } = coastCurves(layout);
   const land = new OutlineIndex(layout.coast.map((c) => c.pts));
   const blocks = new OutlineIndex(layout.blocks.map((q) => q.outline));
@@ -273,20 +337,29 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
     const onCoast = cut.get(j * cols + i);
     if (!onCoast && !land.contains(cx, cz)) continue;
     if (blocks.contains(cx, cz) || roads.isOnRoad(cx, cz) || roads.mouths.some((m) => rectContains(m, cx, cz)) || patches.some((g) => inPlanRect(g.frame, g.rect, cx, cz))) continue;
-    let rings: P[][] = onCoast ? [...onCoast].map((c) => within(curves[c]!.pts, x0, z0, x1, z1)) : [[corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)]];
+    let rings: P[][] = onCoast ? [...onCoast].flatMap((c) => convex(within(curves[c]!.pts, x0, z0, x1, z1))) : [[corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)]];
     const top = beachX(beach.top, cz);
     if (top !== null && x1 > top - 1) {
-      const [p, q] = [beachX(beach.top, z0) ?? top, beachX(beach.top, z1) ?? top];
-      const l = Math.hypot(q - p, z1 - z0);
-      rings = rings.map((r) => half(r, { x: p, z: z0 }, (q - p) / l, (z1 - z0) / l, 1));
+      const by = stretchesBy(shoulder, cx, cz);
+      if (!by.length && cx > top) continue;
+      rings = beyond(rings, by);
     }
     const near = index.near(cx, cz);
     if (near && Math.abs(near.right) < SIDEWALK_W + CELL) {
       if (near.right < 0) continue;
       const line = kerbs[near.curve]!.line;
-      const [p, q] = [line.backAt(Math.max(0, near.s - 0.5)), line.backAt(line.closed ? near.s + 0.5 : Math.min(line.length - 1e-6, near.s + 0.5))];
-      const l = Math.hypot(q.x - p.x, q.z - p.z);
-      if (l > 1e-4) rings = rings.map((r) => half(r, p, (q.x - p.x) / l, (q.z - p.z) / l, 1));
+      const back = backs[near.curve]!;
+      const by = stretchesBy(back, cx, cz);
+      // Past the end of a kerb its pavement's edge runs straight on, as a metre before it: at the water it is cut short.
+      if (!line.closed && (near.s < 1e-6 || near.s > line.length - 1e-6)) {
+        const s = near.s < 1e-6 ? Math.min(1, back.length / 2) : Math.max(back.length - 1, back.length / 2);
+        by.splice(0, by.length, [back.at(s), back.dir(s)]);
+      }
+      if (by.length) rings = beyond(rings, by);
+      else {
+        const [k, b] = [line.at(near.s), line.backAt(near.s)];
+        if (near.right < Math.hypot(b.x - k.x, b.z - k.z)) continue;
+      }
     }
     const boards = top !== null && cx > top - BOARDWALK_W - 12;
     const ringRoad = !near || kerbs[near.curve]!.kind === 'ring';
