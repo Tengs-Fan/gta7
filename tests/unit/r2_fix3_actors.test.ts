@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CameraController, FOOT_BOOM, FOOT_SHOULDER } from '../../src/render/camera';
-import { CrowdView, LENS_FADE_FULL, LENS_FADE_GONE } from '../../src/render/crowd';
+import { CrowdView, LENS_CLEAR, LENS_FADE_FULL, LENS_FADE_GONE, LENS_NEAR, LENS_NEAR_FADE } from '../../src/render/crowd';
 import { MarkerView } from '../../src/render/markers';
 import { cabinLayout, VehicleView } from '../../src/render/vehicleView';
 import type { Character, Vehicle } from '../../src/sim/entities';
@@ -131,6 +131,38 @@ function openSouthFace(w: StaticWorld, depth = 6): { x: number; z: number } {
 
 // ---------------------------------------------------------------------------
 // Issue 1: a wall right behind the player, his car or bus alongside a wall
+
+describe('a passer-by at the lens', () => {
+  it('is gone as a whole before any of him is near enough to dissolve by depth, and back once he is past', () => {
+    // At a walk (1.6 m/s) he is out before his near shoulder (0.25 m) is as near as the dissolve begins.
+    expect(LENS_NEAR - 1.6 * LENS_NEAR_FADE * 0.75 - 0.25).toBeGreaterThan(LENS_FADE_GONE);
+    const sim = makeSim();
+    const p = sim.player.pos;
+    const c = sim.spawnCharacter('civilian', p.x + 5, p.z, sim.player.appearance);
+    const cam = new THREE.PerspectiveCamera(50, 16 / 9, 0.3, 500);
+    const crowd = new CrowdView();
+    const shown = (dx: number, frames: number, up = 1.6) => {
+      cam.position.set(c.pos.x - dx, c.pos.y + up, c.pos.z);
+      cam.lookAt(c.pos.x, c.pos.y + 1.6, c.pos.z);
+      cam.updateMatrixWorld(true);
+      for (let i = 0; i < frames; i++) {
+        crowd.view(cam, 900, 0);
+        crowd.sync(sim.characters, cam.position.x, cam.position.z, DT, sim.player.id);
+      }
+      return (crowd as unknown as { fades: Map<Character, { lens: number }> }).fades.get(c)!.lens;
+    };
+    expect(shown(2, 40)).toBe(1);
+    const going = shown(LENS_NEAR - 0.05, 4);
+    expect(going).toBeGreaterThan(0);
+    expect(going).toBeLessThan(1);
+    expect(shown(LENS_NEAR - 0.05, 10)).toBe(0);
+    // (No flicker on the line between: he comes back further off than he went.)
+    expect(shown((LENS_NEAR + LENS_CLEAR) / 2, 20)).toBe(0);
+    expect(shown(LENS_CLEAR + 0.05, 20)).toBe(1);
+    // From a roof straight over him he is not near.
+    expect(shown(0.3, 20, 4)).toBe(1);
+  });
+});
 
 describe('the camera with his back to a wall, and his car parked against one', () => {
   it('every character material dissolves whatever is nearer the lens than its near plane could cut cleanly', () => {
