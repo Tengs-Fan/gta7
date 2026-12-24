@@ -111,9 +111,10 @@ def tower(near=True):
     RED = (.62, .07, .05); z = 271.5
     for i, (r, h) in enumerate(((1.75, 13), (1.4, 13), (1.05, 12), (.72, 11), (.36, TOWER_H - 320.5))): m.turn([(r, z, 'metal', RED if i % 2 else WHITE), (r * .9, z + h), (r * .9 if i < 4 else 0, z + h + (0 if i < 4 else .01))] + ([(0, z + h)] if i < 4 else []), 16 if near else 4); z += h
     for z, r, n in ((268.9, 6.7, 6), (p + 13, 16.5, 6), (284.5, 1.8, 3), (309.5, 1.0, 3)):  # red warning lamps
+        n = n if near else max(1, n // 2 - (n == 3))
         for k in range(n): a = 2 * PI * k / n; x, y = r * math.cos(a), r * math.sin(a); q = .28 if near else .4; m.box(x - q, x + q, y - q, y + q, z, z + .7, 'beacon', (1., .05, .03))
     # The base: a round hall of glass between the fins under a wide concrete roof, on a drum of steps; its door faces the street.
-    b = 72 if near else 12
+    b = 72 if near else 11
     m.box(-22, 22, -22, 22, -.3, .02, 'paving', PALE); m.turn([(20.6, 0), (20.6, .3, 'paving', PALE), (20.0, .3, 'concrete', WARM), (20.0, .6, 'paving', PALE), (0, .6)], b, 'concrete', WARM)
     m.turn([(15.2, .6, 'concrete', DARK), (15.2, 1.0, 'glass', G), (15.2, 7.2, 'concrete', PALE), (18.6, 7.6), (18.9, 7.8), (18.9, 9.3), (18.5, 9.3), (18.5, 8.8, 'paving', PALE), (9, 9.9), (6, 9.9)], b)
     if near:
