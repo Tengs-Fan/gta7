@@ -128,13 +128,15 @@ describe('the hedgerows, drawn', () => {
     }
   });
 
-  it('close every pillow, so no open end shows the sky through a hedge', () => {
+  it('close every pillow of their dark core, so no open end shows the sky through a hedge', () => {
     const geo = meshes('hedgerows')[0]!.geometry;
     const pos = geo.getAttribute('position');
     const idx = geo.index!;
     const key = (i: number) => `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+    // (The sprays of leaves over it are cards, open all round.)
+    const core = geo.userData.core as number;
     const edges = new Map<string, number>();
-    for (let t = 0; t < idx.count; t += 3) {
+    for (let t = 0; t < core; t += 3) {
       const v = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)];
       for (let e = 0; e < 3; e++) {
         const [a, b] = [v[e]!, v[(e + 1) % 3]!];
@@ -145,6 +147,7 @@ describe('the hedgerows, drawn', () => {
       }
     }
     const open = [...edges].filter(([, n]) => n % 2 === 1).map(([k]) => k);
+    expect(core).toBeGreaterThan(5000);
     expect(open.slice(0, 6)).toEqual([]);
   });
 

@@ -16,13 +16,12 @@ import { makeRayHit, type StaticCollider } from '../../world/colliders';
 import { hashInts, rectCX, rectCZ, type Rect } from '../../world/layout';
 import { GARAGE_EAVE, GARAGE_ROOF } from '../../world/staticWorld';
 import { Atlas, boxC, face, tri, type V } from './parts';
-import { assets } from '../assets';
-import { LEAF_ATLAS_ID } from '../foliage';
+import { broadleafTexture, LEAF_MASS, LEAF_TILES } from '../foliage';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB } from '../geo';
 import { fadeNearCamera } from '../props';
 import { groundTexture } from '../textures';
-import { canvas, noise, toTexture } from '../textures/misc';
+import { canvas, toTexture } from '../textures/misc';
 import { withGrime } from '../city/shopKit';
 import { streetKitReady } from '../city/streetFacade';
 import type { CountryView } from './index';
@@ -693,65 +692,19 @@ function ladder(g: GeoBuilder, x: number, z: number, rot: number): void {
   }
 }
 
-/** A hedgerow's leaves: dark and light greens, with a few twigs and gaps. */
-function hedgeTexture(): THREE.Texture {
-  const leaves = assets.texture(LEAF_ATLAS_ID);
-  if (leaves) return scannedHedge(leaves.image as CanvasImageSource & { width: number; height: number });
-  const [c, ctx] = canvas(256, 256);
-  ctx.fillStyle = '#2f4f22';
-  ctx.fillRect(0, 0, 256, 256);
-  const rng = new Rng(4417);
-  for (let k = 0; k < 1400; k++) {
-    const g = rng.int(60, 120);
-    ctx.fillStyle = `rgb(${Math.round(g * 0.55)},${g},${Math.round(g * 0.35)})`;
-    ctx.beginPath();
-    ctx.ellipse(rng.range(0, 256), rng.range(0, 256), rng.range(3, 7), rng.range(2, 4), rng.range(0, Math.PI), 0, Math.PI * 2);
-    ctx.fill();
-  }
-  noise(ctx, 256, 256, rng, 18, 2);
-  return toTexture(c);
-}
-
-/** The hedge off the leaf scan: its sprays laid over one another from the shade within to the lit ones outside, wrapping at every edge. */
-function scannedHedge(sheet: CanvasImageSource & { width: number; height: number }): THREE.Texture {
-  const S = 1024;
-  const [c, ctx] = canvas(S, S);
-  const rng = new Rng(4419);
-  ctx.fillStyle = '#0d1409';
-  ctx.fillRect(0, 0, S, S);
-  const cell = sheet.width / 2;
-  // Dark sprays first, then lighter and smaller ones: about 60 cm to 35 cm across (the picture is 3 m).
-  for (const [count, size, light] of [[260, 230, 0.4], [300, 190, 0.75], [340, 150, 1.15]] as const) {
-    // (The sheet is dimmed once: a filter on each of the 1,500 sprays took the browser five seconds of the loading.)
-    const [lit, dim] = canvas(sheet.width, sheet.height);
-    dim.filter = `brightness(${light}) saturate(0.9)`;
-    dim.drawImage(sheet, 0, 0);
-    for (let k = 0; k < count; k++) {
-      const [x, y, a] = [rng.range(0, S), rng.range(0, S), rng.range(0, Math.PI * 2)];
-      const s = size * rng.range(0.8, 1.2);
-      const t = rng.int(0, 3);
-      for (const ox of [-S, 0, S]) {
-        for (const oy of [-S, 0, S]) {
-          if (x + ox < -s || x + ox > S + s || y + oy < -s || y + oy > S + s) continue;
-          ctx.setTransform(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), x + ox, y + oy);
-          ctx.drawImage(lit, (t % 2) * cell, Math.floor(t / 2) * cell, cell, cell, -s / 2, -s / 2, s, s);
-        }
-      }
-    }
-  }
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  return toTexture(c);
-}
-
 /** A hedgerow's cross-section, from the foot on one side over the top to the other: (across, up) as fractions of its half-thickness and height. */
 const HEDGE_PROFILE: ReadonlyArray<readonly [number, number]> = [[-0.9, -0.05], [-1, 0.5], [-0.55, 0.97], [0.55, 0.97], [1, 0.5], [0.9, -0.05]];
 
+/** How dark a hedgerow is inside, where leaf shades leaf. */
+const HEDGE_CORE: RGB = [0.46, 0.48, 0.42];
+/** Sprays of leaves to a metre of hedgerow, and half the side of one (m), least and most. */
+const HEDGE_SPRAYS = 30;
+const HEDGE_SPRAY: readonly [number, number] = [0.3, 0.46];
+
 /**
- * A hedgerow along `h`: pillows 1.6 to 3.2 m long, each overlapping the last by a third, a little thicker or thinner,
- * taller or lower than its neighbours and tapering to its ends, so the run reads as clipped shrubs rather than a wall
- * (20,080 triangles for the county's and the valley's hedgerows, 5,630 of them the pillows' closed ends, against the
- * 5,020 of the boxes and lumps they were).
- * Its leaves' uvs are projected on the run's length and the profile's height.
+ * A hedgerow along `h`: a dark core of closed pillows 1.6 to 3.2 m long, each overlapping the last by a third (`g`), and
+ * over it the sprays of the leaf scan that its sides and its top are (hedgeSprays). The core is what keeps it a hedge that
+ * nobody sees through, at any distance and on any tier.
  */
 function hedgeRun(g: GeoBuilder, rng: Rng, h: Rect): void {
   const alongX = h.maxX - h.minX > h.maxZ - h.minZ;
@@ -761,28 +714,25 @@ function hedgeRun(g: GeoBuilder, rng: Rng, h: Rect): void {
   const start = alongX ? h.minX : h.minZ;
   const P = (along: number, across: number, y: number): V => (alongX ? [start + along, y, mid + across] : [mid + across, y, start + along]);
   const n = HEDGE_PROFILE.length;
-  const pillows: Array<{ a: number; l: number; t: number; top: number; lean: number }> = [];
-  for (let a = -0.2; a < len - 0.3; ) {
-    const l = Math.min(len + 0.2 - a, rng.range(1.6, 3.2));
-    pillows.push({ a, l, t: half * rng.range(0.94, 1.1), top: HEDGE_H + rng.range(-0.18, 0.22), lean: rng.range(-0.12, 0.12) });
-    a += l * rng.range(0.6, 0.72);
-  }
-  pillows.forEach(({ a, l, t, top, lean }) => {
+  const { u: mu, v: mv, r: mr } = LEAF_MASS;
+  /** A piece of the leaf atlas's clump for a quad, turned one of four ways. */
+  const mass = (): number[] => {
+    const q = rng.int(0, 3);
+    return [0, 1, 2, 3].flatMap((k) => [mu + mr * 0.8 * ((k + q) % 4 === 0 || (k + q) % 4 === 3 ? -1 : 1), mv + mr * 0.8 * ((k + q) % 4 < 2 ? -1 : 1)]);
+  };
+  for (let a = -0.1; a < len - 0.3; ) {
+    const l = Math.min(len + 0.1 - a, rng.range(1.6, 3.2));
+    const [t, top, lean] = [half * rng.range(0.68, 0.8), HEDGE_H - 0.3 + rng.range(-0.16, 0.12), rng.range(-0.08, 0.08)];
     // Three rings along the pillow: its ends at 80 % of its middle's size.
     const ring = (along: number, f: number): V[] => HEDGE_PROFILE.map(([u, v]) => P(along, u * t * f + lean * v, v * top * (0.86 + 0.14 * f)));
     const rings = [ring(a, 0.8), ring(a + l / 2, 1), ring(a + l, 0.8)];
     for (let r = 0; r < 2; r++) {
-      const r0 = rings[r]!;
-      const r1 = rings[r + 1]!;
+      const [r0, r1] = [rings[r]!, rings[r + 1]!];
       for (let i = 0; i + 1 < n; i++) {
         const [u0, v0] = HEDGE_PROFILE[i]!;
         const [u1, v1] = HEDGE_PROFILE[i + 1]!;
         const out: V = alongX ? [0, u0 + u1 === 0 ? 1 : (v0 + v1) * 0.4, u0 + u1] : [u0 + u1, u0 + u1 === 0 ? 1 : (v0 + v1) * 0.4, 0];
-        const s0 = (a + (r * l) / 2) / 3;
-        const s1 = (a + ((r + 1) * l) / 2) / 3;
-        const w0 = (v0 * top + Math.abs(u0) * t) / 3;
-        const w1 = (v1 * top + Math.abs(u1) * t) / 3;
-        face(g, r0[i]!, r1[i]!, r1[i + 1]!, r0[i + 1]!, out, [1, 1, 1], [s0, w0, s1, w0, s1, w1, s0, w1]);
+        face(g, r0[i]!, r1[i]!, r1[i + 1]!, r0[i + 1]!, out, HEDGE_CORE, mass() as [number, number, number, number, number, number, number, number]);
       }
     }
     // Both its ends closed: neighbours differ in thickness, height and lean, so an open end pokes out past the next
@@ -790,11 +740,78 @@ function hedgeRun(g: GeoBuilder, rng: Rng, h: Rect): void {
     // the foot's edge too, in four triangles.
     for (const [end, s] of [[0, -1], [2, 1]] as const) {
       const e = rings[end]!;
-      const toward: V = alongX ? [s, 0, 0] : [0, 0, s];
-      const uv = (i: number): [number, number] => [HEDGE_PROFILE[i]![0] * 0.3, HEDGE_PROFILE[i]![1] * 0.7];
-      for (let i = 1; i + 1 < n; i++) paintTri(g, e[0]!, e[i]!, e[i + 1]!, toward, [1, 1, 1], [...uv(0), ...uv(i), ...uv(i + 1)]);
+      for (let i = 1; i + 1 < n; i++) paintTri(g, e[0]!, e[i]!, e[i + 1]!, alongX ? [s, 0, 0] : [0, 0, s], HEDGE_CORE, [mu - mr, mv - mr, mu + mr, mv - mr, mu, mv + mr]);
     }
-  });
+    a += l * rng.range(0.6, 0.72);
+  }
+}
+
+/** How far (m) past a hedgerow's collider its leaves reach at the side. */
+const HEDGE_OUT = 0.2;
+
+/**
+ * The leaves of the hedgerows `rects`: sprays off the leaf scan, facing out of the hedge and up, light at its top and in the
+ * dark at its foot, in stretches of one green and another as what was planted there is hawthorn, dogwood or maple. Their top
+ * rolls by a third of a metre. No leaf is farther out than a hedge's collider allows (HEDGE_OUT past its side).
+ */
+function hedgeSprays(rng: Rng, rects: readonly Rect[]): THREE.BufferGeometry {
+  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
+  const [n, up, right, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (const h of rects) {
+    const alongX = h.maxX - h.minX > h.maxZ - h.minZ;
+    const [start, len] = alongX ? [h.minX, h.maxX - h.minX] : [h.minZ, h.maxZ - h.minZ];
+    const [mid, half] = alongX ? [(h.minZ + h.maxZ) / 2, (h.maxZ - h.minZ) / 2] : [(h.minX + h.maxX) / 2, (h.maxX - h.minX) / 2];
+    const phase = rng.range(0, 40);
+    let set = 0;
+    for (let tries = 0, want = Math.round(len * HEDGE_SPRAYS); set < want && tries < want * 12; tries++) {
+      // Down the run in order, so that no metre goes without.
+      const s = rng.range(...HEDGE_SPRAY);
+      const a = Math.min(Math.max(((set + rng.next()) / want) * len, s * 1.3 - 0.15), len - s * 1.3 + 0.15);
+      const top = HEDGE_H - 0.06 + 0.17 * Math.sin(a * 0.9 + phase) + 0.1 * Math.sin(a * 2.3 + phase * 2);
+      const over = rng.chance(0.34);
+      const side = rng.chance(0.5) ? 1 : -1;
+      const v = over ? 1 : rng.range(0.08, 0.95);
+      // In a frame of its own: along the run, up, and out to `side`.
+      const [y, out] = over ? [top - rng.range(0.2, 0.42), rng.range(0, half * 0.85)] : [v * (top - 0.25), half * rng.range(0.78, 1.05) - 0.25 * v * v];
+      n.set(rng.range(-0.55, 0.55), over ? rng.range(0.5, 1.1) : rng.range(-0.1, 0.6), over ? rng.range(-0.1, 1) : 1).normalize();
+      up.set(0, over ? 0.2 : 1, over ? 1 : 0).addScaledVector(n, -n.y * (over ? 0.2 : 1) - (over ? n.z : 0)).normalize().applyAxisAngle(n, rng.range(-1.3, 1.3));
+      right.crossVectors(up, n);
+      const at: number[] = [];
+      let fits = true;
+      for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        c.set(a, y, out).addScaledVector(right, i * s).addScaledVector(up, j * s);
+        fits &&= c.x > -0.2 && c.x < len + 0.2 && c.y < HEDGE_H + 0.24 && Math.abs(c.z) < half + HEDGE_OUT;
+        at.push(c.x, c.y, c.z);
+      }
+      if (!fits) continue;
+      set++;
+      const [u0, v0, u1, v1] = LEAF_TILES[rng.chance(0.45) ? 3 : rng.int(0, 2)]!;
+      const uvs = [u0, v0, u1, v0, u1, v1, u0, v1];
+      const kind = 0.5 + 0.5 * Math.sin(a * 0.31 + phase * 3) * Math.sin(a * 0.13 + phase);
+      const light = (0.5 + 0.5 * Math.sqrt(Math.min(1, y / HEDGE_H))) * rng.range(0.82, 1.16);
+      const k = idx.length / 6 * 4;
+      for (let q = 0; q < 4; q++) {
+        const [x, py, z] = [at[q * 3]!, at[q * 3 + 1]!, at[q * 3 + 2]! * side];
+        pos.push(...(alongX ? [start + x, py, mid + z] : [mid + z, py, start + x]));
+        // Lit as the hedge is, by where it is on it, more than as each spray lies.
+        const [nx, ny, nz] = [n.x * 0.5, n.y * 0.5 + (over ? 0.8 : 0.25 + 0.4 * v), (n.z * 0.5 + (over ? 0.15 : 0.6)) * side];
+        const l = Math.hypot(nx, ny, nz);
+        nrm.push(...(alongX ? [nx / l, ny / l, nz / l] : [nz / l, ny / l, nx / l]));
+        uv.push(uvs[q * 2]!, uvs[q * 2 + 1]!);
+        col.push(light * (0.78 + 0.26 * kind), light * (0.88 + 0.1 * kind), light * (0.95 - 0.2 * kind));
+      }
+      // Seen from outside only: the core is behind it.
+      const front = (side > 0) === alongX;
+      idx.push(...(front ? [k, k + 1, k + 2, k, k + 2, k + 3] : [k, k + 2, k + 1, k, k + 3, k + 2]));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
 }
 
 /** Within this distance (m) of the sight line from the camera to what it frames a hedgerow is gone, from twice it whole. */
@@ -892,13 +909,17 @@ export class FarmsView {
     if (streetKitReady()) withGrime(this.material, 'county-grime', 0.55);
     view.add(geo, this.material, { shadow: true, name: 'farmsteads', split: false });
 
-    // The hedgerows: overlapping pillows of leaves along each, so its sides bulge and its top rolls.
-    const hedges = new GeoBuilder(false);
+    // The hedgerows: a dark core along each, and the leaves over it.
+    const hedges = new GeoBuilder(true);
     const rng = new Rng(4418);
-    for (const h of [...farms.hedges, ...layout.country.valley.hedges]) hedgeRun(hedges, rng, h);
-    const hedgeMat = new THREE.MeshStandardMaterial({ map: hedgeTexture(), roughness: 0.95 });
+    const runs = [...farms.hedges, ...layout.country.valley.hedges];
+    for (const h of runs) hedgeRun(hedges, rng, h);
+    const [core, leaves] = [hedges.build(), hedgeSprays(rng, runs)];
+    const hedgeMat = new THREE.MeshStandardMaterial({ map: broadleafTexture(), alphaTest: 0.5, vertexColors: true, roughness: 0.9 });
     seeThrough(hedgeMat, this.sightUniforms);
-    view.add(hedges.build(), hedgeMat, { shadow: true, name: 'hedgerows', split: false });
+    const hedge = mergeGeometries([core, leaves], false)!;
+    hedge.userData.core = core.index!.count;
+    view.add(hedge, hedgeMat, { shadow: true, name: 'hedgerows', split: false });
 
     // The farmyards' and the drives' dirt, just over the grass; a drive follows the ground out to the road.
     const dirt = new GeoBuilder(false);

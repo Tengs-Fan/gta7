@@ -11,18 +11,24 @@ import { ear, loft } from './loft';
 import { canvas, toTexture } from '../textures/misc';
 
 /**
- * A run of post-and-rail fence along local x: a post at either end with its top cut to a shallow point to shed the rain,
- * three rails between, each rolled a little on its axis and weathered its own shade so the run reads as split timber
- * rather than three planks of one board.
+ * A run of split-rail fence along local x, cedar gone silver: a rough post on either end, which it shares with the run beside
+ * it, and three rails between, split and not sawn, so that none is quite level, straight or as thick as the next.
  */
 export function farmFenceGeometry(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  const wood = 0x8a6d4c;
-  for (const x of [-FENCE_RUN / 2 + 0.07, FENCE_RUN / 2 - 0.07]) {
-    b.add('post', box(0.13, FENCE_H - 0.02, 0.13, x, (FENCE_H - 0.02) / 2, 0), wood, 0.85);
-    b.add('cap', new THREE.ConeGeometry(0.092, 0.09, 4, 1, true).rotateY(Math.PI / 4).translate(x, FENCE_H - 0.02 + 0.045, 0), wood, 0.95);
+  const cedar = 0x8f897d;
+  const top = FENCE_H - 0.03;
+  // (Both runs' posts stand in one place, so the two are one.)
+  for (const x of [-FENCE_RUN / 2, FENCE_RUN / 2]) b.add('post', cyl(0.055, 0.075, top, 6, x, 0, 0), cedar, 0.72);
+  // Height at either end, thickness, shade.
+  for (const [y0, y1, r, shade] of [[0.36, 0.42, 0.058, 0.82], [0.8, 0.74, 0.05, 1.02], [1.17, 1.13, 0.054, 0.9]] as const) {
+    const rail = new THREE.CylinderGeometry(r * 0.8, r * 1.1, FENCE_RUN + 0.08, 5, 2);
+    const p = rail.getAttribute('position');
+    // Bent in the middle, and three-cornered as a split log is.
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * 0.72 + (Math.abs(p.getY(i)) < 0.1 ? r * 0.5 : 0), p.getY(i), p.getZ(i) * 1.18);
+    rail.rotateZ(Math.PI / 2 + Math.atan2(y1 - y0, FENCE_RUN)).rotateX(y0 * 3).computeVertexNormals();
+    b.add('rail', rail.translate(0, (y0 + y1) / 2, 0.05), cedar, shade);
   }
-  [[0.45, 0.12, 0.92], [0.85, -0.1, 1.04], [1.2, 0.06, 0.86]].forEach(([y, roll, shade]) => b.add('rail', box(FENCE_RUN, 0.11, 0.045).rotateX(roll!).translate(0, y!, 0.085), wood, shade));
   return b.build('farm-fence');
 }
 

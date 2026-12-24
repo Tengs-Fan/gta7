@@ -11,19 +11,27 @@ import { onCountyLand } from '../../world/country';
 import { mkRect } from '../../world/layout';
 import type { RoadNode } from '../../world/roads';
 import { quadLine } from '../city/shared';
-import { NO_EDGE, setGroundAttribute, type GroundRange } from '../city/surfaces';
+import { setGroundAttribute, type GroundRange } from '../city/surfaces';
 import { GeoBuilder } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView } from './index';
-import { withDirtScan } from './dirt';
+import { SPILL, withDirtScan } from './dirt';
 import { withHighway, withWornPaint } from './highway';
+import { SHOULDER } from './land';
 
 /** Heights (m) of the asphalt and the paint over the flush ground. */
 const ASPHALT_Y = 0.012;
 const PAINT_Y = 0.024;
-/** The gravel shoulders either side of the asphalt: their width (m) out from its edge, their height over the ground. */
-const SHOULDER = 0.9;
+/**
+ * The gravel shoulders' height over the ground, and how far out (m) from the asphalt they are laid: SHOULDER m of gravel, then
+ * SPILL m that the ground's shader frays into the grass (dirt.ts).
+ */
 const SHOULDER_Y = 0.006;
+const SHOULDER_OUT = SHOULDER + SPILL;
+/** Crushed limestone, paler and greyer than the yards' earth. */
+const GRAVEL_TONE = [1.02, 1.13, 1.28, 2.7] as const;
+/** The longest straight piece (m) of a curve as it is drawn. */
+const ARC_STEP = 4;
 /** A shoulder's longest piece (m) along the road: short enough to stop near where the land does. */
 const SHOULDER_STEP = 12;
 /** A dashed line's dash and gap (m). */
@@ -51,6 +59,7 @@ export function buildCountryRoads(view: CountryView): void {
   const yellow = new GeoBuilder(false);
   const uv = { kind: 'world', scale: surfaces.tile('road') } as const;
   const gravel = new GeoBuilder(false);
+  const gravelIn: number[] = [];
   const dirtUv = { kind: 'world', scale: surfaces.tile('plain') } as const;
   const land = (x: number, z: number) => onCountyLand(view.world.layout.country, x, z);
   const outer = (n: RoadNode) => n.i < 0;
@@ -79,7 +88,7 @@ export function buildCountryRoads(view: CountryView): void {
       const total = pts[pts.length - 1]!.s;
       const s1 = total - box(last);
       ribbon(asphalt, ranges, pts, s0, s1, -half, half, ASPHALT_Y, uv);
-      for (const [o0, o1] of [[-half - SHOULDER, -half + 0.05], [half - 0.05, half + SHOULDER]] as const) shoulder(gravel, land, pts, s0, s1, o0, o1, dirtUv.scale);
+      for (const [o0, o1] of [[-half - SHOULDER_OUT, -half + 0.05], [half - 0.05, half + SHOULDER_OUT]] as const) shoulder(gravel, gravelIn, land, pts, s0, s1, o0, o1, dirtUv.scale);
       for (const o of [-(half - 0.35), half - 0.35]) line(white, pts, s0, s1, o, 0.1, false);
       const centre = s0 + CROSSWALK_W;
       const stop = s1 - CROSSWALK_W;
@@ -101,24 +110,24 @@ export function buildCountryRoads(view: CountryView): void {
   for (const n of roads.nodes.slice(roads.gridNodeCount)) {
     if (roads.isBend(n)) continue;
     asphalt.flat(n.x - n.halfX, n.z - n.halfZ, n.x + n.halfX, n.z + n.halfZ, ASPHALT_Y, uv);
-    padShoulders(gravel, land, n, dirtUv.scale);
+    padShoulders(gravel, gravelIn, land, n, dirtUv.scale);
   }
   const roadMat = withHighway(surfaces.patch(view.city.wet.patch(surfaces.material('road')), 'road'));
   roadMat.polygonOffset = true;
   roadMat.polygonOffsetFactor = -1;
   roadMat.polygonOffsetUnits = -1;
   view.add(setGroundAttribute(asphalt.build(), ranges), roadMat, { name: 'country-roads', split: false });
-  const gravelMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt'), true), 'plain'));
+  const gravelMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt'), true), 'plain'), true, GRAVEL_TONE);
   gravelMat.polygonOffset = true;
   gravelMat.polygonOffsetFactor = -1;
   gravelMat.polygonOffsetUnits = -1;
-  view.add(setGroundAttribute(gravel.build(), [], NO_EDGE), gravelMat, { name: 'country-shoulders', split: false });
+  view.add(setGroundAttribute(gravel.build(), [{ start: 0, end: gravelIn.length, fill: (() => { let i = 0; return (_x, _y, _z, out) => out.fill(gravelIn[i++]!); })() }]), gravelMat, { name: 'country-shoulders', split: false });
   const paint = (color: number) => withWornPaint(view.city.wet.patch(new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
   view.add(white.build(), paint(0xe6e6e0), { name: 'country-markings-white', split: false });
   view.add(yellow.build(), paint(0xe8b923), { name: 'country-markings-yellow', split: false });
 }
 
-/** A run's vertices with their mitred right normals and distances along it; `radii` from the run's first stretch on. */
+/** A run's vertices with their mitred right normals and distances along it, and the curves' own between them; `radii` from the run's first stretch on. */
 function runVertices(run: RoadNode[], radii: number[], isBend: (n: RoadNode) => boolean): Vertex[] {
   const out: Vertex[] = [];
   let s = 0;
@@ -138,7 +147,26 @@ function runVertices(run: RoadNode[], radii: number[], isBend: (n: RoadNode) => 
     // The mitre: the mean direction's normal, longer by 1 / cos(half the turn).
     const stretch = 1 / Math.sqrt((din.x * dout.x + din.z * dout.z + 1) / 2);
     if (prev) s += Math.hypot(n.x - prev.x, n.z - prev.z);
-    out.push({ x: n.x, z: n.z, rx: (-uz / l) * stretch, rz: (ux / l) * stretch, s, radius: radii[k] ?? Infinity });
+    const radius = radii[k] ?? Infinity;
+    out.push({ x: n.x, z: n.z, rx: (-uz / l) * stretch, rz: (ux / l) * stretch, s, radius });
+    if (!next || radius === Infinity) continue;
+    // On a curve: the arc through both ends, on the side the road turns to, not its chord, so that neither the edge nor the
+    // lines have corners. (The lanes run along the chords, up to 0.6 m inside it.)
+    const chord = Math.hypot(next.x - n.x, next.z - n.z);
+    const d = dir(n, next);
+    const after = run[k + 2];
+    const turn = (p: { x: number; z: number }, q: { x: number; z: number }) => p.x * q.z - p.z * q.x;
+    const way = Math.sign((prev ? turn(din, d) : 0) + (after ? turn(d, dir(next, after)) : 0));
+    const steps = Math.ceil(chord / ARC_STEP);
+    if (way === 0 || chord >= radius) continue;
+    const reach = Math.asin(chord / 2 / radius);
+    const [cx, cz] = [(n.x + next.x) / 2 - d.z * way * radius * Math.cos(reach), (n.z + next.z) / 2 + d.x * way * radius * Math.cos(reach)];
+    for (let i = 1; i < steps; i++) {
+      const a = reach * ((2 * i) / steps - 1);
+      // Out from the middle of the circle, and the right of the way along it.
+      const [ox, oz] = [d.z * way * Math.cos(a) + d.x * Math.sin(a), -d.x * way * Math.cos(a) + d.z * Math.sin(a)];
+      out.push({ x: cx + ox * radius, z: cz + oz * radius, rx: -ox * way, rz: -oz * way, s: s + (chord * i) / steps, radius });
+    }
   }
   return out;
 }
@@ -202,11 +230,12 @@ function ribbon(g: GeoBuilder, ranges: GroundRange[], pts: Vertex[], s0: number,
 /**
  * Gravel along the run from s0 to s1 between offsets o0 and o1, in pieces from vertex to vertex of SHOULDER_STEP m at most,
  * each laid only where all of it is on the county's `land`: none on the links' spans over the water or through the city's
- * promenade. A piece that runs off the land is laid metre by metre up to its edge.
+ * promenade. `inside` gets how far in from the frayed edge each vertex lies. A piece that runs off the land is laid metre by metre up to its edge.
  */
-function shoulder(g: GeoBuilder, land: (x: number, z: number) => boolean, pts: Vertex[], s0: number, s1: number, o0: number, o1: number, tile: number): void {
+function shoulder(g: GeoBuilder, inside: number[], land: (x: number, z: number) => boolean, pts: Vertex[], s0: number, s1: number, o0: number, o1: number, tile: number): void {
   const on = (p: { x: number; z: number }) => land(p.x, p.z);
   const k = 1 / tile;
+  const wide = Math.abs(o1 - o0) - SPILL;
   // Cut at every vertex of the run, so a piece never chords across a bend, and every SHOULDER_STEP m between.
   const cuts = [s0, s1, ...pts.map((p) => p.s).filter((s) => s > s0 && s < s1)].sort((p, q) => p - q);
   const at0 = [...cuts];
@@ -219,6 +248,8 @@ function shoulder(g: GeoBuilder, land: (x: number, z: number) => boolean, pts: V
       const q = [at(pts, a, o1), at(pts, b, o1), at(pts, b, o0), at(pts, a, o0)] as const;
       if (!q.every(on)) return false;
       g.quad(q[0].x, SHOULDER_Y, q[0].z, q[1].x, SHOULDER_Y, q[1].z, q[2].x, SHOULDER_Y, q[2].z, q[3].x, SHOULDER_Y, q[3].z, q.flatMap((p) => [p.x * k, -p.z * k]));
+      const [i0, i1] = Math.abs(o1) > Math.abs(o0) ? [wide, -SPILL] : [-SPILL, wide];
+      inside.push(i1, i1, i0, i0);
       return true;
     };
     if (piece(a, b)) continue;
@@ -227,23 +258,27 @@ function shoulder(g: GeoBuilder, land: (x: number, z: number) => boolean, pts: V
 }
 
 /**
- * Gravel round a junction's pad on the sides no road leaves it by (the far side of a T), SHOULDER m wide and running on
+ * Gravel round a junction's pad on the sides no road leaves it by (the far side of a T), as wide as the roads' and running on
  * past the pad's corners to meet the roads' shoulders, laid only where it is on the county's `land`.
  */
-function padShoulders(g: GeoBuilder, land: (x: number, z: number) => boolean, n: RoadNode, tile: number): void {
+function padShoulders(g: GeoBuilder, inside: number[], land: (x: number, z: number) => boolean, n: RoadNode, tile: number): void {
   const k = 1 / tile;
   const { x, z, halfX: hx, halfZ: hz } = n;
+  const w = SHOULDER_OUT;
   // By the node's slots: north (-z), east, south, west.
   const sides = [
-    mkRect(x - hx - SHOULDER, z - hz - SHOULDER, x + hx + SHOULDER, z - hz),
-    mkRect(x + hx, z - hz - SHOULDER, x + hx + SHOULDER, z + hz + SHOULDER),
-    mkRect(x - hx - SHOULDER, z + hz, x + hx + SHOULDER, z + hz + SHOULDER),
-    mkRect(x - hx - SHOULDER, z - hz - SHOULDER, x - hx, z + hz + SHOULDER),
+    mkRect(x - hx - w, z - hz - w, x + hx + w, z - hz),
+    mkRect(x + hx, z - hz - w, x + hx + w, z + hz + w),
+    mkRect(x - hx - w, z + hz, x + hx + w, z + hz + w),
+    mkRect(x - hx - w, z - hz - w, x - hx, z + hz + w),
   ];
   sides.forEach((r, slot) => {
     if (n.neighbors[slot]! >= 0) return;
     if (![[r.minX, r.minZ], [r.maxX, r.minZ], [r.maxX, r.maxZ], [r.minX, r.maxZ]].every(([px, pz]) => land(px!, pz!))) return;
     g.quad(r.minX, SHOULDER_Y, r.maxZ, r.maxX, SHOULDER_Y, r.maxZ, r.maxX, SHOULDER_Y, r.minZ, r.minX, SHOULDER_Y, r.minZ, [r.minX * k, -r.maxZ * k, r.maxX * k, -r.maxZ * k, r.maxX * k, -r.minZ * k, r.minX * k, -r.minZ * k]);
+    // In from the outer side: the vertices go round from the south-west corner.
+    const out = [[1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1], [1, 0, 0, 1]][slot]!;
+    inside.push(...out.map((inner) => (inner ? SHOULDER : -SPILL)));
   });
 }
 

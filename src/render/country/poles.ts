@@ -1,4 +1,4 @@
-// Las Lomas County's telephone poles and their wires (world/country/oddities.ts): a creosoted pole with a crossarm braced
+// Las Lomas County's telephone poles and their wires (world/country/oddities.ts): a cedar pole the weather has silvered, with a crossarm braced
 // to it, four glass insulators on the arm and a cap on top, and between each pair of neighbouring poles four wires hung as
 // catenaries. The poles are solid (their colliders are the oddities' solids), the wires only drawn. Two layers, one of poles
 // (casting shadows) and one of wires, each cut into the county's cells and hidden with the rest of it past the fog.
@@ -20,10 +20,10 @@ const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** A pole standing at the origin, its line along +z and its crossarm along x. */
 export function poleGeometry(): THREE.BufferGeometry {
   const b = new ModelBuilder();
-  const wood = 0x6a5238;
-  const arm = 0x4f3b26;
+  const wood = 0x79705f;
+  const arm = 0x665e51;
   const glass = 0x9bd0c4;
-  b.add('pole', new THREE.CylinderGeometry(POLE.top, POLE.base, POLE.h, 9, 1).translate(0, POLE.h / 2, 0), wood);
+  b.add('pole', new THREE.CylinderGeometry(POLE.top, POLE.base, POLE.h, 9, 4).translate(0, POLE.h / 2, 0), wood);
   b.add('cap', cyl(0, POLE.top * 1.15, 0.18, 9, 0, POLE.h, 0), arm);
   b.add('crossarm', box(POLE.arm, 0.11, 0.09, 0, POLE.armY, 0), arm);
   for (const s of [-1, 1]) b.add('brace', bar(v3(0, POLE.armY - 0.62, 0.02), v3(s * 0.62, POLE.armY - 0.04, 0.02), 0.028, 4), arm, 0.9);
@@ -35,7 +35,15 @@ export function poleGeometry(): THREE.BufferGeometry {
   }
   // The utility's tag, a steel plate chest high, on the roadward face.
   b.add('tag', box(0.12, 0.2, 0.02, 0, 3.1, POLE.base * 0.9), 0xb8bcbf);
-  return b.build('telephone-pole');
+  const g = b.build('telephone-pole');
+  // Dark at the foot, where the preservative is still in the wood, and streaked where the rain runs down from the arm.
+  const [p, c] = [g.getAttribute('position'), g.getAttribute('color')];
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    const k = (0.58 + 0.42 * Math.min(1, y / 3)) * (1 - 0.12 * Math.max(0, Math.sin(Math.atan2(p.getZ(i), p.getX(i)) * 3)));
+    c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
+  }
+  return g;
 }
 
 /** The corners of a wire's square section, in its (u, w) frame, round the ring. */
