@@ -95,9 +95,9 @@ export class CityView {
     });
     registerGroundDebug(this);
     // (Not among what goes out of sight with the distance.)
-    const sights = new SightViews(world.layout.sights, this.buildingU, this.nightU, software);
-    this.group.add(sights.group);
-    this.detailed(sights);
+    this.sights = new SightViews(world.layout.sights, this.buildingU, this.nightU, software);
+    this.group.add(this.sights.group);
+    this.detailed(this.sights);
   }
 
   /** Anisotropic filtering of the ground textures for a tier (the software tier gets none). */
@@ -150,6 +150,7 @@ export class CityView {
   /** The shops one can walk into (city/placeView.ts; hardware tiers only). */
   rooms: PlaceViews | null = null;
   private readonly lods: Array<Pick<LodMesh, 'update'>> = [];
+  private readonly sights: SightViews;
   private lodReach: number = LOD_REACH.high;
 
   /** The shop fronts' joinery and glass, which Dry Creek's stores share (country/town.ts); none without the street kit. */
@@ -237,6 +238,7 @@ export class CityView {
     this.buildingU.skyline.value = software ? 0 : 1;
     if (this.cityLights) this.cityLights.group.visible = !software && tier === 'high';
     this.lodReach = LOD_REACH[tier === 'high' || tier === 'medium' ? tier : 'low'];
+    this.sights.setQuality(tier);
     for (const m of this.highDetail) m.visible = !software && tier === 'high';
   }
 
