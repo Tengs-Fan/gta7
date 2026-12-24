@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, newGame, type Api } from './helpers';
+import { boot, newGame, shadersBuilt, type Api } from './helpers';
 
 const WATER_Y = -1;
 
@@ -7,13 +7,20 @@ test.describe('the sea', () => {
   test('the wave grid is on High and Medium, the sea state follows the weather, and a rocket into the sea goes off at the surface', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
-    const r = await page.evaluate(async () => {
+    const tiers = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       const tiers: Record<string, boolean> = {};
       for (const q of ['low', 'medium', 'high']) {
         g.game.applySettings({ ...g.game.settings, quality: q }, false);
         tiers[q] = g.state().render.waterGrid;
       }
+      return tiers;
+    });
+    expect(tiers).toEqual({ low: false, medium: true, high: true });
+    // The game stands still until the new tier's shaders are there.
+    await shadersBuilt(page);
+    const r = await page.evaluate(async () => {
+      const g = (window as Api).__gta7;
       const calm = g.weather().seaState;
       g.setWeather('storm', { instant: true });
       await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
@@ -35,9 +42,8 @@ test.describe('the sea', () => {
       g.sim.events.on('splash', (e: { y: number; big: boolean }) => {
         if (e.big) w.__waterEvents.push({ kind: 'splash', y: e.y });
       });
-      return { tiers, calm, storm };
+      return { calm, storm };
     });
-    expect(r.tiers).toEqual({ low: false, medium: true, high: true });
     expect(r.calm).toBeCloseTo(0.3, 5);
     expect(r.storm).toBeGreaterThan(0.95);
     await page.waitForTimeout(800);
@@ -62,6 +68,7 @@ test.describe('the sea', () => {
       g.setClockRate(0);
       g.game.applySettings({ ...g.game.settings, quality: 'medium' }, false);
     });
+    await shadersBuilt(page);
     const views = [
       { name: 'surf', x: 524, z: -150, yaw: Math.PI / 2 + 0.25, pitch: -0.1, hours: 13, weather: 'clear' },
       { name: 'pier', x: 676, z: 44, yaw: -Math.PI / 2 - 0.45, pitch: -0.1, hours: 13, weather: 'clear' },
