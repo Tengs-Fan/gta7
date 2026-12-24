@@ -22,6 +22,7 @@ import { GeoBuilder } from '../geo';
 import { Lanterns } from './lanterns';
 import { buildParks } from './parks';
 import { buildRoads } from './roads';
+import { buildRails, buildWires } from './streetcar';
 import { buildCoast } from './coast';
 import { buildStructures } from './structures';
 import { HillSign } from './hillSign';
@@ -75,6 +76,8 @@ export class CityView {
     buildBuildings(this);
     buildGround(this);
     buildRoads(this);
+    buildRails(this);
+    buildWires(this);
     buildCoast(this);
     buildStructures(this);
     buildSigns(this);
