@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cityGlow, Environment, HDRI_H, HDRI_MAX, HDRI_W, hdriWeight, prepareHdri, type PreparedHdri } from '../../src/render/environment';
+import { afternoonEye, cityGlow, Environment, HDRI_H, HDRI_MAX, HDRI_W, hdriWeight, prepareHdri, type PreparedHdri } from '../../src/render/environment';
 import { assets } from '../../src/render/assets';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 
@@ -240,6 +240,14 @@ describe('sky HDRI as the image-based light', () => {
 });
 
 describe('the evening and the clouds over the bay', () => {
+  it('in the open the eye closes in the afternoon, most towards the sun, and neither at noon nor in the evening', () => {
+    const sun = (y: number) => new THREE.Vector3(-Math.sqrt(1 - y * y), y, 0);
+    const [towards, away] = [new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0)];
+    expect(afternoonEye(sun(0.58), towards)).toBeCloseTo(0.67, 2);
+    expect(afternoonEye(sun(0.58), away)).toBeCloseTo(0.82, 2);
+    for (const y of [-0.3, 0.1, 0.2, 0.9]) expect(afternoonEye(sun(y), towards)).toBe(1);
+  });
+
   it('an hour after sunset the sky\'s foot is violet, not the sunset\'s red', () => {
     const r = rig({ hdri });
     effectiveUp(r, 20);

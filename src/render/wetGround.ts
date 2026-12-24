@@ -170,6 +170,8 @@ const FILM_MIRROR = 0.5;
 const PUDDLE_MIRROR = 0.95;
 /** Without that frame (Low, and what it does not show): what a street mirrors by night, against the city's mean light. */
 const NIGHT_MIRROR = 0.25;
+/** What the stones of a dry road or pavement, standing in one another's way, take of its shine towards a high sun at the flattest angle. */
+const DRY_SHADE = 0.7;
 /** The share of the lamps' light a wet road does not scatter back, over what its darker albedo loses. */
 const LAMP_SINK = 0.25;
 /** How bright a lamp's image is against the lamp, where the water mirrors all it can: in the film, and in a puddle. */
@@ -200,6 +202,13 @@ const FS_STREET = /* glsl */ `    if ( uBankOn > 0.5 ) {
 const FS_LIGHTS = (street: boolean): string => /* glsl */ `
 #include <lights_fragment_end>
 #ifdef STANDARD
+#ifdef USE_LIGHT_PROBES
+  // Dry, by day (a low sun may gild it, and the lamps' light on it is as it was).
+  float dryFlat = 1.0 - max( dot( normal, geometryViewDir ), 0.0 );
+  float dryKept = 1.0 - ${DRY_SHADE} * dryFlat * dryFlat * ( 1.0 - wetK ) * ( 1.0 - metalnessFactor ) * ( 1.0 - uWetNight ) * smoothstep( 0.12, 0.45, GTA7_SUNY );
+  reflectedLight.directSpecular *= dryKept;
+  reflectedLight.indirectSpecular *= dryKept;
+#endif
 if ( wetK > 0.0 ) {
   float wetShine = mix( 1.0 - uWetSoil, 1.0, wetPuddle ) * wetK;
   if ( wetShine > 0.0 ) {
