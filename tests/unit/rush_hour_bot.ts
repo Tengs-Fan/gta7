@@ -72,7 +72,23 @@ export function stopTheBus(sim: Sim): number {
     if (f++ % 60 === 0) beside();
     return input({ horn: f % 60 === 30, hornPressed: f % 60 === 30 });
   });
-  stepUntil(sim, () => m.counter === null || sim.missions.active !== m, 30);
+  const car = sim.player.vehicle!;
+  let stuck = 0;
+  stepUntil(sim, () => m.counter === null || sim.missions.active !== m, 30, () => {
+    const pepe = runner(sim, 'pepe');
+    f++;
+    // (Held up between his bus and a parked car, he has to be fetched on foot.)
+    if (!pepe || (sim.player.vehicle && !/^Go to/.test(m.objectiveText))) return input();
+    if (sim.player.vehicle) return input({ enterExit: f % 60 === 0 });
+    const p = sim.player;
+    if (p.state !== 'normal') return input();
+    stuck = p.moveSpeed > 0.5 && Math.hypot(p.vel.x, p.vel.z) > 0.5 ? Math.max(0, stuck - 1) : stuck + 2;
+    return aimAt(sim, { x: pepe.pos.x, y: pepe.pos.y + 1.2, z: pepe.pos.z }, { moveZ: 1, moveX: stuck > 40 ? 1 : 0 });
+  });
+  if (sim.missions.active === m) {
+    stepUntil(sim, () => !sim.missions.scene, 3);
+    enterVehicle(sim, car);
+  }
   return sim.time - from;
 }
 

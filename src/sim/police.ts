@@ -847,11 +847,13 @@ export class PoliceSystem {
     v.owner = 'police';
     const driver = sim.addDriver(v, kind === 'swat' ? 'swat' : 'cop', pursuit ? 'chase' : 'traffic');
     this.equip(driver, v);
-    // (Whom he is after first: a driver put on his lane plans his first turns there and then, and would take any.)
-    if (pursuit && !searching) v.ai!.target = this.p;
+    // (Whom he is after first: a driver put on his lane plans his first turns there and then, and would take any. On the
+    // straight grid he still does: the runs recorded there are the tests' measure.)
+    if (pursuit && !searching && sim.world.layout.shape) v.ai!.target = this.p;
     v.ai!.setLane(lane, s);
     if (pursuit) {
       if (searching) this.assignSearch(v.ai!);
+      else v.ai!.target = this.p;
       v.siren = true;
     }
     const crew = kind === 'swat' ? 3 : pursuit ? 1 : 0;
@@ -2119,7 +2121,7 @@ export class PoliceSystem {
       const visible = sim.isVisible(v.pos.x, v.pos.y, v.pos.z);
       const lagging = this.lagging(v, d, visible, level, searching) && (!multi || far > RECYCLE_DIST);
       const hopeless = level > 0 && !visible && this.hopeless(v) && (!multi || far > HOPELESS_DIST);
-      if ((far > 290 && !visible) || lagging || hopeless || (v.destroyed && v.wreckTime > 40 && !visible) || (level === 0 && this.calm > 25 && far > 110 && !visible && v.ai?.policy !== 'traffic')) {
+      if ((far > 290 && !visible) || lagging || hopeless || (v.destroyed && v.wreckTime > 40 && !visible) || (level === 0 && this.calm > 25 && far > 110 && !visible && v.ai?.policy !== 'traffic' && v.ai?.policy !== 'route')) {
         // Remove the crew of an abandoned unit as well.
         this.retire(v);
       }

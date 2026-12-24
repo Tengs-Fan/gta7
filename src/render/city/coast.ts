@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import { CURB_H, DECK_SLAB, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../world/constants';
-import { frameAt, IDENTITY, inPlanRect, rectCentre, worldBounds, worldX, worldZ } from '../../world/frame';
+import { frameAt, IDENTITY, inPlanRect, type Frame, localX, localZ, rectCentre, worldBounds, worldX, worldZ } from '../../world/frame';
 import { PARAPET_H, PARAPET_T, rectContains, type CityLayout, type Rect, type RoadLine } from '../../world/layout';
 import { foreshoreReach, shores, type Shore } from '../../world/shore';
 import { bluffRise, lookoutRail, riseAt, type Rise } from '../../world/terrain';
@@ -44,7 +44,7 @@ export function buildCoast(view: CityView): void {
   const bluff = bluffRise(layout.rises);
   // On a plan every shore of rock is one down to its foot; on the grid the bluff's alone.
   const rocky = (s: Shore) => (layout.shape ? s.headland : onBluff(bluff, s));
-  quayWalls(shore.filter((s) => !rocky(s)), walls);
+  quayWalls(view.world, shore.filter((s) => !rocky(s)), walls);
   revetments(view, shore);
   cliffs(view, shore.filter(rocky));
   for (let i = 0; i < steps; i++) {
@@ -382,14 +382,60 @@ function waterline(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial 
   return mat;
 }
 
+/** Where a road crosses the shore, and this much (m) round it, the shore's wall ends under the road... */
+const LANDING = 1;
+/** The step (m) in which a slanting landing's sides are felt out. */
+const SLANT_STEP = 0.2;
+/** ...by this much (m), clear of a bridge's slab. */
+const UNDER_ROAD = 0.05;
+
+/** Where roads cross the shore: the bridges' carriageways and the county's two mouths. */
+const landings = (world: StaticWorld): Array<{ frame: Frame; rect: Rect; y: number }> =>
+  [...world.layout.decks.filter((d) => d.bridge && d.y < CURB_H / 2), ...world.roads.mouths.map((rect) => ({ frame: IDENTITY, rect, y: 0 }))];
+
+/** How high a wall of the shore may stand at (x, z): under the road that crosses it there. */
+function landingY(world: StaticWorld, x: number, z: number): number {
+  const road = landings(world).find((d) => inPlanRect(d.frame, d.rect, x, z, LANDING));
+  // A bridge over green banks lands at a slant, on a street that bends.
+  return road ? road.y - UNDER_ROAD : world.layout.shape?.valley && world.roads.isOnRoad(x, z) ? -UNDER_ROAD : Infinity;
+}
+
+/** Where a street's sides cross a stretch of a green bank, to SLANT_STEP: m along it, on the road and off it. */
+function roadEdges(world: StaticWorld, s: Shore): Array<[on: number, off: number]> {
+  const out: Array<[number, number]> = [];
+  if (!world.layout.shape?.valley) return out;
+  const long = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
+  const on = (t: number) => world.roads.isOnRoad(s.x0 + ((s.x1 - s.x0) * t) / long, s.z0 + ((s.z1 - s.z0) * t) / long);
+  for (let t = 0; t < long; t += SLANT_STEP) {
+    const next = Math.min(long, t + SLANT_STEP);
+    if (on(t) !== on(next)) out.push(on(t) ? [t, next] : [next, t]);
+  }
+  return out;
+}
+
+/** How far (m) along a stretch of shore the sides of those roads cross it. */
+function landingSides(world: StaticWorld, s: Shore): number[] {
+  const long = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
+  return roadEdges(world, s).map(([, off]) => off).concat(landings(world).flatMap(({ frame: f, rect: r }) => {
+    const [px, qx, pz, qz] = [localX(f, s.x0, s.z0), localX(f, s.x1, s.z1), localZ(f, s.x0, s.z0), localZ(f, s.x1, s.z1)];
+    return ([[px, qx, r.minX - LANDING], [px, qx, r.maxX + LANDING], [pz, qz, r.minZ - LANDING], [pz, qz, r.maxZ + LANDING]] as const).flatMap(([a, b, at]) => ((a < at) !== (b < at) ? [(long * (at - a)) / (b - a)] : []));
+  }));
+}
+
 /** The quay walls along every stretch of shore but the rocks', each facing out over the water. */
-function quayWalls(shore: Shore[], walls: GeoBuilder): void {
+function quayWalls(world: StaticWorld, shore: Shore[], walls: GeoBuilder): void {
   const uv = { kind: 'world', scale: 3 } as const;
   for (const s of shore) {
     // GeoBuilder.wall faces (-dz, dx) of the direction it runs in.
     const forward = -(s.z1 - s.z0) * s.nx + (s.x1 - s.x0) * s.nz > 0;
-    if (forward) walls.wall(s.x0, s.z0, s.x1, s.z1, SEABED_Y, CURB_H, uv);
-    else walls.wall(s.x1, s.z1, s.x0, s.z0, SEABED_Y, CURB_H, uv);
+    const long = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
+    const ts = [0, ...landingSides(world, s).filter((t) => t < long - 0.01).sort((p, q) => p - q), long].filter((t, i, all) => i === 0 || t > all[i - 1]! + 0.01);
+    for (let i = 0; i + 1 < ts.length; i++) {
+      const at = (t: number): [number, number] => [s.x0 + ((s.x1 - s.x0) * t) / long, s.z0 + ((s.z1 - s.z0) * t) / long];
+      const y = Math.min(CURB_H, landingY(world, ...at((ts[i]! + ts[i + 1]!) / 2)));
+      const [a, b] = forward ? [at(ts[i]!), at(ts[i + 1]!)] : [at(ts[i + 1]!), at(ts[i]!)];
+      walls.wall(...a, ...b, SEABED_Y, y, uv);
+    }
   }
 }
 
@@ -506,7 +552,7 @@ function revetments(view: CityView, shore: Shore[]): void {
  * side of a sharp corner is past the other, where that is the seabed.)
  */
 function cliffTop(world: StaticWorld, s: Shore, x: number, z: number): number {
-  return CURB_H + riseAt(world.layout.rises, x - s.nx * 1e-3, z - s.nz * 1e-3);
+  return Math.min(CURB_H + riseAt(world.layout.rises, x - s.nx * 1e-3, z - s.nz * 1e-3), landingY(world, x, z));
 }
 
 /**
@@ -532,7 +578,7 @@ function cliffs(view: CityView, shore: Shore[]): void {
     const [dx, dz] = [(s.x1 - s.x0) / long, (s.z1 - s.z0) / long];
     // Its columns stand where it crosses the lattice's lines, as the corners of the ground's edge do (shoreLand.ts): elsewhere
     // the sea showed through between the two.
-    const at = [0, long];
+    const at = [0, long, ...roadEdges(view.world, s).flat()];
     for (const [p, d] of [[s.x0, dx], [s.z0, dz]] as const) if (Math.abs(d) > 1e-6) {
       const [lo, hi] = [Math.min(p, p + d * long), Math.max(p, p + d * long)];
       for (let v = (Math.floor(lo / CLIFF_STEP) + 1) * CLIFF_STEP; v < hi; v += CLIFF_STEP) at.push((v - p) / d);

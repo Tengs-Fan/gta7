@@ -140,7 +140,15 @@ export class CityShape {
     const canal = Array.from({ length: n }, (_, j) => this.lines.get(streetKey(true, canalLine, j))!);
     this.canal = runOn(Float64Array.from([...canal[0]!, ...canal.slice(1).flatMap((p) => [...p.slice(2)])]), CANAL_RUN);
     this.valley = this.valleyHalf > this.canalHalf;
-    const canalLoops = Array.from({ length: n }, (_, j) => this.canalLoop(canalLine, j)).filter((p) => p !== null);
+    // Green banks run on past a junction no street crosses them at: one loop from bridge to bridge.
+    const crossed = (j: number) => [1, 3].every((d) => this.arms.get(this.id(canalLine, j) * 4 + d)?.street);
+    const canalLoops: Float64Array[] = [];
+    for (let j = 0; j < n; j++) {
+      const from = j;
+      while (this.valley && j + 1 < n && !crossed(j + 1)) j++;
+      const loop = this.canalLoop(canalLine, from, j);
+      if (loop) canalLoops.push(loop);
+    }
     if (this.valley) this.banks = canalLoops;
     this.asphalt = new OutlineIndex([...this.faces.map((f) => f.pts), ...canalLoops]);
     for (let bj = 0; bj < n; bj++) {
@@ -230,8 +238,8 @@ export class CityShape {
     const past = turn > PAST[0] && turn < PAST[1];
     const hit = past ? null : crossing(b.left, a.right);
     if (!hit) {
-      // Straight past, from one width to the other over a few metres.
-      const by = Math.abs(a.half - b.half) > 0.5 ? 6 : 1.5;
+      // Straight past, from one width to the other over a few metres; a canal's green banks run on without a gap where no street crosses it.
+      const by = a.canal && b.canal && this.valleyHalf > this.canalHalf ? 0 : Math.abs(a.half - b.half) > 0.5 ? 6 : 1.5;
       c = { sb: RUN_ON + by, sa: RUN_ON + by, pts: [] };
     } else {
       const canal = a.canal || b.canal;
@@ -343,13 +351,30 @@ export class CityShape {
     return this.arms.get(node * 4 + dir)?.canal ?? false;
   }
 
-  /** The water of the canal between two bridges. */
-  private canalLoop(i: number, j: number): Float64Array | null {
+  /** The water of the canal between two bridges, over its stretches from `j` to `last`. */
+  private canalLoop(i: number, j: number, last: number): Float64Array | null {
     const down = this.arms.get(this.id(i, j) * 4 + 2);
-    const up = this.arms.get(this.id(i, j + 1) * 4);
+    const up = this.arms.get(this.id(i, last + 1) * 4);
     if (!down?.canal || !up) return null;
+    if (last > j) {
+      const [first, rest] = [this.canalSides(i, j), Array.from({ length: last - j }, (_, q) => this.canalSides(i, j + 1 + q))];
+      return this.closeCanal(down.node, up.node, [...first.west, ...rest.flatMap((r) => r.west.slice(2))], [...rest.reverse().flatMap((r) => r.east.slice(0, -2)), ...first.east]);
+    }
+    const { west, east } = this.canalSides(i, j);
+    return this.closeCanal(down.node, up.node, west, east);
+  }
+
+  /** The two edges of the canal along one stretch: the west one southwards, the east one northwards. */
+  private canalSides(i: number, j: number): { west: number[]; east: number[] } {
+    const down = this.arms.get(this.id(i, j) * 4 + 2)!;
+    const up = this.arms.get(this.id(i, j + 1) * 4)!;
     const west = subLine(down.right, this.corner(this.nextArm(down.node, 2, 1)).sa, lineLength(down.right) - this.corner(up).sb);
     const east = subLine(up.right, this.corner(this.nextArm(up.node, 0, 1)).sa, lineLength(up.right) - this.corner(down).sb);
+    return { west, east };
+  }
+
+  /** The loop of the canal's two edges and the bridges at its ends. */
+  private closeCanal(top: number, foot: number, west: number[], east: number[]): Float64Array {
     // The bridges at its ends bend with their street: `side` 1 the south kerb of the north one, -1 the north kerb of the south one.
     const kerb = (node: number, side: 1 | -1, a: readonly number[], b: readonly number[]): number[] => {
       const [w, e] = [this.arms.get(node * 4 + 3), this.arms.get(node * 4 + 1)];
@@ -358,8 +383,8 @@ export class CityShape {
       const [s0, s1] = [nearestOnLine(line, a[0]!, a[1]!).s, nearestOnLine(line, b[0]!, b[1]!).s];
       return s1 - s0 > 0.1 ? subLine(line, s0, s1).slice(2, -2) : [];
     };
-    const south = kerb(up.node, -1, west.slice(-2), east.slice(0, 2));
-    const north = kerb(down.node, 1, west.slice(0, 2), east.slice(-2));
+    const south = kerb(foot, -1, west.slice(-2), east.slice(0, 2));
+    const north = kerb(top, 1, west.slice(0, 2), east.slice(-2));
     return Float64Array.from([...west, ...south, ...east, ...reversed(north)]);
   }
 
@@ -461,12 +486,26 @@ export class CityShape {
     for (const loop of this.banks) bare.push({ pts: loopArea2(loop) > 0 ? loop : reversed(loop), kind: 'quay', bank: true });
     for (const face of bare) {
       const { kind } = face;
-      // Points at most 3 m apart, so that a break falls where the water or the mouth begins.
+      // Points at most 3 m apart, one where the land ends and one on each edge of a mouth: a break falls there.
       const p: number[] = [];
       for (let k = 0; k < face.pts.length; k += 2) {
         const [ax, az, bx, bz] = [face.pts[k]!, face.pts[k + 1]!, face.pts[(k + 2) % face.pts.length]!, face.pts[(k + 3) % face.pts.length]!];
         const m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 3));
-        for (let q = 0; q < m; q++) p.push(ax + ((bx - ax) * q) / m, az + ((bz - az) * q) / m);
+        const at = Array.from({ length: m }, (_, q) => q / m);
+        for (const n of mouths) for (const z of [n.z - n.half - 0.02, n.z + n.half + 0.02]) if (az < z !== bz < z && ax < n.x) at.push((z - az) / (bz - az));
+        const dry = (t: number) => this.isLand(ax + (bx - ax) * t, az + (bz - az) * t);
+        for (let q = 0; q < m; q++) {
+          let [on, off] = [q / m, (q + 1) / m];
+          if (dry(on) === dry(off)) continue;
+          if (!dry(on)) [on, off] = [off, on];
+          for (let i = 0; i < 9; i++) {
+            const t = (on + off) / 2;
+            if (dry(t)) on = t;
+            else off = t;
+          }
+          at.push(on);
+        }
+        for (const t of at.sort((a, b) => a - b)) p.push(ax + (bx - ax) * t, az + (bz - az) * t);
       }
       const paved = insetLoop(Float64Array.from(p), SIDEWALK_W);
       const len = p.length / 2;
@@ -508,7 +547,42 @@ export class CityShape {
           each(k, count);
         }
       };
-      runs(ok, (k, count) => run(k, count, false));
+      if (byBlock) {
+        // Along a canal's banks a street's pavement ends against the block's, both its edges on the block's edge.
+        const pt = (k: number) => [p[((k + len) % len) * 2]!, p[((k + len) % len) * 2 + 1]!] as const;
+        const meet = (first: number, way: 1 | -1): number => {
+          for (let q = first, n = 0; n < 3; q += way, n++) {
+            const [[ax, az], [x, z], [bx, bz]] = [pt(q - way), pt(q), pt(q + way)];
+            const [l, m] = [Math.hypot(x - ax, z - az), Math.hypot(bx - x, bz - z)];
+            const sin = Math.abs((x - ax) * (bz - z) - (z - az) * (bx - x)) / (l * m);
+            if (sin < 0.5) continue;
+            const to = SIDEWALK_W / sin / m;
+            const at = ((q + len) % len) * 2;
+            paved[at] = x + (bx - x) * to;
+            paved[at + 1] = z + (bz - z) * to;
+            return n + 1;
+          }
+          return 0;
+        };
+        // At the water, which lies at a slant to the street, its inner edge runs on to the shore.
+        const ashore = (q: number, way: 1 | -1): number => {
+          const [[x, z], [bx, bz]] = [pt(q), pt(q - way)];
+          const l = Math.hypot(x - bx, z - bz);
+          const at = ((q + len) % len) * 2;
+          const last = ((q - way + len) % len) * 2;
+          const [ix, iz] = [paved[last]!, paved[last + 1]!];
+          let far = 0;
+          while (far < l + SIDEWALK_W && this.isLand(ix + ((x - bx) / l) * (far + 0.1), iz + ((z - bz) / l) * (far + 0.1))) far += 0.1;
+          paved[at] = ix + ((x - bx) / l) * far;
+          paved[at + 1] = iz + ((z - bz) / l) * far;
+          return 0;
+        };
+        runs(ok, (k, count) => {
+          const before = byBlock[(k + len - 1) % len] ? meet(k - 1, -1) : ashore(k, -1);
+          const after = byBlock[(k + count) % len] ? meet(k + count, 1) : ashore(k + count - 1, 1);
+          run((k + len - before) % len, count + before + after, false);
+        });
+      } else runs(ok, (k, count) => run(k, count, false));
       if (byBlock) runs(byBlock, (k, count) => run(k, count, false, [...insetLoop(Float64Array.from(p), -SIDEWALK_W)], Float64Array.from(p), 'bank'));
     }
   }

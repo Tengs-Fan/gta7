@@ -28,8 +28,10 @@ export async function boot(page: Page, path = '/?intro=0', opts: { weather?: 'cl
   // Clear weather unless a spec asks for the real forecast, so pixel checks stay stable when a test advances days.
   await page.addInitScript((set) => {
     (window as Api).__gta7Test = { ...(window as Api).__gta7Test, ...set };
-  }, { weather: opts.weather === undefined ? 'clear' as const : opts.weather, plan: opts.plan ?? (path.includes('mp=1') ? 'bend' : 'grid') });
+  }, { weather: opts.weather === undefined ? 'clear' as const : opts.weather, plan: opts.plan ?? (path.includes('mp=1') || process.env.GTA7_PLAN === 'bend' ? 'bend' : 'grid') });
   await page.addInitScript(() => {
+    // The middle of a rectangle of a plan (a shop's bay, a block), or a point of it by its offsets there, in the world.
+    (window as Api).__planPoint = (f: Api, r: Api, x = (r.minX + r.maxX) / 2, z = (r.minZ + r.maxZ) / 2): [number, number] => [f.x + f.cos * x + f.sin * z, f.z + f.cos * z - f.sin * x];
     HTMLCanvasElement.prototype.requestPointerLock = function () {
       throw new DOMException('pointer lock disabled under automation', 'NotSupportedError');
     };

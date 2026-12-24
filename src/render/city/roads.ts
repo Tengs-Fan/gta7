@@ -13,7 +13,8 @@ import { tactilePads } from './ground';
 import { KERBSTONE_W, vergesOf } from './verges';
 import type { CityView } from './index';
 import { boxW, PAINT_LANE, PAINT_STOP, PAINT_ZEBRA, roadW } from './groundDetail';
-import { acrossSign, armAt, blockRound, junctionPad, kerbOf, streetArms, streetAt, streetCurve, streetFrom, streetTo, type P } from './shapes';
+import { acrossSign, armAt, blockRound, junctionPad, kerbOf, streetArms, streetAt, streetCurve, streetFrom, streetTo, type P, type PadPoint } from './shapes';
+import { outerKerbs } from './shoreLand';
 
 /** Manhole cover radius as drawn (cityArchitecture.manhole). */
 export const MANHOLE_R = 0.48;
@@ -274,8 +275,56 @@ function stripGeometry(marks: readonly TyreMark[]): THREE.BufferGeometry {
   return g;
 }
 
-/** How far (m) a bent street's asphalt runs on under the kerb, whose own bend is another's. */
-const UNDER_KERB = 0.3;
+/** A junction's outline with the kerbs' own points between its corners: on a plan that bends a kerb runs in a curve from one arm to the next. */
+function alongKerbs(layout: CityLayout, pad: PadPoint[]): PadPoint[] {
+  if (!layout.shape) return pad;
+  const lines = [...layout.blocks.map(kerbOf), ...outerKerbs(layout).kerbs.map((k) => k.line)];
+  return pad.flatMap((p, k) => {
+    const q = pad[(k + 1) % pad.length]!;
+    // The kerb nearest both corners. A street ends a little short of where its kerb begins to turn.
+    let best = KERB_NEAR;
+    let on: PadPoint[] = [];
+    for (const line of lines) {
+      const [a, b] = [line.near(p.x, p.z), line.near(q.x, q.z)];
+      const off = Math.max(Math.abs(a.right), Math.abs(b.right));
+      if (off >= best) continue;
+      best = off;
+      let way = b.s - a.s;
+      if (line.closed && Math.abs(way) > line.length / 2) way -= Math.sign(way) * line.length;
+      const m = Math.max(1, Math.ceil(Math.abs(way)));
+      on = Array.from({ length: m + 1 }, (_, i): PadPoint => {
+        const c = line.at((a.s + (way * i) / m + line.length) % line.length);
+        return { x: c.x, z: c.z, u: p.u + ((q.u - p.u) * i) / m, v: p.v + ((q.v - p.v) * i) / m };
+      });
+    }
+    return [p, ...on];
+  });
+}
+
+/** A street's asphalt over a canal and its green banks, whose junction reaches from block to block: its edges bend as the street does. */
+function overBanks(layout: CityLayout, [n, e, s, w]: ReturnType<typeof streetArms>[number]): PadPoint[] | null {
+  if (!layout.shape?.valley || n || s || !e || !w) return null;
+  const edge = (side: 1 | -1): PadPoint[] => {
+    // From the west arm's end over the middle to the east one's.
+    const out: PadPoint[] = [];
+    for (const [arm, sign] of [[w, -1], [e, 1]] as const) {
+      const m = Math.ceil(arm.trim / 2);
+      for (let k = 0; k <= m; k++) {
+        const f = sign < 0 ? 1 - k / m : k / m;
+        if (sign > 0 && k === 0) continue;
+        out.push({ ...armAt(arm, arm.trim * f, side * (arm.half + 0.3)), u: sign * f, v: side });
+      }
+    }
+    return out;
+  };
+  return [...edge(-1), ...edge(1).reverse()];
+}
+
+/** How near (m) a kerb runs by a corner of a junction it bounds. */
+const KERB_NEAR = 2;
+
+/** How far (m) a street runs on under its kerbs on a plan that bends: they turn into the corner a little before it ends, by a curve of their own. */
+const UNDER_KERB = 2;
 
 export function buildRoads(view: CityView): void {
   const { layout, roads } = view.world;
@@ -291,7 +340,7 @@ export function buildRoads(view: CityView): void {
   // A junction carries how far a point lies from the middle of the two streets that cross there, and half their widths,
   // the second negated (the shader's mark of a junction).
   for (const n of roads.gridNodes) {
-    const pad = junctionPad(arms[n.id]!);
+    const pad = overBanks(layout, arms[n.id]!) ?? alongKerbs(layout, junctionPad(arms[n.id]!));
     if (pad.length < 3) continue;
     const [hx, hz] = junctionHalf(arms[n.id]!).map((h) => Math.max(1, Math.round(h * 2) / 2)) as [number, number];
     const z = boxW(hx, Math.round(n.x), Math.round(n.z));
@@ -310,7 +359,7 @@ export function buildRoads(view: CityView): void {
     const w = roadW(st);
     const run = curve.stations(from, to);
     // Lane wear needs the distance across from the centre line, along from either end and the half width.
-    const edge = curve.n > 2 ? hw + UNDER_KERB : hw;
+    const edge = layout.shape ? hw + UNDER_KERB : hw;
     for (let k = 0; k + 1 < run.length; k++) {
       const v = (s: number, c: number) => ({ ...streetAt(st, s, c), a: [c, s - from, to - s, w, side] });
       asphalt.face([v(run[k]!, -edge), v(run[k + 1]!, -edge), v(run[k + 1]!, edge), v(run[k]!, edge)], 0);
@@ -350,6 +399,13 @@ export function buildRoads(view: CityView): void {
       paintLine(white, armAt(arm, at, c0), armAt(arm, at, c1), 0.45, yM, c0, c1, half, PAINT_STOP);
     });
     marks.push(...tyreMarksOf(layout, roads, n.id));
+  }
+  // And where the county's links leave by the west avenue, which is no street's arm.
+  for (const m of roads.mouths) {
+    const [x, z, half] = [layout.bounds.cityMinX, (m.minZ + m.maxZ) / 2, (m.maxZ - m.minZ) / 2];
+    for (let o = -half + 0.6; o <= half - 0.6; o += 1.2) paintLine(white, { x: x - 0.4, z: z + o }, { x: x - CROSSWALK_W + 0.4, z: z + o }, 0.55, yM, o, o, half, PAINT_ZEBRA);
+    const at = x - CROSSWALK_W - 0.3;
+    paintLine(white, { x: at, z: z + 0.3 }, { x: at, z: z + half - 0.2 }, 0.45, yM, 0.3, half - 0.2, half, PAINT_STOP);
   }
   const grated = gratedTrees(layout, roads);
   for (const t of grated) treeGrate(ironwork, t, CURB_H);

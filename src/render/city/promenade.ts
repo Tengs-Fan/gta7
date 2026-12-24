@@ -308,7 +308,8 @@ export function rim(g: GeoBuilder, ring: readonly P[], w: number, y0: number, y1
     const j = (i + 1) % ring.length;
     const b = ring[j]!;
     const [ax, az, bx, bz] = [out[2 * i]!, out[2 * i + 1]!, out[2 * j]!, out[2 * j + 1]!];
-    g.quad(bx, y0, bz, ax, y0, az, ax, y1, az, bx, y1, bz, UV, c);
+    // A side too short for the turn at its ends has no face outside.
+    if (Math.hypot(bx - ax, bz - az) > 1e-4) g.quad(bx, y0, bz, ax, y0, az, ax, y1, az, bx, y1, bz, UV, c);
     g.quad(a.x, y0, a.z, b.x, y0, b.z, b.x, y1, b.z, a.x, y1, a.z, UV, c);
     g.quad(a.x, y1, a.z, b.x, y1, b.z, bx, y1, bz, ax, y1, az, UV, c);
   });

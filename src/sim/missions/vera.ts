@@ -242,17 +242,21 @@ const shadowPlay: MissionDef = {
 
 // --- 2. Room Service: hold the hotel against waves ----------------------------
 
-/** A wave of Tiburones at free sidewalk spots 30-45 m from the hotel, out of the player's view when possible. */
+/**
+ * A wave of Tiburones at free sidewalk spots 30-45 m from the hotel, out of the player's view when possible, and with no
+ * house between them and the entrance: they march straight at it, and one behind a corner stood at its wall for good.
+ */
 function spawnWave(m: MissionCtx, n: number, wave: number): Character[] {
   const sim = m.sim;
   const hotel = chapter2Spots(sim.world).vera;
   const out: Character[] = [];
-  for (let tries = 0; tries < n * 12 && out.length < n; tries++) {
+  for (let tries = 0; tries < n * 24 && out.length < n; tries++) {
     const pt = sim.world.walk.randomPointNear(sim.rng, hotel.x, hotel.z, 30, 45);
     const spot = pt && sim.world.findFreeSpot(pt.x, pt.z, 0.4, 4);
     if (!spot || sim.world.waterDepth(spot.x, spot.z) > -0.1) continue;
     const d = Math.hypot(spot.x - hotel.x, spot.z - hotel.z);
     if (d < 28 || d > 47 || (tries < n * 8 && sim.isVisible(spot.x, 1, spot.z))) continue;
+    if (tries < n * 18 && !sim.world.lineOfSight(spot.x, 1.5, spot.z, hotel.x, 1.5, hotel.z)) continue;
     const weapon: WeaponId = wave > 0 && out.length % 2 === 1 ? 'smg' : 'pistol';
     const c = m.spawnCharacter('gang', spot.x, spot.z, 'guard', weapon);
     // They march on the entrance (guard mode walks to its post), and fight whoever stands in their way.

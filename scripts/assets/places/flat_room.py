@@ -106,7 +106,7 @@ def flat():
     quad(f, [(.36, dp + e, .82), (.6, dp + e, .84), (.59, dp + e, 1.06), (.35, dp + e, 1.04)], (0, 1, 0), cell='menu', uv=[(0, 0), (.5, 0), (.5, 1), (0, 1)], gloss=.1); box(shift(f, 0, 0), .12, .5, .1, .42, h - .02, h + .16, PLAIN, 0x9c7546, .05, 'u', mesh=MG)
     # A rug, worn through to its back in the middle; curtains that never met.
     g = Frame(3.35, 3.9, .05, -.9987); [quad(g, [(-a, -o, z), (a, -o, z), (a, o, z), (-a, o, z)][::-1], (0, 0, 1), PLAIN, c, 0) for a, o, z, c in ((1.15, .82, .006, 0x4e302a), (1.05, .72, .0075, 0x8a775a), (1.01, .68, .009, 0x5c3a32), (.7, .42, .0105, 0x75604a), (.62, .34, .012, 0x543832))]
-    f = Frame(P['window'][1] + .3, .17, 0, 1); L = P['window'][1] - P['window'][0] + .6; lathe_h(f, 0, L, .0, 2.36, .012, DARK)
+    f = Frame(P['pane'][1] + .3, .17, 0, 1); L = P['pane'][1] - P['pane'][0] + .6; lathe_h(f, 0, L, .0, 2.36, .012, DARK)
     for a0, a1, ph in ((.02, .46, 0), (L - .5, L - .02, 2)):
         n = 22; pts, nr = [], []
         for v in range(5):
