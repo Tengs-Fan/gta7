@@ -473,6 +473,8 @@ function envIntensity(night: number): number {
 
 /** By night the sea mirrors the map this much stronger than the ground takes it: about as bright as the clouds drawn over it. */
 const SEA_NIGHT_LIFT = 0.73;
+/** ...and this much more while the afterglow and the clouds in it shine over the dome's own dark blue. */
+const SEA_AFTERGLOW = 1.8;
 
 /** Colour of the baked sky's lower half (envMat): a dark haze under the horizon. */
 const HAZE = new THREE.Color(0.16, 0.15, 0.14);
@@ -1312,7 +1314,7 @@ export class Environment {
     // Under a deck a low sun's sky has no colour at its foot, and the hills stand darker than the clouds, not paler.
     if (this.canyon && !this.marchedAir) {
       const deck = cloud * (1 - smoothstep(0.12, 0.75, sunDir.y));
-      weatherTint(this.fog.color, luminance(this.fog.color), 0.75 * deck, 1 - 0.35 * deck);
+      weatherTint(this.fog.color, luminance(this.fog.color), 0.75 * deck, 1 - 0.5 * deck);
     }
     this.fog.near = (this.software ? lerp(70, 50, night) : lerp(180, 90, night)) * (1 - (1 - HAZE_NEAR) * haze);
     // Clear daylight in the county needs a longer atmospheric runway so the far fields and ridge
@@ -1418,11 +1420,12 @@ export class Environment {
   private lightCity(hours: number, night: number, cloud: number, rain: number, storm: number, haze: number, flash: number): void {
     const y = this.sunDir.y;
     const day = skyShare(y, 1 - cloud) * smoothstep(-0.2, 0.06, y) * lerp(1, DECK_LIGHT * (1 - 0.2 * rain - 0.12 * storm), cloud);
-    const open = day + NIGHT_SKY * night * (1 + 0.3 * cloud) + AFTERGLOW_SKY * night * smoothstep(-0.55, -0.3, y) * (1 - 0.5 * cloud);
+    const after = smoothstep(-0.55, -0.3, y) * (1 - 0.5 * cloud);
+    const open = day + NIGHT_SKY * night * (1 + 0.3 * cloud) + AFTERGLOW_SKY * night * after;
     const up = this.envFill ? this.upNow : this.bakedUp;
     this.scene.environmentIntensity = open / (Math.PI * Math.max(luminance(up), 1e-4));
     // The map is as strong as the light it gives the ground, more than the dome draws at noon; the sea mirrors the dome.
-    if (this.scene.environment) this.sea.uSkyLift.value = lerp(1 / this.scene.environmentIntensity, Math.max(1 / this.scene.environmentIntensity, SEA_NIGHT_LIFT), smoothstep(...LAST_LIGHT, night));
+    if (this.scene.environment) this.sea.uSkyLift.value = lerp(1 / this.scene.environmentIntensity, Math.max(1 / this.scene.environmentIntensity, SEA_NIGHT_LIFT) * (1 + SEA_AFTERGLOW * after), smoothstep(...LAST_LIGHT, night));
     const f = this.frame;
     f.sky.set(up.r, up.g, up.b).multiplyScalar(Math.PI * this.scene.environmentIntensity);
     f.veil.set(cloud, 0, 0);

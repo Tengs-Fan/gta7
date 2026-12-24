@@ -14,11 +14,11 @@ import { LAMP_HEAD, LAMP_LIGHT, placed } from './props';
 import { turned } from './placed';
 import { signalStyle } from './signalHeads';
 
-/** A traffic signal's lit bulb as a wet-road streak light: linear colour at full strength. */
+/** A traffic signal's lit bulb as a wet-road streak light: linear colour at full strength (three heads over a road lie side by side in it). */
 export const SIGNAL_STREAK: Readonly<Record<'red' | 'yellow' | 'green', readonly [number, number, number]>> = {
-  red: [0.95, 0.04, 0.015],
-  yellow: [0.95, 0.45, 0.03],
-  green: [0.05, 0.95, 0.38],
+  red: [0.66, 0.028, 0.01],
+  yellow: [0.66, 0.315, 0.02],
+  green: [0.035, 0.66, 0.265],
 };
 const LENS = { red: 0, yellow: 1, green: 2 } as const;
 
