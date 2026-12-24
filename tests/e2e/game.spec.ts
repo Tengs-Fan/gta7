@@ -351,7 +351,8 @@ test.describe('GTA 7', () => {
         const c = await vehicleCensus(page);
         maxTarget = Math.max(maxTarget, c.target);
         // What caps the vehicle count, category by category (see vehicleCensus).
-        expect(c.traffic, `round ${round}`).toBeLessThanOrEqual(maxTarget);
+        expect(c.traffic, `round ${round}: ${c.kinds}`).toBeLessThanOrEqual(maxTarget);
+        expect(c.lines, `round ${round}`).toBeLessThanOrEqual(6);
         expect(c.parked, `round ${round}`).toBeLessThanOrEqual(c.bays);
         expect(c.units, `round ${round}`).toBeLessThanOrEqual(8);
         expect(c.far, `round ${round}`).toEqual([]);
@@ -366,7 +367,7 @@ test.describe('GTA 7', () => {
 
 /**
  * The vehicles by what keeps their number down, since nothing caps the total: TrafficSystem tops ambient
- * traffic up to its target and no further, and parks at most one car per bay, each one tracked
+ * traffic up to its target and no further (the buses and streetcars of the lines come on top, `lines`), and parks at most one car per bay, each one tracked
  * (parkedBySpot); PoliceSystem keeps at most UNITS_BY_LEVEL[5] = 7 crewed units out, one more with a
  * patrol. Everything else (the test's own cars, cars it jacked, wrecks, cars left by their crews) has no
  * cap of its own and goes once out of range: `far` lists what is still more than 450 m from the player,
@@ -378,11 +379,16 @@ function vehicleCensus(page: Page) {
   return page.evaluate(() => {
     const sim = (window as Api).__gta7.sim;
     const pp = sim.playerPos();
-    const out = { traffic: 0, target: sim.traffic.targetCount as number, parked: 0, bays: sim.traffic.parkedBySpot.size as number, units: 0, far: [] as string[] };
+    const out = { traffic: 0, target: sim.traffic.targetCount as number, parked: 0, bays: sim.traffic.parkedBySpot.size as number, units: 0, far: [] as string[], lines: 0, kinds: '' };
+    const kinds: Record<string, number> = {};
     for (const v of sim.vehicles) {
       if (v.removed || v === sim.player.vehicle) continue;
       const npc = v.driver && !v.driver.isPlayer;
-      if (v.owner === 'traffic' && npc && !v.destroyed) out.traffic++;
+      if (v.owner === 'traffic' && npc && !v.destroyed) {
+        kinds[v.kind] = (kinds[v.kind] ?? 0) + 1;
+        if (v.kind === 'bus' || v.kind.startsWith('streetcar')) out.lines++;
+        else out.traffic++;
+      }
       else if (v.owner === 'parked') out.parked++;
       else if (v.owner === 'police' && v.drivable && v.occupants().some((c: Api) => c.isLaw && c.alive)) out.units++;
       const d = Math.hypot(v.pos.x - pp.x, v.pos.z - pp.z);
