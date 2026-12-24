@@ -247,12 +247,17 @@ function spawnWave(m: MissionCtx, n: number, wave: number): Character[] {
   const sim = m.sim;
   const hotel = chapter2Spots(sim.world).vera;
   const out: Character[] = [];
-  for (let tries = 0; tries < n * 12 && out.length < n; tries++) {
+  // They walk straight at the door: from round a corner, or behind a bench, one never gets there.
+  const straight = (x: number, z: number, d: number) => {
+    for (let s = 1; s < d - 6; s += 0.8) if (!sim.world.isFree(x + ((hotel.x - x) * s) / d, z + ((hotel.z - z) * s) / d, 0.35)) return false;
+    return true;
+  };
+  for (let tries = 0; tries < n * 36 && out.length < n; tries++) {
     const pt = sim.world.walk.randomPointNear(sim.rng, hotel.x, hotel.z, 30, 45);
     const spot = pt && sim.world.findFreeSpot(pt.x, pt.z, 0.4, 4);
     if (!spot || sim.world.waterDepth(spot.x, spot.z) > -0.1) continue;
     const d = Math.hypot(spot.x - hotel.x, spot.z - hotel.z);
-    if (d < 28 || d > 47 || (tries < n * 8 && sim.isVisible(spot.x, 1, spot.z))) continue;
+    if (d < 28 || d > 47 || (tries < n * 8 && sim.isVisible(spot.x, 1, spot.z)) || (tries < n * 32 && !straight(spot.x, spot.z, d))) continue;
     const weapon: WeaponId = wave > 0 && out.length % 2 === 1 ? 'smg' : 'pistol';
     const c = m.spawnCharacter('gang', spot.x, spot.z, 'guard', weapon);
     // They march on the entrance (guard mode walks to its post), and fight whoever stands in their way.
