@@ -117,7 +117,7 @@ function crossing(m: MissionCtx, patrol: Patrol, objective: () => string): () =>
     const d = Math.hypot(dx, dz);
     const afloat = sim.player.vehicle?.spec.class === 'boat' || sim.player.state === 'swimming';
     const { sees } = patrol;
-    m.counter = !afloat || patrol.reported ? null : sees !== null ? `PATROL SEES YOU ${Math.ceil(sees)} s` : patrol.hears ? `PATROL HEARS YOU ${Math.round(d / 10) * 10} m` : `PATROL ${Math.round(d / 10) * 10} m`;
+    m.counter = !afloat || patrol.reported ? null : sees !== null ? `PATROL SEES YOU ${Math.ceil(sees)} s` : patrol.hears ? 'PATROL HEARS YOU' : `PATROL ${Math.round(d / 10) * 10} m`;
     const near = afloat && !patrol.reported && d < PASSING && dx * patrol.boat.vel.x + dz * patrol.boat.vel.z > d * 2;
     coming = Math.max(0, Math.min(1.5, coming + (near ? dt : -dt)));
     const letPass = m.objectiveText === LET_PASS ? coming > 0 : coming > 1;
