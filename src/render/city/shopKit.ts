@@ -177,8 +177,8 @@ export class ShopKit {
     return w;
   }
 
-  /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. With `place`, the front of its room: glass and door where the room has them. */
-  shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false, place?: Place): KitDoorway {
+  /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. With `place`, the front of its room: glass and door where the room has them. `flush`: its door is not set back, as a room lies behind that wall. */
+  shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false, place?: Place, flush = false): KitDoorway {
     const w = this.front(f, !!place);
     const own: PlaceFront | null = place ? { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), doors: [] } : null;
     const r = (k: number) => hashInts(f.seed, k, plan.building, 0x5c0b) / 4294967296;
@@ -196,7 +196,7 @@ export class ShopKit {
     const doorHalf = place ? place.plan.door.half * place.scale : 0.5 * Math.min(k, 1.1);
     const d0 = doorS - doorHalf;
     const d1 = doorS + doorHalf;
-    const depth = place ? 0.1 : DOOR_OPENING[plan.shop]!.depth + 0.25;
+    const depth = place || flush ? 0.1 : DOOR_OPENING[plan.shop]!.depth + 0.25;
     const step = !place && hasStep(plan) ? STEP_TOP : 0;
     const room = ROOM[name] ?? 4;
     const hours = packHours(place ? ALWAYS_OPEN : shopHours(plan.shop, plan.seed));
