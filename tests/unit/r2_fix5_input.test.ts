@@ -932,15 +932,16 @@ describe('the full-screen map legend rebuilt under a pointer that rests on a row
 
 describe('the full-screen map labels each district on its own blocks (low)', () => {
   it('MIDTOWN, which wraps round Downtown, sits on one of its own blocks; every other label at the middle of its zone', () => {
-    const names = districtNames(world);
-    const zones = [...new Set(world.layout.blocks.filter((b) => b.district !== 'park').map((b) => b.zone))];
+    const W = world();
+    const names = districtNames(W);
+    const zones = [...new Set(W.layout.blocks.filter((b) => b.district !== 'park').map((b) => b.zone))];
     expect(zones).toContain('Midtown');
     for (const zone of zones) {
       const at = names.find((n) => n.text === zone);
       expect(at, zone).toBeDefined();
-      expect(world.zoneName(at!.x, at!.z), `${zone}'s label`).toBe(zone);
+      expect(W.zoneName(at!.x, at!.z), `${zone}'s label`).toBe(zone);
     }
-    const own = world.layout.blocks.filter((b) => b.zone === 'Midtown').map((b) => ({ x: (b.rect.minX + b.rect.maxX) / 2, z: (b.rect.minZ + b.rect.maxZ) / 2 }));
+    const own = W.layout.blocks.filter((b) => b.zone === 'Midtown').map((b) => ({ x: (b.rect.minX + b.rect.maxX) / 2, z: (b.rect.minZ + b.rect.maxZ) / 2 }));
     const mid = names.find((n) => n.text === 'Midtown')!;
     expect(own.some((c) => Math.hypot(c.x - mid.x, c.z - mid.z) < 1e-3)).toBe(true);
   });
