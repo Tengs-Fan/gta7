@@ -32,13 +32,15 @@ const { LENS_FADE_FULL, LENS_FADE_GONE } = await import('../src/render/crowd');
 const { neutralInput } = await import('../src/sim/input');
 const { Sim } = await import('../src/sim/sim');
 const { StaticWorld } = await import('../src/world/staticWorld');
+const { GRID_PLAN } = await import('../src/world/streets');
 const { scenes } = await import('./playtests/tightcam-scenes.mjs');
 
 const DT = 1 / 60;
 const STEEP = (30 * Math.PI) / 180;
 const out = process.argv[2];
 const only = process.argv[3]?.split(',');
-const world = new StaticWorld();
+// (The scenes' places are the straight grid's.)
+const world = new StaticWorld(undefined, GRID_PLAN);
 const results: Record<string, unknown>[] = [];
 
 for (const sc of scenes(world)) {

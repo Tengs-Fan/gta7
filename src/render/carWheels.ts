@@ -17,6 +17,8 @@ interface RimStyle {
   /** Face and side tones. */
   readonly face: number;
   readonly side: number;
+  /** The lip's tone, if it is not the face's (turned bright). */
+  readonly edge?: number;
   /** The rim's radius as a share of the tyre's. */
   readonly size: number;
   readonly caliper?: readonly [number, number, number];
@@ -27,10 +29,10 @@ interface RimStyle {
 const STYLES: Readonly<Partial<Record<VehicleKind, RimStyle>>> = {
   sedan: { spokes: 5, hub: 0.1, lip: 0.075, split: 0.2, face: 0.95, side: 0.22, size: 0.69 },
   taxi: { spokes: 9, hub: 0.1, lip: 0.12, split: 0, face: 0.62, side: 0.3, size: 0.65 },
-  police: { spokes: 14, hub: 0.07, lip: 0.075, split: 0, face: 0.085, side: 0.04, size: 0.67, steel: true },
+  police: { spokes: 14, hub: 0.07, lip: 0.075, split: 0, face: 0.16, side: 0.06, edge: 0.26, size: 0.67, steel: true },
   compact: { spokes: 5, hub: 0.15, lip: 0.2, split: 0, face: 0.9, side: 0.2, size: 0.68 },
   sports: { spokes: 5, hub: 0.075, lip: 0.055, split: 0.16, face: 0.4, side: 0.1, size: 0.76, caliper: [0.62, 0.03, 0.02] },
-  muscle: { spokes: 5, hub: 0.17, lip: 0.15, split: 0, face: 0.2, side: 0.07, size: 0.73, caliper: [0.62, 0.03, 0.02] },
+  muscle: { spokes: 5, hub: 0.17, lip: 0.15, split: 0, face: 0.32, side: 0.1, edge: 0.9, size: 0.73, caliper: [0.62, 0.03, 0.02] },
   pickup: { spokes: 6, hub: 0.13, lip: 0.17, split: 0, face: 0.8, side: 0.2, size: 0.62 },
   van: { spokes: 12, hub: 0.07, lip: 0.08, split: 0, face: 0.5, side: 0.2, size: 0.64, steel: true },
 };
@@ -57,6 +59,12 @@ const PLAIN: RimStyle = { spokes: 10, hub: 0.08, lip: 0.09, split: 0, face: 0.55
 
 const styleOf = (kind: VehicleKind): RimStyle => STYLES[kind] ?? PLAIN;
 
+/** How far in from the wheel's middle the brake disc stands (m): seen between the spokes, it is what gives a rim its depth. */
+const DEEP = 0.03;
+
+/** A car tyre's wall: black rubber, whose sheen (the view's tyre material) and not its colour sets it off from the tread. */
+const WALL = TYRE_SIDEWALL * 0.6;
+
 /** Half the width of a car's tyre (m). */
 export const CAR_TYRE_HALF = 0.113;
 
@@ -76,7 +84,7 @@ export function carTyre(radius: number, kind: VehicleKind, far: boolean): THREE.
   const w = CAR_TYRE_HALF;
   const rim = radius * (TRUCKS[kind] ?? styleOf(kind)).size;
   const T = TYRE_TREAD;
-  const S = TYRE_SIDEWALL;
+  const S = WALL;
   const h = radius - rim;
   const wall = (s: number): Array<[number, number, number]> =>
     far
@@ -157,21 +165,22 @@ export function carRim(radius: number, kind: VehicleKind, far: boolean): THREE.B
   const w = CAR_TYRE_HALF;
   const seg = far ? 16 : 40;
   const lip = w - 0.012;
+  const edge = st.edge ?? st.face;
   const pieces: THREE.BufferGeometry[] = [];
   // The lip and the barrel running back from it (seen from inside, between the spokes).
   const barrel = turned(
     far
-      ? [[R - 0.03, -0.02, 0.05], [R - 0.018, lip - 0.012, st.face * 0.8], [R + 0.002, lip, st.face]]
-      : [[R - 0.035, -0.09, 0.03], [R - 0.03, 0.0, 0.05], [R - 0.024, lip - 0.03, st.side], [R - 0.02, lip - 0.012, st.face * 0.8], [R - 0.012, lip - 0.002, st.face], [R - 0.002, lip, st.face], [R + 0.004, lip - 0.006, st.face * 0.8]],
+      ? [[R - 0.03, -0.04, 0.05], [R - 0.018, lip - 0.012, edge * 0.8], [R + 0.002, lip, edge]]
+      : [[R - 0.035, -0.09, 0.03], [R - 0.03, 0.0, 0.09], [R - 0.024, lip - 0.03, Math.max(st.side, 0.18)], [R - 0.02, lip - 0.012, edge * 0.8], [R - 0.012, lip - 0.002, edge], [R - 0.002, lip, edge], [R + 0.004, lip - 0.006, edge * 0.8]],
     seg,
   );
   pieces.push(barrel);
   // The brake disc with its bell, and the dark back of the wheel.
   const disc = st.steel ? 0.05 : 0.3;
-  pieces.push(turned(far ? [[0.001, 0.03, 0.04], [R - 0.03, 0.03, 0.05]] : [[0.001, 0.045, 0.1], [R * 0.36, 0.045, 0.1], [R * 0.38, 0.03, 0.12], [R * 0.4, 0.028, disc], [R * 0.8, 0.028, disc], [R * 0.81, 0.015, 0.1], [R * 0.82, -0.02, 0.02], [R - 0.03, -0.03, 0.015]], seg).scale(1, 1, 1));
+  pieces.push(turned(far ? [[0.001, 0.03, 0.04], [R - 0.03, 0.03, 0.05]] : [[0.001, 0.045, 0.1], [R * 0.36, 0.045, 0.1], [R * 0.38, 0.03, 0.12], [R * 0.4, 0.028, disc], [R * 0.8, 0.028, disc], [R * 0.81, 0.015, 0.1], [R * 0.82, -0.02, 0.02], [R - 0.03, -0.03, 0.015]], seg).translate(-DEEP, 0, 0));
   if (!far && st.caliper) {
     const c = new THREE.BoxGeometry(0.045, R * 0.5, R * 0.24, 1, 2, 1).toNonIndexed();
-    c.translate(0.035, 0, -R * 0.66);
+    c.translate(0.035 - DEEP, 0, -R * 0.66);
     pieces.push(tinted(c, ...st.caliper));
   }
   // The spokes: from the hub, dished in, out to the lip.
@@ -179,7 +188,7 @@ export function carRim(radius: number, kind: VehicleKind, far: boolean): THREE.B
   const r0 = R * 0.16;
   const r1 = R - 0.016;
   const steps = far ? 1 : 5;
-  const dish = st.steel ? 0.012 : 0.03;
+  const dish = st.steel ? 0.02 : 0.042;
   const faceX = (t: number): number => lip - 0.006 - dish * (1 - t) * (1 - t) - (t > 0.9 ? 0 : 0.004);
   const arms = st.split > 0 ? [-1, 1] : [0];
   for (let k = 0; k < st.spokes; k++) {
@@ -202,7 +211,7 @@ export function carRim(radius: number, kind: VehicleKind, far: boolean): THREE.B
         for (const s of [-1, 1]) {
           const q: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, number]> = [
             [at(t0, s * E, 0), at(t0, s, 0.006), at(t1, s, 0.006), at(t1, s * E, 0), st.face * 0.8],
-            [at(t0, s, 0.006), at(t0, s * 0.9, 0.034), at(t1, s * 0.9, 0.034), at(t1, s, 0.006), st.side],
+            [at(t0, s, 0.006), at(t0, s * 0.9, 0.044), at(t1, s * 0.9, 0.044), at(t1, s, 0.006), st.side],
           ];
           for (const [a, b, c, d, tone] of q) {
             if (s < 0) f.quad(a, b, c, d, tone);
@@ -215,7 +224,7 @@ export function carRim(radius: number, kind: VehicleKind, far: boolean): THREE.B
   pieces.push(f.build());
   // The hub, its cap and the nuts.
   const hx = faceX(0) + 0.002;
-  pieces.push(turned(far ? [[0.001, hx + 0.006, st.face * 0.6], [R * 0.24, hx, st.face]].reverse() as Array<[number, number, number]> : ([[R * 0.29, hx - 0.03, st.side], [R * 0.28, hx - 0.002, st.face], [R * 0.25, hx + 0.002, st.face], [R * 0.13, hx + 0.002, st.face], [R * 0.125, hx + 0.006, 0.3], [R * 0.1, hx + 0.009, 0.1], [0.001, hx + 0.01, 0.1]] as Array<[number, number, number]>), far ? 10 : 24));
+  pieces.push(turned(far ? [[0.001, hx + 0.006, st.face * 0.6], [R * 0.24, hx, st.face]].reverse() as Array<[number, number, number]> : ([[R * 0.29, hx - 0.05, st.side], [R * 0.28, hx - 0.002, st.face], [R * 0.25, hx + 0.002, st.face], [R * 0.13, hx + 0.002, st.face], [R * 0.125, hx + 0.006, 0.3], [R * 0.1, hx + 0.009, 0.1], [0.001, hx + 0.01, 0.1]] as Array<[number, number, number]>), far ? 10 : 24));
   if (!far) {
     for (let k = 0; k < 5; k++) {
       const a = ((k + 0.5) / 5) * Math.PI * 2;

@@ -112,7 +112,7 @@ export interface Border {
 
 const borderCache = new WeakMap<CityLayout, Border[]>();
 
-/** turfBorders on a plan that bends: the streets between two gangs' blocks, in straight pieces. */
+/** turfBorders on a plan that bends: the streets between two gangs' blocks, in straight pieces, and where only the canal lies between them the middles of its bridges. */
 function bentBorders(layout: CityLayout, shape: CityShape): Border[] {
   let out = borderCache.get(layout);
   if (out) return out;
@@ -130,6 +130,18 @@ function bentBorders(layout: CityLayout, shape: CityShape): Border[] {
       const [p, q] = [pointAt(l, (len * k) / n), pointAt(l, (len * (k + 1)) / n)];
       out.push({ a, b, ax: p.x, az: p.z, bx: q.x, bz: q.z });
     }
+  }
+  for (const s of layout.streets) {
+    if (s.line.vertical || !shape.isCanalArm(s.b, 2)) continue;
+    const [i, j] = [s.b % (layout.n + 1), Math.floor(s.b / (layout.n + 1))];
+    // The bridge's far bank is another street's: this one ends over the water's middle, its turfs lying to either side of it.
+    const [a, b] = [owner(i - 1, j), owner(i, j)];
+    if (!a || !b || a === b || owner(i - 1, j - 1) !== a || owner(i, j - 1) !== b) continue;
+    const l = s.pts;
+    const [x, z] = [l[l.length - 2]!, l[l.length - 1]!];
+    const [dx, dz] = [x - l[l.length - 4]!, z - l[l.length - 3]!];
+    const h = s.width / 2 / Math.hypot(dx, dz);
+    out.push({ a, b, ax: x - dz * h, az: z + dx * h, bx: x + dz * h, bz: z - dx * h });
   }
   borderCache.set(layout, out);
   return out;
