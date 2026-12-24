@@ -13,6 +13,7 @@ import { bankMarkers, bankPrompt, useBank } from './bank';
 import { canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
 import { cowMarkers, cowPrompt, tipCow } from './farms';
+import { homeMarkers, homePrompt, useHome, type HomeSpot } from './home';
 import { answerPayphone } from './payphone';
 import { buyGoods, goodsPrompt, placeMarkers, serving } from './shops';
 import { formatMoney } from '../core/math';
@@ -34,7 +35,9 @@ export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'couri
   // Work to be had in one (activities/placeJobs.ts).
   | 'placeJob'
   // A till, the vault's lock or its money at the bank (sim/bank.ts).
-  | 'bank';
+  | 'bank'
+  // The bed, the wardrobe, the radio or the note in the player's flat (sim/home.ts).
+  | 'home';
 
 export interface Marker {
   id: string;
@@ -134,6 +137,7 @@ export class Interactions {
     // At the shelves, counters and stools of the shops one walks into (shops.ts).
     for (const p of sim.world.places.list) this.markers.push(...placeMarkers(p));
     this.markers.push(...bankMarkers(sim.world));
+    this.markers.push(...homeMarkers(sim.world, sim.multiplayer ? MP_NO_SAVE : undefined));
     this.markers.push(...jobMarkers(sim.world, sim.multiplayer ? MP_NO_PLACE_JOB : undefined));
   }
 
@@ -184,16 +188,18 @@ export class Interactions {
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'goods') return goodsPrompt(sim, m);
     if (m.kind === 'bank') return bankPrompt(sim, m);
+    if (m.kind === 'home' && m.ref !== 'bed') return homePrompt(sim, m);
     if (m.kind === 'placeJob' && !sim.multiplayer) return slot.id === 0 && placeJobOpen(sim, sim.world.places.list[Number(m.ref)]!) ? m.label : null;
     if (m.kind === 'gunshop' && !serving(sim, m.ref)) return null;
     if (m.kind === 'cow') return cowPrompt(sim, Number(m.ref));
     if (m.kind === 'exportBoard') return sim.activities.job?.kind === 'carExport' ? "Press E to read Lou's export list" : m.label;
-    if (m.kind === 'save') {
+    if (m.kind === 'save' || m.kind === 'home') {
       // As interact() would answer, before E is pressed.
       if (sim.multiplayer) return MP_NO_SAVE;
       if (slot.wanted.level > 0) return 'Lose the cops before saving.';
       if (sim.missions.active) return "You can't save during a mission.";
       if (this.jobKind(slot) === 'rampage') return "You can't save during a rampage.";
+      if (m.kind === 'home') return homePrompt(sim, m);
     }
     return m.label;
   }
@@ -284,9 +290,14 @@ export class Interactions {
         if (!serving(sim, m.ref)) return;
         sim.events.emit('shopOpen', { poi: m.ref, ...slot.tag });
         break;
+      case 'home':
       case 'save':
+        if (m.kind === 'home' && m.ref !== 'bed' && !sim.multiplayer) {
+          useHome(sim, slot, m.ref as HomeSpot);
+          return;
+        }
         if (sim.multiplayer) {
-          sim.events.emit('message', { text: MP_NO_SAVE, duration: 3, ...slot.tag });
+          sim.events.emit('message', { text: m.kind === 'home' ? m.label : MP_NO_SAVE, duration: 3, ...slot.tag });
           return;
         }
         if (slot.wanted.level > 0) {
@@ -303,6 +314,10 @@ export class Interactions {
           return;
         }
         if (slot.id === 0) this.finishExitedJob();
+        if (m.kind === 'home') {
+          useHome(sim, slot, 'bed');
+          return;
+        }
         slot.character.health = slot.character.maxHealth;
         sim.events.emit('saveRequested', { poi: m.ref, ...slot.tag });
         break;
