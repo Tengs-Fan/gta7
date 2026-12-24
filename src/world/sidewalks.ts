@@ -12,6 +12,7 @@ import { inPlanRect } from './frame';
 import { headlandAt, rectContains, rectCX, waterAt, type CityLayout } from './layout';
 import { insetLoop, lineLength, nearestOnLine, offsetLine, pointAt, simplify, subLine } from './outline';
 import type { Axis, RoadNetwork } from './roads';
+import type { Quay } from './streets';
 
 /** The county's verges: a footpath this far (m) outside the road's edge, a node at least every VERGE_STEP m. */
 const VERGE_OUT = 1.5;
@@ -41,6 +42,8 @@ export class SidewalkGraph {
   readonly walkEdges: Array<[number, number]> = [];
   /** Las Lomas County's: its footpaths' edges pedestrians spawn on there (the verges are not among them). */
   readonly countyWalkEdges: Array<[number, number]> = [];
+  /** The nodes of the ways round the quays with a use, off the promenade's walk: what the quay is used for. */
+  readonly quayNodes = new Map<number, Quay['use']>();
   private readonly county: CityLayout['country'];
 
   constructor(layout: CityLayout, roads: RoadNetwork) {
@@ -200,6 +203,21 @@ export class SidewalkGraph {
       const ring = shape.faces.find((f) => f.cell < 0)!;
       join(ring, x, point.rects[0]!.maxZ, (foot) => {
         links.push(() => this.link(foot, this.addNode(x, point.rects[1]!.minZ + 24)));
+      });
+    }
+    for (const { stroll, use } of layout.plan.quays ?? []) {
+      if (!stroll) continue;
+      const ring = shape.faces.find((f) => f.cell < 0)!;
+      const ends: number[] = [];
+      for (const [x, z] of [stroll[0]!, stroll[stroll.length - 1]!]) join(ring, x, z, (id) => ends.push(id));
+      links.push(() => {
+        const way = stroll.map(([x, z]) => this.addNode(x, z));
+        for (const id of way) this.quayNodes.set(id, use);
+        // (The ring's nodes come in its own order.)
+        const near = (id: number, to: number) => Math.hypot(this.nodes[id]!.x - this.nodes[to]!.x, this.nodes[id]!.z - this.nodes[to]!.z);
+        ends.sort((a, b) => near(a, way[0]!) - near(b, way[0]!));
+        const all = [ends[0]!, ...way, ends[1]!];
+        for (let k = 1; k < all.length; k++) this.link(all[k - 1]!, all[k]!);
       });
     }
     for (const { line, at } of walks.values()) {
