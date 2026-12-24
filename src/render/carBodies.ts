@@ -151,6 +151,29 @@ interface Bulkheads {
 /** How much narrower a bulkhead is for each metre over the waistline, as the body draws in. */
 const DRAWN_IN = 0.13;
 
+/** How far out the skin `soups` stands at height `y` where the car is cut across at `z` (0 where there is none, as in a wheel arch). */
+function widthAt(soups: readonly Soup[], z: number, y: number): number {
+  let widest = 0;
+  for (const { p } of soups) {
+    for (let i = 0; i < p.length; i += 9) {
+      if (Math.min(p[i + 2]!, p[i + 5]!, p[i + 8]!) > z || Math.max(p[i + 2]!, p[i + 5]!, p[i + 8]!) < z) continue;
+      const cut: [number, number][] = [];
+      for (let e = 0; e < 9; e += 3) {
+        const [a, b] = [i + e, i + ((e + 3) % 9)];
+        const [za, zb] = [p[a + 2]! - z, p[b + 2]! - z];
+        if (za * zb > 0 || za === zb) continue;
+        const f = za / (za - zb);
+        cut.push([p[a]! + (p[b]! - p[a]!) * f, p[a + 1]! + (p[b + 1]! - p[a + 1]!) * f]);
+      }
+      for (let j = 1; j < cut.length; j++) {
+        const [[x0, h0], [x1, h1]] = [cut[j - 1]!, cut[j]!];
+        if ((h0 - y) * (h1 - y) <= 0 && h0 !== h1) widest = Math.max(widest, x0 + ((x1 - x0) * (y - h0)) / (h1 - h0));
+      }
+    }
+  }
+  return widest;
+}
+
 /** The parts of one level. */
 function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null, falling: boolean): CarParts {
   const by = level(scene, k);
@@ -196,8 +219,12 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
   };
   for (const [s] of painted) line(s);
   for (const [z, n, y1] of walls ? [[walls.front, -1, walls.frontTop], [walls.rear, 1, walls.rearTop]] as const : []) {
-    const { half: h, y0 } = walls!;
-    const t = h - Math.max(0, y1 - beltY) * DRAWN_IN;
+    const { half, y0 } = walls!;
+    // (Within the skin where the body draws in towards an end: the van's stood out of its wings.)
+    const skin = painted.map(([s]) => s);
+    const fit = (w: number, ...at: number[]): number => Math.min(w, ...at.map((y) => widthAt(skin, z, y)).filter((x) => x > 0.3).map((x) => x - 0.02));
+    const h = fit(half, y0 + 0.02, (y0 + beltY) / 2, beltY);
+    const t = fit(h - Math.max(0, y1 - beltY) * DRAWN_IN, y1);
     const [a, b, c, d]: Triple[] = [[-h * n, y0, z], [h * n, y0, z], [t * n, y1, z], [-t * n, y1, z]];
     for (const p of [a, b, c, a, c, d]) {
       liner.p.push(...p);
