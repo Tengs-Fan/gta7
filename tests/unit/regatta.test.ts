@@ -195,6 +195,11 @@ describe('Gull Regatta', () => {
     expect(left.sim.activities.job).toBeNull();
   });
 
+  it('is offered on the start line itself, for another go after the finish', () => {
+    const { sim } = inBoat();
+    expect(sim.activities.jobPrompt()).toBe('Press T to start the Gull Regatta');
+  });
+
   it('is not offered while wanted, and stars picked up on the way to the start line end it there', () => {
     const marina = world().layout.pois.find((p) => p.kind === 'marina')!;
     const { sim, boat } = inBoat(marina.x + 30, marina.z - 30);
@@ -208,8 +213,8 @@ describe('Gull Regatta', () => {
     const said: string[] = [];
     sim.events.on('message', (e) => said.push(e.text));
     for (let i = 0; i < 60 * 30 && job(sim); i++) {
-      const near = Math.hypot(REGATTA_START.x - boat.pos.x, REGATTA_START.z - boat.pos.z) < 12;
-      sim.update(1 / 60, near ? input({ brake: 1 }) : steerFor(boat, REGATTA_START.x, REGATTA_START.z));
+      const far = Math.hypot(REGATTA_START.x - boat.pos.x, REGATTA_START.z - boat.pos.z);
+      sim.update(1 / 60, far < 12 || boat.speed > far / 3 ? input({ brake: 1 }) : steerFor(boat, REGATTA_START.x, REGATTA_START.z));
     }
     expect(sim.activities.job).toBeNull();
     expect(Math.hypot(REGATTA_START.x - boat.pos.x, REGATTA_START.z - boat.pos.z)).toBeLessThanOrEqual(REGATTA_START.radius);
