@@ -200,6 +200,14 @@ function makeGunState(): GunState {
 export const LENS_FADE_GONE = 0.42;
 export const LENS_FADE_FULL = 0.62;
 /**
+ * Before that a passer-by is gone as a whole: his middle nearer the lens than LENS_NEAR (m) he fades out over
+ * LENS_NEAR_FADE seconds, a few frames, and he is back from LENS_CLEAR on. By depth alone half a face was a screen door
+ * and the other half the flat faces of its mesh. (Not the player, whom the camera sees to, nor who speaks to him.)
+ */
+export const LENS_NEAR = 1.0;
+export const LENS_CLEAR = 1.2;
+export const LENS_NEAR_FADE = 0.13;
+/**
  * How far the shoulder's frame turns from the arm's towards the chest's (heldToParent), and the heights on the upper
  * arm (m, from the shoulder joint down) between which its vertices go from the arm's frame to the shoulder's. Wholly the
  * chest's, the top of an arm raised over the head would fold through itself (two frames half a turn apart blend to
@@ -549,6 +557,9 @@ interface Fade {
   /** How far he is drawn as the far figure (0 near, 1 far: FAR_PIXELS), and whether that has been worked out yet. */
   far: number;
   farKnown: boolean;
+  /** How much of him is left with the lens right before him (1 all: LENS_NEAR; -1 not worked out yet), and whether he is going. */
+  lens: number;
+  touches: boolean;
 }
 
 function box(w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
@@ -1740,6 +1751,19 @@ export class CrowdView {
     this.farAt = -1;
     const f = this.far;
     const body = this.posing && this.avatars.start(this.posing, this.posing === this.player);
+  /** How much of `c` is drawn for the lens being so near him (LENS_NEAR): his middle is an upright line from his feet to his crown. */
+  private offTheLens(c: Character, fade: Fade, dt: number): number {
+    const L = this.lensNow;
+    if (!L.focal) return 1;
+    const up = L.at.y - c.pos.y;
+    const d = Math.hypot(c.pos.x - L.at.x, up - clamp(up, 0, FIGURE_TALL * c.appearance.height), c.pos.z - L.at.z);
+    fade.touches = d < (fade.touches ? LENS_CLEAR : LENS_NEAR);
+    // (First seen so near, he is not there to begin with.)
+    if (fade.lens < 0) fade.lens = fade.touches ? 0 : 1;
+    fade.lens = clamp(fade.lens + (fade.touches ? -dt : dt) / LENS_NEAR_FADE, 0, 1);
+    return fade.lens;
+  }
+
     if (body) this.feel(this.posing!);
     if (body || far <= 0 || f.n >= MAX) {
       this.nearShare = 1;
@@ -2089,9 +2113,10 @@ export class CrowdView {
       }
       if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > 200 * 200) continue;
       // Player characters (the local one and the other players' in multiplayer) are whole at once; pedestrians fade in.
-      const fade = this.fadeFor(c, c === this.player || c.role === 'player' || !!c.talk || this.saysNow(c), dt);
+      const whole = c === this.player || c.role === 'player' || !!c.talk || this.saysNow(c);
+      const fade = this.fadeFor(c, whole, dt);
       fade.foot = true;
-      this.drawFade = fade.f;
+      this.drawFade = fade.f * (whole ? 1 : this.offTheLens(c, fade, dt));
       const share = this.farShare(c, fade, dt);
       this.trackShot(c, dt);
       if (c !== this.player && !this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
@@ -2184,7 +2209,7 @@ export class CrowdView {
   private fadeFor(c: Character, whole: boolean, dt: number): Fade {
     let s = this.fades.get(c);
     if (!s) {
-      s = { f: whole ? 1 : 0, out: false, frame: this.frame, foot: false, far: 0, farKnown: false };
+      s = { f: whole ? 1 : 0, out: false, frame: this.frame, foot: false, far: 0, farKnown: false, lens: -1, touches: false };
       this.fades.set(c, s);
       if (!whole) {
         this.firstDrawn.push({ id: c.id, x: c.pos.x, z: c.pos.z, fade: 0, frame: this.frame });
