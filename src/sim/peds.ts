@@ -254,6 +254,12 @@ export class PedSystem {
           count += this.comeTo(w, sim.rng.chance(0.5), ARRIVE_NEAR, true);
         }
       };
+      // Those who are at something on a square or at a market, over and above the strollers.
+      if (plan) for (let came = 1; came > 0; ) {
+        came = this.life.spawnThere(ARRIVE_NEAR, true, count);
+        count += came;
+        target += came;
+      }
       // What he sees first.
       if (plan) fill(plan.filter((w) => w.seen));
       // Some of them sat on the benches round him (a fifth of the crowd at most).
@@ -363,8 +369,9 @@ export class PedSystem {
   /** Counts who is on which stretch of `plan`; returns each one's. */
   private tally(plan: Wanted[]): Map<Character, Wanted> {
     const on = new Map<Character, Wanted>();
+    const there = this.life.there;
     for (const c of this.sim.characters) {
-      if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped') continue;
+      if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped' || there.has(c)) continue;
       let best: Wanted | null = null;
       let bd = 11;
       for (const w of plan) {
@@ -427,7 +434,8 @@ export class PedSystem {
       const key = edgeKey(w.cell.a, w.cell.b);
       if (lack(w) > 0) this.short.set(key, (this.short.get(key) ?? 0) + lack(w) / w.cell.length);
     }
-    const target = Math.min(MOST, Math.round(plan.reduce((n, w) => n + w.want, 0) + 2 * short.reduce((n, w) => n + lack(w), 0) + this.life.sellers));
+    const target = Math.min(MOST, Math.round(plan.reduce((n, w) => n + w.want, 0) + 2 * short.reduce((n, w) => n + lack(w), 0) + this.life.sellers + this.life.there.size));
+    count += this.life.spawnThere(COME_NEAR, false, count);
     if (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'work')) count++;
     while (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'stall')) count++;
     // Out of the shops on a stretch that is short, by how much it is.
@@ -591,7 +599,9 @@ export class PedSystem {
     // With the gangs (sim.streetCrime.gangs) each turf has its own gang (GANG_TURFS); without, the Tiburones all over.
     const turfGang = sim.streetCrime.gangs ? gangAt(sim.world.layout, x, z) : null;
     const gangTurf = sim.streetCrime.gangs ? turfGang !== null : zone === 'Port Azura Docks' || zone === 'Westside' || zone === 'Southgate';
-    const role = !civilian && gangTurf && sim.rng.chance(0.14) ? 'gang' : 'civilian';
+    // (No gang on the squares.)
+    const square = sim.world.walk.squareNodes.has(from) || sim.world.walk.squareNodes.has(to);
+    const role = !civilian && !square && gangTurf && sim.rng.chance(0.14) ? 'gang' : 'civilian';
     const c = sim.spawnCharacter(role, x, z);
     if (role === 'gang' && turfGang) setGang(c, turfGang);
     c.owner = 'ped';
