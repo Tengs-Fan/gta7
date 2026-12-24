@@ -68,7 +68,7 @@ import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
 import { PANEL } from './carPanels';
 import { carModel } from './vehicleModels';
-import { fadeMaterial, freezeVehicleParts, glassInside, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
+import { fadeMaterial, freezeVehicleParts, seated, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
 import { assets } from './assets';
 import { FINITE } from './finite';
 
@@ -1466,9 +1466,9 @@ export class GameRenderer {
     const cam = this.cameraCtl.camera;
     if (sim) this.cameraCtl.update(dt, sim, aiming);
     const hours = sim ? sim.clock.hours : 17.5;
-    // From a streetcar's seat: its panes are clear, no rain falls in it, and the player himself is not drawn.
+    // From a streetcar's seat: the room round him is drawn, no rain falls in it, and the player himself is not drawn.
     const inside = sim ? this.cameraCtl.inside : null;
-    glassInside.value = inside ? 1 : 0;
+    seated.inside = inside !== null;
     this.rain.shelter(inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
     // Riding AzuraLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.

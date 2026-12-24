@@ -21,7 +21,7 @@ vi.hoisted(() => {
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { STREETCAR_SEATS } from '../../src/render/streetcarSeats';
 import { carModel } from '../../src/render/vehicleModels';
-import { cabinLayout, VehicleView } from '../../src/render/vehicleView';
+import { cabinLayout, shadowBody, VehicleView } from '../../src/render/vehicleView';
 import { STREETCAR_DOORS, STREETCAR_KINDS, VEHICLE_SPECS } from '../../src/sim/specs';
 
 beforeAll(async () => {
@@ -58,5 +58,42 @@ it('a driver has a seat in the middle of the cab, behind the screen, and nobody 
   expect(c.frontZ).toBeLessThan(2.8);
   for (const kind of STREETCAR_KINDS) {
     for (const seat of STREETCAR_SEATS[kind]!) expect(Math.abs(seat.z - STREETCAR_DOORS[kind]!), kind).toBeGreaterThan(0.9);
+  }
+});
+
+it('its panes face out, near, far and on the doors: they are drawn from that side alone', () => {
+  const [a, b, c, n, m] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  for (const kind of STREETCAR_KINDS) {
+    const v = new VehicleView(kind);
+    const mesh = v.group.getObjectByName('glass') as THREE.Mesh;
+    expect((mesh.material as THREE.Material).side, kind).toBe(THREE.FrontSide);
+    const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const index = mesh.geometry.index;
+    const corner = (i: number): number => (index ? index.getX(i) : i);
+    let [out, all] = [0, 0];
+    for (let i = 0; i < (index?.count ?? p.count); i += 3) {
+      a.fromBufferAttribute(p, corner(i));
+      b.fromBufferAttribute(p, corner(i + 1));
+      c.fromBufferAttribute(p, corner(i + 2));
+      m.copy(a).add(b).add(c).divideScalar(3);
+      n.crossVectors(b.sub(a), c.sub(a));
+      // (The long sides: their panes stand out at 1.2 m.)
+      if (Math.abs(m.x) < 1.1) continue;
+      all += n.length();
+      if (n.x * m.x > 0) out += n.length();
+    }
+    expect(all, kind).toBeGreaterThan(3);
+    expect(out / all, kind).toBeGreaterThan(0.99);
+  }
+});
+
+it('casts its shadow in its far shape: the same outline for a thirtieth of the triangles', () => {
+  for (const kind of STREETCAR_KINDS) {
+    const near = boxOf(new VehicleView(kind).group.getObjectByName('body')!);
+    const shadow = shadowBody(kind, false);
+    const box = new THREE.Box3().setFromBufferAttribute(shadow.getAttribute('position') as THREE.BufferAttribute);
+    expect(shadow.index!.count / 3, kind).toBeLessThan(1800);
+    expect(box.max.z - box.min.z, kind).toBeCloseTo(near.max.z - near.min.z, 1);
+    expect(Math.abs(box.max.x - near.max.x), kind).toBeLessThan(0.25);
   }
 });

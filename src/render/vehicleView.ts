@@ -1470,16 +1470,19 @@ const bodyInverse = new THREE.Matrix4();
 /** How far round its box a camera counts as inside an imported body (m). */
 const INSIDE_MARGIN = 0.1;
 
+/** Whether the player looks out from a seat inside a vehicle (the camera's seatView). */
+export const seated = { inside: false };
+
 /**
  * An imported body's dark lining is for looks through its windows from outside. A camera inside the body (the chase
  * camera pressed in against a wall) would see nothing but the lining, so for that draw the body is drawn without it
  * (its geometry's draw range stops at `userData.linerStart`), as the procedural bodies, whose insides are culled. From a
- * seat in there (glassInside) it is the room round him, and stays.
+ * seat in there (`seated`) it is the room round him, and stays.
  */
 function hideLiningInside(mesh: THREE.Mesh): void {
   mesh.onBeforeRender = (_r, _s, camera, geometry) => {
     const start = geometry.userData.linerStart as number | undefined;
-    if (start === undefined || !geometry.boundingBox || glassInside.value > 0) return;
+    if (start === undefined || !geometry.boundingBox || seated.inside) return;
     camLocal.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(bodyInverse.copy(mesh.matrixWorld).invert());
     if (geometry.boundingBox.distanceToPoint(camLocal) <= INSIDE_MARGIN) geometry.setDrawRange(0, start);
   };
@@ -1634,15 +1637,17 @@ export function shadowBody(kind: VehicleKind, burnt: boolean): THREE.BufferGeome
   if (g) return g;
   const a = kindAssets(kind);
   const s = VEHICLE_SPECS[kind];
-  const parts = [positionsOnly(a.body), positionsOnly(a.exterior)];
-  if (!burnt) parts.push(positionsOnly(a.cabin));
+  // (A streetcar's three sections in their far shape: a shadow shows no more of them, and near they are 138 000 triangles.)
+  const far = inStreetcar({ kind });
+  const parts = [positionsOnly(far ? a.farBody : a.body), positionsOnly(far ? a.farExterior : a.exterior)];
+  if (!burnt) parts.push(positionsOnly(far ? a.farCabin : a.cabin));
   const shell = mergeVertices(mergeGeometries(parts)!, 1e-4);
   for (const p of parts) p.dispose();
   const wheels: THREE.BufferGeometry[] = [];
   if (!burnt) {
     for (const front of [true, false]) {
       const z = (front ? a.prof.wheelFront : a.prof.wheelRear) * s.length;
-      for (const side of [-1, 1]) wheels.push(positionsOnly(front ? a.wheel : a.rearWheel, new THREE.Matrix4().makeTranslation(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z)));
+      for (const side of [-1, 1]) wheels.push(positionsOnly(far && a.farWheel ? a.farWheel.tyre : front ? a.wheel : a.rearWheel, new THREE.Matrix4().makeTranslation(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z)));
     }
   }
   const tyres = wheels.length ? mergeVertices(mergeGeometries(wheels)!, 1e-4) : null;
@@ -1674,9 +1679,6 @@ const CLEAR_TINT = 0x161d1a;
 /** From 24 to 38 m the panes close to this: a far car has no interior behind them. */
 const GLASS_FAR = 0.8;
 const GLASS = { transparent: true, depthWrite: false, roughness: 0.04, metalness: 0, side: THREE.DoubleSide } as const;
-/** 1 while the player looks out from a seat inside a vehicle (the camera's seatView), and how much of the pane he then sees. */
-export const glassInside = { value: 0 };
-const INSIDE_VEIL = 0.08;
 const GLASS_PROGRAM = 'vehicle-glass-fresnel';
 
 /**
@@ -1694,11 +1696,6 @@ const glassLight = (band: string): string => `{
   vec3 glassSky = reflectedLight.indirectSpecular;
   glassSky = mix( vec3( dot( glassSky, vec3( 0.2126, 0.7152, 0.0722 ) ) ), glassSky, 0.5 );
   outgoingLight += glassSky * mix( 2.3, 1.0, glassFresnel ) / mix( glassNear, 1.0, glassFresnel ) - reflectedLight.indirectSpecular;
-  // From a seat behind it a pane mirrors the shade of the car, not the sky: it is all but clear.
-  if ( glassInside > 0.5 && ! gl_FrontFacing ) {
-    diffuseColor.a = ${INSIDE_VEIL.toFixed(2)};
-    outgoingLight = diffuseColor.rgb;
-  }
 }
 #include <opaque_fragment>`;
 
@@ -1706,9 +1703,8 @@ const glassLight = (band: string): string => `{
 function glassFresnel(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   mirrorStreet(shader, this);
   shader.uniforms.glassClear = { value: this.userData.glassClear };
-  shader.uniforms.glassInside = glassInside;
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform float glassClear;\nuniform float glassInside;')
+    .replace('#include <common>', '#include <common>\nuniform float glassClear;')
     .replace('#include <opaque_fragment>', glassLight('0.0'));
 }
 
@@ -1736,12 +1732,11 @@ function richGlassMaterial(color: number, map: THREE.Texture): THREE.MeshStandar
   m.onBeforeCompile = function (this: THREE.Material, shader) {
     mirrorStreet(shader, this);
     shader.uniforms.glassClear = { value: this.userData.glassClear };
-    shader.uniforms.glassInside = glassInside;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float glassTop;\nvarying float vGlassBand;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlassBand = position.y - glassTop;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vGlassBand;\nuniform float glassClear;\nuniform float glassInside;')
+      .replace('#include <common>', '#include <common>\nvarying float vGlassBand;\nuniform float glassClear;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -1771,6 +1766,20 @@ function plainTexture(): THREE.Texture {
 const glassMat = glassMaterial(CLEAR_TINT, plainTexture());
 /** High's intact glass (on the rich kinds' glass, which carries the shade band's attribute). */
 const richGlassMat = richGlassMaterial(CLEAR_TINT, glassMat.map!);
+/**
+ * A streetcar's panes, drawn from outside alone: its long sides stand one behind the other, and the far one costs as much
+ * as the near one and shows next to nothing through it. From a seat inside nothing veils the street.
+ */
+const oneSided = (m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial => {
+  const c = m.clone();
+  c.side = THREE.FrontSide;
+  return c;
+};
+const saloonGlassMat = oneSided(glassMat);
+const richSaloonGlassMat = oneSided(richGlassMat);
+const WHOLE_GLASS: ReadonlySet<THREE.Material> = new Set([glassMat, richGlassMat, saloonGlassMat, richSaloonGlassMat]);
+/** The whole glass of a `kind`. */
+const wholeGlass = (kind: VehicleKind, rich: boolean): THREE.MeshStandardMaterial => (inStreetcar({ kind }) ? (rich ? richSaloonGlassMat : saloonGlassMat) : rich ? richGlassMat : glassMat);
 /** Cracked (condition < 0.55) and shattered (< 0.25) glass; the tint is part of the texture. */
 const crackedGlassMat = glassMaterial(0xffffff, crackedGlassTexture(false), CRACKED_OPACITY);
 const shatteredGlassMat = glassMaterial(0xffffff, crackedGlassTexture(true), CRACKED_OPACITY);
@@ -2057,7 +2066,7 @@ const sheriffDoorMat = panelPaint(SHERIFF_COLOR);
 const taxiSignMat = new THREE.MeshStandardMaterial({ map: taxiSignTexture(), emissiveMap: taxiSignTexture(), emissive: 0xffffff, emissiveIntensity: 0.4 });
 
 /** The shared window glass materials: intact, cracked and shattered. */
-export const vehicleGlass = { intact: glassMat, cracked: crackedGlassMat, shattered: shatteredGlassMat } as const;
+export const vehicleGlass = { intact: glassMat, cracked: crackedGlassMat, shattered: shatteredGlassMat, saloon: saloonGlassMat } as const;
 
 /** Glass for a vehicle's condition (0..1). */
 export function glassFor(condition: number): THREE.Material {
@@ -2286,7 +2295,7 @@ export class VehicleView {
     const s = VEHICLE_SPECS[kind];
     this.body = new THREE.Mesh(a.body, bodyMaterial(0xffffff));
     if (a.model) hideLiningInside(this.body);
-    this.cabin = new THREE.Mesh(a.cabin, glassMat);
+    this.cabin = new THREE.Mesh(a.cabin, wholeGlass(kind, false));
     this.exterior = new THREE.Mesh(a.exterior, this.fittings);
     this.exterior.name = 'exterior';
     // (High's interior is the last of the fittings: a camera inside the body draws them without it.)
@@ -2580,7 +2589,7 @@ export class VehicleView {
     this.restoreShape();
     // (Whole and clean for whoever draws it next.)
     this.body.material = bodyMaterial(0xffffff, 0, this.rich);
-    this.cabin.material = this.rich ? richGlassMat : glassMat;
+    this.cabin.material = wholeGlass(this.kind, this.rich);
     this.tyreTint.setScalar(1);
     this.rimTint.setScalar(1);
     this.farDirt = 0;
@@ -3185,7 +3194,7 @@ export class VehicleView {
     const panes = panesOf(this.kindAssets.cabin);
     const out = panes.length ? breakPanes(v, panes, this.wear.paneHit.value) : -1;
     w.lose(out);
-    if (panes.length) this.cabin.material = out < 0 ? (this.rich ? richGlassMat : glassMat) : (this.brokenGlass[this.rich ? 1 : 0] ??= ownGlass(this.rich, this.wear));
+    if (panes.length) this.cabin.material = out < 0 ? wholeGlass(this.kind, this.rich) : (this.brokenGlass[this.rich ? 1 : 0] ??= ownGlass(this.rich, this.wear));
     const inside = w.open ? insidesOf(this.kind) : null;
     if (inside && !this.inside) {
       this.dentInside = new DentedGeometry(inside);
@@ -3229,7 +3238,7 @@ export class VehicleView {
     this.burnt = b;
     this.wearShown = -1;
     // The glass of a burnt-out wreck is gone, and its livery, light bar and taxi sign are charred with the rest.
-    this.cabin.material = glassMat;
+    this.cabin.material = wholeGlass(this.kind, false);
     for (const w of this.wheels) w.rim.material = b ? burntMat : this.rimMaterial;
     for (const l of this.livery) l.mesh.material = b ? burntMat : l.mat;
     // Views are pooled, so the lamps must also be restored when b is false.
@@ -3269,7 +3278,7 @@ export class VehicleView {
     this.body.geometry = a.body;
     this.cabin.geometry = a.cabin;
     this.exterior.geometry = a.exterior;
-    if (this.cabin.material === richGlassMat || this.cabin.material === glassMat) this.cabin.material = this.rich ? richGlassMat : glassMat;
+    if (WHOLE_GLASS.has(this.cabin.material as THREE.Material)) this.cabin.material = wholeGlass(this.kind, this.rich);
     // The paint again at the next sync (High's carries the dust).
     if (!this.burnt) {
       this.body.material = bodyMaterial(this.color < 0 ? 0xffffff : this.color, this.vehicle ? dustOf(this.vehicle.id) : 0, this.rich);

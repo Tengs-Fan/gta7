@@ -237,7 +237,7 @@ function materials(): NonNullable<typeof mats> {
   solid.name = 'streetcar-joints';
   const burnt = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x2a2622, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   burnt.name = 'streetcar-joints-burnt';
-  const glass = vehicleGlass.intact.clone();
+  const glass = vehicleGlass.saloon.clone();
   const windows = new THREE.MeshBasicMaterial({ map: windowsTexture() });
   windows.name = 'streetcar-windows';
   return (mats = { solid, burnt, glass, windows });
