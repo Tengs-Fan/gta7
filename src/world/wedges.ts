@@ -313,7 +313,8 @@ export function wedges(L: CityLayout): Wedges {
     for (const g of L.ground) {
       const c = rectCentre(g.frame, g.rect);
       if (!inner.contains(c.x, c.z)) continue;
-      if (L.plan.courts) {
+      // (Hillcrest's villas stand on open lawns.)
+      if (L.plan.courts && b.district !== 'hillcrest') {
         for (const q of courtsOn(g.frame, g.rect, g.kind, open)) {
           out.courts.push(q);
           for (let a = -q.w / 2; a <= q.w / 2; a++) for (let e = -q.d / 2; e <= q.d / 2; e++) {
