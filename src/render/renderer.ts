@@ -671,9 +671,11 @@ export class GameRenderer {
     const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
     const map = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     map.needsUpdate = true;
-    for (const m of [new THREE.MeshDepthMaterial({ alphaHash: true }), new THREE.MeshDepthMaterial({ map })]) {
+    // (three builds another program for a shape without normals, as a car's shadow body is: every car that faded out built it anew.)
+    const bare = geo.clone().deleteAttribute('normal');
+    for (const [m, shape] of [[new THREE.MeshDepthMaterial({ alphaHash: true }), geo], [new THREE.MeshDepthMaterial({ alphaHash: true }), bare], [new THREE.MeshDepthMaterial({ map }), geo]] as const) {
       m.side = THREE.BackSide;
-      const o = new THREE.Mesh(geo, m);
+      const o = new THREE.Mesh(shape, m);
       o.position.set(0, -60, 0);
       o.frustumCulled = false;
       g.add(o);
