@@ -47,6 +47,13 @@ describe('the courts', () => {
     }
   });
 
+  it('leave the bays at the street their room to pull out', () => {
+    for (const p of L.parking) {
+      if (W.roads.nearestLane(p.x, p.z).dist > 15) continue;
+      for (let d = 0; d < 14; d += 0.5) expect(covers(p.x + Math.sin(p.heading) * d, p.z + Math.cos(p.heading) * d, 1.1), `${p.x.toFixed()}, ${p.z.toFixed()} at ${d} m`).toBe(false);
+    }
+  });
+
   it('leave the lawn of Hot Delivery\'s buyer open to all sides but one', () => {
     const at = missionSpots(W).packageDrop;
     let sides = 0;
