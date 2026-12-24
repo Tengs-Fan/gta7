@@ -20,7 +20,7 @@ const CRATE = { w: 0.56, h: 0.16, d: 0.4 } as const;
 /** The crates stand tipped to the buyer by this much (rad). */
 const TIP = 0.3;
 
-const ball = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1): THREE.BufferGeometry => new THREE.SphereGeometry(r, 7, 5).scale(sx, sy, sz).translate(x, y, z);
+const ball = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1): THREE.BufferGeometry => new THREE.SphereGeometry(r, 6, 4).scale(sx, sy, sz).translate(x, y, z);
 
 /** Round things of radius `r` heaped in a crate, two layers of them. */
 const heap = (r: number, colors: readonly number[], squash = 1): Heap => (b, rng, x, y, z) => {
@@ -133,8 +133,8 @@ function stallGeometry(trade: number, stripe: number, seed: number): [THREE.Buff
   const wood = new ModelBuilder();
   const rest = new ModelBuilder();
   // Grey where the weather gets at it, browner under the cloth.
-  const plank = (w: number, h: number, d: number, x: number, y: number, z: number, tone = 0xb8a08c) => wood.add('board', board(rng, w, h, d, x, y, z), tone, rng.range(0.72, 1.08));
-  const grey = 0xa39a94;
+  const plank = (w: number, h: number, d: number, x: number, y: number, z: number, tone = 0xba9c92) => wood.add('board', board(rng, w, h, d, x, y, z), tone, rng.range(0.72, 1.08));
+  const grey = 0xa6949c;
   for (const x of [-1.92, 1.92]) for (const [z, h] of [[-1.2, 2.3], [1.12, 2.62]] as const) plank(0.09, h, 0.09, x, h / 2, z, grey);
   for (const [z, y] of [[-1.2, 2.28], [1.12, 2.6]] as const) plank(4.1, 0.09, 0.07, 0, y, z, grey);
   for (let k = 0; k < 9; k++) plank(3.8, 0.215, 0.025, 0, 0.18 + k * 0.23, -1.2 + rng.range(-0.004, 0.004), grey);
@@ -149,13 +149,13 @@ function stallGeometry(trade: number, stripe: number, seed: number): [THREE.Buff
   const crate = (x: number, y: number, z: number, tip: number, fill?: Heap) => {
     const place = new THREE.Matrix4().makeRotationX(tip).setPosition(x, y, z);
     const w = new ModelBuilder();
-    const slat = (a: number, b: number, c: number, px: number, py: number, pz: number) => w.add('slat', board(rng, a, b, c, px, py, pz), 0xc8aa84, rng.range(0.8, 1.1));
+    const slat = (a: number, b: number, c: number, px: number, py: number, pz: number) => w.add('slat', board(rng, a, b, c, px, py, pz), 0xcaa68c, rng.range(0.8, 1.1));
     for (const s of [-1, 1]) for (const h of [0.045, 0.13]) {
       slat(CRATE.w + 0.03, 0.07, 0.012, 0, h, (s * CRATE.d) / 2);
       slat(0.012, 0.07, CRATE.d, (s * (CRATE.w + 0.02)) / 2, h, 0);
     }
     slat(CRATE.w, 0.012, CRATE.d, 0, 0.012, 0);
-    wood.add('crate', w.build('crate').applyMatrix4(place), 0xc8aa84);
+    wood.add('crate', w.build('crate').applyMatrix4(place), 0xcaa68c);
     if (!fill) return;
     const g = new ModelBuilder();
     fill(g, rng, 0, 0, 0);
