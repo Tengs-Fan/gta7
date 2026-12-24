@@ -213,23 +213,23 @@ const SURFACE = /* glsl */ `
     vec2 c = vec2( fract( t.x * 26.0 + 0.5 * mod( row, 2.0 ) ), fract( t.y / 0.42 ) );
     float joint = max( lhJoint( min( c.y, 1.0 - c.y ) * 0.42, 0.012, pxm ), lhJoint( min( c.x, 1.0 - c.x ) * 0.86, 0.012, pxm ) );
     float id = lhHash( vec2( mod( floor( t.x * 26.0 + 0.5 * mod( row, 2.0 ) ), 26.0 ), row + 9.0 ) );
-    float pit = lhNoise( vec2( t.x * 300.0, t.y * 14.0 ), 300.0 );
-    diffuseColor.rgb *= mix( vec3( 0.82, 0.8, 0.8 ), vec3( 1.18, 1.12, 1.0 ), id ) * ( 0.72 + 0.4 * pit ) * ( 0.4 + 0.6 * grain );
+    float pit = lhNoise( vec2( t.x * 760.0, t.y * 34.0 ), 760.0 ) * 0.55 + lhNoise( vec2( t.x * 1900.0, t.y * 85.0 ), 1900.0 ) * 0.45;
+    diffuseColor.rgb *= mix( vec3( 0.82, 0.8, 0.8 ), vec3( 1.18, 1.12, 1.0 ), id ) * ( 0.84 + 0.2 * pit ) * ( 0.4 + 0.6 * grain );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.12, 0.1 ), joint * 0.8 );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.05, 0.065, 0.03 ), 0.7 * smoothstep( 0.75, 0.05, t.y + 0.5 * broad - 0.1 ) );
     lhRelief = 0.02 * pit - 0.02 * joint;
     lhRough = 0.92;
   } else if ( vPart < 2.5 ) {
     float spot = lhNoise( vec2( vAt.x + vAt.z, vAt.y ) * 9.0, 1e4 ) * 0.6 + lhNoise( vec2( vAt.x - vAt.z, vAt.y ) * 31.0, 1e4 ) * 0.4;
-    diffuseColor.rgb = mix( diffuseColor.rgb * ( 0.8 + 0.4 * spot ), vec3( 0.13, 0.05, 0.022 ), 0.8 * smoothstep( 0.6, 0.72, spot ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb * ( 0.8 + 0.4 * spot ), vec3( 0.13, 0.05, 0.022 ), 0.7 * smoothstep( 0.66, 0.8, spot ) );
     lhRough = 0.5 + 0.35 * spot;
   } else if ( vPart < 3.5 ) {
     lhRough = 0.08;
   } else if ( vPart < 4.5 ) {
     lhRough = 0.07;
   } else if ( vPart > 5.5 ) {
-    float pit = lhNoise( vec2( vAt.x + vAt.z, vAt.y ) * 14.0, 1e4 );
-    diffuseColor.rgb *= ( 0.72 + 0.4 * pit ) * ( 0.4 + 0.6 * grain );
+    float pit = lhNoise( vec2( vAt.x + vAt.z, vAt.y ) * 34.0, 1e4 );
+    diffuseColor.rgb *= ( 0.84 + 0.2 * pit ) * ( 0.4 + 0.6 * grain );
     lhRelief = 0.01 * pit;
     lhRough = 0.9;
   }

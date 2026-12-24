@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { BOARDWALK_W } from '../../world/constants';
 import type { StaticWorld } from '../../world/staticWorld';
-import { CulledStaticMesh, spatialGeometry, StaticVisibility } from '../spatial';
+import { cityCells, CulledStaticMesh, StaticVisibility } from '../spatial';
 import { seaShore } from '../seaShore';
 import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
@@ -104,8 +104,8 @@ export class CityView {
   /** The kit's ground floors' textures (shop rooms, signboards), for the tier's filtering. */
   readonly kitTextures: THREE.Texture[] = [];
 
-  /** `split: false` keeps a shadow caster in one mesh: for a few pieces across the city, cells would only add draws; `split: true` gives a big batch that casts none its cells all the same. */
-  add(geo: THREE.BufferGeometry, mat: THREE.Material, opts: { shadow?: boolean; receive?: boolean; name?: string; split?: boolean } = {}): void {
+  /** `split: false` keeps a shadow caster in one mesh: for a few pieces across the city, cells would only add draws; `split: true` gives a big batch that casts none its cells all the same. `fine` halves the cells' sides, for a batch of so many triangles that culling them is worth the draws. */
+  add(geo: THREE.BufferGeometry, mat: THREE.Material, opts: { shadow?: boolean; receive?: boolean; name?: string; split?: boolean; fine?: boolean } = {}): void {
     if (this.software) {
       const mesh = new CulledStaticMesh(geo, mat, this.chunkSize);
       mesh.name = opts.name ?? '';
@@ -114,7 +114,7 @@ export class CityView {
       return;
     }
     // Layers that cast no shadow are thin ground surfaces: a few triangles a cell, so culling them saves nothing but draws.
-    const parts = spatialGeometry(geo, (opts.split ?? opts.shadow) ? this.chunkSize : Infinity);
+    const parts = (opts.split ?? opts.shadow) ? cityCells(geo, opts.fine ? this.chunkSize / 2 : this.chunkSize) : [geo];
     for (const part of parts) {
       const m = new THREE.Mesh(part, mat);
       m.castShadow = opts.shadow ?? false;
