@@ -83,6 +83,16 @@ class Section(Slab):
         ends = [z0, *(q for z in sorted(s.at) for q in (z - DOOR / 2, z + DOOR / 2)), z1]
         for q0, q1 in zip(ends[::2], ends[1::2]):
             w.grid(np.array([[[float(width(v, q)) - 0.05, v, q] for v in (FLOOR, 0.7, SILL)] for q in np.linspace(q0, q1, 3)]), smooth=False)
+        # The same over the windows and beside them, and on the end walls round the gangways.
+        strip = lambda q0, q1, v0, v1: w.grid(np.array([[[float(width(v, q)) - 0.05, v, q] for v in (v0, v1)] for q in (q0, q1)]), smooth=False)
+        strip(z0, z1, LINTEL, 2.72)
+        for q0, q1 in ((z0, min(p[0] for p in s.dlo)), (max(p[0] for p in s.dlo), z1)):
+            if q1 > q0:
+                strip(q0, q1, SILL, LINTEL)
+        for end, x, _, top in s.gangways:
+            q = z0 if end < 0 else z1
+            for x0, x1, v0, v1 in ((x, W - 0.055, FLOOR, 2.72), (0, x, top, 2.72)):
+                w.grid(np.array([[[a, v, q] for v in (v0, v1)] for a in (x0, x1)]), smooth=False)
         d.box((0, 2.72, z0), (1.08, 2.76, z1), 0)
         return [d, c, y, two_sided(w)]
 
