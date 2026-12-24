@@ -40,6 +40,7 @@
 // And for the player's flat behind the safehouse's door: the house's one solid box is several round the room, and who brushes
 // along its walls is pushed off them a hair's breadth differently (seed 11 from frame 1868, walker 234 on the west side; seed 30
 // from frame 1719, walker 266 along the front). Without the flat all 120 frames are the old ones.
+// And for Saint-Azur's names: ten mission texts of the Street Run name a course or a street; nothing else moved.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

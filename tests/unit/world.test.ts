@@ -139,7 +139,7 @@ describe('ground and water', () => {
 
 describe('the sea in the land', () => {
   it('cuts a cove, four bays, a harbour basin and a canal into the land, and a headland out of it', () => {
-    expect(L.water.map((w) => w.name).sort()).toEqual(['Cedar Bay', 'Cartier Canal', 'Gull Bay', 'Hillcrest Cove', 'Northshore Bay', 'Loon Harbour', 'Port Basin']);
+    expect(L.water.map((w) => w.name).sort()).toEqual(['Cartier Canal', 'Cedar Bay', 'Gull Bay', 'Hillcrest Cove', 'Loon Harbour', 'Northshore Bay', 'Port Basin']);
     for (const w of L.water) {
       for (const r of w.rects) {
         const x = rectCX(r);

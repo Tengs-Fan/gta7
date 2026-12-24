@@ -407,7 +407,7 @@ describe("the city's set pieces", () => {
   it("the bridges' piers: every 18 m or so under the bays' bridges, in the sea, a cutwater reaching 30 cm; none in the canal's channel nor under the steel arch; arches on the fascias, under the slab", () => {
     const W = world();
     const chains = bridgeChains(W.layout.decks.filter((d) => d.bridge));
-    expect([...new Set(chains.map((c) => c.name))].sort()).toEqual(['Cedar Bay', 'Cartier Canal', 'Gull Bay', 'Northshore Bay', 'Loon Harbour', 'Southgate Bridge']);
+    expect([...new Set(chains.map((c) => c.name))].sort()).toEqual(['Cartier Canal', 'Cedar Bay', 'Gull Bay', 'Loon Harbour', 'Northshore Bay', 'Southgate Bridge']);
     expect(chains.filter((c) => c.name === 'Cartier Canal').length).toBeGreaterThan(10);
     const piers = meshes(city.group, 'bridge-piers');
     expect(piers.length).toBeGreaterThanOrEqual(5);
