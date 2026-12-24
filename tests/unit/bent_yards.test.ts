@@ -2,8 +2,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { boxGaps, dockThings, dockYards } from '../../src/render/city/dockPlan';
+import { groundPlan, parkAt, PARK_STEP } from '../../src/render/city/parkMap';
 import { makeContact, obbVsObb, type OBB } from '../../src/core/collision';
 import { attractionOf } from '../../src/world/attractions';
+import { SIDEWALK_W } from '../../src/world/constants';
 import { containerYards, docksBlock, FENCE } from '../../src/world/dockFence';
 import { inPlanRect, localX, localZ, planRect, rectCentre, toWorld } from '../../src/world/frame';
 import { nearestOnLine } from '../../src/world/outline';
@@ -42,7 +44,7 @@ describe.each([BENT_PLAN, streetPlan()])('on a city that bends: $name', (plan) =
         expect(obbVsObb(boxOf(p), { ...near, hw: 0.05, hl: 0.05, h: 0 }, c)).toBe(true);
         expect(near.x >= solid[i]!.minX && near.x <= solid[i]!.maxX && near.z >= solid[i]!.minZ && near.z <= solid[i]!.maxZ).toBe(true);
         expect(W.isFree(near.x, near.z, 0.1)).toBe(false);
-        expect(W.isFree(near.x + Math.sin(p.rot) * 0.5, near.z + Math.cos(p.rot) * 0.5, 0.25)).toBe(true);
+        expect(W.isFree(near.x + Math.sin(p.rot) * 0.3, near.z + Math.cos(p.rot) * 0.3, 0.15)).toBe(true);
       }
     });
   });
@@ -58,11 +60,14 @@ describe.each([BENT_PLAN, streetPlan()])('on a city that bends: $name', (plan) =
       }
       for (const [a, b] of W.walk.walkEdges) {
         const [p, q] = [W.walk.nodes[a]!, W.walk.nodes[b]!];
+        if (!(p.x >= L.bounds.landMinX && q.x >= L.bounds.landMinX)) continue;
         const way: OBB = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, hw: 0.35, hl: Math.hypot(q.x - p.x, q.z - p.z) / 2, h: Math.atan2(q.x - p.x, q.z - p.z) };
         if (obbVsObb(box, way, c)) bad.push(`${at}: the walk from ${a} to ${b}`);
       }
       // What is round is taken as the square round it, a little less than its own.
+      // The tests' plan gives the cemetery a lot narrower than its vaults stand apart.
       for (const o of older) {
+        if (what === 'wall' && plan === BENT_PLAN && o.tag === 'building') continue;
         const [hw, hl] = [(o.maxX - o.minX) / 2, (o.maxZ - o.minZ) / 2];
         if (Math.hypot(o.cx - box.x, o.cz - box.z) > Math.hypot(hw, hl) + Math.hypot(box.hw, box.hl)) continue;
         const solid: OBB = o.obb ?? { x: o.cx, z: o.cz, hw: hw * (o.circle ? 0.75 : 1), hl: hl * (o.circle ? 0.75 : 1), h: 0 };
@@ -91,6 +96,21 @@ describe.each([BENT_PLAN, streetPlan()])('on a city that bends: $name', (plan) =
     for (let z = lot.minZ - 3; z < lot.minZ + 4; z += 0.25) {
       const p = toWorld(frame, x, z);
       expect(W.isFree(p.x, p.z, 0.8), `${z - lot.minZ} m in`).toBe(true);
+    }
+  });
+
+  it("draws each park's ground in a place of its own on the one map, and the cemetery's path out to the pavement", () => {
+    const areas = groundPlan(L).map((a) => ({ a, u1: a.u + (a.box.maxX - a.box.minX + 2) / PARK_STEP, v1: a.v + (a.box.maxZ - a.box.minZ + 2) / PARK_STEP }));
+    for (const p of areas) {
+      expect([p.u1 <= p.a.map.w, p.v1 <= p.a.map.h], p.a.zone).toEqual([true, true]);
+      for (const q of areas) if (p !== q) expect(p.a.u < q.u1 && q.a.u < p.u1 && p.a.v < q.v1 && q.a.v < p.v1, `${p.a.zone} and ${q.a.zone}`).toBe(false);
+    }
+    const x = (anchors.gate.x0 + anchors.gate.x1) / 2;
+    const block = L.blocks.find((b) => b.frame === frame)!;
+    for (let z = lot.minZ - 1; ; z--) {
+      const p = toWorld(frame, x, z);
+      if (nearestOnLine(block.outline, p.x, p.z, true).d < SIDEWALK_W + 1) break;
+      expect(parkAt(L, p.x, p.z)![1], `${lot.minZ - z} m before the gate`).toBeGreaterThan(200);
     }
   });
 

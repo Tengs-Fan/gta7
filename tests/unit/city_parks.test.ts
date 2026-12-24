@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { CityView } from '../../src/render/city';
 import { LodMesh } from '../../src/render/city/kitLod';
-import { groundPlan, lineDist, offLawn, parkAt, parkMapData, parkPlan, PARK_MAP, PARK_MAP_H, PARK_STEP, PIT } from '../../src/render/city/parkMap';
+import { groundPlan, lineDist, offLawn, parkAt, parkMapData, parkPlan, PARK_STEP, PIT } from '../../src/render/city/parkMap';
 import { promenadePlan } from '../../src/render/city/promenade';
 import { louYardRect, louYardThings } from '../../src/render/city/louYard';
 import { DressingRules, footprint } from '../../src/render/dressing';
@@ -22,14 +22,15 @@ const view = new CityView(W, 256);
 describe('the parks', () => {
   it('lays out the three parks, Civic Plaza and the cemetery side by side in one map', () => {
     expect(plan.map((a) => a.zone).sort()).toEqual(['Azura Park', 'Civic Plaza', 'Hillcrest Green', 'Southgate Square']);
-    expect(groundPlan(L).slice(0, plan.length)).toEqual(plan);
+    expect(groundPlan(L).slice(0, plan.length)).toMatchObject(plan);
+    const { w, h } = groundPlan(L)[0]!.map;
     const boxes = groundPlan(L).map((a) => ({ x0: a.u, z0: a.v, x1: a.u + Math.ceil((a.box.maxX - a.box.minX + 2) / PARK_STEP), z1: a.v + Math.ceil((a.box.maxZ - a.box.minZ + 2) / PARK_STEP) }));
     for (const [i, a] of boxes.entries()) {
-      expect(a.x1).toBeLessThanOrEqual(PARK_MAP);
-      expect(a.z1).toBeLessThanOrEqual(PARK_MAP_H);
+      expect(a.x1).toBeLessThanOrEqual(w);
+      expect(a.z1).toBeLessThanOrEqual(h);
       for (const b of boxes.slice(i + 1)) expect(a.x1 <= b.x0 || b.x1 <= a.x0 || a.z1 <= b.z0 || b.z1 <= a.z0).toBe(true);
     }
-    expect(parkMapData(L).length).toBe(PARK_MAP * PARK_MAP_H * 4);
+    expect(parkMapData(L).length).toBe(w * h * 4);
   });
 
   it('lays gravel down the cemetery\'s paths and to its vaults, none on a grave or a trunk', () => {

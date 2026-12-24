@@ -148,7 +148,8 @@ describe('city guard: the walk graph, the props and the colliders', () => {
     expect(props.length).toBeGreaterThanOrEqual(PROPS);
     for (const m of MOVED) expect(props[m.index]!.kind).toBe(m.kind);
     const moved = new Set(MOVED.map((m) => m.index));
-    const rows = props.slice(0, PROPS).map((p, i) => [p.kind, moved.has(i) ? null : p.x, p.y, moved.has(i) ? null : p.z, p.rot, p.scale, p.color, p.w, p.d, p.h, p.node, p.dir]);
+    // The containers along x had a quarter turn that nothing read, their width and depth being swapped already.
+    const rows = props.slice(0, PROPS).map((p, i) => [p.kind, moved.has(i) ? null : p.x, p.y, moved.has(i) ? null : p.z, p.kind === 'container' && p.w > p.d ? Math.PI / 2 : p.rot, p.scale, p.color, p.w, p.d, p.h, p.node, p.dir]);
     const skip = new Set(MOVED.map((m) => W.propColliders[m.index]!));
     expect(W.grid.colliders.length).toBeGreaterThanOrEqual(COLLIDERS);
     const colliders = olderColliders(W).slice(0, COLLIDERS).map((c) =>

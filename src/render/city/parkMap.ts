@@ -4,16 +4,16 @@
 // texture), the grass blades keep off what is not lawn, and parks.ts plants the beds and furnishes the pits. No collider,
 // spawn or prop comes from here.
 
-import { inPlanRect, localX, localZ, type Frame } from '../../world/frame';
+import { cemeteryWall } from '../../world/cemeteryWall';
+import { inPlanRect, localX, localZ, toWorld, type Frame } from '../../world/frame';
 import { toPlan } from '../placed';
 import { hashInts, type CityLayout, type Rect } from '../../world/layout';
 import { attractionOf } from '../../world/attractions';
 import { hillSignLetters } from '../../world/terrain';
+import { inRing } from './shapes';
+import { wedgesOf } from './verges';
 
 export const PARK_STEP = 0.25;
-/** The texture's width and height in texels: the four parks, and the cemetery under the first of them. */
-export const PARK_MAP = 1024;
-export const PARK_MAP_H = 1088;
 /** Half the width (m) of the paved cross (world/layout.ts buildPark), and the paving's radius round a park's fountain. */
 export const CROSS = 2.5;
 export const RING = 9.4;
@@ -53,9 +53,13 @@ export interface ParkArea {
   pit: { x: number; z: number } | null;
   /** A cemetery's headstones: it has no paved cross, and the grass before each is worn. */
   graves?: Array<{ x: number; z: number }>;
-  /** Its corner in the map, in texels. */
+}
+
+/** An area the map draws: its corner in the map and the whole map's size, in texels. */
+export interface MapArea extends ParkArea {
   u: number;
   v: number;
+  map: { readonly w: number; readonly h: number };
 }
 
 const clamp = (v: number): number => Math.max(0, Math.min(1, v));
@@ -115,7 +119,6 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
   const known = plans.get(layout);
   if (known) return known;
   const out: ParkArea[] = [];
-  let [u, v] = [0, 0];
   const letters = hillSignLetters(layout.rises).map((l) => l.box);
   for (const block of layout.blocks) {
     const square = block.zone === 'Civic Plaza';
@@ -127,11 +130,7 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
     const trees = growing('tree', 0.32);
     const bushes = growing('bush', 0.85);
     const lawns = layout.ground.filter((g) => g.kind === 'grass' && g.frame === block.frame && g.rect.minX >= box.minX && g.rect.maxX <= box.maxX && g.rect.minZ >= box.minZ && g.rect.maxZ <= box.maxZ).map((g) => g.rect);
-    const area: ParkArea = { zone: block.zone, square, frame: block.frame, box, cx, cz, trees, bushes, paths: [], beds: [], lawns, pit: null, u, v };
-    const [w, h] = [Math.ceil((box.maxX - box.minX + 2) / PARK_STEP), Math.ceil((box.maxZ - box.minZ + 2) / PARK_STEP)];
-    // Side by side while they fit, the small ones over each other.
-    if (w > 400) u += w + 2;
-    else v += h + 2;
+    const area: ParkArea = { zone: block.zone, square, frame: block.frame, box, cx, cz, trees, bushes, paths: [], beds: [], lawns, pit: null };
     const salt = Math.round(cx * 7 + cz);
     if (square) {
       // Planted along each lawn's long sides, in runs with gaps to walk through.
@@ -191,27 +190,51 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
 }
 
 
-const grounds = new WeakMap<CityLayout, ParkArea[]>();
+const grounds = new WeakMap<CityLayout, MapArea[]>();
 
 /** The areas whose ground the map draws: the parks, and Eternal Palms Cemetery, which takes nothing else of theirs. */
-export function groundPlan(layout: CityLayout): ParkArea[] {
+export function groundPlan(layout: CityLayout): MapArea[] {
   const known = grounds.get(layout);
   if (known) return known;
   const parks = parkPlan(layout);
   const { frame, rect: box, anchors } = attractionOf(layout, 'cemetery');
   const inside = (r: Rect) => r.minX >= box.minX && r.maxX <= box.maxX && r.minZ >= box.minZ && r.maxZ <= box.maxZ;
   const [cx, cz] = [(box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2];
+  // On a block that bends a lawn lies between the wall and the pavement: it is the cemetery's too, and has its paths where the wall is open.
+  const mid = toWorld(frame, cx, cz);
+  const lawn = wedgesOf(layout).find((w) => inRing(w.ring, mid.x, mid.z));
+  const round = lawn ? Array.from({ length: lawn.ring.length / 2 }, (_, i) => toPlan(frame, { x: lawn.ring[2 * i]!, z: lawn.ring[2 * i + 1]! })) : [];
+  const [xs, zs] = [round.map((p) => p.x), round.map((p) => p.z)];
+  const all: Rect = { minX: Math.min(box.minX, ...xs), minZ: Math.min(box.minZ, ...zs), maxX: Math.max(box.maxX, ...xs), maxZ: Math.max(box.maxZ, ...zs) };
+  const wall = cemeteryWall(layout);
+  const open = (x: number, z: number) => !wall.some(({ rect: r }) => x > r.minX - 0.5 && x < r.maxX + 0.5 && z > r.minZ - 0.5 && z < r.maxZ + 0.5);
   // Gravel down the middle of every paved strip of the layout, and from the nearest of them to each vault's door.
   const strips = layout.ground.filter((g) => g.kind === 'plaza' && g.frame === frame && inside(g.rect)).map((g) => g.rect);
-  const paths: P2[][] = strips.map((r) => (r.maxX - r.minX > r.maxZ - r.minZ ? [[r.minX - 2, (r.minZ + r.maxZ) / 2], [r.maxX + 2, (r.minZ + r.maxZ) / 2]] : [[(r.minX + r.maxX) / 2, r.minZ - 2], [(r.minX + r.maxX) / 2, r.maxZ + 2]]));
+  const paths: P2[][] = strips.map((r) => {
+    const [x, z] = [(r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2];
+    /** Where one ends that runs to `edge`: 2 m on, or from an open side of the lot at the pavement. */
+    const end = (way: number, edge: number, lot: number, far: number, free: boolean) => (free && Math.abs(edge - lot) < 0.5 ? far : edge) + 2 * way;
+    if (r.maxX - r.minX > r.maxZ - r.minZ) return [[end(-1, r.minX, box.minX, all.minX, open(box.minX, z)), z], [end(1, r.maxX, box.maxX, all.maxX, open(box.maxX, z)), z]];
+    return [[x, end(-1, r.minZ, box.minZ, all.minZ, open(x, box.minZ))], [x, end(1, r.maxZ, box.maxZ, all.maxZ, open(x, box.maxZ))]];
+  });
   for (const m of anchors.mausoleums) {
     const [x, z] = [(m.rect.minX + m.rect.maxX) / 2, m.rect.minZ];
     const to = Math.max(...strips.filter((r) => r.maxX - r.minX > 50 && r.maxZ < z).map((r) => r.maxZ));
     paths.push([[x, z], [x, to - 1]]);
   }
   const at = (kind: string, r: number) => layout.props.filter((p) => p.kind === kind && inPlanRect(frame, box, p.x, p.z)).map((p) => ({ ...toPlan(frame, p), r }));
-  const area: ParkArea = { zone: 'Eternal Palms Cemetery', square: false, frame, box, cx, cz, trees: [...at('cypress', 0.25), ...at('palm', 0.25)], bushes: [], paths, beds: [], lawns: [], pit: null, graves: at('headstone', 0), u: 0, v: Math.ceil((parks[0]!.box.maxZ - parks[0]!.box.minZ + 2) / PARK_STEP) + 2 };
-  const out = [...parks, area];
+  const area: ParkArea = { zone: 'Eternal Palms Cemetery', square: false, frame, box: all, cx, cz, trees: [...at('cypress', 0.25), ...at('palm', 0.25)], bushes: [], paths, beds: [], lawns: [], pit: null, graves: at('headstone', 0) };
+  // Side by side: the first in a column of its own, the others over each other beside it, the cemetery where the map stays lowest.
+  const spots = [...parks, area].map((a) => ({ a, w: Math.ceil((a.box.maxX - a.box.minX + 2 * PARK_MARGIN) / PARK_STEP), h: Math.ceil((a.box.maxZ - a.box.minZ + 2 * PARK_MARGIN) / PARK_STEP), u: 0, v: 0 }));
+  const [big, last] = [spots[0]!, spots[spots.length - 1]!];
+  let v = 0;
+  for (const s of spots.slice(1)) {
+    if (s === last && big.h < v) s.v = big.h + 2;
+    else [s.u, s.v] = [big.w + 2, v];
+    v += s.h + 2;
+  }
+  const map = { w: Math.max(...spots.map((s) => s.u + s.w)), h: Math.max(...spots.map((s) => s.v + s.h)) };
+  const out = spots.map((s) => ({ ...s.a, u: s.u, v: s.v, map }));
   grounds.set(layout, out);
   return out;
 }
@@ -225,8 +248,10 @@ const REACH = 3;
 export function parkMapData(layout: CityLayout): Uint8Array {
   const known = maps.get(layout);
   if (known) return known;
-  const data = new Uint8Array(PARK_MAP * PARK_MAP_H * 4);
-  for (const a of groundPlan(layout)) {
+  const plan = groundPlan(layout);
+  const { map } = plan[0]!;
+  const data = new Uint8Array(map.w * map.h * 4);
+  for (const a of plan) {
     const [x0, z0] = [a.box.minX - PARK_MARGIN, a.box.minZ - PARK_MARGIN];
     const [w, h] = [Math.ceil((a.box.maxX - x0 + PARK_MARGIN) / PARK_STEP), Math.ceil((a.box.maxZ - z0 + PARK_MARGIN) / PARK_STEP)];
     /** Over the texels within `r` m of the box (ax, az, bx, bz): `f` gives a channel's value there, kept if it is more. */
@@ -235,7 +260,7 @@ export function parkMapData(layout: CityLayout): Uint8Array {
       const [j0, j1] = [Math.max(0, Math.floor((Math.min(az, bz) - r - z0) / PARK_STEP)), Math.min(h - 1, Math.ceil((Math.max(az, bz) + r - z0) / PARK_STEP))];
       for (let j = j0; j <= j1; j++) {
         for (let i = i0; i <= i1; i++) {
-          const k = ((a.v + j) * PARK_MAP + a.u + i) * 4;
+          const k = ((a.v + j) * map.w + a.u + i) * 4;
           const v = 255 * clamp(f(x0 + (i + 0.5) * PARK_STEP, z0 + (j + 0.5) * PARK_STEP, k));
           if (v > data[k + ch]!) data[k + ch] = v;
         }
@@ -291,7 +316,7 @@ export function parkAt(layout: CityLayout, wx: number, wz: number): Uint8Array |
   const a = groundPlan(layout).find((q) => inPlanRect(q.frame, q.box, wx, wz));
   if (!a) return null;
   const [x, z] = [localX(a.frame, wx, wz), localZ(a.frame, wx, wz)];
-  const k = ((a.v + Math.floor((z - a.box.minZ + PARK_MARGIN) / PARK_STEP)) * PARK_MAP + a.u + Math.floor((x - a.box.minX + PARK_MARGIN) / PARK_STEP)) * 4;
+  const k = ((a.v + Math.floor((z - a.box.minZ + PARK_MARGIN) / PARK_STEP)) * a.map.w + a.u + Math.floor((x - a.box.minX + PARK_MARGIN) / PARK_STEP)) * 4;
   return parkMapData(layout).subarray(k, k + 4);
 }
 

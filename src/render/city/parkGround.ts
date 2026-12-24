@@ -8,11 +8,11 @@ import { assets } from '../assets';
 import type { GroundPatch } from '../../world/layout';
 import { landScan } from '../country/land';
 import type { CityView } from './index';
-import { PARK_MAP, PARK_MAP_H, PARK_MARGIN, PARK_STEP, parkMapData, type ParkArea } from './parkMap';
+import { groundPlan, PARK_MARGIN, PARK_STEP, parkMapData, type MapArea } from './parkMap';
 import type { Flats } from './flats';
 
 /** The park a patch of ground belongs to, or null. */
-export const parkOf = (plan: readonly ParkArea[], { frame, rect: r }: Pick<GroundPatch, 'frame' | 'rect'>): ParkArea | null => plan.find((a) => a.frame === frame && r.minX >= a.box.minX - 0.01 && r.maxX <= a.box.maxX + 0.01 && r.minZ >= a.box.minZ - 0.01 && r.maxZ <= a.box.maxZ + 0.01) ?? null;
+export const parkOf = (plan: readonly MapArea[], { frame, rect: r }: Pick<GroundPatch, 'frame' | 'rect'>): MapArea | null => plan.find((a) => a.frame === frame && r.minX >= a.box.minX - 0.01 && r.maxX <= a.box.maxX + 0.01 && r.minZ >= a.box.minZ - 0.01 && r.maxZ <= a.box.maxZ + 0.01) ?? null;
 
 const PARS = /* glsl */ `
 uniform sampler2D uParkMap;
@@ -135,10 +135,10 @@ function parkPatch(mat: THREE.MeshStandardMaterial, view: CityView, map: THREE.T
 export const PARK_GROUND = [['aGround', 4], ['aPark', 4], ['aSquare', 1], ['aLawn', 4], ['aLawnPaths', 4]] as const;
 
 /** What a point (x, z) of a park's plan carries after aGround. */
-export function parkValues(a: ParkArea, x: number, z: number, lawn: boolean): number[] {
+export function parkValues(a: MapArea, x: number, z: number, lawn: boolean): number[] {
   const { box, frame } = a;
   return [
-    (a.u + (x - box.minX + PARK_MARGIN) / PARK_STEP) / PARK_MAP, (a.v + (z - box.minZ + PARK_MARGIN) / PARK_STEP) / PARK_MAP_H, x - a.cx, z - a.cz,
+    (a.u + (x - box.minX + PARK_MARGIN) / PARK_STEP) / a.map.w, (a.v + (z - box.minZ + PARK_MARGIN) / PARK_STEP) / a.map.h, x - a.cx, z - a.cz,
     a.square ? 1 : 0,
     ...(lawn ? [x - box.minX, box.maxX - x, z - box.minZ, box.maxZ - z] : [0, 0, 0, 0]),
     0, frame.cos, -frame.sin, 0,
@@ -147,7 +147,8 @@ export function parkValues(a: ParkArea, x: number, z: number, lawn: boolean): nu
 
 /** The parks' patches (ground.ts lays them) in one mesh. */
 export function addParkGround(view: CityView, ground: Flats): void {
-  const map = new THREE.DataTexture(parkMapData(view.world.layout), PARK_MAP, PARK_MAP_H, THREE.RGBAFormat, THREE.UnsignedByteType);
+  const { w, h } = groundPlan(view.world.layout)[0]!.map;
+  const map = new THREE.DataTexture(parkMapData(view.world.layout), w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.generateMipmaps = true;

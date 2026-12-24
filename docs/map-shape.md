@@ -25,6 +25,10 @@ This page is the contract for changing that. It replaces "The road network stays
 - `src/render/city/{parks,parkGround,flowerBeds,lanterns}.ts` are the streets builder's.
 - `Street.trimA`, `trimB`: metres along `pts` from each end to where the junction stops, the one number for lane ends, crossings, signals, stop lines and paint. Against each neighbouring arm at angle t with half width h2 (its own h1): (h2 + h1 cos t) / sin t, the larger of the two sides; an arm nearly straight across counts for nothing. The zebra lies from trim to trim + `CROSSWALK_W`, lanes start and end after it.
 
+- The docks' yards (`containerYards`, `dockYards`) and the cemetery's wall (`WallPiece.rect`, in the `Attraction`'s frame) are in their plans, with the frame beside them; the fence's lengths, the masts and what lies about are points in the world. A yard has a fence on the sides where seven metres on one stands in the street (`streetSides`): one laid within its block has none.
+- What a bent block leaves between the cemetery's wall and the pavement is laid as the ground inside it, and its paths run on over it where the wall is open.
+- `tests/unit/bent_yards.test.ts` says what must hold of both on any plan.
+
 ## What the plan gives, and what comes of it
 
 `generateCity(seed, plan)` and `new StaticWorld(seed, plan)` take a `StreetPlan` (`src/world/streets.ts`); without one they stand on `GRID_PLAN`, or on what `setStreetPlan` was given last.

@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { CROSSWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
-import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, type Frame } from '../../world/frame';
+import { inPlanRect, localX, localZ, rectCentre, toWorld, worldBounds, worldX, worldZ, type Frame } from '../../world/frame';
 import { mkRect, rectsOverlap, waterAt, type Block, type CityLayout, type GroundKind, type GroundPatch, type Rect } from '../../world/layout';
 import { crossing, offsetLine } from '../../world/outline';
 import type { RoadNetwork } from '../../world/roads';
@@ -191,7 +191,6 @@ export function buildGround(view: CityView): void {
       lay(f, gp.frame, r, y + 0.004, (x, z) => (area ? [...NO_EDGE, ...parkValues(area, x, z, false)] : tex === 'asphalt' ? [...insideOf(r, x, z), ...seed] : NO_EDGE));
     }
   }
-  if (park.vertexCount) addParkGround(view, park);
   if (dock.vertexCount) {
     const paved = dockYardMaterial(surfaces.patch(view.wet.patch(surfaces.material('lot', 'asphalt')), 'lot'), dockLight(layout));
     paved.polygonOffset = true;
@@ -212,9 +211,13 @@ export function buildGround(view: CityView): void {
   }
   for (const w of wedgesOf(layout)) {
     const tex = GROUND_TEX[w.kind];
-    layWedge(patch(tex), w, tex === 'grass' ? [...NO_EDGE, 0, 0, 0, 0, 0, 1, 0, 0] : tex === 'asphalt' ? [...NO_EDGE, 0, 0] : NO_EDGE, y);
+    // The cemetery's lawn outside its wall is laid as the one inside.
+    const area = plan.find((a) => a.graves && a.frame === w.block.frame);
+    const values = tex === 'grass' ? [...NO_EDGE, 0, 0, 0, 0, 0, 1, 0, 0] : tex === 'asphalt' ? [...NO_EDGE, 0, 0] : NO_EDGE;
+    layWedge(area ? park : patch(tex), w, (x, z) => (area ? [...NO_EDGE, ...parkValues(area, localX(area.frame, x, z), localZ(area.frame, x, z), false)] : values), y);
     for (const d of w.drives) layDrive(patch('asphalt'), d, w.block.outline, y + 0.008);
   }
+  if (park.vertexCount) addParkGround(view, park);
   for (const v of vergesOf(layout)) {
     // Frayed on the footpath's side only.
     layBand(patch('grass'), v, y + 0.004, (along, d) => [d - v.near + 1, v.far - LAWN_OVERHANG - d, along + 1, v.to - v.from - along + 1, -1, -1, -1, -1, 0, 1, 0, 0]);
@@ -384,8 +387,8 @@ function layDrive(f: Flats, d: PlanDrive, outline: Float64Array, y: number): voi
   f.face(Array.from({ length: 32 }, (_, k) => ({ x: p[n - 2]! + Math.cos((k * Math.PI) / 16) * d.circle, z: p[n - 1]! + Math.sin((k * Math.PI) / 16) * d.circle, a })), y + 0.002);
 }
 
-/** Lays a wedge between a block's sidewalk and its lot, each corner with the values `a`. */
-export function layWedge(f: Flats, { block, kind, ring, laid, rows }: Wedge, a: readonly number[], y: number): void {
+/** Lays a wedge between a block's sidewalk and its lot, each corner with the values `a` has for its place. */
+export function layWedge(f: Flats, { block, kind, ring, laid, rows }: Wedge, a: (x: number, z: number) => readonly number[], y: number): void {
   const contour = Array.from({ length: ring.length / 2 }, (_, i) => new THREE.Vector2(ring[2 * i]!, ring[2 * i + 1]!));
   const { minX, minZ, maxX, maxZ } = block.lot;
   const hole = ([[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]] as const).map(([x, z]) => {
@@ -394,7 +397,7 @@ export function layWedge(f: Flats, { block, kind, ring, laid, rows }: Wedge, a: 
   });
   // Rows leave slits and corners all over the block: the ground runs on under their parcels, a little lower.
   const faces = THREE.ShapeUtils.triangulateShape(contour, rows ? [] : [hole]);
-  f.mesh([...contour, ...(rows ? [] : hole)].map((p) => ({ x: p.x, z: p.y, a })), faces, y + (rows ? -UNDER : 0.004));
+  f.mesh([...contour, ...(rows ? [] : hole)].map((p) => ({ x: p.x, z: p.y, a: a(p.x, p.y) })), faces, y + (rows ? -UNDER : 0.004));
   if (GROUND_TEX[kind] !== 'grass') return;
   const edge = new Curve(ring, true);
   const st = edge.stations(0, edge.length).flatMap((s, i, all) => {
@@ -403,7 +406,10 @@ export function layWedge(f: Flats, { block, kind, ring, laid, rows }: Wedge, a: 
   });
   for (let k = 0; k + 1 < st.length; k++) {
     // Where the lot comes near the sidewalk its own ground lies there.
-    const at = (s: number, d: number): FlatVertex => ({ ...edge.at(s, d), a: [d, ...a.slice(1)] });
+    const at = (s: number, d: number): FlatVertex => {
+      const p = edge.at(s, d);
+      return { ...p, a: [d, ...a(p.x, p.z).slice(1)] };
+    };
     const free = [st[k]!, (st[k]! + st[k + 1]!) / 2, st[k + 1]! - 1e-6].every((s) => {
       const p = edge.at(s, WEDGE_LIP);
       return !laid.some((r) => inPlanRect(r.frame, r, p.x, p.z));
