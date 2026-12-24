@@ -6,6 +6,7 @@ import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { hashInts } from '../world/layout';
 import type { WalkEdge } from '../world/sidewalks';
 import { makeBrain, type PedBrain } from './brains';
+import { MOST, pull, wantedRound, type Wanted } from './pavements';
 import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
 import { gangAt, setGang } from './gangs';
@@ -141,6 +142,18 @@ function justOut(c: Character): boolean {
 
 /** As a clock starts, people over the count go from this far (m) out, out of view. */
 const CLOCK_NEAR = 30;
+/**
+ * With the pavements' plan (pavements.ts): those over a stretch's number go out of sight from this far (m) off, at most
+ * LET_GO at a time; new ones come from out of sight no nearer than COME_NEAR m, and are left be for BOUND s on their way.
+ */
+const LET_GO_FAR = 26;
+const LET_GO = 3;
+const COME_NEAR = 18;
+const BOUND = 45;
+/** This share of those who come are out with somebody, and this share of these with two; they walk so far apart (m). */
+const IN_COMPANY = 0.3;
+const IN_THREES = 0.25;
+const ABREAST = 0.78;
 /** populate(): nobody starts nearer the arriving player than this (m), and those further than ARRIVE_FAR m from him are let go first. */
 const ARRIVE_NEAR = 9;
 const ARRIVE_FAR = 110;
@@ -155,6 +168,8 @@ export class PedSystem {
   private timer = 0;
   private screamCooldown = 0;
   density = 1;
+  /** Those on their way to where they are wanted, where that is, and until when they are left be. */
+  private readonly bound = new Map<Character, { until: number; x: number; z: number }>();
   /** Turns through a group's players for its spawns (multiplayer). */
   private turn = 0;
   /** The benches, the people standing together and the shop windows. */
@@ -214,11 +229,30 @@ export class PedSystem {
         if (Math.hypot(c.pos.x - pp.x, c.pos.z - pp.z) > ARRIVE_FAR) sim.removeCharacter(c);
         else count++;
       }
+      const plan = this.planned(me) ? this.plan(me) : null;
+      const target = plan ? Math.round(plan.reduce((n, w) => n + w.want, 0)) : this.targetCount;
+      const fill = (among: Wanted[]) => {
+        this.tally(among);
+        for (let tries = target * 3; count < target && tries > 0; tries--) {
+          const w = this.pickWanted(among, (o) => (o.d < ARRIVE_NEAR ? 0 : Math.max(0, o.want - o.have)));
+          if (!w) return;
+          count += this.comeTo(w, sim.rng.chance(0.5), ARRIVE_NEAR, true);
+        }
+      };
+      // What he sees first.
+      if (plan) fill(plan.filter((w) => w.seen));
       // Some of them sat on the benches round him (a fifth of the crowd at most).
-      for (let k = Math.round(this.targetCount / 5); k > 0 && count < this.targetCount && this.life.spawnSeated(ARRIVE_NEAR, true); k--) count++;
+      for (let k = Math.round(target / 5); k > 0 && count < target && this.life.spawnSeated(ARRIVE_NEAR, true); k--) count++;
       // An eighth at most stood against the walls and at the bus stops.
-      for (let k = Math.round(this.targetCount / 8); k > 0 && count < this.targetCount && this.life.spawnPosted(ARRIVE_NEAR, true); k--) count++;
-      for (let tries = this.targetCount * 3; count < this.targetCount && tries > 0; tries--) if (this.trySpawn(me)) count++;
+      for (let k = Math.round(target / 8); k > 0 && count < target && this.life.spawnPosted(ARRIVE_NEAR, true); k--) count++;
+      if (plan) {
+        for (const w of plan) w.have = 0;
+        fill(plan);
+        // The next ones are on their way already.
+        this.fillPlan(me, count);
+        return;
+      }
+      for (let tries = target * 3; count < target && tries > 0; tries--) if (this.trySpawn(me)) count++;
     } finally {
       this.arriving = false;
     }
@@ -276,12 +310,153 @@ export class PedSystem {
     }
     this.onTheClock = clock;
     this.life.sweep();
+    if (this.planned(me)) {
+      this.fillPlan(me, count);
+      return;
+    }
     let spawned = 0;
     while (count < this.targetCount && spawned < 4) {
       if (!this.trySpawn(me)) break;
       spawned++;
       count++;
     }
+  }
+
+  /** Whether the crowd round `me` follows the pavements' plan (pavements.ts): alone in the city, and not on a clock. */
+  private planned(me: PlayerSlot): boolean {
+    const sim = this.sim;
+    if (!sim.streetCrime.pavements || sim.multiplayer || sim.players.length > 1 || sim.traffic.onTheClock) return false;
+    const p = me.pos();
+    return p.x > sim.world.layout.bounds.landMinX;
+  }
+
+  /** The stretches round `me` (ahead of him as he drives) and how many each should have. */
+  private plan(me: PlayerSlot): Wanted[] {
+    const sim = this.sim;
+    const p = me.pos();
+    const dir = { x: 0, z: 0 };
+    const lead = this.lead(me, dir);
+    return wantedRound(sim.world, p.x + dir.x * lead, p.z + dir.z * lead, sim.clock.hours, sim.weather.state.rain, this.density, (x, z) => sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z));
+  }
+
+  /** Counts who is on which stretch of `plan`; returns each one's. */
+  private tally(plan: Wanted[]): Map<Character, Wanted> {
+    const on = new Map<Character, Wanted>();
+    for (const c of this.sim.characters) {
+      if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped') continue;
+      let best: Wanted | null = null;
+      let bd = 13;
+      for (const w of plan) {
+        const d = Math.abs(w.cell.x - c.pos.x) + Math.abs(w.cell.z - c.pos.z);
+        if (d < bd) {
+          bd = d;
+          best = w;
+        }
+      }
+      if (!best) continue;
+      best.have++;
+      on.set(c, best);
+    }
+    return on;
+  }
+
+  /** The crowd towards its plan: out of his sight, those over a stretch's number go and others set out for where they are wanted. */
+  private fillPlan(me: PlayerSlot, count: number): void {
+    const sim = this.sim;
+    const plan = this.plan(me);
+    const on = this.tally(plan);
+    // (While there are too few before him, more are on their way than belong here.)
+    const lacking = plan.reduce((n, w) => n + (w.seen ? Math.max(0, w.want - w.have) : 0), 0);
+    const target = Math.min(MOST, Math.round(plan.reduce((n, w) => n + w.want, 0) + lacking * 2));
+    const p = me.pos();
+    for (const [c, k] of this.bound) if (c.removed || sim.time > k.until || Math.hypot(c.pos.x - k.x, c.pos.z - k.z) < 12) this.bound.delete(c);
+    let gone = 0;
+    for (const [c, w] of on) {
+      if (gone >= LET_GO) break;
+      if (w.have <= w.want + 0.7 || !justOut(c) || c.brain!.mode !== 'wander' || this.bound.has(c)) continue;
+      if (Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < LET_GO_FAR || sim.isVisible(c.pos.x, c.pos.y, c.pos.z)) continue;
+      sim.removeCharacter(c);
+      w.have--;
+      count--;
+      gone++;
+    }
+    if (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'work')) count++;
+    if (count >= target) return;
+    // The stretches in his view that are short of people, and how well each one out of it lies to walk there from.
+    const short = plan.filter((w) => w.seen && w.want - w.have > 0.2);
+    const score = new Map<Wanted, number>();
+    const to = new Map<Wanted, Wanted>();
+    for (const w of plan) {
+      if (w.seen || w.d < COME_NEAR) continue;
+      let sum = Math.max(0, w.want - w.have) * 0.02;
+      let best = 0;
+      for (const s of short) {
+        const draws = (s.want - s.have) / (12 + Math.hypot(s.cell.x - w.cell.x, s.cell.z - w.cell.z)) ** 1.5;
+        sum += draws;
+        if (draws > best) {
+          best = draws;
+          to.set(w, s);
+        }
+      }
+      // (Not all out of the one side street.)
+      score.set(w, sum / (1 + w.have));
+    }
+    for (let tries = 0; tries < 6 && count < target; tries++) {
+      const w = this.pickWanted(plan, (o) => score.get(o) ?? 0);
+      if (!w) return;
+      const goal = to.get(w);
+      const nodes = sim.world.walk.nodes;
+      const [a, b] = [nodes[w.cell.a]!, nodes[w.cell.b]!];
+      const forth = goal ? Math.hypot(b.x - goal.cell.x, b.z - goal.cell.z) < Math.hypot(a.x - goal.cell.x, a.z - goal.cell.z) : sim.rng.chance(0.5);
+      count += this.comeTo(w, forth, COME_NEAR, false, goal);
+    }
+  }
+
+  private pickWanted(plan: readonly Wanted[], weight: (w: Wanted) => number): Wanted | null {
+    let total = 0;
+    for (const w of plan) total += weight(w);
+    if (total <= 0) return null;
+    let u = this.sim.rng.next() * total;
+    for (const w of plan) if ((u -= weight(w)) < 0) return w;
+    return null;
+  }
+
+  /** Somebody, or two or three together, on the stretch `w`, walking from its a to its b (`forth`) or back; how many came. */
+  private comeTo(w: Wanted, forth: boolean, near: number, inView: boolean, goal: Wanted = w): number {
+    const sim = this.sim;
+    const rng = sim.rng;
+    const nodes = sim.world.walk.nodes;
+    const [a, b] = forth ? [w.cell.a, w.cell.b] : [w.cell.b, w.cell.a];
+    const l = Math.hypot(nodes[b]!.x - nodes[a]!.x, nodes[b]!.z - nodes[a]!.z) || 1;
+    const ux = (nodes[b]!.x - nodes[a]!.x) / l;
+    const uz = (nodes[b]!.z - nodes[a]!.z) / l;
+    const s = rng.range(-0.5, 0.5) * w.cell.length;
+    const x = w.cell.x + ux * s;
+    const z = w.cell.z + uz * s;
+    if (sim.distToPlayer(x, z) < near || (!inView && sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z))) return 0;
+    if (sim.world.waterDepth(x, z) > -0.2 || !sim.world.isFree(x, z, 0.4) || !sim.traffic.isClear(x, z, 2.5)) return 0;
+    const first = this.makeWalker(x, z, a, b);
+    const party = [first];
+    w.have++;
+    if (first.role === 'civilian' && rng.chance(IN_COMPANY)) {
+      const n = rng.chance(IN_THREES) ? 2 : 1;
+      const lead = first.brain!;
+      for (let k = 0; k < n; k++) {
+        const side = k === 0 ? 1 : -1;
+        const mx = x + uz * side * ABREAST;
+        const mz = z - ux * side * ABREAST;
+        if (!sim.world.isFree(mx, mz, 0.4) || sim.world.isOnRoad(mx, mz)) continue;
+        const c = this.makeWalker(mx, mz, a, b, true);
+        c.brain!.mate = first.id;
+        c.brain!.mateSide = side;
+        c.brain!.speedMul = lead.speedMul;
+        party.push(c);
+        w.have++;
+      }
+      if (party.length > 1) lead.speedMul = Math.min(lead.speedMul, 0.95);
+    }
+    if (!inView && goal !== w) for (const c of party) this.bound.set(c, { until: sim.time + BOUND, x: goal.cell.x, z: goal.cell.z });
+    return party.length;
   }
 
   /**
@@ -347,34 +522,40 @@ export class PedSystem {
       if (others && (sim.distToPlayer(pt.x, pt.z) < Math.min(d, 22) || (sim.distToPlayer(pt.x, pt.z) < 55 && sim.isVisible(pt.x, 1, pt.z)))) continue;
       if (sim.world.waterDepth(pt.x, pt.z) > -0.2) continue;
       if (!sim.traffic.isClear(pt.x, pt.z, 2.5)) continue;
-      const zone = sim.world.zoneName(pt.x, pt.z);
-      // With the gangs (sim.streetCrime.gangs) each turf has its own gang (GANG_TURFS); without, the Tiburones all over.
-      const turfGang = sim.streetCrime.gangs ? gangAt(sim.world.layout, pt.x, pt.z) : null;
-      const gangTurf = sim.streetCrime.gangs ? turfGang !== null : zone === 'Port Azura Docks' || zone === 'Westside' || zone === 'Southgate';
-      const role = gangTurf && sim.rng.chance(0.14) ? 'gang' : 'civilian';
-      const c = sim.spawnCharacter(role, pt.x, pt.z);
-      if (role === 'gang' && turfGang) setGang(c, turfGang);
-      c.owner = 'ped';
-      const b = makeBrain('wander');
-      b.fromNode = pt.a;
-      b.toNode = pt.b;
-      b.lateral = sim.rng.range(-0.4, 0.6);
-      b.speedMul = sim.rng.range(0.85, 1.15);
-      b.brave = role === 'gang' ? true : sim.rng.chance(0.12);
-      b.accuracy = role === 'gang' ? 0.35 : 0.2;
-      c.brain = b;
-      c.cash = role === 'gang' ? sim.rng.int(20, 120) : sim.rng.int(4, 60);
-      if (role === 'gang' && sim.rng.chance(0.6)) {
-        c.inventory.infinite = true;
-        c.inventory.give('pistol', 999);
-        c.inventory.current = 'fists';
-      }
-      const na = sim.world.walk.nodes[pt.a]!;
-      const nb = sim.world.walk.nodes[pt.b]!;
-      c.heading = Math.atan2(nb.x - na.x, nb.z - na.z);
-      return c;
+      return this.makeWalker(pt.x, pt.z, pt.a, pt.b);
     }
     return null;
+  }
+
+  /** Somebody new on the walk from node `from` to node `to`, at (x, z): one of the gang's, in its streets, now and then (never `civilian`). */
+  private makeWalker(x: number, z: number, from: number, to: number, civilian = false): Character {
+    const sim = this.sim;
+    const zone = sim.world.zoneName(x, z);
+    // With the gangs (sim.streetCrime.gangs) each turf has its own gang (GANG_TURFS); without, the Tiburones all over.
+    const turfGang = sim.streetCrime.gangs ? gangAt(sim.world.layout, x, z) : null;
+    const gangTurf = sim.streetCrime.gangs ? turfGang !== null : zone === 'Port Azura Docks' || zone === 'Westside' || zone === 'Southgate';
+    const role = !civilian && gangTurf && sim.rng.chance(0.14) ? 'gang' : 'civilian';
+    const c = sim.spawnCharacter(role, x, z);
+    if (role === 'gang' && turfGang) setGang(c, turfGang);
+    c.owner = 'ped';
+    const b = makeBrain('wander');
+    b.fromNode = from;
+    b.toNode = to;
+    b.lateral = sim.rng.range(-0.4, 0.6);
+    b.speedMul = sim.rng.range(0.85, 1.15);
+    b.brave = role === 'gang' ? true : sim.rng.chance(0.12);
+    b.accuracy = role === 'gang' ? 0.35 : 0.2;
+    c.brain = b;
+    c.cash = role === 'gang' ? sim.rng.int(20, 120) : sim.rng.int(4, 60);
+    if (role === 'gang' && sim.rng.chance(0.6)) {
+      c.inventory.infinite = true;
+      c.inventory.give('pistol', 999);
+      c.inventory.current = 'fists';
+    }
+    const na = sim.world.walk.nodes[from]!;
+    const nb = sim.world.walk.nodes[to]!;
+    c.heading = Math.atan2(nb.x - na.x, nb.z - na.z);
+    return c;
   }
 
   // ---------------------------------------------------------------------------
@@ -803,6 +984,7 @@ export class PedSystem {
       b.toNode = walk.nearestNode(c.pos.x, c.pos.z);
       b.fromNode = b.toNode;
     }
+    if (b.mate !== 0 && this.along(c, b, dt)) return;
     const t = this.nodeTarget(b);
     const crowd = sim.crowd.on;
     if (crowd && b.toNode !== b.fromNode && sim.crowd.bars(c, t.x, t.z)) {
@@ -820,7 +1002,7 @@ export class PedSystem {
       const options = node.edges.filter((e) => e.to !== b.fromNode);
       const pool = options.length > 0 ? options : node.edges;
       if (pool.length === 0) return;
-      const e = sim.rng.pick(pool);
+      const e = this.onward(c, b.toNode, pool);
       b.fromNode = b.toNode;
       b.toNode = e.to;
       const clock = sim.traffic.onTheClock;
@@ -839,6 +1021,61 @@ export class PedSystem {
         } else if (!clock) this.life.choose(c, b);
       }
     }
+  }
+
+  /** Which way he goes on from `node`: any, or, with the pavements' plan, sooner where there are more people. */
+  private onward(c: Character, node: number, pool: readonly WalkEdge[]): WalkEdge {
+    const sim = this.sim;
+    if (!sim.streetCrime.pavements || sim.multiplayer || sim.traffic.onTheClock || pool.length < 2) return sim.rng.pick(pool);
+    const goal = this.bound.get(c);
+    if (goal) {
+      const left = (e: WalkEdge) => Math.hypot(sim.world.walk.nodes[e.to]!.x - goal.x, sim.world.walk.nodes[e.to]!.z - goal.z);
+      return pool.reduce((m, e) => (left(e) < left(m) ? e : m));
+    }
+    const hour = sim.clock.hours;
+    const rain = sim.weather.state.rain;
+    const weight = pool.map((e) => 0.012 + (e.crosswalk ? 0.03 : pull(sim.world, node, e.to, hour, rain)));
+    let u = sim.rng.next() * weight.reduce((x, y) => x + y, 0);
+    for (let i = 0; i < pool.length; i++) if ((u -= weight[i]!) < 0) return pool[i]!;
+    return pool[pool.length - 1]!;
+  }
+
+  /**
+   * Out with somebody: beside that one, at that one's pace and way, looking over now and then; over the road with them
+   * too. False once they have parted (the other gone, or busy with something else): he goes on alone.
+   */
+  private along(c: Character, b: PedBrain, dt: number): boolean {
+    const l = this.sim.characters.find((o) => o.id === b.mate);
+    const m = l?.brain;
+    const d = l ? Math.hypot(l.pos.x - c.pos.x, l.pos.z - c.pos.z) : Infinity;
+    if (!l || !m || l.removed || !l.alive || l.state !== 'normal' || (m.mode !== 'wander' && m.mode !== 'cross' && m.mode !== 'idle') || d > 9) {
+      b.mate = 0;
+      return false;
+    }
+    b.fromNode = m.fromNode;
+    b.toNode = m.toNode;
+    b.lateral = m.lateral;
+    const talks = Math.floor(this.sim.time / 3 + c.id * 0.37) % 3 !== 0;
+    c.regard = talks ? l : null;
+    if (l.speed < 0.2 && l.moveSpeed < 0.2) {
+      c.moveSpeed = 0;
+      c.heading = moveAngleTowards(c.heading, Math.atan2(l.pos.x - c.pos.x, l.pos.z - c.pos.z), 3 * dt);
+      return true;
+    }
+    const sx = Math.sin(l.heading);
+    const sz = Math.cos(l.heading);
+    // Beside (behind, where there is no room beside), a step on.
+    let side = b.mateSide * ABREAST;
+    let back = 0;
+    const world = this.sim.world;
+    if (!world.isFree(l.pos.x + sz * side, l.pos.z - sx * side, 0.36) || (world.isOnRoad(l.pos.x + sz * side, l.pos.z - sx * side) && !world.isOnRoad(l.pos.x, l.pos.z))) [side, back] = [0, 1];
+    const gx = l.pos.x + sz * side - sx * back - c.pos.x;
+    const gz = l.pos.z - sx * side - sz * back - c.pos.z;
+    const ahead = gx * sx + gz * sz;
+    const speed = clamp(l.moveSpeed + ahead * 1.2, 0.3, Math.max(l.moveSpeed + 1, 2.4));
+    this.steer(c, c.pos.x + gx + sx * 1.6, c.pos.z + gz + sz * 1.6, speed, dt);
+    this.unstick(c, b, dt);
+    return true;
   }
 
   private crossWait(c: Character, b: PedBrain, dt: number): void {

@@ -504,7 +504,9 @@ const SCENES = {
       const car = sim.spawnVehicle('sedan', x, z, l.lane.heading + 0.3);
       car.health = 0;
       car.destroyed = true;
-      car.wreckTime = 26;
+      car.wreckTime = 1;
+      // (He looks at it: a wreck out of his sight is cleared away.)
+      window.__look = Math.atan2(x - sim.player.pos.x, z - sim.player.pos.z);
       window.__at = { x, z };
       window.__side = { x: l.lane.dz, z: -l.lane.dx };
     });
@@ -513,10 +515,10 @@ const SCENES = {
         const { x, z } = window.__at;
         const s = window.__side;
         window.__react.cam = { x: x + s.x * 9 + s.z * 7, y: 4.5, z: z + s.z * 9 - s.x * 7, tx: x - s.x * 5, ty: 0.8, tz: z - s.z * 5 };
-        window.__react.step(60 * 7);
+        window.__react.step(60 * 7, () => ({ yaw: window.__look }));
         const n = {};
         for (const c of g.sim.characters) if (!c.removed && c.alive && c.act !== 'none' && Math.hypot(c.pos.x - x, c.pos.z - z) < 26) n[c.act] = (n[c.act] ?? 0) + 1;
-        return JSON.stringify(n);
+        return Object.entries(n).map(([a, k]) => `${a} ${k}`).join(', ');
       });
       t.note(`gather ${k}: ${m}`);
       await t.shot(`gather-${k}`);

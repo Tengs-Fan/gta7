@@ -87,7 +87,9 @@ export interface Moves {
   panic: Clip;
   stand: Clip[];
   look: Clip;
-  /** (Those but the calm ones are empty until addMoods.) */
+  /** A docker's: at something at his waist, looking a paper over, stretching, pulling at a door. None until addLate. */
+  work: Clip[];
+  /** (Those but the calm ones are empty until addLate.) */
   talk: Record<Temper, Clip[]>;
   /** GESTURES and HEARS of his or her sex. */
   gestures: Readonly<Record<Temper, readonly Gesture[]>>;
@@ -109,12 +111,14 @@ export interface MotionSet {
   hands: Record<string, number[]>;
 }
 
-/** The clips of anger and fear (moods.json), which come after the start. */
-export function addMoods(set: MotionSet, raw: Pick<RawMoves, 'clips'>): void {
+/** The clips of anger and fear, and of work (moods.json), which come after the start. */
+export function addLate(set: MotionSet, raw: Pick<RawMoves, 'clips'>): void {
   for (const sex of ['m', 'f'] as const) {
-    const c = (name: string) => decode(raw.clips[`${sex}_gestic_${name}`]!);
-    set[sex].talk.angry = [c('talk_angry_01'), c('talk_angry_02'), c('listen_angry_01')];
-    set[sex].talk.nervous = [c('talk_nervous_01'), c('listen_nervous_01')];
+    const c = (name: string) => decode(raw.clips[`${sex}_${name}`]!);
+    const M = set[sex];
+    M.talk.angry = [c('gestic_talk_angry_01'), c('gestic_talk_angry_02'), c('gestic_listen_angry_01')];
+    M.talk.nervous = [c('gestic_talk_nervous_01'), c('gestic_listen_nervous_01')];
+    M.work.push(c('work_mid'), c('documents_check'), c('idle_stretch_arms_01'), c('try_door_outwards'));
   }
 }
 
@@ -127,6 +131,7 @@ export function decodeMoves(raw: RawMoves): MotionSet {
       panic: sex === 'f' ? c('run_extremefemale') : c('run_neutral_01'),
       stand: [c('idle_neutral_01'), c('idle_neutral_02'), c('idle_waiting_01')],
       look: c('idle_look_around_01'),
+      work: [],
       talk: {
         calm: [c('gestic_talk_neutral_01'), c('gestic_talk_relaxed_01')],
         angry: [],

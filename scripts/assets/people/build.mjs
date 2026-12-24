@@ -102,6 +102,8 @@ const CLIPS = {
   sit_chair_idle_neutral_01: { fps: 10, max: 14 }, sit_chair_idle_relaxed_01: { fps: 10, max: 14 },
   sit_down_chair_01: { fps: 15, once: true }, sit_stand_up_chair_01: { fps: 15, once: true },
   crouch_idle: { fps: 10 }, crouch_out: { fps: 15, once: true },
+  // A docker at work: after the start too.
+  work_mid: { fps: 10, max: 11, late: true }, documents_check: { fps: 10, late: true }, idle_stretch_arms_01: { fps: 10, late: true }, try_door_outwards: { fps: 15, late: true },
 };
 /** Whose fingers are kept, half way through: how a hand hangs, and how it holds a phone. */
 const HANDS = { relaxed: 'm_idle_neutral_01', phone: 'm_cell_phone_talk_01', text: 'm_cell_phone_textmessage' };
@@ -115,7 +117,7 @@ const mix = (a, b, t) => {
 };
 // (Those exported are added to the ones there are: a motion not exported again stays as it is.)
 // (Those of the moods are in a file of their own, which the loading screen does not wait for.)
-const late = (name) => /_(angry|nervous)_/.test(name);
+const late = (name) => CLIPS[name.slice(2)].late || /_(angry|nervous)_/.test(name);
 const had = JSON.parse(readFileSync(`${out}moves.json`, 'utf8'));
 Object.assign(had.clips, JSON.parse(readFileSync(`${out}moods.json`, 'utf8')).clips);
 const clips = Object.fromEntries(Object.entries(had.clips).filter(([name]) => CLIPS[name.slice(2)]));
