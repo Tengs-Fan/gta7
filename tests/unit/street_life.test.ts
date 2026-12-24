@@ -5,6 +5,9 @@
 // walk signal, some late at a jog. Nobody on a mission, no cop and no gang member does any of it, and none of it starts
 // while a clock runs.
 
+import { containerDoors } from '../../src/world/containers';
+import { StaticWorld } from '../../src/world/staticWorld';
+import { streetPlan } from '../../src/world/streetPlan';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BENCH_SEAT } from '../../src/render/furniture';
@@ -800,7 +803,7 @@ describe('looking in shop windows', () => {
 });
 
 describe('against a wall and at the bus stops', () => {
-  interface PostView { kind: 'wall' | 'bus'; x: number; z: number; yaw: number; by: Character | null; edgeA: number; edgeB: number }
+  interface PostView { kind: 'wall' | 'bus' | 'work'; x: number; z: number; yaw: number; by: Character | null; edgeA: number; edgeB: number }
   const posts = (sim: Sim) => (sim.peds.life as unknown as { posts: PostView[] }).posts;
 
   /** Someone walking who has just chosen a post of `kind`. */
@@ -829,8 +832,17 @@ describe('against a wall and at the bus stops', () => {
       expect(sim.world.isFree(p.x, p.z, 0.36)).toBe(true);
       expect(sim.world.isOnRoad(p.x, p.z)).toBe(false);
       if (p.kind === 'wall') expect(sim.world.isFree(p.x - Math.sin(p.yaw) * 0.5, p.z - Math.cos(p.yaw) * 0.5, 0.05)).toBe(false);
+      else if (p.kind === 'work') expect(sim.world.isFree(p.x + Math.sin(p.yaw) * 0.8, p.z + Math.cos(p.yaw) * 0.8, 0.1)).toBe(false);
       else expect(sim.world.isOnRoad(p.x + Math.sin(p.yaw) * 2.2, p.z + Math.cos(p.yaw) * 2.2)).toBe(true);
     }
+  });
+
+  it.each([['grid', undefined], ['bend', streetPlan()]] as const)('the dockers stand at the doors of their containers, not at a blank end (%s)', (_, plan) => {
+    const sim = makeSim({ world: new StaticWorld(undefined, plan), ambient: false, police: false });
+    const work = posts(sim).filter((p) => p.kind === 'work');
+    expect(work.length).toBeGreaterThan(10);
+    const doors = sim.world.layout.props.filter((p) => p.kind === 'container' && p.y < 1).map(containerDoors);
+    for (const p of work) expect(doors.some((d) => Math.hypot(d.x - p.x, d.z - p.z) < 0.7 && d.nx * Math.sin(p.yaw) + d.nz * Math.cos(p.yaw) < -0.99)).toBe(true);
   });
 
   it.each(['wall', 'bus'] as const)('a passer-by stops at one (%s), stands there a while and walks on', (kind) => {

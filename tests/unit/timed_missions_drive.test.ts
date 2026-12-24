@@ -13,7 +13,7 @@ import type { Vehicle } from '../../src/sim/entities';
 import { dinerStop } from '../../src/sim/missions/runners';
 import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim } from '../../src/sim/sim';
-import type { Lane, Turn } from '../../src/world/roads';
+import { type Lane, laneHeading, laneX, laneZ, type Turn } from '../../src/world/roads';
 import { input, makeSim, step, teleport } from './helpers';
 import { fleeBot } from './r2_police_helpers';
 import { helpTeo, payForThePie, rushStops, stopTheBus } from './rush_hour_bot';
@@ -104,7 +104,7 @@ describe('a mission against the clock leaves room on the fuller streets', () => 
       stepUntil(sim, () => sim.missions.active!.objectiveText === 'Collect the package', 20);
       // He has driven to the lot: his car waits on the road beside it, the streets round it as they are by then.
       const lane = sim.roads.nearestLane(spots.packagePickup.x, spots.packagePickup.z);
-      const car = sim.spawnVehicle('sedan', lane.lane.sx + lane.lane.dx * lane.s, lane.lane.sz + lane.lane.dz * lane.s, lane.lane.heading);
+      const car = sim.spawnVehicle('sedan', laneX(lane.lane, lane.s), laneZ(lane.lane, lane.s), laneHeading(lane.lane, lane.s));
       teleport(sim, spots.packagePickup.x + 6, spots.packagePickup.z + 6);
       step(sim, 8);
       teleport(sim, spots.packagePickup.x, spots.packagePickup.z);
@@ -115,7 +115,7 @@ describe('a mission against the clock leaves room on the fuller streets', () => 
       // The buyer stands on a lawn 38 m off the road: the drive ends on the road abreast of him, the clock then has
       // to cover those 38 m (eight seconds over the grass, or a sprint).
       const end = sim.roads.nearestLane(spots.packageDrop.x, spots.packageDrop.z);
-      const abreast = { x: end.lane.sx + end.lane.dx * end.s, z: end.lane.sz + end.lane.dz * end.s, heading: end.lane.heading };
+      const abreast = { x: laneX(end.lane, end.s), z: laneZ(end.lane, end.s), heading: laneHeading(end.lane, end.s) };
       const drive = driver(sim, car, () => abreast, 9);
       const near = () => Math.hypot(car.pos.x - abreast.x, car.pos.z - abreast.z) < 10;
       // What the clock had left when it was last seen running: slowed down within sight of the buyer, it has stopped.

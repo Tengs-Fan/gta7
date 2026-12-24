@@ -7,14 +7,16 @@
 
 import { CURB_H } from './constants';
 import type { CityLayout, Rect } from './layout';
+import { nearestOnLine, OutlineIndex } from './outline';
 
 export interface Rise {
   name: string;
   /**
    * 'bell': an elliptical cosine bell, flat on its plateau; 'climb': a slope northward (towards -z) only, flat beyond;
-   * 'ridge': a crest along z, flat across its top, falling away in a cosine to the east and west and at either end.
+   * 'ridge': a crest along z, flat across its top, falling away in a cosine to the east and west and at either end;
+   * 'head': a headland's hill on a plan that bends, any shape its coast has (`field`).
    */
-  kind: 'bell' | 'climb' | 'ridge';
+  kind: 'bell' | 'climb' | 'ridge' | 'head';
   /** Bell: its centre. Climb: the middle of its width, and the z its foot runs along. Ridge: its crest's x, and the middle of the crest's full height along z. */
   cx: number;
   cz: number;
@@ -29,8 +31,8 @@ export interface Rise {
   bounds: Rect;
   /** Climb: the land it covers (a headland's rects), 0 off it. A bell or a ridge covers its whole bounds (none listed). */
   within: Rect[];
-  /** Climb, on a plan that bends: whether there is land at a place in there, up to the cliff. */
-  land?: (x: number, z: number) => boolean;
+  /** Head: its heights (m) at the points HEAD_STEP m apart over its bounds, row by row from minZ, each row from minX. */
+  field?: { nx: number; nz: number; h: Float32Array };
   /** Ridge: its west run, and the runs (m) over which its crest falls away at the north and the south end. */
   runs?: { west: number; north: number; south: number };
   /**
@@ -49,6 +51,16 @@ const HILL = { name: 'Hillcrest Green', rx: 68, rz: 78, plateau: 14, height: 7 }
  * cross-slope), flat out to the tip.
  */
 const BLUFF = { name: 'Azura Point', run: 72, height: 10 } as const;
+/**
+ * The same headland on a plan that bends: a hill in the shape of its coast. It climbs from the promenade over `run` m
+ * (17% at its steepest), and from the sea over a brow `brow` m wide, its foot a scarp `scarp` of the hill's height (both
+ * the least, and how much more they come to here and there along the shore), steep at the water and round at the top.
+ */
+const HEAD = { run: 84, brow: [21, 5], scarp: [0.09, 0.07] } as const;
+/** How far (m) from the sea the hill is level: what stands on its top keeps this far in. */
+export const HEAD_BROW = HEAD.brow[0] + HEAD.brow[1];
+/** The lattice (m) of a head's heights, which is the drawn ground's own (render/city/shoreLand.ts). */
+const HEAD_STEP = 2;
 
 /** The sight cores: one box per CORE_STEP m of rise from 1 m up, buried CORE_COVER m deep and inset CORE_INSET m. */
 const CORE_STEP = 2;
@@ -67,9 +79,14 @@ export function riseAt(rises: readonly Rise[], x: number, z: number): number {
     const r = rises[i]!;
     const b = r.bounds;
     if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
-    h += r.kind === 'bell' ? bellAt(r, x, z) : r.kind === 'climb' ? climbAt(r, x, z) : ridgeAt(r, x, z);
+    h += heightAt(r, x, z);
   }
   return h;
+}
+
+/** A rise's height at a place within its bounds. */
+function heightAt(r: Rise, x: number, z: number): number {
+  return r.kind === 'bell' ? bellAt(r, x, z) : r.kind === 'climb' ? climbAt(r, x, z) : r.kind === 'ridge' ? ridgeAt(r, x, z) : headAt(r, x, z);
 }
 
 /** 1 within `flat` of the middle, falling in a half cosine to 0 over `run` m beyond it. */
@@ -110,13 +127,60 @@ export function hillRise(rises: readonly Rise[]): Rise {
 }
 
 function climbAt(r: Rise, x: number, z: number): number {
-  return r.within.some((q) => inRect(q, x, z)) && (!r.land || r.land(x, z)) ? climbOver(r, z) : 0;
-}
-
-/** A climb's height at z over its land. */
-function climbOver(r: Rise, z: number): number {
+  if (!r.within.some((q) => inRect(q, x, z))) return 0;
   const t = Math.min(1, Math.max(0, (r.cz - z) / r.rz));
   return r.height * t * t * (3 - 2 * t);
+}
+
+function headAt(r: Rise, x: number, z: number): number {
+  const { nx, nz, h } = r.field!;
+  const u = (x - r.bounds.minX) / HEAD_STEP;
+  const v = (z - r.bounds.minZ) / HEAD_STEP;
+  const i = Math.min(nx - 2, Math.floor(u));
+  const j = Math.min(nz - 2, Math.floor(v));
+  const [a, b, k] = [u - i, v - j, j * nx + i];
+  return (h[k]! * (1 - a) + h[k + 1]! * a) * (1 - b) + (h[k + nx]! * (1 - a) + h[k + nx + 1]! * a) * b;
+}
+
+/** Azura Point's hill where its coast is drawn: `box` is the headland's, its south side the promenade's edge. */
+function headRise(layout: CityLayout, box: Rect): Rise {
+  // Its own shore: Smuggler's Key, which reaches into the box, is another's.
+  const [land, shore] = layout.coast.map((c) => [new OutlineIndex([c.pts]), c.pts] as const).find(([o]) => o.contains((box.minX + box.maxX) / 2, box.maxZ))!;
+  const out = (v: number, way: -1 | 1) => (way < 0 ? Math.floor(v / HEAD_STEP) - 1 : Math.ceil(v / HEAD_STEP) + 1) * HEAD_STEP;
+  const bounds = { minX: out(box.minX, -1), minZ: out(box.minZ, -1), maxX: out(box.maxX, 1), maxZ: out(box.maxZ, 1) };
+  const nx = (bounds.maxX - bounds.minX) / HEAD_STEP + 1;
+  const nz = (bounds.maxZ - bounds.minZ) / HEAD_STEP + 1;
+  const h = new Float32Array(nx * nz);
+  const smooth = (t: number) => { const s = Math.min(1, Math.max(0, t)); return s * s * (3 - 2 * s); };
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const [x, z] = [bounds.minX + i * HEAD_STEP, bounds.minZ + j * HEAD_STEP];
+      const up = smooth((box.maxZ - z) / HEAD.run);
+      if (up === 0) continue;
+      const sea = nearestOnLine(shore, x, z, true).d;
+      const dry = land.contains(x, z);
+      // The points just off the shore too, which the ground at its edge is worked out from.
+      if (!dry && sea > HEAD_STEP * 1.5) continue;
+      // The shore is not the same all round: the brow broader here, the scarp higher there.
+      const vary = (part: readonly [number, number], phase: number) => part[0] + part[1] * (0.5 + 0.5 * Math.sin(x * 0.071 + phase) * Math.cos(z * 0.059 + phase * 1.7));
+      const t = Math.min(1, (dry ? sea : 0) / vary(HEAD.brow, 1.1));
+      const foot = vary(HEAD.scarp, 4.2);
+      h[j * nx + i] = BLUFF.height * up * (foot + (1 - foot) * Math.sin((Math.PI / 2) * t));
+    }
+  }
+  return {
+    name: BLUFF.name,
+    kind: 'head',
+    cx: (box.minX + box.maxX) / 2,
+    cz: box.maxZ,
+    rx: (box.maxX - box.minX) / 2,
+    rz: HEAD.run,
+    plateau: 0,
+    height: BLUFF.height,
+    bounds,
+    within: [],
+    field: { nx, nz, h },
+  };
 }
 
 /** Azura Point's bluff among the rises. */
@@ -153,7 +217,7 @@ const curb = () => CURB_H;
  * the curb's in the city, where that height is above 0), for t from t0 to t1; -1 when it stays over them. Lines of
  * sight and shots test the ground itself, which no box buried in it can follow: each rise's land is sampled every
  * RAY_STEP m along the ground (from the cliff face, where the ray comes in through one), and the crossing taken between
- * the last sample over the ground and the first under it.
+ * the last sample over the ground and the first under it. A head has no face but its low scarp, and is sampled over its bounds.
  */
 export function riseRay(rises: readonly Rise[], ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t0: number, t1: number, floor: (x: number, z: number) => number = curb): number {
   const run = Math.hypot(dx, dz);
@@ -200,27 +264,11 @@ function rayOver(r: Rise, q: Rect, ox: number, oy: number, oz: number, dx: numbe
   const n = Math.max(1, Math.ceil(((b - a) * run) / RAY_STEP));
   let pt = a;
   let pf = 0;
-  let dry = true;
   for (let k = 0; k <= n; k++) {
-    let t = a + ((b - a) * k) / n;
-    if (r.land) {
-      const was = dry;
-      dry = r.land(ox + dx * t, oz + dz * t);
-      if (!dry) continue;
-      // In through the cliff since the last sample: from its face.
-      if (!was && k > 0) {
-        let sea = a + ((b - a) * (k - 1)) / n;
-        for (let i = 0; i < 8; i++) {
-          const mid = (sea + t) / 2;
-          if (r.land(ox + dx * mid, oz + dz * mid)) t = mid;
-          else sea = mid;
-        }
-        pf = 0;
-      }
-    }
+    const t = a + ((b - a) * k) / n;
     const x = ox + dx * t;
     const z = oz + dz * t;
-    const h = r.kind === 'bell' ? bellAt(r, x, z) : r.kind === 'climb' ? climbOver(r, z) : ridgeAt(r, x, z);
+    const h = heightAt(r, x, z);
     const f = oy + dy * t - floor(x, z) - h;
     if (h > 0 && f < 0) return k > 0 && pf > 0 ? pt + ((t - pt) * pf) / (pf - f) : t;
     pt = t;
@@ -244,8 +292,8 @@ export function cityRises(layout: CityLayout): Rise[] {
   };
   // The bluff climbs from the promenade's edge (the headland's south side) over its whole width.
   const point = layout.headlands.find((h) => h.name === BLUFF.name)!;
-  const { shape } = layout;
-  const bounds = point.box ? { ...point.box } : {
+  if (point.box) return [hill, headRise(layout, point.box)];
+  const bounds = {
     minX: Math.min(...point.rects.map((q) => q.minX)),
     minZ: Math.min(...point.rects.map((q) => q.minZ)),
     maxX: Math.max(...point.rects.map((q) => q.maxX)),
@@ -261,8 +309,7 @@ export function cityRises(layout: CityLayout): Rise[] {
     plateau: bounds.maxZ - BLUFF.run - bounds.minZ,
     height: BLUFF.height,
     bounds,
-    within: point.box ? [bounds] : point.rects.map((q) => ({ ...q })),
-    ...(shape && { land: (x: number, z: number) => shape.isLand(x, z) }),
+    within: point.rects.map((q) => ({ ...q })),
   };
   return [hill, bluff];
 }
@@ -334,13 +381,12 @@ export function terrainCores(rises: readonly Rise[], base = CURB_H): Core[] {
         const hx = (sc * r.rx) / Math.SQRT2 - CORE_INSET;
         const hz = (sc * r.rz) / Math.SQRT2 - CORE_INSET;
         out.push({ minX: r.cx - hx, minZ: r.cz - hz, maxX: r.cx + hx, maxZ: r.cz + hz, y1: base + k });
+      } else if (r.kind === 'head') {
+        const q = headCore(r, c);
+        if (q) out.push({ ...q, y1: base + k });
       } else {
         // North of zc the climb stands over c (smoothstep inverted), across the narrowest land it spans there.
         const zc = r.cz - r.rz * (0.5 - Math.sin(Math.asin(1 - (2 * c) / r.height) / 3));
-        if (r.land) {
-          out.push({ ...landCore(r, zc), y1: base + k });
-          continue;
-        }
         const minZ = Math.min(...r.within.map((q) => q.minZ));
         const over = r.within.filter((q) => q.minZ < zc && q.maxZ > minZ);
         out.push({
@@ -356,16 +402,26 @@ export function terrainCores(rises: readonly Rise[], base = CURB_H): Core[] {
   return out;
 }
 
-/** The largest box within a climb's land north of zc that has the climb's middle in it, inset CORE_INSET. */
-function landCore(r: Rise, zc: number): Rect {
-  let [w, e] = [r.bounds.minX, r.bounds.maxX];
-  let best: Rect = { minX: r.cx, minZ: zc, maxX: r.cx, maxZ: zc };
-  for (let z = zc; z >= r.bounds.minZ && r.land!(r.cx, z); z -= 1) {
-    let [a, b] = [r.cx, r.cx];
-    while (a > w && r.land!(a - 1, z)) a--;
-    while (b < e && r.land!(b + 1, z)) b++;
-    [w, e] = [a, b];
-    if ((e - w - 2 * CORE_INSET) * (zc - z - 2 * CORE_INSET) > (best.maxX - best.minX) * (best.maxZ - best.minZ) && e - w > 2 * CORE_INSET && zc - z > 2 * CORE_INSET) best = { minX: w + CORE_INSET, minZ: z + CORE_INSET, maxX: e - CORE_INSET, maxZ: zc - CORE_INSET };
+/** The largest box over which a head stands at least `c` high at every point of its lattice, inset CORE_INSET; null where none is left. */
+function headCore(r: Rise, c: number): Rect | null {
+  const { nx, nz, h } = r.field!;
+  let best: Rect | null = null;
+  let area = 0;
+  // Each row's columns of high ground reaching up from it, and the widest box under them.
+  const tall = new Int32Array(nx);
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) tall[i] = h[j * nx + i]! >= c ? tall[i]! + 1 : 0;
+    for (let i = 0; i < nx; i++) {
+      let rows = tall[i]!;
+      for (let k = i; rows > 0 && k < nx; k++) {
+        rows = Math.min(rows, tall[k]!);
+        const [w, d] = [(k - i) * HEAD_STEP - 2 * CORE_INSET, (rows - 1) * HEAD_STEP - 2 * CORE_INSET];
+        if (w <= 0 || d <= 0 || w * d <= area) continue;
+        area = w * d;
+        const [x, z] = [r.bounds.minX + i * HEAD_STEP + CORE_INSET, r.bounds.minZ + j * HEAD_STEP - CORE_INSET];
+        best = { minX: x, minZ: z - d, maxX: x + w, maxZ: z };
+      }
+    }
   }
   return best;
 }

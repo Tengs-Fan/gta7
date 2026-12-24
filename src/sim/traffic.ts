@@ -836,7 +836,9 @@ export class TrafficSystem {
       v.ai!.setLane(lane, s);
       // Cross traffic queued at a light that is not green waits there: a few metres from the line it
       // could not stop from cruising speed.
-      const sp = ahead && !open && red ? 0 : lane.speedLimit * 0.55;
+      let sp = ahead && !open && red ? 0 : lane.speedLimit * 0.55;
+      // (Nor any other so fast that he would have to stand on the brake for it.)
+      if (red && sim.tempers) sp = Math.min(sp, Math.sqrt(2 * 2.2 * Math.max(0, queueAt - s)));
       v.vel.x = laneDX(lane, s) * sp;
       v.vel.z = laneDZ(lane, s) * sp;
       return v;

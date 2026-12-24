@@ -7,6 +7,10 @@ import { hasOwnCar, OWN_CAR_ID, ownCar, spotOf } from '../../src/sim/ownCar';
 import { garageRefusal } from '../../src/sim/properties';
 import { applyExt, serializeExt } from '../../src/sim/saveExt';
 import { Sim } from '../../src/sim/sim';
+import { laneAlong, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../src/world/roads';
+import { StaticWorld } from '../../src/world/staticWorld';
+import { GRID_PLAN } from '../../src/world/streets';
+import { streetPlan } from '../../src/world/streetPlan';
 import { input, makeSim, step, teleport } from './helpers';
 
 const walt = (sim: Sim) => sim.characters.find((c) => c.contact === 'walt' && !c.removed) ?? null;
@@ -26,9 +30,10 @@ function until(sim: Sim, pred: () => boolean, max: number, each?: () => void): v
 function begin(ambient = false): { sim: Sim; said: string[] } {
   const sim = makeSim({ ambient });
   const p = sim.player;
-  const lane = sim.roads.nearestLane(p.pos.x, p.pos.z).lane;
-  Object.assign(sim.players[0]!.cam, { x: p.pos.x - lane.dx * 5, y: 2.4, z: p.pos.z - lane.dz * 5 });
-  Object.assign(sim.players[0]!.camDir, { x: lane.dx, y: 0, z: lane.dz });
+  const { lane, s } = sim.roads.nearestLane(p.pos.x, p.pos.z);
+  const [dx, dz] = [laneDX(lane, s), laneDZ(lane, s)];
+  Object.assign(sim.players[0]!.cam, { x: p.pos.x - dx * 5, y: 2.4, z: p.pos.z - dz * 5 });
+  Object.assign(sim.players[0]!.camDir, { x: dx, y: 0, z: dz });
   const said: string[] = [];
   sim.events.on('subtitle', (e) => e.text && said.push(`${e.speaker}: ${e.text}`));
   sim.missions.start('wheels');
@@ -42,7 +47,7 @@ const seat = (sim: Sim, v: Vehicle) => {
 /** A quiet lane some 150 m from her garage. */
 const nearDocks = (sim: Sim) => {
   const { x, z } = missionSpots(sim.world).louBay;
-  const lane = sim.roads.lanes.find((l) => l.length > 40 && Math.abs(Math.hypot(l.sx + (l.dx * l.length) / 2 - x, l.sz + (l.dz * l.length) / 2 - z) - 150) < 30)!;
+  const lane = sim.roads.lanes.find((l) => l.length > 40 && Math.abs(Math.hypot(laneX(l, l.length / 2) - x, laneZ(l, l.length / 2) - z) - 150) < 30)!;
   return { lane, s: lane.length / 2 };
 };
 /** Beside its driver's door. */
@@ -58,10 +63,10 @@ describe('Walt and his car', () => {
     until(sim, () => mission(sim).objectiveText === 'Steal a car', 30);
     until(sim, () => !!walt(sim) && !walt(sim)!.vehicle && walt(sim)!.moveSpeed === 0 && said.some((l) => /^Walt:/.test(l)), 25);
     const [v, w, p] = [his(sim)!, walt(sim)!, sim.player];
-    const { lane } = sim.roads.nearestLane(v.pos.x, v.pos.z);
+    const { lane, s } = sim.roads.nearestLane(v.pos.x, v.pos.z);
     expect(v.speed).toBeLessThan(0.1);
-    expect(Math.cos(v.heading - lane.heading)).toBeGreaterThan(0.99);
-    const ahead = (v.pos.x - p.pos.x) * lane.dx + (v.pos.z - p.pos.z) * lane.dz;
+    expect(Math.cos(v.heading - laneHeading(lane, s))).toBeGreaterThan(0.99);
+    const ahead = s - laneAlong(lane, p.pos.x, p.pos.z);
     expect(ahead).toBeGreaterThan(6);
     expect(ahead).toBeLessThan(20);
     // Room to drive off straight ahead, and he on the pavement with his back to it.
@@ -75,7 +80,6 @@ describe('Walt and his car', () => {
     until(sim, () => !!his(sim) && !walt(sim)?.vehicle, 40);
     until(sim, () => mission(sim).objectiveText === 'Steal a car', 30);
     const [v, w] = [his(sim)!, walt(sim)!];
-    const { lane } = sim.roads.nearestLane(v.pos.x, v.pos.z);
     said.length = 0;
     const from = { ...w.pos };
     seat(sim, v);
@@ -87,12 +91,12 @@ describe('Walt and his car', () => {
       phoned += callers(sim).length;
     };
     until(sim, () => said.length >= 1, 3, watch);
-    v.vel.x = lane.dx * 8;
-    v.vel.z = lane.dz * 8;
+    v.vel.x = Math.sin(v.heading) * 8;
+    v.vel.z = Math.cos(v.heading) * 8;
     step(sim, 1);
     until(sim, () => said.length >= 2, 9, watch);
     const road = nearDocks(sim);
-    Object.assign(v.pos, { x: road.lane.sx + road.lane.dx * road.s, z: road.lane.sz + road.lane.dz * road.s });
+    Object.assign(v.pos, { x: laneX(road.lane, road.s), z: laneZ(road.lane, road.s) });
     v.vel.x = v.vel.z = 0;
     v.health = v.spec.health;
     until(sim, () => said.some((l) => /very nicely for a thief/.test(l)), 60, watch);
@@ -112,7 +116,7 @@ describe('Walt and his car', () => {
     until(sim, () => mission(sim).objectiveText === 'Steal a car' && !!his(sim), 40);
     const p = sim.player.pos;
     const near = sim.roads.nearestLane(p.x, p.z);
-    seat(sim, sim.spawnVehicle('compact', near.lane.sx + near.lane.dx * (near.s - 8), near.lane.sz + near.lane.dz * (near.s - 8), near.lane.heading));
+    seat(sim, sim.spawnVehicle('compact', laneX(near.lane, near.s - 8), laneZ(near.lane, near.s - 8), laneHeading(near.lane, near.s - 8)));
     said.length = 0;
     until(sim, () => said.length > 0, 8);
     expect(said[0]).toMatch(/^Mama Lou \(phone\): (That was quick|Finally)/);
@@ -198,7 +202,8 @@ describe("Lou's thanks, and his own truck", () => {
     step(sim, 0.2);
     const first = ownCar(sim)!;
     const home = { ...first.pos };
-    expect(sim.distToPlayer(home.x, home.z)).toBeLessThan(12);
+    // (He starts before the house; the drive is beside it.)
+    expect(sim.distToPlayer(home.x, home.z)).toBeLessThan(15);
     first.color = 0x123456;
     // Left at the other end of town, and he is back without it.
     const { lou } = missionSpots(sim.world);
@@ -219,5 +224,25 @@ describe("Lou's thanks, and his own truck", () => {
     applyExt(again, JSON.parse(JSON.stringify(serializeExt(sim))));
     step(again, 0.2);
     expect(ownCar(again)!.color).toBe(0x123456);
+  });
+
+  it('has room at both of its places and a clear way to the street, in the old city and in the new one', () => {
+    for (const plan of [GRID_PLAN, streetPlan()]) {
+      const world = new StaticWorld(undefined, plan);
+      const sim = new Sim({ world, ambient: false, police: false });
+      for (const id of ['yard', 'home'] as const) {
+        const at = spotOf(sim, id);
+        const [fx, fz] = [Math.sin(at.heading), Math.cos(at.heading)];
+        const out = world.roads.nearestLane(at.x, at.z).dist;
+        for (let d = -2.2; d < out; d += 0.5) {
+          for (const side of [-0.6, 0.6]) {
+            const [x, z] = [at.x + fx * d + fz * side, at.z + fz * d - fx * side];
+            expect(world.isFree(x, z, 0.5), `${plan.name ?? 'grid'}, ${id}: ${d.toFixed(1)} m ahead`).toBe(true);
+          }
+        }
+        // It faces the street.
+        expect(world.roads.nearestLane(at.x + fx * 4, at.z + fz * 4).dist).toBeLessThan(out - 3.5);
+      }
+    }
   });
 });

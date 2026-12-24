@@ -372,7 +372,7 @@ function frame(d: BlockDraw, run: Run, floors: readonly number[], top: number, r
   }
 }
 
-/** Bay windows: boxes standing out of every third window's column, up from the first floor to under the roof, each on a corbel. */
+/** Bay windows: boxes standing out of every third window's column, up from the first floor to under the roof. */
 function bays(d: BlockDraw, b: Building, run: Run, y0: number, top: number, wi: number): void {
   const len = lengthOf(run);
   const cw = d.cell.w;
@@ -393,8 +393,8 @@ function bays(d: BlockDraw, b: Building, run: Run, y0: number, top: number, wi: 
       d.trim.wall(m[0], m[2], k[0], k[2], y0, y1, { kind: 'world', scale: 3 }, d.stone);
     }
     for (let y = y0; y <= y1 + 0.01; y += d.cell.h) rib(d.trim, run, a - 0.06, e + 0.06, 0, out + 0.08, y - 0.14, y + 0.08, d.cap, true);
-    // Its corbel and its little roof.
-    d.trim.quad(...P3(a + 0.4, 0, y0 - 0.7), ...P3(e - 0.4, 0, y0 - 0.7), ...P3(e, out, y0 - 0.14), ...P3(a, out, y0 - 0.14), UV4, d.cap);
+    // Its underside, shallow enough to leave the shop's sign below it clear, and its little roof.
+    d.trim.quad(...P3(a, 0, y0 - 0.24), ...P3(e, 0, y0 - 0.24), ...P3(e, out, y0 - 0.14), ...P3(a, out, y0 - 0.14), UV4, d.cap);
     d.trim.quad(...P3(a - 0.06, out + 0.08, y1 + 0.08), ...P3(e + 0.06, out + 0.08, y1 + 0.08), ...P3(e - 0.2, 0, y1 + 0.6), ...P3(a + 0.2, 0, y1 + 0.6), UV4, ROOFINGS[b.id % 2]!);
   }
 }

@@ -2,7 +2,7 @@
 // player, and a picture is taken every so many seconds from his own camera and from a camera over the street.
 //
 //   node scripts/playtest.mjs --size 960x540 --script scripts/playtests/react.mjs --out /tmp/react
-//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot,views,witness,gather (default: fight)
+//   REACT_PARTS=fight,chase,arrest,people,crowds,bus,push,depot,views,witness,gather,doors (default: fight)
 //   REACT_VIEWS=docks@12,promenade@4 (views: which of streetViews.mjs, at what hour; default: all at noon)
 
 import { standOf, VIEWS } from './streetViews.mjs';
@@ -498,14 +498,14 @@ const SCENES = {
       g.setWanted(0);
       const l = sim.roads.nearestLane(14, -218);
       const [x, z] = [l.lane.sx + l.lane.dx * l.s, l.lane.sz + l.lane.dz * l.s];
-      g.teleport(x + 18 * l.lane.dz, z - 18 * l.lane.dx);
+      // (Up the street in the open, his camera clear of the walls behind him: a wreck out of his sight is cleared away.)
+      g.teleport(x - 24 * l.lane.dx, z - 24 * l.lane.dz);
       sim.populate();
       R.step(60 * 6, undefined, false);
       const car = sim.spawnVehicle('sedan', x, z, l.lane.heading + 0.3);
       car.health = 0;
       car.destroyed = true;
       car.wreckTime = 1;
-      // (He looks at it: a wreck out of his sight is cleared away.)
       window.__look = Math.atan2(x - sim.player.pos.x, z - sim.player.pos.z);
       window.__at = { x, z };
       window.__side = { x: l.lane.dz, z: -l.lane.dx };
@@ -514,7 +514,7 @@ const SCENES = {
       const m = await t.game((g) => {
         const { x, z } = window.__at;
         const s = window.__side;
-        window.__react.cam = { x: x + s.x * 9 + s.z * 7, y: 4.5, z: z + s.z * 9 - s.x * 7, tx: x - s.x * 5, ty: 0.8, tz: z - s.z * 5 };
+        window.__react.cam = { x: x + s.x * 3 + s.z * 21, y: 8, z: z + s.z * 3 - s.x * 21, tx: x, ty: 0.5, tz: z };
         window.__react.step(60 * 7, () => ({ yaw: window.__look }));
         const n = {};
         for (const c of g.sim.characters) if (!c.removed && c.alive && c.act !== 'none' && Math.hypot(c.pos.x - x, c.pos.z - z) < 26) n[c.act] = (n[c.act] ?? 0) + 1;
@@ -522,6 +522,46 @@ const SCENES = {
       });
       t.note(`gather ${k}: ${m}`);
       await t.shot(`gather-${k}`);
+    }
+    await t.game(() => {
+      window.__react.cam = null;
+    });
+  },
+  /** Somebody coming out of a shop, then somebody going in: eight pictures each, a third of a second apart, from the kerb. */
+  async doors(t) {
+    await t.game((g) => {
+      const { sim } = g;
+      g.setTime(12);
+      g.setClockRate(0);
+      g.godMode(true);
+      sim.missions.noBust = true;
+      g.game.hud.root.style.visibility = 'hidden';
+      window.__react.frozen = true;
+      g.teleport(88, -211);
+      sim.populate();
+    });
+    for (const [name, phase] of [['out', 14], ['in', 13]]) {
+      const found = await t.game((g, phase) => {
+        const { sim } = g;
+        const p = sim.player.pos;
+        for (let i = 0; i < 60 * 120; i++) {
+          window.__react.step(1, () => ({ yaw: Math.PI / 2 }), false);
+          const c = sim.characters.find((o) => o.doorway && !o.removed && o.brain?.phase === phase && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < 60);
+          if (!c) continue;
+          const b = c.brain;
+          // The way out of the door: from the place he makes for, or against the way he goes in.
+          const h = phase === 14 ? c.heading : b.spotYaw + Math.PI;
+          const [nx, nz] = [Math.sin(h), Math.cos(h)];
+          window.__react.cam = { x: b.spotX + nx * 4.5 + nz * 3, y: 1.8, z: b.spotZ + nz * 4.5 - nx * 3, tx: b.spotX - nx * 0.7, ty: 1.1, tz: b.spotZ - nz * 0.7 };
+          return true;
+        }
+        return false;
+      }, phase);
+      t.note(`doors ${name}: ${found}`);
+      for (let k = 0; found && k < 8; k++) {
+        await t.game(() => window.__react.step(20, () => ({ yaw: Math.PI / 2 })));
+        await t.shot(`door-${name}-${k}`);
+      }
     }
     await t.game(() => {
       window.__react.cam = null;
@@ -548,6 +588,8 @@ const SCENES = {
         const [fx, fz] = [Math.sin(at.yaw), Math.cos(at.yaw)];
         R.cam = { x: at.x - fx * 3.5, y: 2.1, z: at.z - fz * 3.5, tx: at.x + fx * 20, ty: 1.5, tz: at.z + fz * 20 };
         R.step(60 * 20, () => ({ yaw: at.yaw }));
+        // (Drawn long enough that everybody has faded in, crowd.ts PED_FADE_IN.)
+        for (let k = 0; k < 5; k++) R.step(12, () => ({ yaw: at.yaw }));
         return sim.characters.filter((c) => c.owner === 'ped' && !c.removed && Math.hypot(c.pos.x - at.x, c.pos.z - at.z) < 90 && (c.pos.x - at.x) * fx + (c.pos.z - at.z) * fz > 0).length;
       }, { view: VIEWS.find((v) => v.name === name), hour: Number(hour) });
       t.note(`${name} at ${hour}: ${n} people ahead within 90 m`);

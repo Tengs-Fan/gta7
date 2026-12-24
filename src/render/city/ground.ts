@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CROSSWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
 import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, type Frame } from '../../world/frame';
 import { mkRect, rectsOverlap, waterAt, type Block, type CityLayout, type GroundKind, type GroundPatch, type Rect } from '../../world/layout';
+import { greenPaths } from '../../world/greens';
 import { crossing, offsetLine } from '../../world/outline';
 import type { RoadNetwork } from '../../world/roads';
 import type { PlanDrive } from '../../world/streets';
@@ -113,6 +114,26 @@ export function paveKerb(walk: Flats, line: KerbLine, y: number, walled: boolean
   }
 }
 
+/** How wide and half how long (m) the grass is told a lawn by the water is (groundDetail.ts): large enough for a mower's stripes, longer than wide. */
+const LAWN_W = 90;
+const LAWN_L = 400;
+/** The way a piece of such a lawn gets farther from its edge, a unit. */
+function lawnWay(ring: readonly ShorePoint[]): P {
+  const [cx, cz, c] = [0, 1, 2].map((k) => ring.reduce((n, p) => n + [p.x, p.z, p.lawn][k]!, 0) / ring.length) as [number, number, number];
+  let [xx, xz, zz, xl, zl] = [0, 0, 0, 0, 0];
+  for (const p of ring) {
+    const [x, z, l] = [p.x - cx, p.z - cz, p.lawn - c];
+    xx += x * x;
+    xz += x * z;
+    zz += z * z;
+    xl += x * l;
+    zl += z * l;
+  }
+  const [gx, gz] = [xl * zz - zl * xz, zl * xx - xl * xz];
+  const l = Math.hypot(gx, gz);
+  return l > 1e-6 ? { x: gx / l, z: gz / l } : { x: 1, z: 0 };
+}
+
 /** Lays a band of a pavement, `at` giving each corner's values from how far along it and how far in from the kerb it is. */
 function layBand(f: Flats, b: Band, y: number, at: (along: number, d: number) => readonly number[]): void {
   const st = b.line.stations(b.from, b.to);
@@ -121,6 +142,9 @@ function layBand(f: Flats, b: Band, y: number, at: (along: number, d: number) =>
     f.face([v(st[k]!, b.near), v(st[k + 1]!, b.near), v(st[k + 1]!, b.far), v(st[k]!, b.far)], y);
   }
 }
+
+/** Where on the promenade's pattern (m out from the pavement) the paths of the greens lie: slabs alone. */
+const PATH_SLABS = 15;
 
 export function buildGround(view: CityView): void {
   const layout = view.world.layout;
@@ -229,10 +253,23 @@ export function buildGround(view: CityView): void {
   for (const piece of shoreLand(view.world)) {
     const put = (f: Flats, lift: number, a: (p: ShorePoint) => readonly number[], uv?: (p: ShorePoint) => readonly [number, number]) => f.face(piece.ring.map((p) => ({ ...p, a: a(p), ...(uv && { uv: uv(p) }) })), (v) => v.y + lift, piece.steep ? slope : undefined);
     if (piece.kind === 'boards') put(wood, 0, () => [], (p) => [p.d / 4, p.a / 4]);
-    else if (piece.kind === 'lawn') put(patch('grass'), 0.004, (p) => [p.lawn, NO_EDGE[1]!, NO_EDGE[2]!, NO_EDGE[3]!, -1, -1, -1, -1, 0, 1, 0, 0]);
+    else if (piece.kind === 'lawn') {
+      // Mown in stripes along its edges: a lawn of its own, wide and without ends, across which `inward` runs.
+      const inward = lawnWay(piece.ring);
+      put(patch('grass'), 0.004, (p) => [p.lawn, NO_EDGE[1]!, NO_EDGE[2]!, NO_EDGE[3]!, p.lawn, LAWN_W - p.lawn, LAWN_L, LAWN_L, 0, inward.x, inward.z, 0]);
+    }
     else if (view.software) put(plaza, 0, () => NO_EDGE);
     // How far along its kerb and out from the pavement, for the promenade's bands and paths (promenade.ts).
     else put(prom, 0, (p) => [...NO_EDGE, p.a, p.d, p.d + p.left, 0]);
+  }
+  // The paths over the greens by the bays, slabs as the walk they lead to.
+  for (const { pts, width } of greenPaths(layout)) {
+    const way = new Curve(pts);
+    for (let k = 0; k + 1 < way.n; k++) {
+      const v = (s: number, d: number): FlatVertex => ({ ...way.at(s, d), a: view.software ? NO_EDGE : [...NO_EDGE, s, PATH_SLABS + d, PATH_SLABS + 99, 0] });
+      const [s0, s1] = [way.s[k]!, way.s[k + 1]!];
+      (view.software ? plaza : prom).face([v(s0, -width / 2), v(s1, -width / 2), v(s1, width / 2), v(s0, width / 2)], y + 0.012);
+    }
   }
   if (!view.software) {
     // Lou's yard, from the middle of the garage's opening.

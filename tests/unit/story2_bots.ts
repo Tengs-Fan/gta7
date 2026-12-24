@@ -4,10 +4,11 @@
 import { DriverAI } from '../../src/sim/driver';
 import type { Vehicle } from '../../src/sim/entities';
 import { Sim } from '../../src/sim/sim';
-import type { Lane, Turn } from '../../src/world/roads';
+import { type Lane, laneDX, laneDZ, type Turn } from '../../src/world/roads';
 import { freshWorld, input, teleport } from './helpers';
 import { LANE_W } from '../../src/world/constants';
 import { chaseCamera } from './r2_police_helpers';
+import { roadView } from './road_view';
 
 // As story2_helpers has them (which imports vitest: these run under tsx too).
 const CHAPTER1 = ['wheels', 'delivery', 'repo', 'loose_lips', 'heatwave', 'big_score'];
@@ -99,15 +100,11 @@ export function routeBot(sim: Sim, car: Vehicle, goal: () => { x: number; z: num
       target = 0;
       return;
     }
-    const fx = lane.dx;
-    const fz = lane.dz;
-    const lx = fz;
-    const lz = -fx;
+    const road = roadView(lane, car.pos);
     const centre = (lane.index + 0.5) * LANE_W;
     const half = lane.line.width / 2;
     const roadLeft = centre + half - car.halfW - 0.4;
     const roadRight = half - centre - car.halfW - 0.4;
-    const own = (car.pos.x - lane.sx) * lx + (car.pos.z - lane.sz) * lz;
     const speed = Math.max(car.speed, 8);
     const cruise = ai.maxSpeed;
     // What it would go at on a clear road: held back behind a slower car, it still sees the gain of passing it.
@@ -116,9 +113,10 @@ export function routeBot(sim: Sim, car: Vehicle, goal: () => { x: number; z: num
     const obs: Array<{ lat: number; side: number; gap: number; v: number }> = [];
     for (const o of sim.vehicles) {
       if (o === car || o.removed) continue;
-      const dx = o.pos.x - car.pos.x;
-      const dz = o.pos.z - car.pos.z;
-      const a = dx * fx + dz * fz;
+      const seen = road.of(o.pos, reach);
+      if (!seen) continue;
+      const { a, lat, fx, fz } = seen;
+      const [lx, lz] = [fz, -fx];
       if (a > reach || a < -12) continue;
       const ofx = Math.sin(o.heading);
       const ofz = Math.cos(o.heading);
@@ -129,25 +127,19 @@ export function routeBot(sim: Sim, car: Vehicle, goal: () => { x: number; z: num
       const extSide = Math.abs(ofx * lx + ofz * lz) * o.halfL + Math.abs(dot) * o.halfW;
       const gap = a - car.halfL - extAlong;
       if (gap < -2 * car.halfL - 1) continue;
-      obs.push({ lat: own + dx * lx + dz * lz, side: extSide + 1, gap, v });
+      obs.push({ lat, side: extSide + 1, gap, v });
     }
     for (const c of sim.characters) {
       if (c.removed || c.state === 'inVehicle' || c.state === 'dead') continue;
-      const dx = c.pos.x - car.pos.x;
-      const dz = c.pos.z - car.pos.z;
-      const a = dx * fx + dz * fz;
-      if (a > reach || a < 0) continue;
-      obs.push({ lat: own + dx * lx + dz * lz, side: 1.5, gap: a - car.halfL - 0.4, v: 0 });
+      const seen = road.of(c.pos, reach);
+      if (!seen || seen.a > reach || seen.a < 0) continue;
+      obs.push({ lat: seen.lat, side: 1.5, gap: seen.a - car.halfL - 0.4, v: 0 });
     }
     // A line over the kerb: the first fixture (a lamp, a tree, a hydrant, a wall) along it, as a standing obstacle.
     const fixture = (o: number): number => {
       if (o <= roadLeft && o >= -roadRight) return Infinity;
-      const ox = lane.sx + lx * o;
-      const oz = lane.sz + lz * o;
-      const s0 = (car.pos.x - lane.sx) * fx + (car.pos.z - lane.sz) * fz;
       for (let a = 2; a < Math.min(reach, 60); a += 2.5) {
-        const x = ox + fx * (s0 + a);
-        const z = oz + fz * (s0 + a);
+        const { x, z } = road.point(a, o);
         if (!world.isFree(x, z, car.halfW + 0.2)) return a - car.halfL;
       }
       return Infinity;
@@ -405,10 +397,11 @@ export function person(sim: Sim, drive: (car: Vehicle) => () => ReturnType<typeo
     }
     if (yaw === 0) {
       // Square off the road, to the side with dry land.
-      const lane = sim.roads.nearestLane(p.pos.x, p.pos.z).lane;
-      const dry = (k: number) => sim.world.waterDepth(p.pos.x + lane.dz * k * 20, p.pos.z - lane.dx * k * 20) < 0;
+      const { lane, s } = sim.roads.nearestLane(p.pos.x, p.pos.z);
+      const [dx, dz] = [laneDX(lane, s), laneDZ(lane, s)];
+      const dry = (k: number) => sim.world.waterDepth(p.pos.x + dz * k * 20, p.pos.z - dx * k * 20) < 0;
       const side = dry(1) ? 1 : -1;
-      yaw = Math.atan2(lane.dz * side, -lane.dx * side);
+      yaw = Math.atan2(dz * side, -dx * side);
     }
     if (ran > RUN_FOR) return input({ cameraYaw: yaw });
     return input({ cameraYaw: yaw, moveZ: 1, sprint: true });
