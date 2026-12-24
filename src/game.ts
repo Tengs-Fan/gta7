@@ -41,6 +41,7 @@ import { playerColor } from './sim/appearance';
 import { allStreetRunCourses } from './sim/streetRuns';
 import { MP_NO_CHEATS } from './sim/cheats';
 import { StaticWorld } from './world/staticWorld';
+import { loadingMarkup, setLoadingProgress } from './loadingScreen';
 
 export { CHEAT_CODES as CHEATS } from './input/cheats';
 
@@ -68,7 +69,7 @@ const BAIL_DAMAGE = 6;
  * The first words of a game that starts without Lou's call; the next-step line says where she is. With the call she
  * says it herself. Keys are named by their QWERTY binding: the HUD draws them for the player's layout or pad.
  */
-const WELCOME = 'Welcome to San Azura. Steal a ride with <kbd>F</kbd>.';
+const WELCOME = 'Welcome to Saint-Azur. Steal a ride with <kbd>F</kbd>.';
 
 /** Whether the page URL turns the opening call off (?intro=0, used by tests and playtests). */
 function introOffByUrl(): boolean {
@@ -89,6 +90,24 @@ function isLocal(e: { playerId?: number }): boolean {
  * a half minutes of the day's flattest light.
  */
 export const NEW_GAME_HOUR = 17;
+
+/** See Game.makeParts. */
+export interface GameParts {
+  settings: Settings;
+  world: StaticWorld;
+  mapImage: MapImage;
+  autoTier: QualityTier;
+  renderer: GameRenderer;
+}
+
+/** The parts made in one go, for those who show no loading bar. */
+function allParts(canvas: HTMLCanvasElement): GameParts {
+  const making = Game.makeParts(canvas);
+  for (;;) {
+    const step = making.next();
+    if (step.done) return step.value;
+  }
+}
 
 export class Game {
   readonly world: StaticWorld;
@@ -140,6 +159,8 @@ export class Game {
   /** The player this screen shows: slot 0 in single player, the server's player id in multiplayer. */
   private localPlayerId = LOCAL_PLAYER_ID;
   /** The multiplayer session while one is on (connecting, playing or lost), else null. */
+  /** The loading screen over a game that waits for shaders (see prepareGraphics). */
+  private preparing: HTMLElement | null = null;
   private net: NetSession | null = null;
   /** The mirror the renderer, HUD and audio show in multiplayer (kept through a lost connection until a reconnect). */
   private netView: Mirror | null = null;
@@ -173,13 +194,30 @@ export class Game {
     pending: (id) => this.hud.hintPending(id),
   });
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly ui: HTMLElement) {
-    this.settings = loadSettings();
-    this.world = new StaticWorld();
-    this.mapImage = new MapImage(this.world);
+  /**
+   * What takes long to make: the city and its pictures. Yields how much of it is done, 0 to 1, whenever the page may
+   * draw; made in one go it kept Firefox from answering for up to a minute.
+   */
+  static *makeParts(canvas: HTMLCanvasElement): Generator<number, GameParts> {
+    const settings = loadSettings();
+    yield 0;
+    const world = new StaticWorld();
+    yield 0.05;
+    const mapImage = new MapImage(world);
     const gpu = probeGpu();
-    this.autoTier = pickTier({ renderer: gpu.renderer, ...displayInfo() });
-    this.renderer = new GameRenderer(canvas, this.world, { quality: this.tierOf(this.settings.quality), fov: this.settings.fov, gpu });
+    const autoTier = pickTier({ renderer: gpu.renderer, ...displayInfo() });
+    const quality = settings.quality === 'auto' ? autoTier : settings.quality;
+    const renderer = new GameRenderer(canvas, world, { quality, fov: settings.fov, gpu, inSteps: true });
+    for (const done of renderer.building) yield 0.05 + 0.95 * done;
+    return { settings, world, mapImage, autoTier, renderer };
+  }
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly ui: HTMLElement, parts = allParts(canvas)) {
+    this.settings = parts.settings;
+    this.world = parts.world;
+    this.mapImage = parts.mapImage;
+    this.autoTier = parts.autoTier;
+    this.renderer = parts.renderer;
     this.renderer.crowd.voice = (c, out) => this.audio.mouthOf(c, this.renderer.crowd.localVehicle, out);
     this.input = new Input(canvas);
     this.input.attach();
@@ -794,6 +832,23 @@ export class Game {
     this.hud.showRadio(audio.homeRadio ? audio.radio.stationName : 'RADIO OFF');
   }
 
+  /** Builds a slice of the shaders the next picture needs, behind the loading screen. Returns whether any are still missing. */
+  private prepareGraphics(): boolean {
+    const missing = this.renderer.prepared < 1 && this.renderer.prepare() < 1;
+    if (missing) {
+      if (!this.preparing) {
+        this.preparing = document.createElement('div');
+        this.preparing.innerHTML = loadingMarkup('PREPARING THE GRAPHICS');
+        this.ui.appendChild(this.preparing);
+      }
+      setLoadingProgress(this.preparing, this.renderer.prepared);
+    } else if (this.preparing) {
+      this.preparing.remove();
+      this.preparing = null;
+    }
+    return missing;
+  }
+
   /** One frame of game logic + rendering (also driven directly by tests). */
   step(dt: number, fi: FrameInput): void {
     if (this.crashed) return;
@@ -804,6 +859,8 @@ export class Game {
       if (this.gfxFailed && fi.ui.confirm) location.reload();
       return;
     }
+    // After a change of quality the game stands still until what the camera sees has its shaders; a shared one runs on, undrawn.
+    if (this.prepareGraphics() && !this.net) return;
     // Every frame, also while a screen is open: a code's first letters can open the map or the pause menu.
     // Cheats are single player only.
     for (const typed of this.input.takeCheats()) {

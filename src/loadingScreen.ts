@@ -1,7 +1,14 @@
-// The "LOADING SAN AZURA" screen with a determinate bar that follows the asset preload.
+// The "LOADING SAINT-AZUR" screen with a determinate bar that follows the asset preload. The same screen stands over the
+// game while a change of quality has its shaders built.
 
-export function loadingMarkup(): string {
-  return '<div class="loading"><div>LOADING SAN AZURA<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-progress="0"><i style="width:0%;display:block;height:100%;background:#ff4fa3"></i></div></div></div>';
+export function loadingMarkup(title = 'LOADING SAINT-AZUR'): string {
+  return `<div class="loading"><div>${title}<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-progress="0"><i style="width:0%;display:block;height:100%;background:#ff4fa3"></i></div><div class="note"></div></div></div>`;
+}
+
+/** Says under the bar why it takes so long. Once is enough. */
+export function setLoadingNote(ui: ParentNode, text: string): void {
+  const note = ui.querySelector<HTMLElement>('.loading .note');
+  if (note && note.textContent !== text) note.textContent = text;
 }
 
 /** Moves the bar to `fraction` (0..1). Does nothing once the loading screen is gone. */

@@ -57,10 +57,10 @@ describe('the shelter map', () => {
 
   it('calms the harbour basin, the coves and bays, the canal and the Marina', () => {
     const calm: Array<[string, number, number]> = [
-      ['Port Basin', -440, 455], ['Pelican Harbor', -450, 90], ['Northshore Bay', 270, -440], ['Coral Bay', 316, 420], ['Hillcrest Cove', -440, -450],
-      ['Cortez Canal', -175, 0], ['Cortez Canal north mouth', -175, -514],
-      // The moored boats between the Marina's slips, and under the seaward half of Azura Pier and the Key's jetty.
-      ['Marina boat', 596, 466], ['Marina boat', 622, 466], ['Marina boat', 648, 466], ['Azura Pier', 650, 40], ["Smuggler's Key jetty", 250, -600],
+      ['Port Basin', -440, 455], ['Loon Harbour', -450, 90], ['Northshore Bay', 270, -440], ['Cedar Bay', 316, 420], ['Hillcrest Cove', -440, -450],
+      ['Cartier Canal', -175, 0], ['Cartier Canal north mouth', -175, -514],
+      // The moored boats between the Marina's slips, and under the seaward half of Azur Pier and the Isle's jetty.
+      ['Marina boat', 596, 466], ['Marina boat', 622, 466], ['Marina boat', 648, 466], ['Azur Pier', 650, 40], ["Smuggler's Isle jetty", 250, -600],
       ['Southgate Bridge', -600, 268],
     ];
     for (const [name, x, z] of calm) expect(at(x, z)[0], name).toBeLessThan(0.02);
@@ -91,11 +91,11 @@ describe('the shelter map', () => {
     expect(at(-680, 400)[0]).toBeGreaterThan(0.9 * at(-640, 400)[0]!);
   });
 
-  it('puts the sea west of land in its lee: Lomas Sound behind the city calm, filling in round headlands and islands', () => {
+  it('puts the sea west of land in its lee: Collines Sound behind the city calm, filling in round headlands and islands', () => {
     // The sound's middle, half a kilometre from the city's ends, keeps none of the easterly swell.
     expect(at(-585, -100)[0]).toBeLessThan(0.02);
     expect(at(-585, -300)[0]).toBeLessThan(0.02);
-    // Behind Smuggler's Key the swell closes in again: some of it 100 m behind, open seas east of the Key and the turbines.
+    // Behind Smuggler's Isle the swell closes in again: some of it 100 m behind, open seas east of the Isle and the turbines.
     expect(at(150, -600)[0]).toBeGreaterThan(0.3);
     expect(at(150, -600)[0]).toBeLessThan(0.9);
     expect(at(476, -790)[0]).toBeGreaterThan(0.99);
@@ -104,8 +104,8 @@ describe('the shelter map', () => {
     expect(at(b.beachStartX + 110 * (1.15 / 3.2) + 0.5, -150)[0]).toBeGreaterThan(0.99);
   });
 
-  it('leaves the surf beside and under Azura Pier\'s shoreward half, where the depth keeps it off the deck, and calms its seaward half', () => {
-    const pier = world().layout.decks.find((d) => d.name === 'Azura Pier')!.rect;
+  it('leaves the surf beside and under Azur Pier\'s shoreward half, where the depth keeps it off the deck, and calms its seaward half', () => {
+    const pier = world().layout.decks.find((d) => d.name === 'Azur Pier')!.rect;
     const b = world().layout.bounds;
     // Where the sand is 1.2 m deep the depth caps the waves at half a metre, under the deck's underside 1.1 m up.
     const x = b.beachStartX + (BEACH_W * (1.2 + CURB_H - WATER_Y)) / SAND_DROP;
@@ -254,7 +254,7 @@ describe('the waves over the beach and under the decks', () => {
       for (let u = b.landMinX; u <= b.beachStartX - 20; u += 9) worstQuay = Math.max(worstQuay, seaHeight(s, u, b.landMinZ - 2), seaHeight(s, u, b.landMaxZ + 2));
     }
     // The land stays dry: on every lattice point of land within 12 m of water (quays, sea walls, the promenade, the
-    // beaches, the Key and the county), at three moments of the storm, the drawn sea stays under the ground.
+    // beaches, the Isle and the county), at three moments of the storm, the drawn sea stays under the ground.
     let worstLand = -Infinity;
     let landPoints = 0;
     const W = world();

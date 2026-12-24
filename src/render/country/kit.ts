@@ -1,4 +1,4 @@
-// What Las Lomas County's places (town.ts, driveIn.ts, track.ts) draw with: one atlas of painted boards, signs and
+// What Les Collines County's places (town.ts, driveIn.ts, track.ts) draw with: one atlas of painted boards, signs and
 // surfaces for all of them, and one material over it, so each place is a single draw culled with the county. Each
 // place's plain pieces are vertex coloured and sample the atlas's white band; its painted ones are mapped onto a band.
 // Like the city's attractions (render/city/attractions.ts), the atlas's glow twin lights what is lit after dark.

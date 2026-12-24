@@ -1,4 +1,4 @@
-// First Azura Bank downtown (world/shops.ts Places.bank): its people, and the robbery one can read from the room. A gun drawn
+// First Azur Bank downtown (world/shops.ts Places.bank): its people, and the robbery one can read from the room. A gun drawn
 // in the hall puts everybody down; the guard goes for his own unless he is looked in the eye first. A while later one of the
 // tellers reaches for the alarm, which a gun on her stops and any shot sets off. The tills give little and at once; the vault
 // has a time lock, shorter if the manager is made to open it, and in it lie LOADS loads of money at LOAD_TIME s each: the
@@ -74,7 +74,7 @@ const PLEAS = ['Please! I only started on Monday!', 'Take it, just take it!'];
 export type BankLine = 'greet' | 'gun' | 'yield' | 'draw' | 'please' | 'key' | 'lock' | 'shut' | 'hail' | 'again';
 export const BANK_LINES: Readonly<Record<string, Readonly<Partial<Record<BankLine, readonly string[]>>>>> = {
   [GUARD]: {
-    greet: ['Welcome to First Azura. Tellers are straight ahead.', 'Take a number. We do not have numbers. Take a place, then.'],
+    greet: ['Welcome to First Azur. Tellers are straight ahead.', 'Take a number. We do not have numbers. Take a place, then.'],
     gun: ['Hey. Put that away, right now.'],
     yield: ['Okay! Okay. It is on the floor. Nobody pays me enough.'],
     draw: ['Drop it! Drop the gun!'],
@@ -88,7 +88,7 @@ export const BANK_LINES: Readonly<Record<string, Readonly<Partial<Record<BankLin
     lock: ['It still takes thirty seconds. I did not build the thing.'],
   },
   [HAILER]: {
-    hail: ['This is the San Azura Police! The bank is surrounded. Come out with your hands up!'],
+    hail: ['This is the Saint-Azur Police! The bank is surrounded. Come out with your hands up!'],
     again: ['You in the bank! Put the gun down and let those people go!', 'There is one door, and we are all looking at it. Walk out slowly!', 'Nobody has to get hurt over this! Think about your mother!'],
   },
 };

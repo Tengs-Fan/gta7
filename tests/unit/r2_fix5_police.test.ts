@@ -306,9 +306,9 @@ describe('the police come for a wanted player out on the pier, the marina or the
 });
 
 // ---------------------------------------------------------------------------
-// Medium: police cars chasing the player across Ocean Beach drive into the sea and sink
+// Medium: police cars chasing the player across Sable Beach drive into the sea and sink
 
-describe('police cars chasing the player across Ocean Beach stop at the water', () => {
+describe('police cars chasing the player across Sable Beach stop at the water', () => {
   function cam(sim: Sim, yaw: number, over: Partial<PlayerInput> = {}): PlayerInput {
     const p = sim.playerPos();
     return input({ cameraYaw: yaw, aimOrigin: { x: p.x - Math.sin(yaw) * 6, y: p.y + 3, z: p.z - Math.cos(yaw) * 6 }, aimDir: { x: Math.sin(yaw), y: 0, z: Math.cos(yaw) }, ...over });

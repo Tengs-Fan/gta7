@@ -1,4 +1,4 @@
-// What Las Lomas County's countryside lets the ear know: a sheet the view of its life (render/country/life) writes each
+// What Les Collines County's countryside lets the ear know: a sheet the view of its life (render/country/life) writes each
 // frame and the audio (fieldVoices.ts) reads, so neither imports the other. The three engines are continuous voices (the
 // crop-duster's, the combine's, the balloon's burner) with where each is and how loud it is (0 silent, 1 at its full
 // voice), and how the plane moves, and the crows' caws and the dog's barks are shots, drained by the audio as it plays them.

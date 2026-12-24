@@ -202,7 +202,7 @@ describe('rain streaks', () => {
     const { r } = setup('high');
     const seen: string[] = [];
     const compile = vi.spyOn(r.renderer, 'compile').mockImplementation((scene: THREE.Object3D) => {
-      scene.traverseVisible((o) => {
+      scene.traverse((o) => {
         if (o.name) seen.push(o.name);
       });
       return new Set() as never;
@@ -242,7 +242,7 @@ describe('rain cover map', () => {
       expect(coverAt(m, cx, cz)).toBeGreaterThan(1);
     }
     expect(W.layout.garages.length).toBeGreaterThan(0);
-    const pier = W.layout.decks.find((d) => d.name === 'Azura Pier')!;
+    const pier = W.layout.decks.find((d) => d.name === 'Azur Pier')!;
     const px = (pier.rect.minX + pier.rect.maxX) / 2;
     const pz = (pier.rect.minZ + pier.rect.maxZ) / 2;
     expect(coverAt(m, px, pz)).toBeCloseTo(pier.y, 5);

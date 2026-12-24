@@ -814,8 +814,8 @@ function posterTexture(): THREE.CanvasTexture {
       ctx.strokeStyle = fg;
       ctx.stroke();
     };
-    sheet(0, '#b8241c', '#f4d03f', 'AZURA', 'TYRES & RUBBER');
-    sheet(256, '#1d3557', '#f1faee', 'V8 CLUB', 'SAN AZURA 1987');
+    sheet(0, '#b8241c', '#f4d03f', 'AZUR', 'TYRES & RUBBER');
+    sheet(256, '#1d3557', '#f1faee', 'V8 CLUB', 'SAINT-AZUR 1987');
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -826,7 +826,7 @@ export class PropsView {
   readonly group = new THREE.Group();
   private readonly busStops: BusStopSigns;
   /**
-   * The batches holding any of the city's props, and those of Las Lomas County's alone (from country.firstProp up to
+   * The batches holding any of the city's props, and those of Les Collines County's alone (from country.firstProp up to
    * layout.firstQuaySignal, where the city's signals on the drowned cells' corners follow them).
    */
   private readonly visibility = new StaticVisibility();
@@ -973,7 +973,7 @@ export class PropsView {
     this.buildHeadstones(get('headstone'));
     this.buildFarmProps(get);
     this.buildRoadside(get('roadside'));
-    // Las Lomas County's two stop signs, the drive-in's speaker posts and its apple trees (buildTrees) are few, each in
+    // Les Collines County's two stop signs, the drive-in's speaker posts and its apple trees (buildTrees) are few, each in
     // one place: one batch each, not one per cell, as the farms' props are.
     this.makeInstanced(stopSignGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.2 }), get('stopSign'), PropsView.standard, { chunked: true });
     // The streetcar's poles and shelters, on the plan that has a line: one batch each, they stand along one loop.
@@ -984,7 +984,7 @@ export class PropsView {
     for (const i of get('lighthouse')) this.buildLighthouse(world.layout.props[i]!);
     for (const i of get('ferris')) this.buildFerris(world.layout.props[i]!);
     for (const i of get('boat')) this.buildBoat(world.layout.props[i]!);
-    // Las Lomas County's billboards carry its own ads (render/country/town.ts).
+    // Les Collines County's billboards carry its own ads (render/country/town.ts).
     get('billboard').filter((i) => world.layout.props[i]!.x >= world.layout.bounds.landMinX).forEach((i, k) => this.addBillboard(world.layout.props[i]!, k));
     this.makeInstanced(pumpGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.2 }), get('pump'), PropsView.standard);
     this.makeInstanced(speakerGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }), get('speaker'), PropsView.standard, { chunked: true });
@@ -1024,7 +1024,7 @@ export class PropsView {
   }
 
   /**
-   * Each frame: hides the batches farther than `city` m from (x, z), and those of Las Lomas County's props alone farther
+   * Each frame: hides the batches farther than `city` m from (x, z), and those of Les Collines County's props alone farther
    * than `county` m. `zoom` is how much narrower the camera's field of view is than its base (a scope's 8x): the distance
    * level sees a tree 80 m off through it as 10 m away.
    */
@@ -1362,7 +1362,7 @@ export class PropsView {
       depth,
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.31 + rng.range(-0.02, 0.02), 0.38, rng.range(0.2, 0.26)), 0.75),
     });
-    // Las Lomas County's apple trees: the trees' trunk, short, under the shrubs' leaves grown into a round crown, apples on
+    // Les Collines County's apple trees: the trees' trunk, short, under the shrubs' leaves grown into a round crown, apples on
     // it. Pippin Hollow's rows alone: one batch each, not one per cell.
     const apple = (p: Prop, m: THREE.Matrix4) => PropsView.standard(p, m);
     this.makeInstanced(treeTrunkGeometry(), trunk, orchard, (p, m) => {
@@ -1517,7 +1517,7 @@ export class PropsView {
   }
 
   /**
-   * Las Lomas County's farm props (world/country/farms.ts; the silos, bins and the windpump are the farms' own drawing,
+   * Les Collines County's farm props (world/country/farms.ts; the silos, bins and the windpump are the farms' own drawing,
    * render/country/farms.ts): fences, the propane tank, the scarecrows and the bale stacks, and the cows, which nod
    * as they graze (their heads turned about the neck by the foliage's clock). Few and small, spread over the county's
    * four farms: one batch each, not one per cell.
@@ -1556,7 +1556,7 @@ export class PropsView {
   }
 
   /**
-   * Las Lomas County's roadside furniture (world/country/oddities.ts): its mailboxes and hand-painted signs, every make of them
+   * Les Collines County's roadside furniture (world/country/oddities.ts): its mailboxes and hand-painted signs, every make of them
    * one batch (render/country/roadside.ts), each instance naming its own shape in `aPick`: the vertices of every other shape
    * are sent off the screen. They cast no shadow, which would be every shape's at every instance. A car knocks one over.
    */
@@ -1728,7 +1728,7 @@ export class PropsView {
       clip.set([r.minX, r.minZ, r.maxX, r.maxZ], k * 4);
     });
     pool.setAttribute('aClip', new THREE.InstancedBufferAttribute(clip, 4));
-    // On a rise (the path up Azura Point's bluff, world/terrain.ts) a pool lies along the slope under it.
+    // On a rise (the path up Azur Point's bluff, world/terrain.ts) a pool lies along the slope under it.
     const rises = this.world.layout.rises;
     const up = new THREE.Vector3(0, 1, 0);
     this.makeInstanced(pool, this.poolMat, lamps, (p, m) => {

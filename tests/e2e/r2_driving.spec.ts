@@ -5,7 +5,7 @@ test.describe('GTA 7 driving (round 2)', () => {
   test('a steering key winds the wheel in gradually at speed', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
-    // A sports car at 30 m/s heading south down Azura Ave, a long straight avenue, alone.
+    // A sports car at 30 m/s heading south down Azur Ave, a long straight avenue, alone.
     await page.evaluate(() => {
       const g = (window as Api).__gta7;
       g.godMode(true);

@@ -58,10 +58,10 @@ export function buildWoods(layout: CityLayout, land: CountyLakeland, rng: Rng, k
   land.signs.push({ id: 'pinewood', x: loopX(-335) + 5 + 3.5, z: -335, rot: -Math.PI / 2, lines: ['PINEWOOD', 'FIRE LOOKOUT 300 M', 'ONLY YOU CAN PREVENT FOREST FIRES.', 'NO PRESSURE.'] });
 
   // Coyote Pass's west mouth: the valley's welcome to traffic coming out of the pass.
-  land.signs.push({ id: 'welcome', x: -1606, z: PASS_Z - 12.5, rot: Math.PI / 2, lines: ['LAS LOMAS VALLEY', 'LAKE · PINES · NO SIGNAL'] });
+  land.signs.push({ id: 'welcome', x: -1606, z: PASS_Z - 12.5, rot: Math.PI / 2, lines: ['LES COLLINES VALLEY', 'LAKE · PINES · NO SIGNAL'] });
   keep.rects.push(mkRect(-1612, PASS_Z - 15, -1600, PASS_Z - 10));
 
-  land.labels.push({ name: 'Lake Lomas Campground', x: land.camp.fire.x, z: land.camp.fire.z + 18 }, { name: 'Pinewood Lookout', x: t.x, z: t.z - 24 });
+  land.labels.push({ name: 'Lake Collines Campground', x: land.camp.fire.x, z: land.camp.fire.z + 18 }, { name: 'Pinewood Lookout', x: t.x, z: t.z - 24 });
 
   // Boulders: a few at each place, then scattered through the open valley and along the lake's shore.
   const boulder = (x: number, z: number, size: number): void => {

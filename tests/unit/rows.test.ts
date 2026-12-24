@@ -1,4 +1,4 @@
-// The parcels of the blocks between bent streets (src/world/rows.ts), over every block of San Azura's street plan and of the bent test plan.
+// The parcels of the blocks between bent streets (src/world/rows.ts), over every block of Saint-Azur's street plan and of the bent test plan.
 
 import { describe, expect, it } from 'vitest';
 import { makeContact, obbVsObb, type OBB } from '../../src/core/collision';

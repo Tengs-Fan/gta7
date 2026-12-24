@@ -1,4 +1,4 @@
-// Las Lomas County's landscape (world/country/hills.ts): Coyote Ridge and the foothills stay off every road, plot and
+// Les Collines County's landscape (world/country/hills.ts): Coyote Ridge and the foothills stay off every road, plot and
 // verge, the fire road climbs no steeper than 18% up a shoulder no steeper than 21%, the ridge's sight cores stay buried,
 // the ridge hides what lies behind it and nothing more, cars and people climb it, its turbines are solid, and every
 // collider the county had before keeps its box, band and tag.
@@ -65,7 +65,7 @@ describe('the landscape keeps off everything that assumes flat ground', () => {
   it('is a 24 m ridge along the west coast, five foothills and the valley\'s seven hills of 4 to 12 m', () => {
     expect(rises.map((r) => r.kind)).toEqual(['ridge', ...Array.from({ length: 12 }, () => 'bell')]);
     expect(rises.slice(6).map((r) => r.name)).toEqual(['Vineyard Rise', 'West Bluff', 'Pine Rise', 'Needle Knoll', 'Mouth Knoll', 'Mouth Rise', 'Willow Knoll']);
-    expect(L.rises.map((r) => r.name)).toEqual(['Hillcrest Green', 'Azura Point']);
+    expect(L.rises.map((r) => r.name)).toEqual(['Hillcrest Green', 'Azur Point']);
     expect(rise(ridge.cx, -300)).toBe(24);
     for (const r of rises.slice(1)) {
       expect(r.height).toBeGreaterThanOrEqual(4);
@@ -99,7 +99,8 @@ describe('the landscape keeps off everything that assumes flat ground', () => {
 
   it('keeps every collider the county had before, and its props, appending the ridge\'s', () => {
     const rows = olderColliders(W).slice(0, COLLIDERS).map((c) => [c.id, c.circle, c.minX, c.minZ, c.maxX, c.maxZ, c.cx, c.cz, c.r, c.y0, c.y1, c.tag, c.breakable, c.propIndex]);
-    expect(sha(rows)).toBe('2aeae4f3892af32178650ec7814f28a94a7f0b2486351722d6a1922203709d85');
+    // Recorded again for the longer SAINT-AZUR letters on the hill and the lawn's trees and bushes they changed; nothing outside the park differs.
+    expect(sha(rows)).toBe('0352922089fede9130cd24aea81030f6917a2dac5cbb963370e6fb1b8a5d6772');
     const turbines = L.props.filter((p) => p.kind === 'turbine' && p.x < L.bounds.landMinX);
     expect(turbines.length).toBe(6);
     expect(L.props.indexOf(turbines[0]!)).toBeGreaterThanOrEqual(country.firstProp);
@@ -452,7 +453,7 @@ describe('reflector posts', () => {
     const view = new CountryView(W, new CityView(W), wind);
     const ls = new LightSprites();
     const sim = new Sim({ world: freshWorld(), ambient: false, police: false });
-    // Northbound up the Lomas Highway's west leg: the posts ahead light up, those behind stay dark.
+    // Northbound up the Collines Highway's west leg: the posts ahead light up, those behind stay dark.
     const car = sim.spawnVehicle('sedan', -1330, 100, Math.PI);
     ls.begin(new THREE.Vector3(-1330, 4, 108), 800);
     view.reflectors.glow(ls, car, 1);

@@ -147,7 +147,7 @@ function rideable(host: EntryHost, v: Vehicle): boolean {
   return v.speed < 0.6 && v.passengers.includes(null) && host.vehicles.some((o) => o.id === front && !o.removed && o.driver !== null);
 }
 
-/** Whether F can take a vehicle for `slot` now: he is on foot or swimming, up, and not locked out of control (a ride on AzuraLink, a countdown). */
+/** Whether F can take a vehicle for `slot` now: he is on foot or swimming, up, and not locked out of control (a ride on AzurLink, a countdown). */
 export function canTakeVehicle(slot: PlayerView): boolean {
   return slot.character.onFoot && !slot.down && slot.controlLock <= 0;
 }

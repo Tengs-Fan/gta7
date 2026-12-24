@@ -130,7 +130,7 @@ describe("The Angel's Share", () => {
     expect(m.lamp).not.toBeNull();
   }, 240_000);
 
-  it('hears a Marlin a long way off and a Puffin not at all, and loses the Marlin over open water', () => {
+  it('hears a Muskie a long way off and a Puffin not at all, and loses the Muskie over open water', () => {
     const beside = (kind: AngelsPlan['boat'], x: number, z: number, px: number, pz: number) => {
       const { sim, m } = begin(3, 1, harbourSim(3));
       step(sim, 0.2);
@@ -193,7 +193,7 @@ describe("The Angel's Share", () => {
     return all;
   };
 
-  it('is crossed unseen by a careful man in the Puffin, and sooner but hardly unheard in the Marlin, as Lou says', () => {
+  it('is crossed unseen by a careful man in the Puffin, and sooner but hardly unheard in the Muskie, as Lou says', () => {
     const [quiet, fast] = [cross('dinghy', true, SEEDS), cross('speedboat', true, SEEDS)];
     expect(quiet.clean).toBeGreaterThanOrEqual((SEEDS * 2) / 3);
     expect(fast.clean).toBeLessThanOrEqual(SEEDS / 3);
@@ -223,7 +223,7 @@ describe("The Angel's Share", () => {
     expect(m.won, `${m.failedReason} at ${sim.playerPos().x.toFixed(0)}, ${sim.playerPos().z.toFixed(0)}`).toBe(true);
     console.log(`[angels] to Lou on foot in ${took.toFixed(0)} s`);
     expect(said.some((t) => t.startsWith('Not him.'))).toBe(true);
-    expect(said.some((t) => t.startsWith('That is Tiburones behind you'))).toBe(false);
+    expect(said.some((t) => t.startsWith('That is Requins behind you'))).toBe(false);
     expect(sim.progress.money - money).toBe(4000);
     expect(angelsShare(sim)).toBe('lou');
     step(sim, 25);
@@ -231,17 +231,17 @@ describe("The Angel's Share", () => {
     expect(sim.player.pack).toBe(false);
   }, 240_000);
 
-  it('has the Tiburones after whoever drives off beside them', () => {
+  it('has the Requins after whoever drives off beside them', () => {
     const { sim, m } = begin(6, 3);
     const { lookout } = harbourSpots(sim.world);
     step(sim, 1);
     const car = sim.spawnVehicle('sedan', lookout.x + Math.sin(lookout.heading) * 14, lookout.z + Math.cos(lookout.heading) * 14, lookout.heading);
     placeInCar(sim, car);
     step(sim, 3, input({ throttle: 1 }));
-    expect(m.objectiveText).toBe('Lose the Tiburones');
+    expect(m.objectiveText).toBe('Lose the Requins');
   });
 
-  it('pays double at the castle, once the Tiburones there are dealt with', () => {
+  it('pays double at the castle, once the Requins there are dealt with', () => {
     // (He stands in the open and shoots it out: a player has the trees.)
     let won = 0;
     for (let seed = 1; seed <= 8; seed++) {

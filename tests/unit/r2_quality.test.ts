@@ -68,6 +68,7 @@ vi.mock('three', async (importOriginal) => {
     readonly shadowMap = { enabled: false, type: 0 };
     readonly capabilities = { getMaxAnisotropy: () => 16 };
     readonly xr = { enabled: false };
+    readonly extensions = { has: () => true };
     readonly coordinateSystem = actual.WebGLCoordinateSystem;
     autoClear = true;
     outputColorSpace = '';
@@ -102,13 +103,13 @@ vi.mock('three', async (importOriginal) => {
     }
     /** Compiles of the shadow stand-ins (Effects.shadowProbes: their own scene, the main scene's lights). */
     shadowCompiles = 0;
-    compile(_scene?: unknown, _camera?: unknown, targetScene?: unknown): void {
-      // (Revised, mission 3 effects: the warm-up also compiles the shadow stand-ins in a scene of their own, with the
-      // scene's lights; that compile is counted apart, so each warm-up is still one compile of the scene.)
-      if (targetScene) {
-        this.shadowCompiles++;
-        return;
-      }
+    compile(list: THREE.Object3D, _camera: THREE.Camera, scene: THREE.Scene): void {
+      // The warm-up hands its list over in parts: what stands in the scene, the shadows' stand-ins (without the scene's
+      // fog) and the rarer variants. The rain is in it once, so a warm-up is counted by it.
+      const names: string[] = [];
+      list.traverse((o) => names.push(o.name));
+      if (!scene.fog) this.shadowCompiles++;
+      if (!names.includes('rain')) return;
       this.compiles++;
       this.compileTargets.push(this.target);
     }
@@ -556,6 +557,22 @@ describe('GameRenderer quality tiers', () => {
     // Without the HDR output there is no scene target: compile for the canvas.
     const plain = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: false } });
     expect(fakeOf(plain).compileTargets).toEqual([null]);
+  });
+
+  it('built in steps, a tier switch draws nothing until what the camera sees has its shaders', () => {
+    const r = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR, inSteps: true });
+    while (!r.building.next().done);
+    const f = fakeOf(r);
+    expect(r.prepared).toBe(1);
+    r.setQuality('medium');
+    expect(r.prepared).toBeLessThan(1);
+    const draws = f.draws;
+    r.render(DT, false);
+    expect(f.draws).toBe(draws);
+    for (let i = 0; i < 10_000 && r.prepare() < 1; i++);
+    expect(r.prepared).toBe(1);
+    r.render(DT, false);
+    expect(f.draws).toBeGreaterThan(draws);
   });
 
   it('the pixel ratio follows dprCap x renderScale, and is re-read on resize', () => {

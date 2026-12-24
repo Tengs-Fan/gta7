@@ -1,6 +1,6 @@
 // Boot order and the loading screen's bar: fonts, then the asset preload, then the game.
 import { describe, expect, it, vi } from 'vitest';
-import { runBoot, type BootSteps } from '../../src/boot';
+import { ASSETS_SHARE, runBoot, type BootSteps } from '../../src/boot';
 import { loadingMarkup, setLoadingProgress } from '../../src/loadingScreen';
 import { AssetLibrary } from '../../src/render/assets/AssetLibrary';
 import type { AssetBackend } from '../../src/render/assets/backend';
@@ -24,7 +24,7 @@ describe('runBoot', () => {
   it('shows the loading screen, then fonts, then assets, then paints, then builds the game', async () => {
     const log: string[] = [];
     await runBoot(steps(log));
-    expect(log).toEqual(['loading', 'fonts', 'assets', 'progress 0.5', 'progress 1', 'paint', 'game']);
+    expect(log).toEqual(['loading', 'fonts', 'assets', `progress ${0.5 * ASSETS_SHARE}`, `progress ${ASSETS_SHARE}`, 'paint', 'game']);
   });
 
   it('builds the game only after a slow preload has settled', async () => {
@@ -38,6 +38,23 @@ describe('runBoot', () => {
     finish();
     await done;
     expect(log.indexOf('assets end')).toBeLessThan(log.indexOf('game'));
+  });
+
+  it('waits for a game built in steps, whose progress fills the rest of the bar', async () => {
+    const log: string[] = [];
+    await runBoot(steps(log, {
+      startGame: async (onProgress) => {
+        for (const f of [0, 0.5, 1]) {
+          onProgress(f);
+          await Promise.resolve();
+        }
+        log.push('game');
+      },
+    }));
+    const bar = log.filter((l) => l.startsWith('progress ')).map((l) => Number(l.slice(9)));
+    expect(bar).toEqual([...bar].sort((a, b) => a - b));
+    expect(bar[bar.length - 1]).toBe(1);
+    expect(log[log.length - 1]).toBe('game');
   });
 
   it('stops when the loading screen reports an unsupported browser', async () => {
@@ -59,7 +76,7 @@ describe('loading bar', () => {
   it('markup starts at 0% with a progressbar role', () => {
     expect(loadingMarkup()).toContain('role="progressbar"');
     expect(loadingMarkup()).toContain('width:0%');
-    expect(loadingMarkup()).toContain('LOADING SAN AZURA');
+    expect(loadingMarkup()).toContain('LOADING SAINT-AZUR');
   });
 
   it('follows the real preload: the fill never decreases and takes several values', async () => {
@@ -73,6 +90,7 @@ describe('loading bar', () => {
     };
     await runBoot(steps([], {
       assets: (p) => lib.preload(p, { backend }),
+      startGame: (onProgress) => onProgress(1),
       onProgress: (f) => {
         setLoadingProgress(ui, f);
         widths.push(parseFloat(fill.style.width!));

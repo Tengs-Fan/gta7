@@ -16,6 +16,7 @@ import { placeInCar, teleport } from './helpers';
 vi.mock('../../src/render/renderer', async () => {
   const { CameraController: Cam } = await import('../../src/render/camera');
   class GameRenderer {
+    readonly building = [];
     readonly cameraCtl = new Cam(16 / 9);
     currentQuality = 'high';
     readonly crowd = { hiddenId: -1 };
@@ -1597,7 +1598,7 @@ describe('a tutorial hint goes once it no longer applies', () => {
   });
 });
 
-describe('San Azura quick start and real frame timing', () => {
+describe('Saint-Azur quick start and real frame timing', () => {
   it('reports two FPS for half-second frames while retaining the physics time clamp', () => {
     const { game } = playGame();
     game.newGame({ intro: false });

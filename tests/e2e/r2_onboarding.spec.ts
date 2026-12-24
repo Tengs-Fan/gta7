@@ -64,7 +64,7 @@ test.describe('GTA 7 onboarding', () => {
     await expect.poll(() => strip.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.5);
     // The welcome says hello and names the key; it leaves Lou to the line.
     const help = page.locator('.help.show');
-    await expect(help).toContainText('Welcome to San Azura. Steal a ride with');
+    await expect(help).toContainText('Welcome to Saint-Azur. Steal a ride with');
     await expect.poll(() => help.evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.5);
     await expect(help).not.toContainText('Lou');
     const hud = await page.evaluate(() => {

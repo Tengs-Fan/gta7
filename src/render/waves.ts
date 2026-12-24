@@ -152,7 +152,7 @@ export const SURF_SHOAL = 1.3;
 export const SURF_Q = 2.4;
 /**
  * Breakers roll in only where the seabed shelves gently, fading out as its slope (the depth's gradient) steepens from the
- * first of these to the second: the east beach's sand falls 1 in 34; Las Lomas County's shores, 1 in 5, and the quays'
+ * first of these to the second: the east beach's sand falls 1 in 34; Les Collines County's shores, 1 in 5, and the quays'
  * walls get none (their breakers would be a stripe a few metres long).
  */
 export const SURF_SHELVE = [0.05, 0.1] as const;

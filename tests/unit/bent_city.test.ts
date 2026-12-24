@@ -1,4 +1,4 @@
-// A city on a street plan that bends (tests/support/bentPlan.ts, and San Azura's own): what must hold of its shape whatever the plan.
+// A city on a street plan that bends (tests/support/bentPlan.ts, and Saint-Azur's own): what must hold of its shape whatever the plan.
 
 import { describe, expect, it } from 'vitest';
 import { makeContact, obbVsObb, type OBB } from '../../src/core/collision';
@@ -154,7 +154,7 @@ describe.each([BENT_PLAN, streetPlan()])('a city that bends: $name', (plan) => {
     expect(bad.slice(0, 10)).toEqual([]);
   });
 
-  it("raises Azura Point as a hill in its coast's own shape: no wall but a low scarp by the sea, the lighthouse on its level top", () => {
+  it("raises Azur Point as a hill in its coast's own shape: no wall but a low scarp by the sea, the lighthouse on its level top", () => {
     const hill = bluffRise(L.rises);
     const q = hill.bounds;
     const up = (x: number, z: number) => riseAt(L.rises, x, z);
@@ -180,12 +180,12 @@ describe.each([BENT_PLAN, streetPlan()])('a city that bends: $name', (plan) => {
     expect(scarp).toBeLessThan(2.6);
     const light = L.props.find((p) => p.kind === 'lighthouse')!;
     const rail = lookoutRail(L);
-    const point = L.headlands.find((h) => h.name === 'Azura Point')!;
+    const point = L.headlands.find((h) => h.name === 'Azur Point')!;
     // The tests' own plan has a point too short for a level top.
     if (plan !== BENT_PLAN) for (const [x, z] of [[light.x - 9, light.z - 7], [light.x + 9, light.z + 11], [rail.minX, rail.minZ], [rail.maxX, rail.minZ]] as const) expect(up(x, z), `the top at ${x}, ${z}`).toBeCloseTo(hill.height, 3);
     for (let z = light.z + 12; z < point.box!.maxZ; z += 1) expect(Math.abs(up(light.x, z + 1) - up(light.x, z)), `the path at ${z}`).toBeLessThan(0.21);
-    // Smuggler's Key, which reaches into the hill's box, lies flat.
-    const key = L.headlands.find((h) => h.name === "Smuggler's Key")!;
+    // Smuggler's Isle, which reaches into the hill's box, lies flat.
+    const key = L.headlands.find((h) => h.name === "Smuggler's Isle")!;
     for (const r of key.rects) for (const [x, z] of over(IDENTITY, r, 4)) expect(up(x, z)).toBe(0);
     for (const c of terrainCores([hill])) for (const [x, z] of over(IDENTITY, { minX: c.minX - CORE_INSET, minZ: c.minZ - CORE_INSET, maxX: c.maxX + CORE_INSET, maxZ: c.maxZ + CORE_INSET }, 2)) expect(CURB_H + up(x, z)).toBeGreaterThan(c.y1 + CORE_COVER - 1e-3);
   });

@@ -1,4 +1,4 @@
-// Life in Las Lomas County's countryside, presentation only: no sim state, no colliders, no draw from the sim's random
+// Life in Les Collines County's countryside, presentation only: no sim state, no colliders, no draw from the sim's random
 // streams. The crows (flocks.ts, crows.ts), the dairy's dog (dog.ts), the crop-duster biplane, the combine harvester in
 // the wheat and the dawn balloon (flight.ts) are driven from the renderer's frame with the sim's clock, the cars and the
 // player's position; what they sound like goes on a sheet for the audio (audio/lifeSounds.ts).

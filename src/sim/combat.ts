@@ -949,7 +949,7 @@ export class CombatSystem {
       res.ny = hit.ny;
       res.nz = hit.nz;
     }
-    // The slopes of the rises (world/terrain.ts), the city's and Las Lomas County's, followed exactly.
+    // The slopes of the rises (world/terrain.ts), the city's and Les Collines County's, followed exactly.
     const rises = sim.world.layout.rises;
     const county = sim.world.layout.country.rises;
     const tr = sim.world.riseRay(ox, oy, oz, dx, dy, dz, minT, res.t);

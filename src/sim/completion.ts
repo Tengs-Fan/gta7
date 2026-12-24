@@ -47,7 +47,7 @@ import { registerStatRow } from './statRows';
 
 export { registerStatRow, statRows, type CompletionView, type StatRow } from './statRows';
 
-/** Rampages in San Azura (the rampage pickups). */
+/** Rampages in Saint-Azur (the rampage pickups). */
 export const RAMPAGE_COUNT = 3;
 
 const entries: CompletionEntry[] = [];

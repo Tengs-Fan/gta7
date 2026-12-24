@@ -1567,10 +1567,21 @@ body {
   font-family: 'Anton', Impact, sans-serif;
   font-size: 28px;
   letter-spacing: 3px;
+  text-align: center;
   color: #d8dce4;
 }
 
+.loading .note {
+  height: 0;
+  margin-top: 14px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 17px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
 .loading .bar {
+  margin-inline: auto;
   width: 260px;
   margin-top: 16px;
 }
@@ -1741,7 +1752,7 @@ body {
   }
 }
 
-/* San Azura: a quiet frame for the city, with warm paper, coral and sea-glass accents. */
+/* Saint-Azur: a quiet frame for the city, with warm paper, coral and sea-glass accents. */
 .title-eyebrow,
 .panel-eyebrow,
 .title-input-note {

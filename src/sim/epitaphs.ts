@@ -1,4 +1,4 @@
-// Eternal Palms Cemetery's epitaphs (world/attractions.ts): twelve headstones that stand whatever hits them, each with
+// Eternal Rest Cemetery's epitaphs (world/attractions.ts): twelve headstones that stand whatever hits them, each with
 // a marker in front of it. E there shows its line, and the first reading of each counts (EPITAPHS n/12); the ones read
 // are kept per Progress and saved (EPITAPH_KEY). A read stone's marker dims (for slot 0, whose marker colours these are).
 
@@ -23,7 +23,7 @@ export const EPITAPHS: readonly string[] = [
   'HE WENT TO SOUTHGATE TO GET A SANDWICH.',
   'HERE LIES DALE. HE WAS JUST GOING TO MOVE HIS CAR.',
   'LOVING WIFE. KEPT THE RECEIPT FOR EVERYTHING. EVEN THIS.',
-  'FINALLY GOT THROUGH ON THE AZURA TALK CALL-IN LINE. CHET HUNG UP.',
+  'FINALLY GOT THROUGH ON THE AZUR TALK CALL-IN LINE. CHET HUNG UP.',
   'HE ASKED THE GULLS NICELY. THE GULLS SAID NO.',
 ];
 

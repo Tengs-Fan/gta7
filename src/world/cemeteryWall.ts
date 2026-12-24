@@ -1,4 +1,4 @@
-// The wall round Eternal Palms Cemetery and the piers of its gate, from the layout alone. Solid (staticWorld.ts gives each piece a
+// The wall round Eternal Rest Cemetery and the piers of its gate, from the layout alone. Solid (staticWorld.ts gives each piece a
 // collider after every other, so no older one changes its number), and drawn from the same pieces (render/city/cemetery.ts).
 
 import { attractionOf } from './attractions';

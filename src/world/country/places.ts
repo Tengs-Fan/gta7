@@ -1,5 +1,5 @@
-// Las Lomas County's places (docs/map.md, "Las Lomas: roads outside the grid"): Dry Creek, the crossroads town with the
-// county's one traffic light, the Moonbeam Drive-In on the shore of Lomas Sound and the Gravel Gulch dirt track. Pure
+// Les Collines County's places (docs/map.md, "Les Collines: roads outside the grid"): Dry Creek, the crossroads town with the
+// county's one traffic light, the Moonbeam Drive-In on the shore of Collines Sound and the Gravel Gulch dirt track. Pure
 // data, no rendering. buildPlaces is a content pass of the county's (after the landscape and the farms) and only
 // appends: its stores are buildings of district 'country' (StaticWorld adds their colliders after every older one), then
 // props, POIs, footpaths and parking bays, and the solids StaticWorld adds after the county's props. It draws nothing
@@ -95,7 +95,7 @@ export interface TrackAnchors {
   /** The whoops' and the tabletops' ramps (ids), and the tabletops' decks (in layout.decks). */
   ramps: number[];
   tables: Rect[];
-  /** The dirt drive in from the Lomas Highway. */
+  /** The dirt drive in from the Collines Highway. */
   drive: Rect;
 }
 
@@ -143,7 +143,7 @@ export function noPlaces(): CountyPlaces {
 // Dry Creek
 
 /**
- * Dry Creek round its crossroads at (-840, -268): the main street is the Lomas Highway (its kerbs at z -276 and -260),
+ * Dry Creek round its crossroads at (-840, -268): the main street is the Collines Highway (its kerbs at z -276 and -260),
  * the cross street Hollister Lane north and Creek Road south (kerbs at x -845 and -835). The verges (sidewalks.ts) run
  * 1.5 m off the kerbs: along the north kerb, up the east of Hollister Lane and down the west of Creek Road. North of the
  * main street the stores stand behind a boardwalk on the verge; south of it, behind nose-in parking and a boardwalk.
@@ -269,7 +269,7 @@ function buildDryCreek(layout: CityLayout, rng: Rng, places: CountyPlaces): void
 
   // The sheriff's door and Bang Bang's, on their boardwalks: a bust out here walks out of the one (bustStation).
   const sheriff = store('sheriff');
-  layout.pois.push({ id: 'sheriff', kind: 'police', name: 'Las Lomas County Sheriff', x: doorX(sheriff), z: S_FRONT - STEP, heading: Math.PI, frame: IDENTITY, bay: null, block: -1 });
+  layout.pois.push({ id: 'sheriff', kind: 'police', name: 'Les Collines County Sheriff', x: doorX(sheriff), z: S_FRONT - STEP, heading: Math.PI, frame: IDENTITY, bay: null, block: -1 });
   const guns = store('guns');
   layout.pois.push({ id: 'guns_county', kind: 'gunshop', name: 'Bang Bang Guns & Bait', x: doorX(guns), z: N_FRONT + STEP, heading: 0, frame: IDENTITY, bay: null, block: -1 });
 
@@ -344,7 +344,7 @@ function buildDryCreek(layout: CityLayout, rng: Rng, places: CountyPlaces): void
 
 /**
  * The drive-in on the county's east shore: a 30 x 14 m screen facing west across the lot, the city behind it over
- * Lomas Sound, its picture's foot SCREEN.y0 up. The cars stand in ROWS arcs round the screen's foot, nose to it, a
+ * Collines Sound, its picture's foot SCREEN.y0 up. The cars stand in ROWS arcs round the screen's foot, nose to it, a
  * speaker post between each pair; the booth and the stand behind them, the gate and the marquee on Creek Road.
  */
 const SCREEN = { x: -716, z: 120, w: 30, y0: 4, y1: 18 };
@@ -402,7 +402,7 @@ function buildDriveIn(layout: CityLayout, places: CountyPlaces): void {
 // Gravel Gulch
 
 /**
- * The dirt track south of the Lomas Highway's south leg: a lap of about 1.1 km from the start line on its north
+ * The dirt track south of the Collines Highway's south leg: a lap of about 1.1 km from the start line on its north
  * straight, clockwise round the outside with a hairpin loop up its middle, every turn of TRACK_R m. As a turtle from
  * the start line heading east: [straight m] or [turn: degrees, positive to the left].
  */

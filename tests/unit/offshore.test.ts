@@ -1,7 +1,9 @@
-// Turbine Row and Smuggler's Key (world/offshore.ts): the turbines stand in the sea and stop what runs into them, the
-// world reaches out past them by whole collider cells, and the Key is land with its walls, jetty and stash, appended
+// Turbine Row and Smuggler's Isle (world/offshore.ts): the turbines stand in the sea and stop what runs into them, the
+// world reaches out past them by whole collider cells, and the Isle is land with its walls, jetty and stash, appended
 // after everything older so the city, its colliders and its pickups stay as they were.
 
+// Recorded again for Saint-Azur's names and the longer letters on the hill: against the old tree the hashed rows differ only in names' strings, the
+// letters' colliders and nine of the park's trees and bushes by the letters.
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -41,7 +43,7 @@ const turbines = L.props.filter((p) => p.kind === 'turbine' && p.y === WATER_Y);
 const key = L.headlands.find((h) => h.name === KEY_NAME)!;
 const onKey = (x: number, z: number, margin = 0) => key.rects.some((r) => rectContains(r, x, z, margin));
 
-/** A Marlin at (x, z) facing `heading`, the player at its helm. */
+/** A Muskie at (x, z) facing `heading`, the player at its helm. */
 function marlin(x: number, z: number, heading: number): { sim: Sim; boat: Vehicle } {
   const sim = makeSim({ seed: 9, police: false });
   const boat = sim.spawnVehicle('speedboat', x, z, heading);
@@ -51,7 +53,7 @@ function marlin(x: number, z: number, heading: number): { sim: Sim; boat: Vehicl
 }
 
 describe('Turbine Row', () => {
-  it('stands ten turbines in two staggered rows, 110 m apart, clear of the Key and 60 m inside the world', () => {
+  it('stands ten turbines in two staggered rows, 110 m apart, clear of the Isle and 60 m inside the world', () => {
     const b = L.bounds;
     expect(turbines).toHaveLength(10);
     for (const [i, t] of turbines.entries()) {
@@ -72,16 +74,16 @@ describe('Turbine Row', () => {
     expect((b.cityMinZ - PROMENADE_W - 160 - b.worldMinZ) % W.grid.cell).toBe(0);
     // Every collider older than the offshore ones (the first turbine's on) is the one the city builds without them:
     // captured at 4323153 as the m3_buildings colliders hash, before Turbine Row, and again on the merged round-2 head
-    // as the colliders it builds with buildOffshore left out (the hill's, the attractions' and AzuraLink's among them),
-    // and once more when Las Lomas County moved four of them, two lamps, a tree and a bench, out of the links' mouths.
+    // as the colliders it builds with buildOffshore left out (the hill's, the attractions' and AzurLink's among them),
+    // and once more when Les Collines County moved four of them, two lamps, a tree and a bench, out of the links' mouths.
     const first = W.propColliders[L.props.indexOf(turbines[0]!)]!;
-    expect(sha(olderColliders(W).slice(0, first).map(({ obb: _, ...c }) => c))).toBe('ca0025d7549e165d0e149354928d618ba0357db72c9b486e0a9918ef5c8d4a19');
-    // After them: a pillar per turbine and the Key's palms and jetty lamp, the last props; then the solids the earlier
+    expect(sha(olderColliders(W).slice(0, first).map(({ obb: _, ...c }) => c))).toBe('ce641d0b6bf09325c04001a7a0d90b8524bfc134dea266e4ef2f7a661d85572b');
+    // After them: a pillar per turbine and the Isle's palms and jetty lamp, the last props; then the solids the earlier
     // passes append past every prop (the rises' cores, the letters and the lookout's parapet, the attractions'), the
-    // battery's walls, AzuraLink's pylons and stations, and last Las Lomas County's (the bridge's parapets and its arch's
+    // battery's walls, AzurLink's pylons and stations, and last Les Collines County's (the bridge's parapets and its arch's
     // portal posts, its props but the scrub, then its rises' cores and Lookout Point's parapet, tower posts and cab, then
     // its buildings (the farms' farmhouses, then Dry Creek's stores), the farms' barns' walls and roofs and hedgerows, the
-    // places' solids, Lake Lomas's and Pinewood's, the valley's farms' hedgerows and solids, and the oddities'), and last the
+    // places' solids, Lake Collines's and Pinewood's, the valley's farms' hedgerows and solids, and the oddities'), and last the
     // signals on the drowned cells' corners (layout.firstQuaySignal on).
     const rest = W.grid.colliders.slice(first);
     const tags: Record<string, string[]> = {
@@ -135,7 +137,7 @@ describe('Turbine Row', () => {
       nearest = Math.min(nearest, Math.hypot(boat.pos.x - t.x, boat.pos.z - t.z));
       return input({ throttle: 1 });
     });
-    console.log(`[offshore] a Marlin at full throttle at turbine (${t.x}, ${t.z}): nearest ${nearest.toFixed(2)} m, now ${boat.speed.toFixed(1)} m/s at z ${boat.pos.z.toFixed(1)}`);
+    console.log(`[offshore] a Muskie at full throttle at turbine (${t.x}, ${t.z}): nearest ${nearest.toFixed(2)} m, now ${boat.speed.toFixed(1)} m/s at z ${boat.pos.z.toFixed(1)}`);
     expect(boat.pos.z).toBeGreaterThan(t.z);
     expect(nearest).toBeGreaterThan(TURBINE_BASE + boat.halfW - 0.3);
     expect(boat.speed).toBeLessThan(5);
@@ -174,7 +176,7 @@ describe('Turbine Row', () => {
   });
 });
 
-describe("Smuggler's Key", () => {
+describe("Smuggler's Isle", () => {
   it('is land with its own name, ground cover, a jetty and Fort Contraband', () => {
     for (const r of key.rects) {
       const x = (r.minX + r.maxX) / 2;
@@ -183,7 +185,7 @@ describe("Smuggler's Key", () => {
       expect(W.zoneName(x, z)).toBe(KEY_NAME);
       expect(headlandAt(L, x, z)).toBe(key);
     }
-    expect(W.zoneName(250, -560)).toBe('San Azura Bay');
+    expect(W.zoneName(250, -560)).toBe('Saint-Azur Bay');
     // Turf or dirt everywhere on it, with no patch laid twice.
     const patches = L.ground.filter((g) => key.rects.some((r) => rectContains(r, (g.rect.minX + g.rect.maxX) / 2, (g.rect.minZ + g.rect.maxZ) / 2)));
     const area = (r: { minX: number; minZ: number; maxX: number; maxZ: number }) => (r.maxX - r.minX) * (r.maxZ - r.minZ);
@@ -218,15 +220,15 @@ describe("Smuggler's Key", () => {
     expect(sim.player.pos.y).toBeCloseTo(CURB_H, 2);
   });
 
-  it('runs a Marlin aground at its bank and stops one at the jetty, and stops a walker at the battery wall', () => {
+  it('runs a Muskie aground at its bank and stops one at the jetty, and stops a walker at the battery wall', () => {
     const bank = marlin(270, -575, Math.PI);
     step(bank.sim, 5, input({ throttle: 1 }));
-    console.log(`[offshore] Marlin at the Key's south bank: z ${bank.boat.pos.z.toFixed(2)}, ${bank.boat.speed.toFixed(2)} m/s`);
+    console.log(`[offshore] Muskie at the Isle's south bank: z ${bank.boat.pos.z.toFixed(2)}, ${bank.boat.speed.toFixed(2)} m/s`);
     expect(bank.boat.pos.z).toBeGreaterThan(-610 + bank.boat.halfL - 0.5);
     expect(bank.boat.speed).toBeLessThan(1);
     const jetty = marlin(225, -596, Math.PI / 2);
     step(jetty.sim, 5, input({ throttle: 1 }));
-    console.log(`[offshore] Marlin at the jetty: x ${jetty.boat.pos.x.toFixed(2)}, ${jetty.boat.speed.toFixed(2)} m/s`);
+    console.log(`[offshore] Muskie at the jetty: x ${jetty.boat.pos.x.toFixed(2)}, ${jetty.boat.speed.toFixed(2)} m/s`);
     expect(jetty.boat.pos.x).toBeLessThan(248 - jetty.boat.halfL + 0.5);
     expect(jetty.boat.speed).toBeLessThan(1);
     // On foot in the fort's yard, walking north into the seaward wall.
@@ -239,8 +241,8 @@ describe("Smuggler's Key", () => {
   });
 
   it('keeps a rifle and armor in the ruins, and every older pickup where it was', () => {
-    // The pickups' kinds, tags and positions as captured at 4323153, before the Key, without and with the street-crime
-    // pickups, and again on the merged round-2 head, where the rises lift two of them (a package on Azura Point's
+    // The pickups' kinds, tags and positions as captured at 4323153, before the Isle, without and with the street-crime
+    // pickups, and again on the merged round-2 head, where the rises lift two of them (a package on Azur Point's
     // plateau, the molotov on Hillcrest Green's slope) and every kind, tag, x and z is main's.
     const OLDER = { false: '950bedbf0bbd77f09172e1b4e611053571d566f5f78a7dcf7364182a279897ad', true: 'd7ad99631e2572668c116b249f5ef070dde9a21b381c64a0a5492b29bcb5fecb' };
     for (const streetCrime of [false, true]) {

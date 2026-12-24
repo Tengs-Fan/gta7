@@ -1,4 +1,4 @@
-// Las Lomas County's four farms (world/country/farms.ts, sim/farms.ts): where everything stands (in the farm plots, 12 m
+// Les Collines County's four farms (world/country/farms.ts, sim/farms.ts): where everything stands (in the farm plots, 12 m
 // and more off every road edge, nothing older moved), the barns that blind the helicopter, the corn that hides a target
 // and drags at a car, the propane tank that goes up, the hedgerows that stop sight but not the camera, the cows tipped
 // at night in single player that stand up again at dawn (on a Sim and, once, on a multiplayer client's mirror alike),
@@ -36,7 +36,7 @@ function drive(sim: Sim, x: number, z: number, heading: number, speed: number) {
   return v;
 }
 
-describe('Las Lomas County: the farmsteads', () => {
+describe('Les Collines County: the farmsteads', () => {
   it('stands every farm collider in a farm plot, 12 m and more off every road edge', () => {
     const boxes: Array<{ what: string; r: Rect }> = [];
     L.props.slice(0, L.country.lakeland.forest.first).forEach((p, i) => {
@@ -184,7 +184,7 @@ describe('Las Lomas County: the farmsteads', () => {
   });
 });
 
-describe('Las Lomas County: the cows', () => {
+describe('Les Collines County: the cows', () => {
   /** Slot 0's player on foot beside cow `k`, 1.8 m off her flank. */
   function beside(sim: Sim, k: number): void {
     const p = sim.world.layout.props[farms.cows[k]!]!;
@@ -297,7 +297,7 @@ describe('Las Lomas County: the cows', () => {
   });
 });
 
-describe('Las Lomas County: the dairy\'s farmer', () => {
+describe('Les Collines County: the dairy\'s farmer', () => {
   it('stands at his pasture\'s gate, facing his cows, only while a player is near the dairy', () => {
     const sim = makeSim({ police: false, ambient: true });
     const at = farms.dairyman;
@@ -339,7 +339,7 @@ describe('Las Lomas County: the dairy\'s farmer', () => {
   });
 });
 
-describe('Las Lomas County: the scarecrows', () => {
+describe('Les Collines County: the scarecrows', () => {
   /** Knocks every scarecrow down under a car's bumper. */
   function knockAll(sim: Sim): void {
     const v = sim.spawnVehicle('sedan', 0, 0, 0);

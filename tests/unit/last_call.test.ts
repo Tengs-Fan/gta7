@@ -149,11 +149,11 @@ describe("Benny's fate", () => {
     enterVehicle(sim, active(sim).vehicles.find((v) => v.kind === 'muscle')!);
     stepUntil(sim, objectiveIs(sim, /^Break out/), 3);
     parkAt(sim, s.passMouth.x, s.passMouth.z, s.passMouth.heading);
-    stepUntil(sim, objectiveIs(sim, 'Lose the cops in Las Lomas Valley'), 2);
+    stepUntil(sim, objectiveIs(sim, 'Lose the cops in Les Collines Valley'), 2);
     sim.cheats.neverWanted = true;
     sim.police.dismissAll();
     sim.wanted.clear();
-    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Lomas'), 5);
+    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Collines'), 5);
     expect(sim.distToPlayer(s.lakeside.x, s.lakeside.z)).toBeGreaterThan(380);
     step(sim, 5);
     parkAt(sim, s.lake.x, s.lake.z);
@@ -174,10 +174,10 @@ describe("Benny's fate", () => {
     enterVehicle(sim, active(sim).vehicles.find((v) => v.kind === 'muscle')!);
     stepUntil(sim, objectiveIs(sim, /^Break out/), 3);
     parkAt(sim, s.passMouth.x, s.passMouth.z, s.passMouth.heading);
-    stepUntil(sim, objectiveIs(sim, 'Lose the cops in Las Lomas Valley'), 2);
+    stepUntil(sim, objectiveIs(sim, 'Lose the cops in Les Collines Valley'), 2);
     sim.police.dismissAll();
     parkAt(sim, -1990, -520);
-    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Lomas'), 150);
+    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Collines'), 150);
     step(sim, 40);
     expect(said.filter((l) => /^Benny Two-Tone \(phone\)/.test(l)).length).toBe(2);
     parkAt(sim, s.lake.x, s.lake.z);

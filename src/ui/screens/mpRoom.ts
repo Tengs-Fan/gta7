@@ -88,7 +88,7 @@ export function showRaces(ctx: MenuCtx, onClose?: () => void): boolean {
   if (!mp) return false;
   const el = h('div', 'screen dim');
   const panel = h('div', 'panel runs-panel mp-races');
-  panel.appendChild(h('div', 'panel-eyebrow', 'SAN AZURA / HEAD-TO-HEAD'));
+  panel.appendChild(h('div', 'panel-eyebrow', 'SAINT-AZUR / HEAD-TO-HEAD'));
   panel.appendChild(h('h2', '', 'STREET RUNS'));
   const info = h('p', 'runs-intro');
   panel.appendChild(info);

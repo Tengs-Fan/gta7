@@ -1,4 +1,4 @@
-// The AI on Las Lomas County's roads (world/country): a route car drives the loop at speed on its lanes, ambient
+// The AI on Les Collines County's roads (world/country): a route car drives the loop at speed on its lanes, ambient
 // traffic streams and flows round the county for ten minutes without sticking or ending up in the water, the police
 // chase a car over the causeway with units placed on the county's lanes, a mission's chasers come from those lanes only
 // once the player is off the city's land, a roadblock stands on the causeway, and the GPS leads into the fields.
@@ -26,8 +26,8 @@ function camera(car: Vehicle, back = false) {
   return input({ aimOrigin: { x: car.pos.x - fx * 8, y: car.pos.y + 3, z: car.pos.z - fz * 8 }, aimDir: { x: fx / n, y: -0.1 / n, z: fz / n }, cameraYaw: Math.atan2(fx, fz) });
 }
 
-describe('Las Lomas County: driving AI', () => {
-  it('drives a route car from Magnolia Ave round the loop and home over the Southgate Bridge, on its lanes, at speed', () => {
+describe('Les Collines County: driving AI', () => {
+  it('drives a route car from Maple Ave round the loop and home over the Southgate Bridge, on its lanes, at speed', () => {
     const sim = makeSim({ seed: 3, police: false, ambient: false });
     const roads = sim.roads;
     const g22 = roads.node(0, 2).id;
@@ -37,7 +37,7 @@ describe('Las Lomas County: driving AI', () => {
     sim.addDriver(v, 'civilian', 'route');
     v.ai!.speedMul = 1;
     v.ai!.setLane(lane, 5);
-    // Round the west leg first (the Lomas Highway's bends), then back to Southgate Ave east of Harbor Blvd.
+    // Round the west leg first (the Collines Highway's bends), then back to Southgate Ave east of Harbor Blvd.
     const legs = [{ x: -1330, z: 0 }, { x: -430, z: 270 }];
     v.ai!.setDestination(legs[0]!.x, legs[0]!.z);
     const priv = v.ai as unknown as { pathOffset: number };
@@ -61,13 +61,13 @@ describe('Las Lomas County: driving AI', () => {
     expect(leg).toBe(legs.length);
     expect(worst).toBeLessThan(2);
     expect(fastest).toBeGreaterThan(18);
-    expect(visited.has('Magnolia Causeway')).toBe(true);
+    expect(visited.has('Maple Causeway')).toBe(true);
     expect(visited.has('Southgate Bridge')).toBe(true);
   });
 
   it('streams ambient traffic round the county for ten minutes: none stopped through 30 s of green lights, none in the water', () => {
     const sim = makeSim({ seed: 6, police: false, ambient: true, startHour: 12 });
-    // On the Lomas Highway's verge between Dry Creek and the Hollister T, slowly looking round.
+    // On the Collines Highway's verge between Dry Creek and the Hollister T, slowly looking round.
     const x = -972;
     const z = -279;
     const p = sim.player;
@@ -109,7 +109,7 @@ describe('Las Lomas County: driving AI', () => {
     sim.cheats.godMode = true;
     sim.missions.noBust = true;
     const roads = sim.roads;
-    // West along Magnolia Ave from Palmetto St, through the gateway onto the causeway.
+    // West along Maple Ave from Bouleau St, through the gateway onto the causeway.
     const lane = roads.lanesBetween(roads.node(1, 2).id, roads.node(0, 2).id)[0]!;
     const car = sim.spawnVehicle('sports', lane.sx + lane.dx * 10, lane.sz + lane.dz * 10, lane.heading);
     placeInCar(sim, car);
@@ -149,7 +149,7 @@ describe('Las Lomas County: driving AI', () => {
       pools.push(items);
       return pick(items);
     }) as typeof sim.rng.pick;
-    // On Magnolia Ave 10 m east of the gateway, the causeway's lanes 22 m off, at Vera's ram targets' 110-170 m.
+    // On Maple Ave 10 m east of the gateway, the causeway's lanes 22 m off, at Vera's ram targets' 110-170 m.
     const gate = sim.roads.node(0, 2);
     teleport(sim, gate.x + 10, gate.z);
     expect(m.laneSpotNear(110, 170)).not.toBeNull();
@@ -183,7 +183,7 @@ describe('Las Lomas County: driving AI', () => {
     for (const c of rb!.cars) expect(Math.abs(c.pos.z + 268)).toBeLessThan(8);
   });
 
-  it('leads the GPS from the city down Magnolia Ave or Southgate Ave and on into the fields', () => {
+  it('leads the GPS from the city down Maple Ave or Southgate Ave and on into the fields', () => {
     const sim = makeSim({ seed: 1, police: false, ambient: false });
     const dairy = { x: -970, z: -60 };
     const route = gpsRoute(sim, dairy.x, dairy.z);

@@ -1,5 +1,5 @@
 // The ground's detail (render/city/groundDetail.ts, surfaces.ts): High compiles it in and Medium and Low out, costing no
-// more texture reads or derivatives than before; what belongs to a kerbed street stays on the city's roads, off Las Lomas
+// more texture reads or derivatives than before; what belongs to a kerbed street stays on the city's roads, off Les Collines
 // County's and off every junction pad; drains, oil and bays fall where the rules put them, and every client draws the
 // same pattern from the same world.
 
@@ -115,7 +115,7 @@ describe('tiers', () => {
   });
 });
 
-describe("the city's street detail stays off Las Lomas County", () => {
+describe("the city's street detail stays off Les Collines County", () => {
   /** The oil at the stop lines, the trenches and the junction boxes' seams: the city variant's own. */
   const cityOnly = ['vRoadSide', 'oilEdge', 'trSeam', 'bseam'];
 

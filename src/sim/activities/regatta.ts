@@ -1,5 +1,5 @@
 // The Gull Regatta: a timed boat course from the Marina up the coast outside the surf, a slalom through Turbine Row,
-// round Smuggler's Key and the lighthouse on Azura Point and home again. In a boat near the Marina, T starts it: stop
+// round Smuggler's Isle and the lighthouse on Azur Point and home again. In a boat near the Marina, T starts it: stop
 // in the start gate, a three-second countdown, then fourteen gates in order against the clock, with bronze, silver and
 // gold, cash and a saved best as on the street runs. Single player only.
 
@@ -45,10 +45,10 @@ export const REGATTA_REACH = 60;
 export const REGATTA_GATE_R = 14;
 
 /**
- * The course, every gate at least 30 m from a turbine and from the Key's rocks: outside the pier's end and up the coast,
- * a slalom through Turbine Row's near row (south of one tower, north of the next), then once round the Key (down its
- * east side, west along its south side, up the channel between it and Azura Point), round the lighthouse at the
- * Point's tip, back east along the Key's north side and down the coast to the Marina.
+ * The course, every gate at least 30 m from a turbine and from the Isle's rocks: outside the pier's end and up the coast,
+ * a slalom through Turbine Row's near row (south of one tower, north of the next), then once round the Isle (down its
+ * east side, west along its south side, up the channel between it and Azur Point), round the lighthouse at the
+ * Point's tip, back east along the Isle's north side and down the coast to the Marina.
  */
 export const REGATTA_GATES: readonly RegattaGate[] = [
   { x: 725, z: 40, label: 'Pier end' },
@@ -56,18 +56,18 @@ export const REGATTA_GATES: readonly RegattaGate[] = [
   { x: 700, z: -745, label: 'Turbine Row' },
   { x: 588, z: -835, label: 'Slalom' },
   { x: 476, z: -745, label: 'Slalom' },
-  { x: 350, z: -600, label: "Smuggler's Key" },
+  { x: 350, z: -600, label: "Smuggler's Isle" },
   { x: 255, z: -553, label: 'Northshore Bay' },
-  { x: 166, z: -615, label: 'Key channel' },
+  { x: 166, z: -615, label: 'Isle channel' },
   { x: 85, z: -705, label: 'Lighthouse' },
   { x: 252, z: -745, label: 'Fort Contraband' },
   { x: 720, z: -560, label: 'North beach' },
-  { x: 728, z: -200, label: 'Ocean Beach' },
+  { x: 728, z: -200, label: 'Sable Beach' },
   { x: 725, z: 40, label: 'Pier end' },
   { x: REGATTA_START.x, z: REGATTA_START.z, label: 'Finish' },
 ];
 
-/** Medal times (s) in a Marlin, from a scripted lap's time (regatta.test.ts): gold about 5% over it, silver 25%, bronze 60%. */
+/** Medal times (s) in a Muskie, from a scripted lap's time (regatta.test.ts): gold about 5% over it, silver 25%, bronze 60%. */
 export const REGATTA_TIMES = { gold: 131, silver: 155, bronze: 199 } as const;
 /** Gold's payout; silver pays 70% of it and bronze 45%, as on the street runs. */
 export const REGATTA_REWARD = 1500;

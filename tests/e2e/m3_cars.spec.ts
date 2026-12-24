@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { boot, newGame, type Api } from './helpers';
+import { boot, newGame, type Api, shadersBuilt } from './helpers';
 
 // Mission 3 cars on the real WebGL renderer: every car kind draws its tinted glass, lamp lenses and the shade under it,
 // its first spawn after the warm-up builds no shader program, and the cars come through tier switches and a lost and
@@ -142,6 +142,7 @@ test.describe('GTA 7 mission 3 cars', () => {
           const g = (window as Api).__gta7;
           g.game.applySettings({ ...g.game.settings, quality: tier }, false);
         }, tier);
+        await shadersBuilt(page);
         await page.waitForTimeout(500);
       }
       await page.waitForTimeout(800);

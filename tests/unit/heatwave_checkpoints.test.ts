@@ -22,7 +22,7 @@ function heatwaveSim(opts: { police?: boolean } = {}): Sim {
 
 const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 const objective = (sim: Sim) => sim.missions.active?.objectiveText ?? '';
-/** Vans standing in the world in the Tiburones' teal (the mission's own or a failed attempt's). */
+/** Vans standing in the world in the Requins' teal (the mission's own or a failed attempt's). */
 const tealVans = (sim: Sim) => sim.vehicles.filter((v) => !v.removed && !v.destroyed && v.kind === 'van' && v.color === TIBURONES);
 /** Gang members alive anywhere in the world. */
 const gangAlive = (sim: Sim) => sim.characters.filter((c) => !c.removed && c.alive && c.role === 'gang');

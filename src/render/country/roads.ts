@@ -1,4 +1,4 @@
-// Las Lomas County's roads: asphalt ribbons along each road's centre line, mitred at its bends, gravel shoulders either
+// Les Collines County's roads: asphalt ribbons along each road's centre line, mitred at its bends, gravel shoulders either
 // side of them, a pad on every junction, and the links' mouths through the promenade (the causeway's and the highway's
 // ribbons run on to the gateways' boxes); white edge lines, the highway's dashed lane lines, a dashed yellow centre line
 // (a double solid one round the highway's bends) and stop lines at the signals. Flush with the ground, so the paint sits

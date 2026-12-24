@@ -8,7 +8,7 @@ import { installCombatDebug } from './combatDebug';
 import { installDebugApi, registerDebug } from './debug';
 import { netOptionsFromUrl } from './net/url';
 import { runBoot } from './boot';
-import { loadingMarkup, setLoadingProgress } from './loadingScreen';
+import { loadingMarkup, setLoadingNote, setLoadingProgress } from './loadingScreen';
 import { assets, type AssetKind } from './render/assets';
 import { browserBackend } from './render/assets/browser';
 import { fetchFirstPeople, loadPeople } from './render/assets/people';
@@ -69,8 +69,8 @@ async function boot(): Promise<void> {
         if (useAssets) await Promise.all([assets.preload(onProgress, { backend: browserBackend }), fetchFirstPeople(), fetchSights(standingPlan().sights ?? [])]);
       },
       onProgress: (f) => setLoadingProgress(ui, f),
-      paint: () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))),
-      startGame: () => startGame(ui, canvas, useAssets),
+      paint,
+      startGame: (onProgress) => startGame(ui, canvas, useAssets, onProgress),
     });
   } catch (err) {
     console.error(err);
@@ -78,9 +78,27 @@ async function boot(): Promise<void> {
   }
 }
 
-function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: boolean): void {
-  ui.innerHTML = '';
-  const game = new Game(canvas, ui);
+/** Resolves once the page has drawn. In a hidden tab, which draws nothing, soon after. */
+const paint = (): Promise<void> => new Promise((r) => (document.hidden ? setTimeout(r, 0) : requestAnimationFrame(() => setTimeout(r, 0))));
+
+/** Building the game for longer than this, the loading screen says why. */
+const SLOW_BUILD_MS = 9000;
+
+async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: boolean, onProgress: (fraction: number) => void): Promise<void> {
+  const making = Game.makeParts(canvas);
+  const since = performance.now();
+  let made = making.next();
+  while (!made.done) {
+    onProgress(made.value);
+    // A driver that has not seen the shaders takes its time over them, and Firefox builds them one after the other.
+    if (performance.now() - since > SLOW_BUILD_MS) setLoadingNote(ui, 'Preparing the graphics. This takes longest on the first visit.');
+    await paint();
+    made = making.next();
+  }
+  onProgress(1);
+  await paint();
+  const loading = ui.querySelector('.loading');
+  const game = new Game(canvas, ui, made.value);
   if (useAssets && !game.renderer.software) void loadPeople(game.renderer.crowd.avatars);
   installDebugApi(game);
   installCombatDebug(game);
@@ -95,6 +113,8 @@ function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: boolea
     game.noteEvent('rejection', String(e.reason instanceof Error ? e.reason.message : e.reason));
   });
   game.start();
+  // The loading screen stays until the game has drawn its first picture under it: the page was black in between.
+  void paint().then(paint).then(() => loading?.remove());
   // ?mp=1 joins a multiplayer room straight away (no WebSocket is opened otherwise).
   const mp = netOptionsFromUrl(location.search, location, !!document.querySelector('meta[name="gta7-server"]'));
   if (mp) void game.joinMultiplayer(mp);

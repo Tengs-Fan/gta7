@@ -3,6 +3,7 @@
 // up (VAL-MPSIM-006), 2-4 player runs through the server's latched input path are deterministic (VAL-MPSIM-008), and
 // single-player traces are unchanged (VAL-MPSIM-010, with sp_trace.test.ts).
 
+// The trace recorded again for Saint-Azur's names: against the old tree only the ten mission texts that name a course or a street differ.
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Room } from '../../server/room';
@@ -352,7 +353,7 @@ describe('single player is unchanged by the multiplayer core (VAL-MPSIM-010)', (
     // and again once the NaN scrub went (a dead player's health is no longer floored at -1000) and the map was broken
     // up, four bays drowned into it and the ring road bridged across their mouths (docs/map.md), once the attractions
     // pass rebuilt two cells (props renumbered, Old Man Hollister on his porch while the player is near), once
-    // Smuggler's Key's stash took the next two entity ids, once both stood together on the merged round-2 head, and
+    // Smuggler's Isle's stash took the next two entity ids, once both stood together on the merged round-2 head, and
     // once round 8 filled the lone player's streets (more traffic and a bigger crowd while he is at peace and off the
     // clock, cars started on the road ahead of him, the crowd streamed ahead of him driving, the streets filled as he
     // comes out of the hospital or the station), and once round 9's vehicleEnter named the driver pulled out of a jacked
@@ -366,6 +367,6 @@ describe('single player is unchanged by the multiplayer core (VAL-MPSIM-010)', (
     const now = `${JSON.stringify(recordSpTrace({ streetCrime: true }))}\n`;
     const hash = createHash('sha256').update(now).digest('hex');
     console.log(`[mpsim-010] streetCrime trace sha256 ${hash}`);
-    expect(hash).toBe('e12c67f2606f5a16dc74e658556d32ebd3c72d2c373511c6712ac61ae63da41b');
+    expect(hash).toBe('9a96122b6bd892b29cc98f8dfb4ab70eda125051617f9073da61e12a671883ad');
   }, 120_000);
 });

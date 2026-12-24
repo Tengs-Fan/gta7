@@ -1,15 +1,15 @@
-// The Lakefront: San Azura's Bend moved towards a city on a lake, by geometry alone. The junctions, their names and
+// The Lakefront: Saint-Azur's Bend moved towards a city on a lake, by geometry alone. The junctions, their names and
 // their arms are the Bend's, so everything that names a place by them moves along.
 //
 // The models. The south shore is a harbour front: quays and slips, green islands with lagoons off it, a long spit in
-// the east. Cortez Canal winds through a green valley. Azura Ave is the straight main street from the ferry dock to the
-// Green, and Vista Ave runs round a circle west of the valley. Southgate's blocks are long and narrow.
+// the east. Cartier Canal winds through a green valley. Azur Ave is the straight main street from the ferry dock to the
+// Green, and Bellevue Ave runs round a circle west of the valley. Southgate's blocks are long and narrow.
 
 import { BEND, drawPlan, type CityPlan, type Corner, type Drawing } from './streetPlan';
 import { closedCurve, type Shore } from './outline';
 import { mkRect } from './layout';
 
-/** The circle on Vista Ave and Central Ave: its middle and its radius. Its four junctions stand on its diagonals. */
+/** The circle on Bellevue Ave and Central Ave: its middle and its radius. Its four junctions stand on its diagonals. */
 export const CIRCLE = { x: -374, z: -98, r: 60 } as const;
 /** A quarter of the circle from one junction to the next: the two junctions and the corner between them. */
 const D = CIRCLE.r * Math.SQRT1_2;
@@ -33,7 +33,7 @@ v[2] = [[-290, -488], [-275, -375, 100], [-286, -268, 80], [-322, -183, 60], NE,
 // The river.
 v[3] = [[-131, -590], [-160, -450, 110], [-206, -330, 100], [-172, -225, 90], [-222, -110, 90], [-196, -5, 90], [-232, 100, 90], [-184, 215, 90], [-212, 330, 90], [-164, 440, 90], [-172, 600]];
 v[4] = [[-32, -520], [-70, -438, 45], [-42, -355, 45], [-72, -272, 60], [-75, -190, 100], [-92, -42, 100], [-118, 74, 60], [-124, 130, 100], [-112, 205, 100], [-106, 300, 100], [-82, 530]];
-// Azura Ave, the main street: one straight line.
+// Azur Ave, the main street: one straight line.
 v[5] = [[26, -520], [-10, 540]];
 // Its next neighbour meets Central Ave at a sharp corner.
 v[6] = [[165, -520], [102, -255, 60], [78, -165, 60], [64, -60, 50], [97, 58, 40], [97, 104, 40], [66, 185, 60], [54, 300, 60], [90, 540]];
@@ -55,10 +55,10 @@ const cut = (...p: [number, number][]): Shore[] => p.map(([x, z]) => [x, z, 'qua
 const south: Shore[] = [
   // The spit, half a kilometre of rubble out into the lake.
   [636, 566, 'rock'], [704, 634, 'rock'], [700, 690, 'rock'], [723, 742, 'rock'], [728, 812, 'rock'], [708, 866, 'rock'], [732, 926, 'rock'], [704, 984, 'rock'], [654, 1016, 'rock'], [632, 1008, 'rock'], [654, 984, 'rock'], [674, 940, 'rock'], [654, 908, 'rock'], [674, 872, 'rock'], [684, 818, 'rock'], [648, 796, 'rock'], [656, 762, 'rock'], [643, 700, 'rock'], [653, 652, 'rock'], [628, 604, 'rock'], [584, 588, 'rock'],
-  // Coral Bay.
+  // Cedar Bay.
   [510, 546, 'rock'], [414, 550, 'rock'], [400, 520, 'quay'], [380, 482, 'quay'], [344, 466, 'quay'], [312, 480, 'quay'], [322, 524, 'quay'],
   // The harbour front, from the east: a long pier, a broad quay round a basin that opens to the south, the short one of the
-  // boats, the ferry's at the foot of Azura Ave, a wide one cut at a slant and a stub by the river.
+  // boats, the ferry's at the foot of Azur Ave, a wide one cut at a slant and a stub by the river.
   ...cut([322, 590], [296, 592], [294, 562], [274, 562], [276, 636], [246, 636], [244, 560]),
   ...cut([222, 560], [224, 628], [186, 630], [184, 580], [138, 582], [140, 620], [108, 622], [106, 560]),
   ...cut([84, 560], [86, 592], [62, 594], [60, 560]),
@@ -67,7 +67,7 @@ const south: Shore[] = [
   [-205, 562, 'quay'],
   // Port Basin.
   ...cut([-296, 542], [-312, 424], [-344, 424], [-346, 510], [-374, 510], [-376, 424], [-414, 424], [-416, 535], [-442, 535], [-444, 424], [-505, 424], [-512.2, 290], [-512.2, 246]),
-  // Pelican Harbor, as on the Bend.
+  // Loon Harbour, as on the Bend.
   ...BEND.south.slice(BEND.south.findIndex((p) => p[1] === 180)),
 ];
 
@@ -81,7 +81,7 @@ const ISLANDS: ReadonlyArray<{ name: string; sandy: number; shore: readonly (rea
   { name: 'Gull Island', sandy: 0.6, shore: [[-78, 682], [-46, 672], [-20, 684], [-40, 698], [-70, 700]] },
 ];
 
-/** Azura Point: two horns of bluff, and between them a cove whose water is deep right under the lookout. */
+/** Azur Point: two horns of bluff, and between them a cove whose water is deep right under the lookout. */
 const COVE: Shore[] = [[24, -545, 'cliff'], [40, -590, 'cliff'], [43, -626, 'cliff'], [51, -652, 'cliff'], [66, -657, 'cliff'], [76, -642, 'cliff'], [88, -637, 'cliff'], [100, -642, 'cliff'], [110, -657, 'cliff'], [125, -652, 'cliff'], [133, -628, 'cliff'], [134, -604, 'cliff']];
 const at = (x: number, z: number) => BEND.north.findIndex((p) => p[0] === x && p[1] === z);
 const north: Shore[] = [...BEND.north.slice(0, at(24, -545)), ...COVE, ...BEND.north.slice(at(160, -562))];
@@ -96,6 +96,7 @@ export const LAKEFRONT: Drawing = {
   north,
   south,
   extras: {
+    north: true,
     // Broad and high enough for the castle on its top: 32% at its steepest.
     hill: { rx: 74, rz: 100, plateau: 25, height: 10 },
     bluffs: {
@@ -111,10 +112,10 @@ export const LAKEFRONT: Drawing = {
     southSea: 480,
     sights: [{ id: 'tower', bi: 6, bj: 9, front: 'W' }, { id: 'hall', bi: 5, bj: 6, front: 'W' }, { id: 'dome', bi: 6, bj: 9, front: 'S' }, { id: 'flatiron', bi: 5, bj: 4, front: 'S' }, { id: 'market', bi: 4, bj: 9, front: 'S' }, { id: 'castle', bi: 5, bj: 0, front: 'S' }],
     // Narrow brick houses in and below the circle, and the market street that leads to it.
-    quarters: [{ bi: 1, bj: 4 }, { bi: 1, bj: 5 }, { bi: 0, bj: 2, market: 'Palmetto St' }, { bi: 1, bj: 2, market: 'Palmetto St', lot: { x: -333, z: -214 } }, { bi: 0, bj: 3, market: 'Palmetto St' }],
+    quarters: [{ bi: 1, bj: 4 }, { bi: 1, bj: 5 }, { bi: 0, bj: 2, market: 'Bouleau St' }, { bi: 1, bj: 2, market: 'Bouleau St', lot: { x: -333, z: -214 } }, { bi: 0, bj: 3, market: 'Bouleau St' }],
     distillery: { bi: 2, bj: 8 },
     courts: true,
-    // From the foot of Azura Ave across the harbour to Ferry Island.
+    // From the foot of Azur Ave across the harbour to Ferry Island.
     jetties: [
       { rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },
       { rect: mkRect(16, 674, 20, 722), boat: 'dinghy' },
@@ -122,14 +123,14 @@ export const LAKEFRONT: Drawing = {
       { rect: mkRect(66, 591, 69, 614), boat: 'dinghy' },
       { rect: mkRect(77, 590, 80, 618), boat: 'speedboat' },
     ],
-    // Up Azura Ave from the ferry past the city hall, round by Vista Ave's circle and the gabled houses, and along the harbour.
+    // Up Azur Ave from the ferry past the city hall, round by Bellevue Ave's circle and the gabled houses, and along the harbour.
     streetcar: [[5, 10], [5, 2], [2, 2], [2, 10]],
     quays: [
       { use: 'market', rect: mkRect(-124, 563, -48, 628), lane: { x: -88, z0: 570, z1: 606 }, stroll: [-1.1, 1.1].flatMap((d) => [554, 566.8, 579.6, 592.4, 605.2, 611].map((z): [number, number] => [-88 + d, d < 0 ? z : 1165 - z])) },
       { use: 'boats', rect: mkRect(54, 552, 94, 600), stroll: [[65, 557], [65, 573], [67.5, 587.5], [78.5, 587.5], [80, 573], [79.5, 557]] },
       { use: 'sand', rect: mkRect(108, 564, 136, 622), stroll: [[113.5, 556], [113.5, 586], [113.5, 616], [137.4, 616], [137.4, 586], [137.4, 556]] },
     ],
-    // The spit, from the end of Ocean Dr to its tip.
+    // The spit, from the end of Shore Dr to its tip.
     wild: Float64Array.of(606, 556, 640, 588, 676, 628, 672, 690, 686, 740, 700, 800, 692, 850, 682, 880, 692, 925, 684, 960, 664, 995),
     mountainsFrom: (150 * Math.PI) / 180,
     islands: ISLANDS.map(({ name, sandy, shore }) => ({ name, sandy, pts: closedCurve(shore, 3) })),

@@ -32,7 +32,7 @@ const LOU_PHONE = 'Mama Lou (phone)';
 const DEX = 'Dex Moreau';
 const DEX_PHONE = 'Dex Moreau (phone)';
 const PATROL = 'Harbour patrol';
-const WATCHER = 'Tiburones lookout';
+const WATCHER = 'Requins lookout';
 
 /** Checkpoints: at the dock, with the cask on the island, and back in the city with it. */
 const DOCK = 1;
@@ -60,7 +60,7 @@ const LOOKOUT_SEES = 75;
 const HANDED = 1.6;
 /** Not handed over with one of them this near (m). */
 const TAILED = 60;
-/** The castle's Tiburones are there once he is this near (m), so many at first and so many when those are down to one. */
+/** The castle's Requins are there once he is this near (m), so many at first and so many when those are down to one. */
 const CASTLE_NEAR = 95;
 const FIRST = 3;
 const SECOND = 2;
@@ -153,9 +153,9 @@ function* over(m: MissionCtx, patrol: Patrol): Script {
     const own = sim.vehicles.find((v) => v.kind === kind && v.owner === 'moored' && !v.removed && !v.driver && v.drivable && Math.hypot(v.pos.x - at.x, v.pos.z - at.z) < 25);
     return own ? m.take(own) : m.spawnVehicle(kind, at.x, at.z, at.heading);
   }) as [Vehicle, Vehicle];
-  const marks = [m.mark(fast, 'Marlin: fast and loud', 0x3dd9ff), m.mark(quiet, 'Puffin: slow and quiet', 0x3dd9ff)];
+  const marks = [m.mark(fast, 'Muskie: fast and loud', 0x3dd9ff), m.mark(quiet, 'Puffin: slow and quiet', 0x3dd9ff)];
   m.objective('Take a boat: the fast one, or the quiet one');
-  m.call(...([LOU_PHONE, 'Two boats. The Marlin is quick, and the whole harbour hears it. Nobody ever looked twice at a Puffin.'] as const));
+  m.call(...([LOU_PHONE, 'Two boats. The Muskie is quick, and the whole harbour hears it. Nobody ever looked twice at a Puffin.'] as const));
   const his = () => sim.player.vehicle?.spec.class === 'boat';
   const ashore = () => onLand(sim) && islandUnder(sim, sim.player.pos.x, sim.player.pos.z) && sim.player.pos.z > 830;
   yield m.until(() => his() || ashore());
@@ -237,13 +237,13 @@ function* back(m: MissionCtx, patrol: Patrol): Script {
   yield* m.say(LOU_PHONE, 'You have it? Forty years in the sand, and I could cry. Bring it to the lane in the old distillery, and I bring two glasses.');
   yield* m.wait(1.5);
   yield* m.say(DEX_PHONE, 'Kai. A gentleman at Wrenfield Castle collects old whisky, and he pays eight thousand. Lou pays four, and then she sings.');
-  yield* m.say(DEX_PHONE, 'One thing. The Tiburones have heard of it too, so expect company at the dock and at the castle.');
+  yield* m.say(DEX_PHONE, 'One thing. The Requins have heard of it too, so expect company at the dock and at the castle.');
   yield m.until(() => onLand(sim) && !islandUnder(sim, sim.player.pos.x, sim.player.pos.z));
   m.unmark(mk);
   done();
 }
 
-/** The Tiburones' car at the dock and the one who stands by it: they are after whoever leaves in a hurry. */
+/** The Requins' car at the dock and the one who stands by it: they are after whoever leaves in a hurry. */
 function lookouts(m: MissionCtx): { tailed: () => boolean } {
   const { sim } = m;
   const { lookout, quay } = harbourSpots(sim.world);
@@ -267,7 +267,7 @@ function lookouts(m: MissionCtx): { tailed: () => boolean } {
   const lost = () => !after && !sim.player.vehicle && passed && sim.distToPlayer(car.pos.x, car.pos.z) > 70;
   onTheWay(m, {
     when: [
-      [() => after, [LOU_PHONE, 'That is Tiburones behind you! Lose them before you go anywhere, baby.']],
+      [() => after, [LOU_PHONE, 'That is Requins behind you! Lose them before you go anywhere, baby.']],
       [heard(48), [WATCHER, 'Watch the cars. Whoever has that cask will leave here in a hurry.']],
       [() => passed && heard(60)(), [WATCHER, 'Not him. Nobody walks home with eight thousand dollars.']],
       [lost, [LOU_PHONE, 'You walked right past them? Nobody ever looks at a man on foot. My husband never learned that.']],
@@ -317,7 +317,7 @@ function castleGang(m: MissionCtx, gate: { x: number; z: number; heading: number
       c.brain!.homeX = gate.x + (s.x - gate.x) * 0.3;
       c.brain!.homeZ = gate.z + (s.z - gate.z) * 0.3;
       all.push(c);
-      marks.set(c, m.markEnemy(c, 'Tiburones'));
+      marks.set(c, m.markEnemy(c, 'Requins'));
     }
     waves++;
   };
@@ -346,7 +346,7 @@ function* deliver(m: MissionCtx): Generator<(dt: number) => boolean, { to: Share
   const clear = castleGang(m, gate);
   const marks = [m.mark(lane, 'Mama Lou: $4,000', 0xffd23d, 3), m.mark(gate, 'The castle: $8,000', 0x3dd9ff, 3)];
   m.watch(() => {
-    const text = sim.wanted.level > 0 ? 'Lose the cops first' : tailed() ? 'Lose the Tiburones' : sim.distToPlayer(gate.x, gate.z) < CASTLE_NEAR && !clear() ? 'Get rid of the Tiburones at the castle' : 'Take the cask to Lou at the distillery, or to the castle';
+    const text = sim.wanted.level > 0 ? 'Lose the cops first' : tailed() ? 'Lose the Requins' : sim.distToPlayer(gate.x, gate.z) < CASTLE_NEAR && !clear() ? 'Get rid of the Requins at the castle' : 'Take the cask to Lou at the distillery, or to the castle';
     if (!m.won && m.objectiveText !== text) m.objective(text);
     // The GPS leads to the first marker: to the one he is making for.
     const [i, j] = marks.map((k) => m.markers.indexOf(k)) as [number, number];
@@ -388,7 +388,7 @@ function* job(m: MissionCtx): Script {
   );
   m.givePlayer('pistol', 60);
   sim.player.armor = Math.max(sim.player.armor, 50);
-  // In his pocket: the way down to the water is Halcones' turf, and they mind a gun in a stranger's hand.
+  // In his pocket: the way down to the water is Faucons' turf, and they mind a gun in a stranger's hand.
   sim.player.inventory.current = 'fists';
   if (m.resume < DOCK) {
     m.objective('Go down to the ferry dock');

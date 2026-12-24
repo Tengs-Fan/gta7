@@ -150,7 +150,7 @@ export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 340, 
  * which mixes rim and body cards. Past 60 m a card is a few pixels, and the coverage boost (FOLIAGE_COVERAGE) keeps
  * the crown as full as the near one: High's alone, which has the boost, draws this model.
  */
-export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 140, bush: 70, cypress: 140, maple: 190, brush: 52 };
+export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 140, bush: 70, cypress: 140, maple: 190, brush: 32 };
 
 /** The atlas: three open sprays (tiles 0-2) and a dense round clump (tile 3) in a 2x2 grid; [u0, v0, u1, v1] with v up. */
 const PAD = 0.004;
@@ -384,7 +384,7 @@ export function broadleafSamples(kind: BroadleafKind): readonly number[] {
 }
 
 /** Leaf cards of the county's crowns a couple of hundred metres off, where there are hundreds in view and the dark inside is most of what shows. */
-const LEAF_CARDS_LEAST = { maple: 80, brush: 16 } as const;
+const LEAF_CARDS_LEAST = { maple: 80, brush: 10 } as const;
 /** The first of a crown's leaves, its dark inside with them: what is drawn of a broadleafGeometry far off, and farther. */
 export const farVertices = (kind: 'maple' | 'brush', least = false): number => CORE_VERTICES + (least ? LEAF_CARDS_LEAST : LEAF_CARDS_FAR)[kind] * CARD_VERTICES;
 

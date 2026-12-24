@@ -1,4 +1,4 @@
-// The shape of San Azura: where its streets run, which of them are closed, where the sea comes in and where the coast lies.
+// The shape of Saint-Azur: where its streets run, which of them are closed, where the sea comes in and where the coast lies.
 // Nothing else in the game holds a coordinate that this plan could move.
 //
 // The city's eleven streets from north to south (V) and eleven from west to east (H) are drawn here as a road engineer
@@ -7,7 +7,7 @@
 // The models. Central Ave is San Francisco's Market Street: north of it the old town stands nearly straight, south of it
 // a second grid hangs from it at 28 degrees, and the triangles between the two are the city's odd blocks. Westside is a
 // small grid tilted against Harbor Blvd. Hillcrest's streets wind round its Green like contour lines. The docks keep to
-// the harbour's quays. Ocean Dr is an arc of 680 m round one point out in the bay (Copacabana, Naples).
+// the harbour's quays. Shore Dr is an arc of 680 m round one point out in the bay (Copacabana, Naples).
 
 import { GRID_N } from './constants';
 import { shoreCurve, type Shore } from './outline';
@@ -27,7 +27,7 @@ export interface CityPlan extends StreetPlan {
   /** The land's edge down to the foot of the beach. */
   coast: Coast[];
   beach: Beach;
-  /** Cortez Canal's middle line, from sea to sea. */
+  /** Cartier Canal's middle line, from sea to sea. */
   canal: Float64Array;
   drives: PlanDrive[];
 }
@@ -46,7 +46,7 @@ export interface Drawing {
   south: readonly Shore[];
   drives: readonly (readonly Corner[])[];
   /** What a plan may have besides: see StreetPlan. */
-  extras?: Pick<StreetPlan, 'hill' | 'bluffs' | 'spur' | 'valley' | 'arches' | 'islands' | 'southSea' | 'jetties' | 'mountainsFrom' | 'wild' | 'sights' | 'quays' | 'quarters' | 'distillery' | 'courts' | 'streetcar'>;
+  extras?: Pick<StreetPlan, 'hill' | 'bluffs' | 'spur' | 'valley' | 'arches' | 'islands' | 'southSea' | 'jetties' | 'mountainsFrom' | 'wild' | 'sights' | 'quays' | 'quarters' | 'distillery' | 'courts' | 'streetcar' | 'north'>;
 }
 
 /** The line that is water, and how wide. */
@@ -62,7 +62,7 @@ const central = slant(-88);
 const market = slant(-22);
 const canalSt = slant(70);
 
-/** The point out in the bay that Ocean Dr, Reef St, the boardwalk and the beach all bend round. */
+/** The point out in the bay that Shore Dr, Frost St, the boardwalk and the beach all bend round. */
 export const BAY = { x: 1076, z: 85 } as const;
 const OCEAN_R = 681;
 const REEF_R = 773;
@@ -85,15 +85,15 @@ function bayArc(r: number, z0: number, z1: number): Corner[] {
 const V: readonly (readonly Corner[])[] = [
   // Harbor Blvd: cut across the north-west corner, straight through the two links' junctions, a bow between them.
   [[-444, -352], [-470, -302, 60], [-470, -230, 150], [-491, -160, 150], [-495, -40, 200], [-490, 70, 200], [-470, 190, 200], [-470, 392]],
-  // Palmetto St wanders through Westside's tilted grid.
+  // Bouleau St wanders through Westside's tilted grid.
   [[-385, -402], [-380, -268, 80], [-408, -205, 60], [-368, -44, 90], [-402, 90, 90], [-366, 230, 120], [-350, 392]],
   [[-290, -488], [-269, -375, 100], [-281, -268, 100], [-322, -140, 200], [-320, -10, 200], [-266, 262, 300], [-222, 524]],
-  // Cortez Canal, bent round the old town.
+  // Cartier Canal, bent round the old town.
   [[-131, -590], [-238, 30, 350], [-94, 585]],
   [[-32, -520], [-70, -438, 45], [-42, -355, 45], [-72, -272, 60], [-75, -190, 100], [-92, -42, 100], [-143, 74, 60], [-143, 130, 100], [-131, 205, 80], [-104, 300, 80], [-34, 530]],
   [[62, -520], [10, -400, 90], [26, -262, 90], [-13, -188, 90], [-36, -10, 90], [-93, 118, 130], [-74, 215, 90], [-38, 310, 90], [26, 535]],
   [[165, -520], [90, -255, 60], [55, -178, 60], [33, 22, 60], [-32, 140, 50], [-14, 215, 60], [40, 320, 60], [98, 540]],
-  // Delgado St goes round the Green's east side and swerves where the slanted grid meets Southgate's.
+  // Delorme St goes round the Green's east side and swerves where the slanted grid meets Southgate's.
   [[222, -520], [270, -400, 70], [184, -246, 70], [126, -165, 60], [108, 62, 60], [48, 176, 50], [47, 232, 60], [100, 299, 60], [176, 535]],
   // Sunset Ave sweeps from the hill to the south shore.
   [[368, -520], [368, -372, 100], [294, -235, 150], [232, -120, 150], [215, 121, 200], [212, 270, 200], [238, 355, 200], [296, 545]],
@@ -102,7 +102,7 @@ const V: readonly (readonly Corner[])[] = [
 ];
 
 const H: readonly (readonly Corner[])[] = [
-  // Northshore Blvd runs over the mouths of Gull Bay and Northshore Bay and rounds the north-east corner into Ocean Dr.
+  // Northshore Blvd runs over the mouths of Gull Bay and Northshore Bay and rounds the north-east corner into Shore Dr.
   [[-292, -484], [-205, -502, 200], [-80, -504, 200], [62, -512, 200], [222, -500, 200], [362, -506, 200], [514, -500, 95], [545, -384]],
   // Hillcrest Rd, with a crescent each side of Sunset Ave.
   [[-444, -352], [-390, -402, 40], [-272, -359, 40], [-205, -372, 40], [-115, -372, 40], [-46, -354, 40], [10, -376, 40], [100, -376, 40], [250, -388, 40], [274, -390, 27], [314, -340, 27], [350, -381, 27], [390, -376, 27], [414, -338, 40], [562, -309]],
@@ -123,7 +123,7 @@ const DROWNED: Record<string, readonly [number, number]> = { '0,0': [-470, -470]
 const SUPERBLOCKS: readonly CellRange[] = [
   { bi: 5, bj: 0, bi2: 6, bj2: 1 }, // Hillcrest Green
   { bi: 5, bj: 6, bi2: 6, bj2: 6 }, // Civic Plaza
-  { bi: 6, bj: 9, bi2: 7, bj2: 9 }, // the Azura Bowl
+  { bi: 6, bj: 9, bi2: 7, bj2: 9 }, // the Azur Bowl
   { bi: 0, bj: 3, bi2: 0, bj2: 4 },
   { bi: 1, bj: 2, bi2: 1, bj2: 3 },
   { bi: 1, bj: 5, bi2: 1, bj2: 6 },
@@ -148,8 +148,8 @@ const SEAS: CityPlan['sea'] = [
   { name: 'Port Basin', cells: [[0, 9], [1, 9]], bridges: [] },
   { name: 'Gull Bay', cells: [[4, 0]], bridges: ['h4,0'] },
   { name: 'Northshore Bay', cells: [[7, 0], [8, 0]], bridges: ['h7,0', 'h8,0'] },
-  { name: 'Pelican Harbor', cells: [[0, 5], [0, 6]], bridges: ['v0,5', 'v0,6'] },
-  { name: 'Coral Bay', cells: [[8, 9]], bridges: ['h8,10'] },
+  { name: 'Loon Harbour', cells: [[0, 5], [0, 6]], bridges: ['v0,5', 'v0,6'] },
+  { name: 'Cedar Bay', cells: [[8, 9]], bridges: ['h8,10'] },
 ];
 
 /** The city's shore: from the causeway round the north, down the crescent, along the spit and back past the docks. */
@@ -162,11 +162,11 @@ const SHORE_NORTH: readonly Shore[] = [
   [240, -490, 'rock'], [268, -432, 'quay'], [306, -402, 'quay'], [352, -406, 'quay'], [396, -416, 'quay'], [416, -470, 'rock'], [418, -524, 'rock'], [446, -546, 'rock'], [510, -530, 'rock'], [558, -470, 'rock'], [582, -390, 'rock'], [576, -330, 'rock'],
 ];
 const SHORE_SOUTH: readonly Shore[] = [
-  // The spit, Coral Bay, the south shore.
+  // The spit, Cedar Bay, the south shore.
   [640, 566, 'rock'], [706, 640, 'rock'], [728, 682, 'rock'], [706, 690, 'rock'], [642, 640, 'rock'], [584, 588, 'rock'], [510, 546, 'rock'], [414, 550, 'rock'], [400, 520, 'quay'], [380, 482, 'quay'], [344, 466, 'quay'], [312, 480, 'quay'], [322, 524, 'quay'], [312, 554, 'quay'], [215, 572, 'quay'], [130, 566, 'quay'], [70, 556, 'quay'], [0, 562, 'quay'], [-90, 564, 'quay'], [-200, 552, 'quay'],
   // Port Basin: a wharf along Dock St and two finger piers.
   [-250, 542, 'quay', 'cut'], [-268, 424, 'quay', 'cut'], [-330, 424, 'quay', 'cut'], [-332, 510, 'quay', 'cut'], [-362, 510, 'quay', 'cut'], [-364, 424, 'quay', 'cut'], [-410, 424, 'quay', 'cut'], [-412, 535, 'quay', 'cut'], [-442, 535, 'quay', 'cut'], [-444, 424, 'quay', 'cut'], [-505, 424, 'quay', 'cut'], [-512.2, 290, 'quay', 'cut'], [-512.2, 246, 'quay', 'cut'],
-  // Pelican Harbor.
+  // Loon Harbour.
   [-498, 180, 'quay'], [-456, 134, 'quay'], [-424, 108, 'quay'], [-414, 50, 'quay'], [-436, 26, 'quay'], [-490, 26, 'quay'], [-508, 0, 'quay'], [-509, -70, 'quay'], [-505, -190, 'quay'], [-512.2, -246, 'quay', 'cut'],
 ];
 /** The beach's two ends, by height. */
@@ -320,12 +320,12 @@ export function drawPlan(d: Drawing): CityPlan {
   };
 }
 
-/** San Azura's own drawing; another plan may start from it. */
+/** Saint-Azur's own drawing; another plan may start from it. */
 export const BEND: Drawing = { name: 'bend', v: V, h: H, drowned: DROWNED, superblocks: SUPERBLOCKS, seas: SEAS, north: SHORE_NORTH, south: SHORE_SOUTH, drives: DRIVES, extras: { spur: [92, -677, 32] } };
 
 let plan: CityPlan | null = null;
 
-/** The plan of San Azura, drawn once. */
+/** The plan of Saint-Azur, drawn once. */
 export function streetPlan(): CityPlan {
   return (plan ??= drawPlan(BEND));
 }

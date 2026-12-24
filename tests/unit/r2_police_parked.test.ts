@@ -25,7 +25,7 @@ describe('parked cars', () => {
   it('stream into a bay only when no other vehicle stands over it, and fill it again once it is clear', () => {
     const sim = makeSim({ police: false });
     sim.traffic.density = 0;
-    // By the Azura Bowl's car parks, where bays lie thick.
+    // By the Azur Bowl's car parks, where bays lie thick.
     const bowl = cellBlock(sim.world.layout, 6, 9)!.rect;
     teleport(sim, (bowl.minX + bowl.maxX) / 2, bowl.minZ + 6);
     streamOnce(sim);
@@ -73,7 +73,7 @@ describe('parked cars', () => {
     // footprint test leaves them out too, as it did not at first.
     const sim = makeSim({ police: false });
     sim.traffic.density = 0;
-    // By the Azura Bowl's car parks, where bays lie thick.
+    // By the Azur Bowl's car parks, where bays lie thick.
     const bowl = cellBlock(sim.world.layout, 6, 9)!.rect;
     teleport(sim, (bowl.minX + bowl.maxX) / 2, bowl.minZ + 6);
     streamOnce(sim);
@@ -97,7 +97,7 @@ describe('parked cars', () => {
     // since it decides how many cars a street scene draws.
     const sim = makeSim({ police: false });
     sim.traffic.density = 0;
-    // By the Azura Bowl's car parks, where bays lie thick.
+    // By the Azur Bowl's car parks, where bays lie thick.
     const bowl = cellBlock(sim.world.layout, 6, 9)!.rect;
     teleport(sim, (bowl.minX + bowl.maxX) / 2, bowl.minZ + 6);
     streamOnce(sim);

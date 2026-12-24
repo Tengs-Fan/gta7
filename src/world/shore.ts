@@ -39,13 +39,13 @@ export function shores(world: StaticWorld): Shore[] {
         const [nx, nz] = [(z1 - z0) / l, (x0 - x1) / l];
         const [mx, mz] = [(x0 + x1) / 2 + nx, (z0 + z1) / 2 + nz];
         const water = waterAt(layout, mx, mz)?.name;
-        return [{ x0, z0, x1, z1, nx, nz, built: water === 'Port Basin' || water === 'Cortez Canal', headland: kind !== 'quay' }];
+        return [{ x0, z0, x1, z1, nx, nz, built: water === 'Port Basin' || water === 'Cartier Canal', headland: kind !== 'quay' }];
       }),
     );
   }
   const b = layout.bounds;
   const land = (x: number, z: number) => world.baseGround(x, z) > WATER_Y;
-  const built: Rect[] = layout.water.filter((w) => w.name === 'Port Basin' || w.name === 'Cortez Canal').flatMap((w) => w.area);
+  const built: Rect[] = layout.water.filter((w) => w.name === 'Port Basin' || w.name === 'Cartier Canal').flatMap((w) => w.area);
   const headlands = layout.headlands.flatMap((h) => h.rects);
   const near = (rs: Rect[], x: number, z: number) => rs.some((r) => rectContains(r, x, z, 1));
   const rects = [...layout.water.flatMap((w) => w.rects), ...headlands];

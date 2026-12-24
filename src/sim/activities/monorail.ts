@@ -1,4 +1,4 @@
-// AzuraLink's $5 ride. E at the foot of a station's stairs waits for the next train; when it leaves, the fare is paid,
+// AzurLink's $5 ride. E at the foot of a station's stairs waits for the next train; when it leaves, the fare is paid,
 // the player's control is locked and he is taken to the other station's foot, where he stands out of sight while the
 // camera rides beside the train (viewState.ts monorailRide). He steps out as it arrives, or at once with F. The ride
 // holds the job slot, as the phone's cab does, and ends early on a mission start, wasted or busted. Single player only.
@@ -30,7 +30,7 @@ export interface MonorailJob {
 
 export const MONORAIL_FARE = 5;
 /** Why the stations do nothing in a multiplayer game. */
-export const MP_NO_MONORAIL = 'AzuraLink is single-player only.';
+export const MP_NO_MONORAIL = 'AzurLink is single-player only.';
 /** He waits for the train within this far (m) of the foot of the stairs; further, he has given up on it. */
 const WAIT_REACH = 25;
 
@@ -50,11 +50,11 @@ function destination(sim: Sim, from: number): string {
 /** Why `slot` cannot take the train right now, or null. */
 export function monorailRefusal(sim: Sim, slot: PlayerView): string | null {
   if (sim.multiplayer || slot.id !== 0) return MP_NO_MONORAIL;
-  if (slot.wanted.level > 0) return 'AzuraLink: no rides with the cops on your tail.';
-  if (sim.missions.active) return 'AzuraLink: not during a mission.';
+  if (slot.wanted.level > 0) return 'AzurLink: no rides with the cops on your tail.';
+  if (sim.missions.active) return 'AzurLink: not during a mission.';
   const j = sim.activities.job;
   if (j && j.kind !== 'monorail') return 'Finish your job first.';
-  if (slot.progress.money < MONORAIL_FARE) return `AzuraLink: the fare is $${MONORAIL_FARE}.`;
+  if (slot.progress.money < MONORAIL_FARE) return `AzurLink: the fare is $${MONORAIL_FARE}.`;
   return null;
 }
 
@@ -62,8 +62,8 @@ export function monorailRefusal(sim: Sim, slot: PlayerView): string | null {
 export function monorailPrompt(sim: Sim, slot: PlayerView, station: number): string | null {
   const j = rideOf(sim);
   if (j?.stage === 'riding') return null;
-  if (j && j.from === station) return `AzuraLink to ${destination(sim, station)}: the train leaves in ${formatTime(j.departs - sim.time)}.`;
-  return monorailRefusal(sim, slot) ?? `Press E to ride AzuraLink to ${destination(sim, station)} ($${MONORAIL_FARE})`;
+  if (j && j.from === station) return `AzurLink to ${destination(sim, station)}: the train leaves in ${formatTime(j.departs - sim.time)}.`;
+  return monorailRefusal(sim, slot) ?? `Press E to ride AzurLink to ${destination(sim, station)} ($${MONORAIL_FARE})`;
 }
 
 /** E on a station's marker: wait there for the next train, or hear why not. */
@@ -95,13 +95,13 @@ function board(host: ActivityHost, j: MonorailJob): void {
   p.onGround = true;
   j.stage = 'riding';
   slot.controlLock = j.arrives - sim.time + 1;
-  host.say(`AzuraLink to ${destination(sim, j.from)}. Press F to skip the ride.`, 6);
+  host.say(`AzurLink to ${destination(sim, j.from)}. Press F to skip the ride.`, 6);
 }
 
 /** He steps out at the far station: control back. */
 function arrive(host: ActivityHost, j: MonorailJob): void {
   host.slot.controlLock = 0;
-  host.end(`AzuraLink: ${destination(host.sim, j.from)}. Mind the gap.`);
+  host.end(`AzurLink: ${destination(host.sim, j.from)}. Mind the gap.`);
 }
 
 export const monorailActivity: ActivityDef<MonorailJob> = {
@@ -125,7 +125,7 @@ export const monorailActivity: ActivityDef<MonorailJob> = {
     const departs = sim.time + nextDeparture(sim.world.layout.monorail, from, sim.time);
     const j: MonorailJob = { kind: 'monorail', from, stage: 'waiting', departs, arrives: departs + runTime(sim.world.layout.monorail), now: sim.time };
     host.job = j;
-    host.say(`AzuraLink to ${destination(sim, from)}: the train leaves in ${formatTime(departs - sim.time)}. Wait here.`, 4);
+    host.say(`AzurLink to ${destination(sim, from)}: the train leaves in ${formatTime(departs - sim.time)}. Wait here.`, 4);
     return true;
   },
 
@@ -136,7 +136,7 @@ export const monorailActivity: ActivityDef<MonorailJob> = {
     if (j.stage === 'waiting') {
       const p = slot.character;
       const foot = sim.world.layout.monorail.stations[j.from]!.foot;
-      if (slot.wanted.level > 0) host.end('AzuraLink: no rides with the cops on your tail.');
+      if (slot.wanted.level > 0) host.end('AzurLink: no rides with the cops on your tail.');
       else if (p.state !== 'normal' || Math.hypot(p.pos.x - foot.x, p.pos.z - foot.z) > WAIT_REACH) host.end('You left the station.');
       else if (sim.time >= j.departs) board(host, j);
       return;
@@ -153,8 +153,8 @@ export const monorailActivity: ActivityDef<MonorailJob> = {
   objectives: () => [],
 
   status(j) {
-    if (j.stage === 'waiting') return `AZURALINK  ·  TRAIN IN ${formatTime(j.departs - j.now)}`;
-    return `AZURALINK  ·  ${formatTime(j.arrives - j.now)}`;
+    if (j.stage === 'waiting') return `AZURLINK  ·  TRAIN IN ${formatTime(j.departs - j.now)}`;
+    return `AZURLINK  ·  ${formatTime(j.arrives - j.now)}`;
   },
 
   abortText: () => '',

@@ -1,4 +1,4 @@
-// Las Lomas County's stop signs (world/country STOP_SIGNS): a red octagon with a white rim and STOP on it, on a post,
+// Les Collines County's stop signs (world/country STOP_SIGNS): a red octagon with a white rim and STOP on it, on a post,
 // facing the traffic that stops (its local +z), drawn instanced with the city's street furniture (render/props.ts).
 
 import * as THREE from 'three';

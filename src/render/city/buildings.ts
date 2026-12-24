@@ -288,7 +288,7 @@ export function buildBuildings(view: CityView): void {
   for (const b of layout.buildings) {
     // The county's other buildings are drawn by its own code (Dry Creek's stores: town.ts; the valley's winery and ranch house: valley.ts).
     if (b.district === 'country' && !farmhouses.has(b.id)) continue;
-    // The Azura Bowl is drawn as a stadium, its name on its cornice (setPieces.ts), over the box the sim makes of it.
+    // The Azur Bowl is drawn as a stadium, its name on its cornice (setPieces.ts), over the box the sim makes of it.
     if (b.special === 'stadium') continue;
     const from = { halos: lights.halos.length, pools: lights.pools.length, planters: view.planters.length };
     const gb = builderOf(b, b.style);
@@ -644,7 +644,7 @@ function blockWall(b: Building): RGB {
 const BLOCK_NAMES = {
   hotel: [['MARINA', '#39d9e8'], ['VELA', '#f4bd54'], ['NOVA', '#ff6f9d']],
   brick: [['CINDER', '#f0b64c'], ['UNION', '#e36d45'], ['MOTIF', '#8ed1c2']],
-  other: [['AZURA', '#39d9e8'], ['NORTH', '#f4bd54'], ['LUMA', '#ff6f9d']],
+  other: [['AZUR', '#39d9e8'], ['NORTH', '#f4bd54'], ['LUMA', '#ff6f9d']],
 } as const;
 
 /** A small share of ordinary downtown blocks carry a tenant sign, so the avenue has recognizable places between landmarks. */

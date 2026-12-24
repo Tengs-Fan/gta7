@@ -1,6 +1,6 @@
 // Directed lane graph built on top of the road grid: lanes, turn curves through
 // intersections, traffic signal phases and A* routing between intersections.
-// Las Lomas County's roads (world/country) follow the grid's nodes, lanes and turns, which keep their ids: chains of
+// Les Collines County's roads (world/country) follow the grid's nodes, lanes and turns, which keep their ids: chains of
 // straight lanes through bend nodes, joined to the grid at two gateways (docs/map.md).
 
 import { pointSegDist } from '../core/math';
@@ -199,7 +199,7 @@ export class RoadNetwork {
   readonly gridLaneCount: number;
   readonly gridNodes: readonly RoadNode[];
   readonly gridLanes: readonly Lane[];
-  /** Las Lomas County's roads, each with its nodes in order along it (grid ids at the gateways), for the renderers. */
+  /** Les Collines County's roads, each with its nodes in order along it (grid ids at the gateways), for the renderers. */
   readonly outerRoads: ReadonlyArray<{ road: CountryRoad; nodes: readonly number[] }>;
   private readonly outerLanes: readonly Lane[];
   private readonly junctions: Readonly<Record<CountyJunction, number>>;
@@ -340,7 +340,7 @@ export class RoadNetwork {
   }
 
   /**
-   * Las Lomas County's roads (world/country), after the grid's nodes, lanes and turns, which keep their ids and order.
+   * Les Collines County's roads (world/country), after the grid's nodes, lanes and turns, which keep their ids and order.
    * A node per vertex, signalled where three roads meet and a bend where two do; each link in the slot of its bearing
    * at its first node and in the opposite one at its second, so a lane's reverse is laneFrom(lane.to,
    * reverseDir(lane.dir), 0) as on the grid; lanes straight along each link; the turns at a bend its one continuation,

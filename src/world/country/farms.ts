@@ -1,4 +1,4 @@
-// Las Lomas County's four farms (docs/map.md, "Las Lomas: the farms"), each on its plot: Hollister Bottoms (corn, a
+// Les Collines County's four farms (docs/map.md, "Les Collines: the farms"), each on its plot: Hollister Bottoms (corn, a
 // gambrel barn, three grain bins and a windpump), the Cud & Sons Dairy (twin silos, a pasture of cows behind post-and-rail
 // fences, the propane tank behind the milking barn), Pippin Hollow (apple rows) and Halfmoon Acres (wheat, sunflowers,
 // bales). Fields at field scale are data only (the renderer draws what the camera sees of them); the farmsteads are a
@@ -268,7 +268,7 @@ function buildDairy(layout: CityLayout, farms: CountyFarms, rng: Rng): void {
 }
 
 /**
- * Pippin Hollow, east of the Lomas Highway's west leg: apple trees in rows across the plot, ladders against a few, and
+ * Pippin Hollow, east of the Collines Highway's west leg: apple trees in rows across the plot, ladders against a few, and
  * the farmyard by the road with its packing barn (opening north onto it) and the farmhouse.
  */
 function buildOrchard(layout: CityLayout, farms: CountyFarms, rng: Rng): void {
@@ -308,7 +308,7 @@ function buildOrchard(layout: CityLayout, farms: CountyFarms, rng: Rng): void {
 }
 
 /**
- * Halfmoon Acres, north of the Lomas Highway's south leg: wheat across the west of the plot, sunflowers either side of
+ * Halfmoon Acres, north of the Collines Highway's south leg: wheat across the west of the plot, sunflowers either side of
  * an aisle, furrows by the farmyard, which opens south onto the highway, its red barn, the bale stacks and the farmhouse.
  */
 function buildAcres(layout: CityLayout, farms: CountyFarms, rng: Rng): void {

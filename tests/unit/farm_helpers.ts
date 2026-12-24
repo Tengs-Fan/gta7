@@ -1,4 +1,4 @@
-// Shared by the farms' tests (country_fields, country_farms): how far a place is from Las Lomas County's roads.
+// Shared by the farms' tests (country_fields, country_farms): how far a place is from Les Collines County's roads.
 
 import { COUNTRY_ROADS } from '../../src/world/country';
 import type { Rect } from '../../src/world/layout';

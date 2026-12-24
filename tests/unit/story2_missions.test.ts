@@ -286,7 +286,7 @@ function startRam(sim: Sim): void {
   expect(m.vehicles[0]!.kind).toBe('pickup');
   enterVehicle(sim, m.vehicles[0]!);
   // The drive out: put down on the highway where the marker is.
-  stepUntil(sim, objectiveIs(sim, /^Drive out to the Lomas Highway/), 3);
+  stepUntil(sim, objectiveIs(sim, /^Drive out to the Collines Highway/), 3);
   const meet = chapter2Spots(sim.world).highwayMeet;
   parkAt(sim, meet.x, meet.z, meet.heading);
   stepUntil(sim, onTarget(sim, 1), 3);
@@ -312,7 +312,7 @@ describe('4. Off the Road (chase and ram)', () => {
       const lane = sim.roads.nearestLane(target.pos.x, target.pos.z, target.heading).lane;
       const p = sim.playerPos();
       const off = Math.hypot(target.pos.x - p.x, target.pos.z - p.z);
-      expect(lane.line.name).toBe('Lomas Highway');
+      expect(lane.line.name).toBe('Collines Highway');
       expect(off).toBeGreaterThan(RAM_SPAWN_NEAR - 10);
       expect(off).toBeLessThan(RAM_SPAWN_FAR + 10);
       expect((p.x - target.pos.x) * lane.dx + (p.z - target.pos.z) * lane.dz).toBeGreaterThan(0);
@@ -386,7 +386,7 @@ describe('4. Off the Road (chase and ram)', () => {
     const [x, z] = [meet.x, meet.z + 21];
     expect(sim.roads.nearestLane(x, z).dist).toBeGreaterThan(10);
     parkAt(sim, x, z);
-    stepUntil(sim, objectiveIs(sim, 'Get on the Lomas Highway: the first car is coming'), 3);
+    stepUntil(sim, objectiveIs(sim, 'Get on the Collines Highway: the first car is coming'), 3);
     parkAt(sim, meet.x, meet.z, meet.heading);
     stepUntil(sim, onTarget(sim, 1), 3);
   });
@@ -565,7 +565,7 @@ describe('6. Last Call (finale)', () => {
     sim.wanted.clear();
     expect(sim.wanted.level).toBeGreaterThanOrEqual(LAST_CALL_STARS);
     enterVehicle(sim, active(sim).vehicles.find((v) => v.kind === 'muscle')!);
-    stepUntil(sim, objectiveIs(sim, /^Break out to Las Lomas Valley/), 3);
+    stepUntil(sim, objectiveIs(sim, /^Break out to Les Collines Valley/), 3);
     expect(active(sim).checkpointReached).toBe(1);
     // Nobody after him and nobody who can see him, far longer than losing three stars takes: the alarm holds them.
     sim.police.dismissAll();
@@ -587,7 +587,7 @@ describe('6. Last Call (finale)', () => {
     expect(sim.wanted.level).toBe(LAST_CALL_STARS);
     expect(sim.wanted.evadeProgress()).toBeLessThan(0.1);
     expect(active(sim).checkpointReached).toBe(3);
-    expect(active(sim).objectiveText).toBe('Lose the cops in Las Lomas Valley');
+    expect(active(sim).objectiveText).toBe('Lose the cops in Les Collines Valley');
     expect(active(sim).won).toBe(false);
     const said: string[] = [];
     sim.events.on('subtitle', (e) => said.push(`${e.speaker}: ${e.text}`));
@@ -595,7 +595,7 @@ describe('6. Last Call (finale)', () => {
     parkAt(sim, -1990, -520);
     stepUntil(sim, () => sim.wanted.level === 0, 150);
     // Nobody behind him: down to the lake, where the three of them wait, in the evening.
-    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Lomas'), 5);
+    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Collines'), 5);
     expect(active(sim).checkpointReached).toBe(4);
     expect(active(sim).won).toBe(false);
     const { lake } = chapter2Spots(sim.world);

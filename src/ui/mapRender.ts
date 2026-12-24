@@ -120,7 +120,7 @@ const KINDS: Record<string, BlipKind> = {
   safehouse: { name: 'Safehouse (save)', color: '#4aa8ff', label: 'house', shape: 'circle', category: 'places' },
   hospital: { name: 'Hospital', color: '#ff4a4a', label: '+', shape: 'circle', category: 'places' },
   police: { name: 'Police station', color: '#3a6bff', label: 'P', shape: 'circle', category: 'places' },
-  monorail: { name: 'AzuraLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
+  monorail: { name: 'AzurLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
   gunshop: { name: 'Gun shop', color: '#ff8a1f', label: 'G', shape: 'circle', category: 'shops' },
   deli: { name: 'Corner shop', color: '#f2c94c', label: 'cup', shape: 'circle', category: 'shops' },
   liquor: { name: 'Liquor store', color: '#d86a7a', label: 'bottle', shape: 'circle', category: 'shops' },
@@ -128,7 +128,7 @@ const KINDS: Record<string, BlipKind> = {
   bar: { name: 'Bar', color: '#e8a13c', label: 'pint', shape: 'circle', category: 'shops' },
   clothes: { name: 'Clothes shop', color: '#7fd0ff', label: 'shirt', shape: 'circle', category: 'shops' },
   spray: { name: 'Spray Shack', color: '#3fd96b', label: 'S', shape: 'circle', category: 'shops' },
-  customs: { name: 'Azura Customs', color: '#b36bff', label: 'wrench', shape: 'circle', category: 'shops' },
+  customs: { name: 'Azur Customs', color: '#b36bff', label: 'wrench', shape: 'circle', category: 'shops' },
   garage: { name: 'Safehouse garage (for sale)', color: FOR_SALE, label: 'garage', shape: 'circle', category: 'properties' },
   garageOwned: { name: 'Safehouse garage (owned)', color: OWNED, label: 'garage', shape: 'circle', category: 'properties' },
   truck: { name: 'Your truck', color: '#8fc7c0', label: 'truck', shape: 'circle', category: 'properties' },
@@ -285,7 +285,7 @@ export interface BlipOptions {
 
 export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, opts: BlipOptions = {}): Blip[] {
   const out: Blip[] = [];
-  // Under the places and the contacts' offers, so that a package or a job beside one never hides it (a package on Azura
+  // Under the places and the contacts' offers, so that a package or a job beside one never hides it (a package on Azur
   // Customs, Lou's export board).
   if (opts.map) for (const c of MAP_CATEGORIES) if (c.blips) out.push(...c.blips(sim, localPlayerId));
   for (const p of sim.world.layout.pois) {
@@ -293,7 +293,7 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
     if (!(p.kind in KINDS)) continue;
     out.push(blipOf(p.kind, p.x, p.z, { detail: blipKind(p.kind).name.startsWith(p.name) ? undefined : p.name }));
   }
-  // Places a marker carries an icon for (the properties, Azura Customs, AzuraLink).
+  // Places a marker carries an icon for (the properties, Azur Customs, AzurLink).
   for (const m of sim.interactions.markers) if (m.blip) out.push(blipOf(m.blip, m.x, m.z, { detail: markerDetail(sim, m) }));
   if (!sim.missions.active) {
     for (const d of sim.missions.offers()) {
@@ -504,7 +504,7 @@ const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: number, colo
       ctx.fill();
     }
   },
-  // Azura Customs: a spanner, its open jaw to the top right.
+  // Azur Customs: a spanner, its open jaw to the top right.
   wrench: (ctx, s) => {
     whiteLines(ctx, 0.15 * s, () => {
       ctx.moveTo(-0.3 * s, 0.3 * s);

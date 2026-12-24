@@ -88,9 +88,9 @@ export const PLACE_SPECS: readonly PlaceSpec[] = [
   { id: 'diner_mid', kind: 'diner', name: 'Midtown Diner', building: 160, side: 'E', quad: 0, cell: [4, 2] },
   { id: 'liquor_mid', kind: 'liquor', name: 'Midtown Liquor', building: 153, side: 'N', quad: 0, cell: [3, 2] },
   { id: 'deli_north', kind: 'deli', name: 'Hillcrest Deli', building: 3, side: 'N', quad: 0, cell: [2, 0] },
-  { id: 'deli_beach', kind: 'deli', name: 'Ocean Deli', building: 126, side: 'E', quad: 1, cell: [9, 1] },
+  { id: 'deli_beach', kind: 'deli', name: 'Sable Deli', building: 126, side: 'E', quad: 1, cell: [9, 1] },
   { id: 'clothes_beach', kind: 'clothes', name: 'Wipeout', building: 125, side: 'E', quad: 0, cell: [9, 1] },
-  { id: 'diner_beach', kind: 'diner', name: 'Ocean Diner', building: 50, side: 'E', quad: 3, cell: [9, 0] },
+  { id: 'diner_beach', kind: 'diner', name: 'Sable Diner', building: 50, side: 'E', quad: 3, cell: [9, 0] },
   { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1, cell: [4, 7] },
   { id: 'guns_south', kind: 'guns', name: 'Bang Bang Guns', building: 456, side: 'N', quad: 0, run: [0, 5.6], poi: 'guns_south' },
   { id: 'guns_west', kind: 'guns', name: 'Bang Bang Guns', building: 208, side: 'E', quad: 0, run: [0, 5.2], poi: 'guns_west' },
@@ -99,7 +99,7 @@ export const PLACE_SPECS: readonly PlaceSpec[] = [
 ];
 
 /** The bank downtown (layout.ts special 'bank'), its room behind the bays of its front from `run` on (buildings.ts frontageSplit). */
-export const BANK_SPEC: PlaceSpec<'bank'> = { id: 'bank', kind: 'bank', name: 'First Azura Bank', building: 238, side: 'W', quad: 5, run: [12, 39.6], poi: 'bank' };
+export const BANK_SPEC: PlaceSpec<'bank'> = { id: 'bank', kind: 'bank', name: 'First Azur Bank', building: 238, side: 'W', quad: 5, run: [12, 39.6], poi: 'bank' };
 /** The hours the bank's doors are open. */
 export const BANK_OPEN = { open: 8, close: 20 } as const;
 /** How far (m) the steps before its door come out, and how wide they are to either side of its middle. */

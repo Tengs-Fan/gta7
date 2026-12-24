@@ -35,6 +35,7 @@ import { StreetLighting } from './streetLighting';
 import { damp } from '../core/math';
 import type { Scene } from '../sim/missions/people';
 import { CityView } from './city';
+import { ShaderQueue } from './shaderQueue';
 import { CrowdView } from './crowd';
 import { pushOut } from './people/solid';
 import { Effects, flashSize, TYRE_SPRAY_SPEED, WADE_MIN } from './effects';
@@ -87,11 +88,19 @@ export interface RenderSettings {
   fov: number;
   /** The boot-time GPU probe (taken here when absent). */
   gpu?: GpuProbe;
+  /**
+   * The renderer is built by its owner, step by step (`building`), and compiles the rarer shaders while the game runs.
+   * Without it the constructor does everything before it returns.
+   */
+  inSteps?: boolean;
 }
 
 /** Vehicles below this condition smoke (as in vehicleEffects). */
 /** How far the eye opens in a shop's room by day: its lamps are well under the sun outside (city/placeView.ts). */
 const ROOM_EYE = 3;
+/** Compiling ahead: how long the loading bar stands still at a time, and how long a frame of the running game may take over it. */
+const SHADER_SLICE_MS = 60;
+const SHADER_FRAME_MS = 2;
 const SMOKE_CONDITION = 0.45;
 /** A helicopter (1600 HP whole) trails smoke below this health. */
 const HELI_SMOKES = 700;
@@ -253,9 +262,9 @@ export class GameRenderer {
   readonly scene = new THREE.Scene();
   readonly cameraCtl: CameraController;
   readonly env: Environment;
-  readonly city: CityView;
-  readonly props: PropsView;
-  readonly streetLighting: StreetLighting;
+  city!: CityView;
+  props!: PropsView;
+  streetLighting!: StreetLighting;
   readonly crowd = new CrowdView();
   readonly effects = new Effects();
   readonly markers = new MarkerView();
@@ -266,22 +275,22 @@ export class GameRenderer {
   private wallField: THREE.DataTexture | null = null;
   /** The wave-1 jobs' bins and water jet, and the signs and structures of their places. */
   readonly activityFx = new ActivityFxView();
-  readonly sites: SiteView;
-  /** Turbine Row out at sea, and Smuggler's Key's ruins, guns, wreck and signs. */
-  readonly turbines: TurbineView;
-  readonly offshore: OffshoreView;
-  /** Las Lomas County: its ground, roads and the Southgate Bridge's arch, in cells hidden past the fog. */
-  readonly country: CountryView;
+  sites!: SiteView;
+  /** Turbine Row out at sea, and Smuggler's Isle's ruins, guns, wreck and signs. */
+  turbines!: TurbineView;
+  offshore!: OffshoreView;
+  /** Les Collines County: its ground, roads and the Southgate Bridge's arch, in cells hidden past the fog. */
+  country!: CountryView;
   /** The Gull Regatta's buoys while one runs. */
   readonly regatta = new RegattaView();
   private readonly carSheet = new CarSheet();
-  /** AzuraLink: the beam, the stations and the train. */
-  readonly monorail: MonorailView;
+  /** AzurLink: the beam, the stations and the train. */
+  monorail!: MonorailView;
   /** Grenades and molotovs in flight, the throw's aiming arc and molotov fires. */
   readonly throwView = new ThrowView();
-  readonly rain: Rain;
+  rain!: Rain;
   /** Roof heights over the world (rain and dry ground under cover, no tyre spray in a garage). */
-  readonly cover: CoverMap;
+  cover!: CoverMap;
   /** Ground wetness 0..1 drawn this frame (the sim's weather.wet). */
   private wet = 0;
   /** Rain falling on it this frame, 0..1. */
@@ -309,16 +318,16 @@ export class GameRenderer {
   private readonly fadingIn: Array<{ view: BikeView | BoatView; t: number }> = [];
   /** Fade copies compiled by the warm-up and kept, so their programs stay alive for the fades of the session. */
   private fadeKeepers: THREE.Material[] = [];
-  private readonly headlight: THREE.SpotLight;
+  private headlight!: THREE.SpotLight;
   /** The police helicopter's searchlight. */
   readonly floods = new Floodlights();
   /** High's near shadow cascade round the player (see shadowCascade.ts). */
   readonly nearCascade = new NearCascade();
   private readonly shadowFocus = new THREE.Vector3();
   /** The street lamps' shadows on High at night (see shadowCascade.ts). */
-  readonly lampShadows: LampShadows;
+  lampShadows!: LampShadows;
   private readonly nearFocus = new THREE.Vector3();
-  private readonly siren: THREE.PointLight;
+  private siren!: THREE.PointLight;
   private bloom: UnrealBloomPass | null = null;
   private contactShadows: ContactShadows | null = null;
   /** Scratch: a shot's muzzle and a vehicle's smoke, moved to where they are drawn (drawnShot, onDrawn). */
@@ -363,6 +372,15 @@ export class GameRenderer {
   /** The street's haze (High). */
   private air: AirPass | null = null;
   private warmedUp = false;
+  /** Everything the game draws, to be compiled ahead of its first use. */
+  private readonly shaders: ShaderQueue;
+  /** How many of its entries the first pictures need. */
+  private shadersFirst = 0;
+  /** How many are left once those are built. */
+  private shadersRest = 0;
+  private readonly inSteps: boolean;
+  /** The rest of the constructor's work with `inSteps`: run it to its end before anything else. Yields how much is done, 0 to 1. */
+  readonly building: Generator<number, void>;
   /** The streetcars' joints and doors, and the people in them. */
   private readonly streetcars = new StreetcarJoints();
   private readonly riders = new StreetcarRiders();
@@ -418,7 +436,17 @@ export class GameRenderer {
     this.crowd.bindGround((x, z) => world.groundHeight(x, z), pushOut(world));
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
+    this.shaders = new ShaderQueue(this.renderer, this.scene, this.cameraCtl.camera, this.hdr);
+    this.inSteps = settings.inSteps ?? false;
+    this.building = this.build(canvas, world, settings, chunk);
+    if (!this.inSteps) while (!this.building.next().done);
+  }
+
+  /** The long part of the constructor. Its owner may draw the loading bar between two steps. */
+  private *build(canvas: HTMLCanvasElement, world: StaticWorld, settings: RenderSettings, chunk: number): Generator<number, void> {
+    yield 0;
     this.city = new CityView(world, chunk, this.software);
+    yield 0.15;
     this.cameraCtl.overhangs = this.city.overhangs;
     this.props = new PropsView(world, chunk, this.city.planters);
     this.city.wind = this.props.windUniforms;
@@ -430,7 +458,9 @@ export class GameRenderer {
     this.offshore = new OffshoreView(world);
     this.regatta.bindSea(this.env.sea);
     this.monorail = new MonorailView(world);
+    yield 0.2;
     this.country = new CountryView(world, this.city, this.props.windUniforms, this.software);
+    yield 0.28;
     this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.country.group, this.carSheet.mesh);
     // The headlights light the ground in its own shading: every road, pavement, lawn, beach and track, and the crop fields and their plants held under a limit (the software tier paints them).
     // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.
@@ -484,8 +514,25 @@ export class GameRenderer {
     this.resize();
     // Bake the environment map first, so the warm-up compiles the env-mapped variants that are drawn.
     this.env.update(17.5, new THREE.Vector3(), this.cameraCtl.camera, 0, this.renderer);
+    yield 0.32;
+    this.cameraCtl.toTitle();
     this.warmup();
     this.warmedUp = true;
+    if (!this.inSteps) return;
+    // Until everything the first pictures need is compiled; the rest follows while the game runs (see render).
+    for (let done = this.prepared; done < 1; done = this.prepare()) yield 0.4 + 0.6 * done;
+  }
+
+  /** How much of what the camera sees has its shaders, 0 to 1. Below 1 (after a change of quality) nothing is drawn: see prepare. */
+  get prepared(): number {
+    const open = this.shaders.left - this.shadersRest;
+    return open > 0 ? 1 - open / this.shadersFirst : 1;
+  }
+
+  /** Builds a slice of what the next picture needs, short enough for the page to stay alive. Returns `prepared`. */
+  prepare(): number {
+    this.shaders.run(SHADER_SLICE_MS);
+    return this.prepared;
   }
 
   /**
@@ -635,40 +682,17 @@ export class GameRenderer {
     shadowScene.add(this.effects.shadowProbes([this.vehicleParts.shadowDepthMaterial]), this.shadowStandIns());
     if (fxFresh) this.softwareMaterials?.apply(fxProbe);
     this.scene.add(fxProbe);
-    // With the HDR output three draws the scene into its half-float target with tone mapping off and
-    // a linear colour space. Compiling for the canvas would build the tone-mapped sRGB variants,
-    // which are never drawn, so a stand-in half-float target is bound while compiling.
-    const target = this.hdr ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
-    // Hidden until it rains; compiled now so the first shower costs no program build.
-    const rainShown = this.rain.mesh.visible;
-    this.rain.mesh.visible = true;
-    // The lamp haze too: it shows only at night.
-    const haze = this.lightSprites.haze.points;
-    const hazeShown = haze?.visible ?? false;
-    if (haze) haze.visible = true;
-    try {
-      if (target) this.renderer.setRenderTarget(target);
-      try {
-        this.renderer.compile(this.scene, this.cameraCtl.camera);
-        if (this.renderer.shadowMap.enabled) {
-          // With the scene's lights but without its fog, as the shadow pass draws.
-          const fog = this.scene.fog;
-          this.scene.fog = null;
-          try {
-            this.renderer.compile(shadowScene, this.cameraCtl.camera, this.scene);
-          } finally {
-            this.scene.fog = fog;
-          }
-        }
-      } finally {
-        if (target) this.renderer.setRenderTarget(null);
-      }
-    } catch {
-      // Compilation is an optimisation only.
-    }
-    target?.dispose();
-    this.rain.mesh.visible = rainShown;
-    if (haze) haze.visible = hazeShown;
+    // Noted down now, in what everything wears at this moment; compiled below or while the game runs.
+    // The rain and the lamp haze are among it though they are hidden: the first shower or night costs no program build.
+    const { shaders } = this;
+    shaders.clear();
+    const probes = new Set<THREE.Object3D>([assetProbe, heliProbe, railProbe, fxProbe, depthProbe, ...[...tmp, ...shiny, ...burnt].map((v) => v.group)]);
+    // What the camera sees comes first, then the rest of the city and every vehicle as it drives, then what is seen seldom.
+    for (const o of this.scene.children) if (!probes.has(o)) shaders.add(o);
+    if (this.renderer.shadowMap.enabled) shaders.add(shadowScene, true);
+    for (const o of probes) shaders.add(o);
+    this.shadersFirst = shaders.seenFirst();
+    this.shadersRest = shaders.left - this.shadersFirst;
     this.scene.remove(assetProbe, heliProbe, railProbe);
     this.scene.remove(fxProbe);
     this.scene.remove(depthProbe);
@@ -680,6 +704,7 @@ export class GameRenderer {
     for (const v of [...tmp, ...whole, ...shiny, ...burnt]) this.pool.release(v);
     this.vehicleParts.begin();
     this.vehicleParts.end();
+    if (!this.inSteps) shaders.run();
   }
 
   /**
@@ -1348,7 +1373,7 @@ export class GameRenderer {
     for (const h of sim.helis) helicopterGlows(h, this.time, strength > 0.5, (g) => ls.addGlow(g));
     const lamp = sim.missions.active?.lamp;
     if (lamp && strength > 0) ls.addGlow({ kind: 'searchlight', x: lamp.x, y: lamp.y, z: lamp.z, fx: 0, fz: 0 });
-    // Las Lomas County's reflector posts shine back at the player's own lit car.
+    // Les Collines County's reflector posts shine back at the player's own lit car.
     this.country.reflectors.glow(ls, playerCar && this.vehicleViews.get(playerCar.id)?.lightsOn ? playerCar : null, strength);
     if (this.wet > 0.01) {
       this.offerLampStreaks();
@@ -1462,7 +1487,7 @@ export class GameRenderer {
 
   /** Mirrors the sim (if any) and renders one frame. */
   render(dt: number, aiming: boolean): void {
-    if (this.contextLost) return;
+    if (this.contextLost || this.prepared < 1) return;
     this.hookShadowMap();
     const skin = this.crowd.avatars.nextSkin();
     if (skin) this.renderer.initTexture(skin);
@@ -1476,7 +1501,7 @@ export class GameRenderer {
     seated.front = inside ? streetcarFront(inside) : -1;
     this.rain.shelter(inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
-    // Riding AzuraLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
+    // Riding AzurLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
     const subject = sim && this.cameraCtl.mode === 'play' ? (riding ? this.cameraCtl.occlusionSubject()! : this.me(sim).pos()) : null;
     // The sun map is centred FAR_AHEAD m ahead of the camera along the view, at the player's height; the near cascade
     // NEAR_AHEAD m ahead. The title flyover keeps the map over the city it circles.
@@ -1517,7 +1542,7 @@ export class GameRenderer {
     this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position, this.floods.lit);
     this.city.update(night, hours, this.time, rain, this.env.lamps);
     this.city.detail(cam.position.x, cam.position.z, this.cameraCtl.baseFov / cam.fov);
-    // Off the city's land (Las Lomas County and the links to it), a prop, an activity site's sign or an interaction
+    // Off the city's land (Les Collines County and the links to it), a prop, an activity site's sign or an interaction
     // marker past the fog's far end and the county's margin is fully fogged: it is not drawn, as the county's own cells
     // are not (the software tier culls props nearer, below). On the land only the county's own props are culled so; the
     // objective beams, unfogged, are always drawn. Before the props' own update, which shows the lighthouse's beam only
@@ -1548,7 +1573,7 @@ export class GameRenderer {
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position);
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
-      // Scoped, in a streetcar's seat, or riding AzuraLink (he waits out of sight at the far station), the player is not drawn.
+      // Scoped, in a streetcar's seat, or riding AzurLink (he waits out of sight at the far station), the player is not drawn.
       this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding || inside ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.boarding.cars = sim.vehicles;
@@ -1655,6 +1680,8 @@ export class GameRenderer {
         this.scene.matrixWorldAutoUpdate = matrices;
       }
     }
+    // What is not compiled yet, one program a frame: waited for all at once, a change of quality would freeze the game.
+    this.shaders.run(SHADER_FRAME_MS, 1);
   }
 
   private clearLocalReflections(): void {
@@ -1662,11 +1689,11 @@ export class GameRenderer {
     this.localReflections = null;
   }
 
-  stats(): { calls: number; triangles: number; programs: number; particles: number; effects: Record<string, number | string>; vehicles: number; localReflections: boolean; glows: number; pools: number; streaks: number; rainDrops: number; wet: number; waterGrid: boolean; wakeBoats: number; wakeSprites: number; footShadows: number; lampHaze: number; shadowMaps: { sun: number; near: number } } {
+  stats(): { calls: number; triangles: number; programs: number; shadersLeft: number; particles: number; effects: Record<string, number | string>; vehicles: number; localReflections: boolean; glows: number; pools: number; streaks: number; rainDrops: number; wet: number; waterGrid: boolean; wakeBoats: number; wakeSprites: number; footShadows: number; lampHaze: number; shadowMaps: { sun: number; near: number } } {
     const info = this.renderer.info;
     const shadows = this.renderer.shadowMap.enabled && this.env.sun.castShadow;
     const shadowMaps = { sun: shadows ? this.env.sun.shadow.mapSize.x : 0, near: shadows && this.nearCascade.light.castShadow ? NEAR_SIZE : 0 };
-    return { calls: info.render.calls, triangles: info.render.triangles, programs: info.programs?.length ?? 0, particles: this.effects.particleCount, effects: this.effects.stats(), wakeBoats: this.effects.wakeBoats, wakeSprites: this.effects.wakeSprites, vehicles: this.vehicleViews.size, localReflections: this.localReflections?.ready ?? false, ...this.lightSprites.counts, rainDrops: this.rain.drops, wet: this.wet, waterGrid: this.env.waterGrid, footShadows: this.footShadows.count, lampHaze: this.lightSprites.haze.points?.visible ? this.lightSprites.haze.gain : 0, shadowMaps };
+    return { calls: info.render.calls, triangles: info.render.triangles, programs: info.programs?.length ?? 0, shadersLeft: this.shaders.left, particles: this.effects.particleCount, effects: this.effects.stats(), wakeBoats: this.effects.wakeBoats, wakeSprites: this.effects.wakeSprites, vehicles: this.vehicleViews.size, localReflections: this.localReflections?.ready ?? false, ...this.lightSprites.counts, rainDrops: this.rain.drops, wet: this.wet, waterGrid: this.env.waterGrid, footShadows: this.footShadows.count, lampHaze: this.lightSprites.haze.points?.visible ? this.lightSprites.haze.gain : 0, shadowMaps };
   }
 
   /** True between 'webglcontextlost' and 'webglcontextrestored'; nothing can be drawn meanwhile. */

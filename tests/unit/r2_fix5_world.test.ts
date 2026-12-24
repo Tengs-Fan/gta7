@@ -1,4 +1,4 @@
-// Fix pass 5, world: the Ferris wheel on Azura Pier no longer stands an invisible 8 x 12 x 4 m wall on the open deck under
+// Fix pass 5, world: the Ferris wheel on Azur Pier no longer stands an invisible 8 x 12 x 4 m wall on the open deck under
 // it. Walkers, cars, shots and the camera pass under the wheel to the pier's far end; only its legs, which stand in the sea
 // beside the deck, are solid (where they meet the water). The drawing side (the legs meet the hub, the gondolas clear a
 // bus, the posts stand on the drawn legs) is in r2_fix5_props.test.ts.
@@ -8,7 +8,7 @@ import { WATER_Y } from '../../src/world/constants';
 import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
 
 const ferris = () => world().layout.props.find((p) => p.kind === 'ferris')!;
-const pier = () => world().layout.decks.find((d) => d.name === 'Azura Pier')!;
+const pier = () => world().layout.decks.find((d) => d.name === 'Azur Pier')!;
 
 describe('the open deck under the Ferris wheel', () => {
   it('the wheel stands where the pier is open, past the middle of its length', () => {

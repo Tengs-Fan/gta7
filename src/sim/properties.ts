@@ -1,6 +1,6 @@
 // Properties: the garage across the street from the safehouse (stores up to GARAGE_SLOTS cars, with their colour and
 // mods, through saves) and the Pier Arcade (BUSINESS_DAILY a full game day, collected at the safehouse marker, at most
-// BUSINESS_CAP_DAYS days' worth waiting; the hours skipped in hospital or a cell earn nothing). Azura Customs, the mod shop, opens when a car stops in its bay. Ownership and
+// BUSINESS_CAP_DAYS days' worth waiting; the hours skipped in hospital or a cell earn nothing). Azur Customs, the mod shop, opens when a car stops in its bay. Ownership and
 // takings are kept per Progress (per player slot) and saved in the save `ext` (GARAGE_KEY, BUSINESS_KEY); the stored
 // cars are the vehicles standing in the garage, tracked per Sim. Only slot 0 owns properties for now.
 
@@ -62,7 +62,7 @@ interface GarageRuntime {
   stored: Vehicle[];
   /** The car last judged at the garage (stored or refused): not judged again until the player is back in it or it leaves. */
   judged: Vehicle | null;
-  /** The car last judged at Azura Customs' door: the screen opens once per stop in the bay. */
+  /** The car last judged at Azur Customs' door: the screen opens once per stop in the bay. */
   customs: Vehicle | null;
   /** Whether the local player stood on the safehouse marker last frame (takings are paid on stepping onto it). */
   atHome: boolean;

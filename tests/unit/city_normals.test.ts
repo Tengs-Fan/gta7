@@ -1,5 +1,5 @@
 // A vertex whose normal has no length is lit with a value that is no number, and one such pixel blackens the picture through
-// the bloom: none of the city's meshes has one, on the old grid or on San Azura's plan.
+// the bloom: none of the city's meshes has one, on the old grid or on Saint-Azur's plan.
 
 import { expect, it, vi } from 'vitest';
 import type * as THREE from 'three';

@@ -1,4 +1,4 @@
-// Rush Hour's three runners, each with an envelope and in some trouble: Teo has two Tiburones on him on the pavement,
+// Rush Hour's three runners, each with an envelope and in some trouble: Teo has two Requins on him on the pavement,
 // Marisol cannot pay for her pie, and Pepe has missed his stop on a bus that does not stop for anybody. Kai sorts it out
 // and they put the envelope in his hand, or through the window of his car. No harm comes to any of them (putSomebody).
 
@@ -115,7 +115,7 @@ function* handOver(m: MissionCtx, c: Character, line: Line): Script {
   yield* m.wait(1.5);
 }
 
-/** Two Tiburones have Teo between them. They let go of him for whoever steps in; one of them floored, or a gun, and both have had enough. */
+/** Two Requins have Teo between them. They let go of him for whoever steps in; one of them floored, or a gun, and both have had enough. */
 export function* teosFight(m: MissionCtx, at: LaneSpot): Script {
   const { sim } = m;
   m.objective('Find Teo');
@@ -131,7 +131,7 @@ export function* teosFight(m: MissionCtx, at: LaneSpot): Script {
     c.health = c.maxHealth = 60;
     return c;
   });
-  const marks = two.map((c) => m.markEnemy(c, 'Tiburones'));
+  const marks = two.map((c) => m.markEnemy(c, 'Requins'));
   let over = false;
   let turned = false;
   const brawl = m.watch(() => {

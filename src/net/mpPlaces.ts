@@ -1,6 +1,6 @@
 // The places a multiplayer client marks in the world and what standing on one says: the head-to-head Street Run
 // starts, and the single-player places (contacts, the safehouse, properties, Lou's export board, gun shops, the Gull
-// Regatta at the Marina, AzuraLink's stations, the Coyote Ridge Hill Climb's foot gate) with the reason they do nothing
+// Regatta at the Marina, AzurLink's stations, the Coyote Ridge Hill Climb's foot gate) with the reason they do nothing
 // here. The server's sim gives the same answer if E is pressed there. Pure TypeScript.
 
 import { HILL_CLIMB_START, MP_NO_HILL_CLIMB } from '../sim/activities/hillClimb';

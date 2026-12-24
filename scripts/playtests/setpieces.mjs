@@ -1,5 +1,5 @@
-// The city's set pieces (the pier and its Ferris wheel, the docks' cranes, containers and moored ships, the Azura Bowl,
-// the bridges and the causeway, AzuraLink, the SAN AZURA letters, the beach, the Marina and the quays) from fixed
+// The city's set pieces (the pier and its Ferris wheel, the docks' cranes, containers and moored ships, the Azur Bowl,
+// the bridges and the causeway, AzurLink, the SAINT-AZUR letters, the beach, the Marina and the quays) from fixed
 // viewpoints, so two builds can be compared shot for shot: on foot (eye height, a few metres off), from a car's chase
 // camera, and from across the water or from high up, where they make the skyline. By day (11:00), six of them again at
 // night (21:00), five on Medium and four on Low. Traffic and pedestrians are cleared first so the counts compare, and the
@@ -13,7 +13,7 @@
 
 /** name: camera position, the point it looks at, where the player stands (x, z) and the field of view. */
 const VIEWS = {
-  // Azura Pier (x 491..692, z 33..47, deck 0.45) and the wheel at its end (hub 28.95 m up at x 672), its axle along x.
+  // Azur Pier (x 491..692, z 33..47, deck 0.45) and the wheel at its end (hub 28.95 m up at x 672), its axle along x.
   'pier-walk': { pos: [585, 2.2, 38], at: [672, 17, 40], stand: [585, 40] },
   'ferris-near': { pos: [650, 2.2, 36], at: [672, 13, 40], stand: [650, 40] },
   'ferris-quarter': { pos: [640, 2.2, 52], at: [672, 18, 40], stand: [640, 44] },
@@ -24,25 +24,25 @@ const VIEWS = {
   'docks-car': { pos: [-455, 3.4, 352], at: [-370, 14, 392], stand: [-455, 352] },
   'docks-water': { pos: [-300, 6, 505], at: [-400, 16, 395], stand: [-300, 375], fov: 55 },
   'containers': { container: true },
-  // The Azura Bowl (x 120..222, z 383..457).
+  // The Azur Bowl (x 120..222, z 383..457).
   'stadium-street': { pos: [118, 3.4, 372], at: [175, 9, 405], stand: [118, 372] },
   'stadium-lot': { pos: [236, 1.9, 470], at: [190, 12, 430], stand: [236, 470] },
   'stadium-high': { pos: [70, 55, 300], at: [172, 4, 420], stand: [110, 372], fov: 55 },
   'bowl': { pos: [171, 64, 482], at: [171, 22, 416], stand: [171, 470], fov: 60 },
-  // The canal's bridges (deck x -191..-159), AzuraLink's beam over them, the bays' bridges and the causeway.
+  // The canal's bridges (deck x -191..-159), AzurLink's beam over them, the bays' bridges and the causeway.
   'bridge-car': { pos: [-218, 3.3, 2], at: [-150, 1.6, 2], stand: [-218, 2] },
   'balustrade': { pos: [-183, 1.9, 9.6], at: [-170, 0.9, 12.2], stand: [-183, 9.6] },
   'bridge-bank': { pos: [-197, 2.0, 40], at: [-176, 2, 84], stand: [-197, 40] },
   'canal-along': { pos: [-186, 6, 130], at: [-176, 8, 30], stand: [-196, 130], fov: 55 },
   'bay-bridge': { pos: [215, 2.4, -452], at: [262, 0.5, -470], stand: [215, -452] },
   'causeway': { pos: [-530, 3.4, -264], at: [-640, 1.5, -268], stand: [-530, -264] },
-  // AzuraLink: the train standing at a station, and that station's tower and platform.
+  // AzurLink: the train standing at a station, and that station's tower and platform.
   'station': { station: true },
   'train': { train: true },
   'train-nose': { train: true, nose: true },
-  // The SAN AZURA letters on Hillcrest Green (x 67..111 at z -328), from Coral St below them.
+  // The SAINT-AZUR letters on Hillcrest Green (x 67..111 at z -328), from Cedar St below them.
   'hillsign': { pos: [88, 2.2, -266], at: [88, 7, -328], stand: [88, -266] },
-  // Ocean Beach's lifeguard towers on the sand, the Marina's slips and boats, the north promenade's quay.
+  // Sable Beach's lifeguard towers on the sand, the Marina's slips and boats, the north promenade's quay.
   'beach': { pos: [520, 2.2, 190], at: [585, 1.5, 230], stand: [520, 190] },
   'marina': { pos: [520, 2.4, 438], at: [618, 1, 466], stand: [520, 438] },
   'promenade': { pos: [-10, 1.9, -500], at: [60, 0.5, -512], stand: [-10, -500] },

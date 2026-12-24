@@ -1,4 +1,4 @@
-// What the city's view adds to the rows of San Azura's plan stands where it was planned: the trim (cornices, the strips
+// What the city's view adds to the rows of Saint-Azur's plan stands where it was planned: the trim (cornices, the strips
 // and downpipes in the slits, the back doors, the dumpsters) is all on or beside a building.
 
 import * as THREE from 'three';

@@ -1,4 +1,4 @@
-// How Las Lomas County's roadside oddities are drawn (render/country/poles.ts, oddities.ts, roadside.ts, fields.ts): the poles
+// How Les Collines County's roadside oddities are drawn (render/country/poles.ts, oddities.ts, roadside.ts, fields.ts): the poles
 // and wires a layer each, in the county's cells, the statics and the cow in two, their boards in the places' atlas, the
 // saucer's beacon blinking after dark, the crop circle a decal and no wheat in it; the mailboxes and signs one instanced
 // batch of every make, each instance the shape its prop says, falling when its prop is knocked down.

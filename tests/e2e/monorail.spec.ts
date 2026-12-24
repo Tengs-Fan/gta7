@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { boot, newGame, state, type Api } from './helpers';
 
-test.describe('AzuraLink', () => {
+test.describe('AzurLink', () => {
   test('ride once: E at Northshore waits for the train, which takes him aboard for $5; F gets him off at Seaview', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
@@ -10,7 +10,7 @@ test.describe('AzuraLink', () => {
       const f = g.sim.world.layout.monorail.stations[0].foot;
       g.teleport(f.x, f.z);
     });
-    await expect(page.locator('.prompt')).toContainText('ride AzuraLink to Seaview', { timeout: 5000 });
+    await expect(page.locator('.prompt')).toContainText('ride AzurLink to Seaview', { timeout: 5000 });
     const money = (await state(page)).money;
     await page.keyboard.press('KeyE');
     await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.kind === 'monorail');

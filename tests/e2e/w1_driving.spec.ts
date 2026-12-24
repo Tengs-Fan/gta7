@@ -24,7 +24,7 @@ test.describe('wave 1 driving', () => {
       const sim = g.sim;
       // A long straight lane into a junction with a right turn, the car 70 m out from its end.
       // Turning right onto an avenue, which leaves room to slide wide.
-      // North up Reef St into the ring road, turning right onto it (Palmetto St ends in Hillcrest Cove, and Delgado St's
+      // North up Frost St into the ring road, turning right onto it (Bouleau St ends in Hillcrest Cove, and Delorme St's
       // right turn now leads straight onto the bridge over Northshore Bay, between parapets).
       const lane = sim.roads.lanesBetween(sim.roads.node(9, 1).id, sim.roads.node(9, 0).id)[0];
       const s = lane.length - 70;

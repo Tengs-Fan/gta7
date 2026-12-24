@@ -177,7 +177,7 @@ describe('garage interiors', () => {
       expect(fs.includes('directLight.color *= gta7In.y;'), id).toBe(true);
       const u = THREE.ShaderLib[id].uniforms as Record<string, THREE.IUniform>;
       // Every garage of the city fits the shader's per-garage uniforms (vectors, not arrays: three re-sends arrays on
-      // every material switch); Las Lomas County's barns, after them, are left out, their roofs' shadows on their floors.
+      // every material switch); Les Collines County's barns, after them, are left out, their roofs' shadows on their floors.
       const city = W.layout.garages.slice(0, W.layout.country.firstGarage);
       expect(u.gta7InteriorCount!.value).toBe(city.length);
       expect(city.length).toBeLessThanOrEqual(MAX_INTERIORS);
@@ -236,7 +236,7 @@ describe('occlusion at the foot of walls', () => {
       expect(wallDistance(f, b.rect.minX - 0.15, cz), `building ${b.id}`).toBeLessThan(0.25);
       expect(wallOcclusion(f, b.rect.minX - 0.15, 0.15, cz)).toBeLessThan(1 - 0.6 * WALL_AO);
     }
-    // The city's garages: the field ends short of Las Lomas County's barns.
+    // The city's garages: the field ends short of Les Collines County's barns.
     for (const g of W.layout.garages.slice(0, W.layout.country.firstGarage)) for (const w of g.walls) expect(wallDistance(f, (w.minX + w.maxX) / 2, (w.minZ + w.maxZ) / 2)).toBeLessThanOrEqual(0.05);
     // A garage's floor in the middle keeps its (interior) sky light; next to a side wall it loses more.
     const lou = W.layout.garages[0]!;
@@ -284,13 +284,12 @@ describe('street-lamp haze', () => {
     r.lightSprites.haze.update(1, 0, 800);
     expect(haze.visible).toBe(true);
     // The warm-up compiles it although it is hidden by day.
-    const seen: boolean[] = [];
-    (r.renderer as unknown as { compile: () => void }).compile = () => seen.push(haze.visible);
+    const seen: unknown[] = [];
+    (r.renderer as unknown as { compile: (o: THREE.Object3D) => void }).compile = (o) => o.traverse((x) => seen.push((x as THREE.Points).material));
     (r.renderer as unknown as { setRenderTarget: () => void }).setRenderTarget = () => {};
     r.lightSprites.haze.update(0, 0, 800);
     r.setQuality('medium');
-    expect(seen.length).toBeGreaterThan(0);
-    expect(seen.every(Boolean)).toBe(true);
+    expect(seen).toContain(haze.material);
     expect(haze.visible).toBe(false);
   });
 });

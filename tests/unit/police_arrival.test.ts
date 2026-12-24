@@ -8,7 +8,7 @@ const DT = 1 / 60;
 const PLACES = 16;
 const LONGEST = 45;
 
-/** San Azura's own plan, whichever project this runs in: on the straight grid the police keep their old rule. */
+/** Saint-Azur's own plan, whichever project this runs in: on the straight grid the police keep their old rule. */
 const world = () => new StaticWorld(undefined, streetPlan());
 
 describe('the police on bent streets', () => {

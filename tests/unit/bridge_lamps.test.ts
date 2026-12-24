@@ -1,4 +1,4 @@
-// San Azura's bridges have no block beside them to hold a street lamp: they get theirs along the parapets (world/layout.ts).
+// Saint-Azur's bridges have no block beside them to hold a street lamp: they get theirs along the parapets (world/layout.ts).
 
 import { expect, it } from 'vitest';
 import { PARAPET_T } from '../../src/world/layout';

@@ -19,7 +19,7 @@ export type ColliderTag =
   | 'terrain'
   /** Standing crops (the corn maze): they stop people and slow cars, but hide nothing from sight. */
   | 'crop'
-  /** Las Lomas County's hedgerows: they stop sight and shots, but not the camera. */
+  /** Les Collines County's hedgerows: they stop sight and shots, but not the camera. */
   | 'hedge'
   /** Cows: knocked over by a car, which they slow hard, and tipped at night. */
   | 'livestock'

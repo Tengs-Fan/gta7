@@ -1,6 +1,6 @@
 // The set pieces' models: the Ferris wheel's cabins, braced rims and A-frames, which PropsView places and turns (props.ts
 // buildFerris), and the kit of flat-shaded blocks and struts the city's set pieces are built from (city/setPieces.ts: the
-// dock cranes and the Azura Bowl). Geometry only.
+// dock cranes and the Azur Bowl). Geometry only.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';

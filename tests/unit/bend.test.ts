@@ -1,4 +1,4 @@
-// San Azura as the player has it: the game, the server and a multiplayer client on one street plan, and what a job, a
+// Saint-Azur as the player has it: the game, the server and a multiplayer client on one street plan, and what a job, a
 // robbery, a gang war and an old save must find in it. (Every other unit test stands on the straight grid.)
 
 import { describe, expect, it } from 'vitest';
@@ -59,7 +59,7 @@ it("leaves the bank's alley and the ready vehicles' stands clear", () => {
 });
 
 it('lays every package and pickup where one can walk to it from a street, none in a closed yard', () => {
-  // (Smuggler's Key, with its stash, is an island.)
+  // (Smuggler's Isle, with its stash, is an island.)
   const { pickups } = game(1, { ambient: false });
   expect(pickups.filter((p) => p.kind === 'package').length).toBe(20);
   expect(pickups.filter((p) => !p.tag.startsWith('key:') && !reachesStreet(W, p.pos.x, p.pos.z)).map((p) => [p.kind, p.pos.x, p.pos.z])).toEqual([]);
@@ -198,7 +198,7 @@ describe('a game saved in the old, straight city', () => {
   });
 });
 
-it('pays for a dive off Azura Point, from the sign that forbids it, and lets him swim to where he can climb out', () => {
+it('pays for a dive off Azur Point, from the sign that forbids it, and lets him swim to where he can climb out', () => {
   const at = diveSpot(W.layout)!;
   for (const [side, jump] of [[-1.5, true], [0, false], [1.5, true]] as const) {
     const sim = game(1, { ambient: false, police: false });

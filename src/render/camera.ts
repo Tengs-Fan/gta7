@@ -592,7 +592,7 @@ function sightFloor(world: StaticWorld, tx: number, ty: number, tz: number, cx: 
   return need;
 }
 
-/** AzuraLink's rail camera (CameraController.railView): beside the leading car (m) and just over its roof, a little back. */
+/** AzurLink's rail camera (CameraController.railView): beside the leading car (m) and just over its roof, a little back. */
 const RAIL_SIDE = 5;
 const RAIL_UP = 4.2;
 const RAIL_BACK = 6;
@@ -1530,7 +1530,7 @@ export class CameraController {
   }
 
   /**
-   * AzuraLink's rail camera: beside the leading car and just over its roof, on the downtown side, looking ahead along
+   * AzurLink's rail camera: beside the leading car and just over its roof, on the downtown side, looking ahead along
    * the beam. The train is where the timetable puts it at sim time, so the view glides with it.
    */
   private railView(sim: ViewState, dt: number): void {
@@ -2250,6 +2250,11 @@ export class CameraController {
     this.reachNow = r;
     this.lenNow = len;
     return r;
+  }
+
+  /** Sets the camera where the title's flyover begins, before there is a frame of it. */
+  toTitle(): void {
+    this.updateTitle(0);
   }
 
   private updateTitle(dt: number): void {

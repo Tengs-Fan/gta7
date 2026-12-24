@@ -21,6 +21,7 @@ import { makeSim, world } from './helpers';
 vi.mock('../../src/render/renderer', async () => {
   const { CameraController: Cam } = await import('../../src/render/camera');
   class GameRenderer {
+    readonly building = [];
     readonly cameraCtl = new Cam(16 / 9);
     currentQuality = 'high';
     msaa = false;
@@ -89,7 +90,7 @@ describe('W1-SCR-005: the phone texts are reachable with the keyboard and pad, n
     const top = () => menus.top!.el as unknown as FakeElement;
     const press = (over: Parameters<typeof ui>[0]) => menus.input(ui(over), 0.3, 'kb');
     const selected = () => top().all().filter((e) => e.classList.contains('sel'));
-    // Down to Texts (after Lou, Dex and Azura Cab), and open it.
+    // Down to Texts (after Lou, Dex and Azur Cab), and open it.
     for (let i = 0; i < 3; i++) press({ down: true });
     expect(selected()[0]!.textContent).toContain('Texts');
     press({ confirm: true });

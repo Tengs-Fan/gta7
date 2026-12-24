@@ -1,4 +1,4 @@
-// The Gravel Gulch scramble (world/country/places.ts): two laps of Las Lomas County's dirt track against the clock, its
+// The Gravel Gulch scramble (world/country/places.ts): two laps of Les Collines County's dirt track against the clock, its
 // gates in order each lap (one at each turn's apex, so the infield cannot be cut, and one on the start line), over the
 // whoops and the tabletops. In anything with wheels at the gate, T starts it: stop in the start box, a three-second
 // countdown, then bronze, silver and gold, cash and a saved best as on the street runs. Single player only.

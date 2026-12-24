@@ -798,7 +798,7 @@ describe('staged missions', () => {
     const seconds = m.timer!.endsAt - sim.time;
     expect(seconds).toBeGreaterThanOrEqual(59.9);
     expect(seconds).toBeLessThanOrEqual(100);
-    // A Tiburones muscle car comes for it once he drives off, behind him on his own road.
+    // A Requins muscle car comes for it once he drives off, behind him on his own road.
     expect(m.vehicles).toEqual([]);
     const tail = driveOff(sim, m);
     expect(tail.driver?.role).toBe('gang');
@@ -969,7 +969,7 @@ describe('staged missions', () => {
     expect(m.failedReason).toBe('The buyer is dead.');
   });
 
-  it('Repo Man: two Tiburones cars come after the Nightjar once it is stolen', () => {
+  it('Repo Man: two Requins cars come after the Nightjar once it is stolen', () => {
     const sim = setup(before('repo'));
     const m = startMission(sim, 'repo');
     stepUntil(sim, () => objective(sim) === 'Steal the Nightjar GT', 20);
@@ -1110,7 +1110,7 @@ describe('staged missions', () => {
     const sim = setup(before('big_score'), { police: false });
     const bank = missionSpots(sim.world).bank;
     const m = startMission(sim, 'big_score');
-    stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
+    stepUntil(sim, () => objective(sim) === 'Go to the First Azur Bank', 20);
     const lane = sim.roads.nearestLane(bank.x, bank.z).lane;
     const car = sim.spawnVehicle('sedan', lane.sx, lane.sz, laneHeading(lane, 0));
     placeInCar(sim, car);

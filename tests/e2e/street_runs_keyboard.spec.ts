@@ -3,7 +3,7 @@ import { buildStreetRunCourses, formatRunTime } from '../../src/sim/streetRuns';
 import { boot, pageCity, type Api } from './helpers';
 import { BOT_KEYS, coursePath, KeyboardBot, type BotCar, type BotKeys, type BotObstacle } from './keyboardBot';
 
-// A bot that drives Magnolia Rush with real key presses only (W/S/A/D/Space through page.keyboard): after GO nothing
+// A bot that drives Maple Rush with real key presses only (W/S/A/D/Space through page.keyboard): after GO nothing
 // is written to the game, it only reads the car and what is around it. Through the default ambient traffic it has to
 // credit every gate in order, touch no other vehicle and finish within bronze, on 3 runs out of 3.
 
@@ -76,7 +76,7 @@ test.describe('street runs: keyboard bot', () => {
   const path = coursePath(world.roads, course);
 
   for (const run of [1, 2, 3]) {
-    test(`finishes Magnolia Rush through traffic without contact, run ${run} of 3`, async ({ page }, testInfo) => {
+    test(`finishes Maple Rush through traffic without contact, run ${run} of 3`, async ({ page }, testInfo) => {
       test.setTimeout(240_000);
       const errors = await boot(page);
       await page.locator('button[data-id="street-run"]').click();

@@ -293,7 +293,7 @@ describe('the head-to-head Street Run', () => {
     // Medals by the course's times; nothing is paid (and nothing could be saved: multiplayer sims save nothing).
     for (const e of ra.entrants) expect(e.medal).toBe(e.time! <= race.course.gold ? 'gold' : e.time! <= race.course.silver ? 'silver' : e.time! <= race.course.bronze ? 'bronze' : null);
     expect(events(a, 'saveRequested')).toEqual([]);
-    expect(events(a, FEED_EVENT).some((e) => e.data.text === 'Bea won the Magnolia Rush race')).toBe(true);
+    expect(events(a, FEED_EVENT).some((e) => e.data.text === 'Bea won the Maple Rush race')).toBe(true);
     // The results stay up, then the race is gone and the signals are released.
     steps(r, 12 * TICK + 3);
     expect(r.rules.race).toBeNull();
@@ -354,8 +354,8 @@ describe('the head-to-head Street Run', () => {
       expect(lastState(p).race!.entrants.map((e) => [e.playerId, e.name, e.position, e.status])).toEqual([[2, 'Bea', 1, 'finished'], [1, 'Ann', 2, 'finished']]);
     }
     const feed = events(a, FEED_EVENT).map((e) => e.data.text);
-    expect(feed).toContain('Bea won the Magnolia Rush race');
-    expect(feed).not.toContain('Cal won the Magnolia Rush race');
+    expect(feed).toContain('Bea won the Maple Rush race');
+    expect(feed).not.toContain('Cal won the Maple Rush race');
   });
 
   it("a newcomer on a DNF leaver's slot does not inherit his DNF or race HUD, and can play on free of the race", () => {
@@ -383,7 +383,7 @@ describe('the head-to-head Street Run', () => {
       expect(race.stage).toBe('results');
       steps(r, 3);
       expect(lastState(c).race!.entrants.map((e) => [e.playerId, e.name, e.position, e.status])).toEqual([[1, 'Ann', 1, 'finished'], [2, 'Bea', 0, 'dnf']]);
-      expect(events(a, FEED_EVENT).map((e) => e.data.text)).toContain('Ann won the Magnolia Rush race');
+      expect(events(a, FEED_EVENT).map((e) => e.data.text)).toContain('Ann won the Maple Rush race');
     }
   });
 
@@ -412,7 +412,7 @@ describe('the head-to-head Street Run', () => {
     const view = lastState(b).race!;
     expect(view.entrants.map((e) => [e.playerId, e.name, e.position])).toEqual([[1, 'Ann', 1], [2, 'Bea', 2]]);
     expect(view.hostName).toBe('Ann');
-    expect(events(b, FEED_EVENT).map((e) => e.data.text)).toContain('Ann won the Magnolia Rush race');
+    expect(events(b, FEED_EVENT).map((e) => e.data.text)).toContain('Ann won the Maple Rush race');
   });
 
   it('the job key at a course start opens its race (no solo run), and a second player there joins it', () => {

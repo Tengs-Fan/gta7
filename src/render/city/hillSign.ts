@@ -1,10 +1,10 @@
-// The SAN AZURA letters on Hillcrest Green's south slope, the two uplights that wash them at night, and the viewpoints'
+// The SAINT-AZUR letters on Hillcrest Green's south slope, the two uplights that wash them at night, and the viewpoints'
 // dressing (render/dressing.ts viewpoints: plaques, the sign, the fences and the coin telescopes). Two merged meshes, so
 // two draws wherever they are in view: the letters with the uplights' lenses, and the viewpoints with their plates.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GLYPHS, hillSignLetters, STROKE_T, type SignLetter } from '../../world/terrain';
+import { GLYPHS, hillSignLetters, hillSignWords, STROKE_T, type SignLetter } from '../../world/terrain';
 import { viewpoints, type ViewpointItem } from '../dressing';
 import { box, cyl, bar, ModelBuilder } from '../furniture';
 import { canvas, toTexture } from '../textures/misc';
@@ -12,8 +12,9 @@ import type { CityView } from './index';
 import { withGrime } from './shopKit';
 import { streetKitReady } from './streetFacade';
 
-/** The uplights' warm white, and how far (m) in front of the letters they stand on the lawn. */
-const UPLIGHT = 0xffcf8a;
+/** The letters' red, told from the castle's stone, the trees and the sky behind them; how it glows under the uplights, and how far (m) in front of the letters those stand on the lawn. */
+const LETTER_RED = 0xb8141f;
+const UPLIGHT = 0xff5238;
 const UPLIGHT_OUT = 7;
 
 /** The wash texture's rows: the letters' gradient runs up to WASH_TOP; above it, the uplights' lenses glow full. */
@@ -23,7 +24,8 @@ const LENS_V = 0.99;
 /** One letter's geometry in the world, its uv.y running 0 at its foot to WASH_TOP at its top (the wash fades up it). */
 function letterGeometry(l: SignLetter): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  for (const s of GLYPHS[l.char]!) {
+  // The hyphen is its bar alone: its struts are dark steel, drawn with the viewpoints' frames.
+  for (const s of l.char === '-' ? GLYPHS['-']!.slice(0, 1) : GLYPHS[l.char]!) {
     let g: THREE.BufferGeometry;
     if ('d' in s) {
       const [xa, ya, xb, yb] = s.d;
@@ -186,7 +188,7 @@ export class HillSign {
     // The uplights: one on the lawn in front of each word, tilted up at it; their housings go with the viewpoints'
     // frames, their lenses with the letters, which they light.
     const housings: THREE.BufferGeometry[] = [];
-    for (const word of [letters.slice(0, 3), letters.slice(3)]) {
+    for (const word of hillSignWords(letters)) {
       const x = (word[0]!.x + word[word.length - 1]!.x) / 2;
       const z = word[0]!.z + UPLIGHT_OUT;
       const y = world.groundHeight(x, z);
@@ -200,11 +202,20 @@ export class HillSign {
       for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, LENS_V);
       geos.push(lens);
     }
-    // White painted sheet metal; at night the uplights' wash glows warm up from the foot of each letter.
-    this.letterMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.45, metalness: 0.15, emissive: UPLIGHT, emissiveMap: washTexture(), emissiveIntensity: 0 });
+    // The hyphen's struts, a thin pole at the front and at the back of each collider: painted like the letters they
+    // made a doorway of it.
+    for (const l of letters.filter((it) => it.char === '-')) {
+      const b = new ModelBuilder();
+      for (const s of GLYPHS['-']!.slice(1)) {
+        const [x0, y0, x1, y1] = s as readonly [number, number, number, number];
+        for (const side of [-1, 1]) b.add('strut', box(x1 - x0, y1 - y0, x1 - x0, l.x + (x0 + x1) / 2, l.y0 + (y0 + y1) / 2, l.z + (side * (l.d - (x1 - x0))) / 2), 0x3a3d40);
+      }
+      housings.push(b.build('hyphen-struts'));
+    }
+    // Red painted sheet metal; at night the uplights' wash glows warm up from the foot of each letter.
+    this.letterMat = new THREE.MeshStandardMaterial({ color: LETTER_RED, roughness: 0.45, metalness: 0.15, emissive: UPLIGHT, emissiveMap: washTexture(), emissiveIntensity: 0 });
     if (streetKitReady()) {
       // Sheet steel on a frame: seams every couple of metres with their rivets, a sheet here and there lighter than the next, rust run down from them.
-      this.letterMat.color.set(0xe2ded2);
       this.letterMat.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 {

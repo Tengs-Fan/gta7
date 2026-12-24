@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, newGame, type Api } from './helpers';
+import { boot, newGame, type Api, shadersBuilt } from './helpers';
 
 // Mission 3 props and foliage on the real GPU: the dressing is drawn, the foliage sways with render time while the
 // clock stands still and stops on Low, and switching tiers twice builds no new programs for it.
@@ -48,8 +48,9 @@ test.describe('m3 props and foliage', () => {
     });
     const cycle = async () => {
       await setTier('low');
-      await page.waitForTimeout(400);
+      await shadersBuilt(page);
       await setTier('high');
+      await shadersBuilt(page);
       await page.waitForTimeout(600);
       return programs();
     };

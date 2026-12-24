@@ -270,7 +270,7 @@ export class Hud {
     this.root.innerHTML = `
       <div class="letterbox"><i></i><i></i></div>
       <div class="vignette" data-el="vignette"></div>
-      <div class="district" data-el="place"><span>SAN AZURA</span><b data-el="district"></b></div>
+      <div class="district" data-el="place"><span>SAINT-AZUR</span><b data-el="district"></b></div>
       <div class="hud-right" data-el="column">
       <div class="hud-tr">
         <div class="hud-row"><div class="clock" data-el="clock">00:00</div><div class="weapon" data-el="weapon"><span data-el="wicon"></span><span class="ammo" data-el="ammo"></span></div></div>
@@ -1105,7 +1105,7 @@ export class Hud {
     this.updatePolice(dt, sim);
     this.updateToasts(dt);
 
-    // The district's name comes up at the top left as he enters it, and on the first frame of a game. On an AzuraLink
+    // The district's name comes up at the top left as he enters it, and on the first frame of a game. On an AzurLink
     // ride he waits at the far station: its district comes up as he gets there, not as the ride starts.
     const pos = this.me(sim).pos();
     const zone = sim.world.zoneName(pos.x, pos.z);
@@ -1224,7 +1224,7 @@ export class Hud {
       el.drive!.classList.toggle('damaged', condition < 0.3);
       el.conditionLabel!.textContent = condition < 0.3 ? 'CRITICAL DAMAGE' : 'CONDITION';
     }
-    // A boat has no handbrake. A passenger (a cab's fare) can only get out. On AzuraLink his control is locked: F only
+    // A boat has no handbrake. A passenger (a cab's fare) can only get out. On AzurLink his control is locked: F only
     // skips the ride. A swimmer cannot sprint or get into a car (a boat beside him has its own prompt).
     const boat = v?.spec.class === 'boat';
     const driving = !!v && v.driver === this.me(sim).character;

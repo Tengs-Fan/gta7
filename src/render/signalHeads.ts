@@ -9,7 +9,7 @@ import type { Prop } from '../world/layout';
 import { axisOf, PED_WALK, SIGNAL_GREEN, type Axis, type Dir, type RoadNetwork, type SignalState } from '../world/roads';
 
 /**
- * Which kind of signal stands at an approach: Las Lomas County's junction hangs its heads from span wires; in the city
+ * Which kind of signal stands at an approach: Les Collines County's junction hangs its heads from span wires; in the city
  * an avenue's approach gets a mast arm over its two lanes, a street's a bracket arm over its one.
  */
 export function signalStyle(roads: RoadNetwork, p: Prop): SignalStyle {

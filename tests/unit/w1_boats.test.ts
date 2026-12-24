@@ -184,7 +184,7 @@ describe('VAL-BOAT-003: boats drive on water at a flat simulated height', () => 
 
 describe('VAL-BOAT-005: boats run aground instead of driving on land', () => {
   it.each(BOATS)('the %s driven at the beach slows and stops short of dry land, and backs off again', (kind) => {
-    // West from deep water towards Ocean Beach, which shelves to the sand.
+    // West from deep water towards Sable Beach, which shelves to the sand.
     const { sim, boat } = boatAtSea(kind, true, 690, -200, -Math.PI / 2);
     let minDepth = Infinity;
     for (let f = 0; f < 60 * 25; f++) {
@@ -200,8 +200,8 @@ describe('VAL-BOAT-005: boats run aground instead of driving on land', () => {
     expect(boat.pos.x - stopX).toBeGreaterThan(5);
   });
 
-  it('a boat driven at the Azura Pier stops against its deck, not under or through it', () => {
-    const pier = makeSim().world.layout.decks.find((d) => d.name === 'Azura Pier')!.rect;
+  it('a boat driven at the Azur Pier stops against its deck, not under or through it', () => {
+    const pier = makeSim().world.layout.decks.find((d) => d.name === 'Azur Pier')!.rect;
     const { sim, boat } = boatAtSea('speedboat', true, 660, pier.minZ - 60, 0);
     for (let f = 0; f < 60 * 12; f++) {
       step(sim, 1 / 60, input({ throttle: 1 }));

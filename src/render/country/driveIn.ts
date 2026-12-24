@@ -343,7 +343,7 @@ export function buildDriveIn(view: CountryView, kit: PlacesKit): { update: (nigh
     ctx.fillText('MOONBEAM', 512, 84, 980);
     ctx.fillStyle = '#9fd8ff';
     ctx.font = '700 44px Anton, Impact, "Arial Black", sans-serif';
-    ctx.fillText('DRIVE-IN · LAS LOMAS COUNTY', 512, 160, 980);
+    ctx.fillText('DRIVE-IN · LES COLLINES COUNTY', 512, 160, 980);
   }, true);
   kit.board(p, back, 24, 4.5, f.maxX + 0.03, sc.y1 - 3.5, zc, Math.PI / 2);
   kit.board(p, back, 17, 3.2, f.minX - 0.04, (sc.y0 - 0.5) / 2, zc, -Math.PI / 2);
@@ -412,7 +412,7 @@ export function buildDriveIn(view: CountryView, kit: PlacesKit): { update: (nigh
     }
     ctx.fillStyle = '#1b1b1b';
     ctx.font = '700 46px Anton, Impact, "Arial Black", sans-serif';
-    ctx.fillText('TONIGHT: THE CORN THAT ATE SAN AZURA', 512, 176, 990);
+    ctx.fillText('TONIGHT: THE CORN THAT ATE SAINT-AZUR', 512, 176, 990);
     ctx.fillText('· ATTACK OF THE 50-FOOT SCARECROW ·', 512, 252, 990);
   }, true);
   kit.board(p, bill, 9.6, 3.2, m.x - 0.27, 6, m.z, -Math.PI / 2);

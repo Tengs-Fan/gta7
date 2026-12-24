@@ -43,7 +43,7 @@ export interface StationDef {
 }
 
 /**
- * SAPR 107.3, San Azura Public Radio: Reginald Ashcombe-Pryce's review, Pru's garden line, the next chapter of Harbor
+ * SAPR 107.3, Saint-Azur Public Radio: Reginald Ashcombe-Pryce's review, Pru's garden line, the next chapter of Harbor
  * Lights and a pledge break in turn, over a soft triangle pad; the serial plays over rain, the underwriting over a pad
  * that breathes. Its jingle climbs a tenth and settles.
  */
@@ -126,7 +126,7 @@ export const STATIONS: readonly StationDef[] = [
   {
     name: 'WIPEOUT 99.5',
     genre: 'surf',
-    tag: 'Surf rock, Ocean Beach',
+    tag: 'Surf rock, Sable Beach',
     style: surf,
   },
   {
@@ -147,14 +147,14 @@ export const STATIONS: readonly StationDef[] = [
     tag: '8-bit chiptune',
     style: chiptune,
   },
-  { name: 'AZURA TALK 104.5', genre: 'talk', tag: 'Talk, news, nonsense', style: null, talk: AZURA_FORMAT },
+  { name: 'AZUR TALK 104.5', genre: 'talk', tag: 'Talk, news, nonsense', style: null, talk: AZURA_FORMAT },
   { name: 'SAPR 107.3', genre: 'talk', tag: 'Calm voices. Pledge now.', style: null, talk: SAPR_FORMAT },
   { name: 'THE BOWL 1090 AM', genre: 'talk', tag: 'Sports talk, zero wins', style: null, talk: BOWL_FORMAT },
   { name: 'STATIC 1260 AM', genre: 'talk', tag: "It's always 3 AM here", style: null, talk: STATIC_FORMAT },
 ];
 
-/** AZURA TALK's place on the dial: the talk station the tools act on while no talk station is tuned. */
-const AZURA = STATIONS.findIndex((s) => s.talk === AZURA_FORMAT);
+/** AZUR TALK's place on the dial: the talk station the tools act on while no talk station is tuned. */
+const AZUR = STATIONS.findIndex((s) => s.talk === AZURA_FORMAT);
 
 /** Music intensity for a wanted level (0-5 stars): non-decreasing, 0 at no stars, 1 at five. */
 export function wantedIntensity(level: number): number {
@@ -325,9 +325,9 @@ export class Radio {
     return p;
   }
 
-  /** The programme of the tuned talk station, or AZURA TALK's while none is tuned (null before init). */
+  /** The programme of the tuned talk station, or AZUR TALK's while none is tuned (null before init). */
   private get programme(): TalkProgramme | null {
-    return this.ctx ? this.programmeOf(this.talkTuned ? this.index : AZURA) : null;
+    return this.ctx ? this.programmeOf(this.talkTuned ? this.index : AZUR) : null;
   }
 
   /** Where the talk programme is: its clock and the segment on air (whether or not it is tuned). */

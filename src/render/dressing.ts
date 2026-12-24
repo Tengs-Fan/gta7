@@ -1,4 +1,4 @@
-// Where the render-only dressing goes: beach things on Ocean Beach, yard things round the houses, railings and
+// Where the render-only dressing goes: beach things on Sable Beach, yard things round the houses, railings and
 // bollards on the piers, the furnishing of the enterable garages, and the plaques,
 // sign, fences and coin telescopes of the viewpoints. Pure placement from the static world (no three.js, no sim
 // randomness: hashes of positions), so tests check it directly. None of it is solid: the world's colliders, the spawns
@@ -12,7 +12,7 @@ import { gardenOf } from '../world/gables';
 import { beachX } from './city/shoreLand';
 import { toPlan, turned } from './placed';
 import type { StaticWorld } from '../world/staticWorld';
-import { diveSpot, hillRise, hillSignLetters, lookoutRail } from '../world/terrain';
+import { diveSpot, hillRise, hillSignLetters, hillSignWords, lookoutRail } from '../world/terrain';
 import { places } from '../sim/activities/places';
 import { attractionOf } from '../world/attractions';
 import { CAUSEWAY } from '../world/country';
@@ -198,7 +198,7 @@ function item(kind: DressingKind, area: DressingArea, x: number, y: number, z: n
 /** An item laid out in a plan, where it stands in the world. */
 const stand = (f: Frame, it: DressingItem): DressingItem => ({ ...it, x: worldX(f, it.x, it.z), z: worldZ(f, it.x, it.z), rot: it.rot + f.rot });
 
-/** Ocean Beach: umbrellas with towels and loungers on the dry sand by the boardwalk, nets, and lifeguard towers by the water. */
+/** Sable Beach: umbrellas with towels and loungers on the dry sand by the boardwalk, nets, and lifeguard towers by the water. */
 function beach(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
   const { top } = world.layout.beach;
   const [z0, z1] = [top[1]!, top[top.length - 1]!];
@@ -368,10 +368,10 @@ function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
   }
 }
 
-/** Azura Pier: railings down both long edges (gaps at its landward end and round the Ferris wheel); the Marina's railings and bollards. */
+/** Azur Pier: railings down both long edges (gaps at its landward end and round the Ferris wheel); the Marina's railings and bollards. */
 function decks(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
   const L = world.layout;
-  const pier = L.decks.find((d) => d.name === 'Azura Pier');
+  const pier = L.decks.find((d) => d.name === 'Azur Pier');
   const ferris = L.props.find((p) => p.kind === 'ferris');
   const lamps = L.props.filter((p) => p.kind === 'lamp');
   if (pier) {
@@ -608,24 +608,24 @@ export interface ViewpointItem {
 export const VIEWPOINT_SIZE: Readonly<Record<Exclude<ViewpointKind, 'fence'>, readonly [number, number]>> = { plaque: [0.5, 0.3], sign: [1.3, 0.12], telescope: [0.3, 0.45] };
 
 export const PLAQUE_TEXT = {
-  summit: "HILLCREST SUMMIT, ELEV. 7 M. HIGHEST POINT IN SAN AZURA THAT ISN'T A PARKING GARAGE.",
+  summit: "HILLCREST SUMMIT, ELEV. 7 M. HIGHEST POINT IN SAINT-AZUR THAT ISN'T A PARKING GARAGE.",
   letters: 'DO NOT CLIMB THE LETTERS. THE LETTERS HAVE BEEN THROUGH ENOUGH.',
-  lookout: 'AZURA POINT LOOKOUT. ON A CLEAR DAY YOU CAN SEE THE SMOG.',
+  lookout: 'AZUR POINT LOOKOUT. ON A CLEAR DAY YOU CAN SEE THE SMOG.',
   dive: 'NO DIVING. 11 M DOWN, DEEP WATER, AND NOBODY WILL HAND YOU $100 FOR IT.',
   telescope: "VIEWS 25 CENTS. YOUR EX'S BALCONY NOT GUARANTEED.",
-  county: 'WELCOME TO LAS LOMAS COUNTY. POPULATION: MOSTLY COWS.',
+  county: 'WELCOME TO LES COLLINES COUNTY. POPULATION: MOSTLY COWS.',
   ridge: 'LOOKOUT POINT. ELEV. 24 M. THE CITY LOOKS BETTER FROM HERE. SO DOES EVERYTHING.',
   ridgeTelescope: 'VIEWS 25 CENTS. CITY SOLD SEPARATELY.',
   pinewood: 'PINEWOOD FIRE LOOKOUT. ELEV. 8 M. THE TOWER IS THE OTHER 18, AND STAFF ONLY. SMOKE? SAY SOMETHING.',
-  pinewoodTelescope: 'VIEWS 25 CENTS. LAKE LOMAS SOLD SEPARATELY.',
+  pinewoodTelescope: 'VIEWS 25 CENTS. LAKE COLLINES SOLD SEPARATELY.',
 } as const;
 
 /**
  * The summit of Hillcrest Green: a plaque beside the south path below the fountain and two coin telescopes at the
  * plateau's south edge, looking over the letters to downtown; a low fence along the front of each word, with the sign
- * where the path climbs between them. The lookout at Azura Point's tip: its plaque at the middle of the parapet, and a
+ * where the path climbs between them. The lookout at Azur Point's tip: its plaque at the middle of the parapet, and a
  * telescope at either end, one turned back south-west over Gull Bay to the hill and the towers, one out to sea.
- * And where the Magnolia Causeway makes landfall, Las Lomas County's welcome on the verge, facing the traffic coming in;
+ * And where the Maple Causeway makes landfall, Les Collines County's welcome on the verge, facing the traffic coming in;
  * on Coyote Ridge, Lookout Point's plaque and its coin telescope at the parapet, looking east over the county to the city;
  * and in the valley, at the foot of Pinewood's fire lookout tower, its plaque and a coin telescope at the pad's west edge looking down a fire break to the lake.
  */
@@ -640,7 +640,7 @@ export function viewpoints(world: StaticWorld): ViewpointItem[] {
   for (const dx of [-4.5, 4.5]) out.push(at('telescope', hill.cx + dx, summit, 0, PLAQUE_TEXT.telescope));
   const letters = hillSignLetters(L.rises);
   const front = letters[0]!.box.maxZ + 2.5;
-  const words = [letters.slice(0, 3), letters.slice(3)];
+  const words = hillSignWords(letters);
   for (const word of words) {
     const x0 = Math.min(...word.map((l) => l.box.minX)) - 1;
     const x1 = Math.max(...word.map((l) => l.box.maxX)) + 1;

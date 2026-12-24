@@ -162,19 +162,19 @@ const shadowPlay: MissionDef = {
   giver: 'vera',
   reward: 7000,
   requires: ['big_score'],
-  blurb: 'Tail a Tiburones courier to his buyer without being seen.',
+  blurb: 'Tail a Requins courier to his buyer without being seen.',
   // Must match run()'s choice of setup: before the meeting the Pipsqueak and the courier are back at the hotel.
   retryAt(world, resume) {
     return resume >= 1 ? chapter2Spots(world).tailResume : undefined;
   },
-  outro: { text: 'THE COURIER TALKED', sub: 'Vera knows who buys from the Tiburones', duration: 4 },
+  outro: { text: 'THE COURIER TALKED', sub: 'Vera knows who buys from the Requins', duration: 4 },
   *run(m) {
     const sim = m.sim;
     const spots = chapter2Spots(sim.world);
     clearLeftovers(m);
     yield* m.meet([
-      [VERA, 'So you are the one who emptied the First Azura. Dex talks too much, but he was right about you.'],
-      [VERA, 'A Tiburones courier leaves from up the street. Follow him to his buyer. Close enough to see, never close enough to be seen.'],
+      [VERA, 'So you are the one who emptied the First Azur. Dex talks too much, but he was right about you.'],
+      [VERA, 'A Requins courier leaves from up the street. Follow him to his buyer. Close enough to see, never close enough to be seen.'],
     ]);
     const resumed = m.resume >= 1;
     const car = curbCar(m, 'compact', 0x2e4053, resumed ? spots.tailResumeCar : undefined);
@@ -236,14 +236,14 @@ const shadowPlay: MissionDef = {
     m.unmark(mk);
     yield* theEnvelope(m, courier, driver, buyer);
     m.complete();
-    yield* m.say(VERA_PHONE, 'An SAPD sergeant buying from the Tiburones. That is worth more than money. Come by the hotel.');
+    yield* m.say(VERA_PHONE, 'An SAPD sergeant buying from the Requins. That is worth more than money. Come by the hotel.');
   },
 };
 
 // --- 2. Room Service: hold the hotel against waves ----------------------------
 
 /**
- * A wave of Tiburones at free sidewalk spots 30-45 m from the hotel, out of the player's view when possible, and with no
+ * A wave of Requins at free sidewalk spots 30-45 m from the hotel, out of the player's view when possible, and with no
  * house between them and the entrance: they march straight at it, and one behind a corner stood at its wall for good.
  */
 function spawnWave(m: MissionCtx, n: number, wave: number): Character[] {
@@ -278,14 +278,14 @@ const roomService: MissionDef = {
   giver: 'vera',
   reward: 8000,
   requires: ['big_score', 'shadow_play'],
-  blurb: 'The Tiburones come for Hotel Salgado. Hold the entrance.',
-  outro: { text: 'HOTEL SALGADO STANDS', sub: 'The Tiburones will think twice', duration: 4 },
+  blurb: 'The Requins come for Hotel Salgado. Hold the entrance.',
+  outro: { text: 'HOTEL SALGADO STANDS', sub: 'The Requins will think twice', duration: 4 },
   *run(m) {
     const sim = m.sim;
     const hotel = chapter2Spots(sim.world).vera;
     clearLeftovers(m);
     yield* m.meet([
-      [VERA, 'The sergeant told the Tiburones who was watching. Now they are coming here. To my hotel.'],
+      [VERA, 'The sergeant told the Requins who was watching. Now they are coming here. To my hotel.'],
       [VERA, 'Take this and hold the door. Nobody walks into Hotel Salgado without a reservation.'],
     ], { gift: 'gun' });
     m.givePlayer('smg', 300);
@@ -299,7 +299,7 @@ const roomService: MissionDef = {
       const inside = attackers.some((c) => up(c) && Math.hypot(c.pos.x - hotel.x, c.pos.z - hotel.z) < HOTEL_RADIUS);
       held = inside ? held + dt : Math.max(0, held - dt * 0.5);
       return held >= HOTEL_FALLS;
-    }, 'The Tiburones took the hotel.');
+    }, 'The Requins took the hotel.');
     // Near the hotel they go for the player; with him gone, back to the entrance.
     const tactics = m.watch(() => {
       const p = sim.player;
@@ -318,7 +318,7 @@ const roomService: MissionDef = {
     });
     for (let w = m.resume; w < WAVES.length; w++) {
       attackers = spawnWave(m, WAVES[w]!, w);
-      const marks = attackers.map((c) => m.markEnemy(c, 'Tiburones'));
+      const marks = attackers.map((c) => m.markEnemy(c, 'Requins'));
       const label = `Defend the hotel entrance (wave ${w + 1}/${WAVES.length})`;
       m.objective(label);
       const counter = m.watch(() => {
@@ -411,7 +411,7 @@ const showroom: MissionDef = {
     const spots = chapter2Spots(sim.world);
     clearLeftovers(m);
     yield* m.meet([
-      [VERA, `A collector wants a yellow Nightjar GT. One is parked in ${sim.world.zoneName(spots.stealCar.x, spots.stealCar.z)}, with two Tiburones minding it.`],
+      [VERA, `A collector wants a yellow Nightjar GT. One is parked in ${sim.world.zoneName(spots.stealCar.x, spots.stealCar.z)}, with two Requins minding it.`],
       [VERA, `He pays for showroom condition. Below ${Math.round(SHOWROOM_CONDITION * 100)} percent, he pays half. Drive like it is your mother's.`],
     ]);
     const car = m.spawnVehicle('sports', spots.stealCar.x, spots.stealCar.z, spots.stealCar.heading, SHOWROOM_YELLOW);
@@ -426,7 +426,7 @@ const showroom: MissionDef = {
         // On the drive there.
         [() => !stolen && !!sim.player.vehicle && sim.time - began > 18, [VERA_PHONE, 'They made eleven of them in that yellow. Ten live in locked garages. This one, he drives to the bakery.']],
         [() => !stolen && !!sim.player.vehicle && sim.time - began > 42, [VERA_PHONE, 'I am told the owner never lets that car out of his sight. Find a moment when he does.']],
-        [() => !stolen && !!sim.player.vehicle && sim.time - began > 68, [VERA_PHONE, 'Two Tiburones are minding it. I doubt they have looked inside. They never look inside anything.']],
+        [() => !stolen && !!sim.player.vehicle && sim.time - began > 68, [VERA_PHONE, 'Two Requins are minding it. I doubt they have looked inside. They never look inside anything.']],
         // And back.
         [() => sim.time - took > 30, [VERA_PHONE, 'Kai, there is a man shouting behind you. Tell me that is the radio.']],
         [() => sim.time - took > 55, [VERA_PHONE, 'The owner was in it? Then bring him along. The collector asked for the original interior.']],
@@ -493,18 +493,18 @@ const showroom: MissionDef = {
   },
 };
 
-// --- 4. Off the Road: intercept two cars on the Lomas Highway and ram them off it ---
+// --- 4. Off the Road: intercept two cars on the Collines Highway and ram them off it ---
 
 /** A target is off the road: wrecked, flipped or sunk, battered down to RAM_DISABLED, or its driver gone. */
 export function rammedOff(v: Vehicle, driver: Character): boolean {
   return v.removed || !v.drivable || v.condition <= RAM_DISABLED || !driver.alive || driver.vehicle !== v;
 }
 
-/** The Lomas Highway's name on its lanes (and the Magnolia Causeway's, its way into the city). */
-const HIGHWAY = 'Lomas Highway';
+/** The Collines Highway's name on its lanes (and the Maple Causeway's, its way into the city). */
+const HIGHWAY = 'Collines Highway';
 
 /**
- * Where a Tiburones car comes down the Lomas Highway at the player: on a highway lane heading his way, RAM_SPAWN_NEAR
+ * Where a Requins car comes down the Collines Highway at the player: on a highway lane heading his way, RAM_SPAWN_NEAR
  * to RAM_SPAWN_FAR m off, ahead of him when he is on the move and out of his sight (Sim.isVisible looks 320 m), the
  * spot nearest RAM_SPAWN_AT. Scanned every 10 m along every lane, in order: nothing is drawn. Null when none will do.
  */
@@ -536,7 +536,7 @@ function highwaySpot(m: MissionCtx): { lane: Lane; s: number } | null {
   return null;
 }
 
-/** On the Lomas Highway outside Dry Creek (its town's streets are no place to meet a car head on), in a vehicle. */
+/** On the Collines Highway outside Dry Creek (its town's streets are no place to meet a car head on), in a vehicle. */
 function onOpenHighway(m: MissionCtx): boolean {
   const sim = m.sim;
   const v = sim.player.vehicle;
@@ -607,7 +607,7 @@ const offTheRoad: MissionDef = {
   giver: 'vera',
   reward: 10000,
   requires: ['big_score', 'showroom'],
-  blurb: "Intercept two Tiburones cars carrying the sergeant's money on the Lomas Highway and run them off the road.",
+  blurb: "Intercept two Requins cars carrying the sergeant's money on the Collines Highway and run them off the road.",
   // Out on the highway already: the player beside the Dustrunner past the Creek T.
   retryAt(world, resume) {
     return resume >= 1 ? chapter2Spots(world).highwayResume : undefined;
@@ -618,7 +618,7 @@ const offTheRoad: MissionDef = {
     const spots = chapter2Spots(sim.world);
     clearLeftovers(m);
     yield* m.meet([
-      [VERA, 'The Tiburones pay the sergeant tonight. Two cars, one envelope of cash in each.'],
+      [VERA, 'The Requins pay the sergeant tonight. Two cars, one envelope of cash in each.'],
       [VERA, 'The Dustrunner outside is heavier than anything they drive. Push them off the road.'],
     ]);
     const meet = spots.highwayMeet;
@@ -641,15 +641,15 @@ const offTheRoad: MissionDef = {
     });
     yield* getIn(m, truck, 'Dustrunner');
     if (m.resume < 1) {
-      m.objective("Drive out to the Lomas Highway: the Tiburones' cars come in across Las Lomas County");
-      yield* m.goTo(meet.x, meet.z, { radius: 25, label: 'Lomas Highway', vehicle: 'any' });
+      m.objective("Drive out to the Collines Highway: the Requins' cars come in across Les Collines County");
+      yield* m.goTo(meet.x, meet.z, { radius: 25, label: 'Collines Highway', vehicle: 'any' });
       m.checkpoint(1);
     }
     for (let i = Math.max(0, m.resume - 1); i < RAM_TARGETS; i++) {
       if (!onOpenHighway(m)) {
         // Pulled up beside the road, or the first chase ended in Dry Creek or off it: the car comes down the open highway.
-        m.objective(i === 0 ? 'Get on the Lomas Highway: the first car is coming' : 'Get back out on the Lomas Highway: the second car is coming');
-        const mk = m.mark(meet, 'Lomas Highway', 0xffd23d, 25);
+        m.objective(i === 0 ? 'Get on the Collines Highway: the first car is coming' : 'Get back out on the Collines Highway: the second car is coming');
+        const mk = m.mark(meet, 'Collines Highway', 0xffd23d, 25);
         yield m.until(() => onOpenHighway(m));
         m.unmark(mk);
       }
@@ -658,7 +658,7 @@ const offTheRoad: MissionDef = {
       const target = spot ? m.spawnDriver('sedan', spot.lane, spot.s, 'gang', 'route', { x: COUNTY_EAST + 230, z: COUNTY_JUNCTIONS.creek[1] }) : null;
       if (!target) {
         // Nowhere clear to put one (never so far): the mission cannot go on.
-        m.failIf(() => true, 'The Tiburones changed their plans.');
+        m.failIf(() => true, 'The Requins changed their plans.');
         yield m.until(() => false);
         return;
       }
@@ -670,8 +670,8 @@ const offTheRoad: MissionDef = {
         second = target;
         sergeant = sergeantAboard(m, target);
       }
-      const mk = m.mark(target, 'Tiburones car');
-      m.objective(i === 0 ? `Intercept the Tiburones car coming down the highway and ram it off the road (${i + 1}/${RAM_TARGETS})` : `Ram the Tiburones car off the road (${i + 1}/${RAM_TARGETS})`);
+      const mk = m.mark(target, 'Requins car');
+      m.objective(i === 0 ? `Intercept the Requins car coming down the highway and ram it off the road (${i + 1}/${RAM_TARGETS})` : `Ram the Requins car off the road (${i + 1}/${RAM_TARGETS})`);
       const dist = () => {
         const p = sim.playerPos();
         return Math.hypot(p.x - target.pos.x, p.z - target.pos.z);
@@ -683,7 +683,7 @@ const offTheRoad: MissionDef = {
       const escape = m.failIf((dt) => {
         far = dist() > reach() ? far + dt : 0;
         return far > RAM_ESCAPE_GRACE;
-      }, 'The Tiburones car escaped.');
+      }, 'The Requins car escaped.');
       const chase = m.watch(() => {
         const d = dist();
         m.counter = `TARGET ${Math.round(target.condition * 100)}% - ${Math.round(d)} m${d > reach() - (fleeing ? 80 : 30) ? ' - GETTING AWAY' : ''}`;

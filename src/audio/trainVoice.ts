@@ -1,4 +1,4 @@
-// AzuraLink's sound: the train's rumble on its beam, its motors' whine, the hiss of its wheels and the whoosh of air as it
+// AzurLink's sound: the train's rumble on its beam, its motors' whine, the hiss of its wheels and the whoosh of air as it
 // passes, heard from the nearest point of its length and pitched by its motion (doppler.ts). It also says when a station's
 // loudspeaker announces a departure, for the street voices (barks.ts) to play.
 //

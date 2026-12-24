@@ -97,7 +97,7 @@ function straightLanes(): Array<{ lane: Lane; length: number }> {
     while (l && !seen.has(l.id)) {
       seen.add(l.id);
       length += l.length;
-      // On along the avenue: not out over the Magnolia Causeway or the Southgate Bridge into Las Lomas County.
+      // On along the avenue: not out over the Maple Causeway or the Southgate Bridge into Les Collines County.
       const t: { to: Lane; length: number } | undefined = l.turns.find((x) => x.kind === 'straight' && x.to.line.avenue);
       if (!t) break;
       length += t.length;

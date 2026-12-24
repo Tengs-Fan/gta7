@@ -1,4 +1,4 @@
-// Every sentence the Azura Newsdesk can read (src/audio/newsText.ts): its tables, the ones that name a place once per
+// Every sentence the Azur Newsdesk can read (src/audio/newsText.ts): its tables, the ones that name a place once per
 // place the city names, the leads once per part of the day and for last night and yesterday, the arrivals once per part
 // of the day. build.ts renders each as its own clip.
 

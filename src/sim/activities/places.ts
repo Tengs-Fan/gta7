@@ -1,6 +1,6 @@
 // Fixed places of the wave-1 activities and properties, laid out against the city's points of interest so that they
 // move with them: service vehicle depots, the hospital drop-off, the courier office, Lou's export board and the crane,
-// the garage across the street from the safehouse, the Pier Arcade and Azura Customs.
+// the garage across the street from the safehouse, the Pier Arcade and Azur Customs.
 
 import { frameAt, inPlanRect, localX, localZ, planRect, toWorld, worldHeading, type Frame, type PlanRect } from '../../world/frame';
 import { mkRect } from '../../world/layout';
@@ -16,9 +16,9 @@ export interface Spot {
 export interface Places {
   /** Where the activity vehicles stand ready (see serviceVehicles.ts), and a depot's sign (its width and the height of its lower edge) if not the one beside its vehicle. */
   depots: Array<Spot & { kind: VehicleKind; name: string; sign?: Spot & { width: number; bottom: number } }>;
-  /** San Azura General's ambulance bay, on the road at its door. */
+  /** Saint-Azur General's ambulance bay, on the road at its door. */
   hospitalDrop: Spot & { radius: number };
-  /** Azura Express: a car or bike stopped here is offered a courier run. */
+  /** Azur Express: a car or bike stopped here is offered a courier run. */
   courier: Spot & { radius: number };
   /** Lou's export board (on foot) and the docks crane drop-off (in the car). */
   exportBoard: Spot;
@@ -27,9 +27,9 @@ export interface Places {
   garageBays: Spot[];
   garageMarker: Spot;
   garageArea: PlanRect;
-  /** The Pier Arcade's marker on Azura Pier. */
+  /** The Pier Arcade's marker on Azur Pier. */
   arcade: Spot;
-  /** Azura Customs: the drive-in bay. */
+  /** Azur Customs: the drive-in bay. */
   customsBay: PlanRect;
   customsSign: Spot;
 }
@@ -69,14 +69,14 @@ export function places(world: StaticWorld): Places {
   const police = poi(world, 'police');
   const lou = poi(world, 'lou');
   const bank = poi(world, 'bank');
-  const pier = world.layout.decks.find((d) => d.name === 'Azura Pier')!;
+  const pier = world.layout.decks.find((d) => d.name === 'Azur Pier')!;
   const cranes = world.layout.props.filter((q) => q.kind === 'crane').sort((a, b) => a.x - b.x);
   const crane = cranes[Math.floor(cranes.length / 2)] ?? { x: lou.x - 137, z: lou.z + 131, rot: 0 };
   // The parking lot across the street from the safehouse door: four bays along its east side, facing the wall.
   const bays = { x: 1.4, z: 25.2 };
   p = {
     depots: [
-      { kind: 'ambulance', name: 'San Azura General', ...by(hospital, -22.5, -7.8, 0) },
+      { kind: 'ambulance', name: 'Saint-Azur General', ...by(hospital, -22.5, -7.8, 0) },
       // In the passage between SAPD Central and the building west of it, nose out to Central Ave and back from the
       // pavement's walking line; nearer the west wall, so there is room to walk past and to get in on the driver's side.
       {

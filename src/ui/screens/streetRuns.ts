@@ -15,7 +15,7 @@ export function showStreetRuns(ctx: MenuCtx): void {
   }
   const el = h('div', 'screen dim');
   const panel = h('div', 'panel runs-panel');
-  panel.appendChild(h('div', 'panel-eyebrow', 'SAN AZURA / STREET SERIES'));
+  panel.appendChild(h('div', 'panel-eyebrow', 'SAINT-AZUR / STREET SERIES'));
   panel.appendChild(h('h2', '', 'PICK YOUR RUN.'));
   panel.appendChild(h('p', 'runs-intro', 'A fast car. A clear route. Your time to beat.<br>Cross every gate in order and bring it home for gold.'));
   const list = new ButtonList([

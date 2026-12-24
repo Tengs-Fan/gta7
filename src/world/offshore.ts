@@ -1,4 +1,4 @@
-// Offshore: Turbine Row, ten wind turbines standing in the sea north of the city, and Smuggler's Key, a rocky island off
+// Offshore: Turbine Row, ten wind turbines standing in the sea north of the city, and Smuggler's Isle, a rocky island off
 // the mouth of Northshore Bay with the ruins of Fort Contraband on it. A post-pass over the finished layout
 // (generateCity runs it after assignGroundFloors): it only appends props, ground, a deck and a headland, and draws from
 // its own generator, so every prop index and every draw of the shared generator stays what it was.
@@ -8,13 +8,13 @@ import { Rng } from '../core/rng';
 import { CURB_H, WATER_Y } from './constants';
 import { addProp, hashInts, mkRect, OPEN_SEA, rectsMinus, type CityLayout, type Rect } from './layout';
 
-/** A wall of the ruined battery: a box standing on the Key from y0 up to y1. */
+/** A wall of the ruined battery: a box standing on the Isle from y0 up to y1. */
 export interface OffshoreSolid extends Rect {
   y0: number;
   y1: number;
 }
 
-/** What the Key holds besides its props: the walls StaticWorld makes solid, and what the renderer and the pickups place. */
+/** What the Isle holds besides its props: the walls StaticWorld makes solid, and what the renderer and the pickups place. */
 export interface Offshore {
   solids: OffshoreSolid[];
   /** The battery's guns in their embrasures, `rot` the heading they point along. */
@@ -27,7 +27,7 @@ export interface Offshore {
   stash: Array<{ what: 'rifle' | 'armor'; x: number; z: number }>;
 }
 
-export const KEY_NAME = "Smuggler's Key";
+export const KEY_NAME = "Smuggler's Isle";
 
 /** Hub height above the water (m) and rotor radius of a turbine (render/turbines.ts draws them so). */
 export const TURBINE_HUB = 70;
@@ -37,7 +37,7 @@ export const TURBINE_BASE = 2.6;
 
 /**
  * Turbine Row: two rows of five, 112 m apart along each row and staggered by half of that, the near row 274 m off the
- * north shore. Within 400 m of it, well inside the daytime fog, and 110 m clear of the Key.
+ * north shore. Within 400 m of it, well inside the daytime fog, and 110 m clear of the Isle.
  */
 const TURBINE_ROWS: ReadonlyArray<{ z: number; x: readonly number[] }> = [
   { z: -790, x: [700, 588, 476, 364, 252] },
@@ -90,7 +90,7 @@ export function buildOffshore(layout: CityLayout): void {
     { lines: ['FORT CONTRABAND', 'EST. 1887. DECOMMISSIONED 1888.', 'REASONS CLASSIFIED.'], x: 241, z: z1 + 1.2, rot: 0 },
     { lines: ['PRIVATE ISLAND.', 'TRESPASSERS WILL BE', 'MILDLY JUDGED.'], x: 255.5, z: -611.5, rot: 0 },
   );
-  // A fishing boat that came in too fast, up on the rocks off the Key's east side.
+  // A fishing boat that came in too fast, up on the rocks off the Isle's east side.
   o.wrecks.push({ x: 287.5, y: WATER_Y + 0.5, z: -629, rot: 0.35, roll: 0.42, pitch: -0.07 });
 
   // Three palms bent by the sea wind, and the jetty on the bay side with a lamp at its end.

@@ -1,4 +1,4 @@
-// The look of Las Lomas County's land between things (ground.ts draws its mesh): a map baked over the county at start-up
+// The look of Les Collines County's land between things (ground.ts draws its mesh): a map baked over the county at start-up
 // of what grows where, and the grass's and the lake shore's shading from it.
 // - The land map (LAND_STEP m a texel, RGBA): R rough grass, the verges of longer grass and weeds the mower leaves along
 //   the roads' shoulders, the fences, the hedges' feet, the poles and round the fields; G bare dirt, where vehicles turn

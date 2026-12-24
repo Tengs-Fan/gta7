@@ -128,7 +128,7 @@ function pass(sim: Sim, id: string, during: (m: MissionCtx) => void): void {
     stepUntil(sim, () => sim.wanted.level === 0, 60);
   } else if (id === 'big_score') {
     sim.missions.noBust = true;
-    stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
+    stepUntil(sim, () => objective(sim) === 'Go to the First Azur Bank', 20);
     during(m);
     robTheBank(sim);
     const car = m.vehicles[0]!;
@@ -254,7 +254,7 @@ describe('mission weapons are on loan', () => {
     const spots = missionSpots(sim.world);
     sim.missions.noBust = true;
     const m = startMission(sim, 'big_score');
-    stepUntil(sim, () => objective(sim) === 'Go to the First Azura Bank', 20);
+    stepUntil(sim, () => objective(sim) === 'Go to the First Azur Bank', 20);
     robTheBank(sim);
     expect(m.checkpointReached).toBe(1);
     // Past the checkpoint the rifle is still Dex's, and still in hand.

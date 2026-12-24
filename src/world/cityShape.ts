@@ -75,7 +75,7 @@ export class CityShape {
   private readonly sandWest: number;
   readonly coast: Coast[];
   readonly kerbs: Kerb[] = [];
-  /** Cortez Canal's middle line from beyond the north shore to beyond the south shore, and its half width. */
+  /** Cartier Canal's middle line from beyond the north shore to beyond the south shore, and its half width. */
   readonly canal: Float64Array;
   readonly canalHalf: number;
   /** From the canal's middle to the blocks' kerbs: at its water, or beyond its green banks. */
@@ -108,7 +108,7 @@ export class CityShape {
       if (Math.hypot(p.x - x, p.z - z) > 0.01) throw new Error(`${plan.name}: the county's gateway (0, ${j}) has moved from (${x}, ${z})`);
     }
     this.layLines();
-    const canalLine = vLines.findIndex((l) => l.name === 'Cortez Canal');
+    const canalLine = vLines.findIndex((l) => l.name === 'Cartier Canal');
     this.canalHalf = vLines[canalLine]!.width / 2;
     this.valleyHalf = Math.max(this.canalHalf, plan.valley ?? 0);
     const addArms = (vertical: boolean, i: number, j: number, street: Street | null) => {
@@ -349,7 +349,7 @@ export class CityShape {
     return this.faceOf.get(node * 4 + dir)!;
   }
 
-  /** Whether Cortez Canal leaves a junction by the arm `dir`. */
+  /** Whether Cartier Canal leaves a junction by the arm `dir`. */
   isCanalArm(node: number, dir: number): boolean {
     return this.arms.get(node * 4 + dir)?.canal ?? false;
   }
@@ -391,7 +391,7 @@ export class CityShape {
     return Float64Array.from([...west, ...south, ...east, ...reversed(north)]);
   }
 
-  /** The sand's top a boardwalk's width off Ocean Dr, over the land's whole depth. */
+  /** The sand's top a boardwalk's width off Shore Dr, over the land's whole depth. */
   private beachByRing(): Beach {
     const b = this.layout.bounds;
     const { n } = this;
@@ -406,7 +406,7 @@ export class CityShape {
     return { top: Float64Array.from(top), foot: Float64Array.from(foot) };
   }
 
-  /** Today's coast about a ring road that bends: a promenade's width off it, the sea cells' water let in as far as their streets' quays, and Azura Point. */
+  /** Today's coast about a ring road that bends: a promenade's width off it, the sea cells' water let in as far as their streets' quays, and Azur Point. */
   private coastByRing(): Coast[] {
     const { n, layout } = this;
     const b = layout.bounds;
@@ -456,7 +456,7 @@ export class CityShape {
     });
   }
 
-  /** The coast with Cortez Canal cut through the curve its two banks cross, and a curve of land on either side of it. */
+  /** The coast with Cartier Canal cut through the curve its two banks cross, and a curve of land on either side of it. */
   private cutCanal(coast: readonly Coast[]): Coast[] {
     const west = offsetLine(this.canal, this.canalHalf);
     const east = offsetLine(this.canal, -this.canalHalf);
@@ -590,7 +590,7 @@ export class CityShape {
     }
   }
 
-  /** Whether (x, z) is dry: the city's land with its bays and the canal cut out, its beach down to the end of the slope, and Azura Point. */
+  /** Whether (x, z) is dry: the city's land with its bays and the canal cut out, its beach down to the end of the slope, and Azur Point. */
   isLand(x: number, z: number): boolean {
     return this.land.contains(x, z);
   }
@@ -649,7 +649,7 @@ export class CityShape {
     return [top[1]!, top[top.length - 1]!];
   }
 
-  /** Whether (x, z) lies seaward of Ocean Dr: the boardwalk and the beach. */
+  /** Whether (x, z) lies seaward of Shore Dr: the boardwalk and the beach. */
   isEast(x: number, z: number): boolean {
     return x > xAtZ(this.ring.E, z) + this.layout.vLines[this.n]!.width / 2;
   }

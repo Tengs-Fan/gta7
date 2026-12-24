@@ -1,4 +1,4 @@
-// The San Azura story: every contact's missions, in the order they are offered.
+// The Saint-Azur story: every contact's missions, in the order they are offered.
 
 import type { StreetPlan } from '../../world/streets';
 import { ANGELS_SHARE } from './angelsShare';

@@ -60,7 +60,7 @@ export const CAST = {
   walt: 'bm_lewis,am_santa',
   trish: 'af_kore',
   reader: 'af_alloy',
-  // The Las Lomas County Sheriff's dispatcher (src/sim/dispatch.ts SHERIFF).
+  // The Les Collines County Sheriff's dispatcher (src/sim/dispatch.ts SHERIFF).
   sheriff: 'am_santa,am_adam',
   // Whoever is on the payphone at the end of Hollister Lane (src/sim/payphone.ts).
   stranger: 'am_adam,am_fenrir',
@@ -77,11 +77,18 @@ export type Role = keyof typeof CAST;
 
 /**
  * How Kokoro is told to say a word it gets wrong (its inline phoneme markup, or a respelling); the index keeps the
- * written line. Azura is ah-ZOO-ra everywhere, not "as you're a". SAPD is read letter by letter: Vera's "An SAPD
+ * written line. The French names are said as French, or as near as an English voice comes: san-ta-ZOOR, lay co-LEEN,
+ * ruh-KAN, fo-KON, car-tee-AY. SAPD is read letter by letter: Vera's "An SAPD
  * sergeant" came out "and sapped sergeant", and with the dots every other line keeps the phonemes it had.
  */
 export const SAY: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\bAzura\b/g, '[Azura](/ɑzˈuɹə/)'],
+  [/\bSaint-Azur\b/g, '[Saint-Azur](/sˌæntəzˈʊɹ/)'],
+  [/(?<!Saint-)\bAzur\b/g, '[Azur](/ɑzˈʊɹ/)'],
+  [/\bLes Collines\b/g, '[Les Collines](/lˌA kɔlˈin/)'],
+  [/(?<!Les )\bCollines\b/g, '[Collines](/kɔlˈin/)'],
+  [/\bRequins\b/g, '[Requins](/ɹəkˈæn/)'],
+  [/\bFaucons\b/g, '[Faucons](/fOkˈOn/)'],
+  [/\bCartier\b/g, '[Cartier](/kˌɑɹtiˈA/)'],
   [/\bCitybus\b/g, 'City bus'],
   [/\bReginald\b/g, 'Redginald'],
   [/\bAshcombe\b/g, 'Ashkum'],
@@ -117,7 +124,7 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   'Police loudhailer': 'hailer',
   'Stranger': 'stranger',
   'Harbour patrol': 'hailer',
-  'Tiburones lookout': 'lookout',
+  'Requins lookout': 'lookout',
 };
 
 /** How one line is delivered, where it differs from its piece's: a fine-print line read fast, a caller in the studio. */
@@ -144,14 +151,14 @@ export interface TalkPiece {
   lines: ReadonlyArray<Line>;
 }
 
-/** AZURA TALK 104.5: Chet Bramble's show, Dolores Vance's newsdesk, Skip in the Skycopter, callers and ads. */
+/** AZUR TALK 104.5: Chet Bramble's show, Dolores Vance's newsdesk, Skip in the Skycopter, callers and ads. */
 export const TALK: readonly TalkPiece[] = [
   // Chet Bramble, alone at the microphone.
   {
     id: 'host-lights',
     kind: 'host',
     lines: [
-      ['chet', "Good morning, good afternoon, whatever it is, San Azura! This is Chet Bramble on Azura Talk, and I have a question nobody at City Hall wants to answer."],
+      ['chet', "Good morning, good afternoon, whatever it is, Saint-Azur! This is Chet Bramble on Azur Talk, and I have a question nobody at City Hall wants to answer."],
       ['chet', "Why are the traffic lights in Midtown green for exactly four seconds? I timed it. Four seconds. You can't even finish a sneeze in four seconds."],
       ['chet', "Meanwhile some guy in a Nightjar runs the red at ninety, and the light says, sure, why not. I'm not saying the lights are rigged. I'm saying I've seen the guy who programs them, and he drives a Nightjar."],
     ],
@@ -160,7 +167,7 @@ export const TALK: readonly TalkPiece[] = [
     id: 'host-wheel',
     kind: 'host',
     lines: [
-      ['chet', "Folks, I went down to Azura Pier this weekend. Beautiful day. I paid eleven dollars to ride the Ferris wheel, and at the top, the very top, it stopped. For twenty minutes."],
+      ['chet', "Folks, I went down to Azur Pier this weekend. Beautiful day. I paid eleven dollars to ride the Ferris wheel, and at the top, the very top, it stopped. For twenty minutes."],
       ['chet', "The operator yells up, enjoy the view! Buddy, I enjoyed it. I enjoyed it so hard I could see my house in Hillcrest, and my house could see me, and we were both disappointed."],
       ['chet', "Eleven dollars. For eleven dollars I want the wheel to go around. That's the whole product. It's in the name."],
     ],
@@ -178,8 +185,8 @@ export const TALK: readonly TalkPiece[] = [
     id: 'host-gulls',
     kind: 'host',
     lines: [
-      ['chet', "Here's something that keeps me up at night. The seagulls at Ocean Beach. They're organized now."],
-      ['chet', "I watched one distract a family with a sad little limp, while two of his buddies took an entire club sandwich. Three layers, San Azura. They planned it."],
+      ['chet', "Here's something that keeps me up at night. The seagulls at Sable Beach. They're organized now."],
+      ['chet', "I watched one distract a family with a sad little limp, while two of his buddies took an entire club sandwich. Three layers, Saint-Azur. They planned it."],
       ['chet', "I've worked with people who couldn't plan a lunch order, and these birds pulled off a heist. Lock up your fries, people. The gulls are watching."],
     ],
   },
@@ -205,7 +212,7 @@ export const TALK: readonly TalkPiece[] = [
     id: 'host-chopper',
     kind: 'host',
     lines: [
-      ['chet', "I want to talk about the news helicopter. Every night, live footage, some maniac doing donuts outside the Azura Bowl with four police cars behind him."],
+      ['chet', "I want to talk about the news helicopter. Every night, live footage, some maniac doing donuts outside the Azur Bowl with four police cars behind him."],
       ['chet', "And I'll be honest with you. I watch the whole thing. I make popcorn. And when they finally box him in, I'm disappointed!"],
       ['chet', "What does that say about me? What does that say about this city? Don't answer that. The phone lines are open."],
     ],
@@ -214,7 +221,7 @@ export const TALK: readonly TalkPiece[] = [
     id: 'host-cab',
     kind: 'host',
     lines: [
-      ['chet', "Took an Azura Cab across town today. The driver had this very station on, so first of all, great taste."],
+      ['chet', "Took an Azur Cab across town today. The driver had this very station on, so first of all, great taste."],
       ['chet', "Second of all, he drove the wrong way down a one-way street, and when I said something, he said, it's only one way if you think about it."],
       ['chet', "I have been thinking about that for six hours. I don't know if that man is a genius or if I need a lawyer. Probably both."],
     ],
@@ -223,7 +230,7 @@ export const TALK: readonly TalkPiece[] = [
     id: 'host-docks',
     kind: 'host',
     lines: [
-      ['chet', "Somebody explain the Port Azura Docks to me. Every container is the same color. Every crane is the same crane. And every night, somehow, something goes missing."],
+      ['chet', "Somebody explain the Port Azur Docks to me. Every container is the same color. Every crane is the same crane. And every night, somehow, something goes missing."],
       ['chet', "Last week it was ten thousand rubber ducks. Who steals rubber ducks? Where do you sell them? Is there a black market for bath toys?"],
       ['chet', "If you know, call in. I won't judge. I'll judge a little."],
     ],
@@ -235,7 +242,7 @@ export const TALK: readonly TalkPiece[] = [
     id: 'call-lighthouse',
     kind: 'call',
     lines: [
-      ['chet', "Line two, you're on Azura Talk."],
+      ['chet', "Line two, you're on Azur Talk."],
       ['gary', "Hey Chet, Gary from the Westside, long time listener. I saw something over the lighthouse last night. A big light, going round and round."],
       ['chet', "Gary. That's the lighthouse."],
       ['gary', "That's what they want you to think."],
@@ -262,24 +269,24 @@ export const TALK: readonly TalkPiece[] = [
     kind: 'call',
     lines: [
       ['chet', "Marcus, you're on the air."],
-      ['marcus', "Chet, I run a little taco truck by Southgate Square, and every night two crews come to my window. The Tiburones and the Halcones."],
+      ['marcus', "Chet, I run a little poutine truck by Southgate Square, and every night two crews come to my window. The Requins and the Faucons."],
       ['chet', "Are they trouble?"],
       ['marcus', "No, man, they're my best customers. Problem is, they won't stand in the same line. So now I got two lines, two menus, and I painted the truck two colors."],
-      ['chet', "Marcus, that's diplomacy. That's the United Nations of tacos."],
-      ['marcus', "Al pastor brings people together, Chet."],
+      ['chet', "Marcus, that's diplomacy. That's the United Nations of poutine."],
+      ['marcus', "Gravy brings people together, Chet."],
     ],
   },
   {
     id: 'call-cat',
     kind: 'call',
     lines: [
-      ['chet', "Doris, hello, you're on Azura Talk."],
+      ['chet', "Doris, hello, you're on Azur Talk."],
       ['doris', "Hello, Chet? My cat has climbed to the top of Moreau Tower."],
       ['chet', "Ma'am, that is forty floors."],
       ['doris', "Forty two. He took the stairs. He's very determined."],
       ['chet', "Did you call the fire department?"],
       ['doris', "They said he looked happy up there. He has a better view than I do. I just wanted someone to know."],
-      ['chet', "Well, now all of San Azura knows. Wave to him, folks."],
+      ['chet', "Well, now all of Saint-Azur knows. Wave to him, folks."],
     ],
   },
   {
@@ -309,7 +316,7 @@ export const TALK: readonly TalkPiece[] = [
     id: 'call-kid',
     kind: 'call',
     lines: [
-      ['chet', "Line four, you're on Azura Talk."],
+      ['chet', "Line four, you're on Azur Talk."],
       ['kid', "Hi! Is this the radio?"],
       ['chet', "It is the radio. How old are you?"],
       ['kid', "Eight. My dad says you yell at clouds."],
@@ -324,9 +331,9 @@ export const TALK: readonly TalkPiece[] = [
     id: 'news-ducks',
     kind: 'news',
     lines: [
-      ['dolores', "This is Dolores Vance with the Azura Newsdesk. City council has voted to rename the ring road the scenic loop, after a survey found that drivers spend most of their day looking at it."],
+      ['dolores', "This is Dolores Vance with the Azur Newsdesk. City council has voted to rename the ring road the scenic loop, after a survey found that drivers spend most of their day looking at it."],
       ['dolores', "At the docks, a shipment of ten thousand rubber ducks was reported missing. Police say they have no leads, but several suspects have been seen floating near the Marina."],
-      ['dolores', "And the Azura Bowl confirms this weekend's game will go ahead, even though the new scoreboard spells home with two m's. More at the top of the hour."],
+      ['dolores', "And the Azur Bowl confirms this weekend's game will go ahead, even though the new scoreboard spells home with two m's. More at the top of the hour."],
     ],
   },
   {
@@ -342,7 +349,7 @@ export const TALK: readonly TalkPiece[] = [
     id: 'news-sports',
     kind: 'news',
     lines: [
-      ['dolores', "In sports, the San Azura Gulls lost again at the Azura Bowl, forty two to three. The coach says the team showed a lot of heart, and almost no legs."],
+      ['dolores', "In sports, the Saint-Azur Gulls lost again at the Azur Bowl, forty two to three. The coach says the team showed a lot of heart, and almost no legs."],
       ['dolores', "Fans responded by doing the wave for the other team. The Gulls are now on a twelve game losing streak, which the club calls a rebuilding era, and everyone else calls the Gulls."],
     ],
   },
@@ -386,7 +393,7 @@ export const TALK: readonly TalkPiece[] = [
     id: 'ad-guns',
     kind: 'ad',
     lines: [
-      ['announcer', "Bang Bang Guns, in Southgate and on the Westside! Home of the friendliest staff in San Azura."],
+      ['announcer', "Bang Bang Guns, in Southgate and on the Westside! Home of the friendliest staff in Saint-Azur."],
       ['announcer', "Ask about our family pack. Our layaway plan. Our no questions, seriously, stop asking questions guarantee. Bang Bang Guns. We know a guy. We are the guy."],
     ],
   },
@@ -455,16 +462,16 @@ export const TALK: readonly TalkPiece[] = [
     kind: 'ad',
     shows: ['azura', 'static'],
     lines: [
-      ['announcer', "Azura Mutual Insurance. Car fire? Covered. Sinkhole? Covered. Car fire in a sinkhole? Let's not get greedy."],
-      ['announcer', "Azura Mutual. We're probably there for you."],
+      ['announcer', "Azur Mutual Insurance. Car fire? Covered. Sinkhole? Covered. Car fire in a sinkhole? Let's not get greedy."],
+      ['announcer', "Azur Mutual. We're probably there for you."],
     ],
   },
   {
     id: 'ad-hospital',
     kind: 'ad',
     lines: [
-      ['dolores', "San Azura General Hospital. Our emergency room is open day and night, and our gift shop is open nine to five, so please get hurt during business hours."],
-      ['dolores', "San Azura General. We'll fix you, we'll bill you, we'll see you next week."],
+      ['dolores', "Saint-Azur General Hospital. Our emergency room is open day and night, and our gift shop is open nine to five, so please get hurt during business hours."],
+      ['dolores', "Saint-Azur General. We'll fix you, we'll bill you, we'll see you next week."],
     ],
   },
   {
@@ -480,15 +487,15 @@ export const TALK: readonly TalkPiece[] = [
     kind: 'ad',
     shows: ['azura', 'static'],
     lines: [
-      ['announcer', "Taco Tornado. Thirty six fillings, one regrettable decision. Try the Inferno Burrito, now served with a waiver."],
-      ['announcer', "Taco Tornado. Open late, because you are up late."],
+      ['announcer', "Poutine Tornado. Thirty six toppings, one regrettable decision. Try the Inferno Poutine, now served with a waiver."],
+      ['announcer', "Poutine Tornado. Open late, because you are up late."],
     ],
   },
   {
     id: 'ad-pier',
     kind: 'ad',
     lines: [
-      ['ident', "Azura Pier! Ride the Ferris wheel, win a giant stuffed shark, and lose your hat to a seagull."],
+      ['ident', "Azur Pier! Ride the Ferris wheel, win a giant stuffed shark, and lose your hat to a seagull."],
       ['ident', "Fun for the whole family, including the seagull."],
     ],
   },
@@ -531,7 +538,7 @@ export const TALK: readonly TalkPiece[] = [
     id: 'ad-scratch',
     kind: 'ad',
     lines: [
-      ['ident', "Play Lucky Pier, the scratch card from the Azura Lottery! Scratch three Ferris wheels and win a ride on the Ferris wheel. Scratch three sharks and win a giant stuffed shark."],
+      ['ident', "Play Lucky Pier, the scratch card from the Azur Lottery! Scratch three Ferris wheels and win a ride on the Ferris wheel. Scratch three sharks and win a giant stuffed shark."],
       ['announcer', "Odds of winning, one in forty million. Odds of losing your hat to a seagull while you scratch, one in three. Prizes are paid at the top of the Ferris wheel, which may stop.", { speed: 1.5 }],
     ],
   },
@@ -552,60 +559,60 @@ export const TALK: readonly TalkPiece[] = [
     id: 'ad-mutual-claim',
     kind: 'ad',
     lines: [
-      ['announcer', "Azura Mutual, claims line, how can I help?"],
+      ['announcer', "Azur Mutual, claims line, how can I help?"],
       ['jen', "Hi, my boyfriend drove our car into the Marina."],
       ['announcer', "Is the car on fire?"],
       ['jen', "Not yet."],
       ['announcer', "Then you're not covered yet."],
       ['jen', "How would it be on fire? It's underwater."],
-      ['announcer', "Ma'am, we're an insurance company. We can't tell you that. Officially. Azura Mutual. We're probably there for you."],
+      ['announcer', "Ma'am, we're an insurance company. We can't tell you that. Officially. Azur Mutual. We're probably there for you."],
     ],
   },
   {
     id: 'ad-tornado-window',
     kind: 'ad',
     lines: [
-      ['doris', "Welcome to Taco Tornado, what can I get you, love?"],
-      ['gary', "One Inferno Burrito, please.", { phone: false }],
+      ['doris', "Welcome to Poutine Tornado, what can I get you, love?"],
+      ['gary', "One Inferno Poutine, please.", { phone: false }],
       ['doris', "Lovely. Would you like the waiver with that?"],
       ['gary', "Is the waiver extra?", { phone: false }],
       ['doris', "The waiver is free, love. The hospital is extra."],
-      ['announcer', "Taco Tornado. Thirty six fillings, one regrettable decision. Open late, because you are up late."],
+      ['announcer', "Poutine Tornado. Thirty six toppings, one regrettable decision. Open late, because you are up late."],
     ],
   },
 
-  // Jobs: Azura Cab's fares, San Azura General's ambulance and Azura Express's runs from First Azura Bank.
+  // Jobs: Azur Cab's fares, Saint-Azur General's ambulance and Azur Express's runs from First Azur Bank.
   {
     id: 'ad-cab-jobs',
     kind: 'ad',
     lines: [
-      ['announcer', "Azura Cab is hiring! Clean driving record? Great. Messy one? We don't check. Find one of our cabs anywhere in San Azura, get in, and start picking up fares."],
-      ['announcer', "The faster you drive, the bigger the tip. Azura Cab. However you got the cab, you're one of us now."],
+      ['announcer', "Azur Cab is hiring! Clean driving record? Great. Messy one? We don't check. Find one of our cabs anywhere in Saint-Azur, get in, and start picking up fares."],
+      ['announcer', "The faster you drive, the bigger the tip. Azur Cab. However you got the cab, you're one of us now."],
     ],
   },
   {
     id: 'ad-paramedic-jobs',
     kind: 'ad',
     lines: [
-      ['dolores', "San Azura General is looking for paramedics. If you can drive fast, stay calm and lift a grown man off the pavement, there is an ambulance waiting outside our doors."],
-      ['dolores', "Experience preferred, not required. The keys are in the ambulance. San Azura General. We'll train you on the way."],
+      ['dolores', "Saint-Azur General is looking for paramedics. If you can drive fast, stay calm and lift a grown man off the pavement, there is an ambulance waiting outside our doors."],
+      ['dolores', "Experience preferred, not required. The keys are in the ambulance. Saint-Azur General. We'll train you on the way."],
     ],
   },
   {
     id: 'ad-courier-jobs',
     kind: 'ad',
     lines: [
-      ['ident', "Azura Express needs couriers! Any car, any bike, any time. Pick up your parcels at First Azura Bank, and get them across town before the clock runs out."],
-      ['ident', "We don't ask what's in the parcels, and neither should you. Azura Express. It's not a crime if you're on time."],
+      ['ident', "Azur Express needs couriers! Any car, any bike, any time. Pick up your parcels at First Azur Bank, and get them across town before the clock runs out."],
+      ['ident', "We don't ask what's in the parcels, and neither should you. Azur Express. It's not a crime if you're on time."],
     ],
   },
 
   // Station idents, played over the jingle's bells.
-  { id: 'ident-cheap', kind: 'ident', lines: [['ident', "Azura Talk, one oh four point five. Talk is cheap. We're cheaper."]] },
-  { id: 'ident-voice', kind: 'ident', lines: [['ident', "You're listening to Azura Talk. The voice of San Azura, whether it likes it or not."]] },
-  { id: 'ident-facts', kind: 'ident', lines: [['ident', "Azura Talk. All of the opinions. None of the facts."]] },
-  { id: 'ident-road', kind: 'ident', lines: [['ident', "Azura Talk, one oh four point five. Eyes on the road, ears on us."]] },
-  { id: 'ident-works', kind: 'ident', lines: [['ident', "This is Azura Talk. If you can hear this, your radio works. Congratulations."]] },
+  { id: 'ident-cheap', kind: 'ident', lines: [['ident', "Azur Talk, one oh four point five. Talk is cheap. We're cheaper."]] },
+  { id: 'ident-voice', kind: 'ident', lines: [['ident', "You're listening to Azur Talk. The voice of Saint-Azur, whether it likes it or not."]] },
+  { id: 'ident-facts', kind: 'ident', lines: [['ident', "Azur Talk. All of the opinions. None of the facts."]] },
+  { id: 'ident-road', kind: 'ident', lines: [['ident', "Azur Talk, one oh four point five. Eyes on the road, ears on us."]] },
+  { id: 'ident-works', kind: 'ident', lines: [['ident', "This is Azur Talk. If you can hear this, your radio works. Congratulations."]] },
 ];
 
 /** A set of short shouts, each rendered in every voice of its pool; a person keeps one voice. */
@@ -693,11 +700,11 @@ export const BARKS: Readonly<Record<BarkKind, BarkSet>> = {
   },
 };
 
-/** AzuraLink's station loudspeakers (src/audio/trainVoice.ts), by the departing train's destination: one voice, as it is about to leave. */
+/** AzurLink's station loudspeakers (src/audio/trainVoice.ts), by the departing train's destination: one voice, as it is about to leave. */
 export const MONORAIL_PA: { voice: string; lines: Readonly<Record<string, readonly string[]>> } = {
   voice: 'bf_alice',
   lines: {
-    Seaview: ['This train is for Seaview. Please stand clear of the doors, and of your feelings.', 'Azura Link to Seaview, now departing. Hold on to the handrail, and to your dreams.'],
-    Northshore: ['This train is for Northshore. Please stand clear of the doors, and of your feelings.', 'Azura Link to Northshore, now departing. Please keep your feet off the seats, and your opinions to yourself.'],
+    Seaview: ['This train is for Seaview. Please stand clear of the doors, and of your feelings.', 'Azur Link to Seaview, now departing. Hold on to the handrail, and to your dreams.'],
+    Northshore: ['This train is for Northshore. Please stand clear of the doors, and of your feelings.', 'Azur Link to Northshore, now departing. Please keep your feet off the seats, and your opinions to yourself.'],
   },
 };

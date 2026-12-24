@@ -1,4 +1,4 @@
-// The models of Las Lomas County's roadside oddities (world/country/oddities.ts), each one non-indexed geometry with a vertex
+// The models of Les Collines County's roadside oddities (world/country/oddities.ts), each one non-indexed geometry with a vertex
 // colour per part (furniture.ts ModelBuilder), its origin at its foot (on the ground, in the middle of its footprint) and
 // its front towards +z. render/country/oddities.ts stands them where the world puts them and paints the boards on them.
 

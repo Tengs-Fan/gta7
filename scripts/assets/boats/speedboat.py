@@ -1,4 +1,4 @@
-"""The Marlin: a 6.4 m runabout with a big outboard. Seats, wheel, lamps and waterline are where render/boatModels.ts has
+"""The Muskie: a 6.4 m runabout with a big outboard. Seats, wheel, lamps and waterline are where render/boatModels.ts has
 them. No maker's shape."""
 import math
 
@@ -322,7 +322,7 @@ def build():
             px, py = h.side(z, v0 + y / H)
             return sg * (float(px) + 0.004), float(py), z
         b.add(letters('satin', 'LV 4471 MK', 0.085, on))
-        b.add(letters('satin', 'Marlin', 0.20, lambda x, y, sg=sg: on(x, y + 0.03, sg, -1.7, 0.45)))
+        b.add(letters('satin', 'Muskie', 0.20, lambda x, y, sg=sg: on(x, y + 0.03, sg, -1.7, 0.45)))
     b.add(letters('satin', 'MARLIN', 0.075, lambda x, y: (0.68 + x, 0.42 + y, -3.206)))
     outboard(b, -3.2, 0.62, 1.0, -0.25, text='150')
     b.hull = h

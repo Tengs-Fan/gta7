@@ -35,7 +35,7 @@ export const OUT = 'Out by the back door, and into the getaway car';
 
 /** In by the door, a gun on the guard: everybody has his hands up. */
 export function handsUp(sim: Sim): void {
-  until(sim, says(sim, 'Go to the First Azura Bank'), 40);
+  until(sim, says(sim, 'Go to the First Azur Bank'), 40);
   // (Whatever he shot at before, he walks in with his gun down: a fired gun stays up for a moment.)
   for (let t = 0; t < 2 || sim.player.aiming; t += TICK) sim.update(TICK, input());
   inBank(sim, 20.65, 4);
@@ -92,10 +92,10 @@ export function toTheCar(sim: Sim, car: Vehicle): () => ReturnType<typeof input>
   };
 }
 
-// The last of it is no road: off Ocean Drive and straight out along the pier.
+// The last of it is no road: off Shore Drive and straight out along the pier.
 const stuck = new WeakMap<Vehicle, { still: number; back: number }>();
 function toPier(sim: Sim, v: Vehicle) {
-  // Ocean Drive's middle at the pier (the straight city's is at 464).
+  // Shore Drive's middle at the pier (the straight city's is at 464).
   const drive = Array.from({ length: 160 }, (_, k) => 400 + k).filter((x) => sim.world.isOnRoad(x, 446));
   const by = (drive[0]! + drive[drive.length - 1]!) / 2 - 464;
   if (v.pos.x < 440 + by || Math.abs(v.pos.z - 446) > 45) return null;

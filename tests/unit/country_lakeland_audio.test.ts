@@ -1,4 +1,4 @@
-// Lake Lomas's voices (audio/ambience.ts): loons and ducks calling at dawn and dusk within a few hundred metres of the water,
+// Lake Collines's voices (audio/ambience.ts): loons and ducks calling at dawn and dusk within a few hundred metres of the water,
 // and the campfire's crackle from dusk to the first light within seventy metres of it.
 
 import { describe, expect, it } from 'vitest';

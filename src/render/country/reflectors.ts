@@ -1,4 +1,4 @@
-// Reflector posts along Las Lomas County's roads (world/country): a white post with a black band and an amber reflector
+// Reflector posts along Les Collines County's roads (world/country): a white post with a black band and an amber reflector
 // on either face every POST_GAP m along both edges of every county road on the land, clear of the junctions, of the
 // fire road's turn-off and crossing, of the drives into the drive-in and Gravel Gulch and of Dry Creek (the one plot that comes up
 // to the road, its sidewalks the town's own). They are drawn only (no collider), one mesh culled by cell with the rest

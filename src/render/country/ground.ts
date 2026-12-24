@@ -1,4 +1,4 @@
-// Las Lomas County's ground: grass on the land, sand on the beaches down to the seabed, and the causeway's verges, cell
+// Les Collines County's ground: grass on the land, sand on the beaches down to the seabed, and the causeway's verges, cell
 // by cell, each cell twice (CountryView.addCell). Its near mesh follows the sim's ground on a 2 m lattice wherever a
 // rise (country.rises) reaches the cell, the slopes' triangles within a centimetre of the sim's, and elsewhere draws
 // the flat land as a few quads and the beaches on a 4 m lattice. Its far mesh, drawn past COUNTRY_NEAR, follows the

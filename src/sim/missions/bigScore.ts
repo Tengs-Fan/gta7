@@ -1,4 +1,4 @@
-// The Big Score: Kai walks into the First Azura Bank like a customer, has its people put their hands up, its manager open
+// The Big Score: Kai walks into the First Azur Bank like a customer, has its people put their hands up, its manager open
 // the vault and its tellers leave the alarm alone, fills the bags, and leaves by the back while the police come to the
 // front. The bank is the mission's meanwhile (sim/bank.ts takeBank): what its people do is said here.
 
@@ -81,8 +81,8 @@ function* theHall(m: MissionCtx, hold: BankHold): Script {
   const { sim } = m;
   const { bank } = missionSpots(sim.world);
   const place = sim.world.places.bank!;
-  const guide = guideOnFoot(m, bank, 'Go to the First Azura Bank', 'Get out of the car and walk into the bank');
-  const mk = m.mark(place.inside, 'First Azura Bank', 0xffd23d, 1.6);
+  const guide = guideOnFoot(m, bank, 'Go to the First Azur Bank', 'Get out of the car and walk into the bank');
+  const mk = m.mark(place.inside, 'First Azur Bank', 0xffd23d, 1.6);
   yield m.until(() => !sim.player.vehicle && !!hold.zone(sim.playerPos().x, sim.playerPos().z));
   m.unwatch(guide);
   m.unmark(mk);
@@ -264,7 +264,7 @@ function* theDeck(m: MissionCtx): Script {
   yield* m.inPerson(
     [
       [DEX, 'They are still shouting at the front door. I have it on the radio. It is beautiful.'],
-      [DEX, 'Twenty-five grand for you, the rest for me. Welcome to the top of San Azura, Kai.'],
+      [DEX, 'Twenty-five grand for you, the rest for me. Welcome to the top of Saint-Azur, Kai.'],
     ],
     { at: { who: dex, ...spot }, gift: 'cash' },
   );
@@ -276,7 +276,7 @@ export const bigScore: MissionDef = {
   giver: 'dex',
   reward: 25000,
   requires: ['heatwave'],
-  blurb: 'Rob the First Azura Bank and escape to the Marina.',
+  blurb: 'Rob the First Azur Bank and escape to the Marina.',
   *run(m) {
     const { sim } = m;
     clearLeftovers(m);
@@ -288,7 +288,7 @@ export const bigScore: MissionDef = {
     try {
       if (!resumed) {
         yield* m.meet([
-          [DEX, 'First Azura Bank. You walk in like a customer. The manager has the key, the vault takes twenty seconds, and then the whole city hears it.'],
+          [DEX, 'First Azur Bank. You walk in like a customer. The manager has the key, the vault takes twenty seconds, and then the whole city hears it.'],
           [DEX, 'The police will come to the front door, so you leave by the back. A car is in the bay, and I am at the Marina. Do not be late.'],
         ]);
       }

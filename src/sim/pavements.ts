@@ -105,7 +105,7 @@ function built(among: readonly Building[], x: number, z: number): Building | und
 
 const cache = new WeakMap<StaticWorld, Cell[]>();
 
-/** The city's pavements in stretches (Las Lomas County's footpaths are not among them). */
+/** The city's pavements in stretches (Les Collines County's footpaths are not among them). */
 export function pavementCells(world: StaticWorld): Cell[] {
   let cells = cache.get(world);
   if (cells) return cells;

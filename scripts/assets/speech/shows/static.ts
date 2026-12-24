@@ -1,5 +1,5 @@
 // STATIC 1260 AM, Beyond the Bay: late-night conspiracy call-in, where it's always 3 AM. Lyle Truett, who moved to San
-// Azura to be closer to the signal, has a theory about every landmark you can see from the car; Gary from the Westside,
+// Azur to be closer to the signal, has a theory about every landmark you can see from the car; Gary from the Westside,
 // whom Chet Bramble laughs at, is his man in the field; Doris's cat is still at the top of Moreau Tower; and between
 // calls a flat voice reads the Signal.
 
@@ -11,8 +11,8 @@ const PIECES: readonly TalkPiece[] = [
     id: 'static-host-lighthouse',
     kind: 'host',
     lines: [
-      ['lyle', "Good evening. Or good morning. On Static it's always three AM. I'm Lyle Truett, and I moved to San Azura to be closer to the signal."],
-      ['lyle', "Tonight, the lighthouse at Azura Point. It turns all night, every night. The city says it's for ships. Name one ship. Go on. I've watched from the point for six years, and I have seen one ship, and it was a pedalo."],
+      ['lyle', "Good evening. Or good morning. On Static it's always three AM. I'm Lyle Truett, and I moved to Saint-Azur to be closer to the signal."],
+      ['lyle', "Tonight, the lighthouse at Azur Point. It turns all night, every night. The city says it's for ships. Name one ship. Go on. I've watched from the point for six years, and I have seen one ship, and it was a pedalo."],
       ['lyle', "A light that turns all night with nobody to see it isn't warning anyone off. It's calling someone in. The question isn't what it's for. The question is who's coming."],
     ],
   },
@@ -20,7 +20,7 @@ const PIECES: readonly TalkPiece[] = [
     id: 'static-host-wheel',
     kind: 'host',
     lines: [
-      ['lyle', "The Ferris wheel on Azura Pier turns one way. Have you noticed? Stand on the pier and watch it. It never goes back. Not once, in all the years I've been listening."],
+      ['lyle', "The Ferris wheel on Azur Pier turns one way. Have you noticed? Stand on the pier and watch it. It never goes back. Not once, in all the years I've been listening."],
       ['lyle', "Now, a wheel that only turns one way isn't a ride. It's a winder, like the key in the back of a clock. Something under that pier is being wound up, a little more every night."],
       ['lyle', "And the man who stops it at the top for twenty minutes? He isn't lazy. He's letting it rest. I'd stop it too, if I knew what it was winding."],
     ],
@@ -29,7 +29,7 @@ const PIECES: readonly TalkPiece[] = [
     id: 'static-host-canal',
     kind: 'host',
     lines: [
-      ['lyle', 'Cortez Canal. Coast to coast, dead straight, right through the middle of the city. Dug by the founders, they tell you. Dug by whom?'],
+      ['lyle', 'Cartier Canal. Coast to coast, dead straight, right through the middle of the city. Dug by the founders, they tell you. Dug by whom?'],
       ['lyle', "Have you seen the founders? There's a painting of them in City Hall, and not one of them is holding a shovel. Men in wigs did not dig that canal. Men in wigs have never dug anything."],
       ['lyle', "No. Something cut this city in two, cleanly, the way you'd cut a cake to see what's inside. And whatever it found in there, it put the bridges back, so we wouldn't notice."],
     ],
@@ -56,7 +56,7 @@ const PIECES: readonly TalkPiece[] = [
     id: 'static-host-gulls',
     kind: 'host',
     lines: [
-      ['lyle', 'Chet Bramble on one oh four point five thinks the gulls at Ocean Beach are organised. Chet, bless him, is half right.'],
+      ['lyle', 'Chet Bramble on one oh four point five thinks the gulls at Sable Beach are organised. Chet, bless him, is half right.'],
       ['lyle', 'Go down to the beach at dawn and look at them. Hundreds of gulls, every one facing the same way, out to sea. Not eating. Not squawking. Listening.'],
       ['lyle', "They're not organised, Chet. They're relays. Every gull on that beach is passing something on, bird to bird, down the coast. The chips are just how they get paid."],
     ],
@@ -95,7 +95,7 @@ const PIECES: readonly TalkPiece[] = [
     kind: 'call',
     lines: [
       ['lyle', "Trish, you're on Beyond the Bay."],
-      ['trish', 'Lyle, Chet said on Azura Talk that the lights in Midtown are green for exactly four seconds.'],
+      ['trish', 'Lyle, Chet said on Azur Talk that the lights in Midtown are green for exactly four seconds.'],
       ['lyle', 'I heard him.'],
       ['trish', "So I sat at Sunset and Market with a notebook. Four seconds green. Then red. Then four seconds green. It's not timing, Lyle. It's Morse code."],
       ['lyle', 'What does it say?'],
@@ -173,7 +173,7 @@ const PIECES: readonly TalkPiece[] = [
     ],
   },
 
-  // Ads only STATIC runs (it also carries Torque, Taco Tornado, Azura Mutual and Hillcrest Heights, script.ts). Lyle's
+  // Ads only STATIC runs (it also carries Torque, Poutine Tornado, Azur Mutual and Hillcrest Heights, script.ts). Lyle's
   // hat goes on from one break to the next.
   {
     id: 'static-ad-bunker',
@@ -201,7 +201,7 @@ const PIECES: readonly TalkPiece[] = [
     part: 2,
     lines: [
       ['lyle', "Friends, Lyle again, about the Signal Blocker hat. A few of you have written in to say that, with the hat on, you can hear Pulse, ninety six point one. Clearly. All night."],
-      ['lyle', "That's a feature. Four on the floor is a very hard signal to get through. If it keeps you up, try wearing it the other way round. The Signal Blocker hat. Now with a chin strap, for windy nights on Azura Point."],
+      ['lyle', "That's a feature. Four on the floor is a very hard signal to get through. If it keeps you up, try wearing it the other way round. The Signal Blocker hat. Now with a chin strap, for windy nights on Azur Point."],
     ],
   },
 

@@ -1,4 +1,4 @@
-// AzuraLink, the monorail along Cortez Canal (src/world/monorail.ts): the train keeps a timetable of sim time alone,
+// AzurLink, the monorail along Cartier Canal (src/world/monorail.ts): the train keeps a timetable of sim time alone,
 // between its two stations and dwelling at each; the pylons stand in the canal clear of every deck; the stations stand
 // on the promenades clear of the footbridges, the pedestrians' paths and every prop; a boat or a swimmer stops at a
 // pylon; the train is heard rising in pitch as it comes and falling as it goes, a station's loudspeaker announcing
@@ -20,13 +20,13 @@ import { rectContains, type Rect } from '../../src/world/layout';
 import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
 
 const line = () => world().layout.monorail;
-const canal = () => world().layout.water.find((w) => w.name === 'Cortez Canal')!.bounds;
+const canal = () => world().layout.water.find((w) => w.name === 'Cartier Canal')!.bounds;
 /** The decks over the canal: bridges, their footways and the two footbridges. */
 const canalDecks = () => world().layout.decks.filter((d) => d.rect.minX < canal().maxX && d.rect.maxX > canal().minX);
 const grow = (r: Rect, d: number): Rect => ({ minX: r.minX - d, minZ: r.minZ - d, maxX: r.maxX + d, maxZ: r.maxZ + d });
 const overlaps = (a: Rect, b: Rect) => a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
 
-describe('AzuraLink: the timetable', () => {
+describe('AzurLink: the timetable', () => {
   it('repeats every round, runs between the two stops and never past them', () => {
     const m = line();
     const P = trainPeriod(m);
@@ -92,8 +92,8 @@ describe('AzuraLink: the timetable', () => {
   });
 });
 
-describe('AzuraLink: the line', () => {
-  it('runs along the middle of Cortez Canal, 9.6 m up, stopping over the ring road at either end', () => {
+describe('AzurLink: the line', () => {
+  it('runs along the middle of Cartier Canal, 9.6 m up, stopping over the ring road at either end', () => {
     const m = line();
     const c = canal();
     const b = world().layout.bounds;
@@ -206,7 +206,7 @@ describe('AzuraLink: the line', () => {
   });
 });
 
-describe('AzuraLink: the pylons in the water', () => {
+describe('AzurLink: the pylons in the water', () => {
   /** A pylon in open water with a clear 20 m run north of it. */
   const target = () => line().pylons.find((p, i, all) => i > 0 && p.z - all[i - 1]!.z > 30 && p.z > -440)!;
 
@@ -249,7 +249,7 @@ function fakeContext(): BaseAudioContext {
   } as unknown as BaseAudioContext;
 }
 
-describe('AzuraLink: the sound', () => {
+describe('AzurLink: the sound', () => {
   it('comes rumbling over a bridge higher than it goes away, loudest and whooshing as it passes, silent far off', () => {
     const m = line();
     const voice = new TrainVoice(fakeContext(), {} as AudioNode, {} as AudioBuffer, new Glider());
@@ -309,7 +309,7 @@ function stubCanvas(): void {
   vi.stubGlobal('document', { createElement: () => ({ width: 300, height: 150, style: {}, getContext: () => ctx }) });
 }
 
-describe('AzuraLink: drawn', () => {
+describe('AzurLink: drawn', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('throws its light pool on the canal only after dark, and only on a tier with railGlow', () => {
@@ -353,19 +353,19 @@ function until(sim: Sim, seconds: number, done: () => boolean): boolean {
 
 const press = (sim: Sim, key: 'interact' | 'enterExit') => step(sim, 1 / 60, input({ [key]: true }));
 
-describe('AzuraLink: the ride', () => {
+describe('AzurLink: the ride', () => {
   it('E at the foot of the stairs waits for the next train, charges $5 as it leaves and lets him out at the other station', () => {
     const sim = atStation(0);
     const m = sim.world.layout.monorail;
     const marker = sim.interactions.current()!;
     expect(marker.kind).toBe('monorail');
-    expect(sim.interactions.prompt()).toBe(`Press E to ride AzuraLink to Seaview ($${MONORAIL_FARE})`);
+    expect(sim.interactions.prompt()).toBe(`Press E to ride AzurLink to Seaview ($${MONORAIL_FARE})`);
     const money = sim.progress.money;
     const leaves = sim.time + nextDeparture(m, 0, sim.time);
     press(sim, 'interact');
     const j = sim.activities.job!;
     expect(j.kind).toBe('monorail');
-    expect(sim.activities.status()).toMatch(/^AZURALINK {2}· {2}TRAIN IN \d:\d\d$/);
+    expect(sim.activities.status()).toMatch(/^AZURLINK {2}· {2}TRAIN IN \d:\d\d$/);
     // Waiting costs nothing, and he can still walk about the foot of the stairs.
     expect(sim.progress.money).toBe(money);
     expect(sim.controlLock).toBe(0);

@@ -1,6 +1,6 @@
 // Pedestrian navigation graph: a walking loop around every block, an outer
 // loop along the promenade (broken where the sea comes in), crosswalk edges at
-// every intersection, and the path out along Azura Point. Las Lomas County's
+// every intersection, and the path out along Azur Point. Les Collines County's
 // verges and footpaths come after all of these, apart from them.
 
 import { pointSegDist } from '../core/math';
@@ -42,7 +42,7 @@ export class SidewalkGraph {
   readonly walkEdges: Array<[number, number]> = [];
   /** Those of them along a street, where a cab or an ambulance gets to: not the ways over the squares and round the quays. */
   private readonly streetEdges: Array<[number, number]> = [];
-  /** Las Lomas County's: its footpaths' edges pedestrians spawn on there (the verges are not among them). */
+  /** Les Collines County's: its footpaths' edges pedestrians spawn on there (the verges are not among them). */
   readonly countyWalkEdges: Array<[number, number]> = [];
   /** The nodes of the ways off the street, over the squares and round the quays (squares.ts): what the place is. */
   readonly squareNodes = new Map<number, SquareUse>();
@@ -75,7 +75,7 @@ export class SidewalkGraph {
     const south = b.cityMaxZ + I;
     for (const [x, z] of [[west, north], [east, north], [east, south], [west, south]] as const) if (!waterAt(layout, x, z)) this.addNode(x, z);
     // The path out to the lighthouse leaves the promenade loop here.
-    const point = layout.headlands.find((h) => h.name === 'Azura Point');
+    const point = layout.headlands.find((h) => h.name === 'Azur Point');
     const pointX = point ? rectCX(point.rects[1]!) : 0;
     const pointFoot = point ? this.addNode(pointX, north) : -1;
 
@@ -199,7 +199,7 @@ export class SidewalkGraph {
         across(f, [path[0]!, path[1]!], g, [path[n - 2]!, path[n - 1]!], -1, null, simplify(path, 0.1).slice(2, -2));
       }
     }
-    const point = layout.headlands.find((h) => h.name === 'Azura Point');
+    const point = layout.headlands.find((h) => h.name === 'Azur Point');
     if (point) {
       const x = rectCX(point.rects[1]!);
       const ring = shape.faces.find((f) => f.cell < 0)!;
@@ -253,7 +253,7 @@ export class SidewalkGraph {
   }
 
   /**
-   * Las Lomas County, after every older node and edge: a verge along one side of each road (the right of its centre
+   * Les Collines County, after every older node and edge: a verge along one side of each road (the right of its centre
    * line, VERGE_OUT m off the edge), broken where the road is over water or on the city's land, its pieces joined round
    * each junction, none of it to spawn on and none touching the city's graph; then the content passes' footpaths.
    */
@@ -411,7 +411,7 @@ export class SidewalkGraph {
   }
 
   /**
-   * Random point on a walking edge whose distance to (px, pz) is within [minD, maxD]: the city's along its streets, or round Las Lomas
+   * Random point on a walking edge whose distance to (px, pz) is within [minD, maxD]: the city's along its streets, or round Les Collines
    * County its own (none there, none drawn, where none of its footpaths is in reach).
    */
   randomPointNear(rng: Rng, px: number, pz: number, minD: number, maxD: number): { a: number; b: number; t: number; x: number; z: number } | null {

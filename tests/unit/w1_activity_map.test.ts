@@ -37,7 +37,7 @@ describe('activity sites on the map', () => {
     // A legend row each, under the activities header, naming it.
     const rowsOf = legendRows(collectBlips(sim, 0, 0, { map: true }), []).find((r) => r.category === cat)!.kinds;
     expect(rowsOf).toEqual(shown.map((b) => b.kind));
-    expect(rowsOf.map((k) => blipKind(k).name)).toEqual(expect.arrayContaining(['Paramedic', 'Azura Express courier', 'Coyote Ridge Hill Climb', 'Gravel Gulch scramble']));
+    expect(rowsOf.map((k) => blipKind(k).name)).toEqual(expect.arrayContaining(['Paramedic', 'Azur Express courier', 'Coyote Ridge Hill Climb', 'Gravel Gulch scramble']));
     const hidden = visibleBlips(collectBlips(sim, 0, 0, { map: true }), { activities: false });
     expect(hidden.some((b) => b.category === 'activities')).toBe(false);
     expect(hidden.length).toBe(collectBlips(sim, 0, 0, { map: true }).length - sites.length);

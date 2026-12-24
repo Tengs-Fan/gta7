@@ -191,7 +191,7 @@ describe('talk station', () => {
     const r = new Radio();
     const names: string[] = [];
     for (let i = 0; i <= STATIONS.length; i++) names.push(r.next());
-    expect(names).toContain('AZURA TALK 104.5');
+    expect(names).toContain('AZUR TALK 104.5');
     expect(names.at(-2)).toBe('RADIO OFF');
     expect(names.at(-1)).toBe(STATIONS[0]!.name);
     expect(r.prev()).toBe('RADIO OFF');
@@ -429,7 +429,7 @@ describe('talk station', () => {
     const radio = audio.radio as unknown as { hiss: FNode | null; talkOut: FNode };
     frames(30);
     expect(audio.radio.stationName).toBe(STATIONS[0]!.name);
-    // With no talk station tuned the tools act on AZURA TALK's programme, which plays on unheard.
+    // With no talk station tuned the tools act on AZUR TALK's programme, which plays on unheard.
     expect(audio.radio.cueTalk('host')).not.toBeNull();
     frames(60);
     expect(audio.radio.talkInfo().segment?.kind).toBe('host');
@@ -470,7 +470,7 @@ describe('talk station', () => {
     const mixer = audio.mixer!;
     frames(30);
     const music = { veh: mixer.vehMix.gain.value, hp: mixer.vehHighpass.frequency.value, music: mixer.musicMix.gain.value };
-    while (audio.radio.stationName !== 'AZURA TALK 104.5') audio.radio.next();
+    while (audio.radio.stationName !== 'AZUR TALK 104.5') audio.radio.next();
     // Tuning in lands at a random point of the show, and the 0.5-0.8 s gaps between segments are silent on purpose.
     audio.radio.cueTalk('host');
     frames(30);
@@ -606,7 +606,7 @@ describe('police radio barks', () => {
   it('a line that comes while a long one is on the air starts when it ends; one that would wait too long is dropped', () => {
     const { ctx } = rig();
     const scanner = new PoliceScanner(ctx as unknown as BaseAudioContext, new FNode(ctx, 'out') as unknown as AudioNode, ctx.createBuffer(1, 8) as AudioBuffer, new SpeechBank(ctx as unknown as BaseAudioContext));
-    const long = 'All units, an assault on an officer reported in Port Azura Docks. Suspect in an orange Nightjar GT.';
+    const long = 'All units, an assault on an officer reported in Port Azur Docks. Suspect in an orange Nightjar GT.';
     expect(barkLength(long)).toBeGreaterThan(6);
     const t0 = ctx.currentTime;
     expect(scanner.bark(long, t0)).not.toBe(false);
@@ -709,7 +709,7 @@ describe('siren Doppler', () => {
   it('a cruiser driving past the stopped player shifts the siren oscillator from above to below its pitch', () => {
     const sim = makeSim({ police: false });
     // On a long lane: the player stands at its middle, the cruiser comes down it 3 m to his side.
-    // One of the square city's longest lanes, down Delgado St from the north ring road.
+    // One of the square city's longest lanes, down Delorme St from the north ring road.
     const lane = legacyLane(sim, 38);
     const mid = lane.length / 2;
     teleport(sim, lane.sx + lane.dx * mid - lane.dz * 3, lane.sz + lane.dz * mid + lane.dx * 3);
@@ -801,13 +801,13 @@ describe('wanted-adaptive music', () => {
     const rp = roadPoint(sim);
     placeInCar(sim, sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading));
     const { audio, frames } = rig(sim);
-    while (audio.radio.stationName !== 'AZURA TALK 104.5') audio.radio.next();
+    while (audio.radio.stationName !== 'AZUR TALK 104.5') audio.radio.next();
     frames(30);
     sim.wanted.setLevel(5);
     frames(60 * 3);
     expect(audio.radio.playing).toBe(true);
     expect(audio.radio.talkInfo().rendering).not.toBeNull();
-    expect(audio.radio.stationName).toBe('AZURA TALK 104.5');
+    expect(audio.radio.stationName).toBe('AZUR TALK 104.5');
   });
 });
 
@@ -902,7 +902,7 @@ describe('audio stays out of the simulation', () => {
     let frames: (n: number, inp?: ReturnType<typeof input>) => void;
     if (withAudio) {
       const r = rig(sim);
-      while (r.audio.radio.stationName !== 'AZURA TALK 104.5') r.audio.radio.next();
+      while (r.audio.radio.stationName !== 'AZUR TALK 104.5') r.audio.radio.next();
       frames = r.frames;
     } else {
       frames = (n, inp = input()) => {

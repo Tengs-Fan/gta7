@@ -49,7 +49,7 @@ describe('ambient traffic never stays stuck over 20 s', () => {
   });
 });
 
-// Las Lomas County's stop signs (docs/map.md): ten minutes at each of the Creek T, the Hollister T and the Coyote T,
+// Les Collines County's stop signs (docs/map.md): ten minutes at each of the Creek T, the Hollister T and the Coyote T,
 // seeds 1-12, and at Valley Cross, seeds 1-4, the player on the verge slowly looking round, police off, at noon and the
 // game's own traffic (all of it within reach of the junction). Every car that stops at a stop line goes on through the
 // junction within 40 s (but for those still at the line when the ten minutes end), and no two vehicles collide in any

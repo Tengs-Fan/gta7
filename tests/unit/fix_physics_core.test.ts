@@ -438,10 +438,10 @@ describe('sinking cars level out', () => {
     return v.pos.y + h + Math.abs(Math.cos(v.pitch)) * level + v.halfL * Math.abs(Math.sin(v.pitch));
   }
 
-  /** Sends a vehicle off the north or south side of Azura Pier at x (driven forward, reversed or pushed at 1.5 m/s), then lets it settle. */
+  /** Sends a vehicle off the north or south side of Azur Pier at x (driven forward, reversed or pushed at 1.5 m/s), then lets it settle. */
   function offThePier(kind: 'bus' | 'swat' | 'van', x: number, south: boolean, how: 'drive' | 'reverse' | 'roll'): { sim: Sim; v: Vehicle } {
     const sim = makeSim();
-    const pier = sim.world.layout.decks.find((d) => d.name === 'Azura Pier')!;
+    const pier = sim.world.layout.decks.find((d) => d.name === 'Azur Pier')!;
     const dir = south ? 1 : -1;
     const v = sim.spawnVehicle(kind, x, (pier.rect.minZ + pier.rect.maxZ) / 2, south !== (how === 'reverse') ? 0 : Math.PI);
     v.pos.z = (south ? pier.rect.maxZ : pier.rect.minZ) - dir * (v.halfL + (how === 'reverse' ? 3 : 1));

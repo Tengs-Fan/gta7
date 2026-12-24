@@ -1,4 +1,4 @@
-// Las Lomas County's roadside oddities (world/country/oddities.ts): the telephone poles stand clear of every road, junction
+// Les Collines County's roadside oddities (world/country/oddities.ts): the telephone poles stand clear of every road, junction
 // mouth, drive, the town and each other, their wires hang clear over the road, and every pole is solid; the statics, the
 // mailboxes and the signs stand on the county's own land in the open, clear of roads, plots and one another.
 

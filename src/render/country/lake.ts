@@ -1,4 +1,4 @@
-// Lake Lomas's shore (world/country/lake.ts): the dock's bollards, crates and lantern (the piers themselves are the city's:
+// Lake Collines's shore (world/country/lake.ts): the dock's bollards, crates and lantern (the piers themselves are the city's:
 // render/city/coast.ts draws every deck), four log cabins with porches and a lamp by each door, the campground (a ring of
 // stones round the campfire's logs, three tents, a camper van, a pit toilet, picnic tables), an overturned rowboat, the
 // signs, the gravel and the dirt lanes, the reeds in the shallows and the ducks and loons on the water. The pieces are one

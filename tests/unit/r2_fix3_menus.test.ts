@@ -19,6 +19,7 @@ import { world } from './helpers';
 vi.mock('../../src/render/renderer', async () => {
   const { CameraController: Cam } = await import('../../src/render/camera');
   class GameRenderer {
+    readonly building = [];
     readonly cameraCtl = new Cam(16 / 9);
     currentQuality = 'high';
     msaa = false;

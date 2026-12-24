@@ -17,7 +17,7 @@ export function showTitle(ctx: MenuCtx, notice?: string): void {
   const el = h('div', 'screen title-screen');
   el.appendChild(h('div', 'title-shade'));
   const wrap = h('div', 'title-wrap');
-  wrap.appendChild(h('div', 'title-eyebrow', '<span class="title-mark"></span> SAN AZURA / AN OPEN WORLD CRIME SANDBOX'));
+  wrap.appendChild(h('div', 'title-eyebrow', '<span class="title-mark"></span> SAINT-AZUR / AN OPEN WORLD CRIME SANDBOX'));
   const intro = h('div', 'title-intro');
   intro.appendChild(h('div', 'logo', '<span class="gta">GTA</span><span class="seven">7</span><span class="sub">GRAND TURBO ANARCHY</span>'));
   intro.appendChild(h('p', 'title-copy', 'A city of opportunity.<br>A spectacular way to get in trouble.'));
@@ -52,7 +52,7 @@ export function showTitle(ctx: MenuCtx, notice?: string): void {
   wrap.appendChild(h('div', 'title-input-note', 'KEYBOARD + MOUSE / GAMEPAD'));
   wrap.appendChild(h('div', 'title-foot', 'An original parody sandbox. All names are fictional. Not affiliated with Rockstar Games or Take-Two Interactive.'));
   el.appendChild(wrap);
-  el.appendChild(h('div', 'title-world-caption', '<span>WELCOME TO</span><strong>SAN<br>AZURA.</strong><small>GOOD WEATHER. BAD DECISIONS.</small>'));
+  el.appendChild(h('div', 'title-world-caption', '<span>WELCOME TO</span><strong>SAINT-<br>AZUR.</strong><small>GOOD WEATHER. BAD DECISIONS.</small>'));
   ctx.push({
     el,
     input: (ui) => list.input(ui),

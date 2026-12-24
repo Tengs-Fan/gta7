@@ -53,7 +53,7 @@ export function pitched(g: GeoBuilder, r: Rect, eaves: number, ridge: number, al
  * Everything the attractions draw shares one texture, a column of 1024 px wide bands (ATLAS_H tall in all), so they are
  * one draw: a white band under the vertex-coloured buildings, the painted boards and the hay. Its
  * twin, the glow texture, is black but for the boards that are lit after dark (the signs' emissive, CityView.update).
- * Las Lomas County's farms and places paint their signs on atlases of their own (render/country/farms.ts and kit.ts),
+ * Les Collines County's farms and places paint their signs on atlases of their own (render/country/farms.ts and kit.ts),
  * `height` px tall, but for the places', which is `growing`.
  */
 const ATLAS_H = 2048;

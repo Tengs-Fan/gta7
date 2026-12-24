@@ -1,5 +1,5 @@
-// The Las Lomas Loop head to head: two clients join a room by URL, one opens the loop from the pause menu's STREET RUNS,
-// the other joins, both hold W off the grid at GO, west down Magnolia Ave and through the causeway gate at Harbor Blvd,
+// The Les Collines Loop head to head: two clients join a room by URL, one opens the loop from the pause menu's STREET RUNS,
+// the other joins, both hold W off the grid at GO, west down Maple Ave and through the causeway gate at Harbor Blvd,
 // with Dry Creek's junction held green for them on the server. The server listens on GTA7_MP_PORT (default 4210).
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -55,7 +55,7 @@ async function raceMenu(page: Page, id: string): Promise<void> {
 
 const race = (page: Page) => page.evaluate(() => (window as Api).__gta7.net.room().state?.race);
 
-test('races the Las Lomas Loop head to head through the causeway gate', async ({ browser, page }) => {
+test('races the Les Collines Loop head to head through the causeway gate', async ({ browser, page }) => {
   test.setTimeout(240_000);
   const url = (name: string) => `/?intro=0&mp=1&server=127.0.0.1:${MP_PORT}&room=${ROOM}&name=${name}`;
   const errorsA = await boot(page, url('Ann'));
@@ -74,7 +74,7 @@ test('races the Las Lomas Loop head to head through the causeway gate', async ({
   await raceMenu(page, 'race-start');
   for (const p of [page, pageB]) await p.waitForFunction(() => (window as Api).__gta7.net.room().state?.race?.stage === 'racing', null, { timeout: 15_000 });
 
-  // Both hold W: Magnolia Ave's last junction, then Harbor Blvd's, where the Magnolia Causeway leaves for the county.
+  // Both hold W: Maple Ave's last junction, then Harbor Blvd's, where the Maple Causeway leaves for the county.
   await page.keyboard.down('KeyW');
   await pageB.keyboard.down('KeyW');
   try {

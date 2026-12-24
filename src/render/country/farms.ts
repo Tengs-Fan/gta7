@@ -1,4 +1,4 @@
-// Las Lomas County's farmsteads (world/country/farms.ts), drawn only: their colliders are the barns' garage walls and
+// Les Collines County's farmsteads (world/country/farms.ts), drawn only: their colliders are the barns' garage walls and
 // roofs, the farmhouses' buildings, the props' and the hedgerows'. The barns' gambrel roofs and gables in ribbed tin over
 // the garages' slabs (structures.ts draws the walls and slabs), their trim, hay hoods, loft doors and cupolas; what the
 // farmhouses (city houses the city draws plain) wear: plinths, porches, front doors and chimneys; the dairy's stave silos,
@@ -753,9 +753,10 @@ const HEDGE_OUT = 0.2;
  * The leaves of the hedgerows `rects`: sprays off the leaf scan, facing out of the hedge and up, light at its top and in the
  * dark at its foot, in stretches of one green and another as what was planted there is hawthorn, dogwood or maple. Their top
  * rolls by a third of a metre. No leaf is farther out than a hedge's collider allows (HEDGE_OUT past its side).
+ * Every other spray comes first, for the tiers below High to draw those alone (index.ts setTier).
  */
 function hedgeSprays(rng: Rng, rects: readonly Rect[]): THREE.BufferGeometry {
-  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
+  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [], more: number[] = [];
   const [n, up, right, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   for (const h of rects) {
     const alongX = h.maxX - h.minX > h.maxZ - h.minZ;
@@ -789,7 +790,7 @@ function hedgeSprays(rng: Rng, rects: readonly Rect[]): THREE.BufferGeometry {
       const uvs = [u0, v0, u1, v0, u1, v1, u0, v1];
       const kind = 0.5 + 0.5 * Math.sin(a * 0.31 + phase * 3) * Math.sin(a * 0.13 + phase);
       const light = (0.5 + 0.5 * Math.sqrt(Math.min(1, y / HEDGE_H))) * rng.range(0.82, 1.16);
-      const k = idx.length / 6 * 4;
+      const k = pos.length / 3;
       for (let q = 0; q < 4; q++) {
         const [x, py, z] = [at[q * 3]!, at[q * 3 + 1]!, at[q * 3 + 2]! * side];
         pos.push(...(alongX ? [start + x, py, mid + z] : [mid + z, py, start + x]));
@@ -802,7 +803,7 @@ function hedgeSprays(rng: Rng, rects: readonly Rect[]): THREE.BufferGeometry {
       }
       // Seen from outside only: the core is behind it.
       const front = (side > 0) === alongX;
-      idx.push(...(front ? [k, k + 1, k + 2, k, k + 2, k + 3] : [k, k + 2, k + 1, k, k + 3, k + 2]));
+      (set % 2 ? idx : more).push(...(front ? [k, k + 1, k + 2, k, k + 2, k + 3] : [k, k + 2, k + 1, k, k + 3, k + 2]));
     }
   }
   const g = new THREE.BufferGeometry();
@@ -810,7 +811,7 @@ function hedgeSprays(rng: Rng, rects: readonly Rect[]): THREE.BufferGeometry {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
+  g.setIndex([...idx, ...more]);
   return g;
 }
 

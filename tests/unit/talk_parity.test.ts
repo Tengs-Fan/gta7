@@ -1,4 +1,4 @@
-// AZURA TALK's programme after the talk stations got their formats is the one it was before: recorded on main at
+// AZUR TALK's programme after the talk stations got their formats is the one it was before: recorded on main at
 // 4323153 for seeds 1, 7 and 42, with the index of that day (its pools in order and the length of each clip), so new
 // pieces and ads, which change what the shuffles draw, do not move it.
 
@@ -100,7 +100,7 @@ const MAIN: Record<number, readonly string[]> = {
   ],
 };
 
-describe('AZURA TALK', () => {
+describe('AZUR TALK', () => {
   it('plays the programme it played before the talk formats, segment for segment', () => {
     for (const seed of [1, 7, 42]) {
       const segs = talkProgramme(seed, 600).slice(0, 20).map((s) => `${s.kind} ${s.clip || '-'} ${s.start.toFixed(6)} ${s.dur.toFixed(6)}`);

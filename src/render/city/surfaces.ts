@@ -578,7 +578,7 @@ export class GroundSurfaces {
    * Adds the surface's detail patch (no-op on the software tier). Chains any patch already on the material. `city`: the
    * city's own variant, whose High detail reads the city's attributes (aRoadSide on its roads, aLawn on its lawns) and
    * draws what belongs to a kerbed street (oil at the stop lines, trenches, junction boxes, car parks' bays, mown parks);
-   * Las Lomas County's materials never take it. Below High both variants compile the same program, but for the city's paved courts (COURT_GLSL on every tier).
+   * Les Collines County's materials never take it. Below High both variants compile the same program, but for the city's paved courts (COURT_GLSL on every tier).
    */
   patch(mat: THREE.MeshStandardMaterial, detail: GroundDetail, city = false): THREE.MeshStandardMaterial {
     if (this.software) return mat;
@@ -741,7 +741,7 @@ export function registerGroundDebug(view: { world: StaticWorld; ground: GroundSu
     manholes: () => g.manholes.map((m) => ({ ...m })),
     tyreMarks: () => g.tyreMarks.map((m) => ({ node: m.node, points: m.points.map((p) => ({ ...p })) })),
     /**
-     * The sim's water depth at (x, z) and the depth the sea is drawn with (the render-only shelf offshore, Las Lomas
+     * The sim's water depth at (x, z) and the depth the sea is drawn with (the render-only shelf offshore, Les Collines
      * County's beaches from its depth map, baked on the first call).
      */
     seaDepth: (x: number, z: number) => ({ sim: view.world.waterDepth(x, z), drawn: seaDrawnDepth(seaShore(view.world.layout), x, z, (county ??= countyShore(view.world.layout.country))) }),

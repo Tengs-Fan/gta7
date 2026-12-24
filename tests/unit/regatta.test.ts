@@ -1,5 +1,5 @@
 // The Gull Regatta (sim/activities/regatta.ts): T starts it only in a boat at the Marina, its gates count only in order,
-// a scripted Marlin lap is inside the gold time that lap set the medals by, running out of time, leaving the boat or
+// a scripted Muskie lap is inside the gold time that lap set the medals by, running out of time, leaving the boat or
 // bringing the police to the start line ends it, the best lap is kept through a save, and the buoys (render/regatta.ts)
 // show each gate once.
 
@@ -25,7 +25,7 @@ await vi.hoisted(async () => {
   m.installCanvasStubs();
 });
 
-/** A sim with the player at the helm of a Marlin at (x, z), facing `heading`. */
+/** A sim with the player at the helm of a Muskie at (x, z), facing `heading`. */
 function inBoat(x: number = REGATTA_START.x, z: number = REGATTA_START.z, heading: number = REGATTA_START.heading, opts: { multiplayer?: boolean } = {}): { sim: Sim; boat: Vehicle } {
   const sim = makeSim({ seed: 21, police: false, ...opts });
   const boat = sim.spawnVehicle('speedboat', x, z, heading);
@@ -90,10 +90,10 @@ function lap(sim: Sim, boat: Vehicle, throttle = 1): number | null {
 }
 
 describe('Gull Regatta', () => {
-  it('lays every gate 30 m clear of the turbines and of the rocks round the Key, out in deep water', () => {
+  it('lays every gate 30 m clear of the turbines and of the rocks round the Isle, out in deep water', () => {
     const W = world();
     const towers = W.layout.props.filter((p) => p.kind === 'turbine');
-    const keyShores = shores(W).filter((s) => headlandAt(W.layout, (s.x0 + s.x1) / 2 - s.nx, (s.z0 + s.z1) / 2 - s.nz)?.name === "Smuggler's Key");
+    const keyShores = shores(W).filter((s) => headlandAt(W.layout, (s.x0 + s.x1) / 2 - s.nx, (s.z0 + s.z1) / 2 - s.nz)?.name === "Smuggler's Isle");
     expect(keyShores.length).toBeGreaterThan(4);
     for (const g of REGATTA_GATES) {
       for (const t of towers) expect(Math.hypot(g.x - t.x, g.z - t.z), `${g.label} to a turbine`).toBeGreaterThanOrEqual(30);
@@ -104,7 +104,7 @@ describe('Gull Regatta', () => {
           const o = reach(d);
           const rx = s.x0 + ((s.x1 - s.x0) * d) / len + s.nx * o;
           const rz = s.z0 + ((s.z1 - s.z0) * d) / len + s.nz * o;
-          expect(Math.hypot(g.x - rx, g.z - rz), `${g.label} to the Key's rocks`).toBeGreaterThanOrEqual(30);
+          expect(Math.hypot(g.x - rx, g.z - rz), `${g.label} to the Isle's rocks`).toBeGreaterThanOrEqual(30);
         }
       }
       for (let a = 0; a < 8; a++) expect(W.waterDepth(g.x + Math.cos(a) * REGATTA_GATE_R, g.z + Math.sin(a) * REGATTA_GATE_R)).toBeGreaterThan(3);
@@ -164,7 +164,7 @@ describe('Gull Regatta', () => {
     expect(sim.activities.status()).toMatch(/^GULL REGATTA · GATE 2\/14 · \d:\d\d\.\d$/);
   });
 
-  it('a scripted Marlin lap finishes inside the gold time, about 5% faster, and pays gold', () => {
+  it('a scripted Muskie lap finishes inside the gold time, about 5% faster, and pays gold', () => {
     const { sim, boat } = launched();
     const money = sim.progress.money;
     const t = lap(sim, boat);

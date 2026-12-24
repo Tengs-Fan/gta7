@@ -52,17 +52,15 @@ vi.mock('three', async (importOriginal) => {
     }
     setOpaqueSort(): void {}
     setEffects(): void {}
-    compile(scene: InstanceType<typeof actual.Object3D>, _camera?: unknown, targetScene?: unknown): void {
-      // The shadow stand-ins (Effects.shadowProbes) compile in a scene of their own with the main scene's lights: not a
-      // compile of the scene's cars.
-      if (targetScene) return;
+    compile(scene: InstanceType<typeof actual.Object3D>, _camera?: unknown, targetScene?: InstanceType<typeof actual.Scene>): void {
       const out: Array<{ name: string; material: THREE.Material }> = [];
       scene.traverse((o) => {
         const m = (o as InstanceType<typeof actual.Mesh>).material as THREE.Material | THREE.Material[] | undefined;
         if (!m) return;
         for (const x of Array.isArray(m) ? m : [m]) out.push({ name: o.name, material: x });
       });
-      compiled.push(out);
+      // The shadow stand-ins (Effects.shadowProbes) compile without the scene's fog: not a compile of the scene's cars.
+      if (targetScene?.fog) compiled.push(out);
     }
     getRenderTarget(): unknown {
       return null;
@@ -111,8 +109,8 @@ describe('VAL-CAR-008 the warm-up covers a car drawn whole and fading', () => {
       const r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu });
       const check = (label: string): void => {
         const c = census();
-        // One compile per warm-up (the renderer's count is unchanged), with a whole and a fading view of each kind.
-        expect(compiled.length, label).toBe(1);
+        // What stands in the scene, then (after the shadows) the rarer variants: a whole and a fading view of each kind.
+        expect(compiled.length, label).toBeLessThanOrEqual(2);
         for (const [what, [whole, fading]] of Object.entries(c)) {
           expect(whole, `${label} ${what} whole`).toBeGreaterThanOrEqual(CARS.length);
           expect(fading, `${label} ${what} fading`).toBeGreaterThanOrEqual(CARS.length);

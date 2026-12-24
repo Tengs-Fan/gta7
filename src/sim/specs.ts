@@ -152,11 +152,11 @@ const COMPACT_COLORS = [0xb03a2e, 0x1f618d, 0x117a65, ...often(3, 0xd4ac0d), 0x2
 export const VEHICLE_SPECS: Readonly<Record<VehicleKind, VehicleSpec>> = {
   compact: { kind: 'compact', name: 'Pipsqueak', length: 3.8, width: 1.75, height: 1.45, mass: 950, accel: 9.5, maxSpeed: 37, reverseSpeed: 9, brake: 17, grip: 21, steer: 0.62, health: 700, seats: 2, colors: COMPACT_COLORS, police: false, value: 9000, durability: 1.1, rollGain: 1, pitchGain: 1, class: 'car', engine: { cylinders: 3, idleRpm: 900, redlineRpm: 6500, brightness: 0.65, roughness: 0.35, loudness: -3, horn: [466, 587] } },
   sedan: { kind: 'sedan', name: 'Velora', length: 4.7, width: 1.9, height: 1.45, mass: 1400, accel: 10.5, maxSpeed: 42, reverseSpeed: 10, brake: 17, grip: 21, steer: 0.6, health: 900, seats: 4, colors: CIVIL_COLORS, police: false, value: 18000, durability: 1, rollGain: 1, pitchGain: 1, class: 'car', engine: { cylinders: 4, idleRpm: 800, redlineRpm: 6500, brightness: 0.5, roughness: 0.12, loudness: -1.5, horn: DEFAULT_HORN }, firingRows: [0, -0.135] },
-  taxi: { kind: 'taxi', name: 'Azura Cab', length: 4.7, width: 1.9, height: 1.45, mass: 1450, accel: 10.5, maxSpeed: 42, reverseSpeed: 10, brake: 17, grip: 21, steer: 0.6, health: 950, seats: 4, colors: [0xf4c20d], police: false, value: 16000, durability: 1, rollGain: 1, pitchGain: 1, class: 'car', engine: { cylinders: 4, idleRpm: 800, redlineRpm: 6500, brightness: 0.5, roughness: 0.15, loudness: -1.5, horn: DEFAULT_HORN }, firingRows: [0, -0.135] },
+  taxi: { kind: 'taxi', name: 'Azur Cab', length: 4.7, width: 1.9, height: 1.45, mass: 1450, accel: 10.5, maxSpeed: 42, reverseSpeed: 10, brake: 17, grip: 21, steer: 0.6, health: 950, seats: 4, colors: [0xf4c20d], police: false, value: 16000, durability: 1, rollGain: 1, pitchGain: 1, class: 'car', engine: { cylinders: 4, idleRpm: 800, redlineRpm: 6500, brightness: 0.5, roughness: 0.15, loudness: -1.5, horn: DEFAULT_HORN }, firingRows: [0, -0.135] },
   sports: { kind: 'sports', name: 'Nightjar GT', length: 4.5, width: 2.0, height: 1.18, mass: 1300, accel: 15.5, maxSpeed: 60, reverseSpeed: 11, brake: 21, grip: 27, steer: 0.56, health: 800, seats: 2, colors: [0xc0392b, 0xf1c40f, 0x1c1c1c, 0xffffff, 0x2874a6, 0x27ae60, 0xe67e22], police: false, value: 140000, durability: 1.3, rollGain: 0.6, pitchGain: 0.6, class: 'car', engine: { cylinders: 6, idleRpm: 900, redlineRpm: 8500, brightness: 0.85, roughness: 0.08, loudness: 0, horn: [440, 554] } },
   muscle: { kind: 'muscle', name: 'Thunderhoof', length: 4.9, width: 2.0, height: 1.35, mass: 1650, accel: 13.5, maxSpeed: 54, reverseSpeed: 11, brake: 18, grip: 20, steer: 0.58, health: 1000, seats: 2, colors: [0x922b21, 0x1a5276, 0x1c1c1c, 0xd35400, 0xf7f9f9, 0x145a32], police: false, value: 45000, durability: 0.95, rollGain: 0.9, pitchGain: 0.9, class: 'car', engine: { cylinders: 8, idleRpm: 700, redlineRpm: 6000, brightness: 0.55, roughness: 0.3, loudness: 1, horn: [349, 440], uneven: true } },
   pickup: { kind: 'pickup', name: 'Dustrunner', length: 5.3, width: 2.1, height: 1.85, mass: 2100, accel: 9.5, maxSpeed: 40, reverseSpeed: 9, brake: 16, grip: 20, steer: 0.58, health: 1300, seats: 2, colors: CIVIL_COLORS, police: false, value: 26000, durability: 0.75, rollGain: 1.6, pitchGain: 1.3, class: 'car', engine: { cylinders: 8, idleRpm: 650, redlineRpm: 5200, brightness: 0.4, roughness: 0.22, loudness: 0.5, horn: [330, 415] } },
-  // Las Lomas County's farm tractor: slow, heavy and sure-footed, a narrow hood and cab between big rear wheels.
+  // Les Collines County's farm tractor: slow, heavy and sure-footed, a narrow hood and cab between big rear wheels.
   tractor: {
     kind: 'tractor', name: 'Haymaker', length: 4.2, width: 2.3, height: 2.9, mass: 4200, accel: 5, maxSpeed: 12, reverseSpeed: 4, brake: 12, grip: 26, steer: 0.62, health: 2200, seats: 1, colors: [0xa4473b, 0x4f86c6, 0xc4762e], police: false, value: 32000, durability: 0.5, rollGain: 0.4, pitchGain: 0.8, class: 'car', cruise: 0.9,
     engine: { cylinders: 4, idleRpm: 650, redlineRpm: 2400, brightness: 0.3, roughness: 0.4, loudness: 1, horn: [294, 370], diesel: true },
@@ -180,7 +180,7 @@ export const VEHICLE_SPECS: Readonly<Record<VehicleKind, VehicleSpec>> = {
   sportbike: { kind: 'sportbike', name: 'Viper 600', length: 2.1, width: 0.8, height: 1.15, mass: 210, accel: 12, maxSpeed: 52, reverseSpeed: 2.5, brake: 16, grip: 18, steer: 0.55, steerFade: 6, health: 450, seats: 2, colors: [0xc0392b, 0x1c1c1c, 0xf1c40f, 0x2874a6, 0xeeeeee, 0x27ae60], police: false, value: 16000, durability: 1.4, rollGain: 0, pitchGain: 0, class: 'bike', engine: { cylinders: 4, idleRpm: 1400, redlineRpm: 13000, brightness: 0.95, roughness: 0.1, loudness: -2, horn: [523, 659] }, bike: { leanCap: 0.75, wheelie: { pitch: 0.32, speed: 12 }, throwSpeed: 11 } },
   scooter: { kind: 'scooter', name: 'Zippa 50', length: 1.8, width: 0.7, height: 1.15, mass: 110, accel: 7, maxSpeed: 26, reverseSpeed: 2, brake: 13, grip: 17, steer: 0.55, steerFade: 5, health: 320, seats: 2, colors: [0xa9cce3, 0xf4d03f, 0xeeeeee, 0xe74c3c, 0x58d68d, 0x1c1c1c], police: false, value: 2500, durability: 1.5, rollGain: 0, pitchGain: 0, class: 'bike', engine: { cylinders: 1, idleRpm: 1900, redlineRpm: 8000, brightness: 0.7, roughness: 0.45, loudness: -3, horn: [622, 740] }, bike: { leanCap: 0.62, throwSpeed: 10 } },
   // Boats float at WATER_Y: `grip` is the hull's sideways drag in the water, `brake` the drag of the water with the throttle shut.
-  speedboat: { kind: 'speedboat', name: 'Marlin', length: 6.4, width: 2.3, height: 1.5, mass: 1600, accel: 7.5, maxSpeed: 34, reverseSpeed: 5, brake: 4, grip: 7, steer: 0.5, health: 1100, seats: 4, colors: [0xf4f6f7, 0x1f4e79, 0xb03a2e, 0x1c1c1c], police: false, value: 60000, durability: 0.8, rollGain: 1, pitchGain: 1, class: 'boat', engine: { cylinders: 8, idleRpm: 700, redlineRpm: 5600, brightness: 0.5, roughness: 0.25, loudness: 1, horn: [233, 294] }, boat: { draft: 0.45, turnRate: 0.85 } },
+  speedboat: { kind: 'speedboat', name: 'Muskie', length: 6.4, width: 2.3, height: 1.5, mass: 1600, accel: 7.5, maxSpeed: 34, reverseSpeed: 5, brake: 4, grip: 7, steer: 0.5, health: 1100, seats: 4, colors: [0xf4f6f7, 0x1f4e79, 0xb03a2e, 0x1c1c1c], police: false, value: 60000, durability: 0.8, rollGain: 1, pitchGain: 1, class: 'boat', engine: { cylinders: 8, idleRpm: 700, redlineRpm: 5600, brightness: 0.5, roughness: 0.25, loudness: 1, horn: [233, 294] }, boat: { draft: 0.45, turnRate: 0.85 } },
   dinghy: { kind: 'dinghy', name: 'Puffin', length: 3.8, width: 1.7, height: 0.9, mass: 380, accel: 4, maxSpeed: 15, reverseSpeed: 3.5, brake: 3, grip: 5, steer: 0.6, health: 500, seats: 2, colors: [0xe67e22, 0x7f8c8d, 0xc0392b, 0xf4d03f], police: false, value: 7000, durability: 1.1, rollGain: 1, pitchGain: 1, class: 'boat', engine: { cylinders: 2, idleRpm: 1100, redlineRpm: 6000, brightness: 0.6, roughness: 0.45, loudness: -2, horn: [440, 554] }, boat: { draft: 0.3, turnRate: 1.1 } },
   swat: { kind: 'swat', name: 'Riot Van', length: 5.8, width: 2.3, height: 2.6, mass: 3800, accel: 10, maxSpeed: 42, reverseSpeed: 8, brake: 15, grip: 19, steer: 0.55, health: 2600, seats: 4, colors: [0x1b2631], police: true, value: 80000, durability: 0.35, rollGain: 1.3, pitchGain: 1.2, class: 'car', engine: { cylinders: 6, idleRpm: 600, redlineRpm: 3200, brightness: 0.35, roughness: 0.25, loudness: 1, horn: [262, 330], diesel: true }, firingRows: [0.283, (GUN_PORT.z0 + GUN_PORT.z1) / 2] },
   ambulance: {
@@ -222,7 +222,7 @@ export const VEHICLE_SPECS: Readonly<Record<VehicleKind, VehicleSpec>> = {
   },
 };
 
-/** The Las Lomas County Sheriff's tan: a patrol cruiser placed in the county wears it (police.ts), and a gold star for the white doors. */
+/** The Les Collines County Sheriff's tan: a patrol cruiser placed in the county wears it (police.ts), and a gold star for the white doors. */
 export const SHERIFF_COLOR = 0xc8a96a;
 
 /** The engine of a kind with no `engine` of its own: the sedan's. */
@@ -303,11 +303,11 @@ export function trafficBike(kind: VehicleKind, x: number, z: number): VehicleKin
   return kind;
 }
 
-/** The kinds Las Lomas County's traffic and parked cars take for the city's (countryKind): farm pickups and the Haymaker. */
+/** The kinds Les Collines County's traffic and parked cars take for the city's (countryKind): farm pickups and the Haymaker. */
 const COUNTRY_KINDS: Partial<Readonly<Record<VehicleKind, VehicleKind>>> = { taxi: 'tractor', bus: 'pickup', sports: 'muscle' };
 
 /**
- * The kind a traffic spawn or a parked car of `kind` at (x, z) takes in Las Lomas County (COUNTY_BOUNDS), and
+ * The kind a traffic spawn or a parked car of `kind` at (x, z) takes in Les Collines County (COUNTY_BOUNDS), and
  * anywhere else `kind` itself: half the sedans come as pickups, the taxis as Haymaker tractors, the buses as pickups
  * and the sports cars as muscle cars. Picked by a hash of the place, like trafficBike, so the sim's random stream stays
  * as it was and a bay holds the same kind every time.

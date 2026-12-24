@@ -97,7 +97,7 @@ export class StaticWorld {
   readonly streetcar: StreetcarWires | null;
   private readonly surfaces: SurfaceGrid;
   readonly scratchHit = makeRayHit();
-  /** The ground Las Lomas County's rises stand on (countryFloor), for riseRay. */
+  /** The ground Les Collines County's rises stand on (countryFloor), for riseRay. */
   private readonly countyFloor = (x: number, z: number) => countryFloor(this.layout.country, x, z);
 
   constructor(seed: number = CITY_SEED, plan?: StreetPlan) {
@@ -154,7 +154,7 @@ export class StaticWorld {
     for (const r of parapets.slice(0, country.firstParapet)) g.addPlanBox(r.frame, r, CURB_H, CURB_H + PARAPET_H, 'wall');
     for (let i = 0; i < country.firstProp; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The rises' sight cores, buried out of reach of anything on the ground (world/terrain.ts), the letters of the hill
-    // sign and the parapet of the lookout at Azura Point.
+    // sign and the parapet of the lookout at Azur Point.
     for (const c of terrainCores(this.layout.rises)) g.addBox(c.minX, c.minZ, c.maxX, c.maxZ, -1, c.y1, 'terrain');
     for (const l of hillSignLetters(this.layout.rises)) for (const b of l.solids) g.addBox(b.minX, b.minZ, b.maxX, b.maxZ, b.y0, b.y1, 'wall');
     for (const rail of lookoutRails(this.layout)) g.addBox(rail.minX, rail.minZ, rail.maxX, rail.maxZ, rail.y, rail.y + PARAPET_H, 'wall');
@@ -168,7 +168,7 @@ export class StaticWorld {
     }
     // After every prop, so each older collider keeps its id.
     for (const s of this.layout.offshore.solids) g.addBox(s.minX, s.minZ, s.maxX, s.maxZ, s.y0, s.y1, 'wall');
-    // AzuraLink: its pylons from below the swimmers' band up to the beam, and its stations. The beam is drawn only, and
+    // AzurLink: its pylons from below the swimmers' band up to the beam, and its stations. The beam is drawn only, and
     // the pylons stop boats and swimmers but not sight, shots or the camera (like the fountain's basin), so the line leaves
     // what the police and the helicopter see, and where traffic streams in out of sight, as they were.
     const m = this.layout.monorail;
@@ -177,7 +177,7 @@ export class StaticWorld {
       g.addPlanBox(s.frame, s.tower, 0, TOWER_H, 'building');
       for (const r of s.platform) g.addPlanBox(s.frame, r, m.beamY - PLATFORM_SLAB, m.beamY, 'building');
     }
-    // Las Lomas County's (world/country), after every older collider so each keeps its id: the bridge's parapets and its
+    // Les Collines County's (world/country), after every older collider so each keeps its id: the bridge's parapets and its
     // arch's portal posts, and the county's props.
     for (const r of parapets.slice(country.firstParapet)) g.addPlanBox(r.frame, r, CURB_H, CURB_H + PARAPET_H, 'wall');
     for (const a of [BRIDGE_ARCH, ...this.layout.arches]) for (const x of [a.x0, a.x1]) for (const z of a.ribs) g.addCircle(worldX(a.frame, x, z), worldZ(a.frame, x, z), a.post, WATER_Y - 1.5, a.postTop, 'pillar');
@@ -195,7 +195,7 @@ export class StaticWorld {
     for (const b of this.layout.buildings.slice(country.firstBuilding)) this.addBuilding(b);
     for (const gar of this.layout.garages.slice(country.firstGarage)) this.addGarage(gar);
     for (const h of country.farms.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
-    // The places', then Lake Lomas's and Pinewood's (world/country/lakeland.ts), the valley's farms' (their hedgerows, then their
+    // The places', then Lake Collines's and Pinewood's (world/country/lakeland.ts), the valley's farms' (their hedgerows, then their
     // barrels, bales and ruin: valley.ts) and the oddities' (oddities.ts), each in the order its pass ran.
     const solid = (s: AttractionSolid): void => {
       const r = s.rect;
@@ -250,7 +250,7 @@ export class StaticWorld {
         else g.addPlanBox(frame, r, y0, y1, tag);
       }
     }
-    // The boulders under Azura Point's bluffs.
+    // The boulders under Azur Point's bluffs.
     for (const b of bluffsOf(this.layout)?.boulders() ?? []) g.addCircle(b.x, b.z, b.r, WATER_Y - 0.5, WATER_Y + b.r * 1.2, 'rock');
   }
 
@@ -444,7 +444,7 @@ export class StaticWorld {
 
   /**
    * Terrain height ignoring ramps and decks: the rises (world/terrain.ts) stand on lawns and the headland only. Off the
-   * land, a headland's height (the causeway's is the road's), else Las Lomas County's ground or the seabed.
+   * land, a headland's height (the causeway's is the road's), else Les Collines County's ground or the seabed.
    */
   baseGround(x: number, z: number): number {
     const b = this.layout.bounds;
@@ -529,18 +529,18 @@ export class StaticWorld {
       const head = headlandAt(l, x, z);
       if (head) return head.name;
       if (!l.shape.isLand(x, z)) return waterAt(l, x, z)?.name ?? this.countyZone(x, z);
-      return l.shape.isEast(x, z) ? 'Ocean Beach' : this.blockNear(x, z).zone;
+      return l.shape.isEast(x, z) ? 'Sable Beach' : this.blockNear(x, z).zone;
     }
     if (x < b.landMinX || z < b.landMinZ || z > b.landMaxZ || x > b.beachEndX) return headlandAt(l, x, z)?.name ?? this.countyZone(x, z);
     const water = waterAt(l, x, z);
     if (water) return water.name;
-    if (x > b.cityMaxX) return 'Ocean Beach';
+    if (x > b.cityMaxX) return 'Sable Beach';
     return this.blockNear(x, z).zone;
   }
 
   /**
-   * Off the land and its headlands: a plot of Las Lomas County, the valley west of Coyote Ridge (Las Lomas Valley) or the
-   * county on its land and beaches, Lake Lomas over the lake's water, else the bay.
+   * Off the land and its headlands: a plot of Les Collines County, the valley west of Coyote Ridge (Les Collines Valley) or the
+   * county on its land and beaches, Lake Collines over the lake's water, else the bay.
    */
   private countyZone(x: number, z: number): string {
     const country = this.layout.country;
@@ -548,7 +548,7 @@ export class StaticWorld {
     if (country.isles && rectContains(country.isles, x, z)) return OPEN_SEA.name;
     const plot = plotAt(country, x, z);
     if (countryGround(country, x, z) > WATER_Y) return plot?.name ?? (inValley(x, z) ? VALLEY_NAME : COUNTY_NAME);
-    return plot?.id === 'lake' ? plot.name : 'San Azura Bay';
+    return plot?.id === 'lake' ? plot.name : 'Saint-Azur Bay';
   }
 
   /** The block on the cell under (x, z), or by a sea cell the nearest block. */
@@ -640,7 +640,7 @@ export class StaticWorld {
 
   /**
    * True when no sight-blocking collider stands between the two points and no rise (world/terrain.ts), the city's or Las
-   * Lomas County's, comes between them.
+   * Collines County's, comes between them.
    */
   lineOfSight(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
     return this.grid.lineOfSight(ax, ay, az, bx, by, bz, this.scratchHit) && this.riseRay(ax, ay, az, bx - ax, by - ay, bz - az, 0, 1) < 0;
@@ -648,7 +648,7 @@ export class StaticWorld {
 
   /**
    * Where the ray o + t d, for t from t0 to t1, first runs under the ground of a rise, the city's (on the curb) or Las
-   * Lomas County's (on the county's own ground, the beach's where the ridge runs out over it); -1 when it stays over them.
+   * Collines County's (on the county's own ground, the beach's where the ridge runs out over it); -1 when it stays over them.
    */
   riseRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t0: number, t1: number): number {
     const city = riseRay(this.layout.rises, ox, oy, oz, dx, dy, dz, t0, t1);
@@ -658,7 +658,7 @@ export class StaticWorld {
 
   /**
    * The district at (x, z): a city block's district (roads and the promenades take the nearest block's),
-   * 'beach' east of the city down to the waterline, 'country' west of the city's land (the causeway and Las Lomas
+   * 'beach' east of the city down to the waterline, 'country' west of the city's land (the causeway and Les Collines
    * County) and 'sea' over water (decks included).
    */
   districtAt(x: number, z: number): District | 'beach' | 'sea' {

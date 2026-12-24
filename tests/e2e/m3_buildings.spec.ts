@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, newGame, type Api } from './helpers';
+import { boot, newGame, shadersBuilt, type Api } from './helpers';
 
 // Mission 3 buildings: the facades render on every tier, tier cycles do not grow memory or programs, the facade maps
 // get their anisotropy per tier, and the facades come back after a lost WebGL context.
@@ -43,6 +43,8 @@ test.describe('mission 3 buildings', () => {
           const R = g.game.renderer;
           R.setQuality(tier);
           ${frames(30)}
+          // The new tier's shaders are built one a frame: counted when the last of them is there.
+          while (g.state().render.shadersLeft) await new Promise((r) => requestAnimationFrame(r));
           const m = R.city.materials.facades.get('office');
           const st = g.state();
           return {
@@ -94,6 +96,8 @@ test.describe('mission 3 buildings', () => {
     await page.waitForTimeout(500);
     await page.evaluate(() => (window as Api).__lose.restoreContext());
     await page.waitForFunction(() => !(window as Api).__gta7.game.contextLost);
+    // Nothing is drawn before the new context has the shaders of what the camera sees.
+    await shadersBuilt(page);
     const r = await page.evaluate(
       new Function(`return (async () => {
         const g = window.__gta7;

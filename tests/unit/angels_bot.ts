@@ -176,7 +176,7 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
     return aimAt(sim, { x: best.pos.x, y: best.pos.y + 1.2, z: best.pos.z }, { aim: true, firePressed: beat, fire: beat, reload: false });
   };
   const patrol = () => m.vehicles.find((v) => v.spec.class === 'boat' && v.driver && !v.driver.isPlayer);
-  /** As far as he keeps from the boat whichever way it looks, the Marlin's engine turning its light on him; and how fast he expects to go. */
+  /** As far as he keeps from the boat whichever way it looks, the Muskie's engine turning its light on him; and how fast he expects to go. */
   const reach = plan.boat === 'speedboat' ? 70 : 34;
   const pace = plan.boat === 'speedboat' ? 20 : 12;
   const { course } = spots;
@@ -185,7 +185,7 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
   /** Chased off the way he meant to take, he goes home by any. */
   let chased = false;
   let holds = false;
-  /** How long he waits for the patrol in all (s): in a Marlin he is off again soon enough. */
+  /** How long he waits for the patrol in all (s): in a Muskie he is off again soon enough. */
   const patience = plan.boat === 'speedboat' ? 70 : 150;
 
   /** Whether the patrol, going on round as it does, would hear or light him in the next seconds if he went on (or stayed). */
@@ -241,7 +241,7 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
       const on: Array<[number, number]> = [];
       for (const [i, j] of edge) {
         const here = { x: from.x + i * cell, z: from.z + j * cell };
-        // (A Puffin gets behind something; a Marlin runs, and round a corner only if that is on its way.)
+        // (A Puffin gets behind something; a Muskie runs, and round a corner only if that is on its way.)
         const clear = at(here, b.pos) > 118 || (n > (plan.boat === 'speedboat' ? 8 : 0) && landBetween(w, b.pos.x, b.pos.z, here.x, here.z));
         if (n > 0 && clear) {
           const out: P[] = [];
@@ -292,7 +292,7 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
     const q = follow(to, (x, z) => open(x, z) || (Math.hypot(x - v.pos.x, z - v.pos.z) < 40 && depthOf(w, x, z) > 0.4 && !pier(x, z, 4)), 3, plan.boat === 'speedboat' ? 10 : 6);
     const b = patrol();
     if (plan.careful && b && (!m.counter || m.counter.includes('SEES'))) holds = false;
-    // (Once a Marlin is off, it is off: everybody has heard it.)
+    // (Once a Muskie is off, it is off: everybody has heard it.)
     else if (plan.boat === 'speedboat' && at(v.pos, spots.dock) > 30 && at(v.pos, spots.landing) > 30) holds = false;
     else if (plan.careful && b && sim.time > look) {
       look = sim.time + 0.5;

@@ -1,4 +1,4 @@
-// Life in Las Lomas County's countryside (render/country/life): the crows that lift off a car and the player and settle
+// Life in Les Collines County's countryside (render/country/life): the crows that lift off a car and the player and settle
 // again, the dairy's dog that runs the yard's fence line after a passing car and trots home, the crop-duster's sorties,
 // the combine's circuit of the wheat and the balloon's dawn, as the pure functions of the clocks they are. None of it
 // touches the sim.

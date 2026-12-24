@@ -111,10 +111,10 @@ describe('the vehicle prompt of a multiplayer client', () => {
     p.pos.y = WATER_Y;
     h.settle(2);
     expect(p.state).toBe('swimming');
-    expect(h.both()).toEqual(same('Press F to board the Marlin'));
+    expect(h.both()).toEqual(same('Press F to board the Muskie'));
     h.sim.addDriver(boat, 'civilian', 'traffic');
     if (boat.ai) boat.ai.hold = true;
-    expect(h.both()).toEqual(same('Press F to carjack the Marlin'));
+    expect(h.both()).toEqual(same('Press F to carjack the Muskie'));
   });
 
   it('a car with another player at the wheel is not offered', () => {

@@ -1,4 +1,4 @@
-// Las Lomas Valley's farms (world/country/valley.ts), drawn: Sunset Vineyard's rows (vines.ts), its stone winery on the rise's
+// Les Collines Valley's farms (world/country/valley.ts), drawn: Sunset Vineyard's rows (vines.ts), its stone winery on the rise's
 // crest with a tasting porch under strings of bulbs that shine after dark, the barrel stack, the wooden sign at the
 // drive's mouth; the Lazy Q Ranch's house, the gambrel roof over its red barn, the gate over its drive with the brand
 // on it, the round bales and the paddocks' shelters; and the ruined barn on the Willow Knoll. The stone is one coursed

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { boot, fakePad, holdKey, newGame, padTap, state, type Api } from './helpers';
+import { boot, fakePad, holdKey, newGame, padTap, state, type Api, shadersBuilt } from './helpers';
 
 test.describe('GTA 7', () => {
   test('boots to a rendered title screen with no errors', async ({ page }) => {
@@ -23,7 +23,7 @@ test.describe('GTA 7', () => {
     await expect(page.locator('.money')).toHaveText('$250');
     await expect(page.locator('.radar canvas')).toBeVisible();
     // Shown, not only written: both keep their text after they fade.
-    await expect(page.locator('.help.show')).toContainText('Welcome to San Azura');
+    await expect(page.locator('.help.show')).toContainText('Welcome to Saint-Azur');
     await expect(page.locator('.objective.next.show')).toContainText('Mama Lou');
     for (const sel of ['.help', '.objective']) await expect.poll(() => page.locator(sel).evaluate((e) => Number(getComputedStyle(e).opacity)), { message: sel }).toBeGreaterThan(0.5);
     const s0 = await state(page);
@@ -270,6 +270,7 @@ test.describe('GTA 7', () => {
         const g = (window as Api).__gta7.game;
         g.applySettings({ ...g.settings, quality }, false);
       }, q);
+      await shadersBuilt(page);
       await page.waitForTimeout(500);
       const px = await page.evaluate(() => (window as Api).__gta7.samplePixels());
       expect(px.colors).toBeGreaterThan(6);
@@ -771,7 +772,7 @@ test.describe('GTA 7 menus', () => {
         await page.evaluate((t) => {
           const g = (window as Api).__gta7;
           g.sim.events.emit('objective', { text: t });
-          g.game.hud.flashZone('Port Azura Docks', '');
+          g.game.hud.flashZone('Port Azur Docks', '');
         }, text);
         await page.waitForTimeout(300);
         expect(overlap(await glyphs(page, '.objective'), await glyphs(page, '.zone')), `objective vs zone at ${width}x${height}: ${text}`).toBe(false);

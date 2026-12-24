@@ -40,7 +40,7 @@ vi.hoisted(() => {
   g.window ??= { devicePixelRatio: 1, innerWidth: 1280, innerHeight: 720, addEventListener: () => {} };
 });
 
-interface Snapshot { materials: Set<unknown>; probe: boolean }
+interface Snapshot { materials: Set<unknown> }
 const compiled: Snapshot[] = [];
 
 vi.mock('three', async (importOriginal) => {
@@ -76,7 +76,7 @@ vi.mock('three', async (importOriginal) => {
         if (Array.isArray(m)) m.forEach((x) => materials.add(x));
         else if (m) materials.add(m);
       });
-      compiled.push({ materials, probe: !!scene.getObjectByName('asset-warmup') });
+      compiled.push({ materials });
     }
     getRenderTarget(): unknown {
       return null;
@@ -103,6 +103,7 @@ beforeAll(() => {
 afterEach(() => {
   unloadAssets();
   compiled.length = 0;
+  fetched.mockClear();
 });
 
 /** Materials that were in the scene at any compile call. */
@@ -112,7 +113,9 @@ function compiledMaterials(): Set<unknown> {
   return out;
 }
 
-const probed = (): boolean => compiled.some((c) => c.probe);
+/** How often the asset models were fetched for a warm-up. */
+const fetched = vi.spyOn(assets, 'warmGroup');
+const probed = (): boolean => fetched.mock.calls.length > 0;
 const hasProbe = (scene: THREE.Object3D): boolean => !!scene.getObjectByName('asset-warmup');
 
 describe('asset warm-up', () => {
@@ -122,6 +125,7 @@ describe('asset warm-up', () => {
     expect(materials.length).toBeGreaterThan(5);
     for (const gpu of [{ renderer: '', halfFloat: true }, { renderer: 'SwiftShader', halfFloat: false }]) {
       compiled.length = 0;
+      fetched.mockClear();
       const r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu });
       const warmed = compiledMaterials();
       const software = gpu.renderer === 'SwiftShader';
@@ -131,7 +135,9 @@ describe('asset warm-up', () => {
       expect(hasProbe(r.scene)).toBe(false);
       for (const q of ['medium', 'low', 'high'] as const) {
         compiled.length = 0;
+        fetched.mockClear();
         r.setQuality(q);
+        if (!software) for (const m of materials) expect(compiledMaterials().has(m), `${m.name} compiled for ${q}`).toBe(true);
         expect(probed(), `${q} warm-up`).toBe(true);
         expect(hasProbe(r.scene)).toBe(false);
       }

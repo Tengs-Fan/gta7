@@ -63,7 +63,7 @@ export function colourName(color: number): string {
 }
 
 /**
- * Las Lomas County's places. A line about one, or said while the suspect is in one, is the Las Lomas County Sheriff's
+ * Les Collines County's places. A line about one, or said while the suspect is in one, is the Les Collines County Sheriff's
  * dispatcher's, in a voice of his own (SHERIFF): only he names them.
  */
 export const COUNTY_ZONES: ReadonlySet<string> = new Set([COUNTY_NAME, VALLEY_NAME, ...COUNTY_PLOTS.map((p) => p.name)]);
@@ -153,7 +153,7 @@ export class DispatchSystem {
     return this.sim.world.zoneName(x, z);
   }
 
-  /** The suspect is in Las Lomas County: the sheriff has the air. */
+  /** The suspect is in Les Collines County: the sheriff has the air. */
   private inCounty(): boolean {
     const pp = this.slot.pos();
     return COUNTY_ZONES.has(this.zone(pp.x, pp.z));

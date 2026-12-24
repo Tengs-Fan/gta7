@@ -1,4 +1,4 @@
-// Las Lomas County's traffic (docs/map.md): the Haymaker tractor and the farm pickups take the city's kinds by a hash
+// Les Collines County's traffic (docs/map.md): the Haymaker tractor and the farm pickups take the city's kinds by a hash
 // of the place, only in the county; the county streams 0.4 of the city's traffic; a tractor tops out at 12 m/s and goes
 // round a corner on its wheels; the traffic behind one queues and honks instead of overtaking; and the kind and colour
 // cross the multiplayer wire.
@@ -13,7 +13,7 @@ import { input, makeSim, placeInCar, step } from './helpers';
 
 const KINDS = Object.keys(VEHICLE_SPECS) as VehicleKind[];
 
-describe('Las Lomas County: the Haymaker and the farm pickups', () => {
+describe('Les Collines County: the Haymaker and the farm pickups', () => {
   it('remaps kinds by place alone, and only in the county', () => {
     // The city, its promenade and beach and the sound off it: every kind stays itself.
     for (let x = -650; x <= 762; x += 37) {
@@ -62,7 +62,7 @@ describe('Las Lomas County: the Haymaker and the farm pickups', () => {
   }, 60_000);
 });
 
-describe('Las Lomas County: driving the Haymaker', () => {
+describe('Les Collines County: driving the Haymaker', () => {
   it('tops out at 12 m/s, and goes round a 90-degree corner at full speed on its wheels', () => {
     const sim = makeSim({ seed: 1, police: false, ambient: false });
     // West along the causeway from the gateway.
@@ -94,7 +94,7 @@ describe('Las Lomas County: driving the Haymaker', () => {
     expect(t).toBeLessThan(6);
   });
 
-  it('holds up the traffic behind it on the Lomas Highway, which queues and honks instead of passing', () => {
+  it('holds up the traffic behind it on the Collines Highway, which queues and honks instead of passing', () => {
     const sim = makeSim({ seed: 2, police: false, ambient: false });
     const roads = sim.roads;
     // Southbound down the west leg's straight, the curve round to the south leg ahead.
