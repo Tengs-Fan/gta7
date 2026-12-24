@@ -336,7 +336,7 @@ export function buildBuildings(view: CityView): void {
   const lights: NightLights = { relief, halos: [], pools: [] };
   view.storefronts.clear();
   view.planters.length = 0;
-  for (const f of storefrontPlan(layout)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
+  for (const f of storefrontPlan(layout, view.world.places)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
 
   for (const b of layout.buildings) {
     // The county's other buildings are drawn by its own code (Dry Creek's stores: town.ts; the valley's winery and ranch house: valley.ts).
