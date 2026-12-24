@@ -81,7 +81,8 @@ railTone *= 1.0 - 0.3 * exp( - pow( vRail.x / 0.24, 2.0 ) ) * railDirt;
 railTone *= 0.84 + 0.3 * railDirt;
 // A crack across the odd slab.
 float railCrack = step( 0.72, railHash( vec2( railSlab, 11.0 ) ) ) * railBand( railCell - ${(SLAB / 2).toFixed(2)} - ( railNoise( vec2( vRail.x * 3.0, railSlab ) ) - 0.5 ) * 0.9, 0.0, 0.012, railF.y );
-diffuseColor.rgb *= railTone;
+// Wet concrete goes nearly as dark as the road.
+diffuseColor.rgb *= railTone * ( 1.0 - 0.3 * uWet );
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.022, 0.022, 0.023 ), max( max( railJoint, railCrack ) * 0.85, railSeal * ( 0.72 + 0.2 * railDirt ) ) );`;
 
 /** The rail across, from its head's outer edge to the lip's: vRail.x runs outwards from the track's middle side. */
@@ -126,6 +127,19 @@ export function railGeometry(line: Line): THREE.BufferGeometry {
   });
 }
 
+/**
+ * The wet ground's lights (wetGround.ts FS_LIGHTS) for the rails: steel mirrors the street and its lamps from any angle, water
+ * only at a flat one; and a rail's head is worn round, so it shows a lamp from far to its side.
+ */
+export function steelInWet(fs: string): string {
+  return fs
+    .replace('float wetGain =', 'wetSl = mix( wetSl, 0.16, railSteel );\n    float wetGain =')
+    .replace('float wetHeld =', 'wetF = mix( wetF, 0.55, railSteel );\n    float wetHeld =')
+    .replace('* mix( wetHeld, ', '* mix( mix( wetHeld, 1.0, railSteel ), ')
+    .replace('* min( 1.0, ( 0.02', '* min( 1.0, 0.6 * railSteel + ( 0.02')
+    .replace('wetSum * wetGain;', 'wetSum * mix( wetGain, 0.5 * wetShine, railSteel );');
+}
+
 /** The bed and the rails in it. */
 export function buildRails(view: CityView): void {
   const line = streetcarLine(view.world.roads);
@@ -139,10 +153,8 @@ export function buildRails(view: CityView): void {
   const steel = patched(
     view.wet.patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
     'rails', RAIL_GLSL,
-    (fs) => fs
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = railSteel;\nroughnessFactor = mix( 0.9, max( roughnessFactor, 0.16 + 0.25 * railLip ), railSteel );')
-      // Steel mirrors a lamp from any angle, water only at a flat one.
-      .replace('reflectedLight.directSpecular += wetSum * wetGain;', 'reflectedLight.directSpecular += wetSum * wetGain * ( 1.0 + 3.0 * railSteel );'),
+    (fs) => steelInWet(fs)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = railSteel;\nroughnessFactor = mix( 0.9, max( roughnessFactor, 0.16 + 0.25 * railLip ), railSteel );'),
   );
   steel.name = 'rails';
   view.add(railGeometry(line), steel, { name: 'rails' });

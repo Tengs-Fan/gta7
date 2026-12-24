@@ -684,7 +684,7 @@ Storm drains lie against both kerbs of every segment 1.5 m past each crosswalk b
 
 The streetcar's street (Lakefront only: the plan's `streetcar` names the junctions it goes round) is laid along the path the vehicle drives: `streetcarLine` (`world/streetcar.ts`) takes the inner lanes and the turns between them, both ways round, and rounds them off to a radius of 11.9 m or more.
 `city/streetcar.ts` draws it: a strip of concrete per track with its joints, wheel stains, cracks and broken edge in the shader, the rails as narrow strips over it and over the paint, both wet-patched; there are no manholes under it.
-`world/streetcarStreet.ts` hangs the contact wires at 5.6 m from spans between lamp posts and house fronts, with a pole of its own only where neither is near, and sets a shelter at every stop with room for one; the poles are as solid, and break as easily, as the street lamps, and the shelters stand as firm as the bus shelters.
+`world/streetcarStreet.ts` hangs the contact wires at 5.6 m from spans between lamp posts, signal masts and house fronts, with a pole of its own only where none is near, and sets a shelter at every stop with room for one; the poles are as solid, and break as easily, as the street lamps, and the shelters stand as firm as the bus shelters.
 The wires are ribbons turned to the eye, at least about a pixel wide but fainter by as much as they were widened, and fade out between 70 and 190 m.
 
 The parks and Civic Plaza have a ground of their own on the hardware tiers (`city/parkGround.ts`, mesh `ground-park`): the lawn's material with a map over it (`city/parkMap.ts`, four texels a metre, the four and the cemetery side by side in one, as large as their boxes ask for: about 920 by 1070 on the grid).

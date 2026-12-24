@@ -8,7 +8,8 @@ import { makeContact } from '../../src/core/collision';
 import { laneAlong, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { streetPlan } from '../../src/world/streetPlan';
-import { bedGeometry, railGeometry } from '../../src/render/city/streetcar';
+import { bedGeometry, railGeometry, steelInWet } from '../../src/render/city/streetcar';
+import { FS_LIGHTS } from '../../src/render/wetGround';
 import { streetcarLine, trackAt, WIRE_Y } from '../../src/world/streetcar';
 
 describe("the streetcar's street", () => {
@@ -109,6 +110,11 @@ describe("the streetcar's street", () => {
         if (up <= 0) throw new Error(`triangle ${i / 3} looks down`);
       }
     }
+  });
+
+  it('mirrors a wet night in its rails as steel, not as water', () => {
+    // Each of the wet ground's five terms it takes over is still written as streetcar.ts looks for it.
+    expect(steelInWet(FS_LIGHTS(true)).match(/railSteel/g)).toHaveLength(5);
   });
 
   it('hangs a contact wire 5.6 m over each track, held at least every 50 m', () => {
