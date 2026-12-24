@@ -39,30 +39,44 @@ export interface Trunk {
   side: number;
 }
 
-const ON_TRUNK = new Set<number>([SPINE, SPINE1, CHEST, NECK, ...CLAVICLES]);
+const ON_TRUNK = new Set<number>([SPINE, SPINE1, CHEST, NECK, ...CLAVICLES, ...ARMS]);
 
-/** Measures a body's trunk on its mesh at rest: what hangs on the chest, the clavicles and the neck, without arms, hair or head. */
+/**
+ * Measures a body's trunk on its mesh at rest, without hair and head: where the mesh's edges cross the planes its straps
+ * lie in. (Its points alone do not do: the coarsest mesh has none near a strap on some men.)
+ */
 export function trunkOf(geometry: THREE.BufferGeometry, rig: Rig): Trunk {
   const p = geometry.getAttribute('position');
   const bone = geometry.getAttribute('_bone') ?? geometry.getAttribute('aBone');
   const weight = geometry.getAttribute('_weight') ?? geometry.getAttribute('aWeight');
-  const shoulder = Math.abs(rig.restP[ARMS[0]]!.x);
+  const joint = rig.restP[ARMS[0]]!;
+  const shoulder = Math.abs(joint.x);
   const across = shoulder * 0.58;
-  const out: Trunk = { top: rig.restP[ARMS[0]]!.y, back: 0, front: 0, across, side: shoulder * 0.8 };
+  const out: Trunk = { top: joint.y, back: 0, front: 0, across, side: shoulder * 0.8 };
   const [low, high] = [rig.restP[CHEST]!.y - 0.12, rig.restP[NECK]!.y + 0.02];
-  for (let i = 0; i < p.count; i++) {
+  const on = Array.from({ length: p.count }, (_, i) => {
     let main = 0;
     for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, main)) main = k;
-    const b = Math.round(bone.getComponent(i, main));
-    if (!ON_TRUNK.has(b)) continue;
-    const [x, y, z] = [Math.abs(p.getX(i)), p.getY(i), p.getZ(i)];
-    if (y < low || y > high) continue;
-    if (Math.abs(x - across) < 0.035) {
+    return ON_TRUNK.has(Math.round(bone.getComponent(i, main)));
+  });
+  const { index } = geometry;
+  const n = index?.count ?? p.count;
+  const at = (i: number) => (index ? index.getX(i) : i);
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [at(i), at(i % 3 === 2 ? i - 2 : i + 1)];
+    if (!on[a] || !on[b]) continue;
+    const [xa, xb] = [p.getX(a), p.getX(b)];
+    for (const x of [across, -across]) {
+      if (xa < x === xb < x) continue;
+      const k = (x - xa) / (xb - xa);
+      const y = p.getY(a) + (p.getY(b) - p.getY(a)) * k;
+      if (y < low || y > high) continue;
+      const z = p.getZ(a) + (p.getZ(b) - p.getZ(a)) * k;
       out.back = Math.min(out.back, z);
       out.front = Math.max(out.front, z);
       out.top = Math.max(out.top, y);
     }
-    if (y < rig.restP[CHEST]!.y + 0.05) out.side = Math.max(out.side, x);
+    if (p.getY(a) > low && p.getY(a) < rig.restP[CHEST]!.y + 0.05) out.side = Math.max(out.side, Math.min(Math.abs(xa), shoulder));
   }
   return out;
 }

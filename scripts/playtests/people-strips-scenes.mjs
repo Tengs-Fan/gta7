@@ -388,11 +388,17 @@ export const SCENES = {
       k.log = [`${posts.length} places, ${posts.filter(clear).length} clear`, JSON.stringify(p, (key, v) => (key === 'by' ? undefined : v))];
     },
   },
-  // Ten who walk at one pace, from the side, and then stand and wait: each has a walk and a way to stand of his own.
-  ways: {
-    eye: [6.4, 1.5, 1.4], at: [0, 0.95, 1.4], fov: 52, frames: 8, cols: 2, size: [1500, 460], every: 16, warm: 60,
-    setup: (k) => { for (let i = 0; i < 10; i++) k.person(i % 2 ? -1.1 : 0, -4.6 + i * 0.95, { heading: 0, speed: 1.35 }); },
-    each: (f, k) => { if (f === 68) for (const c of k.made) c.moveSpeed = 0; if (f > 68) k.R.crowd.time += 0.12; },
+  // Backpacks and shoulder bags on ten bodies, from the front: the straps lie on the chest, not in it.
+  packs: {
+    eye: [0, 1.35, 4.6], at: [0, 1.2, 0], fov: 46, frames: 2, cols: 1, size: [2000, 800], every: 40, warm: 40,
+    setup: (k) => {
+      const av = k.R.crowd.avatars;
+      ['male_adult_02', 'male_adult_09', 'male_adult_11', 'male_adult_14', 'male_adult_16', 'wood_male_01', 'business_male_06', 'male_adult_18', 'male_adult_08', 'business_male_02'].forEach((body, i) => {
+        const c = k.person(-3.15 + i * 0.7, 0, { heading: (i - 4.5) * -0.13 });
+        av.cast.set(c, { person: av.people.get(body), seen: 999, dye: new Float32Array(8) });
+        k.R.crowd.loads.set(c, { worn: i % 4 === 3 ? 1 : 0, held: null, wornColour: 0x24262b, heldColour: 0 });
+      });
+    },
   },
   // Each of the four things carried, close, as he walks by (people/carry.ts); then four who run from something.
   carries: {
