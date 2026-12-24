@@ -30,8 +30,8 @@ export interface Wedges {
   racks: WedgeRack[];
   /** The trees, which are props as well (layWedges). */
   trees: Array<{ x: number; z: number; seed: number }>;
-  /** Benches and bins on the paving at the blocks' slanted corners, props as well; a bench looks along (sin rot, cos rot). */
-  seats: Array<{ kind: 'bench' | 'bin'; x: number; z: number; rot: number }>;
+  /** Benches and bins on the paving at the blocks' slanted corners, and the yards' with their lamps, props as well; a bench looks along (sin rot, cos rot). */
+  seats: Array<{ kind: 'bench' | 'bin' | 'lamp'; x: number; z: number; rot: number }>;
   /** The lawns' bushes, props as well, and the bays the big car parks get in their middle (yards.ts). */
   bushes: Array<{ x: number; z: number; seed: number }>;
   bays: Array<{ x: number; z: number; heading: number }>;
