@@ -10,7 +10,7 @@ test.describe('wave 1 boat wake', () => {
   test('a moving boat shows a wake on High and Medium only, and tier cycles do not grow memory', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
-    const id = await page.evaluate(async (pier) => {
+    const berth = await page.evaluate(async (pier) => {
       const g = (window as Api).__gta7;
       g.godMode(true);
       g.setClockRate(0);
@@ -22,16 +22,19 @@ test.describe('wave 1 boat wake', () => {
       g.sim.seat(g.sim.player, boat, 0);
       // A still scene from here on, so the memory counts compare like with like.
       g.sim.ambient = false;
-      return boat.id as number;
+      return { id: boat.id as number, x: boat.pos.x as number, z: boat.pos.z as number, heading: boat.heading as number };
     }, pierSpot());
     const results: Array<{ tier: string; software: boolean; moving: number; sprites: number; particles: number; still: number; geometries: number; textures: number; drawn: boolean; crashed: boolean }> = [];
     for (const tier of TIERS) {
       const r = await page.evaluate(
-        async ([tier, id]) => {
+        async ([tier, { id, x, z, heading }]) => {
           const g = (window as Api).__gta7;
           const R = g.game.renderer;
           R.setQuality(tier);
           const boat = g.sim.vehicles.find((v: { id: number }) => v.id === id)!;
+          // Each run starts from the berth: seven in a row are longer than the harbour.
+          Object.assign(boat.pos, { x, z });
+          boat.heading = heading;
           const views = (R as unknown as { vehicleViews: Map<number, { group: { visible: boolean } }> }).vehicleViews;
           const frames = async (speed: number, n: number): Promise<{ boats: number; sprites: number; particles: number }> => {
             let boats = 0;
@@ -68,7 +71,7 @@ test.describe('wave 1 boat wake', () => {
             crashed: g.state().crashed as boolean,
           };
         },
-        [tier, id] as const,
+        [tier, berth] as const,
       );
       results.push(r);
     }

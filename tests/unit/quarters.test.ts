@@ -57,6 +57,7 @@ describe('the narrow houses', () => {
     expect(W.zoneName(spot.x, spot.z)).toBe('Westside');
     const { x, z } = L.plan.quarters!.find((q) => q.lot)!.lot!;
     expect(Math.hypot(spot.x - x, spot.z - z)).toBeLessThan(15);
+    expect(L.props.filter((p) => p.kind === 'lamp' && Math.hypot(p.x - x, p.z - z) < 14)).toHaveLength(1);
     // From its bay out to the street.
     expect(W.roads.nearestLane(x, z).dist).toBeLessThan(25);
   });

@@ -13,6 +13,7 @@ import { beachOffsetAt, GANG_TURFS, rectsMinus, type Block, type GangId, type Ci
 import { traceField } from '../world/outline';
 import { SIGHTS } from '../world/sights';
 import type { StaticWorld } from '../world/staticWorld';
+import { bluffsOf } from '../world/bluffs';
 import { riseAt, riseBounds, type Rise } from '../world/terrain';
 
 export type Ctx = CanvasRenderingContext2D;
@@ -315,6 +316,18 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.strokeStyle = kind === 'quay' ? PAPER.shoreLine : PAPER.rock;
     ctx.lineWidth = kind === 'quay' ? hair(1.3, 2.5) : Math.max(5, 1.6 / k);
     ctx.stroke();
+  }
+  const bluffs = bluffsOf(layout);
+  if (bluffs) {
+    // The beach under Azura Point's bluffs, as wide as it lies.
+    ctx.beginPath();
+    for (let s = 0; s < bluffs.to - bluffs.from; s += 2) {
+      const p = bluffs.at(s);
+      const { foot, brink } = bluffs.face(p.x, p.z, bluffs.from + s);
+      if (brink > foot) ctx.rect(p.x + (p.ix * foot) / 2 - 1.8, p.z + (p.iz * foot) / 2 - 1.8, 3.6, 3.6);
+    }
+    ctx.fillStyle = PAPER.sand;
+    ctx.fill();
   }
   if (canal) {
     // Only where it cuts the land: past its mouths the line runs on into the open sea.

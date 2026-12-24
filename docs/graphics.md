@@ -326,7 +326,11 @@ The setts are a draw of their own; everything else goes into batches the buildin
 
 **The yards** (`world/courts.ts`, drawn by `render/city/courts.ts`): ball courts in chain link, rows of garages across from the residents' bays, drying lines and garden plots on lawns, bins with a loading place, chosen by a hash of the yard's place.
 A module goes only where the ground is free for all of it; the yards' trees and beds take what is left.
-They are drawn into the buildings' trim and ironwork and the parks' beds.
+They are drawn into the buildings' trim and ironwork and the parks' beds; the courts' floors, lines and hatching are part of the city's painted lines, in vertex colours, because thin paint without their depth offset sank into the paving a few metres away.
+The washing (`render/city/washing.ts`) is trim whose vertices carry a negative seed, the height they hang from: the trees' wind swings them the more the lower they are, and its shadow with it.
+Each yard has one lamp (`courtLamp`), hung as the distillery's are, from the fence, over the garages or on a post.
+
+**The brick's blotches** are the wall's own scan read 7 and 23 times too large. At mip 3 that scan still shows its bricks, which drew a plaid on dark walls; a plan with quarters reads mip 6 (`BuildingUniforms.blotch`), the older plans keep theirs.
 
 ### Buildings at night
 

@@ -11,7 +11,8 @@ import { quayAt } from '../../world/quays';
 import { rectContains, type CityLayout, type GroundPatch } from '../../world/layout';
 import { nearestOnLine, OutlineIndex } from '../../world/outline';
 import type { StaticWorld } from '../../world/staticWorld';
-import { riseAt } from '../../world/terrain';
+import { bluffsOf, type Bluffs } from '../../world/bluffs';
+import { BLUFF_STEP, onBluffs, riseAt, type Rise } from '../../world/terrain';
 import type { Kerb } from '../../world/streets';
 import { Curve, KerbLine, type P } from './shapes';
 
@@ -149,6 +150,23 @@ function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boole
   return Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);
 }
 
+/** How much higher (m) the ground stands a metre from (x, z), to its highest side. */
+export function dropAt(rises: readonly Rise[], x: number, z: number): number {
+  return Math.max(riseAt(rises, x + 1, z), riseAt(rises, x - 1, z), riseAt(rises, x, z + 1), riseAt(rises, x, z - 1)) - riseAt(rises, x, z);
+}
+
+/** How far (m) back from the ragged edge of the turf over a bluff (x, z) lies, below 0 on the bare face. */
+function turfIn(bluffs: Bluffs, rises: readonly Rise[], x: number, z: number): number {
+  const { off, foot, brink } = bluffs.placeOf(x, z);
+  // It ends where the ground breaks off: on ground as steep as the face the lawn is drawn as bare rock (surfaces.ts).
+  const drop = dropAt(rises, x, z);
+  if (drop > 0.6) return -drop;
+  // Over deep water it runs out to the edge itself.
+  const back = off - (brink - foot < 0.5 ? brink - 1 : brink - 0.2 + 0.35 * Math.sin(x * 1.9 + z) * Math.sin(z * 2.3 - x * 0.7));
+  const here = riseAt(rises, x, z);
+  return Math.min(riseAt(rises, x + 1, z), riseAt(rises, x - 1, z), riseAt(rises, x, z + 1), riseAt(rises, x, z - 1)) < here - 0.6 ? Math.min(back, 0.15) : back;
+}
+
 /** The same at any place of the city, for what grows there: clear of the paths too. */
 export function shoreLawn(layout: CityLayout, x: number, z: number): number {
   if (quayAt(layout.plan, x, z)?.use === 'sand') return -FAR;
@@ -156,12 +174,14 @@ export function shoreLawn(layout: CityLayout, x: number, z: number): number {
   const n = index.near(x, z);
   if (!layout.shape?.isLand(x, z) || !n || n.right < SIDEWALK_W || (beachX(layout.beach.top, z) ?? Infinity) - BOARDWALK_W - 12 < x) return -FAR;
   let lawn = lawnIn(layout, x, z, n.right - SIDEWALK_W, kerbs[n.curve]!.kind === 'ring');
+  if (lawn > 0 && onBluffs(layout.rises, x, z)) lawn = Math.min(lawn, turfIn(bluffsOf(layout)!, layout.rises, x, z));
   if (lawn > 0) for (const p of greenPaths(layout)) if (Math.hypot(p.pts[0]! - x, p.pts[1]! - z) < 50) lawn = Math.min(lawn, nearestOnLine(p.pts, x, z).d - p.width / 2);
   return lawn;
 }
 
 export interface ShorePiece {
-  kind: 'paved' | 'lawn' | 'boards';
+  /** `bluff`: the face of a bluff, its beach and the brink, which render/city/bluffs.ts draws; the lawn frays out over it. */
+  kind: 'paved' | 'lawn' | 'boards' | 'bluff';
   ring: ShorePoint[];
   /** Whether it lies on a rise. */
   steep: boolean;
@@ -335,6 +355,7 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
   };
 
   const out: ShorePiece[] = [];
+  const bluffs = bluffsOf(layout);
   for (let j = 0; j + 1 < zs.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
     const [x0, x1, z0, z1] = [xs[i]!, xs[i + 1]!, zs[j]!, zs[j + 1]!];
     const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
@@ -342,6 +363,20 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
     const onCoast = cut.get(j * cols + i);
     if (!onCoast && !land.contains(cx, cz)) continue;
     const near = index.near(cx, cz);
+    // On its own finer lattice; no kerb comes near it.
+    if (bluffs && onBluffs(rises, cx, cz)) {
+      for (let z = z0; z < z1; z += BLUFF_STEP) for (let x = x0; x < x1; x += BLUFF_STEP) {
+        const [u, v] = [Math.min(x1, x + BLUFF_STEP), Math.min(z1, z + BLUFF_STEP)];
+        const square: P[] = [{ x, z }, { x: u, z }, { x: u, z: v }, { x, z: v }];
+        for (const r of onCoast ? [...onCoast].flatMap((c) => convex(within(curves[c]!.pts, x, z, u, v))) : [square]) {
+          if (r.length < 3) continue;
+          const pts = r.map((p) => { const q = point(p, near, true); return { ...q, lawn: Math.min(q.lawn, turfIn(bluffs, rises, p.x, p.z)) }; });
+          out.push({ kind: 'bluff', ring: pts, steep: true });
+          if (pts.some((p) => p.lawn > -0.1)) out.push({ kind: 'lawn', ring: pts, steep: true });
+        }
+      }
+      continue;
+    }
     // Along a canal's green bank the pavement is the block's, and the lawn begins within the cells its edge runs through.
     const bank = near !== null && kerbs[near.curve]!.kind === 'bank';
     if ((bank ? near.right < 0 : blocks.contains(cx, cz)) || roads.isOnRoad(cx, cz) || roads.mouths.some((m) => rectContains(m, cx, cz)) || patches.some((g) => inPlanRect(g.frame, g.rect, cx, cz))) continue;
