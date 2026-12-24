@@ -4,9 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { QUALITY } from '../../src/render/quality';
 import { GameRenderer, seaCrossing } from '../../src/render/renderer';
 import { QUAY_FOAM_REACH, SHORE_GLSL, seaGrid, seaHeightAt, seaUniforms, seaWaveUniforms, setSeaFade, snapSea, surfPhases, updateSea } from '../../src/render/sea';
@@ -16,6 +14,7 @@ import { Projectile } from '../../src/sim/entities';
 import type { SimEvents } from '../../src/sim/events';
 import { SEABED_Y, WATER_Y } from '../../src/world/constants';
 import { input, makeSim, world } from './helpers';
+import { oneAtATime } from './one_renderer';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -89,26 +88,11 @@ vi.mock('three', async (importOriginal) => {
   return { ...actual, WebGLRenderer: FakeWebGLRenderer };
 });
 
-// Every renderer here builds the whole city, which stays until it is let go and collected: one at a time, or they pile up to gigabytes.
-let made: GameRenderer | null = null;
-setFlagsFromString('--expose-gc');
-const collect = runInNewContext('gc') as () => void;
-function letGo(): void {
-  made?.dispose();
-  made = null;
-  collect();
-}
-afterEach(letGo);
-
 const DT = 1 / 60;
 const HDR = { renderer: '', halfFloat: true };
 const SOFTWARE = { renderer: 'Google SwiftShader', halfFloat: true };
 const canvas = (): HTMLCanvasElement => document.createElement('canvas') as unknown as HTMLCanvasElement;
-/** A renderer; the one before it is gone. */
-const renderer = (quality: 'high' | 'medium' | 'low', gpu = HDR): GameRenderer => {
-  letGo();
-  return (made = new GameRenderer(canvas(), world(), { quality, fov: 68, gpu }));
-};
+const renderer = oneAtATime((quality: 'high' | 'medium' | 'low', gpu: typeof HDR = HDR) => new GameRenderer(canvas(), world(), { quality, fov: 68, gpu }));
 
 /** A point well out in the sea, east of the beach, and one in the middle of the city. */
 function seaPoint(): { x: number; z: number } {

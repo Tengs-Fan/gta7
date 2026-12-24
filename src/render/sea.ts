@@ -59,6 +59,8 @@ const STILL_RIPPLES = 0.2;
 const STILL_BODY = [0.011, 0.016, 0.0105] as const;
 /** Along the open shore, however still it lies there, the water takes no more of that than this: the rest is the sea's blue. */
 const STILL_OPEN = 0.45;
+/** The share of the sunlight in the water that a shadow on its surface leaves in it. */
+const SHADE_GLOW = 0.4;
 /** The quay's top stands this high over the water (m), and the fronts behind it this far back (m). */
 const BANK_TOP = CURB_H - WATER_Y + 0.9;
 const BANK_BACK = 15;
@@ -1181,7 +1183,11 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   diffuseColor.rgb = mix( seaBody, vec3( 0.82, 0.86, 0.86 ), seaFoamAmt );`,
       )
       .replace('#include <clearcoat_normal_fragment_begin>', '#if defined( USE_NORMALMAP ) && defined( SEA_NEAR )\n#undef texture2D\n#define texture2D texture\n#endif\n#include <clearcoat_normal_fragment_begin>')
-      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;\n#include <aomap_fragment>`)
+      .replace('#include <aomap_fragment>', `#if NUM_DIR_LIGHTS > 0
+  // Water is lit through its depth: in the shadow of a pier or a wall it keeps light from the sunlit water round it.
+  reflectedLight.directDiffuse = max( reflectedLight.directDiffuse, ${n(SHADE_GLOW)} * ( 1.0 - seaFoamAmt ) * directionalLights[ 0 ].color * saturate( dot( geometryNormal, directionalLights[ 0 ].direction ) ) * BRDF_Lambert( material.diffuseColor ) );
+#endif
+  reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;\n#include <aomap_fragment>`)
       .replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>

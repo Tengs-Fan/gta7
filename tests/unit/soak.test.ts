@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { makeContact, obbBounds, obbVsAabb } from '../../src/core/collision';
+import { makeContact, obbBounds } from '../../src/core/collision';
+import { obbVsBox } from '../../src/world/colliders';
 import { Rng } from '../../src/core/rng';
 import type { PlayerInput } from '../../src/sim/input';
 import type { Sim } from '../../src/sim/sim';
@@ -157,7 +158,7 @@ describe('soak', () => {
           obbBounds(obb, bounds);
           sim.world.grid.query(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ, (c) => {
             if (c.tag !== 'building' || c.y0 > v.pos.y + 1) return;
-            expect(obbVsAabb(obb, c, contact) && contact.depth > 0.5, `vehicle ${v.id} (${v.kind}) inside building at frame ${f}`).toBe(false);
+            expect(obbVsBox(obb, c, contact) && contact.depth > 0.5, `vehicle ${v.id} (${v.kind}) inside building at frame ${f}`).toBe(false);
           });
         }
         // Entity bookkeeping is consistent.
