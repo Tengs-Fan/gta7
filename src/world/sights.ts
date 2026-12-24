@@ -60,7 +60,7 @@ export const SIGHTS: Readonly<Record<SightId, { name: string; wide: number; deep
     trees: [-48, -38, -28, -18, 18, 28, 38, 48].flatMap((x): Spot[] => [[x, 40], [x + (x < 0 ? 5 : -5), 46.5]]).filter(([x]) => Math.abs(x) >= 18),
     lamps: [[-43, 44.5], [-23, 44.5], [23, 44.5], [43, 44.5], [-68, 44], [-100, 40]],
     beds: [{ x0: -47, x1: -18, z: 41.6, deep: 1.7 }, { x0: 18, x1: 47, z: 41.6, deep: 1.7 }] },
-  flatiron: { name: 'Heron Corner', wide: 32, deep: 60, alone: false, corner: true, open: 0, spots: [], trees: [[-13, -26], [13, -26]], lamps: [[0, -25]], beds: [{ x0: -9, x1: -1.5, z: -14, deep: 2.2 }, { x0: 1.5, x1: 9, z: -14, deep: 2.2 }] },
+  flatiron: { name: 'Heron Corner', wide: 32, deep: 60, alone: false, corner: true, open: 0, spots: [], trees: [], lamps: [[-12, -25], [12, -25]], beds: [{ x0: -9, x1: -1.5, z: -14, deep: 2.2 }, { x0: 1.5, x1: 9, z: -14, deep: 2.2 }] },
   market: { name: 'Market Hall', wide: 34, deep: 68, alone: true, open: 9, spots: [], trees: [[-24, -28], [-24, -17], [-24, -6], [-24, 5], [-24, 16], [-24, 27]], lamps: [[-20.5, -11.5], [-20.5, 10.5]], beds: [] },
   castle: { name: 'Wrenfield Castle', wide: 45, deep: 31, alone: true, open: 15, spots: [], trees: [], lamps: [], beds: [] },
 };

@@ -16,7 +16,7 @@ describe("the landmarks' shader", () => {
 
   it('finds every place of three\'s program it patches', () => {
     const { fragmentShader: f, vertexShader: v } = stagesOf(material('castle'));
-    for (const s of ['uniform sampler2D uBrick;', 'int layer = int', 'sightRough;', 'sightMetal;', 'relief( normal', 'totalEmissiveRadiance += sightGlow;', 'material.specularColor = sightF0;', 'vTint.a, 0.7']) expect(f, s).toContain(s);
+    for (const s of ['uniform sampler2D uBrick;', 'int layer = int', 'sightRough;', 'sightMetal;', 'relief( normal', 'totalEmissiveRadiance += sightGlow;', 'material.specularColor = sightF0;', 'vTint.a, 0.7', 'fogFactor *= 1.0 - 0.62']) expect(f, s).toContain(s);
     for (const s of ['varying vec3 vOwn;', 'vSurf = uv / 64.0;', 'const float FROM']) expect(v, s).toContain(s);
     expect(stagesOf(material('tower')).fragmentShader).not.toContain('#define SIGHT_MASONRY');
   });

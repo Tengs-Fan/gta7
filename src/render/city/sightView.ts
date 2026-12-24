@@ -114,6 +114,28 @@ vec3 relief( vec3 n, vec3 way, vec2 uv, float strength ) {
 }
 #endif
 ${NIGHT_HASH}
+/**
+ * The room behind a lit pane, by where the eye's ray goes in it: on its back wall, its ceiling with rows of lamps, or its
+ * floor. on: the point on the glass in bays and storeys; way: how far the ray goes along the glass for a metre into the
+ * room; room: the room's own number.
+ */
+vec3 inside( vec2 on, vec2 way, float room ) {
+  const float DEEP = 7.0;
+  float up = fract( on.y );
+  float top = ( 1.0 - up ) / max( way.y, 1e-4 );
+  float low = up / max( - way.y, 1e-4 );
+  float d = min( DEEP, min( top, low ) );
+  float x = on.x + way.x * d;
+  float far = d / DEEP;
+  if ( d == top ) return vec3( 0.55 + 2.2 * step( 0.72, fract( d / 1.6 + 0.3 ) ) * step( 0.3, fract( x ) ) );
+  if ( d == low ) return vec3( 0.24, 0.2, 0.16 ) * ( 1.0 - 0.4 * far );
+  // The back wall: panels of several tones, and things that stand before it to the height of a man or more.
+  float y = up + way.y * d;
+  float panel = nightHash( vec2( floor( x / 2.0 ), room ) );
+  float thing = nightHash( vec2( floor( x * 1.3 ), room + 9.0 ) );
+  vec3 wall = mix( vec3( 0.72, 0.66, 0.56 ), vec3( 0.5, 0.36, 0.24 ), step( 0.62, panel ) ) * ( 0.65 + 0.45 * y );
+  return mix( wall, wall * 0.3, step( y, 0.2 + 0.45 * thing ) * step( 0.35, thing ) );
+}
 /** How much of a pixel round x lies in the first w of each whole step. */
 float bars( float x, float w ) {
   float f = max( fwidth( x ), 1e-4 );
@@ -197,6 +219,24 @@ if ( layer <= 1 ) {
     lit = 0.05 + 2.2 * ( 1.0 - smoothstep( 1.3, 1.7, abs( vOwn.y - cabin ) ) );
   }
   sightGlow = warm * lit * uNight * 0.95;
+  // Up close one looks into the room.
+  float close = 1.0 - smoothstep( 30.0, 75.0, away );
+  if ( close > 0.0 && vKind.z < 0.5 && ( uTower < 0.5 || vOwn.y < 11.0 || vOwn.y > 190.0 ) ) {
+    vec3 n = normalize( vNormal );
+    vec3 q0 = dFdx( - vViewPosition );
+    vec3 q1 = dFdy( - vViewPosition );
+    vec2 s0 = dFdx( vSurf );
+    vec2 s1 = dFdy( vSurf );
+    vec3 a = cross( q1, n );
+    vec3 b = cross( n, q0 );
+    float det = dot( q0, a );
+    vec3 ray = normalize( - vViewPosition );
+    float into = max( 0.08, - dot( ray, n ) );
+    if ( abs( det ) > 1e-12 ) {
+      vec2 way = vec2( dot( ray, a * s0.x + b * s1.x ), dot( ray, a * s0.y + b * s1.y ) ) / ( det * into );
+      sightGlow *= mix( vec3( 1.0 ), inside( vSurf, way, room.x + room.y * 7.0 ) / max( 0.35, 0.35 + 0.8 * smoothstep( 0.1, 0.85, up ) ), close );
+    }
+  }
   if ( vKind.z > 0.5 ) {
     // The far model's windows: the edge of every floor and the posts between them, as the near one has them.
     float edge = max( bars( vSurf.y + 0.134, 0.134 ), bars( vSurf.x, 0.09 ) * 0.8 );
@@ -219,7 +259,7 @@ if ( layer <= 1 ) {
   // Lamps under water along its edges, broken by the ripples.
   sightGlow = vec3( 0.006, 0.04, 0.046 ) * uNight * ( 0.7 + 0.5 * sin( vOwn.x * 1.9 + sin( vOwn.z * 1.3 + uTime ) ) * sin( vOwn.z * 1.6 + sin( vOwn.x * 1.1 - uTime * 0.8 ) ) );
 } else if ( layer == 6 ) {
-  tone = vec3( 0.5 );
+  tone = vec3( mix( 0.8, 0.5, uTower ) );
   sightRough = 0.3;
   sightGlow = mix( uWash * 3.0, towerLight( vOwn.y ) * 2.6, uTower ) * uNight;
 } else if ( layer == 7 ) {
@@ -272,10 +312,13 @@ if ( away < 70.0 && ( layer == 8 || layer == 12 ) ) normal = relief( normal, tex
 else if ( away < 130.0 && layer == 10 ) normal = relief( normal, texture2D( uStoneRelief, vSurf / 2.2 ).xyz, vSurf, 1.3 * ( 1.0 - away / 130.0 ) );
 #endif`;
 
+/** Where the buildings' fog is mixed in (facadeShader.ts). */
+const FOG_MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
+
 /** Those of brick and stone; the others are of concrete, and their program does without the scans of these. */
 const MASONRY: ReadonlySet<SightId> = new Set<SightId>(['flatiron', 'market', 'castle']);
 /** How high (m) a landmark's lamps stand and how far up and down from them their light reaches (the tower's is in its model). */
-const LAMPS: Readonly<Record<SightId, readonly [number, number, number]>> = { tower: [0, 1e6, 1e6], hall: [7.6, 18, 9], dome: [18.4, 10, 5], flatiron: [4.9, 3, 3], market: [4, 5, 5], castle: [1, 8, 10] };
+const LAMPS: Readonly<Record<SightId, readonly [number, number, number]>> = { tower: [0, 1e6, 1e6], hall: [7.6, 11, 9], dome: [18.4, 10, 5], flatiron: [4.9, 3, 3], market: [4, 5, 5], castle: [1, 8, 10] };
 /** The share of its windows lit by night; -1: as the city's. */
 const OPEN: Readonly<Record<SightId, number>> = { tower: 0.86, hall: -1, dome: 0.93, flatiron: -1, market: 0.96, castle: 0.5 };
 /** How many windows side by side have one room behind them. */
@@ -308,9 +351,11 @@ export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUnifo
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += sightGlow;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = sightF0;\nmaterial.specularColorBlended = mix( sightF0, diffuseColor.rgb, metalnessFactor );')
-      // What of the sky each corner sees, as baked.
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= vTint.a;\nreflectedLight.indirectSpecular *= mix( 1.0, vTint.a, 0.7 );');
+      // What of the sky each corner sees, as baked; never none, for the corners of a great wall lie hidden under its eaves and in the ground.
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nfloat sky = mix( 0.42, 1.0, vTint.a );\nreflectedLight.indirectDiffuse *= sky;\nreflectedLight.indirectSpecular *= mix( 1.0, vTint.a, 0.7 );');
     patchBuildingFog(shader, bu);
+    // The haze thins with the height also when it is thick: else a tower of 330 m has the horizon's colour up to its tip, before a sky that is dark there.
+    shader.fragmentShader = shader.fragmentShader.replace(FOG_MIX, `fogFactor *= 1.0 - 0.62 * ( 1.0 - smoothstep( 350.0, 760.0, fogFar ) ) * smoothstep( 25.0, 220.0, vBFogY );\n  ${FOG_MIX}`);
   };
   mat.customProgramCacheKey = () => (masonry ? 'landmark-masonry' : 'landmark');
   return mat;
