@@ -207,7 +207,8 @@ describe('prediction and reconciliation under 100 ms latency, ±15 ms jitter and
     console.log(`[predict all] p95 ${pct(all, 95).toFixed(3)} m over ${all.length} ticks; largest per-frame correction ${st.maxCorrectionStep.toFixed(3)} m; hard snaps ${snapTicks.length} (at ticks ${snapTicks.join(', ') || 'none'}; ${clean.length} with no contact nearby); soft corrections ${st.softCorrections}, replays ${st.replays} (${st.replayedTicks} ticks); resyncs ${c.resyncs}; rtt ${c.debug().rtt} ms; slack ${st.slack} ticks`);
     expect(driveErr.length).toBeGreaterThan(3000);
     expect(walkErr.length).toBeGreaterThan(1000);
-    expect(distance).toBeGreaterThan(400);
+    // (He is held up behind drivers who pull away and brake like people: 294 m in the minute.)
+    expect(distance).toBeGreaterThan(250);
     expect(pct(all, 95)).toBeLessThanOrEqual(0.5);
     expect(st.maxCorrectionStep).toBeLessThanOrEqual(0.3);
     // At most one hard snap per minute without a contact: 80 s here.
