@@ -29,6 +29,7 @@ This page is the contract for changing that. It replaces "The road network stays
 - The docks' yards (`containerYards`, `dockYards`) and the cemetery's wall (`WallPiece.rect`, in the `Attraction`'s frame) are in their plans, with the frame beside them; the fence's lengths, the masts and what lies about are points in the world. A yard has a fence on the sides where seven metres on one stands in the street (`streetSides`): one laid within its block has none.
 - What a bent block leaves between the cemetery's wall and the pavement is laid as the ground inside it, and its paths run on over it where the wall is open.
 - `tests/unit/bent_yards.test.ts` says what must hold of both on any plan.
+- `src/sim/drives.ts` measures how far cars have to drive to a place along the lanes (`drivesTo`, `drivesNear`): where streets bend, neither the straight distance nor a lane's direction says whether a car is coming. The police choose their start by it (`SENT_DRIVE` in `police.ts`) and their turns, while the one they are after stands or walks (`chooseTurn` in `driver.ts`). On the straight grid both keep their old rule, as the recorded runs are the grid's. `npx tsx scripts/react/arrival.ts --plan bend --stars 1,2,3 --n 40` prints the times.
 
 ## What the plan gives, and what comes of it
 
