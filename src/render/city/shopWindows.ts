@@ -168,16 +168,16 @@ vec4 windowGlass(sampler2D tex, vec2 p, float area, out vec4 neon) {
   float n = floor((vWin.y - vWin.x) / vWin.z + 0.5);
   float h = nightHash(vec2(bay + 1.0, vWin.w));
   float g = nightHash(vec2(bay + 9.0, vWin.w + 40.0));
-  float lod = 0.5 * log2(area) + 7.7;
+  float lod = 0.5 * log2(area) + 8.1;
   if (bay == floor(nightHash(vec2(vWin.w, 5.0)) * n)) {
-    float w = min(0.78, vWin.z * 0.86);
-    vec2 q = vec2(u / w + 0.5, (p.y - 1.5) / (1.5 * w) + 0.5);
+    float w = min(0.6, vWin.z * 0.7);
+    vec2 q = vec2(u / w + 0.5, (p.y - 1.6) / (1.5 * w) + 0.5);
     if (all(lessThan(abs(q - 0.5), vec2(0.5)))) neon = thingAt(tex, vPaper.w, q, lod);
   } else if (h < 0.75) {
     // No paper twice in one window.
     float k = mod(bay + vWin.w, max(n, 3.0));
-    float w = min(0.6, vWin.z * 0.78);
-    float foot = h < 0.4 ? 0.8 : 1.28;
+    float w = min(0.43, vWin.z * 0.6);
+    float foot = h < 0.4 ? 0.98 : 1.38;
     vec2 q = vec2((u - (fract(h * 53.0) - 0.5) * (vWin.z * 0.86 - w)) / w + 0.5, (p.y - foot) / (1.5 * w));
     if (k < 2.5 && all(lessThan(abs(q - 0.5), vec2(0.5)))) {
       vec4 c = thingAt(tex, vPaper[int(k)], q, lod);

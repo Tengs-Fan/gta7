@@ -65,7 +65,8 @@ float railBand( float x, float a, float b, float f ) {
 const SLAB = 6.1;
 const BED_GLSL = /* glsl */ `
 vec2 railF = fwidth( vRail );
-float railFray = railNoise( vec2( vRail.y * 2.3, 3.0 ) ) * 0.07 + railNoise( vec2( vRail.y * 9.0, 7.0 ) ) * 0.04;
+// Sawn straight, a corner or a mouthful gone here and there.
+float railFray = 0.095 - 0.045 * smoothstep( 0.72, 0.9, railNoise( vec2( vRail.y * 0.9, 3.0 ) ) ) * railNoise( vec2( vRail.y * 6.0, 7.0 ) ) - 0.006 * railNoise( vec2( vRail.y * 11.0, 1.0 ) );
 if ( vRail.x > ${(BED.right - 0.11).toFixed(2)} + railFray ) discard;
 float railSlab = floor( vRail.y / ${SLAB.toFixed(1)} );
 float railCell = mod( vRail.y, ${SLAB.toFixed(1)} );

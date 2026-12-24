@@ -1229,6 +1229,8 @@ float kRough = 0.04;
       } else rm = roomAt(uRooms, vec3(vIn, 0.0), Vt, box, cell, ${ROOM_GRID}, flip, gx / box.xy, gy / box.xy, deep);
     }
   }
+  // A lobby's walls lie in the dark behind its lamps, by day above all: else the whole of its glass is one pale sheet.
+  if (hall) rm = mix(rm, rm * rm * 1.55, mix(1.0, 0.55, uNight));
   float open = vPane.w < 0.0 ? frontLit(1.0, 0.0, uHour, uOccupancy) : frontLit(0.0, vPane.w, uHour, 0.0);
   float shut = vPane.z > 0.5 && open < 0.5 && (uHour >= 20.0 || uHour < 8.0) ? 1.0 : 0.0;
   // Daylight reaches a little way in; the shop's own lamps show the rest.
@@ -1242,7 +1244,8 @@ float kRough = 0.04;
   kLight = kLight * (1.0 - 0.6 * neon.a) + neon.rgb * neon.a * mix(0.06, mix(1.1, 1.9, uNight), open);
   // Fingerprints and street dust, thicker at the foot.
   float dust = 0.05 + 0.1 * exp(-max(vIn.y - 0.5, 0.0) * 3.0);
-  diffuseColor.rgb += vec3(0.2, 0.19, 0.17) * dust;
+  // (Porters clean theirs.)
+  diffuseColor.rgb += vec3(0.2, 0.19, 0.17) * dust * (hall ? 0.25 : 1.0);
   gGlass = 1.0;
   if (shut > 0.5) {
     float rib = fract(vIn.y / 0.085);
