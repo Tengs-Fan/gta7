@@ -72,7 +72,12 @@ test('number keys, the wheel and the pad cycle draw the new weapons; a bat floor
   await page.waitForTimeout(600);
   const aimed = await combat(page);
   expect(aimed.arcShown).toBe(true);
-  const car = await page.evaluate((e) => (window as Api).__gta7.sim.spawnVehicle('sedan', e.x + 1.2, e.z, 0.4).id, aimed.arcEnd);
+  // Broadside behind the landing point, seen from him, so that the grenade does not roll on past it.
+  const car = await page.evaluate((e) => {
+    const g = (window as Api).__gta7;
+    const yaw = g.game.renderer.cameraCtl.yaw;
+    return g.sim.spawnVehicle('sedan', e.x + Math.sin(yaw) * 1.2, e.z + Math.cos(yaw) * 1.2, yaw + Math.PI / 2).id;
+  }, aimed.arcEnd);
   await page.waitForTimeout(200);
   await page.evaluate(() => {
     const w = window as Api;
