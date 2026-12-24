@@ -31,7 +31,7 @@ test.describe('the attractions', () => {
     await page.waitForTimeout(500);
     await page.evaluate(() => ((window as unknown as { __corn: number }).__corn = 0));
     await page.keyboard.down('w');
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __corn: number }).__corn), { timeout: 8000 }).toBeGreaterThanOrEqual(3);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __corn: number }).__corn), { timeout: 8000 }).toBeGreaterThanOrEqual(5);
     await page.keyboard.up('w');
     const s = await state(page);
     expect(s.player.vehicle).toBe('muscle');
