@@ -747,11 +747,11 @@ export class ShopKit {
   home(f: FrontFrame, place: Place<'flat'>): void {
     const w = this.front(f, true);
     const own: PlaceFront = { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), doors: [] };
-    const { door, window, front, bays } = { ...place.plan, bays: place.plan.front.bays };
+    const { door, pane, front, bays } = { ...place.plan, bays: place.plan.front.bays };
     const s = place.spec.run![0] + SIDE_WALL;
     const white = lin(0xb9b5aa);
     const paint = lin(HOUSE_DOORS[Math.floor((hashInts(f.seed, 1, 0xd00f) / 4294967296) * HOUSE_DOORS.length)]!);
-    const [w0, w1] = [s + window![0], s + window![1]];
+    const [w0, w1] = [s + pane![0], s + pane![1]];
     const { bulk, top } = front;
     for (const g of [own.far, own.near]) this.pane(w, w0, w1, -0.07, bulk, top, HOME_KIND, packHours(ALWAYS_OPEN), 0, false, g);
     // Casing on the wall, reveals and a sill, then the sashes and the bars between the panes.

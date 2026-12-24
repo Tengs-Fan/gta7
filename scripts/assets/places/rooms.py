@@ -162,7 +162,7 @@ def model(name, x, y, z, face=0, size=None, tris=1500, cell=None, tint=0xffffff,
 # --- the shell -----------------------------------------------------------------------------------------------------------------
 PANELS = []
 def shell(floor=LINO, ftint=0xffffff, wall=PLASTER, wtint=0xd9d2be, dado=None, ceil=CEIL, ctint=0xffffff, skirt=0x3a3833, header=0xc9c2b0, frame=0x2a2b2c, fgloss=.42):
-    dx, dh = P['door']['x'], P['door']['half']; y0 = .1; top = F['top']; bulk = F['bulk']; a0, a1 = P.get('window') or ((0, dx - dh - .16) if dx > W / 2 else (dx + dh + .16, W))  # the window's run, left or right of the door
+    dx, dh = P['door']['x'], P['door']['half']; y0 = .1; top = F['top']; bulk = F['bulk']; a0, a1 = P.get('pane') or ((0, dx - dh - .16) if dx > W / 2 else (dx + dh + .16, W))  # the window's run, left or right of the door
     quad(WORLD, [(0, 0, 0), (W, 0, 0), (W, -D, 0), (0, -D, 0)], (0, 0, 1), floor, ftint, fgloss); quad(WORLD, [(0, -D, H), (W, -D, H), (W, 0, H), (0, 0, H)], (0, 0, -1), ceil, ctint)
     for fr, L in ((Frame(0, 0, 1, 0), D), (Frame(W, D, -1, 0), D), (Frame(0, D, 0, -1), W)):
         z0 = 0
