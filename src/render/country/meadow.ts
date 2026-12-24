@@ -209,8 +209,9 @@ export class Meadow {
   /** Each frame: the tiles round the camera at (x, z), at most a few new ones a frame, looked at again once it has moved a metre. */
   update(x: number, z: number): void {
     if (!this.enabled || Math.hypot(x - this.at.x, z - this.at.y) < 1) return;
-    const b = this.view.world.layout.country.bounds;
-    if (x < b.minX - REACH || x > b.maxX + REACH || z < b.minZ - REACH || z > b.maxZ + REACH) {
+    const { bounds, isles } = this.view.world.layout.country;
+    const near = (b: Rect) => x >= b.minX - REACH && x <= b.maxX + REACH && z >= b.minZ - REACH && z <= b.maxZ + REACH;
+    if (!near(bounds) && !(isles && near(isles))) {
       for (const s of this.pool) s.mesh.visible = false;
       this.at.set(x, z);
       return;

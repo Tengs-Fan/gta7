@@ -477,3 +477,68 @@ export function shoreCurve(c: readonly Shore[], step = 8): { pts: number[]; edge
   }
   return { pts, edge };
 }
+
+/** A smooth closed curve through the corners of a loop, a point every `step` m or so. */
+export function closedCurve(loop: ReadonlyArray<readonly [number, number]>, step: number): Float64Array {
+  const at = (k: number): Shore => [...loop[(k + loop.length) % loop.length]!, 'rock'];
+  // Each stretch by itself, with the corner before it and the one after for its tangents.
+  return Float64Array.from(loop.flatMap((_, k) => {
+    const { pts } = shoreCurve([at(k - 1), at(k), at(k + 1), at(k + 2)], step);
+    const count = (a: Shore, b: Shore) => 2 * Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    const from = count(at(k - 1), at(k));
+    return pts.slice(from, from + count(at(k), at(k + 1)));
+  }));
+}
+
+/** Segments of lines by the 16 m cells they pass: the nearest within a reach, and the first one a step crosses. */
+export class LineIndex {
+  private readonly cells = new Map<number, number[]>();
+
+  constructor(
+    lines: readonly Float64Array[],
+    private readonly reach: number,
+  ) {
+    for (const p of lines) {
+      for (let k = 2; k < p.length; k += 2) {
+        const seg = [p[k - 2]!, p[k - 1]!, p[k]!, p[k + 1]!];
+        const [x0, x1] = [Math.min(seg[0]!, seg[2]!) - reach, Math.max(seg[0]!, seg[2]!) + reach];
+        const [z0, z1] = [Math.min(seg[1]!, seg[3]!) - reach, Math.max(seg[1]!, seg[3]!) + reach];
+        for (let z = Math.floor(z0 / 16); z <= Math.floor(z1 / 16); z++) {
+          for (let x = Math.floor(x0 / 16); x <= Math.floor(x1 / 16); x++) {
+            const key = z * 4096 + x;
+            const list = this.cells.get(key);
+            if (list) list.push(...seg);
+            else this.cells.set(key, seg.slice());
+          }
+        }
+      }
+    }
+  }
+
+  /** Metres to the nearest line, or the reach where none is nearer. */
+  dist(x: number, z: number): number {
+    const e = this.cells.get(Math.floor(z / 16) * 4096 + Math.floor(x / 16));
+    let best = this.reach * this.reach;
+    if (!e) return this.reach;
+    for (let k = 0; k < e.length; k += 4) {
+      const [ax, az] = [e[k]!, e[k + 1]!];
+      const [ux, uz] = [e[k + 2]! - ax, e[k + 3]! - az];
+      const l2 = ux * ux + uz * uz;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / l2)) : 0;
+      best = Math.min(best, (x - ax - ux * t) ** 2 + (z - az - uz * t) ** 2);
+    }
+    return Math.sqrt(best);
+  }
+
+  /** How much of the step from a to b is done where it first crosses a line, or null. */
+  hit(ax: number, az: number, bx: number, bz: number): number | null {
+    const e = this.cells.get(Math.floor(az / 16) * 4096 + Math.floor(ax / 16)) ?? [];
+    let best: number | null = null;
+    for (let k = 0; k < e.length; k += 4) {
+      const c = crossing([ax, az, bx, bz], e.slice(k, k + 4));
+      const f = c && c.sa / Math.hypot(bx - ax, bz - az);
+      if (f !== null && (best === null || f < best)) best = f;
+    }
+    return best;
+  }
+}

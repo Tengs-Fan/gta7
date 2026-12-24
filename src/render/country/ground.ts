@@ -105,65 +105,66 @@ export function buildCountryGround(view: CountryView): void {
   const sandMat = withTerrainFog(surfaces.patch(surfaces.material('sand'), 'sand'), fog);
   view.land.push(grassMat);
   const lake = country.lake;
-  const b = country.bounds;
-  // The beaches and the seabed round the land, short of the causeway's verges.
-  const sea = rectsMinus([b], [...country.land, CAUSEWAY]);
-  const c = COUNTRY_CELL;
-  for (let x0 = Math.floor(b.minX / c) * c; x0 < b.maxX; x0 += c) {
-    for (let z0 = Math.floor(b.minZ / c) * c; z0 < b.maxZ; z0 += c) {
-      const cell = mkRect(x0, z0, x0 + c, z0 + c);
-      const sloped = country.rises.some((rise) => rectsOverlap(riseBounds(rise), cell));
-      const near = { grass: new GeoBuilder(false), sand: new GeoBuilder(false), shore: new GeoBuilder(false) };
-      const far = { grass: new GeoBuilder(false), sand: new GeoBuilder(false), shore: new GeoBuilder(false) };
-      // Where a rise reaches a piece of land it is meshed on the lattice, and the rest of it flat (a rise is 0 at its bounds).
-      for (const r of country.land) {
-        const q = clip(r, cell);
-        if (!q) continue;
-        const risen = country.rises.map((rise) => clip(riseBounds(rise), q)).filter((h) => h !== null);
-        for (const h of risen) {
-          near.grass.heightGrid(h.minX, h.minZ, h.maxX, h.maxZ, SLOPE_STEP, ground, grassUv);
-          far.grass.heightGrid(h.minX, h.minZ, h.maxX, h.maxZ, FAR_STEP, ground, grassUv);
-          skirts(far.grass, h, cell, FAR_STEP, ground, grassUv);
+  for (const b of country.isles ? [country.bounds, country.isles] : [country.bounds]) {
+    // The beaches and the seabed round the land, short of the causeway's verges.
+    const sea = rectsMinus([b], [...country.land, CAUSEWAY]);
+    const c = COUNTRY_CELL;
+    for (let x0 = Math.floor(b.minX / c) * c; x0 < b.maxX; x0 += c) {
+      for (let z0 = Math.floor(b.minZ / c) * c; z0 < b.maxZ; z0 += c) {
+        const cell = mkRect(x0, z0, x0 + c, z0 + c);
+        const sloped = country.rises.some((rise) => rectsOverlap(riseBounds(rise), cell));
+        const near = { grass: new GeoBuilder(false), sand: new GeoBuilder(false), shore: new GeoBuilder(false) };
+        const far = { grass: new GeoBuilder(false), sand: new GeoBuilder(false), shore: new GeoBuilder(false) };
+        // Where a rise reaches a piece of land it is meshed on the lattice, and the rest of it flat (a rise is 0 at its bounds).
+        for (const r of country.land) {
+          const q = clip(r, cell);
+          if (!q) continue;
+          const risen = country.rises.map((rise) => clip(riseBounds(rise), q)).filter((h) => h !== null);
+          for (const h of risen) {
+            near.grass.heightGrid(h.minX, h.minZ, h.maxX, h.maxZ, SLOPE_STEP, ground, grassUv);
+            far.grass.heightGrid(h.minX, h.minZ, h.maxX, h.maxZ, FAR_STEP, ground, grassUv);
+            skirts(far.grass, h, cell, FAR_STEP, ground, grassUv);
+          }
+          for (const f of rectsMinus([q], risen)) {
+            near.grass.flat(f.minX, f.minZ, f.maxX, f.maxZ, 0, grassUv);
+            far.grass.flat(f.minX, f.minZ, f.maxX, f.maxZ, 0, grassUv);
+          }
         }
-        for (const f of rectsMinus([q], risen)) {
-          near.grass.flat(f.minX, f.minZ, f.maxX, f.maxZ, 0, grassUv);
-          far.grass.flat(f.minX, f.minZ, f.maxX, f.maxZ, 0, grassUv);
+        for (const r of sea) {
+          const q = clip(r, cell);
+          if (!q) continue;
+          // The lake's holes and their beaches are the land's (its shading knows the shore), the sea's the sand's.
+          const k = rectsOverlap(q, lake) ? 'shore' : 'sand';
+          const uv = k === 'shore' ? grassUv : sandUv;
+          const risen = country.rises.map((rise) => clip(riseBounds(rise), q)).filter((h) => h !== null);
+          const lay = (to: typeof near, p: Rect, step: number) => {
+            if (!country.shore || k === 'shore') return to[k].heightGrid(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, uv);
+            // A drawn coast: grass up to where its sand begins.
+            to.grass.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, sandy, grassUv.scale);
+            to.sand.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, grassy, sandUv.scale);
+          };
+          for (const h of risen) lay(near, h, SLOPE_STEP);
+          for (const f of rectsMinus([q], risen)) lay(near, f, NEAR_STEP);
+          const farStep = country.shore && k === 'sand' ? FAR_SHORE_STEP : FAR_STEP;
+          lay(far, q, farStep);
+          skirts(far[k], q, cell, farStep, ground, uv);
         }
-      }
-      for (const r of sea) {
-        const q = clip(r, cell);
-        if (!q) continue;
-        // The lake's holes and their beaches are the land's (its shading knows the shore), the sea's the sand's.
-        const k = rectsOverlap(q, lake) ? 'shore' : 'sand';
-        const uv = k === 'shore' ? grassUv : sandUv;
-        const risen = country.rises.map((rise) => clip(riseBounds(rise), q)).filter((h) => h !== null);
-        const lay = (to: typeof near, p: Rect, step: number) => {
-          if (!country.shore || k === 'shore') return to[k].heightGrid(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, uv);
-          // A drawn coast: grass up to where its sand begins.
-          to.grass.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, sandy, grassUv.scale);
-          to.sand.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, grassy, sandUv.scale);
+        // The causeway's verges either side of its carriageway, which the roads draw over, in the cells they cross.
+        const verge = clip(CAUSEWAY, cell);
+        if (verge) for (const g of [near.grass, far.grass]) g.flat(verge.minX, verge.minZ, verge.maxX, verge.maxZ, 0, grassUv);
+        const mesh = (g: GeoBuilder, mat: THREE.Material, name: string) => {
+          if (g.vertexCount === 0) return null;
+          const m = new THREE.Mesh(setGroundAttribute(g.build(), [], NO_EDGE), mat);
+          m.name = name;
+          return m;
         };
-        for (const h of risen) lay(near, h, SLOPE_STEP);
-        for (const f of rectsMinus([q], risen)) lay(near, f, NEAR_STEP);
-        const farStep = country.shore && k === 'sand' ? FAR_SHORE_STEP : FAR_STEP;
-        lay(far, q, farStep);
-        skirts(far[k], q, cell, farStep, ground, uv);
+        view.addCell(
+          cell,
+          [mesh(near.grass, grassMat, 'country-grass'), mesh(near.sand, sandMat, 'country-sand'), mesh(near.shore, grassMat, 'country-shore')].filter((m) => m !== null),
+          [mesh(far.grass, grassMat, 'country-grass-far'), mesh(far.sand, sandMat, 'country-sand-far'), mesh(far.shore, grassMat, 'country-shore-far')].filter((m) => m !== null),
+          sloped,
+        );
       }
-      // The causeway's verges either side of its carriageway, which the roads draw over, in the cells they cross.
-      const verge = clip(CAUSEWAY, cell);
-      if (verge) for (const g of [near.grass, far.grass]) g.flat(verge.minX, verge.minZ, verge.maxX, verge.maxZ, 0, grassUv);
-      const mesh = (g: GeoBuilder, mat: THREE.Material, name: string) => {
-        if (g.vertexCount === 0) return null;
-        const m = new THREE.Mesh(setGroundAttribute(g.build(), [], NO_EDGE), mat);
-        m.name = name;
-        return m;
-      };
-      view.addCell(
-        cell,
-        [mesh(near.grass, grassMat, 'country-grass'), mesh(near.sand, sandMat, 'country-sand'), mesh(near.shore, grassMat, 'country-shore')].filter((m) => m !== null),
-        [mesh(far.grass, grassMat, 'country-grass-far'), mesh(far.sand, sandMat, 'country-sand-far'), mesh(far.shore, grassMat, 'country-shore-far')].filter((m) => m !== null),
-        sloped,
-      );
     }
   }
 }

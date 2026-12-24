@@ -1,11 +1,12 @@
 // The greens round the bays on a plan that bends: between the pavement of the streets round a bay and the walk along its
 // water, a lawn with trees in loose groups, shrubs along the walk, and paths down to the water with two benches at the end
-// of each. Worked out from the streets' kerbs and the coast, so that the drawing, the props and the colliders agree. The old
+// of each. So are the banks of a canal that runs through a green valley (StreetPlan.valley). Worked out from the streets' kerbs and the coast, so that the drawing, the props and the colliders agree. The old
 // grid has none.
 
 import { Rng } from '../core/rng';
+import { worldX, worldZ } from './frame';
 import { addProp, type CityLayout } from './layout';
-import { lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
+import { LineIndex, lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
 
 export interface GreenPath {
   /** Its middle line from the pavement to the walk: x, z pairs. */
@@ -48,15 +49,18 @@ export function layGreens(L: CityLayout): void {
   paths.set(L, out);
   const shores = L.coast.map((c) => c.pts);
   const toWater = (x: number, z: number) => Math.min(...shores.map((p) => nearestOnLine(p, x, z, true).d));
+  // The same near the water, quickly, for the many places it is asked of.
+  const byWater = new LineIndex(shores.map((p) => Float64Array.from([...p, p[0]!, p[1]!])), 8);
   // What is there already, with the room it is left.
   const taken: Array<[number, number, number]> = [
     ...L.props.map((p): [number, number, number] => [p.x, p.z, p.kind === 'tree' || p.kind === 'palm' ? TREES : 2.2]),
     ...L.openSpots.map((p): [number, number, number] => [p.x, p.z, 2.5]),
     ...L.pois.map((p): [number, number, number] => [p.x, p.z, 4]),
+    ...L.arches.flatMap((q) => [q.x0, q.x1].flatMap((x) => q.ribs.map((z): [number, number, number] => [worldX(q.frame, x, z), worldZ(q.frame, x, z), 3]))),
   ];
   const free = (x: number, z: number, less = 0) => !taken.some(([px, pz, r]) => Math.hypot(px - x, pz - z) < r - less);
   L.kerbs.forEach((kerb, k) => {
-    if (kerb.kind !== 'quay') return;
+    if (kerb.kind === 'ring') return;
     const long = lineLength(kerb.back);
     const rng = new Rng(0x6b2e + k * 7919);
     /** The spot s m along the pavement's edge and d m out over the lawn. */
@@ -68,7 +72,7 @@ export function layGreens(L: CityLayout): void {
     const deepAt = (s: number): number => {
       for (let d = FEEL; d < REACH; d += FEEL) {
         const p = at(s, d);
-        if (!shape.isLand(p.x, p.z) || toWater(p.x, p.z) < GREEN_WALK) return d - FEEL;
+        if (!shape.isLand(p.x, p.z) || byWater.dist(p.x, p.z) < GREEN_WALK) return d - FEEL;
         if (nearestOnLine(kerb.back, p.x, p.z).d < d - 0.3 || shape.isRoad(p.x, p.z)) return 0;
       }
       return 0;
@@ -149,15 +153,12 @@ export function layGreens(L: CityLayout): void {
   // The wide lawns past the reach of any one street's edge.
   const rng = new Rng(0x51d3);
   const blocks = new OutlineIndex(L.blocks.map((b) => b.outline));
-  const lines = L.kerbs.map((k) => ({ quay: k.kind === 'quay' && !inPort(shape, k.back), pts: k.back }));
+  const lines = L.kerbs.map((k) => ({ quay: k.kind !== 'ring' && !inPort(shape, k.back), pts: k.back }));
+  const [byQuay, byOther] = [true, false].map((quay) => new LineIndex(lines.filter((l) => l.quay === quay).map((l) => l.pts), REACH)) as [LineIndex, LineIndex];
   const lawn = (x: number, z: number): boolean => {
-    if (!shape.isLand(x, z) || shape.isRoad(x, z) || blocks.contains(x, z)) return false;
-    let near = { d: REACH, quay: false };
-    for (const l of lines) {
-      const { d } = nearestOnLine(l.pts, x, z);
-      if (d < near.d) near = { d, quay: l.quay };
-    }
-    return near.quay && near.d > 2.4 && toWater(x, z) > GREEN_WALK + 1.8 && !out.some((p) => nearestOnLine(p.pts, x, z).d < 2.6);
+    const d = byQuay.dist(x, z);
+    if (d >= REACH || d <= 2.4 || byOther.dist(x, z) < d || byWater.dist(x, z) <= GREEN_WALK + 1.8) return false;
+    return shape.isLand(x, z) && !shape.isRoad(x, z) && !blocks.contains(x, z) && !out.some((p) => nearestOnLine(p.pts, x, z).d < 2.6);
   };
   const trees = () => L.props.filter((p) => p.kind === 'tree');
   const ends = lines.filter((l) => l.quay).flatMap((l) => Array.from({ length: l.pts.length / 2 }, (_, i) => [l.pts[2 * i]!, l.pts[2 * i + 1]!] as const));
