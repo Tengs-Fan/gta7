@@ -103,7 +103,7 @@ export const LOD_NEAR = 55;
  */
 export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'far';
 export const LOD_FAR = 65;
-/** Past this (m) a batch of the county's brush or maples draws its least model: a thicket is a few pixels high there, and there are thousands. (Below High from LOD_FAR on.) */
+/** Past this (m) a batch of the county's brush or maples draws its least model: a thicket is a few pixels high there, and there are thousands. (Below High from LOD_FAR on, the brush from `leastBelow` on.) */
 const LOD_LEAST = 130;
 /** Past this (m) a cell of the county's brush is not drawn: a line three pixels high, in the haze. */
 const BRUSH_GONE = 600;
@@ -122,10 +122,10 @@ export const PLANTER_REACH = 80;
 const PLANTER_STEP = 4;
 
 /** A view of `g` (its own attributes, shared) that draws only its first `vertices`, with g's bounds. */
-function firstOf(g: THREE.BufferGeometry, vertices: number): THREE.BufferGeometry {
+function firstOf(g: THREE.BufferGeometry, vertices: number, from = 0): THREE.BufferGeometry {
   const f = new THREE.BufferGeometry();
   for (const [name, a] of Object.entries(g.attributes)) f.setAttribute(name, a);
-  f.setDrawRange(0, vertices);
+  f.setDrawRange(from, vertices);
   f.name = `${g.name}-far`;
   f.userData = { ...g.userData };
   if (!g.boundingSphere) g.computeBoundingSphere();
@@ -134,6 +134,8 @@ function firstOf(g: THREE.BufferGeometry, vertices: number): THREE.BufferGeometr
   f.boundingBox = g.boundingBox!.clone();
   return f;
 }
+
+const partOf = (g: THREE.BufferGeometry, [from, vertices]: [number, number]): THREE.BufferGeometry => firstOf(g, vertices, from);
 
 /** `far` with `near`'s bounds, so the batch's frustum bounds hold for either. */
 function boundedAs(far: THREE.BufferGeometry, near: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -900,7 +902,7 @@ export class PropsView {
    * Batches with a far model (pickLods): the near and far geometry, the plan box (min x, min z, max x, max z) of their
    * instances, and what they draw below High whatever the distance (`below`: a trunk its far model, leaves their near one).
    */
-  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean; gone?: number; least?: THREE.BufferGeometry }> = [];
+  private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean; gone?: number; least?: THREE.BufferGeometry; leastBelow?: number }> = [];
   /** Full detail (High): see setDetail. */
   private detail = true;
   private readonly occByProp = new Map<number, Occluder>();
@@ -1090,7 +1092,7 @@ export class PropsView {
       if (d > LOD_FAR) l.beyond = true;
       else if (d < LOD_NEAR) l.beyond = false;
       // Below High a trunk always draws its far model, and leaves the near one: the far crown's fewer cards were paid for by the coverage boost, which only High has.
-      const geo = l.least && d > (this.detail ? LOD_LEAST : LOD_FAR) ? l.least : (this.detail || !l.below ? l.beyond : l.below === 'far') ? l.far : l.near;
+      const geo = l.least && d > (this.detail ? LOD_LEAST : l.leastBelow ?? LOD_FAR) ? l.least : (this.detail || !l.below ? l.beyond : l.below === 'far') ? l.far : l.near;
       if (l.mesh.geometry !== geo) l.mesh.geometry = geo;
       // cull() has just shown what its own reach shows.
       if (l.gone !== undefined && d > l.gone) l.mesh.visible = false;
@@ -1409,7 +1411,7 @@ export class PropsView {
       return c.setRGB(0.92 + 0.34 * u, 1.04 + 0.2 * v, 0.8 + 0.3 * u);
     };
     const crown = broadleafGeometry('maple');
-    const [crownFar, crownLeast] = [firstOf(crown, farVertices('maple')), firstOf(crown, farVertices('maple', true))];
+    const [crownFar, crownLeast] = [false, true].map((least) => partOf(crown, farVertices('maple', least)));
     // The valley's farms' are one batch, as its oaks are: they are few, and a cell of them each is a draw and a shadow's draw more.
     for (const [list, chunked] of [[maples, false], [valleyMaples, true]] as const) {
       this.makeInstanced(treeTrunkGeometry(), trunk, list, (p, m) => {
@@ -1437,8 +1439,8 @@ export class PropsView {
     }
     if (cells.size === 0) return;
     const near = broadleafGeometry('brush');
-    const far = firstOf(near, farVertices('brush'));
-    const least = firstOf(near, farVertices('brush', true));
+    const far = partOf(near, farVertices('brush'));
+    const least = partOf(near, farVertices('brush', true));
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     const up = new THREE.Vector3(0, 1, 0);
@@ -1460,7 +1462,7 @@ export class PropsView {
       });
       mesh.computeBoundingSphere();
       this.group.add(mesh);
-      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least, gone: BRUSH_GONE });
+      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least, leastBelow: 35, gone: BRUSH_GONE });
     }
   }
 
