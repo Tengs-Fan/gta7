@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { burntMaterial } from './fx/burnt';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { lampsLit, lampsPowered } from '../sim/lamps';
@@ -16,6 +16,7 @@ import { addPanel, addPrism, bendNormals, DentedGeometry, DentedPoints, displace
 import { asFittings, keepsPatches, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
 import { TurnSignals } from './vehicleSignals';
 import { crackedGlassTexture, exteriorTextures } from './vehicleTextures';
+import { weldPositions } from './weld';
 import { EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
 import { carModel, LENS_UV, type CarModel, type ModelLamp, type CarParts } from './vehicleModels';
 import { mixedPaint } from './paintColors';
@@ -1626,7 +1627,7 @@ export function shadowBody(kind: VehicleKind, burnt: boolean): THREE.BufferGeome
   const s = VEHICLE_SPECS[kind];
   const parts = [positionsOnly(a.body), positionsOnly(a.exterior)];
   if (!burnt) parts.push(positionsOnly(a.cabin));
-  const shell = mergeVertices(mergeGeometries(parts)!, 1e-4);
+  const shell = weldPositions(mergeGeometries(parts)!, 1e-4);
   for (const p of parts) p.dispose();
   const wheels: THREE.BufferGeometry[] = [];
   if (!burnt) {
@@ -1635,7 +1636,7 @@ export function shadowBody(kind: VehicleKind, burnt: boolean): THREE.BufferGeome
       for (const side of [-1, 1]) wheels.push(positionsOnly(front ? a.wheel : a.rearWheel, new THREE.Matrix4().makeTranslation(side * wheelTrack(kind, front), wheelRadius(a.prof, front), z)));
     }
   }
-  const tyres = wheels.length ? mergeVertices(mergeGeometries(wheels)!, 1e-4) : null;
+  const tyres = wheels.length ? weldPositions(mergeGeometries(wheels)!, 1e-4) : null;
   for (const p of wheels) p.dispose();
   g = tyres ? mergeGeometries([shell, tyres])! : shell;
   g.userData.dentable = shell.getAttribute('position').count;

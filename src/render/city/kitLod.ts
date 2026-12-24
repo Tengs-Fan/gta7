@@ -74,40 +74,47 @@ export class LodBatch {
  * those that shine at night (aSeed). The thin ones go last in each cell's list, so that both versions share their vertices.
  */
 export function thinned(source: THREE.BufferGeometry, material: THREE.Material, size: number): LodMesh[] {
-  const p = source.getAttribute('position');
-  const seed = source.getAttribute('aSeed');
-  const index = source.index!;
-  const [a, b, c, ab, ac, bc] = Array.from({ length: 6 }, () => new THREE.Vector3()) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  const p = source.getAttribute('position').array;
+  const seed = source.getAttribute('aSeed').array;
+  const index = source.index!.array;
   const cells = new Map<string, { x: number; z: number; wide: number[]; thin: number[] }>();
-  for (let i = 0; i < index.count; i += 3) {
-    const at = [index.getX(i), index.getX(i + 1), index.getX(i + 2)] as const;
-    a.fromBufferAttribute(p, at[0]);
-    b.fromBufferAttribute(p, at[1]);
-    c.fromBufferAttribute(p, at[2]);
-    const longest = Math.max(ab.subVectors(b, a).length(), ac.subVectors(c, a).length(), bc.subVectors(c, b).length());
-    const x = (a.x + b.x + c.x) / 3;
-    const z = (a.z + b.z + c.z) / 3;
+  for (let i = 0; i < index.length; i += 3) {
+    const [i0, i1, i2] = [index[i]!, index[i + 1]!, index[i + 2]!];
+    const [a, b, c] = [i0 * 3, i1 * 3, i2 * 3];
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = [p[a]!, p[a + 1]!, p[a + 2]!, p[b]!, p[b + 1]!, p[b + 2]!, p[c]!, p[c + 1]!, p[c + 2]!];
+    const [ux, uy, uz, vx, vy, vz, wx, wy, wz] = [bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az, cx - bx, cy - by, cz - bz];
+    const longest = Math.max(Math.sqrt(ux * ux + uy * uy + uz * uz), Math.sqrt(vx * vx + vy * vy + vz * vz), Math.sqrt(wx * wx + wy * wy + wz * wz));
+    const x = (ax + bx + cx) / 3;
+    const z = (az + bz + cz) / 3;
     const key = spatialKey(x, z, LOD_CELL);
     let cell = cells.get(key);
     if (!cell) cells.set(key, cell = { x, z, wide: [], thin: [] });
-    const thin = seed.getX(at[0]) === 0 && ab.cross(ac).length() < FAR_MIN * longest;
-    (thin ? cell.thin : cell.wide).push(...at);
+    const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const thin = seed[i0] === 0 && Math.sqrt(nx * nx + ny * ny + nz * nz) < FAR_MIN * longest;
+    (thin ? cell.thin : cell.wide).push(i0, i1, i2);
   }
-  const order: number[] = [];
+  const order = new Uint32Array(index.length);
+  let n = 0;
   const chunks = new Map<string, Span[]>();
   for (const { x, z, wide, thin } of cells.values()) {
-    const from = order.length;
-    for (const v of wide) order.push(v);
-    const far = order.length;
-    for (const v of thin) order.push(v);
+    const from = n;
+    order.set(wide, n);
+    const far = (n += wide.length);
+    order.set(thin, n);
+    n += thin.length;
     const key = spatialKey(x, z, size);
     const spans = chunks.get(key) ?? [];
     chunks.set(key, spans);
-    spans.push({ x, z, near: [from, order.length], far: [from, far] });
+    spans.push({ x, z, near: [from, n], far: [from, far] });
   }
-  source.setIndex(order);
+  source.setIndex(new THREE.BufferAttribute(order, 1));
   return [...chunks.values()].map((spans) => new LodMesh(source, source, spans, material));
 }
+
+/** Where each vertex of a source was copied to, and in which taking (`turn`) that was: one table for all meshes, for speed. */
+let copied = new Uint32Array(0);
+let taken = new Uint32Array(0);
+let turn = 0;
 
 interface Cell {
   bounds: THREE.Box3;
@@ -122,45 +129,71 @@ export class LodMesh extends THREE.Mesh {
   constructor(near: THREE.BufferGeometry, far: THREE.BufferGeometry, spans: readonly Span[], material: THREE.Material) {
     super(new THREE.BufferGeometry(), material);
     const cells = new Map<string, Cell>();
-    const from: Array<[THREE.BufferGeometry, number]> = [];
-    const v = new THREE.Vector3();
-    const copy = (source: THREE.BufferGeometry, at: number, seen: Map<number, number>): number => {
-      let n = seen.get(at);
-      if (n === undefined) {
-        n = from.length;
-        seen.set(at, n);
-        from.push([source, at]);
+    const most0 = Math.max(near.getAttribute('position').count, far.getAttribute('position').count);
+    if (copied.length < most0) [copied, taken, turn] = [new Uint32Array(most0), new Uint32Array(most0), 0];
+    // The vertices the mesh takes, in its order: which of its source, and whether of the far one.
+    const from: number[] = [];
+    const ofFar: boolean[] = [];
+    const copy = (source: THREE.BufferGeometry, at: number): number => {
+      if (taken[at] !== turn) {
+        taken[at] = turn;
+        copied[at] = from.length;
+        from.push(at);
+        ofFar.push(source !== near);
       }
-      return n;
+      return copied[at]!;
     };
-    const take = (source: THREE.BufferGeometry, [a, b]: readonly [number, number], into: number[], bounds: THREE.Box3, seen: Map<number, number>): void => {
+    const take = (source: THREE.BufferGeometry, [a, b]: readonly [number, number], into: number[], { min, max }: THREE.Box3): void => {
+      const index = source.index!.array;
+      const p = source.getAttribute('position').array;
       for (let i = a; i < b; i++) {
-        const at = source.index!.getX(i);
-        into.push(copy(source, at, seen));
-        bounds.expandByPoint(v.fromBufferAttribute(source.getAttribute('position'), at));
+        const at = index[i]!;
+        into.push(copy(source, at));
+        const [x, y, z] = [p[at * 3]!, p[at * 3 + 1]!, p[at * 3 + 2]!];
+        if (x < min.x) min.x = x;
+        if (y < min.y) min.y = y;
+        if (z < min.z) min.z = z;
+        if (x > max.x) max.x = x;
+        if (y > max.y) max.y = y;
+        if (z > max.z) max.z = z;
       }
     };
     // Two versions of one source have its vertices once, in its order.
-    const shared = near === far ? new Map<number, number>() : null;
+    const shared = near === far;
     if (shared) {
-      const used = new Set<number>();
-      for (const s of spans) for (let i = s.near[0]; i < s.near[1]; i++) used.add(near.index!.getX(i));
-      for (const at of [...used].sort((a, b) => a - b)) copy(near, at, shared);
+      turn++;
+      const index = near.index!.array;
+      const used: number[] = [];
+      for (const s of spans) {
+        for (let i = s.near[0]; i < s.near[1]; i++) {
+          const at = index[i]!;
+          if (taken[at] === turn) continue;
+          taken[at] = turn;
+          used.push(at);
+        }
+      }
+      turn++;
+      for (const at of Uint32Array.from(used).sort()) copy(near, at);
     }
     for (const s of spans) {
       const key = spatialKey(s.x, s.z, LOD_CELL);
       let cell = cells.get(key);
       if (!cell) cells.set(key, cell = { bounds: new THREE.Box3(), near: [], far: [], whole: true });
-      take(near, s.near, cell.near, cell.bounds, shared ?? new Map());
-      take(far, s.far, cell.far, cell.bounds, shared ?? new Map());
+      if (!shared) turn++;
+      take(near, s.near, cell.near, cell.bounds);
+      if (!shared) turn++;
+      take(far, s.far, cell.far, cell.bounds);
     }
     this.cells.push(...cells.values());
     for (const [name, attr] of Object.entries(near.attributes)) {
       const size = attr.itemSize;
+      const [of, ofF] = [attr.array, far.getAttribute(name).array];
       const values = new Float32Array(from.length * size);
-      from.forEach(([g, at], n) => {
-        for (let k = 0; k < size; k++) values[n * size + k] = g.getAttribute(name).getComponent(at, k);
-      });
+      for (let n = 0; n < from.length; n++) {
+        const source = ofFar[n] ? ofF : of;
+        const at = from[n]! * size;
+        for (let k = 0; k < size; k++) values[n * size + k] = source[at + k]!;
+      }
       this.geometry.setAttribute(name, new THREE.BufferAttribute(values, size));
     }
     const most = this.cells.reduce((n, c) => n + Math.max(c.near.length, c.far.length), 0);
