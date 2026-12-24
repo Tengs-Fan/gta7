@@ -54,7 +54,9 @@ test.describe('m3 props and foliage', () => {
       return programs();
     };
     const p0 = await cycle();
-    expect(await cycle()).toBeLessThanOrEqual(p0 + 1);
+    // (Who and what drives past brings a program or two of its own, so the least of three counts: a leak grows with each.)
+    const later = [await cycle(), await cycle(), await cycle()];
+    expect(Math.min(...later), `${p0}, then ${later}`).toBeLessThanOrEqual(p0 + 1);
     expect(errors).toEqual([]);
   });
 });
