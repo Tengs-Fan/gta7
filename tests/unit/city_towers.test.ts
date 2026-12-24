@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { rectCentre } from '../../src/world/frame';
 import { generateCity } from '../../src/world/layout';
+import { streetPlan } from '../../src/world/streetPlan';
 import { GeoBuilder } from '../../src/render/geo';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { drawCrown, drawShaft, drawTop, outset, planOf, towerColors, towerLooks, type Shaft, type TowerDraw } from '../../src/render/city/towers';
@@ -33,6 +35,13 @@ describe('the towers\' looks', () => {
     }
     expect(pairs).toBeGreaterThan(20);
     for (const b of towers) if (marks.has(b.id) || b.roof === 'helipad') expect(looks.get(b.id)!.crown).toBe('flat');
+  });
+
+  it('gives none the crown of the one beside it on the Bend either', () => {
+    const layout = generateCity(undefined, streetPlan());
+    const own = towerLooks(layout, new Set(landmarkTowers(layout).map((l) => l.id)));
+    const all = layout.buildings.filter((b) => own.has(b.id) && own.get(b.id)!.crown !== 'flat').map((b) => ({ id: b.id, crown: own.get(b.id)!.crown, at: rectCentre(b.frame, b.rect) }));
+    for (const a of all) for (const b of all) if (a.id < b.id && Math.hypot(a.at.x - b.at.x, a.at.z - b.at.z) <= 45) expect(a.crown, `${a.id} ${b.id}`).not.toBe(b.crown);
   });
 
   it('cuts every plan out of its rectangle, walls facing out', () => {
