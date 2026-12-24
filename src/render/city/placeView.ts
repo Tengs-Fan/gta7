@@ -700,8 +700,8 @@ export class PlaceViews {
       const { minX, minZ, maxX, maxZ } = roomBox(nearest.place);
       frame.sunY.y = nearest.place.ux;
       frame.sunY.z = nearest.place.uz;
-      // (Behind a house's plain wall the lamps' light must not reach the wall's own face: the shader fades it 0.35 m out.)
-      const [front, side] = nearest.place.spec.kind === 'flat' ? [0.38, 0.2] : [0, 0];
+      // (Seen from the street, the lamps' light must not reach the outer face of a house's plain wall: the shader fades it 0.35 m out.)
+      const [front, side] = nearest.place.spec.kind === 'flat' && this.inside !== nearest.place ? [0.38, 0.2] : [0, 0];
       frame.roomMin.set(minX + side, minZ, nearest.place.floor);
       frame.roomMax.set(maxX - side, maxZ - front, nearest.place.ceiling);
       const l = nearest.u.uRoomLamps.value;

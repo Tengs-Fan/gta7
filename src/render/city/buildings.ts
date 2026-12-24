@@ -864,10 +864,12 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
       const [a, b1] = [Math.max(0, homeAt - 1.5 * w), Math.min(len, homeAt + 0.5 * w)];
       piece(0, a, y0, y1, false);
       piece(a, w0, y0, y1, true);
-      piece(w0, w1, y0, y0 + f.bulk, true);
-      piece(w0, w1, y0 + f.top, y1, true);
+      // (A hair over their neighbours: at a corner that meets only an edge the lit room shows through.)
+      const e = 0.004;
+      piece(w0 - e, w1 + e, y0, y0 + f.bulk, true);
+      piece(w0 - e, w1 + e, y0 + f.top, y1, true);
       piece(w1, d0, y0, y1, true);
-      piece(d0, d1, y0 + DOOR_H, y1, true);
+      piece(d0 - e, d1 + e, y0 + DOOR_H, y1, true);
       piece(d1, b1, y0, y1, true);
       piece(b1, len, y0, y1, false);
     } else piece(0, len, y0, y1, false);
@@ -1270,7 +1272,7 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   const lz = cz + uz * side * 0.85;
   const sd = seed - Math.floor(seed);
   lampLens(lights, lx, y0 + 2.2, lz, nx, nz, 0.16, 0.26, 0.14, lampGlow('porch', sd));
-  lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: sill < 0.1 ? 0.6 : 1.1, seed: sd, color: [0.9, 0.6, 0.3] });
+  lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: sill < 0.1 ? 0.42 : 1.1, seed: sd, color: [0.9, 0.6, 0.3] });
   // On the ground: the deck hides it under itself, and it lies on the step, the path and the lawn beyond (laid on the
   // deck's top it hung in the air past the deck's edge).
   lights.pools.push({ cls: 'porch', x: cx, y: y0 + 0.03, z: cz, nx, nz, w: 3.6, reach: deckD + 2.6, seed: sd, color: POOL_COLOR.porch });
