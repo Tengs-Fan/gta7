@@ -8,7 +8,7 @@ import { Rng } from '../core/rng';
 import { worldX, worldZ } from './frame';
 import { addProp, type CityLayout } from './layout';
 import { Taken } from './taken';
-import { LineIndex, lineLength, nearestOnLine, OutlineIndex, pointAt, pointsOn } from './outline';
+import { LineIndex, lineLength, nearestOnLine, nearness, OutlineIndex, pointAt, pointsOn } from './outline';
 
 export interface GreenPath {
   /** Its middle line from the pavement to the walk: x, z pairs. */
@@ -73,6 +73,7 @@ export function layGreens(L: CityLayout): void {
     if (kerb.kind === 'ring') return;
     const long = lineLength(kerb.back);
     const along = pointsOn(kerb.back);
+    const kerbBy = nearness(kerb.back);
     const rng = new Rng(0x6b2e + k * 7919);
     /** The spot s m along the pavement's edge and d m out over the lawn. */
     const at = (s: number, d: number) => {
@@ -84,7 +85,7 @@ export function layGreens(L: CityLayout): void {
       for (let d = FEEL; d < REACH; d += FEEL) {
         const p = at(s, d);
         if (!shape.isLand(p.x, p.z) || byWater.dist(p.x, p.z) < GREEN_WALK) return d - FEEL;
-        if (nearestOnLine(kerb.back, p.x, p.z).d < d - 0.3 || shape.isRoad(p.x, p.z)) return 0;
+        if (kerbBy(p.x, p.z, d - 0.3) || shape.isRoad(p.x, p.z)) return 0;
       }
       return 0;
     };
@@ -146,7 +147,7 @@ export function layGreens(L: CityLayout): void {
         const [ts, td] = [s + Math.cos(a) * r, mid + Math.sin(a) * r];
         if (ts < 2 || ts > long - 2 || td < 2.6 || td > depth(ts) - 1.8) continue;
         const p = at(ts, td);
-        if (!free(p.x, p.z) || offPaths(p.x, p.z) < 2.6 || nearestOnLine(kerb.back, p.x, p.z).d < 2.4) continue;
+        if (!free(p.x, p.z) || offPaths(p.x, p.z) < 2.6 || kerbBy(p.x, p.z, 2.4)) continue;
         put('tree', p.x, p.z, TREES, rng.range(0.75, 1.2));
         q++;
       }

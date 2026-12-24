@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { within } from '../../src/core/math';
 import { Rng } from '../../src/core/rng';
-import { nearestOnLine, OutlineIndex, pointAt, pointsOn } from '../../src/world/outline';
+import { nearestOnLine, nearness, OutlineIndex, pointAt, pointsOn } from '../../src/world/outline';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { streetPlan } from '../../src/world/streetPlan';
 import { Taken } from '../../src/world/taken';
@@ -43,10 +43,13 @@ describe('the shortcuts give what the plain way gives', () => {
     let wrong = 0;
     for (const [p, closed] of lines) {
       const at = pointsOn(p);
+      const near = nearness(p, closed);
       for (let k = 0; k < 120; k++) {
         const [x, z] = about(p, k);
         const [a, b] = [plain(p, x, z, closed), nearestOnLine(p, x, z, closed)];
         if (a.d !== b.d || a.s !== b.s) wrong++;
+        // (Just as far as it is off, a hair more, and anything.)
+        for (const r of [a.d, a.d * (1 + 1e-15) + 1e-300, rng.range(-1, 60)]) if (near(x, z, r) !== a.d < r) wrong++;
         const s = rng.range(-10, 400);
         const [c, d] = [pointAt(p, s), at(s)];
         if (c.x !== d.x || c.z !== d.z || c.dx !== d.dx || c.dz !== d.dz) wrong++;

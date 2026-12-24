@@ -224,9 +224,19 @@ class Ground {
     return !this.parcels.some((p) => inPlanRect(p.frame, p.rect, x, z)) && !this.closed.some((o) => inBox(o, x, z)) && this.index.contains(x, z);
   }
 
-  /** The open ground by the square metres of `b` in a frame's plan, row by row: 1 where a cell's middle is 0.4 m clear of every parcel. */
-  cells(f: Frame, b: Rect, nx: number, nz: number): Uint8Array {
-    const free = new Uint8Array(nx * nz).fill(1);
+  /** The ground within the pavements by the square metres of `b` in a frame's plan, row by row: 1 where a cell's middle is no other's (`closed`). */
+  bare(f: Frame, b: Rect, nx: number, nz: number): Uint8Array {
+    const free = new Uint8Array(nx * nz);
+    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+      const q = toWorld(f, b.minX + i + 0.5, b.minZ + k + 0.5);
+      if (this.index.contains(q.x, q.z) && !this.closed.some((o) => inBox(o, q.x, q.z))) free[k * nx + i] = 1;
+    }
+    return free;
+  }
+
+  /** What is left of the `bare` ground: 1 where a cell's middle is 0.4 m clear of every parcel too. */
+  cells(f: Frame, b: Rect, nx: number, nz: number, bare: Uint8Array): Uint8Array {
+    const free = bare.slice();
     for (const p of this.parcels) {
       const c = rectCentre(p.frame, p.rect);
       const [cx, cz] = [localX(f, c.x, c.z) - b.minX, localZ(f, c.x, c.z) - b.minZ];
@@ -236,11 +246,6 @@ class Ground {
         const q = toWorld(f, b.minX + i + 0.5, b.minZ + k + 0.5);
         if (inPlanRect(p.frame, p.rect, q.x, q.z, 0.4)) free[k * nx + i] = 0;
       }
-    }
-    for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
-      if (!free[k * nx + i]) continue;
-      const q = toWorld(f, b.minX + i + 0.5, b.minZ + k + 0.5);
-      if (!this.index.contains(q.x, q.z) || this.closed.some((o) => inBox(o, q.x, q.z))) free[k * nx + i] = 0;
     }
     return free;
   }
@@ -502,10 +507,9 @@ function row(g: Ground, line: Line, size: Size, rng: Rng, way: number | null, sl
   });
 }
 
-/** The largest boxes of open ground left, along `frame`, on a lattice of a metre. */
-function inside(g: Ground, frame: Frame, bounds: Rect): void {
-  const [nx, nz] = [Math.floor(bounds.maxX - bounds.minX), Math.floor(bounds.maxZ - bounds.minZ)];
-  const free = g.cells(frame, bounds, nx, nz);
+/** The largest boxes of open ground left, along `frame`, on a lattice of a metre (`nx` by `nz`), `bare` before any parcel. */
+function inside(g: Ground, frame: Frame, bounds: Rect, nx: number, nz: number, bare: Uint8Array): void {
+  const free = g.cells(frame, bounds, nx, nz, bare);
   const height = new Int32Array(nx);
   for (let round = 0; round < 8; round++) {
     let best: { a: number; i0: number; i1: number; k0: number; k1: number } | null = null;
@@ -514,7 +518,8 @@ function inside(g: Ground, frame: Frame, bounds: Rect): void {
       for (let i = 0; i < nx; i++) height[i] = free[k * nx + i] ? height[i]! + 1 : 0;
       for (let i = 0; i < nx; i++) {
         let h = height[i]!;
-        if (h < YARD || h * (nx - i) <= (best?.a ?? 0)) continue;
+        // (One that starts beside a column as high is less than the one that starts there.)
+        if (h < YARD || (i > 0 && height[i - 1]! >= h) || h * (nx - i) <= (best?.a ?? 0)) continue;
         for (let e = i; e < nx && height[e]! > 0; e++) {
           h = Math.min(h, height[e]!);
           if (h < YARD || h * (nx - i) <= (best?.a ?? 0)) break;
@@ -613,6 +618,8 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
     const [x, z] = [localX(frame, outline[k]!, outline[k + 1]!), localZ(frame, outline[k]!, outline[k + 1]!)];
     Object.assign(bounds, { minX: Math.min(bounds.minX, x), minZ: Math.min(bounds.minZ, z), maxX: Math.max(bounds.maxX, x), maxZ: Math.max(bounds.maxZ, z) });
   }
+  const [nx, nz] = [Math.floor(bounds.maxX - bounds.minX), Math.floor(bounds.maxZ - bounds.minZ)];
+  let bare: Uint8Array | null = null;
   const rim = new Rim(outline);
   /** All of it, with a way in on side `on` at `way` metres along its building line. */
   const lay = (on: number, way: number): Ground => {
@@ -628,9 +635,12 @@ export function layRows(outline: Float64Array, sides: readonly FaceSide[], distr
     const slanted = (i: number) => !square[i]! && Math.abs(Math.PI - angles[i]!) > TURN;
     for (const i of order) row(g, lines[i]!, size, own, i === on ? way : null, [slanted((i + n - 1) % n), slanted(i)]);
     for (const d of drives) row(g, driveLine(d), size, own, null, [false, false]);
+    // (Asked for a way in and found no room for one: laid for nothing.)
+    if (on >= 0 && !g.parcels.some((p) => p.kind === 'paved')) return g;
     g.grow(gabled ? GABLED_MOST : Infinity);
     g.lead();
-    inside(g, frame, bounds);
+    bare ??= g.bare(frame, bounds, nx, nz);
+    inside(g, frame, bounds, nx, nz, bare);
     g.flanks();
     return g;
   };

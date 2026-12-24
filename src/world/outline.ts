@@ -2,7 +2,7 @@
 // point lies in a set of loops, and the largest box that fits in one. Closed loops do not repeat their first point.
 // Seen from above with x east and z south, a loop is clockwise when its inside lies to the right of the way along it.
 
-import { SURE } from '../core/math';
+import { SURE, within } from '../core/math';
 import type { CoastEdge } from './streets';
 
 /** A point's index in the rows of an OutlineIndex. */
@@ -299,6 +299,47 @@ export function nearestOnLine(p: ArrayLike<number>, x: number, z: number, closed
   }
 }
 
+/** Whether a line comes within r m of places, asked of many: nearestOnLine(p, x, z, closed).d < r, by boxes round every few pieces. */
+export function nearness(p: ArrayLike<number>, closed = false): (x: number, z: number, r: number) => boolean {
+  const some = 8;
+  const n = p.length;
+  const pieces = (closed ? n : n - 2) / 2;
+  const boxes = new Float64Array(Math.ceil(pieces / some) * 4);
+  for (let b = 0; b * some < pieces; b++) {
+    let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = b * some; i <= Math.min(pieces, (b + 1) * some); i++) {
+      const k = (2 * i) % n;
+      x0 = Math.min(x0, p[k]!);
+      x1 = Math.max(x1, p[k]!);
+      z0 = Math.min(z0, p[k + 1]!);
+      z1 = Math.max(z1, p[k + 1]!);
+    }
+    boxes.set([x0, z0, x1, z1], b * 4);
+  }
+  return (x, z, r) => {
+    if (r <= 0) return false;
+    const far = r * r * SURE;
+    for (let b = 0; b * 4 < boxes.length; b++) {
+      const bx = Math.max(boxes[b * 4]! - x, x - boxes[b * 4 + 2]!, 0);
+      const bz = Math.max(boxes[b * 4 + 1]! - z, z - boxes[b * 4 + 3]!, 0);
+      if (bx * bx + bz * bz > far) continue;
+      for (let i = b * some, end = Math.min(pieces, i + some); i < end; i++) {
+        const k = 2 * i;
+        const m = k + 2 < n ? k + 2 : k + 2 - n;
+        const ux = p[m]! - p[k]!;
+        const uz = p[m + 1]! - p[k + 1]!;
+        const qx = x - p[k]!;
+        const qz = z - p[k + 1]!;
+        const l2 = ux * ux + uz * uz;
+        let t = l2 > 0 ? (qx * ux + qz * uz) / l2 : 0;
+        t = t > 1 ? 1 : t > 0 ? t : 0;
+        if (within(qx - ux * t, qz - uz * t, r)) return true;
+      }
+    }
+    return false;
+  };
+}
+
 /** A line without the points it does not need: none left out lies more than `tol` off. */
 export function simplify(p: ArrayLike<number>, tol: number): number[] {
   const n = p.length / 2;
@@ -487,6 +528,8 @@ export function largestBox(loop: Float64Array, angle: number): { minX: number; m
     for (let i = 0; i < nx; i++) height[i] = index.contains(x0 + (i + 0.5) * step, z0 + (k + 0.5) * step) ? height[i]! + 1 : 0;
     for (let i = 0; i < nx; i++) {
       let h = height[i]!;
+      // (One that starts beside a column as high is less than the one that starts there.)
+      if (i > 0 && height[i - 1]! >= h) continue;
       for (let e = i; e < nx && height[e]! > 0; e++) {
         h = Math.min(h, height[e]!);
         const a = h * (e - i + 1);
