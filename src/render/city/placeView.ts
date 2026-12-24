@@ -373,6 +373,22 @@ function tillBag(): THREE.Group {
   return g;
 }
 
+/** A room's geometry with the triangles of its floor, and of what lies flat on it, in a group of their own before all the others. */
+function floorFirst(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const [pos, from] = [geo.getAttribute('position'), geo.index!.array];
+  const [floor, rest]: [number[], number[]] = [[], []];
+  for (let i = 0; i < from.length; i += 3) {
+    const tri = [from[i]!, from[i + 1]!, from[i + 2]!];
+    // (In millimetres.)
+    (tri.every((k) => pos.getY(k) < 40) ? floor : rest).push(...tri);
+  }
+  const g = geo.clone();
+  g.setIndex([...floor, ...rest]);
+  g.addGroup(0, floor.length, 0);
+  g.addGroup(floor.length, rest.length, 1);
+  return g;
+}
+
 /** Geometries of the same make in one, in their order, each moved by its offset. */
 function joined(parts: ReadonlyArray<readonly [geo: THREE.BufferGeometry, by: readonly [number, number, number]]>): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -509,8 +525,8 @@ export class PlaceViews {
     const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag(), uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...v.u }, fog: true });
     // (The block's paving runs on under the shop.)
     mat.polygonOffset = true;
-    // (By the slope only where a front is replaced in its own plane; it drew the bank's corridor through the bay's wall.)
-    mat.polygonOffsetFactor = v.place.spec.kind === 'bank' ? 0 : -1;
+    // (By the slope only where a front is replaced in its own plane: it drew the bank's corridor through the bay's wall, and the edges of the flat's ceiling through its boards.)
+    mat.polygonOffsetFactor = ['bank', 'flat'].includes(v.place.spec.kind) ? 0 : -1;
     mat.polygonOffsetUnits = -4;
     mat.name = 'shop-room';
     mat.onBeforeCompile = (shader) => patchBuildingFog(shader, this.bu);
@@ -519,7 +535,17 @@ export class PlaceViews {
     v.u.uGoods!.value = this.sheets!.goods;
     v.u.uSurfaces!.value = this.sheets!.surfaces;
     v.u.uLight.value = k.light;
-    const m = new THREE.Mesh(k.room, mat);
+    const m = new THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>(k.room, mat);
+    if (v.place.spec.kind === 'flat') {
+      // (Its floor and rugs alone go by the slope, as every shop's do: the paving before the house runs in under it.)
+      const floor = mat.clone();
+      floor.uniforms = mat.uniforms;
+      floor.onBeforeCompile = mat.onBeforeCompile;
+      floor.customProgramCacheKey = mat.customProgramCacheKey;
+      floor.polygonOffsetFactor = -1;
+      m.geometry = floorFirst(k.room);
+      m.material = [floor, mat];
+    }
     m.name = 'shop-room';
     m.matrixAutoUpdate = false;
     m.matrix.copy(this.frame(v.place, 0.001));
