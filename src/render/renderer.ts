@@ -49,7 +49,7 @@ import { PropsView } from './props';
 import { Rain, SOFTWARE_RAIN_DROPS } from './rain';
 import { RegattaView } from './regatta';
 import { onDrawn } from './riders';
-import { seaHeightAt, setPilings, setSeaCuts } from './sea';
+import { seaHeightAt, setPilings } from './sea';
 import { buildCoverMap, coverAt, type CoverMap } from './rainCover';
 import { COUNTRY_FOG_MARGIN, FEW_POINT_LIGHTS, gpuClass, pixelRatioFor, probeGpu, QUALITY, softwarePixelRatioFor, type GpuProbe, type QualityTier, type TierSpec } from './quality';
 import { HARDWARE_CHUNK_SIZE, STATIC_CHUNK_SIZE } from './spatial';
@@ -393,7 +393,6 @@ export class GameRenderer {
     if (canyon) this.env.setCanyon(canyon);
     this.env.setShore(world);
     setPilings(this.env.sea, world.layout.decks.filter((d) => !d.bridge && !d.dirt));
-    setSeaCuts(this.env.sea, world.layout.water.map((w) => w.bounds));
     this.effects.foam.bindSea(this.env.sea);
     this.effects.wakes.bindSea(this.env.sea);
     this.pool.bindSea(this.env.sea);
@@ -781,7 +780,7 @@ export class GameRenderer {
       this.finish?.dispose();
       this.finish = null;
     }
-    if (this.hdr && this.quality !== 'low') this.waterMirror ??= new WaterMirrorPass(this.cameraCtl.camera, this.world.layout.water.flatMap((w) => w.rects), this.env.sea);
+    if (this.hdr && this.quality !== 'low') this.waterMirror ??= new WaterMirrorPass(this.cameraCtl.camera, this.world.layout.water.flatMap((w) => (w.rects.length ? w.rects : [w.bounds])), this.env.sea);
     else {
       this.waterMirror?.dispose();
       this.waterMirror = null;

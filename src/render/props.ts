@@ -1555,6 +1555,15 @@ export class PropsView {
    */
   poolClip(p: { x: number; z: number }): Rect {
     const L = this.world.layout;
+    if (L.shape) {
+      // On a plan the shore runs any way: as far along each axis as there is ground (or a bridge) under it.
+      const dry = (dx: number, dz: number) => {
+        let d = 0;
+        while (d < 16 && this.world.groundHeight(p.x + dx * d, p.z + dz * d) > -0.3) d += 0.5;
+        return d;
+      };
+      return { minX: p.x - dry(-1, 0), minZ: p.z - dry(0, -1), maxX: p.x + dry(1, 0), maxZ: p.z + dry(0, 1) };
+    }
     const deck = L.decks.find((d) => inPlanRect(d.frame, d.rect, p.x, p.z));
     if (deck) return worldBounds(deck.frame, deck.rect);
     const head = L.headlands.flatMap((h) => h.rects).find((r) => rectContains(r, p.x, p.z));

@@ -3,8 +3,9 @@
 // each piece's place, size and turn a hash of its own cell, so the beach is the same every time.
 
 import * as THREE from 'three';
-import { BEACH_W, CURB_H, SAND_DROP, WATER_Y } from '../../world/constants';
-import { hashInts, sandHeight, type CityLayout } from '../../world/layout';
+import { CURB_H, SAND_DROP, WATER_Y } from '../../world/constants';
+import { hashInts, type CityLayout } from '../../world/layout';
+import { beachX } from './shoreLand';
 
 /** How far (m) along the shore from the camera it is laid, and how far the camera goes before it is laid again. */
 const REACH = 48;
@@ -161,9 +162,14 @@ export class BeachLitter {
   /** Each frame: the stretch of shore round the camera at (x, z), laid again once it has moved STEP m along it. */
   update(x: number, z: number): void {
     if (!this.enabled) return;
-    const b = this.layout.bounds;
-    const waterline = b.beachStartX + (BEACH_W * (CURB_H - WATER_Y)) / SAND_DROP;
-    const near = Math.abs(x - waterline) < 80 && z > b.landMinZ - REACH && z < b.landMaxZ + REACH;
+    const { top, foot } = this.layout.beach;
+    const [z0, z1] = [top[1]!, top[top.length - 1]!];
+    /** Where the sand meets the still water at a z, and how far (m) it falls for each metre on. */
+    const waterline = (at: number) => {
+      const [t, f] = [beachX(top, at)!, beachX(foot, at)!];
+      return { x: t + ((f - t) * (CURB_H - WATER_Y)) / SAND_DROP, fall: SAND_DROP / (f - t) };
+    };
+    const near = z > z0 - REACH && z < z1 + REACH && Math.abs(x - waterline(Math.min(z1, Math.max(z0, z))).x) < 80;
     this.group.visible = near;
     if (!near || Math.abs(z - this.at) < STEP) return;
     this.at = z;
@@ -172,10 +178,10 @@ export class BeachLitter {
       let n = 0;
       for (let i = Math.ceil((z - REACH) * k.per); i <= (z + REACH) * k.per; i++) {
         const pz = (i + unit(i, 1)) / k.per;
-        if (pz < b.landMinZ + 1 || pz > b.landMaxZ - 1 || unit(i, 8) > k.share(i, pz)) continue;
+        if (pz < z0 + 1 || pz > z1 - 1 || unit(i, 8) > k.share(i, pz)) continue;
         const p = k.place(i, pz);
-        const px = waterline - p.inland;
-        m.compose(new THREE.Vector3(px, sandHeight(b, px) - p.sink, pz), q.setFromAxisAngle(up, unit(i, 9) * Math.PI * 2), new THREE.Vector3(p.scale, p.scale, p.scale));
+        const shore = waterline(pz);
+        m.compose(new THREE.Vector3(shore.x - p.inland, WATER_Y + p.inland * shore.fall - p.sink, pz), q.setFromAxisAngle(up, unit(i, 9) * Math.PI * 2), new THREE.Vector3(p.scale, p.scale, p.scale));
         k.mesh.setMatrixAt(n, m);
         k.mesh.setColorAt(n++, c.setRGB(...p.tint));
       }

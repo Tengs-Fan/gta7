@@ -14,7 +14,10 @@
 
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import type { CityLayout, FacadeStyle, GroundKind, Rect, Side } from '../world/layout';
+import { toWorld } from '../world/frame';
+import type { CityLayout, FacadeStyle, GroundKind, Side } from '../world/layout';
+import { turned } from './placed';
+import { squaresOfRect, squaresOfRing } from './planGrid';
 
 /** The box over the city: a square of CANYON_SIZE m from CANYON_MIN, cells of 4 m, heights to CANYON_TOP. */
 export const CANYON_MIN = -512;
@@ -54,32 +57,33 @@ const GROUND_ALBEDO: Readonly<Record<GroundKind, readonly [number, number, numbe
 const ASPHALT: readonly [number, number, number] = [0.1, 0.1, 0.1];
 const PAVEMENT: readonly [number, number, number] = [0.3, 0.285, 0.26];
 
+const GRID = { minX: CANYON_MIN, minZ: CANYON_MIN, cell: CANYON_SIZE / MAP, nx: MAP, nz: MAP } as const;
+
 /** The city as heights and albedos on a 1 m grid (row 0 at minZ). */
 export function cityHeights(layout: Pick<CityLayout, 'buildings' | 'blocks' | 'ground' | 'garages'>): Float32Array {
   const d = new Float32Array(MAP * MAP * 4);
   for (let i = 0; i < MAP * MAP; i++) d.set(ASPHALT, i * 4 + 1);
-  const s = MAP / CANYON_SIZE;
-  const fill = (r: Rect, h: number | null, c: readonly [number, number, number]): void => {
-    const i0 = Math.max(0, Math.round((r.minX - CANYON_MIN) * s));
-    const i1 = Math.min(MAP, Math.round((r.maxX - CANYON_MIN) * s));
-    const j0 = Math.max(0, Math.round((r.minZ - CANYON_MIN) * s));
-    const j1 = Math.min(MAP, Math.round((r.maxZ - CANYON_MIN) * s));
-    for (let j = j0; j < j1; j++) {
-      for (let i = i0; i < i1; i++) {
-        const o = (j * MAP + i) * 4;
-        if (h !== null) {
-          if (h <= d[o]!) continue;
-          d[o] = h;
-        }
-        d.set(c, o + 1);
-      }
-    }
+  const ground = (c: readonly [number, number, number]) => (k: number): void => d.set(c, k * 4 + 1);
+  const house = (h: number, c: readonly [number, number, number]) => (k: number): void => {
+    if (h <= d[k * 4]!) return;
+    d[k * 4] = h;
+    d.set(c, k * 4 + 1);
   };
-  // The kerb runs some 3 m outside the lots.
-  for (const b of layout.blocks) fill({ minX: b.lot.minX - 3, maxX: b.lot.maxX + 3, minZ: b.lot.minZ - 3, maxZ: b.lot.maxZ + 3 }, null, PAVEMENT);
-  for (const g of layout.ground) fill(g.rect, null, GROUND_ALBEDO[g.kind]);
-  for (const g of layout.garages) fill(g.rect, g.height, WALL_ALBEDO.warehouse);
-  for (const b of layout.buildings) for (const t of b.tiers.length ? b.tiers : [{ ...b.rect, y0: 0, y1: b.height }]) fill(t, t.y1, WALL_ALBEDO[b.style]);
+  for (const b of layout.blocks) squaresOfRing(GRID, b.outline, ground(PAVEMENT));
+  for (const g of layout.ground) squaresOfRect(GRID, g.frame, g.rect, ground(GROUND_ALBEDO[g.kind]));
+  for (const g of layout.garages) squaresOfRect(GRID, g.frame, g.rect, house(g.height, WALL_ALBEDO.warehouse));
+  for (const b of layout.buildings) for (const t of b.tiers.length ? b.tiers : [{ ...b.rect, y0: 0, y1: b.height }]) squaresOfRect(GRID, b.frame, t, house(t.y1, WALL_ALBEDO[b.style]));
+  return d;
+}
+
+/** Which way the walls on that grid look: the turn of the house's plan, a quarter turn going round once in 0 to 255 (0: along the axes). */
+export function cityTurns(layout: Pick<CityLayout, 'buildings' | 'garages'>): Uint8Array {
+  const d = new Uint8Array(MAP * MAP);
+  for (const { frame, rect } of [...layout.garages, ...layout.buildings]) {
+    const quarters = frame.rot / (Math.PI / 2);
+    const v = Math.round((quarters - Math.floor(quarters)) * 255);
+    squaresOfRect(GRID, frame, { minX: rect.minX - 1.5, minZ: rect.minZ - 1.5, maxX: rect.maxX + 1.5, maxZ: rect.maxZ + 1.5 }, (k) => void (d[k] = v));
+  }
   return d;
 }
 
@@ -166,7 +170,9 @@ export function shopSources(layout: Pick<CityLayout, 'buildings'>, colour: reado
         // Neighbours differ a little, as shops do.
         const lobby = b.ground === 'lobby';
         const v = lobby ? LOBBY.gain : 0.55 + 0.9 * ((Math.sin(b.id * 12.9 + i * 4.1) * 43758.5) % 1 + 1) % 1;
-        out.push({ x, y: lobby ? LOBBY.y : 1.7, z, dx: n[0], dy: 0, dz: n[1], r: colour[0] * v, g: colour[1] * v, b: colour[2] * v, shop: true });
+        const at = toWorld(b.frame, x, z);
+        const [dx, dz] = turned(b.frame, n[0], n[1]);
+        out.push({ x: at.x, y: lobby ? LOBBY.y : 1.7, z: at.z, dx, dy: 0, dz, r: colour[0] * v, g: colour[1] * v, b: colour[2] * v, shop: true });
       }
     }
   }
@@ -307,6 +313,7 @@ void main() {
 /** One layer of a slab: uSlab 0 A, 1 B, 2 C, 5 S (at the volume's cells). */
 const PROBE_FS = /* glsl */ `${BAKE_PARS}
 uniform int uSlab;
+uniform sampler2D uTurn;
 #ifdef COARSE
 const int AZ = 9;
 const int STEPS = 14;
@@ -360,8 +367,12 @@ void main() {
           float cosine;
           float lit;
           if ( c.r - before > 1.5 && c.r > 1.5 ) {
-            // A wall: which face, from which of the two axes the step crossed it on.
-            vec2 n = cityAt( vec2( q.x, q0.y ) ).r > before + 1.5 ? vec2( - sign( dir.x ), 0.0 ) : vec2( 0.0, - sign( dir.y ) );
+            // A wall: which face, from which of the house's own two axes the step crossed it on.
+            float turn = textureLod( uTurn, ( q - MIN ) / SIZE, 0.0 ).r * 1.5707963;
+            vec2 ax = vec2( cos( turn ), - sin( turn ) );
+            vec2 az = vec2( - ax.y, ax.x );
+            float across = dot( dir, ax );
+            vec2 n = cityAt( q0 + ax * dot( q - q0, ax ) ).r > before + 1.5 ? - sign( across ) * ax : - sign( dot( dir, az ) ) * az;
             cosine = max( dot( n, uSun.xz ), 0.0 );
             float foot = max( y + d * tan( max( low, -1.5 ) ), 0.0 );
             float s = textureLod( uShade, ( q0 - MIN ) / SIZE, 0.0 ).r;
@@ -439,6 +450,7 @@ export class CanyonLight {
   readonly target: THREE.WebGL3DRenderTarget;
   private readonly heights: Float32Array;
   private readonly map: THREE.DataTexture;
+  private readonly turns: THREE.DataTexture;
   private readonly shade: THREE.WebGLRenderTarget;
   private readonly shadeMat: THREE.ShaderMaterial;
   private readonly probeMat: THREE.ShaderMaterial;
@@ -464,6 +476,8 @@ export class CanyonLight {
     this.heights = cityHeights(layout);
     const half = new Uint16Array(this.heights.length);
     for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(this.heights[i]!);
+    this.turns = new THREE.DataTexture(cityTurns(layout), MAP, MAP, THREE.RedFormat, THREE.UnsignedByteType);
+    this.turns.needsUpdate = true;
     this.map = new THREE.DataTexture(half, MAP, MAP, THREE.RGBAFormat, THREE.HalfFloatType);
     this.map.needsUpdate = true;
     const opts = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, generateMipmaps: false } as const;
@@ -478,7 +492,7 @@ export class CanyonLight {
       new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
     const sun = { value: new THREE.Vector3(0, 1, 0) };
     this.shadeMat = mat(SHADE_FS, { uMap: { value: this.map }, uSun: sun });
-    this.probeMat = mat(PROBE_FS, { uMap: { value: this.map }, uShade: { value: this.shade.texture }, uSun: sun, uLevel: { value: 0 }, uSlab: { value: 0 } });
+    this.probeMat = mat(PROBE_FS, { uMap: { value: this.map }, uTurn: { value: this.turns }, uShade: { value: this.shade.texture }, uSun: sun, uLevel: { value: 0 }, uSlab: { value: 0 } });
     this.coarseMat = mat(PROBE_FS, this.probeMat.uniforms);
     this.coarseMat.defines = { COARSE: 1 };
     // A target cannot be read while it is drawn to, so a level of X goes through a flat one.
@@ -640,6 +654,7 @@ export class CanyonLight {
     this.target.dispose();
     this.shade.dispose();
     this.map.dispose();
+    this.turns.dispose();
     this.shadeMat.dispose();
     this.probeMat.dispose();
     this.coarseMat.dispose();
