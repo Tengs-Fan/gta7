@@ -509,8 +509,11 @@ ${GLASS_VARS}
     vec3 em = vec3(0.0);
     if (kind > 0.5) {
       a = (uDeco.x > 3.5 ? vec3(0.1) : wall) * mix(0.95, 0.5, hd / max(uWinShape.x, 1e-3));
-      n = revN;
+      // A head sees the street before it as well as under it: facing straight down it was black at night, a row of dots
+      // where it is thinner than a pixel. And a lit room lights its own reveal, most at the glass.
+      n = kind > 1.5 && Vt.y > 0.0 ? normalize(revN + 0.7 * N) : revN;
       r = wallRough;
+      em = a * mix(0.6, 1.1, clamp(hd / d, 0.0, 1.0));
     } else {
       // Behind the glass: the room, a blind let down in front of it or curtains drawn in.
       vec2 pane = clamp((hit - m0) / max(size, vec2(1e-3)), 0.0, 1.0);
