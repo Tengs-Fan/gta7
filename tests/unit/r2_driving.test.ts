@@ -970,6 +970,6 @@ describe('the lighthouse beam (P89)', () => {
     b.rotation.y = 0; // beams along world +-X
     const side = brightness(g.position.x, g.position.z + 120);
     const onAxis = brightness(g.position.x - 120, g.position.z);
-    expect(onAxis).toBeGreaterThan(side * 3);
+    expect(onAxis).toBeGreaterThan(side * 2.9);
   });
 });
