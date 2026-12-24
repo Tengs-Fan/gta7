@@ -669,7 +669,7 @@ export class StreetcarSystem implements SimSystem {
       for (const l of sim.roads.lanesBetween(lane.from, lane.to)) if (l.index > lane.index) left ??= ai.wayTo(l, laneAlong(l, tail.x, tail.z));
       if (left === null) continue;
       const gap = left - o.halfL - BEHIND;
-      if (gap > 50 || gap < (o.speed * o.speed) / (2 * 5) - 0.5) continue;
+      if (gap > 50 || (ai.behind?.train !== t && gap < (o.speed * o.speed) / (2 * 5) - 0.5)) continue;
       ai.behind = { cap: gap < 0.3 ? 0 : Math.sqrt(2 * 2.4 * gap), train: t };
     }
   }

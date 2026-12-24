@@ -7,7 +7,7 @@
 // from out of his sight when none is on its way.
 
 import { clamp } from '../core/math';
-import { busStops, streetcarStops, type BusStop } from '../world/busStops';
+import { busStops, type BusStop } from '../world/busStops';
 import { LANE_W } from '../world/constants';
 import { hashInts } from '../world/layout';
 import { type Lane, laneAlong, laneDX, laneDZ, laneHeading, laneRight, laneX, laneZ } from '../world/roads';
@@ -65,16 +65,13 @@ export class BusSystem implements SimSystem {
   /** The lanes with a stop, and per stop when a bus is next due. */
   private readonly round: ReadonlySet<Lane>;
   private readonly due = new Map<number, number>();
-  /** The stops the streetcar calls at: no bus does, it would stand where people cross to it. */
-  private readonly streetcars: ReadonlySet<number>;
   private look = 0;
   /** Telemetry. */
   called = 0;
 
   constructor(private readonly sim: Sim) {
     this.stops = busStops(sim.world);
-    this.streetcars = new Set((streetcarStops(sim.world, this.stops) ?? []).flat().map((p) => p.stop));
-    this.round = new Set(this.stops.filter((_, i) => !this.streetcars.has(i)).map((p) => p.lane));
+    this.round = new Set(this.stops.filter((p) => !p.streetcarOnly).map((p) => p.lane));
   }
 
   reset(): void {
@@ -107,8 +104,9 @@ export class BusSystem implements SimSystem {
   /** Sends a bus to a stop some player is by, when one is due there and none is coming. */
   private send(sim: Sim): void {
     for (let i = 0; i < this.stops.length; i++) {
-      if (this.streetcars.has(i)) continue;
       const p = this.stops[i]!;
+      // (The streetcar's own: sim/streetcars.ts.)
+      if (p.streetcarOnly) continue;
       const by = sim.activePlayers().some((s) => s.wanted.level === 0 && Math.hypot(s.pos().x - p.x, s.pos().z - p.z) < NEAR);
       if (!by) {
         this.due.delete(i);
@@ -154,8 +152,8 @@ export class BusSystem implements SimSystem {
     let best: Call | null = null;
     let nearest = LOOK;
     for (let i = 0; i < this.stops.length; i++) {
-      if (this.streetcars.has(i)) continue;
       const p = this.stops[i]!;
+      if (p.streetcarOnly) continue;
       if (Math.abs(p.x - v.pos.x) > LOOK || Math.abs(p.z - v.pos.z) > LOOK || sim.distToPlayer(p.x, p.z) > NEAR) continue;
       const left = v.ai!.wayTo(p.lane, p.s - SHORT);
       if (left === null || left > nearest || left < (v.speed * v.speed) / (2 * BRAKE_MOST) + 2) continue;

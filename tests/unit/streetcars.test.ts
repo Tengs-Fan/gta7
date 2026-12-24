@@ -91,6 +91,46 @@ describe('on its round', () => {
   });
 });
 
+describe('at a stop it shares with the buses', () => {
+  const bus = (sim: Sim, t: Train, back: number): Vehicle => {
+    const r = t.rails!;
+    const p = trackAt(r.track, sim.streetcars.stops![0][0]!.s - back);
+    const lane = r.track.pieces.find((q) => q.from <= r.s && q.to > r.s)!.lane!;
+    const outer = sim.roads.lanesBetween(lane.from, lane.to).find((l) => l.index === lane.index + 1)!;
+    const v = sim.spawnVehicle('bus', p.x - p.dz * 3.6, p.z + p.dx * 3.6, Math.atan2(p.dx, p.dz));
+    v.owner = 'traffic';
+    sim.addDriver(v, 'civilian', 'traffic').owner = 'traffic';
+    v.ai!.setLane(outer, laneAlong(outer, v.pos.x, v.pos.z));
+    return v;
+  };
+
+  it('it keeps its doors shut while one stands between it and the kerb, but no longer than ten seconds', () => {
+    const { sim, t, s } = city(0, 40, 0);
+    const v = bus(sim, t, 6);
+    const stands = () => {
+      v.ai!.hold = true;
+    };
+    expect(until(sim, () => Math.abs(t.rails!.s - s) < 0.7 && t.rails!.speed < 0.12, 40, stands)).toBeGreaterThan(0);
+    const shut = until(sim, () => t.cars[0].atStop >= 0, 40, stands);
+    expect(shut).toBeGreaterThan(8);
+    expect(shut).toBeLessThan(12);
+  });
+
+  it('one that comes while its doors stand open waits behind them, and calls after it', () => {
+    const { sim, t } = city(0, 5, 0);
+    const stop = sim.streetcars.stops![0][0]!.stop;
+    until(sim, () => t.cars[0].atStop >= 0);
+    const v = bus(sim, t, 58);
+    const tail = trackAt(t.rails!.track, t.rails!.s - STREETCAR_L);
+    let most = -Infinity;
+    until(sim, () => t.cars[0].atStop < 0, 40, () => {
+      most = Math.max(most, (v.pos.x - tail.x) * tail.dx + (v.pos.z - tail.z) * tail.dz + v.halfL);
+    });
+    expect(most).toBeLessThan(0.5);
+    expect(until(sim, () => v.atStop === stop, 30)).toBeGreaterThan(0);
+  });
+});
+
 describe('what stands in its way', () => {
   it('brakes for somebody on the rails, rings at him and does not touch him', () => {
     const { sim, t, s } = city(1, 90, 0);
