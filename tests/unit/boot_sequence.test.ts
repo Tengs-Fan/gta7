@@ -76,7 +76,7 @@ describe('loading bar', () => {
   it('markup starts at 0% with a progressbar role', () => {
     expect(loadingMarkup()).toContain('role="progressbar"');
     expect(loadingMarkup()).toContain('width:0%');
-    expect(loadingMarkup()).toContain('LOADING SAN AZURA');
+    expect(loadingMarkup()).toContain('LOADING SAINT-AZUR');
   });
 
   it('follows the real preload: the fill never decreases and takes several values', async () => {

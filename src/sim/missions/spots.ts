@@ -183,15 +183,15 @@ export interface Chapter2Spots {
   evidence: { x: number; z: number };
   getaway: LaneSpot;
   /**
-   * Last Call: the Coyote Pass Road westbound just out of the pass's west mouth, in Las Lomas Valley, where the getaway
+   * Last Call: the Coyote Pass Road westbound just out of the pass's west mouth, in Les Collines Valley, where the getaway
    * leads and a retry from the pass starts (the player beside it, a car on it).
    */
   passMouth: LaneSpot;
   passResume: { x: number; z: number; heading: number };
   /**
-   * Last Call's way there: where Lou's bus closes the Magnolia Causeway (the middle of the road), a car on the highway
+   * Last Call's way there: where Lou's bus closes the Maple Causeway (the middle of the road), a car on the highway
    * past it for a retry, Dex's crate beside the highway before the Coyote T, and where they all wait at the end: the
-   * pull-out by Lake Lomas's dock (where Kai pulls up, and Vera's spot).
+   * pull-out by Lake Collines's dock (where Kai pulls up, and Vera's spot).
    */
   causeway: { x: number; z: number };
   overCauseway: LaneSpot;
@@ -200,8 +200,8 @@ export interface Chapter2Spots {
   lake: { x: number; z: number };
   lakeside: { x: number; z: number; heading: number };
   /**
-   * Off the Road: the Lomas Highway westbound past the Creek T, where the drive out from the Southgate Bridge ends and
-   * the Tiburones' cars come the other way, and where a retry starts (the player beside it, the Dustrunner on it).
+   * Off the Road: the Collines Highway westbound past the Creek T, where the drive out from the Southgate Bridge ends and
+   * the Requins' cars come the other way, and where a retry starts (the player beside it, the Dustrunner on it).
    */
   highwayMeet: LaneSpot;
   highwayResume: { x: number; z: number; heading: number };

@@ -1,4 +1,4 @@
-// Azura Customs: engine, brakes and tyre upgrades and paint for the car the player drove in (sim/mods.ts).
+// Azur Customs: engine, brakes and tyre upgrades and paint for the car the player drove in (sim/mods.ts).
 
 import { formatMoney } from '../../core/math';
 import { buyMod, buyPaint, MAX_MOD_LEVEL, MOD_CATEGORIES, MOD_TABLE, nextModPrice, PAINT_COLORS, PAINT_PRICE } from '../../sim/mods';
@@ -18,7 +18,7 @@ export function showCustoms(ctx: MenuCtx, onClose: () => void): boolean {
   const el = h('div', 'screen dim');
   const panel = h('div', 'panel customs');
   panel.style.width = 'min(660px, 92vw)';
-  const head = h('h2', '', 'AZURA CUSTOMS');
+  const head = h('h2', '', 'AZUR CUSTOMS');
   const sub = h('p', 'customs-sub', `${escapeHtml(car.spec.name)} · upgrades stay with this car; store it in your garage to keep them through a save.`);
   const money = h('div', 'money');
   const list = h('div', 'shop-list');

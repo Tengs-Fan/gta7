@@ -1,6 +1,6 @@
-// The Azura Newsdesk (src/audio/newsroom.ts, newsText.ts; scripts/assets/speech/news.ts, missionNews.ts): every sentence a
+// The Azur Newsdesk (src/audio/newsroom.ts, newsText.ts; scripts/assets/speech/news.ts, missionNews.ts): every sentence a
 // story can be read with has its clip, every place a phrase and every mission its piece; the newsroom files the local
-// player's chases, sunk cars, fires and missions, and splices bulletins into AZURA TALK's programme by its rules. The
+// player's chases, sunk cars, fires and missions, and splices bulletins into AZUR TALK's programme by its rules. The
 // station here is a real TalkProgramme on a clock the test moves; the browser plays a bulletin in radio_news.spec.ts.
 
 import { describe, expect, it } from 'vitest';
@@ -89,20 +89,20 @@ describe('the newsdesk speech', () => {
 
   it('reads a chase lead by its stars and the part of the day it happened in, until the day turns at 5', () => {
     const bags = recorder();
-    const lead = (stars: number, hours: number, read = hours) => bulletin({ kind: 'chase', at: 48 + hours, stars, from: 'Midtown', to: 'Ocean Beach', heli: true, outcome: 'evaded' }, 48 + read, bags)[1];
-    expect(lead(2, 19)).toBe('A police chase tore across San Azura this evening.');
+    const lead = (stars: number, hours: number, read = hours) => bulletin({ kind: 'chase', at: 48 + hours, stars, from: 'Midtown', to: 'Sable Beach', heli: true, outcome: 'evaded' }, 48 + read, bags)[1];
+    expect(lead(2, 19)).toBe('A police chase tore across Saint-Azur this evening.');
     expect(lead(4, 13)).toBe('SWAT vans joined a police chase across the city this afternoon.');
-    expect(lead(5, 2)).toBe('The entire San Azura police department chased one driver tonight.');
-    expect(lead(3, 7)).toBe('A police chase tore across San Azura this morning.');
+    expect(lead(5, 2)).toBe('The entire Saint-Azur police department chased one driver tonight.');
+    expect(lead(3, 7)).toBe('A police chase tore across Saint-Azur this morning.');
     // First read later on: after midnight, the next morning.
-    expect(lead(2, 20, 24.5)).toBe('A police chase tore across San Azura this evening.');
-    expect(lead(2, 22, 26)).toBe('A police chase tore across San Azura tonight.');
-    expect(lead(2, 3, 8)).toBe('A police chase tore across San Azura last night.');
-    expect(lead(2, 22, 33)).toBe('A police chase tore across San Azura last night.');
-    expect(lead(2, 20, 32)).toBe('A police chase tore across San Azura yesterday.');
+    expect(lead(2, 20, 24.5)).toBe('A police chase tore across Saint-Azur this evening.');
+    expect(lead(2, 22, 26)).toBe('A police chase tore across Saint-Azur tonight.');
+    expect(lead(2, 3, 8)).toBe('A police chase tore across Saint-Azur last night.');
+    expect(lead(2, 22, 33)).toBe('A police chase tore across Saint-Azur last night.');
+    expect(lead(2, 20, 32)).toBe('A police chase tore across Saint-Azur yesterday.');
     expect(DAYPARTS).toHaveLength(4);
-    const chase: Story = { kind: 'chase', at: 60, stars: 4, from: 'Midtown', to: 'Ocean Beach', heli: true, outcome: 'evaded' };
-    expect(bulletin(chase, 60, bags)).toEqual([OPENERS[0], 'SWAT vans joined a police chase across the city this afternoon.', 'It started in Midtown.', 'It ended on Ocean Beach.', 'The police helicopter did not make it home.', 'The suspect got away.', CHASE_KICKERS[0], SIGN_OFFS[0]]);
+    const chase: Story = { kind: 'chase', at: 60, stars: 4, from: 'Midtown', to: 'Sable Beach', heli: true, outcome: 'evaded' };
+    expect(bulletin(chase, 60, bags)).toEqual([OPENERS[0], 'SWAT vans joined a police chase across the city this afternoon.', 'It started in Midtown.', 'It ended on Sable Beach.', 'The police helicopter did not make it home.', 'The suspect got away.', CHASE_KICKERS[0], SIGN_OFFS[0]]);
     expect(bulletin(chase, 70, bags, true)[0]).toBe(AGAIN.chase.today);
     expect(bulletin(chase, 75, bags, true)[0]).toBe(AGAIN.chase.yesterday);
     expect(bulletin({ ...chase, to: 'Marina' }, 60, bags)).toContain('It ended at the Marina.');
@@ -110,10 +110,10 @@ describe('the newsdesk speech', () => {
   });
 });
 
-/** AZURA TALK on a clock the test moves (seconds of programme), tuned in and playing. */
+/** AZUR TALK on a clock the test moves (seconds of programme), tuned in and playing. */
 function station(seed = 5) {
   const prog = new TalkProgramme(seed);
-  const r = { time: 0, playing: true, stationName: 'AZURA TALK 104.5', talkProgramme: prog, talkInfo: () => ({ time: r.time, segment: prog.at(r.time), rendering: null }) };
+  const r = { time: 0, playing: true, stationName: 'AZUR TALK 104.5', talkProgramme: prog, talkInfo: () => ({ time: r.time, segment: prog.at(r.time), rendering: null }) };
   return r;
 }
 
@@ -250,7 +250,7 @@ describe('the newsroom', () => {
     sim.clock.day = 3;
     sim.clock.hours = 20;
     poll(0);
-    room.file({ kind: 'chase', at: 24 * 3 + 20, stars: 4, from: 'Midtown', to: 'Ocean Beach', heli: true, outcome: 'evaded' });
+    room.file({ kind: 'chase', at: 24 * 3 + 20, stars: 4, from: 'Midtown', to: 'Sable Beach', heli: true, outcome: 'evaded' });
     const got = nextDesk()!;
     const { desk } = got;
     const segs = radio.talkProgramme.until(desk.start + 900);
@@ -269,7 +269,7 @@ describe('the newsroom', () => {
     for (const id of desk.clips!) expect(SPEECH.clips[id], id).toBeGreaterThan(0);
     const text = reads(desk);
     expect(OPENERS).toContain(text[0]);
-    expect(text.slice(1, 5)).toEqual(['SWAT vans joined a police chase across the city this evening.', 'It started in Midtown.', 'It ended on Ocean Beach.', 'The police helicopter did not make it home.']);
+    expect(text.slice(1, 5)).toEqual(['SWAT vans joined a police chase across the city this evening.', 'It started in Midtown.', 'It ended on Sable Beach.', 'The police helicopter did not make it home.']);
     expect(SIGN_OFFS).toContain(text.at(-1));
     expect(room.stories[0]).toMatchObject({ aired: 1 });
   });
@@ -296,7 +296,7 @@ describe('the newsroom', () => {
     const { room, nextDesk, poll } = newsroom();
     poll(0);
     room.file({ kind: 'sunk', at: 60, zone: 'Gull Bay' });
-    room.file({ kind: 'sunk', at: 61, zone: 'Coral Bay' });
+    room.file({ kind: 'sunk', at: 61, zone: 'Cedar Bay' });
     room.file({ kind: 'chase', at: 62, stars: 2, from: 'Midtown', to: 'Westside', heli: false, outcome: 'evaded' });
     room.file({ kind: 'mission', at: 50, id: 'wheels', later: false });
     for (let i = 0; i < 3; i++) room.file({ kind: 'chase', at: 63 + i, stars: 3, from: 'Hillcrest', to: 'Westside', heli: false, outcome: 'evaded' });

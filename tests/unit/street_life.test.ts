@@ -159,7 +159,7 @@ describe('the bench seat', () => {
     console.log(`[benches] ${L.benches.length} of ${all} benches used, ${far} of them in parks and squares, over 3 m from the walk; ${L.windows.length} shop window spots`);
     // The rest stand along the promenade over the shore road from the nearest walk, and in the county.
     expect(L.benches.length).toBeGreaterThan(all * 0.8);
-    // The four round the fountain in Azura Park, which stand across the axes, among them.
+    // The four round the fountain in Azur Park, which stand across the axes, among them.
     expect(L.benches.filter((b) => Math.hypot(b.x - 214, b.z - 44) < 12).length).toBe(4);
     for (const b of L.benches) {
       for (const seat of [0, 1]) {
@@ -501,7 +501,7 @@ describe('sitting on a bench', () => {
   it('as the streets fill round an arriving player some are already sat on the benches, the parks\' among them, as the hour and the district have them', () => {
     const sim = makeSim({ world: world(), ambient: true, police: false, startHour: 12, seed: 5 });
     const L = life(sim);
-    // Round Azura Park's fountain at noon: its benches are 28 m from any walk.
+    // Round Azur Park's fountain at noon: its benches are 28 m from any walk.
     const p = sim.player;
     p.pos.x = 214;
     p.pos.z = 75;

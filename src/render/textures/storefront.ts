@@ -584,11 +584,10 @@ const LOGO = {
     p.circle(cx + s * 0.06, cy - s * 0.36, s * 0.06, col);
   },
   taco: (p: Painter, cx: number, cy: number, s: number, col: string) => {
-    p.c.fillStyle = col;
-    p.c.beginPath();
-    p.c.ellipse(p.x(cx), p.y(cy + s * 0.15), s * 0.45 * p.sx, s * 0.42 * p.sy, 0, Math.PI, Math.PI * 2);
-    p.c.fill();
-    for (let k = 0; k < 4; k++) p.circle(cx - s * 0.27 + k * s * 0.18, cy - s * 0.24, s * 0.08, col);
+    // A carton of fries with its curds on top.
+    p.poly([[cx - s * 0.4, cy], [cx + s * 0.4, cy], [cx + s * 0.28, cy + s * 0.45], [cx - s * 0.28, cy + s * 0.45]], col);
+    for (let k = 0; k < 5; k++) p.rect(cx - s * 0.3 + k * s * 0.13, cy - s * (k % 2 ? 0.42 : 0.3), s * 0.08, s * (k % 2 ? 0.4 : 0.28), col);
+    for (let k = 0; k < 3; k++) p.circle(cx - s * 0.2 + k * s * 0.2, cy - s * 0.06, s * 0.08, col);
   },
   shield: (p: Painter, cx: number, cy: number, s: number, col: string) => {
     p.poly([[cx - s * 0.36, cy - s * 0.42], [cx + s * 0.36, cy - s * 0.42], [cx + s * 0.36, cy], [cx, cy + s * 0.44], [cx - s * 0.36, cy]], col);
@@ -779,7 +778,7 @@ const SHOP_DESIGNS: ShopDesign[] = [
     },
   },
   {
-    name: 'TACOS', tag: "TACO 'BOUT IT", awning: 0xf28c28, beach: true, street: true, blade: true,
+    name: 'POUTINE', tag: 'CHEESE THE DAY', awning: 0xf28c28, beach: true, street: true, blade: true,
     hours: { open: 11, close: 26, shutter: 0.4 },
     board: '#ffd23f', letters: '#c0392b', neon: '#ff7a2f', trim: '#7b2d12', interior: '#f4d6a6', light: '#ffd29a', doorLeft: false,
     style: 'painted', logo: LOGO.taco, glass: 'OPEN LATE', open: true,
@@ -798,11 +797,12 @@ const SHOP_DESIGNS: ShopDesign[] = [
         e.circle(lx, y + 0.1, 0.05, ['#ff4136', '#2ecc40', '#ffdc00'][k % 3]!);
       }
       m.line(x + 0.15, y + 0.06, x + w - 0.15, y + 0.06, 0.012, '#333');
-      // A cardboard taco standee.
+      // A cardboard poutine standee: fries, gravy and curds in a red box.
       const cx = x + w - 0.9;
-      m.ellipse(cx, y + 1.0, 0.5, 0.34, '#f2c14e');
-      m.ellipse(cx, y + 0.86, 0.4, 0.12, '#58a83c');
-      m.ellipse(cx, y + 0.8, 0.28, 0.07, '#d64534');
+      for (let k = 0; k < 9; k++) m.rect(cx - 0.38 + k * 0.085, y + 0.66 + (k % 3) * 0.05, 0.06, 0.42, '#f2c14e');
+      m.ellipse(cx, y + 0.98, 0.4, 0.13, '#7a4a21');
+      for (const [dx, dy] of [[-0.22, 0.95], [-0.03, 0.9], [0.17, 0.97], [0.05, 1.03]] as const) m.circle(cx + dx, y + dy, 0.055, '#fff3d0');
+      m.poly([[cx - 0.46, y + 1.02], [cx + 0.46, y + 1.02], [cx + 0.34, y + 1.38], [cx - 0.34, y + 1.38]], '#d64534');
       m.rect(cx - 0.03, y + 1.3, 0.06, 1.2, '#6b4a2a');
       e.ellipse(cx, y + 1.0, 0.5, 0.34, '#2a1a0a');
     },

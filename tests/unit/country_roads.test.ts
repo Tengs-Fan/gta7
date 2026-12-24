@@ -1,7 +1,7 @@
-// Las Lomas County's roads, land and links (world/country): the outer graph keeps the lane graph's rules (a slot per
+// Les Collines County's roads, land and links (world/country): the outer graph keeps the lane graph's rules (a slot per
 // link, every lane's reverse where the grid has it, no dead end, bends a car follows at speed), the land is flat with
 // a beach round it, the plots keep off the roads, the verges keep off the spawn list, and the causeway and the bridge
-// carry the road over Lomas Sound and close it to boats.
+// carry the road over Collines Sound and close it to boats.
 
 import { describe, expect, it } from 'vitest';
 import { CROSSWALK_W, CURB_H, PROMENADE_W, SWIM_DEPTH, WATER_Y } from '../../src/world/constants';
@@ -42,8 +42,8 @@ function centrePoints(step = 2): Array<{ x: number; z: number; road: (typeof COU
 /** Whether (x, z) is on the city's land: its rectangle out to the promenade's edge. */
 const onCityLand = (x: number) => x >= L.bounds.landMinX;
 
-describe('Las Lomas County: the outer road graph', () => {
-  it('appends 109 nodes and 278 lanes after the grid, joined to it at Magnolia Ave and Southgate Ave on Harbor Blvd', () => {
+describe('Les Collines County: the outer road graph', () => {
+  it('appends 109 nodes and 278 lanes after the grid, joined to it at Maple Ave and Southgate Ave on Harbor Blvd', () => {
     expect(roads.gridNodeCount).toBe(121);
     expect(roads.gridLaneCount).toBe(574);
     expect(outerNodes.length).toBe(109);
@@ -164,7 +164,7 @@ function LANE_OFF(l: Lane): number {
   return 4 * (l.index + 0.5);
 }
 
-describe('Las Lomas County: the land', () => {
+describe('Les Collines County: the land', () => {
   it('reaches out to x -2400 by whole grid cells, the county about 1.7 km2 on rectangles', () => {
     expect(L.bounds.worldMinX).toBe(-2400);
     expect((L.bounds.cityMinX - PROMENADE_W - 160 - L.bounds.worldMinX) % 12).toBe(0);
@@ -175,7 +175,7 @@ describe('Las Lomas County: the land', () => {
     expect(COUNTY_LAND.length).toBeGreaterThan(15);
     expect(COUNTY_LAND.length).toBeLessThan(60);
     expect(COUNTY_LAND.every((r) => r.minX >= -2300 && r.maxX <= -700 && r.minZ >= -580 && r.maxZ <= 580)).toBe(true);
-    // The valley is the old county's 0.86 km2 again (x -2300 to -1560, south of z 170 to -1440), less Lake Lomas and its coves.
+    // The valley is the old county's 0.86 km2 again (x -2300 to -1560, south of z 170 to -1440), less Lake Collines and its coves.
     const valley = COUNTY_LAND.filter((r) => r.minX < -1560).reduce((s, r) => s + (r.maxX - r.minX) * (r.maxZ - r.minZ), 0);
     expect(valley).toBeGreaterThan(800_000);
   });
@@ -184,7 +184,7 @@ describe('Las Lomas County: the land', () => {
     for (const p of centrePoints()) if (p.x < CAUSEWAY.minX && !(p.road.name === 'Coyote Pass Road' && p.x > -1600 && p.x < -1352)) expect(W.groundHeight(p.x, p.z), `${p.road.name}`).toBe(0);
     // The Pass Road runs flat through Coyote Pass too, but for the rock walls either side of it (country_hills.test.ts).
     for (const p of centrePoints()) if (p.road.name === 'Coyote Pass Road') expect(W.groundHeight(p.x, p.z), `${p.road.name} at ${p.x}`).toBe(0);
-    // The wild plots (Coyote Ridge, the pass, the pine wood) are the landscape's; Lake Lomas's plot has the lake in it, and the vineyard stands on its rise.
+    // The wild plots (Coyote Ridge, the pass, the pine wood) are the landscape's; Lake Collines's plot has the lake in it, and the vineyard stands on its rise.
     for (const p of COUNTY_PLOTS.filter((q) => q.kind !== 'wild' && q.id !== 'lake')) {
       const middle = [[(p.rect.minX + p.rect.maxX) / 2, (p.rect.minZ + p.rect.maxZ) / 2]] as const;
       for (const [x, z] of [[p.rect.minX, p.rect.minZ], [p.rect.maxX, p.rect.maxZ], ...(p.id === 'vineyard' ? [] : middle)] as const) expect(W.baseGround(x, z), p.name).toBe(0);
@@ -201,7 +201,7 @@ describe('Las Lomas County: the land', () => {
     }
   });
 
-  it('cuts Lake Lomas into the valley: a ragged lake of 2.6 ha, its beach all round, the sea no nearer than the west coast', () => {
+  it('cuts Lake Collines into the valley: a ragged lake of 2.6 ha, its beach all round, the sea no nearer than the west coast', () => {
     // A union of ten holes: a lake, not a rectangle, with a bay, an inlet and a point.
     expect(LAKE_RECTS.length).toBe(10);
     const holes = LAKE_RECTS.reduce((s, r) => s + (r.maxX - r.minX) * (r.maxZ - r.minZ), 0);
@@ -215,7 +215,7 @@ describe('Las Lomas County: the land', () => {
         expect(inLake(x, z), `water at ${x}, ${z}`).toBe(true);
       }
     }
-    console.log(`[country_roads] Lake Lomas: ${water} m2 of water in ${holes} m2 of holes`);
+    console.log(`[country_roads] Lake Collines: ${water} m2 of water in ${holes} m2 of holes`);
     expect(water).toBeGreaterThan(24_000);
     expect(water).toBeLessThan(30_000);
     // Deep in the middle of the main body, on the sand at the edge, and dry land 2 m past it.
@@ -251,7 +251,7 @@ describe('Las Lomas County: the land', () => {
       const x = (p.rect.minX + p.rect.maxX) / 2;
       const z = (p.rect.minZ + p.rect.maxZ) / 2;
       expect(W.zoneName(x, z)).toBe(p.name);
-      // Lake Lomas's plot has the lake in its middle.
+      // Lake Collines's plot has the lake in its middle.
       expect(W.districtAt(x, z)).toBe(p.id === 'lake' ? 'sea' : 'country');
     }
     expect(W.zoneName(-1250, -300)).toBe(COUNTY_NAME);
@@ -262,12 +262,12 @@ describe('Las Lomas County: the land', () => {
     expect(W.zoneName(-1400, 300)).toBe(COUNTY_NAME);
     expect(W.zoneName(-1480, 84)).toBe('Coyote Pass');
     expect(W.zoneName(-2000, -250)).toBe(LAKE_NAME);
-    expect(W.zoneName(-2310, -250)).toBe('San Azura Bay');
+    expect(W.zoneName(-2310, -250)).toBe('Saint-Azur Bay');
     expect(W.zoneName(-600, -260)).toBe(CAUSEWAY_NAME);
     expect(W.districtAt(-600, -260)).toBe('country');
     expect(W.zoneName(-600, 268)).toBe(BRIDGE_NAME);
     expect(W.districtAt(-600, 268)).toBe('sea');
-    expect(W.zoneName(-600, 0)).toBe('San Azura Bay');
+    expect(W.zoneName(-600, 0)).toBe('Saint-Azur Bay');
     expect(W.districtAt(-600, 0)).toBe('sea');
   });
 
@@ -305,7 +305,7 @@ describe('Las Lomas County: the land', () => {
   });
 });
 
-describe('Las Lomas County: the Magnolia Causeway, the Southgate Bridge and their mouths', () => {
+describe('Les Collines County: the Maple Causeway, the Southgate Bridge and their mouths', () => {
   const mouth = (z: number) => ({ minX: L.bounds.landMinX, minZ: z - 8, maxX: L.bounds.cityMinX, maxZ: z + 8 });
 
   it('lays the mouths at road level through the promenade, the kerb either side', () => {
@@ -387,7 +387,7 @@ describe('Las Lomas County: the Magnolia Causeway, the Southgate Bridge and thei
       boat.pos.y = WATER_Y;
       placeInCar(sim, boat);
       step(sim, 8, input({ throttle: 1 }));
-      console.log(`[country_roads] a Marlin at the link from z ${z}: z ${boat.pos.z.toFixed(1)}, ${boat.speed.toFixed(1)} m/s`);
+      console.log(`[country_roads] a Muskie at the link from z ${z}: z ${boat.pos.z.toFixed(1)}, ${boat.speed.toFixed(1)} m/s`);
       expect(boat.pos.z).toBeGreaterThan(edge);
       expect(boat.speed).toBeLessThan(2);
     }
@@ -400,7 +400,7 @@ describe('Las Lomas County: the Magnolia Causeway, the Southgate Bridge and thei
       expect(walk.edge(b, a)).toMatchObject({ crosswalk: true, axis: 'EW', roadNode: node });
       expect(walk.walkEdges[slot]).toEqual([a, b]);
     }
-    // Walkers reaching it from the south while Magnolia Ave and the causeway have their green wait at the kerb.
+    // Walkers reaching it from the south while Maple Ave and the causeway have their green wait at the kerb.
     const sim = makeSim({ seed: 4, police: false, ambient: false });
     const node = roads.node(0, 2).id;
     const at = walk.nodes[386]!;

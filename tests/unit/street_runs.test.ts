@@ -428,11 +428,11 @@ describe('street course driving acceptance', () => {
   });
 });
 
-describe('the Las Lomas Loop', () => {
+describe('the Les Collines Loop', () => {
   it('races head-to-head in multiplayer: a marker at its start, the green wave over Dry Creek, both racers home', () => {
     const marker = multiplayerInteractions(world(), () => null).markers.find((m) => m.id === 'race:laslomas')!;
     const course = buildCountyRunCourses(world().roads)[0]!;
-    expect(marker).toMatchObject({ kind: 'streetRun', x: course.start.x, z: course.start.z, label: 'Press T to race Las Lomas Loop head-to-head' });
+    expect(marker).toMatchObject({ kind: 'streetRun', x: course.start.x, z: course.start.z, label: 'Press T to race Les Collines Loop head-to-head' });
     const sim = new Sim({ world: new StaticWorld(), ambient: false, police: false, multiplayer: true, seed: 3 });
     const s1 = sim.players[0]!;
     const s2 = sim.addPlayer(course.start.x + 3, course.start.z);
@@ -471,26 +471,26 @@ describe('the Las Lomas Loop', () => {
     expect(sim.roads.heldSignals.size).toBe(0);
   });
 
-  it('runs over the causeway, round the Lomas Highway and home over the bridge, its gates at junctions and the highway\'s two curves, after the city\'s three', () => {
+  it('runs over the causeway, round the Collines Highway and home over the bridge, its gates at junctions and the highway\'s two curves, after the city\'s three', () => {
     const roads = world().roads;
     const courses = allStreetRunCourses(roads);
     expect(courses.map((c) => c.id)).toEqual(['magnolia', 'coastline', 'dockside', 'laslomas']);
     // The city's three as they were (city_guard.test.ts hashes them).
     expect(JSON.stringify(courses.slice(0, 3))).toBe(JSON.stringify(buildStreetRunCourses(roads)));
     const loop = buildCountyRunCourses(roads)[0]!;
-    expect(loop.name).toBe('Las Lomas Loop');
+    expect(loop.name).toBe('Les Collines Loop');
     expect(loop.description).toBe('Out to the farms and back. Mind the cows; they have the right of way and they know it.');
     expect(loop.nodes[0]).toBe(roads.id(2, 2));
     expect(loop.nodes.at(-1)).toBe(loop.nodes[0]);
     for (let i = 1; i < loop.nodes.length; i++) expect(roads.lanesBetween(loop.nodes[i - 1]!, loop.nodes[i]!)).not.toHaveLength(0);
-    // Every node of the Lomas Highway, in its order from Dry Creek to Harbor Blvd: the west leg, not Creek Road.
-    const highway = roads.outerRoads.find((r) => r.road.name === 'Lomas Highway')!.nodes;
+    // Every node of the Collines Highway, in its order from Dry Creek to Harbor Blvd: the west leg, not Creek Road.
+    const highway = roads.outerRoads.find((r) => r.road.name === 'Collines Highway')!.nodes;
     const from = loop.nodes.indexOf(highway[0]!);
     expect(loop.nodes.slice(from, from + highway.length)).toEqual(highway);
     // Gates at the junctions (the gateways, Dry Creek, the two T's and the grid's corners) and at the apex of each of
     // the highway's curves (its middle vertex), at no other bend.
     const apexes: number[] = [];
-    const radii = roads.outerRoads.find((r) => r.road.name === 'Lomas Highway')!.road.radii;
+    const radii = roads.outerRoads.find((r) => r.road.name === 'Collines Highway')!.road.radii;
     for (let k = 0; k < radii.length; k++) {
       if (!Number.isFinite(radii[k]!) || Number.isFinite(radii[k - 1] ?? Infinity)) continue;
       let end = k;

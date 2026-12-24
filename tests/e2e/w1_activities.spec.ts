@@ -30,7 +30,7 @@ test.describe('wave-1 activities', () => {
     expect(errors).toEqual([]);
   });
 
-  test('a courier run starts from a car stopped at Azura Express', async ({ page }) => {
+  test('a courier run starts from a car stopped at Azur Express', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
     await page.evaluate(() => {
@@ -41,7 +41,7 @@ test.describe('wave-1 activities', () => {
     });
     await expect(page.locator('.prompt')).toContainText('courier run', { timeout: 5000 });
     await page.keyboard.press('KeyT');
-    await expect(page.locator('.big')).toContainText('AZURA EXPRESS', { timeout: 3000 });
+    await expect(page.locator('.big')).toContainText('AZUR EXPRESS', { timeout: 3000 });
     expect((await state(page)).activity).toBe('courier');
     await expect(page.locator('.status')).toContainText('COURIER 1/3');
     expect(errors).toEqual([]);

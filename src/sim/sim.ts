@@ -1049,7 +1049,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     if (!slot.deathKind) return;
     const busted = slot.deathKind === 'busted';
     const p = slot.character;
-    // Busted out in Las Lomas County, he walks out of the Sheriff's Office.
+    // Busted out in Les Collines County, he walks out of the Sheriff's Office.
     const poi = busted ? bustStation(this.world.layout, p.pos.x, p.pos.z) : this.world.layout.pois.find((q) => q.id === 'hospital')!;
     if (p.vehicle) this.unseat(p);
     p.state = 'normal';

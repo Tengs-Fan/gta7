@@ -212,8 +212,8 @@ export const SCENES = {
   voice: says([0.05, 1.62, 1.2]),
   voiceSide: says([0.85, 1.62, 0.85]),
   // The story's other people face to face: a line, a second one with what goes with it, and the wait after it.
-  dex: meets('dex', 'Dex Moreau', [[0.2, 'The Tiburones keep three vans full of my merchandise. They stole it. I want it gone.'], [6.2, 'Burn every van. A gift for the job.']], { gift: 'gun' }),
-  vera: meets('vera', 'Vera Salgado', [[0.2, 'The sergeant told the Tiburones who was watching. Now they are coming here. To my hotel.'], [6.2, 'Take this and hold the door. Nobody walks into Hotel Salgado without a reservation.']], { gift: 'gun' }),
+  dex: meets('dex', 'Dex Moreau', [[0.2, 'The Requins keep three vans full of my merchandise. They stole it. I want it gone.'], [6.2, 'Burn every van. A gift for the job.']], { gift: 'gun' }),
+  vera: meets('vera', 'Vera Salgado', [[0.2, 'The sergeant told the Requins who was watching. Now they are coming here. To my hotel.'], [6.2, 'Take this and hold the door. Nobody walks into Hotel Salgado without a reservation.']], { gift: 'gun' }),
   owner: meets('vera', 'Vera Salgado', [[0.2, 'Kai. There is a man in my car.'], [2.8, 'Look at her! Look what he did to her!', 'The Owner'], [6.6, 'He looked at the dents and paid half. Half, Kai.']], { guest: true }),
   ownerCar: meets('owner', 'The Owner', [[0.2, 'Do you know how long one waits for this yellow? Eleven months!'], [6.2, 'That panel was perfect! I used to say good night to it!']], { car: 'sports', eye: [-2.3, 1.02, 0.6], at: [-0.38, 0.9, -0.3], fov: 26 }),
   ownerCarFront: meets('owner', 'The Owner', [[0.2, 'Do you know how long one waits for this yellow? Eleven months!'], [6.2, 'That panel was perfect! I used to say good night to it!']], { car: 'sports', eye: [-0.8, 1.12, 2.9], at: [-0.36, 0.9, -0.2], fov: 18 }),

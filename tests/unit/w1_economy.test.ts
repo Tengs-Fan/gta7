@@ -1,4 +1,4 @@
-// Wave-1 economy: the garage, the Pier Arcade, Azura Customs (mods measured in the physics), the stats and completion
+// Wave-1 economy: the garage, the Pier Arcade, Azur Customs (mods measured in the physics), the stats and completion
 // registry, and the README fixes owned here (full-ammo weapon pickups, saving right after a taxi or vigilante car, the
 // low-health hint during a mission).
 
@@ -316,7 +316,7 @@ describe('Pier Arcade', () => {
   });
 });
 
-describe('Azura Customs', () => {
+describe('Azur Customs', () => {
   it('opens its screen when a car stops in its bay, refusing police, mission and wrecked cars at the door', () => {
     const sim = makeSim();
     const bay = places(sim.world).customsBay;

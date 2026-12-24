@@ -157,9 +157,9 @@ describe('a car shoved or rammed off the side of the pier or the marina deck ove
     const bad: string[] = [];
     let straddled = 0;
     for (const [d, x, side, heading] of [
-      [deck('Azura Pier'), 508, 1, Math.PI / 2],
-      [deck('Azura Pier'), 514, 1, -Math.PI / 2],
-      [deck('Azura Pier'), 508, -1, Math.PI / 2],
+      [deck('Azur Pier'), 508, 1, Math.PI / 2],
+      [deck('Azur Pier'), 514, 1, -Math.PI / 2],
+      [deck('Azur Pier'), 508, -1, Math.PI / 2],
       [deck('Marina'), 512, 1, Math.PI / 2],
       [deck('Marina'), 504, -1, -Math.PI / 2],
     ] as const) {
@@ -201,7 +201,7 @@ describe('a car shoved or rammed off the side of the pier or the marina deck ove
       sim.removeVehicle(cop);
       return { sim, v };
     };
-    const d = deck('Azura Pier');
+    const d = deck('Azur Pier');
     const rest = ram().v;
     expect(rest.pos.y).toBeLessThan(d.y - 0.4);
     expect(bodyPoints(rest).some((p) => inRect(d, p))).toBe(true);
@@ -218,7 +218,7 @@ describe('a car shoved or rammed off the side of the pier or the marina deck ove
       [508, -6],
       [514, -12],
     ] as const) {
-      const d = deck('Azura Pier');
+      const d = deck('Azur Pier');
       const { sim, v } = shovedOff(d, x, 1, Math.PI / 2);
       v.vel.z = vz;
       expect(climbs(sim, v, d, 2, {}), `x ${x}`).toBe(false);
@@ -434,9 +434,9 @@ describe('police lights stay on until the stars clear, not the moment the player
 });
 
 // ---------------------------------------------------------------------------
-// Low: fleeing peds on the wet sand of Ocean Beach
+// Low: fleeing peds on the wet sand of Sable Beach
 
-describe('peds fleeing on the wet sand or in the shallows of Ocean Beach run along or up the beach', () => {
+describe('peds fleeing on the wet sand or in the shallows of Sable Beach run along or up the beach', () => {
   /** The x on the beach at z = -100 where the ground is at height y. */
   function beachX(y: number): number {
     const b = world().layout.bounds;

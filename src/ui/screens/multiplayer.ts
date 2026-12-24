@@ -49,7 +49,7 @@ export function showMultiplayer(ctx: MenuCtx): void {
   const el = h('div', 'screen dim mp-join-screen');
   const panel = h('div', 'panel mp-join');
   panel.style.width = 'min(560px, 92vw)';
-  panel.appendChild(h('div', 'panel-eyebrow', 'SAN AZURA / ONLINE'));
+  panel.appendChild(h('div', 'panel-eyebrow', 'SAINT-AZUR / ONLINE'));
   panel.appendChild(h('h2', '', 'MULTIPLAYER'));
   panel.appendChild(h('p', 'mp-join-intro', 'Free roam with up to 8 players on a game server. Story missions, cheats and saving stay in single player.'));
   const rows: HTMLElement[] = [];

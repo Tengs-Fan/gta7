@@ -2,11 +2,15 @@
 // 32 kbps mono MP3 per clip and speech.json, the index the sim and the audio read (src/sim/speech.ts).
 //
 // Clips: the mission dialogue (dialogue.ts), the police dispatcher's phrases (phrases.ts), the talk station's pieces,
-// the barks and AzuraLink's announcements (script.ts), the newsdesk's sentences and mission pieces (news.ts,
+// the barks and AzurLink's announcements (script.ts), the newsdesk's sentences and mission pieces (news.ts,
 // missionNews.ts) and the music stations' DJs (djs.ts). Rendered lines are cached by model, voice, speed and text in
 // GTA7_SPEECH_CACHE (~/.cache/gta7-speech), so a rerun renders only new lines. Each clip is trimmed, band-limited where
 // it is heard down a phone line, levelled to the same loudness and encoded with ffmpeg; files the index no longer lists
 // are removed.
+//
+// Another ffmpeg encodes the same take to other bytes, so after changing a few lines render only those: write what every
+// clip says before the change (GTA7_SPEECH_LIST=before.json npm run speech, which renders nothing), then, after it,
+// GTA7_SPEECH_SINCE=before.json npm run speech. A clip that says what it said keeps its file and its length.
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -151,10 +155,23 @@ for (const [stop, lines] of Object.entries(MONORAIL_PA.lines)) {
   });
 }
 
+/** What a clip is made from: a clip with the same is the same recording. */
+const says = (c: Clip) => JSON.stringify(c.takes.map((t) => [t.voice, t.speed, spoken(t), !!t.phone]));
+if (process.env.GTA7_SPEECH_LIST) {
+  writeFileSync(process.env.GTA7_SPEECH_LIST, JSON.stringify(Object.fromEntries(clips.map((c) => [c.id, says(c)])), null, 1));
+  process.exit(0);
+}
+const since = process.env.GTA7_SPEECH_SINCE ? (JSON.parse(readFileSync(process.env.GTA7_SPEECH_SINCE, 'utf8')) as Record<string, string>) : null;
+const old = since ? (JSON.parse(readFileSync(join(OUT, 'speech.json'), 'utf8')) as SpeechIndex).clips : {};
+/** Kept as it is on disk. */
+const kept = (c: Clip) => since?.[c.id] === says(c) && c.id in old && existsSync(join(OUT, `${c.id}.mp3`));
+const made = clips.filter((c) => !kept(c));
+if (since) console.log(`making ${made.length} clips, keeping ${clips.length - made.length}`);
+
 // Render the takes that are not cached yet.
 mkdirSync(CACHE, { recursive: true });
 const todo = new Map<string, Take>();
-for (const c of clips) for (const t of c.takes) if (!existsSync(wavOf(t))) todo.set(wavOf(t), t);
+for (const c of made) for (const t of c.takes) if (!existsSync(wavOf(t))) todo.set(wavOf(t), t);
 if (todo.size > 0) {
   console.log(`rendering ${todo.size} lines`);
   const jobs = [...todo].map(([out, t]) => ({ out, voice: t.voice, text: spoken(t), speed: t.speed }));
@@ -258,6 +275,11 @@ mkdirSync(OUT, { recursive: true });
 const tmp = join(CACHE, 'clip.wav');
 const written = new Set<string>();
 for (const c of clips) {
+  if (kept(c)) {
+    index.clips[c.id] = old[c.id]!;
+    written.add(`${c.id}.mp3`);
+    continue;
+  }
   const parts: Float32Array[] = [];
   c.takes.forEach((t, i) => {
     if (i > 0) parts.push(new Float32Array(Math.round((t.voice === c.takes[i - 1]!.voice ? PAUSE_SAME : PAUSE_TURN) * RATE)));
@@ -278,7 +300,7 @@ for (const c of clips) {
   index.clips[c.id] = Math.round((x.length / RATE) * 1000) / 1000;
   written.add(file);
 }
-rmSync(tmp);
+rmSync(tmp, { force: true });
 
 for (const f of readdirSync(OUT)) {
   if (f.endsWith('.mp3') && !written.has(f)) {

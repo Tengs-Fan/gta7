@@ -1,6 +1,6 @@
-// Las Lomas Valley (world/country): Coyote Pass cut flat across the ridge's south shoulder with rock walls either side,
+// Les Collines Valley (world/country): Coyote Pass cut flat across the ridge's south shoulder with rock walls either side,
 // the Pass Road and the Valley Loop on the lane graph (a route car drives them, ambient traffic streams on them, the
-// sheriff's cruisers patrol them), Lake Lomas a hole in the valley's land that the sea can neither reach nor stir, and
+// sheriff's cruisers patrol them), Lake Collines a hole in the valley's land that the sea can neither reach nor stir, and
 // the scanner names the valley's places.
 
 import { describe, expect, it } from 'vitest';
@@ -88,7 +88,7 @@ describe('Coyote Pass', () => {
   });
 });
 
-describe('Las Lomas Valley: roads', () => {
+describe('Les Collines Valley: roads', () => {
   it('joins the lane graph with a route car that drives the Pass Road and a lap of the Valley Loop', () => {
     const sim = makeSim({ seed: 5, police: false, ambient: false });
     // On the highway's west leg north of the Coyote T, heading south.
@@ -180,7 +180,7 @@ describe('Las Lomas Valley: roads', () => {
   });
 });
 
-describe('Las Lomas Valley: the sheriff', () => {
+describe('Les Collines Valley: the sheriff', () => {
   it('has the valley inside the county for its traffic, its tan cruisers and its dispatcher', () => {
     for (const [x, z] of [[-2200, 0], [-1480, PASS_Z], [-2000, -250], [-1700, 300]] as const) {
       expect(rectContains(COUNTY_BOUNDS, x, z)).toBe(true);
@@ -223,7 +223,7 @@ describe('Las Lomas Valley: the sheriff', () => {
   }, 60_000);
 });
 
-describe('Lake Lomas', () => {
+describe('Lake Collines', () => {
   it('is calm: no swell reaches it, though the open sea east of the city has all of it', () => {
     // The middle of the main body, the end of the east bay, the inlet's head and the south bay.
     for (const [x, z] of [[-2060, -285], [-1925, -275], [-2078, -385], [-2065, -165]] as const) {

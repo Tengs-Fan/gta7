@@ -114,7 +114,7 @@ describe('getaway pay', () => {
     sim.cheats.godMode = true;
     sim.missions.noBust = true;
     earn(sim, 3);
-    // Out in a Marlin off the Marina for a moment, then ashore and away.
+    // Out in a Muskie off the Marina for a moment, then ashore and away.
     const boat = sim.spawnVehicle('speedboat', REGATTA_START.x, REGATTA_START.z, REGATTA_START.heading);
     placeInCar(sim, boat);
     sim.update(1 / 60, input());

@@ -58,7 +58,7 @@ export function showControls(ctx: MenuCtx): void {
   ];
   const grid = (rows: Array<[string, string]>) => `<div class="keys">${rows.map(([a, b]) => `<div><span>${a}</span><span>${escapeHtml(b)}</span></div>`).join('')}</div>`;
   panel.innerHTML = `<h2>CONTROLS</h2><h3>Keyboard &amp; mouse</h3>${grid(kb)}<h3>Gamepad</h3>${grid(pad)}
-    <h3>Tips</h3><p>Steal any car with <kbd>${escapeHtml(k('KeyF'))}</kbd>, even with someone inside. Lose the cops by breaking line of sight or by driving into a Spray Shack. Hidden packages, stunt ramps and rampages are scattered across San Azura. Drive a taxi or police car and press <kbd>${escapeHtml(k('KeyT'))}</kbd> for side jobs.</p>
+    <h3>Tips</h3><p>Steal any car with <kbd>${escapeHtml(k('KeyF'))}</kbd>, even with someone inside. Lose the cops by breaking line of sight or by driving into a Spray Shack. Hidden packages, stunt ramps and rampages are scattered across Saint-Azur. Drive a taxi or police car and press <kbd>${escapeHtml(k('KeyT'))}</kbd> for side jobs.</p>
     <h3>Street runs</h3><p>Choose a course from the title screen, or press <kbd>${escapeHtml(k('KeyT'))}</kbd> in an ordinary road car to find the nearest run. Stop in the start gate, then follow the gold route through every checkpoint in order. Brake before the corners and use the handbrake to turn sharply. Gold, silver and bronze finishes pay cash; your best time is saved. Press <kbd>${escapeHtml(k('KeyT'))}</kbd> again to cancel.</p>`;
   pushScrolling(ctx, el, panel);
 }

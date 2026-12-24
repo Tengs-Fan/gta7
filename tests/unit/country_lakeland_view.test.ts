@@ -1,4 +1,4 @@
-// Drawing Lake Lomas and Pinewood (render/country/lake.ts, woods.ts, campfire.ts, pineModels.ts): the pines instanced one model
+// Drawing Lake Collines and Pinewood (render/country/lake.ts, woods.ts, campfire.ts, pineModels.ts): the pines instanced one model
 // to a cell, the shore's pieces in a kit of their own, the reeds, wildflowers and boulders culled with the county's cells, the
 // lamps' glow and the campfire coming up after dark, the waterfowl on the water.
 

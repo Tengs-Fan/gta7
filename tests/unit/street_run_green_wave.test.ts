@@ -146,7 +146,7 @@ describe('street run gates', () => {
     expect(car.removed).toBe(false);
   });
 
-  it('credits a tight inside line 12.1 m from the Magnolia gate-6 junction centre, but not airborne', () => {
+  it('credits a tight inside line 12.1 m from the Maple gate-6 junction centre, but not airborne', () => {
     for (const airborne of [false, true]) {
       const { sim, car, course } = setup();
       const j = race(sim);
@@ -237,7 +237,7 @@ describe('street run green wave', () => {
     }
   });
 
-  it('holds the Las Lomas Loop\'s gateways and Dry Creek along the loop, and the T\'s too while they keep their lights', () => {
+  it('holds the Les Collines Loop\'s gateways and Dry Creek along the loop, and the T\'s too while they keep their lights', () => {
     const { sim, car, course } = setup('laslomas');
     const roads = sim.roads;
     const j = race(sim, 'laslomas');

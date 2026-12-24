@@ -28,8 +28,8 @@ export interface GangSpec {
 }
 
 export const GANGS: Readonly<Record<GangId, GangSpec>> = {
-  tiburones: { id: 'tiburones', name: 'Los Tiburones', mapColor: '#14b8a6', shirts: [0x0e7c7b, 0x117864, 0x0b5345], pants: 0x1b1b1b, hat: 0x0e7c7b, cars: ['muscle', 'sedan'], carColors: [0x0e7c7b, 0x0b5345] },
-  halcones: { id: 'halcones', name: 'Los Halcones', mapColor: '#d4a017', shirts: [0x7b1424, 0x8e1b2e, 0x5e0f1d], pants: 0xd9cfb8, hat: 0xc9a227, cars: ['pickup', 'sports'], carColors: [0x7b1424, 0xc9a227] },
+  tiburones: { id: 'tiburones', name: 'Les Requins', mapColor: '#14b8a6', shirts: [0x0e7c7b, 0x117864, 0x0b5345], pants: 0x1b1b1b, hat: 0x0e7c7b, cars: ['muscle', 'sedan'], carColors: [0x0e7c7b, 0x0b5345] },
+  halcones: { id: 'halcones', name: 'Les Faucons', mapColor: '#d4a017', shirts: [0x7b1424, 0x8e1b2e, 0x5e0f1d], pants: 0xd9cfb8, hat: 0xc9a227, cars: ['pickup', 'sports'], carColors: [0x7b1424, 0xc9a227] },
 };
 
 export interface TurfZone {

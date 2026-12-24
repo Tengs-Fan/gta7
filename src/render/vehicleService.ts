@@ -1026,7 +1026,7 @@ function emblem(): [THREE.BufferGeometry, THREE.BufferGeometry] {
 }
 
 /** The bus routes' destination signs: number and destination, amber on black (invented routes). */
-export const BUS_ROUTES: readonly (readonly [string, string])[] = [['12', 'HARBOUR LOOP'], ['27', 'AZURA CENTRAL'], ['5', 'BEACH VIA MARKET']];
+export const BUS_ROUTES: readonly (readonly [string, string])[] = [['12', 'HARBOUR LOOP'], ['27', 'AZUR CENTRAL'], ['5', 'BEACH VIA MARKET']];
 /** The streetcar's, after the buses' (it has one line, and goes round it). */
 const STREETCAR_ROUTE: readonly [string, string] = ['8', 'CITY HALL LOOP'];
 export const STREETCAR_SIGN = BUS_ROUTES.length;

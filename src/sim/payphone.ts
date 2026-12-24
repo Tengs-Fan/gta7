@@ -29,7 +29,7 @@ export const PAYPHONE_LINES: readonly string[] = [
   'I am calling from the bottom of a very large field. It is quite nice. Please do not send help. Send soup.',
   'If this is the sheriff, I was never here. If this is not the sheriff, I was definitely here, and I brought a ladder.',
   'I have information about Bigfoot. He is fine. He would like you to stop waving at him. It makes him self-conscious.',
-  'You have reached the Las Lomas County Department of Things. For nothing, press nothing. Thank you for your time. It will not be returned.',
+  'You have reached the Les Collines County Department of Things. For nothing, press nothing. Thank you for your time. It will not be returned.',
 ];
 export const PAYPHONE_PROMPT = 'Press E to answer the payphone';
 /** The key of the number of calls answered in SaveData.ext. */

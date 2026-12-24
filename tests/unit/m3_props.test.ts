@@ -1,6 +1,8 @@
 // Mission 3, track F: props and foliage. Modelled street furniture fitted to the old models, leaf-card canopies with
 // branches and wind, curved ringed palms that still dissolve for the camera, beach and yard dressing, furnished garages,
 // and everything the sim sees (placements, colliders, foliage envelopes) as it was at d98da7b. Headless (canvas stubs).
+// Recorded again for Saint-Azur's names and the longer letters on the hill: against the old tree the hashed rows differ only in names' strings, the
+// letters' colliders and nine of the park's trees and bushes by the letters.
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -413,14 +415,14 @@ describe('VAL-PRP-006 beaches and yards are dressed, visual only', () => {
   const items = dressingItems(W);
   const sim = new Sim({ world: W, ambient: false, police: false });
 
-  it('Ocean Beach: at least 20 items of at least 3 kinds', () => {
+  it('Sable Beach: at least 20 items of at least 3 kinds', () => {
     const beach = items.filter((it) => it.area === 'beach');
     const kinds = new Map<string, number>();
     for (const it of beach) kinds.set(it.kind, (kinds.get(it.kind) ?? 0) + 1);
     console.log(`[props] beach dressing: ${beach.length} items ${JSON.stringify(Object.fromEntries(kinds))}`);
     expect(beach.length).toBeGreaterThanOrEqual(20);
     expect(kinds.size).toBeGreaterThanOrEqual(3);
-    for (const it of beach) expect(W.zoneName(it.x, it.z)).toBe('Ocean Beach');
+    for (const it of beach) expect(W.zoneName(it.x, it.z)).toBe('Sable Beach');
   });
 
   it('at least 80% of the house lots have two or more yard items', () => {
@@ -562,12 +564,12 @@ describe('VAL-PRP-007 garages are furnished', () => {
 describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98da7b', () => {
   // Recorded at d98da7b (tests/unit/m3_props.test.ts hashes run against an archive of that commit), re-recorded when
   // the map was broken up and when its four bays were drowned and the ring road bridged across their mouths (docs/map.md), which moves, adds
-  // and drops props and adds colliders, and when Hillcrest Green rose into a hill and Azura Point into a bluff: their
+  // and drops props and adds colliders, and when Hillcrest Green rose into a hill and Azur Point into a bluff: their
   // props stand on them (every one kept), and the sight cores, the letters and the lookout's parapet are colliders; and
   // when the attractions pass rebuilt two cells (their yards' trees gone, the farm's and the cemetery's props and solids
-  // added), when Turbine Row and Smuggler's Key appended theirs, and when AzuraLink's pylons and stations were appended
+  // added), when Turbine Row and Smuggler's Isle appended theirs, and when AzurLink's pylons and stations were appended
   // to the colliders; and on the merged round-2 head, where all four passes stand together and the trees in front of the
-  // SAN AZURA letters are bushes (their kind, trunks and envelopes); and when Las Lomas County moved the four props out
+  // SAINT-AZUR letters are bushes (their kind, trunks and envelopes); and when Les Collines County moved the four props out
   // of the links' mouths through the promenade (a tree's envelope with them) and appended its signal heads and the
   // causeway's lamps, their colliders after the bridge's parapets and its arch's posts, after every other; and on the
   // integrated county head, where its traffic made the Hollister T's and the Creek T's heads a stop sign and two lamps
@@ -579,7 +581,7 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // was fenced round (156 post-and-rail runs, the gate 8 m mid-way along the highway side, the same breakable fence props
   // and colliders as the dairy's pasture), which put 156 props between the Acres' bales and its scarecrows, and their 156
   // colliders with them, shifting every later prop index and collider by 156.
-  // and when Las Lomas Valley joined the county (the Coyote T's and Valley Cross's stop sign and two lamps each, after the
+  // and when Les Collines Valley joined the county (the Coyote T's and Valley Cross's stop sign and two lamps each, after the
   // causeway's lamps and before the landscape's props; the tree belts and scrub the ridge's pass cut and the new fire road
   // moved or dropped (no bush grows on the pass's rock walls), so their envelopes with them, and the sixth turbine moved
   // past the pass); and when the valley was reshaped (the pass's bank moved the ridge's scrub on the south wall, the
@@ -588,7 +590,7 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // them: 76 oaks and 130 bushes, 194 fence runs, a windpump, 40 pumpkins and a scarecrow; their colliders after the
   // places', then the winery's and the ranch house's buildings, the ranch barn's walls and roof, and the hedgerows', barrels',
   // bales' and ruin's solids); and when its review landed (the colliders alone: the two paddock shelters' three walls each,
-  // among the solids after the ranch's bales); and when Lake Lomas and Pinewood were laid out (the pines, a new kind with a
+  // among the solids after the ranch's bales); and when Lake Collines and Pinewood were laid out (the pines, a new kind with a
   // trunk collider, the oaks and the bushes by them, and after the places' solids the lakeland's solids' colliders) and by
   // the lake's review (the fire break west of the tower's pad takes its pines out, the pad's boulders stand, and the hills' old
   // scrub is set aside from the pad, the track and the pines' skirts, which moves its foliage envelopes); all re-recorded once
@@ -606,9 +608,9 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   const FENCES = W.layout.firstDockFence;
   const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length - W.cemeteryWall.length - (W.layout.props.length - FENCES));
   const D98 = {
-    props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
-    colliders: '109e8fbfabc18de1b3161e23892f01454840ff13293f64c5369e7eee7cb4307e',
-    envelopes: 'fd01db1aee754e3591abad84c1277311b21c596604ddf6b7b9cf144e8a3ab133',
+    props: '11af2cf05655a86dea112bcdd2610f8ace65ded15f1106ea687803b7b81a3d20',
+    colliders: '5ed5caaa80bb9c3578619adb9a4cac099a57abf450a660b98980f901a08bfa37',
+    envelopes: '617d3ad929bc71eba8d54b557bd107b41d4918fad0777da6ea9f3c012e47e567',
   };
 
   /** A container's `rot` turns its w x d box; when these were recorded it said which way it lay, as w and d do. */
@@ -658,8 +660,8 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     raised.push(BANK_FLOOR, HOME_FLOOR);
     const colliders = older.map((c, i) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), raised.includes(i) ? 0 : r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     expect({ props: sha(props), colliders: sha(colliders) }).toEqual({
-      props: '85a2b30dd75027abd2fc3a6bbf4f6cf38ce369c5593a861de65b112a9cb974a6',
-      colliders: 'f7e94100091c209f2bd5b08412f9fc587470bd3e6dc90f6d92ae2da3ed4e1c93',
+      props: '8b98deaccd70f48d5ae82114dbc98e2c51b3372db5feb1cf9a663bf02f79439b',
+      colliders: 'fe5c385fa96f2ed5ae7b843b395a26fb9d052275523fcdd124c829a3de77f1ac',
     });
   });
 

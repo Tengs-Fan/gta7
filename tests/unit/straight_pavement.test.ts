@@ -5,7 +5,7 @@ import { GRID_PLAN } from '../../src/world/streets';
 import { straightPavement } from '../support/straightPavement';
 
 describe('the stretch of pavement mp_bystander.spec.ts runs on', () => {
-  it.each([['the grid', () => GRID_PLAN], ["San Azura's streets", streetPlan]])('is there on %s: straight, free, with a place across the road', (_, plan) => {
+  it.each([['the grid', () => GRID_PLAN], ["Saint-Azur's streets", streetPlan]])('is there on %s: straight, free, with a place across the road', (_, plan) => {
     const world = new StaticWorld(undefined, plan());
     const p = straightPavement(world, 72);
     console.log(`[pavement] ${p.street}: ${p.length.toFixed(1)} m, bow ${p.bow.toFixed(2)} m, across ${p.gap.toFixed(1)} m`);

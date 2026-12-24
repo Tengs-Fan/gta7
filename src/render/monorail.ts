@@ -1,4 +1,4 @@
-// AzuraLink drawn: the beam and its pylons (one mesh), the two stations (platforms under a canopy, stair towers and a sign
+// AzurLink drawn: the beam and its pylons (one mesh), the two stations (platforms under a canopy, stair towers and a sign
 // counting down to the next train) and the three-car train, moved each frame to where the timetable puts it (sim time,
 // world/monorail.ts), with lit windows and an underglow after dark and doors that open on the platform side while it
 // stands at a station. Where the line bends (a plan with a canal of its own) the beam is swept along it, and the train's
@@ -515,7 +515,7 @@ export class MonorailView {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 58px Anton, Impact, "Arial Black", sans-serif';
-    ctx.fillText('AzuraLink', 18, 40, 330);
+    ctx.fillText('AzurLink', 18, 40, 330);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffd23d';
     ctx.fillText('$5', 494, 40, 120);

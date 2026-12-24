@@ -1,5 +1,5 @@
 // Boats moored at the Marina: a speedboat and a dinghy wait along the finger pier nearest the Marina, streamed like the
-// parked cars; and two dinghies at the T-head of Lake Lomas's fishing dock, on the lake the sea cannot reach. One appears
+// parked cars; and two dinghies at the T-head of Lake Collines's fishing dock, on the lake the sea cannot reach. One appears
 // at its mooring once the player is within MOOR_RANGE of it (the first time even in view; after that, a mooring left
 // empty is filled again out of his sight); an untouched one goes with the traffic streaming once he is far away. Only in
 // sims with ambient life.
@@ -57,7 +57,7 @@ export function marinaMoorings(world: StaticWorld): Mooring[] {
 }
 
 /**
- * Lake Lomas's moorings: two dinghies along the west side of the dock's T-head, bow to the north, one in orange (the
+ * Lake Collines's moorings: two dinghies along the west side of the dock's T-head, bow to the north, one in orange (the
  * Puffin's first colour) and one in red.
  */
 export function lakeMoorings(world: StaticWorld): Mooring[] {

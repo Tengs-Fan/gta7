@@ -1,4 +1,4 @@
-// The map of San Azura and Las Lomas County as a printed city map: quiet paper colours, a soft shore, avenues heavier than
+// The map of Saint-Azur and Les Collines County as a printed city map: quiet paper colours, a soft shore, avenues heavier than
 // side streets, every building as a fine footprint, and names that follow the streets. All of it is drawn from the layout
 // (streets, outlines, frames, the coast) in world metres, at any scale: the radar's picture and the map screen are the
 // same drawing.
@@ -53,7 +53,7 @@ const BLOCK: Record<District, readonly [ground: string, house: string, tall: str
   country: ['#b9c79a', '#a08f74', '#85735f'],
 };
 const GROUND: Partial<Record<GroundKind, string>> = { grass: '#a9c790', yard: '#bccf9f', plaza: '#dcd3c2', parking: '#bdb7ab', dirt: '#c9b88f' };
-/** Las Lomas County: its beaches, its land and its plots by kind, and the crop circle in a field. */
+/** Les Collines County: its beaches, its land and its plots by kind, and the crop circle in a field. */
 export const COUNTY = { beach: '#dfc88f', bank: '#a39c83', land: '#b4c596', town: '#d2c9b8', farm: '#c9cf94', venue: '#cfc0a0', wild: '#97b581', circle: '#e6d79a' } as const;
 
 /** The strips of farmland between the county's plots. */
@@ -114,7 +114,7 @@ export function canalOf(layout: CityLayout): { pts: Float64Array; width: number 
   return shape ? { pts: shape.canal, width: shape.canalHalf * 2 } : null;
 }
 
-/** Lake Lomas's waterline, its corners rounded off: the ground's own is stepped, and only the reeds and the slope hide it. */
+/** Lake Collines's waterline, its corners rounded off: the ground's own is stepped, and only the reeds and the slope hide it. */
 const lakes = new WeakMap<StaticWorld, number[][]>();
 
 function lakeShore(world: StaticWorld): number[][] {
@@ -193,7 +193,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
 
   // The shoals: the water pales towards every shore in three soft steps.
   const canal = canalOf(layout);
-  // On a plan that bends the coast runs round the Point and the Key itself; the causeway, west of it, never is in it.
+  // On a plan that bends the coast runs round the Point and the Isle itself; the causeway, west of it, never is in it.
   const headlands = layout.headlands.flatMap((h) => h.rects).filter((r) => !layout.shape || r.maxX <= b.landMinX);
   const coast = dryCoast(layout);
   const shoreline = () => {
@@ -214,7 +214,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
   }
   ctx.globalAlpha = 1;
 
-  // Las Lomas County: Lake Lomas first, so the beach laid round the land's rectangles covers its edge, then the land and its plots.
+  // Les Collines County: Lake Collines first, so the beach laid round the land's rectangles covers its edge, then the land and its plots.
   if (!country.coast.length) for (const r of LAKE_RECTS) fillRect(ctx, r, PAPER.lake);
   ctx.fillStyle = COUNTY.beach;
   if (country.coast.length) {
@@ -319,7 +319,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
   }
   const bluffs = bluffsOf(layout);
   if (bluffs) {
-    // The beach under Azura Point's bluffs, as wide as it lies.
+    // The beach under Azur Point's bluffs, as wide as it lies.
     ctx.beginPath();
     for (let s = 0; s < bluffs.to - bluffs.from; s += 2) {
       const p = bluffs.at(s);
@@ -356,7 +356,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.fillStyle = BLOCK[d][0];
     ctx.fill();
   }
-  // Where the coast bends, Azura Point is lawn from the promenade to its rocks.
+  // Where the coast bends, Azur Point is lawn from the promenade to its rocks.
   ctx.save();
   if (layout.shape) {
     shoreline();
@@ -451,7 +451,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
   paintRail(ctx, layout, canal, k);
 }
 
-/** AzuraLink: a railway's line, dark with pale sleepers, down the canal between its stations' platforms. */
+/** AzurLink: a railway's line, dark with pale sleepers, down the canal between its stations' platforms. */
 function paintRail(ctx: Ctx, layout: CityLayout, canal: { pts: Float64Array } | null, k: number): void {
   const m = layout.monorail;
   if (!m.stations.length) return;
@@ -596,7 +596,7 @@ export interface NamedRun {
 
 export function streetRuns(world: StaticWorld): NamedRun[] {
   // The Sound's name runs up the strait, between the causeway and the bridge.
-  const out: NamedRun[] = [{ name: 'Lomas Sound', avenue: true, width: 0, pts: [-594, 236, -578, 60, -590, -60, -604, -236], water: true }];
+  const out: NamedRun[] = [{ name: 'Collines Sound', avenue: true, width: 0, pts: [-594, 236, -578, 60, -590, -60, -604, -236], water: true }];
   const last = new Map<string, { run: NamedRun; b: number }>();
   for (const s of [...world.layout.streets].sort((p, q) => p.a - q.a)) {
     const at = last.get(s.line.name);

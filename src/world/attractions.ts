@@ -1,5 +1,5 @@
 // The attractions pass: single cells of the finished city rebuilt as places of their own, Hollister Farm and Eternal
-// Palms Cemetery. Modelled on drown() (layout.ts): it runs once the street furniture, the drowned bays, the coast, the
+// Rest Cemetery. Modelled on drown() (layout.ts): it runs once the street furniture, the drowned bays, the coast, the
 // stunt ramps and the water filters are done, and draws only from its own generators, so every other block, lamp, tree
 // and parked car stays where it was. Unlike drown() it keeps the cell's sidewalk ring and its furniture, but for a gate,
 // and it keeps every open spot, free: the hidden packages are placed over the open spots (pickups.ts), so losing one
@@ -100,7 +100,7 @@ interface AttractionDef {
 /** The attractions, each on one cell: the HUD, the map and the police scanner name the cell after it. */
 export const ATTRACTIONS: readonly AttractionDef[] = [
   { id: 'farm', name: 'Hollister Farm', bi: 3, bj: 0, gate: (lot) => ({ side: 'S', x0: farmLaneX(lot) - FARM.gate / 2, x1: farmLaneX(lot) + FARM.gate / 2 }), build: buildFarm },
-  { id: 'cemetery', name: 'Eternal Palms Cemetery', bi: 1, bj: 1, gate: (lot) => ({ side: 'N', x0: rectCX(lot) + CEMETERY.gate[0], x1: rectCX(lot) + CEMETERY.gate[1] }), build: buildCemetery },
+  { id: 'cemetery', name: 'Eternal Rest Cemetery', bi: 1, bj: 1, gate: (lot) => ({ side: 'N', x0: rectCX(lot) + CEMETERY.gate[0], x1: rectCX(lot) + CEMETERY.gate[1] }), build: buildCemetery },
 ];
 
 /** No collider of an attraction comes within this far (m) of a kept open spot. */
@@ -351,7 +351,7 @@ function mazeSegments(m: { h: boolean[]; v: boolean[] }, rect: Rect, cols: numbe
 }
 
 // ---------------------------------------------------------------------------
-// Eternal Palms Cemetery
+// Eternal Rest Cemetery
 
 /**
  * The cemetery's plan, in metres from the lot's centre (x) and its north edge (z). The four paths across it run where

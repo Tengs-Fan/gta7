@@ -1,4 +1,4 @@
-// The bluffs of Azura Point where a plan has them (the Lakefront): its seaward side a steep face of sand and clay, cut by
+// The bluffs of Azur Point where a plan has them (the Lakefront): its seaward side a steep face of sand and clay, cut by
 // gullies, a strip of beach along its foot, and in one place deep water right under the brink. This is their one
 // description: terrain.ts builds the headland's heights with it, and the ground, the lines of sight, the boats' water, the
 // map and the picture (render/city/bluffs.ts) read those. Pure data and queries, no rendering.
@@ -171,7 +171,7 @@ export class Bluffs {
 
 const known = new WeakMap<CityLayout, Bluffs | null>();
 
-/** A layout's bluffs, on the shore of the land Azura Point is part of; null where its plan has none. */
+/** A layout's bluffs, on the shore of the land Azur Point is part of; null where its plan has none. */
 export function bluffsOf(layout: CityLayout): Bluffs | null {
   let b = known.get(layout);
   if (b === undefined) {

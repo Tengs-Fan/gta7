@@ -1,4 +1,4 @@
-// THE BOWL 1090 AM: sports talk about the San Azura Gulls, twelve games without a win. Big Ron Tackett, nine years on
+// THE BOWL 1090 AM: sports talk about the Saint-Azur Gulls, twelve games without a win. Big Ron Tackett, nine years on
 // the Gulls' line, takes the calls; Nate "Numbers" Pruitt has the injury report and the scores; Nigel Pembury, the
 // coach from England, still coaches the other football. Sal from Southgate calls every night.
 
@@ -11,7 +11,7 @@ const PIECES: readonly TalkPiece[] = [
     kind: 'host',
     lines: [
       ['ron', "Big Ron Tackett, The Bowl, ten ninety AM. I played nine years on the Gulls' line. I have seen kicks blocked, kicks shanked, kicks that hit the upright and fell in anyway."],
-      ['ron', "Sunday I watched our kicker miss the ball. Not the posts, San Azura. The ball. It was on a tee. It was the only thing on that field under no pressure at all."],
+      ['ron', "Sunday I watched our kicker miss the ball. Not the posts, Saint-Azur. The ball. It was on a tee. It was the only thing on that field under no pressure at all."],
       ['ron', "And he looked down at his foot like it owed him money. Lars. The foot is fine. The foot showed up."],
     ],
   },
@@ -19,7 +19,7 @@ const PIECES: readonly TalkPiece[] = [
     id: 'bowl-host-ducks',
     kind: 'host',
     lines: [
-      ['ron', "Let's talk about the ducks. Ten thousand rubber ducks go missing at the docks, they've been washing up on Ocean Beach all week, and Sunday, in the fourth quarter, they all came flying out of the stands."],
+      ['ron', "Let's talk about the ducks. Ten thousand rubber ducks go missing at the docks, they've been washing up on Sable Beach all week, and Sunday, in the fourth quarter, they all came flying out of the stands."],
       ['ron', "Down forty two to three, and it's raining rubber ducks. The refs stopped the game for eleven minutes. Best eleven minutes of the season."],
       ['ron', "And Nate ran the numbers. The ducks had a better completion rate. Every one of those ducks reached the field. Our quarterback can't say that."],
     ],
@@ -47,8 +47,8 @@ const PIECES: readonly TalkPiece[] = [
     kind: 'host',
     lines: [
       ['ron', "A lot of you are asking about Squawk. Our mascot, the big seagull, has missed three straight games, and the club will only say he is out indefinitely, pending the investigation."],
-      ['ron', "Here's what I know. After the forty two to three, Squawk was seen in the car park, having words with the Canyon City mascot, a grown man dressed as a cactus."],
-      ['ron', "Nobody will say who threw the first wing. I'll say this. The cactus had spikes, Squawk had a beak, and I still had money on the bird."],
+      ['ron', "Here's what I know. After the forty two to three, Squawk was seen in the car park, having words with the Granite City mascot, a grown man dressed as a beaver."],
+      ['ron', "Nobody will say who threw the first wing. I'll say this. The beaver had teeth, Squawk had a beak, and I still had money on the bird."],
     ],
   },
   {
@@ -117,11 +117,11 @@ const PIECES: readonly TalkPiece[] = [
     kind: 'call',
     lines: [
       ['ron', "Marcus, go ahead."],
-      ['marcus', "Ron, I park my taco truck outside the Azura Bowl on game days, and I sell more tacos in the third quarter than at kickoff."],
+      ['marcus', "Ron, I park my poutine truck outside the Azur Bowl on game days, and I sell more poutine in the third quarter than at kickoff."],
       ['ron', "Why's that?"],
-      ['marcus', "Nobody stays for the fourth, Ron. They come out at the half, eat their feelings and go home. So I named a burrito after the offense."],
+      ['marcus', "Nobody stays for the fourth, Ron. They come out at the half, eat their feelings and go home. So I named a poutine after the offense."],
       ['ron', "What's in it?"],
-      ['marcus', "Nothing, man. It's a tortilla. It doesn't go anywhere either."],
+      ['marcus', "Nothing, man. It's soggy fries. It doesn't go anywhere either."],
     ],
   },
   {
@@ -172,9 +172,9 @@ const PIECES: readonly TalkPiece[] = [
     id: 'bowl-news-scores',
     kind: 'news',
     lines: [
-      ['nate', "Around the league. The Canyon City Cacti, thirty one, the Bayview Clams, twenty eight. The Northgate Possums, seventeen, the Ridgeback Moose, fourteen. And the Gulls had a bye week, and lost it."],
+      ['nate', "Around the league. The Granite City Beavers, thirty one, the Bayview Clams, twenty eight. The Northgate Possums, seventeen, the Ridgeback Moose, fourteen. And the Gulls had a bye week, and lost it."],
       ['ron', "Nate, how do you lose a bye week?"],
-      ['nate', "They booked a scrimmage with the Azura High junior varsity, Ron. Twenty one to six."],
+      ['nate', "They booked a scrimmage with the Azur High junior varsity, Ron. Twenty one to six."],
       ['ron', "The kids won?"],
       ['nate', "The kids won. They gave the Gulls the game ball, to be nice. We fumbled it on the way to the bus."],
     ],
@@ -198,7 +198,7 @@ const PIECES: readonly TalkPiece[] = [
     id: 'bowl-ad-tickets',
     kind: 'ad',
     lines: [
-      ['announcer', "The San Azura Gulls are back, and so are you, because you already paid. Season tickets are on sale now. Twelve home games, and every seat has a view of the scoreboard, the one thing in the stadium that moves."],
+      ['announcer', "The Saint-Azur Gulls are back, and so are you, because you already paid. Season tickets are on sale now. Twelve home games, and every seat has a view of the scoreboard, the one thing in the stadium that moves."],
       ['announcer', "Gulls season tickets. Now cheaper than parking. Parking sold separately, and honestly, it's the better deal."],
     ],
   },

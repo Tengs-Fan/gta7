@@ -1,5 +1,5 @@
 // Coyote Ridge's fire road and Lookout Point (world/country/hills.ts): the gravel road draped on the ridge's south
-// shoulder from its turn-off on the Lomas Highway, across the Pass Road, up to the car park on the crest, the car park, its parapet, and the
+// shoulder from its turn-off on the Collines Highway, across the Pass Road, up to the car park on the crest, the car park, its parapet, and the
 // timber fire lookout tower, and the boulders on the walls of Coyote Pass. The ground itself is ground.ts's, the turbines
 // turbines.ts's, and the plaque and the coin telescope are dressing (dressing.ts viewpoints). A few thousand triangles:
 // one mesh per material.
@@ -65,7 +65,7 @@ export function buildHills(view: CountryView): void {
   gravelMat.polygonOffsetUnits = -1;
   view.add(setGroundAttribute(gravel.build(), [], NO_EDGE), gravelMat, { name: 'fire-road', split: false });
 
-  // The parapet along the car park's east edge, as the lookout's at Azura Point.
+  // The parapet along the car park's east edge, as the lookout's at Azur Point.
   const wall = new GeoBuilder(false);
   const q = LOOKOUT.parapet;
   wall.box(q.minX, top, q.minZ, q.maxX, top + PARAPET_H, q.maxZ, { uv: { kind: 'world', scale: 3 } });

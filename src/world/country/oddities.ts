@@ -1,4 +1,4 @@
-// Las Lomas County's roadside oddities (docs/map.md, "Las Lomas: roadside oddities"): the telephone poles along its roads
+// Les Collines County's roadside oddities (docs/map.md, "Les Collines: roadside oddities"): the telephone poles along its roads
 // and the wires between them, and the small useless things beside them: a giant fibreglass cow on a flatbed beside a
 // farm stand, a crashed saucer holding up the sign of the Little Green Diner, Bigfoot at a gravel pull-off, a row of
 // mismatched mailboxes, three hand-painted signs, an abandoned pickup, a school bus turned henhouse, a payphone that rings,

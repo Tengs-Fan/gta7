@@ -137,7 +137,7 @@ export interface RamRun {
   where: string;
 }
 
-/** Off the Road from Vera's marker: into the Dustrunner, then ramDriver after each Tiburones car in turn. */
+/** Off the Road from Vera's marker: into the Dustrunner, then ramDriver after each Requins car in turn. */
 export function ramRun(seed: number, max = 420): RamRun {
   const sim = gameSim('off_the_road', seed);
   const mk = sim.interactions.markers.find((m) => m.kind === 'mission' && m.ref === 'off_the_road')!;

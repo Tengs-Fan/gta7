@@ -1,4 +1,4 @@
-// Paramedic: in an ambulance, pick up the injured the job marks and bring them to San Azura General before the time runs
+// Paramedic: in an ambulance, pick up the injured the job marks and bring them to Saint-Azur General before the time runs
 // out. Level L has patientsFor(L) patients and adds timeFor(L) seconds to the clock; delivering them all pays rewardFor(L).
 
 import { formatMoney } from '../../core/math';
@@ -71,7 +71,7 @@ function spawnPatients(host: ActivityHost, j: AmbulanceJob): boolean {
   }
   if (j.waiting.length === 0) return false;
   j.timer += timeFor(j.level);
-  host.say(`Level ${j.level}: ${j.waiting.length === 1 ? 'pick up the patient' : `pick up ${j.waiting.length} patients`} (green markers), then drive to San Azura General.`, 4);
+  host.say(`Level ${j.level}: ${j.waiting.length === 1 ? 'pick up the patient' : `pick up ${j.waiting.length} patients`} (green markers), then drive to Saint-Azur General.`, 4);
   return true;
 }
 
@@ -138,7 +138,7 @@ function updateAmbulance(host: ActivityHost, j: AmbulanceJob, dt: number): void 
       sim.seat(near, car, freeSeat(car));
       j.waiting.splice(j.waiting.indexOf(near), 1);
       j.aboard.push(near);
-      host.say(j.waiting.length > 0 ? `Patient aboard. ${j.waiting.length} more to pick up.` : 'All aboard. Get them to San Azura General!', 2.5);
+      host.say(j.waiting.length > 0 ? `Patient aboard. ${j.waiting.length} more to pick up.` : 'All aboard. Get them to Saint-Azur General!', 2.5);
     }
   } else {
     j.loading = 0;
@@ -210,7 +210,7 @@ export const ambulanceActivity: ActivityDef<AmbulanceJob> = {
 
   objectives(j): Objective[] {
     const out: Objective[] = j.waiting.map((c) => ({ x: c.pos.x, z: c.pos.z, label: 'Patient', color: 0x3dff7a, radius: 3, character: c }));
-    if (j.aboard.length > 0) out.push({ x: j.dropX, z: j.dropZ, label: 'San Azura General', color: 0xffffff, radius: 8 });
+    if (j.aboard.length > 0) out.push({ x: j.dropX, z: j.dropZ, label: 'Saint-Azur General', color: 0xffffff, radius: 8 });
     return out;
   },
 

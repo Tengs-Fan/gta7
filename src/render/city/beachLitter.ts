@@ -1,4 +1,4 @@
-// High only: what the tide leaves on Ocean Beach, as things lying on the sand: a line of weed where the last high water
+// High only: what the tide leaves on Sable Beach, as things lying on the sand: a line of weed where the last high water
 // turned, shells scattered below it, a stick of driftwood here and there. Instanced in the stretch of shore round the camera,
 // each piece's place, size and turn a hash of its own cell, so the beach is the same every time.
 

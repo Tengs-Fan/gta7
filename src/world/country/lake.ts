@@ -1,4 +1,4 @@
-// Lake Lomas's shore (world/country/lakeland.ts): the fishing dock with the dinghies moored at its T-head, a pull-out and
+// Lake Collines's shore (world/country/lakeland.ts): the fishing dock with the dinghies moored at its T-head, a pull-out and
 // the lanes in from the Valley Loop, four cabins on the north-east shore with porch lamps, the campground on the south-east
 // shore (tents, a fire ring and its campfire, a camper van, a pit toilet), picnic tables, the signs, an overturned
 // rowboat, reeds in the shallows and the ducks and loons on the water.
@@ -154,9 +154,9 @@ export function buildLake(layout: CityLayout, land: CountyLakeland, rng: Rng, ke
   // The signs.
   const gap = (z: number) => loopX(z) - 5 - 3;
   land.signs.push(
-    { id: 'lake', x: gap(-262), z: -262, rot: Math.PI / 2, lines: ['LAKE LOMAS', 'DOCK · CABINS · CAMPING', 'QUIET PLEASE. THE LOONS ARE LISTENING.'] },
-    { id: 'swim', x: -1868.5, z: -270.5, rot: Math.PI / 2, lines: ['LAKE LOMAS: NO SWIMMING', '(WE MEAN IT)'] },
-    { id: 'camp', x: gap(campZ - 4), z: campZ - 4, rot: Math.PI / 2, lines: ['LOMAS LAKESIDE CAMP', 'QUIET HOURS 10 PM TO 6 AM', 'BEARS: ALL DAY'] },
+    { id: 'lake', x: gap(-262), z: -262, rot: Math.PI / 2, lines: ['LAKE COLLINES', 'DOCK · CABINS · CAMPING', 'QUIET PLEASE. THE LOONS ARE LISTENING.'] },
+    { id: 'swim', x: -1868.5, z: -270.5, rot: Math.PI / 2, lines: ['LAKE COLLINES: NO SWIMMING', '(WE MEAN IT)'] },
+    { id: 'camp', x: gap(campZ - 4), z: campZ - 4, rot: Math.PI / 2, lines: ['COLLINES LAKESIDE CAMP', 'QUIET HOURS 10 PM TO 6 AM', 'BEARS: ALL DAY'] },
     { id: 'fire', x: FIRE.x - 4.5, z: FIRE.z - 3.2, rot: Math.PI / 4, lines: ['FIRE RING', 'BYO MARSHMALLOWS'] },
   );
 

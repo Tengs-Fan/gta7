@@ -154,7 +154,7 @@ function finish(host: ActivityHost, j: StreetRunJob): void {
   };
   sim.progress.addMoney(reward);
   // End before emitting the result: a listener cannot collect it twice.
-  host.end('Press T to race again. Find other runs near Ocean Drive and the docks.');
+  host.end('Press T to race again. Find other runs near Shore Drive and the docks.');
   if (reward > 0) sim.events.emit('money', { amount: reward });
   sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${j.course.name} · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, previous?.medal ?? null)}${personalBest ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
   sim.events.emit('streetRunFinished', { id: j.course.id, time: j.elapsed, medal, personalBest, reward });

@@ -22,7 +22,7 @@ const view = new CityView(W, 256);
 
 describe('the parks', () => {
   it('lays out the three parks, Civic Plaza and the cemetery side by side in one map', () => {
-    expect(plan.map((a) => a.zone).sort()).toEqual(['Azura Park', 'Civic Plaza', 'Hillcrest Green', 'Southgate Square']);
+    expect(plan.map((a) => a.zone).sort()).toEqual(['Azur Park', 'Civic Plaza', 'Hillcrest Green', 'Southgate Square']);
     expect(groundPlan(L).slice(0, plan.length)).toMatchObject(plan);
     const { w, h } = groundPlan(L)[0]!.map;
     const boxes = groundPlan(L).map((a) => ({ x0: a.u, z0: a.v, x1: a.u + Math.ceil((a.box.maxX - a.box.minX + 2) / PARK_STEP), z1: a.v + Math.ceil((a.box.maxZ - a.box.minZ + 2) / PARK_STEP) }));
@@ -36,7 +36,7 @@ describe('the parks', () => {
 
   it('lays gravel down the cemetery\'s paths and to its vaults, none on a grave or a trunk', () => {
     const cem = groundPlan(L).at(-1)!;
-    expect(cem.zone).toBe('Eternal Palms Cemetery');
+    expect(cem.zone).toBe('Eternal Rest Cemetery');
     for (const p of cem.paths) expect(parkAt(L, (p[0]![0] + p[1]![0]) / 2, (p[0]![1] + p[1]![1]) / 2)![1]).toBeGreaterThan(200);
     for (const q of [...cem.graves!, ...cem.trees]) expect(parkAt(L, q.x, q.z)![1], `${q.x.toFixed(1)}, ${q.z.toFixed(1)}`).toBeLessThan(128);
     expect(cem.graves!.length).toBe(140);

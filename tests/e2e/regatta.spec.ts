@@ -1,5 +1,5 @@
-// The Gull Regatta in the real game: aboard a Marlin on the start line off the Marina, T starts it, the countdown holds
-// the boat, and with W held and A or D steering the bow onto the line it takes the first gate off the end of Azura Pier.
+// The Gull Regatta in the real game: aboard a Muskie on the start line off the Marina, T starts it, the countdown holds
+// the boat, and with W held and A or D steering the bow onto the line it takes the first gate off the end of Azur Pier.
 
 import { expect, test } from '@playwright/test';
 import { REGATTA_GATES, REGATTA_START } from '../../src/sim/activities/regatta';

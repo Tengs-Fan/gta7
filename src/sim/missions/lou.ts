@@ -72,7 +72,7 @@ function* toLouGarage(m: MissionCtx, objective: string, opts: Parameters<Mission
   }
 }
 
-/** A Tiburones car sent after the player from `minD`-`maxD` m away (out of his view when possible). */
+/** A Requins car sent after the player from `minD`-`maxD` m away (out of his view when possible). */
 export function sendChaser(m: MissionCtx, kind: 'muscle' | 'sedan', minD: number, maxD: number): Vehicle | null {
   const spot = m.laneSpotNear(minD, maxD);
   if (!spot) return null;
@@ -93,7 +93,7 @@ export function chasing(v: Vehicle | null, crew: Character | null): boolean {
 /** Red markers on cars sent after the player, each taken off once its car is out of the chase. */
 export function markChasers(m: MissionCtx, cars: Vehicle[]): number {
   const crews = cars.map((v) => v.driver);
-  const marks: Array<Objective | null> = cars.map((v) => m.markEnemy(v, 'Tiburones'));
+  const marks: Array<Objective | null> = cars.map((v) => m.markEnemy(v, 'Requins'));
   return m.watch(() => {
     cars.forEach((v, i) => {
       const mk = marks[i];
@@ -210,7 +210,7 @@ const wheels: MissionDef = {
       ],
       hush: walts,
     });
-    // In the city with the tower, down Azura Ave: no longer, and it has the tower ahead for half the way.
+    // In the city with the tower, down Azur Ave: no longer, and it has the tower ahead for half the way.
     const { layout } = m.sim.world;
     const by = layout.sights.some((q) => q.id === 'tower') ? m.sim.roads.node(5, 8) : undefined;
     yield* toLouGarage(m, "Drive it into Lou's garage", { vehicle: 'any', maxSpeed: 5, by: by && { x: by.x, z: by.z } });
@@ -279,7 +279,7 @@ function laneBehind(sim: Sim, lane: Lane, s: number, back: number): { lane: Lane
   return at >= 6 && at <= l.length - 6 ? { lane: l, s: at } : null;
 }
 
-/** A Tiburones muscle car TAIL_BACK_MIN-TAIL_BACK_MAX m behind the player's car on his own road, or null. */
+/** A Requins muscle car TAIL_BACK_MIN-TAIL_BACK_MAX m behind the player's car on his own road, or null. */
 function sendTail(m: MissionCtx): Vehicle | null {
   const sim = m.sim;
   const v = sim.player.vehicle;
@@ -430,7 +430,7 @@ const delivery: MissionDef = {
     m.unwatch(collectGuide);
     m.unmark(mk);
     m.setTimer('DELIVERY', deliveryTime(sim, pick, drop), 'The buyer walked.');
-    // The Tiburones saw the pickup: a car comes after the package, on his road behind him once he drives off (a player
+    // The Requins saw the pickup: a car comes after the package, on his road behind him once he drives off (a player
     // who runs the 200 m has none: a car sent after a man on foot can only run him down). The buyer won't deal with it
     // in tow.
     let tail: Vehicle | null = null;
@@ -472,7 +472,7 @@ const delivery: MissionDef = {
     });
     const calls = onTheWay(m, {
       when: [
-        [() => losing, [MAMA_LOU_PHONE, "Those are Tiburones behind you! Lose them. The buyer won't open his door to a parade."]],
+        [() => losing, [MAMA_LOU_PHONE, "Those are Requins behind you! Lose them. The buyer won't open his door to a parade."]],
         [() => !!tail && !losing, [MAMA_LOU_PHONE, "That's my driver. Now go, he keeps looking at his watch."]],
         [crashed(sim), [MAMA_LOU_PHONE, 'Careful! That package is worth more than the car.']],
         [hunted(sim), [MAMA_LOU_PHONE, 'Now the police too? The clock is still running, baby.']],
@@ -510,12 +510,12 @@ const repo: MissionDef = {
   giver: 'lou',
   reward: 2500,
   requires: ['delivery'],
-  blurb: 'Steal a Nightjar GT from the Tiburones and bring it to Lou.',
+  blurb: 'Steal a Nightjar GT from the Requins and bring it to Lou.',
   *run(m) {
     const sim = m.sim;
     const spots = missionSpots(sim.world);
     yield* m.meet([
-      [MAMA_LOU, 'The Tiburones owe me a car: a red Nightjar GT, parked in Westside with three of them babysitting it.'],
+      [MAMA_LOU, 'The Requins owe me a car: a red Nightjar GT, parked in Westside with three of them babysitting it.'],
       [MAMA_LOU, 'Take this. Bring the car back without too many holes in it.'],
     ], { gift: 'gun' });
     m.givePlayer('pistol', 72);
@@ -540,7 +540,7 @@ const repo: MissionDef = {
       ],
       chat: [
         [MAMA_LOU_PHONE, 'That Nightjar was my down payment on a quiet life. I want it back.'],
-        [MAMA_LOU_PHONE, 'The Tiburones used to mend fishing nets. Now they mend nothing and break everything.'],
+        [MAMA_LOU_PHONE, 'The Requins used to mend fishing nets. Now they mend nothing and break everything.'],
         [MAMA_LOU_PHONE, 'You remember how to use that thing I gave you? Good. Try to remember not to.'],
       ],
     });
@@ -554,7 +554,7 @@ const repo: MissionDef = {
       }
       if (chasers < 0) {
         const taken = m.time;
-        // The theft does not go unnoticed: two more Tiburones cars come for the Nightjar.
+        // The theft does not go unnoticed: two more Requins cars come for the Nightjar.
         const cars = [sendChaser(m, 'muscle', 100, 160), sendChaser(m, 'sedan', 100, 160)].filter((v): v is Vehicle => !!v);
         chasers = markChasers(m, cars);
         m.unwatch(calls);

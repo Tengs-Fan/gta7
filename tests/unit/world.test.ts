@@ -30,7 +30,7 @@ describe('city layout', () => {
   });
 
   it('keeps every building inside a block lot', () => {
-    // The city's: Las Lomas County's farmhouses stand in their farmyards (country_farms.test.ts) and Dry Creek's stores in
+    // The city's: Les Collines County's farmhouses stand in their farmyards (country_farms.test.ts) and Dry Creek's stores in
     // its town, in no block (dry_creek.test.ts).
     for (const b of L.buildings.slice(0, L.country.firstBuilding)) {
       const inside = L.blocks.some((bl) => rectContains(bl.lot, b.rect.minX, b.rect.minZ, 0.01) && rectContains(bl.lot, b.rect.maxX, b.rect.maxZ, 0.01));
@@ -120,7 +120,7 @@ describe('ground and water', () => {
     expect(world.groundHeight(blk.rect.minX + 1, rectCZ(blk.rect))).toBe(CURB_H);
     expect(world.waterDepth(L.bounds.landMinX - 20, 0)).toBeGreaterThan(5);
     expect(world.waterDepth(L.bounds.beachEndX + 20, 0)).toBeGreaterThan(5);
-    // The world reaches out past Las Lomas Valley, 1728 m (144 collider cells) further west than the sea once did.
+    // The world reaches out past Les Collines Valley, 1728 m (144 collider cells) further west than the sea once did.
     expect(L.bounds.worldMinX).toBe(-2400);
     expect(L.bounds.landMinX - 160 - L.bounds.worldMinX).toBe(144 * world.grid.cell);
     expect(world.waterDepth(L.bounds.worldMinX + 20, 0)).toBeGreaterThan(5);
@@ -132,14 +132,14 @@ describe('ground and water', () => {
   it('names zones', () => {
     const dt = cellBlock(L, 4, 4)!;
     expect(world.zoneName(rectCX(dt.rect), rectCZ(dt.rect))).toBe('Downtown');
-    expect(world.zoneName(L.bounds.beachStartX + 20, 0)).toBe('Ocean Beach');
-    expect(world.zoneName(L.bounds.landMinX - 50, 0)).toBe('San Azura Bay');
+    expect(world.zoneName(L.bounds.beachStartX + 20, 0)).toBe('Sable Beach');
+    expect(world.zoneName(L.bounds.landMinX - 50, 0)).toBe('Saint-Azur Bay');
   });
 });
 
 describe('the sea in the land', () => {
   it('cuts a cove, four bays, a harbour basin and a canal into the land, and a headland out of it', () => {
-    expect(L.water.map((w) => w.name).sort()).toEqual(['Coral Bay', 'Cortez Canal', 'Gull Bay', 'Hillcrest Cove', 'Northshore Bay', 'Pelican Harbor', 'Port Basin']);
+    expect(L.water.map((w) => w.name).sort()).toEqual(['Cartier Canal', 'Cedar Bay', 'Gull Bay', 'Hillcrest Cove', 'Loon Harbour', 'Northshore Bay', 'Port Basin']);
     for (const w of L.water) {
       for (const r of w.rects) {
         const x = rectCX(r);
@@ -149,7 +149,7 @@ describe('the sea in the land', () => {
         expect(world.zoneName(x, z)).toBe(w.name);
       }
     }
-    const point = L.headlands.find((h) => h.name === 'Azura Point')!;
+    const point = L.headlands.find((h) => h.name === 'Azur Point')!;
     for (const r of point.rects) expect(r.minZ).toBeLessThan(L.bounds.landMinZ);
     // It climbs from the promenade (world/terrain.ts): the base's middle is part way up, the tip on the 10 m plateau.
     const [base, tip] = point.rects as [typeof point.rects[0], typeof point.rects[0]];
@@ -163,7 +163,7 @@ describe('the sea in the land', () => {
   });
 
   it('carries every street over the canal on a bridge, its footways fenced by parapets', () => {
-    const canal = L.water.find((w) => w.name === 'Cortez Canal')!.bounds;
+    const canal = L.water.find((w) => w.name === 'Cartier Canal')!.bounds;
     const bridges = world.roads.live.filter((n) => rectContains(canal, n.x, n.z));
     expect(bridges.length).toBe(11);
     for (const n of bridges) {
@@ -209,7 +209,7 @@ describe('road network', () => {
   const roads = world.roads;
 
   it('builds the grid of intersections and lanes', () => {
-    // Las Lomas County's nodes and lanes follow the grid's (tests/unit/country_roads.test.ts holds its bends' lengths).
+    // Les Collines County's nodes and lanes follow the grid's (tests/unit/country_roads.test.ts holds its bends' lengths).
     expect(roads.gridNodes.length).toBe(121);
     expect(roads.gridLanes.length).toBeGreaterThan(500);
     for (const lane of roads.lanes) {
@@ -289,7 +289,7 @@ describe('road network', () => {
 
 describe('sidewalk graph', () => {
   const walk = world.walk;
-  it('is connected: the city\'s graph as one, and Las Lomas County\'s verges, which touch none of it, as another', () => {
+  it('is connected: the city\'s graph as one, and Les Collines County\'s verges, which touch none of it, as another', () => {
     const reach = (from: number) => {
       const seen = new Set<number>([from]);
       const queue = [from];

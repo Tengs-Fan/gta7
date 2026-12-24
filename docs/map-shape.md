@@ -1,4 +1,4 @@
-# Freeing San Azura from its squares
+# Freeing Saint-Azur from its squares
 
 The city reads as squares: ten by ten near-equal blocks, every street straight, every wall along an axis, a coast like a box.
 This page is the contract for changing that. It replaces "The road network stays a grid of axis-aligned lines" in `map.md`.
@@ -11,7 +11,7 @@ This page is the contract for changing that. It replaces "The road network stays
 - **A block's kerb is a polygon** (`Block.outline`, world, clockwise from above): curved along its streets, rounded at its corners. The sidewalk lies between the outline and the outline moved in by `SIDEWALK_W`; what the block's lot rectangle leaves free inside is ground of the block's own kind (a wedge of lawn, paving with trees, a car park). Asphalt is whatever no block, quay or beach covers.
 - **The identity is the old city.** With `IDENTITY` frames, straight streets and rectangular outlines, every number the simulation sees must be the same as before, bit for bit: the recorded traces (`sp_trace`, the hash in `mp_core_streaming`) are the oracle of the first stage. Rotated code paths may branch on `frame === IDENTITY` or `rot === 0` where the arithmetic would not come out the same.
 - The new shape comes from one file, `src/world/streetPlan.ts`: where each junction stands, how each street bends, which streets are closed or added, where the coast runs. Nothing else holds a coordinate of the city that the plan could move.
-- Las Lomas County across the Sound stays as it is, joined at its two gateway junctions, which keep their places.
+- Les Collines County across the Sound stays as it is, joined at its two gateway junctions, which keep their places.
 
 ## Agreed since
 
@@ -33,7 +33,7 @@ This page is the contract for changing that. It replaces "The road network stays
 
 ## What the plan gives, and what comes of it
 
-`generateCity(seed, plan)` and `new StaticWorld(seed, plan)` take a `StreetPlan` (`src/world/streets.ts`); without one they stand on San Azura's own, `streetPlan()` (`src/world/streetPlan.ts`), or on what `setStreetPlan` was given last.
+`generateCity(seed, plan)` and `new StaticWorld(seed, plan)` take a `StreetPlan` (`src/world/streets.ts`); without one they stand on Saint-Azur's own, `streetPlan()` (`src/world/streetPlan.ts`), or on what `setStreetPlan` was given last.
 
 - `nodes`: x, z of junction (i, j) at `2 * (j * 11 + i)`. The gateways (0, 2) and (0, 8) stay where the grid has them; the city throws if they do not.
 - `bends['h<i>,<j>']`, `bends['v<i>,<j>']`: the points between a street's two junctions, from west to east or from north to south, taken as they are. The canal's stretches are `v3,<j>`. With `smooth` a spline runs through them instead.
@@ -55,7 +55,7 @@ The shops with rooms find their fronts by block on a bent plan. A gun shop's roo
 
 ## Two cities
 
-The game, the server and a multiplayer client stand on San Azura's own plan; a server and a client that disagree are kept apart by `PROTOCOL_VERSION`.
+The game, the server and a multiplayer client stand on Saint-Azur's own plan; a server and a client that disagree are kept apart by `PROTOCOL_VERSION`.
 The unit tests stand on `GRID_PLAN` (`tests/support/gridCity.ts`): it is the engine's test bench, and its coordinates, recorded traces and hashes are its own.
 `vitest.config.ts` has three projects: `grid` runs every file on the old straight grid, `bend` and `lake` run the files named in `BEND` a second and a third time, unchanged, on the Bend and on the Lakefront, the city the game stands on.
 A test that is to run on both must name places (`roads.node(i, j)`, a POI, `laneX(lane, s)`) and measure along the lane or in a building's frame, never along x or z.
@@ -65,7 +65,7 @@ In the browser tests a single-player page stands on the grid unless `boot` is to
 
 - A special block (`STANDS` in `src/world/rows.ts`) puts its place on its street's building line and closes the block with rows; what else it holds is in `layout.sites`.
 - A turn is an arc of a circle, `Turn.radius` its tightest; drivers take it, and a street that bends in a junction, at the speed that radius allows.
-- AzuraLink's places are metres `s` along its line: `railAt(m, s)`, `carsAt(m, s)`.
+- AzurLink's places are metres `s` along its line: `railAt(m, s)`, `carsAt(m, s)`.
 - Where two gangs' turfs have only the canal between them, they meet on its bridges (`turfBorders`).
 - A front with a room behind it shows what the room is (`storefrontPlan`); on the grid the fronts come out that way by themselves.
 - A street run's medal times grow and shrink with its length.

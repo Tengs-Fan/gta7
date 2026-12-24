@@ -1,4 +1,4 @@
-// Las Lomas County's farms (world/country/farms.ts) in the sim: the cows, the scarecrows and the propane tank.
+// Les Collines County's farms (world/country/farms.ts) in the sim: the cows, the scarecrows and the propane tank.
 // - A cow tipped at night (E beside a standing one, TIP_FROM to TIP_TO; in single player only) or knocked over by a car
 //   lies there until DAWN, when every cow in the county gets back up. That is a rule of the clock alone, which a
 //   multiplayer client's mirror applies as well (net/mirror.ts): no message stands a prop up again.

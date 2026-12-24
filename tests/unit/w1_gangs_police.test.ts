@@ -566,7 +566,7 @@ describe('VAL-COP2-005/006: pursuit bounds hold with roadblocks and spike strips
     expect(stuck / unitSec).toBeLessThanOrEqual(0.08);
     expect(worst).toBeLessThanOrEqual(40);
     // Over three short runs the share swings more than the full 20 x 180 s run's (57-58% once a car chased at three
-    // stars draws turf fire, against its 45% bound); these seeds cross Los Halcones' turf and read 30%.
+    // stars draws turf fire, against its 45% bound); these seeds cross Les Faucons' turf and read 30%.
     expect(near / samples).toBeGreaterThanOrEqual(FULL ? 0.45 : 0.25);
   });
 });

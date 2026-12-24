@@ -308,7 +308,7 @@ export function lensAt(h: SignalHead, k: number): [number, number, number] {
 
 /**
  * Where a signal stands: on an avenue's approach a mast arm reaches over both its lanes with a head over each, on a
- * street's a bracket arm puts one over its lane, and at Las Lomas County's junction a span wire hangs them (signalHeads.ts
+ * street's a bracket arm puts one over its lane, and at Les Collines County's junction a span wire hangs them (signalHeads.ts
  * signalStyle picks).
  */
 export type SignalStyle = 'mast' | 'bracket' | 'span';
@@ -343,7 +343,7 @@ const overPair = (x: number): [SignalHead, SignalHead] => [{ ...OVER, x, z: OVER
 const laneIn = (width: number, k: number) => -(width / 2 + PROP_INSET - LANE_W * (k + 0.5));
 
 /**
- * Las Lomas County's junction at Dry Creek, 16 m across: from each corner's wooden pole a span wire runs to the
+ * Les Collines County's junction at Dry Creek, 16 m across: from each corner's wooden pole a span wire runs to the
  * junction's middle (local -SPAN_MID, -SPAN_MID), the four meeting there, and each approach's head hangs from its corner's
  * wire over the approach's inner lane, under its countdown, the backplate's foot 7.1 m over the road.
  */

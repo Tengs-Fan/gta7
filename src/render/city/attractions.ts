@@ -2,7 +2,7 @@
 // solids and the barn's garage walls. Hollister Farm: the barn over the garage it is (structures.ts draws its walls and
 // roof slab) and the farmhouse's porch, in the county's farm kit (render/country/farms.ts), the barn's sign, the silo,
 // the farm stand and the hay bales over the farm's kicker.
-// All of it is one draw (see Atlas). Eternal Palms Cemetery is in cemetery.ts, but for its lettering.
+// All of it is one draw (see Atlas). Eternal Rest Cemetery is in cemetery.ts, but for its lettering.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -93,7 +93,7 @@ export function buildAttractionViews(view: CityView): void {
   tri(g, P(-hl, -hw, 0), P(hl, -hw, 0), P(hl, -hw, r.height), [-sx, 0, -sz], straw);
   face(g, P(hl, -hw, 0), P(hl, hw, 0), P(hl, hw, r.height), P(hl, -hw, r.height), [fx, 0, fz], [0.72, 0.58, 0.3]);
 
-  // --- Eternal Palms Cemetery
+  // --- Eternal Rest Cemetery
   g.stand(IDENTITY);
   painted.stand(IDENTITY);
   buildCemeteryView(view, (text, stone, w, h, x, y, z, rot) => {

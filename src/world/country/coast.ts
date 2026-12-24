@@ -3,7 +3,7 @@
 // them every number recorded on it.
 //
 // It gains and loses only empty ground: every plot, road and thing that stands on the county stays on its land
-// (tests/unit/county_coast.test.ts). On the east it only gains, up to capes that leave Lomas Sound 110 m of water, and it
+// (tests/unit/county_coast.test.ts). On the east it only gains, up to capes that leave Collines Sound 110 m of water, and it
 // keeps the old shore where the causeway and the bridge land. The river's mouth is the cove in the north, the marsh with
 // its islets the one in the south.
 

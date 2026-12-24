@@ -1,4 +1,4 @@
-// Smuggler's Key (world/offshore.ts): the broken stone walls of Fort Contraband's battery, its two guns, the fishing boat
+// Smuggler's Isle (world/offshore.ts): the broken stone walls of Fort Contraband's battery, its two guns, the fishing boat
 // wrecked on the rocks and the island's signboards. Built once from the world, a handful of draws, the same on every
 // tier; the walls are solid in the sim, the rest is dressing nothing collides with.
 

@@ -1598,7 +1598,7 @@ describe('a tutorial hint goes once it no longer applies', () => {
   });
 });
 
-describe('San Azura quick start and real frame timing', () => {
+describe('Saint-Azur quick start and real frame timing', () => {
   it('reports two FPS for half-second frames while retaining the physics time clamp', () => {
     const { game } = playGame();
     game.newGame({ intro: false });

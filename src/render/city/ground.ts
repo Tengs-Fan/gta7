@@ -283,7 +283,7 @@ export function buildGround(view: CityView): void {
   const plaza = patch('plaza');
   const prom = new Flats(surfaces.tile(DETAIL.plaza), [['aGround', 4], ['aStrip', 4]]);
   const wood = new Flats(4, []);
-  // A quay's small beach, of Ocean Beach's sand (coast.ts).
+  // A quay's small beach, of Sable Beach's sand (coast.ts).
   const sand = new GeoBuilder(false);
   const slope = (v: P): P => ({ x: (riseAt(rises, v.x + 1, v.z) - riseAt(rises, v.x - 1, v.z)) / 2, z: (riseAt(rises, v.x, v.z + 1) - riseAt(rises, v.x, v.z - 1)) / 2 });
   const face: ShorePoint[][] = [];
@@ -338,7 +338,7 @@ export function buildGround(view: CityView): void {
   const roads = view.world.roads;
   const pad = kerbCode({ seed: 0, into: false, walled: false, pad: true });
   for (const t of tactilePads(layout, roads)) layBand(walk, t, y + 0.01, (along, d) => [d, along, d, pad]);
-  // Las Lomas County's links run through the west promenade at road level (render/country/roads.ts draws their mouths): the
+  // Les Collines County's links run through the west promenade at road level (render/country/roads.ts draws their mouths): the
   // kerbs either side of each, and their kerbstones, a strip of the sidewalk a centimetre over the promenade.
   const stones = kerbCode({ seed: 1, into: false, walled: false, pad: false });
   for (const m of roads.mouths) for (const line of [new KerbLine(Float64Array.of(m.maxX, m.minZ, m.minX, m.minZ), false), new KerbLine(Float64Array.of(m.minX, m.maxZ, m.maxX, m.maxZ), false)]) {

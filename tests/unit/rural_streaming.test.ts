@@ -1,4 +1,4 @@
-// Traffic in Las Lomas County's open fields (docs/map.md): a fast drive round the Lomas Highway meets oncoming cars,
+// Traffic in Les Collines County's open fields (docs/map.md): a fast drive round the Collines Highway meets oncoming cars,
 // spawned out of view or beyond the 320 m the never-pop-in rule looks, never in view nearer; seen from the city, cars come
 // in over the causeway; the county's cruisers are the sheriff's tan ones, the city's black; and the scanner's lines in
 // the county are the sheriff's dispatcher's.
@@ -17,7 +17,7 @@ function onward(lane: Lane): Lane {
   return (lane.turns.find((t) => t.kind === 'straight') ?? lane.turns[0]!).to;
 }
 
-describe('Las Lomas County: traffic in the open', () => {
+describe('Les Collines County: traffic in the open', () => {
   it('meets oncoming traffic on a fast drive round the highway, none of it spawned in view within 320 m', () => {
     const sim = makeSim({ seed: 4, police: false, ambient: true, startHour: 12 });
     const roads = sim.roads;
@@ -61,7 +61,7 @@ describe('Las Lomas County: traffic in the open', () => {
     expect(rectContains(COUNTY_BOUNDS, car.pos.x, car.pos.z)).toBe(true);
   }, 60_000);
 
-  it("brings traffic in over the Magnolia Causeway to a player on the city's side of it, out of his view, on its own generator", () => {
+  it("brings traffic in over the Maple Causeway to a player on the city's side of it, out of his view, on its own generator", () => {
     const sim = makeSim({ seed: 5, police: false, ambient: true, startHour: 12 });
     // On Harbor Blvd's pavement by the causeway's gateway, looking west down it and back into the city by turns.
     const g = sim.roads.node(0, 2);
@@ -97,7 +97,7 @@ describe('Las Lomas County: traffic in the open', () => {
   }, 60_000);
 });
 
-describe('Las Lomas County: the sheriff', () => {
+describe('Les Collines County: the sheriff', () => {
   it('sends tan cruisers in the county and black ones in the city', () => {
     const sim = makeSim({ seed: 2, police: true, ambient: false, startHour: 12 });
     const car = sim.spawnVehicle('sedan', -980, -272, -Math.PI / 2);

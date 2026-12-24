@@ -1,11 +1,11 @@
-// Wave 1 gangs and police in the real game: Los Halcones turn on a player who draws a pistol in their turf, and at 3
+// Wave 1 gangs and police in the real game: Les Faucons turn on a player who draws a pistol in their turf, and at 3
 // stars a roadblock with a spike strip stands ahead on the avenue he drives; its strip bursts his tyres.
 
 import { expect, test } from '@playwright/test';
 
 import { boot, newGame, type Api } from './helpers';
 
-test('a pistol drawn in Halcones turf turns the members on the player', async ({ page }) => {
+test('a pistol drawn in Faucons turf turns the members on the player', async ({ page }) => {
   const errors = await boot(page);
   await newGame(page);
   await page.evaluate(() => {

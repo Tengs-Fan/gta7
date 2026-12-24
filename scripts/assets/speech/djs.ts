@@ -60,8 +60,8 @@ export const DJS: Readonly<Record<string, Dj>> = {
         'Fun fact. Every song on this station was recorded in a parked car, engine running.',
         'I drove past the pier tonight. Pink lights, empty boardwalk, one sad seagull. Perfect.',
       ],
-      night: ["It's late, San Azura. The neon is humming, and so am I.", 'Night shift, night owls, night drivers. This hour belongs to you.'],
-      rain: ['Rain on the windshield, neon in the puddles. Honestly? This is the look.', "It's raining, San Azura. Wipers on the beat, please."],
+      night: ["It's late, Saint-Azur. The neon is humming, and so am I.", 'Night shift, night owls, night drivers. This hour belongs to you.'],
+      rain: ['Rain on the windshield, neon in the puddles. Honestly? This is the look.', "It's raining, Saint-Azur. Wipers on the beat, please."],
       chase: [SIRENS, 'Somebody out there is in a hurry. Neon Drive is your getaway soundtrack.'],
       gotAway: ['Sirens fading in the rear-view. Neon Drive. Smooth.', 'And just like that, the helicopter goes home. Easy, baby.'],
     },
@@ -111,7 +111,7 @@ export const DJS: Readonly<Record<string, Dj>> = {
     voice: XIAOYUE,
     slug: 'moonlight-95-3',
     links: {
-      ident: ['這裡是月光電台，九十五點三。夜深了，聖阿蘇拉還醒著。', '月光電台，九十五點三。陪你到天亮。', '各位夜貓子，你在聽的是月光電台，九十五點三。'],
+      ident: ['這裡是月光電台，九十五點三。夜深了，聖阿祖爾還醒著。', '月光電台，九十五點三。陪你到天亮。', '各位夜貓子，你在聽的是月光電台，九十五點三。'],
       banter: [
         '我是小月。還沒睡的朋友，今晚就讓我陪你。',
         [
@@ -199,11 +199,11 @@ export const DJS: Readonly<Record<string, Dj>> = {
     voice: 'am_puck,am_liam',
     speed: 1.08,
     links: {
-      ident: ['Wipeout, ninety nine point five, live from Ocean Beach. Surf is up.', 'Wax your board and floor it. This is Wipeout.'],
+      ident: ['Wipeout, ninety nine point five, live from Sable Beach. Surf is up.', 'Wax your board and floor it. This is Wipeout.'],
       banter: [
         'Tad Tubular on Wipeout. Surf report: wet.',
         'Lost my board again. If you find it, it is yours now.',
-        'Ocean Beach, dude. Sand in the car is a lifestyle.',
+        'Sable Beach, dude. Sand in the car is a lifestyle.',
         "Fun fact. Sharks can't surf. Respect the sharks anyway.",
       ],
       night: ["Night surf, dude. Can't see the waves. Can't see the sharks.", "Moon's out, tide is high, and so is the reverb."],
@@ -218,7 +218,7 @@ export const DJS: Readonly<Record<string, Dj>> = {
     dj: 'Vinyl Vic',
     voice: 'am_onyx,am_michael',
     links: {
-      ident: ['Boom Bap, one oh one point three. Real beats for real streets.', 'This is Boom Bap. Turn it up, roll it slow.', 'Boom Bap, one oh one three. Keeping San Azura nodding since forever.'],
+      ident: ['Boom Bap, one oh one point three. Real beats for real streets.', 'This is Boom Bap. Turn it up, roll it slow.', 'Boom Bap, one oh one three. Keeping Saint-Azur nodding since forever.'],
       banter: [
         "Vinyl Vic here. If your neck ain't nodding, check your pulse.",
         "Back in my day we sampled our parents' records. Then they grounded us.",

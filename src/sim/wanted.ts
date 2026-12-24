@@ -145,7 +145,7 @@ export class WantedSystem {
   /**
    * This chase's getaway pays nothing: its stars were not all earned by crimes in free roam (something set the level: a
    * mission, a cheat such as COPMAGNET, the debug tools; a mission pinned a floor under it, or ran while it lasted), or
-   * the player took to the sea during it, where no police unit follows (a Marlin from the Marina loses three stars in
+   * the player took to the sea during it, where no police unit follows (a Muskie from the Marina loses three stars in
    * 53 s with no risk at all: $1,400 a minute). Cleared as a new chase starts from no stars.
    */
   private unearned = false;

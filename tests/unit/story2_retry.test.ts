@@ -180,7 +180,7 @@ describe('chapter 2 retry and checkpoints', () => {
     expect(Math.hypot(sim.player.pos.x - meet.x, sim.player.pos.z - meet.z)).toBeLessThan(12);
     expect(Math.hypot(r.vehicles[0]!.pos.x - meet.x, r.vehicles[0]!.pos.z - meet.z)).toBeLessThan(3);
     enterVehicle(sim, r.vehicles[0]!);
-    stepUntil(sim, objectiveIs(sim, 'Ram the Tiburones car off the road (2/2)'), 3);
+    stepUntil(sim, objectiveIs(sim, 'Ram the Requins car off the road (2/2)'), 3);
     const cars = tagged(sim, 'off_the_road');
     console.log(`Off the Road after the retry: ${cars.map((v) => v.kind).join(', ')}`);
     expect(cars.map((v) => v.kind)).toEqual(['pickup', 'sedan']);
@@ -258,7 +258,7 @@ describe('chapter 2 retry and checkpoints', () => {
     enterVehicle(sim, active(sim).vehicles.find((v) => v.kind === 'muscle')!);
     stepUntil(sim, objectiveIs(sim, /^Break out/), 3);
     parkAt(sim, s.passMouth.x, s.passMouth.z, s.passMouth.heading);
-    stepUntil(sim, objectiveIs(sim, 'Lose the cops in Las Lomas Valley'), 2);
+    stepUntil(sim, objectiveIs(sim, 'Lose the cops in Les Collines Valley'), 2);
     expect(active(sim).checkpointReached).toBe(3);
     sim.cheats.godMode = false;
     sim.combat.damageCharacter(sim.player, 999, null, 'fall', 0, -1, 0);
@@ -280,11 +280,11 @@ describe('chapter 2 retry and checkpoints', () => {
     expect(sim.wanted.floor).toBe(0);
     expect(tagged(sim, 'last_call').length).toBe(1);
     enterVehicle(sim, r.vehicles[0]!);
-    stepUntil(sim, objectiveIs(sim, 'Lose the cops in Las Lomas Valley'), 2);
+    stepUntil(sim, objectiveIs(sim, 'Lose the cops in Les Collines Valley'), 2);
     // On his own out there, the stars go; down at the lake the job is done.
     sim.police.dismissAll();
     parkAt(sim, -1990, -520);
-    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Lomas'), 150);
+    stepUntil(sim, objectiveIs(sim, 'Drive down to the dock on Lake Collines'), 150);
     parkAt(sim, s.lake.x, s.lake.z);
     stepUntil(sim, () => r.won, 5);
   });

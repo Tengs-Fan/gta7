@@ -1,5 +1,5 @@
-// The Coyote Ridge Hill Climb: a timed run up the fire road on Coyote Ridge in Las Lomas County, from the gate at its
-// turn-off on the Lomas Highway round the switchbacks to Lookout Point (world/country/hills.ts). In any road vehicle at
+// The Coyote Ridge Hill Climb: a timed run up the fire road on Coyote Ridge in Les Collines County, from the gate at its
+// turn-off on the Collines Highway round the switchbacks to Lookout Point (world/country/hills.ts). In any road vehicle at
 // the foot gate, T starts it: stop in the gate, a three-second countdown, then six gates in order against the clock, with
 // bronze, silver and gold, cash and a saved best as on the Gull Regatta. Single player only.
 

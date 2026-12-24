@@ -18,7 +18,7 @@ export const SHOP_KINDS: readonly ShopKind[] = [
   kind('DONUTS', 0xe85a9a, 'sl'),
   kind('PAWN', -1, 's'),
   kind('LAUNDROMAT', 0x3c7fd6, 'sl'),
-  kind('TACOS', 0xf28c28, 'bs'),
+  kind('POUTINE', 0xf28c28, 'bs'),
   kind('BAIL BONDS', -1, 'sl'),
   kind('SURF SHOP', 0x19a7a0, 'bs'),
   kind('ARCADE', -1, 'bsl'),

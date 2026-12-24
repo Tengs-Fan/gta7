@@ -37,7 +37,7 @@ class Art:
 
 R = random.Random(7)
 PAL = ['#c8452f', '#e0a53a', '#2d5f73', '#1d2430', '#e8dcc2', '#7a9a6a', '#8d3f5c', '#4a7fa5', '#d9d3c7', '#30302f', '#e07a3c', '#5a4a86']
-BANDS = ['THE GULLS', 'Low Tide', 'KESTREL', 'Azura Nights', 'PALM RIOT', 'Marlow', 'NO EXIT', 'The Dockers', 'SOLAR', 'Velvet Pier', 'KNOTS', 'Hillcrest', 'DUNE', 'Second Hand', 'RED LINE', 'Miss Ocean']
+BANDS = ['THE GULLS', 'Low Tide', 'KESTREL', 'Azur Nights', 'PINE RIOT', 'Marlow', 'NO EXIT', 'The Dockers', 'SOLAR', 'Velvet Pier', 'KNOTS', 'Hillcrest', 'DUNE', 'Second Hand', 'RED LINE', 'Miss Ocean']
 def sleeve(i):
     a = Art(110, 110, R.choice(PAL)); k = i % 8; c = R.sample(PAL, 4)
     if k == 0:
@@ -96,9 +96,9 @@ def hands(a):
     a.rect(.22, .84, .67, 1.18, '#d9a183', .1); a.text('Manicure', .5, .16, .24, '#7c2a4e', SCRIPT); a.text('GEL  $25', .5, 1.36, .17, '#7c2a4e', HEAVY)
 def walkins(a): motif(a, 2, .5, .72, .36); motif(a, 0, .22, 1.02, .15); motif(a, 0, .78, 1.02, .15); a.text('WALK-INS', .5, .17, .2, '#e9dfc6', COND); a.text('welcome', .5, 1.32, .24, '#c8452f', SCRIPT)
 poster('sale', '#f4ead0', sale); poster('slice', '#24553a', slice_); poster('gig', '#1d2430', gig); poster('eggs', '#a8322a', eggs); poster('hands', '#f3dfdc', hands); poster('walkins', '#17181c', walkins)
-def taco(a):
-    a.d.pieslice([.14 * a.w, .45 * a.w, .86 * a.w, 1.25 * a.w], 180, 360, fill='#e3a63c'); [a.ell(.24 + j * .075, .52 + .1 * abs(j - 3.5) / 3.5, .06, .06, ['#5f8f3c', '#b5301f', '#e9d9a0'][j % 3]) for j in range(8)]; a.d.pieslice([.18 * a.w, .53 * a.w, .82 * a.w, 1.2 * a.w], 180, 360, fill='#eebb55')
-    a.text('3 TACOS', .5, .2, .24, '#fff2d2', COND); a.text('$7', .5, 1.15, .36, '#ffd23e', HEAVY)
+def taco(a):  # The poster of the poutine shop (its cell keeps its old name): fries, gravy and curds in a red carton.
+    [a.rect(.24 + j * .065, .5 + .04 * (j % 3), .285 + j * .065, .92, '#f2c14e') for j in range(8)]; a.ell(.5, .74, .27, .09, '#7a4a21'); [a.ell(x, y, .05, .04, '#fff3d0') for x, y in ((.36, .72), (.47, .68), (.6, .73), (.53, .78), (.42, .79))]; a.poly([.18, .76, .82, .76, .72, 1.03, .28, 1.03], '#d64534')
+    a.text('POUTINE', .5, .2, .24, '#fff2d2', COND); a.text('$7', .5, 1.15, .36, '#ffd23e', HEAVY)
 poster('tacos', '#b8461f', taco)
 def cap(a): a.rect(.3, .55, .7, 1.05, '#f4efe4', .04); a.ell(.5, .55, .2, .06, '#5a3420'); a.d.arc([.62 * a.w, .62 * a.w, .86 * a.w, .92 * a.w], 270, 90, fill='#f4efe4', width=int(.045 * a.w)); [a.line([x, .46, x + .04, .38, x - .02, .3], '#cdbfa8', .02) for x in (.42, .52, .62)]; a.text('Bean There', .5, .16, .24, '#f0e4cc', SCRIPT); a.text('FLAT WHITE $4', .5, 1.28, .15, '#e0a53a', HEAVY)
 poster('coffee', '#3a2a20', cap)
@@ -111,7 +111,7 @@ poster('flu', '#eef4ef', pills)
 
 def hours(a): a.text('HOURS', .5, .2, .24, '#f4efe2', COND); [a.text(t, .5, .5 + i * .15, .13, '#f4efe2', HEAVY) for i, t in enumerate(('MON - THU 9 - 8', 'FRI - SAT 9 - 10', 'SUNDAY 10 - 6'))]; a.rect(.15, 1.02, .85, 1.03, '#f4efe2'); a.text('no pets', .5, 1.14, .17, '#ffd23e', SCRIPT); a.text('no refunds', .5, 1.32, .17, '#ffd23e', SCRIPT)
 poster('hours', '#23262b', hours)
-def cards_(a): [(a.rect(.08 + .44 * (i % 2), .08 + .29 * (i // 2), .48 + .44 * (i % 2), .33 + .29 * (i // 2), c, .03), a.text(t, .28 + .44 * (i % 2), .2 + .29 * (i // 2), .11, '#fff6dc', HEAVY, .34)) for i, (c, t) in enumerate((('#223a7a', 'AZURA'), ('#c8452f', 'TAP'), ('#2c8a5a', 'BAYPAY'), ('#1d1f24', 'CASH')))]; a.ell(.5, 1.05, .3, .3, '#d8261c'); a.ell(.5, 1.05, .24, .24, '#f7f3ea'); a.text('PUSH', .5, 1.05, .15, '#d8261c', HEAVY)
+def cards_(a): [(a.rect(.08 + .44 * (i % 2), .08 + .29 * (i // 2), .48 + .44 * (i % 2), .33 + .29 * (i // 2), c, .03), a.text(t, .28 + .44 * (i % 2), .2 + .29 * (i // 2), .11, '#fff6dc', HEAVY, .34)) for i, (c, t) in enumerate((('#223a7a', 'AZUR'), ('#c8452f', 'TAP'), ('#2c8a5a', 'BAYPAY'), ('#1d1f24', 'CASH')))]; a.ell(.5, 1.05, .3, .3, '#d8261c'); a.ell(.5, 1.05, .24, .24, '#f7f3ea'); a.text('PUSH', .5, 1.05, .15, '#d8261c', HEAVY)
 poster('stickers', (0, 0, 0, 0), cards_)
 def lost(a): a.text('LOST CAT', .5, .16, .2, '#1a1a1a', HEAVY); a.rect(.16, .3, .84, .88, '#b9b2a4'); a.ell(.5, .64, .2, .17, '#4a3a2e'); [a.poly([.5 + q * .19, .6, .5 + q * .08, .5, .5 + q * .17, .38], '#4a3a2e') for q in (-1, 1)]; [a.ell(.5 + q * .08, .62, .03, .03, '#d8c84a') for q in (-1, 1)]; a.text('answers to Lou', .5, 1.02, .13, '#1a1a1a', SCRIPT); [a.rect(.08 + i * .143, 1.2, .2 + i * .143, 1.46, '#dcd8cc') for i in range(6) if i != 3]
 poster('lost', '#f2efe6', lost)
@@ -124,7 +124,7 @@ def board(name, bg, title, rows, c, tc):
         x = .05 + .48 * (j % 2); y = .15 + .075 * (j // 2); ft = font(COND, .045 * a.w); a.d.text((x * a.w, y * a.w), n, font=ft, fill=c, anchor='lm'); a.d.text(((x + .41) * a.w, y * a.w), p, font=ft, fill=tc, anchor='rm')
     a.put(name)
 board('menuPizza', '#f3ead6', 'WHOLE PIES', [('Margherita', '14'), ('Pepperoni', '16'), ('White pie', '16'), ('The Works', '19'), ('Mushroom', '15'), ('Garlic knots', '5'), ('Calzone', '9'), ('Cold soda', '2')], '#2a2320', '#b5301f')
-board('menuTaco', '#1f4a4c', 'TACOS  BURRITOS', [('Carnitas', '4'), ('Al pastor', '4'), ('Baja fish', '5'), ('Asada', '5'), ('Big burrito', '11'), ('Nachos', '8'), ('Horchata', '3'), ('Lime soda', '3')], '#f3ead6', '#ffd23e')
+board('menuTaco', '#1f4a4c', 'POUTINE  FRITES', [('Classic', '7'), ('Cheese curds', '2'), ('Smoked meat', '10'), ('Galvaude', '9'), ('Big poutine', '11'), ('Frites', '5'), ('Spruce beer', '3'), ('Cream soda', '3')], '#f3ead6', '#ffd23e')
 board('menuCafe', '#1b1c1c', 'coffee', [('espresso', '3'), ('flat white', '4'), ('cortado', '4'), ('cold brew', '5'), ('tea', '3'), ('croissant', '4'), ('banana bread', '4'), ('oat milk', '+1')], '#d9d2c0', '#e6c58a')
 board('washPrices', '#2f6f86', 'WASH  DRY  FOLD', [('Single load', '3.50'), ('Double load', '5.00'), ('Giant load', '8.25'), ('Dry 6 min', '0.25'), ('Soap', '1.00'), ('Lost socks', 'free')], '#f1f4f2', '#ffe08a')
 

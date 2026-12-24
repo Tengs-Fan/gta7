@@ -276,15 +276,15 @@ export class GameRenderer {
   /** The wave-1 jobs' bins and water jet, and the signs and structures of their places. */
   readonly activityFx = new ActivityFxView();
   sites!: SiteView;
-  /** Turbine Row out at sea, and Smuggler's Key's ruins, guns, wreck and signs. */
+  /** Turbine Row out at sea, and Smuggler's Isle's ruins, guns, wreck and signs. */
   turbines!: TurbineView;
   offshore!: OffshoreView;
-  /** Las Lomas County: its ground, roads and the Southgate Bridge's arch, in cells hidden past the fog. */
+  /** Les Collines County: its ground, roads and the Southgate Bridge's arch, in cells hidden past the fog. */
   country!: CountryView;
   /** The Gull Regatta's buoys while one runs. */
   readonly regatta = new RegattaView();
   private readonly carSheet = new CarSheet();
-  /** AzuraLink: the beam, the stations and the train. */
+  /** AzurLink: the beam, the stations and the train. */
   monorail!: MonorailView;
   /** Grenades and molotovs in flight, the throw's aiming arc and molotov fires. */
   readonly throwView = new ThrowView();
@@ -1362,7 +1362,7 @@ export class GameRenderer {
     for (const h of sim.helis) helicopterGlows(h, this.time, strength > 0.5, (g) => ls.addGlow(g));
     const lamp = sim.missions.active?.lamp;
     if (lamp && strength > 0) ls.addGlow({ kind: 'searchlight', x: lamp.x, y: lamp.y, z: lamp.z, fx: 0, fz: 0 });
-    // Las Lomas County's reflector posts shine back at the player's own lit car.
+    // Les Collines County's reflector posts shine back at the player's own lit car.
     this.country.reflectors.glow(ls, playerCar && this.vehicleViews.get(playerCar.id)?.lightsOn ? playerCar : null, strength);
     if (this.wet > 0.01) {
       this.offerLampStreaks();
@@ -1490,7 +1490,7 @@ export class GameRenderer {
     seated.front = inside ? streetcarFront(inside) : -1;
     this.rain.shelter(inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
-    // Riding AzuraLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
+    // Riding AzurLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
     const subject = sim && this.cameraCtl.mode === 'play' ? (riding ? this.cameraCtl.occlusionSubject()! : this.me(sim).pos()) : null;
     // The sun map is centred FAR_AHEAD m ahead of the camera along the view, at the player's height; the near cascade
     // NEAR_AHEAD m ahead. The title flyover keeps the map over the city it circles.
@@ -1531,7 +1531,7 @@ export class GameRenderer {
     this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position, this.floods.lit);
     this.city.update(night, hours, this.time, rain, this.env.lamps);
     this.city.detail(cam.position.x, cam.position.z, this.cameraCtl.baseFov / cam.fov);
-    // Off the city's land (Las Lomas County and the links to it), a prop, an activity site's sign or an interaction
+    // Off the city's land (Les Collines County and the links to it), a prop, an activity site's sign or an interaction
     // marker past the fog's far end and the county's margin is fully fogged: it is not drawn, as the county's own cells
     // are not (the software tier culls props nearer, below). On the land only the county's own props are culled so; the
     // objective beams, unfogged, are always drawn. Before the props' own update, which shows the lighthouse's beam only
@@ -1562,7 +1562,7 @@ export class GameRenderer {
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position);
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
-      // Scoped, in a streetcar's seat, or riding AzuraLink (he waits out of sight at the far station), the player is not drawn.
+      // Scoped, in a streetcar's seat, or riding AzurLink (he waits out of sight at the far station), the player is not drawn.
       this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding || inside ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.boarding.cars = sim.vehicles;

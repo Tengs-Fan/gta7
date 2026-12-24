@@ -1,4 +1,4 @@
-// The attractions pass (src/world/attractions.ts): Hollister Farm and Eternal Palms Cemetery rebuilt on their cells, the
+// The attractions pass (src/world/attractions.ts): Hollister Farm and Eternal Rest Cemetery rebuilt on their cells, the
 // corn maze, the cover rule, the barn, the pumpkins and the epitaphs (src/sim/farm.ts, src/sim/epitaphs.ts).
 
 import { describe, expect, it } from 'vitest';
@@ -58,7 +58,7 @@ function drive(sim: Sim, x: number, z: number, heading: number, speed: number) {
 describe('the attractions pass', () => {
   it('names the two cells after their places', () => {
     const W = world();
-    for (const [a, name] of [[farmOf(W), 'Hollister Farm'], [cemeteryOf(W), 'Eternal Palms Cemetery']] as const) {
+    for (const [a, name] of [[farmOf(W), 'Hollister Farm'], [cemeteryOf(W), 'Eternal Rest Cemetery']] as const) {
       expect(a.name).toBe(name);
       expect(W.zoneName(rectCX(a.rect), rectCZ(a.rect))).toBe(name);
     }

@@ -1,5 +1,5 @@
 // The parks' and the plaza's fountains: a moulded stone basin on a step, and in it two stone bowls (Hillcrest Green and
-// Southgate Square), three bronze dolphins round a pillar (Azura Park) or a ring of bronze with jets round it (Civic
+// Southgate Square), three bronze dolphins round a pillar (Azur Park) or a ring of bronze with jets round it (Civic
 // Plaza). The water falls and rises in streaks that run with the wind's clock. All of it stands inside the layout's round
 // collider (3.3 m) but for the step at its foot.
 
@@ -11,7 +11,7 @@ export type FountainKind = 'bowls' | 'dolphins' | 'ring';
 
 /** The kind that stands at (x, z). */
 export function fountainKind(zone: string): FountainKind {
-  return zone === 'Civic Plaza' ? 'ring' : zone === 'Azura Park' ? 'dolphins' : 'bowls';
+  return zone === 'Civic Plaza' ? 'ring' : zone === 'Azur Park' ? 'dolphins' : 'bowls';
 }
 
 const WATER = 0.52;

@@ -6,7 +6,7 @@ import type { VehicleKind } from '../specs';
 import type { MissionCtx, Script } from './runner';
 import { chapter2Spots, type LaneSpot } from './spots';
 
-/** Tiburones teal: their vans and cars. */
+/** Requins teal: their vans and cars. */
 export const TIBURONES = 0x0e7c7b;
 
 /**

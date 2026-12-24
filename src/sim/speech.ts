@@ -6,7 +6,7 @@ import index from '../assets/speech/speech.json';
 
 /** A talk piece's kind: a serial's chapters air in order. */
 export type TalkKind = 'host' | 'call' | 'news' | 'ad' | 'ident' | 'serial';
-/** The talk shows: AZURA TALK's, THE BOWL's, SAPR's and STATIC's. */
+/** The talk shows: AZUR TALK's, THE BOWL's, SAPR's and STATIC's. */
 export type ShowId = 'azura' | 'bowl' | 'sapr' | 'static';
 export type BarkKind =
   | 'greet' | 'hurt' | 'jacked' | 'panic' | 'rammed' | 'witness' | 'freeze' | 'shots' | 'officerDown' | 'pullOver' | 'arrest' | 'turf'
@@ -47,11 +47,11 @@ export interface SpeechIndex {
   dj: Record<string, Partial<Record<LinkKind, string[]>>>;
   /** The announce and back-announce of each of a music station's hits (stations/playlists.ts HITS, in order). */
   tracks: Record<string, Array<{ front: string; back: string }>>;
-  /** The clip of each sentence the Azura Newsdesk can read (src/audio/newsText.ts), by its text. */
+  /** The clip of each sentence the Azur Newsdesk can read (src/audio/newsText.ts), by its text. */
   news: Record<string, string>;
   /** The newsdesk's pieces about each mission, by mission id: when it is passed, and a day later. */
   missionNews: Record<string, { breaking: string; followUp?: string }>;
-  /** AzuraLink's station announcements, by the departing train's destination. */
+  /** AzurLink's station announcements, by the departing train's destination. */
   pa: Record<string, string[]>;
 }
 

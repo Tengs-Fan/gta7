@@ -144,7 +144,7 @@ describe('the first car of the game', () => {
     }
   }, 400_000);
 
-  it('is led down Azura Ave to her garage in the city that has the tower at its end, and by no longer way than another', () => {
+  it('is led down Azur Ave to her garage in the city that has the tower at its end, and by no longer way than another', () => {
     const sim = makeSim({});
     const { layout } = sim.world;
     if (!layout.sights.some((q) => q.id === 'tower')) return;

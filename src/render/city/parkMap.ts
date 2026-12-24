@@ -121,7 +121,8 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
   const known = plans.get(layout);
   if (known) return known;
   const out: ParkArea[] = [];
-  const letters = hillSignLetters(layout.rises).map((l) => l.box);
+  // The hyphen stands over the cross path on struts: the path runs under it.
+  const letters = hillSignLetters(layout.rises).filter((l) => l.char !== '-').map((l) => l.box);
   for (const block of layout.blocks) {
     const square = block.zone === 'Civic Plaza';
     if (square ? layout.sights.some((s) => s.id === 'hall') : block.district !== 'park') continue;
@@ -197,7 +198,7 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
 
 const grounds = new WeakMap<CityLayout, MapArea[]>();
 
-/** The areas whose ground the map draws: the parks, and Eternal Palms Cemetery, which takes nothing else of theirs. */
+/** The areas whose ground the map draws: the parks, and Eternal Rest Cemetery, which takes nothing else of theirs. */
 export function groundPlan(layout: CityLayout): MapArea[] {
   const known = grounds.get(layout);
   if (known) return known;
@@ -228,7 +229,7 @@ export function groundPlan(layout: CityLayout): MapArea[] {
     paths.push([[x, z], [x, to - 1]]);
   }
   const at = (kind: string, r: number) => layout.props.filter((p) => p.kind === kind && inPlanRect(frame, box, p.x, p.z)).map((p) => ({ ...toPlan(frame, p), r }));
-  const area: ParkArea = { zone: 'Eternal Palms Cemetery', square: false, frame, box: all, cx, cz, trees: [...at('cypress', 0.25), ...at('palm', 0.25)], bushes: [], paths, beds: [], lawns: [], court: null, pit: null, graves: at('headstone', 0) };
+  const area: ParkArea = { zone: 'Eternal Rest Cemetery', square: false, frame, box: all, cx, cz, trees: [...at('cypress', 0.25), ...at('palm', 0.25)], bushes: [], paths, beds: [], lawns: [], court: null, pit: null, graves: at('headstone', 0) };
   // Side by side: the first in a column of its own, the others over each other beside it, the cemetery where the map stays lowest.
   const spots = [...parks, area].map((a) => ({ a, w: Math.ceil((a.box.maxX - a.box.minX + 2 * PARK_MARGIN) / PARK_STEP), h: Math.ceil((a.box.maxZ - a.box.minZ + 2 * PARK_MARGIN) / PARK_STEP), u: 0, v: 0 }));
   const [big, last] = [spots[0]!, spots[spots.length - 1]!];

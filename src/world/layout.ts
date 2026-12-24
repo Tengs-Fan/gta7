@@ -1,4 +1,4 @@
-// Deterministic procedural layout of San Azura: road grid, districts, parcels,
+// Deterministic procedural layout of Saint-Azur: road grid, districts, parcels,
 // buildings, street furniture, points of interest, beach, piers and ramps.
 // Pure data, no rendering; consumed by the static world, the simulation and the renderer.
 
@@ -45,13 +45,13 @@ export type PropKind =
   | 'fountain' | 'crane' | 'boat' | 'lighthouse' | 'ferris' | 'billboard' | 'turbine'
   // The attractions (attractions.ts): a corn maze's wall segment (with its footprint, like a container), and the rest.
   | 'corn' | 'pumpkin' | 'headstone' | 'cypress'
-  // Las Lomas County's farms (world/country/farms.ts).
+  // Les Collines County's farms (world/country/farms.ts).
   | 'silo' | 'grainbin' | 'windpump' | 'fence' | 'bale' | 'orchardTree' | 'propane' | 'cow' | 'scarecrow'
-  // Las Lomas County's stop signs (world/country STOP_SIGNS).
+  // Les Collines County's stop signs (world/country STOP_SIGNS).
   | 'stopSign'
-  // Las Lomas County's places (world/country/places.ts): Gas & Grits' pumps, the Moonbeam Drive-In's speaker posts.
+  // Les Collines County's places (world/country/places.ts): Gas & Grits' pumps, the Moonbeam Drive-In's speaker posts.
   | 'pump' | 'speaker'
-  // Las Lomas County's roadside oddities (world/country/oddities.ts): a mailbox or a hand-painted sign on its post, which one in `color`.
+  // Les Collines County's roadside oddities (world/country/oddities.ts): a mailbox or a hand-painted sign on its post, which one in `color`.
   | 'roadside'
   // Pinewood's pines and the valley's (world/country/lakeland.ts): a tall narrow conifer, not the broadleaf trees' round crown.
   | 'pine'
@@ -317,14 +317,14 @@ export interface CityLayout {
   sights: Sight[];
   /** The old distillery, on a plan that has it (distillery.ts). */
   distillery?: Distillery;
-  /** Turbine Row's sea and Smuggler's Key: the battery's walls and the Key's dressing (world/offshore.ts). */
+  /** Turbine Row's sea and Smuggler's Isle: the battery's walls and the Isle's dressing (world/offshore.ts). */
   offshore: Offshore;
   /** The ground's rises (world/terrain.ts): set by settleTerrain, last, once every prop stands. */
   rises: Rise[];
   bounds: Bounds;
-  /** AzuraLink, the monorail along Cortez Canal (world/monorail.ts). */
+  /** AzurLink, the monorail along Cartier Canal (world/monorail.ts). */
   monorail: Monorail;
-  /** Las Lomas County across Lomas Sound (world/country): set by buildCountry, the last pass. */
+  /** Les Collines County across Collines Sound (world/country): set by buildCountry, the last pass. */
   country: Country;
   /**
    * The signals on the drowned cells' corners stand last in `props`, from this index on, after the county's (see drown),
@@ -406,7 +406,7 @@ export function waterAt(layout: CityLayout, x: number, z: number): WaterBody | n
 }
 
 /** The sea off a coast that has moved in from the land rectangle's edge. */
-export const OPEN_SEA: WaterBody = { name: 'San Azura Bay', rects: [], bounds: { minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, area: [] };
+export const OPEN_SEA: WaterBody = { name: 'Saint-Azur Bay', rects: [], bounds: { minX: 0, minZ: 0, maxX: 0, maxZ: 0 }, area: [] };
 
 /** The headland at (x, z), or null. */
 export function headlandAt(layout: CityLayout, x: number, z: number): Headland | null {
@@ -458,8 +458,8 @@ export function cellBlock(layout: CityLayout, bi: number, bj: number): Block | n
 const COL_SIZES = [88, 84, 73, 65, 72, 72, 76, 84, 88, 92];
 const ROW_SIZES = [92, 88, 84, 76, 72, 72, 76, 84, 88, 92];
 const AVENUES = new Set([0, 2, 5, 8, 10]);
-const V_NAMES = ['Harbor Blvd', 'Palmetto St', 'Vista Ave', 'Cortez Canal', 'Marlin St', 'Azura Ave', 'Coral St', 'Delgado St', 'Sunset Ave', 'Reef St', 'Ocean Dr'];
-const H_NAMES = ['Northshore Blvd', 'Hillcrest Rd', 'Magnolia Ave', 'Elm St', 'Union St', 'Central Ave', 'Market St', 'Canal St', 'Southgate Ave', 'Dock St', 'Seaview Blvd'];
+const V_NAMES = ['Harbor Blvd', 'Bouleau St', 'Bellevue Ave', 'Cartier Canal', 'Marten St', 'Azur Ave', 'Cedar St', 'Delorme St', 'Sunset Ave', 'Frost St', 'Shore Dr'];
+const H_NAMES = ['Northshore Blvd', 'Hillcrest Rd', 'Maple Ave', 'Elm St', 'Union St', 'Central Ave', 'Market St', 'Canal St', 'Southgate Ave', 'Dock St', 'Seaview Blvd'];
 
 /** Height of the bridges' parapets above their footways (m). */
 export const PARAPET_H = 1.05;
@@ -467,7 +467,7 @@ export const PARAPET_H = 1.05;
 export const PARAPET_T = 0.35;
 
 /** The vertical line given to a canal from the north coast to the south coast, bridged at every street. */
-const CANAL = { line: 3, name: 'Cortez Canal', width: 32 };
+const CANAL = { line: 3, name: 'Cartier Canal', width: 32 };
 
 /** The shared generator's state where the coast began before the city was broken up: the beach keeps its places. */
 const COAST_STATE = 1821245402;
@@ -478,7 +478,7 @@ const SUPERBLOCKS: ReadonlyArray<{ bi: number; bj: number; bi2: number; bj2: num
   { bi: 5, bj: 0, bi2: 6, bj2: 1 },
   // Civic Plaza, an open square between downtown towers.
   { bi: 5, bj: 6, bi2: 6, bj2: 6 },
-  // The Azura Bowl and its car parks.
+  // The Azur Bowl and its car parks.
   { bi: 6, bj: 9, bi2: 7, bj2: 9 },
 ];
 
@@ -501,17 +501,17 @@ interface SeaBody {
 const SEA_BODIES: readonly SeaBody[] = [
   { name: 'Hillcrest Cove', cells: [[0, 0], [1, 0]], quay: SIDEWALK_W },
   { name: 'Port Basin', cells: [[0, 9], [1, 9]], quay: 20 },
-  // West of Hillcrest Green, and east of it beside Azura Point: the north shore steps in and out round the park.
+  // West of Hillcrest Green, and east of it beside Azur Point: the north shore steps in and out round the park.
   { name: 'Gull Bay', cells: [[4, 0]], quay: SIDEWALK_W, drowned: true },
   { name: 'Northshore Bay', cells: [[7, 0], [8, 0]], quay: SIDEWALK_W, drowned: true },
   // A harbour bitten out of Westside's shore.
-  { name: 'Pelican Harbor', cells: [[0, 5], [0, 6]], quay: SIDEWALK_W, drowned: true },
+  { name: 'Loon Harbour', cells: [[0, 5], [0, 6]], quay: SIDEWALK_W, drowned: true },
   // The south shore turns in before the beach.
-  { name: 'Coral Bay', cells: [[8, 9]], quay: SIDEWALK_W, drowned: true },
+  { name: 'Cedar Bay', cells: [[8, 9]], quay: SIDEWALK_W, drowned: true },
 ];
 
 const PARKS: ReadonlyArray<{ bi: number; bj: number; name: string }> = [
-  { bi: 7, bj: 5, name: 'Azura Park' },
+  { bi: 7, bj: 5, name: 'Azur Park' },
   { bi: 5, bj: 0, name: 'Hillcrest Green' },
   { bi: 4, bj: 8, name: 'Southgate Square' },
 ];
@@ -547,7 +547,7 @@ interface SpecialDef {
 
 /**
  * Lots for the activities (sim/activities/places.ts) on a plan that bends, paved, at the middle of a side of a cell's
- * block: the garage across the street from the safehouse, and Azura Customs.
+ * block: the garage across the street from the safehouse, and Azur Customs.
  */
 const SITES = [
   { id: 'garage', bi: 4, bj: 2, side: 'N' },
@@ -581,14 +581,14 @@ const SPRAY_GARAGE: GarageBuild = { type: 'garage', color: 0x2f8f5b, markerOffse
 
 export const SPECIALS: readonly SpecialDef[] = [
   { id: 'safehouse', kind: 'safehouse', bi: 4, bj: 1, side: 'S', name: 'Safehouse' },
-  { id: 'hospital', kind: 'hospital', bi: 7, bj: 2, side: 'S', name: 'San Azura General' },
+  { id: 'hospital', kind: 'hospital', bi: 7, bj: 2, side: 'S', name: 'Saint-Azur General' },
   { id: 'police', kind: 'police', bi: 2, bj: 4, side: 'S', name: 'SAPD Central' },
   { id: 'spray_docks', kind: 'spray', bi: 1, bj: 8, side: 'N', name: 'Spray Shack' },
   { id: 'spray_south', kind: 'spray', bi: 7, bj: 8, side: 'W', name: 'Spray Shack' },
   { id: 'spray_hill', kind: 'spray', bi: 2, bj: 0, side: 'S', name: 'Spray Shack' },
   { id: 'guns_south', kind: 'gunshop', bi: 5, bj: 7, side: 'N', name: 'Bang Bang Guns' },
   { id: 'guns_west', kind: 'gunshop', bi: 0, bj: 3, side: 'E', name: 'Bang Bang Guns' },
-  { id: 'bank', kind: 'bank', bi: 5, bj: 3, side: 'W', name: 'First Azura Bank' },
+  { id: 'bank', kind: 'bank', bi: 5, bj: 3, side: 'W', name: 'First Azur Bank' },
   { id: 'lou', kind: 'contactLou', bi: 2, bj: 9, side: 'N', name: "Lou's Auto Repair", build: { type: 'garage', color: 0x8a4b2a, markerOffset: 11 } },
   {
     id: 'dex',
@@ -607,7 +607,7 @@ const TOWER_KINDS: ReadonlySet<string> = new Set(SPECIALS.filter((s) => s.build?
 
 const STADIUM_BLOCK = { bi: 6, bj: 9 };
 
-/** The street gangs of San Azura. */
+/** The street gangs of Saint-Azur. */
 export type GangId = 'tiburones' | 'halcones';
 
 /**
@@ -624,7 +624,7 @@ export interface GangTurf {
 }
 
 export const GANG_TURFS: readonly GangTurf[] = [
-  { gang: 'tiburones', name: 'Port Azura Docks', minBi: 0, maxBi: 2, minBj: 7, maxBj: 9 },
+  { gang: 'tiburones', name: 'Port Azur Docks', minBi: 0, maxBi: 2, minBj: 7, maxBj: 9 },
   { gang: 'tiburones', name: 'Westside', minBi: 0, maxBi: 1, minBj: 2, maxBj: 6 },
   { gang: 'halcones', name: 'Southgate', minBi: 3, maxBi: 8, minBj: 7, maxBj: 9 },
 ];
@@ -645,16 +645,16 @@ const DISTRICT_ZONE: Record<District, string> = {
   midtown: 'Midtown',
   hillcrest: 'Hillcrest',
   westside: 'Westside',
-  docks: 'Port Azura Docks',
+  docks: 'Port Azur Docks',
   southgate: 'Southgate',
-  beachfront: 'Ocean Beach',
+  beachfront: 'Sable Beach',
   park: 'Park',
-  country: 'Las Lomas County',
+  country: 'Les Collines County',
 };
 
 // ---------------------------------------------------------------------------
 
-/** The plan cities stand on: San Azura's own (lakePlan.ts), drawn when the first is generated, unless setStreetPlan named another. */
+/** The plan cities stand on: Saint-Azur's own (lakePlan.ts), drawn when the first is generated, unless setStreetPlan named another. */
 let cityPlan: StreetPlan | null = null;
 
 /** The plan cities are generated on from now on, unless told another (the unit tests' straight grid, a dev build's ?plan=). */
@@ -693,7 +693,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
     landMaxZ: cityMaxZ + PROMENADE_W,
     beachStartX,
     beachEndX,
-    // Out past Las Lomas Valley, 1728 m further west than the sea once reached: exactly 144 cells of the StaticGrid, so
+    // Out past Les Collines Valley, 1728 m further west than the sea once reached: exactly 144 cells of the StaticGrid, so
     // every collider keeps its cell boundaries.
     worldMinX: cityMinX - PROMENADE_W - 1888,
     worldMaxX: beachEndX + 160,
@@ -1019,8 +1019,8 @@ function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): voi
     block.outline = face.pts;
     Object.assign(block, shape.lotOf(face));
   }
-  // Azura Point as far as the coast lets it reach.
-  const point = layout.headlands.find((h) => h.name === 'Azura Point')!;
+  // Azur Point as far as the coast lets it reach.
+  const point = layout.headlands.find((h) => h.name === 'Azur Point')!;
   const [base, tip] = point.rects as [Rect, Rect];
   const cx = rectCX(tip);
   point.box = shape.pointAt(cx, base.maxZ);
@@ -1125,7 +1125,7 @@ function buildWater(layout: CityLayout, bodies: readonly SeaBody[], bridged: Rea
 }
 
 /**
- * Cortez Canal: the canal line's whole width from coast to coast, a bridge where every street crosses it (the
+ * Cartier Canal: the canal line's whole width from coast to coast, a bridge where every street crosses it (the
  * junction's box as carriageway, a sidewalk-wide footway either side of it) and a footbridge on each promenade.
  */
 function buildCanal(layout: CityLayout): void {
@@ -1153,7 +1153,7 @@ function buildCanal(layout: CityLayout): void {
   }
 }
 
-/** Azura Point: parkland reaching north from the promenade beyond Hillcrest Green, the lighthouse at its tip. */
+/** Azur Point: parkland reaching north from the promenade beyond Hillcrest Green, the lighthouse at its tip. */
 function buildHeadland(layout: CityLayout): void {
   const { vLines, bounds: b } = layout;
   const x0 = vLines[5]!.pos + 24;
@@ -1161,7 +1161,7 @@ function buildHeadland(layout: CityLayout): void {
   const cx = (x0 + x1) / 2;
   const base = mkRect(x0, b.landMinZ - 50, x1, b.landMinZ);
   const tip = mkRect(cx - 32, b.landMinZ - 118, cx + 32, b.landMinZ - 50);
-  layout.headlands.push({ name: 'Azura Point', y: CURB_H, rects: [base, tip] });
+  layout.headlands.push({ name: 'Azur Point', y: CURB_H, rects: [base, tip] });
 }
 
 // ---------------------------------------------------------------------------
@@ -1771,7 +1771,7 @@ function specialBuilding(id: number, parcel: Rect, def: SpecialDef, district: Di
     case 'bank':
       height = 26;
       style = 'office';
-      sign = { text: 'FIRST AZURA BANK', color: '#f5c542', side: def.side };
+      sign = { text: 'FIRST AZUR BANK', color: '#f5c542', side: def.side };
       break;
     default:
       break;
@@ -1977,7 +1977,7 @@ function buildStadium(layout: CityLayout, block: Block, rng: Rng): void {
     tint: 0.5,
     district: 'southgate',
     roofProps: [],
-    sign: { text: 'AZURA BOWL', color: '#ff4fa3', side: 'N' },
+    sign: { text: 'AZUR BOWL', color: '#ff4fa3', side: 'N' },
     special: 'stadium',
     ground: 'none',
     groundH: 0,
@@ -2362,8 +2362,8 @@ function buildCoast(layout: CityLayout, rng: Rng): void {
     addProp(layout, 'palm', x, z, rot, scale, shape ? CURB_H - shape.sandAt(x, z) * SAND_DROP : sandHeight(b, x));
   }
 
-  // Azura Pier with a Ferris wheel (centre of the beach) and the marina piers (south).
-  layout.decks.push({ frame: IDENTITY, rect: pierRect, y: 0.45, name: 'Azura Pier', bridge: false });
+  // Azur Pier with a Ferris wheel (centre of the beach) and the marina piers (south).
+  layout.decks.push({ frame: IDENTITY, rect: pierRect, y: 0.45, name: 'Azur Pier', bridge: false });
   addProp(layout, 'ferris', pierEnd + 70, pierZ, Math.PI / 2, 1, 0.45);
   // Railing lamps along both edges, their heads over the deck.
   for (let x = pierX + 20; x < pierEnd + 85; x += 22) {
@@ -2456,9 +2456,9 @@ function bentPromenade(layout: CityLayout, shape: CityShape, rng: Rng): void {
   layout.openSpots.push({ x: west.x, z: west.z, district: 'westside' }, { x: north.x, z: north.z, district: 'hillcrest' });
 }
 
-/** Azura Point: lawns either side of a path out to the lighthouse, trees, benches and lamps along it. */
+/** Azur Point: lawns either side of a path out to the lighthouse, trees, benches and lamps along it. */
 function buildPoint(layout: CityLayout, rng: Rng): void {
-  const [base, tip] = layout.headlands.find((h) => h.name === 'Azura Point')!.rects as [Rect, Rect];
+  const [base, tip] = layout.headlands.find((h) => h.name === 'Azur Point')!.rects as [Rect, Rect];
   const cx = rectCX(tip);
   const yard = mkRect(cx - 9, tip.minZ + 4, cx + 9, tip.minZ + 22);
   const path = mkRect(cx - 2.5, yard.maxZ, cx + 2.5, base.maxZ);
@@ -2520,7 +2520,7 @@ function buildRamps(layout: CityLayout): void {
   // Beach, launching south and north along the sand.
   addRamp(b.beachStartX + 22, b.landMinZ + 150, 0, 2.6);
   addRamp(b.beachStartX + 22, b.landMaxZ - 190, Math.PI, 2.6);
-  // West promenade by the docks, between Pelican Harbor and Port Basin, launching north.
+  // West promenade by the docks, between Loon Harbour and Port Basin, launching north.
   addRamp(b.landMinX + 15, 290, Math.PI, 2.2);
   // North promenade below Hillcrest Green, between Gull Bay and Northshore Bay, launching east.
   addRamp(62, b.landMinZ + 15, Math.PI / 2, 2.2);

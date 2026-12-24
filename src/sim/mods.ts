@@ -1,4 +1,4 @@
-// Azura Customs: engine, brakes and tyre upgrades and paint, one price table. Upgrades live on the vehicle instance
+// Azur Customs: engine, brakes and tyre upgrades and paint, one price table. Upgrades live on the vehicle instance
 // (Vehicle.mods levels and the Vehicle.tune multipliers vehiclePhysics applies to its spec); VEHICLE_SPECS is never
 // changed, so another car of the same kind drives as stock. Only a car stored in the garage keeps them through a save
 // (properties.ts); any other car is gone after a reload, mods and all.
@@ -31,7 +31,7 @@ export const PAINT_COLORS: ReadonlyArray<{ name: string; color: number }> = [
   { name: 'Torch Red', color: 0xc0392b },
   { name: 'Sunburst Yellow', color: 0xf1c40f },
   { name: 'Lagoon Blue', color: 0x2874a6 },
-  { name: 'Palm Green', color: 0x1e8449 },
+  { name: 'Pine Green', color: 0x1e8449 },
   { name: 'Midnight Black', color: 0x1c1c1c },
   { name: 'Pearl White', color: 0xf2f3f4 },
   { name: 'Sunset Orange', color: 0xe67e22 },
@@ -63,12 +63,12 @@ export function cleanLevel(n: unknown): number {
   return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.min(MAX_MOD_LEVEL, Math.floor(n))) : 0;
 }
 
-/** Why Azura Customs turns `v` away, or null when it works on it. */
+/** Why Azur Customs turns `v` away, or null when it works on it. */
 export function customsRefusal(v: Vehicle): string | null {
-  if (v.spec.police) return "Azura Customs: we don't touch police vehicles.";
-  if (v.missionTag) return "Azura Customs: that one's spoken for. Bring us your own ride.";
-  if (v.destroyed || !v.drivable) return 'Azura Customs: that wreck is beyond us.';
-  if (v.spec.class !== 'car') return 'Azura Customs: cars only.';
+  if (v.spec.police) return "Azur Customs: we don't touch police vehicles.";
+  if (v.missionTag) return "Azur Customs: that one's spoken for. Bring us your own ride.";
+  if (v.destroyed || !v.drivable) return 'Azur Customs: that wreck is beyond us.';
+  if (v.spec.class !== 'car') return 'Azur Customs: cars only.';
   return null;
 }
 

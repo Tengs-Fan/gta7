@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { places } from '../../src/sim/activities/places';
 import { boot, newGame, pageCity, state, type Api } from './helpers';
 
-// Wave-1 properties and Azura Customs through the real keys: E buys at a property's marker, a car stopped in the
+// Wave-1 properties and Azur Customs through the real keys: E buys at a property's marker, a car stopped in the
 // customs bay opens its screen, Enter buys there and Esc drives off.
 test.describe('wave-1 economy', () => {
   test('buy the garage with E and store a car in it', async ({ page }) => {
@@ -31,7 +31,7 @@ test.describe('wave-1 economy', () => {
     expect(errors).toEqual([]);
   });
 
-  test('Azura Customs opens on a stop in its bay and sells an engine upgrade', async ({ page }) => {
+  test('Azur Customs opens on a stop in its bay and sells an engine upgrade', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
     await page.evaluate(() => {

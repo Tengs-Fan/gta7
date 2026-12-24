@@ -102,7 +102,7 @@ test.describe('the map legend and icon names', () => {
     const errors = await boot(page);
     await newGame(page);
     await openMap(page);
-    for (const name of ['Mama Lou (missions)', 'Gun shop', 'Spray Shack', 'Azura Customs', 'Safehouse (save)', 'Hospital', 'AzuraLink station', 'Safehouse garage (for sale)', 'Pier Arcade (for sale)', 'Los Tiburones turf', 'Hidden package', 'Rampage', 'Paramedic', 'Gull Regatta', 'Coyote Ridge Hill Climb', 'Gravel Gulch scramble', 'You', 'Waypoint']) {
+    for (const name of ['Mama Lou (missions)', 'Gun shop', 'Spray Shack', 'Azur Customs', 'Safehouse (save)', 'Hospital', 'AzurLink station', 'Safehouse garage (for sale)', 'Pier Arcade (for sale)', 'Les Requins turf', 'Hidden package', 'Rampage', 'Paramedic', 'Gull Regatta', 'Coyote Ridge Hill Climb', 'Gravel Gulch scramble', 'You', 'Waypoint']) {
       await expect(page.locator('.legend-row', { hasText: name }).first(), name).toBeAttached();
     }
     // Only what is on the map: not wanted, no police.
@@ -126,7 +126,7 @@ test.describe('the map legend and icon names', () => {
     await page.mouse.move(at.x, at.y);
     await expect(tip(page)).toBeVisible();
     await expect(tip(page)).toContainText('Hospital');
-    await expect(tip(page)).toContainText('San Azura General');
+    await expect(tip(page)).toContainText('Saint-Azur General');
     const box = (await tip(page).boundingBox())!;
     expect(Math.abs(box.x - (at.x + 16))).toBeLessThan(2);
     expect(Math.abs(box.y - (at.y + 16))).toBeLessThan(2);
@@ -161,7 +161,7 @@ test.describe('the map legend and icon names', () => {
     expect(faded).toBeLessThan(lit[0]! - 80);
     expect(await hovered('Hidden package')).toBeGreaterThan(220);
     // A row with no icon drawn leaves the map as it is: turf (drawn as an area), a category switched off (3: places).
-    expect(await hovered('Los Tiburones turf')).toBeGreaterThan(220);
+    expect(await hovered('Les Requins turf')).toBeGreaterThan(220);
     await key(page, 'Digit3');
     expect(await hovered('Hospital')).toBeGreaterThan(220);
     await key(page, 'Digit3');

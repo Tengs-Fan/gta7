@@ -1,7 +1,7 @@
-// The "LOADING SAN AZURA" screen with a determinate bar that follows the asset preload.
+// The "LOADING SAINT-AZUR" screen with a determinate bar that follows the asset preload.
 
 export function loadingMarkup(): string {
-  return '<div class="loading"><div>LOADING SAN AZURA<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-progress="0"><i style="width:0%;display:block;height:100%;background:#ff4fa3"></i></div><div class="note"></div></div></div>';
+  return '<div class="loading"><div>LOADING SAINT-AZUR<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-progress="0"><i style="width:0%;display:block;height:100%;background:#ff4fa3"></i></div><div class="note"></div></div></div>';
 }
 
 /** Says under the bar why it takes so long. Once is enough. */

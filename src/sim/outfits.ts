@@ -14,7 +14,7 @@ export interface Outfit {
   pants: number;
 }
 
-/** The first is what he came to Vista Azura in (appearance.ts); the others hang on the rail, then lie on the shelves. */
+/** The first is what he came to Vista Azur in (appearance.ts); the others hang on the rail, then lie on the shelves. */
 export const OUTFITS: readonly Outfit[] = [
   { id: 'own', name: 'blue denim you came in', price: 0, shirt: 0x86a8c8, pants: 0x3f5070 },
   { id: 'black', name: 'black jacket and jeans', price: 120, shirt: 0x1d1e22, pants: 0x2a2b30 },

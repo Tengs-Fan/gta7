@@ -1,4 +1,4 @@
-// The land between things in Las Lomas County (render/country/land.ts): the map of what grows where, baked over the county
+// The land between things in Les Collines County (render/country/land.ts): the map of what grows where, baked over the county
 // at start-up (the verges along the roads, the fences and the fields, the dirt where vehicles turn into a farm, the
 // needles under the pines, the lusher pastures), and the grass's and the lake shore's shading from it, its detail compiled
 // by tier with Medium and Low taking no more samples than the lawn patch the county's grass had.

@@ -1,4 +1,4 @@
-// Lake Lomas's shore and Pinewood (world/country/lakeland.ts): the fishing dock and the dinghies moored at it, the lake's
+// Lake Collines's shore and Pinewood (world/country/lakeland.ts): the fishing dock and the dinghies moored at it, the lake's
 // cabins and campground, the pine forest and the track and fire lookout tower in it, and the wild country of the valley's
 // north. They keep off every road and out of the vineyard and the ranch, the dinghies cannot leave the lake, the pines
 // are solid trunks on the ground, and the telescope at the tower's foot is a viewpoint.
@@ -217,7 +217,7 @@ describe('the cabins and the campground', () => {
   });
 
   it('labels the campground and the lookout on the map', () => {
-    expect(land.labels.map((l) => l.name)).toEqual(['Lake Lomas Campground', 'Pinewood Lookout']);
+    expect(land.labels.map((l) => l.name)).toEqual(['Lake Collines Campground', 'Pinewood Lookout']);
   });
 });
 

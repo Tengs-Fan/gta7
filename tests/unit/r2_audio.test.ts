@@ -233,7 +233,7 @@ describe('shoreInfo', () => {
   it('hears the walls round the water cut into the city too: 60 m farther beside the canal, none over it', () => {
     const w = world();
     const b = w.bounds;
-    const canal = w.layout.water.find((q) => q.name === 'Cortez Canal')!.bounds;
+    const canal = w.layout.water.find((q) => q.name === 'Cartier Canal')!.bounds;
     const rects = w.layout.water.flatMap((q) => q.rects);
     const beside = shoreInfo(b, canal.maxX + 15, 0, undefined, rects);
     expect(beside.dist).toBeCloseTo(75, 6);

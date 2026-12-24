@@ -115,9 +115,9 @@ export function beachX(line: Float64Array, z: number): number | null {
   return null;
 }
 
-/** On a plan the lawns of Azura Point follow its coast (shoreLand), not the grid's rectangles. */
+/** On a plan the lawns of Azur Point follow its coast (shoreLand), not the grid's rectangles. */
 export const isPointLawn = (layout: CityLayout, g: GroundPatch): boolean =>
-  layout.shape !== null && g.kind === 'grass' && layout.headlands.some((h) => h.name === 'Azura Point' && h.rects.some((r) => rectContains(r, (g.rect.minX + g.rect.maxX) / 2, (g.rect.minZ + g.rect.maxZ) / 2)));
+  layout.shape !== null && g.kind === 'grass' && layout.headlands.some((h) => h.name === 'Azur Point' && h.rects.some((r) => rectContains(r, (g.rect.minX + g.rect.maxX) / 2, (g.rect.minZ + g.rect.maxZ) / 2)));
 
 /** A corner of a piece of that land. */
 export interface ShorePoint extends P {
@@ -193,7 +193,7 @@ const CELL = 2;
 const LAWN_FROM = 12.8;
 /** Behind a quay the promenade gives way to lawn this far out, short of the water by this much. */
 export const DEEP = { from: 26, short: 9 } as const;
-/** Farther than this (m) from any quay there is no promenade to pave, only the park: the middle of Azura Point. */
+/** Farther than this (m) from any quay there is no promenade to pave, only the park: the middle of Azur Point. */
 const INLAND = 30;
 /** Paving past the reach of any kerb. */
 const FAR = 60;

@@ -1,4 +1,4 @@
-// Eternal Palms Cemetery (world/attractions.ts), drawn only: a chapel of slate rubble with dressed corners, leaded windows and a
+// Eternal Rest Cemetery (world/attractions.ts), drawn only: a chapel of slate rubble with dressed corners, leaded windows and a
 // slated spire, three family vaults of ashlar, the low wall with its coping and piers, the gate, and the kerbs
 // and ledgers of the graves. The headstones are props (props.ts), the ground is the parks' (parkGround.ts).
 
@@ -372,7 +372,7 @@ function gate(view: CityView, s: Stock, x0: number, x1: number, letters: Letteri
     if (i > 0) slab(s.cut, f, p - 0.012, p + 0.012, low(p), high(p), -0.012, 0.012, IRON);
   }
   slab(s.cut, f, -1.95, 1.95, 3.6, 4.02, -0.02, 0.02, IRON);
-  letters('ETERNAL PALMS CEMETERY', false, 3.8, 0.34, (x0 + x1) / 2, 3.81, z - 0.024, Math.PI);
+  letters('ETERNAL REST CEMETERY', false, 3.8, 0.34, (x0 + x1) / 2, 3.81, z - 0.024, Math.PI);
   slab(s.cut, f, -0.025, 0.025, 4.35, 4.95, -0.025, 0.025, IRON);
   slab(s.cut, f, -0.18, 0.18, 4.68, 4.73, -0.02, 0.02, IRON);
 }

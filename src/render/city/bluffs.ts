@@ -1,4 +1,4 @@
-// Azura Point's bluffs as they look (world/bluffs.ts says how they lie): the face of sand and clay with its beds and the
+// Azur Point's bluffs as they look (world/bluffs.ts says how they lie): the face of sand and clay with its beds and the
 // runnels the rain cuts in it, the loose sand at its foot, the strip of beach and the boulders on it. One mesh on the
 // lattice the sim's ground has there, so what is seen is what one stands on; the ground's lawn frays out over its top.
 

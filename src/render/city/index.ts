@@ -61,7 +61,7 @@ export class CityView {
   readonly wet = new WetGround();
   /** The ground's PBR materials, detail patches and anisotropy (roads, sidewalks, lawns, sand). */
   readonly ground: GroundSurfaces;
-  /** The SAN AZURA letters and the viewpoints' dressing. */
+  /** The SAINT-AZUR letters and the viewpoints' dressing. */
   readonly hillSign: HillSign;
   private readonly lanterns: Lanterns;
   /** Where the parks' playgrounds, picnic and cafe tables stand (parks.ts). */

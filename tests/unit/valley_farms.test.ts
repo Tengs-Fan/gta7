@@ -1,4 +1,4 @@
-// Las Lomas Valley's farms (world/country/valley.ts, render/country/valley.ts, vines.ts, ranch.ts, livestock.ts): where
+// Les Collines Valley's farms (world/country/valley.ts, render/country/valley.ts, vines.ts, ranch.ts, livestock.ts): where
 // everything stands (south of the Pass Road and out of the pass's plot, off every lane and junction mouth), the vineyard's
 // rows level along the rise's contours with the winery on its crest, the ranch's horses in their paddocks and its
 // sheep, which run from a car or a person within reach and walk back together, the string lights that shine only

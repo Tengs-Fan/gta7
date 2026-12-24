@@ -118,7 +118,7 @@ export class AudioEngine {
   private sirenNodes: { osc: OscillatorNode; gain: GainNode; lfo: OscillatorNode; lfoGain: GainNode } | null = null;
   /** Doppler factor last applied to the siren. */
   private sirenDoppler = 1;
-  /** AzuraLink's train, and where the listener hears it from. */
+  /** AzurLink's train, and where the listener hears it from. */
   private train: TrainVoice | null = null;
   /** The nearest streetcar's, from the first one there is (a city without any has none). */
   private streetcar: StreetcarVoice | null = null;
@@ -129,7 +129,7 @@ export class AudioEngine {
   readonly radio = new Radio();
   /** Whether the radio in the player's flat is on. */
   homeRadio = false;
-  /** AZURA TALK's newsdesk on the local player's record and the weather: a new one for every game it is attached to. */
+  /** AZUR TALK's newsdesk on the local player's record and the weather: a new one for every game it is attached to. */
   newsroom: Newsroom | null = null;
   /** Sources started by the talk station, the barks and the echoes, and how many still play. */
   readonly nodes = new NodeTally();
@@ -360,7 +360,7 @@ export class AudioEngine {
       on('shopAlarm', (e) => {
         if (this.ctx) this.alarms.push({ x: e.x, y: e.y, z: e.z, next: this.ctx.currentTime, until: this.ctx.currentTime + e.seconds });
       }),
-      // Dawn in Las Lomas County: the first cow back on her feet says so.
+      // Dawn in Les Collines County: the first cow back on her feet says so.
       on('propsRestored', (e) => {
         const p = sim.world.layout.props[e.indices[0]!]!;
         this.moo(p.x, p.y + 1.1, p.z, 0.8);
@@ -1321,7 +1321,7 @@ export class AudioEngine {
     ear.vz = lv.z;
   }
 
-  /** AzuraLink's train where it is, and a station's loudspeaker announcing a departure to the player at its foot. */
+  /** AzurLink's train where it is, and a station's loudspeaker announcing a departure to the player at its foot. */
   private updateTrain(sim: ViewState, inGame: boolean, t: number): void {
     const me = this.me(sim);
     const m = sim.world.layout.monorail;
@@ -1402,7 +1402,7 @@ export class AudioEngine {
     const bx = tower.x - L.x;
     const bz = tower.z - L.z;
     f.bell = { dist: Math.hypot(bx, bz), pan: bearingPan(bx, bz, rx, rz) };
-    // Lake Lomas's loons and ducks, and the campground's fire: how far, and which way.
+    // Lake Collines's loons and ducks, and the campground's fire: how far, and which way.
     const fire = world.layout.country.lakeland.camp.fire;
     f.lakeDist = lakeGap(L.x, L.z);
     f.lakePan = bearingPan(LAKE_CENTRE.x - L.x, LAKE_CENTRE.z - L.z, rx, rz);

@@ -5,12 +5,12 @@ The voices are [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 (Apa
 
 | File | Role |
 | --- | --- |
-| `script.ts` | The cast (a Kokoro voice or blend per role), AZURA TALK's programme (Chet Bramble's monologues, callers, the newsdesk, traffic and idents), the ads of every talk station, the shouts of people, officers and gangs, and AzuraLink's station announcements. |
+| `script.ts` | The cast (a Kokoro voice or blend per role), AZUR TALK's programme (Chet Bramble's monologues, callers, the newsdesk, traffic and idents), the ads of every talk station, the shouts of people, officers and gangs, and AzurLink's station announcements. |
 | `shows/` | The other talk shows, one file each (`sapr.ts`: SAPR 107.3 and Harbor Lights; `bowl.ts`: THE BOWL 1090 AM; `static.ts`: STATIC 1260 AM), collected in `shows/index.ts`: their pieces, their own ads and their idents. |
 | `djs.ts` | The music stations' DJs: a voice each (a blend where a voice alone is already somebody else), their idents, banter, lines for the night, the rain, a chase and a getaway, and the frames they announce and back-announce the hits of `src/audio/stations/playlists.ts` with. 月光電台's 小月 and 阿凱 speak Mandarin (see below). |
 | `dialogue.ts` | Reads the mission dialogue from `src/sim/missions/*.ts`: every `m.say(SPEAKER, …)` and `[SPEAKER, …]` intro line, both branches of a ternary, template literals evaluated against the generated city. Adds the phone's offer and busy lines. |
 | `phrases.ts` | The police dispatcher's phrases, from `src/sim/dispatch.ts`'s tables, the vehicle names and the city's zone names. The scanner joins them, longest match first. |
-| `news.ts` | Every sentence the Azura Newsdesk can read, from the tables in `src/audio/newsText.ts`: those that name a place once per zone, the chase leads once per part of the day and for last night and yesterday, the weather's arrivals once per part of the day. A bulletin joins them at sentence boundaries. |
+| `news.ts` | Every sentence the Azur Newsdesk can read, from the tables in `src/audio/newsText.ts`: those that name a place once per zone, the chase leads once per part of the day and for last night and yesterday, the weather's arrivals once per part of the day. A bulletin joins them at sentence boundaries. |
 | `missionNews.ts` | The newsdesk's piece on each mission of the story when it is passed, and the follow-up a game day later; neither says what day it happened, since either may air a day late. |
 | `build.ts` | Renders new lines (`render.py`), trims, band-limits the callers and the Skycopter to a phone line, levels every clip to the same loudness, encodes with ffmpeg, writes the index (each show's pools and the ad campaigns) and removes clips nobody uses. |
 | `render.py` | Kokoro, one WAV per line: v1.0 for English, v1.1-zh for the Mandarin voices (`zf_NNN`, `zm_NNN`). Cached by model, voice, speed and text in `~/.cache/gta7-speech` (`GTA7_SPEECH_CACHE` overrides), so a rerun renders only what changed. |
@@ -35,7 +35,7 @@ A CUDA GPU renders the whole set in a few minutes; a CPU works too, more slowly.
 ## Talk pieces
 
 A piece is one clip: its lines in order, with a short pause between them.
-`show` names the talk show it belongs to (AZURA TALK's by default); an ad lists in `shows` every show whose breaks may play it.
+`show` names the talk show it belongs to (AZUR TALK's by default); an ad lists in `shows` every show whose breaks may play it.
 An ad campaign is a `series` of pieces with a `part` each, from 1: the ad pools hold its first part, and each time a programme draws it, the next part airs.
 A `serial` piece is a chapter: a station whose format has a slot of the serial alone airs its chapters in the order they are written, one each time round its slots, and a chapter may run to a minute and a half.
 A line may carry options as its third element: `{ speed: 1.5 }` for fine print read fast (an ad's lines are otherwise read at 1.05), `{ phone: true }` for a role down a phone line just this once, `{ phone: false }` for a caller who is in the room.

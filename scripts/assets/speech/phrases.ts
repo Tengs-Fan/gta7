@@ -9,12 +9,12 @@ import type { StaticWorld } from '../../../src/world/staticWorld';
 
 /** Every place the dispatcher can name (StaticWorld.zoneName). */
 export function zoneNames(world: StaticWorld): string[] {
-  const zones = new Set<string>(['San Azura Bay', 'Ocean Beach']);
+  const zones = new Set<string>(['Saint-Azur Bay', 'Sable Beach']);
   for (const b of world.layout.blocks) zones.add(b.zone);
   for (const d of world.layout.decks) zones.add(d.name);
   for (const w of world.layout.water) zones.add(w.name);
   for (const h of world.layout.headlands) zones.add(h.name);
-  // Las Lomas County and the valley beside it, and the plots by name.
+  // Les Collines County and the valley beside it, and the plots by name.
   zones.add(COUNTY_NAME);
   zones.add(VALLEY_NAME);
   for (const p of world.layout.country.plots) zones.add(p.name);
@@ -37,7 +37,7 @@ export function dispatchPhrases(world: StaticWorld): string[] {
   ];
 }
 
-/** The Las Lomas County Sheriff's dispatcher's phrases (dispatch.ts SHERIFF), in his own voice: he alone names the county's places. */
+/** The Les Collines County Sheriff's dispatcher's phrases (dispatch.ts SHERIFF), in his own voice: he alone names the county's places. */
 export function sheriffPhrases(): string[] {
   const crimes = new Set([...Object.values(CRIME_PHRASES), 'a disturbance']);
   // A line's head: the line with no place in it, running on into the place's phrase.

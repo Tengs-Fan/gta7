@@ -1,4 +1,4 @@
-// The lighthouse on Azura Point: a foot of ashlar, a battered shaft of plastered courses in worn red and white, a door
+// The lighthouse on Azur Point: a foot of ashlar, a battered shaft of plastered courses in worn red and white, a door
 // under a stone hood, small windows up the stair, and a gallery round the lantern with its lens. Everything opaque is one
 // mesh, the rail and the panes are ironwork: two draws. The beam and its glow are the props' (render/props.ts), at LAMP_Y.
 

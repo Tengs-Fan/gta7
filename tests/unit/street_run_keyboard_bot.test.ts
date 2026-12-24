@@ -1,5 +1,5 @@
 // The keyboard bot of tests/e2e/street_runs_keyboard.spec.ts, driven headlessly: it only holds W/S/A/D/Space (as
-// digital input, decided every few frames like a page round trip) and has to finish Magnolia Rush through default
+// digital input, decided every few frames like a page round trip) and has to finish Maple Rush through default
 // ambient traffic without touching another vehicle.
 
 import { describe, expect, it } from 'vitest';
@@ -75,7 +75,7 @@ function run(seed: number, standing: Array<[number, number]> = []) {
 }
 
 describe('street run keyboard bot', () => {
-  it.each([1, 2, 3])('finishes Magnolia Rush through traffic without contact (seed %i)', (seed) => {
+  it.each([1, 2, 3])('finishes Maple Rush through traffic without contact (seed %i)', (seed) => {
     const r = run(seed);
     console.log(`[kbbot] seed ${seed}: ${r.finish ? `${r.finish.time.toFixed(1)}s ${r.finish.medal} $${r.finish.reward}` : `DNF at ${r.end}`}; gates ${r.gates.length}/${r.total}; contacts ${r.contacts.length ? r.contacts.join(', ') : 0}`);
     expect(r.finish, `gates ${r.gates.join(',')} at ${r.end}`).not.toBeNull();
@@ -87,7 +87,7 @@ describe('street run keyboard bot', () => {
 });
 
 describe('street run keyboard bot around people standing at the kerb (whole run)', () => {
-  // Two pedestrians pinned on the corner Magnolia Rush turns right round at gate 11, as a held light leaves them.
+  // Two pedestrians pinned on the corner Maple Rush turns right round at gate 11, as a held light leaves them.
   it('finishes without touching them', () => {
     const r = run(4, [[5.1, -259.2], [6.4, -257.2]]);
     console.log(`[kbbot] pedestrians at the corner: ${r.finish ? r.finish.time.toFixed(1) + 's' : `DNF at ${r.end}`}; closest ${r.closest.toFixed(2)} m; contacts ${r.contacts.length}`);
@@ -98,7 +98,7 @@ describe('street run keyboard bot around people standing at the kerb (whole run)
 });
 
 describe('street run keyboard bot around people standing at the kerb', () => {
-  // Magnolia Rush turns right at the signalled junction (-4,-268). While the light is held for the racer, pedestrians
+  // Maple Rush turns right at the signalled junction (-4,-268). While the light is held for the racer, pedestrians
   // wait for the crossing on the corner it turns round, and never leave (Pedestrians' crossWait). The bot must drive
   // on past them, not wait for them to move.
   const sim = makeSim({ ambient: false, police: false, seed: 1, startHour: 18.1 });

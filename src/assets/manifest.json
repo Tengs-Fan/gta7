@@ -126,7 +126,7 @@
   {"id":"tex.shingles.albedo","file":"textures/shingles/albedo.webp","kind":"texture","set":"shingles","map":"albedo","bytes":78292,"bounds":{"width":1024,"height":1024},"license":"bake-shingles"},
   {"id":"tex.shingles.normal","file":"textures/shingles/normal.webp","kind":"texture","set":"shingles","map":"normal","bytes":151248,"bounds":{"width":1024,"height":1024},"license":"bake-shingles"},
   {"id":"tex.shingles.orm","file":"textures/shingles/orm.webp","kind":"texture","set":"shingles","map":"orm","bytes":32552,"bounds":{"width":512,"height":512},"license":"bake-shingles"},
-  {"id":"tex.shop_atlas.albedo","file":"textures/shop_atlas/albedo.webp","kind":"texture","set":"shop_atlas","map":"albedo","bytes":674198,"bounds":{"width":2048,"height":4096},"license":"bake-shops"},
+  {"id":"tex.shop_atlas.albedo","file":"textures/shop_atlas/albedo.webp","kind":"texture","set":"shop_atlas","map":"albedo","bytes":649578,"bounds":{"width":2048,"height":4096},"license":"bake-shops"},
   {"id":"tex.shore_foam.orm","file":"textures/shore_foam/orm.webp","kind":"texture","set":"shore_foam","map":"orm","bytes":80544,"bounds":{"width":512,"height":512},"license":"bake-foam"},
   {"id":"tex.tufts.albedo","file":"textures/tufts/albedo.webp","kind":"texture","set":"tufts","map":"albedo","bytes":164668,"bounds":{"width":1280,"height":512},"license":"bake-tufts"},
   {"id":"tex.white_plaster_02.albedo","file":"textures/white_plaster_02/albedo.webp","kind":"texture","set":"white_plaster_02","map":"albedo","bytes":43152,"bounds":{"width":512,"height":512},"license":"ph-white_plaster_02"},

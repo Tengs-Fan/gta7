@@ -538,7 +538,7 @@ describe('city and prop geometry', () => {
         }
       }
       const share = floating / total;
-      // A pool over 0.4 m is on a deck, unless a rise (world/terrain.ts) lifts it: the path lamps on Azura Point.
+      // A pool over 0.4 m is on a deck, unless a rise (world/terrain.ts) lifts it: the path lamps on Azur Point.
       if (pos.y - riseAt(W.layout.rises, pos.x, pos.z) > 0.4) pier++;
       if (share > worst) {
         worst = share;
@@ -546,13 +546,13 @@ describe('city and prop geometry', () => {
       }
     }
       }
-    // Azura Pier's 16, and the one at the end of the jetty on Smuggler's Key.
+    // Azur Pier's 16, and the one at the end of the jetty on Smuggler's Isle.
     expect(pier).toBe(17);
     expect(worst, `largest share of a pool's light hanging in the air: ${worstAt}`).toBeLessThan(0.03);
   });
 
   it('the pier lamps face the deck, lighting its middle', () => {
-    const pier = world().layout.decks.find((d) => d.name === 'Azura Pier')!;
+    const pier = world().layout.decks.find((d) => d.name === 'Azur Pier')!;
     const zc = (pier.rect.minZ + pier.rect.maxZ) / 2;
     const lamps = world().layout.props.filter((p) => p.kind === 'lamp' && rectContainsXZ(pier.rect, p.x, p.z));
     expect(lamps.length).toBe(16);

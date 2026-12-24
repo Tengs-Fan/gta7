@@ -490,8 +490,8 @@ describe('in the water with his back to a quay, the pier or a marina deck, the p
     expect(p.state).toBe('swimming');
     expect(b.landMinX - p.pos.x).toBeGreaterThan(1);
     expect(r.hidden, r.worst).toBe(0);
-    // Waist deep beside the Azura Pier, his back to its deck.
-    const pier = sim.world.layout.decks.find((q) => q.name === 'Azura Pier')!;
+    // Waist deep beside the Azur Pier, his back to its deck.
+    const pier = sim.world.layout.decks.find((q) => q.name === 'Azur Pier')!;
     for (const off of [60, 67]) {
       for (const d of [0.5, 1, 2]) {
         const s2 = makeSim({ world: world(), police: false });

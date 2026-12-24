@@ -1,5 +1,5 @@
 // The on-foot prompt for taking a vehicle ("Press F to get in the Velora", "... to get on the Viper 600", "... to steal the
-// Patrol Cruiser", "... to carjack the Velora", "... to board the Marlin"): it names the vehicle PlayerController.findEnterable picks, for the slot it is asked about, after the marker
+// Patrol Cruiser", "... to carjack the Velora", "... to board the Muskie"): it names the vehicle PlayerController.findEnterable picks, for the slot it is asked about, after the marker
 // prompts and the retry offer, and never for a vehicle F would pass over.
 
 import { describe, expect, it } from 'vitest';
@@ -120,9 +120,9 @@ describe('the prompt for taking a vehicle', () => {
     p.pos.y = WATER_Y;
     step(sea, 1);
     expect(p.state).toBe('swimming');
-    expect(prompt(sea)).toBe('Press F to board the Marlin');
+    expect(prompt(sea)).toBe('Press F to board the Muskie');
     const skipper = sea.addDriver(boat, 'civilian', 'traffic');
-    expect(prompt(sea)).toBe('Press F to carjack the Marlin');
+    expect(prompt(sea)).toBe('Press F to carjack the Muskie');
     step(sea, 1 / 60, input({ enterExit: true }));
     step(sea, 2);
     expect(p.vehicle).toBe(boat);
@@ -343,7 +343,7 @@ describe('a cab the player called', () => {
     teleport(sim, side.x, side.z);
     expect(sim.playerCtl.findEnterable(sim.player)).toBe(j.cab);
     expect(j.cab.driver).toBe(j.driver);
-    expect(prompt(sim)).toBe('Press F to get in the Azura Cab');
+    expect(prompt(sim)).toBe('Press F to get in the Azur Cab');
     step(sim, DT, input({ enterExit: true }));
     step(sim, 2);
     expect(sim.player.vehicle).toBe(j.cab);
@@ -363,7 +363,7 @@ describe('a cab the player called', () => {
     parked.owner = 'parked';
     teleport(sim, cab.pos.x - fx * 3.3 - sx * 2.2, cab.pos.z - fz * 3.3 - sz * 2.2);
     expect(sim.playerCtl.findEnterable(sim.player)).toBe(parked);
-    expect(prompt(sim)).toBe('Press F to get in the Azura Cab');
+    expect(prompt(sim)).toBe('Press F to get in the Azur Cab');
     step(sim, DT, input({ enterExit: true }));
     step(sim, 2.5);
     expect(sim.player.vehicle).toBe(cab);
@@ -376,7 +376,7 @@ describe('a cab the player called', () => {
     const { cab } = waitingCab(sim);
     besideCab(sim, cab, off);
     expect(sim.playerCtl.findEnterable(sim.player)).toBeNull();
-    expect(prompt(sim)).toBe('Press F to get in the Azura Cab');
+    expect(prompt(sim)).toBe('Press F to get in the Azur Cab');
     step(sim, DT, input({ enterExit: true }));
     step(sim, 4);
     expect(sim.player.vehicle).toBe(cab);
@@ -393,7 +393,7 @@ describe('a cab the player called', () => {
     besideCab(sim, cab, 2.2);
     const b = sim.addPlayer(cab.pos.x, cab.pos.z);
     besideCab(sim, cab, 2.2, b.character);
-    expect(prompt(sim, 0)).toBe('Press F to get in the Azura Cab');
-    expect(prompt(sim, 1)).toBe('Press F to carjack the Azura Cab');
+    expect(prompt(sim, 0)).toBe('Press F to get in the Azur Cab');
+    expect(prompt(sim, 1)).toBe('Press F to carjack the Azur Cab');
   });
 });

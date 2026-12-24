@@ -1,4 +1,4 @@
-// What each of Las Lomas County's fields looks like (world/country/farms.ts gives its crop): its state, picked by a hash of
+// What each of Les Collines County's fields looks like (world/country/farms.ts gives its crop): its state, picked by a hash of
 // its rectangle where the crop leaves a choice, and the textures it is painted with. The tall crops (corn, sunflowers)
 // are cover and drag at a car in the sim, and Halfmoon Acres' wheat carries the combine's circuit and the crop circle, so
 // those stand as they are; the other wheat is ripe, green or cut to stubble with its straw baled, and the furrows are

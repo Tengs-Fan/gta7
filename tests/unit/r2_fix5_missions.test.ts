@@ -269,7 +269,7 @@ function polyLen(pts: Array<{ x: number; z: number }>): number {
 
 /**
  * The drive on to the end of `lane`, then on from there without turning straight back, to the target; Infinity where
- * there is none (deep in Las Lomas Valley, whose one way out is the way back).
+ * there is none (deep in Les Collines Valley, whose one way out is the way back).
  */
 function aheadLen(sim: Sim, lane: Lane, x: number, z: number, tx: number, tz: number): number {
   const roads = sim.roads;

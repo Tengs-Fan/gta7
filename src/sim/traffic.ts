@@ -14,7 +14,7 @@ import { countryKind, PARKED_MIX, parkedBike, TRAFFIC_MIX, trafficBike, VEHICLE_
 import { clearOfVehicles } from './vehicleRoom';
 
 /**
- * Out on Las Lomas County's roads, oncoming traffic for a fast player comes from the oncoming lanes along his road this
+ * Out on Les Collines County's roads, oncoming traffic for a fast player comes from the oncoming lanes along his road this
  * far ahead (m), out of his sight, or else from this far, beyond the 320 m the never-pop-in rule looks (see refreshAhead).
  * A car coming his way on a county lane stays within ONCOMING_KEEP m, seen or not.
  */
@@ -44,10 +44,10 @@ const ARRIVE_FAR = 175;
 /** Half the width (m) of the strip along his road that counts as it (see roadAheadCars). */
 const ROAD_AHEAD_HALF = 12;
 /**
- * Seen from the city's land within LINK_REACH m of the Magnolia Causeway or the Southgate Bridge, LINK_CARS cars at a time
+ * Seen from the city's land within LINK_REACH m of the Maple Causeway or the Southgate Bridge, LINK_CARS cars at a time
  * come in over them, spawned out of view up to LINK_FAR m off by a generator of the links' own (LINK_SALT): see
  * streamLinks. LINK_REACH keeps every street run's course in the city out of reach (Dockside's comes within 210 m of the
- * bridge's landfall, and the 8 s before its start would have reshuffled the city's traffic for the lap); the Las Lomas
+ * bridge's landfall, and the 8 s before its start would have reshuffled the city's traffic for the lap); the Les Collines
  * Loop runs out over the causeway and home over the bridge, so its laps meet the cars coming in.
  */
 export const LINK_REACH = 200;
@@ -60,7 +60,7 @@ const LINK_SALT = 0x11a5;
  */
 const JUNCTION_CLEAR = 50;
 /**
- * Las Lomas County's traffic is this share of the city's, while the player is there: the 10 cars at noon it had when
+ * Les Collines County's traffic is this share of the city's, while the player is there: the 10 cars at noon it had when
  * the city had 26 (0.4 of them), which its stop signs and its one set of lights are tuned for.
  */
 const COUNTY_DENSITY = 0.275;
@@ -427,7 +427,7 @@ export class TrafficSystem {
   }
 
   /**
-   * Traffic coming in to the city over the Magnolia Causeway and the Southgate Bridge, for a player on the city's land
+   * Traffic coming in to the city over the Maple Causeway and the Southgate Bridge, for a player on the city's land
    * within LINK_REACH m of where they land, whose own spawns keep to the city's lanes (refreshNearLanes): up to LINK_CARS
    * cars on the links' lanes into the city, out of his view as far as LINK_FAR m (nothing on the open water hides one).
    * Where, which kind, its colour, its driver's looks and cruising speed come from the links' own generator (linkRng);
@@ -575,7 +575,7 @@ export class TrafficSystem {
 
   private refreshNearLanes(): void {
     const pp = this.anchorPos();
-    // Off the city's land, Las Lomas County's lanes too: on it the grid's alone, as they ever were.
+    // Off the city's land, Les Collines County's lanes too: on it the grid's alone, as they ever were.
     const roads = this.sim.roads;
     const pool = pp.x < this.sim.world.bounds.landMinX ? roads.lanes : roads.gridLanes;
     this.nearLanes = pool.filter((l) => laneDist(l, pp.x, pp.z) < 235);

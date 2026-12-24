@@ -120,7 +120,7 @@ describe('exhaustive kind maps outside the specs are gone', () => {
 
   it('the spec tables still hold the baseline kinds, plus the wave-1 vehicles and weapons', () => {
     // Wave 1 added the ambulance and the fire truck (their view is drawn from spec data), two motorbikes and two boats
-    // as spec rows only; Las Lomas County the Haymaker tractor (drawn from spec data too),
+    // as spec rows only; Les Collines County the Haymaker tractor (drawn from spec data too),
     // the Lakefront its streetcar in three sections.
     expect(Object.keys(VEHICLE_SPECS).sort()).toEqual([...vehicleKinds, 'ambulance', 'firetruck', ...WAVE1_VEHICLES, 'tractor', 'streetcar', 'streetcarmid', 'streetcarrear'].sort());
     expect(Object.keys(WEAPONS).sort()).toEqual([...weaponIds, ...WAVE1_WEAPONS].sort());

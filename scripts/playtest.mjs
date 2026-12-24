@@ -345,8 +345,8 @@ const SCENARIOS = {
     );
   },
   /**
-   * Frame rate in a few demanding places (the start, downtown, a pursuit, the beach, Hillcrest Green's summit, and Las Lomas
-   * County's ridge, lookout, promenade view, Dry Creek, the valley from the ridge top, Lake Lomas, a drive through Coyote
+   * Frame rate in a few demanding places (the start, downtown, a pursuit, the beach, Hillcrest Green's summit, and Les Collines
+   * County's ridge, lookout, promenade view, Dry Creek, the valley from the ridge top, Lake Collines, a drive through Coyote
    * Pass and a pursuit); prints a table.
    */
   async perf() {
@@ -374,7 +374,7 @@ const SCENARIOS = {
     });
     await t.wait(1500);
     await t.measure('beach-dusk', 4000);
-    // Hillcrest Green's summit at 18:30, looking south over the SAN AZURA letters to downtown.
+    // Hillcrest Green's summit at 18:30, looking south over the SAINT-AZUR letters to downtown.
     await t.game((g) => {
       g.setTime(18.5);
       const hill = g.sim.world.layout.rises.find((r) => r.name === 'Hillcrest Green');
@@ -383,8 +383,8 @@ const SCENARIOS = {
     });
     await t.wait(1500);
     await t.measure('hill', 4000);
-    // Las Lomas County: on Coyote Ridge's crest at dusk and at Lookout Point at night, both facing the skyline across the
-    // sound, the county from the west promenade at night, and a four-star pursuit north up the Lomas Highway's west leg.
+    // Les Collines County: on Coyote Ridge's crest at dusk and at Lookout Point at night, both facing the skyline across the
+    // sound, the county from the west promenade at night, and a four-star pursuit north up the Collines Highway's west leg.
     const stand = (x, z, yaw, hours) => t.game((g, x, z, yaw, hours) => {
       if (g.sim.player.vehicle) g.sim.playerCtl.ejectPlayer(true);
       g.setWanted(0);
@@ -392,8 +392,8 @@ const SCENARIOS = {
       g.teleport(x, z);
       g.setCamera(yaw, -0.03);
     }, x, z, yaw, hours);
-    // Las Lomas Valley's scenes too: Dry Creek facing the ridge that hides the valley, the valley from the ridge top above
-    // Coyote Pass, Lake Lomas from its east shore at dusk, Sunset Vineyard from the loop at dusk, the Lazy Q Ranch from
+    // Les Collines Valley's scenes too: Dry Creek facing the ridge that hides the valley, the valley from the ridge top above
+    // Coyote Pass, Lake Collines from its east shore at dusk, Sunset Vineyard from the loop at dusk, the Lazy Q Ranch from
     // the loop at noon, the south valley from the ridge's crest, Pinewood from the loop and the campground's fire at night.
     for (const [label, x, z, yaw, hours] of [
       ['ridge-dusk', -1468, -300, Math.PI / 2, 18.67],

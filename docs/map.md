@@ -1,15 +1,15 @@
-# The map of San Azura
+# The map of Saint-Azur
 
-San Azura used to be one perfect square: a 10 by 10 grid of blocks inside a ring road, a promenade round three sides and the beach on the fourth.
+Saint-Azur used to be one perfect square: a 10 by 10 grid of blocks inside a ring road, a promenade round three sides and the beach on the fourth.
 The game's streets are now those of the Lakefront ([toronto-plan.md](toronto-plan.md)), a plan that bends the same junctions and streets to the shape of a city on a lake; the Bend ([map-shape.md](map-shape.md)) was the step before it.
 The straight grid is kept for the unit tests, whose coordinates and recorded traces are the grid's.
-This page explains how the city is built, what depends on its shape, and how the shape was broken up without rewriting the road network, and how Las Lomas County's roads join it from outside the grid.
+This page explains how the city is built, what depends on its shape, and how the shape was broken up without rewriting the road network, and how Les Collines County's roads join it from outside the grid.
 
-![The map screen: the city on its bay with its bent streets, the islands off its south shore and Las Lomas County across the sound](screenshots/map.jpg)
+![The map screen: the city on its bay with its bent streets, the islands off its south shore and Les Collines County across the sound](screenshots/map.jpg)
 
 ## How the city is built
 
-`src/world/layout.ts` generates the whole city from `CITY_SEED`, so every game (and the multiplayer server, which runs the sim from source) gets the same San Azura.
+`src/world/layout.ts` generates the whole city from `CITY_SEED`, so every game (and the multiplayer server, which runs the sim from source) gets the same Saint-Azur.
 
 - Eleven vertical and eleven horizontal road lines (`vLines`, `hLines`) cut the land into 10 by 10 cells.
   Column widths and row depths vary a little (72-92 m), and lines 0, 2, 5, 8 and 10 are four-lane avenues.
@@ -28,7 +28,7 @@ Most gameplay places are found from the layout rather than written down as coord
 - Mission spots (`src/sim/missions/spots.ts`) pick block centres and road nodes by grid index (`blockCenter(bi, bj)`, `roads.node(i, j)`).
 - Street-run courses (`src/sim/streetRuns.ts`) are lists of grid corners, routed along the road lines.
 - Gang turfs (`GANG_TURFS`) are ranges of block indices.
-- The courier place sits by the middle dock crane; Azura Customs and the pier arcade are offsets from the hospital and the pier.
+- The courier place sits by the middle dock crane; Azur Customs and the pier arcade are offsets from the hospital and the pier.
 - Zone and district lookups (`zoneName`, `districtAt`) and the map screen's zone labels index blocks by cell.
 - Tests and playtests address junctions as `roads.node(i, j)`.
 
@@ -56,7 +56,7 @@ The node grid keeps its 11 by 11 indexing, so `roads.node(i, j)` still names the
 `layout.cells` maps each grid cell to its block, so one block can cover several cells:
 
 - Hillcrest Green becomes a two-by-two park, the streets inside it turned into lawns and paths.
-- The Azura Bowl takes two cells: the bowl in the middle, a car park at either end.
+- The Azur Bowl takes two cells: the bowl in the middle, a car park at either end.
   The sim makes it a 22 m box; it is drawn as a stadium on that box (`src/render/city/setPieces.ts`): a podium clad as its concourse, with ten gates and the name on its north and south cornices, and on its top an open bowl of twelve rows round a pitch, under a canopy, with a floodlight mast at each corner.
   A helicopter coming down on it rests on the pitch.
 - Downtown gets Civic Plaza, two cells with towers at either end of an open square: paving, two lawns, a fountain and rows of trees.
@@ -68,20 +68,20 @@ The cells were picked where nothing else depends on the closed streets: no stree
 - **Hillcrest Cove** takes the north-west corner: two cells become sea, and the coast road turns round the water behind a sidewalk-wide quay.
   The Hillcrest Spray Shack moved one block east, out of the drowned cell.
 - **Port Basin** cuts into the docks from the south: two cells become a harbour basin, with a 20 m wharf along the docks' last street where the three cranes now stand, and four boats moored in it.
-- **Cortez Canal** replaces Cortez St, running from the north coast to the south coast between Westside and Downtown.
+- **Cartier Canal** replaces Cartier St, running from the north coast to the south coast between Westside and Downtown.
   Every street crosses it on a bridge: the junction's box is the carriageway (a deck at road height, no signal), with a footway deck either side and a parapet along each footway's outer edge; each promenade has a footbridge along its seaward edge.
   Columns 2 and 3 give 11 m each to it, so every other road line stays where it was.
   The Dockside Switchback street run moved its switchback one street east and crosses the canal twice.
-- **Azura Point** is a headland of lawns, trees and benches reaching out into the bay from the north promenade beyond Hillcrest Green, with a path out to the lighthouse at its tip (the lighthouse used to stand at the promenade's north-east corner).
+- **Azur Point** is a headland of lawns, trees and benches reaching out into the bay from the north promenade beyond Hillcrest Green, with a path out to the lighthouse at its tip (the lighthouse used to stand at the promenade's north-east corner).
 
 Water is a list of rectangles (`layout.water`) cut out of the land, and headlands (`layout.headlands`) add land outside it: `baseGround` is the seabed in the water and the curb height on a headland, zone names follow both, the quay walls are built wherever land meets water (`render/city/coast.ts`), the ground renderer leaves the water out of the promenade and draws the quays, and the sea shader keeps its quay foam off the old land edge where the sea now comes in.
 Pedestrians keep to dry land: the promenade loop breaks where the sea comes in, and the bridges' footways join the sidewalks either side.
 
 ### Bays: the coast steps in and out
 
-- **Gull Bay** (one cell) and **Northshore Bay** (two cells) drown the north shore either side of Hillcrest Green, so the shore runs bay, park and Azura Point, bay.
-- **Pelican Harbor** (two cells) bites into Westside's shore between the cove and Port Basin.
-- **Coral Bay** (one cell) cuts into the south shore west of the beach.
+- **Gull Bay** (one cell) and **Northshore Bay** (two cells) drown the north shore either side of Hillcrest Green, so the shore runs bay, park and Azur Point, bay.
+- **Loon Harbour** (two cells) bites into Westside's shore between the cove and Port Basin.
+- **Cedar Bay** (one cell) cuts into the south shore west of the beach.
 
 These bodies are drowned rather than left out: their blocks are generated as land, and once the street furniture stands, `drown()` removes the blocks and everything on them, closes the roads that bordered only them, keeps a signal only where three roads still meet on a live approach, and lets the water in.
 A signal stands on the corner at its approach's right, inside the block there, so the bays' blocks took 18 with them, though their corners stay dry (the quay keeps a sidewalk's width round every junction) and their approaches still run on a cycle.
@@ -90,9 +90,9 @@ The shared generator therefore makes exactly the draws it made while they were l
 Building ids keep their gaps, so facades and rooftops elsewhere keep their looks.
 The ring road is not closed with them: it crosses each bay's mouth on a bridge (a carriageway deck at road height, a footway deck either side and a parapet along each, like the canal's), so the coast road runs on.
 Closed, it turned the junctions either side into corners with a single way out, where a car fleeing the police was pinned against the quay (`r2_police_escape*`).
-The bridges, the canal's and the bays', are drawn as a mesh to each bridge's name in each 512 m cell (the canal's two halves, each bay's, Pelican Harbor's, Southgate's and the lookout's: eight meshes, each drawn only where it is in view), their parapets as balustrades on the colliders: a concrete plinth and coping, capped piers at most 5 m apart and two painted rails between them up to the collider's 1.05 m. On the High tier each bridge also stands on piers with cutwaters, with an arch on each fascia between them, drawn only.
+The bridges, the canal's and the bays', are drawn as a mesh to each bridge's name in each 512 m cell (the canal's two halves, each bay's, Loon Harbour's, Southgate's and the lookout's: eight meshes, each drawn only where it is in view), their parapets as balustrades on the colliders: a concrete plinth and coping, capped piers at most 5 m apart and two painted rails between them up to the collider's 1.05 m. On the High tier each bridge also stands on piers with cutwaters, with an arch on each fascia between them, drawn only.
 As one mesh their 21,000 triangles would go with every view of the city; in the city's 256 m cells the canal alone would take four draws.
-The two stunt ramps that stood in Pelican Harbor and Gull Bay moved along their promenades, and Hot Delivery's drop is now found from the block south of Northshore Bay.
+The two stunt ramps that stood in Loon Harbour and Gull Bay moved along their promenades, and Hot Delivery's drop is now found from the block south of Northshore Bay.
 The ramps' plates and side panels are drawn as one mesh each: five ramps across the city would only add draws if split into cells.
 
 Where water still cuts an avenue short, it leaves a stub whose far end leads only into side streets.
@@ -104,15 +104,15 @@ Hills were first set aside: vehicle physics, the collider grid's fixed height ba
 They came back where none of those assumptions reach: off the road grid, on ground that no road, sidewalk, walk node or building footprint stands on.
 `src/world/terrain.ts` holds the rises and everything they need.
 
-- **Hillcrest Green** rises 7 m on its fountain at the top of Coral St: an elliptical cosine bell 136 by 156 m across, flat on its summit and 0 a good 7 m inside the park's lot, so the streets and sidewalks round it stay flat.
+- **Hillcrest Green** rises 7 m on its fountain at the top of Cedar St: an elliptical cosine bell 136 by 156 m across, flat on its summit and 0 a good 7 m inside the park's lot, so the streets and sidewalks round it stay flat.
   Its steepest grade is 20%, gentler than the stunt ramps.
-  The SAN AZURA letters stand on its south slope, facing down Coral St, the words either side of the old path up to the fountain and the last A slumped on its side.
-- **Azura Point** climbs from the promenade to a 10 m bluff: the ground rises with z alone, in a smoothstep over 72 m (20.8% at its steepest, no cross-slope), then runs flat out to the tip, so the lighthouse's lamp shines from 36 m over the water.
+  The SAINT-AZUR letters stand on its south slope, facing down Cedar St, the words either side of the old path up to the fountain and the last A slumped on its side.
+- **Azur Point** climbs from the promenade to a 10 m bluff: the ground rises with z alone, in a smoothstep over 72 m (20.8% at its steepest, no cross-slope), then runs flat out to the tip, so the lighthouse's lamp shines from 36 m over the water.
   Its sides drop sheer into the sea (`render/city/coast.ts` draws them as rock, with the boulders heaped higher where the cliff is taller), 11 m round the tip and nearly 9 m where the base meets it on either side.
   A parapet rails a 24 m lookout along the cliff edge in front of the lighthouse; the rest of the edge is open, so a car driven off it flies and sinks, and someone who steps or jumps off splashes in before landing, so takes no harm, and cannot climb back up the cliff: only near the promenade is the ground low enough over the water.
   A fall of more than 8 m into the water pays a CLIFF DIVE bonus, once a game day.
-  On San Azura's own bent shore the Point is a hill that comes down to the water on every side, with a low scarp; only where a spur of its top reaches the north shore (the plan's `spur`) is the edge high over deep water, 10 m up, and there one dives.
-- **Azura Point on the Lakefront** has bluffs on its seaward side (`src/world/bluffs.ts`, drawn by `render/city/bluffs.ts`): a face of sand and clay 10 to 13 m over the water round two horns and down both flanks, cut by gullies, with a strip of beach and fallen boulders under it.
+  On Saint-Azur's own bent shore the Point is a hill that comes down to the water on every side, with a low scarp; only where a spur of its top reaches the north shore (the plan's `spur`) is the edge high over deep water, 10 m up, and there one dives.
+- **Azur Point on the Lakefront** has bluffs on its seaward side (`src/world/bluffs.ts`, drawn by `render/city/bluffs.ts`): a face of sand and clay 10 to 13 m over the water round two horns and down both flanks, cut by gullies, with a strip of beach and fallen boulders under it.
   Between the horns lies a cove where the water is deep right under the brink for 40 m; the lookout's rail has a gap there, and beside it stands the sign that forbids what the CLIFF DIVE pays for.
   The plan says where the bluffs run, where the deep is and where the gullies cut in; from that come the hill's heights on a lattice of 1 m, and everything else reads those: the ground underfoot, lines of sight, the depth for boats, the map's shading and the mesh.
   Ground steeper than 0.8 slides (`StaticWorld.slideAt`): it takes the way up out of the speed of whoever stands or drives on it and carries him down, so nobody climbs the face.
@@ -122,7 +122,7 @@ Each flat-ground assumption is kept like this:
 
 - **The layout.** `settleTerrain` runs last in `generateCity`: it records the rises and stands every prop on them, drawing no random number and moving nothing across the ground, so the pickups and the mission spots stay where they were.
   It drops no prop either, so every prop index an earlier pass recorded still names its prop, and the letters stand on a strip of the slope where no trunk is in their way.
-  The 29 trees on the lawn in front of the letters stand there as bushes, scrub under the sign as on the hillside it parodies, so it reads from Coral St and Magnolia Ave.
+  The 29 trees on the lawn in front of the letters stand there as bushes, scrub under the sign as on the hillside it parodies, so it reads from Cedar St and Maple Ave.
 - **The ground.** `baseGround` adds the rises on the lawns and the headland, and the roads, sidewalks and buildings all stand where they are 0, so every lookup there returns what it always did.
   The ground renderer draws a patch over a rise as a grid on a 2 m lattice, its triangles within a centimetre of the sim's slope.
 - **Physics.** The slopes are smooth and never steeper than 21%, so a car follows them (ground follow tracks a drop of up to 0.4 m per 1/120 s step), never hits a ledge, and crosses the summit at 30 m/s without leaving the ground; the body's roll across the slope is drawn only.
@@ -141,9 +141,9 @@ Each flat-ground assumption is kept like this:
 Two cells are rebuilt once the city stands, by `buildAttractions` in `src/world/attractions.ts`, a pass modelled on `drown()`:
 
 - **Hollister Farm** on cell (3,0), between the canal and Gull Bay: a gravel lane from a gate on Hillcrest Rd, the farmhouse (a city house the farm's renderer gives the county's farmhouse porch, shallow enough that Old Man Hollister stands clear of its step), a red barn (a garage, under the county's gambrel roof), a silo, forty pumpkins and a corn maze either side of the lane's mown aisle, with a hay-bale kicker on the lane that throws a car down the aisle.
-- **Eternal Palms Cemetery** on cell (1,1), across Hillcrest Rd from the cove: paths in a grid, about 140 headstones in rows, twelve of them epitaph stones, a chapel with a bell tower, three family mausoleums, cypresses and a low stone wall (`world/cemeteryWall.ts`) that is solid, 1.05 m over the pavement, and open at the gate (6 m between its piers), at the four paths to the west and behind the bin and the two benches that stand in it.
+- **Eternal Rest Cemetery** on cell (1,1), across Hillcrest Rd from the cove: paths in a grid, about 140 headstones in rows, twelve of them epitaph stones, a chapel with a bell tower, three family mausoleums, cypresses and a low stone wall (`world/cemeteryWall.ts`) that is solid, 1.05 m over the pavement, and open at the gate (6 m between its piers), at the four paths to the west and behind the bin and the two benches that stand in it.
 
-The pass runs in `generateCity` just before the ground floors, after the street furniture, the drowned bays, the coast, the stunt ramps and the water filters; only the ground floors, Turbine Row and Smuggler's Key, AzuraLink and the hills' settling come after it.
+The pass runs in `generateCity` just before the ground floors, after the street furniture, the drowned bays, the coast, the stunt ramps and the water filters; only the ground floors, Turbine Row and Smuggler's Isle, AzurLink and the hills' settling come after it.
 So every shared random draw is made as before, and the pass draws only from its own generator per attraction (`hashInts(seed, 9001, k)`).
 It clears each cell's lot (buildings, ground, garages, props and parking), every lot before it builds any, so the props it appends keep their indices.
 Unlike `drown()`, it keeps the sidewalk ring and its furniture, except in a gate's span.
@@ -167,7 +167,7 @@ What the attractions add to the world:
 - The hay-bale kicker is the sixth stunt ramp, and its run-up and landing keep the corridor every ramp keeps.
 - Pumpkins and ordinary headstones break; the twelve epitaph stones do not.
 
-### Offshore: Turbine Row and Smuggler's Key
+### Offshore: Turbine Row and Smuggler's Isle
 
 The world's edge now reaches 544 m out from the north promenade instead of 160 m, to z -1060.
 Those 384 m are exactly 32 cells of the collider grid, so every older collider keeps its cells and its contact order.
@@ -176,30 +176,30 @@ Whatever moves is held inside the new edge, and the map and the rain's cover gri
 - **Turbine Row**: ten wind turbines in two staggered rows of five, 112 m apart along each row, 274 m and 389 m off the north shore (`src/world/offshore.ts`).
   Each is a `turbine` prop whose tower is a pillar from below the swimmers' band up to its nacelle, so boats, shots, the camera and line of sight stop at it.
   The blades are drawn only, 30 m and more above the water.
-- **Smuggler's Key**: a second headland, about 95 m off Northshore Bay's mouth and as far east of Azura Point's tip.
+- **Smuggler's Isle**: a second headland, about 95 m off Northshore Bay's mouth and as far east of Azur Point's tip.
   It has turf and dirt, three palms, a jetty (a deck with a lamp at its end) and the low walls of Fort Contraband's battery, which are solid (`layout.offshore.solids`).
   Its two cannons, the fishing boat wrecked on its rocks and its two signs are drawn only.
   As a headland it is land at the kerb's height, with quay walls and heavy foreshore rocks round it and a zone name of its own.
-  The sidewalk graph only knows Azura Point, so nobody walks, parks or spawns on the Key.
+  The sidewalk graph only knows Azur Point, so nobody walks, parks or spawns on the Isle.
   A rifle and body armor wait in the ruins, at spots of their own placed after every other pickup.
-- **The Gull Regatta** runs from the Marina up the coast, through the near row of turbines, once round the Key and round the lighthouse, and home (`src/sim/activities/regatta.ts`).
-  Every gate keeps 30 m from a tower and from the Key's rocks.
+- **The Gull Regatta** runs from the Marina up the coast, through the near row of turbines, once round the Isle and round the lighthouse, and home (`src/sim/activities/regatta.ts`).
+  Every gate keeps 30 m from a tower and from the Isle's rocks.
 
 `buildOffshore` appends all of it once the ground floors are assigned, drawing from its own generator.
 Every older prop index, collider and pickup, the mission spots and the open spots therefore stay as they were.
 
-## Las Lomas: roads outside the grid
+## Les Collines: roads outside the grid
 
-Las Lomas County is about 1.75 km² on thirty-seven rectangles (the valley's lake and coves cut as holes in it) west of the city, across Lomas Sound (x -700 to -512): 0.9 km² of farmland with Coyote Ridge along its west edge, and beyond the ridge Las Lomas Valley, 0.85 km² more with Lake Lomas in it, reached through Coyote Pass, and a beach round all of it (`src/world/country/index.ts`).
-Two links reach it: the Magnolia Causeway, which runs Magnolia Ave on from Harbor Blvd as a 16 m highway on a headland of its own with grass verges, lamps every 30 m and quay walls and rocks along its sides, and the Southgate Bridge, which carries Southgate Ave over the sound on a deck under a steel through-arch.
+Les Collines County is about 1.75 km² on thirty-seven rectangles (the valley's lake and coves cut as holes in it) west of the city, across Collines Sound (x -700 to -512): 0.9 km² of farmland with Coyote Ridge along its west edge, and beyond the ridge Les Collines Valley, 0.85 km² more with Lake Collines in it, reached through Coyote Pass, and a beach round all of it (`src/world/country/index.ts`).
+Two links reach it: the Maple Causeway, which runs Maple Ave on from Harbor Blvd as a 16 m highway on a headland of its own with grass verges, lamps every 30 m and quay walls and rocks along its sides, and the Southgate Bridge, which carries Southgate Ave over the sound on a deck under a steel through-arch.
 Its 6.2 km of roads join the city's lane graph, so traffic, the police, the cab, the GPS and the radar all know them:
 
-- **The Magnolia Causeway** to Dry Creek's crossroads (-840, -268), the county's town.
-- **The Lomas Highway**, a 2+2 loop: on west past the Hollister T (-1104, -268), south round a 180 m curve, down the west of the county, east round a 150 m curve, and back along Southgate Ave's line past the Creek T (-840, 268) and over the bridge to Harbor Blvd.
+- **The Maple Causeway** to Dry Creek's crossroads (-840, -268), the county's town.
+- **The Collines Highway**, a 2+2 loop: on west past the Hollister T (-1104, -268), south round a 180 m curve, down the west of the county, east round a 150 m curve, and back along Southgate Ave's line past the Creek T (-840, 268) and over the bridge to Harbor Blvd.
 - **Hollister Lane**, a lane each way round the farm north of the highway, from Dry Creek back to the Hollister T.
 - **Creek Road**, a lane each way from Dry Creek south to the Creek T, swerving 11 m east and back on the way.
 - **Coyote Pass Road**, a lane each way from the Coyote T on the highway's west leg (-1330, 84), 34 m north of its south bend, 510 m west through Coyote Pass to Valley Cross (-1840, 84).
-- **The Valley Loop**, a lane each way round Las Lomas Valley through Valley Cross, 2.4 km: south out of the cross on a straight of 230 m, west round the south bend past the south cove, up the west side wandering round the west cove, the bluff and the lake, along the north side, and back down the lake's east side on a straight of 185 m.
+- **The Valley Loop**, a lane each way round Les Collines Valley through Valley Cross, 2.4 km: south out of the cross on a straight of 230 m, west round the south bend past the south cove, up the west side wandering round the west cove, the bluff and the lake, along the north side, and back down the lake's east side on a straight of 185 m.
   Nine curves of 125 to 200 m (`LOOP_CORNERS`: each a corner of straight legs that `Centreline.corner` rounds) between straights of 22 to 238 m: its west side wanders, its south and north ends are bends of different sizes and no two straights run side by side, a loop through the country and not a stadium.
   The spawner picks a near lane with the same weight whatever its length, so a stretch of road made of many short arc lanes takes most of the picks; the straights either side of the cross keep the loop's lanes near it few, and Valley Cross a stop line with traffic (25 to 36 cars in ten minutes against 9 to 13 with the arcs 50 m from the cross).
 
@@ -211,7 +211,7 @@ A node stands at every vertex of every road: a bend where two links meet (`isBen
 Each link takes the slot of its bearing at its first node and the opposite slot at its second, so a lane's reverse is `laneFrom(lane.to, reverseDir(lane.dir), 0)` as on the grid, and junction arms keep within 15 degrees of an axis, so the grid's slot arithmetic gives the turns there; at a bend the one turn is the 'straight' continuation.
 The rules a road keeps: no dead end, bend vertices 20 to 30 m apart turning at most 10 degrees on curves of 120 m and more, none within 30 m of a junction, every bend lane 19 m or longer (so a driver still plans 70 m ahead within its 8 steps), and everything flat.
 Speed limits are 22 m/s on the highway and 15 on the country roads, each capped on a curve at what a car holds round it.
-The gateways, Magnolia Ave and Southgate Ave at Harbor Blvd, gain the link in their empty west slot and keep their signal phases: the causeway joins Magnolia Ave's east-west green.
+The gateways, Maple Ave and Southgate Ave at Harbor Blvd, gain the link in their empty west slot and keep their signal phases: the causeway joins Maple Ave's east-west green.
 
 **The city does not move.**
 City code paths keep their exact code; county behaviour branches only on an outer node or lane, or on a point off the city or land rectangle.
@@ -257,17 +257,17 @@ The scarecrows pay $3,000 once all twenty are down (`src/sim/farms.ts`, saved), 
 
 **The plots contract.**
 The county's land is split into named plots (`COUNTY_PLOTS`) that the content passes fill: Dry Creek (a town round the crossroads), Hollister Bottoms (inside the farm loop), the Cud & Sons Dairy, Pippin Hollow, Halfmoon Acres, the Moonbeam Drive-In, Gravel Gulch and Coyote Ridge; the rest is wild.
-The valley's five plots are laid out for the content passes to fill: Coyote Pass (the pass and the Pass Road across the ridge), Sunset Vineyard (inside the Valley Loop, south of the lake, standing on the Vineyard Rise: its rows follow the slope, the one farm with ground that is not flat), Lake Lomas (the lake and its shores), the Lazy Q Ranch (east of the loop's south bend, flat paddocks) and Pinewood (east of its north side, on the Pine Rise); Sunset Vineyard and the Lazy Q Ranch are filled by the valley's farms and Lake Lomas, Pinewood and the valley's north by the lakeland (both below).
+The valley's five plots are laid out for the content passes to fill: Coyote Pass (the pass and the Pass Road across the ridge), Sunset Vineyard (inside the Valley Loop, south of the lake, standing on the Vineyard Rise: its rows follow the slope, the one farm with ground that is not flat), Lake Collines (the lake and its shores), the Lazy Q Ranch (east of the loop's south bend, flat paddocks) and Pinewood (east of its north side, on the Pine Rise); Sunset Vineyard and the Lazy Q Ranch are filled by the valley's farms and Lake Collines, Pinewood and the valley's north by the lakeland (both below).
 Every plot but the town and the pass (the Pass Road runs through it) keeps 12 m off the road edges, and every road keeps 30 m inside the land (35 m from the lake's and the coves' edges).
-The content passes go at the end of `buildCountry`, each one call that only appends, in this order: the landscape, the farms, the places, the lakeland (Lake Lomas, Pinewood and the valley's north), the valley's farms, the oddities.
+The content passes go at the end of `buildCountry`, each one call that only appends, in this order: the landscape, the farms, the places, the lakeland (Lake Collines, Pinewood and the valley's north), the valley's farms, the oddities.
 The lakeland comes before the valley's farms so that the valley's trees, which the renderer draws as one batch for the whole valley, are all the farms' (see below); each of the two records the props it appended as `[first, end)` (`lakeland.forest.first` and `.end`, `valley.firstProp` and `.endProp`), and the renderer and the tests slice by both ends.
 They add no open spot (the hidden packages are placed over the open spots), append parking bays only at the end, stand their props on `countryGround`, and keep their rises in `layout.country.rises`, which only the county's ground reads.
-The HUD and the scanner name the plot you are in, or Las Lomas County.
+The HUD and the scanner name the plot you are in, or Les Collines County.
 
 **The landscape.**
 `buildHills` (`src/world/country/hills.ts`) is the first content pass, and keeps every rule above.
-- **Coyote Ridge** runs between the county and Las Lomas Valley, round 2's `terrain.ts` with a third kind of rise, the `'ridge'`: a crest along x -1475, 24 m high and 20 m wide across its flat top from z -470 to -80, falling away in a cosine on each side and at each end.
-  Its east flank falls over 115 m to its foot 12 m off the Lomas Highway's west leg (32.8% at its steepest), its west flank over 108 m to the valley's floor (34.9%), and its north end over 110 m to the north shore (34.3%), which a Nightjar takes at 60 m/s.
+- **Coyote Ridge** runs between the county and Les Collines Valley, round 2's `terrain.ts` with a third kind of rise, the `'ridge'`: a crest along x -1475, 24 m high and 20 m wide across its flat top from z -470 to -80, falling away in a cosine on each side and at each end.
+  Its east flank falls over 115 m to its foot 12 m off the Collines Highway's west leg (32.8% at its steepest), its west flank over 108 m to the valley's floor (34.9%), and its north end over 110 m to the north shore (34.3%), which a Nightjar takes at 60 m/s.
   Its south end is a 270 m shoulder (14% at its steepest), the one the fire road climbs and Coyote Pass cuts.
 - **Coyote Pass** is the shoulder cut flat across along z 84 (`Rise.cut`), where the Pass Road crosses the ridge: the ground is 0 within 17.5 m of the road's centre line (its 5 m half width and the 12 m the landscape keeps clear of every edge), then climbs back to the ridge in a cosine over 12 m, so the rock walls stand 12 m high on the north side and 10 m on the south at the crest (57 and 53 degrees at their steepest, drawn as bare rock from 26 degrees up) and a car driven at them stops, since the ground ahead of its nose rises more than the 1 m it can step over (`ledgeTooHigh`, 2.2 m ahead, a slope of 45%); the ridge's flanks stay under 35% and cars still climb them.
   The ridge's sight cores split in two around it, none over the carved ground or its walls, and lines of sight and shots follow the carved ground as they do the rest.
@@ -294,30 +294,30 @@ The HUD and the scanner name the plot you are in, or Las Lomas County.
   Its medal times come from a scripted Nightjar run of 14.95 s: gold 15.7 s, silver 18.7 s and bronze 23.9 s, paying $1,000, 70% and 45%.
   The best run is saved with the activity records, and it is single player only.
 - **The beaches.** The county's coast is beach all round: the sand runs 8 m out from the land's edge to the waterline and falls to the flat seabed 45 m out.
-  The sea draws it from a depth map baked from the county's ground, 1024 by 512 points over the box x -2345 to -655, z -625 to 625 (1.65 by 2.4 m a point; the county's 512 square over its first box was 1.9 by 2.4), so turquoise shallows ring its coves, the lake and its points for about 15 m past the waterline, with surf bands and swash on the sand, and Lomas Sound stays blue between it and the city.
-  The surf is heard anywhere on the county's land within about 180 m of its waterline; the causeway's quay walls make none, nor does Lake Lomas, which laps.
-- **Lake Lomas** is ten rectangular holes in the valley's land (`LAKE_RECTS`, 280 by 245 m in all): a main body that steps down from the north-west in six rectangles, a bay on its east side, a narrow inlet to the north and two bays in its south shore with a point between them, 2.6 ha of water with the beach and its 8 m of sand all round.
+  The sea draws it from a depth map baked from the county's ground, 1024 by 512 points over the box x -2345 to -655, z -625 to 625 (1.65 by 2.4 m a point; the county's 512 square over its first box was 1.9 by 2.4), so turquoise shallows ring its coves, the lake and its points for about 15 m past the waterline, with surf bands and swash on the sand, and Collines Sound stays blue between it and the city.
+  The surf is heard anywhere on the county's land within about 180 m of its waterline; the causeway's quay walls make none, nor does Lake Collines, which laps.
+- **Lake Collines** is ten rectangular holes in the valley's land (`LAKE_RECTS`, 280 by 245 m in all): a main body that steps down from the north-west in six rectangles, a bay on its east side, a narrow inlet to the north and two bays in its south shore with a point between them, 2.6 ha of water with the beach and its 8 m of sand all round.
   Rectangles alone make a stepped shore, so `countryFloor` rounds the lake's: within its box (`Country.lake`) the water is the holes opened by a 10 m disc (the farthest any point within 10 m of a place is from the land, less 10 m: 18 samples stand for the disc), which keeps every straight shore and every metre of land where the rectangles put it and fills the water's corners and its steps' treads in, with a lake's wandering line.
   An inlet or a bay narrower than 36 m would close up in it, so none is.
   The sea's shelf falls away from the county's land with the lake filled in (`Country.shelf`, 14 rectangles, the shader's whole loop), as the lake has no shelf to fall off; the shelter map seeds the holes, so no swell reaches it.
 - **Reflector posts**, drawn only, stand every 25 m along both edges of every county road on the land, clear of the junctions, of the fire road's turn-off and its crossing of the Pass Road, of the drives into the farms, the drive-in and Gravel Gulch, and of Dry Creek.
 
-**Lake Lomas and Pinewood.**
+**Lake Collines and Pinewood.**
 `buildLakeland` (`src/world/country/lakeland.ts`, with `lake.ts` and `woods.ts`) is a content pass after the places and before the valley's farms and the oddities: it owns the lake plot and its shore, the pinewood plot, the valley's land north of the Pass Road (z under 70) outside the vineyard, and a little of the pass's west mouth, and draws from its own generator (`hashInts(seed, 9421)`).
 Everything it places keeps 6 to 12 m off every road edge (`roadGap`), out of the vineyard's and the ranch's plots and north of z 80; its lanes begin on a road's edge and run clear of the carriageway from their third point, and no prop stands in water or on the beach.
-- **The dock** is two piers on the lake, drawn by the city's pier code with their pilings and counted among `layout.decks` (name `Lake Lomas`, so the HUD names the dock as it names the water): a 34 m walkway out from the east shore of the bay along z -275, and a 6 by 22 m T-head across its end, both at the Marina's deck height (0.45 m, a metre and a half over the water), 17 m past the waterline where the lake is 3 to 5 m deep.
+- **The dock** is two piers on the lake, drawn by the city's pier code with their pilings and counted among `layout.decks` (name `Lake Collines`, so the HUD names the dock as it names the water): a 34 m walkway out from the east shore of the bay along z -275, and a 6 by 22 m T-head across its end, both at the Marina's deck height (0.45 m, a metre and a half over the water), 17 m past the waterline where the lake is 3 to 5 m deep.
   Boats are stopped by a deck as they are at the Marina's piers, and the shelter bake leaves the dock as calm as the lake.
   Two dinghies (the Puffin: one orange, one red) lie along the T-head's west side a metre off it, bow to the north (`lakeMoorings`, the Marina's streaming `MARINA_SYSTEM` fills them within 180 m of the player, as it fills the Marina's two); F on the head boards one.
   A dinghy cannot leave the lake: the lake is a hole in the land the sea never reaches, and its shore and the dock stop the hull as a beach stops a boat.
-- **The shore.** A gravel pull-out of 32 by 20 m by the dock's root with a 6 m lane to the loop's east side (dirt, drawn only), a 4 m lane along the cabins and another to the camp, picnic tables, the sign LAKE LOMAS: NO SWIMMING (WE MEAN IT) by the dock's root, an overturned rowboat on the beach, bollards, crates and fishing rods in holders on the dock, a swim ladder down its head's far end and a life ring on a post, and four log cabins on the north-east shore along a lane (`buildings` of district `country`, solid, each with a porch, a stone chimney and a lantern by its door).
+- **The shore.** A gravel pull-out of 32 by 20 m by the dock's root with a 6 m lane to the loop's east side (dirt, drawn only), a 4 m lane along the cabins and another to the camp, picnic tables, the sign LAKE COLLINES: NO SWIMMING (WE MEAN IT) by the dock's root, an overturned rowboat on the beach, bollards, crates and fishing rods in holders on the dock, a swim ladder down its head's far end and a life ring on a post, and four log cabins on the north-east shore along a lane (`buildings` of district `country`, solid, each with a porch, a stone chimney and a lantern by its door).
   Reeds stand in the shallows in nine beds round the shore (about 600 clumps drawn as blades and cattails, swaying on the props' wind), and ducks and loons swim on the water (drawn only; the loons dive when the camera comes within 26 m).
 - **The campground** is on the south-east shore: a gravel clearing round a fire ring (eleven stones, log seats and a teepee of split logs), a ridge tent, a dome tent, a family tent, a camper van with its awning and chairs, a pit toilet with a moon on its door, picnic tables and a sign (QUIET HOURS 10 PM TO 6 AM. BEARS: ALL DAY.).
   The tents, the van, the toilet, the ring and the tables are solids; the fire burns from dusk to the first light (`campfireLit`, the clock's hours alone).
 - **Pinewood** is about 1,840 pines (a new prop kind, `pine`, with a trunk collider like a tree's) on a jittered 5.2 m grid over the plot, thinning at its edge and at the glades a value noise opens, with bushes under some of them; a dirt track climbs into it from the loop's east side at z -345, round the north end of Pine Rise and up it at 14% at the steepest, to a gravel pad at the top, where a timber fire lookout tower stands on the highest ground of the plot (8 m, the Pine Rise's plateau).
   The tower is the ridge's design taller (a cab 15 m up, 18.6 m to its roof, braced in three storeys, its four legs and its cab solid), with a plaque on its pad and a coin telescope at the pad's west edge (the sixth of `viewpoints()`'s telescopes) looking west to the lake down a fire break, a 10 m strip cleared of pines so that the view is a real one; its windows are lit after dark.
 - **The valley's north** is scattered pines (about 830) and oaks (about 290, with a bush by a third of them), thinning toward the lake (none within 24 m of the water), with 24 solid boulders, 19 wildflower patches of five hues, sixteen big patches of tall golden grass and 700 tussocks of it to break the lawn (some 25,000 cards in all).
-  The pass's west mouth has a sign for traffic coming out (LAS LOMAS VALLEY. LAKE · PINES · NO SIGNAL.) and three boulders.
-- **Labels.** The map names Lake Lomas Campground and Pinewood Lookout beside the plots' names (from zoom 1); they are not plots, so the HUD and the scanner keep saying Lake Lomas and Pinewood.
+  The pass's west mouth has a sign for traffic coming out (LES COLLINES VALLEY. LAKE · PINES · NO SIGNAL.) and three boulders.
+- **Labels.** The map names Lake Collines Campground and Pinewood Lookout beside the plots' names (from zoom 1); they are not plots, so the HUD and the scanner keep saying Lake Collines and Pinewood.
 
 **Junctions without lights.**
 Every road has a priority (the highway 2, the country roads 1, the Pass Road 0), and the Hollister T, the Creek T, the Coyote T and Valley Cross (`STOP_SIGNS`) have stop signs instead of lights: `RoadNode.stops` marks the arms that stop, Hollister Lane's, Creek Road's and the Pass Road's (at both of its ends: it gives way to the highway and to the loop).
@@ -344,18 +344,18 @@ A tractor cruises at 0.9 of its 12 m/s, and the traffic behind it queues and hon
 The open fields hide little, so for a fast player on a county road the spawner adds spans on the oncoming lanes along his road: 120-220 m ahead, which spawn only where something hides them, and 330-420 m ahead, beyond the 320 m the never-pop-in rule looks.
 At most two cars come his way from them at a time, and a car coming his way on a county lane is kept within 520 m whether he sees it or not.
 Seen from the city's land within 200 m of a link's landfall (`LINK_REACH`), two cars at a time come in over the causeway and the bridge, spawned on the links' lanes into the city out of view as far as 520 m, since nothing on the open water hides one.
-No street run's course in the city comes within that reach (Dockside's comes within 210 m of the bridge's), so no lap there depends on them; the Las Lomas Loop starts 186 m from the causeway's landfall and runs over both links, so its countdown and its laps meet the cars coming in.
+No street run's course in the city comes within that reach (Dockside's comes within 210 m of the bridge's), so no lap there depends on them; the Les Collines Loop starts 186 m from the causeway's landfall and runs over both links, so its countdown and its laps meet the cars coming in.
 Where each spawns, its kind and colour, and its driver's looks and cruising speed come from a generator of their own (`linkRng`), so the spawns draw nothing from the sim's.
 Once on its way such a car's driving (its turns, its honks) draws from the sim's generator like any car's, so near the links they change the city's traffic; the recorded fixtures never come within 354 m of either landfall.
 They come in single player only: `streamTrafficMulti` has no such stream.
-A patrol cruiser placed in the county is the Las Lomas County Sheriff's (`SHERIFF_COLOR`, a tan body with a gold star on the doors), and while the suspect or the place named is in the county the sheriff's own dispatcher, in a voice of his own, calls the chase; only he names the county's places.
+A patrol cruiser placed in the county is the Les Collines County Sheriff's (`SHERIFF_COLOR`, a tan body with a gold star on the doors), and while the suspect or the place named is in the county the sheriff's own dispatcher, in a voice of his own, calls the chase; only he names the county's places.
 
 ### The places
 
 `buildPlaces` (`src/world/country/places.ts`) is a content pass after the landscape and the farms and fills three plots: Dry Creek, the Moonbeam Drive-In and Gravel Gulch.
 It draws nothing from the city's generator (the stores' tints come from its own), and it only appends.
 
-**Dry Creek** stands round its crossroads, the county's only traffic light, with the main street on the Lomas Highway.
+**Dry Creek** stands round its crossroads, the county's only traffic light, with the main street on the Collines Highway.
 - Its stores are buildings of district `'country'` (DRY CREEK FEED & SEED, BANG BANG GUNS & BAIT, MOO-MOO'S DINER, GAS & GRITS, the SHERIFF'S OFFICE and three more), not blocks: the walk graph builds its block loops first, so appended blocks would shift its walking edges.
   A store is a false front (tier 0, the tall board on its street side) and a body under a gable (tier 1).
 - Their colliders come after every older one (`country.firstBuilding`, as `firstProp` for the props), so every older collider keeps its id.
@@ -369,7 +369,7 @@ It draws nothing from the city's generator (the stores' tints come from its own)
   Each goes once, which caps the chain; the blast is the doing of the nearest player within 40 m.
 
 **The Moonbeam Drive-In** stands on the county's east shore, its 30 by 14 m screen facing inland with the city across the sound behind it.
-- The bill runs on the game's hours alone (`sim/driveIn.ts`): a pre-show card from 19:00, THE CORN THAT ATE SAN AZURA at 19:30, the dancing hot dog's intermission at 21:00, ATTACK OF THE 50-FOOT SCARECROW at 21:15 and the first film again at 23:00, dark from 00:30.
+- The bill runs on the game's hours alone (`sim/driveIn.ts`): a pre-show card from 19:00, THE CORN THAT ATE SAINT-AZUR at 19:30, the dancing hot dog's intermission at 21:00, ATTACK OF THE 50-FOOT SCARECROW at 21:15 and the first film again at 23:00, dark from 00:30.
   A multiplayer client works out the same reel from its mirrored clock, with nothing in the snapshot.
 - The screen's canvas is redrawn only when the scene changes, the films' lines burned in under the picture.
 - Its forty bays stand in arcs nose to the screen, after every older bay; they fill, nearly all of them, only while the lot is open (19:00 to 01:00), under the parked cars' usual out-of-view rule.
@@ -385,9 +385,9 @@ It draws nothing from the city's generator (the stores' tints come from its own)
   A gate stands at each turn's apex, its centre pushed out from the line so its 8 m reach comes in to the track's inside edge and runs out over the berm, and the ninth on the start line.
   Straight lines from gate to gate save about 20 m a lap on the track's own racing line, cutting a turn's inside by 7 m at most; gates spread evenly round the lap had let a rider save about 95 m across the infield.
 
-**The Las Lomas Loop** is the fourth street run, about 3 km: west down Magnolia Ave, over the Magnolia Causeway, through Dry Creek and round the Lomas Highway, home over the Southgate Bridge and north up Vista Ave.
+**The Les Collines Loop** is the fourth street run, about 3 km: west down Maple Ave, over the Maple Causeway, through Dry Creek and round the Collines Highway, home over the Southgate Bridge and north up Bellevue Ave.
 - A course's corners may name a county junction or a gated bend; the legs to and from one take the shortest way on, never back the way it came.
-- Its gates stand at junctions and at the apex of each of the Lomas Highway's two curves out west, at no other bend, and its distance runs along the road.
+- Its gates stand at junctions and at the apex of each of the Collines Highway's two curves out west, at no other bend, and its distance runs along the road.
   Without the curves' gates the 1.1 km round the west loop from the Hollister T to the Creek T had none, and a U-turn back through Dry Creek and down Creek Road (0.8 km) or a line across the fields (0.6 km) cut it; through both, a line across the fields saves about 45 m on the road's own racing line.
   The Coyote T stands on the highway's west leg, which the loop runs along, so it is a gate of the loop too: 18 checkpoints now, 17 before, the distance (3046 m), the medals and the lap times as they were.
 - The green wave walks the course's gates, so it holds the gateways and Dry Creek for the racer; on the city's courses those are the same junctions as before.
@@ -449,7 +449,7 @@ The valley's farms have a record of their own, `Country.valley`, kept apart from
 
 - **Diagonal or curved roads in the grid.** The grid's lane graph knows four directions, and its lanes, turns, signals, crosswalks, furniture and renderers are built on that.
   A diagonal avenue would mean a new road model.
-  Las Lomas County's curves are chains of straight lanes through bend nodes instead, outside the grid, so the grid keeps its four directions.
+  Les Collines County's curves are chains of straight lanes through bend nodes instead, outside the grid, so the grid keeps its four directions.
 - **Very different block sizes.** Moving road lines shifts every block, which moves places that are offsets from others and the coordinates written into tests, for less variety than the superblocks and the water give.
   Only the canal's two neighbouring columns change width.
 
@@ -457,13 +457,13 @@ The valley's farms have a record of their own, `Country.valley`, kept apart from
 
 - The coast (promenade furniture, beach palms, the pier and the Marina) draws from its own generator, seeded with the state the shared generator had when the coast began before, so the beach is exactly as it was.
 - Tests that named lanes by their index in `roads.lanes` now name them by their place in the square city (`legacyLane` in `tests/unit/helpers.ts`), because closing segments renumbers lanes.
-- Tests that picked the longest lane or a lane by its index modulo the count pick from the grid's own (`roads.gridLanes`), and the police tests' flee bot keeps to the city, so Las Lomas County's long straights and gateways leave their scenarios where they were.
+- Tests that picked the longest lane or a lane by its index modulo the count pick from the grid's own (`roads.gridLanes`), and the police tests' flee bot keeps to the city, so Les Collines County's long straights and gateways leave their scenarios where they were.
 - New bays are drowned bodies (see Bays above), so adding one moves only what stood in it and the scenarios that used it.
 
 ## The shore
 
-The open coast's sea walls and the headland's edges are fronted by a rocky foreshore drawn in `src/render/city/coast.ts`: boulders heaped at the walls' foot, in a band whose width wanders along the shore (2 to 11 m, 4 to 16 m round Azura Point), so the coast reads as a ragged line of rock and water from the street and from the air.
-Port Basin and Cortez Canal keep their plain quays, as built water should.
+The open coast's sea walls and the headland's edges are fronted by a rocky foreshore drawn in `src/render/city/coast.ts`: boulders heaped at the walls' foot, in a band whose width wanders along the shore (2 to 11 m, 4 to 16 m round Azur Point), so the coast reads as a ragged line of rock and water from the street and from the air.
+Port Basin and Cartier Canal keep their plain quays, as built water should.
 The rocks are drawn only; the land and the water stay the rectangles above.
 The cove, the basin and the canal count as shore for the surf in the ambience (`shoreInfo`), as the outer sea walls do.
 
@@ -482,9 +482,9 @@ Only the Lakefront has one: `streetcarLine` (`src/world/streetcar.ts`) finds no 
   At the front door he takes it: it leaves the rails and drives like a heavy bus, the other two sections in tow. Left alone, or burnt out, it is taken away and another comes.
 - **On a client** the sections come from the server like any vehicle; whoever drives one sees the rear sections hung on his predicted front one by the same rule (`trailing`).
 
-## AzuraLink
+## AzurLink
 
-A three-car monorail runs along Cortez Canal on a beam 9.6 m up, from Northshore station on the north promenade to Seaview on the south (`src/world/monorail.ts`).
+A three-car monorail runs along Cartier Canal on a beam 9.6 m up, from Northshore station on the north promenade to Seaview on the south (`src/world/monorail.ts`).
 
 - The beam follows the canal's middle line and passes over every street bridge.
   Its pylons stand in the open water between the bridges, 3 m clear of every deck and at most 40 m apart.
@@ -521,7 +521,7 @@ Its door goes where the safehouse's point of interest stands along the wall, hel
 
 ## The bank
 
-First Azura Bank (building 238 of the shipped seed) has one room of its own, `world.places.bank`, with a plan like the shops' in `src/world/shopRooms.json` (`bank`).
+First Azur Bank (building 238 of the shipped seed) has one room of its own, `world.places.bank`, with a plan like the shops' in `src/world/shopRooms.json` (`bank`).
 It is 27.3 by 23.2 m and 6 m high, its floor 0.36 m over the pavement: the hall, the manager's office, the tellers behind their counter, and behind a gate the vault and a corridor to the back door.
 
 - The back door opens on a loading bay cut into the building's alley wall (11.5 m long, 2.4 m deep), where a car or a van stands clear of the alley.
@@ -545,15 +545,15 @@ None of them is a zone or a place with a name that is spoken; the map alone name
 
 - Bridges are decks, like the pier: boats cannot pass under them, so the canal is for looking at from a boat rather than for sailing through, and a swimmer passing under a bridge climbs out onto it.
 - The gang turf overlay on the map still covers Port Basin.
-- The foreshore's boulders are decoration: a swimmer or a boat passes through them, and through the wreck on Smuggler's Key.
+- The foreshore's boulders are decoration: a swimmer or a boat passes through them, and through the wreck on Smuggler's Isle.
 - The farm stand is decoration too: people and cars pass through it.
 - The police helicopter does not steer round the turbines and flies through their blades.
 - Nor does it steer round the Halcyon Tower: when its way leads over it, it stops and climbs over the mast, as over any skyscraper, which takes it far up from the chase.
-- AzuraLink's beam is drawn only, and its pylons stop only boats and swimmers.
-- The Magnolia Causeway and the Southgate Bridge close the middle of Lomas Sound, and Pelican Harbor with it, to boats: decks and headlands stop them.
+- AzurLink's beam is drawn only, and its pylons stop only boats and swimmers.
+- The Maple Causeway and the Southgate Bridge close the middle of Collines Sound, and Loon Harbour with it, to boats: decks and headlands stop them.
 - Pedestrians can spawn on the promenade's two crossings at the links' mouths, which keep their places among the walking edges.
-- A pursuit into Las Lomas County thins out: with no buildings to hide them, units are placed only out of sight, and on the long straights a fast car outruns them; its tuning is the county traffic round's.
-- Las Lomas Valley has one way in and out, Coyote Pass: a pursuit that goes in meets its units coming through the pass, so a chase there is easy to pin.
+- A pursuit into Les Collines County thins out: with no buildings to hide them, units are placed only out of sight, and on the long straights a fast car outruns them; its tuning is the county traffic round's.
+- Les Collines Valley has one way in and out, Coyote Pass: a pursuit that goes in meets its units coming through the pass, so a chase there is easy to pin.
   In Last Call the police start in the valley on the Pass Road heading in and nowhere else (`PoliceSystem.passOnly`), so the finale's chase always comes from behind; in free roam they start on any valley road.
   From a lane inside the valley `findRoute`, called with the first step back forbidden, finds no route out (a node-to-node search cannot come back through Valley Cross): the GPS then allows the turn back, and the cab starts from a lane with a drive to its fare instead.
 - The Pass Road, the loop, the lake's shore and Pinewood have no pedestrians, since the verges are no spawn ground and nobody spawns in a wood.

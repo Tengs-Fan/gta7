@@ -1,5 +1,5 @@
 // The phone: contacts (from the contact registry) who call with work, a text log of contact texts and earnings,
-// Azura Cab, and the map. PhoneLog and PhoneCalls are plain logic (no DOM); PhoneWidget draws the incoming-call card
+// Azur Cab, and the map. PhoneLog and PhoneCalls are plain logic (no DOM); PhoneWidget draws the incoming-call card
 // and showPhone the phone itself, as a menu screen (the game stands still while it is open).
 
 import './phone.css';
@@ -49,7 +49,7 @@ const PAYOUT_NAMES: Record<string, string> = {
   regatta: 'Gull Regatta prize',
   ambulance: 'Paramedic pay',
   firefighter: 'Firefighter pay',
-  courier: 'Azura Express pay',
+  courier: 'Azur Express pay',
   carExport: 'Export list payment',
   business: 'Pier Arcade takings',
 };
@@ -247,7 +247,7 @@ interface Row {
   action?: () => void;
 }
 
-/** The phone: a contact list with Azura Cab, the texts and the map. Arrow keys / W S or the D-pad and Enter / A; Esc / B or the phone key closes it. */
+/** The phone: a contact list with Azur Cab, the texts and the map. Arrow keys / W S or the D-pad and Enter / A; Esc / B or the phone key closes it. */
 export function showPhone(ctx: MenuCtx, host: PhoneHost, onClose?: () => void): void {
   const el = h('div', 'screen phone-screen');
   const body = h('div', 'phone');
@@ -294,7 +294,7 @@ export function showPhone(ctx: MenuCtx, host: PhoneHost, onClose?: () => void): 
         const work = offers.some((d) => d.giver === c.id);
         addRow(`contact${work ? ' work' : ''}`, `<b>${escapeHtml(c.phoneName)}</b><small>${work ? 'Has work for you' : 'Call'}</small>`, () => host.callContact(c.id), c.color);
       }
-      addRow('cab', '<b>Azura Cab</b><small>A ride to your map waypoint</small>', () => host.callCab(), '#f2c230');
+      addRow('cab', '<b>Azur Cab</b><small>A ride to your map waypoint</small>', () => host.callCab(), '#f2c230');
       const n = host.texts().length;
       addRow('texts', `<b>Texts</b><small>${n === 0 ? 'No messages' : `${n} message${n === 1 ? '' : 's'}`}</small>`, () => {
         view = 'texts';

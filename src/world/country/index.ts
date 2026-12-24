@@ -1,7 +1,7 @@
-// Las Lomas County: about 1.7 km2 of farm country west of the city across Lomas Sound, reached over the Magnolia
-// Causeway (off Magnolia Ave at Harbor Blvd) and the Southgate Bridge (off Southgate Ave), with a loop of curved country
-// roads that joins the city's lane graph (docs/map.md, "Las Lomas: roads outside the grid"), and, west of Coyote Ridge
-// and reached through Coyote Pass, Las Lomas Valley with Lake Lomas and its own loop of roads. Pure data and queries, no
+// Les Collines County: about 1.7 km2 of farm country west of the city across Collines Sound, reached over the Maple
+// Causeway (off Maple Ave at Harbor Blvd) and the Southgate Bridge (off Southgate Ave), with a loop of curved country
+// roads that joins the city's lane graph (docs/map.md, "Les Collines: roads outside the grid"), and, west of Coyote Ridge
+// and reached through Coyote Pass, Les Collines Valley with Lake Collines and its own loop of roads. Pure data and queries, no
 // rendering. buildCountry is the last pass of generateCity: it only appends (a headland, a deck, two parapets, props) and
 // moves four props out of the links' mouths through the promenade, keeping their indices, so every older index stays.
 // The city's lookups keep their own code: county behaviour branches only on an outer node or lane, or a point off the
@@ -112,9 +112,9 @@ export interface Country {
   isles: Rect | null;
   /** The drawn coast's boulders, stones and reeds (shoreThings.ts). */
   shoreThings: ShoreThings;
-  /** The land as the sea's shelf falls away from it: the same with Lake Lomas filled in, which has no shelf. */
+  /** The land as the sea's shelf falls away from it: the same with Lake Collines filled in, which has no shelf. */
   shelf: readonly Rect[];
-  /** The box round Lake Lomas, whose shore countryFloor rounds. */
+  /** The box round Lake Collines, whose shore countryFloor rounds. */
   lake: Rect;
   /** Where countryGround is above the seabed: the land and its beaches. */
   bounds: Rect;
@@ -134,7 +134,7 @@ export interface Country {
   approaches: Approach[];
   /** Sunset Vineyard, the Lazy Q Ranch and the farmed land between them (valley.ts). */
   valley: ValleyFarms;
-  /** Lake Lomas's dock, cabins and campground, Pinewood and the valley's north (lakeland.ts). */
+  /** Lake Collines's dock, cabins and campground, Pinewood and the valley's north (lakeland.ts). */
   lakeland: CountyLakeland;
   /**
    * The first prop, parapet, building and garage of the county's: StaticWorld adds their colliders after every older
@@ -148,18 +148,18 @@ export interface Country {
 
 export type CountyJunction = 'drycreek' | 'hollister' | 'creek' | 'coyote' | 'valley';
 
-export const COUNTY_NAME = 'Las Lomas County';
-export const CAUSEWAY_NAME = 'Magnolia Causeway';
+export const COUNTY_NAME = 'Les Collines County';
+export const CAUSEWAY_NAME = 'Maple Causeway';
 export const BRIDGE_NAME = 'Southgate Bridge';
 /** What the HUD calls the county's land west of Coyote Ridge, and the lake cut into it. */
-export const VALLEY_NAME = 'Las Lomas Valley';
-export const LAKE_NAME = 'Lake Lomas';
+export const VALLEY_NAME = 'Les Collines Valley';
+export const LAKE_NAME = 'Lake Collines';
 /** The valley's east edge (x, m): west of it the land is the valley's, east of it the county's. */
 export const VALLEY_EDGE = -1560;
 
-/** Lomas Sound, between the city's west promenade and the county's east shore. */
+/** Collines Sound, between the city's west promenade and the county's east shore. */
 export const SOUND = mkRect(-700, -580, -512, 580);
-/** The causeway: a 16 m carriageway with a 6 m verge either side, on Magnolia Ave's line. */
+/** The causeway: a 16 m carriageway with a 6 m verge either side, on Maple Ave's line. */
 export const CAUSEWAY = mkRect(-700, -282, -512, -254);
 /** The bridge's deck, on Southgate Ave's line: its carriageway and a metre either side to the parapets. */
 export const BRIDGE = mkRect(-700, 258, -512, 278);
@@ -184,7 +184,7 @@ export interface SteelArch {
 export const BRIDGE_ARCH: SteelArch = { frame: IDENTITY, x0: BRIDGE.minX + 10, x1: BRIDGE.maxX - 10, ribs: [BRIDGE.minZ + 0.2, BRIDGE.maxZ - 0.2], rise: 22, post: 0.45, postTop: 8.1 };
 
 /**
- * Lake Lomas: holes in the valley's land, which the sea shows through at sea level as in the coves, 280 m from the
+ * Lake Collines: holes in the valley's land, which the sea shows through at sea level as in the coves, 280 m from the
  * north-west to the south-east and up to 150 m across. The main body steps down from the north-west in six rectangles, a
  * bay opens on its east side, a narrow inlet runs north from its west end, and two bays in its south shore leave a point
  * between them. The steps are rounded where the ground is made (LAKE_ROUND), so the shore winds as a lake's does.
@@ -260,7 +260,7 @@ export const COUNTY_BOUNDS = mkRect(
   Math.max(...COUNTY_LAND.map((r) => r.maxZ)) + SEABED_OUT,
 );
 
-/** The z (m) of Coyote Pass and the Pass Road along it, from the Coyote T on the Lomas Highway to Valley Cross. */
+/** The z (m) of Coyote Pass and the Pass Road along it, from the Coyote T on the Collines Highway to Valley Cross. */
 export const PASS_Z = 84;
 /** Valley Cross, where the Pass Road meets the Valley Loop, which runs due north and south through it. */
 const CROSS = { x: -1840, z: PASS_Z } as const;
@@ -370,19 +370,19 @@ function road(name: string, kind: CountryRoadKind, line: Centreline, priority = 
 /**
  * The county's roads, every rule of docs/map.md kept: no dead end, junction arms on the axes, bend vertices 20-30 m
  * apart turning 10 degrees at most on curves of 120 m and more, none within 30 m of a junction, all of them flat.
- * - The Magnolia Causeway runs Magnolia Ave on from Harbor Blvd to Dry Creek.
- * - The Lomas Highway goes on west from Dry Creek past the Hollister T, bends south round a 180 m curve, runs down the
+ * - The Maple Causeway runs Maple Ave on from Harbor Blvd to Dry Creek.
+ * - The Collines Highway goes on west from Dry Creek past the Hollister T, bends south round a 180 m curve, runs down the
  *   west of the county, bends east round a 150 m one and comes back along Southgate Ave's line past the Creek T and over
  *   the Southgate Bridge to Harbor Blvd.
  * - Hollister Lane loops north from Dry Creek round the farm and back to the Hollister T.
  * - Creek Road runs south from Dry Creek to the Creek T, swerving 11 m east and back on the way.
  * - Coyote Pass Road leaves the highway's west leg at the Coyote T (a stop sign, the highway has priority), runs west
  *   along z 84 through Coyote Pass in Coyote Ridge's south shoulder, and stops at Valley Cross for the Valley Loop.
- * - The Valley Loop runs round the valley, through Valley Cross, with Lake Lomas inside it on its west side.
+ * - The Valley Loop runs round the valley, through Valley Cross, with Lake Collines inside it on its west side.
  */
 export const COUNTRY_ROADS: readonly CountryRoad[] = [
-  road('Magnolia Causeway', 'highway', new Centreline(-470, -268, W).to(-840, -268)),
-  road('Lomas Highway', 'highway', new Centreline(-840, -268, W).to(-1104, -268).to(-1150, -268).arc(180, 90, 10).to(-1330, PASS_Z).to(-1330, 118).arc(150, 90, 9).to(-840, 268).to(-470, 268)),
+  road('Maple Causeway', 'highway', new Centreline(-470, -268, W).to(-840, -268)),
+  road('Collines Highway', 'highway', new Centreline(-840, -268, W).to(-1104, -268).to(-1150, -268).arc(180, 90, 10).to(-1330, PASS_Z).to(-1330, 118).arc(150, 90, 9).to(-840, 268).to(-470, 268)),
   road('Hollister Lane', 'country', new Centreline(-840, -268, N).to(-840, -400).arc(120, 90, 9).to(-984, -520).arc(120, 90, 9).to(-1104, -268)),
   road('Creek Road', 'country', new Centreline(-840, -268, S).to(-840, -193).arc(160, 15, 2).arc(160, -30, 3).arc(160, 15, 2).to(-840, 268)),
   road('Coyote Pass Road', 'country', new Centreline(-1330, PASS_Z, W).to(CROSS.x, CROSS.z), 0),
@@ -439,7 +439,7 @@ const ISLES_NORTH = 640;
 const CITY_SEA = 160;
 
 /**
- * Whether x lies west of where the world ended before Las Lomas County: the AI's county ways start there, so whatever
+ * Whether x lies west of where the world ended before Les Collines County: the AI's county ways start there, so whatever
  * the city's own world holds keeps the ways it had.
  */
 export function pastCitySea(layout: CityLayout, x: number): boolean {
@@ -504,7 +504,7 @@ export function countryGround(country: Country, x: number, z: number): number {
 }
 
 /**
- * The ground the county's rises stand on: flat on the land, a beach off its edge down to the seabed. Lake Lomas's shore
+ * The ground the county's rises stand on: flat on the land, a beach off its edge down to the seabed. Lake Collines's shore
  * is rounded (LAKE_ROUND): the lake's water is its holes opened by a disc, so the land runs on into the water's corners
  * and its steps' treads, and a straight shore, a land point and every metre of land stay where the rectangles put them.
  */
@@ -561,7 +561,7 @@ export function plotAt(country: Country, x: number, z: number): CountyPlot | nul
 
 /** The props that stood in the links' mouths through the west promenade (by place), and the z each now stands at. */
 const MOUTH_MOVES: ReadonlyArray<{ x: number; z: number; to: number }> = [
-  // A railing lamp, the tree behind it and a bench by Magnolia Ave; a railing lamp by Southgate Ave.
+  // A railing lamp, the tree behind it and a bench by Maple Ave; a railing lamp by Southgate Ave.
   { x: -510.8, z: -276, to: -279 },
   { x: -485, z: -261, to: -257 },
   { x: -509.4, z: -269, to: -255 },
@@ -651,7 +651,7 @@ export function buildCountry(layout: CityLayout): void {
   }
   junctionHeads(junctions.filter((v) => valley.has(v.id)));
   // The content passes go here, in this order, each one call that only appends: buildHills (the landscape), buildFarms,
-  // buildPlaces, buildLakeland (Lake Lomas's shore and Pinewood), buildValley (the valley's farms), buildOddities. The lake's goes
+  // buildPlaces, buildLakeland (Lake Collines's shore and Pinewood), buildValley (the valley's farms), buildOddities. The lake's goes
   // before the valley's, and each of the two records the props it appended as `[first, end)`: the renderer draws the valley's
   // trees as one batch for the whole valley (PropsView.buildTrees) and takes exactly the farms' into it, and the tests slice by both ends.
   buildHills(layout);

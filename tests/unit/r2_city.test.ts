@@ -3,6 +3,8 @@
 // fix_render.test.ts (a tiny canvas/document stub and a fake WebGLRenderer), with the few extra
 // renderer methods that three's CubeCamera and PMREMGenerator call so the real environment bake runs.
 
+// Recorded again for Saint-Azur's names and the longer letters on the hill: against the old tree the hashed rows differ only in names' strings, the
+// letters' colliders and nine of the park's trees and bushes by the letters.
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -116,7 +118,7 @@ function layoutHash(older = false): string {
   // The county's drawn coast (world/country/coast.ts) is another plan's, and so are the islands: here these fields are empty.
   const { coast, shore, isles, ...country } = rest.country;
   expect([coast, shore, isles]).toEqual([[], null, null]);
-  // AzuraLink's line has a bent plan's names since 682d2ab3 (metres along it, headings, frames): on the grid those metres are z.
+  // AzurLink's line has a bent plan's names since 682d2ab3 (metres along it, headings, frames): on the grid those metres are z.
   const { line, x, beamY, s0, s1, pylons, stations } = rest.monorail;
   expect(line).toBeNull();
   const monorail = { x, beamY, z0: s0, z1: s1, pylons: pylons.map((q) => ({ x: q.x, z: q.z })), stations: stations.map(({ s: _along, x: _x, frame: _frame, ...st }) => st) };
@@ -166,7 +168,7 @@ function wallOf(b: Building, side: Side): Wall {
 /** Every first-tier wall within STREET_FACING_DIST of its lot edge, computed here from scratch. */
 function streetWalls(W: StaticWorld): Wall[] {
   const out: Wall[] = [];
-  // The city's buildings: Las Lomas County's farmhouses and Dry Creek's stores stand on no block.
+  // The city's buildings: Les Collines County's farmhouses and Dry Creek's stores stand on no block.
   for (const b of W.layout.buildings.slice(0, W.layout.country.firstBuilding)) {
     const t = b.tiers[0]!;
     const lot = W.layout.blocks.find((bl) => bl.lot.minX <= t.minX && bl.lot.maxX >= t.maxX && bl.lot.minZ <= t.minZ && bl.lot.maxZ >= t.maxZ)!.lot;
@@ -278,11 +280,11 @@ describe('round 2 city: layout', () => {
   it('ground floors leave the generated layout bit-identical to the base commit', () => {
     // Captured on 8788242 (round 2 base) with the same canonical JSON, re-captured when Hotel Salgado (Vera's
     // SPECIALS row) was added, when the map was broken up and when the ring road was bridged across the bays (docs/map.md),
-    // when Hillcrest Green rose into a hill under the SAN AZURA letters (the rises, the props lifted onto them)
-    // and Azura Point climbed to a bluff (its rise, the lighthouse and the point's props on it), when two cells
-    // were rebuilt as Hollister Farm and Eternal Palms Cemetery (the attractions pass), when Turbine Row and
-    // Smuggler's Key were added offshore, when AzuraLink's line joined the layout, and on the merged round-2 head, where
-    // all four stand together and the trees in front of the letters are bushes; and when Las Lomas County joined it
+    // when Hillcrest Green rose into a hill under the SAINT-AZUR letters (the rises, the props lifted onto them)
+    // and Azur Point climbed to a bluff (its rise, the lighthouse and the point's props on it), when two cells
+    // were rebuilt as Hollister Farm and Eternal Rest Cemetery (the attractions pass), when Turbine Row and
+    // Smuggler's Isle were added offshore, when AzurLink's line joined the layout, and on the merged round-2 head, where
+    // all four stand together and the trees in front of the letters are bushes; and when Les Collines County joined it
     // (the world's bounds out past it, its land, roads and plots, the causeway's headland, the bridge's deck and
     // parapets, the four props moved out of the links' mouths, its signal heads and lamps), and on the integrated county
     // head, where its traffic made the Hollister T's and the Creek T's heads a stop sign and two lamps each, its
@@ -294,33 +296,33 @@ describe('round 2 city: layout', () => {
     // statics, payphone and crop circle, and nine mailboxes and signs in the props), with the county's `approaches` (the drives,
     // signs and turn-offs of the farms, the places and the fire road that the poles keep off); and when Halfmoon Acres'
     // wheat was fenced round, which put 156 fence props between the Acres' bales and its scarecrows, shifting every later
-    // prop by 156; and when Las Lomas Valley joined it (the world's bounds out to x -2400, the land west of Coyote Ridge
-    // with Lake Lomas and its coves, the Pass Road and the Valley Loop with the Coyote T's and Valley Cross's stop signs and
+    // prop by 156; and when Les Collines Valley joined it (the world's bounds out to x -2400, the land west of Coyote Ridge
+    // with Lake Collines and its coves, the Pass Road and the Valley Loop with the Coyote T's and Valley Cross's stop signs and
     // lamps, five plots, the ridge's pass cut and the moved fire road, trees, scrub (none on the pass's rock walls) and sixth
-    // turbine); and when the valley was reshaped (the Valley Loop's nine curves and straights and its plots, Lake Lomas's ten
+    // turbine); and when the valley was reshaped (the Valley Loop's nine curves and straights and its plots, Lake Collines's ten
     // holes in the land and the shelf's land with the lake filled in, the pass's bank on its south wall, and seven hills, with
     // their scrub, in the valley); and when the valley's farms were appended after the places (the vineyard's rows' rise and
     // winery, the ranch's house, barn, paddocks and pasture, hay fields, a pumpkin patch, a ruin on the Willow Knoll, and oaks
     // and bushes over the open land, with their props, buildings, garage, bays and fields); and when the valley's farms'
     // review landed (the ranch's two shelters with their walls as solids, and no windpump index, gate or mailbox rotation,
     // vineyard row count, or the one vine run in the winery yard's corner).
-    // and Lake Lomas and Pinewood (the dock's two piers on the lake, four cabins, some 2,700 pines and a few hundred oaks and bushes in the
+    // and Lake Collines and Pinewood (the dock's two piers on the lake, four cabins, some 2,700 pines and a few hundred oaks and bushes in the
     // wood and the valley's north, and the lake's review: a fire break of pines west of the lookout tower's pad, its boulders, the hills' old
     // scrub set aside); all re-recorded once on the merged head, where the passes run places, lakeland, valley's farms, oddities, so
     // the lakeland's props, buildings and decks come before the farms' and the roadside oddities' last; and when the 18
     // signals that drowning the four bays had taken off their corners stood again, appended after every other prop (and
     // `firstQuaySignal` with them); and when the county's shore became bays of sand between headlands of rock, bank and reeds, with
     // its boulders as solids (both cities stand in that county).
-    expect(layoutHash()).toBe('2bb795ab4afb69f3883cb5a20e68083f0803405944bbfdfe8179de3e048db359');
+    expect(layoutHash()).toBe('b3744bda8fa38f7a533f0ae10d440e09ed14d7ceed89194efa994266ed2facce');
     // And everything older than those 18 as at 28dfbee, before they stood again.
-    expect(layoutHash(true)).toBe('881e8eb25b6667df9905371b81b0a596bd4f64daac768a81719231257d48133a');
+    expect(layoutHash(true)).toBe('6e42d4807be95ad79ae01f2c098589fb8d280dd555e38ced7e8ba71aed4f3d8d');
   });
 
   it('assigns a ground floor to every building with street frontage, by district and kind', () => {
     const L = generateCity();
     const front = frontages(L);
     const kinds = new Set<string>();
-    // The city's buildings: Las Lomas County's farmhouses and Dry Creek's stores stand on no block and have no ground
+    // The city's buildings: Les Collines County's farmhouses and Dry Creek's stores stand on no block and have no ground
     // floor.
     for (const b of L.buildings.slice(0, L.country.firstBuilding)) {
       const f = front.get(b)!;
@@ -344,12 +346,12 @@ describe('round 2 city: layout', () => {
     }
     expect([...kinds].sort()).toEqual(['house', 'loading', 'lobby', 'shops']);
     const sign = (t: string) => L.buildings.find((b) => b.sign?.text === t)!;
-    expect(sign('FIRST AZURA BANK').ground).toBe('lobby');
-    expect(sign('FIRST AZURA BANK').special).toBe('bank');
+    expect(sign('FIRST AZUR BANK').ground).toBe('lobby');
+    expect(sign('FIRST AZUR BANK').special).toBe('bank');
     expect(sign('POLICE').ground).toBe('lobby');
     expect(sign('HOSPITAL').ground).toBe('lobby');
     expect(sign('MOREAU').ground).toBe('lobby');
-    expect(sign('AZURA BOWL').special).toBe('stadium');
+    expect(sign('AZUR BOWL').special).toBe('stadium');
     for (const g of L.buildings.filter((b) => b.sign?.text === 'BANG BANG GUNS')) {
       expect(g.ground).toBe('shops');
       expect(g.special).toBe('gunshop');
@@ -399,7 +401,7 @@ describe('round 2 city: ground-floor geometry', () => {
   it('covers the band of every street-facing wall with frontage quads, and no facade window sits in it', () => {
     const fr = verticalTris(front);
     const fa = facades.flatMap(verticalTris);
-    // The Azura Bowl is drawn as a stadium (render/city/setPieces.ts), its podium clad as a concourse.
+    // The Azur Bowl is drawn as a stadium (render/city/setPieces.ts), its podium clad as a concourse.
     const walls = W.layout.buildings.filter((b) => b.special !== 'stadium').flatMap((b) => b.groundSides.map((s) => wallOf(b, s)));
     // Every 10 m wall is among them (plus walls that look across open ground to the street).
     expect(walls.length).toBeGreaterThanOrEqual(streetWalls(W).length);
@@ -436,7 +438,7 @@ describe('round 2 city: ground-floor geometry', () => {
   it('hangs the big signs above the ground floor', () => {
     let checked = 0;
     for (const b of W.layout.buildings) {
-      // The Azura Bowl is drawn as a stadium (render/city/setPieces.ts), not as a block with fronts, signs and parapets.
+      // The Azur Bowl is drawn as a stadium (render/city/setPieces.ts), not as a block with fronts, signs and parapets.
       if (b.special === 'stadium') continue;
       if (!b.sign || b.ground === 'none') continue;
       const sign = signOf(city, b)!;
@@ -470,7 +472,7 @@ describe('round 2 city: ground-floor geometry', () => {
   it('gives every building with a ground floor at least one frontage quad', () => {
     const fr = verticalTris(front);
     for (const b of W.layout.buildings) {
-      // The Azura Bowl is drawn as a stadium (render/city/setPieces.ts), not as a block with fronts, signs and parapets.
+      // The Azur Bowl is drawn as a stadium (render/city/setPieces.ts), not as a block with fronts, signs and parapets.
       if (b.special === 'stadium') continue;
       if (b.ground === 'none') continue;
       const sides = (['N', 'E', 'S', 'W'] as const).map((s) => wallOf(b, s));
@@ -550,21 +552,21 @@ describe('round 2 fix: entrances where the sim puts them', () => {
     sim.update(1 / 60, input({ interact: true }));
     const m = sim.missions.active!;
     expect(m.def.id).toBe('big_score');
-    until(() => m.objectiveText === 'Go to the First Azura Bank', 30);
+    until(() => m.objectiveText === 'Go to the First Azur Bank', 30);
     // Stand on the steps of the doors drawn in the bank's west wall, 1.2 m out from it.
     const bank = W.layout.buildings.find((b) => b.special === 'bank')!;
     const w = wallOf(bank, 'W');
     const doors = drawnDoors(front, w);
     expect(doors.length).toBe(1);
     teleport(sim, w.coord - 1.2, doors[0]!);
-    for (let t = 0; t < 4 && m.objectiveText === 'Go to the First Azura Bank'; t += 1 / 60) sim.update(1 / 60, input({ moveZ: 1, cameraYaw: Math.PI / 2 }));
+    for (let t = 0; t < 4 && m.objectiveText === 'Go to the First Azur Bank'; t += 1 / 60) sim.update(1 / 60, input({ moveZ: 1, cameraYaw: Math.PI / 2 }));
     expect(m.objectiveText).toBe('Draw a gun and point it at somebody');
   });
 
   it("hangs each sign over its building's door, centred on it unless that runs it off the wall", () => {
     let checked = 0;
     for (const b of W.layout.buildings) {
-      // The Azura Bowl is drawn as a stadium (render/city/setPieces.ts), not as a block with fronts, signs and parapets.
+      // The Azur Bowl is drawn as a stadium (render/city/setPieces.ts), not as a block with fronts, signs and parapets.
       if (b.special === 'stadium') continue;
       if (!b.sign || b.ground === 'none') continue;
       const sign = signOf(city, b)!;
@@ -1110,7 +1112,7 @@ describe('round 2 fix 2: garages hide the bay from above', () => {
     const mesh = new CityView(W).group.getObjectByName('garages') as THREE.Mesh;
     const pos = mesh.geometry.getAttribute('position');
     const nrm = mesh.geometry.getAttribute('normal');
-    // Lou's, three spray shacks and Hollister Farm's barn, the barns of Las Lomas County's four farms and the Lazy Q Ranch's.
+    // Lou's, three spray shacks and Hollister Farm's barn, the barns of Les Collines County's four farms and the Lazy Q Ranch's.
     expect(W.layout.garages.length).toBe(10);
     for (const g of W.layout.garages) {
       const poi = W.layout.pois.find((p) => p.id === g.poi);

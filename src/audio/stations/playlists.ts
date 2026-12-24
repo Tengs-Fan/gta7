@@ -201,11 +201,11 @@ export const CUTS: Readonly<Record<string, Cuts>> = {
   'BOOM BAP 101.3': {
     artist: [
       ['MC', 'Lil', 'Big', 'DJ', 'Professor'],
-      ['Late Fee', 'Bodega', 'Coupon', 'Bus Pass', 'Leftovers'],
+      ['Late Fee', 'Depanneur', 'Coupon', 'Bus Pass', 'Leftovers'],
     ],
     title: [
       ['Back to', 'Live From', "Rollin' Through", 'Lost in', 'Stuck in'],
-      ['the Laundromat', 'the Bodega', 'Traffic Court', 'the Library', 'Aisle Five'],
+      ['the Laundromat', 'the Depanneur', 'Traffic Court', 'the Library', 'Aisle Five'],
       ['', '(Remix)', 'Part Two', '(Clean)', '(Edit)'],
     ],
   },

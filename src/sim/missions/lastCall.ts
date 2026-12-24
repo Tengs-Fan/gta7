@@ -1,6 +1,6 @@
 // Last Call, the finale: out of the impound lot with the sergeant's ledger and three stars that will not go away, over the
 // causeway, where Lou closes the road behind him with a bus, past Dex's crate, which wants the helicopter over it, through
-// the sheriff's roadblock into Las Lomas Valley, and, with nobody left behind him, down to the lake in the last of the light.
+// the sheriff's roadblock into Les Collines Valley, and, with nobody left behind him, down to the lake in the last of the light.
 
 import type { Character, Vehicle } from '../entities';
 import { SHERIFF_COLOR, type VehicleKind } from '../specs';
@@ -25,7 +25,7 @@ const DEX = 'Dex Moreau';
 const DEX_PHONE = 'Dex Moreau (phone)';
 const BENNY_PHONE = 'Benny Two-Tone (phone)';
 
-/** The stars the impound alarm pins the player at, until he is in Las Lomas Valley. */
+/** The stars the impound alarm pins the player at, until he is in Les Collines Valley. */
 export const LAST_CALL_STARS = 3;
 /**
  * Vera's getaway car, a Thunderhoof (it takes a ram at 0.95 of the damage a car of its health does, the Nightjar GT at
@@ -198,7 +198,7 @@ const HAPPY_NEW_YEAR: Line = [DEX_PHONE, 'Happy New Year, officers! It is not ev
 const COLORS = [ROCKET.gold, ROCKET.red, ROCKET.green, ROCKET.pink, ROCKET.blue, ROCKET.violet];
 
 /**
- * Dex waits by the highway's last bend with a crate of the Tiburones' fireworks on a pickup. He lights it once the police
+ * Dex waits by the highway's last bend with a crate of the Requins' fireworks on a pickup. He lights it once the police
  * helicopter, which is wherever the player is, has been over it for CRATE_HOLD s; it turns for home and none comes back.
  * `pass` is the mark of the way out, which gives the ring its place on the GPS until then.
  */
@@ -303,7 +303,7 @@ function passBeats(m: MissionCtx): (dt: number) => void {
     const pp = sim.playerPos();
     if (!county && pp.x < COUNTY_EAST && sim.time >= sim.police.shutUntil) {
       county = true;
-      sim.events.emit('message', { text: "The Las Lomas County Sheriff's deputies are joining the chase.", duration: 4 });
+      sim.events.emit('message', { text: "The Les Collines County Sheriff's deputies are joining the chase.", duration: 4 });
     }
     wait -= dt;
     // Once: again only if it was taken down behind him as he drove off some other way.
@@ -338,7 +338,7 @@ function* theBox(m: MissionCtx): Script {
   const calls = onTheWay(m, {
     when: [
       [() => !alarm && sim.time - began > 8, [LOU_PHONE, 'Kai, baby. When you come out of there, come over the causeway. You will see a bus. Do not ask whose.']],
-      [() => !alarm && sim.time - began > 30, [DEX_PHONE, 'There is one crate the Tiburones never found. I will be on the highway with it, before the pass. Bring me something to point it at.']],
+      [() => !alarm && sim.time - began > 30, [DEX_PHONE, 'There is one crate the Requins never found. I will be on the highway with it, before the pass. Bring me something to point it at.']],
       [() => !alarm && sim.time - began > 60, [VERA_PHONE, 'The sergeant reads that ledger every night before he sleeps. Tonight he will have to count sheep.']],
     ],
   });
@@ -361,9 +361,9 @@ function* breakOut(m: MissionCtx): Script {
   const sim = m.sim;
   const { police } = sim;
   const mk = m.mark(chapter2Spots(sim.world).passMouth, 'Coyote Pass', 0xffd23d, 6);
-  const objective = () => m.objective(`Break out to Las Lomas Valley through Coyote Pass (the alarm keeps ${LAST_CALL_STARS} stars on you until then)`);
+  const objective = () => m.objective(`Break out to Les Collines Valley through Coyote Pass (the alarm keeps ${LAST_CALL_STARS} stars on you until then)`);
   objective();
-  if (m.resume < OVER) sim.events.emit('message', { text: 'Head west over the Magnolia Causeway and out through Coyote Pass. Past the pass they cannot hold you.', duration: 5 });
+  if (m.resume < OVER) sim.events.emit('message', { text: 'Head west over the Maple Causeway and out through Coyote Pass. Past the pass they cannot hold you.', duration: 5 });
   const watches = [
     dusk(m, BREAK_OUT_BY),
     ...(m.resume < OVER ? [m.watch(lousBus(m))] : []),
@@ -419,12 +419,12 @@ function* toTheLake(m: MissionCtx): Generator<Wait, { vera: Character; lou: Char
         : []),
     ],
   });
-  const text = () => (sim.wanted.level > 0 ? 'Lose the cops first' : 'Drive down to the dock on Lake Lomas');
+  const text = () => (sim.wanted.level > 0 ? 'Lose the cops first' : 'Drive down to the dock on Lake Collines');
   const show = m.watch(() => {
     if (m.objectiveText !== text()) m.objective(text());
   });
   m.objective(text());
-  yield* m.goTo(lake.x, lake.z, { radius: 9, label: 'Lake Lomas', maxSpeed: 5, hold: () => sim.wanted.level > 0 });
+  yield* m.goTo(lake.x, lake.z, { radius: 9, label: 'Lake Collines', maxSpeed: 5, hold: () => sim.wanted.level > 0 });
   m.unwatch(show);
   m.unwatch(calls);
   return people;
@@ -496,7 +496,7 @@ function* finale(m: MissionCtx): Script {
   if (m.resume < VALLEY) yield* breakOut(m);
   dusk(m, LAKE_BY);
   if (m.resume < QUIET) {
-    m.objective('Lose the cops in Las Lomas Valley');
+    m.objective('Lose the cops in Les Collines Valley');
     yield m.until(() => sim.wanted.level === 0);
     m.checkpoint(QUIET);
     // "You lost the cops." first.
@@ -513,12 +513,12 @@ export const lastCall: MissionDef = {
   giver: 'vera',
   reward: 15000,
   requires: ['big_score', 'rush_hour'],
-  blurb: "Steal the sergeant's ledger from the SAPD impound lot, break out through Coyote Pass and lose the police in Las Lomas Valley.",
+  blurb: "Steal the sergeant's ledger from the SAPD impound lot, break out through Coyote Pass and lose the police in Les Collines Valley.",
   // Beside the car a retry starts with; from the beginning and the getaway, at Vera's door.
   retryAt(world, resume) {
     return resume >= VALLEY ? chapter2Spots(world).passResume : resume === OVER ? chapter2Spots(world).overResume : undefined;
   },
-  outro: { text: 'THE END', sub: 'San Azura answers to Vera Salgado, and to you', duration: 6 },
+  outro: { text: 'THE END', sub: 'Saint-Azur answers to Vera Salgado, and to you', duration: 6 },
   *run(m) {
     const { police } = m.sim;
     // However it ends (passed, failed or abandoned: the runner returns the script), the police are their own again.
