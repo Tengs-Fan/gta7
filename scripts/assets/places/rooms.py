@@ -311,7 +311,7 @@ def caddy(x, y, z, r):
 def jukebox(j):
     fj = Frame(j['x0'], j['d1'], 0, -1); w = j['x1'] - j['x0']; box(fj, 0, w, 0, .5, 0, 1.1, PLAIN, 0x5a2a18, .5, 'bu')
     m = MG; n = 10; P0 = [(w / 2 + math.cos(math.pi * k / n) * w / 2, .5, 1.1 + math.sin(math.pi * k / n) * .4) for k in range(n + 1)]; quadring = [fj.at(*q) for q in P0] + [fj.at(q[0], 0, q[2]) for q in P0]
-    m.add([fj.at(w / 2, .5, 1.1)] + [fj.at(*q) for q in P0], [fj.dir(0, 1, 0)] * (n + 2), [cell_uv('plain', .5, .5)] * (n + 2), lin(0xffa040), GOODS, .5, .5, [(0, k + 1, k + 2)[::-1] for k in range(n)])
+    m.add([fj.at(w / 2, .5, 1.1)] + [fj.at(*q) for q in P0], [fj.dir(0, 1, 0)] * (n + 2), [cell_uv('plain', .5, .5)] * (n + 2), lin(0xffa040), GOODS, .5, .5, [(0, k + 1, k + 2) for k in range(n)])
     m.add(quadring, [fj.dir(math.cos(math.pi * k / n), 0, math.sin(math.pi * k / n)) for k in range(n + 1)] * 2, [cell_uv('plain', .5, .5)] * (2 * n + 2), lin(0x6a3018), GOODS, .5, 0, [(k, k + 1, n + 2 + k, n + 1 + k)[::-1] for k in range(n)])
     box(fj, .08, w - .08, .5, .52, .15, .6, METAL, 0xd0d4d6, .8, 'b'); [box(fj, .06 + k * (w - .16), .1 + k * (w - .16), .5, .53, .1, 1.1, PLAIN, 0xff5a3a if k == 0 else 0x40b0ff, 0, 'b', emit=.8) for k in (0, 1)]; picture(shift(fj, 0, .5), w / 2, .9, w - .25, .2, 'tickets', .01)
 def diner():
@@ -352,7 +352,7 @@ def wall_ring(fr, a, z, r0, r1, o, tint, seg=20, k0=0, step=1, gloss=.1, emit=0)
     """A ring (a disc with r0 = 0) on a wall, every `step`-th of its `seg` parts."""
     for k in range(k0, seg, step):
         q = [2 * math.pi * (k + e - .5) / seg for e in (0, 1)]; c = [(a - math.sin(q[i]) * r, o, z + math.cos(q[i]) * r) for i, r in ((0, r0), (0, r1), (1, r1), (1, r0))]
-        MG.add([fr.at(*v) for v in c], [fr.dir(0, 1, 0)] * 4, [cell_uv('plain', .5, .5)] * 4, lin(tint), GOODS, gloss, emit, [(0, 1, 2, 3)[::-1]])
+        MG.add([fr.at(*v) for v in c], [fr.dir(0, 1, 0)] * 4, [cell_uv('plain', .5, .5)] * 4, lin(tint), GOODS, gloss, emit, [(0, 1, 2, 3)])
 def neon(fr, pts, tint, w=.011, o=.05, emit=1.0):
     """A bent tube along pts (a, z) in front of a wall."""
     for (a0, z0), (a1, z1) in zip(pts, pts[1:]):
