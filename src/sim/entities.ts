@@ -1,5 +1,6 @@
 // Simulation entities. Plain mutable state; behaviour lives in the systems.
 
+import type { Train } from './streetcars';
 import type { V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import type { DriverAI } from './driver';
@@ -349,6 +350,8 @@ export class Vehicle {
   cover = 0;
   /** A bus standing at a stop with its doors open: which (its place in world/busStops.ts busStops), else -1. */
   atStop = -1;
+  /** The streetcar it is a section of (sim/streetcars.ts); null on a multiplayer client, which knows them by their numbers. */
+  train: Train | null = null;
   /** Visual / audio helpers. */
   speed = 0;
   forwardSpeed = 0;

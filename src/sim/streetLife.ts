@@ -21,6 +21,7 @@ import { containerDoors } from '../world/containers';
 import { shopDoors, type ShopDoor } from '../world/shopDoors';
 import type { Character, CharacterAct, Vehicle } from './entities';
 import { SKELETON } from './pose';
+import { STREETCAR_DOORS } from './specs';
 import type { Sim } from './sim';
 
 /**
@@ -223,12 +224,15 @@ const QUEUE = [1.15, 1.95, 2.9] as const;
 
 /** Where one stands to get on a bus by its front door and is set down (its frame: x out to the kerb's side, z ahead), as render/people/boarding.ts climbs from there. */
 export const BUS_DOOR = { x: -1.8, z: 4.76 } as const;
+const doorAhead = (v: Vehicle): number => STREETCAR_DOORS[v.kind] ?? BUS_DOOR.z;
 /** How long the doors take to open, one takes up or down the steps before the next may, and he is on them in all (s). */
 const DOORS_OPEN = 0.7;
 const STEPS = 1.5;
 const STEPS_ALL = 2.3;
 /** Whoever has not reached the door in this long (s) is left behind. */
 const MISSES_BUS = 7;
+/** (To a streetcar he has a lane to cross.) */
+const MISSES_STREETCAR = 11;
 /** What someone at a bus stop is up to (PedBrain.phase, past those of any post): on his way to the door, or just off the bus. */
 const BOARDS = 10;
 const ALIGHTS = 11;
@@ -749,7 +753,7 @@ export class StreetLife {
 
   private doorOf(v: Vehicle, back = 0): { x: number; z: number } {
     const [s, c] = [Math.sin(v.heading), Math.cos(v.heading)];
-    const z = BUS_DOOR.z - back;
+    const z = doorAhead(v) - back;
     return { x: v.pos.x + BUS_DOOR.x * c + z * s, z: v.pos.z - BUS_DOOR.x * s + z * c };
   }
 
@@ -758,11 +762,14 @@ export class StreetLife {
     const sim = this.sim;
     for (const v of sim.vehicles) {
       if (v.atStop < 0 || v.removed || v.destroyed || this.calls.has(v)) continue;
+      // (A streetcar goes its round whether anyone sees it or not: only near a player do people use it, and all who wait get on at its front door.)
+      if (v.train && sim.distToPlayer(v.pos.x, v.pos.z) > 90) continue;
       const waiting = this.posts.filter((p) => p.stop === v.atStop && p.by && this.browsing(p.by, p) && p.by.state === 'normal' && p.by.brain!.phase === 1).map((p) => p.by!);
       const h = hash01(sim.seed, SALT_POST, v.atStop, Math.round(sim.time));
-      const off = Math.floor(h * 3);
+      const rear = v.train !== null && v.train.cars[0] !== v;
+      const off = rear ? (hash01(sim.seed, SALT_POST, v.id, Math.round(sim.time)) < 0.4 ? 1 : 0) : Math.floor(h * 3);
       // (Three in all, or it would stand there too long: the next one is for whoever is left.)
-      this.calls.set(v, { t: 0, off, out: null, on: waiting.slice(0, off === 2 ? 1 : 2), inside: [], busy: 0 });
+      this.calls.set(v, { t: 0, off, out: null, on: rear ? [] : waiting.slice(0, off === 2 ? 1 : 2), inside: [], busy: 0 });
     }
     for (const [v, call] of this.calls) {
       for (const i of call.inside) if ((i.left -= dt) <= 0) sim.removeCharacter(i.c);
@@ -832,7 +839,7 @@ export class StreetLife {
           this.seatIn(first, v);
           call.inside.push({ c: first, left: STEPS_ALL });
           call.busy = STEPS;
-        } else if (first.brain!.waitTimer > MISSES_BUS) {
+        } else if (first.brain!.waitTimer > (v.train ? MISSES_STREETCAR : MISSES_BUS)) {
           call.on.shift();
           this.walkOn(first, first.brain!);
         }

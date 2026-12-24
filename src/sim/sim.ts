@@ -28,6 +28,7 @@ import { RoadblockSystem } from './roadblocks';
 import { WitnessSystem } from './witnesses';
 import { AngryDriverSystem } from './angryDrivers';
 import { BusSystem } from './buses';
+import { StreetcarSystem } from './streetcars';
 import { CrowdSystem } from './crowd';
 import { ShovedSystem } from './shoved';
 import { PanicSystem } from './panic';
@@ -152,6 +153,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   readonly crowd: CrowdSystem;
   readonly shoved: ShovedSystem;
   readonly buses: BusSystem;
+  readonly streetcars: StreetcarSystem;
   /** The seed of this run (SimOptions.seed, default 7). */
   readonly seed: number;
   private readonly systems = new SystemSlots();
@@ -219,6 +221,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.systems.add(this.shoved);
     this.buses = new BusSystem(this);
     this.systems.add(this.buses);
+    this.streetcars = new StreetcarSystem(this);
+    this.systems.add(this.streetcars);
     for (const system of registeredSystems()) this.systems.add(system);
   }
 
@@ -874,9 +878,11 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     const h = dt / steps;
     for (let i = 0; i < steps; i++) {
       for (const v of this.vehicles) stepVehicle(v, h, this);
+      for (const t of this.streetcars.trains) t.move(h, this);
       for (const v of this.vehicles) collideVehicleStatic(v, this);
       collideVehicles(this.vehicles, this);
       for (const v of this.vehicles) collideVehicleStatic(v, this);
+      for (const t of this.streetcars.trains) t.tie();
       for (const c of this.characters) stepCharacter(c, h, this);
       collideCharactersVehicles(this.characters, this.vehicles, this);
       collideCharacters(this.characters, this.world);
