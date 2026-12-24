@@ -283,8 +283,8 @@ export class WetGround {
 
   /** What the ground mirrors: the lights (LightSprites writes them each frame) and the last frame (waterMirror.ts); before the first program is built. */
   mirror(lights: WetLightUniforms, frame: WaterMirrorUniforms): void {
-    const { uBankTex, uBankView, uBankRect, uBankOn } = frame;
-    Object.assign(this.uniforms, lights, { uBankTex, uBankView, uBankRect, uBankOn });
+    const { uBankTex, uBankView, uBankOn } = frame;
+    Object.assign(this.uniforms, lights, { uBankTex, uBankView, uBankOn });
   }
 
   /**

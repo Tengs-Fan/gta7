@@ -1,0 +1,190 @@
+// Where the city's land ends, for the sea (render/sea.ts, render/seaShelter.ts): the depth over the beach's sand and off its
+// ends, how far a point lies from a wall and from the land, and all of it baked into one small texture the sea's shader reads.
+// Everything is measured from the layout's coast and beach, whatever their shape. No three.js here.
+
+import { CURB_H, SAND_DROP, SEABED_Y, WATER_Y } from '../world/constants';
+import type { CityLayout } from '../world/layout';
+import { OutlineIndex } from '../world/outline';
+
+/** The sand's drop-off into deep water past the beach's end (CityView.buildCoast), m. */
+export const DROP_OFF = 25;
+/** The map's texel (m), and how far (m) it reaches past the coast: the drawn shelf has fallen to the abyss by there. */
+export const SHORE_CELL = 2;
+const SHORE_MARGIN = 230;
+/** The sand's shallows end this far (m) off the beach's ends, and the surf this far. */
+const OFF_END = 40;
+const SURF_END = 4;
+
+const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
+const smooth = (a: number, b: number, x: number): number => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+/** x at z along one of the beach's two lines (x, z pairs, z growing), its ends' past them. */
+function xAt(line: Float64Array, z: number): number {
+  let k = 2;
+  while (k + 2 < line.length && line[k + 1]! < z) k += 2;
+  const f = clamp((z - line[k - 1]!) / (line[k + 1]! - line[k - 1]!), 0, 1);
+  return line[k - 2]! + (line[k]! - line[k - 2]!) * f;
+}
+
+/** The baked map: row by row along +x, the rows going +z, each texel's four values at its centre. */
+export interface ShoreMap {
+  minX: number;
+  minZ: number;
+  nx: number;
+  nz: number;
+  /** Depth (m), metres out from the nearest wall, metres out from the land and its sand (both less than 0 inside), and the surf's share. */
+  data: Float32Array;
+}
+
+export class SeaShore {
+  private readonly top: Float64Array;
+  private readonly foot: Float64Array;
+  /** The heights the beach runs between, and the sand's mean top: the breakers keep step with the swell over a beach that begins there. */
+  readonly z0: number;
+  readonly z1: number;
+  readonly beachX: number;
+  private baked: ShoreMap | null = null;
+
+  constructor(private readonly layout: Pick<CityLayout, 'beach' | 'coast'>) {
+    this.top = layout.beach.top;
+    this.foot = layout.beach.foot;
+    this.z0 = this.top[1]!;
+    this.z1 = this.top[this.top.length - 1]!;
+    let area = 0;
+    for (let k = 2; k < this.top.length; k += 2) area += ((this.top[k]! + this.top[k - 2]!) / 2) * (this.top[k + 1]! - this.top[k - 1]!);
+    this.beachX = area / (this.z1 - this.z0);
+  }
+
+  /** The nearest spot of the sand and its drop-off: how far away, and how deep the bed lies there. */
+  private sand(x: number, z: number): { out: number; bed: number } {
+    const zc = clamp(z, this.z0, this.z1);
+    const [top, foot] = [xAt(this.top, zc), xAt(this.foot, zc)];
+    const xc = clamp(x, top, foot + DROP_OFF);
+    const end = CURB_H - SAND_DROP;
+    const bed = xc <= foot ? CURB_H - ((xc - top) / (foot - top)) * SAND_DROP : end + (SEABED_Y - end) * ((xc - foot) / DROP_OFF);
+    return { out: Math.hypot(x - xc, z - zc), bed };
+  }
+
+  /** The water's depth over the beach's slope, its drop-off and the deep. */
+  depth(x: number, z: number): number {
+    const { out, bed } = this.sand(x, z);
+    const shelf = WATER_Y - bed;
+    return shelf + (WATER_Y - SEABED_Y - shelf) * smooth(0, OFF_END, out);
+  }
+
+  /** 1 where the surf bands and the swash may run, fading to 0 off the beach. */
+  onBeach(x: number, z: number): number {
+    return 1 - smooth(0, SURF_END, this.sand(x, z).out);
+  }
+
+  /** The map (baked when first asked for). */
+  get map(): ShoreMap {
+    return (this.baked ??= this.bake());
+  }
+
+  /** Distance (m) out from the land and its sand, 0 on them; past the map's edge, on from there. */
+  outside(x: number, z: number): number {
+    const m = this.map;
+    const u = clamp((x - m.minX) / SHORE_CELL - 0.5, 0, m.nx - 1);
+    const v = clamp((z - m.minZ) / SHORE_CELL - 0.5, 0, m.nz - 1);
+    const [i, j] = [Math.min(m.nx - 2, Math.floor(u)), Math.min(m.nz - 2, Math.floor(v))];
+    const [fu, fv] = [u - i, v - j];
+    const at = (di: number, dj: number) => m.data[((j + dj) * m.nx + i + di) * 4 + 2]!;
+    const d = (at(0, 0) * (1 - fu) + at(1, 0) * fu) * (1 - fv) + (at(0, 1) * (1 - fu) + at(1, 1) * fu) * fv;
+    return Math.max(0, d + Math.hypot(x - (m.minX + (u + 0.5) * SHORE_CELL), z - (m.minZ + (v + 0.5) * SHORE_CELL)));
+  }
+
+  private bake(): ShoreMap {
+    const { coast } = this.layout;
+    const box = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+    for (const { pts } of coast) for (let k = 0; k < pts.length; k += 2) {
+      box.x0 = Math.min(box.x0, pts[k]!);
+      box.x1 = Math.max(box.x1, pts[k]!);
+      box.z0 = Math.min(box.z0, pts[k + 1]!);
+      box.z1 = Math.max(box.z1, pts[k + 1]!);
+    }
+    const from = (v: number) => Math.floor((v - SHORE_MARGIN) / SHORE_CELL) * SHORE_CELL;
+    const [minX, minZ] = [from(box.x0), from(box.z0)];
+    const nx = Math.ceil((box.x1 + SHORE_MARGIN - minX) / SHORE_CELL);
+    const nz = Math.ceil((box.z1 + SHORE_MARGIN - minZ) / SHORE_CELL);
+    const data = new Float32Array(nx * nz * 4);
+    const land = new OutlineIndex(coast.map((c) => c.pts));
+    const edges = (wall: boolean) => coast.flatMap(({ pts, edge }) => edge.flatMap((kind, k) => {
+      const q = (2 * k + 2) % pts.length;
+      return wall && kind === 'beach' ? [] : [[pts[2 * k]!, pts[2 * k + 1]!, pts[q]!, pts[q + 1]!] as const];
+    }));
+    const walls = distances(edges(true), minX, minZ, nx, nz);
+    const all = distances(edges(false), minX, minZ, nx, nz);
+    const deep = WATER_Y - SEABED_Y;
+    const beachBox = { x0: Math.min(...this.top.filter((_, k) => k % 2 === 0)) - OFF_END, x1: Math.max(...this.foot.filter((_, k) => k % 2 === 0)) + DROP_OFF + OFF_END };
+    for (let j = 0; j < nz; j++) {
+      const z = minZ + (j + 0.5) * SHORE_CELL;
+      const near = z > this.z0 - OFF_END && z < this.z1 + OFF_END;
+      for (let i = 0; i < nx; i++) {
+        const x = minX + (i + 0.5) * SHORE_CELL;
+        const k = j * nx + i;
+        const side = land.contains(x, z) ? -1 : 1;
+        const sand = near && x > beachBox.x0 && x < beachBox.x1;
+        data[k * 4] = sand ? this.depth(x, z) : deep;
+        data[k * 4 + 1] = side * walls[k]!;
+        data[k * 4 + 2] = side * all[k]!;
+        data[k * 4 + 3] = sand ? this.onBeach(x, z) : 0;
+      }
+    }
+    return { minX, minZ, nx, nz, data };
+  }
+}
+
+/** Distance (m) from every texel's centre to the nearest of `segs`: each texel asks its neighbours for theirs, down and up the map. */
+function distances(segs: ReadonlyArray<readonly [number, number, number, number]>, minX: number, minZ: number, nx: number, nz: number): Float32Array {
+  const d2 = new Float32Array(nx * nz).fill(Infinity);
+  const own = new Int32Array(nx * nz).fill(-1);
+  const ask = (i: number, j: number, n: number) => {
+    const [ax, az, bx, bz] = segs[n]!;
+    const [px, pz] = [minX + (i + 0.5) * SHORE_CELL - ax, minZ + (j + 0.5) * SHORE_CELL - az];
+    const [ex, ez] = [bx - ax, bz - az];
+    const t = clamp((px * ex + pz * ez) / Math.max(1e-9, ex * ex + ez * ez), 0, 1);
+    const d = (px - ex * t) ** 2 + (pz - ez * t) ** 2;
+    const k = j * nx + i;
+    if (d < d2[k]!) {
+      d2[k] = d;
+      own[k] = n;
+    }
+  };
+  segs.forEach(([ax, az, bx, bz], n) => {
+    const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / SHORE_CELL) + 1;
+    for (let s = 0; s <= steps; s++) {
+      const i = Math.floor((ax + ((bx - ax) * s) / steps - minX) / SHORE_CELL);
+      const j = Math.floor((az + ((bz - az) * s) / steps - minZ) / SHORE_CELL);
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) ask(i + di, j + dj, n);
+    }
+  });
+  const from = (i: number, j: number, di: number, dj: number) => {
+    const [ii, jj] = [i + di, j + dj];
+    if (ii < 0 || ii >= nx || jj < 0 || jj >= nz) return;
+    const n = own[jj * nx + ii]!;
+    if (n >= 0 && n !== own[j * nx + i]) ask(i, j, n);
+  };
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) { from(i, j, -1, 0); from(i, j, -1, -1); from(i, j, 0, -1); from(i, j, 1, -1); }
+    for (let i = nx - 1; i >= 0; i--) from(i, j, 1, 0);
+  }
+  for (let j = nz - 1; j >= 0; j--) {
+    for (let i = nx - 1; i >= 0; i--) { from(i, j, 1, 0); from(i, j, 1, 1); from(i, j, 0, 1); from(i, j, -1, 1); }
+    for (let i = 0; i < nx; i++) from(i, j, -1, 0);
+  }
+  for (let k = 0; k < d2.length; k++) d2[k] = Math.sqrt(d2[k]!);
+  return d2;
+}
+
+const shoresOf = new WeakMap<CityLayout, SeaShore>();
+
+/** The layout's shore (made once). */
+export function seaShore(layout: CityLayout): SeaShore {
+  let s = shoresOf.get(layout);
+  if (!s) shoresOf.set(layout, (s = new SeaShore(layout)));
+  return s;
+}

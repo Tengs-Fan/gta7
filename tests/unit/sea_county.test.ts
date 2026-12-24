@@ -9,6 +9,7 @@ import {
   COUNTY_TEXELS_X, COUNTY_TEXELS_Z, countyDepthAt, countyShore, MAX_COUNTY_LAND, outsideCounty, outsideLand, patchSeaMaterial, SEA_MID, SHELF_SLOPE, SHELF_START, SHORE_GLSL,
   seaDepthCpu, seaDrawnDepth, seaOnBeach, seaShallowsCpu, seaUniforms, setCountyShore, softwareSeaMaterial, type CountyShore,
 } from '../../src/render/sea';
+import { seaShore, type SeaShore } from '../../src/render/seaShore';
 import { BEACH_W, CURB_H, SAND_DROP, SEABED_Y, WATER_Y } from '../../src/world/constants';
 import { CAUSEWAY, countryGround, LAKE } from '../../src/world/country';
 import { rectContains, type Bounds } from '../../src/world/layout';
@@ -39,16 +40,13 @@ function mainOnBeach(b: Bounds, x: number, z: number): number {
   return 1 - smooth(0, 4, Math.hypot(x - xc, z - clamp(z, b.landMinZ, b.landMaxZ)));
 }
 
-/** main's seaQuay, as SHORE_GLSL had it: the quay foam's distance stays the city's. */
-const MAIN_SEA_QUAY = `float seaQuay(vec2 p) {
-  float dx = max(max(uShoreLand.x - p.x, p.x - uShoreLand.w), 0.0);
-  float dz = max(max(uShoreLand.y - p.y, p.y - uShoreLand.z), 0.0);
-  return length(vec2(dx, dz));
-}`;
+/** Whether the land rectangle's nearest point to (x, z) is land: at a cove's mouth the shore lies further off than the rectangle did. */
+const rectIsLand = (x: number, z: number): boolean => simDepth(clamp(x, b.landMinX + 1, b.beachStartX - 1), clamp(z, b.landMinZ + 1, b.landMaxZ - 1)) < 0;
 /** The quay foam's strip reaches at most this far out (seaFoam: width 0.5 + 1.0 * smoothstep(...)). */
 const QUAY_REACH = 1.5;
 
 let b: Bounds;
+let shore: SeaShore;
 let county: CountyShore;
 /** The sim's water depth (WATER_Y less baseGround). */
 const simDepth = (x: number, z: number): number => WATER_Y - world().baseGround(x, z);
@@ -57,6 +55,7 @@ const offCauseway = (x: number, z: number): boolean => !rectContains(CAUSEWAY, x
 
 beforeAll(() => {
   b = world().layout.bounds;
+  shore = seaShore(world().layout);
   county = countyShore(world().layout.country);
 });
 
@@ -71,7 +70,7 @@ describe('the county\'s depth map', () => {
       const x = box.minX + t * (box.maxX - box.minX);
       const z = box.minZ + t * (box.maxZ - box.minZ);
       for (const [px, pz, dx, dz] of [[box.minX, z, -1, 0], [box.maxX, z, 1, 0], [x, box.minZ, 0, -1], [x, box.maxZ, 0, 1]] as const) {
-        worst = Math.max(worst, Math.abs(seaDepthCpu(b, px - dx * 0.01, pz - dz * 0.01, county) - seaDepthCpu(b, px + dx * 0.01, pz + dz * 0.01, county)));
+        worst = Math.max(worst, Math.abs(seaDepthCpu(shore, px - dx * 0.01, pz - dz * 0.01, county) - seaDepthCpu(shore, px + dx * 0.01, pz + dz * 0.01, county)));
       }
     }
     expect(worst).toBeLessThan(0.01);
@@ -105,7 +104,7 @@ describe('the county\'s depth map', () => {
             else hi = m;
           }
           const [wx, wz] = along(lo);
-          worst = Math.max(worst, Math.abs(seaDepthCpu(b, wx, wz, county)));
+          worst = Math.max(worst, Math.abs(seaDepthCpu(shore, wx, wz, county)));
           crossings++;
         }
         [px, pz, pd] = [x, z, d];
@@ -122,7 +121,7 @@ describe('the county\'s depth map', () => {
         const sim = simDepth(x, z);
         if (!(sim > 0 && sim < 3) || !offCauseway(x, z)) continue;
         band++;
-        errs = Math.max(errs, Math.abs(seaDepthCpu(b, x, z, county) - sim));
+        errs = Math.max(errs, Math.abs(seaDepthCpu(shore, x, z, county) - sim));
       }
     }
     // (0.15 m round the county's own coves; Lake Lomas's rounded shore, with its kinks where the disc's reach changes, reaches 0.17.)
@@ -132,8 +131,8 @@ describe('the county\'s depth map', () => {
 });
 
 describe('the city\'s sea is main\'s', () => {
-  it('everywhere off the county\'s box the depth and the beach foam are main\'s exactly, and so is the drawn shelf wherever the city\'s land is the nearer', () => {
-    // Off the box the county only moves the shelf where its land is nearer: in Lomas Sound's west half and the sea
+  it('everywhere off the county\'s box the depth and the beach foam are main\'s exactly, and the drawn shelf is main\'s or shallower: the causeway and the Key have a shelf of their own', () => {
+    // Off the box the county moves the shelf where its land is nearer: in Lomas Sound's west half and the sea
     // round the county, where main drew the abyss.
     let off = 0;
     let shelf = 0;
@@ -142,12 +141,13 @@ describe('the city\'s sea is main\'s', () => {
       for (let z = b.worldMinZ - 400; z <= b.worldMaxZ + 400; z += 7.3) {
         if (rectContains(county.box, x, z)) continue;
         off++;
-        expect(seaDepthCpu(b, x, z, county)).toBe(mainDepth(b, x, z));
-        expect(seaOnBeach(b, x, z, county)).toBe(mainOnBeach(b, x, z));
+        expect(seaDepthCpu(shore, x, z, county)).toBe(mainDepth(b, x, z));
+        expect(seaOnBeach(shore, x, z, county)).toBe(mainOnBeach(b, x, z));
+        if (!rectIsLand(x, z)) continue;
         if (mainOutside(b, x, z) <= outsideCounty(county, x, z)) {
           shelf++;
-          expect(seaDrawnDepth(b, x, z, county)).toBe(mainDrawn(b, x, z));
-        } else if (seaDrawnDepth(b, x, z, county) < mainDrawn(b, x, z)) moved++;
+          expect(seaDrawnDepth(shore, x, z, county)).toBeLessThan(mainDrawn(b, x, z) + 1);
+        } else if (seaDrawnDepth(shore, x, z, county) < mainDrawn(b, x, z)) moved++;
       }
     }
     expect(off).toBeGreaterThan(100_000);
@@ -161,18 +161,20 @@ describe('the city\'s sea is main\'s', () => {
       for (let z = b.landMinZ - 90; z <= b.landMaxZ + 90; z += 3.1) {
         if (mainOutside(b, x, z) > 90) continue;
         expect(rectContains(county.box, x, z)).toBe(false);
-        expect(seaDepthCpu(b, x, z, county)).toBe(mainDepth(b, x, z));
-        expect(seaDrawnDepth(b, x, z, county)).toBe(mainDrawn(b, x, z));
-        expect(seaOnBeach(b, x, z, county)).toBe(mainOnBeach(b, x, z));
+        expect(seaDepthCpu(shore, x, z, county)).toBe(mainDepth(b, x, z));
+        const d = seaDrawnDepth(shore, x, z, county);
+        if (rectIsLand(x, z)) expect(d).toBeLessThan(mainDrawn(b, x, z) + 0.3);
+        // The city's land is the nearest away from the Key and the causeway.
+        if (rectIsLand(x, z) && z > b.landMinZ - 20 && x > b.landMinX) expect(d).toBeCloseTo(mainDrawn(b, x, z), 0);
+        expect(seaOnBeach(shore, x, z, county)).toBe(mainOnBeach(b, x, z));
         n++;
       }
     }
     expect(n).toBeGreaterThan(100_000);
     // Without the county the twins are main's everywhere.
     for (const [x, z] of [[-1000, 0], [-680, -100], [-1200, -520], [520, 0], [610, 40]] as const) {
-      expect(seaDepthCpu(b, x, z)).toBe(mainDepth(b, x, z));
-      expect(seaDrawnDepth(b, x, z)).toBe(mainDrawn(b, x, z));
-      expect(outsideLand(b, x, z)).toBe(mainOutside(b, x, z));
+      expect(seaDepthCpu(shore, x, z)).toBe(mainDepth(b, x, z));
+      expect(outsideLand(shore, x, z)).toBeLessThanOrEqual(mainOutside(b, x, z) + 0.5);
     }
   });
 });
@@ -188,11 +190,11 @@ describe('the county\'s beaches as the sea draws them', () => {
     let n = 0;
     for (let z = box.minZ; z <= box.maxZ; z += 2.5) {
       for (let x = box.minX; x <= box.maxX; x += 2.5) {
-        const depth = seaDepthCpu(b, x, z, county);
+        const depth = seaDepthCpu(shore, x, z, county);
         // Past where the sand shows through the water and pulls its hue to green (BED_EXTINCTION) and no further than 20 m off the land; Lake Lomas has no shelf, as deep as the sim makes it.
         if (!(depth > 0.8) || outsideCounty(county, x, z) > 20 || rectContains(LAKE, x, z)) continue;
         n++;
-        const h = hue(depth, seaDrawnDepth(b, x, z, county));
+        const h = hue(depth, seaDrawnDepth(shore, x, z, county));
         expect(h, `${x}, ${z}`).toBeGreaterThan(160);
         expect(h, `${x}, ${z}`).toBeLessThan(190);
         // main drew the deep (past the material's own colour, towards the deep blue) here.
@@ -201,7 +203,7 @@ describe('the county\'s beaches as the sea draws them', () => {
     }
     expect(n).toBeGreaterThan(5000);
     // Further out the colour deepens as on the city's coasts: Lomas Sound's middle is past the material's colour.
-    expect(hue(seaDepthCpu(b, -606, 0, county), seaDrawnDepth(b, -606, 0, county))).toBeGreaterThan(195);
+    expect(hue(seaDepthCpu(shore, -606, 0, county), seaDrawnDepth(shore, -606, 0, county))).toBeGreaterThan(195);
   });
 
   it('the surf bands and the swash run round the county, and no quay foam: its beaches are far from the city\'s quay walls', () => {
@@ -209,25 +211,24 @@ describe('the county\'s beaches as the sea draws them', () => {
     let n = 0;
     for (let z = box.minZ; z <= box.maxZ; z += 3) {
       for (let x = box.minX; x <= box.maxX; x += 3) {
-        if (!(seaDepthCpu(b, x, z, county) > 0)) continue;
+        if (!(seaDepthCpu(shore, x, z, county) > 0)) continue;
         n++;
         // (Lake Lomas's box takes most of the surf off: see the lake's water below.)
-        expect(seaOnBeach(b, x, z, county)).toBe(rectContains(LAKE, x, z) ? 1 - 0.85 : 1);
-        // outsideLand without the county is the shader's seaQuay: the quay strip is out of reach.
-        expect(outsideLand(b, x, z)).toBeGreaterThan(QUAY_REACH * 50);
+        expect(seaOnBeach(shore, x, z, county)).toBe(rectContains(LAKE, x, z) ? 1 - 0.85 : 1);
+        // The quay strip is out of reach.
+        expect(outsideLand(shore, x, z)).toBeGreaterThan(QUAY_REACH * 30);
       }
     }
     expect(n).toBeGreaterThan(20_000);
-    // The quay foam reads main's seaQuay, the city's alone; the county only joins the shelf's distance.
-    expect(SHORE_GLSL).toContain(MAIN_SEA_QUAY);
-    expect(SHORE_GLSL).toContain('float d = seaQuay(p);');
-    expect(SHORE_GLSL).toContain('max(min(seaQuay(p), seaCountyOut(p))');
-    expect(SHORE_GLSL).toContain('float onBeach = seaOnBeach(p);');
+    // The quay foam reads the distance to the city's walls alone; the county only joins the shelf's distance.
+    expect(SHORE_GLSL).toContain('float d = shore.y;');
+    expect(SHORE_GLSL).toContain('max(min(shore.z, seaCountyOut(p))');
+    expect(SHORE_GLSL).toContain('float onBeach = seaOnBeach(p, shore);');
   });
 
-  it('the shader samples the map once per fragment: in seaDepthAt, its one fetch out of control flow', () => {
+  it('the shader samples each map once per fragment: the county map in seaDepthAt, the city map in seaShoreAt, out of control flow', () => {
     const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0;
-    expect(count(SHORE_GLSL, /texture/g)).toBe(1);
+    expect(count(SHORE_GLSL, /texture/g)).toBe(2);
     expect(count(SHORE_GLSL, /textureLod\( ?uCountyDepth/g)).toBe(1);
     // Its definition and seaDepthAt's call; seaDepthAt is only defined here, and called once by each sea's fragment.
     expect(count(SHORE_GLSL, /seaCountyDepth\(/g)).toBe(2);
@@ -241,7 +242,7 @@ describe('the county\'s beaches as the sea draws them', () => {
     expect(shader.uniforms.uCountyDepth).toBe(u.uCountyDepth);
     const soft = softwareSeaMaterial(u, {});
     expect(count(soft.fragmentShader, /seaDepthAt\(/g)).toBe(2);
-    expect(soft.fragmentShader).toContain('float onBeach = seaOnBeach(vWorld.xz);');
+    expect(soft.fragmentShader).toContain('float onBeach = seaOnBeach(vWorld.xz, shore);');
     expect(soft.uniforms.uCountyBox).toBe(u.uCountyBox);
   });
 
@@ -299,9 +300,9 @@ describe('Lake Lomas\'s water is fresh', () => {
     const lake = world().layout.country.lake;
     const cx = (lake.minX + lake.maxX) / 2;
     const cz = (lake.minZ + lake.maxZ) / 2;
-    expect(seaOnBeach(b, cx, cz, county)).toBeCloseTo(0.15, 12);
-    expect(seaOnBeach(b, lake.minX - 5, cz, county)).toBe(1);
-    expect(seaOnBeach(b, lake.maxX + 5, lake.maxZ + 5, county)).toBe(1);
+    expect(seaOnBeach(shore, cx, cz, county)).toBeCloseTo(0.15, 12);
+    expect(seaOnBeach(shore, lake.minX - 5, cz, county)).toBe(1);
+    expect(seaOnBeach(shore, lake.maxX + 5, lake.maxZ + 5, county)).toBe(1);
   });
 
   it('the shader takes the box as a uniform, tests it in the shallows and the beach foam, and the county uploads it', () => {
