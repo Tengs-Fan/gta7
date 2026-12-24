@@ -127,7 +127,8 @@ describe('a mission is passed once its goal is met', () => {
     const spots = missionSpots(sim.world);
     parkIn(sim, car, spots.louBay.x, spots.louBay.z);
     const subs = record(sim, 'subtitle');
-    stepUntil(sim, () => subs.some((s) => s.text.startsWith('Not bad')), 5);
+    // (After she has given him the keys of his truck.)
+    stepUntil(sim, () => subs.some((s) => s.text.startsWith('Not bad')), 25);
     const ended = record(sim, 'missionEnded');
     const big = record(sim, 'big');
     const order = sequence(sim, ['respawn', 'saveRequested']);

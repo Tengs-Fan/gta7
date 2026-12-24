@@ -134,6 +134,12 @@ describe.each([BENT_PLAN, streetPlan()])('a city that bends: $name', (plan) => {
     expect(bad.slice(0, 10)).toEqual([]);
   });
 
+  it("keeps every lane dry, the county's and the links to it too", () => {
+    const bad: string[] = [];
+    for (const l of W.roads.lanes) for (let s = 0; s <= l.length; s += 2) if (W.waterDepth(laneX(l, s), laneZ(l, s)) > 0) bad.push(`lane ${l.id} at ${laneX(l, s).toFixed(1)}, ${laneZ(l, s).toFixed(1)}`);
+    expect(bad.slice(0, 10)).toEqual([]);
+  });
+
   it('holds with the coast, the kerbs and the ground telling the same story', () => {
     for (const c of L.coast) expect(c.edge.length).toBe(c.pts.length / 2);
     const bad: string[] = [];

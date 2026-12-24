@@ -113,8 +113,8 @@ describe('street plan', () => {
     }
     expect([...new Set(wet)]).toEqual([]);
     for (const b of city.blocks) for (const p of b.kerb) expect(inside(land, p[0], p[1]), `block ${b.bi},${b.bj}`).toBe(true);
-    // The west shore stays where the Sound begins.
-    expect(Math.min(...land.map((p) => p[0]))).toBeGreaterThan(-512);
+    // The west shore stays where the Sound begins: it comes out to there where the county's roads land, and no further.
+    expect(Math.min(...land.map((p) => p[0]))).toBeCloseTo(-512.2, 6);
   });
 
   it('takes the land out round the beach, to the foot of its slope', () => {

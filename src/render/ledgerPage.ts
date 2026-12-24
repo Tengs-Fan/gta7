@@ -35,7 +35,8 @@ const wobble = (n: number): number => {
   return (s - Math.floor(s)) * 2 - 1;
 };
 
-function write(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, seed: number): number {
+/** Writes `text` in his hand from (x, y), `size` pixels high; returns where the next letter would stand. */
+export function write(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, seed: number): number {
   const k = size / 6;
   for (const [i, ch] of [...text].entries()) {
     const strokes = HAND[ch];

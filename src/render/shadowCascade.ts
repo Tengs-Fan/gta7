@@ -3,6 +3,7 @@
 // 150 m ahead of the camera; both are filtered by one contact-hardening kernel in metres, so a figure's shadow is sharp
 // at his feet and soft at his head and has no seam where the maps meet. Medium keeps the sun's single map.
 import * as THREE from 'three';
+import { aimFlood, type Flood } from './floodlight';
 
 /** Width (m) of the sun's own shadow map (Environment sets its camera to +-75 m). */
 export const FAR_SPAN = 150;
@@ -300,11 +301,14 @@ interface SpotState {
  * Shadows from the street lamps nearest the player (High, at night): StreetLighting lights the six lamps nearest the
  * camera; of those, the first LAMP_SHADOWS spot lights cast shadows (fixed, so no program is rebuilt), and each frame the
  * lamps that light the player most are moved onto them. Lamps that cast none still light him. By day, with the lamps
- * dark, no lamp shadow map is drawn.
+ * dark, no lamp shadow map is drawn. A floodlight (floodlight.ts), while one shines, has the first of these lights, and the
+ * lamp that lights the player least goes without.
  */
 export class LampShadows {
   private readonly saved: SpotState[];
   private readonly order: number[] = [];
+  /** The first light as a street lamp's, while a floodlight has it. */
+  private lent: { color: THREE.Color; angle: number; penumbra: number; distance: number; decay: number; near: number } | null = null;
   private on = false;
 
   constructor(private readonly lights: readonly THREE.SpotLight[]) {
@@ -330,7 +334,15 @@ export class LampShadows {
   }
 
   /** After StreetLighting.update: the lamps lighting `subject` most go onto the shadowed lights. */
-  update(subject: THREE.Vector3): void {
+  update(subject: THREE.Vector3, flood: Flood | null = null): void {
+    const first = this.lights[0];
+    if (!flood && this.lent && first) {
+      const { near, color, ...was } = this.lent;
+      Object.assign(first, was);
+      first.color.copy(color);
+      first.shadow.camera.near = near;
+      this.lent = null;
+    }
     if (!this.on) return;
     const ls = this.lights;
     const order = this.order;
@@ -341,6 +353,8 @@ export class LampShadows {
       return l.intensity / (1 + l.position.distanceToSquared(subject));
     };
     order.sort((a, b) => score(b) - score(a) || a - b);
+    // (The lamps move down a light, and the last of them out.)
+    if (flood) order.unshift(order.pop()!);
     let moved = false;
     for (let i = 0; i < ls.length; i++) {
       const s = this.saved[i]!;
@@ -361,8 +375,12 @@ export class LampShadows {
     }
     // A shadow is as strong as its lamp's lead over the best lamp without one, so it has faded out when they change places.
     const rival = ls.length > LAMP_SHADOWS ? score(LAMP_SHADOWS) : 0;
+    if (flood && first) {
+      this.lent ??= { color: first.color.clone(), angle: first.angle, penumbra: first.penumbra, distance: first.distance, decay: first.decay, near: first.shadow.camera.near };
+      aimFlood(first, flood);
+    }
     for (let i = 0; i < LAMP_SHADOWS && i < ls.length; i++) {
-      ls[i]!.shadow.intensity = rival > 0 ? THREE.MathUtils.clamp((score(i) / rival - 1) / LAMP_SHADOW_LEAD, 0, 1) : 1;
+      ls[i]!.shadow.intensity = rival > 0 && !(flood && i === 0) ? THREE.MathUtils.clamp((score(i) / rival - 1) / LAMP_SHADOW_LEAD, 0, 1) : 1;
     }
     // A dark lamp draws no shadow map once it has one: without any, three binds a depth texture it never uploaded to
     // the shadow sampler, and every lit draw fails (GL_INVALID_OPERATION, a mismatch of texture and sampler type).

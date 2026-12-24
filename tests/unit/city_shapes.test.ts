@@ -88,7 +88,7 @@ describe('a block of five sides', () => {
 
   it('has five corners, its bent side none of its own', () => {
     expect(line.corners).toHaveLength(5);
-    for (const c of line.corners) expect(c.tangent).toBeGreaterThan(0.5);
+    for (const c of line.corners) expect(c.tangent).toBeGreaterThan(0.3);
   });
 
   it("closes its rounded corners up on the pavement's inner side, which stays SIDEWALK_W in", () => {

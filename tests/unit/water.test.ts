@@ -8,10 +8,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { QUALITY } from '../../src/render/quality';
 import { GameRenderer, seaCrossing } from '../../src/render/renderer';
 import { QUAY_FOAM_REACH, SHORE_GLSL, seaGrid, seaHeightAt, seaUniforms, seaWaveUniforms, setSeaFade, snapSea, surfPhases, updateSea } from '../../src/render/sea';
+import { SHORE_CELL, seaShore } from '../../src/render/seaShore';
 import { CALM_SEA, SEA_GRIDS, SEA_RINGS, SEA_SNAP, SEA_WAVES_GLSL, seaShoal, SKIRT_EXTENT, SURF_BAR_FADE, SURF_DEPTH, SURF_REACH, SWELL, WAVES, waveAmps, waveDisplacement, wavePhases, type SeaGridName, type SeaSurface } from '../../src/render/waves';
 import { Projectile } from '../../src/sim/entities';
 import type { SimEvents } from '../../src/sim/events';
-import { BEACH_W, CURB_H, SAND_DROP, WATER_Y } from '../../src/world/constants';
+import { SEABED_Y, WATER_Y } from '../../src/world/constants';
 import { input, makeSim, world } from './helpers';
 
 vi.hoisted(() => {
@@ -482,16 +483,27 @@ describe('the sea in the renderer', () => {
     expect(shader.fragmentShader).toContain('seaFoam(');
     expect(shader.fragmentShader).toContain('seaShallows(');
     expect(shader.uniforms.uWavePhase).toBe(r.env.sea.uWavePhase);
-    expect(shader.uniforms.uShoreLand).toBe(r.env.sea.uShoreLand);
+    expect(shader.uniforms.uShore).toBe(r.env.sea.uShore);
   });
 
-  it('the shoreline uniforms are the layout bounds and the beach constants', () => {
+  it('the shore map holds the layout\'s coast: the depth, the way out from a wall and from the land, and where the surf runs', () => {
     const r = renderer('high');
-    const b = world().layout.bounds;
-    const land = r.env.sea.uShoreLand.value;
-    const beach = r.env.sea.uShoreBeach.value;
-    expect([land.x, land.y, land.z, land.w]).toEqual([b.landMinX, b.landMinZ, b.landMaxZ, b.beachEndX]);
-    expect([beach.x, beach.y, beach.z, beach.w]).toEqual([b.beachStartX, BEACH_W, SAND_DROP, CURB_H]);
+    const layout = world().layout;
+    const b = layout.bounds;
+    const shore = seaShore(layout);
+    const m = shore.map;
+    expect(r.env.sea.uShoreBeach.value.toArray()).toEqual([b.beachStartX, b.landMinZ, b.landMaxZ]);
+    expect([r.env.sea.uShore.value.image.width, r.env.sea.uShore.value.image.height]).toEqual([m.nx, m.nz]);
+    const at = (x: number, z: number) => [...m.data.subarray((Math.floor((z - m.minZ) / SHORE_CELL) * m.nx + Math.floor((x - m.minX) / SHORE_CELL)) * 4).subarray(0, 4)];
+    // 21 m west of the west quay, 21 m inside it, and on the beach's slope.
+    const [out, inside, sand] = [at(b.landMinX - 21, -100), at(b.landMinX + 21, -100), at(b.beachStartX + 61, -150)];
+    expect(out[0]).toBe(WATER_Y - SEABED_Y);
+    expect(out[1]).toBeCloseTo(21, 0);
+    expect(out[2]).toBeCloseTo(21, 0);
+    expect(inside[1]).toBeCloseTo(-21, 0);
+    expect(out[3]).toBe(0);
+    expect(sand[3]).toBe(1);
+    expect(sand[0]).toBeCloseTo(shore.depth(b.beachStartX + 61, -150), 1);
   });
 
   it('the sea state follows the weather, the grid follows the camera in whole cells, and the waves move with time', () => {

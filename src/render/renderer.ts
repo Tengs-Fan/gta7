@@ -38,6 +38,7 @@ import { swimRipples } from './foamRings';
 import { ThrowView } from './throwView';
 import { Environment } from './environment';
 import { FinishPass, rushAt } from './finishPass';
+import { Floodlights } from './floodlight';
 import { WaterMirrorPass } from './waterMirror';
 import { STREET_READS } from './wetGround';
 import { gradeAt, type Grade, installAgxLook } from './grade';
@@ -48,8 +49,10 @@ import { CountryView } from './country';
 import { PropsView } from './props';
 import { Rain, SOFTWARE_RAIN_DROPS } from './rain';
 import { RegattaView } from './regatta';
+import { CarSheet } from './carSheet';
+import { isOwnCar } from '../sim/ownCar';
 import { onDrawn } from './riders';
-import { seaHeightAt, setPilings, setSeaCuts } from './sea';
+import { seaHeightAt, setPilings } from './sea';
 import { buildCoverMap, coverAt, type CoverMap } from './rainCover';
 import { COUNTRY_FOG_MARGIN, FEW_POINT_LIGHTS, gpuClass, pixelRatioFor, probeGpu, QUALITY, softwarePixelRatioFor, type GpuProbe, type QualityTier, type TierSpec } from './quality';
 import { HARDWARE_CHUNK_SIZE, STATIC_CHUNK_SIZE } from './spatial';
@@ -265,6 +268,7 @@ export class GameRenderer {
   readonly country: CountryView;
   /** The Gull Regatta's buoys while one runs. */
   readonly regatta = new RegattaView();
+  private readonly carSheet = new CarSheet();
   /** AzuraLink: the beam, the stations and the train. */
   readonly monorail: MonorailView;
   /** Grenades and molotovs in flight, the throw's aiming arc and molotov fires. */
@@ -276,6 +280,7 @@ export class GameRenderer {
   private wet = 0;
   /** Rain falling on it this frame, 0..1. */
   private raining = 0;
+  private hazy = 0;
   /** How dark the weather makes the day (0 clear .. 1), from the sim each frame: vehicles light up at lampDarkness (the night, or this if it is darker). */
   weatherDim = 0;
   /** The lightning flash on sky and light (Settings: Lightning flashes). Off, a strike changes nothing drawn. */
@@ -299,6 +304,8 @@ export class GameRenderer {
   /** Fade copies compiled by the warm-up and kept, so their programs stay alive for the fades of the session. */
   private fadeKeepers: THREE.Material[] = [];
   private readonly headlight: THREE.SpotLight;
+  /** The police helicopter's searchlight. */
+  readonly floods = new Floodlights();
   /** High's near shadow cascade round the player (see shadowCascade.ts). */
   readonly nearCascade = new NearCascade();
   private readonly shadowFocus = new THREE.Vector3();
@@ -393,7 +400,6 @@ export class GameRenderer {
     if (canyon) this.env.setCanyon(canyon);
     this.env.setShore(world);
     setPilings(this.env.sea, world.layout.decks.filter((d) => !d.bridge && !d.dirt));
-    setSeaCuts(this.env.sea, world.layout.water.map((w) => w.bounds));
     this.effects.foam.bindSea(this.env.sea);
     this.effects.wakes.bindSea(this.env.sea);
     this.pool.bindSea(this.env.sea);
@@ -414,7 +420,7 @@ export class GameRenderer {
     this.regatta.bindSea(this.env.sea);
     this.monorail = new MonorailView(world);
     this.country = new CountryView(world, this.city, this.props.windUniforms, this.software);
-    this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.country.group);
+    this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.country.group, this.carSheet.mesh);
     // The headlights light the ground in its own shading: every road, pavement, lawn, beach and track, and the crop fields and their plants held under a limit (the software tier paints them).
     // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.
     if (!this.software) {
@@ -448,6 +454,9 @@ export class GameRenderer {
     this.scene.add(this.nearCascade.light, this.nearCascade.light.target);
     this.headlight = new THREE.SpotLight(0xfff4dc, 0, 70, 0.55, 0.55, 2);
     this.scene.add(this.headlight, this.headlight.target);
+    this.scene.add(this.floods.light, this.floods.light.target);
+    this.floods.roofAt = (x, z) => coverAt(this.cover, x, z);
+    this.floods.lamps = () => this.props.lampLights;
     this.siren = new THREE.PointLight(0xff2020, 0, SIREN_RANGE, SIREN_DECAY);
     this.scene.add(this.siren);
     for (let i = 0; i < FEW_POINT_LIGHTS; i++) {
@@ -720,6 +729,7 @@ export class GameRenderer {
       l.intensity = 0;
     }
     this.headlight.visible = t.headlight;
+    this.floods.light.visible = !this.software && t.pointLights === 'few';
     this.monorail.setGlow(t.railGlow);
     this.rain.setCount(this.software ? SOFTWARE_RAIN_DROPS : t.rainDrops);
     this.city.wet.setMode(t.wetGround);
@@ -781,7 +791,7 @@ export class GameRenderer {
       this.finish?.dispose();
       this.finish = null;
     }
-    if (this.hdr && this.quality !== 'low') this.waterMirror ??= new WaterMirrorPass(this.cameraCtl.camera, this.world.layout.water.flatMap((w) => w.rects), this.env.sea);
+    if (this.hdr && this.quality !== 'low') this.waterMirror ??= new WaterMirrorPass(this.cameraCtl.camera, this.world.layout.water.flatMap((w) => (w.rects.length ? w.rects : [w.bounds])), this.env.sea);
     else {
       this.waterMirror?.dispose();
       this.waterMirror = null;
@@ -1207,7 +1217,8 @@ export class GameRenderer {
     const far = this.cameraCtl.mode === 'title' ? Infinity : QUALITY[this.software ? 'low' : this.quality].vehicleDistance;
     const cam = this.cameraCtl.camera.position;
     const plain = (v.owner === 'traffic' || v.owner === 'parked') && !v.destroyed && !v.burning && v.condition >= SMOKE_CONDITION;
-    const hide = plain && (v.pos.x - cam.x) ** 2 + (v.pos.z - cam.z) ** 2 > far * far;
+    // (Nor is there anything to see under a sheet, carSheet.ts.)
+    const hide = v.cover >= 1 || (plain && (v.pos.x - cam.x) ** 2 + (v.pos.z - cam.z) ** 2 > far * far);
     if (hide === this.farHidden.has(view)) return;
     view.group.visible = !hide;
     if (hide) this.farHidden.add(view);
@@ -1465,9 +1476,11 @@ export class GameRenderer {
     this.wet = weather?.wet ?? 0;
     const rain = weather?.rain ?? 0;
     this.raining = rain;
+    this.hazy = weather?.fog ?? 0;
     this.city.wet.update(this.wet, rain, this.time);
     this.lightSprites.wet = this.wet;
     this.props.wet = this.wet;
+    this.floods.wet = this.wet;
     if (this.waterMirror) this.waterMirror.wet = this.wet;
     this.renderer.getDrawingBufferSize(this.bufferSize);
     this.rain.update(dt, cam.position, rain, weather?.wind ?? NO_WIND, this.env.smokeLight, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, this.bufferSize.y));
@@ -1475,7 +1488,7 @@ export class GameRenderer {
     this.city.wet.uniforms.uWetNight.value = night;
     this.lightSprites.haze.update(night, rain, this.bufferSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
     this.streetLighting.update(cam.position, this.env.lamps, dt);
-    this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position);
+    this.lampShadows.update(subject ? this.tmpV.set(subject.x, subject.y + 1, subject.z) : cam.position, this.floods.lit);
     this.city.update(night, hours, this.time, rain, this.env.lamps);
     this.city.detail(cam.position.x, cam.position.z, this.cameraCtl.baseFov / cam.fov);
     // Off the city's land (Las Lomas County and the links to it), a prop, an activity site's sign or an interaction
@@ -1497,6 +1510,7 @@ export class GameRenderer {
     if (sim) {
       const lights = lampDarkness(hours, this.weatherDim);
       this.syncVehicles(sim, dt, lights);
+      this.carSheet.sync(sim.vehicles.find(isOwnCar) ?? null, cam.position);
       this.lightSprites.dark = lights;
       this.syncSceneKey(sim, lights);
       this.syncLightSprites(sim, lights);
@@ -1518,13 +1532,18 @@ export class GameRenderer {
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
       const filmed = !!sim.missions.scene || !!sim.missions.opening;
-      this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
+      // A new player's first job has one mark to go to: the safehouse's rings come after it.
+      const firstJob = sim.missions.active?.def.id === 'wheels';
+      this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(firstJob && (m.kind === 'save' || m.kind === 'garage')) && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
       const objectives = filmed ? [] : [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...callerMarks(sim)];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
       this.regatta.sync(sim, this.time);
       this.markers.syncPickups(sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
-      this.markers.syncHelis(sim.helis, night, (x, z) => sim.world.groundHeight(x, z));
+      const floods = !this.software && this.quality !== 'low' ? this.floods : null;
+      floods?.begin(cam.position);
+      this.markers.syncHelis(sim.helis, night, (x, z) => sim.world.groundHeight(x, z), floods, Math.min(1, this.raining + this.hazy));
+      floods?.end();
       // Paused (dt 0), nothing new is emitted.
       if (dt > 0) for (const h of sim.helis) {
         if (h.removed) continue;

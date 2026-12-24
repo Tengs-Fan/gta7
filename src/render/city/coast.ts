@@ -3,48 +3,51 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
-import { BEACH_W, CURB_H, DECK_SLAB, SEABED_Y, WATER_Y } from '../../world/constants';
-import { PARAPET_H, rectContains, sandHeight, type Rect } from '../../world/layout';
+import { CURB_H, DECK_SLAB, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../world/constants';
+import { frameAt, IDENTITY, rectCentre, worldBounds, worldX, worldZ } from '../../world/frame';
+import { PARAPET_H, PARAPET_T, rectContains, type CityLayout, type Rect, type RoadLine } from '../../world/layout';
 import { foreshoreReach, shores, type Shore } from '../../world/shore';
 import { bluffRise, lookoutRail, type Rise } from '../../world/terrain';
 import type { StaticWorld } from '../../world/staticWorld';
+import type { Street } from '../../world/streets';
 import { spatialKey } from '../spatial';
 import { GeoBuilder, type RGB } from '../geo';
 import { pilingCentres, PILING_RADIUS } from '../sea';
 import { face, type V } from '../setPieceModels';
 import type { CityView } from './index';
 import { withRockScan } from './rockScan';
+import { Curve, type P } from './shapes';
 import { setGroundAttribute } from './surfaces';
 
 export function buildCoast(view: CityView): void {
-  const b = view.world.layout.bounds;
+  const { layout } = view.world;
+  const { top, foot } = layout.beach;
   const sand = new GeoBuilder(false);
   const walls = new GeoBuilder(false);
-  const end = sandHeight(b, b.beachEndX);
-  // Sloped beach in strips so the slope reads well under shadows.
   const steps = 10;
-  for (let i = 0; i < steps; i++) {
-    const x0 = b.beachStartX + (BEACH_W * i) / steps;
-    const x1 = b.beachStartX + (BEACH_W * (i + 1)) / steps;
-    const y0 = sandHeight(b, x0);
-    const y1 = sandHeight(b, x1);
-    const s = 1 / view.ground.tile('sand');
-    sand.quad(x0, y0, b.landMaxZ, x1, y1, b.landMaxZ, x1, y1, b.landMinZ, x0, y0, b.landMinZ, [x0 * s, -b.landMaxZ * s, x1 * s, -b.landMaxZ * s, x1 * s, -b.landMinZ * s, x0 * s, -b.landMinZ * s]);
+  /** The sand's place at the k-th point of its lines, i of `steps` down its slope. */
+  const at = (k: number, i: number): V => [top[2 * k]! + ((foot[2 * k]! - top[2 * k]!) * i) / steps, CURB_H - (SAND_DROP * i) / steps, top[2 * k + 1]!];
+  const rows = top.length / 2;
+  const u = 1 / view.ground.tile('sand');
+  // Sloped beach in strips so the slope reads well under shadows, then the drop-off into deep water.
+  for (let k = 0; k + 1 < rows; k++) {
+    for (let i = 0; i < steps; i++) {
+      const q = [at(k + 1, i), at(k + 1, i + 1), at(k, i + 1), at(k, i)] as const;
+      sand.quad(...q[0], ...q[1], ...q[2], ...q[3], q.flatMap((p) => [p[0] * u, -p[2] * u]));
+    }
+    const [n, m] = [at(k, steps), at(k + 1, steps)];
+    sand.quad(...m, m[0] + 25, SEABED_Y, m[2], n[0] + 25, SEABED_Y, n[2], ...n, [0, 0, 1, 0, 1, 1, 0, 1]);
   }
-  // Drop-off into deep water.
-  sand.quad(b.beachEndX, end, b.landMaxZ, b.beachEndX + 25, SEABED_Y, b.landMaxZ, b.beachEndX + 25, SEABED_Y, b.landMinZ, b.beachEndX, end, b.landMinZ, [0, 0, 1, 0, 1, 1, 0, 1]);
-  // Quay walls wherever the land meets the sea, and the beach's north/south edges.
-  const bottom = SEABED_Y;
+  // Quay walls wherever the land meets the sea, and the beach's north and south edges.
   const shore = shores(view.world);
-  const bluff = bluffRise(view.world.layout.rises);
-  quayWalls(shore, walls, bluff);
+  const bluff = bluffRise(layout.rises);
+  // On a plan every shore of rock is one down to its foot; on the grid the bluff's alone.
+  const rocky = (s: Shore) => (layout.shape ? s.headland : onBluff(bluff, s));
+  quayWalls(shore.filter((s) => !rocky(s)), walls);
   revetments(view, shore);
-  cliffs(view, shore, bluff);
+  cliffs(view, shore.filter(rocky));
   for (let i = 0; i < steps; i++) {
-    const x0 = b.beachStartX + (BEACH_W * i) / steps;
-    const x1 = b.beachStartX + (BEACH_W * (i + 1)) / steps;
-    walls.quad(x1, bottom, b.landMinZ, x0, bottom, b.landMinZ, x0, sandHeight(b, x0), b.landMinZ, x1, sandHeight(b, x1), b.landMinZ, [0, 0, 1, 0, 1, 1, 0, 1]);
-    walls.quad(x0, bottom, b.landMaxZ, x1, bottom, b.landMaxZ, x1, sandHeight(b, x1), b.landMaxZ, x0, sandHeight(b, x0), b.landMaxZ, [0, 0, 1, 0, 1, 1, 0, 1]);
+    for (const [p, q] of [[at(0, i + 1), at(0, i)], [at(rows - 1, i), at(rows - 1, i + 1)]] as const) walls.quad(p[0], SEABED_Y, p[2], q[0], SEABED_Y, q[2], ...q, ...p, [0, 0, 1, 0, 1, 1, 0, 1]);
   }
   // Wet sand along the waterline, ripples and the surf's lace (the detail patch); the sand stays dry under rain.
   const sandMat = view.ground.patch(view.ground.material('sand'), 'sand');
@@ -57,23 +60,33 @@ export function buildCoast(view: CityView): void {
   // the rest, the two meshes spanned the whole city (the "north" one held Coral Bay on the south shore and the lookout,
   // the "west" one the county's Southgate Bridge) and nearly every view drew both, 21,000 triangles.
   const groups = new Map<string, GeoBuilder>();
-  const decks = view.world.layout.decks.filter((d) => d.bridge);
+  const cell = (map: Map<string, GeoBuilder>, name: string, x: number, z: number) => {
+    const key = `${name}@${Math.floor(x / BRIDGE_CELL)},${Math.floor(z / BRIDGE_CELL)}`;
+    let g = map.get(key);
+    if (!g) map.set(key, (g = new GeoBuilder(true)));
+    return g;
+  };
+  // On a plan the city's bridges follow their streets; the county's, and all of the grid's, lie along the axes.
+  const spans = layout.shape ? streetSpans(layout) : [];
+  const own = (r: Rect) => layout.shape === null || r.minX < layout.bounds.landMinX;
+  const decks = layout.decks.filter((d) => d.bridge && own(worldBounds(d.frame, d.rect)));
   const group = (r: Rect) => {
     // A parapet goes with the deck it lies along; the lookout's rail, on no deck, with its own cell.
     const deck = decks.find((d) => r.minX < d.rect.maxX + 0.5 && r.maxX > d.rect.minX - 0.5 && r.minZ < d.rect.maxZ + 0.5 && r.maxZ > d.rect.minZ - 0.5);
-    const at = deck?.rect ?? r;
-    const key = `${deck?.name ?? 'lookout'}@${Math.floor((at.minX + at.maxX) / 2 / BRIDGE_CELL)},${Math.floor((at.minZ + at.maxZ) / 2 / BRIDGE_CELL)}`;
-    let g = groups.get(key);
-    if (!g) groups.set(key, (g = new GeoBuilder(true)));
-    return g;
+    const q = deck?.rect ?? r;
+    return cell(groups, deck?.name ?? 'lookout', (q.minX + q.maxX) / 2, (q.minZ + q.maxZ) / 2);
   };
   const concrete = { uv: { kind: 'world', scale: 3 }, bottom: true, color: [1, 1, 1] } as const;
   for (const d of decks) {
     // The carriageway's top stays just under the asphalt; a footway's top is its paving.
     group(d.rect).box(d.rect.minX, d.y - 0.7, d.rect.minZ, d.rect.maxX, d.y > 0 ? d.y : d.y - 0.02, d.rect.maxZ, concrete);
   }
-  for (const r of view.world.layout.parapets) bridgeParapet(group(r), r, CURB_H);
-  const rail = lookoutRail(view.world.layout);
+  for (const r of layout.parapets) if (own(worldBounds(r.frame, r))) bridgeParapet(group(r), r, CURB_H);
+  for (const s of spans) {
+    const m = s.at((s.s0 + s.s1) / 2, 0);
+    curvedDeck(cell(groups, s.name, m.x, m.z), s);
+  }
+  const rail = lookoutRail(layout);
   bridgeParapet(group(rail), rail, rail.y);
   const bridgeMat = view.surface('concrete', 1, 3);
   bridgeMat.vertexColors = true;
@@ -81,14 +94,11 @@ export function buildCoast(view: CityView): void {
   for (const g of groups.values()) view.add(g.build(), wetBridges, { shadow: true, name: 'bridges', split: false });
   // High tier: piers with cutwaters under each bridge and arches on its fascias (bridgePiers).
   const piers = new Map<string, GeoBuilder>();
-  for (const bridge of bridgeChains(decks)) {
+  for (const s of [...spans, ...bridgeChains(decks).map((c) => ({ name: c.name, ...straightSpan(c.rect, c.y) }))]) {
     // The county's Southgate Bridge carries its deck on a steel arch, with no pier under its span.
-    if (STEEL_ARCH.includes(bridge.name)) continue;
-    const at = bridge.rect;
-    const key = `${bridge.name}@${Math.floor((at.minX + at.maxX) / 2 / BRIDGE_CELL)},${Math.floor((at.minZ + at.maxZ) / 2 / BRIDGE_CELL)}`;
-    let g = piers.get(key);
-    if (!g) piers.set(key, (g = new GeoBuilder(true)));
-    bridgePiers(g, at, bridge.y, (x, z) => view.world.baseGround(x, z), !NAVIGABLE.includes(bridge.name));
+    if (STEEL_ARCH.includes(s.name)) continue;
+    const m = s.at((s.s0 + s.s1) / 2, 0);
+    bridgePiers(cell(piers, s.name, m.x, m.z), s, (x, z) => view.world.baseGround(x, z), !NAVIGABLE.includes(s.name));
   }
   const pierMat = view.surface('concrete', 1, 3);
   pierMat.vertexColors = true;
@@ -103,7 +113,8 @@ export function buildCoast(view: CityView): void {
   for (const d of view.world.layout.decks) {
     if (d.bridge || d.dirt) continue;
     deck.box(d.rect.minX, d.y - DECK_SLAB, d.rect.minZ, d.rect.maxX, d.y, d.rect.maxZ, { uv: { kind: 'world', scale: 4 }, bottom: true });
-    for (const p of pilingCentres(d.rect, (x, z) => view.world.baseGround(x, z))) pillars.push(new THREE.Vector3(p.x, d.y, p.z));
+    deck.stand(d.frame);
+    for (const p of pilingCentres(d.rect, (x, z) => view.world.baseGround(worldX(d.frame, x, z), worldZ(d.frame, x, z)))) pillars.push(new THREE.Vector3(worldX(d.frame, p.x, p.z), d.y, worldZ(d.frame, p.x, p.z)));
   }
   view.add(deck.build(), view.wet.patch(view.surface('wood', 1, 2)), { shadow: true, name: 'piers' });
   if (pillars.length > 0) {
@@ -142,6 +153,89 @@ export function bridgeChains(decks: ReadonlyArray<{ name: string; rect: Rect; y:
   return chains;
 }
 
+/** A bridge as its piers and fascias see it: from s0 to s1 m along it, c0 to c1 across; `at` gives the place, `y` the highest of its decks' tops. */
+export interface Span {
+  s0: number;
+  s1: number;
+  c0: number;
+  c1: number;
+  y: number;
+  at: (s: number, c: number) => P;
+}
+
+/** A bridge along an axis: its decks' rect, along its longer side. */
+export function straightSpan(r: Rect, y: number): Span {
+  const alongX = r.maxX - r.minX >= r.maxZ - r.minZ;
+  return alongX ? { s0: r.minX, s1: r.maxX, c0: r.minZ, c1: r.maxZ, y, at: (x, z) => ({ x, z }) } : { s0: r.minZ, s1: r.maxZ, c0: r.minX, c1: r.maxX, y, at: (z, x) => ({ x, z }) };
+}
+
+/** On a plan, the stretches of each of the city's lines that decks carry over the water, across the junctions between its streets. */
+function streetSpans(layout: CityLayout): Array<Span & { name: string }> {
+  const out: Array<Span & { name: string }> = [];
+  // Each line's streets in a row, as one curve to a run without a gap.
+  const runs = new Map<RoadLine, Street[][]>();
+  for (const s of layout.streets) {
+    const of = runs.get(s.line) ?? runs.set(s.line, []).get(s.line)!;
+    const last = of.find((r) => r[r.length - 1]!.b === s.a);
+    if (last) last.push(s);
+    else of.push([s]);
+  }
+  const roads = layout.decks.filter((d) => d.bridge && d.y === 0).map((d) => ({ name: d.name, half: (d.rect.maxZ - d.rect.minZ) / 2, ...rectCentre(d.frame, d.rect), width: d.rect.maxX - d.rect.minX }));
+  for (const [line, of] of runs) for (const run of of) {
+    const curve = new Curve(Float64Array.from(run.flatMap((s, k) => [...s.pts.slice(k ? 2 : 0)])));
+    const over = roads.flatMap((d) => {
+      if (Math.abs(d.width - line.width) > 0.01) return [];
+      const n = curve.near(d.x, d.z);
+      return Math.abs(n.right) < 0.5 ? [{ name: d.name, from: n.s - d.half, to: n.s + d.half }] : [];
+    }).sort((a, b) => a.from - b.from);
+    const c = line.width / 2 + SIDEWALK_W;
+    for (const o of over) {
+      const last = out[out.length - 1];
+      if (last && last.at === spanAt.get(curve) && o.from < last.s1 + 1) last.s1 = Math.max(last.s1, o.to);
+      else {
+        const at = spanAt.get(curve) ?? ((s: number, r: number) => curve.at(s, r));
+        spanAt.set(curve, at);
+        out.push({ name: o.name, s0: Math.max(0, o.from), s1: o.to, c0: -c, c1: c, y: CURB_H, at });
+      }
+    }
+  }
+  return out;
+}
+const spanAt = new WeakMap<Curve, Span['at']>();
+
+/** Metres between the places a bent bridge's deck is laid by. */
+const DECK_STEP = 3;
+
+/** A bridge that follows its street: the slab under the carriageway, the footways over it and a balustrade along each. */
+function curvedDeck(g: GeoBuilder, { s0, s1, c0, c1, y, at }: Span): void {
+  const n = Math.max(1, Math.ceil((s1 - s0) / DECK_STEP));
+  const pt = (k: number, c: number, h: number): V => { const p = at(s0 + ((s1 - s0) * k) / n, c); return [p.x, h, p.z]; };
+  const quad = (a: V, b: V, c: V, d: V, toward: V, uv: number[]) => face(g, a, b, c, d, toward, [1, 1, 1], uv);
+  for (let k = 0; k < n; k++) {
+    const [u0, u1] = [((s1 - s0) * k) / n / 3, ((s1 - s0) * (k + 1)) / n / 3];
+    const strip = (p: number, q: number, h: number, up: number) => quad(pt(k, p, h), pt(k + 1, p, h), pt(k + 1, q, h), pt(k, q, h), [0, up, 0], [p / 3, u0, p / 3, u1, q / 3, u1, q / 3, u0]);
+    strip(c0, c0 + SIDEWALK_W, y, 1);
+    strip(c1 - SIDEWALK_W, c1, y, 1);
+    strip(c0 + SIDEWALK_W, c1 - SIDEWALK_W, -0.02, 1);
+    strip(c0, c1, -0.7, -1);
+    const [m, o] = [pt(k, (c0 + c1) / 2, 0), pt(k, c1, 0)];
+    const out: V = [o[0] - m[0], 0, o[2] - m[2]];
+    const side = (c: number, low: number, high: number, sign: number) => quad(pt(k, c, low), pt(k + 1, c, low), pt(k + 1, c, high), pt(k, c, high), [out[0] * sign, 0, out[2] * sign], [u0, low / 3, u1, low / 3, u1, high / 3, u0, high / 3]);
+    side(c1, -0.7, y, 1);
+    side(c0, -0.7, y, -1);
+    side(c1 - SIDEWALK_W, -0.02, y, -1);
+    side(c0 + SIDEWALK_W, -0.02, y, 1);
+  }
+  g.stand(IDENTITY);
+  const bays = Math.max(1, Math.ceil((s1 - s0) / BALUSTRADE.pierGap));
+  for (const c of [c0 + PARAPET_T / 2, c1 - PARAPET_T / 2]) for (let k = 0; k < bays; k++) {
+    const [a, b] = [at(s0 + ((s1 - s0) * k) / bays, c), at(s0 + ((s1 - s0) * (k + 1)) / bays, c)];
+    const long = Math.hypot(b.x - a.x, b.z - a.z);
+    bridgeParapet(g, { minX: 0, minZ: -PARAPET_T / 2, maxX: long, maxZ: PARAPET_T / 2 }, y);
+    g.stand(frameAt(0, 0, a.x, a.z, Math.atan2(a.z - b.z, b.x - a.x)));
+  }
+}
+
 /** The bridge that stands on a steel arch, and the bridges over a channel boats sail (the canal): a pier there would be a hazard with no collider. */
 export const STEEL_ARCH: readonly string[] = ['Southgate Bridge'];
 export const NAVIGABLE: readonly string[] = ['Cortez Canal'];
@@ -160,14 +254,15 @@ const OPENING_TINT: RGB = [0.3, 0.31, 0.33];
  * with a cutwater at each fascia (a prism of four sides pointed out over the water, PIERS.reach, rising from the seabed to a
  * sloped cap against the parapet's plinth), and between the piers on both fascias a shallow arch: a light ring 5 cm
  * proud of the face over a darker opening, rising from the slab's underside (0.7 m under `y`) at a pier to 0.55 m over the
- * middle of the span. `rect` is the bridge's decks as one rect and `y` the top of its highest; where the ground is not
+ * middle of the span. Where the ground is not
  * under the sea at a pier's place (`ground`), or `piers` is false (a channel boats sail: arches only), the pier is left out. About 300 triangles a pier.
  */
-export function bridgePiers(g: GeoBuilder, rect: Rect, y: number, ground: (x: number, z: number) => number, piers = true): void {
-  const alongX = rect.maxX - rect.minX >= rect.maxZ - rect.minZ;
-  const [s0, s1] = alongX ? [rect.minX, rect.maxX] : [rect.minZ, rect.maxZ];
-  const [c0, c1] = alongX ? [rect.minZ, rect.maxZ] : [rect.minX, rect.maxX];
-  const pt = (s: number, h: number, c: number): V => (alongX ? [s, h, c] : [c, h, s]);
+export function bridgePiers(g: GeoBuilder, { s0, s1, c0, c1, y, at }: Span, ground: (x: number, z: number) => number, piers = true): void {
+  const pt = (s: number, h: number, c: number): V => { const p = at(s, c); return [p.x, h, p.z]; };
+  /** Which way is along it at s, and which across. */
+  const along = (s: number): V => { const [p, q] = [at(s - 0.05, 0), at(s + 0.05, 0)]; return [(q.x - p.x) * 10, 0, (q.z - p.z) * 10]; };
+  const across = (s: number): V => { const [p, q] = [at(s, c0), at(s, c1)]; const l = Math.hypot(q.x - p.x, q.z - p.z); return [(q.x - p.x) / l, 0, (q.z - p.z) / l]; };
+  const mix = (a: V, f: number, b: V, h: number, up = 0): V => [a[0] * f + b[0] * h, up, a[2] * f + b[2] * h];
   /** A concrete quad: its uvs the world's, at the concrete's 3 m scale, in the plane it faces. */
   const quad = (a: V, b: V, c: V, d: V, toward: V, color: RGB) => {
     const flat = Math.abs(toward[1]) > Math.abs(toward[0]) && Math.abs(toward[1]) > Math.abs(toward[2]);
@@ -178,7 +273,8 @@ export function bridgePiers(g: GeoBuilder, rect: Rect, y: number, ground: (x: nu
   const stations: number[] = [s0];
   for (let i = 1; i < n; i++) {
     const s = s0 + ((s1 - s0) * i) / n;
-    if (piers && ground(...(alongX ? [s, (c0 + c1) / 2] : [(c0 + c1) / 2, s]) as [number, number]) < WATER_Y - 0.5) stations.push(s);
+    const m = at(s, (c0 + c1) / 2);
+    if (piers && ground(m.x, m.z) < WATER_Y - 0.5) stations.push(s);
   }
   stations.push(s1);
   const under = y - 0.7;
@@ -187,18 +283,18 @@ export function bridgePiers(g: GeoBuilder, rect: Rect, y: number, ground: (x: nu
     const s = stations[i]!;
     // The pier under the deck, from the seabed to the slab's underside.
     const [a, e] = [s - PIERS.half, s + PIERS.half];
-    for (const [p, r, toward] of [[a, a, -1], [e, e, 1]] as const) quad(pt(p, SEABED_Y, c0), pt(r, SEABED_Y, c1), pt(r, under, c1), pt(p, under, c0), alongX ? [toward, 0, 0] : [0, 0, toward], PIER_TINT);
-    for (const [c, toward] of [[c0, -1], [c1, 1]] as const) quad(pt(a, SEABED_Y, c), pt(e, SEABED_Y, c), pt(e, under, c), pt(a, under, c), alongX ? [0, 0, toward] : [toward, 0, 0], PIER_TINT);
+    for (const [p, r, toward] of [[a, a, -1], [e, e, 1]] as const) quad(pt(p, SEABED_Y, c0), pt(r, SEABED_Y, c1), pt(r, under, c1), pt(p, under, c0), mix(along(s), toward, across(s), 0), PIER_TINT);
+    for (const [c, toward] of [[c0, -1], [c1, 1]] as const) quad(pt(a, SEABED_Y, c), pt(e, SEABED_Y, c), pt(e, under, c), pt(a, under, c), mix(across(s), toward, across(s), 0), PIER_TINT);
     // The cutwaters.
     for (const [c, toward] of [[c0, -1], [c1, 1]] as const) {
       const tip = c + toward * PIERS.reach;
       const lift = top - 0.45;
       const [ta, te] = [s - PIERS.tip, s + PIERS.tip];
-      const out = (ds: number): V => (alongX ? [ds, 0, toward] : [toward, 0, ds]);
+      const out = (ds: number): V => mix(along(s), ds, across(s), toward);
       quad(pt(a, SEABED_Y, c), pt(ta, SEABED_Y, tip), pt(ta, lift, tip), pt(a, top, c), out(-1), PIER_TINT);
       quad(pt(te, SEABED_Y, tip), pt(e, SEABED_Y, c), pt(e, top, c), pt(te, lift, tip), out(1), PIER_TINT);
-      quad(pt(ta, SEABED_Y, tip), pt(te, SEABED_Y, tip), pt(te, lift, tip), pt(ta, lift, tip), alongX ? [0, 0, toward] : [toward, 0, 0], PIER_TINT);
-      quad(pt(a, top, c), pt(e, top, c), pt(te, lift, tip), pt(ta, lift, tip), alongX ? [0, 1, toward * 0.6] : [toward * 0.6, 1, 0], PIER_TINT);
+      quad(pt(ta, SEABED_Y, tip), pt(te, SEABED_Y, tip), pt(te, lift, tip), pt(ta, lift, tip), mix(across(s), toward, across(s), 0), PIER_TINT);
+      quad(pt(a, top, c), pt(e, top, c), pt(te, lift, tip), pt(ta, lift, tip), mix(across(s), toward * 0.6, across(s), 0, 1), PIER_TINT);
     }
   }
   // The arches, on both fascias between the piers (and the abutments at the ends).
@@ -211,10 +307,10 @@ export function bridgePiers(g: GeoBuilder, rect: Rect, y: number, ground: (x: nu
     const spring = under + 0.06;
     const arc = (t: number) => spring + rise * (1 - (2 * t - 1) ** 2);
     for (const [c, toward] of [[c0, -1], [c1, 1]] as const) {
-      const nrm: V = alongX ? [0, 0, toward] : [toward, 0, 0];
       for (let j = 0; j < arcs; j++) {
         const [ta, tb] = [j / arcs, (j + 1) / arcs];
         const [sa, sb] = [a + (e - a) * ta, a + (e - a) * tb];
+        const nrm = mix(across((sa + sb) / 2), toward, across(sa), 0);
         quad(pt(sa, under + 0.02, c + toward * 0.02), pt(sb, under + 0.02, c + toward * 0.02), pt(sb, arc(tb), c + toward * 0.02), pt(sa, arc(ta), c + toward * 0.02), nrm, OPENING_TINT);
         quad(pt(sa, arc(ta), c + toward * 0.05), pt(sb, arc(tb), c + toward * 0.05), pt(sb, arc(tb) + 0.26, c + toward * 0.05), pt(sa, arc(ta) + 0.26, c + toward * 0.05), nrm, RING_TINT);
         quad(pt(sa, arc(ta), c + toward * 0.05), pt(sb, arc(tb), c + toward * 0.05), pt(sb, arc(tb), c + toward * 0.02), pt(sa, arc(ta), c + toward * 0.02), [0, -1, 0], RING_TINT);
@@ -283,11 +379,10 @@ function waterline(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial 
   return mat;
 }
 
-/** The quay walls along every stretch of shore but Azura Point's (its cliffs), each facing out over the water. */
-function quayWalls(shore: Shore[], walls: GeoBuilder, bluff: Rise): void {
+/** The quay walls along every stretch of shore but the rocks', each facing out over the water. */
+function quayWalls(shore: Shore[], walls: GeoBuilder): void {
   const uv = { kind: 'world', scale: 3 } as const;
   for (const s of shore) {
-    if (onBluff(bluff, s)) continue;
     // GeoBuilder.wall faces (-dz, dx) of the direction it runs in.
     const forward = -(s.z1 - s.z0) * s.nx + (s.x1 - s.x0) * s.nz > 0;
     if (forward) walls.wall(s.x0, s.z0, s.x1, s.z1, SEABED_Y, CURB_H, uv);
@@ -418,24 +513,21 @@ const CLIFF_ROCK = 0x544c43;
  * Azura Point's sides: rock from the seabed up to the ground at its edge, which climbs with the bluff, flat shaded like
  * the boulders (their material, in a darker rock) and batched in cells like the city's other shadow casters.
  */
-function cliffs(view: CityView, shore: Shore[], bluff: Rise): void {
+function cliffs(view: CityView, shore: Shore[]): void {
   const g = new GeoBuilder(false);
   const rng = new Rng(0xc11ff5);
   for (const s of shore) {
-    if (!onBluff(bluff, s)) continue;
-    const vertical = s.x0 === s.x1;
-    const a = vertical ? Math.min(s.z0, s.z1) : Math.min(s.x0, s.x1);
-    const b = vertical ? Math.max(s.z0, s.z1) : Math.max(s.x0, s.x1);
-    const ts = [a];
-    for (let t = (Math.floor(a / CLIFF_STEP) + 1) * CLIFF_STEP; t < b - 1e-6; t += CLIFF_STEP) if (t > a + 1e-6) ts.push(t);
-    ts.push(b);
+    const long = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
+    const [dx, dz] = [(s.x1 - s.x0) / long, (s.z1 - s.z0) / long];
+    // Along an axis its columns stand on the lattice, wherever it begins; a slanting shore's are spread over it.
+    const from = Math.abs(dx) === 1 ? s.x0 * dx : Math.abs(dz) === 1 ? s.z0 * dz : 0;
+    const ts = [0];
+    for (let t = (Math.floor(from / CLIFF_STEP) + 1) * CLIFF_STEP - from; t < long - 1e-6; t += CLIFF_STEP) if (t > 1e-6) ts.push(t);
+    ts.push(long);
     // GeoBuilder.wall's winding: the face looks to (-dz, dx) of the way the columns run; turn them to face the water.
-    const dx = vertical ? 0 : 1;
-    const dz = vertical ? 1 : 0;
     if (-dz * s.nx + dx * s.nz < 0) ts.reverse();
     const cols = ts.map((t) => {
-      const x = vertical ? s.x0 : t;
-      const z = vertical ? t : s.z0;
+      const [x, z] = [s.x0 + dx * t, s.z0 + dz * t];
       return { x, z, top: cliffTop(view.world, s, x, z) };
     });
     const rows = Math.ceil((Math.max(...cols.map((c) => c.top)) - SEABED_Y) / CLIFF_ROW);

@@ -19,6 +19,8 @@ export interface Calls {
   when?: ReadonlyArray<readonly [() => boolean, Line]>;
   /** Said in turn, each once nothing has been said for QUIET s. */
   chat?: readonly Line[];
+  /** While so, there is no chat: somebody else has things to say to him. */
+  hush?: () => boolean;
 }
 
 /** Nothing said for this long (s) while he drives, and the contact finds something to say. */
@@ -37,7 +39,7 @@ export function onTheWay(m: MissionCtx, calls: Calls): number {
     const due = when.findIndex(([so]) => so());
     if (quiet < GAP || m.sim.playerDown) return;
     if (due >= 0) m.call(...when.splice(due, 1)[0]![1]);
-    else if (quiet >= QUIET && chat.length > 0 && m.sim.wanted.level === 0) m.call(...chat.shift()!);
+    else if (quiet >= QUIET && chat.length > 0 && m.sim.wanted.level === 0 && !calls.hush?.()) m.call(...chat.shift()!);
   });
 }
 

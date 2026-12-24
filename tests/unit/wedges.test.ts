@@ -9,6 +9,7 @@ import { streetPlan } from '../../src/world/streetPlan';
 import { wedgesOf } from '../../src/world/wedges';
 
 const L = generateCity(undefined, streetPlan());
+// (The generator's last step on a bent plan.)
 const w = wedgesOf(L);
 const beds = w.beds.flatMap((b) => b.line.flatMap((q) => [0, 0.5, 1].map((t) => ({ x: q.x + q.nx * q.deep * t, z: q.z + q.nz * q.deep * t }))));
 const hedges = w.hedges.flat();

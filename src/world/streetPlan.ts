@@ -10,12 +10,11 @@
 // the harbour's quays. Ocean Dr is an arc of 680 m round one point out in the bay (Copacabana, Naples).
 
 import { GRID_N } from './constants';
+import { shoreCurve, type Shore } from './outline';
 import type { Beach, CellRange, Coast, CoastEdge, PlanDrive, StreetPlan } from './streets';
 
 /** A corner of a line: where its two straights would meet, and the radius of the arc that joins them (none: a line's end). */
 type Corner = readonly [x: number, z: number, r?: number];
-/** A coast's corner: a curve runs through them all, and is sharp ('cut') at a quay's corners. */
-type Shore = readonly [x: number, z: number, edge: CoastEdge, cut?: 'cut'];
 
 /**
  * The plan with what the city's makers do not ask of every plan. Its streets are finished lines: straight from point to
@@ -138,7 +137,8 @@ const SEAS: CityPlan['sea'] = [
 
 /** The city's shore: from the causeway round the north, down the crescent, along the spit and back past the docks. */
 const SHORE_NORTH: readonly Shore[] = [
-  [-498, -292, 'rock'], [-490, -330, 'rock'], [-456, -374, 'rock'], [-420, -416, 'rock'], [-370, -432, 'quay'], [-322, -440, 'quay'], [-322, -486, 'quay'], [-292, -516, 'quay'], [-200, -528, 'quay'], [-60, -530, 'quay'],
+  // (Straight where the county's causeway lands, and its bridge below: both end at x -512.)
+  [-512.2, -290, 'rock', 'cut'], [-494, -330, 'rock'], [-456, -374, 'rock'], [-420, -416, 'rock'], [-370, -432, 'quay'], [-322, -440, 'quay'], [-322, -486, 'quay'], [-292, -516, 'quay'], [-200, -528, 'quay'], [-60, -530, 'quay'],
   // Gull Bay, then the cape.
   [-10, -526, 'rock'], [-8, -480, 'rock'], [-18, -418, 'rock'], [-4, -398, 'rock'], [12, -432, 'rock'], [30, -484, 'cliff'], [24, -545, 'cliff'], [40, -590, 'cliff'], [50, -640, 'cliff'], [72, -670, 'cliff'], [98, -676, 'cliff'], [126, -656, 'cliff'], [132, -606, 'cliff'], [160, -562, 'cliff'], [210, -532, 'rock'],
   // Northshore Bay, then round the north-east corner.
@@ -148,9 +148,9 @@ const SHORE_SOUTH: readonly Shore[] = [
   // The spit, Coral Bay, the south shore.
   [640, 566, 'rock'], [706, 640, 'rock'], [728, 682, 'rock'], [706, 690, 'rock'], [642, 640, 'rock'], [584, 588, 'rock'], [510, 546, 'rock'], [414, 550, 'rock'], [400, 520, 'quay'], [380, 482, 'quay'], [344, 466, 'quay'], [312, 480, 'quay'], [322, 524, 'quay'], [312, 554, 'quay'], [215, 572, 'quay'], [130, 566, 'quay'], [70, 556, 'quay'], [0, 562, 'quay'], [-90, 564, 'quay'], [-200, 552, 'quay'],
   // Port Basin: a wharf along Dock St and two finger piers.
-  [-250, 542, 'quay', 'cut'], [-268, 424, 'quay', 'cut'], [-330, 424, 'quay', 'cut'], [-332, 510, 'quay', 'cut'], [-362, 510, 'quay', 'cut'], [-364, 424, 'quay', 'cut'], [-410, 424, 'quay', 'cut'], [-412, 535, 'quay', 'cut'], [-442, 535, 'quay', 'cut'], [-444, 424, 'quay', 'cut'], [-505, 424, 'quay', 'cut'], [-505, 300, 'quay', 'cut'],
+  [-250, 542, 'quay', 'cut'], [-268, 424, 'quay', 'cut'], [-330, 424, 'quay', 'cut'], [-332, 510, 'quay', 'cut'], [-362, 510, 'quay', 'cut'], [-364, 424, 'quay', 'cut'], [-410, 424, 'quay', 'cut'], [-412, 535, 'quay', 'cut'], [-442, 535, 'quay', 'cut'], [-444, 424, 'quay', 'cut'], [-505, 424, 'quay', 'cut'], [-512.2, 290, 'quay', 'cut'], [-512.2, 246, 'quay', 'cut'],
   // Pelican Harbor.
-  [-498, 180, 'quay'], [-456, 134, 'quay'], [-424, 108, 'quay'], [-414, 50, 'quay'], [-436, 26, 'quay'], [-490, 26, 'quay'], [-508, 0, 'quay'], [-509, -70, 'quay'], [-505, -190, 'quay'],
+  [-498, 180, 'quay'], [-456, 134, 'quay'], [-424, 108, 'quay'], [-414, 50, 'quay'], [-436, 26, 'quay'], [-490, 26, 'quay'], [-508, 0, 'quay'], [-509, -70, 'quay'], [-505, -190, 'quay'], [-512.2, -246, 'quay', 'cut'],
 ];
 /** The beach's two ends, by height. */
 const SAND_Z = [-285, 505] as const;
@@ -233,46 +233,6 @@ function crossing(a: readonly P2[], b: readonly P2[]): { x: number; z: number; s
     }
   }
   return null;
-}
-
-/** A smooth closed or open curve through a shore's corners, each point with its edge's kind. */
-function shoreCurve(c: readonly Shore[]): { pts: number[]; edge: CoastEdge[] } {
-  const pts: number[] = [];
-  const edge: CoastEdge[] = [];
-  const g = (k: number) => c[Math.max(0, Math.min(c.length - 1, k))]!;
-  for (let k = 0; k < c.length - 1; k++) {
-    const p = g(k);
-    const q = g(k + 1);
-    const dx = q[0] - p[0];
-    const dz = q[1] - p[1];
-    const len = Math.hypot(dx, dz);
-    if (p[3] && q[3]) {
-      pts.push(p[0], p[1]);
-      edge.push(p[2]);
-      continue;
-    }
-    // Tangents as long as this stretch, in the direction from the neighbour before to the one after.
-    const tangent = (a: Shore, b: Shore, sharp: boolean): P2 => {
-      if (sharp) return [dx, dz];
-      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      return [((b[0] - a[0]) / l) * len, ((b[1] - a[1]) / l) * len];
-    };
-    const [ax, az] = tangent(g(k - 1), q, !!p[3]);
-    const [bx, bz] = tangent(p, g(k + 2), !!q[3]);
-    const m = Math.max(1, Math.round(len / 8));
-    for (let s = 0; s < m; s++) {
-      const t = s / m;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const h0 = 2 * t3 - 3 * t2 + 1;
-      const h1 = t3 - 2 * t2 + t;
-      const h2 = 3 * t2 - 2 * t3;
-      const h3 = t3 - t2;
-      pts.push(h0 * p[0] + h1 * ax + h2 * q[0] + h3 * bx, h0 * p[1] + h1 * az + h2 * q[1] + h3 * bz);
-      edge.push(p[2]);
-    }
-  }
-  return { pts, edge };
 }
 
 const flat = (p: readonly P2[]) => Float64Array.from(p.flatMap((q) => [q[0], q[1]]));
