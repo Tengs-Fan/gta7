@@ -112,6 +112,16 @@ export function dist3(a: V3, b: V3): number {
 }
 
 /** Distance from point P to segment AB in the XZ plane. */
+/** Whether Math.hypot(dx, dz) < r, to the last bit, but by the squares wherever they settle it: hypot is slow. */
+export function within(dx: number, dz: number, r: number): boolean {
+  const d2 = dx * dx + dz * dz;
+  const r2 = r * r;
+  if (d2 > r2 * SURE) return false;
+  return r > 0 && (d2 * SURE < r2 || Math.hypot(dx, dz) < r);
+}
+/** Squares this much apart are apart by more than any rounding. */
+export const SURE = 1 + 1e-9;
+
 export function pointSegDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const abx = bx - ax;
   const abz = bz - az;

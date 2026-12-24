@@ -14,6 +14,7 @@ import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, GARAGE_PRICE, GARAGE_SLO
 import { HELI_SIGHT } from '../sim/wanted';
 import { CALLER_COLOR, callers } from '../sim/witnesses';
 import { rectContains } from '../world/layout';
+import { laneAlong } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { paintMap, paintTurf, turfBlocks } from './cityMap';
 
@@ -783,8 +784,9 @@ const ROUTE_TURN_BACK = 40;
  * Road-following GPS route (list of world points) from the player to a target. A car on a road is led on to the
  * junction ahead and on from there without turning straight back (as DriverAI plans), unless turning back to the
  * junction behind is clearly shorter (the target is behind him); on foot, or off the road, it starts at the nearest one.
+ * Its points are the junctions; with `bends` also those of the streets between them that bend.
  */
-export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId = 0): Array<{ x: number; z: number }> {
+export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId = 0, bends = false): Array<{ x: number; z: number }> {
   const me = playerOf(sim, localPlayerId);
   const pp = me.pos();
   const roads = sim.roads;
@@ -809,7 +811,19 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
   }
   if (!route) return [];
   const pts = [{ x: pp.x, z: pp.z }];
-  for (const id of route) pts.push({ x: roads.nodes[id]!.x, z: roads.nodes[id]!.z });
+  if (bends && on && on.dist <= ROUTE_ON_ROAD && on.lane.pts) {
+    // The rest of the street he is on, or what he has driven of it, back.
+    const { cum, pts: p } = on.lane;
+    const s = laneAlong(on.lane, pp.x, pp.z);
+    const street = Array.from(cum!, (c, k) => ({ c, x: p[k * 2]!, z: p[k * 2 + 1]! }));
+    const rest = route[0] === on.lane.to ? street.filter((q) => q.c > s) : street.filter((q) => q.c < s).reverse();
+    for (const { x, z } of rest) pts.push({ x, z });
+  }
+  route.forEach((id, i) => {
+    const p = bends && i > 0 ? roads.lanes.find((l) => l.from === route[i - 1] && l.to === id)?.pts : null;
+    if (p) for (let k = 0; k < p.length; k += 2) pts.push({ x: p[k]!, z: p[k + 1]! });
+    pts.push({ x: roads.nodes[id]!.x, z: roads.nodes[id]!.z });
+  });
   pts.push({ x: tx, z: tz });
   return pts;
 }

@@ -220,6 +220,10 @@ const SHOP_STEP = 5;
  */
 const SHOP_OUT = 0.75;
 const SHOP_LINE = 6.5;
+/** Squares (m) the pavements are looked up by, and how near (m) one is found by them: farther than SHOP_LINE. */
+const NET = 16;
+const NET_REACH = 8;
+const netKey = (i: number, k: number) => k * 4096 + i;
 
 /**
  * Someone with his back to a wall stands this far (m) out from it (the renderer leans him back onto it), this far from
@@ -345,6 +349,8 @@ export class StreetLife {
   private readonly groups = new Map<number, Group>();
   private readonly doorsByEdge = new Map<number, StreetDoor[]>();
   private nextGroup = 1;
+  /** The city's pavements by the squares of NET m they pass within NET_REACH m of, in their own order. */
+  private readonly net = new Map<number, Array<readonly [number, number]>>();
   /** Looks and pockets of the seated people put on the benches (not the simulation's stream: see the top). */
   private readonly rng: Rng;
   /** Where the next look for a bench to seat someone on starts, so no bench is always first. */
@@ -353,6 +359,7 @@ export class StreetLife {
 
   constructor(private readonly sim: Sim) {
     this.rng = new Rng(hashInts(sim.seed, SALT_LIFE));
+    this.layNet();
     this.findBenches();
     this.findWindows();
     this.findPosts();
@@ -371,6 +378,26 @@ export class StreetLife {
 
   // ---------------------------------------------------------------------------
   // The places
+
+  private layNet(): void {
+    const { walkEdges, nodes } = this.sim.world.walk;
+    for (const e of walkEdges) {
+      const [a, b] = [nodes[e[0]]!, nodes[e[1]]!];
+      const [i1, k1] = [Math.floor((Math.max(a.x, b.x) + NET_REACH) / NET), Math.floor((Math.max(a.z, b.z) + NET_REACH) / NET)];
+      for (let k = Math.floor((Math.min(a.z, b.z) - NET_REACH) / NET); k <= k1; k++) {
+        for (let i = Math.floor((Math.min(a.x, b.x) - NET_REACH) / NET); i <= i1; i++) {
+          const list = this.net.get(netKey(i, k));
+          if (list) list.push(e);
+          else this.net.set(netKey(i, k), [e]);
+        }
+      }
+    }
+  }
+
+  /** Every pavement within NET_REACH m of a place, and some that are farther. */
+  private edgesBy(x: number, z: number): ReadonlyArray<readonly [number, number]> {
+    return this.net.get(netKey(Math.floor(x / NET), Math.floor(z / NET))) ?? [];
+  }
 
   private findBenches(): void {
     const world = this.sim.world;
@@ -433,7 +460,7 @@ export class StreetLife {
     for (const [a, b] of walk.walkEdges) {
       const na = walk.nodes[a]!;
       const nb = walk.nodes[b]!;
-      if (pointSegDist(x, z, na.x, na.z, nb.x, nb.z) > WAY_FAR) continue;
+      if (Math.min(na.x, nb.x) - x > WAY_FAR || x - Math.max(na.x, nb.x) > WAY_FAR || pointSegDist(x, z, na.x, na.z, nb.x, nb.z) > WAY_FAR) continue;
       const ex = nb.x - na.x;
       const ez = nb.z - na.z;
       const el = Math.hypot(ex, ez) || 1;
@@ -489,12 +516,12 @@ export class StreetLife {
   }
 
   /** The walking edge nearest to (x, z), how far off it is and its nearest point. */
-  private nearestEdge(x: number, z: number): { best: number; edge: readonly [number, number] | null; lx: number; lz: number } {
+  private nearestEdge(x: number, z: number, among = this.edgesBy(x, z)): { best: number; edge: readonly [number, number] | null; lx: number; lz: number } {
     const walk = this.sim.world.walk;
     let best = Infinity;
     let edge: readonly [number, number] | null = null;
     let [lx, lz] = [0, 0];
-    for (const e of walk.walkEdges) {
+    for (const e of among) {
       const na = walk.nodes[e[0]]!;
       const nb = walk.nodes[e[1]]!;
       const ex = nb.x - na.x;
@@ -507,7 +534,8 @@ export class StreetLife {
       lx = na.x + ex * t;
       lz = na.z + ez * t;
     }
-    return { best, edge, lx, lz };
+    // (One farther off may be nearer than those of the square.)
+    return best > NET_REACH && among !== walk.walkEdges ? this.nearestEdge(x, z, walk.walkEdges) : { best, edge, lx, lz };
   }
 
   /** The street doors with a pavement before them. */
@@ -630,7 +658,8 @@ export class StreetLife {
   private open(x0: number, z0: number, x1: number, z1: number): boolean {
     const world = this.sim.world;
     const d = Math.hypot(x1 - x0, z1 - z0);
-    for (let s = 0.5; s < d; s += 0.5) {
+    // From the far end, where a spot has its bench or its wall and most ways that are blocked are.
+    for (let s = (Math.ceil(d * 2) - 1) / 2; s > 0; s -= 0.5) {
       const x = x0 + ((x1 - x0) * s) / d;
       const z = z0 + ((z1 - z0) * s) / d;
       if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z) || world.waterDepth(x, z) > -0.2) return false;
