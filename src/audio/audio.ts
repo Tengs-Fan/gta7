@@ -19,7 +19,7 @@ import { LAKE_CENTRE } from '../world/country';
 import { lakeGap } from '../world/country/lakeland';
 import type { Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
-import { Ambience, shoreInfo, whisperDue, type AmbienceFrame, type ShoreInfo } from './ambience';
+import { Ambience, bentShoreInfo, shoreInfo, whisperDue, type AmbienceFrame, type ShoreInfo } from './ambience';
 import { Barks, nearestCharacter } from './barks';
 import { Dialogue } from './dialogue';
 import { dopplerFactor } from './doppler';
@@ -1347,7 +1347,7 @@ export class AudioEngine {
     // A broken camera pose keeps the bed as it was rather than reading NaN places.
     if (!finite(L.x, L.y, L.z, L.yaw)) return;
     const world = sim.world;
-    const shore = shoreInfo(world.bounds, L.x, L.z, this.shore, this.waterRects(world), world.layout.country);
+    const shore = world.layout.shape ? bentShoreInfo(world.layout, L.x, L.z, this.shore) : shoreInfo(world.bounds, L.x, L.z, this.shore, this.waterRects(world), world.layout.country);
     const rx = -Math.cos(L.yaw);
     const rz = Math.sin(L.yaw);
     // Moving traffic within 120 m (in 3D: rooftops and the title flyover hear the street from afar), speed-weighted, and where it is.

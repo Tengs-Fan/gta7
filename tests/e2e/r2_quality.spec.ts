@@ -107,7 +107,8 @@ test.describe('graphics quality', () => {
       expect(r.antialias).toBe(tier !== 'low');
       expect(r.shadows).toBe(tier !== 'low');
       expect(r.point).toBe(tier === 'low' ? 0 : 2);
-      expect(r.spot).toBe(tier === 'low' ? 0 : 1);
+      // Medium: the player's headlights and the police helicopter's searchlight (dark, and skipped, until one flies at night).
+      expect(r.spot).toBe(tier === 'low' ? 0 : 2);
       expect(r.pixelRatio).toBeCloseTo(tier === 'low' ? 0.75 : 0.85, 5);
       expect(r.canvasW).toBe(Math.floor(1280 * r.pixelRatio));
       await newGame(page);

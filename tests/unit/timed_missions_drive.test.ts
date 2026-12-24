@@ -117,7 +117,13 @@ describe('a mission against the clock leaves room on the fuller streets', () => 
       const end = sim.roads.nearestLane(spots.packageDrop.x, spots.packageDrop.z);
       const abreast = { x: laneX(end.lane, end.s), z: laneZ(end.lane, end.s), heading: laneHeading(end.lane, end.s) };
       const drive = driver(sim, car, () => abreast, 9);
-      const near = () => Math.hypot(car.pos.x - abreast.x, car.pos.z - abreast.z) < 10;
+      // (From either side of his street: he gets out and crosses it.)
+      const near = () => {
+        const d = Math.hypot(car.pos.x - abreast.x, car.pos.z - abreast.z);
+        if (d < 10 || d > 17) return d < 10;
+        const { lane } = sim.roads.nearestLane(car.pos.x, car.pos.z, car.heading);
+        return lane.from === end.lane.to && lane.to === end.lane.from;
+      };
       // What the clock had left when it was last seen running: slowed down within sight of the buyer, it has stopped.
       let left = -1;
       for (let t = 0; t < allowed + 30 && !near() && sim.missions.active; t += DT) {

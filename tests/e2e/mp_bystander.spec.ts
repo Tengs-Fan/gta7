@@ -4,15 +4,18 @@
 // god mode for A alone, so that the chase stays live for the whole minute instead of ending in a death or a bust.
 // B has no god mode, no weapon and no cheats.
 //
-// Scene: the south sidewalk of the block x -264..-180 (z 77.8) is A's route. A runs it back and forth on foot (W + Shift
-// held, the camera steered along the route); B stands on the far sidewalk of the road below it (z 92.2, 14.4 m off the
-// route), at the middle of the route. Evidence (trace.json and screenshots) goes to the test's output directory.
+// Scene: A's route is the straightest 72 m of pavement along a two-lane street of the city the server stands on
+// (tests/support/straightPavement.ts finds it, whichever way it runs). A runs it back and forth on foot (W + Shift held,
+// the camera steered along the route); B stands on the pavement across the road (14.4 m off the route), opposite the
+// middle of the route. Evidence (trace.json and screenshots) goes to the test's output directory.
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { StaticWorld } from '../../src/world/staticWorld';
+import { straightPavement } from '../support/straightPavement';
 import { boot, type Api } from './helpers';
 
 const MP_PORT = Number(process.env.GTA7_MP_PORT ?? 4210);
@@ -24,9 +27,11 @@ const APPROACH_LIMIT_S = 40;
 /** Police this close (m) to A count as round him. */
 const NEAR_A = 70;
 
-/** The route: A's sidewalk (z) between x0 and x1, and where B stands (across the road, in the middle). */
-const ROUTE = { z: 77.8, x0: -258, x1: -186 };
-const B_SPOT = { x: -222, z: 92.2 };
+/** The route: A's pavement from one end to the other, and where B stands (across the road, in the middle). */
+const ROUTE = straightPavement(new StaticWorld(), 72);
+const B_SPOT = ROUTE.across;
+/** `d` m along the route from its start. */
+const along = (d: number): [number, number] => [ROUTE.from.x + ROUTE.dx * d, ROUTE.from.z + ROUTE.dz * d];
 
 let server: ChildProcess | null = null;
 let serverLog = '';
@@ -151,8 +156,8 @@ async function aimAtCivilian(p: Player, reach: number): Promise<{ id: number; d:
   }, reach);
 }
 
-/** Two idle civilians a few metres east of A on his sidewalk (scene setup: the people he is about to shoot). */
-const placeVictims = (A: Player) => debug(A, { civilians: [[ROUTE.x0 + 6, ROUTE.z], [ROUTE.x0 + 8.5, ROUTE.z]] });
+/** Two idle civilians a few metres along the route from A (scene setup: the people he is about to shoot). */
+const placeVictims = (A: Player) => debug(A, { civilians: [along(6), along(8.5)] });
 
 /** A real crime: A shoots civilians (left mouse held, the crosshair on them) until the server has him at 2 stars. */
 async function commitCrime(A: Player): Promise<void> {
@@ -191,20 +196,24 @@ async function startRouteSteering(A: Player): Promise<void> {
     const w = window as Api;
     const g = w.__gta7;
     const cam = g.game.renderer.cameraCtl;
-    const state = { toEast: true, legs: 0, timer: 0 };
+    const state = { onward: true, legs: 0, timer: 0 };
     w.__route = state;
     state.timer = window.setInterval(() => {
       const me = g.net.local()?.character;
       if (!me) return;
-      const tx = state.toEast ? route.x1 : route.x0;
-      if (Math.abs(me.x - tx) < 3 && Math.abs(me.z - route.z) < 6) {
-        state.toEast = !state.toEast;
+      // Metres along the route, and off it to the side.
+      const { from, dx, dz, length } = route;
+      const s = (me.x - from.x) * dx + (me.z - from.z) * dz;
+      const off = (me.x - from.x) * -dz + (me.z - from.z) * dx;
+      if (Math.abs(s - (state.onward ? length : 0)) < 3 && Math.abs(off) < 6) {
+        state.onward = !state.onward;
         state.legs++;
       }
-      const gx = state.toEast ? route.x1 : route.x0;
+      const goal = state.onward ? length : 0;
       // Back onto the sidewalk line first when he is far off it, then along it.
-      const aimZ = Math.abs(me.z - route.z) > 4 ? route.z : route.z + (route.z - me.z) * 0.3;
-      cam.yaw = Math.atan2(gx - me.x, aimZ - me.z);
+      const aim = Math.abs(off) > 4 ? 0 : off * -0.3;
+      const [ds, dOff] = [goal - s, aim - off];
+      cam.yaw = Math.atan2(ds * dx - dOff * dz, ds * dz + dOff * dx);
       cam.pitch = 0.05;
     }, 50);
   }, ROUTE);
@@ -242,9 +251,11 @@ test.describe('multiplayer bystander (VAL-MPX-002)', () => {
     };
     await A.page.waitForFunction(() => (window as Api).__gta7.net.players().length === 2, null, { timeout: 8000 });
 
-    // Setup: A to the west end of his route, B stays where he spawned (far away) until the crime is done.
-    await debug(A, { teleport: [ROUTE.x0, ROUTE.z] });
+    // Setup: A to the start of his route, B stays where he spawned (far away) until the crime is done.
+    await debug(A, { teleport: along(0) });
     await sleep(1500);
+    const aSpot = (await status()).players.Ann!;
+    expect(Math.hypot(aSpot.x - ROUTE.from.x, aSpot.z - ROUTE.from.z), 'A stands at the start of his route').toBeLessThan(3);
     await commitCrime(A);
     const bStart = (await status()).players.Bea!;
     expect(bStart.wanted, 'B committed nothing').toBe(0);
