@@ -22,9 +22,12 @@ import { GeoBuilder } from '../geo';
 import { Lanterns } from './lanterns';
 import { buildParks } from './parks';
 import { buildRoads } from './roads';
+import { buildRails, buildWires } from './streetcar';
 import { buildCoast } from './coast';
+import { buildQuays } from './quays';
 import { buildStructures } from './structures';
 import { HillSign } from './hillSign';
+import { SightViews } from './sightView';
 import { buildAttractionViews } from './attractions';
 import type { BuildingSign, CityMaterials, Entrance, NightUniforms, PlanterSpot } from './shared';
 import { GroundSurfaces, registerGroundDebug, type AnisoTier } from './surfaces';
@@ -75,7 +78,10 @@ export class CityView {
     buildBuildings(this);
     buildGround(this);
     buildRoads(this);
+    buildRails(this);
+    buildWires(this);
     buildCoast(this);
+    buildQuays(this);
     buildStructures(this);
     buildSigns(this);
     this.hillSign = new HillSign(this);
@@ -87,6 +93,10 @@ export class CityView {
       if (o instanceof THREE.Mesh && !(o instanceof CulledStaticMesh)) this.visibility.add(o);
     });
     registerGroundDebug(this);
+    // (Not among what goes out of sight with the distance.)
+    const sights = new SightViews(world.layout.sights, this.buildingU, this.nightU, software);
+    this.group.add(sights.group);
+    this.detailed(sights);
   }
 
   /** Anisotropic filtering of the ground textures for a tier (the software tier gets none). */

@@ -119,6 +119,7 @@ export function sidingPaint(b: Building): readonly [number, number, number] | nu
 /** Which of its style's walls a building has. */
 export function streetWallOf(b: Building, style: FacadeStyle = b.style): number {
   const walls = STREET_WALLS[style];
+  if ((b.gabled ?? b.shed) && style === 'brick') return (b.gabled ?? b.shed)!.wall;
   // The bank is limestone.
   if (b.special === 'bank') return 0;
   let r = hashInts(b.id, 0x3a11) / 4294967296;

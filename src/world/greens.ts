@@ -1,16 +1,21 @@
 // The greens round the bays on a plan that bends: between the pavement of the streets round a bay and the walk along its
 // water, a lawn with trees in loose groups, shrubs along the walk, and paths down to the water with two benches at the end
-// of each. Worked out from the streets' kerbs and the coast, so that the drawing, the props and the colliders agree. The old
+// of each. So are the banks of a canal that runs through a green valley (StreetPlan.valley). Worked out from the streets' kerbs and the coast, so that the drawing, the props and the colliders agree. The old
 // grid has none.
 
+import { within } from '../core/math';
 import { Rng } from '../core/rng';
+import { worldX, worldZ } from './frame';
 import { addProp, type CityLayout } from './layout';
-import { lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
+import { Taken } from './taken';
+import { LineIndex, lineLength, nearestOnLine, nearness, OutlineIndex, pointAt, pointsOn } from './outline';
 
 export interface GreenPath {
   /** Its middle line from the pavement to the walk: x, z pairs. */
   pts: Float64Array;
   width: number;
+  /** Trodden earth instead of slabs. */
+  track?: boolean;
 }
 
 /** The walk (m) between a bay's green and its water. */
@@ -35,9 +40,15 @@ const GAPS = [7, 20] as const;
 const FEEL = 0.5;
 const REACH = 45;
 
+/** The track along a wild headland (StreetPlan.wild) and how far (m) it winds off its middle; its pieces (m); its thickets' step (m). */
+const TRACK_W = 3.2;
+const TRACK_WIND = 3.5;
+const TRACK_PIECE = 30;
+const WILD_STEP = 3.4;
+
 const paths = new WeakMap<CityLayout, GreenPath[]>();
 
-/** The paths layGreens laid on this layout. */
+/** The paths layGreens laid on this layout, a track in pieces. */
 export function greenPaths(L: CityLayout): readonly GreenPath[] {
   return paths.get(L) ?? [];
 }
@@ -48,28 +59,33 @@ export function layGreens(L: CityLayout): void {
   paths.set(L, out);
   const shores = L.coast.map((c) => c.pts);
   const toWater = (x: number, z: number) => Math.min(...shores.map((p) => nearestOnLine(p, x, z, true).d));
+  // The same near the water, quickly, for the many places it is asked of.
+  const byWater = new LineIndex(shores.map((p) => Float64Array.from([...p, p[0]!, p[1]!])), 8);
   // What is there already, with the room it is left.
-  const taken: Array<[number, number, number]> = [
+  const taken = new Taken([
     ...L.props.map((p): [number, number, number] => [p.x, p.z, p.kind === 'tree' || p.kind === 'palm' ? TREES : 2.2]),
     ...L.openSpots.map((p): [number, number, number] => [p.x, p.z, 2.5]),
     ...L.pois.map((p): [number, number, number] => [p.x, p.z, 4]),
-  ];
-  const free = (x: number, z: number, less = 0) => !taken.some(([px, pz, r]) => Math.hypot(px - x, pz - z) < r - less);
+    ...L.arches.flatMap((q) => [q.x0, q.x1].flatMap((x) => q.ribs.map((z): [number, number, number] => [worldX(q.frame, x, z), worldZ(q.frame, x, z), 3]))),
+  ]);
+  const free = (x: number, z: number, less = 0) => !taken.at(x, z, -less);
   L.kerbs.forEach((kerb, k) => {
-    if (kerb.kind !== 'quay') return;
+    if (kerb.kind === 'ring') return;
     const long = lineLength(kerb.back);
+    const along = pointsOn(kerb.back);
+    const kerbBy = nearness(kerb.back);
     const rng = new Rng(0x6b2e + k * 7919);
     /** The spot s m along the pavement's edge and d m out over the lawn. */
     const at = (s: number, d: number) => {
-      const p = pointAt(kerb.back, s);
+      const p = along(s);
       return { x: p.x - p.dz * d, z: p.z + p.dx * d, nx: -p.dz, nz: p.dx };
     };
     /** How deep the lawn is at s: to the walk along the water, or to where another street's pavement comes nearer. */
     const deepAt = (s: number): number => {
       for (let d = FEEL; d < REACH; d += FEEL) {
         const p = at(s, d);
-        if (!shape.isLand(p.x, p.z) || toWater(p.x, p.z) < GREEN_WALK) return d - FEEL;
-        if (nearestOnLine(kerb.back, p.x, p.z).d < d - 0.3 || shape.isRoad(p.x, p.z)) return 0;
+        if (!shape.isLand(p.x, p.z) || byWater.dist(p.x, p.z) < GREEN_WALK) return d - FEEL;
+        if (kerbBy(p.x, p.z, d - 0.3) || shape.isRoad(p.x, p.z)) return 0;
       }
       return 0;
     };
@@ -108,7 +124,7 @@ export function layGreens(L: CityLayout): void {
         [x, z] = [x + nx * on, z + nz * on];
         if (!shape.isLand(x, z) || shape.isRoad(x, z) || !free(x, z)) continue;
         addProp(L, 'bench', x, z, Math.atan2(nx, nz), 1);
-        taken.push([x, z, 2.4]);
+        taken.add(x, z, 2.4);
         if (side < 0) continue;
         const [bx, bz] = [x + nz * 1.7, z - nx * 1.7];
         if (free(bx, bz, 0.9)) addProp(L, 'bin', bx, bz, 0, 1);
@@ -118,7 +134,7 @@ export function layGreens(L: CityLayout): void {
     const offPaths = (x: number, z: number) => Math.min(Infinity, ...mine.map((q) => nearestOnLine(q.pts, x, z).d));
     const put = (kind: 'tree' | 'bush', x: number, z: number, room: number, scale: number) => {
       addProp(L, kind, x, z, rng.range(0, 6.28), scale);
-      taken.push([x, z, room]);
+      taken.add(x, z, room);
     };
 
     for (let s = rng.range(5, 14); s < long - 4; s += rng.range(GROUPS[0], GROUPS[1])) {
@@ -131,7 +147,7 @@ export function layGreens(L: CityLayout): void {
         const [ts, td] = [s + Math.cos(a) * r, mid + Math.sin(a) * r];
         if (ts < 2 || ts > long - 2 || td < 2.6 || td > depth(ts) - 1.8) continue;
         const p = at(ts, td);
-        if (!free(p.x, p.z) || offPaths(p.x, p.z) < 2.6 || nearestOnLine(kerb.back, p.x, p.z).d < 2.4) continue;
+        if (!free(p.x, p.z) || offPaths(p.x, p.z) < 2.6 || kerbBy(p.x, p.z, 2.4)) continue;
         put('tree', p.x, p.z, TREES, rng.range(0.75, 1.2));
         q++;
       }
@@ -148,33 +164,67 @@ export function layGreens(L: CityLayout): void {
   });
   // The wide lawns past the reach of any one street's edge.
   const rng = new Rng(0x51d3);
-  const blocks = new OutlineIndex(L.blocks.map((b) => b.outline));
-  const lines = L.kerbs.map((k) => ({ quay: k.kind === 'quay' && !inPort(shape, k.back), pts: k.back }));
+  const blocks = new OutlineIndex(L.blocks.map((b) => b.outline), true);
+  const lines = L.kerbs.map((k) => ({ quay: k.kind !== 'ring' && !inPort(shape, k.back), pts: k.back }));
+  const [byQuay, byOther] = [true, false].map((quay) => new LineIndex(lines.filter((l) => l.quay === quay).map((l) => l.pts), REACH)) as [LineIndex, LineIndex];
   const lawn = (x: number, z: number): boolean => {
-    if (!shape.isLand(x, z) || shape.isRoad(x, z) || blocks.contains(x, z)) return false;
-    let near = { d: REACH, quay: false };
-    for (const l of lines) {
-      const { d } = nearestOnLine(l.pts, x, z);
-      if (d < near.d) near = { d, quay: l.quay };
-    }
-    return near.quay && near.d > 2.4 && toWater(x, z) > GREEN_WALK + 1.8 && !out.some((p) => nearestOnLine(p.pts, x, z).d < 2.6);
+    const d = byQuay.dist(x, z);
+    if (d >= REACH || d <= 2.4 || byOther.dist(x, z) < d || byWater.dist(x, z) <= GREEN_WALK + 1.8) return false;
+    return shape.isLand(x, z) && !shape.isRoad(x, z) && !blocks.contains(x, z) && !out.some((p) => nearestOnLine(p.pts, x, z).d < 2.6);
   };
-  const trees = () => L.props.filter((p) => p.kind === 'tree');
+  const trees = L.props.filter((p) => p.kind === 'tree');
   const ends = lines.filter((l) => l.quay).flatMap((l) => Array.from({ length: l.pts.length / 2 }, (_, i) => [l.pts[2 * i]!, l.pts[2 * i + 1]!] as const));
   const [x0, x1] = [Math.min(...ends.map((p) => p[0])), Math.max(...ends.map((p) => p[0]))];
   const [z0, z1] = [Math.min(...ends.map((p) => p[1])), Math.max(...ends.map((p) => p[1]))];
   for (let gz = z0; gz < z1; gz += WIDE) for (let gx = x0; gx < x1; gx += WIDE) {
     const [cx, cz] = [gx + rng.range(0.2, 0.8) * WIDE, gz + rng.range(0.2, 0.8) * WIDE];
-    if (!lawn(cx, cz) || trees().some((p) => Math.hypot(p.x - cx, p.z - cz) < ALONE)) continue;
+    if (!lawn(cx, cz) || trees.some((p) => within(p.x - cx, p.z - cz, ALONE))) continue;
     const count = rng.int(2, 5);
     for (let q = 0, tries = 0; q < count && tries < 24; tries++) {
       const [a, r] = [rng.range(0, 6.28), 7.5 * Math.sqrt(rng.next())];
       const [x, z] = [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
       if (!lawn(x, z) || !free(x, z)) continue;
-      addProp(L, 'tree', x, z, rng.range(0, 6.28), rng.range(0.75, 1.2));
-      taken.push([x, z, TREES]);
+      trees.push(addProp(L, 'tree', x, z, rng.range(0, 6.28), rng.range(0.75, 1.2)));
+      taken.add(x, z, TREES);
       q++;
     }
+  }
+  if (L.plan.wild) plantWild(L, L.plan.wild, out, toWater);
+}
+
+/** The track along a wild headland, pushed on to `out`, and what has grown up beside it: thickets, groves here and there, bare grass between. */
+function plantWild(L: CityLayout, line: Float64Array, out: GreenPath[], toWater: (x: number, z: number) => number): void {
+  const long = lineLength(line);
+  // Round the line's corners by the mean of the places about each, and off it as it goes.
+  const way: number[] = [];
+  for (let s = 0; s <= long; s += 2) {
+    const [by, n] = [Math.min(14, s, long - s), 6];
+    let [x, z] = [0, 0];
+    for (let q = -n; q <= n; q++) {
+      const p = pointAt(line, s + (by * q) / n);
+      x += p.x / (2 * n + 1);
+      z += p.z / (2 * n + 1);
+    }
+    const p = pointAt(line, s);
+    const wind = TRACK_WIND * Math.sin(s * 0.052) * Math.min(1, s / 20);
+    way.push(x - p.dz * wind, z + p.dx * wind);
+  }
+  const track = Float64Array.from(way);
+  const step = TRACK_PIECE / 2;
+  for (let k = 0; 2 * k + 2 < track.length; k += step) out.push({ pts: track.slice(2 * k, 2 * (k + step + 1)), width: TRACK_W, track: true });
+  const rng = new Rng(0x3f19);
+  const trees: Array<[number, number]> = [];
+  for (let s = 34; s < long; s += WILD_STEP) for (let d = -40; d <= 40; d += WILD_STEP) {
+    const p = pointAt(line, s + rng.range(-1.5, 1.5));
+    const [x, z] = [p.x - p.dz * (d + rng.range(-1.5, 1.5)), p.z + p.dx * (d + rng.range(-1.5, 1.5))];
+    const thick = Math.sin(x * 0.071 + 1.3 * Math.sin(z * 0.043)) + Math.sin(z * 0.087 + 0.6);
+    const grow = rng.next();
+    if (thick < 0.1 || !L.shape!.isLand(x, z) || toWater(x, z) < 5) continue;
+    const off = nearestOnLine(track, x, z).d - TRACK_W / 2;
+    if (thick > 0.6 && grow < 0.3 && off > 1.6 && !trees.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < TREES)) {
+      trees.push([x, z]);
+      addProp(L, 'tree', x, z, rng.range(0, 6.28), rng.range(0.6, 1.05));
+    } else if (grow > 0.55 && off > 1.2) addProp(L, 'bush', x, z, rng.range(0, 6.28), rng.range(0.8, 1.5));
   }
 }
 

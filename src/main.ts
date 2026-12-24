@@ -12,8 +12,9 @@ import { loadingMarkup, setLoadingProgress } from './loadingScreen';
 import { assets, type AssetKind } from './render/assets';
 import { browserBackend } from './render/assets/browser';
 import { fetchFirstPeople, loadPeople } from './render/assets/people';
-import { setStreetPlan } from './world/layout';
-import { GRID_PLAN } from './world/streets';
+import { fetchSights } from './render/city/sightView';
+import { setStreetPlan, standingPlan } from './world/layout';
+import { planByName } from './world/plans';
 
 function webgl2Available(): boolean {
   try {
@@ -37,12 +38,12 @@ async function boot(): Promise<void> {
   // ?assets=0 skips the asset preload: every view then builds its procedural model.
   const useAssets = new URLSearchParams(location.search).get('assets') !== '0';
   // The browser tests that name the old straight grid's coordinates stand their page on it (tests/e2e/helpers.ts).
-  if ((window as unknown as { __gta7Test?: { plan?: string } }).__gta7Test?.plan === 'grid') setStreetPlan(GRID_PLAN);
-  // ?plan=grid stands the dev build's city on the old straight grid, ?plan=bent on the tests' bent plan.
+  const asked = (window as unknown as { __gta7Test?: { plan?: string } }).__gta7Test?.plan;
+  if (asked) setStreetPlan(planByName(asked));
+  // ?plan=grid stands the dev build's city on the old straight grid, ?plan=lake on the Lakefront, ?plan=bent on the tests' bent plan.
   if (import.meta.env.DEV) {
     const plan = new URLSearchParams(location.search).get('plan');
-    if (plan === 'grid') setStreetPlan(GRID_PLAN);
-    if (plan === 'bent') setStreetPlan((await import('../tests/support/bentPlan')).BENT_PLAN);
+    if (plan) setStreetPlan(plan === 'bent' ? (await import('../tests/support/bentPlan')).BENT_PLAN : planByName(plan));
   }
   try {
     await runBoot({
@@ -65,7 +66,7 @@ async function boot(): Promise<void> {
       },
       // Never rejects: assets that fail or stall fall back to the procedural models.
       assets: async (onProgress) => {
-        if (useAssets) await Promise.all([assets.preload(onProgress, { backend: browserBackend }), fetchFirstPeople()]);
+        if (useAssets) await Promise.all([assets.preload(onProgress, { backend: browserBackend }), fetchFirstPeople(), fetchSights(standingPlan().sights ?? [])]);
       },
       onProgress: (f) => setLoadingProgress(ui, f),
       paint: () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))),

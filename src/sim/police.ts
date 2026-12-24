@@ -2121,7 +2121,7 @@ export class PoliceSystem {
       const visible = sim.isVisible(v.pos.x, v.pos.y, v.pos.z);
       const lagging = this.lagging(v, d, visible, level, searching) && (!multi || far > RECYCLE_DIST);
       const hopeless = level > 0 && !visible && this.hopeless(v) && (!multi || far > HOPELESS_DIST);
-      if ((far > 290 && !visible) || lagging || hopeless || (v.destroyed && v.wreckTime > 40 && !visible) || (level === 0 && this.calm > 25 && far > 110 && !visible && v.ai?.policy !== 'traffic')) {
+      if ((far > 290 && !visible) || lagging || hopeless || (v.destroyed && v.wreckTime > 40 && !visible) || (level === 0 && this.calm > 25 && far > 110 && !visible && v.ai?.policy !== 'traffic' && v.ai?.policy !== 'route')) {
         // Remove the crew of an abandoned unit as well.
         this.retire(v);
       }

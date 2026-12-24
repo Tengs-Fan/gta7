@@ -21,7 +21,10 @@ test.describe('the sea', () => {
       g.setWeather('clear', { instant: true });
       g.godMode(true);
       g.setTime(12);
-      g.teleport(-509, -100);
+      // 3 m in from the west shore.
+      let shore = -540;
+      while (g.sim.world.waterDepth(shore, -100) > 0) shore++;
+      g.teleport(shore + 3, -100);
       g.give('rocket', 4);
       // Looking out over the rocks: from the camera 3.2 m behind him, a view pitched further down meets the promenade
       // a few metres ahead, short of the sea.

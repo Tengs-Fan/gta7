@@ -189,3 +189,48 @@ export function roofNamesTexture(): THREE.Texture {
   });
   return toTexture(c, true, false);
 }
+
+/** The old advertisements on the brick (city/ghostSigns.ts), a line of small, one of large and one of small letters each. */
+export const GHOST_SIGNS = [
+  ['CLEAN AS THE BAY', 'PALMETTO', 'LAUNDRY SOAP · 5 CENTS'],
+  ['DRINK', 'AZURA TEA', 'WARMS THE LAKE WIND'],
+] as const;
+
+/** They stand over one another, white where paint is left, clear between the bricks and where the weather took it. */
+export function ghostSignTexture(): THREE.Texture {
+  const [w, h] = [1536, 1024];
+  const [c, ctx] = canvas(w, h * GHOST_SIGNS.length);
+  const fit = (text: string, y: number, most: number, wide: number) => {
+    let size = most;
+    do ctx.font = `700 ${(size -= 4)}px "Times New Roman", "Liberation Serif", Tinos, serif`;
+    while (ctx.measureText(text).width > wide && size > 40);
+    ctx.fillText(text, w / 2, y);
+  };
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  GHOST_SIGNS.forEach(([over, name, under], i) => {
+    ctx.save();
+    ctx.translate(0, i * h);
+    ctx.fillStyle = 'rgba(255,255,255,0.13)';
+    ctx.fillRect(20, 20, w - 40, h - 40);
+    ctx.strokeStyle = ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(48, 48, w - 96, h - 96);
+    fit(over, 220, 170, w - 360);
+    fit(name, 520, 380, w - 220);
+    fit(under, 815, 150, w - 280);
+    // Weather: runs down the wall and patches, more of them towards the foot.
+    ctx.globalCompositeOperation = 'destination-out';
+    let r = 0x2f6b + i * 7919;
+    const next = () => (r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff;
+    for (let k = 0; k < 2600; k++) {
+      ctx.fillStyle = `rgba(0,0,0,${(0.05 + 0.2 * next()).toFixed(2)})`;
+      ctx.fillRect(next() * w, h * Math.sqrt(next()) - 60, 3 + 26 * next() ** 3, 14 + 150 * next() ** 2);
+    }
+    // The joints between the bricks: 13 courses and 4.5 bricks to the metre.
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    for (let y = 0; y < h; y += h / 57) ctx.fillRect(0, y, w, 4);
+    ctx.restore();
+  });
+  return toTexture(c, true, false);
+}

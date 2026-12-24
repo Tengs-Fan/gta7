@@ -3,6 +3,8 @@
 // between them is the street plan's business (streetPlan.ts).
 
 import type { CityLayout, Rect, RoadLine } from './layout';
+import type { Quarter } from './gables';
+import type { SightPlan } from './sights';
 
 export interface Street {
   /** Its place in layout.streets. */
@@ -28,8 +30,11 @@ export interface Kerb {
   pts: Float64Array;
   /** The pavement's far edge, opposite each point: SIDEWALK_W off, or the coast where it is nearer (the water's edge). */
   back: Float64Array;
-  /** The ring road's outer kerb, or a kerb along the quay round a sea cell. */
-  kind: 'ring' | 'quay';
+  /**
+   * The ring road's outer kerb, a kerb along the quay round a sea cell or across the canal's green banks, or no kerb: the
+   * edge of the blocks along those banks, whose pavement (`pts` to `back`) is the block's.
+   */
+  kind: 'ring' | 'quay' | 'bank';
   /** Whether it runs round to its first point; one broken at a bridge or at a county road's mouth is open. */
   closed: boolean;
 }
@@ -88,6 +93,42 @@ export interface StreetPlan {
   beach?: Beach;
   /** The blocks' private drives, each from its street into the block its circle lies in. */
   drives?: readonly PlanDrive[];
+  /** Hillcrest Green's hill: its half axes, how far out its top is level, and its height (m). */
+  hill?: { rx: number; rz: number; plateau: number; height: number };
+  /** How far (m) from the canal's middle the blocks begin: green banks between them and the water. At the water when left out. */
+  valley?: number;
+  /** Steel arches over the bridges by which the horizontal street `j` crosses the canal: half their span (m) and how high they rise over the deck. */
+  arches?: ReadonlyArray<{ j: number; half: number; rise: number }>;
+  /** Green islands off the coast, reached by water: clockwise, a point every 3 m, `sandy` how much of their shore is sand (0 to 1, the county's is 0.66). */
+  islands?: ReadonlyArray<{ name: string; pts: Float64Array; sandy: number }>;
+  /** The middle of a headland left to itself: a track of trodden earth along it, thickets and groves on either side. */
+  wild?: Float64Array;
+  /** How much further (m) than the grid's the world reaches south: whole cells of the StaticGrid (12 m). */
+  southSea?: number;
+  /** The landmarks (sights.ts): each on the block over its cell, before the street on the side it fronts. */
+  sights?: readonly SightPlan[];
+  /** The blocks with rows of narrow gabled houses (gables.ts). */
+  quarters?: readonly Quarter[];
+  /** Whether the yards behind the rows each have their use (courts.ts). */
+  courts?: boolean;
+  /** The cell of the block with the old distillery (distillery.ts). */
+  distillery?: { bi: number; bj: number };
+  /** Wooden jetties along the axes, a boat moored on the west side of each. */
+  jetties?: ReadonlyArray<{ rect: Rect; boat: 'dinghy' | 'speedboat' }>;
+  /** The streetcar's loop by its corners, junctions (i, j) joined along the grid's lines, anticlockwise on the map; every street of it an avenue. */
+  streetcar?: ReadonlyArray<readonly [number, number]>;
+  /** Quays of the harbour with a use of their own (world/quays.ts), each a rectangle over its lawn. */
+  quays?: readonly Quay[];
+  /** The bearing (rad, from east through south) at which the mountains across the bay begin: open sea before it. In the south-east when left out. */
+  mountainsFrom?: number;
+}
+
+/** `market`: stalls either side of a lane, `sand`: a small beach, `boats`: a yard by the jetties. */
+export interface Quay {
+  use: 'market' | 'sand' | 'boats';
+  rect: Rect;
+  /** The market's lane: its middle, and from where to where its stalls stand. */
+  lane?: { x: number; z0: number; z1: number };
 }
 
 /** The straight grid: the city as it was. */

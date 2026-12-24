@@ -52,6 +52,7 @@ import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFen
 import { roadsideAtlas, roadsideGeometry } from './country/roadside';
 import { PINE_H, CONIFER_ID, coniferGeometry, patchPine, PINE_BARK_ID, pineDepthMaterial, pineGeometry } from './country/pineModels';
 import { stopSignGeometry } from './country/stopSign';
+import { shelterGeometry, shelterGlassGeometry, wirePoleGeometry } from './streetcarModels';
 import { pumpGeometry } from './country/town';
 import { chainFrameGeometry, chainFrameMaterial, chainWireGeometry, chainWireMaterial, noticeGeometry, noticeMaterial } from './city/chainLink';
 
@@ -963,6 +964,10 @@ export class PropsView {
     // Las Lomas County's two stop signs, the drive-in's speaker posts and its apple trees (buildTrees) are few, each in
     // one place: one batch each, not one per cell, as the farms' props are.
     this.makeInstanced(stopSignGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.2 }), get('stopSign'), PropsView.standard, { chunked: true });
+    // The streetcar's poles and shelters, on the plan that has a line: one batch each, they stand along one loop.
+    this.makeInstanced(wirePoleGeometry(), new THREE.MeshStandardMaterial({ color: 0x3d4a45, vertexColors: true, roughness: 0.6, metalness: 0.3 }), get('wirePole'), PropsView.standard, { chunked: true });
+    this.makeInstanced(shelterGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.2 }), get('tramShelter'), PropsView.standard, { chunked: true });
+    this.makeInstanced(shelterGlassGeometry(), new THREE.MeshStandardMaterial({ color: 0x8fa3a0, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false }), get('tramShelter'), PropsView.standard, { chunked: true, shadow: false });
     for (const i of get('fountain')) this.buildFountain(world.layout.props[i]!);
     for (const i of get('lighthouse')) this.buildLighthouse(world.layout.props[i]!);
     for (const i of get('ferris')) this.buildFerris(world.layout.props[i]!);

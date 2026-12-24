@@ -11,6 +11,7 @@ import { countyPatches, type PatchKind } from '../world/country/patches';
 import { worldX, worldZ, type Frame } from '../world/frame';
 import { beachOffsetAt, GANG_TURFS, rectsMinus, type Block, type GangId, type CityLayout, type District, type GroundKind, type Rect } from '../world/layout';
 import { traceField } from '../world/outline';
+import { SIGHTS } from '../world/sights';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseAt, riseBounds, type Rise } from '../world/terrain';
 
@@ -320,6 +321,10 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.save();
     shoreline();
     ctx.clip();
+    ctx.beginPath();
+    for (const bank of layout.shape?.banks ?? []) trace(ctx, bank, true);
+    ctx.fillStyle = BLOCK.park[0];
+    ctx.fill();
     for (const [w, color] of [[canal.width + 2 * hair(1, 2), PAPER.shoreLine], [canal.width, PAPER.sea], [canal.width * 0.6, PAPER.shoal]] as const) {
       ctx.globalAlpha = color === PAPER.shoal ? 0.25 : 1;
       ctx.beginPath();
@@ -357,10 +362,12 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
   for (const s of hillshade(world)) ctx.drawImage(s.canvas, s.x, s.z, s.w, s.h);
 
   // Buildings, the tall ones darker, each with a fine edge once there is room for one.
+  // (The dome over the bowl is drawn with the landmarks.)
+  const domed = layout.sights.some((q) => q.id === 'dome');
   for (const d of Object.keys(BLOCK) as District[]) {
     for (const tall of [false, true]) {
       ctx.beginPath();
-      for (const bd of layout.buildings) if (bd.district === d && bd.height > TALL === tall) traceRect(ctx, bd.frame, bd.rect);
+      for (const bd of layout.buildings) if (bd.district === d && bd.height > TALL === tall && !(domed && bd.special === 'stadium')) traceRect(ctx, bd.frame, bd.rect);
       ctx.fillStyle = BLOCK[d][tall ? 2 : 1];
       ctx.fill();
       if (k < 1.2) continue;
@@ -369,6 +376,20 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
       ctx.stroke();
     }
   }
+
+  // The landmarks, as dark as the towers.
+  ctx.beginPath();
+  for (const s of layout.sights) {
+    for (const { frame, rect, round, y0, y1 } of s.solids) {
+      if (y0 > s.y + 10 || y1 < s.y + 6) continue;
+      if (round) {
+        ctx.moveTo(frame.x + rect.maxX, frame.z);
+        ctx.arc(frame.x, frame.z, rect.maxX, 0, 2 * Math.PI);
+      } else traceRect(ctx, frame, rect);
+    }
+  }
+  ctx.fillStyle = BLOCK.downtown[2];
+  ctx.fill();
 
   // Streets: an edge under all of them, then the side streets, then the avenues and the county's highway over them.
   const outer = world.roads.outerRoads.map(({ road, nodes }) => ({ width: road.width, avenue: road.kind === 'highway', pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]) }));
@@ -543,6 +564,8 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     ...districtNames(world),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...layout.headlands.filter((h) => h.rects.length && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),
+    ...(layout.plan.islands ?? []).map((i): PlaceName => ({ text: i.name, ...centroid(i.pts), size: 12, kind: 'place', from: 0.5 })),
+    ...layout.sights.map((s): PlaceName => ({ text: SIGHTS[s.id].name, x: s.frame.x, z: s.frame.z, size: 12, kind: 'place', from: 0.9 })),
     ...country.plots.map((p): PlaceName => ({ text: p.name, ...rect(p.rect), size: 13, kind: 'place', from: 0.9 })),
     ...country.lakeland.labels.map((l): PlaceName => ({ text: l.name, x: l.x, z: l.z, size: 12, kind: 'place', from: 0.9 })),
   ];

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { boot, newGame, type Api } from './helpers';
+import { boot, newGame, pierSpot, type Api } from './helpers';
 
 // Wave 1 track C: motorbikes drawn by their own view on every tier, with their riders, through repeated tier
 // switches (VAL-BIKE-008). Under GTA7_SWIFTSHADER=1 the same run checks the software renderer. Screenshots go to
@@ -98,20 +98,20 @@ test.describe('wave 1 vehicles', () => {
   test('boats at the Marina render on every tier, ride the drawn waves on High and bob gently elsewhere', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
-    const ids = await page.evaluate(async () => {
+    const ids = await page.evaluate(async (pier) => {
       const g = (window as Api).__gta7;
       g.godMode(true);
       g.setClockRate(0);
       g.setTime(15);
       g.setWeather('clear', { instant: true });
-      g.teleport(644, 466);
+      g.teleport(...pier);
       await new Promise((res) => setTimeout(res, 1500));
       const boats = g.sim.vehicles.filter((v: { spec: { class: string } }) => v.spec.class === 'boat');
       const speed = boats.find((v: { kind: string }) => v.kind === 'speedboat');
       // Aboard the speedboat, which lies on the pier's west side; the camera looks back along the pier at both.
       g.sim.seat(g.sim.player, speed, 0);
       return { boats: boats.map((v: { id: number }) => v.id) };
-    });
+    }, pierSpot());
     expect(ids.boats.length).toBe(2);
     const results: Array<Record<string, unknown>> = [];
     for (const [i, tier] of TIERS.entries()) {

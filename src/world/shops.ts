@@ -3,6 +3,7 @@
 // left as seen from the street, d in from the wall), which the pictures of the rooms are built from too
 // (scripts/assets/places), so what is drawn is what stands there. Nothing here draws random numbers: the list is fixed.
 
+import { within } from '../core/math';
 import { CITY_SEED, CURB_H } from './constants';
 import type { StaticCollider, StaticGrid } from './colliders';
 import { inPlanRect, rectCentre, localX, localZ, worldX, worldZ, type Frame } from './frame';
@@ -164,6 +165,9 @@ export class Place<K extends RoomKind = PlaceKind> {
   private readonly puz: number;
   /** The room between its walls. */
   readonly rect: Rect;
+  /** Its middle, and the square of the distance (m) past which nothing is within 1 m of it. */
+  private readonly mid: Spot;
+  private readonly reach2: number;
   readonly floor: number;
   readonly ceiling: number;
   /** World metres along the front for one of the plan's. */
@@ -218,6 +222,8 @@ export class Place<K extends RoomKind = PlaceKind> {
     this.floor = CURB_H + ('rise' in plan ? plan.rise : 0);
     this.ceiling = this.floor + plan.h;
     this.rect = this.box(0, plan.w, FRONT_WALL, plan.d);
+    this.mid = rectCentre(this.frame, this.rect);
+    this.reach2 = (Math.hypot(this.rect.maxX - this.rect.minX, this.rect.maxZ - this.rect.minZ) / 2 + 1.5) ** 2;
     this.solids = plan.solids.map((s) => ({ ...this.box(s.x0, s.x1, s.d0, s.d1), id: s.id, y0: s.y ? this.floor + s.y : CURB_H - 0.15, y1: this.floor + s.h }));
     this.door = this.at(plan.door.x, 0);
     this.outside = this.at(plan.door.x, -STOOP);
@@ -307,7 +313,7 @@ export class Place<K extends RoomKind = PlaceKind> {
 
   /** Whether (x, z) is in the room or its doorway, `by` metres past its walls and the front's line. */
   contains(x: number, z: number, by = 0): boolean {
-    if (!inPlanRect(this.frame, this.rect, x, z, 1)) return false;
+    if ((x - this.mid.x) ** 2 + (z - this.mid.z) ** 2 > this.reach2 || !inPlanRect(this.frame, this.rect, x, z, 1)) return false;
     const p = this.local(x, z);
     return p.x > -by && p.x < this.plan.w + by && p.d > -by && p.d < this.plan.d + by;
   }
@@ -395,10 +401,16 @@ const GUNS_RUN = 6.5;
  */
 const DOORSTEP = 8;
 function walledUp(layout: CityLayout, own: Building, p: Place<RoomKind>): boolean {
+  const near = layout.buildings.filter((b) => {
+    if (b === own) return false;
+    const t = b.tiers[0]!;
+    const c = rectCentre(b.frame, t);
+    return within(c.x - p.outside.x, c.z - p.outside.z, Math.hypot(t.maxX - t.minX, t.maxZ - t.minZ) / 2 + DOORSTEP + 3);
+  });
   for (let d = 2; d <= DOORSTEP; d++) {
     for (const dx of [-1.2, 0, 1.2]) {
       const q = p.at(p.plan.door.x + dx, -d);
-      if (layout.buildings.some((b) => b !== own && inPlanRect(b.frame, b.tiers[0]!, q.x, q.z, 0.35))) return true;
+      if (near.some((b) => inPlanRect(b.frame, b.tiers[0]!, q.x, q.z, 0.35))) return true;
     }
   }
   return false;
@@ -459,6 +471,27 @@ function homeSpec(layout: CityLayout): PlaceSpec<'flat'> {
   return { id: 'home', kind: 'flat', name: 'Safehouse', building: b.id, side, quad: 0, run: [from, from + wide], poi: poi.id };
 }
 
+interface Fronts {
+  specs: ReadonlyArray<PlaceSpec>;
+  bank: PlaceSpec<'bank'> | null;
+  flat: PlaceSpec<'flat'> | null;
+}
+
+const fronts = new WeakMap<CityLayout, Fronts>();
+
+/** The fronts the rooms lie behind, chosen once for a layout: its first world moves the shops' markers to their doors, and the flat's is chosen by the marker. */
+function frontsOf(layout: CityLayout): Fronts {
+  let f = fronts.get(layout);
+  if (f) return f;
+  // The fronts are named by their building in the game's own city; another seed's has other buildings, and no rooms.
+  const taken = new Set<string>();
+  const own = layout.seed === CITY_SEED;
+  const named = <K extends RoomKind>(s: PlaceSpec<K>) => (layout.shape ? findFront(layout, s, taken) : s);
+  f = { specs: own ? PLACE_SPECS.map(named) : [], bank: own ? named(BANK_SPEC) : null, flat: own ? homeSpec(layout) : null };
+  fronts.set(layout, f);
+  return f;
+}
+
 /** Every shop with a room, and the ways in and out. */
 export class Places {
   readonly list: readonly Place[];
@@ -471,15 +504,9 @@ export class Places {
   private readonly byFront = new Map<string, Place>();
 
   constructor(layout: CityLayout) {
-    // The fronts are named by their building in the game's own city; another seed's has other buildings, and no rooms.
-    const taken = new Set<string>();
-    const own = layout.seed === CITY_SEED;
-    const named = <K extends RoomKind>(s: PlaceSpec<K>) => (layout.shape ? findFront(layout, s, taken) : s);
-    const specs = own ? PLACE_SPECS.map(named) : [];
-    const bank = own ? named(BANK_SPEC) : null;
+    const { specs, bank, flat } = frontsOf(layout);
     this.list = specs.map((s, i) => new Place(s, i, layout.buildings.find((b) => b.id === s.building)!));
     this.bank = bank ? new Place(bank, this.list.length, layout.buildings.find((b) => b.id === bank.building)!) : null;
-    const flat = own ? homeSpec(layout) : null;
     this.home = flat ? new Place(flat, this.list.length + 1, layout.buildings.find((b) => b.id === flat.building)!) : null;
     this.rooms = [...this.list, ...(this.bank ? [this.bank] : []), ...(this.home ? [this.home] : [])];
     for (const p of this.list) this.byFront.set(`${p.spec.building}:${p.spec.side}:${p.spec.quad}`, p);

@@ -285,6 +285,38 @@ Each kind of shop is one room, modelled and lit in Blender (`scripts/assets/plac
 - The bank's room is lit on a map of 1536 x 3072, and its gate, its vault's door and its money are draws of their own that `PlaceViews.move` sets; the money is one draw whose range shrinks with the loads left.
 - The software renderer keeps the painted fronts.
 
+### Landmarks
+
+The Lakefront's six landmarks are models (`src/assets/landmarks/*.glb`, 1.8 MB together, no textures of their own), built by `scripts/assets/landmarks`.
+Each has a near mesh of 9,000 to 27,000 triangles and a far one of 500 to 1,500, one draw each (`src/render/city/sightView.ts`); the near one shows within 2.4 times the shop fronts' reach.
+The far ones are never culled, and past 1,900 m their depth is squeezed in before the far plane, so that the tower is seen from the county and the sea.
+Every vertex carries a surface, a tint, the share of the sky it sees and the light the building throws on it; the uv are metres on the surface, and on glass they count windows.
+Two programs draw them: one of concrete, and one that also reads the city's scans of brick, rubble and slates.
+The baked sky counts for no less than 42 % on any corner, because the corners of a great wall lie hidden under its eaves and in the ground.
+After dark the windows light up by rooms, several windows wide on one floor; within 75 m one looks into a room behind the glass, with a back wall, a floor and lamps on its ceiling, found from the ray through the pane (`inside`).
+The lamps' light falls off up and down the walls by `LAMPS`, and the dome's roof goes dark towards its top; the tower's lines of light go round five colours in five minutes, and red lamps beat on its mast.
+`tests/unit/sight_shader.test.ts` compiles both programs.
+
+### The Lakefront's old quarters
+
+A plan names the blocks with rows of narrow gabled houses (`quarters`), the block with the distillery (`distillery`), and whether the yards have uses (`courts`).
+The Bend and the grid name none, and their cities are the same as without them.
+
+**Narrow houses** (`world/gables.ts`, drawn by `render/city/gables.ts`): plots about 6 m wide, three floors, one of three gable forms, a bay window, a porch with steps, brick in three tones, at most one in six painted.
+No two neighbours have the same form, brick and paint.
+On the market street a shop is built into the ground floor of some.
+A front garden is open or has a hedge, an iron railing or a low brick wall, and always a gap for the path; hedges, railings and walls stop bodies.
+A wall no neighbour stands against (`openEnds`) gets windows, string courses and a chimney breast; two carry a painted advertisement (`ghostSigns.ts`), never on dark brick, where it cannot be read.
+A quarter's `lot` turns the three plots about a spot into a car park: without the one on the side street behind the market, Westside has no bay, and the car Lou wants back stands in Midtown.
+
+**The distillery** (`world/distillery.ts`, drawn by `render/city/distillery.ts`): brick sheds along a cobbled lane 7 m wide with bollards at both ends, a chimney of 30 m, barrels and benches.
+The lane is lit on every tier by the street light volume: a lamp beside every other door and the strings of bulbs over it.
+The setts are a draw of their own; everything else goes into batches the buildings already have.
+
+**The yards** (`world/courts.ts`, drawn by `render/city/courts.ts`): ball courts in chain link, rows of garages across from the residents' bays, drying lines and garden plots on lawns, bins with a loading place, chosen by a hash of the yard's place.
+A module goes only where the ground is free for all of it; the yards' trees and beds take what is left.
+They are drawn into the buildings' trim and ironwork and the parks' beds.
+
 ### Buildings at night
 
 Which windows are lit is decided in the facade shader per window (its cell on the building) and per building (its night seed), against the time of day's occupancy (`occupancy` in `buildings.ts`), by the rule `windowLight` mirrors in JavaScript for the tests.
@@ -684,6 +716,12 @@ a lawn 18 m across or more has trodden grass along its edges, and a park's has w
 
 Every sidewalk tree whose grate fits behind the kerbstones, outside a verge and clear of every tactile pad (both lie a centimetre over the paving; `gratedTrees` in `city/roads.ts`, 303 of them) stands in a cast-iron grate 1.2 m square in the ironwork mesh: soil round the trunk, a plate with two rings of slots and a paler worn frame, 17 quads (about 10,300 triangles city-wide, drawn with the rest of the ironwork in every view; with the 720 tactile pads, 135 verges and the mouths' kerbstone strips the street detail adds about 12,000 triangles and no draw call).
 Storm drains lie against both kerbs of every segment 1.5 m past each crosswalk band, clear of the zebra and the stop line (`drainsOf` in `city/roads.ts`). Manholes (about one per 41 m of road, in lane centres, clear of crosswalks and paint) are added to the ironwork mesh, whose finish is rough and mostly dielectric (roughness 0.85, metalness 0.15), so covers and grates read as dark cast iron in overhead sun instead of a pale sheen; the mesh is wet-patched like the road under it, so the rain darkens it and the headlights light it. Tyre marks (braking marks before the stop lines and turn arcs inside the junction boxes, at about 70 % of signalised junctions) are one transparent, wet-patched `road-decals` mesh for the whole map. Both are placed by hashes of road and node ids (`manholesOf`, `tyreMarksOf` in `city/roads.ts`), never by `sim.rng`. Every ground texture gets anisotropic filtering of min(cap, `getMaxAnisotropy()`), with a cap of 16 on High, 8 on Medium, 4 on Low and 1 on the software tier (`CityView.setAnisotropy`, called from `setQuality`). A change re-uploads the textures once and rebuilds no mesh; crossing High recompiles the ground's programs once (High's street wear above). `__gta7.ext.ground` reports the textures and their anisotropy, a GPU memory estimate (about 18 MB), the manholes and tyre marks, the sim's and the drawn water depth at a point (`seaDepth(x, z)`), and the beach's waterline.
+
+The streetcar's street (Lakefront only: the plan's `streetcar` names the junctions it goes round) is laid along the path the vehicle drives: `streetcarLine` (`world/streetcar.ts`) takes the inner lanes and the turns between them, both ways round, and rounds them off to a radius of 11.9 m or more.
+`city/streetcar.ts` draws it: a strip of concrete per track with its joints, wheel stains, cracks and broken edge in the shader, the rails as narrow strips over it and over the paint, both wet-patched; there are no manholes under it.
+`world/streetcarStreet.ts` hangs the contact wires at 5.6 m from spans between lamp posts, signal masts and house fronts, with a pole of its own only where none is near, and sets a shelter at every stop with room for one; the poles are as solid, and break as easily, as the street lamps, and the shelters stand as firm as the bus shelters.
+The wires are ribbons turned to the eye, at least about a pixel wide but fainter by as much as they were widened, and fade out between 70 and 190 m.
+
 The parks and Civic Plaza have a ground of their own on the hardware tiers (`city/parkGround.ts`, mesh `ground-park`): the lawn's material with a map over it (`city/parkMap.ts`, four texels a metre, the four and the cemetery side by side in one, as large as their boxes ask for: about 920 by 1070 on the grid).
 The map holds how far inside its own edge each place is, for paving, gravel and planted or bark-covered ground, and how worn the grass is; it comes from the layout alone, so the grass blades keep off the same paths.
 In the parks the cross and a ring round the fountain are laid in scanned setts with a course of stones at their edge, gravel paths bend round the trees to the corners, and the grass is worn beside them, under the trees and on the way to the playground; the plaza is sawn granite with dark bands, in rings round its fountain.

@@ -14,7 +14,7 @@ import { shoreCurve, type Shore } from './outline';
 import type { Beach, CellRange, Coast, CoastEdge, PlanDrive, StreetPlan } from './streets';
 
 /** A corner of a line: where its two straights would meet, and the radius of the arc that joins them (none: a line's end). */
-type Corner = readonly [x: number, z: number, r?: number];
+export type Corner = readonly [x: number, z: number, r?: number];
 
 /**
  * The plan with what the city's makers do not ask of every plan. Its streets are finished lines: straight from point to
@@ -30,6 +30,23 @@ export interface CityPlan extends StreetPlan {
   /** Cortez Canal's middle line, from sea to sea. */
   canal: Float64Array;
   drives: PlanDrive[];
+}
+
+/** A city as it is drawn: what drawPlan makes a plan of. */
+export interface Drawing {
+  name: string;
+  /** The eleven streets from north to south, and the eleven from west to east. */
+  v: readonly (readonly Corner[])[];
+  h: readonly (readonly Corner[])[];
+  drowned: Readonly<Record<string, readonly [number, number]>>;
+  superblocks: readonly CellRange[];
+  seas: CityPlan['sea'];
+  /** The shore from the causeway round the north to the beach, and from the beach's south end back to it. */
+  north: readonly Shore[];
+  south: readonly Shore[];
+  drives: readonly (readonly Corner[])[];
+  /** What a plan may have besides: see StreetPlan. */
+  extras?: Pick<StreetPlan, 'hill' | 'valley' | 'arches' | 'islands' | 'southSea' | 'jetties' | 'mountainsFrom' | 'wild' | 'sights' | 'quays' | 'quarters' | 'distillery' | 'courts' | 'streetcar'>;
 }
 
 /** The line that is water, and how wide. */
@@ -237,16 +254,17 @@ function crossing(a: readonly P2[], b: readonly P2[]): { x: number; z: number; s
 
 const flat = (p: readonly P2[]) => Float64Array.from(p.flatMap((q) => [q[0], q[1]]));
 
-function drawPlan(): CityPlan {
+export function drawPlan(d: Drawing): CityPlan {
   const n = GRID_N;
-  const vs = V.map(roundCorners);
-  const hs = H.map(roundCorners);
+  const vs = d.v.map(roundCorners);
+  const hs = d.h.map(roundCorners);
   const nodes = new Float64Array(2 * (n + 1) * (n + 1));
   const along = new Map<string, { s: number; t: number }>();
   for (let j = 0; j <= n; j++) {
     for (let i = 0; i <= n; i++) {
       const c = crossing(vs[i]!, hs[j]!);
-      const at = c ?? (DROWNED[`${i},${j}`] && { x: DROWNED[`${i},${j}`]![0], z: DROWNED[`${i},${j}`]![1] });
+      const sunk = d.drowned[`${i},${j}`];
+      const at = c ?? (sunk && { x: sunk[0], z: sunk[1] });
       if (!at) throw new Error(`Streets ${i} and ${j} do not meet`);
       nodes[2 * (j * (n + 1) + i)] = at.x;
       nodes[2 * (j * (n + 1) + i) + 1] = at.z;
@@ -283,27 +301,31 @@ function drawPlan(): CityPlan {
     foot.push(x + HORN_W + (SAND_W - HORN_W) * end * end * (3 - 2 * end), z);
   }
   // The rocks north and south of it meet the boardwalk's edge, where the land's edge goes out round the sand.
-  const north = shoreCurve([...SHORE_NORTH, [top[0]!, top[1]!, 'beach']]);
-  const south = shoreCurve([[top[2 * m]!, top[2 * m + 1]!, 'rock'], ...SHORE_SOUTH, SHORE_NORTH[0]!]);
+  const north = shoreCurve([...d.north, [top[0]!, top[1]!, 'beach']]);
+  const south = shoreCurve([[top[2 * m]!, top[2 * m + 1]!, 'rock'], ...d.south, d.north[0]!]);
   const pts = [...north.pts, top[0]!, top[1]!, ...foot, ...south.pts];
   const edge: CoastEdge[] = [...north.edge, ...Array.from({ length: m + 2 }, (): CoastEdge => 'beach'), ...south.edge];
 
   return {
-    name: 'bend',
+    name: d.name,
     nodes,
     bends,
-    superblocks: SUPERBLOCKS,
-    sea: SEAS,
+    superblocks: d.superblocks,
+    sea: d.seas,
     coast: [{ pts: Float64Array.from(pts), edge }],
     beach: { top: Float64Array.from(top), foot: Float64Array.from(foot) },
     canal: flat(vs[CANAL_LINE]!),
-    drives: DRIVES.map((d) => ({ pts: flat(roundCorners(d)), width: 7, circle: 9 })),
+    drives: d.drives.map((c) => ({ pts: flat(roundCorners(c)), width: 7, circle: 9 })),
+    ...d.extras,
   };
 }
+
+/** San Azura's own drawing; another plan may start from it. */
+export const BEND: Drawing = { name: 'bend', v: V, h: H, drowned: DROWNED, superblocks: SUPERBLOCKS, seas: SEAS, north: SHORE_NORTH, south: SHORE_SOUTH, drives: DRIVES };
 
 let plan: CityPlan | null = null;
 
 /** The plan of San Azura, drawn once. */
 export function streetPlan(): CityPlan {
-  return (plan ??= drawPlan());
+  return (plan ??= drawPlan(BEND));
 }

@@ -1,8 +1,9 @@
 // The backs of a row's buildings: which walls a neighbour stands against (they have no windows), and what the walls on the
 // yards have instead of a shop front: service doors, small high windows, a downpipe, a meter box, and here and there a dumpster.
 
+import { within } from '../core/math';
 import { CURB_H, SIDEWALK_W } from './constants';
-import { frameAt, inPlanRect, planRect, toWorld, worldX, worldZ, type Frame, type PlanRect } from './frame';
+import { frameAt, inPlanRect, planRect, rectCentre, toWorld, worldX, worldZ, type Frame, type PlanRect } from './frame';
 import { hashInts, type Building, type CityLayout, type Side } from './layout';
 import { insetLoop, nearestOnLine, OutlineIndex } from './outline';
 import { entry } from './wedges';
@@ -89,9 +90,10 @@ function layBacks(layout: CityLayout): Back[] {
     const inner = new OutlineIndex([insetLoop(block.outline, SIDEWALK_W)]);
     const near = layout.buildings.filter((b) => !b.parcel || b.parcel.block === id);
     const drives = layout.plan.drives ?? [];
-    const kept = [...layout.buildings.filter((b) => b.special).map((b) => ({ frame: b.frame, rect: b.rect })), ...Object.values(layout.sites ?? {}).map((s) => ({ frame: s.frame, rect: s }))];
+    const kept = [...layout.buildings.filter((b) => b.special).map((b) => ({ frame: b.frame, rect: b.rect })), ...Object.values(layout.sites ?? {}).map((s) => ({ frame: s.frame, rect: s })), ...layout.sights.map(({ ground: g }) => ({ frame: g.frame, rect: g }))];
+    const solid = [...near, ...layout.garages].map((o) => ({ frame: o.frame, rect: o.rect, ...rectCentre(o.frame, o.rect), r: Math.hypot(o.rect.maxX - o.rect.minX, o.rect.maxZ - o.rect.minZ) / 2 + 0.2 }));
     const free = (x: number, z: number) =>
-      inner.contains(x, z) && ![...near, ...layout.garages].some((o) => inPlanRect(o.frame, o.rect, x, z, 0.05)) && !drives.some((d) => nearestOnLine(d.pts, x, z).d < d.width / 2 + 0.3);
+      inner.contains(x, z) && !solid.some((o) => within(o.x - x, o.z - z, o.r) && inPlanRect(o.frame, o.rect, x, z, 0.05)) && !drives.some((d) => nearestOnLine(d.pts, x, z).d < d.width / 2 + 0.3);
     for (const b of row) {
       if (b.style === 'house' || b.special || b.ground === 'none') continue;
       const { minX, maxX, minZ, maxZ } = b.rect;
