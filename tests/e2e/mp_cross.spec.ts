@@ -289,7 +289,7 @@ test.describe('multiplayer cross-area flows', () => {
     // To where bays are, for there may be none where he joined: 60 m from the nearest, since a car is parked out of his sight.
     const bay = await A.page.evaluate(() => {
       const g = (window as Api).__gta7;
-      const me = g.net.local();
+      const me = g.net.local().character;
       const far = (p: { x: number; z: number }) => Math.hypot(p.x - me.x, p.z - me.z);
       const b = [...g.game.view.world.layout.parking].sort((p, q) => far(p) - far(q))[0];
       const k = Math.max(0, 1 - 60 / far(b));
