@@ -108,6 +108,8 @@ export const LAKEFRONT: Drawing = {
       { rect: mkRect(66, 591, 69, 614), boat: 'dinghy' },
       { rect: mkRect(77, 590, 80, 618), boat: 'speedboat' },
     ],
+    // Up Azura Ave from the ferry past the city hall, round by Vista Ave's circle and the gabled houses, and along the harbour.
+    streetcar: [[5, 10], [5, 2], [2, 2], [2, 10]],
     quays: [
       { use: 'market', rect: mkRect(-124, 563, -48, 628), lane: { x: -88, z0: 570, z1: 606 } },
       { use: 'boats', rect: mkRect(54, 552, 94, 600) },
