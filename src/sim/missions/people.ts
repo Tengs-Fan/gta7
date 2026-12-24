@@ -173,6 +173,8 @@ export interface Scene {
   readonly watched: boolean;
   /** How much of the scene's own lamp it needs after dark (1; less where the place is lit). */
   readonly key: number;
+  /** What hurt the player before this (s) is over and done with, and does not keep them from talking. */
+  readonly since: number;
   /** The player had enough of it: the rest of its lines are not said. */
   skipped: boolean;
 }
@@ -194,6 +196,8 @@ export interface SceneOpts {
   at?: { who: Character; x: number; z: number; heading: number };
   /** After dark the scene has a lamp of its own on the faces: this share of it where the place has lamps enough. */
   key?: number;
+  /** The job's own fight is over with this scene, however short a while ago he was hurt in it. */
+  fought?: boolean;
   max?: number;
   /** After the last line, this long (s) on what is held out, close enough to read. */
   insert?: number;
@@ -460,11 +464,11 @@ export class ContactPeople {
 
   // --- scenes ----------------------------------------------------------------
 
-  /** Whether nothing about the player is against standing and talking: on his feet, not hunted, not just hurt. */
-  private calm(): boolean {
+  /** Whether nothing about the player is against standing and talking: on his feet, not hunted, not just hurt (since `since`). */
+  private calm(since = -Infinity): boolean {
     const sim = this.sim;
     const p = sim.player;
-    return p.alive && !sim.playerDown && p.state === 'normal' && sim.wanted.level === 0 && sim.time - p.lastAttackTime > SCENE_CALM;
+    return p.alive && !sim.playerDown && p.state === 'normal' && sim.wanted.level === 0 && (p.lastAttackTime < since || sim.time - p.lastAttackTime > SCENE_CALM);
   }
 
   /**
@@ -477,7 +481,8 @@ export class ContactPeople {
     const c = at?.who ?? this.call(id);
     const o = at ? null : this.out.get(id);
     const p = sim.player;
-    if (!c || c.removed || (!at && !o) || this.scene || !this.calm() || c.state !== 'normal' || (o && (sim.time < o.duckUntil || sim.time < o.handsUntil))) return null;
+    const since = opts.fought ? sim.time : -Infinity;
+    if (!c || c.removed || (!at && !o) || this.scene || !this.calm(since) || c.state !== 'normal' || (o && (sim.time < o.duckUntil || sim.time < o.handsUntil))) return null;
     if (Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) > SCENE_WITHIN) return null;
     const home = at ?? o!.home;
     c.pos.x = home.x;
@@ -500,7 +505,7 @@ export class ContactPeople {
     this.put = p.inventory.current;
     p.inventory.current = 'fists';
     this.jumpWas = true;
-    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, handed: gift, giftLine: opts.giftLine ?? -1, gifts: opts.gifts ?? {}, reveal: opts.reveal, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: false, key: opts.key ?? 1, skipped: false };
+    this.scene = { contact: c, guests, car, max: opts.max ?? SCENE_MAX, shot: 'wide', start: sim.time, shotAt: sim.time, gift, handed: gift, giftLine: opts.giftLine ?? -1, gifts: opts.gifts ?? {}, reveal: opts.reveal, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: false, key: opts.key ?? 1, since, skipped: false };
     this.direct();
     return this.scene;
   }
@@ -510,7 +515,7 @@ export class ContactPeople {
     const { time } = this.sim;
     if (this.scene || this.sim.playerDown || this.sim.wanted.level > 0) return null;
     this.jumpWas = true;
-    this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, handed: null, giftLine: -1, gifts: {}, reveal: undefined, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: true, key: 1, skipped: false };
+    this.scene = { contact: b, guests: [{ c: a, name: '' }], car: null, max, shot: 'long', start: time, shotAt: time, gift: null, handed: null, giftLine: -1, gifts: {}, reveal: undefined, revealAt: Infinity, giftAt: Infinity, insertUntil: -1, watched: true, key: 1, since: -Infinity, skipped: false };
     return this.scene;
   }
 
@@ -605,7 +610,7 @@ export class ContactPeople {
       }
       return;
     }
-    if (s.skipped || !this.calm() || s.contact.removed || s.contact.state !== 'normal' || sim.time - s.start > s.max) {
+    if (s.skipped || !this.calm(s.since) || s.contact.removed || s.contact.state !== 'normal' || sim.time - s.start > s.max) {
       this.end(s);
       return;
     }

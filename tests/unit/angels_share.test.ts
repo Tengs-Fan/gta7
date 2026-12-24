@@ -264,8 +264,12 @@ describe("The Angel's Share", () => {
       expect(men.length).toBe(5);
       expect(sim.progress.money - money).toBeGreaterThanOrEqual(8000);
       expect(angelsShare(sim)).toBe('castle');
+      expect(sim.player.health, `seed ${seed}`).toBeGreaterThanOrEqual(25);
+      // Dex pays him to his face, though the last shot was a moment ago.
+      step(sim, 1);
+      expect(sim.missions.people.scene?.gift, `seed ${seed}`).toBe('cash');
     }
-    expect(won).toBeGreaterThanOrEqual(3);
+    expect(won).toBe(8);
   }, 240_000);
 
   it('goes on from the dock, from the island with the cask and a boat, and from the quay with the cask', () => {

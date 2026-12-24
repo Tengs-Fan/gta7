@@ -438,7 +438,7 @@ function* job(m: MissionCtx): Script {
       [DEX, 'He has smelled the cork and he is weeping. He pays very well when he weeps.'],
       [DEX, 'Lou need not know. She will, of course. She always does.'],
     ],
-    { at: { who, ...spots.gate }, gift: 'cash', giftLine: 0, key: 0.5 },
+    { at: { who, ...spots.gate }, gift: 'cash', giftLine: 0, key: 0.5, fought: true },
   );
   yield* m.wait(1.5);
   yield* m.say(LOU_PHONE, 'I stood in that lane with two glasses, Kai. I drank them both, out of the wrong bottle.');
