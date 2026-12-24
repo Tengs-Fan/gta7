@@ -1,6 +1,8 @@
 // Mission 3, track F: props and foliage. Modelled street furniture fitted to the old models, leaf-card canopies with
 // branches and wind, curved ringed palms that still dissolve for the camera, beach and yard dressing, furnished garages,
 // and everything the sim sees (placements, colliders, foliage envelopes) as it was at d98da7b. Headless (canvas stubs).
+// Recorded again for Saint-Azur's names and the longer letters on the hill: against the old tree the hashed rows differ only in names' strings, the
+// letters' colliders and nine of the park's trees and bushes by the letters.
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -606,9 +608,9 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   const FENCES = W.layout.firstDockFence;
   const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length - W.cemeteryWall.length - (W.layout.props.length - FENCES));
   const D98 = {
-    props: '09d4ff1377bcf7f06bdb96d0bedea6b43b81b910c4340e8c24754a2dda7fdc2e',
-    colliders: '109e8fbfabc18de1b3161e23892f01454840ff13293f64c5369e7eee7cb4307e',
-    envelopes: 'fd01db1aee754e3591abad84c1277311b21c596604ddf6b7b9cf144e8a3ab133',
+    props: '11af2cf05655a86dea112bcdd2610f8ace65ded15f1106ea687803b7b81a3d20',
+    colliders: '5ed5caaa80bb9c3578619adb9a4cac099a57abf450a660b98980f901a08bfa37',
+    envelopes: '617d3ad929bc71eba8d54b557bd107b41d4918fad0777da6ea9f3c012e47e567',
   };
 
   /** A container's `rot` turns its w x d box; when these were recorded it said which way it lay, as w and d do. */
@@ -658,8 +660,8 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     raised.push(BANK_FLOOR, HOME_FLOOR);
     const colliders = older.map((c, i) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), raised.includes(i) ? 0 : r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
     expect({ props: sha(props), colliders: sha(colliders) }).toEqual({
-      props: '85a2b30dd75027abd2fc3a6bbf4f6cf38ce369c5593a861de65b112a9cb974a6',
-      colliders: 'f7e94100091c209f2bd5b08412f9fc587470bd3e6dc90f6d92ae2da3ed4e1c93',
+      props: '8b98deaccd70f48d5ae82114dbc98e2c51b3372db5feb1cf9a663bf02f79439b',
+      colliders: 'fe5c385fa96f2ed5ae7b843b395a26fb9d052275523fcdd124c829a3de77f1ac',
     });
   });
 

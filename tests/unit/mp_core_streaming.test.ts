@@ -3,6 +3,7 @@
 // up (VAL-MPSIM-006), 2-4 player runs through the server's latched input path are deterministic (VAL-MPSIM-008), and
 // single-player traces are unchanged (VAL-MPSIM-010, with sp_trace.test.ts).
 
+// The trace recorded again for Saint-Azur's names: against the old tree only the ten mission texts that name a course or a street differ.
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Room } from '../../server/room';
@@ -366,6 +367,6 @@ describe('single player is unchanged by the multiplayer core (VAL-MPSIM-010)', (
     const now = `${JSON.stringify(recordSpTrace({ streetCrime: true }))}\n`;
     const hash = createHash('sha256').update(now).digest('hex');
     console.log(`[mpsim-010] streetCrime trace sha256 ${hash}`);
-    expect(hash).toBe('e12c67f2606f5a16dc74e658556d32ebd3c72d2c373511c6712ac61ae63da41b');
+    expect(hash).toBe('9a96122b6bd892b29cc98f8dfb4ab70eda125051617f9073da61e12a671883ad');
   }, 120_000);
 });

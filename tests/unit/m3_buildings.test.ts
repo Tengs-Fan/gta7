@@ -1,6 +1,8 @@
 // Mission 3 buildings: PBR facades with recessed windows, sills, cornices and parapets, rooftop dressing, landmark
 // towers, varied storefronts with interiors, night windows, and the batching and tier rules (VAL-BLD-001..011).
 
+// Recorded again for Saint-Azur's names and the longer letters on the hill: against the old tree the hashed rows differ only in names' strings, the
+// letters' colliders and nine of the park's trees and bushes by the letters.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -456,12 +458,12 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     // signals that drowning the four bays had taken off their corners stood again, their colliders after every other
     // (src/world/layout.ts drown).
     expect(b).toBe('82da27b5e4df7346a1912b31fea4630267655e068345b4b546da54e56ce6e1b0');
-    expect(c).toBe('eaaec4f95aff1fde9f1d8da94a568a63d34dd206ed64100874886cf20f2c90f1');
+    expect(c).toBe('fccba5284946a706ed303bed8990d943fe2fc4084ebc45ce0f69ab91f4c23fbf');
     // And every collider but those 18, the last ones, as at 28dfbee before they stood again.
     const first = W.layout.firstQuaySignal;
     const older = colliders.filter((x) => x.propIndex < first);
     expect(colliders.length - older.length).toBe(18);
-    expect(createHash('sha256').update(JSON.stringify(older.map(({ obb: _, ...x }) => x))).digest('hex')).toBe('9e30cb01443de12df89267513eed57887983c923d97288f3825153418ba4663e');
+    expect(createHash('sha256').update(JSON.stringify(older.map(({ obb: _, ...x }) => x))).digest('hex')).toBe('7042bf9668293dcfa188f16f98ab7b8cc2d89798662bdbf33e18edc809304741');
   });
 });
 

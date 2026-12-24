@@ -2,6 +2,8 @@
 // world reaches out past them by whole collider cells, and the Isle is land with its walls, jetty and stash, appended
 // after everything older so the city, its colliders and its pickups stay as they were.
 
+// Recorded again for Saint-Azur's names and the longer letters on the hill: against the old tree the hashed rows differ only in names' strings, the
+// letters' colliders and nine of the park's trees and bushes by the letters.
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -75,7 +77,7 @@ describe('Turbine Row', () => {
     // as the colliders it builds with buildOffshore left out (the hill's, the attractions' and AzurLink's among them),
     // and once more when Les Collines County moved four of them, two lamps, a tree and a bench, out of the links' mouths.
     const first = W.propColliders[L.props.indexOf(turbines[0]!)]!;
-    expect(sha(olderColliders(W).slice(0, first).map(({ obb: _, ...c }) => c))).toBe('ca0025d7549e165d0e149354928d618ba0357db72c9b486e0a9918ef5c8d4a19');
+    expect(sha(olderColliders(W).slice(0, first).map(({ obb: _, ...c }) => c))).toBe('ce641d0b6bf09325c04001a7a0d90b8524bfc134dea266e4ef2f7a661d85572b');
     // After them: a pillar per turbine and the Isle's palms and jetty lamp, the last props; then the solids the earlier
     // passes append past every prop (the rises' cores, the letters and the lookout's parapet, the attractions'), the
     // battery's walls, AzurLink's pylons and stations, and last Les Collines County's (the bridge's parapets and its arch's

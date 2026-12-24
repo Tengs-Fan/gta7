@@ -3,6 +3,8 @@
 // fix_render.test.ts (a tiny canvas/document stub and a fake WebGLRenderer), with the few extra
 // renderer methods that three's CubeCamera and PMREMGenerator call so the real environment bake runs.
 
+// Recorded again for Saint-Azur's names and the longer letters on the hill: against the old tree the hashed rows differ only in names' strings, the
+// letters' colliders and nine of the park's trees and bushes by the letters.
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -311,9 +313,9 @@ describe('round 2 city: layout', () => {
     // signals that drowning the four bays had taken off their corners stood again, appended after every other prop (and
     // `firstQuaySignal` with them); and when the county's shore became bays of sand between headlands of rock, bank and reeds, with
     // its boulders as solids (both cities stand in that county).
-    expect(layoutHash()).toBe('2bb795ab4afb69f3883cb5a20e68083f0803405944bbfdfe8179de3e048db359');
+    expect(layoutHash()).toBe('b3744bda8fa38f7a533f0ae10d440e09ed14d7ceed89194efa994266ed2facce');
     // And everything older than those 18 as at 28dfbee, before they stood again.
-    expect(layoutHash(true)).toBe('881e8eb25b6667df9905371b81b0a596bd4f64daac768a81719231257d48133a');
+    expect(layoutHash(true)).toBe('6e42d4807be95ad79ae01f2c098589fb8d280dd555e38ced7e8ba71aed4f3d8d');
   });
 
   it('assigns a ground floor to every building with street frontage, by district and kind', () => {
