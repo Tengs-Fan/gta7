@@ -8,13 +8,14 @@ TILE = dict(concrete=4.0, paving=3.0, glass=3.1, metal=3.0, plain=4.0, water=6.0
 WARM, PALE, DARK, WHITE = (.66, .625, .57), (.82, .79, .74), (.34, .34, .35), (.90, .90, .88)
 
 class Mesh:
-    def __init__(s): s.v, s.f, s.uv, s.layer, s.tint = [], [], [], [], []
+    def __init__(s): s.v, s.f, s.uv, s.layer, s.tint, s.floors = [], [], [], [], [], []; s.pane = (1.6, 3.15, 0, False)
     def face(s, pts, layer, tint=WARM, uv=None):
         b = len(s.v); s.v += [tuple(p) for p in pts]; s.f.append(tuple(range(b, b + len(pts)))); s.layer.append(layer); s.tint.append(tint)
         if uv is None:
             (ax, ay, az), (bx, by, bz), (cx, cy, cz) = pts[0], pts[1], pts[2]; u, w = (bx - ax, by - ay, bz - az), (cx - bx, cy - by, cz - bz)
             n = [abs(u[1] * w[2] - u[2] * w[1]), abs(u[2] * w[0] - u[0] * w[2]), abs(u[0] * w[1] - u[1] * w[0])]; k = n.index(max(n)); i, j = [(1, 2), (0, 2), (0, 1)][k]; uv = [(p[i], p[j]) for p in pts]
-        t = TILE[layer]; s.uv.append([(a / t, c / t) for a, c in uv])
+        # Glass counts its bays and storeys from the first (pane: a bay's width, a storey's height, the first floor, whether the far model paints the floors' edges).
+        w, h, z0, edges = s.pane; t = TILE[layer]; s.uv.append([(a / w, (c - z0) / h) for a, c in uv] if layer == 'glass' else [(a / t, c / t) for a, c in uv]); s.floors.append(edges and layer == 'glass')
     def tris(s): return sum(len(f) - 2 for f in s.f)
 
     def sweep(s, rings, layers, tints=WARM, closed=True):
@@ -87,13 +88,16 @@ def tower(near=True):
     zs = [0, 4, 9, 15, 22, 30, 40, 52, 66, 84, 104, 126, 150, 176, POD - 6] if near else [0, 9, 22, 42, 75, 120, POD - 6]
     rs = [ring(z) for z in zs]; m.sweep([r[0] for r in rs], rs[0][1], [dict(glass=(.5, .58, .62), light=(1., 1., 1.)).get(l, WARM) for l in rs[0][1]])
     # The pod: a corbelled cone, a white ring like a tyre, a leaning band of glass, a second one, an open terrace, a smaller drum, a shallow roof.
-    s = 96 if near else 14; p = POD; G = (.42, .52, .58); arc = [(12.0 + 2.9 * math.sin(q), p + 1.6 - 3.1 * math.cos(q)) for q in [PI * (.02 + .74 * k / (9 if near else 2)) for k in range((10 if near else 3))]]
-    m.turn([(4.4, p - 13), (6.6, p - 9), (9.2, p - 3.2), (12.0, p - 1.5, 'plain', WHITE)] + [(r, z, 'plain', WHITE) for r, z in arc] + [(13.3, arc[-1][1] + .3, 'glass', G), (15.9, p + 8.2, 'plain', WHITE), (16.5, p + 8.2), (16.5, p + 9.1), (15.7, p + 9.1, 'glass', G), (15.7, p + 12.4, 'plain', WHITE), (16.4, p + 12.4), (16.4, p + 13.1), (12.4, p + 13.1, 'glass', G), (12.4, p + 16.4, 'plain', WHITE), (13.1, p + 16.4), (13.1, p + 17), (5.2, p + 20.6, 'concrete', WARM), (4.4, p + 20.6)], s)
+    s = 96 if near else 14; p = POD; G = (.42, .52, .58); m.pane = (1.35, 3.3, 0, False); arc = [(12.0 + 2.9 * math.sin(q), p + 1.6 - 3.1 * math.cos(q)) for q in [PI * (.02 + .74 * k / (9 if near else 2)) for k in range((10 if near else 3))]]
+    m.turn([(4.4, p - 13), (6.6, p - 9), (9.2, p - 3.2), (11.7, p - 1.6)] + [(r - .3, z, 'concrete', PALE) for r, z in arc] + [(13.75, arc[-1][1], 'plain', WHITE), (13.75, arc[-1][1] + .3), (13.3, arc[-1][1] + .3, 'glass', G), (15.9, p + 8.2, 'plain', WHITE), (16.5, p + 8.2), (16.5, p + 9.1), (15.7, p + 9.1, 'glass', G), (15.7, p + 12.4, 'plain', WHITE), (16.4, p + 12.4), (16.4, p + 13.1), (12.4, p + 13.1, 'glass', G), (12.4, p + 16.4, 'plain', WHITE), (13.1, p + 16.4), (13.1, p + 17), (5.2, p + 20.6, 'concrete', WARM), (4.4, p + 20.6)], s)
     if near:
         for k in range(24):  # corbels under the pod
             a = 2 * PI * (k + .5) / 24; c, d = math.cos(a), math.sin(a); g = lambda r, o, z: (c * r - d * o, d * r + c * o, z); P = [(6.3, p - 9.4), (11.6, p - 2.3), (11.9, p - 1.4), (6.3, p - 6)]
             for o, sgn in ((-.22, 1), (.22, -1)): m.face([g(r, o, z) for r, z in (P if sgn > 0 else P[::-1])], 'concrete')
             m.face([g(P[0][0], .22, P[0][1]), g(P[0][0], -.22, P[0][1]), g(P[1][0], -.22, P[1][1]), g(P[1][0], .22, P[1][1])][::-1], 'concrete', PALE)
+        for k in range(48):  # the bowl's ribs, from the corbels up to the sill
+            a = 2 * PI * (k + .25) / 48; c, d = math.cos(a), math.sin(a); g = lambda r, o, z: (c * r - d * o, d * r + c * o, z); I, O = [(r - .35, z) for r, z in arc], [(r + .12, z - .1 * (1 - i / 9)) for i, (r, z) in enumerate(arc)]
+            for i in range(len(arc) - 1): m.face([g(*q) for q in ((I[i][0], -.24, I[i][1]), (O[i][0], -.24, O[i][1]), (O[i + 1][0], -.24, O[i + 1][1]), (I[i + 1][0], -.24, I[i + 1][1]))], 'concrete', PALE); m.face([g(*q) for q in ((O[i][0], -.24, O[i][1]), (O[i][0], .24, O[i][1]), (O[i + 1][0], .24, O[i + 1][1]), (O[i + 1][0], -.24, O[i + 1][1]))], 'concrete', PALE); m.face([g(*q) for q in ((O[i][0], .24, O[i][1]), (I[i][0], .24, I[i][1]), (I[i + 1][0], .24, I[i + 1][1]), (O[i + 1][0], .24, O[i + 1][1]))], 'concrete', PALE)
         for r, z0, z1, n, lean in ((13.3, arc[-1][1] + .3, p + 8.2, 72, 2.6), (15.7, p + 9.1, p + 12.4, 72, 0), (12.4, p + 13.1, p + 16.4, 48, 0)):
             for k in range(n): a = 2 * PI * k / n; m.post(r * math.cos(a), r * math.sin(a), a, .16, .07, z0, z1, 'metal', WHITE, lean)
         m.turn([(16.1, p + 14.15, 'metal', DARK), (16.22, p + 14.15), (16.22, p + 14.25), (16.1, p + 14.25)], 72)
@@ -113,16 +117,16 @@ def tower(near=True):
     for z, r, n in ((268.9, 6.7, 6), (p + 13, 16.5, 6), (284.5, 1.8, 3), (309.5, 1.0, 3)):  # red warning lamps
         n = n if near else max(1, n // 2 - (n == 3))
         for k in range(n): a = 2 * PI * k / n; x, y = r * math.cos(a), r * math.sin(a); q = .28 if near else .4; m.box(x - q, x + q, y - q, y + q, z, z + .7, 'beacon', (1., .05, .03))
-    # The base: a round hall of glass between the fins under a wide concrete roof, on a drum of steps; its door faces the street.
+    # The base: a round hall of glass between the fins under a wide concrete roof; its door faces the street.
     b = 72 if near else 11
-    m.box(-22, 22, -22, 22, -.3, .02, 'paving', PALE); m.turn([(20.6, 0), (20.6, .3, 'paving', PALE), (20.0, .3, 'concrete', WARM), (20.0, .6, 'paving', PALE), (0, .6)], b, 'concrete', WARM)
-    m.turn([(15.2, .6, 'concrete', DARK), (15.2, 1.0, 'glass', G), (15.2, 7.2, 'concrete', PALE), (18.6, 7.6), (18.9, 7.8), (18.9, 9.3), (18.5, 9.3), (18.5, 8.8, 'paving', PALE), (9, 9.9), (6, 9.9)], b)
+    m.pane = (1.75, 3.1, 1.0, False)
+    m.turn([(15.2, 0, 'concrete', DARK), (15.2, .5, 'glass', G), (15.2, 7.2, 'concrete', PALE), (18.6, 7.6), (18.9, 7.8), (18.9, 9.3), (18.5, 9.3), (18.5, 8.8, 'paving', PALE), (9, 9.9), (6, 9.9)], b)
     if near:
-        for k in range(54): a = 2 * PI * (k + .5) / 54; m.post(15.2 * math.cos(a), 15.2 * math.sin(a), a, .22, .06, 1.0, 7.25)
+        for k in range(54): a = 2 * PI * (k + .5) / 54; m.post(15.2 * math.cos(a), 15.2 * math.sin(a), a, .22, .06, .5, 7.25)
         m.turn([(15.2, 4.0, 'metal', DARK), (15.36, 4.0), (15.36, 4.14), (15.2, 4.14)], b)
         for k in range(36): a = 2 * PI * (k + .5) / 36; m.post(15.4 * math.cos(a), 15.4 * math.sin(a), a, 3.1, .14, 6.75, 7.5, 'concrete', PALE)
-        m.box(-3.4, 3.4, -18.6, -14.6, 3.9, 4.25, 'plain', WHITE, True); m.box(-3.2, -2.9, -18.3, -18.0, .6, 3.9, 'metal', DARK); m.box(2.9, 3.2, -18.3, -18.0, .6, 3.9, 'metal', DARK)
-        for x in (-2.7, -.9, .9): m.box(x + .08, x + 1.72, -15.75, -15.6, .6, 3.5, 'glass', (.25, .3, .32)); m.box(x, x + .08, -15.85, -15.5, .6, 3.6, 'metal', DARK)
+        m.box(-3.4, 3.4, -18.6, -14.6, 3.9, 4.25, 'plain', WHITE, True); m.box(-3.2, -2.9, -18.3, -18.0, 0, 3.9, 'metal', DARK); m.box(2.9, 3.2, -18.3, -18.0, 0, 3.9, 'metal', DARK)
+        for x in (-2.7, -.9, .9): m.box(x + .08, x + 1.72, -15.75, -15.6, .05, 3.5, 'glass', (.25, .3, .32)); m.box(x, x + .08, -15.85, -15.5, 0, 3.6, 'metal', DARK)
         m.box(-2.8, 2.8, -15.9, -15.4, 3.5, 3.9, 'metal', DARK, True)
     return m
 
@@ -143,7 +147,7 @@ def hall(near=True):
         o = []
         for x, y, a in ((x1 - r, y0 + r, -PI / 2), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, PI / 2), (x0 + r, y0 + r, PI)): o += [(x + r * math.cos(a + PI / 2 * i / k), y + r * math.sin(a + PI / 2 * i / k)) for i in range(k + 1)]
         return o
-    k = 8 if near else 2; P0, P1 = rnd(-31.5, 31.5, -3.5, 45.5, 8, k), rnd(-28, 28, 0, 42, 6, k)
+    k = 8 if near else 2; P0, P1 = rnd(-31.5, 31.5, -3.5, 45.5, 8, k), rnd(-30.6, 30.6, -2.6, 44.6, 7.4, k); m.pane = (1.8, 5.2, 0, False)
     m.prism(P1, 0, 4.9, 'glass', G, top=0); m.prism(P0, 4.8, POD_H + 1.0, 'concrete', PALE, top=0, under=True); In = rnd(-31, 31, -3, 45, 7.5, k)
     for i in range(len(P0)): j = (i + 1) % len(P0); m.face([(*P0[i], POD_H + 1), (*P0[j], POD_H + 1), (*In[j], POD_H + 1), (*In[i], POD_H + 1)], 'concrete', PALE); m.face([(*In[i], POD_H + 1), (*In[j], POD_H + 1), (*In[j], POD_H), (*In[i], POD_H)], 'concrete', PALE)
     m.face([(x, y, POD_H) for x, y in In], 'paving', WARM)
@@ -152,12 +156,12 @@ def hall(near=True):
         for i in range(n):
             while i * step - at > d: at += d; a, b, d = next(it)
             t = (i * step - at) / max(d, 1e-6); x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t; an = math.atan2(b[1] - a[1], b[0] - a[0]) - PI / 2; m.post(x, y, an, .12, .05, 0, 4.85)
-            if i % 5 == 0: m.turn([(.42, 0), (.36, 4.85)], 10, 'concrete', PALE, x + 2.3 * math.cos(an), y + 2.3 * math.sin(an))
+            if i % 5 == 0: m.post(x, y, an, .75, .3, 0, 4.85, 'concrete', PALE)
         # The way in, under a thin slab that reaches out over the steps; three poles and stone benches on the square.
-        m.box(-9, 9, -9.4, -3.0, 3.75, 4.1, 'plain', WHITE, True)
-        for x in (-8.4, 8.0): m.box(x, x + .4, -9.0, -8.6, 0, 3.75, 'concrete', WARM)
-        for i in range(6): m.box(-4.8 + 1.6 * i + .06, -3.2 + 1.6 * i - .06, -.22, -.1, .05, 3.1, 'glass', (.55, .6, .62)); m.box(-4.8 + 1.6 * i - .06, -4.8 + 1.6 * i + .06, -.3, 0, 0, 3.3, 'metal', DARK)
-        m.box(-5, 5, -.3, 0, 3.1, 3.4, 'metal', DARK, True)
+        m.box(-9, 9, -9.4, -3.0, 3.9, 4.25, 'plain', WHITE, True)
+        for x in (-8.4, 8.0): m.box(x, x + .4, -9.0, -8.6, 0, 3.9, 'concrete', WARM)
+        for i in range(6): m.box(-4.8 + 1.6 * i + .06, -3.2 + 1.6 * i - .06, -3.0, -2.85, .05, 3.1, 'glass', (.55, .6, .62)); m.box(-4.8 + 1.6 * i - .06, -4.8 + 1.6 * i + .06, -3.1, -2.6, 0, 3.3, 'metal', DARK)
+        m.box(-5, 5, -3.1, -2.6, 3.1, 3.4, 'metal', DARK, True)
         for i in range(3): m.turn([(.11, 0), (.05, 15), (.12, 15), (.12, 15.2), (0, 15.25)], 8, 'metal', WHITE, 20 + 3.2 * i, -11); m.turn([(.5, 0), (.5, .35), (0, .35)], 12, 'concrete', PALE, 20 + 3.2 * i, -11)
         for x, y in ((-28, -41), (-28, -34), (-28, -27), (-19, -42), (-19, -35), (-19, -28)): m.box(x - .3, x + .3, y - 2, y + 2, .34, .5, 'concrete', PALE, True); m.box(x - .2, x + .2, y - 1.5, y - 1.1, 0, .34); m.box(x - .2, x + .2, y + 1.1, y + 1.5, 0, .34)
     # The two towers: crescents that turn their glass to one another and their ribbed concrete backs to the city; their heads rise to the back.
@@ -174,7 +178,7 @@ def hall(near=True):
         lv = [z0 + (top - z0) * f for f in ((0, .34, .67, 1) if near else (0, 1))]
         m.sweep([[pt(r, a, z) for r, a in sec] for z in lv] + [[pt(r, a, crown(a)) for r, a in sec]], 'concrete', PALE, closed=False)
         # Its glass, floor by floor, each floor's edge a thin shelf before it; fins between every window.
-        back_in = [pt(ri + .5, a, 0) for a in an][::-1]
+        back_in = [pt(ri + .5, a, 0) for a in an][::-1]; m.pane = (sum(math.dist(p, q) for p, q in zip(back_in, back_in[1:])) / 20, FL, z0, not near)
         m.sweep([[(x, y, z) for x, y, _ in back_in] for z in (z0, top)], 'glass', G, closed=False)
         for e, sg in ((0, 1), (n, -1)):  # the ends, blank
             a = an[e]; r0, r1 = ri, ri + 3.2; c = [pt(r0, a, z0), pt(r1, a, z0), pt(r1, a, crown(a)), pt(r0, a, crown(a))]; m.face(c if sg > 0 else c[::-1], 'concrete', PALE)
@@ -189,7 +193,7 @@ def hall(near=True):
         for i in range(n):
             a, b = an[i], an[i + 1]; ta, tb = i / n, (i + 1) / n; ro = ri - .15; m.face([pt(ro, b, top), pt(ro, a, top), pt(ro, a, crown(a)), pt(ro, b, crown(b))], 'concrete', PALE)
             m.face([pt(ro, b, crown(b)), pt(ro, a, crown(a)), pt(ri + deep(ta), a, crown(a)), pt(ri + deep(tb), b, crown(b))], 'concrete', WARM)
-    crescent(math.radians(-54), math.radians(62), 21, 4.5); crescent(math.radians(118), math.radians(234), 15, 3.5)
+    crescent(math.radians(-54), math.radians(62), 26, 5.0); crescent(math.radians(118), math.radians(234), 19, 4.0); m.pane = (1.7, 2, 0, False)
     # The council's chamber: a saucer on a stem between them, ribbed below, a ring of glass under its lid.
     s = 72 if near else 18; z = POD_H; k = 9 if near else 3; z += 1.4; bowl = [(4.2 + 9.2 * math.sin(PI / 2 * i / k), z + 1.6 + 4.2 * (1 - math.cos(PI / 2 * i / k)) ** 1.0) for i in range(k + 1)]; lid = [(13.2 * math.cos(PI / 2 * i / k), z + 7.3 + 3.9 * math.sin(PI / 2 * i / k)) for i in range(k + 1)]
     m.turn([(4.6, z - 1.4), (4.2, z + 1.6)] + bowl + [(13.9, z + 5.8), (13.9, z + 6.3), (13.0, z + 6.3, 'glass', G), (13.0, z + 7.1, 'concrete', PALE), (13.7, z + 7.1), (13.7, z + 7.3)] + lid, s, 'concrete', PALE, 0, cy)
@@ -223,3 +227,20 @@ def hall(near=True):
     return m
 
 ALL = dict(tower=tower, hall=hall)
+
+# How much of the building's own light falls on a point of its concrete after dark: the shaft beside its lines of light, the pod's bowl
+# from below, the crescents' backs from their feet, the saucer from under its lip, the arches from the pool.
+def glow(kind, x, y, z, layer):
+    r = math.hypot(x, y)
+    if layer in ('glass', 'water', 'beacon', 'light'): return 0
+    if kind == 'tower':
+        if z < POD - 6:
+            c = min(abs((math.atan2(y, x) - q + PI) % (2 * PI) - PI) for q in (-PI / 2, PI / 6, 5 * PI / 6)); return (.16 + .84 * math.exp(-((r * math.sin(min(c, PI / 2)) / 3.0) ** 2))) * smooth((z - 8) / 14)
+        if z < POD + 5: return .75 * (1 - .6 * smooth((z - POD + 6) / 11)) + .1
+        return .5 if POD + 19 < z < POD + 26 else .28 if z < 262 else .4 if z > 271 else .1
+    if kind == 'hall':
+        q = math.hypot(x, y - HALL_Y)
+        if y < -17: return .5 if z > .8 else 0
+        if q < 15 and z < 19: return .7 if z < 15 else .15
+        return .75 * math.exp(-(z - POD_H) / 16) if q > 24 and z > POD_H - .1 else 0
+    return 0
