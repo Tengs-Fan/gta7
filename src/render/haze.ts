@@ -68,8 +68,9 @@ const FRAG_PARS = /* glsl */ `
 
 const MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
 const FRAG_MIX = /* glsl */ `vec3 gta7Fog = gta7FogColor();
-  // By night a lit street carries further than a dark one.
-  vec3 gta7Lit = gl_FragColor.rgb / ( max( gta7Fog.r, max( gta7Fog.g, gta7Fog.b ) ) + 0.01 );
+  // By night a lit street carries further than a dark one. (The floor is a dry night's haze: rain's is a third as bright, and
+  // pale steel and wave crests passed for lights in it.)
+  vec3 gta7Lit = gl_FragColor.rgb / ( max( max( gta7Fog.r, 0.06 ), max( gta7Fog.g, gta7Fog.b ) ) + 0.01 );
   fogFactor *= 1.0 - gta7Haze[ 3 ].z * smoothstep( 1.5, 6.0, max( gta7Lit.r, max( gta7Lit.g, gta7Lit.b ) ) );
   gl_FragColor.rgb = mix( gl_FragColor.rgb, gta7Fog, fogFactor );`;
 
