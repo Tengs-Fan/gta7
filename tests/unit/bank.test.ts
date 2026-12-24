@@ -56,7 +56,7 @@ function walk(sim: Sim, p: Place<'bank'>, x: number, d: number, seconds = 25): n
 }
 
 /** What stands in for a mission that runs. */
-const MISSION = { markers: [], timer: null, counter: null, failedReason: null, done: false, tick: () => {}, lentGun: () => false };
+const MISSION = { away: new Set<never>(), markers: [], timer: null, counter: null, failedReason: null, done: false, tick: () => {}, lentGun: () => false };
 
 const press = (sim: Sim): void => {
   step(sim, 1 / 60, input({ interact: true }));

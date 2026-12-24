@@ -277,6 +277,12 @@ test.describe('GTA 7 audio mix', () => {
             update(dt, inp);
           };
           w.__grinds0 = g.game.audio.counters.scrapes;
+          // Counted from two frames on: the ear, 120 m its reach, comes after him with the next frame, and a container that
+          // stands aslant is touched in the first step.
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            w.__scrapes = 0;
+            w.__grinds0 = g.game.audio.counters.scrapes;
+          }));
           return true;
         }
       }

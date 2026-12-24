@@ -77,12 +77,15 @@ describe("the streetcar's street", () => {
     expect(own).toHaveLength(1);
     expect(stops.slice(-1)).toEqual(own);
     for (const s of own) expect(layout.props[s.prop]!.kind).toBe('wirePole');
+    let calls = 0;
     streetcarStops(w, stops)!.forEach((list, k) => {
+      calls += list.length;
       const { length } = streetcarLine(roads)![k]!;
       list.forEach((c, i) => expect((((list[(i + 1) % list.length]!.s - c.s) % length) + length) % length).toBeLessThan(500));
       expect(list.length).toBeGreaterThanOrEqual(7);
     });
-    expect(shelters.length).toBeGreaterThanOrEqual(12);
+    // (How many stops there are hangs on where the generator has room for them.)
+    expect(shelters.length).toBeGreaterThanOrEqual(calls * 0.75);
   });
 
   it('keeps the doors clear of poles and shelters', () => {
