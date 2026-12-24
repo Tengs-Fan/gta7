@@ -36,7 +36,7 @@ export const bakedMaps = [
   // The county's bare ground: dirt, rock and the pines' floor, a channel each.
   { set: 'land', map: 'orm', src: 'baked/land.png', quality: 80, license: 'bake-land' },
   { set: 'rock_face_03', map: 'albedo', src: 'polyhaven/rock_face_03/diff_1k.jpg', size: 1024, quality: 82, license: 'ph-rock_face_03' },
-  { set: 'shop_atlas', map: 'albedo', src: 'baked/shop_rooms.png', quality: 82, license: 'bake-rooms' },
+  { set: 'shop_atlas', map: 'albedo', src: 'baked/shop_windows.png', quality: 80, license: 'bake-shops' },
 ];
 
 export const streetModels = [

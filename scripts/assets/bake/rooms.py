@@ -1,5 +1,6 @@
 # blender -b --factory-startup -P rooms.py -- <downloads> <outdir> <samples> [names...]
 # Rooms seen through a window, rendered from f = depth in front of the glass so that the glass rectangle fills the frame.
+# shopwalls.py takes its builders for the walls and the windows of the shops.
 import bpy, sys, os, math, random
 from mathutils import Vector, Matrix
 A = sys.argv[sys.argv.index('--') + 1:]
@@ -153,8 +154,6 @@ def s_laundry():
         for r in range(2):
             x = .15 + i * .72; z = .06 + r * .98; box(x, 4.3, z, x + .7, 5, z + .95, w, .015); torus(x + .35, 4.28, z + .42, .22, .035, ch); cyl(x + .35, 4.29, z + .42, .2, .05, g, 'Y'); box(x + .05, 4.285, z + .76, x + .65, 4.3, z + .9, k); box(x + .45, 4.28, z + .8, x + .58, 4.29, z + .86, mat(0x5ad0e0, emit=1.5))
     box(0, 4.9, 2.15, 6, 5, 2.7, mat(0x2f6f86, .5))
-    m = mat(0x44729a, .5)
-    for i in range(5): box(.12, 1.2 + i * .55, .4, .55, 1.68 + i * .55, .46, m, .02); box(.06, 1.2 + i * .55, .46, .12, 1.68 + i * .55, .85, m, .02)
     box(2.6, 2.2, .85, 4.6, 3.0, .9, mat(0xd8d6cf, .3)); box(2.7, 2.3, 0, 2.76, 2.9, .85, ch); box(4.44, 2.3, 0, 4.5, 2.9, .85, ch); put('wicker_basket_01', 3.1, 2.6, .9, s=1.5); put('wicker_basket_01', 4.0, 2.6, .9, s=1.3)
     for y in (1.2, 3.2):
         for x in (1.5, 4.5): panel(x, y, 3.18, 1.4, .28, 70, COOL)
@@ -162,11 +161,10 @@ def s_salon():
     shell(6, 3.2, 5, 0xcdbfb4, 0xe0d4c0, ftex='wood_floor')
     for i in range(3): put('BarberShopChair_01', 1.1 + i * 1.9, 3.3, rot=20 - i * 15); box(.55 + i * 1.9, 4.93, 1.0, 1.65 + i * 1.9, 4.97, 2.3, mat(0xd8dcdc, .03, 1)); box(.5 + i * 1.9, 4.6, .85, 1.7 + i * 1.9, 5, .9, mat(0x3a2a20, .3)); goods(.6 + i * 1.9, 1.6 + i * 1.9, 4.7, 4.85, .9, .22, 50 + i, [0xc07a8a, 0xe6ddcf, 0x4a5a6a, 0xb89a5a], .04, .08, .7)
     for i in range(3): lamp(1.1 + i * 1.9, 4.5, 2.6, 45, NEUT); cyl(1.1 + i * 1.9, 4.6, 2.5, .07, .16, mat(0xfff0d8, emit=6))
-    rack(.0, .02 + 1.3, 1.6, .3, 4, 5, [0xb03a5a, 0xc98aa0, 0x7a2a4a, 0xe0c0b0, 0x5a4a7a, 0xd8b04a]); put('potted_plant_02', 5.6, 4.4); panel(3, 1.6, 3.18, 2, .3, 90, NEUT)
+    put('potted_plant_02', 5.4, 4.4); panel(3, 1.6, 3.18, 2, .3, 90, NEUT)
 def s_grocery():
     shell(6, 3.2, 6, 0xd2ccba, 0xb0a898, ftex='old_linoleum_flooring_01'); rack(.05, 4.0, 5.5, .45, 6, 11, GROC, back=0x9a978c); 
     for x, sd in ((.9, 3), (2.9, 4)): rack(x, x + 1.5, 3.2, .5, 4, sd, GROC); 
-    rack(.05, 1.6, 1.3, .4, 2, 77, GROC)
     fr = mat(0x24282b, .3); box(4.1, 5.35, 0, 5.95, 6, 2.2, fr); lit = mat(0xf4f8ff, emit=2.0)
     for i in range(3): box(4.16 + i * .6, 5.33, .15, 4.68 + i * .6, 5.36, 2.0, mat(0x9fb2ba, .4)); [goods(4.18 + i * .6, 4.66 + i * .6, 5.25, 5.33, .2 + k * .36, .28, 200 + i * 7 + k, BOT + GROC, .05, .08) for k in range(5)]; box(4.18 + i * .6, 5.2, 2.0, 4.66 + i * .6, 5.3, 2.04, lit)
     c = mat(0x6a5038, .4); box(4.7, 1.8, 0, 5.4, 4.0, .95, c); box(4.65, 1.75, .95, 5.45, 4.05, 1.0, mat(0xc8c0ae, .3)); put('CashRegister_01', 5.05, 2.7, 1.0, rot=-90); goods(4.72, 5.38, 1.8, 1.95, 1.0, .2, 8, GROC, .05, .1)
@@ -177,9 +175,9 @@ def s_cafe():
     for i in range(3): box(1.3 + i * 1.5, 5.36, 2.25, 2.6 + i * 1.5, 5.42, 3.0, mat(0x16181a, .7)); [box(1.4 + i * 1.5, 5.35, 2.35 + k * .1, 1.4 + i * 1.5 + random.Random(i * 9 + k).uniform(.5, 1.05), 5.362, 2.375 + k * .1, mat(0xd8d2c0, .8)) for k in range(6)]
     for i in range(4): put('bar_chair_round_01', 1.8 + i * 1.05, 3.2)
     rack(1.3, 5.8, 5.05, .3, 2, 13, [0xd8d2c4, 0x7a4a2a, 0x3a3a3a, 0xc8a878], z0=1.25, step=.42); box(2.9, 3.75, 1.07, 4.2, 4.2, 1.5, mat(0xbfc8c8, .1)); put('croissant', 3.2, 3.9, 1.5, s=1.4); put('carrot_cake', 3.8, 3.95, 1.5); put('CashRegister_01', 5.2, 4.0, 1.07)
-    put('round_wooden_table_01', .8, 1.9); put('dining_chair_02', .8, 2.75); put('dining_chair_02', 1.6, 1.9, rot=-90)
+    put('round_wooden_table_01', 2.0, 1.9); put('dining_chair_02', 2.0, 2.75); put('dining_chair_02', 2.8, 1.9, rot=-90)
     for i in range(4): put('hanging_industrial_lamp', 1.7 + i * 1.15, 3.9, 3.2, top=True); lamp(1.7 + i * 1.15, 3.9, 2.0, 38, WARM)
-    lamp(1.0, 1.9, 2.5, 80, WARM); lamp(4.5, 1.2, 2.8, 80, WARM); lamp(3.5, 4.9, 2.9, 60, NEUT); picture(2.4, 0, 1.8, .8, 1.0, 0x1d1d1d, 61, 'left'); picture(1.6, 0, 1.8, 1.2, .8, 0x1d1d1d, 62, 'right', 6)
+    lamp(1.0, 1.9, 2.5, 80, WARM); lamp(4.5, 1.2, 2.8, 80, WARM); lamp(3.5, 4.9, 2.9, 60, NEUT)
 def s_pawn():
     shell(6, 3.2, 5, 0x9a9484, 0x7a7468, ftex='old_linoleum_flooring_01'); P = [0x2a2a2e, 0x55585a, 0x8a6a3a, 0x3f4a55, 0x7a2f26, 0xb8b2a4]; rack(.05, 5.95, 4.5, .45, 5, 21, P, back=0x6a655a, step=.44)
     for i, (n, x, z) in enumerate((('boombox', .8, 1.0), ('Television_01', 1.9, 1.0), ('boombox', 3.2, 1.44), ('cassette_player', 4.0, 1.0), ('Camera_01', 4.6, 1.44), ('Television_01', 5.2, 1.0))): put(n, x, 4.55, z)
@@ -190,7 +188,7 @@ def s_pawn():
     for y in (1.2, 3.2):
         for x in (1.6, 4.4): panel(x, y, 3.18, 1.3, .25, 65, NEUT)
 def s_office():
-    shell(6, 3.2, 5, 0xc0b8a4, 0x67625a, ftex=None, skirt=0x3a3632); put('metal_office_desk', 3.6, 3.4); put('classic_laptop', 3.6, 3.4, .79, s=.6); put('GreenChair_01', 1.0, 2.8, rot=60); put('GreenChair_01', 1.0, 1.7, rot=90); put('drawer_cabinet', 5.4, 4.7); put('drawer_cabinet', 4.8, 4.7); put('potted_plant_01', .5, 4.4)
+    shell(6, 3.2, 5, 0xc0b8a4, 0x67625a, ftex=None, skirt=0x3a3632); put('metal_office_desk', 3.6, 3.4); put('classic_laptop', 3.6, 3.4, .79, s=.6); put('GreenChair_01', 1.9, 2.6, rot=60); put('drawer_cabinet', 5.4, 4.7); put('drawer_cabinet', 4.8, 4.7); put('potted_plant_01', .5, 4.4)
     for i in range(4): picture(1.4 + i * .95, 5, 1.8, .7, .95, 0x1d1d1d, 80 + i)
     put('desk_lamp_arm_01', 4.2, 3.6, .79, s=.7)
     for y in (1.3, 3.3):
@@ -200,7 +198,7 @@ def s_bar():
     for k in range(3): box(.8, 5.65, 1.2 + k * .5, 5.8, 5.9, 1.23 + k * .5, mat(0x3a2412, .4)); goods(.9, 5.7, 5.68, 5.85, 1.23 + k * .5, .38, 90 + k, BOT, .06, .1); box(.9, 5.88, 1.19 + k * .5, 5.7, 5.9, 1.2 + k * .5, mat(0xffc070, emit=8))
     for i in range(4): put('bar_chair_round_01', 1.6 + i * 1.1, 3.4)
     for i in range(3): put('hanging_industrial_lamp', 1.6 + i * 1.6, 4.2, 3.2, top=True); lamp(1.6 + i * 1.6, 4.2, 2.0, 40, WARM)
-    put('round_wooden_table_01', .8, 2.0); put('dining_chair_02', .8, 2.8); lamp(3.5, 5.4, 2.6, 40, WARM); lamp(1, 1.6, 2.6, 70, WARM); lamp(4.8, 1.4, 2.7, 70, WARM); lamp(3.5, 4.9, 2.9, 60, WARM); picture(2.2, 0, 1.8, 1.0, .7, 0x1d1d1d, 95, 'left'); picture(2.4, 0, 1.8, .7, .9, 0x1d1d1d, 96, 'right', 6)
+    put('round_wooden_table_01', 2.0, 2.0); put('dining_chair_02', 2.0, 2.8); lamp(3.5, 5.4, 2.6, 40, WARM); lamp(1, 1.6, 2.6, 70, WARM); lamp(4.8, 1.4, 2.7, 70, WARM); lamp(3.5, 4.9, 2.9, 60, WARM)
 def s_lobby():
     shell(6, 3.2, 6, 0xb8ab93, 0x9c9488, wtex='plastered_wall', ftex='floor_tiles_06', skirt=0x3a342c); d = mat(0x4a3624, .35); box(2.0, 4.3, 0, 4.4, 4.9, 1.1, d); box(1.95, 4.25, 1.1, 4.45, 4.95, 1.15, mat(0xd2c8b4, .15)); box(1.5, 5.9, 0, 4.9, 6, 3.2, mat(0x6a5038, .4))
     st = mat(0xa8aaac, .25, 1)
@@ -252,4 +250,5 @@ def render(name):
     scene.cycles.samples = SPP; scene.cycles.use_denoising = True; scene.view_settings.view_transform = 'Standard'; scene.view_settings.exposure = 0
     px = 1024 if name[0] == 's' else 768
     scene.render.resolution_x = px; scene.render.resolution_y = round(px * H / W); scene.render.filepath = f'{OUT}/{name}.png'; bpy.ops.render.render(write_still=True)
-for n in (ONLY or ROOMS): render(n); print('DONE', n)
+if __name__ == '__main__':
+    for n in (ONLY or ROOMS): render(n); print('DONE', n)
