@@ -162,7 +162,8 @@ describe('busy scene budget', () => {
     // And 11 with crouching: a held key among the inputs and a byte of a character's status.
     // 12: what someone in a shop does with his hands, a byte of a character's status, and the stop a bus stands at, a byte
     // of a vehicle's.
-    expect(PROTOCOL_VERSION).toBe(13);
+    // 13: the bank downtown (its doors and vault). 14: the city on its own street plan, nothing more in a message.
+    expect(PROTOCOL_VERSION).toBe(14);
     room.close();
   }, 120_000);
   }
