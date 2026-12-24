@@ -15,6 +15,7 @@ import {
   PROMENADE_W, PROP_INSET, SAND_DROP, SIDEWALK_W, STREET_W, WATER_Y,
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
+import { streetPlan } from './streetPlan';
 import { layRows, standOn, type Parcel } from './rows';
 import { layWedges } from './wedges';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
@@ -628,14 +629,15 @@ const DISTRICT_ZONE: Record<District, string> = {
 
 // ---------------------------------------------------------------------------
 
-let cityPlan: StreetPlan = GRID_PLAN;
+/** The plan cities stand on: San Azura's own (streetPlan.ts), drawn when the first is generated, unless setStreetPlan named another. */
+let cityPlan: StreetPlan | null = null;
 
-/** The plan cities are generated on from now on, unless told another. */
+/** The plan cities are generated on from now on, unless told another (the unit tests' straight grid, a dev build's ?plan=). */
 export function setStreetPlan(plan: StreetPlan): void {
   cityPlan = plan;
 }
 
-export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPlan): CityLayout {
+export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityPlan ??= streetPlan())): CityLayout {
   const bent = plan !== GRID_PLAN;
   const rng = new Rng(seed);
   const n = GRID_N;

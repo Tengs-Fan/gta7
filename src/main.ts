@@ -13,6 +13,7 @@ import { assets, type AssetKind } from './render/assets';
 import { browserBackend } from './render/assets/browser';
 import { fetchFirstPeople, loadPeople } from './render/assets/people';
 import { setStreetPlan } from './world/layout';
+import { GRID_PLAN } from './world/streets';
 
 function webgl2Available(): boolean {
   try {
@@ -35,10 +36,10 @@ async function boot(): Promise<void> {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   // ?assets=0 skips the asset preload: every view then builds its procedural model.
   const useAssets = new URLSearchParams(location.search).get('assets') !== '0';
-  // ?plan=bend stands the dev build's city on San Azura's new street plan, ?plan=bent on the tests' one.
+  // ?plan=grid stands the dev build's city on the old straight grid, ?plan=bent on the tests' bent plan.
   if (import.meta.env.DEV) {
     const plan = new URLSearchParams(location.search).get('plan');
-    if (plan === 'bend') setStreetPlan((await import('./world/streetPlan')).streetPlan());
+    if (plan === 'grid') setStreetPlan(GRID_PLAN);
     if (plan === 'bent') setStreetPlan((await import('../tests/support/bentPlan')).BENT_PLAN);
   }
   try {
