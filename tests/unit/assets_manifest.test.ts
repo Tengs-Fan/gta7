@@ -51,9 +51,11 @@ describe('manifest', () => {
       expect(statSync(join(ROOT, e.file)).size, `${e.id} bytes`).toBe(e.bytes);
     }
     // speech/ is the speech build's, checked by speech.test.ts; people/ is the people build's, checked by people_assets.test.ts.
-    const files = filesUnder(ROOT).filter((f) => !f.startsWith('places/') && f !== 'manifest.json' && !f.startsWith('speech/') && !f.startsWith('people/')).sort();
+    const files = filesUnder(ROOT).filter((f) => !f.startsWith('places/') && !f.startsWith('landmarks/') && f !== 'manifest.json' && !f.startsWith('speech/') && !f.startsWith('people/')).sort();
     // places/ is built by scripts/assets/places: its budget.
     expect(filesUnder(ROOT).filter((f) => f.startsWith('places/')).reduce((n, f) => n + statSync(join(ROOT, f)).size, 0)).toBeLessThan(6e6);
+    // landmarks/ is built by scripts/assets/landmarks: its budget.
+    expect(filesUnder(ROOT).filter((f) => f.startsWith('landmarks/')).reduce((n, f) => n + statSync(join(ROOT, f)).size, 0)).toBeLessThan(3e6);
     expect(files).toEqual(manifest.entries.map((e) => e.file).sort());
     console.log(`manifest check: ${manifest.entries.length} entries, ${files.length} files`);
   });
