@@ -1,6 +1,8 @@
 # The map of San Azura
 
 San Azura used to be one perfect square: a 10 by 10 grid of blocks inside a ring road, a promenade round three sides and the beach on the fourth.
+The game's streets are now those of the Lakefront ([toronto-plan.md](toronto-plan.md)), a plan that bends the same junctions and streets to the shape of a city on a lake; the Bend ([map-shape.md](map-shape.md)) was the step before it.
+The straight grid is kept for the unit tests, whose coordinates and recorded traces are the grid's.
 This page explains how the city is built, what depends on its shape, and how the shape was broken up without rewriting the road network, and how Las Lomas County's roads join it from outside the grid.
 
 ![The map screen: Hillcrest Cove in the north-west, Cortez Canal from coast to coast, Port Basin in the south-west, Azura Point to the north, and the big blocks of Hillcrest Green, Civic Plaza and the Azura Bowl](screenshots/map.jpg)
