@@ -147,7 +147,7 @@ function lines(h: HouseBuilders, c: Court, rng: Rng): void {
       const sheet = rng.chance(0.3);
       const [cw, ch] = sheet ? [rng.range(1.5, 1.9), rng.range(1.2, 1.45)] : [rng.range(0.42, 0.62), rng.range(0.6, 0.85)];
       if (x + cw > p - 0.2) break;
-      hangCloth(g, sheet ? 'sheet' : rng.chance(0.5) ? 'shirt' : 'towel', x, cw, ch, hang, z, rng, rng.pick(CLOTH));
+      hangCloth(g, sheet ? 'sheet' : rng.chance(0.5) ? 'shirt' : 'towel', x, cw, ch, hang, z, rng, rng.pick(sheet ? CLOTH.slice(0, 4) : CLOTH));
       x += cw + rng.range(0.25, 0.6);
     }
   }
