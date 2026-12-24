@@ -351,7 +351,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
 function paintRail(ctx: Ctx, layout: CityLayout, canal: { pts: Float64Array } | null, k: number): void {
   const m = layout.monorail;
   if (!m.stations.length) return;
-  const line = canal ? between(canal.pts, m.stations[0]!.z, m.stations[1]!.z) : [m.x, m.z0, m.x, m.z1];
+  const line = canal ? between(canal.pts, m.stations[0]!.z, m.stations[1]!.z) : [m.x, m.s0, m.x, m.s1];
   const w = Math.max(2.4, 1.6 / k);
   ctx.beginPath();
   trace(ctx, line, false);
@@ -363,7 +363,10 @@ function paintRail(ctx: Ctx, layout: CityLayout, canal: { pts: Float64Array } | 
   ctx.setLineDash([w * 2.4, w * 2.4]);
   ctx.stroke();
   ctx.setLineDash([]);
-  for (const s of m.stations) for (const r of [...s.platform, s.tower]) fillRect(ctx, r, PAPER.rail);
+  ctx.beginPath();
+  for (const s of m.stations) for (const r of [...s.platform, s.tower]) traceRect(ctx, s.frame, r);
+  ctx.fillStyle = PAPER.rail;
+  ctx.fill();
 }
 
 /** The part of a line that runs from north to south between two heights. */

@@ -25,6 +25,9 @@ import { ALWAYS_OPEN, BANK_HOURS, packHours } from './openHours';
 import { PlaceViews } from './placeView';
 import { BANK_ATTIC, BANK_FACE, ShopKit, shopGlassMaterial, shopSignMaterial, shopTrimMaterial, withGrime } from './shopKit';
 import { lotsOf, type HouseLot } from './houseLots';
+import { joints } from './joints';
+import { blankUv, partyOf, partyWalls } from './party';
+import { bar } from './promenade';
 import { cornerBoards, houseBuilders, houseFront, houseRoof, masonryMaterial, shingleMaterial } from './houses';
 import { STREET_TINTS, STREET_WALLS, createStreetFacade, sidingPaint, streetKitReady, streetWallOf } from './streetFacade';
 import { DECOR_PROGRAM, NIGHT_HASH, PEAK_OCCUPANCY, createFacadeMaterial, facadeTexturesOf, lampGlow, withBuildingFog, withTrimGlow } from './facadeShader';
@@ -340,6 +343,10 @@ export function buildBuildings(view: CityView): void {
   view.planters.length = 0;
   for (const f of storefrontPlan(layout)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
 
+  // The low tier's painted facades have no blank wall.
+  const party = kit ? partyWalls(layout) : new Map<number, ReadonlySet<Side>>();
+  /** Each building's wall as trim shows it. */
+  const tones = new Map<number, RGB>();
   // Everything of a building is laid out in its plan and stood in the world when it is done.
   const standing = (f: Frame, from: { halos: number; pools: number; planters: number }): void => {
     for (const g of [...builders.values(), ...walls.values(), roofs, front, decor, relief, prints, names]) g.stand(f);
@@ -375,6 +382,8 @@ export function buildBuildings(view: CityView): void {
     const podium = (b.style === 'glassBlue' || b.style === 'glassTeal') && b.tiers.length >= 3;
     const podiumTints = allTints[PODIUM_STYLE];
     const podiumColor = scaleRgb(hexToRgb(podiumTints[Math.floor(b.tint * podiumTints.length) % podiumTints.length]!), shade);
+    const stuff = kit ? blockWall(b) : null;
+    tones.set(b.id, stuff ? [stuff[0]! * color[0], stuff[1]! * color[1], stuff[2]! * color[2]] : wallTone(b, color));
     const offU = Math.floor(rng.next() * FACADE_COLS) / FACADE_COLS;
     const offV = Math.floor(rng.next() * FACADE_ROWS) / FACADE_ROWS;
     // The layout decided which sides get a ground floor (Building.groundSides).
@@ -388,6 +397,7 @@ export function buildBuildings(view: CityView): void {
     const balconyEvery = balconyStep(b);
     const escape = hasFireEscape(b);
     const look = looks.get(b.id);
+    const blind = partyOf(party, b);
     const tips: Array<readonly [number, number, number]> = [];
     const drawIn = (t: Tier, facade: GeoBuilder): TowerDraw => {
       const glass = b.style === 'glassBlue' || b.style === 'glassTeal';
@@ -413,8 +423,8 @@ export function buildBuildings(view: CityView): void {
         const d = drawFace(t);
         const streets = new Set<Side>(b.groundSides);
         const plains = new Set<Side>(plainStreetSides(b));
-        if (t === b.tiers[0] && block && street.size > 0) groundTier(view, gb, front, decor, relief, b, block, t, street, d.uv, color, b.style, lights, shops, null, false);
-        const outline = drawBlockTier(d, b, t, face, streets, plains);
+        if (t === b.tiers[0] && block && street.size > 0) groundTier(view, gb, front, decor, relief, b, block, t, street, d.uv, color, b.style, lights, shops, null, blind, false);
+        const outline = drawBlockTier(d, b, t, face, streets, plains, blind);
         if (face.escape && t === b.tiers[0]) fireEscape(decor, b, t, baseY, plainStreetSides(b), iron);
         const crowned = look && look.crown !== 'flat';
         if (crowned && t === b.tiers[b.tiers.length - 1]) roofOver(d, outline, t.y1);
@@ -435,7 +445,7 @@ export function buildBuildings(view: CityView): void {
       const tcell = FACADE_CELL[style];
       tg.seed = facadeSeed(t.y1, stone ? everyBay(night) : night);
       const uv = { kind: 'facade' as const, w: tcell.w * FACADE_COLS, h: tcell.h * FACADE_ROWS, offU, offV, baseY };
-      if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style, lights, shops, look && b.tiers.length >= 3 ? baseColors(b) : null);
+      if (t === b.tiers[0] && block && street.size > 0) groundTier(view, tg, front, decor, relief, b, block, t, street, uv, tc, style, lights, shops, look && b.tiers.length >= 3 ? baseColors(b) : null, blind);
       else tg.box(t.minX, t.y0, t.minZ, t.maxX, t.y1, t.maxZ, { uv, color: tc, top: false });
       facadeRelief(relief, b, t, baseY, tc, style, officePiers(stone ? everyBay(night) : night, Math.round(offU * FACADE_COLS)), !houses);
       if (houses && b.style === 'house' && t === b.tiers[0]) {
@@ -448,7 +458,7 @@ export function buildBuildings(view: CityView): void {
       if (balconyEvery > 0 && !landmarks.has(b.id)) balconies(decor, b, t, baseY, plainSides, wallTone(b, color), balconyEvery, iron);
       if (escape && t === b.tiers[0]) fireEscape(decor, b, t, baseY, plainSides, iron);
       // Air conditioners in some windows, not on the walls with balconies or a fire escape.
-      if (b.district !== 'country' && !landmarks.has(b.id)) windowUnits(decor, b, t, baseY, balconyEvery > 0 || escape ? plainSides : []);
+      if (b.district !== 'country' && !landmarks.has(b.id)) windowUnits(decor, b, t, baseY, balconyEvery > 0 || escape ? [...plainSides, ...blind] : [...blind]);
       if (!kit && b.style === 'house' && b.district !== 'country') houseShutters(relief, t, baseY, b.groundSides, offU * FACADE_COLS, offV * FACADE_ROWS);
       if (houses && b.style === 'house' && b.roof === 'gable' && t === b.tiers[b.tiers.length - 1]) houseRoof(houses, tg, t, b, color, night, lots.get(b.id)?.front ?? b.groundSides[0] ?? null);
       else if (b.roof === 'gable' && t === b.tiers[b.tiers.length - 1]) gable(roofs, relief, decor, t, b, color);
@@ -515,6 +525,14 @@ export function buildBuildings(view: CityView): void {
     if (b.sign) addSign(view, b, b.sign.text, b.sign.color, b.sign.side, false, shops !== null && b.special === 'bank');
     else identitySign(view, b);
     standing(b.frame, from);
+  }
+
+  // The slits between neighbours that are turned against each other, closed, with a downpipe.
+  for (const j of joints(layout)) {
+    const tone = scaleRgb(tones.get(j.building.id)!, 0.8);
+    relief.wall(j.bx, j.bz, j.ax, j.az, CURB_H, j.y1, { kind: 'world', scale: 1 }, tone);
+    const [x, z] = [(j.ax + j.bx) / 2 + j.nx * 0.07, (j.az + j.bz) / 2 + j.nz * 0.07];
+    if (Math.hypot(j.bx - j.ax, j.bz - j.az) > 0.16) bar(relief, [x, CURB_H + 0.1, z], [x, j.y1 - 0.1, z], 0.05, [0.12, 0.12, 0.12], 6);
   }
 
   // A lamp over each garage's door (the header's face, 4.65 m up), lit all night, its light on the apron.
@@ -666,7 +684,7 @@ function identitySign(view: CityView, b: Building): void {
  * ground floor and the band below becomes shop, lobby, house or loading-bay frontage; the other
  * walls stay full height. Not `upper`: what stands over the band is drawn elsewhere.
  */
-function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: GeoBuilder, relief: GeoBuilder, b: Building, block: Block, t: Tier, street: Set<Side>, uv: UvMode, color: RGB, style: FacadeStyle, lights: NightLights, shops: ShopKit | null, tower: ReturnType<typeof towerColors> | null = null, upper = true): void {
+function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: GeoBuilder, relief: GeoBuilder, b: Building, block: Block, t: Tier, street: Set<Side>, uv: UvMode, color: RGB, style: FacadeStyle, lights: NightLights, shops: ShopKit | null, tower: ReturnType<typeof towerColors> | null, party: ReadonlySet<Side>, upper = true): void {
   const w = t.maxX - t.minX;
   const d = t.maxZ - t.minZ;
   const lot = b.parcel?.rect ?? block.lot;
@@ -688,7 +706,7 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
     if (!street.has(wl.side)) {
       const bay = shops && b.special === 'bank' && wl.side === 'E' ? view.world.places.bank : null;
       if (bay?.bay) backWall(gb, relief, b.frame, bay, wl, t.y0, upper ? t.y1 : top, uv, color);
-      else gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, uv, color, wl.u);
+      else gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, party.has(wl.side) ? blankUv(uv) : uv, color, wl.u);
       continue;
     }
     if (upper) gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, uv, color, wl.u);
