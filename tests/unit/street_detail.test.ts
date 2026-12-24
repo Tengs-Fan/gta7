@@ -138,9 +138,10 @@ describe('tactile pads', () => {
       // Across: from just behind the kerbstones to TACTILE_TO; along: the crossing's width, short of its ends.
       expect(p.near).toBeGreaterThan(KERBSTONE_W);
       expect(p.far).toBe(TACTILE_TO);
-      // (Shorter where a kerb ends at a bridge or bends by the crossing.)
-      expect(p.to - p.from).toBeLessThan(CROSSWALK_W - 0.8 + 0.05);
-      expect(p.to - p.from).toBeGreaterThan(1.5);
+      // (An outer kerb may end by the crossing, at a cut or the county road's mouth: the pad ends with it.)
+      const ends = !p.line.closed && (p.from < 0.01 || p.to > p.line.length - 0.01);
+      if (ends) expect(p.to - p.from).toBeLessThan(CROSSWALK_W - 0.8 + 0.05);
+      else expect(p.to - p.from).toBeCloseTo(CROSSWALK_W - 0.8, 1);
       // On a block's sidewalk or the promenade ring, never in a verge.
       const m = middle(p);
       expect(verges.some((v) => v.contains(m.x, m.z))).toBe(false);
