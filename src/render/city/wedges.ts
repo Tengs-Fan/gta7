@@ -95,24 +95,25 @@ function drawBed(bed: WedgeBed, trees: ReadonlyArray<{ x: number; z: number }>, 
       beds.plant(x, y - 0.02, z, scheme[d < 0.75 ? 0 : 1]!, rng);
     }
   }
-  // Past their sight a low cover in each row's colours, three metres to a piece, no two of quite the same tone.
-  const tone = scheme.map((p): RGB => [0, 1, 2].map((k) => (0.42 * p.petals.reduce((sum, c) => sum + c[k]!, 0)) / p.petals.length + 0.42 * GREEN[k]! + 0.16 * SOIL[k]!) as unknown as RGB);
+  // Past their sight a low cover: patches a metre long, each with more or fewer flowers among the leaves; the petals hide about a fifth of a bed.
+  const mean = scheme.map((p) => [0, 1, 2].map((k) => p.petals.reduce((sum, c) => sum + c[k]!, 0) / p.petals.length));
   beds.cover((g) => {
     const at = (q: WedgeBed['line'][number], d: number): P => [q.x + q.nx * d, q.z + q.nz * d];
-    for (let i = 0; i + 1 < line.length; i += 2 * PIECE) {
-      const [p, q] = [line[i]!, line[Math.min(line.length - 1, i + 2 * PIECE)]!];
+    for (let i = 0; i + 1 < line.length; i += 2) {
+      const [p, q] = [line[i]!, line[Math.min(line.length - 1, i + 2)]!];
       const depth = Math.min(p.deep, q.deep) - 2 * HEDGE_IN + 0.1;
       let low = y;
-      for (const [k, d0, d1] of [[0, 0.14, Math.min(0.72, depth)], [1, 0.72, depth]] as const) {
+      for (const [row, d0, d1] of [[0, 0.14, Math.min(0.72, depth)], [1, 0.72, depth]] as const) {
         if (d1 - d0 < 0.1) continue;
-        const c = scaleRgb(tone[k]!, rng.range(0.85, 1.15));
-        const top = y + scheme[k]!.high * 0.8;
+        const [petals, light] = [rng.range(0.08, 0.3), rng.range(0.8, 1.2)];
+        const c = [0, 1, 2].map((k) => (petals * mean[row]![k]! + (0.8 - petals) * GREEN[k]! + 0.2 * SOIL[k]!) * light) as unknown as RGB;
+        const top = y + scheme[row]!.high * rng.range(0.65, 0.85);
         const [a0, a1, b0, b1] = [at(p, d0), at(p, d1), at(q, d0), at(q, d1)];
         g.quad(a1[0], top, a1[1], b1[0], top, b1[1], b0[0], top, b0[1], a0[0], top, a0[1], UV, c);
-        const side = scaleRgb(c, 0.7);
+        const side = scaleRgb(c, 0.6);
         if (top > low) g.wall(b0[0], b0[1], a0[0], a0[1], low, top, { kind: 'world', scale: 1 }, side);
         if (i === 0) g.wall(a0[0], a0[1], a1[0], a1[1], y, top, { kind: 'world', scale: 1 }, side);
-        if (i + 2 * PIECE >= line.length - 1) g.wall(b1[0], b1[1], b0[0], b0[1], y, top, { kind: 'world', scale: 1 }, side);
+        if (i + 2 >= line.length - 1) g.wall(b1[0], b1[1], b0[0], b0[1], y, top, { kind: 'world', scale: 1 }, side);
         low = top;
       }
     }

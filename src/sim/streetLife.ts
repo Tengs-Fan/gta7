@@ -17,6 +17,7 @@ import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
 import { randomAppearance, workwear } from './appearance';
 import { makeBrain, type PedBrain } from './brains';
+import { BUYERS, marketStalls, quayAt, sandBeds, SELLER } from '../world/quays';
 import { containerDoors } from '../world/containers';
 import { shopDoors, type ShopDoor } from '../world/shopDoors';
 import type { Character, CharacterAct, Vehicle } from './entities';
@@ -119,11 +120,15 @@ interface Bench {
   edgeB: number;
   leaveX: number;
   leaveZ: number;
+  /** Where along it its seats are. */
+  at: readonly number[];
   seats: Array<Character | null>;
 }
 
-/** A place on the pavement in front of a shop window, facing it. */
+/** A place on the pavement in front of a shop window, or before a market's stall, facing it. */
 interface WindowSpot {
+  /** In the open: nobody stands there in the rain. */
+  stall?: boolean;
   x: number;
   z: number;
   yaw: number;
@@ -140,7 +145,7 @@ interface Post extends WindowSpot {
   /** The walking edge it is reached from. */
   edgeA: number;
   edgeB: number;
-  /** In a fenced yard, or too far in from the pavement: he who works there was there before, and stays. */
+  /** Behind the counter of a market's stall, by day in dry weather, or in a fenced yard, or too far in from the pavement: he who works there was there before, and stays. */
   inside: boolean;
 }
 
@@ -156,6 +161,10 @@ interface Group {
 /** Where someone stands to sit down (m out from the bench's middle), and the furthest out its collider may keep him. */
 const SIT_FRONT = 0.72;
 const STAND_FAR = 1.6;
+/** The seat on a lounger is this far (m) from its middle towards its foot. */
+const LOUNGER_FOOT = 0.6;
+/** The loungers' numbers in place of a prop's (Bench.prop, Character.seatProp), past every prop's. */
+const LOUNGERS = 1e6;
 /** How far (m) from a bench the walk it is reached from may be. */
 const WAY_FAR = 45;
 
@@ -284,6 +293,15 @@ const WORK_LINE = 32;
 const WORK_OUT = 0.55;
 /** The share of the places inside the yards with somebody at them; and how long (s) he works there: as long as anyone looks. */
 const INSIDE_SHARE = 0.3;
+/** The hours a market is open, with somebody at each stall. */
+const MARKET = [8, 19] as const;
+/** A seller may come to his stall in view from this far (m), and there are some as far off as MARKET_FAR. */
+const SELLER_NEAR = 88;
+const MARKET_FAR = 108;
+/** Of those who stroll by a stall, so many stop at its counter (SHOP_RATE is the shop windows'). */
+const BUY_RATE = 0.7;
+/** And stays this many times as long as before a window. */
+const BUY_LONG = 3;
 const STAYS = 1e6;
 const POST_NIGHT = 0.25;
 
@@ -390,8 +408,7 @@ export class StreetLife {
     const props = world.layout.props;
     const colliders = new Map<number, StaticCollider>();
     for (const col of world.grid.colliders) if (col.propIndex >= 0 && col.tag === 'bench') colliders.set(col.propIndex, col);
-    props.forEach((p, i) => {
-      if (p.kind !== 'bench') return;
+    const add = (i: number, p: { x: number; y: number; z: number; rot: number }, at: readonly number[], collider: StaticCollider | null) => {
       const fx = Math.sin(p.rot);
       const fz = Math.cos(p.rot);
       const ax = Math.cos(p.rot);
@@ -400,7 +417,7 @@ export class StreetLife {
       let stand = -1;
       for (let k = 0.7; k <= STAND_FAR + 1e-6 && stand < 0; k += 0.05) {
         let ok = true;
-        for (const sx of BENCH_SIT.seats) {
+        for (const sx of at) {
           const x = p.x + ax * sx + fx * k;
           const z = p.z + az * sx + fz * k;
           if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z) || Math.abs(world.groundHeight(x, z) - p.y) > 0.2) ok = false;
@@ -416,9 +433,9 @@ export class StreetLife {
       const district = world.districtAt(p.x, p.z);
       const bench: Bench = {
         prop: i, x: p.x, y: p.y, z: p.z, fx, fz, ax, az, stand, front: Math.min(stand, SIT_FRONT),
-        district: district === 'beach' || district === 'sea' ? 'beachfront' : district,
-        collider: colliders.get(i) ?? null,
-        edgeA: ea, edgeB: eb, leaveX: lx, leaveZ: lz, seats: BENCH_SIT.seats.map(() => null),
+        district: district === 'beach' || district === 'sea' || quayAt(world.layout.plan, p.x, p.z) ? 'beachfront' : district,
+        collider,
+        edgeA: ea, edgeB: eb, leaveX: lx, leaveZ: lz, at, seats: at.map(() => null),
       };
       this.benches.push(bench);
       for (const key of [this.edgeKey(ea, eb), this.edgeKey(eb, ea)]) {
@@ -426,6 +443,14 @@ export class StreetLife {
         if (list) list.push(bench);
         else this.benchesByEdge.set(key, [bench]);
       }
+    };
+    props.forEach((p, i) => {
+      if (p.kind === 'bench') add(i, p, BENCH_SIT.seats, colliders.get(i) ?? null);
+    });
+    // The loungers on a quay's sand, which are no props: one sits on the foot of each.
+    sandBeds(world.layout).flatMap((b) => b.loungers).forEach((l, k) => {
+      const [x, z] = [l.x + Math.sin(l.rot) * LOUNGER_FOOT, l.z + Math.cos(l.rot) * LOUNGER_FOOT];
+      add(LOUNGERS + k, { x, y: world.groundHeight(x, z), z, rot: l.rot }, [0], null);
     });
   }
 
@@ -457,7 +482,19 @@ export class StreetLife {
 
   private findWindows(): void {
     const world = this.sim.world;
-    const walk = world.walk;
+    const add = (x: number, z: number, yaw: number, stall?: true) => {
+      if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
+      const { best, edge, lx, lz } = this.nearestEdge(x, z);
+      if (!edge || best > SHOP_LINE || !this.open(lx, lz, x, z)) return;
+      const district = world.districtAt(x, z);
+      const spot: WindowSpot = { x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, ...(stall && { stall }) };
+      this.windows.push(spot);
+      for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
+        const list = this.windowsByEdge.get(key);
+        if (list) list.push(spot);
+        else this.windowsByEdge.set(key, [spot]);
+      }
+    };
     for (const bd of world.layout.buildings) {
       if (bd.ground !== 'shops') continue;
       const t = bd.tiers[0];
@@ -472,37 +509,13 @@ export class StreetLife {
         const len = Math.hypot(x1 - x0, z1 - z0);
         for (let s = 2.5; s <= len - 2.5; s += SHOP_STEP) {
           const { x, z } = toWorld(bd.frame, x0 + ((x1 - x0) * s) / len + nx * SHOP_OUT, z0 + ((z1 - z0) * s) / len + nz * SHOP_OUT);
-          if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) continue;
-          let best = Infinity;
-          let ea = -1;
-          let eb = -1;
-          for (const [a, b] of this.edgesBy(x, z)) {
-            const na = walk.nodes[a]!;
-            const nb = walk.nodes[b]!;
-            const d = pointSegDist(x, z, na.x, na.z, nb.x, nb.z);
-            if (d < best) {
-              best = d;
-              ea = a;
-              eb = b;
-            }
-          }
-          if (ea < 0 || best > SHOP_LINE) continue;
-          const na = walk.nodes[ea]!;
-          const nb = walk.nodes[eb]!;
-          const ex = nb.x - na.x;
-          const ez = nb.z - na.z;
-          const t = clamp(((x - na.x) * ex + (z - na.z) * ez) / (ex * ex + ez * ez || 1), 0, 1);
-          if (!this.open(na.x + ex * t, na.z + ez * t, x, z)) continue;
-          const district = world.districtAt(x, z);
-          const spot: WindowSpot = { x, z, yaw: worldHeading(bd.frame, Math.atan2(-nx, -nz)), district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null };
-          this.windows.push(spot);
-          for (const key of [this.edgeKey(ea, eb), this.edgeKey(eb, ea)]) {
-            const list = this.windowsByEdge.get(key);
-            if (list) list.push(spot);
-            else this.windowsByEdge.set(key, [spot]);
-          }
+          add(x, z, worldHeading(bd.frame, Math.atan2(-nx, -nz)));
         }
       }
+    }
+    for (const q of marketStalls(world.layout.plan)) {
+      const [fx, fz] = [Math.sin(q.rot), Math.cos(q.rot)];
+      for (const a of BUYERS.along) add(q.x + fz * a + fx * BUYERS.out, q.z - fx * a + fz * BUYERS.out, q.rot + Math.PI, true);
     }
   }
 
@@ -597,15 +610,15 @@ export class StreetLife {
   /** The walls people lean on (by the corners of the fronts on a pavement) and the places by the bus stops. */
   private findPosts(): void {
     const world = this.sim.world;
-    const add = (kind: Post['kind'], x: number, z: number, yaw: number, stop = -1) => {
+    const add = (kind: Post['kind'], x: number, z: number, yaw: number, stop = -1, stall = false) => {
       if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
       const { best, edge, lx, lz } = this.nearestEdge(x, z);
       // (Clear of those walking by, and not across a yard from them.)
       if (!edge || best < 0.95 || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
-      const inside = best > (kind === 'work' ? WORK_LINE : SHOP_LINE) || !this.open(lx, lz, x, z);
+      const inside = stall || best > (kind === 'work' ? WORK_LINE : SHOP_LINE) || !this.open(lx, lz, x, z);
       if (inside && kind !== 'work') return;
       const district = world.districtAt(x, z);
-      const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], inside };
+      const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], inside, ...(stall && { stall }) };
       this.posts.push(post);
       for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
         const list = this.postsByEdge.get(key);
@@ -642,6 +655,7 @@ export class StreetLife {
       if (this.posts.some((o) => o.kind === 'work' && Math.hypot(o.x - x, o.z - z) < 1.6)) continue;
       add('work', x, z, Math.atan2(-door.nx, -door.nz));
     }
+    for (const q of marketStalls(world.layout.plan)) add('work', q.x + Math.sin(q.rot) * SELLER, q.z + Math.cos(q.rot) * SELLER, q.rot, -1, true);
   }
 
   /** Whether someone can walk straight from (x0, z0) to (x1, z1): clear of everything solid, the road and the sea. */
@@ -663,6 +677,16 @@ export class StreetLife {
   /** Someone just out walking: a civilian of the streets' own, with no business in hand. */
   eligible(c: Character, b: PedBrain): boolean {
     return c.owner === 'ped' && c.role === 'civilian' && !c.persistent && c.missionTag === '' && !b.angryCar && !b.hostile && c.hailTimer === 0 && c.phoneTimer === 0 && c.state === 'normal' && b.dodge === 0;
+  }
+
+  /** How many stand behind a market's stalls now. */
+  get sellers(): number {
+    return this.posts.reduce((n, p) => n + (p.stall && p.by && this.browsing(p.by, p) ? 1 : 0), 0);
+  }
+
+  /** The market's stalls are kept by day while it is dry. */
+  private get marketOpen(): boolean {
+    return !this.raining && this.sim.clock.hours >= MARKET[0] && this.sim.clock.hours < MARKET[1];
   }
 
   private get raining(): boolean {
@@ -690,31 +714,30 @@ export class StreetLife {
     }
     const district = this.districtOf(c);
     if (hash01(sim.seed, SALT_CHAT, c.id, b.fromNode, Math.floor(sim.time / 30)) < CHAT_RATE[district] * dayShare(h, district) && this.startGroup(c, b)) return true;
-    if (shopsOpen(h) && hash01(sim.seed, SALT_SHOP, c.id, b.fromNode, Math.floor(sim.time / 30)) < SHOP_RATE[district]) {
-      const spots = this.windowsByEdge.get(key);
-      if (spots) {
-        const walk = sim.world.walk;
-        const from = walk.nodes[b.fromNode]!;
-        const to = walk.nodes[b.toNode]!;
-        const ex = to.x - from.x;
-        const ez = to.z - from.z;
-        const el = Math.hypot(ex, ez) || 1;
-        const pick = Math.floor(hash01(sim.seed, SALT_SHOP, c.id, b.toNode) * spots.length);
-        for (let k = 0; k < spots.length; k++) {
-          const s = spots[(pick + k) % spots.length]!;
-          const along = ((s.x - from.x) * ex + (s.z - from.z) * ez) / el;
-          if (along < 3 || along > el - 3 || (s.by && this.browsing(s.by, s))) continue;
-          s.by = c;
-          b.mode = 'browse';
-          b.spotX = s.x;
-          b.spotZ = s.z;
-          b.spotYaw = s.yaw;
-          b.spotAct = 'none';
-          b.phase = 0;
-          b.modeTimer = lerp(SHOP_MIN, SHOP_MAX, hash01(sim.seed, SALT_SHOP, c.id, 1));
-          b.waitTimer = -this.walkTime(c, b, s.x, s.z);
-          return true;
-        }
+    const spots = shopsOpen(h) ? this.windowsByEdge.get(key) : undefined;
+    if (spots && hash01(sim.seed, SALT_SHOP, c.id, b.fromNode, Math.floor(sim.time / 30)) < (spots[0]!.stall ? BUY_RATE : SHOP_RATE[district])) {
+      const walk = sim.world.walk;
+      const from = walk.nodes[b.fromNode]!;
+      const to = walk.nodes[b.toNode]!;
+      const ex = to.x - from.x;
+      const ez = to.z - from.z;
+      const el = Math.hypot(ex, ez) || 1;
+      const pick = Math.floor(hash01(sim.seed, SALT_SHOP, c.id, b.toNode) * spots.length);
+      for (let k = 0; k < spots.length; k++) {
+        const s = spots[(pick + k) % spots.length]!;
+        const along = ((s.x - from.x) * ex + (s.z - from.z) * ez) / el;
+        const end = s.stall ? 1 : 3;
+        if (along < end || along > el - end || (s.by && this.browsing(s.by, s)) || (s.stall && !this.marketOpen)) continue;
+        s.by = c;
+        b.mode = 'browse';
+        b.spotX = s.x;
+        b.spotZ = s.z;
+        b.spotYaw = s.yaw;
+        b.spotAct = 'none';
+        b.phase = 0;
+        b.modeTimer = lerp(SHOP_MIN, SHOP_MAX, hash01(sim.seed, SALT_SHOP, c.id, 1)) * (s.stall ? BUY_LONG : 1);
+        b.waitTimer = -this.walkTime(c, b, s.x, s.z);
+        return true;
       }
     }
     // In at a door further on, where there are people enough without him.
@@ -751,12 +774,13 @@ export class StreetLife {
     const sim = this.sim;
     if (p.kind === 'work' && (!sim.streetCrime.pavements || sim.multiplayer)) return false;
     if ((p.by && this.browsing(p.by, p)) || (this.raining && p.kind === 'wall')) return false;
+    if (p.stall) return this.marketOpen;
     const share = (p.inside ? INSIDE_SHARE : POST_SHARE[p.kind]) * Math.max(POST_NIGHT, dayShare(sim.clock.hours, p.district));
     return hash01(sim.seed, SALT_POST, Math.round(p.x * 10), Math.round(p.z * 10), Math.floor(sim.time / BENCH_SLOT)) < share;
   }
 
   private startPost(c: Character, b: PedBrain, p: Post): void {
-    const act: CharacterAct & keyof typeof POST_FOR = p.kind !== 'wall' ? (p.kind === 'bus' ? 'wait' : 'work') : hash01(this.sim.seed, SALT_POST, c.id, 1) < SMOKERS ? 'smoke' : 'lean';
+    const act: CharacterAct & keyof typeof POST_FOR = p.kind !== 'wall' ? (p.kind === 'bus' || p.stall ? 'wait' : 'work') : hash01(this.sim.seed, SALT_POST, c.id, 1) < SMOKERS ? 'smoke' : 'lean';
     const [least, most] = POST_FOR[act];
     p.by = c;
     b.mode = 'browse';
@@ -890,18 +914,18 @@ export class StreetLife {
   }
 
   /** Puts one person at a post that wants one, as spawnSeated does on the benches. */
-  spawnPosted(near: number, inView: boolean, only?: Post['kind']): boolean {
+  spawnPosted(near: number, inView: boolean, only?: Post['kind'] | 'stall'): boolean {
     const sim = this.sim;
     if (sim.traffic.onTheClock) return false;
     const n = this.posts.length;
     for (let k = 0; k < n; k++) {
       const p = this.posts[(this.postTurn + k) % n]!;
       const d = sim.distToPlayer(p.x, p.z);
-      if (d > SEAT_SPAWN_FAR || d < near || (only && p.kind !== only) || !this.wanted(p)) continue;
-      if (!inView && sim.isVisible(p.x, sim.world.groundHeight(p.x, p.z) + 1, p.z)) continue;
+      if (d > (p.stall ? MARKET_FAR : SEAT_SPAWN_FAR) || d < near || (only === 'stall' ? !p.stall : only && (p.kind !== only || p.stall)) || !this.wanted(p)) continue;
+      if (!inView && !(p.stall && d > SELLER_NEAR) && sim.isVisible(p.x, sim.world.groundHeight(p.x, p.z) + 1, p.z)) continue;
       this.postTurn = (this.postTurn + k + 1) % n;
       const { c, b } = this.streamIn(p.x, p.z, p.edgeA, p.edgeB);
-      if (p.kind === 'work') {
+      if (p.kind === 'work' && !p.stall) {
         b.docker = true;
         c.appearance = workwear(this.rng, c.appearance);
       }
@@ -953,6 +977,8 @@ export class StreetLife {
   private want(bench: Bench): number {
     const sim = this.sim;
     if (this.raining || bench.collider?.broken) return 0;
+    // (On the loungers by day only.)
+    if (bench.prop >= LOUNGERS && !this.marketOpen) return 0;
     // Nobody sits down beside a body.
     if (bench.seats.some((c) => c && !c.alive && this.holds(c, bench))) return 0;
     const slot = Math.floor(sim.time / BENCH_SLOT);
@@ -1005,7 +1031,7 @@ export class StreetLife {
 
   /** The point on the ground under a sitter's hips on `seat` of `bench` (`out` 1: `far` out in front of it). */
   private seatPoint(bench: Bench, seat: number, out: number, far = bench.stand): { x: number; z: number } {
-    const sx = BENCH_SIT.seats[seat]!;
+    const sx = bench.at[seat]!;
     const k = lerp(BENCH_SIT.hipZ, far, out);
     return { x: bench.x + bench.ax * sx + bench.fx * k, z: bench.z + bench.az * sx + bench.fz * k };
   }
@@ -1330,6 +1356,8 @@ export class StreetLife {
       if (b.modeTimer <= 0) this.walkOn(c, b);
       return;
     }
+    // A seller packs up in the rain and at night, once nobody looks.
+    if (b.modeTimer > STAYS / 2 && !b.docker && !this.marketOpen && !this.sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z)) return this.sim.removeCharacter(c);
     if ((this.sim.traffic.onTheClock && b.modeTimer < STAYS / 2) || (this.raining && (b.spotAct === 'lean' || b.spotAct === 'smoke'))) return this.walkOn(c, b);
     const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
     if (b.phase === 0) {

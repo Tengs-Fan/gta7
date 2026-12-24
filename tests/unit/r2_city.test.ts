@@ -110,10 +110,12 @@ const STREET_FACING_DIST = 10;
 function layoutHash(older = false): string {
   // Without what the straight grid's street plan adds to it (docs/map-shape.md): its streets, kerbs and coast, and below every frame and outline;
   // and without the docks' fences (world/dockFence.ts), which follow every other prop.
-  const { streets: _s, plan: _p, shape: _h, kerbs: _k, coast: _c, beach: _b, firstDockFence, ...rest } = generateCity();
-  // The county's drawn coast (world/country/coast.ts) is another plan's: here its two fields are empty.
-  const { coast, shore, ...country } = rest.country;
-  expect([coast, shore]).toEqual([[], null]);
+  const { streets: _s, plan: _p, shape: _h, kerbs: _k, coast: _c, beach: _b, firstDockFence, arches, sights, ...rest } = generateCity();
+  // The Lakefront's arches and landmarks: none here.
+  expect([arches, sights]).toEqual([[], []]);
+  // The county's drawn coast (world/country/coast.ts) is another plan's, and so are the islands: here these fields are empty.
+  const { coast, shore, isles, ...country } = rest.country;
+  expect([coast, shore, isles]).toEqual([[], null, null]);
   // AzuraLink's line has a bent plan's names since 682d2ab3 (metres along it, headings, frames): on the grid those metres are z.
   const { line, x, beamY, s0, s1, pylons, stations } = rest.monorail;
   expect(line).toBeNull();

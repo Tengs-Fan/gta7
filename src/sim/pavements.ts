@@ -10,7 +10,7 @@ import type { Building } from '../world/layout';
 import { OutlineIndex } from '../world/outline';
 import type { StaticWorld } from '../world/staticWorld';
 
-export type PavementKind = 'shops' | 'offices' | 'homes' | 'works' | 'park' | 'beach' | 'coast';
+export type PavementKind = 'shops' | 'offices' | 'homes' | 'works' | 'park' | 'beach' | 'coast' | 'quay';
 
 export interface Cell {
   /** The pavement's edge (walk graph nodes a to b), the middle of the stretch and its length (m). */
@@ -67,8 +67,9 @@ const DAY: Record<PavementKind, Day> = {
   park: [[0, 0.05], [6, 0.05], [9, 0.7], [12, 1], [18, 1], [21, 0.3], [24, 0.05]],
   beach: [[0, 0.12], [2, 0.07], [6, 0.07], [9, 0.6], [12, 1], [19, 1], [21, 0.6], [24, 0.12]],
   coast: [[0, 0.05], [6, 0.08], [9, 0.8], [18, 1], [21, 0.4], [24, 0.05]],
+  quay: [[0, 0], [7, 0], [9, 0.7], [11, 1], [17, 1], [20, 0], [24, 0]],
 };
-const RAIN: Record<PavementKind, number> = { shops: 0.55, offices: 0.7, homes: 0.5, works: 0.8, park: 0.12, beach: 0.06, coast: 0.1 };
+const RAIN: Record<PavementKind, number> = { shops: 0.55, offices: 0.7, homes: 0.5, works: 0.8, park: 0.12, beach: 0.06, coast: 0.1, quay: 0 };
 
 function level(day: Day, h: number): number {
   for (let i = 1; i < day.length; i++) {
@@ -116,7 +117,9 @@ export function pavementCells(world: StaticWorld): Cell[] {
       const district = blocks.find((o) => o.within.contains(x, z))?.district;
       let kind: PavementKind = 'homes';
       let full = 0.03;
-      if (!district) [kind, full] = world.districtAt(x, z) === 'beach' ? ['beach', 0.34] : ['coast', 0.035];
+      const quay = walk.quayNodes.get(a) ?? walk.quayNodes.get(b);
+      if (quay) [kind, full] = ['quay', quay === 'market' ? 0.16 : 0.08];
+      else if (!district) [kind, full] = world.districtAt(x, z) === 'beach' ? ['beach', 0.34] : ['coast', 0.035];
       else if (district === 'docks') [kind, full] = ['works', 0.05];
       else if (district === 'park') [kind, full] = ['park', 0.07];
       else if (district === 'hillcrest') [kind, full] = ground === 'shops' ? ['shops', 0.045] : ['homes', 0.024];
@@ -158,6 +161,12 @@ export function wantedRound(world: StaticWorld, x: number, z: number, hour: numb
 export function pull(world: StaticWorld, a: number, b: number, hour: number, rain: number): number {
   const c = cellOf(world, a, b);
   return c ? c.full * share(c.kind, hour, rain) : 0;
+}
+
+/** Whether nobody turns into the pavement a-b now: a quay's in the rain and at night. */
+export function shut(world: StaticWorld, a: number, b: number, hour: number, rain: number): boolean {
+  const c = cellOf(world, a, b);
+  return c?.kind === 'quay' && share(c.kind, hour, rain) === 0;
 }
 
 /** Whether the pavement a-b is the docks'. */

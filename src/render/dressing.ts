@@ -6,8 +6,7 @@
 import { houseFence, housePorch, lotsOf, type HouseLot } from './city/houseLots';
 import { IDENTITY, localX, localZ, toWorld, worldBounds, worldX, worldZ, type Frame } from '../world/frame';
 import { mkRect, rectContains, rectsOverlap, type Rect, type Side } from '../world/layout';
-import { marketTables } from '../world/quays';
-import { nearestOnLine } from '../world/outline';
+import { marketTables, sandBeds } from '../world/quays';
 import { CURB_H } from '../world/constants';
 import { gardenOf } from '../world/gables';
 import { beachX } from './city/shoreLand';
@@ -255,9 +254,6 @@ function beach(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
   }
 }
 
-/** The umbrellas on a quay's sand stand this far (m) from the water: the walk round it lies between. */
-const SAND_IN = 11.5;
-
 /** The harbour's quays with a use of their own (world/quays.ts): umbrellas over the market's benches, umbrellas and loungers on the small beach, bollards along the boats' jetties and drums in their yard. */
 function quays(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
   const L = world.layout;
@@ -269,15 +265,13 @@ function quays(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
   };
   // Over the benches: no rule keeps an umbrella's pole off the two it stands between.
   marketTables(L.plan).forEach(({ x, z }, k) => out.push(item('umbrella', 'quay', x, world.groundHeight(x, z), z, k, PALETTE[k % PALETTE.length]!)));
+  for (const { x, z, loungers } of sandBeds(L)) {
+    if (!add('umbrella', x, z, x, PALETTE[2]!)) continue;
+    // (Its back is at +z of the model.)
+    for (const l of loungers) out.push(item('lounger', 'quay', l.x, world.groundHeight(l.x, l.z), l.z, l.rot + Math.PI));
+  }
   for (const { use, rect: r } of L.plan.quays ?? []) {
-    if (use === 'sand') {
-      for (let z = r.minZ + 6, row = 0; z < r.maxZ - 4; z += 5.2, row++) for (let x = r.minX + 3 + (row % 2) * 2.4; x < r.maxX - 2; x += 5.4) {
-        const [ux, uz] = [x + (hash01(61, Math.round(x), row) - 0.5) * 1.2, z + (hash01(62, Math.round(x), row) - 0.5) * 1.2];
-        // Well on the sand, the loungers looking out over the harbour.
-        if (Math.min(...L.coast.map((c) => nearestOnLine(c.pts, ux, uz, true).d)) < SAND_IN || hash01(63, Math.round(x), row) < 0.12 || !add('umbrella', ux, uz, hash01(64, row) * 6.28, PALETTE[2]!)) continue;
-        for (const side of [-1, 1]) if (hash01(65, Math.round(x) + side, row) < 0.85) add('lounger', ux + side * 0.85, uz + 0.5, (hash01(66, Math.round(x), row + side) - 0.5) * 0.3);
-      }
-    } else if (use === 'boats') {
+    if (use === 'boats') {
       for (const { rect: j } of L.plan.jetties ?? []) {
         if (j.minX < r.minX || j.maxX > r.maxX || j.minZ > r.maxZ) continue;
         for (let z = r.maxZ + 1; z < j.maxZ; z += 5) for (const x of [j.minX + 0.3, j.maxX - 0.3]) add('bollard', x, z, 0);

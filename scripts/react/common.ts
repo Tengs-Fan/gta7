@@ -6,6 +6,8 @@ import type { PlayerInput } from '../../src/sim/input';
 import { Sim, type SimOptions } from '../../src/sim/sim';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { planByName } from '../../src/world/plans';
+import type { Lane, Turn } from '../../src/world/roads';
+import { startLane } from '../../tests/unit/r2_police_helpers';
 
 export const DT = 1 / 60;
 
@@ -17,6 +19,32 @@ export function arg(name: string, fallback: string): string {
   return a.includes('=') ? a.slice(a.indexOf('=') + 1) : (process.argv[i + 1] ?? fallback);
 }
 export const nums = (s: string) => s.split(',').map(Number);
+
+/** `--near x,z,r`: only within r m of (x, z). */
+const [nearX, nearZ, nearR] = nums(arg('near', '0,0,0')) as [number, number, number];
+export const isNear = (x: number, z: number): boolean => nearR === 0 || Math.hypot(x - nearX, z - nearZ) < nearR;
+
+/** The seed's start lane; with --near, one there. */
+export function startNear(sim: Sim, seed: number): Lane {
+  if (nearR === 0) return startLane(sim, seed);
+  const ok = sim.roads.lanes.filter((l) => l.length > 45 && isNear(l.sx, l.sz) && isNear(l.ex, l.ez));
+  return ok[(seed * 7919) % ok.length]!;
+}
+
+/** With --near, the bot goes round there: of the turns, the seed's pick of those that keep him within the ring. */
+export function stayNear(bot: { ai: unknown }, seed: number): void {
+  if (nearR === 0) return;
+  let k = seed;
+  (bot.ai as { chooseTurn(l: Lane): Turn | null }).chooseTurn = (lane) => {
+    const near = lane.turns.filter((t) => t.to.line.index >= 0 && isNear(t.to.ex, t.to.ez));
+    // (He flees: over the arrows if they lead away.)
+    const legal = near.filter((t) => t.legal);
+    // (Where every way leads out of the ring, the one that leads out least.)
+    const back = [...lane.turns].sort((a, b) => Math.hypot(a.to.ex - nearX, a.to.ez - nearZ) - Math.hypot(b.to.ex - nearX, b.to.ez - nearZ)).slice(0, 1);
+    const from = legal.length ? legal : near.length ? near : back;
+    return from[(k++ * 7919) % Math.max(1, from.length)] ?? null;
+  };
+}
 
 /** A sim set up as the game sets it up (`--plan bend`: in the bent city). */
 export function gameSim(seed: number, hour = 12, over: SimOptions = {}): Sim {

@@ -2,17 +2,20 @@
 // (src/world/lakePlan.ts). The jobs, shops and police are tested on it by the 'lake' project in vitest.config.ts.
 
 import { describe, expect, it } from 'vitest';
+import { Rng } from '../../src/core/rng';
 import { shoreLand, shoreLawn } from '../../src/render/city/shoreLand';
 import { dressingItems } from '../../src/render/dressing';
 import { countyDepthAt, countyShore } from '../../src/render/sea';
 import { jettyMoorings } from '../../src/sim/boats';
+import { neutralInput } from '../../src/sim/input';
+import { Sim } from '../../src/sim/sim';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
 import { CURB_H, SEABED_Y } from '../../src/world/constants';
 import { worldX, worldZ } from '../../src/world/frame';
 import { rectContains } from '../../src/world/layout';
 import { lakePlan } from '../../src/world/lakePlan';
 import { lineLength, nearestOnLine, pointAt } from '../../src/world/outline';
-import { marketStalls } from '../../src/world/quays';
+import { marketStalls, quayAt, sandBeds } from '../../src/world/quays';
 import { StaticWorld } from '../../src/world/staticWorld';
 
 const W = new StaticWorld(undefined, lakePlan());
@@ -128,9 +131,65 @@ describe('the quays with a use of their own', () => {
     const sand = L.plan.quays!.find((q) => q.use === 'sand')!.rect;
     const items = dressingItems(W).filter((d) => d.area === 'quay' && rectContains(sand, d.x, d.z));
     expect(items.filter((d) => d.kind === 'umbrella').length).toBeGreaterThan(8);
+    // (People sit on every one the plan has: each must be there.)
+    expect(items.filter((d) => d.kind === 'lounger').length).toBe(sandBeds(L).flatMap((b) => b.loungers).length);
     expect(items.filter((d) => d.kind === 'lounger').length).toBeGreaterThan(10);
     // (The sand lies where a lawn would, and no grass grows on it.)
     for (const d of items) expect([shorePieceAt(d.x, d.z), shoreLawn(L, d.x, d.z) > 0]).toEqual(['lawn', false]);
+  });
+
+  /** Who is on the quays and doing what, `t` s after he has come to (x, z) at `hour`, looking up and down. */
+  const crowd = (x: number, z: number, hour: number, rain: number, t = 60) => {
+    const sim = new Sim({ world: W, seed: 5, streetCrime: true });
+    sim.clock.hours = hour;
+    sim.clock.rate = 0;
+    sim.weather.setFields({ rain, wet: rain });
+    const input = neutralInput();
+    const step = (yaw: number) => {
+      input.aimDir = { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) };
+      input.aimOrigin = { x, y: 3, z };
+      sim.update(1 / 60, input);
+    };
+    Object.assign(sim.player.pos, { x, y: W.groundHeight(x, z), z });
+    step(0);
+    sim.peds.populate();
+    const seen = { sells: 0, sits: 0, buys: 0, all: 0, most: 0 };
+    for (let k = 1; k <= t * 60; k++) {
+      step(1.6 * Math.sin((k / 60) * 0.3));
+      if (k % 30) continue;
+      const peds = sim.characters.filter((c) => !c.removed && c.owner === 'ped');
+      const here = peds.filter((c) => quayAt(L.plan, c.pos.x, c.pos.z));
+      const sells = here.filter((c) => stalls.some((s) => Math.hypot(c.pos.x - s.x, c.pos.z - s.z) < 0.6)).length;
+      const buys = here.filter((c) => c.brain!.mode === 'browse').length - sells;
+      seen.sells = Math.max(seen.sells, sells);
+      seen.buys = Math.max(seen.buys, buys);
+      seen.sits = Math.max(seen.sits, here.filter((c) => c.sit > 0.9).length);
+      seen.all = here.length;
+      seen.most = Math.max(seen.most, peds.length);
+    }
+    return seen;
+  };
+
+  it('have sellers and buyers at the market and people on its benches by day, nobody in the rain or at night', () => {
+    const day = crowd(-88, 618, 12, 0);
+    expect(day.sells).toBe(stalls.length);
+    expect(day.buys).toBeGreaterThan(0);
+    expect(day.sits).toBeGreaterThan(3);
+    expect(day.most).toBeLessThanOrEqual(64);
+    for (const [hour, rain] of [[12, 1], [23, 0]] as const) expect(crowd(-88, 618, hour, rain, 20).all, `${hour} h, rain ${rain}`).toBeLessThanOrEqual(1);
+  });
+
+  it('have people on the loungers of the beach by day, nobody there in the rain or at night', () => {
+    expect(crowd(137, 612, 13, 0).sits).toBeGreaterThan(3);
+    for (const [hour, rain] of [[13, 1], [23, 0]] as const) expect(crowd(137, 612, hour, rain, 20).all, `${hour} h, rain ${rain}`).toBeLessThanOrEqual(1);
+  });
+
+  it('have no taxi fare, parcel or casualty: those wait along the streets', () => {
+    const rng = new Rng(3);
+    for (let k = 0; k < 400; k++) {
+      const p = W.walk.randomPointNear(rng, -88, 590, 0, 120)!;
+      expect(quayAt(L.plan, p.x, p.z), `${p.x}, ${p.z}`).toBeUndefined();
+    }
   });
 
   it('have a boat at each jetty, in water deep enough for it', () => {
