@@ -449,5 +449,5 @@ function cliffs(view: CityView, shore: Shore[], bluff: Rise): void {
       for (let k = 0; k < rows; k++) g.quad(...pts[i]![k]!, ...pts[i + 1]![k]!, ...pts[i + 1]![k + 1]!, ...pts[i]![k + 1]!, [0, 0, 1, 0, 1, 1, 0, 1]);
     }
   }
-  view.add(g.build(), withRockScan(new THREE.MeshStandardMaterial({ color: CLIFF_ROCK, roughness: 0.95, flatShading: true })), { shadow: true, name: 'cliffs' });
+  view.add(g.build(), withRockScan(new THREE.MeshStandardMaterial({ color: CLIFF_ROCK, roughness: 0.95, flatShading: true }), true), { shadow: true, name: 'cliffs' });
 }

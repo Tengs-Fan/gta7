@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import type { Rect } from '../world/layout';
+import { FINITE } from './finite';
 
 /** No water farther than this (m) from the camera is worth the copy. */
 const MIRROR_REACH = 90;
@@ -72,7 +73,7 @@ export class WaterMirrorPass extends Pass {
       name: 'water-mirror', depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tDiffuse: { value: null } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 1.0, 1.0 ); }',
       // (A lamp brighter than this would leave one white texel hopping about in the ripples.)
-      fragmentShader: 'varying vec2 vUv; uniform sampler2D tDiffuse; void main() { gl_FragColor = vec4( min( textureLod( tDiffuse, vUv, 0.0 ).rgb, vec3( 4.0 ) ), 1.0 ); }',
+      fragmentShader: 'varying vec2 vUv; uniform sampler2D tDiffuse; void main() { vec4 c = textureLod( tDiffuse, vUv, 0.0 ); ' + FINITE('c') + ' gl_FragColor = vec4( min( c.rgb, vec3( 4.0 ) ), 1.0 ); }',
     });
     this.quad = new FullScreenQuad(this.copy);
   }
