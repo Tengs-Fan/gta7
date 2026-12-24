@@ -252,7 +252,7 @@ The hotels' pools are on their roofs, not at their feet, because nothing at the 
 
 ### Shops to walk into
 
-The rooms behind ten of the shop fronts (`src/world/shops.ts`) are real (`src/render/city/placeView.ts`).
+The rooms behind twelve of the shop fronts (`src/world/shops.ts`) are real (`src/render/city/placeView.ts`).
 Each kind of shop is one room, modelled and lit in Blender (`scripts/assets/places`): every place of the kind draws the same mesh.
 
 - Within 48 m of its door a place draws the room (one draw), its panes, the glass of its front and the door's leaf with its glass; further off it draws the painted interior every other shop has (one draw).
