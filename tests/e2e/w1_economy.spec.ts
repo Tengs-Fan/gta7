@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { boot, newGame, state, type Api } from './helpers';
+import { places } from '../../src/sim/activities/places';
+import { boot, newGame, pageCity, state, type Api } from './helpers';
 
 // Wave-1 properties and Azura Customs through the real keys: E buys at a property's marker, a car stopped in the
 // customs bay opens its screen, Enter buys there and Esc drives off.
@@ -18,11 +19,11 @@ test.describe('wave-1 economy', () => {
     await page.keyboard.press('KeyE');
     await expect(page.locator('.prompt')).toContainText('Your garage: 0/4', { timeout: 3000 });
     expect((await state(page)).money).toBe(money - 15000);
-    await page.evaluate(() => {
+    await page.evaluate((bay) => {
       const g = (window as Api).__gta7;
       g.spawnVehicle('sedan', true);
-      g.place(-46.6, -253, Math.PI / 2);
-    });
+      g.place(bay.x, bay.z, bay.heading);
+    }, places(pageCity()).garageBays[0]!);
     await page.waitForTimeout(400);
     await page.keyboard.press('KeyF');
     await page.waitForFunction(() => (window as Api).__gta7.state().player.vehicle === null, null, { timeout: 4000 });
@@ -37,7 +38,8 @@ test.describe('wave-1 economy', () => {
       const g = (window as Api).__gta7;
       g.sim.progress.addMoney(50000);
       g.spawnVehicle('sedan', true);
-      g.place(207.5, -25, Math.PI);
+      const bay = g.sim.interactions.markers.find((k: { kind: string }) => k.kind === 'customs');
+      g.place(bay.x, bay.z, Math.PI);
     });
     await expect(page.locator('.customs')).toBeVisible({ timeout: 5000 });
     await page.waitForTimeout(400);
