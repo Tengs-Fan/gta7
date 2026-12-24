@@ -301,6 +301,25 @@ function alongKerbs(layout: CityLayout, pad: PadPoint[]): PadPoint[] {
   });
 }
 
+/** A street's asphalt over a canal and its green banks, whose junction reaches from block to block: its edges bend as the street does. */
+function overBanks(layout: CityLayout, [n, e, s, w]: ReturnType<typeof streetArms>[number]): PadPoint[] | null {
+  if (!layout.shape?.valley || n || s || !e || !w) return null;
+  const edge = (side: 1 | -1): PadPoint[] => {
+    // From the west arm's end over the middle to the east one's.
+    const out: PadPoint[] = [];
+    for (const [arm, sign] of [[w, -1], [e, 1]] as const) {
+      const m = Math.ceil(arm.trim / 2);
+      for (let k = 0; k <= m; k++) {
+        const f = sign < 0 ? 1 - k / m : k / m;
+        if (sign > 0 && k === 0) continue;
+        out.push({ ...armAt(arm, arm.trim * f, side * (arm.half + 0.3)), u: sign * f, v: side });
+      }
+    }
+    return out;
+  };
+  return [...edge(-1), ...edge(1).reverse()];
+}
+
 /** How near (m) a kerb runs by a corner of a junction it bounds. */
 const KERB_NEAR = 2;
 
@@ -321,7 +340,7 @@ export function buildRoads(view: CityView): void {
   // A junction carries how far a point lies from the middle of the two streets that cross there, and half their widths,
   // the second negated (the shader's mark of a junction).
   for (const n of roads.gridNodes) {
-    const pad = alongKerbs(layout, junctionPad(arms[n.id]!));
+    const pad = overBanks(layout, arms[n.id]!) ?? alongKerbs(layout, junctionPad(arms[n.id]!));
     if (pad.length < 3) continue;
     const [hx, hz] = junctionHalf(arms[n.id]!).map((h) => Math.max(1, Math.round(h * 2) / 2)) as [number, number];
     const z = boxW(hx, Math.round(n.x), Math.round(n.z));

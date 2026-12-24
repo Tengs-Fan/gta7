@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { CityView } from '../../src/render/city';
 import { beachX, shoreLand } from '../../src/render/city/shoreLand';
 import { StaticWorld } from '../../src/world/staticWorld';
+import { lakePlan } from '../../src/world/lakePlan';
 import { streetPlan } from '../../src/world/streetPlan';
 
 await vi.hoisted(async () => {
@@ -85,7 +86,7 @@ function open(world: StaticWorld): string[] {
   return out;
 }
 
-it.each([['the grid', () => new StaticWorld()], ['the plan', () => new StaticWorld(undefined, streetPlan())]] as const)('no water shows through the ground of %s', (_, make) => {
+it.each([['the grid', () => new StaticWorld()], ['the plan', () => new StaticWorld(undefined, streetPlan())], ['the Lakefront', () => new StaticWorld(undefined, lakePlan())]] as const)('no water shows through the ground of %s', (_, make) => {
   expect(open(make())).toEqual([]);
 }, 60000);
 
@@ -96,7 +97,7 @@ it('the boardwalk of the plan stops where the sand begins', () => {
   expect(over.map((p) => `${p.x.toFixed(1)} ${p.z.toFixed(1)}`)).toEqual([]);
 });
 
-it.each([['the straight grid', null], ['the plan', streetPlan()]] as const)('no wall of the shore stands up out of a road on %s', (_, plan) => {
+it.each([['the straight grid', null], ['the plan', streetPlan()], ['the Lakefront', lakePlan()]] as const)('no wall of the shore stands up out of a road on %s', (_, plan) => {
   const world = plan ? new StaticWorld(undefined, plan) : new StaticWorld();
   const group = new CityView(world).group;
   group.updateMatrixWorld(true);

@@ -300,9 +300,10 @@ export function buildGround(view: CityView): void {
     }
   }
   if (!view.software) {
-    // Lou's yard, from the middle of the garage's opening.
+    // Lou's yard, from the middle of the garage's opening, over every parcel the garage stands on.
     const mid = (louGarage.rect.minX + louGarage.rect.maxX) / 2;
-    lay(prom, louGarage.frame, louYard, y + 0.004, (x, z) => [...NO_EDGE, x - mid, z - louGarage.rect.minZ, 0, 1]);
+    const yards = layout.ground.filter((g) => g.kind === 'plaza' && g.frame === louGarage.frame && g.rect !== louYard && rectsOverlap(g.rect, louGarage.rect) && g.rect.maxX - g.rect.minX > louGarage.rect.maxX - louGarage.rect.minX + 1);
+    for (const r of [louYard, ...yards.map((g) => g.rect)]) lay(prom, louGarage.frame, r, y + 0.004, (x, z) => [...NO_EDGE, x - mid, z - louGarage.rect.minZ, 0, 1]);
     // The promenade's lawns, and the soil of its beds, a little over the paving inside their kerbs.
     for (const { kind, band: q } of promenadePlan(view.world).panels) {
       if (kind === 'lawn') layBand(patch('grass'), q, y + 0.03, (along, d) => [...NO_EDGE, along, q.to - q.from - along, d - q.near, q.far - d, 0, 1, 0, 0]);

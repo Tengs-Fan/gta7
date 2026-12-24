@@ -54,7 +54,7 @@ const cut = (...p: [number, number][]): Shore[] => p.map(([x, z]) => [x, z, 'qua
 
 const south: Shore[] = [
   // The spit, half a kilometre of rubble out into the lake.
-  [646, 556, 'rock'], [707, 622, 'rock'], [700, 690, 'rock'], [723, 742, 'rock'], [728, 812, 'rock'], [708, 866, 'rock'], [732, 926, 'rock'], [704, 984, 'rock'], [654, 1016, 'rock'], [632, 1008, 'rock'], [654, 984, 'rock'], [674, 940, 'rock'], [654, 908, 'rock'], [674, 872, 'rock'], [684, 818, 'rock'], [648, 796, 'rock'], [656, 762, 'rock'], [643, 700, 'rock'], [653, 652, 'rock'], [628, 604, 'rock'], [584, 588, 'rock'],
+  [636, 566, 'rock'], [704, 634, 'rock'], [700, 690, 'rock'], [723, 742, 'rock'], [728, 812, 'rock'], [708, 866, 'rock'], [732, 926, 'rock'], [704, 984, 'rock'], [654, 1016, 'rock'], [632, 1008, 'rock'], [654, 984, 'rock'], [674, 940, 'rock'], [654, 908, 'rock'], [674, 872, 'rock'], [684, 818, 'rock'], [648, 796, 'rock'], [656, 762, 'rock'], [643, 700, 'rock'], [653, 652, 'rock'], [628, 604, 'rock'], [584, 588, 'rock'],
   // Coral Bay.
   [510, 546, 'rock'], [414, 550, 'rock'], [400, 520, 'quay'], [380, 482, 'quay'], [344, 466, 'quay'], [312, 480, 'quay'], [322, 524, 'quay'],
   // The harbour front, from the east: a long pier, a broad quay round a basin that opens to the south, the short one of the

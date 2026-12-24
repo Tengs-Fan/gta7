@@ -384,6 +384,8 @@ function waterline(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial 
 
 /** Where a road crosses the shore, and this much (m) round it, the shore's wall ends under the road... */
 const LANDING = 1;
+/** The step (m) in which a slanting landing's sides are felt out. */
+const SLANT_STEP = 0.2;
 /** ...by this much (m), clear of a bridge's slab. */
 const UNDER_ROAD = 0.05;
 
@@ -394,16 +396,30 @@ const landings = (world: StaticWorld): Array<{ frame: Frame; rect: Rect; y: numb
 /** How high a wall of the shore may stand at (x, z): under the road that crosses it there. */
 function landingY(world: StaticWorld, x: number, z: number): number {
   const road = landings(world).find((d) => inPlanRect(d.frame, d.rect, x, z, LANDING));
-  return road ? road.y - UNDER_ROAD : Infinity;
+  // A bridge over green banks lands at a slant, on a street that bends.
+  return road ? road.y - UNDER_ROAD : world.layout.shape?.valley && world.roads.isOnRoad(x, z) ? -UNDER_ROAD : Infinity;
+}
+
+/** Where a street's sides cross a stretch of a green bank, to SLANT_STEP: m along it, on the road and off it. */
+function roadEdges(world: StaticWorld, s: Shore): Array<[on: number, off: number]> {
+  const out: Array<[number, number]> = [];
+  if (!world.layout.shape?.valley) return out;
+  const long = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
+  const on = (t: number) => world.roads.isOnRoad(s.x0 + ((s.x1 - s.x0) * t) / long, s.z0 + ((s.z1 - s.z0) * t) / long);
+  for (let t = 0; t < long; t += SLANT_STEP) {
+    const next = Math.min(long, t + SLANT_STEP);
+    if (on(t) !== on(next)) out.push(on(t) ? [t, next] : [next, t]);
+  }
+  return out;
 }
 
 /** How far (m) along a stretch of shore the sides of those roads cross it. */
 function landingSides(world: StaticWorld, s: Shore): number[] {
   const long = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
-  return landings(world).flatMap(({ frame: f, rect: r }) => {
+  return roadEdges(world, s).map(([, off]) => off).concat(landings(world).flatMap(({ frame: f, rect: r }) => {
     const [px, qx, pz, qz] = [localX(f, s.x0, s.z0), localX(f, s.x1, s.z1), localZ(f, s.x0, s.z0), localZ(f, s.x1, s.z1)];
     return ([[px, qx, r.minX - LANDING], [px, qx, r.maxX + LANDING], [pz, qz, r.minZ - LANDING], [pz, qz, r.maxZ + LANDING]] as const).flatMap(([a, b, at]) => ((a < at) !== (b < at) ? [(long * (at - a)) / (b - a)] : []));
-  });
+  }));
 }
 
 /** The quay walls along every stretch of shore but the rocks', each facing out over the water. */
@@ -562,7 +578,7 @@ function cliffs(view: CityView, shore: Shore[]): void {
     const [dx, dz] = [(s.x1 - s.x0) / long, (s.z1 - s.z0) / long];
     // Its columns stand where it crosses the lattice's lines, as the corners of the ground's edge do (shoreLand.ts): elsewhere
     // the sea showed through between the two.
-    const at = [0, long];
+    const at = [0, long, ...roadEdges(view.world, s).flat()];
     for (const [p, d] of [[s.x0, dx], [s.z0, dz]] as const) if (Math.abs(d) > 1e-6) {
       const [lo, hi] = [Math.min(p, p + d * long), Math.max(p, p + d * long)];
       for (let v = (Math.floor(lo / CLIFF_STEP) + 1) * CLIFF_STEP; v < hi; v += CLIFF_STEP) at.push((v - p) / d);
