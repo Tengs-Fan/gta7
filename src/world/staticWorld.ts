@@ -20,7 +20,8 @@ import { RoadNetwork } from './roads';
 import { SidewalkGraph } from './sidewalks';
 import type { StreetPlan } from './streets';
 import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
-import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
+import { hillSignLetters, lookoutRails, riseAt, riseRay, slideAt, terrainCores } from './terrain';
+import { bluffsOf } from './bluffs';
 import { dumpsters } from './backs';
 import { SHELTER, streetcarStreet, WIRE_POLE_H, type StreetcarWires } from './streetcarStreet';
 import { wedgeSolids } from './wedges';
@@ -156,8 +157,7 @@ export class StaticWorld {
     // sign and the parapet of the lookout at Azura Point.
     for (const c of terrainCores(this.layout.rises)) g.addBox(c.minX, c.minZ, c.maxX, c.maxZ, -1, c.y1, 'terrain');
     for (const l of hillSignLetters(this.layout.rises)) for (const b of l.solids) g.addBox(b.minX, b.minZ, b.maxX, b.maxZ, b.y0, b.y1, 'wall');
-    const rail = lookoutRail(this.layout);
-    g.addBox(rail.minX, rail.minZ, rail.maxX, rail.maxZ, rail.y, rail.y + PARAPET_H, 'wall');
+    for (const rail of lookoutRails(this.layout)) g.addBox(rail.minX, rail.minZ, rail.maxX, rail.maxZ, rail.y, rail.y + PARAPET_H, 'wall');
     for (const a of this.layout.attractions) {
       for (const s of a.solids) {
         const r = s.rect;
@@ -250,6 +250,8 @@ export class StaticWorld {
         else g.addPlanBox(frame, r, y0, y1, tag);
       }
     }
+    // The boulders under Azura Point's bluffs.
+    for (const b of bluffsOf(this.layout)?.boulders() ?? []) g.addCircle(b.x, b.z, b.r, WATER_Y - 0.5, WATER_Y + b.r * 1.2, 'rock');
   }
 
   private placesByBuilding(): Map<number, Place[]> {
@@ -489,6 +491,11 @@ export class StaticWorld {
     }
     for (const s of this.layout.sights) h = Math.max(h, sightFloor(s, x, z));
     return Math.max(h, this.places.floorAt(x, z));
+  }
+
+  /** The way down and the slope where the ground at (x, z) is too steep to stand on (a bluff's face, world/bluffs.ts); null everywhere else. */
+  slideAt(x: number, z: number): { x: number; z: number; slope: number } | null {
+    return this.layout.plan.bluffs ? slideAt(this.layout.rises, x, z) : null;
   }
 
   /** Positive when the point is under water by that many metres. */

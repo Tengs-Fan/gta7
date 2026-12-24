@@ -25,6 +25,7 @@ import { distilleryOn, type Distillery, type Shed } from './distillery';
 import { gabledHouse, GABLED_LEAST, inFrom, type Gabled } from './gables';
 import { FLATIRON_IN, SIGHTS, sightOn, type Sight } from './sights';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
+import { bluffsOf, BRINK_BACK } from './bluffs';
 import { HEAD_BROW, riseAt, settleTerrain, type Rise } from './terrain';
 
 export interface Rect {
@@ -158,6 +159,8 @@ export interface Prop {
   y: number;
   rot: number;
   scale: number;
+  /** How far (rad) a tree leans, the way it is turned. */
+  lean?: number;
   /** Packed RGB colour for coloured props such as containers. */
   color: number;
   /** For containers: footprint and height. */
@@ -1025,7 +1028,8 @@ function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): voi
   while (tip.minZ > point.box.minZ && shape.isLand(cx - LOOKOUT_HALF, tip.minZ - 1) && shape.isLand(cx + LOOKOUT_HALF, tip.minZ - 1)) tip.minZ--;
   // The lookout and the lighthouse stand on the level top, back from the brow.
   const toSea = (x: number) => Math.min(...layout.coast.map((c) => nearestOnLine(c.pts, x, tip.minZ, true).d));
-  while (Math.min(toSea(cx - LOOKOUT_HALF), toSea(cx), toSea(cx + LOOKOUT_HALF)) < HEAD_BROW && tip.minZ < tip.maxZ - YARD_D) tip.minZ++;
+  const back = layout.plan.bluffs ? BRINK_BACK : HEAD_BROW;
+  while (Math.min(toSea(cx - LOOKOUT_HALF), toSea(cx), toSea(cx + LOOKOUT_HALF)) < back && tip.minZ < tip.maxZ - YARD_D) tip.minZ++;
   for (const name of [CANAL.name, ...sea.map((s) => s.name)]) layout.water.push({ name, rects: [], bounds: shape.waterBounds(name), area: [] });
   for (const street of layout.streets) {
     for (const span of shape.overWater(street)) {
@@ -1502,7 +1506,10 @@ function carPark(layout: CityLayout, parcels: Parcel[], at: { x: number; z: numb
   const plots = parcels.filter((p) => p.kind === 'row').sort((a, b) => off(a) - off(b)).slice(0, 3);
   for (const p of plots) parcels.splice(parcels.indexOf(p), 1);
   const over = (k: keyof Rect, f: (...v: number[]) => number) => f(...plots.map((p) => p.rect[k]));
-  makeParkingLot(layout, mkRect(over('minX', Math.min), over('minZ', Math.min), over('maxX', Math.max), over('maxZ', Math.max)), rng);
+  const lot = mkRect(over('minX', Math.min), over('minZ', Math.min), over('maxX', Math.max), over('maxZ', Math.max));
+  makeParkingLot(layout, lot, rng);
+  // Its lamp, where the lot got none: at the side, past the bays.
+  if (layout.props.length === from.props) addProp(layout, 'lamp', lot.minX + 0.9, lot.minZ + 7, Math.PI / 2, 1);
   settle(layout, plots[0]!.frame, from);
 }
 
@@ -2473,6 +2480,7 @@ function buildPoint(layout: CityLayout, rng: Rng): void {
       addProp(layout, rng.chance(0.75) ? 'tree' : 'bush', x, z, rng.range(0, 6.28), rng.range(0.8, 1.2));
     }
   }
+  for (const t of bluffsOf(layout)?.trees() ?? []) addProp(layout, 'tree', t.x, t.z, t.way, 0.8).lean = 0.42;
   layout.openSpots.push({ x: cx + 6, z: yard.maxZ + 2, district: 'park' }, { x: base.minX + 8, z: rectCZ(base), district: 'park' });
 }
 

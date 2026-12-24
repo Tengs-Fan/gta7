@@ -32,7 +32,7 @@ const axis = (m: THREE.Matrix4): THREE.Vector3 => new THREE.Vector3().setFromMat
 const deg = THREE.MathUtils.radToDeg;
 
 const flat: CharacterPhysicsHost = {
-  world: { groundHeight: () => 0, bounds: { worldMinX: -1e5, worldMaxX: 1e5, worldMinZ: -1e5, worldMaxZ: 1e5 } } as unknown as StaticWorld,
+  world: { groundHeight: () => 0, slideAt: () => null, bounds: { worldMinX: -1e5, worldMaxX: 1e5, worldMinZ: -1e5, worldMaxZ: 1e5 } } as unknown as StaticWorld,
   onCharacterHitByVehicle: () => {},
   onCharacterLanded: () => {},
   onCharacterSplash: () => {},

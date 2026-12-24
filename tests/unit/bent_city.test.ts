@@ -10,7 +10,7 @@ import { nearestOnLine } from '../../src/world/outline';
 import { laneDist, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { streetPlan } from '../../src/world/streetPlan';
-import { bluffRise, CORE_COVER, CORE_INSET, lookoutRail, riseAt, terrainCores } from '../../src/world/terrain';
+import { bluffRise, CORE_COVER, CORE_INSET, HEAD_BROW, lookoutRail, riseAt, terrainCores } from '../../src/world/terrain';
 import { BENT_PLAN } from '../support/bentPlan';
 
 const box = (f: Frame, r: Rect, by = 0): OBB => ({ ...rectCentre(f, r), hw: (r.maxX - r.minX) / 2 + by, hl: (r.maxZ - r.minZ) / 2 + by, h: f.rot });
@@ -166,7 +166,10 @@ describe.each([BENT_PLAN, streetPlan()])('a city that bends: $name', (plan) => {
       for (let z = q.minZ; z < q.maxZ; z += 1) {
         if (!dry(x, z)) continue;
         const edge = !dry(x + 1, z) || !dry(x, z + 1) || !dry(x - 1, z) || !dry(x, z - 1);
-        if (edge) scarp = Math.max(scarp, up(x, z));
+        // (But for the Bend's spur, where the top reaches the sea and one dives off it: bend.test.ts.)
+        const { spur } = L.plan;
+        if (spur && Math.abs(x - spur[0]) < spur[2] * 1.3 && z < spur[1] + HEAD_BROW + spur[2] * 1.3) expect(Math.hypot(up(x + 1, z) - up(x, z), dry(x, z + 1) ? up(x, z + 1) - up(x, z) : 0), `the spur at ${x}, ${z}`).toBeLessThan(edge ? 12 : 1);
+        else if (edge) scarp = Math.max(scarp, up(x, z));
         else steepest = Math.max(steepest, Math.hypot(up(x + 1, z) - up(x, z), up(x, z + 1) - up(x, z)));
         if (edge) shore++;
         if (W.isOnRoad(x, z)) expect(up(x, z), `on the road at ${x}, ${z}`).toBeLessThan(1e-6);

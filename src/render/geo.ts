@@ -300,6 +300,32 @@ export class GeoBuilder {
     }
   }
 
+  /** A sheet through rows of points, from its top down and along x in each, seen from both sides, its normals smooth. */
+  cloth(rows: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>>, color: RGB): void {
+    const at = (j: number, i: number) => rows[Math.max(0, Math.min(rows.length - 1, j))]![Math.max(0, Math.min(rows[0]!.length - 1, i))]!;
+    const row = rows[0]!.length;
+    for (const side of [1, -1]) {
+      const base = this.n;
+      rows.forEach((r, j) => r.forEach((p, i) => {
+        const [a, b, c, d] = [at(j, i - 1), at(j, i + 1), at(j + 1, i), at(j - 1, i)];
+        const [ux, uy, uz, vx, vy, vz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2], d[0] - c[0], d[1] - c[1], d[2] - c[2]];
+        const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+        const l = (Math.hypot(nx, ny, nz) || 1) * side;
+        this.pos.push(...p);
+        this.nrm.push(nx / l, ny / l, nz / l);
+        this.uv.push(i / (row - 1), 1 - j / (rows.length - 1));
+        if (this.colored) this.col.push(...color);
+        if (this.seeded) this.seeds.push(this.seed);
+      }));
+      for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i + 1 < row; i++) {
+        const [a, b, c, d] = [base + (j + 1) * row + i, base + (j + 1) * row + i + 1, base + j * row + i + 1, base + j * row + i];
+        if (side > 0) this.idx.push(a, b, c, a, c, d);
+        else this.idx.push(b, a, d, b, d, c);
+      }
+      this.n += rows.length * row;
+    }
+  }
+
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));

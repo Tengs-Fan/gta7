@@ -91,6 +91,18 @@ function leadingEdge(v: Vehicle, ux: number, uz: number): number {
   return Math.min(2.2, v.halfL * Math.abs(ux * fx + uz * fz) + v.halfW * Math.abs(ux * fz - uz * fx));
 }
 
+/** On a bluff's face loose sand gives way: how fast (m/s) it carries whatever stands on it down, and how soon (m/s^2). */
+const SLIP_SPEED = 6;
+const SLIP_PUSH = 11;
+
+/** Takes the way up out of a velocity on ground too steep to stand on, and slides it `down`, where it went at `was` m/s before this step. */
+export function slip(vel: { x: number; z: number }, down: { x: number; z: number }, was: number, dt: number): void {
+  const along = vel.x * down.x + vel.z * down.z;
+  const more = Math.max(along, Math.min(SLIP_SPEED, Math.max(0, was) + SLIP_PUSH * dt)) - along;
+  vel.x += down.x * more;
+  vel.z += down.z * more;
+}
+
 /**
  * True when a vehicle centred at (x, z) would have its centre or leading edge on a ledge it cannot climb.
  * Airborne cars are checked too, so a car flying low into a ramp end bounces off instead of landing on top.
@@ -526,8 +538,11 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): v
     }
   }
 
+  const down = v.airborne ? null : world.slideAt(v.pos.x, v.pos.z);
+  const slid = down ? v.vel.x * down.x + v.vel.z * down.z : 0;
   v.vel.x = fx * vF + rx * vR;
   v.vel.z = fz * vF + rz * vR;
+  if (down) slip(v.vel, down, slid, dt);
 
   // --- Integrate horizontal position with step-up blocking (ramp backs, high ledges) ---
   let nx = v.pos.x + v.vel.x * dt;

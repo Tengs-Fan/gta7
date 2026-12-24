@@ -1227,6 +1227,7 @@ export class PropsView {
 
   private static standard(p: Prop, m: THREE.Matrix4): void {
     m.compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot), new THREE.Vector3(p.scale, p.scale, p.scale));
+    if (p.lean) m.multiply(new THREE.Matrix4().makeRotationX(p.lean));
   }
 
   /** Uploads the instances of meshes whose props were moved, and bounds each once (the signals' lit quads span the city). */
