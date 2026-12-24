@@ -544,7 +544,9 @@ export class DriverAI {
   /** A bus's: the lanes with a bus stop, which it takes where it can (sim/buses.ts). */
   round: ReadonlySet<Lane> | null = null;
   /** Letting trouble go by: no faster than `cap` m/s, `shift` m over to the right of his line. */
-  ease: { cap: number; shift: number; /** The streetcar with open doors he waits behind: in line, not held up. */ behind?: Train } | null = null;
+  ease: { cap: number; shift: number } | null = null;
+  /** A streetcar with open doors ahead of him, and how fast he may still come up to it: he waits in line there, not held up. */
+  behind: { cap: number; train: Train } | null = null;
   /** Going straight at a quarry on wheels: the place beside, ahead of or behind him to make for (m, along his way and to his left). */
   station: { ahead: number; side: number } | null = null;
   /** Through the traffic by the best line across the road, in place of waiting behind it to overtake. */
@@ -1343,10 +1345,11 @@ export class DriverAI {
         steerX -= ((q.z - p.z) / tl) * ease.shift;
         steerZ += ((q.x - p.x) / tl) * ease.shift;
         targetSpeed = Math.min(targetSpeed, ease.cap);
-        if (ease.behind && ease.cap <= targetSpeed) {
-          this.limiter = 'light';
-          this.waitLine = Math.min(this.waitLine, v.halfL + 2);
-        }
+      }
+      if (this.behind && this.behind.cap <= targetSpeed) {
+        targetSpeed = this.behind.cap;
+        this.limiter = 'light';
+        this.waitLine = Math.min(this.waitLine, v.halfL + 2);
       }
       if (this.host.time < this.overBody) targetSpeed = Math.min(targetSpeed, 3);
       if (this.keepOut && this.obeyLights) {

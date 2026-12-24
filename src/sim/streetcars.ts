@@ -7,7 +7,7 @@
 import { clamp, moveTowards, wrapAngle } from '../core/math';
 import { makeBrain } from './brains';
 import { hashInts } from '../world/layout';
-import { axisOf } from '../world/roads';
+import { axisOf, laneAlong } from '../world/roads';
 import { streetcarStops, type StreetcarStop } from '../world/busStops';
 import { streetcarLine, trackAt, trackNear, type StreetcarTrack } from '../world/streetcar';
 import type { Character, Vehicle } from './entities';
@@ -49,6 +49,8 @@ const SHORT = 1;
 const LEAST = 8;
 const MOST = 16;
 const SPACED = 30;
+/** For a bus between it and the kerb it keeps its doors shut at most this long (s). */
+const BUS_FIRST = 10;
 /** Time (s) from its doors shutting to its moving off. */
 const DOORS = 1.2;
 /** Held at a crossing turn this long (s), it goes on the green with its bell and the others stop for it. */
@@ -85,6 +87,8 @@ export class Train {
   next = 0;
   stood = 0;
   leaves = 0;
+  /** How long it has kept its doors shut at a stop for a bus beside it. */
+  held = 0;
   /** How long it has stood short of a turn across others' way; what stands in its way and since when. */
   waited = 0;
   blocker: Vehicle | null = null;
@@ -486,9 +490,13 @@ export class StreetcarSystem implements SimSystem {
       } else {
         stopIn(Math.max(0, left));
         if (left < 0.6 && r.speed < 0.12) {
-          for (const v of t.cars) v.atStop = stop.stop;
-          t.stood = 0;
-          this.called++;
+          // (A bus in the lane its people would cross goes first; but not for ever.)
+          t.held += dt;
+          if (t.held > BUS_FIRST || !this.busBeside(sim, t)) {
+            for (const v of t.cars) v.atStop = stop.stop;
+            t.stood = t.held = 0;
+            this.called++;
+          }
         }
       }
     }
@@ -633,6 +641,18 @@ export class StreetcarSystem implements SimSystem {
   // ---------------------------------------------------------------------------
   // The others at its stops
 
+  /** A bus stands or comes past between it and the kerb. */
+  private busBeside(sim: Sim, t: Train): boolean {
+    const r = t.rails!;
+    const p = trackAt(r.track, r.s - STREETCAR_L / 2);
+    return sim.vehicles.some((o) => {
+      if (o.kind !== 'bus' || o.removed || o.destroyed || !o.driver) return false;
+      const [x, z] = [o.pos.x - p.x, o.pos.z - p.z];
+      const right = z * p.dx - x * p.dz;
+      return right > 1 && right < 9 && Math.abs(x * p.dx + z * p.dz) < STREETCAR_L / 2 + o.halfL;
+    });
+  }
+
   /** While its doors stand open, whoever comes up in the lanes between it and the kerb waits behind it. */
   private holdOthers(sim: Sim, t: Train): void {
     const r = t.rails!;
@@ -643,18 +663,20 @@ export class StreetcarSystem implements SimSystem {
     const tail = trackAt(r.track, r.s - STREETCAR_L);
     for (const o of sim.vehicles) {
       const ai = o.ai;
-      if (!ai || o.removed || o.train || !ai.obeyLights || (ai.ease && !ai.ease.behind)) continue;
-      const on = ai.currentLane();
-      if (!on || on.index === 0 || on.from !== lane.from || on.to !== lane.to) continue;
-      const gap = (tail.x - o.pos.x) * tail.dx + (tail.z - o.pos.z) * tail.dz - o.halfL - BEHIND;
+      if (!ai || o.removed || o.train || !ai.obeyLights || (o.pos.x - tail.x) ** 2 + (o.pos.z - tail.z) ** 2 > 60 * 60) continue;
+      // (By his own way: he may still have to come round a corner into the lane.)
+      let left: number | null = null;
+      for (const l of sim.roads.lanesBetween(lane.from, lane.to)) if (l.index > lane.index) left ??= ai.wayTo(l, laneAlong(l, tail.x, tail.z));
+      if (left === null) continue;
+      const gap = left - o.halfL - BEHIND;
       if (gap > 50 || gap < (o.speed * o.speed) / (2 * 5) - 0.5) continue;
-      ai.ease = { cap: gap < 0.3 ? 0 : Math.sqrt(2 * 2.4 * gap), shift: 0, behind: t };
+      ai.behind = { cap: gap < 0.3 ? 0 : Math.sqrt(2 * 2.4 * gap), train: t };
     }
   }
 
   private letGo(t: Train): void {
     for (const v of t.cars) v.atStop = -1;
-    for (const o of this.sim.vehicles) if (o.ai?.ease?.behind === t) o.ai.ease = null;
+    for (const o of this.sim.vehicles) if (o.ai?.behind?.train === t) o.ai.behind = null;
   }
 }
 

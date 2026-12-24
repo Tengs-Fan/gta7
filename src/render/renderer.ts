@@ -1,5 +1,8 @@
 // Owns the three.js renderer and scene; mirrors the simulation every frame.
 
+import { StreetcarJoints } from './streetcarParts';
+import { streetcarLine } from '../world/streetcar';
+import { StreetcarRiders } from './people/streetcarRiders';
 import { ActivityFxView } from './activityFx';
 import { SiteView } from './siteView';
 import * as THREE from 'three';
@@ -359,6 +362,9 @@ export class GameRenderer {
   /** The street's haze (High). */
   private air: AirPass | null = null;
   private warmedUp = false;
+  /** The streetcars' joints and doors, and the people in them. */
+  private readonly streetcars = new StreetcarJoints();
+  private readonly riders = new StreetcarRiders();
   private shadowStandInGroup: THREE.Group | null = null;
   time = 0;
 
@@ -440,7 +446,7 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.activityFx.group);
     this.scene.add(this.streetLighting.group, this.footShadows.mesh);
     this.crowd.smoke = (what, at, way, draw) => (what === 'glow' ? this.effects.ember(at.x, at.y, at.z, draw) : what === 'tip' ? this.effects.puff(at.x, at.y, at.z, 0, 0.16, 0, 1.2, 0.008, 0.07, 0xe4e6e9, 0xc4c8ce, 0.05, -0.12, 0.6) : this.effects.puff(at.x, at.y, at.z, way.x * 1.5, way.y * 1.5, way.z * 1.5, 1.3, 0.03, 0.3, 0xe4e6e9, 0xc4c8ce, 0.035, -0.3, 2));
-    this.scene.add(this.city.group, this.props.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group);
+    this.scene.add(this.city.group, this.props.group, this.crowd.group, this.effects.group, this.markers.group, this.lightSprites.group, this.vehicleParts.group, this.throwView.group, this.streetcars.group);
     this.lightSprites.haze.attach(this.props.group.getObjectByName('lampHalos'));
     this.softwareMaterials?.apply(this.city.group);
     this.softwareMaterials?.apply(this.props.group);
@@ -613,6 +619,9 @@ export class GameRenderer {
     const heliProbe = this.markers.helicopterProbe();
     this.softwareMaterials?.apply(heliProbe);
     this.scene.add(heliProbe);
+    const railProbe = streetcarLine(this.world.roads) ? StreetcarJoints.probe() : new THREE.Group();
+    this.softwareMaterials?.apply(railProbe);
+    this.scene.add(railProbe);
     // The effects' shadow material and the burnt-wreck variants (plain, instanced, fade copy).
     const fxProbe = this.effects.warmupProbes(fadeMaterial);
     // The probes are kept across warm-ups: their software stand-ins are swapped in once.
@@ -657,7 +666,7 @@ export class GameRenderer {
     target?.dispose();
     this.rain.mesh.visible = rainShown;
     if (haze) haze.visible = hazeShown;
-    this.scene.remove(assetProbe, heliProbe);
+    this.scene.remove(assetProbe, heliProbe, railProbe);
     this.scene.remove(fxProbe);
     this.scene.remove(depthProbe);
     depthProbe.geometry.dispose();
@@ -934,6 +943,7 @@ export class GameRenderer {
     this.effects.reset();
     this.activityFx.clear();
     this.crowd.reset();
+    this.riders.reset();
     this.throwView.reset();
     this.country.camp.reset();
     this.flashAge = Infinity;
@@ -1074,6 +1084,7 @@ export class GameRenderer {
           this.fadingIn.push({ view, t: 0 });
         }
       }
+      if (view instanceof VehicleView) view.lead = StreetcarJoints.lead(sim.vehicles, v);
       // Without a bloom halo the light bars, like the traffic lights, must carry their hue in the lamp itself.
       view.sync(v, dt, this.time, night, this.bloom !== null);
       this.chooseDetail(view, v, sim);
@@ -1122,6 +1133,8 @@ export class GameRenderer {
         this.fadingViews.splice(i, 1);
       }
     }
+    this.streetcars.sync(sim.vehicles, (id) => this.vehicleViews.get(id) as VehicleView | undefined, dt, night);
+    this.softwareMaterials?.apply(this.streetcars.group);
     this.drawVehicleParts();
   }
 
@@ -1530,7 +1543,8 @@ export class GameRenderer {
       this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.boarding.cars = sim.vehicles;
-      this.crowd.sync(sim.characters, cam.position.x, cam.position.z, dt, this.me(sim).character.id);
+      this.crowd.aboard = this.riders.people;
+      this.crowd.sync(this.riders.update(sim.characters, sim.vehicles, cam.position.x, cam.position.z, dt, this.software ? 'low' : this.quality), cam.position.x, cam.position.z, dt, this.me(sim).character.id);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;

@@ -2,6 +2,7 @@
 // that follow the simulation (wheels, lights, sirens, damage).
 
 import * as THREE from 'three';
+import { inStreetcar } from './streetcarSeats';
 import { burntMaterial } from './fx/burnt';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp } from '../core/math';
@@ -25,7 +26,7 @@ import { breakPanes, PANE_FRAGMENT, PANE_PARS, PANE_VERTEX, panesOf } from './ca
 import { markPanels, panelInsides } from './carPanels';
 import { asWornPaint, carWear, dirtTints, setWear, wearOf, wearUniforms, type CarWear, type WearUniforms } from './carWear';
 import { doorKit, dropView, viewOf, without, type DoorKit, type DoorPlace } from './carDoors';
-import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
+import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, STREETCAR_SIGN, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
 
@@ -411,7 +412,7 @@ export function cabinLayout(kind: VehicleKind): CabinLayout | null {
 }
 
 /** How far ahead of the middle (m) the driver of an authored cab-forward vehicle sits (its seats: scripts/assets/cars, `rows`). */
-const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, ambulance: 0.72, swat: 1.0, bus: 4.25 };
+const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, ambulance: 0.72, swat: 1.0, bus: 4.25, streetcar: 2.42 };
 
 /**
  * The driver's seat of the authored vehicles climbed into, high over a floor of their own (their drawn seats: scripts/assets/cars):
@@ -420,6 +421,7 @@ const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, am
 const HIGH_SEATS: Readonly<Partial<Record<VehicleKind, Pick<CabinLayout, 'floor' | 'frontZ' | 'footwell' | 'recline'> & { readonly seatX?: number; readonly wheelY: number }>>> = {
   tractor: { floor: 1.75, frontZ: -0.55, seatX: 0, footwell: 1.05, recline: SEAT_RECLINE, wheelY: 1.63 },
   bus: { floor: 1.64, frontZ: 4.3, footwell: 0.53, recline: 0.12, wheelY: 1.5 },
+  streetcar: { floor: 1.54, frontZ: 2.42, seatX: 0, footwell: 0.42, recline: 0.08, wheelY: 1.16 },
   firetruck: { floor: 1.82, frontZ: 2.72, footwell: 1.05, recline: 0.12, wheelY: 1.62 },
 };
 /** A car's footwell, over the ground its wheels stand on (m). */
@@ -694,6 +696,9 @@ function baseProfile(kind: VehicleKind, over?: VehicleBodyProfile): Profile {
         ],
       };
     }
+    case 'streetcar':
+    case 'streetcarmid':
+    case 'streetcarrear':
     case 'bus': {
       // A city bus: an upright bumper, a tall windscreen raked back a little to the destination sign, and a roof
       // rounded down at both ends (the roof's bevelled top at the spec height).
@@ -1120,6 +1125,8 @@ function lampPlaces(kind: VehicleKind, prof: Profile, round: EndRounding, lamp: 
   // (An imported body's are the clear segments of its tail lamps: inboard and low, as the lenses are drawn.)
   if (model) for (const t of model.tail) onLamp(LAMP_ID.reverse, 'reverse', 0, reverseOf(t));
   else onEnd(LAMP_ID.reverse, 'reverse', 0, 0, ly - 0.05, true, reverse);
+  // (A streetcar's sections have lamps at its two ends alone: the others' lie under the road in their models. It never reverses.)
+  if (inStreetcar({ kind })) return out.filter((p) => p.position.y > 0 && p.role !== 'reverse');
   return out;
 }
 
@@ -1535,8 +1542,10 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
   let inside: THREE.BufferGeometry | null = null;
   if (!coarse) {
     const seats = near.interior.clone();
-    seats.setAttribute('lamp', new THREE.Float32BufferAttribute(new Float32Array(seats.getAttribute('position').count * 4), 4));
-    const list = [seats, layout ? cabinInterior(prof, kind, layout, false, true) : null].filter((g): g is THREE.BufferGeometry => g !== null && g.getAttribute('position').count > 0);
+    const lit = new Float32Array(seats.getAttribute('position').count * 4);
+    if (inStreetcar({ kind })) for (let i = 0; i < lit.length; i += 4) lit[i] = -1;
+    seats.setAttribute('lamp', new THREE.Float32BufferAttribute(lit, 4));
+    const list = [seats, layout && !inStreetcar({ kind }) ? cabinInterior(prof, kind, layout, false, true) : null].filter((g): g is THREE.BufferGeometry => g !== null && g.getAttribute('position').count > 0);
     inside = list.length ? mergeGeometries(list) : null;
   }
   const exterior = coarse ? new THREE.BufferGeometry() : richFittings(near.trim, [near.lens], kind, body, inside);
@@ -1799,6 +1808,8 @@ const FLASH_FLAT_RED: Rgb = [1, 0.02, 0.01];
 const FLASH_FLAT_WHITE: Rgb = [1.2, 1.15, 1.05];
 /** The bus saloon's ceiling lights after dark (times the night factor). */
 const CABIN_LIGHT = 1.6;
+/** What a streetcar's floor, walls and seats give back of theirs. */
+const SALOON_LIGHT = 1.1;
 const exteriorMaps = exteriorTextures();
 /** The fittings (vehicleLamps): each car draws its own copy (its plate and lamps); this one stands for them in shared draws. */
 const exteriorMat = asFittings(new THREE.MeshStandardMaterial({ map: exteriorMaps.color, roughnessMap: exteriorMaps.surface, metalnessMap: exteriorMaps.surface, roughness: 1, metalness: 1 }));
@@ -2528,7 +2539,7 @@ export class VehicleView {
   bind(v: Vehicle): void {
     // The bus shows its route (the same for a vehicle every run).
     if (this.signs.length > 0) {
-      const mat = routeMaterial(routeOf(v.id));
+      const mat = routeMaterial(inStreetcar(v) ? STREETCAR_SIGN : routeOf(v.id));
       for (const m of this.signs) m.material = mat;
       for (const l of this.livery) if (this.signs.includes(l.mesh)) l.mat = mat;
     }
@@ -2563,6 +2574,8 @@ export class VehicleView {
     this.rimTint.setScalar(1);
     this.farDirt = 0;
     this.vehicle = null;
+    this.lead = null;
+    this.doorsWanted = false;
     this.group.visible = false;
   }
 
@@ -2573,6 +2586,10 @@ export class VehicleView {
     for (const l of this.lamps) if (l.head && !l.broken) n++;
     return n;
   }
+
+  /** A streetcar's section: whether its door is to stand open, and the front section, whose lamps and signals the rear ones show. */
+  doorsWanted = false;
+  lead: Vehicle | null = null;
 
   /** Whether the head and running tail lamps were lit at the last sync. */
   get lightsOn(): boolean {
@@ -2772,6 +2789,11 @@ export class VehicleView {
    * says so each frame while any is open. Nothing opens on a car without such doors or drawn too simply for them.
    */
   setDoors(list: ReadonlyArray<{ readonly k: number; readonly side: 1 | -1; readonly angle: number }>): void {
+    if (inStreetcar({ kind: this.kind })) {
+      // (Its leaves are drawn with its bellows: streetcarParts.ts.)
+      this.doorsWanted = list.length > 0;
+      return;
+    }
     let key = '';
     for (const d of list) key += `${d.k}${d.side}`;
     if (this.open && this.open.key !== key) this.shutDoors();
@@ -3407,13 +3429,14 @@ export class VehicleView {
       w.rim.updateMatrix();
     }
     // Parked, abandoned and wrecked cars keep their lights off (a deployed police car keeps its siren running).
-    const powered = lampsPowered(v);
-    const lightsOn = lampsLit(v, night);
+    const at = this.lead ?? v;
+    const powered = lampsPowered(at) && !v.destroyed;
+    const lightsOn = lampsLit(at, night) && !v.destroyed;
     // Unlit lenses only glimmer after dark (none by day, so a parked car's lamps are not lit at noon).
-    const head = headGlow(v, night);
+    const head = headGlow(at, night);
     const red = v.destroyed ? 0 : v.braking ? BRAKE_GLOW : lightsOn ? TAIL_RUNNING : TAIL_OFF * night;
     const reverse = v.reversing && v.driver ? REVERSE_GLOW / exposure : 0;
-    this.signals.update(v, dt, time);
+    this.signals.update(at, dt, time);
     for (const l of this.lamps) {
       // A side's indicators (the signal's -1 is the car's left, +x: side 1).
       const ind = l.side !== 0 && !v.destroyed && this.signals.lit(l.side > 0 ? -1 : 1, time) ? INDICATOR_GLOW / exposure : 0;
@@ -3436,7 +3459,11 @@ export class VehicleView {
     for (const [id, side] of REPEATER_SIDES) setLamp(this.fittings, id, 0, 0, !v.destroyed && this.signals.lit(side, time) ? INDICATOR_GLOW / exposure : 0, false);
     // A tractor's beacon turns once a second while its engine runs: a flash as its lamp sweeps past.
     if (this.beacon) this.beacon.emissiveIntensity = powered ? 0.4 + 3 * Math.max(0, Math.sin(time * Math.PI * 2)) ** 4 : 0;
-    if (this.cabinLight) this.cabinLight.emissiveIntensity = powered ? CABIN_LIGHT * night : 0;
+    if (this.cabinLight) {
+      this.cabinLight.emissiveIntensity = powered ? CABIN_LIGHT * night : 0;
+      // (A bus's seats have no such light on them: nothing in it is marked for it.)
+      setLamp(this.fittings, 0, powered ? (SALOON_LIGHT * night) / exposure : 0, 0, 0, false);
+    }
     this.lit.lights = lightsOn;
     this.lit.siren = null;
     if (this.flash) {
