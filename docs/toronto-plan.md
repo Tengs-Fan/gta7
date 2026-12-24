@@ -43,7 +43,7 @@ The dome and the tower share one block, so the tower's base takes the houses at 
 | Second avenue round a circle | yes: Vista Ave and Central Ave, 60 m radius | its four junctions turn the avenue by 46 to 61 degrees where the plan's rule allows 14: traffic, police and the runs through it must be tried |
 | Long narrow blocks | yes, in Southgate and along the valley | the lanes behind the houses: a plan has only dead-end drives now |
 | Flatiron corner | yes, about 50 degrees where the plan's rule asks for 60 | the building |
-| Spit | yes, 450 m long | a track along it |
+| Spit | yes, 450 m long, with a dirt track, trees and bushes (`extras.wild`) | nothing |
 
 High bridges are the one thing geometry does not give.
 The river is the sea's level, one metre under the streets, so a bridge over it stands a metre high.
