@@ -9,7 +9,7 @@ import type { StaticWorld } from '../world/staticWorld';
 import { bikeTouchdown, stepBike } from './bikePhysics';
 import { stepBoat } from './boatPhysics';
 import type { Vehicle } from './entities';
-import type { VehicleSpec } from './specs';
+import { STREETCAR_DOORS, streetcarFront, type VehicleSpec } from './specs';
 
 export const VEHICLE_GRAVITY = 17;
 /**
@@ -361,7 +361,8 @@ function speedOf(x: number, z: number): number {
 }
 
 export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): void {
-  if (v.removed) return;
+  // (On the rails, and in its rear sections, a streetcar moves as a whole: Train.move.)
+  if (v.removed || (v.train && (v.train.rails || v.train.cars[0] !== v))) return;
   const s = v.spec;
   const world = host.world;
   const c = v.controls;
@@ -730,7 +731,7 @@ function staticHit(c: StaticCollider): void {
 
 /** Resolves overlap with static colliders; returns true if any contact happened. */
 export function collideVehicleStatic(v: Vehicle, host: VehiclePhysicsHost): boolean {
-  if (v.removed) return false;
+  if (v.removed || v.train?.rails) return false;
   vehicleObb(v, obbA);
   obbBounds(obbA, bounds);
   const st = staticState;
@@ -826,6 +827,8 @@ export function collideVehicles(vehicles: Vehicle[], host: VehiclePhysicsHost): 
       const dx = a.pos.x - b.pos.x;
       const dz = a.pos.z - b.pos.z;
       if (dx * dx + dz * dz > (ra + rb) * (ra + rb)) continue;
+      // (On a client a streetcar's sections have no Train: by their numbers.)
+      if (STREETCAR_DOORS[a.kind] !== undefined && streetcarFront(a) === streetcarFront(b)) continue;
       // Vertical separation (airborne car flying over another).
       if (a.pos.y > b.pos.y + b.spec.height - 0.2 || b.pos.y > a.pos.y + a.spec.height - 0.2) continue;
       vehicleObb(a, obbA);
@@ -837,10 +840,11 @@ export function collideVehicles(vehicles: Vehicle[], host: VehiclePhysicsHost): 
 }
 
 function resolvePair(a: Vehicle, b: Vehicle, ct: Contact, host: VehiclePhysicsHost): void {
-  const ma = a.spec.mass;
-  const mb = b.spec.mass;
-  const ia = a.inertia;
-  const ib = b.inertia;
+  // (A streetcar's section has all of the car behind it, and on the rails nothing pushes it out of its place.)
+  const ma = a.train?.mass ?? a.spec.mass;
+  const mb = b.train?.mass ?? b.spec.mass;
+  const ia = a.inertia * (ma / a.spec.mass) * (a.train?.rails ? 1e6 : 1);
+  const ib = b.inertia * (mb / b.spec.mass) * (b.train?.rails ? 1e6 : 1);
   const wa = 1 / ma;
   const wb = 1 / mb;
   const corr = ct.depth + 0.001;
@@ -855,6 +859,14 @@ function resolvePair(a: Vehicle, b: Vehicle, ct: Contact, host: VehiclePhysicsHo
   } else if (pushBlocked(b, w, -ct.nx, -ct.nz, corr * kb)) {
     ka = pushBlocked(a, w, ct.nx, ct.nz, corr) ? 0 : 1;
     kb = 0;
+  }
+  if (a.train?.rails || b.train?.rails) {
+    // Whoever is caught between it and a wall stops it instead.
+    const [t, o] = a.train?.rails ? [a.train.rails, b] : [b.train!.rails!, a];
+    const way = a.train?.rails ? -1 : 1;
+    if (pushBlocked(o, w, way * ct.nx, way * ct.nz, corr)) t.speed = 0;
+    ka = a.train?.rails ? 0 : 1;
+    kb = b.train?.rails ? 0 : 1;
   }
   a.pos.x += ct.nx * corr * ka;
   a.pos.z += ct.nz * corr * ka;
@@ -922,6 +934,8 @@ function resolvePair(a: Vehicle, b: Vehicle, ct: Contact, host: VehiclePhysicsHo
  * speed it already had) nor up faster than LAUNCH_MAX_VY.
  */
 export function launchVehicle(v: Vehicle, dirX: number, dirZ: number, strength: number, spin: number): void {
+  // (No blast lifts a streetcar.)
+  if (v.train) return;
   const s0 = Math.hypot(v.vel.x, v.vel.z);
   const push = v.destroyed ? strength * 0.5 : strength;
   v.vel.x += dirX * push;

@@ -661,6 +661,12 @@ def build(c, h=None):
         o = rounded([(-1, z0, 0), (x1, z0, 0.05), (x1, z1, 0.05), (-1, z1, 0)])
         s.region('bed', top_view, o, lambda P: (P[:, 1] > c.top(P[:, 2]) - 0.12) & (P[:, 2] < z1 + 0.05), over=('paint', 'gap', 'seam', 'lip'))
         pieces.append(s.inset(('bed',), lambda V, N: np.stack([0 * V[:, 0], (c.top(z0) - depth) - V[:, 1], 0 * V[:, 2]], 1), 'plastic'))
+    # Doorways through the flanks (z0, z1, y0, y1) and gangways through the ends (end, half width, y0, y1).
+    whole = tuple(n for n in s.names if n != 'hole')
+    for z0, z1, y0, y1 in getattr(c, 'doorways', ()):
+        s.region('hole', side_view, rounded([(z0, y0, 0.03), (z1, y0, 0.03), (z1, y1, 0.06), (z0, y1, 0.06)]), lambda P: P[:, 0] > 0.8, over=whole)
+    for end, x1, y0, y1 in getattr(c, 'gangways', ()):
+        s.region('hole', front_view, rounded([(-0.2, y0, 0), (x1, y0, 0.06), (x1, y1, 0.15), (-0.2, y1, 0)]), lambda P, end=end: end * P[:, 2] > half - 0.03, over=whole)
     pieces += recesses(c, s, fv, rv)
     s.keep(~s.is_('hole'))
     pieces += fittings(c, s)
@@ -727,7 +733,8 @@ def fittings(c, s):
         out.append(q)
     # Number plates.
     for end, y in ((1, c.plate_f), (-1, c.plate_r)):
-        out.append(plate(c, end, y))
+        if y is not None:
+            out.append(plate(c, end, y))
     # Mirrors.
     if c.mirror:
         out += mirror(c)

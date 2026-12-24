@@ -28,6 +28,9 @@ const FILES: Readonly<Partial<Record<VehicleKind, string>>> = {
   firetruck: 'veh.car.firetruck',
   swat: 'veh.car.swat',
   tractor: 'veh.car.tractor',
+  streetcar: 'veh.car.streetcar',
+  streetcarmid: 'veh.car.streetcarmid',
+  streetcarrear: 'veh.car.streetcarrear',
 };
 
 export function carFile(kind: VehicleKind): string | null {
@@ -357,9 +360,9 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   const rear = slope('back');
   const roof = Math.max(front.top[1], rear?.top[1] ?? sideTop);
   const lampSizes = (scene.userData.lamps ?? { head: [0.6, 0.15, 0], tail: [0.6, 0.15, 0] }) as { head: Triple; tail: Triple };
-  // (Not in the bus, whose saloon runs from end to end, nor the tractor, whose cab stands on its bonnet's end.)
+  // (Not in the bus and the streetcar, whose saloons run from end to end, nor the tractor, whose cab stands on its bonnet's end.)
   const rb: Pt = rear?.foot ?? [z0, beltY];
-  const walls = kind === 'bus' || kind === 'tractor' ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.02, y0: 0.3, frontTop: Math.max(beltY, front.low) - 0.02, rearTop: Math.max(beltY, rear?.low ?? 0) - 0.02 };
+  const walls = kind === 'bus' || kind === 'tractor' || kind.startsWith('streetcar') ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.02, y0: 0.3, frontTop: Math.max(beltY, front.low) - 0.02, rearTop: Math.max(beltY, rear?.low ?? 0) - 0.02 };
   // (The van's goes up to its roof: past the driver one looked through the hold and out at the back.)
   if (walls && kind === 'van') Object.assign(walls, { rear: z0 - 0.12, half: cabinHalf + 0.01, rearTop: roof + 0.05 });
   // (Glass is split finer for the teeth a broken pane leaves in its frame; the riot van's is armoured, and never falls out.)

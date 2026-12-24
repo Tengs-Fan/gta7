@@ -22,6 +22,7 @@ import { assets } from './assets';
 import { snapToTexels } from './shadowCascade';
 import { CanyonFrame, type CanyonLight } from './canyonLight';
 import { newAir, type Air } from './air';
+import { HAZE_HEIGHT, HAZE_SKY, hazeThin, hazeUniforms } from './haze';
 
 interface Key {
   h: number;
@@ -594,6 +595,17 @@ const CITY_UNDERSIDE = new THREE.Color(0.04, 0.024, 0.016);
 const NIGHT_FLOOR = new THREE.Color(0.0042, 0.0072, 0.019);
 const MOON_RING = 0.12;
 
+/** The sky's foot away from the sun once it is down, as a hue. */
+const NIGHTFALL = new THREE.Color(0.42, 0.5, 1);
+/** 0..1: the sun is down, and the red goes out of all but its own side of the sky. */
+function sunGone(sunY: number): number {
+  return smoothstep(0.02, -0.08, sunY);
+}
+/** By night: how much of the haze a light brighter than it cuts through. */
+const LIGHT_THROUGH = 0.6;
+/** From a height the haze shows at most this much ground (m), about what a clear noon does. */
+const FOG_REACH = 960;
+
 /** Moves a palette colour by `k` towards a cool grey of luminance `l`, then scales it. */
 function weatherTint(c: THREE.Color, l: number, k: number, scale: number): void {
   c.lerp(cA.setRGB(l * 0.96, l, l * 1.05), k).multiplyScalar(scale);
@@ -848,6 +860,7 @@ export class Environment {
         uHorizon: col(),
         // The fog's own colour object: the sky's horizon is whatever the fog is when the frame is drawn.
         uFog: { value: this.fog.color },
+        ...hazeUniforms,
         // Shared with the sea, which reflects the same glows and moon halo, and takes the night's colour by night.
         uGlow: this.sea.uSkyGlow,
         uCityGlow: this.sea.uCityGlow,
@@ -886,6 +899,7 @@ export class Environment {
         uCloudSun: col(),
         uCloudAmb: col(),
         uCloudBounce: col(),
+        uCloudWarm: col(),
         uHighSun: col(),
         uHighAmt: { value: 0 },
         uScud: { value: 0 },
@@ -1039,6 +1053,7 @@ export class Environment {
   private readonly palette = newPalette();
   private readonly tmpGlowHorizon = new THREE.Color();
   private readonly tmpNight = new THREE.Color();
+  private readonly tmpHaze = new THREE.Color();
   private readonly deck = { base: 0, thick: 0, flat: 0 };
   /** How far over the city its sodium light reaches the clouds' undersides (m from its centre). */
   private cityReach = 900;
@@ -1266,6 +1281,8 @@ export class Environment {
     (u.uTop!.value as THREE.Color).copy(s.top);
     (u.uHorizon!.value as THREE.Color).copy(s.horizon);
     (u.uGlow!.value as THREE.Color).copy(glow);
+    // From high up the lamps are under one, not all round; and it comes only as the last of the dusk goes.
+    if (this.canyon) (u.uGlow!.value as THREE.Color).multiplyScalar((1 - 0.5 * smoothstep(-0.6, -0.3, sunDir.y)) * (1 - 0.6 * smoothstep(20, 150, camera.position.y)));
     // Overcast, the deck catches it from below instead (see clouds()); rain and storms keep it.
     (u.uCityGlow!.value as THREE.Color).copy(CITY_GLOW).multiplyScalar(cityGlow(hours) * (1 - 0.5 * cloud));
     const away = cityAway(this.glowLand, camera.position.x, camera.position.z);
@@ -1335,6 +1352,7 @@ export class Environment {
       const deck = cloud * (1 - smoothstep(0.12, 0.75, sunDir.y));
       weatherTint(this.fog.color, luminance(this.fog.color), 0.75 * deck, 1 - 0.5 * deck);
     }
+    this.lightHaze(s, night);
     this.fog.near = (this.software ? lerp(70, 50, night) : lerp(180, 90, night)) * (1 - (1 - HAZE_NEAR) * haze);
     // Clear daylight in the county needs a longer atmospheric runway so the far fields and ridge
     // settle into blue distance instead of collapsing into a pale strip at the camera's horizon.
@@ -1479,6 +1497,40 @@ export class Environment {
     a.glow.copy(f.sky).multiplyScalar(0.115 * lerp(1, 0.5, low * (1 - night) * (1 - cloud))).add(this.tmpGlow.lerpVectors(NIGHT_HAZE, NIGHT_HAZE_OPEN, out).multiplyScalar(n));
   }
 
+  /** The haze by bearing (haze.ts), from the dome's own two horizons this frame; the fog's one colour is their mean. */
+  private lightHaze(s: Palette, night: number): void {
+    HAZE_SKY.fill(0);
+    if (!this.canyon) return;
+    const u = this.skyMat.uniforms;
+    const dusk = u.uDusk!.value as number;
+    const under = sunGone(this.sunDir.y);
+    const [west, east] = [u.uHorizonSun!.value as THREE.Color, u.uHorizonAway!.value as THREE.Color];
+    // Lit by the sky alone once the sun is down, it is darker than the sky it stands before.
+    const sun = this.tmpHaze.lerpColors(west, east, 0.3).multiplyScalar(lerp(1, 0.7, under));
+    sun.lerp(cA.setScalar(luminance(sun)), 0.35 * under);
+    // As the red leaves it the city's own light shows in it, as in the night's fog.
+    const own = this.tmpGrad.copy(NIGHT_HORIZON_GLOW).multiplyScalar(FOG_GLOW_STRENGTH * smoothstep(-0.12, -0.3, this.sunDir.y));
+    sun.add(own).toArray(HAZE_SKY, 0);
+    const away = this.tmpNight.lerpColors(west, east, lerp(0.9, 1, under)).multiplyScalar(lerp(1, 0.8, under));
+    away.add(own).toArray(HAZE_SKY, 4);
+    this.fog.color.lerp(this.tmpHaze.lerpColors(away, sun, 0.3), dusk);
+    this.tmpNight.copy(s.top).lerp(east, 0.12).toArray(HAZE_SKY, 8);
+    const low = Math.max(dusk, night);
+    HAZE_SKY[3] = dusk;
+    HAZE_SKY[7] = low;
+    HAZE_SKY[11] = low / HAZE_HEIGHT;
+    const flat = Math.max(Math.hypot(this.sunDir.x, this.sunDir.z), 1e-6);
+    HAZE_SKY[12] = this.sunDir.x / flat;
+    HAZE_SKY[13] = this.sunDir.z / flat;
+    HAZE_SKY[14] = LIGHT_THROUGH * night;
+  }
+
+  /** How far off the ground is lost in the haze (m): the fog's far end, further from high up, where the haze is thin. */
+  get fogReach(): number {
+    const y = Math.max(this.skyMat.uniforms.uCamY!.value as number, 0);
+    return Math.min(Math.max(this.fog.far, FOG_REACH), this.fog.far / hazeThin(y, -y, HAZE_SKY[11]!));
+  }
+
   /** Centres the sun's shadow map on the focus, snapped to whole texels (the live map size's: 1024 on Medium) as seen from `eye` (snapToTexels). */
   private placeShadow(focus: THREE.Vector3, L: THREE.Vector3, eye: THREE.Vector3): void {
     const shadow = this.sun.shadow;
@@ -1566,7 +1618,7 @@ export class Environment {
     if (useMoon) highSun.copy(cloudSun);
     // From above the sky's light; from below the ground's by day and the night's blue.
     const amb = u.uCloudAmb!.value as THREE.Color;
-    amb.copy(s.top).lerp(s.horizon, lerp(0.45, 0.2, evening(sunY))).multiplyScalar(0.85).addScalar(0.1 * dayK * (1 - 0.4 * cloud)).multiplyScalar(darken * (1 + 0.25 * storm));
+    amb.copy(s.top).lerp(s.horizon, lerp(0.45, 0.2, evening(sunY)) * (1 - 0.8 * sunGone(sunY))).multiplyScalar(0.85).addScalar(0.1 * dayK * (1 - 0.4 * cloud)).multiplyScalar(darken * (1 + 0.25 * storm));
     const bounce = u.uCloudBounce!.value as THREE.Color;
     bounce.copy(GROUND_BOUNCE).multiplyScalar((0.06 + 0.32 * dayK) * darken * (1 - 0.7 * cloud)).add(this.tmpNight.copy(NIGHT_UNDERSIDE).multiplyScalar(night));
     // Rain clouds at night keep a moonlit blue: lit by nothing but the city they turned muddy after the tone curve.
@@ -1583,7 +1635,12 @@ export class Environment {
     const al = luminance(awayCol);
     awayCol.lerp(this.tmpNight.copy(dawn ? DAWN_AWAY : DUSK_AWAY).multiplyScalar(al / luminance(dawn ? DAWN_AWAY : DUSK_AWAY)), 0.6);
     (u.uDuskGlow!.value as THREE.Color).copy(s.sun).lerp(DUSK_GOLD, 0.7 * smoothstep(0.2, 0, sunY));
+    // Once the sun is down the side away from it turns blue, and the red of its own side pales.
+    const under = sunGone(sunY);
+    awayCol.lerp(this.tmpNight.copy(NIGHTFALL).multiplyScalar((0.7 * luminance(awayCol)) / luminance(NIGHTFALL)), 0.75 * under);
     const sunSide = (u.uHorizonSun!.value as THREE.Color).copy(s.horizon);
+    sunSide.lerp(this.tmpNight.setScalar(luminance(sunSide)), 0.3 * under).multiplyScalar(lerp(1, 0.75, under));
+    (u.uCloudWarm!.value as THREE.Color).copy(sunSide).multiplyScalar(0.3 * under * smoothstep(-0.36, -0.12, sunY) * (1 - cloud));
     if (dawn) sunSide.lerp(this.tmpNight.copy(DAWN_ROSE).multiplyScalar(luminance(s.horizon) / luminance(DAWN_ROSE)), 0.3);
     u.uEarthShadow!.value = smoothstep(0.015, -0.025, sunY) * smoothstep(-0.2, -0.1, sunY) * (1 - cloud);
     u.uEarthShadowH!.value = clamp(-sunY * 0.9, 0, 0.2) + 0.005;

@@ -8,7 +8,9 @@ import type { StaticWorld } from '../world/staticWorld';
 import type { CombatView } from '../sim/viewState';
 import { Mirror } from './mirror';
 import { placeOccupant } from './mirror';
-import { WEAPONS } from '../sim/specs';
+import type { Vehicle } from '../sim/entities';
+import { STREETCAR_KINDS, WEAPONS } from '../sim/specs';
+import { trailing } from '../sim/streetcars';
 import { Predictor, serverOwnState, type PredictedShot, type Pose } from './predictor';
 import { decodeMessage, encodeMessage, peekType, PROTOCOL_VERSION, quantizeInput, type Message, type SnapshotMsg } from './protocol';
 import { BadAddressError, type Transport, type TransportFactory } from './transport';
@@ -456,6 +458,24 @@ export class NetClient {
     });
   }
 
+  /** Where the rear sections of the streetcar he drives were drawn last. */
+  private readonly trailed: Array<{ pos: { x: number; z: number }; heading: number }> = [];
+
+  /** The rear sections behind the front one he drives, which is drawn ahead of the server's word: hung on it as the simulation does. */
+  private trailStreetcar(front: Vehicle): void {
+    let before = front;
+    for (const i of [1, 2] as const) {
+      const v = this.mirror.vehicle(front.id + i);
+      if (!v || v.kind !== STREETCAR_KINDS[i]) return;
+      const was = (this.trailed[i - 1] ??= { pos: { x: v.pos.x, z: v.pos.z }, heading: v.heading });
+      const to = trailing(before, was, i);
+      was.pos.x = v.pos.x = to.x;
+      was.pos.z = v.pos.z = to.z;
+      was.heading = v.heading = to.heading;
+      before = v;
+    }
+  }
+
   /** Draws the predicted player (and his car) in the mirror's objects; everything else stays interpolated. */
   private writeLocal(dt: number): void {
     const m = this.mirror;
@@ -467,7 +487,8 @@ export class NetClient {
     for (const id of p.ownedIds()) m.locallyDriven.add(id);
     const pose = p.renderPose(this.alpha, dt, this.pose);
     const pc = p.char;
-    const pv = pc.state === 'inVehicle' ? pc.vehicle : null;
+    const pv = pc.state === 'inVehicle' && pc.seat === 0 ? pc.vehicle : null;
+    if (pv?.kind !== 'streetcar') this.trailed.length = 0;
     const mv = pv ? m.vehicle(pv.id) : null;
     if (pv && mv) {
       mv.pos.x = pose.x;
@@ -499,6 +520,14 @@ export class NetClient {
       mc.state = 'inVehicle';
       mv.driver = mc;
       placeOccupant(mc, mv);
+      if (mv.kind === 'streetcar') this.trailStreetcar(mv);
+    } else if (pc.state === 'inVehicle' && pc.vehicle && pc.seat > 0 && m.vehicle(pc.vehicle.id)) {
+      // Aboard as a passenger (a streetcar's rear section), a moment before the server says so.
+      const at = m.vehicle(pc.vehicle.id)!;
+      mc.vehicle = at;
+      mc.seat = pc.seat;
+      mc.state = 'inVehicle';
+      placeOccupant(mc, at);
     } else {
       if (mc.vehicle && mc.state === 'inVehicle') {
         if (mc.vehicle.driver === mc) mc.vehicle.driver = null;

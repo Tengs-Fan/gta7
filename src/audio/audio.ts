@@ -12,7 +12,7 @@ import type { SimEvents } from '../sim/events';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { PAYPHONE_SPEAKER } from '../sim/payphone';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
-import type { VehicleKind, WeaponId } from '../sim/specs';
+import { STREETCAR_DOORS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { attractionOf } from '../world/attractions';
 import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
@@ -37,6 +37,7 @@ import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
 import { softGroundAt } from '../render/city/verges';
 import { PA_RANGE, TrainVoice, type Hearing } from './trainVoice';
+import { StreetcarVoice, strikeBell } from './streetcarVoice';
 import { DEFAULT_HORN, engineProfile } from './vehicleProfiles';
 
 interface Listener {
@@ -119,6 +120,9 @@ export class AudioEngine {
   private sirenDoppler = 1;
   /** AzuraLink's train, and where the listener hears it from. */
   private train: TrainVoice | null = null;
+  /** The nearest streetcar's, from the first one there is (a city without any has none). */
+  private streetcar: StreetcarVoice | null = null;
+  private gongAt = -Infinity;
   /** The countryside's engines, caws and barks (fieldVoices.ts). */
   private field: FieldVoices | null = null;
   private readonly ear: Hearing = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0 };
@@ -312,7 +316,8 @@ export class AudioEngine {
       on('horn', (e) => {
         // The player's own horn is a continuous voice (updateHorn); AI taps play here.
         if (e.vehicle === this.me(sim).character.vehicle) return;
-        this.horn(e.vehicle.pos.x, e.vehicle.pos.y, e.vehicle.pos.z, e.vehicle.spec.police);
+        if (e.vehicle.kind === 'streetcar') this.gong(e.vehicle);
+        else this.horn(e.vehicle.pos.x, e.vehicle.pos.y, e.vehicle.pos.z, e.vehicle.spec.police);
       }),
       on('pickup', (e) => this.chime(e.kind === 'money' ? 'cash' : 'pickup')),
       on('streetRunCountdown', (e) => this.chime(e.count === 0 ? 'go' : 'countdown')),
@@ -821,6 +826,13 @@ export class AudioEngine {
     }
   }
 
+  /** A streetcar's bell: two strokes. */
+  private gong(v: Vehicle, own = false): void {
+    if (!this.ready()) return;
+    const s = own ? { gain: 1, pan: 0, cutoff: 20000 } : this.spatial(v.pos.x, v.pos.y, v.pos.z, 18, 170);
+    if (s) strikeBell(this.ctx!, this.out(s.pan, s.cutoff), this.ctx!.currentTime + 0.005, 0.16 * s.gain, () => this.envGain());
+  }
+
   /** An AI driver's horn tap (the player's own horn is the continuous voice in updateHorn). */
   horn(x: number, y: number, z: number, police: boolean): void {
     if (!this.ready() || police) return;
@@ -1205,18 +1217,26 @@ export class AudioEngine {
     // A wreck or a sinking car has no engine; the radio dies with a wreck.
     const live = pv && !pv.destroyed && !pv.inWater && !pv.removed ? pv : null;
     this.inVehicle = !!pv;
-    this.engine!.update(live, t, live ? this.softGround(sim.world, live.pos.x, live.pos.z) : false);
-    this.updateHorn(live, t);
+    // (A streetcar has motors, which are the streetcar's own voice, and no radio.)
+    const rails = live !== null && STREETCAR_DOORS[live.kind] !== undefined;
+    if (rails || sim.vehicles.some((v) => v.kind === 'streetcar')) this.streetcar ??= new StreetcarVoice(this.ctx!, this.sfx, this.noise, this.glide);
+    this.engine!.update(rails ? null : live, t, live ? this.softGround(sim.world, live.pos.x, live.pos.z) : false);
+    this.updateHorn(rails ? null : live, t);
+    if (live?.kind === 'streetcar' && live.horn && t - this.gongAt > 0.55) {
+      this.gongAt = t;
+      this.gong(live, true);
+    }
     this.ringAlarms(t);
     this.updateSwitch(sim, live);
     this.updateSiren(sim, inGame, t);
     this.hear(sim);
     this.updateTrain(sim, inGame, t);
+    this.streetcar?.update(inGame ? sim.vehicles : [], this.ear, rails ? live : null, t);
     this.field!.update(lifeSounds, this.ear, t);
     this.radio.setWanted(inGame ? this.me(sim).wanted.level : 0);
     this.radio.setScene(sim.clock.hours, sim.weather.state.kind, !inGame || this.me(sim).down);
     const at = inGame && !pv && this.homeRadio ? this.me(sim).character.pos : null;
-    this.radio.update(dt, (inGame && !!pv && !pv.destroyed) || (!!at && !!sim.world.places.home?.contains(at.x, at.z)));
+    this.radio.update(dt, (inGame && !!pv && !pv.destroyed && !rails) || (!!at && !!sim.world.places.home?.contains(at.x, at.z)));
     this.subtitleTimer = Math.max(0, this.subtitleTimer - step);
     this.bigTimer = Math.max(0, this.bigTimer - step);
     this.failTimer = Math.max(0, this.failTimer - step);

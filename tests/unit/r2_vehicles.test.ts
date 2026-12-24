@@ -775,7 +775,8 @@ describe('vehicle views', () => {
   it('front wheels steer like the physics and wheels spin by their own radius', () => {
     const sim = makeSim({ world: W });
     const p = spot(sim);
-    for (const kind of CAR_KINDS) {
+    // (A streetcar's middle and rear sections are towed: nothing on them steers.)
+    for (const kind of CAR_KINDS.filter((k) => VEHICLE_SPECS[k].steer > 0)) {
       const v = sim.spawnVehicle(kind, p.x, p.z, 0);
       const view = new VehicleView(kind);
       view.bind(v);

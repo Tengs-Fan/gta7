@@ -1,0 +1,88 @@
+// The haze between the camera and what is far off, for everything that takes three's fog. By day it is three's own: one
+// colour, by distance alone. From sundown to the last glow, and at dawn, it is the colour of the sky behind it: warm
+// towards the sun, blue-violet away from it and overhead, darker where one looks down; and from dusk till dawn it lies
+// low, so a tower's upper floors stand clearer than its feet and a city seen from the air is not a wall of one colour.
+// three's fog chunks are patched, so no material needs to know of it. The dome (sky.ts) and the far range take their foot
+// from the same function: what fades into the haze fades into the sky.
+
+import * as THREE from 'three';
+
+/**
+ * Four vec4, written each frame by Environment and shared by every material (three clones a material's uniforms but
+ * keeps a typed array as it is):
+ * 0 the haze towards the sun, and how much of the haze is by bearing at all (0: the plain fog, all of it);
+ * 1 the haze away from the sun, and how much it darkens downwards;
+ * 2 the haze overhead, and one over the height (1/m) in which it thins to 1/e;
+ * 3 the sun's bearing (unit xz), how much of the haze a light brighter than it cuts through, and nothing.
+ */
+export const HAZE_SKY = new Float32Array(16);
+const uniform = { value: HAZE_SKY };
+/** For a shader that includes HAZE_GLSL without three's fog. */
+export const hazeUniforms = { gta7Haze: uniform };
+
+/** In how many metres of height the evening's and the night's haze thins to 1/e. */
+export const HAZE_HEIGHT = 120;
+/** What is left of the haze's light straight down and to some 14 degrees under the horizon, as the dome has it. */
+export const HAZE_BELOW = 0.55;
+
+/** The haze's colour along a unit ray `d`, where the plain fog's is `plain`. */
+export const HAZE_GLSL = /* glsl */ `
+uniform vec4 gta7Haze[ 4 ];
+vec3 gta7Air( vec3 plain, vec3 d ) {
+  float warm = clamp( 0.5 + 0.5 * dot( d.xz, gta7Haze[ 3 ].xy ) / max( length( d.xz ), 1e-4 ), 0.0, 1.0 );
+  vec3 c = mix( gta7Haze[ 1 ].rgb, gta7Haze[ 0 ].rgb, warm * warm );
+  c = mix( gta7Haze[ 2 ].rgb, c, exp( - 6.0 * max( d.y, 0.0 ) ) );
+  return mix( plain, c, gta7Haze[ 0 ].w );
+}`;
+
+/** The mean share of the ground's haze between a height (m) and one `dy` above it, `k` being gta7Haze[ 2 ].w. */
+export function hazeThin(y: number, dy: number, k: number): number {
+  const x = dy * k;
+  return Math.min(1, Math.exp(-Math.max(y, 0) * k) * (Math.abs(x) < 1e-3 ? 1 : (1 - Math.exp(-x)) / x));
+}
+
+const VERT_PARS = /* glsl */ `
+#ifdef USE_FOG
+  varying float vFogDepth;
+  varying vec3 vFogWay;
+  uniform vec4 gta7Haze[ 4 ];
+#endif`;
+
+// (Every shader that reads vFogDepth, the lights' sprites too, takes the thinner haze up there by it.)
+const VERT = /* glsl */ `
+#ifdef USE_FOG
+  vFogWay = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;
+  float gta7Rise = vFogWay.y * gta7Haze[ 2 ].w;
+  vFogDepth = - mvPosition.z * min( 1.0, exp( - max( cameraPosition.y, 0.0 ) * gta7Haze[ 2 ].w ) * ( abs( gta7Rise ) < 1e-3 ? 1.0 : ( 1.0 - exp( - gta7Rise ) ) / gta7Rise ) );
+#endif`;
+
+const FRAG_PARS = /* glsl */ `
+#ifdef USE_FOG
+  varying vec3 vFogWay;
+  ${HAZE_GLSL}
+  vec3 gta7FogColor() {
+    vec3 d = normalize( vFogWay + vec3( 0.0, 0.0, 1e-5 ) );
+    return gta7Air( fogColor, d ) * ( 1.0 - ${(1 - HAZE_BELOW).toFixed(2)} * gta7Haze[ 1 ].w * clamp( - 4.0 * d.y, 0.0, 1.0 ) );
+  }
+#endif`;
+
+const MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
+const FRAG_MIX = /* glsl */ `vec3 gta7Fog = gta7FogColor();
+  // By night a lit street carries further than a dark one.
+  vec3 gta7Lit = gl_FragColor.rgb / ( max( gta7Fog.r, max( gta7Fog.g, gta7Fog.b ) ) + 0.01 );
+  fogFactor *= 1.0 - gta7Haze[ 3 ].z * smoothstep( 1.5, 6.0, max( gta7Lit.r, max( gta7Lit.g, gta7Lit.b ) ) );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, gta7Fog, fogFactor );`;
+
+/** Patches three's fog, once, before any program is compiled. Throws if three's chunk changed. */
+export function installHaze(): void {
+  const c = THREE.ShaderChunk as unknown as Record<string, string>;
+  if (c.fog_fragment!.includes('gta7Fog')) return;
+  if (!c.fog_fragment!.includes(MIX) || !c.fog_vertex!.includes('vFogDepth = - mvPosition.z;')) throw new Error("haze: three's fog has changed");
+  c.fog_pars_vertex = VERT_PARS;
+  c.fog_vertex = VERT;
+  c.fog_pars_fragment += FRAG_PARS;
+  c.fog_fragment = c.fog_fragment!.replace(MIX, FRAG_MIX);
+  const lib = THREE.UniformsLib as unknown as Record<string, Record<string, THREE.IUniform>>;
+  lib.fog!.gta7Haze = uniform;
+  for (const s of Object.values(THREE.ShaderLib)) if (s.uniforms?.fogColor) s.uniforms.gta7Haze = uniform;
+}

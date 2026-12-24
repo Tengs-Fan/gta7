@@ -112,7 +112,7 @@ export const LAKEFRONT: Drawing = {
     streetcar: [[5, 10], [5, 2], [2, 2], [2, 10]],
     quays: [
       { use: 'market', rect: mkRect(-124, 563, -48, 628), lane: { x: -88, z0: 570, z1: 606 }, stroll: [-1.1, 1.1].flatMap((d) => [554, 566.8, 579.6, 592.4, 605.2, 611].map((z): [number, number] => [-88 + d, d < 0 ? z : 1165 - z])) },
-      { use: 'boats', rect: mkRect(54, 552, 94, 600) },
+      { use: 'boats', rect: mkRect(54, 552, 94, 600), stroll: [[65, 557], [65, 573], [67.5, 587.5], [78.5, 587.5], [80, 573], [79.5, 557]] },
       { use: 'sand', rect: mkRect(108, 564, 136, 622), stroll: [[113.5, 556], [113.5, 586], [113.5, 616], [137.4, 616], [137.4, 586], [137.4, 556]] },
     ],
     // The spit, from the end of Ocean Dr to its tip.
