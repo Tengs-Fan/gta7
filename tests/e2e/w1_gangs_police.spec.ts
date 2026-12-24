@@ -35,14 +35,27 @@ test('at 3 stars a roadblock and a spike strip stand ahead on the avenue, and th
     const s = g.sim;
     g.godMode(true);
     s.missions.noBust = true;
-    const lane = s.roads.lanes.filter((l: Api) => l.line.avenue && Math.abs(l.dx) < 0.1 && l.dz > 0 && l.sz < -150 && l.sz > -260 && l.length > 60).sort((a: Api, b: Api) => Math.abs(a.line.pos) - Math.abs(b.line.pos))[0];
-    g.teleport(lane.sx + lane.dx * 4 + 3, lane.sz + lane.dz * 4);
+    // The southbound avenue lane that bends least (the city's avenues are not straight), in the city's north; along its
+    // own first metres.
+    const bend = (l: Api): number => {
+      if (!l.pts) return 0;
+      const n = l.pts.length;
+      const [ax, az, bx, bz] = [l.pts[0], l.pts[1], l.pts[n - 2], l.pts[n - 1]];
+      let most = 0;
+      for (let k = 2; k < n - 2; k += 2) most = Math.max(most, Math.abs((l.pts[k] - ax) * (bz - az) - (l.pts[k + 1] - az) * (bx - ax)) / Math.hypot(bx - ax, bz - az));
+      return most;
+    };
+    const lane = s.roads.lanes.filter((l: Api) => l.line.avenue && l.dz > 0.7 && l.sz < -120 && l.sz > -330 && l.length > 60).sort((a: Api, b: Api) => bend(a) - bend(b) || Math.abs(a.line.pos) - Math.abs(b.line.pos))[0];
+    const [sx, sz, ex, ez] = lane.pts ? [lane.pts[0], lane.pts[1], lane.pts[2], lane.pts[3]] : [lane.sx, lane.sz, lane.sx + lane.dx, lane.sz + lane.dz];
+    const d = Math.hypot(ex - sx, ez - sz);
+    const [dx, dz] = [(ex - sx) / d, (ez - sz) / d];
+    g.teleport(sx + dx * 4 + 3, sz + dz * 4);
     g.spawnVehicle('sedan', true);
     const v = s.player.vehicle;
-    v.pos.x = lane.sx + lane.dx * 4;
-    v.pos.z = lane.sz + lane.dz * 4;
-    v.heading = lane.heading;
-    g.setCamera(lane.heading, -0.1);
+    v.pos.x = sx + dx * 4;
+    v.pos.z = sz + dz * 4;
+    v.heading = Math.atan2(dx, dz);
+    g.setCamera(v.heading, -0.1);
     g.setWanted(3);
   });
   await page.keyboard.down('KeyW');
