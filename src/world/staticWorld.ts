@@ -54,6 +54,19 @@ export const FERRIS_LEG_Z = 3.2;
 /** From a room's doorstep to its marker on the pavement (m), as in the old city. */
 const DOOR_TO_MARKER = 2;
 
+const cities = new Map<StreetPlan | undefined, CityLayout>();
+
+/**
+ * The game's own city on `plan`, laid out once: that takes seconds on a plan that bends, and nothing changes a layout
+ * after its first world stands (locks, broken props and the like belong to the world). Another seed's is made anew.
+ */
+function cityOf(seed: number, plan?: StreetPlan): CityLayout {
+  if (seed !== CITY_SEED) return generateCity(seed, plan);
+  let city = cities.get(plan);
+  if (!city) cities.set(plan, (city = generateCity(seed, plan)));
+  return city;
+}
+
 export class StaticWorld {
   readonly layout: CityLayout;
   readonly roads: RoadNetwork;
@@ -79,7 +92,7 @@ export class StaticWorld {
   private readonly countyFloor = (x: number, z: number) => countryFloor(this.layout.country, x, z);
 
   constructor(seed: number = CITY_SEED, plan?: StreetPlan) {
-    this.layout = generateCity(seed, plan);
+    this.layout = cityOf(seed, plan);
     this.epitaphStones = new Set(attractionOf(this.layout, 'cemetery').anchors.epitaphs.map((e) => e.prop));
     this.roads = new RoadNetwork(this.layout);
     this.walk = new SidewalkGraph(this.layout, this.roads);
