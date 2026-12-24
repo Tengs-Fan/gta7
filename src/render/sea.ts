@@ -174,6 +174,8 @@ export const MAX_PILING_DECKS = 12;
 /** Points along x and along z of Las Lomas County's depth map (countyShore): 1.65 m and 2.4 m apart over its 1690 x 1250 m box. */
 export const COUNTY_TEXELS_X = 1024;
 export const COUNTY_TEXELS_Z = 512;
+/** The same for the islands off a city that has some (Country.isles), along z: 2 m apart over their box. */
+export const ISLE_TEXELS_Z = 192;
 /** Rectangles of the county's land the drawn shelf falls away from (Country.shelf has fourteen). */
 export const MAX_COUNTY_LAND = 14;
 /** Water depths (m) over which the beach's surf foam fades in seaward of the swash (4.1-7.6 m out on the 1:34 sand). */
@@ -288,7 +290,11 @@ export interface CountyShore {
   lake: Rect;
   /** WATER_Y less the county's ground (m, negative on land), row by row along +x, the rows going +z. */
   depth: Float32Array;
+  /** How open the water by the shore lies, 0 in a marsh to 1 on an open coast (countyOpen), point by point as the depth. */
+  open: Float32Array;
   land: readonly Rect[];
+  /** The islands off the city, which have a box and a map of their own: ISLE_TEXELS_Z rows, laid under the county's in the texture. */
+  isles: { box: Rect; depth: Float32Array; open: Float32Array } | null;
 }
 
 /**
@@ -296,9 +302,17 @@ export interface CountyShore {
  * whose quay walls are no beach (its headland's ground would draw swash along them up to the box's edge).
  */
 export function countyShore(country: Country): CountyShore {
+  const { bounds: box, isles } = country;
+  // (The islands' box ends in the north where the city's quays begin: their harbour side is no open coast.)
+  const bake = (b: Rect, NZ: number, northOpen: boolean) => {
+    const depth = bakeDepth(country, b, NZ);
+    return { box: b, depth, open: countyOpen(b, depth, northOpen) };
+  };
+  return { ...bake(box, COUNTY_TEXELS_Z, true), lake: country.lake, land: country.shelf, isles: isles && bake(isles, ISLE_TEXELS_Z, false) };
+}
+
+function bakeDepth(country: Country, b: Rect, NZ: number): Float32Array {
   const NX = COUNTY_TEXELS_X;
-  const NZ = COUNTY_TEXELS_Z;
-  const b = country.bounds;
   const depth = new Float32Array(NX * NZ);
   for (let j = 0; j < NZ; j++) {
     const z = b.minZ + ((b.maxZ - b.minZ) * j) / (NZ - 1);
@@ -307,22 +321,64 @@ export function countyShore(country: Country): CountyShore {
       depth[j * NX + i] = THREE.DataUtils.fromHalfFloat(THREE.DataUtils.toHalfFloat(WATER_Y - countryGround(country, x, z)));
     }
   }
-  return { box: b, lake: country.lake, depth, land: country.shelf };
+  return depth;
 }
 
-/** CPU twin of the shader's seaCountyDepth: the county's map sampled bilinearly at (x, z) inside its box, else Infinity. */
-export function countyDepthAt(c: CountyShore, x: number, z: number): number {
-  const b = c.box;
-  if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return Infinity;
+/** Waves need open water to grow: the shore counts it out to this far (m)... */
+const FETCH = 300;
+/** ...in this many directions, and is sheltered to open between these shares of it (a straight coast has half of it all round). */
+const FETCH_WAYS = 16;
+const FETCH_OPEN = [0.14, 0.42] as const;
+/** The depths (m) between which a texel is asked: the waterline and what the wash reaches, a texel more either way. */
+const FETCH_BAND = [-0.6, 1.3] as const;
+
+/** How open the water lies along the county's waterline (CountyShore.open), from its depth map; 1 away from it. */
+function countyOpen(b: Rect, depth: Float32Array, northOpen: boolean): Float32Array {
   const NX = COUNTY_TEXELS_X;
-  const NZ = COUNTY_TEXELS_Z;
+  const NZ = depth.length / NX;
+  const open = new Float32Array(NX * NZ).fill(1);
+  const step = 5;
+  const ways = Array.from({ length: FETCH_WAYS }, (_, k) => {
+    const a = ((k + 0.5) * 2 * Math.PI) / FETCH_WAYS;
+    return [(Math.cos(a) * step * (NX - 1)) / (b.maxX - b.minX), (Math.sin(a) * step * (NZ - 1)) / (b.maxZ - b.minZ)] as const;
+  });
+  const last = FETCH / step;
+  for (let j = 0; j < NZ; j++) {
+    for (let i = 0; i < NX; i++) {
+      const d = depth[j * NX + i]!;
+      if (d < FETCH_BAND[0] || d > FETCH_BAND[1]) continue;
+      let sum = 0;
+      for (const [di, dj] of ways) {
+        // From two steps out: the shore the texel lies on is no land across the water.
+        let r = 2;
+        for (; r < last; r++) {
+          const u = Math.round(i + di * r);
+          const v = Math.round(j + dj * r);
+          if (v < 0 && !northOpen) break;
+          if (u < 0 || v < 0 || u >= NX || v >= NZ) r = last;
+          else if (depth[v * NX + u]! < 0) break;
+        }
+        sum += Math.min(r, last);
+      }
+      open[j * NX + i] = THREE.MathUtils.smoothstep(sum / (last * FETCH_WAYS), FETCH_OPEN[0], FETCH_OPEN[1]);
+    }
+  }
+  return open;
+}
+
+/** CPU twin of the depth of the shader's seaCountyAt: the county's map sampled bilinearly at (x, z) inside its box, else Infinity. */
+export function countyDepthAt(c: CountyShore, x: number, z: number): number {
+  const at = rectContains(c.box, x, z) ? c : c.isles && rectContains(c.isles.box, x, z) ? c.isles : null;
+  if (!at) return Infinity;
+  const { box: b, depth: d } = at;
+  const NX = COUNTY_TEXELS_X;
+  const NZ = d.length / NX;
   const u = ((x - b.minX) / (b.maxX - b.minX)) * (NX - 1);
   const v = ((z - b.minZ) / (b.maxZ - b.minZ)) * (NZ - 1);
   const i = Math.min(Math.floor(u), NX - 2);
   const j = Math.min(Math.floor(v), NZ - 2);
   const tu = u - i;
   const tv = v - j;
-  const d = c.depth;
   const k = j * NX + i;
   return (d[k]! * (1 - tu) + d[k + 1]! * tu) * (1 - tv) + (d[k + NX]! * (1 - tu) + d[k + NX + 1]! * tu) * tv;
 }
@@ -363,6 +419,7 @@ export function seaDrawnDepth(shore: SeaShore, x: number, z: number, county?: Co
 
 /** CPU twin of the shader's seaOnBeach: 1 where the surf bands and the swash may run, fading to 0 off the city's beach, and mostly off in Lake Lomas's box. */
 export function seaOnBeach(shore: SeaShore, x: number, z: number, county?: CountyShore): number {
+  if (county?.isles && rectContains(county.isles.box, x, z)) return 1;
   if (county && rectContains(county.box, x, z)) return rectContains(county.lake, x, z) ? 1 - LAKE_SURF : 1;
   return shore.onBeach(x, z);
 }
@@ -459,6 +516,9 @@ export interface SeaUniforms extends SeaWaveUniforms, WaterMirrorUniforms {
   /** Las Lomas County's depth map (countyShore; none until setCountyShore), and its box: minX, minZ, 1 / width, 1 / depth. */
   uCountyDepth: { value: THREE.DataTexture | null };
   uCountyBox: { value: THREE.Vector4 };
+  /** The islands' box, as uCountyBox, and where the two maps' rows lie in the texture: scale and offset of the county's, then the islands'. */
+  uIsleBox: { value: THREE.Vector4 };
+  uCountyRows: { value: THREE.Vector4 };
   /** Lake Lomas's box (minX, minZ, maxX, maxZ; far away until setCountyShore), whose water is fresh. */
   uLakeBox: { value: THREE.Vector4 };
   /** The county's land rectangles (minX, minZ, maxX, maxZ) the drawn shelf falls away from; unused slots lie far away. */
@@ -543,6 +603,8 @@ export function seaUniforms(): SeaUniforms {
     uNight: { value: 0 },
     uCountyDepth: { value: null },
     uCountyBox: { value: new THREE.Vector4(1e6, 1e6, 1, 1) },
+    uIsleBox: { value: new THREE.Vector4(1e6, 1e6, 1, 1) },
+    uCountyRows: { value: new THREE.Vector4(1, 0, 1, 0) },
     uLakeBox: { value: new THREE.Vector4(1e6, 1e6, 1e6, 1e6) },
     uCountyLand: { value: Array.from({ length: MAX_COUNTY_LAND }, () => new THREE.Vector4(1e6, 1e6, 1e6, 1e6)) },
   };
@@ -557,19 +619,32 @@ export function setShore(u: SeaUniforms, shore: SeaShore): void {
 }
 
 /**
- * Feeds the sea Las Lomas County's shore (countyShore): its depth map as a half-float texture, filtered bilinearly with
+ * Feeds the sea Las Lomas County's shore (countyShore): its depth and how open it lies as a half-float texture, filtered bilinearly with
  * no mipmaps (the caller disposes it), its box and its land.
  */
 export function setCountyShore(u: SeaUniforms, c: CountyShore): void {
-  const half = new Uint16Array(c.depth.length);
-  for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(c.depth[i]!);
-  const tex = new THREE.DataTexture(half, COUNTY_TEXELS_X, COUNTY_TEXELS_Z, THREE.RedFormat, THREE.HalfFloatType);
+  const maps = c.isles ? [c, c.isles] : [c];
+  const rows = maps.reduce((s, m) => s + m.depth.length, 0) / COUNTY_TEXELS_X;
+  const half = new Uint16Array(rows * COUNTY_TEXELS_X * 2);
+  let at = 0;
+  for (const { depth, open } of maps) {
+    for (let i = 0; i < depth.length; i++) {
+      half[at++] = THREE.DataUtils.toHalfFloat(depth[i]!);
+      half[at++] = THREE.DataUtils.toHalfFloat(open[i]!);
+    }
+  }
+  const tex = new THREE.DataTexture(half, COUNTY_TEXELS_X, rows, THREE.RGFormat, THREE.HalfFloatType);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   u.uCountyDepth.value = tex;
   const b = c.box;
   u.uCountyBox.value.set(b.minX, b.minZ, 1 / (b.maxX - b.minX), 1 / (b.maxZ - b.minZ));
+  if (c.isles) {
+    const i = c.isles.box;
+    u.uIsleBox.value.set(i.minX, i.minZ, 1 / (i.maxX - i.minX), 1 / (i.maxZ - i.minZ));
+  }
+  u.uCountyRows.value.set((COUNTY_TEXELS_Z - 1) / rows, 0.5 / rows, (ISLE_TEXELS_Z - 1) / rows, (COUNTY_TEXELS_Z + 0.5) / rows);
   u.uLakeBox.value.set(c.lake.minX, c.lake.minZ, c.lake.maxX, c.lake.maxZ);
   u.uCountyLand.value.forEach((v, i) => {
     const r = c.land[i];
@@ -671,6 +746,8 @@ uniform vec4 uShoreBox;
 uniform vec3 uShoreBeach;
 uniform sampler2D uCountyDepth;
 uniform vec4 uCountyBox;
+uniform vec4 uIsleBox;
+uniform vec4 uCountyRows;
 uniform vec4 uLakeBox;
 uniform vec4 uCountyLand[${MAX_COUNTY_LAND}];
 uniform float uQuayPhase;
@@ -685,18 +762,27 @@ uniform vec2 uPilingSize[${MAX_PILING_DECKS}];
 float seaInLake(vec2 p) {
   return step(uLakeBox.x, p.x) * step(p.x, uLakeBox.z) * step(uLakeBox.y, p.y) * step(p.y, uLakeBox.w);
 }
-/** 1 inside Las Lomas County's box (its land and beaches), else 0. */
-float seaInCounty(vec2 p) {
-  vec2 t = (p - uCountyBox.xy) * uCountyBox.zw;
+/** 1 inside the box round the islands off the city, else 0. */
+float seaByIsles(vec2 p) {
+  vec2 t = (p - uIsleBox.xy) * uIsleBox.zw;
   return step(0.0, min(t.x, t.y)) * step(max(t.x, t.y), 1.0);
 }
+/** 1 inside Las Lomas County's box (its land and beaches) or the islands', else 0. */
+float seaInCounty(vec2 p) {
+  vec2 t = (p - uCountyBox.xy) * uCountyBox.zw;
+  return max(step(0.0, min(t.x, t.y)) * step(max(t.x, t.y), 1.0), seaByIsles(p));
+}
 /**
- * The county's water depth from its map (countyShore), its first and last texels' centres on the box's edges; 1e3 off
- * the box. Fetched everywhere, so the lookup stays in uniform control flow.
+ * The county's water from its map (countyShore), its first and last texels' centres on the box's edges: x, its depth, 1e3 off
+ * the box; y, how open it lies by the shore, 0..1. Fetched everywhere, so the lookup stays in uniform control flow.
  */
-float seaCountyDepth(vec2 p) {
-  float d = textureLod(uCountyDepth, (p - uCountyBox.xy) * uCountyBox.zw * vec2(${n((COUNTY_TEXELS_X - 1) / COUNTY_TEXELS_X)}, ${n((COUNTY_TEXELS_Z - 1) / COUNTY_TEXELS_Z)}) + vec2(${n(0.5 / COUNTY_TEXELS_X)}, ${n(0.5 / COUNTY_TEXELS_Z)}), 0.0).r;
-  return seaInCounty(p) > 0.5 ? d : 1e3;
+vec2 seaCountyAt(vec2 p) {
+  float isle = seaByIsles(p);
+  vec4 box = mix(uCountyBox, uIsleBox, isle);
+  vec2 rows = mix(uCountyRows.xy, uCountyRows.zw, isle);
+  vec2 t = (p - box.xy) * box.zw * vec2(${n((COUNTY_TEXELS_X - 1) / COUNTY_TEXELS_X)}, rows.x) + vec2(${n(0.5 / COUNTY_TEXELS_X)}, rows.y);
+  vec2 d = textureLod(uCountyDepth, t, 0.0).rg;
+  return seaInCounty(p) > 0.5 ? d : vec2(1e3, 1.0);
 }
 /** Distance outside the county's land (0 on it). */
 float seaCountyOut(vec2 p) {
@@ -725,8 +811,10 @@ vec4 seaShoreAt(vec2 p) {
 float seaOnBeach(vec2 p, vec4 shore) {
   return max(max(shore.w, 0.0), seaInCounty(p)) * (1.0 - ${n(LAKE_SURF)} * seaInLake(p));
 }
-float seaDepthAt(vec2 p, vec4 shore) {
-  return min(shore.x, seaCountyDepth(p));
+/** The depth at a point (x), and how open the shore there lies, 0..1 (y: the county's; the city's is 1). */
+vec2 seaDepthAt(vec2 p, vec4 shore) {
+  vec2 county = seaCountyAt(p);
+  return vec2(min(shore.x, county.x), county.y);
 }
 /** The drawn seabed's depth: the sim's near land, falling on along the shelf offshore of the city or the county (seaShelfDepth). */
 float seaShelf(vec2 p, float depth, vec4 shore) {
@@ -810,9 +898,9 @@ float seaSurfShelve(vec4 sh) {
  * Foam 0..1: the surf's whitewater over the beach (seaSurfFoam, where the breakers b are felt e deep, a pixel spanning
  * cyc of a wave), on a steep shore a wash pulsing at the waterline instead, the swash running up the sand and back
  * with the breakers that reach it (seaSwash), a pulsing strip along the quay walls, and rings round the pilings (sh:
- * seaShelterAt; px: m per screen pixel).
+ * seaShelterAt; px: m per screen pixel). Where the shore lies less than open (seaDepthAt) the wash is narrower, fainter and in pieces.
  */
-float seaFoam(vec2 p, vec4 shore, float depth, vec4 sh, vec3 b, float e, float noise, float sea, float px, float cyc, float deep) {
+float seaFoam(vec2 p, vec4 shore, float depth, float open, vec4 sh, vec3 b, float e, float noise, float sea, float px, float cyc, float deep) {
   // Where deep (SeaWave.deep) none of the beach's foam can show, and the quay's ends within 1.5 m of the wall.
   float beach = 0.0;
   if (deep < 0.5) {
@@ -822,11 +910,13 @@ float seaFoam(vec2 p, vec4 shore, float depth, vec4 sh, vec3 b, float e, float n
     // The whitewater dissolves 4-8 m out (0.12-0.22 m deep), short of the swash, so the two never merge into a sheet and the
     // foam at the waterline stays a band that hugs it.
     float surf = seaSurfFoam(b, e, depth, noise, cyc) * shelve * smoothstep(${n(SURF_BAND_FADE[0])}, ${n(SURF_BAND_FADE[1])}, depth);
-    float wash = (1.0 - shelve) * (1.0 - smoothstep(0.05, 0.4 + 0.3 * sea, depth)) * (0.35 + 0.5 * surge);
+    float reach = mix(0.2, 1.0, open);
+    float wash = (1.0 - shelve) * (1.0 - smoothstep(0.05 * reach, (0.4 + 0.3 * sea) * reach, depth)) * (0.35 + 0.5 * surge);
     // The swash surges up the sand and draws back with the breakers: seaward of the waterline its threads thin out as the
     // sand's do behind the front (surfaces.ts FS_SAND, the same cover at depth 0), so no line shows where the two meet.
     float swash = swashCover(0.7 + 2.4 * seaSwash(uSurfPhase, p.y) + depth * ${n(BEACH_W / SAND_DROP)}) * (1.0 - smoothstep(0.0, (0.1 + 0.1 * sea) * (0.65 + 0.6 * surge), depth));
-    beach = clamp((max(surf, wash) * (0.95 + 0.25 * sea) + swash) * onBeach, 0.0, 1.0);
+    float pieces = mix(0.6 * smoothstep(-0.1, 0.7, (noise - 0.5) * 12.0), 1.0, open);
+    beach = clamp((max(surf, wash) * (0.95 + 0.25 * sea) + swash) * onBeach * pieces, 0.0, 1.0);
   }
   float d = shore.y;
   float quay = 0.0;
@@ -1138,7 +1228,8 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
         '#include <color_fragment>',
         `#include <color_fragment>
   vec4 seaShore = seaShoreAt( vSeaXZ );
-  float seaDepth = seaDepthAt( vSeaXZ, seaShore );
+  vec2 seaDepthOpen = seaDepthAt( vSeaXZ, seaShore );
+  float seaDepth = seaDepthOpen.x;
   // The city beach's waterline bends (shoreBay): short of it the sea is not drawn and the wet sand under it shows.
   float seaBay = shoreBay( vSeaXZ.y ) * max( seaShore.w, 0.0 ) * ( 1.0 - smoothstep( 0.0, 1.5, seaDepth ) );
   if ( seaBay > 0.0 && seaDepth < seaBay ) discard;
@@ -1167,7 +1258,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   {
     vec2 fuv = vSeaXZ * 0.031 + uFoamDrift;
     float seaNoise = seaTileNear( fuv, seaSlowCubic ).x * 0.6 + seaTileNear( fuv * 2.37 + 0.31, seaSlowCubic ).y * 0.4;
-    seaFoamAmt = seaFoam( vSeaXZ, seaShore, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep ) * mix( 1.0, 0.18, max( lake, seaStill ) );
+    seaFoamAmt = seaFoam( vSeaXZ, seaShore, seaDepth, seaDepthOpen.y, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep ) * mix( 1.0, 0.18, max( lake, seaStill ) );
     // The whitewater is a net of threads, pushed about by the ripples' own noise.
     if ( seaFoamAmt > 0.0 ) seaFoamAmt = foamLace( vSeaXZ + ( ( seaNoise - 0.5 ) * 0.9 + uFoamDrift * 6.0 ) * smoothstep( 0.02, 0.25, seaDepth ), seaFoamAmt, seaPx );
     // No whitecap stands in the shallows, and no ripple layer is read where it has faded out (below).
@@ -1317,7 +1408,7 @@ export function softwareSeaMaterial(u: SeaUniforms, extra: Record<string, THREE.
         sky = mix(sky, dot(sky, vec3(0.2126, 0.7152, 0.0722)) * vec3(${SEA_NIGHT_SKY.map(n).join(', ')}), uNight);
         float fresnel = ${n(SEA_F0)} + ${n(1 - SEA_F0)} * pow(1.0 - max(dot(n, eye), 0.0), 5.0);
         vec4 shore = seaShoreAt(vWorld.xz);
-        float depth = seaDepthAt(vWorld.xz, shore);
+        float depth = seaDepthAt(vWorld.xz, shore).x;
         float light = 1.0 - uNight * 0.94;
         vec3 sea = seaShallows(vec3(${[mid.r, mid.g, mid.b].map((c) => c.toFixed(4)).join(', ')}), depth, vWorld.xz, shore) * ${n(SOFTWARE_BODY)} * light;
         float onBeach = seaOnBeach(vWorld.xz, shore);

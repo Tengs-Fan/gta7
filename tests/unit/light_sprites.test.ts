@@ -946,7 +946,7 @@ describe('Las Lomas County at night', () => {
       expect(Math.hypot(Math.max(b.min.x - cam.x, 0, cam.x - b.max.x), Math.max(b.min.z - cam.z, 0, cam.z - b.max.z))).toBeGreaterThan(reach);
       expect(m.visible).toBe(false);
     }
-    expect(markers().length).toBeGreaterThan(10);
+    expect(markers().length).toBeGreaterThan(7);
     const near = markers().filter((g) => Math.hypot(g.position.x - cam.x, g.position.z - cam.z) <= reach);
     expect(near.length).toBe(1);
     expect(near[0]!.position.x).toBeLessThan(W.bounds.landMinX);

@@ -282,12 +282,13 @@ export function cityRises(layout: CityLayout): Rise[] {
   const park = layout.blocks.find((b) => b.zone === HILL.name)!;
   const cx = (park.lot.minX + park.lot.maxX) / 2;
   const cz = (park.lot.minZ + park.lot.maxZ) / 2;
+  const shape = { ...HILL, ...layout.plan.hill };
   const hill: Rise = {
-    ...HILL,
+    ...shape,
     kind: 'bell',
     cx,
     cz,
-    bounds: { minX: cx - HILL.rx, minZ: cz - HILL.rz, maxX: cx + HILL.rx, maxZ: cz + HILL.rz },
+    bounds: { minX: cx - shape.rx, minZ: cz - shape.rz, maxX: cx + shape.rx, maxZ: cz + shape.rz },
     within: [],
   };
   // The bluff climbs from the promenade's edge (the headland's south side) over its whole width.
