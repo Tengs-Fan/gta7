@@ -75,8 +75,9 @@ it('sounds the surf from the shore it has: loud on the sand, over the canal none
       // (On the quay's very edge there is no way to point.)
       else if (x >= W.layout.bounds.landMinX && (s.dirX || s.dirZ)) {
         // The beach's waterline, or a wall that counts 60 m farther; where the causeway leaves the city it covers the quay.
-        const wet = [0, 60].some((extra) => {
-          const [px, pz] = [x + s.dirX * (s.dist - extra + 1.5), z + s.dirZ * (s.dist - extra + 1.5)];
+        // (Or a hand's breadth to the side: into a corner where a pier leaves the shore the way runs along the pier's edge.)
+        const wet = [0, 60].flatMap((extra) => [-0.3, 0, 0.3].map((aside) => [extra, aside] as const)).some(([extra, aside]) => {
+          const [px, pz] = [x + s.dirX * (s.dist - extra + 1.5) - s.dirZ * aside, z + s.dirZ * (s.dist - extra + 1.5) + s.dirX * aside];
           return W.baseGround(px, pz) < WATER_Y || rectContains(CAUSEWAY, px, pz);
         });
         expect(wet, `${x}, ${z}: ${s.dist} m`).toBe(true);
