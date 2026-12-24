@@ -6,7 +6,8 @@ import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { hashInts } from '../world/layout';
 import type { WalkEdge } from '../world/sidewalks';
 import { makeBrain, type PedBrain } from './brains';
-import { edgeKey, lack, MOST, pull, wantedRound, type Wanted } from './pavements';
+import { workwear } from './appearance';
+import { atWork, edgeKey, lack, MOST, pull, wantedRound, type Wanted } from './pavements';
 import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
 import { gangAt, setGang } from './gangs';
@@ -156,7 +157,7 @@ const REDIRECT = 70;
 const AFOOT_LEAD = 25;
 /** How much a street short of people draws those who come to its corner (against its people a metre, pull). */
 const LACK_PULL = 5;
-const SHORT = 0.07;
+const SHORT = 0.12;
 /** This share of those who come are out with somebody, and this share of these with two; they walk so far apart (m). */
 const IN_COMPANY = 0.3;
 const IN_THREES = 0.25;
@@ -396,6 +397,7 @@ export class PedSystem {
       if (b.mate !== 0 || !nodes[b.fromNode] || !nodes[b.toNode]) continue;
       const goal = best(c.pos.x, c.pos.z);
       if (!goal) break;
+      if ((goal.cell.kind === 'works') !== b.docker) continue;
       if (Math.hypot(goal.cell.x - c.pos.x, goal.cell.z - c.pos.z) > REDIRECT) continue;
       this.bound.set(c, { until: sim.time + BOUND, x: goal.cell.x, z: goal.cell.z });
       goal.due++;
@@ -422,7 +424,7 @@ export class PedSystem {
     if (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'work')) count++;
     // Out of the shops on a stretch that is short, by how much it is.
     if (count < MOST) {
-      const w = this.pickWanted(short, (o) => (lack(o) > 0.2 ? lack(o) : 0));
+      const w = this.pickWanted(short, (o) => (lack(o) > 0.35 ? lack(o) : 0));
       if (w && this.life.comeOut(w.cell.a, w.cell.b, w.cell.x, w.cell.z, 16)) {
         w.have++;
         count++;
@@ -444,7 +446,8 @@ export class PedSystem {
     for (let tries = 0; tries < 6 && count < target; tries++) {
       const w = this.pickWanted(plan, (o) => score.get(o) ?? 0);
       if (!w) return;
-      const goal = to.get(w);
+      const near = to.get(w);
+      const goal = near && (near.cell.kind === 'works') === (w.cell.kind === 'works') ? near : undefined;
       const [a, b] = [nodes[w.cell.a]!, nodes[w.cell.b]!];
       const forth = goal ? Math.hypot(b.x - goal.cell.x, b.z - goal.cell.z) < Math.hypot(a.x - goal.cell.x, a.z - goal.cell.z) : sim.rng.chance(0.5);
       const came = this.comeTo(w, forth, COME_NEAR, false, goal);
@@ -484,7 +487,7 @@ export class PedSystem {
     const first = this.makeWalker(x, z, a, b);
     const party = [first];
     w.have++;
-    if (first.role === 'civilian' && rng.chance(IN_COMPANY)) {
+    if (first.role === 'civilian' && !first.brain!.docker && rng.chance(IN_COMPANY)) {
       const n = rng.chance(IN_THREES) ? 2 : 1;
       const lead = first.brain!;
       for (let k = 0; k < n; k++) {
@@ -592,6 +595,10 @@ export class PedSystem {
     b.brave = role === 'gang' ? true : sim.rng.chance(0.12);
     b.accuracy = role === 'gang' ? 0.35 : 0.2;
     c.brain = b;
+    if (role === 'civilian' && sim.streetCrime.pavements && !sim.multiplayer && !sim.traffic.onTheClock && atWork(sim.world, from, to)) {
+      b.docker = true;
+      c.appearance = workwear(sim.rng, c.appearance);
+    }
     c.cash = role === 'gang' ? sim.rng.int(20, 120) : sim.rng.int(4, 60);
     if (role === 'gang' && sim.rng.chance(0.6)) {
       c.inventory.infinite = true;
@@ -1080,7 +1087,9 @@ export class PedSystem {
     }
     const hour = sim.clock.hours;
     const rain = sim.weather.state.rain;
-    const weight = pool.map((e) => 0.012 + (e.crosswalk ? 0.03 : pull(sim.world, node, e.to, hour, rain)) + LACK_PULL * (this.short.get(edgeKey(node, e.to)) ?? 0));
+    // (Nobody strolls into the docks, and the men there stay.)
+    const docker = c.brain!.docker;
+    const weight = pool.map((e) => (e.crosswalk || atWork(sim.world, node, e.to) === docker ? 1 : 0.02) * (0.012 + (e.crosswalk ? 0.03 : pull(sim.world, node, e.to, hour, rain)) + LACK_PULL * (this.short.get(edgeKey(node, e.to)) ?? 0)));
     let u = sim.rng.next() * weight.reduce((x, y) => x + y, 0);
     for (let i = 0; i < pool.length; i++) if ((u -= weight[i]!) < 0) return pool[i]!;
     return pool[pool.length - 1]!;

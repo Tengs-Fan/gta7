@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Character } from '../../src/sim/entities';
-import { MOST, pavementCells, share } from '../../src/sim/pavements';
+import { atWork, MOST, pavementCells, share } from '../../src/sim/pavements';
 import type { Sim } from '../../src/sim/sim';
 import { input, makeSim, teleport, world } from './helpers';
 
@@ -97,6 +97,8 @@ describe('the pavements', () => {
       const doing = folk(sim).filter((c) => c.doorway);
       sim.update(DT, look());
       for (const c of doing) (c.removed ? gone : out).add(c);
+      // (Nobody goes in through the shut leaf before his nose.)
+      for (const c of doing) if (c.removed) expect(Math.hypot(c.pos.x - sim.player.pos.x, c.pos.z - sim.player.pos.z)).toBeGreaterThan(11);
       for (const c of folk(sim)) if (!c.doorway && c.seatProp < 0 && c.state === 'normal' && !sim.world.isFree(c.pos.x, c.pos.z, 0.05, true, true)) inWall++;
     }
     console.log(`[pavements] seen in doorways ${out.size}, in at the doors ${gone.size}`);
@@ -132,6 +134,24 @@ describe('the pavements', () => {
     }
     expect(pairs).toBeGreaterThan(50);
     expect(near / pairs).toBeGreaterThan(0.85);
+  });
+
+  it('at the docks there are men at work, and hardly a stroller', () => {
+    const { sim, look } = street({ x: -322, z: 178 });
+    let [dockers, others] = [0, 0];
+    for (let t = 0; t < 60; t += DT) {
+      sim.update(DT, look());
+      if (sim.frame % 60 !== 0) continue;
+      for (const c of folk(sim)) {
+        const b = c.brain!;
+        if (b.fromNode < 0 || b.toNode < 0 || c.role !== 'civilian' || !atWork(sim.world, b.fromNode, b.toNode)) continue;
+        if (b.docker) dockers++;
+        else others++;
+      }
+    }
+    console.log(`[pavements] at the docks: ${dockers} dockers' seconds, ${others} of others`);
+    expect(dockers).toBeGreaterThan(200);
+    expect(others).toBeLessThan(dockers * 0.15);
   });
 
   it('with the plan off, the crowd is the number it was', () => {

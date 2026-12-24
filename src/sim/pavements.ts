@@ -156,6 +156,16 @@ export function wantedRound(world: StaticWorld, x: number, z: number, hour: numb
 
 /** How much a walker is drawn to go on by a pavement: its people a metre, at that hour. */
 export function pull(world: StaticWorld, a: number, b: number, hour: number, rain: number): number {
+  const c = cellOf(world, a, b);
+  return c ? c.full * share(c.kind, hour, rain) : 0;
+}
+
+/** Whether the pavement a-b is the docks'. */
+export function atWork(world: StaticWorld, a: number, b: number): boolean {
+  return cellOf(world, a, b)?.kind === 'works';
+}
+
+function cellOf(world: StaticWorld, a: number, b: number): Cell | undefined {
   let byEdge = edges.get(world);
   if (!byEdge) {
     edges.set(world, (byEdge = new Map()));
@@ -164,7 +174,6 @@ export function pull(world: StaticWorld, a: number, b: number, hour: number, rai
       if (!byEdge.has(key)) byEdge.set(key, c);
     }
   }
-  const c = byEdge.get(edgeKey(a, b));
-  return c ? c.full * share(c.kind, hour, rain) : 0;
+  return byEdge.get(edgeKey(a, b));
 }
 const edges = new WeakMap<StaticWorld, Map<number, Cell>>();

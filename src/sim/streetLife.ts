@@ -15,7 +15,7 @@ import { busStops } from '../world/busStops';
 import { toWorld, worldHeading } from '../world/frame';
 import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
-import { randomAppearance } from './appearance';
+import { randomAppearance, workwear } from './appearance';
 import { makeBrain, type PedBrain } from './brains';
 import { shopDoors, type ShopDoor } from '../world/shopDoors';
 import type { Character, CharacterAct, Vehicle } from './entities';
@@ -236,11 +236,11 @@ const LEAVES = 14;
 /** Someone going in or out stands DOOR_OUT m before the wall, and is out of sight DOOR_IN m behind it. */
 const DOOR_OUT = 0.75;
 const DOOR_IN = 1;
-/** Nobody comes out of a door nearer than this (m) to the player, nor out of the same one within DOOR_REST s. */
+/** Nobody comes out of a door, or goes in at one, nearer than this (m) to the player (the leaf stays shut), nor out of the same one within DOOR_REST s. */
 const DOOR_NEAR = 12;
 const DOOR_REST = 7;
 /** The share of the passers-by who go in at a shop on their stretch, where the pavement is not much short of people. */
-const DOOR_RATE = 0.45;
+const DOOR_RATE = 0.8;
 const SALT_DOOR = 0x5eed11;
 
 /** A street door (world/shopDoors.ts), the walking edge it is reached from, and when it was last used. */
@@ -541,7 +541,8 @@ export class StreetLife {
       this.steer(c, x, z, Math.min(1.45 * b.speedMul, b.phase === TO_DOOR ? d2speed(d, 1.45) : 1.3), dt);
       return;
     }
-    if (b.phase === TO_DOOR && d <= 0.2) {
+    if (b.phase === TO_DOOR && this.sim.distToPlayer(c.pos.x, c.pos.z) < DOOR_NEAR) this.walkOn(c, b);
+    else if (b.phase === TO_DOOR && d <= 0.2) {
       c.moveSpeed = 0;
       c.heading = moveAngleTowards(c.heading, b.spotYaw, 6 * dt);
       b.modeTimer = 4;
@@ -683,7 +684,7 @@ export class StreetLife {
     if (sim.streetCrime.pavements && !sim.multiplayer && b.mate === 0 && shopsOpen(h) && !sim.peds.isShort(b.fromNode, b.toNode) && hash01(sim.seed, SALT_DOOR, c.id, b.fromNode, slot) < DOOR_RATE) {
       const from = sim.world.walk.nodes[b.fromNode]!;
       const past = Math.hypot(c.pos.x - from.x, c.pos.z - from.z) + 4;
-      const doors = (this.doorsByEdge.get(key) ?? []).filter((d) => Math.hypot(d.x - from.x, d.z - from.z) > past);
+      const doors = (this.doorsByEdge.get(key) ?? []).filter((d) => Math.hypot(d.x - from.x, d.z - from.z) > past && sim.distToPlayer(d.x, d.z) > DOOR_NEAR);
       if (doors.length) {
         const d = doors[Math.floor(hash01(sim.seed, SALT_DOOR, c.id, b.toNode) * doors.length)]!;
         b.mode = 'browse';
@@ -860,6 +861,10 @@ export class StreetLife {
       if (!inView && sim.isVisible(p.x, sim.world.groundHeight(p.x, p.z) + 1, p.z)) continue;
       this.postTurn = (this.postTurn + k + 1) % n;
       const { c, b } = this.streamIn(p.x, p.z, p.edgeA, p.edgeB);
+      if (p.kind === 'work') {
+        b.docker = true;
+        c.appearance = workwear(this.rng, c.appearance);
+      }
       this.startPost(c, b, p);
       // There for a while already.
       b.phase = 1;
