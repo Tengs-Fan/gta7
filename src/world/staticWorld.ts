@@ -50,6 +50,9 @@ export const FERRIS_HUB = 28.5;
 export const FERRIS_LEG_X = 12.1;
 export const FERRIS_LEG_Z = 3.2;
 
+/** From a room's doorstep to its marker on the pavement (m), as in the old city. */
+const DOOR_TO_MARKER = 2;
+
 export class StaticWorld {
   readonly layout: CityLayout;
   readonly roads: RoadNetwork;
@@ -80,6 +83,16 @@ export class StaticWorld {
     const b = this.layout.bounds;
     this.grid = new StaticGrid(b.worldMinX, b.worldMinZ, b.worldMaxX, b.worldMaxZ, 12);
     this.places = new Places(this.layout);
+    // On a plan that bends a room lies where its building's front has space for it: the marker moves from the middle of the front to its door.
+    if (this.layout.shape) {
+      for (const { spec, outside: o, inside: i } of this.places.rooms) {
+        const poi = this.layout.pois.find((p) => p.id === spec.poi);
+        if (!poi) continue;
+        const d = Math.hypot(o.x - i.x, o.z - i.z);
+        poi.x = o.x + ((o.x - i.x) / d) * DOOR_TO_MARKER;
+        poi.z = o.z + ((o.z - i.z) / d) * DOOR_TO_MARKER;
+      }
+    }
     this.buildColliders();
     this.surfaces = buildSurfaceGrid(this.layout.decks.map((d) => worldBounds(d.frame, d.rect)), this.layout.ramps.map(rampBounds));
     // After every other collider, so each keeps its id.
