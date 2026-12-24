@@ -423,7 +423,12 @@ const showroom: MissionDef = {
         [() => sim.time - took > 30, [VERA_PHONE, 'Kai, there is a man shouting behind you. Tell me that is the radio.']],
         [() => sim.time - took > 55, [VERA_PHONE, 'The owner was in it? Then bring him along. The collector asked for the original interior.']],
       ],
-      chat: [[VERA_PHONE, 'The collector rang again. He is choosing which wall to park it in front of.']],
+      chat: [
+        [VERA_PHONE, 'The collector rang again. He is choosing which wall to park it in front of.'],
+        [VERA_PHONE, 'He asked me what a person like you drives. I said, whatever is nearest.'],
+        [VERA_PHONE, 'My last driver hummed on the telephone. You do not hum. It is the best thing about you.'],
+        [VERA_PHONE, 'I have had the hotel sign cleaned. A yellow car deserves a good green light.'],
+      ],
     });
     const condition = m.watch(() => {
       m.counter = sim.player.vehicle === car ? `NIGHTJAR CONDITION ${Math.round(car.condition * 100)}%` : null;

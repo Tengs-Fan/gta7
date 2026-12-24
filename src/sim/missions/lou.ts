@@ -138,7 +138,7 @@ function buyerSpot(sim: Sim, drop: { x: number; z: number }): { x: number; z: nu
   return w.findFreeSpot(x, z, 0.5, 4) ?? { x, z };
 }
 
-/** Seconds the buyer waits: the drive by road at 10 m/s plus 15 s, kept within 60-90 s. */
+/** Seconds the buyer waits: the drive by road at 10 m/s plus 15 s, kept within 60-100 s. */
 function deliveryTime(sim: Sim, from: { x: number; z: number }, to: { x: number; z: number }): number {
   const roads = sim.roads;
   const a = roads.nearestNode(from.x, from.z);
@@ -150,7 +150,7 @@ function deliveryTime(sim: Sim, from: { x: number; z: number }, to: { x: number;
     const q = roads.nodes[route[i]!]!;
     len += Math.hypot(q.x - p.x, q.z - p.z);
   }
-  return Math.round(clamp(len / 10 + 15, 60, 90));
+  return Math.round(clamp(len / 10 + 15, 60, 100));
 }
 
 const wheels: MissionDef = {
