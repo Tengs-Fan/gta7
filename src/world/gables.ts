@@ -13,6 +13,8 @@ export interface Quarter {
   bi: number;
   bj: number;
   market?: string;
+  /** The three plots about this spot (m) are a car park between the houses. */
+  lot?: { x: number; z: number };
 }
 
 export interface Gabled {

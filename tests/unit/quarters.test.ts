@@ -6,6 +6,7 @@ import { partyWalls } from '../../src/world/backs';
 import { CHIMNEY } from '../../src/world/distillery';
 import { toWorld } from '../../src/world/frame';
 import { BOUND_HIGH, gardenOf } from '../../src/world/gables';
+import { missionSpots } from '../../src/sim/missions/spots';
 import { lakePlan } from '../../src/world/lakePlan';
 import { StaticWorld } from '../../src/world/staticWorld';
 
@@ -49,6 +50,15 @@ describe('the narrow houses', () => {
       expect(BOUND_HIGH[g.bound]).toBeLessThan(1);
     }
     expect([...bounds].sort()).toEqual(['brick', 'hedge', 'iron']);
+  });
+
+  it('leave Westside a car park between them, where the Nightjar stands', () => {
+    const spot = missionSpots(W).repoCar;
+    expect(W.zoneName(spot.x, spot.z)).toBe('Westside');
+    const { x, z } = L.plan.quarters!.find((q) => q.lot)!.lot!;
+    expect(Math.hypot(spot.x - x, spot.z - z)).toBeLessThan(15);
+    // From its bay out to the street.
+    expect(W.roads.nearestLane(x, z).dist).toBeLessThan(25);
   });
 
   it('carry two old advertisements, on free ends', () => {

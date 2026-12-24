@@ -97,7 +97,7 @@ export const LAKEFRONT: Drawing = {
     southSea: 480,
     sights: [{ id: 'tower', bi: 6, bj: 9, front: 'W' }, { id: 'hall', bi: 5, bj: 6, front: 'W' }, { id: 'dome', bi: 6, bj: 9, front: 'S' }, { id: 'flatiron', bi: 5, bj: 4, front: 'S' }, { id: 'market', bi: 4, bj: 9, front: 'S' }, { id: 'castle', bi: 5, bj: 0, front: 'S' }],
     // Narrow brick houses in and below the circle, and the market street that leads to it.
-    quarters: [{ bi: 1, bj: 4 }, { bi: 1, bj: 5 }, { bi: 0, bj: 2, market: 'Palmetto St' }, { bi: 1, bj: 2, market: 'Palmetto St' }, { bi: 0, bj: 3, market: 'Palmetto St' }],
+    quarters: [{ bi: 1, bj: 4 }, { bi: 1, bj: 5 }, { bi: 0, bj: 2, market: 'Palmetto St' }, { bi: 1, bj: 2, market: 'Palmetto St', lot: { x: -333, z: -214 } }, { bi: 0, bj: 3, market: 'Palmetto St' }],
     distillery: { bi: 2, bj: 8 },
     courts: true,
     // From the foot of Azura Ave across the harbour to Ferry Island.
