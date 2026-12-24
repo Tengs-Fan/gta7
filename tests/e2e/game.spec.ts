@@ -88,8 +88,8 @@ test.describe('GTA 7', () => {
     await page.waitForFunction(() => String((window as Api).__gta7.state().objective).startsWith('Drive'), null, { timeout: 5000 });
     await page.evaluate(() => {
       const g = (window as Api).__gta7;
-      const bay = g.sim.world.layout.pois.find((p: Api) => p.id === 'lou').bay;
-      g.place((bay.minX + bay.maxX) / 2, (bay.minZ + bay.maxZ) / 2);
+      const lou = g.sim.world.layout.pois.find((p: Api) => p.id === 'lou');
+      g.place(...(window as Api).__planPoint(lou.frame, lou.bay));
     });
     await expect(page.locator('.big')).toContainText('MISSION PASSED', { timeout: 20_000 });
     await page.waitForFunction(() => (window as Api).__gta7.state().mission === null, null, { timeout: 20_000 });
