@@ -172,20 +172,38 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
     ctx.stroke();
     ctx.beginPath();
-    for (const r of country.land) ctx.rect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16);
+    if (country.coast.length) for (const c of country.coast) trace(ctx, c.pts, true);
+    else for (const r of country.land) ctx.rect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
   // Las Lomas County: Lake Lomas first, so the beach laid round the land's rectangles covers its edge, then the land and its plots.
-  for (const r of LAKE_RECTS) fillRect(ctx, r, PAPER.lake);
+  if (!country.coast.length) for (const r of LAKE_RECTS) fillRect(ctx, r, PAPER.lake);
   ctx.fillStyle = COUNTY.beach;
-  for (const r of country.land) {
+  if (country.coast.length) {
     ctx.beginPath();
-    ctx.roundRect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16, 8);
+    for (const c of country.coast) trace(ctx, c.pts, true);
+    ctx.strokeStyle = COUNTY.beach;
+    ctx.lineWidth = 16;
+    ctx.stroke();
+    ctx.fillStyle = COUNTY.land;
     ctx.fill();
+    // Lake Lomas, its shore rounded as the ground's is.
+    ctx.beginPath();
+    for (const r of LAKE_RECTS) ctx.roundRect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ, 10);
+    ctx.lineWidth = 14;
+    ctx.stroke();
+    ctx.fillStyle = PAPER.lake;
+    ctx.fill();
+  } else {
+    for (const r of country.land) {
+      ctx.beginPath();
+      ctx.roundRect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16, 8);
+      ctx.fill();
+    }
+    for (const r of country.land) fillRect(ctx, r, COUNTY.land);
   }
-  for (const r of country.land) fillRect(ctx, r, COUNTY.land);
   for (const p of country.plots) for (const r of rectsMinus([p.rect], LAKE_RECTS)) fillRect(ctx, r, COUNTY[p.kind]);
   // The crop circle mown into Halfmoon Acres' wheat (world/country/oddities.ts): the pattern in flattened straw.
   ctx.beginPath();
