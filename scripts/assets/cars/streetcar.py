@@ -6,7 +6,8 @@ import math
 
 import numpy as np
 from bodies import two_sided
-from carkit import Patch, smooth_line
+from carkit import Patch, mat
+from interior import cushion
 from service import Slab, Solid, outward, rail
 
 JOINT = 0.4
@@ -62,11 +63,12 @@ class Section(Slab):
             # Over the wheels the floor has a box on it, with seats back to back.
             d.box((0.50, FLOOR, z - 0.55), (W - 0.10, 0.62, z + 0.55), 0.03)
         for z, way in s.seats:
+            b = z - way * 0.22
             for x in (0.56, 0.98):
-                c.box((x - 0.19, 0.76, z - 0.21), (x + 0.19, 0.84, z + 0.21), 0.03)
-                b = z - way * 0.23
-                c.box((x - 0.19, 0.80, b - 0.035), (x + 0.19, 1.42, b + 0.035), 0.033)
-                rail(y, [(x - 0.12, 1.40, b), (x - 0.10, 1.47, b), (x + 0.10, 1.47, b), (x + 0.12, 1.40, b)], 0.011, 5)
+                cushion(c, 0.40, 0.09, 0.44, mat((x, 0.80, z), 0), nu=7, nv=12)
+                cushion(c, 0.40, 0.66, 0.08, mat((x, 1.12, b), -way * 0.14), n=3.4, nu=7, nv=12)
+            # A grip on the aisle's corner of each seat back.
+            rail(y, [(0.365, 1.22, b - way * 0.02), (0.345, 1.36, b - way * 0.04), (0.40, 1.45, b - way * 0.05), (0.48, 1.43, b - way * 0.05)], 0.012, 5)
             d.box((0.50, FLOOR, z - 0.10), (1.04, 0.77, z + 0.10), 0.02)
         for z in s.poles:
             rail(y, [(0.40, FLOOR, z), (0.40, 2.70, z)], 0.017, 6)
