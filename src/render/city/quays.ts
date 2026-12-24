@@ -141,7 +141,7 @@ function stallGeometry(trade: number, stripe: number, seed: number): [THREE.Buff
   for (let k = 0; k < 5; k++) plank(0.025, 0.2, 2.2, 1.92, 0.18 + k * 0.215, -0.04, grey);
   for (let k = 0; k < 9; k++) plank(3.7, 0.03, 0.13, 0, 0.045, -1.05 + k * 0.155);
   for (let k = 0; k < 5; k++) plank(3.86, 0.035, 0.156, 0, 1.0, 0.38 + k * 0.162);
-  for (let k = 0; k < 20; k++) plank(0.18, 0.9 + rng.range(-0.02, 0.01), 0.022, -1.81 + k * 0.1905, 0.5, 1.09, grey);
+  for (let k = 0; k < 20; k++) plank(0.18, 0.95 + rng.range(0, 0.02), 0.022, -1.81 + k * 0.1905, 0.505, 1.09, grey);
   // The shelf at the back.
   plank(3.6, 0.03, 0.26, 0, 1.25, -1.05);
 
@@ -209,8 +209,10 @@ export function buildQuays(view: CityView): void {
   const stalls = marketStalls(view.world.layout.plan);
   if (!stalls.length) return;
   const parts = stalls.map(({ x, z, rot }, k) => {
+    // (They come in pairs across the lane, the six trades down either side of it.)
+    const [row, side] = [k >> 1, k % 2] as const;
     const place = new THREE.Matrix4().makeRotationY(rot).setPosition(x, view.world.groundHeight(x, z), z);
-    return stallGeometry((k * 5 + (k >> 2)) % TRADES.length, STRIPES[(k * 5 + Math.floor(k / 3)) % STRIPES.length]!, 100 + k).map((g) => g.applyMatrix4(place));
+    return stallGeometry((row + side * 3) % TRADES.length, STRIPES[(row * 5 + side * 2) % STRIPES.length]!, 100 + k).map((g) => g.applyMatrix4(place));
   });
   const [timber, rest, slate] = [0, 1, 2].map((q) => {
     const all = mergeGeometries(parts.map((p) => p[q]!), false);
