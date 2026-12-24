@@ -35,6 +35,8 @@
 // limit, and a hard crash breaks the tyres of what it hits loose for a moment (vehiclePhysics.ts SLIP_*, JOLT_*). The
 // trace moves from frame 840, his first drive. Seed 29's player was then shot dead on foot before the Street Run began,
 // so seed 30 stands in for it: all of the script's scenes again, busted at the end.
+// And for the deli with a room to walk into at (185, -110): at seed 11's frame 3300 the player comes near enough for its three
+// people (ids 811000 to 811002) to stand in it. With ids from 811000 up left out, all 120 frames are the old ones.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
