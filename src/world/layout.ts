@@ -19,6 +19,7 @@ import { buildOffshore, type Offshore } from './offshore';
 import { streetPlan } from './streetPlan';
 import { layRows, sharpestCorner, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
+import { layQuays } from './quays';
 import { layWedges } from './wedges';
 import { distilleryOn, type Distillery, type Shed } from './distillery';
 import { gabledHouse, GABLED_LEAST, inFrom, type Gabled } from './gables';
@@ -54,7 +55,9 @@ export type PropKind =
   // Pinewood's pines and the valley's (world/country/lakeland.ts): a tall narrow conifer, not the broadleaf trees' round crown.
   | 'pine'
   // The docks' container yards' fences (world/dockFence.ts): which length one is, in `color`.
-  | 'chainlink';
+  | 'chainlink'
+  // The Lakefront's streetcar (world/streetcarStreet.ts): a pole that holds its wires up (one with a stop's sign on it has color 1), and a stop's shelter.
+  | 'wirePole' | 'tramShelter';
 /** The `contact...` kinds are mission givers' places: which one a POI is, and how it is built, is the SPECIALS row's business. */
 export type PoiKind = 'safehouse' | 'hospital' | 'police' | 'spray' | 'gunshop' | 'bank' | 'marina' | `contact${string}`;
 export type RoofPropKind = 'ac' | 'tank' | 'antenna' | 'billboard' | 'helipad';
@@ -846,6 +849,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
     lightBridges(layout, layout.shape!);
     layWedges(layout);
     layGreens(layout);
+    layQuays(layout);
   }
 
   // Once drown() has closed the bays' roads.
@@ -1478,8 +1482,20 @@ function buildRows(layout: CityLayout, block: Block, reserved: PlanRect[]): bool
   const quarter = layout.plan.quarters?.find((q) => inBlock(block, q));
   // The city hall has its block to itself: what its ground leaves is paving round the square.
   const parcels = sights.some((s) => SIGHTS[s.id].alone) ? [] : layRows(block.outline, sides, block.district, rng, drives, taken, !!quarter, quarter?.market ? sides.findIndex((s) => s.street?.line.name === quarter.market) : -1);
+  if (quarter?.lot) carPark(layout, parcels, quarter.lot, rng);
   for (const p of parcels) buildParcel(layout, p, block, rng, taken.length + parcels.length > 2, quarter && { market: onStreet(p, sides) === quarter.market });
   return taken.length + parcels.length > 0;
+}
+
+/** The three neighbouring plots of a row nearest to `at` are a car park between the old houses: taken out of `parcels`. */
+function carPark(layout: CityLayout, parcels: Parcel[], at: { x: number; z: number }, rng: Rng): void {
+  const from = marks(layout);
+  const off = (p: Parcel) => { const c = rectCentre(p.frame, p.rect); return Math.hypot(c.x - at.x, c.z - at.z); };
+  const plots = parcels.filter((p) => p.kind === 'row').sort((a, b) => off(a) - off(b)).slice(0, 3);
+  for (const p of plots) parcels.splice(parcels.indexOf(p), 1);
+  const over = (k: keyof Rect, f: (...v: number[]) => number) => f(...plots.map((p) => p.rect[k]));
+  makeParkingLot(layout, mkRect(over('minX', Math.min), over('minZ', Math.min), over('maxX', Math.max), over('maxZ', Math.max)), rng);
+  settle(layout, plots[0]!.frame, from);
 }
 
 /** How wide a parcel is along its street. */

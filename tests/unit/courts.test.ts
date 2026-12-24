@@ -1,6 +1,7 @@
 // The Lakefront's yards by their use (src/world/courts.ts).
 
 import { describe, expect, it } from 'vitest';
+import { missionSpots } from '../../src/sim/missions/spots';
 import { backsOf } from '../../src/world/backs';
 import { BALL, courtSolids, type CourtUse } from '../../src/world/courts';
 import { inPlanRect, toWorld } from '../../src/world/frame';
@@ -44,6 +45,25 @@ describe('the courts', () => {
         expect(W.isFree(p.x, p.z, 0.3), `${z} m`).toBe(true);
       }
     }
+  });
+
+  it('leave the bays at the street their room to pull out', () => {
+    for (const p of L.parking) {
+      if (W.roads.nearestLane(p.x, p.z).dist > 15) continue;
+      for (let d = 0; d < 14; d += 0.5) expect(covers(p.x + Math.sin(p.heading) * d, p.z + Math.cos(p.heading) * d, 1.1), `${p.x.toFixed()}, ${p.z.toFixed()} at ${d} m`).toBe(false);
+    }
+  });
+
+  it('leave the lawn of Hot Delivery\'s buyer open to all sides but one', () => {
+    const at = missionSpots(W).packageDrop;
+    let sides = 0;
+    for (let a = 0; a < 16; a++) {
+      const [dx, dz] = [Math.sin((a / 8) * Math.PI), Math.cos((a / 8) * Math.PI)];
+      let d = 0;
+      while (d <= 16 && W.isFree(at.x + dx * d, at.z + dz * d, 1.1)) d += 0.5;
+      if (d > 16) sides++;
+    }
+    expect(sides).toBeGreaterThanOrEqual(15);
   });
 
   it('are the Lakefront\'s alone', () => {

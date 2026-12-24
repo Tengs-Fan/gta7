@@ -74,7 +74,7 @@ function busOutOfTown(sim: Sim, from: { x: number; z: number }): { stop: BusStop
   const all = busStops(sim.world).map((stop, index) => ({ stop, index }));
   const off = ({ stop }: { stop: BusStop }) => Math.abs(Math.hypot(stop.x - from.x, stop.z - from.z) - BUS_RIDE);
   // (Room for the whole bus on the stop's lane.)
-  const fit = all.filter(({ stop }) => Math.hypot(stop.x - police.x, stop.z - police.z) > POLICE_CLEAR && stop.s > BUS_L + 4 && stop.lane.length - stop.s > 6);
+  const fit = all.filter(({ stop }) => !stop.streetcarOnly && Math.hypot(stop.x - police.x, stop.z - police.z) > POLICE_CLEAR && stop.s > BUS_L + 4 && stop.lane.length - stop.s > 6);
   return fit.reduce((a, b) => (off(b) < off(a) ? b : a));
 }
 

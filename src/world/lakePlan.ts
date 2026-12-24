@@ -54,7 +54,7 @@ const cut = (...p: [number, number][]): Shore[] => p.map(([x, z]) => [x, z, 'qua
 
 const south: Shore[] = [
   // The spit, half a kilometre of rubble out into the lake.
-  [646, 556, 'rock'], [707, 622, 'rock'], [700, 690, 'rock'], [723, 742, 'rock'], [728, 812, 'rock'], [708, 866, 'rock'], [732, 926, 'rock'], [704, 984, 'rock'], [654, 1016, 'rock'], [632, 1008, 'rock'], [654, 984, 'rock'], [674, 940, 'rock'], [654, 908, 'rock'], [674, 872, 'rock'], [684, 818, 'rock'], [648, 796, 'rock'], [656, 762, 'rock'], [643, 700, 'rock'], [653, 652, 'rock'], [628, 604, 'rock'], [584, 588, 'rock'],
+  [636, 566, 'rock'], [704, 634, 'rock'], [700, 690, 'rock'], [723, 742, 'rock'], [728, 812, 'rock'], [708, 866, 'rock'], [732, 926, 'rock'], [704, 984, 'rock'], [654, 1016, 'rock'], [632, 1008, 'rock'], [654, 984, 'rock'], [674, 940, 'rock'], [654, 908, 'rock'], [674, 872, 'rock'], [684, 818, 'rock'], [648, 796, 'rock'], [656, 762, 'rock'], [643, 700, 'rock'], [653, 652, 'rock'], [628, 604, 'rock'], [584, 588, 'rock'],
   // Coral Bay.
   [510, 546, 'rock'], [414, 550, 'rock'], [400, 520, 'quay'], [380, 482, 'quay'], [344, 466, 'quay'], [312, 480, 'quay'], [322, 524, 'quay'],
   // The harbour front, from the east: a long pier, a broad quay round a basin that opens to the south, the short one of the
@@ -97,18 +97,26 @@ export const LAKEFRONT: Drawing = {
     southSea: 480,
     sights: [{ id: 'tower', bi: 6, bj: 9, front: 'W' }, { id: 'hall', bi: 5, bj: 6, front: 'W' }, { id: 'dome', bi: 6, bj: 9, front: 'S' }, { id: 'flatiron', bi: 5, bj: 4, front: 'S' }, { id: 'market', bi: 4, bj: 9, front: 'S' }, { id: 'castle', bi: 5, bj: 0, front: 'S' }],
     // Narrow brick houses in and below the circle, and the market street that leads to it.
-    quarters: [{ bi: 1, bj: 4 }, { bi: 1, bj: 5 }, { bi: 0, bj: 2, market: 'Palmetto St' }, { bi: 1, bj: 2, market: 'Palmetto St' }, { bi: 0, bj: 3, market: 'Palmetto St' }],
+    quarters: [{ bi: 1, bj: 4 }, { bi: 1, bj: 5 }, { bi: 0, bj: 2, market: 'Palmetto St' }, { bi: 1, bj: 2, market: 'Palmetto St', lot: { x: -333, z: -214 } }, { bi: 0, bj: 3, market: 'Palmetto St' }],
     distillery: { bi: 2, bj: 8 },
     courts: true,
     // From the foot of Azura Ave across the harbour to Ferry Island.
     jetties: [
       { rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },
       { rect: mkRect(16, 674, 20, 722), boat: 'dinghy' },
+      // The small boats' own quay.
+      { rect: mkRect(66, 591, 69, 614), boat: 'dinghy' },
+      { rect: mkRect(77, 590, 80, 618), boat: 'speedboat' },
+    ],
+    // Up Azura Ave from the ferry past the city hall, round by Vista Ave's circle and the gabled houses, and along the harbour.
+    streetcar: [[5, 10], [5, 2], [2, 2], [2, 10]],
+    quays: [
+      { use: 'market', rect: mkRect(-124, 563, -48, 628), lane: { x: -88, z0: 570, z1: 606 } },
+      { use: 'boats', rect: mkRect(54, 552, 94, 600) },
+      { use: 'sand', rect: mkRect(108, 564, 136, 622) },
     ],
     // The spit, from the end of Ocean Dr to its tip.
     wild: Float64Array.of(606, 556, 640, 588, 676, 628, 672, 690, 686, 740, 700, 800, 692, 850, 682, 880, 692, 925, 684, 960, 664, 995),
-    // Up Azura Ave from the ferry past the city hall, round by Vista Ave's circle and the gabled houses, and along the harbour.
-    streetcar: [[5, 10], [5, 2], [2, 2], [2, 10]],
     mountainsFrom: (150 * Math.PI) / 180,
     islands: ISLANDS.map(({ name, sandy, shore }) => ({ name, sandy, pts: closedCurve(shore, 3) })),
   },

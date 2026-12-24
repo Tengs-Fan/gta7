@@ -44,6 +44,8 @@ export interface Wedges {
 }
 
 export const STEP = 0.5;
+/** A bay this near (m) to its kerb is at the street, whose lanes missions/spots.ts looks for within 15 m of it. */
+const PULL_OUT = 14;
 /** Height (m) of a bed's kerb over the pavement. */
 export const BED_KERB = 0.24;
 /** How high a bed with its hedge stands, and a garden's hedge (m). */
@@ -195,6 +197,10 @@ export function wedges(L: CityLayout): Wedges {
       const k = kerb.at(s);
       return { ...k, x: k.x + k.nx * (SIDEWALK_W + 0.1), z: k.z + k.nz * (SIDEWALK_W + 0.1) };
     };
+    const nearKerb = (p: { x: number; z: number }, by: number) => {
+      for (let s = 0; s < kerb.length; s += 2) if (Math.hypot(kerb.at(s).x - p.x, kerb.at(s).z - p.z) < by) return true;
+      return false;
+    };
     /** How deep a bed or a hedge may be at `s`, before what. */
     const room = (s: number): { deep: number; house: boolean } | null => {
       const p = spot(s);
@@ -313,7 +319,9 @@ export function wedges(L: CityLayout): Wedges {
     for (const g of L.ground) {
       const c = rectCentre(g.frame, g.rect);
       if (!inner.contains(c.x, c.z)) continue;
-      if (L.plan.courts) {
+      // (Hillcrest's villas stand on open lawns, and a car park at the street keeps its room to pull out in: missions take its bays.)
+      const atStreet = g.kind === 'parking' && L.parking.some((p) => inPlanRect(g.frame, g.rect, p.x, p.z) && nearKerb(p, PULL_OUT));
+      if (L.plan.courts && b.district !== 'hillcrest' && !atStreet) {
         for (const q of courtsOn(g.frame, g.rect, g.kind, open)) {
           out.courts.push(q);
           for (let a = -q.w / 2; a <= q.w / 2; a++) for (let e = -q.d / 2; e <= q.d / 2; e++) {

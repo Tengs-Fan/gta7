@@ -212,13 +212,18 @@ export function drawDistillery(h: HouseBuilders, facing: GeoBuilder, setts: GeoB
     }
     for (let k = 0; k < STRING.lamps; k++) {
       const [bx, by, bz] = p((k + 0.5) / STRING.lamps);
-      const r = 0.055;
       h.trim.seed = lampGlow('lamp');
-      const tip = [[r, 0], [0, r], [-r, 0], [0, -r]] as const;
-      for (let q = 0; q < 4; q++) {
-        const [e, f] = [tip[q]!, tip[(q + 1) % 4]!];
-        const out: P3 = [e[0] + f[0], 0, e[1] + f[1]];
-        for (const v of [-0.17, 0]) put(h.trim, [[bx + e[0], by - 0.08, bz + e[1]], [bx + f[0], by - 0.08, bz + f[1]], [bx, by + v, bz]], [out[0], v < 0 ? -r : r, out[2]], [0.95, 0.85, 0.62]);
+      // A pear of glass: its rings from the tip up to the cap, radius and height.
+      const pear = [[0, -0.165], [0.042, -0.145], [0.055, -0.105], [0.034, -0.05], [0.018, 0]] as const;
+      for (let q = 0; q < 6; q++) {
+        const [a0, a1] = [(q * Math.PI) / 3, ((q + 1) * Math.PI) / 3];
+        const am = (a0 + a1) / 2;
+        for (let v = 1; v < pear.length; v++) {
+          const [[r0, y0], [r1, y1]] = [pear[v - 1]!, pear[v]!];
+          const at = (a: number, r: number, y: number): P3 => [bx + Math.cos(a) * r, by + y, bz + Math.sin(a) * r];
+          const out: P3 = [Math.cos(am) * (y1 - y0), r0 - r1, Math.sin(am) * (y1 - y0)];
+          put(h.trim, v === 1 ? [at(a0, r1, y1), at(a1, r1, y1), at(am, 0, y0)] : [at(a0, r0, y0), at(a1, r0, y0), at(a1, r1, y1), at(a0, r1, y1)], out, [0.95, 0.85, 0.62]);
+        }
       }
       h.trim.seed = 0;
       lights.halos.push({ cls: 'lamp', x: bx, y: by - 0.08, z: bz, size: 0.5, seed: 0, color: [0.95, 0.68, 0.34] });

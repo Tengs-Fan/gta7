@@ -9,8 +9,9 @@ import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
+import { marketStalls, STALL } from './quays';
 import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
-import { cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
+import { addProp, cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, standingPlan, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
 import { cemeteryWall, type WallPiece } from './cemeteryWall';
@@ -21,6 +22,7 @@ import type { StreetPlan } from './streets';
 import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
 import { dumpsters } from './backs';
+import { SHELTER, streetcarStreet, WIRE_POLE_H, type StreetcarWires } from './streetcarStreet';
 import { wedgeSolids } from './wedges';
 import { BARREL, BOLLARD, CHIMNEY } from './distillery';
 import { sightFloor } from './sights';
@@ -56,6 +58,21 @@ export const FERRIS_LEG_Z = 3.2;
 /** From a room's doorstep to its marker on the pavement (m), as in the old city. */
 const DOOR_TO_MARKER = 2;
 
+const cities = new WeakMap<StreetPlan, CityLayout>();
+/** The streetcar's street of a layout whose first world has set its poles and shelters out among the layout's props. */
+const streetcars = new WeakMap<CityLayout, StreetcarWires | null>();
+
+/**
+ * The game's own city on `plan`, laid out once: that takes seconds on a plan that bends, and nothing changes a layout
+ * after its first world stands (locks, broken props and the like belong to the world). Another seed's is made anew.
+ */
+function cityOf(seed: number, plan: StreetPlan = standingPlan()): CityLayout {
+  if (seed !== CITY_SEED) return generateCity(seed, plan);
+  let city = cities.get(plan);
+  if (!city) cities.set(plan, (city = generateCity(seed, plan)));
+  return city;
+}
+
 export class StaticWorld {
   readonly layout: CityLayout;
   readonly roads: RoadNetwork;
@@ -75,13 +92,15 @@ export class StaticWorld {
   readonly parkLamps: readonly ParkLamp[];
   /** The wall round the cemetery and its gate's piers, solid after the lanterns. */
   readonly cemeteryWall: readonly WallPiece[];
+  /** What holds the streetcar's wires up, on a plan with a line. */
+  readonly streetcar: StreetcarWires | null;
   private readonly surfaces: SurfaceGrid;
   readonly scratchHit = makeRayHit();
   /** The ground Las Lomas County's rises stand on (countryFloor), for riseRay. */
   private readonly countyFloor = (x: number, z: number) => countryFloor(this.layout.country, x, z);
 
   constructor(seed: number = CITY_SEED, plan?: StreetPlan) {
-    this.layout = generateCity(seed, plan);
+    this.layout = cityOf(seed, plan);
     this.epitaphStones = new Set(attractionOf(this.layout, 'cemetery').anchors.epitaphs.map((e) => e.prop));
     this.roads = new RoadNetwork(this.layout);
     this.walk = new SidewalkGraph(this.layout, this.roads);
@@ -108,6 +127,18 @@ export class StaticWorld {
     for (const { rect, top } of this.cemeteryWall) this.grid.addPlanBox(frame, rect, CURB_H, top, 'wall');
     const props = this.layout.props;
     for (let i = this.layout.firstDockFence; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
+    // The streetcar's poles and shelters, last of all: where they may stand hangs on everything older. The layout's first
+    // world sets them out; a later one has found them among the props.
+    let street = streetcars.get(this.layout);
+    if (street === undefined) {
+      street = streetcarStreet(this, (kind, x, z, rot, color) => {
+        const p = addProp(this.layout, kind, x, z, rot, 1);
+        p.color = color;
+        this.propColliders[props.length - 1] = this.addPropCollider(p, props.length - 1);
+      });
+      streetcars.set(this.layout, street);
+    }
+    this.streetcar = street;
   }
 
   private buildColliders(): void {
@@ -174,6 +205,7 @@ export class StaticWorld {
     for (const s of [...country.places.solids, ...country.lakeland.solids]) solid(s);
     for (const h of country.valley.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
     for (const s of [...country.valley.solids, ...country.oddities.solids, ...country.shoreThings.solids]) solid(s);
+    for (const s of marketStalls(this.layout.plan)) g.addPlanBox(frameAt(0, 0, s.x, s.z, s.rot), mkRect(-STALL.w / 2, -STALL.d / 2, STALL.w / 2, STALL.d / 2), 0, STALL.h, 'building');
     // The signals on the drowned cells' corners (layout.ts drown), after every older collider.
     for (let i = this.layout.firstQuaySignal; i < this.layout.firstDockFence; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.
@@ -257,6 +289,14 @@ export class StaticWorld {
     switch (p.kind) {
       case 'lamp':
         return g.addCircle(p.x, p.z, 0.17, p.y, p.y + 6.5, 'lamp', i, true).id;
+      // (As a lamp post, but as tall as it is.)
+      case 'wirePole':
+        return g.addCircle(p.x, p.z, 0.17, p.y, p.y + WIRE_POLE_H, 'lamp', i, true).id;
+      // Its back pane: the roof hangs on that, open to the road and at both ends.
+      case 'tramShelter': {
+        const along = Math.abs(Math.sin(p.rot)) > Math.SQRT1_2;
+        return this.addPropBox(p, along ? 0.06 : SHELTER.half, along ? SHELTER.half : 0.06, p.y + SHELTER.h, 'bench', i);
+      }
       case 'signal':
         return g.addCircle(p.x, p.z, 0.2, p.y, p.y + 5.5, 'signal', i, true).id;
       case 'tree':

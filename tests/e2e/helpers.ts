@@ -1,4 +1,7 @@
 import type { Page } from '@playwright/test';
+import { marinaMoorings } from '../../src/sim/boats';
+import { StaticWorld } from '../../src/world/staticWorld';
+import { GRID_PLAN } from '../../src/world/streets';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Api = any;
@@ -14,6 +17,15 @@ export function trackErrors(page: Page): string[] {
   });
   page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
   return errors;
+}
+
+/** The city a single-player page of boot() stands in, for a spec that needs it on this side too. */
+export const pageCity = (): StaticWorld => new StaticWorld(undefined, process.env.GTA7_PLAN === 'bend' ? undefined : GRID_PLAN);
+
+/** On the finger pier between the Marina's two moored boats. */
+export function pierSpot(): [number, number] {
+  const [dinghy] = marinaMoorings(pageCity());
+  return [dinghy!.x + 3.9, dinghy!.z + 7];
 }
 
 /**

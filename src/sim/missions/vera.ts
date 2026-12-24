@@ -242,7 +242,10 @@ const shadowPlay: MissionDef = {
 
 // --- 2. Room Service: hold the hotel against waves ----------------------------
 
-/** A wave of Tiburones at free sidewalk spots 30-45 m from the hotel, out of the player's view when possible. */
+/**
+ * A wave of Tiburones at free sidewalk spots 30-45 m from the hotel, out of the player's view when possible, and with no
+ * house between them and the entrance: they march straight at it, and one behind a corner stood at its wall for good.
+ */
 function spawnWave(m: MissionCtx, n: number, wave: number): Character[] {
   const sim = m.sim;
   const hotel = chapter2Spots(sim.world).vera;

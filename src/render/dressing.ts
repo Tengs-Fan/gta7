@@ -6,6 +6,8 @@
 import { houseFence, housePorch, lotsOf, type HouseLot } from './city/houseLots';
 import { IDENTITY, localX, localZ, toWorld, worldBounds, worldX, worldZ, type Frame } from '../world/frame';
 import { mkRect, rectContains, rectsOverlap, type Rect, type Side } from '../world/layout';
+import { marketTables } from '../world/quays';
+import { nearestOnLine } from '../world/outline';
 import { CURB_H } from '../world/constants';
 import { gardenOf } from '../world/gables';
 import { beachX } from './city/shoreLand';
@@ -23,7 +25,7 @@ export type DressingKind =
   | 'rail' | 'bollard'
   | 'workbench' | 'toolwall' | 'shelving' | 'wallshelf' | 'tyres' | 'tyrerack' | 'drum' | 'chest' | 'jack' | 'poster' | 'lamphousing' | 'lamptube';
 
-export type DressingArea = 'beach' | 'yard' | 'deck' | 'garage';
+export type DressingArea = 'beach' | 'yard' | 'deck' | 'quay' | 'garage';
 
 export interface DressingItem {
   kind: DressingKind;
@@ -249,6 +251,39 @@ function beach(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     } else {
       const tx2 = ux - 0.9;
       add(lay('towel', tx2, 0.005, uz + 1.4, (hash01(52, k) - 0.5) * 0.6, PALETTE[Math.floor(hash01(53, k) * PALETTE.length)]!));
+    }
+  }
+}
+
+/** The umbrellas on a quay's sand stand this far (m) from the water: the walk round it lies between. */
+const SAND_IN = 11.5;
+
+/** The harbour's quays with a use of their own (world/quays.ts): umbrellas over the market's benches, umbrellas and loungers on the small beach, bollards along the boats' jetties and drums in their yard. */
+function quays(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
+  const L = world.layout;
+  const add = (kind: DressingKind, x: number, z: number, rot: number, color?: number): boolean => {
+    const it = item(kind, 'quay', x, world.groundHeight(x, z), z, rot, color);
+    if (rules.violation(it)) return false;
+    out.push(it);
+    return true;
+  };
+  // Over the benches: no rule keeps an umbrella's pole off the two it stands between.
+  marketTables(L.plan).forEach(({ x, z }, k) => out.push(item('umbrella', 'quay', x, world.groundHeight(x, z), z, k, PALETTE[k % PALETTE.length]!)));
+  for (const { use, rect: r } of L.plan.quays ?? []) {
+    if (use === 'sand') {
+      for (let z = r.minZ + 6, row = 0; z < r.maxZ - 4; z += 5.2, row++) for (let x = r.minX + 3 + (row % 2) * 2.4; x < r.maxX - 2; x += 5.4) {
+        const [ux, uz] = [x + (hash01(61, Math.round(x), row) - 0.5) * 1.2, z + (hash01(62, Math.round(x), row) - 0.5) * 1.2];
+        // Well on the sand, the loungers looking out over the harbour.
+        if (Math.min(...L.coast.map((c) => nearestOnLine(c.pts, ux, uz, true).d)) < SAND_IN || hash01(63, Math.round(x), row) < 0.12 || !add('umbrella', ux, uz, hash01(64, row) * 6.28, PALETTE[2]!)) continue;
+        for (const side of [-1, 1]) if (hash01(65, Math.round(x) + side, row) < 0.85) add('lounger', ux + side * 0.85, uz + 0.5, (hash01(66, Math.round(x), row + side) - 0.5) * 0.3);
+      }
+    } else if (use === 'boats') {
+      for (const { rect: j } of L.plan.jetties ?? []) {
+        if (j.minX < r.minX || j.maxX > r.maxX || j.minZ > r.maxZ) continue;
+        for (let z = r.maxZ + 1; z < j.maxZ; z += 5) for (const x of [j.minX + 0.3, j.maxX - 0.3]) add('bollard', x, z, 0);
+      }
+      const [x, z] = [r.minX + 7, r.maxZ - 9];
+      for (const [dx, dz, c] of [[0, 0, 0x2e5f8a], [0.65, 0.05, 0x2e5f8a], [0.3, 0.62, 0x7a3326], [11.5, -2, 0x3d5a41], [11.9, -1.4, 0x8a8a84]] as const) add('drum', x + dx, z + dz, dx * 7, c);
     }
   }
 }
@@ -660,6 +695,7 @@ export function dressingItems(world: StaticWorld): DressingItem[] {
   beach(world, rules, out);
   yards(world, rules, out);
   decks(world, rules, out);
+  quays(world, rules, out);
   furnish(world, out);
   cache.set(world, out);
   return out;
