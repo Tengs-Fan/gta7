@@ -121,7 +121,8 @@ it('submits only written skid marks, then releases the draw range when they fade
   expect(marks.mesh.geometry.drawRange.count).toBe(6);
   marks.add('left', 1, 0, 0, 1.2);
   expect(marks.mesh.geometry.drawRange.count).toBe(12);
-  marks.update(42);
+  // (Marks stay for two minutes: SKID_LIFE in effects.ts.)
+  marks.update(122);
   expect(marks.mesh.visible).toBe(false);
   expect(marks.mesh.geometry.drawRange.count).toBe(0);
   marks.add('right', 0, 0, 0, 43);

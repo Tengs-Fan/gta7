@@ -108,8 +108,10 @@ const STREET_FACING_DIST = 10;
  * corners' signals (the props from firstQuaySignal on) and that field, as the layout stood before they stood again.
  */
 function layoutHash(older = false): string {
-  // Without what the straight grid's street plan adds to it (docs/map-shape.md): its streets, kerbs and coast, and below every frame and outline.
-  const { streets: _s, plan: _p, shape: _h, kerbs: _k, coast: _c, beach: _b, ...full } = generateCity();
+  // Without what the straight grid's street plan adds to it (docs/map-shape.md): its streets, kerbs and coast, and below every frame and outline;
+  // and without the docks' fences (world/dockFence.ts), which follow every other prop.
+  const { streets: _s, plan: _p, shape: _h, kerbs: _k, coast: _c, beach: _b, firstDockFence, ...rest } = generateCity();
+  const full = { ...rest, props: rest.props.slice(0, firstDockFence) };
   const { firstQuaySignal, ...before } = full;
   const L = older ? { ...before, props: full.props.slice(0, firstQuaySignal) } : full;
   const buildings = L.buildings.map((b) => {
