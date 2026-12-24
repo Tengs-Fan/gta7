@@ -139,6 +139,8 @@ interface Post extends WindowSpot {
   /** The walking edge it is reached from. */
   edgeA: number;
   edgeB: number;
+  /** In a fenced yard, or too far in from the pavement: he who works there was there before, and stays. */
+  inside: boolean;
 }
 
 /** Two or three people stopped together on the pavement. */
@@ -272,6 +274,9 @@ const POST_SHARE = { wall: 0.22, bus: 0.6, work: 0.7 } as const;
 /** The docks' containers have somebody at work at their doors, up to this far (m) from the pavement, so far out from them. */
 const WORK_LINE = 32;
 const WORK_OUT = 0.55;
+/** The share of the places inside the yards with somebody at them; and how long (s) he works there: as long as anyone looks. */
+const INSIDE_SHARE = 0.3;
+const STAYS = 1e6;
 const POST_NIGHT = 0.25;
 
 /**
@@ -564,9 +569,11 @@ export class StreetLife {
       if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
       const { best, edge, lx, lz } = this.nearestEdge(x, z);
       // (Clear of those walking by, and not across a yard from them.)
-      if (!edge || best < 0.95 || best > (kind === 'work' ? WORK_LINE : SHOP_LINE) || !this.open(lx, lz, x, z) || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
+      if (!edge || best < 0.95 || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
+      const inside = best > (kind === 'work' ? WORK_LINE : SHOP_LINE) || !this.open(lx, lz, x, z);
+      if (inside && kind !== 'work') return;
       const district = world.districtAt(x, z);
-      const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1] };
+      const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], inside };
       this.posts.push(post);
       for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
         const list = this.postsByEdge.get(key);
@@ -711,7 +718,7 @@ export class StreetLife {
     const sim = this.sim;
     if (p.kind === 'work' && (!sim.streetCrime.pavements || sim.multiplayer)) return false;
     if ((p.by && this.browsing(p.by, p)) || (this.raining && p.kind === 'wall')) return false;
-    const share = POST_SHARE[p.kind] * Math.max(POST_NIGHT, dayShare(sim.clock.hours, p.district));
+    const share = (p.inside ? INSIDE_SHARE : POST_SHARE[p.kind]) * Math.max(POST_NIGHT, dayShare(sim.clock.hours, p.district));
     return hash01(sim.seed, SALT_POST, Math.round(p.x * 10), Math.round(p.z * 10), Math.floor(sim.time / BENCH_SLOT)) < share;
   }
 
@@ -865,7 +872,7 @@ export class StreetLife {
       this.startPost(c, b, p);
       // There for a while already.
       b.phase = 1;
-      b.modeTimer *= this.rng.range(0.3, 1);
+      b.modeTimer = p.inside ? STAYS : b.modeTimer * this.rng.range(0.3, 1);
       c.act = b.spotAct;
       c.heading = p.yaw;
       return true;
@@ -1287,7 +1294,7 @@ export class StreetLife {
       if (b.modeTimer <= 0) this.walkOn(c, b);
       return;
     }
-    if (this.sim.traffic.onTheClock || (this.raining && (b.spotAct === 'lean' || b.spotAct === 'smoke'))) return this.walkOn(c, b);
+    if ((this.sim.traffic.onTheClock && b.modeTimer < STAYS / 2) || (this.raining && (b.spotAct === 'lean' || b.spotAct === 'smoke'))) return this.walkOn(c, b);
     const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
     if (b.phase === 0) {
       b.waitTimer += dt;
