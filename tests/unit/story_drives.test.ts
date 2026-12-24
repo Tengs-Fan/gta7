@@ -129,7 +129,13 @@ describe('calls on the way', () => {
     car(sim, sim.player.pos.x, sim.player.pos.z);
     sim.wanted.setLevel(1);
     sim.wanted.floor = 1;
-    for (let t = 0; t < 60; t += DT) sim.update(DT, input({ handbrake: true }));
+    for (let t = 0; t < 60; t += DT) {
+      sim.update(DT, input({ handbrake: true }));
+      // (He stands there for a minute: whoever comes for him would have him in the station by then.)
+      for (const v of [...sim.vehicles]) if (v.spec.police && sim.distToPlayer(v.pos.x, v.pos.z) < 60) sim.removeVehicle(v);
+      for (const c of [...sim.characters]) if (c.role === 'cop' && sim.distToPlayer(c.pos.x, c.pos.z) < 60) sim.removeCharacter(c);
+    }
+    expect(sim.missions.active?.def.id).toBe('wheels');
     const calls = lines.slice(2);
     expect(calls.filter((l) => l.startsWith('Sirens?')).length).toBe(1);
     expect(new Set(calls).size).toBe(calls.length);
