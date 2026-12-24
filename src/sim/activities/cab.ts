@@ -1,4 +1,4 @@
-// Call a cab: an Azura Cab drives to the player, takes him as a passenger and drives him to his map waypoint.
+// Call a cab: an Azur Cab drives to the player, takes him as a passenger and drives him to his map waypoint.
 // The phone asks for it (see callCab); the ride is an activity, so it holds the single job slot, ends on a mission
 // start, wasted or busted, and its cab is the radar objective while it comes.
 
@@ -131,22 +131,22 @@ export function cabRefusal(sim: Sim, slot: PlayerSlot = sim.players[0]!): string
   if (slot.down) return 'Not now.';
   const j = sim.activities.job;
   if (j?.kind === 'cab') return 'Your cab is already on its way.';
-  if (slot.wanted.level > 0) return 'Azura Cab: no rides for anyone with the cops on their tail.';
-  if (sim.missions.active) return 'Azura Cab: not during a mission.';
+  if (slot.wanted.level > 0) return 'Azur Cab: no rides for anyone with the cops on their tail.';
+  if (sim.missions.active) return 'Azur Cab: not during a mission.';
   if (j) return 'Finish your job first.';
   if (slot.character.vehicle || slot.character.state !== 'normal') return 'Call a cab on foot.';
   return null;
 }
 
 /**
- * Sends an Azura Cab to the player (slot 0). Returns the line to show: why it was refused, or that it is on its way.
+ * Sends an Azur Cab to the player (slot 0). Returns the line to show: why it was refused, or that it is on its way.
  */
 export function callCab(sim: Sim): { ok: boolean; text: string } {
   const why = cabRefusal(sim);
   if (why) return { ok: false, text: why };
   const host = hosts.get(sim);
-  if (!host || !cabActivity.start(host, sim.player, null)) return { ok: false, text: 'Azura Cab: no cars free right now. Try again in a moment.' };
-  return { ok: true, text: 'Azura Cab is on its way. Wait at the road.' };
+  if (!host || !cabActivity.start(host, sim.player, null)) return { ok: false, text: 'Azur Cab: no cars free right now. Try again in a moment.' };
+  return { ok: true, text: 'Azur Cab is on its way. Wait at the road.' };
 }
 
 /**
@@ -256,7 +256,7 @@ function startRide(host: ActivityHost, j: CabJob): void {
   j.stage = 'riding';
   j.timer = 0;
   driveTo(host.sim, j, p.x, p.z);
-  host.say(`Azura Cab: heading to ${host.sim.world.zoneName(j.dest.x, j.dest.z)}. Press F to get out early.`, 4);
+  host.say(`Azur Cab: heading to ${host.sim.world.zoneName(j.dest.x, j.dest.z)}. Press F to get out early.`, 4);
 }
 
 /** Lets the cab go back to ordinary traffic. */
@@ -365,7 +365,7 @@ function updateCab(host: ActivityHost, j: CabJob, dt: number): void {
       if (approach(j, dt)) {
         j.stage = 'waiting';
         j.timer = 0;
-        host.say('Your Azura Cab is here. Press F to get in.', 5);
+        host.say('Your Azur Cab is here. Press F to get in.', 5);
         return;
       }
       if (!j.rescued && j.elapsed > CAB_RESCUE && !sim.isVisible(v.pos.x, v.pos.y + 1, v.pos.z)) rescue(host, j);
@@ -415,7 +415,7 @@ function seated(host: ActivityHost, j: CabJob): void {
   j.stage = 'seated';
   j.timer = 0;
   if (j.dest) startRide(host, j);
-  else host.say('Azura Cab: where to? Set a waypoint on the map (M) and I will take you there.', 6);
+  else host.say('Azur Cab: where to? Set a waypoint on the map (M) and I will take you there.', 6);
 }
 
 /** The cab took too long (stuck behind something): another one comes from closer by, out of the player's sight. */
@@ -443,7 +443,7 @@ function arrive(host: ActivityHost, j: CabJob): void {
   if (paid > 0) sim.events.emit('money', { amount: -paid });
   getOut(sim, j);
   j.leaving = true;
-  host.end(`Azura Cab: that's ${formatMoney(paid)}${paid < fare ? ' (all you had)' : ''}. Have a nice day.`);
+  host.end(`Azur Cab: that's ${formatMoney(paid)}${paid < fare ? ' (all you had)' : ''}. Have a nice day.`);
 }
 
 export const cabActivity: ActivityDef<CabJob> = {
@@ -484,7 +484,7 @@ export const cabActivity: ActivityDef<CabJob> = {
   },
 
   objectives(j): Objective[] {
-    if (j.stage === 'coming' || j.stage === 'waiting') return [{ x: j.cab.pos.x, z: j.cab.pos.z, label: 'Azura Cab', color: 0xffd23d, radius: 3, vehicle: j.cab }];
+    if (j.stage === 'coming' || j.stage === 'waiting') return [{ x: j.cab.pos.x, z: j.cab.pos.z, label: 'Azur Cab', color: 0xffd23d, radius: 3, vehicle: j.cab }];
     if (j.stage === 'riding' && j.dest) return [{ x: j.dest.x, z: j.dest.z, label: 'Cab ride', color: 0xffd23d, radius: 6 }];
     return [];
   },

@@ -352,7 +352,7 @@ describe('single player is unchanged by the multiplayer core (VAL-MPSIM-010)', (
     // and again once the NaN scrub went (a dead player's health is no longer floored at -1000) and the map was broken
     // up, four bays drowned into it and the ring road bridged across their mouths (docs/map.md), once the attractions
     // pass rebuilt two cells (props renumbered, Old Man Hollister on his porch while the player is near), once
-    // Smuggler's Key's stash took the next two entity ids, once both stood together on the merged round-2 head, and
+    // Smuggler's Isle's stash took the next two entity ids, once both stood together on the merged round-2 head, and
     // once round 8 filled the lone player's streets (more traffic and a bigger crowd while he is at peace and off the
     // clock, cars started on the road ahead of him, the crowd streamed ahead of him driving, the streets filled as he
     // comes out of the hospital or the station), and once round 9's vehicleEnter named the driver pulled out of a jacked

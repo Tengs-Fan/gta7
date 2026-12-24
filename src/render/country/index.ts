@@ -1,4 +1,4 @@
-// Las Lomas County's static geometry (world/country): its ground and beaches, the causeway's verges, the roads with
+// Les Collines County's static geometry (world/country): its ground and beaches, the causeway's verges, the roads with
 // their markings and reflector posts and the links' mouths, and the Southgate Bridge's arch. The county is drawn in 256 m
 // cells, each hidden on every tier once the camera is COUNTRY_FOG_MARGIN past the fog's far end from it, where it has long
 // faded into the sky; the city's own buildings never come here, so CityView keeps its skyline. The ground's cells are
@@ -132,7 +132,7 @@ export class CountryView {
     buildTrack(this, kit);
     this.animated.push(buildOddities(this, kit));
     kit.finish(this);
-    // Lake Lomas and Pinewood: a kit of their own (their signs and windows need their own atlas), as the farms have.
+    // Lake Collines and Pinewood: a kit of their own (their signs and windows need their own atlas), as the farms have.
     const lakeKit = new PlacesKit();
     this.animated.push(buildLake(this, lakeKit, wind));
     // The verges' tufts share the wildflowers' cards; upright and pale by the roads, they take the headlights by the

@@ -1,4 +1,4 @@
-// Authored time trials resolved onto San Azura's actual road graph. Every gate
+// Authored time trials resolved onto Saint-Azur's actual road graph. Every gate
 // sits at a connected intersection; there are no straight lines through blocks.
 
 import type { CountyJunction } from '../world/country';
@@ -33,7 +33,7 @@ export interface StreetRunCourse {
 }
 
 /**
- * Bends of Las Lomas County's roads a course may name as corners: the apexes of the Lomas Highway's two curves round
+ * Bends of Les Collines County's roads a course may name as corners: the apexes of the Collines Highway's two curves round
  * the west of the county (each curve's middle vertex). Between the Hollister T and the Creek T the highway runs 1.1 km
  * round them, and without a gate there a U-turn back through Dry Creek and down Creek Road (0.8 km), or a line across
  * the fields (0.6 km), would cut it; through gates at both apexes a line across the fields saves only about 45 m on the
@@ -45,7 +45,7 @@ const COUNTY_BENDS = {
 } as const;
 type CountyBend = keyof typeof COUNTY_BENDS;
 
-/** A course's corner: a grid junction (i, j), or one of Las Lomas County's junctions or gated bends by name. */
+/** A course's corner: a grid junction (i, j), or one of Les Collines County's junctions or gated bends by name. */
 type Waypoint = readonly [number, number] | CountyJunction | CountyBend;
 
 interface CourseDesign {
@@ -70,14 +70,14 @@ interface CourseDesign {
 // the bot's clear lap), silver allows a lift or two, bronze a crash.
 const DESIGNS: readonly CourseDesign[] = [
   {
-    id: 'magnolia', name: 'Magnolia Rush',
+    id: 'magnolia', name: 'Maple Rush',
     description: 'Wide avenues, four fast corners. Find your rhythm through the city.',
     corners: [[5, 2], [8, 2], [8, 5], [5, 5], [5, 2]],
     metres: 1072, gold: 55, silver: 70, bronze: 95, reward: 1000,
   },
   {
     id: 'coastline', name: 'Coastline Circuit',
-    description: 'Open the throttle on Ocean Drive, then bring it home along Sunset.',
+    description: 'Open the throttle on Shore Drive, then bring it home along Sunset.',
     corners: [[8, 2], [10, 2], [10, 7], [8, 7], [8, 2]],
     metres: 1290, gold: 65, silver: 85, bronze: 115, reward: 1400,
   },
@@ -90,15 +90,15 @@ const DESIGNS: readonly CourseDesign[] = [
 ];
 
 /**
- * Las Lomas County's: west along Magnolia Ave and over the Magnolia Causeway, through Dry Creek and round the Lomas
- * Highway, through the apexes of its two curves out west, home over the Southgate Bridge and north up Vista Ave. Its
+ * Les Collines County's: west along Maple Ave and over the Maple Causeway, through Dry Creek and round the Collines
+ * Highway, through the apexes of its two curves out west, home over the Southgate Bridge and north up Bellevue Ave. Its
  * medal times come from the course bot's lap through an empty world (street_runs.test.ts: about 106 s over 3 km), at
  * the city's margins: gold asks for at most a 20 m/s average (1.46 times the bot's lap), silver and bronze as far
  * behind it as the city's are behind theirs.
  */
 const COUNTY_DESIGNS: readonly CourseDesign[] = [
   {
-    id: 'laslomas', name: 'Las Lomas Loop',
+    id: 'laslomas', name: 'Les Collines Loop',
     description: 'Out to the farms and back. Mind the cows; they have the right of way and they know it.',
     corners: [[2, 2], [0, 2], 'drycreek', 'hollister', 'northwest curve', 'southwest curve', 'creek', [0, 8], [2, 8], [2, 2]],
     metres: 3046, gold: 155, silver: 198, bronze: 270, reward: 2200,
@@ -143,7 +143,7 @@ export function buildStreetRunCourses(roads: RoadNetwork): StreetRunCourse[] {
   return DESIGNS.map((design) => buildCourse(roads, design));
 }
 
-/** Las Lomas County's course, through the city's gateways. */
+/** Les Collines County's course, through the city's gateways. */
 export function buildCountyRunCourses(roads: RoadNetwork): StreetRunCourse[] {
   return COUNTY_DESIGNS.map((design) => buildCourse(roads, design));
 }

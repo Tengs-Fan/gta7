@@ -1,5 +1,5 @@
-// The city's rises: Hillcrest Green's hill and Azura Point's bluff, the only ground higher than a curb apart from the
-// decks and ramps. They stand only where nothing assumes flat ground (no road, sidewalk, walk node outside the Azura
+// The city's rises: Hillcrest Green's hill and Azur Point's bluff, the only ground higher than a curb apart from the
+// decks and ramps. They stand only where nothing assumes flat ground (no road, sidewalk, walk node outside the Azur
 // Point path, or building footprint), so the lane graph, traffic and the AI keep their flat world. Pure data and
 // queries, no rendering: settleTerrain lays the rises into the layout last and lifts the props onto them, StaticWorld
 // adds them to baseGround, tests lines of sight against them (as combat does shots) and buries sight cores in them for
@@ -52,10 +52,10 @@ export interface Rise {
 /** Hillcrest Green's hill, on the park's fountain: 20% at its steepest across x, 17% along z, 0 a good 7 m inside the lot. */
 const HILL = { name: 'Hillcrest Green', rx: 68, rz: 78, plateau: 14, height: 7 } as const;
 /**
- * Azura Point's bluff: from the promenade up to 10 m over 72 m (a smoothstep, 20.8% at its steepest, with no
+ * Azur Point's bluff: from the promenade up to 10 m over 72 m (a smoothstep, 20.8% at its steepest, with no
  * cross-slope), flat out to the tip.
  */
-const BLUFF = { name: 'Azura Point', run: 72, height: 10 } as const;
+const BLUFF = { name: 'Azur Point', run: 72, height: 10 } as const;
 /**
  * The same headland on a plan that bends: a hill in the shape of its coast. It climbs from the promenade over `run` m
  * (17% at its steepest), and from the sea over a brow `brow` m wide, its foot a scarp `scarp` of the hill's height (both
@@ -148,9 +148,9 @@ function headAt(r: Rise, x: number, z: number): number {
   return (h[k]! * (1 - a) + h[k + 1]! * a) * (1 - b) + (h[k + nx]! * (1 - a) + h[k + nx + 1]! * a) * b;
 }
 
-/** Azura Point's hill where its coast is drawn: `box` is the headland's, its south side the promenade's edge. */
+/** Azur Point's hill where its coast is drawn: `box` is the headland's, its south side the promenade's edge. */
 function headRise(layout: CityLayout, box: Rect): Rise {
-  // Its own shore: Smuggler's Key, which reaches into the box, is another's.
+  // Its own shore: Smuggler's Isle, which reaches into the box, is another's.
   const [land, shore] = layout.coast.map((c) => [new OutlineIndex([c.pts]), c.pts] as const).find(([o]) => o.contains((box.minX + box.maxX) / 2, box.maxZ))!;
   const out = (v: number, way: -1 | 1) => (way < 0 ? Math.floor(v / HEAD_STEP) - 1 : Math.ceil(v / HEAD_STEP) + 1) * HEAD_STEP;
   const bounds = { minX: out(box.minX, -1), minZ: out(box.minZ, -1), maxX: out(box.maxX, 1), maxZ: out(box.maxZ, 1) };
@@ -241,7 +241,7 @@ export function slideAt(rises: readonly Rise[], x: number, z: number): { x: numb
   return null;
 }
 
-/** Azura Point's bluff among the rises. */
+/** Azur Point's bluff among the rises. */
 export function bluffRise(rises: readonly Rise[]): Rise {
   return rises.find((r) => r.name === BLUFF.name)!;
 }
@@ -336,7 +336,7 @@ function rayOver(r: Rise, q: Rect, ox: number, oy: number, oz: number, dx: numbe
   return -1;
 }
 
-/** The hill on Hillcrest Green's fountain and the bluff over Azura Point, from the layout as generateCity built it. */
+/** The hill on Hillcrest Green's fountain and the bluff over Azur Point, from the layout as generateCity built it. */
 export function cityRises(layout: CityLayout): Rise[] {
   const park = layout.blocks.find((b) => b.zone === HILL.name)!;
   const cx = (park.lot.minX + park.lot.maxX) / 2;
@@ -377,9 +377,9 @@ export function cityRises(layout: CityLayout): Rise[] {
 /**
  * Lays the rises into the layout and stands every prop on them, after everything else is placed: it draws no random
  * number, moves nothing across the ground and drops no prop, so pickups, mission spots and every prop index recorded
- * before it (an earlier pass's own props among them) stay as they were. The trees on the lawn in front of the SAN AZURA
+ * before it (an earlier pass's own props among them) stay as they were. The trees on the lawn in front of the SAINT-AZUR
  * letters grow only as scrub (bushes where they stand, as on the hillside the sign parodies), so the sign reads from
- * Coral St and Magnolia Ave.
+ * Cedar St and Maple Ave.
  */
 export function settleTerrain(layout: CityLayout): void {
   layout.rises = cityRises(layout);
@@ -390,13 +390,13 @@ export function settleTerrain(layout: CityLayout): void {
   }
 }
 
-/** The lawn in front of the letters: from their face down to the park's south edge, across them and 3 m either side. */
+/** The lawn in front of the letters: from a metre behind their backs (no trunk stands in a letter) down to the park's south edge, across them and 3 m either side. */
 export function signLawn(layout: CityLayout): Rect {
   const letters = hillSignLetters(layout.rises);
   const park = layout.blocks.find((b) => b.zone === HILL.name)!;
   return {
     minX: Math.min(...letters.map((l) => l.box.minX)) - 3,
-    minZ: letters[0]!.box.maxZ,
+    minZ: letters[0]!.box.minZ - 1,
     maxX: Math.max(...letters.map((l) => l.box.maxX)) + 3,
     maxZ: park.lot.maxZ,
   };
@@ -519,7 +519,7 @@ function ridgeContour(r: Rise, share: number): Rect {
 }
 
 // ---------------------------------------------------------------------------
-// The SAN AZURA letters
+// The SAINT-AZUR letters
 
 /** A glyph's stroke in its letter's frame (x across from -w/2, y up from its buried foot; the ground is at y 1). */
 export type Stroke = readonly [x0: number, y0: number, x1: number, y1: number] | { readonly d: readonly [xa: number, ya: number, xb: number, yb: number] };
@@ -528,7 +528,7 @@ export type Stroke = readonly [x0: number, y0: number, x1: number, y1: number] |
 export const STROKE_T = 1;
 const T = STROKE_T;
 /**
- * Block glyphs on the 4.4 m by 7 m letter (6 m out of the ground): bars and posts from the foot, diagonals as `d`.
+ * Block glyphs on the 4.4 m by 7 m letter (6 m out of the ground; the I and the hyphen narrower, SIGN.narrow): bars and posts from the foot, diagonals as `d`.
  * render/city/hillSign.ts draws them, and a leaning letter's colliders follow them (SignLetter.solids).
  */
 export const GLYPHS: Readonly<Record<string, readonly Stroke[]>> = {
@@ -538,6 +538,10 @@ export const GLYPHS: Readonly<Record<string, readonly Stroke[]>> = {
   Z: [[-2.2, 6, 2.2, 7], [-2.2, 0, 2.2, 2], { d: [1.5, 6.3, -1.5, 1.7] }],
   U: [[-2.2, 0, -2.2 + T, 7], [2.2 - T, 0, 2.2, 7], [-2.2, 0, 2.2, 2]],
   R: [[-2.2, 0, -2.2 + T, 7], [-2.2, 6, 1.4, 7], [2.2 - T, 4, 2.2, 6.6], [-2.2, 3.5, 1.4, 4.5], { d: [-0.1, 3.8, 1.75, 1.2] }, [1.1, 0, 2.3, 1.4]],
+  I: [[-T / 2, 0, T / 2, 7]],
+  T: [[-2.2, 6, 2.2, 7], [-T / 2, 0, T / 2, 7]],
+  // The hyphen stands over the cross path on two thin struts, its bar clear of a walker's head.
+  '-': [[-1.3, 3.6, 1.3, 4.7], [-1.17, 0, -1.03, 3.6], [1.03, 0, 1.17, 3.6]],
 };
 
 /** A stroke's four corners in its letter's frame, as hillSign.ts draws it, in order round it. */
@@ -574,49 +578,66 @@ export interface SignLetter {
   /** The world box round it (the dressing keeps clear of it). */
   box: SignBox;
   /**
-   * Its colliders: standing, the box itself; leaning, a box round its strokes in each SIGN.band m of height, so no
-   * invisible wall stands under its overhang or in the open air over its low side.
+   * Its colliders: standing, the box itself (the I, the T and the hyphen, with open air at their foot, a box per
+   * stroke); leaning, a box round its strokes in each SIGN.band m of height, so no invisible wall stands under its
+   * overhang or in the open air over its low side.
    */
   solids: SignBox[];
 }
 
 /**
- * The sign as laid out on the hill: its line of letters `dz` m south of the summit, each `w` wide, `gap` apart, the
- * words split either side of the old cross path running north-south up the slope (`path` m wide, kept clear) so it
- * still climbs to the fountain, and the last A slumped on its side. Every prop of the park stays (settleTerrain drops
- * none), so the line runs where every trunk stands clear of the letters and the fence along their front.
+ * The sign as laid out on the hill: its line of letters `dz` m south of the summit, each `w` wide (`narrow` ones less),
+ * `gap` apart, the words split either side of the old cross path running north-south up the slope (`path` m wide) so it
+ * still climbs to the fountain, the hyphen over the path, and the last letter slumped on its side. Every prop of the
+ * park stays (settleTerrain drops none), so the line runs where every trunk stands clear of the letters and the fence
+ * along their front.
  */
-const SIGN = { words: ['SAN', 'AZURA'], dz: 43, w: 4.4, h: 7, d: 1, gap: 1.2, path: 6, sink: 1, slump: (25 * Math.PI) / 180, band: 1 } as const;
+const SIGN = { words: ['SAINT', 'AZUR'], dz: 43, w: 4.4, narrow: { I: 1.4, '-': 2.6 } as Readonly<Record<string, number>>, h: 7, d: 1, gap: 1.2, path: 6, sink: 1, slump: (25 * Math.PI) / 180, band: 1 } as const;
+
+/** Glyphs with open air at their foot: standing, each stroke is a collider of its own. */
+const OPEN_FOOTED = 'IT-';
+
+/** The letters of each of the two words, west and east of the path (the hyphen over it is in neither). */
+export function hillSignWords(letters: readonly SignLetter[]): [SignLetter[], SignLetter[]] {
+  const n = SIGN.words[0].length;
+  return [letters.slice(0, n), letters.slice(n + 1)];
+}
 
 export function hillSignLetters(rises: readonly Rise[]): SignLetter[] {
   const hill = hillRise(rises);
   const z = hill.cz + SIGN.dz;
-  const span = (n: number) => n * SIGN.w + (n - 1) * SIGN.gap;
+  const width = (char: string) => SIGN.narrow[char] ?? SIGN.w;
+  const span = (word: string) => [...word].reduce((s, c) => s + width(c), 0) + (word.length - 1) * SIGN.gap;
   const out: SignLetter[] = [];
   const place = (word: string, x0: number, last: boolean) => {
+    let left = x0;
     [...word].forEach((char, i) => {
-      const x = x0 + i * (SIGN.w + SIGN.gap) + SIGN.w / 2;
+      const w = width(char);
+      const x = left + w / 2;
+      left += w + SIGN.gap;
       const tilt = last && i === word.length - 1 ? SIGN.slump : 0;
       const y0 = CURB_H + riseAt(rises, x, z) - SIGN.sink;
       // A point of the letter's frame in the world's x and y, leaning round the middle of its foot.
       const cos = Math.cos(tilt);
       const sin = Math.sin(tilt);
       const at = (u: number, v: number): [number, number] => [x + u * cos + v * sin, y0 - u * sin + v * cos];
-      const corners = [-1, 1].flatMap((u) => [0, SIGN.h].map((v) => at((u * SIGN.w) / 2, v)));
-      const box = {
-        minX: Math.min(...corners.map((c) => c[0])),
-        maxX: Math.max(...corners.map((c) => c[0])),
+      const round = (pts: ReadonlyArray<readonly [number, number]>): SignBox => ({
+        minX: Math.min(...pts.map((c) => c[0])),
+        maxX: Math.max(...pts.map((c) => c[0])),
         minZ: z - SIGN.d / 2,
         maxZ: z + SIGN.d / 2,
-        y0: Math.min(...corners.map((c) => c[1])),
-        y1: Math.max(...corners.map((c) => c[1])),
-      };
-      const solids = tilt === 0 ? [box] : bandBoxes(GLYPHS[char]!.map((s) => strokeCorners(s).map(([u, v]) => at(u, v))), z);
-      out.push({ char, x, z, w: SIGN.w, d: SIGN.d, y0, h: SIGN.h, tilt, box, solids });
+        y0: Math.min(...pts.map((c) => c[1])),
+        y1: Math.max(...pts.map((c) => c[1])),
+      });
+      const box = round([-1, 1].flatMap((u) => [0, SIGN.h].map((v) => at((u * w) / 2, v))));
+      const strokes = GLYPHS[char]!.map((s) => strokeCorners(s).map(([u, v]) => at(u, v)));
+      const solids = tilt !== 0 ? bandBoxes(strokes, z) : OPEN_FOOTED.includes(char) ? strokes.map(round) : [box];
+      out.push({ char, x, z, w, d: SIGN.d, y0, h: SIGN.h, tilt, box, solids });
     });
   };
   const [west, east] = SIGN.words;
-  place(west, hill.cx - SIGN.path / 2 - span(west.length), false);
+  place(west, hill.cx - SIGN.path / 2 - span(west), false);
+  place('-', hill.cx - width('-') / 2, false);
   place(east, hill.cx + SIGN.path / 2, true);
   return out;
 }
@@ -661,7 +682,7 @@ const LOOKOUT_RAIL_T = 0.35;
 const LOOKOUT_SPAN = 24;
 
 /**
- * The parapet of the lookout terrace at Azura Point's tip: along the cliff edge in front of the lighthouse, standing on
+ * The parapet of the lookout terrace at Azur Point's tip: along the cliff edge in front of the lighthouse, standing on
  * the plateau (y). The rest of the edge stays open to drive off.
  */
 export function lookoutRail(layout: CityLayout): Rect & { y: number } {
@@ -681,7 +702,7 @@ export function lookoutRails(layout: CityLayout): Array<Rect & { y: number }> {
   return [{ ...rail, maxX: mid - DIVE_GAP / 2 }, { ...rail, minX: mid + DIVE_GAP / 2 }];
 }
 
-/** Where one jumps off Azura Point into deep water on a plan that bends, for its sign and the hint: at the brink, facing out along -z. */
+/** Where one jumps off Azur Point into deep water on a plan that bends, for its sign and the hint: at the brink, facing out along -z. */
 export function diveSpot(layout: CityLayout): { x: number; z: number } | null {
   const { spur, bluffs } = layout.plan;
   if (spur) return { x: spur[0], z: spur[1] + 3 };

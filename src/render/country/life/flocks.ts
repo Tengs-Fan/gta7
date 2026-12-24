@@ -1,4 +1,4 @@
-// Las Lomas County's crows (no three.js, no sim state): small flocks perched on the ground by the roads, on wires, on the
+// Les Collines County's crows (no three.js, no sim state): small flocks perched on the ground by the roads, on wires, on the
 // barns' ridges and the water tower's cone. A flock lifts off together when a car or the player comes within SCARE_R of
 // any of its birds, circles over its place with a caw or two, and settles back on its own perches once nothing has been
 // near for a few seconds (and takes off again if something comes while it is landing). Each bird's own constants (its

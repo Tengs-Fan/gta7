@@ -78,7 +78,7 @@ export interface StreetPlan {
   name: string;
   /** Where each junction (i, j) stands: x, z at 2 * (j * (n + 1) + i). */
   nodes: Float64Array;
-  /** What a street runs through between its junctions, x, z pairs from a to b (Cortez Canal's stretches v3,<j> among them). */
+  /** What a street runs through between its junctions, x, z pairs from a to b (Cartier Canal's stretches v3,<j> among them). */
   bends?: Readonly<Record<string, readonly number[]>>;
   /** Run a smooth line along each whole grid line through its junctions and bends; else they are joined as they are. */
   smooth?: boolean;
@@ -96,9 +96,9 @@ export interface StreetPlan {
   drives?: readonly PlanDrive[];
   /** Hillcrest Green's hill: its half axes, how far out its top is level, and its height (m). */
   hill?: { rx: number; rz: number; plateau: number; height: number };
-  /** Azura Point's seaward side as bluffs (world/bluffs.ts). */
+  /** Azur Point's seaward side as bluffs (world/bluffs.ts). */
   bluffs?: BluffPlan;
-  /** Where a spur of Azura Point's level top reaches out north to the shore, over deep water: its end, and half how wide it is (m). */
+  /** Where a spur of Azur Point's level top reaches out north to the shore, over deep water: its end, and half how wide it is (m). */
   spur?: readonly [x: number, z: number, r: number];
   /** How far (m) from the canal's middle the blocks begin: green banks between them and the water. At the water when left out. */
   valley?: number;

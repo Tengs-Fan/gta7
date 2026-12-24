@@ -1,4 +1,4 @@
-// The talk stations: each a seeded, endless programme of its show (AZURA TALK's Chet Bramble with his callers, the
+// The talk stations: each a seeded, endless programme of its show (AZUR TALK's Chet Bramble with his callers, the
 // newsdesk and the traffic; THE BOWL's Big Ron Tackett with his; SAPR's critic, garden line and serial; STATIC's Lyle
 // Truett), station idents over a jingle and ad breaks, with short gaps of dead air between segments. Every piece is a
 // recorded clip (src/sim/speech.ts). A TalkFormat makes a station sound like itself: the order of its show, its beds,
@@ -134,7 +134,7 @@ const IDENT_LEVEL = 0.46;
 export const HOST_BED = 0.05;
 const AD_BED = 0.05;
 
-/** AZURA TALK: Chet alone, a caller, the newsdesk or the traffic in any order, over a soft sine pad; ads bounce on a square one. */
+/** AZUR TALK: Chet alone, a caller, the newsdesk or the traffic in any order, over a soft sine pad; ads bounce on a square one. */
 export const AZURA_FORMAT: TalkFormat = {
   show: 'azura',
   slots: [['host', 'call', 'news']],

@@ -37,7 +37,7 @@ class Art:
 
 R = random.Random(7)
 PAL = ['#c8452f', '#e0a53a', '#2d5f73', '#1d2430', '#e8dcc2', '#7a9a6a', '#8d3f5c', '#4a7fa5', '#d9d3c7', '#30302f', '#e07a3c', '#5a4a86']
-BANDS = ['THE GULLS', 'Low Tide', 'KESTREL', 'Azura Nights', 'PALM RIOT', 'Marlow', 'NO EXIT', 'The Dockers', 'SOLAR', 'Velvet Pier', 'KNOTS', 'Hillcrest', 'DUNE', 'Second Hand', 'RED LINE', 'Miss Ocean']
+BANDS = ['THE GULLS', 'Low Tide', 'KESTREL', 'Azur Nights', 'PALM RIOT', 'Marlow', 'NO EXIT', 'The Dockers', 'SOLAR', 'Velvet Pier', 'KNOTS', 'Hillcrest', 'DUNE', 'Second Hand', 'RED LINE', 'Miss Ocean']
 def sleeve(i):
     a = Art(110, 110, R.choice(PAL)); k = i % 8; c = R.sample(PAL, 4)
     if k == 0:
@@ -111,7 +111,7 @@ poster('flu', '#eef4ef', pills)
 
 def hours(a): a.text('HOURS', .5, .2, .24, '#f4efe2', COND); [a.text(t, .5, .5 + i * .15, .13, '#f4efe2', HEAVY) for i, t in enumerate(('MON - THU 9 - 8', 'FRI - SAT 9 - 10', 'SUNDAY 10 - 6'))]; a.rect(.15, 1.02, .85, 1.03, '#f4efe2'); a.text('no pets', .5, 1.14, .17, '#ffd23e', SCRIPT); a.text('no refunds', .5, 1.32, .17, '#ffd23e', SCRIPT)
 poster('hours', '#23262b', hours)
-def cards_(a): [(a.rect(.08 + .44 * (i % 2), .08 + .29 * (i // 2), .48 + .44 * (i % 2), .33 + .29 * (i // 2), c, .03), a.text(t, .28 + .44 * (i % 2), .2 + .29 * (i // 2), .11, '#fff6dc', HEAVY, .34)) for i, (c, t) in enumerate((('#223a7a', 'AZURA'), ('#c8452f', 'TAP'), ('#2c8a5a', 'BAYPAY'), ('#1d1f24', 'CASH')))]; a.ell(.5, 1.05, .3, .3, '#d8261c'); a.ell(.5, 1.05, .24, .24, '#f7f3ea'); a.text('PUSH', .5, 1.05, .15, '#d8261c', HEAVY)
+def cards_(a): [(a.rect(.08 + .44 * (i % 2), .08 + .29 * (i // 2), .48 + .44 * (i % 2), .33 + .29 * (i // 2), c, .03), a.text(t, .28 + .44 * (i % 2), .2 + .29 * (i // 2), .11, '#fff6dc', HEAVY, .34)) for i, (c, t) in enumerate((('#223a7a', 'AZUR'), ('#c8452f', 'TAP'), ('#2c8a5a', 'BAYPAY'), ('#1d1f24', 'CASH')))]; a.ell(.5, 1.05, .3, .3, '#d8261c'); a.ell(.5, 1.05, .24, .24, '#f7f3ea'); a.text('PUSH', .5, 1.05, .15, '#d8261c', HEAVY)
 poster('stickers', (0, 0, 0, 0), cards_)
 def lost(a): a.text('LOST CAT', .5, .16, .2, '#1a1a1a', HEAVY); a.rect(.16, .3, .84, .88, '#b9b2a4'); a.ell(.5, .64, .2, .17, '#4a3a2e'); [a.poly([.5 + q * .19, .6, .5 + q * .08, .5, .5 + q * .17, .38], '#4a3a2e') for q in (-1, 1)]; [a.ell(.5 + q * .08, .62, .03, .03, '#d8c84a') for q in (-1, 1)]; a.text('answers to Lou', .5, 1.02, .13, '#1a1a1a', SCRIPT); [a.rect(.08 + i * .143, 1.2, .2 + i * .143, 1.46, '#dcd8cc') for i in range(6) if i != 3]
 poster('lost', '#f2efe6', lost)

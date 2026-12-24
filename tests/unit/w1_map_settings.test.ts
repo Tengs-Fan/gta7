@@ -223,7 +223,7 @@ describe('map legend', () => {
     expect(c.filter((b) => b.shape !== 'ring')).toHaveLength(PACKAGE_COUNT + 1);
   });
 
-  it("files the garage and Pier Arcade under properties and Azura Customs under shops, by the economy's marker kinds", () => {
+  it("files the garage and Pier Arcade under properties and Azur Customs under shops, by the economy's marker kinds", () => {
     const sim = makeSim({ ambient: false });
     const icons = (off: string[]) => visibleBlips(collectBlips(sim, 0, 0, { map: true }), Object.fromEntries(off.map((id) => [id, false]))).map((b) => `${b.category ?? '-'}:${b.kind}`);
     const all = icons([]);

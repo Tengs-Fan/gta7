@@ -291,7 +291,7 @@ const VAN_LOADS: ReadonlyArray<readonly [rockets: number, colors: readonly numbe
   [32, [ROCKET.red, ROCKET.gold, ROCKET.blue, ROCKET.pink, ROCKET.green, ROCKET.violet]],
 ];
 
-/** Heatwave's turn: what the Tiburones stole is a birthday's worth of fireworks. The show, and what Dex has to say about it on the phone. */
+/** Heatwave's turn: what the Requins stole is a birthday's worth of fireworks. The show, and what Dex has to say about it on the phone. */
 function heatwaveCalls(m: MissionCtx, vans: readonly Vehicle[]): { burnt(v: Vehicle, n: number): void; running(v: Vehicle): void } {
   const { sim } = m;
   /** When the last van burnt in this attempt, and how many have by now in all. */
@@ -315,7 +315,7 @@ function heatwaveCalls(m: MissionCtx, vans: readonly Vehicle[]): { burnt(v: Vehi
       [after(3, 4), [DEX_PHONE, 'And that was the finale. I am not crying. It is the smoke.']],
     ],
     chat: [
-      [DEX_PHONE, 'The Tiburones just rang me. They would like to talk about this like adults. I hung up on them.'],
+      [DEX_PHONE, 'The Requins just rang me. They would like to talk about this like adults. I hung up on them.'],
       [DEX_PHONE, 'My mother rang. She can see it from her window. She says happy birthday.'],
       [DEX_PHONE, 'I have ordered the cake without candles. It seemed tactful.'],
       [DEX_PHONE, 'The caterer asks if we are still on for Saturday. I told him to look out of the window.'],
@@ -341,7 +341,7 @@ const heatwave: MissionDef = {
   giver: 'dex',
   reward: 6000,
   requires: ['loose_lips'],
-  blurb: 'Destroy three Tiburones vans spread across the city, then lose the heat.',
+  blurb: 'Destroy three Requins vans spread across the city, then lose the heat.',
   *run(m) {
     const sim = m.sim;
     const spots = missionSpots(sim.world);
@@ -349,7 +349,7 @@ const heatwave: MissionDef = {
     if (m.resume < 1) {
       vansBurnt.delete(sim);
       yield* m.meet([
-        [DEX_NAME, 'The Tiburones keep three vans full of my merchandise. They stole it. I want it gone.'],
+        [DEX_NAME, 'The Requins keep three vans full of my merchandise. They stole it. I want it gone.'],
         [DEX_NAME, 'Burn every van. A gift for the job.'],
       ], { gift: 'gun' });
     }

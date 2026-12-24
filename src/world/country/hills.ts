@@ -1,10 +1,10 @@
-// Las Lomas County's landscape: Coyote Ridge along the west coast with six wind turbines along its top, the foothills
+// Les Collines County's landscape: Coyote Ridge along the west coast with six wind turbines along its top, the foothills
 // between the farms, the valley's low hills and the bluff on its west coast, the gravel fire road that climbs the
 // ridge's south end to Lookout Point, and the lookout itself.
 // Pure data and queries, no rendering. buildHills is the first of the content passes at the end of buildCountry: it only
 // appends (the rises to country.rises, which countryGround alone reads, and props standing on that ground). Every rise is
 // 0 within 12 m of every road's edge, off every plot but the wild ones and at every verge walk node, so the roads, the
-// verges and the farms' and places' pads stay flat (docs/map.md, "Las Lomas: roads outside the grid", the landscape).
+// verges and the farms' and places' pads stay flat (docs/map.md, "Les Collines: roads outside the grid", the landscape).
 
 import { Rng } from '../../core/rng';
 import { addProp, hashInts, mkRect, rectContains, type CityLayout, type Rect } from '../layout';
@@ -15,8 +15,8 @@ export const RIDGE_NAME = 'Coyote Ridge';
 
 /**
  * Coyote Ridge: a 24 m crest along x -1475 from z -470 to -80, 20 m wide across its flat top. Its east flank falls over
- * 115 m to the foot 12 m off the Lomas Highway's west leg (32.8% at its steepest), its west flank over 108 m to the
- * floor of Las Lomas Valley (34.9%), its north end over 110 m to the north shore (34.3%) and its south end over 270 m
+ * 115 m to the foot 12 m off the Collines Highway's west leg (32.8% at its steepest), its west flank over 108 m to the
+ * floor of Les Collines Valley (34.9%), its north end over 110 m to the north shore (34.3%) and its south end over 270 m
  * (14%), the long shoulder the fire road climbs. Coyote Pass cuts across the shoulder (PASS_CUT).
  */
 const RIDGE = { cx: -1475, cz: -275, plateau: 10, rx: 115, rz: 195, height: 24, runs: { west: 108, north: 110, south: 270 } } as const;
@@ -44,7 +44,7 @@ const PASS_RUN = 12;
 const PASS_BANK = { cx: -1470, cz: 118, rx: 105, rz: 34, height: 6 } as const;
 
 /**
- * Las Lomas Valley's hills, cosine bells like the foothills, on ground no road, plot or farm uses (but for the
+ * Les Collines Valley's hills, cosine bells like the foothills, on ground no road, plot or farm uses (but for the
  * vineyard's own rise): the Vineyard Rise inside the loop, south of the lake, the West Bluff along the coast north of
  * the west cove (steeper on its seaward side), the Pine Rise and the Needle Knoll in the pine wood, the two knolls
  * where the Pass Road comes out into the valley, and the Willow Knoll inside the loop's south bend.
@@ -81,7 +81,7 @@ export const FIRE_ROAD_W = 6;
 export const FIRE_CORNER = 12;
 
 /**
- * The fire road's centre line, corner to corner: from the gravel turn-off on the Lomas Highway's west leg it runs west
+ * The fire road's centre line, corner to corner: from the gravel turn-off on the Collines Highway's west leg it runs west
  * and crosses the Pass Road at ground level (Coyote Pass cuts the shoulder flat across z 54-114, so the climb starts on
  * the pass's north side), climbs the ridge's south shoulder in switchbacks, west and north by turns (each west leg
  * where the shoulder is low enough to climb it at 18% or less), then north along the crest's flat top to the car park

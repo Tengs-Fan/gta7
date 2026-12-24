@@ -1,4 +1,4 @@
-// What flies and drives over Las Lomas County's fields, as pure functions of the clocks (no three.js, no sim state):
+// What flies and drives over Les Collines County's fields, as pure functions of the clocks (no three.js, no sim state):
 // - the crop-duster biplane's sorties: every SORTIE_PERIOD s of sim time one of two runs flies in off the sound, makes
 //   three low passes along a field's rows (spraying while it is over crops), pulls up and leaves over the ridge, the
 //   Halfmoon Acres run ending in a loop; a sortie that begins by day flies to its end, and none flies in the rain;

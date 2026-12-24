@@ -1,4 +1,4 @@
-// AZURA TALK's newsdesk: Dolores Vance reads the local player's record (a chase of two stars or more, a car he sank, a
+// AZUR TALK's newsdesk: Dolores Vance reads the local player's record (a chase of two stars or more, a car he sank, a
 // pile of burnt cars, a mission he passed) and what the sky will do, spliced into the programme after a piece
 // (TalkProgramme.splice). It watches the view the screens read, once a second, and its own player's events, so it works
 // on a network client's mirror too; nothing is saved. The freshest and most important story airs first, each at most
@@ -36,7 +36,7 @@ const FIRE_QUIET = 20;
 /** Game hours after a forecast change's start that it may still arrive (its ramp). */
 const PROMISE_WINDOW = 1;
 
-const STATION = 'AZURA TALK 104.5';
+const STATION = 'AZUR TALK 104.5';
 
 /** The higher airs first: a mission over a chase, a chase over a sunk or burnt car. */
 const PRIORITY: Readonly<Record<Story['kind'], number>> = { mission: 3, chase: 2, sunk: 1, fire: 1, weather: 0, promised: 0 };

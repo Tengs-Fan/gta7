@@ -1,4 +1,4 @@
-// Las Lomas County's landscape (world/country/hills.ts): Coyote Ridge and the foothills stay off every road, plot and
+// Les Collines County's landscape (world/country/hills.ts): Coyote Ridge and the foothills stay off every road, plot and
 // verge, the fire road climbs no steeper than 18% up a shoulder no steeper than 21%, the ridge's sight cores stay buried,
 // the ridge hides what lies behind it and nothing more, cars and people climb it, its turbines are solid, and every
 // collider the county had before keeps its box, band and tag.
@@ -65,7 +65,7 @@ describe('the landscape keeps off everything that assumes flat ground', () => {
   it('is a 24 m ridge along the west coast, five foothills and the valley\'s seven hills of 4 to 12 m', () => {
     expect(rises.map((r) => r.kind)).toEqual(['ridge', ...Array.from({ length: 12 }, () => 'bell')]);
     expect(rises.slice(6).map((r) => r.name)).toEqual(['Vineyard Rise', 'West Bluff', 'Pine Rise', 'Needle Knoll', 'Mouth Knoll', 'Mouth Rise', 'Willow Knoll']);
-    expect(L.rises.map((r) => r.name)).toEqual(['Hillcrest Green', 'Azura Point']);
+    expect(L.rises.map((r) => r.name)).toEqual(['Hillcrest Green', 'Azur Point']);
     expect(rise(ridge.cx, -300)).toBe(24);
     for (const r of rises.slice(1)) {
       expect(r.height).toBeGreaterThanOrEqual(4);
@@ -452,7 +452,7 @@ describe('reflector posts', () => {
     const view = new CountryView(W, new CityView(W), wind);
     const ls = new LightSprites();
     const sim = new Sim({ world: freshWorld(), ambient: false, police: false });
-    // Northbound up the Lomas Highway's west leg: the posts ahead light up, those behind stay dark.
+    // Northbound up the Collines Highway's west leg: the posts ahead light up, those behind stay dark.
     const car = sim.spawnVehicle('sedan', -1330, 100, Math.PI);
     ls.begin(new THREE.Vector3(-1330, 4, 108), 800);
     view.reflectors.glow(ls, car, 1);

@@ -1,4 +1,4 @@
-// How Las Lomas County's farmsteads are drawn (render/country/farms.ts, valley.ts): the farmhouses' porches, steps and
+// How Les Collines County's farmsteads are drawn (render/country/farms.ts, valley.ts): the farmhouses' porches, steps and
 // all, in their yards and clear of everything that stands or parks there and of the dairy dog's run; nothing drawn on the
 // barns' ridges where the crows perch; the hedgerows' leaves inside their colliders' reach; and every new piece in the
 // draws the farms already had.

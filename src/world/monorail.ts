@@ -1,4 +1,4 @@
-// AzuraLink: a three-car monorail on a beam 10 m over Cortez Canal, from a station on the north promenade to one on the
+// AzurLink: a three-car monorail on a beam 10 m over Cartier Canal, from a station on the north promenade to one on the
 // south, over every street bridge. The line is pure data, and the train runs to a timetable: where it is is a function
 // of sim time alone, so every sim and every multiplayer client puts it in the same place without a snapshot.
 
@@ -130,9 +130,9 @@ function crossings(layout: CityLayout, line: Float64Array, s0: number, s1: numbe
   return out;
 }
 
-/** AzuraLink along Cortez Canal: the beam on its middle line, a pylon pair round every bridge, a station on each promenade. */
+/** AzurLink along Cartier Canal: the beam on its middle line, a pylon pair round every bridge, a station on each promenade. */
 export function buildMonorail(layout: CityLayout): void {
-  const canal = layout.water.find((w) => w.name === 'Cortez Canal')!.bounds;
+  const canal = layout.water.find((w) => w.name === 'Cartier Canal')!.bounds;
   const x = (canal.minX + canal.maxX) / 2;
   const b = layout.bounds;
   const { shape } = layout;

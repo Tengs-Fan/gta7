@@ -326,7 +326,7 @@ function laneBends(lane: Lane): ReadonlyArray<{ readonly s: number; readonly r: 
   return out;
 }
 
-/** Whether a stretch of the way is a street's or a junction's on a plan that bends (Las Lomas County's roads have their own speeds). */
+/** Whether a stretch of the way is a street's or a junction's on a plan that bends (Les Collines County's roads have their own speeds). */
 function bends(seg: PathSeg): boolean {
   return seg.turn ? seg.turn.radius !== undefined : seg.lane!.pts !== null && seg.lane!.line.index >= 0;
 }
@@ -2592,7 +2592,7 @@ export class DriverAI {
       if (ofx * laneDX(lane, lane.length) + ofz * laneDZ(lane, lane.length) > -0.7) continue;
       const closing = (dx * o.vel.x + dz * o.vel.z) / (d || 1);
       if (closing < 1) continue;
-      // Other drivers brake for a turner they meet; the player's car is judged by when it gets here, and on Las Lomas
+      // Other drivers brake for a turner they meet; the player's car is judged by when it gets here, and on Les Collines
       // County's fast roads every car is, with as long to spare as a turn across them from a stand takes (STOP_GAP).
       const county = lane.line.index < 0;
       if (d > 38 && (!(o.driver?.isPlayer || county) || d / closing > (county ? STOP_GAP : ONCOMING_TIME))) continue;

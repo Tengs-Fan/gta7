@@ -1,4 +1,4 @@
-// Las Lomas County's roadside oddities (world/country/oddities.ts) that stand on their own, drawn: the giant fibreglass cow
+// Les Collines County's roadside oddities (world/country/oddities.ts) that stand on their own, drawn: the giant fibreglass cow
 // on her flatbed and the farm stand beside her, the Little Green Diner's sign with the saucer crashed by it (its beacon
 // blinks after dark), Bigfoot at his pull-off with his plaque, the abandoned pickup, the school bus henhouse and the
 // bees' hives, and the payphone, with the gravel of the pull-off. All of it is two meshes (the cow wears her own hide's
@@ -112,7 +112,7 @@ function boards(kit: PlacesKit, place: ReturnType<PlacesKit['place']>, statics: 
   put(at('stand'), kit.atlas.board([['FARM STAND', 96, '#f6f1e4'], ['EGGS · PIE · (THE COW IS NOT FOR SALE)', 40, '#f6f1e4']], '#7a2e1c', 184), 3.9, 0.7, 0, 3.0, 0.27);
 
   // The bus: the district's name, painted out and over, along its yellow band on the road side.
-  put(at('bus'), kit.atlas.board([['LAS LOMAS ELEMENTARY', 38, '#1d1d1d']], '#d7a21f', 56), 7.2, 0.4, -1.215, 1.38, -0.9, -Math.PI / 2);
+  put(at('bus'), kit.atlas.board([['LES COLLINES ELEMENTARY', 38, '#1d1d1d']], '#d7a21f', 56), 7.2, 0.4, -1.215, 1.38, -0.9, -Math.PI / 2);
 
   // The payphone: PHONE over the roof's front, lit.
   put(at('payphone'), sign(kit, [['PHONE', 100]], '#ffffff', '#1f5fa0', 128), 0.9, 0.3, 0, 2.78, 0.56, 0, [0.3, 0.7]);
@@ -123,7 +123,7 @@ function boards(kit: PlacesKit, place: ReturnType<PlacesKit['place']>, statics: 
     [
       ['BIGFOOT', 110, '#f1e4b8'],
       ['(SCULPTED FROM MEMORY)', 50, '#f1e4b8'],
-      ['ERECTED 1987 BY THE LAS LOMAS CHAMBER OF COMMERCE.', 44, '#d8c88c'],
+      ['ERECTED 1987 BY THE LES COLLINES CHAMBER OF COMMERCE.', 44, '#d8c88c'],
       ["SIGHTINGS: 0. FOOTPRINTS: 14, ALL THE CHAMBER'S.", 44, '#d8c88c'],
       ['PLEASE DO NOT FEED, PHOTOGRAPH OR BELIEVE HIM.', 44, '#d8c88c'],
     ],

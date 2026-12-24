@@ -1,4 +1,4 @@
-// The city's large set pieces drawn as city geometry: Port Basin's three ship-to-shore cranes and the Azura Bowl. One
+// The city's large set pieces drawn as city geometry: Port Basin's three ship-to-shore cranes and the Azur Bowl. One
 // vertex-coloured geometry over a small atlas (a white band under the paint, the lamps' bands that light up after dark
 // through the signs' night glow, and the stadium's painted boards), split into the city's cells like the other shadow
 // casters, so each place costs one draw where it is seen. Drawn only: the cranes' legs and the stadium's box are the
@@ -115,7 +115,7 @@ function crane(g: GeoBuilder, p: Prop, b: Bands): void {
 }
 
 // ---------------------------------------------------------------------------
-// The Azura Bowl
+// The Azur Bowl
 
 /** The stadium's bowl: its pitch, the stands' foot and rim (superellipse half-widths, m), and heights over the ground. */
 export const BOWL = {
@@ -304,7 +304,7 @@ function streetLevel(hi: GeoBuilder, w: Wall, P: (u: number, y: number, out?: nu
 }
 
 /**
- * The Azura Bowl over the box the sim makes of it (`r`, 22 m): a podium clad as a stadium's concourse (a concrete base
+ * The Azur Bowl over the box the sim makes of it (`r`, 22 m): a podium clad as a stadium's concourse (a concrete base
  * with the ten gates and their boards, dark glazing behind white fins (lit warm from inside after dark), bands at the
  * concourse levels, a cornice carrying the name on the north and south fronts), and on its top the open bowl: the striped pitch with its markings, twelve
  * rows of stands rising 12 m to a rounded rim (teal and white seating blocks, grey aisles), the outer wall behind them
@@ -325,7 +325,7 @@ function stadium(g: GeoBuilder, hi: GeoBuilder, atlas: Atlas, r: Rect, b: Bands)
     { x0: r.minX, z0: r.maxZ, ux: 0, uz: -1, len: r.maxZ - r.minZ, nx: -1, nz: 0, front: false },
   ];
   // Lit: the name and the gates' letters glow after dark, as the building sign they replace did.
-  const name = atlas.board([['AZURA BOWL', 200, '#ff4fa3']], '#f3f1ec', 200, '', true);
+  const name = atlas.board([['AZUR BOWL', 200, '#ff4fa3']], '#f3f1ec', 200, '', true);
   const gates = 'ABCDEFGHJK'.split('').map((l) => atlas.board([[`GATE ${l}`, 150, '#ffffff']], '#0b7f87', 200, '', true));
   const dressing: Dressing = { tickets: atlas.board([['TICKETS', 150, '#ffffff']], '#0b7f87', 200, '', true), banners: bannerBand(atlas), name };
   let gate = 0;

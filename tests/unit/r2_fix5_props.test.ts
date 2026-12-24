@@ -196,7 +196,7 @@ describe('the Ferris wheel as drawn', () => {
     props = new PropsView(world());
     props.group.updateMatrixWorld(true);
     f = world().layout.props.find((p) => p.kind === 'ferris')!;
-    deckY = world().layout.decks.find((d) => d.name === 'Azura Pier')!.y;
+    deckY = world().layout.decks.find((d) => d.name === 'Azur Pier')!.y;
   });
 
   it('its gondolas pass high enough over the open deck for a bus', () => {
@@ -241,7 +241,7 @@ describe('the Ferris wheel as drawn', () => {
 
   it('its legs meet the hub and stand in the sea, beside the deck', () => {
     const hubY = priv(props).ferris.y;
-    const deck = world().layout.decks.find((d) => d.name === 'Azura Pier')!.rect;
+    const deck = world().layout.decks.find((d) => d.name === 'Azur Pier')!.rect;
     const bad: string[] = [];
     for (const { bottom, top } of legAxes()) {
       // The wheel turns on an axle along the pier (x) at the hub's height: each leg's top on that line, at the axle's end.

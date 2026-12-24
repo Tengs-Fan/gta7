@@ -200,7 +200,7 @@ function comeBy(m: MissionCtx, v: Vehicle): void {
 }
 
 /**
- * A car of the Tiburones coming the other way on the player's road to `to`: it drives by, and does not know him yet. It
+ * A car of the Requins coming the other way on the player's road to `to`: it drives by, and does not know him yet. It
  * makes for where he was, so as not to turn off before they meet, and is a car like any other once it is there.
  */
 export function prowler(m: MissionCtx, to: { x: number; z: number }, after: number): () => Vehicle | null {

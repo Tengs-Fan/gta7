@@ -138,7 +138,7 @@ export function noticeMaterial(): THREE.MeshStandardMaterial {
   ctx.fillText('KEEP OUT', 192, 51, 330);
   ctx.fillStyle = '#26241f';
   ctx.font = '700 32px Arial, Helvetica, sans-serif';
-  ctx.fillText('PORT OF SAN AZURA', 192, 122, 340);
+  ctx.fillText('PORT OF SAINT-AZUR', 192, 122, 340);
   ctx.font = '400 24px Arial, Helvetica, sans-serif';
   ctx.fillText('Authorised vehicles only', 192, 164, 340);
   ctx.fillText('Hard hats beyond this point', 192, 198, 340);

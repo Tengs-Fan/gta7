@@ -1,4 +1,4 @@
-// Keeps the job vehicles standing ready: an ambulance at San Azura General and a fire truck at the station beside SAPD
+// Keeps the job vehicles standing ready: an ambulance at Saint-Azur General and a fire truck at the station beside SAPD
 // Central (places.ts depots). One is put there, out of the player's sight, whenever its depot is empty and he is in the
 // neighbourhood; like any parked car it is streamed out once he is far away (traffic.ts), and put back when he comes
 // near again. Only in sims made with serviceVehicles (the game's), so headless runs are unchanged.

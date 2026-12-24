@@ -1,4 +1,4 @@
-// Azura Express courier: stop a car or bike at the courier office (in front of First Azura Bank) and press T for a parcel
+// Azur Express courier: stop a car or bike at the courier office (in front of First Azur Bank) and press T for a parcel
 // run of COURIER_DROPS drop-offs, shown one at a time. Each drop has its own clock; delivering pays COURIER_BASE plus
 // COURIER_BONUS for every whole second left on it. Running out of time ends the run with nothing more paid.
 
@@ -91,12 +91,12 @@ function updateCourier(host: ActivityHost, j: CourierJob, dt: number): void {
 export const courierActivity: ActivityDef<CourierJob> = {
   kind: 'courier',
   toggleEndText: 'Courier run cancelled.',
-  site: { label: 'C', name: 'Azura Express courier', at: (world) => places(world).courier },
-  completion: (_view, me) => ({ label: 'Azura Express courier run', done: Math.min(1, activityRecords(me.progress).courierRuns), total: 1 }),
+  site: { label: 'C', name: 'Azur Express courier', at: (world) => places(world).courier },
+  completion: (_view, me) => ({ label: 'Azur Express courier run', done: Math.min(1, activityRecords(me.progress).courierRuns), total: 1 }),
 
   canStart: (host, _slot, vehicle) => courierVehicle(vehicle) && atOffice(host, vehicle),
 
-  prompt: (_host, _slot, vehicle) => (vehicle && vehicle.speed < 1 ? 'Press T to start an Azura Express courier run' : null),
+  prompt: (_host, _slot, vehicle) => (vehicle && vehicle.speed < 1 ? 'Press T to start an Azur Express courier run' : null),
 
   start(host, _slot, car) {
     if (!courierVehicle(car)) return false;
@@ -112,7 +112,7 @@ export const courierActivity: ActivityDef<CourierJob> = {
     if (drops.length < COURIER_DROPS) return false;
     const j: CourierJob = { kind: 'courier', car, drops, index: 0, timer: 0, earned: 0, away: 0 };
     host.job = j;
-    sim.events.emit('big', { text: 'AZURA EXPRESS', sub: `${COURIER_DROPS} parcels: the faster, the bigger the tip`, style: 'title', duration: 3 });
+    sim.events.emit('big', { text: 'AZUR EXPRESS', sub: `${COURIER_DROPS} parcels: the faster, the bigger the tip`, style: 'title', duration: 3 });
     startDrop(host, j);
     return true;
   },

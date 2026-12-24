@@ -548,7 +548,7 @@ export class MissionCtx {
   laneSpotNear(minD: number, maxD: number): { lane: Lane; s: number } | null {
     const sim = this.sim;
     const pp = sim.playerPos();
-    // Off the city's land, Las Lomas County's lanes too: on it the grid's alone.
+    // Off the city's land, Les Collines County's lanes too: on it the grid's alone.
     const pool = pp.x < sim.world.bounds.landMinX ? sim.roads.lanes : sim.roads.gridLanes;
     const lanes = pool.filter((l) => l.length >= 16 && laneDist(l, pp.x, pp.z) <= maxD);
     if (lanes.length === 0) return null;

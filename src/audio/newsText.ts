@@ -1,4 +1,4 @@
-// What the Azura Newsdesk says (Dolores Vance on AZURA TALK, newsroom.ts): the player's chases, the cars he sinks and
+// What the Azur Newsdesk says (Dolores Vance on AZUR TALK, newsroom.ts): the player's chases, the cars he sinks and
 // burns, his missions and the weather, as whole sentences. Each sentence is recorded on its own (scripts/assets/speech/
 // news.ts lists them all from the tables here), and a bulletin is read by joining them at sentence boundaries, so the
 // tables are everything the desk can say. Pure: the speech build imports it too.
@@ -28,34 +28,34 @@ export interface Bags {
 
 /** How the desk puts each place the city names (zoneNames, scripts/assets/speech/phrases.ts) after a verb. */
 export const ZONE_PREP: Readonly<Record<string, string>> = {
-  'San Azura Bay': 'in San Azura Bay',
-  'Ocean Beach': 'on Ocean Beach',
+  'Saint-Azur Bay': 'in Saint-Azur Bay',
+  'Sable Beach': 'on Sable Beach',
   Hillcrest: 'in Hillcrest',
   'Hillcrest Green': 'in Hillcrest Green',
   Westside: 'in Westside',
   Midtown: 'in Midtown',
   Downtown: 'downtown',
-  'Azura Park': 'in Azura Park',
+  'Azur Park': 'in Azur Park',
   'Civic Plaza': 'at Civic Plaza',
-  'Port Azura Docks': 'in the Port Azura Docks',
+  'Port Azur Docks': 'in the Port Azur Docks',
   Southgate: 'in Southgate',
   'Southgate Square': 'in Southgate Square',
-  'Cortez Canal': 'in the Cortez Canal',
+  'Cartier Canal': 'in the Cartier Canal',
   'Gull Bay': 'in Gull Bay',
   'Northshore Bay': 'in Northshore Bay',
-  'Pelican Harbor': 'in Pelican Harbor',
-  'Coral Bay': 'in Coral Bay',
-  'Azura Pier': 'on Azura Pier',
+  'Loon Harbour': 'in Loon Harbour',
+  'Cedar Bay': 'in Cedar Bay',
+  'Azur Pier': 'on Azur Pier',
   Marina: 'at the Marina',
   'Hillcrest Cove': 'in Hillcrest Cove',
   'Port Basin': 'in Port Basin',
-  'Azura Point': 'at Azura Point',
+  'Azur Point': 'at Azur Point',
   'Hollister Farm': 'at Hollister Farm',
-  'Eternal Palms Cemetery': 'at Eternal Palms Cemetery',
-  "Smuggler's Key": "on Smuggler's Key",
-  'Magnolia Causeway': 'on the Magnolia Causeway',
+  'Eternal Rest Cemetery': 'at Eternal Rest Cemetery',
+  "Smuggler's Isle": "on Smuggler's Isle",
+  'Maple Causeway': 'on the Maple Causeway',
   'Southgate Bridge': 'on the Southgate Bridge',
-  'Las Lomas County': 'in Las Lomas County',
+  'Les Collines County': 'in Les Collines County',
   'Dry Creek': 'in Dry Creek',
   'Hollister Bottoms': 'at Hollister Bottoms',
   'Cud & Sons Dairy': 'at the Cud & Sons Dairy',
@@ -64,11 +64,11 @@ export const ZONE_PREP: Readonly<Record<string, string>> = {
   'Moonbeam Drive-In': 'at the Moonbeam Drive-In',
   'Gravel Gulch': 'at Gravel Gulch',
   'Coyote Ridge': 'on Coyote Ridge',
-  'Las Lomas Valley': 'in Las Lomas Valley',
+  'Les Collines Valley': 'in Les Collines Valley',
   'Coyote Pass': 'in Coyote Pass',
   'Sunset Vineyard': 'at Sunset Vineyard',
   'Lazy Q Ranch': 'at the Lazy Q Ranch',
-  'Lake Lomas': 'at Lake Lomas',
+  'Lake Collines': 'at Lake Collines',
   Pinewood: 'in Pinewood',
 };
 
@@ -96,7 +96,7 @@ export function ago(at: number, now: number): string {
   return Math.floor((now - 5) / 24) === Math.floor((at - 5) / 24) ? WHEN[d] : BEFORE[d === 'tonight' ? 'night' : 'day'];
 }
 
-export const OPENERS: readonly string[] = ['Breaking news from the Azura Newsdesk.', 'This just in.', 'News just in at the Azura Newsdesk.'];
+export const OPENERS: readonly string[] = ['Breaking news from the Azur Newsdesk.', 'This just in.', 'News just in at the Azur Newsdesk.'];
 
 /** A story's second airing opens on it by name: the story of today, or of yesterday when the day has turned since. */
 export const AGAIN: Readonly<Record<'chase' | 'sunk' | 'fire' | 'mission', { today: string; yesterday: string }>> = {
@@ -109,13 +109,13 @@ export const AGAIN: Readonly<Record<'chase' | 'sunk' | 'fire' | 'mission', { tod
 /** The opener of a mission's follow-up, a day or more after it. */
 export const FOLLOW_UP = 'And an update on a story we have been following.';
 
-export const SIGN_OFFS: readonly string[] = ['Back to you, Chet.', "That's the news. Back to you, Chet.", 'Dolores Vance, Azura Newsdesk. Back to you, Chet.'];
+export const SIGN_OFFS: readonly string[] = ['Back to you, Chet.', "That's the news. Back to you, Chet.", 'Dolores Vance, Azur Newsdesk. Back to you, Chet.'];
 
 /** A chase's lead by its most stars (2 or 3, 4, 5), and when it happened (ago). */
 export const CHASE_LEADS: readonly ((when: string) => string)[] = [
-  (w) => `A police chase tore across San Azura ${w}.`,
+  (w) => `A police chase tore across Saint-Azur ${w}.`,
   (w) => `SWAT vans joined a police chase across the city ${w}.`,
-  (w) => `The entire San Azura police department chased one driver ${w}.`,
+  (w) => `The entire Saint-Azur police department chased one driver ${w}.`,
 ];
 
 /** The sentences that name a place. */
@@ -132,14 +132,14 @@ export const HELI_DOWN = 'The police helicopter did not make it home.';
 export const OUTCOMES: Readonly<Record<Outcome, readonly string[]>> = {
   evaded: ['The suspect got away.', 'The suspect got away, and police say they are not angry, just disappointed.'],
   busted: ['The suspect is in custody, and has asked for Morty Fenwick.', 'Police made an arrest, and the suspect has asked for a lawyer and a sandwich, in that order.'],
-  wasted: ['The suspect was taken to San Azura General.', 'The suspect is at San Azura General, where doctors describe him as, quote, still talking.'],
+  wasted: ['The suspect was taken to Saint-Azur General.', 'The suspect is at Saint-Azur General, where doctors describe him as, quote, still talking.'],
 };
 
 export const CHASE_KICKERS: readonly string[] = [
   'Police describe the driver as, quote, extremely annoying.',
   'Witnesses say the car was going very fast, and mostly the wrong way.',
   'Police remind drivers that a red light is not a suggestion.',
-  'One witness called it the most exciting thing to happen in San Azura since the rubber ducks.',
+  'One witness called it the most exciting thing to happen in Saint-Azur since the rubber ducks.',
   'The department has asked residents to stop cheering from their balconies.',
   'Officers say they were this close, and they are holding their fingers very close together.',
   'A hot dog vendor along the route reports record sales.',
@@ -178,14 +178,14 @@ export const FIRE_KICKERS: readonly string[] = [
   'Fire crews were back at the station in time for lunch, and then called out again.',
 ];
 
-export const WEATHER_OPENERS: readonly string[] = ['And now your weather.', "Here's your Azura weather.", 'Time for the weather, which is not my fault.'];
+export const WEATHER_OPENERS: readonly string[] = ['And now your weather.', "Here's your Azur weather.", 'Time for the weather, which is not my fault.'];
 
 export const SKY_NOW: Readonly<Record<WeatherKind, readonly string[]>> = {
-  clear: ['Right now, clear skies over San Azura.', 'Right now, not a cloud over the city.'],
-  cloudy: ['Right now, a few clouds over San Azura.', 'Right now, partly cloudy, and partly not.'],
-  overcast: ['Right now, grey skies over the whole city.', 'Right now, a lid of grey over San Azura.'],
-  rain: ['Right now, rain across San Azura.', "Right now, it's raining, so drive like you have brakes."],
-  storm: ['Right now, a storm over the city.', 'Right now, thunder and lightning over San Azura, so stay off the pier.'],
+  clear: ['Right now, clear skies over Saint-Azur.', 'Right now, not a cloud over the city.'],
+  cloudy: ['Right now, a few clouds over Saint-Azur.', 'Right now, partly cloudy, and partly not.'],
+  overcast: ['Right now, grey skies over the whole city.', 'Right now, a lid of grey over Saint-Azur.'],
+  rain: ['Right now, rain across Saint-Azur.', "Right now, it's raining, so drive like you have brakes."],
+  storm: ['Right now, a storm over the city.', 'Right now, thunder and lightning over Saint-Azur, so stay off the pier.'],
 };
 
 /** The next change of weather today, by its kind and when it comes. */

@@ -7,14 +7,14 @@
 //   car swim out or drown instead of vanishing. Seeds 11 and 29 still end wasted / busted after a Street Run start.
 // - Story chapter 2: Hotel Salgado's entrance (Vera's SPECIALS row) displaced one street lamp, so propBroken indices
 //   past it are one lower; against the trace track C recorded on its own branch that is the only difference.
-// - The map broken up (docs/map.md): superblocks, the cove, the basin, the canal and Azura Point change the roads, the
+// - The map broken up (docs/map.md): superblocks, the cove, the basin, the canal and Azur Point change the roads, the
 //   lanes traffic spawns on and the props, so the fixture was re-recorded with them.
 // The economy, ui, audio and render tracks and the multiplayer server change nothing in it.
 // Re-recorded once more when the per-frame NaN scrub (Sim.sanitize) went: it floored health at -1000, so seed 11's
 // wasted player reads -1900 for the four frames before his respawn; nothing else in the trace moved.
-// Re-recorded when the attractions pass rebuilt two cells as Hollister Farm and Eternal Palms Cemetery (docs/map.md): the
+// Re-recorded when the attractions pass rebuilt two cells as Hollister Farm and Eternal Rest Cemetery (docs/map.md): the
 // props past them renumber, and Old Man Hollister stands on his porch while the player is near the farm.
-// And again when Smuggler's Key's stash pickups took the next two entity ids: every id after them is two higher.
+// And again when Smuggler's Isle's stash pickups took the next two entity ids: every id after them is two higher.
 // And on the merged round-2 head, where both stand together: it differs from each branch's recording exactly where the
 // other branch's differs from 72d0b98's (the renumbered props, the ids two higher), and nowhere else.
 // And for round 8's fuller streets: the lone player at peace and off the clock gets more traffic and a bigger crowd, cars

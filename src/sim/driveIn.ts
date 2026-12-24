@@ -1,5 +1,5 @@
 // The Moonbeam Drive-In (world/country/places.ts): tonight's bill runs on the game's clock alone, so a multiplayer
-// client works out the same reel from its mirrored hours, as it does AzuraLink's train from sim time. reelAt says what
+// client works out the same reel from its mirrored hours, as it does AzurLink's train from sim time. reelAt says what
 // is on the screen (render/country/driveIn.ts draws it, the lines burned in); showtime when the lot fills (sim/traffic's
 // parked cars). A player's horn in the lot while a film runs has the cars round him flash their lights at him and
 // shush him (driveInShush), at most once every SHUSH_GAP s.
@@ -23,7 +23,7 @@ export type ReelId = 'corn' | 'scarecrow' | 'intermission' | 'preshow';
 
 export const FILMS: Readonly<Record<ReelId, readonly Scene[]>> = {
   corn: [
-    { set: 'title', minutes: 6, title: ['THE CORN THAT ATE SAN AZURA', 'IN TERRIFYING CORN-O-SCOPE'] },
+    { set: 'title', minutes: 6, title: ['THE CORN THAT ATE SAINT-AZUR', 'IN TERRIFYING CORN-O-SCOPE'] },
     { set: 'field', minutes: 8, line: 'Hollister Bottoms. Population: us, and forty acres of corn.' },
     { set: 'lab', minutes: 9, line: "Doctor, the corn... it's moving!" },
     { set: 'lab', minutes: 9, line: "Corn doesn't move, Linda. Corn just grows. Angrily." },
@@ -48,7 +48,7 @@ export const FILMS: Readonly<Record<ReelId, readonly Scene[]>> = {
     { set: 'end', minutes: 12, title: ['THE END', 'NO CROWS WERE HARMED. SEVERAL WERE INCONVENIENCED.'] },
   ],
   intermission: [{ set: 'hotdog', minutes: 15, title: ['INTERMISSION', 'HOT DOGS. COLD SODA. LUKEWARM ROMANCE.'] }],
-  preshow: [{ set: 'marquee', minutes: 30, title: ['MOONBEAM DRIVE-IN', 'TONIGHT 7:30 THE CORN THAT ATE SAN AZURA · 9:15 ATTACK OF THE 50-FOOT SCARECROW'] }],
+  preshow: [{ set: 'marquee', minutes: 30, title: ['MOONBEAM DRIVE-IN', 'TONIGHT 7:30 THE CORN THAT ATE SAINT-AZUR · 9:15 ATTACK OF THE 50-FOOT SCARECROW'] }],
 };
 
 /** Tonight's bill: when each reel starts, in hours (past midnight they run on from 24). Each runs its scenes' length. */

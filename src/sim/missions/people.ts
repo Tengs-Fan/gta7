@@ -233,7 +233,7 @@ interface Out {
 export class ContactPeople {
   scene: Scene | null = null;
   private readonly out = new Map<ContactId, Out>();
-  /** Indoors for as long as a job has them there (Vera with the Tiburones at her door). */
+  /** Indoors for as long as a job has them there (Vera with the Requins at her door). */
   private readonly indoors = new Set<ContactId>();
   /** Who went while the player was about, and he has not been away since. */
   private readonly missed = new Set<ContactId>();

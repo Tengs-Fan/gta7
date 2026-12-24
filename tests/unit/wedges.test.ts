@@ -1,4 +1,4 @@
-// What stands on the ground between a bent block's sidewalk and its parcels (src/world/wedges.ts), on San Azura's plan.
+// What stands on the ground between a bent block's sidewalk and its parcels (src/world/wedges.ts), on Saint-Azur's plan.
 
 import { describe, expect, it } from 'vitest';
 import { SIDEWALK_W } from '../../src/world/constants';

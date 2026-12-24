@@ -43,7 +43,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   // The cross in the middle, where the keyboard and a pad set the waypoint: the view centre (cx, cz) is
   // drawn at the middle of the canvas, which fills the screen, so CSS puts it there at any pixel ratio.
   el.appendChild(h('div', 'map-cross'));
-  el.appendChild(h('div', 'map-title', 'SAN AZURA'));
+  el.appendChild(h('div', 'map-title', 'SAINT-AZUR'));
   // The legend: under a header per category the player can switch off (number keys, a pad's Y to pick and X to switch,
   // a click), a row for each kind of icon on the map now, drawn as the map draws it; then the live markers. Hovering a
   // row, or picking it with Tab (a pad's Y picks the headers), lights its icons up on the map. Off states are kept in

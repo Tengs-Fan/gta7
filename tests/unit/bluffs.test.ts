@@ -1,4 +1,4 @@
-// Azura Point's bluffs on the Lakefront (src/world/bluffs.ts): one description, read by the feet, the wheels, the police's
+// Azur Point's bluffs on the Lakefront (src/world/bluffs.ts): one description, read by the feet, the wheels, the police's
 // sight, the boats and the picture.
 
 import { describe, expect, it } from 'vitest';

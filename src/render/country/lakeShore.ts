@@ -1,4 +1,4 @@
-// What grows and lies round Lake Lomas: the reed beds (clumps of long arching leaves, dead ones among the green, with
+// What grows and lies round Lake Collines: the reed beds (clumps of long arching leaves, dead ones among the green, with
 // cattails' brown heads in some beds and feathery plumes in the others), sedge in the trodden grass above the mud, a few
 // drift logs along the waterline and the landing by the dock where boats are pulled up. The reeds are drawn whole near the
 // camera and as a few broad blades beyond (city/kitLod.ts), swaying on the wind: a vertex's uv.y is how far up its leaf it is.

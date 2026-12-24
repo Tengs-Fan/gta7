@@ -1,4 +1,4 @@
-// Las Lomas Valley's farms (docs/map.md, "Las Lomas Valley: the farms"): Sunset Vineyard on the Vineyard Rise, the Lazy Q
+// Les Collines Valley's farms (docs/map.md, "Les Collines Valley: the farms"): Sunset Vineyard on the Vineyard Rise, the Lazy Q
 // Ranch east of the loop's south bend, and the open land south of the Pass Road between them, a farmed country of oaks,
 // hedgerows, hay fields, a pumpkin patch and a ruined barn on the Willow Knoll. Pure data, no rendering. buildValley is
 // a content pass of the county's (after the places and the lakeland, before the oddities): it only appends (props, a building each for the winery and the

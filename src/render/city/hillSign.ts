@@ -1,10 +1,10 @@
-// The SAN AZURA letters on Hillcrest Green's south slope, the two uplights that wash them at night, and the viewpoints'
+// The SAINT-AZUR letters on Hillcrest Green's south slope, the two uplights that wash them at night, and the viewpoints'
 // dressing (render/dressing.ts viewpoints: plaques, the sign, the fences and the coin telescopes). Two merged meshes, so
 // two draws wherever they are in view: the letters with the uplights' lenses, and the viewpoints with their plates.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GLYPHS, hillSignLetters, STROKE_T, type SignLetter } from '../../world/terrain';
+import { GLYPHS, hillSignLetters, hillSignWords, STROKE_T, type SignLetter } from '../../world/terrain';
 import { viewpoints, type ViewpointItem } from '../dressing';
 import { box, cyl, bar, ModelBuilder } from '../furniture';
 import { canvas, toTexture } from '../textures/misc';
@@ -186,7 +186,7 @@ export class HillSign {
     // The uplights: one on the lawn in front of each word, tilted up at it; their housings go with the viewpoints'
     // frames, their lenses with the letters, which they light.
     const housings: THREE.BufferGeometry[] = [];
-    for (const word of [letters.slice(0, 3), letters.slice(3)]) {
+    for (const word of hillSignWords(letters)) {
       const x = (word[0]!.x + word[word.length - 1]!.x) / 2;
       const z = word[0]!.z + UPLIGHT_OUT;
       const y = world.groundHeight(x, z);

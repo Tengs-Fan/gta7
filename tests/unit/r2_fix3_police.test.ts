@@ -727,7 +727,7 @@ describe('ledges: the side of the pier, and long noses', () => {
   it('a car driven along the sand into the side of the pier hits it instead of popping up onto the deck', () => {
     // For its first 24 m over the sand the side of the deck is a 0.3-1 m slab: a car used to rise onto the deck in one frame
     // there, with no impact, and drive on along the pier.
-    const pier = world().layout.decks.find((d) => d.name === 'Azura Pier')!.rect;
+    const pier = world().layout.decks.find((d) => d.name === 'Azur Pier')!.rect;
     const bad: string[] = [];
     for (const x of [500, 508, 514]) {
       let rise = 0;
@@ -777,7 +777,7 @@ describe('ledges: the side of the pier, and long noses', () => {
     // The ledge probe looks 2.2 m ahead of the centre: a bus's nose used to stop 3.55 m inside the pier (a SWAT van's 0.7 m),
     // drawn nose up on flat ground as the pitch sample landed on the deck.
     const W = world();
-    const pier = W.layout.decks.find((d) => d.name === 'Azura Pier')!.rect;
+    const pier = W.layout.decks.find((d) => d.name === 'Azur Pier')!.rect;
     const r = W.layout.ramps[2]!;
     // Ramp 2 launches north (-z): its 2.2 m high end faces north, at z = r.z - 5.5.
     const face = r.z - r.length / 2;
@@ -807,7 +807,7 @@ describe('ledges: the side of the pier, and long noses', () => {
     // (Codex review.) Driving east along the sand beside the pier, steering hard towards it: the step test only looked
     // along the way the car moved, so the nose swung into the slab as it turned (bouncing back off the side), and once a
     // corner was over the deck it rose by nothing there, so the car went on into it or up onto it.
-    const pier = world().layout.decks.find((d) => d.name === 'Azura Pier')!.rect;
+    const pier = world().layout.decks.find((d) => d.name === 'Azur Pier')!.rect;
     const bad: string[] = [];
     for (const [kind, z] of [
       ['sedan', 49.2],

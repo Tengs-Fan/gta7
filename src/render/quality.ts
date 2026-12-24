@@ -36,7 +36,7 @@ export interface TierSpec {
   waterGrid: boolean;
   /** The grid's rings (waves.ts SEA_GRIDS): High's fine cells far out into the fog, or Medium's coarse ones, which an integrated GPU can shade. */
   waterRings: 'fine' | 'coarse';
-  /** AzuraLink's light pool on the canal under the train after dark (render/monorail.ts; its lit windows and underglow are on every tier). */
+  /** AzurLink's light pool on the canal under the train after dark (render/monorail.ts; its lit windows and underglow are on every tier). */
   railGlow: boolean;
   /** Ambient (traffic and parked) cars farther than this from the camera are not drawn. */
   vehicleDistance: number;
@@ -68,7 +68,7 @@ export const LIGHTING_TIERS: Readonly<Record<LightingFeature, Readonly<Record<Li
 };
 
 /**
- * Las Lomas County (render/country) is drawn in cells of this many metres, on every tier alike: each is hidden once the
+ * Les Collines County (render/country) is drawn in cells of this many metres, on every tier alike: each is hidden once the
  * camera is COUNTRY_FOG_MARGIN m past the fog's far end from it (the fog's own distance already shrinks by night, in
  * haze and on the software tier).
  */
@@ -82,7 +82,7 @@ export const COUNTRY_FOG_MARGIN = 60;
 export const COUNTRY_NEAR = 450;
 
 /**
- * Las Lomas County's crops near the camera (render/country/fields.ts): within `ring` m of it the corn and sunflowers are
+ * Les Collines County's crops near the camera (render/country/fields.ts): within `ring` m of it the corn and sunflowers are
  * drawn plant by plant from pools of these sizes (a corn instance is a 2 m row of ten stalks), the wheat within
  * `wheatRing`; past them, the fields' canopies at the crops' height and their walls. Each pool holds every plant of its
  * crop within its ring of any point of the 8 m cell the camera is in (fields.ts poolRadius), wherever that is: on High

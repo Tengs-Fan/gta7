@@ -150,7 +150,7 @@ registerSystem({
       o.shotAt = sim.time;
       // The lens turns round with the cut: whoever would walk into the shot goes while it cannot see them.
       clearPavement(sim, st, shot === 'street' ? -LENS_CLEAR : 0, shot === 'street' ? 0 : LENS_CLEAR);
-      if (shot === 'street') sim.events.emit('big', { text: 'SAN AZURA', sub: 'First day out', style: 'title', duration: 3.2 });
+      if (shot === 'street') sim.events.emit('big', { text: 'SAINT-AZUR', sub: 'First day out', style: 'title', duration: 3.2 });
     }
     if (t >= LEAVES_AT) leave(st);
     if (shot === 'phone') p.phoneTimer = 1;

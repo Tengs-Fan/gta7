@@ -1,5 +1,5 @@
 // The set pieces' models (render only): the Ferris wheel's cabins, rim and A-frames, the docks' containers and
-// cranes, the Azura Bowl, the bridges' balustrades and AzuraLink's train and pylon heads. Every normal is unit length
+// cranes, the Azur Bowl, the bridges' balustrades and AzurLink's train and pylon heads. Every normal is unit length
 // and finite (a normal of no length shades as NaN, which the bloom spreads over the frame), and each model keeps to
 // where the world's colliders are: the containers inside their boxes, the cranes' lower parts on their legs, the
 // stadium's podium on its box with the bowl on its top, the balustrades on the parapets.
@@ -259,7 +259,7 @@ describe("the city's set pieces", () => {
     }
   });
 
-  it("the bridges are a mesh to a bridge and cell, none spanning the city: the canal's two halves, each bay's, Pelican Harbor's, Southgate's and the lookout's", () => {
+  it("the bridges are a mesh to a bridge and cell, none spanning the city: the canal's two halves, each bay's, Loon Harbour's, Southgate's and the lookout's", () => {
     const list = meshes(city.group, 'bridges');
     expect(list.length).toBeGreaterThanOrEqual(8);
     for (const m of list) {
@@ -268,10 +268,10 @@ describe("the city's set pieces", () => {
       expect(Math.max(size.x, size.z), `at ${b.min.x},${b.min.z}`).toBeLessThan(530);
       expect(size.x * size.z, `at ${b.min.x},${b.min.z}`).toBeLessThan(25000);
     }
-    // The bays on the north shore and Coral Bay on the south are never one mesh, nor the canal with Southgate's.
+    // The bays on the north shore and Cedar Bay on the south are never one mesh, nor the canal with Southgate's.
     const hasPoint = (m: THREE.Mesh, f: (p: THREE.Vector3) => boolean) => points(m.geometry, m.matrixWorld).some(f);
     for (const m of list) {
-      expect(hasPoint(m, (p) => p.z > 400 && p.x > 200) && hasPoint(m, (p) => p.z < -400), 'Coral Bay with the north shore').toBe(false);
+      expect(hasPoint(m, (p) => p.z > 400 && p.x > 200) && hasPoint(m, (p) => p.z < -400), 'Cedar Bay with the north shore').toBe(false);
       expect(hasPoint(m, (p) => p.x < -500 && p.z > 250 && p.z < 290) && hasPoint(m, (p) => p.x > -200 && p.x < -150), 'Southgate with the canal').toBe(false);
     }
   });
@@ -308,7 +308,7 @@ describe("the city's set pieces", () => {
     }
   });
 
-  it('the Azura Bowl is drawn on its box: the podium on the collider, the bowl on its 22 m top, no office front or sign', () => {
+  it('the Azur Bowl is drawn on its box: the podium on the collider, the bowl on its 22 m top, no office front or sign', () => {
     const W = world();
     const r = W.layout.stadium!;
     const st = W.layout.buildings.find((b) => b.special === 'stadium')!;
@@ -407,8 +407,8 @@ describe("the city's set pieces", () => {
   it("the bridges' piers: every 18 m or so under the bays' bridges, in the sea, a cutwater reaching 30 cm; none in the canal's channel nor under the steel arch; arches on the fascias, under the slab", () => {
     const W = world();
     const chains = bridgeChains(W.layout.decks.filter((d) => d.bridge));
-    expect([...new Set(chains.map((c) => c.name))].sort()).toEqual(['Coral Bay', 'Cortez Canal', 'Gull Bay', 'Northshore Bay', 'Pelican Harbor', 'Southgate Bridge']);
-    expect(chains.filter((c) => c.name === 'Cortez Canal').length).toBeGreaterThan(10);
+    expect([...new Set(chains.map((c) => c.name))].sort()).toEqual(['Cedar Bay', 'Cartier Canal', 'Gull Bay', 'Northshore Bay', 'Loon Harbour', 'Southgate Bridge']);
+    expect(chains.filter((c) => c.name === 'Cartier Canal').length).toBeGreaterThan(10);
     const piers = meshes(city.group, 'bridge-piers');
     expect(piers.length).toBeGreaterThanOrEqual(5);
     for (const m of piers) expect(badNormals(m.geometry), 'piers').toEqual([]);
@@ -487,9 +487,9 @@ describe('the boards that light up after dark', () => {
     expect(glowTexts()).not.toContain('DAYBOARD');
   });
 
-  it("the Azura Bowl's name, its gates' letters and the tickets glow by night: their letters are on the glow canvas, and the set pieces' material emits more at night than by day", () => {
+  it("the Azur Bowl's name, its gates' letters and the tickets glow by night: their letters are on the glow canvas, and the set pieces' material emits more at night than by day", () => {
     const view = new CityView(world());
-    for (const text of ['AZURA BOWL', 'GATE A', 'GATE K', 'TICKETS']) expect(glowTexts(), text).toContain(text);
+    for (const text of ['AZUR BOWL', 'GATE A', 'GATE K', 'TICKETS']) expect(glowTexts(), text).toContain(text);
     view.group.updateMatrixWorld(true);
     const mats = ['setpieces', 'setpieces-detail'].map((name) => meshes(view.group, name)[0]!.material as THREE.MeshStandardMaterial);
     for (const m of mats) expect(m.emissiveMap, m.name).toBeTruthy();
@@ -501,7 +501,7 @@ describe('the boards that light up after dark', () => {
   });
 });
 
-describe('AzuraLink', () => {
+describe('AzurLink', () => {
   const hw = CAR_WIDTH / 2;
   /** The train's z where its first car's nose begins, and its half-width at z (the shell's side, noses narrowing). */
   const bodyEnd = (CAR_LENGTH + CAR_GAP) + CAR_LENGTH / 2 - 2.2;

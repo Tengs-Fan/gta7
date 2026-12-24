@@ -226,7 +226,7 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     let qualifying = 0;
     const failures: string[] = [];
     for (const b of W.layout.buildings) {
-      // The Azura Bowl is drawn as a stadium (render/city/setPieces.ts), not as a block with fronts, signs and parapets.
+      // The Azur Bowl is drawn as a stadium (render/city/setPieces.ts), not as a block with fronts, signs and parapets.
       if (b.special === 'stadium') continue;
       if (storeys(b) < 3) continue;
       qualifying++;
@@ -421,13 +421,13 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     // Captured at d98da7b with the same canonical JSON (tsx over a d98da7b export), re-captured when the map was broken
     // up (docs/map.md): superblocks, the cove, the basin, the canal with its bridges' parapets, and the headland; and again when four bays were drowned into the coast, and when the ring road
     // was bridged across their mouths (the bridges' parapets); the colliders again when Hillcrest Green's hill added its
-    // sight cores and the SAN AZURA letters (the slumped A a box per metre of its strokes), and stood the props on it,
-    // and when Azura Point's bluff added its cores and the lookout's parapet and lifted the lighthouse; and both when the
+    // sight cores and the SAINT-AZUR letters (the slumped A a box per metre of its strokes), and stood the props on it,
+    // and when Azur Point's bluff added its cores and the lookout's parapet and lifted the lighthouse; and both when the
     // attractions pass rebuilt two cells (their houses gone, the farmhouse, the barn, the corn, the pumpkins, the
-    // headstones and the chapel's solids added); the colliders again for Turbine Row's towers and Smuggler's Key's palms,
-    // lamp and walls, appended after all of these, and for AzuraLink's pylons and stations, appended after those; the
+    // headstones and the chapel's solids added); the colliders again for Turbine Row's towers and Smuggler's Isle's palms,
+    // lamp and walls, appended after all of these, and for AzurLink's pylons and stations, appended after those; the
     // colliders again on the merged round-2 head, where all four passes stand together and the trees in front of the
-    // letters, grown as bushes, lose their trunks; and the colliders again when Las Lomas County moved the four props in
+    // letters, grown as bushes, lose their trunks; and the colliders again when Les Collines County moved the four props in
     // the links' mouths out of the way (two lamps, a tree, a bench) and appended, after every other collider, the
     // Southgate Bridge's two parapets and its arch's four portal posts, the gateways' and its junctions' signal heads and
     // the causeway's lamps; and both on the integrated county head, where its traffic made the Hollister T's and the
@@ -438,7 +438,7 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     // oddities were appended after those: the mailboxes' and signs' props (a circle of half their width each), then the statics' solids and the telephone
     // poles' (src/world/country/oddities.ts); and the colliders again when Halfmoon Acres' wheat was fenced round, which
     // put 156 breakable fence runs' colliders between the Acres' bales' and its scarecrows' and shifted every later collider
-    // by 156 (the buildings are the same); and again when Las Lomas Valley joined the county: the Coyote T's and Valley Cross's
+    // by 156 (the buildings are the same); and again when Les Collines Valley joined the county: the Coyote T's and Valley Cross's
     // stop sign and lamps (after the causeway's lamps), the
     // ridge's cores split round Coyote Pass, and the landscape's props moved by the pass and the new fire road; and again
     // when the valley was reshaped: the sight cores of its seven hills (appended with the ridge's and the foothills'), the
@@ -446,7 +446,7 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     // appended after the places (the winery's and the ranch house's buildings, the ranch barn's walls and roof, and the
     // props', hedgerows' and solids' colliders of its vineyard, ranch and farmed land), and the buildings' hash for the
     // winery and the ranch house; and again when its review landed: the ranch's two paddock shelters' walls, three each, among
-    // its solids' colliders; and again when Lake Lomas and Pinewood were laid out: the four cabins' buildings, the pines' and
+    // its solids' colliders; and again when Lake Collines and Pinewood were laid out: the four cabins' buildings, the pines' and
     // the oaks' trunks (after the places' props), and after the places' solids the lakeland's (the camp's tents, van, toilet,
     // ring and tables, the valley's boulders, the dock's lamp and the lookout tower's legs and cab), and by the lake's review
     // (no pines on the fire break west of the tower's pad, three boulders round the pad, the old scrub set aside). All three

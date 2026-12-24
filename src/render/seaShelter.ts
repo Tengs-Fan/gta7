@@ -1,7 +1,7 @@
 // The sea's shelter and depth, baked once over the world for the waves (render/waves.ts): how much of the open sea's
 // swell reaches each point, and the drawn water's depth and its slope there, which shoal the waves over the beaches.
 // The waves die away towards the walls (quays, sea walls, the causeway, headlands, and decks standing in deep water)
-// and inside the water cut into the land (the harbour basin, the coves, the bays, the canal and Lake Lomas), but run on up the
+// and inside the water cut into the land (the harbour basin, the coves, the bays, the canal and Lake Collines), but run on up the
 // beaches, where the depth takes over. Render only: the sim's sea stays flat.
 
 import { DECK_SLAB, WATER_Y } from '../world/constants';
@@ -24,7 +24,7 @@ export const WALL_DEPTH = 2.5;
 export const WALL_REACH = 8;
 /**
  * A pier shelters the water under it only where the sea could reach its underside to within DECK_MARGIN m: a storm's
- * tallest crest (every wave's height together), or less where the depth caps the waves at SURF_GAMMA of it. So Azura
+ * tallest crest (every wave's height together), or less where the depth caps the waves at SURF_GAMMA of it. So Azur
  * Pier's seaward half is calmed but the surf runs on under its shoreward half, where the water is under 2 m deep. Other
  * decks (bridges, the Marina) are walls wherever they stand in water deeper than DECK_WALL_DEPTH m.
  */
@@ -34,7 +34,7 @@ const STORM_CREST = WAVES.reduce((s, w) => s + w.amp, 0);
 /** The waves grow from nothing at a wall or in the water cut into the land to their full height this far (m) out. */
 export const SHELTER_RAMP = [4, 50] as const;
 /**
- * ...and from a pier's pilings, which do not stop a swell, over this much shorter way (m): Azura Pier and the Key's jetty.
+ * ...and from a pier's pilings, which do not stop a swell, over this much shorter way (m): Azur Pier and the Isle's jetty.
  * Bridges stand on solid abutments and the Marina's slips stand for the breakwaters a marina has, so they shelter as
  * walls do.
  */
@@ -43,7 +43,7 @@ export const DECK_RAMP = [2, 15] as const;
  * The lee: the swell comes from the east (it travels -x), so water with land east of it in its row is in that land's
  * shadow, which fills in from its edges as a diffracting wave does, over a penumbra the root of LEE_WAVE times the distance
  * behind the land wide (Fresnel's; LEE_WAVE is the onshore swell wave's length), softened LEE_SOFT m either way along z.
- * So Lomas Sound, behind the city, keeps only what wraps round the city's ends, while behind a rock or the Key the swell
+ * So Collines Sound, behind the city, keeps only what wraps round the city's ends, while behind a rock or the Isle the swell
  * closes in again within a few hundred metres.
  */
 export const LEE_WAVE = 72;
@@ -127,7 +127,7 @@ export function bakeSeaShelter(world: StaticWorld, county: CountyShore): Shelter
       }
     }
   }
-  // The water cut into the land: the city's, and Lake Lomas in the valley, which no swell reaches.
+  // The water cut into the land: the city's, and Lake Collines in the valley, which no swell reaches.
   for (const r of [...layout.water.flatMap((w) => w.rects), ...LAKE_RECTS]) {
     const [i0, i1] = cells(r.minX + cell / 2, r.maxX - cell / 2, minX, nx);
     const [j0, j1] = cells(r.minZ + cell / 2, r.maxZ - cell / 2, minZ, nz);

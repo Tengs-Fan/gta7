@@ -1,7 +1,7 @@
 // The city's glow over its own horizon (render/environment.ts): on the city's land (its beach and its headlands
 // included) the night sky, its stars and the fog are exactly what they were; off it the glow gathers over the city, the
 // stars brighten and the fog loses most of its warm glow, all the way by 600 m out. Environment.setShore also feeds the
-// sea Las Lomas County's depth map, freed with the environment.
+// sea Les Collines County's depth map, freed with the environment.
 // The stub header is copied from env_smooth.test.ts (vi.mock cannot be shared between files).
 
 import * as THREE from 'three';
@@ -119,14 +119,14 @@ describe('uCityAway', () => {
     expect(city[0]).toEqual(r);
     for (let x = r.minX; x <= r.maxX; x += 13.7) for (let z = r.minZ; z <= r.maxZ; z += 13.7) expect(cityAway(city, x, z)).toBe(0);
     for (const [x, z] of [[r.minX, r.minZ], [r.maxX, r.maxZ], [r.minX, 0], [0, r.maxZ]] as const) expect(cityAway(city, x, z)).toBe(0);
-    // Azura Point and Smuggler's Key are the city's; the causeway leads off it to Las Lomas County.
+    // Azur Point and Smuggler's Isle are the city's; the causeway leads off it to Les Collines County.
     const heads = world().layout.headlands;
-    expect(heads.map((h) => h.name).sort()).toEqual(['Azura Point', CAUSEWAY_NAME, "Smuggler's Key"].sort());
+    expect(heads.map((h) => h.name).sort()).toEqual(['Azur Point', CAUSEWAY_NAME, "Smuggler's Isle"].sort());
     for (const h of heads.filter((q) => q.name !== CAUSEWAY_NAME)) for (const q of h.rects) for (const [x, z] of [[q.minX, q.minZ], [q.maxX, q.maxZ], [(q.minX + q.maxX) / 2, (q.minZ + q.maxZ) / 2]] as const) expect(cityAway(city, x, z), h.name).toBe(0);
     const causeway = heads.find((h) => h.name === CAUSEWAY_NAME)!.rects[0]!;
     expect(cityAway(city, causeway.minX, (causeway.minZ + causeway.maxZ) / 2)).toBe(cityAway([r], causeway.minX, (causeway.minZ + causeway.maxZ) / 2));
     expect(CITY_AWAY_RANGE).toBe(600);
-    // Out west across Lomas Sound into Las Lomas County, and out to sea north-east.
+    // Out west across Collines Sound into Les Collines County, and out to sea north-east.
     let prev = 0;
     for (let d = 0; d <= 700; d += 10) {
       const a = cityAway(city, r.minX - d, 0);
@@ -145,7 +145,7 @@ describe('uCityAway', () => {
     const bare = rig(false);
     const r = land();
     for (const hours of [0.5, 3, 12, 19.6, 21, 23.5]) {
-      // The land, and the city's headlands: Azura Point's lookout at its tip and Smuggler's Key.
+      // The land, and the city's headlands: Azur Point's lookout at its tip and Smuggler's Isle.
       for (const [x, z] of [[0, 0], [r.minX, -300], [r.minX + 2, 250], [r.maxX, 30], [-200, r.minZ], [400, r.maxZ], [530, 0], [87.5, -632], [250, -678], [284, -612]] as const) {
         shored.at(hours, x, z);
         bare.at(hours, x, z);
@@ -180,7 +180,7 @@ describe('uCityAway', () => {
     const b = world().layout.bounds;
     const cx = (b.cityMinX + b.cityMaxX) / 2;
     const cz = (b.cityMinZ + b.cityMaxZ) / 2;
-    // On Coyote Ridge, west of the city across Lomas Sound, at 01:00.
+    // On Coyote Ridge, west of the city across Collines Sound, at 01:00.
     r.at(1, -1480, -200);
     expect(r.u.uCityAway!.value).toBe(1);
     const dir = r.u.uCityGlowDir!.value as THREE.Vector2;
@@ -200,7 +200,7 @@ describe('uCityAway', () => {
 });
 
 describe('Environment.setShore', () => {
-  it('feeds the sea Las Lomas County\'s depth map, and dispose frees it', () => {
+  it('feeds the sea Les Collines County\'s depth map, and dispose frees it', () => {
     const { env } = rig(true);
     const tex = env.sea.uCountyDepth.value!;
     expect(tex).toBeInstanceOf(THREE.DataTexture);

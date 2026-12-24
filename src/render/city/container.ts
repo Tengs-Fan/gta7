@@ -131,7 +131,7 @@ const PAINTS: Readonly<Record<number, number>> = {
 export const containerPaint = (color: number): number => PAINTS[color] ?? color;
 
 /** The lines whose boxes stand here. */
-const LINES = ['AZURA LINE', 'MERIDIAN', 'HALCYON', 'KESTREL SEA', 'NORDVIK', 'PACIFIC CROWN', 'TRITON BAY', 'OSPREY'] as const;
+const LINES = ['AZUR LINE', 'MERIDIAN', 'HALCYON', 'KESTREL SEA', 'NORDVIK', 'PACIFIC CROWN', 'TRITON BAY', 'OSPREY'] as const;
 const CODES = ['AZLU 482913 7   45G1', 'MRDU 730264 1   42G1', 'HLCY 118507 4   45G1', 'NVKU 905582 0   42G1'] as const;
 const [MW, MH] = [2048, 1024];
 

@@ -125,7 +125,7 @@ export function cityAway(land: readonly Rect[], x: number, z: number): number {
 }
 
 /**
- * The city's land for its glow: the land with its beach, and its headlands (Azura Point and Smuggler's Key), not the
+ * The city's land for its glow: the land with its beach, and its headlands (Azur Point and Smuggler's Isle), not the
  * causeway that leads off it.
  */
 export function cityLand(layout: CityLayout): Rect[] {
@@ -1174,7 +1174,7 @@ export class Environment {
   private readonly cityCentre = new THREE.Vector2();
 
   /**
-   * The shoreline's terrain (the layout's land and beach, and Las Lomas County's beaches, baked from its ground), the
+   * The shoreline's terrain (the layout's land and beach, and Les Collines County's beaches, baked from its ground), the
    * waves' shelter and depth (bakeSeaShelter), and the city's land and centre for its glow on the night sky.
    */
   setShore(world: StaticWorld): void {

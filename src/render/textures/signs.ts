@@ -68,9 +68,9 @@ interface Ad {
 
 const ADS: Ad[] = [
   { title: 'FIZZ-O', tag: 'The taste of bad decisions', bg: ['#ff3d6e', '#ffb03b'], fg: '#ffffff' },
-  { title: 'AZURA AIR', tag: 'Fly away from your problems', bg: ['#1b6ff2', '#62d6ff'], fg: '#ffffff' },
+  { title: 'AZUR AIR', tag: 'Fly away from your problems', bg: ['#1b6ff2', '#62d6ff'], fg: '#ffffff' },
   { title: 'SIZZLE BURGER', tag: 'Now with 40% more grease', bg: ['#ffcc00', '#ff6a00'], fg: '#3b1d00' },
-  { title: 'NEON NIGHTS', tag: 'Casino & Resort · Ocean Beach', bg: ['#2b0a4f', '#c03ad9'], fg: '#7cf6ff' },
+  { title: 'NEON NIGHTS', tag: 'Casino & Resort · Sable Beach', bg: ['#2b0a4f', '#c03ad9'], fg: '#7cf6ff' },
   { title: 'VOX MOBILE', tag: 'Hear everyone. Always.', bg: ['#0f2027', '#2c5364'], fg: '#a6ffcb' },
   { title: 'TURBO LUBE', tag: 'Go faster. Legally, mostly.', bg: ['#111111', '#444444'], fg: '#ff4040' },
 ];
@@ -132,7 +132,7 @@ const ROOF_ADS: Ad[] = [
   { title: 'GRAND PLANK', tag: 'Furniture. Assembly not included', bg: ['#e9dcc0', '#c79a5b'], fg: '#4a2412' },
   { title: 'RADIO 98.6', tag: 'Slightly feverish hits', bg: ['#b3202c', '#ff7b54'], fg: '#fff3d6' },
   { title: 'BRISK BANK', tag: 'Your money, briefly', bg: ['#e8eef2', '#9fb8c8'], fg: '#12324a' },
-  { title: 'PALM VALET', tag: 'We will find your car', bg: ['#0a7d6c', '#f2c14e'], fg: '#fffdf2' },
+  { title: 'PINE VALET', tag: 'We will find your car', bg: ['#0a7d6c', '#f2c14e'], fg: '#fffdf2' },
 ];
 
 /** The prints texture: every ad, 512 x 256, four to a row. */
@@ -164,7 +164,7 @@ export function printsTexture(): THREE.Texture {
 }
 
 /** The names the beach front's hotels carry on their roofs, and the colour of their letters. */
-export const ROOF_NAMES = ['CORALINA', 'THE SANDBAR', 'PELICAN ARMS', 'SUNDOWNER', 'EL FARO', 'BLUE HERON', 'CASA BRISA', 'SALT HOUSE', 'THE PARASOL', 'HOTEL MAREA', 'FLAMINGO COURT', 'THE LANAI'] as const;
+export const ROOF_NAMES = ['BELLERIVE', 'THE SANDBAR', 'LOON ARMS', 'SUNDOWNER', 'LE PHARE', 'BLUE HERON', 'LA BRISE', 'SALT HOUSE', 'THE PARASOL', 'HOTEL RIVAGE', 'TRILLIUM COURT', 'THE VERANDA'] as const;
 const ROOF_INKS = ['#e8402f', '#f4f1e8', '#1f9aa6', '#f0a62a', '#f4f1e8', '#3f79d0'];
 
 /** Where a hotel's name is on the roof names' texture. */
@@ -192,8 +192,8 @@ export function roofNamesTexture(): THREE.Texture {
 
 /** The old advertisements on the brick (city/ghostSigns.ts), a line of small, one of large and one of small letters each. */
 export const GHOST_SIGNS = [
-  ['CLEAN AS THE BAY', 'PALMETTO', 'LAUNDRY SOAP · 5 CENTS'],
-  ['DRINK', 'AZURA TEA', 'WARMS THE LAKE WIND'],
+  ['CLEAN AS THE BAY', 'BOULEAU', 'LAUNDRY SOAP · 5 CENTS'],
+  ['DRINK', 'AZUR TEA', 'WARMS THE LAKE WIND'],
 ] as const;
 
 /** They stand over one another, white where paint is left, clear between the bricks and where the weather took it. */

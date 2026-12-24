@@ -1,4 +1,4 @@
-// Las Lomas County's farm props (world/country/farms.ts) as models for PropsView to instance: post-and-rail fence runs,
+// Les Collines County's farm props (world/country/farms.ts) as models for PropsView to instance: post-and-rail fence runs,
 // the propane tank, the cows, the scarecrows, bale stacks and the apples on the orchard's trees (whose trunks and crowns
 // are the city's trees', drawn smaller). Each is one non-indexed geometry with a vertex colour per part (furniture.ts
 // ModelBuilder), its origin at its foot, facing +z.

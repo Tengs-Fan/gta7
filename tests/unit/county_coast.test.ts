@@ -1,4 +1,4 @@
-// Las Lomas County's drawn coast on the bent plan (world/country/coast.ts): it gains and loses empty ground only.
+// Les Collines County's drawn coast on the bent plan (world/country/coast.ts): it gains and loses empty ground only.
 
 import { describe, expect, it } from 'vitest';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../../src/sim/activities/regatta';

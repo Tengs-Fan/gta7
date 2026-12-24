@@ -68,7 +68,7 @@ const BAIL_DAMAGE = 6;
  * The first words of a game that starts without Lou's call; the next-step line says where she is. With the call she
  * says it herself. Keys are named by their QWERTY binding: the HUD draws them for the player's layout or pad.
  */
-const WELCOME = 'Welcome to San Azura. Steal a ride with <kbd>F</kbd>.';
+const WELCOME = 'Welcome to Saint-Azur. Steal a ride with <kbd>F</kbd>.';
 
 /** Whether the page URL turns the opening call off (?intro=0, used by tests and playtests). */
 function introOffByUrl(): boolean {

@@ -1,4 +1,4 @@
-// Garages, ramps, helipads, and the set pieces drawn as city geometry (setPieces.ts: the dock cranes, the Azura Bowl).
+// Garages, ramps, helipads, and the set pieces drawn as city geometry (setPieces.ts: the dock cranes, the Azur Bowl).
 
 import * as THREE from 'three';
 import { attractionOf } from '../../world/attractions';

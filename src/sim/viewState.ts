@@ -77,7 +77,7 @@ export interface ViewState {
 }
 
 /**
- * The AzuraLink ride `me` is on, or null: while it runs the camera rides beside the train and the street does not draw
+ * The AzurLink ride `me` is on, or null: while it runs the camera rides beside the train and the street does not draw
  * him (single player only, so it is slot 0's job).
  */
 export function monorailRide(view: ViewState, me: PlayerView): MonorailJob | null {

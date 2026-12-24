@@ -54,7 +54,7 @@ export class SiteView {
     this.sign("LOU'S EXPORT LIST", '#ffb347', '#1d140c', board.x - Math.sin(board.heading) * 1.3, board.z - Math.cos(board.heading) * 1.3, board.heading, 2.6, 0.75, 1.6);
     // (The office's spot looks north in its plan.)
     const turn = at.courier.heading - Math.PI;
-    this.sign('AZURA EXPRESS', '#ffd23d', '#16161a', at.courier.x + Math.cos(turn) * 4.8, at.courier.z - Math.sin(turn) * 4.8, turn - Math.PI / 2, 3, 0.8, 2.4);
+    this.sign('AZUR EXPRESS', '#ffd23d', '#16161a', at.courier.x + Math.cos(turn) * 4.8, at.courier.z - Math.sin(turn) * 4.8, turn - Math.PI / 2, 3, 0.8, 2.4);
     for (const d of at.depots) {
       // Beside the parked vehicle on its driver's side (clear of the chase camera behind it), facing the way it does.
       const side = VEHICLE_SPECS[d.kind].width / 2 + 1.6;
@@ -76,15 +76,15 @@ export class SiteView {
     }
     this.box(bx + half - 0.12, bays[0]!.z - 1.7, bx + half, bays[bays.length - 1]!.z + 1.7, 0.03, 0xf2c94c, 0.01);
     this.sign('SAFEHOUSE GARAGE', '#3fd96b', '#101614', g.minX + 0.1, (g.minZ + g.maxZ) / 2, -Math.PI / 2, 4, 0.8, 3.25);
-    // Azura Customs: a canopy over its drive-in bay, a purple floor and its sign over the way in.
+    // Azur Customs: a canopy over its drive-in bay, a purple floor and its sign over the way in.
     const c = at.customsBay;
     this.lay(c.frame);
     this.carport(c.minX, c.minZ, c.maxX, c.maxZ, 4.2, 0x2a2238, 'z-');
     this.box(c.minX + 0.3, c.minZ + 0.3, c.maxX - 0.3, c.maxZ - 0.3, 0.02, 0x4b2a6e, 0.01);
-    this.sign('AZURA CUSTOMS', '#d8b4ff', '#1a1024', (c.minX + c.maxX) / 2, c.maxZ, 0, 6, 1.1, 4.35);
+    this.sign('AZUR CUSTOMS', '#d8b4ff', '#1a1024', (c.minX + c.maxX) / 2, c.maxZ, 0, 6, 1.1, 4.35);
     // The Pier Arcade's sign on the pier's south rail, facing the boardwalk.
     this.lay(IDENTITY);
-    const pier = world.layout.decks.find((d) => d.name === 'Azura Pier')!.frame;
+    const pier = world.layout.decks.find((d) => d.name === 'Azur Pier')!.frame;
     const [ox, oz] = turned(pier, 0, -3.7);
     this.sign('PIER ARCADE', '#ff5fd2', '#140a1c', at.arcade.x + ox, at.arcade.z + oz, pier.rot, 4.2, 1.1, 2.0);
     this.group.traverse((o) => {

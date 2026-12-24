@@ -1,4 +1,4 @@
-// How Las Lomas County's life is drawn and heard (render/country/life, audio/fieldVoices.ts): a handful of draws, none
+// How Les Collines County's life is drawn and heard (render/country/life, audio/fieldVoices.ts): a handful of draws, none
 // at all and no sound while the camera is far from the farmland, fewer crows on the lower tiers, the cars and the player
 // putting the birds and the dog up, the spray and the dust let off only where and when they should be, every number it
 // computes in a frame finite, and all of it reading the sim without writing a thing to it.

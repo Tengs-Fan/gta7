@@ -1,4 +1,4 @@
-// Las Lomas County's telephone poles and their wires (world/country/oddities.ts): a creosoted pole with a crossarm braced
+// Les Collines County's telephone poles and their wires (world/country/oddities.ts): a creosoted pole with a crossarm braced
 // to it, four glass insulators on the arm and a cap on top, and between each pair of neighbouring poles four wires hung as
 // catenaries. The poles are solid (their colliders are the oddities' solids), the wires only drawn. Two layers, one of poles
 // (casting shadows) and one of wires, each cut into the county's cells and hidden with the rest of it past the fog.

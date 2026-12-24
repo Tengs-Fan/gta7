@@ -186,7 +186,7 @@ export function distanceToLine(x: number, z: number, pts: ReadonlyArray<{ x: num
 }
 
 // ---------------------------------------------------------------------------
-// Frozen copies of the city's own lookups, as they were before Las Lomas County joined the lane graph (docs/map.md):
+// Frozen copies of the city's own lookups, as they were before Les Collines County joined the lane graph (docs/map.md):
 // tests/unit/city_guard.test.ts holds the live ones to them. They see only the grid (nodes with i >= 0, lanes on a road
 // line with index >= 0), which is all the city ever had.
 

@@ -380,7 +380,7 @@ describe('the Moonbeam Drive-In\'s parked cars', () => {
     const bay = W.layout.parking[d.bays.first + 19]!;
     expect(far(bay.x - 12, bay.z, true)).toBe(true);
     expect(far(bay.x - 12, bay.z, false)).toBe(false);
-    // On Magnolia Ave in the city.
+    // On Maple Ave in the city.
     expect(far(-100, -268, true)).toBe(false);
     R.dispose();
   });

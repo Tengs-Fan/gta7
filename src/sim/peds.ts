@@ -596,9 +596,9 @@ export class PedSystem {
   private makeWalker(x: number, z: number, from: number, to: number, civilian = false): Character {
     const sim = this.sim;
     const zone = sim.world.zoneName(x, z);
-    // With the gangs (sim.streetCrime.gangs) each turf has its own gang (GANG_TURFS); without, the Tiburones all over.
+    // With the gangs (sim.streetCrime.gangs) each turf has its own gang (GANG_TURFS); without, the Requins all over.
     const turfGang = sim.streetCrime.gangs ? gangAt(sim.world.layout, x, z) : null;
-    const gangTurf = sim.streetCrime.gangs ? turfGang !== null : zone === 'Port Azura Docks' || zone === 'Westside' || zone === 'Southgate';
+    const gangTurf = sim.streetCrime.gangs ? turfGang !== null : zone === 'Port Azur Docks' || zone === 'Westside' || zone === 'Southgate';
     // (No gang on the squares.)
     const square = sim.world.walk.squareNodes.has(from) || sim.world.walk.squareNodes.has(to);
     const role = !civilian && !square && gangTurf && sim.rng.chance(0.14) ? 'gang' : 'civilian';
@@ -1331,7 +1331,7 @@ export class PedSystem {
     }
     // Bend the escape direction a little per ped so crowds scatter. Never off a quay, a seawall or a pier into the sea:
     // the direction nearest it (see FLEE_TURNS) whose ground 1.5, 3 and 6 m ahead is dry (1.5 m keeps him from cutting
-    // across the water where a coast turns inward, as round Azura Point), and no higher than he can step up
+    // across the water where a coast turns inward, as round Azur Point), and no higher than he can step up
     // (not the side of a deck from the sand). When that way out lies back towards what he runs from (the end of a pier),
     // he is cornered and stays where he is, rather than pace back and forth at the edge. Off dry ground himself, on the
     // wet sand at the water's edge of the beach or wading in its shallows, every way along the beach is as wet as where

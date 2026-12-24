@@ -1,4 +1,4 @@
-// Lake Lomas and Pinewood (docs/map.md, "Lake Lomas and Pinewood"): the lake's wooden fishing dock with the dinghies
+// Lake Collines and Pinewood (docs/map.md, "Lake Collines and Pinewood"): the lake's wooden fishing dock with the dinghies
 // moored at it, its cabins, campground, reeds, signs and waterfowl; Pinewood's pine forest, dirt track and fire lookout
 // tower; and the wild country between them, the valley's north half: scattered pines and oaks thinning toward the
 // lake, boulders and wildflower patches. Pure data and queries, no rendering. buildLakeland is the county's fourth content
@@ -174,7 +174,7 @@ export interface CountyLakeland {
   tower: FireTower;
   telescope: { x: number; z: number; rot: number };
   plaque: { x: number; z: number; rot: number };
-  /** The places the map names: Lake Lomas's campground and the lookout. */
+  /** The places the map names: Lake Collines's campground and the lookout. */
   labels: Array<{ name: string; x: number; z: number }>;
   /** The props the lakeland added are [first, end): the forest's `pines`, the valley's scatter, then the `shade` oaks by the cabins and the camp. */
   forest: { first: number; end: number; pines: number; shade: number };

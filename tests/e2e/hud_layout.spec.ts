@@ -312,7 +312,7 @@ test("the longest cemetery epitaph wraps inside the window", async ({ page }) =>
     [1280, 720],
   ] as const) {
     await page.setViewportSize({ width: w, height: h });
-    await page.evaluate(() => (window as Api).__gta7.game.hud.showBig({ text: 'FINALLY GOT THROUGH ON THE AZURA TALK CALL-IN LINE. CHET HUNG UP.', sub: 'EPITAPHS 1/12', style: 'info', duration: 4 }));
+    await page.evaluate(() => (window as Api).__gta7.game.hud.showBig({ text: 'FINALLY GOT THROUGH ON THE AZUR TALK CALL-IN LINE. CHET HUNG UP.', sub: 'EPITAPHS 1/12', style: 'info', duration: 4 }));
     await page.waitForTimeout(600);
     // The words' own boxes, not the element's: text that overflows its box runs out past its right edge.
     const words = await page.locator('.big .t').evaluate((e) => {

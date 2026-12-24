@@ -82,7 +82,7 @@ function douseFire(sim: Sim, truck: Vehicle, f: { x: number; z: number; strength
 
 describe('wave-1 activity registry', () => {
   it('registers ambulance, firefighter, courier and car export next to the four existing activities', () => {
-    // The phone's cab (ui track) and AzuraLink's ride sit after the street run, the Gull Regatta, the Coyote Ridge
+    // The phone's cab (ui track) and AzurLink's ride sit after the street run, the Gull Regatta, the Coyote Ridge
     // Hill Climb and the Gravel Gulch scramble before it.
     expect(activityKinds()).toEqual(['taxi', 'vigilante', 'rampage', 'ambulance', 'firefighter', 'courier', 'carExport', 'regatta', 'hillClimb', 'scramble', 'dinner', 'tip', 'streetRun', 'cab', 'monorail']);
     for (const kind of ['ambulance', 'firefighter', 'courier', 'carExport']) {
@@ -103,7 +103,7 @@ describe('wave-1 activity registry', () => {
     const office = places(c.world).courier;
     const sedan = carAt(c, 'sedan', office.x, office.z, office.heading);
     sedan.speed = 0;
-    expect(c.activities.jobPrompt()).toBe('Press T to start an Azura Express courier run');
+    expect(c.activities.jobPrompt()).toBe('Press T to start an Azur Express courier run');
     moveCar(c, sedan, office.x, office.z - 40);
     expect(c.activities.jobPrompt()).toBe('Press T to start a street run');
   });

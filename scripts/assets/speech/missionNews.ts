@@ -1,4 +1,4 @@
-// What the Azura Newsdesk reports of Kai's missions (newsroom.ts reads it when one is passed): what the city saw, as
+// What the Azur Newsdesk reports of Kai's missions (newsroom.ts reads it when one is passed): what the city saw, as
 // Dolores Vance would put it, never what only Kai knows. A follow-up airs a game day or more later, and no piece says
 // what day it happened: a breaking piece may first air the day after, a follow-up the day after that. Each piece is
 // one clip, its sentences read one after another; build.ts renders them as news-m-<id> and news-m-<id>-later.
@@ -6,7 +6,7 @@
 /** The breaking piece and the follow-up of each mission, by MissionDef id, sentence by sentence. */
 export const MISSION_NEWS: Readonly<Record<string, { breaking: readonly string[]; followUp?: readonly string[] }>> = {
   wheels: {
-    breaking: ['Police report another car theft in San Azura.', 'The car was last seen heading into the Port Azura Docks at exactly the speed limit, which officers found deeply suspicious.'],
+    breaking: ['Police report another car theft in Saint-Azur.', 'The car was last seen heading into the Port Azur Docks at exactly the speed limit, which officers found deeply suspicious.'],
     followUp: ['The owner of the car stolen at the docks has asked the thief to at least return his sunglasses.', 'Police say they have one lead: a woman at the docks who calls everybody baby.'],
   },
   delivery: {
@@ -14,8 +14,8 @@ export const MISSION_NEWS: Readonly<Record<string, { breaking: readonly string[]
     followUp: ['The nervous man from Hillcrest has moved away.', 'His neighbors describe him as polite, sweaty, and in a hurry.'],
   },
   repo: {
-    breaking: ['Shots were fired in Westside, as a red Nightjar GT was driven away from under the noses of the Tiburones.', 'The gang has declined to report it stolen, for reasons.'],
-    followUp: ['The Tiburones are offering a reward for the return of their red Nightjar.', 'No questions asked, they say, and then a lot of questions.'],
+    breaking: ['Shots were fired in Westside, as a red Nightjar GT was driven away from under the noses of the Requins.', 'The gang has declined to report it stolen, for reasons.'],
+    followUp: ['The Requins are offering a reward for the return of their red Nightjar.', 'No questions asked, they say, and then a lot of questions.'],
   },
   loose_lips: {
     breaking: ['Benny Two-Tone, a well known man about town, was on his way to SAPD Central with a notebook.', 'He never arrived, and has not been seen since.', 'Police would very much like to read that notebook.'],
@@ -27,19 +27,19 @@ export const MISSION_NEWS: Readonly<Record<string, { breaking: readonly string[]
     followUp: ['A postcard has reached the police from Benny Two-Tone.', 'It says that he has forgotten everything, and that the weather is lovely.'],
   },
   heatwave: {
-    breaking: ['Three vans have burned in three different neighborhoods, under the best fireworks this city has seen in years.', 'Fire crews say the vans belonged to the Tiburones, and the smoke smelled, quote, expensive.'],
-    followUp: ['The Tiburones say the three vans that burned were full of blankets for orphans.', 'The orphans could not be reached for comment.'],
+    breaking: ['Three vans have burned in three different neighborhoods, under the best fireworks this city has seen in years.', 'Fire crews say the vans belonged to the Requins, and the smoke smelled, quote, expensive.'],
+    followUp: ['The Requins say the three vans that burned were full of blankets for orphans.', 'The orphans could not be reached for comment.'],
   },
   big_score: {
-    breaking: ['The First Azura Bank has been robbed.', 'Witnesses say the robbers escaped to the Marina, by boat.'],
-    followUp: ['The First Azura Bank has reopened, with a second lock and a very large dog.', 'Police say the dog has already been bribed.'],
+    breaking: ['The First Azur Bank has been robbed.', 'Witnesses say the robbers escaped to the Marina, by boat.'],
+    followUp: ['The First Azur Bank has reopened, with a second lock and a very large dog.', 'Police say the dog has already been bribed.'],
   },
   shadow_play: {
-    breaking: ['A Tiburones courier was seen making a delivery to a man in a very familiar uniform.', 'The SAPD says it is, quote, not what it looks like.'],
-    followUp: ['The SAPD says the officer seen with a Tiburones courier was working undercover.', 'The department has not said which side he was undercover for.'],
+    breaking: ['A Requins courier was seen making a delivery to a man in a very familiar uniform.', 'The SAPD says it is, quote, not what it looks like.'],
+    followUp: ['The SAPD says the officer seen with a Requins courier was working undercover.', 'The department has not said which side he was undercover for.'],
   },
   room_service: {
-    breaking: ['Gunfire outside Hotel Salgado, as a crowd of Tiburones tried to check in without a reservation.', 'The hotel says not one of them made it past the front door.'],
+    breaking: ['Gunfire outside Hotel Salgado, as a crowd of Requins tried to check in without a reservation.', 'The hotel says not one of them made it past the front door.'],
     followUp: ['Hotel Salgado now has five stars from its guests.', 'They praise the friendly staff, and the very strict door policy.'],
   },
   showroom: {
@@ -63,7 +63,7 @@ export const MISSION_NEWS: Readonly<Record<string, { breaking: readonly string[]
     followUp: ['The owner of Wrenfield Castle has opened a whisky that he says is older than he is.', 'He has not been seen since, but he can be heard.'],
   },
   last_call: {
-    breaking: ['A San Azura police sergeant has left the country.', 'The department says there was never a ledger, and please stop asking about the ledger.'],
+    breaking: ['A Saint-Azur police sergeant has left the country.', 'The department says there was never a ledger, and please stop asking about the ledger.'],
     followUp: ['The sergeant who left the country has sent the department a postcard.', 'It says, wish you were here, but not really.'],
   },
 };

@@ -3,12 +3,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { boot, newGame, type Api } from './helpers';
 
 /**
- * The Azura Newsdesk in the browser: a story filed through the hook (audio.newsroom.file) goes on AZURA TALK as a desk
+ * The Azur Newsdesk in the browser: a story filed through the hook (audio.newsroom.file) goes on AZUR TALK as a desk
  * after the host piece on air, and Dolores is heard on the music bus. The programme is cued past DESK_GAP from tuning
  * in, then to 3 s before the end of the next host piece: the newsroom polls once a second and splices the desk there.
  */
 
-/** In a fresh sedan with the police off, tuned to AZURA TALK with R, an AnalyserNode on the music bus. */
+/** In a fresh sedan with the police off, tuned to AZUR TALK with R, an AnalyserNode on the music bus. */
 async function tuneIn(page: Page): Promise<void> {
   await page.evaluate(() => {
     const g = (window as Api).__gta7;
@@ -17,11 +17,11 @@ async function tuneIn(page: Page): Promise<void> {
     g.spawnVehicle('sedan', true);
   });
   await page.waitForFunction(() => (window as Api).__gta7.state().player.vehicle === 'sedan', null, { timeout: 5000 });
-  for (let i = 0; i < 16 && (await page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName)) !== 'AZURA TALK 104.5'; i++) {
+  for (let i = 0; i < 16 && (await page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName)) !== 'AZUR TALK 104.5'; i++) {
     await page.keyboard.press('KeyR');
     await page.waitForTimeout(250);
   }
-  await expect(page.locator('.radio')).toHaveText(/^AZURA TALK 104\.5/);
+  await expect(page.locator('.radio')).toHaveText(/^AZUR TALK 104\.5/);
   // DESK_GAP counts from the newsroom's first poll (once a second) with the station on.
   await page.waitForFunction(() => (window as Api).__gta7.game.audio.newsroom.tuned === true, null, { timeout: 5000 });
   await page.evaluate(() => {
@@ -90,14 +90,14 @@ const meanDb = (s: Heard[]) => 10 * Math.log10(s.reduce((p, x) => p + Math.pow(1
 const meanBand = (s: Heard[]) => s.reduce((p, x) => p + x.band, 0) / Math.max(1, s.length);
 
 test.describe('GTA 7 radio newsdesk', () => {
-  test('a chase filed with the hook airs on AZURA TALK as a desk after the host piece, Dolores voice-band above -45 dBFS', async ({ page }) => {
+  test('a chase filed with the hook airs on AZUR TALK as a desk after the host piece, Dolores voice-band above -45 dBFS', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
     await tuneIn(page);
     await page.evaluate(() => {
       const g = (window as Api).__gta7;
       const c = g.sim.clock;
-      g.game.audio.newsroom.file({ kind: 'chase', at: c.day * 24 + c.hours, stars: 4, from: 'Midtown', to: 'Ocean Beach', heli: true, outcome: 'evaded' });
+      g.game.audio.newsroom.file({ kind: 'chase', at: c.day * 24 + c.hours, stars: 4, from: 'Midtown', to: 'Sable Beach', heli: true, outcome: 'evaded' });
     });
     await cueNearHostEnd(page);
     const { heard, clips } = await hearDesk(page, 7000);

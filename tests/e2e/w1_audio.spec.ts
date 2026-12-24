@@ -146,8 +146,8 @@ async function pressUntil(page: Page, key: string, station: string): Promise<voi
 
 async function tuneTalk(page: Page): Promise<void> {
   // R cycles the stations in a car; the HUD shows the station's name.
-  await pressUntil(page, 'KeyR', 'AZURA TALK 104.5');
-  await expect(page.locator('.radio')).toHaveText(/^AZURA TALK 104\.5/);
+  await pressUntil(page, 'KeyR', 'AZUR TALK 104.5');
+  await expect(page.locator('.radio')).toHaveText(/^AZUR TALK 104\.5/);
 }
 
 /**
@@ -266,8 +266,8 @@ test.describe('GTA 7 wave-1 audio', () => {
     const off = await rms(page, 'music');
     expect(off).toBeLessThan(-80);
     // Back on, then out of the car.
-    await pressUntil(page, 'KeyQ', 'AZURA TALK 104.5');
-    await expect(page.locator('.radio')).toHaveText(/^AZURA TALK 104\.5/);
+    await pressUntil(page, 'KeyQ', 'AZUR TALK 104.5');
+    await expect(page.locator('.radio')).toHaveText(/^AZUR TALK 104\.5/);
     await page.evaluate(() => (window as Api).__gta7.game.audio.radio.cueTalk('host', 1));
     await page.waitForTimeout(800);
     expect(await rms(page, 'music')).toBeGreaterThan(-50);
@@ -280,7 +280,7 @@ test.describe('GTA 7 wave-1 audio', () => {
     expect(errors).toEqual([]);
   });
 
-  test('THE BOWL: the AM band keeps the host above -50 dBFS on the music bus, with far less above 5 kHz than AZURA TALK', async ({ page }) => {
+  test('THE BOWL: the AM band keeps the host above -50 dBFS on the music bus, with far less above 5 kHz than AZUR TALK', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
     await quietCar(page);
@@ -293,7 +293,7 @@ test.describe('GTA 7 wave-1 audio', () => {
     await page.screenshot({ path: test.info().outputPath('hud-the-bowl.png') });
     const bowl = await showPiece(page, 'talk-bowl-host-');
     const above = (s: Sample[]) => s.reduce((p, x) => p + x.band, 0) / s.length;
-    console.log(`[bowl] host: ${bowl.length} windows, mean ${meanDb(bowl).toFixed(1)} dBFS, min ${Math.min(...bowl.map((x) => x.db)).toFixed(1)}; share above 5 kHz ${above(bowl).toExponential(2)} against AZURA TALK's ${above(azura).toExponential(2)}`);
+    console.log(`[bowl] host: ${bowl.length} windows, mean ${meanDb(bowl).toFixed(1)} dBFS, min ${Math.min(...bowl.map((x) => x.db)).toFixed(1)}; share above 5 kHz ${above(bowl).toExponential(2)} against AZUR TALK's ${above(azura).toExponential(2)}`);
     expect(azura.length).toBeGreaterThan(40);
     expect(bowl.length).toBeGreaterThan(40);
     expect(bowl.filter((x) => x.db < -50)).toEqual([]);
@@ -325,7 +325,7 @@ test.describe('GTA 7 wave-1 audio', () => {
     console.log(`[static] host: ${theory.length} windows, mean ${meanDb(theory).toFixed(1)} dBFS, min ${low(theory)}`);
     expect(theory.length).toBeGreaterThan(40);
     expect(theory.filter((x) => x.db < -50)).toEqual([]);
-    // A stand-in for the plan's check, THE BOWL's against AZURA TALK, which STATIC fails: Lyle (bm_fable) is so breathy
+    // A stand-in for the plan's check, THE BOWL's against AZUR TALK, which STATIC fails: Lyle (bm_fable) is so breathy
     // (0.12 to 0.17 of his clips' power above 5 kHz, Chet 0.02) that through the band he is about as bright as Chet on
     // FM. Until he is recast, this only shows that the band is in his path: the share above 5 kHz of the show's output,
     // before the band, against the music bus at the same instants. Shares are of the power summed over the windows, so
@@ -615,7 +615,7 @@ test.describe('GTA 7 wave-1 audio', () => {
         const st = g.state();
         w.__onAir.polls++;
         w.__onAir.wanted.push(st.wanted);
-        if (!a.radio.playing || a.radio.stationName !== 'AZURA TALK 104.5' || st.player.vehicle !== 'sedan') {
+        if (!a.radio.playing || a.radio.stationName !== 'AZUR TALK 104.5' || st.player.vehicle !== 'sedan') {
           w.__onAir.off.push([Math.round((performance.now() - t0) / 100) / 10, a.radio.stationName, a.radio.playing, st.player.vehicle]);
         }
         // The car must survive the rams and the player stay at the wheel, or the radio stops.
@@ -651,7 +651,7 @@ test.describe('GTA 7 wave-1 audio', () => {
     expect(r.onAir.off).toEqual([]);
     expect(Math.min(...r.onAir.wanted)).toBe(5);
     expect(r.tallies.length).toBeGreaterThanOrEqual(Math.floor(soak / 5) - 1);
-    expect(r.tallies.every((x) => (x as Api).playing && (x as Api).station === 'AZURA TALK 104.5' && (x as Api).car === 'sedan')).toBe(true);
+    expect(r.tallies.every((x) => (x as Api).playing && (x as Api).station === 'AZUR TALK 104.5' && (x as Api).car === 'sedan')).toBe(true);
     expect(r.prePeak).toBeLessThanOrEqual(1);
     expect(r.peak).toBeLessThan(1);
     expect(r.counters.barks).toBeGreaterThan(0);

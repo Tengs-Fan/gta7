@@ -1,4 +1,4 @@
-// Las Lomas County's farmsteads (world/country/farms.ts), drawn only: their colliders are the barns' garage walls and
+// Les Collines County's farmsteads (world/country/farms.ts), drawn only: their colliders are the barns' garage walls and
 // roofs, the farmhouses' buildings, the props' and the hedgerows'. The barns' gambrel roofs and gables in ribbed tin over
 // the garages' slabs (structures.ts draws the walls and slabs), their trim, hay hoods, loft doors and cupolas; what the
 // farmhouses (city houses the city draws plain) wear: plinths, porches, front doors and chimneys; the dairy's stave silos,

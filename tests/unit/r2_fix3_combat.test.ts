@@ -458,7 +458,7 @@ describe('NPCs swim no faster than the player', () => {
   it("at one star an officer waits at the water's edge for a swimmer, who loses the star by swimming off", () => {
     const sim = makeSim({ police: true });
     const b = sim.world.bounds;
-    // Off Ocean Beach, where the sand runs down into swimming depth; the officer comes from up the beach.
+    // Off Sable Beach, where the sand runs down into swimming depth; the officer comes from up the beach.
     const z = 200;
     const sea = b.beachStartX + 88;
     const sand = b.beachStartX + 33;

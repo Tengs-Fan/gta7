@@ -18,7 +18,7 @@ const SEEDS = [1, 2, 3, 5, 6, 7];
 /** Acceptance thresholds per course (gameplay F1): mean impacts per lap and mean seconds below 4 m/s while racing. */
 const MAX_IMPACTS = 0.6;
 /**
- * Dockside's 3.5 s: with Las Lomas County on the lane graph only seed 5 changes. Its last turn, up Vista Ave onto
+ * Dockside's 3.5 s: with Les Collines County on the lane graph only seed 5 changes. Its last turn, up Bellevue Ave onto
  * Southgate Ave, is 200 m from the Southgate gateway (node 88), where a patrol car now takes the new turn onto the
  * Southgate Bridge 8 s before the start instead of turning onto Harbor Blvd, and that lap waits 6.3 s at the last turn
  * instead of 2.5 s. Every other seed of the 16-seed set runs as before to the frame. The metric was already noisy: the
@@ -112,7 +112,7 @@ function lap(courseId: string, seed: number, traffic: boolean): Lap {
 }
 
 describe('street run laps through traffic', () => {
-  it("no city course comes within LINK_REACH of the causeway's or the bridge's landfall, where traffic comes in over them; the Las Lomas Loop runs over both", () => {
+  it("no city course comes within LINK_REACH of the causeway's or the bridge's landfall, where traffic comes in over them; the Les Collines Loop runs over both", () => {
     const sim = makeSim();
     const roads = sim.roads;
     // The links' lanes into the city, each ending at its landfall.

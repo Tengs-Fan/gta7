@@ -898,9 +898,9 @@ describe('wading spray and wake', () => {
     R = new GameRenderer(document.createElement('canvas') as unknown as HTMLCanvasElement, W, { quality: 'low', fov: 68 });
   });
 
-  /** Where along the beach, north of Azura Pier, the sea is `depth` m deep. */
+  /** Where along the beach, north of Azur Pier, the sea is `depth` m deep. */
   function beachSpot(depth: number): { x: number; z: number } {
-    const pier = W.layout.decks.find((d) => d.name === 'Azura Pier')!;
+    const pier = W.layout.decks.find((d) => d.name === 'Azur Pier')!;
     const z = pier.rect.minZ - 20;
     let x = W.layout.bounds.beachStartX;
     while (WATER_Y - W.groundHeight(x, z) < depth) x += 0.02;

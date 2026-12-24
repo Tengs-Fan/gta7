@@ -1,5 +1,5 @@
 // The ambience bed: city hum, traffic wash, wind, surf, crowd murmur and the campground's crackling campfire as looping
-// layers, plus rate-limited one-shots (birds, gulls, crickets, far horns, dogs, a distant siren, cows, and Lake Lomas's loons
+// layers, plus rate-limited one-shots (birds, gulls, crickets, far horns, dogs, a distant siren, cows, and Lake Collines's loons
 // and ducks at dawn and dusk), and the cemetery chapel's bell, tolling twelve at noon and at midnight.
 // The layers are a fixed set of about two dozen nodes.
 // Their loops are generated procedurally (no files), one per frame after start-up,
@@ -34,7 +34,7 @@ export interface AmbienceInput {
   inVehicle: boolean;
   /** Wanted level: the rare distant siren only plays at 0 stars. */
   wanted?: number;
-  /** Metres to Lake Lomas's water (0 over it) and to the campground's fire: the loons, the ducks and the crackle are heard within their ranges. */
+  /** Metres to Lake Collines's water (0 over it) and to the campground's fire: the loons, the ducks and the crackle are heard within their ranges. */
   lakeDist?: number;
   fireDist?: number;
 }
@@ -52,9 +52,9 @@ export interface AmbienceLevels {
   dogs: number;
   horns: number;
   siren: number;
-  /** Cows lowing across the fields: Las Lomas County's farms only. */
+  /** Cows lowing across the fields: Les Collines County's farms only. */
   moos: number;
-  /** Loons and ducks calling on Lake Lomas, at dawn and dusk. */
+  /** Loons and ducks calling on Lake Collines, at dawn and dusk. */
   loons: number;
   ducks: number;
   /** The campfire's crackle, 0..1: it burns from dusk to dawn (campfireLit) and carries FIRE_RANGE m. */
@@ -105,13 +105,13 @@ export interface ShoreInfo {
   dirZ: number;
 }
 
-/** Las Lomas County's waterline is traced on a lattice this many metres apart (countyCoast). */
+/** Les Collines County's waterline is traced on a lattice this many metres apart (countyCoast). */
 const COAST_STEP = 4;
 const coasts = new WeakMap<Country, Float32Array>();
 
 /**
- * Las Lomas County's waterline: marching squares on its ground over its box, as segments (x0, z0, x1, z1 runs), traced
- * once per county, but for Lake Lomas's, which laps and makes no surf. countryGround is baseGround off the city's land but
+ * Les Collines County's waterline: marching squares on its ground over its box, as segments (x0, z0, x1, z1 runs), traced
+ * once per county, but for Lake Collines's, which laps and makes no surf. countryGround is baseGround off the city's land but
  * for the causeway, whose quay walls are no beach.
  */
 export function countyCoast(country: Country): Float32Array {
@@ -157,7 +157,7 @@ function traceCoast(country: Country, b: Rect, out: number[]): void {
 
 /**
  * The nearest surf for a listener at (x, z): the east beach's waterline, or a sea wall 60 m "farther", the walls round
- * the water cut into the city (`water`: the cove, the basin, the canal) included; on Las Lomas County's land and dry
+ * the water cut into the city (`water`: the cove, the basin, the canal) included; on Les Collines County's land and dry
  * sand (`country`), its waterline, all beach (countyCoast). Pure.
  */
 export function shoreInfo(b: Bounds, x: number, z: number, out?: ShoreInfo, water: readonly Rect[] = [], country?: Country): ShoreInfo {
@@ -306,7 +306,7 @@ export function ambienceTargets(i: AmbienceInput, out?: AmbienceLevels): Ambienc
   o.horns = k * m.horns * (0.25 + 0.75 * traffic) * (0.4 + 0.6 * day);
   o.siren = (i.wanted ?? 0) > 0 ? 0 : k * m.hum;
   o.moos = i.district === 'country' ? k * street * (0.4 + 0.6 * day) : 0;
-  // Lake Lomas's loons wail and its ducks quack at dawn and dusk, from the water out to a few hundred metres; the campfire
+  // Lake Collines's loons wail and its ducks quack at dawn and dusk, from the water out to a few hundred metres; the campfire
   // crackles within FIRE_RANGE of it while it burns.
   const lake = 1 - smoothstep(LAKE_NEAR, LAKE_FAR, Number.isFinite(i.lakeDist) ? i.lakeDist! : 1e4);
   const twilight = Math.max(timeWindow(h, 4.8, 8.2, 0.9), timeWindow(h, 17.4, 20.8, 0.9));
@@ -515,9 +515,9 @@ export interface AmbienceFrame extends AmbienceInput {
   /** Pan (-1 left .. 1 right) toward the sea and toward the traffic. */
   seaPan: number;
   trafficPan: number;
-  /** Metres to Eternal Palms Cemetery's bell tower and the pan toward it (none: no bell in earshot). */
+  /** Metres to Eternal Rest Cemetery's bell tower and the pan toward it (none: no bell in earshot). */
   bell?: { dist: number; pan: number };
-  /** The pan (-1 left .. 1 right) toward Lake Lomas and toward the campground's fire. */
+  /** The pan (-1 left .. 1 right) toward Lake Collines and toward the campground's fire. */
   lakePan?: number;
   firePan?: number;
 }

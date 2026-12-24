@@ -369,14 +369,14 @@ describe('headlight switch toast', () => {
 
   it('never takes the help box: the message showing there stays', () => {
     const { sim, internals, el, run, press, shown } = drive(23);
-    sim.events.emit('message', { text: 'Welcome to San Azura', duration: 9 });
+    sim.events.emit('message', { text: 'Welcome to Saint-Azur', duration: 9 });
     run(sim, 0.1);
     const help = () => (internals as unknown as { helpCur: { text: string } | null }).helpCur?.text;
-    expect(help()).toBe('Welcome to San Azura');
+    expect(help()).toBe('Welcome to Saint-Azur');
     press();
     press();
     expect(shown()).toEqual(['Headlights off', 'Headlights on']);
-    expect(help()).toBe('Welcome to San Azura');
+    expect(help()).toBe('Welcome to Saint-Azur');
     expect(el.help!.classList.contains('show')).toBe(true);
   });
 
@@ -683,7 +683,7 @@ describe('the third pass: what the bottom centre, the legend and the district sa
     expect(line).toContain('Drive');
   });
 
-  it('on an AzuraLink ride the district comes up on arrival, not as the ride starts', () => {
+  it('on an AzurLink ride the district comes up on arrival, not as the ride starts', () => {
     const { hud, el } = makeHud();
     const sim = makeSim({ police: false });
     const m = sim.world.layout.monorail;
@@ -736,7 +736,7 @@ describe('the third pass: what the bottom centre, the legend and the district sa
     const frame = (prompt: string | null, job: string | null) => hud.update(1 / 60, sim, 0, false, prompt, 0, job);
     frame(null, 'Press T to start a street run');
     expect(up()).toBe(true);
-    hud.help('Welcome to San Azura. Steal a ride with <kbd>F</kbd>.', 3);
+    hud.help('Welcome to Saint-Azur. Steal a ride with <kbd>F</kbd>.', 3);
     frame(null, 'Press T to start a street run');
     expect(up()).toBe(true);
     frame('Press F to get in the Velora', 'Press T to start a street run');

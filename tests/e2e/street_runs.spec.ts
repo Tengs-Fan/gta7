@@ -106,15 +106,15 @@ test.describe('street runs: player journeys', () => {
     expect(errors).toEqual([]);
   });
 
-  test('starts the Las Lomas Loop and holds W west down Magnolia Ave through the causeway gate', async ({ page }) => {
+  test('starts the Les Collines Loop and holds W west down Maple Ave through the causeway gate', async ({ page }) => {
     const errors = await boot(page);
     await chooseCourse(page, 'laslomas');
     await waitForGo(page);
     const start = await snapshot(page);
     await page.keyboard.down('KeyW');
     try {
-      // The first two gates are Magnolia Ave's last junction and Harbor Blvd's, where the Magnolia Causeway leaves for Las
-      // Lomas County: one straight road, held green.
+      // The first two gates are Maple Ave's last junction and Harbor Blvd's, where the Maple Causeway leaves for Las
+      // Collines County: one straight road, held green.
       await page.waitForFunction(() => {
         const j = (window as Api).__gta7.sim.activities.job;
         return j?.kind === 'streetRun' && j.checkpoint >= 2;
@@ -131,7 +131,7 @@ test.describe('street runs: player journeys', () => {
     expect(await page.evaluate(() => {
       const j = (window as Api).__gta7.sim.activities.job;
       return j.course.checkpoints[j.checkpoint].label;
-    })).toBe('Straight · Lomas Highway');
+    })).toBe('Straight · Collines Highway');
     expect((await state(page)).crashed).toBe(false);
     expect(errors).toEqual([]);
   });

@@ -136,7 +136,7 @@ def keepsakes():
     for r0, o in g:
         for k in range(n): a = 2 * math.pi * k / n; pts.append(f.at(1.25 + math.sin(a) * r0, o, 1.98 + math.cos(a) * r0)); nr.append(f.dir(math.sin(a) * .5, 1, math.cos(a) * .5))
     m.add(pts, nr, [cell_uv('plain', .5, .5)] * len(pts), lin(0xb8bcbe), GOODS, .95, 0, [(i * n + k, i * n + (k + 1) % n, (i + 1) * n + (k + 1) % n, (i + 1) * n + k) for i in range(len(g) - 1) for k in range(n)])
-    # The Tiburones' own emblem, off the wall of their garage: a shark's jaw.
+    # The Requins' own emblem, off the wall of their garage: a shark's jaw.
     m = T[2]; f = Frame(0, D, 0, -1); cx, cz = .75, 2.12; n = 20; bone = 0xe2d8bc; rim = lambda a, w: (cx + math.sin(a) * .26 * w, cz + math.cos(a) * .2 * w)
     pts, nr = [], []
     for k in range(n + 1):

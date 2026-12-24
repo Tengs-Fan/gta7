@@ -1,4 +1,4 @@
-// Las Lomas County's fields (world/country/farms.ts) at field scale, priced by what the camera sees:
+// Les Collines County's fields (world/country/farms.ts) at field scale, priced by what the camera sees:
 // - each field is drawn in its state (fieldLooks.ts: the tall crops and Halfmoon's wheat as they are, the other wheat
 //   ripe, green or in stubble with its straw baled, the furrows ploughed, harrowed or fallow), so the farmland is a
 //   patchwork;

@@ -15,7 +15,7 @@ import { input, makeSim, placeInCar, step, teleport } from './helpers';
 // ---------------------------------------------------------------------------
 // Medium: a pursuit car that stops at the sea freezes and never turns back after the player
 
-/** The x on Ocean Beach, at z, where the sea gets `depth` m deep. */
+/** The x on Sable Beach, at z, where the sea gets `depth` m deep. */
 function seaAt(sim: Sim, depth: number, z: number): number {
   let x = sim.world.bounds.beachStartX;
   while (sim.world.waterDepth(x, z) < depth) x += 0.1;

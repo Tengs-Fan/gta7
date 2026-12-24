@@ -39,7 +39,7 @@ export const SHOP_WINDOWS = {
   DONUTS: D(3, ['tiles', 'cafe', 'booths'], ['cakes', 'cakes', 'boxes', 'fern'], ['coffee', 'hotCoffee', 'hours'], 'nOpen', true),
   PAWN: D(4, ['pawn', 'pawn', 'vinyl'], ['sets', 'guitar', 'sets', 'decks'], ['sale', 'help', 'hours'], 'nOpen', true),
   LAUNDROMAT: D(0, ['dryers', 'dryers', 'dryers'], ['soap', 'plant', 'soap', 'fern'], ['lost', 'help', 'hours'], 'nOpen', true),
-  TACOS: D(3, ['tiles', 'booths', 'cafe'], ['table', 'fern', 'stools', 'plant'], ['tacos', 'cola', 'tacos'], 'nEat', false),
+  POUTINE: D(3, ['tiles', 'booths', 'cafe'], ['table', 'fern', 'stools', 'plant'], ['tacos', 'cola', 'tacos'], 'nEat', false),
   'BAIL BONDS': D(5, ['office', 'office', 'office'], ['fern', 'lamp', 'chair', 'plant'], ['hours', 'stickers', 'help'], 'nOpen', false, 0.5),
   'SURF SHOP': D(4, ['surf', 'surf', 'surf'], ['boards', 'mannequin', 'boards', 'mannequin'], ['wave', 'sale', 'gig'], 'nOpen', true),
   ARCADE: D(4, ['arcade', 'arcade', 'arcade'], ['cabinet', 'cabinet', 'fern', 'cabinet'], ['gig', 'cola', 'stickers'], 'nOpen', false),

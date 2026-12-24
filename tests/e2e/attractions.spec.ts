@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { boot, newGame, state, type Api } from './helpers';
 
-// Hollister Farm and Eternal Palms Cemetery (src/world/attractions.ts), played with real keys.
+// Hollister Farm and Eternal Rest Cemetery (src/world/attractions.ts), played with real keys.
 test.describe('the attractions', () => {
   test('a car driven into the corn maze lays the corn flat, and the HUD names the farm', async ({ page }) => {
     const errors = await boot(page);

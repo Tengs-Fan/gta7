@@ -54,7 +54,7 @@ test.describe('GTA 7 story missions in the browser', () => {
       g.markDone('wheels', 'delivery', 'repo', 'loose_lips', 'heatwave');
     });
     await startAtMarker(page, 'big_score');
-    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Go to the First Azura Bank', null, { timeout: 25_000 });
+    await page.waitForFunction(() => (window as Api).__gta7.state().objective === 'Go to the First Azur Bank', null, { timeout: 25_000 });
     // Into the hall, a gun on the guard, the manager's key, the money: put where he is to be, as the job asks for it.
     await page.evaluate(() => {
       const g = (window as Api).__gta7;

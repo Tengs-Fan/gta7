@@ -102,7 +102,7 @@ BOX = [
     ('MAYFLY', 'corn flakes', 0xf2b632, 0xb3241c, 'chips', 0xe0a040), ('GOLDEN ACRE', 'honey oats', 0xc9812a, 0x5a2c12, 'balls', 0xd8a050), ('Ringo Loops', 'fruit cereal', 0x2f62b8, 0xf0d23c, 'balls', 0xd85a5a), ('COASTLINE', 'sea salt crackers', 0x17456e, 0xe8e2d0, 'chips', 0xd9b070),
     ('Nonna Pia', 'spaghetti no. 5', 0x1f4d9a, 0xc62a22, 'sticks', 0xe6c26a), ('Nonna Pia', 'penne rigate', 0x1b6b3c, 0xc62a22, 'sticks', 0xe6c26a), ('BRIGHT', 'laundry powder', 0xe4572e, 0x1d4fa0, None, 0), ('SUDZ', 'dish tablets', 0x2aa6b8, 0xf4e04d, None, 0),
     ('HOLLISTER', 'pancake mix', 0xa5281f, 0xf3e6c4, 'chips', 0xd9a35a), ('Dr. Bramble', 'fibre bran', 0x7a5230, 0xe9dcc0, 'chips', 0xa87a4a), ('Old Pier', 'fish fingers', 0x0f5f8a, 0xf08a24, 'sticks', 0xd99a4a), ('CLOUD', 'tissues', 0xbfd8e4, 0x4a7fa5, None, 0),
-    ('Minty', 'toothpaste', 0xeaf4f2, 0x1c8f7a, None, 0), ('MAGNOLIA', 'black tea', 0x203a2c, 0xc9a24a, None, 0), ('Choco Tide', 'cookies', 0x3b2015, 0xf0c05a, 'balls', 0x7a4a2a), ('SALTINES', 'original', 0xd9d2c0, 0xb3241c, 'chips', 0xe0c890),
+    ('Minty', 'toothpaste', 0xeaf4f2, 0x1c8f7a, None, 0), ('MAPLE', 'black tea', 0x203a2c, 0xc9a24a, None, 0), ('Choco Tide', 'cookies', 0x3b2015, 0xf0c05a, 'balls', 0x7a4a2a), ('SALTINES', 'original', 0xd9d2c0, 0xb3241c, 'chips', 0xe0c890),
     ('Rizo', 'long grain rice', 0xd94f1e, 0xf6e9cc, None, 0), ('MAC & CUD', 'cheese dinner', 0x1f3f9a, 0xf4a51c, 'sticks', 0xf0a83a), ('Bran Bros', 'granola bars', 0x4f7a34, 0xf2ead2, 'balls', 0xb8874a), ('PUP', 'dog biscuits', 0x8a2f2a, 0xf0d9a8, 'balls', 0xb87a42),
 ]
 def box(i, spec):
@@ -147,7 +147,7 @@ for i, (n, s, a, b, food) in enumerate(BAG):
     place(f'bag{i}', Image.fromarray(np.clip(p * f[..., None] + 26 * np.clip(f - 1.05, 0, 1)[..., None] * 3, 0, 255).astype(np.uint8)), x, y); x += 170
 y += 208; x = 0
 # --- cans' and bottles' wraps: the design twice round -------------------------------------------------------------------
-CAN = [('AZURA', 'cola', 0xb01818, W), ('AZURA', 'zero', 0x1a1a1c, (214, 40, 34)), ('Lemonade', 'san azura', 0xf0d43a, (30, 100, 50)), ('ORANGE', 'fizz', 0xf07818, W), ('GRAPE', 'fizz', 0x5a2a8a, W), ('VOLT', 'energy', 0x101418, (150, 230, 40)), ('Palm Bay', 'lager', 0xe6dcc0, (24, 74, 110)), ('Red Tide', 'ale', 0x6a1a18, (236, 200, 120)),
+CAN = [('AZUR', 'cola', 0xb01818, W), ('AZUR', 'zero', 0x1a1a1c, (214, 40, 34)), ('Lemonade', 'saint-azur', 0xf0d43a, (30, 100, 50)), ('ORANGE', 'fizz', 0xf07818, W), ('GRAPE', 'fizz', 0x5a2a8a, W), ('VOLT', 'energy', 0x101418, (150, 230, 40)), ('Palm Bay', 'lager', 0xe6dcc0, (24, 74, 110)), ('Red Tide', 'ale', 0x6a1a18, (236, 200, 120)),
        ('NONNA PIA', 'tomatoes', 0xb8201c, W), ('CUD & SONS', 'condensed', 0x1c4a8a, W), ('BIG BEAN', 'baked beans', 0x1d7a7a, (250, 220, 120)), ('SWEET CORN', 'golden acre', 0x2f7a30, (250, 220, 60)), ('TUNA', 'old pier', 0x1b5a9a, W), ('SOUP', 'chicken noodle', 0xc82a20, (250, 240, 220)), ('PEACHES', 'in syrup', 0xf0b070, (140, 50, 20)), ('PUP', 'beef dinner', 0x6a4a1a, (250, 230, 180))]
 for i, (n, s, a, ink) in enumerate(CAN):
     a = hexc(a); art = Art(256, 136, a); art.grad(shade(a, 1.06), shade(a, .9))
@@ -158,7 +158,7 @@ for i, (n, s, a, ink) in enumerate(CAN):
         art.text(n, h + .25, .42, .26, ink, [SCRIPT, COND, HEAVY][i % 3] if i < 8 else SERIF, .42, shade(a, .4) if i % 2 == 0 and sum(a) < 520 else None, .004); art.text(s, h + .25, .8, .12, ink, BOLD, .36)
     place(f'can{i}', art.done(), x, y); x += 256
     if x >= S: x = 0; y += 136
-LABEL = [('CLEAR CREEK', 'spring water', 0xdfeef6, (20, 80, 150)), ('AZURA', 'cola', 0xb01818, W), ('Iced Tea', 'peach', 0xf4e2c0, (150, 70, 20)), ('SPORT', 'blue ice', 0x1a50c0, W), ('Bodega Red', 'merlot 2021', 0xf2ecdc, (110, 20, 30)), ('CASA LOMA', 'chardonnay', 0xf4f0dc, (90, 110, 40)), ('OLD PIER', 'bourbon', 0x1a1612, (214, 170, 90)), ('KRAKOW', 'vodka', 0xe8eef2, (160, 20, 30)),
+LABEL = [('CLEAR CREEK', 'spring water', 0xdfeef6, (20, 80, 150)), ('AZUR', 'cola', 0xb01818, W), ('Iced Tea', 'peach', 0xf4e2c0, (150, 70, 20)), ('SPORT', 'blue ice', 0x1a50c0, W), ('Bodega Red', 'merlot 2021', 0xf2ecdc, (110, 20, 30)), ('CASA LOMA', 'chardonnay', 0xf4f0dc, (90, 110, 40)), ('OLD PIER', 'bourbon', 0x1a1612, (214, 170, 90)), ('KRAKOW', 'vodka', 0xe8eef2, (160, 20, 30)),
          ('Captain Sal', 'spiced rum', 0xc8782a, (40, 20, 12)), ('TIBURON', 'tequila', 0x1b6b5a, (240, 210, 110)), ('Palm Bay', 'lager', 0xe6dcc0, (24, 74, 110)), ('Red Tide', 'ale', 0x6a1a18, (236, 200, 120)), ('LONDON DRY', 'gin', 0x2a6a4a, (240, 236, 214)), ('KETCHUP', 'golden acre', 0xb8201c, W), ('MUSTARD', 'golden acre', 0xf0c428, (120, 40, 20)), ('BRIGHT', 'cleaner', 0x2a9a5a, W)]
 for i, (n, s, a, ink) in enumerate(LABEL):
     a = hexc(a); art = Art(256, 112, a)
@@ -172,7 +172,7 @@ for i, (n, a, b) in enumerate(BAR):
     a, b = hexc(a), hexc(b); art = Art(160, 56, a); art.grad(shade(a, 1.3), shade(a, .75)); art.text(n, .5, .48, .6, b, [HEAVY, SCRIPT, COND][i % 3], .8, shade(a, .4), .01); art.rect(0, 0, .035, 1, shade(a, .6)); art.rect(.965, 0, 1, 1, shade(a, .6)); place(f'bar{i}', art.done(), x, y); x += 160
 y += 56; x = 0
 # --- cigarettes in their rack, 512 x 256 ----------------------------------------------------------------------------------
-art = Art(512, 256, (34, 34, 38)); r = random.Random(9); names = ['MARLOW', 'Kestrel', 'LUCKY 9', 'AZURA', 'Pall Bay', 'CAMEO', 'NORTH', 'Silk', 'DUNE', 'Regent']; cols = [0xc02020, 0xf0ece0, 0x1c3f7a, 0xd8b04a, 0x1c6a4a, 0xe8e8ea, 0x6a1a2a, 0x9ab8c8, 0x202022, 0xd87a28]
+art = Art(512, 256, (34, 34, 38)); r = random.Random(9); names = ['MARLOW', 'Kestrel', 'LUCKY 9', 'AZUR', 'Pall Bay', 'CAMEO', 'NORTH', 'Silk', 'DUNE', 'Regent']; cols = [0xc02020, 0xf0ece0, 0x1c3f7a, 0xd8b04a, 0x1c6a4a, 0xe8e8ea, 0x6a1a2a, 0x9ab8c8, 0x202022, 0xd87a28]
 for j in range(4):
     art.rect(0, j * .25 + .225, 1, j * .25 + .25, (150, 152, 156))
     for i in range(16):
@@ -183,7 +183,7 @@ MAG = [('VISTA', 0x2a5a8a, 'The coast issue'), ('GEAR', 0x8a1a1a, 'Faster than e
 for i, (n, a, t) in enumerate(MAG):
     a = hexc(a); art = Art(128, 172, a); art.grad(shade(a, 1.4), shade(a, .6), .15); skin = hexc(random.Random(i).choice([0xd8a47f, 0x8d5524, 0xf1c27d])); art.ell(.55, .95, .42, .5, shade(a, .45)); art.ell(.55, .52, .17, .21, skin); art.ell(.55, .4, .19, .13, (40, 26, 18)); art.text(n, .5, .13, .2, W, [SERIF, COND, SCRIPT][i % 3], .92, shade(a, .4), .012); art.text(t, .3, .72, .06, W, BOLD, .5); art.small(.06, .78, .4, 3, W, i); place(f'mag{i}', art.done(), x, y); x += 128
 for i, head in enumerate(['MAYOR DENIES IT', 'HEAT WAVE HOLDS']):
-    art = Art(128, 172, (228, 224, 212)); art.text('THE SAN AZURA POST' if i == 0 else 'Bay Courier', .5, .07, .09, D, SERIF, .94); art.rect(.04, .13, .96, .135, D); art.text(head, .5, .2, .11, D, COND, .92); art.rect(.05, .28, .6, .56, (110, 112, 112)); art.rect(.05, .45, .6, .56, (70, 72, 74)); art.small(.64, .28, .95, 10, (90, 88, 84), i + 5, .018); art.small(.05, .6, .47, 13, (90, 88, 84), i + 6, .018); art.small(.52, .6, .95, 13, (90, 88, 84), i + 7, .018); place(f'paper{i}', art.done(), x, y); x += 128
+    art = Art(128, 172, (228, 224, 212)); art.text('THE SAINT-AZUR POST' if i == 0 else 'Bay Courier', .5, .07, .09, D, SERIF, .94); art.rect(.04, .13, .96, .135, D); art.text(head, .5, .2, .11, D, COND, .92); art.rect(.05, .28, .6, .56, (110, 112, 112)); art.rect(.05, .45, .6, .56, (70, 72, 74)); art.small(.64, .28, .95, 10, (90, 88, 84), i + 5, .018); art.small(.05, .6, .47, 13, (90, 88, 84), i + 6, .018); art.small(.52, .6, .95, 13, (90, 88, 84), i + 7, .018); place(f'paper{i}', art.done(), x, y); x += 128
 # The shelf edge's price tickets, 512 x 24 and lids.
 art = Art(512, 24, (216, 214, 206)); r = random.Random(4)
 for i in range(16): u = i / 16; c = (250, 236, 90) if r.random() < .25 else (250, 250, 246); art.rect(u + .006, .08, u + .055, .92, c); art.text(f'{r.randint(1, 9)}.{r.choice([29, 49, 79, 99])}', u + .035, .5, .7, D, BOLD, .034); art.rect(u + .009, .2, u + .02, .8, (120, 120, 120))
@@ -202,7 +202,7 @@ def poster(name, w, h, bg, lines, extra=None):
 def cola(a): a.ell(.5, .56, .4, .4, (214, 34, 30)); a.rect(.38, .34, .62, .8, (120, 18, 16), .06); a.rect(.4, .34, .47, .8, (220, 70, 64), .03); a.rect(.36, .32, .64, .355, (200, 202, 204), .02)
 def coffee(a): a.ell(.5, .76, .36, .1, (30, 20, 14)); a.d.polygon([(.28 * a.w, .45 * a.h), (.72 * a.w, .45 * a.h), (.64 * a.w, .78 * a.h), (.36 * a.w, .78 * a.h)], fill=(238, 232, 220)); a.ell(.5, .45, .22, .05, (70, 40, 22)); [a.d.arc([(.36 + k * .1) * a.w, .24 * a.h, (.46 + k * .1) * a.w, .42 * a.h], 90 if k % 2 else 270, 270 if k % 2 else 90, fill=(210, 190, 170), width=6) for k in range(3)]
 def sandwich(a): [a.ell(.5, .58 + k * .045, .34, .07, c) for k, c in enumerate([(206, 150, 80), (110, 160, 60), (200, 60, 50), (240, 206, 90), (190, 120, 110), (196, 140, 74)][::-1])]; a.ell(.5, .5, .34, .12, (216, 160, 90)); a.ell(.44, .47, .16, .04, (232, 186, 120))
-P = [('posterCola', 0x7a1010, [('AZURA', .5, .14, .16, 0xffffff, SCRIPT, .9), ('ICE COLD', .5, .9, .1, 0xf4e4b0, COND, .8)], cola), ('posterCoffee', 0x3a2416, [('HOT', .5, .1, .12, 0xf0d9a8, SERIF, .8), ('COFFEE', .5, .2, .14, 0xf0d9a8, SERIF, .9), ('$2', .8, .9, .13, 0xf4d23c, HEAVY, .4)], coffee),
+P = [('posterCola', 0x7a1010, [('AZUR', .5, .14, .16, 0xffffff, SCRIPT, .9), ('ICE COLD', .5, .9, .1, 0xf4e4b0, COND, .8)], cola), ('posterCoffee', 0x3a2416, [('HOT', .5, .1, .12, 0xf0d9a8, SERIF, .8), ('COFFEE', .5, .2, .14, 0xf0d9a8, SERIF, .9), ('$2', .8, .9, .13, 0xf4d23c, HEAVY, .4)], coffee),
      ('posterDeli', 0x1e4a30, [('Fresh', .5, .12, .16, 0xf4ecd8, SCRIPT, .9), ('SANDWICHES', .5, .27, .1, 0xf2c94c, COND, .9), ('made to order', .5, .9, .06, 0xf4ecd8, TEXT, .8)], sandwich)]
 for n, bg, l, e in P: place(n, poster(n, 256, 344, bg, l, e), x, y); x += 256
 art = Art(256, 344, (238, 236, 228)); art.text('LOTTO', .5, .12, .16, (200, 30, 30), HEAVY, .9); art.text('$14 MILLION', .5, .3, .11, (30, 60, 140), COND, .92)
@@ -243,7 +243,7 @@ for u, v in ((.47, .57), (.55, .63), (.44, .66), (.6, .5), (.52, .19)): art.ell(
 place('target', art.done(), 1884, 1466)
 # --- the bank's: its name, the way out, money, the doors of its safe boxes, notices and a screen, in the strips still free -----------------
 GOLD = (222, 184, 104)
-art = Art(1016, 72, (30, 24, 19)); art.grad((40, 32, 25), (23, 18, 14)); art.text('FIRST AZURA BANK', .5, .5, .66, GOLD, SERIF, .72); place('bankName', art.done(), 514, 1386)
+art = Art(1016, 72, (30, 24, 19)); art.grad((40, 32, 25), (23, 18, 14)); art.text('FIRST AZUR BANK', .5, .5, .66, GOLD, SERIF, .72); place('bankName', art.done(), 514, 1386)
 for name, at in (('exit', (1922, 2)), ('exitRight', (1922, 62))):
     art = Art(124, 56, (26, 10, 9)); arrow = name != 'exit'; art.text('EXIT', .37 if arrow else .5, .5, .62, (255, 46, 30), HEAVY, .6 if arrow else .86)
     if arrow: art.d.polygon([(u * art.w, v * art.h) for u, v in ((.95, .5), (.83, .22), (.83, .41), (.71, .41), (.71, .59), (.83, .59), (.83, .78))], fill=(255, 46, 30))
@@ -258,15 +258,15 @@ place('boxes', art.done(), 1922, 224)
 def notice(name, w, h, bg, ink, head, sub, at, big=.2):
     art = Art(w, h, hexc(bg)); art.grad(shade(hexc(bg), 1.12), shade(hexc(bg), .86)); art.text(head, .5, .24, big, hexc(ink), SERIF, .86); art.text(sub, .5, .5, big * .52, hexc(ink), TEXT, .86); art.small(.14, .68, .86, 3, shade(hexc(ink), .8), 3, .08); place(name, art.done(), *at)
 notice('bankLoans', 250, 108, 0x173a5e, 0xf4ead0, 'Your first home', 'loans from 4.9 %', (2, 1937)); notice('bankSave', 250, 108, 0xe9e2d0, 0x5a2a1c, 'Save with us', 'since 1911', (256, 1937)); notice('bankWait', 250, 108, 0x2a2420, 0xe8d8ac, 'Please wait here', 'for the next free window', (510, 1937))
-art = Art(120, 76, (18, 36, 58)); art.rect(0, 0, 1, .14, (44, 92, 140)); art.text('FIRST AZURA', .26, .07, .09, W, BOLD, .4); [art.rect(.06, .24 + k * .11, .06 + [.5, .7, .42, .62, .55, .3][k], .29 + k * .11, (120, 160, 196)) for k in range(6)]; art.rect(.8, .24, .94, .62, (90, 190, 120)); place('screen', art.done(), 764, 1940)
+art = Art(120, 76, (18, 36, 58)); art.rect(0, 0, 1, .14, (44, 92, 140)); art.text('FIRST AZUR', .26, .07, .09, W, BOLD, .4); [art.rect(.06, .24 + k * .11, .06 + [.5, .7, .42, .62, .55, .3][k], .29 + k * .11, (120, 160, 196)) for k in range(6)]; art.rect(.8, .24, .94, .62, (90, 190, 120)); place('screen', art.done(), 764, 1940)
 for i in range(5): art = Art(26, 26, (60, 46, 30)); art.text(str(i + 1), .5, .5, .8, GOLD, SERIF, .7); place(f'num{i}', art.done(), 888 + i * 27, 1940)
 # --- the flat's: Lou's note, a front page, a number plate, a photograph, in the corner that was still free ---------------------
 art = Art(130, 172, (244, 226, 128)); art.rect(0, 0, 1, .1, (232, 208, 98))
 for k, t in enumerate(['Kai,', 'moved the tires.', 'Most of them.', 'The milk is old.', 'So are you.', 'EAT SOMETHING.']): art.text(t, .08 if k < 5 else .5, .2 + k * .115, .098, (36, 44, 92), SCRIPT if k < 5 else BOLD, .86, anchor='lm' if k < 5 else 'mm')
 art.text('Lou', .72, .9, .13, (36, 44, 92), SCRIPT, .5, turn=6); place('louNote', art.done(), 1776, 1240)
-art = Art(128, 172, (226, 220, 204)); art.text('THE SAN AZURA POST', .5, .07, .09, D, SERIF, .94); art.rect(.04, .13, .96, .135, D); art.text('WHO RUNS', .5, .21, .12, D, COND, .9); art.text('THIS CITY?', .5, .32, .12, D, COND, .9)
+art = Art(128, 172, (226, 220, 204)); art.text('THE SAINT-AZUR POST', .5, .07, .09, D, SERIF, .94); art.rect(.04, .13, .96, .135, D); art.text('WHO RUNS', .5, .21, .12, D, COND, .9); art.text('THIS CITY?', .5, .32, .12, D, COND, .9)
 art.rect(.05, .4, .95, .7, (96, 98, 100)); art.rect(.05, .6, .95, .7, (58, 60, 62)); [art.rect(.1 + k * .14, .6 - h, .2 + k * .14, .62, (70, 72, 76)) for k, h in enumerate((.1, .15, .08, .17, .12, .06))]; art.small(.05, .75, .46, 6, (120, 116, 110), 21); art.small(.54, .75, .95, 6, (120, 116, 110), 22); place('frontPage', art.done(), 1912, 1240)
-art = Art(112, 50, (236, 232, 218)); art.rect(.02, .04, .98, .96, (30, 60, 120), .02); art.rect(.035, .08, .965, .92, (238, 234, 222), .02); art.text('SAN AZURA', .5, .2, .2, (170, 40, 30), BOLD, .7); art.text('LOU 001', .5, .62, .56, (26, 44, 98), COND, .86); place('plate', art.done(), 1538, 1384)
+art = Art(112, 50, (236, 232, 218)); art.rect(.02, .04, .98, .96, (30, 60, 120), .02); art.rect(.035, .08, .965, .92, (238, 234, 222), .02); art.text('SAINT-AZUR', .5, .2, .2, (170, 40, 30), BOLD, .7); art.text('LOU 001', .5, .62, .56, (26, 44, 98), COND, .86); place('plate', art.done(), 1538, 1384)
 art = Art(112, 76, (236, 232, 220)); art.rect(.05, .07, .95, .93, (150, 176, 190)); art.rect(.05, .62, .95, .93, (128, 112, 90)); art.rect(.08, .3, .5, .72, (150, 60, 44))
 for u, c, sk, h in ((.42, (96, 120, 150), (92, 60, 42), .36), (.66, (160, 60, 80), (150, 104, 78), .42)): art.rect(u - .1, h + .16, u + .1, .93, c, .04); art.ell(u, h + .06, .062, .072, sk)
 place('photo', art.done(), 1654, 1384)

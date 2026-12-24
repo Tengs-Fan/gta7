@@ -1,4 +1,4 @@
-// Las Lomas County's fields (world/country/farms.ts, render/country/fields.ts): where they lie (in the farm plots, 12 m
+// Les Collines County's fields (world/country/farms.ts, render/country/fields.ts): where they lie (in the farm plots, 12 m
 // and more off every road edge), which of them are cover and drag at a car, and how they are drawn at a cost set by
 // what the camera sees: pools of plants sized by tier round the camera, each holding every plant of its ring wherever the
 // camera is, every plant at its own spot of its field's lattice, refills that move none of them, nothing refilled,
@@ -45,7 +45,7 @@ const farms = W.layout.country.farms;
 const allFields = [...farms.fields, ...W.layout.country.valley.fields];
 const circle = W.layout.country.oddities.cropCircle;
 
-describe('Las Lomas County: the fields', () => {
+describe('Les Collines County: the fields', () => {
   it('lies every field in a farm plot, 12 m and more off every road edge, on flat ground', () => {
     const crops = new Set<Crop>();
     for (const f of farms.fields) {
@@ -74,7 +74,7 @@ describe('Las Lomas County: the fields', () => {
   });
 });
 
-describe('Las Lomas County: drawing the fields', () => {
+describe('Les Collines County: drawing the fields', () => {
   const wind = { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2(1, 0) } };
   const view = new CountryView(W, new CityView(W), wind);
   const pool = (crop: Crop) => view.moving.children.find((o) => o.name === `crops-${crop}`) as THREE.InstancedMesh;

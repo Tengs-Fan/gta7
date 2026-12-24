@@ -190,7 +190,7 @@ test.describe('multiplayer lobby', () => {
     await pageB.waitForTimeout(400);
     await expect(pageB.locator('.mp-tag')).toHaveCount(0);
 
-    // The race: A opens Magnolia Rush, B joins, A starts it.
+    // The race: A opens Maple Rush, B joins, A starts it.
     await raceMenu(page, 'race-open-magnolia');
     await pageB.waitForFunction(() => (window as Api).__gta7.net.room().state?.race?.stage === 'lobby');
     await raceMenu(pageB, 'race-join');

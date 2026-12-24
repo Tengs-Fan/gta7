@@ -100,7 +100,7 @@ export function exteriorTextures(): { color: THREE.Texture; surface: THREE.Textu
   ctx.fillStyle = '#a64936';
   ctx.textAlign = 'center';
   ctx.font = 'bold 27px sans-serif';
-  ctx.fillText('SAN AZURA', 128, 64);
+  ctx.fillText('SAINT-AZUR', 128, 64);
   ctx.fillStyle = '#182e3a';
   ctx.font = 'bold 65px monospace';
   ctx.fillText('SA 86', 128, 162);

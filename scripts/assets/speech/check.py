@@ -1,6 +1,6 @@
 # Checks that the rendered speech is intelligible: transcribes every clip in src/assets/speech with Whisper and compares
 # it with what the clip should say (lines.json, written by build.ts into the speech cache). English clips are heard by
-# small.en and scored by word error rate, the clips above 20 % listed; invented names (San Azura, Tiburones, ...) are
+# small.en and scored by word error rate, the clips above 20 % listed; invented names (Saint-Azur, Requins, ...) are
 # left out of the count, since Whisper cannot know how they are spelled. Mandarin clips are heard by large-v3 and
 # scored by character error rate, the clips above 5 % listed: both sides in Simplified characters (Whisper writes
 # mostly Simplified), numbers in characters, 两 as 二 (Whisper writes 两点 as 2点), and only the Chinese characters
@@ -21,11 +21,11 @@ from pypinyin import Style, lazy_pinyin
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '../../../src/assets/speech')
 CACHE = os.environ.get('GTA7_SPEECH_CACHE', os.path.expanduser('~/.cache/gta7-speech'))
-NAMES = set('''azura san tiburones halcones moreau salgado velora nightjar thunderhoof dustrunner pipsqueak breadbox citybus
-zippa marlin puffin hydra kai navarro lou dex vera benny chet bramble dolores vance fenwick morty sapd skycopter gt
+NAMES = set('''azur saint collines requins faucons poutine moreau salgado velora nightjar thunderhoof dustrunner pipsqueak breadbox citybus
+zippa muskie puffin hydra kai navarro lou dex vera benny chet bramble dolores vance fenwick morty sapd skycopter gt
 hillcrest westside southgate midtown pastor pier marina tackett pruitt pettibone lindqvist pembury squawk slocum
 lazer lacey simone kiki tad vic haybale rattler dooley tex lariat bootcut shoobies sharky kook tha bitcrush velour lorna
-sergio bossa scotia northshore cortez
+sergio bossa scotia northshore cartier
 sapr reginald ashcombe pryce pru marjorie ketch marguerite vale szabo lefty truett lyle trish'''.split())
 
 NUMBERS = {'one': '1', 'two': '2', 'three': '3', 'four': '4', 'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9', 'ten': '10'}

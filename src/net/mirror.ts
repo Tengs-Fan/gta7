@@ -608,7 +608,7 @@ export class Mirror implements ViewState {
   }
 
   /**
-   * Las Lomas County's cows stand up at dawn here as on the server (sim/farms.ts), by the clock alone: the server's own
+   * Les Collines County's cows stand up at dawn here as on the server (sim/farms.ts), by the clock alone: the server's own
    * propsRestored is dropped (queueEvents), and one the server reports broken after that breaks here again.
    */
   private dawn(before: number): void {

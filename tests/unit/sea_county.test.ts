@@ -1,4 +1,4 @@
-// Las Lomas County's beaches in the sea (render/sea.ts countyShore): the depth map baked from the county's ground, the
+// Les Collines County's beaches in the sea (render/sea.ts countyShore): the depth map baked from the county's ground, the
 // CPU twins against main's frozen copies round the city, the waterline against baseGround, the shallows' colour, no quay
 // foam off the beaches, the uniforms the sea reads, and the surf heard on the county's land (audio/ambience.ts).
 
@@ -89,7 +89,7 @@ describe('the county\'s depth map', () => {
     let crossings = 0;
     let worst = 0;
     // Along lines across the box both ways: where baseGround crosses WATER_Y, the twin's depth is within 9 cm of 0 (6 cm
-    // but for Lake Lomas, whose rounded steps the 1.65 by 2.4 m texels follow a little less closely).
+    // but for Lake Collines, whose rounded steps the 1.65 by 2.4 m texels follow a little less closely).
     const scan = (along: (s: number) => [number, number], from: number, to: number) => {
       let [px, pz] = along(from);
       let pd = simDepth(px, pz);
@@ -126,15 +126,15 @@ describe('the county\'s depth map', () => {
         errs = Math.max(errs, Math.abs(seaDepthCpu(shore, x, z, county) - sim));
       }
     }
-    // (0.15 m round the county's own coves; Lake Lomas's rounded shore, with its kinks where the disc's reach changes, reaches 0.17.)
+    // (0.15 m round the county's own coves; Lake Collines's rounded shore, with its kinks where the disc's reach changes, reaches 0.17.)
     expect(band).toBeGreaterThan(5000);
     expect(errs).toBeLessThan(0.2);
   });
 });
 
 describe('the city\'s sea is main\'s', () => {
-  it('everywhere off the county\'s box the depth and the beach foam are main\'s exactly, and the drawn shelf is main\'s or shallower: the causeway and the Key have a shelf of their own', () => {
-    // Off the box the county moves the shelf where its land is nearer: in Lomas Sound's west half and the sea
+  it('everywhere off the county\'s box the depth and the beach foam are main\'s exactly, and the drawn shelf is main\'s or shallower: the causeway and the Isle have a shelf of their own', () => {
+    // Off the box the county moves the shelf where its land is nearer: in Collines Sound's west half and the sea
     // round the county, where main drew the abyss.
     let off = 0;
     let shelf = 0;
@@ -168,7 +168,7 @@ describe('the city\'s sea is main\'s', () => {
         expect(seaDepthCpu(shore, x, z, county)).toBe(mainDepth(b, x, z));
         const d = seaDrawnDepth(shore, x, z, county);
         if (rectIsLand(x, z)) expect(d).toBeLessThan(mainDrawn(b, x, z) + 0.3);
-        // The city's land is the nearest away from the Key and the causeway.
+        // The city's land is the nearest away from the Isle and the causeway.
         if (rectIsLand(x, z) && z > b.landMinZ - 20 && x > b.landMinX) expect(d).toBeCloseTo(mainDrawn(b, x, z), 0);
         expect(seaOnBeach(shore, x, z, county)).toBe(mainOnBeach(b, x, z));
         n++;
@@ -195,7 +195,7 @@ describe('the county\'s beaches as the sea draws them', () => {
     for (let z = box.minZ; z <= box.maxZ; z += 2.5) {
       for (let x = box.minX; x <= box.maxX; x += 2.5) {
         const depth = seaDepthCpu(shore, x, z, county);
-        // Past where the sand shows through the water and pulls its hue to green (BED_EXTINCTION) and no further than 20 m off the land; Lake Lomas has no shelf, as deep as the sim makes it.
+        // Past where the sand shows through the water and pulls its hue to green (BED_EXTINCTION) and no further than 20 m off the land; Lake Collines has no shelf, as deep as the sim makes it.
         if (!(depth > 0.8) || outsideCounty(county, x, z) > 20 || rectContains(LAKE, x, z)) continue;
         n++;
         const h = hue(depth, seaDrawnDepth(shore, x, z, county));
@@ -206,7 +206,7 @@ describe('the county\'s beaches as the sea draws them', () => {
       }
     }
     expect(n).toBeGreaterThan(5000);
-    // Further out the colour deepens as on the city's coasts: Lomas Sound's middle is past the material's colour.
+    // Further out the colour deepens as on the city's coasts: Collines Sound's middle is past the material's colour.
     expect(hue(seaDepthCpu(shore, -606, 0, county), seaDrawnDepth(shore, -606, 0, county))).toBeGreaterThan(195);
   });
 
@@ -217,7 +217,7 @@ describe('the county\'s beaches as the sea draws them', () => {
       for (let x = box.minX; x <= box.maxX; x += 3) {
         if (!(seaDepthCpu(shore, x, z, county) > 0)) continue;
         n++;
-        // (Lake Lomas's box takes most of the surf off: see the lake's water below.)
+        // (Lake Collines's box takes most of the surf off: see the lake's water below.)
         expect(seaOnBeach(shore, x, z, county)).toBe(rectContains(LAKE, x, z) ? 1 - 0.85 : 1);
         // The quay strip is far out of reach (the causeway's own headland has walls of its own).
         if (!rectContains(CAUSEWAY, x, z, QUAY_REACH * 25)) expect(outsideLand(shore, x, z)).toBeGreaterThan(QUAY_REACH * 20);
@@ -306,7 +306,7 @@ describe('the county\'s beaches as the sea draws them', () => {
   });
 });
 
-describe('Lake Lomas\'s water is fresh', () => {
+describe('Lake Collines\'s water is fresh', () => {
   const u = seaUniforms();
   const mid = new THREE.Color(SEA_MID);
   const hsl = { h: 0, s: 0, l: 0 };
@@ -389,7 +389,7 @@ describe('the surf on the county\'s land', () => {
     expect(shore(-600, 0)).toEqual({ dist: 0, dirX: 0, dirZ: 0 });
   });
 
-  it('round the city, to the county\'s box across Lomas Sound, it is what it was', () => {
+  it('round the city, to the county\'s box across Collines Sound, it is what it was', () => {
     const water = world().layout.water.flatMap((w) => w.rects);
     expect(b.landMinX - 140).toBeGreaterThan(county.box.maxX);
     for (let x = b.landMinX - 140; x <= b.beachEndX + 200; x += 9.7) {

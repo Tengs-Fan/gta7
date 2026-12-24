@@ -832,11 +832,11 @@ describe('street lamp luminaires', () => {
   });
 });
 
-describe('Las Lomas County at night', () => {
+describe('Les Collines County at night', () => {
   it("its reflector posts shine back at the player's lit car, only ahead of it and only at night", () => {
     const sim = makeSim({ world: W });
     for (const u of [...sim.vehicles]) sim.removeVehicle(u);
-    // North up the Lomas Highway's west leg.
+    // North up the Collines Highway's west leg.
     const v = sim.spawnVehicle('sedan', -1330, 100, Math.PI);
     placeInCar(sim, v);
     const r = new GameRenderer(canvas(), W, { quality: 'low', fov: 68, gpu: HDR });

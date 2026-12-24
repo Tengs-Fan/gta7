@@ -142,7 +142,7 @@ export class Barks {
     return true;
   }
 
-  /** A station's loudspeaker at (x, y, z) reads clip `id` (AzuraLink's departures); false when out of earshot. */
+  /** A station's loudspeaker at (x, y, z) reads clip `id` (AzurLink's departures); false when out of earshot. */
   announce(id: string, x: number, y: number, z: number): boolean {
     const s = this.place(x, y, z, 14, MEGAPHONE_RANGE);
     if (!s) return false;

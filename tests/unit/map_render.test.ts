@@ -1,4 +1,4 @@
-// Las Lomas County on the map and in the 3D view: MapImage fills its land and beaches and strokes its roads by kind, and
+// Les Collines County on the map and in the 3D view: MapImage fills its land and beaches and strokes its roads by kind, and
 // keeps the gang turf to the city's rectangle; CountryView draws its ground, roads and the Southgate Bridge's arch in
 // cells it hides past the fog.
 
@@ -89,7 +89,7 @@ function colorAt(canvas: object, px: number, py: number): string {
   return out;
 }
 
-describe('the map of Las Lomas County', () => {
+describe('the map of Les Collines County', () => {
   const map = new MapImage(W);
   // The map is drawn in world metres, the recorder's coordinates; the radar's shade over it all (in pixels) comes last.
   const at = (x: number, z: number) => colorAt(map.canvas, x, z);
@@ -128,7 +128,7 @@ describe('the map of Las Lomas County', () => {
   });
 });
 
-describe('drawing Las Lomas County', () => {
+describe('drawing Les Collines County', () => {
   const city = new CityView(W);
   const view = new CountryView(W, city, { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2(1, 0) } });
   const meshes = view.group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh);

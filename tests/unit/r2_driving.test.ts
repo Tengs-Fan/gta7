@@ -252,14 +252,14 @@ describe('keyboard steering (P23a)', () => {
 type CamPriv = { target: THREE.Vector3; offset: THREE.Vector3; kickPos: THREE.Vector3; rumbleAmt: number; shakeAmt: number };
 const camPriv = (c: CameraController) => c as unknown as CamPriv;
 
-/** The southbound inner lane of Azura Ave leaving its north end. */
+/** The southbound inner lane of Azur Ave leaving its north end. */
 function azuraSouth(sim: Sim): Lane {
   const from = sim.roads.node(5, 0).id;
   return sim.roads.lanes.find((l) => l.from === from && l.dir === 2 && l.index === 0)!;
 }
 
 /**
- * The player in a `kind` held at `speed` straight down Azura Ave for `secs` (kinematic: the speed
+ * The player in a `kind` held at `speed` straight down Azur Ave for `secs` (kinematic: the speed
  * is set every frame), with a play camera following at 60 fps.
  */
 function cruise(kind: VehicleKind, speed: number, secs: number, each?: (cam: CameraController) => void): { sim: Sim; v: Vehicle; cam: CameraController } {
@@ -437,7 +437,7 @@ describe('the speed camera (P34)', () => {
 
 describe('traffic ahead of a fast driver (P41)', () => {
   for (const stars of [0, 2]) {
-  it(`a fast run down Azura Ave has traffic on the avenue ahead, none of it spawned in view (${stars} stars)`, () => {
+  it(`a fast run down Azur Ave has traffic on the avenue ahead, none of it spawned in view (${stars} stars)`, () => {
     // Round 2 fix pass (police): also while the police are after him (the merger had switched traffic ahead off
     // then). Wanted, only the cars that would wait at a red light in his way or across it are left out.
     const sim = new Sim({ world: world(), ambient: true, police: false, startHour: 17.5 });
@@ -889,7 +889,7 @@ describe('the camera and street trees (P21)', () => {
       if (o instanceof THREE.InstancedMesh && fadesNearCamera(o.material as THREE.Material)) foliage.push(o);
     });
     // Spatial cells share the same canopy/bush/frond/corn geometries and materials (the cemetery's cypresses wear
-    // a tight crown of the trees' leaves, Las Lomas County's apple trees the bushes' leaves on a copy with every bough, and Pinewood's pines their own model and
+    // a tight crown of the trees' leaves, Les Collines County's apple trees the bushes' leaves on a copy with every bough, and Pinewood's pines their own model and
     // material; the yards' shrubs, which are dressing and no props, the bushes' leaves on a smaller model of their own).
     // The dissolve remains one colour pass for each batch, with every foliage prop drawn once.
     expect(new Set(foliage.map((mesh) => mesh.material)).size).toBe(5);

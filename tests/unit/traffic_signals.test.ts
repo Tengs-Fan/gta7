@@ -239,7 +239,7 @@ describe('which approaches have a signal', () => {
 });
 
 describe('which signals reach over the road', () => {
-  it('a mast arm on every avenue approach, a bracket on every street\'s, the span wire at Las Lomas County\'s junction', () => {
+  it('a mast arm on every avenue approach, a bracket on every street\'s, the span wire at Les Collines County\'s junction', () => {
     const counts: Record<SignalStyle, number> = { mast: 0, bracket: 0, span: 0 };
     for (const p of signals) {
       const style = signalStyle(roads, p);

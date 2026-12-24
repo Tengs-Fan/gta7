@@ -16,7 +16,7 @@ export function showPause(ctx: MenuCtx): void {
   const el = h('div', 'screen dim');
   const panel = h('div', 'panel pause-panel');
   panel.style.width = 'min(520px, 92vw)';
-  panel.appendChild(h('div', 'panel-eyebrow', 'SAN AZURA / TAKE A BREATHER'));
+  panel.appendChild(h('div', 'panel-eyebrow', 'SAINT-AZUR / TAKE A BREATHER'));
   panel.appendChild(h('h2', '', 'PAUSED'));
   const items: Array<{ label: string; action: () => void; id?: string; description?: string; disabled?: boolean }> = [
     { label: 'RESUME', action: () => ctx.host.resume() },

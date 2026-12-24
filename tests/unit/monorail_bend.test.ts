@@ -1,4 +1,4 @@
-// AzuraLink on a canal that bends, drawn (src/render/monorail.ts): the beam along the line, each car on it, the pylons and
+// AzurLink on a canal that bends, drawn (src/render/monorail.ts): the beam along the line, each car on it, the pylons and
 // the stations turned as the line runs there, in as many meshes as on the straight one.
 
 import * as THREE from 'three';
@@ -20,7 +20,7 @@ const meshes = (v: MonorailView) => { const out: THREE.Mesh[] = []; v.group.trav
 const named = (name: string) => meshes(view).find((o) => o.name === name)!;
 const off = (x: number, z: number) => nearestOnLine(m.line!, x, z).d;
 
-describe('AzuraLink along a canal that bends', () => {
+describe('AzurLink along a canal that bends', () => {
   it('is as many meshes as along the straight one', () => {
     expect(m.line).not.toBeNull();
     expect(meshes(view).map((o) => o.name).sort()).toEqual(meshes(new MonorailView(world())).map((o) => o.name).sort());

@@ -951,7 +951,7 @@ describe('a fare let out of a cab left across the road', () => {
     fare.pos.x = x - Math.cos(lane.heading) * 3.5;
     fare.pos.z = z + Math.sin(lane.heading) * 3.5;
     stepUntil(sim, () => fare.vehicle === taxi, 3);
-    // At his destination, 4 m to the cab's right, still sliding that way at 1.5 m/s (northbound on Marlin St).
+    // At his destination, 4 m to the cab's right, still sliding that way at 1.5 m/s (northbound on Marten St).
     parkIn(sim, taxi, -87, -304);
     taxi.heading = Math.PI;
     job().destX = -83;

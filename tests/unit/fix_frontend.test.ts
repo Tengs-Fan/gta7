@@ -3877,7 +3877,7 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     const a = onboardingGame();
     a.game.newGame({ intro: false });
     expect(a.showing('help')).toBe(true);
-    expect(unglued(a.el('help').innerHTML)).toContain('Welcome to San Azura. Steal a ride with <kbd>F</kbd>.');
+    expect(unglued(a.el('help').innerHTML)).toContain('Welcome to Saint-Azur. Steal a ride with <kbd>F</kbd>.');
     expect(a.el('help').innerHTML).not.toContain('Lou');
     expect(a.el('help').innerHTML).not.toContain('route');
   });
@@ -3918,7 +3918,7 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     const c = onboardingGame();
     c.game.continueGame();
     await flush();
-    expect(c.el('help').innerHTML).toContain('Welcome to San Azura');
+    expect(c.el('help').innerHTML).toContain('Welcome to Saint-Azur');
     c.seconds(3);
     expect(c.showing('objective')).toBe(true);
     expect(c.el('objective').classList.contains('next')).toBe(true);
@@ -4279,7 +4279,7 @@ describe('R2 onboarding: first-time hints', () => {
     sim.missions.noBust = true;
     sim.wanted.setLevel(1);
     seconds(2);
-    expect(el('help').innerHTML).toContain('Welcome to San Azura');
+    expect(el('help').innerHTML).toContain('Welcome to Saint-Azur');
     seconds(8);
     expect(el('help').classList.contains('show')).toBe(true);
     expect(el('help').innerHTML).toContain('Spray');
@@ -4990,8 +4990,8 @@ describe('R2 fixes: the title flyover listener', () => {
   });
 });
 
-// San Azura presentation: navigation, driving feedback and real-time event priority.
-describe('San Azura driving HUD', () => {
+// Saint-Azur presentation: navigation, driving feedback and real-time event priority.
+describe('Saint-Azur driving HUD', () => {
   function rig() {
     const hud = new Hud(new FakeElement('div') as unknown as HTMLElement, new MapImage(world()));
     const el = (hud as unknown as { el: Record<string, FakeElement> }).el;
@@ -5124,7 +5124,7 @@ describe('San Azura driving HUD', () => {
   it('the controls line waits for the welcome and a line of dialogue to go before its time runs, and comes back on respawning', () => {
     const { hud, el, sim, update } = rig();
     const faded = () => el.quickControls!.classList.contains('faded');
-    hud.help('Welcome to San Azura. Steal a ride with <kbd>F</kbd>.', 9);
+    hud.help('Welcome to Saint-Azur. Steal a ride with <kbd>F</kbd>.', 9);
     update();
     update(9.1);
     expect(faded()).toBe(false);
@@ -5540,7 +5540,7 @@ describe('San Azura driving HUD', () => {
     game.menus.showStreetRuns();
     const rows = (game.menus.top!.el as unknown as FakeElement).all();
     const courses = game.sim.activities.streetRunCourses();
-    // The city's three and the Las Lomas Loop.
+    // The city's three and the Les Collines Loop.
     expect(courses.length).toBe(4);
     for (const c of courses) {
       const row = rows.find(e => e.dataset.id === `course-${c.id}`)!;

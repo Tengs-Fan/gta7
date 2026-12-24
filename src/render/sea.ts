@@ -4,7 +4,7 @@
 // glows through its crests and whitecaps break on the steep ones in a storm. The body's colour follows a render-only
 // shelf that keeps falling offshore (turquoise shallows, dark open water), its five ripple layers are warped and
 // modulated by low-frequency noise so their tiles do not line up and fade with distance into its roughness, and foam
-// rings the piers' pilings. Las Lomas County's beaches come from a depth map baked from its ground (countyShore), sampled
+// rings the piers' pilings. Les Collines County's beaches come from a depth map baked from its ground (countyShore), sampled
 // once per fragment; the waves' shelter and depth from the shelter map (render/seaShelter.ts).
 
 import * as THREE from 'three';
@@ -26,7 +26,7 @@ const SHALLOW = 0x3f8c9a;
 const SAND_TINT = 0x8b7a62;
 /** How fast the sand's colour is lost in the water, red, green and blue (1 / m of depth, there and back). */
 export const BED_EXTINCTION = [2.1, 0.75, 0.62] as const;
-/** Fresh water inside Lake Lomas's box: its shallows, the muddy bed seen through the thinnest water, and the body's colour (sRGB). */
+/** Fresh water inside Lake Collines's box: its shallows, the muddy bed seen through the thinnest water, and the body's colour (sRGB). */
 const LAKE_SHALLOW = new THREE.Color(0x4f7d57);
 const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
@@ -169,9 +169,9 @@ export const PILING_START = 2;
 export const PILING_STEP = 7;
 export const PILING_INSET = 0.6;
 export const PILING_RADIUS = 0.25;
-/** Decks the sea shader looks for pilings under (the layout has eight: Azura Pier, the Marina's four, Smuggler's Key's and Lake Lomas's two). */
+/** Decks the sea shader looks for pilings under (the layout has eight: Azur Pier, the Marina's four, Smuggler's Isle's and Lake Collines's two). */
 export const MAX_PILING_DECKS = 12;
-/** Points along x and along z of Las Lomas County's depth map (countyShore): 1.65 m and 2.4 m apart over its 1690 x 1250 m box. */
+/** Points along x and along z of Les Collines County's depth map (countyShore): 1.65 m and 2.4 m apart over its 1690 x 1250 m box. */
 export const COUNTY_TEXELS_X = 1024;
 export const COUNTY_TEXELS_Z = 512;
 /** The same for the islands off a city that has some (Country.isles), along z: 2 m apart over their box. */
@@ -280,13 +280,13 @@ export function seaShelfDepth(simDepth: number, outside: number): number {
 }
 
 /**
- * Las Lomas County's shore as the sea draws it: the water depth over its land and beaches (Country.bounds) on a
+ * Les Collines County's shore as the sea draws it: the water depth over its land and beaches (Country.bounds) on a
  * COUNTY_TEXELS_X by COUNTY_TEXELS_Z lattice from corner to corner, rounded to the half floats its texture holds, and
  * the land's rectangles the shelf falls away from.
  */
 export interface CountyShore {
   box: Rect;
-  /** The box round Lake Lomas's water, which the sea shader draws as fresh water. */
+  /** The box round Lake Collines's water, which the sea shader draws as fresh water. */
   lake: Rect;
   /** WATER_Y less the county's ground (m, negative on land), row by row along +x, the rows going +z. */
   depth: Float32Array;
@@ -417,7 +417,7 @@ export function seaDrawnDepth(shore: SeaShore, x: number, z: number, county?: Co
   return seaShelfDepth(seaDepthCpu(shore, x, z, county), outsideLand(shore, x, z, county));
 }
 
-/** CPU twin of the shader's seaOnBeach: 1 where the surf bands and the swash may run, fading to 0 off the city's beach, and mostly off in Lake Lomas's box. */
+/** CPU twin of the shader's seaOnBeach: 1 where the surf bands and the swash may run, fading to 0 off the city's beach, and mostly off in Lake Collines's box. */
 export function seaOnBeach(shore: SeaShore, x: number, z: number, county?: CountyShore): number {
   if (county?.isles && rectContains(county.isles.box, x, z)) return 1;
   if (county && rectContains(county.box, x, z)) return rectContains(county.lake, x, z) ? 1 - LAKE_SURF : 1;
@@ -426,7 +426,7 @@ export function seaOnBeach(shore: SeaShore, x: number, z: number, county?: Count
 
 /**
  * CPU twin of the shader's seaShallows: the sea's albedo over water `depth` m deep with the drawn shelf `shelf` m deep,
- * for the material's own colour `mid` (linear), into `out`; `lake` for a point inside Lake Lomas's box (fresh water).
+ * for the material's own colour `mid` (linear), into `out`; `lake` for a point inside Lake Collines's box (fresh water).
  */
 export function seaShallowsCpu(u: SeaUniforms, mid: THREE.Color, depth: number, shelf: number, out: THREE.Color, lake = false): THREE.Color {
   out.copy(lake ? LAKE_SHALLOW : u.uShallow.value).lerp(lake ? LAKE_MID : mid, smooth(0, 3, depth));
@@ -513,13 +513,13 @@ export interface SeaUniforms extends SeaWaveUniforms, WaterMirrorUniforms {
   uMoonDir: { value: THREE.Vector3 };
   uMoon: { value: number };
   uNight: { value: number };
-  /** Las Lomas County's depth map (countyShore; none until setCountyShore), and its box: minX, minZ, 1 / width, 1 / depth. */
+  /** Les Collines County's depth map (countyShore; none until setCountyShore), and its box: minX, minZ, 1 / width, 1 / depth. */
   uCountyDepth: { value: THREE.DataTexture | null };
   uCountyBox: { value: THREE.Vector4 };
   /** The islands' box, as uCountyBox, and where the two maps' rows lie in the texture: scale and offset of the county's, then the islands'. */
   uIsleBox: { value: THREE.Vector4 };
   uCountyRows: { value: THREE.Vector4 };
-  /** Lake Lomas's box (minX, minZ, maxX, maxZ; far away until setCountyShore), whose water is fresh. */
+  /** Lake Collines's box (minX, minZ, maxX, maxZ; far away until setCountyShore), whose water is fresh. */
   uLakeBox: { value: THREE.Vector4 };
   /** The county's land rectangles (minX, minZ, maxX, maxZ) the drawn shelf falls away from; unused slots lie far away. */
   uCountyLand: { value: THREE.Vector4[] };
@@ -619,7 +619,7 @@ export function setShore(u: SeaUniforms, shore: SeaShore): void {
 }
 
 /**
- * Feeds the sea Las Lomas County's shore (countyShore): its depth and how open it lies as a half-float texture, filtered bilinearly with
+ * Feeds the sea Les Collines County's shore (countyShore): its depth and how open it lies as a half-float texture, filtered bilinearly with
  * no mipmaps (the caller disposes it), its box and its land.
  */
 export function setCountyShore(u: SeaUniforms, c: CountyShore): void {
@@ -737,7 +737,7 @@ const n = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v)
 
 /**
  * The sea by the shore: water depth over the beach's sand slope and its drop-off, deep water elsewhere, and how far the
- * walls and the land are, all from the city's shore map (seaShore.ts), read once a fragment (seaShoreAt) and handed on. Las Lomas County's beaches come from its depth map inside its box, whose edge lies where its
+ * walls and the land are, all from the city's shore map (seaShore.ts), read once a fragment (seaShoreAt) and handed on. Les Collines County's beaches come from its depth map inside its box, whose edge lies where its
  * seabed is already flat.
  */
 export const SHORE_GLSL = /* glsl */ `
@@ -758,7 +758,7 @@ uniform vec3 uSeaDeep;
 uniform vec3 uSeaAbyss;
 uniform vec4 uPilings[${MAX_PILING_DECKS}];
 uniform vec2 uPilingSize[${MAX_PILING_DECKS}];
-/** 1 inside Lake Lomas's box (its water is fresh and has no surf), else 0. */
+/** 1 inside Lake Collines's box (its water is fresh and has no surf), else 0. */
 float seaInLake(vec2 p) {
   return step(uLakeBox.x, p.x) * step(p.x, uLakeBox.z) * step(uLakeBox.y, p.y) * step(p.y, uLakeBox.w);
 }
@@ -767,7 +767,7 @@ float seaByIsles(vec2 p) {
   vec2 t = (p - uIsleBox.xy) * uIsleBox.zw;
   return step(0.0, min(t.x, t.y)) * step(max(t.x, t.y), 1.0);
 }
-/** 1 inside Las Lomas County's box (its land and beaches) or the islands', else 0. */
+/** 1 inside Les Collines County's box (its land and beaches) or the islands', else 0. */
 float seaInCounty(vec2 p) {
   vec2 t = (p - uCountyBox.xy) * uCountyBox.zw;
   return max(step(0.0, min(t.x, t.y)) * step(max(t.x, t.y), 1.0), seaByIsles(p));
@@ -942,7 +942,7 @@ vec3 seaShallows(vec3 mid, float depth, vec2 p, vec4 shore) {
   float off = step(0.001, out_) * smoothstep(-20.0, 20.0, p.y - uShoreBeach.y) * smoothstep(-20.0, 20.0, uShoreBeach.z - p.y);
   shelf = mix(shelf, min(shelf, bed), off);
   depth = mix(depth, min(depth, bed), off);
-  // Inside Lake Lomas's box (its water lies in holes in the land; the box holds no sea) the water is fresh: greener and darker, over mud.
+  // Inside Lake Collines's box (its water lies in holes in the land; the box holds no sea) the water is fresh: greener and darker, over mud.
   float lake = seaInLake(p);
   vec3 c = mix(mix(uShallow, ${vec3Glsl(LAKE_SHALLOW)}, lake), mix(mid, ${vec3Glsl(LAKE_MID)}, lake), smoothstep(0.0, 3.0, depth));
   // Overlapping ramps, so the colour keeps darkening steadily with depth rather than pausing between them.
@@ -1210,7 +1210,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
 #endif
 #ifdef RE_IndirectSpecular
   // Inland water is calmer and carries less of the bright sky column than open sea. Without this
-  // separation Lake Lomas turns into a white, noisy mirror at sunset instead of reading as a deep
+  // separation Lake Collines turns into a white, noisy mirror at sunset instead of reading as a deep
   // freshwater body.
   vec3 seaMirrored = seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness ) * mix( 1.0, 0.56, lake );
   if ( seaStill > 0.0 ) {

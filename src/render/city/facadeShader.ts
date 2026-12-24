@@ -65,7 +65,7 @@ export function patchBuildingFog(shader: THREE.WebGLProgramParametersWithUniform
 }
 
 /**
- * Fog on Las Lomas County's ground (render/country/ground.ts): three's linear fog on the flat fields and the beaches, so
+ * Fog on Les Collines County's ground (render/country/ground.ts): three's linear fog on the flat fields and the beaches, so
  * they fade into the haze as the city's ground does and their cells vanish unseen past it, and the building fog's cap on
  * the rises from 2 m up, so Coyote Ridge keeps its outline and some green out to 1-2 km, as the towers do.
  */

@@ -249,7 +249,7 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     expect(WET_SAND_ROUGHNESS).toBeLessThan(0.8);
     expect(s).toContain('normal = normalize( normal + mat3( viewMatrix ) * vec3( - rdir.x * s, 0.0, - rdir.y * s ) );');
     expect(s).toContain('uGroundSurf');
-    // But for the bays, the shader's inland distance is 0 on the sim's shoreline at 20 points along Ocean Beach.
+    // But for the bays, the shader's inland distance is 0 on the sim's shoreline at 20 points along Sable Beach.
     const sand = mesh(city, 'beach').geometry;
     expect(sand.getAttribute('aGround')).toBeTruthy();
     const wlx = b.beachStartX + (BEACH_W * (CURB_H - WATER_Y)) / SAND_DROP;

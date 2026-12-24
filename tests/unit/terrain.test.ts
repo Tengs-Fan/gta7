@@ -15,7 +15,7 @@ const L = W.layout;
 const rises = L.rises;
 const hill = hillRise(rises);
 const bluff = bluffRise(rises);
-const point = L.headlands.find((h) => h.name === 'Azura Point')!;
+const point = L.headlands.find((h) => h.name === 'Azur Point')!;
 const [base, tip] = point.rects as [Rect, Rect];
 const park = L.blocks.find((b) => b.zone === 'Hillcrest Green')!;
 const DT = 1 / 60;
@@ -55,7 +55,7 @@ describe('the rises stay off everything that assumes flat ground', () => {
     }
     // The path out to the lighthouse is the only walk on a rise: from the promenade's edge to the plateau (the causeway's
     // verge, on a headland of its own, is flat).
-    const path = W.walk.nodes.filter((n) => headlandAt(L, n.x, n.z)?.name === 'Azura Point');
+    const path = W.walk.nodes.filter((n) => headlandAt(L, n.x, n.z)?.name === 'Azur Point');
     expect(path.map((n) => riseAt(rises, n.x, n.z))).toEqual([0, 10]);
     for (const n of W.walk.nodes) if (!path.includes(n)) expect(riseAt(rises, n.x, n.z), `walk node ${n.id}`).toBe(0);
   });
@@ -97,11 +97,11 @@ describe('the rises stay off everything that assumes flat ground', () => {
 
   it('keeps the park and its open spots as they were: every tree and bush, the pickups in place', () => {
     // settleTerrain drops no prop, so every prop index an earlier pass recorded still names its prop. Of the park's 277
-    // trees, the 29 on the lawn in front of the letters stand there as bushes (47 before), so the sign reads from the
+    // trees, the 32 on the lawn in front of the letters stand there as bushes (47 before), so the sign reads from the
     // streets below, and no tree is left on that lawn.
     const inPark = L.props.filter((p) => p.x > park.lot.minX && p.x < park.lot.maxX && p.z > park.lot.minZ && p.z < park.lot.maxZ);
-    expect(inPark.filter((p) => p.kind === 'tree').length).toBe(277 - 29);
-    expect(inPark.filter((p) => p.kind === 'bush').length).toBe(47 + 29);
+    expect(inPark.filter((p) => p.kind === 'tree').length).toBe(277 - 32);
+    expect(inPark.filter((p) => p.kind === 'bush').length).toBe(47 + 32);
     const lawn = signLawn(L);
     expect(L.props.filter((p) => p.kind === 'tree' && p.x >= lawn.minX && p.x <= lawn.maxX && p.z >= lawn.minZ && p.z <= lawn.maxZ)).toEqual([]);
     expect(inPark.filter((p) => p.kind === 'bench').length).toBe(4);
@@ -194,7 +194,7 @@ describe('sight and shots across the rises', () => {
 
   it('a shot into the slope stops on the turf, and one fired down it flies on to what it is aimed at', () => {
     const sim = new Sim({ world: freshWorld(), ambient: false, police: false });
-    // Up Coral St from Magnolia Ave, level, into the hill's foot.
+    // Up Cedar St from Maple Ave, level, into the hill's foot.
     const oz = park.rect.maxZ + 6;
     const r = sim.combat.castRay(50, 1.4, oz, 0, 0, -1, 250, null);
     expect(r.kind).toBe('world');
@@ -217,7 +217,7 @@ describe('on the hill', () => {
     // The fountain stands on the path at the top: out of the way, the car runs straight over the summit.
     const fountain = w.layout.props.findIndex((p) => p.kind === 'fountain' && Math.hypot(p.x - hill.cx, p.z - hill.cz) < 1);
     w.grid.colliders[w.propColliders[fountain]!]!.broken = true;
-    // From the foot of the path, inside the lot (a street tree stands in the sidewalk where it meets Magnolia Ave).
+    // From the foot of the path, inside the lot (a street tree stands in the sidewalk where it meets Maple Ave).
     const v = sim.spawnVehicle('sports', hill.cx, park.lot.maxZ - 3, Math.PI);
     placeInCar(sim, v);
     let top = -Infinity;
@@ -309,19 +309,31 @@ describe('on the hill', () => {
 
   it('the letters stand on the south slope either side of the path, 6 m out of the ground, and are solid', () => {
     const letters = hillSignLetters(rises);
-    expect(letters.map((l) => l.char).join('')).toBe('SANAZURA');
+    expect(letters.map((l) => l.char).join('')).toBe('SAINT-AZUR');
     for (const l of letters) {
       expect(l.z).toBeGreaterThan(hill.cz + 30);
       expect(l.y0 + l.h - W.groundHeight(l.x, l.z)).toBeCloseTo(6, 6);
-      // Clear of the north-south path up the slope.
-      expect(l.box.maxX <= hill.cx - 2.5 || l.box.minX >= hill.cx + 2.5, l.char).toBe(true);
+      // Clear of the north-south path up the slope (the hyphen stands over it, below).
+      if (l.char !== '-') expect(l.box.maxX <= hill.cx - 2.5 || l.box.minX >= hill.cx + 2.5, l.char).toBe(true);
     }
+    // The hyphen is a gateway on the path: a man walks and looks under its bar, and the bar is solid.
+    const dash = letters.find((l) => l.char === '-')!;
+    expect(dash.x).toBeCloseTo(hill.cx, 9);
+    const under = W.groundHeight(dash.x, dash.z) + 1.6;
+    expect(W.isFree(dash.x, dash.z, 0.6)).toBe(true);
+    expect(W.lineOfSight(dash.x, under, dash.z + 3, dash.x, under, dash.z - 3)).toBe(true);
+    const bar = W.groundHeight(dash.x, dash.z) + 3.1;
+    expect(W.lineOfSight(dash.x, bar, dash.z + 3, dash.x, bar, dash.z - 3)).toBe(false);
+    // Either side of the T's post, under its bar, a man stands.
+    const t = letters[4]!;
+    for (const dx of [-1.5, 1.5]) expect(W.isFree(t.x + dx, t.z, 0.4), `${dx} m from the T's post`).toBe(true);
+    expect(W.isFree(t.x, t.z, 0.3)).toBe(false);
     expect(letters.at(-1)!.tilt).toBeGreaterThan(0.3);
     const a = letters[1]!;
     const y = W.groundHeight(a.x, a.z + 5) + 1.6;
     expect(W.lineOfSight(a.x, y, a.z + 5, a.x, y, a.z - 5)).toBe(false);
     expect(W.isFree(a.x, a.z, 0.4)).toBe(false);
-    // The slumped A's colliders follow its strokes: its foot and legs stop a man and a look through it, while under its
+    // The slumped R's colliders follow its strokes: its post and leg stop a man and a look through it, while past its
     // overhang (east) a man walks and sees past its foot, and over its low side (west) the air is open.
     const s = letters.at(-1)!;
     const across = (dx: number, up: number) => {
@@ -329,14 +341,14 @@ describe('on the hill', () => {
       return W.lineOfSight(s.x + dx, g, s.z + 3, s.x + dx, g, s.z - 3);
     };
     for (const dx of [0, 2]) {
-      expect(W.isFree(s.x + dx, s.z, 0.3), `${dx} m east of the A's foot`).toBe(false);
-      expect(across(dx, 1), `${dx} m east of the A's foot`).toBe(false);
+      expect(W.isFree(s.x + dx, s.z, 0.3), `${dx} m east of the R's middle`).toBe(false);
+      expect(across(dx, 1), `${dx} m east of the R's middle`).toBe(false);
     }
     for (const dx of [3.5, 4, 4.5]) {
-      expect(W.isFree(s.x + dx, s.z, 0.3), `${dx} m east of the A's foot`).toBe(true);
-      expect(across(dx, 1), `${dx} m east of the A's foot`).toBe(true);
+      expect(W.isFree(s.x + dx, s.z, 0.3), `${dx} m east of the R's middle`).toBe(true);
+      expect(across(dx, 1), `${dx} m east of the R's middle`).toBe(true);
     }
-    for (const dx of [-1, -2]) for (const up of [2, 3, 4]) expect(across(dx, up), `${-dx} m west of the A's foot, ${up} m up`).toBe(true);
+    for (const dx of [-1, -2]) for (const up of [3.5, 4, 4.5]) expect(across(dx, up), `${-dx} m west of the R's middle, ${up} m up`).toBe(true);
   });
 
   it('places the plaques, the telescopes, the fences and the sign clear of everything the dressing keeps clear of', () => {
@@ -344,13 +356,13 @@ describe('on the hill', () => {
     const rules = new DressingRules(W);
     expect(items.filter((it) => it.kind === 'telescope').length).toBe(6);
     expect(items.filter((it) => it.kind === 'plaque').map((it) => it.text)).toEqual([
-      "HILLCREST SUMMIT, ELEV. 7 M. HIGHEST POINT IN SAN AZURA THAT ISN'T A PARKING GARAGE.",
-      'AZURA POINT LOOKOUT. ON A CLEAR DAY YOU CAN SEE THE SMOG.',
+      "HILLCREST SUMMIT, ELEV. 7 M. HIGHEST POINT IN SAINT-AZUR THAT ISN'T A PARKING GARAGE.",
+      'AZUR POINT LOOKOUT. ON A CLEAR DAY YOU CAN SEE THE SMOG.',
       'LOOKOUT POINT. ELEV. 24 M. THE CITY LOOKS BETTER FROM HERE. SO DOES EVERYTHING.',
       'PINEWOOD FIRE LOOKOUT. ELEV. 8 M. THE TOWER IS THE OTHER 18, AND STAFF ONLY. SMOKE? SAY SOMETHING.',
     ]);
-    // The letters' sign, and Las Lomas County's welcome where the Magnolia Causeway makes landfall.
-    expect(items.filter((it) => it.kind === 'sign').map((it) => it.text)).toEqual(['DO NOT CLIMB THE LETTERS. THE LETTERS HAVE BEEN THROUGH ENOUGH.', 'WELCOME TO LAS LOMAS COUNTY. POPULATION: MOSTLY COWS.']);
+    // The letters' sign, and Les Collines County's welcome where the Maple Causeway makes landfall.
+    expect(items.filter((it) => it.kind === 'sign').map((it) => it.text)).toEqual(['DO NOT CLIMB THE LETTERS. THE LETTERS HAVE BEEN THROUGH ENOUGH.', 'WELCOME TO LES COLLINES COUNTY. POPULATION: MOSTLY COWS.']);
     for (const it of items) {
       expect(viewpointViolation(rules, it), `${it.kind} at ${it.x}, ${it.z}`).toBeNull();
       expect(it.y).toBeCloseTo(W.groundHeight(it.x, it.z), 9);
@@ -360,7 +372,7 @@ describe('on the hill', () => {
   });
 });
 
-/** A z on Azura Point's plateau with nothing standing between the middle of the tip and its west cliff. */
+/** A z on Azur Point's plateau with nothing standing between the middle of the tip and its west cliff. */
 function clearToWestCliff(w: StaticWorld): number {
   for (let z = tip.minZ + 8; z < bluff.cz - bluff.rz - 4; z += 1) {
     let blocked = false;
@@ -372,7 +384,7 @@ function clearToWestCliff(w: StaticWorld): number {
   throw new Error('no clear way to the west cliff');
 }
 
-describe("Azura Point's bluff", () => {
+describe("Azur Point's bluff", () => {
   it('climbs from the promenade to a 10 m plateau, the lighthouse and its lookout on top', () => {
     expect(W.groundHeight(base.minX + 30, base.maxZ)).toBe(CURB_H);
     const mid = W.groundHeight((base.minX + base.maxX) / 2, (base.minZ + base.maxZ) / 2);

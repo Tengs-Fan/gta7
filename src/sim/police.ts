@@ -196,7 +196,7 @@ export class Pursuit {
   }
 }
 
-/** Outside Las Lomas Valley, or on its one road in, the Coyote Pass Road, heading in (see PoliceSystem.passOnly). */
+/** Outside Les Collines Valley, or on its one road in, the Coyote Pass Road, heading in (see PoliceSystem.passOnly). */
 function valleyWayIn(l: Lane): boolean {
   return !(inValley(l.sx, l.sz) || inValley(l.ex, l.ez)) || (l.line.name === 'Coyote Pass Road' && l.dx < 0);
 }
@@ -206,7 +206,7 @@ const LIGHT_DAMAGE = 0.33;
 
 export class PoliceSystem {
   /**
-   * Last Call holds this on: in Las Lomas Valley no police car starts but on the Coyote Pass Road heading in, so the
+   * Last Call holds this on: in Les Collines Valley no police car starts but on the Coyote Pass Road heading in, so the
    * chase comes through the pass behind the player. (Placed on the Valley Loop or the Pass Road ahead of him, cut-off
    * units met a getaway driver head-on at a closing speed of 80 m/s: its bot died so in 9 of the 11 runs that reached
    * the valley.) Off, a chase in the valley starts its units on any of its roads, however far in he is.
@@ -766,7 +766,7 @@ export class PoliceSystem {
       if (spot && (!this.passOnly || valleyWayIn(spot.lane))) return this.placeUnit(kind, true, false, spot.lane, spot.s);
     }
     const goal = searching ? { x: w.lastSeenX, z: w.lastSeenZ } : pp;
-    // Anywhere the world reached before Las Lomas County every lane of the grid, as ever; out past it those within reach
+    // Anywhere the world reached before Les Collines County every lane of the grid, as ever; out past it those within reach
     // of him, and no unit (nor any draw) when none is.
     const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => laneDist(l, pp.x, pp.z) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.world.layout.shape ? sim.roads.gridLanes.filter((l) => laneDist(l, pp.x, pp.z) < 215) : sim.roads.gridLanes;
     if (lanes.length === 0) return null;
@@ -842,7 +842,7 @@ export class PoliceSystem {
     const x = laneX(lane, s);
     const z = laneZ(lane, s);
     const v = sim.spawnVehicle(kind, x, z, laneHeading(lane, s));
-    // In Las Lomas County the cruisers are the sheriff's.
+    // In Les Collines County the cruisers are the sheriff's.
     if (kind === 'police' && rectContains(COUNTY_BOUNDS, x, z)) v.color = SHERIFF_COLOR;
     v.owner = 'police';
     const driver = sim.addDriver(v, kind === 'swat' ? 'swat' : 'cop', pursuit ? 'chase' : 'traffic');
@@ -886,7 +886,7 @@ export class PoliceSystem {
     const mid = (AHEAD_MIN + AHEAD_MAX) / 2;
     const cx = pp.x + ux * mid;
     const cz = pp.z + uz * mid;
-    // Off the city's land, Las Lomas County's lanes too: on it the grid's alone.
+    // Off the city's land, Les Collines County's lanes too: on it the grid's alone.
     const pool = pp.x < sim.world.bounds.landMinX ? sim.roads.lanes : sim.roads.gridLanes;
     const lanes = pool.filter((l) => l.dx * ux + l.dz * uz < -0.5 && laneDist(l, cx, cz) < mid);
     for (let tries = 0; tries < 16 && lanes.length > 0; tries++) {

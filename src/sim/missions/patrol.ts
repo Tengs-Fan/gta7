@@ -35,7 +35,7 @@ export const TO_HIDE = 14;
 const HIDDEN_FOR = 1;
 /** They lose him farther off than this (m) in any case. */
 const SIGHT = 110;
-/** On their round, after something heard, and after him (m/s): faster than a Puffin, slower than a Marlin. */
+/** On their round, after something heard, and after him (m/s): faster than a Puffin, slower than a Muskie. */
 const CRUISE = 7.5;
 const CURIOUS_PACE = 9;
 const CHASE = 12.5;

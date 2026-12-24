@@ -1,4 +1,4 @@
-// WIPEOUT: surf rock from Ocean Beach. Half its songs are sunny major, half the exotic phrygian-dominant vamp. A picked
+// WIPEOUT: surf rock from Sable Beach. Half its songs are sunny major, half the exotic phrygian-dominant vamp. A picked
 // bass walking root-fifth-octave, palm-muted chugs and a twangy low-string riff, a tom groove and off-beat stabs under
 // the B section, and
 // a tremolo-picked lead drenched in spring reverb that dives an octave at the end of each phrase. A chase brings the

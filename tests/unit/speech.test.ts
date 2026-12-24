@@ -102,7 +102,7 @@ describe('the police dispatcher', () => {
       n++;
     };
     for (const zone of zones) {
-      // Las Lomas County's places are the sheriff's dispatcher's to name, in his own lines.
+      // Les Collines County's places are the sheriff's dispatcher's to name, in his own lines.
       if (COUNTY_ZONES.has(zone)) {
         for (const what of crimes) for (const s of [SHERIFF.inVehicle, SHERIFF.onFoot, SHERIFF.haymaker]) check(`${SHERIFF.opening(what, zone)} ${s}`);
         for (const d of COMPASS) check(SHERIFF.spotted(d, zone));

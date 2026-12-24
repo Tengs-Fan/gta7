@@ -55,10 +55,10 @@ export interface Marker {
   indoors?: boolean;
 }
 
-/** AzuraLink's teal. */
+/** AzurLink's teal. */
 export const MONORAIL_COLOR = 0x0aa5ad;
 
-/** The marker at the foot of AzuraLink station `i`'s stairs, saying `label` (a multiplayer client's says why not). */
+/** The marker at the foot of AzurLink station `i`'s stairs, saying `label` (a multiplayer client's says why not). */
 export function monorailMarker(at: { x: number; z: number }, i: number, label: string): Marker {
   return { id: `monorail_${i}`, kind: 'monorail', x: at.x, z: at.z, radius: 1.5, label, color: MONORAIL_COLOR, ref: String(i), blip: 'monorail' };
 }
@@ -127,12 +127,12 @@ export class Interactions {
     // The drive-in bay: a beam over it, never a prompt on foot (radius 0).
     const bay = at.customsBay;
     this.markers.push({ id: 'azura_customs', kind: 'customs', ...rectCentre(bay.frame, bay), radius: 0, label: '', color: 0xb36bff, ref: 'customs', blip: 'customs' });
-    this.markers.push({ id: 'courier_office', kind: 'courier', x: at.courier.x + 3.6, z: at.courier.z, radius: 1.5, label: 'Azura Express: stop a car or bike here and press T for a courier run', color: 0xffd23d, ref: 'courier' });
-    // In front of each of Eternal Palms Cemetery's twelve epitaph stones.
+    this.markers.push({ id: 'courier_office', kind: 'courier', x: at.courier.x + 3.6, z: at.courier.z, radius: 1.5, label: 'Azur Express: stop a car or bike here and press T for a courier run', color: 0xffd23d, ref: 'courier' });
+    // In front of each of Eternal Rest Cemetery's twelve epitaph stones.
     this.markers.push(...epitaphMarkers(sim.world));
-    // AzuraLink: the foot of each station's stairs (activities/monorail.ts says what it offers).
+    // AzurLink: the foot of each station's stairs (activities/monorail.ts says what it offers).
     sim.world.layout.monorail.stations.forEach((s, i) => this.markers.push(monorailMarker(s.foot, i, '')));
-    // Beside each of Las Lomas County's cows, to tip her at night: in single player only, as the scarecrows count.
+    // Beside each of Les Collines County's cows, to tip her at night: in single player only, as the scarecrows count.
     if (!sim.multiplayer) this.markers.push(...cowMarkers(sim.world));
     // At the shelves, counters and stools of the shops one walks into (shops.ts).
     for (const p of sim.world.places.list) this.markers.push(...placeMarkers(p));
@@ -240,7 +240,7 @@ export class Interactions {
    */
   private enterPrompt(slot: PlayerView): string | null {
     const p = slot.character;
-    // The controller ignores every key while control is locked (a ride on AzuraLink, a countdown).
+    // The controller ignores every key while control is locked (a ride on AzurLink, a countdown).
     if (!canTakeVehicle(slot)) return null;
     const cab = cabTakesEnter(this.sim, slot);
     if (cab) return `Press F to get in the ${cab.spec.name}`;

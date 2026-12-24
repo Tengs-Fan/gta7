@@ -61,8 +61,8 @@ export function buildCoast(view: CityView): void {
 
   // The bridges over the canal and the bays: concrete slabs (the road's asphalt is drawn on the carriageway), each
   // footway's parapet a balustrade on its collider (bridgeParapet), the lookout's rail the same. One mesh to each bridge
-  // name in each 512 m cell, drawn only where it is in view. Split by x alone, the canal's and Pelican Harbor's against
-  // the rest, the two meshes spanned the whole city (the "north" one held Coral Bay on the south shore and the lookout,
+  // name in each 512 m cell, drawn only where it is in view. Split by x alone, the canal's and Loon Harbour's against
+  // the rest, the two meshes spanned the whole city (the "north" one held Cedar Bay on the south shore and the lookout,
   // the "west" one the county's Southgate Bridge) and nearly every view drew both, 21,000 triangles.
   const groups = new Map<string, GeoBuilder>();
   const cell = (map: Map<string, GeoBuilder>, name: string, x: number, z: number) => {
@@ -244,7 +244,7 @@ function curvedDeck(g: GeoBuilder, { s0, s1, c0, c1, y, at }: Span): void {
 
 /** The bridge that stands on a steel arch, and the bridges over a channel boats sail (the canal): a pier there would be a hazard with no collider. */
 export const STEEL_ARCH: readonly string[] = ['Southgate Bridge'];
-export const NAVIGABLE: readonly string[] = ['Cortez Canal'];
+export const NAVIGABLE: readonly string[] = ['Cartier Canal'];
 /**
  * A bridge's piers stand about this far apart (m), a cutwater's half-width at the fascia and its reach out (m: the piers
  * have no colliders, so a boat's bow, which stops at the deck's edge, sinks no further than this into one), and its tip's half-width.
@@ -363,7 +363,7 @@ export function bridgeParapet(g: GeoBuilder, r: Rect, y: number): void {
   }
 }
 
-/** A stretch of Azura Point's shore, round the bluff: a cliff. Smuggler's Key, a headland at the curb's height, has quay walls. */
+/** A stretch of Azur Point's shore, round the bluff: a cliff. Smuggler's Isle, a headland at the curb's height, has quay walls. */
 function onBluff(bluff: Rise, s: Shore): boolean {
   return s.headland && bluff.within.some((r) => rectContains(r, (s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, 1));
 }
@@ -577,7 +577,7 @@ const CLIFF_RAG = 0.6;
 const CLIFF_ROCK = 0x544c43;
 
 /**
- * Azura Point's sides: rock from the seabed up to the ground at its edge, which climbs with the bluff, flat shaded like
+ * Azur Point's sides: rock from the seabed up to the ground at its edge, which climbs with the bluff, flat shaded like
  * the boulders (their material, in a darker rock) and batched in cells like the city's other shadow casters.
  */
 function cliffs(view: CityView, shore: Shore[]): void {

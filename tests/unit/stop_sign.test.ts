@@ -1,5 +1,5 @@
-// Las Lomas County's stop signs (docs/map.md): the Hollister T and the Creek T have no lights, and Hollister Lane and
-// Creek Road stop for the Lomas Highway. A car on the country road stops at the line, waits for the highway's traffic
+// Les Collines County's stop signs (docs/map.md): the Hollister T and the Creek T have no lights, and Hollister Lane and
+// Creek Road stop for the Collines Highway. A car on the country road stops at the line, waits for the highway's traffic
 // and goes once it is clear, at once when it is empty; never while someone is in the junction; and a pursuer runs it.
 
 import { describe, expect, it } from 'vitest';
@@ -36,7 +36,7 @@ function toLine(v: Vehicle, lane: Lane): number {
 
 const inBox = (v: Vehicle, n: RoadNode) => Math.abs(v.pos.x - n.x) < n.halfX + 2 && Math.abs(v.pos.z - n.z) < n.halfZ + 2;
 
-describe('Las Lomas County: stop signs', () => {
+describe('Les Collines County: stop signs', () => {
   it('stand at the county\'s four Ts, for the country road alone, where the lights were', () => {
     const sim = makeSim({ police: false, ambient: false });
     const roads = sim.roads;

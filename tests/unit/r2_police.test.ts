@@ -819,7 +819,7 @@ describe('the police helicopter', () => {
     }
   });
 
-  /** Round 2 fix pass (police): 3 stars, no other police, the helicopter right behind a car doing `speed` m/s straight down Azura Ave. */
+  /** Round 2 fix pass (police): 3 stars, no other police, the helicopter right behind a car doing `speed` m/s straight down Azur Ave. */
   function outrun(speed: number, hour: number, seen = false, orbit?: number) {
     const sim = makeSim({ startHour: hour });
     sim.cheats.godMode = true;
@@ -953,7 +953,7 @@ describe('the police helicopter', () => {
     // seed picks the side), and a car faster than its cruise speed still gets away from it afterwards. (Codex
     // review: ending it within 40 m of its orbit spot instead left it up to 64 m from the car, and 14 of these 32
     // runs at night went unseen; now 2 do.) At night the crew may still not make such a car out: over the towers
-    // of Azura Ave it flies higher than its 60 m night sight reaches, and its beam trails a car this fast by more
+    // of Azur Ave it flies higher than its 60 m night sight reaches, and its beam trails a car this fast by more
     // than the 10 m it lights. That is the night sight; the dash has to bring it there, within 45 m along the ground.
     const log: string[] = [];
     let nightSeen = 0;
@@ -980,7 +980,7 @@ describe('the police helicopter', () => {
         let i = 0;
         step(sim, 25, () => {
           if (flashAt < 0 && sim.wanted.searching) flashAt = sim.time;
-          // Kinematic, held on the inner southbound lane of Azura Ave (as in outrun above).
+          // Kinematic, held on the inner southbound lane of Azur Ave (as in outrun above).
           car.vel.x = 0;
           car.vel.z = speed;
           car.heading = 0;

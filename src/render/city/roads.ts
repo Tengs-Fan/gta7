@@ -389,7 +389,7 @@ export function buildRoads(view: CityView): void {
     // Edge lines.
     for (const o of [-(hw - 0.35), hw - 0.35]) paintAlong(white, st, a0, a1, o, 0.1, yM);
   }
-  // Stop lines and zebra crossings (Las Lomas County's junctions draw their own, render/country/roads.ts).
+  // Stop lines and zebra crossings (Les Collines County's junctions draw their own, render/country/roads.ts).
   const marks: TyreMark[] = [];
   for (const n of roads.gridNodes) {
     arms[n.id]!.forEach((arm, d) => {

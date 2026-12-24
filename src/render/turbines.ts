@@ -1,4 +1,4 @@
-// Turbine Row (world/offshore.ts): ten offshore wind turbines, and the six on Coyote Ridge in Las Lomas County
+// Turbine Row (world/offshore.ts): ten offshore wind turbines, and the six on Coyote Ridge in Les Collines County
 // (world/country/hills.ts), instanced, so the towers at sea, the towers on land, the nacelles and the rotors are one draw
 // each. The rotors turn with the weather's wind and the nacelles swing slowly round to face it; red aviation lights on
 // the nacelles blink together after dark, and foam laps at the foot of each tower at sea. The towers cast shadows

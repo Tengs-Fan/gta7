@@ -1,4 +1,4 @@
-// The city does not move: everything San Azura's grid was before Las Lomas County joined the lane graph (docs/map.md),
+// The city does not move: everything Saint-Azur's grid was before Les Collines County joined the lane graph (docs/map.md),
 // recorded on the untouched round-2 head (c5ebb01) before any county code existed. Lanes, junctions, turns, signals,
 // routes, distance fields, the walk graph, props, colliders, the street-run courses and the ground under the old world
 // hash as they did; the city's lookups answer as their frozen copies do (tests/unit/helpers.ts), or with a county lane or
@@ -22,7 +22,7 @@ const GRID_LANES = 574;
 const WALK_NODES = 463;
 const PROPS = 3861;
 const COLLIDERS = 4575;
-/** The gateways to the county: Magnolia Ave and Southgate Ave at Harbor Blvd. */
+/** The gateways to the county: Maple Ave and Southgate Ave at Harbor Blvd. */
 const GATEWAYS = [22, 88];
 /** The props that stood in the two mouths through the promenade: two lamps, a tree and a bench. */
 const MOVED: ReadonlyArray<{ index: number; kind: string }> = [
@@ -127,7 +127,7 @@ describe('city guard: the walk graph, the props and the colliders', () => {
   it('keeps every walk node and edge, the mouths\' two promenade edges aside, and the walking edges in their order', () => {
     const walk = W.walk;
     expect(walk.nodes.length).toBeGreaterThanOrEqual(WALK_NODES);
-    // The promenade's edges across the two mouths: either side of Magnolia Ave and Southgate Ave on the west promenade.
+    // The promenade's edges across the two mouths: either side of Maple Ave and Southgate Ave on the west promenade.
     const at = (x: number, z: number) => walk.nodes.findIndex((n) => Math.abs(n.x - x) < 0.01 && Math.abs(n.z - z) < 0.01);
     const mouths = [
       [at(-480.2, -278.2), at(-480.2, -257.8)],
