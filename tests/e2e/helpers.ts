@@ -54,6 +54,9 @@ export async function boot(page: Page, path = '/?intro=0', opts: { weather?: 'cl
   return errors;
 }
 
+/** Waits until the shaders are all built: after a change of quality the new tier's come one a frame. */
+export const shadersBuilt = (page: Page) => page.waitForFunction(() => !(window as Api).__gta7.state().render.shadersLeft, null, { timeout: 60_000 });
+
 /** Clicks NEW GAME, and YES when there is a save and the game asks before replacing it (the dialog opens on NO). */
 export async function newGame(page: Page): Promise<void> {
   await page.click('button[data-id="new"]');
