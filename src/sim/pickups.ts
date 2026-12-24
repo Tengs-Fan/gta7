@@ -1,6 +1,7 @@
 // World pickups: health, armour, weapons, dropped cash, hidden packages and rampage icons.
 
 import { WATER_Y } from '../world/constants';
+import { reachesStreet } from '../world/onFoot';
 import { Pickup } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
@@ -48,7 +49,11 @@ export class PickupSystem {
     const spots = sim.world.layout.openSpots.filter((s) => sim.world.isFree(s.x, s.z, 0.6) && sim.world.waterDepth(s.x, s.z) < -0.1);
     const chosen = farthestPointOrder(spots, 7);
     let i = 0;
-    const next = () => chosen[i++ % chosen.length]!;
+    const next = () => {
+      // Nobody could fetch it from the closed yard of a bent block.
+      if (sim.world.layout.shape) while (!reachesStreet(sim.world, chosen[i % chosen.length]!.x, chosen[i % chosen.length]!.z)) i++;
+      return chosen[i++ % chosen.length]!;
+    };
     for (let k = 0; k < PACKAGE_COUNT; k++) {
       const s = next();
       this.add('package', s.x, s.z, 1, null, 0, `pkg:${k}`);
