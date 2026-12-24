@@ -942,6 +942,8 @@ function stretches(half: number, is: (z: number) => boolean): Array<[number, num
 
 /** Half the lookout's length (terrain.ts), and a step (m). */
 const LOOKOUT_HALF = 13;
+/** Room (m) for the lighthouse's yard from the lookout inland, which a point too short for a level top keeps. */
+const YARD_D = 30;
 
 function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): void {
   openRoads(layout, sea.flatMap((s) => s.bridges ?? []));
@@ -965,7 +967,7 @@ function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): voi
   while (tip.minZ > point.box.minZ && shape.isLand(cx - LOOKOUT_HALF, tip.minZ - 1) && shape.isLand(cx + LOOKOUT_HALF, tip.minZ - 1)) tip.minZ--;
   // The lookout and the lighthouse stand on the level top, back from the brow.
   const toSea = (x: number) => Math.min(...layout.coast.map((c) => nearestOnLine(c.pts, x, tip.minZ, true).d));
-  while (Math.min(toSea(cx - LOOKOUT_HALF), toSea(cx), toSea(cx + LOOKOUT_HALF)) < HEAD_BROW) tip.minZ++;
+  while (Math.min(toSea(cx - LOOKOUT_HALF), toSea(cx), toSea(cx + LOOKOUT_HALF)) < HEAD_BROW && tip.minZ < tip.maxZ - YARD_D) tip.minZ++;
   for (const name of [CANAL.name, ...sea.map((s) => s.name)]) layout.water.push({ name, rects: [], bounds: shape.waterBounds(name), area: [] });
   for (const street of layout.streets) {
     for (const span of shape.overWater(street)) {

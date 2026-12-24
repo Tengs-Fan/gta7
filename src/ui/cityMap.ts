@@ -327,12 +327,13 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.fillStyle = BLOCK[d][0];
     ctx.fill();
   }
-  // The Point's lawns are laid as rectangles, and end where its cliffs do.
+  // Where the coast bends, Azura Point is lawn from the promenade to its rocks.
   ctx.save();
   if (layout.shape) {
     shoreline();
     ctx.rect(b.worldMinX, b.worldMinZ, b.landMinX - b.worldMinX, b.worldMaxZ - b.worldMinZ);
     ctx.clip();
+    for (const h of layout.headlands) if (h.box) fillRect(ctx, h.box, GROUND.grass!);
   }
   for (const kind of Object.keys(GROUND) as GroundKind[]) {
     ctx.beginPath();
