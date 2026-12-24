@@ -28,6 +28,8 @@ import { h, localPlayer, type MenuCtx } from './shared';
 
 /** The map zooms out to this many 1.5x steps (negative) from fitting the city, to show the county and the valley beyond it whole. */
 const MIN_ZOOM = -2;
+/** How much more of the map than the screen shows is painted on each side of it (a share of the screen), for a pan to slide over. */
+const SHEET_SPARE = 0.25;
 
 /** Full-screen map; `onClose` runs when it closes (opened from gameplay: resume the game). */
 export function showMap(menus: MenuCtx, onClose?: () => void): void {
@@ -157,6 +159,8 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   // The printed map under the icons, and what is lettered on it.
   const sheet = document.createElement('canvas');
   let sheetView = '';
+  let sheetX = 0;
+  let sheetZ = 0;
   const places = mapPlaces(sim.world);
   const runs = streetRuns(sim.world);
   const gangs = turfNames(sim.world.layout);
@@ -256,25 +260,32 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     // The legend lists the hidden categories' icons too.
     buildLegend(blips);
     drawn = visibleBlips(blips, menus.host.settings().mapLayers).map((b) => ({ b, x: vw / 2 + (b.x - cx) * k, y: vh / 2 + (b.z - cz) * k }));
-    // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and only when the view has changed.
+    // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and with SHEET_SPARE of it
+    // over on every side, so a pan only slides it.
     const turf = layerOn('turf');
-    const view = [cx, cz, k, bw, bh, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
-    if (view !== sheetView) {
+    const view = [k, bw, bh, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
+    if (view !== sheetView || Math.abs(cx - sheetX) * k > SHEET_SPARE * vw || Math.abs(cz - sheetZ) * k > SHEET_SPARE * vh) {
       sheetView = view;
-      sheet.width = bw;
-      sheet.height = bh;
+      sheetX = cx;
+      sheetZ = cz;
+      sheet.width = Math.ceil(bw * (1 + 2 * SHEET_SPARE));
+      sheet.height = Math.ceil(bh * (1 + 2 * SHEET_SPARE));
       const s = sheet.getContext('2d')!;
+      const [w, h] = [(sheet.width * vw) / bw, (sheet.height * vh) / bh];
       const kx = (k * bw) / vw;
       const kz = (k * bh) / vh;
-      s.setTransform(kx, 0, 0, kz, bw / 2 - cx * kx, bh / 2 - cz * kz);
+      s.setTransform(kx, 0, 0, kz, sheet.width / 2 - cx * kx, sheet.height / 2 - cz * kz);
       paintMap(s, sim.world, kx);
       if (turf) paintTurf(s, sim.world.layout, kx);
       s.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
       // The names keep clear of the icons that stay where they are: the player and the police move over them.
-      const marks = drawn.filter((d) => d.b.kind !== 'you' && blipKind(d.b.kind).category).map((d) => ({ x: d.x, y: d.y, r: blipReach(d.b.shape, MAP_BLIP) }));
-      paintNames(s, { cx, cz, k, w: vw, h: vh }, turf ? [...places, ...gangs] : places, runs, marks);
+      const marks = drawn.filter((d) => d.b.kind !== 'you' && blipKind(d.b.kind).category).map((d) => ({ x: d.x + (w - vw) / 2, y: d.y + (h - vh) / 2, r: blipReach(d.b.shape, MAP_BLIP) }));
+      paintNames(s, { cx, cz, k, w, h }, turf ? [...places, ...gangs] : places, runs, marks);
     }
-    ctx.drawImage(sheet, 0, 0, vw, vh);
+    // Laid on whole pixels of the screen, or a pan would blur it.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(sheet, Math.round((bw - sheet.width) / 2 + ((sheetX - cx) * k * bw) / vw), Math.round((bh - sheet.height) / 2 + ((sheetZ - cz) * k * bh) / vh));
+    ctx.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
     ctx.save();
     ctx.translate(vw / 2, vh / 2);
     ctx.scale(k / MAP_SCALE, k / MAP_SCALE);
@@ -286,6 +297,11 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     // drawn (turf, an area, a switched-off category, no waypoint): the map stays as it is.
     const r = hover ?? rows[pick];
     const lit = r && drawn.some((d) => r.kinds.includes(d.b.kind)) ? new Set(r.kinds) : null;
+    if (lit) {
+      // The paper steps back too: it is as pale as many of the icons.
+      ctx.fillStyle = 'rgba(18, 26, 32, 0.5)';
+      ctx.fillRect(0, 0, vw, vh);
+    }
     for (const d of drawn) {
       if (lit?.has(d.b.kind)) continue;
       ctx.globalAlpha = lit ? 0.25 : 1;
