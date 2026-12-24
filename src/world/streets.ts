@@ -103,6 +103,8 @@ export interface StreetPlan {
   southSea?: number;
   /** Wooden jetties along the axes, a boat moored on the west side of each. */
   jetties?: ReadonlyArray<{ rect: Rect; boat: 'dinghy' | 'speedboat' }>;
+  /** The streetcar's loop by its corners, junctions (i, j) joined along the grid's lines, anticlockwise on the map; every street of it an avenue. */
+  streetcar?: ReadonlyArray<readonly [number, number]>;
   /** The bearing (rad, from east through south) at which the mountains across the bay begin: open sea before it. In the south-east when left out. */
   mountainsFrom?: number;
 }

@@ -100,6 +100,8 @@ export const LAKEFRONT: Drawing = {
       { rect: mkRect(0, 634, 4, 660), boat: 'speedboat' },
       { rect: mkRect(16, 674, 20, 722), boat: 'dinghy' },
     ],
+    // Up Azura Ave from the ferry past the city hall, round by Vista Ave's circle and the gabled houses, and along the harbour.
+    streetcar: [[5, 10], [5, 2], [2, 2], [2, 10]],
     mountainsFrom: (150 * Math.PI) / 180,
     islands: ISLANDS.map(({ name, sandy, shore }) => ({ name, sandy, pts: closedCurve(shore, 3) })),
   },
