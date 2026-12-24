@@ -9,9 +9,10 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bodies  # noqa: E402
 import service  # noqa: E402
+import streetcar  # noqa: E402
 from carkit import smooth_line  # noqa: E402
 
-KINDS = {**bodies.KINDS, **service.KINDS}
+KINDS = {**bodies.KINDS, **service.KINDS, **streetcar.KINDS}
 
 args = sys.argv[sys.argv.index('--') + 1:]
 out, kinds = args[0], args[1].split(',')

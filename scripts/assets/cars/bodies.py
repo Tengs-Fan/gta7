@@ -727,7 +727,8 @@ def fittings(c, s):
         out.append(q)
     # Number plates.
     for end, y in ((1, c.plate_f), (-1, c.plate_r)):
-        out.append(plate(c, end, y))
+        if y is not None:
+            out.append(plate(c, end, y))
     # Mirrors.
     if c.mirror:
         out += mirror(c)

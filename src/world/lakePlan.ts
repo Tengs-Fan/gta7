@@ -107,6 +107,8 @@ export const LAKEFRONT: Drawing = {
     ],
     // The spit, from the end of Ocean Dr to its tip.
     wild: Float64Array.of(606, 556, 640, 588, 676, 628, 672, 690, 686, 740, 700, 800, 692, 850, 682, 880, 692, 925, 684, 960, 664, 995),
+    // Up Azura Ave from the ferry past the city hall, round by Vista Ave's circle and the gabled houses, and along the harbour.
+    streetcar: [[5, 10], [5, 2], [2, 2], [2, 10]],
     mountainsFrom: (150 * Math.PI) / 180,
     islands: ISLANDS.map(({ name, sandy, shore }) => ({ name, sandy, pts: closedCurve(shore, 3) })),
   },
