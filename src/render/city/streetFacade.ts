@@ -539,24 +539,6 @@ ${GLASS_VARS}
       vec2 pane = clamp((hit - m0) / max(size, vec2(1e-3)), 0.0, 1.0);
       if (ribbon) pane.x = fract(hit.x / uCellM.x);
       fPane = pane;
-      float room = uRoom.x + floor(nightHash(cid + vec2(sN * 0.31, 5.0)) * uRoom.y);
-      if (uFloorShare < 0.01 && fract(fHW * 41.0) < 0.14) room = 7.0;
-      float deep;
-      vec3 rm = vec3(0.16, 0.14, 0.12);
-      // Its light: from the ceiling, or in one room of three from a lamp low in a corner, and so much less farther off.
-      float lamp = 1.0;
-      deep = 0.5;
-      if (uParallax > 0.5 && far > 0.01) {
-        vec3 rp = vec3(clamp(ribbon ? mod(hit.x, uCellM.x) : hit.x, 0.02, uCellM.x - 0.02), clamp(hit.y - shiftM, 0.05, uCellM.y - 0.1), 0.0);
-        vec3 box = vec3(uCellM.x, uCellM.y - 0.2, uRoom.z);
-        vec3 end;
-        rm = cellRoom(uRooms, rp, Vt, box, vec2(mod(room, 4.0), 1.0 - floor(room / 4.0)), step(0.5, fract(fHW * 19.0)), gx / uCellM, gy / uCellM, end);
-        deep = end.z;
-        bool low = fract(fHW * 53.0) < 0.33;
-        vec3 off = (end - (low ? vec3(fract(fHW * 67.0) < 0.5 ? 0.2 : 0.8, 0.34, 0.6) : vec3(0.5, 0.86, 0.42))) * box;
-        lamp = low ? 0.24 + 1.9 / (1.0 + dot(off, off) * 1.1) : 0.34 + 1.25 / (1.0 + dot(off, off) * 0.45);
-      }
-      vec3 day = rm * mix(0.42, 0.13, deep);
       float cover = 0.0;
       vec3 cl = vec3(0.0);
       if (fBlind > 0.0) {
@@ -570,6 +552,25 @@ ${GLASS_VARS}
         float fold = sin(hit.x * 62.0 + 1.7 * sin(hit.x * 17.0 + fHW * 9.0));
         cl = fCloth * (0.72 + 0.28 * fold * (1.0 - smoothstep(0.012, 0.03, px.x)));
       }
+      float room = uRoom.x + floor(nightHash(cid + vec2(sN * 0.31, 5.0)) * uRoom.y);
+      if (uFloorShare < 0.01 && fract(fHW * 41.0) < 0.14) room = 7.0;
+      float deep;
+      vec3 rm = vec3(0.16, 0.14, 0.12);
+      // Its light: from the ceiling, or in one room of three from a lamp low in a corner, and so much less farther off.
+      float lamp = 1.0;
+      deep = 0.5;
+      // (Nothing is looked up behind a blind, a curtain or a bar.)
+      if (uParallax > 0.5 && far > 0.01 && max(cover, join.a) < 0.995) {
+        vec3 rp = vec3(clamp(ribbon ? mod(hit.x, uCellM.x) : hit.x, 0.02, uCellM.x - 0.02), clamp(hit.y - shiftM, 0.05, uCellM.y - 0.1), 0.0);
+        vec3 box = vec3(uCellM.x, uCellM.y - 0.2, uRoom.z);
+        vec3 end;
+        rm = cellRoom(uRooms, rp, Vt, box, vec2(mod(room, 4.0), 1.0 - floor(room / 4.0)), step(0.5, fract(fHW * 19.0)), gx / uCellM, gy / uCellM, end);
+        deep = end.z;
+        bool low = fract(fHW * 53.0) < 0.33;
+        vec3 off = (end - (low ? vec3(fract(fHW * 67.0) < 0.5 ? 0.2 : 0.8, 0.34, 0.6) : vec3(0.5, 0.86, 0.42))) * box;
+        lamp = low ? 0.24 + 1.9 / (1.0 + dot(off, off) * 1.1) : 0.34 + 1.25 / (1.0 + dot(off, off) * 0.45);
+      }
+      vec3 day = rm * mix(0.42, 0.13, deep);
       a = mix(day, cl * 0.95, cover) * mix(0.45, 1.0, lit);
       em = mix(rm * 2.4 * lamp, cl * 1.7 + 0.12, cover);
       gl = 1.0;
