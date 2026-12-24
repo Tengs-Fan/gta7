@@ -11,6 +11,7 @@ import { CAUSEWAY_NAME } from '../world/country';
 import { mkRect, type CityLayout, type Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { countyShore, patchSeaMaterial, SEA_MID, SEA_RIPPLE, SEA_ROUGHNESS, seaGrid, seaPlane, seaUniforms, setCountyShore, setSeaFade, setSeaShelter, setShore, SKY_SUN_GLOW, snapSea, softwareSeaMaterial, updateSea, type SeaSky, type SeaUniforms } from './sea';
+import { seaShore } from './seaShore';
 import { bakeSeaShelter } from './seaShelter';
 import { waterNormalTexture } from './textures';
 import { fieldThreshold, skyNoiseTexture } from './skyNoise';
@@ -1125,7 +1126,8 @@ export class Environment {
   setShore(world: StaticWorld): void {
     const layout = world.layout;
     const b = layout.bounds;
-    setShore(this.sea, b);
+    this.sea.uShore.value.dispose();
+    setShore(this.sea, seaShore(layout));
     const county = countyShore(layout.country);
     setCountyShore(this.sea, county);
     this.sea.uSeaShelter.value.dispose();
@@ -1402,7 +1404,7 @@ export class Environment {
     this.hemi.intensity = 2.2 * FLASH_HEMI * flash;
     const key = this.tmpSun.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     f.sun.set(key.r, key.g, key.b);
-    f.sunY.set(this.keyDir.y, 0, 0);
+    f.sunY.x = this.keyDir.y;
     f.lamps.set(this.lamps, shopsLit(hours), lerp(-0.55, 1.2, night));
     this.canyon!.update(this.keyDir, night > 0.95, f);
     // Clear noon air shows its haze some way off; the low sun's evening air within the street; rain and fog close in.

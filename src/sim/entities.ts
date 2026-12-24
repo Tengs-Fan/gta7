@@ -26,9 +26,10 @@ export type CharacterRole = 'player' | 'civilian' | 'cop' | 'swat' | 'gang' | 'm
  * both hands; `gawk` stopped and staring, a hand to the mouth now and then; `help` on one knee beside someone lying down;
  * `call` a phone at his ear, ringing for an ambulance or the fire brigade (a witness's call to the police, which the
  * player can stop, is Character.phoneTimer).
- * `lean` with his back to a wall, `smoke` a cigarette there, and `wait` by a bus stop (streetLife.ts).
+ * `lean` with his back to a wall, `smoke` a cigarette there, `wait` by a bus stop, and `work` at a
+ * container's doors at the docks (streetLife.ts).
  */
-export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help', 'call', 'lean', 'smoke', 'wait'] as const;
+export const CHARACTER_ACTS = ['none', 'duck', 'film', 'gawk', 'help', 'call', 'lean', 'smoke', 'wait', 'work'] as const;
 export type CharacterAct = (typeof CHARACTER_ACTS)[number];
 
 export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming';
@@ -147,7 +148,7 @@ export class Character {
   /** Given himself up: he keeps his hands up whoever aims at him or not (while his brain is on 'cower'). */
   surrendered = false;
   /** Face to face with someone (missions/people.ts): whether a line of theirs is being said, to whom, and what they hold out to him. */
-  talk: { speaks: boolean; to: Character; gives: 'cash' | 'gun' | 'envelope' | 'page' | 'note' | null } | null = null;
+  talk: { speaks: boolean; to: Character; gives: 'cash' | 'gun' | 'envelope' | 'page' | 'note' | 'cake' | 'keys' | null } | null = null;
   missionTag = '';
   removed = false;
 
@@ -342,6 +343,8 @@ export class Vehicle {
   lastDriver: Character | null = null;
   /** The driver ran for it and left his door standing open (sim/panic.ts), until someone drives the car again. */
   doorOpen = false;
+  /** How much of it a sheet covers, 1 to 0 (sim/ownCar.ts): nobody gets in until it is off. */
+  cover = 0;
   /** A bus standing at a stop with its doors open: which (its place in world/busStops.ts busStops), else -1. */
   atStop = -1;
   /** Visual / audio helpers. */

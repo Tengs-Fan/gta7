@@ -5,9 +5,12 @@
 
 import { pointSegDist } from '../core/math';
 import type { Rng } from '../core/rng';
+import type { CityShape, Face } from './cityShape';
 import { PED_INSET, WATER_Y } from './constants';
 import { countryGround } from './country';
+import { inPlanRect } from './frame';
 import { headlandAt, rectContains, rectCX, waterAt, type CityLayout } from './layout';
+import { insetLoop, lineLength, nearestOnLine, offsetLine, pointAt, simplify, subLine } from './outline';
 import type { Axis, RoadNetwork } from './roads';
 
 /** The county's verges: a footpath this far (m) outside the road's edge, a node at least every VERGE_STEP m. */
@@ -42,6 +45,11 @@ export class SidewalkGraph {
 
   constructor(layout: CityLayout, roads: RoadNetwork) {
     this.county = layout.country;
+    if (layout.shape) {
+      this.buildBent(layout, layout.shape, roads);
+      this.buildCounty(layout, roads);
+      return;
+    }
     const I = PED_INSET;
     for (const block of layout.blocks) {
       const r = block.rect;
@@ -132,6 +140,96 @@ export class SidewalkGraph {
       this.link(neck, end);
     }
     this.buildCounty(layout, roads);
+  }
+
+  /**
+   * A city on a plan that bends: a loop along the pavement of every face of its streets (cityShape.ts), each block's and
+   * the promenade's, with a node wherever a crosswalk, a bridge's footway or the path to the lighthouse meets it.
+   */
+  private buildBent(layout: CityLayout, shape: CityShape, roads: RoadNetwork): void {
+    const I = PED_INSET;
+    // Each face's walk, and the metres along it to the points that must be nodes with the ids they get.
+    const walks = new Map(shape.faces.map((f) => [f, { line: closedLine(insetLoop(f.pts, I)), at: [] as Array<{ s: number; use: (id: number) => void }> }]));
+    const join = (f: Face, x: number, z: number, use: (id: number) => void) => {
+      const w = walks.get(f)!;
+      w.at.push({ s: nearestOnLine(w.line, x, z).s, use });
+    };
+    const links: Array<() => void> = [];
+    /** Two points on two faces' walks, joined once both are nodes; `via` lies between them. */
+    const across = (f: Face, a: readonly [number, number], g: Face, b: readonly [number, number], node: number, axis: Axis | null, via: readonly number[] = []) => {
+      let from = -1;
+      let to = -1;
+      join(f, a[0], a[1], (id) => (from = id));
+      join(g, b[0], b[1], (id) => (to = id));
+      links.push(() => {
+        for (let k = 0; k < via.length; k += 2) {
+          const id = this.addNode(via[k]!, via[k + 1]!);
+          this.link(from, id);
+          from = id;
+        }
+        this.link(from, to, axis !== null, axis, axis === null ? -1 : node);
+      });
+    };
+    for (const s of layout.streets) {
+      const dir = s.line.vertical ? 2 : 1;
+      const right = shape.faceRight(s.a, dir);
+      const left = shape.faceRight(s.b, (dir + 2) % 4);
+      const out = s.width / 2 + I;
+      for (const [node, t] of [[s.a, s.trimA + I], [s.b, lineLength(s.pts) - s.trimB - I]] as const) {
+        const p = pointAt(s.pts, t);
+        across(right, [p.x - p.dz * out, p.z + p.dx * out], left, [p.x + p.dz * out, p.z - p.dx * out], node, s.line.vertical ? 'NS' : 'EW');
+      }
+    }
+    // The canal's bridges: on the sides where no walk crosses with them, a footway from bank to bank.
+    for (const w of layout.streets) {
+      const e = layout.streets.find((q) => q.a === w.b && !q.line.vertical);
+      if (w.line.vertical || !e) continue;
+      for (const [arm, side] of [[0, -1], [2, 1]] as const) {
+        if (!shape.isCanalArm(w.b, arm)) continue;
+        const line = Float64Array.from([...w.pts, ...e.pts.slice(2)]);
+        const mid = lineLength(w.pts);
+        const path = offsetLine(Float64Array.from(subLine(line, mid - w.trimB - I, mid + e.trimA + I)), side * (w.width / 2 + I));
+        const n = path.length;
+        const [f, g] = side > 0 ? [shape.faceRight(w.a, 1), shape.faceRight(e.a, 1)] : [shape.faceRight(w.b, 3), shape.faceRight(e.b, 3)];
+        across(f, [path[0]!, path[1]!], g, [path[n - 2]!, path[n - 1]!], -1, null, simplify(path, 0.1).slice(2, -2));
+      }
+    }
+    const point = layout.headlands.find((h) => h.name === 'Azura Point');
+    if (point) {
+      const x = rectCX(point.rects[1]!);
+      const ring = shape.faces.find((f) => f.cell < 0)!;
+      join(ring, x, point.rects[0]!.maxZ, (foot) => {
+        links.push(() => this.link(foot, this.addNode(x, point.rects[1]!.minZ + 24)));
+      });
+    }
+    for (const { line, at } of walks.values()) {
+      const len = lineLength(line);
+      at.sort((a, b) => a.s - b.s);
+      const ids: number[] = [];
+      let from = 0;
+      for (const stop of [...at, { s: len, use: () => {} }]) {
+        if (stop.s > from + 0.1) for (const id of this.stretch(simplify(subLine(line, from, stop.s), 0.2))) if (ids[ids.length - 1] !== id) ids.push(id);
+        from = Math.max(from, stop.s);
+        const p = pointAt(line, Math.min(stop.s, len));
+        const id = this.addNode(p.x, p.z);
+        if (ids[ids.length - 1] !== id) ids.push(id);
+        stop.use(id);
+      }
+      for (let k = 1; k < ids.length; k++) {
+        const [a, b] = [this.nodes[ids[k - 1]!]!, this.nodes[ids[k]!]!];
+        if (this.crossesWater(layout, a, b)) continue;
+        // Over a county road's mouth the walk is a crosswalk on its junction's light.
+        const gate = roads.isOnRoad((a.x + b.x) / 2, (a.z + b.z) / 2) ? roads.nearestNode((a.x + b.x) / 2, (a.z + b.z) / 2).id : -1;
+        this.link(a.id, b.id, gate >= 0, gate >= 0 ? 'EW' : null, gate);
+      }
+    }
+    for (const l of links) l();
+  }
+
+  private stretch(p: readonly number[]): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < p.length; k += 2) out.push(this.addNode(p[k]!, p[k + 1]!));
+    return out;
   }
 
   /**
@@ -232,7 +330,7 @@ export class SidewalkGraph {
     for (let k = 0; k <= steps; k++) {
       const x = a.x + ((b.x - a.x) * k) / steps;
       const z = a.z + ((b.z - a.z) * k) / steps;
-      if (waterAt(layout, x, z) && !layout.decks.some((d) => rectContains(d.rect, x, z))) return true;
+      if (waterAt(layout, x, z) && !layout.decks.some((d) => inPlanRect(d.frame, d.rect, x, z))) return true;
     }
     return false;
   }
@@ -335,4 +433,9 @@ export class SidewalkGraph {
     }
     return null;
   }
+}
+
+/** A loop as a line that ends where it begins. */
+function closedLine(p: Float64Array): Float64Array {
+  return Float64Array.from([...p, p[0]!, p[1]!]);
 }

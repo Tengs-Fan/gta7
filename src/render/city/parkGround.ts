@@ -5,16 +5,14 @@
 
 import * as THREE from 'three';
 import { assets } from '../assets';
-import type { Rect } from '../../world/layout';
+import type { GroundPatch } from '../../world/layout';
 import { landScan } from '../country/land';
-import { GeoBuilder } from '../geo';
 import type { CityView } from './index';
 import { PARK_MAP, PARK_MARGIN, PARK_STEP, parkMapData, type ParkArea } from './parkMap';
-import type { Rect4 } from './verges';
-import { NO_RECT, rectRange, setGroundAttribute, type GroundRange } from './surfaces';
+import type { Flats } from './flats';
 
 /** The park a patch of ground belongs to, or null. */
-export const parkOf = (plan: readonly ParkArea[], r: Rect): ParkArea | null => plan.find((a) => r.minX >= a.box.minX - 0.01 && r.maxX <= a.box.maxX + 0.01 && r.minZ >= a.box.minZ - 0.01 && r.maxZ <= a.box.maxZ + 0.01) ?? null;
+export const parkOf = (plan: readonly ParkArea[], { frame, rect: r }: Pick<GroundPatch, 'frame' | 'rect'>): ParkArea | null => plan.find((a) => a.frame === frame && r.minX >= a.box.minX - 0.01 && r.maxX <= a.box.maxX + 0.01 && r.minZ >= a.box.minZ - 0.01 && r.maxZ <= a.box.maxZ + 0.01) ?? null;
 
 const PARS = /* glsl */ `
 uniform sampler2D uParkMap;
@@ -60,7 +58,7 @@ const ALBEDO = /* glsl */ `
     vec3 stone;
     if ( vSquare < 0.5 ) {
       // Setts in the path's bond, a course of larger stones at its edge and rings of darker ones round the fountain.
-      pkUv = abs( from.x ) < abs( from.y ) ? gp.yx / 2.4 : gp / 2.4;
+      pkUv = abs( from.x ) < abs( from.y ) ? from.yx / 2.4 : from / 2.4;
       vec3 sett = texture2D( uParkSett, pkUv ).rgb;
       stone = sett * mix( vec3( 3.1, 2.75, 2.45 ), vec3( 3.5, 2.6, 2.1 ), n2 ) * mix( 0.88, 1.1, n1 );
       float ring = r < 9.4 ? max( pkLine( r / 2.05 - 0.09, 0.055 ), 0.0 ) : 0.0;
@@ -76,7 +74,7 @@ const ALBEDO = /* glsl */ `
       pkSett = paved * ( 1.0 - edge );
     } else {
       // Sawn granite, 1.2 by 0.6 m in a running bond; round the fountain in rings, and dark bands that divide it.
-      vec2 p = r < 12.5 ? vec2( ( atan( from.y, from.x ) / 6.2831853 + 0.5 ) * floor( max( r, 3.0 ) / 0.6 ) * 4.0, r / 0.6 ) : vec2( gp.x / 1.2, gp.y / 0.6 );
+      vec2 p = r < 12.5 ? vec2( ( atan( from.y, from.x ) / 6.2831853 + 0.5 ) * floor( max( r, 3.0 ) / 0.6 ) * 4.0, r / 0.6 ) : vec2( from.x / 1.2, from.y / 0.6 );
       if ( r >= 12.5 ) p.x += 0.5 * mod( floor( p.y ), 2.0 );
       float tone = gHash( floor( p ) );
       float joint = max( pkLine( p.y, 0.008 ), r < 12.5 ? 0.0 : pkLine( p.x, 0.004 ) );
@@ -131,29 +129,32 @@ function parkPatch(mat: THREE.MeshStandardMaterial, view: CityView, map: THREE.T
   return mat;
 }
 
-/** The parks' patches (ground.ts gives each its geometry) in one mesh. */
-export function addParkGround(view: CityView, g: GeoBuilder, spans: ReadonlyArray<{ start: number; end: number; area: ParkArea; inner: Rect4; lawn: boolean }>): void {
+/** The attributes of the parks' ground: the lawn's own, its place in the map with its place from the middle, and whether it is a square's. */
+export const PARK_GROUND = [['aGround', 4], ['aPark', 4], ['aSquare', 1], ['aLawn', 4], ['aLawnPaths', 4]] as const;
+
+/** What a point (x, z) of a park's plan carries after aGround. */
+export function parkValues(a: ParkArea, x: number, z: number, lawn: boolean): number[] {
+  const { box, frame } = a;
+  return [
+    (a.u + (x - box.minX + PARK_MARGIN) / PARK_STEP) / PARK_MAP, (a.v + (z - box.minZ + PARK_MARGIN) / PARK_STEP) / PARK_MAP, x - a.cx, z - a.cz,
+    a.square ? 1 : 0,
+    ...(lawn ? [x - box.minX, box.maxX - x, z - box.minZ, box.maxZ - z] : [0, 0, 0, 0]),
+    0, frame.cos, -frame.sin, 0,
+  ];
+}
+
+/** The parks' patches (ground.ts lays them) in one mesh. */
+export function addParkGround(view: CityView, ground: Flats): void {
   const map = new THREE.DataTexture(parkMapData(view.world.layout), PARK_MAP, PARK_MAP, THREE.RGBAFormat, THREE.UnsignedByteType);
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.generateMipmaps = true;
   map.anisotropy = 4;
   map.needsUpdate = true;
-  const geo = setGroundAttribute(g.build(), spans.map((s) => rectRange(s.start, s.end, s.inner)), NO_RECT);
-  const range = (s: (typeof spans)[number], fill: GroundRange['fill']): GroundRange => ({ start: s.start, end: s.end, fill });
-  setGroundAttribute(geo, spans.map((s) => range(s, (x, _y, z, out) => {
-    out[0] = (s.area.u + (x - s.area.box.minX + PARK_MARGIN) / PARK_STEP) / PARK_MAP;
-    out[1] = (s.area.v + (z - s.area.box.minZ + PARK_MARGIN) / PARK_STEP) / PARK_MAP;
-    out[2] = x - s.area.cx;
-    out[3] = z - s.area.cz;
-  })), [0, 0, 0, 0], 'aPark');
-  setGroundAttribute(geo, spans.map((s) => range(s, (_x, _y, _z, out) => void (out[0] = s.area.square ? 1 : 0))), [0], 'aSquare');
-  setGroundAttribute(geo, spans.filter((s) => s.lawn).map((s) => rectRange(s.start, s.end, [s.area.box.minX, s.area.box.minZ, s.area.box.maxX, s.area.box.maxZ])), [0, 0, 0, 0], 'aLawn');
-  setGroundAttribute(geo, [], [0, 0, 0, 0], 'aLawnPaths');
   const mat = parkPatch(view.ground.patch(view.ground.material('grass'), 'grass', true), view, map);
   mat.name = 'ground-park';
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -1;
   mat.polygonOffsetUnits = -1;
-  view.add(geo, mat, { name: 'ground-park' });
+  view.add(ground.build(), mat, { name: 'ground-park' });
 }

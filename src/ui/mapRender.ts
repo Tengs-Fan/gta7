@@ -1,37 +1,37 @@
-// Top-down map image (pre-rendered once) plus blip drawing, shared by the
-// radar and the full-screen map.
+// The radar's picture of the map (cityMap.ts draws it) and the icons on it, shared by the radar and the full-screen map.
 
 import { formatMoney } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
-import { GANGS, turfZones } from '../sim/gangs';
+import { GANGS } from '../sim/gangs';
 import { MP_NO_PROPERTY, type Marker } from '../sim/interactions';
 import { CONTACTS, contactById, findContact } from '../sim/missions/contacts';
 import { playerOf, type ViewState } from '../sim/viewState';
 import { playerColor } from '../sim/appearance';
 import { packageIndex } from '../sim/pickups';
+import { isOwnCar } from '../sim/ownCar';
 import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, GARAGE_PRICE, GARAGE_SLOTS } from '../sim/properties';
 import { HELI_SIGHT } from '../sim/wanted';
 import { CALLER_COLOR, callers } from '../sim/witnesses';
-import { WATER_Y } from '../world/constants';
-import { LAKE_RECTS } from '../world/country';
-import { FIRE_ROAD_W, fireRoadLine } from '../world/country/hills';
-import { beachOffsetAt, rectContains, rectsMinus } from '../world/layout';
-import { foreshoreReach, shores } from '../world/shore';
+import { rectContains } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
-import { riseAt, riseBounds, type Rise } from '../world/terrain';
+import { paintMap, paintTurf, turfBlocks } from './cityMap';
 
 export const MAP_SCALE = 1; // pixels per metre in the pre-rendered image
 const PACKAGE_COLOR = '#f5cd80';
 const RAMPAGE_COLOR = '#e8402c';
+/** Multiplied over the radar's picture. */
+const RADAR_SHADE = '#b4bcc6';
+/** The sea under it: what the radar shows past the picture's edge. */
+export const RADAR_SEA = '#4d7286';
 
-/** Las Lomas County on the map: its beaches, its land, its plots by kind, the crop circle in a field, and its roads by kind. */
-const COUNTY_COLORS = { beach: '#cdb77d', land: '#33503a', town: '#3c4147', farm: '#3b5c39', venue: '#4a4438', wild: '#2f4a33', circle: '#cdbb78' } as const;
-const COUNTY_ROAD_COLORS = { highway: '#b0a46a', country: '#9aa1aa' } as const;
-
+/**
+ * The map as the radar shows it (cityMap.ts draws it): one picture of the whole world at MAP_SCALE, a shade darker than the
+ * full map's paper so that it does not glare beside the street, and the gang turf over it.
+ */
 export class MapImage {
   readonly canvas: HTMLCanvasElement;
-  /** The gang turf tint over the city's rectangle (the only place turf is), drawn over `canvas` at (turfX, turfZ) px. */
+  /** The gang turf's tint over its blocks (only the city has any), drawn over `canvas` at (turfX, turfZ) px. */
   readonly turf: HTMLCanvasElement;
   readonly turfX: number;
   readonly turfZ: number;
@@ -42,202 +42,30 @@ export class MapImage {
     const b = world.layout.bounds;
     this.minX = b.worldMinX;
     this.minZ = b.worldMinZ;
-    const w = Math.ceil((b.worldMaxX - b.worldMinX) * MAP_SCALE);
-    const h = Math.ceil((b.worldMaxZ - b.worldMinZ) * MAP_SCALE);
     this.canvas = document.createElement('canvas');
-    this.canvas.width = w;
-    this.canvas.height = h;
+    this.canvas.width = Math.ceil((b.worldMaxX - b.worldMinX) * MAP_SCALE);
+    this.canvas.height = Math.ceil((b.worldMaxZ - b.worldMinZ) * MAP_SCALE);
     const ctx = this.canvas.getContext('2d')!;
-    const X = (x: number) => (x - this.minX) * MAP_SCALE;
-    const Z = (z: number) => (z - this.minZ) * MAP_SCALE;
-    const rect = (minX: number, minZ: number, maxX: number, maxZ: number, color: string) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(X(minX), Z(minZ), (maxX - minX) * MAP_SCALE, (maxZ - minZ) * MAP_SCALE);
-    };
-    ctx.fillStyle = '#16384f';
-    ctx.fillRect(0, 0, w, h);
-    // Land and beach.
-    rect(b.landMinX, b.landMinZ, b.beachStartX, b.landMaxZ, '#3b4249');
-    const shoreX = b.beachStartX + beachOffsetAt(WATER_Y);
-    rect(b.beachStartX, b.landMinZ, shoreX, b.landMaxZ, '#cdb77d');
-    const g = ctx.createLinearGradient(X(shoreX), 0, X(b.beachEndX), 0);
-    g.addColorStop(0, '#2a6f8c');
-    g.addColorStop(1, '#16384f');
-    ctx.fillStyle = g;
-    ctx.fillRect(X(shoreX), Z(b.landMinZ), (b.beachEndX - shoreX) * MAP_SCALE, (b.landMaxZ - b.landMinZ) * MAP_SCALE);
-    // Las Lomas County: the beach out to the waterline round its land, the land, and the plots on it.
-    const country = world.layout.country;
-    // Lake Lomas's water first, so the beach the land's rectangles lay round it covers its edge.
-    for (const r of LAKE_RECTS) rect(r.minX, r.minZ, r.maxX, r.maxZ, '#1a4560');
-    ctx.fillStyle = COUNTY_COLORS.beach;
-    for (const r of country.land) {
-      ctx.beginPath();
-      ctx.roundRect(X(r.minX - 8), Z(r.minZ - 8), (r.maxX - r.minX + 16) * MAP_SCALE, (r.maxZ - r.minZ + 16) * MAP_SCALE, 8 * MAP_SCALE);
-      ctx.fill();
-    }
-    for (const r of country.land) rect(r.minX, r.minZ, r.maxX, r.maxZ, COUNTY_COLORS.land);
-    // The plots on the land; Lake Lomas, inside its plot, stays water.
-    for (const p of country.plots) for (const r of rectsMinus([p.rect], LAKE_RECTS)) rect(r.minX, r.minZ, r.maxX, r.maxZ, COUNTY_COLORS[p.kind]);
-    // The crop circle mown into Halfmoon Acres' wheat (world/country/oddities.ts): the pattern in flattened straw.
-    const circle = country.oddities.cropCircle;
-    ctx.beginPath();
-    for (const m of circle.mown) {
-      ctx.moveTo(X(m.cx + m.r1), Z(m.cz));
-      ctx.arc(X(m.cx), Z(m.cz), m.r1 * MAP_SCALE, 0, Math.PI * 2);
-      if (m.r0 > 0) {
-        ctx.moveTo(X(m.cx + m.r0), Z(m.cz));
-        ctx.arc(X(m.cx), Z(m.cz), m.r0 * MAP_SCALE, 0, Math.PI * 2, true);
-      }
-    }
-    ctx.fillStyle = COUNTY_COLORS.circle;
-    ctx.fill();
-    // Headlands, and the sea where it comes into the land.
-    for (const h of world.layout.headlands) for (const r of h.rects) rect(r.minX, r.minZ, r.maxX, r.maxZ, '#3b4249');
-    for (const w of world.layout.water) for (const r of w.rects) rect(r.minX, r.minZ, r.maxX, r.maxZ, '#1a4560');
-    // The rocky foreshore off the open sea walls, as ragged as the boulders the city draws (world/shore.ts).
-    ctx.fillStyle = '#56524c';
-    for (const s of shores(world)) {
-      if (s.built) continue;
-      const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
-      const reach = foreshoreReach(s);
-      ctx.beginPath();
-      ctx.moveTo(X(s.x0), Z(s.z0));
-      for (let d = 0; d <= len; d += 3) {
-        const o = 0.3 + 0.7 * reach(d);
-        ctx.lineTo(X(s.x0 + ((s.x1 - s.x0) * d) / len + s.nx * o), Z(s.z0 + ((s.z1 - s.z0) * d) / len + s.nz * o));
-      }
-      const o = 0.3 + 0.7 * reach(len);
-      ctx.lineTo(X(s.x1 + s.nx * o), Z(s.z1 + s.nz * o));
-      ctx.lineTo(X(s.x1), Z(s.z1));
-      ctx.closePath();
-      ctx.fill();
-    }
-    // Blocks and ground.
-    for (const blk of world.layout.blocks) rect(blk.rect.minX, blk.rect.minZ, blk.rect.maxX, blk.rect.maxZ, '#2c3238');
-    const gc: Record<string, string> = { grass: '#2f6a3a', yard: '#35603a', plaza: '#3c4147', parking: '#33373c', dirt: '#4a4438' };
-    for (const gp of world.layout.ground) rect(gp.rect.minX, gp.rect.minZ, gp.rect.maxX, gp.rect.maxZ, gc[gp.kind] ?? '#333');
-    hillshade(ctx, world, X, Z);
-    // Roads.
-    for (const s of world.roads.segments) rect(s.minX, s.minZ, s.maxX, s.maxZ, '#9aa1aa');
-    for (const n of world.roads.live) rect(n.x - n.halfX, n.z - n.halfZ, n.x + n.halfX, n.z + n.halfZ, '#9aa1aa');
-    // The county's roads (over the causeway and the bridge, after their deck below), at their widths, round at the bends.
-    const strokeRoads = () => {
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'butt';
-      for (const { road, nodes } of world.roads.outerRoads) {
-        ctx.strokeStyle = COUNTY_ROAD_COLORS[road.kind];
-        ctx.lineWidth = road.width * MAP_SCALE;
-        ctx.beginPath();
-        nodes.forEach((id, k) => {
-          const n = world.roads.nodes[id]!;
-          if (k === 0) ctx.moveTo(X(n.x), Z(n.z));
-          else ctx.lineTo(X(n.x), Z(n.z));
-        });
-        ctx.stroke();
-      }
-    };
-    // Buildings.
-    for (const bd of world.layout.buildings) {
-      const tall = bd.height > 40;
-      rect(bd.rect.minX, bd.rect.minZ, bd.rect.maxX, bd.rect.maxZ, tall ? '#1d2228' : '#22282e');
-    }
-    for (const d of world.layout.decks) rect(d.rect.minX, d.rect.minZ, d.rect.maxX, d.rect.maxZ, d.bridge ? '#9aa1aa' : '#7b5a3a');
-    strokeRoads();
-    // Coyote Ridge's fire road, a gravel track up to Lookout Point.
-    ctx.strokeStyle = '#8a7a58';
-    ctx.lineWidth = FIRE_ROAD_W * MAP_SCALE;
-    ctx.beginPath();
-    for (const [k, p] of fireRoadLine(4).entries()) {
-      if (k === 0) ctx.moveTo(X(p.x), Z(p.z));
-      else ctx.lineTo(X(p.x), Z(p.z));
-    }
-    ctx.stroke();
-    // The turbines' towers: Turbine Row's out at sea, and Coyote Ridge's.
-    ctx.fillStyle = '#c9d2da';
-    for (const p of world.layout.props) {
-      if (p.kind !== 'turbine') continue;
-      ctx.beginPath();
-      ctx.arc(X(p.x), Z(p.z), 4 * MAP_SCALE, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // AzuraLink: a thin teal line down the canal between its stations' platforms.
-    const m = world.layout.monorail;
-    rect(m.x - 1.2, m.stations[0]!.platform[0]!.minZ, m.x + 1.2, m.stations[1]!.platform[0]!.maxZ, '#0aa5ad');
-    for (const s of m.stations) for (const r of [...s.platform, s.tower]) rect(r.minX, r.minZ, r.maxX, r.maxZ, '#0aa5ad');
+    ctx.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, -this.minX * MAP_SCALE, -this.minZ * MAP_SCALE);
+    paintMap(ctx, world, MAP_SCALE);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = RADAR_SHADE;
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+    // The turf's picture is no larger than its blocks and their edges.
+    const xs: number[] = [];
+    const zs: number[] = [];
+    for (const { block } of turfBlocks(world.layout)) block.outline.forEach((v, k) => (k % 2 ? zs : xs).push(v));
+    this.turfX = Math.floor((Math.min(...xs) - 4 - this.minX) * MAP_SCALE);
+    this.turfZ = Math.floor((Math.min(...zs) - 4 - this.minZ) * MAP_SCALE);
     this.turf = document.createElement('canvas');
-    this.turfX = Math.floor(X(b.cityMinX));
-    this.turfZ = Math.floor(Z(b.cityMinZ));
-    this.turf.width = Math.ceil(X(b.cityMaxX)) - this.turfX;
-    this.turf.height = Math.ceil(Z(b.cityMaxZ)) - this.turfZ;
-    drawTurf(this.turf.getContext('2d')!, world, (x) => X(x) - this.turfX, (z) => Z(z) - this.turfZ);
+    this.turf.width = Math.ceil((Math.max(...xs) + 4 - this.minX) * MAP_SCALE) - this.turfX;
+    this.turf.height = Math.ceil((Math.max(...zs) + 4 - this.minZ) * MAP_SCALE) - this.turfZ;
+    const t = this.turf.getContext('2d')!;
+    t.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, -this.minX * MAP_SCALE - this.turfX, -this.minZ * MAP_SCALE - this.turfZ);
+    paintTurf(t, world.layout, MAP_SCALE);
   }
-}
-
-/** Metres between the hillshade's samples. */
-const SHADE_CELL = 2;
-
-/**
- * Hillshade over the rises, the city's and Las Lomas County's, in one pass over their bounds: the ground darkens with its
- * slope, most where it faces away from a light in the north-west (top left), and lightens a little where it faces the
- * light, so the hill, the bluff, Coyote Ridge and the foothills read as relief; the bluff's cliffs come out as a dark rim.
- */
-function hillshade(ctx: CanvasRenderingContext2D, world: StaticWorld, X: (x: number) => number, Z: (z: number) => number): void {
-  for (const rises of [world.layout.rises, world.layout.country.rises]) hillshadeOf(ctx, rises, X, Z);
-}
-
-function hillshadeOf(ctx: CanvasRenderingContext2D, rises: readonly Rise[], X: (x: number) => number, Z: (z: number) => number): void {
-  const h = (x: number, z: number) => riseAt(rises, x, z);
-  for (const r of rises) {
-    const b = riseBounds(r);
-    for (let z = b.minZ; z < b.maxZ; z += SHADE_CELL) {
-      for (let x = b.minX; x < b.maxX; x += SHADE_CELL) {
-        const mx = x + SHADE_CELL / 2;
-        const mz = z + SHADE_CELL / 2;
-        if (h(mx, mz) <= 0) continue;
-        const gx = (h(mx + 1, mz) - h(mx - 1, mz)) / 2;
-        const gz = (h(mx, mz + 1) - h(mx, mz - 1)) / 2;
-        // Facing away from the light (> 0) or towards it (< 0).
-        const away = -(gx + gz) / Math.SQRT2;
-        const dark = Math.min(0.6, 0.35 * Math.hypot(gx, gz) + 1.6 * Math.max(0, away));
-        const lit = Math.min(0.25, 0.9 * Math.max(0, -away));
-        ctx.fillStyle = lit > dark ? `rgba(255,255,255,${lit.toFixed(3)})` : `rgba(0,0,0,${dark.toFixed(3)})`;
-        ctx.fillRect(X(x), Z(z), SHADE_CELL * MAP_SCALE, SHADE_CELL * MAP_SCALE);
-      }
-    }
-  }
-}
-
-/** Gang turf on the map: each gang's zones tinted and outlined in its colour, its name over its largest zone. */
-function drawTurf(ctx: CanvasRenderingContext2D, world: StaticWorld, X: (x: number) => number, Z: (z: number) => number): void {
-  const zones = turfZones(world.layout);
-  ctx.save();
-  for (const t of zones) {
-    const g = GANGS[t.turf.gang];
-    const w = (t.maxX - t.minX) * MAP_SCALE;
-    const h = (t.maxZ - t.minZ) * MAP_SCALE;
-    ctx.globalAlpha = 0.2;
-    ctx.fillStyle = g.mapColor;
-    ctx.fillRect(X(t.minX), Z(t.minZ), w, h);
-    ctx.globalAlpha = 0.85;
-    ctx.strokeStyle = g.mapColor;
-    ctx.lineWidth = 4;
-    ctx.setLineDash([14, 8]);
-    ctx.strokeRect(X(t.minX) + 2, Z(t.minZ) + 2, w - 4, h - 4);
-  }
-  ctx.setLineDash([]);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = 'bold 30px sans-serif';
-  for (const gang of Object.keys(GANGS) as Array<keyof typeof GANGS>) {
-    const mine = zones.filter((t) => t.turf.gang === gang);
-    const big = mine.sort((a, b) => (b.maxX - b.minX) * (b.maxZ - b.minZ) - (a.maxX - a.minX) * (a.maxZ - a.minZ))[0];
-    if (!big) continue;
-    ctx.globalAlpha = 0.9;
-    ctx.fillStyle = GANGS[gang].mapColor;
-    // Above the middle, clear of the district name the map writes there.
-    ctx.fillText(GANGS[gang].name.toUpperCase(), X((big.minX + big.maxX) / 2), Z(big.minZ + (big.maxZ - big.minZ) * 0.28));
-  }
-  ctx.restore();
 }
 
 /**
@@ -296,11 +124,13 @@ const KINDS: Record<string, BlipKind> = {
   deli: { name: 'Corner shop', color: '#f2c94c', label: 'cup', shape: 'circle', category: 'shops' },
   liquor: { name: 'Liquor store', color: '#d86a7a', label: 'bottle', shape: 'circle', category: 'shops' },
   diner: { name: 'Diner', color: '#ff9d6b', label: 'fork', shape: 'circle', category: 'shops' },
+  bar: { name: 'Bar', color: '#e8a13c', label: 'pint', shape: 'circle', category: 'shops' },
   clothes: { name: 'Clothes shop', color: '#7fd0ff', label: 'shirt', shape: 'circle', category: 'shops' },
   spray: { name: 'Spray Shack', color: '#3fd96b', label: 'S', shape: 'circle', category: 'shops' },
   customs: { name: 'Azura Customs', color: '#b36bff', label: 'wrench', shape: 'circle', category: 'shops' },
   garage: { name: 'Safehouse garage (for sale)', color: FOR_SALE, label: 'garage', shape: 'circle', category: 'properties' },
   garageOwned: { name: 'Safehouse garage (owned)', color: OWNED, label: 'garage', shape: 'circle', category: 'properties' },
+  truck: { name: 'Your truck', color: '#8fc7c0', label: 'truck', shape: 'circle', category: 'properties' },
   business: { name: `${BUSINESS_NAME} (for sale)`, color: FOR_SALE, label: '$', shape: 'circle', category: 'properties' },
   businessOwned: { name: `${BUSINESS_NAME} (owned)`, color: OWNED, label: '$', shape: 'circle', category: 'properties' },
   package: { name: 'Hidden package', color: PACKAGE_COLOR, label: 'parcel', shape: 'square', category: 'collectibles' },
@@ -478,8 +308,11 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
     const z = t ? t.pos.z : o.z;
     out.push(blipOf(t ? 'target' : 'objective', x, z, { color: '#' + o.color.toString(16).padStart(6, '0'), sticky: true, detail: o.label || undefined }));
   }
-  // Pedestrians waving down the taxi you drive, small.
   const me = playerOf(sim, localPlayerId).character;
+  // His own truck, wherever he left it.
+  const truck = sim.vehicles.find((v) => isOwnCar(v) && !v.removed && v.cover === 0);
+  if (truck && me.vehicle !== truck) out.push(blipOf('truck', truck.pos.x, truck.pos.z));
+  // Pedestrians waving down the taxi you drive, small.
   if (me.vehicle?.kind === 'taxi' && me.vehicle.driver === me) {
     for (const c of sim.characters) if (c.hailTimer > 0 && c.owner === 'ped' && c.alive && !c.removed) out.push(blipOf('fare', c.pos.x, c.pos.z));
   }
@@ -630,6 +463,26 @@ const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: number, colo
     ctx.fillStyle = color;
     ctx.fillRect(-0.08 * s, 0.08 * s, 0.16 * s, 0.28 * s);
   },
+  // His truck, side on: the cab, and the low bed behind it.
+  truck: (ctx, s) => {
+    whiteShape(ctx, () => {
+      ctx.moveTo(-0.5 * s, 0.2 * s);
+      ctx.lineTo(-0.5 * s, -0.04 * s);
+      ctx.lineTo(-0.02 * s, -0.04 * s);
+      ctx.lineTo(-0.02 * s, -0.3 * s);
+      ctx.lineTo(0.2 * s, -0.3 * s);
+      ctx.lineTo(0.32 * s, -0.04 * s);
+      ctx.lineTo(0.5 * s, 0.0);
+      ctx.lineTo(0.5 * s, 0.2 * s);
+      ctx.closePath();
+    });
+    ctx.fillStyle = '#101010';
+    for (const x of [-0.28, 0.28]) {
+      ctx.beginPath();
+      ctx.arc(x * s, 0.22 * s, 0.12 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  },
   // The safehouse garage: the car it keeps, side on, plain enough to read at the radar's 14 px.
   garage: (ctx, s) => {
     whiteShape(ctx, () => {
@@ -697,6 +550,16 @@ const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: number, colo
       ctx.moveTo(0.2 * s, 0.42 * s);
       ctx.lineTo(0.2 * s, -0.42 * s);
     }),
+  // A bar: a glass with a handle.
+  pint: (ctx, s) => {
+    whiteShape(ctx, () => ctx.rect(-0.3 * s, -0.38 * s, 0.42 * s, 0.78 * s));
+    whiteLines(ctx, 0.09 * s, () => {
+      ctx.moveTo(0.12 * s, -0.18 * s);
+      ctx.lineTo(0.34 * s, -0.18 * s);
+      ctx.lineTo(0.34 * s, 0.2 * s);
+      ctx.lineTo(0.12 * s, 0.2 * s);
+    });
+  },
   // A clothes shop: a shirt.
   shirt: (ctx, s) =>
     whiteShape(ctx, () => {

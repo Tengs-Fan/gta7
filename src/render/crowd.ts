@@ -22,7 +22,8 @@ import { hash, makeAct, type Body, type Mien } from './people/body';
 import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
-import { ARMS, HEAD, LEGS, PELVIS } from './people/rig';
+import { ARMS, CHEST, HEAD, LEGS, PELVIS, UP } from './people/rig';
+import { carriedGeometry, CUP, KIND, loadOf, onlyItsKind, STRAP_HELD, wornAt, type Kind, type Load } from './people/carry';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
@@ -40,6 +41,7 @@ import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnv
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
 import { LEAF, NOTE, leafGeometry, leafTexture } from './ledgerPage';
+import { cakeGeometry, cakeTexture, keysGeometry } from './presents';
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
@@ -404,14 +406,15 @@ function mirroredHand(shader: THREE.WebGLProgramParametersWithUniforms): void {
  * The characters' shadow: three's depth material with the same per-instance fade (dithered in the shadow map), and no
  * lens fade, so a player dissolved by the camera keeps his shadow. `shaped`: for a part with two shapes.
  */
-function characterDepthMaterial(shaped = false, held: readonly [number, number] | null = null): THREE.MeshDepthMaterial {
+function characterDepthMaterial(shaped = false, held: readonly [number, number] | null = null, kinds = false): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial();
   m.onBeforeCompile = (shader) => {
     fadeByInstance(shader);
     if (shaped) shapeByInstance(shader);
     if (held) heldToParent(shader, held);
+    if (kinds) onlyItsKind(shader);
   };
-  m.customProgramCacheKey = () => `crowd-depth:${shaped}:${held}`;
+  m.customProgramCacheKey = () => `crowd-depth:${shaped}:${held}:${kinds}`;
   return m;
 }
 
@@ -648,6 +651,7 @@ const S = {
   q: new THREE.Quaternion(),
   handNow: V(),
   ahead: V(),
+  worn: new THREE.Matrix4(),
   cigThere: new THREE.Quaternion(),
   cigNow: new THREE.Quaternion(),
   cigAt: new THREE.Matrix4(),
@@ -1097,10 +1101,38 @@ const ROD = gripAt(1, AT0, new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0
 const PHONE_EAR = gripAt(1, new THREE.Vector3(0, -0.012, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), HAND.phone, undefined, 0.085, 0.032);
 const PHONE_READ = gripAt(1, new THREE.Vector3(0, 0.02, 0), new THREE.Vector3(0.5, 0.86, 0), new THREE.Vector3(-0.86, 0.5, 0), HAND.text, undefined, 0.1, 0.03);
 
+/** What a docker does by turns, and for how long (s): the places are those of Moves.work. */
+const TASK = { crate: 0, paper: 1, stretch: 2, bar: 3 } as const;
+const WORK: ReadonlyArray<readonly [number, number]> = [[TASK.bar, 6.2], [TASK.crate, 11], [TASK.bar, 6.2], [TASK.stretch, 6.6], [TASK.paper, 14], [TASK.crate, 11]];
+/** A sheet of paper by its lower corner in the left hand. */
+const SHEET_GRIP = gripAt(0, new THREE.Vector3(-0.03, -0.09, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), HAND.leaf);
+/** What people carry is drawn on whoever is this tall on the screen (pixels). */
+const CARRY_PIXELS = 26;
+/** How the left hand has the cords of a shopping bag, and the right a cup. */
+const BAG_GRIP = gripAt(0, new THREE.Vector3(), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), HAND.grip);
+const CUP_GRIP = gripAt(1, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.cup);
+/** Whoever has a cup drinks from it once in this long (s). */
+const SIP_EVERY = 13;
+/** Things let fall: how many lie about at most, and for how long (s). */
+const FALLEN_MOST = 12;
+const FALLEN_FOR = 40;
+interface Fallen {
+  kind: Kind;
+  colour: number;
+  m: THREE.Matrix4;
+  v: THREE.Vector3;
+  /** How far it has tipped over (rad). */
+  tip: number;
+  /** When. */
+  at: number;
+}
+
 /** An envelope with money in it (m). */
 const ENVELOPE = { w: 0.115, h: 0.215 } as const;
 /** Paper held out: how far its face is turned up (rad), and from the middle of the palm to the paper and to the edge under the thumb (m). */
 const PAPER = { up: 1.08, off: 0.024, thumb: 0.06 } as const;
+/** What lies on an open palm is this far (m) above its middle. */
+const PALM_UP = 0.022;
 /** Someone helping goes down this much nearer whoever lies there than he stands (m). */
 const KNEELS_IN = 0.3;
 /** Someone smoking draws on his cigarette once in this long (s). */
@@ -1181,11 +1213,17 @@ export class CrowdView {
   /** The same, as a list (sync walks it twice a frame). */
   private readonly partList: Part[];
   private readonly weapons = new Map<WeaponId, Part>();
+  /** Backpacks, handbags, shopping bags and cups (people/carry.ts), what each is out with, and those let fall. */
+  private readonly things: Part;
+  private readonly loads = new WeakMap<Character, Load>();
+  private readonly fallen: Fallen[] = [];
   /** A witness's phone held to his ear (Character.phoneTimer). */
   private readonly phone: Part;
   private readonly envelope: Part;
   private readonly leaf: Part;
   private readonly note: Part;
+  private readonly cake: Part;
+  private readonly keys: Part;
   private readonly cigarette: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
   smoke: ((what: 'glow' | 'tip' | 'breath', at: THREE.Vector3, way: THREE.Vector3, draw: number) => void) | null = null;
@@ -1300,7 +1338,7 @@ export class CrowdView {
   constructor() {
     this.group.name = 'crowd';
     this.group.add(this.avatars.group);
-    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held: readonly [number, number] | null = null) => {
+    const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held: readonly [number, number] | null = null, kinds = false) => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
       m.onBeforeCompile = (shader) => {
         fadeNearLens(shader);
@@ -1308,9 +1346,10 @@ export class CrowdView {
         if (shaped) shapeByInstance(shader);
         if (paint) paintShader(shader, paint.glsl, paint.masked);
         if (held) heldToParent(shader, held);
+        if (kinds) onlyItsKind(shader);
       };
       // Three keys a program on the text of onBeforeCompile, which is one closure for every part.
-      m.customProgramCacheKey = () => `crowd:${paint?.name ?? ''}:${shaped}:${held}`;
+      m.customProgramCacheKey = () => `crowd:${paint?.name ?? ''}:${shaped}:${held}:${kinds}`;
       if (paint?.name === 'hand') {
         m.side = THREE.DoubleSide;
         const base = m.onBeforeCompile;
@@ -1324,12 +1363,14 @@ export class CrowdView {
     };
     const depth = characterDepthMaterial();
     const depthShaped = characterDepthMaterial(true);
+    const depthKinds = characterDepthMaterial(false, null, true);
     const depthHeld = new Map<readonly [number, number], THREE.MeshDepthMaterial>([SHOULDER_BLEND, JOINT_BLEND].map((r) => [r, characterDepthMaterial(false, r)]));
     const make = (geo: THREE.BufferGeometry, count: number, name?: PartName): Part => {
       geo.setAttribute('instanceFade', new THREE.InstancedBufferAttribute(new Float32Array(count).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
       const shaped = geo.hasAttribute('positionB');
-      const shape = shaped ? new Float32Array(count) : undefined;
-      if (shape) geo.setAttribute('instanceShape', new THREE.InstancedBufferAttribute(shape, 1).setUsage(THREE.DynamicDrawUsage));
+      const kinds = geo.hasAttribute('aKind');
+      const shape = shaped || kinds ? new Float32Array(count) : undefined;
+      if (shape) geo.setAttribute(kinds ? 'instanceKind' : 'instanceShape', new THREE.InstancedBufferAttribute(shape, 1).setUsage(THREE.DynamicDrawUsage));
       const glsl = name ? PAINT[name] : undefined;
       const trim = glsl ? new Float32Array(count * 3) : undefined;
       const style = glsl ? new Float32Array(count * 4) : undefined;
@@ -1341,9 +1382,9 @@ export class CrowdView {
       const held = (name && PARENTED[name]) || null;
       const parent = held ? ([0, 1, 2].map(() => new Float32Array(count * 4)) as [Float32Array, Float32Array, Float32Array]) : undefined;
       parent?.forEach((rows, k) => geo.setAttribute(`instanceParent${k}`, new THREE.InstancedBufferAttribute(rows, 4).setUsage(THREE.DynamicDrawUsage)));
-      const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint, held), count);
+      const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint, held, kinds), count);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.customDepthMaterial = shaped ? depthShaped : held ? depthHeld.get(held)! : depth;
+      mesh.customDepthMaterial = kinds ? depthKinds : shaped ? depthShaped : held ? depthHeld.get(held)! : depth;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -1375,8 +1416,15 @@ export class CrowdView {
     this.note = make(leafGeometry(NOTE), 1);
     this.note.mesh.name = 'held-note';
     (this.note.mesh.material as THREE.MeshStandardMaterial).map = leafTexture(true);
+    this.cake = make(cakeGeometry(), 1);
+    this.cake.mesh.name = 'held-cake';
+    (this.cake.mesh.material as THREE.MeshStandardMaterial).map = cakeTexture();
+    this.keys = make(keysGeometry(), 1);
+    this.keys.mesh.name = 'held-keys';
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
+    this.things = make(carriedGeometry(), MAX);
+    this.things.mesh.name = 'carried';
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
     for (const id of HELD_IDS) {
       const p = make(heldModel(id).clone(), MAX);
@@ -1970,8 +2018,8 @@ export class CrowdView {
     this.camX = camX;
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
-    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = 0;
-    this.cigarette.n = 0;
+    this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = 0;
+    this.cigarette.n = this.things.n = 0;
     this.frame++;
     this.time += dt;
     this.player = null;
@@ -2074,7 +2122,7 @@ export class CrowdView {
       this.endFar();
     }
     this.drawFade = 1;
-    this.avatars.end();
+    this.avatars.end(chars);
     for (const [id, a] of this.lie) if (a.frame !== this.frame) this.lie.delete(id);
     for (const [id, s] of this.guns) {
       if (s.frame === this.frame) continue;
@@ -2088,7 +2136,7 @@ export class CrowdView {
       uploadLive(p.mesh.instanceMatrix, p.n);
       if (p.mesh.instanceColor) uploadLive(p.mesh.instanceColor, p.n);
       uploadLive(geo.getAttribute('instanceFade') as THREE.BufferAttribute, p.n);
-      if (p.shape) uploadLive(geo.getAttribute('instanceShape') as THREE.BufferAttribute, p.n);
+      if (p.shape) uploadLive((geo.getAttribute('instanceShape') ?? geo.getAttribute('instanceKind')) as THREE.BufferAttribute, p.n);
       if (p.trim) {
         uploadLive(geo.getAttribute('instanceTrim') as THREE.BufferAttribute, p.n);
         uploadLive(geo.getAttribute('instanceStyle') as THREE.BufferAttribute, p.n);
@@ -2106,7 +2154,11 @@ export class CrowdView {
     finish(this.envelope);
     finish(this.leaf);
     finish(this.note);
+    finish(this.cake);
+    finish(this.keys);
     finish(this.cigarette);
+    this.drops(dt);
+    finish(this.things);
     const far = this.far;
     far.geometry.instanceCount = far.n;
     if (far.n) {
@@ -2547,8 +2599,10 @@ export class CrowdView {
     a.reads = reads && c.sit > 0 ? 1 : 0;
     a.back = idles && (c.act === 'lean' || smokes) ? 1 : 0;
     a.wall = LEAN_OUT;
+    const works = calm && c.act === 'work' && c.speed < 0.3 && !this.speakerOf(c) ? this.taskOf(c) : null;
+    if (works) [a.task, a.taskFor] = [works.is, works.at];
     a.pleads = handsUp && c.sit <= 0 && c.speed < 0.3 && this.saysNow(c);
-    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : works ? 'work' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2606,6 +2660,8 @@ export class CrowdView {
       free = 0;
     } else if (watches) {
       free = watches === 'film' ? this.filming(c, b, s) : this.gawking(c, b, s);
+    } else if (works) {
+      free = this.working(c, b, s, works);
     } else if (down || a.mode === 'crouch' || ran > 0.5) {
       if (!down) {
         // Hands clasped over the back of the head.
@@ -2681,7 +2737,11 @@ export class CrowdView {
       } else {
         this.palmOn(b, 1, S.pa, S.pb.copy(fwd).addScaledVector(left, 0.25), S.d1.copy(high), pole);
         const gun = c.talk.gives === 'gun' ? this.weapons.get('pistol') : undefined;
-        if (gun) {
+        if (c.talk.gives === 'cake' || c.talk.gives === 'keys') {
+          const part = c.talk.gives === 'cake' ? this.cake : this.keys;
+          S.inst.makeBasis(left, high, fwd).setPosition(S.pa.addScaledVector(high, PALM_UP));
+          this.put(part, S.inst, 0xffffff);
+        } else if (gun) {
           // Flat on the palm, the grip to whoever takes it, the muzzle aside and a little back at himself.
           const y = S.pb.copy(fwd).multiplyScalar(-0.94).addScaledVector(left, -0.34).normalize();
           const x = S.d1.copy(high).negate();
@@ -2702,9 +2762,149 @@ export class CrowdView {
       free = 1;
     }
     if (a.mode === 'sit' && this.tall > LOOK_PIXELS) this.handsOnLap(b, reads ? 1 : 2);
+    free &= ~this.carrying(c, b, s, free);
     if (free & 1) b.fingers(0, HAND.relaxed);
     if (free & 2) b.fingers(1, HAND.relaxed);
     this.live = null;
+  }
+
+  /** What `c` is out with, on him; `free` are the hands that have nothing else to do. Returns those it takes. */
+  private carrying(c: Character, b: Body, s: number, free: number): number {
+    if (c.role !== 'civilian' || c.isPlayer || c.contact || c.talk || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
+    let load = this.loads.get(c);
+    if (!load) this.loads.set(c, (load = loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
+    const { left, up, fwd, pole } = S;
+    const a = this.act;
+    const put = (kind: Kind, m: THREE.Matrix4, colour: number) => {
+      this.drawShape = kind;
+      this.put(this.things, m, colour);
+      this.drawShape = 0;
+    };
+    let took = 0;
+    const trunk = this.avatars.trunk;
+    if (load.worn !== null) {
+      const m = wornAt(b.rig, trunk, b.p[CHEST]!, b.chestTurn(S.q), b.k, S.worn);
+      put(load.worn, m, load.wornColour);
+      if (load.worn === KIND.handbag && free & 1 && a.mode !== 'fall' && a.mode !== 'crouch') {
+        // Her hand on the strap, the elbow over the bag.
+        S.pa.set(...STRAP_HELD).applyMatrix4(m);
+        pole.copy(left).addScaledVector(S.up, -0.8).addScaledVector(S.fwd, -0.35);
+        this.fist(b, 0, S.pa, S.pb.copy(S.up).addScaledVector(S.fwd, -0.12).normalize(), pole);
+        took |= 1;
+      }
+    }
+    if (load.held === null) return took;
+    const side = load.held === KIND.shopping ? 0 : 1;
+    // Running from something, on the ground or with his hands up he lets it go; a hand that is busy only for a moment has it all the same.
+    if (a.panic || a.mode === 'fall' || a.mode === 'crouch' || c.state === 'dead') {
+      b.carried(side, side ? CUP_GRIP : BAG_GRIP, S.worn);
+      this.fallen.push({ kind: load.held, colour: load.heldColour, m: S.worn.clone(), v: new THREE.Vector3(c.vel.x * 0.6, 0.6, c.vel.z * 0.6), tip: 0, at: this.time });
+      if (this.fallen.length > FALLEN_MOST) this.fallen.shift();
+      load.held = null;
+      return took;
+    }
+    if (!(free & (side ? 2 : 1)) || a.sit > 0) return took;
+    const [sin, cos] = [Math.sin(a.yaw), Math.cos(a.yaw)];
+    if (side === 0) {
+      // Down his side by its weight: the arm swings a third as far as an empty one.
+      const wrist = b.p[ARMS[0] + 2]!;
+      const swing = clamp((wrist.x - S.shL.x) * sin + (wrist.z - S.shL.z) * cos, -0.3 * s, 0.3 * s) * 0.33;
+      S.pa.copy(S.shL).addScaledVector(up, -0.6 * s).addScaledVector(left, 0.075 * s);
+      S.pa.x += sin * swing;
+      S.pa.z += cos * swing;
+      pole.set(-sin, 0, -cos).addScaledVector(left, 0.3);
+      this.fist(b, 0, S.pa, S.pb.set(sin, 0, cos), pole);
+      // (It hangs from his fist, a little behind its swing.)
+      const at = S.d1.setFromMatrixPosition(b.carried(0, BAG_GRIP, S.inst));
+      S.worn.makeRotationFromEuler(S.e.set(clamp(-swing * 1.4, -0.2, 0.2), a.yaw, 0, 'YXZ')).setPosition(at);
+      put(load.held, S.worn, load.heldColour);
+      return took | 1;
+    }
+    // A cup before him, the forearm level, and up to his lips for a mouthful now and then.
+    const t = (this.time + hash(c.id, 95) * SIP_EVERY) % SIP_EVERY;
+    const k = a.mode === 'talk' ? 0 : smoothstep(0, 0.9, t) * (1 - smoothstep(2, 3, t));
+    const lips = b.lips(S.pc);
+    const face = S.d3.set(0, 0, 1).applyQuaternion(b.headTurn(S.q));
+    const tip = 0.95 * smoothstep(0.55, 1, k);
+    // (Its foot up, its rim to his mouth.)
+    const axis = S.pb.set(0, Math.cos(tip), 0).addScaledVector(face, -Math.sin(tip)).normalize();
+    S.pa.copy(S.shR).addScaledVector(fwd, 0.27 * s).addScaledVector(up, (-0.27 + 0.006 * Math.sin(this.time * 7)) * s).addScaledVector(left, 0.05 * s);
+    S.d1.copy(lips).addScaledVector(face, 0.03).addScaledVector(axis, -(CUP.tall - CUP.held));
+    S.pa.lerp(S.d1, k).addScaledVector(fwd, 0.06 * s * Math.sin(Math.PI * k));
+    pole.copy(up).negate().addScaledVector(left, -0.45).addScaledVector(fwd, -0.3);
+    S.wrist.copy(axis);
+    this.fist(b, 1, S.pa, S.wrist, pole);
+    b.fingers(1, HAND.cup);
+    const at = S.d1.setFromMatrixPosition(b.carried(1, CUP_GRIP, S.inst));
+    S.worn.makeRotationFromQuaternion(S.q.setFromUnitVectors(UP, S.wrist)).setPosition(at);
+    put(load.held, S.worn, load.heldColour);
+    return took | 2;
+  }
+
+  /** What a docker at a container's doors is about now (one of WORK, motions.ts Moves.work), how long, and for how long in all (s). */
+  private taskOf(c: Character): { is: number; at: number; of: number } {
+    let t = (this.time + hash(c.id, 96) * 60) % WORK.reduce((sum, [, of]) => sum + of, 0);
+    for (const [is, of] of WORK) {
+      if (t < of) return { is, at: t, of };
+      t -= of;
+    }
+    return { is: 0, at: 0, of: 1 };
+  }
+
+  /** His arms at it: on the locking bar, which he throws his weight back on, or about the paper he looks over. Returns the hands left free. */
+  private working(c: Character, b: Body, s: number, task: { is: number; at: number; of: number }): number {
+    const { left, up, pole } = S;
+    const on = smoothstep(0, 0.7, task.at) * (1 - smoothstep(task.of - 0.7, task.of, task.at));
+    if (task.is === TASK.bar && on > 0.02) {
+      // The bar beside the doors' seam stands upright just over half a metre before him (streetLife.ts), a little to his left.
+      const [sin, cos] = [Math.sin(c.heading), Math.cos(c.heading)];
+      for (const side of [0, 1] as const) {
+        const at = S.pa.set(c.pos.x + sin * 0.53 + cos * 0.2, c.pos.y + (side ? 1.34 : 1.0) * s, c.pos.z + cos * 0.53 - sin * 0.2);
+        gripAt(side, S.holdEnd2.set(0, 0, 0), S.d2.subVectors(at, b.p[ARMS[side] + 1]!), up, HAND.grip, S.gripR);
+        pole.copy(up).negate().addScaledVector(left, side ? -0.7 : 0.7);
+        b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole, on);
+      }
+      return 0;
+    }
+    if (task.is === TASK.paper && on > 0.5) {
+      this.put(this.envelope, b.carried(0, SHEET_GRIP, S.inst), 0xe9e7df);
+      b.fingers(0, HAND.leaf);
+      return 2;
+    }
+    return 3;
+  }
+
+  /** What was let go of: it falls, tips over and lies there a while. */
+  private drops(dt: number): void {
+    const height = this.avatars.solid?.height;
+    for (let i = this.fallen.length - 1; i >= 0; i--) {
+      const f = this.fallen[i]!;
+      const old = this.time - f.at - FALLEN_FOR;
+      if (old > 1) {
+        this.fallen.splice(i, 1);
+        continue;
+      }
+      const at = S.pa.setFromMatrixPosition(f.m);
+      // (Its middle comes down to half its own thickness over the ground.)
+      const low = (height ? height(at.x, at.z) : 0) + (f.kind === KIND.cup ? 0.04 : 0.065);
+      if (at.y > low || f.v.y > 0) {
+        f.v.y -= 9.8 * dt;
+        at.addScaledVector(f.v, dt);
+        at.y = Math.max(low, at.y);
+        const turn = Math.min(Math.PI / 2 - f.tip, dt * 4);
+        f.tip += turn;
+        f.m.setPosition(0, 0, 0).multiply(S.worn.makeRotationZ(turn)).setPosition(at);
+      } else if (f.tip < Math.PI / 2) {
+        const turn = Math.min(Math.PI / 2 - f.tip, dt * 7);
+        f.tip += turn;
+        f.m.setPosition(0, 0, 0).multiply(S.worn.makeRotationZ(turn)).setPosition(at);
+      }
+      this.drawShape = f.kind;
+      this.drawFade = 1 - Math.max(0, old);
+      this.put(this.things, f.m, f.colour);
+    }
+    this.drawShape = 0;
+    this.drawFade = 1;
   }
 
   /** Whose turn it is to talk in the group `c` stands or sits with (a few seconds each), or null when he is not in one. */
@@ -2854,10 +3054,19 @@ export class CrowdView {
   /** `m`, a long gun carried across the body, its barrel swung down about the grip where it would stand in a wall or a door's frame, and drawn in to him off a wall at his hands. */
   private tucked(c: Character, m: THREE.Matrix4, st: GunState, gun: Gun, low: boolean): void {
     const { grip, tip } = WEAPON_POINTS[gun];
-    let into = false;
+    const hold = S.pa.set(grip.x, grip.y, grip.z).applyMatrix4(m);
+    // How far his hands may come out from the middle of him: they may be through a door already, so from him outwards.
+    const off = Math.hypot(c.pos.x - hold.x, c.pos.z - hold.z);
+    const [ix, iz] = [(c.pos.x - hold.x) / (off || 1), (c.pos.z - hold.z) / (off || 1)];
+    // (Hanging down, the barrel is as much farther out than the grip as it lies above it.)
+    const clear = TUCK_CLEAR + tip.y - grip.y;
+    let out = low ? Math.min(TUCK_NEAR, off) : off;
+    while (out < off && !this.boarding.blocked?.(c.pos.x - ix * (out + clear), hold.y, c.pos.z - iz * (out + clear))) out = Math.min(off, out + 0.03);
+    const want = off - out;
+    let into = want > 0;
     const step = TUCK_STEP / Math.hypot(tip.x - grip.x, tip.y - grip.y, tip.z - grip.z);
     for (let k = TUCK_AT[1]; low && !into && k > TUCK_AT[0]; k -= step) {
-      const at = S.pa.set(lerp(grip.x, tip.x, k), lerp(grip.y, tip.y, k), lerp(grip.z, tip.z, k)).applyMatrix4(m);
+      const at = S.pb.set(lerp(grip.x, tip.x, k), lerp(grip.y, tip.y, k), lerp(grip.z, tip.z, k)).applyMatrix4(m);
       if (this.boarding.blocked?.(at.x, at.y, at.z)) into = true;
     }
     st.tuck = moveTowards(st.tuck, into ? 1 : 0, this.dt * TUCK_RATE);
@@ -2865,16 +3074,9 @@ export class CrowdView {
       st.drawnIn = 0;
       return;
     }
-    const hold = S.pa.set(grip.x, grip.y, grip.z).applyMatrix4(m);
     const dir = S.pb.setFromMatrixColumn(m, 2).normalize();
     const turn = Math.max(0, Math.acos(clamp(-dir.y, -1, 1)) - TUCK_LEFT) * smoothstep(0, 1, st.tuck);
-    // Straight in to the middle of him, as far as it takes to have the grip out of the wall.
-    const off = Math.hypot(c.pos.x - hold.x, c.pos.z - hold.z);
-    const [ix, iz] = [(c.pos.x - hold.x) / (off || 1), (c.pos.z - hold.z) / (off || 1)];
-    // (Looked for from him outwards: his hands may be through a door already.)
-    let out = into ? Math.min(TUCK_NEAR, off) : off;
-    while (out < off && !this.boarding.blocked?.(c.pos.x - ix * (out + TUCK_CLEAR), hold.y, c.pos.z - iz * (out + TUCK_CLEAR))) out = Math.min(off, out + 0.03);
-    const want = off - out;
+    // (Straight in to the middle of him.)
     st.drawnIn = moveTowards(st.drawnIn, want, this.dt * TUCK_IN);
     // (About the level axis across the barrel, from the way it points towards the floor.)
     S.qa.setFromAxisAngle(dir.set(dir.z, 0, -dir.x).normalize(), turn);

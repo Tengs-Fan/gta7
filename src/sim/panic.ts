@@ -18,6 +18,7 @@ import type { Sim } from './sim';
 import { isGun } from './specs';
 import type { SimSystem } from './systems';
 import { Weave } from './weave';
+import { laneDX, laneDZ } from '../world/roads';
 
 /** Dangers this near each other (m) are one zone. */
 const MERGE = 40;
@@ -380,15 +381,16 @@ export class PanicSystem implements SimSystem {
     let c = v.lastDriver && !v.lastDriver.removed ? v.lastDriver : null;
     // Dead, he does not come; in somebody's sight, he is not to be moved.
     if (c && (!c.alive || c.isPlayer || c.role !== 'civilian' || c.vehicle || sim.isVisible(c.pos.x, c.pos.y, c.pos.z))) return false;
-    const lane = sim.roads.nearestLane(v.pos.x, v.pos.z).lane;
+    const { lane, s: at } = sim.roads.nearestLane(v.pos.x, v.pos.z);
+    const [dx, dz] = [laneDX(lane, at), laneDZ(lane, at)];
     for (let tries = 0; tries < 12; tries++) {
       const along = this.rng.range(FETCH_FROM[0], FETCH_FROM[1]) * (this.rng.chance(0.5) ? 1 : -1);
       const side = (lane.line.width / 2 + 2) * (this.rng.chance(0.5) ? 1 : -1);
       const mid = leftOfMiddle(lane, v.pos.x, v.pos.z);
-      const mx = v.pos.x - lane.dz * mid;
-      const mz = v.pos.z + lane.dx * mid;
-      const x = mx + lane.dx * along + lane.dz * side;
-      const z = mz + lane.dz * along - lane.dx * side;
+      const mx = v.pos.x - dz * mid;
+      const mz = v.pos.z + dx * mid;
+      const x = mx + dx * along + dz * side;
+      const z = mz + dz * along - dx * side;
       if (sim.distToPlayer(x, z) < CLEAR_NEAR || sim.isVisible(x, 1, z) || !sim.world.isFree(x, z, 0.5) || !sim.world.lineOfSight(x, 1.2, z, v.pos.x, 1.1, v.pos.z)) continue;
       c ??= sim.spawnCharacter('civilian', x, z);
       c.pos.x = x;

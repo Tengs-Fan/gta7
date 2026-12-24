@@ -36,10 +36,10 @@ describe('AzuraLink: the timetable', () => {
       const t = 0.5 + k * 0.37;
       const a = trainAt(m, t);
       const b = trainAt(m, t + 3 * P);
-      expect(b.z).toBeCloseTo(a.z, 6);
+      expect(b.s).toBeCloseTo(a.s, 6);
       expect(b.dir).toBe(a.dir);
-      expect(a.z).toBeGreaterThanOrEqual(m.z0 - 1e-9);
-      expect(a.z).toBeLessThanOrEqual(m.z1 + 1e-9);
+      expect(a.s).toBeGreaterThanOrEqual(m.s0 - 1e-9);
+      expect(a.s).toBeLessThanOrEqual(m.s1 + 1e-9);
       expect(a.speed).toBeLessThanOrEqual(TRAIN_SPEED + 1e-9);
     }
   });
@@ -54,16 +54,16 @@ describe('AzuraLink: the timetable', () => {
       const s = trainAt(m, t);
       if (s.dwell > 0) {
         expect(s.speed).toBe(0);
-        expect(s.z).toBe(s.station === 0 ? m.z0 : m.z1);
+        expect(s.s).toBe(s.station === 0 ? m.s0 : m.s1);
         // It leaves the way of the other station.
         expect(s.dir).toBe(s.station === 0 ? 1 : -1);
         if (s.station === 0) north += dt;
         else south += dt;
       } else expect(s.station).toBe(-1);
       // Up to cruising speed by 30 m out, and moving smoothly: no jump from one moment to the next.
-      const along = Math.min(s.z - m.z0, m.z1 - s.z);
+      const along = Math.min(s.s - m.s0, m.s1 - s.s);
       if (along >= 30 - 1e-6) expect(s.speed).toBeCloseTo(TRAIN_SPEED, 6);
-      expect(Math.abs(trainAt(m, t + dt).z - s.z)).toBeLessThanOrEqual(TRAIN_SPEED * dt + 1e-6);
+      expect(Math.abs(trainAt(m, t + dt).s - s.s)).toBeLessThanOrEqual(TRAIN_SPEED * dt + 1e-6);
     }
     expect(north).toBeCloseTo(TRAIN_DWELL, 0);
     expect(south).toBeCloseTo(TRAIN_DWELL, 0);
@@ -99,7 +99,7 @@ describe('AzuraLink: the line', () => {
     const b = world().layout.bounds;
     expect(m.x).toBe((c.minX + c.maxX) / 2);
     expect(m.beamY).toBe(9.6);
-    for (const z of [m.z0, m.z1]) {
+    for (const z of [m.s0, m.s1]) {
       // Over the carriageway of the ring road's bridge, the train's end out over the promenade short of the footbridge.
       expect(canalDecks().some((d) => d.y === 0 && rectContains(d.rect, m.x, z))).toBe(true);
       expect(Math.abs(z) + TRAIN_LENGTH / 2).toBeGreaterThan(b.cityMaxZ + 8);
@@ -125,8 +125,8 @@ describe('AzuraLink: the line', () => {
       expect(zs[i]! - zs[i - 1]!).toBeLessThanOrEqual(40);
     }
     // The beam's ends rest near a pylon.
-    expect(zs[0]! - (m.z0 - TRAIN_LENGTH / 2)).toBeLessThan(5);
-    expect(m.z1 + TRAIN_LENGTH / 2 - zs[zs.length - 1]!).toBeLessThan(5);
+    expect(zs[0]! - (m.s0 - TRAIN_LENGTH / 2)).toBeLessThan(5);
+    expect(m.s1 + TRAIN_LENGTH / 2 - zs[zs.length - 1]!).toBeLessThan(5);
     // Each is solid from below a swimmer's band up to the beam, to boats and swimmers but not to sight.
     const pillars = W.grid.colliders.filter((c) => c.circle && c.cx === m.x);
     expect(pillars.length).toBe(m.pylons.length);
@@ -257,7 +257,7 @@ describe('AzuraLink: the sound', () => {
     const ear: Hearing = { x: m.x + 9, y: 2, z: 0, yaw: Math.PI, vx: 0, vz: 0 };
     const leave = nextDeparture(m, 0, 0);
     // Cruising: 30 m out after the 4 s it takes to reach 15 m/s, then 15 m a second.
-    const at = (z: number) => leave + 4 + (z - m.z0 - 30) / TRAIN_SPEED;
+    const at = (z: number) => leave + 4 + (z - m.s0 - 30) / TRAIN_SPEED;
     const hear = (z: number) => {
       voice.update(m, at(z), ear, 0);
       return { doppler: voice.doppler, ...voice.levels };
@@ -265,7 +265,7 @@ describe('AzuraLink: the sound', () => {
     const coming = hear(-80);
     const over = hear(0);
     const going = hear(80);
-    expect(trainAt(m, at(0)).z).toBeCloseTo(0, 6);
+    expect(trainAt(m, at(0)).s).toBeCloseTo(0, 6);
     expect(coming.doppler).toBeGreaterThan(1.02);
     expect(going.doppler).toBeLessThan(0.98);
     expect(over.doppler).toBeCloseTo(1, 6);
@@ -273,7 +273,7 @@ describe('AzuraLink: the sound', () => {
     expect(over.whoosh).toBeGreaterThan(10 * coming.whoosh);
     expect(over.hiss).toBeGreaterThan(0);
     // Stopped at a station a kilometre away: nothing.
-    const far = hear(m.z1);
+    const far = hear(m.s1);
     expect(far.rumble + far.hiss + far.whoosh + far.whine).toBe(0);
   });
 

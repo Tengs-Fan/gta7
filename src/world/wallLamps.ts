@@ -2,6 +2,7 @@
 // Out of reach and no collider: nothing breaks them.
 
 import { CURB_H } from './constants';
+import { worldX, worldZ } from './frame';
 import type { CityLayout } from './layout';
 
 export interface WallLamp {
@@ -19,6 +20,10 @@ export interface WallLamp {
 export const WALL_LAMP = { out: 0.62, y: 3.15 } as const;
 
 export function wallLamps({ garages }: Pick<CityLayout, 'garages'>): WallLamp[] {
-  const lou = garages.find((g) => g.poi === 'lou')?.rect;
-  return lou ? [{ x: lou.maxX + WALL_LAMP.out, y: CURB_H + WALL_LAMP.y, z: lou.minZ + 1.5, ground: CURB_H, dx: 1, dz: 0 }] : [];
+  const lou = garages.find((g) => g.poi === 'lou');
+  if (!lou) return [];
+  const f = lou.frame;
+  const x = lou.rect.maxX + WALL_LAMP.out;
+  const z = lou.rect.minZ + 1.5;
+  return [{ x: worldX(f, x, z), y: CURB_H + WALL_LAMP.y, z: worldZ(f, x, z), ground: CURB_H, dx: f.cos, dz: 0 - f.sin }];
 }

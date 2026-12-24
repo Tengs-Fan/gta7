@@ -5,12 +5,12 @@
 // cars are the vehicles standing in the garage, tracked per Sim. Only slot 0 owns properties for now.
 
 import { formatMoney } from '../core/math';
-import { rectContains } from '../world/layout';
-import { places } from './activities/places';
+import { inRect, places } from './activities/places';
 import { registerCompletion } from './completion';
 import { registerStatRow } from './statRows';
 import type { Vehicle } from './entities';
 import { applyMods, customsRefusal, MAX_MOD_LEVEL, MOD_CATEGORIES, setMods, type ModLevels } from './mods';
+import { isOwnCar } from './ownCar';
 import type { Progress } from './progress';
 import { registerSaveCodec } from './saveExt';
 import type { Sim } from './sim';
@@ -101,7 +101,7 @@ export function storedCars(sim: Sim): readonly Vehicle[] {
 }
 
 function inGarage(sim: Sim, v: Vehicle): boolean {
-  return rectContains(places(sim.world).garageArea, v.pos.x, v.pos.z);
+  return inRect(places(sim.world).garageArea, v.pos.x, v.pos.z);
 }
 
 function say(sim: Sim, text: string, duration = 3): void {
@@ -110,6 +110,7 @@ function say(sim: Sim, text: string, duration = 3): void {
 
 /** Why the garage turns `v` away, or null. */
 export function garageRefusal(v: Vehicle): string | null {
+  if (isOwnCar(v)) return 'Your truck has its own place, by the safehouse door.';
   if (v.spec.police) return "The garage won't take a police vehicle.";
   if (v.missionTag) return "That car isn't yours to keep.";
   if (v.destroyed || !v.drivable || v.burning) return "The garage won't take a wreck.";
@@ -211,7 +212,7 @@ function updateCustoms(sim: Sim): void {
   const slot = sim.players[0]!;
   const v = slot.character.vehicle;
   const bay = places(sim.world).customsBay;
-  if (!v || v.driver !== slot.character || slot.down || !rectContains(bay, v.pos.x, v.pos.z)) {
+  if (!v || v.driver !== slot.character || slot.down || !inRect(bay, v.pos.x, v.pos.z)) {
     r.customs = null;
     return;
   }

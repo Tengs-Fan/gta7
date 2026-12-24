@@ -4,7 +4,10 @@
 // randomness: hashes of positions), so tests check it directly. None of it is solid: the world's colliders, the spawns
 // and the markers never see it, and it keeps clear of every one of them.
 import { houseFence, housePorch, lotsOf, type HouseLot } from './city/houseLots';
-import { mkRect, rectContains, rectsOverlap, sandHeight, type Rect, type Side } from '../world/layout';
+import { IDENTITY, localX, localZ, toWorld, worldBounds, worldX, worldZ, type Frame } from '../world/frame';
+import { mkRect, rectContains, rectsOverlap, type Rect, type Side } from '../world/layout';
+import { beachX } from './city/shoreLand';
+import { toPlan, turned } from './placed';
 import type { StaticWorld } from '../world/staticWorld';
 import { hillRise, hillSignLetters, lookoutRail } from '../world/terrain';
 import { places } from '../sim/activities/places';
@@ -76,8 +79,9 @@ export function footprint(it: Pick<DressingItem, 'x' | 'z' | 'rot' | 'hx' | 'hz'
   return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([a, b]) => [x + a * it.hx * c + b * it.hz * s, z - a * it.hx * s + b * it.hz * c]);
 }
 
-function rectOf(it: Pick<DressingItem, 'x' | 'z' | 'rot' | 'hx' | 'hz' | 'back'>): Rect {
-  const pts = footprint(it);
+/** The box round an item's footprint, along the axes of the plan of `f`. */
+function rectOf(it: Pick<DressingItem, 'x' | 'z' | 'rot' | 'hx' | 'hz' | 'back'>, f: Frame = IDENTITY): Rect {
+  const pts = footprint(it).map(([x, z]) => [localX(f, x, z), localZ(f, x, z)] as const);
   return mkRect(Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1])));
 }
 
@@ -97,7 +101,8 @@ export class DressingRules {
   private readonly cell = 16;
   private readonly walk = new Map<string, Array<[number, number, number, number]>>();
   private readonly points = new Map<string, Array<[number, number, number, string]>>();
-  private readonly rects: Array<[Rect, number, string]> = [];
+  /** Rectangles, the frames they are laid out in, and how far (m) to keep off them. */
+  private readonly rects: Array<[Rect, Frame, number, string]> = [];
 
   constructor(private readonly world: StaticWorld) {
     const L = world.layout;
@@ -112,7 +117,7 @@ export class DressingRules {
     for (const p of L.parking) this.addPoint(p.x, p.z, 3.2, 'parking');
     for (const p of L.pois) {
       this.addPoint(p.x, p.z, 4, `poi ${p.id}`);
-      if (p.bay) this.rects.push([p.bay, 1, `bay ${p.id}`]);
+      if (p.bay) this.rects.push([p.bay, p.frame, 1, `bay ${p.id}`]);
     }
     for (const s of L.openSpots) this.addPoint(s.x, s.z, 3, 'pickup');
     L.props.forEach((q, i) => {
@@ -122,9 +127,9 @@ export class DressingRules {
     for (const p of world.parkLamps) this.addPoint(p.x, p.z, 0.6, 'park lamp');
     for (const r of L.ramps) {
       const half = Math.max(r.length, r.width) / 2 + 1.5;
-      this.rects.push([mkRect(r.x - half, r.z - half, r.x + half, r.z + half), 0, `ramp ${r.id}`]);
+      this.rects.push([mkRect(r.x - half, r.z - half, r.x + half, r.z + half), IDENTITY, 0, `ramp ${r.id}`]);
     }
-    for (const g of L.garages) this.rects.push([g.rect, 1.5, `garage ${g.poi}`]);
+    for (const g of L.garages) this.rects.push([g.rect, g.frame, 1.5, `garage ${g.poi}`]);
     const at = places(world);
     for (const d of at.depots) this.addPoint(d.x, d.z, 6, 'depot');
     this.addPoint(at.hospitalDrop.x, at.hospitalDrop.z, at.hospitalDrop.radius + 1, 'hospital drop');
@@ -132,7 +137,7 @@ export class DressingRules {
     this.addPoint(at.exportBoard.x, at.exportBoard.z, 3, 'export board');
     this.addPoint(at.garageMarker.x, at.garageMarker.z, 3, 'garage marker');
     this.addPoint(at.arcade.x, at.arcade.z, 3, 'arcade');
-    this.rects.push([at.crane, 1, 'crane'], [at.garageArea, 1, 'safehouse garage'], [at.customsBay, 1, 'customs bay']);
+    this.rects.push([at.crane, at.crane.frame, 1, 'crane'], [at.garageArea, at.garageArea.frame, 1, 'safehouse garage'], [at.customsBay, at.customsBay.frame, 1, 'customs bay']);
   }
 
   private key(cx: number, cz: number): string {
@@ -168,14 +173,13 @@ export class DressingRules {
     const pts = footprint(it);
     const samples: Array<[number, number]> = [[it.x, it.z], ...pts];
     for (let i = 0; i < 4; i++) samples.push([(pts[i]![0] + pts[(i + 1) % 4]![0]) / 2, (pts[i]![1] + pts[(i + 1) % 4]![1]) / 2]);
-    const box = rectOf(it);
     for (const [x, z] of samples) {
       if (this.world.isOnRoad(x, z)) return 'road';
       const k = this.key(Math.floor(x / this.cell), Math.floor(z / this.cell));
       for (const [ax, az, bx, bz] of this.walk.get(k) ?? []) if (segDist(x, z, ax, az, bx, bz) < 1.3) return 'walkway';
       for (const [px, pz, r, what] of this.points.get(k) ?? []) if (Math.hypot(x - px, z - pz) < r) return what;
     }
-    for (const [r, pad, what] of this.rects) if (rectsOverlap(r, box, pad)) return what;
+    for (const [r, f, pad, what] of this.rects) if (rectsOverlap(r, rectOf(it, f), pad)) return what;
     return null;
   }
 }
@@ -188,14 +192,19 @@ function item(kind: DressingKind, area: DressingArea, x: number, y: number, z: n
   return { kind, area, x, y, z, rot, color, owner, hx, hz, back: WALL_MOUNTED.has(kind) };
 }
 
+/** An item laid out in a plan, where it stands in the world. */
+const stand = (f: Frame, it: DressingItem): DressingItem => ({ ...it, x: worldX(f, it.x, it.z), z: worldZ(f, it.x, it.z), rot: it.rot + f.rot });
+
 /** Ocean Beach: umbrellas with towels and loungers on the dry sand by the boardwalk, nets, and lifeguard towers by the water. */
 function beach(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
-  const b = world.layout.bounds;
-  const x0 = b.beachStartX;
-  const sand = (x: number) => sandHeight(b, x);
+  const { top } = world.layout.beach;
+  const [z0, z1] = [top[1]!, top[top.length - 1]!];
+  /** The sand's edge by the boardwalk. */
+  const edge = (z: number) => beachX(top, Math.min(z1, Math.max(z0, z)))!;
+  const lay = (kind: DressingKind, x: number, lift: number, z: number, rot: number, color?: number) => item(kind, 'beach', x, world.baseGround(x, z) + lift, z, rot, color);
   const add = (it: DressingItem): boolean => {
     if (rules.violation(it)) return false;
-    if (world.layout.decks.some((d) => rectsOverlap(d.rect, rectOf(it), 2))) return false;
+    if (world.layout.decks.some((d) => rectsOverlap(d.rect, rectOf(it, d.frame), 2))) return false;
     // An umbrella's canopy is overhead: only its pole keeps the others off.
     const r = (o: DressingItem) => (o.kind === 'umbrella' ? 0.25 : Math.max(o.hx, o.hz));
     if (out.some((o) => o.area === 'beach' && Math.hypot(o.x - it.x, o.z - it.z) < r(o) + r(it) + 0.3)) return false;
@@ -203,41 +212,41 @@ function beach(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     return true;
   };
   // Lifeguard towers by the water every 120 m, each with a surfboard or two stood in the sand.
-  for (let z = b.landMinZ + 70, k = 0; z < b.landMaxZ - 60; z += 120, k++) {
+  for (let z = z0 + 70, k = 0; z < z1 - 60; z += 120, k++) {
     for (let dz = 0; dz < 40; dz += 4) {
-      const x = x0 + 31;
-      if (!add(item('lifeguard', 'beach', x, sand(x), z + dz, -Math.PI / 2))) continue;
+      const x = edge(z + dz) + 31;
+      if (!add(lay('lifeguard', x, 0, z + dz, -Math.PI / 2))) continue;
       for (let s = 0; s < 2; s++) {
         const sx = x - 0.4 + s * 0.7;
-        add(item('surfboard', 'beach', sx, sand(sx), z + dz + 2.4 + s * 0.5, -Math.PI / 2 + (s - 0.5) * 0.5, PALETTE[(k + s * 3) % PALETTE.length]!));
+        add(lay('surfboard', sx, 0, z + dz + 2.4 + s * 0.5, -Math.PI / 2 + (s - 0.5) * 0.5, PALETTE[(k + s * 3) % PALETTE.length]!));
       }
       break;
     }
   }
   // Two volleyball courts on the dry sand, the nets running across the beach.
-  for (const [k, z] of [[0, b.landMinZ + 260], [1, b.landMaxZ - 300]] as const) {
+  for (const [k, z] of [[0, z0 + 260], [1, z1 - 300]] as const) {
     for (let dz = 0; dz < 60; dz += 6) {
-      const x = x0 + 8.5;
-      if (add(item('volleyball', 'beach', x, sand(x), z + dz, Math.PI / 2))) break;
+      const x = edge(z + dz) + 8.5;
+      if (add(lay('volleyball', x, 0, z + dz, Math.PI / 2))) break;
     }
     void k;
   }
-  for (let z = b.landMinZ + 40, k = 0; z < b.landMaxZ - 40; z += 4.5, k++) {
+  for (let z = z0 + 40, k = 0; z < z1 - 40; z += 4.5, k++) {
     const h = hash01(41, k);
     if (h < 0.12) continue;
     // Two loose rows: near the boardwalk and further out.
-    const ux = x0 + (k % 2 ? 3.5 : 9) + hash01(42, k) * 3.5;
     const uz = z + (hash01(43, k) - 0.5) * 6;
+    const ux = edge(uz) + (k % 2 ? 3.5 : 9) + hash01(42, k) * 3.5;
     const color = PALETTE[Math.floor(hash01(44, k) * PALETTE.length)]!;
-    if (!add(item('umbrella', 'beach', ux, sand(ux), uz, hash01(45, k) * 6.28, color))) continue;
+    if (!add(lay('umbrella', ux, 0, uz, hash01(45, k) * 6.28, color))) continue;
     const tx = ux + 0.9 + hash01(46, k) * 0.4;
-    add(item('towel', 'beach', tx, sand(tx) + 0.005, uz + 1.6 * (hash01(47, k) < 0.5 ? -1 : 1), (hash01(48, k) - 0.5) * 0.6, PALETTE[Math.floor(hash01(49, k) * PALETTE.length)]!));
+    add(lay('towel', tx, 0.005, uz + 1.6 * (hash01(47, k) < 0.5 ? -1 : 1), (hash01(48, k) - 0.5) * 0.6, PALETTE[Math.floor(hash01(49, k) * PALETTE.length)]!));
     if (hash01(50, k) < 0.55) {
       const lx = ux - 1.2;
-      add(item('lounger', 'beach', lx, sand(lx), uz - 1.9, Math.PI / 2 + (hash01(51, k) - 0.5) * 0.4, 0xffffff));
+      add(lay('lounger', lx, 0, uz - 1.9, Math.PI / 2 + (hash01(51, k) - 0.5) * 0.4, 0xffffff));
     } else {
       const tx2 = ux - 0.9;
-      add(item('towel', 'beach', tx2, sand(tx2) + 0.005, uz + 1.4, (hash01(52, k) - 0.5) * 0.6, PALETTE[Math.floor(hash01(53, k) * PALETTE.length)]!));
+      add(lay('towel', tx2, 0.005, uz + 1.4, (hash01(52, k) - 0.5) * 0.6, PALETTE[Math.floor(hash01(53, k) * PALETTE.length)]!));
     }
   }
 }
@@ -257,18 +266,24 @@ function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
   const farmhouse = attractionOf(world.layout, 'farm').anchors.house;
   for (const { building: b, lot, front } of houseLots(world)) {
     const id = b.id;
+    const f = b.frame;
     const fp = b.rect;
+    const round = worldBounds(f, lot);
+    const near = world.layout.buildings.filter((o) => o !== b && rectsOverlap(worldBounds(o.frame, o.rect), round, 1));
     const [ox, oz] = sideOutward(front);
     // Along the front: +a runs (tx, tz).
     const tx = -oz, tz = ox;
     const facing = Math.atan2(ox, oz);
-    const ground = (x: number, z: number) => world.groundHeight(x, z);
-    const add = (it: DressingItem): boolean => {
+    /** An item in the plan, set on the ground there. */
+    const add = (kind: DressingKind, x: number, z: number, rot: number, color = 0xffffff): boolean => {
+      const plan = item(kind, 'yard', x, 0, z, rot, color, id);
+      const it = stand(f, plan);
+      it.y = world.groundHeight(it.x, it.z);
       if (rules.violation(it)) return false;
-      const r = rectOf(it);
+      const r = rectOf(plan);
       if (rectsOverlap(r, fp, 0.15)) return false;
       if (!(r.minX >= lot.minX + 0.05 && r.maxX <= lot.maxX - 0.05 && r.minZ >= lot.minZ + 0.05 && r.maxZ <= lot.maxZ - 0.05)) return false;
-      if (world.layout.buildings.some((o) => o !== b && rectsOverlap(o.rect, r, 0.3))) return false;
+      if (near.some((o) => rectsOverlap(o.rect, rectOf(it, o.frame), 0.3))) return false;
       out.push(it);
       return true;
     };
@@ -284,25 +299,25 @@ function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     // Mailbox: just inside the front edge, beside the path to the door.
     const ma = (half * 0.5 + 0.8) * (h(1) < 0.5 ? -1 : 1);
     const [mx, mz] = place(edge - 0.55, ma);
-    add(item('mailbox', 'yard', mx, ground(mx, mz), mz, facing, PALETTE[Math.floor(h(2) * PALETTE.length)]!, id));
+    add('mailbox', mx, mz, facing, PALETTE[Math.floor(h(2) * PALETTE.length)]!);
     // Shrubs along the front wall, leaving the door path in the middle clear.
     for (const s of id === farmhouse ? [] : [-1, 1]) {
-      for (const f of [0.3, 0.45, 0.62, 0.8, 0.94]) {
+      for (const k of [0.3, 0.45, 0.62, 0.8, 0.94]) {
         // The two that every house has, and by its hash the others between them: a bed, not two balls.
-        if (f !== 0.45 && f !== 0.8 && h(20 + s * 3 + f * 10) < 0.35) continue;
-        if (f >= 0.8 && half < 4) continue;
+        if (k !== 0.45 && k !== 0.8 && h(20 + s * 3 + k * 10) < 0.35) continue;
+        if (k >= 0.8 && half < 4) continue;
         // In front of the porch where it reaches this far along.
-        const [sx, sz] = place(wall + 0.75 + (Math.abs(s * half * f) < porch.half + 0.6 ? porch.depth : 0), s * half * f);
-        add(item('shrub', 'yard', sx, ground(sx, sz), sz, facing + h(10 + s * 3 + f * 10) * 0.6, 0xffffff, id));
+        const [sx, sz] = place(wall + 0.75 + (Math.abs(s * half * k) < porch.half + 0.6 ? porch.depth : 0), s * half * k);
+        add('shrub', sx, sz, facing + h(10 + s * 3 + k * 10) * 0.6);
       }
     }
     // A planter by the door.
     const [px, pz] = place(wall + porch.depth + 0.4, (h(3) < 0.5 ? -1 : 1) * 1.35);
-    if (id !== farmhouse) add(item('planter', 'yard', px, ground(px, pz), pz, 0, 0xffffff, id));
+    if (id !== farmhouse) add('planter', px, pz, 0);
     // A wheelie bin beside the house, at its front corner.
     const side = h(4) < 0.5 ? -1 : 1;
     const [bx, bz] = place(wall - 0.9, side * (half + 0.75));
-    add(item('wheelie', 'yard', bx, ground(bx, bz), bz, facing, h(5) < 0.5 ? 0x24452f : 0x2f3a40, id));
+    add('wheelie', bx, bz, facing, h(5) < 0.5 ? 0x24452f : 0x2f3a40);
     // A picket fence down the lot's +x or +z side (the neighbour has the other), from the front edge back.
     const sideEdge = Math.abs(tx) > 0.5 ? lot.maxX - 0.12 : lot.maxZ - 0.12;
     const depthMin = Math.abs(ox) > 0.5 ? lot.minX : lot.minZ;
@@ -311,7 +326,7 @@ function yards(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     if (id === farmhouse || houseFence(b) === 'picket') for (let d = depthMin + 0.6 + 1; d + 1 <= depthMax - 0.6; d += 2) {
       const fx = Math.abs(ox) > 0.5 ? d : sideEdge;
       const fz = Math.abs(ox) > 0.5 ? sideEdge : d;
-      add(item('fence', 'yard', fx, ground(fx, fz), fz, Math.abs(ox) > 0.5 ? 0 : Math.PI / 2, 0xffffff, id));
+      add('fence', fx, fz, Math.abs(ox) > 0.5 ? 0 : Math.PI / 2);
     }
   }
 }
@@ -324,22 +339,23 @@ function decks(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
   const lamps = L.props.filter((p) => p.kind === 'lamp');
   if (pier) {
     const r = pier.rect;
+    const wheel = ferris && toPlan(pier.frame, ferris).x;
     for (const [z, rot] of [[r.minZ + 0.1, 0], [r.maxZ - 0.1, Math.PI]] as const) {
       for (let x = r.minX + 6 + 1.2; x + 1.2 <= r.maxX - 0.2; x += 2.4) {
-        if (ferris && Math.abs(x - ferris.x) < 14) continue;
-        const it = item('rail', 'deck', x, pier.y, z, rot, 0xffffff);
+        if (wheel !== undefined && Math.abs(x - wheel) < 14) continue;
+        const it = stand(pier.frame, item('rail', 'deck', x, pier.y, z, rot, 0xffffff));
         if (!rules.violation(it)) out.push(it);
       }
     }
     // The far end.
     for (let z = r.minZ + 1.3; z + 1.2 <= r.maxZ - 0.1; z += 2.4) {
-      const it = item('rail', 'deck', r.maxX - 0.1, pier.y, z, Math.PI / 2, 0xffffff);
+      const it = stand(pier.frame, item('rail', 'deck', r.maxX - 0.1, pier.y, z, Math.PI / 2, 0xffffff));
       if (!rules.violation(it)) out.push(it);
     }
   }
   // The Marina: railings along the main deck's open edges out over the water (gaps where the finger piers join, and
   // none on its landward stretch over the sand) and across the fingers' far ends; bollards on the fingers, where the
-  // boats lie, and on the unrailed part of the main deck.
+  // boats lie, and on the unrailed part of the main deck. (All its decks stand by one frame.)
   const marina = L.decks.filter((d) => d.name === 'Marina');
   const main = marina.find((d) => d.rect.maxX - d.rect.minX > d.rect.maxZ - d.rect.minZ);
   const fingers = marina.filter((d) => d !== main);
@@ -351,18 +367,18 @@ function decks(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     for (const [z, rot, edge] of [[r.minZ + 0.1, 0, 'min'], [r.maxZ - 0.1, Math.PI, 'max']] as const) {
       for (let x = railFrom + 1.2; x + 1.2 <= r.maxX - 0.2; x += 2.4) {
         if (edge === 'max' && (joins(x - 1.2) || joins(x + 1.2))) continue;
-        const it = item('rail', 'deck', x, main.y, z, rot, 0xffffff);
-        if (!rules.violation(it) && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 1.4)) out.push(it);
+        const it = stand(main.frame, item('rail', 'deck', x, main.y, z, rot, 0xffffff));
+        if (!rules.violation(it) && !lamps.some((l) => Math.hypot(l.x - it.x, l.z - it.z) < 1.4)) out.push(it);
       }
     }
     for (let z = r.minZ + 1.3; z + 1.2 <= r.maxZ - 0.1; z += 2.4) {
-      const it = item('rail', 'deck', r.maxX - 0.1, main.y, z, Math.PI / 2, 0xffffff);
+      const it = stand(main.frame, item('rail', 'deck', r.maxX - 0.1, main.y, z, Math.PI / 2, 0xffffff));
       if (!rules.violation(it)) out.push(it);
     }
   }
   for (const f of fingers) {
     const r = f.rect;
-    const it = item('rail', 'deck', (r.minX + r.maxX) / 2, f.y, r.maxZ - 0.1, Math.PI, 0xffffff);
+    const it = stand(f.frame, item('rail', 'deck', (r.minX + r.maxX) / 2, f.y, r.maxZ - 0.1, Math.PI, 0xffffff));
     if (!rules.violation(it)) out.push(it);
   }
   for (const d of marina) {
@@ -373,9 +389,9 @@ function decks(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
       for (const s of [0, 1]) {
         const x = long ? (s ? r.maxX - 0.3 : r.minX + 0.3) : r.minX + t;
         const z = long ? r.minZ + t : (s ? r.maxZ - 0.3 : r.minZ + 0.3);
-        if (long ? false : x < L.bounds.beachStartX + 4 || railed(x, z)) continue;
-        const it = item('bollard', 'deck', x, d.y, z, 0);
-        if (!rules.violation(it) && !lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 1)) out.push(it);
+        const it = stand(d.frame, item('bollard', 'deck', x, d.y, z, 0));
+        if (long ? false : it.x < (beachX(L.beach.top, it.z) ?? -Infinity) + 4 || railed(x, z)) continue;
+        if (!rules.violation(it) && !lamps.some((l) => Math.hypot(l.x - it.x, l.z - it.z) < 1)) out.push(it);
       }
     }
   }
@@ -386,8 +402,9 @@ function decks(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
  * clear). Drawn only: people and cars pass through it, as through the yards' picket fences.
  */
 function cemeteryFence(world: StaticWorld, rules: DressingRules, out: DressingItem[]): void {
-  const { fence: r, gate } = attractionOf(world.layout, 'cemetery').anchors;
-  const y = world.groundHeight((r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2);
+  const { frame, anchors: { fence: r, gate } } = attractionOf(world.layout, 'cemetery');
+  const mid = toWorld(frame, (r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2);
+  const y = world.groundHeight(mid.x, mid.z);
   const run = DRESSING_SIZE.ironfence[0] * 2;
   const along = (x0: number, z0: number, x1: number, z1: number) => {
     const len = Math.hypot(x1 - x0, z1 - z0);
@@ -400,7 +417,7 @@ function cemeteryFence(world: StaticWorld, rules: DressingRules, out: DressingIt
       const x = x0 + ux * t;
       const z = z0 + uz * t;
       if (z0 === z1 && z0 === r.minZ + 0.1 && x > gate.x0 - run / 2 && x < gate.x1 + run / 2) continue;
-      const it = item('ironfence', 'cemetery', x, y, z, Math.atan2(uz, ux) === 0 ? 0 : Math.PI / 2, 0xffffff);
+      const it = stand(frame, item('ironfence', 'cemetery', x, y, z, Math.atan2(uz, ux) === 0 ? 0 : Math.PI / 2, 0xffffff));
       if (!rules.violation(it)) out.push(it);
     }
   };
@@ -421,8 +438,9 @@ const RAIL_CLEAR = 0.4;
 /** An enterable garage as the furnishing sees it. Local frame: `u` across the opening, `w` in from the opening. */
 export interface GarageSpec {
   name: string;
-  /** Footprint, and the walls' inner faces in the local frame. */
+  /** Footprint, in the plan of `frame`. */
   rect: Rect;
+  frame: Frame;
   /** World position of local (0, 0): the middle of the opening; (ax, az) is +u, (dx, dz) is +w (inwards). */
   ox: number;
   oz: number;
@@ -445,6 +463,14 @@ export const SAFEHOUSE_BAY_LENGTH = 5.4;
 /** Lou's and the spray shacks: one drive-in lane down the middle. */
 export const GARAGE_LANE = 3.6;
 
+/** A garage laid out in a plan, its opening and its axes turned into the world. */
+function standing(f: Frame, g: GarageSpec): GarageSpec {
+  const { x: ox, z: oz } = toWorld(f, g.ox, g.oz);
+  const [ax, az] = turned(f, g.ax, g.az);
+  const [dx, dz] = turned(f, g.dx, g.dz);
+  return { ...g, ox, oz, ax, az, dx, dz };
+}
+
 export function garageSpecs(world: StaticWorld): GarageSpec[] {
   const out: GarageSpec[] = [];
   for (const g of world.layout.garages) {
@@ -461,25 +487,25 @@ export function garageSpecs(world: StaticWorld): GarageSpec[] {
     const width = Math.abs(ox) > 0.5 ? r.maxZ - r.minZ : r.maxX - r.minX;
     const depth = Math.abs(ox) > 0.5 ? r.maxX - r.minX : r.maxZ - r.minZ;
     const halfWidth = width / 2 - t;
-    out.push({
-      name: g.poi, rect: r, ox: cx + ox * depth / 2, oz: cz + oz * depth / 2, ax, az, dx, dz,
+    out.push(standing(g.frame, {
+      name: g.poi, rect: r, frame: g.frame, ox: cx + ox * depth / 2, oz: cz + oz * depth / 2, ax, az, dx, dz,
       halfWidth, depth: depth - t, ceiling: g.height, bays: [[-GARAGE_LANE / 2, 0, GARAGE_LANE / 2, depth - t]], bayHeight: 2.9, entrance: 1.5,
-    });
+    }));
   }
   const at = places(world);
   const a = at.garageArea;
-  const bays = at.garageBays;
-  // The carport opens to -x (the street); its back wall stands at +x, 0.12 m thick.
+  const bays = at.garageBays.map((s) => toPlan(a.frame, s));
+  // The carport opens to its plan's -x (the street); its back wall stands at +x, 0.12 m thick.
   const bx = bays[0]!.x;
-  out.push({
-    name: 'safehouse', rect: a, ox: a.minX, oz: (a.minZ + a.maxZ) / 2, ax: 0, az: -1, dx: 1, dz: 0,
+  out.push(standing(a.frame, {
+    name: 'safehouse', rect: a, frame: a.frame, ox: a.minX, oz: (a.minZ + a.maxZ) / 2, ax: 0, az: -1, dx: 1, dz: 0,
     halfWidth: (a.maxZ - a.minZ) / 2, depth: a.maxX - a.minX - 0.12, ceiling: 3.1,
     bays: bays.map((s) => {
       const u = (a.minZ + a.maxZ) / 2 - s.z;
       return [u - 1.7, bx - SAFEHOUSE_BAY_LENGTH / 2 - a.minX, u + 1.7, bx + SAFEHOUSE_BAY_LENGTH / 2 - a.minX] as [number, number, number, number];
     }),
     bayHeight: 2.6, entrance: 0.6,
-  });
+  }));
   return out;
 }
 

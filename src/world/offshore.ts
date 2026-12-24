@@ -3,6 +3,7 @@
 // (generateCity runs it after assignGroundFloors): it only appends props, ground, a deck and a headland, and draws from
 // its own generator, so every prop index and every draw of the shared generator stays what it was.
 
+import { IDENTITY } from './frame';
 import { Rng } from '../core/rng';
 import { CURB_H, WATER_Y } from './constants';
 import { addProp, hashInts, mkRect, rectsMinus, type CityLayout, type Rect } from './layout';
@@ -46,6 +47,9 @@ const TURBINE_ROWS: ReadonlyArray<{ z: number; x: readonly number[] }> = [
 /** The Key: a body of rock and turf, and a knoll to its north where the battery stands. */
 const KEY_RECTS: readonly Rect[] = [mkRect(215, -660, 285, -610), mkRect(230, -680, 270, -655)];
 
+/** Its shore on a plan that bends, clockwise. */
+const KEY_COAST = [230, -680, 270, -680, 270, -660, 285, -660, 285, -610, 215, -610, 215, -660, 230, -660];
+
 /** Fort Contraband's ground plan: the yard inside its walls. */
 const FORT = mkRect(232, -676, 268, -640);
 const WALL_T = 0.8;
@@ -55,12 +59,13 @@ export function buildOffshore(layout: CityLayout): void {
   for (const row of TURBINE_ROWS) for (const x of row.x) addProp(layout, 'turbine', x, row.z, 0, 1, WATER_Y);
 
   layout.headlands.push({ name: KEY_NAME, y: CURB_H, rects: [...KEY_RECTS] });
+  layout.shape?.addLand({ pts: Float64Array.from(KEY_COAST), edge: KEY_COAST.filter((_, k) => k % 2 === 0).map(() => 'rock') });
   // Turf over the rock; bare dirt in the fort's yard and along the path down to the jetty.
   const path = mkRect(247, FORT.maxZ, 253, -610);
   const [body, knoll] = KEY_RECTS as [Rect, Rect];
   const land = [body, mkRect(knoll.minX, knoll.minZ, knoll.maxX, body.minZ)];
-  for (const r of rectsMinus(land, [FORT, path])) layout.ground.push({ rect: r, kind: 'grass' });
-  layout.ground.push({ rect: FORT, kind: 'dirt' }, { rect: path, kind: 'dirt' });
+  for (const r of rectsMinus(land, [FORT, path])) layout.ground.push({ frame: IDENTITY, rect: r, kind: 'grass' });
+  layout.ground.push({ frame: IDENTITY, rect: FORT, kind: 'dirt' }, { frame: IDENTITY, rect: path, kind: 'dirt' });
 
   // The battery's walls, broken down to between 1 and 2.5 m: two embrasures for the guns on the seaward side, breaches
   // in the flanks, a gateway towards the jetty, and the shell of a powder magazine in the yard.
@@ -90,6 +95,6 @@ export function buildOffshore(layout: CityLayout): void {
 
   // Three palms bent by the sea wind, and the jetty on the bay side with a lamp at its end.
   for (const [x, z] of [[220, -653], [279, -655], [223, -616]] as const) addProp(layout, 'palm', x, z, rng.range(0, Math.PI * 2), rng.range(0.95, 1.25));
-  layout.decks.push({ rect: mkRect(248, -612, 252, -586), y: 0.45, name: KEY_NAME, bridge: false });
+  layout.decks.push({ frame: IDENTITY, rect: mkRect(248, -612, 252, -586), y: 0.45, name: KEY_NAME, bridge: false });
   addProp(layout, 'lamp', 251.4, -588.5, -Math.PI / 2, 1, 0.45);
 }

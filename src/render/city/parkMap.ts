@@ -4,6 +4,7 @@
 // texture), the grass blades keep off what is not lawn, and parks.ts plants the beds and furnishes the pits. No collider,
 // spawn or prop comes from here.
 
+import { inPlanRect, localX, localZ, type Frame } from '../../world/frame';
 import { hashInts, type CityLayout, type Rect } from '../../world/layout';
 import { hillSignLetters } from '../../world/terrain';
 
@@ -36,6 +37,8 @@ export interface ParkArea {
   zone: string;
   /** Paved in slabs from edge to edge, but for its lawns. */
   square: boolean;
+  /** Where its plan stands; everything below lies in the plan. */
+  frame: Frame;
   box: Rect;
   cx: number;
   cz: number;
@@ -115,10 +118,11 @@ export function parkPlan(layout: CityLayout): ParkArea[] {
     const [cx, cz] = [(block.lot.minX + block.lot.maxX) / 2, (block.lot.minZ + block.lot.maxZ) / 2];
     const box = square ? { minX: cx - 34, minZ: block.lot.minZ, maxX: cx + 34, maxZ: block.lot.maxZ } : block.lot;
     const inside = (p: { x: number; z: number }) => p.x > box.minX && p.x < box.maxX && p.z > box.minZ && p.z < box.maxZ;
-    const trees = layout.props.filter((p) => p.kind === 'tree' && inside(p)).map((p) => ({ x: p.x, z: p.z, r: 0.32 * p.scale }));
-    const bushes = layout.props.filter((p) => p.kind === 'bush' && inside(p)).map((p) => ({ x: p.x, z: p.z, r: 0.85 * p.scale }));
-    const lawns = layout.ground.filter((g) => g.kind === 'grass' && g.rect.minX >= box.minX && g.rect.maxX <= box.maxX && g.rect.minZ >= box.minZ && g.rect.maxZ <= box.maxZ).map((g) => g.rect);
-    const area: ParkArea = { zone: block.zone, square, box, cx, cz, trees, bushes, paths: [], beds: [], lawns, pit: null, u, v };
+    const growing = (kind: 'tree' | 'bush', r: number) => layout.props.filter((p) => p.kind === kind).map((p) => ({ x: localX(block.frame, p.x, p.z), z: localZ(block.frame, p.x, p.z), r: r * p.scale })).filter(inside);
+    const trees = growing('tree', 0.32);
+    const bushes = growing('bush', 0.85);
+    const lawns = layout.ground.filter((g) => g.kind === 'grass' && g.frame === block.frame && g.rect.minX >= box.minX && g.rect.maxX <= box.maxX && g.rect.minZ >= box.minZ && g.rect.maxZ <= box.maxZ).map((g) => g.rect);
+    const area: ParkArea = { zone: block.zone, square, frame: block.frame, box, cx, cz, trees, bushes, paths: [], beds: [], lawns, pit: null, u, v };
     const [w, h] = [Math.ceil((box.maxX - box.minX + 2) / PARK_STEP), Math.ceil((box.maxZ - box.minZ + 2) / PARK_STEP)];
     // Side by side while they fit, the small ones over each other.
     if (w > 400) u += w + 2;
@@ -251,10 +255,11 @@ export function parkMapData(layout: CityLayout): Uint8Array {
   return data;
 }
 
-/** The map at (x, z), its four channels from 0 to 255, or null outside the parks. */
-export function parkAt(layout: CityLayout, x: number, z: number): Uint8Array | null {
-  const a = parkPlan(layout).find((q) => x > q.box.minX && x < q.box.maxX && z > q.box.minZ && z < q.box.maxZ);
+/** The map at the world's (wx, wz), its four channels from 0 to 255, or null outside the parks. */
+export function parkAt(layout: CityLayout, wx: number, wz: number): Uint8Array | null {
+  const a = parkPlan(layout).find((q) => inPlanRect(q.frame, q.box, wx, wz));
   if (!a) return null;
+  const [x, z] = [localX(a.frame, wx, wz), localZ(a.frame, wx, wz)];
   const k = ((a.v + Math.floor((z - a.box.minZ + PARK_MARGIN) / PARK_STEP)) * PARK_MAP + a.u + Math.floor((x - a.box.minX + PARK_MARGIN) / PARK_STEP)) * 4;
   return parkMapData(layout).subarray(k, k + 4);
 }

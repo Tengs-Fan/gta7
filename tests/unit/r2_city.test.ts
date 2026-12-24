@@ -108,7 +108,8 @@ const STREET_FACING_DIST = 10;
  * corners' signals (the props from firstQuaySignal on) and that field, as the layout stood before they stood again.
  */
 function layoutHash(older = false): string {
-  const full = generateCity();
+  // Without what the straight grid's street plan adds to it (docs/map-shape.md): its streets, kerbs and coast, and below every frame and outline.
+  const { streets: _s, plan: _p, shape: _h, kerbs: _k, coast: _c, beach: _b, ...full } = generateCity();
   const { firstQuaySignal, ...before } = full;
   const L = older ? { ...before, props: full.props.slice(0, firstQuaySignal) } : full;
   const buildings = L.buildings.map((b) => {
@@ -120,8 +121,9 @@ function layoutHash(older = false): string {
     return r;
   });
   // Fix pass 3 turned the pier's railing lamps (the lamps on a deck) to face the deck: undo that half turn.
-  const props = L.props.map((p) => (p.kind === 'lamp' && p.y === 0.45 ? { ...p, rot: p.rot === 0 ? Math.PI : 0 } : p));
-  return createHash('sha256').update(JSON.stringify({ ...L, buildings, props })).digest('hex');
+  // The containers along x had a quarter turn that nothing read, their width and depth being swapped already.
+  const props = L.props.map((p) => (p.kind === 'lamp' && p.y === 0.45 ? { ...p, rot: p.rot === 0 ? Math.PI : 0 } : p.kind === 'container' && p.w > p.d ? { ...p, rot: Math.PI / 2 } : p));
+  return createHash('sha256').update(JSON.stringify({ ...L, buildings, props }, (k, v) => (k === 'outline' || (k === 'frame' && 'rot' in v) ? undefined : v))).digest('hex');
 }
 
 interface Wall {

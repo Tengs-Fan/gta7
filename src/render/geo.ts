@@ -2,6 +2,7 @@
 // a handful of BufferGeometries (one per material).
 
 import * as THREE from 'three';
+import { IDENTITY, worldX, worldZ, type Frame } from '../world/frame';
 
 export type RGB = readonly [number, number, number];
 
@@ -38,6 +39,8 @@ export class GeoBuilder {
   private seeds: number[] = [];
   private idx: number[] = [];
   private n = 0;
+  /** The first vertex that stand() has not been asked about. */
+  private plan = 0;
   /** Written to the per-vertex float attribute `aSeed` of every vertex added while set (seeded builders only). */
   seed = 0;
 
@@ -52,6 +55,23 @@ export class GeoBuilder {
 
   get indexCount(): number {
     return this.idx.length;
+  }
+
+  /**
+   * What was added since the last call was laid out in the plan of `f`: turns and moves it to where that stands in the world.
+   * Its uvs stay the plan's, so that a pattern runs along a turned wall as along a straight one.
+   */
+  stand(f: Frame): void {
+    if (f !== IDENTITY) {
+      for (let i = this.plan * 3; i < this.pos.length; i += 3) {
+        const [x, z, nx, nz] = [this.pos[i]!, this.pos[i + 2]!, this.nrm[i]!, this.nrm[i + 2]!];
+        this.pos[i] = worldX(f, x, z);
+        this.pos[i + 2] = worldZ(f, x, z);
+        this.nrm[i] = f.cos * nx + f.sin * nz;
+        this.nrm[i + 2] = f.cos * nz - f.sin * nx;
+      }
+    }
+    this.plan = this.n;
   }
 
   /** Adds a quad with vertices a, b, c, d in counter-clockwise order seen from the front. */
@@ -175,6 +195,63 @@ export class GeoBuilder {
       }
     }
     this.n += xs.length * zs.length;
+  }
+
+  /**
+   * heightGrid's quads where `side` is 0 or less at the lattice's points, cut along the line where it is 0: two calls with
+   * `side` and its negative fill the rectangle and share that line's vertices. World uvs only.
+   */
+  heightGridWhere(minX: number, minZ: number, maxX: number, maxZ: number, step: number, h: (x: number, z: number) => number, side: (x: number, z: number) => number, scale: number): void {
+    const lattice = (a: number, b: number) => {
+      const out = [a];
+      for (let v = (Math.floor(a / step) + 1) * step; v < b - 1e-6; v += step) if (v > a + 1e-6) out.push(v);
+      out.push(b);
+      return out;
+    };
+    const xs = lattice(minX, maxX);
+    const zs = lattice(minZ, maxZ);
+    const row = xs.length;
+    const on = zs.flatMap((z) => xs.map((x) => side(x, z)));
+    const e = step / 2;
+    const ids = new Map<number, number>();
+    const add = (key: number, x: number, z: number): number => {
+      const known = ids.get(key);
+      if (known !== undefined) return known;
+      const [x0, x1, z0, z1] = [Math.max(minX, x - e), Math.min(maxX, x + e), Math.max(minZ, z - e), Math.min(maxZ, z + e)];
+      const gx = (h(x1, z) - h(x0, z)) / (x1 - x0);
+      const gz = (h(x, z1) - h(x, z0)) / (z1 - z0);
+      const l = Math.hypot(gx, 1, gz);
+      this.pos.push(x, h(x, z), z);
+      this.nrm.push(-gx / l, 1 / l, -gz / l);
+      this.uv.push(x / scale, -z / scale);
+      if (this.colored) this.col.push(1, 1, 1);
+      if (this.seeded) this.seeds.push(this.seed);
+      ids.set(key, this.n);
+      return this.n++;
+    };
+    const n = on.length;
+    const point = (i: number) => [xs[i % row]!, zs[Math.floor(i / row)]!] as const;
+    // Where the line crosses the edge between two lattice points, worked out from the lower one whichever way it is walked.
+    const cut = (p: number, q: number): number => {
+      const [i, j] = p < q ? [p, q] : [q, p];
+      const t = on[i]! / (on[i]! - on[j]!);
+      const [[ax, az], [bx, bz]] = [point(i), point(j)];
+      return add(n + i * n + j, ax + (bx - ax) * t, az + (bz - az) * t);
+    };
+    for (let j = 0; j + 1 < zs.length; j++) {
+      for (let i = 0; i + 1 < row; i++) {
+        const d = j * row + i;
+        for (const tri of [[d + row, d + row + 1, d + 1], [d + row, d + 1, d]]) {
+          const out: number[] = [];
+          tri.forEach((p, k) => {
+            const q = tri[(k + 1) % 3]!;
+            if (on[p]! <= 0) out.push(add(p, ...point(p)));
+            if ((on[p]! < 0 && on[q]! > 0) || (on[p]! > 0 && on[q]! < 0)) out.push(cut(p, q));
+          });
+          for (let k = 2; k < out.length; k++) this.idx.push(out[0]!, out[k - 1]!, out[k]!);
+        }
+      }
+    }
   }
 
   private planarUv(uv: UvMode, minX: number, minZ: number, maxX: number, maxZ: number): number[] {

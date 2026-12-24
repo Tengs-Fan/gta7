@@ -3,11 +3,12 @@
 // boxes the sim makes of the houses; which house gets what comes from a hash of its id, so nothing here draws from a layout rng.
 
 import * as THREE from 'three';
+import { planRect, type PlanRect } from '../../world/frame';
 import { hashInts, type Building, type CityLayout, type Rect, type Side, type Tier } from '../../world/layout';
 import { houseFence, housePorch, lotsOf, unit, type HouseLot } from './houseLots';
 import { assets } from '../assets';
 import { tierWalls, wallBox, wallPoint, type TierWallFrame } from '../cityArchitecture';
-import { GeoBuilder, scaleRgb, type RGB } from '../geo';
+import { GeoBuilder, scaleRgb, type RGB, type UvMode } from '../geo';
 import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, facadeSeed } from '../textures';
 import { withBuildingFog, type BuildingUniforms } from './facadeShader';
 import { ironFace } from './ironwork';
@@ -50,6 +51,11 @@ function roofPlane(g: GeoBuilder, p: readonly P3[], color: RGB): void {
 
 /** Blank wall (no windows) in the house's own facing: FACADE cells past BLANK_V have none. */
 export const BLANK_V = 1000;
+
+/** The same wall without its windows. */
+export function blankUv<T extends UvMode>(uv: T): T {
+  return uv.kind === 'facade' ? { ...uv, offV: uv.offV + BLANK_V } : uv;
+}
 function blankWall(g: GeoBuilder, p: readonly P3[], out: readonly [number, number], y: number, color: RGB): void {
   const { w, h } = FACADE_CELL.house;
   const [a, b, c] = p as [P3, P3, P3];
@@ -354,10 +360,10 @@ function pavedOf(L: HouseLot, doorS: number): Rect[] {
 }
 
 /** Every lot's paving, for the lawns' blades to keep off; the door taken in the middle of its wall, where the layout puts it to within a step. */
-export function housePaving(layout: CityLayout): Rect[] {
+export function housePaving(layout: CityLayout): PlanRect[] {
   return lotsOf(layout).flatMap((l) => {
     const t = l.building.tiers[0]!;
-    return pavedOf(l, (l.front === 'N' || l.front === 'S' ? t.maxX - t.minX : t.maxZ - t.minZ) / 2);
+    return pavedOf(l, (l.front === 'N' || l.front === 'S' ? t.maxX - t.minX : t.maxZ - t.minZ) / 2).map((r) => planRect(l.building.frame, r));
   });
 }
 

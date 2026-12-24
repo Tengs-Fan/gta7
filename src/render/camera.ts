@@ -10,7 +10,8 @@ import { isGun, weaponKindOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
 import { CURB_H, GRAVITY, WATER_Y } from '../world/constants';
-import { CAR_GAP, CAR_LENGTH, trainAt } from '../world/monorail';
+import { CAR_GAP, CAR_LENGTH, railAt, trainAt } from '../world/monorail';
+import { worldBounds } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseTop } from '../world/terrain';
 import type { Overhangs } from './overhangs';
@@ -540,7 +541,9 @@ function floorAt(world: StaticWorld, x: number, z: number): number {
 function terrainTop(world: StaticWorld, x0: number, z0: number, x1: number, z1: number): number {
   let top = CURB_H + Math.max(riseTop(world.layout.rises, x0, z0, x1, z1), riseTop(world.layout.country.rises, x0, z0, x1, z1));
   for (const d of world.layout.decks) {
-    if (d.y > top && d.rect.minX <= x1 && d.rect.maxX >= x0 && d.rect.minZ <= z1 && d.rect.maxZ >= z0) top = d.y;
+    if (d.y <= top) continue;
+    const r = d.frame.rot === 0 ? d.rect : worldBounds(d.frame, d.rect);
+    if (r.minX <= x1 && r.maxX >= x0 && r.minZ <= z1 && r.maxZ >= z0) top = d.y;
   }
   for (const r of world.layout.ramps) {
     const reach = Math.hypot(r.length, r.width) / 2;
@@ -1503,11 +1506,12 @@ export class CameraController {
     this.level();
     const m = sim.world.layout.monorail;
     const s = trainAt(m, sim.time);
-    const lead = s.z + s.dir * (CAR_LENGTH + CAR_GAP);
+    const at = s.s + s.dir * (CAR_LENGTH + CAR_GAP);
+    const [lead, back, ahead] = [railAt(m, at), railAt(m, at - s.dir * RAIL_BACK), railAt(m, at + s.dir * RAIL_AHEAD)];
     const cam = this.camera;
     this.railing = true;
-    this.desired.set(m.x + RAIL_SIDE, m.beamY + RAIL_UP, lead - s.dir * RAIL_BACK);
-    this.target.set(m.x, m.beamY + 1.6, lead + s.dir * RAIL_AHEAD);
+    this.desired.set(back.x + RAIL_SIDE * Math.cos(back.heading), m.beamY + RAIL_UP, back.z - RAIL_SIDE * Math.sin(back.heading));
+    this.target.set(ahead.x, m.beamY + 1.6, ahead.z);
     this.dir.copy(this.target).sub(this.desired).normalize();
     this.yaw = Math.atan2(this.dir.x, this.dir.z);
     this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
@@ -1518,7 +1522,7 @@ export class CameraController {
       cam.updateProjectionMatrix();
     }
     cam.lookAt(this.target);
-    this.subject.set(m.x, m.beamY + 1.6, lead);
+    this.subject.set(lead.x, m.beamY + 1.6, lead.z);
   }
 
   /**

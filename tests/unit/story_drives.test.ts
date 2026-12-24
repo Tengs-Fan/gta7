@@ -18,11 +18,13 @@ describe("the first three jobs' drives", () => {
       const spots = missionSpots(sim.world);
       sim.missions.start('wheels');
       idle(sim, () => sim.missions.active!.objectiveText === 'Steal a car', 30);
+      // (He takes another car than the one that stands ready for him, missions/walt.ts.)
+      const walts = sim.missions.active!.markers.find((o) => o.label === 'An easy one')?.vehicle;
       const v = car(sim, sim.player.pos.x, sim.player.pos.z);
       const ear = new Listener(sim);
       // The two of them are off the road: no corner of either reaches into the way of a car in the kerb lane.
       const reach = () => {
-        const wrecks = sim.missions.active!.vehicles.filter((o) => o !== v && (o.kind === 'sedan' || o.kind === 'compact') && !o.driver);
+        const wrecks = sim.missions.active!.vehicles.filter((o) => o !== v && o !== walts && (o.kind === 'sedan' || o.kind === 'compact') && !o.driver);
         return wrecks.map((o) => {
           const { lane } = sim.roads.nearestLane(o.pos.x, o.pos.z);
           const [fx, fz] = [Math.sin(o.heading), Math.cos(o.heading)];

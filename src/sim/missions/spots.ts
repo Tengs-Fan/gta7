@@ -1,7 +1,8 @@
 // Deterministic mission locations derived from the generated city.
 
-import { rectCX, rectCZ, type ParkingSpot, type Poi } from '../../world/layout';
-import type { Lane } from '../../world/roads';
+import { rectCentre } from '../../world/frame';
+import type { ParkingSpot, Poi } from '../../world/layout';
+import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 import { COUNTY_JUNCTIONS, PASS_Z } from '../../world/country';
 import type { StaticWorld } from '../../world/staticWorld';
 
@@ -23,6 +24,7 @@ const cache = new WeakMap<StaticWorld, MissionSpots>();
 
 /** The centre of cell (bi, bj) between its roads' kerbs: a one-cell block's centre, and a sea cell's too. */
 function blockCenter(world: StaticWorld, bi: number, bj: number): { x: number; z: number } {
+  if (world.layout.shape) return world.layout.shape.cellCentre(bi, bj);
   const { vLines, hLines } = world.layout;
   const v0 = vLines[bi]!;
   const v1 = vLines[bi + 1]!;
@@ -109,14 +111,14 @@ export function missionSpots(world: StaticWorld): MissionSpots {
   const near = world.roads.nearestLane(bank.x + Math.sin(bank.heading) * 10, bank.z + Math.cos(bank.heading) * 10);
   const lane = near.lane;
   const s = Math.min(Math.max(near.s, 8), lane.length - 8);
-  const getaway = { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s, heading: lane.heading, lane };
+  const getaway = { x: laneX(lane, s), z: laneZ(lane, s), heading: laneHeading(lane, s), lane };
 
   const spots: MissionSpots = {
     lou,
     dex,
     bank,
     marina,
-    louBay: { x: rectCX(bay), z: rectCZ(bay) },
+    louBay: rectCentre(lou.frame, bay),
     packagePickup: aisleSpot(world, pickupSpot),
     packageDrop: { x: drop.x, z: drop.z },
     repoCar,
@@ -187,7 +189,7 @@ const cache2 = new WeakMap<StaticWorld, Chapter2Spots>();
 
 function laneSpot(lane: Lane, s: number): LaneSpot {
   const at = Math.min(Math.max(s, 8), lane.length - 8);
-  return { lane, s: at, x: lane.sx + lane.dx * at, z: lane.sz + lane.dz * at, heading: lane.heading };
+  return { lane, s: at, x: laneX(lane, at), z: laneZ(lane, at), heading: laneHeading(lane, at) };
 }
 
 /** The lane nearest (x, z) (travelling along `heading` when given), at the point nearest it. */
@@ -198,7 +200,7 @@ export function laneAt(world: StaticWorld, x: number, z: number, heading?: numbe
 
 /** A free spot `out` m to the side of a lane point, on the side away from the road (the kerb's). */
 export function besideLane(world: StaticWorld, p: LaneSpot, out: number): { x: number; z: number; heading: number } {
-  const sides = [1, -1].map((k) => ({ x: p.x + p.lane.dz * out * k, z: p.z - p.lane.dx * out * k }));
+  const sides = [1, -1].map((k) => ({ x: p.x + laneDZ(p.lane, p.s) * out * k, z: p.z - laneDX(p.lane, p.s) * out * k }));
   const off = (q: { x: number; z: number }) => world.roads.nearestLane(q.x, q.z).dist;
   const side = off(sides[0]!) >= off(sides[1]!) ? sides[0]! : sides[1]!;
   const at = world.findFreeSpot(side.x, side.z, 0.5, 6) ?? side;
@@ -214,7 +216,7 @@ export function chapter2Spots(world: StaticWorld): Chapter2Spots {
   const curb = laneSpot(out.lane, out.s + 10);
 
   // The courier waits up the street from the hotel, meets his contact by the Midtown line and ends downtown.
-  const ahead = { x: curb.x + curb.lane.dx * 75, z: curb.z + curb.lane.dz * 75 };
+  const ahead = { x: curb.x + laneDX(curb.lane, curb.s) * 75, z: curb.z + laneDZ(curb.lane, curb.s) * 75 };
   const tailStart = laneAt(world, ahead.x, ahead.z, curb.heading);
   const meet = world.roads.node(7, 6);
   const meetNext = world.roads.node(7, 7);

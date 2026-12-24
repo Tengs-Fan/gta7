@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { axisOf, type Dir } from '../world/roads';
-import { rectContains, type CityLayout } from '../world/layout';
+import { inPlanRect } from '../world/frame';
+import type { CityLayout } from '../world/layout';
 import { PARK_LAMP, type ParkLamp } from '../world/parkLamps';
 import type { StaticWorld } from '../world/staticWorld';
 import { wallLamps } from '../world/wallLamps';
@@ -9,6 +10,7 @@ import { lensAt, signalLayout } from './furniture';
 import type { LightSprites } from './lightSprites';
 import { STREAK_RANGE } from './lightSprites';
 import { LAMP_HEAD, LAMP_LIGHT, placed } from './props';
+import { turned } from './placed';
 import { signalStyle } from './signalHeads';
 
 /** A traffic signal's lit bulb as a wet-road streak light: linear colour at full strength. */
@@ -38,7 +40,10 @@ function parkSources(layout: CityLayout, lanterns: readonly ParkLamp[]): NightSo
     ...lanterns.map((p) => round(p.x, p.y + PARK_LAMP.light, p.z, c.r * LANTERN_LIGHT, c.g * LANTERN_LIGHT, c.b * LANTERN_LIGHT)),
     ...layout.props.filter((p) => p.kind === 'fountain').flatMap((p) => [
       round(p.x, p.y + 1.4, p.z, ...FOUNTAIN_LIGHT),
-      ...(plaza && rectContains(plaza.rect, p.x, p.z) ? [-1, 1].flatMap((s) => [-4.6, 0, 4.6].map((z) => round(p.x + s * 17.7, p.y + 1.9, p.z + z, ...CAFE_LIGHT))) : []),
+      ...(plaza && inPlanRect(plaza.frame, plaza.rect, p.x, p.z) ? [-1, 1].flatMap((s) => [-4.6, 0, 4.6].map((z) => {
+        const [dx, dz] = turned(plaza.frame, s * 17.7, z);
+        return round(p.x + dx, p.y + 1.9, p.z + dz, ...CAFE_LIGHT);
+      })) : []),
     ]),
   ];
 }

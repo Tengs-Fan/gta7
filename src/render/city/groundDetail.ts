@@ -5,7 +5,10 @@
 // Discrete things are placed by an integer hash (gU3, mirrored by groundHash), so every GPU and every client draws the
 // same pattern; all of it is world-space and read from uniforms and attributes, so nothing is computed per frame.
 
-import { BEACH_W, CROSSWALK_W, LANE_W, SIDEWALK_W } from '../../world/constants';
+import { BEACH_W, CROSSWALK_W, CURB_H, LANE_W, SAND_DROP, SIDEWALK_W } from '../../world/constants';
+import { worldX, worldZ, type Frame } from '../../world/frame';
+import type { Street } from '../../world/streets';
+import { streetAt, streetFrom, streetTo } from './shapes';
 
 const n = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
@@ -49,7 +52,7 @@ export const TRANS_CELL = 11;
 export const CELL_CRACK = 7;
 
 /**
- * The asphalt's cracks, on every hardware tier: on a road segment (vGround: across, from start, to end, half width) long
+ * The asphalt's cracks, on every hardware tier: on a road segment (road: across, from start, to end, half width) long
  * cracks follow the joints between the paving passes (beside the centre line, beside the lane divider and inside the edge
  * line), broken into runs, and transverse cracks cross the road every TRANS_CELL m or so; on boxes, pads and car parks
  * short straight cracks lie at hashed places. Worn zones (the macro tone) hold more. Two noise reads wobble them. On High
@@ -57,24 +60,23 @@ export const CELL_CRACK = 7;
  * alligator cracking. `crk` and `seal` are the coverages; the caller darkens and glosses.
  */
 export function crackGlsl(lanes: boolean, high: boolean): string {
-  const seg = lanes ? 'step( 0.5, vGround.w )' : '0.0';
+  const seg = lanes ? 'step( 0.5, road.w )' : '0.0';
   return /* glsl */ `
+${lanes ? '' : 'vec4 road = vec4( 0.0 );\n  float roadId = 0.0;'}
   float crk = 0.0;
   float seal = 0.0;
   {
     float segK = ${seg};
     float worn = smoothstep( 0.3, 0.62, macro );
-    float ca = abs( vGround.x );
-    float cs = vGround.y;
-    float chw = vGround.w;
-    float cside = step( 0.0, vGround.x );
-    // A segment's seed: in the city its centre line's and midpoint's world coordinates (gp minus its own across and along
-    // offsets, the same over all of it, whichever way it runs); on the county's ribbons, which bend, its length and width.
-    float kerbedC = step( uGroundKerbed.x, gp.x ) * step( gp.x, uGroundKerbed.z ) * step( uGroundKerbed.y, gp.y ) * step( gp.y, uGroundKerbed.w );
-    float cseed = kerbedC > 0.5 ? floor( ( gp.x + gp.y + 0.5 * ( vGround.y + vGround.z ) - vGround.y - vGround.x ) * 4.0 + 0.5 ) : floor( ( vGround.y + vGround.z ) * 4.0 + 0.5 ) + 7919.0 * floor( chw * 4.0 + 0.5 );
+    float ca = abs( road.x );
+    float cs = road.y;
+    float chw = road.w;
+    float cside = step( 0.0, road.x );
+    // A street's own number (segmentSeed without its way); the county's ribbons have none but their length and width.
+    float cseed = roadId > 0.5 ? roadId - ${n(ROAD_SEED_LIFT)} : floor( ( road.y + road.z ) * 4.0 + 0.5 ) + 7919.0 * floor( chw * 4.0 + 0.5 );
     float w1 = gN( segK > 0.5 ? vec2( cs * 0.13, 0.31 + cside * 0.43 ) : gp * 0.29 + 0.17 );
     float tcell = floor( cs / ${n(TRANS_CELL)} );
-    float w2 = gN( segK > 0.5 ? vec2( vGround.x * 0.27, 0.61 + tcell * 0.37 ) : gp.yx * 0.23 + 0.61 );
+    float w2 = gN( segK > 0.5 ? vec2( road.x * 0.27, 0.61 + tcell * 0.37 ) : gp.yx * 0.23 + 0.61 );
     float clanes = chw > 6.5 ? 2.0 : 1.0;
     float aw = ca + 0.1 * ( w1 - 0.5 );
     float jd = 1e3;
@@ -169,18 +171,43 @@ export const STOP_OIL_FIRST = CROSSWALK_W + 0.3 + 2.7;
 export const STOP_OIL_GAP = 6.6;
 export const STOP_OIL_SLOTS = 3;
 
-/** Added to a vertical segment's seed: centre line plus midpoint alone is the same for many a street and a cross street. */
+/** Added to the seed of a street along z: centre line plus midpoint alone is the same for many a street and a cross street. */
 export const SEED_VERTICAL = 40009;
 
+/** Where a street is, in quarter metres (its middle's x plus z): what its cracks are placed by on every tier. */
+const placeSeed = (st: Street): number => {
+  const p = streetAt(st, (streetFrom(st) + streetTo(st)) / 2, 0);
+  return Math.floor((p.x + p.z) * 4 + 0.5);
+};
+
 /**
- * The seed a city segment's detail is hashed with, as the shader finds it (rseed, cseed): its centre line's coordinate
- * plus its midpoint's along it, in quarter metres, and SEED_VERTICAL for one along z. The cracks' seed (cseed) leaves that
- * out, being placed alike on every tier and Medium's and Low's programs having no direction to read.
+ * The seed a city street's detail is hashed with, as the shader finds it (rseed): its place, and SEED_VERTICAL for one
+ * along z. The cracks' seed (cseed) leaves that out, being placed alike on every tier and Medium's and Low's programs
+ * having no direction to read.
  */
-export function segmentSeed(s: { minX: number; minZ: number; maxX: number; maxZ: number; vertical: boolean; line: { pos: number } }): number {
-  const mid = s.vertical ? (s.minZ + s.maxZ) / 2 : (s.minX + s.maxX) / 2;
-  return Math.floor((s.line.pos + mid) * 4 + 0.5) + (s.vertical ? SEED_VERTICAL : 0);
-}
+export const segmentSeed = (st: Street): number => placeSeed(st) + (st.line.vertical ? SEED_VERTICAL : 0);
+
+/** A street's number and half its width (to the half metre) go to the shader as one: the number in units of this. */
+const ROAD_ID = 32;
+/** Added to a street's place to make its number, so it is above 0: a road without one is the county's. */
+export const ROAD_SEED_LIFT = 8000;
+/** The last of a street's vGround: half its width and its number. */
+export const roadW = (st: Street): number => Math.round(st.width) / 2 + ROAD_ID * (placeSeed(st) + ROAD_SEED_LIFT);
+/** The third of a junction's vGround: half the width of the street from north to south, and its own shade of asphalt. */
+export const boxW = (halfX: number, x: number, z: number): number => halfX + ROAD_ID * Math.floor(groundHash(x, z, 7) * 1024);
+/** Reads them back: `road` (across, from start, to end, half width, or a junction's place and half extents), the number and the shade. */
+export const ROAD_DECODE_GLSL = /* glsl */ `
+  vec4 road = vGround;
+  float roadId = 0.0;
+  float boxTone = 0.5;
+  if ( road.w > ${n(ROAD_ID)} ) {
+    roadId = floor( road.w / ${n(ROAD_ID)} );
+    road.w = floor( ( road.w - ${n(ROAD_ID)} * roadId ) * 2.0 + 0.5 ) * 0.5;
+  } else if ( road.w < - 0.5 ) {
+    boxTone = floor( road.z / ${n(ROAD_ID)} );
+    road.z = floor( ( road.z - ${n(ROAD_ID)} * boxTone ) * 2.0 + 0.5 ) * 0.5;
+    boxTone /= 1024.0;
+  }`.trimStart();
 
 export interface StopOil {
   /** At the segment's start (its min x or z) or its end. */
@@ -225,54 +252,54 @@ export function stopOils(seed: number, halfWidth: number, side: number): StopOil
 /**
  * High, the city's roads (road material, city variant): on segments the oil the waiting cars drip in the lanes coming
  * in to each stop line (vRoadSide gives which half comes in at which end), and trench reinstatements across half the road;
- * on junction boxes (vGround: offset from the node, half extents with halfZ negated) the polish of the wheels crossing
+ * on junction boxes (road: the place on it, half extents with halfZ negated) the polish of the wheels crossing
  * both ways, a darker drip line down the lanes and a tar seam round the box.
  */
 export function cityRoadGlsl(): string {
   return /* glsl */ `
   {
-    float segK = step( 0.5, vGround.w );
-    float boxK = step( vGround.w, - 0.5 );
+    float segK = step( 0.5, road.w );
+    float boxK = step( road.w, - 0.5 );
     float oilEdge = gN( gp * 0.9 + 0.11 );
-    float ra = abs( vGround.x );
-    float cside = step( 0.0, vGround.x );
-    float rhw = max( vGround.w, 0.5 );
+    float ra = abs( road.x );
+    float cside = step( 0.0, road.x );
+    float rhw = max( road.w, 0.5 );
     float rlanes = rhw > 6.5 ? 2.0 : 1.0;
     float rk = min( floor( ra / ${n(LANE_W)} ), rlanes - 1.0 );
-    float rseed = floor( ( gp.x + gp.y + 0.5 * ( vGround.y + vGround.z ) - vGround.y - vGround.x ) * 4.0 + 0.5 ) + ${n(SEED_VERTICAL)} * step( vRoadSide, - 0.5 );
+    float rseed = roadId - ${n(ROAD_SEED_LIFT)} + ${n(SEED_VERTICAL)} * step( vRoadSide, - 0.5 );
     // Oil where cars wait: up to three cars' engines in each lane coming in, the nearest the darkest.
-    float atStart = step( vGround.y, vGround.z );
-    float e = min( vGround.y, vGround.z );
-    float inc = step( 0.0, vGround.x * vRoadSide * ( atStart > 0.5 ? - 1.0 : 1.0 ) ) * step( 0.5, abs( vRoadSide ) );
+    float atStart = step( road.y, road.z );
+    float e = min( road.y, road.z );
+    float inc = step( 0.0, road.x * vRoadSide * ( atStart > 0.5 ? - 1.0 : 1.0 ) ) * step( 0.5, abs( vRoadSide ) );
     float slot = clamp( floor( ( e - ${n(STOP_OIL_FIRST)} ) / ${n(STOP_OIL_GAP)} + 0.5 ), 0.0, ${n(STOP_OIL_SLOTS - 1)} );
     float lid = rk + 2.0 * cside + 4.0 * atStart;
     float oh = gH( vec3( rseed, lid, slot ) );
     float oh2 = gH( vec3( rseed, lid + 8.0, slot ) );
-    vec2 oc = vec2( ${n(STOP_OIL_FIRST)} + slot * ${n(STOP_OIL_GAP)} + ( oh2 - 0.5 ) * 1.2, sign( vGround.x ) * ${n(LANE_W)} * ( rk + 0.5 ) + ( oh - 0.5 ) * 0.5 );
+    vec2 oc = vec2( ${n(STOP_OIL_FIRST)} + slot * ${n(STOP_OIL_GAP)} + ( oh2 - 0.5 ) * 1.2, sign( road.x ) * ${n(LANE_W)} * ( rk + 0.5 ) + ( oh - 0.5 ) * 0.5 );
     vec2 orr = vec2( 0.7 + 0.5 * oh, 0.4 + 0.2 * oh2 );
-    float od = length( ( vec2( e, vGround.x ) - oc ) / orr ) + 0.45 * ( oilEdge - 0.5 );
+    float od = length( ( vec2( e, road.x ) - oc ) / orr ) + 0.45 * ( oilEdge - 0.5 );
     float ostr = segK * inc * step( oh, 0.85 ) * ( 1.0 - 0.3 * slot );
     float blot = ( 1.0 - smoothstep( 0.6, 1.0, od ) ) * ostr;
     float core = ( 1.0 - smoothstep( 0.0, 0.6, od ) ) * ostr;
     tone *= ( 1.0 - 0.45 * blot ) * ( 1.0 - 0.6 * core );
     gRough -= 0.3 * blot;
     // Trenches: in one in three 37 m stretches a cut across half the road, relaid fresher and darker, its seams sealed.
-    float trc = floor( vGround.y / 37.0 );
+    float trc = floor( road.y / 37.0 );
     float trh = gH( vec3( rseed, trc, 71.0 ) );
     float trh2 = gH( vec3( rseed, trc, 73.0 ) );
     float trp = ( trc + 0.25 + 0.5 * trh2 ) * 37.0;
     float trSide = trh2 > 0.5 ? 1.0 : - 1.0;
-    vec2 trq = abs( vec2( vGround.y - trp, vGround.x - trSide * rhw * 0.45 ) ) - vec2( 0.45 + 0.4 * trh, rhw * 0.56 );
+    vec2 trq = abs( vec2( road.y - trp, road.x - trSide * rhw * 0.45 ) ) - vec2( 0.45 + 0.4 * trh, rhw * 0.56 );
     float trsd = max( trq.x, trq.y );
-    float trOn = segK * step( trh, 0.33 ) * step( 10.0, min( trp, vGround.y + vGround.z - trp ) );
+    float trOn = segK * step( trh, 0.33 ) * step( 10.0, min( trp, road.y + road.z - trp ) );
     float trIn = trOn * ( 1.0 - smoothstep( - gpx, gpx, trsd ) );
     float trSeam = trOn * gBand( trsd, 0.05, gpx );
     tone *= mix( 1.0, 0.74, trIn ) * ( 1.0 - 0.45 * trSeam );
     gRough -= 0.06 * trIn + 0.25 * trSeam;
     // Junction boxes: the wheels of the traffic along x (lanes across z) and along z (lanes across x).
-    vec2 bp = vGround.xy;
-    float bhx = vGround.z;
-    float bhz = - vGround.w;
+    vec2 bp = road.xy;
+    float bhx = road.z;
+    float bhz = - road.w;
     vec2 bl = vec2( bhz > 6.5 ? 2.0 : 1.0, bhx > 6.5 ? 2.0 : 1.0 );
     vec2 ba = abs( bp.yx );
     vec2 boff = ba - ${n(LANE_W)} * ( min( floor( ba / ${n(LANE_W)} ), bl - 1.0 ) + 0.5 );
@@ -284,8 +311,8 @@ export function cityRoadGlsl(): string {
     float bst2 = gN( vec2( bp.y * 0.031, bp.x * 1.07 ) + 0.57 );
     float bd = min( bhx - abs( bp.x ), bhz - abs( bp.y ) );
     float bseam = gBand( bd - 0.09, 0.08, gpx );
-    float btone = mix( 0.84, 1.08, gH( vec3( floor( gp - bp + 0.5 ), 7.0 ) ) );
-    float box = ( 1.0 + 0.1 * ( bwheel.x + bwheel.y ) - 0.17 * ( bmid.x * ( 0.55 + 0.9 * bst ) + bmid.y * ( 0.55 + 0.9 * bst2 ) ) + 0.4 * ( bst - 0.5 ) * ( 0.3 + bwheel.x + bmid.x ) + 0.4 * ( bst2 - 0.5 ) * ( 0.3 + bwheel.y + bmid.y ) ) * btone * ( 1.0 - 0.55 * bseam );
+    float btone = mix( 0.84, 1.08, boxTone );
+    float box = ( 1.0 + 0.1 * ( bwheel.x + bwheel.y ) - 0.17 * ( bmid.x * ( 0.55 + 0.9 * bst ) + bmid.y * ( 0.55 + 0.9 * bst2 ) ) + 0.4 * ( bst - 0.5 ) * ( 0.3 + bwheel.x + bmid.x ) + 0.4 * ( bst2 - 0.5 ) * ( 0.3 + bwheel.y + bmid.y ) ) * btone * ( 1.0 - 0.25 * bseam );
     tone *= mix( 1.0, box, boxK );
     gRough -= boxK * ( 0.04 * ( bwheel.x + bwheel.y ) + 0.25 * bseam );
   }`;
@@ -297,15 +324,15 @@ export function cityRoadGlsl(): string {
  */
 export const ROAD_HIGH_GLSL = /* glsl */ `
   {
-    float segK = step( 0.5, vGround.w );
-    float sa = abs( vGround.x );
-    float slanes = vGround.w > 6.5 ? 2.0 : 1.0;
+    float segK = step( 0.5, road.w );
+    float sa = abs( road.x );
+    float slanes = road.w > 6.5 ? 2.0 : 1.0;
     float soff = sa - ${n(LANE_W)} * ( min( floor( sa / ${n(LANE_W)} ), slanes - 1.0 ) + 0.5 );
     float tq = ( abs( soff ) - 0.85 ) / 0.34;
     float wheel = exp( - tq * tq );
     float mq = soff / 0.65;
     float mid = exp( - mq * mq );
-    float st = gN( vec2( vGround.y * 0.031, vGround.x * 1.07 ) + 0.27 ) * 0.6 + gN( vec2( vGround.y * 0.0093, vGround.x * 0.29 ) + 0.63 ) * 0.4;
+    float st = gN( vec2( road.y * 0.031, road.x * 1.07 ) + 0.27 ) * 0.6 + gN( vec2( road.y * 0.0093, road.x * 0.29 ) + 0.63 ) * 0.4;
     tone *= 1.0 + segK * ( 0.14 * wheel - 0.26 * mid * ( 0.55 + 0.9 * st ) + 0.5 * ( st - 0.5 ) * ( 0.35 + wheel + mid ) );
     gRough -= segK * 0.05 * wheel;
   }`;
@@ -332,7 +359,7 @@ export function lotBays(r: { minX: number; minZ: number; maxX: number; maxZ: num
   const wide = w >= d;
   const lenU = wide ? w : d;
   const lenV = wide ? d : w;
-  const count = Math.floor((lenU - 4) / 3.2);
+  const count = Math.floor((lenU - 4) / 3.2 + 0.001);
   const out: LotBay[] = [];
   for (const row of lenV > 22 ? [0, 1] : [0]) {
     for (let i = 0; i < count; i++) {
@@ -347,35 +374,37 @@ export function lotBays(r: { minX: number; minZ: number; maxX: number; maxZ: num
 /** Share of bays whose oil is drawn (the rest stand clean). */
 export const LOT_OIL_SHARE = 0.7;
 
+/** A car park's own number (aLot): the whole metres its plan's first corner stands on in the world. */
+export const lotSeed = (f: Frame, r: { minX: number; minZ: number }): [number, number] => [Math.floor(worldX(f, r.minX, r.minZ)), Math.floor(worldZ(f, r.minX, r.minZ))];
+
 /** Whether a bay's oil is drawn and its shape's two hashes, as LOT_HIGH_GLSL reads them. */
-export function lotOil(r: { minX: number; minZ: number }, row: number, index: number): { drawn: boolean; h: number; h2: number } {
-  const h = groundHash(Math.floor(r.minX), Math.floor(r.minZ), index + 997 * row);
-  const h2 = groundHash(Math.floor(r.minX), Math.floor(r.minZ), index + 997 * row + 499);
+export function lotOil(seed: readonly [number, number], row: number, index: number): { drawn: boolean; h: number; h2: number } {
+  const h = groundHash(seed[0], seed[1], index + 997 * row);
+  const h2 = groundHash(seed[0], seed[1], index + 997 * row + 499);
   return { drawn: h < LOT_OIL_SHARE, h, h2 };
 }
 
 /**
- * High, the city's car parks (vGround: the lot's rectangle): oil under each bay's engine (makeParkingLot's rows, mirrored
+ * High, the city's car parks (vGround: how far in from the lot's four sides; vLot: its number): oil under each bay's engine (makeParkingLot's rows, mirrored
  * by lotBays), and the aisle's wheel paths polished.
  */
 export const LOT_HIGH_GLSL = /* glsl */ `
   {
-    vec4 lr = vGround;
-    float lotK = step( lr.z - lr.x, 1e4 );
-    float lw = lr.z - lr.x;
-    float ld = lr.w - lr.y;
-    bool wide = lw >= ld;
-    float lu = wide ? gp.x - lr.x : gp.y - lr.y;
-    float lv = wide ? gp.y - lr.y : gp.x - lr.x;
+    float lw = vGround.x + vGround.y;
+    float ld = vGround.z + vGround.w;
+    float lotK = step( lw, 1e4 );
+    bool wide = lw + 0.001 >= ld;
+    float lu = wide ? vGround.x : vGround.z;
+    float lv = wide ? vGround.z : vGround.x;
     float lenU = wide ? lw : ld;
     float lenV = wide ? ld : lw;
-    float count = floor( ( lenU - 4.0 ) / 3.2 );
+    float count = floor( ( lenU - 4.0 ) / 3.2 + 0.001 );
     float bi = floor( ( lu - 2.0 ) / 3.2 );
     float two = step( 22.0001, lenV );
     float row = two * step( lenV * 0.5, lv );
     float vEng = row > 0.5 ? lenV - 3.2 - ${n(LOT_ENGINE)} : 3.2 + ${n(LOT_ENGINE)};
-    float lh = gH( vec3( floor( lr.x ), floor( lr.y ), bi + 997.0 * row ) );
-    float lh2 = gH( vec3( floor( lr.x ), floor( lr.y ), bi + 997.0 * row + 499.0 ) );
+    float lh = gH( vec3( vLot, bi + 997.0 * row ) );
+    float lh2 = gH( vec3( vLot, bi + 997.0 * row + 499.0 ) );
     float valid = lotK * step( 0.0, bi ) * step( bi, count - 1.0 ) * step( lh, ${n(LOT_OIL_SHARE)} );
     vec2 lq = vec2( lu - ( 2.0 + 3.2 * ( bi + 0.5 ) ) - ( lh2 - 0.5 ) * 0.5, lv - vEng ) / vec2( 0.42 + 0.22 * lh, 0.55 + 0.35 * lh2 );
     float lod = length( lq ) + 0.45 * ( gN( gp * 0.9 + 0.11 ) - 0.5 );
@@ -412,16 +441,6 @@ vec3 gStreetWear( vec2 p, float px, float nz, float more ) {
   return mix( vec3( 1.0 ), sCol, stain ) * ( 1.0 - 0.6 * gum );
 }`;
 
-/** A kerb side further out than this (m) is none: a quay's side that meets no road (ground.quayKerb). */
-export const NO_WALL_PAST = 5000;
-/**
- * CPU mirror of where paving at (x, z) with the kerb rectangle \`k\` may have a wall at its back: a block's ring, inside
- * its rectangle. A quay strip runs back to the water and the city's outer ring (outside its rectangle) to the promenade.
- */
-export function wallBack(k: readonly [number, number, number, number], x: number, z: number): boolean {
-  return Math.min(x - k[0], k[2] - x, z - k[1], k[3] - z) >= 0 && Math.max(...k.map(Math.abs)) <= NO_WALL_PAST;
-}
-
 /**
  * High, inside the sidewalk's block (after the flags, kerbstones and grime): gum (more within 1.5 m of the kerb, where
  * people wait to cross), stains, a crack across about one flag in eleven, the paving darker along the wall at a block's
@@ -431,13 +450,12 @@ export const KERB_HIGH_GLSL = /* glsl */ `
   {
     float wn = gN( gp * 0.7 + 0.9 );
     diffuseColor.rgb *= gStreetWear( gp, gpx, wn, 1.0 - smoothstep( 1.0, 1.6, d ) );
-    float c0 = gH( vec3( flag, 31.0 ) );
-    float ang = gH( vec3( flag, 32.0 ) ) * 3.1416;
+    float c0 = gH( vec3( flag, 31.0 + lot ) );
+    float ang = gH( vec3( flag, 32.0 + lot ) ) * 3.1416;
     vec2 cdir = vec2( cos( ang ), sin( ang ) );
-    vec2 cq = gp - flag - 0.5 - ( gH( vec3( flag, 33.0 ) ) - 0.5 ) * vec2( - cdir.y, cdir.x ) * 0.5;
+    vec2 cq = inFlag - ( gH( vec3( flag, 33.0 + lot ) ) - 0.5 ) * vec2( - cdir.y, cdir.x ) * 0.5;
     float fcrack = step( c0, 0.09 ) * ( 1.0 - stone ) * gBand( dot( cq, vec2( - cdir.y, cdir.x ) ) + 0.22 * ( wn - 0.5 ) + 0.05 * ( gN( gp * 2.3 + 0.2 ) - 0.5 ), 0.005, gpx );
-    // Only a block's ring has a wall behind it (wallBack).
-    float walled = step( 0.0, min( min( lo2.x, hi2.x ), min( lo2.y, hi2.y ) ) ) * step( max( max( abs( kr.x ), abs( kr.y ) ), max( abs( kr.z ), abs( kr.w ) ) ), ${n(NO_WALL_PAST)} );
+    // Only a block's pavement has a wall behind it: a quay runs back to the water, the ring's to the promenade.
     float wall = ( pad ? 0.0 : walled ) * smoothstep( ${n(SIDEWALK_W - 0.6)} - 0.25 * nk, ${n(SIDEWALK_W - 0.02)}, d ) * step( d, ${n(SIDEWALK_W + 0.05)} );
     // Soil and leaves round a tree's grate (the pit map), broken up by the noise.
     float pit = texture2D( uGroundPits, ( gp - uGroundPitRect.xy ) * uGroundPitRect.zw ).r;
@@ -473,8 +491,8 @@ export function stripeSheen(view: number): number {
 
 /**
  * High, every lawn (city and county): clumps at two scales (15 cm and 4 cm) lighter and yellower or darker and bluer,
- * mean-preserving, and flecks of daisies and yellow flowers in patches; on the city's lawns (vLawn: the lawn's own
- * rectangle, reversed for a verge) mown stripes in the parks with the mower's pass round the edge, their sheen turning
+ * mean-preserving, and flecks of daisies and yellow flowers in patches; on the city's lawns (vLawn: how far in
+ * from its own four sides, below 0 on a verge) mown stripes in the parks with the mower's pass round the edge, their sheen turning
  * with the view, worn earth at a park lawn's corners where a path meets them and trodden grass along its edges; verges are
  * rougher, with weeds and the yellow patches dogs leave.
  */
@@ -486,9 +504,7 @@ export function grassHighGlsl(city: boolean): string {
     float c3 = gN( gp * 0.093 + 0.37 );
     float rough = 1.0;
 ${city ? /* glsl */ `
-    vec4 lr = vLawn;
-    bool verge = lr.x > lr.z;
-    lr = verge ? lr.zwxy : lr;
+    bool verge = max( vLawn.x, vLawn.y ) < 0.0;
     rough = verge ? 1.6 : 1.0;` : ''}
     diffuseColor.rgb *= mix( vec3( 1.0 ), mix( vec3( 0.74, 0.8, 0.92 ), vec3( 1.26, 1.2, 1.08 ), c1 ) * mix( 0.86, 1.14, c2 ) * mix( 0.88, 1.12, c3 ), min( rough * 0.8, 1.0 ) );
     vec2 fc = floor( gp / 0.13 );
@@ -499,19 +515,21 @@ ${city ? /* glsl */ `
     vec3 fCol = fract( f0 * 41.7 ) > 0.3 ? vec3( 0.9, 0.9, 0.86 ) : vec3( 0.95, 0.8, 0.2 );
     diffuseColor.rgb = mix( diffuseColor.rgb, fCol, flower * 0.85 );
 ${city ? /* glsl */ `
-    vec2 lsz = lr.zw - lr.xy;
-    vec2 lp = gp - lr.xy;
+    vec2 lsz = vec2( vLawn.x + vLawn.y, vLawn.z + vLawn.w );
+    vec2 lp = vLawn.xz;
     float lmin = min( lsz.x, lsz.y );
     float park = verge ? 0.0 : step( 30.0, lmin );
-    float edgeD = min( min( lp.x, lsz.x - lp.x ), min( lp.y, lsz.y - lp.y ) );
+    float edgeD = min( min( vLawn.x, vLawn.y ), min( vLawn.z, vLawn.w ) );
     // Mown stripes 1.6 m wide along the longer side, and one pass round the edge; blades laid away from the eye look
     // paler, so a stripe's tone flips with the view.
     float perim = step( edgeD, 1.6 );
-    bool ax = lsz.x >= lsz.y;
+    bool ax = lsz.x + 0.001 >= lsz.y;
     float t = ax ? lp.y : lp.x;
     float sw = clamp( ( 0.4 - abs( fract( t / 3.2 ) - 0.5 ) * 1.6 ) / max( gpx, 1e-3 ), - 1.0, 1.0 );
-    bool edgeX = min( lp.x, lsz.x - lp.x ) < min( lp.y, lsz.y - lp.y );
+    bool edgeX = min( vLawn.x, vLawn.y ) < min( vLawn.z, vLawn.w );
     vec2 axis = perim > 0.5 ? ( edgeX ? vec2( 0.0, 1.0 ) : vec2( 1.0, 0.0 ) ) : ( ax ? vec2( 1.0, 0.0 ) : vec2( 0.0, 1.0 ) );
+    // The way the lawn's own plan is turned (vLawnPaths.yz: its x axis in the world).
+    axis = axis.x * vLawnPaths.yz + axis.y * vec2( - vLawnPaths.z, vLawnPaths.y );
     sw = perim > 0.5 ? 1.0 : sw;
     // In three dimensions: from a roof one looks down the blades, not along them, and the stripes all but close up.
     vec3 toEye = cameraPosition - vGroundPos;
@@ -523,7 +541,7 @@ ${city ? /* glsl */ `
     float corner = length( vec2( min( lp.x, lsz.x - lp.x ), min( lp.y, lsz.y - lp.y ) ) );
     // The corner nearest, and whether a path meets it (vLawnPaths: ground.lawnPathCorners).
     vec2 hc = step( lsz * 0.5, lp );
-    float path = dot( vLawnPaths, vec4( ( 1.0 - hc.x ) * ( 1.0 - hc.y ), hc.x * ( 1.0 - hc.y ), ( 1.0 - hc.x ) * hc.y, hc.x * hc.y ) );
+    float path = step( 0.5, mod( floor( ( vLawnPaths.x + 0.5 ) / exp2( hc.x + 2.0 * hc.y ) ), 2.0 ) );
     float earth = path * worn * ( 1.0 - smoothstep( 0.7, 2.4 + 1.4 * c3, corner + 0.9 * ( c1 - 0.5 ) + 0.5 * ( c2 - 0.5 ) ) );
     float trod = worn * ( 1.0 - smoothstep( 0.05, 0.4 + 0.35 * c3, edgeD + 0.2 * ( c2 - 0.5 ) ) );
     diffuseColor.rgb = mix( diffuseColor.rgb * mix( 1.0, 1.12, trod ) * mix( vec3( 1.0 ), vec3( 1.1, 1.0, 0.75 ), trod ), vec3( 0.19, 0.15, 0.1 ) * mix( 0.8, 1.15, c2 ), earth * 0.9 );
@@ -580,7 +598,7 @@ export function beachTrail(zc: number): { drawn: boolean; shift: number; reach: 
   return { drawn: z0 < 0.55, shift: z0 * 3.1, reach: BEACH_W * (0.15 + 0.4 * groundHash(zc, 123, 0)) };
 }
 
-/** The city's beach (uGroundBeach: minX, minZ, maxX, maxZ): trodden and tracked within this far (m) of its inland edge. */
+/** The city's beach (uGroundBeach: the box round its sand): trodden and tracked within this far (m) of its inland edge. */
 export const BEACH_TRODDEN = 16;
 /** Footprint trails out from the promenade: one per TRAIL_CELL m of shore at most; a stride is TRAIL_STRIDE m. */
 export const TRAIL_CELL = 7;
@@ -605,8 +623,9 @@ export const SAND_HIGH_GLSL = /* glsl */ `
     float wrack = tide * smoothstep( 0.55, 0.68, wn ) * smoothstep( 0.3, 0.5, gN( gp * ${n(WRACK.thin)} + 0.19 ) );
     diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.42, 0.38, 0.3 ), wrack * 0.85 );
     float onBeach = step( uGroundBeach.x, gp.x ) * step( gp.x, uGroundBeach.z ) * step( uGroundBeach.y, gp.y ) * step( gp.y, uGroundBeach.w );
-    // The promenade is the beach's west edge (uGroundBeach.x), the sea to the east.
-    float top = onBeach * ( 1.0 - smoothstep( ${n(BEACH_TRODDEN - 6)}, ${n(BEACH_TRODDEN + 6)}, gp.x - uGroundBeach.x ) );
+    // How far down from the promenade, by how far the sand has fallen: the sea is to the east.
+    float down = ( ${n(CURB_H)} - vGroundPos.y ) * ${n(BEACH_W / SAND_DROP)};
+    float top = onBeach * ( 1.0 - smoothstep( ${n(BEACH_TRODDEN - 6)}, ${n(BEACH_TRODDEN + 6)}, down ) );
     // Dents of trodden sand: a print in nearly half the 0.35 m cells, at a hashed spot, heading and size, where it is trodden.
     vec2 tc = floor( gp / 0.35 );
     float t0 = gH( vec3( tc, 111.0 ) );
@@ -624,7 +643,7 @@ export const SAND_HIGH_GLSL = /* glsl */ `
     float fi = floor( walkX / ${n(TRAIL_STRIDE)} );
     float fside = mod( fi, 2.0 ) * 2.0 - 1.0;
     vec2 fo = vec2( walkX - ( fi + 0.5 ) * ${n(TRAIL_STRIDE)}, gp.y - tz - fside * 0.12 );
-    float trail = onBeach * step( z0, 0.55 ) * step( gp.x - uGroundBeach.x, ${n(BEACH_W)} * ( 0.15 + 0.4 * gH( vec3( zc, 123.0, 0.0 ) ) ) );
+    float trail = onBeach * step( z0, 0.55 ) * step( down, ${n(BEACH_W)} * ( 0.15 + 0.4 * gH( vec3( zc, 123.0, 0.0 ) ) ) );
     float dT = trail > 0.5 ? length( fo / vec2( 0.13, 0.05 ) ) : 1e3;
     float fd = min( dR, dT );
     vec2 fw = dT < dR ? fo : to;

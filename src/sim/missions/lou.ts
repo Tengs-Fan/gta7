@@ -4,18 +4,22 @@ import { clamp, pointSegDist, wrapAngle } from '../../core/math';
 import type { Objective } from '../activities';
 import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
-import type { Lane } from '../../world/roads';
+import { planRect } from '../../world/frame';
+import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
 import { crashed, hunted, met, near, onTheWay, patrol, pileUp, prowler } from './onTheWay';
+import { truckInTheYard } from '../ownCar';
+import type { Gift, SceneOpts } from './people';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
 import { missionSpots } from './spots';
+import { UNSCRATCHED, waltsCar } from './walt';
 
 const MAMA_LOU = 'Mama Lou';
 const MAMA_LOU_PHONE = 'Mama Lou (phone)';
 const BUYER = 'Buyer';
 
 /** Ends a garage delivery: the player steps out on the sidewalk, Lou keeps the car and tells him what she thinks of it (`lines`), his money in her hand. */
-function* handOver(m: MissionCtx, v: Vehicle | null, lines: ReadonlyArray<readonly [speaker: string, text: string]>): Script {
+function* handOver(m: MissionCtx, v: Vehicle | null, lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: SceneOpts = {}): Script {
   const sim = m.sim;
   // Lou's crew kills the fire the moment the car is accepted.
   secureCar(v);
@@ -40,7 +44,7 @@ function* handOver(m: MissionCtx, v: Vehicle | null, lines: ReadonlyArray<readon
     v.controls.handbrake = true;
   }
   // (The screen is black: the scene is there when the light comes back.)
-  yield* m.inPerson(lines, { car: v, gift: 'cash' });
+  yield* m.inPerson(lines, { car: v, gift: 'cash', ...opts });
 }
 
 /**
@@ -62,7 +66,7 @@ function* toLouGarage(m: MissionCtx, objective: string, opts: Parameters<Mission
   show();
   const watch = m.watch(show);
   try {
-    return yield* m.goTo(spots.louBay.x, spots.louBay.z, { ...opts, area: spots.lou.bay!, label: "Lou's garage", radius: 4, hold: wanted });
+    return yield* m.goTo(spots.louBay.x, spots.louBay.z, { ...opts, area: planRect(spots.lou.frame, spots.lou.bay!), label: "Lou's garage", radius: 4, hold: wanted });
   } finally {
     m.unwatch(watch);
   }
@@ -161,6 +165,8 @@ const wheels: MissionDef = {
     const pp = m.sim.playerPos();
     // Away from her garage (the New Game opening), Lou calls instead, and he first sees her as he brings the car.
     const called = Math.hypot(pp.x - spots.lou.x, pp.z - spots.lou.z) > 15;
+    // On the street by himself he need not look far: a man pulls up beside him and turns his back.
+    const walt = called && !m.retrying && !m.sim.multiplayer && !m.sim.player.vehicle ? waltsCar(m, spots.louBay) : null;
     if (called) {
       yield* m.intro([
         [MAMA_LOU_PHONE, 'Kai Navarro! Six years inside and not one postcard. Welcome home, baby.'],
@@ -173,15 +179,26 @@ const wheels: MissionDef = {
       ]);
     }
     m.objective('Steal a car');
-    yield m.until(() => !!m.playerVehicle()?.drivable);
+    let easy: Objective | null = null;
+    yield m.until(() => {
+      const there = walt?.car?.drivable && !walt.car.removed ? walt.car : null;
+      if (there && !easy) easy = m.mark(there, 'An easy one', 0x3dd9ff);
+      else if (!there && easy) {
+        m.unmark(easy);
+        easy = null;
+      }
+      return !!m.playerVehicle()?.drivable;
+    });
+    if (easy) m.unmark(easy);
+    const walts = () => !!walt?.driven();
     const since = m.time;
     const wreck = pileUp(m, spots.louBay, 10);
     const calls = onTheWay(m, {
       when: [
-        [() => since < 60 && m.time > since + 2.5, [MAMA_LOU_PHONE, "That was quick. What did you get me? No, don't tell me. I like surprises."]],
-        [() => since >= 60 && m.time > since + 2.5, [MAMA_LOU_PHONE, 'Finally. I was about to go out and steal one myself.']],
+        [() => !walts() && since < 60 && m.time > since + 2.5, [MAMA_LOU_PHONE, "That was quick. What did you get me? No, don't tell me. I like surprises."]],
+        [() => !walts() && since >= 60 && m.time > since + 2.5, [MAMA_LOU_PHONE, 'Finally. I was about to go out and steal one myself.']],
         [hunted(m.sim), [MAMA_LOU_PHONE, "Sirens? Don't you bring sirens to my door. Shake them first."]],
-        [crashed(m.sim), [MAMA_LOU_PHONE, 'I heard that! Every dent comes out of your end.']],
+        ...(walt?.calls ?? []),
         [met(m.sim, wreck, 95), [MAMA_LOU_PHONE, 'Two fools just kissed bumpers on your road, it is all over the scanner. Go round them, baby.']],
         [near(m.sim, spots.louBay, 110), [MAMA_LOU_PHONE, "That's you I hear? The door's open. Straight in, and mind my tool chest."]],
       ],
@@ -190,16 +207,30 @@ const wheels: MissionDef = {
         [MAMA_LOU_PHONE, "They tore down half the old block while you were gone. You won't know the place."],
         [MAMA_LOU_PHONE, "Six years I've had nobody to shout at. You have no idea how quiet it gets."],
       ],
+      hush: walts,
     });
     yield* toLouGarage(m, "Drive it into Lou's garage", { vehicle: 'any', maxSpeed: 5 });
     m.unwatch(calls);
     m.complete();
     const v = m.playerVehicle();
     if (v) m.vehicles.push(v);
-    yield* handOver(m, v, [
-      ...(called ? [[MAMA_LOU, 'Look at you. Six years, and still too thin. Come here where I can see you.'] as const] : []),
-      [MAMA_LOU, "Not bad, baby. Not bad at all. Come see me again, I'll have real work."],
-    ]);
+    // (A moment later nobody would know what is under the sheet.)
+    const truck = truckInTheYard(m.sim);
+    const lines: Array<readonly [string, string]> = [];
+    const gifts: Record<number, Gift> = {};
+    if (called) lines.push([MAMA_LOU, 'Look at you. Six years, and still too thin. Come here where I can see you.']);
+    if (v && v === walt?.car) {
+      gifts[lines.length] = 'cake';
+      if (v.condition >= UNSCRATCHED) lines.push([MAMA_LOU, "'Happy sixtieth, Walt.' Not a scratch on the car, and one piece gone from the cake. That was me."]);
+      else lines.push([MAMA_LOU, "'Happy sixtieth, Walt.' I had a piece while you parked, baby. The man has taste."]);
+    }
+    const keys = lines.length;
+    if (truck) {
+      gifts[keys] = 'keys';
+      lines.push([MAMA_LOU, 'And these are yours. Your old truck, six years under that sheet, and I started her up every Sunday.']);
+    }
+    lines.push([MAMA_LOU, "Not bad, baby. Not bad at all. Come see me again, I'll have real work."]);
+    yield* handOver(m, v, lines, { gifts, max: 32, ...(truck ? { reveal: { car: truck, line: keys } } : {}) });
   },
 };
 
@@ -251,12 +282,12 @@ function sendTail(m: MissionCtx): Vehicle | null {
   if (!v) return null;
   const near = sim.roads.nearestLane(v.pos.x, v.pos.z, v.heading);
   // Under way down a lane, not pulling out across it: behind him on it is behind him on his road.
-  if (near.dist > 3 || Math.abs(wrapAngle(v.heading - near.lane.heading)) > 0.35) return null;
+  if (near.dist > 3 || Math.abs(wrapAngle(v.heading - laneHeading(near.lane, near.s))) > 0.35) return null;
   for (let back = TAIL_BACK_MIN; back <= TAIL_BACK_MAX; back += 5) {
     const at = laneBehind(sim, near.lane, near.s, back);
     if (!at) continue;
-    const x = at.lane.sx + at.lane.dx * at.s;
-    const z = at.lane.sz + at.lane.dz * at.s;
+    const x = laneX(at.lane, at.s);
+    const z = laneZ(at.lane, at.s);
     // Never out of the air in front of a player who looks back.
     if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9) || !sim.world.lineOfSight(x, v.pos.y + 1.2, z, v.pos.x, v.pos.y + 1.2, v.pos.z)) continue;
     // Nothing between it and him: a car queued in the way would hold it back out of the chase before it starts.
@@ -266,8 +297,8 @@ function sendTail(m: MissionCtx): Vehicle | null {
     tail.ai!.target = sim.player;
     // Already rolling at his speed: it has been on his heels since the lot.
     const speed = Math.max(0, v.forwardSpeed);
-    tail.vel.x = at.lane.dx * speed;
-    tail.vel.z = at.lane.dz * speed;
+    tail.vel.x = laneDX(at.lane, at.s) * speed;
+    tail.vel.z = laneDZ(at.lane, at.s) * speed;
     return tail;
   }
   return null;
@@ -311,7 +342,7 @@ function driveTail(m: MissionCtx, tail: Vehicle): number {
     // goes on making for the junction, and takes its own way through it unless it sees him on his new road in time.
     const h = pv?.heading ?? sim.player.heading;
     const on = sim.roads.nearestLane(p.x, p.z, h);
-    const down = on.dist < 3 && Math.abs(wrapAngle(h - on.lane.heading)) < 0.35;
+    const down = on.dist < 3 && Math.abs(wrapAngle(h - laneHeading(on.lane, on.s))) < 0.35;
     if (sees && (down || lost)) {
       const node = sim.roads.nodes[on.lane.to]!;
       if (lost || node.id !== aheadNode) {

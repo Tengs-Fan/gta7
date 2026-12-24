@@ -2,9 +2,8 @@
 // the runner resumes them synchronously inside Sim.update, which keeps the
 // story deterministic and testable without any async timing.
 
-import { pointSegDist } from '../../core/math';
-import { rectContains, type Rect } from '../../world/layout';
-import type { Lane } from '../../world/roads';
+import { inPlanRect, type PlanRect } from '../../world/frame';
+import { type Lane, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Objective } from '../activities';
 import { makeBrain, type PedMode } from '../brains';
@@ -308,7 +307,7 @@ export class MissionCtx {
       vehicle?: Vehicle | 'any' | null;
       onFoot?: boolean;
       maxSpeed?: number;
-      area?: Rect;
+      area?: PlanRect;
       abortIf?: () => boolean;
       /** While true, getting there does not count yet (the marker stays). */
       hold?: () => boolean;
@@ -323,7 +322,7 @@ export class MissionCtx {
         const sim = this.sim;
         const p = sim.player;
         const pos = sim.playerPos();
-        const inside = opts.area ? rectContains(opts.area, pos.x, pos.z) : Math.hypot(pos.x - x, pos.z - z) <= marker.radius;
+        const inside = opts.area ? inPlanRect(opts.area.frame, opts.area, pos.x, pos.z) : Math.hypot(pos.x - x, pos.z - z) <= marker.radius;
         if (!inside || !p.alive) return false;
         if (opts.onFoot && p.state !== 'normal') return false;
         if (opts.vehicle === 'any' && !p.vehicle) return false;
@@ -469,7 +468,7 @@ export class MissionCtx {
    * with `dest` he takes the route policy there instead.
    */
   spawnDriver(kind: VehicleKind, lane: Lane, s: number, role: CharacterRole, policy: DriverPolicy, dest?: { x: number; z: number }): Vehicle {
-    const v = this.spawnVehicle(kind, lane.sx + lane.dx * s, lane.sz + lane.dz * s, lane.heading);
+    const v = this.spawnVehicle(kind, laneX(lane, s), laneZ(lane, s), laneHeading(lane, s));
     this.addDriver(v, role, policy);
     v.ai!.setLane(lane, s);
     if (dest) v.ai!.setDestination(dest.x, dest.z);
@@ -536,16 +535,16 @@ export class MissionCtx {
     const pp = sim.playerPos();
     // Off the city's land, Las Lomas County's lanes too: on it the grid's alone.
     const pool = pp.x < sim.world.bounds.landMinX ? sim.roads.lanes : sim.roads.gridLanes;
-    const lanes = pool.filter((l) => l.length >= 16 && pointSegDist(pp.x, pp.z, l.sx, l.sz, l.ex, l.ez) <= maxD);
+    const lanes = pool.filter((l) => l.length >= 16 && laneDist(l, pp.x, pp.z) <= maxD);
     if (lanes.length === 0) return null;
     for (let tries = 0; tries < 60; tries++) {
       const lane = sim.rng.pick(lanes);
       const s = sim.rng.range(6, lane.length - 6);
-      const x = lane.sx + lane.dx * s;
-      const z = lane.sz + lane.dz * s;
+      const x = laneX(lane, s);
+      const z = laneZ(lane, s);
       const d = Math.hypot(x - pp.x, z - pp.z);
       if (d < minD || d > maxD) continue;
-      if (tries < 30 && (pp.x - x) * lane.dx + (pp.z - z) * lane.dz < 0) continue;
+      if (tries < 30 && (pp.x - x) * laneDX(lane, s) + (pp.z - z) * laneDZ(lane, s) < 0) continue;
       if (tries < 45 && sim.isVisible(x, 1, z)) continue;
       if (!sim.traffic.isClear(x, z, 9)) continue;
       return { lane, s };

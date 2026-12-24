@@ -8,12 +8,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assets } from '../../src/render/assets';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { CityView } from '../../src/render/city';
+import { blockRound, kerbOf } from '../../src/render/city/shapes';
 import { MANHOLE_R, manholesOf, TYRE_MARK_W, tyreMarksOf } from '../../src/render/city/roads';
 import { anisotropyFor, ASPHALT_AO, decodeKerb, KERB_DECODE_GLSL, LAWN_OVERHANG, PBR_SURFACES, WET_SAND_BAND, WET_SAND_DARKEN, WET_SAND_ROUGHNESS } from '../../src/render/city/surfaces';
 import { RIPPLE_B } from '../../src/render/environment';
 import { WATER_TILE, waterNormalData } from '../../src/render/textures';
 import { GameRenderer } from '../../src/render/renderer';
 import { CITY_STREAKS, CREST_GLOW, FOAM_SKY_LIFT, MAX_PILING_DECKS, PILING_FOAM, PILING_FOAM_FAR, PILING_FOAM_PX, PILING_INSET, PILING_RADIUS, PILING_START, PILING_STEP, pilingCentres, RIPPLE_A_TILE, RIPPLE_AB_GAIN, RIPPLE_AB_TILE, RIPPLE_C, RIPPLE_CUBIC_NEAR_PX, RIPPLE_CUBIC_TEXELS, RIPPLE_D, rippleCubicTaps, RIPPLE_E, RIPPLE_FADE, RIPPLE_SEA_BASE, RIPPLE_SEA_GAIN, SEA_BED, SEA_F0, SEA_GLINT_MAX, SEA_MID, SEA_MOON_PATH, SEA_NIGHT_GLOW, SEA_NIGHT_SKY, SEA_ROUGHNESS, SHELF_SLOPE, SHELF_START, SHORE_GLSL, SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_GLOW, SKY_SUN_HALO, SOFTWARE_BODY, SURF_BAND_FADE, seaDepthCpu, seaDrawnDepth, seaShelfDepth, seaUniforms, surfPhases, WHITECAP_LACE_PX, WHITECAP_MOST, WHITECAP_SPREAD, WHITECAP_STEEP } from '../../src/render/sea';
+import { seaShore } from '../../src/render/seaShore';
 import { CALM_SEA, SEA_GRIDS, SEA_WAVES_GLSL, SURF_SWASH_GLSL, WAVE_K, WAVES, waveAmps, waveDisplacement, wavePhases } from '../../src/render/waves';
 import { coverWetness, puddleMask, WET_DARKEN, WET_FLATTEN, WET_ROUGHNESS } from '../../src/render/wetGround';
 import { BEACH_W, CROSSWALK_W, CURB_H, LANE_W, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../src/world/constants';
@@ -169,7 +171,7 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
   it('the road shader carries the world-space detail layer: repairs, cracks and lane wear', () => {
     const s = compiled(matOf(city, 'roads'));
     expect(s.vertexShader).toContain('attribute vec4 aGround;');
-    expect(s.fragmentShader).toContain('if ( gHash( cell ) < 0.3 )');
+    expect(s.fragmentShader).toContain('if ( gHash( cell ) < 0.12 )');
     // Cracks along the joints and across the road on segments, short straight ones on boxes, pads and lots (no loops).
     expect(s.fragmentShader).toContain('float aw = ca + 0.1 * ( w1 - 0.5 );');
     expect(s.fragmentShader).toContain('float len = 1.2 + 1.2 * h2;');
@@ -179,51 +181,39 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     const lot = compiled(matOf(city, 'ground-asphalt')).fragmentShader;
     expect(lot).toContain('float len = 1.2 + 1.2 * h2;');
     expect(lot).not.toContain('float track = exp(');
-    // Road segments carry (across, from start, to end, half width); junction boxes their offset from the node and half
-    // extents with halfZ negated (no lanes).
+    // Streets carry (across, from start, to end, half width and their number); junctions their place and half extents
+    // with halfZ negated (no lanes), the first with their shade.
     const geo = mesh(city, 'roads').geometry;
     const a = geo.getAttribute('aGround');
     const roads = world().roads;
     let lanes = 0;
     for (let i = 0; i < a.count; i++) {
       if (a.getW(i) < 0) {
-        expect(Math.abs(a.getX(i))).toBeCloseTo(a.getZ(i), 4);
+        expect(Math.abs(a.getX(i))).toBeCloseTo(a.getZ(i) % 32, 4);
         expect(Math.abs(a.getY(i))).toBeCloseTo(-a.getW(i), 4);
         continue;
       }
       lanes++;
-      expect([5, 8]).toContain(a.getW(i));
-      expect(Math.abs(a.getX(i))).toBeCloseTo(a.getW(i), 4);
+      expect([5, 8]).toContain(a.getW(i) % 32);
+      expect(Math.abs(a.getX(i))).toBeCloseTo(a.getW(i) % 32, 4);
       expect(Math.min(a.getY(i), a.getZ(i))).toBeCloseTo(0, 4);
     }
     expect(lanes).toBe(roads.segments.length * 4);
   });
 
-  it('sidewalks carry their kerb rectangle, kerb faces and gutters get grime, and lawns fray onto the paving', () => {
-    const W = world();
+  it('sidewalks carry how far in from the kerb they lie, kerb faces and gutters get grime, and lawns fray onto the paving', () => {
     const walk = mesh(city, 'sidewalks').geometry;
     const a = walk.getAttribute('aGround');
     const pos = walk.getAttribute('position');
-    const b = W.layout.bounds;
-    const city4 = [b.cityMinX, b.cityMinZ, b.cityMaxX, b.cityMaxZ];
-    const f32 = Math.fround;
-    const same = (r: { minX: number; minZ: number; maxX: number; maxZ: number }, k: readonly number[]) => f32(r.minX) === k[0] && f32(r.minZ) === k[1] && f32(r.maxX) === k[2] && f32(r.maxZ) === k[3];
     for (let i = 0; i < a.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      // As the shader reads it (a tactile pad's comes reversed).
-      const rect = decodeKerb([a.getX(i), a.getY(i), a.getZ(i), a.getW(i)]).kerb;
-      const blk = W.layout.blocks.some((bl) => same(bl.rect, rect));
-      const mouth = W.roads.mouths.some((m) => same(m, rect));
-      // A quay between a coast road and the water, inside the cells the sea took: its kerb rectangle reaches far past
-      // the sides that meet no road (quayKerb), so only its road sides are near.
-      const ring = rect.every((v, k) => v === f32(city4[k]!));
-      const quay = !blk && !mouth && !ring && W.layout.water.some((w) => w.area.some((r) => x >= r.minX - 1e-3 && x <= r.maxX + 1e-3 && z >= r.minZ - 1e-3 && z <= r.maxZ + 1e-3));
-      expect(blk || mouth || quay || ring, `${x},${z}`).toBe(true);
-      // Each vertex lies on the kerb rectangle's edge or within a sidewalk width of it (a quay's may lie further from its road side).
-      const f = Math.min(x - rect[0]!, rect[2]! - x, z - rect[1]!, rect[3]! - z);
-      if (!quay) expect(Math.abs(f), `${x},${z}`).toBeLessThanOrEqual(SIDEWALK_W + 1e-3);
-      else expect(f).toBeGreaterThanOrEqual(-1e-3);
+      const [x, z] = [pos.getX(i), pos.getZ(i)];
+      const c = decodeKerb(a.getW(i));
+      const blk = blockRound(world().layout, x, z);
+      if (!blk || !c.walled) continue;
+      // Each vertex of a block's pavement lies as far from the kerb as it says, within a sidewalk's width.
+      expect(a.getX(i), `${x},${z}`).toBeCloseTo(kerbOf(blk).near(x, z).right, 3);
+      expect(a.getX(i)).toBeLessThanOrEqual(SIDEWALK_W + 1e-3);
+      expect(a.getZ(i)).toBeCloseTo(a.getX(i), 3);
     }
     expect(compiled(matOf(city, 'sidewalks')).fragmentShader).toContain(KERB_DECODE_GLSL);
     expect(compiled(matOf(city, 'sidewalks')).fragmentShader).toContain('float grime = clamp( ( 1.0 - smoothstep( 0.1');
@@ -234,30 +224,13 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
     // Lawn quads reach LAWN_OVERHANG over the sidewalk exactly where they meet it.
     const g = mesh(city, 'ground-grass').geometry;
     const ga = g.getAttribute('aGround');
-    const gp = g.getAttribute('position');
     let over = 0;
     for (let i = 0; i < ga.count; i++) {
-      const f = Math.min(gp.getX(i) - ga.getX(i), ga.getZ(i) - gp.getX(i), gp.getZ(i) - ga.getY(i), ga.getW(i) - gp.getZ(i));
-      // To float32 precision: a verge's edge lies LAWN_OVERHANG inside its quad, both stored as float32 coordinates.
+      const f = Math.min(ga.getX(i), ga.getY(i), ga.getZ(i), ga.getW(i));
       expect(f).toBeGreaterThanOrEqual(-LAWN_OVERHANG - 1e-4);
       if (f < -1e-6) over++;
     }
     expect(over).toBeGreaterThan(50);
-  });
-
-  it("grit gathers by the gutter on the city's roads only: the county's share the shader but have no gutter", () => {
-    const W = world();
-    const k = city.ground.uniforms.uGroundKerbed.value;
-    const b = W.layout.bounds;
-    expect(k.toArray()).toEqual([b.cityMinX, b.cityMinZ, b.cityMaxX, b.cityMaxZ]);
-    const fs = compiled(matOf(city, 'roads')).fragmentShader;
-    expect(fs).toContain('uniform vec4 uGroundKerbed;');
-    expect(fs).toContain('float grit = kerbed * ');
-    for (const s of W.roads.segments) expect(s.minX >= k.x && s.maxX <= k.z && s.minZ >= k.y && s.maxZ <= k.w).toBe(true);
-    // The county's junctions (and so its roads between them) lie outside.
-    const county = W.roads.nodes.slice(W.roads.gridNodeCount);
-    expect(county.length).toBeGreaterThan(0);
-    for (const n of county) expect(n.x >= k.x && n.x <= k.z && n.z >= k.y && n.z <= k.w, `${n.x},${n.z}`).toBe(false);
   });
 
   it('sand: the wet band runs inland from the waterDepth = 0 contour, darker and glossier, with ripples and the surf lace', () => {
@@ -312,8 +285,8 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
 
 describe('manholes and tyre marks (VAL-GND-002)', () => {
   const roads = () => world().roads;
-  const allManholes = () => roads().segments.flatMap((_, i) => manholesOf(roads(), i));
-  const allMarks = () => roads().nodes.flatMap((_, i) => tyreMarksOf(roads(), i));
+  const allManholes = () => world().layout.streets.flatMap(manholesOf);
+  const allMarks = () => roads().nodes.flatMap((_, i) => tyreMarksOf(world().layout, roads(), i));
 
   it('at least one cover per 80 m of road centreline, and tyre marks at half the signalised junctions or more', () => {
     const r = roads();
@@ -489,13 +462,13 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     const W = world();
     const bb = b();
     const z = 0;
-    for (const x of [bb.beachStartX + 45, bb.beachStartX + 70, bb.beachEndX - 5]) expect(seaDepthCpu(bb, x, z)).toBeCloseTo(W.waterDepth(x, z), 5);
-    expect(seaDrawnDepth(bb, bb.beachEndX + SHELF_START, z)).toBeCloseTo(WATER_Y - SEABED_Y, 1);
-    expect(seaDrawnDepth(bb, bb.beachEndX + 120, z)).toBeGreaterThan(15);
-    expect(seaDrawnDepth(bb, bb.beachEndX + 400, z)).toBeGreaterThan(40);
+    for (const x of [bb.beachStartX + 45, bb.beachStartX + 70, bb.beachEndX - 5]) expect(seaDepthCpu(seaShore(W.layout), x, z)).toBeCloseTo(W.waterDepth(x, z), 5);
+    expect(seaDrawnDepth(seaShore(W.layout), bb.beachEndX + SHELF_START, z)).toBeCloseTo(WATER_Y - SEABED_Y, 1);
+    expect(seaDrawnDepth(seaShore(W.layout), bb.beachEndX + 120, z)).toBeGreaterThan(15);
+    expect(seaDrawnDepth(seaShore(W.layout), bb.beachEndX + 400, z)).toBeGreaterThan(40);
     let prev = -Infinity;
     for (let x = bb.beachStartX + 40; x < bb.beachEndX + 600; x += 5) {
-      const d = seaDrawnDepth(bb, x, z);
+      const d = seaDrawnDepth(seaShore(W.layout), x, z);
       expect(d).toBeGreaterThanOrEqual(prev - 1e-9);
       prev = d;
     }
@@ -524,12 +497,12 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     const r = renderer('medium');
     const mat = r.env.water.material as THREE.MeshStandardMaterial;
     const s = compiled(mat);
-    expect(s.fragmentShader).toContain('seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ )');
+    expect(s.fragmentShader).toContain('seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ, seaShore )');
     expect(s.uniforms.uSeaDeep).toBe(r.env.sea.uSeaDeep);
     const sw = renderer('high', SOFTWARE);
     const swFs = (sw.env.water.material as THREE.ShaderMaterial).fragmentShader;
     const mid = new THREE.Color(SEA_MID);
-    expect(swFs).toContain(`seaShallows(vec3(${[mid.r, mid.g, mid.b].map((c) => c.toFixed(4)).join(', ')}), depth, vWorld.xz) * ${SOFTWARE_BODY} * light`);
+    expect(swFs).toContain(`seaShallows(vec3(${[mid.r, mid.g, mid.b].map((c) => c.toFixed(4)).join(', ')}), depth, vWorld.xz, shore) * ${SOFTWARE_BODY} * light`);
     // The software sea splits its body and the folded sky by Schlick's Fresnel too, and glints in the key light.
     expect(swFs).toContain(`float fresnel = ${SEA_F0} + ${1 - SEA_F0} * pow(1.0 - max(dot(n, eye), 0.0), 5.0);`);
     expect(swFs).toContain('reflection.y = abs(reflection.y);');
@@ -877,7 +850,10 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     // The canal's bridges are slabs, not piers on pilings (docs/map.md), and Gravel Gulch's tabletops are dirt.
     const decks = W.layout.decks.filter((d) => !d.bridge && !d.dirt);
     expect(decks.length).toBeLessThanOrEqual(MAX_PILING_DECKS);
-    decks.forEach((d, i) => expect(r.env.sea.uPilings.value[i]!.toArray()).toEqual([d.rect.minX, d.rect.minZ, d.rect.maxX, d.rect.maxZ]));
+    decks.forEach((d, i) => {
+      expect(r.env.sea.uPilings.value[i]!.toArray()).toEqual([(d.rect.minX + d.rect.maxX) / 2, (d.rect.minZ + d.rect.maxZ) / 2, 1, -0]);
+      expect(r.env.sea.uPilingSize.value[i]!.toArray()).toEqual([(d.rect.maxX - d.rect.minX) / 2, (d.rect.maxZ - d.rect.minZ) / 2]);
+    });
     // The pilings CityView draws.
     const inst = meshes(r.city.group, '').find((m) => m instanceof THREE.InstancedMesh) as THREE.InstancedMesh;
     const drawn: Array<{ x: number; z: number }> = [];
@@ -925,7 +901,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     expect(PILING_FOAM_FAR).toBeGreaterThan(PILING_FOAM);
     const fs = compiled(r.env.water.material as THREE.MeshStandardMaterial).fragmentShader;
     expect(fs).toContain('float seaPx = length( fwidth( vSeaXZ ) );');
-    expect(fs).toContain('seaFoam( vSeaXZ, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep )');
+    expect(fs).toContain('seaFoam( vSeaXZ, seaShore, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep )');
     expect(fs).toContain(`reflectedLight.indirectDiffuse *= 1.0 + ${FOAM_SKY_LIFT} * seaFoamAmt;`);
   });
 

@@ -1,13 +1,14 @@
 // Shared driving brain for AI vehicles: lane following through the road
 // network, traffic signals, car following, pursuit and fleeing.
 
-import type { AABB } from '../core/collision';
+import { obbCorners } from '../core/collision';
 import { clamp, pointSegDist, wrapAngle } from '../core/math';
 import type { Rng } from '../core/rng';
 import { isSolidForSight, makeRayHit, type StaticCollider } from '../world/colliders';
 import { LANE_W, STREET_W } from '../world/constants';
 import { slotOf } from '../world/country';
-import { axisOf, reverseDir, type Lane, type RoadNetwork, type Turn } from '../world/roads';
+import { axisOf, type Lane, laneAlong, laneDist, laneDX, laneDZ, laneX, laneZ, reverseDir, type RoadNetwork, type Turn } from '../world/roads';
+import { lineCum, subLine } from '../world/outline';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Character, Vehicle } from './entities';
 import type { Manoeuvre } from './panicDriving';
@@ -201,9 +202,9 @@ function routeField(roads: RoadNetwork, x: number, z: number): RouteField {
   const along = new Float64Array(n);
   let nearest = Infinity;
   for (const l of lanes) {
-    const s = clamp((x - l.sx) * l.dx + (z - l.sz) * l.dz, 0, l.length);
+    const s = clamp(laneAlong(l, x, z), 0, l.length);
     along[l.id] = s;
-    near[l.id] = Math.hypot(x - (l.sx + l.dx * s), z - (l.sz + l.dz * s));
+    near[l.id] = Math.hypot(x - laneX(l, s), z - laneZ(l, s));
     nearest = Math.min(nearest, near[l.id]!);
   }
   // A destination farther than ARRIVE_RADIUS from every road is driven to as close as the roads
@@ -282,14 +283,19 @@ const hit = makeRayHit();
 
 function laneSeg(lane: Lane, fromS = 0): PathSeg {
   const s0 = clamp(fromS, 0, lane.length);
-  const pts = new Float64Array([lane.sx + lane.dx * s0, lane.sz + lane.dz * s0, lane.ex, lane.ez]);
+  if (lane.pts) {
+    const pts = Float64Array.from(subLine(lane.pts, Math.min(s0, lane.length - 0.01), lane.length));
+    const cum = lineCum(pts);
+    return { pts, cum, length: cum[cum.length - 1]!, lane, turn: null, speed: lane.speedLimit };
+  }
+  const pts = new Float64Array([laneX(lane, s0), laneZ(lane, s0), lane.ex, lane.ez]);
   const len = lane.length - s0;
   return { pts, cum: new Float64Array([0, len]), length: len, lane, turn: null, speed: lane.speedLimit };
 }
 
-/** Mean radius of a turn curve (a quarter circle of the same length). */
+/** Radius of a turn curve: its tightest where the streets bend, else its mean (a quarter circle of the same length). */
 function turnRadius(turn: Turn): number {
-  return turn.length / (Math.PI / 2);
+  return turn.radius ?? turn.length / (Math.PI / 2);
 }
 
 /** Highest speed at which full steering lock still follows a curve of `radius` (vehiclePhysics' bicycle model). */
@@ -320,6 +326,15 @@ export function throughAvenues(roads: RoadNetwork): ReadonlySet<Lane> {
 }
 
 /** Distance (m) from the stretch from (ax, az) to (bx, bz) to the footprint of `o`; 0 where it crosses it. */
+/** boxGap from `from` to `to` m along a lane. */
+function laneGap(o: Vehicle, lane: Lane, from: number, to: number): number {
+  if (!lane.pts) return boxGap(o, laneX(lane, from), laneZ(lane, from), laneX(lane, to), laneZ(lane, to));
+  const p = subLine(lane.pts, from, to);
+  let gap = Infinity;
+  for (let i = 0; i + 3 < p.length; i += 2) gap = Math.min(gap, boxGap(o, p[i]!, p[i + 1]!, p[i + 2]!, p[i + 3]!));
+  return gap;
+}
+
 function boxGap(o: Vehicle, ax: number, az: number, bx: number, bz: number): number {
   // In the frame of `o`: x across it, z along it.
   const fx = Math.sin(o.heading);
@@ -366,7 +381,7 @@ function turnSeg(turn: Turn, lateralAccel: number, spec: VehicleSpec | null): Pa
     cum[i] = cum[i - 1]! + Math.hypot(turn.pts[i * 2]! - turn.pts[i * 2 - 2]!, turn.pts[i * 2 + 1]! - turn.pts[i * 2 - 1]!);
   }
   let speed = Math.min(turn.from.speedLimit, turn.to.speedLimit);
-  if (turn.kind !== 'straight') {
+  if (turn.kind !== 'straight' || turn.radius) {
     const radius = turnRadius(turn);
     speed = Math.min(speed, Math.sqrt(lateralAccel * radius));
     // Long vehicles cannot steer a tight curve at speed: slow down to what the steering allows.
@@ -722,7 +737,7 @@ export class DriverAI {
     const k = this.keepOut;
     if (k && this.obeyLights) {
       // Not down a road that leads into the place he keeps out of, while there is another.
-      const clear = turns.filter((t) => pointSegDist(k.x, k.z, t.to.sx, t.to.sz, t.to.ex, t.to.ez) > k.r + 4);
+      const clear = turns.filter((t) => laneDist(t.to, k.x, k.z) > k.r + 4);
       if (clear.length > 0) turns = clear;
     }
     const o = this.avoid;
@@ -733,7 +748,7 @@ export class DriverAI {
       for (let i = 0; i + 3 < p.length; i += 2) if (boxGap(o, p[i]!, p[i + 1]!, p[i + 2]!, p[i + 3]!) < margin) return false;
       const to = t.to;
       const e = Math.min(DETOUR_EXIT, to.length);
-      return boxGap(o, to.sx, to.sz, to.sx + to.dx * e, to.sz + to.dz * e) >= margin;
+      return laneGap(o, to, 0, e) >= margin;
     });
     return ok.length > 0 ? ok : turns;
   }
@@ -1031,7 +1046,7 @@ export class DriverAI {
     if (!seg || !lane) return false;
     const from = lane.length - seg.length + this.s;
     const to = Math.max(from, lane.length - DETOUR_LANE_END);
-    return boxGap(o, lane.sx + lane.dx * from, lane.sz + lane.dz * from, lane.sx + lane.dx * to, lane.sz + lane.dz * to) < this.vehicle.halfW + DETOUR_MARGIN;
+    return laneGap(o, lane, from, to) < this.vehicle.halfW + DETOUR_MARGIN;
   }
 
   /**
@@ -2136,8 +2151,8 @@ export class DriverAI {
     const lane = seg.lane;
     let q: { x: number; z: number };
     if (lane) {
-      const s = clamp((v.pos.x - lane.sx) * lane.dx + (v.pos.z - lane.sz) * lane.dz - 6, 0, lane.length);
-      q = { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s };
+      const s = clamp(laneAlong(lane, v.pos.x, v.pos.z) - 6, 0, lane.length);
+      q = { x: laneX(lane, s), z: laneZ(lane, s) };
     } else {
       q = pointOnSeg(seg, projectOnSeg(seg, v.pos.x, v.pos.z).s - 6);
     }
@@ -2450,7 +2465,7 @@ export class DriverAI {
       // Heading towards the node, roughly opposite to us.
       const ofx = Math.sin(o.heading);
       const ofz = Math.cos(o.heading);
-      if (ofx * lane.dx + ofz * lane.dz > -0.7) continue;
+      if (ofx * laneDX(lane, lane.length) + ofz * laneDZ(lane, lane.length) > -0.7) continue;
       const closing = (dx * o.vel.x + dz * o.vel.z) / (d || 1);
       if (closing < 1) continue;
       // Other drivers brake for a turner they meet; the player's car is judged by when it gets here, and on Las Lomas
@@ -2823,8 +2838,9 @@ function clipPoly(src: Float64Array, n: number, dst: Float64Array, axis: 0 | 1, 
  * The smallest `a` over the part of box `c` with a >= a0 and |l| <= w, in the frame centred on
  * (ox, oz) whose `a` axis is (bx, bz) and whose `l` axis is (bz, -bx); Infinity when that part is empty.
  */
-function boxBehind(c: AABB, ox: number, oz: number, bx: number, bz: number, a0: number, w: number): number {
+function boxBehind(c: StaticCollider, ox: number, oz: number, bx: number, bz: number, a0: number, w: number): number {
   const corners = [c.minX, c.minZ, c.maxX, c.minZ, c.maxX, c.maxZ, c.minX, c.maxZ];
+  if (c.obb) obbCorners(c.obb, corners);
   for (let i = 0; i < 4; i++) {
     const dx = corners[i * 2]! - ox;
     const dz = corners[i * 2 + 1]! - oz;

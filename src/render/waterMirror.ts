@@ -1,11 +1,12 @@
 // Still water between walls (the canal, the harbour basin, the coves) mirrors its far bank, and a wet street its houses.
 // A second drawing of the city for it would cost as much as the first, so both read the frame before this one: a
-// third-size copy of the picture, and the matrix it was drawn with. Where a mirrored ray meets the bank is worked out from the water's own rectangle (its
+// third-size copy of the picture, and the matrix it was drawn with. Where a mirrored ray meets the bank is looked for in the shore map (the
 // quay, then the fronts that stand back from it), and the copy is read there (sea.ts, seaBank).
 
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import type { Rect } from '../world/layout';
+import { FINITE } from './finite';
 
 /** No water farther than this (m) from the camera is worth the copy. */
 const MIRROR_REACH = 90;
@@ -33,14 +34,12 @@ export interface WaterMirrorUniforms {
   uBankTex: { value: THREE.Texture | null };
   /** World to that frame's clip space. */
   uBankView: { value: THREE.Matrix4 };
-  /** The water the camera is by: minX, minZ, maxX, maxZ. */
-  uBankRect: { value: THREE.Vector4 };
   /** 1 while there is a picture to mirror, else 0 (the wet street reads it too: wetGround.ts). */
   uBankOn: { value: number };
 }
 
 export function waterMirrorUniforms(): WaterMirrorUniforms {
-  return { uBankTex: { value: null }, uBankView: { value: new THREE.Matrix4() }, uBankRect: { value: new THREE.Vector4(1e6, 1e6, 1e6, 1e6) }, uBankOn: { value: 0 } };
+  return { uBankTex: { value: null }, uBankView: { value: new THREE.Matrix4() }, uBankOn: { value: 0 } };
 }
 
 /** The rectangle of `waters` nearest (x, z), if it is within `reach` m of it. */
@@ -72,7 +71,7 @@ export class WaterMirrorPass extends Pass {
       name: 'water-mirror', depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tDiffuse: { value: null } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 1.0, 1.0 ); }',
       // (A lamp brighter than this would leave one white texel hopping about in the ripples.)
-      fragmentShader: 'varying vec2 vUv; uniform sampler2D tDiffuse; void main() { gl_FragColor = vec4( min( textureLod( tDiffuse, vUv, 0.0 ).rgb, vec3( 4.0 ) ), 1.0 ); }',
+      fragmentShader: 'varying vec2 vUv; uniform sampler2D tDiffuse; void main() { vec4 c = textureLod( tDiffuse, vUv, 0.0 ); ' + FINITE('c') + ' gl_FragColor = vec4( min( c.rgb, vec3( 4.0 ) ), 1.0 ); }',
     });
     this.quad = new FullScreenQuad(this.copy);
   }
@@ -94,8 +93,6 @@ export class WaterMirrorPass extends Pass {
     this.quad.render(renderer);
     this.u.uBankTex.value = this.target.texture;
     this.u.uBankView.value.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
-    if (water) this.u.uBankRect.value.set(water.minX, water.minZ, water.maxX, water.maxZ);
-    else this.u.uBankRect.value.set(1e6, 1e6, 1e6, 1e6);
     this.u.uBankOn.value = 1;
   }
 

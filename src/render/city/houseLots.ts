@@ -1,10 +1,12 @@
 // Where the house lots lie and what each house has in front and at its side, from the layout alone (no three.js): the drawn
 // houses (houses.ts) and the yards' dressing (dressing.ts) both ask here.
 
+import { inPlanRect, rectCentre } from '../../world/frame';
 import { hashInts, type Building, type CityLayout, type Rect, type Side } from '../../world/layout';
 
 export interface HouseLot {
   building: Building;
+  /** In the building's plan. */
   lot: Rect;
   front: Side;
 }
@@ -14,13 +16,16 @@ const lotCache = new WeakMap<CityLayout, HouseLot[]>();
 export function lotsOf(L: CityLayout): HouseLot[] {
   const known = lotCache.get(L);
   if (known) return known;
-  const inside = (r: Rect, x: number, z: number) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
   const out: HouseLot[] = [];
   for (const b of L.buildings) {
     if (b.style !== 'house' || b.special) continue;
-    const cx = (b.rect.minX + b.rect.maxX) / 2, cz = (b.rect.minZ + b.rect.maxZ) / 2;
-    const yard = L.ground.find((g) => g.kind === 'yard' && inside(g.rect, cx, cz));
-    const block = L.blocks.find((bl) => inside(bl.lot, cx, cz));
+    if (b.parcel) {
+      out.push({ building: b, lot: b.parcel.rect, front: b.parcel.fronts[0]! });
+      continue;
+    }
+    const c = rectCentre(b.frame, b.rect);
+    const yard = L.ground.find((g) => g.kind === 'yard' && inPlanRect(g.frame, g.rect, c.x, c.z));
+    const block = L.blocks.find((bl) => inPlanRect(bl.frame, bl.lot, c.x, c.z));
     if (!yard || !block) continue;
     const lot = yard.rect;
     // The street side: the lot edge on the block's edge, nearest the house.

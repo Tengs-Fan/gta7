@@ -8,6 +8,7 @@
 // The shops draw from a generator of their own and number their people apart from everyone else (FIRST_ID), so the street
 // outside goes on as it would without them.
 
+import { localX, localZ, worldHeading } from '../world/frame';
 import { hashInts } from '../world/layout';
 import { Rng } from '../core/rng';
 import { moveAngleTowards } from '../core/math';
@@ -54,14 +55,16 @@ export const GOODS: Readonly<Record<GoodsKind, { name: string; price: number; he
   beer: { name: 'a cold beer', price: 4, health: 10 },
   bottle: { name: 'a bottle of something strong', price: 18, health: 35 },
   meal: { name: 'the plate of the day', price: 9, health: 60 },
+  pint: { name: 'a pint of lager', price: 6, health: 30 },
+  whiskey: { name: 'a whiskey, neat', price: 11, health: 40 },
   // Priced by what hangs there (outfits.ts).
   outfit: { name: 'new clothes', price: 0, health: 0 },
 };
-/** A meal on a stool (s): sitting down, eating till, and up again by. */
+/** A meal or a drink on a stool (s): sitting down, at it till, and up again by. */
 const SAT = 0.9;
 const EATEN = 6;
 const UP = 6.8;
-/** How much higher than a bench a diner's stool is (m). */
+/** How much higher than a bench a stool at a counter is (m). */
 const STOOL = 0.27;
 /** The screen is dark this long after the player reaches for new clothes (s). */
 const DRESS = 0.5;
@@ -71,6 +74,7 @@ const TILL: Readonly<Record<PlaceKind, { from: number; to: number; customers: nu
   liquor: { from: 380, to: 760, customers: 1 },
   diner: { from: 180, to: 420, customers: 2 },
   clothes: { from: 320, to: 680, customers: 2 },
+  bar: { from: 280, to: 640, customers: 3 },
   guns: { from: 620, to: 1250, customers: 1 },
 };
 /** How likely the clerk pulls a gun, and in a wary shop; who sells them is likelier to. */
@@ -81,13 +85,14 @@ const DRAW_GUNS = 0.6;
 /** Who speaks for the shop, by the clerk's sex (each a voice of their own: scripts/assets/speech). */
 export const CLERK = 'Clerk';
 export const CASHIER = 'Cashier';
-export type ClerkLine = 'greet' | 'greetLiquor' | 'greetDiner' | 'greetClothes' | 'greetGuns' | 'thanks' | 'wary' | 'hands' | 'bag' | 'done' | 'draw' | 'shut' | 'orders' | 'tip' | 'tipPaid';
+export type ClerkLine = 'greet' | 'greetLiquor' | 'greetDiner' | 'greetClothes' | 'greetGuns' | 'greetBar' | 'thanks' | 'wary' | 'hands' | 'bag' | 'done' | 'draw' | 'shut' | 'orders' | 'tip' | 'tipPaid';
 export const CLERK_LINES: Readonly<Record<ClerkLine, readonly string[]>> = {
   greet: ['Hey there. Coffee is fresh, more or less.', 'Afternoon, evening, whatever it is. Come on in.', 'Hi. Cold drinks are at the back.'],
   greetLiquor: ['Evening. Red is on the left, regret is on the right.', 'If you are driving, buy chips.'],
   greetDiner: ['Sit anywhere. The stools are friendlier than the coffee.', 'Kitchen is open. So are the eggs.'],
   greetClothes: ['Welcome in. Fitting room is at the back.', 'That jacket has seen things. Let us fix that.'],
   greetGuns: ['Welcome to Bang Bang. Look with your eyes first.', 'Help you find something loud?'],
+  greetBar: ['Evening, whatever the clock says. What are you having?', 'Sit down. The jukebox only knows four songs.'],
   thanks: ['Thanks. Have a good one.', 'There you go. Mind the step.'],
   wary: ['You again? Keep your hands where I can see them.'],
   hands: ['Whoa, whoa! Okay! Do not shoot!', 'Easy! Take whatever you want!'],
@@ -102,7 +107,7 @@ export const CLERK_LINES: Readonly<Record<ClerkLine, readonly string[]>> = {
 };
 
 /** How each kind of shop greets who comes in. */
-const GREET: Readonly<Record<PlaceKind, ClerkLine>> = { deli: 'greet', liquor: 'greetLiquor', diner: 'greetDiner', clothes: 'greetClothes', guns: 'greetGuns' };
+const GREET: Readonly<Record<PlaceKind, ClerkLine>> = { deli: 'greet', liquor: 'greetLiquor', diner: 'greetDiner', clothes: 'greetClothes', guns: 'greetGuns', bar: 'greetBar' };
 
 type CustomerState = 'toShelf' | 'browse' | 'toPay' | 'pay' | 'leave' | 'cower' | 'run';
 
@@ -216,7 +221,7 @@ export function goodsPrompt(sim: Sim, m: Marker): string | null {
     if (!o || !s.clerk?.alive) return null;
     return `Press E to put on the ${o.name}${ownedOutfits(sim).has(o.id) ? '' : ` ($${o.price})`}`;
   }
-  if (item === 'meal' && !s.clerk?.alive) return null;
+  if (s.place.goods[i]!.seat && !s.clerk?.alive) return null;
   return s.clerk?.alive ? goodsLabel(item) : `Press E to take ${GOODS[item].name}`;
 }
 
@@ -299,7 +304,7 @@ function updateMeals(sim: Sim, s: Shop, dt: number): void {
     m.time += dt;
     slot.controlLock = Math.max(slot.controlLock, 0.1);
     perch(s.place, c, m.at, m.time < SAT ? m.time / SAT : m.time < EATEN ? 1 : Math.max(0, 1 - (m.time - EATEN) / (UP - EATEN)));
-    if (m.time > SAT && m.time <= EATEN) c.health = Math.min(c.maxHealth, c.health + (GOODS.meal.health * dt) / (EATEN - SAT));
+    if (m.time > SAT && m.time <= EATEN) c.health = Math.min(c.maxHealth, c.health + (GOODS[s.place.goods[m.at]!.item!].health * dt) / (EATEN - SAT));
     return m.time < UP;
   });
 }
@@ -327,7 +332,7 @@ export function person(sim: Sim, s: { nextId: number; rng: Rng; place: { floor: 
 
 /** Faces the shelf from its goods spot: away from the aisle's middle, at what is nearest. */
 function shelfHeading(p: Place, i: number): number {
-  const g = p.goods[i]!;
+  const g = { x: localX(p.frame, p.goods[i]!.x, p.goods[i]!.z), z: localZ(p.frame, p.goods[i]!.x, p.goods[i]!.z) };
   let best = Infinity;
   let at = 0;
   for (const s of p.solids) {
@@ -339,7 +344,7 @@ function shelfHeading(p: Place, i: number): number {
       at = Math.atan2(x - g.x, z - g.z);
     }
   }
-  return at;
+  return worldHeading(p.frame, at);
 }
 
 function freeShelf(s: Shop): number {

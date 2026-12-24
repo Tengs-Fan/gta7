@@ -5,13 +5,14 @@
 
 import { CITY_SEED, CURB_H } from './constants';
 import type { StaticCollider, StaticGrid } from './colliders';
-import { rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
+import { inPlanRect, rectCentre, localX, localZ, worldX, worldZ, type Frame } from './frame';
+import { blockOf, rectsMinus, type Building, type CityLayout, type Rect, type Side } from './layout';
 import ROOMS from './shopRooms.json' with { type: 'json' };
 
 /** The shops' kinds; and the bank, whose room is of the same make (`Places.bank`) but which is no shop. */
 export type PlaceKind = Exclude<keyof typeof ROOMS, 'bank'>;
 export type RoomKind = keyof typeof ROOMS;
-export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'outfit';
+export type GoodsKind = 'drink' | 'snack' | 'coffee' | 'beer' | 'bottle' | 'meal' | 'pint' | 'whiskey' | 'outfit';
 
 export interface RoomSolid {
   id: string;
@@ -74,20 +75,24 @@ export interface PlaceSpec<K extends RoomKind = PlaceKind> {
   run?: readonly [number, number];
   /** The layout's place it is (a gun shop): its counter is where that is used. */
   poi?: string;
+  /** On a plan that bends, whose buildings are others: the cell the shop is on, or the one its poi's block has. */
+  cell?: readonly [bi: number, bj: number];
 }
 
 /** Every shop with a room, in the order of its colliders (add new ones at the end). */
 export const PLACE_SPECS: readonly PlaceSpec[] = [
-  { id: 'deli_hill', kind: 'deli', name: 'Corner Deli', building: 160, side: 'N', quad: 2 },
-  { id: 'diner_mid', kind: 'diner', name: 'Midtown Diner', building: 160, side: 'E', quad: 0 },
-  { id: 'liquor_mid', kind: 'liquor', name: 'Midtown Liquor', building: 153, side: 'N', quad: 0 },
-  { id: 'deli_north', kind: 'deli', name: 'Hillcrest Deli', building: 3, side: 'N', quad: 0 },
-  { id: 'deli_beach', kind: 'deli', name: 'Ocean Deli', building: 126, side: 'E', quad: 1 },
-  { id: 'clothes_beach', kind: 'clothes', name: 'Wipeout', building: 125, side: 'E', quad: 0 },
-  { id: 'diner_beach', kind: 'diner', name: 'Ocean Diner', building: 50, side: 'E', quad: 3 },
-  { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1 },
+  { id: 'deli_hill', kind: 'deli', name: 'Corner Deli', building: 160, side: 'N', quad: 2, cell: [4, 2] },
+  { id: 'diner_mid', kind: 'diner', name: 'Midtown Diner', building: 160, side: 'E', quad: 0, cell: [4, 2] },
+  { id: 'liquor_mid', kind: 'liquor', name: 'Midtown Liquor', building: 153, side: 'N', quad: 0, cell: [3, 2] },
+  { id: 'deli_north', kind: 'deli', name: 'Hillcrest Deli', building: 3, side: 'N', quad: 0, cell: [2, 0] },
+  { id: 'deli_beach', kind: 'deli', name: 'Ocean Deli', building: 126, side: 'E', quad: 1, cell: [9, 1] },
+  { id: 'clothes_beach', kind: 'clothes', name: 'Wipeout', building: 125, side: 'E', quad: 0, cell: [9, 1] },
+  { id: 'diner_beach', kind: 'diner', name: 'Ocean Diner', building: 50, side: 'E', quad: 3, cell: [9, 0] },
+  { id: 'liquor_south', kind: 'liquor', name: 'Southgate Liquor', building: 450, side: 'N', quad: 1, cell: [4, 7] },
   { id: 'guns_south', kind: 'guns', name: 'Bang Bang Guns', building: 456, side: 'N', quad: 0, run: [0, 5.6], poi: 'guns_south' },
   { id: 'guns_west', kind: 'guns', name: 'Bang Bang Guns', building: 208, side: 'E', quad: 0, run: [0, 5.2], poi: 'guns_west' },
+  { id: 'bar_south', kind: 'bar', name: 'The Dry Dock', building: 552, side: 'N', quad: 2, cell: [3, 9] },
+  { id: 'deli_parcel', kind: 'deli', name: 'Parcel Row Deli', building: 247, side: 'N', quad: 0, cell: [7, 3] },
 ];
 
 /** The bank downtown (layout.ts special 'bank'), its room behind the bays of its front from `run` on (buildings.ts frontageSplit). */
@@ -125,7 +130,7 @@ export interface PlaceDoor {
   inside: Spot;
 }
 
-/** A solid of a room in the world. */
+/** A solid of a room, in its building's plan. */
 export interface PlaceSolid extends Rect {
   id: string;
   y0: number;
@@ -135,12 +140,19 @@ export interface PlaceSolid extends Rect {
 /** One shop with its room (or, of kind 'bank', the bank). */
 export class Place<K extends RoomKind = PlaceKind> {
   readonly plan: (typeof ROOM_PLANS)[K];
+  /** Its building's frame: `rect`, `solids`, `bay` and what `box` gives are in the building's plan, the rest in the world. */
+  readonly frame: Frame;
   /** The front from its left end as seen from the street: where it starts, the way along it and the way in. */
   readonly ax: number;
   readonly az: number;
   readonly ux: number;
   readonly uz: number;
   readonly len: number;
+  /** The same front in the building's plan. */
+  private readonly px: number;
+  private readonly pz: number;
+  private readonly pux: number;
+  private readonly puz: number;
   /** The room between its walls. */
   readonly rect: Rect;
   readonly floor: number;
@@ -179,14 +191,20 @@ export class Place<K extends RoomKind = PlaceKind> {
     const t = building.tiers[0]!;
     const [x0, z0, x1, z1] = { S: [t.minX, t.maxZ, t.maxX, t.maxZ], E: [t.maxX, t.maxZ, t.maxX, t.minZ], N: [t.maxX, t.minZ, t.minX, t.minZ], W: [t.minX, t.minZ, t.minX, t.maxZ] }[spec.side] as [number, number, number, number];
     const wall = Math.hypot(x1 - x0, z1 - z0);
-    this.ux = (x1 - x0) / wall;
-    this.uz = (z1 - z0) / wall;
+    this.pux = (x1 - x0) / wall;
+    this.puz = (z1 - z0) / wall;
     // The wall's fronts are equal (buildings.ts frontageSplit, a wall with no door of its own).
     const len = wall / Math.max(1, Math.round(wall / 6.5));
     const [from, to] = spec.run ?? [len * spec.quad, len * (spec.quad + 1)];
     this.len = to - from;
-    this.ax = x0 + this.ux * from;
-    this.az = z0 + this.uz * from;
+    this.px = x0 + this.pux * from;
+    this.pz = z0 + this.puz * from;
+    const f = building.frame;
+    this.frame = f;
+    this.ax = worldX(f, this.px, this.pz);
+    this.az = worldZ(f, this.px, this.pz);
+    this.ux = f.cos * this.pux + f.sin * this.puz;
+    this.uz = f.cos * this.puz - f.sin * this.pux;
     this.scale = (this.len - 2 * SIDE_WALL) / plan.w;
     this.floor = CURB_H + ('rise' in plan ? plan.rise : 0);
     this.ceiling = this.floor + plan.h;
@@ -241,7 +259,10 @@ export class Place<K extends RoomKind = PlaceKind> {
   /** Whether (x, z) is in the loading bay or before it: whoever stands there sees the back door. */
   private inBay(x: number, z: number): boolean {
     const r = this.bay;
-    return !!r && x > r.minX - 1 && x < r.maxX + 4 && z > r.minZ - 4 && z < r.maxZ + 4;
+    if (!r) return false;
+    const lx = localX(this.frame, x, z);
+    const lz = localZ(this.frame, x, z);
+    return lx > r.minX - 1 && lx < r.maxX + 4 && lz > r.minZ - 4 && lz < r.maxZ + 4;
   }
 
   /** The world spot at the plan's (x, d). */
@@ -264,17 +285,20 @@ export class Place<K extends RoomKind = PlaceKind> {
     return Math.atan2(this.ux * x + this.uz * d, this.uz * x - this.ux * d);
   }
 
-  /** The world box round the plan's x0..x1, d0..d1. */
+  /** The box round the plan's x0..x1, d0..d1, in the building's plan. */
   box(x0: number, x1: number, d0: number, d1: number): Rect {
-    const a = this.at(x0, d0);
-    const b = this.at(x1, d1);
+    const at = (x: number, d: number) => {
+      const s = SIDE_WALL + x * this.scale;
+      return { x: this.px + this.pux * s + this.puz * d, z: this.pz + this.puz * s - this.pux * d };
+    };
+    const a = at(x0, d0);
+    const b = at(x1, d1);
     return { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z) };
   }
 
   /** Whether (x, z) is in the room or its doorway, `by` metres past its walls and the front's line. */
   contains(x: number, z: number, by = 0): boolean {
-    const r = this.rect;
-    if (x < r.minX - 1 || x > r.maxX + 1 || z < r.minZ - 1 || z > r.maxZ + 1) return false;
+    if (!inPlanRect(this.frame, this.rect, x, z, 1)) return false;
     const p = this.local(x, z);
     return p.x > -by && p.x < this.plan.w + by && p.d > -by && p.d < this.plan.d + by;
   }
@@ -353,6 +377,43 @@ export class Place<K extends RoomKind = PlaceKind> {
   }
 }
 
+/** The width (m) of a gun shop's room along its front on a plan that bends. */
+const GUNS_RUN = 5.6;
+
+/**
+ * A spec's front in a city on a plan that bends: at the same place (its poi's building, or its cell's), on the same side
+ * where a building there has a shop front on it that the room fits behind.
+ */
+function findFront<K extends RoomKind>(layout: CityLayout, s: PlaceSpec<K>, taken: Set<string>): PlaceSpec<K> {
+  const plan = ROOM_PLANS[s.kind];
+  const poi = s.poi ? layout.pois.find((p) => p.id === s.poi) : undefined;
+  const cell = s.cell ? layout.cells[s.cell[1] * layout.n + s.cell[0]] : undefined;
+  let best: { spec: PlaceSpec<K>; score: number } | null = null;
+  for (const b of layout.buildings) {
+    const home = blockOf(layout, b);
+    if (poi ? b.frame !== poi.frame || b.special !== poi.kind : b.special || b.ground !== 'shops') continue;
+    const t = b.tiers[0]!;
+    // Its own block's building before any other's, then the nearest.
+    const c = rectCentre(b.frame, b.rect);
+    const at = cell ? rectCentre(cell.frame, cell.lot) : c;
+    const far = cell && home !== cell ? 100 + Math.hypot(c.x - at.x, c.z - at.z) : 0;
+    for (const side of b.groundSides) {
+      const across = side === 'N' || side === 'S';
+      const [len, deep] = across ? [t.maxX - t.minX, t.maxZ - t.minZ] : [t.maxZ - t.minZ, t.maxX - t.minX];
+      const fronts = Math.max(1, Math.round(len / 6.5));
+      if (deep < plan.d + 0.3 || (poi ? len < plan.w + 0.3 : len / fronts < 5.2)) continue;
+      const quad = poi ? s.quad : Math.min(s.quad, fronts - 1);
+      if (taken.has(`${b.id}:${side}:${quad}`)) continue;
+      const run: readonly [number, number] | undefined = !poi ? undefined : s.kind === 'bank' ? [len - (plan.w + 2 * SIDE_WALL), len] : [0, GUNS_RUN];
+      const score = far + (side === s.side ? 0 : 50);
+      if (!best || score < best.score) best = { spec: { ...s, building: b.id, side, quad, run }, score };
+    }
+  }
+  if (!best) throw new Error(`${layout.plan.name}: no front for ${s.id}`);
+  taken.add(`${best.spec.building}:${best.spec.side}:${best.spec.quad}`);
+  return best.spec;
+}
+
 /** Every shop with a room, and the ways in and out. */
 export class Places {
   readonly list: readonly Place[];
@@ -364,9 +425,13 @@ export class Places {
 
   constructor(layout: CityLayout) {
     // The fronts are named by their building in the game's own city; another seed's has other buildings, and no rooms.
-    const specs = layout.seed === CITY_SEED ? PLACE_SPECS : [];
+    const taken = new Set<string>();
+    const own = layout.seed === CITY_SEED;
+    const named = <K extends RoomKind>(s: PlaceSpec<K>) => (layout.shape ? findFront(layout, s, taken) : s);
+    const specs = own ? PLACE_SPECS.map(named) : [];
+    const bank = own ? named(BANK_SPEC) : null;
     this.list = specs.map((s, i) => new Place(s, i, layout.buildings.find((b) => b.id === s.building)!));
-    this.bank = layout.seed === CITY_SEED ? new Place(BANK_SPEC, this.list.length, layout.buildings.find((b) => b.id === BANK_SPEC.building)!) : null;
+    this.bank = bank ? new Place(bank, this.list.length, layout.buildings.find((b) => b.id === bank.building)!) : null;
     this.rooms = this.bank ? [...this.list, this.bank] : this.list;
     for (const p of this.list) this.byFront.set(`${p.spec.building}:${p.spec.side}:${p.spec.quad}`, p);
   }
@@ -395,7 +460,10 @@ export class Places {
   /** The floor of the bank (and its steps, as a slope) at (x, z), which stands over the pavement: -Infinity anywhere else (0 would be ground over the sea). */
   floorAt(x: number, z: number): number {
     const b = this.bank;
-    if (!b || x < b.rect.minX - 1.5 || x > b.rect.maxX + 1.5 || z < b.rect.minZ || z > b.rect.maxZ) return -Infinity;
+    if (!b) return -Infinity;
+    const lx = localX(b.frame, x, z);
+    const lz = localZ(b.frame, x, z);
+    if (lx < b.rect.minX - 1.5 || lx > b.rect.maxX + 1.5 || lz < b.rect.minZ || lz > b.rect.maxZ) return -Infinity;
     const p = b.local(x, z);
     const { back, d, rise } = b.plan;
     if (p.d >= d) return p.d < d + BACK_STEPS.deep && Math.abs(p.x - back.x) < BACK_STEPS.half ? CURB_H + rise * (1 - (p.d - d) / BACK_STEPS.deep) : -Infinity;
@@ -432,7 +500,7 @@ export class Places {
   }
 }
 
-/** The building's ground floor round its rooms: `tier` less every room in it, as boxes up to the rooms' ceiling. */
+/** The building's ground floor round its rooms: `tier` less every room in it, as boxes up to the rooms' ceiling, in its plan. */
 export function carve(tier: Rect, rooms: ReadonlyArray<Place<RoomKind>>): Rect[] {
   // Each room open to the street, so that nothing is left before it: its front is its own (addPlace).
   return rectsMinus([{ minX: tier.minX, maxX: tier.maxX, minZ: tier.minZ, maxZ: tier.maxZ }], rooms.flatMap((p) => [p.box(0, p.plan.w, -0.5, p.plan.d), ...(p.bay ? [p.bay] : [])]));
@@ -441,7 +509,7 @@ export function carve(tier: Rect, rooms: ReadonlyArray<Place<RoomKind>>): Rect[]
 /** A room's front (its piers and the glass between them, open at the door) and what stands in it. */
 export function addPlace(g: StaticGrid, p: Place): void {
   const { door, w } = p.plan;
-  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, y0, y1, tag);
+  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addPlanBox(p.frame, r, y0, y1, tag);
   // The window is on the door's wider side.
   const [d0, d1] = [door.x - door.half, door.x + door.half];
   const [win, post, end] = d0 > w - d1 ? [[0, d0 - 0.16], [d0 - 0.16, d0], [d1, w]] : [[d1 + 0.16, w], [d1, d1 + 0.16], [0, d0]];
@@ -467,7 +535,7 @@ export interface BankLocks {
 /** The bank's front, its inner walls and what stands in it, the wall and the roof of its loading bay. */
 export function addBank(g: StaticGrid, p: Place<'bank'>): BankLocks {
   const { door, w, d, windows, back, gate, vault, bay } = p.plan;
-  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, y0, y1, tag);
+  const add = (r: Rect, y0: number, y1: number, tag: 'wall' | 'glass' | 'door' | 'fitting') => g.addPlanBox(p.frame, r, y0, y1, tag);
   const out = p.floor - 0.51;
   // The front: glass in its windows over a stone sill, wall between them, doors and glass over them in the middle of their bay.
   const doorway: [number, number] = [door.x - door.half, door.x + door.half];

@@ -416,7 +416,7 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     const b = createHash('sha256').update(JSON.stringify(W.layout.buildings.map((x) => ({ id: x.id, rect: x.rect, height: x.height, tiers: x.tiers })))).digest('hex');
     // Without the shops' rooms and the lanterns, colliders alone and the last of all.
     const colliders = olderColliders(W);
-    const c = createHash('sha256').update(JSON.stringify(colliders.map((x) => ({ ...x })))).digest('hex');
+    const c = createHash('sha256').update(JSON.stringify(colliders.map(({ obb: _, ...x }) => x))).digest('hex');
     console.log(`[VAL-BLD-010] buildings ${b}, colliders ${c}`);
     // Captured at d98da7b with the same canonical JSON (tsx over a d98da7b export), re-captured when the map was broken
     // up (docs/map.md): superblocks, the cove, the basin, the canal with its bridges' parapets, and the headland; and again when four bays were drowned into the coast, and when the ring road
@@ -461,7 +461,7 @@ describe('m3 buildings: geometry (VAL-BLD-002..005, 010)', () => {
     const first = W.layout.firstQuaySignal;
     const older = colliders.filter((x) => x.propIndex < first);
     expect(colliders.length - older.length).toBe(18);
-    expect(createHash('sha256').update(JSON.stringify(older.map((x) => ({ ...x })))).digest('hex')).toBe('9e30cb01443de12df89267513eed57887983c923d97288f3825153418ba4663e');
+    expect(createHash('sha256').update(JSON.stringify(older.map(({ obb: _, ...x }) => x))).digest('hex')).toBe('9e30cb01443de12df89267513eed57887983c923d97288f3825153418ba4663e');
   });
 });
 

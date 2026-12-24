@@ -447,6 +447,14 @@ The golden hour's key light leans golden and the grade towards yellow instead of
 
 Street lamps get a wide haze around their heads at night (`LampHaze` in `src/render/lightSprites.ts`), 1.3 times larger and 1.6 times brighter in rain, sharing the lamp halos' positions and on/off attribute (a knocked-down lamp has neither); it is depth-tested, one draw call, and compiled by the warm-up. Wet-road streaks take the colour of their light: lamps stay warm white, tail lamps red, and the lit bulb of every standing traffic signal near the camera (`StreetLighting.offerSignalStreaks`) adds a red, amber or green streak.
 
+The police helicopter's searchlight is a real spot light on Medium and High (`Floodlights` in `src/render/floodlight.ts`): a hard, slightly blue-white circle of 5 m that lights people, cars, walls and the ground.
+It is one light for the whole city: whatever wants to throw it offers itself each frame (`offer`), and the nearest to the camera gets it, so other floodlights can use it without a new light in the shaders.
+While nobody throws it, it is dark and the patched spot loop passes over it (`skipUnlit`).
+A roof keeps it off what is under it, by the share of the circle that lies under one (`rainCover.ts`), and on wet roads it is up to 1.9 times stronger, because a wet road gives less of it back.
+Its strength follows the street lamps' light on the ground it falls on: whole under a lamp, 0.37 of that where none shines (`FLOOD_DARK`), because the night's exposure is fixed and the whole on a dark, pale pavement more than doubles the frame's mean brightness.
+The beam in the air shows in rain and haze only.
+On Low the pool painted on the road stays.
+
 Garage interiors and the foot of walls are patched once into three's lighting chunks (`src/render/interiorLight.ts`, before the first program is built, so no material needs a change of its own and no extra program is compiled). Under a garage's roof the sky's diffuse light is cut to `INTERIOR_SKY` (0.5), the sun's to `INTERIOR_SUN` (0.2) and the sky's reflections to `INTERIOR_REFLECT` (0.85), fading across the open door between 0.6 m outside and 0.8 m inside, so a car driving out returns to daylight within a metre with no step. Next to any building or garage wall the sky's diffuse light loses up to `WALL_AO` (0.42) in the corner, falling off with the distance from the footprint and the height above the kerb over `WALL_AO_REACH` (0.55 m), read from a field of signed distances to the footprints (0.5 m texels, one R8 texture); reflections lose half as much. People get a soft contact shadow under their feet on every tier (`FootShadows` in `src/render/contactShadows.ts`, one instanced draw multiplied into the frame).
 
 | Feature | High | Medium | Low | Software renderers |
@@ -527,6 +535,7 @@ On High the sun map's shadow fades out over its last stretch instead of ending i
 Medium keeps three's five-tap kernel, with a 6 cm bias and an 8 cm normal offset for its 14.6 cm texel.
 
 On High at night the two street lamps that light the player most of the six lit near the camera cast shadows (`LampShadows`, 512-texel maps): the first two of StreetLighting's spot lights always cast, so no program is rebuilt, and each frame the lamps nearest the player are moved onto them; by day, with the lamps dark, no lamp map is drawn.
+While the searchlight shines on High, it borrows the first of these two shadowed lights, so people and cars throw their shadow in its circle; the lamps move down one light, and the one of the six that lights the player least goes without.
 Only people and vehicles are in those maps (`withoutStatics`): the city and the props come in cells of up to 256 m drawn whole, and with them the two maps drew two to four million triangles a frame.
 A lamp's shadow is as strong as its lead over the best lamp without one (full at `LAMP_SHADOW_LEAD`, half as much light again), so it has faded out when two lamps change places.
 

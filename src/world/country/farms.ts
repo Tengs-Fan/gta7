@@ -7,6 +7,7 @@
 // buildFarms is one call in buildCountry: it only appends, draws from its own generator, keeps 12 m off every road edge
 // (every farm plot does) and adds no open spot.
 
+import { IDENTITY } from '../frame';
 import { Rng } from '../../core/rng';
 import { addProp, garageWalls, hashInts, insetRect, mkRect, rectContains, type CityLayout, type Prop, type PropKind, type Rect, type Side } from '../layout';
 import { countryGround, DRIVE_CLEAR } from './index';
@@ -110,6 +111,7 @@ function nextBuildingId(layout: CityLayout): number {
 function farmhouse(layout: CityLayout, rect: Rect, h: number, rng: Rng): number {
   const id = nextBuildingId(layout);
   layout.buildings.push({
+    frame: IDENTITY,
     id, rect, height: h, tiers: [{ ...rect, y0: 0, y1: h }], style: 'house', roof: 'gable', tint: rng.next(), district: 'country',
     roofProps: [], sign: null, special: null, ground: 'none', groundH: 0, groundSides: [],
   });
@@ -118,7 +120,7 @@ function farmhouse(layout: CityLayout, rect: Rect, h: number, rng: Rng): number 
 
 /** A barn: a garage open on `door`, its walls `h` tall. */
 export function barn(layout: CityLayout, id: string, rect: Rect, door: Side, h: number, color: number): void {
-  layout.garages.push({ poi: `${id}_barn`, rect, side: door, walls: garageWalls(rect, door, 0.5), height: h, color });
+  layout.garages.push({ frame: IDENTITY, poi: `${id}_barn`, rect, side: door, walls: garageWalls(rect, door, 0.5), height: h, color });
 }
 
 /** Fence runs along the straight line from (x0, z0) to (x1, z1) (on an axis, a whole number of runs), but for `gaps` (indices). */

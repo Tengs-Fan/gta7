@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { assets } from '../assets';
+import { onCountyLand } from '../../world/country';
 import { hashInts, rectContains, type Rect } from '../../world/layout';
 import { swayOnWind } from './lake';
 import { LAND_STEP, type LandMap } from './land';
@@ -155,7 +156,7 @@ export class Meadow {
       for (let j = tj * n; j < (tj + 1) * n; j++) {
         const x = (i + unit(i, j, 21)) * CELL;
         const z = (j + unit(i, j, 22)) * CELL;
-        if (!ground.some((r) => rectContains(r, x, z)) || off.some((r) => rectContains(r, x, z))) continue;
+        if (!onCountyLand(country, x, z) || off.some((r) => rectContains(r, x, z))) continue;
         const land = this.land(x, z);
         // Bare in patches, as the ground's own noise has it; sparse among the needles.
         if (land[1] > 0.3 || unit(i, j, 23) < 0.12 + land[2] * 1.1 - land[0] * 0.4) continue;

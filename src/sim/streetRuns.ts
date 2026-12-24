@@ -2,7 +2,7 @@
 // sits at a connected intersection; there are no straight lines through blocks.
 
 import type { CountyJunction } from '../world/country';
-import { axisOf, type Axis, type RoadNetwork } from '../world/roads';
+import { type Axis, axisOf, laneHeading, laneX, laneZ, type RoadNetwork } from '../world/roads';
 
 export const STREET_RUN_IDS = ['magnolia', 'coastline', 'dockside', 'laslomas'] as const;
 export type StreetRunId = typeof STREET_RUN_IDS[number];
@@ -178,7 +178,7 @@ function buildCourse(roads: RoadNetwork, design: CourseDesign): StreetRunCourse 
   const lane = roads.lanesBetween(nodes[0]!, nodes[1]!)[0]!;
   // On a legal lane, beyond the crosswalk. Finishing here gives the player a
   // full loop and leaves the same course nearest when T is pressed to retry.
-  const start = { x: lane.sx + lane.dx * 12, z: lane.sz + lane.dz * 12, heading: lane.heading };
+  const start = { x: laneX(lane, 12), z: laneZ(lane, 12), heading: laneHeading(lane, 12) };
   const checkpoints: StreetRunCheckpoint[] = [];
   let distance = 0;
   let px = start.x;
@@ -192,11 +192,13 @@ function buildCourse(roads: RoadNetwork, design: CourseDesign): StreetRunCourse 
     if (roads.isBend(node) && !gated.has(node.id)) continue;
     const previous = roads.nodes[nodes[index - 1]!]!;
     const next = roads.nodes[nodes[index + 1] ?? nodes[1]!]!;
-    const inDir = Math.atan2(node.x - previous.x, node.z - previous.z);
-    const outDir = Math.atan2(next.x - node.x, next.z - node.z);
+    const [inLane, outLane] = [roads.lanesBetween(previous.id, node.id)[0]!, roads.lanesBetween(node.id, next.id)[0]!];
+    const bent = !!roads.layout.shape && outLane.line.index >= 0;
+    const inDir = bent ? laneHeading(inLane, inLane.length) : Math.atan2(node.x - previous.x, node.z - previous.z);
+    const outDir = bent ? laneHeading(outLane, 0) : Math.atan2(next.x - node.x, next.z - node.z);
     const turn = Math.atan2(Math.sin(outDir - inDir), Math.cos(outDir - inDir));
-    const road = roads.lanesBetween(node.id, next.id)[0]!.line;
-    const instruction = Math.abs(turn) < 0.1 ? 'Straight' : turn < 0 ? 'Right' : 'Left';
+    const road = outLane.line;
+    const instruction = Math.abs(turn) < (bent ? 0.6 : 0.1) ? 'Straight' : turn < 0 ? 'Right' : 'Left';
     // The whole junction box plus 3 m: a tight inside line through a corner passes near the box's corner. At a bend,
     // the road's whole width and 3 m either side.
     checkpoints.push({ x: node.x, z: node.z, radius: (roads.isBend(node) ? road.width / 2 : Math.hypot(node.halfX, node.halfZ)) + 3, label: `${instruction} · ${road.name}`, nodeId: node.id });

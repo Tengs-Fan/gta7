@@ -20,6 +20,7 @@ import { Progress } from '../sim/progress';
 import { placeMarkers } from '../sim/shops';
 import type { InteractionsView, PlayerView } from '../sim/viewState';
 import type { Sim } from '../sim/sim';
+import { rectCentre } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
 import { RACE_START_REACH } from './lobby';
 
@@ -47,7 +48,7 @@ function markersOf(world: StaticWorld): Marker[] {
   out.push({ id: 'garage', kind: 'garage', x: at.garageMarker.x, z: at.garageMarker.z, radius: 1.5, label: MP_NO_PROPERTY, color: 0x3fd96b, ref: 'garage', blip: 'garage' });
   out.push({ id: 'pier_arcade', kind: 'business', x: at.arcade.x, z: at.arcade.z, radius: 1.5, label: MP_NO_PROPERTY, color: 0x3fd96b, ref: 'business', blip: 'business' });
   const bay = at.customsBay;
-  out.push({ id: 'azura_customs', kind: 'customs', x: (bay.minX + bay.maxX) / 2, z: (bay.minZ + bay.maxZ) / 2, radius: 0, label: '', color: 0xb36bff, ref: 'customs', blip: 'customs' });
+  out.push({ id: 'azura_customs', kind: 'customs', ...rectCentre(bay.frame, bay), radius: 0, label: '', color: 0xb36bff, ref: 'customs', blip: 'customs' });
   world.layout.monorail.stations.forEach((s, i) => out.push(monorailMarker(s.foot, i, MP_NO_MONORAIL)));
   out.push({ id: 'hillClimb', kind: 'hillClimb', x: HILL_CLIMB_START.x, z: HILL_CLIMB_START.z, radius: HILL_CLIMB_START.radius, label: MP_NO_HILL_CLIMB, color: 0x50f1d1, ref: 'hillClimb' });
   // The course list is built from the road graph alone, which streetRunCourses reads off a Sim.

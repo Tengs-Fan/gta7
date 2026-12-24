@@ -1,0 +1,660 @@
+// The map of San Azura and Las Lomas County as a printed city map: quiet paper colours, a soft shore, avenues heavier than
+// side streets, every building as a fine footprint, and names that follow the streets. All of it is drawn from the layout
+// (streets, outlines, frames, the coast) in world metres, at any scale: the radar's picture and the map screen are the
+// same drawing.
+
+import { GANGS } from '../sim/gangs';
+import { BEACH_W, WATER_Y } from '../world/constants';
+import { COUNTY_NAME, LAKE_RECTS, VALLEY_NAME } from '../world/country';
+import { FIRE_ROAD_W, fireRoadLine } from '../world/country/hills';
+import { worldX, worldZ, type Frame } from '../world/frame';
+import { beachOffsetAt, GANG_TURFS, rectsMinus, type Block, type GangId, type CityLayout, type District, type GroundKind, type Rect } from '../world/layout';
+import type { StaticWorld } from '../world/staticWorld';
+import { riseAt, riseBounds, type Rise } from '../world/terrain';
+
+export type Ctx = CanvasRenderingContext2D;
+
+/** The paper's colours: dark enough that the markers' bright fills stand out on them. */
+export const PAPER = {
+  sea: '#6d9bad',
+  shoal: '#a9cdd2',
+  lake: '#6d9bad',
+  sand: '#dfc88f',
+  quay: '#c6bfae',
+  rock: '#a39c8f',
+  shoreLine: '#5f7b85',
+  street: '#f1eee6',
+  streetEdge: '#978f80',
+  avenue: '#efc56f',
+  avenueEdge: '#a5823f',
+  highway: '#ecb35c',
+  gravel: '#c7b48c',
+  wood: '#94724c',
+  rail: '#0b7f88',
+  ink: '#423c37',
+  water: '#1f4f62',
+  halo: 'rgba(250, 245, 232, 0.85)',
+} as const;
+
+/** A block's ground, and the houses on it, by district. */
+const BLOCK: Record<District, readonly [ground: string, house: string, tall: string]> = {
+  downtown: ['#cfc6ba', '#a3927f', '#85735f'],
+  midtown: ['#d5cdbf', '#b3a48f', '#94836c'],
+  hillcrest: ['#c5cfae', '#a6ab88', '#8b9070'],
+  westside: ['#d3cab3', '#b0a183', '#93835f'],
+  docks: ['#c3c1be', '#96969a', '#7c7c82'],
+  southgate: ['#d8cbb6', '#b59f80', '#98805f'],
+  beachfront: ['#dccfb6', '#bea37b', '#a0845a'],
+  park: ['#9cc083', '#a6ab88', '#8b9070'],
+  country: ['#b9c79a', '#a08f74', '#85735f'],
+};
+const GROUND: Partial<Record<GroundKind, string>> = { grass: '#a9c790', yard: '#bccf9f', plaza: '#dcd3c2', parking: '#bdb7ab', dirt: '#c9b88f' };
+/** Las Lomas County: its beaches, its land and its plots by kind, and the crop circle in a field. */
+export const COUNTY = { beach: '#dfc88f', land: '#b4c596', town: '#d2c9b8', farm: '#c9cf94', venue: '#cfc0a0', wild: '#97b581', circle: '#e6d79a' } as const;
+
+const TALL = 40;
+
+function trace(ctx: Ctx, p: ArrayLike<number>, closed: boolean): void {
+  ctx.moveTo(p[0]!, p[1]!);
+  for (let k = 2; k < p.length; k += 2) ctx.lineTo(p[k]!, p[k + 1]!);
+  if (closed) ctx.closePath();
+}
+
+function traceRect(ctx: Ctx, f: Frame, r: Rect): void {
+  ctx.moveTo(worldX(f, r.minX, r.minZ), worldZ(f, r.minX, r.minZ));
+  ctx.lineTo(worldX(f, r.maxX, r.minZ), worldZ(f, r.maxX, r.minZ));
+  ctx.lineTo(worldX(f, r.maxX, r.maxZ), worldZ(f, r.maxX, r.maxZ));
+  ctx.lineTo(worldX(f, r.minX, r.maxZ), worldZ(f, r.minX, r.maxZ));
+  ctx.closePath();
+}
+
+const fillRect = (ctx: Ctx, r: Rect, color: string) => {
+  ctx.fillStyle = color;
+  ctx.fillRect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
+};
+
+/** How far down the beach's slope the water stands. */
+const WET = beachOffsetAt(WATER_Y) / BEACH_W;
+
+/** The waterline on the beach, from north to south, as x, z pairs. */
+function waterline(layout: CityLayout): number[] {
+  const { top, foot } = layout.beach;
+  return Array.from(top, (v, k) => v + (foot[k]! - v) * WET);
+}
+
+/** The land as the map shows it: the layout's coast, which runs along the foot of the beach under the sea, drawn in to the waterline. */
+function dryCoast(layout: CityLayout): number[][] {
+  const wet = waterline(layout);
+  return layout.coast.map((c) => {
+    const n = c.pts.length / 2;
+    const out: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const sand = c.edge[k] === 'beach';
+      const before = c.edge[(k + n - 1) % n] === 'beach';
+      // Between two of the beach's edges the coast follows the slope's foot; its first corner is on the boardwalk's edge.
+      if (!sand || !before) out.push(c.pts[2 * k]!, c.pts[2 * k + 1]!);
+      if (sand && !before) out.push(...wet);
+    }
+    return out;
+  });
+}
+
+/** The canal's middle line and width where the city's shape bends (on the straight grid the coast is cut out for it already). */
+export function canalOf(layout: CityLayout): { pts: Float64Array; width: number } | null {
+  const { shape } = layout;
+  return shape ? { pts: shape.canal, width: shape.canalHalf * 2 } : null;
+}
+
+/** Hillshade over the rises, drawn once: darker where the ground faces away from a light in the north-west, lighter towards it. */
+const SHADE_CELL = 2;
+const shades = new WeakMap<StaticWorld, Array<{ canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number }>>();
+
+function hillshade(world: StaticWorld): Array<{ canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number }> {
+  let out = shades.get(world);
+  if (!out) {
+    out = [world.layout.rises, world.layout.country.rises].flatMap((rises) => rises.map((r) => shadeOf(rises, r)));
+    shades.set(world, out);
+  }
+  return out;
+}
+
+function shadeOf(rises: readonly Rise[], r: Rise): { canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number } {
+  const b = riseBounds(r);
+  const w = Math.max(1, Math.ceil((b.maxX - b.minX) / SHADE_CELL));
+  const h = Math.max(1, Math.ceil((b.maxZ - b.minZ) / SHADE_CELL));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const y = (x: number, z: number) => riseAt(rises, x, z);
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const x = b.minX + (i + 0.5) * SHADE_CELL;
+      const z = b.minZ + (j + 0.5) * SHADE_CELL;
+      if (y(x, z) <= 0) continue;
+      const gx = (y(x + 1, z) - y(x - 1, z)) / 2;
+      const gz = (y(x, z + 1) - y(x, z - 1)) / 2;
+      // Facing away from the light (> 0) or towards it (< 0).
+      const away = -(gx + gz) / Math.SQRT2;
+      const dark = Math.min(0.42, 0.22 * Math.hypot(gx, gz) + 1.1 * Math.max(0, away));
+      const lit = Math.min(0.35, 1.2 * Math.max(0, -away));
+      ctx.fillStyle = lit > dark ? `rgba(255, 252, 235, ${lit.toFixed(3)})` : `rgba(58, 62, 44, ${dark.toFixed(3)})`;
+      ctx.fillRect(i, j, 1, 1);
+    }
+  }
+  return { canvas, x: b.minX, z: b.minZ, w: w * SHADE_CELL, h: h * SHADE_CELL };
+}
+
+/** Draws the whole map in world metres; the context's transform is the caller's, `k` its pixels to the metre. */
+export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
+  const { layout } = world;
+  const { country, bounds: b } = layout;
+  // A line `px` pixels wide, but no wider than `m` metres of ground.
+  const hair = (px: number, m = Infinity) => Math.min(px / k, m);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'butt';
+  fillRect(ctx, { minX: b.worldMinX - 4000, maxX: b.worldMaxX + 4000, minZ: b.worldMinZ - 4000, maxZ: b.worldMaxZ + 4000 }, PAPER.sea);
+
+  // The shoals: the water pales towards every shore in three soft steps.
+  const canal = canalOf(layout);
+  // On a plan that bends the coast runs round the Point and the Key itself; the causeway, west of it, never is in it.
+  const headlands = layout.headlands.flatMap((h) => h.rects).filter((r) => !layout.shape || r.maxX <= b.landMinX);
+  const coast = dryCoast(layout);
+  const shoreline = () => {
+    ctx.beginPath();
+    for (const c of coast) trace(ctx, c, true);
+  };
+  ctx.strokeStyle = PAPER.shoal;
+  for (const [w, a] of [[56, 0.16], [32, 0.24], [14, 0.4]] as const) {
+    ctx.globalAlpha = a;
+    ctx.lineWidth = w;
+    shoreline();
+    for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
+    ctx.stroke();
+    ctx.beginPath();
+    if (country.coast.length) for (const c of country.coast) trace(ctx, c.pts, true);
+    else for (const r of country.land) ctx.rect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Las Lomas County: Lake Lomas first, so the beach laid round the land's rectangles covers its edge, then the land and its plots.
+  if (!country.coast.length) for (const r of LAKE_RECTS) fillRect(ctx, r, PAPER.lake);
+  ctx.fillStyle = COUNTY.beach;
+  if (country.coast.length) {
+    ctx.beginPath();
+    for (const c of country.coast) trace(ctx, c.pts, true);
+    ctx.strokeStyle = COUNTY.beach;
+    ctx.lineWidth = 16;
+    ctx.stroke();
+    ctx.fillStyle = COUNTY.land;
+    ctx.fill();
+    // Lake Lomas, its shore rounded as the ground's is.
+    ctx.beginPath();
+    for (const r of LAKE_RECTS) ctx.roundRect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ, 10);
+    ctx.lineWidth = 14;
+    ctx.stroke();
+    ctx.fillStyle = PAPER.lake;
+    ctx.fill();
+  } else {
+    for (const r of country.land) {
+      ctx.beginPath();
+      ctx.roundRect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16, 8);
+      ctx.fill();
+    }
+    for (const r of country.land) fillRect(ctx, r, COUNTY.land);
+  }
+  for (const p of country.plots) for (const r of rectsMinus([p.rect], LAKE_RECTS)) fillRect(ctx, r, COUNTY[p.kind]);
+  // The crop circle mown into Halfmoon Acres' wheat (world/country/oddities.ts): the pattern in flattened straw.
+  ctx.beginPath();
+  for (const m of country.oddities.cropCircle.mown) {
+    ctx.moveTo(m.cx + m.r1, m.cz);
+    ctx.arc(m.cx, m.cz, m.r1, 0, Math.PI * 2);
+    if (m.r0 > 0) {
+      ctx.moveTo(m.cx + m.r0, m.cz);
+      ctx.arc(m.cx, m.cz, m.r0, 0, Math.PI * 2, true);
+    }
+  }
+  ctx.fillStyle = COUNTY.circle;
+  ctx.fill();
+
+  // The city's land, its beach down to the waterline, and the rocks along its open shore.
+  for (const r of headlands) fillRect(ctx, r, r.maxX <= b.landMinX ? COUNTY.land : PAPER.quay);
+  shoreline();
+  ctx.fillStyle = PAPER.quay;
+  ctx.fill();
+  const wet = waterline(layout);
+  if (wet.length) {
+    ctx.beginPath();
+    trace(ctx, layout.beach.top, false);
+    for (let q = wet.length - 2; q >= 0; q -= 2) ctx.lineTo(wet[q]!, wet[q + 1]!);
+    ctx.closePath();
+    ctx.fillStyle = PAPER.sand;
+    ctx.fill();
+  }
+  for (const kind of ['quay', 'rock'] as const) {
+    ctx.beginPath();
+    for (const c of layout.coast) {
+      const n = c.pts.length / 2;
+      for (let e = 0; e < n; e++) {
+        if (c.edge[e] === 'beach' || (c.edge[e] === 'quay') !== (kind === 'quay')) continue;
+        if (e === 0 || c.edge[e - 1] !== c.edge[e]) ctx.moveTo(c.pts[2 * e]!, c.pts[2 * e + 1]!);
+        ctx.lineTo(c.pts[2 * ((e + 1) % n)]!, c.pts[2 * ((e + 1) % n) + 1]!);
+      }
+    }
+    ctx.strokeStyle = kind === 'quay' ? PAPER.shoreLine : PAPER.rock;
+    ctx.lineWidth = kind === 'quay' ? hair(1.3, 2.5) : Math.max(5, 1.6 / k);
+    ctx.stroke();
+  }
+  if (canal) {
+    // Only where it cuts the land: past its mouths the line runs on into the open sea.
+    ctx.save();
+    shoreline();
+    ctx.clip();
+    for (const [w, color] of [[canal.width + 2 * hair(1, 2), PAPER.shoreLine], [canal.width, PAPER.sea], [canal.width * 0.6, PAPER.shoal]] as const) {
+      ctx.globalAlpha = color === PAPER.shoal ? 0.25 : 1;
+      ctx.beginPath();
+      trace(ctx, canal.pts, false);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else for (const w of layout.water) for (const r of w.rects) fillRect(ctx, r, PAPER.sea);
+
+  // Blocks: each district its own paper, then the lawns, squares and car parks on them.
+  for (const d of Object.keys(BLOCK) as District[]) {
+    ctx.beginPath();
+    for (const blk of layout.blocks) if (blk.district === d) trace(ctx, blk.outline, true);
+    ctx.fillStyle = BLOCK[d][0];
+    ctx.fill();
+  }
+  // The Point's lawns are laid as rectangles, and end where its cliffs do.
+  ctx.save();
+  if (layout.shape) {
+    shoreline();
+    ctx.rect(b.worldMinX, b.worldMinZ, b.landMinX - b.worldMinX, b.worldMaxZ - b.worldMinZ);
+    ctx.clip();
+  }
+  for (const kind of Object.keys(GROUND) as GroundKind[]) {
+    ctx.beginPath();
+    for (const g of layout.ground) if (g.kind === kind) traceRect(ctx, g.frame, g.rect);
+    ctx.fillStyle = GROUND[kind]!;
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.imageSmoothingEnabled = true;
+  for (const s of hillshade(world)) ctx.drawImage(s.canvas, s.x, s.z, s.w, s.h);
+
+  // Buildings, the tall ones darker, each with a fine edge once there is room for one.
+  for (const d of Object.keys(BLOCK) as District[]) {
+    for (const tall of [false, true]) {
+      ctx.beginPath();
+      for (const bd of layout.buildings) if (bd.district === d && bd.height > TALL === tall) traceRect(ctx, bd.frame, bd.rect);
+      ctx.fillStyle = BLOCK[d][tall ? 2 : 1];
+      ctx.fill();
+      if (k < 1.2) continue;
+      ctx.strokeStyle = 'rgba(66, 56, 44, 0.45)';
+      ctx.lineWidth = hair(0.8);
+      ctx.stroke();
+    }
+  }
+
+  // Streets: an edge under all of them, then the side streets, then the avenues and the county's highway over them.
+  const outer = world.roads.outerRoads.map(({ road, nodes }) => ({ width: road.width, avenue: road.kind === 'highway', pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]) }));
+  const streets = layout.streets.map((s) => ({ width: s.width, avenue: s.line.avenue, pts: s.pts }));
+  const edge = hair(1, 1.6);
+  ctx.lineCap = 'round';
+  for (const over of [false, true]) {
+    for (const avenue of [false, true]) {
+      for (const [list, fill] of [[outer, avenue ? PAPER.highway : PAPER.street], [streets, avenue ? PAPER.avenue : PAPER.street]] as const) {
+        ctx.strokeStyle = over ? fill : avenue ? PAPER.avenueEdge : PAPER.streetEdge;
+        for (const s of list) {
+          if (s.avenue !== avenue) continue;
+          ctx.lineWidth = Math.max(s.width, (avenue ? 3.4 : 1.8) / k) + (over ? 0 : 2 * edge);
+          ctx.beginPath();
+          trace(ctx, s.pts, false);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+  ctx.lineCap = 'butt';
+  // Coyote Ridge's fire road, a gravel track up to Lookout Point.
+  ctx.strokeStyle = PAPER.gravel;
+  ctx.lineWidth = Math.max(FIRE_ROAD_W, 1.2 / k);
+  ctx.beginPath();
+  trace(ctx, fireRoadLine(4).flatMap((p) => [p.x, p.z]), false);
+  ctx.stroke();
+
+  // Piers, the marina and the jetties; bridges are streets and need nothing more.
+  ctx.beginPath();
+  for (const d of layout.decks) if (!d.bridge) traceRect(ctx, d.frame, d.rect);
+  ctx.fillStyle = PAPER.wood;
+  ctx.fill();
+  // The turbines' towers: Turbine Row's out at sea, and Coyote Ridge's.
+  ctx.beginPath();
+  for (const p of layout.props) {
+    if (p.kind !== 'turbine') continue;
+    ctx.moveTo(p.x + 4, p.z);
+    ctx.arc(p.x, p.z, 4, 0, Math.PI * 2);
+  }
+  ctx.fillStyle = '#f4f3ee';
+  ctx.fill();
+  ctx.strokeStyle = PAPER.shoreLine;
+  ctx.lineWidth = hair(1);
+  ctx.stroke();
+  paintRail(ctx, layout, canal, k);
+}
+
+/** AzuraLink: a railway's line, dark with pale sleepers, down the canal between its stations' platforms. */
+function paintRail(ctx: Ctx, layout: CityLayout, canal: { pts: Float64Array } | null, k: number): void {
+  const m = layout.monorail;
+  if (!m.stations.length) return;
+  const line = canal ? between(canal.pts, m.stations[0]!.z, m.stations[1]!.z) : [m.x, m.s0, m.x, m.s1];
+  const w = Math.max(2.4, 1.6 / k);
+  ctx.beginPath();
+  trace(ctx, line, false);
+  ctx.strokeStyle = PAPER.rail;
+  ctx.lineWidth = w;
+  ctx.stroke();
+  ctx.strokeStyle = '#e9f2ef';
+  ctx.lineWidth = w * 0.45;
+  ctx.setLineDash([w * 2.4, w * 2.4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  for (const s of m.stations) for (const r of [...s.platform, s.tower]) traceRect(ctx, s.frame, r);
+  ctx.fillStyle = PAPER.rail;
+  ctx.fill();
+}
+
+/** The part of a line that runs from north to south between two heights. */
+function between(p: Float64Array, z0: number, z1: number): number[] {
+  const out: number[] = [];
+  for (let k = 0; k + 3 < p.length; k += 2) {
+    const [ax, az, bx, bz] = [p[k]!, p[k + 1]!, p[k + 2]!, p[k + 3]!];
+    const at = (z: number) => ax + ((bx - ax) * (z - az)) / (bz - az);
+    if (bz <= z0 || az >= z1) continue;
+    if (!out.length) out.push(az < z0 ? at(z0) : ax, Math.max(az, z0));
+    out.push(bz > z1 ? at(z1) : bx, Math.min(bz, z1));
+  }
+  return out;
+}
+
+/** The blocks of each gang's turf: a turf is a range of cells, and shows as its blocks tinted and edged in the gang's colour. */
+export function turfBlocks(layout: CityLayout): Array<{ gang: GangId; block: Block }> {
+  return GANG_TURFS.flatMap((t) => layout.blocks.filter((b) => b.bi >= t.minBi && b.bi <= t.maxBi && b.bj >= t.minBj && b.bj <= t.maxBj).map((block) => ({ gang: t.gang, block })));
+}
+
+export function paintTurf(ctx: Ctx, layout: CityLayout, k: number): void {
+  const blocks = turfBlocks(layout);
+  ctx.lineJoin = 'round';
+  for (const gang of new Set(blocks.map((t) => t.gang))) {
+    ctx.beginPath();
+    for (const t of blocks) if (t.gang === gang) trace(ctx, t.block.outline, true);
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = GANGS[gang].mapColor;
+    ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = GANGS[gang].mapColor;
+    ctx.lineWidth = Math.max(2, 1.4 / k);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Each gang's name over the middle of its turf. */
+export function turfNames(layout: CityLayout): Array<{ name: string; color: string; x: number; z: number }> {
+  const blocks = turfBlocks(layout);
+  return [...new Set(blocks.map((t) => t.gang))].map((gang) => {
+    const c = blocks.filter((t) => t.gang === gang).map((t) => centroid(t.block.outline));
+    const area = c.reduce((s, q) => s + q.area, 0);
+    return { name: GANGS[gang].name, color: GANGS[gang].mapColor, x: c.reduce((s, q) => s + q.x * q.area, 0) / area, z: c.reduce((s, q) => s + q.z * q.area, 0) / area };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Names, in screen pixels
+
+/** A place's name on the map: large spaced capitals over the land, italics over the water. */
+export interface PlaceName {
+  text: string;
+  x: number;
+  z: number;
+  size: number;
+  kind: 'district' | 'water' | 'place' | 'region';
+  /** Shown from this many pixels to the metre on. */
+  from: number;
+}
+
+function centroid(p: ArrayLike<number>): { x: number; z: number; area: number } {
+  let x = 0;
+  let z = 0;
+  let s = 0;
+  for (let k = 0; k < p.length; k += 2) {
+    const [ax, az, bx, bz] = [p[k]!, p[k + 1]!, p[(k + 2) % p.length]!, p[(k + 3) % p.length]!];
+    const c = ax * bz - bx * az;
+    s += c;
+    x += (ax + bx) * c;
+    z += (az + bz) * c;
+  }
+  return { x: x / (3 * s), z: z / (3 * s), area: Math.abs(s / 2) };
+}
+
+/** The middle of each zone's blocks; where that lies in another zone (Midtown's, bent round Downtown), its own block nearest to it. */
+export function districtNames(world: StaticWorld): PlaceName[] {
+  const zones = new Map<string, Block[]>();
+  for (const b of world.layout.blocks) zones.set(b.zone, [...(zones.get(b.zone) ?? []), b]);
+  return [...zones].map(([zone, blocks]) => {
+    const c = blocks.map((b) => centroid(b.outline));
+    const area = c.reduce((s, q) => s + q.area, 0);
+    let x = c.reduce((s, q) => s + q.x * q.area, 0) / area;
+    let z = c.reduce((s, q) => s + q.z * q.area, 0) / area;
+    if (world.zoneName(x, z) !== zone) {
+      const near = c.reduce((a, q) => (Math.hypot(q.x - x, q.z - z) < Math.hypot(a.x - x, a.z - z) ? q : a));
+      x = near.x;
+      z = near.z;
+    }
+    const single = blocks.length === 1;
+    return { text: zone, x, z, size: single ? 12 : 17, kind: single ? 'place' : 'district', from: single ? 1.1 : 0 };
+  });
+}
+
+/** Every name the map can letter: the regions, the districts, the waters and, close up, the parks and the county's plots. */
+export function mapPlaces(world: StaticWorld): PlaceName[] {
+  const { layout } = world;
+  const { country } = layout;
+  const rect = (r: Rect) => ({ x: (r.minX + r.maxX) / 2, z: (r.minZ + r.maxZ) / 2 });
+  return [
+    { text: COUNTY_NAME, x: -1130, z: 0, size: 24, kind: 'region', from: 0 },
+    { text: VALLEY_NAME, x: -1940, z: 20, size: 24, kind: 'region', from: 0 },
+    { text: 'Lomas Sound', x: -606, z: 60, size: 15, kind: 'water', from: 0 },
+    ...districtNames(world),
+    ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
+    ...layout.headlands.filter((h) => h.rects.length && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),
+    ...country.plots.map((p): PlaceName => ({ text: p.name, ...rect(p.rect), size: 13, kind: 'place', from: 0.9 })),
+    ...country.lakeland.labels.map((l): PlaceName => ({ text: l.name, x: l.x, z: l.z, size: 12, kind: 'place', from: 0.9 })),
+  ];
+}
+
+/** The city's lines as runs of joined streets, each with its name, for the lettering along them. */
+export interface NamedRun {
+  name: string;
+  avenue: boolean;
+  width: number;
+  pts: number[];
+}
+
+export function streetRuns(world: StaticWorld): NamedRun[] {
+  const out: NamedRun[] = [];
+  const last = new Map<string, { run: NamedRun; b: number }>();
+  for (const s of [...world.layout.streets].sort((p, q) => p.a - q.a)) {
+    const at = last.get(s.line.name);
+    if (at && at.b === s.a) {
+      at.run.pts.push(...s.pts.subarray(2));
+      at.b = s.b;
+      continue;
+    }
+    const run = { name: s.line.name, avenue: s.line.avenue, width: s.width, pts: [...s.pts] };
+    out.push(run);
+    last.set(s.line.name, { run, b: s.b });
+  }
+  for (const { road, nodes } of world.roads.outerRoads) out.push({ name: road.name, avenue: road.kind === 'highway', width: road.width, pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]) });
+  return out;
+}
+
+export interface MapView {
+  /** The world point in the middle of the screen, the pixels to the metre and the screen's size (px). */
+  cx: number;
+  cz: number;
+  k: number;
+  w: number;
+  h: number;
+}
+
+type Box = readonly [x0: number, y0: number, x1: number, y1: number];
+const hits = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/** Letters `text` along a line of screen points from `s` px on it, upright; false when it bends too sharply there for letters. */
+function letterAlong(ctx: Ctx, text: string, p: readonly number[], s: number, gap: number, draw: boolean, taken: Box[], size: number): boolean {
+  const widths = [...text].map((c) => ctx.measureText(c).width + gap);
+  const total = widths.reduce((a, w) => a + w, 0);
+  const at = (d: number): { x: number; y: number; a: number } | null => {
+    for (let k = 2; k < p.length; k += 2) {
+      const l = Math.hypot(p[k]! - p[k - 2]!, p[k + 1]! - p[k - 1]!);
+      if (d <= l && l > 0) return { x: p[k - 2]! + ((p[k]! - p[k - 2]!) * d) / l, y: p[k - 1]! + ((p[k + 1]! - p[k - 1]!) * d) / l, a: Math.atan2(p[k + 1]! - p[k - 1]!, p[k]! - p[k - 2]!) };
+      d -= l;
+    }
+    return null;
+  };
+  const a = at(s);
+  const b = at(s + total);
+  if (!a || !b) return false;
+  // Read from left to right, or from below upwards on a street that runs north and south.
+  const back = b.x < a.x - 0.5 || (Math.abs(b.x - a.x) <= 0.5 && b.y > a.y);
+  const spots: Array<{ c: string; x: number; y: number; a: number }> = [];
+  let d = 0;
+  let before: number | null = null;
+  for (const [i, c] of [...text].entries()) {
+    const m = d + widths[i]! / 2;
+    d += widths[i]!;
+    // The tangent over a letter's width either side, so that letters lean into a curve instead of jumping round its points.
+    const q0 = at(back ? s + total - m - 5 : s + m - 5);
+    const q1 = at(back ? s + total - m + 5 : s + m + 5);
+    if (!q0 || !q1) return false;
+    let turn = Math.atan2(q1.y - q0.y, q1.x - q0.x);
+    if (back) turn += Math.PI;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (before !== null && Math.abs(Math.atan2(Math.sin(turn - before), Math.cos(turn - before))) > 0.3) return false;
+    before = turn;
+    spots.push({ c, x: (q0.x + q1.x) / 2, y: (q0.y + q1.y) / 2, a: turn });
+  }
+  const box: Box = [Math.min(...spots.map((q) => q.x)) - size, Math.min(...spots.map((q) => q.y)) - size, Math.max(...spots.map((q) => q.x)) + size, Math.max(...spots.map((q) => q.y)) + size];
+  if (spots.some((q) => taken.some((t) => hits([q.x - size / 2, q.y - size / 2, q.x + size / 2, q.y + size / 2], t)))) return false;
+  if (!draw) return true;
+  taken.push(box);
+  for (const pass of ['strokeText', 'fillText'] as const) {
+    for (const q of spots) {
+      ctx.save();
+      ctx.translate(q.x, q.y);
+      ctx.rotate(q.a);
+      ctx[pass](q.c, 0, 0);
+      ctx.restore();
+    }
+  }
+  return true;
+}
+
+const FONT = 'Rajdhani, sans-serif';
+
+/** A gang's name on its turf, in its own colour: under the district's name, at screen point (x, y). */
+export function turfName(ctx: Ctx, g: { name: string; color: string }, x: number, y: number): void {
+  ctx.save();
+  ctx.font = `700 13px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = PAPER.halo;
+  ctx.strokeText(g.name.toUpperCase(), x, y + 20);
+  ctx.fillStyle = g.color;
+  ctx.fillText(g.name.toUpperCase(), x, y + 20);
+  ctx.restore();
+}
+
+/** Every name in view: the places' first, then the streets' wherever there is room along them. */
+export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[], runs: readonly NamedRun[]): void {
+  const { cx, cz, k, w, h } = view;
+  const X = (x: number) => w / 2 + (x - cx) * k;
+  const Y = (z: number) => h / 2 + (z - cz) * k;
+  const taken: Box[] = [];
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const spacing = (px: number) => {
+    if ('letterSpacing' in ctx) ctx.letterSpacing = `${px}px`;
+  };
+  const drawPlace = (p: PlaceName) => {
+    const x = X(p.x);
+    const y = Y(p.z);
+    const water = p.kind === 'water';
+    const text = water || p.kind === 'place' ? p.text : p.text.toUpperCase();
+    ctx.font = `${water ? 'italic 600' : p.kind === 'place' ? '600' : '700'} ${p.size}px ${FONT}`;
+    const space = p.kind === 'region' ? 6 : p.kind === 'district' ? 3 : 0.4;
+    spacing(space);
+    const half = ctx.measureText(text).width / 2;
+    const box: Box = [x - half - 4, y - p.size * 0.6, x + half + 4, y + p.size * 0.6];
+    if (box[2] < 0 || box[0] > w || box[3] < 0 || box[1] > h) return;
+    if (p.kind === 'place' && taken.some((t) => hits(t, box))) return;
+    taken.push(box);
+    ctx.lineWidth = p.size * (water ? 0.18 : 0.26);
+    ctx.strokeStyle = water ? 'rgba(200, 226, 230, 0.55)' : PAPER.halo;
+    ctx.fillStyle = water ? PAPER.water : PAPER.ink;
+    // The spacing after the last letter is not part of the word: half of it back.
+    ctx.strokeText(text, x + space / 2, y);
+    ctx.fillText(text, x + space / 2, y);
+  };
+  for (const kind of ['region', 'district', 'water', 'place'] as const) for (const p of places) if (p.kind === kind && k >= p.from) drawPlace(p);
+  spacing(0);
+  for (const avenue of [true, false]) {
+    if (!avenue && k < 1.25) break;
+    for (const r of runs) {
+      if (r.avenue !== avenue) continue;
+      const size = Math.min(15, Math.max(avenue ? 10 : 9.5, r.width * k * 0.72));
+      ctx.font = `600 ${size}px ${FONT}`;
+      const pts = r.pts.map((v, i) => (i % 2 ? Y(v) : X(v)));
+      let total = 0;
+      for (let q = 2; q < pts.length; q += 2) total += Math.hypot(pts[q]! - pts[q - 2]!, pts[q + 1]! - pts[q - 1]!);
+      const text = r.name;
+      const long = [...text].reduce((s, c) => s + ctx.measureText(c).width + 0.6, 0);
+      if (total < long + 24) continue;
+      ctx.lineWidth = size * 0.3;
+      ctx.strokeStyle = avenue ? 'rgba(244, 214, 146, 0.95)' : 'rgba(248, 246, 240, 0.95)';
+      ctx.fillStyle = avenue ? '#5b4519' : '#58524a';
+      // One name to about every 520 px of street, each tried at a few places round the middle of its share.
+      const n = Math.max(1, Math.round(total / 520));
+      for (let q = 0; q < n; q++) {
+        const share = total / n;
+        for (const f of [0.5, 0.38, 0.62, 0.26, 0.74, 0.14, 0.86]) {
+          const s = q * share + share * f - long / 2;
+          if (s < 8 || s + long > total - 8) continue;
+          const mid = pointOn(pts, s + long / 2);
+          if (mid.x < -60 || mid.x > w + 60 || mid.y < -60 || mid.y > h + 60) break;
+          if (letterAlong(ctx, text, pts, s, 0.6, true, taken, size)) break;
+        }
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function pointOn(p: readonly number[], d: number): { x: number; y: number } {
+  for (let k = 2; k < p.length; k += 2) {
+    const l = Math.hypot(p[k]! - p[k - 2]!, p[k + 1]! - p[k - 1]!);
+    if (d <= l) return { x: p[k - 2]! + ((p[k]! - p[k - 2]!) * d) / (l || 1), y: p[k - 1]! + ((p[k + 1]! - p[k - 1]!) * d) / (l || 1) };
+    d -= l;
+  }
+  return { x: p[p.length - 2]!, y: p[p.length - 1]! };
+}

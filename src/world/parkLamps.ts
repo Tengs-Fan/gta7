@@ -2,7 +2,8 @@
 // solid (staticWorld.ts gives each a thin collider after every other, so no older one changes its number) but are not props:
 // nothing breaks them, and no prop's number depends on them.
 
-import { hashInts } from './layout';
+import { inPlanRect, toWorld } from './frame';
+import { hashInts, type Side } from './layout';
 import type { StaticWorld } from './staticWorld';
 
 export interface ParkLamp {
@@ -49,33 +50,47 @@ export function parkLamps(world: StaticWorld): ParkLamp[] {
   const L = world.layout;
   const out: ParkLamp[] = [];
   // People get on and off the monorail at the foot of its stations' towers.
-  const byStation = (x: number, z: number) => L.monorail.stations.some(({ tower: t }) => x > t.minX - STATION_CLEAR && x < t.maxX + STATION_CLEAR && z > t.minZ - STATION_CLEAR && z < t.maxZ + STATION_CLEAR);
+  const byStation = (x: number, z: number) => L.monorail.stations.some((s) => inPlanRect(s.frame, s.tower, x, z, STATION_CLEAR));
   const put = (x: number, z: number, on: ParkLamp['on']): boolean => {
     if (world.isOnRoad(x, z) || !world.isFree(x, z, 0.7) || byStation(x, z) || onWalk(world, x, z) || L.openSpots.some((s) => Math.hypot(s.x - x, s.z - z) < 3.5)) return false;
     out.push({ x, y: world.groundHeight(x, z), z, on });
     return true;
   };
   for (const block of L.blocks) {
-    const { lot } = block;
+    const { lot, frame } = block;
+    const place = (x: number, z: number, on: ParkLamp['on']) => {
+      const p = toWorld(frame, x, z);
+      put(p.x, p.z, on);
+    };
     const [cx, cz] = [(lot.minX + lot.maxX) / 2, (lot.minZ + lot.maxZ) / 2];
     if (block.zone === 'Civic Plaza') {
       // Behind the benches round the fountain.
-      for (let k = 0; k < 6; k++) put(cx + Math.cos(k * (Math.PI / 3)) * 13.2, cz + Math.sin(k * (Math.PI / 3)) * 13.2, 'square');
-      for (const s of [-1, 1]) for (const x of [-16, 0, 16]) put(cx + x, s < 0 ? lot.minZ + 7.2 : lot.maxZ - 7.2, 'square');
+      for (let k = 0; k < 6; k++) place(cx + Math.cos(k * (Math.PI / 3)) * 13.2, cz + Math.sin(k * (Math.PI / 3)) * 13.2, 'square');
+      for (const s of [-1, 1]) for (const x of [-16, 0, 16]) place(cx + x, s < 0 ? lot.minZ + 7.2 : lot.maxZ - 7.2, 'square');
       continue;
     }
     if (block.district !== 'park') continue;
     for (const [dx, dz, reach] of [[1, 0, lot.maxX - cx], [0, 1, lot.maxZ - cz], [-1, 0, lot.maxX - cx], [0, -1, lot.maxZ - cz]] as const) {
       // Past the beds round the fountain's ring, then on alternate sides.
       const side = hashInts(Math.round(cx), Math.round(cz)) & 1 ? 1 : -1;
-      put(cx + dx * RING - dz * side * BESIDE, cz + dz * RING + dx * side * BESIDE, 'park');
+      place(cx + dx * RING - dz * side * BESIDE, cz + dz * RING + dx * side * BESIDE, 'park');
       for (let k = 0, d = FIRST; d < reach - 3; k++, d += NEXT) {
         const o = (k % 2 ? 1 : -1) * side * BESIDE;
-        put(cx + dx * d - dz * o, cz + dz * d + dx * o, 'park');
+        place(cx + dx * d - dz * o, cz + dz * d + dx * o, 'park');
       }
     }
   }
   const b = L.bounds;
+  if (L.shape) {
+    const { shape } = L;
+    const along = (side: Side, at: number) => {
+      const p = shape.ringAt(side, at, QUAY_OUT);
+      return shape.isLand(p.x + p.nx * 3, p.z + p.nz * 3) && put(p.x, p.z, 'quay');
+    };
+    for (let z = b.cityMinZ + QUAY_FROM; z < b.cityMaxZ; z += QUAY_GAP) [0, 3, -3].some((o) => along('W', z + o));
+    for (let x = b.cityMinX + QUAY_FROM; x < b.beachStartX - 12; x += QUAY_GAP) for (const side of ['N', 'S'] as const) [0, 3, -3].some((o) => along(side, x + o));
+    return out;
+  }
   const [w, n, s] = [b.cityMinX - QUAY_OUT, b.cityMinZ - QUAY_OUT, b.cityMaxZ + QUAY_OUT];
   // Where a footway or something solid has the place, a few steps to one side.
   for (let z = b.cityMinZ + QUAY_FROM; z < b.cityMaxZ; z += QUAY_GAP) [0, 3, -3].some((o) => put(w, z + o, 'quay'));

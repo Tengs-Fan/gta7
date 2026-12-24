@@ -12,6 +12,8 @@
 // its doors, its tills and its vault do is not sent): the markers say so.
 
 import { Rng } from '../core/rng';
+import { localX, localZ, toWorld, worldHeading, type Frame } from '../world/frame';
+import { crossing, insetLoop, lineLength, nearestOnLine, pointAt } from '../world/outline';
 import { hashInts } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { BANK_OPEN, type Place, type RoomKind, type Spot } from '../world/shops';
@@ -699,9 +701,10 @@ function updateHeist(sim: Sim, b: Bank, dt: number): void {
 function closeAlley(sim: Sim, b: Bank, by: PlayerSlot): boolean {
   const { bay } = b.place;
   if (!bay) return true;
-  const t = sim.world.layout.buildings.find((o) => o.id === b.place.spec.building)!.tiers[0]!;
+  const { frame: f, tiers } = sim.world.layout.buildings.find((o) => o.id === b.place.spec.building)!;
+  const t = tiers[0]!;
   const x = t.maxX + 1.3;
-  return sim.roadblocks.post({ x, z: t.minZ - 1.6, heading: Math.PI / 2 }, [{ x: x - 1.6, z: t.minZ - 3.9 }, { x: x + 1.6, z: t.minZ - 3.9 }], { x: 0, z: 1 }, by, 19);
+  return sim.roadblocks.post({ ...toWorld(f, x, t.minZ - 1.6), heading: worldHeading(f, Math.PI / 2) }, [toWorld(f, x - 1.6, t.minZ - 3.9), toWorld(f, x + 1.6, t.minZ - 3.9)], { x: f.sin, z: f.cos }, by, 19);
 }
 
 /** How many places there are round the front for officers, how far apart (rad) and how far from the door (m). */
@@ -861,17 +864,40 @@ export function roundBlock(sim: Sim, c: Character, tx: number, tz: number): Spot
   const at = place.local(c.pos.x, c.pos.z);
   // (Behind the bank and not in it; bound for its room, or for the street before it.)
   if (at.d < 0.5 || place.contains(c.pos.x, c.pos.z) || (to.d > 0.5 && !place.contains(tx, tz))) return null;
-  const { rect: r } = sim.world.blockNear(place.door.x, place.door.z);
+  const block = sim.world.blockNear(place.door.x, place.door.z);
+  if (sim.world.layout.shape) return alongKerb(block.outline, place.frame, c.pos, place.door);
+  const { rect: r, frame: f } = block;
   const edge = 7;
   const kerb = 2;
-  const { x, z } = c.pos;
+  // In the block's plan, which is the bank's own.
+  const x = localX(f, c.pos.x, c.pos.z);
+  const z = localZ(f, c.pos.x, c.pos.z);
   const north = z < (r.minZ + r.maxZ) / 2;
   const row = north ? r.minZ + kerb : r.maxZ - kerb;
-  if (z < r.minZ + edge || z > r.maxZ - edge) return { x: r.minX + kerb, z: row };
-  if (x > r.maxX - edge) return { x: r.maxX - kerb, z: row };
+  if (z < r.minZ + edge || z > r.maxZ - edge) return toWorld(f, r.minX + kerb, row);
+  if (x > r.maxX - edge) return toWorld(f, r.maxX - kerb, row);
   // Between the houses: out the way he came.
   const alley = sim.world.places.bank!.bay!.maxX;
-  return x > alley + 9 ? { x: r.maxX - kerb, z } : { x, z: row };
+  return x > alley + 9 ? toWorld(f, r.maxX - kerb, z) : toWorld(f, x, row);
+}
+
+/** The next spot on the shorter way along a bent block's pavement from `from` to `to`; from between the houses, out by the nearer end of the alley. */
+function alongKerb(outline: Float64Array, bank: Frame, from: Spot, to: Spot): Spot {
+  const p = insetLoop(outline, 2);
+  const walk = Float64Array.from([...p, p[0]!, p[1]!]);
+  const at = nearestOnLine(walk, from.x, from.z);
+  if (at.d > 5) {
+    const ends = [-1, 1].flatMap((way) => {
+      const [x, z] = [from.x + bank.sin * 150 * way, from.z + bank.cos * 150 * way];
+      const hit = crossing([from.x, from.z, x, z], walk);
+      return hit ? [{ x: hit.x, z: hit.z, s: hit.sa }] : [];
+    });
+    return ends.reduce((a, b) => (b.s < a.s ? b : a));
+  }
+  const all = lineLength(walk);
+  const gap = (((nearestOnLine(walk, to.x, to.z).s - at.s) % all) + all) % all;
+  const s = gap < all / 2 ? at.s + Math.min(gap, 6) : at.s - Math.min(all - gap, 6);
+  return pointAt(walk, (s + all) % all);
 }
 
 // ---------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
 import { VERGE_RING } from '../../src/render/country/verges';
 import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, FLOWER_RING } from '../../src/render/quality';
+import { COUNTY, PAPER } from '../../src/ui/cityMap';
 import { MapImage, MAP_SCALE } from '../../src/ui/mapRender';
 import { BRIDGE_ARCH } from '../../src/world/country';
 import { world } from './helpers';
@@ -90,37 +91,40 @@ function colorAt(canvas: object, px: number, py: number): string {
 
 describe('the map of Las Lomas County', () => {
   const map = new MapImage(W);
-  const at = (x: number, z: number) => colorAt(map.canvas, (x - map.minX) * MAP_SCALE, (z - map.minZ) * MAP_SCALE);
+  // The map is drawn in world metres, the recorder's coordinates; the radar's shade over it all (in pixels) comes last.
+  const at = (x: number, z: number) => colorAt(map.canvas, x, z);
 
   it('spans the world out past the county, and keeps the turf canvas to the city', () => {
     expect([map.canvas.width, map.canvas.height]).toEqual([b.worldMaxX - b.worldMinX, b.worldMaxZ - b.worldMinZ]);
-    expect([map.turf.width, map.turf.height]).toEqual([b.cityMaxX - b.cityMinX, b.cityMaxZ - b.cityMinZ]);
-    expect([map.turfX, map.turfZ]).toEqual([b.cityMinX - b.worldMinX, b.cityMinZ - b.worldMinZ]);
+    // Westside's and the docks' turf reach the city's west and south kerbs; the picture ends there, 4 m for the edge.
+    expect(map.turfX).toBeGreaterThanOrEqual(Math.floor((b.landMinX - b.worldMinX) * MAP_SCALE) - 4);
+    expect(map.turfX + map.turf.width).toBeLessThanOrEqual(Math.ceil((b.beachStartX - b.worldMinX) * MAP_SCALE) + 4);
+    expect(map.turf.width * map.turf.height).toBeLessThan((b.beachStartX - b.landMinX) * (b.landMaxZ - b.landMinZ) * MAP_SCALE * MAP_SCALE);
   });
 
   it('fills its land, plots and beach, and leaves the sound the sea', () => {
-    expect(at(-1250, -300)).toBe('#33503a');
-    expect(at(-970, -60)).toBe('#3b5c39');
-    expect(at(-840, -250)).not.toBe('#33503a');
-    expect(at(-696, -100)).toBe('#cdb77d');
-    expect(at(-600, 0)).toBe('#16384f');
+    expect(at(-1250, -300)).toBe(COUNTY.land);
+    expect(at(-970, -60)).toBe(COUNTY.farm);
+    expect(at(-840, -250)).not.toBe(COUNTY.land);
+    expect(at(-696, -100)).toBe(COUNTY.beach);
+    expect(at(-600, 0)).toBe(PAPER.sea);
     // The valley: its land, the vineyard's plot and the pine wood's (off their hills, whose shading is drawn over them), the
     // lake's water in the middle of its plot with its beach round it, and the sea past its coast.
-    expect(at(-2250, 300)).toBe('#33503a');
-    expect(at(-2000, 270)).toBe('#3b5c39');
-    expect(at(-1700, -90)).toBe('#2f4a33');
-    expect(at(-2095, -282)).toBe('#1a4560');
-    expect(at(-2155 + 2, -288)).toBe('#cdb77d');
-    expect(at(-2320, -100)).toBe('#16384f');
+    expect(at(-2250, 300)).toBe(COUNTY.land);
+    expect(at(-2000, 270)).toBe(COUNTY.farm);
+    expect(at(-1700, -90)).toBe(COUNTY.wild);
+    expect(at(-2095, -282)).toBe(PAPER.lake);
+    expect(at(-2155 + 2, -288)).toBe(COUNTY.beach);
+    expect(at(-2320, -100)).toBe(PAPER.sea);
   });
 
   it('strokes its highway and its country roads at their widths, over the causeway and the bridge', () => {
-    expect(at(-1330, 0)).toBe('#b0a46a');
-    expect(at(-1330 + 7.5, 0)).toBe('#b0a46a');
-    expect(at(-1330 + 9, 0)).not.toBe('#b0a46a');
-    expect(at(-840, -330)).toBe('#9aa1aa');
-    expect(at(-600, -268)).toBe('#b0a46a');
-    expect(at(-600, 268)).toBe('#b0a46a');
+    expect(at(-1330, 0)).toBe(PAPER.highway);
+    expect(at(-1330 + 7.5, 0)).toBe(PAPER.highway);
+    expect(at(-1330 + 9, 0)).not.toBe(PAPER.highway);
+    expect(at(-840, -330)).toBe(PAPER.street);
+    expect(at(-600, -268)).toBe(PAPER.highway);
+    expect(at(-600, 268)).toBe(PAPER.highway);
   });
 });
 

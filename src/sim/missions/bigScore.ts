@@ -2,6 +2,7 @@
 // the vault and its tellers leave the alarm alone, fills the bags, and leaves by the back while the police come to the
 // front. The bank is the mission's meanwhile (sim/bank.ts takeBank): what its people do is said here.
 
+import { toWorld, worldHeading } from '../../world/frame';
 import { BANK_LINES, GUARD, LOADS, MANAGER, takeBank, type BankHold } from '../bank';
 import type { Character } from '../entities';
 import type { Sim } from '../sim';
@@ -222,9 +223,9 @@ function* theBack(m: MissionCtx): Script {
   const place = sim.world.places.bank!;
   const bay = place.bay!;
   // By the open bay, its nose to Elm Street: straight on, and out.
-  const at = { x: bay.maxX + 1.25, z: (bay.minZ + bay.maxZ) / 2 };
+  const at = toWorld(place.frame, bay.maxX + 1.25, (bay.minZ + bay.maxZ) / 2);
   for (const v of sim.vehicles) if (!v.persistent && v.driver !== sim.player && Math.hypot(v.pos.x - at.x, v.pos.z - at.z) < 6) sim.removeVehicle(v);
-  const car = m.spawnVehicle('sports', at.x, at.z, Math.PI, 0x1c1c1c);
+  const car = m.spawnVehicle('sports', at.x, at.z, worldHeading(place.frame, Math.PI), 0x1c1c1c);
   const mk = m.mark(car, 'Getaway car', 0x3dd9ff);
   m.objective('Out by the back door, and into the getaway car');
   yield m.until(() => sim.player.vehicle === car || car.destroyed || car.removed || (!!sim.player.vehicle && sim.distToPlayer(at.x, at.z) > 40));

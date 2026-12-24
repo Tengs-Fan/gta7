@@ -1,4 +1,5 @@
-import { rayAabb3, rayCylinderY, type AABB } from '../core/collision';
+import { circleVsAabb, circleVsObb, obbVsAabb, obbVsObb, rayAabb3, rayCylinderY, rayObb3, type AABB, type Contact, type OBB } from '../core/collision';
+import { worldBounds, worldX, worldZ, type Frame } from './frame';
 
 export type ColliderTag =
   | 'building'
@@ -32,6 +33,8 @@ export type ColliderTag =
 export interface StaticCollider extends AABB {
   id: number;
   circle: boolean;
+  /** A box turned off the world's axes: its own (minX..maxZ is the box round it), else null. */
+  obb: OBB | null;
   cx: number;
   cz: number;
   r: number;
@@ -70,6 +73,28 @@ export function blocksCamera(c: StaticCollider): boolean {
   return (isSolidForSight(c) && c.tag !== 'hedge') || c.tag === 'glass' || c.tag === 'door';
 }
 
+/** A circle against a box collider, turned or not; the normal pushes the circle out. */
+export function circleVsBox(x: number, z: number, r: number, c: StaticCollider, out: Contact): boolean {
+  return c.obb ? circleVsObb(x, z, r, c.obb, out) : circleVsAabb(x, z, r, c, out);
+}
+
+/** An oriented box against a box collider, turned or not; the normal pushes `o` out. */
+export function obbVsBox(o: OBB, c: StaticCollider, out: Contact): boolean {
+  return c.obb ? obbVsObb(o, c.obb, out) : obbVsAabb(o, c, out);
+}
+
+/** The distance (m) in the plane from (x, z) to a collider, 0 in it. */
+export function colliderDist(c: StaticCollider, x: number, z: number): number {
+  if (c.circle) return Math.max(0, Math.hypot(x - c.cx, z - c.cz) - c.r);
+  const o = c.obb;
+  if (!o) return Math.hypot(Math.max(c.minX - x, 0, x - c.maxX), Math.max(c.minZ - z, 0, z - c.maxZ));
+  const cos = Math.cos(o.h);
+  const sin = Math.sin(o.h);
+  const across = Math.abs((x - o.x) * cos - (z - o.z) * sin);
+  const along = Math.abs((x - o.x) * sin + (z - o.z) * cos);
+  return Math.hypot(Math.max(across - o.hw, 0), Math.max(along - o.hl, 0));
+}
+
 /**
  * Uniform grid over static colliders with a DDA ray traversal.
  * Colliders spanning several cells are stored in each of them and
@@ -100,6 +125,7 @@ export class StaticGrid {
     return this.insert({
       id: this.colliders.length,
       circle: false,
+      obb: null,
       minX,
       minZ,
       maxX,
@@ -116,10 +142,23 @@ export class StaticGrid {
     });
   }
 
+  /** A box of a plan, standing in the world through the plan's frame. */
+  addPlanBox(f: Frame, r: AABB, y0: number, y1: number, tag: ColliderTag, propIndex = -1, breakable = false): StaticCollider {
+    if (f.rot === 0) return this.addBox(f.x + r.minX, f.z + r.minZ, f.x + r.maxX, f.z + r.maxZ, y0, y1, tag, propIndex, breakable);
+    const lx = (r.minX + r.maxX) / 2;
+    const lz = (r.minZ + r.maxZ) / 2;
+    return this.addTurnedBox({ x: worldX(f, lx, lz), z: worldZ(f, lx, lz), hw: (r.maxX - r.minX) / 2, hl: (r.maxZ - r.minZ) / 2, h: f.rot }, worldBounds(f, r), y0, y1, tag, propIndex, breakable);
+  }
+
+  private addTurnedBox(obb: OBB, b: AABB, y0: number, y1: number, tag: ColliderTag, propIndex: number, breakable: boolean): StaticCollider {
+    return this.insert({ id: this.colliders.length, circle: false, obb, minX: b.minX, minZ: b.minZ, maxX: b.maxX, maxZ: b.maxZ, cx: obb.x, cz: obb.z, r: 0, y0, y1, tag, breakable, broken: false, propIndex });
+  }
+
   addCircle(cx: number, cz: number, r: number, y0: number, y1: number, tag: ColliderTag, propIndex = -1, breakable = false): StaticCollider {
     return this.insert({
       id: this.colliders.length,
       circle: true,
+      obb: null,
       minX: cx - r,
       minZ: cz - r,
       maxX: cx + r,
@@ -238,6 +277,8 @@ export class StaticGrid {
         if (filter && !filter(c)) continue;
         const t = c.circle
           ? rayCylinderY(ox, oy, oz, dx, dy, dz, c.cx, c.cz, c.r, c.y0, c.y1, maxDist)
+          : c.obb
+          ? rayObb3(ox, oy, oz, dx, dy, dz, c.obb, c.y0, c.y1, maxDist)
           : rayAabb3(ox, oy, oz, dx, dy, dz, c.minX, c.y0, c.minZ, c.maxX, c.y1, c.maxZ, maxDist);
         if (t >= 0 && t < bestT) {
           bestT = t;
@@ -293,6 +334,22 @@ function computeNormal(c: StaticCollider, h: RayHit): void {
     h.nx = dx / l;
     h.ny = 0;
     h.nz = dz / l;
+    return;
+  }
+  const o = c.obb;
+  if (o) {
+    // The same in the box's own axes, across (hw) and along (hl).
+    const sx = Math.cos(o.h);
+    const sz = -Math.sin(o.h);
+    const across = (h.x - o.x) * sx + (h.z - o.z) * sz;
+    const along = (h.z - o.z) * sx - (h.x - o.x) * sz;
+    const dx = Math.abs(Math.abs(across) - o.hw);
+    const dz = Math.abs(Math.abs(along) - o.hl);
+    const dy = Math.min(Math.abs(h.y - c.y1), Math.abs(h.y - c.y0));
+    const side = dx <= dz ? Math.sign(across) || 1 : Math.sign(along) || 1;
+    h.nx = dy < Math.min(dx, dz) ? 0 : dx <= dz ? sx * side : -sz * side;
+    h.ny = dy >= Math.min(dx, dz) ? 0 : Math.abs(h.y - c.y1) <= Math.abs(h.y - c.y0) ? 1 : -1;
+    h.nz = dy < Math.min(dx, dz) ? 0 : dx <= dz ? sz * side : sx * side;
     return;
   }
   // Pick the face closest to the hit point.

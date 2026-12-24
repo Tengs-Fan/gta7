@@ -12,7 +12,7 @@ import { CAUSEWAY } from '../../world/country';
 import { mkRect, rectsMinus, rectsOverlap, type Rect } from '../../world/layout';
 import { riseBounds } from '../../world/terrain';
 import { withTerrainFog } from '../city/facadeShader';
-import { NO_RECT, setGroundAttribute } from '../city/surfaces';
+import { NO_EDGE, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder, type UvMode } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView } from './index';
@@ -80,6 +80,8 @@ export function buildCountryGround(view: CountryView): void {
     if (y === undefined) memo.set(key, (y = world.baseGround(x, z)));
     return y;
   };
+  const offshore = (x: number, z: number) => country.shore!.at(x, z);
+  const inshore = (x: number, z: number) => -country.shore!.at(x, z);
   const fog = view.city.buildingU;
   // The land's own shading (land.ts) over the grass, from a map of what grows where and one of the lake's shore.
   const map = landMap(view);
@@ -133,9 +135,15 @@ export function buildCountryGround(view: CountryView): void {
         const k = rectsOverlap(q, lake) ? 'shore' : 'sand';
         const uv = k === 'shore' ? grassUv : sandUv;
         const risen = country.rises.map((rise) => clip(riseBounds(rise), q)).filter((h) => h !== null);
-        for (const h of risen) near[k].heightGrid(h.minX, h.minZ, h.maxX, h.maxZ, SLOPE_STEP, ground, uv);
-        for (const f of rectsMinus([q], risen)) near[k].heightGrid(f.minX, f.minZ, f.maxX, f.maxZ, NEAR_STEP, ground, uv);
-        far[k].heightGrid(q.minX, q.minZ, q.maxX, q.maxZ, FAR_STEP, ground, uv);
+        const lay = (to: typeof near, p: Rect, step: number) => {
+          if (!country.shore || k === 'shore') return to[k].heightGrid(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, uv);
+          // A drawn coast: grass up to its line, sand from there.
+          to.grass.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, offshore, grassUv.scale);
+          to.sand.heightGridWhere(p.minX, p.minZ, p.maxX, p.maxZ, step, ground, inshore, sandUv.scale);
+        };
+        for (const h of risen) lay(near, h, SLOPE_STEP);
+        for (const f of rectsMinus([q], risen)) lay(near, f, NEAR_STEP);
+        lay(far, q, FAR_STEP);
         skirts(far[k], q, cell, FAR_STEP, ground, uv);
       }
       // The causeway's verges either side of its carriageway, which the roads draw over, in the cells they cross.
@@ -143,7 +151,7 @@ export function buildCountryGround(view: CountryView): void {
       if (verge) for (const g of [near.grass, far.grass]) g.flat(verge.minX, verge.minZ, verge.maxX, verge.maxZ, 0, grassUv);
       const mesh = (g: GeoBuilder, mat: THREE.Material, name: string) => {
         if (g.vertexCount === 0) return null;
-        const m = new THREE.Mesh(setGroundAttribute(g.build(), [], NO_RECT), mat);
+        const m = new THREE.Mesh(setGroundAttribute(g.build(), [], NO_EDGE), mat);
         m.name = name;
         return m;
       };

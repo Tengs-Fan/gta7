@@ -7,6 +7,7 @@ import { neutralInput } from '../input';
 import type { Sim } from '../sim';
 import type { DriverAI } from '../driver';
 import { registerSystem } from '../systems';
+import { laneDX, laneDZ, laneHeading, laneRight, laneX, laneZ } from '../../world/roads';
 
 /** 'bus': he gets off it. 'street': over his shoulder, the bus going off down the street. 'phone': his face as Lou calls. */
 export type OpeningShot = 'bus' | 'street' | 'phone';
@@ -61,17 +62,17 @@ export function beginOpening(sim: Sim): boolean {
   const p = sim.player;
   if (sim.multiplayer || p.vehicle || running.has(sim)) return false;
   const { lane, s, dist } = sim.roads.nearestLane(p.pos.x, p.pos.z);
-  const { dx, dz } = lane;
   // The door comes to a stop abreast of him; the kerb must be the lane's right-hand side, where the door is.
   const along = s + BUS_L / 2 - DOOR;
+  const [dx, dz] = [laneDX(lane, along - BUS_L / 2), laneDZ(lane, along - BUS_L / 2)];
   const ahead = lane.length - along;
-  const kerb = (p.pos.x - lane.sx) * -dz + (p.pos.z - lane.sz) * dx;
+  const kerb = laneRight(lane, p.pos.x, p.pos.z);
   if (dist > 7 || kerb < 2.4 || along < BUS_L || ahead < BUS_L) return false;
-  const x = lane.sx + dx * (along - BUS_L / 2);
-  const z = lane.sz + dz * (along - BUS_L / 2);
+  const x = laneX(lane, along - BUS_L / 2);
+  const z = laneZ(lane, along - BUS_L / 2);
   const mid = { x: x + dx * (BUS_L / 2), z: z + dz * (BUS_L / 2) };
   for (const v of sim.vehicles) if (!v.removed && Math.hypot(v.pos.x - mid.x, v.pos.z - mid.z) < 22) v.removed = true;
-  const bus = sim.spawnVehicle('bus', mid.x, mid.z, lane.heading);
+  const bus = sim.spawnVehicle('bus', mid.x, mid.z, laneHeading(lane, along - BUS_L / 2));
   bus.owner = 'traffic';
   sim.addDriver(bus, 'civilian', 'traffic');
   const ai = bus.ai;
