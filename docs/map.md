@@ -177,7 +177,7 @@ Whatever moves is held inside the new edge, and the map and the rain's cover gri
   Each is a `turbine` prop whose tower is a pillar from below the swimmers' band up to its nacelle, so boats, shots, the camera and line of sight stop at it.
   The blades are drawn only, 30 m and more above the water.
 - **Smuggler's Isle**: a second headland, about 95 m off Northshore Bay's mouth and as far east of Azur Point's tip.
-  It has turf and dirt, three palms, a jetty (a deck with a lamp at its end) and the low walls of Fort Contraband's battery, which are solid (`layout.offshore.solids`).
+  It has turf and dirt, three palms (pines on the Lakefront), a jetty (a deck with a lamp at its end) and the low walls of Fort Contraband's battery, which are solid (`layout.offshore.solids`).
   Its two cannons, the fishing boat wrecked on its rocks and its two signs are drawn only.
   As a headland it is land at the kerb's height, with quay walls and heavy foreshore rocks round it and a zone name of its own.
   The sidewalk graph only knows Azur Point, so nobody walks, parks or spawns on the Isle.
@@ -528,6 +528,11 @@ It is 27.3 by 23.2 m and 6 m high, its floor 0.36 m over the pavement: the hall,
 - Its colliders (70) come after the shops', and `world.bankLocks` names those that open: the gate, the vault's door, that door's open leaf and the back door.
 - `src/sim/bank.ts` runs it. `takeBank` hands it to a mission with its people, its vault and its alarm, and it is given back when the mission ends.
 - While it is robbed, officers on foot go round the block to its front (`roundBlock`) and not through the alley.
+
+## No palms on the Lakefront
+
+The plan's `north` turns every palm of the generated city into another tree once everything stands: a broad-leaved one along the streets, the boardwalk and at the cemetery's gate, a pine on the sand and out on the Isle.
+The places are drawn as before, so nothing else in the city moves; the grid and the Bend keep their palms.
 
 ## The Lakefront's landmarks
 

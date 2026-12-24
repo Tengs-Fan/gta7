@@ -1,7 +1,7 @@
 # GTA 7: Grand Turbo Anarchy
 
 An original, GTA-style open-world crime sandbox that runs entirely in the browser.
-Steal cars, cause chaos, outrun the cops, and work your way up from a broke ex-con to the top of **Saint-Azur**, a sun-bleached fictional coastal city.
+Steal cars, cause chaos, outrun the cops, and work your way up from a broke ex-con to the top of **Saint-Azur**, a fictional city between a big lake and farm country, part Toronto, part Québec.
 
 The city, the buildings, every sound effect and the music of ten radio stations are generated at runtime.
 The models and textures are free CC0 assets, and every voice (the contacts, the police, people in the street and whole talk stations) is recorded speech rendered offline with an open text-to-speech model, in English and, on one station, in Mandarin (see [Assets](#assets)).
