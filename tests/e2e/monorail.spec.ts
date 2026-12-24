@@ -29,11 +29,19 @@ test.describe('AzuraLink', () => {
       const cam = r.cameraCtl.camera.position;
       // The sun's shadows centre ahead of the camera (FAR_AHEAD, 45 m), not on him at the far station.
       const sun = r.env.sun.target.position;
-      return { hidden: r.crowd.scopeHiddenId === g.sim.player.id, camX: cam.x - m.x, camY: cam.y, beamY: m.beamY, locked: g.sim.controlLock > 0, shadow: Math.hypot(sun.x - cam.x, sun.z - cam.z) };
+      // How far beside the beam the camera rides; on a plan that bends the beam is a line of x, z pairs.
+      const line: ArrayLike<number> = m.line ?? [m.x, -1000, m.x, 1000];
+      let beside = Infinity;
+      for (let i = 0; i + 3 < line.length; i += 2) {
+        const [ax, az, bx, bz] = [line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!];
+        const u = Math.min(1, Math.max(0, ((cam.x - ax) * (bx - ax) + (cam.z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2 || 1)));
+        beside = Math.min(beside, Math.hypot(cam.x - ax - u * (bx - ax), cam.z - az - u * (bz - az)));
+      }
+      return { hidden: r.crowd.scopeHiddenId === g.sim.player.id, beside, camY: cam.y, beamY: m.beamY, locked: g.sim.controlLock > 0, shadow: Math.hypot(sun.x - cam.x, sun.z - cam.z) };
     });
     expect(aboard.hidden).toBe(true);
     expect(aboard.locked).toBe(true);
-    expect(Math.abs(aboard.camX)).toBeLessThan(8);
+    expect(aboard.beside).toBeLessThan(8);
     expect(aboard.camY).toBeGreaterThan(aboard.beamY);
     expect(aboard.shadow).toBeLessThan(50);
     await expect(page.locator('.quick-controls')).toContainText('Skip ride');

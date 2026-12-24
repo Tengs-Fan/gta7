@@ -286,7 +286,18 @@ test.describe('multiplayer cross-area flows', () => {
 
   test('beside a parked car the client is told what F does, and F takes that car', async ({ browser }) => {
     const A = await joinRoom(browser, 'Ann', 'x-prompt');
-    // A car parked at the kerb near where he joined, as the mirror holds it: the server stands him at its driver's door.
+    // To where bays are, for there may be none where he joined: 60 m from the nearest, since a car is parked out of his sight.
+    const bay = await A.page.evaluate(() => {
+      const g = (window as Api).__gta7;
+      const me = g.net.local();
+      const far = (p: { x: number; z: number }) => Math.hypot(p.x - me.x, p.z - me.z);
+      const b = [...g.game.view.world.layout.parking].sort((p, q) => far(p) - far(q))[0];
+      const k = Math.max(0, 1 - 60 / far(b));
+      return { x: me.x + (b.x - me.x) * k, z: me.z + (b.z - me.z) * k };
+    });
+    await debug(A, { godMode: true, neverWanted: true, teleport: [bay.x, bay.z] });
+    await A.page.waitForFunction(() => (window as Api).__gta7.game.view.vehicles.some((x: Api) => x.owner === 'parked' && !x.driver && !x.removed && x.spec.class === 'car'), null, { timeout: 10_000 });
+    // A car parked there, as the mirror holds it: the server stands him at its driver's door.
     const car = await A.page.evaluate(() => {
       const v = (window as Api).__gta7.game.view.vehicles.find((x: { owner: string; driver: unknown; removed: boolean; spec: { class: string } }) => x.owner === 'parked' && !x.driver && !x.removed && x.spec.class === 'car');
       return v ? { id: v.id, name: v.spec.name as string, x: v.pos.x + Math.cos(v.heading) * 2.3, z: v.pos.z - Math.sin(v.heading) * 2.3 } : null;
