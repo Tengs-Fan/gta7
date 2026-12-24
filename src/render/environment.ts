@@ -1276,6 +1276,8 @@ export class Environment {
     (u.uTop!.value as THREE.Color).copy(s.top);
     (u.uHorizon!.value as THREE.Color).copy(s.horizon);
     (u.uGlow!.value as THREE.Color).copy(glow);
+    // From high up the lamps are under one, not all round; and it comes only as the last of the dusk goes.
+    if (this.canyon) (u.uGlow!.value as THREE.Color).multiplyScalar((1 - 0.5 * smoothstep(-0.6, -0.3, sunDir.y)) * (1 - 0.6 * smoothstep(20, 150, camera.position.y)));
     // Overcast, the deck catches it from below instead (see clouds()); rain and storms keep it.
     (u.uCityGlow!.value as THREE.Color).copy(CITY_GLOW).multiplyScalar(cityGlow(hours) * (1 - 0.5 * cloud));
     const away = cityAway(this.glowLand, camera.position.x, camera.position.z);
@@ -1500,9 +1502,12 @@ export class Environment {
     const [west, east] = [u.uHorizonSun!.value as THREE.Color, u.uHorizonAway!.value as THREE.Color];
     // Lit by the sky alone once the sun is down, it is darker than the sky it stands before.
     const sun = this.tmpHaze.lerpColors(west, east, 0.3).multiplyScalar(lerp(1, 0.7, under));
-    sun.toArray(HAZE_SKY, 0);
+    sun.lerp(cA.setScalar(luminance(sun)), 0.35 * under);
+    // As the red leaves it the city's own light shows in it, as in the night's fog.
+    const own = this.tmpGrad.copy(NIGHT_HORIZON_GLOW).multiplyScalar(FOG_GLOW_STRENGTH * smoothstep(-0.12, -0.3, this.sunDir.y));
+    sun.add(own).toArray(HAZE_SKY, 0);
     const away = this.tmpNight.lerpColors(west, east, lerp(0.9, 1, under)).multiplyScalar(lerp(1, 0.8, under));
-    away.toArray(HAZE_SKY, 4);
+    away.add(own).toArray(HAZE_SKY, 4);
     this.fog.color.lerp(this.tmpHaze.lerpColors(away, sun, 0.3), dusk);
     this.tmpNight.copy(s.top).lerp(east, 0.12).toArray(HAZE_SKY, 8);
     const low = Math.max(dusk, night);
@@ -1630,7 +1635,7 @@ export class Environment {
     awayCol.lerp(this.tmpNight.copy(NIGHTFALL).multiplyScalar((0.7 * luminance(awayCol)) / luminance(NIGHTFALL)), 0.75 * under);
     const sunSide = (u.uHorizonSun!.value as THREE.Color).copy(s.horizon);
     sunSide.lerp(this.tmpNight.setScalar(luminance(sunSide)), 0.3 * under).multiplyScalar(lerp(1, 0.75, under));
-    (u.uCloudWarm!.value as THREE.Color).copy(sunSide).multiplyScalar(0.6 * under * smoothstep(-0.36, -0.12, sunY) * (1 - cloud));
+    (u.uCloudWarm!.value as THREE.Color).copy(sunSide).multiplyScalar(0.3 * under * smoothstep(-0.36, -0.12, sunY) * (1 - cloud));
     if (dawn) sunSide.lerp(this.tmpNight.copy(DAWN_ROSE).multiplyScalar(luminance(s.horizon) / luminance(DAWN_ROSE)), 0.3);
     u.uEarthShadow!.value = smoothstep(0.015, -0.025, sunY) * smoothstep(-0.2, -0.1, sunY) * (1 - cloud);
     u.uEarthShadowH!.value = clamp(-sunY * 0.9, 0, 0.2) + 0.005;

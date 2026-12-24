@@ -494,14 +494,16 @@ void main() {
   col = mix(air, col, smoothstep(0.0, HAZE_BAND, hp));
   // Below the horizon a darker haze.
   if (h < 0.0) col = mix(air, air * ${HAZE_BELOW}, clamp(-h * 4.0, 0.0, 1.0));
+  // (Under the horizon the glows end at once: from high up they shone in the gap between the sea's end and the hills.)
+  float sunk = exp(60.0 * min(h, 0.0));
   // The glows of light on top: the night's horizon glow and the city's, and the sun's.
-  col = max(col + uGlow * exp(-max(h, 0.0) * ${f(SKY_GLOW_FALL.horizon)}) + uCityGlow * cityK * exp(-max(h, 0.0) * ${f(SKY_GLOW_FALL.city, 2)}), vec3(0.0));
+  col = max(col + uGlow * exp(-max(h, 0.0) * ${f(SKY_GLOW_FALL.horizon)}) * sunk + uCityGlow * cityK * exp(-max(h, 0.0) * ${f(SKY_GLOW_FALL.city, 2)}) * sunk, vec3(0.0));
   vec3 hazeCol = mix(col, air, 0.35);
   float sd = max(dot(d, uSunDir), 0.0);
   float sunUp = smoothstep(SUN_LO, SUN_HI, uSunDir.y);
   col += uSunColor * (pow(sd, ${f(SKY_SUN_HALO.tight.pow)}) * ${f(SKY_SUN_HALO.tight.gain, 2)} + pow(sd, ${f(SKY_SUN_HALO.wide.pow)}) * ${f(SKY_SUN_HALO.wide.gain, 2)}) * sunUp;
   // At dusk and dawn the sky glows along the horizon towards the sun.
-  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.3 * exp(-hp * 7.0) + 0.55 * exp(-hp * 22.0) * warm);
+  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.3 * exp(-hp * 7.0) + 0.55 * exp(-hp * 22.0) * warm) * sunk;
   // The disc: limb-darkened, larger, flatter and softer low down.
   vec3 sv = d - uSunDir;
   sv.y *= 1.0 + 0.5 * uSunLow;
