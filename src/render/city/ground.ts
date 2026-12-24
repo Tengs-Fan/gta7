@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CROSSWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
 import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, type Frame } from '../../world/frame';
 import { mkRect, rectsOverlap, waterAt, type Block, type CityLayout, type GroundKind, type GroundPatch, type Rect } from '../../world/layout';
+import { greenPaths } from '../../world/greens';
 import { crossing, offsetLine } from '../../world/outline';
 import type { RoadNetwork } from '../../world/roads';
 import type { PlanDrive } from '../../world/streets';
@@ -142,6 +143,9 @@ function layBand(f: Flats, b: Band, y: number, at: (along: number, d: number) =>
   }
 }
 
+/** Where on the promenade's pattern (m out from the pavement) the paths of the greens lie: slabs alone. */
+const PATH_SLABS = 15;
+
 export function buildGround(view: CityView): void {
   const layout = view.world.layout;
   const surfaces = view.ground;
@@ -257,6 +261,15 @@ export function buildGround(view: CityView): void {
     else if (view.software) put(plaza, 0, () => NO_EDGE);
     // How far along its kerb and out from the pavement, for the promenade's bands and paths (promenade.ts).
     else put(prom, 0, (p) => [...NO_EDGE, p.a, p.d, p.d + p.left, 0]);
+  }
+  // The paths over the greens by the bays, slabs as the walk they lead to.
+  for (const { pts, width } of greenPaths(layout)) {
+    const way = new Curve(pts);
+    for (let k = 0; k + 1 < way.n; k++) {
+      const v = (s: number, d: number): FlatVertex => ({ ...way.at(s, d), a: view.software ? NO_EDGE : [...NO_EDGE, s, PATH_SLABS + d, PATH_SLABS + 99, 0] });
+      const [s0, s1] = [way.s[k]!, way.s[k + 1]!];
+      (view.software ? plaza : prom).face([v(s0, -width / 2), v(s1, -width / 2), v(s1, width / 2), v(s0, width / 2)], y + 0.012);
+    }
   }
   if (!view.software) {
     // Lou's yard, from the middle of the garage's opening.
