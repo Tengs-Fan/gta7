@@ -563,6 +563,19 @@ export function standOn(outline: Float64Array, sides: readonly FaceSide[], front
   return null;
 }
 
+/** Where the building lines of the two streets at a block's sharpest corner meet, and the bearing (as a frame's) from the block out through it. */
+export function sharpestCorner(sides: readonly FaceSide[]): { x: number; z: number; rot: number } {
+  const i = sides.map((s, k) => angleBetween(s, sides[(k + 1) % sides.length]!)).reduce((best, a, k, all) => (a < all[best]! ? k : best), 0);
+  const [a, b] = [offsetLine(sides[i]!.pts, SIDEWALK_W), offsetLine(sides[(i + 1) % sides.length]!.pts, SIDEWALK_W)];
+  // Up to the corner along the one, and to it, backwards, along the other.
+  const n = a.length;
+  const [ax, az] = [a[n - 2]! - a[n - 4]!, a[n - 1]! - a[n - 3]!];
+  const [bx, bz] = [b[0]! - b[2]!, b[1]! - b[3]!];
+  const t = ((b[0]! - a[n - 2]!) * bz - (b[1]! - a[n - 1]!) * bx) / (ax * bz - az * bx);
+  const [la, lb] = [Math.hypot(ax, az), Math.hypot(bx, bz)];
+  return { x: a[n - 2]! + t * ax, z: a[n - 1]! + t * az, rot: Math.atan2(ax / la + bx / lb, az / la + bz / lb) };
+}
+
 /**
  * The parcels of the block within `outline` (its kerb, clockwise from above), whose `sides` are its streets' kerbs between
  * the roundings. No two overlap, and none lies on the pavement

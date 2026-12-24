@@ -598,7 +598,7 @@ export function viewpoints(world: StaticWorld): ViewpointItem[] {
   const at = (kind: ViewpointKind, x: number, z: number, rot: number, text = '', x2 = x, z2 = z): ViewpointItem => ({ kind, x, y: ground(x, z), z, rot, text, x2, z2 });
   const out: ViewpointItem[] = [];
   const summit = hill.cz + (hill.plateau * hill.rz) / hill.rx - 1;
-  out.push(at('plaque', hill.cx + 4.2, hill.cz + 9, -Math.PI / 2, PLAQUE_TEXT.summit));
+  out.push(at('plaque', hill.cx + 4.2, hill.cz + (L.sights.some((s) => s.id === 'castle') ? 18.5 : 9), -Math.PI / 2, PLAQUE_TEXT.summit));
   for (const dx of [-4.5, 4.5]) out.push(at('telescope', hill.cx + dx, summit, 0, PLAQUE_TEXT.telescope));
   const letters = hillSignLetters(L.rises);
   const front = letters[0]!.box.maxZ + 2.5;

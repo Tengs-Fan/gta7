@@ -60,7 +60,7 @@ const PAVEMENT: readonly [number, number, number] = [0.3, 0.285, 0.26];
 const GRID = { minX: CANYON_MIN, minZ: CANYON_MIN, cell: CANYON_SIZE / MAP, nx: MAP, nz: MAP } as const;
 
 /** The city as heights and albedos on a 1 m grid (row 0 at minZ). */
-export function cityHeights(layout: Pick<CityLayout, 'buildings' | 'blocks' | 'ground' | 'garages'>): Float32Array {
+export function cityHeights(layout: Pick<CityLayout, 'buildings' | 'blocks' | 'ground' | 'garages'> & Partial<Pick<CityLayout, 'sights'>>): Float32Array {
   const d = new Float32Array(MAP * MAP * 4);
   for (let i = 0; i < MAP * MAP; i++) d.set(ASPHALT, i * 4 + 1);
   const ground = (c: readonly [number, number, number]) => (k: number): void => d.set(c, k * 4 + 1);
@@ -73,6 +73,7 @@ export function cityHeights(layout: Pick<CityLayout, 'buildings' | 'blocks' | 'g
   for (const g of layout.ground) squaresOfRect(GRID, g.frame, g.rect, ground(GROUND_ALBEDO[g.kind]));
   for (const g of layout.garages) squaresOfRect(GRID, g.frame, g.rect, house(g.height, WALL_ALBEDO.warehouse));
   for (const b of layout.buildings) for (const t of b.tiers.length ? b.tiers : [{ ...b.rect, y0: 0, y1: b.height }]) squaresOfRect(GRID, b.frame, t, house(t.y1, WALL_ALBEDO[b.style]));
+  for (const s of layout.sights ?? []) for (const q of s.solids) if (q.y0 < s.y + 10) squaresOfRect(GRID, q.frame, q.rect, house(q.y1, WALL_ALBEDO.warehouse));
   return d;
 }
 

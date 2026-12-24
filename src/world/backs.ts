@@ -89,7 +89,7 @@ function layBacks(layout: CityLayout): Back[] {
     const inner = new OutlineIndex([insetLoop(block.outline, SIDEWALK_W)]);
     const near = layout.buildings.filter((b) => !b.parcel || b.parcel.block === id);
     const drives = layout.plan.drives ?? [];
-    const kept = [...layout.buildings.filter((b) => b.special).map((b) => ({ frame: b.frame, rect: b.rect })), ...Object.values(layout.sites ?? {}).map((s) => ({ frame: s.frame, rect: s }))];
+    const kept = [...layout.buildings.filter((b) => b.special).map((b) => ({ frame: b.frame, rect: b.rect })), ...Object.values(layout.sites ?? {}).map((s) => ({ frame: s.frame, rect: s })), ...layout.sights.map(({ ground: g }) => ({ frame: g.frame, rect: g }))];
     const free = (x: number, z: number) =>
       inner.contains(x, z) && ![...near, ...layout.garages].some((o) => inPlanRect(o.frame, o.rect, x, z, 0.05)) && !drives.some((d) => nearestOnLine(d.pts, x, z).d < d.width / 2 + 0.3);
     for (const b of row) {
