@@ -16,6 +16,7 @@ import { clusterTarget, mpBudget, playerClusters } from './traffic';
 import { isGun } from './specs';
 import { StreetLife } from './streetLife';
 import { vehicleObb } from './vehiclePhysics';
+import { laneDX, laneDZ } from '../world/roads';
 
 const contact = makeContact();
 const obb = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
@@ -638,9 +639,10 @@ export class PedSystem {
         // the car's path. (Out of a turning car's path alone, he dashed down the street it was turning into.)
         const on = sim.roads.nearestLane(c.pos.x, c.pos.z);
         if (on.dist < DODGE_LANE) {
-          const way = on.lane.dz * nx - on.lane.dx * nz >= 0 ? 1 : -1;
-          nx = on.lane.dz * way;
-          nz = -on.lane.dx * way;
+          const [dx, dz] = [laneDX(on.lane, on.s), laneDZ(on.lane, on.s)];
+          const way = dz * nx - dx * nz >= 0 ? 1 : -1;
+          nx = dz * way;
+          nz = -dx * way;
         }
         // Unless that way lies the sea: then the other way, if that is dry.
         if (sim.world.waterDepth(c.pos.x + nx * reach, c.pos.z + nz * reach) > -0.2) {
@@ -711,6 +713,10 @@ export class PedSystem {
         break;
       case 'phone':
         // On the phone to the police (witnesses.ts): he stands and talks until the call is over.
+        if (this.sim.crowd.on) {
+          this.sim.witnesses.think(c, b, dt);
+          break;
+        }
         c.moveSpeed = 0;
         b.modeTimer -= dt;
         if (c.phoneTimer <= 0 || b.modeTimer <= 0) b.mode = 'wander';

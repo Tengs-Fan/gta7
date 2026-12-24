@@ -3,11 +3,12 @@
 // Las Lomas County's roads (world/country) follow the grid's nodes, lanes and turns, which keep their ids: chains of
 // straight lanes through bend nodes, joined to the grid at two gateways (docs/map.md).
 
+import { pointSegDist } from '../core/math';
 import { Rng } from '../core/rng';
 import { CROSSWALK_W, LANE_W } from './constants';
 import { COUNTRY_SPEED, laneEnd, slotOf, STOP_SIGNS, type CountryGraph, type CountryRoad, type CountyJunction } from './country';
 import { DIR_VECTORS, hashInts, mkRect, rectContains, roadFrom, type CityLayout, type Rect, type RoadLine } from './layout';
-import { lineCum, lineLength, offsetLine, reversed, simplify, subLine } from './outline';
+import { lineCum, lineLength, nearestOnLine, offsetLine, reversed, simplify, subLine } from './outline';
 import type { Street } from './streets';
 
 export type Dir = 0 | 1 | 2 | 3; // N E S W
@@ -65,6 +66,8 @@ export interface Turn {
   length: number;
   /** Respects lane discipline (inner lane turns left, outer lane turns right). */
   legal: boolean;
+  /** Its tightest radius (m), on a plan that bends. */
+  radius?: number;
 }
 
 export interface Lane {
@@ -160,6 +163,11 @@ export function laneRight(l: Lane, x: number, z: number): number {
   if (!l.pts) return (z - l.sz) * l.dx - (x - l.sx) * l.dz;
   const s = laneAlong(l, x, z);
   return (z - laneZ(l, s)) * laneDX(l, s) - (x - laneX(l, s)) * laneDZ(l, s);
+}
+
+/** The distance (m) from (x, z) to a lane. */
+export function laneDist(l: Lane, x: number, z: number): number {
+  return l.pts ? nearestOnLine(l.pts, x, z).d : pointSegDist(x, z, l.sx, l.sz, l.ex, l.ez);
 }
 
 export interface RoadSegment {
@@ -924,32 +932,35 @@ function outerTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {
 }
 
 /** About the radius (m) of a right turn on a plan that bends. */
-const RIGHT_R = 7;
+const RIGHT_R = 6.4;
 
 /** A turn between two lanes at any angle: a cubic Bezier that leaves the one and meets the other as they run there. */
 function bentTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {
   const [ax, az] = [laneDX(from, from.length), laneDZ(from, from.length)];
   const [bx, bz] = [laneDX(to, 0), laneDZ(to, 0)];
   const [ox, oz] = [to.sx - from.ex, to.sz - from.ez];
-  // Round a corner, the grid's own curve, towards where the two lanes' lines cross. To the right it begins and ends as
-  // near to there as RIGHT_R allows, for a wider one would cut the corner.
+  // Round a corner, a circle that touches both lanes' lines, as wide as the nearer lane's end lets it be; to the right
+  // it is RIGHT_R at the most, for a wider one would cut the corner.
   const den = ax * bz - az * bx;
   const t0 = (ox * bz - oz * bx) / den;
   const u0 = (ox * az - oz * ax) / den;
   const corner = kind !== 'straight' && Math.abs(den) > 0.1 && t0 > 0 && u0 < 0;
   if (corner) {
-    const m = kind === 'right' ? RIGHT_R * Math.tan(Math.acos(Math.max(-1, Math.min(1, ax * bx + az * bz))) / 2) : Infinity;
-    const [p0, p1] = [Math.max(0, t0 - m), Math.max(0, -u0 - m)];
-    const [cx, cz] = [from.ex + ax * t0, from.ez + az * t0];
-    const [sx, sz, ex, ez] = [from.ex + ax * p0, from.ez + az * p0, to.sx - bx * p1, to.sz - bz * p1];
+    const turn = Math.acos(Math.max(-1, Math.min(1, ax * bx + az * bz)));
+    const m = Math.min(t0, -u0, kind === 'right' ? RIGHT_R * Math.tan(turn / 2) : Infinity);
+    const radius = m / Math.tan(turn / 2);
+    const [p0, p1] = [t0 - m, -u0 - m];
+    const [sx, sz] = [from.ex + ax * p0, from.ez + az * p0];
+    // The circle's middle lies to the right of the way in, or to its left.
+    const side = Math.sign(den);
+    const [cx, cz] = [sx - az * radius * side, sz + ax * radius * side];
     const line = p0 > 0.01 ? [from.ex, from.ez] : [];
     for (let i = 0; i <= 10; i++) {
-      const t = i / 10;
-      const [a, b, c] = [(1 - t) * (1 - t), 2 * (1 - t) * t, t * t];
-      line.push(a * sx + b * cx + c * ex, a * sz + b * cz + c * ez);
+      const [c, s] = [Math.cos((turn * i) / 10), Math.sin((turn * i) / 10) * side];
+      line.push(cx + (sx - cx) * c - (sz - cz) * s, cz + (sx - cx) * s + (sz - cz) * c);
     }
     if (p1 > 0.01) line.push(to.sx, to.sz);
-    return { kind, from, to, pts: Float64Array.from(line), length: lineLength(line), legal };
+    return { kind, from, to, pts: Float64Array.from(line), length: lineLength(line), legal, radius };
   }
   const h = Math.hypot(ox, oz) * 0.35;
   const pts = new Float64Array(22);
@@ -960,7 +971,12 @@ function bentTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {
     pts[i * 2] = p * from.ex + q * (from.ex + ax * h) + r * (to.sx - bx * h) + s * to.sx;
     pts[i * 2 + 1] = p * from.ez + q * (from.ez + az * h) + r * (to.sz - bz * h) + s * to.sz;
   }
-  return { kind, from, to, pts, length: lineLength(pts), legal };
+  let radius = Infinity;
+  for (let i = 2; i < 20; i += 2) {
+    const [ux, uz, vx, vz] = [pts[i]! - pts[i - 2]!, pts[i + 1]! - pts[i - 1]!, pts[i + 2]! - pts[i]!, pts[i + 3]! - pts[i + 1]!];
+    radius = Math.min(radius, (Math.hypot(ux, uz) + Math.hypot(vx, vz)) / 2 / Math.max(1e-6, Math.abs(Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz))));
+  }
+  return { kind, from, to, pts, length: lineLength(pts), legal, radius };
 }
 
 function makeTurn(kind: TurnKind, from: Lane, to: Lane, legal: boolean): Turn {

@@ -19,6 +19,8 @@ import { SidewalkGraph } from './sidewalks';
 import type { StreetPlan } from './streets';
 import { addBank, addPlace, carve, Places, type Place, type BankLocks } from './shops';
 import { hillSignLetters, lookoutRail, riseAt, riseRay, terrainCores } from './terrain';
+import { dumpsters } from './backs';
+import { wedgeSolids } from './wedges';
 
 /**
  * The roof slab over a garage's walls, as render/city/structures.ts draws it: from the top of the walls up this
@@ -116,8 +118,8 @@ export class StaticWorld {
     const m = this.layout.monorail;
     for (const p of m.pylons) g.addCircle(p.x, p.z, 0.9, WATER_Y - 1.5, m.beamY, 'rock');
     for (const s of m.stations) {
-      g.addBox(s.tower.minX, s.tower.minZ, s.tower.maxX, s.tower.maxZ, 0, TOWER_H, 'building');
-      for (const r of s.platform) g.addBox(r.minX, r.minZ, r.maxX, r.maxZ, m.beamY - PLATFORM_SLAB, m.beamY, 'building');
+      g.addPlanBox(s.frame, s.tower, 0, TOWER_H, 'building');
+      for (const r of s.platform) g.addPlanBox(s.frame, r, m.beamY - PLATFORM_SLAB, m.beamY, 'building');
     }
     // Las Lomas County's (world/country), after every older collider so each keeps its id: the bridge's parapets and its
     // arch's portal posts, and the county's props.
@@ -162,6 +164,10 @@ export class StaticWorld {
       for (const r of carve(b.tiers[0]!, [bank])) g.addPlanBox(b.frame, r, 0, bank.ceiling, 'building');
       this.bankLocks = addBank(g, bank);
     }
+    // The beds and hedges on the blocks' wedges (wedges.ts), on a plan that bends.
+    for (const s of wedgeSolids(this.layout)) g.addPlanBox(s.rect.frame, s.rect, CURB_H, s.y1, s.tag);
+    // The dumpsters in the yards of a bent block's rows (backs.ts).
+    for (const d of dumpsters(this.layout)) g.addPlanBox(d.rect.frame, d.rect, CURB_H, d.y1, 'rock');
   }
 
   private placesByBuilding(): Map<number, Place[]> {

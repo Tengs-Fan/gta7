@@ -3,6 +3,9 @@
 // border of their turfs. Everything here runs only while sim.streetCrime.gangs is on, from its own random generator.
 
 import { Rng } from '../core/rng';
+import type { CityShape } from '../world/cityShape';
+import { lineLength, nearestOnLine, OutlineIndex, pointAt } from '../world/outline';
+import { streetKey } from '../world/streets';
 import { GANG_TURFS, type CityLayout, type GangId, type GangTurf } from '../world/layout';
 import type { Character, Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
@@ -10,6 +13,7 @@ import type { Sim } from './sim';
 import { isGun, type VehicleKind } from './specs';
 import type { SimSystem } from './systems';
 import { mpBudget, playerClusters } from './traffic';
+import { laneDX, laneDZ, laneHeading, laneX, laneZ } from '../world/roads';
 
 export interface GangSpec {
   id: GangId;
@@ -34,15 +38,25 @@ export interface TurfZone {
   minZ: number;
   maxX: number;
   maxZ: number;
+  /** On a plan that bends, the middles of those roads, clockwise; the rectangle is the one round them. */
+  line: Float64Array | null;
+  area: OutlineIndex | null;
 }
 
 const zoneCache = new WeakMap<CityLayout, TurfZone[]>();
 
-/** Every gang turf as a world rectangle, out to the centre lines of the roads round its blocks. */
+/** Every gang turf as a world rectangle (or the outline of its blocks, see TurfZone.line), out to the centre lines of the roads round its blocks. */
 export function turfZones(layout: CityLayout): readonly TurfZone[] {
   let z = zoneCache.get(layout);
   if (!z) {
-    z = GANG_TURFS.map((t) => ({ turf: t, minX: layout.vLines[t.minBi]!.pos, maxX: layout.vLines[t.maxBi + 1]!.pos, minZ: layout.hLines[t.minBj]!.pos, maxZ: layout.hLines[t.maxBj + 1]!.pos }));
+    const { shape } = layout;
+    z = GANG_TURFS.map((t) => {
+      if (!shape) return { turf: t, minX: layout.vLines[t.minBi]!.pos, maxX: layout.vLines[t.maxBi + 1]!.pos, minZ: layout.hLines[t.minBj]!.pos, maxZ: layout.hLines[t.maxBj + 1]!.pos, line: null, area: null };
+      const line = shape.loopRound(t.minBi, t.minBj, t.maxBi, t.maxBj);
+      const xs = [...line].filter((_, k) => k % 2 === 0);
+      const zs = [...line].filter((_, k) => k % 2 === 1);
+      return { turf: t, minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs), line, area: new OutlineIndex([line]) };
+    });
     zoneCache.set(layout, z);
   }
   return z;
@@ -50,7 +64,7 @@ export function turfZones(layout: CityLayout): readonly TurfZone[] {
 
 /** The turf (x, z) lies in, or null. */
 export function turfAt(layout: CityLayout, x: number, z: number): GangTurf | null {
-  for (const t of turfZones(layout)) if (x >= t.minX && x < t.maxX && z >= t.minZ && z < t.maxZ) return t.turf;
+  for (const t of turfZones(layout)) if (x >= t.minX && x < t.maxX && z >= t.minZ && z < t.maxZ && (!t.area || t.area.contains(x, z))) return t.turf;
   return null;
 }
 
@@ -64,6 +78,10 @@ export function distToTurf(layout: CityLayout, gang: GangId, x: number, z: numbe
   let best = Infinity;
   for (const t of turfZones(layout)) {
     if (t.turf.gang !== gang) continue;
+    if (t.line && t.area) {
+      best = Math.min(best, t.area.contains(x, z) ? 0 : nearestOnLine(t.line, x, z, true).d);
+      continue;
+    }
     const dx = Math.max(t.minX - x, 0, x - t.maxX);
     const dz = Math.max(t.minZ - z, 0, z - t.maxZ);
     best = Math.min(best, Math.hypot(dx, dz));
@@ -92,7 +110,35 @@ export interface Border {
   bz: number;
 }
 
+const borderCache = new WeakMap<CityLayout, Border[]>();
+
+/** turfBorders on a plan that bends: the streets between two gangs' blocks, in straight pieces. */
+function bentBorders(layout: CityLayout, shape: CityShape): Border[] {
+  let out = borderCache.get(layout);
+  if (out) return out;
+  out = [];
+  const owner = (bi: number, bj: number) => GANG_TURFS.find((t) => bi >= t.minBi && bi <= t.maxBi && bj >= t.minBj && bj <= t.maxBj)?.gang;
+  for (const s of layout.streets) {
+    const { vertical } = s.line;
+    const [i, j] = [s.a % (layout.n + 1), Math.floor(s.a / (layout.n + 1))];
+    const [a, b] = [owner(vertical ? i - 1 : i, vertical ? j : j - 1), owner(i, j)];
+    if (!a || !b || a === b) continue;
+    const l = shape.lines.get(streetKey(vertical, i, j))!;
+    const len = lineLength(l);
+    const n = Math.max(1, Math.round(len / BORDER_PIECE));
+    for (let k = 0; k < n; k++) {
+      const [p, q] = [pointAt(l, (len * k) / n), pointAt(l, (len * (k + 1)) / n)];
+      out.push({ a, b, ax: p.x, az: p.z, bx: q.x, bz: q.z });
+    }
+  }
+  borderCache.set(layout, out);
+  return out;
+}
+/** About the length (m) of a bent border's pieces. */
+const BORDER_PIECE = 30;
+
 export function turfBorders(layout: CityLayout): Border[] {
+  if (layout.shape) return bentBorders(layout, layout.shape);
   const zs = turfZones(layout);
   const out: Border[] = [];
   for (let i = 0; i < zs.length; i++) {
@@ -326,22 +372,22 @@ export class GangSystem implements SimSystem {
     for (let tries = 0; tries < 12; tries++) {
       const lane = lanes[this.rng.int(0, lanes.length - 1)]!;
       const s = this.rng.range(8, Math.max(9, lane.length - 8));
-      const x = lane.sx + lane.dx * s;
-      const z = lane.sz + lane.dz * s;
+      const x = laneX(lane, s);
+      const z = laneZ(lane, s);
       const d = Math.hypot(x - pp.x, z - pp.z);
       if (!near && (d < 70 || d > 170 || sim.isVisible(x, 1, z))) continue;
       if (!near && sim.players.length > 1 && sim.distToPlayer(x, z) < 70) continue;
       if (gangAt(sim.world.layout, x, z) !== gang || !sim.traffic.isClear(x, z, 11)) continue;
       const spec = GANGS[gang];
       const kind = spec.cars[this.rng.int(0, spec.cars.length - 1)]!;
-      const v = sim.spawnVehicle(kind, x, z, lane.heading, spec.carColors[this.rng.int(0, spec.carColors.length - 1)]!);
+      const v = sim.spawnVehicle(kind, x, z, laneHeading(lane, s), spec.carColors[this.rng.int(0, spec.carColors.length - 1)]!);
       v.owner = 'traffic';
       const driver = sim.addDriver(v, 'gang', 'traffic');
       driver.owner = 'traffic';
       setGang(driver, gang);
       v.ai!.setLane(lane, s);
-      v.vel.x = lane.dx * lane.speedLimit * 0.5;
-      v.vel.z = lane.dz * lane.speedLimit * 0.5;
+      v.vel.x = laneDX(lane, s) * lane.speedLimit * 0.5;
+      v.vel.z = laneDZ(lane, s) * lane.speedLimit * 0.5;
       this.cars.push(v);
       this.nextStop(v, gang);
       return v;

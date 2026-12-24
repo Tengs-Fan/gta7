@@ -28,3 +28,6 @@ export const SWIM_DEPTH = 1.05;
 export const DECK_SLAB = 0.35;
 
 export const GRAVITY = 22;
+
+/** How far (m) the canal's line of a plan that bends runs on beyond its first and last junction (cityShape.ts), and the monorail with it. */
+export const CANAL_RUN = 260;

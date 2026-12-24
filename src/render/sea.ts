@@ -735,13 +735,20 @@ float seaPilingFoam(vec2 p, float noise, float px) {
  * The breakers at a point from their phases there (seaSurfPhases, the three summed as one wave of their combined height
  * and phase): x, where the point lies against the nearest crest (0 on it, growing seaward behind it to 0.5, and from
  * -0.5 on the next one's front back up to 0); y, their height in the set (0 in a lull, 1 when all three crest
- * together); z, the depth at which a set this high breaks (its height, SURF_SHOAL times the sea's significant
+ * together, and less between the pieces it breaks in along the beach, at z); z, the depth at which a set this high breaks (its height, SURF_SHOAL times the sea's significant
  * half-height at the shelter here, over SURF_GAMMA of the depth), never deeper than SURF_DEPTH[1].
  */
-vec3 seaSurfAt(vec3 ph, float shelter) {
+vec3 seaSurfAt(vec3 ph, float z, float shelter) {
   vec2 c = vec2(dot(SURF_W3, cos(ph)), dot(SURF_W3, sin(ph)));
   float u = fract(atan(c.y, c.x) * ${n(1 / (2 * Math.PI))} - 0.25);
   float set = length(c);
+  // No wave breaks along the whole beach at once: it rises in pieces some tens of metres long, each breaking at its own depth
+  // and dying at its own time (the beats of the breakers' phases, slow against a wave's run in, and whole turns of them, which
+  // the phases' wrap leaves alone).
+  float beat = uSurfPhase.x - uSurfPhase.y;
+  float piece = 0.5 + 0.5 * sin(z * 0.061 + 1.9 * sin(z * 0.019 + 0.7) + beat) * sin(z * 0.027 + 2.1 - (uSurfPhase.y - uSurfPhase.z));
+  piece = smoothstep(0.18, 0.72, piece);
+  set *= mix(0.3, 1.0, piece);
   return vec3(u < 0.5 ? u : u - 1.0, set, min(${n(SURF_DEPTH[1])}, shelter * seaHalfHeight() * ${n(SURF_SHOAL / SURF_GAMMA)}) * set);
 }
 /**
@@ -815,11 +822,15 @@ float seaFoam(vec2 p, vec4 shore, float depth, vec4 sh, vec3 b, float e, float n
  * offshore one as the drawn shelf falls away (seaShelf).
  */
 vec3 seaShallows(vec3 mid, float depth, vec2 p, vec4 shore) {
-  // Off the beach the bed's edge is no ruled line: the colour deepens over some eighty metres, sand lying farther out here than there.
+  // The beach's sand drops off along the shore's line, seven metres in twenty-five. The colour goes by a gentler bed off it, some
+  // six metres in a hundred, sand lying farther out here than there, so that turquoise turns to blue over a hundred metres.
+  float shelf = seaShelf(p, depth, shore);
   float out_ = p.x > uShoreBeach.x ? max(shore.z, 0.0) : 0.0;
-  float bars = 4.2 + 1.3 * sin(p.y * 0.021) + 0.9 * sin(p.y * 0.053 + 1.3 + out_ * 0.03);
-  float shelf = seaShelf(p, depth, shore) - bars * smoothstep(0.0, 25.0, out_) * exp(-out_ / 45.0)
-    * smoothstep(-20.0, 20.0, p.y - uShoreBeach.y) * smoothstep(-20.0, 20.0, uShoreBeach.z - p.y);
+  float fall = 0.055 + 0.018 * sin(p.y * 0.021 + out_ * 0.012) + 0.014 * sin(p.y * 0.053 + 1.3 + out_ * 0.03) + 0.0001 * out_;
+  float bed = ${n(WATER_Y - CURB_H + SAND_DROP)} + out_ * fall;
+  float off = step(0.001, out_) * smoothstep(-20.0, 20.0, p.y - uShoreBeach.y) * smoothstep(-20.0, 20.0, uShoreBeach.z - p.y);
+  shelf = mix(shelf, min(shelf, bed), off);
+  depth = mix(depth, min(depth, bed), off);
   // Inside Lake Lomas's box (its water lies in holes in the land; the box holds no sea) the water is fresh: greener and darker, over mud.
   float lake = seaInLake(p);
   vec3 c = mix(mix(uShallow, ${vec3Glsl(LAKE_SHALLOW)}, lake), mix(mid, ${vec3Glsl(LAKE_MID)}, lake), smoothstep(0.0, 3.0, depth));
@@ -1117,7 +1128,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   // How far the water lies still here (and is not the beach's, nor the lake's, which has its own look).
   float seaStill = ( 1.0 - smoothstep( ${n(STILL_SHELTER[0])}, ${n(STILL_SHELTER[1])}, seaSh.x ) ) * ( 1.0 - lake ) * ( 1.0 - seaOnBeach( vSeaXZ, seaShore ) );
   vec3 seaBrk = vec3( 0.0 );
-  if ( seaW.deep < 0.5 ) seaBrk = seaSurfAt( seaW.surf, seaSh.x );
+  if ( seaW.deep < 0.5 ) seaBrk = seaSurfAt( seaW.surf, vSeaXZ.y, seaSh.x );
   // How much of a breaker one pixel spans.
   float seaCyc = fwidth( seaW.surf.x ) * ${n(1 / (2 * Math.PI))};
   // Thin crests glow when the eye looks through them into the light; steep ones more.
@@ -1279,7 +1290,7 @@ export function softwareSeaMaterial(u: SeaUniforms, extra: Record<string, THREE.
         vec4 sh = seaShelterAt(vWorld.xz);
         float felt = seaSurfDepth(vWorld.xz, depth);
         vec3 ph = seaSurfPhases(vWorld.xz, felt);
-        float surf = seaSurfFoam(seaSurfAt(ph, sh.x), felt, depth, ripple.x, fwidth(ph.x) * ${n(1 / (2 * Math.PI))}) * seaSurfShelve(sh) * smoothstep(${n(SURF_BAND_FADE[0])}, ${n(SURF_BAND_FADE[1])}, depth);
+        float surf = seaSurfFoam(seaSurfAt(ph, vWorld.z, sh.x), felt, depth, ripple.x, fwidth(ph.x) * ${n(1 / (2 * Math.PI))}) * seaSurfShelve(sh) * smoothstep(${n(SURF_BAND_FADE[0])}, ${n(SURF_BAND_FADE[1])}, depth);
         float foam = clamp(surf * onBeach * (0.95 + 0.25 * uSeaAmp), 0.0, 1.0);
         vec3 glint = uKeyLight * pow(max(dot(reflection, uKeyDir), 0.0), 600.0) * 40.0 * fresnel;
         vec3 col = mix(sea, sky, fresnel * (1.0 - foam)) + min(glint, vec3(${n(SEA_GLINT_MAX)})) * (1.0 - foam);

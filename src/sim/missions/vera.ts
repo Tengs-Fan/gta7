@@ -5,7 +5,7 @@ import type { Sim } from '../sim';
 import type { WeaponId } from '../specs';
 import { COUNTY_JUNCTIONS } from '../../world/country';
 import { rectContains } from '../../world/layout';
-import type { Lane } from '../../world/roads';
+import { type Lane, laneDX, laneDZ, laneX, laneZ } from '../../world/roads';
 import { clearLeftovers, curbCar, getIn, secureCar, TIBURONES } from './helpers';
 import { lastCall } from './lastCall';
 import { hunted, near, onTheWay } from './onTheWay';
@@ -115,10 +115,10 @@ export function rushTime(sim: Sim, from: { x: number; z: number }, stops: Readon
 /** The sergeant on the pavement where the courier's drive ends, his cruiser at the kerb. */
 function theBuyer(m: MissionCtx, end: LaneSpot): Character {
   const { sim } = m;
-  const { lane } = end;
-  const by = (along: number, side: number) => ({ x: end.x + lane.dx * along - lane.dz * side, z: end.z + lane.dz * along + lane.dx * side });
+  const [dx, dz] = [laneDX(end.lane, end.s), laneDZ(end.lane, end.s)];
+  const by = (along: number, side: number) => ({ x: end.x + dx * along - dz * side, z: end.z + dz * along + dx * side });
   const cruiser = by(13, 2.6);
-  m.spawnVehicle('police', cruiser.x, cruiser.z, lane.heading);
+  m.spawnVehicle('police', cruiser.x, cruiser.z, end.heading);
   const spot = by(6, 5.4);
   const at = sim.world.findFreeSpot(spot.x, spot.z, 0.5, 5) ?? spot;
   return putSomebody(m, 'sergeant', { ...SERGEANT_LOOK }, { ...at, heading: Math.atan2(end.x - at.x, end.z - at.z) });
@@ -506,12 +506,12 @@ function highwaySpot(m: MissionCtx): { lane: Lane; s: number } | null {
     for (const lane of sim.roads.lanes) {
       if (lane.line.name !== HIGHWAY || lane.line.index >= 0) continue;
       for (let s = 8; s < lane.length - 8; s += 10) {
-        const x = lane.sx + lane.dx * s;
-        const z = lane.sz + lane.dz * s;
+        const x = laneX(lane, s);
+        const z = laneZ(lane, s);
         const d = Math.hypot(x - pp.x, z - pp.z);
         if (d < RAM_SPAWN_NEAR || d > RAM_SPAWN_FAR || Math.abs(d - RAM_SPAWN_AT) >= bd) continue;
         // Coming his way, and with him on the move in front of him.
-        if ((pp.x - x) * lane.dx + (pp.z - z) * lane.dz < 0) continue;
+        if ((pp.x - x) * laneDX(lane, s) + (pp.z - z) * laneDZ(lane, s) < 0) continue;
         if (ahead && v && ((x - pp.x) * v.vel.x + (z - pp.z) * v.vel.z) / (d * v.speed) < 0.5) continue;
         if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9)) continue;
         best = { lane, s };

@@ -177,7 +177,7 @@ const IRON: RGB = [0.05, 0.052, 0.055];
 const CLOTHS: readonly RGB[] = [[0.7, 0.12, 0.1], [0.08, 0.36, 0.42], [0.8, 0.52, 0.08], [0.75, 0.74, 0.7], [0.1, 0.18, 0.4], [0.7, 0.3, 0.4]];
 
 /** Draws tier `t` of a block from its ground floor's top (or the tier's own foot) up to its roof, without what stands on it. */
-export function drawBlockTier(d: BlockDraw, b: Building, t: Tier, look: BlockLook, street: ReadonlySet<Side>, plain: ReadonlySet<Side>): P[] {
+export function drawBlockTier(d: BlockDraw, b: Building, t: Tier, look: BlockLook, street: ReadonlySet<Side>, plain: ReadonlySet<Side>, party: ReadonlySet<Side> = new Set()): P[] {
   const first = t === b.tiers[0];
   const [ch, cw] = [d.cell.h, d.cell.w];
   const foot = first ? Math.max(t.y0, d.uv.baseY) : t.y0;
@@ -190,12 +190,13 @@ export function drawBlockTier(d: BlockDraw, b: Building, t: Tier, look: BlockLoo
   const room = over ? Math.min(over.minX - t.minX, t.maxX - over.maxX, over.minZ - t.minZ, t.maxZ - over.maxZ) : Infinity;
   const c = Math.min(look.corner === 'round' ? cw * 1.5 : cw, small * 0.28, over ? room * (look.corner === 'round' ? 3 : look.corner === 'cut' ? 1.8 : 0.9) : Infinity);
   const corner = raised && c > 0.9 ? look.corner : 'square';
-  const at = look.notch === 'court' ? [...plain][0] : SIDES.find((s) => !street.has(s));
+  const at = look.notch === 'court' ? [...plain][0] : SIDES.find((s) => !street.has(s) && !party.has(s));
   const long = at === 'S' || at === 'N' ? rectW(t) : rectD(t);
   const deep = Math.min(look.notch === 'court' ? 4.5 : 2.6, (at === 'S' || at === 'N' ? rectD(t) : rectW(t)) * 0.3, over ? room - 0.2 : Infinity);
   const notch = raised && look.notch && at && long > cw * 5 && deep > 1.2 ? { at, wide: cw * (look.notch === 'court' && long > cw * 7 ? 3 : 1), deep } : null;
   const walls = blockPlan(t, corner, c, plain, street, notch);
   const runs = walls.map((w) => w.run);
+  if (party.size > 0) d = { ...d, blind: new Set(walls.filter((w) => party.has(w.side) && w.run.length === 2 && !w.inner).map((w) => w.run)) };
   const p = points(runs);
 
   // The ground floor's cornice, and its roof where the walls over it stand back; a setback's own foot.
@@ -220,7 +221,7 @@ export function drawBlockTier(d: BlockDraw, b: Building, t: Tier, look: BlockLoo
   if (look.face === 'boxes') for (const [wi, w] of walls.entries()) if (w.run.length === 2 && w.street) boxes(d, b, w.run, floors, look.rail, wi, h(2) < 0.5);
   if (look.face === 'bays') for (const [wi, w] of outer.entries()) if (w.run.length === 2) bays(d, b, w.run, bare, t.y1, wi);
   // Window units and lines of washing on the walls without balconies.
-  if (look.face !== 'ribbon' && look.face !== 'frame') for (const [wi, w] of walls.entries()) if (w.run.length === 2) units(d, b, w.run, floors, wi, b.district === 'beachfront' ? 0.05 : 0.12);
+  if (look.face !== 'ribbon' && look.face !== 'frame') for (const [wi, w] of walls.entries()) if (w.run.length === 2 && !d.blind?.has(w.run)) units(d, b, w.run, floors, wi, b.district === 'beachfront' ? 0.05 : 0.12);
   return p;
 }
 

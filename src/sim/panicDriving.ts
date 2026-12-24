@@ -10,7 +10,7 @@ import { obbVsBox, type StaticCollider } from '../world/colliders';
 import { clamp, wrapAngle } from '../core/math';
 import { bodyGapAt, type DriverHost } from './driver';
 import { LANE_W } from '../world/constants';
-import type { Lane } from '../world/roads';
+import { type Lane, laneDX, laneDZ, laneHeading, laneRight } from '../world/roads';
 import type { Vehicle } from './entities';
 import { steerLimit } from './vehiclePhysics';
 
@@ -134,7 +134,7 @@ function pedals(v: Vehicle, target: number): void {
 export type ManoeuvreKind = 'stop' | 'reverse' | 'turn' | 'spin' | 'swerve' | 'aside';
 /** How far (m) to the left of the middle of `lane`'s road (x, z) is, going its way; on a country road too, whose line has no `pos`. */
 export function leftOfMiddle(lane: Lane, x: number, z: number): number {
-  return (x - lane.sx) * lane.dz - (z - lane.sz) * lane.dx - LANE_W * (lane.index + 0.5);
+  return -laneRight(lane, x, z) - LANE_W * (lane.index + 0.5);
 }
 
 export type ManoeuvreResult = 'running' | 'done' | 'failed';
@@ -174,7 +174,7 @@ export class Manoeuvre {
     private readonly wait = 0,
   ) {
     const lane = host.roads.nearestLane(v.pos.x, v.pos.z, v.heading);
-    this.startHeading = lane.dist < 9 ? lane.lane.heading : v.heading;
+    this.startHeading = lane.dist < 9 ? laneHeading(lane.lane, lane.s) : v.heading;
     this.goal = wrapAngle(this.startHeading + Math.PI);
   }
 
@@ -189,6 +189,11 @@ export class Manoeuvre {
     else if (this.kind === 'spin') this.spin();
     else if (this.kind === 'swerve' || this.kind === 'aside') this.sideways();
     else this.turn();
+  }
+
+  /** The way his street runs where he is now: as where he began, unless it bends. */
+  private streetWay(at: { lane: Lane; s: number; dist: number }): number {
+    return at.lane.pts && at.dist < 9 ? laneHeading(at.lane, at.s) : this.startHeading;
   }
 
   private stop(): void {
@@ -211,8 +216,8 @@ export class Manoeuvre {
     // Back into line: the tail swings the way the wheels point, so the nose is turned to the side the car is out on.
     const at = this.host.roads.nearestLane(v.pos.x, v.pos.z, this.startHeading);
     const lane = at.lane;
-    const out = (v.pos.x - lane.sx) * lane.dz - (v.pos.z - lane.sz) * lane.dx;
-    const err = wrapAngle(this.startHeading + clamp(out * 0.14, -0.3, 0.3) - v.heading);
+    const out = -laneRight(lane, v.pos.x, v.pos.z);
+    const err = wrapAngle(this.streetWay(at) + clamp(out * 0.14, -0.3, 0.3) - v.heading);
     const max = steerLimit(v.spec, v.forwardSpeed);
     const steer = clamp(Math.atan((err * 1.6 * v.spec.length * 0.6) / Math.max(2, Math.abs(v.forwardSpeed))) / max, -1, 1);
     v.controls.steer = steer;
@@ -230,16 +235,17 @@ export class Manoeuvre {
   /** Across the road to a line of its own, at speed or slowing down to stand at the kerb. */
   private sideways(): void {
     const v = this.v;
-    const lane = this.host.roads.nearestLane(v.pos.x, v.pos.z, this.startHeading).lane;
+    const at = this.host.roads.nearestLane(v.pos.x, v.pos.z, this.startHeading);
+    const lane = at.lane;
     // Metres to the left of the middle of the road (the lanes of his way lie to its right).
     const mid = leftOfMiddle(lane, v.pos.x, v.pos.z);
     if (!this.started) {
       this.started = true;
       const half = lane.line.width / 2 - v.halfW - 0.5;
-      this.room = this.kind === 'aside' ? -half : this.swerveTo(lane, mid, half);
+      this.room = this.kind === 'aside' ? -half : this.swerveTo(lane, at.s, mid, half);
     }
     const to = this.room;
-    const err = wrapAngle(this.startHeading + clamp((to - mid) * 0.16, -0.34, 0.34) - v.heading);
+    const err = wrapAngle(this.streetWay(at) + clamp((to - mid) * 0.16, -0.34, 0.34) - v.heading);
     v.controls.steer = clamp(-(Math.atan((err * 2.2 * v.spec.length * 0.6) / Math.max(3, v.speed)) / steerLimit(v.spec, v.forwardSpeed)) * 1.6, -1, 1);
     if (this.kind === 'swerve') {
       pedals(v, Math.max(v.forwardSpeed + 2, 10));
@@ -254,13 +260,14 @@ export class Manoeuvre {
   }
 
   /** The line (m to the left of the middle of the road) `v` swings over to: a lane's width to the side with more room. */
-  private swerveTo(lane: Lane, mid: number, half: number): number {
+  private swerveTo(lane: Lane, s: number, mid: number, half: number): number {
+    const [dx, dz] = [laneDX(lane, s), laneDZ(lane, s)];
     const free = (to: number) => {
       if (Math.abs(to) > half) return -1;
       let gap = 60;
       for (const o of this.host.vehicles) {
         if (o === this.v || o.removed || o.driver?.isPlayer) continue;
-        const along = (o.pos.x - this.v.pos.x) * lane.dx + (o.pos.z - this.v.pos.z) * lane.dz;
+        const along = (o.pos.x - this.v.pos.x) * dx + (o.pos.z - this.v.pos.z) * dz;
         const across = leftOfMiddle(lane, o.pos.x, o.pos.z);
         if (Math.abs(across - to) < o.halfW + this.v.halfW + 0.4 && along > -8 && along < gap) gap = Math.max(0, along);
       }
@@ -305,7 +312,7 @@ export class Manoeuvre {
       }
       // Towards the far side of the road, unless the car stands on it already; forwards unless something is right ahead.
       const lane = host.roads.nearestLane(v.pos.x, v.pos.z, this.startHeading).lane;
-      const out = (v.pos.x - lane.sx) * lane.dz - (v.pos.z - lane.sz) * lane.dx;
+      const out = -laneRight(lane, v.pos.x, v.pos.z);
       this.side = out > lane.line.width * 0.45 ? 1 : -1;
       const ahead = arcRoom(host, v, this.side, 1, 6, true);
       const behind = arcRoom(host, v, -this.side, -1, 6, true);

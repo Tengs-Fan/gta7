@@ -3,10 +3,11 @@
 import { describe, expect, it } from 'vitest';
 import { makeContact, obbVsObb, type OBB } from '../../src/core/collision';
 import { PED_INSET, SIDEWALK_W } from '../../src/world/constants';
-import { rectCentre, type Frame } from '../../src/world/frame';
+import { inPlanRect, localX, rectCentre, type Frame } from '../../src/world/frame';
 import type { Rect } from '../../src/world/layout';
+import { carsAt } from '../../src/world/monorail';
 import { nearestOnLine } from '../../src/world/outline';
-import { laneX, laneZ } from '../../src/world/roads';
+import { laneDist, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { streetPlan } from '../../src/world/streetPlan';
 import { BENT_PLAN } from '../support/bentPlan';
@@ -110,6 +111,33 @@ describe.each([BENT_PLAN, streetPlan()])('a city that bends: $name', (plan) => {
   it("puts the stunt ramps, their run-up and their landing on land", () => {
     const bad = L.ramps.filter((r) => inCity(r.x)).flatMap((r) => [-30, 0, 40].filter((s) => W.waterDepth(r.x + Math.sin(r.heading) * s, r.z + Math.cos(r.heading) * s) > 0).map((s) => `ramp ${r.id} ${s} m on`));
     expect(bad).toEqual([]);
+  });
+
+  it("runs the monorail down the canal's middle, its pylons in the water and clear of every lane and deck, its stations on the platforms' side of the banks", () => {
+    const m = L.monorail;
+    const bad: string[] = [];
+    for (const p of m.pylons) {
+      const at = `pylon at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`;
+      expect(nearestOnLine(L.shape!.canal, p.x, p.z).d).toBeLessThan(0.01);
+      if (W.waterDepth(p.x, p.z) < 5) bad.push(`${at} on the ground`);
+      if (L.decks.some((d) => inPlanRect(d.frame, d.rect, p.x, p.z, 1.5))) bad.push(`${at} by a deck`);
+      if (W.roads.lanes.some((l) => laneDist(l, p.x, p.z) < 8)) bad.push(`${at} by a lane`);
+    }
+    m.pylons.slice(1).forEach((p, i) => expect(p.s - m.pylons[i]!.s).toBeLessThanOrEqual(45));
+    expect(m.stations.map((s) => s.name)).toEqual(['Northshore', 'Seaview']);
+    for (const s of m.stations) {
+      if (!W.isFree(s.foot.x, s.foot.z, 0.5) || W.isOnRoad(s.foot.x, s.foot.z)) bad.push(`the foot of ${s.name}`);
+      // The three cars stand straight along the platform, a step from it.
+      for (const c of carsAt(m, s.s)) if (Math.abs(localX(s.frame, c.x, c.z) - s.x) > 0.15) bad.push(`a car at ${s.name}`);
+      for (const [x, z] of over(s.frame, s.tower, 1)) if (W.isOnRoad(x, z) || W.waterDepth(x, z) > 0) bad.push(`${s.name}'s tower at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
+  });
+
+  it("keeps every lane dry, the county's and the links to it too", () => {
+    const bad: string[] = [];
+    for (const l of W.roads.lanes) for (let s = 0; s <= l.length; s += 2) if (W.waterDepth(laneX(l, s), laneZ(l, s)) > 0) bad.push(`lane ${l.id} at ${laneX(l, s).toFixed(1)}, ${laneZ(l, s).toFixed(1)}`);
+    expect(bad.slice(0, 10)).toEqual([]);
   });
 
   it('holds with the coast, the kerbs and the ground telling the same story', () => {

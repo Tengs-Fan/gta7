@@ -7,10 +7,10 @@ import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
 import { inPlanRect, localX, localZ, toWorld } from '../world/frame';
 import { rectContains, type Deck } from '../world/layout';
-import type { Lane } from '../world/roads';
+import { type Lane, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { makeBrain, type PedBrain } from './brains';
-import { roundBlock, siegePost } from './bank';
+import { roundBlock, siegeCar, siegePost } from './bank';
 import { DispatchSystem } from './dispatch';
 import { DriverAI } from './driver';
 import { Helicopter, type Character, type Vehicle } from './entities';
@@ -76,6 +76,8 @@ const RECYCLE_CLOSING = 5;
 /** A unit that has made no progress for this long (s) within this distance (m) of a player on foot or sitting in a stopped car sends its crew on foot. */
 const STUCK_DEPLOY_TIME = 2.5;
 const STUCK_DEPLOY_DIST = 55;
+/** Pulling up before the bank, a unit swings in to its place from this far (m) however it comes. */
+const SWING_FROM = 9;
 /**
  * With roadblocks and spike strips (sim.streetCrime.roadblocks) a player brought to a stop is common, and the units
  * caught in the traffic queued behind him lie further back: out to this far (m) they send their crews on foot.
@@ -234,6 +236,8 @@ export class PoliceSystem {
   /** The deck each officer keeping to one walks along (see deckWay), and his line along it. */
   private readonly deckLines = new WeakMap<Character, { deck: Deck; w: number }>();
 
+  /** Units on their way to the bank's front (see pullUp), and what they make for first. */
+  private readonly pulledUp = new WeakMap<Vehicle, { x: number; z: number }>();
   /** Officers sent out on foot from a stuck unit round a player whose car goes nowhere (see deploy). */
   private readonly sentOut = new WeakSet<Character>();
   /** Where each of the others stands meanwhile, and where the player was when he took it up. */
@@ -594,7 +598,7 @@ export class PoliceSystem {
     // Robbing the bank: before its front, not in the street its alley comes out on (bank.ts).
     const { bank } = sim.world.places;
     if (bank?.contains(kp.x, kp.z)) near = { ...sim.roads.nearestLane(bank.outside.x, bank.outside.z), dist: near.dist };
-    return { x: near.lane.sx + near.lane.dx * near.s, z: near.lane.sz + near.lane.dz * near.s, gap: near.dist };
+    return { x: laneX(near.lane, near.s), z: laneZ(near.lane, near.s), gap: near.dist };
   }
 
   // ---------------------------------------------------------------------------
@@ -702,8 +706,8 @@ export class PoliceSystem {
     if (!spot) return true;
     if (n >= UNITS_BY_LEVEL[level]! && far) this.retire(far);
     const v = this.placeUnit(level >= 4 && sim.rng.chance(0.3) ? 'swat' : 'police', true, false, spot.lane, spot.s);
-    v.vel.x = spot.lane.dx * spot.speed;
-    v.vel.z = spot.lane.dz * spot.speed;
+    v.vel.x = laneDX(spot.lane, spot.s) * spot.speed;
+    v.vel.z = laneDZ(spot.lane, spot.s) * spot.speed;
     return true;
   }
 
@@ -760,7 +764,7 @@ export class PoliceSystem {
     const goal = searching ? { x: w.lastSeenX, z: w.lastSeenZ } : pp;
     // Anywhere the world reached before Las Lomas County every lane of the grid, as ever; out past it those within reach
     // of him, and no unit (nor any draw) when none is.
-    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => pointSegDist(pp.x, pp.z, l.sx, l.sz, l.ex, l.ez) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.roads.gridLanes;
+    const lanes = pastCitySea(sim.world.layout, pp.x) ? sim.roads.lanes.filter((l) => laneDist(l, pp.x, pp.z) < 215 && (!this.passOnly || valleyWayIn(l))) : sim.roads.gridLanes;
     if (lanes.length === 0) return null;
     // Search reinforcements preferably start a short drive from the search area; failing that, nearer to
     // it than the player is. Either way out of his sight and at least SEARCH_FLOOR from him, well beyond
@@ -771,7 +775,7 @@ export class PoliceSystem {
     const seenDist = Math.hypot(pp.x - goal.x, pp.z - goal.z);
     const away = searching && w.outside;
     const floor = searching ? SEARCH_FLOOR : 95;
-    const gap = (x: number, z: number, l: Lane) => pointSegDist(x, z, l.sx, l.sz, l.ex, l.ez);
+    const gap = (x: number, z: number, l: Lane) => laneDist(l, x, z);
     const near = searching ? lanes.filter((l) => gap(goal.x, goal.z, l) < reach && gap(pp.x, pp.z, l) < 215) : lanes;
     // The fallback lanes: those reaching into his floor-215 m ring that come nearer the sighting than he is.
     const ring = searching ? lanes.filter((l) => gap(pp.x, pp.z, l) < 215 && Math.max(Math.hypot(l.sx - pp.x, l.sz - pp.z), Math.hypot(l.ex - pp.x, l.ez - pp.z)) > floor && gap(goal.x, goal.z, l) < seenDist) : lanes;
@@ -779,15 +783,15 @@ export class PoliceSystem {
       const first = tries < 20 && near.length > 0;
       const lane = sim.rng.pick(first ? near : ring.length > 0 ? ring : lanes);
       const s = sim.rng.range(5, Math.max(6, lane.length - 5));
-      const x = lane.sx + lane.dx * s;
-      const z = lane.sz + lane.dz * s;
+      const x = laneX(lane, s);
+      const z = laneZ(lane, s);
       const d = Math.hypot(x - pp.x, z - pp.z);
       if (d < floor || d > 215) continue;
       // Never into another player's lap either.
       if (this.multi && sim.distToPlayer(x, z) < Math.min(floor, 95)) continue;
       if (searching && Math.hypot(x - goal.x, z - goal.z) > (first ? reach : seenDist)) continue;
-      if (pursuit && (goal.x - x) * lane.dx + (goal.z - z) * lane.dz < 0 && (tries < 20 || searching)) continue;
-      if (away && (x - pp.x) * lane.dx + (z - pp.z) * lane.dz < 0) continue;
+      if (pursuit && (goal.x - x) * laneDX(lane, s) + (goal.z - z) * laneDZ(lane, s) < 0 && (tries < 20 || searching)) continue;
+      if (away && (x - pp.x) * laneDX(lane, s) + (z - pp.z) * laneDZ(lane, s) < 0) continue;
       // In his view: never for a search (the fog at 180 m by day does not hide a car down the street he looks
       // along), and for a pursuit unit only within 160 m while other spots may still turn up.
       if ((searching || (d < 160 && tries < 25)) && sim.isVisible(x, 1, z)) continue;
@@ -805,9 +809,9 @@ export class PoliceSystem {
   /** Puts a crewed police car on `lane` at `s`, on patrol, joining the search, or chasing the player. */
   private placeUnit(kind: 'police' | 'swat', pursuit: boolean, searching: boolean, lane: Lane, s: number): Vehicle {
     const sim = this.sim;
-    const x = lane.sx + lane.dx * s;
-    const z = lane.sz + lane.dz * s;
-    const v = sim.spawnVehicle(kind, x, z, lane.heading);
+    const x = laneX(lane, s);
+    const z = laneZ(lane, s);
+    const v = sim.spawnVehicle(kind, x, z, laneHeading(lane, s));
     // In Las Lomas County the cruisers are the sheriff's.
     if (kind === 'police' && rectContains(COUNTY_BOUNDS, x, z)) v.color = SHERIFF_COLOR;
     v.owner = 'police';
@@ -826,8 +830,8 @@ export class PoliceSystem {
       sim.seat(c, v, i + 1);
     }
     const sp = lane.speedLimit * (pursuit ? 1 : 0.6);
-    v.vel.x = lane.dx * sp;
-    v.vel.z = lane.dz * sp;
+    v.vel.x = laneDX(lane, s) * sp;
+    v.vel.z = laneDZ(lane, s) * sp;
     this.assign(v, this.cur.slot.id);
     return v;
   }
@@ -851,12 +855,12 @@ export class PoliceSystem {
     const cz = pp.z + uz * mid;
     // Off the city's land, Las Lomas County's lanes too: on it the grid's alone.
     const pool = pp.x < sim.world.bounds.landMinX ? sim.roads.lanes : sim.roads.gridLanes;
-    const lanes = pool.filter((l) => l.dx * ux + l.dz * uz < -0.5 && pointSegDist(cx, cz, l.sx, l.sz, l.ex, l.ez) < mid);
+    const lanes = pool.filter((l) => l.dx * ux + l.dz * uz < -0.5 && laneDist(l, cx, cz) < mid);
     for (let tries = 0; tries < 16 && lanes.length > 0; tries++) {
       const lane = sim.rng.pick(lanes);
       const s = sim.rng.range(5, Math.max(6, lane.length - 5));
-      const x = lane.sx + lane.dx * s;
-      const z = lane.sz + lane.dz * s;
+      const x = laneX(lane, s);
+      const z = laneZ(lane, s);
       const ahead = (x - pp.x) * ux + (z - pp.z) * uz;
       const side = Math.abs((x - pp.x) * uz - (z - pp.z) * ux);
       if (ahead < AHEAD_MIN || ahead > AHEAD_MAX || side > ahead) continue;
@@ -881,9 +885,10 @@ export class PoliceSystem {
     const vz = p.vehicle ? p.vehicle.vel.z : p.vel.z;
     const sp = Math.hypot(vx, vz);
     if (sp < 1e-6) return null;
-    let lane: Lane | null = roads.nearestLane(pp.x, pp.z, Math.atan2(vx, vz)).lane;
+    const on = roads.nearestLane(pp.x, pp.z, Math.atan2(vx, vz));
+    let lane: Lane | null = on.lane;
     // Only along a road (not across a plaza or the beach).
-    if (lane.dx * vx + lane.dz * vz < 0.7 * sp) return null;
+    if (laneDX(lane, on.s) * vx + laneDZ(lane, on.s) * vz < 0.7 * sp) return null;
     const spans: Array<{ lane: Lane; s0: number; s1: number }> = [];
     for (let n = 0; n < 4 && lane; ) {
       const node = roads.nodes[lane.to]!;
@@ -908,8 +913,8 @@ export class PoliceSystem {
     for (let tries = 0; tries < 12 && spans.length > 0; tries++) {
       const span = sim.rng.pick(spans);
       const s = sim.rng.range(span.s0, span.s1);
-      const x = span.lane.sx + span.lane.dx * s;
-      const z = span.lane.sz + span.lane.dz * s;
+      const x = laneX(span.lane, s);
+      const z = laneZ(span.lane, s);
       if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9)) continue;
       return { lane: span.lane, s };
     }
@@ -979,7 +984,13 @@ export class PoliceSystem {
         ai.hold = boarding || Math.hypot(v.pos.x - stop.x, v.pos.z - stop.z) < 6 + (v.speed * v.speed) / 16;
         continue;
       }
-      if (resumed) {
+      // He is robbing the bank: before its front, for their crews to stand behind (bank.ts).
+      const front = siegeCar(sim, v, this.cur.slot);
+      if (front) {
+        this.pullUp(v, front, boarding);
+        continue;
+      }
+      if (this.pulledUp.delete(v) || resumed) {
         // Back to full pursuit speed (see assignSearch).
         ai.setPolicy('chase');
         ai.resetPath();
@@ -1038,6 +1049,21 @@ export class PoliceSystem {
     if (team.length > 0) this.tactics.drive(this.cur.chase, team, pv!, level, dt);
   }
 
+  /** Drives a unit up to `front.at`, in by its second lane, and sends its crew out there, or from where it is held up in that street. */
+  private pullUp(v: Vehicle, front: { at: { x: number; z: number }; via: { x: number; z: number }; street: boolean }, boarding: boolean): void {
+    const ai = v.ai!;
+    let to = this.pulledUp.get(v);
+    if (!to) this.pulledUp.set(v, (to = front.via));
+    const left = Math.hypot(v.pos.x - front.at.x, v.pos.z - front.at.z);
+    if (to !== front.at && (Math.hypot(v.pos.x - to.x, v.pos.z - to.z) < 7 || left < SWING_FROM)) this.pulledUp.set(v, (to = front.at));
+    ai.target = null;
+    ai.dest = to;
+    if (left < 45) ai.maxSpeed = left < 18 ? 6 : 12;
+    const there = left < 1.6 + (v.speed * v.speed) / 14;
+    if (v.speed < 1 && (there || (front.street && left < 55 && v.stuckTime > STUCK_DEPLOY_TIME))) this.deploy(v);
+    else ai.hold = boarding || there;
+  }
+
   /**
    * The crew of a chasing unit (never the driver; SWAT only from 4 stars) shoots out of the windows at
    * a player in range and in sight. Not while the unit rams him (closes in on him fast from near: a
@@ -1090,7 +1116,7 @@ export class PoliceSystem {
     const fz = Math.cos(v.heading);
     const roadNear = (x: number, z: number) => {
       const { lane, s } = roads.nearestLane(x, z);
-      return { x: lane.sx + lane.dx * s, z: lane.sz + lane.dz * s };
+      return { x: laneX(lane, s), z: laneZ(lane, s) };
     };
     // The lane the route starts from (see DriverAI.resetPath).
     const lane = roads.nearestLane(v.pos.x, v.pos.z, v.heading).lane;
@@ -1282,12 +1308,19 @@ export class PoliceSystem {
       const post = siegePost(sim, c, this.cur.slot);
       if (post) {
         const off = Math.hypot(post.x - c.pos.x, post.z - c.pos.z);
-        if (off > 0.8) this.runTo(c, post.x, post.z, off > 6 ? 6.2 : 2.6, dt);
+        if (off > (post.car ? 0.35 : 0.8)) this.runTo(c, post.x, post.z, off > 6 ? 6.2 : 2.6, dt);
         else {
           c.moveSpeed = 0;
           c.aiming = true;
           c.aimYaw = c.heading = moveAngleTowards(c.heading, Math.atan2(post.door.x - c.pos.x, post.door.z - c.pos.z), 9 * dt);
           c.aimPitch = 0;
+          if (post.car) post.car.doorOpen = true;
+          // At the bank's door he sees who is in there.
+          if (post.tries && fireAtWill && d < 20 && !this.down && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.6, c.pos.z, pp.x, pp.y + 1.2, pp.z)) {
+            sim.combat.holdAim(c, p);
+            c.heading = moveAngleTowards(c.heading, Math.atan2(pp.x - c.pos.x, pp.z - c.pos.z), 9 * dt);
+            if (!sim.combat.inLineOfFire(c, p, () => true) && !sim.combat.bystanderInFire(c, p)) sim.combat.npcFire(c, p, b.accuracy);
+          }
         }
         continue;
       }

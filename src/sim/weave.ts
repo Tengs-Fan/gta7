@@ -4,7 +4,7 @@
 // one that stands to a standstill, and one coming the other way rules a line out within ONCOMING seconds.
 
 import { LANE_W } from '../world/constants';
-import type { Lane } from '../world/roads';
+import { type Lane, laneAlong, laneDX, laneDZ, laneRight } from '../world/roads';
 import type { Character, Vehicle } from './entities';
 
 const LOOK = 4.5;
@@ -48,25 +48,27 @@ export class Weave {
   }
 
   private pick(car: Vehicle, lane: Lane, cruise: number, vehicles: readonly Vehicle[], characters: readonly Character[], quarry: Vehicle | null): void {
-    const fx = lane.dx;
-    const fz = lane.dz;
+    const at = laneAlong(lane, car.pos.x, car.pos.z);
+    const fx = laneDX(lane, at);
+    const fz = laneDZ(lane, at);
     const lx = fz;
     const lz = -fx;
     const centre = (lane.index + 0.5) * LANE_W;
     const half = lane.line.width / 2;
     const maxLeft = centre + half - car.halfW - 0.4;
     const maxRight = half - centre - car.halfW - 0.4;
-    const own = (car.pos.x - lane.sx) * lx + (car.pos.z - lane.sz) * lz;
+    const own = -laneRight(lane, car.pos.x, car.pos.z);
+    // Down a lane that bends, by its own line.
+    const ahead = (x: number, z: number) => (lane.pts ? laneAlong(lane, x, z) - at : (x - car.pos.x) * fx + (z - car.pos.z) * fz);
+    const left = (x: number, z: number) => (lane.pts ? -laneRight(lane, x, z) : own + (x - car.pos.x) * lx + (z - car.pos.z) * lz);
     const speed = Math.max(car.speed, 8);
     const reach = 20 + speed * 5;
     obs.length = 0;
     for (const o of vehicles) {
       if (o === car || o === quarry || o.removed) continue;
-      const dx = o.pos.x - car.pos.x;
-      const dz = o.pos.z - car.pos.z;
-      const a = dx * fx + dz * fz;
+      const a = ahead(o.pos.x, o.pos.z);
       if (a > reach || a < -12) continue;
-      const lat = own + dx * lx + dz * lz;
+      const lat = left(o.pos.x, o.pos.z);
       if (lat > maxLeft + 6 || lat < -maxRight - 6) continue;
       const ofx = Math.sin(o.heading);
       const ofz = Math.cos(o.heading);
@@ -80,11 +82,9 @@ export class Weave {
     }
     for (const c of characters) {
       if (c.removed || c.state === 'inVehicle' || c.state === 'dead') continue;
-      const dx = c.pos.x - car.pos.x;
-      const dz = c.pos.z - car.pos.z;
-      const a = dx * fx + dz * fz;
+      const a = ahead(c.pos.x, c.pos.z);
       if (a > reach || a < 0) continue;
-      const lat = own + dx * lx + dz * lz;
+      const lat = left(c.pos.x, c.pos.z);
       if (lat > maxLeft + 3 || lat < -maxRight - 3) continue;
       obs.push({ lat, side: 1.5, gap: a - car.halfL - 0.4, v: 0 });
     }

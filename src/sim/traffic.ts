@@ -1,7 +1,6 @@
 // Streams ambient traffic and parked cars in and out around the player.
 
-import { axisOf, SIGNAL_CYCLE, SIGNAL_GREEN, type Lane, type RoadNetwork } from '../world/roads';
-import { pointSegDist } from '../core/math';
+import { axisOf, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ, SIGNAL_CYCLE, SIGNAL_GREEN, type Lane, type RoadNetwork, type Turn } from '../world/roads';
 import { Rng } from '../core/rng';
 import { WATER_Y } from '../world/constants';
 import { COUNTY_BOUNDS } from '../world/country';
@@ -444,17 +443,17 @@ export class TrafficSystem {
     const rng = this.linkRng;
     const lane = rng.pick(this.linkLanes);
     const s = rng.range(6, lane.length / 2);
-    const x = lane.sx + lane.dx * s;
-    const z = lane.sz + lane.dz * s;
+    const x = laneX(lane, s);
+    const z = laneZ(lane, s);
     const d = Math.hypot(x - pp.x, z - pp.z);
     if (d > LINK_FAR || sim.isVisible(x, 1, z, LINK_FAR) || !this.isClear(x, z, 11)) return;
     const k = countryKind(trafficBike(rng.weighted(TRAFFIC_MIX), x, z), x, z);
-    const v = sim.spawnVehicle(k, x, z, lane.heading, rng.pick(VEHICLE_SPECS[k].colors));
+    const v = sim.spawnVehicle(k, x, z, laneHeading(lane, s), rng.pick(VEHICLE_SPECS[k].colors));
     v.owner = 'traffic';
     sim.addDriver(v, 'civilian', 'traffic', rng).owner = 'traffic';
     v.ai!.setLane(lane, s);
-    v.vel.x = lane.dx * lane.speedLimit * 0.55;
-    v.vel.z = lane.dz * lane.speedLimit * 0.55;
+    v.vel.x = laneDX(lane, s) * lane.speedLimit * 0.55;
+    v.vel.z = laneDZ(lane, s) * lane.speedLimit * 0.55;
   }
 
   /**
@@ -559,7 +558,7 @@ export class TrafficSystem {
     for (const v of held) {
       if (v.persistent || v.owner === 'police' || v.owner === 'mission' || v.occupants().length > 0) continue;
       const n = sim.roads.nearestNode(v.pos.x, v.pos.z);
-      if (Math.abs(v.pos.x - n.x) > n.halfX + 2 || Math.abs(v.pos.z - n.z) > n.halfZ + 2) continue;
+      if (sim.world.layout.shape ? Math.hypot(v.pos.x - n.x, v.pos.z - n.z) > Math.max(n.halfX, n.halfZ) + 2 : Math.abs(v.pos.x - n.x) > n.halfX + 2 || Math.abs(v.pos.z - n.z) > n.halfZ + 2) continue;
       const b = this.blockTime.get(v) ?? { since: now, last: now };
       b.last = now;
       this.blockTime.set(v, b);
@@ -579,7 +578,7 @@ export class TrafficSystem {
     // Off the city's land, Las Lomas County's lanes too: on it the grid's alone, as they ever were.
     const roads = this.sim.roads;
     const pool = pp.x < this.sim.world.bounds.landMinX ? roads.lanes : roads.gridLanes;
-    this.nearLanes = pool.filter((l) => pointSegDist(pp.x, pp.z, l.sx, l.sz, l.ex, l.ez) < 235);
+    this.nearLanes = pool.filter((l) => laneDist(l, pp.x, pp.z) < 235);
     this.nearCum = runningWeights(this.nearLanes.map((l) => l.lanesInDir));
   }
 
@@ -615,11 +614,11 @@ export class TrafficSystem {
     const at = roads.nearestLane(pp.x, pp.z, Math.atan2(pv.x, pv.z));
     let lane: Lane | null = at.lane;
     // Only along a lane, not across a plaza or the beach.
-    if (lane.dx * pv.x + lane.dz * pv.z < 0.7 * speed) return;
+    if (laneDX(lane, at.s) * pv.x + laneDZ(lane, at.s) * pv.z < 0.7 * speed) return;
     // On a county road, oncoming traffic too, a couple of cars at a time; in the city, the road ahead from its far end.
     if (lane.line.index < 0) {
       if (this.oncomingCars(pp) < ONCOMING_CARS) this.oncomingSpans(lane, at.s);
-    } else if (!this.sparse && this.roadAheadCars(pp, lane) < ROAD_AHEAD_CARS * lane.lanesInDir + 1) this.roadAheadSpans(lane, pp);
+    } else if (!this.sparse && this.roadAheadCars(pp, lane, at.s) < ROAD_AHEAD_CARS * lane.lanesInDir + 1) this.roadAheadSpans(lane, pp);
     const from = roads.nodes[lane.from]!;
     // A county road's bend is no junction: no side street there, and it does not count as one of the junctions ahead.
     for (const turn of [1, 3]) {
@@ -689,14 +688,16 @@ export class TrafficSystem {
   }
 
   /** How many traffic cars are on the road `lane` runs along, within ROAD_AHEAD's far edge ahead of (p) (see ROAD_AHEAD). */
-  private roadAheadCars(p: { x: number; z: number }, lane: Lane): number {
+  private roadAheadCars(p: { x: number; z: number }, lane: Lane, s: number): number {
+    const [ux, uz] = [laneDX(lane, s), laneDZ(lane, s)];
     let n = 0;
     for (const v of this.sim.vehicles) {
       if (v.removed || v.owner !== 'traffic' || !v.driver) continue;
       const dx = v.pos.x - p.x;
       const dz = v.pos.z - p.z;
-      const along = dx * lane.dx + dz * lane.dz;
-      if (along > 0 && along <= ROAD_AHEAD[1] && Math.abs(dx * lane.dz - dz * lane.dx) <= ROAD_AHEAD_HALF) n++;
+      const along = dx * ux + dz * uz;
+      // On a road that bends, by its name rather than straight on.
+      if (along > 0 && along <= ROAD_AHEAD[1] && (this.sim.world.layout.shape ? v.ai?.currentLane()?.line === lane.line : Math.abs(dx * uz - dz * ux) <= ROAD_AHEAD_HALF)) n++;
     }
     return n;
   }
@@ -708,9 +709,11 @@ export class TrafficSystem {
   private roadAheadSpans(first: Lane, p: { x: number; z: number }): void {
     const roads = this.sim.roads;
     let lane: Lane | null = first;
+    const bent = !!this.sim.world.layout.shape;
+    let start = -laneAlong(first, p.x, p.z);
     while (lane && lane.line.index >= 0) {
       // How far ahead of him, along his road, `lane` starts (the junctions between the lanes count too).
-      const base = (lane.sx - p.x) * first.dx + (lane.sz - p.z) * first.dz;
+      const base = bent ? start : (lane.sx - p.x) * first.dx + (lane.sz - p.z) * first.dz;
       if (base >= ROAD_AHEAD[1]) break;
       const a = Math.max(ROAD_AHEAD[0], base) - base;
       const b = Math.min(ROAD_AHEAD[1], base + lane.length) - base;
@@ -727,7 +730,9 @@ export class TrafficSystem {
           if (s1 > s0) this.aheadSpans.push({ lane: r, s0, s1, band: ROAD_AHEAD, open: true });
         }
       }
-      lane = lane.turns.find((t) => t.kind === 'straight')?.to ?? null;
+      const on: Turn | undefined = lane.turns.find((t) => t.kind === 'straight');
+      start += lane.length + (on?.length ?? 0);
+      lane = on?.to ?? null;
     }
   }
 
@@ -793,10 +798,10 @@ export class TrafficSystem {
         // Not at speed just short of a county junction, where it would meet whoever is crossing it with no time to stop.
         if (lane.length - s < this.clearance[lane.id]!) continue;
       }
-      let x = lane.sx + lane.dx * s;
-      let z = lane.sz + lane.dz * s;
+      let x = laneX(lane, s);
+      let z = laneZ(lane, s);
       // Nobody is sent into a shootout (sim/panic.ts).
-      if (sim.streetCrime.panic && sim.panic.closed(x, z, lane.dx, lane.dz)) continue;
+      if (sim.streetCrime.panic && sim.panic.closed(x, z, laneDX(lane, s), laneDZ(lane, s))) continue;
       const d = Math.hypot(x - pp.x, z - pp.z);
       if (ahead ? d < (band?.[0] ?? aheadMin) || d > (band?.[1] ?? aheadMax) : d < nearMin || d > nearMax) continue;
       // Not into another player's lap either.
@@ -818,13 +823,13 @@ export class TrafficSystem {
       if (ahead && !open && red && s > queueAt) {
         if (queueAt < 6) continue;
         s = queueAt;
-        x = lane.sx + lane.dx * s;
-        z = lane.sz + lane.dz * s;
+        x = laneX(lane, s);
+        z = laneZ(lane, s);
         const dq = Math.hypot(x - pp.x, z - pp.z);
         if (dq < aheadMin || dq > aheadMax || (!this.arriving && sim.isVisible(x, 1, z)) || !this.isClear(x, z, 11)) continue;
         if (others && sim.distToPlayer(x, z) < aheadMin) continue;
       }
-      const v = sim.spawnVehicle(k, x, z, lane.heading);
+      const v = sim.spawnVehicle(k, x, z, laneHeading(lane, s));
       v.owner = 'traffic';
       const driver = sim.addDriver(v, 'civilian', 'traffic');
       driver.owner = 'traffic';
@@ -832,8 +837,8 @@ export class TrafficSystem {
       // Cross traffic queued at a light that is not green waits there: a few metres from the line it
       // could not stop from cruising speed.
       const sp = ahead && !open && red ? 0 : lane.speedLimit * 0.55;
-      v.vel.x = lane.dx * sp;
-      v.vel.z = lane.dz * sp;
+      v.vel.x = laneDX(lane, s) * sp;
+      v.vel.z = laneDZ(lane, s) * sp;
       return v;
     }
     return null;
@@ -845,11 +850,11 @@ export class TrafficSystem {
     const pp = sim.playerPos();
     for (const lane of sim.roads.lanes) {
       for (let s = 8; s < lane.length - 8; s += 12) {
-        const x = lane.sx + lane.dx * s;
-        const z = lane.sz + lane.dz * s;
+        const x = laneX(lane, s);
+        const z = laneZ(lane, s);
         const d = Math.hypot(x - pp.x, z - pp.z);
         if (d < minDist || d > maxDist || !this.isClear(x, z, 8)) continue;
-        const v = sim.spawnVehicle(kind, x, z, lane.heading);
+        const v = sim.spawnVehicle(kind, x, z, laneHeading(lane, s));
         v.owner = 'traffic';
         const driver = sim.addDriver(v, 'civilian', 'traffic');
         driver.owner = 'traffic';

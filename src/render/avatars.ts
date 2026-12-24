@@ -89,7 +89,8 @@ export const CAST = {
 export const WORK_CAST: Readonly<Record<NonNullable<Appearance['wear']>, { m: readonly string[]; f: readonly string[] }>> = {
   guard: { m: ['security_male_01'], f: ['security_female_01'] },
   suit: { m: ['business_male_02'], f: ['business_female_01'] },
-  shirt: { m: ['business_male_06', 'business_male_02'], f: ['business_female_01', 'female_adult_05'] },
+  // (Four behind a counter, no two alike: one balding, a young one in a pullover, auburn hair, a grey jacket.)
+  shirt: { m: ['male_adult_14', 'male_adult_02'], f: ['female_adult_15', 'female_adult_09'] },
 };
 /** The story's contacts (sim/missions/people.ts), whom nobody else looks like. */
 export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'], teo: ['male_adult_16'], marisol: ['female_adult_11'], pepe: ['male_adult_05'] };

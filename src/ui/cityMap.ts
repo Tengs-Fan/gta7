@@ -101,7 +101,7 @@ function dryCoast(layout: CityLayout): number[][] {
 
 /** The canal's middle line and width where the city's shape bends (on the straight grid the coast is cut out for it already). */
 export function canalOf(layout: CityLayout): { pts: Float64Array; width: number } | null {
-  const shape = (layout as { shape?: { canal: Float64Array; canalHalf: number } | null }).shape;
+  const { shape } = layout;
   return shape ? { pts: shape.canal, width: shape.canalHalf * 2 } : null;
 }
 
@@ -157,7 +157,8 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
 
   // The shoals: the water pales towards every shore in three soft steps.
   const canal = canalOf(layout);
-  const headlands = layout.headlands.flatMap((h) => h.rects);
+  // On a plan that bends the coast runs round the Point and the Key itself; the causeway, west of it, never is in it.
+  const headlands = layout.headlands.flatMap((h) => h.rects).filter((r) => !layout.shape || r.maxX <= b.landMinX);
   const coast = dryCoast(layout);
   const shoreline = () => {
     ctx.beginPath();
@@ -171,20 +172,38 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
     ctx.stroke();
     ctx.beginPath();
-    for (const r of country.land) ctx.rect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16);
+    if (country.coast.length) for (const c of country.coast) trace(ctx, c.pts, true);
+    else for (const r of country.land) ctx.rect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
   // Las Lomas County: Lake Lomas first, so the beach laid round the land's rectangles covers its edge, then the land and its plots.
-  for (const r of LAKE_RECTS) fillRect(ctx, r, PAPER.lake);
+  if (!country.coast.length) for (const r of LAKE_RECTS) fillRect(ctx, r, PAPER.lake);
   ctx.fillStyle = COUNTY.beach;
-  for (const r of country.land) {
+  if (country.coast.length) {
     ctx.beginPath();
-    ctx.roundRect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16, 8);
+    for (const c of country.coast) trace(ctx, c.pts, true);
+    ctx.strokeStyle = COUNTY.beach;
+    ctx.lineWidth = 16;
+    ctx.stroke();
+    ctx.fillStyle = COUNTY.land;
     ctx.fill();
+    // Lake Lomas, its shore rounded as the ground's is.
+    ctx.beginPath();
+    for (const r of LAKE_RECTS) ctx.roundRect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ, 10);
+    ctx.lineWidth = 14;
+    ctx.stroke();
+    ctx.fillStyle = PAPER.lake;
+    ctx.fill();
+  } else {
+    for (const r of country.land) {
+      ctx.beginPath();
+      ctx.roundRect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16, 8);
+      ctx.fill();
+    }
+    for (const r of country.land) fillRect(ctx, r, COUNTY.land);
   }
-  for (const r of country.land) fillRect(ctx, r, COUNTY.land);
   for (const p of country.plots) for (const r of rectsMinus([p.rect], LAKE_RECTS)) fillRect(ctx, r, COUNTY[p.kind]);
   // The crop circle mown into Halfmoon Acres' wheat (world/country/oddities.ts): the pattern in flattened straw.
   ctx.beginPath();
@@ -250,12 +269,20 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     ctx.fillStyle = BLOCK[d][0];
     ctx.fill();
   }
+  // The Point's lawns are laid as rectangles, and end where its cliffs do.
+  ctx.save();
+  if (layout.shape) {
+    shoreline();
+    ctx.rect(b.worldMinX, b.worldMinZ, b.landMinX - b.worldMinX, b.worldMaxZ - b.worldMinZ);
+    ctx.clip();
+  }
   for (const kind of Object.keys(GROUND) as GroundKind[]) {
     ctx.beginPath();
     for (const g of layout.ground) if (g.kind === kind) traceRect(ctx, g.frame, g.rect);
     ctx.fillStyle = GROUND[kind]!;
     ctx.fill();
   }
+  ctx.restore();
   ctx.imageSmoothingEnabled = true;
   for (const s of hillshade(world)) ctx.drawImage(s.canvas, s.x, s.z, s.w, s.h);
 
@@ -324,7 +351,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
 function paintRail(ctx: Ctx, layout: CityLayout, canal: { pts: Float64Array } | null, k: number): void {
   const m = layout.monorail;
   if (!m.stations.length) return;
-  const line = canal ? between(canal.pts, m.stations[0]!.z, m.stations[1]!.z) : [m.x, m.z0, m.x, m.z1];
+  const line = canal ? between(canal.pts, m.stations[0]!.z, m.stations[1]!.z) : [m.x, m.s0, m.x, m.s1];
   const w = Math.max(2.4, 1.6 / k);
   ctx.beginPath();
   trace(ctx, line, false);
@@ -336,7 +363,10 @@ function paintRail(ctx: Ctx, layout: CityLayout, canal: { pts: Float64Array } | 
   ctx.setLineDash([w * 2.4, w * 2.4]);
   ctx.stroke();
   ctx.setLineDash([]);
-  for (const s of m.stations) for (const r of [...s.platform, s.tower]) fillRect(ctx, r, PAPER.rail);
+  ctx.beginPath();
+  for (const s of m.stations) for (const r of [...s.platform, s.tower]) traceRect(ctx, s.frame, r);
+  ctx.fillStyle = PAPER.rail;
+  ctx.fill();
 }
 
 /** The part of a line that runs from north to south between two heights. */

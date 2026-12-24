@@ -113,8 +113,8 @@ describe('street plan', () => {
     }
     expect([...new Set(wet)]).toEqual([]);
     for (const b of city.blocks) for (const p of b.kerb) expect(inside(land, p[0], p[1]), `block ${b.bi},${b.bj}`).toBe(true);
-    // The west shore stays where the Sound begins.
-    expect(Math.min(...land.map((p) => p[0]))).toBeGreaterThan(-512);
+    // The west shore stays where the Sound begins: it comes out to there where the county's roads land, and no further.
+    expect(Math.min(...land.map((p) => p[0]))).toBeCloseTo(-512.2, 6);
   });
 
   it('takes the land out round the beach, to the foot of its slope', () => {
@@ -125,14 +125,16 @@ describe('street plan', () => {
     expect(sand).toEqual([[top[0], top[1]], ...pairs(foot)]);
     for (let k = 0; k < top.length; k += 2) {
       expect(foot[k + 1]).toBe(top[k + 1]);
-      expect(foot[k]! - top[k]!).toBeGreaterThan(40);
+      // 110 m wide along the middle, running out at both ends.
+      const middle = Math.min(k, top.length - 2 - k) / top.length > 0.25;
+      expect(foot[k]! - top[k]!).toBeGreaterThan(middle ? 100 : 12);
     }
   });
 
-  it('gives the bank, the farm and the cemetery the room they need, and turns no block near 45 degrees', () => {
+  it('gives the bank, the farm, the cemetery, the police and the north-west corner the room they need, and turns no block near 45 degrees', () => {
     const { blocks } = generateCity(undefined, streetPlan());
     const lot = (bi: number, bj: number) => blocks.find((b) => b.bi === bi && b.bj === bj)!.lot;
-    for (const [bi, bj, w, d] of [[5, 3, 45, 44], [3, 0, 55, 75], [1, 1, 78, 74]] as const) {
+    for (const [bi, bj, w, d] of [[5, 3, 45, 44], [3, 0, 55, 75], [1, 1, 78, 74], [2, 4, 60, 40], [0, 1, 40, 60]] as const) {
       const r = lot(bi, bj);
       expect(r.maxX - r.minX, `width of ${bi},${bj}`).toBeGreaterThanOrEqual(w);
       expect(r.maxZ - r.minZ, `depth of ${bi},${bj}`).toBeGreaterThanOrEqual(d);

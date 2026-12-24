@@ -1,13 +1,15 @@
 // AzuraLink drawn: the beam and its pylons (one mesh), the two stations (platforms under a canopy, stair towers and a sign
 // counting down to the next train) and the three-car train, moved each frame to where the timetable puts it (sim time,
 // world/monorail.ts), with lit windows and an underglow after dark and doors that open on the platform side while it
-// stands at a station. A dozen draws in all; the light pool the train throws on the canal is the tier's (railGlow).
+// stands at a station. Where the line bends (a plan with a canal of its own) the beam is swept along it, and the train's
+// meshes are skinned to three bones, one a car, so that it bends in as many draws. A dozen in all; the light pool the train throws on the canal is the tier's (railGlow).
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { formatTime, smoothstep } from '../core/math';
 import { SEABED_Y, WATER_Y } from '../world/constants';
-import { BEAM_OVERRUN, CAR_GAP, CAR_HEIGHT, CAR_LENGTH, CAR_WIDTH, nextDeparture, PLATFORM_SLAB, TOWER_H, TRAIN_DWELL, TRAIN_LENGTH, trainAt, type Monorail, type MonorailStation } from '../world/monorail';
+import { frameAt, IDENTITY, toWorld } from '../world/frame';
+import { BEAM_OVERRUN, carsAt, CAR_GAP, CAR_HEIGHT, CAR_LENGTH, CAR_WIDTH, nextDeparture, PLATFORM_SLAB, railAt, TOWER_H, TRAIN_DWELL, TRAIN_LENGTH, trainAt, type Monorail, type MonorailStation } from '../world/monorail';
 import type { Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { GeoBuilder, type RGB } from './geo';
@@ -42,6 +44,7 @@ const FLOOR: RGB = [0.1, 0.11, 0.12];
 const WINDSCREEN: RGB = [0.008, 0.01, 0.014];
 /** The concrete's tints: the beam and towers, the pylons, a door's dark opening, the platform's yellow line. */
 const BEAM: RGB = [0.86, 0.86, 0.84];
+const TYRES: RGB = [0.42, 0.42, 0.41];
 const PIER: RGB = [0.74, 0.74, 0.72];
 const OPENING: RGB = [0.1, 0.1, 0.11];
 const SAFETY: RGB = [0.95, 0.78, 0.12];
@@ -50,6 +53,9 @@ const SIGN_W = 5;
 const SIGN_H = 1.9;
 const SIGN_D = 0.12;
 const SIGN_Y = 2.8;
+
+/** The beam's pieces along a line that bends are this long (m): 2 cm off the curve at most. */
+const PIECE = 5;
 
 /** A prism of `sides` faces round (cx, cz), radius r, from y0 to y1. */
 function prism(g: GeoBuilder, cx: number, cz: number, r: number, y0: number, y1: number, sides: number, color: RGB): void {
@@ -204,7 +210,7 @@ interface Sign {
 
 export class MonorailView {
   readonly group = new THREE.Group();
-  /** The train, at the beam's line; its z follows the timetable. */
+  /** The train, where its middle is on the line. */
   readonly train = new THREE.Group();
   private readonly concrete: THREE.MeshStandardMaterial;
   private readonly steel = new THREE.MeshStandardMaterial({ color: 0x37414b, roughness: 0.45, metalness: 0.55 });
@@ -223,7 +229,11 @@ export class MonorailView {
   private readonly doors: THREE.InstancedMesh;
   private readonly signs: Sign[] = [];
   private readonly matrix = new THREE.Matrix4();
+  private readonly car = new THREE.Matrix4();
   private readonly line: Monorail;
+  /** On a line that bends: a bone for each car, in the train's group. */
+  private readonly bones: THREE.Bone[] = [];
+  private readonly skeleton: THREE.Skeleton | null = null;
   private doorOpen = -1;
   private doorSide = 0;
   private night = -1;
@@ -240,7 +250,10 @@ export class MonorailView {
     const steel = new GeoBuilder(false);
     const lit = new GeoBuilder(false);
     const glass = new GeoBuilder(false);
-    for (const s of m.stations) this.buildStation(m, s, st, steel, lit, glass);
+    m.stations.forEach((s, i) => {
+      this.buildStation(m, s, i, st, steel, lit, glass);
+      for (const g of [st, steel, lit, glass]) g.stand(s.frame);
+    });
     this.addStatic(st.build(), this.concrete, 'monorail-stations', true);
     this.addStatic(steel.build(), this.steel, 'monorail-steel', true);
     this.addStatic(lit.build(), this.lit, 'monorail-lights', false);
@@ -248,13 +261,17 @@ export class MonorailView {
     m.stations.forEach((s, i) => this.addSign(m, s, i));
 
     this.train.name = 'monorail-train';
-    this.train.position.set(m.x, 0, m.z0);
+    if (m.line) {
+      this.bones = [-1, 0, 1].map(() => new THREE.Bone());
+      this.train.add(...this.bones);
+      this.skeleton = new THREE.Skeleton(this.bones, [-1, 0, 1].map((k) => new THREE.Matrix4().makeTranslation(0, 0, -k * (CAR_LENGTH + CAR_GAP))));
+    }
     const { body, windows, north, south, glow } = this.buildTrain(m.beamY);
-    this.addTo(this.train, body, this.body, 'train-body', true);
-    this.addTo(this.train, windows, this.windows, 'train-windows', false);
-    this.addTo(this.train, north, this.northLamps, 'train-lamps-north', false);
-    this.addTo(this.train, south, this.southLamps, 'train-lamps-south', false);
-    this.addTo(this.train, glow, this.glow, 'train-underglow', false);
+    this.addCars(body, this.body, 'train-body', true);
+    this.addCars(windows, this.windows, 'train-windows', false);
+    this.addCars(north, this.northLamps, 'train-lamps-north', false);
+    this.addCars(south, this.southLamps, 'train-lamps-south', false);
+    this.addCars(glow, this.glow, 'train-underglow', false);
     const leaf = new GeoBuilder(true);
     box(leaf, -0.02, -LEAF_H / 2, -LEAF_W / 2, 0.02, LEAF_H / 2, LEAF_W / 2, WHITE);
     box(leaf, -0.035, 0.05, -LEAF_W / 2 + 0.1, 0.035, LEAF_H / 2 - 0.15, LEAF_W / 2 - 0.1, GLASS_DARK);
@@ -272,12 +289,57 @@ export class MonorailView {
     this.pool.renderOrder = 2;
     this.train.add(this.pool);
     this.group.add(this.train);
+    this.place(m.s0);
   }
 
   private addStatic(geo: THREE.BufferGeometry, mat: THREE.Material, name: string, shadow: boolean): void {
     const mesh = this.addTo(this.group, geo, mat, name, shadow);
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
+  }
+
+  /** A mesh of the three cars, laid out nose to tail along local z: on a line that bends each vertex goes with its nearest car, so the gangways bend. */
+  private addCars(geo: THREE.BufferGeometry, mat: THREE.Material, name: string, shadow: boolean): void {
+    if (!this.skeleton) {
+      this.addTo(this.train, geo, mat, name, shadow);
+      return;
+    }
+    const pos = geo.getAttribute('position');
+    const [index, weight] = [new Uint16Array(pos.count * 4), new Float32Array(pos.count * 4)];
+    for (let i = 0; i < pos.count; i++) {
+      index[i * 4] = Math.max(0, Math.min(2, Math.round(pos.getZ(i) / (CAR_LENGTH + CAR_GAP)) + 1));
+      weight[i * 4] = 1;
+    }
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(index, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weight, 4));
+    const mesh = new THREE.SkinnedMesh(geo, mat);
+    mesh.bind(this.skeleton, new THREE.Matrix4());
+    // The whole train, however it turns.
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, this.line.beamY + 1, 0), TRAIN_LENGTH / 2 + 2);
+    mesh.name = name;
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = true;
+    this.train.add(mesh);
+  }
+
+  /** Stands the train with its middle `s` metres along the line, each car on the beam. */
+  private place(s: number): void {
+    const m = this.line;
+    if (!m.line) {
+      this.train.position.set(m.x, 0, s);
+      return;
+    }
+    const cars = carsAt(m, s);
+    const mid = cars[1]!;
+    this.train.position.set(mid.x, 0, mid.z);
+    this.bones.forEach((b, k) => {
+      const c = cars[k]!;
+      b.position.set(c.x - mid.x, 0, c.z - mid.z);
+      b.rotation.y = c.heading;
+      b.updateMatrix();
+    });
+    this.pool.rotation.y = mid.heading;
+    this.layDoors();
   }
 
   private addTo(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, name: string, shadow: boolean): THREE.Mesh {
@@ -293,17 +355,23 @@ export class MonorailView {
   private buildLine(m: Monorail): THREE.BufferGeometry {
     const g = new GeoBuilder(true);
     const top = m.beamY;
-    const z0 = m.z0 - TRAIN_LENGTH / 2 - BEAM_OVERRUN;
-    const z1 = m.z1 + TRAIN_LENGTH / 2 + BEAM_OVERRUN;
-    box(g, m.x - BEAM_W / 2, top - BEAM_D, z0, m.x + BEAM_W / 2, top, z1, BEAM, true);
+    const z0 = m.s0 - TRAIN_LENGTH / 2 - BEAM_OVERRUN;
+    const z1 = m.s1 + TRAIN_LENGTH / 2 + BEAM_OVERRUN;
+    if (m.line) this.sweepBeam(g, m, z0, z1);
+    else box(g, m.x - BEAM_W / 2, top - BEAM_D, z0, m.x + BEAM_W / 2, top, z1, BEAM, true);
     // The running surface the train's tyres have darkened, and the expansion joints over the pylons.
-    box(g, m.x - BEAM_W / 2 + 0.06, top, z0, m.x + BEAM_W / 2 - 0.06, top + 0.01, z1, [0.42, 0.42, 0.41]);
-    for (const p of m.pylons) box(g, m.x - BEAM_W / 2 - 0.01, top - BEAM_D, p.z - 0.03, m.x + BEAM_W / 2 + 0.01, top + 0.012, p.z + 0.03, [0.3, 0.3, 0.3]);
+    if (!m.line) box(g, m.x - BEAM_W / 2 + 0.06, top, z0, m.x + BEAM_W / 2 - 0.06, top + 0.01, z1, TYRES);
+    g.stand(IDENTITY);
+    const planOf = (p: Monorail['pylons'][number]) => (m.line ? frameAt(p.x, p.z, p.x, p.z, p.heading) : IDENTITY);
+    for (const p of m.pylons) {
+      box(g, p.x - BEAM_W / 2 - 0.01, top - BEAM_D, p.z - 0.03, p.x + BEAM_W / 2 + 0.01, top + 0.012, p.z + 0.03, [0.3, 0.3, 0.3]);
+      g.stand(planOf(p));
+    }
     const under = top - BEAM_D;
     for (const p of m.pylons) {
       prism(g, p.x, p.z, PYLON_R, SEABED_Y, under - HEAD_D, 10, PIER);
       // Under a platform the head reaches out beneath it, a post holding the platform's slab.
-      const s = m.stations.find((st) => p.z > st.platform[0]!.minZ && p.z < st.platform[0]!.maxZ);
+      const s = m.stations.find((st) => p.s - st.s + st.z > st.platform[0]!.minZ && p.s - st.s + st.z < st.platform[0]!.maxZ);
       const reach = s ? s.side * (CAR_WIDTH / 2 + 2.6) : 0;
       // A hammerhead: the slab the beam bears on over a haunch tapering down into the column, two dark bearing pads.
       const x0 = p.x - 1.3 + Math.min(0, reach);
@@ -319,14 +387,47 @@ export class MonorailView {
         [c(x0, hy, p.z + 0.7), c(x0, hy, p.z - 0.7), c(p.x - PYLON_R, ly, p.z - 0.6), c(p.x - PYLON_R, ly, p.z + 0.6)],
       ];
       for (const [a, b, d, e] of haunch) g.quad(...a, ...b, ...d, ...e, [0, 0, 1, 0, 1, 1, 0, 1], PIER);
-      for (const dz of [-0.35, 0.35]) box(g, m.x - BEAM_W / 2 - 0.05, under - 0.12, p.z + dz - 0.2, m.x + BEAM_W / 2 + 0.05, under + 0.001, p.z + dz + 0.2, SKIRT);
+      for (const dz of [-0.35, 0.35]) box(g, p.x - BEAM_W / 2 - 0.05, under - 0.12, p.z + dz - 0.2, p.x + BEAM_W / 2 + 0.05, under + 0.001, p.z + dz + 0.2, SKIRT);
       if (s) box(g, p.x + reach - 0.4, under, p.z - 0.4, p.x + reach + 0.4, top - PLATFORM_SLAB, p.z + 0.4, PIER);
+      g.stand(planOf(p));
     }
     return g.build();
   }
 
+  /** The beam and its darkened running surface in pieces along the line, mitred where they meet. */
+  private sweepBeam(g: GeoBuilder, m: Monorail, s0: number, s1: number): void {
+    const [y0, y1] = [m.beamY - BEAM_D, m.beamY];
+    const n = Math.ceil((s1 - s0) / PIECE);
+    const at = Array.from({ length: n + 1 }, (_, k) => {
+      const s = s0 + ((s1 - s0) * k) / n;
+      const p = railAt(m, s);
+      // `x` m to the left of the way south, which is the east.
+      return { s, off: (x: number): [number, number] => [p.x + Math.cos(p.heading) * x, p.z - Math.sin(p.heading) * x] };
+    });
+    const uv = { kind: 'world' as const, scale: 3 };
+    const w = BEAM_W / 2;
+    for (let k = 0; k < n; k++) {
+      const [a, b] = [at[k]!, at[k + 1]!];
+      const [ae, be, aw, bw] = [a.off(w), b.off(w), a.off(-w), b.off(-w)];
+      g.wall(be[0], be[1], ae[0], ae[1], y0, y1, uv, BEAM, -b.s);
+      g.wall(aw[0], aw[1], bw[0], bw[1], y0, y1, uv, BEAM, a.s);
+      const flat = (h: number, x: number, y: number, up: boolean, c: RGB) => {
+        const [p, q, r, t] = [a.off(-x), b.off(-x), b.off(x), a.off(x)];
+        const uvs = [-x / 3, a.s / 3, -x / 3, b.s / 3, x / 3, b.s / 3, x / 3, a.s / 3];
+        if (up) g.quad(p[0], y + h, p[1], q[0], y + h, q[1], r[0], y + h, r[1], t[0], y + h, t[1], uvs, c);
+        else g.quad(t[0], y, t[1], r[0], y, r[1], q[0], y, q[1], p[0], y, p[1], uvs, c);
+      };
+      flat(0, w, y1, true, BEAM);
+      flat(0, w, y0, false, BEAM);
+      flat(0.01, w - 0.06, y1, true, TYRES);
+    }
+    const [n0, n1, f0, f1] = [at[0]!.off(w), at[0]!.off(-w), at[n]!.off(-w), at[n]!.off(w)];
+    g.wall(n0[0], n0[1], n1[0], n1[1], y0, y1, uv, BEAM);
+    g.wall(f0[0], f0[1], f1[0], f1[1], y0, y1, uv, BEAM);
+  }
+
   /** A station: platform and walkway slabs, the canopy on its posts, railings, the tower with its doors and glazing. */
-  private buildStation(m: Monorail, s: MonorailStation, g: GeoBuilder, steel: GeoBuilder, lit: GeoBuilder, glass: GeoBuilder): void {
+  private buildStation(m: Monorail, s: MonorailStation, i: number, g: GeoBuilder, steel: GeoBuilder, lit: GeoBuilder, glass: GeoBuilder): void {
     const y = m.beamY;
     const [plat, walk] = s.platform as [Rect, Rect];
     const edge = s.side > 0 ? plat.minX : plat.maxX;
@@ -378,7 +479,7 @@ export class MonorailView {
     box(g, wallX, y, walk.minZ + 0.6, wallX - s.side * 0.05, y + 2.4, walk.maxZ - 0.6, OPENING);
     box(glass, far, 5.2, tz - 0.6, far + s.side * 0.05, TOWER_H - 2, tz + 0.6, WHITE);
     // Toward the city.
-    const land = -Math.sign(s.z);
+    const land = i === 0 ? 1 : -1;
     const face = land > 0 ? t.maxZ : t.minZ;
     const fx = (t.minX + t.maxX) / 2;
     for (const dx of [-1.8, 1.8]) box(glass, fx + dx - 0.45, 1.4, face, fx + dx + 0.45, TOWER_H - 2, face + land * 0.05, WHITE);
@@ -395,8 +496,9 @@ export class MonorailView {
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_W, SIGN_H), face);
     panel.name = 'monorail-sign';
     const t = s.tower;
-    panel.position.set((s.side > 0 ? t.maxX : t.minX) + s.side * (SIGN_D + 0.02), SIGN_Y + SIGN_H / 2, (t.minZ + t.maxZ) / 2);
-    panel.rotation.y = (s.side * Math.PI) / 2;
+    const at = toWorld(s.frame, (s.side > 0 ? t.maxX : t.minX) + s.side * (SIGN_D + 0.02), (t.minZ + t.maxZ) / 2);
+    panel.position.set(at.x, SIGN_Y + SIGN_H / 2, at.z);
+    panel.rotation.y = (s.side * Math.PI) / 2 + s.frame.rot;
     panel.matrixAutoUpdate = false;
     panel.updateMatrix();
     this.group.add(panel);
@@ -522,6 +624,11 @@ export class MonorailView {
     if (open === this.doorOpen && side === this.doorSide) return;
     this.doorOpen = open;
     this.doorSide = side;
+    this.layDoors();
+  }
+
+  private layDoors(): void {
+    const [open, side] = [this.doorOpen, this.doorSide];
     const y = this.line.beamY + 0.1 + LEAF_H / 2;
     let i = 0;
     for (let k = 0; k < 3; k++) {
@@ -531,6 +638,9 @@ export class MonorailView {
         for (const d of [-1, 1]) {
           for (const l of [-1, 1]) {
             this.matrix.makeTranslation(s * (CAR_WIDTH / 2 + 0.07), y, cz + d * DOOR_AT + l * (LEAF_W / 2 + 0.95 * LEAF_W * o));
+            const bone = this.bones[k];
+            // Its car's plan runs from the car's own middle.
+            if (bone) this.matrix.premultiply(this.car.makeTranslation(0, 0, -cz)).premultiply(bone.matrix);
             this.doors.setMatrixAt(i++, this.matrix);
           }
         }
@@ -549,7 +659,7 @@ export class MonorailView {
   update(t: number, night: number): void {
     const m = this.line;
     const s = trainAt(m, t);
-    this.train.position.z = s.z;
+    this.place(s.s);
     this.setDoors(doorsOpen(s.dwell), s.station < 0 ? 0 : m.stations[s.station]!.side);
     if (s.dir !== this.lampDir) {
       this.lampDir = s.dir;

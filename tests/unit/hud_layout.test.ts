@@ -640,7 +640,7 @@ describe('the top-left column and a title card', () => {
 });
 
 describe('the third pass: what the bottom centre, the legend and the district say', () => {
-  it('a line of dialogue holds the objective line (and its time) and gives it back a moment after the line goes', () => {
+  it('the next-step line stays up under a line of dialogue, and for no longer than its own time', () => {
     const { hud, el, run } = makeHud();
     const sim = quickSim();
     hud.bind(sim);
@@ -648,19 +648,15 @@ describe('the third pass: what the bottom centre, the legend and the district sa
     hud.showNextStep(sim);
     run(sim, 2);
     expect(o.classList.contains('next')).toBe(true);
-    expect(o.classList.contains('held')).toBe(false);
+    const text = o.textContent;
     sim.events.emit('subtitle', { speaker: 'Mama Lou', text: 'Kai Navarro!', duration: 4 });
-    run(sim, 1 / 60);
-    expect(o.classList.contains('held')).toBe(true);
-    // Held through the line and the pause after it; its eight seconds do not run meanwhile.
-    run(sim, 4.4);
-    expect(o.classList.contains('held')).toBe(true);
-    run(sim, 0.3);
-    expect(o.classList.contains('held')).toBe(false);
-    expect(o.classList.contains('show')).toBe(true);
-    run(sim, 5.5);
-    expect(o.classList.contains('show')).toBe(true);
-    run(sim, 0.6);
+    // Under the line, and after it.
+    for (const seconds of [1 / 60, 3.5, 1.5]) {
+      run(sim, seconds);
+      expect(o.classList.contains('show')).toBe(true);
+      expect(o.textContent).toBe(text);
+    }
+    run(sim, 1.5);
     expect(o.classList.contains('show')).toBe(false);
   });
 

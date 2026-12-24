@@ -1308,7 +1308,7 @@ export class AudioEngine {
     const p = me.pos();
     if (Math.hypot(p.x - st.foot.x, p.z - st.foot.z) > PA_RANGE) return;
     const lines = SPEECH.pa[m.stations[1 - pa]!.name]!;
-    if (this.barks!.announce(lines[Math.floor(Math.random() * lines.length)]!, m.x + st.side * 4, m.beamY + 3, st.z)) this.counters.voices++;
+    if (this.barks!.announce(lines[Math.floor(Math.random() * lines.length)]!, st.x + st.side * 4 * st.frame.cos, m.beamY + 3, st.z - st.side * 4 * st.frame.sin)) this.counters.voices++;
   }
 
   /** The siren voice now: its pitch before the wail (Doppler-shifted), the factor, its gain and wail rate. */

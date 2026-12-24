@@ -5,7 +5,7 @@
 import { formatMoney } from '../../core/math';
 import { makeBrain } from '../brains';
 import { ARRIVE_RADIUS } from '../driver';
-import type { Lane } from '../../world/roads';
+import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 import type { Character, Vehicle } from '../entities';
 import type { PlayerSlot } from '../playerSlot';
 import type { Sim } from '../sim';
@@ -122,7 +122,7 @@ export function cabTakesEnter(sim: Sim, slot: PlayerView): Vehicle | null {
 function roadPoint(sim: Sim, x: number, z: number): { x: number; z: number } {
   const { lane, s } = sim.roads.nearestLane(x, z);
   const t = Math.max(2, Math.min(lane.length - 2, s));
-  return { x: lane.sx + lane.dx * t, z: lane.sz + lane.dz * t };
+  return { x: laneX(lane, t), z: laneZ(lane, t) };
 }
 
 /** The reason a cab cannot be called right now, or null when it can. */
@@ -195,8 +195,8 @@ function spawnCab(host: ActivityHost, minDist: number, maxDist: number): { cab: 
     if (lane.length < 24) continue;
     for (const f of [0.3, 0.6]) {
       const s = lane.length * f;
-      const x = lane.sx + lane.dx * s;
-      const z = lane.sz + lane.dz * s;
+      const x = laneX(lane, s);
+      const z = laneZ(lane, s);
       const d = Math.hypot(x - pp.x, z - pp.z);
       if (d < minDist || d > maxDist) continue;
       const len = driveLength(sim, lane, s, near.lane, near.s);
@@ -207,11 +207,11 @@ function spawnCab(host: ActivityHost, minDist: number, maxDist: number): { cab: 
   }
   if (!best) return null;
   const { lane, s } = best;
-  const v = sim.spawnVehicle('taxi', lane.sx + lane.dx * s, lane.sz + lane.dz * s, lane.heading, CAB_COLOR);
+  const v = sim.spawnVehicle('taxi', laneX(lane, s), laneZ(lane, s), laneHeading(lane, s), CAB_COLOR);
   const d = sim.addDriver(v, 'civilian', 'route');
   v.ai!.setLane(lane, s);
-  v.vel.x = lane.dx * lane.speedLimit * 0.5;
-  v.vel.z = lane.dz * lane.speedLimit * 0.5;
+  v.vel.x = laneDX(lane, s) * lane.speedLimit * 0.5;
+  v.vel.z = laneDZ(lane, s) * lane.speedLimit * 0.5;
   v.owner = 'mission';
   v.persistent = true;
   v.missionTag = 'cab';

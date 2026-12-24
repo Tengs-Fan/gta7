@@ -12,12 +12,13 @@
 // its doors, its tills and its vault do is not sent): the markers say so.
 
 import { Rng } from '../core/rng';
-import { localX, localZ, toWorld } from '../world/frame';
+import { localX, localZ, toWorld, worldHeading, type Frame } from '../world/frame';
+import { crossing, insetLoop, lineLength, nearestOnLine, pointAt } from '../world/outline';
 import { hashInts } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { BANK_OPEN, type Place, type RoomKind, type Spot } from '../world/shops';
 import { isWoman } from './appearance';
-import type { Appearance, Character } from './entities';
+import type { Appearance, Character, Vehicle } from './entities';
 import type { Marker } from './interactions';
 import type { PlayerSlot } from './playerSlot';
 import { registerSaveCodec } from './saveExt';
@@ -67,8 +68,10 @@ const FIRST_ID = 830_000;
 
 export const GUARD = 'Guard';
 export const MANAGER = 'Bank manager';
+/** Who talks to the robber from the street. */
+export const HAILER = 'Police loudhailer';
 const PLEAS = ['Please! I only started on Monday!', 'Take it, just take it!'];
-export type BankLine = 'greet' | 'gun' | 'yield' | 'draw' | 'please' | 'key' | 'lock' | 'shut';
+export type BankLine = 'greet' | 'gun' | 'yield' | 'draw' | 'please' | 'key' | 'lock' | 'shut' | 'hail' | 'again';
 export const BANK_LINES: Readonly<Record<string, Readonly<Partial<Record<BankLine, readonly string[]>>>>> = {
   [GUARD]: {
     greet: ['Welcome to First Azura. Tellers are straight ahead.', 'Take a number. We do not have numbers. Take a place, then.'],
@@ -83,6 +86,10 @@ export const BANK_LINES: Readonly<Record<string, Readonly<Partial<Record<BankLin
   [MANAGER]: {
     key: ['All right! I have the key. Do not hurt anyone.'],
     lock: ['It still takes thirty seconds. I did not build the thing.'],
+  },
+  [HAILER]: {
+    hail: ['This is the San Azura Police! The bank is surrounded. Come out with your hands up!'],
+    again: ['You in the bank! Put the gun down and let those people go!', 'There is one door, and we are all looking at it. Walk out slowly!', 'Nobody has to get hurt over this! Think about your mother!'],
   },
 };
 /** Said once, the first time anyone stands before the open vault. */
@@ -134,8 +141,21 @@ interface Heist {
   /** Seconds since the fourth star, and whether the alley's north end is closed. */
   hot: number;
   closed: boolean;
-  /** Where the officers outside stand, by their ids. */
-  posts: Map<number, Spot>;
+  /** Where the officers outside stand, by their ids, and which place (CARS) each of their cars has, by its id. */
+  posts: Map<number, Post>;
+  cars: Map<number, number>;
+  /** Seconds until the loudhailer speaks again, and whether it has yet. */
+  hail: number;
+  hailed: boolean;
+  /** The officer at the door, whether he stands there yet, and for how long he has (or has been on his way); or when the next one tries it. */
+  tries: { id: number; there: boolean; time: number } | null;
+  nextTry: number;
+}
+
+/** An officer's place before the bank; `car`: behind the door of his own, on its left (1) or right (-1). */
+interface Post extends Spot {
+  car?: Vehicle;
+  side?: 1 | -1;
 }
 
 export interface Bank {
@@ -318,7 +338,7 @@ function put(sim: Sim, b: Bank, x: number, d: number, face: number, wear?: Parti
   return c;
 }
 
-/** What the bank's people wear: the guard's grey uniform and black cap, the manager's dark suit, the tellers' shirts. */
+/** What the bank's people wear: the guard's grey uniform and black cap, the manager's dark suit, the tellers' shirts (every other one a man). */
 const GUARD_WEAR: Partial<Appearance> = { wear: 'guard', shirt: 0x8d99a3, pants: 0x16181c, hat: 0x15171b, build: 1.14 };
 const MANAGER_WEAR: Partial<Appearance> = { wear: 'suit', shirt: 0x232a38, pants: 0x1c212c, hat: 0 };
 const TELLER_SHIRTS = [0xdfe3e6, 0x3a4a66, 0x8fa8c4, 0x5e2a34];
@@ -333,7 +353,12 @@ function staff(sim: Sim, b: Bank, guard = true, tellers = 4, customers = b.rng.i
   b.guard = guard ? put(sim, b, plan.guard.x, plan.guard.d, plan.guard.face, GUARD_WEAR) : null;
   if (b.guard) b.guard.health = b.guard.maxHealth = 130;
   b.manager = manager ? put(sim, b, plan.clerk.x, plan.clerk.d, plan.clerk.face, MANAGER_WEAR) : null;
-  b.tellers = plan.tellers.slice(0, tellers).map((t, i) => put(sim, b, t.x, t.d, t.face, { wear: 'shirt', shirt: TELLER_SHIRTS[i]!, pants: 0x20242c, hat: 0 }));
+  b.tellers = plan.tellers.slice(0, tellers).map((t, i) => {
+    const c = put(sim, b, t.x, t.d, t.face, { wear: 'shirt', shirt: TELLER_SHIRTS[i]!, pants: 0x20242c, hat: 0 });
+    c.man = i % 2 === 0;
+    c.woman = !c.man;
+    return c;
+  });
   const spots = b.rng.shuffle(SPOTS.map((_, i) => i));
   for (const spot of spots.slice(0, customers)) {
     const s = SPOTS[spot]!;
@@ -497,6 +522,11 @@ function start(sim: Sim, b: Bank, by: PlayerSlot): void {
     hot: 0,
     closed: false,
     posts: new Map(),
+    cars: new Map(),
+    hail: 0,
+    hailed: false,
+    tries: null,
+    nextTry: b.rng.range(...TRY_AFTER),
   };
   scatter(b, by.character);
   const teller = b.tellers.find((c) => c && ours(c)) ?? null;
@@ -538,7 +568,8 @@ function updateTellers(sim: Sim, b: Bank, h: Heist, by: PlayerSlot, dt: number):
   b.tellers.forEach((c, i) => {
     if (c && ours(c) && h.reach?.teller !== i) cower(c, by.character, true);
   });
-  if (b.alarm > 0) {
+  // (Nor when the police stand outside already.)
+  if (b.alarm > 0 || h.hailed) {
     h.reach = null;
     return;
   }
@@ -653,6 +684,7 @@ function updateHeist(sim: Sim, b: Bank, dt: number): void {
     sim.events.emit('message', { text: VAULT_HINT, duration: 7, ...by.tag });
   }
   updateGrab(sim, b, h, dt);
+  updateSiege(sim, b, h, by, dt);
   if (!h.closed && LOADS - b.loads >= HOT && by.wanted.level >= 4 && (h.hot += dt) >= CLOSES) h.closed = closeAlley(sim, b, by);
   h.empty = b.within.size > 0 ? 0 : h.empty + dt;
   const pp = by.pos();
@@ -669,36 +701,155 @@ function updateHeist(sim: Sim, b: Bank, dt: number): void {
 function closeAlley(sim: Sim, b: Bank, by: PlayerSlot): boolean {
   const { bay } = b.place;
   if (!bay) return true;
-  const t = sim.world.layout.buildings.find((o) => o.id === b.place.spec.building)!.tiers[0]!;
+  const { frame: f, tiers } = sim.world.layout.buildings.find((o) => o.id === b.place.spec.building)!;
+  const t = tiers[0]!;
   const x = t.maxX + 1.3;
-  return sim.roadblocks.post({ x, z: t.minZ - 1.6, heading: Math.PI / 2 }, [{ x: x - 1.6, z: t.minZ - 3.9 }, { x: x + 1.6, z: t.minZ - 3.9 }], { x: 0, z: 1 }, by, 19);
+  return sim.roadblocks.post({ ...toWorld(f, x, t.minZ - 1.6), heading: worldHeading(f, Math.PI / 2) }, [toWorld(f, x - 1.6, t.minZ - 3.9), toWorld(f, x + 1.6, t.minZ - 3.9)], { x: f.sin, z: f.cos }, by, 19);
 }
 
 /** How many places there are round the front for officers, how far apart (rad) and how far from the door (m). */
 const POSTS = 9;
 const POST_STEP = 0.31;
+/**
+ * Where the units pull up while the bank is robbed, in its plan (d out into the street), the first to come at the first:
+ * before the windows and across from the doors, the last of them (at four stars and more) further along.
+ */
+type Spot2 = Readonly<{ x: number; d: number }>;
+const CARS: readonly Spot2[] = [{ x: 15.6, d: -8.4 }, { x: 25.6, d: -8.8 }, { x: 20.4, d: -12.6 }, { x: 33, d: -9 }, { x: 8.4, d: -12.4 }, { x: 32, d: -13 }, { x: 41, d: -9.6 }, { x: 1, d: -9 }];
+/** Units still on their way go on to the front for this long (s) after he has left the bank. */
+const HEARD = 12;
+/** They swing in from this far before their places, out in the second lane (m). */
+const SWING_IN = 11;
+const SWING_LANE = -11.4;
+/** The loudhailer speaks once this many stand before the bank, and again after so long (s, from and to). */
+const HAIL_AT = 2;
+const HAIL_AGAIN: readonly [number, number] = [22, 32];
+/** One of them tries the door this long after the last (s, from and to), and stands in it for so long (s). */
+const TRY_AFTER: readonly [number, number] = [16, 26];
+const TRY_FOR = 2.6;
+/** He never gets there: another one's turn. */
+const TRY_GIVES_UP = 14;
+
+/** The robbery `slot`'s player is at in the bank's hall, while the police wait for him outside: up to three stars. Null otherwise. */
+function besieged(sim: Sim, slot: PlayerSlot): { b: Bank; h: Heist } | null {
+  const b = banks.get(sim);
+  const h = b?.heist;
+  return b && h && slot.id === h.by && slot.wanted.level < 4 && b.within.has(slot.id) ? { b, h } : null;
+}
+
+/**
+ * Where unit `v` pulls up while `slot`'s player robs the bank, and by way of where, and whether it has come as far as that street; null when it is to go after him, or all
+ * places are taken. At any level, and for as long after he has slipped out as it takes them to hear of it: one that came
+ * round the back instead would shut the alley's other end.
+ */
+export function siegeCar(sim: Sim, v: Vehicle, slot: PlayerSlot): { at: Spot; via: Spot; street: boolean } | null {
+  const b = banks.get(sim);
+  const h = b?.heist;
+  if (!b || !h || slot.id !== h.by || (!b.within.has(slot.id) && h.empty > HEARD)) return null;
+  const { cars } = h;
+  let k = cars.get(v.id);
+  if (k === undefined) {
+    const kept = new Set(sim.vehicles.filter((o) => !o.removed && cars.has(o.id)).map((o) => cars.get(o.id)));
+    k = CARS.findIndex((_, i) => !kept.has(i));
+    if (k < 0) return null;
+    cars.set(v.id, k);
+  }
+  const { place } = b;
+  const c = CARS[k]!;
+  // From whichever end of the street it comes.
+  const now = place.local(v.pos.x, v.pos.z);
+  const end = now.x > c.x ? 1 : -1;
+  return { street: now.d < 0 && now.d > -24, at: place.at(c.x, c.d), via: place.at(c.x + end * SWING_IN, Math.min(SWING_LANE, c.d - 2)) };
+}
+
+/** Whether `v` stands before the bank, out of its crew's hands, for them to stand behind. */
+const parked = (b: Bank, v: Vehicle | null | undefined): v is Vehicle => !!v && !v.removed && !v.driver && v.owner === 'police' && v.speed < 1.5 && Math.hypot(v.pos.x - b.place.door.x, v.pos.z - b.place.door.z) < 24;
+
+/** Where one stands behind the open front door of `car`, on its left (1) or right (-1). */
+function behindDoor(car: Vehicle, side: 1 | -1): Spot {
+  const out = (car.halfW + 0.5) * side;
+  const back = -0.15;
+  const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+  return { x: car.pos.x + cos * out + sin * back, z: car.pos.z - sin * out + cos * back };
+}
+
+/** Behind a front door of his own car, else round the front between the cars. */
+function takePost(sim: Sim, b: Bank, h: Heist, c: Character): Post {
+  const { door } = b.place;
+  const car = c.brain?.car;
+  if (parked(b, car)) {
+    const own = (c.pos.x - car.pos.x) * Math.cos(car.heading) - (c.pos.z - car.pos.z) * Math.sin(car.heading) >= 0 ? 1 : -1;
+    for (const side of [own, -own] as Array<1 | -1>) {
+      if ([...h.posts.values()].some((o) => o.car === car && o.side === side)) continue;
+      const at = behindDoor(car, side);
+      if (sim.world.isFree(at.x, at.z, 0.35)) return { ...at, car, side };
+    }
+  }
+  // From the middle outwards, to either side in turn, the farther ones behind the nearer.
+  const n = [...h.posts.values()].filter((o) => !o.car).length;
+  const k = n % POSTS;
+  const angle = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * POST_STEP + (n >= POSTS ? POST_STEP / 2 : 0);
+  const out = Math.atan2(b.place.outside.x - door.x, b.place.outside.z - door.z);
+  for (let r = 9 + (k % 3) * 1.3; ; r += 1.1) {
+    const at = { x: door.x + Math.sin(out + angle) * r, z: door.z + Math.cos(out + angle) * r };
+    // (Not in a car that stands there, but behind it.)
+    if (r < 18 && sim.vehicles.some((v) => !v.removed && v.speed < 1 && Math.hypot(v.pos.x - at.x, v.pos.z - at.z) < v.halfL + 0.2)) continue;
+    return sim.world.findFreeSpot(at.x, at.z, 0.4, 3) ?? at;
+  }
+}
 
 /**
  * Where officer `c` stands while `slot`'s player robs the bank, and the door he watches: they surround its front and wait
- * for him, up to three stars. Null when he is to go after him: outside, or from the fourth star.
+ * for him, up to three stars, behind the doors of the cars that got there. Null when he is to go after him: outside, or from
+ * the fourth star. `at`: he is the one who tries the bank's door just now.
  */
-export function siegePost(sim: Sim, c: Character, slot: PlayerSlot): (Spot & { door: Spot }) | null {
-  const b = banks.get(sim);
-  const h = b?.heist;
-  if (!b || !h || slot.id !== h.by || slot.wanted.level >= 4 || !b.within.has(slot.id) || b.place.contains(c.pos.x, c.pos.z)) return null;
-  const { door } = b.place;
-  let post = h.posts.get(c.id);
-  if (!post) {
-    // From the middle outwards, to either side in turn, the farther ones behind the nearer.
-    const k = h.posts.size % POSTS;
-    const angle = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * POST_STEP + (h.posts.size >= POSTS ? POST_STEP / 2 : 0);
-    const out = Math.atan2(b.place.outside.x - door.x, b.place.outside.z - door.z);
-    const r = 9 + (k % 3) * 1.3;
-    const at = { x: door.x + Math.sin(out + angle) * r, z: door.z + Math.cos(out + angle) * r };
-    post = sim.world.findFreeSpot(at.x, at.z, 0.4, 3) ?? at;
-    h.posts.set(c.id, post);
+export function siegePost(sim: Sim, c: Character, slot: PlayerSlot): (Post & { door: Spot; tries: boolean }) | null {
+  const s = besieged(sim, slot);
+  if (!s || s.b.place.contains(c.pos.x, c.pos.z)) return null;
+  const { b, h } = s;
+  const { door, plan } = b.place;
+  if (h.tries?.id === c.id) {
+    // Up the steps and to the leaf, to look in.
+    return { ...b.place.at(plan.door.x + 0.35, -0.3), door: b.place.at(plan.door.x, 9), tries: true };
   }
-  return { ...post, door };
+  let post = h.posts.get(c.id);
+  if (post?.car && !parked(b, post.car)) post = undefined;
+  if (!post) h.posts.set(c.id, (post = takePost(sim, b, h, c)));
+  // (His car may still have rolled a little, or been shoved.)
+  return { ...post, ...(post.car && behindDoor(post.car, post.side!)), door, tries: false };
+}
+
+/** The loudhailer, and one of those outside at the door every so often. */
+function updateSiege(sim: Sim, b: Bank, h: Heist, by: PlayerSlot, dt: number): void {
+  if (!besieged(sim, by)) {
+    h.tries = null;
+    return;
+  }
+  const there = sim.characters.filter((c) => {
+    const at = h.posts.get(c.id);
+    return at && c.alive && !c.removed && c.state === 'normal' && Math.hypot(c.pos.x - at.x, c.pos.z - at.z) < 1.2;
+  });
+  h.hail -= dt;
+  if (h.hail <= 0 && there.length >= HAIL_AT && b.talk <= 0) {
+    say(sim, b, there[0]!, HAILER, h.hailed ? 'again' : 'hail', by.tag);
+    h.hailed = true;
+    h.hail = b.rng.range(...HAIL_AGAIN);
+  }
+  const t = h.tries;
+  if (t) {
+    const c = sim.characters.find((o) => o.id === t.id && o.alive && !o.removed);
+    const door = b.place.at(b.place.plan.door.x, -0.3);
+    t.time += dt;
+    if (c && !t.there && Math.hypot(c.pos.x - door.x, c.pos.z - door.z) < 1) [t.there, t.time] = [true, 0];
+    // With a gun on him he thinks better of it.
+    if (c && (t.there ? t.time < TRY_FOR && !(t.time > 0.6 && aimsAt(sim, by, c, AIM_RANGE)) : t.time < TRY_GIVES_UP)) return;
+    h.tries = null;
+    h.nextTry = b.rng.range(...TRY_AFTER);
+    return;
+  }
+  // Never the last two outside.
+  if (there.length <= 2 || (h.nextTry -= dt) > 0) return;
+  h.tries = { id: b.rng.pick(there).id, there: false, time: 0 };
 }
 
 /**
@@ -713,7 +864,9 @@ export function roundBlock(sim: Sim, c: Character, tx: number, tz: number): Spot
   const at = place.local(c.pos.x, c.pos.z);
   // (Behind the bank and not in it; bound for its room, or for the street before it.)
   if (at.d < 0.5 || place.contains(c.pos.x, c.pos.z) || (to.d > 0.5 && !place.contains(tx, tz))) return null;
-  const { rect: r, frame: f } = sim.world.blockNear(place.door.x, place.door.z);
+  const block = sim.world.blockNear(place.door.x, place.door.z);
+  if (sim.world.layout.shape) return alongKerb(block.outline, place.frame, c.pos, place.door);
+  const { rect: r, frame: f } = block;
   const edge = 7;
   const kerb = 2;
   // In the block's plan, which is the bank's own.
@@ -726,6 +879,25 @@ export function roundBlock(sim: Sim, c: Character, tx: number, tz: number): Spot
   // Between the houses: out the way he came.
   const alley = sim.world.places.bank!.bay!.maxX;
   return x > alley + 9 ? toWorld(f, r.maxX - kerb, z) : toWorld(f, x, row);
+}
+
+/** The next spot on the shorter way along a bent block's pavement from `from` to `to`; from between the houses, out by the nearer end of the alley. */
+function alongKerb(outline: Float64Array, bank: Frame, from: Spot, to: Spot): Spot {
+  const p = insetLoop(outline, 2);
+  const walk = Float64Array.from([...p, p[0]!, p[1]!]);
+  const at = nearestOnLine(walk, from.x, from.z);
+  if (at.d > 5) {
+    const ends = [-1, 1].flatMap((way) => {
+      const [x, z] = [from.x + bank.sin * 150 * way, from.z + bank.cos * 150 * way];
+      const hit = crossing([from.x, from.z, x, z], walk);
+      return hit ? [{ x: hit.x, z: hit.z, s: hit.sa }] : [];
+    });
+    return ends.reduce((a, b) => (b.s < a.s ? b : a));
+  }
+  const all = lineLength(walk);
+  const gap = (((nearestOnLine(walk, to.x, to.z).s - at.s) % all) + all) % all;
+  const s = gap < all / 2 ? at.s + Math.min(gap, 6) : at.s - Math.min(all - gap, 6);
+  return pointAt(walk, (s + all) % all);
 }
 
 // ---------------------------------------------------------------------------

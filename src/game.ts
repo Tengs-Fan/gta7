@@ -239,6 +239,13 @@ export class Game {
     const node = sim.roads.node(5, 5);
     p.pos.x = node.x + node.halfX + 2.2;
     p.pos.z = node.z + node.halfZ + 2.2;
+    const { shape } = this.world.layout;
+    if (shape) {
+      // The same corner where the streets bend: in from the kerb.
+      const c = shape.cornerSpot(node.id, 2);
+      p.pos.x = c.x + c.nx * 2.2;
+      p.pos.z = c.z + c.nz * 2.2;
+    }
     p.pos.y = this.world.groundHeight(p.pos.x, p.pos.z);
     sim.cheats.godMode = true;
     sim.clock.rate = 0;

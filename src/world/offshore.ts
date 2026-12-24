@@ -47,6 +47,9 @@ const TURBINE_ROWS: ReadonlyArray<{ z: number; x: readonly number[] }> = [
 /** The Key: a body of rock and turf, and a knoll to its north where the battery stands. */
 const KEY_RECTS: readonly Rect[] = [mkRect(215, -660, 285, -610), mkRect(230, -680, 270, -655)];
 
+/** Its shore on a plan that bends, clockwise. */
+const KEY_COAST = [230, -680, 270, -680, 270, -660, 285, -660, 285, -610, 215, -610, 215, -660, 230, -660];
+
 /** Fort Contraband's ground plan: the yard inside its walls. */
 const FORT = mkRect(232, -676, 268, -640);
 const WALL_T = 0.8;
@@ -56,6 +59,7 @@ export function buildOffshore(layout: CityLayout): void {
   for (const row of TURBINE_ROWS) for (const x of row.x) addProp(layout, 'turbine', x, row.z, 0, 1, WATER_Y);
 
   layout.headlands.push({ name: KEY_NAME, y: CURB_H, rects: [...KEY_RECTS] });
+  layout.shape?.addLand({ pts: Float64Array.from(KEY_COAST), edge: KEY_COAST.filter((_, k) => k % 2 === 0).map(() => 'rock') });
   // Turf over the rock; bare dirt in the fort's yard and along the path down to the jetty.
   const path = mkRect(247, FORT.maxZ, 253, -610);
   const [body, knoll] = KEY_RECTS as [Rect, Rect];

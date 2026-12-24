@@ -12,6 +12,7 @@ import { onTheWay } from './onTheWay';
 import { letOut } from './rider';
 import type { MissionCtx, Wait } from './runner';
 import { stopWalk, walkTo } from './walk';
+import { laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 
 const spared = new WeakSet<Sim>();
 
@@ -85,7 +86,7 @@ export function* bennysChoice(m: MissionCtx, benny: Character): Generator<Wait, 
   const { sim } = m;
   const down = () => !benny.alive || benny.removed;
   const { stop, index } = busOutOfTown(sim, benny.pos);
-  const at = { x: stop.lane.sx + stop.lane.dx * (stop.s - BUS_L / 2), z: stop.lane.sz + stop.lane.dz * (stop.s - BUS_L / 2) };
+  const at = { x: laneX(stop.lane, stop.s - BUS_L / 2), z: laneZ(stop.lane, stop.s - BUS_L / 2) };
   const mk = m.mark(at, 'Bus out of town', 0x3dd9ff, 6);
 
   // On his knees or on his way to the car that stops for him.
@@ -134,7 +135,7 @@ export function* bennysChoice(m: MissionCtx, benny: Character): Generator<Wait, 
     const want = benny.vehicle ? (sim.wanted.level > 0 ? 'Lose the cops first' : 'Put Benny on the bus out of town') : 'Benny has given up: shoot him, or stop a car beside him and put him on a bus out of town';
     if (!down() && m.objectiveText !== want) m.objective(want);
     if (bus || !benny.vehicle || sim.distToPlayer(at.x, at.z) > 210) return;
-    bus = m.spawnVehicle('bus', at.x, at.z, stop.lane.heading);
+    bus = m.spawnVehicle('bus', at.x, at.z, laneHeading(stop.lane, stop.s - BUS_L / 2));
     m.addDriver(bus, 'civilian', 'traffic');
     driver = bus.ai;
     driver?.setLane(stop.lane, stop.s - BUS_L / 2);
@@ -163,9 +164,9 @@ export function* bennysChoice(m: MissionCtx, benny: Character): Generator<Wait, 
   benny.brain!.threat = null;
   const b = bus!;
   const door = seatExit(b, 1, b.halfW + 0.7);
-  const { lane } = stop;
-  door.x = at.x + lane.dx * (BUS_L / 2 - 1.3) - lane.dz * (b.halfW + 0.7);
-  door.z = at.z + lane.dz * (BUS_L / 2 - 1.3) + lane.dx * (b.halfW + 0.7);
+  const [dx, dz] = [laneDX(stop.lane, stop.s - BUS_L / 2), laneDZ(stop.lane, stop.s - BUS_L / 2)];
+  door.x = at.x + dx * (BUS_L / 2 - 1.3) - dz * (b.halfW + 0.7);
+  door.z = at.z + dz * (BUS_L / 2 - 1.3) + dx * (b.halfW + 0.7);
   walkTo(sim, benny, door.x, door.z, 2.4);
   m.call(...GOODBYE);
   let t = 0;

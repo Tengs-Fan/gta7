@@ -56,6 +56,13 @@ export interface CellRange {
   bj2: number;
 }
 
+/** A private drive into a block: paving with a turning circle at its end, off the lane graph. */
+export interface PlanDrive {
+  pts: Float64Array;
+  width: number;
+  circle: number;
+}
+
 /**
  * The city's shape: where its junctions stand and how its streets run. A street is named by its place in the grid,
  * `h<i>,<j>` from junction (i, j) to (i + 1, j) and `v<i>,<j>` from (i, j) to (i, j + 1). The county's gateways, (0, 2) and
@@ -79,6 +86,8 @@ export interface StreetPlan {
   /** The land's edge without the canal, which is cut along line 3; round the ring road with today's bays when left out. */
   coast?: readonly Coast[];
   beach?: Beach;
+  /** The blocks' private drives, each from its street into the block its circle lies in. */
+  drives?: readonly PlanDrive[];
 }
 
 /** The straight grid: the city as it was. */
