@@ -4,7 +4,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QUALITY } from '../../src/render/quality';
 import { GameRenderer, seaCrossing } from '../../src/render/renderer';
 import { QUAY_FOAM_REACH, SHORE_GLSL, seaGrid, seaHeightAt, seaUniforms, seaWaveUniforms, setSeaFade, snapSea, surfPhases, updateSea } from '../../src/render/sea';
@@ -86,6 +88,11 @@ vi.mock('three', async (importOriginal) => {
   }
   return { ...actual, WebGLRenderer: FakeWebGLRenderer };
 });
+
+// Every renderer here builds the whole city: what one leaves behind goes before the next is made, or they pile up to gigabytes.
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc') as () => void;
+afterEach(() => collect());
 
 const DT = 1 / 60;
 const HDR = { renderer: '', halfFloat: true };

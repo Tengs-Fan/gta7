@@ -3,7 +3,7 @@
 // Everything is measured from the layout's coast and beach, whatever their shape. No three.js here.
 
 import { CURB_H, SAND_DROP, SEABED_Y, WATER_Y } from '../world/constants';
-import type { CityLayout } from '../world/layout';
+import { waterAt, type CityLayout } from '../world/layout';
 import { OutlineIndex } from '../world/outline';
 
 /** The sand's drop-off into deep water past the beach's end (CityView.buildCoast), m. */
@@ -11,6 +11,8 @@ export const DROP_OFF = 25;
 /** The map's texel (m), and how far (m) it reaches past the coast: the drawn shelf has fallen to the abyss by there. */
 export const SHORE_CELL = 2;
 const SHORE_MARGIN = 230;
+/** How far (m) the coves' still water and the open sea run into each other at their mouths. */
+const SHUT_SOFT = 24;
 /** The sand's shallows end this far (m) off the beach's ends, and the surf this far. */
 const OFF_END = 40;
 const SURF_END = 4;
@@ -35,7 +37,7 @@ export interface ShoreMap {
   minZ: number;
   nx: number;
   nz: number;
-  /** Depth (m), metres out from the nearest wall, metres out from the land and its sand (both less than 0 inside), and the surf's share. */
+  /** Depth (m), metres out from the nearest wall, metres out from the land and its sand (both less than 0 inside), and the surf's share or, below 0, how enclosed the water is. */
   data: Float32Array;
 }
 
@@ -48,7 +50,7 @@ export class SeaShore {
   readonly beachX: number;
   private baked: ShoreMap | null = null;
 
-  constructor(private readonly layout: Pick<CityLayout, 'beach' | 'coast'>) {
+  constructor(private readonly layout: CityLayout) {
     this.top = layout.beach.top;
     this.foot = layout.beach.foot;
     this.z0 = this.top[1]!;
@@ -97,6 +99,34 @@ export class SeaShore {
     return Math.max(0, d + Math.hypot(x - (m.minX + (u + 0.5) * SHORE_CELL), z - (m.minZ + (v + 0.5) * SHORE_CELL)));
   }
 
+  /** How far each texel lies in the water cut into the land, 0 (the open sea) to 1: its share of the water within SHUT_SOFT m. */
+  private enclosed(land: OutlineIndex, minX: number, minZ: number, nx: number, nz: number): Float32Array {
+    const { layout } = this;
+    const out = new Float32Array(nx * nz);
+    const r = SHUT_SOFT / SHORE_CELL;
+    const [i1, j1] = [nx - 1, nz - 1];
+    const cell = (v: number, min: number) => Math.floor((v - min) / SHORE_CELL);
+    for (const w of layout.water) {
+      const [x0, x1] = [Math.max(0, cell(w.bounds.minX, minX) - 2 * r), Math.min(i1, cell(w.bounds.maxX, minX) + 2 * r)];
+      const [z0, z1] = [Math.max(0, cell(w.bounds.minZ, minZ) - 2 * r), Math.min(j1, cell(w.bounds.maxZ, minZ) + 2 * r)];
+      const [cols, rows] = [x1 - x0 + 1, z1 - z0 + 1];
+      let own = new Float32Array(cols * rows);
+      let wet = new Float32Array(cols * rows);
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        const [x, z] = [minX + (x0 + i + 0.5) * SHORE_CELL, minZ + (z0 + j + 0.5) * SHORE_CELL];
+        const at = waterAt(layout, x, z);
+        if (at === w) own[j * cols + i] = 1;
+        if (at || !land.contains(x, z)) wet[j * cols + i] = 1;
+      }
+      for (const across of [true, false]) [own, wet] = [boxSum(own, cols, rows, r, across), boxSum(wet, cols, rows, r, across)];
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        const [q, k] = [j * cols + i, (z0 + j) * nx + x0 + i];
+        if (own[q]!) out[k] = Math.max(out[k]!, own[q]! / wet[q]!);
+      }
+    }
+    return out;
+  }
+
   private bake(): ShoreMap {
     const { coast } = this.layout;
     const box = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
@@ -119,6 +149,7 @@ export class SeaShore {
     const walls = distances(edges(true), minX, minZ, nx, nz);
     const all = distances(edges(false), minX, minZ, nx, nz);
     const deep = WATER_Y - SEABED_Y;
+    const shut = this.enclosed(land, minX, minZ, nx, nz);
     const beachBox = { x0: Math.min(...this.top.filter((_, k) => k % 2 === 0)) - OFF_END, x1: Math.max(...this.foot.filter((_, k) => k % 2 === 0)) + DROP_OFF + OFF_END };
     for (let j = 0; j < nz; j++) {
       const z = minZ + (j + 0.5) * SHORE_CELL;
@@ -131,11 +162,27 @@ export class SeaShore {
         data[k * 4] = sand ? this.depth(x, z) : deep;
         data[k * 4 + 1] = side * walls[k]!;
         data[k * 4 + 2] = side * all[k]!;
-        data[k * 4 + 3] = sand ? this.onBeach(x, z) : 0;
+        data[k * 4 + 3] = (sand && this.onBeach(x, z)) || -shut[k]!;
       }
     }
     return { minX, minZ, nx, nz, data };
   }
+}
+
+/** Every texel's sum over the `r` texels either side of it along the rows (`across`) or the columns. */
+function boxSum(a: Float32Array, cols: number, rows: number, r: number, across: boolean): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(a.length);
+  const [n, step, lines, next] = across ? [cols, 1, rows, cols] : [rows, cols, cols, 1];
+  for (let l = 0; l < lines; l++) {
+    let sum = 0;
+    for (let i = 0; i < Math.min(r, n); i++) sum += a[l * next + i * step]!;
+    for (let i = 0; i < n; i++) {
+      if (i + r < n) sum += a[l * next + (i + r) * step]!;
+      if (i - r > 0) sum -= a[l * next + (i - r - 1) * step]!;
+      out[l * next + i * step] = sum;
+    }
+  }
+  return out;
 }
 
 /** Distance (m) from every texel's centre to the nearest of `segs`: each texel asks its neighbours for theirs, down and up the map. */

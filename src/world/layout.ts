@@ -16,6 +16,7 @@ import {
 } from './constants';
 import { buildOffshore, type Offshore } from './offshore';
 import { layRows, standOn, type Parcel } from './rows';
+import { layGreens } from './greens';
 import { layWedges } from './wedges';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { settleTerrain, type Rise } from './terrain';
@@ -802,7 +803,10 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = cityPl
   buildCountry(layout);
   layout.firstQuaySignal = layout.props.length;
   layout.props.push(...quaySignals);
-  if (bent) layWedges(layout);
+  if (bent) {
+    layWedges(layout);
+    layGreens(layout);
+  }
 
   // Once drown() has closed the bays' roads.
   if (!bent) {
