@@ -8,7 +8,7 @@ import { ATTRACTIONS, buildAttractions, type Attraction } from './attractions';
 import { buildCountry, noCountry, type Country } from './country';
 import { CityShape, type FaceSide } from './cityShape';
 import { IDENTITY, inPlanRect, planRect, rectCentre, toWorld, worldHeading, type Frame, type PlanRect, worldX, worldZ } from './frame';
-import { crossing, lineCum, lineLength, OutlineIndex, pointAt } from './outline';
+import { crossing, lineCum, lineLength, nearestOnLine, OutlineIndex, pointAt } from './outline';
 import { buildMonorail, noMonorail, type Monorail } from './monorail';
 import {
   AVENUE_W, BEACH_W, BOARDWALK_W, CITY_SEED, CROSSWALK_W, CURB_H, GRID_N, PED_INSET,
@@ -18,7 +18,7 @@ import { buildOffshore, type Offshore } from './offshore';
 import { layRows, standOn, type Parcel } from './rows';
 import { layWedges } from './wedges';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
-import { settleTerrain, type Rise } from './terrain';
+import { HEAD_BROW, settleTerrain, type Rise } from './terrain';
 
 export interface Rect {
   minX: number;
@@ -956,14 +956,16 @@ function shapeCity(layout: CityLayout, sea: NonNullable<StreetPlan['sea']>): voi
     block.outline = face.pts;
     Object.assign(block, shape.lotOf(face));
   }
-  // Azura Point as far as the coast lets it reach, its lookout at the cliff.
+  // Azura Point as far as the coast lets it reach.
   const point = layout.headlands.find((h) => h.name === 'Azura Point')!;
   const [base, tip] = point.rects as [Rect, Rect];
   const cx = rectCX(tip);
   point.box = shape.pointAt(cx, base.maxZ);
   base.maxZ = point.box.maxZ;
   while (tip.minZ > point.box.minZ && shape.isLand(cx - LOOKOUT_HALF, tip.minZ - 1) && shape.isLand(cx + LOOKOUT_HALF, tip.minZ - 1)) tip.minZ--;
-  while (!shape.isLand(cx - LOOKOUT_HALF, tip.minZ) || !shape.isLand(cx + LOOKOUT_HALF, tip.minZ)) tip.minZ++;
+  // The lookout and the lighthouse stand on the level top, back from the brow.
+  const toSea = (x: number) => Math.min(...layout.coast.map((c) => nearestOnLine(c.pts, x, tip.minZ, true).d));
+  while (Math.min(toSea(cx - LOOKOUT_HALF), toSea(cx), toSea(cx + LOOKOUT_HALF)) < HEAD_BROW) tip.minZ++;
   for (const name of [CANAL.name, ...sea.map((s) => s.name)]) layout.water.push({ name, rects: [], bounds: shape.waterBounds(name), area: [] });
   for (const street of layout.streets) {
     for (const span of shape.overWater(street)) {

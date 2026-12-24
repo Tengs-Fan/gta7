@@ -145,13 +145,14 @@ const shades = new WeakMap<StaticWorld, Array<{ canvas: HTMLCanvasElement; x: nu
 function hillshade(world: StaticWorld): Array<{ canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number }> {
   let out = shades.get(world);
   if (!out) {
-    out = [world.layout.rises, world.layout.country.rises].flatMap((rises) => rises.map((r) => shadeOf(rises, r)));
+    const { rises, shape, country } = world.layout;
+    out = [...rises.map((r) => shadeOf(rises, r, shape ? (x, z) => shape.isLand(x, z) : undefined)), ...country.rises.map((r) => shadeOf(country.rises, r))];
     shades.set(world, out);
   }
   return out;
 }
 
-function shadeOf(rises: readonly Rise[], r: Rise): { canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number } {
+function shadeOf(rises: readonly Rise[], r: Rise, dry: (x: number, z: number) => boolean = () => true): { canvas: HTMLCanvasElement; x: number; z: number; w: number; h: number } {
   const b = riseBounds(r);
   const w = Math.max(1, Math.ceil((b.maxX - b.minX) / SHADE_CELL));
   const h = Math.max(1, Math.ceil((b.maxZ - b.minZ) / SHADE_CELL));
@@ -164,7 +165,7 @@ function shadeOf(rises: readonly Rise[], r: Rise): { canvas: HTMLCanvasElement; 
     for (let i = 0; i < w; i++) {
       const x = b.minX + (i + 0.5) * SHADE_CELL;
       const z = b.minZ + (j + 0.5) * SHADE_CELL;
-      if (y(x, z) <= 0) continue;
+      if (y(x, z) <= 0 || !dry(x, z)) continue;
       const gx = (y(x + 1, z) - y(x - 1, z)) / 2;
       const gz = (y(x, z + 1) - y(x, z - 1)) / 2;
       // Facing away from the light (> 0) or towards it (< 0).
@@ -236,7 +237,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number): void {
     }
     for (const r of country.land) fillRect(ctx, r, COUNTY.land);
   }
-  if (country.coast.length) {
+  if (layout.shape) {
     // The wild plots are their woods; the others keep their fences' lines, the lake's shore drawn over them.
     ctx.beginPath();
     for (let i = country.firstProp; i < layout.props.length; i++) {
