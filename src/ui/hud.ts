@@ -1420,7 +1420,7 @@ export class Hud {
       this.routeTimer = 1;
       this.routeColor = target.color;
       this.routeWaypoint = this.waypoint;
-      this.route = gpsRoute(sim, target.x, target.z, this.localPlayerId);
+      this.route = gpsRoute(sim, target.x, target.z, this.localPlayerId, true);
     }
     if (!target) {
       this.route = [];
