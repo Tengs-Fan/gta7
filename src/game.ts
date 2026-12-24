@@ -90,6 +90,24 @@ function isLocal(e: { playerId?: number }): boolean {
  */
 export const NEW_GAME_HOUR = 17;
 
+/** See Game.makeParts. */
+export interface GameParts {
+  settings: Settings;
+  world: StaticWorld;
+  mapImage: MapImage;
+  autoTier: QualityTier;
+  renderer: GameRenderer;
+}
+
+/** The parts made in one go, for those who show no loading bar. */
+function allParts(canvas: HTMLCanvasElement): GameParts {
+  const making = Game.makeParts(canvas);
+  for (;;) {
+    const step = making.next();
+    if (step.done) return step.value;
+  }
+}
+
 export class Game {
   readonly world: StaticWorld;
   readonly renderer: GameRenderer;
@@ -173,13 +191,30 @@ export class Game {
     pending: (id) => this.hud.hintPending(id),
   });
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly ui: HTMLElement) {
-    this.settings = loadSettings();
-    this.world = new StaticWorld();
-    this.mapImage = new MapImage(this.world);
+  /**
+   * What takes long to make: the city and its pictures. Yields how much of it is done, 0 to 1, whenever the page may
+   * draw; made in one go it kept Firefox from answering for up to a minute.
+   */
+  static *makeParts(canvas: HTMLCanvasElement): Generator<number, GameParts> {
+    const settings = loadSettings();
+    yield 0;
+    const world = new StaticWorld();
+    yield 0.05;
+    const mapImage = new MapImage(world);
     const gpu = probeGpu();
-    this.autoTier = pickTier({ renderer: gpu.renderer, ...displayInfo() });
-    this.renderer = new GameRenderer(canvas, this.world, { quality: this.tierOf(this.settings.quality), fov: this.settings.fov, gpu });
+    const autoTier = pickTier({ renderer: gpu.renderer, ...displayInfo() });
+    const quality = settings.quality === 'auto' ? autoTier : settings.quality;
+    const renderer = new GameRenderer(canvas, world, { quality, fov: settings.fov, gpu, inSteps: true });
+    for (const done of renderer.building) yield 0.05 + 0.95 * done;
+    return { settings, world, mapImage, autoTier, renderer };
+  }
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly ui: HTMLElement, parts = allParts(canvas)) {
+    this.settings = parts.settings;
+    this.world = parts.world;
+    this.mapImage = parts.mapImage;
+    this.autoTier = parts.autoTier;
+    this.renderer = parts.renderer;
     this.renderer.crowd.voice = (c, out) => this.audio.mouthOf(c, this.renderer.crowd.localVehicle, out);
     this.input = new Input(canvas);
     this.input.attach();

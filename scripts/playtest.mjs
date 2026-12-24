@@ -105,7 +105,7 @@ const t = {
   },
   async boot() {
     await page.goto(url, { waitUntil: 'load' });
-    await page.waitForFunction(() => window.__gta7 && window.__gta7.state().frames > 20, null, { timeout: 90_000 });
+    await page.waitForFunction(() => window.__gta7 && window.__gta7.state().frames > 20 && !window.__gta7.state().render.shadersLeft, null, { timeout: 90_000 });
   },
   async newGame() {
     await page.click('button[data-id="new"]');

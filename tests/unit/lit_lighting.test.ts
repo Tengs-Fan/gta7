@@ -284,13 +284,12 @@ describe('street-lamp haze', () => {
     r.lightSprites.haze.update(1, 0, 800);
     expect(haze.visible).toBe(true);
     // The warm-up compiles it although it is hidden by day.
-    const seen: boolean[] = [];
-    (r.renderer as unknown as { compile: () => void }).compile = () => seen.push(haze.visible);
+    const seen: unknown[] = [];
+    (r.renderer as unknown as { compile: (o: THREE.Object3D) => void }).compile = (o) => o.traverse((x) => seen.push((x as THREE.Points).material));
     (r.renderer as unknown as { setRenderTarget: () => void }).setRenderTarget = () => {};
     r.lightSprites.haze.update(0, 0, 800);
     r.setQuality('medium');
-    expect(seen.length).toBeGreaterThan(0);
-    expect(seen.every(Boolean)).toBe(true);
+    expect(seen).toContain(haze.material);
     expect(haze.visible).toBe(false);
   });
 });

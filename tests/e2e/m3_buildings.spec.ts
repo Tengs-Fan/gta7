@@ -43,6 +43,8 @@ test.describe('mission 3 buildings', () => {
           const R = g.game.renderer;
           R.setQuality(tier);
           ${frames(30)}
+          // The new tier's shaders are built one a frame: counted when the last of them is there.
+          while (g.state().render.shadersLeft) await new Promise((r) => requestAnimationFrame(r));
           const m = R.city.materials.facades.get('office');
           const st = g.state();
           return {

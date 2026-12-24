@@ -49,9 +49,13 @@ export async function boot(page: Page, path = '/?intro=0', opts: { weather?: 'cl
     };
   });
   await page.goto(path);
-  await page.waitForFunction(() => (window as Api).__gta7?.state().frames > 20, null, { timeout: 90_000 });
+  // And the rarer shaders, built while the title runs: a spec that counts programs starts from the full set.
+  await page.waitForFunction(() => { const s = (window as Api).__gta7?.state(); return s?.frames > 20 && !s.render.shadersLeft; }, null, { timeout: 90_000 });
   return errors;
 }
+
+/** Waits until the shaders are all built: after a change of quality the new tier's come one a frame. */
+export const shadersBuilt = (page: Page) => page.waitForFunction(() => !(window as Api).__gta7.state().render.shadersLeft, null, { timeout: 60_000 });
 
 /** Clicks NEW GAME, and YES when there is a save and the game asks before replacing it (the dialog opens on NO). */
 export async function newGame(page: Page): Promise<void> {
