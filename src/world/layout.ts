@@ -823,7 +823,14 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
   buildCoast(layout, new Rng(seed === CITY_SEED ? COAST_STATE : hashInts(seed, 6151)));
   buildRamps(layout);
   removePropsInRamps(layout);
-  layout.props = layout.props.filter((p) => (p.kind === 'boat' ? !bent || !layout.shape!.isLand(p.x, p.z) : !waterAt(layout, p.x, p.z)));
+  layout.props = layout.props.filter((p) => {
+    if (p.kind === 'boat') return !bent || !layout.shape!.isLand(p.x, p.z);
+    if (!waterAt(layout, p.x, p.z)) return true;
+    // A junction's corner at a bridge's head is the bridge's footway: its light stands on that.
+    const deck = bent && p.kind === 'signal' ? layout.decks.find((d) => inPlanRect(d.frame, d.rect, p.x, p.z)) : undefined;
+    if (deck) p.y = deck.y;
+    return !!deck;
+  });
   // No street tree before a landmark's front.
   for (const { id, frame } of layout.sights) {
     const { open, deep } = SIGHTS[id];

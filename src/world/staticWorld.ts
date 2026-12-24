@@ -573,9 +573,10 @@ export class StaticWorld {
     if (!indoors && this.places.containing(x, z, r)) return false;
     const b = this.layout.bounds;
     if (x < b.worldMinX + 1 || x > b.worldMaxX - 1 || z < b.worldMinZ + 1 || z > b.worldMaxZ - 1) return false;
-    const depth = this.waterDepth(x, z);
+    const ground = this.groundHeight(x, z);
+    const depth = WATER_Y - ground;
     if (!allowWater && depth > 0.3) return false;
-    const y = depth > SWIM_DEPTH ? WATER_Y - FLOAT_FEET : this.groundHeight(x, z);
+    const y = depth > SWIM_DEPTH ? WATER_Y - FLOAT_FEET : ground;
     let free = true;
     this.grid.query(x - r, z - r, x + r, z + r, (c) => {
       if (!free) return;
