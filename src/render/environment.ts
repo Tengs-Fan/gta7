@@ -45,6 +45,9 @@ const KEYS: Key[] = [
   { h: 17.4, top: 0x3c72b8, horizon: 0xe0cdb4, sun: 0xffba80, hemiI: 0.68, exposure: 1.03 },
   { h: 18.4, top: 0x3a5a94, horizon: 0xff9a58, sun: 0xff8040, hemiI: 0.6, exposure: 1.08 },
   { h: 19.4, top: 0x161e44, horizon: 0xb44a3e, sun: 0xff5a30, hemiI: 0.36, exposure: 1.05 },
+  // (An hour after sunset the sky's foot is dusky violet: halfway to the night from 19:24 by the straight way it was red still,
+  // and every tower a kilometre off with it.)
+  { h: 20, top: 0x0d1432, horizon: 0x463a68, sun: 0xb07890, hemiI: 0.3, exposure: 1.02 },
   { h: 20.6, top: 0x070c20, horizon: 0x1e2648, sun: 0x8fa8ff, hemiI: 0.24, exposure: 1.0 },
   { h: 24, top: 0x03060f, horizon: 0x0b1530, sun: 0x8fa8ff, hemiI: 0.22, exposure: 1.0 },
 ];
@@ -542,6 +545,14 @@ export function evening(sunY: number): number {
 const FOG_NEAR_HAZY = -80;
 /** ...and where little of the sky is seen: the air between towers is in shade as the street is, and drawn from the lens on it lay over it as an orange film. */
 const FOG_NEAR_SHADED = 40;
+/** ...and out in the open, where one looks a kilometre through it and no wall shades it: over the bay, on the beach. */
+const FOG_NEAR_OPEN = 15;
+/** The share of the low sun's haze, and of the light the sun throws in it, that is left out there: a skyline stands against the sun as a shape. */
+const OPEN_HAZE = 0.72;
+const OPEN_SUN = 0.55;
+/** The night's haze by its light: among the lamps, and out in the open, where the sky lights it. */
+const NIGHT_HAZE = new THREE.Vector3(1.1, 0.85, 0.62);
+const NIGHT_HAZE_OPEN = new THREE.Vector3(0.36, 0.45, 0.66);
 const HAZY = 0.0013;
 /** Fog distances at full haze, as a share of the clear ones. */
 const HAZE_FAR = 0.45;
@@ -1397,7 +1408,7 @@ export class Environment {
     this.scene.environmentIntensity = open / (Math.PI * Math.max(luminance(up), 1e-4));
     const f = this.frame;
     f.sky.set(up.r, up.g, up.b).multiplyScalar(Math.PI * this.scene.environmentIntensity);
-    f.fill.set(0, 0, 0);
+    f.veil.set(cloud, 0, 0);
     // The hemisphere light is the lightning's alone.
     this.hemi.color.setRGB(0.8, 0.88, 1);
     this.hemi.groundColor.setRGB(0.25, 0.27, 0.3);
@@ -1411,12 +1422,16 @@ export class Environment {
     const low = 1 - smoothstep(0.12, 0.75, y);
     const a = this.air;
     a.density = (lerp(0.0005, 0.0013, low) * (1 - 0.5 * night) + 0.0011 * rain + 0.0006 * cloud) * (1 + 2.5 * haze);
-    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, lerp(lerp(FOG_NEAR_HAZY, FOG_NEAR_SHADED, low * clamp((this.eyeOpen - 1) / 0.3, 0, 1)), FOG_NEAR_EVENING, evening(y)), clamp(a.density / HAZY, 0, 1));
+    // How far out in the open the eye is: 1 on the water, the beach and the meadows, 0 between walls.
+    const out = 1 - clamp((this.eyeOpen - 1) / 0.3, 0, 1);
+    const clearLow = out * low * (1 - night) * (1 - cloud);
+    a.density *= lerp(1, OPEN_HAZE, clearLow);
+    if (!this.marchedAir) this.fog.near = lerp(this.fog.near, lerp(lerp(lerp(FOG_NEAR_HAZY, FOG_NEAR_OPEN, out), FOG_NEAR_SHADED, low * (1 - out)), FOG_NEAR_EVENING, evening(y)), clamp(a.density / HAZY, 0, 1));
     a.dir.copy(this.keyDir);
-    a.sun.copy(f.sun);
+    a.sun.copy(f.sun).multiplyScalar(lerp(1, OPEN_SUN, clearLow));
     const n = 0.03 * night;
     // (Under a low sun the haze takes less of the sky's light than the ground does, or it greys the gold out of the evening.)
-    a.glow.copy(f.sky).multiplyScalar(0.115 * lerp(1, 0.5, low * (1 - night) * (1 - cloud))).add(this.tmpGlow.set(n * 1.1, n * 0.85, n * 0.62));
+    a.glow.copy(f.sky).multiplyScalar(0.115 * lerp(1, 0.5, low * (1 - night) * (1 - cloud))).add(this.tmpGlow.lerpVectors(NIGHT_HAZE, NIGHT_HAZE_OPEN, out).multiplyScalar(n));
   }
 
   /** Centres the sun's shadow map on the focus, snapped to whole texels (the live map size's: 1024 on Medium) as seen from `eye` (snapToTexels). */
