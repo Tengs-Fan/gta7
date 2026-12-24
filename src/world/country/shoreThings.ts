@@ -46,7 +46,7 @@ export function buildShoreThings(layout: CityLayout): void {
       return;
     }
     rocks.push(rock);
-    solids.push({ rect: mkRect(x - size * 0.42, z - size * 0.42, x + size * 0.42, z + size * 0.42), y0: y - 0.2, y1: y + size * 0.75, tag: 'rock', round: true });
+    solids.push({ rect: mkRect(x - size * 0.68, z - size * 0.68, x + size * 0.68, z + size * 0.68), y0: y - 0.2, y1: y + size * 0.75, tag: 'rock', round: true });
   };
   country.coast.forEach(({ pts: p }, curve) => {
     let left = 0;
@@ -70,19 +70,19 @@ export function buildShoreThings(layout: CityLayout): void {
         const rocky = curve > 0 ? curve === 2 || curve === 4 : !wet && rockyShore(x, z);
         if (s < BANK && rocky) {
           // Heaped by the waterline, the big ones first; a few on the grass above.
-          if (rng.chance(0.62)) stone(...by(water * 0.45 + 4 * rng.next() ** 1.5 - 1.2), rng.range(0.9, 2.5) * (rng.chance(0.12) ? 1.35 : 1));
+          if (rng.chance(0.62)) stone(...by(water * 0.45 + 4 * rng.next() ** 1.5 - 1.2), 0.9 + 0.8 * rng.next() ** 1.4 + (rng.chance(0.1) ? 0.6 : 0));
           for (let n = rng.int(0, 2); n > 0; n--) stone(...by(rng.range(-0.8, water + 2.5)), rng.range(0.25, 0.75));
-          if (rng.chance(0.05)) stone(...by(rng.range(-5, -1.5)), rng.range(0.9, 1.7));
+          if (rng.chance(0.05)) stone(...by(rng.range(-5, -1.5)), rng.range(0.9, 1.3));
         } else if (s < BANK && !wet && curve === 0) {
           if (rng.chance(0.06)) stone(...by(rng.range(water * 0.6, water + 2)), rng.range(0.4, 1.2));
-          if (rng.chance(0.34)) {
+          if (rng.chance(0.62)) {
             const [bush, at] = by(rng.range(-6.5, water * 0.55));
             if (Math.sin(bush * 0.11) + Math.sin(at * 0.13 + 1) > -0.7) addProp(layout, 'bush', bush, at, rng.range(0, Math.PI * 2), rng.range(0.5, 1.05), ground(bush, at));
           }
         } else if (s < 0.5 && rng.chance(0.1)) stone(...by(rng.range(water * 0.7, water + 3)), rng.range(0.3, 1.1));
-        if (wet && !(curve > 0 && (rocky || s > BANK)) && Math.sin(x * 0.09 + 1) + Math.sin(z * 0.11) > -0.9) {
-          for (let n = rng.int(1, 3); n > 0; n--) {
-            const [rx, rz] = by(water * 0.7 + 3.4 * rng.next());
+        if (wet && !(curve > 0 && (rocky || s > BANK)) && Math.sin(x * 0.09 + 1) + Math.sin(z * 0.11) > -1.1) {
+          for (let n = rng.int(2, 5); n > 0; n--) {
+            const [rx, rz] = by(water * 0.65 + 4 * rng.next());
             const y = ground(rx, rz);
             if (y < -1.55 || y > -0.45) continue;
             reeds.push({ x: rx, y, z: rz, h: rng.range(1.3, 2.3) - Math.min(0, y + 1), blades: rng.int(4, 8), lean: rng.range(-0.18, 0.18) });

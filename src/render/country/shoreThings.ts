@@ -22,9 +22,11 @@ function lump(seed: number, detail: number): Float32Array {
 
 function lay(g: GeoBuilder, shape: Float32Array, r: PassRock, c: RGB): void {
   const [cos, sin] = [Math.cos(r.yaw) * r.size, Math.sin(r.yaw) * r.size];
+  // Some lie flat, some stand.
+  const tall = 1.05 + 0.55 * ((r.tint * 7) % 1);
   const at = (k: number): [number, number, number] => {
     const [x, y, z] = [shape[k]!, shape[k + 1]!, shape[k + 2]!];
-    return [r.x + x * cos + z * sin, r.y + (y - 0.2) * r.size, r.z - x * sin + z * cos];
+    return [r.x + x * cos + z * sin, r.y + (y * tall - 0.2) * r.size, r.z - x * sin + z * cos];
   };
   for (let k = 0; k < shape.length; k += 9) g.tri(...at(k), ...at(k + 3), ...at(k + 6), [0, 0, 1, 0, 0, 1], c);
 }

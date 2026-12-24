@@ -524,7 +524,10 @@ export function onCountyLand(country: Country, x: number, z: number): boolean {
 
 /** Whether grass grows at (x, z): on the county's land but for the sand, where the coast is drawn. */
 export function onCountyGrass(country: Country, x: number, z: number): boolean {
-  return onCountyLand(country, x, z) && !(country.shore && country.shore.sand(x, z) > 0);
+  const shore = country.shore;
+  if (!shore) return onCountyLand(country, x, z);
+  // Down a bank too, to a metre over the water.
+  return shore.sand(x, z) <= 0 && !inLake(x, z) && shore.at(x, z) < ShoreField.waterline(shore.sandy(x, z)) - 1.5;
 }
 
 /** The plot at (x, z), or null. */

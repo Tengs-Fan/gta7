@@ -113,7 +113,7 @@ export const SHORE_OUT = 60;
  * The distance (m) from the land's edge, more than 0 off the land and less than 0 on it, and how sandy the nearest shore
  * is. From the two come the ground off the land (`floor`) and where the sand begins (`sand`), for the simulation and the
  * drawing alike: in a bay the waterline is 12 m off the land and the sand reaches 14 m in over it, on a headland the
- * waterline is 4 m off and the grass runs down to it.
+ * waterline is 4 m off and the grass runs down into it.
  */
 export class ShoreField {
   private readonly d: Float32Array;
@@ -194,7 +194,7 @@ export class ShoreField {
   /** More than 0 where the shore is sand: metres past the ragged line it begins at. */
   sand(x: number, z: number): number {
     const s = this.sandy(x, z);
-    const begins = s > 0.5 ? -28 * (s - 0.5) : (1 - 2 * s) * (ShoreField.waterline(s) - 0.4);
+    const begins = s > 0.5 ? -28 * (s - 0.5) : Math.min(1, 3.2 * (0.5 - s)) * (ShoreField.waterline(s) + 1.5);
     const ragged = Math.sin(x * 0.31 + 2 * Math.sin(z * 0.17)) + Math.sin(z * 0.27 + 2 * Math.sin(x * 0.13));
     return this.at(x, z) - begins + ragged * 1.1 * Math.min(1, 2 * s);
   }
