@@ -141,6 +141,8 @@ function toCoast(layout: CityLayout, x: number, z: number): { left: number; rock
  * (world/greens.ts; its paths lie on the lawn, ground.ts); the docks and the canal are paved to their edge.
  */
 function lawnIn(layout: CityLayout, x: number, z: number, d: number, ring: boolean, { left, rocks } = toCoast(layout, x, z)): number {
+  // The market and the boats' yard have no lawn.
+  for (const { use, rect: r } of layout.plan.quays ?? []) if (use !== 'sand' && rectContains(r, x, z)) return -Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z);
   if (ring) return Math.min(d - LAWN_FROM, Math.max((left - rocks) * 0.7, left - INLAND, Math.min(d - DEEP.from, left - DEEP.short)));
   if (layout.shape!.seaName(x, z) === 'Port Basin') return -FAR;
   return Math.min(d - 0.05, Math.min(left, rocks) - GREEN_WALK);
@@ -337,7 +339,10 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
     if (cx < b.landMinX) continue;
     const onCoast = cut.get(j * cols + i);
     if (!onCoast && !land.contains(cx, cz)) continue;
-    if (blocks.contains(cx, cz) || roads.isOnRoad(cx, cz) || roads.mouths.some((m) => rectContains(m, cx, cz)) || patches.some((g) => inPlanRect(g.frame, g.rect, cx, cz))) continue;
+    const near = index.near(cx, cz);
+    // Along a canal's green bank the pavement is the block's, and the lawn begins within the cells its edge runs through.
+    const bank = near !== null && kerbs[near.curve]!.kind === 'bank';
+    if ((bank ? near.right < 0 : blocks.contains(cx, cz)) || roads.isOnRoad(cx, cz) || roads.mouths.some((m) => rectContains(m, cx, cz)) || patches.some((g) => inPlanRect(g.frame, g.rect, cx, cz))) continue;
     let rings: P[][] = onCoast ? [...onCoast].flatMap((c) => convex(within(curves[c]!.pts, x0, z0, x1, z1))) : [[corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)]];
     const top = beachX(beach.top, cz);
     if (top !== null && x1 > top - 1) {
@@ -345,7 +350,6 @@ export function shoreLand(world: StaticWorld): ShorePiece[] {
       if (!by.length && cx > top) continue;
       rings = beyond(rings, by);
     }
-    const near = index.near(cx, cz);
     if (near && Math.abs(near.right) < SIDEWALK_W + CELL) {
       if (near.right < 0) continue;
       const line = kerbs[near.curve]!.line;

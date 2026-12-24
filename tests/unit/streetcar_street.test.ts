@@ -8,7 +8,8 @@ import { makeContact } from '../../src/core/collision';
 import { laneAlong, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { streetPlan } from '../../src/world/streetPlan';
-import { bedGeometry, railGeometry } from '../../src/render/city/streetcar';
+import { bedGeometry, railGeometry, steelInWet } from '../../src/render/city/streetcar';
+import { FS_LIGHTS } from '../../src/render/wetGround';
 import { streetcarLine, trackAt, WIRE_Y } from '../../src/world/streetcar';
 
 describe("the streetcar's street", () => {
@@ -70,16 +71,16 @@ describe("the streetcar's street", () => {
     expect(met).toBeGreaterThan(10);
   });
 
-  it('has a stop at least every 500 m or so, its own two where no bus calls, and a shelter at nearly all', () => {
+  it('has a stop at least every 500 m or so, one of its own where no bus calls, and a shelter at nearly all', () => {
     const stops = busStops(w);
     const own = stops.filter((s) => s.streetcarOnly);
-    expect(own).toHaveLength(2);
-    expect(stops.slice(-2)).toEqual(own);
+    expect(own).toHaveLength(1);
+    expect(stops.slice(-1)).toEqual(own);
     for (const s of own) expect(layout.props[s.prop]!.kind).toBe('wirePole');
     streetcarStops(w, stops)!.forEach((list, k) => {
       const { length } = streetcarLine(roads)![k]!;
       list.forEach((c, i) => expect((((list[(i + 1) % list.length]!.s - c.s) % length) + length) % length).toBeLessThan(500));
-      expect(list.length).toBeGreaterThanOrEqual(8);
+      expect(list.length).toBeGreaterThanOrEqual(7);
     });
     expect(shelters.length).toBeGreaterThanOrEqual(12);
   });
@@ -109,6 +110,11 @@ describe("the streetcar's street", () => {
         if (up <= 0) throw new Error(`triangle ${i / 3} looks down`);
       }
     }
+  });
+
+  it('mirrors a wet night in its rails as steel, not as water', () => {
+    // Each of the wet ground's five terms it takes over is still written as streetcar.ts looks for it.
+    expect(steelInWet(FS_LIGHTS(true)).match(/railSteel/g)).toHaveLength(5);
   });
 
   it('hangs a contact wire 5.6 m over each track, held at least every 50 m', () => {

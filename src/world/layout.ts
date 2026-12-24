@@ -19,6 +19,7 @@ import { buildOffshore, type Offshore } from './offshore';
 import { streetPlan } from './streetPlan';
 import { layRows, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
+import { layQuays } from './quays';
 import { layWedges } from './wedges';
 import { GRID_PLAN, gridCoast, gridNodes, gridStreets, streetKey, type Beach, type Coast, type Kerb, type Street, type StreetPlan } from './streets';
 import { HEAD_BROW, settleTerrain, type Rise } from './terrain';
@@ -820,6 +821,7 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = (cityP
     lightBridges(layout, layout.shape!);
     layWedges(layout);
     layGreens(layout);
+    layQuays(layout);
   }
 
   // Once drown() has closed the bays' roads.

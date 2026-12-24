@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { assets } from '../assets';
 import { onCountyGrass } from '../../world/country';
-import { hashInts, rectContains, type Rect } from '../../world/layout';
+import { hashInts, mkRect, rectContains, type Rect } from '../../world/layout';
 import { swayOnWind } from './lake';
 import { LAND_STEP, type LandMap } from './land';
 import { COLUMNS, FLOWERS, meadowSheet, ROWS, WEEDS } from './meadowSheet';
@@ -68,6 +68,8 @@ export class Meadow {
     const c = view.world.layout.country;
     const L = c.lakeland;
     this.off = [
+      // A clump beside a jetty leans no further over its planks than this.
+      ...view.world.layout.decks.filter((d) => d.frame.rot === 0 && !d.bridge).map(({ rect: r }) => mkRect(r.minX - 0.4, r.minZ - 0.4, r.maxX + 0.4, r.maxZ + 0.4)),
       ...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard),
       ...c.valley.drives, ...L.pads, ...c.plots.filter((p) => p.kind === 'town' || (p.kind === 'venue' && p.id !== 'lake')).map((p) => p.rect),
     ];

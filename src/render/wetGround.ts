@@ -199,7 +199,7 @@ const FS_STREET = /* glsl */ `    if ( uBankOn > 0.5 ) {
  * ripples'): the streaks' length, their taper and their place follow from that alone. Schlick's Fresnel dims what the eye
  * looks down into, so they die out towards the camera. The film's depth, by the puddles' noise, breaks them up.
  */
-const FS_LIGHTS = (street: boolean): string => /* glsl */ `
+export const FS_LIGHTS = (street: boolean): string => /* glsl */ `
 #include <lights_fragment_end>
 #ifdef STANDARD
 #ifdef USE_LIGHT_PROBES

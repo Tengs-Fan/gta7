@@ -1,5 +1,5 @@
 // What the streetcar's line (streetcar.ts) sets on the pavements: every so often a wire across the street that holds the
-// contact wires up, from a lamp post, a house front or, where neither is near, a pole of its own; two stops of its own where
+// contact wires up, from a lamp post, a signal's mast, a house front or, where none is near, a pole of its own; a stop of its own where
 // the buses' lie too far apart; and a shelter at each stop. Poles and shelters are props, the last of the layout's.
 
 import { pointSegDist } from '../core/math';
@@ -14,7 +14,7 @@ export interface Anchor {
   x: number;
   y: number;
   z: number;
-  kind: 'lamp' | 'front' | 'pole';
+  kind: 'lamp' | 'signal' | 'front' | 'pole';
 }
 
 export interface StreetcarWires {
@@ -39,6 +39,7 @@ const SKEW = 13.5;
 const FREE = 46;
 /** The wires' height on a post, on a pole and on a wall, and how far (m) from the track a wall may be. */
 const LAMP_Y = 6.05;
+const MAST_Y = 6.6;
 const POLE_Y = 6.7;
 const FRONT_Y = 7.2;
 const REACH = 17;
@@ -131,11 +132,12 @@ export function streetcarStreet(world: StaticWorld, put: PutProp): StreetcarWire
     if (at) put('tramShelter', at.x, at.z, at.rot, 0);
   }
 
-  const lamps = world.layout.props.filter((p) => p.kind === 'lamp').flatMap((p) => {
+  const posts = world.layout.props.flatMap((p) => {
+    if (p.kind !== 'lamp' && p.kind !== 'signal') return [];
     const at = trackNear(a, p.x, p.z);
     if (at.d > 15) return [];
     const m = trackAt(a, at.s);
-    return [{ x: p.x, z: p.z, s: at.s, right: (p.z - m.z) * m.dx - (p.x - m.x) * m.dz }];
+    return [{ x: p.x, z: p.z, kind: p.kind, s: at.s, right: (p.z - m.z) * m.dx - (p.x - m.x) * m.dz }];
   });
   const hit = makeRayHit();
   const wall = (c: StaticCollider) => c.tag === 'building';
@@ -143,11 +145,11 @@ export function streetcarStreet(world: StaticWorld, put: PutProp): StreetcarWire
   const anchor = (s: number, side: 1 | -1, slack: number): Anchor | null => {
     let best: Anchor | null = null;
     let near = slack;
-    for (const l of lamps) {
+    for (const l of posts) {
       const off = Math.abs(((l.s - s + a.length * 1.5) % a.length) - a.length / 2);
       if (Math.sign(l.right) !== side || off >= near) continue;
       near = off;
-      best = { x: l.x, y: LAMP_Y, z: l.z, kind: 'lamp' };
+      best = { x: l.x, y: l.kind === 'lamp' ? LAMP_Y : MAST_Y, z: l.z, kind: l.kind };
     }
     if (best) return best;
     const m = trackAt(a, s);
@@ -182,8 +184,8 @@ export function streetcarStreet(world: StaticWorld, put: PutProp): StreetcarWire
     const straight = want >= APART;
     if (s - last < want) continue;
     if (straight && s - last < FREE && crossing(s)) continue;
-    // On the straight, at a lamp post where one is coming up.
-    const post = straight ? lamps.find((l) => l.right > 0 && l.s >= s - 3 && l.s <= s + 6) : undefined;
+    // On the straight, at a post where one is coming up.
+    const post = straight ? posts.find((l) => l.right > 0 && l.s >= s - 3 && l.s <= s + 6) : undefined;
     const at = post ? post.s : s;
     const m = trackAt(a, at);
     const o = trackAt(b, trackNear(b, m.x, m.z).s);

@@ -5,10 +5,13 @@ import { CROSSWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
 import { inPlanRect, localX, localZ, rectCentre, toWorld, worldBounds, worldX, worldZ, type Frame } from '../../world/frame';
 import { mkRect, rectsOverlap, waterAt, type Block, type CityLayout, type GroundKind, type GroundPatch, type Rect } from '../../world/layout';
 import { greenPaths } from '../../world/greens';
+import { quayAt } from '../../world/quays';
 import { crossing, offsetLine } from '../../world/outline';
 import type { RoadNetwork } from '../../world/roads';
 import type { PlanDrive } from '../../world/streets';
 import { riseAt, riseBounds } from '../../world/terrain';
+import { GeoBuilder } from '../geo';
+import type { V } from '../setPieceModels';
 import { Flats, type FlatVertex } from './flats';
 import type { CityView } from './index';
 import { dockLight } from './dockLight';
@@ -22,7 +25,7 @@ import { louYardRect } from './louYard';
 import { promenadeMaterial, promenadePlan } from './promenade';
 import { armAt, Band, blockRound, courseAt, Curve, kerbOf, KerbLine, streetArms, type P } from './shapes';
 import { isPointLawn, outerKerbs, shoreLand, type ShorePoint } from './shoreLand';
-import { kerbCode, LAWN_OVERHANG, NO_EDGE, type GroundDetail } from './surfaces';
+import { kerbCode, LAWN_OVERHANG, NO_EDGE, setGroundAttribute, type GroundDetail } from './surfaces';
 import { KERBSTONE_W, vergesOf, wedgesOf, type Wedge } from './verges';
 
 type Four = readonly [number, number, number, number];
@@ -149,6 +152,8 @@ function layBand(f: Flats, b: Band, y: number, at: (along: number, d: number) =>
 /** Where on the promenade's pattern (m out from the pavement) the paths of the greens lie: slabs alone. */
 const PATH_SLABS = 15;
 
+const centreOf = (ring: readonly P[]): [number, number] => [ring.reduce((s, p) => s + p.x, 0) / ring.length, ring.reduce((s, p) => s + p.z, 0) / ring.length];
+
 export function buildGround(view: CityView): void {
   const layout = view.world.layout;
   const surfaces = view.ground;
@@ -272,10 +277,16 @@ export function buildGround(view: CityView): void {
   const plaza = patch('plaza');
   const prom = new Flats(surfaces.tile(DETAIL.plaza), [['aGround', 4], ['aStrip', 4]]);
   const wood = new Flats(4, []);
+  // A quay's small beach, of Ocean Beach's sand (coast.ts).
+  const sand = new GeoBuilder(false);
   const slope = (v: P): P => ({ x: (riseAt(rises, v.x + 1, v.z) - riseAt(rises, v.x - 1, v.z)) / 2, z: (riseAt(rises, v.x, v.z + 1) - riseAt(rises, v.x, v.z - 1)) / 2 });
   for (const piece of shoreLand(view.world)) {
     const put = (f: Flats, lift: number, a: (p: ShorePoint) => readonly number[], uv?: (p: ShorePoint) => readonly [number, number]) => f.face(piece.ring.map((p) => ({ ...p, a: a(p), ...(uv && { uv: uv(p) }) })), (v) => v.y + lift, piece.steep ? slope : undefined);
-    if (piece.kind === 'boards') put(wood, 0, () => [], (p) => [p.d / 4, p.a / 4]);
+    if (piece.kind === 'lawn' && quayAt(layout.plan, ...centreOf(piece.ring))?.use === 'sand') {
+      const u = 1 / surfaces.tile('sand');
+      const [a, ...rest] = piece.ring.map((p) => [p.x, p.y + 0.004, p.z] as const) as [V, ...V[]];
+      for (let k = 0; k + 1 < rest.length; k++) sand.tri(...a, ...rest[k + 1]!, ...rest[k]!, [a, rest[k + 1]!, rest[k]!].flatMap((p) => [p[0] * u, -p[2] * u]));
+    } else if (piece.kind === 'boards') put(wood, 0, () => [], (p) => [p.d / 4, p.a / 4]);
     else if (piece.kind === 'lawn') {
       // Mown in stripes along its edges: a lawn of its own, wide and without ends, across which `inward` runs.
       const inward = lawnWay(piece.ring);
@@ -285,19 +296,26 @@ export function buildGround(view: CityView): void {
     // How far along its kerb and out from the pavement, for the promenade's bands and paths (promenade.ts).
     else put(prom, 0, (p) => [...NO_EDGE, p.a, p.d, p.d + p.left, 0]);
   }
+  if (sand.vertexCount) view.add(setGroundAttribute(sand.build(), []), surfaces.patch(surfaces.material('sand'), 'sand'), { name: 'quay-sand' });
   // The paths over the greens by the bays, slabs as the walk they lead to.
-  for (const { pts, width } of greenPaths(layout)) {
+  for (const { pts, width, track } of greenPaths(layout)) {
     const way = new Curve(pts);
     for (let k = 0; k + 1 < way.n; k++) {
       const v = (s: number, d: number): FlatVertex => ({ ...way.at(s, d), a: view.software ? NO_EDGE : [...NO_EDGE, s, PATH_SLABS + d, PATH_SLABS + 99, 0] });
       const [s0, s1] = [way.s[k]!, way.s[k + 1]!];
+      if (track) {
+        const e = (s: number, d: number): FlatVertex => ({ ...way.at(s, d), a: [d + width / 2, width / 2 - d, NO_EDGE[2]!, NO_EDGE[3]!] });
+        patch('dirt').face([e(s0, -width / 2), e(s1, -width / 2), e(s1, width / 2), e(s0, width / 2)], y + 0.012);
+        continue;
+      }
       (view.software ? plaza : prom).face([v(s0, -width / 2), v(s1, -width / 2), v(s1, width / 2), v(s0, width / 2)], y + 0.012);
     }
   }
   if (!view.software) {
-    // Lou's yard, from the middle of the garage's opening.
+    // Lou's yard, from the middle of the garage's opening, over every parcel the garage stands on.
     const mid = (louGarage.rect.minX + louGarage.rect.maxX) / 2;
-    lay(prom, louGarage.frame, louYard, y + 0.004, (x, z) => [...NO_EDGE, x - mid, z - louGarage.rect.minZ, 0, 1]);
+    const yards = layout.ground.filter((g) => g.kind === 'plaza' && g.frame === louGarage.frame && g.rect !== louYard && rectsOverlap(g.rect, louGarage.rect) && g.rect.maxX - g.rect.minX > louGarage.rect.maxX - louGarage.rect.minX + 1);
+    for (const r of [louYard, ...yards.map((g) => g.rect)]) lay(prom, louGarage.frame, r, y + 0.004, (x, z) => [...NO_EDGE, x - mid, z - louGarage.rect.minZ, 0, 1]);
     // The promenade's lawns, and the soil of its beds, a little over the paving inside their kerbs.
     for (const { kind, band: q } of promenadePlan(view.world).panels) {
       if (kind === 'lawn') layBand(patch('grass'), q, y + 0.03, (along, d) => [...NO_EDGE, along, q.to - q.from - along, d - q.near, q.far - d, 0, 1, 0, 0]);

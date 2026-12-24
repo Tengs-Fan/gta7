@@ -9,6 +9,7 @@ import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
+import { marketStalls, STALL } from './quays';
 import { inPlanRect, rectCentre, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
 import { addProp, cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
@@ -179,6 +180,7 @@ export class StaticWorld {
     for (const s of [...country.places.solids, ...country.lakeland.solids]) solid(s);
     for (const h of country.valley.hedges) g.addBox(h.minX, h.minZ, h.maxX, h.maxZ, 0, HEDGE_H, 'hedge');
     for (const s of [...country.valley.solids, ...country.oddities.solids, ...country.shoreThings.solids]) solid(s);
+    for (const s of marketStalls(this.layout.plan)) g.addPlanBox(frameAt(0, 0, s.x, s.z, s.rot), mkRect(-STALL.w / 2, -STALL.d / 2, STALL.w / 2, STALL.d / 2), 0, STALL.h, 'building');
     // The signals on the drowned cells' corners (layout.ts drown), after every older collider.
     for (let i = this.layout.firstQuaySignal; i < this.layout.firstDockFence; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The shops' rooms (shops.ts), after every older collider: the ground floor of their buildings round them, and what is in them.

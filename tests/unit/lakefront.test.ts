@@ -2,7 +2,8 @@
 // (src/world/lakePlan.ts). The jobs, shops and police are tested on it by the 'lake' project in vitest.config.ts.
 
 import { describe, expect, it } from 'vitest';
-import { shoreLawn } from '../../src/render/city/shoreLand';
+import { shoreLand, shoreLawn } from '../../src/render/city/shoreLand';
+import { dressingItems } from '../../src/render/dressing';
 import { countyDepthAt, countyShore } from '../../src/render/sea';
 import { jettyMoorings } from '../../src/sim/boats';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
@@ -11,6 +12,7 @@ import { worldX, worldZ } from '../../src/world/frame';
 import { rectContains } from '../../src/world/layout';
 import { lakePlan } from '../../src/world/lakePlan';
 import { lineLength, nearestOnLine, pointAt } from '../../src/world/outline';
+import { marketStalls } from '../../src/world/quays';
 import { StaticWorld } from '../../src/world/staticWorld';
 
 const W = new StaticWorld(undefined, lakePlan());
@@ -101,5 +103,39 @@ describe('the river', () => {
       expect(W.groundHeight(px, pz)).toBeCloseTo(CURB_H);
       expect(L.props.filter((p) => Math.hypot(p.x - px, p.z - pz) < 1)).toEqual([]);
     }
+  });
+});
+
+describe('the quays with a use of their own', () => {
+  const stalls = marketStalls(L.plan);
+
+  it('have a market whose stalls are solid, a lane to walk between them, and land under all of it', () => {
+    expect(stalls.length).toBeGreaterThan(8);
+    for (const s of stalls) {
+      expect(W.isFree(s.x, s.z, 0.35)).toBe(false);
+      for (const [x, z] of [[s.x - 3, s.z - 3], [s.x + 3, s.z + 3]] as const) expect(L.shape!.isLand(x, z)).toBe(true);
+    }
+    const { x, z0, z1 } = L.plan.quays!.find((q) => q.lane)!.lane!;
+    for (let z = z0 - 2; z < z1 + 2; z += 0.5) for (const dx of [-3, 0, 3]) expect(W.isFree(x + dx, z, 0.35), `${x + dx}, ${z}`).toBe(true);
+    for (const p of [...L.pois, ...L.openSpots]) expect(Math.min(...stalls.map((s) => Math.hypot(s.x - p.x, s.z - p.z)))).toBeGreaterThan(6);
+  });
+
+  const pieces = shoreLand(W);
+  /** What the ground is laid as where a piece's middle is nearest. */
+  const shorePieceAt = (x: number, z: number) => pieces.map((p) => ({ kind: p.kind, d: Math.hypot(p.ring.reduce((s, q) => s + q.x, 0) / p.ring.length - x, p.ring.reduce((s, q) => s + q.z, 0) / p.ring.length - z) })).sort((a, b) => a.d - b.d)[0]!.kind;
+
+  it('have a beach with umbrellas and loungers on the sand, clear of its walk', () => {
+    const sand = L.plan.quays!.find((q) => q.use === 'sand')!.rect;
+    const items = dressingItems(W).filter((d) => d.area === 'quay' && rectContains(sand, d.x, d.z));
+    expect(items.filter((d) => d.kind === 'umbrella').length).toBeGreaterThan(8);
+    expect(items.filter((d) => d.kind === 'lounger').length).toBeGreaterThan(10);
+    for (const d of items) expect(shorePieceAt(d.x, d.z)).toBe('lawn');
+  });
+
+  it('have a boat at each jetty, in water deep enough for it', () => {
+    const at = L.plan.quays!.find((q) => q.use === 'boats')!.rect;
+    const boats = jettyMoorings(W).filter((m) => m.x > at.minX && m.x < at.maxX);
+    expect(boats.length).toBe(2);
+    for (const b of boats) for (const dz of [-3, 3]) expect(W.waterDepth(b.x, b.z + dz)).toBeGreaterThan(1);
   });
 });
