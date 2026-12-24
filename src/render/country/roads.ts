@@ -54,6 +54,8 @@ export function buildCountryRoads(view: CountryView): void {
   const dirtUv = { kind: 'world', scale: surfaces.tile('plain') } as const;
   const land = (x: number, z: number) => onCountyLand(view.world.layout.country, x, z);
   const outer = (n: RoadNode) => n.i < 0;
+  // A gateway's own box in the city reaches as far west as the avenue it stands on is wide.
+  const avenue = view.world.layout.vLines[0]!.width / 2;
   for (const { road, nodes } of roads.outerRoads) {
     const half = road.width / 2;
     // The road in runs between its junctions (and gateways), each a chain of straight stretches through bends.
@@ -72,10 +74,10 @@ export function buildCountryRoads(view: CountryView): void {
       const first = r[0]!;
       const last = r[r.length - 1]!;
       // Start and end at a junction's box: a county junction's pad, a gateway's own box in the city.
-      const box = (n: RoadNode, dx: number, dz: number) => (outer(n) || Math.abs(dx) > Math.abs(dz) ? n.halfX : n.halfZ);
-      const s0 = box(first, pts[1]!.x - pts[0]!.x, pts[1]!.z - pts[0]!.z);
+      const box = (n: RoadNode) => (outer(n) ? n.halfX : avenue);
+      const s0 = box(first);
       const total = pts[pts.length - 1]!.s;
-      const s1 = total - box(last, pts[pts.length - 1]!.x - pts[pts.length - 2]!.x, pts[pts.length - 1]!.z - pts[pts.length - 2]!.z);
+      const s1 = total - box(last);
       ribbon(asphalt, ranges, pts, s0, s1, -half, half, ASPHALT_Y, uv);
       for (const [o0, o1] of [[-half - SHOULDER, -half + 0.05], [half - 0.05, half + SHOULDER]] as const) shoulder(gravel, land, pts, s0, s1, o0, o1, dirtUv.scale);
       for (const o of [-(half - 0.35), half - 0.35]) line(white, pts, s0, s1, o, 0.1, false);

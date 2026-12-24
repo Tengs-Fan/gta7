@@ -906,7 +906,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     expect(PILING_FOAM_FAR).toBeGreaterThan(PILING_FOAM);
     const fs = compiled(r.env.water.material as THREE.MeshStandardMaterial).fragmentShader;
     expect(fs).toContain('float seaPx = length( fwidth( vSeaXZ ) );');
-    expect(fs).toContain('seaFoam( vSeaXZ, seaShore, seaDepth, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep )');
+    expect(fs).toContain('seaFoam( vSeaXZ, seaShore, seaDepth, seaDepthOpen.y, seaSh, seaBrk, seaW.surfDepth, seaNoise, uSeaAmp, seaPx, seaCyc, seaW.deep )');
     expect(fs).toContain(`reflectedLight.indirectDiffuse *= 1.0 + ${FOAM_SKY_LIFT} * seaFoamAmt;`);
   });
 

@@ -452,12 +452,26 @@ export class CityShape {
     for (const face of this.faces) {
       if (face.cell >= 0 && layout.cells[face.cell] !== null) continue;
       const kind = face.cell >= 0 ? 'quay' : 'ring';
-      // Points at most 3 m apart, so that a break falls where the water or the mouth begins.
+      // Points at most 3 m apart, one where the land ends and one on each edge of a mouth: a break falls there.
       const p: number[] = [];
       for (let k = 0; k < face.pts.length; k += 2) {
         const [ax, az, bx, bz] = [face.pts[k]!, face.pts[k + 1]!, face.pts[(k + 2) % face.pts.length]!, face.pts[(k + 3) % face.pts.length]!];
         const m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 3));
-        for (let q = 0; q < m; q++) p.push(ax + ((bx - ax) * q) / m, az + ((bz - az) * q) / m);
+        const at = Array.from({ length: m }, (_, q) => q / m);
+        for (const n of mouths) for (const z of [n.z - n.half - 0.02, n.z + n.half + 0.02]) if (az < z !== bz < z && ax < n.x) at.push((z - az) / (bz - az));
+        const dry = (t: number) => this.isLand(ax + (bx - ax) * t, az + (bz - az) * t);
+        for (let q = 0; q < m; q++) {
+          let [on, off] = [q / m, (q + 1) / m];
+          if (dry(on) === dry(off)) continue;
+          if (!dry(on)) [on, off] = [off, on];
+          for (let i = 0; i < 9; i++) {
+            const t = (on + off) / 2;
+            if (dry(t)) on = t;
+            else off = t;
+          }
+          at.push(on);
+        }
+        for (const t of at.sort((a, b) => a - b)) p.push(ax + (bx - ax) * t, az + (bz - az) * t);
       }
       const back = insetLoop(Float64Array.from(p), SIDEWALK_W);
       const len = p.length / 2;
