@@ -422,27 +422,54 @@ function wallCanvas(layer: WallLayer, cornCard: HTMLCanvasElement | null): Uint8
       break;
     }
     case 'sunflower': {
+      // Three rows deep: the ones behind in the shade, their broad leaves drooping over one another, gone brown at the foot,
+      // and the heads at no two heights.
       ctx.setTransform(1, 0, 0, -1, 0, WH);
-      for (let k = 0; k < 18; k++) {
-        const x = (k + 0.5) * (WW / 18);
-        const top = WH * (0.08 + ((k * 29) % 7) * 0.01);
-        fill(ctx, '#4f7a2c', x - 3, top, 6, WH - top);
-        for (let l = 0; l < 4; l++) {
-          ctx.fillStyle = l % 2 ? '#5d8c34' : '#47722a';
-          ctx.beginPath();
-          ctx.ellipse(x + (l % 2 ? 12 : -12), top + 60 + l * 40, 16, 8, l % 2 ? 0.5 : -0.5, 0, Math.PI * 2);
-          ctx.fill();
+      const deep = ctx.createLinearGradient(0, WH * 0.3, 0, WH);
+      deep.addColorStop(0, '#26331a');
+      deep.addColorStop(1, '#17190e');
+      ctx.fillStyle = deep;
+      ctx.fillRect(0, WH * 0.33, WW, WH * 0.67);
+      // Drawn either side of the tile as well, so that it wraps.
+      const wrapped = (x: number, draw: (x: number) => void) => {
+        for (const dx of [0, -WW, WW]) draw(x + dx);
+      };
+      for (const light of [0.5, 0.78, 1.1]) {
+        const n = light < 0.6 ? 30 : 22;
+        for (let k = 0; k < n; k++) {
+          const x = ((k + rng.range(0.1, 0.9)) / n) * WW;
+          const top = WH * rng.range(0.07, 0.17) + (1.1 - light) * 14;
+          wrapped(x, (u) => fill(ctx, rgb(82 * light, 98 * light, 48 * light), u - 2, top, 4, WH - top));
+          for (let y = top + 22; y < WH + 8; y += rng.range(15, 25)) {
+            const low = Math.min(1, Math.max(0, (y / WH - 0.55) / 0.4));
+            const [side, long, wide, droop] = [rng.next() < 0.5 ? -1 : 1, rng.range(13, 22), rng.range(7, 11), rng.range(0.25, 0.95)];
+            const g = light * rng.range(0.8, 1.15) * (1 - 0.35 * low);
+            const [r1, g1, b1] = [(72 + 42 * low) * g, (98 - 6 * low) * g, (42 + 6 * low) * g];
+            wrapped(x, (u) => {
+              ctx.fillStyle = rgb(r1, g1, b1);
+              ctx.beginPath();
+              ctx.ellipse(u + side * long * 0.85, y + long * 0.35 * droop, long, wide, side * droop, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = rgb(r1 * 1.3, g1 * 1.25, b1 * 1.3, 0.6);
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(u, y);
+              ctx.lineTo(u + side * long * 1.6 * Math.cos(droop), y + long * 1.6 * Math.sin(droop));
+              ctx.stroke();
+            });
+          }
+          if (light < 0.6) continue;
+          const [head, turn] = [rng.range(12, 16), rng.range(0.55, 1)];
+          wrapped(x, (u) => {
+            for (const [r, col] of [[head, rgb(214 * light, 158 * light, 28)], [head * 0.55, rgb(66 * light, 42 * light, 20)]] as const) {
+              ctx.fillStyle = col;
+              ctx.beginPath();
+              ctx.ellipse(u, top + 10, r * turn, r, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          });
         }
-        ctx.fillStyle = '#f2c230';
-        ctx.beginPath();
-        ctx.arc(x, top + 12, 13, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#5a3a1a';
-        ctx.beginPath();
-        ctx.arc(x, top + 12, 6, 0, Math.PI * 2);
-        ctx.fill();
       }
-      fill(ctx, 'rgba(52,84,30,0.95)', 0, WH * 0.45, WW, WH * 0.55);
       break;
     }
     case 'bale': {

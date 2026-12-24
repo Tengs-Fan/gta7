@@ -103,8 +103,8 @@ export const LOD_NEAR = 55;
  */
 export const CROWNS_BELOW_HIGH: 'near' | 'far' = 'far';
 export const LOD_FAR = 65;
-/** Past this (m) a batch of the county's brush draws its least model: a thicket is a few pixels high there, and there are thousands. */
-const LOD_LEAST = 190;
+/** Past this (m) a batch of the county's brush or maples draws its least model: a thicket is a few pixels high there, and there are thousands. */
+const LOD_LEAST = 130;
 /** Past this (m) a batch of towels or loungers is not drawn: there one is two pixels long and one high. */
 export const DRESSING_GONE = 320;
 
@@ -1147,7 +1147,7 @@ export class PropsView {
     if (changed) size.needsUpdate = true;
   }
 
-  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; below?: 'far' | 'near'; planters?: ReadonlyMap<string, PlanterSpot[]> } = {}): THREE.InstancedMesh | null {
+  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; least?: THREE.BufferGeometry; below?: 'far' | 'near'; planters?: ReadonlyMap<string, PlanterSpot[]> } = {}): THREE.InstancedMesh | null {
     if (props.length === 0) return null;
     if (opts.far && Object.values(opts.far.attributes).some((a) => a instanceof THREE.InstancedBufferAttribute)) {
       throw new Error(`the far model of ${geo.name || 'a batch'} has instanced attributes: a batch split into cells gives each cell its own copy of the near geometry's values, and the far model would read the first cell's`);
@@ -1230,7 +1230,7 @@ export class PropsView {
         box[2] = Math.max(box[2], sp.x);
         box[3] = Math.max(box[3], sp.z);
       }
-      this.lods.push({ mesh, near: geo, far: opts.far, box, below: opts.below ?? null, beyond: false });
+      this.lods.push({ mesh, near: geo, far: opts.far, box, below: opts.below ?? null, beyond: false, ...(opts.least && { least: opts.least }) });
     }
     return mesh;
   }
@@ -1412,7 +1412,7 @@ export class PropsView {
     }, { far: trunkFar, below: 'far' });
     const crown = broadleafGeometry('maple');
     this.makeInstanced(crown, canopyMat, maples, PropsView.standard, {
-      depth, far: firstOf(crown, farVertices('maple')), below: CROWNS_BELOW_HIGH, color: (p, c) => green(p.x, p.z, c, 0.07),
+      depth, far: firstOf(crown, farVertices('maple')), least: firstOf(crown, farVertices('maple', true)), below: CROWNS_BELOW_HIGH, color: (p, c) => green(p.x, p.z, c, 0.07),
     });
     this.buildBrush(shrubMat, (b, c) => {
       // A stretch of one kind, then of another: grey dogwood, hawthorn's dark green, and here and there sumac on the turn.
@@ -1434,7 +1434,7 @@ export class PropsView {
     if (cells.size === 0) return;
     const near = broadleafGeometry('brush');
     const far = firstOf(near, farVertices('brush'));
-    const least = firstOf(near, farVertices('brush') - 56 * CARD_VERTICES);
+    const least = firstOf(near, farVertices('brush', true));
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     const up = new THREE.Vector3(0, 1, 0);

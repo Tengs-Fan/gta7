@@ -920,6 +920,8 @@ export class FarmsView {
     const hedge = mergeGeometries([core, leaves], false)!;
     hedge.userData.core = core.index!.count;
     view.add(hedge, hedgeMat, { shadow: true, name: 'hedgerows', split: false });
+    // Its shadow is the whole sprays', cards and all: the leaves cut out would be a program of their own, for the edge of a hedge's shadow.
+    (view.group.children.at(-1) as THREE.Mesh).customDepthMaterial = new THREE.MeshDepthMaterial();
 
     // The farmyards' and the drives' dirt, just over the grass; a drive follows the ground out to the road.
     const dirt = new GeoBuilder(false);

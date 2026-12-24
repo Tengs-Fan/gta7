@@ -78,7 +78,7 @@ const CLUSTERS: Readonly<Record<BroadleafKind, readonly FoliageCluster[]>> = { t
 const CORE: Partial<Record<BroadleafKind, { r: Point; y: number }>> = { maple: { r: [2.3, 2.5, 2.3], y: 6.9 }, brush: { r: [1.25, 0.95, 0.8], y: 0.95 } };
 /** The middle of the leaf atlas's dense clump, which is leaf all over: its centre and half its side, for what is a mass of leaves and no spray. */
 export const LEAF_MASS = { u: 0.752, v: 0.249, r: 0.1 } as const;
-const CORE_VERTICES = 80 * 3;
+const CORE_VERTICES = 20 * 3;
 
 export function broadleafClusters(kind: BroadleafKind): readonly FoliageCluster[] {
   return CLUSTERS[kind];
@@ -150,7 +150,7 @@ export const LEAF_CARDS: Readonly<Record<BroadleafKind, number>> = { tree: 340, 
  * which mixes rim and body cards. Past 60 m a card is a few pixels, and the coverage boost (FOLIAGE_COVERAGE) keeps
  * the crown as full as the near one: High's alone, which has the boost, draws this model.
  */
-export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 140, bush: 70, cypress: 140, maple: 250, brush: 80 };
+export const LEAF_CARDS_FAR: Readonly<Record<BroadleafKind, number>> = { tree: 140, bush: 70, cypress: 140, maple: 190, brush: 52 };
 
 /** The atlas: three open sprays (tiles 0-2) and a dense round clump (tile 3) in a 2x2 grid; [u0, v0, u1, v1] with v up. */
 const PAD = 0.004;
@@ -270,7 +270,7 @@ function broadleaf(kind: BroadleafKind): { geometry: THREE.BufferGeometry; sampl
   const core = CORE[kind];
   if (core) {
     // First of all, so that the far model, which is the list's beginning, keeps it.
-    const g = new THREE.IcosahedronGeometry(1, 1);
+    const g = new THREE.IcosahedronGeometry(1, 0);
     const p = g.getAttribute('position');
     const v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
@@ -383,8 +383,10 @@ export function broadleafSamples(kind: BroadleafKind): readonly number[] {
   return broadleaf(kind).samples;
 }
 
-/** The first of a crown's leaves, its dark inside with them: what is drawn of `g` (broadleafGeometry's) far off. */
-export const farVertices = (kind: BroadleafKind): number => (CORE[kind] ? CORE_VERTICES : 0) + LEAF_CARDS_FAR[kind] * CARD_VERTICES;
+/** Leaf cards of the county's crowns a couple of hundred metres off, where there are hundreds in view and the dark inside is most of what shows. */
+const LEAF_CARDS_LEAST = { maple: 80, brush: 16 } as const;
+/** The first of a crown's leaves, its dark inside with them: what is drawn of a broadleafGeometry far off, and farther. */
+export const farVertices = (kind: 'maple' | 'brush', least = false): number => CORE_VERTICES + (least ? LEAF_CARDS_LEAST : LEAF_CARDS_FAR)[kind] * CARD_VERTICES;
 
 /** Manifest id of the leaf atlas. */
 export const LEAF_ATLAS_ID = 'tex.leaf_atlas.albedo';

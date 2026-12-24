@@ -31,8 +31,10 @@ const FRONT = 30;
 /** From here on a field's edge is its back, and most of it is grown over; of the sides less. */
 const BACK = 58;
 /** The least distance between two thickets, and about how far apart they are set along an edge. */
-const APART = 2.5;
-const STEP = 3.1;
+const APART = 2.9;
+const STEP = 3.7;
+/** Nothing this near the lake: from the loop one looks over it to the camp and the cabins. */
+const OPEN_LAKE = 75;
 /** Free ground round the drives, signs, wrecks and other things to be seen from the road. */
 const CLEAR = 18;
 
@@ -60,7 +62,7 @@ function grow(layout: CityLayout): Brush[] {
   const boxes: Array<{ rect: Rect; pad: number }> = [...country.approaches.map((a) => ({ rect: a.rect, pad: a.pad + 4 })), ...country.oddities.pads.map((rect) => ({ rect, pad: 6 })), ...country.lakeland.pads.map((rect) => ({ rect, pad: 5 }))];
   const lanes = [...country.lakeland.lanes.map((l) => ({ pts: l.pts, r: l.width / 2 + 3 })), { pts: fireRoadLine(4).flatMap((p) => [p.x, p.z]), r: FIRE_ROAD_W / 2 + 4 }];
   const free = (x: number, z: number, road: number): boolean =>
-    shore.at(x, z) < -9 && shore.sand(x, z) <= 0 && !inLake(x, z) && lakeGap(x, z) > 14 &&
+    shore.at(x, z) < -9 && shore.sand(x, z) <= 0 && !inLake(x, z) && lakeGap(x, z) > OPEN_LAKE &&
     !country.plots.some((p) => p.kind !== 'wild' && rectContains(p.rect, x, z, 1.5)) &&
     !country.plots.some((p) => (p.id === 'pass' || p.id === 'pinewood') && rectContains(p.rect, x, z, 2)) &&
     !spots.some((s) => Math.hypot(s.x - x, s.z - z) < s.r) &&
@@ -77,7 +79,7 @@ function grow(layout: CityLayout): Brush[] {
     const tree = u > 0.86;
     const b: Brush = {
       x, z, y: countryGround(country, x, z), rot: v * Math.PI * 2,
-      wide: (0.95 + 0.5 * v) * (0.5 + 0.5 * tall) * (tree ? 1.2 : 1), high: (0.75 + 0.5 * u) * tall * (tree ? 1.4 : 1),
+      wide: (1.05 + 0.55 * v) * (0.5 + 0.5 * tall) * (tree ? 1.2 : 1), high: (0.75 + 0.5 * u) * tall * (tree ? 1.4 : 1),
       kind: valueNoise(x, z, 46, 77),
     };
     out.push(b);
@@ -118,15 +120,15 @@ function grow(layout: CityLayout): Brush[] {
   const { bounds: b } = ridge;
   const pad = LOOKOUT.pad;
   const turbines = layout.props.filter((p) => p.kind === 'turbine' && p.x < b.maxX && p.x > b.minX);
-  for (let i = Math.ceil(b.minX / 7); i * 7 < b.maxX; i++) {
-    for (let j = Math.ceil(b.minZ / 7); j * 7 < b.maxZ; j++) {
-      const x = i * 7 + (unit(i, j) - 0.5) * 6;
-      const z = j * 7 + (unit(j, i) - 0.5) * 6;
+  for (let i = Math.ceil(b.minX / 9); i * 9 < b.maxX; i++) {
+    for (let j = Math.ceil(b.minZ / 9); j * 9 < b.maxZ; j++) {
+      const x = i * 9 + (unit(i, j) - 0.5) * 7.5;
+      const z = j * 9 + (unit(j, i) - 0.5) * 7.5;
       if (valueNoise(x, z, 52, 81) * 0.75 + valueNoise(x, z, 15, 82) * 0.25 < 0.6 || riseAt([ridge], x, z) < 1.5) continue;
       if (rectContains(pad, x, z, 9) || (x > pad.minX && z > pad.minZ - 14 && z < pad.maxZ + 14) || turbines.some((t) => Math.hypot(t.x - x, t.z - z) < 9)) continue;
       const slope = Math.hypot(countryGround(country, x + 1, z) - countryGround(country, x - 1, z), countryGround(country, x, z + 1) - countryGround(country, x, z - 1)) / 2;
       if (slope > 0.42 || !free(x, z, roadGap(x, z))) continue;
-      put(x, z, 1.35 + 0.6 * valueNoise(x, z, 30, 83));
+      put(x, z, 1.55 + 0.6 * valueNoise(x, z, 30, 83));
     }
   }
   // Out in the open, where nothing is sown: a thicket here and there.
