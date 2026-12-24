@@ -182,7 +182,8 @@ describe('keyboard steering (P23a)', () => {
   });
 
   it('reaches full lock within 0.3 s at 5 m/s', () => {
-    for (const kind of KINDS) {
+    // (A streetcar's middle and rear sections are towed: nothing on them steers.)
+    for (const kind of KINDS.filter((k) => VEHICLE_SPECS[k].steer > 0)) {
       let at = Infinity;
       steerRun(kind, 5, 'keys', 0.5, () => ({ steer: 1 }), (t, v) => {
         if (at === Infinity && v.steer >= 0.999) at = t;
