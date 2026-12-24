@@ -365,7 +365,7 @@ export function buildBuildings(view: CityView): void {
       else tg.box(t.minX, t.y0, t.minZ, t.maxX, t.y1, t.maxZ, { uv, color: tc, top: false });
       facadeRelief(relief, b, t, baseY, tc, style, officePiers(stone ? everyBay(night) : night, Math.round(offU * FACADE_COLS)), !houses, homeDoor(view, b, !!shops));
       if (houses && b.style === 'house' && t === b.tiers[0]) {
-        if (paint) cornerBoards(houses, t, b);
+        if (paint) cornerBoards(houses, t, b, homeDoor(view, b, !!shops));
         const lot = lots.get(b.id);
         const door = view.entrances.get(b.id);
         if (lot && door && door.side === lot.front && b.id !== attractionOf(layout, 'farm').anchors.house) houseFront(houses, lot, door, t.y0 + b.groundH);
@@ -1264,13 +1264,13 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   boxAround(g, cx + nx * ((deckD + 0.25) / 2), cz + nz * ((deckD + 0.25) / 2), sx, sz, roofY, roofY + 0.14, roofCol);
   }
   // A lamp on the wall beside the door, lit after dark in most houses (fewer after midnight), its light on the deck and
-  // the path.
+  // the path. (By the player's flat its glow is no wider than it stands off the room behind.)
   const side = hashInts(b.id, 0x9071) % 2 === 0 ? -1 : 1;
   const lx = cx + ux * side * 0.85;
   const lz = cz + uz * side * 0.85;
   const sd = seed - Math.floor(seed);
   lampLens(lights, lx, y0 + 2.2, lz, nx, nz, 0.16, 0.26, 0.14, lampGlow('porch', sd));
-  lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: 1.1, seed: sd, color: [0.9, 0.6, 0.3] });
+  lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: sill < 0.1 ? 0.6 : 1.1, seed: sd, color: [0.9, 0.6, 0.3] });
   // On the ground: the deck hides it under itself, and it lies on the step, the path and the lawn beyond (laid on the
   // deck's top it hung in the air past the deck's edge).
   lights.pools.push({ cls: 'porch', x: cx, y: y0 + 0.03, z: cz, nx, nz, w: 3.6, reach: deckD + 2.6, seed: sd, color: POOL_COLOR.porch });

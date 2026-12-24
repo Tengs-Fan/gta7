@@ -34,10 +34,10 @@ def bundle(m, fr, a, o, z, n=1):
 
 def flat():
     s = SOL; r = random.Random(6); warm = (1, .74, .46)
-    shell(floor=WOOD, ftint=0xb09a80, wall=PLASTER, wtint=0xb9b394, ceil=PLASTER, ctint=0xd6d0be, skirt=0xa39a82, header=0xb9b394, frame=0xcfc8b4, fgloss=.22)
+    shell(floor=WOOD, ftint=0xa99a8a, wall=PLASTER, wtint=0xcac7ba, ceil=PLASTER, ctint=0xe9e6de, skirt=0xb4ae9f, header=0xcac7ba, frame=0xd6d1c3, fgloss=.22)
     left, back = Frame(0, 0, 1, 0), Frame(0, D, 0, -1); right = Frame(W, D, -1, 0)  # a: into the room; from the left; from the back to the front
     # Where pictures used to hang, the paint is what it was.
-    for fr, a, z, w, h in ((left, 2.35, 1.62, .5, .66), (left, 1.62, 1.55, .34, .44), (back, 4.0, 1.7, .3, .4)): quad(fr, [(a - w / 2, .003, z - h / 2), (a + w / 2, .003, z - h / 2), (a + w / 2, .003, z + h / 2), (a - w / 2, .003, z + h / 2)], (0, 1, 0), PLASTER, 0xcdc8ac); box(fr, a - .006, a + .006, 0, .02, z + h / 2 - .03, z + h / 2 - .018, METAL, 0x6a6a68, .5, 'b')
+    for fr, a, z, w, h in ((left, 2.35, 1.62, .5, .66), (left, 1.62, 1.55, .34, .44), (back, 4.0, 1.7, .3, .4)): quad(fr, [(a - w / 2, .003, z - h / 2), (a + w / 2, .003, z - h / 2), (a + w / 2, .003, z + h / 2), (a - w / 2, .003, z + h / 2)], (0, 1, 0), PLASTER, 0xe0ddd2); box(fr, a - .006, a + .006, 0, .02, z + h / 2 - .03, z + h / 2 - .018, METAL, 0x6a6a68, .5, 'b')
     # The bed: an iron frame, a thin mattress, a blanket thrown back as he left it this morning.
     b = s['bed']; f = Frame(0, D, 0, -1); bw, bl = b['x1'] - .06, b['d1'] - b['d0']
     for o, h in ((.03, 1.05), (bl - .02, .74)):
@@ -59,7 +59,7 @@ def flat():
     # The nightstand: a lamp, a clock that lost its hands, a bottle.
     n = s['nightstand']; f = Frame(n['x0'], D, 0, -1); w = n['x1'] - n['x0']; h = n['h']; box(f, 0, w, .02, .4, .1, h - .03, LAM, OAK, .2, 'tu'); box(f, -.015, w + .015, .0, .42, h - .03, h, LAM, OAK, .4); [box(f, a, a + .04, o, o + .04, 0, .1, LAM, DARK, .2, 'tu') for a in (0, w - .04) for o in (.02, .36)]; box(f, .03, w - .03, .4, .412, .3, .48, LAM, 0x7a5636, .3, 'b'); lathe_h(f, w / 2 - .05, w / 2 + .05, .43, .39, .008, BRASS)
     lx, ly = n['x0'] + .16, D - .2; g = Frame(lx, ly, 0, -1, h); lathe(g, 0, 0, 0, [(.065, 0), (.065, .015), (.02, .03), (.035, .1), (.02, .19), (.008, .2), (.008, .24)], 0x6a7a70, gloss=.6, seg=10, arc=math.pi); lathe(g, 0, 0, .22, [(.13, 0), (.085, .17)], 0xe6cf9c, gloss=0, seg=14, arc=math.pi); MG.m[-30:] = [(l, gl, .55) for l, gl, _ in MG.m[-30:]]; PANELS.append((lx, ly, h + .2, .12, .12, 14, warm)); PANELS.append((lx, ly, h + .42, .12, .12, 8, warm, 'up'))
-    can(Frame(n['x0'] + .33, D - .3, 0, -1), 0, 0, h, 'can6', r)
+    can(Frame(n['x0'] + .33, D - .3, 0, -1), 0, 0, h, 'can6', r, seg=10, arc=math.pi)
     # The wardrobe, one door off its latch, what little he owns in it.
     q = s['wardrobe']; f = Frame(q['x0'], D, 0, -1); w, dp, h = q['x1'] - q['x0'], q['d1'] - q['d0'], q['h']; m = w / 2
     box(f, m, w, 0, dp, .08, h, LAM, OAK, .25, 'u'); box(f, 0, .03, 0, dp, .08, h, LAM, OAK, .25, 'u'); box(f, .03, m, 0, dp, h - .04, h, LAM, OAK, .25, 'lr'); box(f, .03, m, 0, dp, .08, .14, LAM, OAK, .25, 'lr'); quad(f, [(.03, .02, .14), (m, .02, .14), (m, .02, h - .04), (.03, .02, h - .04)], (0, 1, 0), LAM, 0x6a4c34, .1); quad(f, [(.03, .02, .14), (.03, dp, .14), (.03, dp, h - .04), (.03, .02, h - .04)][::-1], (1, 0, 0), LAM, 0x6a4c34, .1); quad(f, [(m, .02, .14), (m, dp, .14), (m, dp, h - .04), (m, .02, h - .04)], (-1, 0, 0), LAM, 0x6a4c34, .1)
@@ -113,14 +113,14 @@ def flat():
             for k in range(n + 1): u = k / n; t = v / 4; amp = .018 + .014 * t; pts.append(f.at(a0 + (a1 - a0) * (u * (1 - .1 * math.sin(math.pi * t)) + (.05 * math.sin(math.pi * t))), amp * math.sin(u * 30 + ph + .6 * t), 2.35 - t * 1.75)); nr.append(f.dir(-math.cos(u * 30 + ph) * .8, .7, 0))
         MG.add(pts, nr, [cell_uv('plain', .5, .5)] * len(pts), lin(0x9a8a62), GOODS, .02, 0, [(v * (n + 1) + k, v * (n + 1) + k + 1, (v + 1) * (n + 1) + k + 1, (v + 1) * (n + 1) + k) for v in range(4) for k in range(n)])
     # The light: a paper shade on its cord.
-    f = Frame(3.3, 3.75, 0, -1); lathe(f, 0, 0, H - .62, [(.05, 0), (.16, .06), (.2, .15), (.16, .24), (.05, .3)], 0xf2e2bc, gloss=0, seg=16, arc=math.pi); k = 4 * 2 * 17; MG.m[-k:] = [(l, gl, .8) for l, gl, _ in MG.m[-k:]]; box(f, -.004, .004, -.004, .004, H - .33, H, PLAIN, 0x1a1a1a, .2, 'tu', mesh=MG); PANELS.append((3.3, 3.75, H - .64, .34, .34, 27, (1, .82, .58))); PANELS.append((3.3, 3.75, H - .3, .3, .3, 14, (1, .82, .58), 'up'))
+    f = Frame(3.3, 3.75, 0, -1); lathe(f, 0, 0, H - .62, [(.05 + .16 * math.sin(math.pi * t / 10) ** .75, .32 * t / 10) for t in range(11)], 0xf4e8cc, gloss=0, seg=28, arc=math.pi); k = 10 * 2 * 29; MG.m[-k:] = [(l, gl, .8) for l, gl, _ in MG.m[-k:]]; box(f, -.004, .004, -.004, .004, H - .33, H, PLAIN, 0x1a1a1a, .2, 'tu', mesh=MG); glow = (1, .86, .68); PANELS.append((3.3, 3.75, H - .64, .34, .34, 17, glow)); PANELS.append((3.3, 3.75, H - .27, .3, .3, 4, glow, 'up')); PANELS.extend((3.3 - .23 * math.sin(a), 3.75 + .23 * math.cos(a), H - .46, .3, .26, 11, glow, (math.pi / 2, 0, a)) for a in (0, math.pi / 2, math.pi, -math.pi / 2))
     box(WORLD, 4.9, 5.9, -1.2, -.25, .002, .014, PLAIN, 0x3a342c, 0, 'u')
     # What six years left on the walls and the floor.
     picture(left, 5.05, 1.62, .44, .59, 'mag3', .002)
     k = s['boxes']; crates((k['x0'] + k['x1']) / 2, (k['d0'] + k['d1']) / 2, 0, 3)
     for x, y, a in ((2.12, 6.86, .2), (2.3, 6.78, .5)): f = Frame(x, y, math.sin(a), -math.cos(a)); box(f, -.045, .045, -.13, .13, 0, .035, PLAIN, 0xc8c2b4, .1, 'u', mesh=MG); box(f, -.042, .042, -.12, .05, .035, .09, PLAIN, 0x2a2c30, .1, 'u', mesh=MG)
     f = Frame(2.62, 1.95, .6, -.8); box(f, -.17, .17, -.17, .17, .002, .045, PLAIN, 0xb99a68, .05, 'u', mesh=MG); quad(f, [(-.12, .12, .046), (.12, .12, .046), (.12, -.12, .046), (-.12, -.12, .046)], (0, 0, 1), cell='plain', tint=0xa03028)
-    [can(Frame(x, y, 0, -1), 0, 0, z, c, r) for x, y, z, c in ((s['table']['x0'] + .93, s['table']['d0'] + .62, s['table']['h'], 'can6'), (2.86, 1.72, 0, 'can7'), (2.93, 1.8, 0, 'can6'))]
+    [can(Frame(x, y, 0, -1), 0, 0, z, c, r, seg=10, arc=math.pi) for x, y, z, c in ((s['table']['x0'] + .93, s['table']['d0'] + .62, s['table']['h'], 'can6'), (2.86, 1.72, 0, 'can7'), (2.93, 1.8, 0, 'can6'))]
     keepsakes()
 
 def keepsakes():
@@ -169,8 +169,8 @@ def keepsakes():
             for k in range(n + 1): u = 2 * k / n - 1; w = turns * u + ph; pts.append(f.at(c0(t) + hw * u, out + belly * math.sqrt(max(0, 1 - u * u)) * 2 + amp * (.25 + .75 * t) * math.sin(w), z0 + (z1 - z0) * t)); nr.append(f.dir(-amp * (.3 + .7 * t) * turns * math.cos(w) / hw + u * .5, 1, .1))
         m.add(pts, nr, [cell_uv('plain', .5, .5)] * len(pts), lin(tint), GOODS, .02, 0, [(j * (n + 1) + k, j * (n + 1) + k + 1, (j + 1) * (n + 1) + k + 1, (j + 1) * (n + 1) + k) for j in range(rows) for k in range(n)])
     drape(lambda t: 0, lambda t: (.17 + .05 * min(1, t * 9)) * (1 - .12 * math.exp(-((t - .42) / .1) ** 2)) + .02 * t, 1.84, .72, 22, .014, 11, 0, white)
-    for sd in (-1, 1): drape(lambda t, sd=sd: sd * (.2 + .055 * t), lambda t: .062 + .012 * t, 1.79, 1.17, 8, .006, 4, sd, 0xd9d1bf, .012); quad(f, [(sd * .055, .066, 1.845), (sd * .105, .058, 1.83), (sd * .03, .078, 1.4), (sd * -.01, .08, 1.4)][:: sd], (0, 1, 0), GOODS, 0xf4eee0, .02, mesh=m)
-    box(f, -.2, .2, .05, .075, 1.345, 1.385, GOODS, 0xc9bfa8, .05, 'b', mesh=m); box(f, .03, .055, .075, .083, 1.08, 1.36, GOODS, 0xc9bfa8, .05, 'b', mesh=m); box(f, -.02, .02, .02, .05, 1.84, 1.88, METAL, BRASS, .8, mesh=m); quad(f, [(.075, .075, 1.56), (.15, .07, 1.56), (.15, .07, 1.62), (.075, .075, 1.62)], (0, 1, 0), GOODS, 0x7a1f3a, .1, mesh=m)
+    for sd in (-1, 1): drape(lambda t, sd=sd: sd * (.2 + .055 * t), lambda t: .062 + .012 * t, 1.79, 1.17, 8, .006, 4, sd, 0xd9d1bf, .012); quad(f, [(sd * .055, .05, 1.845), (sd * .105, .044, 1.83), (sd * .03, .058, 1.4), (sd * -.01, .06, 1.4)][:: sd], (0, 1, 0), GOODS, 0xf4eee0, .02, mesh=m)
+    box(f, -.19, .19, .012, .06, 1.35, 1.385, GOODS, 0xc9bfa8, .05, 'b', mesh=m); box(f, .03, .055, .058, .064, 1.08, 1.36, GOODS, 0xc9bfa8, .05, 'b', mesh=m); box(f, -.02, .02, .02, .05, 1.84, 1.88, METAL, BRASS, .8, mesh=m); quad(f, [(.085, .058, 1.56), (.15, .054, 1.56), (.15, .054, 1.62), (.085, .058, 1.62)], (0, 1, 0), GOODS, 0x7a1f3a, .1, mesh=m)
     # The yellow Nightjar GT, one to eighteen, on the dresser.
     m = T[5]; f = Frame(.27, q['d0'] + 1.08, .9, -.43, hd); box(f, -.15, .15, -.07, .07, 0, .018, LAM, DARK, .5, 'u', mesh=m); yel = 0xe8b818
     body = [(-.125, .036), (-.127, .055), (-.105, .067), (-.055, .07), (-.02, .094), (.035, .096), (.085, .074), (.12, .07), (.126, .05), (.124, .036)]; ws = [.05, .054, .055, .055, .043, .042, .053, .054, .05, .048]

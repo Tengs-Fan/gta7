@@ -7,7 +7,7 @@ import { planRect, type PlanRect } from '../../world/frame';
 import { hashInts, type Building, type CityLayout, type Rect, type Side, type Tier } from '../../world/layout';
 import { houseFence, housePorch, lotsOf, unit, type HouseLot } from './houseLots';
 import { assets } from '../assets';
-import { tierWalls, wallBox, wallPoint, type TierWallFrame } from '../cityArchitecture';
+import { tierWalls, wallBox, wallPoint, type TierWallFrame, type WallGap } from '../cityArchitecture';
 import { GeoBuilder, scaleRgb, type RGB, type UvMode } from '../geo';
 import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, HOUSE_SILL, facadeSeed } from '../textures';
 import { withBuildingFog, type BuildingUniforms } from './facadeShader';
@@ -215,11 +215,11 @@ export function houseRoof(h: HouseBuilders, facing: GeoBuilder, t: Tier, b: Buil
 }
 
 /** Corner boards on a boarded house's walls. */
-export function cornerBoards(h: HouseBuilders, t: Tier, b: Building): void {
+export function cornerBoards(h: HouseBuilders, t: Tier, b: Building, open: WallGap | null = null): void {
   const trim = TRIMS[Math.floor(unit(b, 5) * TRIMS.length)]!;
   for (const wl of tierWalls(t)) {
     for (const [s0, s1] of [[-0.03, 0.13], [wl.len - 0.13, wl.len + 0.03]] as const) wallBox(h.trim, wl, s0, s1, 0, 0.03, t.y0 + HOUSE_SILL, t.y1 - 0.1, trim);
-    wallBox(h.trim, wl, 0, wl.len, 0, 0.035, t.y0 + HOUSE_SILL, t.y0 + HOUSE_SILL + 0.18, trim, true);
+    for (const [s0, s1] of open?.side === wl.side ? [[0, open.s0], [open.s1, wl.len]] as const : [[0, wl.len]] as const) wallBox(h.trim, wl, s0, s1, 0, 0.035, t.y0 + HOUSE_SILL, t.y0 + HOUSE_SILL + 0.18, trim, true);
   }
 }
 

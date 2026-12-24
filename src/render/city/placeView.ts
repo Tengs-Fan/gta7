@@ -662,7 +662,8 @@ export class PlaceViews {
       const s = state(p);
       const shut = s?.shut ?? false;
       v.lit += Math.max(-dt * 1.5, Math.min(dt * 1.5, (shut ? 0.06 : 1) - v.lit));
-      v.u.uRoomLamps.value.copy(LAMP_COLOR_DAY).lerp(LAMP_COLOR, night).multiplyScalar((LAMPS_DAY + (LAMPS_NIGHT - LAMPS_DAY) * night) * v.lit);
+      const byDay = p.spec.kind === 'flat' ? LAMPS_DAY * 0.6 : LAMPS_DAY;
+      v.u.uRoomLamps.value.copy(LAMP_COLOR_DAY).lerp(LAMP_COLOR, night).multiplyScalar((byDay + (LAMPS_NIGHT - byDay) * night) * v.lit);
       if (frame) v.u.uDay.value.copy(frame.sky).multiplyScalar(0.55 / Math.PI).addScaledVector(frame.sun, 0.05 / Math.PI);
       for (const l of v.doors) {
         const way = p.doors[l.way]!;
@@ -699,8 +700,10 @@ export class PlaceViews {
       const { minX, minZ, maxX, maxZ } = roomBox(nearest.place);
       frame.sunY.y = nearest.place.ux;
       frame.sunY.z = nearest.place.uz;
-      frame.roomMin.set(minX, minZ, nearest.place.floor);
-      frame.roomMax.set(maxX, maxZ, nearest.place.ceiling);
+      // (Behind a house's plain wall the lamps' light must not reach the wall's own face: the shader fades it 0.35 m out.)
+      const [front, side] = nearest.place.spec.kind === 'flat' ? [0.38, 0.2] : [0, 0];
+      frame.roomMin.set(minX + side, minZ, nearest.place.floor);
+      frame.roomMax.set(maxX - side, maxZ - front, nearest.place.ceiling);
       const l = nearest.u.uRoomLamps.value;
       frame.roomLight.set(l.r, l.g, l.b).multiplyScalar(Math.PI * 1.25);
       nearest.u.uBeacon.value.forEach((b, i) => {
