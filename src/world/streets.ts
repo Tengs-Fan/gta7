@@ -122,6 +122,8 @@ export interface StreetPlan {
   jetties?: ReadonlyArray<{ rect: Rect; boat: 'dinghy' | 'speedboat' }>;
   /** The streetcar's loop by its corners, junctions (i, j) joined along the grid's lines, anticlockwise on the map; every street of it an avenue. */
   streetcar?: ReadonlyArray<readonly [number, number]>;
+  /** Whether the city lies too far north for palms. */
+  north?: boolean;
   /** Quays of the harbour with a use of their own (world/quays.ts), each a rectangle over its lawn. */
   quays?: readonly Quay[];
   /** The bearing (rad, from east through south) at which the mountains across the bay begin: open sea before it. In the south-east when left out. */

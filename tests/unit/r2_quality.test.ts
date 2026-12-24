@@ -68,6 +68,7 @@ vi.mock('three', async (importOriginal) => {
     readonly shadowMap = { enabled: false, type: 0 };
     readonly capabilities = { getMaxAnisotropy: () => 16 };
     readonly xr = { enabled: false };
+    readonly extensions = { has: () => true };
     readonly coordinateSystem = actual.WebGLCoordinateSystem;
     autoClear = true;
     outputColorSpace = '';
@@ -556,6 +557,22 @@ describe('GameRenderer quality tiers', () => {
     // Without the HDR output there is no scene target: compile for the canvas.
     const plain = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: false } });
     expect(fakeOf(plain).compileTargets).toEqual([null]);
+  });
+
+  it('built in steps, a tier switch draws nothing until what the camera sees has its shaders', () => {
+    const r = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR, inSteps: true });
+    while (!r.building.next().done);
+    const f = fakeOf(r);
+    expect(r.prepared).toBe(1);
+    r.setQuality('medium');
+    expect(r.prepared).toBeLessThan(1);
+    const draws = f.draws;
+    r.render(DT, false);
+    expect(f.draws).toBe(draws);
+    for (let i = 0; i < 10_000 && r.prepare() < 1; i++);
+    expect(r.prepared).toBe(1);
+    r.render(DT, false);
+    expect(f.draws).toBeGreaterThan(draws);
   });
 
   it('the pixel ratio follows dprCap x renderScale, and is re-read on resize', () => {

@@ -376,6 +376,8 @@ export class GameRenderer {
   private readonly shaders: ShaderQueue;
   /** How many of its entries the first pictures need. */
   private shadersFirst = 0;
+  /** How many are left once those are built. */
+  private shadersRest = 0;
   private readonly inSteps: boolean;
   /** The rest of the constructor's work with `inSteps`: run it to its end before anything else. Yields how much is done, 0 to 1. */
   readonly building: Generator<number, void>;
@@ -518,11 +520,19 @@ export class GameRenderer {
     this.warmedUp = true;
     if (!this.inSteps) return;
     // Until everything the first pictures need is compiled; the rest follows while the game runs (see render).
-    const rest = this.shaders.left - this.shadersFirst;
-    while (this.shaders.left > rest) {
-      yield 0.4 + 0.6 * (1 - (this.shaders.left - rest) / Math.max(1, this.shadersFirst));
-      this.shaders.run(SHADER_SLICE_MS);
-    }
+    for (let done = this.prepared; done < 1; done = this.prepare()) yield 0.4 + 0.6 * done;
+  }
+
+  /** How much of what the camera sees has its shaders, 0 to 1. Below 1 (after a change of quality) nothing is drawn: see prepare. */
+  get prepared(): number {
+    const open = this.shaders.left - this.shadersRest;
+    return open > 0 ? 1 - open / this.shadersFirst : 1;
+  }
+
+  /** Builds a slice of what the next picture needs, short enough for the page to stay alive. Returns `prepared`. */
+  prepare(): number {
+    this.shaders.run(SHADER_SLICE_MS);
+    return this.prepared;
   }
 
   /**
@@ -682,6 +692,7 @@ export class GameRenderer {
     if (this.renderer.shadowMap.enabled) shaders.add(shadowScene, true);
     for (const o of probes) shaders.add(o);
     this.shadersFirst = shaders.seenFirst();
+    this.shadersRest = shaders.left - this.shadersFirst;
     this.scene.remove(assetProbe, heliProbe, railProbe);
     this.scene.remove(fxProbe);
     this.scene.remove(depthProbe);
@@ -1476,7 +1487,7 @@ export class GameRenderer {
 
   /** Mirrors the sim (if any) and renders one frame. */
   render(dt: number, aiming: boolean): void {
-    if (this.contextLost) return;
+    if (this.contextLost || this.prepared < 1) return;
     this.hookShadowMap();
     const skin = this.crowd.avatars.nextSkin();
     if (skin) this.renderer.initTexture(skin);

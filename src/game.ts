@@ -41,6 +41,7 @@ import { playerColor } from './sim/appearance';
 import { allStreetRunCourses } from './sim/streetRuns';
 import { MP_NO_CHEATS } from './sim/cheats';
 import { StaticWorld } from './world/staticWorld';
+import { loadingMarkup, setLoadingProgress } from './loadingScreen';
 
 export { CHEAT_CODES as CHEATS } from './input/cheats';
 
@@ -158,6 +159,8 @@ export class Game {
   /** The player this screen shows: slot 0 in single player, the server's player id in multiplayer. */
   private localPlayerId = LOCAL_PLAYER_ID;
   /** The multiplayer session while one is on (connecting, playing or lost), else null. */
+  /** The loading screen over a game that waits for shaders (see prepareGraphics). */
+  private preparing: HTMLElement | null = null;
   private net: NetSession | null = null;
   /** The mirror the renderer, HUD and audio show in multiplayer (kept through a lost connection until a reconnect). */
   private netView: Mirror | null = null;
@@ -829,6 +832,23 @@ export class Game {
     this.hud.showRadio(audio.homeRadio ? audio.radio.stationName : 'RADIO OFF');
   }
 
+  /** Builds a slice of the shaders the next picture needs, behind the loading screen. Returns whether any are still missing. */
+  private prepareGraphics(): boolean {
+    const missing = this.renderer.prepared < 1 && this.renderer.prepare() < 1;
+    if (missing) {
+      if (!this.preparing) {
+        this.preparing = document.createElement('div');
+        this.preparing.innerHTML = loadingMarkup('PREPARING THE GRAPHICS');
+        this.ui.appendChild(this.preparing);
+      }
+      setLoadingProgress(this.preparing, this.renderer.prepared);
+    } else if (this.preparing) {
+      this.preparing.remove();
+      this.preparing = null;
+    }
+    return missing;
+  }
+
   /** One frame of game logic + rendering (also driven directly by tests). */
   step(dt: number, fi: FrameInput): void {
     if (this.crashed) return;
@@ -839,6 +859,8 @@ export class Game {
       if (this.gfxFailed && fi.ui.confirm) location.reload();
       return;
     }
+    // After a change of quality the game stands still until what the camera sees has its shaders; a shared one runs on, undrawn.
+    if (this.prepareGraphics() && !this.net) return;
     // Every frame, also while a screen is open: a code's first letters can open the map or the pause menu.
     // Cheats are single player only.
     for (const typed of this.input.takeCheats()) {

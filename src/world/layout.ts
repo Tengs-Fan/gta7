@@ -872,6 +872,8 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
   // After every other prop.
   layout.firstDockFence = layout.props.length;
   layout.props.push(...dockFence(layout));
+  // No palms in the north: broad trees along the streets and the boardwalk, pines on the sand and out on the Isle.
+  if (plan.north) for (const p of layout.props) if (p.kind === 'palm') p.kind = p.y !== CURB_H || p.z < bounds.landMinZ ? 'pine' : 'tree';
 
   // Final sanity: never leave NaN in generated data.
   for (const b of layout.buildings) {

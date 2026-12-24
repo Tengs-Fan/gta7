@@ -12,8 +12,9 @@ import type { CityView } from './index';
 import { withGrime } from './shopKit';
 import { streetKitReady } from './streetFacade';
 
-/** The uplights' warm white, and how far (m) in front of the letters they stand on the lawn. */
-const UPLIGHT = 0xffcf8a;
+/** The letters' red, told from the castle's stone, the trees and the sky behind them; how it glows under the uplights, and how far (m) in front of the letters those stand on the lawn. */
+const LETTER_RED = 0xb8141f;
+const UPLIGHT = 0xff5238;
 const UPLIGHT_OUT = 7;
 
 /** The wash texture's rows: the letters' gradient runs up to WASH_TOP; above it, the uplights' lenses glow full. */
@@ -211,11 +212,10 @@ export class HillSign {
       }
       housings.push(b.build('hyphen-struts'));
     }
-    // White painted sheet metal; at night the uplights' wash glows warm up from the foot of each letter.
-    this.letterMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.45, metalness: 0.15, emissive: UPLIGHT, emissiveMap: washTexture(), emissiveIntensity: 0 });
+    // Red painted sheet metal; at night the uplights' wash glows warm up from the foot of each letter.
+    this.letterMat = new THREE.MeshStandardMaterial({ color: LETTER_RED, roughness: 0.45, metalness: 0.15, emissive: UPLIGHT, emissiveMap: washTexture(), emissiveIntensity: 0 });
     if (streetKitReady()) {
       // Sheet steel on a frame: seams every couple of metres with their rivets, a sheet here and there lighter than the next, rust run down from them.
-      this.letterMat.color.set(0xe2ded2);
       this.letterMat.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
 {
