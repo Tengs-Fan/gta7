@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { SoftwareMaterials } from '../../src/render/softwareMaterials';
 import { Effects } from '../../src/render/effects';
 import { softwarePixelRatioFor } from '../../src/render/quality';
-import { CulledStaticMesh, spatialGeometry, spatialKey, StaticVisibility } from '../../src/render/spatial';
+import { CulledStaticMesh, spatialGeometry, spatialKey, StaticVisibility, useStaticBounds } from '../../src/render/spatial';
 
 describe('spatial city batches', () => {
   it('preserves every indexed triangle and every attribute across negative and positive cells', () => {
@@ -47,6 +47,37 @@ describe('spatial city batches', () => {
     expect(mesh.visible).toBe(false);
     visibility.update(0, 0, Infinity);
     expect(mesh.visible).toBe(true);
+  });
+
+  it('rejects a strip outside the camera while keeping it in a shadow or reflection frustum', () => {
+    const pier = new THREE.Group();
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(600, 1, 8));
+    pier.position.set(300, 0, -60);
+    pier.add(deck);
+    useStaticBounds(deck);
+    const frustum = (x: number, far: number) => new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().makeOrthographic(x - 5, x + 5, 5, -5, 0.1, far),
+    );
+    const main = frustum(0, 40);
+    expect(main.intersectsObject(deck)).toBe(true);
+    expect(deck.intersectsFrustum(main)).toBe(false);
+    expect(deck.intersectsFrustum(frustum(597, 90))).toBe(true);
+    expect(deck.intersectsFrustum(frustum(0, 55))).toBe(true); // wind can bring it one metre closer
+    expect(deck.intersectsFrustum(main)).toBe(false);
+    expect(deck.visible).toBe(true);
+    expect(deck.geometry.boundingBox!.max.z).toBe(4);
+  });
+
+  it('preserves sphere rejection when the padded box alone would add a draw', () => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2));
+    mesh.position.set(7, 0, -10);
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().makeOrthographic(-5, 5, 5, -5, 0.1, 50),
+    );
+    useStaticBounds(mesh);
+    expect(frustum.intersectsObject(mesh)).toBe(false);
+    expect(frustum.intersectsBox(new THREE.Box3().setFromObject(mesh).expandByScalar(1.1))).toBe(true);
+    expect(mesh.intersectsFrustum(frustum)).toBe(false);
   });
 
   it('compacts only visible cell indices into one draw and restores them when the camera returns', () => {

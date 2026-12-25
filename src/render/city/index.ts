@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { BOARDWALK_W } from '../../world/constants';
 import type { StaticWorld } from '../../world/staticWorld';
-import { cityCells, CulledStaticMesh, StaticVisibility } from '../spatial';
+import { cityCells, CulledStaticMesh, StaticVisibility, useStaticBounds } from '../spatial';
 import { seaShore } from '../seaShore';
 import { WetGround } from '../wetGround';
 import { groundSurface, type GroundTex } from '../textures';
@@ -136,6 +136,7 @@ export class CityView {
       m.updateMatrix();
       if (opts.name) m.name = opts.name;
       this.group.add(m);
+      useStaticBounds(m);
     }
     if (parts[0] !== geo) geo.dispose();
   }

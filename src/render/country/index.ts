@@ -16,7 +16,7 @@ import type { CityView } from '../city';
 import { facadeTexturesOf } from '../city/facadeShader';
 import type { WindUniforms } from '../props';
 import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, CROP_RING, FLOWER_RING, type FlowerRing, type QualityTier } from '../quality';
-import { spatialGeometry, StaticVisibility } from '../spatial';
+import { spatialGeometry, StaticVisibility, useStaticBounds } from '../spatial';
 import { buildBridge } from './bridge';
 import { buildHarbour } from './harbour';
 import { buildHall } from './tideglassHall';
@@ -241,6 +241,7 @@ export class CountryView {
       if (opts.name) m.name = opts.name;
       this.group.add(m);
       this.visibility.add(m);
+      if (!this.software) useStaticBounds(m);
     }
     if (parts[0] !== geo) geo.dispose();
   }
@@ -267,6 +268,7 @@ export class CountryView {
       m.matrixAutoUpdate = false;
       m.updateMatrix();
       this.group.add(m);
+      if (!this.software) useStaticBounds(m);
     }
     this.cells.push({ bounds, near, far, silhouette });
   }

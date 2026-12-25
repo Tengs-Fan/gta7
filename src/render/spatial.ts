@@ -79,6 +79,17 @@ export function cityCells(source: THREE.BufferGeometry, size: number): THREE.Buf
   return parts.length > 4 && triangles / parts.length < LIGHT_CELL ? spatialGeometry(source, size * 2) : parts;
 }
 
+/**
+ * A long strip of pavement or wall can miss a camera by blocks while its sphere still intersects.
+ * Only for fixed meshes. Cache their world box once, leaving the same wind allowance as passRange.
+ * Test each pass's own frustum so an offscreen wall can still cast a shadow or appear in a reflection.
+ */
+export function useStaticBounds(mesh: THREE.Mesh): void {
+  mesh.updateWorldMatrix(true, false);
+  const box = new THREE.Box3().setFromObject(mesh).expandByScalar(1.1);
+  mesh.intersectsFrustum = (view) => view.intersectsBox(box) && view.intersectsObject(mesh);
+}
+
 /** Distance culling complements three's frustum culling on the software renderer. */
 export class StaticVisibility {
   private readonly items: Array<{ object: THREE.Object3D; bounds: THREE.Box3 }> = [];
