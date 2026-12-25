@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { assets } from './assets';
+import { CoastalRange } from './coastalRange';
 import { HAZE_GLSL } from './haze';
 import { hashInts } from '../world/layout';
 
@@ -20,22 +21,29 @@ const COLS = 1152;
 const ROWS = 44;
 const SECTORS = 9;
 
-const PLACE = /* glsl */ `
+// The divide rises smoothly on the approach to the Narrows. Maps without an opening have no western coast.
+const COAST = /* glsl */ `
+uniform float uOpen;
+float coastWeight() {
+  return step( 0.01, uOpen ) * smoothstep( 2180.0, 2570.0, -cameraPosition.x );
+}`;
+
+const PLACE = /* glsl */ `${COAST}
 uniform sampler2D uHeight;
 uniform float uCamY;
-/** The bearing the range begins at; before it the sea is open. */
-uniform float uOpen;
 const float LOG_REACH = ${Math.log(FAR / NEAR).toFixed(6)};
 /** Where bearing t and distance s (0 to 1) are on the maps: two half turns, the first over the second. */
 vec2 rangeUv( vec2 q ) {
   float k = step( 0.5, q.x );
   return vec2( clamp( q.x * 2.0 - k, 0.0002, 0.9998 ), ( 1.0 - k ) * 0.5 + 0.006 + 0.488 * ( 1.0 - clamp( q.y, 0.0, 1.0 ) ) );
 }
-vec3 rangePoint( vec2 q, float up ) {
+vec3 rangePoint( vec2 q, float up, float rise ) {
   float a = ${FROM.toFixed(6)} + ${SPAN.toFixed(6)} * q.x;
   float r = ${NEAR.toFixed(1)} * exp( LOG_REACH * q.y );
   // Read as coarsely as the grid is, or its corners would land on single crests and pits.
   float h = textureLod( uHeight, rangeUv( q ), 1.0 ).r * ${MAX_H.toFixed(1)};
+  // Keep a little of the eroded shoreline even in the lowest inlets.
+  h = max( 0.10 * h, h + rise * coastWeight() );
   // The range sinks into the sea where the ocean opens.
   h *= smoothstep( uOpen, uOpen + 0.1, q.x ) * smoothstep( 1.0, 0.9, q.x ) * smoothstep( 0.0, 0.02, q.y );
   return vec3( r * cos( a ), h - 6.0 + up - uCamY, r * sin( a ) );
@@ -48,11 +56,16 @@ vec4 rangeClip( vec3 p ) {
 }`;
 
 const VERT = /* glsl */ `${PLACE}
+attribute vec3 relief;
 varying vec2 vQ;
 varying vec3 vP;
+varying vec3 vCoast;
 void main() {
   vQ = position.xy;
-  vP = rangePoint( vQ, 0.0 );
+  vP = rangePoint( vQ, 0.0, relief.x );
+  float bearing = degrees( ${FROM.toFixed(6)} + ${SPAN.toFixed(6)} * vQ.x );
+  float west = coastWeight();
+  vCoast = vec3( relief.yz * west, west * smoothstep( 152.0, 177.0, bearing ) * ( 1.0 - smoothstep( 300.0, 321.0, bearing ) ) );
   gl_Position = rangeClip( vP );
 }`;
 
@@ -67,28 +80,60 @@ uniform vec3 uSunColor;
 uniform float uNight;
 uniform float uOvercast;
 uniform float uCamY;
-uniform float uOpen;
+${COAST}
 varying vec2 vQ;
 varying vec3 vP;
+varying vec3 vCoast;
 void main() {
   // Where the range sinks into the sea at either end, what lies under the water is not drawn: from up in the air the sheet's
   // last bearing stood there as a straight edge. In the middle all of it is drawn, 6 m under the water at its foot.
   float ends = max( smoothstep( 0.22, 0.4, abs( vQ.x - 0.5 ) ), 1.0 - smoothstep( uOpen + 0.1, uOpen + 0.18, vQ.x ) );
-  if ( vP.y + uCamY < 6.0 * ends - 6.01 ) discard;
+  if ( vP.y + uCamY < 6.0 * ends * ( 1.0 - vCoast.z ) - 6.01 ) discard;
   float k = step( 0.5, vQ.x );
   vec2 uv = vec2( clamp( vQ.x * 2.0 - k, 0.0002, 0.9998 ), ( 1.0 - k ) * 0.5 + 0.006 + 0.488 * ( 1.0 - clamp( vQ.y, 0.0, 1.0 ) ) );
   vec2 at = vec2( uv.x, uv.y * 0.5 );
   vec2 nxz = vec2( texture2D( uSlope, at + vec2( 0.0, 0.5 ) ).r, texture2D( uSlope, at ).r ) * 2.0 - 1.0;
   vec3 n = normalize( vec3( nxz.x, sqrt( max( 0.05, 1.0 - dot( nxz, nxz ) ) ), nxz.y ) );
   vec3 ground = texture2D( uGround, uv ).rgb;
+  float dist = length( vP.xz );
+  float high = max( vP.y + uCamY, 0.0 );
+  float west = vCoast.z;
+  if ( coastWeight() > 0.0 ) {
+    // Combine the broad gradient of the lifted terrain and the baked normal of each rock and gully.
+    n = normalize( n + vec3( vCoast.x, 0.0, vCoast.y ) * n.y );
+    float hollow = 1.0 - smoothstep( 0.08, 0.29, ground.r );
+    // A finer cut across the face. Project the same erosion map onto elevation, so steep rock keeps its detail.
+    vec2 face = vec2( vQ.x * 4.5 + vQ.y * 0.06, high * 0.00018 + vQ.x * 0.5 );
+    vec2 detail = 0.04 + 0.41 * abs( fract( face ) * 2.0 - 1.0 );
+    float grain = texture2D( uSlope, detail ).r * 2.0 - 1.0;
+    float ledge = 1.0 - n.y + grain * 0.24;
+    // Broken stands of fir, with patches of granite at the waterline.
+    vec2 forest = vec2( vQ.x * 4.1 + high * 0.00018, high * 0.00035 - vQ.x * 6.2 + vQ.y * 0.23 );
+    float canopy = texture2D( uGround, 0.02 + 0.96 * abs( fract( forest ) * 2.0 - 1.0 ) ).r;
+    vec3 fir = mix( vec3( 0.013, 0.043, 0.032 ), vec3( 0.026, 0.077, 0.053 ), smoothstep( 0.115, 0.260, canopy ) );
+    vec3 slate = mix( vec3( 0.235, 0.235, 0.245 ), vec3( 0.063, 0.087, 0.119 ), hollow );
+    float bare = smoothstep( 670.0, 1080.0, high + 960.0 * ledge - 175.0 * hollow );
+    bare = max( bare, smoothstep( 0.25, 0.30, canopy ) * ( 1.0 - smoothstep( 4.0, 55.0, high ) ) );
+    vec3 rock = mix( fir * ( 1.0 - 0.64 * grain ), slate * ( 1.0 - grain ), bare );
+    // A canopy of upright firs softens the relief of the lower hills.
+    n = normalize( mix( n, vec3( 0.0, 1.0, 0.0 ), 0.57 * ( 1.0 - bare ) * west ) );
+    // Snow lingers on the northern faces, fills the drainage cuts and slips off steep outcrops.
+    float winter = high - n.z * 180.0 + 265.0 * hollow - 880.0 * ledge;
+    float snow = smoothstep( 1070.0, 1200.0, winter ) * smoothstep( 0.42, 0.77, 1.0 - ledge );
+    vec3 ice = mix( vec3( 0.47, 0.64, 0.84 ), vec3( 0.88, 0.94, 0.99 ), smoothstep( 0.0, 0.56, dot( n, uSunDir ) ) );
+    ground = mix( ground, mix( rock, ice, snow ), west );
+  }
   float sun = max( dot( n, uSunDir ), 0.0 ) * smoothstep( -0.02, 0.12, uSunDir.y ) * ( 1.0 - 0.9 * uOvercast );
   // Slopes that face away under a high sun still take the sky's light and the far slopes'.
   vec3 lit = ground * ( normalize( uSunColor + 1e-4 ) * 1.732 * sun * 1.5 + ( 0.55 + 0.45 * n.y ) * mix( vec3( 0.34 ), uTop, 0.45 ) * 0.8 );
   lit *= ( 1.0 - 0.965 * uNight ) * ( 1.0 - 0.35 * uOvercast );
-  float dist = length( vP.xz );
-  float high = max( vP.y + uCamY, 0.0 );
   // Haze: thickest over the water, thinner with height, thicker in bad weather and by night.
   float air = ( dist - 1500.0 ) / 1000.0 * ( 0.1 + 0.16 * exp( - high / 140.0 ) ) * ( 1.0 + 3.0 * uOvercast + 0.8 * uNight );
+  if ( west > 0.0 ) {
+    float inlet = 0.016 + 0.000064 * ( dist - 3000.0 ) + 0.06 * exp( - high / 155.0 );
+    inlet += 0.22 * smoothstep( 0.28, 0.56, vQ.y ) * ( 1.0 - smoothstep( 300.0, 1020.0, high ) );
+    air = mix( air, inlet * ( 1.0 + 3.0 * uOvercast + 0.8 * uNight ), west * ( 1.0 - uOvercast * uOvercast ) );
+  }
   float haze = 1.0 - exp( - air );
   vec3 col = mix( lit, mix( gta7Air( uFog, normalize( vP ) ), uTop, 0.12 * ( 1.0 - uNight ) ), haze );
   gl_FragColor = vec4( col, 1.0 );
@@ -98,12 +143,13 @@ void main() {
 
 const LAMP_VERT = /* glsl */ `${PLACE}
 attribute vec3 tone;
+attribute float rise;
 uniform float uNight;
 uniform float uTime;
 varying vec3 vTone;
 void main() {
   // position: bearing, distance, height over the ground. A tone redder than it is green blinks: a mast's lamp.
-  vec3 p = rangePoint( position.xy, position.z );
+  vec3 p = rangePoint( position.xy, position.z, rise );
   gl_Position = rangeClip( p );
   float mast = step( tone.g * 6.0, tone.r );
   float blink = mix( 1.0, step( 0.55, fract( uTime * 0.45 + position.x * 37.0 ) ), mast );
@@ -148,12 +194,18 @@ export function farRange(sky: THREE.Mesh): FarRange | null {
     index.push(a, a + 1, a + cols + 1, a + 1, a + cols + 2, a + cols + 1);
   }
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms, side: THREE.DoubleSide });
+  const coast = new CoastalRange(COLS, ROWS, FROM, SPAN, NEAR, FAR);
   const sectors: THREE.Mesh[] = [];
   for (let k = 0; k < SECTORS; k++) {
     const at = new Float32Array((cols + 1) * (ROWS + 1) * 3);
-    for (let j = 0, o = 0; j <= ROWS; j++) for (let i = 0; i <= cols; i++, o += 3) at.set([(k * cols + i) / COLS, j / ROWS, 0], o);
+    const relief = new Float32Array(at.length);
+    for (let j = 0, o = 0; j <= ROWS; j++) for (let i = 0; i <= cols; i++, o += 3) {
+      at.set([(k * cols + i) / COLS, j / ROWS, 0], o);
+      coast.write(relief, o, k * cols + i, j);
+    }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(at, 3));
+    geo.setAttribute('relief', new THREE.BufferAttribute(relief, 3));
     geo.setIndex(index);
     // Culled by the cone it fills from the camera, whose point the sky's mesh stands on: a ball in that cone within the far plane.
     const [mid, half] = [FROM + (SPAN * (k + 0.5)) / SECTORS, SPAN / SECTORS / 2];
@@ -182,6 +234,9 @@ export function farRange(sky: THREE.Mesh): FarRange | null {
     tones.push(1.5, 0.1, 0.05);
   }
   const dots = new THREE.BufferGeometry();
+  const rise = new Float32Array(spots.length / 3);
+  for (let i = 0; i < rise.length; i++) rise[i] = coast.at(spots[3 * i], spots[3 * i + 1]);
+  dots.setAttribute('rise', new THREE.BufferAttribute(rise, 1));
   dots.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
   dots.setAttribute('tone', new THREE.Float32BufferAttribute(tones, 3));
   const lamps = new THREE.Points(dots, new THREE.ShaderMaterial({ vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG, uniforms, blending: THREE.AdditiveBlending, depthWrite: false }));
