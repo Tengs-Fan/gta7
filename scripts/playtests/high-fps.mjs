@@ -26,16 +26,26 @@ export default async function (t) {
   if (device.software || device.quality !== 'high') throw new Error('High hardware graphics required: ' + JSON.stringify(device));
 
   const rows = [];
-  for (const [label, x, z, yaw, hour] of [
+  // Visit the pass before the harbour to include its first draw. Return east for a separate
+  // drive on the bridge. Places with many lights are sampled both dry and in rain.
+  for (const [label, x, z, yaw, hour, weather = 'clear'] of [
     ['hillcrest-dusk', 118, -292, Math.PI, 19.35],
     ['east-elm-day', 222, -162, -1.12, 14],
     ['east-elm-night', 222, -162, -1.12, 23],
-    ['cedar-harbour', -2650, 116, -Math.PI / 2, 22],
-    ['narrows-drive', -2220, 118, -Math.PI / 2, 18],
+    ['east-elm-rain', 222, -162, -1.12, 21, 'rain'],
+    ['prairie-day', -909, -266, -2.12, 15],
     ['coyote-pass-drive', -1345, 82, -Math.PI / 2, 12],
+    ['cedar-harbour', -2650, 116, -Math.PI / 2, 22],
+    ['market-day', -2810, 119, Math.PI, 14],
+    ['raven-head', -2740, -221, 0.24, 17],
+    ['kiln-point', -2776, 400, 1.84, 14],
+    ['tideglass-rain', -2514, 308, 1.91, 20, 'rain'],
+    ['narrows-drive', -2220, 118, -Math.PI / 2, 18],
   ]) {
     const drive = label.endsWith('-drive');
-    await t.game((g, x, z, yaw, hour, drive) => {
+    await t.game((g, x, z, yaw, hour, drive, weather) => {
+      if (!drive && g.sim.player.vehicle) g.sim.playerCtl.ejectPlayer(true);
+      g.setWeather(weather, { instant: true });
       g.setTime(hour);
       g.setWanted(0);
       g.place(x, z, yaw);
@@ -46,7 +56,7 @@ export default async function (t) {
       g.game.renderer.cameraCtl.reset(g.sim);
       g.setCamera(yaw, -0.08);
       g.sim.populate();
-    }, x, z, yaw, hour, drive);
+    }, x, z, yaw, hour, drive, weather);
     await t.wait(2000);
     if (drive) {
       await t.page.keyboard.down('KeyW');
@@ -58,7 +68,7 @@ export default async function (t) {
     const [segment, stats] = await Promise.all([
       t.measure(label, ms),
       t.game(async (g, duration) => {
-        const intervals = [];
+        const intervals = [], cpu = [];
         const startX = g.sim.playerPos().x;
         let frame = g.game.frames;
         let elapsed = 0;
@@ -69,11 +79,16 @@ export default async function (t) {
           const dt = g.game.perf.frameIntervalMs;
           elapsed += dt;
           intervals.push(dt);
+          cpu.push(g.game.perf.frameMs);
         }
         intervals.sort((a, b) => a - b);
-        const pct = (p) => +intervals[Math.ceil(p * intervals.length) - 1].toFixed(2);
+        cpu.sort((a, b) => a - b);
+        const pct = (p, xs = intervals) => +xs[Math.ceil(p * xs.length) - 1].toFixed(2);
         return {
           frames: intervals.length, p50ms: pct(0.50), p95ms: pct(0.95), p99ms: pct(0.99),
+          worstMs: pct(1), cpuP95ms: pct(0.95, cpu),
+          // A 30 Hz interval can be reported as 33.4 ms after clock quantisation.
+          overBudget: intervals.filter(ms => ms > 33.4).length,
           avgFps: +(intervals.length * 1000 / elapsed).toFixed(2),
           westMetres: Math.round(startX - g.sim.playerPos().x),
         };
