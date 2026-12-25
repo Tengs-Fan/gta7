@@ -109,3 +109,17 @@ export class PropBatch extends THREE.InstancedMesh {
     this.count = this.total;
   }
 }
+
+/**
+ * Three binds programs and uploads uniforms before checking the number of instances to draw.
+ * This public entry point also serves shadows, reflections and the direct contact draws, after
+ * their per-camera ranges have been chosen. Leave visibility and shader warm-up untouched.
+ */
+export function skipEmptyDraws(renderer: THREE.WebGLRenderer): void {
+  const draw = renderer.renderBufferDirect;
+  renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+    const batch = object as THREE.InstancedMesh;
+    if (geometry.drawRange.count === 0 || (batch.isInstancedMesh && batch.count === 0)) return;
+    draw.call(renderer, camera, scene, geometry, material, object, group);
+  };
+}

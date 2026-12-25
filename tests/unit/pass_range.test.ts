@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LodBatch, LOD_CELL } from '../../src/render/city/kitLod';
-import { hasPassRange, PropBatch } from '../../src/render/passRange';
+import { hasPassRange, PropBatch, skipEmptyDraws } from '../../src/render/passRange';
 
 function view(x: number): THREE.Camera {
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.1, 10);
@@ -11,6 +11,35 @@ function view(x: number): THREE.Camera {
 }
 
 describe('draw ranges for individual cameras', () => {
+  it('skips empty submissions and draws the same meshes normally as soon as their ranges fill', () => {
+    const draw = vi.fn<THREE.WebGLRenderer['renderBufferDirect']>();
+    const renderer = { renderBufferDirect: draw } as unknown as THREE.WebGLRenderer;
+    skipEmptyDraws(renderer);
+    const camera = view(0);
+    const scene = new THREE.Scene();
+    const geometry = new THREE.BoxGeometry();
+    const material = new THREE.MeshBasicMaterial();
+    const group = { start: 0, count: 6 };
+    const mesh = new THREE.Mesh(geometry, material);
+    const batch = new THREE.InstancedMesh(geometry, material, 2);
+    const submit = (o: THREE.Mesh) => renderer.renderBufferDirect(camera, scene, geometry, material, o, group);
+
+    geometry.setDrawRange(0, 0);
+    submit(mesh);
+    geometry.setDrawRange(0, 6);
+    batch.count = 0;
+    submit(batch);
+    expect(draw).not.toHaveBeenCalled();
+
+    submit(mesh);
+    batch.count = 1;
+    submit(batch);
+    expect(draw).toHaveBeenCalledTimes(2);
+    expect(draw).toHaveBeenNthCalledWith(1, camera, scene, geometry, material, mesh, group);
+    expect(draw).toHaveBeenNthCalledWith(2, camera, scene, geometry, material, batch, group);
+    expect(draw.mock.contexts[0]).toBe(renderer);
+  });
+
   it('keeps complete cells in the current LOD, including the wind margin, without an index upload', () => {
     const b = new LodBatch();
     for (const x of [0, LOD_CELL, 2 * LOD_CELL]) {

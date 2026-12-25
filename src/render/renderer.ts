@@ -27,6 +27,7 @@ import { AirPass } from './air';
 import { CanyonLight } from './canyonLight';
 import { nightSources } from './streetLighting';
 import { nearestFirst } from './drawOrder';
+import { skipEmptyDraws } from './passRange';
 import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture } from './interiorLight';
 import { helicopterGlows } from './helicopter';
 import { shopOpenAt } from './city/storefronts';
@@ -417,6 +418,7 @@ export class GameRenderer {
     this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    skipEmptyDraws(this.renderer);
     this.renderer.setOpaqueSort(nearestFirst as Parameters<THREE.WebGLRenderer['setOpaqueSort']>[0]);
     this.hookShadowMap();
     // The HDR output pass would otherwise reset the counters; reset them per frame instead.
