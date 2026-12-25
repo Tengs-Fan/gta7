@@ -51,6 +51,8 @@ test('Westwind charges once, seats the passenger, freezes a cabin photo and land
   const cabin = await view(page);
   await take.click();
   await expect(page.getByRole('button', { name: 'Orbit view' })).toBeVisible();
+  // Menus suppress the opening key for the first quarter second.
+  await page.waitForFunction(() => (window as Api).__gta7.game.menus.age >= 0.25);
   const photo = await view(page);
   expect(photo.eye).toEqual(cabin.eye);
   expect(photo.direction).toEqual(cabin.direction);
@@ -63,6 +65,7 @@ test('Westwind charges once, seats the passenger, freezes a cabin photo and land
   expect(orbit.onboard).toBe(true);
   await page.keyboard.press('Escape');
   await expect(take).toBeVisible();
+  await page.waitForFunction(() => (window as Api).__gta7.game.menus.age >= 0.25);
   await page.keyboard.press('Escape');
   await expect(take).toBeHidden();
   await page.keyboard.press('KeyF');
