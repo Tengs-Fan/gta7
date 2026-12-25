@@ -462,6 +462,9 @@ export class GameRenderer {
     yield 0.2;
     this.country = new CountryView(world, this.city, this.props.windUniforms, this.software);
     yield 0.28;
+    // Auto-updating an identity root forces every static child to multiply its world
+    // matrix again on every draw. Moving children still update their own matrices.
+    for (const root of [this.scene, this.city.group, this.country.group, this.props.group]) root.matrixAutoUpdate = false;
     this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.country.group, this.carSheet.mesh);
     // The headlights light the ground in its own shading: every road, pavement, lawn, beach and track, and the crop fields and their plants held under a limit (the software tier paints them).
     // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.

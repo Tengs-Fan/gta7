@@ -6,6 +6,24 @@ import { ContactShadows, shadesContact } from '../../src/render/contactShadows';
 afterEach(() => vi.restoreAllMocks());
 
 describe('contact shadow scene isolation', () => {
+  it('rejects a distant strip inside a loose bounding sphere and keeps the near edge after rotation', () => {
+    const geometry = new THREE.BoxGeometry(400, 1, 4);
+    geometry.computeBoundingSphere();
+    geometry.computeBoundingBox();
+    const object = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+    object.matrixAutoUpdate = false;
+    object.position.z = 175;
+    object.updateMatrix();
+    object.updateMatrixWorld();
+    const item = { object, geometry, material: object.material, group: null };
+    const eye = new THREE.Vector3();
+    expect(shadesContact(item, eye, 110)).toBe(false);
+    object.rotation.y = Math.PI / 2;
+    object.updateMatrix();
+    object.updateMatrixWorld();
+    expect(shadesContact(item, eye, 110)).toBe(true);
+  });
+
   it('releases the occlusion and blending shaders when changing quality', () => {
     const pass = new ContactShadows(new THREE.Scene(), new THREE.PerspectiveCamera());
     const ao = vi.spyOn(pass.gtaoMaterial, 'dispose');

@@ -40,6 +40,7 @@ interface Item {
 const noDepth = (m: THREE.Material): boolean => !m.depthWrite || m.transparent || m.opacity < 1 || m.userData.contactShadow === false;
 
 const sphere = new THREE.Sphere();
+const box = new THREE.Box3();
 
 /**
  * Whether a draw of the frame's opaque list goes into the depth and normal pass: not glass, smoke, lamp pools, halos,
@@ -55,7 +56,12 @@ export function shadesContact(item: Item, eye: THREE.Vector3, range: number): bo
   const bounds = (o as THREE.InstancedMesh).isInstancedMesh ? (o as THREE.InstancedMesh).boundingSphere : item.geometry.boundingSphere;
   if (!o.frustumCulled || !bounds) return true;
   sphere.copy(bounds).applyMatrix4(o.matrixWorld);
-  return sphere.center.distanceTo(eye) - sphere.radius <= range;
+  if (sphere.center.distanceToSquared(eye) > (range + sphere.radius) ** 2) return false;
+  // A long, thin batch (the promenade, a strip of shop fronts) can have a sphere
+  // reaching several streets past it. The static mesh's box hugs it more closely.
+  const b = item.geometry.boundingBox;
+  if (!b || o.matrixAutoUpdate || (o as THREE.InstancedMesh).isInstancedMesh) return true;
+  return box.copy(b).applyMatrix4(o.matrixWorld).distanceToPoint(eye) <= range;
 }
 
 /**
