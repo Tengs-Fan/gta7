@@ -1000,6 +1000,29 @@ uniform sampler2D uBankTex;
 uniform mat4 uBankView;
 uniform float uBankOn;
 ${BANK_READ_GLSL}
+#ifdef SEA_NEAR
+// Across open water there is no single wall to mirror. Project one point along the reflected ray
+// into the previous view, then move along the ray to the forward depth found there. Reject close
+// foreground objects, offscreen rays and silhouettes where the two depths disagree.
+vec3 seaCoast( vec3 p, vec3 r, vec3 sky ) {
+  vec4 origin = uBankView * vec4( p, 1.0 );
+  vec4 ray = uBankView * vec4( r, 0.0 );
+  if ( ray.w <= 0.23 || origin.w < 0.0 || r.y > 0.8 ) return sky;
+  vec4 probe = origin + ray * 160.0;
+  vec2 uv = probe.xy / probe.w * 0.5 + 0.5;
+  float metres = textureLod( uBankTex, uv, 0.0 ).a;
+  if ( metres <= origin.w + 5.0 ) return sky;
+  vec4 hit = origin + ray * ( ( metres - origin.w ) / ray.w );
+  vec2 st = hit.xy / metres * 0.5 + 0.5;
+  vec4 land = textureLod( uBankTex, st, 0.0 );
+  vec2 edge = abs( st - 0.5 );
+  float confidence = ( 1.0 - smoothstep( 0.435, 0.50, max( edge.x, edge.y ) ) )
+    * smoothstep( 5.0, 19.0, land.a - origin.w )
+    * ( 1.0 - smoothstep( 0.33, 0.68, abs( land.a - metres ) / max( land.a, metres ) ) )
+    * ( 1.0 - smoothstep( 14.0, 32.0, cameraPosition.y ) ) * ( 1.0 - smoothstep( 0.45, 0.8, r.y ) );
+  return mix( sky, land.rgb, 0.87 * confidence );
+}
+#endif
 vec3 seaBank( vec3 p, vec3 r, vec3 sky ) {
   if ( uBankOn < 0.5 ) return sky;
   // To the wall the ray meets first, as far at each step as no wall is nearer (at most BANK_STEPS), then to the fronts behind it.
@@ -1213,10 +1236,15 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   // separation Lake Collines turns into a white, noisy mirror at sunset instead of reading as a deep
   // freshwater body.
   vec3 seaMirrored = seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness ) * mix( 1.0, 0.56, lake );
-  if ( seaStill > 0.0 ) {
+  if ( uBankOn > 0.5 ) {
     vec3 seaR = transformDirectionByInverseViewMatrix( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
     seaR.y = max( abs( seaR.y ), 0.01 );
-    seaMirrored = mix( seaMirrored, seaBank( vec3( vSeaXZ.x, ${n(WATER_Y)}, vSeaXZ.y ), seaR, seaMirrored ), seaStill );
+    vec3 surface = vec3( vSeaXZ.x, ${n(WATER_Y)}, vSeaXZ.y );
+    vec3 openSky = seaMirrored;
+#ifdef SEA_NEAR
+    if ( seaStill < 1.0 && cameraPosition.y < 32.0 ) seaMirrored = seaCoast( surface, seaR, openSky );
+#endif
+    if ( seaStill > 0.0 ) seaMirrored = mix( seaMirrored, seaBank( surface, seaR, openSky ), seaStill );
   }
   radiance += seaMirrored;
   // The ripples faded into the roughness blur the sky they mirror but do not dim it: drawn as normals near the camera,
@@ -1311,6 +1339,10 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   vec2 seaRippleUv = vNormalMapUv + seaWarp;
   vec2 seaNormalScale = normalScale * mix( 1.0, 0.38, lake ) * mix( 1.0, ${n(STILL_RIPPLES)}, seaStill ) * ( 0.85 + 0.3 * smoothstep( 0.4, 0.6, seaTileNear( vSeaXZ * ${n(RIPPLE_WARP.macro)} + vec2( 0.4, 0.9 ), seaSlowCubic ).x ) )
     * ( ${n(RIPPLE_SEA_BASE)} + ${n(RIPPLE_SEA_GAIN)} * uSeaAmp );
+#ifdef SEA_NEAR
+  // Calmer open water keeps the wind ripples, but breaks up less of a skyline. Storms keep full chop.
+  seaNormalScale *= 1.0 - 0.39 * ( 1.0 - seaStill ) * ( 1.0 - lake ) * ( 1.0 - smoothstep( 0.30, 0.97, uSeaAmp ) );
+#endif
   float seaKeptAB = ${kept(RIPPLE_AB_TILE)};
   vec2 seaNormalScaleAB = seaNormalScale * ${n(RIPPLE_AB_GAIN)} * seaKeptAB;
 #define vNormalMapUv seaRippleUv

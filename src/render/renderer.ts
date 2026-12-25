@@ -850,8 +850,12 @@ export class GameRenderer {
       this.finish?.dispose();
       this.finish = null;
     }
-    if (this.hdr && this.quality !== 'low') this.waterMirror ??= new WaterMirrorPass(this.cameraCtl.camera, this.world.layout.water.flatMap((w) => (w.rects.length ? w.rects : [w.bounds])), this.env.sea);
-    else {
+    if (this.hdr && this.quality !== 'low') {
+      this.waterMirror ??= new WaterMirrorPass(
+        this.cameraCtl.camera, this.world.layout.water.flatMap(w => w.rects.length ? w.rects : [w.bounds]),
+        this.env.sea, (x, z) => this.world.waterDepth(x, z) > 0,
+      );
+    } else {
       this.waterMirror?.dispose();
       this.waterMirror = null;
     }
@@ -1580,7 +1584,6 @@ export class GameRenderer {
     this.lightSprites.wet = this.wet;
     this.props.wet = this.wet;
     this.floods.wet = this.wet;
-    if (this.waterMirror) this.waterMirror.wet = this.wet;
     this.renderer.getDrawingBufferSize(this.bufferSize);
     this.rain.update(dt, cam.position, rain, weather?.wind ?? NO_WIND, this.env.smokeLight, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, this.bufferSize.y));
     const night = this.env.night;
@@ -1699,6 +1702,10 @@ export class GameRenderer {
       this.air.occlusion = ao?.enabled ? { texture: ao.texture, strength: ao.blendIntensity } : null;
       this.air.setAir(this.env.air, this.renderer.toneMappingExposure, rain, this.hazy);
       this.air.prepare();
+    }
+    if (this.waterMirror) {
+      this.waterMirror.wet = this.wet;
+      this.waterMirror.depth = this.air?.sceneDepth ?? null;
     }
     // The halo keeps its strength on the screen, however far the eye has opened.
     if (this.bloom) {

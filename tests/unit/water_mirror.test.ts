@@ -6,10 +6,10 @@ import { nearestWater, WaterMirrorPass, waterMirrorUniforms } from '../../src/re
 const CANAL = { minX: -200, minZ: 0, maxX: 200, maxZ: 20 };
 const BASIN = { minX: 300, minZ: 0, maxX: 400, maxZ: 100 };
 
-function setup() {
+function setup(coast?: (x: number, z: number) => boolean) {
   const u = waterMirrorUniforms();
   const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 100);
-  const pass = new WaterMirrorPass(camera, [CANAL, BASIN], u);
+  const pass = new WaterMirrorPass(camera, [CANAL, BASIN], u, coast);
   const at = (x: number, z: number) => {
     camera.position.set(x, 3, z);
     camera.updateMatrixWorld(true);
@@ -17,7 +17,7 @@ function setup() {
   const setRenderTarget = vi.fn();
   const renderer = { setRenderTarget, render: vi.fn() } as unknown as THREE.WebGLRenderer;
   const frame = new THREE.WebGLRenderTarget(8, 8);
-  return { u, pass, at, setRenderTarget, draw: () => pass.render(renderer, frame, frame) };
+  return { u, camera, pass, at, setRenderTarget, draw: () => pass.render(renderer, frame, frame) };
 }
 
 describe('the water mirror', () => {
@@ -43,6 +43,33 @@ describe('the water mirror', () => {
     pass.dispose();
     expect(u.uBankOn.value).toBe(0);
     expect(u.uBankTex.value).toBeNull();
+  });
+
+  it('reuses resolved depth on the open coast, with no copies inland, aloft or after lowering the tier', () => {
+    const { u, pass, camera, at, setRenderTarget, draw } = setup((x) => x > 900);
+    at(995, 220);
+    draw();
+    expect(u.uBankOn.value).toBe(0);
+    const depth = new THREE.DepthTexture(16, 16);
+    pass.depth = depth;
+    draw();
+    expect(u.uBankOn.value).toBe(1);
+    at(855, 220); // Still in view from shore.
+    draw();
+    expect(setRenderTarget).toHaveBeenCalledTimes(2);
+    at(500, 220);
+    draw();
+    expect(u.uBankOn.value).toBe(0);
+    camera.position.set(1000, 100, 220);
+    camera.updateMatrixWorld(true);
+    draw();
+    expect(setRenderTarget).toHaveBeenCalledTimes(2);
+    pass.depth = null;
+    at(955, 220);
+    draw();
+    expect(u.uBankOn.value).toBe(0);
+    pass.dispose();
+    depth.dispose();
   });
 
   it('keeps it in wet streets anywhere', () => {

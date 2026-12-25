@@ -2,10 +2,12 @@
 // A second drawing of the city for it would cost as much as the first, so both read the frame before this one: a
 // third-size copy of the picture, and the matrix it was drawn with. Where a mirrored ray meets the bank is looked for in the shore map (the
 // quay, then the fronts that stand back from it), and the copy is read there (sea.ts, seaBank).
+// High also stores view depth in the same copy's alpha for reflections across the open bay.
 
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import type { Rect } from '../world/layout';
+import { WATER_Y } from '../world/constants';
 import { FINITE } from './finite';
 
 /** No water farther than this (m) from the camera is worth the copy. */
@@ -56,22 +58,60 @@ export function nearestWater(waters: readonly Rect[], x: number, z: number, reac
   return best;
 }
 
+// High already resolves this depth for aerial perspective. Zero marks sky, nearby subjects
+// such as the player, and the water itself. A deep pixel's value is forward distance in metres.
+const COPY = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tDiffuse;
+uniform sampler2D tDepth;
+uniform mat4 invViewProjection;
+uniform bool acrossBay;
+void main() {
+  vec4 c;
+  float metres = 0.0;
+  if ( acrossBay ) {
+    // Filter the three-by-three source footprint with four bilinear reads. A single central
+    // texel blinks in and out of lit windows as the camera pans.
+    vec2 d = vec2( 0.78 ) / vec2( textureSize( tDiffuse, 0 ) );
+    c = 0.25 * ( textureLod( tDiffuse, vUv + d, 0.0 ) + textureLod( tDiffuse, vUv - d, 0.0 )
+      + textureLod( tDiffuse, vUv + vec2( d.x, -d.y ), 0.0 ) + textureLod( tDiffuse, vUv + vec2( -d.x, d.y ), 0.0 ) );
+    float depth = textureLod( tDepth, vUv, 0.0 ).r;
+    vec4 p = invViewProjection * vec4( vec3( vUv, depth ) * 2.0 - 1.0, 1.0 );
+    float z = 1.0 / p.w;
+    if ( depth < 1.0 && z > 9.0 && z < 850.0 && p.y * z > ${WATER_Y + 0.35} ) metres = z;
+  } else c = textureLod( tDiffuse, vUv, 0.0 );
+  ${FINITE('c')}
+  // A lamp brighter than this would leave one white texel hopping about in the ripples.
+  gl_FragColor = vec4( min( c.rgb, vec3( 4.0 ) ), metres );
+}`;
+
+// Named canals and basins have rectangles. For the open coast, check the camera
+// and a ring just beyond the foreground water. Inland frames still skip the copy.
+const rim = Array.from({ length: 8 }, (_, i) => [MIRROR_REACH * Math.cos(i * Math.PI / 4), MIRROR_REACH * Math.sin(i * Math.PI / 4)] as const);
+
 /** Keeps the copy, from the lit frame before its bloom and grade; it changes nothing on the screen. */
 export class WaterMirrorPass extends Pass {
   /** How wet the streets are (0..1): they mirror the last frame too, wherever the camera is. */
   wet = 0;
+  depth: THREE.DepthTexture | null = null;
+  private readonly inverse = new THREE.Matrix4();
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private readonly quad: FullScreenQuad;
   private readonly copy: THREE.ShaderMaterial;
 
-  constructor(private readonly camera: THREE.PerspectiveCamera, private readonly waters: readonly Rect[], private readonly u: WaterMirrorUniforms) {
+  constructor(
+    private readonly camera: THREE.PerspectiveCamera,
+    private readonly waters: readonly Rect[],
+    private readonly u: WaterMirrorUniforms,
+    private readonly openWater?: (x: number, z: number) => boolean,
+  ) {
     super();
     this.needsSwap = false;
     this.copy = new THREE.ShaderMaterial({
-      name: 'water-mirror', depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tDiffuse: { value: null } },
+      name: 'water-mirror', depthTest: false, depthWrite: false, toneMapped: false,
+      uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, invViewProjection: { value: this.inverse }, acrossBay: { value: false } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 1.0, 1.0 ); }',
-      // (A lamp brighter than this would leave one white texel hopping about in the ripples.)
-      fragmentShader: 'varying vec2 vUv; uniform sampler2D tDiffuse; void main() { vec4 c = textureLod( tDiffuse, vUv, 0.0 ); ' + FINITE('c') + ' gl_FragColor = vec4( min( c.rgb, vec3( 4.0 ) ), 1.0 ); }',
+      fragmentShader: COPY,
     });
     this.quad = new FullScreenQuad(this.copy);
   }
@@ -81,14 +121,26 @@ export class WaterMirrorPass extends Pass {
     this.u.uBankOn.value = 0;
   }
 
+  private byCoast(x: number, z: number): boolean {
+    if (!this.openWater) return false;
+    if (this.openWater(x, z)) return true;
+    for (const [dx, dz] of rim) if (this.openWater(x + dx, z + dz)) return true;
+    return false;
+  }
+
   override render(renderer: THREE.WebGLRenderer, _writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
     const at = this.camera.matrixWorld.elements;
     const water = nearestWater(this.waters, at[12]!, at[14]!);
-    if (!water && this.wet <= 0.01) {
+    const coast = this.depth !== null && at[13]! < 32 && (water !== null || this.byCoast(at[12]!, at[14]!));
+    if (!water && !coast && this.wet <= 0.01) {
       this.u.uBankOn.value = 0;
       return;
     }
-    this.copy.uniforms.tDiffuse!.value = readBuffer.texture;
+    const uniforms = this.copy.uniforms;
+    uniforms.tDiffuse!.value = readBuffer.texture;
+    uniforms.acrossBay!.value = coast;
+    uniforms.tDepth!.value = coast ? this.depth : null;
+    if (coast) this.inverse.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
     renderer.setRenderTarget(this.target);
     this.quad.render(renderer);
     this.u.uBankTex.value = this.target.texture;

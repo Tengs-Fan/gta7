@@ -59,6 +59,56 @@ test.describe('the sea', () => {
     expect(errors).toEqual([]);
   });
 
+  test('the Cedar Harbour skyline reflects in open water after switching back to High', async ({ page }) => {
+    const errors = await boot(page, '/?intro=0', { plan: 'city' });
+    await newGame(page);
+    await page.evaluate(() => {
+      const g = (window as Api).__gta7;
+      g.setClockRate(0);
+      g.setTime(20);
+      g.place(-2940, 70, 1.43);
+      g.game.renderer.cameraCtl.reset(g.sim);
+      g.setCamera(1.43, -0.08);
+    });
+    for (const quality of ['medium', 'high']) {
+      await page.evaluate(quality => {
+        const game = (window as Api).__gta7.game;
+        game.applySettings({ ...game.settings, quality }, false);
+      }, quality);
+      await shadersBuilt(page);
+    }
+    await page.waitForTimeout(1000);
+    const result = await page.evaluate(() => {
+      const r = (window as Api).__gta7.game.renderer;
+      if (!r.air || !r.waterMirror) return null; // No depth pass on software or without HDR.
+      const gl: WebGL2RenderingContext = r.renderer.getContext();
+      const width = gl.drawingBufferWidth, height = Math.floor(gl.drawingBufferHeight * 0.4);
+      const copy = r.env.sea.uBankOn;
+      const grab = () => {
+        r.render(0, false);
+        const water = new Uint8Array(width * height * 4);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, water);
+        return water;
+      };
+      // Freeze the sky and compare the same view with and without the bank history.
+      r.env.clouds.update = () => {};
+      grab();
+      const reflected = grab();
+      copy.value = 0;
+      const sky = grab();
+      delete r.env.clouds.update;
+      let changed = 0;
+      for (let i = 0; i < sky.length; i += 4) if (Math.abs(reflected[i]! - sky[i]!) > 8) changed++;
+      return { share: changed / (width * height), error: gl.getError(), active: copy.value };
+    });
+    if (result) {
+      expect(result.error).toBe(0);
+      expect(result.active).toBe(1);
+      expect(result.share).toBeGreaterThan(0.01);
+    }
+    expect(errors).toEqual([]);
+  });
+
   test('Medium\'s open-water skips leave the frame as it was: the same pixels with them off, at the beach, a pier, the quays, a storm and in open water', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);

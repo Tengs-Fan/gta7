@@ -213,6 +213,11 @@ export class AirPass extends Pass {
     this.fresh = true;
   }
 
+  /** The resolved High frame, shared with the small reflection copy after this pass. */
+  get sceneDepth(): THREE.DepthTexture | null {
+    return this.depth;
+  }
+
   setAir(a: Readonly<Air>, exposure: number, rain: number, fog: number): void {
     const u = this.march.uniforms;
     u.uDensity!.value = a.density;
