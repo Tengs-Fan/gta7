@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { CROSSWALK_W, LANE_W } from '../../world/constants';
 import { onCountyLand } from '../../world/country';
+import { narrowsRise, SPAN, SPAN_STEP } from '../../world/country/narrows';
 import { mkRect } from '../../world/layout';
 import type { RoadNode } from '../../world/roads';
 import { quadLine } from '../city/shared';
@@ -172,13 +173,15 @@ function runVertices(run: RoadNode[], radii: number[], isBend: (n: RoadNode) => 
 }
 
 /** The point `s` along the run, offset `o` to its right (mitred at the vertices, straight between them). */
-function at(pts: Vertex[], s: number, o: number): { x: number; z: number; k: number } {
+function at(pts: Vertex[], s: number, o: number): { x: number; y: number; z: number; k: number } {
   let k = 0;
   while (k < pts.length - 2 && pts[k + 1]!.s < s) k++;
   const a = pts[k]!;
   const b = pts[k + 1]!;
   const t = (s - a.s) / (b.s - a.s);
-  return { x: a.x + (b.x - a.x) * t + (a.rx + (b.rx - a.rx) * t) * o, z: a.z + (b.z - a.z) * t + (a.rz + (b.rz - a.rz) * t) * o, k };
+  const x = a.x + (b.x - a.x) * t + (a.rx + (b.rx - a.rx) * t) * o;
+  const z = a.z + (b.z - a.z) * t + (a.rz + (b.rz - a.rz) * t) * o;
+  return { x, y: z >= SPAN.minZ && z <= SPAN.maxZ ? narrowsRise(x) : 0, z, k };
 }
 
 /**
@@ -190,6 +193,10 @@ function ribbon(g: GeoBuilder, ranges: GroundRange[], pts: Vertex[], s0: number,
   for (let k = 1; k < pts.length; k++) {
     const a = pts[k - 1]!;
     const b = pts[k]!;
+    // Pacific Way crosses in a single straight stretch. Follow the curved deck between the two ends.
+    if (a.x <= SPAN.minX && b.x >= SPAN.maxX && a.z === b.z && a.z >= SPAN.minZ && a.z <= SPAN.maxZ) {
+      for (let x = SPAN.minX; x <= SPAN.maxX; x += SPAN_STEP) cuts.push(a.s + x - a.x);
+    }
     for (const [p, q] of [[a.x, b.x], [a.z, b.z]] as const) {
       for (let c = Math.ceil(Math.min(p, q) / COUNTRY_CELL) * COUNTRY_CELL; c < Math.max(p, q); c += COUNTRY_CELL) {
         const s = a.s + ((b.s - a.s) * (c - p)) / (q - p);
@@ -202,13 +209,14 @@ function ribbon(g: GeoBuilder, ranges: GroundRange[], pts: Vertex[], s0: number,
   for (let i = 1; i < cuts.length; i++) {
     const a = cuts[i - 1]!;
     const b = cuts[i]!;
+    if (b - a < 1e-6) continue; // A grade sample can also be a cell boundary.
     const al = at(pts, a, o0);
     const ar = at(pts, a, o1);
     const bl = at(pts, b, o0);
     const br = at(pts, b, o1);
     const s = 1 / uv.scale;
     const start = g.vertexCount;
-    g.quad(ar.x, y, ar.z, br.x, y, br.z, bl.x, y, bl.z, al.x, y, al.z, [ar.x * s, -ar.z * s, br.x * s, -br.z * s, bl.x * s, -bl.z * s, al.x * s, -al.z * s]);
+    g.quad(ar.x, ar.y + y, ar.z, br.x, br.y + y, br.z, bl.x, bl.y + y, bl.z, al.x, al.y + y, al.z, [ar.x * s, -ar.z * s, br.x * s, -br.z * s, bl.x * s, -bl.z * s, al.x * s, -al.z * s]);
     // Lane wear: across from the centre line, along from either end of the run, and the half width.
     const across = [half, half, -half, -half];
     const along = [a, b, b, a];
@@ -300,6 +308,6 @@ function line(g: GeoBuilder, pts: Vertex[], s0: number, s1: number, o: number, w
     const p = at(pts, s, o);
     if (where && !where(pts[p.k]!)) continue;
     const q = at(pts, e, o);
-    quadLine(g, p.x, p.z, q.x, q.z, width, PAINT_Y);
+    quadLine(g, p.x, p.z, q.x, q.z, width, PAINT_Y + p.y, PAINT_Y + q.y);
   }
 }

@@ -61,8 +61,8 @@ export interface PlanterSpot {
   hash: number;
 }
 
-/** Thin horizontal strip between two points (for markings). */
-export function quadLine(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, width: number, y: number): void {
+/** Thin strip between two points, with an optional grade for markings on a slope. */
+export function quadLine(g: GeoBuilder, ax: number, az: number, bx: number, bz: number, width: number, y: number, endY = y): void {
   const dx = bx - ax;
   const dz = bz - az;
   const l = Math.hypot(dx, dz) || 1;
@@ -80,6 +80,6 @@ export function quadLine(g: GeoBuilder, ax: number, az: number, bx: number, bz: 
   const cy = (p1[1]! - p0[1]!) * (p2[0]! - p0[0]!) - (p1[0]! - p0[0]!) * (p2[1]! - p0[1]!);
   void ux;
   void uz;
-  if (cy > 0) g.quad(p0[0]!, y, p0[1]!, p1[0]!, y, p1[1]!, p2[0]!, y, p2[1]!, p3[0]!, y, p3[1]!, [0, 0, 1, 0, 1, 1, 0, 1]);
-  else g.quad(p3[0]!, y, p3[1]!, p2[0]!, y, p2[1]!, p1[0]!, y, p1[1]!, p0[0]!, y, p0[1]!, [0, 0, 1, 0, 1, 1, 0, 1]);
+  if (cy > 0) g.quad(p0[0]!, y, p0[1]!, p1[0]!, y, p1[1]!, p2[0]!, endY, p2[1]!, p3[0]!, endY, p3[1]!, [0, 0, 1, 0, 1, 1, 0, 1]);
+  else g.quad(p3[0]!, endY, p3[1]!, p2[0]!, endY, p2[1]!, p1[0]!, y, p1[1]!, p0[0]!, y, p0[1]!, [0, 0, 1, 0, 1, 1, 0, 1]);
 }

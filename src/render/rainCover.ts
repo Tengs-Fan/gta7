@@ -3,6 +3,7 @@
 // dry. Pure data, built once from the static world, so tests can read it without a GPU.
 
 import { GARAGE_EAVE, GARAGE_ROOF, type StaticWorld } from '../world/staticWorld';
+import { NARROWS, narrowsRise } from '../world/country/narrows';
 import type { Frame } from '../world/frame';
 import type { Rect } from '../world/layout';
 import { squaresOfRect } from './planGrid';
@@ -39,7 +40,14 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL): CoverMap {
     const r = g.rect;
     cover(g.frame, { minX: r.minX - GARAGE_EAVE, minZ: r.minZ - GARAGE_EAVE, maxX: r.maxX + GARAGE_EAVE, maxZ: r.maxZ + GARAGE_EAVE }, g.height + GARAGE_ROOF);
   }
-  for (const d of L.decks) cover(d.frame, d.rect, d.y);
+  for (const d of L.decks) {
+    if (d.name === NARROWS) {
+      squaresOfRect(grid, d.frame, d.rect, (k) => {
+        const x = map.minX + (k % width + 0.5) * cell;
+        map.data[k] = Math.max(map.data[k]!, d.y + narrowsRise(x));
+      });
+    } else cover(d.frame, d.rect, d.y);
+  }
   return map;
 }
 

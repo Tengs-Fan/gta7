@@ -11,6 +11,7 @@ import { blipKind, collectBlips, gpsRoute } from '../../src/ui/mapRender';
 import { isRavenHead, trailEdge } from '../../src/world/country/raven';
 import { CURB_H } from '../../src/world/constants';
 import { HARBOUR, harbourBuildings, harbourZone, MARKET_BAY, NARROWS, QUAY, SPAN } from '../../src/world/country/harbour';
+import { narrowsRise } from '../../src/world/country/narrows';
 import { activityRecords } from '../../src/sim/activities/records';
 import { aimAt, input, makeSim, placeInCar, step, teleport, world } from './helpers';
 
@@ -21,10 +22,10 @@ describe('Cedar Harbour', () => {
     expect(harbourZone(w.layout, -2580, 116)).toBe(HARBOUR);
     for (let x = SPAN.minX; x <= SPAN.maxX; x++) {
       for (const z of [114, 118]) {
-        expect(w.groundHeight(x, z)).toBe(0);
+        expect(w.groundHeight(x, z)).toBe(narrowsRise(x));
         expect(w.isFree(x, z, 1.2)).toBe(true);
       }
-      expect(w.groundHeight(x, 109.8)).toBe(CURB_H);
+      expect(w.groundHeight(x, 109.8)).toBe(CURB_H + narrowsRise(x));
     }
     expect(w.waterDepth(-2400, 136)).toBeGreaterThan(2);
     for (const b of harbourBuildings) expect(w.isFree((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2, 0.2)).toBe(false);
@@ -48,7 +49,7 @@ describe('Cedar Harbour', () => {
         const x = l.sx + l.dx * i,
           z = l.sz + l.dz * i;
         expect(w.isFree(x, z, 1.2)).toBe(true);
-        expect(w.groundHeight(x, z)).toBe(0);
+        expect(w.groundHeight(x, z)).toBe(narrowsRise(x));
       }
     }
   });

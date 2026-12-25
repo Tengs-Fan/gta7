@@ -438,7 +438,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
 
   spawnVehicle(kind: VehicleKind, x: number, z: number, heading: number, color?: number): Vehicle {
     const spec = VEHICLE_SPECS[kind];
-    const y = this.world.groundHeight(x, z);
+    const y = spec.boat ? Math.max(WATER_Y, this.world.groundHeight(x, z, WATER_Y)) : this.world.groundHeight(x, z);
     const v = new Vehicle(this.newId(), kind, x, y, z, heading, color ?? this.rng.pick(spec.colors));
     v.spawnTime = this.time;
     this.vehicles.push(v);

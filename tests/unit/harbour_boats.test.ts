@@ -60,22 +60,32 @@ describe('Cedar Harbour speedboat', () => {
     expect(pins(sim)).toHaveLength(1);
   });
 
-  it('clears the outer pier, rounds Raven Head and enters the east channel under power', () => {
+  it('rounds Raven Head, sails through the Narrows and past Kiln Point, then docks back where it started', () => {
     const { sim, boat, boardOrExit } = atPier();
     boardOrExit();
     step(sim, 5, () => behind(sim.player, { throttle: 1 }));
     expect(pins(sim)).toHaveLength(0);
-    const course = [[-3010, -330], [-2950, -438], [-2850, -476], [-2630, -476], [-2490, -397], [-2440, -278], [-2440, -86]] as const;
+    const course = [
+      [-3010, -330], [-2950, -438], [-2850, -476], [-2630, -476], [-2490, -397], [-2440, -278], [-2440, -86],
+      [-2394, 42], [-2366, 192], [-2350, 303], [-2370, 420], [-2417, 567], [-2520, 641], [-2710, 660],
+      [-2930, 578], [-3000, 492], [-3010, 278], [-3010, 184],
+    ] as const;
     const health = boat.health;
     for (const [x, z] of course) {
       const distance = () => Math.hypot(x - boat.pos.x, z - boat.pos.z);
-      for (let n = 0; n < 24 / DT && distance() > 30; n++) {
+      for (let n = 0; n < 24 / DT && distance() > 24; n++) {
         const turn = wrapAngle(Math.atan2(x - boat.pos.x, z - boat.pos.z) - boat.heading);
         step(sim, DT, behind(sim.player, { throttle: 1, steer: clamp(-turn * 2.3, -1, 1) }));
       }
-      expect(distance()).toBeLessThanOrEqual(30);
+      expect(distance()).toBeLessThanOrEqual(24);
       expect(boat.health).toBe(health);
     }
+    // At full speed it takes about 85 m to stop beside the boards.
+    for (let n = 0; n < 8 / DT && boat.speed > 1.5; n++) step(sim, DT, behind(sim.player, { brake: 1 }));
+    step(sim, 1);
+    boardOrExit();
+    expect(sim.player.state).toBe('normal');
+    expect(rectContains(CEDAR_PIER_HEAD, sim.player.pos.x, sim.player.pos.z)).toBe(true);
   });
 
   it('grounds in the shallows at Raven’s west beach and can back out', () => {

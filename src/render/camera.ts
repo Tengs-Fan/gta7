@@ -11,6 +11,7 @@ import { isGun, weaponKindOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
 import { CURB_H, GRAVITY, WATER_Y } from '../world/constants';
+import { CREST, SPAN } from '../world/country/narrows';
 import { CAR_GAP, CAR_LENGTH, railAt, trainAt } from '../world/monorail';
 import { worldBounds } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
@@ -537,13 +538,14 @@ function trunkStop(sim: ViewState, from: V3, d: V3, len: number, hugged: Readonl
 }
 
 /** The lowest the camera may be over (x, z): above the ground, and above the sea, whose surface is invisible from below. */
-function floorAt(world: StaticWorld, x: number, z: number): number {
-  return Math.max(world.groundHeight(x, z), WATER_Y) + 0.35;
+function floorAt(world: StaticWorld, x: number, z: number, subjectY: number): number {
+  return Math.max(world.groundHeight(x, z, subjectY), WATER_Y) + 0.35;
 }
 
 /** The highest the terrain reaches (curbs, rises, decks, ramps; see StaticWorld.groundHeight) over the box x0..x1, z0..z1. */
 function terrainTop(world: StaticWorld, x0: number, z0: number, x1: number, z1: number): number {
   let top = CURB_H + Math.max(riseTop(world.layout.rises, x0, z0, x1, z1), riseTop(world.layout.country.rises, x0, z0, x1, z1));
+  if (x0 <= SPAN.maxX && x1 >= SPAN.minX && z0 <= SPAN.maxZ && z1 >= SPAN.minZ) top = Math.max(top, CURB_H + CREST);
   for (const d of world.layout.decks) {
     if (d.y <= top) continue;
     const r = d.frame.rot === 0 ? d.rect : worldBounds(d.frame, d.rect);
@@ -564,7 +566,7 @@ function terrainTop(world: StaticWorld, x0: number, z0: number, x1: number, z1: 
  */
 function sightFloor(world: StaticWorld, tx: number, ty: number, tz: number, cx: number, cy: number, cz: number): number {
   if (Math.min(ty, cy) > terrainTop(world, Math.min(tx, cx), Math.min(tz, cz), Math.max(tx, cx), Math.max(tz, cz)) + SIGHT_MARGIN) return -Infinity;
-  const ground = (s: number) => world.groundHeight(tx + (cx - tx) * s, tz + (cz - tz) * s) + SIGHT_MARGIN;
+  const ground = (s: number) => world.groundHeight(tx + (cx - tx) * s, tz + (cz - tz) * s, ty) + SIGHT_MARGIN;
   const n = Math.max(1, Math.ceil(Math.hypot(cx - tx, cz - tz) / SIGHT_STEP));
   let need = -Infinity;
   let s0 = 0;
@@ -1378,7 +1380,7 @@ export class CameraController {
     if (!(onFoot && len > 0.01 && lookOver)) this.glideOn = false;
     // Stay above the ground and above the sea as drawn, whose surface is invisible from below (see FLOOR_LEAD), unless
     // the camera jumped anyway.
-    const floorOf = (x: number, z: number) => Math.max(floorAt(sim.world, x, z), WATER_Y + seaHeightAt(this.sea, x, z) + 0.35);
+    const floorOf = (x: number, z: number) => Math.max(floorAt(sim.world, x, z, this.target.y), WATER_Y + seaHeightAt(this.sea, x, z) + 0.35);
     const ground = floorOf(this.desired.x, this.desired.z);
     const mx = this.desired.x - cam.position.x;
     const mz = this.desired.z - cam.position.z;
@@ -1719,7 +1721,7 @@ export class CameraController {
     const q = this.scratch;
     const fits = (len: number): boolean => {
       q.set(from.x + d.x * len + off.x, from.y + d.y * len + off.y, from.z + d.z * len + off.z);
-      const floor = floorAt(world, q.x, q.z);
+      const floor = floorAt(world, q.x, q.z, h.y);
       if (rise === 0 && floor > h.y) return false;
       const base = Math.max(q.y, floor);
       return sightFloor(world, h.x, h.y, h.z, q.x, base, q.z) - base <= rise;
@@ -1745,7 +1747,7 @@ export class CameraController {
     const h = this.head;
     const p = this.desired;
     const gliding = this.glideOn;
-    const y0 = Math.max(p.y, floorAt(world, p.x, p.z));
+    const y0 = Math.max(p.y, floorAt(world, p.x, p.z, h.y));
     const h0 = Math.hypot(p.x - h.x, p.z - h.z);
     // The shake and kick stay with the camera as the boom shortens.
     const reach = this.boom * len;
@@ -1790,13 +1792,13 @@ export class CameraController {
     this.boom = at / len;
     this.glideUp = gliding ? step(this.glideUp, Math.max(0, wantY - p.y)) : Math.max(0, now.y - p.y);
     // Never lower than the line down to his head needs from there.
-    const need = sightFloor(world, h.x, h.y, h.z, p.x, Math.max(p.y + this.glideUp, floorAt(world, p.x, p.z)), p.z);
+    const need = sightFloor(world, h.x, h.y, h.z, p.x, Math.max(p.y + this.glideUp, floorAt(world, p.x, p.z, h.y)), p.z);
     const lift = Math.max(this.glideUp, need - p.y);
     this.glideUp = lift > 0 ? this.headroom(world, p, lift) : 0;
     this.footLift += this.glideUp;
     p.y += this.glideUp;
     // (He is not aiming.) The view tilts down by as much as he now lies further below it (following it, see TILT_EASE).
-    const y1 = Math.max(p.y, floorAt(world, p.x, p.z));
+    const y1 = Math.max(p.y, floorAt(world, p.x, p.z, h.y));
     const h1 = Math.hypot(p.x - h.x, p.z - h.z);
     const below = Math.atan2(h.y - y1, h1);
     const tilt = below - Math.atan2(h.y - y0, h0);
@@ -1826,7 +1828,7 @@ export class CameraController {
     out.reach = reach;
     out.y = q.y;
     out.moved = false;
-    const y0 = Math.max(q.y, floorAt(world, q.x, q.z));
+    const y0 = Math.max(q.y, floorAt(world, q.x, q.z, h.y));
     if (sightFloor(world, h.x, h.y, h.z, q.x, y0, q.z) <= y0) return out;
     const fit = this.sightReach(world, from, d, reach, SIGHT_RISE, off);
     if (fit < reach) {
@@ -1835,7 +1837,7 @@ export class CameraController {
       out.y = q.y;
       out.moved = true;
     }
-    const base = Math.max(q.y, floorAt(world, q.x, q.z));
+    const base = Math.max(q.y, floorAt(world, q.x, q.z, h.y));
     const need = sightFloor(world, h.x, h.y, h.z, q.x, base, q.z);
     if (need > base) {
       out.y = q.y + this.headroom(world, q, need - q.y);
@@ -1862,7 +1864,7 @@ export class CameraController {
       const x = t.x - this.dir.x * this.dist + rx * across * side;
       const y = t.y - this.dir.y * this.dist + this.lift;
       const z = t.z - this.dir.z * this.dist + rz * across * side;
-      const base = Math.max(y, floorAt(w, x, z));
+      const base = Math.max(y, floorAt(w, x, z, h.y));
       return Math.max(0, sightFloor(w, h.x, h.y, h.z, x, base, z) - base);
     };
     const gain = extra(1) - extra(-1);
@@ -2041,7 +2043,7 @@ export class CameraController {
     // plane's bottom edge.
     const w = sim.world;
     for (let t = SIGHT_STEP; t < wall; t += SIGHT_STEP) {
-      if (w.groundHeight(head.x + side.x * t, head.z + side.z * t) > head.y - edge) {
+      if (w.groundHeight(head.x + side.x * t, head.z + side.z * t, head.y) > head.y - edge) {
         wall = t;
         break;
       }
@@ -2129,7 +2131,7 @@ export class CameraController {
     const ex = from.x + d.x * len;
     const ez = from.z + d.z * len;
     if (Math.min(from.y, from.y + d.y * len) > terrainTop(world, Math.min(from.x, ex), Math.min(from.z, ez), Math.max(from.x, ex), Math.max(from.z, ez)) + 0.35) return len;
-    const under = (t: number) => from.y + d.y * t < floorAt(world, from.x + d.x * t, from.z + d.z * t);
+    const under = (t: number) => from.y + d.y * t < floorAt(world, from.x + d.x * t, from.z + d.z * t, from.y);
     if (under(0) || !under(len)) return len;
     const n = Math.ceil(len / SIGHT_STEP);
     for (let i = n - 1; i >= 0; i--) {
@@ -2208,7 +2210,7 @@ export class CameraController {
       let drop = 0;
       let steps = 1;
       if (this.onLand && vel.y < 0) {
-        const under = sim.world.groundHeight(who.pos.x + vel.x * BOOM_LEAD, who.pos.z + vel.z * BOOM_LEAD);
+        const under = sim.world.groundHeight(who.pos.x + vel.x * BOOM_LEAD, who.pos.z + vel.z * BOOM_LEAD, who.pos.y);
         drop = Math.max(0, who.pos.y - Math.max(under, WATER_Y));
         ahead = (vel.y + Math.sqrt(vel.y * vel.y + 2 * GRAVITY * drop)) / GRAVITY;
         steps = FALL_STEPS;

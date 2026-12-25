@@ -1,13 +1,13 @@
-// The Narrows suspension bridge. The deck and parapets are drawn with the other
-// sea crossings. The steelwork and the lights each take one draw for the span.
+// The Narrows suspension bridge. The concrete, steelwork and lights each take one draw for the span.
 import * as THREE from 'three';
-import { SEABED_Y } from '../../world/constants';
-import { PYLONS, SPAN } from '../../world/country/harbour';
+import { CURB_H, SEABED_Y, WATER_Y } from '../../world/constants';
+import { CHANNEL, narrowsRise, PYLONS, SLAB, SPAN, SPAN_STEP } from '../../world/country/narrows';
+import { PARAPET_H, PARAPET_T } from '../../world/layout';
 import { tube } from '../city/parks';
 import { GeoBuilder, type RGB } from '../geo';
 import { block, strut, texel } from '../setPieceModels';
 import type { CountryView } from './index';
-import { Atlas, boxC } from './parts';
+import { Atlas, boxC, face, type V } from './parts';
 
 const WEST = PYLONS[0]!;
 const EAST = PYLONS[1]!;
@@ -18,6 +18,70 @@ const RECESS: RGB = [0.026, 0.15, 0.12];
 const CABLE: RGB = [0.11, 0.21, 0.18];
 const WHITE: RGB = [1, 1, 1];
 const UV = texel(0, 0);
+
+/** Two raised walks, their railings, and the soffit visible from a boat between the two concrete abutments. */
+function deck(view: CountryView, steel: GeoBuilder, lamps: GeoBuilder, warm: number[], red: number[]): void {
+  const g = new GeoBuilder(true);
+  const stone: RGB = [0.77, 0.79, 0.77];
+  const shade: RGB = [0.46, 0.52, 0.54];
+  const { minZ, maxZ } = SPAN;
+  for (let x = SPAN.minX; x < SPAN.maxX; x += SPAN_STEP) {
+    const next = x + SPAN_STEP;
+    const a = narrowsRise(x), b = narrowsRise(next);
+    const open = x >= CHANNEL.minX && x < CHANNEL.maxX;
+    // One longitudinal face of the cross section. Vertical faces use world-height UVs.
+    const strip = (z0: number, y0: number, z1: number, y1: number, out: V, color: RGB, foundation = false) => {
+      const l = foundation ? SEABED_Y : a + y0;
+      const r = foundation ? SEABED_Y : b + y0;
+      const uv = z0 === z1
+        ? [x / 3, l / 3, next / 3, r / 3, next / 3, (b + y1) / 3, x / 3, (a + y1) / 3]
+        : [x / 3, z0 / 3, next / 3, z0 / 3, next / 3, z1 / 3, x / 3, z1 / 3];
+      face(g, [x, l, z0], [next, r, z0], [next, b + y1, z1], [x, a + y1, z1], out, color, uv);
+    };
+    if (open) {
+      strip(minZ, -SLAB, maxZ, -SLAB, [0, -1, 0], shade);
+      // Ease a high chase camera down before it reaches the lower ends of the span.
+      view.city.overhangs.add(x, minZ, next, maxZ, Math.min(a, b) - SLAB);
+    }
+    for (const side of [-1, 1]) {
+      const edge = side === -1 ? minZ : maxZ;
+      const kerb = CENTRE + side * 5;
+      strip(kerb, -0.02, kerb, CURB_H, [0, 0, -side], stone);
+      strip(kerb, CURB_H, edge, CURB_H, [0, 1, 0], WHITE);
+      strip(edge, -SLAB, edge, CURB_H, [0, 0, side], stone, !open);
+      const z = edge - side * PARAPET_T / 2;
+      const h = CURB_H + PARAPET_H;
+      boxC(steel, x - 0.065, a + CURB_H, z - 0.065, x + 0.065, a + h, z + 0.065, PAINT);
+      for (const off of [0.62, h - 0.05]) strut(steel, [x, a + off, z], [next, b + off, z], 0.1, PAINT, UV, false);
+      // A continuous fascia beam catches the light from the water.
+      strut(steel, [x, a - 0.48, edge], [next, b - 0.48, edge], 0.29, RECESS, UV, false);
+    }
+    if (open && x % 8 === 0) boxC(steel, x - 0.1, a - SLAB - 0.12, minZ, x + 0.1, a - SLAB, maxZ, PAINT, true);
+  }
+  for (const side of [-1, 1]) {
+    const x = side === -1 ? CHANNEL.minX : CHANNEL.maxX;
+    const y = narrowsRise(x) - SLAB;
+    face(g, [x, SEABED_Y, minZ], [x, y, minZ], [x, y, maxZ], [x, SEABED_Y, maxZ], [-side, 0, 0], shade,
+      [0, SEABED_Y / 3, 0, y / 3, 6, y / 3, 6, SEABED_Y / 3]);
+    for (const edge of [-1, 1]) {
+      const z = edge < 0 ? minZ - 0.1 : maxZ + 0.1;
+      // High contrast clearance marks and a red light on each corner of the opening.
+      const bx = x + side * 0.75;
+      for (let i = 0; i < 6; i++) {
+        const h = WATER_Y + 0.5 + i * 0.42;
+        boxC(steel, bx - 0.67, h, z - 0.08, bx + 0.67, h + 0.42, z + 0.08, i % 2 ? [0.9, 0.45, 0.04] : RECESS);
+      }
+      block(lamps, bx - 0.3, y - 0.05, z - 0.12, bx + 0.3, y + 0.22, z + 0.12, WHITE, red);
+      for (let t = 10; t < 56; t += 16) {
+        const lx = x - side * t, ly = narrowsRise(lx) - SLAB;
+        block(lamps, lx - 0.4, ly - 0.1, z - 0.08, lx + 0.4, ly + 0.06, z + 0.08, WHITE, warm);
+      }
+    }
+  }
+  const concrete = view.city.surface('concrete', 1, 3);
+  concrete.vertexColors = true;
+  view.add(g.build(), view.city.wet.patch(concrete), { name: 'narrows-deck', shadow: true, split: false });
+}
 
 /** A cedar on the westbound board, the ridge on the way back into Les Collines. */
 function portalBoard(atlas: Atlas, westbound: boolean) {
@@ -64,17 +128,19 @@ export function buildNarrows(view: CountryView): void {
   };
   const warm = lamp('#ffdb99');
   const red = lamp('#ff1f0c');
+  deck(view, steel, lamps, warm, red);
 
   for (const x of [WEST, EAST]) {
+    const base = narrowsRise(x) + 1.6;
     for (const side of [-1, 1]) {
       const z = CENTRE + 7.7 * side;
-      boxC(steel, x - 1, SEABED_Y, z - 0.8, x + 1, 1.6, z + 0.8, [0.39, 0.42, 0.39]);
-      boxC(steel, x - 0.84, 1.6, z - 0.67, x + 0.84, 39, z + 0.67, PAINT);
+      boxC(steel, x - 1, SEABED_Y, z - 0.8, x + 1, base, z + 0.8, [0.39, 0.42, 0.39]);
+      boxC(steel, x - 0.84, base, z - 0.67, x + 0.84, 39, z + 0.67, PAINT);
       // Narrow ribs cast stripes down the recessed faces of the columns.
       for (const dx of [-0.86, 0.86]) {
-        boxC(steel, x + dx - 0.07, 1.6, z - 0.78, x + dx + 0.07, 39, z + 0.78, FLANGE, true);
+        boxC(steel, x + dx - 0.07, base, z - 0.78, x + dx + 0.07, 39, z + 0.78, FLANGE, true);
       }
-      for (const y of [1.6, 8.1, 16, 23.3, 30.6, 38.1]) {
+      for (const y of [base, 8.1, 16, 23.3, 30.6, 38.1]) {
         boxC(steel, x - 1, y, z - 0.8, x + 1, y + 0.29, z + 0.8, RECESS, true);
       }
       // Saddle carrying the main cable over the parapet line.
@@ -121,17 +187,18 @@ export function buildNarrows(view: CountryView): void {
         ay = y;
         if (i === n) continue;
         boxC(steel, x - 0.18, y - 0.34, z - 0.24, x + 0.18, y + 0.27, z + 0.24, PAINT, true);
-        tube(steel, [x, 0.04, z], [x, y - 0.3, z], 0.075, 0.075, 6, RECESS);
+        const h = narrowsRise(x);
+        tube(steel, [x, h + 0.04, z], [x, y - 0.3, z], 0.075, 0.075, 6, RECESS);
         block(lamps, x - 0.095, y + 0.27, z - 0.095, x + 0.095, y + 0.45, z + 0.095, WHITE, warm);
         if (i % 2 === 0) {
-          boxC(steel, x - 0.27, 1.21, z - 0.2, x + 0.27, 1.46, z + 0.2, PAINT, true);
-          block(lamps, x - 0.22, 1.46, z - 0.17, x + 0.22, 1.66, z + 0.17, WHITE, warm);
-          boxC(steel, x - 0.28, 1.66, z - 0.21, x + 0.28, 1.73, z + 0.21, RECESS, true);
+          boxC(steel, x - 0.27, h + 1.14, z - 0.2, x + 0.27, h + 1.46, z + 0.2, PAINT, true);
+          block(lamps, x - 0.22, h + 1.46, z - 0.17, x + 0.22, h + 1.66, z + 0.17, WHITE, warm);
+          boxC(steel, x - 0.28, h + 1.66, z - 0.21, x + 0.28, h + 1.73, z + 0.21, RECESS, true);
         }
       }
     };
     span(SPAN.minX + 2, 0.42, WEST, 38.3, 2, 8);
-    span(WEST, 38.3, EAST, 38.3, 31, 32);
+    span(WEST, 38.3, EAST, 38.3, 25, 32);
     span(EAST, 38.3, SPAN.maxX - 2, 0.42, 3, 10);
   }
 

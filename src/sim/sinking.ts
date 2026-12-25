@@ -50,7 +50,7 @@ export function abandonSinkingCar(sim: Sim, v: Vehicle, npcs: readonly Character
     const spot = sim.world.findFreeSpot(v.pos.x + sx * side * (v.halfW + 0.8), v.pos.z + sz * side * (v.halfW + 0.8), 0.4, 4, true) ?? { x: v.pos.x, z: v.pos.z };
     c.pos.x = spot.x;
     c.pos.z = spot.z;
-    c.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z), v.pos.y);
+    c.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z, v.pos.y), v.pos.y);
     c.vel.x = 0;
     c.vel.y = 0;
     c.vel.z = 0;

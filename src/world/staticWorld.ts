@@ -8,9 +8,10 @@ import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './c
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
-import { addWayfindingColliders } from './country/wayfinding';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
-import { harbourBuildings, pavements, PRODUCE_STANDS, PYLONS, QUAY } from './country/harbour';
+import { addWayfindingColliders } from './country/wayfinding';
+import { harbourBuildings, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
+import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
 import { marketStalls, STALL } from './quays';
@@ -152,7 +153,7 @@ export class StaticWorld {
       this.grid.addBox(-2728.24, -52, -2727.76, -48, CURB_H, CURB_H + 2.6, 'wall');
       for (const b of harbourBuildings) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, b.h, 'building');
       for (const x of PRODUCE_STANDS) this.grid.addBox(x - 1.9, 105, x + 1.9, 106.3, CURB_H, 1.22, 'wall');
-      for (const x of PYLONS) for (const z of [108.3, 123.7]) this.grid.addBox(x - 1, z - 0.8, x + 1, z + 0.8, SEABED_Y, 39, 'wall');
+      addNarrowsColliders(this.grid);
       addWayfindingColliders(this);
     }
     this.eastElm = elmFronts(this.layout, this.places);
@@ -490,8 +491,8 @@ export class StaticWorld {
     return CURB_H + riseAt(this.layout.rises, x, z);
   }
 
-  /** Height of the ground, a deck or a ramp's surface at (x, z), whichever is highest. */
-  groundHeight(x: number, z: number): number {
+  /** Highest surface at (x, z). A reference height below the Narrows slab follows the channel underneath. */
+  groundHeight(x: number, z: number, levelY = Infinity): number {
     const base = this.baseGround(x, z);
     const s = this.surfaces;
     const cx = Math.floor((x - s.minX) / SURFACE_CELL);
@@ -503,7 +504,12 @@ export class StaticWorld {
     const decks = this.layout.decks;
     for (let i = s.deckStart[c]!, end = s.deckStart[c + 1]!; i < end; i++) {
       const d = decks[s.deckIndex[i]!]!;
-      if (d.y > h && inPlanRect(d.frame, d.rect, x, z)) h = d.y;
+      if (d.name === NARROWS) {
+        if (!rectContains(d.rect, x, z)) continue;
+        const rise = narrowsRise(x);
+        if (x > CHANNEL.minX && x < CHANNEL.maxX && levelY < rise - SLAB) continue;
+        h = Math.max(h, d.y + rise);
+      } else if (d.y > h && inPlanRect(d.frame, d.rect, x, z)) h = d.y;
     }
     const ramps = this.layout.ramps;
     for (let i = s.rampStart[c]!, end = s.rampStart[c + 1]!; i < end; i++) {
@@ -523,8 +529,8 @@ export class StaticWorld {
   }
 
   /** Positive when the point is under water by that many metres. */
-  waterDepth(x: number, z: number): number {
-    return WATER_Y - this.groundHeight(x, z);
+  waterDepth(x: number, z: number, levelY?: number): number {
+    return WATER_Y - this.groundHeight(x, z, levelY);
   }
 
   isOnRoad(x: number, z: number): boolean {
@@ -604,7 +610,7 @@ export class StaticWorld {
     if (!indoors && this.places.containing(x, z, r)) return false;
     const b = this.layout.bounds;
     if (x < b.worldMinX + 1 || x > b.worldMaxX - 1 || z < b.worldMinZ + 1 || z > b.worldMaxZ - 1) return false;
-    const ground = this.groundHeight(x, z);
+    const ground = this.groundHeight(x, z, allowWater ? WATER_Y : Infinity);
     const depth = WATER_Y - ground;
     if (!allowWater && depth > 0.3) return false;
     const y = depth > SWIM_DEPTH ? WATER_Y - FLOAT_FEET : ground;

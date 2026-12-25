@@ -38,14 +38,14 @@ export function hullDepth(v: Vehicle, world: StaticWorld, x: number, z: number, 
   for (let i = 0; i < ALONG.length; i++) {
     const a = ALONG[i]! * v.halfL;
     const b = ACROSS[i]! * v.halfW;
-    min = Math.min(min, world.waterDepth(x + fx * a - fz * b, z + fz * a + fx * b));
+    min = Math.min(min, world.waterDepth(x + fx * a - fz * b, z + fz * a + fx * b, WATER_Y));
   }
   return min;
 }
 
 /** Whether a boat may float at (x, z): deep enough under its centre that it is not on land. */
 export function afloatAt(v: Vehicle, world: StaticWorld, x: number, z: number): boolean {
-  return world.waterDepth(x, z) >= (v.spec.boat?.draft ?? 0) * BEACHED;
+  return world.waterDepth(x, z, WATER_Y) >= (v.spec.boat?.draft ?? 0) * BEACHED;
 }
 
 export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throttle: number, brake: number): void {
@@ -71,7 +71,7 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
     v.vel.x = 0;
     v.vel.z = 0;
     v.angVel = 0;
-    v.pos.y = Math.max(WATER_Y, world.groundHeight(oldX, oldZ));
+    v.pos.y = Math.max(WATER_Y, world.groundHeight(oldX, oldZ, WATER_Y));
     v.pitch = 0;
     v.roll = 0;
     updateDerived(v, dt, 0);

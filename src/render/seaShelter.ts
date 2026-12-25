@@ -7,6 +7,7 @@
 import { DECK_SLAB, WATER_Y } from '../world/constants';
 import { LAKE_RECTS } from '../world/country';
 import { CEDAR_PIER } from '../world/country/harbour';
+import { CHANNEL, NARROWS } from '../world/country/narrows';
 import { inPlanRect, worldBounds } from '../world/frame';
 import { waterAt } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -101,6 +102,7 @@ export function bakeSeaShelter(world: StaticWorld, county: CountyShore): Shelter
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const k = j * nx + i;
+        if (d.name === NARROWS && minX + i * cell >= CHANNEL.minX && minX + (i + 1) * cell <= CHANNEL.maxX) continue;
         if (d.frame.rot !== 0 && !inPlanRect(d.frame, d.rect, minX + (i + 0.5) * cell, minZ + (j + 0.5) * cell, cell / 2)) continue;
         if (piers ? Math.min(STORM_CREST, SURF_GAMMA * depth[k]!) > clearance : depth[k]! > DECK_WALL_DEPTH) (piers ? deckSeed : seed)[k] = 1;
       }

@@ -388,7 +388,7 @@ export class PlayerController {
           if (spot) {
             o.pos.x = spot.x;
             o.pos.z = spot.z;
-            o.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z), boat ? v.pos.y : -Infinity);
+            o.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z, v.pos.y), boat ? v.pos.y : -Infinity);
           }
           o.state = 'normal';
           sim.peds.onJacked(o, this.p.character);
@@ -541,7 +541,7 @@ export class PlayerController {
     p.state = 'normal';
     p.pos.x = spot.x;
     p.pos.z = spot.z;
-    p.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z), v.pos.y);
+    p.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z, v.pos.y), v.pos.y);
     p.heading = v.heading;
     p.vel.x = 0;
     p.vel.y = 0;
@@ -601,7 +601,7 @@ export class PlayerController {
 
   /**
    * Where the player gets out of boat `v`: the nearest dry footing within BOARD_REACH of the hull that he can climb up to
-   * (a pier, the Marina deck, a quay, the beach; decks count as dry, so never under one), else the water beside it.
+   * (a pier, the Marina deck, a quay, the beach), else the water beside it, including under the Narrows.
    */
   private boatExitSpot(v: Vehicle): { x: number; z: number } | null {
     const world = this.sim.world;
@@ -612,7 +612,7 @@ export class PlayerController {
     let best: { x: number; z: number } | null = null;
     let bd = Infinity;
     const consider = (x: number, z: number, d: number): void => {
-      if (d >= bd || world.waterDepth(x, z) > 0) return;
+      if (d >= bd || world.waterDepth(x, z, v.pos.y) > 0) return;
       if (world.groundHeight(x, z) > v.pos.y + BOARD_RISE || !world.isFree(x, z, 0.38) || this.vehicleAt(x, z, v)) return;
       bd = d;
       best = { x, z };
@@ -639,6 +639,7 @@ export class PlayerController {
   private vehicleAt(x: number, z: number, v: Vehicle): boolean {
     for (const o of this.sim.vehicles) {
       if (o === v || o.removed) continue;
+      if (o.pos.y > v.pos.y + 2 || o.pos.y + o.spec.height < v.pos.y) continue;
       if (Math.hypot(o.pos.x - x, o.pos.z - z) > 8) continue;
       vehicleObb(o, obb);
       if (circleVsObb(x, z, 0.45, obb, contact)) return true;
@@ -687,7 +688,7 @@ export class PlayerController {
     p.state = p.alive ? 'normal' : 'dead';
     p.pos.x = spot.x;
     p.pos.z = spot.z;
-    p.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z), v.pos.y + 0.5);
+    p.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z, v.pos.y), v.pos.y + 0.5);
     p.vel.x = 0;
     p.vel.y = 0;
     p.vel.z = 0;

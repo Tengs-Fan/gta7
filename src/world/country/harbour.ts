@@ -1,23 +1,22 @@
 // Cedar Harbour, a paved waterfront west of the valley. It shares the outer lane graph and
 // sheriff's radio region, but has city blocks with footpaths on both sides of each road.
 import { CURB_H, WATER_Y } from '../constants';
-import { IDENTITY, planRect } from '../frame';
-import { addProp, mkRect, PARAPET_T, rectContains, rectCZ, type CityLayout, type Rect } from '../layout';
+import { IDENTITY } from '../frame';
+import { addProp, mkRect, rectContains, rectCZ, type CityLayout, type Rect } from '../layout';
+import { NARROWS, SPAN } from './narrows';
 import { isRavenHead, plantRavenHead, RAVEN } from './raven';
 import type { CountryRoad } from './index';
 
 export const HARBOUR = 'Cedar Harbour';
-export const NARROWS = 'Cedar Narrows Bridge';
+export { NARROWS, SPAN };
 export const QUAY = mkRect(-2890, -26, -2500, 256);
 // The east-coast Marina's railing run starts at the first of its own finger piers.
 export const CEDAR_PIER = 'Cedar Pier';
 export const CEDAR_PIER_HEAD = mkRect(-3008, 109, -2992, 136);
 /** A dry spot to board from and to route to, opposite the speedboat on the west face. */
 export const CEDAR_LANDING = { x: CEDAR_PIER_HEAD.minX + 1, z: rectCZ(CEDAR_PIER_HEAD) };
-export const SPAN = mkRect(-2500, 107, -2280, 125);
 export const COLUMNS = [-2840, -2740, -2640, -2540];
 export const ROWS = [16, 116, 216];
-export const PYLONS = [-2464, -2330];
 
 export function harbourZone(layout: CityLayout, x: number, z: number): string | null {
   if (x > SPAN.maxX || layout.plan.name !== 'lakefront') return null;
@@ -100,13 +99,10 @@ export function harbourRoads(roads: readonly CountryRoad[]): CountryRoad[] {
 export function layHarbour(layout: CityLayout, region: string): void {
   layout.headlands.push({ name: region, y: 0, rects: [QUAY] });
   const deck = (a: number, b: number, y: number) =>
-    layout.decks.push({ name: region, y, rect: mkRect(SPAN.minX, a, SPAN.maxX, b), frame: IDENTITY, bridge: true });
+    layout.decks.push({ name: NARROWS, y, rect: mkRect(SPAN.minX, a, SPAN.maxX, b), frame: IDENTITY, bridge: true });
   deck(111, 121, 0);
-  for (const s of [-1, 1]) {
-    deck(s < 0 ? 107 : 121, s < 0 ? 111 : 125, CURB_H);
-    const z = s < 0 ? 107 : 125 - PARAPET_T;
-    layout.parapets.push(planRect(IDENTITY, mkRect(SPAN.minX, z, SPAN.maxX, z + PARAPET_T)));
-  }
+  deck(SPAN.minZ, 111, CURB_H);
+  deck(121, SPAN.maxZ, CURB_H);
   // The timber fishing pier with fingers off its north face, just beyond the market.
   const pier = (rect: Rect) => layout.decks.push({ name: CEDAR_PIER, rect, frame: IDENTITY, y: 0.38, bridge: false });
   pier(mkRect(CEDAR_PIER_HEAD.maxX, 116, QUAY.minX, 126));

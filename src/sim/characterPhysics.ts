@@ -103,7 +103,7 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   const oldZ = c.pos.z;
   let nx = c.pos.x + c.vel.x * dt;
   let nz = c.pos.z + c.vel.z * dt;
-  const gyNew = world.groundHeight(nx, nz);
+  const gyNew = world.groundHeight(nx, nz, c.pos.y);
   if (c.state === 'swimming') {
     // Climb out where the shore or a quay is low enough above the water.
     if (gyNew > WATER_Y + 0.05) {
@@ -127,7 +127,7 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   c.pos.x = nx;
   c.pos.z = nz;
 
-  const gy = world.groundHeight(c.pos.x, c.pos.z);
+  const gy = world.groundHeight(c.pos.x, c.pos.z, c.pos.y);
   const depth = WATER_Y - gy;
   if (c.state === 'swimming') {
     c.pos.y = WATER_Y - SWIM_FLOAT;
