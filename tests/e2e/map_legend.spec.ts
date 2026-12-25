@@ -140,6 +140,7 @@ test.describe('the map legend and icon names', () => {
     await page.evaluate(() => (window as Api).__gta7.sim.progress.packages.push(...Array.from({ length: 20 }, (_, i) => i)));
     await expect(page.locator('.legend-row[data-kind="packageFound"]')).toBeAttached();
     expect(await gold()).toBe(before);
+    await page.locator('.map-legend-toggle').click();
     await page.locator('.legend-row[data-kind="package"]').hover();
     await expect(page.locator('.map-checklist')).toContainText('All packages found');
     expect(await gold()).toBeGreaterThan(100);
@@ -161,6 +162,7 @@ test.describe('the map legend and icon names', () => {
     console.log('rampage', spot, lit);
     expect(lit[0]).toBeGreaterThan(220);
     expect(lit[1]).toBeLessThan(80);
+    await page.locator('.map-legend-toggle').click();
     const hovered = async (name: string) => {
       await page.locator('.legend-row', { hasText: name }).hover();
       await page.waitForTimeout(150);
@@ -244,6 +246,11 @@ test.describe('the map legend and icon names', () => {
     const lit = (await pixel(page, spot.x, spot.y))[0]!;
     expect(lit).toBeGreaterThan(220);
     const steps: string[] = [];
+    await expect(page.locator('.check-body')).toBeHidden();
+    await padTap(page, 2);
+    await expect(page.locator('.check-body')).toBeVisible();
+    await padTap(page, 2);
+    await expect(page.locator('.check-body')).toBeHidden();
     for (let i = 0; i < 8; i++) {
       await padTap(page, 3);
       const p = await picked(page);

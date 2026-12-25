@@ -2626,8 +2626,169 @@ body {
   margin-bottom: 4px;
 }
 
-.map-mist {
-  float: right;
+/* Keep the chart clear until the player asks for more detail. */
+.map-legend.folded,
+.map-checklist.folded {
+  width: max-content;
+  padding: 7px 10px;
+}
+
+.folded .legend-body,
+.folded .check-body,
+.clues .map-checklist-toggle {
+  display: none;
+}
+
+.map-legend .legend-head,
+.map-checklist-toggle,
+.map-legend-toggle,
+.map-mist,
+.map-focus {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.map-legend .legend-head {
+  position: sticky;
+  top: -10px;
+  z-index: 1;
+  margin: -10px -12px 0;
+  padding: 10px 12px;
+  background: #141f26;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.map-legend.folded .legend-head {
+  padding: 7px 10px;
+  margin: -7px -10px;
+  position: static;
+}
+
+.map-screen button {
+  padding: 0 3px;
+  border: 0;
+  border-radius: 2px;
+  color: var(--text);
+  cursor: pointer;
+  background: transparent;
+  font: 700 14px 'Rajdhani', sans-serif;
+  letter-spacing: 1px;
+}
+
+.map-screen button:hover {
+  background: #ffffff1c;
+}
+
+.map-legend-toggle::after,
+.map-checklist-toggle::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 3px 4px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(225deg);
+}
+
+.folded .map-legend-toggle::after,
+.folded .map-checklist-toggle::after {
+  transform: rotate(45deg);
+}
+
+.map-screen .map-focus,
+.map-screen .map-route {
+  position: absolute;
+  bottom: 18px;
+  height: 42px;
+  padding: 0 12px;
+  background: var(--panel-strong);
+  border-top: 2px solid var(--accent2);
+}
+
+.map-screen .map-bearing {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 12px;
+  background: var(--panel);
+  white-space: nowrap;
+  font-size: 15px;
+  letter-spacing: 0.5px;
+}
+
+.map-bearing .bearing-arrow {
+  width: 15px;
+  height: 15px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 25% 50%);
+}
+
+.map-screen .map-focus:hover,
+.map-screen .map-bearing:hover,
+.map-screen .map-route:hover {
+  background: #283741;
+}
+
+.map-screen .map-focus { left: 26px; }
+.map-screen .map-route {
+  left: 50%;
+  top: 22px;
+  bottom: auto;
+  transform: translateX(-50%);
+  border-top-color: #cf86ff;
+  white-space: pre;
+}
+
+.map-ruler {
+  position: absolute;
+  right: 26px;
+  bottom: 28px;
+  pointer-events: none;
+  color: white;
+  text-align: center;
+  text-shadow: var(--outline);
+  font-size: 15px;
+  font-weight: 700;
+  border-bottom: 3px solid white;
+  box-shadow: 0 2px #14202e;
+}
+
+.map-screen .map-hint {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  text-align: center;
+  width: max-content;
+  max-width: calc(100% - 360px);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.map-title {
+  pointer-events: none;
+  max-width: 37%;
+  font-size: clamp(26px, 3vw, 40px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 950px) {
+  .map-ruler { display: none; }
+  .map-screen .map-hint {
+    left: 165px;
+    right: 14px;
+    transform: none;
+    width: auto;
+    max-width: none;
+  }
+  .map-screen .map-route { top: auto; bottom: 80px; }
+}
+
+.map-screen .map-mist {
   padding: 0 4px;
   border: 0;
   border-radius: 3px;
@@ -2638,15 +2799,16 @@ body {
   letter-spacing: 1px;
 }
 
-.map-mist:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.map-mist[aria-pressed="false"] {
+.map-screen .map-mist[aria-pressed="false"] {
   color: var(--muted);
 }
 
 /* A category's header: its number key, its name and ON / OFF; a click switches it. */
+.legend-cat,
+.legend-row {
+  scroll-margin: 45px 0 14px;
+}
+
 .legend-cat {
   display: flex;
   align-items: center;

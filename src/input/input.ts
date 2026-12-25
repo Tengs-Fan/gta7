@@ -27,6 +27,9 @@ export interface UiActions {
   /** The pad's X and Y (screens with extra choices: the map legend). */
   padX?: boolean;
   padY?: boolean;
+  /** Map controls use the same remappable keys as crouch and enter/exit in play. */
+  mapChecklist?: boolean;
+  mapFocus?: boolean;
   /** A number key 1-9 pressed this frame (1-based), else 0: the map legend toggles its rows with them. */
   digit?: number;
   /** Map zoom: the keys typing + and - (and the keypad's), the pad's RB and LB. */
@@ -698,6 +701,8 @@ export class Input {
     ui.pause = this.pressed('Escape', 'KeyP');
     ui.map = this.pressed('KeyM');
     ui.camera = this.pressed('KeyV');
+    ui.mapChecklist = this.pressed('KeyC');
+    ui.mapFocus = this.pressed('KeyF');
     ui.phone = this.pressed('Tab');
     ui.tab = ui.phone ? (this.pressed('Shift+Tab') ? -1 : 1) : 0;
     ui.confirm = this.pressed('Enter', 'Space');
@@ -793,6 +798,7 @@ export class Input {
       ui.zoomIn = ui.zoomIn || tap(5);
       ui.zoomOut = ui.zoomOut || tap(4);
       ui.padX = tap(2);
+      ui.mapFocus = ui.mapFocus || tap(10);
       ui.padY = tap(3);
       ui.panX = Math.max(-1, Math.min(1, (ui.panX ?? 0) + lx + (b(15) ? 1 : 0) - (b(14) ? 1 : 0)));
       ui.panY = Math.max(-1, Math.min(1, (ui.panY ?? 0) + ly + (b(13) ? 1 : 0) - (b(12) ? 1 : 0)));

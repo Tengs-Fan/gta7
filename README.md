@@ -90,7 +90,10 @@ To play with friends on your network, run the optional multiplayer server (see [
   The Viper 600 pulls a wheelie at full throttle below about 12 m/s; a boat steers only with way on, has no handbrake and no street runs, and you board it from the pier or climb in from the water with F.
 - In multiplayer the same keys apply (see [Multiplayer](#multiplayer-optional)).
   There the phone key, Tab (D-pad right), lists the room's players instead, and T at a course start, or pause > STREET RUNS, opens a head-to-head Street Run for the room.
-- Map: click, or press Enter, Space or A at the center cross, to set a waypoint, and do it again on the waypoint to clear it.
+- The map opens on the streets around you. Press F or click the left stick to see the region, then again to find yourself.
+  Click to set a waypoint, or use Enter, Space or A at the center cross. The purple line previews your GPS route on explored streets. Click its distance or set the same waypoint again to clear it.
+  A small arrow points toward an offscreen destination. Click it to jump there on the map.
+  Click **Checklist** or press C to show your progress. On a controller use X without a legend row selected.
   Drag, the arrow keys, W A S D, the D-pad or the left stick pan; the wheel, + and -, or LB and RB zoom (out far enough to take in the county and the valley beyond it whole); the number keys 1–7 (or a pad's Y to pick a category and X to switch it) turn legend categories on and off; M, Esc or Back close it.
   The legend has a row for each kind of icon on the map, drawn as the map draws it, under its category's header, and the live markers (you, the waypoint, objectives, the police) below them.
   Point at an icon, or bring it under the cross with the keys or a pad, to see its name and more: the place's own name, found or owned, a property's price, a job's progress and best time, the mission a contact has for you.

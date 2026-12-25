@@ -1,6 +1,6 @@
 // Full-screen map.
 
-import { QUAY } from '../../world/country/harbour';
+import { harbourZone, QUAY } from '../../world/country/harbour';
 import { clamp } from '../../core/math';
 import { WHEEL_GESTURE_GAP, WHEEL_STEP } from '../../input/input';
 import { padGlyph, type InputDevice } from '../glyphs';
@@ -16,6 +16,7 @@ import {
   drawLegendIcon,
   drawPoliceOverlay,
   drawRegattaCourse,
+  gpsRoute,
   legendRows,
   MAP_BLIP,
   MAP_CATEGORIES,
@@ -31,6 +32,7 @@ import { h, localPlayer, type MenuCtx } from './shared';
 
 /** The map zooms out to this many 1.5x steps (negative) from fitting the city, to show the county and the valley beyond it whole. */
 const MIN_ZOOM = -2;
+const STREET_ZOOM = 4;
 /** How much more of the map than the screen shows is painted on each side of it (a share of the screen), for a pan to slide over. */
 const SHEET_SPARE = 0.25;
 
@@ -41,24 +43,39 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   if (!sim || !me) return;
   const localId = me.id;
   const chart = exploration(sim, me);
-  chart.visit(me.pos());
+  const start = { ...me.pos() };
+  chart.visit(start);
+  const b = sim.world.layout.bounds;
+  const west = sim.world.layout.plan.name === 'lakefront';
+  const inland = west && start.x < b.landMinX;
+  const title = inland ? (harbourZone(sim.world.layout, start.x, start.z) ?? sim.world.zoneName(start.x, start.z)).toUpperCase() : 'SAINT-AZUR';
   const el = h('div', 'map-screen');
   const canvas = h('canvas');
   el.appendChild(canvas);
   // The cross in the middle, where the keyboard and a pad set the waypoint: the view centre (cx, cz) is
   // drawn at the middle of the canvas, which fills the screen, so CSS puts it there at any pixel ratio.
   el.appendChild(h('div', 'map-cross'));
-  el.appendChild(h('div', 'map-title', 'SAINT-AZUR'));
+  el.appendChild(h('div', 'map-title', escapeHtml(title)));
+  const button = (parent: HTMLElement, cls: string, action: () => void) => {
+    const btn = parent.appendChild(h('button', cls));
+    // Keep keyboard focus in the game. Enter always drops a pin, even after clicking a control.
+    btn.tabIndex = -1;
+    btn.addEventListener('pointerdown', (e) => e.preventDefault());
+    btn.addEventListener('click', action);
+    return btn;
+  };
   // The legend: under a header per category the player can switch off (number keys, a pad's Y to pick and X to switch,
   // a click), a row for each kind of icon on the map now, drawn as the map draws it; then the live markers. Hovering a
   // row, or picking it with Tab (a pad's Y picks the headers), lights its icons up on the map. Off states are kept in
   // the settings (mapLayers).
-  const legend = h('div', 'map-legend');
-  const header = legend.appendChild(h('div', 'legend-head', 'LEGEND'));
-  const mist = header.appendChild(h('button', 'map-mist'));
-  mist.tabIndex = -1;
+  const legend = h('div', 'map-legend folded');
+  const header = legend.appendChild(h('div', 'legend-head'));
+  const legendToggle = button(header, 'map-legend-toggle', () => expandLegend(!legendOpen));
+  const mist = button(header, 'map-mist', () => toggleMist());
   mist.title = 'Hide unexplored areas until you visit them';
-  const legendBody = legend.appendChild(h('div'));
+  const legendBody = legend.appendChild(h('div', 'legend-body'));
+  let legendOpen = false;
+  let checklistOpen = false;
   const legendCue = legend.appendChild(h('div', 'scroll-cue hidden'));
   const layerOn = (id: string) => menus.host.settings().mapLayers[id] !== false;
   /** The legend's rows top to bottom, headers ('#' and the category) and icons (their kind), and the kinds each lights up. */
@@ -89,8 +106,10 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     drawLegend();
     drawMist();
   };
-  const toggleMist = () => toggleLayer({ id: 'mist', label: 'Mist' });
-  mist.addEventListener('click', toggleMist);
+  const toggleMist = () => {
+    toggleLayer({ id: 'mist', label: 'Mist' });
+    if (west && !navigated) initialView();
+  };
   /** Rebuilds the rows when the kinds of icon on the map change (a mission marker, the police, a property bought). */
   const buildLegend = (blips: readonly Blip[]) => {
     const groups = legendRows(blips, ['you', 'waypoint', ...(searchArea(sim, localId) ? ['searchArea'] : [])]);
@@ -135,17 +154,35 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     drawLegend();
     rows[pick]?.el.scrollIntoView?.({ block: 'nearest' });
   };
+  const expandLegend = (open: boolean) => {
+    legendOpen = open;
+    legend.classList.toggle('folded', !open);
+    legendToggle.ariaExpanded = String(open);
+    legend.scrollTop = 0;
+    if (!open) {
+      hover = null;
+      select(-1);
+    }
+    showHint();
+  };
   /** Tab (1) and Shift+Tab (-1): the next or the previous row, with none after the last and before the first. */
   const stepPick = (dir: number) => select(((pick + 1 + dir + rows.length + 1) % (rows.length + 1)) - 1);
   /** A pad's Y: the next category's header, and after the last none (the pad names the icons at the cross instead). */
   const stepCategory = () => select(rows.findIndex((r, i) => i > pick && r.id === `#${r.category?.id}`));
   el.appendChild(legend);
   // The completion checklist: the same rows as STATS (the completion registry).
-  const list = h('div', 'map-checklist');
+  const panel = el.appendChild(h('div', 'map-checklist folded'));
+  const checklistToggle = button(panel, 'map-checklist-toggle', () => expandChecklist(!checklistOpen));
+  const list = panel.appendChild(h('div', 'check-body'));
+  const expandChecklist = (open: boolean) => {
+    checklistOpen = open;
+    panel.classList.toggle('folded', !open && clueCount < 0);
+    checklistToggle.ariaExpanded = String(open);
+  };
   const drawChecklist = () => {
     const rows = completionRows(sim, me);
     const groups = [...new Set([...COMPLETION_GROUPS, ...rows.map((r) => r.group)])];
-    list.innerHTML = `<div class="legend-head">CHECKLIST · ${completionPercent(sim, me)}%</div>${groups
+    list.innerHTML = groups
       .map((g) => {
         const rs = rows.filter((r) => r.group === g);
         const body = rs.length
@@ -153,7 +190,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
           : '<div class="check-row none"><span>None yet</span><b>—</b></div>';
         return `<div class="check-group">${escapeHtml(COMPLETION_GROUP_NAMES[g] ?? g)}</div>${body}`;
       })
-      .join('')}`;
+      .join('');
   };
   // Use the checklist's space for neighbourhood totals when the legend points to the package hunt.
   // A pad can only pick a header, so the Collectibles header opens the clues too.
@@ -162,6 +199,8 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     const count = active ? me.progress.packages.length : -1;
     if (count === clueCount) return;
     clueCount = count;
+    panel.classList.toggle('clues', active);
+    panel.classList.toggle('folded', !active && !checklistOpen);
     list.scrollTop = 0;
     if (!active) return drawChecklist();
     const areas = [...packageClues(sim, localId)].sort(([a], [b]) => a.localeCompare(b));
@@ -171,7 +210,13 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       `<div class="check-row none">Gold rings mark past finds.</div>`;
   };
   drawChecklist();
-  el.appendChild(list);
+  const focus = button(el, 'map-focus', () => toggleFocus());
+  const ruler = el.appendChild(h('div', 'map-ruler'));
+  const routeInfo = button(el, 'map-route hidden', () => {
+    menus.host.setWaypoint(null);
+    menus.host.click();
+  });
+  routeInfo.title = 'Clear waypoint';
   // What to press, for the device in use: the keyboard and a pad set the waypoint at the cross in the middle.
   const hint = h('div', 'map-hint');
   el.appendChild(hint);
@@ -179,14 +224,20 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const showHint = () => {
     hintDevice = menus.device;
     drawMist();
-    const tab = escapeHtml(menus.keys.label('Tab'));
-    // One line at 1280 wide: the keys alone (a mouse drags and wheels anyway), and a waypoint again clears it (README).
-    hint.innerHTML =
-      menus.device === 'pad'
-        ? `${padGlyph('a')} waypoint at the cross (again to clear it) · Left stick or D-pad to pan · ${padGlyph('lb')} ${padGlyph('rb')} to zoom · ${padGlyph('y')} light up a category, ${padGlyph('x')} switch it, ${padGlyph('b')} let go · ${padGlyph('b')} to close`
-        : `Click, or <kbd>Enter</kbd> at the cross, for a waypoint · Arrows to pan · <kbd>+</kbd> <kbd>-</kbd> to zoom · <kbd>1</kbd>-<kbd>${Math.min(9, MAP_CATEGORIES.length)}</kbd> legend on / off · <kbd>${tab}</kbd> <kbd>Shift</kbd>+<kbd>${tab}</kbd> light up a row, <kbd>Esc</kbd> let go · <kbd>${escapeHtml(menus.keys.label('KeyM'))}</kbd>/<kbd>Esc</kbd> to close`;
+    const pad = menus.device === 'pad';
+    const key = (code: string) => `<kbd>${escapeHtml(menus.keys.label(code))}</kbd>`;
+    const tab = key('Tab');
+    legendToggle.innerHTML = `${pad ? padGlyph('y') : tab} LEGEND`;
+    legendToggle.ariaExpanded = String(legendOpen);
+    checklistToggle.innerHTML = `${pad ? padGlyph('x') : key('KeyC')} CHECKLIST · ${completionPercent(sim, me)}%`;
+    checklistToggle.ariaExpanded = String(checklistOpen);
+    focus.innerHTML = `${pad ? padGlyph('l3') : key('KeyF')} ${focused ? 'REGION' : 'FIND ME'}`;
+    const layers = !legendOpen ? '' : pad ? `${padGlyph('y')} category · ${padGlyph('x')} switch layer · ` :
+      `<kbd>1</kbd>–<kbd>${MAP_CATEGORIES.length}</kbd> layers · <kbd>Shift</kbd>+${tab} previous · `;
+    hint.innerHTML = pad
+      ? `${padGlyph('a')} waypoint · Left stick to pan · ${padGlyph('lb')} ${padGlyph('rb')} to zoom · ${layers}${padGlyph('b')} to close`
+      : `Click or <kbd>Enter</kbd> at the cross to pin · Arrows to pan · <kbd>+</kbd> <kbd>-</kbd> to zoom · ${layers}${key('KeyM')}/<kbd>Esc</kbd> to close`;
   };
-  showHint();
   const ctx = canvas.getContext('2d')!;
   // The printed map under the icons, and what is lettered on it.
   const sheet = document.createElement('canvas');
@@ -196,31 +247,59 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const places = mapPlaces(sim.world);
   const runs = streetRuns(sim.world);
   const gangs = turfNames(sim.world.layout);
-  // Start centred on the island showing the whole city, with as much sea north of it as south: the open sea runs on
-  // north to Turbine Row (world/offshore.ts), a pan away, and the city keeps its size on the map.
-  const b = sim.world.layout.bounds;
-  let zoom = 0;
+  // Start close to the explored streets. With mist off, fit the city or the player's western district.
   const cx0 = (b.landMinX + b.beachEndX) / 2;
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
-  const west = sim.world.layout.plan.name === 'lakefront';
-  // Across the sound the city overview would put the player behind the checklist or off screen.
-  const start = me.pos();
   const atHarbour = west && start.x <= -2430;
-  const inland = west && start.x < b.landMinX;
-  if (inland) zoom = atHarbour ? 3 : 1;
   const homeX = atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
   const homeZ = atHarbour ? (QUAY.minZ + QUAY.maxZ) / 2 : inland ? start.z : cz0;
-  let cx = homeX;
-  let cz = homeZ;
   const fitW = 2 * (b.worldMaxX - cx0);
   const fitH = 2 * (b.worldMaxZ - cz0);
-  // Zooming out past the local view centres the western region, preserving any manual pan.
   const county = sim.world.layout.country.bounds;
+  const regionX = west ? (QUAY.minX + b.beachEndX) / 2 : (county.minX + county.maxX) / 2;
+  const regionZ = (county.minZ + county.maxZ) / 2;
+  const regionZoom = () => {
+    const base = Math.min(vw / fitW, vh / fitH);
+    // Leave room either side for the western pier and eastern islets, even on squarer displays.
+    const fit = (vw - 80) / (b.beachEndX - QUAY.minX + 360);
+    return clamp(Math.log(fit / base) / Math.log(1.5), MIN_ZOOM, -0.5);
+  };
+  let cx = homeX;
+  let cz = homeZ;
+  let zoom = 0;
+  let focused = false;
+  let navigated = false;
+  const initialView = () => {
+    focused = west && layerOn('mist');
+    zoom = focused ? STREET_ZOOM : atHarbour ? 3 : inland ? 1 : 0;
+    cx = focused ? start.x : homeX;
+    cz = focused ? start.z : homeZ;
+    showHint();
+  };
+  initialView();
+  const manual = () => {
+    navigated = true;
+    if (focused) {
+      focused = false;
+      showHint();
+    }
+  };
+  const toggleFocus = () => {
+    navigated = true;
+    focused = !focused;
+    const pos = me.pos();
+    cx = focused ? pos.x : regionX;
+    cz = focused ? pos.z : regionZ;
+    zoom = focused ? STREET_ZOOM : west ? regionZoom() : MIN_ZOOM;
+    menus.host.click();
+    showHint();
+  };
   const setZoom = (next: number) => {
-    const out = (z: number) => clamp(-z, 0, 1);
-    const to = clamp(next, MIN_ZOOM, 4);
-    cx += (((west ? QUAY.minX : county.minX) + county.maxX) / 2 - homeX) * (out(to) - out(zoom));
-    cz += ((county.minZ + county.maxZ) / 2 - homeZ) * (out(to) - out(zoom));
+    manual();
+    const out = (z: number) => clamp(west ? z / regionZoom() : -z, 0, 1);
+    const to = clamp(next, MIN_ZOOM, STREET_ZOOM);
+    cx += (regionX - homeX) * (out(to) - out(zoom));
+    cz += (regionZ - homeZ) * (out(to) - out(zoom));
     zoom = to;
   };
   let dragging = false;
@@ -243,6 +322,42 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const toWorld = (sx: number, sy: number) => {
     const k = scale();
     return { x: cx + (sx - vw / 2) / k, z: cz + (sy - vh / 2) / k };
+  };
+  // Lead back to the selected destination from street zoom. The arrow jumps the camera to the real pin.
+  // Clicking on the edge of the screen should never set a waypoint at that false position.
+  let guide: Blip | null = null;
+  const bearing = button(el, 'map-bearing hidden', () => {
+    if (!guide) return;
+    manual();
+    cx = guide.x;
+    cz = guide.z;
+    menus.host.click();
+  });
+  const arrow = bearing.appendChild(h('span', 'bearing-arrow'));
+  const destination = bearing.appendChild(h('span'));
+  const drawBearing = () => {
+    const target = drawn.find((d) => d.b.kind === 'waypoint')
+      ?? drawn.find((d) => d.b.kind === 'objective' || d.b.kind === 'target')
+      ?? drawn.find((d) => d.b.category === 'missions');
+    guide = target?.b ?? null;
+    if (!guide || !target || legendOpen || checklistOpen ||
+        (target.x >= 12 && target.x <= vw - 12 && target.y >= 12 && target.y <= vh - 12)) {
+      bearing.classList.add('hidden');
+      return;
+    }
+    const dx = target.x - vw / 2;
+    const dz = target.y - vh / 2;
+    const scale = Math.min((vw / 2 - 108) / Math.abs(dx), (vh / 2 - 99) / Math.abs(dz));
+    const metres = Math.hypot(guide.x - cx, guide.z - cz);
+    const distance = metres > 999 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
+    const name = blipKind(guide.kind).name.split(' (')[0]!;
+    const text = `${name} · ${distance}`;
+    if (destination.textContent !== text) destination.textContent = text;
+    bearing.style.left = `${Math.round(vw / 2 + dx * scale)}px`;
+    bearing.style.top = `${Math.round(vh / 2 + dz * scale)}px`;
+    arrow.style.transform = `rotate(${Math.atan2(dz, dx)}rad)`;
+    arrow.style.backgroundColor = guide.color;
+    bearing.classList.remove('hidden');
   };
   // The tip that names the icons under the pointer or, once the keys or a pad move the map, under the cross.
   const tip = h('div', 'map-tip hidden');
@@ -270,6 +385,10 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     tip.style.left = `${at.x + 16 + w > vw ? at.x - 16 - w : at.x + 16}px`;
     tip.style.top = `${at.y + 16 + th > vh ? at.y - 16 - th : at.y + 16}px`;
   };
+  // The world keeps moving under an online map. Replan when the player has moved down the street.
+  let route: Array<{ x: number; z: number }> = [];
+  let lastPin = '';
+  let rulerScale = 0;
   const draw = (time: number) => {
     vw = Math.max(1, el.clientWidth || window.innerWidth);
     vh = Math.max(1, el.clientHeight || window.innerHeight);
@@ -288,6 +407,24 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     // The waypoint goes first, under the rest: a contact's L / D on the same spot stays on top; you go on top of all.
     const wp = menus.host.waypoint();
     const p = me.pos();
+    if (rulerScale !== k) {
+      rulerScale = k;
+      const metres = [1000, 500, 250, 100, 50, 25, 10].find((m) => m * k <= 138) ?? 10;
+      ruler.style.width = `${metres * k}px`;
+      ruler.textContent = metres >= 1000 ? `${metres / 1000} km` : `${metres} m`;
+    }
+    const pin = wp ? `${wp.x},${wp.z}` : '';
+    const origin = route[0];
+    if (pin !== lastPin || (origin && Math.hypot(p.x - origin.x, p.z - origin.z) > 20)) {
+      lastPin = pin;
+      route = wp ? gpsRoute(sim, wp.x, wp.z, localId, true) : [];
+      let metres = 0;
+      for (let i = 1; i < route.length; i++) metres += Math.hypot(route[i]!.x - route[i - 1]!.x, route[i]!.z - route[i - 1]!.z);
+      const dist = metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
+      routeInfo.textContent = `WAYPOINT${metres ? ' · ' + dist : ''}   ×`;
+      routeInfo.classList.toggle('hidden', !wp);
+      sheetView = '';
+    }
     const ph = me.character.vehicle ? me.character.vehicle.heading : me.character.heading;
     const blips: Blip[] = [
       ...(wp ? [blipOf('waypoint', wp.x, wp.z, { sticky: true })] : []),
@@ -301,17 +438,21 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     showClues(hunt);
     // Even with a full collection, gold rings only appear while checking package progress.
     const fog = layerOn('mist');
+    // A regional overview groups the city under one name. Open the legend to see its individual services.
+    const regional = west && zoom < 0;
+    const overview = regional && !legendOpen;
     drawn = [];
     for (const b of visibleBlips(blips, menus.host.settings().mapLayers)) {
       if (b.kind === 'packageFound' && !hunt) continue;
+      if (overview && b.category && b.category !== 'missions' && b.category !== 'activities' && b.kind !== 'truck' && b.kind !== 'safehouse' && b.kind !== 'hospital') continue;
       // Contacts, active objectives, waypoints, live markers and your own truck remain usable in the mist.
       if (fog && b.category && b.category !== 'missions' && b.kind !== 'truck' && !chart.known(b)) continue;
       drawn.push({ b, x: vw / 2 + (b.x - cx) * k, y: vh / 2 + (b.z - cz) * k });
     }
     // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and with SHEET_SPARE of it
     // over on every side, so a pan only slides it.
-    const turf = layerOn('turf');
-    const view = [k, bw, bh, fog ? chart.size : 0, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
+    const turf = !overview && layerOn('turf');
+    const view = [k, bw, bh, overview, fog ? chart.size : 0, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
     if (view !== sheetView || Math.abs(cx - sheetX) * k > SHEET_SPARE * vw || Math.abs(cz - sheetZ) * k > SHEET_SPARE * vh) {
       sheetView = view;
       sheetX = cx;
@@ -328,7 +469,24 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       s.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
       // The names keep clear of the icons that stay where they are: the player and the police move over them.
       const marks = drawn.filter((d) => d.b.kind !== 'you' && d.b.kind !== 'packageFound' && blipKind(d.b.kind).category).map((d) => ({ x: d.x + (w - vw) / 2, y: d.y + (h - vh) / 2, r: blipReach(d.b.shape, MAP_BLIP) }));
-      paintNames(s, { cx, cz, k, w, h }, turf ? [...places, ...gangs] : places, runs, marks);
+      const names = regional
+        ? [...places.filter((p) => p.kind === 'region').map((p) => ({ ...p, until: Infinity })), { text: 'Saint-Azur', x: cx0, z: cz0, size: 17, kind: 'region' as const, from: 0 }]
+        : turf ? [...places, ...gangs] : places;
+      paintNames(s, { cx, cz, k, w, h }, names, runs, marks);
+      if (route.length > 1) {
+        s.lineJoin = 'round';
+        s.lineCap = 'round';
+        s.beginPath();
+        for (const pt of route) s.lineTo(w / 2 + (pt.x - cx) * k, h / 2 + (pt.z - cz) * k);
+        const width = clamp(3.4 * k, 2.5, 6);
+        s.strokeStyle = '#31174ac0';
+        s.lineWidth = width + 2.5;
+        s.stroke();
+        s.strokeStyle = blipKind('waypoint').color;
+        s.lineWidth = width;
+        s.stroke();
+      }
+      // Keep turns through unexplored streets behind the mist. The destination pin stays visible.
       if (fog) paintMist(s, chart, cx, cz, k, w, h);
     }
     // Laid on whole pixels of the screen, or a pan would blur it.
@@ -366,6 +524,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       ctx.stroke();
       drawBlip(ctx, d.b, d.x, d.y, MAP_BLIP);
     }
+    drawBearing();
     showTip();
   };
   /** Sets a waypoint at a point of the world, or clears the one within 16 px of it on the map. */
@@ -400,6 +559,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       return;
     }
     const k = scale();
+    manual();
     cx -= (e.clientX - lx) / k;
     cz -= (e.clientY - ly) / k;
     moved += Math.abs(e.clientX - lx) + Math.abs(e.clientY - ly);
@@ -442,7 +602,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     input: (ui, dt) => {
       // Esc (Backspace, a pad's B) first lets go of a row picked with Tab or Y, then closes the map; M and P close it.
       if (ui.back && pick >= 0) {
-        select(-1);
+        expandLegend(false);
         return;
       }
       if (ui.back || ui.map || ui.pause) {
@@ -451,6 +611,9 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       }
       if (ui.confirm) toggleWaypointAt({ x: cx, z: cz });
       if (ui.camera) toggleMist();
+      if (ui.mapChecklist || (ui.padX && pick < 0)) expandChecklist(!checklistOpen);
+      if (ui.mapFocus) toggleFocus();
+      if ((ui.tab || ui.padY || (ui.digit && MAP_CATEGORIES[ui.digit - 1])) && !legendOpen) expandLegend(true);
       if (ui.digit) toggleLayer(MAP_CATEGORIES[ui.digit - 1]);
       if (ui.tab) stepPick(ui.tab);
       if (ui.padY) stepCategory();
@@ -468,7 +631,9 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       if (freeX && !ui.left && !ui.right) cx += (ui.panX ?? 0) * speed * dt;
       if (freeY && !ui.up && !ui.down) cz += (ui.panY ?? 0) * speed * dt;
       // Moved by the keys or a pad, the tip names what is under the cross.
-      if (ui.confirm || ui.zoomIn || ui.zoomOut || ui.up || ui.down || ui.left || ui.right || (freeX && ui.panX) || (freeY && ui.panY)) aim = 'cross';
+      const panned = ui.up || ui.down || ui.left || ui.right || (freeX && ui.panX) || (freeY && ui.panY);
+      if (panned) manual();
+      if (ui.confirm || ui.zoomIn || ui.zoomOut || panned) aim = 'cross';
     },
     tick: (dt, ui) => {
       if (!ui.panX) freeX = true;

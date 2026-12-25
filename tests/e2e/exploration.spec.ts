@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { boot, newGame, type Api } from './helpers';
+import { QUAY } from '../../src/world/country/harbour';
 
 test('map mist follows travel outside the map, persists and leaves mission guidance visible', async ({ page }) => {
   const errors = await boot(page, '/?intro=0', { plan: 'city' });
@@ -11,20 +12,28 @@ test('map mist follows travel outside the map, persists and leaves mission guida
   };
   const mist = page.locator('.map-mist');
   const tip = page.locator('.map-tip');
-  const poi = (kind: string) => page.evaluate((kind) => {
+  const poi = (kind: string) => page.evaluate(({ kind, west }) => {
     const sim = (window as Api).__gta7.sim;
     const b = sim.world.layout.bounds;
-    const cx = (b.landMinX + b.beachEndX) / 2;
-    const cz = (b.landMinZ + b.landMaxZ) / 2;
-    const k = Math.min(innerWidth / (2 * (b.worldMaxX - cx)), innerHeight / (2 * (b.worldMaxZ - cz)));
+    const home = (b.landMinX + b.beachEndX) / 2;
+    const mid = (b.landMinZ + b.landMaxZ) / 2;
+    const cx = (west + b.beachEndX) / 2;
+    const bounds = sim.world.layout.country.bounds;
+    const cz = (bounds.minZ + bounds.maxZ) / 2;
+    const base = Math.min(innerWidth / (2 * (b.worldMaxX - home)), innerHeight / (2 * (b.worldMaxZ - mid)));
+    const k = Math.min((innerWidth - 80) / (b.beachEndX - west + 360), base / Math.sqrt(1.5));
     const { x, z } = sim.world.layout.pois.find((p: Api) => p.kind === kind);
     return { x, z, px: innerWidth / 2 + (x - cx) * k, py: innerHeight / 2 + (z - cz) * k };
-  }, kind);
+  }, { kind, west: QUAY.minX });
   const hospital = await poi('hospital');
   const lou = await poi('contactLou');
   await open();
   await expect(mist).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: 'test-results/map-mist-new.png' });
+  const focus = page.locator('.map-focus');
+  await expect(focus).toContainText('REGION');
+  await page.keyboard.press('KeyF');
+  await expect(focus).toContainText('FIND ME');
   await page.mouse.move(lou.px, lou.py);
   await expect(tip).toContainText('Mama Lou');
   await page.mouse.move(hospital.px, hospital.py);
@@ -48,8 +57,58 @@ test('map mist follows travel outside the map, persists and leaves mission guida
   await page.reload();
   await newGame(page);
   await open();
+  await focus.click();
   await page.mouse.move(hospital.px, hospital.py);
   await expect(tip).toContainText('Hospital');
   await page.screenshot({ path: 'test-results/map-mist-return.png' });
+  expect(errors).toEqual([]);
+});
+
+test('map opens on the player with details folded, shows a GPS distance, and can return from the regional view', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  await page.keyboard.press('KeyM');
+  const controls = page.locator('.map-screen');
+  await expect(controls).toBeVisible();
+  await page.waitForTimeout(350);
+  const details = controls.locator('.check-body');
+  const legend = controls.locator('.legend-body');
+  const route = controls.locator('.map-route');
+  await expect(details).toBeHidden();
+  await expect(legend).toBeHidden();
+  await page.keyboard.press('KeyC');
+  await expect(details).toBeVisible();
+  await controls.locator('.map-checklist-toggle').click();
+  await expect(details).toBeHidden();
+  await page.keyboard.press('Tab');
+  await expect(legend).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(legend).toBeHidden();
+  await page.mouse.click(840, 350);
+  await expect(route).toBeVisible();
+  await expect(route).toHaveText(/WAYPOINT · [\d.]+ k?m/);
+  await page.screenshot({ path: 'test-results/map-waypoint.png' });
+  await route.click();
+  await expect(route).toBeHidden();
+  const bearing = page.locator('.map-bearing');
+  await expect(bearing).toContainText('Mama Lou');
+  await bearing.click();
+  await expect(bearing).toBeHidden();
+  await page.mouse.move(640, 360);
+  await expect(page.locator('.map-tip')).toContainText('Mama Lou');
+  await page.keyboard.press('KeyF');
+  await expect(controls.locator('.map-focus')).toContainText('REGION');
+  await page.keyboard.press('KeyF');
+  await expect(controls.locator('.map-focus')).toContainText('FIND ME');
+  await controls.locator('.map-focus').click();
+  await page.keyboard.press('Enter');
+  await expect(route).toBeVisible();
+  const distance = await page.evaluate(() => {
+    const { sim, game } = (window as Api).__gta7;
+    const p = sim.player.pos;
+    const target = game.hud.waypoint;
+    return Math.hypot(p.x - target.x, p.z - target.z);
+  });
+  expect(distance).toBeLessThan(0.01);
   expect(errors).toEqual([]);
 });
