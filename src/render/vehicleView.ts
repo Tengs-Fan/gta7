@@ -2068,7 +2068,21 @@ function panelPaint(color: number): THREE.MeshPhysicalMaterial {
 const stripeMat = panelPaint(0xd9dad8);
 const sheriffDoorMat = panelPaint(SHERIFF_COLOR);
 
-const taxiSignMat = new THREE.MeshStandardMaterial({ map: taxiSignTexture(), emissiveMap: taxiSignTexture(), emissive: 0xffffff, emissiveIntensity: 0.4 });
+// A shared, tapered light box. Only the front and rear carry lettering. The lid and
+// ends sample the plain housing strip along the top of the same texture.
+const taxiBox = new THREE.BoxGeometry(0.75, 0.22, 0.32);
+const taxiPosition = taxiBox.getAttribute('position');
+const taxiUV = taxiBox.getAttribute('uv');
+for (let i = 0; i < taxiPosition.count; i++) {
+  if (taxiPosition.getY(i) > 0) {
+    taxiPosition.setX(i, taxiPosition.getX(i) * 0.84);
+    taxiPosition.setZ(i, taxiPosition.getZ(i) * 0.58);
+  }
+  if (Math.abs(taxiBox.getAttribute('normal').getZ(i)) < 0.5) taxiUV.setXY(i, 0.5, 0.96);
+}
+taxiBox.computeVertexNormals();
+const taxiLamp = taxiSignTexture();
+const taxiSignMat = new THREE.MeshStandardMaterial({ map: taxiLamp, emissiveMap: taxiLamp, emissive: 0xffffff, emissiveIntensity: 0.65 });
 
 /** The shared window glass materials: intact, cracked and shattered. */
 export const vehicleGlass = { intact: glassMat, cracked: crackedGlassMat, shattered: shatteredGlassMat, saloon: saloonGlassMat } as const;
@@ -2181,10 +2195,10 @@ export class VehicleView {
   private distantMesh: THREE.Mesh | null = null;
   /** Drawn as the merged far version (setDistant). */
   private distant: false | 'far' | 'coarse' = false;
-  /** Box-shaped parts drawn through VehiclePartBatches: light-bar base and lenses, taxi sign, service gear. */
+  /** Box-shaped parts drawn through VehiclePartBatches: light-bar base and lenses, service gear. */
   private readonly boxParts: THREE.Mesh[] = [];
-  /** The lamp lenses (LAMP_LENS), drawn through VehiclePartBatches' lens batch. */
-  private readonly lensParts: THREE.Mesh[] = [];
+  /** Parts that keep their own geometry in VehiclePartBatches, including lamp lenses and the taxi sign. */
+  private readonly shapedParts: THREE.Mesh[] = [];
   private readonly partTmp = new THREE.Matrix4();
   private readonly partTmp2 = new THREE.Matrix4();
   /** The shade under the car (UNDER_SHADE): its world transform, how much of it is drawn, and its half sizes. */
@@ -2235,7 +2249,7 @@ export class VehicleView {
   private farDirt = 0;
   /** This car's fittings material (vehicleLamps): its plate's characters, what its lenses show and its wear. */
   private readonly fittings = ownFittings(exteriorMat, this.wear);
-  /** The lamp meshes among lensParts (drawn in the batches only while the fittings are not drawn: far). */
+  /** The lamp meshes among shapedParts (drawn in the batches only while the fittings are not drawn: far). */
   private readonly lampMeshes = new Set<THREE.Object3D>();
   /** Its turn signals and hazards. */
   readonly signals = new TurnSignals();
@@ -2376,7 +2390,7 @@ export class VehicleView {
       this.lampMeshes.add(l.mesh);
       this.attached.push({ obj: l.mesh, base: l.base });
       markPart(l.mesh);
-      this.lensParts.push(l.mesh);
+      this.shapedParts.push(l.mesh);
     }
     if (s.police) {
       // Emissive colours set by sync() (SIREN).
@@ -2424,11 +2438,11 @@ export class VehicleView {
         this.attached.push({ obj: star, base: star.position.clone() });
         this.livery.push({ mesh: star, mat: starMat });
         markPart(star);
-        this.lensParts.push(star);
+        this.shapedParts.push(star);
       }
     }
     if (kind === 'taxi') {
-      const sign = new THREE.Mesh(sharedBox(0.75, 0.22, 0.32), taxiSignMat);
+      const sign = new THREE.Mesh(taxiBox, taxiSignMat);
       sign.position.set(0, roofTop(kind) + 0.11, -0.08 * s.length);
       this.group.add(sign);
       this.attached.push({ obj: sign, base: sign.position.clone() });
@@ -2464,14 +2478,16 @@ export class VehicleView {
         this.attached.push({ obj: m, base: m.position.clone() });
         this.livery.push({ mesh: m, mat });
         markPart(m);
-        this.lensParts.push(m);
+        this.shapedParts.push(m);
       }
     }
     // Every box part but the stripe (bent per car with its dents) is drawn through the part batches.
     for (const o of this.group.children) {
       if (o instanceof THREE.Mesh && o.geometry instanceof THREE.BoxGeometry && o !== this.stripe?.mesh) {
         markPart(o);
-        this.boxParts.push(o);
+        // addBox replaces the geometry and its UVs with a unit cube.
+        if (o.geometry === taxiBox) this.shapedParts.push(o);
+        else this.boxParts.push(o);
       }
     }
     this.group.rotation.order = 'YXZ';
@@ -2522,7 +2538,7 @@ export class VehicleView {
       // (Boxes join the box parts with the rest at the end of the constructor.)
       if (piece.shape !== 'box') {
         markPart(m);
-        this.lensParts.push(m);
+        this.shapedParts.push(m);
       }
       if (piece.role === 'sign') this.signs.push(m);
       if (piece.role === 'sirenRed') reds.push(m);
@@ -2979,7 +2995,7 @@ export class VehicleView {
     }
     // (While the car draws its own fittings, its lenses are in them.)
     const lensesOwn = this.exterior.visible;
-    for (const p of this.lensParts) {
+    for (const p of this.shapedParts) {
       if (!p.visible || (lensesOwn && this.lampMeshes.has(p))) continue;
       batches.addShaped(p.geometry, p.material as THREE.Material, this.partTmp.multiplyMatrices(m, p.matrix), fade);
     }
@@ -3053,12 +3069,12 @@ export class VehicleView {
         p.visible = false;
       }
       for (const b of this.boxParts) b.visible = false;
-      for (const b of this.lensParts) b.visible = false;
+      for (const b of this.shapedParts) b.visible = false;
     } else {
       for (let i = 0; i < this.wheels.length; i++) this.wheels[i]!.pivot.visible = shown[i] === 1;
       // (Gear of one version only shows with it.)
       for (const b of this.boxParts) b.visible = this.shows(b);
-      for (const b of this.lensParts) b.visible = this.shows(b);
+      for (const b of this.shapedParts) b.visible = this.shows(b);
       if (this.star) this.star.visible = this.sheriff;
     }
   }

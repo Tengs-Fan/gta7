@@ -183,7 +183,10 @@ float paneWhite = 0.0;
   float bad = abs( hit.w );
   if ( bad > 0.0 ) {
     vec3 off = vPaneAt - hit.xyz;
-    vec2 q = abs( vPaneN.x ) > abs( vPaneN.z ) ? off.zy : vec2( off.x, sign( off.y ) * length( off.yz ) );
+    // Project along the rake of the screen. Using the signed distance from the impact
+    // jumped across a horizontal seam whenever the impact lay off the curved glass.
+    vec2 slope = normalize( vec2( abs( vPaneN.z ), -sign( vPaneN.z ) * vPaneN.y ) + vec2( 1e-5, 0.0 ) );
+    vec2 q = abs( vPaneN.x ) > abs( vPaneN.z ) ? off.zy : vec2( off.x, dot( off.yz, slope ) );
     float r = length( q );
     float px = max( fwidth( q.x ) + fwidth( q.y ), 1e-4 ) * 0.6;
     float bend = ( paneNoise( q * 14.0 ) - 0.5 ) * 0.9;
@@ -191,12 +194,12 @@ float paneWhite = 0.0;
     float spoke = floor( turn );
     // A line's width on the glass (m), held to a pixel at least but paler for it.
     float thin = 0.0018 + px;
-    float pale = 0.0018 / thin + 0.35;
+    float pale = min( 1.0, 0.006 / thin );
     float reach = ( 0.12 + 1.5 * bad ) * ( 0.45 + 0.55 * paneHash( vec2( spoke, hit.x * 7.0 ) ) );
     float ray = ( 1.0 - smoothstep( 0.0, thin, ( 0.5 - abs( fract( turn ) - 0.5 ) ) * r * 0.37 ) ) * ( 1.0 - smoothstep( reach * 0.8, reach, r ) );
     float ringAt = r * 9.0 + paneHash( vec2( spoke, 3.0 ) ) * 0.8 + bend * 0.5;
     float ring = ( 1.0 - smoothstep( 0.0, thin * 9.0, abs( fract( ringAt ) - 0.5 ) ) ) * step( paneHash( vec2( spoke, floor( ringAt ) ) ), 0.75 ) * ( 1.0 - smoothstep( reach * 0.3, reach * 0.6, r ) );
-    paneWhite = max( ray, ring ) * min( 1.0, pale ) * 0.85;
+    paneWhite = max( ray, ring ) * pale * 0.85;
     paneWhite = max( paneWhite, 0.75 * ( 1.0 - smoothstep( 0.02, 0.05 + 0.1 * bad, r + 0.03 * bend ) ) );
     float ragged = paneNoise( q * 11.0 ) * 0.6 + paneNoise( q * 31.0 ) * 0.4;
     if ( hit.w < 0.0 ) {
@@ -206,7 +209,14 @@ float paneWhite = 0.0;
     } else {
       // Tempered: crazed all over at once, then out of the frame but for its teeth.
       float craze = smoothstep( 0.22, 0.3, bad );
-      paneWhite = max( paneWhite, craze * ( 0.3 + 0.5 * ( 1.0 - smoothstep( 0.05, 0.16 + px * 40.0, paneCell( q * 48.0 ) ) ) ) );
+      // A fine network near the blow, larger shards further away. Once the cells
+      // are smaller than two pixels blend into a faint, mottled frost.
+      float cellPx = px * 21.0;
+      float edge = 1.0 - smoothstep( 0.015, 0.08 + cellPx, paneCell( q * 21.0 ) );
+      float detail = ( 1.0 - smoothstep( 0.2, 0.52, cellPx ) ) / ( 1.0 + 8.0 * cellPx );
+      float frost = 0.025 + 0.08 * ragged;
+      float splinter = edge * detail * ( 0.25 + 0.45 * ( 1.0 - smoothstep( 0.1, 0.55, r ) ) );
+      paneWhite = max( paneWhite, craze * ( frost + splinter ) );
       float hole = ( bad - ${TEMPERED.toFixed(2)} ) * 6.0;
       if ( hole > 0.0 && r < hole * ( 0.55 + 0.9 * ragged ) && vPane.y > 0.075 * smoothstep( 0.42, 0.75, ragged ) ) discard;
     }
