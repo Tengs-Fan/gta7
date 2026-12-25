@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { bentShoreInfo } from '../../src/audio/ambience';
 import { Predictor } from '../../src/net/predictor';
 import { places } from '../../src/sim/activities/places';
+import { completionRows } from '../../src/sim/completion';
 import { gangAt, turfBorders } from '../../src/sim/gangs';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import { applyExt, saveCodecKeys, serializeExt } from '../../src/sim/saveExt';
@@ -157,16 +158,25 @@ describe('a game saved in the old, straight city', () => {
   const old = new Sim({ world: grid, ambient: false, police: false });
   old.progress.money = 5000;
   old.progress.packages.push(0, 3, 7);
+  old.progress.stunts = grid.layout.ramps.filter(r => r.stunt).map(r => r.id);
   old.progress.markDone('wheels');
   const KINDS = ['sedan', 'bus', 'sports', 'pickup'];
   const ext: Record<string, unknown> = { ...serializeExt(old) };
   for (const k of saveCodecKeys()) if (/garage/i.test(k)) ext[k] = { owned: true, cars: KINDS.map((kind) => ({ kind, color: 1 })) };
   const save = parseSave(JSON.parse(JSON.stringify(serialize(old.progress, [{ id: 'pistol', ammo: 50 }], 50, 9, 3, ext))))!;
 
-  it('finds as many packages and ramps', () => {
+  it('keeps the old package count and all ramp ids, with Glass Gap appended on the lakefront', () => {
     const packages = (w: StaticWorld) => new Sim({ world: w, ambient: false, police: false }).pickups.filter((p) => p.kind === 'package').length;
     expect(packages(W)).toBe(packages(grid));
-    expect(W.layout.ramps.length).toBe(grid.layout.ramps.length);
+    const legacy = grid.layout.ramps;
+    const ids = ({ id, stunt }: typeof legacy[number]) => [id, stunt];
+    expect(W.layout.ramps.slice(0, legacy.length).map(ids)).toEqual(legacy.map(ids));
+    const extra = W.layout.ramps.slice(legacy.length);
+    expect(extra.map(r => r.gap?.name)).toEqual(W.layout.plan.name === 'lakefront' ? ['Glass Gap'] : []);
+    const restored = new Sim({ world: W, ambient: false, police: false });
+    applySave(restored.progress, save);
+    expect(restored.progress.stunts).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(completionRows(restored, restored.players[0]!).find(r => r.id === 'stunts')).toMatchObject({ done: 6, total: 6 });
   });
 
   it('wakes him at the safehouse, on dry free ground off the road', () => {
