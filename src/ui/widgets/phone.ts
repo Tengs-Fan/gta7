@@ -47,6 +47,7 @@ const PAYOUT_NAMES: Record<string, string> = {
   rampage: 'Rampage bonus',
   streetRun: 'Street Run prize',
   regatta: 'Gull Regatta prize',
+  beaconRun: 'Marine Works night shift',
   seawall: 'Seawall Sprint prize',
   ambulance: 'Paramedic pay',
   firefighter: 'Firefighter pay',

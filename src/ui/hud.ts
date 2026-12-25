@@ -4,6 +4,7 @@ import { STATIONS } from '../audio/radio';
 import { formatMoney, formatTime, wrapAngle } from '../core/math';
 import { KeyLabels } from '../input/input';
 import { getActivity } from '../sim/activities';
+import { BEACON_FAST, BEACONS, BERTH, FAST_BONUS } from '../sim/activities/beaconRun';
 import { SEAWALL_TIMES, seawallSection } from '../sim/activities/seawall';
 import type { DamageKind } from '../sim/combat';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
@@ -1183,7 +1184,9 @@ export class Hud {
     const job = sim.activities.job;
     const race = !this.waypoint && job?.kind === 'streetRun' && job.stage === 'racing' ? job : null;
     const sprint = !this.waypoint && job?.kind === 'seawall' && job.stage === 'racing' ? job : null;
-    const racing = !!race || !!sprint;
+    const shift = !this.waypoint && job?.kind === 'beaconRun' ? job : null;
+    const docking = shift?.gate === BERTH;
+    const racing = !!race || !!sprint || !!shift;
     el.navigation!.classList.toggle('race', racing);
     el.navigation!.classList.toggle('gate-hit', racing && this.timers.gate > 0);
     const gate = race?.course.checkpoints[race.checkpoint];
@@ -1194,7 +1197,8 @@ export class Hud {
     const name = sprint ? seawallSection(sprint.gate) : gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead' : this.waypoint ? 'Your waypoint' : objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
     const checkpoint = sprint?.gate ?? race?.checkpoint ?? 0;
     const total = sprint?.gates.length ?? race?.course.checkpoints.length;
-    const label = racing ? turn === 'finish' ? 'FINAL GATE' : `GATE ${checkpoint + 1} / ${total}` : this.waypoint ? 'WAYPOINT' : active ? 'MISSION ROUTE' : sim.activities.busy ? 'ACTIVITY ROUTE' : 'NEXT CONTACT';
+    const label = shift ? docking ? 'DOCK' : `LIGHT ${shift.gate + 1} / ${BERTH}`
+      : racing ? turn === 'finish' ? 'FINAL GATE' : `GATE ${checkpoint + 1} / ${total}` : this.waypoint ? 'WAYPOINT' : active ? 'MISSION ROUTE' : sim.activities.busy ? 'ACTIVITY ROUTE' : 'NEXT CONTACT';
     // The contact who has work is a standing suggestion, not a task: the card says it quietly, and not at all while
     // a new player's next-step line says it across the screen, or while he stands on the contact's marker, whose offer
     // card says it.
@@ -1212,6 +1216,11 @@ export class Hud {
       const target = sprint.elapsed <= SEAWALL_TIMES.gold ? 'gold' : sprint.elapsed <= SEAWALL_TIMES.silver ? 'silver' : 'bronze';
       detail = `${target.toUpperCase()} ${formatRunTime(SEAWALL_TIMES[target])}`;
     }
+    if (shift) {
+      if (docking) detail = 'Stop at the first slip';
+      else if (shift.gate === 8 || shift.gate === 17) detail = 'Ease off for the bend';
+      else if (shift.elapsed <= BEACON_FAST) detail = `+${formatMoney(FAST_BONUS)} under ${formatTime(BEACON_FAST)}`;
+    }
     const text = `${label}:${name}:${detail}`;
     if (text !== this.navigationText) {
       this.navigationText = text;
@@ -1226,11 +1235,11 @@ export class Hud {
     const dz = target.z - p.z;
     const distance = Math.hypot(dx, dz);
     const liningUp = !this.waypoint && (job?.kind === 'seawall' || job?.kind === 'scramble') && job.stage === 'approach';
-    const near = racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : ROUTE_NEAR);
-    const distanceText = near ? racing ? 'NOW' : 'HERE' : distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
+    const near = docking ? distance <= objective.radius : racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : ROUTE_NEAR);
+    const distanceText = near ? docking ? 'STOP' : racing ? 'NOW' : 'HERE' : distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
     if (el.navDistance!.textContent !== distanceText) el.navDistance!.textContent = distanceText;
     el.navArrow!.style.transform = turn !== 'bearing' ? 'rotate(0deg)' : `rotate(${(-wrapAngle(Math.atan2(dx, dz) - camYaw) * 180 / Math.PI).toFixed(1)}deg)`;
-    el.navArrow!.style.color = racing ? '#50f1d1' : target.color;
+    el.navArrow!.style.color = shift ? '#ffbc42' : racing ? '#50f1d1' : target.color;
   }
 
   /**
@@ -1580,7 +1589,8 @@ export class Hud {
     const t = this.routeGoal(sim);
     if (!t) return null;
     const p = this.me(sim).pos();
-    const near = !this.waypoint && sim.activities.job?.kind === 'seawall' ? 6 : ROUTE_NEAR;
+    const job = this.waypoint ? null : sim.activities.job;
+    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : job?.kind === 'seawall' ? 6 : ROUTE_NEAR;
     return Math.hypot(t.x - p.x, t.z - p.z) < near ? null : t;
   }
 

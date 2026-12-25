@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
 import type { ViewState } from '../sim/viewState';
 import { WATER_Y } from '../world/constants';
+import { BeaconLights } from './beaconRun';
 import { seaHeightAt, type SeaUniforms } from './sea';
 
 /** A racing buoy: a float with a red and white band, a cone on top and a short pole with a pennant, its waterline at 0. */
@@ -55,6 +56,7 @@ export function buoySpots(): Array<{ x: number; z: number }> {
 
 export class RegattaView {
   readonly mesh: THREE.InstancedMesh;
+  private readonly beacons = new BeaconLights();
   private readonly spots = buoySpots();
   /** The first gate on each gate's spot (the pier end is passed going out and coming home): the gate itself if none. */
   private readonly twin = REGATTA_GATES.map((g) => REGATTA_GATES.findIndex((o) => o.x === g.x && o.z === g.z));
@@ -75,6 +77,7 @@ export class RegattaView {
     this.mesh.visible = false;
     // Out on the course, wherever the camera is: the course is culled as a whole or not at all.
     this.mesh.frustumCulled = false;
+    this.mesh.add(this.beacons.body);
   }
 
   /** The sea whose drawn waves the buoys ride (before the first sync). */
@@ -88,7 +91,10 @@ export class RegattaView {
    */
   sync(sim: ViewState, time: number): void {
     const j = sim.activities.job;
-    this.mesh.visible = j?.kind === 'regatta';
+    this.mesh.visible = j?.kind === 'regatta' || j?.kind === 'beaconRun';
+    this.beacons.body.visible = j?.kind === 'beaconRun';
+    this.mesh.count = this.beacons.body.visible ? 0 : this.spots.length;
+    if (j?.kind === 'beaconRun') this.beacons.sync(j, time, this.sea);
     if (j?.kind !== 'regatta') return;
     const finish = REGATTA_GATES.length - 1;
     const next = j.stage === 'racing' ? j.gate : finish;
@@ -104,6 +110,7 @@ export class RegattaView {
   }
 
   dispose(): void {
+    this.beacons.dispose();
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
   }

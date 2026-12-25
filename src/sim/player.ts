@@ -603,7 +603,7 @@ export class PlayerController {
    * Where the player gets out of boat `v`: the nearest dry footing within BOARD_REACH of the hull that he can climb up to
    * (a pier, the Marina deck, a quay, the beach), else the water beside it, including under the Narrows.
    */
-  private boatExitSpot(v: Vehicle): { x: number; z: number } | null {
+  boatExitSpot(v: Vehicle): { x: number; z: number } | null {
     const world = this.sim.world;
     const fx = Math.sin(v.heading);
     const fz = Math.cos(v.heading);

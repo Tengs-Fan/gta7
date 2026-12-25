@@ -555,6 +555,7 @@ export class MarkerView {
     let beams = 0;
     let arrows = 0;
     for (const o of objs) {
+      if (o.worldMarker === false) continue;
       const target = o.vehicle ?? o.character ?? null;
       if (target && !target.removed) {
         const arrow = this.arrowPool[arrows] ?? this.newArrow();

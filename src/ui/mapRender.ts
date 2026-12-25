@@ -2,6 +2,7 @@
 
 import { formatMoney } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
+import { BEACONS } from '../sim/activities/beaconRun';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
 import { SEAWALL_GATE_R, SEAWALL_PATH, SEAWALL_STEPS } from '../sim/activities/seawall';
 import { BOARD_REACH } from '../sim/entry';
@@ -414,13 +415,15 @@ export function drawPoliceOverlay(ctx: CanvasRenderingContext2D, sim: ViewState,
  */
 export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState, map: { minX: number; minZ: number }, pxPerUnit: number): void {
   const j = sim.activities.job;
-  if (j?.kind !== 'regatta' && j?.kind !== 'seawall') return;
+  if (j?.kind !== 'regatta' && j?.kind !== 'seawall' && j?.kind !== 'beaconRun') return;
   const sprint = j.kind === 'seawall';
-  const gates = sprint ? j.gates : REGATTA_GATES;
-  const radius = sprint ? SEAWALL_GATE_R : REGATTA_GATE_R;
+  const beacons = j.kind === 'beaconRun';
+  const gates = sprint ? j.gates : beacons ? BEACONS : REGATTA_GATES;
   const path = sprint ? SEAWALL_PATH : gates;
   const first = sprint ? (j.gate + 1) * SEAWALL_STEPS : j.gate;
-  const start = j.stage !== 'racing' ? (sprint ? j.start : REGATTA_START) : null;
+  const start = !beacons && j.stage !== 'racing' ? (sprint ? j.start : REGATTA_START) : null;
+  // The lights only show the turn ahead, leaving the rest of the coast to discover.
+  const end = beacons ? Math.min(gates.length, j.gate + 2) : gates.length;
   const X = (x: number) => (x - map.minX) * MAP_SCALE;
   const Z = (z: number) => (z - map.minZ) * MAP_SCALE;
   ctx.save();
@@ -431,14 +434,17 @@ export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState,
   const from = sprint && start ? 0 : first;
   const origin = start ?? path[from];
   ctx.moveTo(X(origin.x), Z(origin.z));
-  for (let i = from; i < path.length; i++) ctx.lineTo(X(path[i].x), Z(path[i].z));
+  for (let i = from; i < (beacons ? end : path.length); i++) ctx.lineTo(X(path[i].x), Z(path[i].z));
   ctx.stroke();
   ctx.setLineDash([]);
-  for (let i = start && !sprint ? -1 : j.gate; i < gates.length; i++) {
+  for (let i = start && !sprint ? -1 : j.gate; i < end; i++) {
     const g = i === -1 ? start! : gates[i];
+    const radius = beacons ? BEACONS[i]!.radius : sprint ? SEAWALL_GATE_R : REGATTA_GATE_R;
+    if (beacons && i === j.gate) ctx.strokeStyle = '#ffbc42';
     ctx.beginPath();
     ctx.arc(X(g.x), Z(g.z), Math.max(radius * MAP_SCALE, 4 / pxPerUnit), 0, Math.PI * 2);
     ctx.stroke();
+    if (beacons) ctx.strokeStyle = '#62deff';
   }
   ctx.restore();
 }
