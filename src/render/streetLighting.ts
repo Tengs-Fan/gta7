@@ -5,6 +5,7 @@ import type { CityLayout } from '../world/layout';
 import { mastSources } from './city/dockYard';
 import { PARK_LAMP, type ParkLamp } from '../world/parkLamps';
 import type { StaticWorld } from '../world/staticWorld';
+import { garageLights } from './garageLights';
 import { wallLamps } from '../world/wallLamps';
 import { shopSources, type NightSource } from './canyonLight';
 import { lensAt, signalLayout } from './furniture';
@@ -53,7 +54,9 @@ function parkSources(layout: CityLayout, lanterns: readonly ParkLamp[]): NightSo
 }
 
 /** Every street lamp and lit shop front as the light volume takes them (canyonLight.ts): what the lamps' own spots do not light near the camera. */
-export function nightSources({ layout, parkLamps }: Pick<StaticWorld, 'layout' | 'parkLamps'>): NightSource[] {
+export function nightSources(world: StaticWorld): NightSource[] {
+  const { layout, parkLamps } = world;
+  const bays = garageLights(world).map(({ x, y, z }) => ({ x, y, z, dx: 0, dy: -1, dz: 0, r: 40, g: 47, b: 58 }));
   const c = new THREE.Color(LAMP_LIGHT.color);
   const k = 124;
   const lamps = layout.props.flatMap((p) => p.kind !== 'lamp' ? [] : [{
@@ -67,14 +70,14 @@ export function nightSources({ layout, parkLamps }: Pick<StaticWorld, 'layout' |
     const p = toWorld(d!.frame, (d!.lane.minX + d!.lane.maxX) / 2, z);
     return { ...p, y: STRING_Y, dx: 0, dy: 0, dz: 0, r: STRING_LIGHT[0], g: STRING_LIGHT[1], b: STRING_LIGHT[2] };
   });
-  return [...lamps, ...walls, ...strings, ...mastSources(layout), ...parkSources(layout, parkLamps), ...shopSources(layout, SHOP_LIGHT)];
+  return [...lamps, ...walls, ...bays, ...strings, ...mastSources(layout), ...parkSources(layout, parkLamps), ...shopSources(layout, SHOP_LIGHT)];
 }
 
 /** A small, stable pool of real lamp light: cars and facades pick up warm light as they pass. */
 export class StreetLighting {
   readonly group = new THREE.Group();
   /** The lanterns (world/parkLamps.ts) and the walls' lamps (world/wallLamps.ts): where each shines from, and at. */
-  private readonly hung: ReadonlyArray<{ x: number; y: number; z: number; ground: number; tx: number; tz: number }>;
+  private readonly hung: ReadonlyArray<{ x: number; y: number; z: number; ground: number; tx: number; tz: number; cool?: boolean }>;
   /** The lamps' prop indices, then the hung ones, each its place in their list counted down from -2. */
   private readonly lamps: number[];
   private readonly signals: number[];
@@ -90,6 +93,7 @@ export class StreetLighting {
   constructor(private readonly world: StaticWorld) {
     this.group.name = 'street-lighting';
     this.hung = [
+      ...garageLights(world),
       ...world.parkLamps.map((p) => ({ x: p.x, y: p.y + PARK_LAMP.light, z: p.z, ground: p.y, tx: p.x, tz: p.z })),
       ...wallLamps(world.layout).map((p) => ({ x: p.x, y: p.y, z: p.z, ground: p.ground, tx: p.x + p.dx * 3, tz: p.z + p.dz * 3 })),
     ];
@@ -150,6 +154,7 @@ export class StreetLighting {
       if (slot.lamp < 0) {
         // A lantern shines from its own middle, as strong on the ground under it as a street lamp.
         const p = this.hung[-2 - slot.lamp]!;
+        slot.light.color.set(p.cool ? 0xd4e9ff : LAMP_LIGHT.color);
         slot.light.position.set(p.x, p.y - 0.25, p.z);
         slot.light.target.position.set(p.tx, p.ground, p.tz);
         slot.light.target.updateMatrixWorld();
@@ -160,6 +165,7 @@ export class StreetLighting {
       const x = p.x + Math.sin(p.rot) * LAMP_HEAD.reach * p.scale;
       const z = p.z + Math.cos(p.rot) * LAMP_HEAD.reach * p.scale;
       // Just under the lens, so the head does not shadow its own light.
+      slot.light.color.set(LAMP_LIGHT.color);
       slot.light.position.set(x, p.y + (LAMP_HEAD.y - 0.06) * p.scale, z);
       slot.light.target.position.set(x, p.y, z);
       slot.light.target.updateMatrixWorld();

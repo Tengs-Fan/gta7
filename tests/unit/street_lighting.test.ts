@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { nightSources, StreetLighting } from '../../src/render/streetLighting';
+import { garageLights } from '../../src/render/garageLights';
 import { contactSpot } from '../../src/sim/missions/people';
 import { wallLamps } from '../../src/world/wallLamps';
 import { world } from './helpers';
@@ -49,7 +50,7 @@ describe('local street lighting', () => {
       // The old rule: every lamp within 44 m, by distance (the earlier of two as near), the first six.
       const heads = [
         ...lamps.map((i) => w.layout.props[i]!).map((q) => ({ x: q.x, z: q.z, hx: q.x + Math.sin(q.rot) * 1.55 * q.scale, hz: q.z + Math.cos(q.rot) * 1.55 * q.scale })),
-        ...w.parkLamps.map((q) => ({ x: q.x, z: q.z, hx: q.x, hz: q.z })),
+        ...[...garageLights(w), ...wallLamps(w.layout), ...w.parkLamps].map((q) => ({ x: q.x, z: q.z, hx: q.x, hz: q.z })),
       ];
       const want = heads
         .map((q) => ({ q, d: (q.x - camera.x) ** 2 + (q.z - camera.z) ** 2 }))
@@ -63,6 +64,27 @@ describe('local street lighting', () => {
       checked++;
     }
     expect(checked).toBeGreaterThan(5);
+  });
+
+  it('lights a car at Azur Customs and gives the spot back to a warm street lamp as it leaves', () => {
+    const w = world();
+    const pool = new StreetLighting(w);
+    const lamps = pool.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight);
+    const sources = nightSources(w);
+    const tick = (p: { x: number; z: number }) => {
+      for (let i = 0; i < 10; i++) pool.update(new THREE.Vector3(p.x, 2, p.z), 1, 0.1);
+    };
+    for (const p of garageLights(w)) {
+      tick(p);
+      const light = lamps.find((s) => s.position.x === p.x && s.position.z === p.z);
+      expect(light?.intensity).toBeGreaterThan(0);
+      expect(light!.color.b).toBeGreaterThan(light!.color.r);
+      expect(sources.some((s) => s.x === p.x && s.z === p.z && s.dy < 0 && s.b > s.r)).toBe(true);
+    }
+    tick(w.layout.props.find((p) => p.kind === 'lamp' && Math.abs(p.x) > 180)!);
+    const on = lamps.filter((l) => l.intensity > 0);
+    expect(on.length).toBeGreaterThan(0);
+    for (const l of on) expect(l.color.r).toBeGreaterThan(l.color.b);
   });
 
   it("a work lamp on Lou's garage lights the place where she talks to people, on every tier and as a spot on High", () => {

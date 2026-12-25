@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CanyonFrame, CANYON_CELLS, CANYON_LEVELS, CANYON_MIN, CANYON_SIZE, CanyonLight, cityHeights, levelHeight, nightVolume, openness, sunlit, type NightSource } from '../../src/render/canyonLight';
 import { eyeGain, shadeGain, shopsLit, skyPath, skyShare, sunLight } from '../../src/render/environment';
+import { garageLights } from '../../src/render/garageLights';
 import { nightSources } from '../../src/render/streetLighting';
 import { world } from './helpers';
 
@@ -144,8 +145,12 @@ describe('the city\'s baked light', () => {
     expect(lamps).toBeGreaterThan(100);
     expect(sources.length).toBeGreaterThan(lamps);
     for (const p of world().parkLamps) expect(sources.some((s) => s.x === p.x && s.z === p.z)).toBe(true);
-    // Warm light, not a blue fill.
-    for (const s of sources) expect(s.r).toBeGreaterThan(s.b);
+    // The work lights in the two garages are cool. Street lamps and shop windows still glow warm.
+    const work = garageLights(world());
+    for (const s of sources) {
+      if (work.some((p) => p.x === s.x && p.z === s.z && p.y === s.y)) expect(s.b).toBeGreaterThan(s.r);
+      else expect(s.r).toBeGreaterThan(s.b);
+    }
   });
 
   it('knows which light is the shops\', and puts most of it out by the small hours', () => {

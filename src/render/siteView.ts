@@ -10,6 +10,8 @@ import { SAFEHOUSE_BAY_LENGTH } from './dressing';
 import { assets } from './assets';
 import { toPlan, turned } from './placed';
 import { ModelBuilder, signFrameGeometry } from './furniture';
+import { workshopSign } from './textures/azur';
+import { workshop } from './workshop';
 import { GeoBuilder } from './geo';
 import { StaticVisibility } from './spatial';
 
@@ -51,16 +53,16 @@ export class SiteView {
     const at = places(world);
     const board = at.exportBoard;
     // Just behind the marker, on the building side of the sidewalk.
-    this.sign("LOU'S EXPORT LIST", '#ffb347', '#1d140c', board.x - Math.sin(board.heading) * 1.3, board.z - Math.cos(board.heading) * 1.3, board.heading, 2.6, 0.75, 1.6);
+    this.sign(signTexture("LOU'S EXPORT LIST", '#ffb347', '#1d140c'), board.x - Math.sin(board.heading) * 1.3, board.z - Math.cos(board.heading) * 1.3, board.heading, 2.6, 0.75, 1.6);
     // (The office's spot looks north in its plan.)
     const turn = at.courier.heading - Math.PI;
-    this.sign('AZUR EXPRESS', '#ffd23d', '#16161a', at.courier.x + Math.cos(turn) * 4.8, at.courier.z - Math.sin(turn) * 4.8, turn - Math.PI / 2, 3, 0.8, 2.4);
+    this.sign(signTexture('AZUR EXPRESS', '#ffd23d', '#16161a'), at.courier.x + Math.cos(turn) * 4.8, at.courier.z - Math.sin(turn) * 4.8, turn - Math.PI / 2, 3, 0.8, 2.4);
     for (const d of at.depots) {
       // Beside the parked vehicle on its driver's side (clear of the chase camera behind it), facing the way it does.
       const side = VEHICLE_SPECS[d.kind].width / 2 + 1.6;
       const amb = d.kind === 'ambulance';
       const s = d.sign ?? { x: d.x + Math.cos(d.heading) * side, z: d.z - Math.sin(d.heading) * side, heading: d.heading, width: 2.8, bottom: 2.6 };
-      this.sign(amb ? 'AMBULANCE' : 'SAFD STATION 1', amb ? '#ff3a3a' : '#ffffff', amb ? '#f2f2ee' : '#a8191b', s.x, s.z, s.heading, s.width, 0.7, s.bottom);
+      this.sign(signTexture(amb ? 'AMBULANCE' : 'SAFD STATION 1', amb ? '#ff3a3a' : '#ffffff', amb ? '#f2f2ee' : '#a8191b'), s.x, s.z, s.heading, s.width, 0.7, s.bottom);
     }
     // The safehouse garage: a carport over its four bays, a back wall, bay lines with a stop line at the head of each
     // bay (its furnishing keeps behind it, dressing.ts) and a sign over the aisle.
@@ -75,18 +77,21 @@ export class SiteView {
       this.box(bx - half, z - 0.06, bx + half, z + 0.06, 0.03, 0xf2f2f2, 0.01);
     }
     this.box(bx + half - 0.12, bays[0]!.z - 1.7, bx + half, bays[bays.length - 1]!.z + 1.7, 0.03, 0xf2c94c, 0.01);
-    this.sign('SAFEHOUSE GARAGE', '#3fd96b', '#101614', g.minX + 0.1, (g.minZ + g.maxZ) / 2, -Math.PI / 2, 4, 0.8, 3.25);
-    // Azur Customs: a canopy over its drive-in bay, a purple floor and its sign over the way in.
+    this.sign(signTexture('SAFEHOUSE GARAGE', '#3fd96b', '#101614'), g.minX + 0.1, (g.minZ + g.maxZ) / 2, -Math.PI / 2, 4, 0.8, 3.25);
+    // Azur Customs: the shop stands just inside the canopy, with the sign above the entry.
     const c = at.customsBay;
     this.lay(c.frame);
     this.carport(c.minX, c.minZ, c.maxX, c.maxZ, 4.2, 0x2a2238, 'z-');
-    this.box(c.minX + 0.3, c.minZ + 0.3, c.maxX - 0.3, c.maxZ - 0.3, 0.02, 0x4b2a6e, 0.01);
-    this.sign('AZUR CUSTOMS', '#d8b4ff', '#1a1024', (c.minX + c.maxX) / 2, c.maxZ, 0, 6, 1.1, 4.35);
+    const shop = workshop();
+    const mid = (c.minX + c.maxX) / 2;
+    shop.position.set(mid, this.ground(mid, c.minZ + 6), c.minZ);
+    this.into.add(shop);
+    this.sign(workshopSign(), mid, c.maxZ, 0, 7.8, 1.3, 4.35);
     // The Pier Arcade's sign on the pier's south rail, facing the boardwalk.
     this.lay(IDENTITY);
     const pier = world.layout.decks.find((d) => d.name === 'Azur Pier')!.frame;
     const [ox, oz] = turned(pier, 0, -3.7);
-    this.sign('PIER ARCADE', '#ff5fd2', '#140a1c', at.arcade.x + ox, at.arcade.z + oz, pier.rot, 4.2, 1.1, 2.0);
+    this.sign(signTexture('PIER ARCADE', '#ff5fd2', '#140a1c'), at.arcade.x + ox, at.arcade.z + oz, pier.rot, 4.2, 1.1, 2.0);
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh) this.visibility.add(o);
     });
@@ -196,12 +201,11 @@ export class SiteView {
   }
 
   /** A sign board on two posts facing `heading` (its printed face; the back is plain), its bottom edge at `bottom` m. */
-  protected sign(text: string, fg: string, bg: string, x: number, z: number, heading: number, w: number, h: number, bottom: number): THREE.Group {
+  protected sign(tex: THREE.CanvasTexture, x: number, z: number, heading: number, w: number, h: number, bottom: number): THREE.Group {
     const g = new THREE.Group();
     const y = this.ground(x, z);
     g.position.set(x, y, z);
     g.rotation.y = heading;
-    const tex = signTexture(text, fg, bg);
     const face = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.6 });
     const panel = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), [this.post, this.post, this.post, this.post, face, this.back]);
     panel.name = 'sign-plate';
