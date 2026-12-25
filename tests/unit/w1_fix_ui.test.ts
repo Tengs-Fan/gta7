@@ -334,3 +334,37 @@ describe('W1-SCR-014: the sniper scope leaves the screen when a menu opens over 
     expect(game.scope.visible).toBe(false);
   });
 });
+
+describe('FPS monitor in the game loop', () => {
+  it('counts only frames delivered after the cap and starts over when gameplay resumes', () => {
+    const { game, frames, uiRoot, el, openMap } = makeGame();
+    const visible = () => !el('frameMonitor').classList.contains('hidden');
+    expect(uiRoot.all().some((e) => e.dataset.el === 'frameMonitor')).toBe(false);
+    game.applySettings({ ...game.settings, fpsCap: 30, frameMonitor: true }, true);
+    frames(65); // title flyover
+    expect(visible()).toBe(false);
+    game.newGame({ intro: false });
+    frames(200);
+    expect(visible()).toBe(true);
+    expect(el('frameMonitor').textContent).toBe('30.0 FPS P95 33.3 ms');
+    openMap();
+    expect(visible()).toBe(false);
+    frames(80);
+    expect(visible()).toBe(false);
+    game.resume();
+    frames(12);
+    expect(visible()).toBe(false);
+    frames(120);
+    expect(visible()).toBe(true);
+    game.pause();
+    expect(visible()).toBe(false);
+    game.resume();
+    frames(130);
+    expect(visible()).toBe(true);
+    Object.defineProperty(document, 'hidden', { value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(visible()).toBe(false);
+    game.applySettings({ ...game.settings, frameMonitor: false }, true);
+    expect(uiRoot.all().some((e) => e.dataset.el === 'frameMonitor')).toBe(false);
+  });
+});

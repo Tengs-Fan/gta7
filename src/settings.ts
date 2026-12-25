@@ -28,6 +28,8 @@ export interface Settings {
   resolutionScale: number;
   /** Frames per second at most: 30, 60, or 0 for no cap (the display's refresh rate). */
   fpsCap: FpsCap;
+  /** Show the recent frame rate and 95th percentile frame interval during play. */
+  frameMonitor: boolean;
   subtitleSize: SubtitleSize;
   /** Blast shake and crash kicks of the camera. */
   cameraShake: boolean;
@@ -58,6 +60,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bindings: DEFAULT_BINDINGS,
   resolutionScale: 1,
   fpsCap: 0,
+  frameMonitor: false,
   subtitleSize: 'normal',
   cameraShake: true,
   reducedMotion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -140,6 +143,7 @@ export function loadSettings(): Settings {
       bindings: parseBindings(raw.bindings),
       resolutionScale: resolutionScale(raw.resolutionScale),
       fpsCap: FPS_CAPS.includes(raw.fpsCap as FpsCap) ? (raw.fpsCap as FpsCap) : DEFAULT_SETTINGS.fpsCap,
+      frameMonitor: raw.frameMonitor === true,
       subtitleSize: SUBTITLE_SIZES.includes(raw.subtitleSize as SubtitleSize) ? (raw.subtitleSize as SubtitleSize) : DEFAULT_SETTINGS.subtitleSize,
       cameraShake: typeof raw.cameraShake === 'boolean' ? raw.cameraShake : DEFAULT_SETTINGS.cameraShake,
       reducedMotion: typeof raw.reducedMotion === 'boolean' ? raw.reducedMotion : DEFAULT_SETTINGS.reducedMotion,

@@ -6,11 +6,12 @@ import { FPS_CAPS, SUBTITLE_SIZES, type Settings } from '../../settings';
 import { showBindings } from './bindings';
 import { showSlots } from './slots';
 import { h, showConfirm, type MenuCtx } from './shared';
+import './settings.css';
 
 export function showSettings(ctx: MenuCtx): void {
   const s = { ...ctx.host.settings() };
   const el = h('div', 'screen dim');
-  const panel = h('div', 'panel');
+  const panel = h('div', 'panel settings-panel');
   panel.appendChild(h('h2', '', 'SETTINGS'));
   // Key bindings (their own screen) and the map legend change settings under this one: keep theirs.
   const apply = () => {
@@ -129,7 +130,7 @@ export function showSettings(ctx: MenuCtx): void {
   slider('Mouse sensitivity', 'sensitivity', 0.2, 3, 0.05, 0.1, (v) => v.toFixed(2));
   slider('Field of view', 'fov', 55, 90, 1, 5, (v) => `${v}°`);
   // On / off rows: a checkbox, with its state spelled out in the value column like the sliders'.
-  const toggle = (label: string, key: 'invertY' | 'hints' | 'lightningFlashes' | 'cameraShake' | 'reducedMotion') => {
+  const toggle = (label: string, key: 'invertY' | 'hints' | 'lightningFlashes' | 'cameraShake' | 'reducedMotion' | 'frameMonitor', note?: string) => {
     const row = h('div', 'setting');
     const box = h('input');
     box.type = 'checkbox';
@@ -145,6 +146,10 @@ export function showSettings(ctx: MenuCtx): void {
     };
     box.addEventListener('change', () => set(box.checked));
     row.append(h('span', '', label), box, val);
+    if (note) {
+      box.ariaDescription = note;
+      row.appendChild(h('small', 'setting-hint', note));
+    }
     panel.appendChild(row);
     addRow({ el: row, adjust: () => set(!s[key]), activate: () => set(!s[key]) });
   };
@@ -196,6 +201,7 @@ export function showSettings(ctx: MenuCtx): void {
     addRow({ el: row, adjust: step, activate: () => set(values[(values.indexOf(s[key]) + 1) % values.length]!) });
   };
   choice('FPS cap', 'fpsCap', FPS_CAPS, (v) => (v === 0 ? 'Unlimited' : `${v} FPS`));
+  toggle('FPS monitor', 'frameMonitor', 'In the last 2 seconds, 95% of frames took the P95 time or less. Aim for 33.3 ms or less at 30 FPS.');
   choice('Subtitle size', 'subtitleSize', SUBTITLE_SIZES, (v) => v.charAt(0).toUpperCase() + v.slice(1));
   toggle('Camera shake', 'cameraShake');
   toggle('Reduced motion', 'reducedMotion');

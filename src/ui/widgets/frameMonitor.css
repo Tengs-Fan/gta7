@@ -1,0 +1,38 @@
+/* Keep the readout above the district name even in the shortest landscape windows. */
+.frame-monitor {
+  position: absolute;
+  top: 2px;
+  left: 26px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px 0 4px;
+  background: var(--panel);
+  border-left: 2px solid var(--accent2);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+  color: #c2cfce;
+  font-variant-numeric: tabular-nums;
+}
+
+.frame-monitor b {
+  min-width: 4.2ch;
+  text-align: right;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.frame-monitor b:first-child {
+  color: var(--accent2);
+}
+
+.frame-monitor span + span {
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+
+@media (max-width: 767.98px) {
+  .frame-monitor { left: 18px; }
+}

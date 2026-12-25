@@ -1,0 +1,30 @@
+.setting-hint {
+  grid-column: 1 / -1;
+  margin-top: -6px;
+  font-size: 15px;
+  color: #c2cfce;
+}
+
+/* A phone held upright still has to fit the complete cap and the checkbox's On / Off column. */
+@media (max-width: 440px) {
+  .panel.settings-panel {
+    padding-inline: 12px;
+  }
+
+  .settings-panel .setting {
+    grid-template-columns: minmax(108px, 1fr) minmax(70px, 1fr) 38px;
+    gap: 6px;
+    padding-inline: 5px;
+  }
+
+  .settings-panel .setting select {
+    grid-column: 2 / -1;
+    min-width: 0;
+    padding-inline: 6px;
+    font-size: 16px;
+  }
+
+  .settings-panel .setting select + span:empty {
+    display: none;
+  }
+}

@@ -27,6 +27,7 @@ import { playerOf, type ViewState } from './sim/viewState';
 import type { WeatherMode } from './sim/weather';
 import { HintSystem } from './ui/hints';
 import { Hud } from './ui/hud';
+import { FrameMonitor } from './ui/widgets/frameMonitor';
 import { ScopeOverlay } from './ui/widgets/scope';
 import { MapImage } from './ui/mapRender';
 import { Menus, type MenuHost } from './ui/menus';
@@ -128,6 +129,7 @@ export class Game {
   private running = false;
   private fpsTime = 0;
   private fpsFrames = 0;
+  private frameMonitor: FrameMonitor | null = null;
   private crashed = false;
   private unsub: Array<() => void> = [];
   private wasDown = false;
@@ -387,6 +389,11 @@ export class Game {
     this.renderer.cameraCtl.reducedMotion = s.reducedMotion;
     this.renderer.resolutionScale = s.resolutionScale;
     this.input.keymap.set(s.bindings);
+    if (s.frameMonitor) this.frameMonitor ??= new FrameMonitor(this.hud.root);
+    else if (this.frameMonitor) {
+      this.frameMonitor.el.remove();
+      this.frameMonitor = null;
+    }
     for (const size of SUBTITLE_SIZES) this.hud.root.classList.toggle(`sub-${size}`, s.subtitleSize === size);
     this.audio.setVolumes(s.master, s.music, s.sfx);
     if (!s.hints) this.hud.clearHints();
@@ -636,6 +643,7 @@ export class Game {
 
   /** Frees the mouse and mutes the frozen world while an in-game screen covers it; resume() undoes it. */
   private suspendPlay(): void {
+    this.frameMonitor?.reset();
     this.input.exitPointerLock();
     this.audio.setPaused(true);
     // The scope's opaque mask sits above the screens; the next gameplay frame shows it again if still aiming.
@@ -779,6 +787,11 @@ export class Game {
     requestAnimationFrame(this.frame);
   }
 
+  private visiblePlay(): boolean {
+    return this.mode === 'game' && this.hud.visible && !this.menus.open && !this.netStatus.open && !this.preparing &&
+      !this.gfxLost && !document.hidden && !this.hud.root.classList.contains('scene');
+  }
+
   private readonly frame = (now: number): void => {
     if (!this.running) return;
     requestAnimationFrame(this.frame);
@@ -797,6 +810,7 @@ export class Game {
     try {
       // Reading the input can fail too (a gamepad API that throws): that shows the error screen, not a frozen black one.
       const fi = this.input.poll(dt);
+      const inPlay = this.frameMonitor && this.visiblePlay();
       this.step(dt, fi);
       if (this.blurPause) {
         this.blurPause = false;
@@ -804,6 +818,11 @@ export class Game {
       }
       this.input.menuOpen = this.menus.open;
       this.input.endFrame();
+      // A menu can open or close in step(). Only time frames entirely in play, after the cap, on the unclamped clock.
+      if (this.frameMonitor) {
+        if (inPlay && this.visiblePlay()) this.frameMonitor.frame(now);
+        else this.frameMonitor.reset();
+      }
     } catch (err) {
       this.crash(err);
     }
