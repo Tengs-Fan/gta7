@@ -31,7 +31,9 @@ class FakeClassList {
 }
 
 /** A 2D context that accepts any drawing call. */
-const ctx2d: unknown = new Proxy({} as Record<string | symbol, unknown>, {
+const ctx2d: unknown = new Proxy({
+  createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+} as Record<string | symbol, unknown>, {
   get: (t, k) => (k in t ? t[k] : () => ({ addColorStop: () => undefined, width: 0 })),
   set: (t, k, v) => {
     t[k] = v;

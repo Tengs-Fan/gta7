@@ -28,6 +28,7 @@ export function installCanvasStubs(): void {
     addEventListener: () => {},
     removeEventListener: () => {},
   });
+  g.Path2D ??= class {};
   g.document ??= { createElement: canvas, createElementNS: canvas };
   g.window ??= { devicePixelRatio: 1, innerWidth: 1280, innerHeight: 720, addEventListener: () => {} };
 }
