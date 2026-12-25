@@ -500,7 +500,7 @@ export class Game {
     // It opens on the bus that brings him; the call comes with its last shot.
     if (this.introTimer > 0) beginOpening(sim);
     if (!save || sim.progress.missionsDone.length === 0) {
-      if (this.introTimer <= 0) this.hud.help(WELCOME, 9);
+      if (this.introTimer <= 0) this.showWelcome();
     } else {
       this.hud.help('Welcome back. Your game was loaded.', 4);
     }
@@ -539,6 +539,12 @@ export class Game {
     if (this.mode === 'game' && this.introTimer <= 0 && !this.netView) this.hud.showNextStep(this.sim);
   }
 
+  /** The on-foot welcome yields to driving controls as soon as the player has a ride. */
+  private showWelcome(): void {
+    const onFoot = () => !this.sim.player.vehicle;
+    if (onFoot()) this.hud.help(WELCOME, 9, 'message', { id: 'welcome', valid: onFoot });
+  }
+
   /** Counts down to Lou's call; menus and the wasted / busted screens hold the clock. */
   private updateIntro(dt: number): void {
     const sim = this.sim;
@@ -557,7 +563,7 @@ export class Game {
     if (!sim.missions.active && !sim.activities.busy && sim.wanted.level === 0) sim.missions.start('wheels');
     // Called off: the welcome he would have had without the call (on foot), and the next-step line points him to Lou.
     if (!sim.missions.active) {
-      if (!sim.player.vehicle) this.hud.help(WELCOME, 9);
+      this.showWelcome();
       this.showNextStep();
     }
   }

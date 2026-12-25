@@ -3883,6 +3883,17 @@ describe('R2 onboarding: Mama Lou calls on New Game', () => {
     expect(a.el('help').innerHTML).not.toContain('route');
   });
 
+  it('retires the welcome once the player has a ride', () => {
+    const { game, seconds, el, showing } = onboardingGame();
+    game.newGame({ intro: false });
+    expect(showing('help')).toBe(true);
+    const sim = game.sim;
+    const p = sim.playerPos();
+    placeInCar(sim, sim.spawnVehicle('sedan', p.x, p.z, 0));
+    seconds(0.6);
+    expect(showing('help') && el('help').innerHTML.includes('Steal a ride')).toBe(false);
+  });
+
   it('with the call there is no welcome text: Lou says who she is and what she wants herself', async () => {
     const b = onboardingGame();
     b.game.newGame();
@@ -5799,17 +5810,18 @@ describe('HUD third pass: the game feeds the HUD', () => {
     expect(el('objective').textContent).toBe('Mama Lou has work: find the L on your radar');
   });
 
-  it("the job key's offer stands under the welcome and under a hint, and waits only for a title card", async () => {
+  it("the job key's offer stands under an active message and waits only for a title card", async () => {
     const { game, seconds, prompt, showing } = onboardingGame();
     game.newGame({ intro: false });
     await flush();
     const sim = game.sim;
     sim.cheats.godMode = true;
-    // Hints off: only the welcome stands in the help box.
+    // The on-foot welcome expires in the car. Keep a driving message in its slot.
     game.settings.hints = false;
     const rp = roadPoint(sim);
     const car = sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading);
     placeInCar(sim, car);
+    game.hud.help('Hold <kbd>Space</kbd> for the handbrake.', 9);
     seconds(1);
     expect(sim.activities.jobPrompt()).toBe('Press T to start a street run');
     expect(showing('help')).toBe(true);

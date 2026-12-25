@@ -63,7 +63,7 @@ interface BigMsg {
 /** A message (sim or game news) shows at once; a hint (tutorial) waits for a quiet moment. */
 export type HelpKind = 'message' | 'hint';
 
-/** Bookkeeping for a tutorial hint (see Hud.help). */
+/** A tutorial hint or time-sensitive message (see Hud.help). */
 export interface HintOptions {
   /** Names the hint while it waits or shows (see hintPending). */
   id: string;
@@ -695,7 +695,7 @@ export class Hud {
       if (!this.el.left!.classList.contains('yield')) cur.shown += dt;
       // A hint whose situation is over (out of the car, the health back, wasted) goes, and unless it was read already it
       // can come back when it applies again.
-      if (cur.kind === 'hint' && cur.hint?.valid) {
+      if (cur.hint?.valid) {
         cur.stale = cur.hint.valid() ? 0 : cur.stale + dt;
         if (cur.stale >= HINT_STALE) {
           this.helpCur = null;
