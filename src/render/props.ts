@@ -2,6 +2,7 @@
 // live traffic signal bulbs and breakable props.
 
 import * as THREE from 'three';
+import { PropBatch } from './passRange';
 import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
 import { busStops } from '../world/busStops';
@@ -1193,7 +1194,7 @@ export class PropsView {
     // The street planters' shrubs this cell's batch draws, after its props' own instances (assignPlanters).
     const lead = this.world.layout.props[props[0]!]!;
     const extra = this.planterInstances(opts.planters?.get(spatialKey(lead.x, lead.z, this.chunk)) ?? [], geo);
-    const mesh = new THREE.InstancedMesh(geo, mat, props.length + extra.length);
+    const mesh = new PropBatch(geo, mat, props.length + extra.length);
     mesh.userData.propIndices = props;
     mesh.userData.planterShrubs = extra.length;
     mesh.castShadow = opts.shadow ?? true;
@@ -1270,7 +1271,7 @@ export class PropsView {
     }
     const m = new THREE.Matrix4();
     for (const cell of buckets.values()) {
-      const mesh = new THREE.InstancedMesh(geo, mat, cell.length);
+      const mesh = new PropBatch(geo, mat, cell.length);
       mesh.name = geo.name;
       mesh.layers.set(SHADOW_LAYER);
       mesh.castShadow = true;
@@ -1444,7 +1445,7 @@ export class PropsView {
     const c = new THREE.Color();
     const up = new THREE.Vector3(0, 1, 0);
     for (const cell of cells.values()) {
-      const mesh = new THREE.InstancedMesh(near, mat, cell.length);
+      const mesh = new PropBatch(near, mat, cell.length);
       mesh.name = 'county-brush';
       mesh.castShadow = false;
       mesh.receiveShadow = true;
@@ -2223,7 +2224,7 @@ export class PropsView {
         // The street planters' shrubs this cell's yard shrubs' batch draws (assignPlanters).
         const key = spatialKey(cell[0]!.x, cell[0]!.z, this.chunk);
         const extra = leafy(kind) ? this.planterInstances(this.planterDress.get(key) ?? [], geo) : [];
-        const mesh = new THREE.InstancedMesh(geo, mat, cell.length + extra.length);
+        const mesh = new PropBatch(geo, mat, cell.length + extra.length);
         mesh.userData.planterShrubs = extra.length;
         mesh.name = `dress-${kind}`;
         mesh.userData.dressing = kind;

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { Frame } from '../../world/frame';
 import { GeoBuilder } from '../geo';
+import { localFrustum, usePassRange } from '../passRange';
 import { standSpots } from '../placed';
 import { HARDWARE_CHUNK_SIZE, spatialKey } from '../spatial';
 
@@ -121,13 +122,17 @@ interface Cell {
   near: number[];
   far: number[];
   whole: boolean;
+  start: number;
+  end: number;
 }
 
 export class LodMesh extends THREE.Mesh {
   private readonly cells: Cell[] = [];
+  private activeIndices = 0;
 
   constructor(near: THREE.BufferGeometry, far: THREE.BufferGeometry, spans: readonly Span[], material: THREE.Material) {
     super(new THREE.BufferGeometry(), material);
+    usePassRange(this);
     const cells = new Map<string, Cell>();
     const most0 = Math.max(near.getAttribute('position').count, far.getAttribute('position').count);
     if (copied.length < most0) [copied, taken, turn] = [new Uint32Array(most0), new Uint32Array(most0), 0];
@@ -178,7 +183,7 @@ export class LodMesh extends THREE.Mesh {
     for (const s of spans) {
       const key = spatialKey(s.x, s.z, LOD_CELL);
       let cell = cells.get(key);
-      if (!cell) cells.set(key, cell = { bounds: new THREE.Box3(), near: [], far: [], whole: true });
+      if (!cell) cells.set(key, cell = { bounds: new THREE.Box3(), near: [], far: [], whole: true, start: 0, end: 0 });
       if (!shared) turn++;
       take(near, s.near, cell.near, cell.bounds);
       if (!shared) turn++;
@@ -221,12 +226,37 @@ export class LodMesh extends THREE.Mesh {
     let n = 0;
     for (const c of this.cells) {
       const list = c.whole ? c.near : c.far;
+      c.start = n;
       index.array.set(list, n);
       n += list.length;
+      c.end = n;
     }
     index.clearUpdateRanges();
     index.addUpdateRange(0, n);
     index.needsUpdate = true;
-    this.geometry.setDrawRange(0, n);
+    this.activeIndices = n;
+    this.restoreRange();
+  }
+
+  /**
+   * Keep the contiguous span from the first visible cell to the last. Interior gaps cost a few triangles,
+   * but changing the camera (including a shadow pass) never rewrites the index buffer or adds draws.
+   */
+  selectRange(camera: THREE.Camera): boolean {
+    if (!this.activeIndices) return false;
+    const frustum = localFrustum(this, camera);
+    let first = this.activeIndices;
+    let last = this.activeIndices;
+    for (const c of this.cells) {
+      if (c.start === c.end || !frustum.intersectsBox(c.bounds)) continue;
+      if (first === this.activeIndices) first = c.start;
+      last = c.end;
+    }
+    this.geometry.setDrawRange(first, last - first);
+    return last > first;
+  }
+
+  restoreRange(): void {
+    this.geometry.setDrawRange(0, this.activeIndices);
   }
 }

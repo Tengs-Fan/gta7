@@ -1,0 +1,85 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { LodBatch, LOD_CELL } from '../../src/render/city/kitLod';
+import { hasPassRange, PropBatch } from '../../src/render/passRange';
+
+function view(x: number): THREE.Camera {
+  const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.1, 10);
+  camera.position.set(x, 0, 5);
+  camera.updateMatrixWorld();
+  return camera;
+}
+
+describe('draw ranges for individual cameras', () => {
+  it('keeps complete cells in the current LOD, including the wind margin, without an index upload', () => {
+    const b = new LodBatch();
+    for (const x of [0, LOD_CELL, 2 * LOD_CELL]) {
+      b.open(x, 0);
+      for (const part of [b.near, b.near, b.far]) {
+        part.quad(x, 0, 0, x + 1, 0, 0, x + 1, 1, 0, x, 1, 0, [0, 0, 1, 0, 1, 1, 0, 1], [1, 1, 1]);
+      }
+    }
+    const [m] = b.meshes(new THREE.MeshBasicMaterial(), 4 * LOD_CELL);
+    m.update(LOD_CELL, 0, 10);
+    m.position.x = 12;
+    m.updateMatrixWorld();
+    const g = m.geometry;
+    const version = g.index!.version;
+    expect(hasPassRange(m)).toBe(true);
+    expect(g.drawRange).toEqual({ start: 0, count: 24 });
+    m.selectRange(view(12 + LOD_CELL - 5));
+    expect(g.drawRange).toEqual({ start: 6, count: 12 });
+    m.restoreRange();
+    m.selectRange(view(12 + 2 * LOD_CELL));
+    expect(g.drawRange).toEqual({ start: 18, count: 6 });
+    m.restoreRange();
+    expect(m.selectRange(view(-100))).toBe(false);
+    expect(g.drawRange.count).toBe(0);
+    m.restoreRange();
+    expect(g.drawRange).toEqual({ start: 0, count: 24 });
+    expect(g.index!.version).toBe(version);
+    m.update(0, 0, 10);
+    m.selectRange(view(12 + LOD_CELL));
+    expect(g.drawRange).toEqual({ start: 12, count: 6 });
+    m.restoreRange();
+  });
+
+  it('uses the shadow camera even for off-screen casters and sees moved instances in the next pass', () => {
+    const geometry = new THREE.BoxGeometry();
+    const material = new THREE.MeshBasicMaterial();
+    const m = new PropBatch(geometry, material, 4);
+    m.count = 3;
+    for (let i = 0; i < m.count; i++) m.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i * 30, 0, 0));
+    const renderer = {} as THREE.WebGLRenderer;
+    const scene = new THREE.Scene();
+    const group = new THREE.Group();
+    const main = view(0);
+    const sun = view(30);
+    expect(hasPassRange(m)).toBe(true);
+    expect(hasPassRange(new THREE.Mesh())).toBe(false);
+    m.onBeforeShadow(renderer, scene, main, sun, geometry, material, group);
+    expect(m.count).toBe(2);
+    m.onAfterShadow(renderer, scene, main, sun, geometry, material, group);
+    expect(m.count).toBe(3);
+    m.onBeforeRender(renderer, scene, main, geometry, material, group);
+    expect(m.count).toBe(1);
+    m.onAfterRender(renderer, scene, main, geometry, material, group);
+    expect(m.count).toBe(3);
+    expect(m.selectRange(view(90))).toBe(false);
+    expect(m.count).toBe(0);
+    m.restoreRange();
+    m.geometry = new THREE.BoxGeometry(80, 1, 1);
+    expect(m.selectRange(view(90))).toBe(true);
+    expect(m.count).toBe(3);
+    m.restoreRange();
+    m.geometry = geometry;
+    m.selectRange(main);
+    expect(m.count).toBe(1);
+    m.restoreRange();
+    m.setMatrixAt(2, new THREE.Matrix4().makeTranslation(0, 1, 0));
+    m.selectRange(main);
+    expect(m.count).toBe(3);
+    m.restoreRange();
+    expect(m.instanceMatrix.version).toBe(0);
+  });
+});

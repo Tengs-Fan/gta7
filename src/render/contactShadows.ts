@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { hasPassRange } from './passRange';
 
 /**
  * Contact shading reaches this far from the camera (m): the depth and normal pass draws nothing beyond it, and the
@@ -113,9 +114,17 @@ export class ContactShadows extends GTAOPass {
       const inverse = cam.matrixWorldInverse;
       for (const d of this.draws) {
         const o = d.object;
+        // The direct draw bypasses the mesh hooks. Use the contact camera's own shorter frustum.
+        const clipped = hasPassRange(o);
+        if (clipped && !o.selectRange(cam)) {
+          o.restoreRange();
+          continue;
+        }
         o.modelViewMatrix.multiplyMatrices(inverse, o.matrixWorld);
         o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
         renderer.renderBufferDirect(cam, scene, d.geometry, (o.userData.contactMaterial as THREE.Material | undefined) ?? mat, o, d.group as THREE.GeometryGroup);
+        if (clipped) o.restoreRange();
+        this.drawn++;
       }
     };
     this.drawScene.add(standIn);
@@ -175,7 +184,7 @@ export class ContactShadows extends GTAOPass {
     // The frame's own draw of the scene is the outermost render call (depth 0); this pass runs inside it.
     const eye = this.camera.getWorldPosition(this.eye);
     if (lists) for (const item of lists.get(this.scene, 0).opaque) if (shadesContact(item, eye, CONTACT_RANGE)) this.draws.push(item);
-    this.drawn = this.draws.length;
+    this.drawn = 0;
     const color = renderer.getClearColor(this.clearWas);
     const alpha = renderer.getClearAlpha();
     const autoClear = renderer.autoClear;
