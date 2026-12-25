@@ -357,3 +357,29 @@ for (const [w, h] of [
     expect(errors).toEqual([]);
   });
 }
+
+test('phone objectives stay clear of the radar, driving controls and speedometer in both orientations', async ({ page }) => {
+  const errors = await boot(page);
+  await newGame(page);
+  await page.evaluate(() => (window as Api).__gta7.spawnVehicle('sports', true));
+  await expect(page.locator('.drive-panel')).toBeVisible();
+  for (const [width, height] of [[320, 568], [390, 844], [568, 320], [640, 360], [700, 450]]) {
+    const size = `${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => (window as Api).__gta7.sim.events.emit('objective', { text: 'Hold the bank entrance while the vault opens' }));
+    await expect(page.locator('.objective.show')).toContainText('Hold the bank');
+    const panels = await page.evaluate(() => ['.objective', '.radar', '.quick-controls', '.drive-panel'].map((name) => {
+      const r = document.querySelector(name)!.getBoundingClientRect();
+      return { name, x: r.x, y: r.y, w: r.width, h: r.height };
+    }));
+    for (const [i, a] of panels.entries()) {
+      expect(a.w * a.h, `${size} ${a.name}`).toBeGreaterThan(0);
+      expect(a.x, size).toBeGreaterThanOrEqual(0);
+      expect(a.y, size).toBeGreaterThanOrEqual(0);
+      expect(a.x + a.w, size).toBeLessThanOrEqual(width);
+      expect(a.y + a.h, size).toBeLessThanOrEqual(height);
+      for (const b of panels.slice(i + 1)) expect(overlap(a, b), `${size} ${a.name} and ${b.name}`).toBe(false);
+    }
+  }
+  expect(errors).toEqual([]);
+});
