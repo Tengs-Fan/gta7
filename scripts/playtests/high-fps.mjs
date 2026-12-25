@@ -40,6 +40,7 @@ export default async function (t) {
     ['raven-head', -2740, -221, 0.24, 17],
     ['kiln-point', -2776, 400, 1.84, 14],
     ['tideglass-rain', -2514, 308, 1.91, 20, 'rain'],
+    ['inside-passage', -2481, 298, Math.PI / 2, 21],
     ['narrows-drive', -2220, 118, -Math.PI / 2, 18],
   ]) {
     const drive = label.endsWith('-drive');

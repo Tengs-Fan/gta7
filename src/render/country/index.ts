@@ -19,6 +19,7 @@ import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, CROP_RING, FLOWER_RING,
 import { spatialGeometry, StaticVisibility } from '../spatial';
 import { buildBridge } from './bridge';
 import { buildHarbour } from './harbour';
+import { buildHall } from './tideglassHall';
 import { Campfire } from './campfire';
 import { buildDriveIn } from './driveIn';
 import { FarmsView } from './farms';
@@ -120,6 +121,7 @@ export class CountryView {
     if (world.layout.plan.name === 'lakefront') {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
       buildHarbour(this);
+      this.animated.push(buildHall(this));
       const maps = city.materials.facadeWalls.slice(wall).flatMap(facadeTexturesOf);
       // Some sheets are both the colour and night map, or shared with a second batch.
       for (const t of new Set([...maps, ...city.kitTextures.slice(sheet)])) {

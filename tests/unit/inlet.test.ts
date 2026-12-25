@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { inletSurfaces } from '../../src/render/country/inlet';
+import { buildCoverMap, coverAt, COVER_NONE } from '../../src/render/rainCover';
+import { GALLERY } from '../../src/world/country/tideglass';
 import { CURB_H } from '../../src/world/constants';
 import { harbourBuildings, harbourZone, QUAY } from '../../src/world/country/harbour';
 import {
@@ -12,7 +14,7 @@ import { laneX, laneZ } from '../../src/world/roads';
 import { places } from '../../src/sim/activities/places';
 import { completionRows } from '../../src/sim/completion';
 import { parseSave, serialize } from '../../src/sim/progress';
-import { input, makeSim, placeInCar, world } from './helpers';
+import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
 
 const w = world();
 
@@ -82,7 +84,8 @@ describe('Kiln Point and Glass Inlet', () => {
       expect(w.isFree(x, SILOS.z + SILOS.r + 0.5, 0.2)).toBe(true);
     }
     expect(w.isFree(TIDEGLASS.x - TIDEGLASS.r - 1, TIDEGLASS.z, 0.3)).toBe(true);
-    expect(w.isFree(TIDEGLASS.x - TIDEGLASS.r + 1, TIDEGLASS.z, 0.3)).toBe(false);
+    expect(w.isFree(TIDEGLASS.x - TIDEGLASS.r + 1, TIDEGLASS.z, 0.3)).toBe(true);
+    expect(w.isFree(TIDEGLASS.x + TIDEGLASS.r, TIDEGLASS.z, 0.3)).toBe(false);
     expect(harbourZone(w.layout, -2712, 392)).toBe(KILN_POINT);
     expect(harbourZone(w.layout, -2712, 319)).toBe(GLASS_INLET);
     for (const dock of INLET_SLIPS) {
@@ -116,6 +119,49 @@ describe('Kiln Point and Glass Inlet', () => {
     expect(samples).toBeGreaterThan(2000);
     for (const m of meshes) m.geometry.dispose();
     material.dispose();
+  });
+});
+
+
+describe('Inside Passage at Tideglass', () => {
+  const { x, z, r } = TIDEGLASS;
+
+  it('walks across the threshold, stops at the glass and returns to the plaza through the same doors', () => {
+    const sim = makeSim({ police: false });
+    teleport(sim, x - r - 3, z);
+    const walk = (direction: number) => input({ moveZ: 1, cameraYaw: direction * Math.PI / 2 });
+    step(sim, 4.8, walk(1));
+    expect(sim.player.pos.y).toBeCloseTo(CURB_H, 2);
+    expect(sim.player.pos.x).toBeGreaterThan(x - GALLERY.screen - 0.6);
+    expect(sim.player.pos.x).toBeLessThanOrEqual(x - GALLERY.screen);
+    step(sim, 5, walk(-1));
+    expect(sim.player.pos.x).toBeLessThan(x - r - 1);
+  });
+
+  it('keeps the full viewing ring open and the walls, glass and entrance posts solid', () => {
+    const { screen, wall, post } = GALLERY;
+    for (let i = 0; i < 240; i++) {
+      const a = i * Math.PI / 120;
+      const pass = (radius: number) => w.isFree(x - radius * Math.cos(a), z + radius * Math.sin(a), 0.35);
+      expect(pass(screen)).toBe(false);
+      for (const radius of [screen + 0.7, 19, wall - 0.8]) expect(pass(radius)).toBe(true);
+      if (Math.cos(a) < 0.99) expect(pass(r)).toBe(false);
+    }
+    for (const side of [-1, 1]) expect(w.isFree(x - post.distance, z + side * post.offset, 0.2)).toBe(false);
+    expect(w.isFree(x - post.distance, z, 0.35)).toBe(true);
+    expect(w.isFree(x - post.distance, z, 0.84)).toBe(false);
+  });
+
+  it('keeps the floor, shops, studios and silos dry but leaves the open pavement and seawater in rain', () => {
+    const m = buildCoverMap(w);
+    for (let i = 0; i < 60; i++) {
+      const a = i * Math.PI / 30;
+      expect(coverAt(m, x - 22 * Math.cos(a), z + 22 * Math.sin(a))).toBeGreaterThan(GALLERY.ceiling);
+      expect(coverAt(m, x - 31 * Math.cos(a), z + 31 * Math.sin(a))).toBe(COVER_NONE);
+    }
+    for (const b of [...WORKSHOPS, ...harbourBuildings]) expect(coverAt(m, rectCX(b), rectCZ(b))).toBeGreaterThan(5);
+    expect(coverAt(m, SILOS.x, SILOS.z)).toBe(32);
+    expect(coverAt(m, -2712, 319)).toBe(COVER_NONE);
   });
 });
 

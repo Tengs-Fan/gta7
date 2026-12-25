@@ -4,7 +4,10 @@
 
 import { GARAGE_EAVE, GARAGE_ROOF, type StaticWorld } from '../world/staticWorld';
 import { NARROWS, narrowsRise } from '../world/country/narrows';
-import type { Frame } from '../world/frame';
+import { harbourBuildings } from '../world/country/harbour';
+import { SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
+import { CURB_H } from '../world/constants';
+import { IDENTITY, type Frame } from '../world/frame';
 import type { Rect } from '../world/layout';
 import { squaresOfRect } from './planGrid';
 
@@ -39,6 +42,19 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL): CoverMap {
   for (const g of L.garages) {
     const r = g.rect;
     cover(g.frame, { minX: r.minX - GARAGE_EAVE, minZ: r.minZ - GARAGE_EAVE, maxX: r.maxX + GARAGE_EAVE, maxZ: r.maxZ + GARAGE_EAVE }, g.height + GARAGE_ROOF);
+  }
+  if (L.plan.name === 'lakefront') {
+    for (const b of harbourBuildings) cover(IDENTITY, b, b.h);
+    for (const w of WORKSHOPS) cover(IDENTITY, w, w.height);
+    const drum = (cx: number, cz: number, r: number, y: number) => {
+      squaresOfRect(grid, IDENTITY, { minX: cx - r, minZ: cz - r, maxX: cx + r, maxZ: cz + r }, k => {
+        const x = map.minX + (k % width + 0.5) * cell;
+        const z = map.minZ + (Math.floor(k / width) + 0.5) * cell;
+        if ((x - cx) ** 2 + (z - cz) ** 2 <= r * r) map.data[k] = Math.max(map.data[k]!, y);
+      });
+    };
+    drum(TIDEGLASS.x, TIDEGLASS.z, TIDEGLASS.r, CURB_H + 9.2);
+    for (let k = 0; k < SILOS.count; k++) drum(SILOS.x + (2 * k + 1 - SILOS.count) * SILOS.r, SILOS.z, SILOS.r, 32);
   }
   for (const d of L.decks) {
     if (d.name === NARROWS) {

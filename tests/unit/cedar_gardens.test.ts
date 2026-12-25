@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
 import { bakedSheet } from '../../src/render/textures/misc';
-import { WORKSHOPS } from '../../src/world/country/inlet';
+import { CURB_H } from '../../src/world/constants';
+import { GALLERY } from '../../src/world/country/tideglass';
+import { GLASS_GAP, TIDEGLASS, WORKSHOPS } from '../../src/world/country/inlet';
 import { smoothstep } from '../../src/core/math';
 import { world } from './helpers';
 
@@ -56,7 +58,7 @@ describe('the print walk', () => {
     const uv = geometry.getAttribute('uv'), pos = geometry.getAttribute('position');
     expect(geometry.index!.count).toBe(4 * 6);
     for (const [i, wall] of WORKSHOPS.slice(1, 5).entries()) {
-      const d = wall.maxX < -2740 ? 1 : -1;
+      const d = wall.maxX < GLASS_GAP.x ? 1 : -1;
       const x = d === 1 ? wall.maxX : wall.minX;
       for (let j = i * 4; j < i * 4 + 4; j++) {
         expect((pos.getX(j) - x) * d).toBeCloseTo(0.223, 3);
@@ -67,6 +69,43 @@ describe('the print walk', () => {
         expect(uv.getY(j)).toBeLessThan(1 - i / 4);
       }
     }
+  });
+});
+
+describe('Inside Passage', () => {
+  const { x, z } = TIDEGLASS;
+  const hall = view.group.getObjectByName('tideglass-hall')!;
+  const move = (cx: number, cz: number, time = 0) => view.update(cx, 2, cz, 0, time, 14, { x: 0, z: 0 }, null);
+
+  it('keeps the lowest globe panes and joints above the ceiling and clears a view through the entrance', () => {
+    const portal = new THREE.Raycaster(new THREE.Vector3(x - 30, 1.65, z), new THREE.Vector3(1, 0, 0), 0, 13);
+    for (const name of ['tideglass-shell', 'tideglass-globe', 'tideglass-gallery']) {
+      const mesh = view.group.getObjectByName(name) as THREE.Mesh;
+      expect(portal.intersectObject(mesh), name).toHaveLength(0);
+      const pos = mesh.geometry.getAttribute('position');
+      let bottom = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        if (Math.hypot(pos.getX(i) - x, pos.getZ(i) - z) < GALLERY.screen) bottom = Math.min(bottom, pos.getY(i));
+      }
+      expect(bottom, name).toBeGreaterThan(CURB_H + GALLERY.ceiling);
+    }
+  });
+
+  it('stops drawing the projection when hidden and animates the two animals independently on approach', () => {
+    move(180, -164);
+    expect(hall.visible).toBe(false);
+    move(x + 60, z);
+    expect(hall.visible).toBe(false);
+    move(x - 30, z);
+    expect(hall.visible).toBe(true);
+    const mother = hall.getObjectByName('Mother')!, calf = hall.getObjectByName('Calf')!;
+    const start = mother.position.clone();
+    const offset = start.clone().sub(calf.position);
+    move(x - 21, z, 4);
+    expect(mother.position.distanceTo(start)).toBeGreaterThan(1);
+    expect(mother.position.clone().sub(calf.position).distanceTo(offset)).toBeGreaterThan(0.02);
+    move(180, -164, 5);
+    expect(hall.visible).toBe(false);
   });
 });
 
@@ -102,7 +141,7 @@ describe('the western approach to Coyote Pass', () => {
       maps.add(sheet);
       expect(view.nextHarbourMap(-1150, t + 1 / 30)).toBeUndefined();
     }
-    for (const name of ['harbour-glass', 'harbour-brick', 'harbour-shops', 'harbour-trim', 'kiln-windows', 'kiln-displays', 'kiln-print-walk', 'mural-silos']) {
+    for (const name of ['harbour-glass', 'harbour-brick', 'harbour-shops', 'harbour-trim', 'kiln-windows', 'kiln-displays', 'kiln-print-walk', 'mural-silos', 'tideglass-prints']) {
       const material = (view.group.getObjectByName(name) as THREE.Mesh).material as THREE.MeshStandardMaterial;
       expect(maps.has(material.map!), name).toBe(true);
       if (name === 'harbour-shops' || name === 'kiln-displays') expect(material.map).toBeInstanceOf(THREE.DataTexture);

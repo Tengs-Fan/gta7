@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
+import { GALLERY as ROOM } from '../../world/country/tideglass';
 import { NIGHT_HASH, patchBuildingFog } from '../city/facadeShader';
 import { tube } from '../city/parks';
 import { GeoBuilder, type RGB } from '../geo';
@@ -188,6 +189,9 @@ function globe(shell: GeoBuilder): THREE.BufferGeometry {
     bary.push(k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0);
     cell.push(...c);
   });
+  // Some facets straddle the roof pool. Stop the submerged tips and their heavy
+  // struts above the projection ceiling, including the underside of each ridge.
+  const overHall = (p: V): V => [p[0], Math.max(p[1], ROOM.ceiling + 0.12), p[2]];
   const edges = new Set<string>();
   const key = (p: V) => p.map((v) => Math.round(v * 1e3)).join();
   const strut = (a: V, b: V, main: boolean) => {
@@ -202,7 +206,7 @@ function globe(shell: GeoBuilder): THREE.BufferGeometry {
     const [ra, rb] = [unit(a, GLOBE.r + rise), unit(b, GLOBE.r + rise)];
     for (const s of [-1, 1]) {
       const [fa, fb] = [add(unit(a, GLOBE.r - 0.03), side, s * half), add(unit(b, GLOBE.r - 0.03), side, s * half)];
-      face(shell, add(CORE, fa), add(CORE, fb), add(CORE, rb), add(CORE, ra), add(mid, side, s), PALE);
+      face(shell, overHall(add(CORE, fa)), overHall(add(CORE, fb)), overHall(add(CORE, rb)), overHall(add(CORE, ra)), add(mid, side, s), PALE);
     }
   };
   shell.seed = PEARL;
@@ -214,7 +218,7 @@ function globe(shell: GeoBuilder): THREE.BufferGeometry {
       // What lies under the pool is not built.
       if (Math.max(p[0][1], p[1][1], p[2][1]) < POOL - 0.3) return;
       const c = unit(add(add(dirs[0], dirs[1]), dirs[2]));
-      pane(p, c, c);
+      pane([overHall(p[0]), overHall(p[1]), overHall(p[2])], c, c);
       for (let k = 0; k < 3; k++) {
         const [[i0, j0], [i1, j1]] = [ij[k]!, ij[(k + 1) % 3]!];
         const main = (i0 === 0 && i1 === 0) || (j0 === 0 && j1 === 0) || (i0 + j0 === FREQUENCY && i1 + j1 === FREQUENCY);
@@ -438,10 +442,15 @@ function drum(shell: GeoBuilder, gallery: GeoBuilder): void {
     }
     if (k > 2) upright(shell, (k - 0.5) * BAY, 0.14, GLASS - 0.02, WALL, SILL, HEAD, BRONZE);
   }
+  // The central two pairs slide behind the sidelights. Keep their transom over a clear entry.
   gallery.seed = LOBBY;
-  for (let i = 0; i < 9; i++) {
-    const [a, b] = [mix(-PORTAL, PORTAL, i / 9), mix(-PORTAL, PORTAL, (i + 1) / 9)];
-    gallery.quad(...round(a, GLASS, 0.06), ...round(b, GLASS, 0.06), ...round(b, GLASS, HEAD), ...round(a, GLASS, HEAD), [i / 9, 0, (i + 1) / 9, 0, (i + 1) / 9, 1, i / 9, 1]);
+  const jamb = ROOM.doorAngle;
+  const cut = [-PORTAL, -(PORTAL + jamb) / 2, -jamb, 0, jamb, (PORTAL + jamb) / 2, PORTAL];
+  for (let i = 1; i < cut.length; i++) {
+    const a = cut[i - 1]!, b = cut[i]!;
+    const foot = a >= -jamb && b <= jamb ? ROOM.lintel : 0.06;
+    const u = (a + PORTAL) / (2 * PORTAL), v = (b + PORTAL) / (2 * PORTAL), h = (foot - 0.06) / (HEAD - 0.06);
+    gallery.quad(...round(a, GLASS, foot), ...round(b, GLASS, foot), ...round(b, GLASS, HEAD), ...round(a, GLASS, HEAD), [u, h, v, h, v, 1, u, 1]);
   }
 }
 
@@ -450,21 +459,22 @@ const ART = { w: 2048, h: 1664 } as const;
 const artUv = (x: number, y: number): readonly [number, number] => [x / ART.w, 1 - y / ART.h];
 
 function entrance(shell: GeoBuilder, gallery: GeoBuilder, lights: GeoBuilder): void {
-  // Bronze round the glass: broad jambs, the posts, and two pairs of doors with their pulls.
+  // Bronze jambs and two low path lights leave a clear walk from the street.
   shell.seed = METAL;
   for (const s of [-1, 1]) {
     upright(shell, s * (PORTAL - 0.26 / WALL), 0.5, 24.4, WALL, 0.06, HEAD, BRONZE);
     // (The post by the doors stops for the line of words over them.)
-    for (const [m, y0, y1] of [[2.3, 0.06, 2.9], [2.3, 3.4, HEAD], [3.55, 0.06, HEAD]] as const) upright(shell, (s * m) / WALL, 0.12, GLASS - 0.02, WALL, y0, y1, BRONZE);
-    upright(shell, (s * 1.15) / WALL, 0.09, GLASS - 0.02, 24.95, 0.06, 2.9, BRONZE);
-    for (const m of [0.2, 0.95, 1.35, 2.1]) {
-      const a = (s * m) / WALL;
-      tube(shell, round(a, 24.9, 0.75), round(a, 24.9, 1.85), 0.028, 0.028, 6, PALE);
-      for (const y of [0.85, 1.75]) tube(shell, round(a, GLASS, y), round(a, 24.9, y), 0.02, 0.02, 4, PALE);
-    }
+    for (const [m, y0, y1] of [[2.3, 3.4, HEAD], [3.55, 0.06, HEAD]] as const) upright(shell, (s * m) / WALL, 0.12, GLASS - 0.02, WALL, y0, y1, BRONZE);
+    const { radius, height, distance, offset } = ROOM.post;
+    const at = (y: number): V => [-distance, y, s * offset];
+    tube(shell, at(0), at(height - 0.13), radius, radius, 12, STEEL);
+    tube(lights, at(height - 0.13), at(height - 0.034), radius, radius, 12, AMBER);
+    tube(shell, at(height - 0.034), at(height), radius, 0.001, 12, BRONZE);
+    const a = s * PORTAL, b = s * ROOM.doorAngle;
+    revolve(shell, round, [[GLASS - 0.02, 0.06], [24.9, 0.06], [24.9, 0.3], [GLASS - 0.02, 0.3]], Math.min(a, b), Math.max(a, b), 3, BRONZE);
+    upright(shell, b, 0.12, ROOM.wall - 0.04, WALL, 0.06, ROOM.lintel, BRONZE);
   }
-  upright(shell, 0, 0.11, GLASS - 0.02, 24.95, 0.06, 2.9, BRONZE);
-  revolve(shell, round, [[GLASS - 0.02, 0.06], [24.9, 0.06], [24.9, 0.3], [GLASS - 0.02, 0.3]], -PORTAL, PORTAL, 9, BRONZE);
+  revolve(shell, round, [[ROOM.wall - 0.04, ROOM.lintel], [WALL, ROOM.lintel]], -ROOM.doorAngle, ROOM.doorAngle, 5, BRONZE);
   revolve(shell, round, [[GLASS - 0.02, 2.9], [24.94, 2.9], [24.94, 3.4], [GLASS - 0.02, 3.4]], -PORTAL, PORTAL, 9, BASALT);
 
   // What the place is, in both languages, and its medallion: the flukes, the tide and a star.
@@ -1309,6 +1319,7 @@ export function buildTideglass(view: CountryView, x: number, z: number, y: numbe
   }), false, false);
 
   // The chase camera keeps under the canopy, the names and the wave.
+  overhangs.add(x - WALL, z - 2.3, x - ROOM.wall + 0.12, z + 2.3, y + ROOM.lintel);
   overhangs.add(x - 28.9, z - 6.6, x - WALL, z + 6.6, y + 5.15);
   for (let k = 0; k < BAYS; k++) {
     const [cx, , cz] = round(k * BAY, 26.8, 0);
