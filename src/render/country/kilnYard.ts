@@ -5,6 +5,8 @@ import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
 import { FREIGHT, GANTRY, GLASS_GAP, TIDEGLASS, WORKSHOPS, YARD_LANES } from '../../world/country/inlet';
 import { rectRange, setGroundAttribute } from '../city/surfaces';
+import { prism } from '../city/rooftops';
+import { kilnPrints } from './kilnPrints';
 import { tube } from '../city/parks';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { radialTexture } from '../textures/misc';
@@ -166,6 +168,58 @@ function timber(g: GeoBuilder): void {
   }
 }
 
+// Four studio walls face the shortcut that runs through the middle of the point.
+// A line of spots washes each print and strands of lanterns zigzag above the lane.
+function printWalk(view: CountryView, frame: GeoBuilder): void {
+  const prints = kilnPrints(view.software);
+  view.city.kitTextures.push(prints.map);
+  const faces = new GeoBuilder(), lamps = new GeoBuilder(true);
+  for (const [id, b] of WORKSHOPS.slice(1, 5).entries()) {
+    const d = b.maxX < GLASS_GAP.x ? 1 : -1;
+    const x = d > 0 ? b.maxX : b.minX;
+    const cz = (b.minZ + b.maxZ) / 2;
+    const width = Math.min(20.2, (b.height - 2.85) * 4.4);
+    const low = 0.78, high = low + width / 4.4;
+    const a = cz - width / 2, bZ = cz + width / 2;
+    const at = (z: number, y: number): V => [x + d * 0.223, y, cz + z * d];
+    const h = width / 2;
+    face(faces, at(h, low), at(-h, low), at(-h, high), at(h, high), [d, 0, 0], WHITE, prints.panel(id));
+    const slat = (y0: number, y1: number, z0: number, z1: number, depth: number, c: RGB) =>
+      boxC(frame, x - depth, y0, z0, x + depth, y1, z1, c, true);
+    slat(low - 0.09, high + 0.07, a - 0.08, bZ + 0.08, 0.205, IRON);
+    slat(low - 0.15, low - 0.07, a - 0.18, bZ + 0.18, 0.33, MINT);
+    slat(high + 0.04, high + 0.16, a - 0.18, bZ + 0.18, 0.55, IRON);
+    const led = x + d * 0.42;
+    boxC(lamps, led - 0.068, high + 0.005, a, led + 0.068, high + 0.04, bZ, [1, 0.82, 0.48], true);
+    for (const z of [a - 0.09, bZ + 0.09]) {
+      slat(low - 0.09, high + 0.07, z - 0.05, z + 0.05, 0.25, IRON);
+      for (let y = low + 0.11; y < high; y += 0.68) slat(y, y + 0.045, z - 0.018, z + 0.018, 0.261, WARM);
+    }
+  }
+  const mat = new THREE.MeshStandardMaterial({ map: prints.map, emissiveMap: prints.map, emissive: 0xffead6, roughness: 0.92 });
+  mat.onBeforeRender = () => { mat.emissiveIntensity = 0.08 + 0.59 * view.city.nightU.night.value; };
+  view.add(faces.build(), mat, { name: 'kiln-print-walk', split: false });
+
+  const bulbs: RGB[] = [[1, 0.66, 0.22], [0.09, 0.71, 0.82], [0.97, 0.2, 0.08], [1, 0.85, 0.59]];
+  for (const [i, z] of [421, 430, 439, 446, 461, 470, 479].entries()) {
+    const high = i < 4 ? 7.6 : 6.85;
+    const point = (t: number): V => [GLASS_GAP.x - 6 + t * 12, high - 4 * 0.88 * t * (1 - t), z + (i % 2 ? 1 : -1) * (t - 0.5) * 3.3];
+    for (let j = 0; j < 14; j++) {
+      const pos = point(j / 14);
+      tube(frame, pos, point((j + 1) / 14), 0.022, 0.022, 4, IRON);
+      if (j === 0) continue;
+      const [x, y, lz] = pos;
+      prism(frame, x, lz, 0.084, 0.036, y - 0.126, y, 6, IRON);
+      const c = bulbs[(j + i) % bulbs.length]!;
+      prism(lamps, x, lz, 0.132, 0.07, y - 0.25, y - 0.126, 7, c);
+      prism(lamps, x, lz, 0.02, 0.132, y - 0.37, y - 0.25, 7, c, false);
+    }
+  }
+  const lit = new THREE.MeshBasicMaterial({ vertexColors: true });
+  lit.onBeforeRender = () => { lit.color.setScalar(0.81 + view.city.nightU.night.value * 2.85); };
+  view.add(lamps.build(), lit, { name: 'kiln-lanterns', split: false, receive: false });
+}
+
 function pools(view: CountryView): void {
   const g = new GeoBuilder(true);
   const blob = (x: number, z: number, w: number, d: number, c: RGB) => g.flat(x - w, z - d, x + w, z + d, Y, UNIT, c);
@@ -179,6 +233,13 @@ function pools(view: CountryView): void {
       for (const s of [-1, 1]) blob(x + s * pitch * 0.215, z, pitch * 0.47, 5.6, col);
     }
   }
+  for (const side of [-1, 1]) {
+    const x = GLASS_GAP.x + 5.7 * side;
+    for (const z of [432.5, 470.5]) {
+      blob(x, z, 5, 15, side === 1 ? [0.053, 0.11, 0.153] : [0.155, 0.084, 0.047]);
+    }
+  }
+  for (const z of [426, 437, 444, 462, 472, 480]) blob(GLASS_GAP.x, z, 8.8, 8.6, [0.038, 0.029, 0.018]);
   const { x, z, r } = TIDEGLASS;
   for (let i = -10; i <= 10; i++) {
     const t = i * 0.17;
@@ -202,6 +263,7 @@ export function buildKilnYard(view: CountryView, trim: GeoBuilder): void {
   const yard = new GeoBuilder(true);
   gate(view, yard);
   timber(yard);
+  printWalk(view, yard);
   for (const p of view.world.layout.props) {
     if (p.kind === 'tree' && p.x < -2500 && Math.abs(Math.abs(p.z - 406) - 9.6) < 0.01) {
       boxC(trim, p.x - 0.82, CURB_H, p.z - 0.82, p.x + 0.82, CURB_H + 0.017, p.z + 0.82, IRON);

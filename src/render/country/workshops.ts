@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
-import { WORKSHOPS } from '../../world/country/inlet';
+import { GLASS_GAP, WORKSHOPS } from '../../world/country/inlet';
 import { tube } from '../city/parks';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
@@ -250,13 +250,14 @@ export function buildWorkshops(view: CountryView): void {
     }
     for (const x of [l, r]) {
       const d = x === r ? 1 : -1;
+      const printWall = Math.abs(x - GLASS_GAP.x) === 6;
       const count = Math.max(3, Math.round((s - n) / 7.5));
       const width = (s - n) / count;
       for (let i = 0; i < count; i++) {
         const z = n + width * (i + 0.5);
         const a = z + width * d * 0.36, b = z - width * d * 0.36;
         const x0 = x + 0.064 * d;
-        const y = h - 3.9;
+        const y = h - (printWall ? 1.76 : 3.9);
         face(glass, [x0, y, a], [x0, y, b], [x0, h - 1, b], [x0, h - 1, a], [d, 0, 0], WHITE, uv(sky));
         steel(x - 0.14, y - 0.15, Math.min(a, b), x + 0.14, y, Math.max(a, b), LINTEL);
         const p = z - width * 0.5 + 0.12;

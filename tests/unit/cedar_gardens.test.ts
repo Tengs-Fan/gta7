@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
 import { bakedSheet } from '../../src/render/textures/misc';
+import { WORKSHOPS } from '../../src/world/country/inlet';
 import { smoothstep } from '../../src/core/math';
 import { world } from './helpers';
 
@@ -48,6 +49,27 @@ describe('Cedar Harbour planting', () => {
   });
 });
 
+describe('the print walk', () => {
+  it('hangs four distinct prints on the two sides of the lane without sampling a neighbouring print', () => {
+    const mesh = view.group.getObjectByName('kiln-print-walk') as THREE.Mesh;
+    const { geometry } = mesh;
+    const uv = geometry.getAttribute('uv'), pos = geometry.getAttribute('position');
+    expect(geometry.index!.count).toBe(4 * 6);
+    for (const [i, wall] of WORKSHOPS.slice(1, 5).entries()) {
+      const d = wall.maxX < -2740 ? 1 : -1;
+      const x = d === 1 ? wall.maxX : wall.minX;
+      for (let j = i * 4; j < i * 4 + 4; j++) {
+        expect((pos.getX(j) - x) * d).toBeCloseTo(0.223, 3);
+        expect(pos.getZ(j)).toBeGreaterThan(wall.minZ);
+        expect(pos.getZ(j)).toBeLessThan(wall.maxZ);
+        expect(pos.getY(j)).toBeLessThan(wall.height);
+        expect(uv.getY(j)).toBeGreaterThan(1 - (i + 1) / 4);
+        expect(uv.getY(j)).toBeLessThan(1 - i / 4);
+      }
+    }
+  });
+});
+
 describe('the western approach to Coyote Pass', () => {
   it('keeps each RGBA row intact when preparing a window sheet in upload order', () => {
     const bytes = Uint8ClampedArray.from({ length: 24 }, (_, i) => i * 10);
@@ -80,7 +102,7 @@ describe('the western approach to Coyote Pass', () => {
       maps.add(sheet);
       expect(view.nextHarbourMap(-1150, t + 1 / 30)).toBeUndefined();
     }
-    for (const name of ['harbour-glass', 'harbour-brick', 'harbour-shops', 'harbour-trim', 'kiln-windows', 'kiln-displays', 'mural-silos']) {
+    for (const name of ['harbour-glass', 'harbour-brick', 'harbour-shops', 'harbour-trim', 'kiln-windows', 'kiln-displays', 'kiln-print-walk', 'mural-silos']) {
       const material = (view.group.getObjectByName(name) as THREE.Mesh).material as THREE.MeshStandardMaterial;
       expect(maps.has(material.map!), name).toBe(true);
       if (name === 'harbour-shops' || name === 'kiln-displays') expect(material.map).toBeInstanceOf(THREE.DataTexture);
