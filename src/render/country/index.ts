@@ -13,6 +13,7 @@ import type { ViewState } from '../../sim/viewState';
 import type { Rect } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { CityView } from '../city';
+import { facadeTexturesOf } from '../city/facadeShader';
 import type { WindUniforms } from '../props';
 import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, CROP_RING, FLOWER_RING, type FlowerRing, type QualityTier } from '../quality';
 import { spatialGeometry, StaticVisibility } from '../spatial';
@@ -88,6 +89,10 @@ export class CountryView {
   landMap!: LandMap;
   /** The standing grass round the camera, High only. */
   private readonly meadow: Meadow;
+  /** The large sheets that first appear together on the western approach. */
+  private readonly harbourMaps: THREE.Texture[] = [];
+  private harbourIndex = 0;
+  private harbourTime = 0;
   /** Where the camera is, for the animators (update). */
   private readonly cam: Camera = { x: 0, y: 0, z: 0 };
   /** What the places animate each frame: Moo-Moo's neon cow, the drive-in's screen, the saucer's beacon. */
@@ -112,7 +117,15 @@ export class CountryView {
     buildCountryGround(this);
     buildCountryRoads(this);
     buildBridge(this);
-    if (world.layout.plan.name === 'lakefront') buildHarbour(this);
+    if (world.layout.plan.name === 'lakefront') {
+      const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
+      buildHarbour(this);
+      const maps = city.materials.facadeWalls.slice(wall).flatMap(facadeTexturesOf);
+      // Some sheets are both the colour and night map, or shared with a second batch.
+      for (const t of new Set([...maps, ...city.kitTextures.slice(sheet)])) {
+        if (t instanceof THREE.CanvasTexture && t.image.width * t.image.height >= 512 * 1024) this.harbourMaps.push(t);
+      }
+    }
     buildHills(this);
     this.stone = rockMaterial(this);
     this.reflectors = new Reflectors(this);
@@ -152,8 +165,25 @@ export class CountryView {
     if (this.meadow.material) this.fields.crops.push(this.meadow.material);
   }
 
+  /**
+   * The harbour first enters the fog range near x = -1525 on Coyote Pass. Uploading its walls and windows
+   * together there costs a whole frame. Start just west of Hollister Lane and space them out on the approach.
+   */
+  nextHarbourMap(x: number, time: number): THREE.Texture | undefined {
+    if (x > -1104 || this.software || this.harbourIndex >= this.harbourMaps.length || time < this.harbourTime) return;
+    this.harbourTime = time + 0.12;
+    return this.harbourMaps[this.harbourIndex++];
+  }
+
+  /** The graphics context, or the tier's texture anisotropy, has changed. */
+  resetHarbourMaps(): void {
+    this.harbourIndex = 0;
+    this.harbourTime = 0;
+  }
+
   /** The tier's crops near the camera (quality.ts CROP_RING). */
   setTier(tier: QualityTier | 'software'): void {
+    this.resetHarbourMaps();
     // The verges' tufts and the lake's stones are drawn on High alone: built the first time High is chosen (about 35 ms),
     // never on a machine that plays on Medium or Low.
     if (tier === 'high' && !this.highBuilt) {

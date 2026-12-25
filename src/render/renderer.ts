@@ -1520,8 +1520,8 @@ export class GameRenderer {
   render(dt: number, aiming: boolean): void {
     if (this.contextLost || this.prepared < 1) return;
     this.hookShadowMap();
-    const skin = this.crowd.avatars.nextSkin();
-    if (skin) this.renderer.initTexture(skin);
+    const map = this.crowd.avatars.nextSkin() ?? this.country.nextHarbourMap(this.cameraCtl.camera.position.x, this.time);
+    if (map) this.renderer.initTexture(map);
     this.time += dt;
     const sim = this.sim;
     const cam = this.cameraCtl.camera;
@@ -1759,6 +1759,7 @@ export class GameRenderer {
     this.clearLocalReflections();
     this.env.contextRestored();
     this.crowd.avatars.reupload();
+    this.country.resetHarbourMaps();
     this.warmup();
   };
 
