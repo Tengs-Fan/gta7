@@ -19,6 +19,7 @@ import {
 } from '../sim/pose';
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
+import { browsingGeometry, READING } from './people/browsing';
 import { strokeArm, strokePeriod } from './people/swim';
 import { hash, makeAct, type Body, type Mien } from './people/body';
 import { moodOf, quietMood, sentenceAt } from './people/moods';
@@ -1292,6 +1293,7 @@ export class CrowdView {
   private readonly cake: Part;
   private readonly keys: Part;
   private readonly money: Part;
+  private readonly browsing: Part;
   private readonly cigarette: Part;
   private readonly glasses: Part;
   /** One puff of someone smoking: off the lit end, which glows by `draw` (0..1), or the breath from his lips going `way` (Effects). */
@@ -1493,6 +1495,8 @@ export class CrowdView {
     this.money = make(moneyGeometry(), 2);
     this.money.mesh.name = 'held-money';
     (this.money.mesh.material as THREE.MeshStandardMaterial).map = moneyTexture();
+    this.browsing = make(browsingGeometry(), 2);
+    this.browsing.mesh.name = 'held-reading';
     this.cigarette = make(cigaretteGeometry(), 24);
     this.cigarette.mesh.name = 'held-cigarette';
     this.glasses = make(glassesGeometry(), 12);
@@ -2109,7 +2113,7 @@ export class CrowdView {
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = this.money.n = 0;
-    this.cigarette.n = this.glasses.n = this.things.n = 0;
+    this.browsing.n = this.cigarette.n = this.glasses.n = this.things.n = 0;
     this.frame++;
     this.time += dt;
     this.player = null;
@@ -2248,6 +2252,7 @@ export class CrowdView {
     finish(this.cake);
     finish(this.keys);
     finish(this.money);
+    finish(this.browsing);
     finish(this.cigarette);
     finish(this.glasses);
     this.drops(dt);
@@ -2660,10 +2665,12 @@ export class CrowdView {
     const watches = calm && (c.act === 'film' || c.act === 'gawk') && c.speed < 1.2 ? c.act : null;
     const alone = calm && c.role === 'civilian' && !c.isPlayer && c.owner === 'ped' && c.hailTimer <= 0 && !c.talk && !this.speakerOf(c);
     const habit = hash(c.id, 81);
-    const phone = calm && (c.phoneTimer > 0 || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
+    const elm = idles && c.act === 'wait' && c.brain?.mode === 'browse' && c.brain.phase === 1 && c.phoneTimer <= 0 && !c.talk ? c.brain.elm : undefined;
+    const paper = elm === 'reader' || elm === 'vinyl' ? elm : null;
+    const phone = calm && !elm && (c.phoneTimer > 0 || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
     const smokes = idles && c.act === 'smoke';
     const drinks = calm && c.sit >= 0.999 && (c.act === 'pint' || c.act === 'whiskey') ? GLASSES[c.act] : null;
-    const reads = alone && !phone && !drinks && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
+    const reads = alone && !elm && !phone && !drinks && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
 
     a.x = c.pos.x;
     a.y = c.pos.y;
@@ -2738,6 +2745,15 @@ export class CrowdView {
       a.sight.set(0, SIGHT_UP, p.stock.z + 0.13).applyMatrix4(this.gunBasis(w, S.weapon));
     }
     this.lookFor(c, local, aim);
+    if (paper && !c.regard && !this.stared) {
+      // Trace a line and glance back to the other page, looking up for a passer-by now and then.
+      const scan = c.heading + 0.13 * Math.sin(this.time * 2.3);
+      const look = 0.5 + 0.5 * Math.cos(this.time * 0.65 + c.id);
+      if (look < 0.94) {
+        a.look.set(Math.sin(scan), -1.04, Math.cos(scan)).normalize();
+        a.gaze = 1;
+      }
+    }
     const b = this.live = this.avatars.pose(a, this.tall);
 
     // The frames the arms are placed by, off the body as posed.
@@ -2853,6 +2869,9 @@ export class CrowdView {
         }
       }
       free = 1;
+    } else if (paper && this.tall > CARRY_PIXELS) {
+      this.reading(b, s, paper);
+      free = 0;
     } else if (smokes) {
       this.smoking(c, b, s);
       free = 1;
@@ -2876,6 +2895,11 @@ export class CrowdView {
     if ((!c.pack && (c.role !== 'civilian' || c.isPlayer)) || c.contact || (c.talk && !c.pack) || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
     let load = this.loads.get(c);
     if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
+    // Take the cup away when he leaves the kitchen. As with any drink, a fright can knock it loose.
+    if (c.brain?.elm === 'coffee' && c.act === 'wait') {
+      load.held = KIND.cup;
+      load.heldColour = 0xffffff;
+    }
     const { left, up, fwd, pole } = S;
     const a = this.act;
     // Sitting, or with his back to a wall, he has his bag beside his feet.
@@ -2953,6 +2977,26 @@ export class CrowdView {
     S.worn.makeRotationFromQuaternion(S.q.setFromUnitVectors(UP, S.wrist)).setPosition(at);
     put(load.held, S.worn, load.heldColour);
     return took | 2;
+  }
+
+  /** Both hands support the weight of a book or a record sleeve, moving with the same tilt as the cover. */
+  private reading(b: Body, s: number, what: keyof typeof READING): void {
+    const { left, up, fwd, pole } = S;
+    const book = what === 'reader';
+    const lift = 0.5 + 0.5 * Math.sin(this.time * (book ? 1.14 : 1.76));
+    const tilt = book ? 0.57 + 0.13 * lift : 0.84 + 0.34 * lift;
+    const centre = S.pc.copy(S.neck).addScaledVector(up, (-0.33 + 0.052 * lift) * s).addScaledVector(fwd, 0.37 * s);
+    const normal = S.d3.copy(up).multiplyScalar(Math.cos(tilt)).addScaledVector(fwd, -Math.sin(tilt));
+    const top = S.pd.copy(fwd).multiplyScalar(Math.cos(tilt)).addScaledVector(up, Math.sin(tilt));
+    this.drawShape = READING[what];
+    this.put(this.browsing, S.inst.makeBasis(left, normal, top).setPosition(centre), 0xffffff);
+    this.drawShape = 0;
+    for (const side of [0, 1] as const) {
+      const sign = side ? -1 : 1;
+      S.pa.copy(centre).addScaledVector(left, sign * 0.114).addScaledVector(top, book ? -0.045 : -0.082).addScaledVector(normal, book ? 0.026 : -0.007);
+      pole.copy(up).negate().addScaledVector(left, sign * 0.45).addScaledVector(fwd, -0.3);
+      this.palmOn(b, side, S.pa, S.pb.copy(top).addScaledVector(left, -sign * 0.18), S.d1.copy(normal).addScaledVector(left, -sign * (book ? 0.26 : 0)), pole);
+    }
   }
 
   /** His glass on the bar with his hand round it, and up to his lips for a mouthful now and then. */

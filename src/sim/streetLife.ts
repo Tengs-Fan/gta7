@@ -148,7 +148,7 @@ interface WindowSpot {
 
 /** A place someone stands at for a while: his back to a wall, or by a bus stop facing the road. */
 interface Post extends WindowSpot {
-  elm?: boolean;
+  elm?: PedBrain['elm'];
   kind: 'wall' | 'bus' | 'work' | 'film';
   /** Which bus stop, or -1. */
   stop: number;
@@ -163,11 +163,12 @@ interface Group {
   until: number;
   /** By when every member must have got to his place, or they go on their way. */
   gather: number;
+  club?: boolean;
 }
 
 /** Where two or three stand and talk on a place off the street, and the group that does. */
 interface Talk {
-  use: SquareUse;
+  use: SquareUse | 'club';
   x: number;
   z: number;
   yaw: number;
@@ -697,13 +698,20 @@ export class StreetLife {
     }
     // Leave the middle of the pavement open. Use the gaps beside the stalls and
     // shelters, including the wall posts already picked at the ends of a building.
-    for (const { frame, width } of world.eastElm.values()) {
+    for (const { frame, width, stands, blade } of world.eastElm.values()) {
+      const counter = stands[0]![0];
       for (const side of [-1, 1]) {
-        const { x, z } = toWorld(frame, side * (width / 2 - 0.62), LEAN_OUT);
+        // Step out slightly under the awning, facing the display. Keep both entrances clear.
+        const activity = side === 1 && counter === 'books' ? 'reader'
+          : side === 1 && counter === 'kitchen' ? 'coffee'
+          : side === -1 && counter === 'vinyl' ? 'vinyl' : undefined;
+        const across = activity === 'reader' ? 2.04 : side * (width / 2 - 0.62);
+        const { x, z } = toWorld(frame, across, activity ? 0.78 : LEAN_OUT);
         const byWall = this.posts.find(p => p.kind === 'wall' && Math.hypot(p.x - x, p.z - z) < 0.95);
         const post = byWall ?? add('wall', x, z, frame.rot);
         if (post && !post.elm) {
-          post.elm = true;
+          post.elm = activity ?? (blade === 'CLUB' ? 'club' : 'wall');
+          if (activity) post.yaw = worldHeading(frame, -side * (activity === 'coffee' ? 0.46 : 0.84));
           this.elm.push(post);
         }
       }
@@ -723,6 +731,12 @@ export class StreetLife {
 
   /** Where two or three stand and talk on the squares. */
   private findTalks(): void {
+    for (const f of this.sim.world.eastElm.values()) {
+      if (f.blade !== 'CLUB') continue;
+      const { x, z } = toWorld(f.frame, 2.31, 0.82);
+      const { edge } = this.nearestEdge(x, z);
+      if (edge) this.talks.push({ use: 'club', x, z, yaw: f.frame.rot, edgeA: edge[0], edgeB: edge[1], group: 0 });
+    }
     for (const s of squareStops(this.sim.world.layout)) {
       if (s.act !== 'talk') continue;
       const { best, edge, lx, lz } = this.nearestEdge(s.x, s.z);
@@ -845,12 +859,30 @@ export class StreetLife {
   // ---------------------------------------------------------------------------
   // Against a wall, and at the bus stops
 
+  private get clubOpen(): boolean {
+    const hours = this.sim.clock.hours;
+    return hours >= 18 || hours < 3;
+  }
+
+  /** Only the three counters have awnings. Service and clues are always available to the player. */
+  private onElm(act: NonNullable<PedBrain['elm']>): boolean {
+    const hours = this.sim.clock.hours;
+    switch (act) {
+      case 'reader': return hours >= 8 && hours < 21;
+      case 'coffee': return hours >= 6 && hours < 23;
+      case 'vinyl': return hours >= 10 && hours < 19;
+      case 'club': return !this.raining && !this.clubOpen;
+      case 'wall': return !this.raining;
+    }
+  }
+
   /** Whether `p` wants someone now (as `want` has it for the benches), and has nobody. */
   private wanted(p: Post): boolean {
     const sim = this.sim;
     if (p.kind === 'work' && (!sim.streetCrime.pavements || sim.multiplayer)) return false;
-    if ((p.by && this.browsing(p.by, p)) || (this.raining && p.kind === 'wall')) return false;
-    if (p.elm) return sim.streetCrime.pavements && !sim.multiplayer;
+    if (p.by && this.browsing(p.by, p)) return false;
+    if (p.elm) return sim.streetCrime.pavements && !sim.multiplayer && this.onElm(p.elm) && sim.crowd.clearAt(p.x, p.z);
+    if (this.raining && p.kind === 'wall') return false;
     if (p.stall) return this.marketOpen && (this.stalls.indexOf(p) + sim.clock.day) % STALLS_OFF !== 0;
     if (p.use) return !this.raining && this.wantedThere(p.use, p.x, p.z);
     const share = (p.inside ? INSIDE_SHARE : POST_SHARE[p.kind]) * Math.max(POST_NIGHT, dayShare(sim.clock.hours, p.district));
@@ -864,7 +896,11 @@ export class StreetLife {
   }
 
   private startPost(c: Character, b: PedBrain, p: Post): void {
-    const act: CharacterAct & keyof typeof POST_FOR = p.kind === 'film' ? 'film' : p.kind !== 'wall' ? (p.kind === 'bus' || p.stall ? 'wait' : 'work') : hash01(this.sim.seed, SALT_POST, c.id, 1) < SMOKERS ? 'smoke' : 'lean';
+    const atCounter = p.elm === 'reader' || p.elm === 'coffee' || p.elm === 'vinyl';
+    let act: CharacterAct & keyof typeof POST_FOR;
+    if (atCounter || p.kind === 'bus' || p.stall) act = 'wait';
+    else if (p.kind === 'wall') act = hash01(this.sim.seed, SALT_POST, c.id, 1) < SMOKERS ? 'smoke' : 'lean';
+    else act = p.kind;
     const [least, most] = POST_FOR[act];
     p.by = c;
     b.mode = 'browse';
@@ -872,12 +908,14 @@ export class StreetLife {
     b.spotZ = p.z;
     b.spotYaw = p.yaw;
     b.spotAct = act;
+    b.elm = p.elm;
     b.phase = 0;
     b.modeTimer = lerp(least, most, hash01(this.sim.seed, SALT_POST, c.id, 2));
   }
 
   /** Whatever has taken someone from where he stood (a fright, a blow, his time being up), he is not leaning there any more. */
   leavePost(c: Character, b: PedBrain): void {
+    if (b.elm && (b.mode !== 'browse' || c.state !== 'normal')) b.elm = undefined;
     if (c.doorway && (b.mode !== 'browse' || c.state !== 'normal')) c.doorway = false;
     if ((c.act === 'lean' || c.act === 'smoke' || c.act === 'wait' || c.act === 'work') && (b.mode !== 'browse' || c.state !== 'normal')) c.act = 'none';
     // (Who films what goes on round him is crowd.ts's.)
@@ -1032,7 +1070,7 @@ export class StreetLife {
   /** Everybody who stands or sits on a place off the street for what there is to do there (not the sellers). */
   get there(): Map<Character, SquareUse> {
     const out = new Map<Character, SquareUse>();
-    for (const t of this.talks) for (const m of this.groups.get(t.group)?.members ?? []) out.set(m, t.use);
+    for (const t of this.talks) if (t.use !== 'club') for (const m of this.groups.get(t.group)?.members ?? []) out.set(m, t.use);
     for (const p of this.posts) if (p.use && p.by && this.browsing(p.by, p)) out.set(p.by, p.use);
     for (const w of this.windows) if (w.use && w.by && this.browsing(w.by, w)) out.set(w.by, w.use);
     for (const bench of this.benches) if (bench.use) for (const c of bench.seats) if (c && this.holds(c, bench)) out.set(c, bench.use);
@@ -1070,12 +1108,17 @@ export class StreetLife {
   private spawnTalk(near: number, inView: boolean): number {
     const { sim } = this;
     for (const t of this.talks) {
-      if (this.groups.has(t.group) || this.raining || !this.wantedThere(t.use, t.x, t.z) || !this.mayStart(t.x, t.z, near, inView) || this.full(t.use, TALK_PART)) continue;
+      if (this.groups.has(t.group) || this.raining || !this.mayStart(t.x, t.z, near, inView)) continue;
+      const { use } = t;
+      const club = use === 'club';
+      if (club) {
+        if (!this.clubOpen || sim.multiplayer || !sim.streetCrime.pavements || !sim.crowd.clearAt(t.x, t.z)) continue;
+      } else if (!this.wantedThere(use, t.x, t.z) || this.full(use, TALK_PART)) continue;
       const [sx, sz] = [Math.cos(t.yaw), -Math.sin(t.yaw)];
-      const three = this.rng.chance(0.4);
+      const three = !club && this.rng.chance(0.4);
       const at = (three ? [[0.6, -0.3], [-0.6, -0.3], [0, 0.6]] : [[0.5, 0], [-0.5, 0]]).map(([a, o]) => ({ x: t.x + sx * a! + sz * -o!, z: t.z + sz * a! + sx * o! }));
       if (at.some((p) => !sim.world.isFree(p.x, p.z, 0.36) || sim.characters.some((o) => !o.removed && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < 0.9))) continue;
-      const g: Group = { id: this.nextGroup++, members: [], until: sim.time + this.rng.range(...TALK_FOR), gather: sim.time + 12 };
+      const g: Group = { id: this.nextGroup++, members: [], club, until: sim.time + this.rng.range(...TALK_FOR), gather: sim.time + 12 };
       for (const p of at) {
         const { c, b } = this.streamIn(p.x, p.z, t.edgeA, t.edgeB);
         b.mode = 'chat';
@@ -1349,6 +1392,7 @@ export class StreetLife {
 
   /** Done with whatever he stopped for: on along his edge. */
   private walkOn(c: Character, b: PedBrain): void {
+    b.elm = undefined;
     b.mode = 'wander';
     b.phase = 0;
     b.waitTimer = 0;
@@ -1467,7 +1511,7 @@ export class StreetLife {
   /** Whether `g` still stands: every member still with it, on his feet, nobody shoving through or dodging a car. */
   private intact(g: Group): boolean {
     const sim = this.sim;
-    if (sim.traffic.onTheClock || sim.time > g.until) return false;
+    if (sim.traffic.onTheClock || sim.time > g.until || (g.club && (!this.clubOpen || this.raining))) return false;
     for (const m of g.members) {
       const b = m.brain;
       if (m.removed || m.state !== 'normal' || !b || b.mode !== 'chat' || b.group !== g.id || b.dodge !== 0) return false;
@@ -1530,6 +1574,7 @@ export class StreetLife {
       if (b.modeTimer <= 0) this.walkOn(c, b);
       return;
     }
+    if (b.elm && !this.onElm(b.elm)) return this.walkOn(c, b);
     // A seller packs up in the rain and at night, once nobody looks.
     if (b.modeTimer > STAYS / 2 && !b.docker && !this.marketOpen && !this.sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z)) return this.sim.removeCharacter(c);
     if ((this.sim.traffic.onTheClock && b.modeTimer < STAYS / 2) || (this.raining && (b.spotAct === 'lean' || b.spotAct === 'smoke' || b.spotAct === 'film'))) return this.walkOn(c, b);

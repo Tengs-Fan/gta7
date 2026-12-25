@@ -84,6 +84,8 @@ export interface PedBrain {
   spotYaw: number;
   /** What he does there (Character.act, once he stands there): 'none' at a shop window. */
   spotAct: CharacterAct;
+  /** A particular street stop in East Elm, while browsing. */
+  elm?: 'reader' | 'coffee' | 'vinyl' | 'club' | 'wall';
   /** Hurrying over a crossing to be off it before its traffic's green (PedSystem.pace), until the far side. */
   hurry: boolean;
   /**

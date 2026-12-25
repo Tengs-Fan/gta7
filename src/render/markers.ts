@@ -527,7 +527,8 @@ export class MarkerView {
       g.userData.aimK = aimK;
       const icon = g.getObjectByName('icon') as THREE.Mesh | undefined;
       if (icon) {
-        const k = smooth(0, 1, aimK);
+        // The East Elm stalls have hanging signs of their own above the ring.
+        const k = smooth(0, 1, m.kind === 'books' || m.kind === 'kitchen' ? Math.max(aimK, ring) : aimK);
         const mat = icon.material as THREE.MeshBasicMaterial;
         if (camera) icon.quaternion.copy(camera.quaternion);
         // Over a ring it floats over his head: at the column's 1.7 m it hid his head when he stood in it.

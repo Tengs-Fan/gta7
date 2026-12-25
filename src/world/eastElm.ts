@@ -14,12 +14,13 @@ export function onEastElm(layout: CityLayout, x: number, z: number): boolean {
   return Math.abs(z - road) < 11;
 }
 
-type Stand = 'tent' | 'cart' | 'kitchen' | 'market' | 'bed';
+type Stand = 'tent' | 'cart' | 'kitchen' | 'books' | 'vinyl' | 'bed';
 export const FOOTPRINT = {
   tent: [2.18, 1.36, 1.18],
   cart: [1.02, 0.65, 1],
   kitchen: [3.6, 0.75, 0.98],
-  market: [2.65, 0.85, 0.83],
+  books: [2.65, 0.85, 0.83],
+  vinyl: [2.65, 0.85, 0.83],
   bed: [1.89, 0.75, 0.34],
 } as const;
 export interface ElmFront {
@@ -71,7 +72,7 @@ const fronts: [number, number, string, number, string, ElmFront['stands'], strin
     ],
     'HOTEL',
   ],
-  [354, 1, '7TH HAND BOOKS', 0x44452e, 'READ', [['market', 0]]],
+  [354, 1, '7TH HAND BOOKS', 0x324737, 'PACKAGE CLUES', [['books', 0]]],
   [
     390,
     0,
@@ -89,9 +90,9 @@ const fronts: [number, number, string, number, string, ElmFront['stands'], strin
     1,
     'ELM EXCHANGE',
     0x623b23,
-    'SALE',
+    'VINYL',
     [
-      ['market', -0.75],
+      ['vinyl', -0.75],
       ['cart', 1.65],
     ],
   ],

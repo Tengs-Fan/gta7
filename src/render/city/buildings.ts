@@ -17,6 +17,7 @@ import { assets } from '../assets';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { standSpots, toPlan } from '../placed';
 import { type WallGap, balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
+import { addEastElmLighting } from './eastElm';
 import { drawLandmark, landmarkTowers } from './landmarks';
 import { drawCrown, drawShaft, drawTop, roofOver, towerColors, towerLooks, type TowerDraw, type TowerLook } from './towers';
 import { blockLooks, drawBlockTier, drawBlockTop, drawRoofLife, itemsOver, roofSign, type BlockDraw, type BlockLook, type Taken } from './blocks';
@@ -525,6 +526,7 @@ export function buildBuildings(view: CityView): void {
   }
   const nu = view.nightU;
   const bu = view.buildingU;
+  addEastElmLighting(view, lights.halos, lights.pools);
   const cityLights = new CityLights(lights.halos, lights.pools, nu);
   view.cityLights = cityLights;
   view.group.add(cityLights.group);

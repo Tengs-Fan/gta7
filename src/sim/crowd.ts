@@ -357,6 +357,12 @@ export class CrowdSystem implements SimSystem {
     this.minds.push({ who: c, scene: s, doing, at: sim.time + wait, threat: attacker });
   }
 
+  /** Keep new bystanders out of the same danger zone that cleared the pavement. */
+  clearAt(x: number, z: number): boolean {
+    for (const s of this.scenes) if (Math.hypot(s.x - x, s.z - z) < KEEP[s.kind]) return false;
+    return true;
+  }
+
   /** Whether the way from where `c` is towards (tx, tz) runs into a scene people keep out of: he turns back there. */
   bars(c: Character, tx: number, tz: number): boolean {
     for (const s of this.scenes) {

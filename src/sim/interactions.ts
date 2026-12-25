@@ -11,6 +11,7 @@ import { monorailPrompt, rideMonorail } from './activities/monorail';
 import { jobMarkers, MP_NO_PLACE_JOB, placeJobOpen } from './activities/placeJobs';
 import { places } from './activities/places';
 import { bankMarkers, bankPrompt, useBank } from './bank';
+import { BOOK_CLUES } from './bookClues';
 import { canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
 import { cowMarkers, cowPrompt, tipCow } from './farms';
@@ -28,6 +29,7 @@ import { HELI_SIGHT } from './wanted';
 
 export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'courier' | 'garage' | 'business' | 'customs' | 'streetRun' | 'epitaph' | 'regatta' | 'monorail'
   | 'kitchen'
+  | 'books'
   | 'hillClimb'
   | 'cow'
   // The payphone at the end of Hollister Lane, while it rings (sim/payphone.ts).
@@ -113,6 +115,7 @@ export function gunCounter(world: StaticWorld, poi: { id: string; x: number; z: 
 
 export class Interactions {
   readonly markers: Marker[] = [];
+  private readonly bookmarks = new WeakMap<PlayerView, { next: number; until: number }>();
   private readonly mealDay = new WeakMap<PlayerView, number>();
   /** The spray bay each slot's car is in and has been served at. */
   private readonly sprayBusy = new Map<number, string | null>();
@@ -125,6 +128,8 @@ export class Interactions {
     for (const { frame, stands } of sim.world.eastElm.values()) {
       for (const [kind, x] of stands) if (kind === 'kitchen') {
         this.markers.push({ id: 'east_elm', kind, ...toWorld(frame, x, 1.45), radius: 1.25, label: 'Press E for a free hot meal (+40 health)', color: 0x51d6ac, ref: 'east_elm' });
+      } else if (kind === 'books' && !sim.multiplayer) {
+        this.markers.push({ id: 'east_elm_books', kind, ...toWorld(frame, x, 1.48), radius: 1.3, label: 'Press E for a hidden package clue', color: 0xffcc57, ref: 'east_elm_books' });
       }
     }
     const at = places(sim.world);
@@ -197,6 +202,13 @@ export class Interactions {
     }
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
+    if (m.kind === 'books') {
+      if (slot.progress.packages.length >= BOOK_CLUES.length) return '7th Hand Books • All packages found.';
+      const mark = this.bookmarks.get(slot);
+      if (!mark) return m.label;
+      if (sim.time < mark.until) return null;
+      return slot.progress.packages.length + 1 === BOOK_CLUES.length ? 'Press E to read the last clue again' : 'Press E for another package clue';
+    }
     if (m.kind === 'kitchen') {
       if (this.mealDay.get(slot) === sim.clock.day) return 'East Elm Kitchen • Come back tomorrow.';
       return slot.character.health >= slot.character.maxHealth ? 'East Elm Kitchen • You’re at full health.' : m.label;
@@ -301,6 +313,20 @@ export class Interactions {
       return;
     }
     switch (m.kind) {
+      case 'books': {
+        const mark = this.bookmarks.get(slot);
+        if (mark && sim.time < mark.until) return;
+        for (let n = 0; n < BOOK_CLUES.length; n++) {
+          const i = ((mark?.next ?? 0) + n) % BOOK_CLUES.length;
+          const [id, text] = BOOK_CLUES[i]!;
+          if (slot.progress.packages.includes(id)) continue;
+          const duration = 7;
+          this.bookmarks.set(slot, { next: i + 1, until: sim.time + duration });
+          sim.events.emit('message', { text, duration, ...slot.tag });
+          break;
+        }
+        break;
+      }
       case 'kitchen': {
         const p = slot.character;
         if (p.health >= p.maxHealth || this.mealDay.get(slot) === sim.clock.day) return;
