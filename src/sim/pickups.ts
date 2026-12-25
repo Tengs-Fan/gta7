@@ -90,9 +90,9 @@ export class PickupSystem {
     this.syncCollected();
   }
 
-  private add(kind: PickupKind, x: number, z: number, amount: number, weapon: WeaponId | null, respawn: number, tag: string): Pickup {
+  private add(kind: PickupKind, x: number, z: number, amount: number, weapon: WeaponId | null, respawn: number, tag: string, id = this.sim.newId()): Pickup {
     const y = this.sim.world.groundHeight(x, z);
-    const p = new Pickup(this.sim.newId(), kind, { x, y, z }, amount, weapon, respawn, tag);
+    const p = new Pickup(id, kind, { x, y, z }, amount, weapon, respawn, tag);
     this.sim.pickups.push(p);
     return p;
   }
@@ -124,12 +124,14 @@ export class PickupSystem {
     const z = c.pos.z + 0.7 * Math.sin(c.heading);
     const beside = world.isFree(x, z, 0.3) && world.waterDepth(x, z) <= 0 && Math.abs(world.groundHeight(x, z) - c.pos.y) < 0.5;
     const spot = beside ? { x, z } : c.pos;
-    this.drop(spot.x, spot.z, WEAPONS[weapon].mag, weapon);
+    // One gun per officer. Reserve the top bit of the unsigned network ID for it so the drop
+    // doesn't shift subsequent entity IDs, which seed traffic and police tactics.
+    this.drop(spot.x, spot.z, WEAPONS[weapon].mag, weapon, 0x8000_0000 + c.id);
   }
 
-  private drop(x: number, z: number, amount: number, weapon: WeaponId | null): void {
+  private drop(x: number, z: number, amount: number, weapon: WeaponId | null, id?: number): void {
     if (this.sim.world.waterDepth(x, z) > 0) return;
-    const p = this.add(weapon ? 'weapon' : 'money', x, z, amount, weapon, 0, 'drop');
+    const p = this.add(weapon ? 'weapon' : 'money', x, z, amount, weapon, 0, 'drop', id);
     p.expires = this.sim.time + 30;
   }
 

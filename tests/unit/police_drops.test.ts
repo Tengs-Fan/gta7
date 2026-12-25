@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { Room } from '../../server/room';
+import { FakePeer } from './net_helpers';
 import { WEAPONS } from '../../src/sim/specs';
 import { input, makeSim, placeInCar, teleport } from './helpers';
 import { officer } from './r2_police_helpers';
@@ -55,6 +57,31 @@ describe('fallen officers', () => {
     teleport(sim, cop.pos.x, cop.pos.z);
     sim.pickupSys.update(dt);
     expect(sim.player.inventory.current).toBe('pistol');
+  });
+
+  it('sends the gun and its removal to the client without shifting later officer IDs', () => {
+    const room = new Room('t', 7, { realtime: false, snapshotRate: 30, sim: { ambient: false } });
+    const sim = room.sim;
+    const peer = new FakePeer();
+    const member = room.join(1, 'Ann', peer);
+    if (member === 'full') throw new Error('room full');
+    room.welcome(member);
+    teleport(sim, -50, -3.5);
+    const cop = officer(sim, -40, -3.5);
+    cop.cash = 0;
+    sim.combat.kill(cop, null, 'bullet', 0, 1);
+    const gun = drops(sim)[0]!;
+    const next = officer(sim, -80, -3.5);
+    expect(next.id).toBe(cop.id + 1);
+    room.step();
+    room.step();
+    expect(peer.last('snapshot')!.pickups.find(p => p.id === gun.id)?.state).toMatchObject({
+      kind: 'weapon', weapon: 'pistol', amount: WEAPONS.pistol.mag,
+    });
+    teleport(sim, gun.pos.x, gun.pos.z);
+    room.step();
+    room.step();
+    expect(peer.last('snapshot')!.removed).toContain(gun.id);
   });
 
   it('leaves the gun for another player on foot if the driver passes over it', () => {
