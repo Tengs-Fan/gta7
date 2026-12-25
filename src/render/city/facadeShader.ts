@@ -40,18 +40,21 @@ const BUILDING_FOG = /* glsl */ `
     float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+    // When looking down from above the roofs, a low building should fade
+    // with the ground at its foot. Keep the cap for towers against the sky.
     if ( uSkyline > 0.5 ) {
       float clearAir = smoothstep( 350.0, 760.0, fogFar );
       float cap = mix( 0.97, 0.45, clearAir );
       cap += ( 1.0 - cap ) * 0.5 * smoothstep( fogFar, fogFar * 3.2, vFogDepth );
-      fogFactor = min( fogFactor, cap ) * ( 1.0 - 0.55 * clearAir * smoothstep( 15.0, 140.0, vBFogY ) );
+      float skyline = min( fogFactor, cap ) * ( 1.0 - 0.55 * clearAir * smoothstep( 15.0, 140.0, vBFogY ) );
+      fogFactor = mix( skyline, fogFactor, smoothstep( 24.0, 96.0, cameraPosition.y - vBFogY ) );
     }
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, gta7FogColor(), fogFactor );
   #ifdef GTA7_GLOW_THROUGH_FOG
     // Light of its own (lit windows, floodlit crowns, beacons) carries through the haze: it keeps 60% of what the fog
     // takes from it, so the towers' lights still draw the skyline from across the bay.
-    gl_FragColor.rgb += totalEmissiveRadiance * fogFactor * 0.6;
+    gl_FragColor.rgb += totalEmissiveRadiance * fogFactor * 0.6 * ( 1.0 - smoothstep( 0.8, 1.0, fogFactor ) );
   #endif
 #endif`;
 

@@ -1358,6 +1358,15 @@ export class Environment {
     // settle into blue distance instead of collapsing into a pale strip at the camera's horizon.
     // Night keeps the tighter range that gives the city its lamp-and-neon depth.
     this.fog.far = (this.software ? 220 : lerp(960, 520, night)) * (1 - (1 - HAZE_FAR) * haze);
+    // From the aircraft the lens can be 160 m above the water. Open a longer
+    // sightline over the fields in clear daylight as it climbs out of the ground haze.
+    // Keep the low ceiling in bad weather and the existing height falloff after sunset.
+    if (!this.software) {
+      const above = smoothstep(45, 145, camera.position.y) * (1 - HAZE_SKY[7]!) * (1 - haze) * (1 - cloud);
+      this.fog.near += 96 * above;
+      this.fog.far += 420 * above;
+      this.fog.color.multiplyScalar(1 - 0.14 * above);
+    }
     const envI = envIntensity(night);
     // The baked sky's sun, which sets with the sky's own (sunVisibility).
     const bakedVis = Math.max(0, (sunVis - BAKED_SUN_LEAD) / (1 - BAKED_SUN_LEAD));

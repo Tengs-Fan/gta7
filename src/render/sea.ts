@@ -1346,6 +1346,16 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
     seaLost += ${n(WATER_TILT * WATER_TILT)} * seaNormalScale.x * seaNormalScale.x * (
       ${n(RIPPLE_AB_GAIN * RIPPLE_AB_GAIN)} * ( 1.0 - seaKeptAB * seaKeptAB ) + ${n(c.weight * c.weight)} * ( 1.0 - seaKeptC * seaKeptC )
       + ${n(d.weight * d.weight)} * ( 1.0 - seaKeptD * seaKeptD ) + ${n(e.weight * e.weight)} * ( 1.0 - seaKeptE * seaKeptE ) );
+    // Seen from the air, evenly spaced swell crests can fill the whole bay
+    // with parallel stripes. Break up their reflected light with two scales
+    // of wind ripples. Reuse the same filtered tile, drifting by whole wraps.
+    if ( cameraPosition.y > 26.0 ) {
+      float above = smoothstep( 26.0, 102.0, cameraPosition.y ) * ( 1.0 - seaStill ) * ( 1.0 - 0.8 * lake );
+      vec2 bands = texture( normalMap, vSeaXZ * 0.00183 + uFoamDrift ).xy - 0.5;
+      vec2 peaks = texture( normalMap, mat2( 0.6, -0.8, 0.8, 0.6 ) * vSeaXZ * 0.0091 + bands * 0.15 - uFoamDrift.yx ).xy - 0.5;
+      vec2 wind = ( 0.125 * bands + 0.32 * peaks ) * ( 0.7 + uSeaAmp ) * ( 1.0 - seaFoamAmt );
+      seaS = mix( seaS, 0.24 * seaS + wind, above );
+    }
 #endif
     // Gerstner's normal rises less at a crest, where the water bunches up (seaW.kept): the crests sharpen.
     normal = normalize( normal + mat3( viewMatrix ) * vec3( -seaS.x, - min( seaW.kept, 0.6 ) * ( 1.0 - 0.6 * seaFoamAmt ), -seaS.y ) );

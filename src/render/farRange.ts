@@ -134,6 +134,9 @@ void main() {
     inlet += 0.22 * smoothstep( 0.28, 0.56, vQ.y ) * ( 1.0 - smoothstep( 300.0, 1020.0, high ) );
     air = mix( air, inlet * ( 1.0 + 3.0 * uOvercast + 0.8 * uNight ), west * ( 1.0 - uOvercast * uOvercast ) );
   }
+  // From above the low cloud layer keep the distant foothills in the same
+  // sea haze as the last headland. Their summits stay sharp against the sky.
+  air += 0.88 * smoothstep( 42.0, 145.0, uCamY ) * exp( -high / 105.0 );
   float haze = 1.0 - exp( - air );
   vec3 col = mix( lit, mix( gta7Air( uFog, normalize( vP ) ), uTop, 0.12 * ( 1.0 - uNight ) ), haze );
   gl_FragColor = vec4( col, 1.0 );
