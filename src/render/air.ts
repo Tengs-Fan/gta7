@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { CANYON_MIN, CANYON_SIZE } from './canyonLight';
+import { HEADLIGHT_AIR, HEADLIGHTS, type HeadlightUniforms } from './lightSprites';
 import { FINITE } from './finite';
 
 /** What the air is made of this frame (Environment.air): how thick it is, and what lights it. */
@@ -54,6 +55,28 @@ uniform float uDensity;
 uniform vec3 uDir;
 uniform vec3 uSun;
 uniform vec3 uGlow;
+${HEADLIGHT_AIR}
+uniform float uMist;
+// Intersect the visible ray with the bounds of each beam before integrating.
+// Thin beams across the view would fall between the normal sky march's steps.
+float shaft(vec3 origin, vec3 ray, float reach) {
+  vec3 inv = mix(vec3(-1.0), vec3(1.0), step(vec3(0.0), ray)) / max(abs(ray), vec3(1e-5));
+  vec3 a = (vec3(-3.8, -1.3, 0.0) - origin) * inv;
+  vec3 b = (vec3( 3.8,  1.5, 24.0) - origin) * inv;
+  vec3 lo = min(a, b), hi = max(a, b);
+  float start = max(0.0, max(lo.x, max(lo.y, lo.z)));
+  float end = min(reach, min(hi.x, min(hi.y, hi.z)));
+  if (end <= start) return 0.0;
+  float stepM = (end - start) / 16.0;
+  float light = 0.0;
+  for (int j = 0; j < 16; j++) {
+    light += beamAt(origin + ray * (start + stepM * (float(j) + 0.5)));
+  }
+  // Most of the light is scattered forward towards oncoming traffic.
+  float forward = max(0.0, -ray.z);
+  return light * stepM * (1.0 + 2.0 * forward * forward * forward * forward) * exp(-start * uDensity);
+}
+
 float sunAt( vec3 p ) {
   vec2 uv = ( p.xz - ${f(CANYON_MIN)} ) / ${f(CANYON_SIZE)};
   vec2 e = min( uv, 1.0 - uv );
@@ -89,6 +112,16 @@ void main() {
     sum += T * ( 1.0 - seg ) * ( uSun * phase * lit + uGlow );
     T *= seg;
     a = b;
+  }
+  if (uMist > 0.0) {
+    float beams = 0.0;
+    for (int i = 0; i < ${HEADLIGHTS}; i++) {
+      if (i >= uHeadCount) break;
+      vec4 lamp = uHeadA[i];
+      vec3 h = uHeadB[i].xyz;
+      beams += lamp.w * shaft(beamFrame(eye - lamp.xyz, h), beamFrame(way, h), reach);
+    }
+    sum += vec3(1.0, 0.91, 0.75) * min(0.38, uMist * beams);
   }
   gl_FragColor = vec4( sum, sky ? mix( 1.0, T, 0.35 ) : T );
 }`;
@@ -150,12 +183,13 @@ export class AirPass extends Pass {
   private scene: SceneTarget | null = null;
   private fresh = false;
 
-  constructor(private readonly camera: THREE.PerspectiveCamera, shade: THREE.Texture | null) {
+  constructor(private readonly camera: THREE.PerspectiveCamera, shade: THREE.Texture | null, lights: HeadlightUniforms) {
     super();
     const view = { uInvProj: { value: camera.projectionMatrixInverse }, uCamera: { value: camera.matrixWorld } };
     const mat = (name: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial =>
       new THREE.ShaderMaterial({ name, vertexShader: VS, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
     this.march = mat('air-march', MARCH_FS, {
+      ...lights, uMist: { value: 0 },
       tDepth: { value: null }, ...view, tShade: { value: shade }, uShade: { value: shade ? 1 : 0 }, uDensity: { value: 0 },
       uDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: new THREE.Vector3() }, uGlow: { value: new THREE.Vector3() },
     });
@@ -179,9 +213,10 @@ export class AirPass extends Pass {
     this.fresh = true;
   }
 
-  setAir(a: Readonly<Air>, exposure: number): void {
+  setAir(a: Readonly<Air>, exposure: number, rain: number, fog: number): void {
     const u = this.march.uniforms;
     u.uDensity!.value = a.density;
+    u.uMist!.value = 0.003 + 0.032 * rain + 0.02 * fog;
     (u.uDir!.value as THREE.Vector3).copy(a.dir);
     (u.uSun!.value as THREE.Vector3).copy(a.sun);
     (u.uGlow!.value as THREE.Vector3).copy(a.glow);

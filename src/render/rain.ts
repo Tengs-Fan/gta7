@@ -4,6 +4,7 @@
 // any roof of the cover map (rainCover.ts).
 
 import * as THREE from 'three';
+import { HEADLIGHT_AIR, HEADLIGHTS, type HeadlightUniforms } from './lightSprites';
 import type { CoverMap } from './rainCover';
 
 /** Instances allocated: High's count. Lower tiers draw a prefix of them. */
@@ -24,6 +25,8 @@ const MAX_CAM_SPEED = 60;
 const RAIN_COLOR = new THREE.Color(0.72, 0.76, 0.82);
 
 const RAIN_VS = /* glsl */ `
+${HEADLIGHT_AIR}
+varying float vLit;
 attribute vec4 aSeed;
 uniform vec3 uCam;
 uniform vec3 uOffset;
@@ -43,6 +46,7 @@ const vec3 LOW = vec3(${(RAIN_BOX.x / 2).toFixed(1)}, ${RAIN_BELOW.toFixed(1)}, 
 void main() {
   vUv = position.xy;
   vAlpha = 0.0;
+  vLit = 0.0;
   // Outside the clip volume: dropped before rasterising.
   gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
   // Lighter rain draws fewer drops (and fainter ones, below).
@@ -56,6 +60,10 @@ void main() {
     vec2 o = p.xz - uRoofs[ i ].xy;
     vec2 ahead = uRoofs[ i ].zw;
     if ( abs( dot( o, ahead ) ) < uHalf[ i ] && abs( o.x * ahead.y - o.y * ahead.x ) < 1.3 ) return;
+  }
+  for (int i = 0; i < ${HEADLIGHTS}; i++) {
+    if (i >= uHeadCount) break;
+    vLit += uHeadA[i].w * beamAt(beamFrame(p - uHeadA[i].xyz, uHeadB[i].xyz));
   }
   vec3 rel = uVel - uCamVel;
   float speed = length( rel );
@@ -85,6 +93,7 @@ void main() {
 
 const RAIN_FS = /* glsl */ `
 uniform vec3 uColor;
+varying float vLit;
 varying vec2 vUv;
 varying float vAlpha;
 #include <fog_pars_fragment>
@@ -98,7 +107,7 @@ void main() {
   #endif
 #endif
   if ( a < 0.002 ) discard;
-  gl_FragColor = vec4( uColor, a );
+  gl_FragColor = vec4( uColor + vec3(2.4, 2.15, 1.8) * min(vLit, 1.0), a );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -145,7 +154,7 @@ export class Rain {
   private readonly target = new THREE.Vector3();
   private readonly offset = new THREE.Vector3();
 
-  constructor(map: CoverMap) {
+  constructor(map: CoverMap, lights?: HeadlightUniforms) {
     this.cover = coverTexture(map);
     this.coverRect = coverRect(map);
     const geo = new THREE.InstancedBufferGeometry();
@@ -178,6 +187,11 @@ export class Rain {
       depthWrite: false,
     });
     // merge() clones its values: the texture and rectangle are set after it, so they stay shared.
+    Object.assign(material.uniforms, lights ?? {
+      uHeadA: { value: new Float32Array(HEADLIGHTS * 4) },
+      uHeadB: { value: new Float32Array(HEADLIGHTS * 4) },
+      uHeadCount: { value: 0 },
+    });
     material.uniforms.uCover!.value = this.cover;
     material.uniforms.uCoverRect!.value = this.coverRect;
     this.mesh = new THREE.Mesh(geo, material);

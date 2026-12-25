@@ -487,7 +487,7 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.crowd.group);
     this.softwareMaterials?.apply(this.throwView.group);
     this.cover = buildCoverMap(world);
-    this.rain = new Rain(this.cover);
+    this.rain = new Rain(this.cover, this.lightSprites.headlights);
     this.scene.add(this.rain.mesh);
     this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
     this.city.wet.mirror(this.lightSprites.wetLights, this.env.sea);
@@ -817,7 +817,7 @@ export class GameRenderer {
     // High's alone: resolving the multisampled depth it needs costs an integrated GPU some 3.5 ms a frame.
     const marched = this.env.marchedAir = this.quality === 'high' && this.canyon !== null;
     if (marched) {
-      this.air ??= new AirPass(this.cameraCtl.camera, this.canyon!.shadeMap);
+      this.air ??= new AirPass(this.cameraCtl.camera, this.canyon!.shadeMap, this.lightSprites.headlights);
     } else {
       this.air?.dispose();
       this.air = null;
@@ -1343,6 +1343,7 @@ export class GameRenderer {
     const fx = this.effects;
     const w = wearFor(v);
     const rain = coverAt(this.cover, v.pos.x, v.pos.z) < v.pos.y + 0.3 ? this.raining : 0;
+    w.water.advance(dt, rain, v.speed);
     if (!v.airborne && (v.speed > 2 || rain > 0 || v.inWater)) w.soil(dt, v.speed, v.speed > 2 && fx.bareGround(v.pos.x, v.pos.z), this.wet, rain, v.inWater);
     const ground = (x: number, z: number): number => this.world.groundHeight(x, z);
     for (const id of w.takeShed()) {
@@ -1633,6 +1634,8 @@ export class GameRenderer {
     const reflect = this.hdr && this.quality === 'high' && this.cameraCtl.mode === 'play' && car && view && !car.destroyed;
     if (reflect) {
       this.localReflections ??= new LocalReflections(this.renderer, this.scene);
+      if (car.spec.class === 'car') this.localReflections.film.copy(wearFor(car).water);
+      else this.localReflections.film.set(0, 0, 0, 0);
       this.localReflections.applyCurrent(view.group);
     } else this.localReflections?.release();
     if (this.finish) {
@@ -1645,7 +1648,7 @@ export class GameRenderer {
     if (this.air) {
       const ao = this.contactShadows;
       this.air.occlusion = ao?.enabled ? { texture: ao.texture, strength: ao.blendIntensity } : null;
-      this.air.setAir(this.env.air, this.renderer.toneMappingExposure);
+      this.air.setAir(this.env.air, this.renderer.toneMappingExposure, rain, this.hazy);
       this.air.prepare();
     }
     // The halo keeps its strength on the screen, however far the eye has opened.
@@ -1676,7 +1679,7 @@ export class GameRenderer {
         // about half the draws of every face, and a face is drawn on most frames while driving. So are the lamp glows:
         // sized for the player's camera, the car's own brake and warning glows filled a face and washed it red.
         this.localReflections.update(view.group, this.reflectionPosition, hours, this.time,
-          [this.crowd.group, this.effects.group, this.markers.group, this.props.group, this.vehicleParts.group, this.lightSprites.glows, ...Array.from(this.vehicleViews.values(), (v) => v.group)]);
+          [this.crowd.group, this.effects.group, this.markers.group, this.props.group, this.vehicleParts.group, this.lightSprites.glows, ...Array.from(this.vehicleViews.values(), (v) => v.group)], this.weatherDim);
       } finally {
         this.scene.matrixWorldAutoUpdate = matrices;
       }

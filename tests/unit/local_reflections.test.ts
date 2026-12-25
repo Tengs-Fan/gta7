@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { carFilms, CarRain } from '../../src/render/carRain';
 import { keepLights, LocalReflections } from '../../src/render/localReflections';
 
 afterEach(() => vi.restoreAllMocks());
@@ -94,6 +95,40 @@ describe('local reflection lifecycle', () => {
     t.probe.update(t.car, new THREE.Vector3(), clearlyAbove, 2.1, [t.car, t.hidden]);
     expect(renders(), `${from} -> ${clearlyAbove} starts a capture`).toBe(base + 1);
     t.probe.dispose();
+  });
+
+  it('updates a stationary probe when the weather changes and keeps the rain on the local finish', () => {
+    const t = setup();
+    t.complete();
+    expect(carFilms.get(t.body.material)).toBe(t.probe.film);
+    expect(carFilms.has(t.traffic.material)).toBe(false);
+    const change = (time: number, dim: number) => t.probe.update(t.car, new THREE.Vector3(), 12, time, [t.car], dim);
+    change(0.3, 0.65);
+    expect(t.probe.capturing).toBe(false);
+    for (let i = 0; i < 6; i++) change(1 + i / 60, 0.65);
+    expect(t.filter).toHaveBeenCalledTimes(2);
+    change(2, 0.67);
+    expect(t.probe.capturing).toBe(false);
+    change(3, 0);
+    expect(t.probe.capturing).toBe(true);
+    t.probe.dispose();
+  });
+
+  it('holds water under shelter and dries faster on a moving car', () => {
+    const parked = new CarRain();
+    const moving = new CarRain();
+    parked.advance(2, 1, 0);
+    for (let i = 0; i < 120; i++) moving.advance(1 / 60, 1, 0);
+    expect(parked.x).toBeCloseTo(moving.x, 6);
+    expect(parked.x).toBeGreaterThan(0.9);
+    parked.advance(5, 0, 0);
+    moving.advance(5, 0, 30);
+    expect(parked.x).toBeGreaterThan(0.5);
+    expect(moving.x).toBeLessThan(parked.x);
+    expect(moving.z).toBeGreaterThan(parked.z);
+    expect(moving.w).toBe(0);
+    moving.advance(60, 0, 30);
+    expect(moving.x).toBe(0);
   });
 
   it('honors repaint and burning material changes without altering other vehicles', () => {

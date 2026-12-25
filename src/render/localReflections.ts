@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { carFilms, CarRain } from './carRain';
 
 type ReflectiveMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 interface Finish { source: THREE.MeshStandardMaterial; local: THREE.MeshStandardMaterial }
@@ -16,6 +17,8 @@ export class LocalReflections {
   private target: THREE.Object3D | null = null;
   private face = -1;
   private capturedAt = new THREE.Vector3(Infinity, Infinity, Infinity);
+  readonly film = new CarRain();
+  private capturedDim = 0;
   private capturedHour = -100;
   private captureTime = -100;
   /** The filtered map shows this car's surroundings: false after a release or warm-up until the next full capture. */
@@ -35,7 +38,7 @@ export class LocalReflections {
     if (this.target === target && this.filtered && this.current) this.syncFinishes(target, this.filtered.texture);
   }
 
-  update(target: THREE.Object3D, position: THREE.Vector3, hours: number, time: number, excluded: readonly THREE.Object3D[]): void {
+  update(target: THREE.Object3D, position: THREE.Vector3, hours: number, time: number, excluded: readonly THREE.Object3D[], weatherDim = 0): void {
     if (this.target !== target) {
       this.restoreFinishes();
       this.target = target;
@@ -48,12 +51,13 @@ export class LocalReflections {
     // a refresh every 12 metres, capped at twice per second; a teleport starts a coherent new cube.
     if (this.face >= 0 && this.camera.position.distanceToSquared(position) > 50 * 50) this.face = -1;
     if (this.face < 0 && time - this.captureTime >= 0.5 &&
-      (this.capturedAt.distanceToSquared(position) > 12 * 12 || Math.min(hourDelta, 24 - hourDelta) > RECAPTURE_HOURS || !this.filtered || !this.current)) {
+      (this.capturedAt.distanceToSquared(position) > 12 * 12 || Math.min(hourDelta, 24 - hourDelta) > RECAPTURE_HOURS || Math.abs(weatherDim - this.capturedDim) > 0.08 || !this.filtered || !this.current)) {
       this.camera.position.copy(position);
       this.camera.updateMatrixWorld(true);
       this.face = 0;
       this.captureTime = time;
       this.capturedHour = hours;
+      this.capturedDim = weatherDim;
     }
     if (this.face >= 0) {
       this.captureFace(excluded);
@@ -130,6 +134,7 @@ export class LocalReflections {
       if (!finish || source !== finish.source) {
         old?.local.dispose();
         const local = source.clone();
+        carFilms.set(local, this.film);
         local.envMap = texture;
         local.envMapIntensity = 1.18;
         finish = { source, local };

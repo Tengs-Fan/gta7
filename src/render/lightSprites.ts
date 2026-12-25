@@ -131,6 +131,7 @@ export const POOL_RANGE = 90;
  * of lit cars it would otherwise rank among the farthest and dim.
  */
 export const HEADLIGHTS = 8;
+const REAR_LAMPS = 6;
 export const POOL_FADE = 5;
 /**
  * The headlight pool on the ground: from POOL_START m ahead of the bumper, POOL_LENGTH m long (the light ends 50 m out), and
@@ -320,6 +321,25 @@ export interface HeadlightUniforms {
   uHeadCount: { value: number };
 }
 
+/** A cross-section through a pair of low beams. The air pass and falling
+ * drops use the same bumper, road grade and lamp spacing as the road shader. */
+export const HEADLIGHT_AIR = /* glsl */ `
+uniform vec4 uHeadA[ ${HEADLIGHTS} ];
+uniform vec4 uHeadB[ ${HEADLIGHTS} ];
+uniform int uHeadCount;
+vec3 beamFrame(vec3 p, vec3 heading) {
+  float along = dot(p.xz, heading.xy);
+  return vec3(dot(p.xz, vec2(heading.y, -heading.x)), p.y - along * heading.z, along);
+}
+float beamAt(vec3 q) {
+  float d = max(0.0, q.z);
+  float x = (abs(q.x) - ${POOL_LAMP_X}) / (0.16 + d * 0.12);
+  float y = (q.y - ${POOL_LAMP_Y} + 0.025 * d) / (0.11 + d * 0.051);
+  float lobe = max(0.0, 1.0 - x*x - y*y);
+  return lobe * lobe * smoothstep(0.0, 0.35, d) * (1.0 - smoothstep(12.0, 24.0, d)) / (1.0 + 0.026 * d*d);
+}
+`;
+
 /**
  * The ground's light from the headlights (lightGround): at each fragment, the pool's shape in the car's frame times its
  * strength, nothing off the road's plane, and nothing on ground facing away from the lamps (a kerb's far side, the road
@@ -341,6 +361,9 @@ vHeadPos = ( modelMatrix * headWorld ).xyz;`,
 uniform vec4 uHeadA[ ${HEADLIGHTS} ];
 uniform vec4 uHeadB[ ${HEADLIGHTS} ];
 uniform int uHeadCount;
+uniform vec4 uRearPos[ ${REAR_LAMPS} ];
+uniform vec4 uRearAim[ ${REAR_LAMPS} ];
+uniform int uRearCount;
 varying vec3 vHeadPos;
 ${poolShapeGlsl()}`,
     fragment: /* glsl */ `
@@ -359,7 +382,23 @@ ${poolShapeGlsl()}`,
     float facing = clamp( dot( headN, vec3( 0.0, ${f(POOL_LAMP_Y)}, 0.0 ) - r ) * 4.0, 0.0, 1.0 );
     headE += a.w * poolShape( d, x ) * band * facing;
   }
-  vec3 headLit = BRDF_Lambert( ${albedo} ) * vec3( ${POOL_LIGHT.map(f).join(', ')} ) * headE;${field ? `
+  // Diffuse spill behind each working lamp, separate from the sharp
+  // reflection in standing water. Falls off across the bumper and with height.
+  vec3 rear = vec3(0.0);
+  for (int i = 0; i < ${REAR_LAMPS}; i++) {
+    if (i >= uRearCount) break;
+    vec3 r = vHeadPos - uRearPos[i].xyz;
+    float d2 = dot(r, r);
+    if (d2 >= 16.0) continue;
+    vec4 aim = uRearAim[i];
+    float back = dot(r.xz, aim.xy);
+    float side = dot(r.xz, vec2(aim.y, -aim.x));
+    float facing = max(dot(headN, -r), 0.0);
+    float fall = smoothstep(-0.12, 0.54, back) * (1.0 - smoothstep(6.0, 16.0, d2));
+    float energy = facing * fall / (0.36 + d2 + 1.9 * side * side);
+    rear += mix(vec3(1.0, 0.016, 0.004), vec3(1.0, 0.91, 0.77), aim.z) * uRearPos[i].w * energy;
+  }
+  vec3 headLit = BRDF_Lambert( ${albedo} ) * (vec3( ${POOL_LIGHT.map(f).join(', ')} ) * headE + rear);${field ? `
   float headY = dot( headLit, vec3( 0.2126, 0.7152, 0.0722 ) ) / ${f(FIELD_LIGHT_MAX)};
   headLit *= inversesqrt( 1.0 + headY * headY );` : ''}
   reflectedLight.directDiffuse += headLit;
@@ -459,6 +498,13 @@ export class LightSprites {
     uHeadA: { value: new Float32Array(HEADLIGHTS * 4) },
     uHeadB: { value: new Float32Array(HEADLIGHTS * 4) },
     uHeadCount: { value: 0 },
+  };
+  // Per lamp, including the actual positions of a bike's one lens or
+  // the surviving side of a damaged car. The last aim component holds range.
+  readonly rearLights = {
+    uRearPos: { value: Array.from({ length: REAR_LAMPS }, () => new THREE.Vector4()) },
+    uRearAim: { value: Array.from({ length: REAR_LAMPS }, () => new THREE.Vector4()) },
+    uRearCount: { value: 0 },
   };
   /** The lights the wet ground mirrors, written by finish. */
   readonly wetLights: WetLightUniforms = {
@@ -566,7 +612,7 @@ export class LightSprites {
       const prevKey = mat.customProgramCacheKey.bind(mat);
       mat.onBeforeCompile = (shader, renderer) => {
         prev(shader, renderer);
-        Object.assign(shader.uniforms, this.headlights);
+        Object.assign(shader.uniforms, this.headlights, this.rearLights);
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', `#include <common>${glsl.vertexPars}`)
           .replace('#include <project_vertex>', `#include <project_vertex>${glsl.vertex}`);
@@ -585,10 +631,26 @@ export class LightSprites {
     this.cam.copy(camera);
     this.glows.material.uniforms.uPixelsPerMetre!.value = pixelsPerMetre;
     this.glowCount = 0;
+    this.rearLights.uRearCount.value = 0;
     this.lightCount = 0;
     this.hasOwn = false;
     for (const c of this.candidates) this.spare.push(c);
     this.candidates.length = 0;
+  }
+
+  private rearSpill(g: LampGlow, distance: number): void {
+    const { uRearPos: pos, uRearAim: aim, uRearCount: count } = this.rearLights;
+    let index = count.value;
+    if (index < REAR_LAMPS) count.value++;
+    else {
+      index = 0;
+      for (let i = 1; i < REAR_LAMPS; i++) if (aim.value[i]!.w > aim.value[index]!.w) index = i;
+      if (distance >= aim.value[index]!.w) return;
+    }
+    const power = g.kind === 'brake' ? 12 : g.kind === 'reverse' ? 7 : 3.2;
+    const fade = 1 - THREE.MathUtils.smoothstep(distance, 19, 30);
+    pos.value[index]!.set(g.x, g.y, g.z, power * fade * this.dark);
+    aim.value[index]!.set(g.fx, g.fz, g.kind === 'reverse' ? 1 : 0, distance);
   }
 
   /** Adds a lamp's glow, dimmed as it turns away from the camera; false when it is not drawn. */
@@ -598,6 +660,8 @@ export class LightSprites {
     const dy = this.cam.y - g.y;
     const dz = this.cam.z - g.z;
     const d = Math.hypot(dx, dy, dz);
+    // The ground can see a lamp even when the camera faces its back.
+    if (d < 30 && this.dark > 0 && (g.kind === 'tail' || g.kind === 'brake' || g.kind === 'reverse')) this.rearSpill(g, d);
     const head = g.kind === 'head';
     if (d > (head ? HEAD_GLOW_RANGE : AIRBORNE.has(g.kind) ? AIR_GLOW_RANGE : GLOW_RANGE)) return false;
     let k = 1;

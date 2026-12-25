@@ -9,6 +9,7 @@ import type { Vehicle } from '../sim/entities';
 import { BEATEN, DENT_VERTEX, dentUniforms, FOLDED, setDents, type DentUniforms } from './carDents';
 import { PANES } from './carGlass';
 import { PANEL, PANEL_VERTEX, PANELS, type PanelLines } from './carPanels';
+import { CarRain, filmPatch } from './carRain';
 import { paintPatch } from './streetMirror';
 
 /** Scrapes are kept in this many places along each side and across each end (a vec4 each: left, right, front, rear). */
@@ -158,6 +159,7 @@ export const WORN_PROGRAM_FOLDED = 'vehicle-paint-worn-folded';
 
 function wearBeaten(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   wearPatch.call(this, shader, BEATEN);
+  filmPatch(shader, this);
 }
 function wearFolded(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
   wearPatch.call(this, shader, FOLDED);
@@ -204,6 +206,7 @@ export function carWear(v: Vehicle, dust = 0): CarWear {
 }
 
 export class CarWear {
+  readonly water = new CarRain();
   dust: number;
   mud = 0;
   /** Counts every change to what is shown. */

@@ -238,6 +238,29 @@ describe('lamp glows', () => {
   });
 });
 
+describe('rear lamp spill', () => {
+  it('lights the road behind each lens, even looking at the front of the car', () => {
+    const ls = new LightSprites();
+    const eye = new THREE.Vector3(0, 2, 5);
+    ls.begin(eye, 800);
+    const lamp = { x: 0, y: 0.7, z: 0, fx: 0, fz: -1 };
+    expect(ls.addGlow({ ...lamp, kind: 'tail' })).toBe(false);
+    ls.addGlow({ ...lamp, x: 1, kind: 'brake' });
+    ls.addGlow({ ...lamp, x: -1, kind: 'reverse' });
+    const { uRearPos: pos, uRearAim: aim, uRearCount: count } = ls.rearLights;
+    expect(count.value).toBe(3);
+    expect(pos.value[1]!.w).toBeGreaterThan(pos.value[0]!.w);
+    expect(aim.value[0]!.y).toBe(-1);
+    expect(aim.value[2]!.z).toBe(1);
+    ls.begin(eye, 800);
+    expect(count.value).toBe(0);
+    for (let x = 50; x > 0; x--) ls.addGlow({ ...lamp, x, kind: 'brake' });
+    expect(count.value).toBe(pos.value.length);
+    expect(Math.max(...pos.value.map(p => p.x))).toBe(pos.value.length);
+    ls.dispose();
+  });
+});
+
 describe('headlight pools', () => {
   /** The headlights the ground's shading gets: per car its bumper, strength, heading and rise (LightSprites.headlights). */
   const lit = (ls: LightSprites) => {
@@ -464,7 +487,7 @@ describe("a headlight pool's light", () => {
     // Added after every other light is in, to the direct diffuse light: the albedo (BRDF_Lambert) times the irradiance.
     const at = fs.indexOf('#include <lights_fragment_end>');
     const block = fs.slice(at, fs.indexOf('#include <aomap_fragment>'));
-    expect(block).toContain(`vec3 headLit = BRDF_Lambert( material.diffuseColor ) * vec3( ${POOL_LIGHT.map((c) => c.toFixed(3)).join(', ')} ) * headE;`);
+    expect(block).toContain(`vec3 headLit = BRDF_Lambert( material.diffuseColor ) * (vec3( ${POOL_LIGHT.map((c) => c.toFixed(3)).join(', ')} ) * headE + rear);`);
     expect(block).toContain('reflectedLight.directDiffuse += headLit;');
     // The road's rule has no limit and leaves the spot where it is.
     expect(block).not.toContain('headY');
@@ -474,6 +497,8 @@ describe("a headlight pool's light", () => {
     const headE = block.slice(block.indexOf('float headE'), block.indexOf('vec3 headLit'));
     expect(headE).not.toMatch(/reflectedLight|outgoingLight|irradiance|totalDiffuse/);
     // One shared uniform set: the cars move, no program changes.
+    expect(uniforms.uRearPos).toBe(ls.rearLights.uRearPos);
+    expect(uniforms.uRearAim).toBe(ls.rearLights.uRearAim);
     expect(uniforms.uHeadA).toBe(ls.headlights.uHeadA);
     expect(uniforms.uHeadCount).toBe(ls.headlights.uHeadCount);
     expect(fs).toContain(`uniform vec4 uHeadA[ ${HEADLIGHTS} ];`);

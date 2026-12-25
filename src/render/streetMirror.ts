@@ -18,7 +18,7 @@ const LOOKUP = 'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * refle
  * A probe of its own (the player's car) is 128 texels a side: sharp, a kerb's white line ran over the doors in jagged steps, and
  * through every ripple of the body. Its street is looked up softly, and softest below the horizon.
  */
-const SOFT_LOOKUP = `if ( streetMirror < 0.5 ) streetRough = max( roughness, mix( 0.5, 0.14, smoothstep( - 0.1, 0.12, reflectVec.y ) ) );`;
+const SOFT_LOOKUP = `if ( streetMirror < 0.5 ) streetRough = max( roughness, mix( 0.42, 0.078, smoothstep( - 0.13, 0.09, reflectVec.y ) ) );`;
 
 /** The last lookup is kept: the city's light (canyonLight) comes after it, and lays one flat tone of the street over it. */
 const CHUNK = THREE.ShaderChunk.envmap_physical_pars_fragment
@@ -125,7 +125,7 @@ material.clearcoatF0 = vec3( 0.1 + 0.05 * smoothstep( 0.02, 0.2, max( diffuseCol
 // (A probe's sky is the bare blue one, without the haze the scene's map has: at that strength red paint went violet.)
 #ifdef USE_ENVMAP
 paintRed = smoothstep( 2.0, 6.0, diffuseColor.r / ( max( diffuseColor.g, diffuseColor.b ) + 0.004 ) );
-if ( streetMirror < 0.5 ) material.clearcoatF0 = vec3( 0.07 );
+if ( streetMirror < 0.5 ) material.clearcoatF0 = vec3( mix( 0.155, 0.09, paintRed ) );
 #endif
 material.specularColor *= 0.15;
 material.specularColorBlended = mix( material.specularColor, diffuseColor.rgb, metalnessFactor );

@@ -20,6 +20,7 @@ import { crackedGlassTexture, exteriorTextures } from './vehicleTextures';
 import { weldPositions } from './weld';
 import { EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
 import { carModel, LENS_UV, type CarModel, type ModelLamp, type CarParts } from './vehicleModels';
+import { filmPatch } from './carRain';
 import { mixedPaint } from './paintColors';
 import { mirrorStreet, PAINT, paintPatch, PAINT_PROGRAM } from './streetMirror';
 import { carRim, carTyre } from './carWheels';
@@ -1732,6 +1733,7 @@ function richGlassMaterial(color: number, map: THREE.Texture): THREE.MeshStandar
   m.name = 'vehicle-glass-high';
   m.onBeforeCompile = function (this: THREE.Material, shader) {
     mirrorStreet(shader, this);
+    filmPatch(shader, this);
     shader.uniforms.glassClear = { value: this.userData.glassClear };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float glassTop;\nvarying float vGlassBand;')
