@@ -9,7 +9,7 @@
 // here feeds back into the sim. Riders sit in its frame (riders.ts, posed by CrowdView).
 
 import * as THREE from 'three';
-import { damp } from '../core/math';
+import { damp, smoothstep } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
@@ -60,7 +60,7 @@ const burntMat = burntMaterial();
 /** Never drawn by a camera (SHADOW_LAYER): the proxy only writes the shadow map, with three's depth material. */
 const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
 
-/** Soft foam blobs (alpha in G, as three's alphaMap reads it), tiling. */
+/** Tiling foam with a thin rim on the larger bubbles. Three reads alpha from G. */
 function foamTexture(): THREE.DataTexture {
   const n = 64;
   const data = new Uint8Array(n * n * 4);
@@ -81,8 +81,11 @@ function foamTexture(): THREE.DataTexture {
   };
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
-      const f = 0.55 * noise(x, y, 16) + 0.3 * noise(x, y, 8) + 0.15 * noise(x, y, 4);
-      const a = 0.25 + 0.75 * Math.min(1, Math.max(0, (f - 0.3) / 0.35));
+      const swell = noise(x, y, 8);
+      const curl = noise(x + swell * 5, y + (1 - swell) * 6, 4);
+      const f = 0.44 * swell + 0.34 * curl + 0.22 * noise(x, y, 2);
+      const rim = 1 - smoothstep(0.015, 0.072, Math.abs(f - 0.46));
+      const a = 0.05 + 0.1 * f + 0.81 * smoothstep(0.45, 0.65, f) + 0.5 * rim;
       data.set([255, Math.round(a * 255), 255, 255], (y * n + x) * 4);
     }
   }
@@ -96,7 +99,7 @@ function foamTexture(): THREE.DataTexture {
 }
 
 let foam: THREE.MeshStandardMaterial | null = null;
-/** The foam ring's material: lit white, its alpha from the vertex (dense at the hull, none at the rim) times the blobs. */
+/** The foam ring's material: lit white, its alpha from the vertex (dense at the hull, none at the rim) times the bubbles. */
 export function foamMaterial(): THREE.MeshStandardMaterial {
   if (foam) return foam;
   foam = new THREE.MeshStandardMaterial({
@@ -115,29 +118,28 @@ export function foamMaterial(): THREE.MeshStandardMaterial {
   return foam;
 }
 
-/** Rows of the foam ring: distance out from the waterline and alpha. */
-const FOAM_ROWS: ReadonlyArray<readonly [number, number]> = [[FOAM_IN, 0.92], [0.12, 0.72], [0.28, 0.34], [FOAM_OUT, 0]];
+/** Profile of each column of the foam ring, from its inner edge to its rim. */
+const FOAM_ROWS = [
+  { across: 0, alpha: 0.56 },
+  { across: 0.13, alpha: 0.92 },
+  { across: 0.4, alpha: 0.31 },
+  { across: 1, alpha: 0 },
+];
 
-/**
- * The ring's layout in the boat's frame (x, z per vertex), each vertex's way from its column's inner row to its outer one
- * (0..1, for layFoam), and its geometry (positions filled per frame).
- */
-function foamRing(m: BoatModel): { base: Float32Array; across: Float32Array; geometry: THREE.BufferGeometry } {
+/** Ring layout in the boat's frame (x, z and full-speed alpha per vertex). */
+function foamRing(m: BoatModel): { base: Float32Array; mask: Float32Array; geometry: THREE.BufferGeometry } {
   const wl = m.waterline;
   const n = wl.length;
   const rows = FOAM_ROWS.length;
   const base = new Float32Array(n * rows * 2);
-  const across = new Float32Array(n * rows);
+  const mask = new Float32Array(n * rows);
   const color = new Float32Array(n * rows * 4);
   const uv = new Float32Array(n * rows * 2);
   const normal = new Float32Array(n * rows * 3);
-  let perimeter = 0;
-  for (let i = 0; i < n; i++) perimeter += wl[i]!.distanceTo(wl[(i + 1) % n]!);
   // Winding: the outline's signed area says which side is out.
   let area = 0;
   for (let i = 0; i < n; i++) area += wl[i]!.x * wl[(i + 1) % n]!.y - wl[(i + 1) % n]!.x * wl[i]!.y;
   const outSign = area > 0 ? 1 : -1;
-  let along = 0;
   for (let i = 0; i < n; i++) {
     const p = wl[i]!;
     const a = wl[(i + n - 1) % n]!;
@@ -148,19 +150,21 @@ function foamRing(m: BoatModel): { base: Float32Array; across: Float32Array; geo
     const tl = Math.hypot(tx, tz) || 1;
     const nx = (tz / tl) * outSign;
     const nz = (-tx / tl) * outSign;
-    if (i > 0) along += p.distanceTo(wl[i - 1]!);
-    // A little ragged at the rim, the same way for every boat of the kind.
-    const ragged = 0.85 + 0.3 * (0.5 + 0.5 * Math.sin(i * 2.3) * Math.cos(i * 0.7));
+    // At the rising keel the tip of the bow is clear of the water.
+    // Narrow and feather the contact there instead of a broad triangular cap.
+    const bow = smoothstep(0.24, 0.42, p.y / m.length);
+    const ragged = 0.94 + 0.12 * Math.sin(i * 2.3) * Math.cos(i * 0.7);
+    const extent = FOAM_OUT * ragged * (1 - 0.56 * bow);
     for (let r = 0; r < rows; r++) {
-      const [d, alpha] = FOAM_ROWS[r]!;
+      const { across, alpha } = FOAM_ROWS[r]!;
       const k = i * rows + r;
-      const dist = r === rows - 1 ? d * ragged : d;
+      const dist = FOAM_IN + across * (extent - FOAM_IN);
       base[k * 2] = p.x + nx * dist;
       base[k * 2 + 1] = p.y + nz * dist;
-      across[k] = (dist - FOAM_ROWS[0]![0]) / (FOAM_ROWS[rows - 1]![0] * ragged - FOAM_ROWS[0]![0]);
-      color.set([1, 1, 1, alpha], k * 4);
-      uv[k * 2] = (along / perimeter) * Math.round(perimeter / 1.4);
-      uv[k * 2 + 1] = d / 1.4;
+      mask[k] = alpha * (1 - 0.87 * bow);
+      color.set([0.87, 0.97, 1, mask[k]!], k * 4);
+      // Project from above so bubbles keep their shape around the bends.
+      uv[k * 2] = base[k * 2]!;
       normal.set([0, 1, 0], k * 3);
     }
   }
@@ -180,11 +184,11 @@ function foamRing(m: BoatModel): { base: Float32Array; across: Float32Array; geo
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * rows * 3), 3).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(color, 4));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(color, 4).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2).setUsage(THREE.DynamicDrawUsage));
   g.setIndex(idx);
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), m.length / 2 + FOAM_OUT + 1);
-  return { base, across, geometry: g };
+  return { base, mask, geometry: g };
 }
 
 /** The sea under a hull: its heave (m, the mean of four points round it), pitch and roll (rad), and its ends' heights (m). */
@@ -286,7 +290,9 @@ export class BoatView {
   private readonly glass: THREE.Mesh | null = null;
   private readonly foam: THREE.Mesh;
   private readonly foamBase: Float32Array;
-  private readonly foamAcross: Float32Array;
+  private readonly foamMask: Float32Array;
+  private foamStrength = 1;
+  private foamFlow = 0;
   private readonly lampMat = new THREE.MeshStandardMaterial({ color: 0xfffbe8, emissive: 0xfff2c8, emissiveIntensity: 0.2, roughness: 0.2 });
   private readonly sternMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.2, roughness: 0.3 });
   private readonly bowLamp: THREE.Mesh;
@@ -344,7 +350,7 @@ export class BoatView {
     // first sync every vertex sits at the boat's origin (drawing nothing and adding nothing to its bounds).
     const ring = foamRing(m);
     this.foamBase = ring.base;
-    this.foamAcross = ring.across;
+    this.foamMask = ring.mask;
     this.foam = new THREE.Mesh(ring.geometry, foamMaterial());
     this.foam.name = 'foam';
     this.foam.receiveShadow = true;
@@ -483,7 +489,7 @@ export class BoatView {
     this.group.rotation.set(-v.pitch, v.heading, v.roll);
     this.body.rotation.set(afloat ? -(pitch + this.plane) : 0, 0, afloat ? sw.roll - this.lean : 0);
     // No ring of foam round a hull in the air.
-    this.layFoam(v, afloat && !v.destroyed && heave - sw.heave < 0.25);
+    this.layFoam(v, afloat && !v.destroyed && heave - sw.heave < 0.25, dt);
     this.lit = lampsLit(v, night);
     this.lampMat.emissiveIntensity = this.lit ? 0.6 + night * 4 : 0.2;
     this.sternMat.emissiveIntensity = this.lit ? 1.2 : 0.2;
@@ -495,12 +501,24 @@ export class BoatView {
   }
 
   /** Lays the foam ring on the drawn sea round the hull (in the outer group's frame: turned by the heading only). */
-  private layFoam(v: Vehicle, shown: boolean): void {
+  private layFoam(v: Vehicle, shown: boolean, dt: number): void {
     this.foam.visible = shown;
     if (!shown) return;
     const pos = this.foam.geometry.getAttribute('position') as THREE.BufferAttribute;
     const arr = pos.array as Float32Array;
     const base = this.foamBase;
+    const uv = this.foam.geometry.getAttribute('uv') as THREE.BufferAttribute;
+    // At a mooring there is only a little froth where the sea laps the hull.
+    // Modulate the per-boat mask, leaving the shared material alone.
+    const strength = 0.28 + 0.72 * smoothstep(0, 9, v.speed);
+    if (strength !== this.foamStrength) {
+      const color = this.foam.geometry.getAttribute('color');
+      for (let k = 0; k < this.foamMask.length; k++) color.setW(k, this.foamMask[k]! * strength);
+      color.needsUpdate = true;
+      this.foamStrength = strength;
+    }
+    // Foam gathers at the hull and slips towards the trailing end.
+    this.foamFlow = (this.foamFlow + dt * (0.06 + THREE.MathUtils.clamp(v.forwardSpeed * 0.12, -1.6, 1.6))) % 1;
     const c = Math.cos(v.heading);
     const s = Math.sin(v.heading);
     const y0 = WATER_Y + FOAM_LIFT - this.group.position.y;
@@ -511,17 +529,18 @@ export class BoatView {
     // Each column's inner and outer rows on the sea, the rows between them on the line joining the two (they lie within
     // half a metre, where the storm's shortest chop bends the water by under 4 cm).
     const rows = FOAM_ROWS.length;
-    const across = this.foamAcross;
     const at = (k: number) => height(v.pos.x + base[k * 2]! * c + base[k * 2 + 1]! * s, v.pos.z - base[k * 2]! * s + base[k * 2 + 1]! * c);
     for (let k0 = 0; k0 < base.length / 2; k0 += rows) {
       const inner = at(k0);
       const outer = at(k0 + rows - 1);
       for (let k = k0; k < k0 + rows; k++) {
+        uv.setY(k, base[k * 2 + 1]! + this.foamFlow);
         arr[k * 3] = base[k * 2]!;
-        arr[k * 3 + 1] = y0 + inner + (outer - inner) * across[k]!;
+        arr[k * 3 + 1] = y0 + inner + (outer - inner) * FOAM_ROWS[k - k0]!.across;
         arr[k * 3 + 2] = base[k * 2 + 1]!;
       }
     }
+    uv.needsUpdate = true;
     pos.needsUpdate = true;
   }
 

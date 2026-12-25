@@ -126,7 +126,7 @@ export class WestwindView {
         f.id = -7 + s;
         f.pos.set(x + dz * 1.36 * s, y, z - dx * 1.36 * s);
         const surface = WATER_Y + seaHeightAt(sea, f.pos.x, f.pos.z);
-        fx.boatWake(f, surface, dt);
+        fx.boatWake(f, surface, dt, s);
         if (this.aloft && dt > 0) fx.splash(f.pos.x, surface, f.pos.z, 'big');
       }
     }

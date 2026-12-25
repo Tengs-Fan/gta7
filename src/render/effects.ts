@@ -986,6 +986,7 @@ export class Effects {
     this.skids.light.copy(c);
     this.foam.light.copy(c);
     this.wakes.light.copy(c);
+    this.wakes.setWind(wind);
     this.marks.light.copy(c);
   }
 
@@ -1938,10 +1939,10 @@ export class Effects {
   /**
    * The wake of a boat under way over a sea whose surface is `surfaceY` here: its trail and Kelvin wake (BoatWakes),
    * foam spreading from its stern (its bow when it backs), spray thrown out and up off the bow, and a mist tail behind it
-   * at speed. All grow with its speed (boatWakeLevel). Flat foam and spray on the smoke layer, so in the scene's light;
+   * at speed. All grow with its speed (boatWakeLevel). Rising foam and spray on the smoke layer, so in the scene's light;
    * the layer and the wakes are fixed pools, so nothing is allocated here.
    */
-  boatWake(v: Pick<Vehicle, 'pos' | 'vel' | 'heading' | 'id' | 'halfL' | 'halfW'>, surfaceY: number, dt: number): void {
+  boatWake(v: Pick<Vehicle, 'pos' | 'vel' | 'heading' | 'id' | 'halfL' | 'halfW'>, surfaceY: number, dt: number, floatSide = 0): void {
     const speed = Math.hypot(v.vel.x, v.vel.z);
     const k = boatWakeLevel(speed);
     if (!(k > 0)) return;
@@ -1956,22 +1957,31 @@ export class Effects {
     const hw = v.halfW;
     // The trail and Kelvin wake run back from the trailing end along the way the boat is going (paused too, so the
     // trail keeps its head at the stern).
-    this.wakes.feed(v.id, v.pos.x - fx * dir * hl * 0.92, v.pos.z - fz * dir * hl * 0.92, v.vel.x / speed, v.vel.z / speed, speed, k, hw);
+    // A float planes on its forward keel. Its upswept tail rides clear of the water.
+    const stern = hl * (floatSide ? 0.27 : 0.92);
+    this.wakes.feed(v.id, v.pos.x - fx * dir * stern, v.pos.z - fz * dir * stern, v.vel.x / speed, v.vel.z / speed, speed, k, hw, floatSide);
     if (!(dt > 0)) return;
     const y = surfaceY + 0.06;
     let n = 0;
     for (const side of [1, -1, 0]) {
-      const sx = v.pos.x - fx * dir * hl * 0.92 + lx * hw * 0.7 * side;
-      const sz = v.pos.z - fz * dir * hl * 0.92 + lz * hw * 0.7 * side;
+      const sx = v.pos.x - fx * dir * stern + lx * hw * 0.7 * side;
+      const sz = v.pos.z - fz * dir * stern + lz * hw * 0.7 * side;
       for (let c = this.count(BOAT_FOAM_RATE * k * (side === 0 ? 1 : 0.7), dt); c > 0; c--, n++) {
         const lag = this.r(0, dt);
-        const out = this.r(0.3, 1.1) * (0.4 + 0.6 * k);
-        this.smoke.emit(sx - v.vel.x * lag + this.r(-0.2, 0.2), y, sz - v.vel.z * lag + this.r(-0.2, 0.2), v.vel.x * 0.1 + lx * side * out, 0, v.vel.z * 0.1 + lz * side * out, this.r(1.3, 2.2), hw * 0.45, hw * (0.9 + 1.4 * k), 0xf2f9fc, 0xd6e8f0, 0.1 + 0.12 * k, 0, 1.2, 0, 4, 0);
+        // The ribbon already covers the surface. Throw the tips of its
+        // bubbles out and up, then let them settle before the next swell.
+        const out = this.r(0.5, 2.2) * (0.4 + 0.6 * k);
+        const rise = this.r(0.55, 1.5) * (0.45 + 0.55 * k);
+        this.smoke.emit(
+          sx - v.vel.x * lag + this.r(-0.2, 0.2), y, sz - v.vel.z * lag + this.r(-0.2, 0.2),
+          v.vel.x * 0.17 + lx * side * out, rise, v.vel.z * 0.17 + lz * side * out,
+          2 * rise / 5, 0.08, hw * (0.36 + 0.34 * k), 0xf2f9fc, 0xd6e8f0, 0.12 + 0.12 * k, 5, 1.2, 0, 1.8, 0, DROPLET_STYLE,
+        );
       }
     }
     for (const side of [1, -1]) {
-      const bx = v.pos.x + fx * dir * hl * 0.75 + lx * hw * 0.9 * side;
-      const bz = v.pos.z + fz * dir * hl * 0.75 + lz * hw * 0.9 * side;
+      const bx = v.pos.x + fx * dir * hl * (floatSide ? 0.36 : 0.75) + lx * hw * 0.9 * side;
+      const bz = v.pos.z + fz * dir * hl * (floatSide ? 0.36 : 0.75) + lz * hw * 0.9 * side;
       for (let c = this.count(BOAT_SPRAY_RATE * k, dt); c > 0; c--, n++) {
         const lag = this.r(0, dt);
         const out = this.r(1, 2.8) * (0.5 + 0.5 * k);
@@ -1979,11 +1989,17 @@ export class Effects {
       }
     }
     if (k > 0.45) {
-      const tx = v.pos.x - fx * dir * (hl + 0.2);
-      const tz = v.pos.z - fz * dir * (hl + 0.2);
+      const tx = v.pos.x - fx * dir * (stern + 0.2);
+      const tz = v.pos.z - fz * dir * (stern + 0.2);
       for (let c = this.count(BOAT_TAIL_RATE * (k - 0.45), dt); c > 0; c--, n++) {
         const lag = this.r(0, dt);
-        this.smoke.emit(tx - v.vel.x * lag + this.r(-hw, hw) * 0.4, y, tz - v.vel.z * lag + this.r(-hw, hw) * 0.4, v.vel.x * 0.3 - fx * dir * this.r(0.5, 2), this.r(1.5, 3.2) * k, v.vel.z * 0.3 - fz * dir * this.r(0.5, 2), this.r(0.5, 0.9), 0.3, 0.9 + 0.8 * k, 0xf4faff, 0xdce9f0, 0.3, 4, 1, this.r(-0.5, 0.5));
+        const side = this.r(-1, 1);
+        const out = side * 1.8;
+        this.smoke.emit(
+          tx - v.vel.x * lag + lx * hw * side, y, tz - v.vel.z * lag + lz * hw * side,
+          v.vel.x * 0.35 + lx * out, this.r(1.5, 3.2) * k, v.vel.z * 0.35 + lz * out,
+          this.r(0.4, 0.75), 0.11, 0.48 + 0.54 * k, 0xf4faff, 0xdce9f0, 0.17, 5, 1, 0, 1.65, 0, DROPLET_STYLE,
+        );
       }
     }
     this.wakeSpritesOpen += n;

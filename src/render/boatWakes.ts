@@ -4,6 +4,7 @@
 // waves (render/waves.ts) in the vertex shader. Presentation only: nothing here feeds back into the sim.
 
 import * as THREE from 'three';
+import { smoothstep } from '../core/math';
 import { WATER_Y } from '../world/constants';
 import { seaWaveUniforms, waveUniformsOf, type SeaUniforms, type SeaWaveUniforms } from './sea';
 import { SEA_WAVES_GLSL, WAVE_UNIFORMS } from './waves';
@@ -12,9 +13,8 @@ import { SEA_WAVES_GLSL, WAVE_UNIFORMS } from './waves';
 export const WAKE_LIFE = 10;
 const TRAIL_LIFE = WAKE_LIFE * 0.75;
 /**
- * Slots for boats' wakes, and stern points kept per boat. A boat new to the pool takes the slot whose boat fed longest
- * ago, wherever it is; with more boats under way than slots, the newcomers take that slot from one another every frame
- * and none of them draws a wake (rooms hold eight players and the sim has no boats of its own, so it never comes to that).
+ * A new boat takes the least recently used slot that has not already been fed this frame.
+ * Rooms hold eight players. Twin floats only fly in single player.
  */
 export const WAKE_BOATS = 8;
 export const WAKE_POINTS = 40;
@@ -29,13 +29,13 @@ const RIBBONS = 3;
 const RIBBON_VERTS = (WAKE_POINTS + 1) * 2;
 
 /**
- * The churned water right behind the stern (the propeller's wash) boils for this long (s) after it was left, white
- * across the hull's width, before it settles into the trail's patches.
+ * How long (s) the fresh wash boils after it was left by the stern.
  */
 export const WAKE_BOIL = 2.5;
 
 const WAKE_VS = /* glsl */ `
 attribute vec4 aFoam;
+uniform vec2 uWakeDrift;
 varying vec4 vFoam;
 varying vec2 vXZ;
 #include <common>
@@ -43,7 +43,7 @@ varying vec2 vXZ;
 ${SEA_WAVES_GLSL}
 void main() {
   vFoam = aFoam;
-  vXZ = position.xz;
+  vXZ = position.xz - uWakeDrift * aFoam.w;
   vec3 d = uDisplace * seaDisplace(position.xz);
   // A few centimetres over the surface it follows, under the hull's own foam ring.
   vec4 mvPosition = viewMatrix * vec4(position.x + d.x, ${WATER_Y.toFixed(1)} + 0.04 + d.y, position.z + d.z, 1.0);
@@ -71,33 +71,49 @@ float wakeNoise(vec2 p) {
   return mix(mix(wakeHash(i), wakeHash(i + vec2(1.0, 0.0)), f.x), mix(wakeHash(i + vec2(0.0, 1.0)), wakeHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 void main() {
-  // vFoam: strength, across the ribbon (-1..1), 0 for the trail or 1 for an arm, and the age (s) of the water.
-  float u = abs(vFoam.y);
-  // The churned trail is fullest down its middle; an arm is a narrow line of broken water along its crest.
-  float across = mix(1.0 - u * u, 1.0 - smoothstep(0.1, 1.0, u), vFoam.z);
-  // Foam stays put on the water: patches, lace and speckle. Fresh and thick it covers the ribbon but for a few holes; as
-  // it fades only its densest patches are left. Under the trail's foam the churned, aerated water shows pale turquoise.
-  float fine = wakeNoise(vXZ * 19.0 + 1.7);
-  float n = wakeNoise(vXZ * 0.9) * 0.45 + wakeNoise(vXZ * 2.6 + 7.1) * 0.3 + wakeNoise(vXZ * 7.3 + 3.3) * 0.15 + fine * 0.1;
-  // Behind the stern the wash boils (WAKE_BOIL; with the sea's near detail, on High): its own finer foam, rolling over
-  // itself, two samples that slide apart and cross-fade each 0.77 s, so it churns without ever jumping; it whitens the
-  // trail's middle as it settles.
-  float boil = uSeaNear * (1.0 - smoothstep(0.0, ${WAKE_BOIL.toFixed(1)}, vFoam.w)) * (1.0 - vFoam.z) * vFoam.x;
+  // Strength, signed distance across the strip, crest (1) or wash (0), age.
+  float k = vFoam.x;
+  float crest = vFoam.z;
+  float age = vFoam.w;
+  float px = max(length(dFdx(vXZ)), length(dFdy(vXZ)));
+  if (k <= 0.004) discard;
+
+  // Stretch the patches around larger eddies. All four scales ride the water.
+  // Fade the finest two before their bubbles get smaller than a pixel.
+  float swell = wakeNoise(vXZ * 0.93);
+  float curl = wakeNoise(vXZ * 2.76 + vec2(1.9, -0.8) * swell);
+  float film = mix(wakeNoise(vXZ * 7.8 + curl * 1.3), 0.5, smoothstep(0.055, 0.16, px));
+  float fine = mix(wakeNoise(vXZ * 22.0 + 1.7), 0.5, smoothstep(0.016, 0.065, px));
+
+  // Near the hull the bubbles roll over each other. Blend two moving fields
+  // through their wraps without raising the whole centre to solid white.
+  float boil = uSeaNear * (1.0 - smoothstep(0.0, ${WAKE_BOIL.toFixed(1)}, age)) * (1.0 - crest) * k;
   if (boil > 0.0) {
     float ta = fract(uTime * 1.3);
     float tb = fract(uTime * 1.3 + 0.5);
     vec2 roll = vec2(1.9, -1.3);
-    float churn = mix(wakeNoise(vXZ * 4.1 + roll * ta), wakeNoise(vXZ * 4.1 + 11.3 + roll * tb), abs(ta * 2.0 - 1.0));
-    n = mix(n, 0.55 + 0.45 * churn + 0.2 * fine, boil * (1.0 - u * u));
+    vec2 p = vXZ * 4.1 + vec2(curl, swell);
+    float churn = mix(wakeNoise(p + roll * ta), wakeNoise(p + 11.3 + roll * tb), abs(ta * 2.0 - 1.0));
+    curl = mix(curl, churn, 0.72 * boil);
   }
-  float edge = 0.62 - 0.5 * vFoam.x * across;
-  float foam = smoothstep(edge, edge + 0.16, n);
-  float churn = 0.4 * vFoam.x * across * (1.0 - vFoam.z);
-  float a = max(0.9 * across * foam, churn);
-  if (a < 0.004) discard;
-  // Bubbles shade the foam a little, lighter where it is thickest.
-  vec3 white = vec3(0.9, 0.94, 0.95) * (0.82 + 0.25 * fine + 0.15 * foam);
-  gl_FragColor = vec4(mix(vec3(0.42, 0.75, 0.74), white, foam) * uLight, a);
+
+  // The crest wanders a little inside its ribbon. Behind the stern the foam
+  // expands into a ragged fan, with cooler aerated water visible through it.
+  float wobble = (swell - 0.5) * 0.63 + (curl - 0.5) * 0.33;
+  float edge = 1.0 - smoothstep(0.58, 1.0, abs(vFoam.y));
+  float u = abs(vFoam.y + wobble);
+  float fan = 1.0 - smoothstep(0.04, 0.98, u + 0.21 * (film - 0.5));
+  float lip = 1.0 - smoothstep(0.025, 0.53 + 0.31 * curl, u);
+  float shape = mix(fan, lip, crest) * edge;
+  float lace = 1.0 - smoothstep(0.017, 0.17, abs(0.64 * film + 0.36 * curl - 0.53));
+  float density = 0.22 * swell + 0.29 * curl + 0.23 * film + 0.21 * fine + 0.13 * lace;
+  float threshold = 0.6 - 0.16 * k * shape + 0.034 * crest;
+  float bubbles = smoothstep(threshold - 0.085, threshold + 0.11, density);
+  float haze = mix(0.28, 0.09, crest) * (0.64 + 0.72 * curl);
+  float alpha = k * shape * mix(haze, 0.89, bubbles);
+  if (alpha < 0.004) discard;
+  vec3 white = vec3(0.85, 0.93, 0.96) * (0.77 + 0.25 * fine + 0.13 * film);
+  gl_FragColor = vec4(mix(vec3(0.28, 0.66, 0.72), white, bubbles) * uLight, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -118,6 +134,8 @@ interface WakeSlot {
   next: number;
   /** Half the hull's width (m), and the stern as fed this frame (fed false: not under way this frame). */
   halfW: number;
+  /** Port (+1) or starboard (-1) pontoon. A single hull is 0. */
+  floatSide: number;
   fed: boolean;
   hx: number;
   hz: number;
@@ -138,6 +156,7 @@ export class BoatWakes {
   private readonly pos: Float32Array;
   private readonly foam: Float32Array;
   private readonly slots: WakeSlot[] = [];
+  private readonly drift = new THREE.Vector2();
   /** The scene light the foam takes (Effects.setLight). */
   readonly light: THREE.Color;
   /** Stern points drawn in the last update, for tests and probes. */
@@ -164,7 +183,7 @@ export class BoatWakes {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: WAKE_VS,
       fragmentShader: WAKE_FS,
-      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLight: { value: new THREE.Color(1, 1, 1) }, uTime: { value: 0 }, uSeaNear: { value: 0 } }]), ...waveUniformsOf(seaWaveUniforms()) },
+      uniforms: { uWakeDrift: { value: this.drift }, ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLight: { value: new THREE.Color(1, 1, 1) }, uTime: { value: 0 }, uSeaNear: { value: 0 } }]), ...waveUniformsOf(seaWaveUniforms()) },
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -177,7 +196,7 @@ export class BoatWakes {
     this.mesh.visible = false;
     const f = () => new Float32Array(WAKE_POINTS);
     for (let i = 0; i < WAKE_BOATS; i++) {
-      this.slots.push({ id: -1, x: f(), z: f(), dx: f(), dz: f(), speed: f(), k: f(), t: f(), count: 0, next: 0, halfW: 1, fed: false, hx: 0, hz: 0, hdx: 0, hdz: 1, hSpeed: 0, hk: 0, seen: -Infinity, drawn: 0 });
+      this.slots.push({ id: -1, x: f(), z: f(), dx: f(), dz: f(), speed: f(), k: f(), t: f(), count: 0, next: 0, halfW: 1, floatSide: 0, fed: false, hx: 0, hz: 0, hdx: 0, hdz: 1, hSpeed: 0, hk: 0, seen: -Infinity, drawn: 0 });
     }
   }
 
@@ -190,20 +209,26 @@ export class BoatWakes {
     if (u.uSeaNear) this.mat.uniforms.uSeaNear = u.uSeaNear;
   }
 
+  /** The wind carries older foam a little way downwind. The head stays attached. */
+  setWind(wind: { x: number; z: number } | null): void {
+    this.drift.set((wind?.x ?? 0) * 0.018, (wind?.z ?? 0) * 0.018);
+  }
+
   /**
    * Boat `id`, its stern at (x, z) going along the unit (dx, dz) at `speed` m/s with wake strength `k` (boatWakeLevel)
    * and half its hull's width `halfW`, is under way this frame. The point is taken in the next update.
    */
-  feed(id: number, x: number, z: number, dx: number, dz: number, speed: number, k: number, halfW: number): void {
+  feed(id: number, x: number, z: number, dx: number, dz: number, speed: number, k: number, halfW: number, floatSide = 0): void {
     let slot: WakeSlot | null = null;
-    // Its own slot, else the one whose boat fed longest ago (its wake has faded, or will be the least missed); a slot
-    // taken this frame counts as the oldest until the update, so a second newcomer this frame takes it over.
-    let oldest = this.slots[0]!;
+    // Two pontoons can arrive on the same frame. Reserve their slots as
+    // they feed, before update() has stamped either with the current time.
+    let oldest: WakeSlot | null = null;
     for (const s of this.slots) {
       if (s.id === id) slot = s;
-      if (s.seen < oldest.seen) oldest = s;
+      if (!s.fed && (!oldest || s.seen < oldest.seen)) oldest = s;
     }
     if (!slot) {
+      if (!oldest) return;
       slot = oldest;
       slot.id = id;
       slot.count = 0;
@@ -212,6 +237,7 @@ export class BoatWakes {
     }
     slot.fed = true;
     slot.halfW = halfW;
+    slot.floatSide = floatSide;
     slot.hx = x;
     slot.hz = z;
     slot.hdx = dx;
@@ -223,15 +249,19 @@ export class BoatWakes {
   /** Takes the points fed since the last update and rewrites the ribbons for renderer time `now`. */
   update(now: number): void {
     let drawn = 0;
+    let used = 0;
     for (let b = 0; b < WAKE_BOATS; b++) {
       const s = this.slots[b]!;
       if (s.fed) {
         s.seen = now;
         this.take(s, now);
       }
-      drawn += this.lay(s, b, now);
+      const points = this.lay(s, b, now);
+      if (points) used = b + 1;
+      drawn += points;
       s.fed = false;
     }
+    this.geo.setDrawRange(0, used * RIBBONS * WAKE_POINTS * 6);
     this.points = drawn;
     this.mesh.visible = drawn > 0;
     // The boil's cross-fade repeats every 1 / 1.3 s, so the clock wraps there without a jump (and stays precise).
@@ -246,7 +276,9 @@ export class BoatWakes {
   private take(s: WakeSlot, now: number): void {
     const last = (s.next + WAKE_POINTS - 1) % WAKE_POINTS;
     const gap = s.count > 0 ? Math.hypot(s.hx - s.x[last]!, s.hz - s.z[last]!) : Infinity;
-    if (gap > WAKE_JUMP) s.count = 0;
+    // A reversal moves the trailing end from the stern to the bow. Never
+    // connect their opposite-facing crests across the hull.
+    if (gap > WAKE_JUMP || s.hdx * s.dx[last]! + s.hdz * s.dz[last]! < -0.5) s.count = 0;
     else if (gap < WAKE_STEP) return;
     const i = s.next;
     s.x[i] = s.hx;
@@ -268,6 +300,7 @@ export class BoatWakes {
     let n = 0;
     let x = 0;
     let z = 0;
+    let lastDx = 0, lastDz = 0, lastAge = 0;
     for (let j = 0; j <= WAKE_POINTS; j++) {
       let dx: number;
       let dz: number;
@@ -286,7 +319,7 @@ export class BoatWakes {
         const back = s.fed ? j - 1 : j;
         if (back >= s.count) break;
         const i = (s.next + WAKE_POINTS - 1 - back) % WAKE_POINTS;
-        age = now - s.t[i]!;
+        age = Math.max(0, now - s.t[i]!);
         if (!(age < WAKE_LIFE)) break;
         x = s.x[i]!;
         z = s.z[i]!;
@@ -296,20 +329,41 @@ export class BoatWakes {
         k = s.k[i]!;
       }
       n++;
+      // At high speed the distance budget can run out before the age
+      // budget. Taper the last few samples instead of cutting a square end.
+      k *= Math.min(1, (WAKE_POINTS - j - (s.fed ? 0 : 1)) / 6);
+      x += this.drift.x * age;
+      z += this.drift.y * age;
       const trail = k * Math.max(0, 1 - age / TRAIL_LIFE) ** 2;
       const arm = 0.8 * k * Math.max(0, 1 - age / WAKE_LIFE) ** 1.5;
-      // The trail widens slowly from the hull's width; each arm runs out from the hull's side at the Kelvin angle,
-      // KELVIN times the distance the boat has gone since, and its broken crest widens as it goes. (-dz, dx) is left
-      // of the heading of travel.
-      const trailW = s.halfW * 0.7 + 0.3 * age;
-      const out = s.halfW * 0.85 + KELVIN * speed * age;
-      const armW = 0.3 + 0.1 * age;
+      const distance = speed * age;
+      const trailW = s.halfW * 0.97 + 0.50 * (distance / (distance + 3)) + 0.31 * age;
+      const out = s.halfW * 0.85 + KELVIN * distance;
+      const armW = 0.34 + 0.12 * age;
+      // Once the inner wave approaches the turn radius, its successive
+      // crests would fold back over each other. Shed it through the turn.
+      const bend = (lastDx * dz - lastDz * dx) * out / Math.max(0.4, speed * (age - lastAge));
+      lastDx = dx;
+      lastDz = dz;
+      lastAge = age;
       this.vertex(b, 0, j, x, z, -dz * trailW, dx * trailW, trail, 0, age);
-      this.vertex(b, 1, j, x - dz * out, z + dx * out, -dz * armW, dx * armW, arm, 1, age);
-      this.vertex(b, 2, j, x + dz * out, z - dx * out, -dz * armW, dx * armW, arm, 1, age);
+      for (let r = 1; r <= 2; r++) {
+        const side = r === 1 ? -1 : 1;
+        // Only the outboard crests of twin floats fan out into open water.
+        // Their inboard waves dissipate in the narrow gap between hulls.
+        const inner = s.floatSide === -side;
+        const spread = side * (inner ? Math.min(0.78, out) : out);
+        const energy = inner ? 0.42 * arm * (1 - smoothstep(0, 1.6, distance)) : arm * (1 - smoothstep(0.36, 0.9, side * bend));
+        const width = inner ? 0.22 : armW;
+        this.vertex(b, r, j, x + dz * spread, z - dx * spread, -dz * width, dx * width, energy, 1, age);
+      }
     }
-    // The rest collapse onto the last point drawn; with none drawn the slot was collapsed already.
-    if (n > 0 || s.drawn > 0) for (let j = n; j <= WAKE_POINTS; j++) for (let r = 0; r < RIBBONS; r++) this.vertex(b, r, j, x, z, 0, 0, 0, 0, WAKE_LIFE);
+    // Collapse each strip at its own tip. Pulling the last crest all the way
+    // back to the centre makes a long triangle when the waves lift one side.
+    if (n > 0 || s.drawn > 0) for (let r = 0; r < RIBBONS; r++) {
+      const tip = ((b * RIBBONS + r) * RIBBON_VERTS + Math.max(0, n - 1) * 2) * 3;
+      for (let j = n; j <= WAKE_POINTS; j++) this.vertex(b, r, j, this.pos[tip]!, this.pos[tip + 2]!, 0, 0, 0, 0, WAKE_LIFE);
+    }
     s.drawn = n;
     return n;
   }
