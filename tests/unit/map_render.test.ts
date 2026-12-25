@@ -8,7 +8,7 @@ import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
 import { VERGE_RING } from '../../src/render/country/verges';
 import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, FLOWER_RING } from '../../src/render/quality';
-import { COUNTY, PAPER } from '../../src/ui/cityMap';
+import { COUNTY, PAPER, RADAR, RADAR_COUNTY, paintMap } from '../../src/ui/cityMap';
 import { MapImage, MAP_SCALE } from '../../src/ui/mapRender';
 import { BRIDGE_ARCH } from '../../src/world/country';
 import { world } from './helpers';
@@ -91,8 +91,8 @@ function colorAt(canvas: object, px: number, py: number): string {
 
 describe('the map of Les Collines County', () => {
   const map = new MapImage(W);
-  // The map is drawn in world metres, the recorder's coordinates; the radar's shade over it all (in pixels) comes last.
-  const at = (x: number, z: number) => colorAt(map.canvas, x, z);
+  const full = document.createElement('canvas');
+  paintMap(full.getContext('2d')!, W, MAP_SCALE);
 
   it('spans the world out past the county, and keeps the turf canvas to the city', () => {
     expect([map.canvas.width, map.canvas.height]).toEqual([b.worldMaxX - b.worldMinX, b.worldMaxZ - b.worldMinZ]);
@@ -102,29 +102,36 @@ describe('the map of Les Collines County', () => {
     expect(map.turf.width * map.turf.height).toBeLessThan((b.beachStartX - b.landMinX) * (b.landMaxZ - b.landMinZ) * MAP_SCALE * MAP_SCALE);
   });
 
-  it('fills its land, plots and beach, and leaves the sound the sea', () => {
-    expect(at(-1250, -300)).toBe(COUNTY.land);
-    expect(at(-970, -60)).toBe(COUNTY.farm);
-    expect(at(-840, -250)).not.toBe(COUNTY.land);
-    expect(at(-696, -100)).toBe(COUNTY.beach);
-    expect(at(-600, 0)).toBe(PAPER.sea);
-    // The valley: its land, the vineyard's plot and the pine wood's (off their hills, whose shading is drawn over them), the
-    // lake's water in the middle of its plot with its beach round it, and the sea past its coast.
-    expect(at(-2250, 300)).toBe(COUNTY.land);
-    expect(at(-2000, 270)).toBe(COUNTY.farm);
-    expect(at(-1700, -90)).toBe(COUNTY.wild);
-    expect(at(-2095, -282)).toBe(PAPER.lake);
-    expect(at(-2155 + 2, -288)).toBe(COUNTY.beach);
-    expect(at(-2320, -100)).toBe(PAPER.sea);
-  });
+  describe.each([
+    { mode: 'paper', canvas: full, waterAndRoad: PAPER, county: COUNTY },
+    { mode: 'radar', canvas: map.canvas, waterAndRoad: RADAR, county: RADAR_COUNTY },
+  ])('$mode', ({ canvas, waterAndRoad, county }) => {
+    const at = (x: number, z: number) => colorAt(canvas, x, z);
 
-  it('strokes its highway and its country roads at their widths, over the causeway and the bridge', () => {
-    expect(at(-1330, 0)).toBe(PAPER.highway);
-    expect(at(-1330 + 7.5, 0)).toBe(PAPER.highway);
-    expect(at(-1330 + 9, 0)).not.toBe(PAPER.highway);
-    expect(at(-840, -330)).toBe(PAPER.street);
-    expect(at(-600, -268)).toBe(PAPER.highway);
-    expect(at(-600, 268)).toBe(PAPER.highway);
+    it('fills its land, plots and beach, and leaves the sound the sea', () => {
+      expect(at(-1250, -300)).toBe(county.land);
+      expect(at(-970, -60)).toBe(county.farm);
+      expect(at(-840, -250)).not.toBe(county.land);
+      expect(at(-696, -100)).toBe(county.beach);
+      expect(at(-600, 0)).toBe(waterAndRoad.sea);
+      // The valley: its land, the vineyard's plot and the pine wood's (off their hills, whose shading is drawn over them), the
+      // lake's water in the middle of its plot with its beach round it, and the sea past its coast.
+      expect(at(-2250, 300)).toBe(county.land);
+      expect(at(-2000, 270)).toBe(county.farm);
+      expect(at(-1700, -90)).toBe(county.wild);
+      expect(at(-2095, -282)).toBe(waterAndRoad.lake);
+      expect(at(-2155 + 2, -288)).toBe(county.beach);
+      expect(at(-2320, -100)).toBe(waterAndRoad.sea);
+    });
+
+    it('strokes its highway and its country roads at their widths, over the causeway and the bridge', () => {
+      expect(at(-1330, 0)).toBe(waterAndRoad.highway);
+      expect(at(-1330 + 7.5, 0)).toBe(waterAndRoad.highway);
+      expect(at(-1330 + 9, 0)).not.toBe(waterAndRoad.highway);
+      expect(at(-840, -330)).toBe(waterAndRoad.street);
+      expect(at(-600, -268)).toBe(waterAndRoad.highway);
+      expect(at(-600, 268)).toBe(waterAndRoad.highway);
+    });
   });
 });
 

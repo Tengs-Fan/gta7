@@ -88,48 +88,68 @@ body {
   flex-direction: column;
   align-items: flex-end;
   gap: 5px;
-  padding: 12px 14px;
-  min-width: 174px;
-  width: 190px;
-  border-top: 2px solid var(--accent);
-  background: linear-gradient(135deg, rgba(14, 23, 27, 0.86), rgba(14, 23, 27, 0.55));
+  padding: 4px 2px 8px;
+  width: 172px;
+  isolation: isolate;
+  position: relative;
+}
+
+.hud-tr::before,
+.drive-panel::before {
+  content: '';
+  z-index: -1;
+  position: absolute;
+  inset: -40px -32px -24px -36px;
+  background: radial-gradient(ellipse 97% 77% at 76% 39%, #07131cf0, #07131ca6 40%, transparent 74%);
 }
 
 .hud-row {
   display: flex;
+  width: 100%;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wallet {
+  text-align: right;
+  text-shadow: 0 2px 4px #000;
 }
 
 .clock {
   font-weight: 700;
-  font-size: 19px;
-  letter-spacing: 1px;
-  text-shadow: var(--outline);
+  font-size: 17px;
+  line-height: 1;
+  letter-spacing: 2px;
+  color: #d3e1e4;
+  margin-bottom: 4px;
 }
 
 .weapon {
-  width: 68px;
-  height: 38px;
-  border-radius: 0;
-  background: rgba(246, 238, 219, 0.05);
-  border: 1px solid var(--line);
+  width: 58px;
+  height: 42px;
   position: relative;
   display: grid;
   place-items: center;
+  border-left: 2px solid var(--accent);
+  background: linear-gradient(100deg, #09131dd9, transparent);
+  transform: skew(-9deg);
+}
+
+.weapon span {
+  transform: skew(9deg);
 }
 
 .weapon svg {
   width: 48px;
   height: 27px;
   fill: var(--text);
-  filter: drop-shadow(0 0 2px #000);
+  filter: drop-shadow(0 1px 2px #000);
 }
 
 .weapon .ammo {
   position: absolute;
-  bottom: -5px;
-  right: 4px;
+  bottom: -4px;
   font-weight: 700;
   font-size: 14px;
   text-shadow: var(--outline);
@@ -138,16 +158,17 @@ body {
 .bars {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  width: 146px;
+  gap: 3px;
+  width: 100%;
+  margin-top: 3px;
+  transform: skew(-16deg);
+  filter: drop-shadow(0 1px 2px #000);
 }
 
 .bar {
-  height: 5px;
-  border: none;
-  background: rgba(0, 0, 0, 0.45);
-  border-radius: 0;
-  overflow: hidden;
+  height: 6px;
+  background: #0d1a24dc;
+  mask-image: repeating-linear-gradient(90deg, black 0 calc(20% - 2px), transparent calc(20% - 2px) 20%);
 }
 
 .bar > i {
@@ -163,7 +184,7 @@ body {
 }
 
 .bar.health.ok > i {
-  background: linear-gradient(180deg, #9ae68b, #49a83c);
+  background: #74e7ba;
 }
 
 .bar.armor > i {
@@ -187,8 +208,8 @@ body {
   font-family: 'Anton', Impact, sans-serif;
   font-size: 26px;
   line-height: 1;
-  color: var(--money);
-  text-shadow: var(--outline), 0 0 12px rgba(0, 0, 0, 0.6);
+  color: #fff9ea;
+  text-shadow: 0 2px 4px #000;
   letter-spacing: 1px;
 }
 
@@ -338,10 +359,20 @@ body {
   width: 174px;
   height: 174px;
   border-radius: 50%;
-  border: 3px solid rgba(14, 23, 27, 0.9);
-  box-shadow: 0 0 0 1px rgba(246, 238, 219, 0.5), 0 6px 20px rgba(0, 0, 0, 0.3);
+  border: 3px solid #101e28;
+  box-shadow: 0 0 0 1px #e4fbff99, 0 5px 18px #0007;
   overflow: hidden;
   background: #0d1a26;
+}
+
+.radar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 14px #02111ea6;
+  background: repeating-conic-gradient(#eefbffa8 0 1deg, transparent 1deg 15deg);
+  mask-image: radial-gradient(closest-side, transparent 94%, black 95%);
 }
 
 .radar canvas {
@@ -2139,54 +2170,95 @@ body {
   right: 26px;
   /* Above the keys line: two rows of keys on their backing reach 82 px up. */
   bottom: 90px;
-  width: 174px;
-  padding: 12px 15px;
-  background: linear-gradient(135deg, rgba(14, 23, 27, 0.84), rgba(14, 23, 27, 0.65));
-  border-top: 2px solid var(--accent);
+  width: 184px;
+  isolation: isolate;
+  color: #fff9ea;
+  text-shadow: 0 2px 4px #000;
+}
+
+.drive-panel::before {
+  inset: -26px -34px -26px -20px;
+  background: radial-gradient(ellipse 84% 64% at 59% 55%, #07131cf2, #07131c99 40%, transparent 70%);
+}
+
+.rev-sweep {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  color: #89f5d9;
+  filter: drop-shadow(0 1px 2px #0008);
 }
 
 .drive-speed {
   display: flex;
-  align-items: baseline;
-  gap: 9px;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 22px 5px 4px 0;
   line-height: 1.2;
+  transform: skew(-8deg);
 }
 
 .drive-speed strong {
   font-family: 'Anton', Impact, sans-serif;
-  font-size: 51px;
+  font-size: 53px;
   font-weight: 400;
-  letter-spacing: 2px;
+  letter-spacing: 1px;
   font-variant-numeric: tabular-nums;
 }
 
-.drive-speed span {
-  color: var(--accent);
+.transmission {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
   font-size: 12px;
   letter-spacing: 1px;
   font-weight: 700;
 }
 
+.transmission b {
+  width: 30px;
+  text-align: center;
+  font-size: 24px;
+  line-height: 1.1;
+  color: #07131c;
+  background: #89f5d9;
+  text-shadow: none;
+}
+
+.redline .rev-sweep {
+  color: #ff7655;
+}
+
+.redline .transmission b {
+  background: #ff7655;
+}
+
 .drive-condition {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin: 6px 0;
+  gap: 8px;
+  justify-content: flex-end;
   font-size: 12px;
   font-weight: 700;
   color: #c4cfca;
-  letter-spacing: 0.5px;
+  letter-spacing: 1px;
+  text-shadow: var(--outline);
 }
 
 .drive-condition b {
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   letter-spacing: 0;
 }
 
 .drive-meter {
   height: 3px;
-  background: rgba(246, 238, 219, 0.12);
+  margin: 3px 0 0 auto;
+  width: 80%;
+  background: #0b161fbb;
+  box-shadow: 0 1px 3px #0009;
 }
 
 .drive-meter i {
@@ -2203,7 +2275,6 @@ body {
 
 .drive-panel.damaged .drive-condition span {
   color: #ff9179;
-  letter-spacing: 0;
 }
 
 /* The keys for the moment, on the help box's backing: a shadow alone was lost over a light pavement. */
@@ -2352,7 +2423,7 @@ body {
   .title-input-note { display: none; }
   .navigation { bottom: 190px; }
   .radar { width: 150px; height: 150px; }
-  .drive-panel { bottom: 90px; }
+  .drive-panel { width: 160px; bottom: 90px; }
   .drive-speed strong { font-size: 42px; }
   .hud.in-vehicle .zone { bottom: 220px; }
   .runs-panel h2 { font-size: 35px; }
@@ -2393,12 +2464,12 @@ body {
   .hud-left { left: 18px; top: 56px; width: min(420px, calc(100vw - 200px)); }
   .help { font-size: 15px; }
   .hud-right { right: 18px; width: 148px; }
-  .hud-tr { min-width: 148px; width: 148px; padding: 9px 11px; }
+  .hud-tr { min-width: 148px; width: 148px; padding: 3px; }
   .toast, .toast-prev { font-size: 15px; padding: 6px 10px; }
   .hud-tr .money { font-size: 24px; }
   /* 'RUSH HOUR 3:45' on one line in the 126 px inside the narrow cluster. */
   .hud-tr .status.timer { font-size: 18px; letter-spacing: 0; }
-  .bars { width: 126px; }
+  .bars { width: 100%; }
   .hud-tr .stars svg { width: 21px; height: 21px; }
   .radar { left: 18px; width: 140px; height: 140px; }
   .navigation { left: 18px; bottom: 182px; width: 190px; padding: 7px 8px; gap: 7px; }
@@ -2411,7 +2482,7 @@ body {
   .nav-detail { font-size: 12px; }
   .nav-arrow { width: 19px; height: 19px; flex-basis: 19px; }
   .subtitle { bottom: 254px; font-size: 20px; }
-  .drive-panel { right: 18px; width: 135px; bottom: 134px; padding: 9px 11px; }
+  .drive-panel { right: 18px; width: 135px; bottom: 134px; }
   .drive-speed strong { font-size: 36px; }
   .drive-speed { gap: 6px; }
   .drive-condition { letter-spacing: 0; font-size: 12px; }
@@ -2437,9 +2508,9 @@ body {
   .radar { width: 126px; height: 126px; }
   .navigation { bottom: 168px; }
   .quick-controls { font-size: 13px; max-width: 220px; bottom: 14px; gap: 3px 8px; }
-  .drive-panel { bottom: 76px; }
+  .drive-panel { bottom: 76px; width: 135px; }
   .drive-speed strong { font-size: 32px; }
-  .drive-condition { margin-top: 3px; }
+  .drive-speed { gap: 6px; padding-top: 18px; }
   .hud.in-vehicle .zone { bottom: 191px; }
   .help { font-size: 15px; }
   /* The offer card, compact enough to end above the radar (126 px from 26 px up) in a 400 px window. */
@@ -2452,7 +2523,7 @@ body {
   /* A crowded cluster (armour, a job line, stars with the evade bar and a four-line DISPATCH) must still leave room
      for the newest toast above the vehicle panel. */
   .hud-right { top: 14px; gap: 6px; }
-  .hud-tr { padding: 8px 12px; gap: 3px; }
+  .hud-tr { padding: 2px; gap: 3px; }
   .weapon { height: 32px; }
   .scanner { font-size: 14px; padding: 4px 10px 5px; }
   .toasts { gap: 4px; }

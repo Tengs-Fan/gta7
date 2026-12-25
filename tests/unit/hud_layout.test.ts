@@ -331,6 +331,30 @@ describe('the controls line and what stands round it', () => {
   });
 });
 
+it('shows live revs, shift, reverse and damage while driving', () => {
+  const { hud, run, el } = makeHud();
+  const sim = quickSim();
+  const v = sim.spawnVehicle('sedan', 0, 0, 0);
+  placeInCar(sim, v);
+  hud.bind(sim);
+  v.speed = v.forwardSpeed = 20;
+  v.gear = 3;
+  v.rpm = 0.92;
+  run(sim, 0.1);
+  expect(el.speed!.textContent).toBe('072');
+  expect(el.gear!.textContent).toBe('3');
+  expect(el.drive!.classList.contains('redline')).toBe(true);
+  expect(el.revs!.style).toMatchObject({ strokeDashoffset: '8' });
+  v.forwardSpeed = -4;
+  v.rpm = 0.35;
+  v.health = v.spec.health * 0.22;
+  run(sim, 0.1);
+  expect(el.gear!.textContent).toBe('R');
+  expect(el.drive!.classList.contains('redline')).toBe(false);
+  expect(el.condition!.textContent).toBe('22%');
+  expect(el.drive!.classList.contains('damaged')).toBe(true);
+});
+
 describe('headlight switch toast', () => {
   /** The player at the wheel of a sedan on the sand at `hours`, a quiet sim with its HUD bound and watching. */
   function drive(hours: number) {

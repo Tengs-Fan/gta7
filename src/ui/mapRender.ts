@@ -16,20 +16,14 @@ import { CALLER_COLOR, callers } from '../sim/witnesses';
 import { rectContains } from '../world/layout';
 import { laneAlong } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
-import { paintMap, paintTurf, turfBlocks } from './cityMap';
+import { paintMap, paintTurf, RADAR, turfBlocks } from './cityMap';
 
 export const MAP_SCALE = 1; // pixels per metre in the pre-rendered image
 const PACKAGE_COLOR = '#f5cd80';
 const RAMPAGE_COLOR = '#e8402c';
-/** Multiplied over the radar's picture. */
-const RADAR_SHADE = '#b4bcc6';
-/** The sea under it: what the radar shows past the picture's edge. */
-export const RADAR_SEA = '#4d7286';
+export const RADAR_SEA = RADAR.sea;
 
-/**
- * The map as the radar shows it (cityMap.ts draws it): one picture of the whole world at MAP_SCALE, a shade darker than the
- * full map's paper so that it does not glare beside the street, and the gang turf over it.
- */
+/** One cached night chart of the whole world with gang turf on a separate layer. */
 export class MapImage {
   readonly canvas: HTMLCanvasElement;
   /** The gang turf's tint over its blocks (only the city has any), drawn over `canvas` at (turfX, turfZ) px. */
@@ -48,12 +42,7 @@ export class MapImage {
     this.canvas.height = Math.ceil((b.worldMaxZ - b.worldMinZ) * MAP_SCALE);
     const ctx = this.canvas.getContext('2d')!;
     ctx.setTransform(MAP_SCALE, 0, 0, MAP_SCALE, -this.minX * MAP_SCALE, -this.minZ * MAP_SCALE);
-    paintMap(ctx, world, MAP_SCALE);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = RADAR_SHADE;
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.globalCompositeOperation = 'source-over';
+    paintMap(ctx, world, MAP_SCALE, 'radar');
     // The turf's picture is no larger than its blocks and their edges.
     const xs: number[] = [];
     const zs: number[] = [];

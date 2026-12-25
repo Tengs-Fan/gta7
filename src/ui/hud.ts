@@ -28,6 +28,16 @@ const navIcon = (kind: keyof typeof NAV_PATHS) => '<svg viewBox="0 0 24 24" aria
 
 const STAR = '<svg viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.2L12 18l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z"/></svg>';
 
+// The five-speed gearbox exposes normalized revs, so the sweep shows a fraction of redline.
+const REV_PATH = 'M5 66 Q23 9 77 9 H181';
+const REV_SWEEP = `
+  <svg class="rev-sweep" viewBox="0 0 184 70" aria-hidden="true" fill="none" stroke-width="8">
+    <path d="${REV_PATH}" stroke="#0b161f" stroke-width="11"/>
+    <path d="${REV_PATH}" pathLength="100" stroke="#697984" stroke-dasharray="2.6 0.9"/>
+    <path d="M155 9 H181" stroke="#f25748" stroke-dasharray="5 2"/>
+    <path d="${REV_PATH}" pathLength="100" stroke="currentColor" stroke-dasharray="100" data-el="revs"/>
+  </svg>`;
+
 interface BigMsg {
   text: string;
   sub: string;
@@ -273,9 +283,11 @@ export class Hud {
       <div class="district" data-el="place"><span>SAINT-AZUR</span><b data-el="district"></b></div>
       <div class="hud-right" data-el="column">
       <div class="hud-tr">
-        <div class="hud-row"><div class="clock" data-el="clock">00:00</div><div class="weapon" data-el="weapon"><span data-el="wicon"></span><span class="ammo" data-el="ammo"></span></div></div>
+        <div class="hud-row">
+          <div class="weapon" data-el="weapon"><span data-el="wicon"></span><span class="ammo" data-el="ammo"></span></div>
+          <div class="wallet"><div class="clock" data-el="clock">00:00</div><div class="money" data-el="money">$0</div></div>
+        </div>
         <div class="bars"><div class="bar health" data-el="hbar"><i data-el="health"></i></div><div class="bar armor" data-el="abar"><i data-el="armor"></i></div></div>
-        <div class="money" data-el="money">$0</div>
         <div class="money-delta" data-el="delta"></div>
         <div class="stars hidden" data-el="stars">${STAR.repeat(5)}</div>
         <div class="status hidden" data-el="status"></div>
@@ -291,7 +303,11 @@ export class Hud {
         <strong data-el="navDistance"></strong>
       </div>
       <div class="drive-panel hidden" data-el="drive">
-        <div class="drive-speed"><strong data-el="speed">000</strong><span>KM/H</span></div>
+        ${REV_SWEEP}
+        <div class="drive-speed">
+          <strong data-el="speed">000</strong>
+          <div class="transmission"><b data-el="gear"></b><span>KM/H</span></div>
+        </div>
         <div class="drive-condition"><span data-el="conditionLabel">CONDITION</span><b data-el="condition"></b></div>
         <div class="drive-meter"><i data-el="conditionFill"></i></div>
       </div>
@@ -1217,12 +1233,18 @@ export class Hud {
     if (v) {
       const speed = String(Math.round(v.speed * 3.6)).padStart(3, '0');
       if (el.speed!.textContent !== speed) el.speed!.textContent = speed;
+      const gear = v.reversing || v.forwardSpeed < -0.5 ? 'R' : String(v.gear);
+      if (el.gear!.textContent !== gear) el.gear!.textContent = gear;
+      const revs = Math.round(v.rpm * 100);
+      el.revs!.style.strokeDashoffset = String(100 - revs);
+      el.drive!.classList.toggle('redline', revs >= 86);
       const condition = Math.max(0, Math.min(1, v.condition));
       const conditionText = `${Math.round(condition * 100)}%`;
       if (el.condition!.textContent !== conditionText) el.condition!.textContent = conditionText;
       el.conditionFill!.style.transform = `scaleX(${condition})`;
       el.drive!.classList.toggle('damaged', condition < 0.3);
-      el.conditionLabel!.textContent = condition < 0.3 ? 'CRITICAL DAMAGE' : 'CONDITION';
+      const label = condition < 0.3 ? 'CRITICAL' : 'CONDITION';
+      if (el.conditionLabel!.textContent !== label) el.conditionLabel!.textContent = label;
     }
     // A boat has no handbrake. A passenger (a cab's fare) can only get out. On AzurLink his control is locked: F only
     // skips the ride. A swimmer cannot sprint or get into a car (a boat beside him has its own prompt).
@@ -1437,9 +1459,8 @@ export class Hud {
     // Planned once a second, drawn from where he is now.
     this.routeShown = trimRoute(this.route, p.x, p.z);
     if (this.routeShown.length > 1) {
-      ctx.strokeStyle = this.routeColor;
-      ctx.lineWidth = 6 / zoom;
       ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       ctx.beginPath();
       this.routeShown.forEach((pt, i) => {
         const x = (pt.x - this.map.minX) * MAP_SCALE;
@@ -1447,9 +1468,24 @@ export class Hud {
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
+      ctx.strokeStyle = '#09131dcc';
+      ctx.lineWidth = 9 / zoom;
+      ctx.stroke();
+      ctx.strokeStyle = this.routeColor;
+      ctx.lineWidth = 5 / zoom;
       ctx.stroke();
     }
     ctx.restore();
+
+    // Camera view ahead of the player arrow, even when looking backwards.
+    const cone = ctx.createRadialGradient(cx, cy, 5, cx, cy, 74);
+    cone.addColorStop(0, '#a5fcff70');
+    cone.addColorStop(1, '#a5fcff00');
+    ctx.fillStyle = cone;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 74, -2.23, -0.91);
+    ctx.fill();
 
     // Blips in screen space.
     const range = W / 2 - 10;
@@ -1480,14 +1516,15 @@ export class Hud {
     const nd = Math.hypot(n.x - cx, n.y - cy) || 1;
     const nx = cx + ((n.x - cx) / nd) * (W / 2 - 12);
     const ny = cy + ((n.y - cy) / nd) * (W / 2 - 12);
+    ctx.fillStyle = '#0d1c29';
+    ctx.beginPath();
+    ctx.arc(nx, ny, 10, 0, 2 * Math.PI);
+    ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 16px Rajdhani, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 3;
-    ctx.strokeText('N', nx, ny);
-    ctx.fillText('N', nx, ny);
+    ctx.fillText('N', nx, ny + 1);
     // Player arrow (relative to the camera).
     const meChar = this.me(sim).character;
     const ph = meChar.vehicle ? meChar.vehicle.heading : meChar.heading;
@@ -1495,13 +1532,14 @@ export class Hud {
     ctx.translate(cx, cy);
     ctx.rotate(-(ph - camYaw));
     ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#061522';
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(7, 8);
-    ctx.lineTo(0, 4);
-    ctx.lineTo(-7, 8);
+    ctx.moveTo(0, -13);
+    ctx.lineTo(9, 9);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(-9, 9);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
