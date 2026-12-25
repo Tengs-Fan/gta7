@@ -8,7 +8,7 @@ import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './c
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
-import { inletRoadDistance, onInlet, SILOS, TIDEGLASS, WORKSHOPS } from './country/inlet';
+import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, TIDEGLASS, WORKSHOPS } from './country/inlet';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
 import { harbourBuildings, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
@@ -159,6 +159,10 @@ export class StaticWorld {
         this.grid.addCircle(SILOS.x + (2 * k + 1 - SILOS.count) * SILOS.r, SILOS.z, SILOS.r, 0, 32, 'building');
       }
       for (const b of WORKSHOPS) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, b.height + 2, 'building');
+      for (const b of FREIGHT) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, CURB_H, CURB_H + b.height, 'wall');
+      const { x, z, half, post, clearance, top } = GANTRY;
+      for (const a of [x - half, x + half]) this.grid.addBox(a - post, z - post, a + post, z + post, CURB_H, top, 'pillar');
+      this.grid.addBox(x - half, z - post, x + half, z + post, clearance, top, 'wall');
       addNarrowsColliders(this.grid);
       addWayfindingColliders(this);
     }

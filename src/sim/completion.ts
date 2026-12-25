@@ -146,7 +146,13 @@ registerCompletion({
   id: 'stunts',
   group: 'collectibles',
   weight: 0.1,
-  rows: (view, me) => [{ id: 'stunts', group: 'collectibles', label: 'Unique stunt jumps', done: me.progress.stunts.length, total: view.world.layout.ramps.filter((r) => r.stunt).length }],
+  rows: (view, me) => {
+    // Any six jumps still earn the whole 10% on a save from before Glass Inlet.
+    const available = view.world.layout.ramps.filter((r) => r.stunt).length;
+    const total = Math.min(6, available);
+    const label = total < available ? `Stunt jumps (any ${total})` : 'Unique stunt jumps';
+    return [{ id: 'stunts', group: 'collectibles', label, done: Math.min(me.progress.stunts.length, total), total }];
+  },
 });
 
 registerCompletion({

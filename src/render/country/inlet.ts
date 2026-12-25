@@ -14,6 +14,7 @@ import { boulders, rockMaterial } from './hills';
 import type { CountryView } from './index';
 import { boxC, face, type V } from './parts';
 import { buildTideglass } from './tideglass';
+import { buildKilnYard } from './kilnYard';
 import { buildWorkshops } from './workshops';
 import { buildMuralSilos } from './muralSilos';
 
@@ -145,6 +146,7 @@ export function buildInlet(view: CountryView): void {
   }
   const rocks = banks(trim);
   tideClock(trim);
+  buildKilnYard(view, trim);
   buildTideglass(view, TIDEGLASS.x, TIDEGLASS.z, CURB_H);
   buildWorkshops(view);
   buildMuralSilos(view, SILOS.x, SILOS.z, CURB_H);

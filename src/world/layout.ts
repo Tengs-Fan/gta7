@@ -209,8 +209,10 @@ export interface Ramp {
   length: number;
   width: number;
   height: number;
-  /** A stunt ramp, a jump off it a stunt (the coast's five and the farm's kicker); Gravel Gulch's whoops and tabletops are not. */
+  /** Only the coast, farm and inlet ramps pay for a clean landing. */
   stunt: boolean;
+  /** A named water jump requires landing this far beyond the ramp lip, measured along its heading. */
+  gap?: { name: string; distance: number };
 }
 
 export interface Deck {

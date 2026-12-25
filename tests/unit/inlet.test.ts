@@ -4,12 +4,15 @@ import { inletSurfaces } from '../../src/render/country/inlet';
 import { CURB_H } from '../../src/world/constants';
 import { harbourBuildings, harbourZone, QUAY } from '../../src/world/country/harbour';
 import {
-  GLASS_INLET, INLET_BOX, INLET_JUNCTIONS, INLET_ROADS, INLET_SLIPS, INLET_TREES,
-  inletRoadDistance, inletShore, KILN_POINT, onInlet, SILOS, TIDEGLASS, WORKSHOPS,
+  FREIGHT, GANTRY, GLASS_GAP, GLASS_INLET, INLET_BOX, INLET_JUNCTIONS, INLET_ROADS, INLET_SLIPS, INLET_TREES,
+  inletRoadDistance, inletShore, KILN_POINT, onInlet, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
 } from '../../src/world/country/inlet';
 import { rectContains, rectCX, rectCZ } from '../../src/world/layout';
 import { laneX, laneZ } from '../../src/world/roads';
-import { world } from './helpers';
+import { places } from '../../src/sim/activities/places';
+import { completionRows } from '../../src/sim/completion';
+import { parseSave, serialize } from '../../src/sim/progress';
+import { input, makeSim, placeInCar, world } from './helpers';
 
 const w = world();
 
@@ -113,5 +116,87 @@ describe('Kiln Point and Glass Inlet', () => {
     expect(samples).toBeGreaterThan(2000);
     for (const m of meshes) m.geometry.dispose();
     material.dispose();
+  });
+});
+
+describe('Glass Gap on Cedar Street', () => {
+  // Drive the full approach from the junction with Pacific Way, then brake only once all four wheels are back down.
+  const cross = (kind: 'sports' | 'sportbike' | 'compact', offset: number, saved: number[] = []) => {
+    const sim = makeSim({ world: w, ambient: false, police: false, serviceVehicles: false });
+    sim.progress.stunts = [...saved];
+    const v = sim.spawnVehicle(kind, GLASS_GAP.x + offset, 116, 0);
+    placeInCar(sim, v);
+    const before = sim.progress.money;
+    let speed = 0, launch = 0, land = 0;
+    for (let t = 0; t < 14 * 60; t++) {
+      const air = v.airborne;
+      sim.update(1 / 60, input(land ? { brake: 1 } : { throttle: 1 }));
+      if (!air && v.airborne) {
+        speed = v.speed * 3.6;
+        launch = v.pos.z;
+      }
+      if (air && !v.airborne) land = v.pos.z;
+      if (v.inWater || (land && v.speed < 0.2)) break;
+    }
+    expect(launch).toBeCloseTo(GLASS_GAP.z + GLASS_GAP.length / 2, -1);
+    return { sim, v, speed, launch, land, bonus: sim.progress.money - before };
+  };
+
+  it('keeps both marked lines clear under the gantry, across the landing and between the studios', () => {
+    const { x, z, half } = GANTRY;
+    for (const d of [-1, 1]) {
+      expect(w.isFree(x + d * half, z, 0.3)).toBe(false);
+      for (const lane of YARD_LANES) {
+        const along = lane.maxZ - lane.minZ > lane.maxX - lane.minX;
+        const length = along ? lane.maxZ - lane.minZ : lane.maxX - lane.minX;
+        for (let i = 0; i <= length; i++) {
+          const px = along ? rectCX(lane) + d * 1.6 : lane.minX + i;
+          const pz = along ? lane.minZ + i : rectCZ(lane) + d * 1.6;
+          expect(w.isFree(px, pz, 1.08), [px, pz].join()).toBe(true);
+        }
+      }
+    }
+    for (const b of FREIGHT) {
+      expect(w.baseGround(rectCX(b), rectCZ(b))).toBe(CURB_H);
+      expect(w.isFree(rectCX(b), rectCZ(b), 0.2)).toBe(false);
+    }
+    expect(places(w).crane.minX).toBeGreaterThan(w.bounds.landMinX);
+  });
+
+  it('clears the channel from either lane with room to brake and pays once across a save', () => {
+    const gap = w.layout.ramps.find(r => r.gap)!;
+    expect(gap.id).toBeGreaterThan(5);
+    const first = cross('sports', -2.4);
+    expect(first.speed).toBeGreaterThan(150);
+    expect(first.land - first.launch).toBeGreaterThan(65);
+    expect(first.v.inWater).toBe(false);
+    expect(first.v.speed).toBeLessThan(0.2);
+    expect(first.v.pos.z).toBeLessThan(440);
+    expect(first.bonus).toBeGreaterThan(1000);
+    const save = parseSave(serialize(first.sim.progress, [], 0, 12, 1))!;
+    expect(save.stunts).toEqual([gap.id]);
+    const again = cross('sportbike', 2.4, save.stunts);
+    expect(again.land - again.launch).toBeGreaterThan(gap.gap!.distance);
+    expect(again.v.inWater).toBe(false);
+    expect(again.v.speed).toBeLessThan(0.2);
+    expect(again.bonus).toBe(0);
+    expect(again.sim.progress.stunts).toEqual([gap.id]);
+  });
+
+  it('counts a dry landing only, and keeps the full completion credit of older saves', () => {
+    const short = cross('compact', 0);
+    expect(short.speed).toBeLessThan(140);
+    expect(short.v.inWater).toBe(true);
+    expect(short.sim.progress.stunts).toEqual([]);
+    expect(short.bonus).toBe(0);
+    const { sim } = short;
+    const row = () => completionRows(sim, sim.players[0]!).find(r => r.id === 'stunts');
+    const jumps = w.layout.ramps.filter(r => r.stunt).map(r => r.id);
+    expect(jumps).toHaveLength(7);
+    expect(jumps.slice(0, 6)).toEqual([0, 1, 2, 3, 4, 5]);
+    for (const ids of [jumps.slice(0, 6), jumps.slice(1), jumps]) {
+      sim.progress.stunts = ids;
+      expect(row()).toMatchObject({ done: 6, total: 6 });
+    }
   });
 });

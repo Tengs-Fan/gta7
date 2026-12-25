@@ -5,8 +5,8 @@
 
 import { PAVILION, RAVEN, ravenContours, seawallPoint, SUMMIT_TRAILS, TRAILHEAD } from '../world/country/raven';
 import {
-  GLASS_INLET, INLET_BOX, INLET_EDGE, INLET_LAND, INLET_PROMENADE, inletLawn,
-  KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS,
+  GLASS_GAP, GLASS_INLET, INLET_BOX, INLET_EDGE, INLET_LAND, INLET_PROMENADE, inletLawn,
+  KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
 } from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
 import { countryDetails, hatchPatches, woodland } from './countryMap';
@@ -299,6 +299,9 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
   fillRect(ctx, { ...QUAY, maxX: -2871 }, ink.wood);
   fillRect(ctx, { ...QUAY, minX: -2871, maxX: -2852 }, block.park[0]);
   for (const minZ of [-24, 225]) fillRect(ctx, { minX: -2868, maxX: -2503, minZ, maxZ: minZ + 27 }, block.park[0]);
+  for (const lane of YARD_LANES) fillRect(ctx, lane, radar ? '#566879' : '#e4dbcd');
+  const { x, z, width, length } = GLASS_GAP;
+  fillRect(ctx, { minX: x - width / 2, minZ: z - length / 2, maxX: x + width / 2, maxZ: z + length / 2 }, radar ? '#eea15a' : '#ae6b3b');
   for (const b of harbourBuildings) {
     fillRect(ctx, b, block.downtown[b.h > TALL ? 2 : 1]);
     if (!radar && k > 0.65) {
@@ -783,6 +786,7 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
       { text: KILN_POINT, x: -2694, z: 460, size: 15, kind: 'district' as const, from: 0.42 },
       { text: GLASS_INLET, x: -2790, z: 322, size: 13, kind: 'water' as const, from: 0.48 },
       { text: 'Tideglass', x: TIDEGLASS.x, z: TIDEGLASS.z + 39, size: 12, kind: 'place' as const, from: 0.53 },
+      { text: GLASS_GAP.gap.name, x: GLASS_GAP.x, z: GLASS_GAP.z - 13, size: 12, kind: 'place' as const, from: 1.13 },
       { text: 'Mural Silos', x: SILOS.x, z: SILOS.z + 13, size: 12, kind: 'place' as const, from: 1.1 },
       { text: RAVEN, x: -2772, z: -202, size: 15, kind: 'district' as const, from: 0.45 },
       { text: NARROWS, ...rect(SPAN), z: 96, size: 12, kind: 'place' as const, from: 0.53 },

@@ -14,6 +14,11 @@ export function onVehicleLanded(sim: Sim, v: Vehicle): void {
   const air = v.airTime;
   const dist = Math.hypot(v.pos.x - v.launchX, v.pos.z - v.launchZ);
   if (air < 0.8 || dist < 12 || v.destroyed) return;
+  const site = sim.world.layout.ramps[ramp]!;
+  if (site.gap) {
+    const along = (v.pos.x - site.x) * Math.sin(site.heading) + (v.pos.z - site.z) * Math.cos(site.heading);
+    if (along < site.length / 2 + site.gap.distance || sim.world.waterDepth(v.pos.x, v.pos.z) > 0) return;
+  }
   // A ramp pays once, its first clean jump, double the jump's worth; jumped again it pays nothing. Paid every time, a
   // sports car's repeat off a coast ramp ($650 a jump, 5.4 s from a standing start 90 m back) was up to $2,300 a minute.
   const unique = !sim.progress.stunts.includes(ramp);
@@ -26,5 +31,5 @@ export function onVehicleLanded(sim: Sim, v: Vehicle): void {
     sim.events.emit('money', { amount: bonus });
   }
   sim.events.emit('stunt', { airTime: air, distance: dist, bonus, unique });
-  sim.events.emit('big', { text: unique ? 'UNIQUE STUNT BONUS!' : 'STUNT', sub: `${dist.toFixed(0)} m  ·  ${air.toFixed(1)} s  ·  ${unique ? formatMoney(bonus) : 'bonus already won'}`, style: 'stunt', duration: 3.5 });
+  sim.events.emit('big', { text: site.gap ? site.gap.name.toUpperCase() + ' CLEARED!' : unique ? 'UNIQUE STUNT BONUS!' : 'STUNT', sub: `${dist.toFixed(0)} m  ·  ${air.toFixed(1)} s  ·  ${unique ? formatMoney(bonus) : 'bonus already won'}`, style: 'stunt', duration: 3.5 });
 }

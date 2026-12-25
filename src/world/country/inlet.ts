@@ -11,7 +11,31 @@ import type { CountryRoad } from './index';
 export const KILN_POINT = 'Kiln Point';
 export const GLASS_INLET = 'Glass Inlet';
 export const TIDEGLASS = { x: -2462, z: 298, r: 25 };
-export const SILOS = { x: -2712, z: 368, r: 6, count: 5 };
+export const SILOS = { x: -2690, z: 368, r: 6, count: 5 };
+// A straight run south all the way down Cedar Street, across the water, and
+// through the twelve-metre opening between the studios. Keep the landing clear.
+export const GLASS_GAP = { x: -2740, z: 287, heading: 0, length: 14, width: 8, height: 3.36, stunt: true, gap: { name: 'Glass Gap', distance: 47 } };
+// Paved service lanes are shortcuts, outside the legal traffic graph.
+// The approach and landing are separated by open water on the map as well.
+const gapX = GLASS_GAP.x;
+export const YARD_LANES = [
+  mkRect(gapX - 5, -26, gapX + 5, 11),
+  mkRect(gapX - 5, 221, gapX + 5, 281),
+  mkRect(gapX - 5, 350, gapX + 5, 401),
+  mkRect(gapX - 5.9, 411, gapX + 5.9, 491),
+  mkRect(-2791, 448.1, gapX - 5.9, 457.9),
+  mkRect(gapX + 5.9, 448.1, -2665, 457.9),
+];
+export const GANTRY = { x: GLASS_GAP.x, z: 243, half: 5.8, post: 0.34, clearance: 6.5, top: 9.8 };
+// Kiln Point's stacks of timber packing cases share their footprints with the renderer.
+export const FREIGHT = [
+  [-2803, 369, 2], [-2803, 370.75, 1], [-2799, 369, 1], [-2793, 380, 2], [-2791, 380, 2],
+  [-2759, 377, 1], [-2757, 377, 1], [-2757, 378.75, 2], [-2727, 359, 2], [-2725, 359, 1],
+  [-2672, 382, 1], [-2670, 382, 2], [-2660, 359, 1], [-2658, 359, 1], [-2646, 351, 2],
+  [-2779, 449.25, 1], [-2777, 449.25, 2], [-2757, 456.7, 1], [-2730, 449.25, 2], [-2728, 449.25, 1],
+  [-2693, 456.75, 2], [-2691, 456.75, 1], [-2689, 456.75, 1], [-2687, 456.75, 1],
+].map(([x, z, n]) => ({ ...mkRect(x - 0.95, z - 0.8, x + 0.95, z + 0.8), layers: n, height: 1.32 * n }));
+
 export const INLET_BOX = mkRect(-3000, 144, -2360, 620);
 
 // Follow the water from the west end of the timber promenade, into the inlet and
@@ -98,10 +122,10 @@ function shed(x: number, z: number, w: number, depth: number, height: number, ba
 }
 export const WORKSHOPS = [
   shed(-2850, 424, 41, 53, 10, 3, 'KILN 04'),
-  shed(-2782, 419, 51, 29, 8.6, 4, 'HOT GLASS'),
-  shed(-2720, 419, 46, 29, 11, 3, 'INK & PAPER'),
-  shed(-2782, 458, 42, 25, 7, 3, 'WHEELHOUSE', true),
-  shed(-2730, 458, 58, 34, 10, 5, 'NIGHT SHIFT', true),
+  shed(-2782, 419, 36, 29, 8.6, 3, 'HOT GLASS'),
+  shed(-2734, 419, 60, 29, 11, 4, 'INK & PAPER'),
+  shed(-2782, 458, 36, 25, 7, 3, 'WHEELHOUSE', true),
+  shed(-2734, 458, 62, 34, 10, 5, 'NIGHT SHIFT', true),
   shed(-2648, 418, 48, 30, 10.4, 4, 'HULL NO. 6'),
   shed(-2853, 368, 45, 27, 8, 3, 'SAIL LOFT', true),
   shed(-2640, 357, 39, 33, 11, 3, 'MARINE WORKS', true),
@@ -141,6 +165,7 @@ for (let z = 149; z < 610; z += 9) for (let x = -2967; x < -2382; x += 9) {
 // Put an unbroken footpath down each side of a street. Split its straight
 // stretches at crossing ends, so a pedestrian waits on the kerb for the light.
 export function layInlet(layout: CityLayout): void {
+  layout.ramps.push({ id: layout.ramps.length, ...GLASS_GAP });
   const walks = layout.country.walks;
   const walk = (ax: number, az: number, bx: number, bz: number) => walks.push({ ax, az, bx, bz, spawn: true });
   const d = 7.5;
@@ -177,6 +202,24 @@ export function layInlet(layout: CityLayout): void {
     if (i % 2 === 0) addProp(layout, 'lamp', x, z, -Math.PI / 2 - a, 1, CURB_H);
     else addProp(layout, 'bench', x, z, Math.PI / 2 - a, 1, CURB_H);
   }
+  for (const d of [-1, 1]) {
+    addProp(layout, 'lamp', GLASS_GAP.x + d * 5.6, 278, -d * Math.PI / 2, 1);
+    addProp(layout, 'lamp', GLASS_GAP.x + d * 7, 359, -d * Math.PI / 2, 1);
+  }
+  // A restored ship unloader overlooks Glass Inlet. Its bogies flank the
+  // original tracks, leaving an open passage beside the jump.
+  addProp(layout, 'crane', -2773, 367, Math.PI, 1);
+  for (const x of [-2789, -2760, -2720, -2652, -2591]) {
+    addProp(layout, 'lamp', x, 390, Math.PI * 0.5, 1);
+    addProp(layout, 'bench', x + 1, 387, 0, 1);
+  }
+  // A line of shade trees, interspersed with waste bins and hydrants. The
+  // turning paths at both ends and the loading doors are kept clear.
+  for (const x of [-2835, -2818, -2758, -2716, -2692, -2624, -2580, -2524]) {
+    const dz = x === -2835 || x === -2716 || x === -2580 ? -1 : 1;
+    addProp(layout, 'tree', x, 406 + dz * 9.6, x, 0.87);
+    addProp(layout, x < -2716 ? 'bin' : 'hydrant', x - 3, 406 + dz * 6.2, 0, 1);
+  }
   for (const p of INLET_TREES) addProp(layout, p.pine ? 'pine' : 'tree', p.x, p.z, p.x * 2, p.size, CURB_H);
   for (const route of routes) {
     const at = pointsOn(route);
@@ -185,6 +228,7 @@ export function layInlet(layout: CityLayout): void {
       const { x, z, dx, dz } = at(i);
       const px = x - 6 * dz, pz = z + 6 * dx;
       if (inletRoadDistance(px, pz) < 5.9 || crossings.some(c => Math.abs(px - c) < 13 && Math.abs(dx) > 0.99)) continue;
+      if (YARD_LANES.some(lane => rectContains(lane, px, pz))) continue;
       addProp(layout, 'lamp', px, pz, Math.atan2(dz, -dx), 1, CURB_H);
     }
   }

@@ -37,7 +37,8 @@ function turf(view: CountryView): void {
   // Leave the road through to Raven Head and the approach to the inlet clear.
   strip(WEST, -2745, -24, 3);
   strip(-2735, -2503, -24, 3);
-  strip(WEST, -2551, 225, 252);
+  strip(WEST, -2745, 225, 252);
+  strip(-2735, -2551, 225, 252);
   strip(-2529, -2503, 225, 252);
   strip(WEST, EAST, 3, 13.7);
   strip(WEST, EAST, 18.3, 117, 18.3, 113);
@@ -267,7 +268,7 @@ export function buildCedarGardens(view: CountryView): void {
   bed(-2730.2, -1.4, 3.2, 2.1, 5, false);
   bed(-2556, 229, 3.1, 1.8, 4, false);
   bed(-2524, 229.7, 3.1, 1.9, 6, false);
-  for (const [x, z] of [[-2828, -1], [-2690, -20], [-2642, -2], [-2575, -18], [-2811, 230], [-2740, 246], [-2691, 231], [-2623, 245]]) {
+  for (const [x, z] of [[-2828, -1], [-2690, -20], [-2642, -2], [-2575, -18], [-2811, 230], [-2758, 246], [-2691, 231], [-2623, 245]]) {
     bed(x, z, rng.range(3.8, 5.5), rng.range(1.4, 2.2), rng.int(3, 6), false);
   }
   // Low grass spills out of the shade in short arcs, without a continuous border along the kerb.

@@ -158,7 +158,7 @@ export function layHarbour(layout: CityLayout, region: string): void {
     addProp(layout, 'lamp', -2887, z + 5, Math.PI / 2, 1);
   }
   for (let x = -2870; x < -2510; x += 17) {
-    for (const z of [-9, 237]) if (z > 0 ? Math.abs(x + 2540) > 10 : Math.abs(x + 2740) > 8) addProp(layout, 'pine', x, z + 3 * Math.sin(x), x, 0.95 + 0.22 * Math.sin(x));
+    for (const z of [-9, 237]) if (Math.abs(x + 2740) > 9 && (z < 0 || Math.abs(x + 2540) > 10)) addProp(layout, 'pine', x, z + 3 * Math.sin(x), x, 0.95 + 0.22 * Math.sin(x));
   }
   plantRavenHead(layout);
   layInlet(layout);

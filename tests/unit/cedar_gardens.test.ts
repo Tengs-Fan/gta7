@@ -25,7 +25,7 @@ describe('Cedar Harbour planting', () => {
         const x = pos.getX(i), z = pos.getZ(i);
         const pier = 116 + 5 * smoothstep(0, 16, -2852 - x);
         if (x < -2868 || x > -2503 || z < -24 || z > 252 ||
-            (z <= 3 && Math.abs(x + 2740) < 5) || (z >= 225 && Math.abs(x + 2540) < 11) ||
+            ((z <= 3 || z >= 225) && Math.abs(x + 2740) < 5) || (z >= 225 && Math.abs(x + 2540) < 11) ||
             (z > 3 && z < 225 && (x > -2852 || Math.abs(z - pier) < 2.5))) {
           stray.push({ name: mesh.name, x, z });
         }
@@ -44,5 +44,30 @@ describe('Cedar Harbour planting', () => {
       ray.ray.origin.set(x, 2, z);
       expect(ray.intersectObject(lawn)).toHaveLength(0);
     }
+  });
+});
+
+describe('the western approach to Coyote Pass', () => {
+  it('spreads the harbour sheets over separate frames, keeping city players out of the upload queue', () => {
+    expect(view.nextHarbourMap(222, 1)).toBeUndefined();
+    expect(view.nextHarbourMap(-840, 2)).toBeUndefined();
+    const maps = new Set<THREE.Texture>();
+    for (let i = 0; i < 60; i++) {
+      const t = 3 + i * 0.2;
+      const sheet = view.nextHarbourMap(-1150, t);
+      if (!sheet) break;
+      expect(maps.has(sheet)).toBe(false);
+      maps.add(sheet);
+      expect(view.nextHarbourMap(-1150, t + 1 / 30)).toBeUndefined();
+    }
+    for (const name of ['harbour-glass', 'harbour-brick', 'harbour-shops', 'harbour-trim', 'kiln-windows', 'kiln-displays', 'mural-silos']) {
+      const material = (view.group.getObjectByName(name) as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      expect(maps.has(material.map!), name).toBe(true);
+    }
+    expect(view.nextHarbourMap(-1525, 20)).toBeUndefined();
+    view.resetHarbourMaps();
+    expect(view.nextHarbourMap(-1150, 21)).toBe(maps.values().next().value);
+    view.setTier('high');
+    expect(view.nextHarbourMap(-1150, 22)).toBe(maps.values().next().value);
   });
 });

@@ -70,7 +70,8 @@ export function places(world: StaticWorld): Places {
   const lou = poi(world, 'lou');
   const bank = poi(world, 'bank');
   const pier = world.layout.decks.find((d) => d.name === 'Azur Pier')!;
-  const cranes = world.layout.props.filter((q) => q.kind === 'crane').sort((a, b) => a.x - b.x);
+  // Lou ships from Port Azur, across town from the crane on Glass Inlet.
+  const cranes = world.layout.props.filter((q) => q.kind === 'crane' && q.x >= world.bounds.landMinX).sort((a, b) => a.x - b.x);
   const crane = cranes[Math.floor(cranes.length / 2)] ?? { x: lou.x - 137, z: lou.z + 131, rot: 0 };
   // The parking lot across the street from the safehouse door: four bays along its east side, facing the wall.
   const bays = { x: 1.4, z: 25.2 };
