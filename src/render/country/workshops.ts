@@ -9,6 +9,7 @@ import { prism } from '../city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { canvas, noise, toTexture } from '../textures/misc';
 import type { CountryView } from './index';
+import { workshopSheet } from './workshopWindows';
 import { Atlas, boxC, face, tri, type V } from './parts';
 
 const FRAME: RGB = [0.042, 0.072, 0.081];
@@ -46,76 +47,26 @@ function brickSheet(): THREE.Texture {
 type Band = readonly [number, number];
 const uv = ([lo, hi]: Band, repeat = 1) => [0.003, lo + 0.001, repeat - 0.003, lo + 0.001, repeat - 0.003, hi - 0.001, 0.003, hi - 0.001];
 
-// The mullions also cut the glow pass. Draw the shop behind them just once for
-// each trade, into small atlas bands shared by all the windows down the block.
-function windows(atlas: Atlas, kind: 'pottery' | 'glass' | 'roof'): Band {
+// Frosted wired glass in the roof lanterns and back-of-house windows.
+function roofGlass(atlas: Atlas): Band {
   return atlas.band(480, ctx => {
     const rng = new Rng(29);
     const lit = ctx.canvas.width < 1024;
-    const cold = kind === 'roof';
     const bg = ctx.createLinearGradient(0, 0, 0, 480);
-    bg.addColorStop(0, cold ? '#41636f' : '#342e2b');
-    bg.addColorStop(0.28, cold ? '#83959b' : '#a77950');
-    bg.addColorStop(0.8, cold ? '#4e6872' : '#78533d');
+    bg.addColorStop(0, '#41636f');
+    bg.addColorStop(0.28, '#83959b');
+    bg.addColorStop(0.8, '#4e6872');
     bg.addColorStop(1, '#252e34');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 1024, 480);
-    if (!cold) {
-      for (const x of [220, 765]) {
-        ctx.fillStyle = '#261e19';
-        ctx.fillRect(x - 3, 0, 6, 84);
-        const glow = ctx.createRadialGradient(x, 103, 0, x, 123, 207);
-        glow.addColorStop(0, '#ffebc2');
-        glow.addColorStop(1, '#ffc36800');
-        ctx.fillStyle = glow;
-        ctx.fillRect(x - 216, 0, 432, 368);
-        ctx.fillStyle = '#fff4df';
-        ctx.fillRect(x - 49, 87, 98, 12);
-        ctx.fillStyle = '#3a3734';
-        ctx.beginPath();
-        ctx.moveTo(x - 67, 88);
-        ctx.lineTo(x - 22, 56);
-        ctx.lineTo(x + 22, 56);
-        ctx.lineTo(x + 67, 88);
-        ctx.fill();
-      }
-      for (const y of [225, 364]) {
-        ctx.fillStyle = '#2e2521';
-        ctx.fillRect(0, y, 1024, 13);
-        for (let x = 26; x < 1030; x += rng.int(53, 92)) {
-          const w = rng.int(14, 27);
-          const top = y - rng.int(47, 108);
-          const glass = kind === 'glass';
-          const glaze = ctx.createLinearGradient(x - w, top, x + w, top);
-          glaze.addColorStop(0, '#231e20');
-          glaze.addColorStop(0.34, rng.pick(glass ? ['#389697', '#517a88', '#e0b158'] : ['#b45e46', '#dbc092', '#8f7255']));
-          glaze.addColorStop(1, '#473434');
-          ctx.fillStyle = glaze;
-          ctx.beginPath();
-          const neck = w * (glass ? 0.28 : 0.64);
-          ctx.moveTo(x - neck, top);
-          ctx.lineTo(x + neck, top);
-          for (const sign of [1, -1]) {
-            if (sign > 0) ctx.bezierCurveTo(x + neck * 0.45, y - 36, x + w * 1.5, y - 41, x + w * 0.8, y);
-            else {
-              ctx.lineTo(x - w * 0.8, y);
-              ctx.bezierCurveTo(x - w * 1.5, y - 41, x - neck * 0.45, y - 36, x - neck, top);
-            }
-          }
-          ctx.fill();
-          ctx.fillStyle = '#f3d6ac75';
-          ctx.fillRect(x - neck, top, neck * 2, 4);
-        }
-      }
-    }
     // Glass catches the sky in broken patches. The inside lights stop at the frame.
-    const cols = cold ? 12 : 6, rows = cold ? 4 : 3;
+    const cols = 12, rows = 4;
     const w = 1024 / cols, h = 480 / rows;
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      ctx.fillStyle = lit ? 'rgba(5,8,12,' + rng.range(cold ? 0.68 : 0.19, 0.91) + ')' : 'rgba(141,186,209,' + rng.range(0.04, 0.27) + ')';
+      ctx.fillStyle = lit ? 'rgba(5,8,12,' + rng.range(0.68, 0.91) + ')' : 'rgba(141,186,209,' + rng.range(0.04, 0.27) + ')';
       ctx.fillRect(i * w, j * h, w, h);
       ctx.strokeStyle = lit ? '#000000' : '#172227';
-      ctx.lineWidth = cold ? 11 : 8;
+      ctx.lineWidth = 11;
       ctx.strokeRect(i * w, j * h, w, h);
       ctx.fillStyle = lit ? '#000' : '#405056';
       ctx.fillRect(i * w, j * h + h - 5, w, 3);
@@ -163,9 +114,10 @@ function rollingDoor(atlas: Atlas): Band {
 
 export function buildWorkshops(view: CountryView): void {
   const stone = new GeoBuilder(true), metal = new GeoBuilder(true), glass = new GeoBuilder(true);
-  const atlas = new Atlas(4096);
-  const panels = [windows(atlas, 'pottery'), windows(atlas, 'glass')];
-  const sky = windows(atlas, 'roof');
+  const displays = new GeoBuilder();
+  const sheet = workshopSheet(view.software);
+  const atlas = new Atlas(3072);
+  const sky = roofGlass(atlas);
   const door = rollingDoor(atlas);
   const shop = WORKSHOPS.map((b, i) => atlas.band(192, ctx => {
     const lit = ctx.canvas.width < 1024;
@@ -199,7 +151,7 @@ export function buildWorkshops(view: CountryView): void {
     const top = h + 2;
     const sign = b.south ? 1 : -1;
     const front = sign > 0 ? s : n;
-    const room = panels[id % panels.length]!;
+    const shopStart = Math.floor((bays - 1) / 2) + 1;
     const rng = new Rng(7911 + id);
     // Weathered brick shell and cast stone water table.
     stone.box(l, 0, n, r, h, s, { top: false, color: brick, uv: { kind: 'world', scale: 4 } });
@@ -236,19 +188,48 @@ export function buildWorkshops(view: CountryView): void {
         steel(postX - 0.21, 0.16, z - 0.22, postX + 0.21, h, z + 0.22, paint);
         if (!j) continue;
         const cx = x - pitch / 2;
-        const loading = (j === 1 && z === front) || (j === bays && z !== front);
+        // A doorway and three different pictures in two consecutive bays.
+        // Count the pictures left to right even on a north-facing storefront.
+        const store = z === front && (j === shopStart || j === shopStart + 1);
+        const loading = z === front ? !store && (j === 1 || j === bays) : j === bays || (bays > 3 && j === 1);
         if (loading) {
           const w = Math.min(7.2, pitch - 1.8);
           panel(cx, w, CURB_H, 4.55, door, id % 2 ? [0.62, 0.7, 0.74] : [0.6, 0.51, 0.43]);
           steel(cx - w / 2 - 0.23, 4.54, z - 0.25, cx + w / 2 + 0.23, 4.9, z + 0.25, ZINC);
-        } else {
-          const width = pitch * 0.374;
-          for (const j of [-1, 1]) {
-            const x = cx + j * pitch * 0.216;
-            panel(x, width, 1.12, 4.29, room);
-            steel(x - width / 2 - 0.12, 1.01, z - 0.23, x + width / 2 + 0.12, 1.17, z + 0.23, LINTEL);
-            steel(x - width / 2 - 0.12, 4.26, z - 0.22, x + width / 2 + 0.12, 4.5, z + 0.22, ZINC);
+        } else if (store) {
+          const w = Math.min(4.89, pitch * 0.402);
+          for (const side of [-1, 1]) {
+            const x = cx + side * pitch * 0.219;
+            const slot = 2 * (d === 1 ? j - shopStart : 1 - (j - shopStart)) + (side === d ? 1 : 0);
+            const entry = 1 + id % 2;
+            if (slot === entry) {
+              const row = (a: number, b: number, lo: number, hi: number, c: RGB, depth = 0.2) =>
+                steel(x + a, lo, z - depth, x + b, hi, z + depth, c);
+              row(-1.68, 1.68, CURB_H, 3.84, paint, 0.15);
+              row(-1.48, 1.48, 0.34, 2.99, FRAME, 0.18);
+              for (const dir of [-1, 1]) {
+                panel(x + 0.72 * dir, 1.29, 1.07, 2.84, sky, [0.81, 0.63, 0.45], 0.19);
+                row(dir * 0.21 - 0.034, dir * 0.21 + 0.034, 1.22, 1.87, LINTEL, 0.248);
+              }
+              row(-1.56, 1.56, CURB_H, 0.33, LINTEL);
+              panel(x, 2.94, 3.14, 3.68, shop[id]!, WHITE, 0.174);
+              row(-1.82, 1.82, 3.83, 4.07, ZINC, 0.3);
+            } else {
+              const left = x - d * w / 2, right = x + d * w / 2;
+              const uv = sheet.panel(id, slot < entry ? slot : slot - 1);
+              face(displays, at(left, 0.83, 0.118), at(right, 0.83, 0.118), at(right, 4.27, 0.118), at(left, 4.27, 0.118), [0, 0, d], WHITE, uv);
+              // Deep returns and a bevel on the cast sill catch the sun at grazing angles.
+              for (const edge of [x - w / 2, x + w / 2]) {
+                steel(edge - 0.058, 0.82, z - 0.28, edge + 0.058, 4.27, z + 0.28, FRAME);
+              }
+              steel(x - w / 2 - 0.12, 0.72, z - 0.36, x + w / 2 + 0.12, 0.86, z + 0.36, LINTEL);
+              face(metal, at(left, 0.926, 0.122), at(right, 0.926, 0.122), at(right, 0.86, 0.36), at(left, 0.86, 0.36), [0, 1, d], ZINC);
+              steel(x - w / 2 - 0.12, 4.26, z - 0.22, x + w / 2 + 0.12, 4.5, z + 0.22, ZINC);
+            }
           }
+        } else {
+          panel(cx, pitch * 0.65, 1.96, 4.11, sky, [0.63, 0.73, 0.76]);
+          steel(cx - pitch / 3, 1.86, z - 0.2, cx + pitch / 3, 1.98, z + 0.2, LINTEL);
         }
         if (h > 8.1) panel(cx, pitch - 1.8, h - 2.6, h - 0.82, sky);
         if (z === front) {
@@ -296,7 +277,10 @@ export function buildWorkshops(view: CountryView): void {
   const brick = brickSheet();
   const panelsMap = atlas.texture(), glow = atlas.texture(true);
   panelsMap.wrapS = glow.wrapS = THREE.RepeatWrapping;
-  view.city.kitTextures.push(brick, panelsMap);
+  view.city.kitTextures.push(brick, panelsMap, sheet.map);
+  const interiors = new THREE.MeshStandardMaterial({ map: sheet.map, emissiveMap: sheet.glow, emissive: 0xffffff, roughness: 0.55, emissiveIntensity: 0 });
+  view.city.materials.facadeWalls.push(interiors);
+  view.add(displays.build(), interiors, { name: 'kiln-displays', split: false });
   const windowsMat = new THREE.MeshStandardMaterial({ map: panelsMap, emissiveMap: glow, emissive: 0xffedce, vertexColors: true, roughness: 0.48, emissiveIntensity: 0 });
   view.city.materials.facadeWalls.push(windowsMat);
   view.add(stone.build(), new THREE.MeshStandardMaterial({ map: brick, vertexColors: true, roughness: 0.91 }), { name: 'kiln-brick', split: false, shadow: true });
