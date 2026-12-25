@@ -1,4 +1,4 @@
-// Azur Customs, centred on its back wall. +z runs out of the shop. Keep the centre lane free all the way in.
+// Azur Customs, centred on the rear exit. +z runs out of the shop. Keep the centre lane free all the way in.
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { canvas } from './textures/misc';
@@ -100,46 +100,56 @@ export function workshop(): THREE.Group {
   floor.receiveShadow = true;
   scene.add(floor);
 
-  // Full-width paint rails across the block wall, overhead cupboards and a stainless work surface.
-  box('wall-panel', 0, 1.08, 0.18, 8, 2.16, 0.06, steel);
-  for (const [y, h, color] of [[2.32, 0.24, red], [2.53, 0.092, amber], [2.67, 0.068, chrome]] as const)
-    box('band', 0, y, 0.18, 8, h, 0.06, color);
-  box('bench', 0, 0.97, 0.525, 4.08, 0.082, 0.69, chrome);
-  for (const x of [-1.49, -0.5, 0.5, 1.49]) {
-    box('chest', x, 0.5, 0.505, 0.965, 0.875, 0.605, red);
-    for (const y of [0.23, 0.43, 0.63, 0.83]) {
-      box('drawer', x, y, 0.815, 0.9, 0.15, 0.04, 0x99221a);
-      box('pull', x, y + 0.036, 0.842, 0.77, 0.024, 0.028, chrome);
-    }
-    box('cabinet', x, 2.02, 0.38, 0.966, 0.52, 0.41, charcoal);
-    box('cabinet', x, 2, 0.598, 0.93, 0.46, 0.035, red);
-    box('pull', x, 1.83, 0.623, 0.49, 0.034, 0.039, chrome);
-  }
-  box('work-light', 0, 1.734, 0.55, 3.85, 0.038, 0.066, 0xffedbc, lamps);
-  // Combination wrenches hung in size order.
-  for (let i = 0; i < 11; i++) {
-    const x = -1.73 + i * 0.168, h = 0.38 - i * 0.017;
-    box('wrench', x, 1.57 - h / 2, 0.26, 0.028, h, 0.023, chrome);
-    metal.add('ring', new THREE.TorusGeometry(0.036, 0.012, 4, 8).translate(x, 1.59, 0.26), chrome);
-  }
-  for (let i = 0; i < 8; i++) {
-    const x = 0.41 + i * 0.19;
-    const h = i % 3 === 0 ? 0.29 : 0.2;
-    metal.add('oil', new THREE.CylinderGeometry(0.072, 0.072, h, 8).translate(x, 1.011 + h / 2, 0.49), [red, amber, chrome][i % 3]!);
-    metal.add('cap', new THREE.CylinderGeometry(0.038, 0.038, 0.045, 8).translate(x, 1.034 + h, 0.49), charcoal);
-  }
+  // The centre is a drive-through. Mount the cabinets on the two long sides with the door open above the exit.
+  box('shutter', 0, 3.75, 0.1, 7.75, 0.56, 0.13, steel);
+  for (let i = 0; i < 5; i++) box('slat', 0, 3.54 + i * 0.1, 0.18, 7.68, 0.022, 0.025, chrome);
+  box('shutter-edge', 0, 3.475, 0.14, 7.72, 0.087, 0.24, amber);
   for (const d of [-1, 1]) {
-    // Wheel racks with alloys facing the street.
-    for (const x of [2.21, 3.84]) box('rack', x * d, 1.02, 0.43, 0.065, 2.04, 0.44, steel);
-    for (const y of [0.12, 0.97, 1.82]) box('rack', 3.025 * d, y, 0.43, 1.65, 0.071, 0.52, amber);
-    for (const x of [2.64 * d, 3.405 * d]) for (const y of [0.508, 1.358]) {
-      metal.add('tyre', new THREE.TorusGeometry(0.272, 0.086, 8, 20).translate(x, y, 0.51), 0x15171c);
-      metal.add('rim', new THREE.TorusGeometry(0.209, 0.021, 5, 20).translate(x, y, 0.574), chrome);
-      for (let i = 0; i < 3; i++)
-        metal.add('spoke', new THREE.BoxGeometry(0.417, 0.04, 0.035).rotateZ(i * Math.PI / 3 + 0.2).translate(x, y, 0.553), chrome);
+    const tool = (part: string, geo: THREE.BufferGeometry, color: number, batch = metal) =>
+      batch.add(part, geo.rotateY(-d * Math.PI / 2).translate(d * 4, 0, 2.91), color);
+    const sideBox = (part: string, x: number, y: number, z: number, w: number, h: number, depth: number, color: number, batch = metal) =>
+      tool(part, new THREE.BoxGeometry(w, h, depth).translate(x, y, z), color, batch);
+    sideBox('wall-panel', 0, 1.95, 0.11, 4.68, 3.9, 0.2, steel);
+    for (const [y, h, color] of [[2.42, 0.24, red], [2.63, 0.092, amber], [2.77, 0.068, chrome]] as const)
+      sideBox('band', 0, y, 0.22, 4.68, h, 0.032, color);
+    sideBox('bench', 0, 0.97, 0.525, 4.08, 0.082, 0.69, chrome);
+    for (const x of [-1.49, -0.5, 0.5, 1.49]) {
+      sideBox('chest', x, 0.5, 0.505, 0.965, 0.875, 0.605, red);
+      for (const y of [0.23, 0.43, 0.63, 0.83]) {
+        sideBox('drawer', x, y, 0.815, 0.9, 0.15, 0.04, 0x99221a);
+        sideBox('pull', x, y + 0.036, 0.842, 0.77, 0.024, 0.028, chrome);
+      }
+      sideBox('cabinet', x, 2.02, 0.38, 0.966, 0.52, 0.41, charcoal);
+      sideBox('cabinet', x, 2, 0.598, 0.93, 0.46, 0.035, red);
+      sideBox('pull', x, 1.83, 0.623, 0.49, 0.034, 0.039, chrome);
+    }
+    sideBox('work-light', 0, 1.734, 0.55, 3.85, 0.038, 0.066, 0xffedbc, lamps);
+    // Combination wrenches hung in size order.
+    for (let i = 0; i < 11; i++) {
+      const x = -1.73 + i * 0.168, h = 0.38 - i * 0.017;
+      sideBox('wrench', x, 1.57 - h / 2, 0.26, 0.028, h, 0.023, chrome);
+      tool('ring', new THREE.TorusGeometry(0.036, 0.012, 4, 8).translate(x, 1.59, 0.26), chrome);
+    }
+    for (let i = 0; i < 8; i++) {
+      const x = 0.41 + i * 0.19;
+      const h = i % 3 === 0 ? 0.29 : 0.2;
+      tool('oil', new THREE.CylinderGeometry(0.072, 0.072, h, 8).translate(x, 1.011 + h / 2, 0.49), [red, amber, chrome][i % 3]!);
+      tool('cap', new THREE.CylinderGeometry(0.038, 0.038, 0.045, 8).translate(x, 1.034 + h, 0.49), charcoal);
+    }
+    // Slim wheel towers flank the rear opening, each facing the incoming traffic.
+    const centre = 3.51 * d;
+    box('jamb', centre, 1.96, 0.12, 0.96, 3.92, 0.26, charcoal);
+    for (const x of [3.1, 3.92]) box('rack', x * d, 1.87, 0.43, 0.065, 3.74, 0.44, steel);
+    for (let i = 0; i < 4; i++) {
+      const y = 0.508 + i * 0.85;
+      box('rack', centre, y - 0.388, 0.43, 0.87, 0.071, 0.52, amber);
+      metal.add('tyre', new THREE.TorusGeometry(0.272, 0.086, 8, 20).translate(centre, y, 0.51), 0x15171c);
+      metal.add('rim', new THREE.TorusGeometry(0.209, 0.021, 5, 20).translate(centre, y, 0.574), chrome);
+      for (let j = 0; j < 3; j++)
+        metal.add('spoke', new THREE.BoxGeometry(0.417, 0.04, 0.035).rotateZ(j * Math.PI / 3 + 0.2).translate(centre, y, 0.553), chrome);
     }
     // Lift columns at the edges of the canopy, strip lights on the uprights.
-    for (const z of [4.8, 11.92]) {
+    for (const z of [5.4, 11.92]) {
       const x = d * 3.83;
       box('column', x, 1.99, z, 0.29, 3.98, 0.34, steel);
       box('base', x, 0.43, z, 0.32, 0.86, 0.4, red);

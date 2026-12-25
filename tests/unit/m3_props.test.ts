@@ -115,21 +115,26 @@ describe('VAL-PRP-001 street furniture is modelled and fits the old models', () 
     console.log(['[props] furniture vs d98da7b', ...report].join('\n'));
   });
 
-  it('keeps six metres clear for cars under the workshop lights, up to the bench', () => {
+  it('keeps six metres clear for cars all the way through the workshop', () => {
     const bay = new SiteView(W).group.getObjectByName('azur-customs')!;
-    expect(bay.children).toHaveLength(3);
-    const through = new THREE.Box3(new THREE.Vector3(-3, 0.04, 1), new THREE.Vector3(3, 3.4, 12));
-    for (const child of bay.children) {
-      const mesh = child as THREE.Mesh;
-      mesh.updateMatrix();
+    // Include the canopy and sign posts as well as the tools, all in the workshop's coordinates.
+    bay.updateWorldMatrix(true, true);
+    const local = bay.matrixWorld.clone().invert();
+    const through = new THREE.Box3(new THREE.Vector3(-3, 0.04, -0.2), new THREE.Vector3(3, 3.4, 12));
+    let checked = 0;
+    bay.parent!.traverse((mesh) => {
+      if (!(mesh instanceof THREE.Mesh)) return;
+      checked++;
+      const transform = local.clone().multiply(mesh.matrixWorld);
       const vertices = mesh.geometry.getAttribute('position');
       const idx = mesh.geometry.index;
-      const at = (i: number) => new THREE.Vector3().fromBufferAttribute(vertices, idx ? idx.getX(i) : i).applyMatrix4(mesh.matrix);
+      const at = (i: number) => new THREE.Vector3().fromBufferAttribute(vertices, idx ? idx.getX(i) : i).applyMatrix4(transform);
       for (let i = 0; i < (idx?.count ?? vertices.count); i += 3) {
         const tri = new THREE.Triangle(at(i), at(i + 1), at(i + 2));
         if (through.intersectsTriangle(tri)) throw new Error(mesh.geometry.name + ' blocks the service lane');
       }
-    }
+    });
+    expect(checked).toBeGreaterThanOrEqual(6);
   });
 
   it('signs: round posts and a rim round a plate with a printed face and a plain back, fitted to the d98da7b sign', () => {

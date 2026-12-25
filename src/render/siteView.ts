@@ -81,7 +81,7 @@ export class SiteView {
     // Azur Customs: the shop stands just inside the canopy, with the sign above the entry.
     const c = at.customsBay;
     this.lay(c.frame);
-    this.carport(c.minX, c.minZ, c.maxX, c.maxZ, 4.2, 0x2a2238, 'z-');
+    this.carport(c.minX, c.minZ, c.maxX, c.maxZ, 4.2, 0x2a2238, 'open');
     const shop = workshop();
     const mid = (c.minX + c.maxX) / 2;
     shop.position.set(mid, this.ground(mid, c.minZ + 6), c.minZ);
@@ -131,7 +131,7 @@ export class SiteView {
   }
 
   /** A roof on posts over a rect, `height` m up, with a back wall on the side `wall` names. */
-  private carport(x0: number, z0: number, x1: number, z1: number, height: number, color: number, wall: 'x+' | 'z-'): void {
+  private carport(x0: number, z0: number, x1: number, z1: number, height: number, color: number, wall: 'x+' | 'open'): void {
     if (assets.has('tex.concrete_wall_008.albedo')) {
       this.steelCarport(x0, z0, x1, z1, height, color, wall);
       return;
@@ -145,12 +145,11 @@ export class SiteView {
       p.castShadow = true;
       this.into.add(p);
     }
-    const w = wall === 'x+' ? this.box(x1 - 0.12, z0, x1, z1, height, color, 0) : this.box(x0, z0, x1, z0 + 0.12, height, color, 0);
-    w.castShadow = true;
+    if (wall !== 'open') this.box(x1 - 0.12, z0, x1, z1, height, color, 0).castShadow = true;
   }
 
   /** The street kit's: ribbed sheet on purlins and beams inside a pressed fascia, flanged posts on their base plates, a block wall behind. */
-  private steelCarport(x0: number, z0: number, x1: number, z1: number, height: number, color: number, wall: 'x+' | 'z-'): void {
+  private steelCarport(x0: number, z0: number, x1: number, z1: number, height: number, color: number, wall: 'x+' | 'open'): void {
     const y = this.ground((x0 + x1) / 2, (z0 + z1) / 2);
     const top = y + height;
     const [ax, bx, az, bz] = [x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2];
@@ -187,9 +186,9 @@ export class SiteView {
     const frame = new THREE.Mesh(b.build('carport'), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 }));
     frame.castShadow = frame.receiveShadow = true;
     this.into.add(frame);
-    const w = wall === 'x+' ? [x1 - 0.14, z0, x1, z1] as const : [x0, z0, x1, z0 + 0.14] as const;
+    if (wall === 'open') return;
     const g = new GeoBuilder();
-    g.box(w[0], y, w[1], w[2], top - 0.05, w[3], { uv: { kind: 'world', scale: 2.4 } });
+    g.box(x1 - 0.14, y, z0, x1, top - 0.05, z1, { uv: { kind: 'world', scale: 2.4 } });
     const set = (k: string) => {
       const t = assets.texture(`tex.concrete_wall_008.${k}`)?.clone() ?? null;
       if (t) t.wrapS = t.wrapT = THREE.RepeatWrapping;
