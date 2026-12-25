@@ -901,7 +901,9 @@ class HarbourKit {
     };
     S.forEach((s, k) => {
       const n = Math.max(3, Math.round(s.len / 4.4));
-      const bays = Array.from({ length: n }, (_, j): Bay => ({ shop: 'market', door: j === n >> 1 }));
+      // A row of independent counters either side of the entrance, in the same order as the street stalls.
+      const counters: ShopId[] = ['plants', 'salt', 'bakery', 'market', 'market', 'nori', 'coffee', 'gelato'];
+      const bays = Array.from({ length: n }, (_, j): Bay => ({ shop: counters[j % counters.length]!, door: j === n >> 1 }));
       this.front({ s, u0: 0, bay: s.len / n, bays, glass: 0, top: 4.1, open: [true, true], odd: k % 2 === 1, street: onStreet(b, k) });
       for (let j = 0; j < n; j++) {
         const [u0, u1] = [(s.len * j) / n, (s.len * (j + 1)) / n];
@@ -909,7 +911,7 @@ class HarbourKit {
         this.block(s, u0 - 0.13, u0 + 0.13, GROUND_Y, 4.15, 0.88, 1.12, cream, false);
         // The market's own sign under the canopy, by either end; crates of fruit and greens, clear of the door.
         if (j === 1 || j === n - 2) this.hang('market', s, (u0 + u1) / 2, 3.05, 0.9, 0.1);
-        if (j === n >> 1) continue;
+        if (j === n >> 1 || bays[j]!.shop !== 'market') continue;
         this.block(s, u0 + 0.7, u1 - 0.7, 0.45, 0.6, 0.18, 0.84, lin('#8a6a48'));
         for (let c = 0; c < 4; c++) {
           const u = u0 + 0.75 + ((u1 - u0 - 1.5) * c) / 4;

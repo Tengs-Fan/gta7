@@ -1,10 +1,10 @@
 // Raised pavements and quay walls on the urban stretch of the outer road network.
 import * as THREE from 'three';
 import { CURB_H, SEABED_Y } from '../../world/constants';
-import { COLUMNS, harbourBuildings, QUAY, ROWS, PRODUCE_STANDS, pavements } from '../../world/country/harbour';
-import { boxC, pitched } from './parts';
-import { prism } from '../city/rooftops';
-import { GeoBuilder, type RGB } from '../geo';
+import { COLUMNS, harbourBuildings, QUAY, ROWS, pavements } from '../../world/country/harbour';
+import { boxC } from './parts';
+import { buildCedarStalls } from './cedarStalls';
+import { GeoBuilder } from '../geo';
 import type { CountryView } from './index';
 import { buildRavenHead } from './raven';
 import { buildNarrows } from './narrows';
@@ -48,45 +48,14 @@ export function buildHarbour(view: CountryView): void {
   }
   lawn.flat(-2868, 3, -2852, 225, CURB_H + 0.005, { kind: 'world', scale: 5 });
   view.add(lawn.build(), view.city.wet.patch(view.city.surface('grass')), { name: 'cedar-lawn', split: false });
-  // Street stalls leave a wide break around the courier's loading bay.
-  const wood: RGB = [0.32, 0.15, 0.055],
-    linen: RGB = [0.93, 0.84, 0.56];
-  const fruit: RGB[] = [
-    [0.72, 0.05, 0.025],
-    [0.95, 0.35, 0.04],
-    [0.43, 0.63, 0.07],
-    [0.14, 0.06, 0.19],
-  ];
-  const stalls = new GeoBuilder(true);
-  for (const [i, x] of PRODUCE_STANDS.entries()) {
-    const dye: RGB = i % 2 ? [0.025, 0.21, 0.18] : [0.62, 0.05, 0.04];
-    for (const side of [-1, 1])
-      for (const z of [105.05, 106.24]) boxC(stalls, x + side * 1.82 - 0.045, CURB_H, z, x + side * 1.82 + 0.045, 2.6, z + 0.08, wood);
-    boxC(stalls, x - 1.9, 0.2, 105, x + 1.9, 0.92, 106.3, dye);
-    for (let k = 0; k < 12; k++) {
-      const a = x - 2 + k / 3;
-      const cloth = k % 2 ? linen : dye;
-      pitched(stalls, { minX: a, maxX: a + 1 / 3, minZ: 104.74, maxZ: 106.68 }, 2.65, 3.18, true, 0, cloth, null);
-      boxC(stalls, a, 2.42, 106.63, a + 1 / 3, 2.65, 106.68, cloth);
-    }
-    for (let row = 0; row < 4; row++) {
-      const a = x - 1.74 + row * 0.88;
-      boxC(stalls, a, 0.92, 105.1, a + 0.84, 1.04, 106.25, wood);
-      for (let j = 0; j < 4; j++)
-        for (let k = 0; k < 5; k++) {
-          const c = fruit[(i + row) % 4]!;
-          prism(stalls, a + 0.12 + j * 0.2, 105.26 + k * 0.2, 0.098, 0.07, 1.035, 1.15 + 0.04 * Math.sin(j + k), 6, c);
-        }
-    }
-  }
+  buildCedarStalls(view);
+  const wells = new GeoBuilder(true);
   for (const p of view.world.layout.props)
     if (p.x < QUAY.maxX && p.z > QUAY.minZ && p.kind === 'tree') {
-      boxC(stalls, p.x - 0.74, CURB_H, p.z - 0.74, p.x + 0.74, CURB_H + 0.018, p.z + 0.74, [0.087, 0.057, 0.038]);
+      boxC(wells, p.x - 0.74, CURB_H, p.z - 0.74, p.x + 0.74, CURB_H + 0.018, p.z + 0.74, [0.087, 0.057, 0.038]);
     }
-  view.add(stalls.build(), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), {
-    name: 'cedar-market',
-    shadow: true,
-    split: false,
+  view.add(wells.build(), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), {
+    name: 'cedar-tree-wells',
   });
   buildRavenHead(view);
   buildNarrows(view);
