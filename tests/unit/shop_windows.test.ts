@@ -96,3 +96,49 @@ describe('shop sign cabinets', () => {
     expect(sides).toEqual(new Set([-1, 1]));
   });
 });
+
+describe('pavement outside the shops', () => {
+  it('keeps furniture beside the display window and out of both left and right doorways', async () => {
+    const { ShopKit } = await import('../../src/render/city/shopKit');
+    const { DOOR_U } = await import('../../src/render/textures/storefront');
+    for (const [shop, { name }] of SHOPS.entries()) for (const flip of [false, true]) {
+      const kit = new ShopKit();
+      const door = kit.shop({ ax: 0, az: 0, bx: 6.5, bz: 0, y0: 0, y1: 4.5, gap: 0.04, seed: 1 },
+        { shop, awning: 'none', color: -1, building: 42, index: 0, side: 'S', seed: 231 }, flip);
+      expect(door.x).toBeCloseTo(6.5 * (flip ? 1 - DOOR_U[shop]! : DOOR_U[shop]!));
+      const mesh = kit.covers.near.build();
+      const pos = mesh.getAttribute('position');
+      const normal = mesh.getAttribute('normal');
+      let vertices = 0;
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) > 2) continue; // The blade sign and its arms.
+        vertices++;
+        const p = new THREE.Vector3().fromBufferAttribute(pos, i);
+        expect(Math.abs(p.x - door.x), name).toBeGreaterThan(door.w / 2 + 0.15);
+        expect(p.z, name).toBeGreaterThanOrEqual(0);
+        expect(p.z, name).toBeLessThan(0.9);
+        expect(p.y, name).toBeGreaterThanOrEqual(0);
+        expect(new THREE.Vector3().fromBufferAttribute(normal, i).length(), name).toBeCloseTo(1, 4);
+      }
+      if (['CAFE', 'DELI', 'BAR', 'LAUNDROMAT'].includes(name)) expect(vertices).toBeGreaterThan(0);
+    }
+  });
+
+  it('puts the lamps above the player and gives them the same hours as their shop', async () => {
+    const { ShopKit } = await import('../../src/render/city/shopKit');
+    const kit = new ShopKit();
+    const shop = SHOPS.findIndex((s) => s.name === 'DINER');
+    kit.shop({ ax: 0, az: 0, bx: 6.5, bz: 0, y0: 0, y1: 4.8, gap: 0.15, seed: 1 },
+      { shop, awning: 'striped', color: 0xc0392b, building: 4, index: 0, side: 'S', seed: 247 });
+    const g = kit.signs.build();
+    const hours = g.getAttribute('aSeed');
+    let lamps = 0;
+    for (let i = 0; i < hours.count; i += 4) {
+      if (g.getAttribute('color').getX(i) !== 3) continue;
+      lamps++;
+      expect(hours.getX(i)).toBe(hours.getX(0));
+      expect(g.getAttribute('position').getY(i)).toBeGreaterThan(2.1);
+    }
+    expect(lamps).toBeGreaterThan(3);
+  });
+});

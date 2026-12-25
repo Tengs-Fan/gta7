@@ -4,6 +4,7 @@
 // and hours as the painted fronts (storefronts.ts), which remain where the kit's textures are not loaded.
 
 import * as THREE from 'three';
+import { chalkboards, festoon, sidewalkShop } from './sidewalkShops';
 import { traceStreet } from './glassTrace';
 import type { Frame } from '../../world/frame';
 import { hashInts } from '../../world/layout';
@@ -92,7 +93,7 @@ export interface FrontFrame {
 }
 
 /** Wall-local drawing: s along the wall, o out from it (negative: into the building), y over the pavement. */
-class Front {
+export class Front {
   readonly len: number;
   /** Where its show window runs, for what is laid out behind the glass. */
   window: WindowRun | null = null;
@@ -166,7 +167,7 @@ export class ShopKit {
   /** Panes: uv in metres in the room (across the front, up from the floor), colour = what lies behind it (shopWindows.ts), seed = hours. */
   /** Mouldings, pulls and lamps too small to miss below High, or far off. */
   readonly fine = new LodBatch();
-  /** Awnings and canopies, in the joinery's material: the part of a front that throws a shadow worth its triangles. */
+  /** Awnings, canopies and sidewalk furniture, the parts that cast shadows. */
   readonly covers = new LodBatch();
   readonly glass = new GeoBuilder(true, true);
   readonly signs = new GeoBuilder(true, true);
@@ -293,7 +294,7 @@ export class ShopKit {
         w.quad([[side,a,y], [side,b,y], [side,b,end], [side,a,end]], bladeFace(plan.shop), [2,0,0], this.signs);
       }
     }
-    this.signs.seed = 0;
+    sidewalkShop(w.on(this.covers), this.signs, name, plan.seed, a0, a1, winLeft, [SIGN_W * SIGN_COLS, SIGN_H * SIGN_ROWS, BOARD_ROWS * SIGN_H]);
     // Swan-neck lamps over a painted board.
     if (board !== 1 && plan.awning === 'none') {
       const n = Math.max(2, Math.round(w.len / 1.7));
@@ -303,7 +304,14 @@ export class ShopKit {
         w.on(this.fine, null).box(s - 0.07, s + 0.07, 0.34, 0.5, s1 - 0.02, s1 + 0.12, lin(DARK_METAL));
       }
     }
-    if (plan.awning !== 'none') this.awning(w, m + 0.04, w.len - m - 0.04, s0 + 0.02, Math.min(1.35, Math.max(0.8, f.gap + 0.3)), plan.awning === 'striped' && r(11) < 0.6 ? 'cloth' : awningKind(plan.awning), lin(AWNINGS[Math.floor(r(9) * AWNINGS.length)]!), r(10));
+    if (plan.awning !== 'none') {
+      const kind = plan.awning === 'striped' && r(11) < 0.35 ? 'cloth' : awningKind(plan.awning);
+      const dye = plan.color > 0 && r(18) < 0.55 ? plan.color : AWNINGS[Math.floor(r(9) * AWNINGS.length)]!;
+      const depth = Math.min(1.35, Math.max(0.8, f.gap + 0.3));
+      const lip = this.awning(w, m + 0.04, w.len - m - 0.04, s0 + 0.02, depth, kind, lin(dye), r(10));
+      festoon(w.on(this.covers), this.signs, name, depth, lip);
+    }
+    this.signs.seed = 0;
     const [dx, , dz] = w.at(doorS, 0, 0);
     return { x: dx, z: dz, w: d1 - d0, top: f.y0 + winTop, depth };
   }
@@ -902,13 +910,13 @@ export class ShopKit {
    * A fabric awning: cloth stretched over arms from the wall, sagging between them, with a scalloped or straight valance and
    * a frame seen from beneath; or a shallow metal canopy.
    */
-  private awning(front: Front, s0: number, s1: number, top: number, depth: number, kind: 'cloth' | 'striped' | 'metal', c: RGB, r: number): void {
+  private awning(front: Front, s0: number, s1: number, top: number, depth: number, kind: 'cloth' | 'striped' | 'metal', c: RGB, r: number): number {
     const w = front.on(this.covers);
     const iron = lin(DARK_METAL);
     if (kind === 'metal') {
       w.box(s0, s1, 0, depth, top - 0.2, top - 0.06, mul(iron, 1.2));
       for (const s of [s0 + 0.4, s1 - 0.4]) w.quad([[s, 0, top + 0.5], [s, depth - 0.1, top - 0.08], [s + 0.025, depth - 0.1, top - 0.05], [s + 0.025, 0, top + 0.53]], [0, 0, 1, 0, 1, 1, 0, 1], iron);
-      return;
+      return top - 0.2;
     }
     const drop = 0.55 + 0.2 * r;
     const val = 0.2 + 0.05 * r;
@@ -949,6 +957,8 @@ export class ShopKit {
       w.close.quad([[s, 0.01, top - drop - 0.25], [s, depth - 0.02, top - drop - 0.03], [s, depth - 0.02, top - drop], [s, 0.01, top - drop - 0.21]], uv, iron);
     }
     w.box(s0, s1, depth - 0.035, depth - 0.01, top - drop - 0.03, top - drop, iron);
+    if (kind === 'cloth') w.close.face(s0, s1, depth + 0.003, top - drop - val + 0.044, top - drop - val + 0.063, pale);
+    return top - drop - val;
   }
 }
 
@@ -959,7 +969,8 @@ const SIGN_W = 1024;
 const SIGN_H = 104;
 const SIGN_COLS = 2;
 const BOARD_ROWS = Math.ceil((SHOPS.length * SIGN_KINDS) / SIGN_COLS);
-const SIGN_ROWS = BOARD_ROWS + 5;
+const BLADE_ROW = BOARD_ROWS + 3;
+const SIGN_ROWS = BLADE_ROW + 5;
 const BLADE_W = Math.floor(SIGN_W * SIGN_COLS / SHOPS.length);
 
 function bladeFace(i: number): number[] {
@@ -974,7 +985,7 @@ function bladeFace(i: number): number[] {
 function paintBlade(m: CanvasRenderingContext2D, i: number, name: string, tube: string): void {
   const word = name === 'LAUNDROMAT' ? 'WASH' : name === 'PHARMACY' ? 'RX' : name;
   m.save();
-  m.translate(i * BLADE_W, BOARD_ROWS * SIGN_H);
+  m.translate(i * BLADE_W, BLADE_ROW * SIGN_H);
   m.fillStyle = '#161824';
   m.fillRect(0, 0, BLADE_W, 520);
   m.translate(BLADE_W / 2, 0);
@@ -1023,6 +1034,7 @@ const FACES = ['700 62px Georgia, "Times New Roman", serif', '400 64px Anton, Im
 export function shopSignTexture(): THREE.CanvasTexture {
   const [c, m] = canvas(SIGN_W * SIGN_COLS, SIGN_H * SIGN_ROWS);
   const h = (a: number, b: number) => hashInts(a, b, 0x516e) / 4294967296;
+  chalkboards(m, BOARD_ROWS * SIGN_H);
   SHOPS.forEach((s, i) => {
     const identity = shopIdentity(i);
     if (s.blade) paintBlade(m, i, s.name, identity.neon);
@@ -1211,10 +1223,22 @@ export function shopSignMaterial(bu: BuildingUniforms, nu: NightUniforms): THREE
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSign = vec3(color.r, color.g, aSeed);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nflat varying vec3 vSign;\nuniform float uHour;\nuniform float uNight;${FRONT_LIT_GLSL}`)
+      .replace('#include <map_fragment>', `
+        if (vSign.x > 2.5) {
+          vec2 p = (vMapUv - 0.5) * 2.0;
+          float d = dot(p, p);
+          if (d > 0.68) discard;
+          diffuseColor.rgb = vec3(1.0, 0.76, 0.42) * (0.92 - 0.52 * d + 0.12 * p.y);
+        } else {
+          #include <map_fragment>
+        }
+      `)
       .replace('#include <emissivemap_fragment>', `
         float openSign = frontLit(0.0, vSign.z, uHour, 0.0);
         vec3 glow = vSign.x > 0.5 ? vec3(1.25, 1.14, 0.95) : vec3(0.75, 0.55, 0.34) * (0.35 + 0.65 * fract(vMapUv.y * ${SIGN_ROWS.toFixed(1)}));
-        if (vSign.x > 1.5) {
+        if (vSign.x > 2.5) {
+          totalEmissiveRadiance += vec3(1.0, 0.51, 0.16) * openSign * (0.45 + 8.0 * uNight);
+        } else if (vSign.x > 1.5) {
           float tube = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
           totalEmissiveRadiance += diffuseColor.rgb * smoothstep(0.02, 0.35, tube) * openSign * (0.6 + 5.0 * uNight);
         } else totalEmissiveRadiance += diffuseColor.rgb * uNight * openSign * glow;
