@@ -11,6 +11,7 @@ import { rectContains } from '../../world/layout';
 import { flowerColumn, FLOWER_COLUMNS } from './woods';
 import type { CountryView } from './index';
 import { SHOULDER } from './land';
+import { grassDeckBounds } from './meadow';
 
 /** How far from the camera (m) the verges' tufts are drawn, by tier: High only. */
 export const VERGE_RING = { high: 150, medium: 0, low: 0, software: 0 } as const;
@@ -20,7 +21,7 @@ const VERGE_OUT = 2.6;
 const DENSITY = 2;
 
 /** The verges' tufts: two crossed cards each, 0.4 to 0.75 m tall, their foot on the ground. */
-export function vergeGeometry(view: CountryView): THREE.BufferGeometry {
+export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeometry {
   const world = view.world;
   const c = world.layout.country;
   const rng = new Rng(8821);
@@ -30,7 +31,10 @@ export function vergeGeometry(view: CountryView): THREE.BufferGeometry {
   const col: number[] = [];
   const sway: number[] = [];
   const idx: number[] = [];
-  const keepOut = [...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard), ...c.plots.filter((p) => p.kind === 'town').map((p) => p.rect)];
+  const keepOut = [
+    ...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard),
+    ...c.plots.filter((p) => p.kind === 'town').map((p) => p.rect), ...grassDeckBounds(world.layout),
+  ];
   const tuft = (x: number, z: number) => {
     if (!onCountyGrass(c, x, z) || world.isOnRoad(x, z) || keepOut.some((r) => rectContains(r, x, z))) return;
     const y = world.groundHeight(x, z) - 0.03;

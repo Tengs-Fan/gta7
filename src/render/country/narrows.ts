@@ -19,6 +19,20 @@ const CABLE: RGB = [0.11, 0.21, 0.18];
 const WHITE: RGB = [1, 1, 1];
 const UV = texel(0, 0);
 
+/** Concrete pours above a darker band of algae at the tide line. */
+function abutment(g: GeoBuilder, a: V, b: V, out: V, tint: RGB, joint: boolean): void {
+  const [x, y, z] = a, [u, h, v] = b;
+  const tide = WATER_Y + 0.32;
+  const s = (x + z) / 3, t = (u + v) / 3;
+  face(g, [x, tide, z], [u, tide, v], b, a, out, tint, [s, tide / 3, t, tide / 3, t, h / 3, s, y / 3]);
+  face(g, [x, SEABED_Y, z], [u, SEABED_Y, v], [u, tide, v], [x, tide, z], out,
+    [tint[0] * 0.58, tint[1] * 0.68, tint[2] * 0.6], [s, SEABED_Y / 3, t, SEABED_Y / 3, t, tide / 3, s, tide / 3]);
+  if (joint) {
+    const p = (d: number, height: number): V => [x + out[0] * 0.012 + out[2] * d, height, z + out[2] * 0.012 + out[0] * d];
+    face(g, p(-0.025, WATER_Y), p(0.025, WATER_Y), p(0.025, y - 0.2), p(-0.025, y - 0.2), out, [0.23, 0.25, 0.23]);
+  }
+}
+
 /** Two raised walks, their railings, and the soffit visible from a boat between the two concrete abutments. */
 function deck(view: CountryView, steel: GeoBuilder, lamps: GeoBuilder, warm: number[], red: number[]): void {
   const g = new GeoBuilder(true);
@@ -30,9 +44,8 @@ function deck(view: CountryView, steel: GeoBuilder, lamps: GeoBuilder, warm: num
     const a = narrowsRise(x), b = narrowsRise(next);
     const open = x >= CHANNEL.minX && x < CHANNEL.maxX;
     // One longitudinal face of the cross section. Vertical faces use world-height UVs.
-    const strip = (z0: number, y0: number, z1: number, y1: number, out: V, color: RGB, foundation = false) => {
-      const l = foundation ? SEABED_Y : a + y0;
-      const r = foundation ? SEABED_Y : b + y0;
+    const strip = (z0: number, y0: number, z1: number, y1: number, out: V, color: RGB) => {
+      const l = a + y0, r = b + y0;
       const uv = z0 === z1
         ? [x / 3, l / 3, next / 3, r / 3, next / 3, (b + y1) / 3, x / 3, (a + y1) / 3]
         : [x / 3, z0 / 3, next / 3, z0 / 3, next / 3, z1 / 3, x / 3, z1 / 3];
@@ -48,7 +61,8 @@ function deck(view: CountryView, steel: GeoBuilder, lamps: GeoBuilder, warm: num
       const kerb = CENTRE + side * 5;
       strip(kerb, -0.02, kerb, CURB_H, [0, 0, -side], stone);
       strip(kerb, CURB_H, edge, CURB_H, [0, 1, 0], WHITE);
-      strip(edge, -SLAB, edge, CURB_H, [0, 0, side], stone, !open);
+      if (open) strip(edge, -SLAB, edge, CURB_H, [0, 0, side], stone);
+      else abutment(g, [x, a + CURB_H, edge], [next, b + CURB_H, edge], [0, 0, side], stone, x % 4 === 0 && x !== SPAN.minX && x !== CHANNEL.maxX);
       const z = edge - side * PARAPET_T / 2;
       const h = CURB_H + PARAPET_H;
       boxC(steel, x - 0.065, a + CURB_H, z - 0.065, x + 0.065, a + h, z + 0.065, PAINT);
@@ -61,8 +75,8 @@ function deck(view: CountryView, steel: GeoBuilder, lamps: GeoBuilder, warm: num
   for (const side of [-1, 1]) {
     const x = side === -1 ? CHANNEL.minX : CHANNEL.maxX;
     const y = narrowsRise(x) - SLAB;
-    face(g, [x, SEABED_Y, minZ], [x, y, minZ], [x, y, maxZ], [x, SEABED_Y, maxZ], [-side, 0, 0], shade,
-      [0, SEABED_Y / 3, 0, y / 3, 6, y / 3, 6, SEABED_Y / 3]);
+    const pour = (maxZ - minZ) / 4;
+    for (let z = minZ; z < maxZ; z += pour) abutment(g, [x, y, z], [x, y, z + pour], [-side, 0, 0], shade, z !== minZ);
     for (const edge of [-1, 1]) {
       const z = edge < 0 ? minZ - 0.1 : maxZ + 0.1;
       // High contrast clearance marks and a red light on each corner of the opening.

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CameraController } from '../../src/render/camera';
+import { vergeGeometry } from '../../src/render/country/verges';
 import { buildCoverMap, coverAt } from '../../src/render/rainCover';
 import { Sim } from '../../src/sim/sim';
 import { WATER_Y } from '../../src/world/constants';
 import { CHANNEL, CREST, NARROWS, narrowsRise, SLAB, SPAN } from '../../src/world/country/narrows';
+import { rectContains } from '../../src/world/layout';
 import { input, placeInCar, step, world } from './helpers';
 import { behind, DT } from './mp_helpers';
 
@@ -20,6 +22,16 @@ function camera(sim: Sim) {
 }
 
 describe('Cedar Narrows Bridge', () => {
+  it('keeps grass on the approaches clear of both raised walks', () => {
+    const verge = vergeGeometry({ world: w });
+    const pos = verge.getAttribute('position');
+    let onDeck = 0;
+    for (let i = 0; i < pos.count; i++) if (rectContains(SPAN, pos.getX(i), pos.getZ(i))) onDeck++;
+    expect(pos.count).toBeGreaterThan(0);
+    expect(onDeck).toBe(0);
+    verge.dispose();
+  });
+
   it('has continuous, gently graded approaches, solid banks, deep water under the span and overhead rain cover', () => {
     expect(w.zoneName(mid, centre)).toBe(NARROWS);
     expect(w.groundHeight(mid, centre)).toBeCloseTo(6.6);

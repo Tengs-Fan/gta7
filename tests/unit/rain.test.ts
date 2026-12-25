@@ -276,7 +276,7 @@ describe('wet ground', () => {
     expect(s.fragmentShader).toContain('roughnessFactor = mix( roughnessFactor, mix( 0.12, 0.6, uWetSoil ), wetK )');
     expect(s.fragmentShader).toContain('wetPuddle');
     expect(s.fragmentShader).toContain('normal = normalize( mix( normal, wetN, wetPuddle ) )');
-    expect(s.vertexShader).toContain('vWetPos = ( modelMatrix');
+    expect(s.vertexShader).toContain('vWetPos = modelMatrix');
     // Nothing in the patch is a define: no #if on any weather or tier switch.
     expect(s.fragmentShader).not.toMatch(/#if\w*\s+\w*WET/);
     r.dispose();
@@ -362,11 +362,21 @@ describe('wet ground', () => {
     expect(puddleMask(0.05, open!.n)).toBeCloseTo(0.4, 6);
   });
 
-  it('the shader gates the puddle mask by the cover-adjusted wetness', () => {
+  it('standing water stays on roads and drains from steep banks, piers and the underside of bridges', () => {
+    for (const grade of [0, 0.075, 0.12]) expect(puddleMask(1, 1, 1 / Math.hypot(1, grade))).toBe(1);
+    const bank = puddleMask(1, 1, Math.cos(Math.PI / 9));
+    expect(bank).toBeGreaterThan(0);
+    expect(bank).toBeLessThan(1);
+    for (const normalY of [0.7, 0, -1]) expect(puddleMask(1, 1, normalY)).toBe(0);
+  });
+
+  it('the shader gates puddles and their reflected lights by slope while preserving the wet material', () => {
     const { r } = setup('high');
     const s = compiled(r.city.wet.materials[0]!);
+    expect(s.vertexShader).toContain('vWetPos.w = smoothstep( 0.86, 0.99, dot( normalize( transformedNormal ), viewMatrix[1].xyz ) );');
     expect(s.fragmentShader).toContain('if ( roof > vWetPos.y + 0.3 ) wetK = 0.0;');
-    expect(s.fragmentShader).toContain('wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * 8.0 );');
+    expect(s.fragmentShader).toContain('wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * 8.0 ) * vWetPos.w;');
+    expect(s.fragmentShader).toContain('wetShine = mix( 1.0 - uWetSoil, 1.0, wetPuddle ) * wetK * vWetPos.w;');
     // The ground and its puddles share one noise sampler to fit WebGL's 16-unit minimum.
     expect(s.fragmentShader).not.toContain('uPuddleTex');
     expect(s.fragmentShader).toContain('wetNoise = vec2( texture2D( uGroundNoise, vWetPos.xz * 0.045 ).r, texture2D( uGroundNoise, vWetPos.xz * 0.13 + 0.37 ).r );');

@@ -23,6 +23,9 @@ const PUDDLE_ROUGHNESS = 0.03;
 const SOIL_ROUGHNESS = 0.6;
 /** Puddles fade in over the first 1 / PUDDLE_FADE_IN of wetness. */
 const PUDDLE_FADE_IN = 8;
+/** World normal Y. Street grades retain the whole reflection. Water drains off steep slopes and walls. */
+const DRAINED = 0.86;
+const LEVEL = 0.99;
 /** A roof this far above the ground keeps it dry. */
 const COVER_CLEARANCE = 0.3;
 /** World-space scales and offset of the two puddle-noise samples, and their weights. */
@@ -40,10 +43,10 @@ export function coverWetness(wet: number, roof: number, y: number): number {
   return roof > y + COVER_CLEARANCE ? 0 : wet;
 }
 
-/** CPU mirror of the shader's puddle mask for cover-adjusted wetness wetK and puddle noise n. */
-export function puddleMask(wetK: number, n: number): number {
+/** CPU mirror of the shader's puddle mask for cover-adjusted wetness wetK, noise n and surface pitch. */
+export function puddleMask(wetK: number, n: number, normalY = 1): number {
   const th = 0.8 + (0.6 - 0.8) * smoothstep(0.35, 1, wetK);
-  return smoothstep(th, th + 0.05, n) * Math.min(1, wetK * PUDDLE_FADE_IN);
+  return smoothstep(th, th + 0.05, n) * Math.min(1, wetK * PUDDLE_FADE_IN) * smoothstep(DRAINED, LEVEL, normalY);
 }
 
 /** CPU mirror of the gain the shader puts on the rain rings' slope (zero outside puddles or when dry above). */
@@ -70,10 +73,13 @@ export function puddleNoise(data: Uint8Array, x: number, z: number): number {
 }
 
 const VS_PARS = /* glsl */ `
-varying vec3 vWetPos;`;
+varying vec4 vWetPos;`;
 
+// Store the capacity for standing water in w. Projecting the view-space normal onto world up also works
+// on the flat-shaded rocks. A wet wall keeps its darkening and gloss, without a horizontal mirror.
 const VS_MAIN = /* glsl */ `
-vWetPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`;
+vWetPos = modelMatrix * vec4( transformed, 1.0 );
+vWetPos.w = smoothstep( ${DRAINED}, ${LEVEL}, dot( normalize( transformedNormal ), viewMatrix[1].xyz ) );`;
 
 const FS_PARS = (street: boolean): string => /* glsl */ `
 uniform float uWet;
@@ -93,7 +99,7 @@ uniform mat4 uBankView;
 uniform float uBankOn;
 uniform int uWetReads;
 ${BANK_READ_GLSL}` : ''}
-varying vec3 vWetPos;
+varying vec4 vWetPos;
 vec2 wetHash( vec2 c ) {
   return fract( sin( vec2( dot( c, vec2( 127.1, 311.7 ) ), dot( c, vec2( 269.5, 183.3 ) ) ) ) * 43758.5453 );
 }`;
@@ -114,7 +120,7 @@ if ( uWet > 0.001 ) {
     float n = dot( wetNoise, vec2( 0.65, 0.35 ) );
     float th = mix( 0.8, 0.6, smoothstep( 0.35, 1.0, wetK ) );
     // Scaled by the cover-adjusted wetness: dry ground under a roof gets no puddle, however high the noise.
-    wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * ${PUDDLE_FADE_IN.toFixed(1)} );
+    wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * ${PUDDLE_FADE_IN.toFixed(1)} ) * vWetPos.w;
     if ( wetPuddle > 0.0 && uRainNow > 0.01 ) {
       // Rain rings: one per 0.6 m cell in each of two offset grids, each expanding and fading on its own phase.
       for ( int k = 0; k < 2; k++ ) {
@@ -187,7 +193,7 @@ const FS_STREET = /* glsl */ `    if ( uBankOn > 0.5 ) {
       float share = 1.0 / float( uWetReads );
       for ( int i = 0; i < ${STREET_READS}; i ++ ) {
         if ( i >= uWetReads ) break;
-        vec4 c = bankRead( vWetPos + ( wetR + vec3( 0.0, ( ( float( i ) + 0.5 ) * 4.0 * share - 1.3 ) * smear, 0.0 ) ) * ${STREET_AT.toFixed(1)} );
+        vec4 c = bankRead( vWetPos.xyz + ( wetR + vec3( 0.0, ( ( float( i ) + 0.5 ) * 4.0 * share - 1.3 ) * smear, 0.0 ) ) * ${STREET_AT.toFixed(1)} );
         wetStreet += c.rgb * share;
         wetSeen += c.a * share;
       }
@@ -210,9 +216,9 @@ export const FS_LIGHTS = (street: boolean): string => /* glsl */ `
   reflectedLight.indirectSpecular *= dryKept;
 #endif
 if ( wetK > 0.0 ) {
-  float wetShine = mix( 1.0 - uWetSoil, 1.0, wetPuddle ) * wetK;
+  float wetShine = mix( 1.0 - uWetSoil, 1.0, wetPuddle ) * wetK * vWetPos.w;
   if ( wetShine > 0.0 ) {
-    vec3 wetV = normalize( cameraPosition - vWetPos );
+    vec3 wetV = normalize( cameraPosition - vWetPos.xyz );
     float wetFilm = smoothstep( 0.25, 0.78, wetNoise.x * 0.4 + wetNoise.y * 0.6 );
     float wetSl = mix( mix( ${FILM_SLOPE[0]}, ${FILM_SLOPE[1]}, wetFilm ), ${PUDDLE_SLOPE}, wetPuddle );
     float wetGain = mix( mix( 0.45, 1.0, wetFilm ) * ${FILM_IMAGE}, ${PUDDLE_IMAGE}, wetPuddle ) * wetShine;
@@ -239,7 +245,7 @@ ${street ? FS_STREET : ''}
     vec3 wetSum = vec3( 0.0 );
     for ( int i = 0; i < ${WET_LIGHTS}; i ++ ) {
       if ( i >= uWetLightN ) break;
-      vec3 l = uWetLightA[ i ].xyz - vWetPos;
+      vec3 l = uWetLightA[ i ].xyz - vWetPos.xyz;
       float d = length( l );
       l /= d;
       vec3 h = l + wetV;
