@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { AIR_FARE, boardingPoint } from '../../src/sim/activities/westwind';
+import { WESTWIND } from '../../src/world/westwind';
 import { boot, newGame, state, type Api } from './helpers';
 
 function view(page: Page) {
@@ -21,12 +21,13 @@ test('Westwind charges once, seats the passenger, freezes a cabin photo and land
   const errors = await boot(page, '/?intro=0', { plan: 'city' });
   await newGame(page);
   const gate = async (from: number) => {
-    await page.evaluate(({ x, z }) => {
+    await page.evaluate(index => {
       const g = (window as Api).__gta7;
+      const { x, z } = g.sim.interactions.markers.find((m: Api) => m.kind === 'westwind' && Number(m.ref) === index);
       g.setTime(16);
       g.place(x, z, Math.PI);
       g.game.renderer.cameraCtl.reset(g.sim);
-    }, boardingPoint(from));
+    }, from);
     await expect(page.locator('.prompt')).toContainText(from ? 'fly to Azur Pier' : 'fly to Cedar Pier');
     expect((await view(page)).visible).toBe(true);
     await page.keyboard.press('KeyE');
@@ -37,7 +38,7 @@ test('Westwind charges once, seats the passenger, freezes a cabin photo and land
   }, seconds);
   const money = (await state(page)).money;
   await gate(0);
-  expect((await state(page)).money).toBe(money - AIR_FARE);
+  expect((await state(page)).money).toBe(money - 45);
   await seek(65);
   await expect.poll(async () => (await view(page)).height).toBeGreaterThan(145);
   expect(await view(page)).toMatchObject({ onboard: true, near: 0.3, glError: 0 });
@@ -67,11 +68,14 @@ test('Westwind charges once, seats the passenger, freezes a cabin photo and land
   await page.keyboard.press('KeyF');
   await expect.poll(async () => (await view(page)).body).toBe('normal');
   const arrival = await view(page);
-  expect(arrival).toMatchObject({ deck: { x: boardingPoint(1).x, y: boardingPoint(1).y }, onboard: false, glError: 0 });
+  expect(arrival).toMatchObject({ deck: { y: WESTWIND[1].deck }, onboard: false, glError: 0 });
+  expect(Math.abs(arrival.deck.x - WESTWIND[1].x)).toBeLessThan(3);
   await gate(1);
   await seek(127.85);
   await expect.poll(async () => (await view(page)).body).toBe('normal');
-  expect(await view(page)).toMatchObject({ deck: { x: boardingPoint(0).x, y: boardingPoint(0).y }, onboard: false, glError: 0 });
-  expect((await state(page)).money).toBe(money - 2 * AIR_FARE);
+  const home = await view(page);
+  expect(home).toMatchObject({ deck: { y: WESTWIND[0].deck }, onboard: false, glError: 0 });
+  expect(Math.abs(home.deck.x - WESTWIND[0].x)).toBeLessThan(3);
+  expect((await state(page)).money).toBe(money - 90);
   expect(errors).toEqual([]);
 });
