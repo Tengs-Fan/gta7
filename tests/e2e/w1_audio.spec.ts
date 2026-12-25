@@ -445,13 +445,16 @@ test.describe('GTA 7 wave-1 audio', () => {
     const errors = await boot(page);
     await newGame(page);
     await installTaps(page);
-    const shot = (where: string) =>
-      page.evaluate(async ({ where, weapon }) => {
+    const shot = async (where: string) => {
+      await page.evaluate(where => {
         const g = (window as Api).__gta7;
         const sim = g.sim;
         const w = sim.world;
         g.godMode(true);
         sim.policeEnabled = false;
+        // This tap hears the entire effects bus. Keep traffic and pedestrians
+        // from respawning during the recording and masking the end of the echo.
+        sim.ambient = false;
         if (where === 'beach') {
           let x = w.bounds.beachStartX - 80;
           while (w.districtAt(x, 30) !== 'beach' && x < w.bounds.beachStartX + 40) x++;
@@ -463,19 +466,24 @@ test.describe('GTA 7 wave-1 audio', () => {
         }
         for (const c of [...sim.characters]) if (!c.isPlayer) c.removed = true;
         for (const v of [...sim.vehicles]) sim.removeVehicle(v);
-        await new Promise((r) => setTimeout(r, 1500));
+      }, where);
+      // Downtown can still measure -40 dB for several seconds after the traffic clears.
+      // A -25 dB shot must have room to fall by 30 dB before reaching the noise floor.
+      await expect.poll(() => rms(page, 'sfx'), { timeout: 20_000 }).toBeLessThan(-60);
+      return page.evaluate(async weapon => {
+        const sim = (window as Api).__gta7.sim;
         const p = sim.playerPos();
         const r = await (window as Api).__w1.decay(2500, () =>
           sim.events.emit('weaponFired', { shooter: sim.player, weapon, x: p.x, y: p.y + 1.4, z: p.z, dx: 1, dy: 0, dz: 0, pellets: 1 }),
         );
-        return { district: w.districtAt(p.x, p.z), ...r };
-      }, { where, weapon });
+        return { district: sim.world.districtAt(p.x, p.z), ...r };
+      }, weapon);
+    };
     const down = await shot('downtown');
     const beach = await shot('beach');
     console.log(`[echo] ${weapon} ${down.district}: peak ${down.peakDb.toFixed(1)} dB, -30 dB after ${down.decay.toFixed(3)} s; ${beach.district}: peak ${beach.peakDb.toFixed(1)} dB, -30 dB after ${beach.decay.toFixed(3)} s`);
     expect(down.district).toBe('downtown');
     expect(beach.district).toBe('beach');
-    // A real report on the effects bus, well over the city's own sound there (about -40 dB without a shot).
     expect(down.peakDb).toBeGreaterThan(-25);
     expect(beach.peakDb).toBeGreaterThan(-25);
     expect(down.decay).toBeGreaterThanOrEqual(1.5 * beach.decay);
