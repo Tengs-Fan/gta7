@@ -5,7 +5,7 @@
 
 import type * as THREE from 'three';
 import { Rng } from '../../core/rng';
-import { canvas, toTexture } from '../textures/misc';
+import { bakedSheet, canvas, toTexture } from '../textures/misc';
 
 const DISPLAY = 'Anton, Impact, "Arial Black", sans-serif';
 const SERIF = 'Georgia, "Times New Roman", serif';
@@ -1975,7 +1975,7 @@ function panel(id: number, variant: number): number[] {
  * Paints the windows and what is seen of them after dark, both at half size for a software renderer. The glow is made of the
  * picture itself, scaled down and multiplied by the light its lamps throw, so the two cannot come apart; its frames are black.
  */
-export function workshopSheet(software: boolean): { map: THREE.CanvasTexture; glow: THREE.CanvasTexture; panel: (id: number, variant: number) => number[] } {
+export function workshopSheet(software: boolean): { map: THREE.Texture; glow: THREE.CanvasTexture; panel: (id: number, variant: number) => number[] } {
   const k = software ? 0.5 : 1;
   const dim = k / GLOW_SHRINK;
   const [sheet, c] = canvas(SHEET.w * k, SHEET.h * k);
@@ -2011,5 +2011,5 @@ export function workshopSheet(software: boolean): { map: THREE.CanvasTexture; gl
   });
   // Only the two textures need keep their pixels.
   mask.width = mask.height = 0;
-  return { map: toTexture(sheet, true, false), glow: toTexture(night, true, false), panel };
+  return { map: software ? toTexture(sheet, true, false) : bakedSheet(sheet), glow: toTexture(night, true, false), panel };
 }

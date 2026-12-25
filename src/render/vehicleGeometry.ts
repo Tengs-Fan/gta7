@@ -885,6 +885,20 @@ interface TriangleGrid {
 
 const grids = new WeakMap<THREE.BufferGeometry, TriangleGrid>();
 
+// The same corner occurs in several triangles of a non-indexed body. Remember a recent corner
+// per slot for this update so the position and four probes used to bend the normal can serve adjoining faces.
+const bentAt = new Int32Array(2048);
+
+function cornerSlot(x: number, y: number, z: number): number {
+  return ((x * 54061) ^ (y * 73829) ^ (z * 38069)) & (bentAt.length - 1);
+}
+
+function previousCorner(src: ArrayLike<number>, i: number): number {
+  const x = src[i]!, y = src[i + 1]!, z = src[i + 2]!;
+  const j = bentAt[cornerSlot(x, y, z)]!;
+  return j >= 0 && src[j] === x && src[j + 1] === y && src[j + 2] === z ? j : -1;
+}
+
 const cellKey = (i: number, j: number, k: number): number => ((i + 512) * 1024 + (j + 512)) * 1024 + (k + 512);
 
 function triangleGrid(g: THREE.BufferGeometry): TriangleGrid {
@@ -1025,19 +1039,37 @@ export class DentedGeometry {
     const src = this.src;
     const sn = this.srcNormal;
     const live = blowsOf(this.shown, beaten);
+    bentAt.fill(-1);
     for (const t of q) {
       const o = t * 9;
       let moved = false;
-      for (let v = 0; v < 9; v += 3) {
-        displacePoint(src[o + v]!, src[o + v + 1]!, src[o + v + 2]!, live, pos, o + v);
-        if (pos[o + v] !== src[o + v] || pos[o + v + 1] !== src[o + v + 1] || pos[o + v + 2] !== src[o + v + 2]) moved = true;
+      for (let i = o; i < o + 9; i += 3) {
+        const j = previousCorner(src, i);
+        if (j >= 0) {
+          pos[i] = pos[j]!;
+          pos[i + 1] = pos[j + 1]!;
+          pos[i + 2] = pos[j + 2]!;
+        } else displacePoint(src[i]!, src[i + 1]!, src[i + 2]!, live, pos, i);
+        if (pos[i] !== src[i] || pos[i + 1] !== src[i + 1] || pos[i + 2] !== src[i + 2]) moved = true;
       }
       if (!this.bendsNormals) continue;
       if (!moved) {
         for (let v = 0; v < 9; v++) nor[o + v] = sn[o + v]!;
         continue;
       }
-      for (let v = 0; v < 9; v += 3) bendNormal(src[o + v]!, src[o + v + 1]!, src[o + v + 2]!, sn[o + v]!, sn[o + v + 1]!, sn[o + v + 2]!, live, nor, o + v);
+      for (let i = o; i < o + 9; i += 3) {
+        const j = previousCorner(src, i);
+        // A hard edge has two normals at the same point.
+        if (j >= 0 && sn[j] === sn[i] && sn[j + 1] === sn[i + 1] && sn[j + 2] === sn[i + 2]) {
+          nor[i] = nor[j]!;
+          nor[i + 1] = nor[j + 1]!;
+          nor[i + 2] = nor[j + 2]!;
+        } else {
+          const x = src[i]!, y = src[i + 1]!, z = src[i + 2]!;
+          bentAt[cornerSlot(x, y, z)] = i;
+          bendNormal(x, y, z, sn[i]!, sn[i + 1]!, sn[i + 2]!, live, nor, i);
+        }
+      }
     }
     // Uploaded whole (see the class comment).
     posAttr.needsUpdate = true;

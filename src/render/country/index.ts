@@ -123,7 +123,7 @@ export class CountryView {
       const maps = city.materials.facadeWalls.slice(wall).flatMap(facadeTexturesOf);
       // Some sheets are both the colour and night map, or shared with a second batch.
       for (const t of new Set([...maps, ...city.kitTextures.slice(sheet)])) {
-        if (t instanceof THREE.CanvasTexture && t.image.width * t.image.height >= 512 * 1024) this.harbourMaps.push(t);
+        if ((t instanceof THREE.CanvasTexture || t instanceof THREE.DataTexture) && t.image.width * t.image.height >= 512 * 1024) this.harbourMaps.push(t);
       }
     }
     buildHills(this);

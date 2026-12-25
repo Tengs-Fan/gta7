@@ -5,7 +5,7 @@
 
 import type * as THREE from 'three';
 import { Rng } from '../../core/rng';
-import { canvas, toTexture } from '../textures/misc';
+import { bakedSheet, canvas, toTexture } from '../textures/misc';
 
 const SANS = '"Helvetica Neue", Arial, sans-serif';
 const SERIF = 'Georgia, "Times New Roman", serif';
@@ -1630,7 +1630,7 @@ export function finishRegion(f: Finish): Region {
 }
 
 /** Paints the whole sheet, at half size for a software renderer. It is its own glow: the shops' material shows it lit after dark. */
-export function shopSheet(software: boolean): THREE.CanvasTexture {
+export function shopSheet(software: boolean): THREE.Texture {
   const k = software ? 0.5 : 1;
   const [sheet, c] = canvas(SHEET.w * k, SHEET.h * k);
   c.scale(k, k);
@@ -1707,5 +1707,5 @@ export function shopSheet(software: boolean): THREE.CanvasTexture {
     p.fade(0, 0, 256, 64, '#4d3f31', '#241c16');
     p.glow(128, 16, 90, '255,206,140', 0.2);
   });
-  return toTexture(sheet, true, false);
+  return software ? toTexture(sheet, true, false) : bakedSheet(sheet);
 }

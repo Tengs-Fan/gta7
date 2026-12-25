@@ -8,7 +8,7 @@ import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPas
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Effects } from '../../src/render/effects';
 import { GameRenderer, HEADLIGHT_INTENSITY } from '../../src/render/renderer';
-import { DentedGeometry, displace, triangulateCDT, type Pt } from '../../src/render/vehicleGeometry';
+import { bendNormals, DentedGeometry, displace, triangulateCDT, type Pt } from '../../src/render/vehicleGeometry';
 import { cabinLayout, endRounding, leanRoom, setVehicleDetail, VehicleView, VehicleViewPool, vehicleGlass } from '../../src/render/vehicleView';
 import { MAX_DENTS, type Dent, type Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
@@ -1345,6 +1345,25 @@ describe('round-2 fixes: wrecks, lamps, livery, lean and dents', () => {
     v.dentVersion++;
     view.sync(v, DT, 0, 0);
     expect(meshNamed(view, 'body').geometry).toBe(shared);
+  });
+
+  it('keeps hard edges at shared dented corners across repeated impacts and detail changes', () => {
+    const body = new THREE.BoxGeometry(0.4, 0.3, 0.38, 4, 4, 3).toNonIndexed();
+    const copy = new DentedGeometry(body);
+    const pos = body.getAttribute('position').array, normal = body.getAttribute('normal').array;
+    const want = new Float32Array(normal.length);
+    for (const high of [true, false, true]) {
+      for (const depth of [0.09, 0.25, 0.32]) {
+        const dents = [{ lx: 0.11, ly: 0.07, lz: 0.19, nx: 0, nz: -1, depth }];
+        copy.update(dents, high);
+        displace(pos, want, dents, high);
+        expect(copy.geometry.getAttribute('position').array).toEqual(want);
+        bendNormals(pos, normal, want, dents, high);
+        expect(copy.geometry.getAttribute('normal').array).toEqual(want);
+      }
+    }
+    copy.dispose();
+    body.dispose();
   });
 
   it('a dent change uploads the bent body and glass whole, never in stretches', () => {

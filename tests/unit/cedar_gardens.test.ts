@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
+import { bakedSheet } from '../../src/render/textures/misc';
 import { smoothstep } from '../../src/core/math';
 import { world } from './helpers';
 
@@ -48,6 +49,25 @@ describe('Cedar Harbour planting', () => {
 });
 
 describe('the western approach to Coyote Pass', () => {
+  it('keeps each RGBA row intact when preparing a window sheet in upload order', () => {
+    const bytes = Uint8ClampedArray.from({ length: 24 }, (_, i) => i * 10);
+    const sheet = bakedSheet({
+      width: 2, height: 3,
+      getContext: () => ({ getImageData: () => ({ data: bytes }) }),
+    } as unknown as HTMLCanvasElement);
+    expect(Array.from(sheet.image.data!)).toEqual([
+      160, 170, 180, 190, 200, 210, 220, 230,
+      80, 90, 100, 110, 120, 130, 140, 150,
+      0, 10, 20, 30, 40, 50, 60, 70,
+    ]);
+    expect(sheet.flipY).toBe(false);
+    expect(sheet.colorSpace).toBe(THREE.SRGBColorSpace);
+    expect(sheet.generateMipmaps).toBe(true);
+    expect(sheet.minFilter).toBe(THREE.LinearMipmapLinearFilter);
+    expect(sheet.magFilter).toBe(THREE.LinearFilter);
+    sheet.dispose();
+  });
+
   it('spreads the harbour sheets over separate frames, keeping city players out of the upload queue', () => {
     expect(view.nextHarbourMap(222, 1)).toBeUndefined();
     expect(view.nextHarbourMap(-840, 2)).toBeUndefined();
@@ -63,6 +83,7 @@ describe('the western approach to Coyote Pass', () => {
     for (const name of ['harbour-glass', 'harbour-brick', 'harbour-shops', 'harbour-trim', 'kiln-windows', 'kiln-displays', 'mural-silos']) {
       const material = (view.group.getObjectByName(name) as THREE.Mesh).material as THREE.MeshStandardMaterial;
       expect(maps.has(material.map!), name).toBe(true);
+      if (name === 'harbour-shops' || name === 'kiln-displays') expect(material.map).toBeInstanceOf(THREE.DataTexture);
     }
     expect(view.nextHarbourMap(-1525, 20)).toBeUndefined();
     view.resetHarbourMaps();

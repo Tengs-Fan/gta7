@@ -25,6 +25,30 @@ export function toTexture(c: HTMLCanvasElement, srgb = true, repeat = true): THR
   return t;
 }
 
+/**
+ * Finish a large, static colour atlas in WebGL's bottom-up row order. Reuse the canvas readback
+ * with one row of scratch space so the first upload on the road can skip converting the whole sheet.
+ */
+export function bakedSheet(c: HTMLCanvasElement): THREE.DataTexture {
+  const { width: w, height: h } = c;
+  const { data } = c.getContext('2d')!.getImageData(0, 0, w, h);
+  const pixels = new Uint32Array(data.buffer);
+  const row = new Uint32Array(w);
+  for (let top = 0, bottom = w * (h - 1); top < bottom; top += w, bottom -= w) {
+    row.set(pixels.subarray(top, top + w));
+    pixels.copyWithin(top, bottom, bottom + w);
+    pixels.set(row, bottom);
+  }
+  const t = new THREE.DataTexture(new Uint8Array(data.buffer), w, h);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
 export function noise(ctx: CanvasRenderingContext2D, w: number, h: number, rng: Rng, amount: number, size = 1): void {
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
