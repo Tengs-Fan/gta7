@@ -18,6 +18,7 @@ import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
 import { randomAppearance, workwear } from './appearance';
 import { makeBrain, type PedBrain } from './brains';
+import { TRADER_Z } from './cedarMarket';
 import { BUYERS, marketStalls, quayAt, sandBeds, SELLER } from '../world/quays';
 import { containerDoors } from '../world/containers';
 import { shopDoors, type ShopDoor } from '../world/shopDoors';
@@ -733,7 +734,7 @@ export class StreetLife {
     }
     for (const q of marketStalls(world.layout.plan)) add('work', q.x + Math.sin(q.rot) * SELLER, q.z + Math.cos(q.rot) * SELLER, q.rot, -1, true);
     if (world.layout.plan.name === 'lakefront') {
-      for (const x of PRODUCE_STANDS) add('work', x, 104.5, 0, -1, true);
+      for (const x of PRODUCE_STANDS) add('work', x, TRADER_Z, 0, -1, true);
     }
     for (const s of squareStops(world.layout)) if (s.act === 'lean' || s.act === 'film') add(s.act === 'lean' ? 'wall' : 'film', s.x, s.z, s.yaw, -1, false, s.use);
   }
@@ -782,6 +783,20 @@ export class StreetLife {
   /** How many stand behind a market's stalls now. */
   get sellers(): number {
     return this.posts.reduce((n, p) => n + (p.stall && p.by && this.browsing(p.by, p) ? 1 : 0), 0);
+  }
+
+  private onShift(p: Post): boolean {
+    return (this.stalls.indexOf(p) + this.sim.clock.day) % STALLS_OFF !== 0;
+  }
+
+  /** A reserved spot is not enough: serve only once the trader is behind the counter. */
+  marketService(x: number): 'closed' | 'off' | 'away' | 'open' {
+    if (!this.marketOpen) return 'closed';
+    const post = this.stalls.find((p) => p.x === x && p.z === TRADER_Z);
+    if (!post) return 'away';
+    if (!this.onShift(post)) return 'off';
+    const c = post.by;
+    return c && this.browsing(c, post) && c.alive && c.state === 'normal' && c.act === 'wait' && Math.hypot(c.pos.x - x, c.pos.z - post.z) < 0.45 ? 'open' : 'away';
   }
 
   /** The market's stalls are kept by day while it is dry. */
@@ -897,7 +912,7 @@ export class StreetLife {
     if (p.by && this.browsing(p.by, p)) return false;
     if (p.elm) return sim.streetCrime.pavements && !sim.multiplayer && this.onElm(p.elm) && sim.crowd.clearAt(p.x, p.z);
     if (this.raining && p.kind === 'wall') return false;
-    if (p.stall) return this.marketOpen && (this.stalls.indexOf(p) + sim.clock.day) % STALLS_OFF !== 0;
+    if (p.stall) return this.marketOpen && this.onShift(p);
     if (p.use) return !this.raining && this.wantedThere(p.use, p.x, p.z);
     const share = (p.inside ? INSIDE_SHARE : POST_SHARE[p.kind]) * Math.max(POST_NIGHT, dayShare(sim.clock.hours, p.district));
     return hash01(sim.seed, SALT_POST, Math.round(p.x * 10), Math.round(p.z * 10), Math.floor(sim.time / BENCH_SLOT)) < share;

@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
+import { marketCustomer } from '../sim/cedarMarket';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
 import { fistsUp, SHOVE } from '../sim/combat';
 import { speaksAs } from '../sim/missions/contacts';
@@ -2663,7 +2664,9 @@ export class CrowdView {
     // What he does about something that has happened (sim/crowd.ts); stepping back from it too.
     const helps = calm && c.act === 'help' && c.speed < 0.3;
     const watches = calm && (c.act === 'film' || c.act === 'gawk') && c.speed < 1.2 ? c.act : null;
-    const alone = calm && c.role === 'civilian' && !c.isPlayer && c.owner === 'ped' && c.hailTimer <= 0 && !c.talk && !this.speakerOf(c);
+    // A seller puts the phone down to greet whoever steps up to this stall.
+    const customer = idles && !c.talk && c.phoneTimer <= 0 ? marketCustomer(c, this.player) : null;
+    const alone = calm && !customer && c.role === 'civilian' && !c.isPlayer && c.owner === 'ped' && c.hailTimer <= 0 && !c.talk && !this.speakerOf(c);
     const habit = hash(c.id, 81);
     const elm = idles && c.act === 'wait' && c.brain?.mode === 'browse' && c.brain.phase === 1 && c.phoneTimer <= 0 && !c.talk ? c.brain.elm : undefined;
     const paper = elm === 'reader' || elm === 'vinyl' ? elm : null;
@@ -2708,6 +2711,8 @@ export class CrowdView {
     a.pleads = handsUp && c.sit <= 0 && c.speed < 0.3 && this.saysNow(c);
     a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : works ? 'work' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
+    if (customer && a.mode === 'move') a.mode = 'talk';
+
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
     if (armed) {
@@ -2745,6 +2750,7 @@ export class CrowdView {
       a.sight.set(0, SIGHT_UP, p.stock.z + 0.13).applyMatrix4(this.gunBasis(w, S.weapon));
     }
     this.lookFor(c, local, aim);
+    if (customer && a.mode === 'talk') this.lookAt(c, customer, 1.4);
     if (paper && !c.regard && !this.stared) {
       // Trace a line and glance back to the other page, looking up for a passer-by now and then.
       const scan = c.heading + 0.13 * Math.sin(this.time * 2.3);

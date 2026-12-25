@@ -13,6 +13,7 @@ import { jobMarkers, MP_NO_PLACE_JOB, placeJobOpen } from './activities/placeJob
 import { places } from './activities/places';
 import { bankMarkers, bankPrompt, useBank } from './bank';
 import { BOOK_CLUES } from './bookClues';
+import { CedarMarket } from './cedarMarket';
 import { canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
 import { cowMarkers, cowPrompt, tipCow } from './farms';
@@ -116,6 +117,7 @@ export function gunCounter(world: StaticWorld, poi: { id: string; x: number; z: 
 
 export class Interactions {
   readonly markers: Marker[] = [];
+  private readonly market?: CedarMarket;
   private readonly bookmarks = new WeakMap<PlayerView, { next: number; until: number }>();
   private readonly mealDay = new WeakMap<PlayerView, number>();
   /** The spray bay each slot's car is in and has been served at. */
@@ -143,7 +145,10 @@ export class Interactions {
     this.markers.push({ id: 'azura_customs', kind: 'customs', ...rectCentre(bay.frame, bay), radius: 0, label: '', color: 0xb36bff, ref: 'customs', blip: 'customs' });
     this.markers.push({ id: 'courier_office', kind: 'courier', x: at.courier.x + 3.6, z: at.courier.z, radius: 1.5, label: 'Azur Express: stop a car or bike here and press T for a courier run', color: 0xffd23d, ref: 'courier' });
     if (sim.world.layout.plan.name === 'lakefront') {
-      if (!sim.multiplayer) this.markers.push(WEST_END);
+      if (!sim.multiplayer) {
+        this.markers.push(WEST_END);
+        this.market = new CedarMarket(sim);
+      }
       this.markers.push({ id: 'cedar_market', kind: 'courier', ...MARKET, radius: 2, label: 'Market run • Stop a car or bike here and press T', color: 0xffd23d, ref: 'courier', blip: 'activity:courier' });
     }
     // In front of each of Eternal Rest Cemetery's twelve epitaph stones.
@@ -190,6 +195,10 @@ export class Interactions {
     return this.sim.activities.jobOf(slot.id)?.kind;
   }
 
+  private streetPrompt(slot: PlayerView): string | null {
+    return this.vehiclePrompt(slot) ?? this.retryPrompt(slot) ?? this.enterPrompt(slot) ?? this.retryNotice(slot);
+  }
+
   /**
    * HUD prompt for the marker under the player, else for retrying a failed mission, else for the vehicle he can take on
    * foot, else for why a retry waits (the police to lose, a rampage to finish).
@@ -197,7 +206,7 @@ export class Interactions {
   prompt(slot: PlayerView = this.sim.players[0]!): string | null {
     const sim = this.sim;
     const m = this.current(slot);
-    if (!m) return this.vehiclePrompt(slot) ?? this.retryPrompt(slot) ?? this.enterPrompt(slot) ?? this.retryNotice(slot);
+    if (!m) return this.streetPrompt(slot) ?? this.market?.offer(slot)?.label ?? null;
     if (m.kind === 'mission') {
       if (sim.missions.active) return null;
       return this.startBlock(slot, false) ?? m.label;
@@ -308,6 +317,11 @@ export class Interactions {
     const m = this.current(slot);
     if (!m) {
       if (slot.id !== 0) return;
+      const offer = this.market?.offer(slot);
+      if (offer && !this.streetPrompt(slot)) {
+        offer.accept?.();
+        return;
+      }
       // E commits the player's exit. A taxi/vigilante job may still be waiting for FIXMYRIDE's
       // opening F to be undone, but it must not silently block the retry advertised on screen.
       if (sim.missions.retryOffer() && !this.startBlock(slot, true) && slot.character.onFoot) this.finishExitedJob();
