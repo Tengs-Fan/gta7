@@ -99,6 +99,8 @@ export function dye(c: Character, local: boolean, name: string, out: Float32Arra
 export const CLOTH_PARS = `
 uniform vec4 clothKeys[ 2 ];
 uniform float clothCut;
+uniform sampler2D backPatch;
+varying vec2 vBadge;
 uniform vec2 clothApart;
 flat varying vec4 vTop;
 flat varying vec4 vLegs;
@@ -132,11 +134,35 @@ vec4 cutAt( vec3 c, vec2 at ) {
 	float top = body || arm || hem ? ( at.y > 610.0 ? 1.0 - smoothstep( 0.22, 0.32, l ) : 1.0 ) : 0.0;
 	return vec4( top, l / 0.055, side && at.y < 440.0 ? 1.0 : 0.0, l / 0.16 );
 }`;
+// The starter jacket has racing bands round the sleeves and a patch projected on the back in the rest pose.
+// Using the unposed vertices avoids the scan's uneven UV scale across the shoulder blades.
 export const CLOTH_MAP = `
 	vec2 clothPx = vMapUv * vec2( 2048.0, 1024.0 );
 	float clothPer = max( length( dFdx( clothPx ) ), length( dFdy( clothPx ) ) );
+	if ( clothCut > 0.5 && vLegs.a == 0.0 && vTop.a == 0.0 && vMapUv.x < 0.5 ) {
+		vec4 cut = cutAt( diffuseColor.rgb, clothPx );
+		float weave = weaveAt( clothPx, clothPer );
+		vec3 indigo = diffuseColor.rgb * vec3( 0.58, 0.72, 0.88 ) * weave;
+		diffuseColor.rgb = mix( diffuseColor.rgb, indigo, cut.x );
+		diffuseColor.rgb *= 1.0 - 0.63 * cut.z;
+		float light = clamp( pow( cut.y, 0.57 ), 0.27, 1.65 ) * weave;
+		if ( clothPx.y > 110.0 && clothPx.y < 405.0 && abs( clothPx.x - 512.0 ) < 144.0 ) {
+			vec4 badge = texture2D( backPatch, vBadge );
+			diffuseColor.rgb = mix( diffuseColor.rgb, badge.rgb * light, badge.a );
+		}
+		if ( abs( clothPx.x - 512.0 ) > 214.0 && clothPx.y > 490.0 && clothPx.y < 850.0 ) {
+			bool cuff = clothPx.y > 700.0;
+			float band = clothPx.y - ( cuff ? 814.0 : 560.0 );
+			float edge = max( 0.7, clothPer * 0.5 );
+			float piping = cuff ? 0.0 : 1.0 - smoothstep( 3.5 - edge, 3.5 + edge, abs( abs( band ) - 20.0 ) );
+			float stripe = cuff ? 6.0 : 11.0;
+			float centre = 1.0 - smoothstep( stripe - edge, stripe + edge, abs( band ) );
+			diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.78, 0.053, 0.022 ) * light, centre );
+			diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.9, 0.77, 0.49 ) * light, piping );
+		}
+	}
 	// (The body's half of the atlas: not the head's.)
-	if ( vMapUv.x < 0.5 && vTop.a + vLegs.a > 0.0 ) {
+	else if ( vMapUv.x < 0.5 && vTop.a + vLegs.a > 0.0 ) {
 		vec3 c = diffuseColor.rgb;
 		vec2 top = clothAt( c, clothKeys[ 0 ] );
 		if ( abs( vMapUv.x - 0.25 ) > 0.095 && vMapUv.y > clothApart.x && vMapUv.y < clothApart.y ) top.x = 0.0;

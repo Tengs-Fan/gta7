@@ -13,6 +13,7 @@ import { SKELETON } from '../sim/pose';
 import { trunkOf, type Trunk } from './people/carry';
 import { castFrom, doubleOf, TWINS_WITHIN, type Cast } from './people/casting';
 import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
+import { azurPatch } from './textures/azur';
 import { CLOTH_MAP, CLOTH_PARS, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
 import { addLate, decodeMoves, type MotionSet, type RawMoves } from './people/motions';
@@ -254,7 +255,10 @@ export class AvatarCrowd {
         // (A card of hair has both its faces in the mesh, each drawn from its own side alone.)
         material.side = material.shadowSide = THREE.FrontSide;
         if (material.map) material.map.anisotropy = 4;
+        const badge = cutOut(name) ? azurPatch() : null;
+        if (badge) material.addEventListener('dispose', () => badge.dispose());
         material.onBeforeCompile = (shader) => {
+          shader.uniforms.backPatch = { value: badge };
           this.patch(shader);
           this.skin(shader, true);
           this.dress(shader, name);
@@ -414,8 +418,17 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     shader.uniforms.clothCut = { value: cutOut(name) };
     shader.uniforms.clothApart = { value: trousersAt(name) };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nflat varying vec4 vTop;\nflat varying vec4 vLegs;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n	vTop = boneTexel( ${DYE_AT} );\n	vLegs = boneTexel( ${DYE_AT + 1} );\n	// (A jacket's colour stays off his shoes.)\n	int own = int( aBone.x + 0.5 );\n	if ( own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3} ) vTop.a = 0.0;`);
+      .replace('#include <common>', `#include <common>
+flat varying vec4 vTop;
+flat varying vec4 vLegs;
+varying vec2 vBadge;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+	vBadge = vec2( -position.x, position.y - 1.29 ) / 0.37 + 0.5;
+	vTop = boneTexel( ${DYE_AT} );
+	vLegs = boneTexel( ${DYE_AT + 1} );
+	// Keep the sleeve bands and the jacket dye off the shoes that share their part of the atlas.
+	int own = int( aBone.x + 0.5 );
+	if ( own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3} ) vTop.a = -1.0;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${CLOTH_PARS}`)
       .replace('#include <map_fragment>', `#include <map_fragment>${CLOTH_MAP}`);

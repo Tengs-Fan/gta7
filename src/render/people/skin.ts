@@ -2,6 +2,8 @@
 // and shade is soft and warm on a face; and it is not as dull as cloth: a brow, a nose and a cheekbone catch the light.
 // All of it in the people's own shader, and none of it by a second pass.
 
+import { FACE_AT } from './rig';
+
 /** How far past the edge of the light it still reaches, for red, green and blue (0 is a hard edge). */
 const WRAP = [0.34, 0.16, 0.1] as const;
 /** What skin sends back of light straight on it, beside a dull surface as light: what went in is spread wider. */
@@ -27,20 +29,26 @@ export function skinLike(r: number, g: number, b: number): number {
 }
 
 /** To be called after the light of crowd.ts and the dye of cloth.ts are in the shader. */
-export function skinShader(shader: { fragmentShader: string }): void {
+export function skinShader(shader: { vertexShader: string; fragmentShader: string }): void {
   // (The software tier's materials are lit in the vertices.)
   if (!shader.fragmentShader.includes('#include <lights_physical_pars_fragment>')) return;
   if (!shader.fragmentShader.includes(LAID)) throw new Error('skin.ts: the light is not laid on people where it was');
+  // The brow shades the eyeball even under the open sky. The first two face joints move only the eyes.
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying float vEye;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+	vEye = abs( aBone.x - ${FACE_AT}.5 ) < 1.0 ? 1.0 : 0.0;`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
 // How much of what is drawn here is skin (0..1).
+varying float vEye;
 float skinHere = 0.0;
 float skinLike( vec3 c ) {
 	float rg = c.r / max( c.g, 1e-3 );
 	float gb = c.g / max( c.b, 1e-3 );
 	return smoothstep( 1.35, 1.6, rg ) * ( 1.0 - smoothstep( 3.4, 4.2, rg ) ) * smoothstep( 1.15, 1.4, gb ) * ( 1.0 - smoothstep( 3.6, 5.0, gb ) );
 }`)
-    .replace('#include <map_fragment>', '#include <map_fragment>\n	vec3 skinWas = diffuseColor.rgb;')
+    .replace('#include <map_fragment>', '#include <map_fragment>\n	diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.36, 0.32, 0.29 ), vEye );\n	vec3 skinWas = diffuseColor.rgb;')
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 	// (Not what has been dyed.)
 	skinHere = skinLike( skinWas ) * ( 1.0 - smoothstep( 0.01, 0.04, distance( skinWas, diffuseColor.rgb ) ) );
