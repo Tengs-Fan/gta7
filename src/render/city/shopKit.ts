@@ -4,6 +4,7 @@
 // and hours as the painted fronts (storefronts.ts), which remain where the kit's textures are not loaded.
 
 import * as THREE from 'three';
+import { traceStreet } from './glassTrace';
 import type { Frame } from '../../world/frame';
 import { hashInts } from '../../world/layout';
 import { DOOR_H, SIDE_WALL, type Place, type RoomKind } from '../../world/shops';
@@ -1355,6 +1356,7 @@ float kRough = 0.04;
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += kLight;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${GLASS_F0}`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${GLASS_MIRROR}`);
+    traceStreet(shader, bu);
     if (mirror) {
       Object.assign(shader.uniforms, mirror);
       shader.fragmentShader = shader.fragmentShader

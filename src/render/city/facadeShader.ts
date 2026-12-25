@@ -12,6 +12,8 @@ import type { NightUniforms } from './shared';
 
 /** Per-view switches the tiers drive through uniforms, so no tier change recompiles a program. */
 export interface BuildingUniforms {
+  /** CanyonLight owns the city height and albedo map. */
+  streetMap?: { value: THREE.Texture };
   /** 1: recessed windows and interiors (High, Medium); 0: flat-mapped (Low, software). */
   parallax: { value: number };
   /** 1: the skyline fog (hardware tiers); 0: three's own linear fog (software, which culls at its fog horizon). */

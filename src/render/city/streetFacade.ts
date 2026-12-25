@@ -4,6 +4,7 @@
 // the fallback where the atlases are not loaded (Node tests, `?assets=0`).
 
 import * as THREE from 'three';
+import { traceStreet, TRACE } from './glassTrace';
 import { hashInts, type Building, type FacadeStyle } from '../../world/layout';
 import { assets } from '../assets';
 import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, FACADE_TOP, FACADE_TOP_SCALE, FACADE_WINDOW } from '../textures';
@@ -146,13 +147,17 @@ const COLS = FACADE_COLS.toFixed(1);
 const ROWS = FACADE_ROWS.toFixed(1);
 
 /**
- * The street mirrored in glass (after three's environment light, which knows only the sky): the row of buildings across the
- * way, 27 m off, each with its storeys, its roof against the sky and the sun on it when it stands behind the viewer,
- * and the road at its foot. The ray meets them where it would, so the picture slides as one walks past and bends at each pane.
+ * Trace the city where its light map is available. On Low, outside the map and in
+ * the distance, approximate it with a row of buildings 27 m across the street.
  */
 export const GLASS_MIRROR = /* glsl */ `
 #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
-if (gGlass > 0.01) {
+${TRACE}
+if (gGlass > 0.01
+#ifdef GTA7_PANE
+    && paneWeight < 0.99
+#endif
+) {
   vec3 gR = normalize((vec4(reflect(-geometryViewDir, geometryNormal), 0.0) * viewMatrix).xyz);
   float gT = 27.0 / max(dot(gR, gN), 0.02);
   float gDown = gR.y < -1e-3 ? (gPos.y - 0.1) / -gR.y : 1e6;
@@ -577,8 +582,8 @@ ${GLASS_VARS}
       gl = 1.0;
       vec2 leaf = floor(pane * vec2(2.0, 2.0));
       float ph = nightHash(cid * 1.37 + leaf * 3.1 + vec2(3.0, 7.0));
-      vec2 wob = vec2(sin(hit.y * 3.1 + ph * 20.0), sin(hit.x * 3.7 + ph * 31.0)) * 0.006;
-      n = normalize(N + U * ((ph - 0.5) * 0.035 + wob.x) + Yv * ((fract(ph * 7.31) - 0.5) * 0.035 + wob.y));
+      vec2 wob = vec2(sin(hit.y * 3.1 + ph * 20.0), sin(hit.x * 3.7 + ph * 31.0)) * 0.0014;
+      n = normalize(N + U * ((ph - 0.5) * 0.009 + wob.x) + Yv * ((fract(ph * 7.31) - 0.5) * 0.009 + wob.y));
       r = 0.03 + 0.05 * grime;
       // Dust in the corners of the panes.
       float ao = jn.b;
@@ -696,6 +701,7 @@ export function createStreetFacade(style: FacadeStyle, wallIx: number, night: Fa
       .replace('#include <emissivemap_fragment>', FACADE_NIGHT.replace('#ifdef USE_EMISSIVEMAP', '#if 1'))
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${GLASS_F0}`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${GLASS_MIRROR}`);
+    traceStreet(shader, bu);
     patchBuildingFog(shader, bu);
     shader.fragmentShader = '#define GTA7_GLOW_THROUGH_FOG\n' + shader.fragmentShader;
   };

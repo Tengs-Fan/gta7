@@ -321,6 +321,10 @@ export function installInteriorLight(list: readonly Interior[], field: { texture
     if (!end.includes(MARK)) {
       chunks.lights_fragment_end = `${MARK}:lights_fragment_end
 ${CANYON_APPLY}
+#ifdef GTA7_PANE
+  // Keep the broad, low-frequency light from the canyon in rough glass.
+  radiance = mix(radiance, paneRadiance, paneWeight * (0.88 - 0.55 * material.roughness));
+#endif
 #if defined( RE_IndirectDiffuse )
   irradiance *= gta7In.x;
   iblIrradiance *= gta7In.x;

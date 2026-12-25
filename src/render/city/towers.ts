@@ -23,7 +23,7 @@ export interface TowerLook {
   shaft: Shaft;
   rhythm: Rhythm;
   crown: Crown;
-  /** A blank stone spine up the middle of two faces. */
+  /** A stone lift shaft up the middle of two faces. */
   spine: boolean;
   /** How far the crown rises over the top tier's roof (m). */
   rise: number;
@@ -353,7 +353,7 @@ export function drawShaft(d: TowerDraw, b: Building, t: Tier, look: TowerLook, t
   if (look.spine) spine(d, t, top, start, top.y1 + (look.crown === 'flat' ? 1 : 4));
 }
 
-/** A blank wall up the middle of the two short faces, over the top: lift shafts in the wall's stone. */
+/** Lift shafts on the two short faces. Glazed landings between projecting fins carry the eye up to the crown. */
 function spine(d: TowerDraw, t: Rect, top: Rect, y0: number, y1: number): void {
   const wide = d.cell.w * 0.8;
   const c = scaleRgb(d.stone, 1.04);
@@ -364,6 +364,36 @@ function spine(d: TowerDraw, t: Rect, top: Rect, y0: number, y1: number): void {
     const [a, b] = [Math.min(near, far), Math.max(near, far)];
     if (alongX) d.trim.box(a, y0, cz - wide, b, y1, cz + wide, { uv: UVW, color: c });
     else d.trim.box(cx - wide, y0, a, cx + wide, y1, b, { uv: UVW, color: c });
+    const edge = s < 0 ? a : b;
+    const run: Run = alongX
+      ? [[edge, cz + s * wide], [edge, cz - s * wide]]
+      : [[cx - s * wide, edge], [cx + s * wide, edge]];
+    const dark = scaleRgb(d.metal, 0.23);
+    const half = d.cell.w / 2;
+    rib(d.trim, run, wide - half, wide + half, 0, 0.055, y0, y1, dark);
+    for (const side of [-1, 1]) {
+      const u = wide + side * (half + 0.09);
+      rib(d.trim, run, u - 0.09, u + 0.09, 0, 0.34, y0, y1, d.cap, true);
+      d.trim.seed = trimGlow('glazing', 670);
+      rib(d.trim, run, u - 0.04, u + 0.04, 0.34, 0.36, y0 + 0.6, y1 - 0.45, d.cap);
+      d.trim.seed = 0;
+    }
+    // One full bay, aligned with the other windows so the rooms, reflections
+    // and lights continue up the spine. Stop at the last complete landing.
+    const h = d.cell.h;
+    const end = y0 + Math.floor((y1 - y0 - 0.35) / h) * h;
+    const face = edge + s * 0.065;
+    if (end > y0) {
+      const seed = d.facade.seed;
+      d.facade.seed = facadeSeed(y1, d.night);
+      if (alongX) d.facade.wall(face, cz + s * half, face, cz - s * half, y0, end, d.uv, d.wall);
+      else d.facade.wall(cx - s * half, face, cx + s * half, face, y0, end, d.uv, d.wall);
+      d.facade.seed = seed;
+    }
+    for (let y = y0 + h; y < end + 0.01; y += h) {
+      rib(d.trim, run, wide - half, wide + half, 0.065, 0.21, y - 0.18, y, d.metal, true);
+    }
+    rib(d.trim, run, 0, 2 * wide, 0, 0.39, y1 - 0.35, y1, d.cap, true);
   }
 }
 

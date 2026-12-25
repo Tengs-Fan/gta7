@@ -450,7 +450,7 @@ const STRIPS = { high: 1, medium: 8, low: 8 } as const;
 export class CanyonLight {
   readonly target: THREE.WebGL3DRenderTarget;
   private readonly heights: Float32Array;
-  private readonly map: THREE.DataTexture;
+  readonly map: THREE.DataTexture;
   private readonly turns: THREE.DataTexture;
   private readonly shade: THREE.WebGLRenderTarget;
   private readonly shadeMat: THREE.ShaderMaterial;

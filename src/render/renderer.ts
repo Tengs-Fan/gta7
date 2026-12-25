@@ -446,6 +446,7 @@ export class GameRenderer {
   private *build(canvas: HTMLCanvasElement, world: StaticWorld, settings: RenderSettings, chunk: number): Generator<number, void> {
     yield 0;
     this.city = new CityView(world, chunk, this.software);
+    if (this.canyon) this.city.buildingU.streetMap = { value: this.canyon.map };
     yield 0.15;
     this.cameraCtl.overhangs = this.city.overhangs;
     this.props = new PropsView(world, chunk, this.city.planters);
