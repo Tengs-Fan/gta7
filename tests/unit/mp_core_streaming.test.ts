@@ -364,9 +364,10 @@ describe('single player is unchanged by the multiplayer core (VAL-MPSIM-010)', (
     // took a step or two to start, stop and turn, and people hit were staggered, and once the pavements had their crowd by the
     // kind of street, the hour and the rain, with dockers at their containers and people going in and out of the shops'
     // doors, and walkers kept to their line of the pavement.
+    // Both seeds now drive through a tree at speed. With trunks fixed, the previous 9a96122b... trace is identical.
     const now = `${JSON.stringify(recordSpTrace({ streetCrime: true }))}\n`;
     const hash = createHash('sha256').update(now).digest('hex');
     console.log(`[mpsim-010] streetCrime trace sha256 ${hash}`);
-    expect(hash).toBe('9a96122b6bd892b29cc98f8dfb4ab70eda125051617f9073da61e12a671883ad');
+    expect(hash).toBe('221f84cdf97f6c1ddac9ab6b540b172acdeddbb32e10c6106d2ad8c8c34a4e74');
   }, 120_000);
 });

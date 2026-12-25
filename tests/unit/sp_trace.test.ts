@@ -41,6 +41,8 @@
 // along its walls is pushed off them a hair's breadth differently (seed 11 from frame 1868, walker 234 on the west side; seed 30
 // from frame 1719, walker 266 along the front). Without the flat all 120 frames are the old ones.
 // And for Saint-Azur's names: ten mission texts of the Street Run name a course or a street; nothing else moved.
+// Both cars now break the tree at (83, -277) during the drive. Both seeds first change in sample 2820.
+// Making trunks unbreakable again restores every frame in the previous recording (b04d1bad...).
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -62,6 +64,7 @@ describe('single-player trace against the 72d0b98 baseline', () => {
       expect(Math.max(...s.frames.map((f) => f.wanted))).toBeGreaterThanOrEqual(3);
       expect(s.frames.some((f) => f.player.vehicle !== null)).toBe(true);
       expect(types.has('weaponFired')).toBe(true);
+      expect(s.frames.find((f) => f.frame === 2820)!.events.some(([type]) => type === 'propBroken')).toBe(true);
       expect(types.has('streetRunCountdown')).toBe(true);
       expect(types.has(s.end)).toBe(true);
       expect(types.has('respawn')).toBe(true);
