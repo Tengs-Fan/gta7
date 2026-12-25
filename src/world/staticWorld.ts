@@ -3,7 +3,7 @@
 
 import { makeContact } from '../core/collision';
 import { attractionOf, type AttractionSolid } from './attractions';
-import { elmFronts, FOOTPRINT } from './eastElm';
+import { EAST_ELM, elmFronts, FOOTPRINT, onEastElm } from './eastElm';
 import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './constants';
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
@@ -11,7 +11,7 @@ import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } f
 import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, TIDEGLASS, WORKSHOPS } from './country/inlet';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
-import { harbourBuildings, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
+import { harbourBuildings, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
 import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
@@ -565,6 +565,9 @@ export class StaticWorld {
   zoneName(x: number, z: number): string {
     const l = this.layout;
     for (const d of l.decks) if (inPlanRect(d.frame, d.rect, x, z)) return d.name;
+    if (onEastElm(l, x, z)) return EAST_ELM;
+    const west = harbourZone(l, x, z);
+    if (west) return west;
     const b = l.bounds;
     if (l.shape && x >= b.landMinX) {
       const head = headlandAt(l, x, z);

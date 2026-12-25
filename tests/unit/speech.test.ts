@@ -120,6 +120,20 @@ describe('the police dispatcher', () => {
     console.log(`[speech] ${n} dispatch lines covered by ${Object.keys(SPEECH.dispatch).length} phrases`);
   });
 
+  it('uses the same local names as the HUD on the scanner and in a taxi', () => {
+    const w = world();
+    if (w.layout.plan.name !== 'lakefront') return;
+    for (const [x, z, name] of [
+      [202, -164, 'East Elm'], [-2550, 116, 'Cedar Harbour'], [-2380, 116, 'Cedar Narrows Bridge'],
+      [-3007, 122, 'Cedar Pier'], [-2672, -218, 'Raven Head'], [-2712, 319, 'Glass Inlet'],
+      [-2712, 392, 'Kiln Point'], [-2634, 321, 'Marine Works'],
+    ] as const) {
+      expect(w.zoneName(x, z)).toBe(name);
+      expect(spoken(name)).toBe(phraseWords(name).join(' '));
+      expect(SPEECH.dialogue[dialogueKey('Commuter', name + ", and step on it. I'm already late.")]).toBeDefined();
+    }
+  });
+
   it('can name every place the city names: an 8 m sweep of the world finds no zone without its clip', () => {
     const w = world();
     const zones = new Set(zoneNames(w));

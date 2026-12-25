@@ -3,7 +3,7 @@ import type { ViewState } from '../../sim/viewState';
 import { TIDEGLASS } from '../../world/country/inlet';
 import { mapPlaces } from '../cityMap';
 import { padGlyph, type PadButton } from '../glyphs';
-import { districtName, escapeHtml } from '../hud';
+import { escapeHtml } from '../hud';
 import { h, localPlayer, type MenuCtx } from './shared';
 import './photo.css';
 
@@ -11,7 +11,7 @@ import './photo.css';
  * label sits well south of the globe on the map, under its much larger footprint. */
 function location(sim: ViewState, x: number, z: number): string {
   if (sim.world.layout.plan.name === 'lakefront' && Math.hypot(x - TIDEGLASS.x, z - TIDEGLASS.z) < 85) return 'Tideglass';
-  let name = districtName(sim, x, z);
+  let name = sim.world.zoneName(x, z);
   let nearest = 55;
   for (const place of mapPlaces(sim.world)) {
     if (place.kind !== 'place') continue;

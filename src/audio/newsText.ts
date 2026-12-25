@@ -70,6 +70,14 @@ export const ZONE_PREP: Readonly<Record<string, string>> = {
   'Lazy Q Ranch': 'at the Lazy Q Ranch',
   'Lake Collines': 'at Lake Collines',
   Pinewood: 'in Pinewood',
+  'East Elm': 'on East Elm',
+  'Cedar Harbour': 'in Cedar Harbour',
+  'Cedar Narrows Bridge': 'on the Cedar Narrows Bridge',
+  'Cedar Pier': 'on Cedar Pier',
+  'Raven Head': 'at Raven Head',
+  'Glass Inlet': 'in Glass Inlet',
+  'Kiln Point': 'at Kiln Point',
+  'Marine Works': 'at Marine Works',
 };
 
 /** The place on its own ('the Marina', 'downtown'): its phrase without the preposition. */

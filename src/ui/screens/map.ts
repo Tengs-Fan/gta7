@@ -2,7 +2,7 @@
 
 import { INLET_BOX } from '../../world/country/inlet';
 import { RAVEN_BOX } from '../../world/country/raven';
-import { harbourZone, QUAY } from '../../world/country/harbour';
+import { QUAY } from '../../world/country/harbour';
 import { clamp } from '../../core/math';
 import { WHEEL_GESTURE_GAP, WHEEL_STEP } from '../../input/input';
 import { padGlyph, type InputDevice } from '../glyphs';
@@ -50,7 +50,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const b = sim.world.layout.bounds;
   const west = sim.world.layout.plan.name === 'lakefront';
   const inland = west && start.x < b.landMinX;
-  const title = inland ? (harbourZone(sim.world.layout, start.x, start.z) ?? sim.world.zoneName(start.x, start.z)).toUpperCase() : 'SAINT-AZUR';
+  const title = inland ? sim.world.zoneName(start.x, start.z).toUpperCase() : 'SAINT-AZUR';
   const el = h('div', 'map-screen');
   const canvas = h('canvas');
   el.appendChild(canvas);

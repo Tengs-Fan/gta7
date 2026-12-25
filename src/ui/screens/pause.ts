@@ -1,7 +1,7 @@
 // Pause menu.
 
 import { monorailRide } from '../../sim/viewState';
-import { districtName, escapeHtml } from '../hud';
+import { escapeHtml } from '../hud';
 import { ButtonList, h, localPlayer, showConfirm, type MenuCtx } from './shared';
 import { showControls } from './controls';
 import { showMap } from './map';
@@ -56,7 +56,7 @@ export function showPause(ctx: MenuCtx): void {
     const doing = m ? (m.won ? 'complete' : escapeHtml(m.objectiveText || m.def.blurb)) : '';
     const job = sim.activities.job;
     const activity = job?.kind === 'streetRun' ? `<b>${escapeHtml(job.course.name)}</b><br>${escapeHtml(sim.activities.status() ?? '')}` : escapeHtml(sim.activities.status() ?? '');
-    panel.appendChild(h('p', 'pause-context', m ? `Mission: <b>${escapeHtml(m.def.title)}</b> — ${doing}` : activity || `Zone: <b>${escapeHtml(districtName(sim, here.x, here.z))}</b> · ${sim.clock.label()} · Day ${sim.clock.day}`));
+    panel.appendChild(h('p', 'pause-context', m ? `Mission: <b>${escapeHtml(m.def.title)}</b> — ${doing}` : activity || `Zone: <b>${escapeHtml(sim.world.zoneName(here.x, here.z))}</b> · ${sim.clock.label()} · Day ${sim.clock.day}`));
   }
   el.appendChild(panel);
   ctx.push({ el, input: (ui) => (ui.back || ui.pause ? ctx.host.resume() : list.input(ui)) });

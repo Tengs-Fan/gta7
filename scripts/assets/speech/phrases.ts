@@ -5,6 +5,10 @@
 import { COLOUR_NAMES, COMPASS, COUNTY_ZONES, CRIME_PHRASES, SHERIFF } from '../../../src/sim/dispatch';
 import { VEHICLE_SPECS } from '../../../src/sim/specs';
 import { COUNTY_NAME, VALLEY_NAME } from '../../../src/world/country';
+import { CEDAR_PIER, HARBOUR, NARROWS } from '../../../src/world/country/harbour';
+import { GLASS_INLET, KILN_POINT, SLIPWAY } from '../../../src/world/country/inlet';
+import { RAVEN } from '../../../src/world/country/raven';
+import { EAST_ELM } from '../../../src/world/eastElm';
 import type { StaticWorld } from '../../../src/world/staticWorld';
 
 /** Every place the dispatcher can name (StaticWorld.zoneName). */
@@ -18,6 +22,8 @@ export function zoneNames(world: StaticWorld): string[] {
   zones.add(COUNTY_NAME);
   zones.add(VALLEY_NAME);
   for (const p of world.layout.country.plots) zones.add(p.name);
+  // All street plans share one speech bank. The legacy grids omit the western decks.
+  for (const name of [EAST_ELM, HARBOUR, GLASS_INLET, KILN_POINT, RAVEN, CEDAR_PIER, NARROWS, SLIPWAY]) zones.add(name);
   return [...zones];
 }
 

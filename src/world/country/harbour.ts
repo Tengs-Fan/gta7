@@ -1,5 +1,5 @@
 // Cedar Harbour, a paved waterfront west of the valley. It shares the outer lane graph and
-// sheriff's radio region, but has city blocks with footpaths on both sides of each road.
+// has city blocks with footpaths on both sides of each road.
 import { CURB_H, WATER_Y } from '../constants';
 import { IDENTITY } from '../frame';
 import { addProp, mkRect, rectContains, rectCZ, type CityLayout, type Rect } from '../layout';

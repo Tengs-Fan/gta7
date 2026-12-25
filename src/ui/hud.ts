@@ -1,7 +1,5 @@
 // In-game heads-up display: status cluster, radar, messages and prompts.
 
-import { harbourZone } from '../world/country/harbour';
-import { EAST_ELM, onEastElm } from '../world/eastElm';
 import { STATIONS } from '../audio/radio';
 import { formatMoney, formatTime, wrapAngle } from '../core/math';
 import { KeyLabels } from '../input/input';
@@ -1142,7 +1140,7 @@ export class Hud {
       exploration(sim, this.me(sim)).visit(pos);
       this.chartTimer = 0.35;
     }
-    const zone = districtName(sim, pos.x, pos.z);
+    const zone = sim.world.zoneName(pos.x, pos.z);
     if (zone !== this.shown.zone && !monorailRide(sim, this.me(sim))) {
       this.shown.zone = zone;
       el.district!.textContent = zone;
@@ -1628,11 +1626,6 @@ export function missionCard(def: MissionDef, start: string): string {
     `<div class="card-head"><span class="card-giver">${c.name}</span><span class="card-reward">${formatMoney(def.reward)}</span></div>` +
     `<div class="card-title">${escapeHtml(def.title)}</div><div class="card-blurb">${escapeHtml(def.blurb)}</div><div class="card-start">${start}</div>`
   );
-}
-
-/** Local names for on-screen captions. Dispatch and the radio keep their recorded regions. */
-export function districtName(sim: ViewState, x: number, z: number): string {
-  return onEastElm(sim.world.layout, x, z) ? EAST_ELM : harbourZone(sim.world.layout, x, z) ?? sim.world.zoneName(x, z);
 }
 
 export function escapeHtml(s: string): string {
