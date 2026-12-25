@@ -30,6 +30,16 @@ function atPier() {
 const pins = (sim: ViewState, id = 0) => collectBlips(sim, 0, id, { map: true }).filter((b) => b.kind === 'cedarLaunch');
 
 describe('Cedar Harbour speedboat', () => {
+  it('names the bay by the coast the swimmer or pilot is on, including the approaches to the bridge', () => {
+    const w = world();
+    if (w.layout.plan.name !== 'lakefront') return;
+    for (const [x, z, name] of [
+      [-3003, 100, CEDAR_PIER], [-2940, 70, CEDAR_PIER], [-3024, -307, 'Raven Head'],
+      [-2390, 50, 'Cedar Harbour'], [-2390, 116, 'Cedar Narrows Bridge'], [-2384, 153, 'Cedar Harbour'],
+      [-2634, 646, 'Kiln Point'], [-2932, 302, 'Glass Inlet'], [676, 44, 'Saint-Azur Bay'],
+    ] as const) expect(w.zoneName(x, z), [x, z].join(', ')).toBe(name);
+  });
+
   it('boards and disembarks on dry timber, with a Places marker only while a usable boat is alongside', () => {
     const { sim, boat, boardOrExit } = atPier();
     expect(boat.owner).toBe('moored');

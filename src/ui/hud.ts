@@ -8,6 +8,10 @@ import { flightStatus } from '../sim/activities/westwind';
 import { BEACON_FAST, BEACONS, BERTH, FAST_BONUS } from '../sim/activities/beaconRun';
 import { SEAWALL_TIMES, seawallSection } from '../sim/activities/seawall';
 import type { DamageKind } from '../sim/combat';
+import { COUNTY_ZONES } from '../sim/dispatch';
+import { CEDAR_PIER, HARBOUR, NARROWS } from '../world/country/harbour';
+import { GLASS_INLET, KILN_POINT, SLIPWAY } from '../world/country/inlet';
+import { RAVEN } from '../world/country/raven';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import type { BigStyle, SimEvents } from '../sim/events';
 import { bankStatus } from '../sim/bank';
@@ -21,6 +25,8 @@ import { formatRunTime } from '../sim/streetRuns';
 import { exploration } from './exploration';
 import { formatKeys, padGlyph, type InputDevice } from './glyphs';
 import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, ROUTE_NEAR, type Blip, type MapImage } from './mapRender';
+
+const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, GLASS_INLET, KILN_POINT, SLIPWAY]);
 
 const NAV_PATHS = {
   bearing: 'm12 3 8 17-8-5-8 5z',
@@ -281,7 +287,7 @@ export class Hud {
     this.root.innerHTML = `
       <div class="letterbox"><i></i><i></i></div>
       <div class="vignette" data-el="vignette"></div>
-      <div class="district" data-el="place"><span>SAINT-AZUR</span><b data-el="district"></b></div>
+      <div class="district" data-el="place"><span data-el="region"></span><b data-el="district"></b></div>
       <div class="hud-right" data-el="column">
       <div class="hud-tr">
         <div class="hud-row">
@@ -1145,6 +1151,7 @@ export class Hud {
     const zone = sim.world.zoneName(pos.x, pos.z);
     if (zone !== this.shown.zone && !monorailRide(sim, this.me(sim))) {
       this.shown.zone = zone;
+      el.region!.textContent = WEST_COAST.has(zone) ? 'WEST COAST' : COUNTY_ZONES.has(zone) ? 'PRAIRIES' : 'SAINT-AZUR';
       el.district!.textContent = zone;
       el.place!.classList.add('show');
       this.timers.district = DISTRICT_SECONDS;

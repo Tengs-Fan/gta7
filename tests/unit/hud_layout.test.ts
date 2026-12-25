@@ -707,6 +707,25 @@ describe('the third pass: what the bottom centre, the legend and the district sa
     expect(line).toContain('Drive');
   });
 
+  it('shows the region with the local name across the country and both waterfronts', () => {
+    const { hud, el, run } = makeHud();
+    const sim = makeSim({ police: false });
+    if (sim.world.layout.plan.name !== 'lakefront') return;
+    hud.bind(sim);
+    for (const [x, z, region, district] of [
+      [202, -164, 'SAINT-AZUR', 'East Elm'],
+      [-1480, 84, 'PRAIRIES', 'Coyote Pass'],
+      [-2380, 116, 'WEST COAST', 'Cedar Narrows Bridge'],
+      [-2940, 70, 'WEST COAST', 'Cedar Pier'],
+      [676, 44, 'SAINT-AZUR', 'Saint-Azur Bay'],
+    ] as const) {
+      teleport(sim, x, z);
+      run(sim, 1 / 60);
+      expect(el.region!.textContent).toBe(region);
+      expect(el.district!.textContent).toBe(district);
+    }
+  });
+
   it('on an AzurLink ride the district comes up on arrival, not as the ride starts', () => {
     const { hud, el } = makeHud();
     const sim = makeSim({ police: false });

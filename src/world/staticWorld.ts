@@ -12,7 +12,7 @@ import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, WORKSHOPS } from '.
 import { addTideglassColliders } from './country/tideglass';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
-import { harbourBuildings, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
+import { harbourBuildings, harbourWater, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
 import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
@@ -593,7 +593,9 @@ export class StaticWorld {
     if (country.isles && rectContains(country.isles, x, z)) return OPEN_SEA.name;
     const plot = plotAt(country, x, z);
     if (countryGround(country, x, z) > WATER_Y) return plot?.name ?? (inValley(x, z) ? VALLEY_NAME : COUNTY_NAME);
-    return plot?.id === 'lake' ? plot.name : 'Saint-Azur Bay';
+    if (plot?.id === 'lake') return plot.name;
+    if (this.layout.plan.name === 'lakefront') return harbourWater(x, z) ?? OPEN_SEA.name;
+    return OPEN_SEA.name;
   }
 
   /** The block on the cell under (x, z), or by a sea cell the nearest block. */

@@ -27,6 +27,17 @@ export function harbourZone(layout: CityLayout, x: number, z: number): string | 
   return rectContains(QUAY, x, z) ? HARBOUR : rectContains(SPAN, x, z) ? NARROWS : null;
 }
 
+/** The channel, the floatplane berth and the sailing circuit belong to the western waterfront.
+ * Only used over open water. Dry land still decides where an autosave should resume. */
+export function harbourWater(x: number, z: number): string | null {
+  if (x > -2330 || x < -3200 || z < -590 || z > 760) return null;
+  if (z < -120) return RAVEN;
+  if (x < QUAY.minX && Math.abs(z - CEDAR_LANDING.z) < 72 && x > CEDAR_PIER_HEAD.minX - 65) return CEDAR_PIER;
+  if (z > 380) return KILN_POINT;
+  if (z > QUAY.maxZ && x < -2590) return GLASS_INLET;
+  return HARBOUR;
+}
+
 export interface HarbourBuilding extends Rect {
   h: number;
   kind: 'glass' | 'brick' | 'market';
