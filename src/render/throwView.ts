@@ -113,7 +113,7 @@ export class ThrowView {
    * Mirrors the throws and fires of `view` and, while `me` holds a throwable up with the aim button, the arc it would fly
    * along the crosshair ray `aimDir`. Flames go to `fx`.
    */
-  sync(view: ViewState, me: Character, aimDir: { x: number; y: number; z: number }, fx: Effects, dt: number, time: number, cam: THREE.Vector3): void {
+  sync(view: ViewState, me: Character, aimDir: { x: number; y: number; z: number }, fx: Effects, dt: number, time: number, cam: THREE.Vector3, showGuide = true): void {
     const throws = view.combat.throws?.list ?? [];
     let ng = 0;
     let nm = 0;
@@ -176,7 +176,7 @@ export class ThrowView {
 
     // The aiming arc.
     const w = me.inventory.current;
-    const show = me.aimZoom && me.state === 'normal' && me.alive && weaponKindOf(w) === 'thrown';
+    const show = showGuide && me.aimZoom && me.state === 'normal' && me.alive && weaponKindOf(w) === 'thrown';
     this.arcShown = false;
     this.arc.visible = false;
     this.ring.visible = false;

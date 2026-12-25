@@ -1,0 +1,119 @@
+/* The grid is relative to the image, including the parts behind the dock. */
+.screen.photo-screen {
+  --margin: clamp(12px, 3.5vmin, 42px);
+  cursor: grab;
+  touch-action: none;
+  font-weight: 700;
+  font-size: clamp(15px, 1.15vw, 19px);
+}
+
+.photo-screen:active { cursor: grabbing; }
+.photo-screen.photo-clean { cursor: none; }
+.photo-clean > * { visibility: hidden; }
+
+.photo-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.photo-grid::before,
+.photo-grid::after {
+  content: '';
+  position: absolute;
+  border: solid rgba(255, 255, 255, 0.38);
+  filter: drop-shadow(0 1px 1px #0006);
+}
+
+.photo-grid::before { inset: 0 33.3333%; border-width: 0 1px; }
+.photo-grid::after { inset: 33.3333% 0; border-width: 1px 0; }
+
+.photo-info, .photo-optics, .photo-status {
+  position: absolute;
+  top: var(--margin);
+  display: flex;
+  align-items: center;
+  background: var(--panel);
+}
+
+.photo-info {
+  left: var(--margin);
+  gap: 0.75em;
+  border-left: 3px solid var(--accent);
+  padding: 0.48em 0.94em;
+  line-height: 1.15;
+}
+
+.photo-info svg { width: 1.75em; color: var(--accent); }
+.photo-info b { font-size: 0.82em; letter-spacing: 0.18em; color: var(--accent2); }
+
+.photo-optics {
+  right: var(--margin);
+  font-variant-numeric: tabular-nums;
+}
+
+.photo-display { padding: 0 0.42em; white-space: nowrap; }
+
+.photo-status {
+  top: calc(var(--margin) + 3.8em);
+  right: var(--margin);
+  padding: 0.4em 0.96em;
+  color: var(--accent2);
+}
+
+.photo-status:empty { display: none; }
+
+.photo-dock {
+  position: absolute;
+  bottom: var(--margin);
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 0.4em;
+  max-width: 96vw;
+}
+
+.photo-tip { text-shadow: var(--outline); text-align: center; }
+
+.photo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  background: var(--panel-strong);
+}
+
+.photo-screen button {
+  font: inherit;
+  background: transparent;
+  color: var(--text);
+  border: none;
+  cursor: pointer;
+  padding: 0.75em clamp(7px, 1.1vw, 24px);
+  display: flex;
+  gap: 0.45em;
+  align-items: center;
+}
+
+.photo-optics button {
+  padding: 0 0.5em;
+  font-size: 1.35em;
+  min-height: 1.88em;
+  min-width: 1.88em;
+  justify-content: center;
+}
+
+.photo-optics button:has(kbd) { font-size: inherit; min-height: 2.53em; }
+.photo-tools button:last-child { background: var(--accent); color: #171b1b; }
+.photo-screen button:hover, .photo-screen button:focus-visible { background: var(--accent2); color: #171b1b; }
+
+@media (max-width: 700px) {
+  .photo-info svg { display: none; }
+  .photo-info { padding: 0.4em 0.6em; }
+  .photo-tools button { padding: 0.6em; }
+}
+
+@media (max-width: 480px) {
+  .photo-info, .photo-optics { font-size: 12px; }
+  .photo-info { max-width: 43vw; }
+  .photo-tip { font-size: 13px; }
+}

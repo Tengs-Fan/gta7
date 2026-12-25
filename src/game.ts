@@ -334,6 +334,15 @@ export class Game {
           : 'Start a new game? All three slots hold a save: this game will not autosave until you save it at the safehouse and choose a slot.';
       },
       resume: this.guard(() => this.resume()),
+      photo: () => {
+        const session = this.renderer.beginPhoto();
+        const visible = this.hud.visible;
+        this.hud.setVisible(false);
+        return { ...session, close: () => {
+          session.close();
+          this.hud.setVisible(visible);
+        } };
+      },
       quitToTitle: this.guard(() => this.quitToTitle()),
       abandonMission: this.guard(() => {
         this.sim.missions.abandon();
@@ -870,7 +879,7 @@ export class Game {
     // Every frame, also while a screen is open: a code's first letters can open the map or the pause menu.
     // Cheats are single player only.
     for (const typed of this.input.takeCheats()) {
-      if (this.mode !== 'game') continue;
+      if (this.mode !== 'game' || this.menus.top?.el.classList.contains('photo-screen')) continue;
       if (this.netView) this.refuseCheat(typed);
       else this.applyCheat(typed);
     }

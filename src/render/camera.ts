@@ -538,7 +538,7 @@ function trunkStop(sim: ViewState, from: V3, d: V3, len: number, hugged: Readonl
 }
 
 /** The lowest the camera may be over (x, z): above the ground, and above the sea, whose surface is invisible from below. */
-function floorAt(world: StaticWorld, x: number, z: number, subjectY: number): number {
+export function floorAt(world: StaticWorld, x: number, z: number, subjectY: number): number {
   return Math.max(world.groundHeight(x, z, subjectY), WATER_Y) + 0.35;
 }
 
@@ -2001,7 +2001,7 @@ export class CameraController {
    * pitched and rolled as drawn, padded by `pad`: tilted wrecks too); Infinity for none. The one he is getting into or
    * out of counts as any other, unless it is `skip` (the chase camera's own car).
    */
-  private vehicleHit(sim: ViewState, from: V3, dir: V3, length: number, pad = VEHICLE_PAD, skip: Vehicle | null = null): number {
+  vehicleHit(sim: ViewState, from: V3, dir: V3, length: number, pad = VEHICLE_PAD, skip: Vehicle | null = null): number {
     let reach = length;
     let met = Infinity;
     for (const v of sim.vehicles) {

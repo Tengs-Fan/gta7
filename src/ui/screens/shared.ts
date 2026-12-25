@@ -1,6 +1,7 @@
 // Pieces every menu screen uses: the stack-facing context a screen talks to, DOM helpers and the button list.
 
 import type { KeyLabels, UiActions } from '../../input/input';
+import type { PhotoSession } from '../../render/photo';
 import type { QualityTier } from '../../render/quality';
 import { playerOf, type PlayerView, type ViewState } from '../../sim/viewState';
 import type { StreetRunCourse, StreetRunMedal } from '../../sim/streetRuns';
@@ -22,6 +23,7 @@ export interface MenuHost {
   /** Loads a save: slot `slot`, or the current slot when absent. */
   continueGame(slot?: number): void;
   resume(): void;
+  photo?(): PhotoSession;
   quitToTitle(): void;
   abandonMission(): void;
   /** Retry the retained failed attempt, including after the quick retry prompt expires. */

@@ -21,6 +21,7 @@ import { rectContains } from '../world/layout';
 import { isTrunk } from '../world/colliders';
 import type { StaticWorld } from '../world/staticWorld';
 import { CameraController } from './camera';
+import { PhotoCamera, type PhotoSession } from './photo';
 import { ContactShadows, FootShadows } from './contactShadows';
 import { FAR_AHEAD, FAR_BIAS_M, FAR_NORMAL_BIAS, installCascadeShadows, LampShadows, NEAR_AHEAD, NEAR_SIZE, NearCascade, SHADOW_DEPTH } from './shadowCascade';
 import { AirPass } from './air';
@@ -263,6 +264,7 @@ export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly cameraCtl: CameraController;
+  private photo: PhotoCamera | null = null;
   readonly env: Environment;
   city!: CityView;
   props!: PropsView;
@@ -1495,6 +1497,25 @@ export class GameRenderer {
     return sim.vehicles.filter((v) => v.siren && !v.removed && !v.destroyed && Math.hypot(v.pos.x - cam.x, v.pos.z - cam.z) < 70).map((v) => ({ x: v.pos.x, y: v.pos.y + v.spec.height + 0.1, z: v.pos.z, red }));
   }
 
+  /** The photo screen owns this lens for as long as the game is paused under it. */
+  beginPhoto(): PhotoSession {
+    const sim = this.sim!;
+    const lens = new PhotoCamera(this.cameraCtl, sim, this.me(sim).character);
+    this.photo = lens;
+    const rush = this.finish?.rush ?? 0;
+    if (this.finish) this.finish.rush = 0;
+    return {
+      lens,
+      canvas: this.renderer.domElement,
+      draw: () => this.render(0, false),
+      close: () => {
+        this.photo = null;
+        lens.restore();
+        if (this.finish) this.finish.rush = rush;
+      },
+    };
+  }
+
   /** Mirrors the sim (if any) and renders one frame. */
   render(dt: number, aiming: boolean): void {
     if (this.contextLost || this.prepared < 1) return;
@@ -1504,10 +1525,12 @@ export class GameRenderer {
     this.time += dt;
     const sim = this.sim;
     const cam = this.cameraCtl.camera;
-    if (sim) this.cameraCtl.update(dt, sim, aiming);
+    const photo = this.photo;
+    if (photo) photo.apply();
+    else if (sim) this.cameraCtl.update(dt, sim, aiming);
     const hours = sim ? sim.clock.hours : 17.5;
     // From a streetcar's seat: the room round him is drawn, no rain falls in it, and the player himself is not drawn.
-    const inside = sim ? this.cameraCtl.inside : null;
+    const inside = sim && !photo ? this.cameraCtl.inside : null;
     seated.front = inside ? streetcarFront(inside) : -1;
     this.rain.shelter(inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
@@ -1565,9 +1588,10 @@ export class GameRenderer {
     this.props.update(this.time, night, sim ? sim.time : this.time, this.env.lamps);
     this.props.setWind(weather?.wind ?? NO_WIND);
     this.turbines.update(dt, this.time, night, weather?.wind ?? NO_WIND, this.env.smokeLight);
-    this.props.setOccluderView(cam.position, sim ? this.cameraCtl.occlusionSubject() : null);
+    const subjectInView = photo?.subject ?? (sim ? this.cameraCtl.occlusionSubject() : null);
+    this.props.setOccluderView(cam.position, subjectInView);
     this.effects.seeThrough(sim && this.cameraCtl.mode === 'play' && !riding && this.me(sim).character.vehicle ? this.me(sim).character.vehicle!.pos : null);
-    this.country.farms.sight(cam.position, sim ? this.cameraCtl.occlusionSubject() : null, dt);
+    this.country.farms.sight(cam.position, subjectInView, dt);
     if (sim) {
       const lights = lampDarkness(hours, this.weatherDim);
       this.syncVehicles(sim, dt, lights);
@@ -1576,7 +1600,7 @@ export class GameRenderer {
       this.syncSceneKey(sim, lights);
       this.syncLightSprites(sim, lights);
       this.effects.syncRockets(sim.projectiles);
-      this.throwView.sync(sim, this.me(sim).character, this.cameraCtl.aimRay().dir, this.effects, dt, this.time, cam.position);
+      this.throwView.sync(sim, this.me(sim).character, this.cameraCtl.aimRay().dir, this.effects, dt, this.time, cam.position, !photo);
       // The campground's fire burns after dark: flames and smoke, and the shared fire light unless a molotov's fire has it.
       this.country.camp.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);
       this.vehicleEffects(sim, dt);
@@ -1584,7 +1608,8 @@ export class GameRenderer {
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
       // Scoped, in a streetcar's seat, or riding AzurLink (he waits out of sight at the far station), the player is not drawn.
-      this.crowd.scopeHiddenId = this.cameraCtl.scoped || riding || inside ? this.me(sim).character.id : -1;
+      const hidePlayer = photo ? photo.hidePlayer : this.cameraCtl.scoped || riding || inside;
+      this.crowd.scopeHiddenId = hidePlayer ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.boarding.cars = sim.vehicles;
       this.crowd.aboard = this.riders.people;
@@ -1593,7 +1618,7 @@ export class GameRenderer {
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
-      const filmed = !!sim.missions.scene || !!sim.missions.opening;
+      const filmed = !!photo || !!sim.missions.scene || !!sim.missions.opening;
       // A new player's first job has one mark to go to: the safehouse's rings come after it.
       const firstJob = sim.missions.active?.def.id === 'wheels';
       this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(firstJob && (m.kind === 'save' || m.kind === 'garage')) && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
@@ -1601,7 +1626,7 @@ export class GameRenderer {
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
       this.regatta.sync(sim, this.time);
-      this.markers.syncPickups(sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
+      this.markers.syncPickups(photo ? [] : sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
       const floods = !this.software && this.quality !== 'low' ? this.floods : null;
       floods?.begin(cam.position);
       this.markers.syncHelis(sim.helis, night, (x, z) => sim.world.groundHeight(x, z), floods, Math.min(1, this.raining + this.hazy));
