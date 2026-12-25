@@ -622,7 +622,7 @@ varying vec2 vBadge;`)
       for (const side of [0, 1] as const) {
         const h = this.holds[side]!;
         if (h.on) b.hold(side, h.m, h.grip, h.pole);
-        else b.fingers(side, HAND.relaxed);
+        else b.fingers(side, c.state === 'swimming' ? HAND.open : HAND.relaxed);
       }
     }
     this.now = null;

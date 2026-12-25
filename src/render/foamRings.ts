@@ -2,8 +2,9 @@
 // waves (the sea's own displacement, render/waves.ts), lit by the scene like the smoke layer.
 
 import * as THREE from 'three';
+import { strokePeriod } from './people/swim';
 import { WATER_Y } from '../world/constants';
-import { seaWaveUniforms, waveUniformsOf, type SeaWaveUniforms } from './sea';
+import { seaHeightAt, seaWaveUniforms, waveUniformsOf, type SeaWaveUniforms } from './sea';
 import { SEA_WAVES_GLSL, WAVE_UNIFORMS } from './waves';
 
 const RING_VS = /* glsl */ `
@@ -152,10 +153,9 @@ export const SWIM_MAX = 3;
  * SWIM_TREAD s.
  * He trails no wake: the boats' foam ribbons drew him towing white slabs.
  */
-export const SWIM_STROKE = 0.55;
-export const SWIM_RING = 0.9;
+export { SWIM_STROKE, SWIM_TREAD } from './people/swim';
+export const SWIM_RING = 0.75;
 export const SWIM_RING_LIFE = 1.4;
-export const SWIM_TREAD = 1.6;
 
 /** The swimmers near the camera: how far each is through his stroke (0..1, a ring goes out as it passes 1), and his strokes so far. */
 const strokes = new Map<number, { phase: number; n: number }>();
@@ -176,7 +176,7 @@ interface SwimmerLike {
  * a foam ring off each stroke (`fx`'s foam rings, which ride the drawn sea).
  * Per frame, `dt` s.
  */
-export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: FoamRings }, sea: { uSeaNear: { value: number } }, dt: number, cam: { x: number; z: number }): void {
+export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: FoamRings; swimDrops(x: number, y: number, z: number): void }, sea: SeaWaveUniforms & { uSeaNear: { value: number } }, dt: number, cam: { x: number; z: number }): void {
   if (sea.uSeaNear.value < 0.5 || !(dt > 0)) return;
   near.length = 0;
   for (const c of characters) {
@@ -190,7 +190,7 @@ export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: Foam
   for (const { c } of near) {
     const speed = Math.hypot(c.vel.x, c.vel.z);
     const moving = speed > 0.3;
-    const period = moving ? SWIM_STROKE : SWIM_TREAD;
+    const period = strokePeriod(speed);
     let s = strokes.get(c.id);
     if (!s) strokes.set(c.id, (s = { phase: 0, n: 0 }));
     s.phase += dt / period;
@@ -202,7 +202,10 @@ export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: Foam
       if (moving) {
         // Each stroke lands ahead of a shoulder, the two arms taking turns.
         const side = s.n % 2 === 0 ? 1 : -1;
-        fx.foam.add(c.pos.x + fx0 * 0.5 + fz0 * 0.35 * side, c.pos.z + fz0 * 0.5 - fx0 * 0.35 * side, SWIM_RING, SWIM_RING_LIFE, 0.45);
+        const x = c.pos.x + fx0 * 1.06 + fz0 * 0.24 * side;
+        const z = c.pos.z + fz0 * 1.06 - fx0 * 0.24 * side;
+        fx.foam.add(x, z, SWIM_RING, SWIM_RING_LIFE, 0.32);
+        fx.swimDrops(x, WATER_Y + seaHeightAt(sea, x, z), z);
       } else {
         fx.foam.add(c.pos.x, c.pos.z, SWIM_RING * 1.6, SWIM_RING_LIFE * 1.5, 0.22);
       }

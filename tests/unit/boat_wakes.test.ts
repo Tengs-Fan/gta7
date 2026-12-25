@@ -3,7 +3,7 @@
 // pool of boats and points, so a crowd of boats or hours of play neither grow it nor allocate.
 
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BoatWakes, KELVIN, WAKE_BOIL, WAKE_BOATS, WAKE_LIFE, WAKE_POINTS, WAKE_STEP } from '../../src/render/boatWakes';
 import { FoamRings, SWIM_MAX, SWIM_STROKE, SWIM_TREAD, swimRipples } from '../../src/render/foamRings';
 import { seaWaveUniforms } from '../../src/render/sea';
@@ -131,11 +131,12 @@ describe('boat wakes', () => {
 
 describe('swimmers\' ripples', () => {
   const swimmer = (id: number, x: number, vx: number) => ({ id, state: 'swimming', pos: { x, z: 0 }, vel: { x: vx, z: 0 }, heading: Math.PI / 2 });
-  const fx = () => ({ foam: new FoamRings(), wakes: new BoatWakes() });
+  const fx = () => ({ foam: new FoamRings(), wakes: new BoatWakes(), swimDrops: vi.fn() });
+  const waves = seaWaveUniforms();
 
   it('a swimmer under way rings the water each stroke and tows no foam wake; treading water, slower and wider rings', () => {
     const f = fx();
-    const sea = { uSeaNear: { value: 1 } };
+    const sea = { ...waves, uSeaNear: { value: 1 } };
     let t = 0;
     for (let k = 0; k < 2 / DT; k++) {
       swimRipples([swimmer(4, 0, 1.2)], f, sea, DT, { x: 0, z: -5 });
@@ -145,6 +146,10 @@ describe('swimmers\' ripples', () => {
     // A ring a stroke (they last longer than a stroke, so several at once).
     expect(f.foam.active).toBeGreaterThanOrEqual(Math.floor(1.4 / SWIM_STROKE) - 1);
     expect(f.wakes.points).toBe(0);
+    const drops = f.swimDrops.mock.calls;
+    expect(drops.length).toBe(3);
+    expect(drops.map((d) => Math.sign(d[2]))).toEqual([1, -1, 1]);
+    expect(drops.every(([x]) => x > 1 && x < 1.2)).toBe(true);
     const still = fx();
     for (let k = 0; k < 2 / DT; k++) {
       swimRipples([swimmer(5, 0, 0)], still, sea, DT, { x: 0, z: -5 });
@@ -153,23 +158,24 @@ describe('swimmers\' ripples', () => {
     }
     expect(still.foam.active).toBe(Math.floor(2 / SWIM_TREAD));
     expect(still.wakes.points).toBe(0);
+    expect(still.swimDrops).not.toHaveBeenCalled();
   });
 
   it('only on the tiers with the near detail, only the nearest few in range, and nothing while paused', () => {
     const many = Array.from({ length: SWIM_MAX + 3 }, (_, i) => swimmer(10 + i, i * 3, 1.2));
     const off = fx();
-    for (let k = 0; k < 60; k++) swimRipples(many, off, { uSeaNear: { value: 0 } }, DT, { x: 0, z: 0 });
+    for (let k = 0; k < 60; k++) swimRipples(many, off, { ...waves, uSeaNear: { value: 0 } }, DT, { x: 0, z: 0 });
     off.foam.update(DT);
     expect(off.foam.active).toBe(0);
     const on = fx();
-    for (let k = 0; k < 60; k++) swimRipples(many, on, { uSeaNear: { value: 1 } }, DT, { x: 0, z: 0 });
-    for (let k = 0; k < 60; k++) swimRipples(many, on, { uSeaNear: { value: 1 } }, 0, { x: 0, z: 0 });
+    for (let k = 0; k < 60; k++) swimRipples(many, on, { ...waves, uSeaNear: { value: 1 } }, DT, { x: 0, z: 0 });
+    for (let k = 0; k < 60; k++) swimRipples(many, on, { ...waves, uSeaNear: { value: 1 } }, 0, { x: 0, z: 0 });
     on.foam.update(DT);
     on.wakes.update(1);
     expect(on.foam.active).toBe(SWIM_MAX);
     expect(on.wakes.points).toBe(0);
     const far = fx();
-    for (let k = 0; k < 60; k++) swimRipples([swimmer(30, 500, 1.2)], far, { uSeaNear: { value: 1 } }, DT, { x: 0, z: 0 });
+    for (let k = 0; k < 60; k++) swimRipples([swimmer(30, 500, 1.2)], far, { ...waves, uSeaNear: { value: 1 } }, DT, { x: 0, z: 0 });
     far.foam.update(DT);
     expect(far.foam.active).toBe(0);
   });
@@ -180,7 +186,7 @@ describe('swimmers\' ripples', () => {
     for (let k = 0; k < 60; k++) {
       t += DT;
       for (let id = 0; id < WAKE_BOATS; id++) f.wakes.feed(id, id * 30, 12 * t, 0, 1, 12, 1, 1);
-      swimRipples([swimmer(4, 500, 1.2)], f, { uSeaNear: { value: 1 } }, DT, { x: 500, z: 0 });
+      swimRipples([swimmer(4, 500, 1.2)], f, { ...waves, uSeaNear: { value: 1 } }, DT, { x: 500, z: 0 });
       f.wakes.update(t);
     }
     // Every boat's wake has run on unbroken (each slot holds a full second of points).

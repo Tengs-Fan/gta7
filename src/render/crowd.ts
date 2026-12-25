@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
+import { SWIM_FLOAT } from '../sim/characterPhysics';
 import { fistsUp, SHOVE } from '../sim/combat';
 import { speaksAs } from '../sim/missions/contacts';
 import { cowerHandsUp } from '../sim/peds';
@@ -18,6 +19,7 @@ import {
 } from '../sim/pose';
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
+import { strokeArm, strokePeriod } from './people/swim';
 import { hash, makeAct, type Body, type Mien } from './people/body';
 import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
@@ -588,6 +590,9 @@ const PARENTED: Partial<Record<PartName, readonly [number, number]>> = { upperAr
 
 /** Per-character smoothing between poses. */
 interface Anim {
+  /** Water stroke phase in pairs of arm entries and the blend from upright sculling to prone crawl. */
+  stroke: number;
+  crawl: number;
   /** 0 upright .. 1 lying (knocked down or dead). */
   lie: number;
   /** 0 standing .. 1 stepping with the gait. */
@@ -2286,7 +2291,7 @@ export class CrowdView {
   private poseOnFoot(c: Character, dt: number): void {
     let anim = this.lie.get(c.id);
     if (!anim) {
-      anim = { lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false, slump: c.state === 'dead' ? 1 : 0, guard: -1, kneel: 0 };
+      anim = { stroke: 0, crawl: 0, lie: c.state === 'dead' || c.state === 'knocked' ? 1 : 0, walk: c.speed > 0.3 ? 1 : 0, air: c.onGround ? 0 : 1, ease: 0, frame: 0, yaw: c.heading, turn: 0, shift: 0, stepper: -1, loose: 1, feet: [makeFoothold(), makeFoothold()], raw: c.animPhase, phase: c.animPhase, px: c.pos.x, pz: c.pos.z, speed: c.speed, held: -1, still: false, slump: c.state === 'dead' ? 1 : 0, guard: -1, kneel: 0 };
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
@@ -2609,7 +2614,7 @@ export class CrowdView {
 
   private pose(c: Character, anim: Anim, dt: number): void {
     this.turnAndFall(c, anim, dt);
-    if (c.state === 'swimming') this.swim(c);
+    if (c.state === 'swimming') this.swim(c, anim, dt);
     else if (anim.lie > 0.001) this.lying(c, anim.lie);
     else this.upright(c, anim, dt);
   }
@@ -3599,6 +3604,7 @@ export class CrowdView {
       anim.stepper = -1;
     }
     if (c.state === 'swimming') anim.lie = 0;
+    else anim.stroke = anim.crawl = 0;
   }
 
   /** Standing, walking, running, jumping, aiming, punching, cowering and climbing into a car. */
@@ -4484,17 +4490,27 @@ export class CrowdView {
    * (the sim's swimmer floats at the flat sea's level). A swimmer with a gun up treads water holding it out of the water
    * in his right hand, as sim/pose.ts places it (shots leave from its barrel, lifted with him by the renderer).
    */
-  private swim(c: Character): void {
+  private swim(c: Character, anim: Anim, dt: number): void {
     const bw = c.appearance.build;
     const weapon = c.inventory.current;
     const shooting = isGun(weapon) && (c.aiming || c.shotTimer > 0);
-    const moving = c.speed > 0.3 && !shooting;
-    const ph = moving ? c.animPhase : this.time * 3 + c.id;
+    // Count hand entries like swimRipples. The walking phase wraps at each stride on network clients.
+    const speed = shooting ? 0 : c.speed;
+    const cycle = anim.stroke = (anim.stroke + dt / (2 * strokePeriod(speed))) % 1;
+    const ph = cycle * 2 * Math.PI;
+    const crawl = anim.crawl = shooting ? 0 : damp(anim.crawl, smoothstep(0.3, 1.15, speed), 8, dt);
+    // The recovering shoulder rises while the reaching one sinks. Look down the course between breaths, then
+    // turn the head with the right shoulder, lifting the cheek just clear of the surface.
+    const roll = shooting ? 0 : lerp(0.08 * Math.sin(2 * ph), -0.47 * Math.sin(ph), crawl);
+    const breath = smoothstep(0.02, 0.95, Math.sin(ph + 0.24)) * crawl;
+    const pitch = shooting ? SWIM_TREAD_LEAN : lerp(SWIM_TREAD_LEAN + 0.04 * Math.cos(ph * 2), 1.34, crawl) - 0.06 * breath;
     const lift = seaHeightAt(this.sea, c.pos.x, c.pos.z);
-    S.rot.makeRotationY(c.heading);
-    const P = S.pelvis.set(0, SWIM_HIP + lift, 0).applyMatrix4(S.rot).add(c.pos);
-    S.body.copy(S.rot).multiply(S.rot2.makeRotationX(moving ? 1.25 : SWIM_TREAD_LEAN));
-    this.torso(c, P, moving ? -0.9 : -0.3);
+    // Drop the chest into the water. Keep the simulation's exact shoulder height while holding a gun.
+    const depth = lerp(0.47, 0.135, crawl) * c.appearance.height;
+    const y = shooting ? SWIM_HIP : SWIM_FLOAT - depth + 0.025 * Math.sin(2 * ph - 0.35);
+    const P = S.pelvis.set(c.pos.x, c.pos.y + y + lift, c.pos.z);
+    S.body.makeRotationY(c.heading).multiply(S.rot.makeRotationX(pitch)).multiply(S.rot2.makeRotationY(roll));
+    this.torso(c, P, lerp(-0.31, -0.57, crawl) - 0.13 * breath, -roll - 1.18 * breath);
     this.shoulders(c, P);
     if (shooting) {
       const w = weaponPoseInto(c, this.wp);
@@ -4513,24 +4529,19 @@ export class CrowdView {
     for (const side of [1, -1]) {
       const sh = side > 0 ? S.shL : S.shR;
       const hip = (side > 0 ? S.hipL : S.hipR).copy(P).addScaledVector(S.left, side * hx);
-      if (shooting && side < 0) {
-        // The gun arm is drawn above; the legs still tread water.
-        this.legFK(hip, side, -0.5 + 0.35 * Math.sin(ph * 0.8 + side), 0.1, 0.9, -0.3, c);
-        continue;
+      if (!shooting || side > 0) {
+        strokeArm(cycle, crawl, side, S.d1, S.d2);
+        const h = c.appearance.height;
+        S.elbow.copy(sh).addScaledVector(S.d1.transformDirection(S.body), SKELETON.upperArm * h);
+        S.hand.copy(S.elbow).addScaledVector(S.d2.transformDirection(S.body), (SKELETON.forearm + SKELETON.hand) * h);
+        this.arm(sh, S.elbow, S.hand, S.left, c);
       }
-      if (moving) {
-        // Crawl: each arm pulls down and back through the water and comes forward over it, bent, half a stroke apart.
-        const arm = ph * 0.45 + (side > 0 ? 0 : Math.PI);
-        const round = Math.PI * 2;
-        this.armFK(sh, side, ((arm % round) + round) % round, 0.25, 0.9 * Math.max(0, Math.sin(arm)), 0, c);
-        const k = ph * 1.2 + side * 1.5;
-        this.legFK(hip, side, Math.sin(k) * 0.35, 0.05, 0.25 + 0.15 * Math.sin(k + 1), -1.2, c);
-      } else {
-        // Treading water: arms sculling at the sides, legs cycling.
-        const sc = Math.sin(ph + (side > 0 ? 0 : 1));
-        this.armFK(sh, side, -0.5, 0.9 + 0.25 * sc, 0.6, 0, c);
-        this.legFK(hip, side, -0.5 + 0.35 * Math.sin(ph * 0.8 + side), 0.1, 0.9, -0.3, c);
-      }
+      // Alternating eggbeater to six-beat flutter. The knee bends on the up-kick, toes trailing the heel.
+      const tread = ph * 2 + side * Math.PI / 2;
+      const kick = side * Math.sin(ph * 3);
+      const thigh = lerp(-0.78 + 0.25 * Math.sin(tread), -0.09 + 0.19 * kick, crawl);
+      const knee = lerp(1.05 + 0.34 * Math.sin(tread - 0.9), 0.2 + 0.14 * side * Math.sin(ph * 3 + 1.1), crawl);
+      this.legFK(hip, side, thigh, lerp(0.34 + 0.17 * Math.cos(tread), 0.04, crawl), knee, lerp(-0.45, -1.05, crawl), c);
     }
   }
 

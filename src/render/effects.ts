@@ -1798,6 +1798,13 @@ export class Effects {
     this.smoke.emit(x, y, z, vx, vy, vz, life, size0, size1, color0, color1, alpha, gravity, drag);
   }
 
+  /** A hand entering the water throws a few small droplets, without the mist and column of a full splash. */
+  swimDrops(x: number, y: number, z: number): void {
+    for (let i = 0; i < 8; i++) {
+      this.smoke.emit(x + this.r(-0.06, 0.06), y + 0.025, z + this.r(-0.06, 0.06), this.r(-0.8, 0.8), this.r(1, 2.1), this.r(-0.8, 0.8), this.r(0.23, 0.45), 0.032, 0.012, 0xffffff, 0xd6eaf4, 0.78, 9.8, 0.4, 0, 4, 0, DROPLET_STYLE);
+    }
+  }
+
   /**
    * Something hit the water at (x, y, z) (`big` true: a car or a crash, false: a person): a crown of droplets streaking
    * out and falling back, a mist puff, and a foam ring spreading on the surface. On the smoke layer, in the scene's light.
