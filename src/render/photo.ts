@@ -10,6 +10,7 @@ import { floorAt, type CameraController } from './camera';
 export interface PhotoSession {
   lens: PhotoCamera;
   canvas: HTMLCanvasElement;
+  framedPostcard?: () => number | null;
   draw(): void;
   close(): void;
 }

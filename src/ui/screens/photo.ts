@@ -1,10 +1,12 @@
 // A paused still. Guides, controls and status live in the menu, outside the WebGL canvas.
 import type { ViewState } from '../../sim/viewState';
+import { POSTCARDS } from '../../render/postcards';
 import { TIDEGLASS } from '../../world/country/inlet';
 import { mapPlaces } from '../cityMap';
 import { padGlyph, type PadButton } from '../glyphs';
 import { escapeHtml } from '../hud';
 import { h, localPlayer, type MenuCtx } from './shared';
+import { showPostcards } from './postcards';
 import './photo.css';
 
 /** Credit a nearby named landmark in the viewfinder and filename. The Tideglass
@@ -31,12 +33,13 @@ export function showPhoto(ctx: MenuCtx): void {
   const session = ctx.host.photo();
   const { lens, canvas } = session;
   const place = location(sim, here.x, here.z);
+  const time = sim.clock.label();
   const el = h('div', 'screen photo-screen');
   const info = h('div', 'photo-info', `
     <svg viewBox="0 0 32 26" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
       <path d="M2 5h7l3-4h8l3 4h7v19H2z"/><circle cx="16" cy="14" r="6"/><path d="M24 9h3"/>
     </svg>
-    <div><b>PHOTO MODE</b><div>${escapeHtml(place)} · ${sim.clock.label()}</div></div>`);
+    <div><b>PHOTO MODE</b><div>${escapeHtml(place)} · ${time}</div></div>`);
   const optics = h('div', 'photo-optics');
   const display = h('div', 'photo-display');
   const dock = h('div', 'photo-dock');
@@ -66,9 +69,31 @@ export function showPhoto(ctx: MenuCtx): void {
     return b;
   }
 
+  function album(): void {
+    if (!session.framedPostcard) return;
+    drag = null;
+    session.draw();
+    showPostcards(ctx, session, session.framedPostcard(), time);
+  }
+  const book = button('', '', album);
+  book.ariaLabel = 'Postcards';
+  book.className = 'photo-book';
+  if (session.framedPostcard) el.appendChild(book);
+  let lastCard: number | null | undefined;
+  function subject(): void {
+    if (!session.framedPostcard) return;
+    const id = session.framedPostcard();
+    if (lastCard === id) return;
+    lastCard = id;
+    book.classList.toggle('in-frame', id !== null);
+    book.innerHTML = key('KeyM', 'back') + (id === null ? 'Postcards' : 'Postcard · ' + POSTCARDS[id].name);
+  }
+
   function refresh(): void {
     device = ctx.device;
     const pad = device === 'pad';
+    lastCard = undefined;
+    subject();
     const verb = shift ? 'shift the frame' : lens.forward ? 'look around' : 'orbit';
     tip.textContent = pad ? `Left stick to ${verb}` : `Drag or use arrow keys to ${verb} · Scroll to zoom`;
     tools.replaceChildren(
@@ -159,12 +184,14 @@ export function showPhoto(ctx: MenuCtx): void {
     el, pans: true,
     tick(dt) {
       if (device !== ctx.device) refresh();
+      subject();
       const readings = `${lens.zoom.toFixed(2)}× · ${canvas.width} × ${canvas.height}`;
       if (display.textContent !== readings) display.textContent = readings;
       if (statusTime > 0 && (statusTime -= dt) <= 0) status.textContent = '';
     },
     input(ui, dt) {
       if (ui.back || ui.pause) return ctx.pop();
+      if (ui.map) return album();
       if (ui.camera) toggleView();
       if (ui.padY || ui.mapChecklist) toggleShift();
       if (ui.mapFocus) reset();

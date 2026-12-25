@@ -21,6 +21,7 @@ import { rectContains } from '../world/layout';
 import { isTrunk } from '../world/colliders';
 import type { StaticWorld } from '../world/staticWorld';
 import { CameraController } from './camera';
+import { subjects, inFrame } from './postcards';
 import { PhotoCamera, type PhotoSession } from './photo';
 import { ContactShadows, FootShadows } from './contactShadows';
 import { FAR_AHEAD, FAR_BIAS_M, FAR_NORMAL_BIAS, installCascadeShadows, LampShadows, NEAR_AHEAD, NEAR_SIZE, NearCascade, SHADOW_DEPTH } from './shadowCascade';
@@ -1502,10 +1503,12 @@ export class GameRenderer {
     const sim = this.sim!;
     const lens = new PhotoCamera(this.cameraCtl, sim, this.me(sim).character);
     this.photo = lens;
+    const views = subjects(sim.world, this.country.moving.getObjectByName('tideglass-hall'));
     const rush = this.finish?.rush ?? 0;
     if (this.finish) this.finish.rush = 0;
     return {
       lens,
+      framedPostcard: views.length ? () => inFrame(this.cameraCtl.camera, sim.world, views) : undefined,
       canvas: this.renderer.domElement,
       draw: () => this.render(0, false),
       close: () => {
