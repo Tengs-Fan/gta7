@@ -62,8 +62,9 @@ export class LodBatch {
     }
     const near = this.near.build();
     const far = this.far.build();
+    const vertices = vertexMap(near, far);
     const out: LodMesh[] = [];
-    for (const spans of chunks.values()) if (spans.some((s) => s.near[1] > s.near[0])) out.push(new LodMesh(near, far, spans, material));
+    for (const spans of chunks.values()) if (spans.some((s) => s.near[1] > s.near[0])) out.push(new LodMesh(near, far, spans, material, vertices));
     near.dispose();
     far.dispose();
     return out;
@@ -109,18 +110,20 @@ export function thinned(source: THREE.BufferGeometry, material: THREE.Material, 
     spans.push({ x, z, near: [from, n], far: [from, far] });
   }
   source.setIndex(new THREE.BufferAttribute(order, 1));
-  return [...chunks.values()].map((spans) => new LodMesh(source, source, spans, material));
+  const vertices = vertexMap(source, source);
+  return [...chunks.values()].map((spans) => new LodMesh(source, source, spans, material, vertices));
 }
 
-/** Where each vertex of a source was copied to, and in which taking (`turn`) that was: one table for all meshes, for speed. */
-let copied = new Uint32Array(0);
-let taken = new Uint32Array(0);
-let turn = 0;
+/** Where each vertex was copied on a given turn. All chunks of one batch share this table until the last mesh is built. */
+function vertexMap(near: THREE.BufferGeometry, far: THREE.BufferGeometry) {
+  const count = Math.max(near.getAttribute('position').count, far.getAttribute('position').count);
+  return { copied: new Uint32Array(count), taken: new Uint32Array(count), turn: 0 };
+}
 
-interface Cell {
+interface Cell<T = Uint16Array | Uint32Array> {
   bounds: THREE.Box3;
-  near: number[];
-  far: number[];
+  near: T;
+  far: T;
   whole: boolean;
   start: number;
   end: number;
@@ -130,12 +133,12 @@ export class LodMesh extends THREE.Mesh {
   private readonly cells: Cell[] = [];
   private activeIndices = 0;
 
-  constructor(near: THREE.BufferGeometry, far: THREE.BufferGeometry, spans: readonly Span[], material: THREE.Material) {
+  constructor(near: THREE.BufferGeometry, far: THREE.BufferGeometry, spans: readonly Span[], material: THREE.Material, vertices = vertexMap(near, far)) {
     super(new THREE.BufferGeometry(), material);
     usePassRange(this);
-    const cells = new Map<string, Cell>();
-    const most0 = Math.max(near.getAttribute('position').count, far.getAttribute('position').count);
-    if (copied.length < most0) [copied, taken, turn] = [new Uint32Array(most0), new Uint32Array(most0), 0];
+    const cells = new Map<string, Cell<number[]>>();
+    const { copied, taken } = vertices;
+    let turn = vertices.turn;
     // The vertices the mesh takes, in its order: which of its source, and whether of the far one.
     const from: number[] = [];
     const ofFar: boolean[] = [];
@@ -189,7 +192,10 @@ export class LodMesh extends THREE.Mesh {
       if (!shared) turn++;
       take(far, s.far, cell.far, cell.bounds);
     }
-    this.cells.push(...cells.values());
+    vertices.turn = turn;
+    // Store both lists in the active index buffer's format so LOD changes can copy them directly.
+    const Index = from.length > 65535 ? Uint32Array : Uint16Array;
+    for (const c of cells.values()) this.cells.push({ ...c, near: new Index(c.near), far: new Index(c.far) });
     for (const [name, attr] of Object.entries(near.attributes)) {
       const size = attr.itemSize;
       const [of, ofF] = [attr.array, far.getAttribute(name).array];
@@ -202,7 +208,7 @@ export class LodMesh extends THREE.Mesh {
       this.geometry.setAttribute(name, new THREE.BufferAttribute(values, size));
     }
     const most = this.cells.reduce((n, c) => n + Math.max(c.near.length, c.far.length), 0);
-    this.geometry.setIndex(new THREE.BufferAttribute(from.length > 65535 ? new Uint32Array(most) : new Uint16Array(most), 1).setUsage(THREE.DynamicDrawUsage));
+    this.geometry.setIndex(new THREE.BufferAttribute(new Index(most), 1).setUsage(THREE.DynamicDrawUsage));
     this.geometry.computeBoundingBox();
     this.geometry.computeBoundingSphere();
     this.write();

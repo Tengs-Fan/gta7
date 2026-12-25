@@ -46,6 +46,35 @@ describe('a batch of fronts', () => {
     expect(drawn(m!)).toEqual([...coarse(10), ...coarse(138), ...coarse(202)]);
   });
 
+  it('preserves every near/far combination across 65535 and starts the next chunk at vertex zero', () => {
+    const b = new LodBatch();
+    b.open(0, 0);
+    // The first cell and its far version together occupy vertices 0 through 65535.
+    for (let k = 0; k < 16383; k++) quad(b, 'near', 0, 0);
+    quad(b, 'far', 0, 1);
+    for (const x of [LOD_CELL, 2 * LOD_CELL]) {
+      b.open(x, 0);
+      quad(b, 'near', x, 0);
+      quad(b, 'far', x, 1);
+    }
+    const [wide, small] = b.meshes(new THREE.MeshBasicMaterial(), 2 * LOD_CELL);
+    const indices = wide.geometry.index!.array;
+    expect(indices).toBeInstanceOf(Uint32Array);
+    expect(small.geometry.index!.array).toBeInstanceOf(Uint16Array);
+    const face = (v: number) => [v, v + 1, v + 2, v, v + 2, v + 3];
+    for (const [x, reach, first, last] of [[0, 10, 0, 65540], [LOD_CELL, 10, 65532, 65536], [200, 10, 65532, 65540], [0, 100, 0, 65536]]) {
+      wide.update(x, 0, reach);
+      const n = wide.geometry.drawRange.count;
+      expect(n).toBe(first === 0 ? 16384 * 6 : 12);
+      expect(Array.from(indices.slice(0, 6))).toEqual(face(first));
+      expect(Array.from(indices.slice(n - 6, n))).toEqual(face(last));
+    }
+    small.update(0, 0, 10);
+    expect(Array.from(small.geometry.index!.array)).toEqual(face(4));
+    small.update(2 * LOD_CELL, 0, 10);
+    expect(Array.from(small.geometry.index!.array)).toEqual(face(0));
+  });
+
   it('leaves the thin faces of a finished batch out far off, but none that shines at night, and keeps its vertices', () => {
     const g = new GeoBuilder(true, true);
     const strip = (x: number, h: number): void => g.quad(x, 0, 0, x + 1, 0, 0, x + 1, h, 0, x, h, 0, [0, 0, 1, 0, 1, 1, 0, 1], [1, 1, 1]);
