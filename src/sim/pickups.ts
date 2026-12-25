@@ -1,8 +1,7 @@
 // World pickups: health, armour, weapons, dropped cash, hidden packages and rampage icons.
 
-import { WATER_Y } from '../world/constants';
 import { reachesStreet } from '../world/onFoot';
-import { Pickup } from './entities';
+import { type Character, Pickup } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
 import { WEAPONS, type WeaponId } from './specs';
@@ -113,11 +112,25 @@ export class PickupSystem {
   }
 
   dropMoney(x: number, z: number, amount: number): void {
-    const sim = this.sim;
-    if (sim.world.waterDepth(x, z) > 0) return;
-    const p = this.add('money', x, z, amount, null, 0, 'drop');
-    p.pos.y = Math.max(p.pos.y, WATER_Y);
-    p.expires = sim.time + 30;
+    this.drop(x, z, amount, null);
+  }
+
+  /** Leave one magazine with the gun, even though officers have unlimited ammunition. */
+  dropGun(c: Character): void {
+    const { world } = this.sim;
+    const weapon = c.inventory.current;
+    // Put it beside the body so the gun and ring stay visible. At a wall or a drop, keep it at the feet.
+    const x = c.pos.x - 0.7 * Math.cos(c.heading);
+    const z = c.pos.z + 0.7 * Math.sin(c.heading);
+    const beside = world.isFree(x, z, 0.3) && world.waterDepth(x, z) <= 0 && Math.abs(world.groundHeight(x, z) - c.pos.y) < 0.5;
+    const spot = beside ? { x, z } : c.pos;
+    this.drop(spot.x, spot.z, WEAPONS[weapon].mag, weapon);
+  }
+
+  private drop(x: number, z: number, amount: number, weapon: WeaponId | null): void {
+    if (this.sim.world.waterDepth(x, z) > 0) return;
+    const p = this.add(weapon ? 'weapon' : 'money', x, z, amount, weapon, 0, 'drop');
+    p.expires = this.sim.time + 30;
   }
 
   /** Pickups are shared: whoever reaches an active one first (slot order on the same frame) takes it, for himself. */
@@ -150,7 +163,7 @@ export class PickupSystem {
           if (p.respawn > 0) {
             p.active = false;
             p.respawnTimer = p.respawn;
-          } else if (p.kind === 'money') {
+          } else if (p.tag === 'drop') {
             p.removed = true;
           } else {
             p.active = false;

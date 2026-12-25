@@ -441,7 +441,7 @@ export class Pickup {
   removed = false;
   /** Phase of the hover bob (cosmetic), so pickups next to each other do not bob in step. */
   readonly bob: number;
-  /** Sim time at which a temporary pickup (dropped cash) disappears. */
+  /** Sim time at which a temporary pickup (cash or a dropped gun) disappears. */
   expires = Infinity;
 
   constructor(
