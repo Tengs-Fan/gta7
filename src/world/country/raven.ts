@@ -147,7 +147,10 @@ export function plantRavenHead(layout: CityLayout): void {
   granite(layout, rng);
   for (const path of SUMMIT_TRAILS) {
     for (let i = 2; i < path.length; i += 2) {
-      layout.country.walks.push({ ax: path[i - 2]!, az: path[i - 1]!, bx: path[i]!, bz: path[i + 1]!, spawn: i < path.length - 4 });
+      const ax = path[i - 2]!, az = path[i - 1]!, bx = path[i]!, bz = path[i + 1]!;
+      // End the walking route on the shoulder so hikers turn around before stepping onto the circuit.
+      const inset = i === 2 ? 8 / Math.hypot(bx - ax, bz - az) : 0;
+      layout.country.walks.push({ ax: lerp(ax, bx, inset), az: lerp(az, bz, inset), bx, bz, spawn: i < path.length - 4 });
     }
   }
   const tree = (x: number, z: number, size: number) => {

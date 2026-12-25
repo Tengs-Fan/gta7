@@ -253,7 +253,8 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
   const atHarbour = west && start.x <= -2430;
   const homeX = atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
-  const homeZ = atHarbour ? (RAVEN_BOX.minZ + QUAY.maxZ) / 2 : inland ? start.z : cz0;
+  // Leave space below the harbour name for the controls. The terrain box includes submerged shelf up north.
+  const homeZ = atHarbour ? (RAVEN_BOX.minZ + QUAY.maxZ + 70) / 2 : inland ? start.z : cz0;
   const fitW = 2 * (b.worldMaxX - cx0);
   const fitH = 2 * (b.worldMaxZ - cz0);
   const county = sim.world.layout.country.bounds;
@@ -446,6 +447,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     drawn = [];
     for (const b of visibleBlips(blips, menus.host.settings().mapLayers)) {
       if (b.kind === 'packageFound' && !hunt) continue;
+      if (overview && b.kind === 'safehouse' && b.x < sim.world.layout.bounds.landMinX) continue; // keep the market visible next door
       if (overview && b.category && b.category !== 'missions' && b.category !== 'activities' && b.kind !== 'truck' && b.kind !== 'safehouse' && b.kind !== 'hospital') continue;
       // Contacts, active objectives, waypoints, live markers and your own truck remain usable in the mist.
       if (fog && b.category && b.category !== 'missions' && b.kind !== 'truck' && !chart.known(b)) continue;

@@ -1,0 +1,29 @@
+// A place to stay at the far end of the drive. Use the regular slot picker and save restrictions.
+// Western autosaves (for example, a finish at Raven Head) resume here too.
+import { HARBOUR, harbourZone } from '../world/country/harbour';
+import { RAVEN } from '../world/country/raven';
+import type { Marker } from './interactions';
+import { registerSaveCodec } from './saveExt';
+
+export const WEST_END: Marker = {
+  id: 'west_end', kind: 'save', blip: 'safehouse', ref: 'west_end', x: -2829.3, z: 144.85,
+  radius: 1.5, label: 'Press E to save at the West End Hotel', color: 0x55ccff,
+};
+
+registerSaveCodec({
+  key: 'lodging',
+  serialize(sim) {
+    const p = sim.players[0]!.pos();
+    const zone = harbourZone(sim.world.layout, p.x, p.z);
+    return zone === HARBOUR || zone === RAVEN ? WEST_END.id : undefined;
+  },
+  parse: (raw) => raw === WEST_END.id ? WEST_END.id : undefined,
+  apply(sim) {
+    if (sim.world.layout.plan.name !== 'lakefront') return;
+    // On the pavement, looking across Seawall Drive at the waterfront.
+    const x = WEST_END.x - 2;
+    const z = WEST_END.z;
+    Object.assign(sim.player.pos, { x, z, y: sim.world.groundHeight(x, z) });
+    sim.player.heading = -Math.PI / 2;
+  },
+});

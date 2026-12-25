@@ -1227,7 +1227,8 @@ export class Hud {
     const dx = target.x - p.x;
     const dz = target.z - p.z;
     const distance = Math.hypot(dx, dz);
-    const near = racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < ROUTE_NEAR;
+    const liningUp = !this.waypoint && (job?.kind === 'seawall' || job?.kind === 'scramble') && job.stage === 'approach';
+    const near = racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : ROUTE_NEAR);
     const distanceText = near ? racing ? 'NOW' : 'HERE' : distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
     if (el.navDistance!.textContent !== distanceText) el.navDistance!.textContent = distanceText;
     el.navArrow!.style.transform = turn !== 'bearing' ? 'rotate(0deg)' : `rotate(${(-wrapAngle(Math.atan2(dx, dz) - camYaw) * 180 / Math.PI).toFixed(1)}deg)`;

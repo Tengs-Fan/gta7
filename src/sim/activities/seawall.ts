@@ -23,7 +23,7 @@ export const SEAWALL_GATES = Array.from({ length: COUNT }, (_, i) => SEAWALL_PAT
 // A rider gets the name and turn warning before entering a bend, while there's time to brake.
 export function seawallSection(gate: number): string {
   if (gate < 2) return 'Pacific shore';
-  if (gate < 5) return 'Cove bend';
+  if (gate < 5) return 'Driftwood Cove';
   if (gate < 7) return 'Bluff climb';
   if (gate < 9) return 'West ridge';
   if (gate < 12) return 'North Point';
@@ -36,6 +36,6 @@ export const seawallActivity = timedRide({
   kind: 'seawall', name: 'Seawall Sprint', title: 'Seawall Sprint',
   plan: 'lakefront', icon: 'flag', start: () => SEAWALL_START, gates: () => SEAWALL_GATES,
   reach: 45, startRadius: 5.5, gateRadius: SEAWALL_GATE_R, laps: 1, bikesOnly: true,
-  launchHint: 'Hold the throttle for GO. Ease off for the sharp bend at the cove.',
+  launchHint: 'Hold the throttle for GO. Ease off at Driftwood Cove.',
   times: SEAWALL_TIMES, reward: SEAWALL_REWARD, record: 'seawallBest',
 });

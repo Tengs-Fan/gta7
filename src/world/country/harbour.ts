@@ -9,6 +9,8 @@ import type { CountryRoad } from './index';
 export const HARBOUR = 'Cedar Harbour';
 export const NARROWS = 'Cedar Narrows Bridge';
 export const QUAY = mkRect(-2890, -26, -2500, 256);
+// The east-coast Marina's railing run starts at the first of its own finger piers.
+export const CEDAR_PIER = 'Cedar Pier';
 export const CEDAR_PIER_HEAD = mkRect(-3008, 109, -2992, 136);
 /** A dry spot to board from and to route to, opposite the speedboat on the west face. */
 export const CEDAR_LANDING = { x: CEDAR_PIER_HEAD.minX + 1, z: rectCZ(CEDAR_PIER_HEAD) };
@@ -106,7 +108,7 @@ export function layHarbour(layout: CityLayout, region: string): void {
     layout.parapets.push(planRect(IDENTITY, mkRect(SPAN.minX, z, SPAN.maxX, z + PARAPET_T)));
   }
   // The timber fishing pier with fingers off its north face, just beyond the market.
-  const pier = (rect: Rect) => layout.decks.push({ name: 'Marina', rect, frame: IDENTITY, y: 0.38, bridge: false });
+  const pier = (rect: Rect) => layout.decks.push({ name: CEDAR_PIER, rect, frame: IDENTITY, y: 0.38, bridge: false });
   pier(mkRect(CEDAR_PIER_HEAD.maxX, 116, QUAY.minX, 126));
   pier(CEDAR_PIER_HEAD);
   for (let i = 0; i < 5; i++) {

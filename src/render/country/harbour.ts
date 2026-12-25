@@ -8,6 +8,7 @@ import { GeoBuilder, type RGB } from '../geo';
 import type { CountryView } from './index';
 import { buildRavenHead } from './raven';
 import { buildNarrows } from './narrows';
+import { buildCedarPier } from './cedarPier';
 import { buildHarbourTowers } from './burrardTowers';
 
 export function buildHarbour(view: CountryView): void {
@@ -89,5 +90,6 @@ export function buildHarbour(view: CountryView): void {
   });
   buildRavenHead(view);
   buildNarrows(view);
+  buildCedarPier(view);
   buildHarbourTowers(view, harbourBuildings);
 }

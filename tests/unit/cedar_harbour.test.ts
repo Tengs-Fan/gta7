@@ -8,7 +8,7 @@ import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import { applyExt, serializeExt } from '../../src/sim/saveExt';
 import type { Sim } from '../../src/sim/sim';
 import { blipKind, collectBlips, gpsRoute } from '../../src/ui/mapRender';
-import { trailEdge } from '../../src/world/country/raven';
+import { isRavenHead, trailEdge } from '../../src/world/country/raven';
 import { CURB_H } from '../../src/world/constants';
 import { HARBOUR, harbourBuildings, harbourZone, MARKET_BAY, NARROWS, QUAY, SPAN } from '../../src/world/country/harbour';
 import { activityRecords } from '../../src/sim/activities/records';
@@ -136,6 +136,24 @@ describe('Raven Head · Seawall Sprint', () => {
     expect(sim.activities.busy).toBe(false);
   }
 
+  it('spaces hikers along the summit walk, leaves the start line clear and thins the trail after dark', () => {
+    for (const hour of [14, 23]) {
+      const sim = makeSim({ world: w, ambient: true, streetCrime: true, police: false });
+      sim.clock.set(hour);
+      teleport(sim, -2733, -50);
+      sim.populate();
+      const walkers = sim.characters.filter((c) => c.owner === 'ped' && !c.removed && isRavenHead(c.pos.x, c.pos.z));
+      expect(walkers.length).toBeGreaterThan(0);
+      expect(walkers.length).toBeLessThanOrEqual(hour === 14 ? 6 : 3);
+      walkers.forEach(({ pos: p }, i) => {
+        expect(Math.hypot(p.x - x, p.z - z)).toBeGreaterThan(7);
+        for (const { pos: q } of walkers.slice(i + 1)) {
+          expect(Math.hypot(p.x - q.x, p.z - q.z)).toBeGreaterThanOrEqual(hour === 14 ? 17 : 40);
+        }
+      });
+    }
+  });
+
   it('mounts the parked Viper with F, lines up from the sign with W/S and earns gold using keyboard inputs', () => {
     const sim = makeSim({ world: w, serviceVehicles: true, police: false });
     const d = places(w).depots.find((p) => p.kind === 'sportbike')!;
@@ -159,6 +177,9 @@ describe('Raven Head · Seawall Sprint', () => {
     step(sim, 1.25, input({ throttle: 1 }));
     step(sim, 0.9, input({ brake: 1 }));
     expect(sim.activities.job).toMatchObject({ kind: 'seawall', stage: 'countdown' });
+    // Once lined up, only the countdown card remains. There is no route back to the rider's feet.
+    expect(sim.activities.objectives()).toEqual([]);
+    expect(sim.activities.status()).toBeNull();
     expect(bike.heading).toBe(heading);
     step(sim, 2.84);
     expect(countdown).toEqual([3, 2, 1, 0]);

@@ -6,6 +6,7 @@
 
 import { DECK_SLAB, WATER_Y } from '../world/constants';
 import { LAKE_RECTS } from '../world/country';
+import { CEDAR_PIER } from '../world/country/harbour';
 import { inPlanRect, worldBounds } from '../world/frame';
 import { waterAt } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -96,7 +97,7 @@ export function bakeSeaShelter(world: StaticWorld, county: CountyShore): Shelter
     const [i0, i1] = cells(box.minX, box.maxX, minX, nx);
     const [j0, j1] = cells(box.minZ, box.maxZ, minZ, nz);
     const clearance = d.y - DECK_SLAB - WATER_Y - DECK_MARGIN;
-    const piers = !d.bridge && d.name !== 'Marina';
+    const piers = !d.bridge && d.name !== 'Marina' && d.name !== CEDAR_PIER;
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const k = j * nx + i;

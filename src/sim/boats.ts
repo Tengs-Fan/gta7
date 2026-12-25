@@ -1,10 +1,11 @@
 // Boats moored at the Marina: a speedboat and a dinghy wait along the finger pier nearest the Marina, streamed like the
-// parked cars; and two dinghies at the T-head of Lake Collines's fishing dock, on the lake the sea cannot reach. One appears
+// parked cars. Two dinghies wait at Lake Collines's fishing dock and a speedboat at Cedar Harbour's west pier. One appears
 // at its mooring once the player is within MOOR_RANGE of it (the first time even in view; after that, a mooring left
 // empty is filled again out of his sight); an untouched one goes with the traffic streaming once he is far away. Only in
 // sims with ambient life.
 
 import { WATER_Y } from '../world/constants';
+import { CEDAR_LANDING, CEDAR_PIER_HEAD } from '../world/country/harbour';
 import { toWorld, worldHeading } from '../world/frame';
 import type { Deck } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -75,6 +76,13 @@ export function jettyMoorings(world: StaticWorld): Mooring[] {
   });
 }
 
+// Clear of the fishing boats between the fingers. A straight run north leads past the west beach of Raven Head.
+function cedarMooring(): Mooring {
+  const s = VEHICLE_SPECS.speedboat;
+  // Leave space for fenders and land the driver a full step onto the timber on exit.
+  return { kind: 'speedboat', x: CEDAR_PIER_HEAD.minX - 0.65 - s.width / 2, z: CEDAR_LANDING.z, heading: Math.PI, color: s.colors[2]! };
+}
+
 interface MarinaState {
   moorings: Mooring[];
   boats: (Vehicle | null)[];
@@ -97,6 +105,7 @@ export const MARINA_SYSTEM: SimSystem = {
     let st = states.get(sim);
     if (!st) {
       const moorings = [...marinaMoorings(sim.world), ...lakeMoorings(sim.world), ...jettyMoorings(sim.world)];
+      if (sim.world.layout.plan.name === 'lakefront') moorings.push(cedarMooring());
       st = { moorings, boats: moorings.map(() => null), filled: moorings.map(() => false), next: 0 };
       states.set(sim, st);
     }

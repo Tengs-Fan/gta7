@@ -108,7 +108,13 @@ To play with friends on your network, run the optional multiplayer server (see [
 ## What's in the game
 
 - **East Elm.** Walk along Elm Street opposite Saint-Azur General and look for the heron on Hôtel Lucerne. If hurt, press E at the striped green awning of East Elm Kitchen for a free meal worth up to 40 health, once per game day during the session.
+  Ask at 7th Hand Books for a clue to a package you still need. You can see who is browsing the vinyl shop or hanging around Club Orbit as the neighbourhood changes after dark.
 - **Cedar Harbour.** Take Coyote Pass Road through the ridge and follow Valley Loop around the vineyard to its west side. Turn west on Pacific Way and cross the green suspension bridge. The public market is on the right just before Seawall Drive. Stop a car or bike by the truck sign and press T to deliver produce to Les Collines Valley, Dry Creek and East Elm Kitchen. The deliveries count toward the Azur Express courier run.
+  Save at the West End Hotel door on Seawall Drive across from the boardwalk. Autosaves from the harbour and Raven Head also put you here when you continue.
+  At Cedar Pier, walk out to the anchor at the far end. Press F to board the Muskie speedboat. The anchor on the map disappears while the berth is empty.
+- **Raven Head.** Follow Cedar Street north from the market district to the green trailhead board. Both summit paths reach the timber lookout above the Narrows.
+  For the Seawall Sprint, get on the red Viper with F, press T and stop on the chequered line. Hold the throttle through the countdown, ease off at the cove and ride through all 20 gates.
+  The 1.06 km lap pays up to $900 for a gold time of 36 seconds. Silver takes 46 seconds and bronze takes 65. Your best time appears in Stats and the event is optional for 100% completion.
 - **A whole city.** Saint-Azur lies on a bay like a city on a lake, with a flavour of Toronto and under invented names: seven districts (Downtown towers, Midtown, the Hillcrest suburbs, Westside, Port Azur Docks, Southgate and the Sable Beach strip) on avenues that bend, slant and meet at sharp corners, round a circle and down to a harbour front of quays and slips (see [docs/map.md](docs/map.md)).
   Six landmarks tell you where you are: the 330 m Halcyon Tower, the Halcyon Dome at its foot, City Hall with its two curved towers, pool and arches, the flatiron at Heron Corner, the brick Market Hall, and Wrenfield Castle on Hillcrest Green.
   Between them stand streets of brick houses with gables and bays, the lane of an old distillery under strings of lamps, a market on the quay by day, and yards with ball courts, garages and garden plots behind the flats.

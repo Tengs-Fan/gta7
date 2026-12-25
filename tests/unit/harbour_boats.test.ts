@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import { Room } from '../../server/room';
+import { clamp, wrapAngle } from '../../src/core/math';
+import { Mirror } from '../../src/net/mirror';
+import { decodeMessage } from '../../src/net/protocol';
+import { dressingItems } from '../../src/render/dressing';
+import { hullDepth } from '../../src/sim/boatPhysics';
+import { mooredBoats } from '../../src/sim/boats';
+import { Sim } from '../../src/sim/sim';
+import type { ViewState } from '../../src/sim/viewState';
+import { collectBlips } from '../../src/ui/mapRender';
+import { CEDAR_LANDING, CEDAR_PIER, CEDAR_PIER_HEAD } from '../../src/world/country/harbour';
+import { rectContains } from '../../src/world/layout';
+import { input, placeInCar, step, teleport, world } from './helpers';
+import { behind, DT, place } from './mp_helpers';
+import { FakePeer } from './net_helpers';
+
+function atPier() {
+  const sim = new Sim({ world: world(), ambient: true, police: false, seed: 7 });
+  teleport(sim, CEDAR_LANDING.x, CEDAR_LANDING.z);
+  step(sim, 1);
+  const boat = mooredBoats(sim).find((v) => v?.kind === 'speedboat')!;
+  const boardOrExit = () => {
+    step(sim, DT, input({ enterExit: true }));
+    step(sim, 1);
+  };
+  return { sim, boat, boardOrExit };
+}
+
+const pins = (sim: ViewState, id = 0) => collectBlips(sim, 0, id, { map: true }).filter((b) => b.kind === 'cedarLaunch');
+
+describe('Cedar Harbour speedboat', () => {
+  it('boards and disembarks on dry timber, with a Places marker only while a usable boat is alongside', () => {
+    const { sim, boat, boardOrExit } = atPier();
+    expect(boat.owner).toBe('moored');
+    expect(pins(sim)).toMatchObject([{ ...CEDAR_LANDING, category: 'places', sticky: false }]);
+    expect(sim.world.zoneName(CEDAR_LANDING.x, CEDAR_LANDING.z)).toBe(CEDAR_PIER);
+    boardOrExit();
+    expect(sim.player.vehicle).toBe(boat);
+    expect(pins(sim)).toHaveLength(0);
+    boardOrExit();
+    const { x, z } = sim.player.pos;
+    expect(sim.player.state).toBe('normal');
+    expect(rectContains(CEDAR_PIER_HEAD, x, z)).toBe(true);
+    expect(sim.world.waterDepth(x, z)).toBeLessThan(0);
+    expect(pins(sim)).toHaveLength(1);
+    expect(sim.vehicles.filter((v) => v.kind === 'speedboat')).toHaveLength(1);
+  });
+
+  it('only refills a vacated berth out of sight, and only once', () => {
+    const { sim, boat } = atPier();
+    sim.removeVehicle(boat);
+    step(sim, 1, behind(sim.player, {}, -Math.PI / 2));
+    expect(pins(sim)).toHaveLength(0);
+    teleport(sim, CEDAR_PIER_HEAD.maxX + 5, CEDAR_LANDING.z);
+    step(sim, 2, behind(sim.player, {}, Math.PI / 2));
+    const boats = sim.vehicles.filter((v) => v.kind === 'speedboat' && !v.removed);
+    expect(boats).toHaveLength(1);
+    expect(boats[0]!.id).not.toBe(boat.id);
+    expect(pins(sim)).toHaveLength(1);
+  });
+
+  it('clears the outer pier, rounds Raven Head and enters the east channel under power', () => {
+    const { sim, boat, boardOrExit } = atPier();
+    boardOrExit();
+    step(sim, 5, () => behind(sim.player, { throttle: 1 }));
+    expect(pins(sim)).toHaveLength(0);
+    const course = [[-3010, -330], [-2950, -438], [-2850, -476], [-2630, -476], [-2490, -397], [-2440, -278], [-2440, -86]] as const;
+    const health = boat.health;
+    for (const [x, z] of course) {
+      const distance = () => Math.hypot(x - boat.pos.x, z - boat.pos.z);
+      for (let n = 0; n < 24 / DT && distance() > 30; n++) {
+        const turn = wrapAngle(Math.atan2(x - boat.pos.x, z - boat.pos.z) - boat.heading);
+        step(sim, DT, behind(sim.player, { throttle: 1, steer: clamp(-turn * 2.3, -1, 1) }));
+      }
+      expect(distance()).toBeLessThanOrEqual(30);
+      expect(boat.health).toBe(health);
+    }
+  });
+
+  it('grounds in the shallows at Raven’s west beach and can back out', () => {
+    const sim = new Sim({ world: world(), ambient: false, police: false });
+    const boat = sim.spawnVehicle('speedboat', -3000, -152, Math.PI / 2);
+    placeInCar(sim, boat);
+    step(sim, 12, input({ throttle: 1 }));
+    const { x, z } = boat.pos;
+    expect(boat.speed).toBeLessThan(0.5);
+    expect(x).toBeGreaterThan(-2960);
+    expect(hullDepth(boat, sim.world, x, z, boat.heading)).toBeGreaterThan(0);
+    step(sim, 4, input({ brake: 1 }));
+    expect(boat.pos.x).toBeLessThan(x - 5);
+  });
+
+  it('does not stretch the eastern Marina’s railings all the way to Cedar Pier', () => {
+    const w = world();
+    const floating = dressingItems(w).filter((i) => i.area === 'deck' && i.kind === 'rail' && w.waterDepth(i.x, i.z) > 0);
+    expect(floating).toHaveLength(0);
+  });
+
+  it('streams a single boat to the second player and mirrors boarding and exit', () => {
+    const room = new Room('cedar', 7, { realtime: false, log() {} });
+    try {
+      room.join(1, 'Ann', new FakePeer());
+      const peer = new FakePeer();
+      const member = room.join(2, 'Bea', peer);
+      if (member === 'full') throw new Error('room full');
+      const slot = room.sim.players[member.slot!]!;
+      place(room.sim, slot, CEDAR_LANDING.x, CEDAR_LANDING.z);
+      const mirror = new Mirror({ world: world() });
+      const welcome = decodeMessage(room.welcome(member));
+      if (welcome.type !== 'welcome') throw new Error('missing welcome');
+      mirror.applyWelcome(welcome);
+      let seq = 0;
+      const run = (board = false) => {
+        for (let i = 0; i < 60; i++) {
+          room.input(member, ++seq, behind(slot.character, { enterExit: board && i === 0 }), seq);
+          room.step();
+        }
+        for (const packet of peer.of('snapshot')) mirror.applySnapshot(packet, packet.tick * 1000 / 60);
+        peer.clear();
+      };
+      run();
+      const boat = mirror.vehicles.find((v) => v.kind === 'speedboat')!;
+      expect(boat.owner).toBe('moored');
+      expect(pins(mirror, slot.id)).toHaveLength(1);
+      run(true);
+      expect(slot.character.vehicle?.id).toBe(boat.id);
+      expect(pins(mirror, slot.id)).toHaveLength(0);
+      run(true);
+      expect(slot.character.state).toBe('normal');
+      expect(pins(mirror, slot.id)).toHaveLength(1);
+    } finally {
+      room.close();
+    }
+  });
+});

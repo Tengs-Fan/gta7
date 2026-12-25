@@ -4,6 +4,7 @@ import { formatMoney } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
 import { SEAWALL_GATE_R, SEAWALL_PATH, SEAWALL_STEPS } from '../sim/activities/seawall';
+import { BOARD_REACH } from '../sim/entry';
 import { GANGS } from '../sim/gangs';
 import { MP_NO_PROPERTY, type Marker } from '../sim/interactions';
 import { CONTACTS, contactById, findContact, giverPlace } from '../sim/missions/contacts';
@@ -14,6 +15,7 @@ import { isOwnCar } from '../sim/ownCar';
 import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, GARAGE_PRICE, GARAGE_SLOTS } from '../sim/properties';
 import { HELI_SIGHT } from '../sim/wanted';
 import { CALLER_COLOR, callers } from '../sim/witnesses';
+import { CEDAR_LANDING } from '../world/country/harbour';
 import { rectContains, standingPlan } from '../world/layout';
 import { laneAlong } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
@@ -89,6 +91,8 @@ export interface Blip {
  * one, so nothing appears on the map that the legend cannot name, and no two kinds look alike (unit-tested).
  */
 export interface BlipKind {
+  /** Only present on this world plan, like the activity sites. */
+  plan?: string;
   name: string;
   color: string;
   /** A letter, or one of BLIP_ICONS' names, drawn on it; '' for none. */
@@ -111,6 +115,7 @@ const KINDS: Record<string, BlipKind> = {
   safehouse: { name: 'Safehouse (save)', color: '#4aa8ff', label: 'house', shape: 'circle', category: 'places' },
   hospital: { name: 'Hospital', color: '#ff4a4a', label: '+', shape: 'circle', category: 'places' },
   police: { name: 'Police station', color: '#3a6bff', label: 'P', shape: 'circle', category: 'places' },
+  cedarLaunch: { name: 'Speedboat', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
   monorail: { name: 'AzurLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
   gunshop: { name: 'Gun shop', color: '#ff8a1f', label: 'G', shape: 'circle', category: 'shops' },
   deli: { name: 'Corner shop', color: '#f2c94c', label: 'cup', shape: 'circle', category: 'shops' },
@@ -172,7 +177,7 @@ export function blipKind(id: string): BlipKind {
 export function blipKindIds(plan: string | null = standingPlan().name): string[] {
   return [
     ...CONTACTS.map((c) => `contact:${c.id}`),
-    ...Object.keys(KINDS),
+    ...Object.keys(KINDS).filter((k) => !plan || !KINDS[k]!.plan || KINDS[k]!.plan === plan),
     ...Object.keys(GANGS).map((g) => `turf:${g}`),
     ...activityKinds().filter((k) => {
       const site = getActivity(k)?.site;
@@ -279,6 +284,7 @@ export function packageClues(sim: ViewState, localPlayerId: number): Map<string,
 function markerDetail(sim: ViewState, m: Marker): string | undefined {
   // A multiplayer client's properties, which cannot be bought there, say so instead of their price.
   if (m.label === MP_NO_PROPERTY) return m.label;
+  if (m.id === 'west_end') return 'West End Hotel';
   if (m.blip === 'garage') return `${formatMoney(GARAGE_PRICE)} · stores ${GARAGE_SLOTS} cars`;
   if (m.blip === 'business') return `${formatMoney(BUSINESS_PRICE)} · pays ${formatMoney(BUSINESS_DAILY)} a day`;
   if (m.kind === 'monorail') return `${sim.world.layout.monorail.stations[Number(m.ref)]!.name} station`;
@@ -320,6 +326,12 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
   // His own truck, wherever he left it.
   const truck = sim.vehicles.find((v) => isOwnCar(v) && !v.removed && v.cover === 0);
   if (truck && me.vehicle !== truck) out.push(blipOf('truck', truck.pos.x, truck.pos.z));
+  // Only advertise a boat one can board from the pier. A refill behind a departing driver is for other players.
+  if (sim.world.layout.plan.name === 'lakefront' && me.vehicle?.spec.class !== 'boat') {
+    const boat = sim.vehicles.find((v) => v.kind === 'speedboat' && !v.removed && !v.driver && v.drivable && v.speed <= 3 &&
+      Math.hypot(v.pos.x - CEDAR_LANDING.x, v.pos.z - CEDAR_LANDING.z) <= BOARD_REACH + v.halfW);
+    if (boat) out.push(blipOf('cedarLaunch', CEDAR_LANDING.x, CEDAR_LANDING.z, { detail: `${boat.spec.name} · Cedar Harbour west pier` }));
+  }
   // Pedestrians waving down the taxi you drive, small.
   if (me.vehicle?.kind === 'taxi' && me.vehicle.driver === me) {
     for (const c of sim.characters) if (c.hailTimer > 0 && c.owner === 'ped' && c.alive && !c.removed) out.push(blipOf('fare', c.pos.x, c.pos.z));

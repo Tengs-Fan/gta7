@@ -11,6 +11,7 @@
 
 import { angleDiff, clamp, lerp, moveAngleTowards, pointSegDist, smoothstep } from '../core/math';
 import { Rng } from '../core/rng';
+import { MARKET as CEDAR_MARKET, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
 import { busStops } from '../world/busStops';
 import { toWorld, worldHeading } from '../world/frame';
 import { hashInts, type District } from '../world/layout';
@@ -425,8 +426,10 @@ export class StreetLife {
   // The places
 
   private layNet(): void {
-    const { walkEdges, nodes } = this.sim.world.walk;
-    for (const e of walkEdges) {
+    const { walkEdges, countyWalkEdges, nodes } = this.sim.world.walk;
+    // The harbour shares the county graph. Index its pavements for the market's vendors and customers.
+    const harbour = countyWalkEdges.filter(([a]) => nodes[a]!.x <= QUAY.maxX);
+    for (const e of [...walkEdges, ...harbour]) {
       const [a, b] = [nodes[e[0]]!, nodes[e[1]]!];
       const [i1, k1] = [Math.floor((Math.max(a.x, b.x) + NET_REACH) / NET), Math.floor((Math.max(a.z, b.z) + NET_REACH) / NET)];
       for (let k = Math.floor((Math.min(a.z, b.z) - NET_REACH) / NET); k <= k1; k++) {
@@ -562,6 +565,9 @@ export class StreetLife {
     for (const q of marketStalls(world.layout.plan)) {
       const [fx, fz] = [Math.sin(q.rot), Math.cos(q.rot)];
       for (const a of BUYERS.along) add(q.x + fz * a + fx * BUYERS.out, q.z - fx * a + fz * BUYERS.out, q.rot + Math.PI, true);
+    }
+    if (world.layout.plan.name === 'lakefront') {
+      for (const x of PRODUCE_STANDS) for (const dx of BUYERS.along) add(x + dx, 107.08, Math.PI, true);
     }
     // What the market hall sells lies under its awnings.
     for (const s of squareStops(world.layout)) if (s.act === 'none') add(s.x, s.z, s.yaw, true);
@@ -726,6 +732,9 @@ export class StreetLife {
       add('work', x, z, Math.atan2(-door.nx, -door.nz));
     }
     for (const q of marketStalls(world.layout.plan)) add('work', q.x + Math.sin(q.rot) * SELLER, q.z + Math.cos(q.rot) * SELLER, q.rot, -1, true);
+    if (world.layout.plan.name === 'lakefront') {
+      for (const x of PRODUCE_STANDS) add('work', x, 104.5, 0, -1, true);
+    }
     for (const s of squareStops(world.layout)) if (s.act === 'lean' || s.act === 'film') add(s.act === 'lean' ? 'wall' : 'film', s.x, s.z, s.yaw, -1, false, s.use);
   }
 
@@ -763,6 +772,11 @@ export class StreetLife {
   /** Someone just out walking: a civilian of the streets' own, with no business in hand. */
   eligible(c: Character, b: PedBrain): boolean {
     return c.owner === 'ped' && c.role === 'civilian' && !c.persistent && c.missionTag === '' && !b.angryCar && !b.hostile && c.hailTimer === 0 && c.phoneTimer === 0 && c.state === 'normal' && b.dodge === 0;
+  }
+
+  /** The harbour has no city crowd plan, so tend the stalls as the player arrives from the valley. */
+  atCedarMarket(): boolean {
+    return this.sim.distToPlayer(CEDAR_MARKET.x, CEDAR_MARKET.z) < MARKET_FAR + 16;
   }
 
   /** How many stand behind a market's stalls now. */

@@ -189,6 +189,17 @@ export const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: numbe
       ctx.lineTo(0.46 * s, 0.3 * s);
       ctx.closePath();
     }),
+  // Cedar Harbour's speedboat berth.
+  anchor: (ctx, s) =>
+    whiteLines(ctx, s * 0.115, () => {
+      ctx.arc(0, -0.32 * s, 0.11 * s, 0, Math.PI * 2);
+      ctx.moveTo(0, -0.21 * s);
+      ctx.lineTo(0, 0.37 * s);
+      ctx.moveTo(-0.2 * s, -0.09 * s);
+      ctx.lineTo(0.2 * s, -0.09 * s);
+      ctx.moveTo(-0.36 * s, 0.08 * s);
+      ctx.quadraticCurveTo(0, 0.65 * s, 0.36 * s, 0.08 * s);
+    }),
   // The Gull Regatta: a sailing boat.
   sail: (ctx, s) =>
     whiteShape(ctx, () => {

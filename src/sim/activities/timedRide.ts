@@ -72,7 +72,7 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
   const medalOf = (seconds: number) => rideMedal(times, seconds);
   const lapCount = laps === 1 ? '1 lap' : `${laps} laps`;
   const bikesRequired = (v: Vehicle) => course.bikesOnly && v.spec.class !== 'bike';
-  const bikeHint = `Take a motorbike to the start for ${title}.`;
+  const bikeHint = `Bring a motorbike for the ${title}.`;
   const retry = `Press T at ${name} to try again.`;
 
   const available = (world: StaticWorld) => !course.plan || world.layout.plan.name === course.plan;
@@ -102,7 +102,8 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
     j.countdown = 3;
     sim.controlLock = Math.max(sim.controlLock, 3.1);
     holdStart(host, j);
-    sim.events.emit('objective', { text: `Get ready · ${name}` });
+    // The countdown card takes over from the start instructions.
+    sim.events.emit('objective', { text: '' });
     host.say(course.launchHint, 4);
     sim.events.emit('streetRunCountdown', { count: 3 });
   }
@@ -130,7 +131,7 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
     const reward = medalPay(course.reward, medal, paid);
     sim.progress.addMoney(reward);
     // End before announcing the result: a listener cannot collect it twice.
-    host.end('Press T to ride it again.');
+    host.end('Press T at the start line to ride again.');
     if (reward > 0) sim.events.emit('money', { amount: reward });
     sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${name} · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
     sim.events.emit('activityMilestone', { kind, reward });
@@ -173,7 +174,7 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
       sim.events.emit('big', { text: title.toUpperCase(), sub: `${lapCount} · GOLD ${formatRunTime(times.gold)} · ${prizeLeft(course.reward, paid)}`, style: 'title', duration: 3 });
       if (atStart(j)) beginCountdown(host, j);
       else {
-        sim.events.emit('objective', { text: `Stop on the ${name} start line.` });
+        sim.events.emit('objective', { text: 'Stop on the start line.' });
         host.say('Pass every gate in order. Press T to cancel.', 3);
       }
       return true;
@@ -243,15 +244,15 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
     },
 
     objectives(j) {
-      if (j.stage !== 'racing') return [{ x: j.start.x, z: j.start.z, label: `${name} · Start`, color: 0x50f1d1, radius: course.startRadius }];
+      if (j.stage === 'countdown') return [];
+      if (j.stage === 'approach') return [{ x: j.start.x, z: j.start.z, label: 'Start line', color: 0x50f1d1, radius: course.startRadius }];
       const g = j.gates[j.gate]!;
       const last = j.gate === j.gates.length - 1;
       return [{ x: g.x, z: g.z, label: gateLabel(j), color: last ? 0xffd23d : 0x50f1d1, radius: course.gateRadius }];
     },
 
     status(j) {
-      if (j.stage === 'approach') return `${name.toUpperCase()} · STOP ON THE START LINE`;
-      if (j.stage === 'countdown') return `${name.toUpperCase()} · ${Math.ceil(j.countdown)}`;
+      if (j.stage !== 'racing') return null;
       if (laps === 1) return `${name.toUpperCase()} · ${formatRunTime(j.elapsed)}`;
       return `${name.toUpperCase()} · ${gateLabel(j).toUpperCase()} · ${formatRunTime(j.elapsed)}`;
     },

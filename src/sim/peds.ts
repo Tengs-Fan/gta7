@@ -3,6 +3,7 @@
 import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
+import { isRavenHead } from '../world/country/raven';
 import { hashInts } from '../world/layout';
 import type { WalkEdge } from '../world/sidewalks';
 import { makeBrain, type PedBrain } from './brains';
@@ -338,6 +339,7 @@ export class PedSystem {
       this.fillPlan(me, count);
       return;
     }
+    if (this.life.atCedarMarket()) while (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'stall')) count++;
     let spawned = 0;
     while (count < this.targetCount && spawned < 4) {
       if (!this.trySpawn(me)) break;
@@ -584,11 +586,20 @@ export class PedSystem {
       if (!pt) return null;
       const d = Math.hypot(pt.x - pp.x, pt.z - pp.z);
       if (d < near) continue;
-      if (!this.arriving && d < (lead > 0 ? AHEAD_SEEN : NEAR_SEEN) && sim.isVisible(pt.x, 1, pt.z)) continue;
+      const trail = sim.world.layout.plan.name === 'lakefront' && isRavenHead(pt.x, pt.z);
+      const eye = trail ? sim.world.groundHeight(pt.x, pt.z) + 1 : 1;
+      if (!this.arriving && d < (lead > 0 ? AHEAD_SEEN : NEAR_SEEN) && sim.isVisible(pt.x, eye, pt.z)) continue;
       // Never closer to another player, or nearer in his view, than the spawn ring allows round this one.
-      if (others && (sim.distToPlayer(pt.x, pt.z) < Math.min(d, 22) || (sim.distToPlayer(pt.x, pt.z) < 55 && sim.isVisible(pt.x, 1, pt.z)))) continue;
+      if (others && (sim.distToPlayer(pt.x, pt.z) < Math.min(d, 22) || (sim.distToPlayer(pt.x, pt.z) < 55 && sim.isVisible(pt.x, eye, pt.z)))) continue;
       if (sim.world.waterDepth(pt.x, pt.z) > -0.2) continue;
       if (!sim.traffic.isClear(pt.x, pt.z, 2.5)) continue;
+      // The whole county population would otherwise fill the only trail in reach, all walking uphill.
+      if (trail) {
+        const h = sim.clock.hours;
+        const gap = h < 6 || h >= 21 || sim.weather.state.rain > 0.4 ? 40 : 17;
+        if (sim.characters.some((c) => !c.removed && c.owner === 'ped' && Math.hypot(c.pos.x - pt.x, c.pos.z - pt.z) < gap)) continue;
+        if (sim.rng.chance(0.5)) return this.makeWalker(pt.x, pt.z, pt.b, pt.a);
+      }
       return this.makeWalker(pt.x, pt.z, pt.a, pt.b);
     }
     return null;
