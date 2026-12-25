@@ -3,6 +3,7 @@ import '@fontsource/rajdhani/latin-500.css';
 import '@fontsource/rajdhani/latin-600.css';
 import '@fontsource/rajdhani/latin-700.css';
 import './ui/style.css';
+import { highBenchmark } from './benchmark/mode';
 import { Game } from './game';
 import { installCombatDebug } from './combatDebug';
 import { installDebugApi, registerDebug } from './debug';
@@ -100,7 +101,7 @@ async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: 
   const loading = ui.querySelector('.loading');
   const game = new Game(canvas, ui, made.value);
   if (useAssets && !game.renderer.software) void loadPeople(game.renderer.crowd.avatars);
-  installDebugApi(game);
+  const api = installDebugApi(game);
   installCombatDebug(game);
   // Errors outside the frame loop (DOM handlers, promises) never stop the game: they are logged, and the
   // crash report lists them should the game break later.
@@ -112,10 +113,14 @@ async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: 
     console.error('GTA7 unhandled rejection', e.reason);
     game.noteEvent('rejection', String(e.reason instanceof Error ? e.reason.message : e.reason));
   });
-  game.start();
+  if (highBenchmark) {
+    const { showBenchmark } = await import('./benchmark');
+    showBenchmark(api);
+  } else game.start();
   // The loading screen stays until the game has drawn its first picture under it: the page was black in between.
   void paint().then(paint).then(() => loading?.remove());
   // ?mp=1 joins a multiplayer room straight away (no WebSocket is opened otherwise).
+  if (highBenchmark) return;
   const mp = netOptionsFromUrl(location.search, location, !!document.querySelector('meta[name="gta7-server"]'));
   if (mp) void game.joinMultiplayer(mp);
 }

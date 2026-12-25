@@ -127,6 +127,7 @@ export class Game {
   frames = 0;
   private last = 0;
   private running = false;
+  private driver?: () => FrameInput;
   private fpsTime = 0;
   private fpsFrames = 0;
   private frameMonitor: FrameMonitor | null = null;
@@ -510,7 +511,7 @@ export class Game {
     this.audio.unlock();
     // Started straight from QUIT TO TITLE, the old game's voices are still fading out: the wait goes on in this one.
     this.openAudio();
-    this.input.requestPointerLock();
+    if (!this.driver) this.input.requestPointerLock();
     // A fresh game gets Lou's call a moment in; the radar's pink route leads to her without it.
     this.introTimer = !save && intro ? INTRO_DELAY : -1;
     // It opens on the bus that brings him; the call comes with its last shot.
@@ -780,11 +781,18 @@ export class Game {
   // ---------------------------------------------------------------------------
   // Frame loop
 
-  start(): void {
+  start(driver?: () => FrameInput): void {
     if (this.running) return;
+    this.driver = driver;
     this.running = true;
     this.last = performance.now();
     requestAnimationFrame(this.frame);
+  }
+
+  /** The benchmark leaves a still frame under its report. */
+  stop(): void {
+    this.running = false;
+    this.audio.setPaused(true);
   }
 
   private visiblePlay(): boolean {
@@ -809,7 +817,7 @@ export class Game {
     const t0 = performance.now();
     try {
       // Reading the input can fail too (a gamepad API that throws): that shows the error screen, not a frozen black one.
-      const fi = this.input.poll(dt);
+      const fi = this.driver ? this.driver() : this.input.poll(dt);
       const inPlay = this.frameMonitor && this.visiblePlay();
       this.step(dt, fi);
       if (this.blurPause) {

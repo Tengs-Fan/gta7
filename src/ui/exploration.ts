@@ -1,6 +1,7 @@
 // The full map remembers the land and water seen from play. Only the trail is saved, so the
 // appearance of the mist and the size of the revealed neighbourhood can change independently.
 
+import { highBenchmark } from '../benchmark/mode';
 import { lerp, smoothstep, type V2 } from '../core/math';
 import { skyNoise, SKY_NOISE_SIZE } from '../render/skyNoise';
 import type { PlayerView, ViewState } from '../sim/viewState';
@@ -103,7 +104,7 @@ export function exploration(sim: ViewState, me: PlayerView): Exploration {
   let chart = charts.get(sim);
   if (!chart) {
     const { plan } = sim.world.layout;
-    const key = me.slot === undefined ? `gta7.chart.v1.${plan.name}` : undefined;
+    const key = !highBenchmark && me.slot === undefined ? `gta7.chart.v1.${plan.name}` : undefined;
     chart = new Exploration(sim.world, key);
     charts.set(sim, chart);
   }

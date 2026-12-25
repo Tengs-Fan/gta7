@@ -1,5 +1,6 @@
 // User settings and save-game persistence (localStorage, defensively guarded).
 
+import { highBenchmark } from './benchmark/mode';
 import { DEFAULT_BINDINGS, parseBindings, type KeyBindings } from './input/bindings';
 import type { QualitySetting } from './render/quality';
 import { parseSave, type SaveData } from './sim/progress';
@@ -103,6 +104,7 @@ const SAVE_KEY = 'gta7.save.v1';
  * removals still work, so a test write would hide a save that is still there.
  */
 function storage(): Storage | null {
+  if (highBenchmark) return null;
   try {
     return window.localStorage ?? null;
   } catch {
@@ -122,6 +124,7 @@ function clampNum(v: unknown, lo: number, hi: number, fallback: number): number 
 }
 
 export function loadSettings(): Settings {
+  if (highBenchmark) return { ...DEFAULT_SETTINGS, quality: 'high', weather: 'clear', hints: false, music: 0 };
   try {
     const raw = JSON.parse(storage()?.getItem(SETTINGS_KEY) ?? 'null') as Record<string, unknown> | null;
     if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };

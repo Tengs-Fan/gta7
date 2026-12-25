@@ -64,6 +64,7 @@ page.on('pageerror', (e) => report.errors.push(`[pageerror] ${e.message}\n${e.st
 
 /** Helpers handed to scenarios and custom scripts. */
 const t = {
+  report,
   page,
   out,
   /** Runs fn(g) in the page, where g = window.__gta7; extra args are passed after g. */
@@ -103,8 +104,11 @@ const t = {
     report.segments.push(seg);
     return seg;
   },
-  async boot() {
-    await page.goto(url, { waitUntil: 'load' });
+  async boot(params = {}) {
+    const address = new URL(url);
+    for (const [key, value] of Object.entries(params)) address.searchParams.set(key, value);
+    report.url = address.href;
+    await page.goto(address.href, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__gta7 && window.__gta7.state().frames > 20 && !window.__gta7.state().render.shadersLeft, null, { timeout: 90_000 });
   },
   async newGame() {

@@ -895,6 +895,14 @@ A player left standing at 2-3 stars is busted in 15-20 s, as in single player, a
 ## Performance
 
 The game targets 60 fps on desktop hardware.
+
+[Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 2½ minutes to check the 30 FPS laptop target on your own GPU.
+It uses High at full scale with the in-game FPS cap off for 19 scenes, including a drive west through Coyote Pass, a rainy night on East Elm, two swimming spots and four legs of a Westwind flight.
+The test starts a temporary game and leaves your settings, exploration and save alone.
+Check the drawing buffer size and GPU on the report before comparing runs. Average FPS includes long frames. The P95 column shows the time 95% of frames stayed within. The count over 33 ms allows a 30 Hz interval to round to 33.4 ms.
+Download the JSON report for per-scene frame times, CPU times, rendering counters and distances travelled. To run the same route on a local preview, use `node scripts/playtest.mjs --script scripts/playtests/high-fps.mjs --size 1920x1080 --out /tmp/gta7-high`.
+
+### Earlier measurements
 The upgraded build measured 60 fps at native 1920x1080 High on an RX 6600 XT in the perf playtest's starting street, Downtown, four-star pursuit and beach-at-dusk scenes. These short samples were refresh-capped; their last CPU frames took 5.9–8.3 ms.
 With the dawn/dusk smoothing, colour grade, night lights, weather, rain and waves, an Apple M4 Pro at 1920x1080 High measured 60/60/58/60 fps in the same four scenes, and 60 fps in all four segments of `--scenario rainnight` (rain at 23:00). See [graphics notes](docs/graphics.md) for the measurement scope, detailed changes and earlier software-rendering results.
 The second update made the busy scenes cheaper before adding to them: a car's tyres, rims, lamps, light bar and taxi sign are drawn in a few shared instanced batches and its shadow by one merged body, so a nearby sedan costs about 7 draw calls on High instead of 38 and a car beyond 40 m about 2; High caps its drawing buffer at 3.5 million pixels (a 1920x1080 window on a Retina screen draws 2494x1403); contact shadows are cheaper; and ground-height lookups use a grid.

@@ -26,7 +26,7 @@ export function registerDebug(name: string, api: unknown, opts: { topLevel?: boo
   }
 }
 
-export function installDebugApi(game: Game): void {
+export function installDebugApi(game: Game) {
   const ext: Record<string, unknown> = {};
   for (const [name, entry] of registered) ext[name] = entry;
   installedExt = ext;
@@ -243,6 +243,7 @@ export function installDebugApi(game: Game): void {
   // Set by an init script before the page loads (tests/e2e/helpers.ts boot), so it holds across reloads too.
   const forced = w.__gta7Test?.weather;
   if (forced === 'clear' || forced === 'dynamic') game.forceWeather(forced);
+  return api;
 }
 
 /** state() over a ViewState (the multiplayer mirror): the same fields as for the single-player Sim. */
