@@ -3,6 +3,7 @@
 import { CURB_H, WATER_Y } from '../constants';
 import { IDENTITY } from '../frame';
 import { addProp, mkRect, rectContains, rectCZ, type CityLayout, type Rect } from '../layout';
+import { GLASS_INLET, INLET_ROADS, KILN_POINT, layInlet, onInlet } from './inlet';
 import { NARROWS, SPAN } from './narrows';
 import { isRavenHead, plantRavenHead, RAVEN } from './raven';
 import type { CountryRoad } from './index';
@@ -21,6 +22,8 @@ export const ROWS = [16, 116, 216];
 export function harbourZone(layout: CityLayout, x: number, z: number): string | null {
   if (x > SPAN.maxX || layout.plan.name !== 'lakefront') return null;
   if (isRavenHead(x, z)) return RAVEN;
+  if (onInlet(x, z)) return z > 340 ? KILN_POINT : HARBOUR;
+  if (x >= -2890 && x < -2590 && z > QUAY.maxZ && z < 357) return GLASS_INLET;
   return rectContains(QUAY, x, z) ? HARBOUR : rectContains(SPAN, x, z) ? NARROWS : null;
 }
 
@@ -61,12 +64,24 @@ for (const z of ROWS.slice(0, -1))
     lot(55, flip ? 62 : 12, 33, 26, 13 + 3 * (n % 3), 'brick', shops[n * 2]);
   }
 
+// Lower glass apartments near the working waterfront preserve the view of the
+// higher towers from the channel. The former factory yards are still open.
+for (const [x, z, w, d, h, name] of [
+  [-2586, 363, 34, 31, 45, 'THE SHIPYARD'],
+  [-2585, 418, 33, 29, 59, 'KEEL HOUSE'],
+  [-2531, 418, 32, 32, 43, 'OLYMPIC'],
+  [-2648, 466, 28, 31, 46, 'THE ANCHOR'],
+  [-2595, 464, 33, 33, 74, 'FOUNDRY'],
+  [-2528, 468, 29, 29, 52, 'STILLWATER'],
+] as const) harbourBuildings.push({ ...mkRect(x, z, x + w, z + d), h, name, kind: 'glass' });
+
 // The six island blocks, outside sidewalks and the break between them at the bridge mouth.
 export const pavements = [
   ...harbourBlocks,
   mkRect(QUAY.minX, QUAY.minZ, -2845, QUAY.maxZ),
   mkRect(-2845, QUAY.minZ, QUAY.maxX, 11),
-  mkRect(-2845, 221, QUAY.maxX, QUAY.maxZ),
+  mkRect(-2845, 221, -2545, QUAY.maxZ),
+  mkRect(-2535, 221, QUAY.maxX, QUAY.maxZ),
   mkRect(-2535, 11, QUAY.maxX, 111),
   mkRect(-2535, 121, QUAY.maxX, 221),
 ];
@@ -93,6 +108,7 @@ export function harbourRoads(roads: readonly CountryRoad[]): CountryRoad[] {
       ROWS.flatMap((b) => [a, b]),
     ),
   );
+  out.push(...INLET_ROADS);
   return out;
 }
 
@@ -137,14 +153,15 @@ export function layHarbour(layout: CityLayout, region: string): void {
     }
   // Keep the openings to the boardwalk and pier clear.
   for (let z = -12; z < 250; z += 19) {
-    addProp(layout, 'pine', -2860, z, 0, 1.05 + 0.15 * Math.sin(z));
+    addProp(layout, 'pine', -2860, z === 121 ? 129 : z, 0, 1.05 + 0.15 * Math.sin(z));
     if (Math.abs(z - 121) > 7) addProp(layout, 'bench', -2878, z, -Math.PI / 2, 1);
     addProp(layout, 'lamp', -2887, z + 5, Math.PI / 2, 1);
   }
   for (let x = -2870; x < -2510; x += 17) {
-    for (const z of [-9, 237]) if (z > 0 || Math.abs(x + 2740) > 8) addProp(layout, 'pine', x, z + 3 * Math.sin(x), x, 0.95 + 0.22 * Math.sin(x));
+    for (const z of [-9, 237]) if (z > 0 ? Math.abs(x + 2540) > 10 : Math.abs(x + 2740) > 8) addProp(layout, 'pine', x, z + 3 * Math.sin(x), x, 0.95 + 0.22 * Math.sin(x));
   }
   plantRavenHead(layout);
+  layInlet(layout);
 }
 
 // The white truck sign by the market, and the loading bay on Pacific Way.

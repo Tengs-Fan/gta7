@@ -37,8 +37,8 @@ test('save at the hotel, return on foot, then find the entire park with the mist
     const pt = await page.evaluate(({ x, z }) => {
       const b = (window as Api).__gta7.sim.world.layout.bounds;
       const k = Math.min(innerWidth / (2 * b.worldMaxX - b.landMinX - b.beachEndX),
-        innerHeight / (2 * b.worldMaxZ - b.landMinZ - b.landMaxZ)) * Math.pow(1.5, 2.35);
-      return { x: innerWidth / 2 + (x + 2695) * k, y: innerHeight / 2 + (z + 64) * k };
+        innerHeight / (2 * b.worldMaxZ - b.landMinZ - b.landMaxZ)) * Math.pow(1.5, 1.58);
+      return { x: innerWidth / 2 + (x + 2695) * k, y: innerHeight / 2 + (z - 118) * k };
     }, spot);
     await page.mouse.move(pt.x, pt.y);
     await expect(page.locator('.map-tip')).toContainText(text);

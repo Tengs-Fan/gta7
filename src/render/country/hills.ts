@@ -84,8 +84,8 @@ export function rockMaterial(view: CountryView): THREE.Material {
 }
 
 /** Boulders: the foreshore's lumps (city/coast.ts) in their grey-brown rock, each sunk a fifth into the ground. */
-export function boulders(rocks: readonly PassRock[]): THREE.BufferGeometry {
-  const shapes = Array.from({ length: PASS_ROCK_VARIANTS }, (_, v) => boulder(41 + v, 3));
+export function boulders(rocks: readonly PassRock[], detail = 3): THREE.BufferGeometry {
+  const shapes = Array.from({ length: PASS_ROCK_VARIANTS }, (_, v) => boulder(41 + v, detail));
   const parts: THREE.BufferGeometry[] = [];
   const quat = new THREE.Quaternion();
   const rock = new THREE.Color();

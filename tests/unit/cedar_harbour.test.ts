@@ -40,7 +40,7 @@ describe('Cedar Harbour', () => {
       return seen;
     };
     const from = reach(start.id);
-    const harbour = lanes.filter((l) => l.sx < QUAY.maxX || l.ex < QUAY.maxX);
+    const harbour = lanes.filter((l) => l.sz <= QUAY.maxZ && l.ez <= QUAY.maxZ && (l.sx < QUAY.maxX || l.ex < QUAY.maxX));
     expect(harbour.length).toBe(36);
     for (const l of harbour) {
       expect(from.has(l.id)).toBe(true);

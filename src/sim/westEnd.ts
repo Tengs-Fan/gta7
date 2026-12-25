@@ -1,6 +1,7 @@
 // A place to stay at the far end of the drive. Use the regular slot picker and save restrictions.
 // Western autosaves (for example, a finish at Raven Head) resume here too.
 import { HARBOUR, harbourZone } from '../world/country/harbour';
+import { GLASS_INLET, KILN_POINT } from '../world/country/inlet';
 import { RAVEN } from '../world/country/raven';
 import type { Marker } from './interactions';
 import { registerSaveCodec } from './saveExt';
@@ -15,7 +16,7 @@ registerSaveCodec({
   serialize(sim) {
     const p = sim.players[0]!.pos();
     const zone = harbourZone(sim.world.layout, p.x, p.z);
-    return zone === HARBOUR || zone === RAVEN ? WEST_END.id : undefined;
+    return zone === HARBOUR || zone === RAVEN || zone === KILN_POINT || zone === GLASS_INLET ? WEST_END.id : undefined;
   },
   parse: (raw) => raw === WEST_END.id ? WEST_END.id : undefined,
   apply(sim) {

@@ -8,6 +8,7 @@ import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './c
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
+import { inletRoadDistance, onInlet, SILOS, TIDEGLASS, WORKSHOPS } from './country/inlet';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
 import { harbourBuildings, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
@@ -153,6 +154,11 @@ export class StaticWorld {
       this.grid.addBox(-2728.24, -52, -2727.76, -48, CURB_H, CURB_H + 2.6, 'wall');
       for (const b of harbourBuildings) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, b.h, 'building');
       for (const x of PRODUCE_STANDS) this.grid.addBox(x - 1.9, 105, x + 1.9, 106.3, CURB_H, 1.22, 'wall');
+      this.grid.addCircle(TIDEGLASS.x, TIDEGLASS.z, TIDEGLASS.r, 0, 56, 'building');
+      for (let k = 0; k < SILOS.count; k++) {
+        this.grid.addCircle(SILOS.x + (2 * k + 1 - SILOS.count) * SILOS.r, SILOS.z, SILOS.r, 0, 32, 'building');
+      }
+      for (const b of WORKSHOPS) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, b.height + 2, 'building');
       addNarrowsColliders(this.grid);
       addWayfindingColliders(this);
     }
@@ -483,6 +489,7 @@ export class StaticWorld {
       if (x <= RAVEN_BOX.maxX && z < RAVEN_BOX.maxZ && this.layout.plan.name === 'lakefront') return ravenGround(x, z);
       const h = headlandAt(this.layout, x, z);
       if (h && x <= QUAY.maxX) return pavements.some(r => rectContains(r, x, z)) ? CURB_H : 0;
+      if (onInlet(x, z) && this.layout.plan.name === 'lakefront') return inletRoadDistance(x, z) < 5 ? 0 : CURB_H;
       return h ? h.y + riseAt(this.layout.rises, x, z) : countryGround(this.layout.country, x, z);
     }
     if (waterAt(this.layout, x, z)) return SEABED_Y;

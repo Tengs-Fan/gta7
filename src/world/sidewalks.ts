@@ -7,6 +7,7 @@ import { pointSegDist } from '../core/math';
 import type { Rng } from '../core/rng';
 import type { CityShape, Face } from './cityShape';
 import { PED_INSET, WATER_Y } from './constants';
+import { INLET_BOX } from './country/inlet';
 import { QUAY } from './country/harbour';
 import { countryGround } from './country';
 import { inPlanRect } from './frame';
@@ -402,7 +403,7 @@ export class SidewalkGraph {
   nearestWalk(x: number, z: number, reach: number): readonly [number, number] | null {
     let best: readonly [number, number] | null = null;
     let bd = reach;
-    for (const e of x <= QUAY.maxX || rectContains(this.county.bounds, x, z) ? this.countyWalkEdges : this.walkEdges) {
+    for (const e of x <= INLET_BOX.maxX || rectContains(this.county.bounds, x, z) ? this.countyWalkEdges : this.walkEdges) {
       const [a, b] = [this.nodes[e[0]]!, this.nodes[e[1]]!];
       const d = pointSegDist(x, z, a.x, a.z, b.x, b.z);
       if (d >= bd) continue;
@@ -417,7 +418,7 @@ export class SidewalkGraph {
    * County its own (none there, none drawn, where none of its footpaths is in reach).
    */
   randomPointNear(rng: Rng, px: number, pz: number, minD: number, maxD: number): { a: number; b: number; t: number; x: number; z: number } | null {
-    const pool = px <= QUAY.maxX || rectContains(this.county.bounds, px, pz) ? this.countyWalkEdges : this.streetEdges;
+    const pool = px <= INLET_BOX.maxX || rectContains(this.county.bounds, px, pz) ? this.countyWalkEdges : this.streetEdges;
     if (pool.length === 0) return null;
     const near = ([a, b]: readonly [number, number]) => pointSegDist(px, pz, this.nodes[a]!.x, this.nodes[a]!.z, this.nodes[b]!.x, this.nodes[b]!.z) <= maxD;
     if (pool === this.countyWalkEdges && !pool.some(near)) return null;

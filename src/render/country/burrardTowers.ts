@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
+import { INLET_JUNCTIONS } from '../../world/country/inlet';
 import { COLUMNS, ROWS, type HarbourBuilding } from '../../world/country/harbour';
 import { hashInts, type Rect } from '../../world/layout';
 import { prism } from '../city/rooftops';
@@ -115,7 +116,9 @@ interface Bay { shop: ShopId; door: boolean }
 /** Whether side `k` (sides) of a building looks onto a street, not the yard inside its block. */
 function onStreet(b: Rect, k: number): boolean {
   const [lines, at, way] = ([[ROWS, b.maxZ, 1], [COLUMNS, b.maxX, 1], [ROWS, b.minZ, -1], [COLUMNS, b.minX, -1]] as const)[k]!;
-  return lines.some((line) => (line - at) * way > 0 && (line - at) * way < ON_STREET);
+  const faces = (line: number) => (line - at) * way > 0 && (line - at) * way < ON_STREET;
+  if (b.minZ > 256) return INLET_JUNCTIONS.some(p => faces(k % 2 ? p.x : p.z));
+  return lines.some(faces);
 }
 
 /** A stretch of the shops' sheet on a quad, from `a` to `b` of its width. */

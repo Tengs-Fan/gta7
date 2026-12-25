@@ -1,5 +1,6 @@
 // Full-screen map.
 
+import { INLET_BOX } from '../../world/country/inlet';
 import { RAVEN_BOX } from '../../world/country/raven';
 import { harbourZone, QUAY } from '../../world/country/harbour';
 import { clamp } from '../../core/math';
@@ -251,10 +252,10 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   // Start close to the explored streets. With mist off, fit the city or the player's western district.
   const cx0 = (b.landMinX + b.beachEndX) / 2;
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
-  const atHarbour = west && start.x <= -2430;
+  const atHarbour = west && start.x <= INLET_BOX.maxX;
   const homeX = atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
-  // Leave space below the harbour name for the controls. The terrain box includes submerged shelf up north.
-  const homeZ = atHarbour ? (RAVEN_BOX.minZ + QUAY.maxZ + 70) / 2 : inland ? start.z : cz0;
+  // Show both the bluff and the industrial peninsula, with room below the point for the controls.
+  const homeZ = atHarbour ? (RAVEN_BOX.minZ + INLET_BOX.maxZ + 70) / 2 : inland ? start.z : cz0;
   const fitW = 2 * (b.worldMaxX - cx0);
   const fitH = 2 * (b.worldMaxZ - cz0);
   const county = sim.world.layout.country.bounds;
@@ -273,7 +274,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   let navigated = false;
   const initialView = () => {
     focused = west && layerOn('mist');
-    zoom = focused ? STREET_ZOOM : atHarbour ? 2.35 : inland ? 1 : 0;
+    zoom = focused ? STREET_ZOOM : atHarbour ? 1.58 : inland ? 1 : 0;
     cx = focused ? start.x : homeX;
     cz = focused ? start.z : homeZ;
     showHint();

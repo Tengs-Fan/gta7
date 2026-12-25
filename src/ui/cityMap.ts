@@ -4,6 +4,10 @@
 // same drawing.
 
 import { PAVILION, RAVEN, ravenContours, seawallPoint, SUMMIT_TRAILS, TRAILHEAD } from '../world/country/raven';
+import {
+  GLASS_INLET, INLET_BOX, INLET_EDGE, INLET_LAND, INLET_PROMENADE, inletLawn,
+  KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS,
+} from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
 import { countryDetails, hatchPatches, woodland } from './countryMap';
 import { EAST_ELM } from '../world/eastElm';
@@ -212,6 +216,56 @@ const SEAWALL = Float64Array.from(Array.from({ length: 180 }, (_, i) => {
   return [p.x, p.z];
 }).flat());
 
+let inletParks: Float64Array[][] | undefined;
+
+function paintInlet(ctx: Ctx, k: number, radar: boolean): void {
+  const ink = radar ? RADAR : PAPER;
+  const block = radar ? RADAR_BLOCK : BLOCK;
+  ctx.beginPath();
+  trace(ctx, INLET_LAND, true);
+  ctx.fillStyle = block.docks[0];
+  ctx.fill();
+  ctx.beginPath();
+  trace(ctx, INLET_EDGE, false);
+  ctx.lineWidth = Math.min(1.1 / k, 2.2);
+  ctx.strokeStyle = ink.shoreLine;
+  ctx.stroke();
+  const { minX, minZ, maxX, maxZ } = INLET_BOX;
+  inletParks ??= [0, 8].map(d => traceField((x, z) => -inletLawn(x, z) - d, minX, minZ, maxX, maxZ, 4));
+  for (let i = 0; i < inletParks.length; i++) {
+    ctx.beginPath();
+    for (const line of inletParks[i]!) trace(ctx, line, true);
+    ctx.fillStyle = i ? (radar ? RADAR_COUNTY : COUNTY).wild : block.park[0];
+    ctx.fill();
+  }
+  fillRect(ctx, INLET_PROMENADE, ink.wood);
+  for (const b of WORKSHOPS) {
+    const pitch = (b.maxX - b.minX) / b.bays;
+    fillRect(ctx, b, block.docks[1]);
+    if (!radar && k > 0.56) {
+      for (let i = 0; i < b.bays; i++) fillRect(ctx, { ...b, minX: b.minX + i * pitch, maxX: b.minX + (i + 0.28) * pitch }, '#57515142');
+      ctx.lineWidth = 0.72 / k;
+      ctx.strokeStyle = '#4e434482';
+      ctx.strokeRect(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ);
+    }
+  }
+  const disc = (x: number, z: number, r: number, fill: string) => {
+    ctx.beginPath();
+    ctx.arc(x, z, r, 0, 2 * Math.PI);
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+  for (let j = 0; j < SILOS.count; j++) {
+    const x = SILOS.x + (2 * j + 1 - SILOS.count) * SILOS.r;
+    disc(x, SILOS.z, SILOS.r, block.docks[2]);
+    if (k > 0.7) disc(x, SILOS.z, SILOS.r - 1.7, block.docks[1]);
+  }
+  disc(TIDEGLASS.x, TIDEGLASS.z, 40, radar ? '#264a50' : '#99b5ac');
+  disc(TIDEGLASS.x, TIDEGLASS.z, 37, block.midtown[0]);
+  disc(TIDEGLASS.x, TIDEGLASS.z, TIDEGLASS.r, block.docks[2]);
+  disc(TIDEGLASS.x, TIDEGLASS.z, 20, radar ? '#47797a' : '#639490');
+}
+
 function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): void {
   const ink = radar ? RADAR : PAPER;
   const block = radar ? RADAR_BLOCK : BLOCK;
@@ -240,6 +294,7 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
     ctx.stroke();
   }
   ctx.restore();
+  paintInlet(ctx, k, radar);
   fillRect(ctx, QUAY, block.downtown[0]);
   fillRect(ctx, { ...QUAY, maxX: -2871 }, ink.wood);
   fillRect(ctx, { ...QUAY, minX: -2871, maxX: -2852 }, block.park[0]);
@@ -257,7 +312,7 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
   ctx.beginPath();
   for (let i = layout.country.firstProp; i < layout.props.length; i++) {
     const p = layout.props[i]!;
-    if (p.x > QUAY.maxX || (p.kind !== 'pine' && p.kind !== 'tree')) continue;
+    if (p.x > INLET_BOX.maxX || (p.kind !== 'pine' && p.kind !== 'tree')) continue;
     const r = p.scale * (p.kind === 'pine' ? 4.1 : 3.5);
     ctx.moveTo(p.x + r, p.z);
     ctx.arc(p.x, p.z, r, 0, Math.PI * 2);
@@ -319,7 +374,10 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     ctx.globalAlpha = a;
     ctx.lineWidth = w;
     shoreline();
-    if (layout.plan.name === 'lakefront') for (const p of ravenContours()[0]!) trace(ctx, p, true);
+    if (layout.plan.name === 'lakefront') {
+      for (const p of ravenContours()[0]!) trace(ctx, p, true);
+      trace(ctx, INLET_EDGE, false);
+    }
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
     ctx.stroke();
     ctx.beginPath();
@@ -721,9 +779,13 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     ...(world.eastElm.size ? [{ text: EAST_ELM, x: 221, z: -143, size: 14, kind: 'place' as const, from: 0.75 }] : []),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...(layout.plan.name === 'lakefront' ? [
-      { text: HARBOUR, x: -2682, z: 262, size: 17, kind: 'region' as const, from: 0 },
+      { text: HARBOUR, x: -2664, z: 166, size: 17, kind: 'region' as const, from: 0 },
+      { text: KILN_POINT, x: -2694, z: 460, size: 15, kind: 'district' as const, from: 0.42 },
+      { text: GLASS_INLET, x: -2790, z: 322, size: 13, kind: 'water' as const, from: 0.48 },
+      { text: 'Tideglass', x: TIDEGLASS.x, z: TIDEGLASS.z + 39, size: 12, kind: 'place' as const, from: 0.53 },
+      { text: 'Mural Silos', x: SILOS.x, z: SILOS.z + 13, size: 12, kind: 'place' as const, from: 1.1 },
       { text: RAVEN, x: -2772, z: -202, size: 15, kind: 'district' as const, from: 0.45 },
-      { text: NARROWS, ...rect(SPAN), z: 96, size: 12, kind: 'place' as const, from: 0.64 },
+      { text: NARROWS, ...rect(SPAN), z: 96, size: 12, kind: 'place' as const, from: 0.53 },
       { text: 'Lookout', x: PAVILION.x, z: PAVILION.z - 24, size: 12, kind: 'place' as const, from: 0.9 },
       { text: 'Driftwood Cove', x: -2951, z: -146, size: 12, kind: 'water' as const, from: 0.9 },
       { text: 'Public Market', ...rect(harbourBuildings[2]!), size: 13, kind: 'place' as const, from: 0.85 },
