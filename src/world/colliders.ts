@@ -48,6 +48,15 @@ export interface StaticCollider extends AABB {
   propIndex: number;
 }
 
+export function isTrunk(c: StaticCollider): boolean {
+  return c.tag === 'tree' || c.tag === 'palm';
+}
+
+/** What an ordinary shove can move. A standing trunk still blocks a driver's escape manoeuvre. */
+export function lightProp(c: StaticCollider): boolean {
+  return c.breakable && !isTrunk(c);
+}
+
 export interface RayHit {
   t: number;
   x: number;

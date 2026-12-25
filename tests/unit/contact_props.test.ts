@@ -77,6 +77,44 @@ describe('contact shadows take instanced props by where their instances are', ()
     return best;
   };
 
+  it('pivots the whole tree through a fall, then restores each batch on reset', () => {
+    const trees = ['tree', 'pine', 'palm', 'cypress', 'orchardTree'] as const;
+    const sample = trees.map(kind => props.findIndex(p => p.kind === kind)).filter(i => i >= 0);
+    expect(sample.length).toBeGreaterThanOrEqual(4);
+    const parts = sample.flatMap(pi => batchesOf(view, pi).map(mesh => {
+      const slot = mesh.userData.propIndices.indexOf(pi);
+      const read = () => {
+        const m = new THREE.Matrix4();
+        mesh.getMatrixAt(slot, m);
+        return m;
+      };
+      return { pi, read, base: read() };
+    }));
+    const orchard = props.findIndex(p => p.kind === 'orchardTree');
+    expect(parts.filter(r => r.pi === orchard).length).toBeGreaterThanOrEqual(3);
+    view.update(1, 0, 1);
+    for (const i of sample) view.breakProp(i, 1, 0);
+    for (const time of [1.2, 3]) {
+      view.update(time, 0, time);
+      for (const part of parts) {
+        const change = part.read().multiply(part.base.clone().invert());
+        const up = new THREE.Vector3(0, 1, 0).transformDirection(change);
+        expect(up.x).toBeGreaterThan(time < 2 ? 0.1 : 0.8);
+        if (time < 2) expect(up.y).toBeGreaterThan(0.5);
+        const p = props[part.pi]!;
+        const root = new THREE.Vector3(p.x, p.y, p.z);
+        const foot = root.clone().applyMatrix4(change);
+        expect(foot.z).toBeCloseTo(p.z, 2);
+        expect(foot.x - p.x).toBeGreaterThan(0.5);
+        expect(foot.x - p.x).toBeLessThan(2);
+        if (time === 3) expect(Math.abs(foot.y - W.groundHeight(foot.x, foot.z))).toBeLessThan(0.5);
+      }
+    }
+    view.restoreAll();
+    view.update(4, 0, 4);
+    for (const part of parts) expect(part.read().equals(part.base)).toBe(true);
+  });
+
   it.each(['bench', 'bin', 'hydrant', 'lamp'] as const)('a %s far from the origin is drawn into the depth pass from 6 m away', (kind) => {
     const pi = farthest(kind);
     expect(pi).toBeGreaterThanOrEqual(0);

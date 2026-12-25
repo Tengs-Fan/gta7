@@ -26,7 +26,7 @@ import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
 import { WIND_AMP_MAX, windAmplitude, windMaxDisplacement, windOffset } from '../../src/render/wind';
 import { Sim } from '../../src/sim/sim';
 import type { Prop } from '../../src/world/layout';
-import { world } from './helpers';
+import { beforeTreeImpacts, world } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -628,7 +628,7 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // The parks' and the promenade's lanterns (world/parkLamps.ts) and the cemetery's wall (world/cemeteryWall.ts) are colliders
   // alone, after the bank's, and the docks' fences (world/dockFence.ts) props of their own after all of them: left out here.
   const FENCES = W.layout.firstDockFence;
-  const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length - W.cemeteryWall.length - (W.layout.props.length - FENCES));
+  const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length - W.cemeteryWall.length - (W.layout.props.length - FENCES)).map(beforeTreeImpacts);
   const D98 = {
     props: '11af2cf05655a86dea112bcdd2610f8ace65ded15f1106ea687803b7b81a3d20',
     colliders: '5ed5caaa80bb9c3578619adb9a4cac099a57abf450a660b98980f901a08bfa37',
@@ -665,7 +665,7 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     const props = W.layout.props.slice(0, first).map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(rotOf(p)), r6(p.scale)]);
     const all = W.grid.colliders;
     const from = all.findIndex((c) => c.propIndex >= first);
-    const older = all.slice(0, from);
+    const older = all.slice(0, from).map(beforeTreeImpacts);
     // The signals', all together, then those of the shops with a room to walk into (world/shops.ts); what is newer still follows.
     const after = from + all.filter((c) => c.propIndex >= first && c.propIndex < FENCES).length;
     expect(all.slice(from, after).every((c) => c.propIndex >= first)).toBe(true);

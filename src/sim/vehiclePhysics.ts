@@ -2,7 +2,7 @@
 
 import { circleVsObb, makeContact, obbBounds, obbVsObb, type AABB, type Contact, type OBB } from '../core/collision';
 import { clamp, damp, dampAngle, moveTowards, wrapAngle } from '../core/math';
-import { obbVsBox, type StaticCollider } from '../world/colliders';
+import { isTrunk, obbVsBox, type StaticCollider } from '../world/colliders';
 import { DECK_SLAB, WATER_Y } from '../world/constants';
 import { inPlanRect, obbVsPlanRect, worldBounds } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
@@ -732,7 +732,23 @@ function staticHit(c: StaticCollider): void {
   }
   if (!hit) return;
   st.any = true;
-  if (c.breakable && v.speed > 3.5) {
+  if (c.breakable && isTrunk(c)) {
+    // Only the velocity into the trunk counts. Roughly 65 km/h for a sedan hitting an ordinary
+    // street tree. Bigger trunks take more energy, but even a truck needs a running start.
+    const closing = -(v.vel.x * contact.nx + v.vel.z * contact.nz);
+    const threshold = clamp(18 * (c.r / 0.32) * Math.sqrt(1450 / v.spec.mass), 12, 28);
+    if (v.spec.class === 'car' && closing >= threshold) {
+      host.onPropBroken(c, v);
+      // Spend some energy breaking the trunk and transfer a share to the falling tree.
+      // Keep sideways momentum, and enough follow-through to clear the stump.
+      const dv = closing - Math.sqrt(0.82 * closing * closing - 0.6 * threshold * threshold);
+      v.vel.x += dv * contact.nx;
+      v.vel.z += dv * contact.nz;
+      jolt(v, dv);
+      host.onVehicleImpact(v, null, dv, contact.px, contact.pz, false, contact.nx, contact.nz);
+      return;
+    }
+  } else if (c.breakable && v.speed > 3.5) {
     host.onPropBroken(c, v);
     // Standing corn barely slows a car (at 0.85 ten maze walls would stop it), a bench or a bin a little, a cow a lot,
     // the rest in between.

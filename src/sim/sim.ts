@@ -4,7 +4,7 @@
 import { Emitter } from '../core/emitter';
 import { clamp, formatMoney, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
-import type { StaticCollider } from '../world/colliders';
+import { isTrunk, type StaticCollider } from '../world/colliders';
 import { GRAVITY, WATER_Y } from '../world/constants';
 import { bustStation } from '../world/country/places';
 import type { RoadNetwork } from '../world/roads';
@@ -671,6 +671,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     const sp = Math.max(0.1, v.speed);
     this.combat.propBlame.set(idx, this.slotOf(v.driver)?.character ?? null);
     this.events.emit('propBroken', { index: idx, dirX: v.vel.x / sp, dirZ: v.vel.z / sp });
+    // A trunk gets the actual impact from vehicle physics, with damage and a camera kick.
+    if (isTrunk(c)) return;
     // Corn only rustles and a cow only moos (audio plays both from propBroken): no crash, no camera kick.
     if (c.tag !== 'crop' && c.tag !== 'livestock') this.events.emit('impact', { x: c.cx, y: v.pos.y + 0.5, z: c.cz, strength: 3, vehicle: v });
   }

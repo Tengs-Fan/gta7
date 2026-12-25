@@ -4,7 +4,7 @@
 import { obbCorners } from '../core/collision';
 import { clamp, pointSegDist, wrapAngle } from '../core/math';
 import type { Rng } from '../core/rng';
-import { isSolidForSight, makeRayHit, type StaticCollider } from '../world/colliders';
+import { isSolidForSight, lightProp, makeRayHit, type StaticCollider } from '../world/colliders';
 import { LANE_W, STREET_W } from '../world/constants';
 import { slotOf } from '../world/country';
 import { axisOf, type Lane, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ, reverseDir, type RoadNetwork, type Turn } from '../world/roads';
@@ -1181,7 +1181,7 @@ export class DriverAI {
           waiting = true;
         } else {
           // The stuck rule's slow reverse stopped short of a lamp or a bin: the next one knocks it over.
-          if (this.reverseKind === 'stuck' && this.behindProp?.breakable) this.pinned = true;
+          if (this.reverseKind === 'stuck' && this.behindProp && lightProp(this.behindProp)) this.pinned = true;
           this.reverseTimer = 0;
         }
       }
@@ -2732,7 +2732,7 @@ export class DriverAI {
     let best = Infinity;
     let found: StaticCollider | null = null;
     this.host.world.grid.query(minX, minZ, maxX, maxZ, (c) => {
-      if (c.y1 < bottom || c.y0 > top || (pushThrough && c.breakable)) return;
+      if (c.y1 < bottom || c.y0 > top || (pushThrough && lightProp(c))) return;
       let a: number;
       if (c.circle) {
         const ox = c.cx - v.pos.x;

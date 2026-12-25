@@ -15,6 +15,12 @@ export function world(): StaticWorld {
   return shared;
 }
 
+// Historical layout fingerprints predate vehicle-felled trees. tree_impacts.test.ts checks the new
+// collision metadata against every trunk, while the fingerprints still cover the full geometry.
+export function beforeTreeImpacts(c: StaticCollider): StaticCollider {
+  return c.tag === 'tree' || c.tag === 'palm' ? { ...c, breakable: false, propIndex: -1 } : c;
+}
+
 /**
  * The world's colliders as they were before ten shops and the bank got a room to walk into (world/shops.ts) and the parks their lanterns
  * (world/parkLamps.ts), the cemetery its wall (world/cemeteryWall.ts) and the docks their fences (world/dockFence.ts): without their own, which follow every other, and with the ground floors over those rooms, which now
@@ -24,7 +30,7 @@ export function olderColliders(w: StaticWorld): StaticCollider[] {
   const all = w.grid.colliders;
   const ceilings = new Set(w.places.rooms.map((p) => p.ceiling));
   const own = all.filter((c) => c.propIndex >= w.layout.firstQuaySignal && c.propIndex < w.layout.firstDockFence);
-  return all.slice(0, all.indexOf(own[own.length - 1]!) + 1).map((c) => ({ ...c, y0: c.tag === 'building' && ceilings.has(c.y0) ? 0 : c.y0 }));
+  return all.slice(0, all.indexOf(own[own.length - 1]!) + 1).map((c) => ({ ...beforeTreeImpacts(c), y0: c.tag === 'building' && ceilings.has(c.y0) ? 0 : c.y0 }));
 }
 
 export function freshWorld(): StaticWorld {

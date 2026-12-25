@@ -2,7 +2,7 @@
 
 import { rayCapsule, rayCylinderY, rayObb3, type OBB } from '../core/collision';
 import { clamp, lerp, pointSegDist, wrapAngle, type V3 } from '../core/math';
-import { makeRayHit, type RayHit } from '../world/colliders';
+import { lightProp, makeRayHit, type RayHit } from '../world/colliders';
 import { WATER_Y } from '../world/constants';
 import { hashInts } from '../world/layout';
 import { riseAt } from '../world/terrain';
@@ -1678,7 +1678,7 @@ export class CombatSystem {
       this.damageVehicle(v, damage * f * 3.2, owner, 'explosion');
     }
     sim.world.grid.query(x - radius, z - radius, x + radius, z + radius, (c) => {
-      if (!c.breakable) return;
+      if (!lightProp(c)) return;
       if (Math.hypot(c.cx - x, c.cz - z) > radius * 0.7) return;
       const idx = sim.world.breakCollider(c);
       if (idx >= 0) {

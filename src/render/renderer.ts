@@ -18,6 +18,7 @@ import { homeSeen } from '../sim/home';
 import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
 import { rectContains } from '../world/layout';
+import { isTrunk } from '../world/colliders';
 import type { StaticWorld } from '../world/staticWorld';
 import { CameraController } from './camera';
 import { ContactShadows, FootShadows } from './contactShadows';
@@ -1052,6 +1053,8 @@ export class GameRenderer {
       ev.on('propBroken', (e) => {
         this.props.breakProp(e.index, e.dirX, e.dirZ);
         const p = this.world.layout.props[e.index];
+        const c = this.world.grid.colliders[this.world.propColliders[e.index]!];
+        if (c && isTrunk(c) && (e.dirX || e.dirZ)) fx.debris(p.x, p.y + 0.7, p.z, 0xc99251, 0x623820);
         if (p.kind === 'hydrant') fx.hydrantSpray(p.x, p.y, p.z);
         if (p.kind === 'lamp') fx.debris(p.x, p.y + 0.6, p.z);
         if (p.kind === 'pumpkin') fx.debris(p.x, p.y, p.z, 0xff7a12, 0xc24a08);

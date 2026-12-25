@@ -9,6 +9,7 @@ import { BusStopSigns } from './busStops';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
+import { isTrunk, type StaticCollider } from '../world/colliders';
 import { SEABED_Y } from '../world/constants';
 import { isTurned } from '../world/containers';
 import { attractionOf } from '../world/attractions';
@@ -834,6 +835,8 @@ export class PropsView {
    */
   private readonly visibility = new StaticVisibility();
   private readonly countyVisibility = new StaticVisibility();
+  private readonly fallingTrees = new Map<number, (time: number) => boolean>();
+  private propTime = 0;
   private readonly refs = new Map<number, InstanceRef[]>();
   /** Shadow-only stand-ins (SHADOW_LAYER) by prop index, moved with their prop by breakProp and restoreAll. */
   private readonly shadowRefs = new Map<number, InstanceRef[]>();
@@ -1152,7 +1155,7 @@ export class PropsView {
     if (changed) size.needsUpdate = true;
   }
 
-  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; track?: boolean; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; least?: THREE.BufferGeometry; below?: 'far' | 'near'; planters?: ReadonlyMap<string, PlanterSpot[]> } = {}): THREE.InstancedMesh | null {
+  private makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, props: number[], matrixFor: (p: Prop, m: THREE.Matrix4) => void, opts: { shadow?: boolean; color?: (p: Prop, c: THREE.Color) => void; chunked?: boolean; depth?: THREE.Material; far?: THREE.BufferGeometry; least?: THREE.BufferGeometry; below?: 'far' | 'near'; planters?: ReadonlyMap<string, PlanterSpot[]> } = {}): THREE.InstancedMesh | null {
     if (props.length === 0) return null;
     if (opts.far && Object.values(opts.far.attributes).some((a) => a instanceof THREE.InstancedBufferAttribute)) {
       throw new Error(`the far model of ${geo.name || 'a batch'} has instanced attributes: a batch split into cells gives each cell its own copy of the near geometry's values, and the far model would read the first cell's`);
@@ -1206,14 +1209,9 @@ export class PropsView {
         opts.color(p, c);
         mesh.setColorAt(k, c);
       }
-      if (opts.track ?? true) {
-        let l = this.refs.get(pi);
-        if (!l) {
-          l = [];
-          this.refs.set(pi, l);
-        }
-        l.push({ mesh, index: k, base: m.clone() });
-      }
+      let l = this.refs.get(pi);
+      if (!l) this.refs.set(pi, l = []);
+      l.push({ mesh, index: k, base: m.clone() });
     });
     this.hostPlanters(mesh, props.length, extra);
     mesh.instanceMatrix.needsUpdate = true;
@@ -1385,7 +1383,7 @@ export class PropsView {
     });
     const apples = applesGeometry(appleCrown, CARD_VERTICES, LEAF_CARDS_FAR.bush, crownFit);
     this.makeInstanced(apples, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, {
-      shadow: false, track: false, chunked: true, far: boundedAs(applesGeometry(appleCrown, CARD_VERTICES, LEAF_CARDS_FAR.bush, crownFit, true), apples),
+      shadow: false, chunked: true, far: boundedAs(applesGeometry(appleCrown, CARD_VERTICES, LEAF_CARDS_FAR.bush, crownFit, true), apples),
     });
     // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
     this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, below: 'far' });
@@ -2324,12 +2322,74 @@ export class PropsView {
   /** Garage strip lights: always on, a soft white just under the bloom threshold. */
   private readonly tubeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.45, 1.3) });
 
+  /** Move all parts together, including the apple crop and the shadow caster. Only moving trees need a tick. */
+  private fellTree(c: StaticCollider, dirX: number, dirZ: number): void {
+    const index = c.propIndex;
+    const p = this.world.layout.props[index]!;
+    const refs = [...this.refs.get(index)!, ...(this.shadowRefs.get(index) ?? [])];
+    const speed = Math.hypot(dirX, dirZ);
+    // A late joiner's snapshot has no direction. Show a settled tree, without replaying a crash.
+    const dx = speed ? dirX / speed : Math.sin(p.rot);
+    const dz = speed ? dirZ / speed : Math.cos(p.rot);
+    const axis = new THREE.Vector3(dz, 0, -dx);
+    const reach = (c.y1 - c.y0) * 0.8;
+    const slide = 1.45;
+    const baseY = this.world.groundHeight(p.x + dx * slide, p.z + dz * slide);
+    const rise = this.world.groundHeight(p.x + dx * (slide + reach), p.z + dz * (slide + reach)) - baseY;
+    const rest = Math.PI / 2 - Math.atan2(rise + reach * 0.09, reach);
+    const start = this.propTime;
+    const duration = 0.57 + 0.05 * reach;
+    const origin = new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z);
+    const pivot = new THREE.Matrix4();
+    const turn = new THREE.Matrix4();
+    const occ = this.occByProp.get(index);
+    const point = new THREE.Vector3();
+    const path = occ?.path.map(q => new THREE.Vector3(q.x, q.y, q.z));
+    if (occ) {
+      occ.fallen = true;
+      this.occFallen.add(occ);
+    }
+    // Cover the sweep once instead of recomputing the whole forest batch's bounds every frame.
+    const sweep = new THREE.Sphere(new THREE.Vector3(p.x, p.y, p.z), 2 * reach);
+    for (const r of refs) r.mesh.boundingSphere?.union(sweep);
+    const animate = (time: number) => {
+      const t = Math.max(0, (time - start) / duration);
+      const f = Math.min(1, t);
+      const rebound = Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 1) * 4)));
+      const angle = rest * (0.52 * f + 0.48 * f * f) - 0.055 * rebound;
+      // The broken end rides over the bonnet, then drops to the slope as the crown comes down.
+      const travel = 1 - (1 - f) ** 4;
+      const lift = 1.54 * Math.sin(Math.PI * Math.min(1, t * duration / 0.51));
+      const y = p.y + (baseY - p.y) * travel + lift + Math.sin(angle) * c.r * 0.6;
+      pivot.makeTranslation(p.x + dx * slide * travel, y, p.z + dz * slide * travel)
+        .multiply(turn.makeRotationAxis(axis, angle)).multiply(origin);
+      for (const r of refs) {
+        r.mesh.setMatrixAt(r.index, this.tmpM.multiplyMatrices(pivot, r.base));
+        r.mesh.instanceMatrix.needsUpdate = true;
+      }
+      if (occ && path) {
+        for (let i = 0; i < path.length; i++) {
+          point.copy(path[i]!).applyMatrix4(pivot);
+          const q = occ.path[i]!;
+          q.x = point.x;
+          q.y = point.y;
+          q.z = point.z;
+        }
+      }
+      return t >= 1.25;
+    };
+    if (speed) this.fallingTrees.set(index, animate);
+    else animate(start + 2 * duration);
+  }
+
   /** Knocks over a breakable prop in the given direction. */
   breakProp(index: number, dirX: number, dirZ: number): void {
     this.busStops.fell(index, true);
     const refs = this.refs.get(index);
     if (!refs) return;
     const p = this.world.layout.props[index]!;
+    const collider = this.world.grid.colliders[this.world.propColliders[index]!];
+    if (collider && isTrunk(collider)) return this.fellTree(collider, dirX, dirZ);
     const l = Math.hypot(dirX, dirZ) || 1;
     const axis = new THREE.Vector3(dirZ / l, 0, -dirX / l);
     let fall = new THREE.Matrix4().makeRotationAxis(axis, Math.PI / 2 - 0.08);
@@ -2480,6 +2540,9 @@ export class PropsView {
   restoreProps(indices: readonly number[]): void {
     const moved = new Set<THREE.InstancedMesh>();
     for (const i of indices) {
+      this.fallingTrees.delete(i);
+      const occ = this.occByProp.get(i);
+      if (occ) this.standUp(occ);
       for (const r of [...(this.refs.get(i) ?? []), ...(this.shadowRefs.get(i) ?? [])]) {
         r.mesh.setMatrixAt(r.index, r.base);
         moved.add(r.mesh);
@@ -2490,6 +2553,7 @@ export class PropsView {
 
   /** Puts every knocked-over prop back in place (new game). */
   restoreAll(): void {
+    this.fallingTrees.clear();
     this.busStops.restoreAll();
     const moved = new Set<THREE.InstancedMesh>();
     for (const refs of [...this.refs.values(), ...this.shadowRefs.values()]) {
@@ -2516,6 +2580,10 @@ export class PropsView {
    * (sim.time) so the bulbs show the phase that drivers and pedestrians obey. `lamps`: how strongly the street lamps shine.
    */
   update(time: number, night: number, signalTime: number, lamps = night): void {
+    this.propTime = signalTime;
+    if (this.fallingTrees.size) {
+      for (const [i, animate] of this.fallingTrees) if (animate(signalTime)) this.fallingTrees.delete(i);
+    }
     this.windUniforms.uWindTime.value = time;
     // Lamps: the bulb, its halo added on top and the pool under it (see LAMP_HALO).
     const k = lamps;

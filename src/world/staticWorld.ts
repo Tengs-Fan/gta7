@@ -317,9 +317,9 @@ export class StaticWorld {
       case 'signal':
         return g.addCircle(p.x, p.z, 0.2, p.y, p.y + 5.5, 'signal', i, true).id;
       case 'tree':
-        return g.addCircle(p.x, p.z, 0.32 * s, p.y, p.y + 7 * s, 'tree').id;
+        return g.addCircle(p.x, p.z, 0.32 * s, p.y, p.y + 7 * s, 'tree', i, true).id;
       case 'palm':
-        return g.addCircle(p.x, p.z, 0.3 * s, p.y, p.y + 9 * s, 'palm').id;
+        return g.addCircle(p.x, p.z, 0.3 * s, p.y, p.y + 9 * s, 'palm', i, true).id;
       case 'hydrant':
         return g.addCircle(p.x, p.z, 0.22, p.y, p.y + 0.8, 'hydrant', i, true).id;
       case 'bin':
@@ -380,9 +380,9 @@ export class StaticWorld {
       case 'headstone':
         return this.addPropBox(p, p.w / 2, p.d / 2, p.y + p.h, 'bench', i, !this.epitaphStones.has(i));
       case 'cypress':
-        return g.addCircle(p.x, p.z, 0.3 * s, p.y, p.y + 9 * s, 'tree').id;
+        return g.addCircle(p.x, p.z, 0.3 * s, p.y, p.y + 9 * s, 'tree', i, true).id;
       case 'pine':
-        return g.addCircle(p.x, p.z, 0.3 * s, p.y, p.y + 12 * s, 'tree').id;
+        return g.addCircle(p.x, p.z, 0.3 * s, p.y, p.y + 12 * s, 'tree', i, true).id;
       case 'silo':
       case 'grainbin':
         return g.addCircle(p.x, p.z, p.w / 2, p.y, p.y + p.h, 'pillar').id;
@@ -401,7 +401,7 @@ export class StaticWorld {
       case 'bale':
         return this.addPropBox(p, p.w / 2, p.d / 2, p.y + p.h, 'container');
       case 'orchardTree':
-        return g.addCircle(p.x, p.z, 0.22 * s, p.y, p.y + 4 * s, 'tree').id;
+        return g.addCircle(p.x, p.z, 0.22 * s, p.y, p.y + 4 * s, 'tree', i, true).id;
       case 'propane': {
         const along = Math.abs(Math.sin(p.rot)) > 0.7;
         const hl = PROPANE.len / 2;

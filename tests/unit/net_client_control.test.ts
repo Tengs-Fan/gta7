@@ -66,6 +66,7 @@ describe('a prop broken live is shown exactly once (MP-SCR-CLIENT-001, VAL-MPCL-
       expect(seen).toEqual([]);
       const room = mgr.room('r')!;
       const props = room.world.grid.colliders.filter((k) => k.breakable && !k.broken && k.propIndex >= 0).slice(0, 6);
+      props.push(room.world.grid.colliders.find(k => k.tag === 'tree' && !k.broken && !props.includes(k))!);
       const indices: number[] = [];
       for (const col of props) {
         const index = room.world.breakCollider(col);
