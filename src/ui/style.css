@@ -1945,6 +1945,13 @@ body {
   padding-top: 14px;
 }
 
+/* Photo Mode makes eight rows with an active mission or a retry. Anton's
+   default line box takes 40px at 26px, crowding the objective off the panel. */
+@media (max-height: 899.98px) {
+  .pause-panel h2 { line-height: 1.1; }
+  .pause-panel .menu button { line-height: 1.25; }
+}
+
 /* 720-899 px tall: with a mission retry and its description line the pause menu outgrows the 86vh panel. */
 @media (min-height: 720px) and (max-height: 899.98px) {
   .pause-panel { max-height: 94vh; }
