@@ -80,7 +80,7 @@ function leaves(): THREE.CanvasTexture {
     c.moveTo(128, base);
     c.quadraticCurveTo(128 + w * 0.5, base - 3, 128 + w, base - h);
     c.quadraticCurveTo(128 + w * 0.3, base - h * 0.75, 128, base - 14);
-    c.fillStyle = rng.pick(['#4d8537', '#35723b', '#5a8c3e', '#6b9939']);
+    c.fillStyle = rng.pick(['#608453', '#47724b', '#698957', '#789453']);
     c.fill();
     line(128, base - 6, 128 + 0.9 * w, base - h + 4, '#80a54a', 1.8);
   }
@@ -88,7 +88,7 @@ function leaves(): THREE.CanvasTexture {
     c.save();
     c.translate(k * S, 0);
     const straw = k === 2;
-    const green = straw ? ['#ae965c', '#aba369', '#909051'] : ['#2e5632', '#477939', '#728d4d', '#7e9152'];
+    const green = straw ? ['#af9d71', '#afa578', '#999063'] : ['#416247', '#5a7753', '#808f5f', '#889667'];
     for (let j = 0; j < (k <= 2 ? 105 : 52); j++) {
       const x = rng.range(112, 144), t = rng.range(7, S - 7);
       const y = rng.range(k <= 2 ? 67 : 190, H - 36);
@@ -114,7 +114,7 @@ function leaves(): THREE.CanvasTexture {
         petal(x + (foot - x) * t + 9 * s, y + (H - y) * t, 6, 22, s * 0.73, rng.pick(green));
       }
       if (k <= 4) {
-        const colors = k === 3 ? ['#3d3799', '#7659cb', '#9f99ed', '#53368e'] : ['#8b2453', '#ce3471', '#da7995', '#ac1b55'];
+        const colors = k === 3 ? ['#585897', '#8471bc', '#b5abec', '#6a548e'] : ['#9e4164', '#c55d7d', '#e69dab', '#ab4062'];
         for (let i = 0; i < 27; i++) {
           const side = (i % 2 ? -1 : 1) * rng.range(0.5, 1);
           const a = x + (foot - x) * i * 3.1 / (H - y) + side * (2 + i * 0.33);
@@ -132,7 +132,7 @@ function leaves(): THREE.CanvasTexture {
   }
   const shade = c.createLinearGradient(0, 0.25 * H, 0, H);
   shade.addColorStop(0, 'rgba(14,21,9,0)');
-  shade.addColorStop(1, 'rgba(10,14,5,0.95)');
+  shade.addColorStop(1, 'rgba(52,56,28,0.68)');
   c.globalCompositeOperation = 'source-atop';
   c.fillStyle = shade;
   c.fillRect(0, 0, sheet.width, H);
@@ -181,7 +181,7 @@ export function buildCedarGardens(view: CountryView): void {
   function tuft(x: number, z: number, size: number, k: number): void {
     const yaw = rng.range(0, Math.PI);
     const h = size * rng.range(0.84, 1.16);
-    const tone = rng.range(0.43, 0.86);
+    const tone = rng.range(0.52, 0.88);
     for (const a of [yaw, yaw + Math.PI / 2]) {
       const dx = Math.cos(a) * size * 0.61;
       const dz = Math.sin(a) * size * 0.61;
@@ -299,7 +299,7 @@ export function buildCedarGardens(view: CountryView): void {
     const nx = normal.getX(i) * 0.56, nz = normal.getZ(i) * 0.56;
     const y = 1 / Math.hypot(nx, 1, nz);
     normal.setXYZ(i, nx * y, y, nz * y);
-    const tone = color.getX(i) * (0.49 + 0.51 * smoothstep(TURF, TURF + 0.35, pos.getY(i)));
+    const tone = color.getX(i) * (0.74 + 0.26 * smoothstep(TURF, TURF + 0.35, pos.getY(i)));
     color.setXYZ(i, tone, tone, tone);
     sway[i] = Math.max(0, pos.getY(i) - TURF);
   }
