@@ -3,6 +3,7 @@
 import { formatMoney } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
+import { SEAWALL_GATE_R, SEAWALL_PATH, SEAWALL_STEPS } from '../sim/activities/seawall';
 import { GANGS } from '../sim/gangs';
 import { MP_NO_PROPERTY, type Marker } from '../sim/interactions';
 import { CONTACTS, contactById, findContact, giverPlace } from '../sim/missions/contacts';
@@ -13,7 +14,7 @@ import { isOwnCar } from '../sim/ownCar';
 import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, GARAGE_PRICE, GARAGE_SLOTS } from '../sim/properties';
 import { HELI_SIGHT } from '../sim/wanted';
 import { CALLER_COLOR, callers } from '../sim/witnesses';
-import { rectContains } from '../world/layout';
+import { rectContains, standingPlan } from '../world/layout';
 import { laneAlong } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { BLIP_ICONS } from './blipIcons';
@@ -167,13 +168,16 @@ export function blipKind(id: string): BlipKind {
   return k;
 }
 
-/** Every kind, in the legend's order. */
-export function blipKindIds(): string[] {
+/** The current plan's kinds in legend order. A legend already holding blips uses their own plan. */
+export function blipKindIds(plan: string | null = standingPlan().name): string[] {
   return [
     ...CONTACTS.map((c) => `contact:${c.id}`),
     ...Object.keys(KINDS),
     ...Object.keys(GANGS).map((g) => `turf:${g}`),
-    ...activityKinds().filter((k) => getActivity(k)?.site).map((k) => `activity:${k}`),
+    ...activityKinds().filter((k) => {
+      const site = getActivity(k)?.site;
+      return site && (!plan || !site.plan || site.plan === plan);
+    }).map((k) => `activity:${k}`),
   ];
 }
 
@@ -235,12 +239,12 @@ registerMapCategory({
     const me = playerOf(sim, localPlayerId);
     return activityKinds().flatMap((kind) => {
       const def = getActivity(kind)!;
-      if (!def.site) return [];
+      if (!def.site || (def.site.plan && def.site.plan !== sim.world.layout.plan.name)) return [];
+      const at = def.site.at(sim.world);
       // What the player has done of it, as the checklist counts it, and his best time.
       const row = def.completion?.(sim, me);
       const best = def.site.best?.(me);
       const detail = [row ? `${row.label}: ${row.done} / ${row.total}` : '', best ? `best ${best}` : ''].filter(Boolean).join(' · ');
-      const at = def.site.at(sim.world);
       return [blipOf(`activity:${kind}`, at.x, at.z, { detail: detail || undefined })];
     });
   },
@@ -252,7 +256,7 @@ registerMapCategory({
  */
 export function legendRows(blips: readonly Blip[], live: readonly string[]): Array<{ category: MapCategory | null; kinds: string[] }> {
   const shown = new Set([...blips.map((b) => b.kind), ...live, ...MAP_CATEGORIES.flatMap((c) => c.areas?.() ?? [])]);
-  const ids = blipKindIds().filter((id) => shown.has(id));
+  const ids = blipKindIds(null).filter((id) => shown.has(id));
   return [
     ...MAP_CATEGORIES.map((c) => ({ category: c, kinds: ids.filter((id) => blipKind(id).category === c.id) })),
     { category: null, kinds: ids.filter((id) => !blipKind(id).category) },
@@ -393,13 +397,18 @@ export function drawPoliceOverlay(ctx: CanvasRenderingContext2D, sim: ViewState,
 }
 
 /**
- * The Gull Regatta's course while the player sails it, drawn in map-image space as drawPoliceOverlay is: the gates still
- * ahead (from the start line until the start) joined by a dashed line, each ringed.
+ * Water and trail courses have no road nodes. Show the remaining gates ringed on the map and radar,
+ * joined by the sailing line or by the actual path around the headland.
  */
 export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState, map: { minX: number; minZ: number }, pxPerUnit: number): void {
   const j = sim.activities.job;
-  if (j?.kind !== 'regatta') return;
-  const ahead = j.stage === 'racing' ? REGATTA_GATES.slice(j.gate) : [REGATTA_START, ...REGATTA_GATES];
+  if (j?.kind !== 'regatta' && j?.kind !== 'seawall') return;
+  const sprint = j.kind === 'seawall';
+  const gates = sprint ? j.gates : REGATTA_GATES;
+  const radius = sprint ? SEAWALL_GATE_R : REGATTA_GATE_R;
+  const path = sprint ? SEAWALL_PATH : gates;
+  const first = sprint ? (j.gate + 1) * SEAWALL_STEPS : j.gate;
+  const start = j.stage !== 'racing' ? (sprint ? j.start : REGATTA_START) : null;
   const X = (x: number) => (x - map.minX) * MAP_SCALE;
   const Z = (z: number) => (z - map.minZ) * MAP_SCALE;
   ctx.save();
@@ -407,12 +416,16 @@ export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState,
   ctx.lineWidth = 2.5 / pxPerUnit;
   ctx.setLineDash([9 / pxPerUnit, 7 / pxPerUnit]);
   ctx.beginPath();
-  ahead.forEach((g, i) => (i === 0 ? ctx.moveTo(X(g.x), Z(g.z)) : ctx.lineTo(X(g.x), Z(g.z))));
+  const from = sprint && start ? 0 : first;
+  const origin = start ?? path[from];
+  ctx.moveTo(X(origin.x), Z(origin.z));
+  for (let i = from; i < path.length; i++) ctx.lineTo(X(path[i].x), Z(path[i].z));
   ctx.stroke();
   ctx.setLineDash([]);
-  for (const g of ahead) {
+  for (let i = start && !sprint ? -1 : j.gate; i < gates.length; i++) {
+    const g = i === -1 ? start! : gates[i];
     ctx.beginPath();
-    ctx.arc(X(g.x), Z(g.z), Math.max(REGATTA_GATE_R * MAP_SCALE, 4 / pxPerUnit), 0, Math.PI * 2);
+    ctx.arc(X(g.x), Z(g.z), Math.max(radius * MAP_SCALE, 4 / pxPerUnit), 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
@@ -545,6 +558,8 @@ export function drawLegendIcon(canvas: HTMLCanvasElement, id: string, dpr: numbe
 
 /** Within this distance (m) of the lane he drives on, a car is on that road: its GPS route leads on along it. */
 const ROUTE_ON_ROAD = 12;
+/** At this distance the HUD clears a waypoint. Its preview goes straight to the marker. */
+export const ROUTE_NEAR = 20;
 /** What turning round costs (m) on top of the drive back: the GPS has a car turn back only when that is clearly shorter. */
 const ROUTE_TURN_BACK = 40;
 /** By the junction at `by`, a way there may be this much longer (m) than the shortest. */
@@ -561,8 +576,29 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
   const pp = me.pos();
   const roads = sim.roads;
   const v = me.character.vehicle;
+  // Keep a trail rider on the pavement through a bend, never backtrack to Inlet Street between gates.
+  const j = sim.activities.job;
+  if (j?.kind === 'seawall') {
+    const goal = j.stage === 'racing' ? j.gates[j.gate] : j.start;
+    if (goal.x === tx && goal.z === tz) {
+      const here = { x: pp.x, z: pp.z };
+      if (j.stage !== 'racing') return [here, { x: tx, z: tz }];
+      const end = (j.gate + 1) * SEAWALL_STEPS;
+      let closest = end;
+      let distance = Infinity;
+      for (let i = end - SEAWALL_STEPS; i < end; i++) {
+        const p = SEAWALL_PATH[i];
+        const d = Math.hypot(pp.x - p.x, pp.z - p.z);
+        if (d < distance) {
+          distance = d;
+          closest = i;
+        }
+      }
+      return [here, ...SEAWALL_PATH.slice(closest + 1, end + 1)];
+    }
+  }
   // A boat sails straight there: the roads are no way for it.
-  if (v?.spec.class === 'boat') return [{ x: pp.x, z: pp.z }, { x: tx, z: tz }];
+  if (v?.spec.class === 'boat' || Math.hypot(pp.x - tx, pp.z - tz) < ROUTE_NEAR) return [{ x: pp.x, z: pp.z }, { x: tx, z: tz }];
   const b = roads.nearestNode(tx, tz);
   const on = v ? roads.nearestLane(pp.x, pp.z, v.heading) : null;
   const len = (r: number[]) => {

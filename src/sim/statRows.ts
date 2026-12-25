@@ -13,6 +13,7 @@ export interface CompletionView {
 export interface StatRow {
   id: string;
   label: string;
+  visible?(v: CompletionView): boolean;
   value(v: CompletionView): string;
 }
 

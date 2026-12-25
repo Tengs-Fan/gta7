@@ -21,6 +21,8 @@ export interface ActivityRecords {
   hillClimbBest: number;
   /** The Gravel Gulch scramble's best two laps in whole milliseconds, 0 before the first finish. */
   scrambleBest: number;
+  /** Optional time in ms, present only after the first Seawall Sprint finish. */
+  seawallBest?: number;
   /** Plates handed over on dinner runs, and full tills emptied on a gun seller's tip (placeJobs.ts). */
   dinnersServed: number;
   tipsTaken: number;
@@ -48,7 +50,7 @@ export function parseRecords(raw: unknown): ActivityRecords | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const o = raw as Record<string, unknown>;
   const out = emptyRecords();
-  for (const k of Object.keys(out) as Array<keyof ActivityRecords>) {
+  for (const k of [...Object.keys(out), 'seawallBest'] as Array<keyof ActivityRecords>) {
     const v = o[k];
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.floor(Math.max(0, Math.min(1e9, v)));
   }

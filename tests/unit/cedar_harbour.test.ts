@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import { wrapAngle } from '../../src/core/math';
+import { places } from '../../src/sim/activities/places';
+import { SEAWALL_GATES, SEAWALL_PATH, SEAWALL_REWARD, SEAWALL_START, SEAWALL_TIMES } from '../../src/sim/activities/seawall';
+import { depotVehicles } from '../../src/sim/activities/serviceVehicles';
+import { completionRows, statRows } from '../../src/sim/completion';
+import { applySave, parseSave, serialize } from '../../src/sim/progress';
+import { applyExt, serializeExt } from '../../src/sim/saveExt';
+import type { Sim } from '../../src/sim/sim';
+import { blipKind, collectBlips, gpsRoute } from '../../src/ui/mapRender';
+import { trailEdge } from '../../src/world/country/raven';
 import { CURB_H } from '../../src/world/constants';
 import { HARBOUR, harbourBuildings, harbourZone, MARKET_BAY, NARROWS, QUAY, SPAN } from '../../src/world/country/harbour';
 import { activityRecords } from '../../src/sim/activities/records';
-import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
+import { aimAt, input, makeSim, placeInCar, step, teleport, world } from './helpers';
 
 describe('Cedar Harbour', () => {
   const w = world();
@@ -81,5 +91,164 @@ describe('Cedar Harbour', () => {
     }
     expect(sim.activities.job).toBeNull();
     expect(activityRecords(sim.progress).courierRuns).toBe(1);
+  });
+});
+
+describe('Raven Head · Seawall Sprint', () => {
+  const w = world();
+  const { x, z, heading } = SEAWALL_START;
+  const pressT = (sim: Sim) => step(sim, 1 / 60, input({ job: true }));
+  const site = (sim: Sim) => collectBlips(sim, 0, 0, { map: true }).find((b) => b.kind === 'activity:seawall')!;
+
+  function reload(sim: Sim): Sim {
+    const data = parseSave(JSON.parse(JSON.stringify(serialize(sim.progress, [], 0, 12, 1, serializeExt(sim)))))!;
+    const again = makeSim({ world: w, police: false });
+    applySave(again.progress, data);
+    applyExt(again, data.ext);
+    return again;
+  }
+
+  // A/D taps and W/S, reconsidered every 150 ms. Look ~22 m up the path, slowing for the cove and downhill bends.
+  function ride(sim: Sim, maxSpeed: number): void {
+    const job = sim.activities.job;
+    if (job?.kind !== 'seawall' || job.stage !== 'racing') throw new Error('Seawall Sprint did not launch');
+    const v = job.vehicle;
+    const path = [...SEAWALL_PATH, ...SEAWALL_PATH.slice(1, 10)];
+    let nearest = 0;
+    for (let t = 0; t < SEAWALL_TIMES.bronze && sim.activities.busy; t += 0.15) {
+      let best = Infinity;
+      for (let i = nearest; i < Math.min(path.length - 5, nearest + 8); i++) {
+        const d = Math.hypot(v.pos.x - path[i].x, v.pos.z - path[i].z);
+        if (d < best) {
+          nearest = i;
+          best = d;
+        }
+      }
+      const aim = path[nearest + 5];
+      const turn = wrapAngle(v.heading - Math.atan2(aim.x - v.pos.x, aim.z - v.pos.z));
+      const steer = Math.abs(turn) > 0.065 ? Math.sign(turn) : 0;
+      const bend = (job.gate >= 2 && job.gate < 5) || (job.gate >= 14 && job.gate < 17);
+      const limit = bend ? Math.min(26, maxSpeed) : maxSpeed;
+      step(sim, 0.15, input({ steer, steerDigital: !!steer, throttle: v.speed < limit - 0.7 ? 1 : 0, brake: v.speed > limit + 1 ? 1 : 0 }));
+      expect(trailEdge(v.pos.x, v.pos.z)).toBeLessThan(0);
+    }
+    expect(job.gate).toBe(SEAWALL_GATES.length);
+    expect(sim.activities.busy).toBe(false);
+  }
+
+  it('mounts the parked Viper with F, lines up from the sign with W/S and earns gold using keyboard inputs', () => {
+    const sim = makeSim({ world: w, serviceVehicles: true, police: false });
+    const d = places(w).depots.find((p) => p.kind === 'sportbike')!;
+    const money = sim.progress.money;
+    const countdown: number[] = [];
+    const gates: number[] = [];
+    sim.events.on('streetRunCountdown', (e) => countdown.push(e.count));
+    sim.events.on('streetRunCheckpoint', (e) => gates.push(e.index));
+    // Facing the turnout the whole way used to prevent a service vehicle from appearing.
+    teleport(sim, x, 85);
+    step(sim, 0.1, aimAt(sim, { x: d.x, y: 1, z: d.z }));
+    const bike = depotVehicles(sim).find((v) => v?.kind === 'sportbike')!;
+    expect(bike).toBeDefined();
+    teleport(sim, d.x - 1.6, d.z);
+    step(sim, 1 / 60, input({ enterExit: true }));
+    step(sim, 1.2);
+    expect(sim.player.vehicle).toBe(bike);
+    expect(sim.activities.jobPrompt()).toContain('Seawall Sprint');
+    pressT(sim);
+    expect(gpsRoute(sim, x, z)).toEqual([{ x: d.x, z: d.z }, { x, z }]);
+    step(sim, 1.25, input({ throttle: 1 }));
+    step(sim, 0.9, input({ brake: 1 }));
+    expect(sim.activities.job).toMatchObject({ kind: 'seawall', stage: 'countdown' });
+    expect(bike.heading).toBe(heading);
+    step(sim, 2.84);
+    expect(countdown).toEqual([3, 2, 1, 0]);
+    const next = sim.activities.objectives()[0];
+    const route = gpsRoute(sim, next.x, next.z);
+    expect(route.length).toBeGreaterThan(3);
+    expect(route.at(-1)).toEqual(SEAWALL_GATES[0]);
+    for (const p of route) expect(trailEdge(p.x, p.z)).toBeLessThan(0);
+    ride(sim, 35);
+    expect(gates).toEqual(SEAWALL_GATES.map((_, i) => i + 1));
+    expect(activityRecords(sim.progress).seawallBest).toBeLessThan(SEAWALL_TIMES.gold * 1000);
+    expect(sim.progress.money).toBe(money + SEAWALL_REWARD);
+    step(sim, 1, input({ brake: 1 }));
+    expect(sim.vehicles.filter((v) => v.kind === 'sportbike')).toHaveLength(1);
+  });
+
+  it('preserves prior saves and 100% requirements, paying only medal improvements across reloads', () => {
+    let sim = makeSim({ world: w, police: false });
+    sim.progress.packages.push(2, 5);
+    Object.assign(activityRecords(sim.progress), { scrambleBest: 124_000, ambulanceLevel: 5, courierRuns: 2 });
+    const before = completionRows(sim, sim.players[0]);
+    const money = sim.progress.money;
+    sim = reload(sim);
+    expect(activityRecords(sim.progress)).not.toHaveProperty('seawallBest');
+    expect(site(sim)).toMatchObject({ x, z, label: 'flag' });
+    expect(blipKind(site(sim).kind).name).toBe('Seawall Sprint');
+    for (const [limit, fraction, best] of [[22, 0.45, 'bronze'], [35, 1, 'gold'], [22, 1, 'gold']] as const) {
+      placeInCar(sim, sim.spawnVehicle('sportbike', x, z, heading));
+      pressT(sim);
+      step(sim, 3.05);
+      ride(sim, limit);
+      sim = reload(sim);
+      expect(sim.progress.money).toBe(money + SEAWALL_REWARD * fraction);
+      expect(sim.progress.packages).toEqual([2, 5]);
+      expect(activityRecords(sim.progress)).toMatchObject({ scrambleBest: 124_000, ambulanceLevel: 5, courierRuns: 2 });
+      expect(completionRows(sim, sim.players[0])).toEqual(before);
+      const stat = statRows().find((r) => r.id === 'seawallBest')!.value({ sim, player: sim.players[0] });
+      expect(stat).toContain(`(${best})`);
+      expect(site(sim).detail).toContain(stat);
+    }
+  });
+
+  it('blocks a wanted rider, then ends on dismount or timeout without paying', () => {
+    const sim = makeSim({ world: w, police: false });
+    const bike = sim.spawnVehicle('sportbike', x, z, heading);
+    const money = sim.progress.money;
+    placeInCar(sim, bike);
+    sim.wanted.setLevel(1);
+    pressT(sim);
+    expect(sim.activities.busy).toBe(false);
+    sim.wanted.setLevel(0);
+    pressT(sim);
+    step(sim, 3.1);
+    expect(sim.activities.job).toMatchObject({ stage: 'racing' });
+    sim.activities.update(SEAWALL_TIMES.bronze);
+    expect(sim.activities.busy).toBe(false);
+    pressT(sim);
+    step(sim, 3.1);
+    step(sim, 1 / 60, input({ enterExit: true }));
+    expect(sim.player.vehicle).toBeNull();
+    expect(sim.activities.busy).toBe(false);
+    expect(sim.progress.money).toBe(money);
+    expect(activityRecords(sim.progress)).not.toHaveProperty('seawallBest');
+  });
+
+  it('refuses a car and multiplayer, lets T release the countdown lock and rejects a skipped course', () => {
+    const sim = makeSim({ world: w, police: false });
+    const mp = makeSim({ world: w, police: false, multiplayer: true });
+    placeInCar(mp, mp.spawnVehicle('sportbike', x, z, heading));
+    pressT(mp);
+    expect(mp.activities.busy).toBe(false);
+    const car = makeSim({ world: w, police: false });
+    placeInCar(car, car.spawnVehicle('sedan', x, z, heading));
+    expect(car.activities.jobPrompt()).toContain('motorbike');
+    pressT(car);
+    expect(car.activities.busy).toBe(false);
+    const scooter = sim.spawnVehicle('scooter', x, z, heading);
+    placeInCar(sim, scooter);
+    pressT(sim);
+    step(sim, 0.5);
+    expect(sim.controlLock).toBeGreaterThan(0);
+    pressT(sim);
+    expect(sim.controlLock).toBe(0);
+    expect(scooter.controls.handbrake).toBe(false);
+    expect(sim.activities.busy).toBe(false);
+    pressT(sim);
+    step(sim, 3.05);
+    teleport(sim, SEAWALL_GATES[0].x, SEAWALL_GATES[0].z);
+    step(sim, 1 / 60);
+    expect(sim.activities.busy).toBe(false);
+    expect(activityRecords(sim.progress)).not.toHaveProperty('seawallBest');
   });
 });

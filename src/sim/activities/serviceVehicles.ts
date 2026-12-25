@@ -1,7 +1,5 @@
-// Keeps the job vehicles standing ready: an ambulance at Saint-Azur General and a fire truck at the station beside SAPD
-// Central (places.ts depots). One is put there, out of the player's sight, whenever its depot is empty and he is in the
-// neighbourhood; like any parked car it is streamed out once he is far away (traffic.ts), and put back when he comes
-// near again. Only in sims made with serviceVehicles (the game's), so headless runs are unchanged.
+// Keep the ambulance, fire truck and Raven Head bike standing ready (places.ts depots). They stream out
+// like any parked car (traffic.ts) and are replaced on the next approach. Only in sims with serviceVehicles.
 
 import type { Vehicle } from '../entities';
 import type { Sim } from '../sim';
@@ -10,8 +8,7 @@ import { registerSystem } from '../systems';
 import { clearOfVehicles } from '../vehicleRoom';
 import { places } from './places';
 
-/** The depot is restocked only with the player between these distances (m) and the spot out of his sight; beyond the
- * far one (inside traffic's 200 m streaming radius) a vehicle put there would be streamed straight out again. */
+/** Minimum distance (m) for the two emergency vehicles. All depots stay inside traffic's 200 m streaming radius. */
 const RESTOCK_DIST = 45;
 const RESTOCK_FAR = 180;
 /** A depot vehicle driven this far (m) from its depot is the player's to keep. */
@@ -35,12 +32,19 @@ function restock(sim: Sim): void {
   depots.forEach((d, i) => {
     const v = held![i];
     if (v) {
-      const gone = v.removed || v.destroyed || (v.usedByPlayer && Math.hypot(v.pos.x - d.x, v.pos.z - d.z) > TAKEN_DIST);
+      // A rider crossing the finish hasn't left the bike behind. Keep tracking it until they dismount.
+      const riding = d.kind === 'sportbike' && v.driver === sim.player;
+      const gone = v.removed || v.destroyed || (v.usedByPlayer && !riding && Math.hypot(v.pos.x - d.x, v.pos.z - d.z) > TAKEN_DIST);
       if (!gone) return;
       held![i] = null;
     }
     const dist = sim.distToPlayer(d.x, d.z);
-    if (dist < RESTOCK_DIST || dist > RESTOCK_FAR || sim.isVisible(d.x, 1, d.z)) return;
+    if (dist > RESTOCK_FAR) return;
+    // Inlet Street looks directly down the access path. Put the bike out while it's still far away,
+    // or behind the player after arrival.
+    if (d.kind === 'sportbike') {
+      if (dist < 12 || sim.isVisible(d.x, 1, d.z, 90)) return;
+    } else if (dist < RESTOCK_DIST || sim.isVisible(d.x, 1, d.z)) return;
     if (!clearOfVehicles(sim, d.kind, d.x, d.z, d.heading)) return;
     held![i] = sim.spawnVehicle(d.kind, d.x, d.z, d.heading, VEHICLE_SPECS[d.kind].colors[0]);
   });

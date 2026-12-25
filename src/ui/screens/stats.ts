@@ -47,7 +47,7 @@ export function showStats(ctx: MenuCtx): void {
     ['Stunt bonuses', String(s.stuntBonuses)],
     ['Best stunt airtime', `${s.bestStuntAir.toFixed(1)} s`],
     // Rows other features registered (sim/statRows.ts).
-    ...statRows().map((r): [string, string] => [r.label, r.value(view)]),
+    ...statRows().filter((r) => !r.visible || r.visible(view)).map((r): [string, string] => [r.label, r.value(view)]),
   ];
   // Values too long for half the table (a list of what is still to do) go last, each on a row of its own.
   const wide = (value: string) => value.length > WIDE_VALUE;

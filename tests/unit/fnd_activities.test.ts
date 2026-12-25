@@ -63,7 +63,7 @@ function fixture(calls: { updates: number[]; ends: string[] }): ActivityDef<Fixt
  * the Coyote Ridge Hill Climb, the two jobs taken up in shops, the street run, then the cab and AzurLink's ride (called from the phone and a station's
  * marker, never by the job key, so they sit after the street run).
  */
-const KINDS = ['taxi', 'vigilante', 'rampage', 'ambulance', 'firefighter', 'courier', 'carExport', 'regatta', 'hillClimb', 'scramble', 'dinner', 'tip', 'streetRun', 'cab', 'monorail'];
+const KINDS = ['taxi', 'vigilante', 'rampage', 'ambulance', 'firefighter', 'courier', 'carExport', 'regatta', 'hillClimb', 'scramble', 'seawall', 'dinner', 'tip', 'streetRun', 'cab', 'monorail'];
 
 describe('activity registry', () => {
   afterEach(() => {

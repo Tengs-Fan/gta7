@@ -92,6 +92,11 @@ test('map opens on the player with details folded, shows a GPS distance, and can
   await expect(route).toBeHidden();
   const bearing = page.locator('.map-bearing');
   await expect(bearing).toContainText('Mama Lou');
+  const label = await bearing.textContent();
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(420);
+  await page.keyboard.up('ArrowRight');
+  await expect(bearing).toHaveText(label!);
   await bearing.click();
   await expect(bearing).toBeHidden();
   await page.mouse.move(640, 360);
@@ -110,5 +115,6 @@ test('map opens on the player with details folded, shows a GPS distance, and can
     return Math.hypot(p.x - target.x, p.z - target.z);
   });
   expect(distance).toBeLessThan(0.01);
+  await expect(route).toContainText('Here');
   expect(errors).toEqual([]);
 });

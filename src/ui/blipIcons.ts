@@ -206,6 +206,19 @@ export const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: numbe
       ctx.lineTo(-0.28 * s, 0.38 * s);
       ctx.closePath();
     }),
+  // The Seawall Sprint: the chequered flag painted at the line.
+  flag: (ctx, s) => {
+    whiteLines(ctx, s * 0.09, () => {
+      ctx.moveTo(-0.29 * s, 0.4 * s);
+      ctx.lineTo(-0.29 * s, -0.37 * s);
+    });
+    const u = 0.17 * s;
+    const x = -0.29 * s;
+    const y = -0.38 * s;
+    whiteShape(ctx, () => ctx.rect(x, y, 4 * u, 3 * u));
+    ctx.fillStyle = '#000';
+    for (let i = 0; i < 4; i++) for (let j = i % 2; j < 3; j += 2) ctx.fillRect(x + i * u, y + j * u, u, u);
+  },
   // The Gravel Gulch scramble: a dirt bike.
   bike: (ctx, s) =>
     whiteLines(ctx, Math.max(1.4, 0.09 * s), () => {

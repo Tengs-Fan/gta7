@@ -115,6 +115,10 @@ export function places(world: StaticWorld): Places {
     p.customsBay = planRect(customs.frame, mkRect(x - 4, customs.maxZ - 13, x + 4, customs.maxZ - 1));
     p.customsSign = at(customs, x, customs.maxZ - 13.5, 0);
   }
+  if (world.layout.plan.name === 'lakefront') {
+    // Beside the trailhead sign, aimed straight at the start line 15 m north and 7 m west.
+    p.depots.push({ kind: 'sportbike', name: 'Seawall Sprint', x: -2733, z: -50, heading: Math.atan2(-7, -15) });
+  }
   cache.set(world, p);
   return p;
 }

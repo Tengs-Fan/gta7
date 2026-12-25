@@ -58,6 +58,7 @@ export class SiteView {
     const turn = at.courier.heading - Math.PI;
     this.sign(signTexture('AZUR EXPRESS', '#ffd23d', '#16161a'), at.courier.x + Math.cos(turn) * 4.8, at.courier.z - Math.sin(turn) * 4.8, turn - Math.PI / 2, 3, 0.8, 2.4);
     for (const d of at.depots) {
+      if (d.kind === 'sportbike') continue; // Raven Head has its own trailhead sign.
       // Beside the parked vehicle on its driver's side (clear of the chase camera behind it), facing the way it does.
       const side = VEHICLE_SPECS[d.kind].width / 2 + 1.6;
       const amb = d.kind === 'ambulance';

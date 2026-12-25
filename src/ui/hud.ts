@@ -5,6 +5,8 @@ import { EAST_ELM, onEastElm } from '../world/eastElm';
 import { STATIONS } from '../audio/radio';
 import { formatMoney, formatTime, wrapAngle } from '../core/math';
 import { KeyLabels } from '../input/input';
+import { getActivity } from '../sim/activities';
+import { SEAWALL_TIMES, seawallSection } from '../sim/activities/seawall';
 import type { DamageKind } from '../sim/combat';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import type { BigStyle, SimEvents } from '../sim/events';
@@ -18,7 +20,7 @@ import { isGun, WEAPONS, weaponIconOf, weaponKindOf, type WeaponId } from '../si
 import { formatRunTime } from '../sim/streetRuns';
 import { exploration } from './exploration';
 import { formatKeys, padGlyph, type InputDevice } from './glyphs';
-import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, type Blip, type MapImage } from './mapRender';
+import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, ROUTE_NEAR, type Blip, type MapImage } from './mapRender';
 
 const NAV_PATHS = {
   bearing: 'm12 3 8 17-8-5-8 5z',
@@ -169,11 +171,6 @@ const KILL_TIME = 0.25;
 const SUBTITLE_FADE = 0.25;
 /** A line of dialogue stands this far (px) over the objective line, which keeps its place under it. */
 const LINE_GAP = 8;
-/**
- * Within this distance (m) of where the GPS route leads, it is not drawn: the marker is in sight, and the route would only run out to the nearest junction and back.
- * The player's own waypoint is reached there, and cleared.
- */
-const ROUTE_NEAR = 20;
 /** Seconds a showing hint may no longer apply (out of the car, health back, wasted) before it is taken off: passing states (getting in) keep it. */
 const HINT_STALE = 0.4;
 /** The radar's drawing size (px): its backing store follows its CSS size and the device pixel ratio, scaled from this. */
@@ -397,7 +394,7 @@ export class Hud {
         this.activityObjective = e.text;
         this.el.objective!.classList.remove('next');
         const job = sim.activities.job;
-        if (job?.kind === 'streetRun' && job.stage === 'racing') {
+        if ((job?.kind === 'streetRun' || job?.kind === 'seawall') && job.stage === 'racing') {
           this.timers.objective = 0;
           this.el.objective!.classList.remove('show');
           return;
@@ -425,11 +422,15 @@ export class Hud {
         if (!this.mine(e)) return;
         const j = sim.activities.job;
         this.bigQueue = [];
-        this.showBig({ text: e.count === 0 ? 'GO' : String(e.count), sub: j?.kind === 'streetRun' ? j.course.name : j?.kind === 'regatta' ? 'GULL REGATTA' : j?.kind === 'hillClimb' ? 'COYOTE RIDGE HILL CLIMB' : 'STREET RUN', style: 'info', duration: e.count === 0 ? 1.1 : 1.2 });
+        const sub = j?.kind === 'streetRun' ? j.course.name : (j && getActivity(j.kind)?.site?.name.toUpperCase()) ?? 'STREET RUN';
+        this.showBig({ text: e.count === 0 ? 'GO' : String(e.count), sub, style: 'info', duration: e.count === 0 ? 1.1 : 1.2 });
         this.el.big!.classList.add('countdown');
       }),
       ev.on('streetRunCheckpoint', (e) => {
-        if (this.mine(e) && e.index < e.total) this.timers.gate = 0.65;
+        if (this.mine(e) && e.index < e.total) {
+          this.timers.gate = 0.65;
+          this.routeTimer = 0;
+        }
       }),
       ev.on('streetRunFinished', (e) => {
         if (!this.mine(e)) return;
@@ -472,7 +473,14 @@ export class Hud {
         this.controlLine = '';
       }),
       ev.on('missionEnded', (e) => this.mine(e) && clearObjective()),
-      ev.on('activityEnded', (e) => this.mine(e) && clearObjective()),
+      ev.on('activityEnded', (e) => {
+        if (!this.mine(e)) return;
+        clearObjective();
+        if (this.bigCur && this.el.big!.classList.contains('countdown')) {
+          this.bigCur = null;
+          this.el.big!.classList.remove('show', 'countdown');
+        }
+      }),
       ev.on('damage', (e) => this.onDamage(e)),
     );
     // Police radio on its own line: the subtitle belongs to the story.
@@ -1023,7 +1031,7 @@ export class Hud {
     if (this.timers.district <= 0) el.place!.classList.remove('show');
     if (this.timers.radio <= 0) el.radio!.classList.remove('show');
     if (this.timers.delta <= 0) this.moneyDelta = 0;
-    const racing = sim.activities.job?.kind === 'streetRun' && sim.activities.job.stage === 'racing';
+    const racing = (sim.activities.job?.kind === 'streetRun' || sim.activities.job?.kind === 'seawall') && sim.activities.job.stage === 'racing';
     const objText = sim.missions.active?.objectiveText ?? (sim.activities.busy ? this.activityObjective : '');
     // Race guidance lives beside the radar. Keep approach/countdown instructions,
     // but don't repeat every gate across the centre of the driving view.
@@ -1176,15 +1184,19 @@ export class Hud {
     const active = sim.missions.active;
     const job = sim.activities.job;
     const race = !this.waypoint && job?.kind === 'streetRun' && job.stage === 'racing' ? job : null;
-    el.navigation!.classList.toggle('race', !!race);
-    el.navigation!.classList.toggle('gate-hit', !!race && this.timers.gate > 0);
+    const sprint = !this.waypoint && job?.kind === 'seawall' && job.stage === 'racing' ? job : null;
+    const racing = !!race || !!sprint;
+    el.navigation!.classList.toggle('race', racing);
+    el.navigation!.classList.toggle('gate-hit', racing && this.timers.gate > 0);
     const gate = race?.course.checkpoints[race.checkpoint];
     const objective = [...(active?.markers ?? []), ...sim.activities.objectives()][0];
     const offer = !active && !sim.activities.busy ? this.routedOffer(sim) : undefined;
     const instruction = gate?.label.split(' · ')[0];
-    const turn: keyof typeof NAV_PATHS = !gate ? 'bearing' : instruction === 'Finish' ? 'finish' : instruction === 'Left' ? 'left' : instruction === 'Right' ? 'right' : 'straight';
-    const name = gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead' : this.waypoint ? 'Your waypoint' : objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
-    const label = race ? turn === 'finish' ? 'FINAL GATE' : `GATE ${race.checkpoint + 1} / ${race.course.checkpoints.length}` : this.waypoint ? 'WAYPOINT' : active ? 'MISSION ROUTE' : sim.activities.busy ? 'ACTIVITY ROUTE' : 'NEXT CONTACT';
+    const turn: keyof typeof NAV_PATHS = sprint && sprint.gate === sprint.gates.length - 1 ? 'finish' : !gate ? 'bearing' : instruction === 'Finish' ? 'finish' : instruction === 'Left' ? 'left' : instruction === 'Right' ? 'right' : 'straight';
+    const name = sprint ? seawallSection(sprint.gate) : gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead' : this.waypoint ? 'Your waypoint' : objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
+    const checkpoint = sprint?.gate ?? race?.checkpoint ?? 0;
+    const total = sprint?.gates.length ?? race?.course.checkpoints.length;
+    const label = racing ? turn === 'finish' ? 'FINAL GATE' : `GATE ${checkpoint + 1} / ${total}` : this.waypoint ? 'WAYPOINT' : active ? 'MISSION ROUTE' : sim.activities.busy ? 'ACTIVITY ROUTE' : 'NEXT CONTACT';
     // The contact who has work is a standing suggestion, not a task: the card says it quietly, and not at all while
     // a new player's next-step line says it across the screen, or while he stands on the contact's marker, whose offer
     // card says it.
@@ -1195,9 +1207,13 @@ export class Hud {
     if (contact && ((o.classList.contains('next') && this.objectiveShown()) || offerCard)) el.navigation!.classList.add('hidden');
     // On a mission or a job, a line at the bottom that names the place already ("Drive it into Lou's garage") leaves the
     // card only the way and the distance; one that does not ("Lose the tail", the Buyer) leaves the card the name.
-    const step = !race && !this.waypoint && (!!active || sim.activities.busy) && this.objectiveShown() && !o.classList.contains('next');
+    const step = !racing && !this.waypoint && (!!active || sim.activities.busy) && this.objectiveShown() && !o.classList.contains('next');
     el.navigation!.classList.toggle('unnamed', step && !!objective?.label && (o.textContent ?? '').toLowerCase().includes(objective.label.toLowerCase()));
-    const detail = gate ? gate.label.split(' · ').slice(1).join(' · ') || race!.course.name : '';
+    let detail = gate ? gate.label.split(' · ').slice(1).join(' · ') || race!.course.name : '';
+    if (sprint) {
+      const target = sprint.elapsed <= SEAWALL_TIMES.gold ? 'gold' : sprint.elapsed <= SEAWALL_TIMES.silver ? 'silver' : 'bronze';
+      detail = `${target.toUpperCase()} ${formatRunTime(SEAWALL_TIMES[target])}`;
+    }
     const text = `${label}:${name}:${detail}`;
     if (text !== this.navigationText) {
       this.navigationText = text;
@@ -1211,11 +1227,11 @@ export class Hud {
     const dx = target.x - p.x;
     const dz = target.z - p.z;
     const distance = Math.hypot(dx, dz);
-    const near = gate ? distance < gate.radius + 8 : distance < ROUTE_NEAR;
-    const distanceText = near ? race ? 'NOW' : 'HERE' : distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
+    const near = racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < ROUTE_NEAR;
+    const distanceText = near ? racing ? 'NOW' : 'HERE' : distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
     if (el.navDistance!.textContent !== distanceText) el.navDistance!.textContent = distanceText;
-    el.navArrow!.style.transform = race ? 'rotate(0deg)' : `rotate(${(-wrapAngle(Math.atan2(dx, dz) - camYaw) * 180 / Math.PI).toFixed(1)}deg)`;
-    el.navArrow!.style.color = race ? '#50f1d1' : target.color;
+    el.navArrow!.style.transform = turn !== 'bearing' ? 'rotate(0deg)' : `rotate(${(-wrapAngle(Math.atan2(dx, dz) - camYaw) * 180 / Math.PI).toFixed(1)}deg)`;
+    el.navArrow!.style.color = racing ? '#50f1d1' : target.color;
   }
 
   /**
@@ -1565,7 +1581,8 @@ export class Hud {
     const t = this.routeGoal(sim);
     if (!t) return null;
     const p = this.me(sim).pos();
-    return Math.hypot(t.x - p.x, t.z - p.z) < ROUTE_NEAR ? null : t;
+    const near = !this.waypoint && sim.activities.job?.kind === 'seawall' ? 6 : ROUTE_NEAR;
+    return Math.hypot(t.x - p.x, t.z - p.z) < near ? null : t;
   }
 
   /** The offer the GPS leads to: that of the contact a call routed it to while they have one, else the first. */

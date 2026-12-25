@@ -1,5 +1,6 @@
 // Full-screen map.
 
+import { RAVEN_BOX } from '../../world/country/raven';
 import { harbourZone, QUAY } from '../../world/country/harbour';
 import { clamp } from '../../core/math';
 import { WHEEL_GESTURE_GAP, WHEEL_STEP } from '../../input/input';
@@ -252,7 +253,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
   const atHarbour = west && start.x <= -2430;
   const homeX = atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
-  const homeZ = atHarbour ? (QUAY.minZ + QUAY.maxZ) / 2 : inland ? start.z : cz0;
+  const homeZ = atHarbour ? (RAVEN_BOX.minZ + QUAY.maxZ) / 2 : inland ? start.z : cz0;
   const fitW = 2 * (b.worldMaxX - cx0);
   const fitH = 2 * (b.worldMaxZ - cz0);
   const county = sim.world.layout.country.bounds;
@@ -271,7 +272,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   let navigated = false;
   const initialView = () => {
     focused = west && layerOn('mist');
-    zoom = focused ? STREET_ZOOM : atHarbour ? 3 : inland ? 1 : 0;
+    zoom = focused ? STREET_ZOOM : atHarbour ? 2.35 : inland ? 1 : 0;
     cx = focused ? start.x : homeX;
     cz = focused ? start.z : homeZ;
     showHint();
@@ -348,7 +349,8 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     const dx = target.x - vw / 2;
     const dz = target.y - vh / 2;
     const scale = Math.min((vw / 2 - 108) / Math.abs(dx), (vh / 2 - 99) / Math.abs(dz));
-    const metres = Math.hypot(guide.x - cx, guide.z - cz);
+    const pos = me.pos();
+    const metres = Math.hypot(guide.x - pos.x, guide.z - pos.z);
     const distance = metres > 999 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
     const name = blipKind(guide.kind).name.split(' (')[0]!;
     const text = `${name} · ${distance}`;
@@ -420,8 +422,8 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       route = wp ? gpsRoute(sim, wp.x, wp.z, localId, true) : [];
       let metres = 0;
       for (let i = 1; i < route.length; i++) metres += Math.hypot(route[i]!.x - route[i - 1]!.x, route[i]!.z - route[i - 1]!.z);
-      const dist = metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
-      routeInfo.textContent = `WAYPOINT${metres ? ' · ' + dist : ''}   ×`;
+      const dist = metres < 0.5 ? 'Here' : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
+      routeInfo.textContent = `WAYPOINT${route.length ? ' · ' + dist : ''}   ×`;
       routeInfo.classList.toggle('hidden', !wp);
       sheetView = '';
     }
