@@ -72,7 +72,7 @@ export class CityView {
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
 
-  constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false) {
+  constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false, readonly textureUnits = 16) {
     this.group.name = 'city';
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;

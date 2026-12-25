@@ -701,7 +701,9 @@ export class CanyonFrame {
 /** The chunk functions: declared once, before three's own light functions. */
 export const CANYON_PARS = /* glsl */ `
 #if defined( USE_LIGHT_PROBES )
+#ifndef GTA7_OPEN_COUNTRY
 uniform highp sampler3D gta7Canyon;
+#endif
 // How much more light comes from the side it is sent from: at 2 none reaches the far side. A person is small beside a cell,
 // with lit things on every side of him, and his far side gets a share (crowd.ts).
 #ifdef GTA7_NEAR_FILL
@@ -728,6 +730,12 @@ float gta7InRoom( vec3 p ) {
   vec2 e = min( q - GTA7_ROOM_MIN.xy, GTA7_ROOM_MAX.xy - q );
   return smoothstep( - 0.35, 0.35, min( e.x, e.y ) ) * step( p.y, GTA7_ROOM_MAX.z ) * step( GTA7_ROOM_MIN.z - 0.5, p.y );
 }
+#ifdef GTA7_OPEN_COUNTRY
+// Keep the open-sky terms below, with no city volume or building shadows.
+vec4 gta7Slab( vec2 uv, float level, float slab ) { return vec4( 0.0 ); }
+float gta7InCity( vec2 uv ) { return 0.0; }
+float gta7CitySun( vec3 p, vec3 n ) { return 1.0; }
+#else
 vec4 gta7Slab( vec2 uv, float level, float slab ) {
   return textureLod( gta7Canyon, vec3( uv, ( slab * ${f(CANYON_LEVELS)} + level ) / ${f(DEPTH)} ), 0.0 );
 }
@@ -745,6 +753,7 @@ float gta7CitySun( vec3 p, vec3 n ) {
   float s = textureLod( gta7Canyon, vec3( uv, ${f((DEPTH - 0.5) / DEPTH)} ), 0.0 ).r;
   return mix( 1.0, smoothstep( -1.6, 1.6, q.y - s ), k );
 }
+#endif
 #if NUM_DIR_LIGHTS > 1
 struct Gta7Sky { float open; float seen; float along; vec3 back; vec3 around; };
 // At a point: how much of the baked sky's light a surface facing n gets (open), the share of sky a reflection along r

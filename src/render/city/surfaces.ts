@@ -17,6 +17,13 @@ import { streetFrom, streetTo } from './shapes';
 import { KERBSTONE_W, LAWN_OVERHANG } from './verges';
 import { cityRoadGlsl, COURT_GLSL, crackGlsl, DETAIL_PARS_GLSL, grassHighGlsl, KERB_HIGH_GLSL, LOT_HIGH_GLSL, PAINT_HIGH_GLSL, PAVING_HIGH_GLSL, ROAD_DECODE_GLSL, PLAIN_HIGH_GLSL, ROAD_HIGH_GLSL, SAND_HIGH_GLSL, SAND_NORMAL_HIGH_GLSL, STREET_WEAR_GLSL } from './groundDetail';
 
+// Our scanned ground uses the same ORM texture and UVs for occlusion (red) and roughness
+// (green). Reuse the existing sample in the two materials at WebGL 2's sampler limit.
+export function groundOcclusion(mat: THREE.MeshStandardMaterial): string {
+  if (!mat.aoMap || mat.aoMap !== mat.roughnessMap) return '#include <aomap_fragment>';
+  return THREE.ShaderChunk.aomap_fragment.replace('texture2D( aoMap, vAoMapUv )', 'texelRoughness');
+}
+
 export type GroundDetail = 'road' | 'lot' | 'kerb' | 'curb' | 'grass' | 'sand' | 'paving' | 'plain';
 export type AnisoTier = 'high' | 'medium' | 'low' | 'software';
 
@@ -600,7 +607,8 @@ export class GroundSurfaces {
         .replace('#include <map_fragment>', `#include <map_fragment>${FS_HEAD}${high ? FS_HEAD_HIGH : ''}${untile && (high || detail === 'sand') ? FS_UNTILE : ''}${albedoGlsl(detail, high, city, scanned)}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${FS_ROUGH_ALL}${detail === 'sand' ? FS_ROUGH_SAND : ''}`);
       if (detail === 'sand') fs = fs.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL_SAND(high)}`);
-      shader.fragmentShader = fs;
+      // WetGround and GroundSurfaces use identical seeded cloud noise. Bind it just once.
+      shader.fragmentShader = fs.replace('uniform sampler2D uPuddleTex;', '').replaceAll('uPuddleTex', 'uGroundNoise');
     };
     mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}|gta7-ground-${detail}${this.high ? (city ? '-high-city' : '-high') : city && detail === 'paving' ? '-city' : ''}`;
     this.patched.push(mat);

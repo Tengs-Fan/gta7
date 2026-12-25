@@ -359,7 +359,7 @@ const LAND_GRASS = /* glsl */ `
   float needles = smoothstep( 0.3, 0.75, land.b + ( fray - 0.5 ) * 0.4 ) * ( 1.0 - 0.6 * smoothstep( 0.5, 0.75, mid ) );
   col = mix( col, vec3( 0.15, 0.092, 0.05 ) * mix( 0.8, 1.2, fray ) * scan.b * 2.0 * mix( 1.0, scan2.b * 2.0, 0.5 ), needles * 0.92 );
   // Ground steeper than a lawn grows on is bare rock, in layers (Coyote Pass's carved walls, up to 48 degrees).
-  float rock = smoothstep( 0.9, 0.8, abs( ln.y ) );
+  float rock = 1.0 - smoothstep( 0.8, 0.9, abs( ln.y ) );
   if ( rock > 0.0 ) {
     float layer = 0.5 + 0.5 * sin( vLandPos.y * 2.3 + 6.0 * macro + 1.5 * mid );
     // Laid on the wall from the side it faces.
@@ -432,7 +432,9 @@ export function landPatch(mat: THREE.MeshStandardMaterial, u: LandUniforms, soft
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.3, landWet );');
   };
   mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}|gta7-land-grass`;
-  mat.defines = { ...(mat.defines ?? {}), LAND_DETAIL: '' };
+  // The city's wall and bounce maps end before the county. With both bound this shader
+  // needs 17 fragment samplers on High, above WebGL 2's guaranteed 16.
+  mat.defines = { ...(mat.defines ?? {}), GTA7_OPEN_COUNTRY: '', LAND_DETAIL: '' };
   return mat;
 }
 

@@ -4,6 +4,7 @@
 // samples of scans and one of the map more than a lawn takes.
 
 import * as THREE from 'three';
+import { groundOcclusion } from './surfaces';
 import { assets } from '../assets';
 import type { GroundPatch } from '../../world/layout';
 import { landScan } from '../country/land';
@@ -123,6 +124,7 @@ function parkPatch(mat: THREE.MeshStandardMaterial, view: CityView, map: THREE.T
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${ALBEDO}`)
+      .replace('#include <aomap_fragment>', groundOcclusion(mat))
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${ROUGH}`)
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale * ( 1.0 - max( pkHard, 0.6 * pkLoose ) );
 	if ( pkSett > 0.0 ) mapN.xy += pkSett * 1.2 * ( texture2D( uParkSettN, pkUv ).xy * 2.0 - 1.0 );`));

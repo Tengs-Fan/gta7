@@ -4,6 +4,7 @@
 // ends, a metre and a half wide, where no car can go.
 
 import * as THREE from 'three';
+import { groundOcclusion } from './surfaces';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
 import { BAY, streetSides } from '../../world/dockFence';
@@ -198,6 +199,7 @@ export function dockYardMaterial(mat: THREE.MeshStandardMaterial, light: DockLig
       .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${ALBEDO}`)
       .replace('#include <aomap_fragment>', DOCK_LIGHT('texture2D( uYardLight, ( gp - uYardRect.xy ) / uYardRect.zw ).rg'))
+      .replace('#include <aomap_fragment>', groundOcclusion(mat))
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nroughnessFactor = mix( min( roughnessFactor, ydRough ), ydRough, 0.7 );');
   };
   mat.customProgramCacheKey = () => `${priorKey()}|gta7-dock-yard`;

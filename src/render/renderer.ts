@@ -445,7 +445,7 @@ export class GameRenderer {
   /** The long part of the constructor. Its owner may draw the loading bar between two steps. */
   private *build(canvas: HTMLCanvasElement, world: StaticWorld, settings: RenderSettings, chunk: number): Generator<number, void> {
     yield 0;
-    this.city = new CityView(world, chunk, this.software);
+    this.city = new CityView(world, chunk, this.software, this.renderer.capabilities.maxTextures);
     if (this.canyon) this.city.buildingU.streetMap = { value: this.canyon.map };
     yield 0.15;
     this.cameraCtl.overhangs = this.city.overhangs;

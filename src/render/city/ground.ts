@@ -224,7 +224,9 @@ export function buildGround(view: CityView): void {
     }
   }
   if (dock.vertexCount) {
-    const paved = dockYardMaterial(surfaces.patch(view.wet.patch(surfaces.material('lot', 'asphalt')), 'lot'), dockLight(layout));
+    // The yard's baked light and stencils leave room for the frame reflection only above 16 samplers.
+    const wetLot = view.wet.patch(surfaces.material('lot', 'asphalt'), false, view.textureUnits > 16);
+    const paved = dockYardMaterial(surfaces.patch(wetLot, 'lot'), dockLight(layout));
     paved.polygonOffset = true;
     paved.polygonOffsetFactor = -1;
     paved.polygonOffsetUnits = -1;
