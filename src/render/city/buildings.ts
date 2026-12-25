@@ -266,7 +266,10 @@ export function buildBuildings(view: CityView): void {
   const lights: NightLights = { relief, halos: [], pools: [] };
   view.storefronts.clear();
   view.planters.length = 0;
-  for (const f of storefrontPlan(layout, view.world.places)) view.storefronts.set(frontKey(f.building, f.side, f.index), f);
+  for (const f of storefrontPlan(layout, view.world.places)) {
+    const key = frontKey(f.building, f.side, f.index);
+    if (!view.world.eastElm.has(key)) view.storefronts.set(key, f);
+  }
 
   // The low tier's painted facades have no blank wall.
   const party = kit ? partyWalls(layout) : new Map<number, ReadonlySet<Side>>();
@@ -972,7 +975,9 @@ function frontage(view: CityView, front: GeoBuilder, decor: GeoBuilder, b: Build
           frontLight(lights, 'lamp', POOL_COLOR.shop, ax, az, bx, bz, y0, ux, uz, wl.gap, 0, gunDoor);
           continue;
         }
-        const plan = view.storefronts.get(frontKey(b.id, wl.side, i));
+        const key = frontKey(b.id, wl.side, i);
+        if (view.world.eastElm.has(key)) continue;
+        const plan = view.storefronts.get(key);
         cell = plan?.shop ?? 0;
         cls = FRONT_SHOP;
         // (The chase camera keeps under it: 2.1 m down from the band's top reaches the lowest valance of either kit.)

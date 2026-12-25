@@ -7,7 +7,7 @@ const symbols: Record<MarkerKind, string> = {
   save: 'house', garage: 'garage', business: '$', customs: 'wrench', gunshop: 'G',
   courier: 'truck', exportBoard: '≡', hillClimb: 'peak', regatta: 'sail', streetRun: 'race',
   epitaph: '†', monorail: 'M', payphone: 'phone', mission: '!', placeJob: 'job',
-  home: 'house', bank: '$', goods: 'cup', cow: '!',
+  kitchen: 'cup', home: 'house', bank: '$', goods: 'cup', cow: '!',
 };
 
 /** A coloured rim, dark enamel face and a separate pointer over the exact spot. */

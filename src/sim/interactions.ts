@@ -1,7 +1,7 @@
 // Markers the player can use on foot (gun shops, safehouse, mission starts)
 // and drive-in garages (Spray Shack).
 
-import { inPlanRect, rectCentre } from '../world/frame';
+import { inPlanRect, rectCentre, toWorld } from '../world/frame';
 import type { Poi } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { getActivity } from './activities';
@@ -26,6 +26,7 @@ import { WEAPON_ORDER, WEAPONS, weaponKindOf, type WeaponId } from './specs';
 import { HELI_SIGHT } from './wanted';
 
 export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'courier' | 'garage' | 'business' | 'customs' | 'streetRun' | 'epitaph' | 'regatta' | 'monorail'
+  | 'kitchen'
   | 'hillClimb'
   | 'cow'
   // The payphone at the end of Hollister Lane, while it rings (sim/payphone.ts).
@@ -111,6 +112,7 @@ export function gunCounter(world: StaticWorld, poi: { id: string; x: number; z: 
 
 export class Interactions {
   readonly markers: Marker[] = [];
+  private readonly mealDay = new WeakMap<PlayerView, number>();
   /** The spray bay each slot's car is in and has been served at. */
   private readonly sprayBusy = new Map<number, string | null>();
 
@@ -118,6 +120,11 @@ export class Interactions {
     for (const poi of sim.world.layout.pois) {
       if (poi.kind === 'gunshop') this.markers.push(gunCounter(sim.world, poi, 'Press E to shop at Bang Bang Guns'));
       if (poi.kind === 'safehouse') this.markers.push({ id: poi.id, kind: 'save', x: poi.x, z: poi.z, radius: 1.5, label: 'Press E to save your game', color: 0x55ccff, ref: poi.id });
+    }
+    for (const { frame, stands } of sim.world.eastElm.values()) {
+      for (const [kind, x] of stands) if (kind === 'kitchen') {
+        this.markers.push({ id: 'east_elm', kind, ...toWorld(frame, x, 1.45), radius: 1.25, label: 'Press E for a free hot meal (+40 health)', color: 0x51d6ac, ref: 'east_elm' });
+      }
     }
     const at = places(sim.world);
     this.markers.push({ id: 'export_board', kind: 'exportBoard', x: at.exportBoard.x, z: at.exportBoard.z, radius: 1.5, label: "Press E to take Lou's export list", color: 0xffa020, ref: 'carExport' });
@@ -186,6 +193,10 @@ export class Interactions {
     }
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
+    if (m.kind === 'kitchen') {
+      if (this.mealDay.get(slot) === sim.clock.day) return 'East Elm Kitchen • Come back tomorrow.';
+      return slot.character.health >= slot.character.maxHealth ? 'East Elm Kitchen • You’re at full health.' : m.label;
+    }
     if (m.kind === 'goods') return goodsPrompt(sim, m);
     if (m.kind === 'bank') return bankPrompt(sim, m);
     if (m.kind === 'home' && m.ref !== 'bed') return homePrompt(sim, m);
@@ -286,6 +297,14 @@ export class Interactions {
       return;
     }
     switch (m.kind) {
+      case 'kitchen': {
+        const p = slot.character;
+        if (p.health >= p.maxHealth || this.mealDay.get(slot) === sim.clock.day) return;
+        this.mealDay.set(slot, sim.clock.day);
+        p.health = Math.min(p.maxHealth, p.health + 40);
+        sim.events.emit('message', { text: 'East Elm Kitchen • Soup and fresh bread.', duration: 3, ...slot.tag });
+        break;
+      }
       case 'gunshop':
         if (!serving(sim, m.ref)) return;
         sim.events.emit('shopOpen', { poi: m.ref, ...slot.tag });

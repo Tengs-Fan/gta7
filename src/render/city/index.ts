@@ -18,6 +18,7 @@ import type { WindUniforms } from '../props';
 import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
 import { ironDepth, ironMaterial } from './ironwork';
+import { buildEastElm } from './eastElm';
 import { buildGround } from './ground';
 import { GeoBuilder } from '../geo';
 import { Lanterns } from './lanterns';
@@ -77,6 +78,7 @@ export class CityView {
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;
     buildBuildings(this);
+    buildEastElm(this);
     buildGround(this);
     buildRoads(this);
     buildRails(this);

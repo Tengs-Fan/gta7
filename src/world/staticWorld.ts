@@ -3,6 +3,7 @@
 
 import { makeContact } from '../core/collision';
 import { attractionOf, type AttractionSolid } from './attractions';
+import { elmFronts, FOOTPRINT } from './eastElm';
 import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './constants';
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
@@ -93,6 +94,7 @@ export class StaticWorld {
   readonly parkLamps: readonly ParkLamp[];
   /** The wall round the cemetery and its gate's piers, solid after the lanterns. */
   readonly cemeteryWall: readonly WallPiece[];
+  readonly eastElm: ReturnType<typeof elmFronts>;
   /** What holds the streetcar's wires up, on a plan with a line. */
   readonly streetcar: StreetcarWires | null;
   private readonly surfaces: SurfaceGrid;
@@ -140,6 +142,13 @@ export class StaticWorld {
       streetcars.set(this.layout, street);
     }
     this.streetcar = street;
+    this.eastElm = elmFronts(this.layout, this.places);
+    for (const { frame, stands } of this.eastElm.values()) {
+      for (const [kind, x] of stands) {
+        const [width, depth, height] = FOOTPRINT[kind];
+        this.grid.addPlanBox(frame, mkRect(x - width / 2, 0.13, x + width / 2, 0.13 + depth), CURB_H, CURB_H + height, 'wall');
+      }
+    }
   }
 
   private buildColliders(): void {

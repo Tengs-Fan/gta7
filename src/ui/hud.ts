@@ -1,5 +1,6 @@
 // In-game heads-up display: status cluster, radar, messages and prompts.
 
+import { EAST_ELM, onEastElm } from '../world/eastElm';
 import { STATIONS } from '../audio/radio';
 import { formatMoney, formatTime, wrapAngle } from '../core/math';
 import { KeyLabels } from '../input/input';
@@ -1124,7 +1125,7 @@ export class Hud {
     // The district's name comes up at the top left as he enters it, and on the first frame of a game. On an AzurLink
     // ride he waits at the far station: its district comes up as he gets there, not as the ride starts.
     const pos = this.me(sim).pos();
-    const zone = sim.world.zoneName(pos.x, pos.z);
+    const zone = onEastElm(sim.world.layout, pos.x, pos.z) ? EAST_ELM : sim.world.zoneName(pos.x, pos.z);
     if (zone !== this.shown.zone && !monorailRide(sim, this.me(sim))) {
       this.shown.zone = zone;
       el.district!.textContent = zone;

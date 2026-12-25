@@ -260,6 +260,7 @@ export class PedSystem {
         count += came;
         target += came;
       }
+      if (plan) for (; count < MOST && this.life.spawnPosted(ARRIVE_NEAR, true, 'elm'); target++) count++;
       // What he sees first.
       if (plan) fill(plan.filter((w) => w.seen));
       // Some of them sat on the benches round him (a fifth of the crowd at most).
@@ -438,6 +439,7 @@ export class PedSystem {
     count += this.life.spawnThere(COME_NEAR, false, count);
     if (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'work')) count++;
     while (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'stall')) count++;
+    while (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'elm')) count++;
     // Out of the shops on a stretch that is short, by how much it is.
     if (count < MOST) {
       const w = this.pickWanted(short, (o) => (lack(o) > 0.35 ? lack(o) : 0));

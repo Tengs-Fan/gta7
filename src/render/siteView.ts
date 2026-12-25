@@ -207,6 +207,11 @@ export class SiteView {
     g.rotation.y = heading;
     const face = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.6 });
     const panel = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), [this.post, this.post, this.post, this.post, face, this.back]);
+    // BoxGeometry puts the four edges first, all painted with the post material.
+    // Submit that contiguous run once and keep the printed face and back separate.
+    const groups = panel.geometry.groups;
+    groups[0]!.count = groups[4]!.start;
+    groups.splice(1, 3);
     panel.name = 'sign-plate';
     panel.position.y = bottom + h / 2;
     panel.castShadow = true;

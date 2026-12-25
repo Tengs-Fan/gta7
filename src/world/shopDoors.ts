@@ -59,7 +59,8 @@ export function shopDoors(world: StaticWorld): ShopDoor[] {
   for (const front of storefrontPlan(layout, world.places)) {
     const b = byId.get(front.building)!;
     // (A shop one can walk into has a door of its own, world/shops.ts.)
-    if (b.special || world.places.behind(frontKey(b.id, front.side, front.index))) continue;
+    const key = frontKey(b.id, front.side, front.index);
+    if (b.special || world.eastElm.has(key) || world.places.behind(key)) continue;
     const { edges } = frontageSplit(wallOf(b, front.side).len, null);
     const [from, to] = [edges[front.index]!, edges[front.index + 1]!];
     add(b, front.side, from + (to - from) * shopDoorU(front.shop), false);

@@ -148,6 +148,7 @@ interface WindowSpot {
 
 /** A place someone stands at for a while: his back to a wall, or by a bus stop facing the road. */
 interface Post extends WindowSpot {
+  elm?: boolean;
   kind: 'wall' | 'bus' | 'work' | 'film';
   /** Which bus stop, or -1. */
   stop: number;
@@ -379,6 +380,7 @@ export class StreetLife {
   private readonly windows: WindowSpot[] = [];
   private readonly windowsByEdge = new Map<number, WindowSpot[]>();
   private readonly posts: Post[] = [];
+  private readonly elm: Post[] = [];
   private readonly talks: Talk[] = [];
   /** The posts behind the market's counters. */
   private readonly stalls: Post[] = [];
@@ -671,6 +673,7 @@ export class StreetLife {
         if (list) list.push(post);
         else this.postsByEdge.set(key, [post]);
       }
+      return post;
     };
     busStops(world).forEach((s, stop) => {
       const [fx, fz] = [Math.sin(s.rot), Math.cos(s.rot)];
@@ -689,6 +692,19 @@ export class StreetLife {
           const z = nz ? (nz > 0 ? t.maxZ : t.minZ) + nz * LEAN_OUT : end ? t.maxZ - LEAN_CORNER : t.minZ + LEAN_CORNER;
           const at = toWorld(bd.frame, x, z);
           add('wall', at.x, at.z, worldHeading(bd.frame, Math.atan2(nx, nz)));
+        }
+      }
+    }
+    // Leave the middle of the pavement open. Use the gaps beside the stalls and
+    // shelters, including the wall posts already picked at the ends of a building.
+    for (const { frame, width } of world.eastElm.values()) {
+      for (const side of [-1, 1]) {
+        const { x, z } = toWorld(frame, side * (width / 2 - 0.62), LEAN_OUT);
+        const byWall = this.posts.find(p => p.kind === 'wall' && Math.hypot(p.x - x, p.z - z) < 0.95);
+        const post = byWall ?? add('wall', x, z, frame.rot);
+        if (post && !post.elm) {
+          post.elm = true;
+          this.elm.push(post);
         }
       }
     }
@@ -834,6 +850,7 @@ export class StreetLife {
     const sim = this.sim;
     if (p.kind === 'work' && (!sim.streetCrime.pavements || sim.multiplayer)) return false;
     if ((p.by && this.browsing(p.by, p)) || (this.raining && p.kind === 'wall')) return false;
+    if (p.elm) return sim.streetCrime.pavements && !sim.multiplayer;
     if (p.stall) return this.marketOpen && (this.stalls.indexOf(p) + sim.clock.day) % STALLS_OFF !== 0;
     if (p.use) return !this.raining && this.wantedThere(p.use, p.x, p.z);
     const share = (p.inside ? INSIDE_SHARE : POST_SHARE[p.kind]) * Math.max(POST_NIGHT, dayShare(sim.clock.hours, p.district));
@@ -983,17 +1000,19 @@ export class StreetLife {
   }
 
   /** Puts one person at a post that wants one, as spawnSeated does on the benches. */
-  spawnPosted(near: number, inView: boolean, only?: Post['kind'] | 'stall' | 'there'): boolean {
+  spawnPosted(near: number, inView: boolean, only?: Post['kind'] | 'stall' | 'there' | 'elm'): boolean {
     const sim = this.sim;
     if (sim.traffic.onTheClock) return false;
-    const n = this.posts.length;
+    const posts = only === 'elm' ? this.elm : this.posts;
+    const n = posts.length;
     for (let k = 0; k < n; k++) {
-      const p = this.posts[(this.postTurn + k) % n]!;
+      const p = posts[(this.postTurn + k) % n]!;
+      if (only === 'stall' ? !p.stall : only === 'there' ? !p.use : only && only !== 'elm' && (p.kind !== only || p.stall)) continue;
       const d = sim.distToPlayer(p.x, p.z);
-      if (d > (p.stall ? MARKET_FAR : SEAT_SPAWN_FAR) || d < near || (only === 'stall' ? !p.stall : only === 'there' ? !p.use : only && (p.kind !== only || p.stall)) || !this.wanted(p)) continue;
-      if (!inView && !(p.stall && d > SELLER_NEAR) && sim.isVisible(p.x, sim.world.groundHeight(p.x, p.z) + 1, p.z)) continue;
+      if (d > (p.stall ? MARKET_FAR : SEAT_SPAWN_FAR) || d < near || !this.wanted(p)) continue;
+      if (!inView && !((p.stall || p.elm) && d > SELLER_NEAR) && sim.isVisible(p.x, sim.world.groundHeight(p.x, p.z) + 1, p.z)) continue;
       if (p.use && this.full(p.use)) continue;
-      this.postTurn = (this.postTurn + k + 1) % n;
+      if (only !== 'elm') this.postTurn = (this.postTurn + k + 1) % n;
       const { c, b } = this.streamIn(p.x, p.z, p.edgeA, p.edgeB);
       if (p.kind === 'work' && !p.stall) {
         b.docker = true;

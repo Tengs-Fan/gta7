@@ -1,0 +1,150 @@
+// Two rows of older shopfronts on Elm, from Delorme to the far side of Sunset Ave.
+// The same local frame (+z towards the kerb) lays out the shop, its pavement and the people on it.
+import { CITY_SEED } from './constants';
+import { frameAt, toWorld, type Frame } from './frame';
+import type { CityLayout } from './layout';
+import { frontKey, frontageSplit } from './shopFronts';
+import type { Places } from './shops';
+
+export const EAST_ELM = 'East Elm';
+
+export function onEastElm(layout: CityLayout, x: number, z: number): boolean {
+  if (layout.plan.name !== 'lakefront' || layout.seed !== CITY_SEED || x < 158 || x > 335) return false;
+  const road = x < 241 ? -175.2 + (x - 157) * 0.237 : -155.1 + (x - 251) * 0.07;
+  return Math.abs(z - road) < 11;
+}
+
+type Stand = 'tent' | 'cart' | 'kitchen' | 'market' | 'bed';
+export const FOOTPRINT = {
+  tent: [2.18, 1.36, 1.18],
+  cart: [1.02, 0.65, 1],
+  kitchen: [3.6, 0.75, 0.98],
+  market: [2.65, 0.85, 0.83],
+  bed: [1.89, 0.75, 0.34],
+} as const;
+export interface ElmFront {
+  frame: Frame;
+  width: number;
+  name: string;
+  ink: number;
+  tag: string;
+  blade?: string;
+  stands: [Stand, number][];
+}
+
+// Postal order along the south side, with a few working shops between them.
+const fronts: [number, number, string, number, string, ElmFront['stands'], string?][] = [
+  [
+    357,
+    0,
+    'ROYAL LOANS',
+    0x702925,
+    'RUSH',
+    [
+      ['cart', -1.8],
+      ['tent', 0.7],
+    ],
+    'LOANS',
+  ],
+  [358, 1, 'EAST ELM KITCHEN', 0x145050, 'HOT SOUP   •   FREE', [['kitchen', 0]]],
+  [
+    358,
+    0,
+    'NORTH STAR TV',
+    0x293e58,
+    'LUCK',
+    [
+      ['bed', -1.6],
+      ['cart', 0.25],
+    ],
+  ],
+  [
+    359,
+    0,
+    'HÔTEL LUCERNE',
+    0x77242b,
+    'ELM',
+    [
+      ['tent', -1.9],
+      ['tent', 0.55],
+      ['cart', 2.7],
+    ],
+    'HOTEL',
+  ],
+  [354, 1, '7TH HAND BOOKS', 0x44452e, 'READ', [['market', 0]]],
+  [
+    390,
+    0,
+    'CLUB ORBIT',
+    0x312d4a,
+    'NOVA',
+    [
+      ['tent', -1.6],
+      ['cart', 0.55],
+    ],
+    'CLUB',
+  ],
+  [
+    391,
+    1,
+    'ELM EXCHANGE',
+    0x623b23,
+    'SALE',
+    [
+      ['market', -0.75],
+      ['cart', 1.65],
+    ],
+  ],
+  [
+    392,
+    1,
+    'SPARE PARTS',
+    0x25494a,
+    'MARS',
+    [
+      ['tent', -0.7],
+      ['bed', 1.6],
+    ],
+  ],
+  [
+    365,
+    2,
+    'ROOMS BY THE WEEK',
+    0x262e41,
+    'ECHO',
+    [
+      ['tent', -1.4],
+      ['tent', 1.1],
+    ],
+    'ROOMS',
+  ],
+  [
+    365,
+    1,
+    'CAFÉ BLEU',
+    0x1a4b69,
+    'SOLO',
+    [
+      ['cart', -1.5],
+      ['bed', 0.65],
+    ],
+  ],
+];
+
+export function elmFronts(layout: CityLayout, places: Places): Map<string, ElmFront> {
+  const out = new Map<string, ElmFront>();
+  if (layout.plan.name !== 'lakefront' || layout.seed !== CITY_SEED) return out;
+  for (const [id, i, name, ink, tag, stands, blade] of fronts) {
+    const b = layout.buildings.find((b) => b.id === id)!;
+    const key = frontKey(id, 'N', i);
+    if (places.behind(key) || b.special || !b.groundSides.includes('N')) continue;
+    const r = b.tiers[0]!;
+    const { edges } = frontageSplit(r.maxX - r.minX, null);
+    const width = edges[i + 1]! - edges[i]!;
+    const { x, z } = toWorld(b.frame, r.maxX - edges[i]! - width / 2, r.minZ);
+    if (!onEastElm(layout, x, z)) continue;
+    const frame = frameAt(0, 0, x, z, b.frame.rot + Math.PI);
+    out.set(key, { frame, width, name, ink, tag, stands, blade });
+  }
+  return out;
+}

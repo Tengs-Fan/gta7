@@ -3,6 +3,7 @@
 // (streets, outlines, frames, the coast) in world metres, at any scale: the radar's picture and the map screen are the
 // same drawing.
 
+import { EAST_ELM } from '../world/eastElm';
 import { GANGS } from '../sim/gangs';
 import { BEACH_W, WATER_Y } from '../world/constants';
 import { COUNTY_NAME, LAKE_RECTS, VALLEY_NAME } from '../world/country';
@@ -602,6 +603,7 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     { text: COUNTY_NAME, x: -1010, z: 60, size: 24, kind: 'region', from: 0 },
     { text: VALLEY_NAME, x: -2000, z: 60, size: 24, kind: 'region', from: 0 },
     ...districtNames(world),
+    ...(world.eastElm.size ? [{ text: EAST_ELM, x: 221, z: -143, size: 14, kind: 'place' as const, from: 0.75 }] : []),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...layout.headlands.filter((h) => h.rects.length && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),
     ...(layout.plan.islands ?? []).map((i): PlaceName => ({ text: i.name, ...centroid(i.pts), size: 12, kind: 'place', from: 0.5 })),
