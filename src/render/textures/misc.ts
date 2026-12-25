@@ -269,3 +269,42 @@ export function cloudNoiseTexture(): THREE.DataTexture {
   t.needsUpdate = true;
   return t;
 }
+
+/** White artwork takes the mission colour at draw time. The charcoal backing keeps it readable against the sky. */
+export function objectivePin(vehicle: boolean): THREE.Texture {
+  const [c, ctx] = canvas(128, 128);
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.arc(64, 51, 44, Math.PI * 0.77, Math.PI * 2.23);
+  ctx.lineTo(64, 119);
+  ctx.closePath();
+  ctx.fillStyle = '#15191d';
+  ctx.fill();
+  ctx.strokeStyle = '#15191d';
+  ctx.lineWidth = 12;
+  ctx.stroke();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  if (vehicle) {
+    ctx.beginPath();
+    ctx.moveTo(35, 50);
+    ctx.lineTo(45, 32);
+    ctx.lineTo(83, 32);
+    ctx.lineTo(93, 50);
+    ctx.stroke();
+    ctx.fillRect(34, 48, 60, 18);
+    for (const x of [38, 80]) ctx.fillRect(x, 65, 10, 7);
+    ctx.fillStyle = '#15191d';
+    for (const x of [39, 77]) ctx.fillRect(x, 53, 12, 6);
+  } else {
+    ctx.beginPath();
+    ctx.arc(64, 39, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(64, 76, 22, Math.PI, Math.PI * 2);
+    ctx.fill();
+  }
+  return toTexture(c, true, false);
+}

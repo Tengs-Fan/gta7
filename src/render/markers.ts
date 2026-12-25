@@ -17,7 +17,11 @@ import { helicopterModel, poseHelicopter } from './helicopter';
 import { pickupRingMaterial } from './pickupRing';
 import { pickupModel } from './weaponModels';
 
+import { objectivePin } from './textures/misc';
+
 const beamTex = beamTexture();
+const carPin = objectivePin(true);
+const personPin = objectivePin(false);
 
 /** Helicopter spotlight: beam opacity at the lamp, the camera distance from the beam's axis inside which it vanishes, and the fade-in width. */
 const SPOT_ALPHA = 0.1;
@@ -424,7 +428,7 @@ export class MarkerView {
   /** The `time` of the last syncMarkers, for easing the diamonds' aim fade. */
   private markerTime = 0;
   private readonly objectivePool: THREE.Group[] = [];
-  private readonly arrowPool: THREE.Mesh[] = [];
+  private readonly arrowPool: THREE.Sprite[] = [];
   private readonly pickupViews = new Map<number, THREE.Group>();
   private readonly heliViews = new Map<number, { g: THREE.Group; rotor: THREE.Object3D; tail: THREE.Object3D; cone: THREE.Mesh; pool: THREE.Mesh }>();
   // Views come and go as things stream in and out of range; their geometry and materials are
@@ -434,7 +438,6 @@ export class MarkerView {
   // All objectives share geometry; only their colour and horizontal radius differ.
   private readonly objectiveGeo = this.objectiveGeometry(false);
   private readonly objectiveGlowGeo = this.objectiveGeometry(true);
-  private readonly arrowGeo = new THREE.ConeGeometry(0.45, 0.9, 4).rotateX(Math.PI);
   private readonly markerIconGeo = new THREE.OctahedronGeometry(0.32, 0);
   private readonly markerMats = new Map<number, { beam: THREE.MeshBasicMaterial; icon: THREE.MeshStandardMaterial }>();
   /** By pickup kind, and a weapon pickup by its weapon (`weapon:<id>`): it shows that weapon's own model. */
@@ -551,9 +554,8 @@ export class MarkerView {
         arrows++;
         const h = 'spec' in target ? target.spec.height + 1.6 : target.height + 0.9;
         arrow.position.set(target.pos.x, target.pos.y + h + Math.sin(time * 4) * 0.2, target.pos.z);
-        arrow.rotation.y = time * 2.5;
-        (arrow.material as THREE.MeshStandardMaterial).color.setHex(o.color);
-        (arrow.material as THREE.MeshStandardMaterial).emissive.setHex(o.color);
+        arrow.material.map = o.vehicle ? carPin : personPin;
+        arrow.material.color.setHex(o.color);
         arrow.visible = true;
       } else if (!target) {
         const g = this.objectivePool[beams] ?? this.newBeam();
@@ -607,8 +609,9 @@ export class MarkerView {
     return g;
   }
 
-  private newArrow(): THREE.Mesh {
-    const a = new THREE.Mesh(this.arrowGeo, new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xff3b3b, emissiveIntensity: 1.5, roughness: 0.3 }));
+  private newArrow(): THREE.Sprite {
+    const a = new THREE.Sprite(new THREE.SpriteMaterial({ map: carPin, depthWrite: false, toneMapped: false }));
+    a.scale.setScalar(1.05);
     this.arrowPool.push(a);
     this.group.add(a);
     return a;

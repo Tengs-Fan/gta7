@@ -1303,24 +1303,49 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   const cz = az + uz * along;
   const deckW = 2.5;
   const deckD = 1.6;
-  const deckTop = y0 + sill;
   const span = (w: number, dpt: number): [number, number] => [Math.abs(ux) * w + Math.abs(nx) * dpt, Math.abs(uz) * w + Math.abs(nz) * dpt];
   const wood: RGB = [0.42, 0.3, 0.21];
   const white: RGB = [0.9, 0.9, 0.87];
   const roofCol: RGB = b.tint > 0.5 ? [0.55, 0.22, 0.18] : [0.32, 0.33, 0.36];
   if (!lampOnly) {
-  let [sx, sz] = span(deckW, deckD);
-  boxAround(g, cx + nx * (deckD / 2), cz + nz * (deckD / 2), sx, sz, y0 - 0.02, deckTop, wood);
-  [sx, sz] = span(1.4, 0.4);
-  if (sill > 0.1) boxAround(g, cx + nx * (deckD + 0.2), cz + nz * (deckD + 0.2), sx, sz, y0 - 0.02, y0 + sill / 2, [0.6, 0.6, 0.58]);
-  const roofY = y0 + 2.75;
-  for (const side of [-1, 1]) {
-    const px = cx + ux * side * (deckW / 2 - 0.12) + nx * (deckD - 0.12);
-    const pz = cz + uz * side * (deckW / 2 - 0.12) + nz * (deckD - 0.12);
-    boxAround(g, px, pz, 0.12, 0.12, deckTop, roofY, white);
-  }
-  [sx, sz] = span(deckW + 0.4, deckD + 0.25);
-  boxAround(g, cx + nx * ((deckD + 0.25) / 2), cz + nz * ((deckD + 0.25) / 2), sx, sz, roofY, roofY + 0.14, roofCol);
+    // Local coordinates along the frontage and out from the door. Keep the approach open on all three sides.
+    const part = (s: number, d: number, w: number, depth: number, base: number, top: number, color: RGB) => {
+      const [sx, sz] = span(w, depth);
+      boxAround(g, cx + ux * s + nx * d, cz + uz * s + nz * d, sx, sz, y0 + base, y0 + top, color);
+    };
+    const metal = scaleRgb(roofCol, 0.38);
+    const roof = 2.75;
+    const post = deckW / 2 - 0.12;
+    const front = deckD - 0.12;
+    part(0, deckD / 2, deckW, deckD, -0.02, sill - 0.012, scaleRgb(wood, 0.5));
+    for (let i = 0; i < 10; i++) {
+      part(0, (i + 0.5) * 0.16, deckW, 0.155, sill - 0.012, sill, scaleRgb(wood, 0.76 + 0.3 * hashInts(b.id, i) / 4294967296));
+    }
+    if (sill > 0.1) part(0, deckD + 0.2, 1.4, 0.4, -0.02, sill / 2, [0.6, 0.6, 0.58]);
+    for (const side of [-1, 1]) {
+      const s = side * post;
+      part(s, front, 0.135, 0.135, sill, roof, white);
+      part(s, front, 0.235, 0.235, sill, sill + 0.44, scaleRgb(white, 0.74));
+      part(s, front, 0.27, 0.27, sill + 0.44, sill + 0.49, white);
+      part(s, front, 0.19, 0.19, roof - 0.32, roof - 0.26, white);
+      part(s, front, 0.26, 0.26, roof - 0.26, roof - 0.17, white);
+      part(s, front / 2, 0.17, front, roof - 0.17, roof, white);
+    }
+    part(0, front, deckW + 0.06, 0.175, roof - 0.17, roof, white);
+    part(0, 0.89, 2.8, 1.78, roof, roof + 0.07, scaleRgb(white, 0.8));
+    part(0, 0.925, 2.9, 1.85, roof + 0.07, roof + 0.16, roofCol);
+    part(0, 0.94, 2.94, 1.88, roof + 0.16, roof + 0.2, metal);
+    // The player's flat has a striped doormat and a letter box opposite the lantern.
+    if (sill < 0.1) {
+      part(0, 0.55, 1.02, 0.6, sill, sill + 0.012, [0.08, 0.055, 0.034]);
+      part(0, 0.55, 0.95, 0.53, sill + 0.012, sill + 0.014, wood);
+      for (const d of [0.34, 0.76]) part(0, d, 0.95, 0.026, sill + 0.014, sill + 0.016, metal);
+      const mail = hashInts(b.id, 0x9071) % 2 === 0 ? 0.91 : -0.91;
+      part(mail, 0.095, 0.37, 0.19, 1.01, 1.32, metal);
+      part(mail, 0.112, 0.41, 0.224, 1.32, 1.37, roofCol);
+      part(mail, 0.193, 0.23, 0.01, 1.21, 1.24, [0.015, 0.012, 0.01]);
+      part(mail, 0.195, 0.13, 0.012, 1.1, 1.16, white);
+    }
   }
   // A lamp on the wall beside the door, lit after dark in most houses (fewer after midnight), its light on the deck and
   // the path. (By the player's flat its glow is no wider than it stands off the room behind.)

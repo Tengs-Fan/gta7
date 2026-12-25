@@ -572,15 +572,18 @@ describe('render fixes', () => {
     }
   });
 
-  it('entity objectives retain their moving overhead arrow and hide it when the target is removed', () => {
+  it('entity pins follow their target, hide on removal and switch artwork when reused', () => {
     const sim = makeSim({ world: W, police: false });
     const car = sim.spawnVehicle('sports', 20, 30, 0);
     const view = new MarkerView();
     const objective = { x: 0, z: 0, radius: 4, color: 0xff3b3b, label: 'Suspect', vehicle: car };
     view.syncObjectives([objective], () => 0, 0);
     expect(view.group.children).toHaveLength(1);
-    const arrow = view.group.children[0] as THREE.Mesh;
-    expect(arrow.geometry).toBeInstanceOf(THREE.ConeGeometry);
+    const arrow = view.group.children[0] as THREE.Sprite;
+    expect(arrow).toBeInstanceOf(THREE.Sprite);
+    const carMap = arrow.material.map;
+    expect(carMap).toBeInstanceOf(THREE.CanvasTexture);
+    expect(arrow.material.color.getHex()).toBe(objective.color);
     expect(arrow.visible).toBe(true);
     expect(arrow.position.x).toBe(car.pos.x);
     expect(arrow.position.z).toBe(car.pos.z);
@@ -594,6 +597,12 @@ describe('render fixes', () => {
     car.removed = true;
     view.syncObjectives([objective], () => 0, 2);
     expect(arrow.visible).toBe(false);
+    view.syncObjectives([{ ...objective, vehicle: null, character: sim.player, color: 0x77ffaa }], () => 0, 3);
+    expect(view.group.children).toHaveLength(1);
+    expect(arrow.visible).toBe(true);
+    expect(arrow.material.map).toBeInstanceOf(THREE.CanvasTexture);
+    expect(arrow.material.map).not.toBe(carMap);
+    expect(arrow.material.color.getHex()).toBe(0x77ffaa);
   });
 
   it('pickup, marker and helicopter views reuse their geometry when they come back', () => {
