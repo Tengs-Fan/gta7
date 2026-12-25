@@ -16,6 +16,8 @@ import { isOwnCar } from '../sim/ownCar';
 import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, GARAGE_PRICE, GARAGE_SLOTS } from '../sim/properties';
 import { HELI_SIGHT } from '../sim/wanted';
 import { CALLER_COLOR, callers } from '../sim/witnesses';
+import { AIR_FARE } from '../sim/activities/westwind';
+import { WESTWIND } from '../world/westwind';
 import { CEDAR_LANDING } from '../world/country/harbour';
 import { rectContains, standingPlan } from '../world/layout';
 import { laneAlong } from '../world/roads';
@@ -116,6 +118,7 @@ const KINDS: Record<string, BlipKind> = {
   safehouse: { name: 'Safehouse (save)', color: '#4aa8ff', label: 'house', shape: 'circle', category: 'places' },
   hospital: { name: 'Hospital', color: '#ff4a4a', label: '+', shape: 'circle', category: 'places' },
   police: { name: 'Police station', color: '#3a6bff', label: 'P', shape: 'circle', category: 'places' },
+  westwind: { name: 'Westwind Air', label: 'plane', color: '#ed6b40', shape: 'circle', category: 'places', plan: 'lakefront' },
   cedarLaunch: { name: 'Speedboat', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
   monorail: { name: 'AzurLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
   gunshop: { name: 'Gun shop', color: '#ff8a1f', label: 'G', shape: 'circle', category: 'shops' },
@@ -288,6 +291,7 @@ function markerDetail(sim: ViewState, m: Marker): string | undefined {
   if (m.id === 'west_end') return 'West End Hotel';
   if (m.blip === 'garage') return `${formatMoney(GARAGE_PRICE)} · stores ${GARAGE_SLOTS} cars`;
   if (m.blip === 'business') return `${formatMoney(BUSINESS_PRICE)} · pays ${formatMoney(BUSINESS_DAILY)} a day`;
+  if (m.kind === 'westwind') return `Flight to ${WESTWIND[1 - Number(m.ref)]!.name} · $${AIR_FARE}`;
   if (m.kind === 'monorail') return `${sim.world.layout.monorail.stations[Number(m.ref)]!.name} station`;
   return undefined;
 }

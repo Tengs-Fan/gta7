@@ -60,10 +60,10 @@ function fixture(calls: { updates: number[]; ends: string[] }): ActivityDef<Fixt
 
 /**
  * The registry's kinds: the four built-in ones, wave 1's four service jobs (w1_activities.test.ts), the Gull Regatta, Beacon Run,
- * the Coyote Ridge Hill Climb, the two jobs taken up in shops, the street run, then the cab and AzurLink's ride (called from the phone and a station's
+ * the Coyote Ridge Hill Climb, the two jobs taken up in shops, the street run, then the cab, AzurLink and Westwind (called from the phone or a station's
  * marker, never by the job key, so they sit after the street run).
  */
-const KINDS = ['taxi', 'vigilante', 'rampage', 'ambulance', 'firefighter', 'courier', 'carExport', 'regatta', 'beaconRun', 'hillClimb', 'scramble', 'seawall', 'dinner', 'tip', 'streetRun', 'cab', 'monorail'];
+const KINDS = ['taxi', 'vigilante', 'rampage', 'ambulance', 'firefighter', 'courier', 'carExport', 'regatta', 'beaconRun', 'hillClimb', 'scramble', 'seawall', 'dinner', 'tip', 'streetRun', 'cab', 'monorail', 'westwind'];
 
 describe('activity registry', () => {
   afterEach(() => {
@@ -133,7 +133,7 @@ describe('activity registry', () => {
     it('is offered, started, updated, reported and ended without touching the facade', () => {
       const calls = { updates: [] as number[], ends: [] as string[] };
       registerActivity(fixture(calls));
-      expect(activityKinds()).toEqual([...KINDS.slice(0, -3), 'fixture', 'streetRun', 'cab', 'monorail']);
+      expect(activityKinds()).toEqual([...KINDS.slice(0, -4), 'fixture', 'streetRun', 'cab', 'monorail', 'westwind']);
 
       const sim = makeSim();
       const ended: Array<SimEvents['activityEnded']> = [];

@@ -1,6 +1,7 @@
 // Markers the player can use on foot (gun shops, safehouse, mission starts)
 // and drive-in garages (Spray Shack).
 
+import { GANGWAY, WESTWIND } from '../world/westwind';
 import { MARKET } from '../world/country/harbour';
 import { WEST_END } from './westEnd';
 import { inPlanRect, rectCentre, toWorld } from '../world/frame';
@@ -8,6 +9,7 @@ import type { Poi } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { getActivity } from './activities';
 import { cabTakesEnter } from './activities/cab';
+import { AIR_INK, airportOpen, boardingPoint, flightPrompt } from './activities/westwind';
 import { monorailPrompt, rideMonorail } from './activities/monorail';
 import { jobMarkers, MP_NO_PLACE_JOB, placeJobOpen } from './activities/placeJobs';
 import { places } from './activities/places';
@@ -30,6 +32,7 @@ import { WEAPON_ORDER, WEAPONS, weaponKindOf, type WeaponId } from './specs';
 import { HELI_SIGHT } from './wanted';
 
 export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'courier' | 'garage' | 'business' | 'customs' | 'streetRun' | 'epitaph' | 'regatta' | 'monorail'
+  | 'westwind'
   | 'kitchen'
   | 'books'
   | 'hillClimb'
@@ -147,6 +150,10 @@ export class Interactions {
     if (sim.world.layout.plan.name === 'lakefront') {
       if (!sim.multiplayer) {
         this.markers.push(WEST_END);
+        if (airportOpen(sim)) WESTWIND.forEach((_, i) => {
+          const { x, z } = boardingPoint(i);
+          this.markers.push({ id: 'westwind_' + i, kind: 'westwind', x, z, radius: 1.65, label: '', color: AIR_INK, ref: String(i), blip: 'westwind' });
+        });
         this.market = new CedarMarket(sim);
       }
       this.markers.push({ id: 'cedar_market', kind: 'courier', ...MARKET, radius: 2, label: 'Market run • Stop a car or bike here and press T', color: 0xffd23d, ref: 'courier', blip: 'activity:courier' });
@@ -172,6 +179,8 @@ export class Interactions {
     let near = Infinity;
     for (const m of this.markers) {
       const d = Math.hypot(m.x - p.pos.x, m.z - p.pos.z);
+      // Keep E available along the boarding spur after walking through the gate.
+      if (m.kind === 'westwind' && Math.abs(m.x - p.pos.x) <= GANGWAY.halfWidth && p.pos.z <= m.z && p.pos.z >= WESTWIND[Number(m.ref)]!.z + GANGWAY.end) return m;
       // (Not from the roof over a shop.)
       if (d > m.radius || (m.indoors && p.pos.y > 2)) continue;
       if (!m.indoors && m.kind !== 'goods') return m;
@@ -212,6 +221,7 @@ export class Interactions {
       return this.startBlock(slot, false) ?? m.label;
     }
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
+    if (m.kind === 'westwind') return flightPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'books') {
       if (slot.progress.packages.length >= BOOK_CLUES.length) return '7th Hand Books • All packages found.';
@@ -412,6 +422,9 @@ export class Interactions {
         break;
       case 'epitaph':
         readEpitaph(sim, slot, Number(m.ref));
+        break;
+      case 'westwind':
+        sim.activities.boardFlight(m.ref);
         break;
       case 'monorail':
         rideMonorail(sim, slot, Number(m.ref));

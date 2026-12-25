@@ -5,6 +5,7 @@
 // and the markers never see it, and it keeps clear of every one of them.
 import { houseFence, housePorch, lotsOf, type HouseLot } from './city/houseLots';
 import { IDENTITY, localX, localZ, toWorld, worldBounds, worldX, worldZ, type Frame } from '../world/frame';
+import { GANGWAY, hasWestwind, WESTWIND } from '../world/westwind';
 import { mkRect, rectContains, rectsOverlap, type Rect, type Side } from '../world/layout';
 import { marketTables, sandBeds } from '../world/quays';
 import { CURB_H } from '../world/constants';
@@ -380,6 +381,7 @@ function decks(world: StaticWorld, rules: DressingRules, out: DressingItem[]): v
     for (const [z, rot] of [[r.minZ + 0.1, 0], [r.maxZ - 0.1, Math.PI]] as const) {
       for (let x = r.minX + 6 + 1.2; x + 1.2 <= r.maxX - 0.2; x += 2.4) {
         if (wheel !== undefined && Math.abs(x - wheel) < 14) continue;
+        if (rot === 0 && hasWestwind(L) && Math.abs(x - WESTWIND[0].x - GANGWAY.x) < 1.2 + GANGWAY.halfWidth) continue;
         const it = stand(pier.frame, item('rail', 'deck', x, pier.y, z, rot, 0xffffff));
         if (!rules.violation(it)) out.push(it);
       }

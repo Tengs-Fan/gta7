@@ -60,7 +60,7 @@ const obb: OBB = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
 
 export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHost): void {
   if (c.removed) return;
-  if (c.state === 'inVehicle' || c.state === 'entering') {
+  if (c.state === 'inVehicle' || c.state === 'inFlight' || c.state === 'entering') {
     c.crouch = 0;
     return;
   }
@@ -184,7 +184,7 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
 }
 
 export function collideCharacterStatic(c: Character, world: StaticWorld): void {
-  if (c.removed || c.state === 'inVehicle' || c.state === 'entering') return;
+  if (c.removed || c.state === 'inVehicle' || c.state === 'inFlight' || c.state === 'entering') return;
   const r = c.state === 'dead' || c.state === 'knocked' ? 0.3 : c.radius;
   const bottom = c.pos.y + 0.35;
   const top = c.pos.y + c.height;
@@ -227,7 +227,7 @@ export function collideCharactersVehicles(chars: Character[], vehicles: Vehicle[
     const rv = Math.hypot(v.halfW, v.halfL) + 0.5;
     vehicleObb(v, obb);
     for (const c of chars) {
-      if (c.removed || c.state === 'inVehicle' || c.state === 'dead') continue;
+      if (c.removed || c.state === 'inVehicle' || c.state === 'inFlight' || c.state === 'dead') continue;
       // Climbing in, he stands in the doorway of his own car (the entry walk keeps him clear of its body); any other
       // vehicle meets him as it would anyone on his feet.
       const boarding = c.state === 'entering';

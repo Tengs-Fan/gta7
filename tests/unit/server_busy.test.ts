@@ -168,7 +168,8 @@ describe('busy scene budget', () => {
     // 18: Cedar Narrows bridge and Kiln Point extended the road and collision graphs.
     // 19: Glass Gap and the shipyard added a ramp, crane and cargo, shifting prop and collider indices.
     // 20: the gallery below Tideglass has a walkable entrance and a ring of colliders.
-    expect(PROTOCOL_VERSION).toBe(20);
+    // 21: the flight gangways at the two piers carry players and block boats.
+    expect(PROTOCOL_VERSION).toBe(21);
     room.close();
   }, 120_000);
   }

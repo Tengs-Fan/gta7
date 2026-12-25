@@ -16,6 +16,7 @@ import {
 } from './constants';
 import { dockFence } from './dockFence';
 import { buildOffshore, type Offshore } from './offshore';
+import { GANGWAY, hasWestwind, WESTWIND } from './westwind';
 import { lakePlan } from './lakePlan';
 import { layRows, sharpestCorner, standOn, type Parcel } from './rows';
 import { layGreens } from './greens';
@@ -881,6 +882,12 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
 
   // Where the country is drawn as it is and not on squares, its trees are the maples of a farm county.
   if (layout.country.shore) for (const p of layout.props) if (p.kind === 'tree' && p.x < SOUND.minX) p.maple = true;
+
+  if (hasWestwind(layout)) for (const p of WESTWIND) {
+    const x = p.x + GANGWAY.x;
+    const rect = mkRect(x - GANGWAY.halfWidth, p.z + GANGWAY.end, x + GANGWAY.halfWidth, p.z + GANGWAY.apron);
+    layout.decks.push({ name: p.name, rect, frame: IDENTITY, y: p.deck, bridge: false });
+  }
 
   // Final sanity: never leave NaN in generated data.
   for (const b of layout.buildings) {

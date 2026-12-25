@@ -33,6 +33,7 @@ export function showPhoto(ctx: MenuCtx): void {
   const session = ctx.host.photo();
   const { lens, canvas } = session;
   const place = location(sim, here.x, here.z);
+  const viewName = sim.activities.job?.kind === 'westwind' ? 'Flight view' : 'Forward view';
   const time = sim.clock.label();
   const el = h('div', 'screen photo-screen');
   const info = h('div', 'photo-info', `
@@ -98,7 +99,7 @@ export function showPhoto(ctx: MenuCtx): void {
     tip.textContent = pad ? `Left stick to ${verb}` : `Drag or use arrow keys to ${verb} · Scroll to zoom`;
     tools.replaceChildren(
       button('Back', pad ? padGlyph('b') : '<kbd>Esc</kbd>', ctx.pop),
-      button(lens.forward ? 'Orbit view' : 'Forward view', key('KeyV', 'r3'), toggleView),
+      button(lens.forward ? 'Orbit view' : viewName, key('KeyV', 'r3'), toggleView),
       button(shift ? 'Rotate' : 'Shift frame', key('KeyC', 'y'), toggleShift),
       button('Reset', key('KeyF', 'l3'), reset),
       button('Hide UI', key('Tab', 'x'), hide),

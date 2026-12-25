@@ -66,6 +66,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Phone (on foot), answer a call | Tab | D-pad right |
 | Camera distance (in a streetcar: from your seat, or from above) | V | R3 |
 | Look back (in a vehicle) | Hold C | Hold R3 |
+| Board Westwind at a pier / change view / skip the flight | E / V / F | D-pad up / R3 / Y |
 | Map | M | Back |
 | Pause | Esc or P | Start |
 | Open Photo Mode in single player | Pause → Photo Mode | Pause → Photo Mode |
@@ -123,6 +124,8 @@ To play with friends on your network, run the optional multiplayer server (see [
   Save a single card with V or collect all eight and press C for a poster of the journey. The regular camera still saves an unframed, full-resolution PNG with Enter.
 - **East Elm.** Walk along Elm Street opposite Saint-Azur General and look for the heron on Hôtel Lucerne. If hurt, press E at the striped green awning of East Elm Kitchen for a free meal worth up to 40 health, once per game day during the session.
   Ask at 7th Hand Books for a clue to a package you still need. You can see who is browsing the vinyl shop or hanging around Club Orbit as the neighbourhood changes after dark.
+- **Westwind Air.** For a view over the hills in single player, walk out on Azur Pier at Sable Beach. Look for the floatplane near the Ferris wheel and press E at the orange marker or on the boarding ramp. A $45 ticket takes you over Wrenfield Castle, Dry Creek and Coyote Ridge to Cedar Pier in 2 minutes 8 seconds. The return flight leaves from the same pier. Lose the cops and finish any active job before boarding.
+  Press V to cycle through the chase camera, cockpit and both windows. Move the camera to look around. Pause and open Photo Mode to keep the view or orbit the aircraft. F skips the rest of the trip and puts you on the arrival pier.
 - **Cedar Harbour.** Take Coyote Pass Road through the ridge and follow Valley Loop around the vineyard to its west side. Turn west on Pacific Way and cross the green suspension bridge. The public market is on the right just before Seawall Drive. Stop a car or bike by the truck sign and press T to deliver produce to Les Collines Valley, Dry Creek and East Elm Kitchen. The deliveries count toward the Azur Express courier run.
   Save at the West End Hotel door on Seawall Drive across from the boardwalk. Autosaves from the harbour and Raven Head also put you here when you continue.
   At Cedar Pier, walk out to the anchor at the far end. Press F to board the Muskie speedboat. The anchor on the map disappears while the berth is empty.

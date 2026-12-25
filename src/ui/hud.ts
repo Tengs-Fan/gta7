@@ -4,6 +4,7 @@ import { STATIONS } from '../audio/radio';
 import { formatMoney, formatTime, wrapAngle } from '../core/math';
 import { KeyLabels } from '../input/input';
 import { getActivity } from '../sim/activities';
+import { flightStatus } from '../sim/activities/westwind';
 import { BEACON_FAST, BEACONS, BERTH, FAST_BONUS } from '../sim/activities/beaconRun';
 import { SEAWALL_TIMES, seawallSection } from '../sim/activities/seawall';
 import type { DamageKind } from '../sim/combat';
@@ -1284,7 +1285,8 @@ export class Hud {
     // skips the ride. A swimmer cannot sprint or get into a car (a boat beside him has its own prompt).
     const boat = v?.spec.class === 'boat';
     const driving = !!v && v.driver === this.me(sim).character;
-    const riding = !!monorailRide(sim, this.me(sim));
+    const flying = sim.activities.job?.kind === 'westwind';
+    const riding = flying || !!monorailRide(sim, this.me(sim));
     const swimming = this.me(sim).character.state === 'swimming';
     const opening = !!sim.missions.opening;
     const scene = !!sim.missions.scene || opening;
@@ -1293,7 +1295,7 @@ export class Hud {
     if (scene && this.bigCur) el.big!.classList.add('aside');
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
     el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding && !scene);
-    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${scene}:${opening}:${this.keys.keymap.version}`;
+    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${flying}:${scene}:${opening}:${this.keys.keymap.version}`;
     // Indoors there is no car to get into, but for one in reach through a doorway.
     const me = this.me(sim).character;
     const indoors = me.onFoot && !!sim.world.places.containing(me.pos.x, me.pos.z) && !findEnterable(sim, me);
@@ -1308,6 +1310,8 @@ export class Hud {
     }
     const line = scene
       ? `${opening ? '' : '<span><kbd>E</kbd> Next line</span>'}<span><kbd>Space</kbd> Skip scene</span>`
+      : flying
+      ? '<span><kbd>V</kbd> Change view</span><span><kbd>F</kbd> Skip flight</span>'
       : riding
       ? '<span><kbd>F</kbd> Skip ride</span>'
       : driving
@@ -1442,6 +1446,7 @@ export class Hud {
       if (m.timer) return `${m.timer.label} ${formatTime(m.timer.endsAt - sim.time)}`;
       if (m.counter) return m.counter;
     }
+    if (sim.activities.job?.kind === 'westwind') return flightStatus(sim.activities.job);
     return sim.activities.status() ?? bankStatus(sim) ?? '';
   }
 
@@ -1456,7 +1461,8 @@ export class Hud {
     const cy = H / 2;
     const p = this.me(sim).pos();
     const v = this.me(sim).character.vehicle;
-    const speed = v ? v.speed : 0;
+    const flight = sim.activities.job;
+    const speed = flight?.kind === 'westwind' ? flight.pose.speed : v ? v.speed : 0;
     const zoom = 0.75 - Math.min(0.3, speed / 120); // px per metre; zooms out at speed
     ctx.save();
     ctx.clearRect(0, 0, W, H);

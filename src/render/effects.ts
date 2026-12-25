@@ -1937,7 +1937,7 @@ export class Effects {
    * at speed. All grow with its speed (boatWakeLevel). Flat foam and spray on the smoke layer, so in the scene's light;
    * the layer and the wakes are fixed pools, so nothing is allocated here.
    */
-  boatWake(v: Vehicle, surfaceY: number, dt: number): void {
+  boatWake(v: Pick<Vehicle, 'pos' | 'vel' | 'heading' | 'id' | 'halfL' | 'halfW'>, surfaceY: number, dt: number): void {
     const speed = Math.hypot(v.vel.x, v.vel.z);
     const k = boatWakeLevel(speed);
     if (!(k > 0)) return;

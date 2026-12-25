@@ -22,6 +22,7 @@ import { courierActivity } from './courier';
 import { firefighterActivity } from './firefighter';
 import { hillClimbActivity } from './hillClimb';
 import { monorailActivity } from './monorail';
+import { westwindActivity } from './westwind';
 import { dinnerActivity, tipActivity } from './placeJobs';
 import './serviceVehicles';
 import './taxiHail';
@@ -82,6 +83,7 @@ registerActivity(cabActivity);
 registerActivity(regattaActivity);
 registerActivity(beaconActivity);
 registerActivity(monorailActivity);
+registerActivity(westwindActivity);
 registerActivity(hillClimbActivity);
 registerActivity(scrambleActivity);
 registerActivity(seawallActivity);
@@ -250,6 +252,11 @@ export class Activities {
   startExport(): boolean {
     if (this.busy || this.sim.missions.active) return false;
     return carExportActivity.start(this.host, this.sim.player, this.sim.player.vehicle);
+  }
+
+  /** Only offered at a pier. Each end names the other in its prompt. */
+  boardFlight(from: string): boolean {
+    return westwindActivity.start(this.host, this.sim.player, null, from);
   }
 
   /** The work to be had in a shop (its marker's E): a diner's dinner run, a gun seller's tip. */

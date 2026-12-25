@@ -37,6 +37,7 @@ import { eagerClips, SpeechBank } from './speech';
 import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
 import { galleryLevel, InsidePassage } from './tideglass';
+import { WestwindVoice } from './westwind';
 import { softGroundAt } from '../render/city/verges';
 import { PA_RANGE, TrainVoice, type Hearing } from './trainVoice';
 import { StreetcarVoice, strikeBell } from './streetcarVoice';
@@ -113,6 +114,7 @@ export class AudioEngine {
   private engine: EngineVoice | null = null;
   private ambience: Ambience | null = null;
   private gallery: InsidePassage | null = null;
+  private westwind: WestwindVoice | null = null;
   private hornNodes: { osc1: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
   private hornKind: VehicleKind | null = null;
   /** The player's vehicle (id, -1: none) and where its headlight switch stood at the last frame: a click when that moves, not on getting into another. */
@@ -244,7 +246,7 @@ export class AudioEngine {
   private applyVolumes(): void {
     if (!this.mixer) return;
     this.mixer.setVolumes(this.volumes.master, this.volumes.music, this.volumes.sfx);
-    if (!this.volumes.master || !this.volumes.sfx) this.leaveGallery();
+    if (!this.volumes.master || !this.volumes.sfx) this.stopLocationVoices();
   }
 
   /** Mutes the world (effects, vehicle, ambience, radio) under the pause menu, map, shop or crash screen without stopping the radio clock. */
@@ -255,7 +257,7 @@ export class AudioEngine {
     this.radio.setPaused(paused);
     this.mixer?.setPaused(paused);
     this.dialogue?.setPaused(paused);
-    if (paused) this.leaveGallery();
+    if (paused) this.stopLocationVoices();
   }
 
   /** Runs a sound routine; an audio bug is logged once and never reaches the game loop. */
@@ -272,7 +274,7 @@ export class AudioEngine {
 
   attach(sim: ViewState, localPlayerId = 0): void {
     this.localPlayerId = localPlayerId;
-    this.leaveGallery();
+    this.stopLocationVoices();
     for (const u of this.unsub) u();
     this.unsub = [];
     this.subtitleTimer = 0;
@@ -1212,7 +1214,7 @@ export class AudioEngine {
       this.confirm = null;
       if (this.ready()) this.safely(() => this.hitConfirm(confirm));
     }
-    if (!this.ready()) return this.leaveGallery();
+    if (!this.ready()) return this.stopLocationVoices();
     this.safely(() => this.updateVoices(dt, sim, inGame));
   }
 
@@ -1222,7 +1224,13 @@ export class AudioEngine {
     const pv = inGame ? this.me(sim).character.vehicle : null;
     // A wreck or a sinking car has no engine; the radio dies with a wreck.
     const live = pv && !pv.destroyed && !pv.inWater && !pv.removed ? pv : null;
-    this.inVehicle = !!pv;
+    const job = inGame && this.localPlayerId === 0 ? sim.activities.job : null;
+    const flight = job?.kind === 'westwind' ? job.pose : null;
+    this.inVehicle = !!pv || !!flight;
+    if (flight && !this.paused && this.volumes.master && this.volumes.sfx) {
+      this.westwind ??= new WestwindVoice(this.ctx!, this.vehicleBus, this.noise, this.nodes, flight.throttle);
+      this.westwind.update(t, flight, this.subtitleTimer > 0);
+    } else if (this.westwind) this.leaveFlight();
     // (A streetcar has motors, which are the streetcar's own voice, and no radio.)
     const rails = live !== null && STREETCAR_DOORS[live.kind] !== undefined;
     if (rails || sim.vehicles.some((v) => v.kind === 'streetcar')) this.streetcar ??= new StreetcarVoice(this.ctx!, this.sfx, this.noise, this.glide);
@@ -1366,6 +1374,16 @@ export class AudioEngine {
       this.water = world.layout.water.flatMap((w) => w.rects);
     }
     return this.water;
+  }
+
+  private stopLocationVoices(): void {
+    this.leaveGallery();
+    this.leaveFlight();
+  }
+
+  private leaveFlight(): void {
+    this.westwind?.close();
+    this.westwind = null;
   }
 
   private leaveGallery(): void {

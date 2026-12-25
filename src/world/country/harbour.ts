@@ -130,7 +130,9 @@ export function layHarbour(layout: CityLayout, region: string): void {
     boat.color = [0xe5dcca, 0x136274, 0xb64329, 0xdddddf, 0x264377][i]!;
     addProp(layout, 'lamp', x, 125, Math.PI, 1, 0.38);
   }
-  for (const z of [112, 133]) addProp(layout, 'bench', -3000, z, z === 112 ? 0 : Math.PI, 1, 0.38);
+  // Leave a straight walk from the pier head onto the flight gangway.
+  addProp(layout, 'bench', -2996.5, 112, 0, 1, 0.38);
+  addProp(layout, 'bench', -3000, 133, Math.PI, 1, 0.38);
   // Walk the kerbs round each block. The sidewalk graph marks the shorter links as crossings.
   const walk = (ax: number, az: number, bx: number, bz: number) => layout.country.walks.push({ ax, az, bx, bz, spawn: true });
   const xs = COLUMNS.flatMap((x) => [x - 7.5, x + 7.5]),

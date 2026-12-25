@@ -71,6 +71,7 @@ export const CAST = {
   guard: 'am_onyx,am_michael',
   manager: 'bm_fable,bm_lewis',
   hailer: 'am_onyx,am_echo',
+  pilot: 'af_heart,af_kore',
 } as const;
 
 export type Role = keyof typeof CAST;
@@ -90,6 +91,7 @@ export const SAY: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bFaucons\b/g, '[Faucons](/fOkˈOn/)'],
   [/\bCartier\b/g, '[Cartier](/kˌɑɹtiˈA/)'],
   [/\bCitybus\b/g, 'City bus'],
+  [/\bTideglass\b/g, 'Tide Glass'],
   [/\bReginald\b/g, 'Redginald'],
   [/\bAshcombe\b/g, 'Ashkum'],
   [/\bMarguerite\b/g, '[Marguerite](/mˌɑɹɡəɹˈit/)'],
@@ -125,6 +127,7 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   'Stranger': 'stranger',
   'Harbour patrol': 'hailer',
   'Requins lookout': 'lookout',
+  Pilot: 'pilot',
 };
 
 /** How one line is delivered, where it differs from its piece's: a fine-print line read fast, a caller in the studio. */

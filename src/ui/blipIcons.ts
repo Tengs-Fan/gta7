@@ -189,6 +189,16 @@ export const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: numbe
       ctx.lineTo(0.46 * s, 0.3 * s);
       ctx.closePath();
     }),
+  plane: (ctx, s) =>
+    whiteShape(ctx, () => {
+      ctx.moveTo(0, -0.46 * s);
+      for (const d of [1, -1]) {
+        const side = [[0.082, -0.36], [0.09, -0.18], [0.44, 0], [0.44, 0.1], [0.08, 0.02], [0.055, 0.26], [0.19, 0.37], [0.19, 0.43], [0, 0.39]];
+        if (d < 0) side.reverse();
+        for (const [x, z] of side) ctx.lineTo(d * s * x, s * z);
+      }
+      ctx.closePath();
+    }),
   // Cedar Harbour's speedboat berth.
   anchor: (ctx, s) =>
     whiteLines(ctx, s * 0.115, () => {

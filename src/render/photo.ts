@@ -25,6 +25,9 @@ export class PhotoCamera {
   private readonly range: number;
   private readonly eye: number;
   private readonly nose: number;
+  private readonly flying: boolean;
+  private readonly viewYaw: number;
+  private readonly viewPitch: number;
   readonly subject = new THREE.Vector3();
   forward = false;
   hidePlayer = false;
@@ -37,6 +40,19 @@ export class PhotoCamera {
   constructor(private readonly ctl: CameraController, private readonly sim: ViewState, private readonly p: Character) {
     const camera = ctl.camera;
     this.saved = new THREE.PerspectiveCamera().copy(camera, false);
+    const dir = this.saved.getWorldDirection(this.direction);
+    this.viewYaw = Math.atan2(dir.x, dir.z);
+    this.viewPitch = Math.asin(dir.y);
+    this.flying = p.state === 'inFlight';
+    if (this.flying) {
+      this.subject.copy(ctl.flight.frame.position);
+      this.subject.y += 2.1;
+      this.range = Math.max(22, this.subject.distanceTo(camera.position));
+      this.eye = this.subject.y;
+      this.nose = 0;
+      this.reset();
+      return;
+    }
     const car = p.vehicle;
     const pos = car?.pos ?? p.pos;
     const swimming = p.state === 'swimming';
@@ -50,12 +66,11 @@ export class PhotoCamera {
   }
 
   reset(): void {
-    const d = this.saved.getWorldDirection(this.direction);
-    this.yaw = Math.atan2(d.x, d.z);
-    this.pitch = clamp(Math.asin(d.y), -1.3, 0.12);
+    this.yaw = this.viewYaw;
+    this.pitch = this.flying ? this.viewPitch : clamp(this.viewPitch, -1.3, 0.12);
     this.zoom = 1;
     this.shiftX = this.shiftY = 0;
-    this.forward = false;
+    this.forward = this.flying;
   }
 
   /** Movement is in fractions of the width and height of the image. */
@@ -98,7 +113,14 @@ export class PhotoCamera {
     const pos = cam.position.copy(this.subject);
     const d = this.direction;
     this.hidePlayer = this.forward;
-    if (this.forward) {
+    const fromSeat = this.forward && this.flying;
+    if (fromSeat) {
+      // Keep the aircraft bank and the position of the selected lens on entry.
+      pos.copy(this.saved.position);
+      cam.quaternion.copy(this.saved.quaternion);
+      cam.rotateOnWorldAxis(d.set(0, 1, 0), this.yaw - this.viewYaw);
+      cam.rotateX(this.pitch - this.viewPitch);
+    } else if (this.forward) {
       // On a vehicle, just over the bonnet. Under cover stop below the ceiling.
       pos.y += this.reach(pos, d.set(0, 1, 0), this.eye - pos.y);
       if (this.nose > 0) {
@@ -112,9 +134,10 @@ export class PhotoCamera {
       pos.addScaledVector(d, reach);
       this.hidePlayer = reach < 0.6;
     }
-    cam.rotation.set(this.pitch, this.yaw + Math.PI, 0, 'YXZ');
-    cam.near = 0.1;
-    cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(29)) / this.zoom));
+    if (!fromSeat) cam.rotation.set(this.pitch, this.yaw + Math.PI, 0, 'YXZ');
+    cam.near = fromSeat ? this.saved.near : 0.1;
+    const halfFov = fromSeat ? this.saved.fov / 2 : 29;
+    cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(halfFov)) / this.zoom));
     // Lens shift keeps the horizon level and the boom fixed when composing off-centre.
     cam.setViewOffset(cam.aspect, 1, this.shiftX * cam.aspect, this.shiftY, cam.aspect, 1);
     cam.updateMatrixWorld();

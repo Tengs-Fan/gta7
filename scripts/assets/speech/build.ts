@@ -41,7 +41,7 @@ interface Take {
   text: string;
   speed: number;
   /** Heard down a phone line or a radio link. */
-  phone?: boolean;
+  phone?: boolean | 'headset';
 }
 
 /** One clip: its takes in order, with a pause between them. */
@@ -86,7 +86,7 @@ for (const line of dialogueLines(world)) {
   const role = SPEAKERS[line.speaker];
   if (!role) throw new Error(`No voice for "${line.speaker}": add the speaker to SPEAKERS in script.ts`);
   const id = `dlg-${role}-${hash(line.text).slice(0, 10)}`;
-  clips.push({ id, takes: [{ voice: CAST[role], text: line.text, speed: 1 }] });
+  clips.push({ id, takes: [{ voice: CAST[role], text: line.text, speed: 1, phone: role === 'pilot' ? 'headset' : false }] });
   index.dialogue[dialogueKey(line.speaker, line.text)] = id;
 }
 for (const [role, phrase] of [...dispatchPhrases(world).map((p) => ['dispatch', p] as const), ...sheriffPhrases().map((p) => ['sheriff', p] as const)]) {
@@ -156,7 +156,7 @@ for (const [stop, lines] of Object.entries(MONORAIL_PA.lines)) {
 }
 
 /** What a clip is made from: a clip with the same is the same recording. */
-const says = (c: Clip) => JSON.stringify(c.takes.map((t) => [t.voice, t.speed, spoken(t), !!t.phone]));
+const says = (c: Clip) => JSON.stringify(c.takes.map((t) => [t.voice, t.speed, spoken(t), t.phone ?? false]));
 if (process.env.GTA7_SPEECH_LIST) {
   writeFileSync(process.env.GTA7_SPEECH_LIST, JSON.stringify(Object.fromEntries(clips.map((c) => [c.id, says(c)])), null, 1));
   process.exit(0);
@@ -284,7 +284,11 @@ for (const c of clips) {
   c.takes.forEach((t, i) => {
     if (i > 0) parts.push(new Float32Array(Math.round((t.voice === c.takes[i - 1]!.voice ? PAUSE_SAME : PAUSE_TURN) * RATE)));
     const x = trim(readWav(wavOf(t)));
-    if (t.phone) phoneLine(x);
+    if (t.phone === 'headset') {
+      // A cabin intercom keeps a little more body and air than a phone.
+      biquad(x, 'highpass', 200);
+      biquad(x, 'lowpass', 4200);
+    } else if (t.phone) phoneLine(x);
     parts.push(x);
   });
   const x = new Float32Array(parts.reduce((s, p) => s + p.length, 0));

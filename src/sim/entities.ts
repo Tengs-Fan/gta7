@@ -36,7 +36,7 @@ export type CharacterAct = (typeof CHARACTER_ACTS)[number];
 /** Numbers from here on, in place of a prop's (Character.seatProp), are seats of stone: a landmark's, solid under the tag 'bench'. */
 export const STONE_SEATS = 2e6;
 
-export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming';
+export type CharState = 'normal' | 'knocked' | 'dead' | 'inVehicle' | 'entering' | 'swimming' | 'inFlight';
 
 /** A vehicle's headlight switch: `auto` follows the dark. */
 export type LampSwitch = 'auto' | 'on' | 'off';

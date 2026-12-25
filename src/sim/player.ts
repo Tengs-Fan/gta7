@@ -43,6 +43,7 @@ export class PlayerController {
   private jackedDriver: Character | null = null;
   private lastX = 0;
   private lastZ = 0;
+  private wasFlying = false;
   /** Current point-blank aim convergence: how far (rad) the aim is turned from the camera ray's yaw. */
   private converge = 0;
   /** Last vehicle the player entered (for mission checks). */
@@ -105,10 +106,12 @@ export class PlayerController {
     const p = this.p.character;
     const pos = this.p.pos();
     const d = Math.hypot(pos.x - this.lastX, pos.z - this.lastZ);
-    if (d < 20) {
+    const flying = p.state === 'inFlight';
+    if (d < 20 && !flying && !this.wasFlying) {
       if (p.vehicle) this.p.progress.stats.distanceDriven += d;
       else this.p.progress.stats.distanceOnFoot += d;
     }
+    this.wasFlying = flying;
     this.lastX = pos.x;
     this.lastZ = pos.z;
   }
