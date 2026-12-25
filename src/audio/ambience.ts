@@ -515,6 +515,8 @@ export interface AmbienceFrame extends AmbienceInput {
   /** Pan (-1 left .. 1 right) toward the sea and toward the traffic. */
   seaPan: number;
   trafficPan: number;
+  /** How far the outside bed recedes inside Tideglass, 0..1. */
+  gallery?: number;
   /** Metres to Eternal Rest Cemetery's bell tower and the pan toward it (none: no bell in earshot). */
   bell?: { dist: number; pan: number };
   /** The pan (-1 left .. 1 right) toward Lake Collines and toward the campground's fire. */
@@ -572,6 +574,7 @@ export class Ambience {
   private readonly glide = new Glider();
   /** Loop generators still to run, one per update (spreads the start-up cost over frames). */
   private readonly pending: Array<() => void> = [];
+  private gallery = 0;
   private lastOneShot = -Infinity;
   private surfDrift = 0;
   private surfSource: AudioBufferSourceNode | null = null;
@@ -687,14 +690,22 @@ export class Ambience {
     g.set(this.surfFilter.frequency, 1200 + 4800 * clamp(1 - (shore - 15) / 165, 0, 1), now, 1);
     if (this.surf.pan) g.set(this.surf.pan.pan, clamp(f.seaPan, -0.85, 0.85), now, 0.4, 0, 0.03);
     if (this.traffic.pan) g.set(this.traffic.pan.pan, clamp(f.trafficPan, -0.7, 0.7), now, 0.6, 0, 0.03);
-    g.set(this.carFilter.frequency, f.inVehicle ? 900 : OPEN_HZ, now, 0.3);
+    // Only the outside bed fades through the entrance. The projection shares
+    // its bus, but bypasses this stage, as do the scanner and other alerts.
+    const gallery = f.gallery ?? 0;
+    if (gallery !== this.gallery) {
+      this.gallery = gallery;
+      g.set(this.out.gain, 1 - 0.90 * gallery, now, 0.11);
+    }
+    const cutoff = gallery > 0 ? OPEN_HZ * (700 / OPEN_HZ) ** gallery : f.inVehicle ? 900 : OPEN_HZ;
+    g.set(this.carFilter.frequency, cutoff, now, gallery > 0 ? 0.12 : 0.3);
     // Successive waves differ a little in length.
     this.surfDrift -= dt;
     if (this.surfDrift <= 0 && this.surfSource) {
       this.surfDrift = 10 + this.random() * 6;
       this.surfSource.playbackRate.setTargetAtTime(0.9 + this.random() * 0.2, now, 3);
     }
-    this.oneShotsFor(dt, now, l, f);
+    this.oneShotsFor(dt * (1 - gallery), now, l, f);
     if (f.bell && f.bell.dist < BELL_RANGE && bellTolls(this.lastHours, f.hours)) this.toll(now + 0.05, f.bell);
     this.lastHours = f.hours;
   }

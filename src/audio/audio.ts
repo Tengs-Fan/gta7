@@ -16,6 +16,7 @@ import { STREETCAR_DOORS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { attractionOf } from '../world/attractions';
 import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
+import { TIDEGLASS } from '../world/country/inlet';
 import { lakeGap } from '../world/country/lakeland';
 import type { Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -35,6 +36,7 @@ import { PoliceScanner } from './scanner';
 import { eagerClips, SpeechBank } from './speech';
 import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
+import { galleryLevel, InsidePassage } from './tideglass';
 import { softGroundAt } from '../render/city/verges';
 import { PA_RANGE, TrainVoice, type Hearing } from './trainVoice';
 import { StreetcarVoice, strikeBell } from './streetcarVoice';
@@ -110,6 +112,7 @@ export class AudioEngine {
   private noise!: AudioBuffer;
   private engine: EngineVoice | null = null;
   private ambience: Ambience | null = null;
+  private gallery: InsidePassage | null = null;
   private hornNodes: { osc1: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
   private hornKind: VehicleKind | null = null;
   /** The player's vehicle (id, -1: none) and where its headlight switch stood at the last frame: a click when that moves, not on getting into another. */
@@ -241,6 +244,7 @@ export class AudioEngine {
   private applyVolumes(): void {
     if (!this.mixer) return;
     this.mixer.setVolumes(this.volumes.master, this.volumes.music, this.volumes.sfx);
+    if (!this.volumes.master || !this.volumes.sfx) this.leaveGallery();
   }
 
   /** Mutes the world (effects, vehicle, ambience, radio) under the pause menu, map, shop or crash screen without stopping the radio clock. */
@@ -251,6 +255,7 @@ export class AudioEngine {
     this.radio.setPaused(paused);
     this.mixer?.setPaused(paused);
     this.dialogue?.setPaused(paused);
+    if (paused) this.leaveGallery();
   }
 
   /** Runs a sound routine; an audio bug is logged once and never reaches the game loop. */
@@ -267,6 +272,7 @@ export class AudioEngine {
 
   attach(sim: ViewState, localPlayerId = 0): void {
     this.localPlayerId = localPlayerId;
+    this.leaveGallery();
     for (const u of this.unsub) u();
     this.unsub = [];
     this.subtitleTimer = 0;
@@ -1206,7 +1212,7 @@ export class AudioEngine {
       this.confirm = null;
       if (this.ready()) this.safely(() => this.hitConfirm(confirm));
     }
-    if (!this.ready()) return;
+    if (!this.ready()) return this.leaveGallery();
     this.safely(() => this.updateVoices(dt, sim, inGame));
   }
 
@@ -1362,6 +1368,12 @@ export class AudioEngine {
     return this.water;
   }
 
+  private leaveGallery(): void {
+    if (!this.gallery) return;
+    this.gallery.close();
+    this.gallery = null;
+  }
+
   private updateAmbience(dt: number, sim: ViewState, inGame: boolean, t: number): void {
     const L = this.listener;
     // A broken camera pose keeps the bed as it was rather than reading NaN places.
@@ -1374,7 +1386,8 @@ export class AudioEngine {
     let w = 0;
     let sx = 0;
     let sz = 0;
-    const own = this.me(sim).character.vehicle;
+    const me = this.me(sim);
+    const { pos: p, vehicle: own } = me.character;
     for (const v of sim.vehicles) {
       if (v === own || v.removed || v.destroyed || !(v.speed > 1)) continue;
       const dx = v.pos.x - L.x;
@@ -1391,10 +1404,10 @@ export class AudioEngine {
     f.district = world.districtAt(L.x, L.z);
     f.hours = sim.clock.hours;
     f.shoreDist = shore.dist;
-    f.height = inGame ? this.me(sim).character.pos.y : L.y;
+    f.height = inGame ? p.y : L.y;
     f.traffic = clamp(w / 2.5, 0, 1);
     f.inVehicle = this.inVehicle;
-    f.wanted = this.me(sim).wanted.level;
+    f.wanted = me.wanted.level;
     f.seaPan = shore.dirX * rx + shore.dirZ * rz;
     f.trafficPan = w > 0 ? (sx * rx + sz * rz) / w : 0;
     const cemetery = attractionOf(world.layout, 'cemetery');
@@ -1408,6 +1421,11 @@ export class AudioEngine {
     f.lakePan = bearingPan(LAKE_CENTRE.x - L.x, LAKE_CENTRE.z - L.z, rx, rz);
     f.fireDist = Math.hypot(fire.x - L.x, fire.z - L.z);
     f.firePan = bearingPan(fire.x - L.x, fire.z - L.z, rx, rz);
+    f.gallery = inGame && !own && world.layout.plan.name === 'lakefront' ? galleryLevel(p.x, p.y, p.z) : 0;
+    if (f.gallery > 0 && !this.paused && this.volumes.master && this.volumes.sfx) {
+      this.gallery ??= new InsidePassage(this.ctx!, this.mixer!.ambBus, this.noise, this.nodes);
+      this.gallery.update(t, f.gallery, bearingPan(TIDEGLASS.x - p.x, TIDEGLASS.z - p.z, rx, rz));
+    } else if (this.gallery) this.leaveGallery();
     this.ambience!.update(dt, t, f);
   }
 }
