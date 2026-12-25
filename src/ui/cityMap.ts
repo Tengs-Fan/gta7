@@ -3,7 +3,8 @@
 // (streets, outlines, frames, the coast) in world metres, at any scale: the radar's picture and the map screen are the
 // same drawing.
 
-import { HARBOUR, harbourBuildings, QUAY } from '../world/country/harbour';
+import { PAVILION, RAVEN, ravenContours, seawallPoint, SUMMIT_TRAILS, TRAILHEAD } from '../world/country/raven';
+import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
 import { countryDetails, hatchPatches, woodland } from './countryMap';
 import { EAST_ELM } from '../world/eastElm';
 import { GANGS } from '../sim/gangs';
@@ -205,6 +206,89 @@ function shadeOf(rises: readonly Rise[], r: Rise, dry: (x: number, z: number) =>
   return { canvas, x: b.minX, z: b.minZ, w: w * SHADE_CELL, h: h * SHADE_CELL };
 }
 
+// The same walk a bike follows on the ground, with the entrance left open between the two city lawns.
+const SEAWALL = Float64Array.from(Array.from({ length: 180 }, (_, i) => {
+  const p = seawallPoint(i / 180);
+  return [p.x, p.z];
+}).flat());
+
+function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): void {
+  const ink = radar ? RADAR : PAPER;
+  const block = radar ? RADAR_BLOCK : BLOCK;
+  const contours = ravenContours();
+  ctx.save();
+  ctx.beginPath();
+  for (const p of contours[0]!) trace(ctx, p, true);
+  ctx.fillStyle = block.park[0];
+  ctx.fill();
+  ctx.strokeStyle = ink.shoreLine;
+  ctx.lineWidth = Math.min(1.2 / k, 2);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = ink.sand;
+  ctx.lineWidth = 12;
+  ctx.stroke();
+  for (const level of contours.slice(1)) {
+    ctx.beginPath();
+    for (const p of level) if (p.length > 30) trace(ctx, p, true);
+    ctx.fillStyle = radar ? '#527f7326' : '#5e80361b';
+    ctx.strokeStyle = radar ? '#529590' : '#69914f';
+    ctx.lineWidth = Math.min(0.8 / k, 1.4);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+  fillRect(ctx, QUAY, block.downtown[0]);
+  fillRect(ctx, { ...QUAY, maxX: -2871 }, ink.wood);
+  fillRect(ctx, { ...QUAY, minX: -2871, maxX: -2852 }, block.park[0]);
+  for (const minZ of [-24, 225]) fillRect(ctx, { minX: -2868, maxX: -2503, minZ, maxZ: minZ + 27 }, block.park[0]);
+  for (const b of harbourBuildings) {
+    fillRect(ctx, b, block.downtown[b.h > TALL ? 2 : 1]);
+    if (!radar && k > 0.65) {
+      ctx.strokeStyle = '#51463185';
+      ctx.lineWidth = 0.9 / k;
+      ctx.strokeRect(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ);
+      if (b.h > TALL) fillRect(ctx, { minX: b.minX + 4, minZ: b.minZ + 4, maxX: b.maxX - 4, maxZ: b.maxZ - 4 }, '#6f5e4f');
+    }
+  }
+  ctx.fillStyle = radar ? '#295957' : '#728e54';
+  ctx.beginPath();
+  for (let i = layout.country.firstProp; i < layout.props.length; i++) {
+    const p = layout.props[i]!;
+    if (p.x > QUAY.maxX || (p.kind !== 'pine' && p.kind !== 'tree')) continue;
+    const r = p.scale * (p.kind === 'pine' ? 4.1 : 3.5);
+    ctx.moveTo(p.x + r, p.z);
+    ctx.arc(p.x, p.z, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const trail of SUMMIT_TRAILS) trace(ctx, trail, false);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = ink.street;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(PAVILION.x, PAVILION.z, 16, 0, Math.PI * 2);
+  ctx.fillStyle = ink.gravel;
+  ctx.fill();
+  ctx.fillStyle = ink.wood;
+  ctx.fillRect(PAVILION.x - 11.5, PAVILION.z - 7, 23, 14);
+  fillRect(ctx, TRAILHEAD, ink.quay);
+  ctx.beginPath();
+  trace(ctx, SEAWALL, true);
+  ctx.moveTo(-2740, -65);
+  ctx.lineTo(-2740, 16);
+  ctx.strokeStyle = radar ? '#54c8b5' : '#348f86';
+  ctx.lineWidth = Math.max(11, 2.3 / k);
+  ctx.stroke();
+  ctx.strokeStyle = ink.street;
+  ctx.lineWidth = Math.max(8, 1.3 / k);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Draws the whole map in world metres; the context's transform is the caller's, `k` its pixels to the metre. */
 export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' | 'radar' = 'paper'): void {
   const radar = mode === 'radar';
@@ -235,6 +319,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     ctx.globalAlpha = a;
     ctx.lineWidth = w;
     shoreline();
+    if (layout.plan.name === 'lakefront') for (const p of ravenContours()[0]!) trace(ctx, p, true);
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
     ctx.stroke();
     ctx.beginPath();
@@ -426,19 +511,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   ctx.imageSmoothingEnabled = true;
   for (const s of hillshade(world)) ctx.drawImage(s.canvas, s.x, s.z, s.w, s.h);
 
-  if (layout.plan.name === 'lakefront') {
-    fillRect(ctx, QUAY, block.downtown[0]);
-    fillRect(ctx, { ...QUAY, minX: -2871, maxX: -2852 }, block.park[0]);
-    for (const minZ of [-24,225]) fillRect(ctx, { minX: -2868, maxX: -2503, minZ, maxZ: minZ+27 }, block.park[0]);
-    for (const p of layout.props) {
-      if (p.x > QUAY.maxX || (p.kind !== 'pine' && p.kind !== 'tree')) continue;
-      ctx.beginPath();
-      ctx.arc(p.x, p.z, p.kind === 'tree' ? 2.8 : 5, 0, Math.PI * 2);
-      ctx.fillStyle = block.park[1];
-      ctx.fill();
-    }
-    for (const b of harbourBuildings) fillRect(ctx, b, block.downtown[b.h > TALL ? 2 : 1]);
-  }
+  if (layout.plan.name === 'lakefront') paintHarbour(ctx, layout, k, radar);
 
   // Buildings, the tall ones darker, each with a fine edge once there is room for one.
   // (The dome over the bowl is drawn with the landmarks.)
@@ -648,7 +721,11 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     ...(world.eastElm.size ? [{ text: EAST_ELM, x: 221, z: -143, size: 14, kind: 'place' as const, from: 0.75 }] : []),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...(layout.plan.name === 'lakefront' ? [
-      { text: HARBOUR, x: -2690, z: -69, size: 17, kind: 'region' as const, from: 0 },
+      { text: HARBOUR, x: -2682, z: 262, size: 17, kind: 'region' as const, from: 0 },
+      { text: RAVEN, x: -2772, z: -202, size: 15, kind: 'district' as const, from: 0.45 },
+      { text: NARROWS, ...rect(SPAN), z: 96, size: 12, kind: 'place' as const, from: 0.64 },
+      { text: 'Lookout', x: PAVILION.x, z: PAVILION.z - 24, size: 12, kind: 'place' as const, from: 0.9 },
+      { text: 'Driftwood Cove', x: -2951, z: -146, size: 12, kind: 'water' as const, from: 0.9 },
       { text: 'Public Market', ...rect(harbourBuildings[2]!), size: 13, kind: 'place' as const, from: 0.85 },
     ] : []),
     ...layout.headlands.filter((h) => h.rects.length && h.rects[0] !== QUAY && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),

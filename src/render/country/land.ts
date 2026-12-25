@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { assets } from '../assets';
 import { Rng } from '../../core/rng';
+import { RAVEN_BOX } from '../../world/country/raven';
 import { WATER_Y } from '../../world/constants';
 import { boulder } from '../city/coast';
 import { FENCE_RUN } from '../../world/country/farms';
@@ -108,13 +109,18 @@ function bounds(p: Float64Array): Rect {
 export function landMap(view: CountryView): LandMap {
   const world = view.world;
   const c = world.layout.country;
-  const P = new Painter(c.bounds);
+  const hasPark = world.layout.plan.name === 'lakefront';
+  const P = new Painter(hasPark ? { ...c.bounds, minX: RAVEN_BOX.minX } : c.bounds);
   const R = 0;
   const G = 1;
   const B = 2;
   const A = 3;
   // How lush: the wild ground and the valley dry, the farm plots' pastures and the town's lawns green.
   for (let k = A; k < P.data.length; k += 4) P.data[k] = 77;
+  if (hasPark) {
+    const r = RAVEN_BOX;
+    P.each(r.minX, r.minZ, r.maxX, r.maxZ, 0, A, (x, z) => 0.81 + Math.cos(x / 17) * Math.sin(z / 19) * 0.14);
+  }
   for (const plot of c.plots) {
     const lush = plot.kind === 'farm' ? 0.85 : plot.kind === 'town' ? 0.7 : plot.kind === 'venue' ? 0.55 : 0.3;
     P.each(plot.rect.minX, plot.rect.minZ, plot.rect.maxX, plot.rect.maxZ, 10, A, (x, z) => lush * (1 - smooth(0, 10, rectDist(plot.rect, x, z))));

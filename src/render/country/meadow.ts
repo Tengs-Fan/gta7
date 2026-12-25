@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { assets } from '../assets';
+import { RAVEN_BOX, bankEdge, trailEdge } from '../../world/country/raven';
 import { onCountyGrass } from '../../world/country';
 import { hashInts, mkRect, rectContains, type Rect } from '../../world/layout';
 import { swayOnWind } from './lake';
@@ -149,7 +150,8 @@ export class Meadow {
     const country = world.layout.country;
     const tile = { minX: ti * TILE, minZ: tj * TILE, maxX: (ti + 1) * TILE, maxZ: (tj + 1) * TILE };
     const touches = (r: Rect) => r.maxX > tile.minX && r.minX < tile.maxX && r.maxZ > tile.minZ && r.minZ < tile.maxZ;
-    const ground = country.land.some(touches) || (country.shore !== null && country.shore.at((ti + 0.5) * TILE, (tj + 0.5) * TILE) < TILE);
+    const park = world.layout.plan.name === 'lakefront' && touches(RAVEN_BOX);
+    const ground = park || country.land.some(touches) || (country.shore !== null && country.shore.at((ti + 0.5) * TILE, (tj + 0.5) * TILE) < TILE);
     const off = this.off.filter(touches);
     const lanes = this.lanes.filter(([ax, az, bx, bz, w]) => touches({ minX: Math.min(ax, bx) - w, minZ: Math.min(az, bz) - w, maxX: Math.max(ax, bx) + w, maxZ: Math.max(az, bz) + w }));
     const clumps: Array<{ x: number; z: number; rank: number; land: readonly [number, number, number, number]; i: number; j: number }> = [];
@@ -158,7 +160,9 @@ export class Meadow {
       for (let j = tj * n; j < (tj + 1) * n; j++) {
         const x = (i + unit(i, j, 21)) * CELL;
         const z = (j + unit(i, j, 22)) * CELL;
-        if (!onCountyGrass(country, x, z) || off.some((r) => rectContains(r, x, z))) continue;
+        if (park) {
+          if (!rectContains(RAVEN_BOX, x, z) || bankEdge(x, z) <= 0 || trailEdge(x, z) < 0.32) continue;
+        } else if (!onCountyGrass(country, x, z) || off.some((r) => rectContains(r, x, z))) continue;
         const land = this.land(x, z);
         // Bare in patches, as the ground's own noise has it; sparse among the needles.
         if (land[1] > 0.3 || unit(i, j, 23) < 0.12 + land[2] * 1.1 - land[0] * 0.4) continue;
@@ -213,7 +217,7 @@ export class Meadow {
     if (!this.enabled || Math.hypot(x - this.at.x, z - this.at.y) < 1) return;
     const { bounds, isles } = this.view.world.layout.country;
     const near = (b: Rect) => x >= b.minX - REACH && x <= b.maxX + REACH && z >= b.minZ - REACH && z <= b.maxZ + REACH;
-    if (!near(bounds) && !(isles && near(isles))) {
+    if (!near(bounds) && !(isles && near(isles)) && !(this.view.world.layout.plan.name === 'lakefront' && near(RAVEN_BOX))) {
       for (const s of this.pool) s.mesh.visible = false;
       this.at.set(x, z);
       return;

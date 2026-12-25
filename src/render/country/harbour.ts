@@ -6,6 +6,7 @@ import { boxC, pitched } from './parts';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, type RGB } from '../geo';
 import type { CountryView } from './index';
+import { buildRavenHead } from './raven';
 import { buildNarrows } from './narrows';
 import { buildHarbourTowers } from './burrardTowers';
 
@@ -41,7 +42,9 @@ export function buildHarbour(view: CountryView): void {
   planks.flat(QUAY.minX, QUAY.minZ, -2871, QUAY.maxZ, CURB_H + 0.004, { kind: 'world', scale: 3 });
   view.add(planks.build(), view.city.wet.patch(view.city.surface('wood')), { name: 'cedar-boardwalk', split: false });
   const lawn = new GeoBuilder(false);
-  for (const z of [-24, 225]) lawn.flat(-2868, z, -2503, z + 27, CURB_H + 0.005, { kind: 'world', scale: 5 });
+  for (const [x0, z0, x1, z1] of [[-2868, -24, -2745, 3], [-2735, -24, -2503, 3], [-2868, 225, -2503, 252]] as const) {
+    lawn.flat(x0, z0, x1, z1, CURB_H + 0.005, { kind: 'world', scale: 5 });
+  }
   lawn.flat(-2868, 3, -2852, 225, CURB_H + 0.005, { kind: 'world', scale: 5 });
   view.add(lawn.build(), view.city.wet.patch(view.city.surface('grass')), { name: 'cedar-lawn', split: false });
   // Street stalls leave a wide break around the courier's loading bay.
@@ -76,7 +79,7 @@ export function buildHarbour(view: CountryView): void {
     }
   }
   for (const p of view.world.layout.props)
-    if (p.x < QUAY.maxX && p.kind === 'tree') {
+    if (p.x < QUAY.maxX && p.z > QUAY.minZ && p.kind === 'tree') {
       boxC(stalls, p.x - 0.74, CURB_H, p.z - 0.74, p.x + 0.74, CURB_H + 0.018, p.z + 0.74, [0.087, 0.057, 0.038]);
     }
   view.add(stalls.build(), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), {
@@ -84,6 +87,7 @@ export function buildHarbour(view: CountryView): void {
     shadow: true,
     split: false,
   });
+  buildRavenHead(view);
   buildNarrows(view);
   buildHarbourTowers(view, harbourBuildings);
 }

@@ -8,6 +8,7 @@ import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './c
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
+import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { harbourBuildings, pavements, PRODUCE_STANDS, PYLONS, QUAY } from './country/harbour';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
@@ -144,6 +145,10 @@ export class StaticWorld {
     }
     this.streetcar = street;
     if (this.layout.plan.name === 'lakefront') {
+      for (const x of [PAVILION.x - 8, PAVILION.x + 8]) {
+        for (const z of [PAVILION.z - 5, PAVILION.z + 5]) this.grid.addBox(x - 0.36, z - 0.36, x + 0.36, z + 0.36, PAVILION.y, PAVILION.y + 6.4, 'pillar');
+      }
+      this.grid.addBox(-2728.24, -52, -2727.76, -48, CURB_H, CURB_H + 2.6, 'wall');
       for (const b of harbourBuildings) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, b.h, 'building');
       for (const x of PRODUCE_STANDS) this.grid.addBox(x - 1.9, 105, x + 1.9, 106.3, CURB_H, 1.22, 'wall');
       for (const x of PYLONS) for (const z of [108.3, 123.7]) this.grid.addBox(x - 1, z - 0.8, x + 1, z + 0.8, SEABED_Y, 39, 'wall');
@@ -472,6 +477,7 @@ export class StaticWorld {
       return CURB_H + riseAt(this.layout.rises, x, z);
     }
     if (x < b.landMinX || z < b.landMinZ || z > b.landMaxZ || x > b.beachEndX) {
+      if (x <= RAVEN_BOX.maxX && z < RAVEN_BOX.maxZ && this.layout.plan.name === 'lakefront') return ravenGround(x, z);
       const h = headlandAt(this.layout, x, z);
       if (h && x <= QUAY.maxX) return pavements.some(r => rectContains(r, x, z)) ? CURB_H : 0;
       return h ? h.y + riseAt(this.layout.rises, x, z) : countryGround(this.layout.country, x, z);

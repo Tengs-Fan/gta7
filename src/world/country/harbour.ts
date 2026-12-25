@@ -2,12 +2,16 @@
 // sheriff's radio region, but has city blocks with footpaths on both sides of each road.
 import { CURB_H, WATER_Y } from '../constants';
 import { IDENTITY, planRect } from '../frame';
-import { addProp, mkRect, PARAPET_T, rectContains, type CityLayout, type Rect } from '../layout';
+import { addProp, mkRect, PARAPET_T, rectContains, rectCZ, type CityLayout, type Rect } from '../layout';
+import { isRavenHead, plantRavenHead, RAVEN } from './raven';
 import type { CountryRoad } from './index';
 
 export const HARBOUR = 'Cedar Harbour';
 export const NARROWS = 'Cedar Narrows Bridge';
 export const QUAY = mkRect(-2890, -26, -2500, 256);
+export const CEDAR_PIER_HEAD = mkRect(-3008, 109, -2992, 136);
+/** A dry spot to board from and to route to, opposite the speedboat on the west face. */
+export const CEDAR_LANDING = { x: CEDAR_PIER_HEAD.minX + 1, z: rectCZ(CEDAR_PIER_HEAD) };
 export const SPAN = mkRect(-2500, 107, -2280, 125);
 export const COLUMNS = [-2840, -2740, -2640, -2540];
 export const ROWS = [16, 116, 216];
@@ -15,6 +19,7 @@ export const PYLONS = [-2464, -2330];
 
 export function harbourZone(layout: CityLayout, x: number, z: number): string | null {
   if (x > SPAN.maxX || layout.plan.name !== 'lakefront') return null;
+  if (isRavenHead(x, z)) return RAVEN;
   return rectContains(QUAY, x, z) ? HARBOUR : rectContains(SPAN, x, z) ? NARROWS : null;
 }
 
@@ -102,8 +107,8 @@ export function layHarbour(layout: CityLayout, region: string): void {
   }
   // The timber fishing pier with fingers off its north face, just beyond the market.
   const pier = (rect: Rect) => layout.decks.push({ name: 'Marina', rect, frame: IDENTITY, y: 0.38, bridge: false });
-  pier(mkRect(-2992, 116, QUAY.minX, 126));
-  pier(mkRect(-3008, 109, -2992, 136));
+  pier(mkRect(CEDAR_PIER_HEAD.maxX, 116, QUAY.minX, 126));
+  pier(CEDAR_PIER_HEAD);
   for (let i = 0; i < 5; i++) {
     const x = -2904 - 18 * i;
     pier(mkRect(x - 1.5, 90, x + 1.5, 116));
@@ -139,8 +144,9 @@ export function layHarbour(layout: CityLayout, region: string): void {
     addProp(layout, 'lamp', -2887, z + 5, Math.PI / 2, 1);
   }
   for (let x = -2870; x < -2510; x += 17) {
-    for (const z of [-9, 237]) addProp(layout, 'pine', x, z + 3 * Math.sin(x), x, 0.95 + 0.22 * Math.sin(x));
+    for (const z of [-9, 237]) if (z > 0 || Math.abs(x + 2740) > 8) addProp(layout, 'pine', x, z + 3 * Math.sin(x), x, 0.95 + 0.22 * Math.sin(x));
   }
+  plantRavenHead(layout);
 }
 
 // The white truck sign by the market, and the loading bay on Pacific Way.
