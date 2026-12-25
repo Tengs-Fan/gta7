@@ -1221,6 +1221,18 @@ const SHOP_DESIGNS: ShopDesign[] = [
 /** Atlas cells of the shop fronts: one per design, cells 0 to SHOP_CELLS - 1. */
 export const SHOP_CELLS = SHOP_DESIGNS.length;
 export const SHOPS: readonly ShopFront[] = SHOP_DESIGNS.map(({ name, tag, awning, beach, hours, street, blade }) => ({ name, tag, awning, beach, hours, street, blade }));
+
+/** Reuse the painted shops' original artwork on the modelled enamel signs. */
+export function shopIdentity(shop: number) {
+  const d = SHOP_DESIGNS[shop]!;
+  return {
+    neon: d.neon,
+    logo(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, ink: string) {
+      d.logo(new Painter(ctx, x - size / 2, y - size / 2, 1, 1, size, size), 0.5, 0.5, 0.85, ink);
+    },
+  };
+}
+
 /** The room look of every shop (by SHOPS index) and, last, the bank's lobby. */
 export const ROOM_LOOK: readonly RoomLook[] = [
   ...SHOP_DESIGNS.map((d) => d.room),

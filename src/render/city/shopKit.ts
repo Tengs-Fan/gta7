@@ -10,6 +10,7 @@ import { DOOR_H, SIDE_WALL, type Place, type RoomKind } from '../../world/shops'
 import { GeoBuilder, type RGB } from '../geo';
 import { standSpots } from '../placed';
 import { BANK_STEP_TOP, CELL_DESIGN, DOOR_OPENING, DOOR_U, SHOPS } from '../textures';
+import { shopIdentity } from '../textures/storefront';
 import { canvas, toTexture } from '../textures/misc';
 import { patchBuildingFog, type BuildingUniforms } from './facadeShader';
 import { ALWAYS_OPEN, BANK_HOURS, FRONT_LIT_GLSL, packHours } from './openHours';
@@ -276,7 +277,21 @@ export class ShopKit {
     w.box(m + 0.05, w.len - m - 0.05, -0.02, thick - 0.004, s0, s1 - 0.02, board === 1 ? lin(0x6f7172) : mul(frame, 0.8), 't');
     w.box(m - 0.02, w.len - m + 0.02, -0.02, 0.17, s1 - 0.02, s1 + 0.05, mul(frame, 1.08));
     this.signs.seed = hours;
-    w.quad([[m + 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s1 - 0.05], [m + 0.08, thick, s1 - 0.05]], signUv(plan.shop, board, (w.len - 2 * m - 0.16) / (s1 - s0 - 0.08)), [board === 1 ? 1 : 0.16, r(8), 0], this.signs);
+    w.quad([[m + 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s1 - 0.05], [m + 0.08, thick, s1 - 0.05]], signUv(plan.shop, board, (w.len - 2 * m - 0.16) / (s1 - s0 - 0.08)), [board === 2 ? 2 : board === 1 ? 1 : 0.16, r(8), 0], this.signs);
+    // The pier is clear of the canopy on both sides. Keep the two arms on this storey.
+    if (SHOPS[plan.shop]!.blade && r(17) < 0.55 && band >= 3.8) {
+      const steel = w.on(this.covers);
+      const y = Math.max(2.85, band - 1.75);
+      const end = y + 3.15;
+      const metal = lin(0x282731);
+      for (const h of [y + 0.14, band - 0.28]) steel.box(0.01, 0.15, -0.03, 0.59, h, h + 0.09, metal);
+      steel.box(0, 0.16, 0.52, 1.35, y, end, metal, 'e');
+      steel.quad([[0.16, 0.52, y], [0, 0.52, y], [0, 0.52, end], [0.16, 0.52, end]], [0,0,1,0,1,1,0,1], metal);
+      for (const side of [0, 0.16]) {
+        const [a, b] = side ? [1.35, 0.52] : [0.52, 1.35];
+        w.quad([[side,a,y], [side,b,y], [side,b,end], [side,a,end]], bladeFace(plan.shop), [2,0,0], this.signs);
+      }
+    }
     this.signs.seed = 0;
     // Swan-neck lamps over a painted board.
     if (board !== 1 && plan.awning === 'none') {
@@ -942,7 +957,47 @@ const SIGN_KINDS = 3;
 const SIGN_W = 1024;
 const SIGN_H = 104;
 const SIGN_COLS = 2;
-const SIGN_ROWS = Math.ceil((SHOPS.length * SIGN_KINDS) / SIGN_COLS);
+const BOARD_ROWS = Math.ceil((SHOPS.length * SIGN_KINDS) / SIGN_COLS);
+const SIGN_ROWS = BOARD_ROWS + 5;
+const BLADE_W = Math.floor(SIGN_W * SIGN_COLS / SHOPS.length);
+
+function bladeFace(i: number): number[] {
+  const l = (i * BLADE_W + 3) / (SIGN_W * SIGN_COLS);
+  const r = ((i + 1) * BLADE_W - 3) / (SIGN_W * SIGN_COLS);
+  const b = 3 / (SIGN_ROWS * SIGN_H);
+  const t = 5 / SIGN_ROWS - b;
+  return [l,b,r,b,r,t,l,t];
+}
+
+/** Vertical porcelain cabinet with a bent neon border and an arrow pointing to the entrance below. */
+function paintBlade(m: CanvasRenderingContext2D, i: number, name: string, tube: string): void {
+  const word = name === 'LAUNDROMAT' ? 'WASH' : name === 'PHARMACY' ? 'RX' : name;
+  m.save();
+  m.translate(i * BLADE_W, BOARD_ROWS * SIGN_H);
+  m.fillStyle = '#161824';
+  m.fillRect(0, 0, BLADE_W, 520);
+  m.translate(BLADE_W / 2, 0);
+  m.strokeStyle = tube;
+  m.lineWidth = 5;
+  m.shadowColor = tube;
+  m.shadowBlur = 8;
+  m.strokeRect(-43, 12, 86, 496);
+  m.textAlign = 'center';
+  m.textBaseline = 'middle';
+  const pitch = 355 / word.length;
+  m.font = '900 ' + Math.min(88, pitch) + 'px Arial, sans-serif';
+  m.fillStyle = '#fff3cf';
+  for (let j = 0; j < word.length; j++) m.fillText(word[j]!, 0, 37 + pitch * (j + 0.5), 66);
+  m.lineWidth = 9;
+  m.beginPath();
+  m.moveTo(0, 407);
+  m.lineTo(0, 477);
+  m.moveTo(-25, 450);
+  m.lineTo(0, 478);
+  m.lineTo(25, 450);
+  m.stroke();
+  m.restore();
+}
 /** The boards' lettering is drawn for a board this much wider than high. */
 const SIGN_ASPECT = 9;
 
@@ -968,6 +1023,8 @@ export function shopSignTexture(): THREE.CanvasTexture {
   const [c, m] = canvas(SIGN_W * SIGN_COLS, SIGN_H * SIGN_ROWS);
   const h = (a: number, b: number) => hashInts(a, b, 0x516e) / 4294967296;
   SHOPS.forEach((s, i) => {
+    const identity = shopIdentity(i);
+    if (s.blade) paintBlade(m, i, s.name, identity.neon);
     for (let k = 0; k < SIGN_KINDS; k++) {
       const n = i * SIGN_KINDS + k;
       const x = (n % SIGN_COLS) * SIGN_W;
@@ -995,30 +1052,50 @@ export function shopSignTexture(): THREE.CanvasTexture {
         m.fillRect(x, y + SIGN_H - 15, SIGN_W, 6);
         m.font = FACES[1 + Math.floor(h(i, 4) * 3)]!;
         spaced(5);
-        m.fillText(name, x + SIGN_W / 2, mid - 5);
+        m.fillText(name, x + SIGN_W / 2, mid - 5, 530);
         // Seams between the acrylic sheets.
         m.fillStyle = 'rgba(60,52,40,0.45)';
         for (const q of [0.34, 0.67]) m.fillRect(x + SIGN_W * q, y, 2, SIGN_H);
-      } else {
-        const [bg, ink] = k === 0 ? BOARDS[Math.floor(h(i, 5) * BOARDS.length)]! : (['#202122', '#b9b6ac'] as const);
+      } else if (k === 0) {
+        const [bg, ink] = BOARDS[Math.floor(h(i, 5) * BOARDS.length)]!;
         m.fillStyle = bg;
         m.fillRect(x, y, SIGN_W, SIGN_H);
-        if (k === 0) {
-          m.strokeStyle = ink;
-          m.globalAlpha = 0.55;
-          m.lineWidth = 2.5;
-          m.strokeRect(x + 14, y + 10, SIGN_W - 28, SIGN_H - 20);
-          m.globalAlpha = 1;
-        }
-        m.font = FACES[k === 0 ? (h(i, 6) < 0.6 ? 0 : 3) : 2]!;
-        spaced(k === 0 ? 7 : 15);
-        if (k === 2) {
-          // Standing letters drop a shade on the board.
-          m.fillStyle = 'rgba(0,0,0,0.65)';
-          m.fillText(name, x + SIGN_W / 2 + 5, mid + 8);
-        }
+        m.strokeStyle = ink;
+        m.lineWidth = 2.5;
+        m.strokeRect(x + 14, y + 10, SIGN_W - 28, SIGN_H - 20);
+        m.font = FACES[h(i, 6) < 0.6 ? 0 : 3]!;
+        spaced(7);
         m.fillStyle = ink;
-        m.fillText(name, x + SIGN_W / 2, mid + 3);
+        m.fillText(name, x + SIGN_W / 2, mid + 3, 530);
+      } else {
+        // Bent tubing on enamel. The hot core and the coloured spill share the shop's switch.
+        const accent = identity.neon;
+        m.fillStyle = '#141b24';
+        m.fillRect(x, y, SIGN_W, SIGN_H);
+        m.translate(x + SIGN_W / 2, mid);
+        m.shadowColor = accent;
+        m.shadowBlur = 9;
+        m.fillStyle = accent;
+        m.font = 'bold 78px Arial, sans-serif';
+        spaced(9);
+        const width = Math.min(600, m.measureText(name).width);
+        for (const side of [-1, 1]) {
+          m.save();
+          m.scale(side, 1);
+          m.translate(width / 2 + 32, 0);
+          for (const dy of [-13, 0, 13]) m.fillRect(Math.abs(dy), dy - 3, 465 - width / 2 - Math.abs(dy), 6);
+          m.restore();
+        }
+        m.strokeStyle = accent;
+        m.lineWidth = 5;
+        m.strokeText(name, 0, 4, 600);
+        m.fillStyle = '#fff2cf';
+        m.fillText(name, 0, 4, 600);
+      }
+      if (k !== 2) {
+        const ink = k === 1 ? LIGHTBOX[Math.floor(h(i, 3) * LIGHTBOX.length)]! : identity.neon;
+        const offset = Math.min(265, m.measureText(name).width / 2) + 60;
+        for (const side of [-1, 1]) identity.logo(m, x + SIGN_W / 2 + side * offset, mid - 3, 72, ink);
       }
       spaced(0);
       // Rain streaks from the moulding and dirt along the foot.
@@ -1133,7 +1210,14 @@ export function shopSignMaterial(bu: BuildingUniforms, nu: NightUniforms): THREE
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSign = vec3(color.r, color.g, aSeed);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nflat varying vec3 vSign;\nuniform float uHour;\nuniform float uNight;${FRONT_LIT_GLSL}`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * uNight * frontLit(0.0, vSign.z, uHour, 0.0) * (vSign.x > 0.5 ? vec3(1.25, 1.14, 0.95) : vec3(0.75, 0.55, 0.34) * (0.35 + 0.65 * fract(vMapUv.y * 28.5)));');
+      .replace('#include <emissivemap_fragment>', `
+        float openSign = frontLit(0.0, vSign.z, uHour, 0.0);
+        vec3 glow = vSign.x > 0.5 ? vec3(1.25, 1.14, 0.95) : vec3(0.75, 0.55, 0.34) * (0.35 + 0.65 * fract(vMapUv.y * ${SIGN_ROWS.toFixed(1)}));
+        if (vSign.x > 1.5) {
+          float tube = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+          totalEmissiveRadiance += diffuseColor.rgb * smoothstep(0.02, 0.35, tube) * openSign * (0.6 + 5.0 * uNight);
+        } else totalEmissiveRadiance += diffuseColor.rgb * uNight * openSign * glow;
+      `);
     patchBuildingFog(shader, bu);
   };
   mat.customProgramCacheKey = () => 'gta7-shop-signs';

@@ -63,3 +63,36 @@ describe('shop windows', () => {
     expect(WINDOW_VERTEX_PARS).not.toMatch(/undefined|NaN/);
   });
 });
+
+describe('shop sign cabinets', () => {
+  it('faces both approaches with upright lettering and the same hours as the fascia', async () => {
+    const { ShopKit } = await import('../../src/render/city/shopKit');
+    const shop = SHOPS.findIndex(s => s.name === 'LAUNDROMAT');
+    const kit = new ShopKit();
+    for (let seed = 0; seed < 24; seed++) {
+      kit.shop({ ax: 0, az: 0, bx: 6, bz: 0, y0: 0, y1: 4.5, gap: 1, seed },
+        { shop, awning: 'striped', color: 0, building: 42, index: seed, side: 'S', seed });
+    }
+    const geometry = kit.signs.build();
+    const pos = geometry.getAttribute('position');
+    const normal = geometry.getAttribute('normal');
+    const uv = geometry.getAttribute('uv');
+    const hours = geometry.getAttribute('aSeed');
+    const sides = new Set<number>();
+    let fascia = -1;
+    for (let i = 0; i < pos.count; i += 4) {
+      if (normal.getZ(i) > 0.99) {
+        fascia = hours.getX(i);
+        continue;
+      }
+      sides.add(normal.getX(i));
+      expect(hours.getX(i)).toBe(fascia);
+      expect(pos.getY(i)).toBeGreaterThan(2.8);
+      expect(pos.getY(i + 2)).toBeGreaterThan(pos.getY(i));
+      expect(uv.getY(i + 2)).toBeGreaterThan(uv.getY(i));
+      expect(uv.getX(i + 1)).toBeGreaterThan(uv.getX(i));
+      expect(uv.getY(i + 2)).toBeLessThan(0.15);
+    }
+    expect(sides).toEqual(new Set([-1, 1]));
+  });
+});
