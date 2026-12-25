@@ -62,12 +62,18 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Radio next / previous (vehicle) | R / Q | D-pad right / left |
 | Enter / exit vehicle (also carjacks) | F or Enter | Y |
 | Interact: missions, shop, save, retry, skip dialogue | E | D-pad up |
-| Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
+| Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), Beacon Run (Muskie at Cedar Pier), the Seawall Sprint (Viper at Raven Head), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
 | Phone (on foot), answer a call | Tab | D-pad right |
 | Camera distance (in a streetcar: from your seat, or from above) | V | R3 |
 | Look back (in a vehicle) | Hold C | Hold R3 |
 | Map | M | Back |
 | Pause | Esc or P | Start |
+| Open Photo Mode in single player | Pause → Photo Mode | Pause → Photo Mode |
+| Orbit or look around in Photo Mode | Drag or arrow keys | Left stick |
+| Zoom the lens | Wheel or + / − | RB / LB |
+| Switch between orbit and forward views | V | R3 |
+| Switch between rotating and shifting the frame | C | Y |
+| Reset camera / hide guides / save PNG | F / Tab / Enter | L3 / X / A |
 | Menus | W S or Up Down choose, A D or Left Right adjust, Enter or Space confirm, Esc or Backspace back | D-pad or left stick choose and adjust, A confirm, B back |
 
 - Keys are matched by position and named here as on a US QWERTY keyboard, as bound by default; SETTINGS > Key bindings rebinds any keyboard action.
@@ -107,11 +113,17 @@ To play with friends on your network, run the optional multiplayer server (see [
 
 ## What's in the game
 
+- **Finding your way.** M opens the map around you. Travel clears the mist, V toggles it for a full view, and F switches between local and regional views. Tab opens the legend and C opens the checklist. Hidden packages have clues instead of pins at their exact locations.
+- **On foot and behind the wheel.** An armed officer who dies on dry land leaves a gun and one magazine for 30 seconds. Walk over the gun to pick it up. At speed, a direct hit can fell a tree. A glancing blow or a thick trunk can still stop your car.
 - **East Elm.** Walk along Elm Street opposite Saint-Azur General and look for the heron on Hôtel Lucerne. If hurt, press E at the striped green awning of East Elm Kitchen for a free meal worth up to 40 health, once per game day during the session.
   Ask at 7th Hand Books for a clue to a package you still need. You can see who is browsing the vinyl shop or hanging around Club Orbit as the neighbourhood changes after dark.
 - **Cedar Harbour.** Take Coyote Pass Road through the ridge and follow Valley Loop around the vineyard to its west side. Turn west on Pacific Way and cross the green suspension bridge. The public market is on the right just before Seawall Drive. Stop a car or bike by the truck sign and press T to deliver produce to Les Collines Valley, Dry Creek and East Elm Kitchen. The deliveries count toward the Azur Express courier run.
   Save at the West End Hotel door on Seawall Drive across from the boardwalk. Autosaves from the harbour and Raven Head also put you here when you continue.
   At Cedar Pier, walk out to the anchor at the far end. Press F to board the Muskie speedboat. The anchor on the map disappears while the berth is empty.
+- **Beacon Run.** At Cedar Pier, board the Muskie and press T while stopped. A daytime start advances the clock to dusk. Steer through 22 pairs of amber lights in order. Blue shows the next turn and green marks a pair you’ve checked.
+  Slow down for Glass Gap and stop at the first Marine Works slip, close enough to step ashore. Dock within 3:15 for $660, earn another $240 for an undamaged hull and $200 for finishing in 2:10 or less.
+- **Glass Inlet.** On the Cedar Harbour side of the bridge, take Fir Street south to the glowing globe. Walk between the two brass lights at Tideglass and follow the circular gallery around the orca projection. For a photograph without your character, change to forward view in Photo Mode.
+- **Kiln Point.** Continue around the inlet to find Hot Glass, the painted silos and four murals in the lantern-lit lane. For a shorter route, line up a fast car on Cedar Street facing south from Pacific Way. Follow the orange arrows and aim for at least 150 km/h at the Glass Gap ramp.
 - **Raven Head.** Follow Cedar Street north from the market district to the green trailhead board. Both summit paths reach the timber lookout above the Narrows.
   For the Seawall Sprint, get on the red Viper with F, press T and stop on the chequered line. Hold the throttle through the countdown, ease off at the cove and ride through all 20 gates.
   The 1.06 km lap pays up to $900 for a gold time of 36 seconds. Silver takes 46 seconds and bronze takes 65. Your best time appears in Stats and the event is optional for 100% completion.
@@ -276,7 +288,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   Headlights come on by themselves in the dark (and under dark skies), and L, or B on a gamepad, switches a vehicle's lamps on or off: on by day they show as running lights, and each vehicle keeps its switch when you get out and back in.
   At night headlights light the road ahead the way a lamp does, adding the same light to a dark county road and to lamp-lit asphalt, so a car's beam under a street lamp reads as lit road, not as a light shining at you.
   Cars wade through the surf off the beach but sink in deep water, where the people in them swim out or drown, and Azur Pier and the Marina deck can be driven onto, and off.
-  Six stunt ramps each pay a unique stunt bonus once, for the first clean jump off it (a jump again shows its distance and air time and pays nothing); the sixth is a hay-bale kicker on Hollister Farm's lane, which throws you down the aisle through the corn.
+  Seven stunt ramps pay a bonus on your first clean landing at each. Repeats show distance and air time. Try the hay-bale kicker down the corn rows on Hollister Farm or clear the water at Glass Gap. Any six count for full completion.
   Corn falls flat under the bumper and only takes a little speed off a car.
   Drive off Azur Point's cliffs and the car sails into the bay and sinks; jump off on foot from more than 8 m up and you come up swimming with a CLIFF DIVE bonus of $100, once a game day.
   The place for it is the gap in the lookout's rail in front of the lighthouse, where a sign says NO DIVING: there the water is deep right under the edge, while the bluffs to either side stand on a strip of beach.
@@ -453,7 +465,7 @@ The STATS screen's completion percentage is made of these shares; a row's own to
 | --- | --- |
 | 40% | Story missions, all contacts together |
 | 15% | Hidden packages |
-| 10% | Unique stunt jumps |
+| 10% | Any six unique stunt jumps |
 | 10% | Rampages |
 | 5% | Taxi fares (to 10), vigilante level 5, Street Run medals |
 | 10% | Paramedic level 5, firefighter level 5, the Gull Regatta, Hill Climb and Gravel Gulch medals, a courier run, Lou's export list |
@@ -498,6 +510,7 @@ The map's legend toggles are remembered with the settings.
 | Lightning flashes (off: storms keep their rain and lightning events, without the sky and light flash) | On / Off | On |
 | Resolution scale | 50–100% | 100% |
 | FPS cap | 30, 60, Unlimited | Unlimited |
+| FPS monitor (average delivered FPS and 95th percentile frame time over two seconds of play) | On / Off | Off |
 | Subtitle size | Small, Normal, Large | Normal |
 | Camera shake (off: also no speed rumble, no kerb knocks, no lean in turns and no speed blur) | On / Off | On |
 | Reduced motion (the driving camera stays close behind: no swing in turns, no surge, no widening lens; in-person scenes hold still) | On / Off | the system's setting |
