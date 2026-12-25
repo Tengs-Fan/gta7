@@ -175,6 +175,15 @@ function walk(m: Marker, boom: number, fov: number, side: number, aspect: number
 }
 
 describe('a marker is a marker from across the street and no wash over the frame near it', () => {
+  it('same-colour locations have their own readable signs which turn with the camera', () => {
+    const view = new MarkerView();
+    const cam = lensAt(-10, 2, -8, 1, -0.1, 1);
+    view.syncMarkers([{ ...save, id: 'garage', kind: 'garage' }, { ...save, id: 'arcade', kind: 'business' }, { ...save, id: 'lou', kind: 'mission', color: 0xff4fa3 }], 0, cam);
+    const signs = view.group.children.map((g) => g.getObjectByName('icon') as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>);
+    expect(signs.map((s) => s.material.map?.name)).toEqual(['location-garage', 'location-$', 'location-L']);
+    for (const sign of signs) expect(sign.quaternion.equals(cam.quaternion)).toBe(true);
+  });
+
   it('walking up to one, through it and out of it, on the foot boom, the far zoom and aiming, landscape and portrait', () => {
     for (const m of [save, race]) {
       for (const [boom, fov, aiming] of [[FOOT_BOOM, 60, false], [FOOT_BOOM_FAR, 68, false], [FOOT_BOOM_AIM, 52, true]] as const) {

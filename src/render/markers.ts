@@ -17,9 +17,11 @@ import { helicopterModel, poseHelicopter } from './helicopter';
 import { pickupRingMaterial } from './pickupRing';
 import { pickupModel } from './weaponModels';
 
+import { interactionSign, interactionBeam } from './textures/interactionSign';
 import { objectivePin } from './textures/misc';
 
 const beamTex = beamTexture();
+const locationLight = interactionBeam();
 const carPin = objectivePin(true);
 const personPin = objectivePin(false);
 
@@ -175,7 +177,7 @@ function poolTexture(): THREE.DataTexture {
 
 /**
  * An interaction marker nearer the lens than the player fades out (unless he stands in it): there its beam (a column 2.2 m
- * across) and its diamond fill the frame or are cut by its edge, as the safehouse save marker beside the New Game spawn
+ * across) and its sign fill the frame or are cut by its edge, as the safehouse save marker beside the New Game spawn
  * did in the game's first frame. It is measured against the camera's boom (`MarkerFrame.boom`, how far back from him the
  * settled camera stands, whatever the zoom, the Field of view setting or the water make that): drawn in full while its
  * axis is within MARKER_FADE_FAR of as deep along the view as he is, gone once it is MARKER_FADE_NEAR nearer the lens than
@@ -208,7 +210,7 @@ export const MARKER_LEAVE = 1;
  * Past its edge, the marker he is stepping off is not kept right in front of the lens: there it is drawn only as far as
  * the camera is from its axis, none of it within MARKER_LENS_NEAR (m), all of it from MARKER_LENS_FAR, coming in over his
  * last 0.3 m inside the marker. Aiming (a 2.4 m boom) with his back to one he just stepped off puts the camera within a
- * metre of its axis, its diamond filling a corner of the frame. Walking straight out of one with the camera a 3.2 m boom
+ * metre of its axis, its sign filling a corner of the frame. Walking straight out of one with the camera a 3.2 m boom
  * behind him, the camera reaches its beam (1.1 m round the axis) as he is 2.1 m out: between his last 0.3 m in it and
  * then, 0.8 m of his walk, the lens's share comes down linearly in the distance and the lesser of it and his own fade is
  * drawn. Multiplied, with smoothsteps, they took 0.066 of the beam's opacity in one frame at a sprint, where 0.05 shows
@@ -222,8 +224,8 @@ export const MARKER_LENS_FAR = 2;
  */
 export const MARKER_ALPHA = 0.28;
 /**
- * Aiming in a marker swings the short aiming boom round its axis, its floating diamond hanging in front of the lens: while
- * the aim button is held there the diamond fades out (by how far in the marker he is, the band MARKER_LEAVE uses), at
+ * Aiming in a marker swings the short aiming boom round its axis, its floating sign hanging in front of the lens: while
+ * the aim button is held there the sign fades out (by how far in the marker he is, the band MARKER_LEAVE uses), at
  * MARKER_AIM_RATE (1/s, a fifth of a second for the whole fade), shrinking by up to MARKER_AIM_SHRINK as it goes, and
  * comes back as fast once he lets go or steps out.
  * The beam stays: it is a faint, see-through column, and it is what shows him he is in the marker.
@@ -249,19 +251,19 @@ const BEAM_FOOT = 0.15;
  */
 export const MARKER_COVER_FULL = 0.025;
 export const MARKER_COVER_RING = 0.065;
-export const MARKER_RING_HEIGHT = 0.16;
+export const MARKER_RING_HEIGHT = 0.12;
 /**
  * What is drawn fades out as its own walls, seen along the sight line's slope, take from MARKER_COVER_DIM to
  * MARKER_COVER_GONE: a ring that would still fill the frame (through a scope a few metres off) is not drawn. Standing in
- * one, his ring takes 2% from the foot camera and 4% aiming over his shoulder.
+ * one, his ring takes about 1.5% from the foot camera and 3% aiming over his shoulder.
  */
 export const MARKER_COVER_DIM = 0.035;
 export const MARKER_COVER_GONE = 0.08;
 /**
- * The floating diamond is at most this share of the frame's height (0.64 m tall, it is that from 8.5 m on the foot
+ * The floating sign is at most this share of the frame's height (0.64 m tall, it is that from 11.1 m on the foot
  * lens): beside the New Game spawn it was a fifth of the frame's height.
  */
-export const MARKER_DIAMOND_MAX = 0.065;
+export const MARKER_DIAMOND_MAX = 0.05;
 /**
  * Far off it is at least this share of the frame's height, growing to at most MARKER_DIAMOND_GROW times its size: on
  * the foot lens 0.64 m is 1.6% of the frame from 30 m, a dozen pixels of 900, which by day over a sunlit street was
@@ -269,9 +271,9 @@ export const MARKER_DIAMOND_MAX = 0.065;
  */
 export const MARKER_DIAMOND_MIN = 0.025;
 export const MARKER_DIAMOND_GROW = 2.5;
-/** The diamond's height (m) at scale 1: the octahedron's two radii. */
+/** The sign's height (m) at scale 1. */
 const DIAMOND_SIZE = 0.64;
-/** How high (m over the column's foot) the diamond floats in a column, and over a ring (clear of his head standing in it). */
+/** How high (m over the column's foot) the sign floats in a column, and over a ring (clear of his head standing in it). */
 const DIAMOND_Y = 1.7;
 const DIAMOND_Y_RING = 2.35;
 
@@ -296,18 +298,18 @@ export function markerCover(camera: THREE.PerspectiveCamera, x: number, foot: nu
 }
 
 /**
- * The scale of a diamond at (x, y, z) for `camera`: 1, but no more than MARKER_DIAMOND_MAX of the frame's height near
+ * The scale of a sign at (x, y, z) for `camera`: 1, but no more than MARKER_DIAMOND_MAX of the frame's height near
  * the lens, and no less than MARKER_DIAMOND_MIN of it far off (up to MARKER_DIAMOND_GROW). The frame's height is taken
- * at the diamond's distance from the lens, so it keeps its size as the view pans.
+ * at the sign's distance from the lens, so it keeps its size as the view pans.
  */
 export function diamondScale(camera: THREE.PerspectiveCamera, x: number, y: number, z: number): number {
   const c = camera.position;
-  // The scale at which the diamond is all of the frame's height.
+  // The scale at which the sign is all of the frame's height.
   const frame = (2 * Math.hypot(x - c.x, y - c.y, z - c.z)) / (camera.projectionMatrix.elements[5]! * DIAMOND_SIZE);
   return Math.min(MARKER_DIAMOND_MAX * frame, THREE.MathUtils.clamp(MARKER_DIAMOND_MIN * frame, 1, MARKER_DIAMOND_GROW));
 }
 
-/** How far over its foot (m) a marker's beam and diamond reach. */
+/** How far over its foot (m) a marker's beam and sign reach. */
 const MARKER_TOP = 2.15;
 
 /** The distance from a camera at `cam` to the axis of a marker at (x, z) from its foot at `foot` to MARKER_TOP over it. */
@@ -425,7 +427,7 @@ interface PickupShape {
 export class MarkerView {
   readonly group = new THREE.Group();
   private readonly markerViews = new Map<string, THREE.Group>();
-  /** The `time` of the last syncMarkers, for easing the diamonds' aim fade. */
+  /** The `time` of the last syncMarkers, for easing the signs' aim fade. */
   private markerTime = 0;
   private readonly objectivePool: THREE.Group[] = [];
   private readonly arrowPool: THREE.Sprite[] = [];
@@ -438,8 +440,8 @@ export class MarkerView {
   // All objectives share geometry; only their colour and horizontal radius differ.
   private readonly objectiveGeo = this.objectiveGeometry(false);
   private readonly objectiveGlowGeo = this.objectiveGeometry(true);
-  private readonly markerIconGeo = new THREE.OctahedronGeometry(0.32, 0);
-  private readonly markerMats = new Map<number, { beam: THREE.MeshBasicMaterial; icon: THREE.MeshStandardMaterial }>();
+  private readonly markerIconGeo = new THREE.PlaneGeometry(DIAMOND_SIZE, DIAMOND_SIZE);
+  private readonly markerMats = new Map<string, { beam: THREE.MeshBasicMaterial; icon: THREE.MeshBasicMaterial }>();
   /** By pickup kind, and a weapon pickup by its weapon (`weapon:<id>`): it shows that weapon's own model. */
   private readonly iconGeos = new Map<string, PickupShape>();
   private readonly iconMats = new Map<string, THREE.MeshStandardMaterial>();
@@ -455,7 +457,7 @@ export class MarkerView {
    * Mirrors the interaction markers. Given the camera (and its `view`), each fades out near it (see markerFade), except
    * one the player (at `player`) stands in or has just stepped off (MARKER_LEAVE, MARKER_LENS_NEAR), and one farther than
    * `reach` m from it, fully fogged, is not drawn; what is drawn of it takes the form its share of the frame allows (a
-   * column, sinking to a ring as it nears: MARKER_COVER_FULL) with its diamond no larger than MARKER_DIAMOND_MAX. Each
+   * column, sinking to a ring as it nears: MARKER_COVER_FULL) with its sign no larger than MARKER_DIAMOND_MAX. Each
    * stands on the ground `groundAt` gives under it (a pier's deck, a quay), or on the sidewalk's height without it.
    */
   syncMarkers(markers: readonly Marker[], time: number, camera?: THREE.PerspectiveCamera, player?: { x: number; z: number }, aiming = false, reach = Infinity, view?: MarkerFrame, groundAt?: (x: number, z: number) => number): void {
@@ -470,11 +472,15 @@ export class MarkerView {
       let g = this.markerViews.get(m.id);
       if (!g) {
         g = new THREE.Group();
-        let mats = this.markerMats.get(m.color);
+        // Several places share a colour (garage and arcade, for instance).
+        const key = m.kind + '/' + m.color;
+        let mats = this.markerMats.get(key);
         if (!mats) {
-          // The icon is always `transparent`: flipping it when the aim fade starts would change its shader program.
-          mats = { beam: beamMaterial(m.color, MARKER_ALPHA), icon: new THREE.MeshStandardMaterial({ color: m.color, emissive: m.color, emissiveIntensity: 1.2, roughness: 0.3, transparent: true }) };
-          this.markerMats.set(m.color, mats);
+          const beam = beamMaterial(m.color, MARKER_ALPHA);
+          beam.map = locationLight;
+          const icon = new THREE.MeshBasicMaterial({ map: interactionSign(m), transparent: true, alphaTest: 0.015 });
+          mats = { beam, icon };
+          this.markerMats.set(key, mats);
         }
         // Its own beam and icon materials (clones share the cached one's program): each marker fades on its own.
         const beam = new THREE.Mesh(this.beamGeo, mats.beam.clone());
@@ -522,14 +528,14 @@ export class MarkerView {
       const icon = g.getObjectByName('icon') as THREE.Mesh | undefined;
       if (icon) {
         const k = smooth(0, 1, aimK);
-        const mat = icon.material as THREE.MeshStandardMaterial;
-        icon.rotation.y = time * 2;
+        const mat = icon.material as THREE.MeshBasicMaterial;
+        if (camera) icon.quaternion.copy(camera.quaternion);
         // Over a ring it floats over his head: at the column's 1.7 m it hid his head when he stood in it.
         icon.position.y = THREE.MathUtils.lerp(DIAMOND_Y, DIAMOND_Y_RING, ring) + Math.sin(time * 3) * 0.12;
         const cap = camera ? diamondScale(camera, m.x, foot + icon.position.y, m.z) : 1;
         icon.scale.setScalar(fade * cap * (1 - MARKER_AIM_SHRINK * k));
         mat.opacity = 1 - k;
-        // Solid, it writes depth as an opaque diamond would; fading, it must not hide the beam or what is behind it.
+        // Solid, it writes depth as an opaque sign would; fading, it must not hide the beam or what is behind it.
         mat.depthWrite = k === 0;
         icon.visible = k < 1;
       }
