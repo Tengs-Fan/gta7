@@ -1,26 +1,37 @@
-// Foam rings spreading on the sea where something splashed: one instanced draw of flat quads that ride the sea's
-// waves (the sea's own displacement, render/waves.ts), lit by the scene like the smoke layer.
+// Expanding impact rings and streaks of churn behind swimmers share one instanced draw.
+// Both follow the sea's own displacement (render/waves.ts), lit by the scene like the smoke layer.
 
 import * as THREE from 'three';
 import { strokePeriod } from './people/swim';
+import type { SwimContacts } from './people/swimContacts';
 import { WATER_Y } from '../world/constants';
 import { seaHeightAt, seaWaveUniforms, waveUniformsOf, type SeaWaveUniforms } from './sea';
 import { SEA_WAVES_GLSL, WAVE_UNIFORMS } from './waves';
 
 const RING_VS = /* glsl */ `
 attribute vec4 iRing;
+attribute vec4 iWash;
 varying vec2 vQ;
 varying float vA;
+varying vec2 vWash;
 #include <common>
 #include <fog_pars_vertex>
 ${SEA_WAVES_GLSL}
 void main() {
   vQ = position.xz;
   vA = iRing.w;
+  vWash = vec2(iWash.w, iRing.z);
   vec2 p = iRing.xy + position.xz * iRing.z;
+  float lift = 0.05;
+  if (iWash.w > 0.0) {
+    // A narrow patch aligned with the stroke. Back out the horizontal swell at contact so the
+    // patch starts under the hand, then let the wave carry it as it breaks up.
+    p = iRing.xy + iWash.xy * vQ.x + vec2(-iWash.y, iWash.x) * (iWash.z * vQ.y);
+    p -= uDisplace * seaDisplace(p).xz * (1.0 - iRing.z);
+    lift = 0.014 + 0.027 * max(0.0, 1.0 - dot(vQ, vQ)) * (1.0 - iRing.z);
+  }
   vec3 d = uDisplace * seaDisplace(p);
-  // A hand's breadth over the surface it follows, so the sea never cuts through it.
-  vec4 mvPosition = viewMatrix * vec4(p.x + d.x, ${WATER_Y.toFixed(1)} + 0.05 + d.y, p.y + d.z, 1.0);
+  vec4 mvPosition = viewMatrix * vec4(p.x + d.x, ${WATER_Y.toFixed(1)} + lift + d.y, p.y + d.z, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`;
@@ -28,28 +39,70 @@ void main() {
 const RING_FS = /* glsl */ `
 varying vec2 vQ;
 varying float vA;
+varying vec2 vWash;
 uniform vec3 uLight;
 #include <common>
 #include <fog_pars_fragment>
-void main() {
+float impact() {
   float r = length(vQ);
   float ring = smoothstep(0.5, 0.86, r) * (1.0 - smoothstep(0.88, 1.0, r));
   // Foam breaks up round the ring, and a faint film stays inside it. The bearing is left at 0 at the centre, where
   // atan(0, 0) is undefined (a NaN there would be spread over the frame by the bloom).
   ring *= 0.7 + 0.3 * sin((r > 1e-4 ? atan(vQ.y, vQ.x) : 0.0) * 7.0 + r * 11.0);
-  float a = vA * max(ring, 0.18 * (1.0 - smoothstep(0.6, 0.9, r)));
+  return max(ring, 0.18 * (1.0 - smoothstep(0.6, 0.9, r)));
+}
+
+float bubble(vec2 p) {
+  vec3 v = fract(p.xyx * 0.1031);
+  v += dot(v, v.yzx + 33.33);
+  return fract((v.x + v.y) * v.z);
+}
+float froth(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f *= f * (3.0 - 2.0 * f);
+  return mix(mix(bubble(i), bubble(i + vec2(1,0)), f.x),
+             mix(bubble(i + vec2(0,1)), bubble(i + 1.0), f.x), f.y);
+}
+float churn() {
+  float t = vWash.y;
+  vec2 uv = vQ * vec2(5.2, 8.4) + vWash.x * vec2(3.8, 7.7);
+  float curl = froth(uv * 0.56 + vec2(0.0, t));
+  float foam = froth(mat2(0.8, 0.6, -0.6, 0.8) * uv + vec2(curl * 1.8, t * 0.7));
+  float beads = froth(mat2(2.7, -1.4, 1.4, 2.7) * uv + vec2(curl * 2.0, t * 1.8));
+  // Feather the irregular outside of the boil and dissolve into flecks of foam.
+  vec2 q = vec2(vQ.x * (1.05 + 0.18 * vQ.y) + 0.4 * (curl - 0.5), vQ.y);
+  float cover = 1.0 - smoothstep(0.25, 0.99, dot(q, q) + 0.37 * (0.5 - curl));
+  cover *= 1.0 - smoothstep(0.64, 1.0, dot(vQ, vQ));
+  float swirl = smoothstep(0.24 + 0.22 * t, 0.82, mix(foam, beads, 0.38));
+  float tips = smoothstep(0.50 + 0.15 * t, 0.80, beads);
+  return cover * (0.12 * (1.0 - t) + 0.88 * swirl) * (0.44 + 0.56 * tips);
+}
+void main() {
+  bool wash = vWash.x > 0.0;
+  float a = vA * (wash ? churn() : impact());
   if (a < 0.004) discard;
-  gl_FragColor = vec4(vec3(0.9, 0.94, 0.95) * uLight, a);
+  vec3 foam = wash ? vec3(0.58, 0.85, 0.95) : vec3(0.9, 0.94, 0.95);
+  gl_FragColor = vec4(foam * uLight, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`;
+
+/** Swimmers make ripples within this distance (m) of the camera, the nearest SWIM_MAX of them. */
+export const SWIM_RANGE = 60;
+export const SWIM_MAX = 3;
+export { SWIM_STROKE, SWIM_TREAD } from './people/swim';
+// Leave the whole impact pool available even with three swimmers kicking six times a cycle.
+const WASH_SLOTS = SWIM_MAX * 12;
 
 export class FoamRings {
   readonly mesh: THREE.Mesh;
   private readonly geo: THREE.InstancedBufferGeometry;
   private readonly mat: THREE.ShaderMaterial;
   private readonly iRing: Float32Array;
+  private readonly iWash: Float32Array;
+  private readonly wash = new Float32Array(WASH_SLOTS * 3);
+  private nextWash = 0;
   private readonly x: Float32Array;
   private readonly z: Float32Array;
   private readonly radius: Float32Array;
@@ -66,8 +119,10 @@ export class FoamRings {
     this.geo = new THREE.InstancedBufferGeometry();
     this.geo.index = base.index;
     this.geo.setAttribute('position', base.getAttribute('position'));
-    this.iRing = new Float32Array(max * 4);
+    this.iRing = new Float32Array((max + WASH_SLOTS) * 4);
+    this.iWash = new Float32Array(this.iRing.length);
     this.geo.setAttribute('iRing', new THREE.InstancedBufferAttribute(this.iRing, 4).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('iWash', new THREE.InstancedBufferAttribute(this.iWash, 4).setUsage(THREE.DynamicDrawUsage));
     this.geo.instanceCount = 0;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: RING_VS,
@@ -81,7 +136,7 @@ export class FoamRings {
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
-    const f = () => new Float32Array(max);
+    const f = () => new Float32Array(max + WASH_SLOTS);
     this.x = f();
     this.z = f();
     this.radius = f();
@@ -108,9 +163,25 @@ export class FoamRings {
     this.alpha[i] = alpha;
   }
 
+  /** A stroke leaves a narrow patch along the course (fx, fz). Width and length are half extents. */
+  churn(x: number, z: number, fx: number, fz: number, width: number, length: number, life: number, alpha: number): void {
+    const j = this.nextWash;
+    this.nextWash = (j + 1) % WASH_SLOTS;
+    const i = this.max + j;
+    this.x[i] = x;
+    this.z[i] = z;
+    this.radius[i] = width;
+    this.age[i] = 0;
+    this.life[i] = life;
+    this.alpha[i] = alpha;
+    this.wash[j * 3] = fx;
+    this.wash[j * 3 + 1] = fz;
+    this.wash[j * 3 + 2] = length;
+  }
+
   update(dt: number): void {
     let n = 0;
-    for (let i = 0; i < this.max; i++) {
+    for (let i = 0; i < this.life.length; i++) {
       if (!(this.life[i]! > 0)) continue;
       this.age[i] = this.age[i]! + dt;
       const t = this.age[i]! / this.life[i]!;
@@ -122,18 +193,32 @@ export class FoamRings {
       const grow = 1 - (1 - t) * (1 - t);
       this.iRing[n * 4] = this.x[i]!;
       this.iRing[n * 4 + 1] = this.z[i]!;
-      this.iRing[n * 4 + 2] = Math.max(0.05, this.radius[i]! * grow);
-      this.iRing[n * 4 + 3] = this.alpha[i]! * Math.min(1, t * 10) * (1 - t * t);
+      if (i < this.max) {
+        this.iWash[n * 4 + 3] = 0;
+        this.iRing[n * 4 + 2] = Math.max(0.05, this.radius[i]! * grow);
+        this.iRing[n * 4 + 3] = this.alpha[i]! * Math.min(1, t * 10) * (1 - t * t);
+      } else {
+        const j = i - this.max;
+        const w = this.radius[i]! * (0.55 + 0.65 * grow);
+        this.iRing[n * 4 + 2] = t;
+        this.iRing[n * 4 + 3] = this.alpha[i]! * Math.min(1, t * 20) * (1 - t);
+        this.iWash[n * 4] = this.wash[j * 3 + 1]! * w;
+        this.iWash[n * 4 + 1] = -this.wash[j * 3]! * w;
+        this.iWash[n * 4 + 2] = this.wash[j * 3 + 2]! * (0.8 + 0.25 * grow) / w;
+        this.iWash[n * 4 + 3] = j + 1;
+      }
       n++;
     }
     this.active = n;
     this.geo.instanceCount = n;
     (this.geo.getAttribute('iRing') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    if (n) (this.geo.getAttribute('iWash') as THREE.InstancedBufferAttribute).needsUpdate = true;
   }
 
   clear(): void {
     this.life.fill(0);
     this.next = 0;
+    this.nextWash = 0;
     this.active = 0;
     this.geo.instanceCount = 0;
   }
@@ -144,24 +229,10 @@ export class FoamRings {
   }
 }
 
-/** Swimmers make ripples within this distance (m) of the camera, the nearest SWIM_MAX of them. */
-export const SWIM_RANGE = 60;
-export const SWIM_MAX = 3;
-/**
- * A swimmer's strokes: one arm then the other enters the water every SWIM_STROKE s under way (a ring spreading to
- * SWIM_RING m over SWIM_RING_LIFE s off his shoulder), and treading water he pushes a wider, fainter ring out every
- * SWIM_TREAD s.
- * He trails no wake: the boats' foam ribbons drew him towing white slabs.
- */
-export { SWIM_STROKE, SWIM_TREAD } from './people/swim';
-export const SWIM_RING = 0.75;
-export const SWIM_RING_LIFE = 1.4;
-
-/** The swimmers near the camera: how far each is through his stroke (0..1, a ring goes out as it passes 1), and his strokes so far. */
+/** Only swimmers outside the pose pass need to estimate hand timing. */
 const strokes = new Map<number, { phase: number; n: number }>();
 const near: Array<{ c: SwimmerLike; d2: number }> = [];
 
-/** What swimRipples reads of a character. */
 interface SwimmerLike {
   readonly id: number;
   readonly state: string;
@@ -171,12 +242,16 @@ interface SwimmerLike {
   readonly heading: number;
 }
 
-/**
- * Ripples round the swimmers near the camera (`cam`), on the tiers that draw the sea's near detail (`sea.uSeaNear`):
- * a foam ring off each stroke (`fx`'s foam rings, which ride the drawn sea).
- * Per frame, `dt` s.
- */
-export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: FoamRings; swimDrops(x: number, y: number, z: number): void }, sea: SeaWaveUniforms & { uSeaNear: { value: number } }, dt: number, cam: { x: number; z: number }): void {
+interface SwimEffects {
+  foam: FoamRings;
+  swimDrops(x: number, y: number, z: number, outX: number, outZ: number): void;
+}
+
+/** Water disturbed by a swimmer's hands and feet on tiers with the sea's near detail. */
+export function swimRipples(
+  characters: readonly SwimmerLike[], fx: SwimEffects, sea: SeaWaveUniforms & { uSeaNear: { value: number } },
+  dt: number, cam: { x: number; z: number }, crowd?: { swimContacts(id: number): SwimContacts | undefined },
+): void {
   if (sea.uSeaNear.value < 0.5 || !(dt > 0)) return;
   near.length = 0;
   for (const c of characters) {
@@ -188,27 +263,49 @@ export function swimRipples(characters: readonly SwimmerLike[], fx: { foam: Foam
   if (near.length > SWIM_MAX) near.length = SWIM_MAX;
   for (const id of strokes.keys()) if (!near.some((s) => s.c.id === id)) strokes.delete(id);
   for (const { c } of near) {
+    const pose = crowd?.swimContacts(c.id);
+    const dx = Math.sin(c.heading);
+    const dz = Math.cos(c.heading);
+    if (pose) {
+      strokes.delete(c.id);
+      if (pose.kickSide) {
+        // The heel tops out just under the surface. Deeper kicks barely stir the surface.
+        const { x, y, z } = pose.heel;
+        const depth = WATER_Y + seaHeightAt(sea, x, z) - y;
+        const strength = pose.crawl * (1 - THREE.MathUtils.smoothstep(depth, 0.12, 0.44));
+        // Spread over the shin and trailing toes so successive kicks overlap.
+        const inset = pose.kickSide * 0.055;
+        if (strength > 0.04) fx.foam.churn(x + dx * 0.19 - dz * inset, z + dz * 0.19 + dx * inset, dx, dz, 0.28, 0.84, 1.16, strength * 0.59);
+      }
+      if (pose.handSide) {
+        const { x, y, z } = pose.hand;
+        const surface = WATER_Y + seaHeightAt(sea, x, z);
+        if (Math.abs(surface - y) < 0.16) {
+          if (pose.lifting) fx.foam.churn(x, z, dx, dz, 0.15, 0.4, 0.55, 0.36);
+          else {
+            fx.foam.churn(x, z, dx, dz, 0.18, 0.4, 0.88, 0.68);
+            fx.swimDrops(x, surface, z, dz * pose.handSide, -dx * pose.handSide);
+          }
+        }
+      }
+      continue;
+    }
+
+    // Off camera, where a swimmer is not posed, keep a light shoulder disturbance in view.
     const speed = Math.hypot(c.vel.x, c.vel.z);
-    const moving = speed > 0.3;
-    const period = strokePeriod(speed);
     let s = strokes.get(c.id);
     if (!s) strokes.set(c.id, (s = { phase: 0, n: 0 }));
-    s.phase += dt / period;
-    if (s.phase >= 1) {
-      s.phase -= Math.floor(s.phase);
-      s.n++;
-      const fx0 = Math.sin(c.heading);
-      const fz0 = Math.cos(c.heading);
-      if (moving) {
-        // Each stroke lands ahead of a shoulder, the two arms taking turns.
-        const side = s.n % 2 === 0 ? 1 : -1;
-        const x = c.pos.x + fx0 * 1.06 + fz0 * 0.24 * side;
-        const z = c.pos.z + fz0 * 1.06 - fx0 * 0.24 * side;
-        fx.foam.add(x, z, SWIM_RING, SWIM_RING_LIFE, 0.32);
-        fx.swimDrops(x, WATER_Y + seaHeightAt(sea, x, z), z);
-      } else {
-        fx.foam.add(c.pos.x, c.pos.z, SWIM_RING * 1.6, SWIM_RING_LIFE * 1.5, 0.22);
-      }
+    s.phase += dt / strokePeriod(speed);
+    if (s.phase < 1) continue;
+    s.phase %= 1;
+    const side = ++s.n % 2 === 0 ? 1 : -1;
+    if (speed > 0.3) {
+      const x = c.pos.x + dx * 1.06 + dz * 0.24 * side;
+      const z = c.pos.z + dz * 1.06 - dx * 0.24 * side;
+      fx.foam.churn(x, z, dx, dz, 0.27, 0.43, 1.1, 0.54);
+      fx.swimDrops(x, WATER_Y + seaHeightAt(sea, x, z), z, dz * side, -dx * side);
+    } else {
+      fx.foam.churn(c.pos.x + dz * 0.4 * side, c.pos.z - dx * 0.4 * side, dx, dz, 0.17, 0.28, 0.7, 0.14);
     }
   }
 }

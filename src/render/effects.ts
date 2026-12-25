@@ -1799,9 +1799,13 @@ export class Effects {
   }
 
   /** A hand entering the water throws a few small droplets, without the mist and column of a full splash. */
-  swimDrops(x: number, y: number, z: number): void {
-    for (let i = 0; i < 8; i++) {
-      this.smoke.emit(x + this.r(-0.06, 0.06), y + 0.025, z + this.r(-0.06, 0.06), this.r(-0.8, 0.8), this.r(1, 2.1), this.r(-0.8, 0.8), this.r(0.23, 0.45), 0.032, 0.012, 0xffffff, 0xd6eaf4, 0.78, 9.8, 0.4, 0, 4, 0, DROPLET_STYLE);
+  swimDrops(x: number, y: number, z: number, outX = 0, outZ = 0): void {
+    for (let i = 0; i < 11; i++) {
+      // A low fan thrown outward. Each bead fades by the time it drops back to the surface.
+      const rise = this.r(0.8, 1.9);
+      const vx = outX * 0.5 + this.r(-0.7, 0.7);
+      const vz = outZ * 0.5 + this.r(-0.7, 0.7);
+      this.smoke.emit(x + vx * 0.04, y + 0.012, z + vz * 0.04, vx, rise, vz, 2 * rise / 9.8, this.r(0.045, 0.085), 0.014, 0xffffff, 0xc9e8f0, 0.86, 9.8, 0.2, 0, 2.5, 0, DROPLET_STYLE);
     }
   }
 

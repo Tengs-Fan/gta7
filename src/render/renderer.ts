@@ -1620,7 +1620,6 @@ export class GameRenderer {
       this.country.camp.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);
       this.vehicleEffects(sim, dt);
       this.westwind?.sync(flight, this.cameraCtl.flight, cam.position, lights, this.env.sea, this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
-      swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position);
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
       // Scoped, in a streetcar's seat, or riding AzurLink (he waits out of sight at the far station), the player is not drawn.
@@ -1630,6 +1629,7 @@ export class GameRenderer {
       this.crowd.boarding.cars = sim.vehicles;
       this.crowd.aboard = this.riders.people;
       this.crowd.sync(this.riders.update(sim.characters, sim.vehicles, cam.position.x, cam.position.z, dt, this.software ? 'low' : this.quality), cam.position.x, cam.position.z, dt, this.me(sim).character.id);
+      swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;

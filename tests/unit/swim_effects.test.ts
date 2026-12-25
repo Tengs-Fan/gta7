@@ -1,0 +1,112 @@
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { FoamRings, swimRipples } from '../../src/render/foamRings';
+import { seaHeightAt, seaWaveUniforms } from '../../src/render/sea';
+import { NPC_SWIM_SPEED, SWIM_FLOAT, SWIM_SPEED } from '../../src/sim/characterPhysics';
+import { WATER_Y } from '../../src/world/constants';
+import { installCanvasStubs } from '../support/canvasStub';
+import { makeSim } from './helpers';
+
+installCanvasStubs();
+const { CrowdView } = await import('../../src/render/crowd');
+
+describe('swimmer water contact', () => {
+  it.each([30, 60])('follows each reaching hand and each of the six kicks per cycle at %i fps', (fps) => {
+    const view = new CrowdView();
+    const c = makeSim().player;
+    c.state = 'swimming';
+    c.pos.x = c.pos.z = 0;
+    c.pos.y = WATER_Y - SWIM_FLOAT;
+    c.heading = Math.PI / 2;
+    const dt = 1 / fps;
+    const sea = { ...seaWaveUniforms(), uSeaNear: { value: 1 } };
+    const foam = new FoamRings();
+    const impact = vi.spyOn(foam, 'add');
+    const churn = vi.spyOn(foam, 'churn');
+    const drops: number[] = [];
+    const fx = {
+      foam,
+      swimDrops(x: number, y: number, z: number) {
+        const hand = view.swimContacts(c.id)!.hand;
+        expect(x).toBe(hand.x);
+        expect(z).toBe(hand.z);
+        expect(y).toBe(WATER_Y);
+        expect(Math.abs(hand.y - y)).toBeLessThan(0.06);
+        expect(x - c.pos.x).toBeGreaterThan(1);
+        drops.push(Math.sign(z - c.pos.z));
+      },
+    };
+    const advance = (speed: number, seconds: number) => {
+      for (let i = 0; i < Math.round(seconds * fps); i++) {
+        c.speed = c.vel.x = speed;
+        c.pos.x += speed * dt;
+        view.sync([c], c.pos.x - 4, 0, dt, c.id);
+        swimRipples([c], fx, sea, dt, c.pos, view);
+        foam.update(dt);
+      }
+    };
+    advance(SWIM_SPEED, 1.1);
+    drops.length = 0;
+    churn.mockClear();
+    advance(SWIM_SPEED, 2.2);
+    expect(drops).toEqual([1, -1, 1, -1]);
+    expect(churn).toHaveBeenCalledTimes(12 + 4 + 4); // kicks, hand entries, hand recoveries
+    expect(impact).not.toHaveBeenCalled();
+    const wash = foam.mesh.geometry.getAttribute('iWash');
+    const rings = foam.mesh.geometry.getAttribute('iRing');
+    for (let i = 0; i < foam.active; i++) {
+      expect(wash.getW(i)).toBeGreaterThan(0);
+      expect(Math.abs(wash.getY(i))).toBeLessThan(0.4);
+      expect(Math.abs(rings.getY(i))).toBeLessThan(0.45);
+    }
+    advance(0, 2);
+    expect(foam.active).toBe(0);
+    expect(drops).toHaveLength(4);
+    c.inventory.give('pistol', 40);
+    c.inventory.current = 'pistol';
+    c.aiming = true;
+    advance(1.2, 2);
+    expect(foam.active).toBe(0);
+    expect(drops).toHaveLength(4);
+    foam.dispose();
+  });
+
+  it('places a nearby pedestrian’s hand splash on the drawn swell', () => {
+    const sim = makeSim();
+    const c = sim.spawnCharacter('civilian', 7, 0);
+    c.state = 'swimming';
+    c.pos.y = WATER_Y - SWIM_FLOAT;
+    c.heading = 0;
+    c.speed = c.vel.z = NPC_SWIM_SPEED;
+    const sea = { ...seaWaveUniforms(), uSeaNear: { value: 1 } };
+    sea.uDisplace.value = 1;
+    const view = new CrowdView();
+    view.bindSea(sea);
+    const fx = { foam: new FoamRings(), swimDrops: vi.fn() };
+    for (let i = 0; i < 90; i++) {
+      c.pos.z += c.speed / 30;
+      view.sync([c], 7, -4, 1 / 30, sim.player.id);
+      swimRipples([c], fx, sea, 1 / 30, c.pos, view);
+      fx.foam.update(1 / 30);
+    }
+    expect(fx.swimDrops.mock.calls.length).toBeGreaterThan(2);
+    for (const [x, y, z] of fx.swimDrops.mock.calls) expect(y).toBeCloseTo(WATER_Y + seaHeightAt(sea, x, z), 6);
+    fx.foam.dispose();
+  });
+
+  it('shares one draw with ordinary impacts and leaves their slots and lifetimes intact', () => {
+    const foam = new FoamRings(1);
+    foam.add(1, 2, 3, 2);
+    for (let i = 0; i < 16; i++) foam.churn(10, i, 0, 1, 0.2, 0.5, 1, 0.7);
+    foam.update(0.5);
+    const geometry = foam.mesh.geometry as THREE.InstancedBufferGeometry;
+    expect(geometry.instanceCount).toBe(17);
+    expect(geometry.getAttribute('iWash').getW(0)).toBe(0);
+    foam.update(0.6);
+    expect(geometry.instanceCount).toBe(1);
+    expect(geometry.getAttribute('iRing').getX(0)).toBe(1);
+    foam.clear();
+    expect(geometry.instanceCount).toBe(0);
+    foam.dispose();
+  });
+});
