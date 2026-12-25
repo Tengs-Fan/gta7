@@ -2,6 +2,7 @@
 // run of COURIER_DROPS drop-offs, shown one at a time. Each drop has its own clock; delivering pays COURIER_BASE plus
 // COURIER_BONUS for every whole second left on it. Running out of time ends the run with nothing more paid.
 
+import { MARKET_BAY } from '../../world/country/harbour';
 import { formatMoney } from '../../core/math';
 import type { Vehicle } from '../entities';
 import { places } from './places';
@@ -51,6 +52,10 @@ function courierVehicle(v: Vehicle | null | undefined): v is Vehicle {
   return !!v && v.drivable && (v.spec.class === 'car' || v.spec.class === 'bike') && !v.spec.police && !v.missionTag && v.kind !== 'bus';
 }
 
+function atMarket(host: ActivityHost, v: Vehicle): boolean {
+  return host.sim.world.layout.plan.name === 'lakefront' && Math.hypot(v.pos.x - MARKET_BAY.x, v.pos.z - MARKET_BAY.z) < MARKET_BAY.radius;
+}
+
 function atOffice(host: ActivityHost, v: Vehicle): boolean {
   const c = places(host.sim.world).courier;
   return Math.hypot(v.pos.x - c.x, v.pos.z - c.z) < c.radius;
@@ -94,16 +99,23 @@ export const courierActivity: ActivityDef<CourierJob> = {
   site: { label: 'C', name: 'Azur Express courier', at: (world) => places(world).courier },
   completion: (_view, me) => ({ label: 'Azur Express courier run', done: Math.min(1, activityRecords(me.progress).courierRuns), total: 1 }),
 
-  canStart: (host, _slot, vehicle) => courierVehicle(vehicle) && atOffice(host, vehicle),
+  canStart: (host, _slot, vehicle) => courierVehicle(vehicle) && (atOffice(host, vehicle) || atMarket(host, vehicle)),
 
-  prompt: (_host, _slot, vehicle) => (vehicle && vehicle.speed < 1 ? 'Press T to start an Azur Express courier run' : null),
+  prompt: (host, _slot, vehicle) => {
+    if (!vehicle || vehicle.speed >= 1) return null;
+    return atMarket(host, vehicle) ? 'Press T to take fresh produce to East Elm via Les Collines' : 'Press T to start an Azur Express courier run';
+  },
 
   start(host, _slot, car) {
     if (!courierVehicle(car)) return false;
     const sim = host.sim;
     const drops: CourierJob['drops'] = [];
+    const market = atMarket(host, car);
+    if (market) {
+      drops.push({ x: -1837, z: 123, name: 'Les Collines Valley' }, { x: -896, z: -265, name: 'Dry Creek' }, { x: 189, z: -165, name: 'East Elm Kitchen' });
+    }
     let from = { x: car.pos.x, z: car.pos.z };
-    for (let i = 0; i < COURIER_DROPS; i++) {
+    while (drops.length < COURIER_DROPS) {
       const pt = sim.world.walk.randomPointNear(sim.rng, from.x, from.z, 140, 320);
       if (!pt) break;
       drops.push({ x: pt.x, z: pt.z, name: sim.world.zoneName(pt.x, pt.z) });
@@ -112,8 +124,10 @@ export const courierActivity: ActivityDef<CourierJob> = {
     if (drops.length < COURIER_DROPS) return false;
     const j: CourierJob = { kind: 'courier', car, drops, index: 0, timer: 0, earned: 0, away: 0 };
     host.job = j;
-    sim.events.emit('big', { text: 'AZUR EXPRESS', sub: `${COURIER_DROPS} parcels: the faster, the bigger the tip`, style: 'title', duration: 3 });
+    sim.events.emit('big', { text: market ? 'MARKET RUN' : 'AZUR EXPRESS', sub: `${COURIER_DROPS} parcels: the faster, the bigger the tip`, style: 'title', duration: 3 });
     startDrop(host, j);
+    // The lake and vineyard force a long detour round Valley Loop on the first leg.
+    if (market) j.timer += 55;
     return true;
   },
 

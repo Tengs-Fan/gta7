@@ -163,7 +163,8 @@ describe('busy scene budget', () => {
     // 12: what someone in a shop does with his hands, a byte of a character's status, and the stop a bus stands at, a byte
     // of a vehicle's.
     // 13: the bank downtown (its doors and vault). 14: the city on its own street plan, nothing more in a message.
-    expect(PROTOCOL_VERSION).toBe(15);
+    // 16: Cedar Harbour changes the world bounds, outer lane graph and static prop IDs.
+    expect(PROTOCOL_VERSION).toBe(16);
     room.close();
   }, 120_000);
   }

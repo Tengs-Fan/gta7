@@ -243,7 +243,7 @@ function curvedDeck(g: GeoBuilder, { s0, s1, c0, c1, y, at }: Span): void {
 }
 
 /** The bridge that stands on a steel arch, and the bridges over a channel boats sail (the canal): a pier there would be a hazard with no collider. */
-export const STEEL_ARCH: readonly string[] = ['Southgate Bridge'];
+export const STEEL_ARCH: readonly string[] = ['Southgate Bridge', 'Les Collines County'];
 export const NAVIGABLE: readonly string[] = ['Cartier Canal'];
 /**
  * A bridge's piers stand about this far apart (m), a cutwater's half-width at the fascia and its reach out (m: the piers

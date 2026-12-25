@@ -15,6 +15,7 @@ import { riseAt, type Rise } from '../terrain';
 import { buildShoreThings, noShoreThings, type ShoreThings } from './shoreThings';
 import { beachHeight, countyCoast, inlandRects, islandCoast, SHELF_RECTS, SHORE_OUT, ShoreField, shelfRects, type CountyCoast } from './coast';
 import { buildFarms, noFarms, type CountyFarms } from './farms';
+import { harbourRoads, layHarbour, QUAY } from './harbour';
 import { buildHills } from './hills';
 import { buildOddities, noOddities, type CountyOddities } from './oddities';
 import { buildLakeland, noLakeland, type CountyLakeland } from './lakeland';
@@ -493,7 +494,7 @@ export function countryGraph(layout: CityLayout, roads: readonly CountryRoad[]):
     }
     return ids;
   });
-  for (const v of vertices) if (v.links.length >= 3) v.half = Math.max(...v.links.map((l) => links[l]!.road.width / 2));
+  for (const v of vertices) if (v.links.length >= 3 || v.x <= QUAY.maxX) v.half = Math.max(...v.links.map((l) => links[l]!.road.width / 2));
   const junctions = Object.fromEntries(Object.entries(COUNTY_JUNCTIONS).map(([name, [x, z]]) => [name, nodeAt(x, z)])) as Record<CountyJunction, number>;
   return { vertices, links, roadNodes, gateways, junctions };
 }
@@ -576,7 +577,9 @@ const LAMP_GAP = 30;
  * links, the mouths' props moved and the signal heads, the causeway's lamps.
  */
 export function buildCountry(layout: CityLayout): void {
-  const graph = countryGraph(layout, COUNTRY_ROADS);
+  const harbour = layout.plan.name === 'lakefront';
+  const roads = harbour ? harbourRoads(COUNTRY_ROADS) : COUNTRY_ROADS;
+  const graph = countryGraph(layout, roads);
   const coast = layout.shape ? countyCoast() : [];
   const bounds = coast.length ? coastBounds(coast) : COUNTY_BOUNDS;
   const offshore = coast.length && layout.plan.islands ? islandCoast(layout.plan.islands) : [];
@@ -661,6 +664,11 @@ export function buildCountry(layout: CityLayout): void {
   buildValley(layout);
   buildOddities(layout);
   buildShoreThings(layout);
+  // Only the rural roads take telephone poles. Add the harbour walks and urban lamps afterwards.
+  if (harbour) {
+    layout.country.roads = roads;
+    layHarbour(layout, COUNTY_NAME);
+  }
 }
 
 /** A node's place: a grid node's line crossing, or a county vertex. */
@@ -682,7 +690,7 @@ function signalHead(layout: CityLayout, node: number, dir: number, x: number, z:
   const tz = dir === 2 ? 1 : dir === 0 ? -1 : 0;
   // On a gateway's sidewalk corner, at the kerb's height; in the county, on its ground.
   const rot = kind === 'lamp' ? Math.atan2(x - px, z - pz) : Math.atan2(-tx, -tz);
-  const p = addProp(layout, kind, px, pz, rot, 1, px < layout.bounds.landMinX ? countryGround(layout.country, px, pz) : CURB_H);
+  const p = addProp(layout, kind, px, pz, rot, 1, px > QUAY.maxX && px < layout.bounds.landMinX ? countryGround(layout.country, px, pz) : CURB_H);
   p.node = node;
   p.dir = dir;
 }

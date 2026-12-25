@@ -10,7 +10,7 @@ export default async function (t) {
   await t.newGame();
   const device = await t.game((g) => {
     g.godMode();
-    g.setClockRate(0);
+    g.setClockRate(1);
     const r = g.game.renderer;
     const gl = r.renderer.getContext();
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
@@ -30,15 +30,17 @@ export default async function (t) {
     ['hillcrest-dusk', 118, -292, Math.PI, 19.35],
     ['east-elm-day', 222, -162, -1.12, 14],
     ['east-elm-night', 222, -162, -1.12, 23],
+    ['cedar-harbour', -2650, 116, -Math.PI / 2, 22],
+    ['narrows-drive', -2220, 118, -Math.PI / 2, 18],
     ['coyote-pass-drive', -1345, 82, -Math.PI / 2, 12],
   ]) {
-    const drive = label === 'coyote-pass-drive';
+    const drive = label.endsWith('-drive');
     await t.game((g, x, z, yaw, hour, drive) => {
       g.setTime(hour);
       g.setWanted(0);
       g.place(x, z, yaw);
       if (drive) {
-        g.spawnVehicle('sports');
+        if (!g.sim.player.vehicle) g.spawnVehicle('sports');
         g.place(x, z, yaw);
       }
       g.game.renderer.cameraCtl.reset(g.sim);
@@ -80,7 +82,7 @@ export default async function (t) {
     if (drive) await t.page.keyboard.up('KeyW');
     Object.assign(segment, stats, { device });
     rows.push({ label, ...stats, calls: segment.render.calls, triangles: segment.render.triangles });
-    if (drive && stats.westMetres < 100) throw new Error('Drive interrupted before the pass. Check the scene and repeat the run.');
+    if (drive && stats.westMetres < 100) throw new Error(label + ' interrupted. Check the scene and repeat the run.');
   }
   console.table(rows);
   const under = rows.filter(row => row.avgFps < 30).map(row => row.label);

@@ -1,6 +1,7 @@
 // Markers the player can use on foot (gun shops, safehouse, mission starts)
 // and drive-in garages (Spray Shack).
 
+import { MARKET } from '../world/country/harbour';
 import { inPlanRect, rectCentre, toWorld } from '../world/frame';
 import type { Poi } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -135,6 +136,9 @@ export class Interactions {
     const bay = at.customsBay;
     this.markers.push({ id: 'azura_customs', kind: 'customs', ...rectCentre(bay.frame, bay), radius: 0, label: '', color: 0xb36bff, ref: 'customs', blip: 'customs' });
     this.markers.push({ id: 'courier_office', kind: 'courier', x: at.courier.x + 3.6, z: at.courier.z, radius: 1.5, label: 'Azur Express: stop a car or bike here and press T for a courier run', color: 0xffd23d, ref: 'courier' });
+    if (sim.world.layout.plan.name === 'lakefront') {
+      this.markers.push({ id: 'cedar_market', kind: 'courier', ...MARKET, radius: 2, label: 'Market run • Stop a car or bike here and press T', color: 0xffd23d, ref: 'courier', blip: 'activity:courier' });
+    }
     // In front of each of Eternal Rest Cemetery's twelve epitaph stones.
     this.markers.push(...epitaphMarkers(sim.world));
     // AzurLink: the foot of each station's stairs (activities/monorail.ts says what it offers).

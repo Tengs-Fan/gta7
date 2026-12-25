@@ -1,5 +1,6 @@
 // In-game heads-up display: status cluster, radar, messages and prompts.
 
+import { harbourZone } from '../world/country/harbour';
 import { EAST_ELM, onEastElm } from '../world/eastElm';
 import { STATIONS } from '../audio/radio';
 import { formatMoney, formatTime, wrapAngle } from '../core/math';
@@ -15,6 +16,7 @@ import type { MissionDef } from '../sim/missions/runner';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { isGun, WEAPONS, weaponIconOf, weaponKindOf, type WeaponId } from '../sim/specs';
 import { formatRunTime } from '../sim/streetRuns';
+import { exploration } from './exploration';
 import { formatKeys, padGlyph, type InputDevice } from './glyphs';
 import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, type Blip, type MapImage } from './mapRender';
 
@@ -246,6 +248,7 @@ export class Hud {
   private sim: ViewState | null = null;
   /** Id of the player slot this HUD shows; player-scoped events about others are ignored. */
   private localPlayerId = 0;
+  private chartTimer = 0;
   /**
    * What the help box shows, for how long it has, and (for a hint) whether it counts as read yet and for how long it
    * has no longer applied.
@@ -352,6 +355,7 @@ export class Hud {
     this.unsub = [];
     this.sim = sim;
     this.localPlayerId = localPlayerId;
+    this.chartTimer = 0;
     this.reset(sim);
     const ev = sim.events;
     // A finished mission's or rampage's last objective must not linger next to its PASSED / FAILED.
@@ -1125,7 +1129,12 @@ export class Hud {
     // The district's name comes up at the top left as he enters it, and on the first frame of a game. On an AzurLink
     // ride he waits at the far station: its district comes up as he gets there, not as the ride starts.
     const pos = this.me(sim).pos();
-    const zone = onEastElm(sim.world.layout, pos.x, pos.z) ? EAST_ELM : sim.world.zoneName(pos.x, pos.z);
+    this.chartTimer -= dt;
+    if (this.chartTimer <= 0) {
+      exploration(sim, this.me(sim)).visit(pos);
+      this.chartTimer = 0.35;
+    }
+    const zone = onEastElm(sim.world.layout, pos.x, pos.z) ? EAST_ELM : harbourZone(sim.world.layout, pos.x, pos.z) ?? sim.world.zoneName(pos.x, pos.z);
     if (zone !== this.shown.zone && !monorailRide(sim, this.me(sim))) {
       this.shown.zone = zone;
       el.district!.textContent = zone;

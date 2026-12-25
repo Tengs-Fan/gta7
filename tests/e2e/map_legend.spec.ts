@@ -70,6 +70,11 @@ const picked = (page: Page) =>
     return el ? (el.dataset.kind ?? el.querySelector('.legend-name')!.textContent!) : '';
   });
 
+// Legend tests exercise every district's icons independently of exploration.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gta7.settings.v1', JSON.stringify({ mapLayers: { mist: false } })));
+});
+
 const tip = (page: Page) => page.locator('.map-tip');
 
 test.describe('the map legend and icon names', () => {
@@ -254,7 +259,11 @@ test.describe('the map legend and icon names', () => {
     expect(await picked(page)).toBe('Collectibles');
     await expect(page.locator('.map-checklist')).toContainText('Left to find by area');
     await padTap(page, 2);
-    expect(await page.evaluate(() => (window as Api).__gta7.game.settings.mapLayers)).toEqual({ collectibles: false });
+    expect(await page.evaluate(() => (window as Api).__gta7.game.settings.mapLayers)).toEqual({ mist: false, collectibles: false });
+    // R3 switches mist independently of the picked category.
+    await padTap(page, 11);
+    await expect(page.locator('.map-mist')).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => (window as Api).__gta7.game.settings.mapLayers)).toEqual({ mist: true, collectibles: false });
     // B lets go of it, the map open; B again closes it.
     await padTap(page, 1);
     expect(await picked(page)).toBe('');

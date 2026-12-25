@@ -549,7 +549,7 @@ export class RoadNetwork {
 
   /** A county node where its road just bends: two links and no junction. */
   isBend(node: RoadNode): boolean {
-    return node.i < 0 && node.degree === 2;
+    return node.i < 0 && node.degree === 2 && node.halfX === 0;
   }
 
   /** One of the county's named junctions. */

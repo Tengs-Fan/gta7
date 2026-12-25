@@ -3,11 +3,13 @@
 // (streets, outlines, frames, the coast) in world metres, at any scale: the radar's picture and the map screen are the
 // same drawing.
 
+import { HARBOUR, harbourBuildings, QUAY } from '../world/country/harbour';
+import { countryDetails, hatchPatches, woodland } from './countryMap';
 import { EAST_ELM } from '../world/eastElm';
 import { GANGS } from '../sim/gangs';
 import { BEACH_W, WATER_Y } from '../world/constants';
-import { COUNTY_NAME, LAKE_RECTS, VALLEY_NAME } from '../world/country';
-import { FIRE_ROAD_W, fireRoadLine } from '../world/country/hills';
+import { COUNTY_NAME, LAKE_CENTRE, LAKE_RECTS, VALLEY_NAME } from '../world/country';
+import { FIRE_ROAD_W, LOOKOUT, fireRoadLine } from '../world/country/hills';
 import { countyPatches, type PatchKind } from '../world/country/patches';
 import { worldX, worldZ, type Frame } from '../world/frame';
 import { beachOffsetAt, GANG_TURFS, rectsMinus, type Block, type GangId, type CityLayout, type District, type GroundKind, type Rect } from '../world/layout';
@@ -269,6 +271,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
       for (const p of countyPatches(layout)) if (p.kind === kind) trace(ctx, p.pts, true);
       ctx.fillStyle = patch[kind];
       ctx.fill();
+      if (!radar) hatchPatches(ctx, country.bounds, kind, k);
     }
   } else {
     for (const r of country.land) {
@@ -289,12 +292,18 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     }
     ctx.fillStyle = terrain.wild;
     ctx.fill();
+    if (!radar) woodland(ctx, layout, k);
     for (const p of country.plots) {
-      if (p.kind === 'wild') continue;
+      if (p.kind === 'wild' || (!radar && p.id === 'lake')) continue;
       ctx.beginPath();
       ctx.roundRect(p.rect.minX, p.rect.minZ, p.rect.maxX - p.rect.minX, p.rect.maxZ - p.rect.minZ, 12);
-      ctx.fillStyle = terrain[p.kind];
+      ctx.fillStyle = !radar && p.id === 'track' ? '#c4bd8c' : terrain[p.kind];
       ctx.fill();
+      if (!radar) {
+        ctx.lineWidth = hair(0.9, 2.4);
+        ctx.strokeStyle = '#87764273';
+        ctx.stroke();
+      }
     }
     ctx.beginPath();
     for (const l of lakeShore(world)) trace(ctx, l, true);
@@ -303,6 +312,21 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     ctx.stroke();
     ctx.fillStyle = paper.lake;
     ctx.fill();
+    if (!radar) {
+      ctx.save();
+      ctx.clip();
+      for (const [width, alpha] of [[30, 0.32], [12, 0.48]] as const) {
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = width;
+        ctx.strokeStyle = paper.shoal;
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = paper.shoreLine;
+      ctx.lineWidth = hair(1, 2);
+      ctx.stroke();
+      countryDetails(ctx, layout, k);
+    }
   } else for (const p of country.plots) for (const r of rectsMinus([p.rect], LAKE_RECTS)) fillRect(ctx, r, terrain[p.kind]);
   // The crop circle mown into Halfmoon Acres' wheat (world/country/oddities.ts): the pattern in flattened straw.
   ctx.beginPath();
@@ -401,6 +425,20 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   ctx.restore();
   ctx.imageSmoothingEnabled = true;
   for (const s of hillshade(world)) ctx.drawImage(s.canvas, s.x, s.z, s.w, s.h);
+
+  if (layout.plan.name === 'lakefront') {
+    fillRect(ctx, QUAY, block.downtown[0]);
+    fillRect(ctx, { ...QUAY, minX: -2871, maxX: -2852 }, block.park[0]);
+    for (const minZ of [-24,225]) fillRect(ctx, { minX: -2868, maxX: -2503, minZ, maxZ: minZ+27 }, block.park[0]);
+    for (const p of layout.props) {
+      if (p.x > QUAY.maxX || (p.kind !== 'pine' && p.kind !== 'tree')) continue;
+      ctx.beginPath();
+      ctx.arc(p.x, p.z, p.kind === 'tree' ? 2.8 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = block.park[1];
+      ctx.fill();
+    }
+    for (const b of harbourBuildings) fillRect(ctx, b, block.downtown[b.h > TALL ? 2 : 1]);
+  }
 
   // Buildings, the tall ones darker, each with a fine edge once there is room for one.
   // (The dome over the bowl is drawn with the landmarks.)
@@ -559,6 +597,8 @@ export interface PlaceName {
   color?: string;
   /** Shown from this many pixels to the metre on. */
   from: number;
+  /** Regional labels give way to the names of the farms and trails. */
+  until?: number;
 }
 
 function centroid(p: ArrayLike<number>): { x: number; z: number; area: number } {
@@ -599,17 +639,29 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
   const { layout } = world;
   const { country } = layout;
   const rect = (r: Rect) => ({ x: (r.minX + r.maxX) / 2, z: (r.minZ + r.maxZ) / 2 });
+  // Keep the labels off the pass road, town junction, trellises and parking bays.
+  const plotOffsets: Record<string, number> = { pass: -35, drycreek: -70, vineyard: -72, drivein: 46, track: 24 };
   return [
-    { text: COUNTY_NAME, x: -1010, z: 60, size: 24, kind: 'region', from: 0 },
-    { text: VALLEY_NAME, x: -2000, z: 60, size: 24, kind: 'region', from: 0 },
+    { text: COUNTY_NAME, x: -1060, z: 69, size: 14, kind: 'region', from: 0, until: 0.5, color: '#544934' },
+    { text: VALLEY_NAME, x: -2000, z: -25, size: 14, kind: 'region', from: 0, until: 0.5, color: '#544934' },
     ...districtNames(world),
     ...(world.eastElm.size ? [{ text: EAST_ELM, x: 221, z: -143, size: 14, kind: 'place' as const, from: 0.75 }] : []),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
-    ...layout.headlands.filter((h) => h.rects.length && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),
+    ...(layout.plan.name === 'lakefront' ? [
+      { text: HARBOUR, x: -2690, z: -69, size: 17, kind: 'region' as const, from: 0 },
+      { text: 'Public Market', ...rect(harbourBuildings[2]!), size: 13, kind: 'place' as const, from: 0.85 },
+    ] : []),
+    ...layout.headlands.filter((h) => h.rects.length && h.rects[0] !== QUAY && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),
     ...(layout.plan.islands ?? []).map((i): PlaceName => ({ text: i.name, ...centroid(i.pts), size: 12, kind: 'place', from: 0.5 })),
     ...layout.sights.map((s): PlaceName => ({ text: SIGHTS[s.id].name, x: s.frame.x, z: s.frame.z, size: 12, kind: 'place', from: 0.9 })),
-    ...country.plots.map((p): PlaceName => ({ text: p.name, ...rect(p.rect), size: 13, kind: 'place', from: 0.9 })),
-    ...country.lakeland.labels.map((l): PlaceName => ({ text: l.name, x: l.x, z: l.z, size: 12, kind: 'place', from: 0.9 })),
+    ...country.plots.map((p): PlaceName => {
+      if (p.id === 'lake') return { text: p.name, ...LAKE_CENTRE, size: 13, kind: 'water', from: 0.29 };
+      const { x, z } = rect(p.rect);
+      const from = p.id === 'drivein' ? 0.56 : p.kind === 'farm' ? 0.42 : 0.31;
+      return { text: p.name, x, z: z + (plotOffsets[p.id] ?? 0), size: 12, kind: 'place', from };
+    }),
+    { text: 'Lookout Point', ...rect(LOOKOUT.pad), size: 12, kind: 'place', from: 0.52 },
+    ...country.lakeland.labels.map((l): PlaceName => ({ text: l.name, x: l.x, z: l.z, size: 12, kind: 'place', from: 0.65 })),
   ];
 }
 
@@ -729,11 +781,11 @@ export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[]
     const x = X(p.x);
     let y = Y(p.z);
     const water = p.kind === 'water';
-    // A region's name stands in two lines.
+    // Two short lines keep region names between the main roads at overview scale.
     const cut = p.kind === 'region' ? p.text.lastIndexOf(' ') : -1;
     const lines = (cut > 0 ? [p.text.slice(0, cut), p.text.slice(cut + 1)] : [p.text]).map((t) => (water || p.kind === 'place' ? t : t.toUpperCase()));
     ctx.font = `${water ? 'italic 600' : p.kind === 'place' ? '600' : '700'} ${p.size}px ${FONT}`;
-    const space = p.kind === 'region' ? 6 : p.kind === 'district' ? 3 : 0.4;
+    const space = p.kind === 'region' ? 1.5 : p.kind === 'district' ? 3 : 0.4;
     spacing(space);
     const half = Math.max(...lines.map((t) => ctx.measureText(t).width)) / 2;
     const tall = p.size * (0.6 + (lines.length - 1) * 0.55);
@@ -752,7 +804,7 @@ export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[]
     // The spacing after the last letter is not part of the word: half of it back.
     for (const pass of ['strokeText', 'fillText'] as const) for (const [n, t] of lines.entries()) ctx[pass](t, x + space / 2, y + (n - (lines.length - 1) / 2) * p.size * 1.1);
   };
-  for (const kind of ['region', 'district', 'turf', 'water', 'place'] as const) for (const p of places) if (p.kind === kind && k >= p.from) drawPlace(p);
+  for (const kind of ['region', 'district', 'turf', 'water', 'place'] as const) for (const p of places) if (p.kind === kind && k >= p.from && k < (p.until ?? Infinity)) drawPlace(p);
   spacing(0);
   taken.push(...icons);
   for (const avenue of [true, false]) {

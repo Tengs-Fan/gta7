@@ -1,0 +1,149 @@
+// Cedar Harbour, a paved waterfront west of the valley. It shares the outer lane graph and
+// sheriff's radio region, but has city blocks with footpaths on both sides of each road.
+import { CURB_H, WATER_Y } from '../constants';
+import { IDENTITY, planRect } from '../frame';
+import { addProp, mkRect, PARAPET_T, rectContains, type CityLayout, type Rect } from '../layout';
+import type { CountryRoad } from './index';
+
+export const HARBOUR = 'Cedar Harbour';
+export const NARROWS = 'Cedar Narrows Bridge';
+export const QUAY = mkRect(-2890, -26, -2500, 256);
+export const SPAN = mkRect(-2500, 107, -2280, 125);
+export const COLUMNS = [-2840, -2740, -2640, -2540];
+export const ROWS = [16, 116, 216];
+export const PYLONS = [-2464, -2330];
+
+export function harbourZone(layout: CityLayout, x: number, z: number): string | null {
+  if (x > SPAN.maxX || layout.plan.name !== 'lakefront') return null;
+  return rectContains(QUAY, x, z) ? HARBOUR : rectContains(SPAN, x, z) ? NARROWS : null;
+}
+
+export interface HarbourBuilding extends Rect {
+  h: number;
+  kind: 'glass' | 'brick' | 'market';
+  name: string;
+}
+
+export const harbourBuildings: HarbourBuilding[] = [];
+export const harbourBlocks: Rect[] = [];
+const shops = [
+  'SALT & PINE',
+  'WEST COAST BIKES',
+  'PAPER MOON',
+  'NORI',
+  'COVE RECORDS',
+  'WEST END HOTEL',
+  'DRIFT COFFEE',
+  'GLASSHOUSE',
+  'PACIFIC PRINT',
+  'GRANITE BANK',
+  'NORTH SHORE',
+];
+const skyline = [52, 73, 114, 86, 74, 61, 62, 93, 128, 78, 56, 87];
+for (const z of ROWS.slice(0, -1))
+  for (const x of COLUMNS.slice(0, -1)) {
+    const n = harbourBlocks.length;
+    harbourBlocks.push(mkRect(x + 5, z + 5, x + 95, z + 95));
+    const lot = (u: number, v: number, w: number, d: number, h: number, kind: HarbourBuilding['kind'], name = '') => {
+      harbourBuildings.push({ ...mkRect(x + u, z + v, x + u + w, z + v + d), h, kind, name });
+    };
+    const flip = n % 2 === 1;
+    lot(12, flip ? 58 : 12, 29, 30, skyline[2 * n]!, 'glass');
+    lot(57, flip ? 12 : 56, 31, 32, skyline[2 * n + 1]!, 'glass');
+    if (!n) lot(12, 50, 36, 38, 13, 'market', 'CEDAR PUBLIC MARKET');
+    else lot(12, flip ? 12 : 59, 34, 29, 10 + 3 * (n % 4), 'brick', shops[n * 2 - 1]);
+    lot(55, flip ? 62 : 12, 33, 26, 13 + 3 * (n % 3), 'brick', shops[n * 2]);
+  }
+
+// The six island blocks, outside sidewalks and the break between them at the bridge mouth.
+export const pavements = [
+  ...harbourBlocks,
+  mkRect(QUAY.minX, QUAY.minZ, -2845, QUAY.maxZ),
+  mkRect(-2845, QUAY.minZ, QUAY.maxX, 11),
+  mkRect(-2845, 221, QUAY.maxX, QUAY.maxZ),
+  mkRect(-2535, 11, QUAY.maxX, 111),
+  mkRect(-2535, 121, QUAY.maxX, 221),
+];
+
+export function harbourRoads(roads: readonly CountryRoad[]): CountryRoad[] {
+  const out = roads.slice();
+  const index = roads.findIndex((r) => r.name === 'Valley Loop');
+  const loop = roads[index]!;
+  const pts = loop.pts.slice(),
+    radii = loop.radii.slice();
+  // Insert the T on the long straight after the west cove, keeping its two curves intact.
+  const z = ROWS[1]!;
+  const j = pts.findIndex((x, i) => i % 2 === 0 && x < -2100 && pts[i + 1]! > z && pts[i + 3]! < z);
+  const x = pts[j]! + ((pts[j + 2]! - pts[j]!) * (z - pts[j + 1]!)) / (pts[j + 3]! - pts[j + 1]!);
+  pts.splice(j + 2, 0, x, z);
+  radii.splice(j / 2, 0, Infinity);
+  out[index] = { ...loop, pts, radii };
+  const street = (name: string, pts: number[]) =>
+    out.push({ name, pts, radii: new Array(pts.length / 2 - 1).fill(Infinity), lanes: 1, kind: 'country', width: 10, priority: 1 });
+  ROWS.forEach((a, i) => street(['Inlet St', 'Pacific Way', 'Granite St'][i]!, [...COLUMNS.flatMap((b) => [b, a]), ...(a === z ? [x, z] : [])]));
+  COLUMNS.forEach((a, i) =>
+    street(
+      ['Seawall Dr', 'Cedar St', 'Orca St', 'Fir St'][i]!,
+      ROWS.flatMap((b) => [a, b]),
+    ),
+  );
+  return out;
+}
+
+export function layHarbour(layout: CityLayout, region: string): void {
+  layout.headlands.push({ name: region, y: 0, rects: [QUAY] });
+  const deck = (a: number, b: number, y: number) =>
+    layout.decks.push({ name: region, y, rect: mkRect(SPAN.minX, a, SPAN.maxX, b), frame: IDENTITY, bridge: true });
+  deck(111, 121, 0);
+  for (const s of [-1, 1]) {
+    deck(s < 0 ? 107 : 121, s < 0 ? 111 : 125, CURB_H);
+    const z = s < 0 ? 107 : 125 - PARAPET_T;
+    layout.parapets.push(planRect(IDENTITY, mkRect(SPAN.minX, z, SPAN.maxX, z + PARAPET_T)));
+  }
+  // The timber fishing pier with fingers off its north face, just beyond the market.
+  const pier = (rect: Rect) => layout.decks.push({ name: 'Marina', rect, frame: IDENTITY, y: 0.38, bridge: false });
+  pier(mkRect(-2992, 116, QUAY.minX, 126));
+  pier(mkRect(-3008, 109, -2992, 136));
+  for (let i = 0; i < 5; i++) {
+    const x = -2904 - 18 * i;
+    pier(mkRect(x - 1.5, 90, x + 1.5, 116));
+    const boat = addProp(layout, 'boat', x - 5, 101 + (i % 3), 0, 1, WATER_Y);
+    boat.color = [0xe5dcca, 0x136274, 0xb64329, 0xdddddf, 0x264377][i]!;
+    addProp(layout, 'lamp', x, 125, Math.PI, 1, 0.38);
+  }
+  for (const z of [112, 133]) addProp(layout, 'bench', -3000, z, z === 112 ? 0 : Math.PI, 1, 0.38);
+  // Walk the kerbs round each block. The sidewalk graph marks the shorter links as crossings.
+  const walk = (ax: number, az: number, bx: number, bz: number) => layout.country.walks.push({ ax, az, bx, bz, spawn: true });
+  const xs = COLUMNS.flatMap((x) => [x - 7.5, x + 7.5]),
+    zs = ROWS.flatMap((z) => [z - 7.5, z + 7.5]);
+  for (const x of xs) for (let i = 1; i < zs.length; i++) walk(x, zs[i - 1]!, x, zs[i]!);
+  for (const z of zs) for (let i = 1; i < xs.length; i++) walk(xs[i - 1]!, z, xs[i]!, z);
+  for (const x of COLUMNS)
+    for (const z of ROWS.slice(0, -1)) {
+      for (const s of [-1, 1]) {
+        addProp(layout, 'lamp', x + s * 5.9, z + 50, (-s * Math.PI) / 2, 1);
+        for (const off of [22, 78]) addProp(layout, 'tree', x + s * 6, z + off, off, 0.78);
+      }
+    }
+  for (const z of ROWS)
+    for (const x of COLUMNS.slice(0, -1)) {
+      for (const s of [-1, 1]) {
+        for (const off of [23, 77]) addProp(layout, 'lamp', x + off, z + s * 5.9, s < 0 ? 0 : Math.PI, 1);
+        addProp(layout, 'tree', x + 50, z + s * 6, 0, 0.85);
+      }
+    }
+  // Keep the openings to the boardwalk and pier clear.
+  for (let z = -12; z < 250; z += 19) {
+    addProp(layout, 'pine', -2860, z, 0, 1.05 + 0.15 * Math.sin(z));
+    if (Math.abs(z - 121) > 7) addProp(layout, 'bench', -2878, z, -Math.PI / 2, 1);
+    addProp(layout, 'lamp', -2887, z + 5, Math.PI / 2, 1);
+  }
+  for (let x = -2870; x < -2510; x += 17) {
+    for (const z of [-9, 237]) addProp(layout, 'pine', x, z + 3 * Math.sin(x), x, 0.95 + 0.22 * Math.sin(x));
+  }
+}
+
+// The white truck sign by the market, and the loading bay on Pacific Way.
+export const PRODUCE_STANDS = [-2824, -2819, -2801, -2796];
+export const MARKET = { x: -2810, z: 108 };
+export const MARKET_BAY = { x: MARKET.x, z: 114, radius: 9 };

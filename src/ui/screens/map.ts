@@ -1,8 +1,10 @@
 // Full-screen map.
 
+import { QUAY } from '../../world/country/harbour';
 import { clamp } from '../../core/math';
 import { WHEEL_GESTURE_GAP, WHEEL_STEP } from '../../input/input';
 import { padGlyph, type InputDevice } from '../glyphs';
+import { exploration, paintMist } from '../exploration';
 import { escapeHtml } from '../hud';
 import { COMPLETION_GROUP_NAMES, COMPLETION_GROUPS, completionPercent, completionRows } from '../../sim/completion';
 import {
@@ -38,6 +40,8 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const me = localPlayer(menus.host);
   if (!sim || !me) return;
   const localId = me.id;
+  const chart = exploration(sim, me);
+  chart.visit(me.pos());
   const el = h('div', 'map-screen');
   const canvas = h('canvas');
   el.appendChild(canvas);
@@ -50,7 +54,10 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   // row, or picking it with Tab (a pad's Y picks the headers), lights its icons up on the map. Off states are kept in
   // the settings (mapLayers).
   const legend = h('div', 'map-legend');
-  legend.appendChild(h('div', 'legend-head', 'LEGEND'));
+  const header = legend.appendChild(h('div', 'legend-head', 'LEGEND'));
+  const mist = header.appendChild(h('button', 'map-mist'));
+  mist.tabIndex = -1;
+  mist.title = 'Hide unexplored areas until you visit them';
   const legendBody = legend.appendChild(h('div'));
   const legendCue = legend.appendChild(h('div', 'scroll-cue hidden'));
   const layerOn = (id: string) => menus.host.settings().mapLayers[id] !== false;
@@ -61,6 +68,11 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   let legendKey = '';
   // A row rebuilt under a resting pointer may never hear it leave, so leaving the legend itself lets go too.
   legend.addEventListener('pointerleave', () => (hover = null));
+  const drawMist = () => {
+    const key = menus.device === 'pad' ? padGlyph('r3') : `<kbd>${escapeHtml(menus.keys.label('KeyV'))}</kbd>`;
+    mist.innerHTML = `${key} MIST · ${layerOn('mist') ? 'ON' : 'OFF'}`;
+    mist.ariaPressed = String(layerOn('mist'));
+  };
   const drawLegend = () => {
     rows.forEach((r, i) => {
       const on = !r.category || layerOn(r.category.id);
@@ -75,7 +87,10 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     menus.host.applySettings({ ...s, mapLayers: { ...s.mapLayers, [c.id]: !layerOn(c.id) } });
     menus.host.click();
     drawLegend();
+    drawMist();
   };
+  const toggleMist = () => toggleLayer({ id: 'mist', label: 'Mist' });
+  mist.addEventListener('click', toggleMist);
   /** Rebuilds the rows when the kinds of icon on the map change (a mission marker, the police, a property bought). */
   const buildLegend = (blips: readonly Blip[]) => {
     const groups = legendRows(blips, ['you', 'waypoint', ...(searchArea(sim, localId) ? ['searchArea'] : [])]);
@@ -163,6 +178,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   let hintDevice: InputDevice | null = null;
   const showHint = () => {
     hintDevice = menus.device;
+    drawMist();
     const tab = escapeHtml(menus.keys.label('Tab'));
     // One line at 1280 wide: the keys alone (a mouse drags and wheels anyway), and a waypoint again clears it (README).
     hint.innerHTML =
@@ -186,20 +202,25 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   let zoom = 0;
   const cx0 = (b.landMinX + b.beachEndX) / 2;
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
-  let cx = cx0;
-  let cz = cz0;
-  const fitW = 2 * (b.worldMaxX - cx);
-  const fitH = 2 * (b.worldMaxZ - cz);
-  // Zoomed out past the city, the view moves on to the county and the valley beyond it, which at the left edge would sit
-  // under the checklist: its middle is the city's at zoom 0 and the middle of the county's box (the valley's coast to the
-  // sound) from one step out, where the county and the valley just fit between the checklist and the legend, whatever the
-  // player has panned from it.
+  const west = sim.world.layout.plan.name === 'lakefront';
+  // Across the sound the city overview would put the player behind the checklist or off screen.
+  const start = me.pos();
+  const atHarbour = west && start.x <= -2430;
+  const inland = west && start.x < b.landMinX;
+  if (inland) zoom = atHarbour ? 3 : 1;
+  const homeX = atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
+  const homeZ = atHarbour ? (QUAY.minZ + QUAY.maxZ) / 2 : inland ? start.z : cz0;
+  let cx = homeX;
+  let cz = homeZ;
+  const fitW = 2 * (b.worldMaxX - cx0);
+  const fitH = 2 * (b.worldMaxZ - cz0);
+  // Zooming out past the local view centres the western region, preserving any manual pan.
   const county = sim.world.layout.country.bounds;
   const setZoom = (next: number) => {
     const out = (z: number) => clamp(-z, 0, 1);
     const to = clamp(next, MIN_ZOOM, 4);
-    cx += ((county.minX + county.maxX) / 2 - cx0) * (out(to) - out(zoom));
-    cz += ((county.minZ + county.maxZ) / 2 - cz0) * (out(to) - out(zoom));
+    cx += (((west ? QUAY.minX : county.minX) + county.maxX) / 2 - homeX) * (out(to) - out(zoom));
+    cz += ((county.minZ + county.maxZ) / 2 - homeZ) * (out(to) - out(zoom));
     zoom = to;
   };
   let dragging = false;
@@ -279,15 +300,18 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     const hunt = (r?.kinds.includes('package') || r?.id === 'packageFound') && layerOn('collectibles');
     showClues(hunt);
     // Even with a full collection, gold rings only appear while checking package progress.
+    const fog = layerOn('mist');
     drawn = [];
     for (const b of visibleBlips(blips, menus.host.settings().mapLayers)) {
       if (b.kind === 'packageFound' && !hunt) continue;
+      // Contacts, active objectives, waypoints, live markers and your own truck remain usable in the mist.
+      if (fog && b.category && b.category !== 'missions' && b.kind !== 'truck' && !chart.known(b)) continue;
       drawn.push({ b, x: vw / 2 + (b.x - cx) * k, y: vh / 2 + (b.z - cz) * k });
     }
     // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and with SHEET_SPARE of it
     // over on every side, so a pan only slides it.
     const turf = layerOn('turf');
-    const view = [k, bw, bh, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
+    const view = [k, bw, bh, fog ? chart.size : 0, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
     if (view !== sheetView || Math.abs(cx - sheetX) * k > SHEET_SPARE * vw || Math.abs(cz - sheetZ) * k > SHEET_SPARE * vh) {
       sheetView = view;
       sheetX = cx;
@@ -305,6 +329,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       // The names keep clear of the icons that stay where they are: the player and the police move over them.
       const marks = drawn.filter((d) => d.b.kind !== 'you' && d.b.kind !== 'packageFound' && blipKind(d.b.kind).category).map((d) => ({ x: d.x + (w - vw) / 2, y: d.y + (h - vh) / 2, r: blipReach(d.b.shape, MAP_BLIP) }));
       paintNames(s, { cx, cz, k, w, h }, turf ? [...places, ...gangs] : places, runs, marks);
+      if (fog) paintMist(s, chart, cx, cz, k, w, h);
     }
     // Laid on whole pixels of the screen, or a pan would blur it.
     const onPixel = (v: number, scale: number) => Math.round(v * scale) / scale;
@@ -425,6 +450,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
         return;
       }
       if (ui.confirm) toggleWaypointAt({ x: cx, z: cz });
+      if (ui.camera) toggleMist();
       if (ui.digit) toggleLayer(MAP_CATEGORIES[ui.digit - 1]);
       if (ui.tab) stepPick(ui.tab);
       if (ui.padY) stepCategory();

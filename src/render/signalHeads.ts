@@ -4,6 +4,7 @@
 
 import { lensAt, onFace, type SignalLayout, type SignalStyle } from './furniture';
 import { SIGNAL_TILE } from './textures';
+import { QUAY } from '../world/country/harbour';
 import { AVENUE_W } from '../world/constants';
 import type { Prop } from '../world/layout';
 import { axisOf, PED_WALK, SIGNAL_GREEN, type Axis, type Dir, type RoadNetwork, type SignalState } from '../world/roads';
@@ -13,7 +14,7 @@ import { axisOf, PED_WALK, SIGNAL_GREEN, type Axis, type Dir, type RoadNetwork, 
  * an avenue's approach gets a mast arm over its two lanes, a street's a bracket arm over its one.
  */
 export function signalStyle(roads: RoadNetwork, p: Prop): SignalStyle {
-  if (p.node >= roads.gridNodeCount) return 'span';
+  if (p.node >= roads.gridNodeCount && p.x > QUAY.maxX) return 'span';
   const node = roads.nodes[p.node]!;
   return 2 * (axisOf(p.dir as Dir) === 'NS' ? node.halfX : node.halfZ) >= AVENUE_W ? 'mast' : 'bracket';
 }

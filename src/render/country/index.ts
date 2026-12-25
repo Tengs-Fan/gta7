@@ -17,6 +17,7 @@ import type { WindUniforms } from '../props';
 import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, CROP_RING, FLOWER_RING, type FlowerRing, type QualityTier } from '../quality';
 import { spatialGeometry, StaticVisibility } from '../spatial';
 import { buildBridge } from './bridge';
+import { buildHarbour } from './harbour';
 import { Campfire } from './campfire';
 import { buildDriveIn } from './driveIn';
 import { FarmsView } from './farms';
@@ -110,6 +111,7 @@ export class CountryView {
     buildCountryGround(this);
     buildCountryRoads(this);
     buildBridge(this);
+    if (world.layout.plan.name === 'lakefront') buildHarbour(this);
     buildHills(this);
     this.stone = rockMaterial(this);
     this.reflectors = new Reflectors(this);
