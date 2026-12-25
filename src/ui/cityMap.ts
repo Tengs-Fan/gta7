@@ -9,7 +9,9 @@ import {
   KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
 } from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
-import { countryDetails, hatchPatches, woodland } from './countryMap';
+import { countryDetails, hatchPatches, plotPatch, plots, woodland } from './countryMap';
+import { countyBanks, countyRelief, paintBanks, ravenBanks, ravenRelief, shorelineDetails, windFarm } from './countryRelief';
+import { cedarHarbour, kilnPoint, pavilion } from './westernRoofs';
 import { EAST_ELM } from '../world/eastElm';
 import { GANGS } from '../sim/gangs';
 import { BEACH_W, WATER_Y } from '../world/constants';
@@ -18,7 +20,7 @@ import { FIRE_ROAD_W, LOOKOUT, fireRoadLine } from '../world/country/hills';
 import { countyPatches, type PatchKind } from '../world/country/patches';
 import { worldX, worldZ, type Frame } from '../world/frame';
 import { beachOffsetAt, GANG_TURFS, rectsMinus, type Block, type GangId, type CityLayout, type District, type GroundKind, type Rect } from '../world/layout';
-import { traceField } from '../world/outline';
+import { lineLength, pointsOn, traceField } from '../world/outline';
 import { SIGHTS } from '../world/sights';
 import type { StaticWorld } from '../world/staticWorld';
 import { bluffsOf } from '../world/bluffs';
@@ -144,16 +146,28 @@ export function canalOf(layout: CityLayout): { pts: Float64Array; width: number 
 }
 
 /** Lake Collines's waterline, its corners rounded off: the ground's own is stepped, and only the reeds and the slope hide it. */
-const lakes = new WeakMap<StaticWorld, number[][]>();
+const lakes = new WeakMap<StaticWorld, { paper: number[][]; radar: number[][] }>();
 
-function lakeShore(world: StaticWorld): number[][] {
+function lakeShore(world: StaticWorld, radar: boolean): number[][] {
   let out = lakes.get(world);
   if (!out) {
     const b = world.layout.country.lake;
-    out = traceField((x, z) => WATER_Y - world.baseGround(x, z), b.minX - 8, b.minZ - 8, b.maxX + 8, b.maxZ + 8, 4).map((l) => {
+    const curves = traceField((x, z) => WATER_Y - world.baseGround(x, z), b.minX - 8, b.minZ - 8, b.maxX + 8, b.maxZ + 8, 4);
+    // Evenly spaced samples keep the reed beds close to the paper waterline.
+    // The original radar skips vertices instead, irrespective of distance.
+    const round = (small: boolean) => curves.map(l => {
       let p = [...l];
-      // First to a point about every 16 m, then each corner cut four times (Chaikin).
-      p = p.filter((_, k) => Math.floor(k / 2) % 4 === 0);
+      if (small) p = p.filter((_, k) => Math.floor(k / 2) % 4 === 0);
+      else {
+        p.push(l[0]!, l[1]!);
+        const length = lineLength(p), at = pointsOn(p);
+        const count = Math.max(4, Math.round(length / 19));
+        p = [];
+        for (let i = 0; i < count; i++) {
+          const { x, z } = at(length * i / count);
+          p.push(x, z);
+        }
+      }
       for (let n = 0; n < 4; n++) {
         const q: number[] = [];
         for (let k = 0; k < p.length; k += 2) {
@@ -164,9 +178,10 @@ function lakeShore(world: StaticWorld): number[][] {
       }
       return p;
     });
+    out = { paper: round(false), radar: round(true) };
     lakes.set(world, out);
   }
-  return out;
+  return radar ? out.radar : out.paper;
 }
 
 /** Hillshade over the rises, drawn once: darker where the ground faces away from a light in the north-west, lighter towards it. */
@@ -239,16 +254,11 @@ function paintInlet(ctx: Ctx, k: number, radar: boolean): void {
     ctx.fill();
   }
   fillRect(ctx, INLET_PROMENADE, ink.wood);
-  for (const b of WORKSHOPS) {
-    const pitch = (b.maxX - b.minX) / b.bays;
-    fillRect(ctx, b, block.docks[1]);
-    if (!radar && k > 0.56) {
-      for (let i = 0; i < b.bays; i++) fillRect(ctx, { ...b, minX: b.minX + i * pitch, maxX: b.minX + (i + 0.28) * pitch }, '#57515142');
-      ctx.lineWidth = 0.72 / k;
-      ctx.strokeStyle = '#4e434482';
-      ctx.strokeRect(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ);
-    }
+  if (!radar) {
+    kilnPoint(ctx, k);
+    return;
   }
+  for (const b of WORKSHOPS) fillRect(ctx, b, block.docks[1]);
   const disc = (x: number, z: number, r: number, fill: string) => {
     ctx.beginPath();
     ctx.arc(x, z, r, 0, 2 * Math.PI);
@@ -260,10 +270,10 @@ function paintInlet(ctx: Ctx, k: number, radar: boolean): void {
     disc(x, SILOS.z, SILOS.r, block.docks[2]);
     if (k > 0.7) disc(x, SILOS.z, SILOS.r - 1.7, block.docks[1]);
   }
-  disc(TIDEGLASS.x, TIDEGLASS.z, 40, radar ? '#264a50' : '#99b5ac');
+  disc(TIDEGLASS.x, TIDEGLASS.z, 40, '#264a50');
   disc(TIDEGLASS.x, TIDEGLASS.z, 37, block.midtown[0]);
   disc(TIDEGLASS.x, TIDEGLASS.z, TIDEGLASS.r, block.docks[2]);
-  disc(TIDEGLASS.x, TIDEGLASS.z, 20, radar ? '#47797a' : '#639490');
+  disc(TIDEGLASS.x, TIDEGLASS.z, 20, '#47797a');
 }
 
 function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): void {
@@ -271,29 +281,35 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
   const block = radar ? RADAR_BLOCK : BLOCK;
   const contours = ravenContours();
   ctx.save();
-  ctx.beginPath();
-  for (const p of contours[0]!) trace(ctx, p, true);
-  ctx.fillStyle = block.park[0];
-  ctx.fill();
-  ctx.strokeStyle = ink.shoreLine;
-  ctx.lineWidth = Math.min(1.2 / k, 2);
-  ctx.stroke();
-
-  ctx.save();
-  ctx.clip();
-  ctx.strokeStyle = ink.sand;
-  ctx.lineWidth = 12;
-  ctx.stroke();
-  for (const level of contours.slice(1)) {
+  if (radar) {
     ctx.beginPath();
-    for (const p of level) if (p.length > 30) trace(ctx, p, true);
-    ctx.fillStyle = radar ? '#527f7326' : '#5e80361b';
-    ctx.strokeStyle = radar ? '#529590' : '#69914f';
-    ctx.lineWidth = Math.min(0.8 / k, 1.4);
+    for (const p of contours[0]!) trace(ctx, p, true);
+    ctx.fillStyle = block.park[0];
     ctx.fill();
+    ctx.strokeStyle = ink.shoreLine;
+    ctx.lineWidth = Math.min(1.2 / k, 2);
     ctx.stroke();
+
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = ink.sand;
+    ctx.lineWidth = 12;
+    ctx.stroke();
+    for (const level of contours.slice(1)) {
+      ctx.beginPath();
+      for (const p of level) if (p.length > 30) trace(ctx, p, true);
+      ctx.fillStyle = '#527f7326';
+      ctx.strokeStyle = '#529590';
+      ctx.lineWidth = Math.min(0.8 / k, 1.4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else {
+    paintBanks(ctx, ravenBanks(), block.park[0], k);
+    ravenRelief(ctx, k);
+    shorelineDetails(ctx, layout, k, true);
   }
-  ctx.restore();
   paintInlet(ctx, k, radar);
   fillRect(ctx, QUAY, block.downtown[0]);
   fillRect(ctx, { ...QUAY, maxX: -2871 }, ink.wood);
@@ -302,28 +318,30 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
   for (const lane of YARD_LANES) fillRect(ctx, lane, radar ? '#566879' : '#e4dbcd');
   const { x, z, width, length } = GLASS_GAP;
   fillRect(ctx, { minX: x - width / 2, minZ: z - length / 2, maxX: x + width / 2, maxZ: z + length / 2 }, radar ? '#eea15a' : '#ae6b3b');
-  for (const b of harbourBuildings) {
-    fillRect(ctx, b, block.downtown[b.h > TALL ? 2 : 1]);
-    if (!radar && k > 0.65) {
-      ctx.strokeStyle = '#51463185';
-      ctx.lineWidth = 0.9 / k;
-      ctx.strokeRect(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ);
-      if (b.h > TALL) fillRect(ctx, { minX: b.minX + 4, minZ: b.minZ + 4, maxX: b.maxX - 4, maxZ: b.maxZ - 4 }, '#6f5e4f');
+  if (radar) {
+    for (const b of harbourBuildings) fillRect(ctx, b, block.downtown[b.h > TALL ? 2 : 1]);
+    ctx.fillStyle = '#295957';
+    ctx.beginPath();
+    for (let i = layout.country.firstProp; i < layout.props.length; i++) {
+      const p = layout.props[i]!;
+      if (p.x > INLET_BOX.maxX || (p.kind !== 'pine' && p.kind !== 'tree')) continue;
+      const r = p.scale * (p.kind === 'pine' ? 4.1 : 3.5);
+      ctx.moveTo(p.x + r, p.z);
+      ctx.arc(p.x, p.z, r, 0, Math.PI * 2);
     }
+    ctx.fill();
+  } else {
+    cedarHarbour(ctx, layout, k);
+    woodland(ctx, layout, k, true);
   }
-  ctx.fillStyle = radar ? '#295957' : '#728e54';
-  ctx.beginPath();
-  for (let i = layout.country.firstProp; i < layout.props.length; i++) {
-    const p = layout.props[i]!;
-    if (p.x > INLET_BOX.maxX || (p.kind !== 'pine' && p.kind !== 'tree')) continue;
-    const r = p.scale * (p.kind === 'pine' ? 4.1 : 3.5);
-    ctx.moveTo(p.x + r, p.z);
-    ctx.arc(p.x, p.z, r, 0, Math.PI * 2);
-  }
-  ctx.fill();
   ctx.lineCap = 'round';
   ctx.beginPath();
   for (const trail of SUMMIT_TRAILS) trace(ctx, trail, false);
+  if (!radar) {
+    ctx.lineWidth = 5 + Math.min(2.4, 1.4 / k);
+    ctx.strokeStyle = '#6d664496';
+    ctx.stroke();
+  }
   ctx.lineWidth = 5;
   ctx.strokeStyle = ink.street;
   ctx.stroke();
@@ -331,8 +349,10 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
   ctx.arc(PAVILION.x, PAVILION.z, 16, 0, Math.PI * 2);
   ctx.fillStyle = ink.gravel;
   ctx.fill();
-  ctx.fillStyle = ink.wood;
-  ctx.fillRect(PAVILION.x - 11.5, PAVILION.z - 7, 23, 14);
+  if (radar) {
+    ctx.fillStyle = ink.wood;
+    ctx.fillRect(PAVILION.x - 11.5, PAVILION.z - 7, 23, 14);
+  } else pavilion(ctx, k);
   fillRect(ctx, TRAILHEAD, ink.quay);
   ctx.beginPath();
   trace(ctx, SEAWALL, true);
@@ -357,6 +377,10 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   const ground = radar ? RADAR_GROUND : GROUND;
   const { layout } = world;
   const { country, bounds: b } = layout;
+  // Avoid preparing western details when the entire paper sheet lies east of them.
+  const left = !radar && layout.shape ? -ctx.getTransform().e / k : -Infinity;
+  const countyOnSheet = left <= country.bounds.maxX;
+  const harbourOnSheet = left < INLET_BOX.maxX;
   // A line `px` pixels wide, but no wider than `m` metres of ground.
   const hair = (px: number, m = Infinity) => Math.min(px / k, m);
   ctx.lineJoin = 'round';
@@ -368,6 +392,10 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   // On a plan that bends the coast runs round the Point and the Isle itself; the causeway, west of it, never is in it.
   const headlands = layout.headlands.flatMap((h) => h.rects).filter((r) => !layout.shape || r.maxX <= b.landMinX);
   const coast = dryCoast(layout);
+  const banks = !radar && country.shore && countyOnSheet ? countyBanks(layout) : undefined;
+  // The southern islands share the county's coast array. Keep their original
+  // outlines when substituting the surveyed shore of the western mainland.
+  const coasts = radar ? country.coast : country.coast.filter(c => c.pts[0]! > country.bounds.maxX);
   const shoreline = () => {
     ctx.beginPath();
     for (const c of coast) trace(ctx, c, true);
@@ -377,14 +405,15 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     ctx.globalAlpha = a;
     ctx.lineWidth = w;
     shoreline();
-    if (layout.plan.name === 'lakefront') {
+    if (harbourOnSheet && layout.plan.name === 'lakefront') {
       for (const p of ravenContours()[0]!) trace(ctx, p, true);
       trace(ctx, INLET_EDGE, false);
     }
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
     ctx.stroke();
     ctx.beginPath();
-    if (country.coast.length) for (const c of country.coast) trace(ctx, c.pts, true);
+    if (banks) for (const p of banks.edge) trace(ctx, p, true);
+    if (country.coast.length) for (const c of coasts) trace(ctx, c.pts, true);
     else for (const r of country.land) ctx.rect(r.minX - 8, r.minZ - 8, r.maxX - r.minX + 16, r.maxZ - r.minZ + 16);
     ctx.stroke();
   }
@@ -395,12 +424,12 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   ctx.fillStyle = terrain.beach;
   if (country.coast.length) {
     ctx.beginPath();
-    for (const c of country.coast) trace(ctx, c.pts, true);
+    for (const c of coasts) trace(ctx, c.pts, true);
     ctx.fillStyle = terrain.land;
     ctx.fill();
     // The sand as wide as it lies in the bays, a thin line of bank or rock round the headlands.
     ctx.lineCap = 'round';
-    for (const { pts, edge } of country.coast) {
+    for (const { pts, edge } of coasts) {
       for (let k = 0; k < pts.length; k += 2) {
         const s = country.shore!.sandy(pts[k]!, pts[k + 1]!);
         ctx.strokeStyle = edge[k / 2] === 'beach' ? terrain.beach : terrain.bank;
@@ -412,9 +441,14 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
       }
     }
     ctx.lineCap = 'butt';
-    for (const kind of Object.keys(patch) as PatchKind[]) {
+    if (banks) paintBanks(ctx, banks, terrain.land, k);
+    if (countyOnSheet) for (const kind of Object.keys(patch) as PatchKind[]) {
       ctx.beginPath();
-      for (const p of countyPatches(layout)) if (p.kind === kind) trace(ctx, p.pts, true);
+      for (const p of countyPatches(layout)) {
+        if (p.kind !== kind) continue;
+        if (radar) trace(ctx, p.pts, true);
+        else plotPatch(ctx, p.pts);
+      }
       ctx.fillStyle = patch[kind];
       ctx.fill();
       if (!radar) hatchPatches(ctx, country.bounds, kind, k);
@@ -428,37 +462,45 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     for (const r of country.land) fillRect(ctx, r, terrain.land);
   }
   if (layout.shape) {
-    // The wild plots are their woods; the others keep their fences' lines, the lake's shore drawn over them.
-    ctx.beginPath();
-    for (let i = country.firstProp; i < layout.props.length; i++) {
-      const p = layout.props[i]!;
-      if (p.kind !== 'pine' && p.kind !== 'tree') continue;
-      ctx.moveTo(p.x + CROWN, p.z);
-      ctx.arc(p.x, p.z, CROWN, 0, Math.PI * 2);
-    }
-    ctx.fillStyle = terrain.wild;
-    ctx.fill();
-    if (!radar) woodland(ctx, layout, k);
-    for (const p of country.plots) {
-      if (p.kind === 'wild' || (!radar && p.id === 'lake')) continue;
+    // The radar uses solid marks for trees and plots, the paper shows individual crowns and crops.
+    if (radar) {
       ctx.beginPath();
-      ctx.roundRect(p.rect.minX, p.rect.minZ, p.rect.maxX - p.rect.minX, p.rect.maxZ - p.rect.minZ, 12);
-      ctx.fillStyle = !radar && p.id === 'track' ? '#c4bd8c' : terrain[p.kind];
+      for (let i = country.firstProp; i < layout.props.length; i++) {
+        const p = layout.props[i]!;
+        if (p.kind !== 'pine' && p.kind !== 'tree') continue;
+        ctx.moveTo(p.x + CROWN, p.z);
+        ctx.arc(p.x, p.z, CROWN, 0, Math.PI * 2);
+      }
+      ctx.fillStyle = terrain.wild;
       ctx.fill();
-      if (!radar) {
-        ctx.lineWidth = hair(0.9, 2.4);
-        ctx.strokeStyle = '#87764273';
-        ctx.stroke();
+      for (const p of country.plots) {
+        if (p.kind === 'wild') continue;
+        ctx.beginPath();
+        ctx.roundRect(p.rect.minX, p.rect.minZ, p.rect.maxX - p.rect.minX, p.rect.maxZ - p.rect.minZ, 12);
+        ctx.fillStyle = terrain[p.kind];
+        ctx.fill();
+      }
+    } else {
+      if (countyOnSheet) plots(ctx, layout);
+      woodland(ctx, layout, k, false);
+      if (countyOnSheet) {
+        countyRelief(ctx, layout, k);
+        windFarm(ctx, layout, k);
       }
     }
     ctx.beginPath();
-    for (const l of lakeShore(world)) trace(ctx, l, true);
+    for (const l of lakeShore(world, radar)) trace(ctx, l, true);
+    if (!radar) {
+      ctx.strokeStyle = '#a7885270';
+      ctx.lineWidth = 18;
+      ctx.stroke();
+    }
     ctx.strokeStyle = terrain.beach;
     ctx.lineWidth = 14;
     ctx.stroke();
     ctx.fillStyle = paper.lake;
     ctx.fill();
-    if (!radar) {
+    if (!radar && countyOnSheet) {
       ctx.save();
       ctx.clip();
       for (const [width, alpha] of [[30, 0.32], [12, 0.48]] as const) {
@@ -471,6 +513,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
       ctx.strokeStyle = paper.shoreLine;
       ctx.lineWidth = hair(1, 2);
       ctx.stroke();
+      shorelineDetails(ctx, layout, k, false);
       countryDetails(ctx, layout, k);
     }
   } else for (const p of country.plots) for (const r of rectsMinus([p.rect], LAKE_RECTS)) fillRect(ctx, r, terrain[p.kind]);
@@ -570,14 +613,18 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   }
   ctx.restore();
   ctx.imageSmoothingEnabled = true;
-  for (const s of hillshade(world)) ctx.drawImage(s.canvas, s.x, s.z, s.w, s.h);
+  for (const [i, s] of hillshade(world).entries()) {
+    if (!radar && layout.shape && i >= layout.rises.length) break;
+    ctx.drawImage(s.canvas, s.x, s.z, s.w, s.h);
+  }
 
-  if (layout.plan.name === 'lakefront') paintHarbour(ctx, layout, k, radar);
+  if (harbourOnSheet && layout.plan.name === 'lakefront') paintHarbour(ctx, layout, k, radar);
 
   // Buildings, the tall ones darker, each with a fine edge once there is room for one.
   // (The dome over the bowl is drawn with the landmarks.)
   const domed = layout.sights.some((q) => q.id === 'dome');
   for (const d of Object.keys(block) as District[]) {
+    if (!radar && layout.shape && d === 'country') continue; // Individual gables in countryDetails.
     for (const tall of [false, true]) {
       ctx.beginPath();
       for (const bd of layout.buildings) if (bd.district === d && bd.height > TALL === tall && !(domed && bd.special === 'stadium')) traceRect(ctx, bd.frame, bd.rect);

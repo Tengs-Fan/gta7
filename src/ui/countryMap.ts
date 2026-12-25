@@ -1,13 +1,15 @@
 // The close detail on the paper map of Les Collines. Rows are grouped at small
 // scales so that, even through a phone screen, different crops read differently.
+import { Rng } from '../core/rng';
 import type { Crop } from '../world/country/farms';
+import { QUAY } from '../world/country/harbour';
+import { INLET_BOX } from '../world/country/inlet';
 import { LOOKOUT } from '../world/country/hills';
 import type { PatchKind } from '../world/country/patches';
 import { VINE_ROWS } from '../world/country/valley';
-import type { CityLayout, Rect } from '../world/layout';
-import { traceField } from '../world/outline';
-import { riseAt } from '../world/terrain';
+import { insetRect, rectContains, rectsOverlap, type CityLayout, type Rect } from '../world/layout';
 import type { Ctx } from './cityMap';
+import { roof, tank } from './westernRoofs';
 
 const FIELD: Record<Crop, [string, string]> = {
   canola: ['#dfc451', '#f2dd74'],
@@ -30,55 +32,162 @@ function dot(ctx: Ctx, x: number, z: number, r: number): void {
   ctx.arc(x, z, r, 0, Math.PI * 2);
 }
 
+// Follow the roadside parcels, softening the corners left by the 8 m sampling grid.
+export function plotPatch(ctx: Ctx, p: Float64Array): void {
+  const n = p.length;
+  ctx.moveTo((p[0]! + p[n - 2]!) / 2, (p[1]! + p[n - 1]!) / 2);
+  for (let i = 0; i < n; i += 2) {
+    const x = p[i]!, z = p[i + 1]!;
+    ctx.quadraticCurveTo(x, z, (x + p[(i + 2) % n]!) / 2, (z + p[(i + 3) % n]!) / 2);
+  }
+  ctx.closePath();
+}
+
+function pitch(k: number): number {
+  return k > 1.2 ? 4 : k > 0.52 ? 8 : 16;
+}
+
 /** Clip diagonal furrows to the combined path of the strips of one crop. */
 export function hatchPatches(ctx: Ctx, bounds: Rect, kind: PatchKind, k: number): void {
-  ctx.strokeStyle = '#77734855';
-  ctx.lineWidth = Math.min(2, 0.75 / k);
+  ctx.strokeStyle = '#6c733881';
+  ctx.lineWidth = Math.min(2.8, 0.9 / k);
   ctx.stroke();
   if (k < 0.21) return;
   ctx.save();
   ctx.clip();
+  ctx.strokeStyle = '#ffedb075';
+  ctx.lineWidth = 7;
+  ctx.stroke();
   ctx.beginPath();
   const slope = kind === 'mown' ? -0.4 : kind === 'stubble' ? 0.2 : 0.68;
   const run = (bounds.maxZ - bounds.minZ) * slope;
-  for (let x = bounds.minX - Math.max(0, run); x < bounds.maxX - Math.min(0, run); x += k > 0.65 ? 9 : 16) {
+  const step = pitch(k);
+  for (let x = bounds.minX - Math.max(0, run); x < bounds.maxX - Math.min(0, run); x += step) {
     ctx.moveTo(x, bounds.minZ);
     ctx.lineTo(x + run, bounds.maxZ);
   }
-  ctx.lineWidth = k > 0.65 ? 2.8 : 5;
-  ctx.strokeStyle = kind === 'ploughed' ? '#775a3430' : '#fff6b83e';
+  ctx.lineWidth = step * 0.39;
+  ctx.strokeStyle = kind === 'ploughed' ? '#82563436' : '#fff6b838';
   ctx.stroke();
   ctx.restore();
 }
 
-/** Broken groups of evergreens, with occasional pointed crowns above the understorey. */
-export function woodland(ctx: Ctx, layout: CityLayout, k: number): void {
+export function plots(ctx: Ctx, layout: CityLayout): void {
+  // A plot is the bounds of a collection of features. Avoid enclosing the
+  // vineyard hill, gravel circuit and the drive-in in artificial rectangles.
+  for (const { id, rect: r } of layout.country.plots) {
+    if (id === 'orchard') ground(ctx, r, '#90a955b0');
+    if (id === 'dairy') ground(ctx, r, '#9cac5075');
+  }
+}
+
+// A sheet of small hand-shaped crowns. Their sunlit lobes face the same way as
+// the hills. Using one image keeps the 5,000 trees cheap at the regional scale.
+const SIZE = 64;
+let crowns: HTMLCanvasElement | undefined;
+
+function crownSheet(): HTMLCanvasElement {
+  const sheet = document.createElement('canvas');
+  sheet.width = SIZE * 8;
+  sheet.height = SIZE;
+  const c = sheet.getContext('2d')!;
+  const rng = new Rng(820);
+  const inks = ['#7ba35c', '#699650', '#769b51', '#8eaa5b', '#4c8065', '#608e69', '#508562', '#6a9869'];
+  for (let i = 0; i < inks.length; i++) {
+    const pine = i >= 4;
+    c.save();
+    c.setTransform(1, 0, 0, 1, (i + 0.5) * SIZE, SIZE / 2);
+    c.beginPath();
+    const n = rng.int(8, 13);
+    for (let j = 0; j < n; j++) {
+      const a = j * (Math.PI * 2 / n);
+      const r = rng.range(18, 24);
+      const x = r * Math.cos(a), z = r * Math.sin(a);
+      if (pine) {
+        const u = rng.range(12, 17);
+        c.lineTo(x, z);
+        c.lineTo(u * Math.cos(a + 3.5 / n), u * Math.sin(a + 3.5 / n));
+      } else {
+        c.moveTo(x * 0.68 + 9, z * 0.68);
+        c.arc(x * 0.68, z * 0.68, 9, 0, Math.PI * 2);
+      }
+    }
+    if (!pine) dot(c, 0, 0, 12);
+    c.closePath();
+    c.lineWidth = 8;
+    c.lineJoin = 'round';
+    c.strokeStyle = '#315e3929';
+    c.stroke();
+    c.fillStyle = inks[i]!;
+    c.fill();
+    c.clip();
+    c.fillStyle = '#22483b48';
+    c.beginPath();
+    c.arc(-7, -7, 23, 0, Math.PI * 2);
+    c.rect(-32, -32, 64, 64);
+    c.fill('evenodd');
+    c.fillStyle = '#f0f6be46';
+    for (let a = 3; a < 5.2; a += 0.74) {
+      const x = Math.cos(a), z = Math.sin(a);
+      c.beginPath();
+      if (pine) {
+        c.moveTo(-1, -1);
+        c.lineTo(x * 19 - z * 3, z * 19 + x * 3);
+        c.lineTo(x * 9 + z * 3, z * 9 - x * 3);
+      } else dot(c, x * 14, z * 14, rng.range(4, 8));
+      c.fill();
+    }
+    c.restore();
+  }
+  return sheet;
+}
+
+// Pinewood packs thousands of evergreens into a narrow belt. Print that belt
+// at two pixels per metre once, leaving a margin for crowns on its boundary.
+// At higher zoom go back to the individual stamps for full detail.
+const pinewood = new WeakMap<CityLayout, HTMLCanvasElement>();
+
+export function woodland(ctx: Ctx, layout: CityLayout, k: number, west: boolean): void {
   const { props, country } = layout;
-  for (const pine of [false, true]) {
-    ctx.beginPath();
+  const atlas = crowns ??= crownSheet();
+  const plot = !west && k <= 2 ? country.plots.find(p => p.id === 'pinewood') : undefined;
+  const grove = plot && insetRect(plot.rect, -60);
+  // The pause sheet is always north-up, including its spare margins.
+  const t = ctx.getTransform();
+  const view = {
+    minX: -t.e / t.a - 20, maxX: (ctx.canvas.width - t.e) / t.a + 20,
+    minZ: -t.f / t.d - 20, maxZ: (ctx.canvas.height - t.f) / t.d + 20,
+  };
+  function stamp(target: Ctx, belt: boolean): void {
     for (let i = country.firstProp; i < props.length; i++) {
       const p = props[i]!;
-      if (p.kind !== (pine ? 'pine' : 'tree')) continue;
-      dot(ctx, p.x, p.z, p.scale * (pine ? 7 : 8.5));
+      const pine = p.kind === 'pine', shrub = p.kind === 'bush', orchard = p.kind === 'orchardTree';
+      if (!pine && !orchard && !shrub && p.kind !== 'tree') continue;
+      const { x, z } = p;
+      if ((x < INLET_BOX.maxX) !== west || (!belt && !rectContains(view, x, z))) continue;
+      const inBelt = !!grove && !shrub && rectContains(grove, x, z);
+      if (inBelt !== belt) continue;
+      if (shrub && k < 0.6) continue;
+      const r = p.scale * (orchard ? 3.6 : shrub ? 3 : west && z >= QUAY.minZ ? 6 : pine ? 10 : 12);
+      const tile = (pine ? 4 : 0) + (i & 3);
+      target.drawImage(atlas, tile * SIZE, 0, SIZE, SIZE, x - r, z - r, r * 2, r * 2);
     }
-    ctx.fillStyle = pine ? '#669572' : '#85a962';
-    ctx.fill();
   }
-  if (k < 0.22) return;
-  // A few tree symbols per grove at wide zoom. Their positions stay fixed as the map zooms in.
-  ctx.beginPath();
-  for (let i = country.firstProp; i < props.length; i += k < 0.9 ? 16 : 6) {
-    const p = props[i]!;
-    if (p.kind === 'tree') dot(ctx, p.x - 1.5, p.z - 2, 4.2 * p.scale);
-    if (p.kind !== 'pine') continue;
-    const r = 3.7 * p.scale;
-    ctx.moveTo(p.x, p.z - 1.9 * r);
-    ctx.lineTo(p.x + r, p.z + 0.45 * r);
-    ctx.lineTo(p.x - r, p.z + 0.45 * r);
-    ctx.closePath();
+  if (grove && rectsOverlap(grove, view)) {
+    const { minX, minZ, maxX, maxZ } = insetRect(grove, -20);
+    let canopy = pinewood.get(layout);
+    if (!canopy) {
+      canopy = document.createElement('canvas');
+      canopy.width = (maxX - minX) * 2;
+      canopy.height = (maxZ - minZ) * 2;
+      const map = canopy.getContext('2d')!;
+      map.setTransform(2, 0, 0, 2, -2 * minX, -2 * minZ);
+      stamp(map, true);
+      pinewood.set(layout, canopy);
+    }
+    ctx.drawImage(canopy, minX, minZ, maxX - minX, maxZ - minZ);
   }
-  ctx.fillStyle = '#e7efac4c';
-  ctx.fill();
+  stamp(ctx, false);
 }
 
 function fields(ctx: Ctx, layout: CityLayout, k: number): void {
@@ -87,20 +196,50 @@ function fields(ctx: Ctx, layout: CityLayout, k: number): void {
   const { rise, winery } = vineyard;
   for (const { rect: r, crop, rowAngle } of [...farms.fields, ...valley.fields]) {
     const [field, stripe] = FIELD[crop];
-    ground(ctx, r, field);
-    const pitch = k > 0.65 ? 6 : 12;
+    const w = r.maxX - r.minX, d = r.maxZ - r.minZ;
+    const step = pitch(k);
+    ctx.save();
+    ctx.translate(r.minX, r.minZ);
+    // Local z runs along the planted rows, with a small turning strip at each end.
+    if (rowAngle !== 0) ctx.transform(0, 1, 1, 0, 0, 0);
+    const across = rowAngle === 0 ? w : d, along = rowAngle === 0 ? d : w;
     ctx.beginPath();
-    if (rowAngle === 0) for (let x = r.minX + pitch / 2; x < r.maxX - 1; x += pitch) {
-      ctx.moveTo(x, r.minZ);
-      ctx.lineTo(x, r.maxZ);
+    ctx.roundRect(0, 0, across, along, 2.8);
+    ctx.strokeStyle = '#c4cd94';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = '#68623299';
+    ctx.lineWidth = Math.min(3.6, 1.8 / k);
+    ctx.stroke();
+    ctx.fillStyle = field;
+    ctx.fill();
+    const n = Math.max(2, Math.round((across - 4) / step));
+    const inc = (across - 4) / n;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = 2 + (i + 0.5) * inc;
+      ctx.moveTo(x, 3.5);
+      ctx.lineTo(x, along - 3.5);
     }
-    else for (let z = r.minZ + pitch / 2; z < r.maxZ - 1; z += pitch) {
-      ctx.moveTo(r.minX, z);
-      ctx.lineTo(r.maxX, z);
-    }
-    ctx.lineWidth = pitch * 0.34;
+    ctx.lineWidth = Math.min(3.6, inc * 0.42);
     ctx.strokeStyle = stripe;
     ctx.stroke();
+    if (k > 1) {
+      if (crop === 'sunflower' || crop === 'corn' || crop === 'lettuce') ctx.setLineDash([0.8, 2.2]);
+      ctx.strokeStyle = '#fff7bf51';
+      ctx.lineWidth = 0.72;
+      ctx.stroke();
+    }
+    // Sunlit headlands and darker windrows at the edge of the crop.
+    const shade = ctx.createLinearGradient(0, 0, 0, along);
+    shade.addColorStop(0, '#ffefaa68');
+    shade.addColorStop(5 / along, '#fff3a500');
+    shade.addColorStop(0.8, '#6e451100');
+    shade.addColorStop(1, '#7142173d');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, across, along);
+    ctx.restore();
   }
 
   // The trellises follow the winery hill. Keep the gap where the drive cuts through them.
@@ -111,37 +250,36 @@ function fields(ctx: Ctx, layout: CityLayout, k: number): void {
     ctx.moveTo(rise.cx + s * rise.rx * Math.cos(gap), rise.cz + 5);
     ctx.ellipse(rise.cx, rise.cz, s * rise.rx, s * rise.rz, 0, gap, Math.PI * 2 - gap);
   }
-  ctx.lineWidth = 1.4 * group;
-  ctx.strokeStyle = '#7a9850';
+  ctx.lineWidth = 2.45 * group;
+  ctx.strokeStyle = '#d3bd72b8';
+  ctx.stroke();
+  ctx.lineWidth = 1.35 * group;
+  ctx.strokeStyle = '#5c7d43';
   ctx.stroke();
 
-  for (const r of [ranch.pasture, ...ranch.paddocks]) ground(ctx, r, '#a9bc79');
+  for (const r of [ranch.pasture, ...ranch.paddocks]) ground(ctx, r, '#8cab56a1');
   for (const { yard, drive } of [...farms.farmsteads, winery, ranch]) {
     ground(ctx, yard, PAD);
     ctx.beginPath();
     ctx.moveTo(drive[0], drive[1]);
     ctx.lineTo(drive[2], drive[3]);
+    ctx.strokeStyle = '#95744180';
+    ctx.lineWidth = 6.9;
+    ctx.stroke();
     ctx.strokeStyle = '#f6e6b9';
     ctx.lineWidth = 5.2;
     ctx.stroke();
   }
-  for (const { barn } of [...farms.farmsteads, ranch]) {
-    ground(ctx, barn, '#9d5541');
-    ground(ctx, { ...barn, maxZ: (barn.minZ + barn.maxZ) / 2 }, '#bd7354');
-  }
+  for (const { barn } of [...farms.farmsteads, ranch]) roof(ctx, barn, k, 8, '#9d5541', true);
   ground(ctx, winery.porch, ROOF);
   ground(ctx, valley.ruin.rect, '#988f73');
   for (const s of ranch.shelters) ground(ctx, s.roof, ROOF);
   for (const hedge of [...farms.hedges, ...valley.hedges]) ground(ctx, hedge, '#67884f');
 
-  ctx.beginPath();
   for (let i = layout.country.firstProp; i < layout.props.length; i++) {
     const p = layout.props[i]!;
-    if (p.kind === 'orchardTree') dot(ctx, p.x, p.z, 2.35 * p.scale);
-    if (p.kind === 'grainbin' || p.kind === 'silo') dot(ctx, p.x, p.z, p.w * 0.5);
+    if (p.kind === 'grainbin' || p.kind === 'silo') tank(ctx, p.x, p.z, p.w * 0.5, p.h);
   }
-  ctx.fillStyle = '#688942';
-  ctx.fill();
   ctx.beginPath();
   for (let i = layout.country.firstProp; i < layout.props.length; i++) {
     const p = layout.props[i]!;
@@ -150,58 +288,40 @@ function fields(ctx: Ctx, layout: CityLayout, k: number): void {
     ctx.moveTo(p.x - x, p.z + z);
     ctx.lineTo(p.x + x, p.z - z);
   }
-  ctx.strokeStyle = '#777440';
-  ctx.lineWidth = Math.min(2.8, 0.95 / k);
+  ctx.strokeStyle = '#6c663b';
+  ctx.lineWidth = Math.min(2.8, 1.15 / k);
   ctx.stroke();
-}
-
-// Terrain contours in metres, reused when panning or changing the paper scale.
-// The trellises already pick out the contours of the vineyard.
-const contours = new WeakMap<CityLayout, Float64Array[]>();
-
-function relief(ctx: Ctx, layout: CityLayout, k: number): void {
-  let loops = contours.get(layout);
-  if (!loops) {
-    loops = [];
-    for (const rise of layout.country.rises) {
-      if (rise.name === 'Vineyard Rise') continue;
-      const { minX, minZ, maxX, maxZ } = rise.bounds;
-      const single = [rise];
-      for (let h = 2; h < rise.height; h += 4) {
-        loops.push(...traceField((x, z) => riseAt(single, x, z) - h, minX - 8, minZ - 8, maxX + 8, maxZ + 8, 8));
-      }
-    }
-    contours.set(layout, loops);
+  if (k > 0.8) {
+    ctx.setLineDash([0.9, 3.1]);
+    ctx.strokeStyle = '#826d40';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
-  ctx.beginPath();
-  for (const p of loops) {
-    ctx.moveTo(p[0]!, p[1]!);
-    for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i]!, p[i + 1]!);
-    ctx.closePath();
-  }
-  ctx.strokeStyle = '#52663a5c';
-  ctx.lineWidth = Math.min(2.1, 0.9 / k);
-  ctx.stroke();
 }
 
 export function countryDetails(ctx: Ctx, layout: CityLayout, k: number): void {
   const { places, lakeland } = layout.country;
   const { driveIn, town, track } = places;
-  relief(ctx, layout, k);
   fields(ctx, layout, k);
 
-  for (const r of [...town.lots, ...town.boardwalks]) ground(ctx, r, '#bdb1a0');
-  ground(ctx, town.canopy, ROOF);
-  ctx.beginPath();
-  for (const p of town.elevator.silos) dot(ctx, p.x, p.z, town.elevator.r);
-  dot(ctx, town.tower.x, town.tower.z, town.tower.r);
-  ctx.fillStyle = ROOF;
-  ctx.fill();
+  for (const store of town.stores) {
+    const b = store.body;
+    ground(ctx, { minX: b.minX - 3, minZ: b.minZ - 3, maxX: b.maxX + 3, maxZ: b.maxZ + 3 }, '#d0bc98');
+  }
+  for (const r of town.lots) ground(ctx, r, '#bdb1a0');
+  for (const r of town.boardwalks) ground(ctx, r, '#a58965');
+  roof(ctx, town.canopy, k, 4, ROOF);
+  const { elevator, tower } = town;
+  for (const p of elevator.silos) tank(ctx, p.x, p.z, elevator.r, elevator.height);
+  tank(ctx, tower.x, tower.z, tower.r, tower.y1);
+  roof(ctx, elevator.head, k, elevator.headTop - elevator.height, '#9a4f36', true);
+  roof(ctx, elevator.leg, k, elevator.top, '#7f4935');
 
   // Moonbeam's curved rows of parking bays facing the screen.
   ground(ctx, driveIn.drive, PAD);
   ground(ctx, driveIn.lot, '#b8a57e');
-  for (const r of [driveIn.frame, driveIn.stand, driveIn.booth]) ground(ctx, r, ROOF);
+  for (const r of [driveIn.frame, driveIn.stand, driveIn.booth]) roof(ctx, r, k, r === driveIn.frame ? driveIn.screen.y1 : 4, ROOF);
   ctx.beginPath();
   for (let i = driveIn.bays.first; i < driveIn.bays.end; i++) {
     const p = layout.parking[i]!;
@@ -216,14 +336,26 @@ export function countryDetails(ctx: Ctx, layout: CityLayout, k: number): void {
   // Gravel Gulch's loop with the turn-in and two tabletops.
   ground(ctx, track.drive, PAD);
   ctx.beginPath();
+  for (const t of track.turns) {
+    const r = t.r + track.width / 2 + 1.4;
+    ctx.moveTo(t.cx + r * Math.cos(t.a0), t.cz + r * Math.sin(t.a0));
+    ctx.arc(t.cx, t.cz, r, t.a0, t.a1, Math.sin(t.a1 - t.a0) < 0);
+  }
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#94624688';
+  ctx.stroke();
+  ctx.beginPath();
   ctx.moveTo(track.line[0]!.x, track.line[0]!.z);
   for (const p of track.line) ctx.lineTo(p.x, p.z);
   ctx.closePath();
-  ctx.lineWidth = track.width + 4;
+  ctx.lineWidth = track.width + 2;
   ctx.strokeStyle = '#946246';
   ctx.stroke();
   ctx.lineWidth = track.width;
-  ctx.strokeStyle = '#e6be85';
+  ctx.strokeStyle = '#d29c64';
+  ctx.stroke();
+  ctx.strokeStyle = '#eed49a';
+  ctx.lineWidth = track.width * 0.65;
   ctx.stroke();
   for (const r of track.tables) ground(ctx, r, '#b17c52');
 
@@ -247,7 +379,14 @@ export function countryDetails(ctx: Ctx, layout: CityLayout, k: number): void {
     ctx.lineTo(x - 3, z + 2);
     ctx.closePath();
   }
-  for (const t of [lakeland.tower, LOOKOUT.tower]) ctx.rect(t.x - t.half, t.z - t.half, t.half * 2, t.half * 2);
   ctx.fillStyle = ROOF;
   ctx.fill();
+  for (const { x, z, half, top } of [lakeland.tower, LOOKOUT.tower]) {
+    roof(ctx, { minX: x - half, minZ: z - half, maxX: x + half, maxZ: z + half }, k, top, '#7d4f3d', true);
+  }
+  for (const c of lakeland.cabins) ground(ctx, c.porch, '#9b784d');
+  for (const b of layout.buildings) {
+    if (b.district !== 'country') continue;
+    roof(ctx, b.rect, k, b.height, b.style === 'brick' ? '#7c4840' : '#786755', true);
+  }
 }
