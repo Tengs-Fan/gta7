@@ -18,6 +18,7 @@ import {
   MAP_BLIP,
   MAP_CATEGORIES,
   MAP_SCALE,
+  packageClues,
   searchArea,
   visibleBlips,
   type Blip,
@@ -139,6 +140,21 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       })
       .join('')}`;
   };
+  // Use the checklist's space for neighbourhood totals when the legend points to the package hunt.
+  // A pad can only pick a header, so the Collectibles header opens the clues too.
+  let clueCount = -1;
+  const showClues = (active: boolean) => {
+    const count = active ? me.progress.packages.length : -1;
+    if (count === clueCount) return;
+    clueCount = count;
+    list.scrollTop = 0;
+    if (!active) return drawChecklist();
+    const areas = [...packageClues(sim, localId)].sort(([a], [b]) => a.localeCompare(b));
+    list.innerHTML = `<div class="legend-head">PACKAGES · ${count} FOUND</div>` +
+      (areas.length ? `<div class="check-group">Left to find by area</div>` : `<div class="check-group">All packages found</div>`) +
+      areas.map(([area, left]) => `<div class="check-row"><span>${escapeHtml(area)}</span><b>${left}</b></div>`).join('') +
+      `<div class="check-row none">Gold rings mark past finds.</div>`;
+  };
   drawChecklist();
   el.appendChild(list);
   // What to press, for the device in use: the keyboard and a pad set the waypoint at the cross in the middle.
@@ -259,7 +275,15 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     ];
     // The legend lists the hidden categories' icons too.
     buildLegend(blips);
-    drawn = visibleBlips(blips, menus.host.settings().mapLayers).map((b) => ({ b, x: vw / 2 + (b.x - cx) * k, y: vh / 2 + (b.z - cz) * k }));
+    const r = hover ?? rows[pick];
+    const hunt = (r?.kinds.includes('package') || r?.id === 'packageFound') && layerOn('collectibles');
+    showClues(hunt);
+    // Even with a full collection, gold rings only appear while checking package progress.
+    drawn = [];
+    for (const b of visibleBlips(blips, menus.host.settings().mapLayers)) {
+      if (b.kind === 'packageFound' && !hunt) continue;
+      drawn.push({ b, x: vw / 2 + (b.x - cx) * k, y: vh / 2 + (b.z - cz) * k });
+    }
     // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and with SHEET_SPARE of it
     // over on every side, so a pan only slides it.
     const turf = layerOn('turf');
@@ -279,7 +303,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       if (turf) paintTurf(s, sim.world.layout, kx);
       s.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
       // The names keep clear of the icons that stay where they are: the player and the police move over them.
-      const marks = drawn.filter((d) => d.b.kind !== 'you' && blipKind(d.b.kind).category).map((d) => ({ x: d.x + (w - vw) / 2, y: d.y + (h - vh) / 2, r: blipReach(d.b.shape, MAP_BLIP) }));
+      const marks = drawn.filter((d) => d.b.kind !== 'you' && d.b.kind !== 'packageFound' && blipKind(d.b.kind).category).map((d) => ({ x: d.x + (w - vw) / 2, y: d.y + (h - vh) / 2, r: blipReach(d.b.shape, MAP_BLIP) }));
       paintNames(s, { cx, cz, k, w, h }, turf ? [...places, ...gangs] : places, runs, marks);
     }
     // Laid on whole pixels of the screen, or a pan would blur it.
@@ -295,7 +319,6 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     ctx.restore();
     // A legend row hovered or picked: the other icons fade, and its own pulse on top of them. Not for a row with none
     // drawn (turf, an area, a switched-off category, no waypoint): the map stays as it is.
-    const r = hover ?? rows[pick];
     const lit = r && drawn.some((d) => r.kinds.includes(d.b.kind)) ? new Set(r.kinds) : null;
     if (lit) {
       // The paper steps back too: it is as pale as many of the icons.

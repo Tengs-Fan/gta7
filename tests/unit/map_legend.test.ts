@@ -8,7 +8,7 @@ import { Helicopter } from '../../src/sim/entities';
 import { propertyState } from '../../src/sim/properties';
 import type { Sim } from '../../src/sim/sim';
 import { statRows } from '../../src/sim/statRows';
-import { blipKind, blipKindIds, collectBlips, drawBlip, legendRows, MAP_BLIP, MAP_CATEGORIES, type Blip } from '../../src/ui/mapRender';
+import { blipKind, blipKindIds, collectBlips, drawBlip, legendRows, MAP_BLIP, MAP_CATEGORIES, packageClues, type Blip } from '../../src/ui/mapRender';
 import { makeSim, placeInCar, step } from './helpers';
 import { CHAPTER1 } from './story2_helpers';
 
@@ -103,11 +103,28 @@ describe('the map legend', () => {
     expect(regatta()).toBe(`Gull Regatta medal: 1 / 1 · best ${stats}`);
   });
 
+  it('gives neighbourhood totals without leaking package positions until the player finds one', () => {
+    const sim = makeSim({ ambient: false });
+    const packages = sim.pickups.filter((p) => p.kind === 'package');
+    const clues = () => packageClues(sim, 0);
+    const blips = () => collectBlips(sim, 0, 0, { map: true }).filter((b) => b.kind.startsWith('package'));
+    const before = clues();
+    expect([...before.values()].reduce((a, b) => a + b, 0)).toBe(packages.length);
+    expect(blips()).toEqual([]);
+    const { x, z } = packages.find((p) => p.tag === 'pkg:0')!.pos;
+    const area = sim.world.zoneName(x, z);
+    sim.progress.packages.push(0);
+    expect(blips()).toMatchObject([{ x, z, kind: 'packageFound' }]);
+    expect(clues().get(area) ?? 0).toBe(before.get(area)! - 1);
+    sim.progress.packages.push(...packages.slice(1).map((_, i) => i + 1));
+    expect(clues().size).toBe(0);
+  });
+
   it('lists only what is on the map: a locked contact, the police and a found package have no row until they show', () => {
     const fresh = collectBlips(makeSim({ ambient: false }), 0, 0, { map: true });
     const names = legendRows(fresh, SCREEN_KINDS).flatMap((r) => r.kinds.map((k) => blipKind(k).name));
     expect(names).toContain('Mama Lou (missions)');
-    expect(names).toContain('Hidden package');
+    expect(names).toContain('Hidden package clues');
     for (const n of ['Vera Salgado (missions)', 'Police unit', 'Hidden package (found)', 'Safehouse garage (owned)']) expect(names).not.toContain(n);
     // Every category keeps its header, in order, and the live markers come last.
     expect(legendRows(fresh, SCREEN_KINDS).map((r) => r.category?.id ?? 'live')).toEqual([...MAP_CATEGORIES.map((c) => c.id), 'live']);

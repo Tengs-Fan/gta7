@@ -124,7 +124,7 @@ const KINDS: Record<string, BlipKind> = {
   truck: { name: 'Your truck', color: '#8fc7c0', label: 'truck', shape: 'circle', category: 'properties' },
   business: { name: `${BUSINESS_NAME} (for sale)`, color: FOR_SALE, label: '$', shape: 'circle', category: 'properties' },
   businessOwned: { name: `${BUSINESS_NAME} (owned)`, color: OWNED, label: '$', shape: 'circle', category: 'properties' },
-  package: { name: 'Hidden package', color: PACKAGE_COLOR, label: 'parcel', shape: 'square', category: 'collectibles' },
+  package: { name: 'Hidden package clues', color: PACKAGE_COLOR, label: 'parcel', shape: 'square', category: 'collectibles' },
   packageFound: { name: 'Hidden package (found)', color: PACKAGE_COLOR, label: '', shape: 'ring', category: 'collectibles' },
   rampage: { name: 'Rampage', color: RAMPAGE_COLOR, label: 'R', shape: 'circle', category: 'collectibles' },
   rampageDone: { name: 'Rampage (done)', color: RAMPAGE_COLOR, label: '', shape: 'ring', category: 'collectibles' },
@@ -189,7 +189,7 @@ export interface MapCategory {
   label: string;
   /** More blips of its own (collectibles, activity sites); POIs and markers come in by their kinds. */
   blips?(sim: ViewState, localPlayerId: number): Blip[];
-  /** Kinds it draws as areas rather than blips (turf): the legend lists them whenever it lists the category. */
+  /** Legend rows without point markers, such as turf or package search areas. */
   areas?(): string[];
 }
 
@@ -216,12 +216,13 @@ registerMapCategory({ id: 'turf', label: 'Gang turf', areas: () => Object.keys(G
 registerMapCategory({
   id: 'collectibles',
   label: 'Collectibles',
+  areas: () => ['package'],
   blips: (sim, localPlayerId) => {
     const prog = playerOf(sim, localPlayerId).progress;
     const out: Blip[] = [];
     for (const p of sim.pickups) {
       if (p.removed) continue;
-      if (p.kind === 'package') out.push(blipOf(prog.packages.includes(packageIndex(p.tag)) ? 'packageFound' : 'package', p.pos.x, p.pos.z));
+      if (p.kind === 'package' && prog.packages.includes(packageIndex(p.tag))) out.push(blipOf('packageFound', p.pos.x, p.pos.z));
       else if (p.kind === 'rampage') out.push(blipOf(prog.rampages.includes(p.tag) ? 'rampageDone' : 'rampage', p.pos.x, p.pos.z));
     }
     return out;
@@ -256,6 +257,18 @@ export function legendRows(blips: readonly Blip[], live: readonly string[]): Arr
     ...MAP_CATEGORIES.map((c) => ({ category: c, kinds: ids.filter((id) => blipKind(id).category === c.id) })),
     { category: null, kinds: ids.filter((id) => !blipKind(id).category) },
   ];
+}
+
+/** How many packages remain in each neighbourhood. Unfound pickups never become blips or hover targets. */
+export function packageClues(sim: ViewState, localPlayerId: number): Map<string, number> {
+  const found = playerOf(sim, localPlayerId).progress.packages;
+  const areas = new Map<string, number>();
+  for (const p of sim.pickups) {
+    if (p.removed || p.kind !== 'package' || found.includes(packageIndex(p.tag))) continue;
+    const area = sim.world.zoneName(p.pos.x, p.pos.z);
+    areas.set(area, (areas.get(area) ?? 0) + 1);
+  }
+  return areas;
 }
 
 /** What a hover on an interaction marker's icon says after its name. */

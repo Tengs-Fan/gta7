@@ -209,7 +209,7 @@ describe('map legend', () => {
       rows.push(`${c.id} off: ${all.length - shown.length} of ${all.length} icons hidden`);
     }
     console.log(rows.join('\n'));
-    expect(all.filter((b) => b.category === 'collectibles').length).toBe(PACKAGE_COUNT + 3);
+    expect(all.filter((b) => b.category === 'collectibles').map((b) => b.kind)).toEqual(['rampage', 'rampage', 'rampage']);
     // The radar shows no collectibles.
     expect(collectBlips(sim, 0, 0).some((b) => b.category === 'collectibles')).toBe(false);
   });
@@ -220,7 +220,7 @@ describe('map legend', () => {
     sim.progress.rampages.push('rampage:1');
     const c = collectBlips(sim, 0, 0, { map: true }).filter((b) => b.category === 'collectibles');
     expect(c.filter((b) => b.shape === 'ring')).toHaveLength(2);
-    expect(c.filter((b) => b.shape !== 'ring')).toHaveLength(PACKAGE_COUNT + 1);
+    expect(c.filter((b) => b.shape !== 'ring').map((b) => b.kind)).toEqual(['rampage', 'rampage']);
   });
 
   it("files the garage and Pier Arcade under properties and Azur Customs under shops, by the economy's marker kinds", () => {
