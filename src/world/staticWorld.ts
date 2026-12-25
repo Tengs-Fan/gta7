@@ -8,6 +8,7 @@ import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './c
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
+import { addWayfindingColliders } from './country/wayfinding';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { harbourBuildings, pavements, PRODUCE_STANDS, PYLONS, QUAY } from './country/harbour';
 import { countyCores, LOOKOUT } from './country/hills';
@@ -152,6 +153,7 @@ export class StaticWorld {
       for (const b of harbourBuildings) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, b.h, 'building');
       for (const x of PRODUCE_STANDS) this.grid.addBox(x - 1.9, 105, x + 1.9, 106.3, CURB_H, 1.22, 'wall');
       for (const x of PYLONS) for (const z of [108.3, 123.7]) this.grid.addBox(x - 1, z - 0.8, x + 1, z + 0.8, SEABED_Y, 39, 'wall');
+      addWayfindingColliders(this);
     }
     this.eastElm = elmFronts(this.layout, this.places);
     for (const { frame, stands } of this.eastElm.values()) {

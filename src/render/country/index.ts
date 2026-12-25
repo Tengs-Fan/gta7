@@ -38,6 +38,7 @@ import { buildCountryRoads } from './roads';
 import { buildTown } from './town';
 import { buildTrack } from './track';
 import { ValleyView } from './valley';
+import { buildWayfinding } from './wayfinding';
 import { vergeGeometry, VERGE_RING } from './verges';
 import { buildWoods } from './woods';
 import { Meadow } from './meadow';
@@ -141,6 +142,7 @@ export class CountryView {
     // crops' rule, wildflowers and all (lightSprites.ts lightGround).
     this.flowers = buildWoods(this, lakeKit, wind);
     this.fields.crops.push(this.flowers as THREE.MeshStandardMaterial);
+    if (world.layout.plan.name === 'lakefront') buildWayfinding(this, lakeKit);
     // (The dock, the decks and the landing's boards are ground too, for the headlights.)
     this.valley.lit.push(lakeKit.finish(this));
     buildShoreThings(this, wind);
