@@ -39,12 +39,12 @@ if (aSeed < 0.0) {
 }`;
 
 /** The trim's material, or its shadows', with washing in it. The wind is read when the program is built, for it is set after the city. */
-export function swingWashing<T extends THREE.Material>(mat: T, wind: () => WindUniforms, seeded = false): T {
+export function swingWashing<T extends THREE.Material>(mat: T, view: { readonly wind: WindUniforms }, seeded = false): T {
   const prev = mat.onBeforeCompile.bind(mat);
   const prevKey = mat.customProgramCacheKey.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prev(shader, renderer);
-    Object.assign(shader.uniforms, wind());
+    Object.assign(shader.uniforms, view.wind);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${seeded ? '' : 'attribute float aSeed;\n'}uniform float uWindTime;\nuniform float uWindAmp;\nuniform vec2 uWindDir;`)
       .replace('#include <begin_vertex>', SWING);

@@ -11,6 +11,7 @@ import { balconyStep, everyBay, hasFireEscape, plainStreetSides } from '../../sr
 import { createFacadeMaterial, shaderWindowFit } from '../../src/render/city/facadeShader';
 import { landmarkTowers } from '../../src/render/city/landmarks';
 import { COPING_H, PARAPET_H, rooftopItems, storeys } from '../../src/render/city/rooftops';
+import { swingWashing } from '../../src/render/city/washing';
 import { BALCONY_DEPTH, BALCONY_SLAB, ESCAPE_DEPTH, ESCAPE_FLOOR, LADDER_DROP, SHUTTER, balconies, facadeRelief, fireEscape } from '../../src/render/cityArchitecture';
 import { GeoBuilder } from '../../src/render/geo';
 import { BANK_STEP_TOP, CELL_DESIGN, CELLS, DOOR_OPENING, DOOR_U, FACADE_CELL, FACADE_COLS, FACADE_LOOK, FACADE_ROWS, FACADE_TOP, FACADE_TOP_SCALE, FACADE_WINDOW, SHOP_AWNING_TOP, facadeWindowAt, facadeWindowFit } from '../../src/render/textures';
@@ -82,6 +83,23 @@ describe('building detail', () => {
     m.onBeforeCompile(sh, {} as THREE.WebGLRenderer);
     expect(sh.fragmentShader).toContain('textureLod(map, wuv');
     expect((sh.uniforms.uWallStain as { value: number }).value).toBe(FACADE_LOOK.house.stain);
+  });
+
+  it('binds both washing and its shadow to the current wind on every shader build', () => {
+    const view = { wind: city.wind };
+    const fabric = swingWashing(new THREE.MeshStandardMaterial(), view, true);
+    const shadow = swingWashing(new THREE.MeshDepthMaterial(), view);
+    for (const time of [4, 9]) {
+      // The foliage supplies its wind after the city is built.
+      view.wind = { uWindTime: { value: time }, uWindAmp: { value: 0.1 }, uWindDir: { value: new THREE.Vector2(0, 1) } };
+      for (const m of [fabric, shadow]) {
+        const source = m === fabric ? THREE.ShaderLib.standard : THREE.ShaderLib.depth;
+        const shader = { uniforms: {}, vertexShader: source.vertexShader } as THREE.WebGLProgramParametersWithUniforms;
+        m.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+        for (const [name, uniform] of Object.entries(view.wind)) expect(shader.uniforms[name]).toBe(uniform);
+        expect(shader.vertexShader).toContain('transformed.xz += uWindDir');
+      }
+    }
   });
 
   it('sets every door back 0.1-0.7 m inside its cell, the revolving drum flush', () => {

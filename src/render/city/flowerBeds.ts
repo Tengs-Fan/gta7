@@ -127,7 +127,7 @@ export class FlowerBeds {
   private readonly models: THREE.BufferGeometry[] = [];
   private readonly firstOf = new Map<Plant, number>();
   private readonly near: THREE.InstancedMesh[] = [];
-  private readonly g = new GeoBuilder(true);
+  private g = new GeoBuilder(true);
   private readonly stretches: Stretch[] = [];
   private readonly mesh: THREE.Mesh;
   private all: ArrayLike<number> = [];
@@ -240,6 +240,8 @@ export class FlowerBeds {
   finish(): void {
     const { mesh } = this;
     mesh.geometry = this.g.build();
+    // Only the packed mesh and its indices are needed when switching between near and far.
+    this.g = new GeoBuilder(true);
     mesh.geometry.computeBoundingSphere();
     this.all = mesh.geometry.index!.array.slice();
     mesh.name = 'park-flowers';

@@ -607,10 +607,11 @@ export function buildBuildings(view: CityView): void {
   withTrimGlow(withBuildingFog(reliefMat, 'gta7-building-trim', bu), nu);
   if (kit) withGrime(reliefMat, 'grime');
   const lines = houses ? wedgesOf(layout).courts.filter((c) => c.use === 'lines') : [];
-  if (lines.length) swingWashing(reliefMat, () => view.wind, true);
+  // A callback made here can keep this entire build's geometry arrays alive with the shader.
+  if (lines.length) swingWashing(reliefMat, view, true);
   const trim = view.addTrim(relief.build(), reliefMat, 'architectural-trim');
   // Where washing hangs, its shadow swings with it.
-  const swung = swingWashing(new THREE.MeshDepthMaterial(), () => view.wind);
+  const swung = swingWashing(new THREE.MeshDepthMaterial(), view);
   for (const m of trim) {
     const s = m.geometry.boundingSphere!;
     if (lines.some((c) => Math.hypot(c.frame.x - s.center.x, c.frame.z - s.center.z) < s.radius + LINES.w)) m.customDepthMaterial = swung;
