@@ -177,7 +177,7 @@ export class CountryView {
    * and the places' neon and the drive-in's screen (`night`, and the sim's clock and cars).
    */
   update(x: number, y: number, z: number, night: number, time: number, hours: number, wind: { readonly x: number; readonly z: number }, sim: ViewState | null): void {
-    this.fields.update(x, y, z);
+    this.fields.update(x, y, z, sim?.players);
     this.meadow.update(x, z);
     this.farms.update(time, Math.hypot(wind.x, wind.z));
     this.valley.update(night);

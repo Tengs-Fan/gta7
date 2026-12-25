@@ -12,12 +12,14 @@ import { Rng } from '../../core/rng';
 import type { Crop, Field } from '../../world/country/farms';
 import { hashInts } from '../../world/layout';
 import { canvas } from '../textures/misc';
+import { tuftCard } from './tufts';
 
 /** A field as drawn. */
-export type FieldState = 'corn' | 'sunflower' | 'lettuce' | 'ripe' | 'green' | 'stubble' | 'ploughed' | 'tilled' | 'fallow';
+export type FieldState = 'canola' | 'corn' | 'sunflower' | 'lettuce' | 'ripe' | 'green' | 'stubble' | 'ploughed' | 'tilled' | 'fallow';
 
 /** The states a crop may be drawn in, the first where none may be picked. */
 const CHOICES: Readonly<Record<Crop, readonly FieldState[]>> = {
+  canola: ['canola'],
   corn: ['corn'],
   sunflower: ['sunflower'],
   lettuce: ['lettuce'],
@@ -40,7 +42,7 @@ export function fieldState(field: Field, keep = false): FieldState {
 
 /** Whether a field in `state` has plants standing in it (its canopy, its walls and the ring of plants round the camera). */
 export function standing(state: FieldState): boolean {
-  return state === 'corn' || state === 'sunflower' || state === 'ripe' || state === 'green';
+  return state === 'canola' || state === 'corn' || state === 'sunflower' || state === 'ripe' || state === 'green';
 }
 
 /** A tile of the ground's and the tops' textures: metres along the rows (u), and across them (v): one tramline's spacing. */
@@ -50,7 +52,7 @@ export const FIELD_TILE_V = 24;
 export const TRAMLINE = { at: 12, track: 0.9, width: 0.45 } as const;
 
 /** The ground's and the tops' layers. */
-export const GROUND_LAYERS = ['soil', 'ripe-top', 'green-top', 'stubble', 'ploughed', 'tilled', 'fallow', 'lettuce', 'corn-top', 'sunflower-top', 'ripe-floor', 'green-floor'] as const;
+export const GROUND_LAYERS = ['soil', 'ripe-top', 'green-top', 'stubble', 'ploughed', 'tilled', 'fallow', 'lettuce', 'corn-top', 'sunflower-top', 'ripe-floor', 'green-floor', 'canola-top'] as const;
 export type GroundLayer = (typeof GROUND_LAYERS)[number];
 export const groundLayer = (l: GroundLayer): number => GROUND_LAYERS.indexOf(l);
 
@@ -62,6 +64,7 @@ export function floorLayer(state: FieldState): GroundLayer {
       return 'soil';
     case 'ripe':
       return 'ripe-floor';
+    case 'canola':
     case 'green':
       return 'green-floor';
     default:
@@ -70,7 +73,7 @@ export function floorLayer(state: FieldState): GroundLayer {
 }
 
 /** The walls' layers: a standing crop's edge seen side on, and a bale's straw. */
-export const WALL_LAYERS = ['wheat', 'corn', 'sunflower', 'bale'] as const;
+export const WALL_LAYERS = ['wheat', 'corn', 'sunflower', 'bale', 'canola'] as const;
 export type WallLayer = (typeof WALL_LAYERS)[number];
 export const wallLayer = (l: WallLayer): number => WALL_LAYERS.indexOf(l);
 
@@ -175,6 +178,18 @@ const PAINT: Readonly<Record<GroundLayer, { seed: number; grain: number; paint: 
         ctx.fill();
       }
       tramlines(ctx, rng, 'rgba(112,84,44,0.85)');
+    },
+  },
+  // Canola in bloom. Deeper green in the thinner bands between drills and along both wheel tracks.
+  'canola-top': {
+    seed: 23,
+    grain: 27,
+    paint: (ctx, rng) => {
+      fill(ctx, '#d9b723', 0, 0, FIELD_TILE_U, FIELD_TILE_V);
+      for (let y = 0; y < FIELD_TILE_V; y += 0.4) fill(ctx, 'rgba(82,112,36,0.45)', 0, y, FIELD_TILE_U, rng.range(0.04, 0.12));
+      speckle(ctx, rng, 2600, 0.14, 0.17, (r) => r.next() < 0.6 ? 'rgba(255,224,35,0.50)' : 'rgba(126,136,38,0.55)');
+      speckle(ctx, rng, 8200, 0.06, 0.09, (r) => r.next() < 0.8 ? rgb(255, 225 + r.int(-8, 16), 54, 0.9) : 'rgba(106,117,24,0.65)');
+      tramlines(ctx, rng, 'rgba(83,87,39,0.9)');
     },
   },
   // Wheat in the ear but green: blue-green blades, lighter tips, tramlines to the soil.
@@ -335,13 +350,15 @@ const PAINT: Readonly<Record<GroundLayer, { seed: number; grain: number; paint: 
       tramlines(ctx, rng, 'rgba(100,80,56,0.7)');
     },
   },
-  // Under green wheat: earth showing between green rows.
+  // Under green wheat or flowering canola. Fallen leaves and broken drill lines show through the stems.
   'green-floor': {
     seed: 22,
     grain: 24,
     paint: (ctx, rng) => {
       fill(ctx, '#5f4a34', 0, 0, FIELD_TILE_U, FIELD_TILE_V);
-      for (let y = 0; y < FIELD_TILE_V; y += 0.2) fill(ctx, 'rgba(84,120,50,0.75)', 0, y, FIELD_TILE_U, 0.08);
+      for (let y = 0; y < FIELD_TILE_V; y += 0.2) fill(ctx, 'rgba(68,83,33,0.45)', 0, y, FIELD_TILE_U, rng.range(0.06, 0.12));
+      speckle(ctx, rng, 3400, 0.09, 0.08, (r) => r.chance(0.5) ? 'rgba(42,43,16,0.5)' : 'rgba(139,128,72,0.45)');
+      speckle(ctx, rng, 2300, 0.07, 0.05, (r) => rgb(103 + r.int(-20, 20), 107, 54, 0.74), { pitch: 0.2, spread: 0.04 });
       tramlines(ctx, rng, 'rgba(92,72,50,0.9)');
     },
   },
@@ -380,33 +397,26 @@ function wallCanvas(layer: WallLayer, cornCard: HTMLCanvasElement | null): Uint8
   const [, ctx] = canvas(WW, WH);
   const rng = new Rng(31 + wallLayer(layer));
   ctx.clearRect(0, 0, WW, WH);
-  // The texture is not flipped: the canvas's top row is v 0, the wall's foot. The wheat and the bale are drawn so, y up the
-  // wall; the corn and the sunflowers, drawn as pictures (y down from the top), under a transform that turns them over.
+  // Array textures are upright. Turn the plant pictures over so the canvas's first row, v 0, is the foot.
   switch (layer) {
-    case 'wheat': {
-      // Stalks to a ragged line of ears, dense and dark low down where the crop is deep.
-      fill(ctx, '#6e5a30', 0, 0, WW, WH * 0.62);
-      for (let k = 0; k < 420; k++) {
-        const x = rng.range(-4, WW + 4);
-        const top = WH * rng.range(0.66, 0.86);
-        const lean = rng.range(-6, 6);
-        ctx.strokeStyle = rgb(170 + rng.int(-20, 20), 140 + rng.int(-15, 15), 70);
-        ctx.lineWidth = rng.range(1.2, 2.2);
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.quadraticCurveTo(x + lean * 0.4, top * 0.6, x + lean, top);
-        ctx.stroke();
-        ctx.fillStyle = rgb(214 + rng.int(-14, 14), 182 + rng.int(-12, 12), 96);
-        ctx.beginPath();
-        ctx.ellipse(x + lean, top + 9, 3.2, 11, lean * 0.03, 0, Math.PI * 2);
-        ctx.fill();
+    case 'wheat':
+    case 'canola': {
+      ctx.setTransform(1, 0, 0, -1, 0, WH);
+      const card = tuftCard(layer);
+      fill(ctx, layer === 'wheat' ? '#8f6d35' : '#465529', 0, WH * 0.22, WW, WH * 0.78);
+      // Overlapping tufts, wrapped at the ends, the furthest row in shade.
+      for (let row = 0; row < 2; row++) {
+        for (let k = 0; k < 11; k++) {
+          const x = (k + rng.next() * 0.5) * WW / 11 - 52;
+          const h = WH * rng.range(0.91, 1.03);
+          for (const dx of [0, -WW, WW]) ctx.drawImage(card, x + dx, WH - h, 104, h);
+        }
+        if (!row) {
+          ctx.globalCompositeOperation = 'source-atop';
+          fill(ctx, 'rgba(27,26,7,0.36)', 0, 0, WW, WH);
+          ctx.globalCompositeOperation = 'source-over';
+        }
       }
-      // Shade deep in the crop at its foot.
-      const g = ctx.createLinearGradient(0, 0, 0, WH * 0.6);
-      g.addColorStop(0, 'rgba(40,30,16,0.55)');
-      g.addColorStop(1, 'rgba(40,30,16,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, WW, WH * 0.6);
       break;
     }
     case 'corn': {

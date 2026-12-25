@@ -10,6 +10,7 @@ import { riseAt } from '../world/terrain';
 import type { Ctx } from './cityMap';
 
 const FIELD: Record<Crop, [string, string]> = {
+  canola: ['#dfc451', '#f2dd74'],
   corn: ['#b4bf72', '#909f58'],
   lettuce: ['#98b880', '#73985f'],
   wheat: ['#dabb70', '#ebcf85'],

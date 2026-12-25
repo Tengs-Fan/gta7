@@ -12,7 +12,7 @@ import { Rng } from '../../core/rng';
 import { addProp, garageWalls, hashInts, insetRect, mkRect, rectContains, type CityLayout, type Prop, type PropKind, type Rect, type Side } from '../layout';
 import { countryGround, DRIVE_CLEAR } from './index';
 
-export type Crop = 'corn' | 'wheat' | 'sunflower' | 'furrow' | 'lettuce';
+export type Crop = 'corn' | 'canola' | 'wheat' | 'sunflower' | 'furrow' | 'lettuce';
 
 /** A field: its crop sown in rows running along (sin rowAngle, cos rowAngle). */
 export interface Field {
@@ -176,6 +176,13 @@ export function buildFarms(layout: CityLayout): void {
   buildDairy(layout, farms, rng);
   buildOrchard(layout, farms, rng);
   buildAcres(layout, farms, rng);
+  if (layout.plan.name === 'lakefront') {
+    // Outlying strips on the flat land between plots. Canola by the highway out of Dry Creek faces baled stubble
+    // across the road. A second crop meets the driver at the Coyote Pass turnoff, short of the orchard's windbreak.
+    field(farms, 'canola', mkRect(-1055, -338, -936, -289), E);
+    field(farms, 'wheat', mkRect(-1040, -246, -942, -186), E);
+    field(farms, 'canola', mkRect(-1306, 48, -1175, 128), 0);
+  }
   // Each farm's drive, its sign and its mailbox, for the poles to keep off.
   for (const f of farms.farmsteads) {
     const [ax, az, bx, bz] = f.drive;

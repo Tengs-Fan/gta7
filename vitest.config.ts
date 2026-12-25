@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config';
 const BEND = ['bend', 'shops', 'speech', 'walts_car', 'missions', 'last_call', 'story_opening', 'story_drives', 'story_middle', 'story2_missions', 'r2_missions', 'highway_sergeant', 'buses', 'taxi_hail', 'payphone', 'w1_activities', 'fnd_contacts', 'drive_in', 'r2_police_escape', 'r2_police_pursuit', 'big_score', 'mp_fix_core', 'mp_core', 'shops_camera', 'shared_city', 'regatta'];
 
 /** What there is on the Lakefront only. */
-const LAKE = ['cedar_harbour', 'east_elm', 'angels_share', 'country_brush'];
+const LAKE = ['cedar_harbour', 'east_elm', 'angels_share', 'country_brush', 'prairie'];
 
 /** And of the grid's files, those that run on the Lakefront as well, but not on the Bend: the jobs on the clock, driven. */
 const DRIVEN = ['timed_missions_drive'];

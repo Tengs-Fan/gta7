@@ -621,15 +621,70 @@ function concreteBand(kit: PlacesKit): [number, number] {
   });
 }
 
+/** The timber elevator's two sides, packed sideways in the atlas to give its painted lettering the full height.
+ * The face towards the causeway carries the co-op's wheat sheaf above the town's name. */
+function elevatorBand(kit: PlacesKit): [number, number] {
+  // Two 84 px strips fit beside the other places on the current atlas. Design at the tower's 5:38.5 aspect.
+  return paddedBand(kit.atlas, 168, (ctx) => {
+    ctx.translate(1024, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.scale(168 / 264, 1);
+    const rng = new Rng(607);
+    ctx.fillStyle = '#ac3d2c';
+    ctx.fillRect(0, 0, 264, 1024);
+    ctx.fillStyle = '#fff1cf';
+    ctx.font = '400 77px Anton, Impact, "Arial Black", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.save();
+    ctx.translate(66, 0);
+    ctx.scale(1.6, 1);
+    [...'DRY CREEK'].forEach((letter, i) => ctx.fillText(letter, 0, 171 + 86 * i, 58));
+    ctx.restore();
+    ctx.fillStyle = '#f8ce66';
+    for (const side of [-1, 0, 1]) {
+      ctx.save();
+      ctx.translate(66, 107);
+      ctx.rotate(side * 0.41);
+      ctx.fillRect(-1.8, -76, 3.6, 76);
+      for (let k = 0; k < 8; k++) {
+        const s = k % 2 ? 1 : -1;
+        ctx.beginPath();
+        ctx.ellipse(s * 5, -39 - k * 5, 4.5, 9, s * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    // Sun-bleached clapboard courses, lap shadows and streaks worn through the paint.
+    for (let y = 0; y < 1024; y += 6) {
+      ctx.fillStyle = rng.chance(0.5) ? 'rgba(241,156,94,0.09)' : 'rgba(81,26,21,0.09)';
+      ctx.fillRect(0, y, 264, 6);
+      ctx.fillStyle = 'rgba(64,22,18,0.31)';
+      ctx.fillRect(0, y, 264, 1);
+    }
+    for (let i = 0; i < 310; i++) {
+      ctx.fillStyle = rng.chance(0.5) ? 'rgba(242,188,136,0.16)' : 'rgba(87,39,23,0.13)';
+      ctx.fillRect(rng.range(0, 264), rng.range(0, 1024), rng.range(0.5, 3), rng.range(5, 76));
+    }
+    const stain = ctx.createLinearGradient(0, 0, 0, 1024);
+    stain.addColorStop(0, 'rgba(48,20,11,0.57)');
+    stain.addColorStop(0.04, 'rgba(108,64,32,0)');
+    stain.addColorStop(0.88, 'rgba(108,64,32,0)');
+    stain.addColorStop(1, 'rgba(35,30,22,0.71)');
+    ctx.fillStyle = stain;
+    ctx.fillRect(0, 0, 264, 1024);
+  });
+}
+
 /** The concrete band's tile round a silo (m): its width spans about CONCRETE_TILE m of wall (a whole number of them round it), its height a sixth of the silo. */
 const CONCRETE_TILE = 8;
 
 /**
  * The grain elevator: concrete silos in lifts of the concrete band under a rim and a low cone, on a darker footing, a
- * caged ladder up the west one; the head house across their tops and the leg tower at their east end in ribbed tin with
+ * caged ladder up the west one; the head house across their tops and the leg tower at their east end in painted timber with
  * a strip of windows, roofed in tin; the spout from the leg down to the head house.
  */
-function elevator(p: PlacePieces, e: TownAnchors['elevator'], tin: [number, number], concrete: [number, number]): void {
+function elevator(p: PlacePieces, e: TownAnchors['elevator'], tin: [number, number], concrete: [number, number], timber: [number, number]): void {
   const n = 24;
   const lifts = 6;
   // A whole number of the band's widths round a silo, so its u meets itself where the circle closes.
@@ -661,29 +716,47 @@ function elevator(p: PlacePieces, e: TownAnchors['elevator'], tin: [number, numb
     for (const dx of [-0.4, 0.4]) boxC(p.plain, w.x + dx - 0.03, y, lz - 0.05, w.x + dx + 0.03, y + 0.06, lz + 0.68, iron);
   }
   for (const dx of [-0.4, 0.4]) boxC(p.plain, w.x + dx - 0.025, 3, lz + 0.62, w.x + dx + 0.025, e.height + 0.6, lz + 0.66, iron);
-  // The head house and the leg tower: tin walls round a box, windows along the head house, tin roofs.
-  const grey: RGB = [0.74, 0.76, 0.78];
-  const walls = (r: { minX: number; minZ: number; maxX: number; maxZ: number }, y0: number, y1: number) => {
-    const rise = tin[1] - tin[0];
-    const v: [number, number] = [tin[0] + rise * 0.15, tin[1]];
-    paintWall(p, [r.minX, y0, r.maxZ], [r.maxX, y0, r.maxZ], y1, [0, 0, 1], grey, v);
-    paintWall(p, [r.maxX, y0, r.minZ], [r.minX, y0, r.minZ], y1, [0, 0, -1], grey, v);
-    paintWall(p, [r.maxX, y0, r.maxZ], [r.maxX, y0, r.minZ], y1, [1, 0, 0], scaleRgb(grey, 0.95), v);
-    paintWall(p, [r.minX, y0, r.minZ], [r.minX, y0, r.maxZ], y1, [-1, 0, 0], scaleRgb(grey, 0.95), v);
-  };
-  walls(e.head, e.height, e.headTop);
-  // The head house's floor over the gaps between the silos' tops, seen from the ground between them.
+  const red: RGB = [0.7, 0.061, 0.04];
+  const trim: RGB = [0.9, 0.78, 0.57];
   const hd = e.head;
-  face(p.plain, [hd.minX, e.height, hd.maxZ], [hd.maxX, e.height, hd.maxZ], [hd.maxX, e.height, hd.minZ], [hd.minX, e.height, hd.minZ], [0, -1, 0], scaleRgb(grey, 0.7));
-  walls(e.leg, 0, e.top - 1.5);
+  const leg = e.leg;
+  const eaves = e.top - 1.5;
+  // The corrugated head house is painted to match the elevator.
+  paintWall(p, [hd.minX, e.height, hd.maxZ], [hd.maxX, e.height, hd.maxZ], e.headTop, [0, 0, 1], red, tin);
+  paintWall(p, [hd.maxX, e.height, hd.minZ], [hd.minX, e.height, hd.minZ], e.headTop, [0, 0, -1], red, tin);
+  paintWall(p, [hd.maxX, e.height, hd.maxZ], [hd.maxX, e.height, hd.minZ], e.headTop, [1, 0, 0], red, tin);
+  paintWall(p, [hd.minX, e.height, hd.minZ], [hd.minX, e.height, hd.maxZ], e.headTop, [-1, 0, 0], red, tin);
+  face(p.plain, [hd.minX, e.height, hd.maxZ], [hd.maxX, e.height, hd.maxZ], [hd.maxX, e.height, hd.minZ], [hd.minX, e.height, hd.minZ], [0, -1, 0], iron);
+
+  const mid = (timber[0] + timber[1]) / 2;
+  const side = (a: V, b: V, n: V, left: number, right: number) =>
+    face(p.painted, a, b, [b[0], eaves, b[2]], [a[0], eaves, a[2]], n, [1, 1, 1], [0, left, 0, right, 1, right, 1, left]);
+  const sw: V = [leg.minX, 0, leg.maxZ];
+  const se: V = [leg.maxX, 0, leg.maxZ];
+  const ne: V = [leg.maxX, 0, leg.minZ];
+  const nw: V = [leg.minX, 0, leg.minZ];
+  side(se, ne, [1, 0, 0], timber[1], mid);
+  side(ne, nw, [0, 0, -1], mid, timber[0]);
+  side(nw, sw, [-1, 0, 0], mid, timber[0]);
+  side(sw, se, [0, 0, 1], mid, timber[0]);
+  // Pale corner boards, eave trim and a loading door set in the concrete sill.
+  for (const [r, base, top] of [[leg, 0, eaves], [hd, e.height, e.headTop]] as const) {
+    for (const z of [r.minZ, r.maxZ]) {
+      for (const x of [r.minX, r.maxX]) boxC(p.plain, x - 0.08, base, z - 0.08, x + 0.08, top, z + 0.08, trim);
+      boxC(p.plain, r.minX - 0.24, top - 0.23, z - 0.21, r.maxX + 0.24, top - 0.05, z + 0.21, trim);
+    }
+  }
+  boxC(p.plain, leg.minX - 0.12, 0, leg.minZ - 0.12, leg.maxX + 0.12, 0.75, leg.maxZ + 0.12, scaleRgb(CONCRETE, 0.76));
+  boxC(p.plain, leg.minX + 0.48, 0, leg.maxZ, leg.maxX - 0.48, 3.25, leg.maxZ + 0.15, trim);
+  boxC(p.plain, leg.minX + 0.61, 0, leg.maxZ + 0.15, leg.maxX - 0.61, 3.12, leg.maxZ + 0.17, [0.11, 0.13, 0.12]);
   const roofs = (r: { minX: number; minZ: number; maxX: number; maxZ: number }, y: number, rise: number) => {
     const cz = (r.minZ + r.maxZ) / 2;
     const run = (r.maxX - r.minX + 0.5) / TIN_TILE;
     for (const s of [-1, 1]) {
       const ez = s < 0 ? r.minZ - 0.25 : r.maxZ + 0.25;
       face(p.painted, [r.minX - 0.25, y - 0.05, ez], [r.maxX + 0.25, y - 0.05, ez], [r.maxX + 0.25, y + rise, cz], [r.minX - 0.25, y + rise, cz], [0, 1, s], TIN, [0, tin[0], run, tin[0], run, tin[1], 0, tin[1]]);
-      tri(p.plain, [r.minX, y, s < 0 ? r.minZ : r.maxZ], [r.minX, y, cz], [r.minX, y + rise - 0.05, cz], [-1, 0, 0], grey);
-      tri(p.plain, [r.maxX, y, s < 0 ? r.minZ : r.maxZ], [r.maxX, y, cz], [r.maxX, y + rise - 0.05, cz], [1, 0, 0], grey);
+      tri(p.plain, [r.minX, y, s < 0 ? r.minZ : r.maxZ], [r.minX, y, cz], [r.minX, y + rise - 0.05, cz], [-1, 0, 0], red);
+      tri(p.plain, [r.maxX, y, s < 0 ? r.minZ : r.maxZ], [r.maxX, y, cz], [r.maxX, y + rise - 0.05, cz], [1, 0, 0], red);
     }
   };
   roofs(e.head, e.headTop, 1.6);
@@ -693,8 +766,12 @@ function elevator(p: PlacePieces, e: TownAnchors['elevator'], tin: [number, numb
     for (const [z, s] of [[e.head.maxZ + 0.03, 1], [e.head.minZ - 0.03, -1]] as const) face(p.plain, [x, e.headTop - 2.1, z], [x + 1.1, e.headTop - 2.1, z], [x + 1.1, e.headTop - 1.3, z], [x, e.headTop - 1.3, z], [0, 0, s], glass);
   }
   for (let y = 6; y < e.top - 3; y += 6) face(p.plain, [e.leg.minX + 1.2, y, e.leg.maxZ + 0.03], [e.leg.maxX - 1.2, y, e.leg.maxZ + 0.03], [e.leg.maxX - 1.2, y + 1, e.leg.maxZ + 0.03], [e.leg.minX + 1.2, y + 1, e.leg.maxZ + 0.03], [0, 0, 1], glass);
-  // The spout from the leg down to the head house, and a catwalk rail along the head house's south edge.
-  boxC(p.plain, e.head.maxX, e.headTop - 1.2, -318.2, e.leg.minX, e.headTop - 0.8, -317.8, [0.5, 0.5, 0.52]);
+  // The steel conveyor spans the two towers. Both handrails return into the walls.
+  for (const z of [-317.4, -318.6]) {
+    for (let x = hd.maxX + 0.2; x < leg.minX; x += 1.3) boxC(p.plain, x - 0.035, 34.9, z - 0.035, x + 0.035, 35.95, z + 0.035, iron);
+    for (const y of [35.4, 35.95]) boxC(p.plain, hd.maxX, y - 0.03, z - 0.03, leg.minX, y + 0.03, z + 0.03, trim);
+  }
+  boxC(p.plain, e.head.maxX, e.headTop - 1.35, -318.65, e.leg.minX, e.headTop - 1.1, -317.35, [0.5, 0.5, 0.52]);
   beam(p.plain, [e.leg.minX - 0.1, e.top - 4, -318], [e.head.maxX - 2, e.headTop + 0.6, -318], 0.35, [0.55, 0.56, 0.58]);
 }
 
@@ -714,6 +791,7 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
   // its top after dark.
   const tin = tinBand(kit.atlas);
   const concrete = concreteBand(kit);
+  const timber = elevatorBand(kit);
   const k = kernels(kit);
   const bands: StoreBands = {
     fronts: { shop: shopFront(kit, 'shop'), diner: shopFront(kit, 'diner'), sheriff: shopFront(kit, 'sheriff'), gas: shopFront(kit, 'gas') },
@@ -772,7 +850,7 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
   }
 
   // The grain elevator: concrete silos, the corrugated head house over them and the leg tower at their end.
-  elevator(p, town.elevator, tin, concrete);
+  elevator(p, town.elevator, tin, concrete, timber);
   const e = town.elevator;
   kit.board(p, sign(kit, [['DRY CREEK CO-OP', 96]], '#f6f1e4', '#7a2e1c'), 12, 1.6, (e.head.minX + e.head.maxX) / 2, e.height + 3.2, e.head.maxZ + 0.04, 0);
 

@@ -12,6 +12,7 @@ import { CountryView } from '../../src/render/country';
 import { cropPlants, fieldBales, FIELD_CELL, inTramline, poolRadius } from '../../src/render/country/fields';
 import { fieldState, standing, TRAMLINE } from '../../src/render/country/fieldLooks';
 import { CROP_RING } from '../../src/render/quality';
+import { Sim } from '../../src/sim/sim';
 import { plotAt } from '../../src/world/country';
 import { TALL_CROPS, type Crop, type Field } from '../../src/world/country/farms';
 import { rectContains, rectCX, rectCZ } from '../../src/world/layout';
@@ -300,6 +301,40 @@ describe('Les Collines County: drawing the fields', () => {
     const tops = new Set<number>();
     for (let i = 0; i < pos.count; i++) if (flag.getW(i) > 0.5) tops.add(Math.round(pos.getY(i) * 100) / 100);
     expect([...tops].sort((a, b) => a - b)).toEqual([0.42, 0.78, 1.9, 2.45]);
+    view.setTier('high');
+  });
+
+  it('shares the vehicle footprint between the stalks and their far canopy, even on Low and in reverse', () => {
+    const sim = new Sim({ world: W, ambient: false });
+    const r = biggest('wheat').rect;
+    const v = sim.spawnVehicle('sedan', rectCX(r), rectCZ(r), 0);
+    sim.seat(sim.player, v, 0);
+    view.setTier('low');
+    const uniforms = (mat: THREE.Material) => {
+      const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+      mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+      return shader.uniforms;
+    };
+    const floor = uniforms(view.fields.ground.find((m) => m.name === 'field-ground')!);
+    const wheat = uniforms(pool('wheat').material as THREE.Material);
+    expect(floor.uCropBody).toBe(wheat.uCropBody);
+    expect(floor.uCropFootprint).toBe(wheat.uCropFootprint);
+    const body = wheat.uCropBody!.value as THREE.Vector4;
+    const fold = wheat.uCropFootprint!.value as THREE.Vector3;
+    const update = () => view.fields.update(v.pos.x, 3, v.pos.z - 7, sim.players);
+    update();
+    expect([body.x, body.y, body.w]).toEqual([v.pos.x, v.pos.z, 1]);
+    expect(fold.x).toBeGreaterThan(v.halfW);
+    const reach = fold.z;
+    const version = pool('wheat').instanceMatrix.version;
+    v.speed = 8;
+    v.forwardSpeed = -8;
+    update();
+    expect(body.w).toBeCloseTo(-1);
+    expect(fold.z).toBeGreaterThan(reach);
+    expect(pool('wheat').instanceMatrix.version).toBe(version);
+    view.fields.update(v.pos.x, 3, v.pos.z - 7);
+    expect(fold.x).toBe(0);
     view.setTier('high');
   });
 
