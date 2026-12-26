@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
-import type { Store, StoreKind, TownAnchors } from '../../world/country/places';
+import type { Store, StoreKind } from '../../world/country/places';
 import { hashInts, rectContains, type FacadeStyle } from '../../world/layout';
 import { boxC, face, tri, type V } from './parts';
 import { prism } from '../city/rooftops';
@@ -18,7 +18,8 @@ import { canvas, toTexture } from '../textures/misc';
 import { packHours } from '../city/openHours';
 import { ShopKit } from '../city/shopKit';
 import type { CountryView } from './index';
-import { beam, paddedBand, TIN_TILE, tinBand } from './farms';
+import { beam, TIN_TILE, tinBand } from './farms';
+import { grainBands, grainElevator, waterTower } from './grain';
 import { DIRT_Y, type PlacePieces, type PlacesKit } from './kit';
 
 /** The shop windows' band, from the boardwalk up; the porch roofs over the boardwalks, from the fronts out. */
@@ -323,24 +324,6 @@ function kernels(kit: PlacesKit): [number, number] {
   });
 }
 
-/**
- * A cylinder band of `v` round (cx, cz) of radius r, from y0 to y1, centred on the bearing `toward` (radians from +x
- * towards +z) and `span` radians wide, in `n` quads facing out.
- */
-function wrap(p: PlacePieces, v: [number, number], cx: number, cz: number, r: number, y0: number, y1: number, toward: number, span: number, n: number): void {
-  for (let k = 0; k < n; k++) {
-    const a0 = toward + span / 2 - (span * k) / n;
-    const a1 = toward + span / 2 - (span * (k + 1)) / n;
-    const u0 = k / n;
-    const u1 = (k + 1) / n;
-    const ax = cx + Math.cos(a0) * r;
-    const az = cz + Math.sin(a0) * r;
-    const bx = cx + Math.cos(a1) * r;
-    const bz = cz + Math.sin(a1) * r;
-    p.painted.quad(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az, [u0, v[0], u1, v[0], u1, v[1], u0, v[1]]);
-  }
-}
-
 /** The painted surfaces the stores share: their shop fronts' bands by design, the tin of the porch roofs, the diner's awning. */
 interface StoreBands {
   fronts: Record<'shop' | 'diner' | 'sheriff' | 'gas', [number, number]>;
@@ -599,188 +582,6 @@ function awning(p: PlacePieces, band: [number, number], x0: number, x1: number, 
   for (let x = x0 + 0.3; x < x1; x += 2.4) beam(p.plain, [x, 2.6, fz], [x, 3.08, ez - out * 0.1], 0.04, [0.16, 0.16, 0.17]);
 }
 
-/** Slipformed concrete: the lifts' faint seams across it, darker streaks run down from the top, a little grime toward the foot (v[0]). */
-function concreteBand(kit: PlacesKit): [number, number] {
-  return paddedBand(kit.atlas, 256, (ctx) => {
-    const rng = new Rng(4420);
-    ctx.fillStyle = '#d2cdc2';
-    ctx.fillRect(0, 0, 1024, 256);
-    for (let k = 0; k < 160; k++) {
-      const l = rng.int(150, 215);
-      ctx.fillStyle = `rgba(${l},${l - 4},${l - 12},0.35)`;
-      ctx.fillRect(rng.range(0, 1024), 0, rng.range(2, 10), rng.range(30, 256));
-    }
-    ctx.fillStyle = 'rgba(90,84,74,0.1)';
-    for (let y = 64; y < 256; y += 64) ctx.fillRect(0, y, 1024, 2);
-    const grime = ctx.createLinearGradient(0, 0, 0, 256);
-    grime.addColorStop(0, 'rgba(60,54,44,0.03)');
-    grime.addColorStop(0.5, 'rgba(60,54,44,0)');
-    grime.addColorStop(1, 'rgba(60,54,44,0.07)');
-    ctx.fillStyle = grime;
-    ctx.fillRect(0, 0, 1024, 256);
-  });
-}
-
-/** The timber elevator's two sides, packed sideways in the atlas to give its painted lettering the full height.
- * The face towards the causeway carries the co-op's wheat sheaf above the town's name. */
-function elevatorBand(kit: PlacesKit): [number, number] {
-  // Two 84 px strips fit beside the other places on the current atlas. Design at the tower's 5:38.5 aspect.
-  return paddedBand(kit.atlas, 168, (ctx) => {
-    ctx.translate(1024, 0);
-    ctx.rotate(Math.PI / 2);
-    ctx.scale(168 / 264, 1);
-    const rng = new Rng(607);
-    ctx.fillStyle = '#ac3d2c';
-    ctx.fillRect(0, 0, 264, 1024);
-    ctx.fillStyle = '#fff1cf';
-    ctx.font = '400 77px Anton, Impact, "Arial Black", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.save();
-    ctx.translate(66, 0);
-    ctx.scale(1.6, 1);
-    [...'DRY CREEK'].forEach((letter, i) => ctx.fillText(letter, 0, 171 + 86 * i, 58));
-    ctx.restore();
-    ctx.fillStyle = '#f8ce66';
-    for (const side of [-1, 0, 1]) {
-      ctx.save();
-      ctx.translate(66, 107);
-      ctx.rotate(side * 0.41);
-      ctx.fillRect(-1.8, -76, 3.6, 76);
-      for (let k = 0; k < 8; k++) {
-        const s = k % 2 ? 1 : -1;
-        ctx.beginPath();
-        ctx.ellipse(s * 5, -39 - k * 5, 4.5, 9, s * 0.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-    // Sun-bleached clapboard courses, lap shadows and streaks worn through the paint.
-    for (let y = 0; y < 1024; y += 6) {
-      ctx.fillStyle = rng.chance(0.5) ? 'rgba(241,156,94,0.09)' : 'rgba(81,26,21,0.09)';
-      ctx.fillRect(0, y, 264, 6);
-      ctx.fillStyle = 'rgba(64,22,18,0.31)';
-      ctx.fillRect(0, y, 264, 1);
-    }
-    for (let i = 0; i < 310; i++) {
-      ctx.fillStyle = rng.chance(0.5) ? 'rgba(242,188,136,0.16)' : 'rgba(87,39,23,0.13)';
-      ctx.fillRect(rng.range(0, 264), rng.range(0, 1024), rng.range(0.5, 3), rng.range(5, 76));
-    }
-    const stain = ctx.createLinearGradient(0, 0, 0, 1024);
-    stain.addColorStop(0, 'rgba(48,20,11,0.57)');
-    stain.addColorStop(0.04, 'rgba(108,64,32,0)');
-    stain.addColorStop(0.88, 'rgba(108,64,32,0)');
-    stain.addColorStop(1, 'rgba(35,30,22,0.71)');
-    ctx.fillStyle = stain;
-    ctx.fillRect(0, 0, 264, 1024);
-  });
-}
-
-/** The concrete band's tile round a silo (m): its width spans about CONCRETE_TILE m of wall (a whole number of them round it), its height a sixth of the silo. */
-const CONCRETE_TILE = 8;
-
-/**
- * The grain elevator: concrete silos in lifts of the concrete band under a rim and a low cone, on a darker footing, a
- * caged ladder up the west one; the head house across their tops and the leg tower at their east end in painted timber with
- * a strip of windows, roofed in tin; the spout from the leg down to the head house.
- */
-function elevator(p: PlacePieces, e: TownAnchors['elevator'], tin: [number, number], concrete: [number, number], timber: [number, number]): void {
-  const n = 24;
-  const lifts = 6;
-  // A whole number of the band's widths round a silo, so its u meets itself where the circle closes.
-  const round = Math.max(1, Math.round((2 * Math.PI * e.r) / CONCRETE_TILE));
-  for (const s of e.silos) {
-    for (let j = 0; j < lifts; j++) {
-      const y0 = (e.height * j) / lifts;
-      const y1 = (e.height * (j + 1)) / lifts;
-      for (let k = 0; k < n; k++) {
-        const a0 = (k / n) * Math.PI * 2;
-        const a1 = ((k + 1) / n) * Math.PI * 2;
-        const P = (a: number, y: number): V => [s.x + Math.cos(a) * e.r, y, s.z + Math.sin(a) * e.r];
-        const am = (a0 + a1) / 2;
-        face(p.painted, P(a1, y0), P(a0, y0), P(a0, y1), P(a1, y1), [Math.cos(am), 0, Math.sin(am)], [1, 1, 1], [((k + 1) / n) * round, concrete[0], (k / n) * round, concrete[0], (k / n) * round, concrete[1], ((k + 1) / n) * round, concrete[1]]);
-      }
-    }
-    prism(p.plain, s.x, s.z, e.r + 0.08, e.r + 0.08, 0, 0.9, n, scaleRgb(CONCRETE, 0.78), false);
-    prism(p.plain, s.x, s.z, e.r + 0.1, e.r + 0.1, e.height - 0.1, e.height + 0.35, n, scaleRgb(CONCRETE, 0.95), false);
-    prism(p.plain, s.x, s.z, e.r + 0.1, e.r * 0.25, e.height + 0.35, e.height + 1.1, n, scaleRgb(CONCRETE, 0.86));
-  }
-  // The caged ladder up the west silo's south side: two stiles, rungs every 0.4 m, hoops from 3 m up.
-  const w = e.silos[0]!;
-  const lz = w.z + e.r + 0.25;
-  const iron: RGB = [0.32, 0.33, 0.35];
-  for (const dx of [-0.25, 0.25]) boxC(p.plain, w.x + dx - 0.03, 0.9, lz - 0.03, w.x + dx + 0.03, e.height + 0.9, lz + 0.03, iron);
-  for (let y = 1.2; y < e.height + 0.6; y += 0.4) boxC(p.plain, w.x - 0.25, y, lz - 0.02, w.x + 0.25, y + 0.035, lz + 0.02, iron);
-  for (let y = 3; y < e.height + 0.6; y += 1.5) {
-    boxC(p.plain, w.x - 0.4, y, lz + 0.62, w.x + 0.4, y + 0.06, lz + 0.68, iron);
-    for (const dx of [-0.4, 0.4]) boxC(p.plain, w.x + dx - 0.03, y, lz - 0.05, w.x + dx + 0.03, y + 0.06, lz + 0.68, iron);
-  }
-  for (const dx of [-0.4, 0.4]) boxC(p.plain, w.x + dx - 0.025, 3, lz + 0.62, w.x + dx + 0.025, e.height + 0.6, lz + 0.66, iron);
-  const red: RGB = [0.7, 0.061, 0.04];
-  const trim: RGB = [0.9, 0.78, 0.57];
-  const hd = e.head;
-  const leg = e.leg;
-  const eaves = e.top - 1.5;
-  // The corrugated head house is painted to match the elevator.
-  paintWall(p, [hd.minX, e.height, hd.maxZ], [hd.maxX, e.height, hd.maxZ], e.headTop, [0, 0, 1], red, tin);
-  paintWall(p, [hd.maxX, e.height, hd.minZ], [hd.minX, e.height, hd.minZ], e.headTop, [0, 0, -1], red, tin);
-  paintWall(p, [hd.maxX, e.height, hd.maxZ], [hd.maxX, e.height, hd.minZ], e.headTop, [1, 0, 0], red, tin);
-  paintWall(p, [hd.minX, e.height, hd.minZ], [hd.minX, e.height, hd.maxZ], e.headTop, [-1, 0, 0], red, tin);
-  face(p.plain, [hd.minX, e.height, hd.maxZ], [hd.maxX, e.height, hd.maxZ], [hd.maxX, e.height, hd.minZ], [hd.minX, e.height, hd.minZ], [0, -1, 0], iron);
-
-  const mid = (timber[0] + timber[1]) / 2;
-  const side = (a: V, b: V, n: V, left: number, right: number) =>
-    face(p.painted, a, b, [b[0], eaves, b[2]], [a[0], eaves, a[2]], n, [1, 1, 1], [0, left, 0, right, 1, right, 1, left]);
-  const sw: V = [leg.minX, 0, leg.maxZ];
-  const se: V = [leg.maxX, 0, leg.maxZ];
-  const ne: V = [leg.maxX, 0, leg.minZ];
-  const nw: V = [leg.minX, 0, leg.minZ];
-  side(se, ne, [1, 0, 0], timber[1], mid);
-  side(ne, nw, [0, 0, -1], mid, timber[0]);
-  side(nw, sw, [-1, 0, 0], mid, timber[0]);
-  side(sw, se, [0, 0, 1], mid, timber[0]);
-  // Pale corner boards, eave trim and a loading door set in the concrete sill.
-  for (const [r, base, top] of [[leg, 0, eaves], [hd, e.height, e.headTop]] as const) {
-    for (const z of [r.minZ, r.maxZ]) {
-      for (const x of [r.minX, r.maxX]) boxC(p.plain, x - 0.08, base, z - 0.08, x + 0.08, top, z + 0.08, trim);
-      boxC(p.plain, r.minX - 0.24, top - 0.23, z - 0.21, r.maxX + 0.24, top - 0.05, z + 0.21, trim);
-    }
-  }
-  boxC(p.plain, leg.minX - 0.12, 0, leg.minZ - 0.12, leg.maxX + 0.12, 0.75, leg.maxZ + 0.12, scaleRgb(CONCRETE, 0.76));
-  boxC(p.plain, leg.minX + 0.48, 0, leg.maxZ, leg.maxX - 0.48, 3.25, leg.maxZ + 0.15, trim);
-  boxC(p.plain, leg.minX + 0.61, 0, leg.maxZ + 0.15, leg.maxX - 0.61, 3.12, leg.maxZ + 0.17, [0.11, 0.13, 0.12]);
-  const roofs = (r: { minX: number; minZ: number; maxX: number; maxZ: number }, y: number, rise: number) => {
-    const cz = (r.minZ + r.maxZ) / 2;
-    const run = (r.maxX - r.minX + 0.5) / TIN_TILE;
-    for (const s of [-1, 1]) {
-      const ez = s < 0 ? r.minZ - 0.25 : r.maxZ + 0.25;
-      face(p.painted, [r.minX - 0.25, y - 0.05, ez], [r.maxX + 0.25, y - 0.05, ez], [r.maxX + 0.25, y + rise, cz], [r.minX - 0.25, y + rise, cz], [0, 1, s], TIN, [0, tin[0], run, tin[0], run, tin[1], 0, tin[1]]);
-      tri(p.plain, [r.minX, y, s < 0 ? r.minZ : r.maxZ], [r.minX, y, cz], [r.minX, y + rise - 0.05, cz], [-1, 0, 0], red);
-      tri(p.plain, [r.maxX, y, s < 0 ? r.minZ : r.maxZ], [r.maxX, y, cz], [r.maxX, y + rise - 0.05, cz], [1, 0, 0], red);
-    }
-  };
-  roofs(e.head, e.headTop, 1.6);
-  roofs(e.leg, e.top - 1.5, 1.5);
-  const glass: RGB = [0.16, 0.2, 0.24];
-  for (let x = e.head.minX + 1.2; x < e.head.maxX - 1; x += 2.2) {
-    for (const [z, s] of [[e.head.maxZ + 0.03, 1], [e.head.minZ - 0.03, -1]] as const) face(p.plain, [x, e.headTop - 2.1, z], [x + 1.1, e.headTop - 2.1, z], [x + 1.1, e.headTop - 1.3, z], [x, e.headTop - 1.3, z], [0, 0, s], glass);
-  }
-  for (let y = 6; y < e.top - 3; y += 6) face(p.plain, [e.leg.minX + 1.2, y, e.leg.maxZ + 0.03], [e.leg.maxX - 1.2, y, e.leg.maxZ + 0.03], [e.leg.maxX - 1.2, y + 1, e.leg.maxZ + 0.03], [e.leg.minX + 1.2, y + 1, e.leg.maxZ + 0.03], [0, 0, 1], glass);
-  // The steel conveyor spans the two towers. Both handrails return into the walls.
-  for (const z of [-317.4, -318.6]) {
-    for (let x = hd.maxX + 0.2; x < leg.minX; x += 1.3) boxC(p.plain, x - 0.035, 34.9, z - 0.035, x + 0.035, 35.95, z + 0.035, iron);
-    for (const y of [35.4, 35.95]) boxC(p.plain, hd.maxX, y - 0.03, z - 0.03, leg.minX, y + 0.03, z + 0.03, trim);
-  }
-  boxC(p.plain, e.head.maxX, e.headTop - 1.35, -318.65, e.leg.minX, e.headTop - 1.1, -317.35, [0.5, 0.5, 0.52]);
-  beam(p.plain, [e.leg.minX - 0.1, e.top - 4, -318], [e.head.maxX - 2, e.headTop + 0.6, -318], 0.35, [0.55, 0.56, 0.58]);
-}
-
-/** A wall from a to b (its foot, left to right seen from outside) up to `y1`, in band `v` along its length. */
-function paintWall(p: PlacePieces, a: V, b: V, y1: number, toward: V, tint: RGB, v: readonly [number, number]): void {
-  const run = Math.hypot(b[0] - a[0], b[2] - a[2]) / TIN_TILE;
-  face(p.painted, a, b, [b[0], y1, b[2]], [a[0], y1, a[2]], toward, tint, [0, v[0], run, v[0], run, v[1], 0, v[1]]);
-}
-
 export function buildTown(view: CountryView, kit: PlacesKit): (night: number, time: number) => void {
   const L = view.world.layout;
   const town = L.country.places.town;
@@ -790,8 +591,7 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
   // glow next to the concrete reached its edges at the coarser mipmaps, and every lift of the silos glowed in a ring at
   // its top after dark.
   const tin = tinBand(kit.atlas);
-  const concrete = concreteBand(kit);
-  const timber = elevatorBand(kit);
+  const grain = grainBands(kit);
   const k = kernels(kit);
   const bands: StoreBands = {
     fronts: { shop: shopFront(kit, 'shop'), diner: shopFront(kit, 'diner'), sheriff: shopFront(kit, 'sheriff'), gas: shopFront(kit, 'gas') },
@@ -849,38 +649,8 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
     face(p.painted, q[0]!, q[1]!, q[2]!, q[3]!, [0, -1, 0], [1, 1, 1], [0, panel[0], 1, panel[0], 1, panel[1], 0, panel[1]]);
   }
 
-  // The grain elevator: concrete silos, the corrugated head house over them and the leg tower at their end.
-  elevator(p, town.elevator, tin, concrete, timber);
-  const e = town.elevator;
-  kit.board(p, sign(kit, [['DRY CREEK CO-OP', 96]], '#f6f1e4', '#7a2e1c'), 12, 1.6, (e.head.minX + e.head.maxX) / 2, e.height + 3.2, e.head.maxZ + 0.04, 0);
-
-  // The water tower: the tank on four legs with a ring of rails, a cone on top, its words to the main street.
-  const t = town.tower;
-  const steel: RGB = [0.82, 0.84, 0.85];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) boxC(p.plain, t.x + sx * t.legs - 0.18, 0, t.z + sz * t.legs - 0.18, t.x + sx * t.legs + 0.18, t.y0, t.z + sz * t.legs + 0.18, [0.55, 0.57, 0.6]);
-  for (const y of [6, 12]) {
-    boxC(p.plain, t.x - t.legs, y, t.z - t.legs - 0.06, t.x + t.legs, y + 0.12, t.z - t.legs + 0.06, [0.55, 0.57, 0.6]);
-    boxC(p.plain, t.x - t.legs, y, t.z + t.legs - 0.06, t.x + t.legs, y + 0.12, t.z + t.legs + 0.06, [0.55, 0.57, 0.6]);
-    boxC(p.plain, t.x - t.legs - 0.06, y, t.z - t.legs, t.x - t.legs + 0.06, y + 0.12, t.z + t.legs, [0.55, 0.57, 0.6]);
-    boxC(p.plain, t.x + t.legs - 0.06, y, t.z - t.legs, t.x + t.legs + 0.06, y + 0.12, t.z + t.legs, [0.55, 0.57, 0.6]);
-  }
-  prism(p.plain, t.x, t.z, 0.35, 0.35, 0, t.y0, 8, [0.5, 0.5, 0.52], false);
-  prism(p.plain, t.x, t.z, t.r + 0.7, t.r + 0.7, t.y0 - 0.1, t.y0 + 0.05, 24, [0.5, 0.52, 0.55]);
-  prism(p.plain, t.x, t.z, t.r, t.r, t.y0, t.y1, 24, steel, false);
-  prism(p.plain, t.x, t.z, t.r, 0.4, t.y1, t.y1 + 2.4, 24, scaleRgb(steel, 0.9));
-  const words = kit.atlas.band(256, (ctx) => {
-    ctx.fillStyle = '#d1d6d9';
-    ctx.fillRect(0, 0, 1024, 256);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#1f3a66';
-    ctx.font = '700 132px Anton, Impact, "Arial Black", sans-serif';
-    ctx.fillText('DRY CREEK.', 512, 92, 980);
-    ctx.font = '700 64px Anton, Impact, "Arial Black", sans-serif';
-    ctx.fillText("YOU'RE ALMOST SOMEWHERE.", 512, 200, 980);
-  });
-  // Towards the crossroads (north-west of it).
-  wrap(p, words, t.x, t.z, t.r + 0.03, t.y0 + 1.2, t.y1 - 0.8, Math.atan2(-268 - t.z, -840 - t.x), 1.9, 16);
+  grainElevator(p, town.elevator, tin, grain, kit, SIGN_GLOW);
+  waterTower(p, town.tower, kit);
 
   // The World's Second-Largest Corn Cob on its plinth, husk leaves round its foot, and its plaque.
   const cob = town.cob;
