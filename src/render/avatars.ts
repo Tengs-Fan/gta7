@@ -539,11 +539,16 @@ varying vec2 vBadge;`)
     return s?.frame === this.frame ? s.body.stridePhase : undefined;
   }
 
+  /** Current world-space joints. The next pose overwrites these vectors. */
+  jointsOf(c: Character): readonly THREE.Vector3[] | undefined {
+    const s = this.states.get(c);
+    return s?.frame === this.frame ? s.body.p : undefined;
+  }
+
   /** Where the feet of `c` are drawn in this frame, into `out`: x and z of the left one, then of the right; false when he is not. */
   feetOf(c: Character, out: THREE.Vector4): boolean {
-    const s = this.states.get(c);
-    if (!s || s.frame !== this.frame) return false;
-    const p = s.body.p;
+    const p = this.jointsOf(c);
+    if (!p) return false;
     const [l, r] = LEGS;
     // (Between the ankle and the ball of the foot.)
     out.set((p[l + 2]!.x + p[l + 3]!.x) / 2, (p[l + 2]!.z + p[l + 3]!.z) / 2, (p[r + 2]!.x + p[r + 3]!.x) / 2, (p[r + 2]!.z + p[r + 3]!.z) / 2);
