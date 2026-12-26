@@ -16,7 +16,7 @@ import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/m
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { marketCustomer } from '../sim/cedarMarket';
-import { REPAIR_TIME } from '../sim/gasGrits';
+import { REPAIR_TIME, wrenchTurns } from '../sim/gasGrits';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
 import { fistsUp, SHOVE } from '../sim/combat';
 import { speaksAs } from '../sim/missions/contacts';
@@ -3706,7 +3706,7 @@ export class CrowdView {
     const up = S.d2.crossVectors(ahead, left);
     // Keep the arc high enough to reach the last lug on a collapsed tyre.
     hub.y += 0.042;
-    const angle = 0.34 - 0.51 * Math.cos(clamp((t - 0.52) / 2.7, 0, 1) * 8 * Math.PI);
+    const angle = 0.34 - 0.51 * Math.cos(wrenchTurns(t) * 2 * Math.PI);
     const arm = S.pb.copy(up).multiplyScalar(Math.cos(angle)).addScaledVector(left, -Math.sin(angle));
     const grip = S.d1.copy(hub).addScaledVector(ahead, -RATCHET.socket).addScaledVector(arm, RATCHET.arm);
     const frame = S.worn.makeBasis(S.sc.crossVectors(arm, ahead), arm, ahead).setPosition(grip);

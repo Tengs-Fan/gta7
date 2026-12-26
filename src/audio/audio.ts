@@ -9,6 +9,7 @@ import { PassGenerator } from './passGenerator';
 import { COOK } from '../sim/elmKitchen';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import { BARISTA } from '../sim/kestrelLodge';
+import { MECHANIC } from '../sim/gasGrits';
 import { CONTACTS, speaksAs } from '../sim/missions/contacts';
 import { hollister } from '../sim/farm';
 import { dairyman } from '../sim/farms';
@@ -387,6 +388,7 @@ export class AudioEngine {
       on('payphoneRing', (e) => this.payphoneRing(e.x, e.y, e.z)),
       on('ferrySignal', (e) => this.ferrySignal(e)),
       on('generatorCut', (e) => this.generatorCut(e)),
+      on('ratchet', (e) => this.ratchet(e)),
       // The shops one walks into: the bell over the door, the till, the alarm of one just robbed.
       on('orbitCrowd', ({ kind }) => {
         if (!this.ready() || !this.speech) return;
@@ -641,7 +643,9 @@ export class AudioEngine {
     if (this.barks!.mouth(c.id, out)) return true;
     // Counter staff have a speaking gesture but no story contact or mission dialogue partner.
     const staff = c.shopAct === 3 ? c.brain : null;
-    const name = staff?.elmJob === 'cook' ? (staff.windowCook ?? COOK) : staff?.kestrel === 'barista' ? BARISTA : speaksAs(c);
+    const name = c.brain?.mechanic ? MECHANIC
+      : staff?.elmJob === 'cook' ? (staff.windowCook ?? COOK)
+      : staff?.kestrel === 'barista' ? BARISTA : speaksAs(c);
     const met = !!c.talk?.speaks && c.talk.to.isPlayer;
     if (c.isPlayer || (!name && !met && !(c.vehicle && c.vehicle === ridesWith))) return false;
     const speaker = this.dialogue!.mouth(out);
@@ -946,6 +950,22 @@ export class AudioEngine {
     this.glide.forget(this.generator.pan);
     this.generator.stop(this.ctx!.currentTime, switchedOff);
     this.generator = undefined;
+  }
+
+  /** Load comes off the socket. The pawl runs over the teeth faster at mid stroke. */
+  private ratchet({ x, y, z }: SimEvents['ratchet']): void {
+    if (!this.ready()) return;
+    const s = this.spatial(x, y, z, 4, 17);
+    if (!s) return;
+    const out = this.out(s.pan, s.cutoff);
+    const t = this.ctx!.currentTime;
+    this.noiseBurst(out, t, 0.048, 'bandpass', 1430, 1.1, 0.38 * s.gain, 740);
+    this.tone(out, t, 'sine', 642, 574, 0.082, 0.078 * s.gain);
+    for (const delay of [0.044, 0.102, 0.144, 0.18, 0.219, 0.268]) {
+      const click = t + delay;
+      this.noiseBurst(out, click, 0.019, 'bandpass', 4530, 1.8, 0.18 * s.gain, 3060);
+      this.tone(out, click, 'sine', 2360, 1820, 0.024, 0.033 * s.gain, 0.0006);
+    }
   }
 
   private generatorCut({ x, y, z }: SimEvents['generatorCut']): void {

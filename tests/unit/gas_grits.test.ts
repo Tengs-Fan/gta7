@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CameraController } from '../../src/render/camera';
 import { input, makeSim, placeInCar, step, world } from './helpers';
-import { REPAIR_COST } from '../../src/sim/gasGrits';
+import { GARAGE_LINES, MECHANIC, REPAIR_COST, wrenchTurns } from '../../src/sim/gasGrits';
+import { dialogueKey, LINE_TAIL, SPEECH } from '../../src/sim/speech';
 import { SERVICE_PAD } from '../../src/world/country/gasGrits';
 import { rectCX, rectCZ } from '../../src/world/layout';
 
@@ -44,6 +45,44 @@ describe('Gas & Grits full service', () => {
     step(sim, 5);
     expect(paid).toHaveLength(1);
     expect(Math.hypot(tess.pos.x - start.x, tess.pos.z - start.z)).toBeLessThan(0.2);
+  });
+
+  it.each([20, 30, 60])('times the ratchet to the return strokes and the lines to the recordings at %i Hz', (hz) => {
+    const { sim, car, tess, horn } = park();
+    car.flat[0] = true;
+    const turns: number[] = [];
+    sim.events.on('ratchet', (e) => {
+      expect(e.x).toBeCloseTo(car.pos.x - car.halfW, 2);
+      expect(e.z).toBeCloseTo(car.pos.z - 0.6 * car.halfL, 2);
+      turns.push(wrenchTurns(tess.brain!.mechanic!.elapsed));
+    });
+    const heard: string[] = [];
+    sim.events.on('subtitle', ({ speaker, text, duration }) => {
+      const id = SPEECH.dialogue[dialogueKey(speaker, text)]!;
+      expect(speaker).toBe(MECHANIC);
+      expect(id).toMatch(/^dlg-tess-/);
+      expect(duration).toBeCloseTo(SPEECH.clips[id]! + LINE_TAIL);
+      heard.push(text);
+    });
+    horn();
+    step(sim, 18, input(), 1 / hz);
+    expect(heard).toEqual([GARAGE_LINES.puncture, GARAGE_LINES.fixed]);
+    expect(turns).toHaveLength(4);
+    turns.forEach((turn, n) => {
+      expect(turn).toBeGreaterThanOrEqual(n + 0.5);
+      expect(turn).toBeLessThan(n + 0.58);
+    });
+  });
+
+  it('leaves an ongoing phone line alone during a call and cancellation', () => {
+    const { sim, horn } = park();
+    const heard: string[] = [];
+    sim.events.on('subtitle', e => heard.push(e.speaker));
+    sim.events.emit('subtitle', { speaker: 'Mama Lou (phone)', text: 'Hey!', duration: 8 });
+    horn();
+    step(sim, 5);
+    horn();
+    expect(heard).toEqual(['Mama Lou (phone)']);
   });
 
   it('can reach the wheel without walking through the car from both directions and at an angle', () => {

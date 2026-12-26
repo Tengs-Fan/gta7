@@ -59,6 +59,7 @@ export interface SimEvents {
   payphoneRing: { x: number; y: number; z: number };
   ferrySignal: { kind: 'bell' | 'horn'; x: number; y: number; z: number };
   generatorCut: { x: number; y: number; z: number };
+  ratchet: { x: number; y: number; z: number };
   /** `victim`: the driver pulled out of it, when it was jacked. */
   vehicleEnter: { vehicle: Vehicle; character: Character; jacked: boolean; victim: Character | null };
   vehicleExit: { vehicle: Vehicle; character: Character };

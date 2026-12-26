@@ -1,6 +1,6 @@
 // Dry Creek, Gas & Grits. The driver calls Tess out with the horn and can
 // pull away at any point. Nobody pays until she has finished at the wheel.
-import { angleDiff, moveAngleTowards, type V2 } from '../core/math';
+import { angleDiff, clamp, moveAngleTowards, type V2 } from '../core/math';
 import { Rng } from '../core/rng';
 import { SERVICE_PAD } from '../world/country/gasGrits';
 import { rectContains } from '../world/layout';
@@ -10,10 +10,23 @@ import type { Character, Vehicle } from './entities';
 import { entryWorld } from './entry';
 import { walkAround } from './shortWalk';
 import type { Sim } from './sim';
+import { lineSeconds } from './speech';
 import type { PlayerView } from './viewState';
 
 export const REPAIR_COST = 75;
-export const REPAIR_TIME = 3.6;
+/** Set the socket, pull four times, then bring the wrench back. */
+const SET = 0.52, TURN = 0.675, STROKES = 4;
+export const REPAIR_TIME = SET + STROKES * TURN + 0.38;
+export const wrenchTurns = (t: number) => clamp((t - SET) / TURN, 0, STROKES);
+export const MECHANIC = 'Tess';
+export const GARAGE_LINES = {
+  puncture: "Sidewall's gone. Got a spare right here.",
+  body: "Seventy-five bucks for the lot. Sit tight.",
+  bad: "Oh, honey. What did you hit?",
+  fixed: "There you go. Easy on the bends through the pass.",
+  lodge: "If you see June up at the lodge, tell her I found her wrench.",
+  spare: "All set. And try to leave some road for the next guy.",
+} as const;
 const POST = { x: -788, z: -303.2 };
 const gap = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -22,6 +35,7 @@ interface Repair {
   wheel: V2;
   parked: V2;
   deadline: number;
+  greeted: boolean;
 }
 
 export class GasGrits {
@@ -29,8 +43,16 @@ export class GasGrits {
   private order?: Repair;
   private steps: V2[] = [];
   private retryHome = 0;
+  private repairs = 0;
+  private speaking = false;
+  private busyUntil = 0;
 
-  constructor(private readonly sim: Sim) {}
+  constructor(private readonly sim: Sim) {
+    sim.events.on('subtitle', ({ speaker, text, duration }) => {
+      this.speaking = speaker === MECHANIC && !!text;
+      this.busyUntil = text ? sim.time + duration : 0;
+    });
+  }
 
   private closed(): boolean {
     const w = this.sim.world;
@@ -138,7 +160,7 @@ export class GasGrits {
       if (!walk) continue;
       this.steps = walk.slice(1);
       this.attendant!.brain!.mechanic!.target = { car: v, index: i };
-      this.order = { car: v, parked: { x: v.pos.x, z: v.pos.z }, wheel, deadline: this.sim.time + 20 };
+      this.order = { car: v, parked: { x: v.pos.x, z: v.pos.z }, wheel, deadline: this.sim.time + 20, greeted: false };
       return;
     }
     this.say('Tess needs a clear path to the wheels.');
@@ -161,6 +183,11 @@ export class GasGrits {
     if (b.mode !== 'browse') return false;
     c.act = 'none';
     c.regard = null;
+    if (this.order && !this.order.greeted && gap(c.pos, this.order.wheel) < 5) {
+      const v = this.order.car;
+      this.order.greeted = true;
+      this.speak(v.flat.includes(true) ? GARAGE_LINES.puncture : v.condition < 0.34 ? GARAGE_LINES.bad : GARAGE_LINES.body);
+    }
     const p = this.steps[0];
     if (p) {
       const d = gap(c.pos, p);
@@ -178,7 +205,14 @@ export class GasGrits {
       c.heading = moveAngleTowards(c.heading, facing, 9 * dt);
       if (Math.abs(angleDiff(c.heading, facing)) > 0.08 || c.speed > 0.3) return true;
       c.act = 'help';
-      b.mechanic!.elapsed += dt;
+      const work = b.mechanic!;
+      const before = Math.round(wrenchTurns(work.elapsed));
+      work.elapsed += dt;
+      // The pawl only clicks as the handle returns. Cross the half-turn once,
+      // even when the simulation runs at a different rate from the display.
+      if (Math.round(wrenchTurns(work.elapsed)) > before) {
+        this.sim.events.emit('ratchet', { x: wheel.x, y: c.pos.y + 0.32, z: wheel.z });
+      }
     } else {
       c.act = 'wait';
       c.heading = moveAngleTowards(c.heading, -0.18, 4 * dt);
@@ -189,6 +223,8 @@ export class GasGrits {
 
   /** Recheck after vehicle physics and damage, before taking any money. */
   update(): void {
+    if (this.speaking && this.sim.time >= this.busyUntil) this.speaking = false;
+    if (this.speaking && !this.onDuty()) this.silence();
     if (!this.order) return;
     const sim = this.sim, slot = sim.players[0]!;
     const { car, parked, deadline } = this.order;
@@ -204,12 +240,26 @@ export class GasGrits {
       this.order!.car.repair();
       sim.events.emit('money', { amount: -REPAIR_COST, ...slot.tag });
       this.say(`Gas & Grits • Car repaired for $${REPAIR_COST}`);
-    } else this.say('Repair cancelled • No charge');
+      const farewells = [GARAGE_LINES.fixed, GARAGE_LINES.lodge, GARAGE_LINES.spare];
+      this.speak(farewells[this.repairs++ % farewells.length]!);
+    } else {
+      this.silence();
+      this.say('Repair cancelled • No charge');
+    }
     c.act = 'none';
     work.elapsed = 0;
     work.target = undefined;
     this.order = undefined;
     this.steps = [];
+  }
+
+  private speak(text: string): void {
+    if (this.sim.time < this.busyUntil) return;
+    this.sim.events.emit('subtitle', { speaker: MECHANIC, text, duration: lineSeconds(MECHANIC, text) });
+  }
+
+  private silence(): void {
+    if (this.speaking) this.sim.events.emit('subtitle', { speaker: '', text: '', duration: 0 });
   }
 
   private say(text: string): void {
