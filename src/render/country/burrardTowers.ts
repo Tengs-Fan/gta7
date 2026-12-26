@@ -18,6 +18,7 @@ import { prism } from '../city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import type { Overhangs } from '../overhangs';
 import { canvas, toTexture } from '../textures/misc';
+import { GLASS, harbourFaces, harbourGlass } from './harbourGlass';
 import { finishRegion, GOODS_TALL, goodsRegion, roomRegion, shopSheet, SHOPS, signRegion, signShape, type Region, type ShopId } from './harbourWindows';
 import type { CountryView } from './index';
 import { Atlas, boxC, face, tri, type V } from './parts';
@@ -46,8 +47,6 @@ const ON_STREET = 14;
 /** How far a parapet stands over its roof, and how far a tower's body stands behind its footprint (its balconies' depth). */
 const PARAPET = 0.9;
 const SETBACK = 1.5;
-/** The glass sheet: panels by floors, a panel's width (m), and the v range of a floor's spandrel, which the balconies' glass takes. */
-const GLASS = { cols: 16, rows: 16, panel: 1.6, rail: [0.1 / 16, 0.25 / 16] } as const;
 /** The brick sheet: bays by floors, and a bay's width (m). */
 const BRICK = { cols: 8, rows: 4, bay: 3 } as const;
 /** The room each kind of crown takes under a tower's top: lantern, wedge, pergola, drum. */
@@ -72,11 +71,16 @@ const luminance = (css: string): number => {
 };
 const inset = (r: Rect, d: number): Rect => ({ minX: r.minX + d, minZ: r.minZ + d, maxX: r.maxX - d, maxZ: r.maxZ - d });
 
-const TINTS: readonly RGB[] = [[0.28, 0.82, 0.84], [0.24, 0.5, 0.88], [0.38, 0.82, 0.7], [0.5, 0.8, 1], [0.18, 0.5, 0.6]];
-const SLAB = lin('#e9ebe6');
+/** Mineral green, steel blue, sea glass, clear silver and smoke bronze. The sky itself provides most of the colour. */
+const TINTS: readonly RGB[] = [[0.36, 0.78, 0.77], [0.39, 0.58, 0.82], [0.44, 0.77, 0.64], [0.62, 0.71, 0.79], [0.73, 0.57, 0.43]];
+const SLAB = lin('#dce0dc');
+const COPPER = lin('#b7764c');
+const SOFFIT = lin('#a8a297');
 const ROOF = lin('#8b8d89');
 const STEEL = lin('#59646a');
 const LEAF = lin('#4d7040');
+const PLANTS = ['#668e45', '#478055', '#649269', '#8f9e51', '#905440'].map(lin);
+const THROWS = ['#a24838', '#aa8150', '#27485a', '#a4bcbc', '#657464', '#dac9a0'].map(lin);
 const MASON = lin('#8d4a38');
 const BRASS = lin('#c79a4c');
 const DARK = lin('#15120f');
@@ -165,26 +169,55 @@ function glassSheet(): Record<Layer, THREE.CanvasTexture> {
   return sheet(1024, 2048, (fill, ctx, layer) => {
     const rng = new Rng(6041);
     for (let r = 0; r < GLASS.rows; r++) {
-      let [left, lit, blind] = [0, '#000', 0];
+      let [left, lit, blind, curtain] = [0, '#000', 0, 0];
       for (let c = 0; c < GLASS.cols; c++) {
         if (left-- <= 0) {
           left = rng.int(0, 2);
-          lit = rng.chance(0.42) ? rng.pick(['#e8b56c', '#f0cd94', '#d99a52', '#b9cfe0', '#4a6690']) : '#04070a';
-          blind = rng.chance(0.3) ? rng.int(16, 60) : 0;
+          lit = rng.chance(0.48) ? rng.pick(['#e8b56c', '#f0cd94', '#d99a52', '#b9cfe0', '#647b99', '#dfbda0']) : '#04070a';
+          blind = rng.chance(0.38) ? rng.int(14, 86) : 0;
+          curtain = rng.chance(0.44) ? rng.int(8, 27) : 0;
         }
         const [x, y] = [c * 64, r * 128];
-        fill(x, y, 64, 94, `hsl(${rng.int(184, 202)},${rng.int(22, 38)}%,${rng.int(50, 74)}%)`, rng.range(0.08, 0.2), lit);
-        if (blind) fill(x, y, 64, blind, '#dfe3dc', 0.4, lit);
+        const gloss = rng.range(0.065, 0.16);
+        fill(x, y, 64, 94, `hsl(${rng.int(188, 212)},${rng.int(8, 23)}%,${rng.int(18, 36)}%)`, gloss, lit);
+        // Blinds sit behind the pane, so their slats don't change its reflection.
+        if (blind) fill(x, y, 64, blind, '#a6a69e', gloss, lit);
+        const hanging = curtain && left === 0;
+        if (hanging) fill(x + 64 - curtain, y, curtain, 94, '#81847e', gloss, lit);
+        const furnishing = rng.int(0, 4);
+        const shelf = rng.int(6, 32);
         if (layer !== 'rough') {
-          // By day the sky's sheen in the upper pane; by night the room falls dark below its lamps.
-          ctx.fillStyle = layer === 'map' ? 'rgba(255,255,255,0.13)' : 'rgba(0,0,0,0.45)';
-          ctx.fillRect(x, layer === 'map' ? y : y + 56, 64, 38);
+          ctx.fillStyle = 'rgba(12,18,22,0.22)';
+          for (let i = 4; i < blind; i += 5) ctx.fillRect(x, y + i, 64, 1.5);
+          if (hanging) for (let i = 4; i < curtain; i += 6) ctx.fillRect(x + 64 - i, y, 3, 92);
+          ctx.fillStyle = 'rgba(9,18,23,0.47)';
+          if (furnishing === 0) {
+            ctx.fillRect(x + shelf, y + 47, 28, 45);
+            ctx.fillRect(x + shelf + 3, y + 38, 7, 10);
+          } else if (furnishing === 1) {
+            ctx.fillRect(x + 4, y + 72, 42, 19);
+            ctx.fillRect(x + 10, y + 61, 18, 12);
+          } else if (furnishing === 2) {
+            ctx.fillRect(x + 15, y, 2, 24);
+            ctx.fillRect(x + 8, y + 24, 16, 6);
+          }
+          // Ceiling pocket, interior light falloff and the shadow of the outer frame.
+          for (let j = 0; j < 8; j++) {
+            ctx.fillStyle = 'rgba(5,12,18,0.085)';
+            ctx.fillRect(x, y + 50 + 5 * j, 64, 44 - 5 * j);
+          }
+          ctx.fillStyle = 'rgba(11,17,22,0.44)';
+          ctx.fillRect(x, y, 64, 9);
+          ctx.fillRect(x + 4, y, 3, 90);
         }
-        fill(x, y + 94, 64, 24, `hsl(194,24%,${rng.int(42, 50)}%)`, 0.24);
-        fill(x, y + 118, 64, 10, '#dce1df', 0.7);
-        fill(x, y, 4, 118, '#e6ecea', 0.45);
-        fill(x, y + 90, 64, 4, '#e6ecea', 0.45);
-        if (c % 4 === 2) fill(x, y + 32, 64, 3, '#e6ecea', 0.45);
+        fill(x, y + 94, 64, 24, `hsl(194,13%,${rng.int(30, 37)}%)`, 0.37);
+        fill(x, y + 94, 64, 3, '#25333a', 0.54);
+        fill(x, y + 118, 64, 10, '#ced2cd', 0.7);
+        fill(x, y, 4, 118, '#23323b', 0.64);
+        fill(x, y, 2, 118, '#b2b7b4', 0.44);
+        fill(x, y + 90, 64, 4, '#303f44', 0.59);
+        fill(x, y + 92, 64, 2, '#adb6b3', 0.49);
+        if (c % 4 === 2) fill(x, y + 32, 64, 3, '#707d81', 0.55);
       }
     }
   });
@@ -306,8 +339,18 @@ class HarbourKit {
   });
   private readonly warm = lightBand(this.atlas, '#fff0cc', '#a87838');
   private readonly aqua = lightBand(this.atlas, '#d4f4f0', '#3aa6a2');
+  /** Mottled light on the planters, painted once in the same sheet as the signs. */
+  private readonly foliage = this.atlas.band(48, ctx => {
+    const rng = new Rng(7813);
+    ctx.fillStyle = '#bcbcbc';
+    ctx.fillRect(0, 0, 1024, 48);
+    for (let i = 0; i < 860; i++) {
+      ctx.fillStyle = rng.pick(['#727272', '#929292', '#dcdcdc', '#efefef']);
+      ctx.fillRect(rng.int(0, 128), rng.int(0, 48), rng.int(1, 4), rng.int(1, 4));
+    }
+  });
 
-  constructor(private readonly overhangs: Overhangs, private readonly software: boolean) {}
+  constructor(private readonly overhangs: Overhangs, private readonly software: boolean, private readonly buildings: readonly HarbourBuilding[]) {}
 
   /** A box on a wall: u0 to u1 along it, d0 to d1 out of it. */
   private block(s: Side, u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, c: RGB, bottom = true): void {
@@ -558,16 +601,65 @@ class HarbourKit {
     for (const s of sides(r)) this.block(s, 0, s.len, y, y + high, -0.28, 0, c, false);
   }
 
-  private tree(x: number, z: number, y: number, high: number): void {
-    prism(this.plain, x, z, 0.07, 0.05, y, y + high * 0.4, 5, lin('#5b4636'), false);
-    prism(this.plain, x, z, 0.24, 0.52, y + high * 0.3, y + high * 0.6, 7, scaleRgb(LEAF, 0.85), false);
-    prism(this.plain, x, z, 0.52, 0.1, y + high * 0.6, y + high, 7, LEAF);
+  /** Three overlapping sprays of foliage, each lighter on top, with a little variation in their profile. */
+  private shrub(rng: Rng, x: number, z: number, y: number, radius: number, high: number): void {
+    const leaf = rng.pick(PLANTS);
+    const axis = rng.range(0, 2 * Math.PI);
+    for (const k of [0, -1, 1]) {
+      const cx = x + Math.cos(axis) * radius * k * 0.43;
+      const cz = z + Math.sin(axis) * radius * k * 0.43;
+      const bottom: V = [cx, y, cz];
+      const tip: V = [cx, y + high * (k === 0 ? 1 : rng.range(0.69, 0.96)), cz];
+      const ring: V[] = [];
+      for (let j = 0; j < 7; j++) {
+        const a = axis + j * (Math.PI * 2 / 7);
+        const r = rng.range(0.65, 1) * radius * (k === 0 ? 0.82 : 0.57);
+        ring.push([cx + r * Math.cos(a), y + (tip[1] - y) * rng.range(0.46, 0.91), cz + r * Math.sin(a)]);
+      }
+      ring.forEach((p, j) => {
+        const q = ring[(j + 1) % ring.length]!;
+        const [a, b] = this.foliage;
+        const v = (a + b) * 0.5, u = (12 + 12 * j) / 1024;
+        this.painted.tri(...q, ...p, ...tip, [u, v, u + 0.026, v, u + 0.013, 0.2 * a + 0.8 * b], scaleRgb(leaf, rng.range(1.2, 1.68)));
+        this.painted.tri(...p, ...q, ...bottom, [u + 0.026, v, u, v, u + 0.013, 0.8 * a + 0.2 * b], scaleRgb(leaf, rng.range(0.75, 1.2)));
+      });
+    }
+  }
+
+  private tree(rng: Rng, x: number, z: number, y: number, high: number): void {
+    prism(this.plain, x, z, 0.07, 0.05, y, y + high * 0.5, 5, lin('#5b4636'), false);
+    this.shrub(rng, x, z, y + high * 0.32, 0.55, high * 0.68);
+  }
+
+  private pot(s: Side, u: number, y: number, depth: number, rng: Rng): void {
+    const [x, z] = s.at(u, depth / 2);
+    prism(this.plain, x, z, 0.2, 0.31, y + 0.14, y + 0.79, 6, rng.chance(0.5) ? COPPER : STEEL);
+    this.shrub(rng, x, z, y + 0.68, 0.47, rng.range(0.91, 1.66));
+  }
+
+  /** A few neighbours tend pots, shade one end with cedar screens or air a throw over the balustrade. */
+  private terrace(s: Side, u: number, y: number, depth: number, rng: Rng): void {
+    if (!rng.chance(y < 48 ? 0.13 : 0.075)) return;
+    const kind = rng.next();
+    if (kind < 0.52) {
+      this.pot(s, u, y, depth, rng);
+    } else if (kind < 0.74) {
+      for (const d of [0.14, depth - 0.19]) this.block(s, u - 0.035, u + 0.035, y + 0.14, y + 2.08, d, d + 0.06, STEEL, false);
+      for (let j = 0; j < 5; j++) this.block(s, u - 0.022, u + 0.022, y + 1.08 + j * 0.2, y + 1.24 + j * 0.2, 0.2, depth - 0.19, COPPER);
+    } else {
+      const cloth = rng.pick(THROWS);
+      const end = y + rng.range(0.37, 0.63);
+      this.level(this.plain, s, u - 0.45, u + 0.45, y + 1.18, depth - 0.01, depth - 0.08, UNIT, true, cloth);
+      this.panel(this.plain, s, u - 0.45, u + 0.45, end, y + 1.18, depth - 0.01, UNIT, cloth);
+      this.panel(this.plain, s, u + 0.45, u - 0.45, y + 0.72, y + 1.18, depth - 0.08, UNIT, cloth);
+      this.panel(this.plain, s, u - 0.45, u + 0.45, end + 0.08, end + 0.13, depth, UNIT, SLAB);
+    }
   }
 
   /** A balcony's glass along a line of points, seen from both sides. */
   private rail(line: readonly P2[], y: number, tint: RGB): void {
     const [v0, v1] = GLASS.rail;
-    const c: RGB = [tint[0] * 0.7 + 0.45, tint[1] * 0.7 + 0.45, tint[2] * 0.7 + 0.45];
+    const c: RGB = [tint[0] * 0.8 + 0.21, tint[1] * 0.8 + 0.21, tint[2] * 0.8 + 0.21];
     for (let i = 0; i + 1 < line.length; i++) {
       const [[ax, az], [bx, bz]] = [line[i]!, line[i + 1]!];
       const u = Math.hypot(bx - ax, bz - az) / (GLASS.panel * GLASS.cols);
@@ -577,21 +669,30 @@ class HarbourKit {
     }
   }
 
+  /** The pressed seams over the shops repeat under the balconies, closer together and in bronze. */
+  private slab(s: Side, u0: number, u1: number, y: number, d: number): void {
+    this.block(s, u0, u1, y - 0.08, y + 0.14, 0, d, SLAB, false);
+    const [a, b] = this.seams;
+    const v0 = a * 0.75 + b * 0.25, v1 = b * 0.75 + a * 0.25;
+    const u = (u1 - u0) / 3.2;
+    this.level(this.painted, s, u0, u1, y - 0.08, d, 0, [0, v0, u, v0, u, v1, 0, v1], false, [0.89, 0.62, 0.41]);
+  }
+
   private balcony(s: Side, u0: number, u1: number, y: number, d: number, tint: RGB): void {
-    this.block(s, u0, u1, y - 0.08, y + 0.14, 0, d, SLAB);
+    this.slab(s, u0, u1, y, d);
     this.rail([s.at(u0, 0), s.at(u0, d - 0.04), s.at(u1, d - 0.04), s.at(u1, 0)], y, tint);
   }
 
   /** A balcony round the corner from the end of `s` to the start of `next`, `run` m along each. */
   private corner(s: Side, next: Side, run: number, y: number, d: number, tint: RGB): void {
-    this.block(s, s.len - run, s.len + d, y - 0.08, y + 0.14, 0, d, SLAB);
-    this.block(next, 0, run, y - 0.08, y + 0.14, 0, d, SLAB);
+    this.slab(s, s.len - run, s.len + d, y, d);
+    this.slab(next, 0, run, y, d);
     const e = d - 0.04;
     this.rail([s.at(s.len - run, 0), s.at(s.len - run, e), s.at(s.len + e, e), next.at(run, e), next.at(run, 0)], y, tint);
   }
 
   /** A balcony all round a floor, its edge swelling and drawing back; the swell climbs the tower from floor to floor. */
-  private wave(r: Rect, y: number, phase: number, tint: RGB): void {
+  private wave(r: Rect, y: number, phase: number, tint: RGB, garden: Rng): void {
     const S = sides(r);
     const round = S.reduce((sum, s) => sum + s.len, 0);
     const [inner, outer]: [P2[], P2[]] = [[], []];
@@ -600,7 +701,9 @@ class HarbourKit {
       for (let k = 0; k <= 7; k++) {
         const u = (s.len * k) / 7;
         inner.push(s.at(u, 0));
-        outer.push(s.at(u, 0.3 + 1.14 * (0.5 + 0.5 * Math.sin((6 * Math.PI * (run + u)) / round + phase))));
+        const depth = 0.87 + 0.57 * Math.sin((6 * Math.PI * (run + u)) / round + phase);
+        outer.push(s.at(u, depth));
+        if (k > 0 && k < 7 && depth > 1.34 && garden.chance(0.05)) this.pot(s, u, y, 1.3, garden);
       }
       run += s.len;
     }
@@ -610,7 +713,7 @@ class HarbourKit {
       const [[ax, az], [bx, bz], [cx, cz], [dx, dz]] = [outer[i]!, outer[j]!, inner[j]!, inner[i]!];
       // (At a corner c and d are one point: both quads begin with the triangle that has an area, for its normal.)
       g.quad(ax, hi, az, bx, hi, bz, cx, hi, cz, dx, hi, dz, uv, SLAB);
-      g.quad(bx, lo, bz, ax, lo, az, dx, lo, dz, cx, lo, cz, uv, SLAB);
+      g.quad(bx, lo, bz, ax, lo, az, dx, lo, dz, cx, lo, cz, uv, SOFFIT);
       g.quad(ax, lo, az, bx, lo, bz, bx, hi, bz, ax, hi, az, uv, SLAB);
     }
     this.rail([...outer, outer[0]!], y, tint);
@@ -618,6 +721,7 @@ class HarbourKit {
 
   tower(b: HarbourBuilding, i: number): void {
     const seed = hashInts(i, Math.round(b.minX), Math.round(b.minZ));
+    const garden = new Rng(seed);
     const style = i % 4;
     const tint = TINTS[i % TINTS.length]!;
     const { skin, walls, trim } = SKINS[(i + (i >> 2)) % SKINS.length]!;
@@ -632,11 +736,12 @@ class HarbourKit {
     }));
     const base = PODIUM_TOP - PARAPET;
     const body = inset(b, SETBACK);
-    const roof = b.h - CROWN[style]!;
+    // Give the central harbour landmark a taller lantern within its original roof height.
+    const roof = b.h - CROWN[style]! - (style === 0 && b.h > 100 ? 6.3 : 0);
     // The planting on the podium, between its parapet and the tower.
     for (const s of sides(b)) {
       this.block(s, 1.2, s.len - 1.2, base, base + 0.75, -1.15, -0.6, LEAF, false);
-      for (const f of [0.12, 0.5, 0.88]) this.tree(...s.at(s.len * f, -0.95), base, 2.6);
+      for (const f of [0.12, 0.5, 0.88]) this.tree(garden, ...s.at(s.len * f + garden.range(-1.2, 1.2), -0.95), base, garden.range(2.15, 3.02));
     }
     const mid = base + (roof - base) * 0.62;
     // (Behind the terrace's parapet on the other two sides, so that the two never lie in one plane.)
@@ -649,22 +754,44 @@ class HarbourKit {
       for (let f = 1; f <= n; f++) {
         const y = y0 + ((y1 - y0) * f) / n;
         if (style === 3 && f < n) {
-          this.wave(r, y, f * 0.3 + (seed % 7), tint);
+          this.wave(r, y, f * 0.3 + (seed % 7), tint, garden);
           continue;
         }
         boxC(this.plain, r.minX - 0.12, y - 0.1, r.minZ - 0.12, r.maxX + 0.12, y + 0.14, r.maxZ + 0.12, SLAB, true);
         if (f === n) continue;
         S.forEach((s, k) => {
-          if (style === 0 || (style === 2 && k % 2 === 0)) this.corner(s, S[(k + 1) % 4]!, 4.6, y, 1.44, tint);
-          if (style === 1) for (const at of [0.27, 0.73]) this.balcony(s, s.len * at - 2.3 + (f % 2) * 0.7, s.len * at + 1.6 + (f % 2) * 0.7, y, 1.4, tint);
-          if (style === 2 && k % 2 === 1) this.balcony(s, s.len / 2 - 1.8, s.len / 2 + 1.8, y, 1.25, tint);
+          if (style === 0 || (style === 2 && k % 2 === 0)) {
+            this.corner(s, S[(k + 1) % 4]!, 4.6, y, 1.44, tint);
+            this.terrace(s, s.len - 4, y, 1.44, garden);
+          }
+          if (style === 1) for (const at of [0.27, 0.73]) {
+            const a = s.len * at - 2.3 + (f % 2) * 0.7;
+            this.balcony(s, a, a + 3.9, y, 1.4, tint);
+            this.terrace(s, a + 0.67, y, 1.4, garden);
+          }
+          if (style === 2 && k % 2 === 1) {
+            this.balcony(s, s.len / 2 - 1.8, s.len / 2 + 1.8, y, 1.25, tint);
+            this.terrace(s, s.len / 2 + 1.12, y, 1.25, garden);
+          }
         });
       }
       // White blades up the middle of the walls that have no balconies there.
-      if (style < 2) for (const s of S) for (const u of style === 0 ? [-0.9, 0.9] : [0]) this.block(s, s.len / 2 + u - 0.2, s.len / 2 + u + 0.2, y0, y1 + 1, 0, 0.6, style === 0 ? SLAB : scaleRgb(tint, 0.55));
+      if (style < 2) for (const s of S) {
+        const middle = s.len / 2;
+        if (style === 0) {
+          this.block(s, middle - 0.72, middle + 0.72, y0, y1 + 1, 0, 0.22, STEEL);
+          for (const u of [middle - 0.9, middle + 0.9]) {
+            this.block(s, u - 0.2, u + 0.2, y0, b.h - 0.38, 0, 0.6, SLAB);
+            this.board(this.aqua, s, u - 0.07, u + 0.07, y1 - 7.5, b.h - 0.5, 0.62);
+          }
+        } else {
+          this.block(s, middle - 0.27, middle + 0.27, y0, y1 + 1, 0, 0.53, STEEL);
+          this.board(this.warm, s, middle - 0.06, middle + 0.06, y1 - 12, y1 + 0.88, 0.55);
+        }
+      }
       this.deck(r, y1 + 0.18, 1, SLAB);
       this.glowLine(r, y1 + 0.9, 0.03, i % 2 ? this.warm : this.aqua);
-      if (t + 1 < tiers.length) for (let k = 0; k < 5; k++) this.tree(r.maxX - 1.4, r.minZ + 2 + ((r.maxZ - r.minZ - 4) * k) / 4, y1 + 0.14, 3);
+      if (t + 1 < tiers.length) for (let k = 0; k < 5; k++) this.tree(garden, r.maxX - 1.4, r.minZ + 2 + ((r.maxZ - r.minZ - 4) * k) / 4, y1 + 0.14, garden.range(2.4, 3.5));
     });
     this.crown(tiers[tiers.length - 1]!.r, roof + 0.14, b.h, style, seed, tint);
   }
@@ -675,23 +802,43 @@ class HarbourKit {
     const S = sides(p);
     const [cx, cz] = [(p.minX + p.maxX) / 2, (p.minZ + p.maxZ) / 2];
     if (style === 0) {
-      // A glass lantern in white fins under a thin lid.
+      // The white blades reach past the roof and fold back over the glass lantern.
+      const landmark = top > 100;
+      const lid = inset(r, landmark ? -0.83 : 1.95);
       S.forEach((s, k) => {
-        this.wall('glass', s, 0, y, top - 0.35, 2, hashInts(seed, k, 9), tint);
+        this.wall('glass', s, 0, y, top - 0.38, landmark ? 4 : 2, hashInts(seed, k, 9), tint);
         const n = Math.round(s.len / 2);
-        for (let f = 0; f <= n; f++) this.block(s, (s.len * f) / n - 0.09, (s.len * f) / n + 0.09, y, top - 0.35, 0, 0.45, SLAB, false);
+        for (let f = 0; f <= n; f++) {
+          const u = (s.len * f) / n;
+          this.block(s, u - 0.1, u + 0.1, y, top - 0.38, 0, landmark ? 1.05 : 0.54, f % 3 ? SLAB : COPPER, false);
+        }
+        if (!landmark) this.block(s, s.len / 2 - 1.1, s.len / 2 + 1.1, top - 0.38, top, 1.45, 4.02, SLAB);
       });
-      boxC(this.plain, p.minX - 0.7, top - 0.35, p.minZ - 0.7, p.maxX + 0.7, top, p.maxZ + 0.7, SLAB, true);
-      this.glowLine(p, top - 0.26, 0.73, this.aqua);
+      if (landmark) {
+        boxC(this.plain, p.minX - 1.8, y + 5.95, p.minZ - 1.8, p.maxX + 1.8, y + 6.35, p.maxZ + 1.8, COPPER, true);
+        this.glowLine(p, y + 6, 1.83, this.warm);
+      }
+      boxC(this.plain, lid.minX, top - 0.38, lid.minZ, lid.maxX, top, lid.maxZ, SLAB, true);
+      this.glowLine(lid, top - 0.26, 0.03, this.aqua);
     } else if (style === 1) {
       // A wedge of glass rising to the east.
       const low = y + (top - y) * 0.35;
       const [u, v] = [Math.round(S[0].len / GLASS.panel) / GLASS.cols, 3 / GLASS.rows];
-      for (const [z, out] of [[p.maxZ, 1], [p.minZ, -1]] as const) face(this.glass, [p.minX, y, z], [p.maxX, y, z], [p.maxX, top, z], [p.minX, low, z], [0, 0, out], tint, [0, 0, u, 0, u, v, 0, v * 0.35]);
+      for (const [z, out] of [[p.maxZ, 1], [p.minZ, -1]] as const) {
+        face(this.glass, [p.minX, y, z], [p.maxX, y, z], [p.maxX, top, z], [p.minX, low, z], [0, 0, out], tint, [0, 0, u, 0, u, v, 0, v * 0.35]);
+        const d = z + out * 0.45;
+        face(this.plain, [p.minX, low, z], [p.maxX, top, z], [p.maxX, top, d], [p.minX, low, d], [-1, 2, 0], SLAB);
+        face(this.plain, [p.minX, low, d], [p.maxX, top, d], [p.maxX, top - 0.48, d], [p.minX, low - 0.48, d], [0, 0, out], SLAB);
+        face(this.plain, [p.minX, low - 0.48, z], [p.maxX, top - 0.48, z], [p.maxX, top - 0.48, d], [p.minX, low - 0.48, d], [1, -2, 0], COPPER);
+      }
       this.wall('glass', S[1], 0, y, top, 3, seed, tint);
       this.wall('glass', S[3], 0, y, low, 1, seed, tint);
       face(this.plain, [p.minX, low, p.maxZ], [p.maxX, top, p.maxZ], [p.maxX, top, p.minZ], [p.minX, low, p.minZ], [-1, 2, 0], SLAB);
-      this.board(this.warm, S[1], 0, S[1].len, top - 0.4, top - 0.2, 0.04);
+      for (const [s, h] of [[S[1], top], [S[3], low]] as const) {
+        this.block(s, -0.45, s.len + 0.45, h - 0.48, h, 0, 0.58, SLAB);
+        this.board(this.warm, s, -0.45, s.len + 0.45, h - 0.4, h - 0.2, 0.61);
+        for (const u of [1, 2, s.len - 2, s.len - 1]) this.block(s, u - 0.14, u + 0.14, y, h - 0.48, 0, 0.47, COPPER, false);
+      }
     } else if (style === 2) {
       // A penthouse under an open steel pergola.
       for (const s of S) this.wall('glass', s, 0, y, top - 2.6, 1, seed, tint);
@@ -700,12 +847,13 @@ class HarbourKit {
       for (const s of sides(q)) {
         this.block(s, 0, s.len, top - 0.4, top, -0.4, 0, SLAB);
         for (const u of [0, s.len / 2 - 0.2]) this.block(s, u, u + 0.4, y, top - 0.4, -0.4, 0, SLAB, false);
+        for (const u of [0.9, 1.55, 2.2, 2.85]) this.block(s, u, u + 0.24, y, top - 0.4, -0.35, -0.04, COPPER, false);
       }
       for (let x = q.minX + 1.4; x < q.maxX - 0.8; x += 1.6) boxC(this.plain, x, top - 0.32, q.minZ + 0.4, x + 0.14, top - 0.08, q.maxZ - 0.4, STEEL, true);
       this.glowLine(q, top - 0.28, 0.03, this.warm);
     } else {
       // A glass drum with a mast.
-      const [rad, lid, n] = [Math.min(p.maxX - p.minX, p.maxZ - p.minZ) / 2, y + (top - y) * 0.55, 24];
+      const [rad, lid, n] = [Math.min(p.maxX - p.minX, p.maxZ - p.minZ) / 2, y + (top - y) * 0.63, 24];
       const at = (k: number): P2 => [cx + Math.cos((k / n) * Math.PI * 2) * rad, cz + Math.sin((k / n) * Math.PI * 2) * rad];
       for (let k = 0; k < n; k++) {
         const [[ax, az], [bx, bz]] = [at(k + 1), at(k)];
@@ -713,9 +861,10 @@ class HarbourKit {
         this.glass.quad(ax, y, az, bx, y, bz, bx, lid, bz, ax, lid, az, [u0, 0, u1, 0, u1, 1 / GLASS.rows, u0, 1 / GLASS.rows], tint);
       }
       // The lid's underside, for its rim hangs over the glass: a cone too flat to see.
-      prism(this.plain, cx, cz, rad, rad + 0.6, lid - 0.02, lid, n, SLAB, false);
-      prism(this.plain, cx, cz, rad + 0.6, rad + 0.6, lid, lid + 0.35, n, SLAB);
-      prism(this.plain, cx, cz, 0.24, 0.06, lid + 0.35, top, 8, STEEL);
+      prism(this.plain, cx, cz, rad, rad + 2.4, lid - 0.16, lid, n, COPPER, false);
+      prism(this.plain, cx, cz, rad + 2.4, rad + 2.4, lid, lid + 0.46, n, SLAB);
+      prism(this.plain, cx, cz, rad * 0.68, rad * 0.57, lid + 0.46, lid + 1.28, n, STEEL);
+      prism(this.plain, cx, cz, 0.38, 0.09, lid + 1.28, top, 8, STEEL);
     }
   }
 
@@ -974,7 +1123,10 @@ class HarbourKit {
       materials.facadeWalls.push(mat);
       return mat;
     };
-    if (this.glass.vertexCount) view.add(this.glass.build(), walls(glassSheet(), 'harbour-glass', 0.55, tiltMap()), { shadow: true, name: 'harbour-glass' });
+    if (this.glass.vertexCount) {
+      const glass = harbourGlass(walls(glassSheet(), 'harbour-glass', 0.1, tiltMap()), nightU, view.city.buildingU);
+      view.add(harbourFaces(this.glass.build(), this.buildings), glass, { shadow: true, name: 'harbour-glass' });
+    }
     if (this.brick.vertexCount) view.add(this.brick.build(), walls(brickSheet(), 'harbour-brick', 0, null), { shadow: true, name: 'harbour-brick' });
 
     const [plain, painted] = [this.plain.build(), this.painted.build()];
@@ -1021,7 +1173,7 @@ class HarbourKit {
 /** Builds Cedar Harbour's towers, heritage blocks and market: six materials (four on software), each drawn once per county cell. */
 export function buildHarbourTowers(view: CountryView, buildings: readonly HarbourBuilding[]): void {
   if (buildings.length === 0) return;
-  const kit = new HarbourKit(view.city.overhangs, view.city.software);
+  const kit = new HarbourKit(view.city.overhangs, view.city.software, buildings);
   let [towers, blocks] = [0, 0];
   for (const b of buildings) {
     if (b.kind === 'glass') kit.tower(b, towers++);

@@ -5,6 +5,7 @@ import { CountryView } from '../../src/render/country';
 import { setTideglassKey, TideglassTrees } from '../../src/render/country/tideglassLight';
 import { bakedSheet } from '../../src/render/textures/misc';
 import { CURB_H } from '../../src/world/constants';
+import { harbourBuildings } from '../../src/world/country/harbour';
 import { GALLERY } from '../../src/world/country/tideglass';
 import { GLASS_GAP, TIDEGLASS, WORKSHOPS } from '../../src/world/country/inlet';
 import { smoothstep } from '../../src/core/math';
@@ -49,6 +50,75 @@ describe('Cedar Harbour planting', () => {
       ray.ray.origin.set(x, 2, z);
       expect(ray.intersectObject(lawn)).toHaveLength(0);
     }
+  });
+});
+
+describe('Cedar Harbour towers', () => {
+  const batches = (name: string) => view.group.children.filter((m): m is THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> => m instanceof THREE.Mesh && m.name === name);
+  const glass = batches('harbour-glass');
+  const trim = batches('harbour-trim');
+
+  it('fits every high balcony and crown within the solid tower, meeting the roof used for collision', () => {
+    const towers = harbourBuildings.filter(b => b.kind === 'glass');
+    const peaks = towers.map(() => 0);
+    const stray = [];
+    const aboveBrick = Math.max(...harbourBuildings.filter(b => b.kind !== 'glass').map(b => b.h));
+    for (const mesh of [...glass, ...trim]) {
+      const p = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        if (y <= aboveBrick) continue;
+        const index = towers.findIndex(b => b.minX <= x && x <= b.maxX && b.minZ <= z && z <= b.maxZ && y <= b.h);
+        if (index === -1) stray.push({ x, y, z });
+        else peaks[index] = Math.max(peaks[index]!, y);
+      }
+    }
+    expect(stray.slice(0, 5)).toEqual([]);
+    expect(peaks).toEqual(towers.map(b => b.h));
+  });
+
+  it('carries the real opposite building through spatial batching and keeps rails distinct from rooms', () => {
+    const across = new Set<number>();
+    let open = 0, rails = 0, faces = 0;
+    for (const mesh of glass) {
+      const box = mesh.geometry.getAttribute('aOpposite');
+      const uv = mesh.geometry.getAttribute('uv');
+      const normal = mesh.geometry.getAttribute('normal');
+      const p = mesh.geometry.getAttribute('position');
+      expect(box.count).toBe(p.count);
+      for (let i = 0; i < box.count; i++) {
+        const h = box.getW(i);
+        if (h < 0) {
+          if (uv.getY(i) > 0.016) throw new Error('A room was tagged as balcony glass');
+          rails++;
+          continue;
+        }
+        if (h === 0) { open++; continue; }
+        faces++;
+        const x = box.getX(i), z = box.getY(i);
+        const index = harbourBuildings.findIndex(b => x === (b.minX + b.maxX) / 2 && z === (b.minZ + b.maxZ) / 2 && h === b.h);
+        const ahead = (x - p.getX(i)) * normal.getX(i) + (z - p.getZ(i)) * normal.getZ(i);
+        if (index < 0 || ahead <= box.getZ(i) || box.getZ(i) <= 0) throw new Error('Invalid reflection target');
+        across.add(index);
+      }
+    }
+    expect(rails).toBeGreaterThan(faces);
+    expect(open).toBeGreaterThan(0);
+    expect(across.size).toBeGreaterThan(10);
+  });
+
+  it('reuses the sky probe and the existing window maps, slots and batches in all weather', () => {
+    expect(glass).toHaveLength(5);
+    expect(trim).toHaveLength(5);
+    const mat = glass[0]!.material;
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {}, defines: {} };
+    mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+    expect(shader.uniforms).toEqual({ uHarbourOcc: city.nightU.occupancy, uHarbourDepth: city.buildingU.parallax, uHarbourRain: city.nightU.rain });
+    expect(shader.fragmentShader).toContain('iblRadiance');
+    const samplers = (source: string) => source.match(/uniform sampler\w+ \w+/g);
+    expect(samplers(shader.fragmentShader)).toEqual(samplers(THREE.ShaderLib.standard.fragmentShader));
+    expect(shader.vertexShader).toContain('attribute vec4 aOpposite');
+    expect(mat.map!.image).toMatchObject({ width: 1024, height: 2048 });
   });
 });
 
