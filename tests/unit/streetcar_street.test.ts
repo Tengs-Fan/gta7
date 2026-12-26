@@ -71,6 +71,16 @@ describe("the streetcar's street", () => {
     expect(met).toBeGreaterThan(10);
   });
 
+  it('keeps stop numbers and lanes independent of edits to a previous list', () => {
+    const stops = busStops(w);
+    const expected = stops.map((s) => ({ ...s }));
+    stops[0]!.line = -1;
+    stops.reverse();
+    const again = busStops(w);
+    expect(again).toEqual(expected);
+    expect(again.every((s, i) => s.lane === expected[i]!.lane)).toBe(true);
+  });
+
   it('has a stop at least every 500 m or so, one of its own where no bus calls, and a shelter at nearly all', () => {
     const stops = busStops(w);
     const own = stops.filter((s) => s.streetcarOnly);

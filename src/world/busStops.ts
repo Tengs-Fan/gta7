@@ -60,7 +60,7 @@ function laneAt(roads: RoadNetwork, x: number, z: number): { lane: Lane; s: numb
   return best;
 }
 
-export function busStops(world: StaticWorld): BusStop[] {
+function stopsAtLamps(world: StaticWorld): BusStop[] {
   const { layout } = world;
   const lamps: Array<{ p: Prop; i: number; h: number }> = [];
   layout.props.forEach((p, i) => {
@@ -104,7 +104,18 @@ export function busStops(world: StaticWorld): BusStop[] {
       }
     });
   }
-  ownStops(world).forEach((s) => out.push({ ...s, side: -1, line: 1 + (hashInts(layout.seed, 0xb05, s.prop) >>> 0) % 5, streetcarOnly: true }));
+  return out;
+}
+
+// Signs on lamp posts stay put across games. The streetcar calls this before
+// and after adding its own poles, so always append those stops separately.
+const lampStops = new WeakMap<StaticWorld, BusStop[]>();
+
+export function busStops(world: StaticWorld): BusStop[] {
+  let lamps = lampStops.get(world);
+  if (!lamps) lampStops.set(world, (lamps = stopsAtLamps(world)));
+  const out = lamps.map((s) => ({ ...s }));
+  ownStops(world).forEach((s) => out.push({ ...s, side: -1, line: 1 + (hashInts(world.layout.seed, 0xb05, s.prop) >>> 0) % 5, streetcarOnly: true }));
   return out;
 }
 
