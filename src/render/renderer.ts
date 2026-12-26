@@ -1010,6 +1010,7 @@ export class GameRenderer {
     this.riders.reset();
     this.throwView.reset();
     this.country.camp.reset();
+    this.country.tracks?.reset();
     this.flashAge = Infinity;
     // A new session's clock starts again from 0.
     this.autoRounds = 0;
@@ -1673,6 +1674,7 @@ export class GameRenderer {
       this.crowd.aboard = this.riders.people;
       const people = this.riders.update(sim.characters, sim.vehicles, cam.position.x, cam.position.z, dt, this.software ? 'low' : this.quality);
       this.crowd.sync(people, cam.position.x, cam.position.z, dt, this.me(sim).character.id, photo ? 1 : this.cameraCtl.playerFade);
+      this.country.tracks?.sync(dt, cam.position, this.me(sim).character, this.crowd.avatars, rain * snow, this.cameraCtl.lookout.active);
       if (this.rain.drops) this.rain.shelterWalkers(this.crowd.canopies);
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));

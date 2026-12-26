@@ -4,6 +4,7 @@ import { mountainMesh } from '../../src/render/country/alpine';
 import { kestrelCabins } from '../../src/render/country/kestrelCabin';
 import { buildKestrelCounter, COUNTER_STEAM } from '../../src/render/country/kestrelCounter';
 import { LodgeFire } from '../../src/render/country/kestrelFire';
+import { KestrelTracks } from '../../src/render/country/kestrelTracks';
 import { kestrelPosterGeometry } from '../../src/render/country/kestrelPoster';
 import { buildKestrelLodge } from '../../src/render/country/kestrelLodge';
 import type { CountryView } from '../../src/render/country';
@@ -13,10 +14,10 @@ import { buildCoverMap, coverAt } from '../../src/render/rainCover';
 import { cabinOrigin, TramCamera } from '../../src/render/tramCamera';
 import { KESTREL_BOX, KESTREL_STEP, kestrelGround, kestrelSnow } from '../../src/world/country/kestrel';
 import { TRAM_LENGTH, tramPoint } from '../../src/world/country/kestrelLift';
-import { LODGE } from '../../src/world/country/kestrelRoute';
+import { LODGE, SUMMIT } from '../../src/world/country/kestrelRoute';
 import { HALL, PLATFORMS, POSTS, POSTER_FRAME, TRACK } from '../../src/world/country/kestrelVenues';
 import { localX, localZ } from '../../src/world/frame';
-import { world } from './helpers';
+import { makeSim, teleport, world } from './helpers';
 import { installCanvasStubs } from '../support/canvasStub';
 
 installCanvasStubs();
@@ -51,6 +52,64 @@ describe('Mount Kestrel rendering', () => {
     frame(1 / 60, 0, 1);
     expect(rain.drops).toBe(0);
     rain.dispose();
+  });
+
+  it('plants the drawn soles on snow, holds them in a photo, and clears the trail as fresh snow falls', () => {
+    const tracks = new KestrelTracks();
+    const sim = makeSim({ world: world(), police: false });
+    const p = sim.player;
+    teleport(sim, SUMMIT.x, SUMMIT.z);
+    p.onGround = true;
+    p.heading = 0;
+    p.speed = 1.6;
+    let phase = 0.25;
+    const camera = new THREE.Vector3(SUMMIT.x, SUMMIT.y + 2, SUMMIT.z - 3);
+    const feet = {
+      stridePhaseOf: () => phase,
+      feetOf: (_c: typeof p, out: THREE.Vector4) => {
+        out.set(p.pos.x + 0.11, p.pos.z + 0.27, p.pos.x - 0.11, p.pos.z - 0.23);
+        return true;
+      },
+    };
+    const frame = (dt: number, snow = 0, scope = false) => tracks.sync(dt, camera, p, feet, snow, scope);
+    const g = tracks.mesh.geometry;
+    frame(0.12);
+    expect(tracks.mesh.visible).toBe(false);
+    phase = 0.65;
+    frame(0.12);
+    const stride = g.drawRange.count;
+    expect(stride).toBeGreaterThan(0);
+    const pos = g.getAttribute('position');
+    const check = (start: number, right: boolean) => {
+      let center = 0;
+      for (let i = start; i < start + stride; i++) {
+        const k = g.getIndex()!.getX(i);
+        const x = pos.getX(k), z = pos.getZ(k);
+        center += x;
+        expect(pos.getY(k) - kestrelGround(x, z)).toBeCloseTo(0.007, 3);
+      }
+      expect(center / stride - SUMMIT.x).toBeCloseTo(right ? -0.11 : 0.11, 2);
+    };
+    check(0, true);
+    phase = 0.07;
+    p.pos.z += 0.74;
+    frame(0.12);
+    expect(g.drawRange.count).toBe(2 * stride);
+    check(stride, false);
+    for (let i = 0; i < 240; i++) frame(0);
+    phase = 0.6;
+    frame(0.12, 0, true);
+    expect(g.drawRange.count).toBe(2 * stride);
+    teleport(sim, LODGE.x, LODGE.z);
+    p.onGround = true;
+    p.speed = 1.6;
+    frame(0.12);
+    phase = 0.1;
+    frame(0.12);
+    expect(g.drawRange.count).toBe(2 * stride);
+    frame(20, 1);
+    expect(tracks.mesh.visible).toBe(false);
+    expect(g.drawRange.count).toBe(0);
   });
 
   it('shares physical samples across detail levels, with no downward faces or invalid shading data', () => {

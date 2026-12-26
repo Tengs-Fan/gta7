@@ -25,6 +25,7 @@ import { POSTER_FRAME } from '../../world/country/kestrelVenues';
 import { TRAM_STOPS } from '../../world/country/kestrelLift';
 import { buildKestrelPoster } from './kestrelPoster';
 import { buildKestrelDeck } from './kestrelDeck';
+import { KestrelTracks } from './kestrelTracks';
 import { LodgeFire } from './kestrelFire';
 import { buildKestrelCounter } from './kestrelCounter';
 import { buildKestrelLodge } from './kestrelLodge';
@@ -113,6 +114,7 @@ export class CountryView {
   /** The campground's fire: the renderer lends it the effects (Campfire.sync). */
   readonly camp: Campfire;
   readonly lodgeFire?: LodgeFire;
+  readonly tracks?: KestrelTracks;
   /** The drive-in's cars flash their lights at a horn (driveInShush). */
   readonly shush: (time: number) => void;
 
@@ -137,6 +139,8 @@ export class CountryView {
       buildAlpine(this);
       this.animated.push(buildKestrelTrail(this), buildKestrelDeck(this), buildKestrelSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
       this.lodgeFire = new LodgeFire(this);
+      this.tracks = new KestrelTracks();
+      this.moving.add(this.tracks.mesh);
       this.animated.push(buildKestrelCounter(this), buildSkyTram(this), buildKestrelPoster(this, POSTER_FRAME, TRAM_STOPS[0].y), buildHall(this));
       const maps = city.materials.facadeWalls.slice(wall).flatMap(facadeTexturesOf);
       // Some sheets are both the colour and night map, or shared with a second batch.
