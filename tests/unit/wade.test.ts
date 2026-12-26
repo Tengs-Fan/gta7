@@ -1,8 +1,11 @@
+import { Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { Effects } from '../../src/render/effects';
 import { FoamRings, type SwimContact } from '../../src/render/foamRings';
+import { ARMS, LEGS, N } from '../../src/render/people/rig';
 import { seaWaveUniforms } from '../../src/render/sea';
 import { playerAppearance } from '../../src/sim/appearance';
-import { Character } from '../../src/sim/entities';
+import { Character, Vehicle } from '../../src/sim/entities';
 import { WATER_Y } from '../../src/world/constants';
 
 function shallows(detail = 1) {
@@ -77,5 +80,83 @@ describe('from swimming to dry sand', () => {
     step(0.55);
     expect(hear.mock.calls[1]![5]).toBeGreaterThan(hear.mock.calls[2]![5]);
     foam.dispose();
+  });
+});
+
+function runoff() {
+  const c = new Character(2, 'player', 20, WATER_Y - 1.3, 13, playerAppearance(0, 'Lee'));
+  const joints = Array.from({ length: N }, () => new Vector3(20, WATER_Y - 0.2, 13));
+  const avatars = { jointsOf: vi.fn(() => joints) };
+  const sea = seaWaveUniforms();
+  sea.uDisplace.value = 0;
+  const fx = new Effects();
+  let now = 0;
+  function frame(dt = 1 / 30) {
+    fx.runoff(c, avatars, sea, dt);
+    now += dt;
+    fx.update(dt, now);
+    return fx.particleCount;
+  }
+  return { fx, c, joints, avatars, frame };
+}
+
+describe('water draining from clothes', () => {
+  it.each(['dinghy', 'speedboat'] as const)('sheds drops as each sleeve and cuff clears the water on the %s', kind => {
+    const { fx, c, joints, frame } = runoff();
+    c.state = 'swimming';
+    expect(frame()).toBe(0);
+    c.state = 'entering';
+    c.enterTarget = new Vehicle(4, kind, 22, WATER_Y, 13, 0, 0);
+    expect(frame(0.1)).toBe(0);
+    joints[ARMS[0] + 2]!.y = WATER_Y + 0.75;
+    expect(frame(0)).toBe(0);
+    const cuffs = frame(0.05);
+    expect(cuffs).toBeGreaterThan(0);
+    joints[LEGS[1] + 2]!.y = WATER_Y + 0.46;
+    expect(frame(0.05)).toBeGreaterThan(cuffs);
+    expect(fx.glowCount).toBe(0);
+    expect(fx.foam.active).toBe(0);
+    c.state = 'inVehicle';
+    expect(frame(0.45)).toBe(0);
+  });
+
+  it('leaves a short trail ashore, then runs dry until the sleeve dips back under', () => {
+    const { fx, c, joints, frame } = runoff();
+    fx.setTier('medium');
+    c.state = 'swimming';
+    frame();
+    c.state = 'normal';
+    c.pos.y = WATER_Y - 0.6;
+    const wrist = joints[ARMS[1] + 2]!;
+    wrist.y = WATER_Y + 0.32;
+    expect(frame(0.12)).toBeGreaterThan(0);
+    for (let i = 0; i < 60; i++) frame();
+    expect(frame()).toBe(0);
+    wrist.y = WATER_Y - 0.17;
+    expect(frame()).toBe(0);
+    wrist.y = WATER_Y + 0.26;
+    expect(frame(0.08)).toBeGreaterThan(0);
+  });
+
+  it('skips the pose lookup on dry land, dock boarding, low detail and session reset', () => {
+    const { fx, c, frame, avatars } = runoff();
+    c.pos.y = 0;
+    frame();
+    c.enterTarget = new Vehicle(4, 'dinghy', 22, WATER_Y, 13, 0, 0);
+    c.state = 'swimming';
+    frame();
+    c.state = 'entering';
+    c.pos.y = 0;
+    frame();
+    c.pos.y = WATER_Y - 1.3;
+    for (const tier of ['low', 'software', 'high'] as const) {
+      fx.setTier(tier);
+      c.state = 'swimming';
+      frame();
+      if (tier === 'high') fx.reset();
+      c.state = 'entering';
+      expect(frame()).toBe(0);
+    }
+    expect(avatars.jointsOf).not.toHaveBeenCalled();
   });
 });

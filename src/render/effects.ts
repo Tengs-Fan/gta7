@@ -3,13 +3,18 @@
 import * as THREE from 'three';
 import { clamp } from '../core/math';
 import { Rng } from '../core/rng';
+import { boardsFromWater } from '../sim/entry';
 import type { Character, Projectile, Vehicle } from '../sim/entities';
 import type { SimEvents } from '../sim/events';
 import { flashSizeOf, WEAPONS, type WeaponId } from '../sim/specs';
+import { WATER_Y } from '../world/constants';
 import type { Prop } from '../world/layout';
 import { registerDebug } from '../debug';
+import type { AvatarCrowd } from './avatars';
 import { BoatWakes } from './boatWakes';
 import { FoamRings } from './foamRings';
+import { ARMS, LEGS, PELVIS } from './people/rig';
+import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { burntMaterial } from './fx/burnt';
 import { FX_BUDGETS, FX_POOL_SIZES, type FxBudget, type FxTier } from './fx/budget';
 import { Debris, type DebrisShape, type DebrisWorld } from './fx/debris';
@@ -858,6 +863,10 @@ export class Effects {
   readonly group = new THREE.Group();
   private readonly glow = new ParticleLayer(2500, true, true);
   private readonly smoke = new ParticleLayer(3000, false, true, true);
+  private waterExit: 'dry' | 'soaked' | 'draining' = 'dry';
+  // Both sleeves, the hem of the jacket and both trouser cuffs shed water at different heights.
+  private readonly cuffs = [...ARMS, ...LEGS].flatMap(root => [root + 2, root < LEGS[0] ? root + 1 : root])
+    .map(bone => ({ bone, prev: new THREE.Vector3(), age: 0, acc: 0 }));
   private readonly notes = new Banknotes();
   private readonly fireworks = new Fireworks({
     star: (x, y, z, vx, vy, vz, life, size, color, drag, solid) => {
@@ -980,6 +989,7 @@ export class Effects {
     this.blasts = 0;
     for (const k of Object.keys(this.peak) as Array<keyof typeof this.peak>) this.peak[k] = 0;
     this.foam.clear();
+    this.waterExit = 'dry';
     this.wakes.clear();
     this.glow.clear();
     this.smoke.clear();
@@ -1834,6 +1844,53 @@ export class Effects {
   /** One puff of a plume the countryside lets off (render/country/life): crop spray, the combine's dust. On the smoke layer, in the scene's light. */
   puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size0: number, size1: number, color0: number, color1: number, alpha: number, gravity: number, drag: number): void {
     this.smoke.emit(x, y, z, vx, vy, vz, life, size0, size1, color0, color1, alpha, gravity, drag);
+  }
+
+  /** A few threads of water follow the local swimmer up the rail or onto the beach. */
+  runoff(c: Character, avatars: Pick<AvatarCrowd, 'jointsOf'>, sea: SeaWaveUniforms, dt: number): void {
+    if (!(dt > 0)) return;
+    if (c.state === 'swimming') {
+      this.waterExit = 'soaked';
+      return;
+    }
+    if (this.waterExit === 'dry') return;
+    const climb = c.state === 'entering' && c.enterTarget?.spec.class === 'boat' && boardsFromWater(c.pos.y);
+    const shore = c.state === 'normal' && c.pos.y <= WATER_Y + 0.4;
+    if ((!climb && !shore) || this.tierName === 'low' || this.tierName === 'software') {
+      this.waterExit = 'dry';
+      return;
+    }
+    const joints = avatars.jointsOf(c);
+    if (!joints) return;
+    const hip = joints[PELVIS]!;
+    const surface = WATER_Y + seaHeightAt(sea, hip.x, hip.z);
+    const drain = climb ? 0.7 : 1.55;
+    for (const d of this.cuffs) {
+      const p = joints[d.bone]!;
+      const y = p.y - (d.bone < LEGS[0] ? 0.055 : 0.09);
+      const h = y - surface;
+      if (h < 0.025 || this.waterExit === 'soaked') {
+        if (d.age || this.waterExit === 'soaked') d.acc = this.r(0, 0.85);
+        d.age = 0;
+        d.prev.copy(p);
+        if (h < 0.025) continue;
+      }
+      if (d.age >= drain) continue;
+      d.acc += dt * (climb ? 21 : 14) * (1 - (d.age + dt * 0.5) / drain);
+      d.age += dt;
+      if (d.acc >= 1) {
+        d.acc %= 1;
+        // A little of the swinging limb's velocity, then gravity. Fade by the time the bead hits the sea.
+        const vx = clamp((p.x - d.prev.x) * 0.4 / dt, -1.6, 1.6) + this.r(-0.2, 0.2);
+        const vz = clamp((p.z - d.prev.z) * 0.4 / dt, -1.6, 1.6) + this.r(-0.2, 0.2);
+        const vy = clamp((p.y - d.prev.y) * 0.3 / dt, -0.55, 0.68) - this.r(0.14, 0.44);
+        const life = Math.min(0.38, (vy + Math.sqrt(vy * vy + 19.6 * h)) / 9.8);
+        this.smoke.emit(p.x + this.r(-0.04, 0.04), y, p.z + this.r(-0.04, 0.04), vx, vy, vz,
+          life, this.r(0.044, 0.081), 0.025, 0xf4fcff, 0xc3e8f6, 0.88, 9.8, 0.2, 0, 3.25, 0, DROPLET_STYLE);
+      }
+      d.prev.copy(p);
+    }
+    this.waterExit = 'draining';
   }
 
   /** A hand entering the water throws a few small droplets, without the mist and column of a full splash. */
