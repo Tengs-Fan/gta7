@@ -4,9 +4,10 @@ import { buildEastElm } from '../../src/render/city/eastElm';
 import { shutterOpening } from '../../src/render/city/elmWindows';
 import { FourPhotos } from '../../src/render/city/fourPhotos';
 import type { CityView } from '../../src/render/city';
+import { setCounterKey } from '../../src/render/people/counterLight';
 import { applySave, parseSave, Progress, serialize } from '../../src/sim/progress';
 import { FOUR_OCLOCK_ID, NOODLES, NOTICE_X } from '../../src/world/country/lanternLane';
-import { ELM_POT } from '../../src/world/eastElm';
+import { ELM_COOK, ELM_POT } from '../../src/world/eastElm';
 import { CURB_H } from '../../src/world/constants';
 import { localX, localZ, toWorld } from '../../src/world/frame';
 import { installCanvasStubs } from '../support/canvasStub';
@@ -164,5 +165,53 @@ describe('Jo and Kit’s photographs', () => {
     expect(max.y).toBeLessThan(y + 0.42);
     expect(min.z).toBeGreaterThan(z - width / 2);
     expect(max.z).toBeLessThan(z + width / 2);
+  });
+});
+
+describe('Lights under the kitchen awnings', () => {
+  const w = world();
+  const lamp = () => ({
+    at: { value: new THREE.Vector3() }, light: { value: new THREE.Color() }, scale: { value: 1 },
+  });
+
+  it('casts over the cooks’ faces from the counter, falling off before the next shop', () => {
+    const f = w.eastElm.get('358:N:1')!.frame;
+    const jo = toWorld(f, ELM_COOK.x, ELM_COOK.z);
+    for (const cook of [NOODLES.cook, jo]) {
+      const key = lamp();
+      const eye = new THREE.Vector3(cook.x, CURB_H + 1.6, cook.z);
+      expect(setCounterKey(eye, w, key, 1, 1)).toBe(true);
+      const { x, y, z } = key.at.value;
+      expect(y).toBeGreaterThan(eye.y);
+      if (cook === jo) {
+        expect(localX(f, x, z)).toBeGreaterThan(ELM_COOK.x);
+        expect(localZ(f, x, z)).toBeGreaterThan(ELM_COOK.z);
+      } else {
+        expect(x).toBeLessThan(NOODLES.counter.minX);
+      }
+      expect(eye.distanceTo(key.at.value) * key.scale.value).toBeLessThan(4.5);
+      expect(4 * key.scale.value).toBeGreaterThan(7);
+    }
+  });
+
+  it('balances the warm light with exposure and daylight, fading to zero in distant views', () => {
+    const key = lamp();
+    const eye = { ...NOODLES.customer, y: 1.65 };
+    const light = key.light.value;
+    setCounterKey(eye, w, key, 1, 1);
+    const full = light.r;
+    expect(full).toBeGreaterThan(light.g);
+    expect(light.g).toBeGreaterThan(light.b);
+    setCounterKey(eye, w, key, 2, 1);
+    expect(light.r * 2).toBeCloseTo(full);
+    setCounterKey(eye, w, key, 1, 0);
+    expect(light.r).toBeGreaterThan(0);
+    expect(light.r).toBeLessThan(full);
+    eye.x -= 18;
+    expect(setCounterKey(eye, w, key, 1, 1)).toBe(true);
+    expect(light.r).toBeGreaterThan(0);
+    expect(light.r).toBeLessThan(full);
+    eye.x -= 8;
+    expect(setCounterKey(eye, w, key, 1, 1)).toBe(false);
   });
 });

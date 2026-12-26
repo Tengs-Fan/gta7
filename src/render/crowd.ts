@@ -272,10 +272,11 @@ if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.
   );
 }
 
-/** Where a scene's key light stands, and its light (linear). */
+/** One character light. Scale multiplies distance, making a counter lamp smaller than a dialogue light. */
 export interface SceneKey {
   readonly at: { readonly value: THREE.Vector3 };
   readonly light: { readonly value: THREE.Color };
+  readonly scale: { value: number };
 }
 
 /**
@@ -291,11 +292,13 @@ function nightBounce(shader: THREE.WebGLProgramParametersWithUniforms, night: { 
   shader.uniforms.crowdNight = night;
   shader.uniforms.crowdKeyAt = key.at;
   shader.uniforms.crowdKeyLight = key.light;
+  shader.uniforms.crowdKeyScale = key.scale;
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
 uniform float crowdNight;
 uniform vec3 crowdKeyAt;
 uniform vec3 crowdKeyLight;
+uniform float crowdKeyScale;
 // The city's light at a figure (canyonLight.ts), with what the things near him send back.
 #define GTA7_NEAR_FILL ( 1.0 + ${NEAR_FILL.toFixed(2)} * ( 0.5 + 0.5 * saturate( dot( geometryNormal, geometryViewDir ) ) ) )`)
     // Every light three adds up passes through RE_Direct: it also adds up what reaches the figure.
@@ -311,11 +314,12 @@ uniform vec3 crowdKeyLight;
       '#include <lights_fragment_maps>',
       `#include <lights_fragment_maps>
 if ( crowdKeyLight.r > 0.0 ) {
-  // A story scene's key light (Renderer.syncSceneKey), on the people in it alone.
+  // Warm light on people within reach of a conversation or a fixture (Renderer.syncSceneKey).
   vec3 crowdTo = ( viewMatrix * vec4( crowdKeyAt, 1.0 ) ).xyz - geometryPosition;
   float crowdAway = length( crowdTo );
   float crowdLit = saturate( ( dot( geometryNormal, crowdTo / crowdAway ) + ${KEY_WRAP.toFixed(2)} ) / ${(1 + KEY_WRAP).toFixed(2)} );
-  reflectedLight.directDiffuse += crowdKeyLight * ( crowdLit * smoothstep( ${KEY_REACH[1].toFixed(1)}, ${KEY_REACH[0].toFixed(1)}, crowdAway ) ) * BRDF_Lambert( diffuseColor.rgb );
+  float crowdFalloff = 1.0 - smoothstep( ${KEY_REACH[0].toFixed(1)}, ${KEY_REACH[1].toFixed(1)}, crowdAway * crowdKeyScale );
+  reflectedLight.directDiffuse += crowdKeyLight * ( crowdLit * crowdFalloff ) * BRDF_Lambert( diffuseColor.rgb );
 }
 if ( crowdNight > 0.0 ) {
   float crowdBelow = 0.5 - 0.5 * dot( geometryNormal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
@@ -1330,8 +1334,8 @@ export class CrowdView {
   private readonly lens = { camera: null as THREE.PerspectiveCamera | null, height: 0, tier: 'high' as QualityTier, light: null as THREE.Vector3 | null };
   /** This frame's lens, worked out once (sync): the camera's place and way, pixels per metre at a metre, the frame's corner's cosine. */
   private readonly lensNow = { at: new THREE.Vector3(), way: new THREE.Vector3(), focal: 0, corner: 1, shadow: new THREE.Vector3() };
-  /** A story scene's key light, on people alone; black without a scene. */
-  readonly sceneKey: SceneKey = { at: { value: new THREE.Vector3() }, light: { value: new THREE.Color(0, 0, 0) } };
+  /** Light on people alone, black outside a dialogue or a lit venue. */
+  readonly sceneKey: SceneKey = { at: { value: new THREE.Vector3() }, light: { value: new THREE.Color(0, 0, 0) }, scale: { value: 1 } };
   /** The scanned bodies that stand in for the figures here once they are loaded (avatars.ts). */
   readonly avatars = new AvatarCrowd((s) => {
     fadeNearLens(s);

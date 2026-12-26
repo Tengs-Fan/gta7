@@ -21,6 +21,7 @@ import { kestrelSnow } from '../world/country/kestrel';
 import { worldX, worldZ } from '../world/frame';
 import { MIC } from '../world/orbit';
 import { setTideglassKey } from './country/tideglassLight';
+import { setCounterKey } from './people/counterLight';
 import { hasWestwind } from '../world/westwind';
 import { rectContains } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -1460,8 +1461,14 @@ export class GameRenderer {
    * falls full on the player's face, the darker of the two. One place for all its shots.
    */
   private syncSceneKey(sim: ViewState, dark: number): void {
-    const { at, light } = this.crowd.sceneKey;
+    const key = this.crowd.sceneKey;
+    const { at, light } = key;
+    key.scale.value = 1;
     const scene = sim.missions.scene;
+    if (!scene && setCounterKey(this.cameraCtl.camera.position, sim.world, key, this.renderer.toneMappingExposure, this.env.night)) {
+      this.keyScene = null;
+      return;
+    }
     if (!scene && setTideglassKey(this.me(sim).character.pos, at.value, light.value, this.renderer.toneMappingExposure, this.env.night)) {
       this.keyScene = null;
       return;
