@@ -39,6 +39,7 @@ import { inOrbit } from '../world/orbit';
 import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
 import { galleryLevel, InsidePassage } from './tideglass';
+import { SkyTramVoice } from './skyTram';
 import { WestwindVoice } from './westwind';
 import { softGroundAt } from '../render/city/verges';
 import { PA_RANGE, TrainVoice, type Hearing } from './trainVoice';
@@ -117,6 +118,7 @@ export class AudioEngine {
   private ambience: Ambience | null = null;
   private gallery: InsidePassage | null = null;
   private westwind: WestwindVoice | null = null;
+  private skyTram: SkyTramVoice | null = null;
   private hornNodes: { osc1: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
   private hornKind: VehicleKind | null = null;
   /** The player's vehicle (id, -1: none) and where its headlight switch stood at the last frame: a click when that moves, not on getting into another. */
@@ -1295,8 +1297,14 @@ export class AudioEngine {
     const live = pv && !pv.destroyed && !pv.inWater && !pv.removed ? pv : null;
     const job = inGame && this.localPlayerId === 0 ? sim.activities.job : null;
     const flight = job?.kind === 'westwind' ? job.pose : null;
-    this.inVehicle = !!pv || !!flight;
-    if (flight && !this.paused && this.volumes.master && this.volumes.sfx) {
+    const tram = job?.kind === 'skyTram' ? job : null;
+    this.inVehicle = !!pv || !!flight || !!tram;
+    const audible = !this.paused && this.volumes.master && this.volumes.sfx;
+    if (tram && audible) {
+      this.skyTram ??= new SkyTramVoice(this.ctx!, this.vehicleBus, this.noise, this.nodes);
+      this.skyTram.update(t, tram, this.listener.yaw, this.subtitleTimer > 0);
+    } else if (this.skyTram) this.leaveTram();
+    if (flight && audible) {
       this.westwind ??= new WestwindVoice(this.ctx!, this.vehicleBus, this.noise, this.nodes, flight.throttle);
       this.westwind.update(t, flight, this.subtitleTimer > 0);
     } else if (this.westwind) this.leaveFlight();
@@ -1456,6 +1464,12 @@ export class AudioEngine {
   private stopLocationVoices(): void {
     this.leaveGallery();
     this.leaveFlight();
+    this.leaveTram();
+  }
+
+  private leaveTram(): void {
+    this.skyTram?.close();
+    this.skyTram = null;
   }
 
   private leaveFlight(): void {
