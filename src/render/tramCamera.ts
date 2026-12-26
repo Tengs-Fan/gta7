@@ -1,7 +1,7 @@
 // Passenger views share the lift's cable and suspension points. The cab remains plumb while
 // its running gear tips to follow each span. The camera looks out or moves alongside the car.
 import * as THREE from 'three';
-import { clamp, smoothstep, wrapAngle } from '../core/math';
+import { clamp, lerp, smoothstep, wrapAngle } from '../core/math';
 import type { SkyTramJob } from '../sim/activities/skyTram';
 import { TRAM_LENGTH, tramHeight, tramPoint } from '../world/country/kestrelLift';
 import { LIFT_ANGLE, TRACK } from '../world/country/kestrelVenues';
@@ -46,8 +46,9 @@ export class TramCamera {
     const side = job.from ? -up : up;
     const u = job.from ? 1 - job.t : job.t;
     cabinOrigin(frame, u, side);
+    const open = smoothstep(0.06, 0.19, u) * (1 - smoothstep(0.80, 0.94, u));
     camera.near = this.cabin ? 0.028 : 0.18;
-    camera.fov = this.cabin ? 66 : 59;
+    camera.fov = this.cabin ? 66 : lerp(71, 59, open);
     camera.up.set(0, 1, 0);
     camera.updateProjectionMatrix();
     if (this.cabin) {
@@ -61,9 +62,15 @@ export class TramCamera {
       target.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).add(camera.position);
     } else {
       const sweep = reduced ? 0 : 0.6 * Math.sin(job.t * Math.PI * 2);
-      const open = smoothstep(0.06, 0.19, u) * (1 - smoothstep(0.80, 0.94, u));
-      camera.position.set(side * (4.32 + open * 3.65), 3.2 + sweep + open * 1.3 - this.pitch * 3, -1.22 - open * 3.4 + this.yaw * 3.8);
-      target.set(0, 1.62, 0);
+      // Stay between the cabin and the timber columns until the car clears the roof.
+      // At the lower stop the uphill bank rises into the full outside orbit.
+      const stationZ = u < 0.5 ? 3.68 : -3.68;
+      camera.position.set(
+        side * lerp(2.1, 7.97, open),
+        lerp(2.94, 4.5, open) + sweep - this.pitch * lerp(1.2, 3, open),
+        lerp(stationZ + this.yaw * 1.3, -4.62 + this.yaw * 3.8, open),
+      );
+      target.set(0, lerp(1.42, 1.62, open), 0);
     }
     camera.position.applyQuaternion(frame.quaternion).add(frame.position);
     camera.lookAt(target.applyQuaternion(frame.quaternion).add(frame.position));
