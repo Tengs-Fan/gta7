@@ -120,12 +120,19 @@ export function bayEdge(x: number, z: number, i: 0 | 1): number {
   return Math.max(u - 6, -19 - u, v - 19, (u - 6 + (v - 9) * 1.15) * 0.66);
 }
 
+// Round the inside corners so the bike can ride directly from the lower stop onto the climb.
+function flare(a: number, b: number, width: number): number {
+  const blend = Math.max(0, width - Math.abs(a - b));
+  return Math.min(a, b) - blend * blend / (4 * width);
+}
+
 export function drivewayEdge(x: number, z: number): number {
-  return Math.min(Math.max(Math.abs(z + 649) - 3.7, Math.abs(x + 2710) - 11), Math.max(Math.abs(x + 2701) - 3, Math.abs(z + 654) - 9));
+  return flare(Math.max(Math.abs(z + 649) - 3.7, Math.abs(x + 2710) - 11), Math.max(Math.abs(x + 2701) - 3, Math.abs(z + 654) - 9), 6);
 }
 
 /** Negative on asphalt, including the two viewpoints, the lower stop's drive and the lodge turning circle. */
 export function kestrelRoadEdge(x: number, z: number): number {
-  return Math.max(z + 628, Math.min(kestrelProjection(x, z).d - KESTREL_HALF, drivewayEdge(x, z), bayEdge(x, z, 0), bayEdge(x, z, 1),
+  return Math.max(z + 628, Math.min(flare(kestrelProjection(x, z).d - KESTREL_HALF, drivewayEdge(x, z), 9),
+    bayEdge(x, z, 0), bayEdge(x, z, 1),
     Math.hypot(x - TURNAROUND.x, z - TURNAROUND.z) - TURNAROUND.r));
 }
