@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildEastElm } from '../../src/render/city/eastElm';
 import { shutterOpening } from '../../src/render/city/elmWindows';
 import type { CityView } from '../../src/render/city';
+import { ELM_POT } from '../../src/world/eastElm';
 import { CURB_H } from '../../src/world/constants';
 import { localZ, toWorld } from '../../src/world/frame';
 import { installCanvasStubs } from '../support/canvasStub';
@@ -29,6 +30,20 @@ describe('East Elm shops', () => {
     } as unknown as CityView;
     buildEastElm(city);
     expect(objects.size).toBe(4);
+    // Soup stays available after Jo leaves, but a camera across the street shouldn't emit steam.
+    const pot = toWorld(city.world.eastElm.get('358:N:1')!.frame, ELM_POT.x, ELM_POT.z);
+    const steam: THREE.Vector3[] = [];
+    const fx = { vapour: (x: number, y: number, z: number) => { steam.push(new THREE.Vector3(x, y, z)); } };
+    const eye = new THREE.Vector3(pot.x, 1.7, pot.z + 20);
+    city.elmWindows!.simmer(fx, 1 / 60, eye);
+    expect(steam).toHaveLength(0);
+    eye.z = pot.z + 2;
+    city.elmWindows!.simmer(fx, 1 / 60, eye);
+    expect(steam).toHaveLength(2);
+    for (const p of steam) {
+      expect(p.y).toBeCloseTo(CURB_H + ELM_POT.y);
+      expect(Math.hypot(p.x - pot.x, p.z - pot.z)).toBeLessThan(0.2);
+    }
     const room = objects.get('elm-windows')!;
     const doors = objects.get('elm-shutters')!;
     expect(doors.material.map).toBe(room.material.map);

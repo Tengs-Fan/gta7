@@ -1659,6 +1659,7 @@ export class GameRenderer {
       this.syncLightSprites(sim, lights);
       this.effects.syncRockets(sim.projectiles);
       this.throwView.sync(sim, this.me(sim).character, this.cameraCtl.aimRay().dir, this.effects, dt, this.time, cam.position, !photo);
+      this.city.elmWindows?.simmer(this.effects, dt, cam.position);
       // The campground's fire burns after dark: flames and smoke, and the shared fire light unless a molotov's fire has it.
       this.country.camp.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);
       this.country.lodgeFire?.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);

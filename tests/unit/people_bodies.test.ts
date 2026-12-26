@@ -6,6 +6,12 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import MOODS from '../../src/assets/people/moods.json';
 import MOVES from '../../src/assets/people/moves.json';
+import { playerAppearance } from '../../src/sim/appearance';
+import { makeBrain } from '../../src/sim/brains';
+import { Character } from '../../src/sim/entities';
+import { ELM_COOK, ELM_POT, ELM_RADIO, ELM_TECH } from '../../src/world/eastElm';
+import { LADLE } from '../../src/render/people/carry';
+import { elmAtWork, ElmHands } from '../../src/render/people/elmHands';
 import { Body, makeAct } from '../../src/render/people/body';
 import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
 import { addLate, decodeMoves, type RawMoves } from '../../src/render/people/motions';
@@ -54,6 +60,61 @@ function whole(body: Body, k: number) {
 }
 
 describe('scanned bodies', () => {
+  it('puts the ladle in the pot, turns the driver on the board and raises a spoonful from a level bowl', () => {
+    const hands = new ElmHands();
+    const tip = new THREE.Vector3(), bowl = new THREE.Vector3(), lips = new THREE.Vector3();
+    for (const job of ['cook', 'tech', 'diner'] as const) {
+      const station = job === 'cook' ? ELM_COOK : ELM_TECH;
+      for (const i of [0, Math.floor(rigs.length / 2), rigs.length - 1]) for (const k of [0.94, 1.06]) {
+        const c = new Character(7, 'civilian', station.x, 0, station.z, playerAppearance(0, 'Lee'));
+        const { body, act } = make(i, c.id, k);
+        c.appearance.height = k;
+        const b = c.brain = makeBrain('browse');
+        b.elmJob = job;
+        b.spotX = act.x = c.pos.x;
+        b.spotZ = act.z = c.pos.z;
+        b.spotYaw = act.yaw = c.heading = station.yaw;
+        act.grounded = act.near = true;
+        if (job === 'tech') {
+          act.crouch = 0.13;
+          act.lunge = 0.089;
+        }
+        expect(elmAtWork(c)).toBe(false);
+        b.phase = 1;
+        expect(elmAtWork(c)).toBe(true);
+        let contact = 0, lift = 0;
+        for (let frame = 0; frame < 72; frame++) {
+          const t = frame / 12;
+          body.pose(act, 1 / 12, t, frame === 0, flat);
+          if (job === 'diner') {
+            hands.eat(c, body, t, 0);
+            bowl.setFromMatrixPosition(hands.left);
+            tip.set(0, -0.122, 0).applyMatrix4(hands.right);
+            if (hands.left.elements[5] > 0.99 && tip.distanceTo(bowl) < 0.097) contact++;
+            if (tip.distanceTo(body.lips(lips)) < 0.073) lift++;
+          } else {
+            const cook = job === 'cook';
+            const at = cook ? ELM_POT : ELM_RADIO;
+            hands.work(c, body, t, cook && frame > 65 ? 1 : 0);
+            tip.set(0, cook ? -LADLE : -0.177, 0).applyMatrix4(hands.right);
+            const error = Math.hypot(tip.x - at.x, tip.z - at.z);
+            const h = tip.y - at.y;
+            if (cook ? error < 0.18 && h < 0 && h > -0.2 : error < 0.035 && Math.abs(h) < 0.02) contact++;
+            if (h > 0.08) lift++;
+          }
+          if (frame % 9 === 3) whole(body, k);
+        }
+        if (job === 'cook') expect(contact).toBe(72);
+        else {
+          expect(contact).toBeGreaterThan(38);
+          expect(lift).toBeGreaterThan(3);
+        }
+        b.mode = 'flee';
+        expect(elmAtWork(c)).toBe(false);
+      }
+    }
+  });
+
   it('keeps the umbrella in a closed hand and clear of the head through the lift and both crosswinds', () => {
     const grip = new THREE.Matrix4(), local = new THREE.Matrix4(), head = new THREE.Vector3(), wrist = new THREE.Vector3();
     const q = new THREE.Quaternion();

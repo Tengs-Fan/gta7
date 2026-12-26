@@ -8,6 +8,7 @@ import type { WeatherState } from '../sim/weather';
 import type { CoverMap } from './rainCover';
 import { umbrellaGeometry } from './rainUmbrella';
 import { rainOnClothes } from './people/wetClothes';
+import { elmAtWork, ElmHands } from './people/elmHands';
 import { canopyColour, holdUmbrella, inTheRain, roomAbove } from './people/umbrella';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
@@ -647,6 +648,8 @@ interface Anim {
   guard: number;
   /** How far forward (m) someone helping has gone down to whoever lies before him: the simulation stands him out of arm's reach. */
   kneel: number;
+  /** Ease the cook out of stirring and the diners out of eating while they talk. */
+  mealPause?: number;
 }
 
 type P3 = { readonly x: number; readonly y: number; readonly z: number };
@@ -1399,6 +1402,7 @@ export class CrowdView {
   /** Those getting into cars and out of them, and the doors. */
   readonly boarding = new Boarding();
   private readonly overRail = new BoatBoarding();
+  private readonly elmHands = new ElmHands();
   private frameDt = 0;
   /** How far down a ducking driver is (Character.act), and when someone ran from a car he left standing open (`time`). */
   private readonly ducks = new WeakMap<Character, number>();
@@ -2719,11 +2723,12 @@ export class CrowdView {
     const alone = calm && !customer && c.role === 'civilian' && !c.isPlayer && c.owner === 'ped' && c.hailTimer <= 0 && !c.talk && !this.speakerOf(c);
     const habit = hash(c.id, 81);
     const elm = idles && c.act === 'wait' && c.brain?.mode === 'browse' && c.brain.phase === 1 && c.phoneTimer <= 0 && !c.talk ? c.brain.elm : undefined;
+    const job = calm && elmAtWork(c) ? c.brain!.elmJob : undefined;
     const paper = elm === 'reader' || elm === 'vinyl' ? elm : null;
-    const phone = calm && !elm && (this.onPhone(c) || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
+    const phone = calm && !elm && !job && (this.onPhone(c) || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
     const smokes = idles && c.act === 'smoke';
     const drinks = calm && c.sit >= 0.999 && (c.act === 'pint' || c.act === 'whiskey') ? GLASSES[c.act] : null;
-    const reads = alone && !elm && !phone && !drinks && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
+    const reads = alone && !elm && !job && !phone && !drinks && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
 
     a.x = c.pos.x;
     a.y = c.pos.y;
@@ -2818,6 +2823,17 @@ export class CrowdView {
       a.sight.set(0, SIGHT_UP, p.stock.z + 0.13).applyMatrix4(this.gunBasis(w, S.weapon));
     }
     this.lookFor(c, local, aim);
+    if (job === 'tech' || (job === 'cook' && !c.regard && !c.shopAct)) {
+      const fixing = job === 'tech';
+      const heading = c.heading + (fixing ? 0.14 : 0.53);
+      const down = fixing ? -1.03 + 1.22 * smoothstep(0.61, 0.87, Math.sin(this.time * 1.3)) : -0.5;
+      a.look.set(Math.sin(heading), down, Math.cos(heading)).normalize();
+      a.gaze = 1;
+      if (fixing) {
+        a.crouch = 0.13;
+        a.lunge = 0.089;
+      }
+    }
     if (customer && a.mode === 'talk') this.lookAt(c, customer, 1.4);
     if (paper && !c.regard && !this.stared) {
       // Trace a line and glance back to the other page, looking up for a passer-by now and then.
@@ -2961,6 +2977,31 @@ export class CrowdView {
       b.fingers(1, HAND.text);
       free = 1;
     }
+    if (job && free === 3 && this.tall > CARRY_PIXELS) {
+      const speaking = a.mode === 'talk' ? 1 : 0;
+      if (anim) anim.mealPause = moveTowards(anim.mealPause ?? speaking, speaking, this.dt * 2.5);
+      const pause = anim?.mealPause ?? speaking;
+      if (job === 'cook' && c.shopAct === 3) {
+        const t = c.brain!.waitTimer;
+        const weight = smoothstep(0, 0.68, t) * (1 - smoothstep(1.46, 2.1, t));
+        const at = S.pa.copy(S.shL).addScaledVector(fwd, 0.45 * s).addScaledVector(left, 0.12 * s).addScaledVector(high, -0.12 * s);
+        this.palmOn(b, 0, at, fwd, high, pole.copy(high).negate(), 0.019, weight);
+      }
+      if (job === 'tech' || job === 'cook') {
+        this.elmHands.work(c, b, this.time, pause);
+        this.drawShape = job === 'tech' ? KIND.driver : KIND.ladle;
+        this.put(this.things, this.elmHands.right, 0xffffff);
+        free = job === 'cook' && !speaking ? 1 : 0;
+      } else {
+        this.elmHands.eat(c, b, this.time, pause);
+        this.drawShape = KIND.bowl;
+        this.put(this.things, this.elmHands.left, 0xffffff);
+        this.drawShape = KIND.spoon;
+        this.put(this.things, this.elmHands.right, 0xffffff);
+        free = 0;
+      }
+      this.drawShape = 0;
+    }
     if (c.brain?.kestrel === 'barista' && a.mode === 'talk' && c.shopAct === 3 && c.brain.waitTimer > 0) {
       // Palm up at the tray, or an open hand towards the hearth and the trail beyond it.
       const t = c.brain.waitTimer;
@@ -2997,6 +3038,7 @@ export class CrowdView {
 
   /** What `c` is out with, on him; `free` are the hands that have nothing else to do. Returns those it takes. */
   private carrying(c: Character, b: Body, s: number, free: number): number {
+    if (c.brain?.elmJob) return 0;
     if ((!c.pack && (c.role !== 'civilian' || c.isPlayer)) || c.contact || (c.talk && !c.pack) || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
     let load = this.loads.get(c);
     if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work', c.brain?.kestrel)));
@@ -3271,7 +3313,7 @@ export class CrowdView {
       return;
     }
     const mode = c.brain?.mode;
-    const talks = c.shopAct === 3 && c.brain?.kestrel === 'barista' ? c : this.speakerOf(c);
+    const talks = c.shopAct === 3 && (c.brain?.kestrel === 'barista' || c.brain?.elmJob === 'cook') ? c : this.speakerOf(c);
     if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
     // One of the story's people, as he says his line or hears another's.
     const story = c.contact || c.talk ? this.storyName(c) : null;

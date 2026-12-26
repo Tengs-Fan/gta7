@@ -396,7 +396,7 @@ export function buildEastElm(city: CityView): void {
         tube(g, [pot, 0.88, z], [pot, 1.22, z], 0.19, 0.223, 14, rgb(0x879896));
         for (const h of [0.935, 1.198]) tube(g, [pot, h, z], [pot, h + 0.014, z], 0.223, 0.224, 14, rgb(0xd1ccbb));
         if (side < 0) {
-          tube(g, [pot, ELM_POT.y, z], [pot, 1.218, z], 0, 0.213, 14, rgb(0xbe5124));
+          tube(g, [pot, 1.218, z], [pot, ELM_POT.y, z], 0.213, 0, 14, rgb(0xbe5124));
           for (let i = 1; i <= 7; i++) box(pot + Math.cos(i * 12) * 0.113, 1.228, z + Math.sin(i * 4.1) * 0.127, 0.031, 0.012, 0.028, i % 2 ? 0xf69735 : 0x305923);
         } else {
           tube(g, [pot, 1.225, z], [pot, 1.29, z], 0.237, 0, 14, rgb(0xb5b6a5));
@@ -655,6 +655,6 @@ export function buildEastElm(city: CityView): void {
   const windowGeo = windows.build().translate(0, CURB_H, 0);
   const interior = new THREE.MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: 0xffffff, emissiveIntensity: 0.44, roughness: 0.34 });
   city.add(windowGeo, interior, { name: 'elm-windows' });
-  city.elmWindows = new ElmWindows(shutterGeo, windowGeo, interior, signs, shutters, tv, atlas.image.height);
+  city.elmWindows = new ElmWindows(shutterGeo, windowGeo, interior, signs, shutters, tv, atlas.image.height, city.world.eastElm.get('358:N:1')?.frame);
   city.add(light.build().translate(0, CURB_H, 0), signs, { name: 'elm-signs' });
 }

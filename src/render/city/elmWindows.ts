@@ -3,6 +3,9 @@
 import * as THREE from 'three';
 import { smoothstep } from '../../core/math';
 import { CURB_H } from '../../world/constants';
+import { ELM_POT } from '../../world/eastElm';
+import { toWorld, type Frame } from '../../world/frame';
+import type { Effects } from '../effects';
 import type { GeoBuilder } from '../geo';
 
 export const ELM_TILES = 768 * 2;
@@ -89,9 +92,11 @@ export function elmScreen(window: GeoBuilder, uv: RectUV, x: number): number {
 export class ElmWindows {
   private readonly doors;
   private screen = -1;
+  private readonly pot;
 
   constructor(walls: THREE.BufferGeometry, private readonly windows: THREE.BufferGeometry, private readonly lights: THREE.MeshStandardMaterial, private readonly signs: THREE.MeshStandardMaterial,
-    shutters: ElmShutter[], private readonly set: number, private readonly height: number) {
+    shutters: ElmShutter[], private readonly set: number, private readonly height: number, kitchen?: Frame) {
+    this.pot = kitchen && toWorld(kitchen, ELM_POT.x, ELM_POT.z);
     const pos = walls.getAttribute('position'), uv = walls.getAttribute('uv');
     this.doors = shutters.map(({ first, kitchen }) => {
       const low = uv.getY(first), high = uv.getY(first + 2);
@@ -111,6 +116,13 @@ export class ElmWindows {
         pos.needsUpdate = uv.needsUpdate = true;
       };
     });
+  }
+
+  simmer(fx: Pick<Effects, 'vapour'>, dt: number, eye: THREE.Vector3): void {
+    const p = this.pot;
+    if (!p || (eye.x - p.x) ** 2 + (eye.z - p.z) ** 2 > 18 ** 2) return;
+    fx.vapour(p.x - 0.066, CURB_H + ELM_POT.y, p.z + 0.01, dt, false);
+    fx.vapour(p.x + 0.076, CURB_H + ELM_POT.y, p.z - 0.026, dt, false);
   }
 
   update(hours: number, night: number, time: number): void {

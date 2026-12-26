@@ -1,4 +1,4 @@
-// What people carry: a backpack, a handbag on the shoulder, a shopping bag, a cup of coffee. All four are one mesh, of
+// What people carry, including the tools and dishes in use on East Elm. These are one mesh, of
 // which each instance draws the one it is of, so a street of them costs one draw call (and one for their shadows).
 import * as THREE from 'three';
 import type { PedBrain } from '../../sim/brains';
@@ -6,7 +6,7 @@ import type { Appearance } from '../../sim/entities';
 import { hash } from './body';
 import { ARMS, CHEST, CLAVICLES, NECK, SPINE, SPINE1, V, type Rig } from './rig';
 
-export const KIND = { backpack: 0, handbag: 1, shopping: 2, cup: 3 } as const;
+export const KIND = { backpack: 0, handbag: 1, shopping: 2, cup: 3, driver: 4, spoon: 5, bowl: 6, ladle: 7 } as const;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 
 /** What somebody is out with: on his back or shoulder, and in a hand. */
@@ -147,10 +147,11 @@ export const MODEL: Trunk = { top: 0, back: -0.12, front: 0.12, across: 0.1, sid
 /** Where the hand on the handbag's strap closes round it, in the model's frame. */
 export const STRAP_HELD: P3 = [0.115, -0.135, 0.118];
 /** The rim of a cup and the middle of the hand on it, over its foot (m). */
+export const LADLE = 0.391;
 export const CUP = { tall: 0.12, held: 0.055 } as const;
 
 /**
- * The four, each vertex with the kind it is of (`aKind`) and a shade that is multiplied by the instance's colour. The
+ * Each vertex with the kind it is of (`aKind`) and a shade that is multiplied by the instance's colour. The
  * worn ones have the top of the shoulder at their origin, +z ahead; the shopping bag hangs from it, long in z; the cup is
  * held by its middle there, upright.
  */
@@ -205,6 +206,18 @@ export function carriedGeometry(): THREE.BufferGeometry {
   add(KIND.cup, 0.86, new THREE.CylinderGeometry(0.041, 0.03, 0.105, 16).translate(0, y + 0.0525, 0));
   add(KIND.cup, [0.33, 0.2, 0.11], new THREE.CylinderGeometry(0.0405, 0.0345, 0.055, 16, 1, true).translate(0, y + 0.055, 0));
   add(KIND.cup, 0.03, new THREE.CylinderGeometry(0.037, 0.044, 0.012, 16).translate(0, y + 0.111, 0));
+
+  // The tips reach the same physical points used by the hand solver.
+  add(KIND.ladle, [0.36, 0.112, 0.032], new THREE.CylinderGeometry(0.019, 0.014, 0.207, 7).translate(0, -0.016, 0));
+  add(KIND.ladle, 0.71, new THREE.CylinderGeometry(0.01, 0.008, LADLE - 0.11, 6, 1, true).translate(0, -(LADLE + 0.11) / 2, 0));
+  add(KIND.ladle, 0.62, new THREE.SphereGeometry(0.057, 8, 3, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(0, -LADLE + 0.02, 0));
+  add(KIND.driver, [0.94, 0.174, 0.022], new THREE.CylinderGeometry(0.025, 0.023, 0.124, 6));
+  add(KIND.driver, 0.68, new THREE.CylinderGeometry(0.006, 0.005, 0.115, 5, 1, true).translate(0, -0.1195, 0));
+  add(KIND.spoon, 0.69, new THREE.BoxGeometry(0.012, 0.168, 0.009).translate(0, -0.015, 0));
+  add(KIND.spoon, 0.83, new THREE.SphereGeometry(1, 7, 4).scale(0.021, 0.032, 0.011).translate(0, -0.122, 0));
+  add(KIND.bowl, 0.81, new THREE.CylinderGeometry(0.104, 0.061, 0.084, 12));
+  add(KIND.bowl, [0.032, 0.223, 0.18], new THREE.CylinderGeometry(0.098, 0.093, 0.012, 12, 1, true).translate(0, 0.022, 0));
+  add(KIND.bowl, [0.72, 0.155, 0.03], new THREE.CircleGeometry(0.093, 12).rotateX(-Math.PI / 2).translate(0, 0.043, 0));
 
   const [pos, normal, colour, kinds]: number[][] = [[], [], [], []];
   for (const { g, kind, shade } of parts) {
