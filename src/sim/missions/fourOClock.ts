@@ -211,10 +211,20 @@ function* bringHerHome(m: MissionCtx, attempt: Rescue): Script {
     crash: [[KIT, "Jo likes her tomatoes in a soup. I guess we're halfway there."]],
     steady: [[KIT, 'My sister kept every drawing I made her. I painted that fish on the van when I was eleven.']],
   });
-  // Keep the route to the market even while the player is getting rid of the tail.
-  yield* m.goTo(DROP.x, DROP.z, {
-    label: 'Lantern Lane', radius: 5, vehicle: van, maxSpeed: 1.8, hold: () => !driving() || tailed() || sim.wanted.level > 0,
-  });
+  // Follow the van if the driver bails. On reboarding, keep the route to
+  // the market even while the player is getting rid of the tail.
+  for (;;) {
+    if (!driving()) {
+      const mark = m.mark(van, "Kit's van", 0xffcd5a);
+      yield m.until(driving);
+      m.unmark(mark);
+    }
+    const home = yield* m.goTo(DROP.x, DROP.z, {
+      label: 'Lantern Lane', radius: 5, vehicle: van, maxSpeed: 1.8,
+      abortIf: () => !driving(), hold: () => tailed() || sim.wanted.level > 0,
+    });
+    if (home) break;
+  }
   m.unwatch(drive);
   secureCar(van);
   const intact = van.condition >= 0.8;

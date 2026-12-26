@@ -117,6 +117,30 @@ describe("The Four O'Clock Van", () => {
     expect(m.markers[0]?.vehicle).toBe(a.van);
   });
 
+  it.each([2, 4])('keeps GPS on the abandoned van and routes back to the market after reboarding from checkpoint %i', resume => {
+    const sim = makeSim({ world: w, startHour: 20, police: false });
+    expect(sim.missions.start(job.id, { resume })).toBe(true);
+    step(sim, 0.1, input(), dt);
+    const m = sim.missions.active!;
+    const { van } = rescueOf(m)!;
+    expect(m.markers[0]?.x).toBe(DROP.x);
+    enter(sim);
+    expect(sim.player.vehicle).toBeNull();
+    expect(m.objectiveText).toContain('Get back');
+    expect(m.markers[0]?.vehicle).toBe(van);
+    expect(m.markers.some(pin => pin.x === DROP.x)).toBe(false);
+    const { x, z } = sim.player.pos;
+    teleport(sim, DROP.x, DROP.z);
+    step(sim, 0.2, input(), dt);
+    expect(m.markers[0]?.vehicle).toBe(van);
+    expect(m.won).toBe(false);
+    teleport(sim, x, z);
+    enter(sim);
+    expect(sim.player.vehicle).toBe(van);
+    expect(m.markers[0]?.x).toBe(DROP.x);
+    expect(m.markers.some(pin => pin.vehicle === van)).toBe(false);
+  });
+
   it('uses the same circle for detection and rendering, and lets a timed departure slip through', () => {
     const { sim, m, attempt } = arrive();
     step(sim, 1.1, input(), dt);

@@ -48,6 +48,18 @@ test('Jo’s notice, lookout, passenger and the free evening meal belong to one 
   });
   expect(ride.name).toBe('kit');
   await page.screenshot({ path: 'test-results/night-tide-van.png' });
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.state === 'inVehicle');
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => {
+    const s = (window as Api).__gta7.sim;
+    return s.player.state === 'normal' && s.missions.active.markers[0]?.label === "Kit's van";
+  });
+  await expect(prompt).toContainText('Breadbox');
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => {
+    const s = (window as Api).__gta7.sim;
+    return s.player.state === 'inVehicle' && s.missions.active.markers[0]?.label === 'Lantern Lane';
+  });
   await place(ride, -Math.PI / 2);
   await page.waitForFunction(id => (window as Api).__gta7.sim.progress.hasDone(id), FOUR_OCLOCK_ID);
   await page.waitForFunction(() => !(window as Api).__gta7.sim.missions.active);
