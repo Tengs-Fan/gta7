@@ -617,6 +617,11 @@ export class MarkerView {
     return g;
   }
 
+  /** Keep a hidden pin in the pool so the first caller or mission target uses a precompiled sprite. */
+  warmArrow(): void {
+    if (!this.arrowPool.length) this.newArrow().visible = false;
+  }
+
   private newArrow(): THREE.Sprite {
     const a = new THREE.Sprite(new THREE.SpriteMaterial({ map: carPin, depthWrite: false, toneMapped: false }));
     a.scale.setScalar(1.05);

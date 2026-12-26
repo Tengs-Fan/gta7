@@ -5,7 +5,7 @@ import { boot, newGame, type Api, shadersBuilt } from './helpers';
 // caps without building a shader mid-game, on High, Medium and Low; guns are the modelled ones; and a burning wreck's
 // fire, smoke, scorch and debris are back after a WebGL context loss.
 
-/** Clears the street by the bank and puts a sedan on it, the player 30 m away and the camera looking at it. */
+/** Clears the street by the bank and puts a sedan on it, the player 20 m away and the camera looking at it. */
 async function sedan(page: Page): Promise<void> {
   await page.evaluate(() => {
     const g = (window as Api).__gta7;
@@ -66,19 +66,27 @@ test.describe('effects and weapons', () => {
       const added = (names: string[]): string[] => names.filter((k) => !programs.includes(k)).map((k) => `${k.slice(0, 40)} ... ${k.slice(-140)}`);
       // (By name, not by number: a program may also go, when the last tier's wreck has faded out.)
       expect(added(await programNames(page)), `${q}: programs built by the explosion`).toEqual([]);
-      // And the wreck fades out, with its shadow, on programs that are there.
+      // Bring out a witness's phone and overhead marker during the fade, even if nobody has called yet.
       const fading = await page.evaluate(async () => {
         const g = (window as Api).__gta7;
-        const [v, r] = [(window as Api).__car, g.game.renderer.renderer];
+        const r = g.game.renderer;
         const names = new Set<string>();
-        g.sim.removeVehicle(v);
+        const { pos, heading } = g.sim.player;
+        const witness = g.sim.spawnCharacter('civilian', pos.x + 2 * Math.sin(heading), pos.z + 2 * Math.cos(heading));
+        witness.phoneTimer = 2;
+        const phone = r.crowd.group.getObjectByName('held-phone');
+        let callerDrawn = false;
+        g.sim.removeVehicle((window as Api).__car);
         for (let i = 0; i < 30; i++) {
           await new Promise(requestAnimationFrame);
-          for (const p of r.info.programs) names.add(`${p.name}|${p.cacheKey}`);
+          callerDrawn ||= phone.visible && phone.count > 0 && r.markers.group.children.some((m: Api) => m.isSprite && m.visible);
+          for (const p of r.renderer.info.programs) names.add(`${p.name}|${p.cacheKey}`);
         }
-        return [...names];
+        g.sim.removeCharacter(witness);
+        return { names: [...names], callerDrawn };
       });
-      expect(added(fading), `${q}: programs built by the fade`).toEqual([]);
+      expect(fading.callerDrawn, q).toBe(true);
+      expect(added(fading.names), `${q}: programs built by the fade`).toEqual([]);
     }
     expect(errors).toEqual([]);
   });

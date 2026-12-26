@@ -15,9 +15,12 @@ async function quietStreet(page: Page, hour = 12): Promise<void> {
     g.godMode(true);
     g.setClockRate(0);
     g.setTime(hour);
-    g.sim.traffic.density = 0;
-    g.sim.peds.density = 0;
+    // applySettings restores the tier's densities. Stop streaming instead, including buses and depot restocks.
+    g.sim.ambient = false;
+    g.sim.streetCrime.buses = false;
+    g.sim.serviceVehicles = false;
     for (const v of [...g.sim.vehicles]) if (v.driver !== g.sim.player) g.sim.removeVehicle(v);
+    for (const c of [...g.sim.characters]) if (!c.isPlayer) g.sim.removeCharacter(c);
   }, hour);
 }
 
@@ -122,7 +125,7 @@ test.describe('GTA 7 mission 3 cars', () => {
     }
     await page.waitForTimeout(800);
     const c = await partCensus(page);
-    expect(c.inView).toBeGreaterThanOrEqual(6);
+    expect(c.inView).toBe(KINDS.length);
     expect(c.shades).toBe(c.inView);
     expect(c.near).toBeGreaterThanOrEqual(6);
     expect(c.lensed).toBe(c.near);
@@ -149,13 +152,13 @@ test.describe('GTA 7 mission 3 cars', () => {
       const c = await partCensus(page);
       cycles.push(c);
       // One shade per car whose parts are drawn, and a near one's lenses on its fittings, whatever the tier history.
+      expect(c.inView, `cycle ${cycle}`).toBe(KINDS.length);
       expect(c.shades, `cycle ${cycle}`).toBe(c.inView);
       expect(c.lensed, `cycle ${cycle}`).toBe(c.near);
       await clearRow(page);
       await page.waitForTimeout(800);
     }
-    // The street goes on filling while this runs (traffic, passers-by), with or without the row: up to 9 geometries a cycle, 3.4 % in eight.
-    // A leak of a single geometry per car would add at least a row's worth in EVERY cycle, so the quietest cycle tells the two apart.
+    // A leak of a single geometry per car would add at least a row's worth in every cycle.
     const steps = cycles.slice(1).map((c, i) => c.geometries - cycles[i]!.geometries);
     expect(Math.min(...steps), `geometries added per cycle: ${steps.join(', ')}`).toBeLessThan(KINDS.length);
     for (const c of cycles.slice(1)) {
@@ -166,6 +169,7 @@ test.describe('GTA 7 mission 3 cars', () => {
     await parkRow(page, KINDS);
     await page.waitForTimeout(800);
     const before = await partCensus(page);
+    expect(before.inView).toBe(KINDS.length);
     await page.evaluate(() => {
       const gl = (window as Api).__gta7.game.renderer.renderer.getContext();
       (window as Api).__lose = gl.getExtension('WEBGL_lose_context');
@@ -179,12 +183,14 @@ test.describe('GTA 7 mission 3 cars', () => {
     const after = await partCensus(page);
     expect(after.inView).toBe(before.inView);
     expect(after.shades).toBe(after.inView);
+    expect(after.lensed).toBe(after.near);
     const drawn = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       const views = [...g.game.renderer.vehicleViews.values()].filter((v: Api) => v.vehicle && (window as Api).__row.includes(v.vehicle));
-      return { glass: views.every((v: Api) => v.group.getObjectByName('glass')?.material?.name === 'vehicle-glass-high'), colors: g.samplePixels().colors, lost: g.game.renderer.renderer.getContext().isContextLost() };
+      return { restored: views.length, glass: views.every((v: Api) => v.group.getObjectByName('glass')?.material?.name === 'vehicle-glass-high'), colors: g.samplePixels().colors, lost: g.game.renderer.renderer.getContext().isContextLost() };
     });
     expect(drawn.lost).toBe(false);
+    expect(drawn.restored).toBe(KINDS.length);
     expect(drawn.glass).toBe(true);
     expect(drawn.colors).toBeGreaterThan(6);
     expect(errors).toEqual([]);

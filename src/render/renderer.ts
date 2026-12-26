@@ -691,6 +691,7 @@ export class GameRenderer {
     const assetProbe = assets.warmGroup();
     this.softwareMaterials?.apply(assetProbe);
     this.scene.add(assetProbe);
+    this.markers.warmArrow();
     const heliProbe = this.markers.helicopterProbe();
     this.softwareMaterials?.apply(heliProbe);
     this.scene.add(heliProbe);
@@ -740,6 +741,7 @@ export class GameRenderer {
   private shadowStandIns(): THREE.Group {
     if (this.shadowStandInGroup) return this.shadowStandInGroup;
     const g = new THREE.Group();
+    this.crowd.addHeldShadowProbes(g);
     const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
     const map = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     map.needsUpdate = true;

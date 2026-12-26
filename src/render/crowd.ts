@@ -1538,6 +1538,17 @@ export class CrowdView {
     }
   }
 
+  /** Warm both shadows even on an empty street: phones and weapons share one, bags and cups use a per-instance kind. */
+  addHeldShadowProbes(group: THREE.Group): void {
+    for (const { mesh } of [this.phone, this.things]) {
+      const depth = characterDepthMaterial(false, null, mesh.geometry.hasAttribute('aKind'));
+      depth.side = THREE.BackSide;
+      const probe = new THREE.InstancedMesh(mesh.geometry, depth, 1);
+      probe.instanceColor = mesh.instanceColor;
+      group.add(probe);
+    }
+  }
+
   /** Where every head drawn last frame turns (the neck pivot, the head's origin), near and far, for tests and browser checks. */
   drawnHeads(): THREE.Vector3[] {
     const out = this.avatars.drawnHeads();
