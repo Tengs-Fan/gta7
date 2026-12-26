@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
-import { SERVICE_PAD } from '../../world/country/gasGrits';
+import { SERVICE_PAD, SPANNER as TOOL, SPANNER_EYE as EYE } from '../../world/country/gasGrits';
 import type { TownAnchors } from '../../world/country/places';
 import { bar, box, cyl, ModelBuilder } from '../furniture';
 import { GeoBuilder, type RGB } from '../geo';
@@ -21,17 +21,6 @@ const { minX, maxX, minZ, maxZ } = SERVICE_PAD;
 const CX = (minX + maxX) / 2;
 const CZ = (minZ + maxZ) / 2;
 
-// Unit-radius stamp, clockwise from the open jaw to the ring end. The hexagonal socket knocks out the middle.
-function diagonal(shape: Point[]): Point[] {
-  return shape.map(([x, y]) => [(x - y) * Math.SQRT1_2, (x + y) * Math.SQRT1_2]);
-}
-const TOOL = diagonal([
-  [-0.16, -0.76], [-0.16, -0.51], [0, -0.41], [0.16, -0.51], [0.16, -0.76],
-  [0.29, -0.65], [0.34, -0.48], [0.28, -0.32], [0.12, -0.21], [0.105, 0.39],
-  [0.21, 0.47], [0.24, 0.61], [0.16, 0.76], [0, 0.81], [-0.16, 0.76], [-0.24, 0.61],
-  [-0.21, 0.47], [-0.105, 0.39], [-0.12, -0.21], [-0.28, -0.32], [-0.34, -0.48], [-0.29, -0.65],
-]);
-const EYE = diagonal([[0, 0.48], [0.1, 0.54], [0.1, 0.66], [0, 0.72], [-0.1, 0.66], [-0.1, 0.54]]);
 const vectors = (points: Point[]) => points.map(([u, v]) => new THREE.Vector2(u, v));
 
 function spanner(g: GeoBuilder, stamp: (point: Point) => V, normal: V): void {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CountryView } from '../../src/render/country';
 import { LAND_STEP, landMap } from '../../src/render/country/land';
+import { mapPlaces } from '../../src/ui/cityMap';
+import { rectContains } from '../../src/world/layout';
 import { countyBanks, ravenBanks } from '../../src/ui/countryRelief';
 import { WATER_Y } from '../../src/world/constants';
 import { ShoreField } from '../../src/world/country/coast';
@@ -10,6 +12,19 @@ import { world } from './helpers';
 
 describe('western paper map', () => {
   const { layout } = world();
+
+  it('keeps the local shop labels on the kiosk and diner roofs, off the service lane and the regional map', () => {
+    const names = mapPlaces(world());
+    const town = layout.country.places.town;
+    for (const [text, kind] of [['Gas & Grits', 'gas'], ["Moo-Moo's", 'diner']]) {
+      const label = names.find(p => p.text === text)!;
+      const store = town.stores.find(s => s.kind === kind)!;
+      expect(label.kind).toBe('place');
+      expect(label.from).toBeGreaterThan(1.5);
+      expect(rectContains(store.body, label.x, label.z)).toBe(true);
+      expect(rectContains(town.canopy, label.x, label.z)).toBe(false);
+    }
+  });
 
   it('maps the expanded terrain from Raven Head through the county without shifting the paint east', () => {
     const map = landMap({ world: world() } as CountryView);

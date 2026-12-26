@@ -3,6 +3,8 @@
 import { Rng } from '../core/rng';
 import { countyBrush } from '../world/country/brush';
 import { fieldBales, fieldState, TRAMLINE, type FieldState } from '../world/country/crops';
+import { SERVICE_PAD, SPANNER, SPANNER_EYE } from '../world/country/gasGrits';
+import type { Store } from '../world/country/places';
 import { KESTREL_BOX } from '../world/country/kestrel';
 import { QUAY } from '../world/country/harbour';
 import { INLET_BOX } from '../world/country/inlet';
@@ -403,6 +405,78 @@ function landing(ctx: Ctx, k: number): void {
   }
 }
 
+/** A false front hides a ridge that runs back from the boardwalk, unlike
+ * the farm roofs. Keep each verandah on the same side as its door. */
+function storeRoof(ctx: Ctx, s: Store, k: number): void {
+  const r = s.body, w = r.maxX - r.minX, d = r.maxZ - r.minZ;
+  const at = s.front === 'S' ? r.maxZ : r.minZ;
+  const out = s.front === 'S' ? 1 : -1;
+  const tint = s.kind === 'gas' || s.kind === 'diner' ? '#a24b39' : s.kind === 'sheriff' ? '#556567' : '#705a46';
+  roof(ctx, r, k, s.eaves, tint);
+  ctx.fillStyle = '#fff6d74d';
+  ctx.fillRect(r.minX, r.minZ, w / 2, d);
+  if (k < 1) return;
+  ctx.fillStyle = '#f7e7c8c4';
+  ctx.fillRect(rectCX(r) - 0.21, r.minZ, 0.42, d);
+  if (k > 2.5) {
+    ctx.fillStyle = '#51321e29';
+    const pitch = d / Math.round(d / 1.75);
+    for (let z = r.minZ + pitch; z < r.maxZ - 0.5; z += pitch) ctx.fillRect(r.minX, z, w, 0.2);
+  }
+  const awning = s.kind === 'diner';
+  ctx.fillStyle = awning ? '#f7deb1' : '#c7b087';
+  ctx.fillRect(r.minX, at, w, (awning ? 2 : 3) * out);
+  if (awning && k >= 1.5) {
+    ctx.fillStyle = '#bd563e';
+    for (let x = r.minX + 0.4; x < r.maxX - 0.5; x += 1.8) ctx.fillRect(x, at, 0.9, 2 * out);
+  }
+  ctx.fillStyle = '#41251e92';
+  ctx.fillRect(r.minX, at, w, 0.72 * out);
+  ctx.fillRect(rectCX(r) - 0.98, at + 2.8 * out, 1.96, 0.56 * out);
+}
+
+/** On the local sheet, look through the canopy to the island tips and the
+ * yellow service rectangle. Leave the driving radar and overview uncluttered. */
+function forecourt(ctx: Ctx, layout: CityLayout, k: number): void {
+  const town = layout.country.places.town;
+  const r = town.canopy;
+  roof(ctx, r, k, town.canopyY[1], '#aa503b');
+  if (k < 1.2) return;
+  ground(ctx, insetRect(r, 0.78), '#8c7b66');
+  const p = SERVICE_PAD;
+  ground(ctx, p, '#eab44060');
+  ctx.strokeStyle = '#f6d878';
+  ctx.lineWidth = Math.max(0.42, 1 / k);
+  ctx.strokeRect(p.minX, p.minZ, p.maxX - p.minX, p.maxZ - p.minZ);
+  if (k >= 2.5) {
+    ctx.beginPath();
+    for (const path of [SPANNER, SPANNER_EYE]) {
+      const x = rectCX(p), z = rectCZ(p);
+      ctx.moveTo(x + path[0]![0] * 2.6, z + path[0]![1] * 3);
+      for (const [u, v] of path) ctx.lineTo(x + u * 2.6, z + v * 3);
+      ctx.closePath();
+    }
+    ctx.fillStyle = '#ffe69a';
+    ctx.fill('evenodd');
+  }
+  for (const i of town.pumps) {
+    const q = layout.props[i]!;
+    ctx.fillStyle = '#edd9b3';
+    ctx.fillRect(q.x - 1.2, q.z - 3, 2.4, 6);
+    ctx.fillStyle = '#ad3e25';
+    ctx.fillRect(q.x - 0.74, q.z - 0.86, 1.48, 1.72);
+  }
+  if (k < 2) return;
+  // South of the highway the row of bays faces the shops.
+  ctx.fillStyle = '#f8ecc7ce';
+  const parking = town.lots.slice(1);
+  for (const bay of layout.parking) {
+    if (!parking.some(lot => rectContains(lot, bay.x, bay.z))) continue;
+    ctx.fillRect(bay.x - 1.5, bay.z - 2.1, 0.26, 4.3);
+    ctx.fillRect(bay.x - 1.5, bay.z + 2.2, 3.1, 0.27);
+  }
+}
+
 export function countryDetails(ctx: Ctx, layout: CityLayout, k: number): void {
   const { places, lakeland } = layout.country;
   const { driveIn, town, track } = places;
@@ -415,7 +489,8 @@ export function countryDetails(ctx: Ctx, layout: CityLayout, k: number): void {
   }
   for (const r of town.lots) ground(ctx, r, '#bdb1a0');
   for (const r of town.boardwalks) ground(ctx, r, '#a58965');
-  roof(ctx, town.canopy, k, 4, ROOF);
+  if (layout.plan.name === 'lakefront') forecourt(ctx, layout, k);
+  else roof(ctx, town.canopy, k, 4, ROOF);
   const { elevator, tower } = town;
   for (const p of elevator.silos) tank(ctx, p.x, p.z, elevator.r, elevator.height);
   tank(ctx, tower.x, tower.z, tower.r, tower.y1);
@@ -491,6 +566,11 @@ export function countryDetails(ctx: Ctx, layout: CityLayout, k: number): void {
   for (const c of lakeland.cabins) ground(ctx, c.porch, '#9b784d');
   for (const b of layout.buildings) {
     if (b.district !== 'country') continue;
+    const store = town.stores.find(s => s.building === b.id);
+    if (store) {
+      storeRoof(ctx, store, k);
+      continue;
+    }
     roof(ctx, b.rect, k, b.height, b.style === 'brick' ? '#7c4840' : '#786755', true);
   }
 }

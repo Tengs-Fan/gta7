@@ -862,6 +862,11 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...(layout.plan.name === 'lakefront' ? [
       ...kestrelNames(),
+      ...country.places.town.stores.flatMap((s): PlaceName[] => {
+        if (s.kind === 'gas') return [{ text: 'Gas & Grits', ...rect(s.body), size: 13, kind: 'place', color: '#8b3326', from: 1.8 }];
+        if (s.kind === 'diner') return [{ text: "Moo-Moo's", ...rect(s.body), size: 12, kind: 'place', from: 3.5 }];
+        return [];
+      }),
       { text: 'South Cove', x: FERRY_SLIP.x, z: FERRY_SLIP.z + 49, size: 13, kind: 'water' as const, from: 0.69 },
       { text: HARBOUR, x: -2664, z: 166, size: 17, kind: 'region' as const, from: 0 },
       { text: KILN_POINT, x: -2694, z: 460, size: 15, kind: 'district' as const, from: 0.42 },
