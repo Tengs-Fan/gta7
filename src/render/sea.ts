@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { BEACH_W, CURB_H, SAND_DROP, SEABED_Y, WATER_Y } from '../world/constants';
 import { countryGround, type Country } from '../world/country';
 import { CROWN_BOX, OPAL_BASIN } from '../world/country/crown';
+import { OPAL_FALLS } from '../world/country/opalFalls';
 import { CROWN_WEST } from '../world/country/crownSeam';
 import { CAVERN_TUNNEL } from '../world/country/cavern';
 import { rectCentre, type Frame } from '../world/frame';
@@ -36,8 +37,10 @@ const LAKE_SHALLOW = new THREE.Color(0x4f7d57);
 const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
 // Limestone in suspension scatters light through the full depth of Opal Lake.
-const OPAL_SHALLOW = new THREE.Color(0x87cec2);
-const OPAL_FLOUR = new THREE.Color(0x288a95);
+const OPAL_SHALLOW = new THREE.Color(0x7ac2ad);
+const OPAL_FLOUR = new THREE.Color(0x238b92);
+const OPAL_TROUGH = new THREE.Color(0x135966);
+const OPAL_PLUME = new THREE.Color(0x72ccc7);
 const OPAL_BED = new THREE.Color(0x9d9f87);
 /** The share of the surf bands and the swash taken off inside the lake's box (a lake has ripples at its shore, not breakers). */
 const LAKE_SURF = 0.85;
@@ -428,6 +431,7 @@ export function seaDepthCpu(shore: SeaShore, x: number, z: number, county?: Coun
 /** The depth the sea's colour is drawn with at (x, z): seaDepthCpu, falling on along the shelf offshore. */
 export function seaDrawnDepth(shore: SeaShore, x: number, z: number, county?: CountyShore): number {
   const depth = seaDepthCpu(shore, x, z, county);
+  if (county?.westernDepth && rectContains(OPAL_BASIN, x, z)) return depth;
   const shelf = seaShelfDepth(depth, outsideLand(shore, x, z, county));
   return county?.westernDepth && x < CROWN_BOX.maxX ? depth + smooth(5, 7, depth) * (shelf - depth) : shelf;
 }
@@ -442,12 +446,14 @@ export function seaOnBeach(shore: SeaShore, x: number, z: number, county?: Count
 
 /**
  * CPU twin of the shader's seaShallows: the sea's albedo over water `depth` m deep with the drawn shelf `shelf` m deep,
- * for the material's own colour `mid` (linear), into `out`. Use true for Lake Collines, 'opal' for the glacial lake.
+ * for the material's own colour `mid` (linear), into `out`. Use true for Lake Collines, 'opal' for the glacial lake with a 0..1 share of pale suspended sediment (`plume`).
  */
-export function seaShallowsCpu(u: SeaUniforms, mid: THREE.Color, depth: number, shelf: number, out: THREE.Color, lake: boolean | 'opal' = false): THREE.Color {
+export function seaShallowsCpu(u: SeaUniforms, mid: THREE.Color, depth: number, shelf: number, out: THREE.Color, lake: boolean | 'opal' = false, plume = 0): THREE.Color {
   if (lake === 'opal') {
     const d = Math.max(0, depth);
-    return out.copy(OPAL_FLOUR).lerp(OPAL_SHALLOW, Math.exp(-0.55 * d)).lerp(OPAL_BED, Math.exp(-2.2 * d));
+    return out.copy(OPAL_FLOUR).lerp(OPAL_TROUGH, smooth(5, 32, d))
+      .lerp(OPAL_SHALLOW, Math.exp(-0.34 * d)).lerp(OPAL_PLUME, plume)
+      .lerp(OPAL_BED, Math.exp(-2.2 * d));
   }
   out.copy(lake ? LAKE_SHALLOW : u.uShallow.value).lerp(lake ? LAKE_MID : mid, smooth(0, 3, depth));
   out.lerp(u.uSeaDeep.value, smooth(3, 9, shelf));
@@ -964,10 +970,26 @@ float seaFoam(vec2 p, vec4 shore, float depth, float open, vec4 sh, vec3 b, floa
  * by 3 m, then the dark open-water body by 9 m (the quays' 7 m water is most of the way there) and the darker
  * offshore one as the drawn shelf falls away (seaShelf).
  */
+#if defined(SEA_FRAGMENT) && defined(USE_NORMALMAP)
+vec2 seaEddy(vec2 uv);
+#endif
 vec3 seaShallows(vec3 mid, float depth, vec2 p, vec4 shore) {
   if (seaOpal(p) > 0.5) {
     float d = max(0.0, depth);
-    vec3 flour = mix(${vec3Glsl(OPAL_FLOUR)}, ${vec3Glsl(OPAL_SHALLOW)}, exp(-0.55 * d));
+    vec3 basin = mix(${vec3Glsl(OPAL_FLOUR)}, ${vec3Glsl(OPAL_TROUGH)}, smoothstep(5.0, 32.0, d));
+    vec3 flour = mix(basin, ${vec3Glsl(OPAL_SHALLOW)}, exp(-0.34 * d));
+    // Fine rock flour fans out from the falls. Follow the current round the
+    // submerged ridge, with a feathered, slowly drifting mixing boundary.
+    vec2 q = p - vec2(${n(OPAL_FALLS.x)}, ${n(OPAL_FALLS.impactZ)});
+    float run = max(0.0, q.y);
+    q.x += smoothstep(0.0, 59.0, run) * (14.0 + 7.0 * sin(run * 0.061));
+#if defined(SEA_FRAGMENT) && defined(USE_NORMALMAP)
+    vec2 drift = 0.023 * sin(6.283185 * uFoamDrift);
+    q += seaEddy(vec2(q.x, q.y * 0.65) * 0.003 - drift) * (6.0 + 0.18 * run);
+#endif
+    float edge = abs(q.x) / (8.0 + 0.42 * run);
+    float plume = (1.0 - smoothstep(0.06, 1.0, edge)) * (1.0 - smoothstep(0.0, 107.0, q.y));
+    flour = mix(flour, ${vec3Glsl(OPAL_PLUME)}, 0.56 * plume * plume);
     return mix(flour, ${vec3Glsl(OPAL_BED)}, exp(-2.2 * d));
   }
   // The beach's sand drops off along the shore's line, seven metres in twenty-five. The colour goes by a gentler bed off it, some
@@ -1286,8 +1308,14 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed += uDisplace * seaDisplaceEdge( seaBase.xz, aEdge );');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <fog_fragment>', '#define GTA7_SEA\n#include <fog_fragment>')
-      .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${SEA_TILE_GLSL}`)
-      .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${SEA_WAVES_GLSL}\n${SHORE_GLSL}\n${SEA_SKY_GLSL}\n${SEA_BANK_GLSL}\n${SEA_CREST_GLSL}\n#ifdef SEA_NEAR\n${foamLaceGlsl(2)}\n#else\n${foamLaceGlsl(1)}\n#endif\nuniform float uSeaSkip;\nvarying vec2 vSeaXZ;`)
+      .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>
+#ifdef USE_NORMALMAP
+vec2 seaEddy(vec2 uv) {
+  return textureLod(normalMap, uv, 2.0).xy - 0.5;
+}
+#endif
+${SEA_TILE_GLSL}`)
+      .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n#define SEA_FRAGMENT\n${SEA_WAVES_GLSL}\n${SHORE_GLSL}\n${SEA_SKY_GLSL}\n${SEA_BANK_GLSL}\n${SEA_CREST_GLSL}\n#ifdef SEA_NEAR\n${foamLaceGlsl(2)}\n#else\n${foamLaceGlsl(1)}\n#endif\nuniform float uSeaSkip;\nvarying vec2 vSeaXZ;`)
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${SEA_DIRECT_GLSL}`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n  material.specularColor = vec3( ${n(SEA_F0)} );\n  material.specularColorBlended = material.specularColor;`)
       .replace(
@@ -1406,7 +1434,9 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
       .replace('#include <clearcoat_normal_fragment_begin>', '#if defined( USE_NORMALMAP ) && defined( SEA_NEAR )\n#undef texture2D\n#define texture2D texture\n#endif\n#include <clearcoat_normal_fragment_begin>')
       .replace('#include <aomap_fragment>', `#if NUM_DIR_LIGHTS > 0
   // Water is lit through its depth: in the shadow of a pier or a wall it keeps light from the sunlit water round it.
-  reflectedLight.directDiffuse = max( reflectedLight.directDiffuse, ${n(SHADE_GLOW)} * ( 1.0 - seaFoamAmt ) * directionalLights[ 0 ].color * saturate( dot( geometryNormal, directionalLights[ 0 ].direction ) ) * BRDF_Lambert( material.diffuseColor ) );
+  // The glacial flour also scatters light into the long shadow of the west ridge.
+  float seaFill = ${n(SHADE_GLOW)} + 0.32 * seaOpal(vSeaXZ) * smoothstep(1.0, 14.0, seaDepth);
+  reflectedLight.directDiffuse = max( reflectedLight.directDiffuse, seaFill * ( 1.0 - seaFoamAmt ) * directionalLights[ 0 ].color * saturate( dot( geometryNormal, directionalLights[ 0 ].direction ) ) * BRDF_Lambert( material.diffuseColor ) );
 #endif
   reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;
   // Light scattered from the night sky fills the dark troughs between the specular highlights.

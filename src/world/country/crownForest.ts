@@ -2,6 +2,9 @@
 // broken stands at the tree line. Leave views open where the road crests.
 import { clamp, smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
+import { WATER_Y } from '../constants';
+import type { PassRock } from './hills';
+import type { ShoreThings } from './shoreThings';
 import { addProp, mkRect, type CityLayout } from '../layout';
 import { CROWN_BOX, crownGround, OPAL_LAKE } from './crown';
 import { CROWN_WEST } from './crownSeam';
@@ -63,6 +66,51 @@ function raiseValleyEdge(layout: CityLayout): void {
   });
 }
 
+function settle(shore: ShoreThings, boulder: PassRock): void {
+  const { x, y, z, size } = boulder;
+  if (size < 0.9) {
+    shore.stones.push(boulder);
+    return;
+  }
+  shore.rocks.push(boulder);
+  const r = 0.68 * size;
+  shore.solids.push({ rect: mkRect(x - r, z - r, x + r, z + r), y0: y - r, y1: y + size * 0.75, tag: 'rock', round: true });
+}
+
+// Loose fans at the feet of the rock chutes, with the largest blocks
+// breaking the water. Leave the two shallow beaches and the plunge pool open.
+function opalScree(shore: ShoreThings): void {
+  const rng = new Rng(812039);
+  // x, z, size of the largest block, spread along the bank
+  for (const [cx, cz, size, width] of [
+    [-2487, -45, 2.7, 7], [-2509, -18, 3.6, 13], [-2516, 6, 2.5, 9],
+    [-2528, 18, 4.5, 11], [-2525, 61, 3.8, 16], [-2518, 84, 2.3, 7],
+    [-2494, 113, 2.9, 10], [-2462, 134, 1.7, 5],
+    [-2428, -30, 3.4, 12], [-2401, -15, 2.3, 8], [-2384, 10, 2.1, 7],
+    [-2393, 34, 4.4, 14], [-2392, 79, 2.7, 8], [-2385, 111, 2.1, 6],
+    [-2381, 135, 1.6, 5],
+  ] as const) {
+    const angle = Math.atan2(crownGround(cx, cz + 2) - crownGround(cx, cz - 2),
+      crownGround(cx + 2, cz) - crownGround(cx - 2, cz));
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const nearby = shore.rocks.filter(r => Math.abs(r.x - cx) < width + 6 && Math.abs(r.z - cz) < width + 6);
+    const count = Math.round(width * 2.8);
+    for (let k = 0; k < count; k++) {
+      const t = k / count;
+      const a = k ? rng.range(-width, width) : 0;
+      const d = k ? rng.range(-1.5, 4.2) : 0;
+      const x = cx + dx * d - dz * a, z = cz + dz * d + dx * a;
+      const y = crownGround(x, z);
+      const s = k ? 0.18 + size * rng.range(0.32, 0.87) * (1 - t) ** 3 : size;
+      if (y < WATER_Y - 0.42 * s || y > 4.2 || slope(x, z) > 1.64) continue;
+      const block = { x, y, z, size: s, yaw: angle + rng.range(-1.3, 1.3), variant: rng.int(0, 2), tint: rng.next() };
+      if (nearby.some(r => Math.hypot(x - r.x, z - r.z) < 0.55 * Math.max(s, r.size))) continue;
+      settle(shore, block);
+      if (s >= 0.9) nearby.push(block);
+    }
+  }
+}
+
 export function plantCrown(layout: CityLayout): void {
   raiseValleyEdge(layout);
   const rng = new Rng(961243);
@@ -80,7 +128,7 @@ export function plantCrown(layout: CityLayout): void {
     for (const [a, b] of roots) foot = Math.min(foot, crownGround(x + a * radius, z + b * radius) - 0.046);
     addProp(layout, kind, x, z, rng.range(0, fullTurn), size, foot);
   }
-  const { rocks, stones, solids } = layout.country.shoreThings;
+  const { stones } = layout.country.shoreThings;
   // Small scree fans beside the trail. Keep the flow of random numbers
   // for the rest of the range independent of the number of stones here.
   const talus = new Rng(81237);
@@ -113,11 +161,7 @@ export function plantCrown(layout: CityLayout): void {
     // Exposed bedrock and snow carry the high faces. The warmer, loose
     // valley boulders only settle on shelves below the snow line.
     if (y > 94 || (y > 66 && m > 1.02)) continue;
-    if (size < 0.9) stones.push(boulder);
-    else {
-      rocks.push(boulder);
-      const r = 0.68 * size;
-      solids.push({ rect: mkRect(x - r, z - r, x + r, z + r), y0: y - r, y1: y + size * 0.75, tag: 'rock', round: true });
-    }
+    settle(layout.country.shoreThings, boulder);
   }
+  opalScree(layout.country.shoreThings);
 }

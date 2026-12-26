@@ -3,7 +3,11 @@
 // facets or blades beyond (city/kitLod.ts). The scrub on its earth banks is the props' (PropsView).
 
 import * as THREE from 'three';
+import { smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
+import { WATER_Y } from '../../world/constants';
+import { OPAL_BASIN } from '../../world/country/crown';
+import { rectContains } from '../../world/layout';
 import { PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
 import { boulder } from '../city/coast';
 import { LodBatch } from '../city/kitLod';
@@ -41,6 +45,13 @@ export function buildShoreThings(view: CountryView, wind: WindUniforms): void {
     const big = r.size >= 0.9;
     batch.open(r.x, r.z);
     tone.copy(pale).lerp(dark, r.tint);
+    // Wet, broken granite at the foot of the Crown cliffs.
+    if (r.y < WATER_Y + 4 && rectContains(OPAL_BASIN, r.x, r.z)) {
+      const wet = 1 - smoothstep(0, 4, r.y - WATER_Y);
+      tone.r *= 1 - 0.65 * wet;
+      tone.g *= 1 - 0.5 * wet;
+      tone.b *= 1 - 0.33 * wet;
+    }
     const c: RGB = [tone.r, tone.g, tone.b];
     lay(batch.near, shapes[big ? 0 : 1]![r.variant]!, r, c);
     if (big) lay(batch.far, shapes[2]![r.variant]!, r, c);

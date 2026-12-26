@@ -111,7 +111,16 @@ function surveyPoint(x: number, z: number): number {
     const cove = 22 * (1 - smoothstep(0, 46, Math.hypot(b + 67, a + 21)));
     const lip = Math.sqrt(b * b * 1.52 + a * a * 0.58) + 33 * fold + 15 * cracks + 5 * chip + spur - cove;
     const bowl = WATER_Y + (lip - 80) * (0.71 - 0.38 * smoothstep(0, 60, a));
-    h = lerp(Math.min(h, Math.max(SEABED_Y, bowl)), h, smoothstep(97, 159, lip));
+    // Below the seven-metre coastal shelf the ice scoured out a deep trough.
+    // A submerged moraine runs partway across it from the western headland.
+    let bed = bowl;
+    if (bowl < SEABED_Y) {
+      const ridge = a + 0.47 * b + 19 + 11 * cracks + 6 * chip;
+      const bar = (1 - smoothstep(0, 21, Math.abs(ridge))) * (1 - smoothstep(-38, 4, b));
+      const depth = (SEABED_Y - bowl) * (1 - 0.88 * bar);
+      bed = SEABED_Y - 33 * (1 - Math.exp(-depth / 33));
+    }
+    h = lerp(Math.min(h, bed), h, smoothstep(97, 159, lip));
   }
   if (x > -2514 && x < -2390 && z > -110 && z < -2) h = opalCut(x, z, h, chip, cracks);
   if (x > -2648 && x < -2490 && z > -114 && z < 55) {

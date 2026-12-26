@@ -20,7 +20,11 @@ describe('Opal Lake and the western sea', () => {
 
   it('follows the lake bed out of deep water and keeps the ocean swell outside', () => {
     const { x, z } = OPAL_LAKE;
-    expect(shelterAt(map, x, z).slice(0, 2)).toEqual([0, 7]);
+    const [swell, basin] = shelterAt(map, x, z);
+    expect(swell).toBe(0);
+    expect(basin).toBeGreaterThan(30);
+    // Interpolated between the 4 m wave samples and the 2 m terrain triangles.
+    expect(Math.abs(basin! - (WATER_Y - world().baseGround(x, z)))).toBeLessThan(0.2);
     expect(seaOnBeach(shore, x, z, county)).toBeCloseTo(0.15);
     // The actual cell centres, before bilinear filtering at the shoreline.
     const start = (v: number) => (Math.ceil(v / map.cell - 0.5) + 0.5) * map.cell;
@@ -28,11 +32,11 @@ describe('Opal Lake and the western sea', () => {
     for (let u = start(OPAL_BASIN.minX); u < OPAL_BASIN.maxX; u += map.cell) {
       for (let v = start(OPAL_BASIN.minZ); v < OPAL_BASIN.maxZ; v += map.cell) {
         const depth = WATER_Y - world().baseGround(u, v);
-        if (depth < 0 || depth > 5) continue;
+        if (depth < 0) continue;
         expect(shelterAt(map, u, v)[1]).toBeCloseTo(depth, 5);
         expect(seaDepthCpu(shore, u, v, county)).toBeCloseTo(depth, 5);
         expect(seaDrawnDepth(shore, u, v, county)).toBeCloseTo(depth, 5);
-        shallows++;
+        if (depth <= 5) shallows++;
       }
     }
     expect(shallows).toBeGreaterThan(100);
@@ -53,6 +57,11 @@ describe('Opal Lake and the western sea', () => {
     const deep = colour(7, 'opal');
     expect(deep.b).toBeGreaterThan(deep.g);
     expect(deep.g).toBeGreaterThan(deep.r * 5);
+    const trough = colour(31, 'opal');
+    expect(trough.g).toBeLessThan(deep.g * 0.4);
+    expect(trough.b).toBeGreaterThan(trough.g);
+    const silt = seaShallowsCpu(uniforms, new Color(SEA_MID), 12, 12, new Color(), 'opal', 0.55);
+    expect(silt.g).toBeGreaterThan(deep.g);
     expect(colour(1, 'opal').g).toBeGreaterThan(deep.g);
     expect(deep.g).toBeGreaterThan(colour(7, true).g);
     expect(deep.g).toBeGreaterThan(colour(7, false).g);
