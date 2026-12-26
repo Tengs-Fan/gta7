@@ -1402,7 +1402,9 @@ describe('map wheel zoom', () => {
     wheel(5, 10, { deltaX: 40 });
     expect(zoom()).toBeCloseTo(0.5, 6);
     wheel(-100, 20);
-    expect(zoom()).toBeCloseTo(4, 6);
+    expect(zoom()).toBeCloseTo(5.5, 6); // Three half-steps closer than Find Me.
+    wheel(100);
+    expect(zoom()).toBeCloseTo(5, 6);
     // Out as far as the whole county and the valley beyond it in one view (MIN_ZOOM, screens/map.ts).
     wheel(100, 20);
     expect(zoom()).toBeCloseTo(-2, 6);
