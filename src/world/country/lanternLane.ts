@@ -4,6 +4,10 @@ import type { StaticGrid } from '../colliders';
 import { CURB_H } from '../constants';
 import { mkRect } from '../layout';
 
+// Jo's notice on East Elm Kitchen's frontage and its matching photograph at Night Tide.
+export const NOTICE_X = 2.34;
+export const FOUR_OCLOCK_ID = 'four_oclock';
+
 export const LANE = {
   name: 'Lantern Lane',
   pacific: { x: -2787.5, z: 108.5 },
