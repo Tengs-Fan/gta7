@@ -565,7 +565,8 @@ describe('VAL-PRP-007 garages are furnished', () => {
           for (const [bu0, bw0, bu1, bw1] of g.bays) {
             const gap = Math.max(bu0 - u1, u0 - bu1, bw0 - w1, w0 - bw1);
             worst = Math.min(worst, gap);
-            expect(gap, `${g.name} ${it.kind} clear of bay`).toBeGreaterThanOrEqual(0.3);
+            // The safehouse shelf has exactly 30 cm of clearance before the round trip through world coordinates.
+            expect(gap, `${g.name} ${it.kind} clear of bay`).toBeGreaterThanOrEqual(0.3 - 1e-10);
           }
           expect(w0, `${g.name} ${it.kind} entrance`).toBeGreaterThanOrEqual(g.entrance);
         } else {
@@ -628,7 +629,7 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   // The parks' and the promenade's lanterns (world/parkLamps.ts) and the cemetery's wall (world/cemeteryWall.ts) are colliders
   // alone, after the bank's, and the docks' fences (world/dockFence.ts) props of their own after all of them: left out here.
   const FENCES = W.layout.firstDockFence;
-  const OLDER = W.grid.colliders.slice(0, W.grid.colliders.length - W.parkLamps.length - W.cemeteryWall.length - (W.layout.props.length - FENCES)).map(beforeTreeImpacts);
+  const OLDER = W.grid.colliders.slice(0, W.propColliders[FENCES]! - W.parkLamps.length - W.cemeteryWall.length).map(beforeTreeImpacts);
   const D98 = {
     props: '11af2cf05655a86dea112bcdd2610f8ace65ded15f1106ea687803b7b81a3d20',
     colliders: '5ed5caaa80bb9c3578619adb9a4cac099a57abf450a660b98980f901a08bfa37',

@@ -64,7 +64,6 @@ function area(p: { x: number; z: number; frame: Frame }, x0: number, z0: number,
 export function places(world: StaticWorld): Places {
   let p = cache.get(world);
   if (p) return p;
-  const home = poi(world, 'safehouse');
   const hospital = poi(world, 'hospital');
   const police = poi(world, 'police');
   const lou = poi(world, 'lou');
@@ -73,8 +72,6 @@ export function places(world: StaticWorld): Places {
   // Lou ships from Port Azur, across town from the crane on Glass Inlet.
   const cranes = world.layout.props.filter((q) => q.kind === 'crane' && q.x >= world.bounds.landMinX).sort((a, b) => a.x - b.x);
   const crane = cranes[Math.floor(cranes.length / 2)] ?? { x: lou.x - 137, z: lou.z + 131, rot: 0 };
-  // The parking lot across the street from the safehouse door: four bays along its east side, facing the wall.
-  const bays = { x: 1.4, z: 25.2 };
   p = {
     depots: [
       { kind: 'ambulance', name: 'Saint-Azur General', ...by(hospital, -22.5, -7.8, 0) },
@@ -90,21 +87,15 @@ export function places(world: StaticWorld): Places {
     courier: { ...by(bank, -4.2, -9, Math.PI), radius: 7 },
     exportBoard: { ...by(lou, 6, 0, 0), heading: lou.heading },
     crane: planRect(frameAt(crane.x, crane.z, crane.x, crane.z, crane.rot), mkRect(crane.x - 12, crane.z - 22, crane.x + 12, crane.z - 8)),
-    garageBays: [0, 1, 2, 3].map((k) => by(home, bays.x, bays.z + k * 3.4, Math.PI / 2)),
-    garageMarker: by(home, -4.5, 20.6, 0),
-    garageArea: area(home, bays.x - 3.4, bays.z - 2.2, bays.x + 3.4, bays.z + 3 * 3.4 + 2.2),
+    garageBays: world.carport.bays,
+    garageMarker: world.carport.marker,
+    garageArea: world.carport.area,
     arcade: at({ ...pier.rect, frame: pier.frame }, pier.rect.minX + 135, (pier.rect.minZ + pier.rect.maxZ) / 2 - 2.5, Math.PI),
     customsBay: area(hospital, -10.5, 147, -2.5, 159),
     customsSign: by(hospital, -6.5, 146.5, 0),
   };
   // Where the streets bend, those that stand across a street or beside a building have lots of their own.
-  const { garage, customs, ambulance, firetruck } = world.layout.sites ?? {};
-  if (garage) {
-    const [x, z] = [garage.maxX - 3.6, garage.minZ + 2.2];
-    p.garageBays = [0, 1, 2, 3].map((k) => at(garage, x, z + k * 3.4, Math.PI / 2));
-    p.garageMarker = at(garage, x - 5.9, z - 4.6, 0);
-    p.garageArea = planRect(garage.frame, mkRect(x - 3.4, z - 2.2, x + 3.4, z + 3 * 3.4 + 2.2));
-  }
+  const { customs, ambulance, firetruck } = world.layout.sites ?? {};
   if (ambulance) Object.assign(p.depots[0]!, at(ambulance, (ambulance.minX + ambulance.maxX) / 2, ambulance.maxZ - 5, 0));
   if (firetruck) {
     // Between the walls: SAPD Central's stands 1.2 m in from its parcel's edge.

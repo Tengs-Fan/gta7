@@ -8,6 +8,7 @@ import { IDENTITY, localX, localZ, toWorld, worldBounds, worldX, worldZ, type Fr
 import { GANGWAY, hasWestwind, WESTWIND } from '../world/westwind';
 import { mkRect, rectContains, rectsOverlap, type Rect, type Side } from '../world/layout';
 import { marketTables, sandBeds } from '../world/quays';
+import { CARPORT } from '../world/carport';
 import { CURB_H } from '../world/constants';
 import { gardenOf } from '../world/gables';
 import { beachX } from './city/shoreLand';
@@ -468,7 +469,7 @@ export interface GarageSpec {
 }
 
 /** The safehouse garage's bays (places.garageBays): 3.4 m wide, for cars up to 5.4 m long. */
-export const SAFEHOUSE_BAY_LENGTH = 5.4;
+export const SAFEHOUSE_BAY_LENGTH = CARPORT.bayLength;
 /** Lou's and the spray shacks: one drive-in lane down the middle. */
 export const GARAGE_LANE = 3.6;
 
@@ -504,11 +505,11 @@ export function garageSpecs(world: StaticWorld): GarageSpec[] {
   const at = places(world);
   const a = at.garageArea;
   const bays = at.garageBays.map((s) => toPlan(a.frame, s));
-  // The carport opens to its plan's -x (the street); its back wall stands at +x, 0.12 m thick.
+  // The carport opens to its plan's -x (the street); its back wall stands at +x.
   const bx = bays[0]!.x;
   out.push(standing(a.frame, {
     name: 'safehouse', rect: a, frame: a.frame, ox: a.minX, oz: (a.minZ + a.maxZ) / 2, ax: 0, az: -1, dx: 1, dz: 0,
-    halfWidth: (a.maxZ - a.minZ) / 2, depth: a.maxX - a.minX - 0.12, ceiling: 3.1,
+    halfWidth: (a.maxZ - a.minZ) / 2, depth: a.maxX - a.minX - CARPORT.wallDepth, ceiling: CARPORT.height,
     bays: bays.map((s) => {
       const u = (a.minZ + a.maxZ) / 2 - s.z;
       return [u - 1.7, bx - SAFEHOUSE_BAY_LENGTH / 2 - a.minX, u + 1.7, bx + SAFEHOUSE_BAY_LENGTH / 2 - a.minX] as [number, number, number, number];

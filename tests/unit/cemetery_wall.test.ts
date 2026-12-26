@@ -28,9 +28,10 @@ function points(v: unknown, seen = new Set<unknown>(), out: Array<{ x: number; z
 }
 
 describe("the cemetery's wall", () => {
-  it('is the last of the colliders but for the fences at the docks, a piece each, as high as the parapets of the quays', () => {
-    const fence = W.layout.props.length - W.layout.firstDockFence;
-    const own = W.grid.colliders.slice(-wall.length - fence, -fence);
+  it('stands just before the dock fences in the colliders, a piece each, as high as the parapets of the quays', () => {
+    const fence = W.propColliders[W.layout.firstDockFence]!;
+    const own = W.grid.colliders.slice(fence - wall.length, fence);
+    expect(own).toHaveLength(wall.length);
     own.forEach((c, i) => {
       const { rect, top } = wall[i]!;
       expect([c.minX, c.minZ, c.maxX, c.maxZ, c.y0, c.y1, c.tag, c.breakable, c.propIndex]).toEqual([rect.minX, rect.minZ, rect.maxX, rect.maxZ, CURB_H, top, 'wall', false, -1]);

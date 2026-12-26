@@ -1,4 +1,4 @@
-// The docks' chain-link fence (src/world/dockFence.ts): props appended after every other, their colliders last of all; a car
+// The docks' chain-link fence (src/world/dockFence.ts): props appended after every other, with contiguous colliders. A car
 // flattens it, whoever drives, and people go round by the gates.
 
 import { describe, expect, it } from 'vitest';
@@ -12,17 +12,19 @@ import { dist, officer } from './r2_police_helpers';
 const W = world();
 const L = W.layout;
 const runs = L.props.slice(L.firstDockFence);
+const first = W.propColliders[L.firstDockFence]!;
+const own = W.grid.colliders.slice(first, first + runs.length);
 const yards = containerYards(L);
 /** A length towards the street in the east of the first block, one a car can come at from the road. */
 const run = runs.find((p) => p.x > -379 && p.x < -377 && p.color !== FENCE_GATE)!;
 
 describe("the docks' fence", () => {
-  it('stands last among the props and the colliders, breakable, and hides nothing', () => {
+  it('stands last among the props, breakable, and hides nothing', () => {
     expect(runs.length).toBeGreaterThan(60);
     expect(runs.every((p) => p.kind === 'chainlink')).toBe(true);
     expect(L.props.slice(0, L.firstDockFence).some((p) => p.kind === 'chainlink')).toBe(false);
     expect(dockFence(L)).toEqual(runs);
-    const own = W.grid.colliders.slice(-runs.length);
+    expect(own).toHaveLength(runs.length);
     own.forEach((c, i) => {
       expect(c.propIndex).toBe(L.firstDockFence + i);
       expect(c.breakable).toBe(true);
@@ -48,9 +50,9 @@ describe("the docks' fence", () => {
         for (let t = 0; t <= len; t += 1) expect(near({ x: n.x + ((m.x - n.x) * t) / len, z: n.z + ((m.z - n.z) * t) / len }, 0.7)).toBe(false);
       }
     }
-    for (const c of W.grid.colliders.slice(0, -runs.length)) {
-      if (c.y0 > 2.5) continue;
-      for (const r of W.grid.colliders.slice(-runs.length)) expect(c.maxX > r.minX && c.minX < r.maxX && c.maxZ > r.minZ && c.minZ < r.maxZ, `${c.tag} at ${c.cx}, ${c.cz}`).toBe(false);
+    for (const c of W.grid.colliders) {
+      if (c.y0 > 2.5 || (c.id >= first && c.id < first + runs.length)) continue;
+      for (const r of own) expect(c.maxX > r.minX && c.minX < r.maxX && c.maxZ > r.minZ && c.minZ < r.maxZ, `${c.tag} at ${c.cx}, ${c.cz}`).toBe(false);
     }
   });
 

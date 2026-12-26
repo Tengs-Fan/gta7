@@ -25,13 +25,13 @@ describe.each([BENT_PLAN, streetPlan()])('on a city that bends: $name', (plan) =
   const boxOf = (p: { x: number; z: number; rot: number; w: number; d: number }): OBB => ({ x: p.x, z: p.z, hw: p.w / 2, hl: p.d / 2, h: p.rot });
   const wall = W.cemeteryWall.map(({ rect: r }): OBB => ({ ...rectCentre(frame, r), hw: (r.maxX - r.minX) / 2, hl: (r.maxZ - r.minZ) / 2, h: frame.rot }));
   /** The solids of both, and every older one a body or a car can meet. */
-  const own = W.cemeteryWall.length + runs.length;
-  const older = W.grid.colliders.slice(0, -own).filter((c) => c.y0 < 2.5 && c.tag !== 'terrain');
+  const first = W.propColliders[L.firstDockFence]!;
+  const older = W.grid.colliders.slice(0, first - W.cemeteryWall.length).filter((c) => c.y0 < 2.5 && c.tag !== 'terrain');
   const c = makeContact();
 
   it('stands every fence inside its yard, along a pavement, off the road and as solid as it is drawn', () => {
     expect(runs.length).toBeGreaterThan(5);
-    const solid = W.grid.colliders.slice(-runs.length);
+    const solid = W.grid.colliders.slice(first, first + runs.length);
     runs.forEach((p, i) => {
       const yard = yards.find((y) => inPlanRect(y.frame, y.rect, p.x, p.z))!;
       // Its front looks out over a pavement to the street.

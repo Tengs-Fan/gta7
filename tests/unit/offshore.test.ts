@@ -114,12 +114,13 @@ describe('Turbine Row', () => {
       ...L.country.oddities.solids.map((s) => s.tag),
       ...L.props.slice(L.firstQuaySignal, L.firstDockFence).map(() => 'signal'),
       // The shops' rooms (world/shops.ts), whose own tests know them.
-      ...rest.slice(olderColliders(W).length - first, rest.length - W.parkLamps.length - W.cemeteryWall.length - (L.props.length - L.firstDockFence)).map((c) => c.tag),
+      ...rest.slice(olderColliders(W).length - first, W.propColliders[L.firstDockFence]! - first - W.parkLamps.length - W.cemeteryWall.length).map((c) => c.tag),
       // The parks' and the promenade's lanterns, after everything older (world/parkLamps.ts).
       ...W.parkLamps.map(() => 'lamp'),
-      // The cemetery's wall and its gate's piers (world/cemeteryWall.ts), and the docks' fences, last (world/dockFence.ts).
+      // The cemetery's wall and its gate's piers (world/cemeteryWall.ts), and the docks' fences (world/dockFence.ts).
       ...W.cemeteryWall.map(() => 'wall'),
       ...L.props.slice(L.firstDockFence).map(() => 'bench'),
+      'wall', // The back of the safehouse garage.
     ]);
     for (const [i, t] of turbines.entries()) {
       const c = rest[i]!;

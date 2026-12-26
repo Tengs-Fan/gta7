@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 // Three cities. The unit tests stand on the straight grid the engine grew up on (tests/support/gridCity.ts): their coordinates,
 // recorded traces and hashes are the grid's. The files in BEND run a second time, as they are, on the Bend (src/world/streetPlan.ts),
 // and a third time on the Lakefront (src/world/lakePlan.ts), the streets the game, the server and a multiplayer client stand on.
-const BEND = ['bend', 'shops', 'speech', 'walts_car', 'missions', 'last_call', 'story_opening', 'story_drives', 'story_middle', 'story2_missions', 'r2_missions', 'highway_sergeant', 'buses', 'taxi_hail', 'payphone', 'w1_activities', 'fnd_contacts', 'drive_in', 'r2_police_escape', 'r2_police_pursuit', 'big_score', 'mp_fix_core', 'mp_core', 'shops_camera', 'shared_city', 'regatta'];
+const BEND = ['bend', 'shops', 'speech', 'walts_car', 'missions', 'last_call', 'story_opening', 'story_drives', 'story_middle', 'story2_missions', 'r2_missions', 'highway_sergeant', 'buses', 'taxi_hail', 'payphone', 'w1_activities', 'fnd_contacts', 'drive_in', 'r2_police_escape', 'r2_police_pursuit', 'big_score', 'mp_fix_core', 'mp_core', 'shops_camera', 'shared_city', 'regatta', 'carport'];
 
 /** What there is on the Lakefront only. */
 const LAKE = ['cedar_harbour', 'cedar_gardens', 'raven', 'wayfinding', 'narrows', 'coastal_range', 'cedar_market', 'inlet', 'harbour_boats', 'harbour_lights', 'west_end', 'east_elm', 'orbit', 'angels_share', 'country_brush', 'country_cartography', 'postcards', 'prairie', 'westwind', 'westwind_ride', 'westwind_pilot'];

@@ -73,7 +73,11 @@ export interface TraceOptions {
 }
 
 function record(seed: number, end: 'wasted' | 'busted', extra: TraceOptions = {}): SeedTrace {
-  const sim = new Sim({ world: new StaticWorld(undefined, GRID_PLAN), ambient: true, police: true, seed, weather: 'dynamic', startHour: 20, ...extra });
+  const world = new StaticWorld(undefined, GRID_PLAN);
+  // Both recorded walks sprint through the back of the old open garage before frame 540.
+  // Replay that historical floor plan here. carport.test.ts checks the live wall on all three plans.
+  world.carport.wall.broken = true;
+  const sim = new Sim({ world, ambient: true, police: true, seed, weather: 'dynamic', startHour: 20, ...extra });
   let pending: Array<[string, unknown]> = [];
   const emit = sim.events.emit.bind(sim.events);
   sim.events.emit = ((type: string, payload: unknown) => {

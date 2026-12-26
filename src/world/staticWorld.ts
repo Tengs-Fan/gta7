@@ -5,6 +5,7 @@ import { makeContact } from '../core/collision';
 import { attractionOf, type AttractionSolid } from './attractions';
 import { addOrbit, inOrbit, ORBIT_BUILDING, ORBIT_TOP, RISER, STAGE } from './orbit';
 import { EAST_ELM, elmFronts, FOOTPRINT, onEastElm } from './eastElm';
+import { addCarport } from './carport';
 import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './constants';
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
@@ -101,6 +102,7 @@ export class StaticWorld {
   readonly parkLamps: readonly ParkLamp[];
   /** The wall round the cemetery and its gate's piers, solid after the lanterns. */
   readonly cemeteryWall: readonly WallPiece[];
+  readonly carport: ReturnType<typeof addCarport>;
   readonly eastElm: ReturnType<typeof elmFronts>;
   readonly orbit: Frame | undefined;
   /** What holds the streetcar's wires up, on a plan with a line. */
@@ -181,6 +183,7 @@ export class StaticWorld {
         this.grid.addPlanBox(frame, mkRect(x - width / 2, 0.13, x + width / 2, 0.13 + depth), CURB_H, CURB_H + height, 'wall');
       }
     }
+    this.carport = addCarport(this.layout, this.grid);
   }
 
   private buildColliders(): void {

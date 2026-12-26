@@ -5,6 +5,7 @@
 // cars are the vehicles standing in the garage, tracked per Sim. Only slot 0 owns properties for now.
 
 import { formatMoney } from '../core/math';
+import { CARPORT } from '../world/carport';
 import { inRect, places } from './activities/places';
 import { registerCompletion } from './completion';
 import { registerStatRow } from './statRows';
@@ -24,7 +25,7 @@ import { registerSystem } from './systems';
  * cars it keeps, and at $15,000 it costs less than the mods of the one car a player would keep in it ($27,600 with paint).
  */
 export const GARAGE_PRICE = 15000;
-export const GARAGE_SLOTS = 4;
+export const GARAGE_SLOTS = CARPORT.slots;
 export const BUSINESS_NAME = 'Pier Arcade';
 export const BUSINESS_PRICE = 10000;
 export const BUSINESS_DAILY = 1500;
@@ -313,7 +314,9 @@ registerSaveCodec<GarageSave>({
     const bays = places(sim.world).garageBays;
     value.cars.forEach((c, i) => {
       const bay = bays[i]!;
-      const v = sim.spawnVehicle(c.kind, bay.x, bay.z, bay.heading, c.color);
+      // The fire engine and buses from older saves extend into the aisle. Keep the nose on the stop line.
+      const back = Math.max(0, (VEHICLE_SPECS[c.kind].length - CARPORT.bayLength) / 2);
+      const v = sim.spawnVehicle(c.kind, bay.x - Math.sin(bay.heading) * back, bay.z - Math.cos(bay.heading) * back, bay.heading, c.color);
       setMods(v, c);
       applyMods(v);
       store(sim, v);
