@@ -23,7 +23,7 @@ vi.mock('../../src/render/renderer', async () => {
     readonly cameraCtl = new Cam(16 / 9);
     currentQuality = 'high';
     msaa = false;
-    readonly crowd = { hiddenId: -1 };
+    readonly crowd = { hiddenId: -1, boarding: {}, busExit: {} };
     readonly props = { restoreAll: () => undefined };
     time = 0;
     setQuality(q: string): void {
