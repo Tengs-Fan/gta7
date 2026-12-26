@@ -1,8 +1,7 @@
-// Contact shadows and the instanced prop batches: a batch is judged by where its instances are (the mesh's own bounding
-// sphere), not by the one-prop base geometry at the world origin. Headless (canvas stubs); no WebGL.
+// Contact shadows and the instanced prop batches. The mesh's bounds include every instance, including props far from the origin.
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { CONTACT_RANGE, shadesContact } from '../../src/render/contactShadows';
+import { CONTACT_RANGE } from '../../src/render/contactShadows';
 import { PropsView } from '../../src/render/props';
 import { HARDWARE_CHUNK_SIZE } from '../../src/render/spatial';
 import type { Prop } from '../../src/world/layout';
@@ -27,25 +26,27 @@ vi.hoisted(() => {
 
 const W = world();
 
-/** What the contact pass would take from the frame's opaque list: a mesh in the camera's frustum that `shadesContact` accepts. */
-function pass(view: PropsView, eye: THREE.Vector3, look: THREE.Vector3): { meshes: THREE.InstancedMesh[]; triangles: number } {
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 600);
+/** Main-pass depth writers in the visible contact range. The AO pass reuses their depth without drawing any of them again. */
+function pass(view: PropsView, eye: THREE.Vector3, look: THREE.Vector3): { meshes: THREE.InstancedMesh[]; solidTriangles: number } {
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, CONTACT_RANGE);
   camera.position.copy(eye);
   camera.lookAt(look);
   camera.updateMatrixWorld();
   const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  view.cull(eye.x, eye.z, CONTACT_RANGE, CONTACT_RANGE, 1, camera);
   view.group.updateMatrixWorld(true);
   const meshes: THREE.InstancedMesh[] = [];
-  let triangles = 0;
-  view.group.traverse((o) => {
-    if (!(o instanceof THREE.InstancedMesh) || !o.visible || o.layers.mask === 0 || !frustum.intersectsObject(o)) return;
-    const material = o.material as THREE.Material;
-    if (!shadesContact({ object: o, geometry: o.geometry, material, group: null }, eye, CONTACT_RANGE)) return;
+  let solidTriangles = 0;
+  view.group.traverseVisible((o) => {
+    if (!(o instanceof THREE.InstancedMesh) || !writesDepth(o) || !frustum.intersectsObject(o)) return;
     meshes.push(o);
+    // Keep the street furniture budget on the same kind of geometry. The shared depth now also includes
+    // alpha-tested leaf cards, which never contributed to the old solid-prop count.
+    if ((o.material as THREE.Material).alphaTest > 0) return;
     const g = o.geometry;
-    triangles += (g.index ? g.index.count : g.getAttribute('position').count) / 3 * o.count;
+    solidTriangles += (g.index ? g.index.count : g.getAttribute('position').count) / 3 * o.count;
   });
-  return { meshes, triangles };
+  return { meshes, solidTriangles };
 }
 
 /** The instanced batches that draw prop `pi`. */
@@ -57,12 +58,8 @@ function batchesOf(view: PropsView, pi: number): THREE.InstancedMesh[] {
   return found;
 }
 
-const takes = (mesh: THREE.InstancedMesh, eye: THREE.Vector3): boolean => shadesContact({ object: mesh, geometry: mesh.geometry, material: mesh.material as THREE.Material, group: null }, eye, CONTACT_RANGE);
-/** A batch the pass never takes: a light pool or glow (transparent or without depth), a dissolving pole or a shadow-map proxy. */
-const opted = (mesh: THREE.InstancedMesh): boolean => {
-  const m = mesh.material as THREE.Material;
-  return m.transparent || !m.depthWrite || m.userData.contactShadow === false || mesh.userData.contactShadow === false;
-};
+const sceneLayer = new THREE.Layers();
+const writesDepth = (mesh: THREE.InstancedMesh): boolean => mesh.layers.test(sceneLayer) && (mesh.material as THREE.Material).depthWrite;
 
 describe('contact shadows take instanced props by where their instances are', () => {
   const view = new PropsView(W, HARDWARE_CHUNK_SIZE);
@@ -123,9 +120,9 @@ describe('contact shadows take instanced props by where their instances are', ()
     const eye = new THREE.Vector3(p.x + 6, p.y + 1.7, p.z);
     const batches = batchesOf(view, pi);
     expect(batches.length).toBeGreaterThan(0);
-    const solid = batches.filter((m) => !opted(m));
-    expect(solid.length).toBeGreaterThan(0);
-    for (const mesh of batches) expect(takes(mesh, eye), `${kind} ${mesh.name || mesh.geometry.name}`).toBe(!opted(mesh));
+    const { meshes } = pass(view, eye, new THREE.Vector3(p.x, p.y + 1, p.z));
+    expect(batches.some(writesDepth)).toBe(true);
+    for (const mesh of batches) expect(meshes.includes(mesh), `${kind} ${mesh.name || mesh.geometry.name}`).toBe(writesDepth(mesh));
   });
 
   it('a batch whose instances are all far from the eye stays out even with the eye at the world origin', () => {
@@ -133,12 +130,14 @@ describe('contact shadows take instanced props by where their instances are', ()
     const eye = new THREE.Vector3(0, 2, 0);
     for (const kind of ['bench', 'hydrant', 'lamp'] as const) {
       const pi = farthest(kind);
-      const batches = batchesOf(view, pi).filter((m) => !opted(m));
+      const p = props[pi]!;
+      const batches = batchesOf(view, pi).filter(writesDepth);
+      const { meshes } = pass(view, eye, new THREE.Vector3(p.x, p.y + 1, p.z));
       expect(batches.length, kind).toBeGreaterThan(0);
       for (const mesh of batches) {
         const sphere = mesh.boundingSphere!.clone().applyMatrix4(mesh.matrixWorld);
         expect(sphere.center.distanceTo(eye) - sphere.radius, `${kind} batch is out of range`).toBeGreaterThan(CONTACT_RANGE);
-        expect(takes(mesh, eye), `${kind} ${mesh.geometry.name}`).toBe(false);
+        expect(meshes.includes(mesh), `${kind} ${mesh.geometry.name}`).toBe(false);
       }
     }
   });
@@ -150,11 +149,11 @@ describe('contact shadows take instanced props by where their instances are', ()
       for (const e of [of[0], of[of.length >> 1], of[of.length - 1]]) {
         const p = e!.p;
         const r = pass(view, new THREE.Vector3(p.x + 6, p.y + 2, p.z), new THREE.Vector3(p.x, p.y + 1, p.z));
-        const where = `${kind} at (${Math.round(p.x)}, ${Math.round(p.z)}): ${r.meshes.length} meshes, ${Math.round(r.triangles)} triangles`;
+        const where = `${kind} at (${Math.round(p.x)}, ${Math.round(p.z)}): ${r.meshes.length} meshes, ${Math.round(r.solidTriangles)} solid triangles`;
         expect(r.meshes.length, where).toBeGreaterThan(0);
-        // Seen at 8 to 45 meshes and 10 K to 410 K triangles; a batch sphere dragged out to the origin would add the whole city's.
+        // A batch whose bounds trail back to the origin would pull in the entire city.
         expect(r.meshes.length, where).toBeLessThanOrEqual(60);
-        expect(r.triangles, where).toBeLessThanOrEqual(600_000);
+        expect(r.solidTriangles, where).toBeLessThanOrEqual(600_000);
         const name = names[kind];
         if (name) expect(r.meshes.map((m) => m.geometry.name), where).toContain(name);
       }

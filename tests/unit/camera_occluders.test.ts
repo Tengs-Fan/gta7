@@ -9,7 +9,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import type { V3 } from '../../src/core/math';
 import { CameraController, FOOT_BOOM } from '../../src/render/camera';
-import { shadesContact } from '../../src/render/contactShadows';
 import { MARKER_DIAMOND_MAX, MarkerView } from '../../src/render/markers';
 import {
   OCCLUDER_AXIS,
@@ -417,13 +416,13 @@ describe('the props view dissolves poles and trunks through uniforms only', () =
     expect(priv.occUniforms.uOccFade.value.toArray()).toEqual([...OCCLUDER_FADE_EDGES]);
     expect(priv.occUniforms.uOccCam.value.toArray()).toEqual([camAt.x, camAt.y, camAt.z]);
     for (const m of meshesOf(lamp)) expect(m.userData.contactShadow).toBe(false);
-    // The contact-shadow pass leaves such a batch out of its depth and normal draws (revised for track D: the pass
-    // picks draws from the frame's render list with shadesContact instead of hiding objects for a second walk).
-    const flagged = meshesOf(lamp)[0]!;
-    flagged.updateMatrixWorld(true);
-    const at = new THREE.Vector3(q.x, q.y, q.z);
-    expect(shadesContact({ object: flagged, geometry: flagged.geometry, material: flagged.material as THREE.Material, group: null }, at, 110)).toBe(false);
-    expect(flagged.visible).toBe(true);
+    // Contact shadows reuse the scene depth. The shader's discard (checked above) removes the dissolved
+    // pole from depth too, while the rest of this instanced batch stays visible and continues to write depth.
+    for (const mesh of meshesOf(lamp)) {
+      expect(mesh.visible).toBe(true);
+      const mat = mesh.material as THREE.Material;
+      expect(mat.depthWrite).toBe(mat.customProgramCacheKey() === 'gta7-occluder');
+    }
     // Stepping 3 m to the side: drawn in full and back in the contact shadows.
     expect(props.setOccluderView(v(camAt.x, camAt.y, camAt.z + 3), v(head.x, head.y, head.z + 3))).not.toContain(lamp);
     for (const m of meshesOf(lamp)) expect(m.userData.contactShadow).toBeUndefined();

@@ -1,211 +1,109 @@
 import * as THREE from 'three';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { hasPassRange } from './passRange';
 
-/**
- * Contact shading reaches this far from the camera (m): the depth and normal pass draws nothing beyond it, and the
- * occlusion fades out over the last CONTACT_FADE metres so there is no edge where it ends. Farther away the 1.6 m
- * occlusion radius is a few pixels under fog, while the pass would draw every city chunk out to the horizon again.
- */
+/** The final stretch of the 110 m contact pass fades into fog. */
 export const CONTACT_RANGE = 110;
 export const CONTACT_FADE = 35;
-/** The blend strength of the occlusion over the frame. */
 export const CONTACT_INTENSITY = 0.95;
-/**
- * While the camera moves faster than this (m/s, or turns faster than CONTACT_FAST_TURN rad/s) the occlusion fades out
- * over CONTACT_FADE_OUT s and the pass is skipped; it fades back in over CONTACT_FADE_IN s once the camera is below
- * CONTACT_SLOW_SPEED and CONTACT_SLOW_TURN. Driving, the contact shading under passing cars is lost in the motion. The
- * turn is a flick of the view (a half turn in under a second): at the 1.6 rad/s it was, an ordinary look round on foot
- * faded the shade out of the doorways and off the kerbs and back.
- */
-export const CONTACT_FAST_SPEED = 8;
-export const CONTACT_SLOW_SPEED = 6;
-export const CONTACT_FAST_TURN = 3.5;
-export const CONTACT_SLOW_TURN = 2.6;
-export const CONTACT_FADE_OUT = 0.25;
-export const CONTACT_FADE_IN = 0.3;
-/**
- * Resolution of the occlusion against the frame's: its 1.6 m radius and the denoise blur are many pixels wide, so half
- * resolution keeps the look at a quarter of the fragment work.
- */
+/** One occlusion sample for each 2×2 block. AirPass restores it at the full pixel's depth. */
 export const CONTACT_SCALE = 0.5;
 
-/** What three keeps per draw in a render list. */
-interface Item {
-  object: THREE.Object3D;
-  geometry: THREE.BufferGeometry;
-  material: THREE.Material;
-  group: THREE.GeometryGroup | null;
+// Every raw texel holds occlusion, a stereographic view normal, and distance along the view. Denoising never
+// reconstructs a normal from depth again. The same fixed kernel each frame keeps shadows quiet on a moving camera.
+const FILTER = /* glsl */ `
+uniform sampler2D tDiffuse;
+uniform mat4 cameraProjectionMatrixInverse;
+varying vec2 vUv;
+vec3 normalAt(vec2 p) {
+  float k = dot(p, p);
+  return vec3(2.0 * p, 1.0 - k) / (1.0 + k);
 }
-
-const noDepth = (m: THREE.Material): boolean => !m.depthWrite || m.transparent || m.opacity < 1 || m.userData.contactShadow === false;
-
-const sphere = new THREE.Sphere();
-const box = new THREE.Box3();
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 c = texelFetch(tDiffuse, p, 0);
+  if (c.a <= 0.0) {
+    gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  vec3 normal = normalAt(c.gb);
+  vec2 scale = vec2(cameraProjectionMatrixInverse[0][0], cameraProjectionMatrixInverse[1][1]);
+  vec3 ray = vec3((2.0 * vUv - 1.0) * scale, -1.0);
+  ivec2 size = textureSize(tDiffuse, 0);
+  vec2 stride = 2.0 * scale / vec2(size);
+  float sum = 0.0;
+  float weight = 0.0;
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+    ivec2 offset = ivec2(x, y);
+    vec4 s = texelFetch(tDiffuse, clamp(p + offset, ivec2(0), size - 1), 0);
+    // Distance from the receiver's plane allows a receding road to blend without bleeding onto the car above it.
+    vec3 delta = ray * (s.a - c.a) + vec3(vec2(offset) * stride * s.a, 0.0);
+    float plane = abs(dot(delta, normal));
+    float w = max(0.0, dot(normal, normalAt(s.gb)));
+    w *= w;
+    w *= w;
+    w *= w;
+    w *= max(0.0, 1.0 - plane / (0.06 + 0.01 * c.a)) * float((3 - abs(x)) * (3 - abs(y)));
+    w *= step(0.001, s.a);
+    sum += w * s.r;
+    weight += w;
+  }
+  // The centre contributes 9, a full plane 81. Fade out unreliable normals on isolated
+  // depth samples (windblown grass or a dissolving pole) before blending up to full size.
+  float confidence = smoothstep(16.0, 44.0, weight);
+  gl_FragColor = vec4(mix(1.0, sum / max(weight, 1e-5), confidence), c.a, 0.0, 1.0);
+}`;
 
 /**
- * Whether a draw of the frame's opaque list goes into the depth and normal pass: not glass, smoke, lamp pools, halos,
- * points or lines, nothing that opted out (`contactShadow: false` on the object or its material: a pole dissolving
- * in front of the camera, the crowd), and nothing wholly further than `range` from `eye` (an instanced batch by the sphere
- * round all its instances). A mesh the normal material cannot draw (the people's skinning) brings one that can
- * (`contactMaterial` on the object).
- */
-export function shadesContact(item: Item, eye: THREE.Vector3, range: number): boolean {
-  const o = item.object as THREE.Mesh;
-  if (!o.isMesh || (o as unknown as { isLine2?: boolean }).isLine2 || o.userData.contactShadow === false || (!o.userData.contactMaterial && noDepth(item.material))) return false;
-  // A batch's own sphere covers all its instances; its shared geometry's covers one of them at the origin.
-  const bounds = (o as THREE.InstancedMesh).isInstancedMesh ? (o as THREE.InstancedMesh).boundingSphere : item.geometry.boundingSphere;
-  if (!o.frustumCulled || !bounds) return true;
-  sphere.copy(bounds).applyMatrix4(o.matrixWorld);
-  if (sphere.center.distanceToSquared(eye) > (range + sphere.radius) ** 2) return false;
-  // A long, thin batch (the promenade, a strip of shop fronts) can have a sphere
-  // reaching several streets past it. The static mesh's box hugs it more closely.
-  const b = item.geometry.boundingBox;
-  if (!b || o.matrixAutoUpdate || (o as THREE.InstancedMesh).isInstancedMesh) return true;
-  return box.copy(b).applyMatrix4(o.matrixWorld).distanceToPoint(eye) <= range;
-}
-
-/**
- * Local occlusion grounds tyres, kerbs and porches even on the shaded side of a street. Its depth and normal pass does
- * not walk the scene again: it redraws the opaque draws of the frame just drawn (the renderer's own render list for the
- * scene) with the normal material, through a stand-in object whose onBeforeRender issues them inside a render call.
+ * Use the High frame's resolved depth, including its cutouts, skinning and camera fades. Three reconstructs
+ * the nearest surface normal from the smoother of the two depth gradients on each axis. With external depth
+ * GTAOPass draws only its two screen quads, so it can run at the same strength when driving.
  */
 export class ContactShadows extends GTAOPass {
-  /** The camera the frame is drawn with; the pass draws depth and normals with a copy limited to CONTACT_RANGE. */
-  private readonly view: THREE.Camera;
-  private readonly lastPos = new THREE.Vector3(NaN, NaN, NaN);
-  private readonly lastDir = new THREE.Vector3();
-  private readonly pos = new THREE.Vector3();
-  private readonly fwd = new THREE.Vector3();
-  private readonly eye = new THREE.Vector3();
-  /** Holds only the stand-in that draws the frame's opaque list (see the class comment). */
-  private readonly drawScene = new THREE.Scene();
-  private readonly draws: Item[] = [];
-  private readonly clearWas = new THREE.Color();
-  /** Whether the camera counts as moving fast (with hysteresis). */
-  fast = false;
-  /** 0..1: how much of the occlusion is drawn. */
-  strength = 1;
-  /** Draws in the last depth and normal pass. */
-  drawn = 0;
-
   constructor(scene: THREE.Scene, camera: THREE.Camera) {
-    const near = camera instanceof THREE.PerspectiveCamera ? camera.clone() : camera;
-    super(scene, near);
-    this.view = camera;
-    // Metres, not pixels: detail stays attached to the world when the driving camera pulls back.
-    this.updateGtaoMaterial({ radius: 2.2, thickness: 0.8, distanceExponent: 1.6, distanceFallOff: 0.8, scale: 1, samples: 16, screenSpaceRadius: false });
-    this.updatePdMaterial({ radius: 4, samples: 8, depthPhi: 2, normalPhi: 8 });
+    super(scene, camera);
+    // Keep the 2.2 m horizon kernel. A small contrast lift preserves tyre and awning shade after filtering.
+    this.updateGtaoMaterial({ radius: 2.2, thickness: 0.8, distanceExponent: 1.6, distanceFallOff: 0.8, scale: 1.08, samples: 16, screenSpaceRadius: false });
     this.blendIntensity = CONTACT_INTENSITY;
-    // The air pass (air.ts) lays it over the frame, on what the sun is not on.
     this.output = GTAOPass.OUTPUT.Off;
     this.needsSwap = false;
+    this.enabled = false;
     const m = this.gtaoMaterial;
-    m.uniforms.contactFadeStart = { value: CONTACT_RANGE - CONTACT_FADE };
+    m.uniforms.contactLimit = { value: new THREE.Vector2(CONTACT_RANGE - CONTACT_FADE, CONTACT_RANGE) };
+    m.defines.FRAGMENT_OUTPUT = 'vec4(ao, viewNormal.xy / max(1.0 + viewNormal.z, 0.001), -viewPos.z)';
     m.fragmentShader = m.fragmentShader
-      .replace('uniform float cameraFar;', 'uniform float cameraFar;\nuniform float contactFadeStart;')
-      .replace('ao = pow(ao, scale);', 'ao = pow(ao, scale);\n\t\t\tao = mix(ao, 1., smoothstep(contactFadeStart, cameraFar, -viewPos.z));');
-    m.needsUpdate = true;
-    // The stand-in itself draws nothing (no vertices).
-    const standIn = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)), this.normalMaterial);
-    standIn.frustumCulled = false;
-    standIn.onBeforeRender = (renderer, scene, cam) => {
-      const mat = this.normalMaterial;
-      const inverse = cam.matrixWorldInverse;
-      for (const d of this.draws) {
-        const o = d.object;
-        // The direct draw bypasses the mesh hooks. Use the contact camera's own shorter frustum.
-        const clipped = hasPassRange(o);
-        if (clipped && !o.selectRange(cam)) {
-          o.restoreRange();
-          continue;
-        }
-        o.modelViewMatrix.multiplyMatrices(inverse, o.matrixWorld);
-        o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
-        renderer.renderBufferDirect(cam, scene, d.geometry, (o.userData.contactMaterial as THREE.Material | undefined) ?? mat, o, d.group as THREE.GeometryGroup);
-        if (clipped) o.restoreRange();
-        this.drawn++;
-      }
-    };
-    this.drawScene.add(standIn);
-    this.syncCamera();
+      .replace('uniform float cameraFar;', 'uniform float cameraFar;\nuniform vec2 contactLimit;')
+      .replace('texelFetch(tDepth, uv.xy, 0)', 'texelFetch(tDepth, clamp(uv, ivec2(0), textureSize(tDepth, 0) - 1), 0)')
+      // Half resolution puts a sample between four texels of the scene. Anchor each normal to one full pixel.
+      .replace('float depth = getDepth(vUv.xy);', `
+          vec2 size = vec2(textureSize(tDepth, 0));
+          vec2 center = (floor(gl_FragCoord.xy) / ${CONTACT_SCALE.toFixed(1)} + 0.5) / size;
+          float depth = getDepth(center);`)
+      .replace('vec3 viewPos = getViewPosition(vUv, depth);', `
+          vec3 viewPos = getViewPosition(center, depth);
+          if (-viewPos.z >= contactLimit.y) { gl_FragColor = vec4(1., 0., 0., 0.); return; }`)
+      .replace('getViewNormal(vUv)', 'getViewNormal(center)')
+      // Use the texel centre for the horizon sample too. A subpixel step can hit the receiver itself.
+      .replace('float sampleSceneDepth = getDepth(sampleUv);', `
+          vec2 size = vec2(textureSize(tDepth, 0));
+          sampleUv = (clamp(floor(sampleUv * size), vec2(0.), size - 1.) + 0.5) / size;
+          float sampleSceneDepth = getDepth(sampleUv);`)
+      .replaceAll('if (abs(viewDelta.z) < thickness)', 'if (abs(viewDelta.z) < thickness && dot(viewDelta, viewDelta) > 1e-8)')
+      .replaceAll('discard;', 'gl_FragColor = vec4(1., 0., 0., 0.);')
+      .replace('ao = pow(ao, scale);', 'ao = mix(pow(ao, scale), 1., smoothstep(contactLimit.x, contactLimit.y, -viewPos.z));');
+    this.pdMaterial.fragmentShader = FILTER;
   }
 
-  /**
-   * Follows the drawn camera over a frame of `dt` seconds: whether it moves fast, how strongly the occlusion is drawn,
-   * and so whether the pass runs at all this frame (`enabled`).
-   */
-  track(dt: number): void {
-    const cam = this.view;
-    cam.updateMatrixWorld();
-    const pos = cam.getWorldPosition(this.pos);
-    const fwd = cam.getWorldDirection(this.fwd);
-    if (dt > 0 && Number.isFinite(this.lastPos.x)) {
-      const speed = pos.distanceTo(this.lastPos) / dt;
-      const turn = Math.acos(Math.min(1, Math.max(-1, fwd.dot(this.lastDir)))) / dt;
-      // A teleport or cut is not motion to fade for.
-      if (speed < 200) this.fast = this.fast ? speed > CONTACT_SLOW_SPEED || turn > CONTACT_SLOW_TURN : speed > CONTACT_FAST_SPEED || turn > CONTACT_FAST_TURN;
-      const rate = dt / (this.fast ? CONTACT_FADE_OUT : CONTACT_FADE_IN);
-      this.strength = this.fast ? Math.max(0, this.strength - rate) : Math.min(1, this.strength + rate);
-    }
-    this.lastPos.copy(pos);
-    this.lastDir.copy(fwd);
-    this.blendIntensity = CONTACT_INTENSITY * this.strength;
-    this.enabled = this.strength > 0;
-  }
-
-  /** The denoised occlusion, 1 where nothing is occluded. */
   get texture(): THREE.Texture {
     return this.pdRenderTarget.texture;
   }
 
-  /** The depth pass's camera: the drawn one with its far plane at CONTACT_RANGE. */
-  private syncCamera(): void {
-    const cam = this.camera;
-    if (cam === this.view || !(cam instanceof THREE.PerspectiveCamera) || !(this.view instanceof THREE.PerspectiveCamera)) return;
-    cam.copy(this.view, false);
-    cam.far = Math.min(this.view.far, CONTACT_RANGE);
-    cam.updateProjectionMatrix();
-    cam.updateMatrixWorld(true);
+  prepare(depth: THREE.DepthTexture | null): void {
+    this.enabled = !!depth;
+    // Air discovers the scene target on the first frame. The depth texture belongs to Air and can change on reset.
+    if (depth && depth !== this.depthTexture) this.setGBuffer(depth);
   }
 
-  // GTAOPass hides points and lines by walking the scene twice a frame (untyped); shadesContact leaves them out.
-  _overrideVisibility(): void {}
-  _restoreVisibility(): void {}
-
-  /** The depth and normal pass (GTAOPass's other override draws, for its debug outputs, go its own way). */
-  _renderOverride(renderer: THREE.WebGLRenderer, overrideMaterial: THREE.Material, renderTarget: THREE.WebGLRenderTarget, clearColor: number, clearAlpha: number): void {
-    if (overrideMaterial !== this.normalMaterial) {
-      (GTAOPass.prototype as unknown as { _renderOverride: (...a: unknown[]) => void })._renderOverride.call(this, renderer, overrideMaterial, renderTarget, clearColor, clearAlpha);
-      return;
-    }
-    const lists = (renderer as unknown as { renderLists?: { get(scene: THREE.Scene, depth: number): { opaque: Item[] } } }).renderLists;
-    this.draws.length = 0;
-    // The frame's own draw of the scene is the outermost render call (depth 0); this pass runs inside it.
-    const eye = this.camera.getWorldPosition(this.eye);
-    if (lists) for (const item of lists.get(this.scene, 0).opaque) if (shadesContact(item, eye, CONTACT_RANGE)) this.draws.push(item);
-    this.drawn = 0;
-    const color = renderer.getClearColor(this.clearWas);
-    const alpha = renderer.getClearAlpha();
-    const autoClear = renderer.autoClear;
-    renderer.setRenderTarget(renderTarget);
-    renderer.autoClear = false;
-    renderer.setClearColor(clearColor);
-    renderer.setClearAlpha(clearAlpha || 0);
-    renderer.clear();
-    try {
-      renderer.render(this.drawScene, this.camera);
-    } finally {
-      this.draws.length = 0;
-      renderer.autoClear = autoClear;
-      renderer.setClearColor(color);
-      renderer.setClearAlpha(alpha);
-    }
-  }
-
-  /** The occlusion and its depth and normals are worked out at CONTACT_SCALE of the frame and blended up into it. */
   override setSize(width: number, height: number): void {
-    this.syncCamera();
     super.setSize(Math.max(1, Math.ceil(width * CONTACT_SCALE)), Math.max(1, Math.ceil(height * CONTACT_SCALE)));
   }
 
@@ -214,30 +112,13 @@ export class ContactShadows extends GTAOPass {
     // The bundled GTAOPass releases its targets and other materials, but omits these two.
     this.gtaoMaterial.dispose();
     this.blendMaterial.dispose();
-    for (const o of this.drawScene.children) (o as THREE.Mesh).geometry.dispose();
-  }
-
-  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime = 0, maskActive = false): void {
-    this.syncCamera();
-    const shadows = renderer.shadowMap.autoUpdate;
-    const override = this.scene.overrideMaterial;
-    const background = this.scene.background;
-    renderer.shadowMap.autoUpdate = false;
-    this.scene.background = null;
-    try {
-      super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
-    } finally {
-      renderer.shadowMap.autoUpdate = shadows;
-      this.scene.overrideMaterial = override;
-      this.scene.background = background;
-    }
   }
 }
 
 /**
  * Contact shadows under people: a soft dark blob on the ground under each standing character near the camera, multiplied
  * into the frame (no light of its own), so feet meet the ground on the shaded side of a street and on tiers without
- * shadow maps or GTAO (the crowd stays out of the GTAO depth pass). One instanced draw call on every tier.
+ * shadow maps or GTAO. One instanced draw call on every tier.
  */
 export const FOOT_RADIUS = 0.45;
 /** Darkening at the blob's centre (0..1). */

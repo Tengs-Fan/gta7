@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { CONTACT_FADE_IN, CONTACT_INTENSITY, ContactShadows } from '../../src/render/contactShadows';
+import { CONTACT_FADE, CONTACT_INTENSITY, CONTACT_RANGE, ContactShadows } from '../../src/render/contactShadows';
 import { HIGH_PIXEL_BUDGET, pixelRatioFor, QUALITY, QUALITY_TIERS } from '../../src/render/quality';
 import { PART_LAYER, SHADOW_LAYER, VehiclePartBatches } from '../../src/render/vehicleBatches';
 import { lampOf } from '../../src/render/vehicleLamps';
@@ -347,46 +347,32 @@ describe('contact shadows in motion', () => {
     return c;
   }
 
-  it('fade out while the camera moves fast, are skipped, and come back within half a second without a jump', () => {
+  it('keeps full strength through driving, hard turns, a cut, and braking to a walk', () => {
     const camera = cam();
     const cs = new ContactShadows(new THREE.Scene(), camera);
-    const dt = 1 / 60;
-    for (let i = 0; i < 10; i++) cs.track(dt);
-    expect(cs.enabled).toBe(true);
-    expect(cs.blendIntensity).toBeCloseTo(CONTACT_INTENSITY);
-    // Driving at 15 m/s.
-    let frames = 0;
-    while (cs.enabled && frames < 120) {
-      camera.position.z += 15 * dt;
-      cs.track(dt);
-      frames++;
+    const depth = new THREE.DepthTexture(640, 360);
+    cs.setSize(640, 360);
+    for (const [speed, turn] of [[0, 0], [15, 0], [0, 4.5], [500, 0], [1.5, 0]] as const) {
+      for (let i = 0; i < 30; i++) {
+        camera.position.z += speed / 60;
+        camera.rotation.y += turn / 60;
+        camera.updateMatrixWorld();
+        cs.prepare(depth);
+        expect(cs.enabled).toBe(true);
+        expect(cs.blendIntensity).toBeCloseTo(CONTACT_INTENSITY);
+      }
     }
-    expect(cs.enabled).toBe(false);
-    expect(frames * dt).toBeLessThan(0.35);
-    // Slowing to a walk: back to full strength within 0.5 s, never by more than a frame's share at once.
-    let last = cs.blendIntensity;
-    let t = 0;
-    while (cs.blendIntensity < CONTACT_INTENSITY - 1e-9 && t < 1) {
-      camera.position.z += 1.5 * dt;
-      cs.track(dt);
-      expect(cs.blendIntensity - last).toBeLessThanOrEqual((CONTACT_INTENSITY * dt) / CONTACT_FADE_IN + 1e-9);
-      last = cs.blendIntensity;
-      t += dt;
-    }
-    expect(t).toBeLessThanOrEqual(0.5);
-    expect(cs.enabled).toBe(true);
     cs.dispose();
+    depth.dispose();
   });
 
-  it('draw depth and normals no further than their range, with the drawn camera otherwise unchanged', () => {
+  it('uses the actual scene projection with a bounded contact range and a smooth exit', () => {
     const camera = cam();
     const cs = new ContactShadows(new THREE.Scene(), camera);
     cs.setSize(640, 360);
-    const own = cs.camera as THREE.PerspectiveCamera;
-    expect(own).not.toBe(camera);
-    expect(own.far).toBeLessThan(camera.far);
-    expect(own.fov).toBe(camera.fov);
+    expect(cs.camera).toBe(camera);
     expect(camera.far).toBe(600);
+    expect(cs.gtaoMaterial.uniforms.contactLimit!.value.toArray()).toEqual([CONTACT_RANGE - CONTACT_FADE, CONTACT_RANGE]);
     cs.dispose();
   });
 });

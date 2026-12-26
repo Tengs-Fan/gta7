@@ -562,7 +562,7 @@ It picks High on discrete GPUs (laptop ones included) and on Apple M-series Pro,
 | Traffic, pedestrians | 100%, 100% | 80%, 70% | 65%, 55% |
 | Ambient cars drawn | all | all | within 150 m |
 
-Cars beyond about 40 m use a lighter far version on every tier, and contact shadows are worked out at half resolution, reach about 110 m and fade out while the camera moves fast.
+Cars beyond about 40 m use a lighter far version on every tier. High computes contact shadows at half resolution from the scene’s depth buffer. They stay visible at driving speed and through fast camera turns, fading with distance out to 110 m.
 Cars are the new models on every tier.
 Software renderers draw flat facades, the procedural ground maps without anisotropic filtering and still foliage, and keep the analytic hemisphere fill with no grade lift and no garage or wall darkening; [graphics notes](docs/graphics.md) has the per-tier lighting table ("Lighting and sky") and the full per-tier summary.
 Colors are the same on every tier; Low loses the bloom, the shadows and some of the sky's detail. Head, tail, brake and reverse lamps glow at night (and in dark weather) on every tier, wet roads reflect them in streaks, and the shallows, surf and quay foam are drawn on every tier.

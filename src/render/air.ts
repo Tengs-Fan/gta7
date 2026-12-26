@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { CANYON_MIN, CANYON_SIZE } from './canyonLight';
 import { HEADLIGHT_AIR, HEADLIGHTS, type HeadlightUniforms } from './lightSprites';
+import { CONTACT_RANGE, CONTACT_SCALE } from './contactShadows';
 import { FINITE } from './finite';
 
 /** What the air is made of this frame (Environment.air): how thick it is, and what lights it. */
@@ -136,11 +137,32 @@ uniform float uExposure;
 uniform float uNear;
 uniform float uFar;
 float metres( float d ) { return uNear * uFar / ( uFar - d * ( uFar - uNear ) ); }
+// The four adjacent contact samples. Normalize only over the ones at this pixel's depth.
+// A thin edge with no matching sample stays clear instead of acquiring its neighbour's shadow.
+float contactAt(float here) {
+  if (here >= ${CONTACT_RANGE.toFixed(1)}) return 1.0;
+  vec2 at = (gl_FragCoord.xy - 0.5) * ${CONTACT_SCALE.toFixed(1)};
+  ivec2 base = ivec2(at);
+  vec2 fr = fract(at);
+  ivec2 size = textureSize(tAo, 0);
+  float total = 0.0;
+  float sum = 0.0;
+  for (int y = 0; y <= 1; y++) for (int x = 0; x <= 1; x++) {
+    vec2 sampleAo = texelFetch(tAo, min(base + ivec2(x,y), size - 1), 0).rg;
+    vec2 bilinear = 1.0 - abs(vec2(x,y) - fr);
+    float dz = (sampleAo.g - here) / (0.04 + 0.018 * here);
+    float w = bilinear.x * bilinear.y / (1.0 + dz * dz);
+    sum += w * (1.0 - sampleAo.r);
+    total += w;
+  }
+  return 1.0 - sum / max(total, 0.12);
+}
 void main() {
   vec4 c = textureLod( tDiffuse, vUv, 0.0 );
   ${FINITE('c')}
+  float here = metres( textureLod( tDepth, vUv, 0.0 ).r );
   if ( uAo > 0.0 ) {
-    float ao = textureLod( tAo, vUv, 0.0 ).r;
+    float ao = contactAt(here);
     // Sunlight is not occluded: the brighter the surface, the more of its light is the sun's.
     float bright = dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) * uExposure;
     float k = uAo * ( 1.0 - 0.7 * smoothstep( 0.1, 0.5, bright ) );
@@ -150,7 +172,6 @@ void main() {
     c.rgb *= mix( vec3( 1.0 ), kept, k );
   }
   // The sixteen texels round the pixel, which even out the steps' noise, those at its own distance first.
-  float here = metres( textureLod( tDepth, vUv, 0.0 ).r );
   vec2 at = vUv * uAirSize - 0.5;
   vec2 base = floor( at );
   vec2 fr = at - base;
@@ -213,7 +234,7 @@ export class AirPass extends Pass {
     this.fresh = true;
   }
 
-  /** The resolved High frame, shared with the small reflection copy after this pass. */
+  /** The resolved High frame, shared by contact shadows and the reflection pass. */
   get sceneDepth(): THREE.DepthTexture | null {
     return this.depth;
   }

@@ -1722,12 +1722,12 @@ export class GameRenderer {
       const rush = car && !inside && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled && !this.cameraCtl.reducedMotion ? rushAt(car.speed) : 0;
       this.finish.rush = dt > 0 ? damp(this.finish.rush, rush, 4, dt) : this.finish.rush;
     }
-    this.contactShadows?.track(dt);
     if (this.air) {
+      this.air.prepare();
       const ao = this.contactShadows;
+      ao?.prepare(this.air.sceneDepth);
       this.air.occlusion = ao?.enabled ? { texture: ao.texture, strength: ao.blendIntensity } : null;
       this.air.setAir(this.env.air, this.renderer.toneMappingExposure, rain, this.hazy);
-      this.air.prepare();
     }
     if (this.waterMirror) {
       this.waterMirror.wet = this.wet;
