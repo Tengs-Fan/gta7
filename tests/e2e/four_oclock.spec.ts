@@ -31,11 +31,15 @@ test('Jo’s notice, lookout, passenger and the free evening meal belong to one 
     return m?.markers[0]?.label === 'Coyote Pass' ? { x: m.markers[0].x, z: m.markers[0].z } : null;
   }, null, { timeout: 45000 });
   const van = (await pass.jsonValue())!;
-  await place(CUTOFF, Math.PI);
+  await place(CUTOFF, 0);
   await expect(prompt).toContainText('cut the power');
-  await page.waitForFunction(() => !!(window as Api).__gta7.sim.missions.active.lamp);
+  await page.waitForFunction(() => {
+    const g = (window as Api).__gta7;
+    return g.sim.missions.active.lamp && g.game.audio.nodes.live.passGenerator === 1;
+  });
   await page.keyboard.press('KeyE');
   await page.waitForFunction(() => !(window as Api).__gta7.sim.missions.active.lamp);
+  await page.waitForFunction(() => (window as Api).__gta7.game.audio.nodes.live.passGenerator === 0);
   await place({ x: van.x + 0.8, z: van.z + 1.7 }, Math.PI);
   await expect(prompt).toContainText('Breadbox');
   await page.keyboard.press('KeyF');

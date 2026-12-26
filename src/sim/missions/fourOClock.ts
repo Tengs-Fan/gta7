@@ -2,7 +2,7 @@
 // Kit is waiting in the passenger seat under a work light the Requins have commandeered.
 
 import { FOUR_OCLOCK_ID, LANE, NOTICE_X } from '../../world/country/lanternLane';
-import { CUTOFF, MAST } from '../../world/country/passWatch';
+import { CUTOFF, GENERATOR, MAST } from '../../world/country/passWatch';
 import { toWorld } from '../../world/frame';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Objective } from '../activities';
@@ -44,6 +44,8 @@ const INTACT_BONUS = 300;
 export type WatchState = 'sweeping' | 'dark' | 'alert' | 'slipped';
 interface Rescue {
   state: WatchState;
+  /** Local clock when the player threw the switch. Absent on a checkpoint restart. */
+  cutAt?: number;
   van: Vehicle;
   lookout: Vehicle | null;
 }
@@ -64,7 +66,10 @@ export function rescueOffer(sim: Sim, slot: PlayerView) {
     if (attempt?.state !== 'sweeping' || sim.distToPlayer(CUTOFF.x, CUTOFF.z) > 1.65) return;
     return { label: 'Press E to cut the power', accept() {
       attempt.state = 'dark';
+      attempt.cutAt = sim.time;
       m.lamp = null;
+      const { x, z } = GENERATOR;
+      sim.events.emit('generatorCut', { x, y: sim.world.groundHeight(x, z) + 1.1, z });
     } };
   }
   if (sim.missions.opening || sim.missions.retryOffer() || slot.progress.hasDone(FOUR_OCLOCK.id)) return;

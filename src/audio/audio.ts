@@ -4,6 +4,8 @@
 
 import { clamp } from '../core/math';
 import { isWoman } from '../sim/appearance';
+import { GENERATOR, MAST } from '../world/country/passWatch';
+import { PassGenerator } from './passGenerator';
 import { COOK } from '../sim/elmKitchen';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import { BARISTA } from '../sim/kestrelLodge';
@@ -192,6 +194,7 @@ export class AudioEngine {
   private inVehicle = false;
   private readonly mix = {} as MixTargets;
   private readonly glide = new Glider();
+  private generator?: PassGenerator;
   private readonly ambFrame = {} as AmbienceFrame;
   private readonly shore = {} as ShoreInfo;
   /** The water cut into the city (cove, basin, canal), for the surf bed. */
@@ -383,6 +386,7 @@ export class AudioEngine {
       // The payphone at the end of Hollister Lane, ringing for whoever is within earshot.
       on('payphoneRing', (e) => this.payphoneRing(e.x, e.y, e.z)),
       on('ferrySignal', (e) => this.ferrySignal(e)),
+      on('generatorCut', (e) => this.generatorCut(e)),
       // The shops one walks into: the bell over the door, the till, the alarm of one just robbed.
       on('orbitCrowd', ({ kind }) => {
         if (!this.ready() || !this.speech) return;
@@ -936,6 +940,29 @@ export class AudioEngine {
     this.noiseBurst(this.sfx, t, 0.2, 'lowpass', 900, 0.6, 0.4 * k, 200);
   }
 
+  private stopGenerator(switchedOff = false): void {
+    if (!this.generator) return;
+    this.glide.forget(this.generator.volume);
+    this.glide.forget(this.generator.pan);
+    this.generator.stop(this.ctx!.currentTime, switchedOff);
+    this.generator = undefined;
+  }
+
+  private generatorCut({ x, y, z }: SimEvents['generatorCut']): void {
+    if (!this.ready()) return;
+    const now = this.ctx!.currentTime;
+    this.stopGenerator(true);
+    const s = this.spatial(x, y, z, 5, 38);
+    if (!s) return;
+    // The handle takes up the slack, hits its stop, then the contactor drops.
+    const out = this.out(s.pan, s.cutoff);
+    this.noiseBurst(out, now + 0.12, 0.083, 'bandpass', 2500, 1.4, 0.14 * s.gain, 814);
+    this.noiseBurst(out, now + 0.295, 0.13, 'bandpass', 1240, 0.83, 0.61 * s.gain, 379);
+    this.tone(out, now + 0.296, 'sine', 248, 118, 0.42, 0.23 * s.gain);
+    this.tone(out, now + 0.297, 'sine', 786, 650, 0.27, 0.085 * s.gain);
+    this.noiseBurst(out, now + 0.361, 0.071, 'highpass', 1890, 0.65, 0.098 * s.gain);
+  }
+
   /** A close bronze strike and the deep whistle that answers from out on the water. */
   private ferrySignal({ kind, x, y, z }: SimEvents['ferrySignal']): void {
     if (!this.ready()) return;
@@ -1368,6 +1395,15 @@ export class AudioEngine {
     const tram = job?.kind === 'skyTram' ? job : null;
     this.inVehicle = !!pv || !!flight || !!tram;
     const audible = !this.paused && this.volumes.master && this.volumes.sfx;
+    const lamp = sim.missions.active?.lamp;
+    const nearGenerator = inGame && audible && lamp?.x === MAST.x && lamp.z === MAST.z &&
+      Math.abs(this.listener.x - GENERATOR.x) < 56 &&
+      this.spatial(GENERATOR.x, sim.world.groundHeight(GENERATOR.x, GENERATOR.z) + 0.86, GENERATOR.z, 8, 56);
+    if (nearGenerator) {
+      const motor = this.generator ??= new PassGenerator(this.ctx!, this.sfx, this.nodes);
+      this.glide.set(motor.volume, nearGenerator.gain * (this.subtitleTimer > 0 ? 0.18 : 0.31), t, 0.12);
+      this.glide.set(motor.pan, nearGenerator.pan, t, 0.06);
+    } else if (this.generator) this.stopGenerator();
     if (this.swimmers?.pending) {
       if (inGame && audible) this.swimmers.play(this.me(sim).character.id, this.subtitleTimer > 0);
       else this.swimmers.clear();
@@ -1534,6 +1570,7 @@ export class AudioEngine {
   }
 
   private stopLocationVoices(): void {
+    this.stopGenerator();
     this.swimmers?.clear();
     this.leaveGallery();
     this.leaveFlight();

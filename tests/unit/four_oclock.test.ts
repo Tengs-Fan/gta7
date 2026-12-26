@@ -126,7 +126,11 @@ describe("The Four O'Clock Van", () => {
     sim.spawnVehicle('sedan', CUTOFF.x, CUTOFF.z - 1.9, -Math.PI / 2);
     step(sim, 0.1);
     expect(sim.interactions.prompt()).toContain('cut the power');
+    const cuts: number[] = [];
+    sim.events.on('generatorCut', () => cuts.push(sim.time));
     use(sim);
+    expect(cuts).toEqual([sim.time]);
+    expect(a.cutAt).toBe(sim.time);
     step(sim, 0.1);
     expect(m.lamp).toBeNull();
     expect(a.state).toBe('dark');
@@ -204,6 +208,7 @@ describe("The Four O'Clock Van", () => {
     expect(attempt.state).toBe('dark');
     const retry = wreckAndRetry(sim);
     expect(retry.state).toBe('dark');
+    expect(retry.cutAt).toBeUndefined();
     expect(sim.player.vehicle).toBe(retry.van);
     expect(sim.distToPlayer(PASS_EXIT.x, PASS_EXIT.z)).toBeLessThan(1);
     expect(retry.van.passengers[0]?.contact).toBe('kit');
