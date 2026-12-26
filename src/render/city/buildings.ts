@@ -607,7 +607,7 @@ export function buildBuildings(view: CityView): void {
     const depth = depthFirst(mergeGeometries(solid)!);
     view.group.add(depth);
     // Each cascade sees a small fraction of the city. Cull the opaque wall faces in half-size cells
-    // across all styles, leaving the colour and contact passes in their original front-to-back order.
+    // across all styles, preserving the front-to-back order of the colour pass.
     if (batchShadows && wallCount) {
       const walls = mergeGeometries(solid.slice(0, wallCount))!;
       const parts = spatialGeometry(walls, view.chunkSize / 2);

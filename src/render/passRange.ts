@@ -53,7 +53,7 @@ export function usePassRange(mesh: RangeMesh): void {
   mesh.onAfterRender = mesh.onAfterShadow = afterDraw;
 }
 
-/** For the contact pass, which bypasses the normal render hooks. */
+/** Whether the mesh selects a draw range for each camera. */
 export function hasPassRange(object: THREE.Object3D): object is RangeMesh {
   return object.onBeforeRender === beforeRender;
 }
