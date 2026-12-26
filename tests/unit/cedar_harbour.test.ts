@@ -7,6 +7,7 @@ import { completionRows, statRows } from '../../src/sim/completion';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import { applyExt, serializeExt } from '../../src/sim/saveExt';
 import type { Sim } from '../../src/sim/sim';
+import { streetRuns } from '../../src/ui/cityMap';
 import { blipKind, collectBlips, gpsRoute } from '../../src/ui/mapRender';
 import { isRavenHead, trailEdge } from '../../src/world/country/raven';
 import { CURB_H } from '../../src/world/constants';
@@ -46,6 +47,19 @@ describe('Cedar Harbour', () => {
       const x = LANE.inlet.x * (1 - t) + LANE.pacific.x * t;
       expect(w.isFree(x, z, 2)).toBe(true);
       expect(w.groundHeight(x, z)).toBe(CURB_H);
+    }
+  });
+
+  it('prints the walking route at street scale with room to pass either side of it', () => {
+    const run = streetRuns(w).find(r => r.name === LANE.name)!;
+    expect(run.from).toBeGreaterThan(1);
+    expect(run.pts.slice(0, 2)).toEqual([LANE.pacific.x, LANE.pacific.z]);
+    expect(run.pts.slice(-2)).toEqual([LANE.inlet.x, LANE.inlet.z]);
+    for (let i = 2; i < run.pts.length; i += 2) {
+      const x = run.pts[i - 2]!, z = run.pts[i - 1]!;
+      const dx = run.pts[i]! - x, dz = run.pts[i + 1]! - z;
+      const steps = Math.ceil(2 * Math.hypot(dx, dz));
+      for (let j = 0; j <= steps; j++) expect(w.isFree(x + dx * (j / steps), z + dz * (j / steps), 2)).toBe(true);
     }
   });
 

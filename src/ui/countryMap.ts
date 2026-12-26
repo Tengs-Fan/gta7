@@ -7,6 +7,7 @@ import { QUAY } from '../world/country/harbour';
 import { INLET_BOX } from '../world/country/inlet';
 import { LOOKOUT } from '../world/country/hills';
 import type { PatchKind } from '../world/country/patches';
+import { COVE_GRAVEL, FERRY_APRON, FERRY_BUMPERS, FERRY_EAVES, FERRY_PILES, FERRY_SLIP } from '../world/country/southCove';
 import { VINE_ROWS } from '../world/country/valley';
 import { insetRect, rectContains, rectsOverlap, type CityLayout, type Rect } from '../world/layout';
 import type { Ctx } from './cityMap';
@@ -303,10 +304,41 @@ function fields(ctx: Ctx, layout: CityLayout, k: number): void {
   }
 }
 
+/** Follow the two driveways into the queuing apron. Keep the old gate and
+ * piles visible from above without disclosing what the bell does. */
+function landing(ctx: Ctx, k: number): void {
+  const { x, z, half, gateZ } = FERRY_SLIP;
+  for (const r of COVE_GRAVEL) ground(ctx, r, PAD);
+  ground(ctx, FERRY_APRON, '#b6a58c');
+  ctx.fillStyle = '#9b866a';
+  ctx.fillRect(-2049, 483, 16.5, 14);
+  if (k > 1.4) {
+    ctx.fillStyle = '#f9df9d';
+    for (let i = 0; i < 5; i++) ctx.fillRect(-2049.6 + 4 * i, 488, 0.28, 9);
+    for (const s of [-1, 1]) ctx.fillRect(x + s * 3, 490, 0.24, gateZ - 490);
+    ctx.fillStyle = '#60574b';
+    for (const u of FERRY_BUMPERS) ctx.fillRect(u - 1.4, 496.6, 2.8, 0.48);
+    ctx.fillRect(x - half, gateZ - 0.32, half * 2, 0.64);
+  }
+  roof(ctx, FERRY_EAVES, k, 3.65, '#45716b', true);
+  for (const s of [-1, 1]) {
+    const u = x + s * half;
+    // A shadow under each steel hoist, with the two cross-girders at its head.
+    roof(ctx, { minX: u - 0.81, maxX: u + 0.81, minZ: z - 4.6, maxZ: z + 4.6 }, k, 12.5, '#b44b2d');
+    ctx.fillStyle = '#a84727';
+    ctx.fillRect(x - half, z + s * 4 - 0.49, 2 * half, 0.98);
+    ctx.fillStyle = s === 1 ? '#99523a' : '#315c58';
+    ctx.beginPath();
+    for (const v of FERRY_PILES) dot(ctx, u, v, Math.max(0.76, 1.1 / k));
+    ctx.fill();
+  }
+}
+
 export function countryDetails(ctx: Ctx, layout: CityLayout, k: number): void {
   const { places, lakeland } = layout.country;
   const { driveIn, town, track } = places;
   fields(ctx, layout, k);
+  if (layout.plan.name === 'lakefront' && k > 0.4) landing(ctx, k);
 
   for (const store of town.stores) {
     const b = store.body;

@@ -10,6 +10,8 @@ import {
   KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
 } from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
+import { LANE, lanternWalk } from '../world/country/lanternLane';
+import { FERRY_SLIP } from '../world/country/southCove';
 import { countryDetails, hatchPatches, plotPatch, plots, woodland } from './countryMap';
 import { countyBanks, countyRelief, paintBanks, ravenBanks, ravenRelief, shorelineDetails, windFarm } from './countryRelief';
 import { kestrelLinks, kestrelNames, kestrelRelief, kestrelRuns, kestrelVisible } from './kestrelMap';
@@ -851,6 +853,7 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...(layout.plan.name === 'lakefront' ? [
       ...kestrelNames(),
+      { text: 'South Cove', x: FERRY_SLIP.x, z: FERRY_SLIP.z + 49, size: 13, kind: 'water' as const, from: 0.69 },
       { text: HARBOUR, x: -2664, z: 166, size: 17, kind: 'region' as const, from: 0 },
       { text: KILN_POINT, x: -2694, z: 460, size: 15, kind: 'district' as const, from: 0.42 },
       { text: GLASS_INLET, x: -2790, z: 322, size: 13, kind: 'water' as const, from: 0.48 },
@@ -892,7 +895,9 @@ export interface NamedRun {
 export function streetRuns(world: StaticWorld): NamedRun[] {
   // The Sound's name runs up the strait, between the causeway and the bridge.
   const out: NamedRun[] = [{ name: 'Collines Sound', avenue: true, width: 0, pts: [-594, 236, -578, 60, -590, -60, -604, -236], water: true }];
-  if (world.layout.plan.name === 'lakefront') out.push(...kestrelRuns());
+  if (world.layout.plan.name === 'lakefront') {
+    out.push(...kestrelRuns(), { name: LANE.name, avenue: false, width: 6.5, pts: lanternWalk, from: 1.85 });
+  }
   const last = new Map<string, { run: NamedRun; b: number }>();
   for (const s of [...world.layout.streets].sort((p, q) => p.a - q.a)) {
     const at = last.get(s.line.name);

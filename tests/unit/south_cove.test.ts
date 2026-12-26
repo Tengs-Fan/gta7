@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { mapPlaces } from '../../src/ui/cityMap';
 import { bellSwing } from '../../src/sim/lastSailing';
 import { wrapAngle } from '../../src/core/math';
 import type { CountryView } from '../../src/render/country';
@@ -51,6 +52,15 @@ describe('South Cove ferry landing', () => {
     expect(w.isOnRoad(car.pos.x, car.pos.z)).toBe(true);
     expect(car.health).toBe(health);
     expect(sim.player.vehicle).toBe(car);
+  });
+
+  it('names the cove out on the water without marking the bell or the last sailing', () => {
+    const names = mapPlaces(w);
+    const place = names.find(p => p.text === 'South Cove')!;
+    expect(place.kind).toBe('water');
+    expect(place.from).toBeGreaterThan(0.5);
+    expect(w.waterDepth(place.x, place.z)).toBeGreaterThan(2);
+    expect(names.some(p => /Juniper|ferry bell/i.test(p.text))).toBe(false);
   });
 
   it('keeps the apron and bell approaches open, the closed gate, piers and office solid and the bay open', () => {

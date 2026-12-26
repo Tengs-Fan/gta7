@@ -16,6 +16,13 @@ export const LANE = {
   loftRoof: mkRect(-2786.47, 38.76, -2785, 47.24),
 };
 
+/** Centre line of the pedestrian lane. The back of the market is set in
+ * from the inlet, then steps out around the covered stalls. */
+export const lanternWalk = [
+  LANE.pacific.x, LANE.pacific.z, -2788.8, 98, -2788.8, 66,
+  -2791.8, 61, -2791.8, 32, LANE.inlet.x, LANE.inlet.z,
+];
+
 export const NOODLES = {
   name: 'Night Tide Noodles',
   price: 8, opens: 19, closes: 3,

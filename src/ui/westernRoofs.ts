@@ -2,6 +2,7 @@
 // keeps the narrow streets between Cedar's towers clear even at small scales.
 import { harbourBlocks, harbourBuildings, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
 import { FREIGHT, INLET_BANK, INLET_EDGE, inletKerbs, SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
+import { LANE, lanternWalk, NOODLES } from '../world/country/lanternLane';
 import { PAVILION } from '../world/country/raven';
 import { insetRect, rectCX, rectCZ, type CityLayout, type Rect } from '../world/layout';
 import type { Ctx } from './cityMap';
@@ -165,6 +166,14 @@ export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
     ctx.fillRect(-2871, z - 3, 25, 6);
   }
   ctx.fillRect(-2551, 225, 22, 27);
+  if (k > 0.85) {
+    ctx.beginPath();
+    ctx.moveTo(lanternWalk[0]!, lanternWalk[1]!);
+    for (let i = 2; i < lanternWalk.length; i += 2) ctx.lineTo(lanternWalk[i]!, lanternWalk[i + 1]!);
+    ctx.lineWidth = 6.5;
+    ctx.strokeStyle = '#eee4cb';
+    ctx.stroke();
+  }
   let n = 0;
   for (const b of harbourBuildings) {
     const { minX: x, minZ: z } = b;
@@ -186,6 +195,15 @@ export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
         if (b.h > 15) tank(ctx, x + w * 0.24, z + 3.6, 1.6, 3.6);
       }
     }
+  }
+
+  if (k > 1.2) {
+    roof(ctx, LANE.loftRoof, k, 3.2, '#517673');
+    roof(ctx, NOODLES.canopy, k, NOODLES.clearance, '#326965');
+    // Two red gates across the lighter stone. The lanterns span this walk.
+    ctx.fillStyle = '#b05636';
+    ctx.fillRect(-2793.24, 101.27, 10.39, 0.86);
+    ctx.fillRect(-2799.15, 29.57, 14.3, 0.86);
   }
 
   // The five permanent moorings, independent of the player's speedboat.
