@@ -1017,7 +1017,7 @@ export class Game {
     this.perf.renderMs = performance.now() - tr;
     const cp = cam.camera.position;
     this.audio.setListener(cp.x, cp.y, cp.z, cam.yaw);
-    this.audio.update(dt, sim, true);
+    this.audio.update(dt, sim, true, this.renderer.crowd.avatars);
     this.countUnmute(dt);
     this.updateIntro(dt);
     this.hints.update(dt, sim, { device: fi.device, mouseFree: !this.input.pointerLocked && this.input.lockAvailable });

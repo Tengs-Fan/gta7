@@ -18,6 +18,7 @@ import { isTrunk } from '../world/colliders';
 import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
 import { TIDEGLASS } from '../world/country/inlet';
+import { isKestrel, LODGE } from '../world/country/kestrel';
 import { lakeGap } from '../world/country/lakeland';
 import type { Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -28,6 +29,7 @@ import { dopplerFactor } from './doppler';
 import { EchoBank } from './echo';
 import { EngineVoice } from './engineVoice';
 import { FieldVoices } from './fieldVoices';
+import { HEARTH_Z, KestrelSound, type StrideSource } from './kestrel';
 import type { Mouth } from './lips';
 import { lifeSounds } from './lifeSounds';
 import { distanceCutoff, EXPLOSION_DUCK_RANGE, Glider, Mixer, mixTargets, OPEN_HZ, withinParam, type MixTargets } from './mixer';
@@ -119,6 +121,7 @@ export class AudioEngine {
   private gallery: InsidePassage | null = null;
   private westwind: WestwindVoice | null = null;
   private skyTram: SkyTramVoice | null = null;
+  private kestrel: KestrelSound | null = null;
   private hornNodes: { osc1: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
   private hornKind: VehicleKind | null = null;
   /** The player's vehicle (id, -1: none) and where its headlight switch stood at the last frame: a click when that moves, not on getting into another. */
@@ -1277,7 +1280,7 @@ export class AudioEngine {
     this.sirenNodes = { osc, gain, lfo, lfoGain };
   }
 
-  update(dt: number, sim: ViewState, inGame: boolean): void {
+  update(dt: number, sim: ViewState, inGame: boolean, strides?: StrideSource): void {
     this.frame++;
     // One confirmation per frame, the strongest (a shotgun blast is one tick, a multi-kill one thump).
     const confirm = this.confirm;
@@ -1286,10 +1289,10 @@ export class AudioEngine {
       if (this.ready()) this.safely(() => this.hitConfirm(confirm));
     }
     if (!this.ready()) return this.stopLocationVoices();
-    this.safely(() => this.updateVoices(dt, sim, inGame));
+    this.safely(() => this.updateVoices(dt, sim, inGame, strides));
   }
 
-  private updateVoices(dt: number, sim: ViewState, inGame: boolean): void {
+  private updateVoices(dt: number, sim: ViewState, inGame: boolean, strides?: StrideSource): void {
     const t = this.ctx!.currentTime;
     const step = finite(dt) && dt > 0 ? Math.min(dt, 0.25) : 0;
     const pv = inGame ? this.me(sim).character.vehicle : null;
@@ -1335,7 +1338,7 @@ export class AudioEngine {
       this.explosionTimer -= step;
       if (this.explosionTimer <= 0) this.explosionDist = Infinity;
     }
-    this.updateAmbience(step, sim, inGame, t);
+    this.updateAmbience(step, sim, inGame, t, audible && !tram && !flight ? strides : undefined);
     const listener = inGame ? this.me(sim).character.pos : null;
     const club = sim.world.orbit;
     const indoors = listener && club && listener.y < 2.6 && inOrbit(club, listener.x, listener.z);
@@ -1465,6 +1468,13 @@ export class AudioEngine {
     this.leaveGallery();
     this.leaveFlight();
     this.leaveTram();
+    this.leaveKestrel();
+  }
+
+  private leaveKestrel(): void {
+    this.kestrel?.close();
+    this.kestrel = null;
+    this.ambFrame.kestrel = undefined;
   }
 
   private leaveTram(): void {
@@ -1483,7 +1493,7 @@ export class AudioEngine {
     this.gallery = null;
   }
 
-  private updateAmbience(dt: number, sim: ViewState, inGame: boolean, t: number): void {
+  private updateAmbience(dt: number, sim: ViewState, inGame: boolean, t: number, strides?: StrideSource): void {
     const L = this.listener;
     // A broken camera pose keeps the bed as it was rather than reading NaN places.
     if (!finite(L.x, L.y, L.z, L.yaw)) return;
@@ -1530,6 +1540,12 @@ export class AudioEngine {
     f.lakePan = bearingPan(LAKE_CENTRE.x - L.x, LAKE_CENTRE.z - L.z, rx, rz);
     f.fireDist = Math.hypot(fire.x - L.x, fire.z - L.z);
     f.firePan = bearingPan(fire.x - L.x, fire.z - L.z, rx, rz);
+    if (strides && isKestrel(p.x, p.z) && world.layout.plan.name === 'lakefront') {
+      this.kestrel ??= new KestrelSound(this.ctx!, this.sfx, this.mixer!.ambBus, this.nodes);
+      this.kestrel.update(t, dt, me.character, strides, sim.weather.state.rain, !!sim.interactions.lookout, this.subtitleTimer > 0);
+      f.kestrel = this.kestrel.bed;
+      f.firePan = bearingPan(LODGE.x - p.x, HEARTH_Z - p.z, rx, rz);
+    } else if (this.kestrel) this.leaveKestrel();
     f.gallery = inGame && !own && world.layout.plan.name === 'lakefront' ? galleryLevel(p.x, p.y, p.z) : 0;
     if (f.gallery > 0 && !this.paused && this.volumes.master && this.volumes.sfx) {
       this.gallery ??= new InsidePassage(this.ctx!, this.mixer!.ambBus, this.noise, this.nodes);

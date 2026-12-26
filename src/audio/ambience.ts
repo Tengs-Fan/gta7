@@ -1,4 +1,4 @@
-// The ambience bed: city hum, traffic wash, wind, surf, crowd murmur and the campground's crackling campfire as looping
+// The ambience bed: city hum, traffic wash, wind, surf, crowd murmur and crackling fires at camp and in the lodge as looping
 // layers, plus rate-limited one-shots (birds, gulls, crickets, far horns, dogs, a distant siren, cows, and Lake Collines's loons
 // and ducks at dawn and dusk), and the cemetery chapel's bell, tolling twelve at noon and at midnight.
 // The layers are a fixed set of about two dozen nodes.
@@ -18,6 +18,7 @@ import { countryGround, LAKE, type Country } from '../world/country';
 import { campfireLit } from '../world/country/lakeland';
 import { beachOffsetAt, rectContains, type Bounds, type CityLayout, type District, type Rect } from '../world/layout';
 import { Glider, OPEN_HZ, dbToGain, withinParam } from './mixer';
+import type { KestrelBed } from './kestrel';
 
 export type AmbienceDistrict = District | 'beach' | 'sea';
 
@@ -37,6 +38,7 @@ export interface AmbienceInput {
   /** Metres to Lake Collines's water (0 over it) and to the campground's fire: the loons, the ducks and the crackle are heard within their ranges. */
   lakeDist?: number;
   fireDist?: number;
+  kestrel?: KestrelBed;
 }
 
 export interface AmbienceLevels {
@@ -313,6 +315,16 @@ export function ambienceTargets(i: AmbienceInput, out?: AmbienceLevels): Ambienc
   o.loons = k * lake * twilight;
   o.ducks = k * lake * (0.12 + 0.88 * twilight);
   o.fire = k * campfireLit(h) * (1 - smoothstep(FIRE_NEAR, FIRE_RANGE, Number.isFinite(i.fireDist) ? i.fireDist! : 1e4));
+  if (i.kestrel) {
+    const { outside, snow, fire, wildlife } = i.kestrel;
+    o.fire = k * fire;
+    o.wind *= outside;
+    o.surf *= outside * (1 - 0.8 * snow);
+    o.birds *= wildlife * (1 - 0.85 * snow);
+    o.gulls *= outside * (1 - snow);
+    o.crickets *= wildlife * (1 - snow);
+    o.moos = o.dogs = 0;
+  }
   return o;
 }
 
@@ -772,7 +784,7 @@ export class Ambience {
 
   private play(kind: OneShot, t: number, f: AmbienceFrame): void {
     const r = this.random;
-    const near = 0.35 + 0.65 * r();
+    const near = (0.35 + 0.65 * r()) * (f.kestrel?.outside ?? 1);
     const side = (r() * 2 - 1) * 0.85;
     switch (kind) {
       case 'birds':
