@@ -5,14 +5,15 @@ import { Sim } from '../../src/sim/sim';
 import { exploration } from '../../src/ui/exploration';
 import { routeMetres, trimRoute } from '../../src/ui/hud';
 import { gpsRoute, ROUTE_NEAR, waypointReach } from '../../src/ui/mapRender';
-import { MARKET_BAY } from '../../src/world/country/harbour';
+import { MARKET, MARKET_BAY } from '../../src/world/country/harbour';
 import {
   BRIDGE_BOX, KESTREL_LENGTH, kestrelPoint, kestrelProjection, kestrelTrailEdge, SUMMIT, TURNOUTS,
 } from '../../src/world/country/kestrel';
 import { FIREPLACE, PLATFORMS } from '../../src/world/country/kestrelVenues';
-import { seawallPoint, trailEdge } from '../../src/world/country/raven';
+import { PAVILION, seawallPoint, SUMMIT_TRAILS, trailEdge } from '../../src/world/country/raven';
 import { rectCX } from '../../src/world/layout';
-import { placeInCar, teleport, world } from './helpers';
+import { lineLength, pointAt } from '../../src/world/outline';
+import { input, placeInCar, step, teleport, world } from './helpers';
 
 const w = world();
 const fresh = () => new Sim({ world: w, ambient: false, police: false });
@@ -88,6 +89,48 @@ describe('Kestrel free-roam GPS', () => {
       expect(length(shown)).toBeCloseTo(210, 0);
       expect(length(route(next, b))).toBeCloseTo(length(shown), 1);
       expect(clear(shown)).toBe(true);
+    }
+  });
+
+  it('walks through Raven Pavilion between trails and takes the beach exit towards the bridge', () => {
+    const [a, b] = SUMMIT_TRAILS.map(line => pointAt(line, lineLength(line) - 29));
+    for (const [from, to] of [[a!, b!], [b!, a!]] as const) {
+      const sim = fresh();
+      const path = route(from, to, sim);
+      expect(length(path)).toBeCloseTo(58, 2);
+      expect(path.some(p => gap(p, PAVILION) < 0.01)).toBe(true);
+      expect(clear(path)).toBe(true);
+      const p = sim.player.pos;
+      for (const node of path.slice(1)) {
+        for (let i = 0; i < 120 && gap(p, node) > 0.6; i++) {
+          step(sim, 0.05, input({ moveZ: 1, sprint: true, cameraYaw: Math.atan2(node.x - p.x, node.z - p.z) }));
+        }
+        expect(gap(p, node)).toBeLessThan(0.6);
+        expect(trailEdge(p.x, p.z)).toBeLessThan(0);
+      }
+    }
+    const north = route(PAVILION, TRAM_START);
+    expect(north.some(p => p.x < -2900)).toBe(true);
+    expect(clear(north)).toBe(true);
+  });
+
+  it('continues south then west to the market on each replan after leaving Raven Head', () => {
+    for (const driving of [false, true]) {
+      const sim = fresh();
+      const car = driving ? sim.spawnVehicle('sports', -2740, 0, 0) : null;
+      if (car) placeInCar(sim, car);
+      let last = Infinity;
+      for (let s = 0; s <= 170; s += 5) {
+        const p = { x: -2740 - Math.max(0, s - 116), z: Math.min(s, 116) };
+        if (car && s >= 116) car.heading = -Math.PI / 2;
+        const path = route(p, MARKET_BAY, sim);
+        expect(length(path)).toBeLessThan(last);
+        expect(clear(path)).toBe(true);
+        last = length(path);
+      }
+      const near = { x: -2789, z: 116 };
+      expect(length(route(near, MARKET_BAY, sim))).toBeCloseTo(gap(near, MARKET_BAY));
+      expect(length(route(near, MARKET, sim))).toBeLessThan(30);
     }
   });
 

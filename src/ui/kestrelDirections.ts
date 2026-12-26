@@ -1,8 +1,8 @@
 // Beyond Cedar Street the paths follow the mountain survey, outside the traffic graph.
-// Each spur starts on its parent line. Only the Seawall is a loop with two ways round.
-import type { V2 } from '../core/math';
+// Each spur starts on its parent line. The Seawall loops and two paths meet at the pavilion.
+import { dist2, type V2 } from '../core/math';
 import { SEAWALL_PATH } from '../sim/activities/seawall';
-import { QUAY, ROWS } from '../world/country/harbour';
+import { COLUMNS, MARKET_BAY, QUAY, ROWS } from '../world/country/harbour';
 import {
   BRIDGE_BOX, isKestrel, KESTREL_BOX, KESTREL_ROAD, KESTREL_TRAIL, LODGE, TURNAROUND, TURNOUTS,
 } from '../world/country/kestrel';
@@ -26,11 +26,14 @@ function spur(parent: Line, xy: Float64Array): Line {
 const sea: Line = { xy: Float64Array.from(SEAWALL_PATH.flatMap(p => [p.x, p.z])) };
 const lap = lineLength(sea.xy);
 const cedar = { x: sea.xy[0]!, z: ROWS[0]! };
+const marketTurn = { x: cedar.x, z: ROWS[1]! };
 const neck = spur(sea, Float64Array.of(cedar.x, sea.xy[1]!, cedar.x, cedar.z));
 const street: Position = { line: neck, s: lineLength(neck.xy) };
 const cx = rectCX(BRIDGE_BOX);
 const bridge = spur(sea, Float64Array.of(cx, BRIDGE_BOX.maxZ + 6, cx, BRIDGE_BOX.maxZ, cx, BRIDGE_BOX.minZ));
-const park = [sea, neck, bridge, ...SUMMIT_TRAILS.map(path => spur(sea, path))];
+const walks = SUMMIT_TRAILS.map(path => spur(sea, path));
+const pavilion = walks.map(line => ({ line, s: lineLength(line.xy) }));
+const park = [sea, neck, bridge, ...walks];
 const road = spur(bridge, KESTREL_ROAD);
 const driveway = spur(road, Float64Array.of(-2720, -649, -2701, -649, -2701, -660));
 const court = spur(road, Float64Array.of(TURNAROUND.x, -895, -2636, -894, -2633, -887));
@@ -120,15 +123,47 @@ function follow(out: V2[], from: Position, to: Position, heading?: number): void
   for (const p of down.reverse()) span(out, p.line, 0, p.s);
 }
 
+// If either pin is on a Raven Head walk, compare its usual exit onto the Seawall
+// with going over the top. Both walks end under the same roof. Through traffic
+// stays on the paved loop, never across the gravel or the bluff.
+function throughPark(out: V2[], from: Position, to: Position, heading?: number): void {
+  const a = walks.indexOf(from.line), b = walks.indexOf(to.line);
+  if (a === b) return follow(out, from, to, heading);
+  const coast: V2[] = [], hill: V2[] = [];
+  follow(coast, from, to, heading);
+  if (a < 0) follow(hill, from, pavilion[1 - b]!, heading);
+  else span(hill, from.line, from.s, pavilion[a]!.s);
+  if (b < 0) follow(hill, pavilion[1 - a]!, to);
+  else span(hill, to.line, pavilion[b]!.s, to.s);
+  const metres = (path: V2[]) => path.reduce((sum, p, i) =>
+    i ? sum + dist2(path[i - 1]!.x, path[i - 1]!.z, p.x, p.z) : sum, 0);
+  for (const p of metres(hill) < metres(coast) ? hill : coast) append(out, p);
+}
+
 type Streets = (a: V2, b: V2, heading?: number, onStreet?: boolean) => V2[];
+
+// Once past Inlet St the player is back on the traffic graph. The market bay is
+// mid-block, so replanning to its nearest junction would overshoot it by 30 m.
+function marketArrival(from: V2, to: V2): V2[] | null {
+  if (!rectContains(QUAY, from.x, from.z) || dist2(to.x, to.z, MARKET_BAY.x, MARKET_BAY.z) > MARKET_BAY.radius) return null;
+  const route = [from];
+  const onPacific = Math.abs(from.z - marketTurn.z) <= 5 && from.x >= COLUMNS[0]! && from.x <= marketTurn.x + 5;
+  if (!onPacific) {
+    if (from.z < cedar.z || from.z > marketTurn.z || Math.abs(from.x - cedar.x) > 5) return null;
+    route.push(marketTurn);
+  }
+  if (Math.abs(to.z - marketTurn.z) > 5) route.push({ x: to.x, z: marketTurn.z });
+  route.push(to);
+  return route;
+}
 
 export function kestrelDirections(from: V2, to: V2, streets: Streets, heading?: number): V2[] | null {
   const a = locate(from), b = locate(to);
-  if (!a && !b) return null;
+  if (!a && !b) return marketArrival(from, to);
   const result: V2[] = [];
   if (!a) for (const p of streets(from, cedar, heading, rectContains(QUAY, from.x, from.z))) append(result, p);
   else append(result, from);
-  follow(result, a ?? street, b ?? street, heading);
+  throughPark(result, a ?? street, b ?? street, heading);
   if (!b) {
     // The quay is two-way. Route from the market's lane to avoid driving past it
     // to the nearest junction, then reversing 30 m back to the loading bay.
