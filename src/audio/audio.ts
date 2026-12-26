@@ -42,6 +42,7 @@ import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
 import { galleryLevel, InsidePassage } from './tideglass';
 import { SkyTramVoice } from './skyTram';
+import { SwimmerSounds, type Stroke } from './swimmer';
 import { WestwindVoice } from './westwind';
 import { softGroundAt } from '../render/city/verges';
 import { PA_RANGE, TrainVoice, type Hearing } from './trainVoice';
@@ -122,6 +123,7 @@ export class AudioEngine {
   private westwind: WestwindVoice | null = null;
   private skyTram: SkyTramVoice | null = null;
   private kestrel: KestrelSound | null = null;
+  private swimmers?: SwimmerSounds;
   private hornNodes: { osc1: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
   private hornKind: VehicleKind | null = null;
   /** The player's vehicle (id, -1: none) and where its headlight switch stood at the last frame: a click when that moves, not on getting into another. */
@@ -457,7 +459,7 @@ export class AudioEngine {
         this.bark('dodge', e.who, e.x, e.y, e.z, c && isWoman(c));
       }),
       on('vehicleEnter', (e) => {
-        if (e.character === this.me(sim).character) this.doorThunk(e.vehicle);
+        if (e.character === this.me(sim).character) this.boardSound(e.vehicle, true);
         // The driver pulled out of the car shouts after it (a cabbie has his own lines).
         if (e.jacked) {
           const v = e.vehicle;
@@ -466,7 +468,7 @@ export class AudioEngine {
         }
       }),
       on('vehicleExit', (e) => {
-        if (e.character === this.me(sim).character) this.doorThunk(e.vehicle);
+        if (e.character === this.me(sim).character) this.boardSound(e.vehicle, false);
       }),
       on('witnessCall', (e) => {
         if (e.started) this.shout('witness', e.caller);
@@ -905,10 +907,22 @@ export class AudioEngine {
     }
   }
 
+  private swimmerSounds(): SwimmerSounds {
+    return this.swimmers ??= new SwimmerSounds(this.ctx!,
+      (x, y, z, ref, max) => this.spatial(x, y, z, ref, max),
+      (pan, cutoff) => this.out(pan, cutoff), this.nodes);
+  }
+
+  swimContact(id: number, kind: Stroke, x: number, y: number, z: number, strength: number): void {
+    if (!this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx) return;
+    this.swimmerSounds().touch(id, kind, x, y, z, strength);
+  }
+
   splash(x: number, y: number, z: number, big: boolean): void {
     if (!this.ready()) return;
     const s = this.spatial(x, y, z, 12, 140);
     if (!s) return;
+    this.swimmerSounds().splash(x, z, big);
     this.noiseBurst(this.out(s.pan, s.cutoff), this.ctx!.currentTime, big ? 1.1 : 0.5, 'lowpass', 1800, 0.5, (big ? 1 : 0.5) * s.gain, 300);
   }
 
@@ -1169,6 +1183,12 @@ export class AudioEngine {
     this.counters.switchClicks++;
   }
 
+  private boardSound(v: Vehicle, entering: boolean): void {
+    if (v.kind !== 'dinghy' && v.kind !== 'speedboat') return this.doorThunk(v);
+    if (!this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx || v.destroyed) return;
+    this.swimmerSounds().board(v.kind, v.pos.x, v.pos.y + 0.5, v.pos.z, entering);
+  }
+
   /** The player's car door shutting as they get in or out. */
   doorThunk(v: Vehicle): void {
     if (!this.ready() || v.destroyed || v.inWater) return;
@@ -1303,6 +1323,10 @@ export class AudioEngine {
     const tram = job?.kind === 'skyTram' ? job : null;
     this.inVehicle = !!pv || !!flight || !!tram;
     const audible = !this.paused && this.volumes.master && this.volumes.sfx;
+    if (this.swimmers?.pending) {
+      if (inGame && audible) this.swimmers.play(this.me(sim).character.id, this.subtitleTimer > 0);
+      else this.swimmers.clear();
+    }
     if (tram && audible) {
       this.skyTram ??= new SkyTramVoice(this.ctx!, this.vehicleBus, this.noise, this.nodes);
       this.skyTram.update(t, tram, this.listener.yaw, this.subtitleTimer > 0);
@@ -1465,6 +1489,7 @@ export class AudioEngine {
   }
 
   private stopLocationVoices(): void {
+    this.swimmers?.clear();
     this.leaveGallery();
     this.leaveFlight();
     this.leaveTram();
