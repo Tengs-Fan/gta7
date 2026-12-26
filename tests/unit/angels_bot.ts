@@ -1,11 +1,13 @@
 // The Angel's Share played as a player plays it, on foot and at the helm: his ways are found over the water or the ground
 // on a grid of points, his boat keeps an eye on the patrol, and he fires at whoever fires at him.
 
+import { circleVsObb, makeContact } from '../../src/core/collision';
 import type { Vehicle } from '../../src/sim/entities';
 import type { PlayerInput } from '../../src/sim/input';
 import type { MissionCtx } from '../../src/sim/missions/runner';
 import { harbourSpots } from '../../src/sim/missions/spots';
 import type { Sim } from '../../src/sim/sim';
+import { vehicleObb } from '../../src/sim/vehiclePhysics';
 import { aimAt, input } from './helpers';
 
 const DT = 1 / 60;
@@ -179,6 +181,7 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
   /** As far as he keeps from the boat whichever way it looks, the Muskie's engine turning its light on him; and how fast he expects to go. */
   const reach = plan.boat === 'speedboat' ? 70 : 34;
   const pace = plan.boat === 'speedboat' ? 20 : 12;
+  const lookAhead = plan.boat === 'speedboat' ? 13 : 7;
   const { course } = spots;
   const open = (x: number, z: number) => x > -260 && x < 520 && z > 560 && z < 960 && deep(x, z) && (chased || (plan.way === 'east' ? x > -30 || z < 700 : x < 118 || z > 800 || z < 690));
   let look = 0;
@@ -237,7 +240,10 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
     const from: P = { x: Math.round(v.pos.x / cell) * cell, z: Math.round(v.pos.z / cell) * cell };
     const back = new Map<string, P | null>([['0,0', null]]);
     let edge: Array<[number, number]> = [[0, 0]];
-    for (let n = 0; n < 42 && edge.length > 0; n++) {
+    // At cruising speed even the shortest path on the next ring takes at least n * cell / pace.
+    let best = Infinity;
+    let safe: P[] | null = null;
+    for (let n = 0; n < 42 && edge.length > 0 && n * cell / pace < best; n++) {
       const on: Array<[number, number]> = [];
       for (const [i, j] of edge) {
         const here = { x: from.x + i * cell, z: from.z + j * cell };
@@ -246,7 +252,13 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
         if (n > 0 && clear) {
           const out: P[] = [];
           for (let q: P | null = { x: i, z: j }; q; q = back.get(`${q.x},${q.z}`) ?? null) out.push({ x: from.x + q.x * cell, z: from.z + q.z * cell });
-          return out.reverse().slice(1);
+          const path = out.reverse().slice(1);
+          // Allow for the turn to the first waypoint. A gap just astern can take longer to reach than one ahead.
+          const aim = path.find((q) => at(q, v.pos) >= lookAhead) ?? here;
+          const turn = Math.abs(wrap(Math.atan2(aim.x - v.pos.x, aim.z - v.pos.z) - v.heading));
+          const t = n * cell / pace + turn / v.spec.boat!.turnRate;
+          if (t < best) { best = t; safe = path; }
+          continue;
         }
         for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
           const k = `${i + di},${j + dj}`;
@@ -257,7 +269,7 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
       }
       edge = on;
     }
-    return null;
+    return safe;
   };
   let hide: P[] | null = null;
   let hides = 0;
@@ -274,7 +286,7 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
         goal = null;
       }
       chased = true;
-      while (hide && hide.length > 1 && at(hide[0]!, v.pos) < (plan.boat === 'speedboat' ? 13 : 7)) hide.shift();
+      while (hide && hide.length > 1 && at(hide[0]!, v.pos) < lookAhead) hide.shift();
       if (hide && at(v.pos, hide[0]!) > 5) {
         way = hide;
         return steer(v, hide[0]!);
@@ -364,6 +376,25 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
     return input({ throttle: v.speed < most ? (Math.abs(err) > 0.9 ? 0.35 : 1) : 0, brake: v.speed > most + 3 ? 0.6 : 0, steer: Math.max(-1, Math.min(1, -err * 2.5)) });
   };
 
+  // Keep heading for the same boat across the shallows, even when the other one is still back at the quay.
+  const nearest = () => m.vehicles.filter((v) => v.spec.class === 'boat' && !v.driver && !v.removed && v.drivable)
+    .sort((a, b) => at(a.pos, p.pos) - at(b.pos, p.pos))[0];
+
+  // When the way ashore runs through a hull, swim across its face until there's a clear stroke.
+  const hull = { x: 0, z: 0, h: 0, hw: 0, hl: 0 };
+  const hit = makeContact();
+  const swim = (to: P, boarding: Vehicle | null): PlayerInput => {
+    const yaw = Math.atan2(to.x - p.pos.x, to.z - p.pos.z);
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    for (const v of m.vehicles) {
+      if (v === boarding || v.removed || v.spec.class !== 'boat') continue;
+      if (!circleVsObb(p.pos.x + dx * p.radius, p.pos.z + dz * p.radius, p.radius, vehicleObb(v, hull), hit)) continue;
+      const side = (p.pos.x - v.pos.x) * dz > (p.pos.z - v.pos.z) * dx ? 1 : -1;
+      return input({ moveZ: 1, cameraYaw: Math.atan2(-side * hit.nz, side * hit.nx) });
+    }
+    return input({ moveZ: 1, cameraYaw: yaw, enterExit: !!boarding && press() });
+  };
+
   return () => {
     if (p.state === 'inVehicle' || p.vehicle) {
       const v = p.vehicle;
@@ -373,11 +404,9 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
       return sail(v, home ? { x: spots.dock.x + (plan.way === 'west' ? -6 : 6), z: spots.dock.z + 19 } : { x: spots.landing.x, z: spots.landing.z - 6 });
     }
     if (p.state === 'swimming') {
-      // (Not into the side of a boat for good.)
       if (m.checkpointReached === 1 && p.pos.z > 815) return input({ moveZ: 1, cameraYaw: Math.atan2(spots.cask.x - p.pos.x, spots.cask.z - p.pos.z) + 0.9 * Math.sin(sim.time * 0.5) });
-      const boat = m.checkpointReached < 2 || p.pos.z > 700 ? m.vehicles.find((v) => v.spec.class === 'boat' && !v.driver && !v.removed) : null;
-      const to = boat ? boat.pos : spots.dock;
-      return input({ moveZ: 1, cameraYaw: Math.atan2(to.x - p.pos.x, to.z - p.pos.z), enterExit: !!boat && press() });
+      const boat = m.checkpointReached < 2 || p.pos.z > 700 ? nearest() : null;
+      return boat ? swim(boat.pos, boat) : swim(spots.dock, null);
     }
     const gun = fight();
     if (gun) return gun;
@@ -392,7 +421,7 @@ export function angelsPlayer(sim: Sim, m: MissionCtx, plan: AngelsPlan): () => P
       return input({});
     }
     if (m.checkpointReached < 3) {
-      const boat = m.vehicles.filter((v) => v.spec.class === 'boat' && v !== patrol() && !v.removed).sort((a, b) => at(a.pos, p.pos) - at(b.pos, p.pos))[0];
+      const boat = nearest();
       // He stays on the sand until the light has gone out of the lagoon, and is behind Willow Island.
       const b = patrol();
       if (plan.careful && m.counter === null && ashoreFor < 110 && p.pos.z > 840 && b && (plan.boat === 'speedboat' ? at(b.pos, p.pos) < 150 : !(b.pos.x > 240 && b.pos.z < 780))) {
