@@ -18,6 +18,7 @@ import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { standSpots, toPlan } from '../placed';
 import { type WallGap, balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
 import { addEastElmLighting } from './eastElm';
+import { blueHouse, PORCH } from './blueHouse';
 import { mapleLighting } from './mapleCourt';
 import { drawLandmark, landmarkTowers } from './landmarks';
 import { drawCrown, drawShaft, drawTop, roofOver, towerColors, towerLooks, type TowerDraw, type TowerLook } from './towers';
@@ -700,7 +701,14 @@ function groundTier(view: CityView, gb: GeoBuilder, front: GeoBuilder, decor: Ge
       } else gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, t.y0, upper ? t.y1 : top, uv, color, wl.u);
       continue;
     }
-    if (upper) gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, uv, color, wl.u);
+    const home = upper && shops && b.special === 'safehouse' && homeBehind(view, b, wl.side);
+    if (upper) gb.wall(wl.x0, wl.z0, wl.x1, wl.z1, top, t.y1, home ? blankUv(uv) : uv, color, wl.u);
+    if (home) {
+      const at = home.spec.run![0] + SIDE_WALL + home.plan.door.x;
+      blueHouse(gb, decor, b, t, wl.side, at, color);
+      const len = Math.hypot(wl.x1 - wl.x0, wl.z1 - wl.z0);
+      view.overhangs.addOnWall(wl.x0, wl.z0, (wl.x1 - wl.x0) / len, (wl.z1 - wl.z0) / len, at - PORCH.half, at + PORCH.half, PORCH.depth, t.y0 + PORCH.underside, b.frame);
+    }
     const plainWall: BandWall | null = shops && uv.kind === 'facade' ? { gb, uv, u: wl.u } : null;
     const main = wl.side === entrance;
     const edges = frontage(view, front, decor, b, wl, t.y0, top, color, main, main && poi ? poi : null, lights, shops, plainWall, tower !== null);
@@ -1363,6 +1371,20 @@ function porch(g: GeoBuilder, ax: number, az: number, ux: number, uz: number, al
   const lx = cx + ux * side * 0.85;
   const lz = cz + uz * side * 0.85;
   const sd = seed - Math.floor(seed);
+  // Give the luminous pane a wall-mounted body. The sides are visible coming down Maple on foot.
+  const iron: RGB = [0.042, 0.054, 0.051];
+  const sconce = (w: number, reach: number, y: number, h: number, tint: RGB) => {
+    const [sx, sz] = span(w, reach);
+    boxAround(g, lx + nx * reach / 2, lz + nz * reach / 2, sx, sz, y0 + y, y0 + y + h, tint);
+  };
+  sconce(0.193, 0.128, 2.064, 0.27, iron);
+  sconce(0.228, 0.17, 2.331, 0.04, iron);
+  if (sill < 0.1) {
+    sconce(0.209, 0.153, 2.032, 0.039, iron);
+    sconce(0.145, 0.119, 2.367, 0.035, [0.47, 0.28, 0.115]);
+    sconce(0.096, 0.082, 2.4, 0.045, iron);
+    sconce(0.202, 0.149, 2.254, 0.012, iron);
+  }
   lampLens(lights, lx, y0 + 2.2, lz, nx, nz, 0.16, 0.26, 0.14, lampGlow('porch', sd));
   lights.halos.push({ cls: 'porch', x: lx + nx * 0.2, y: y0 + 2.2, z: lz + nz * 0.2, size: sill < 0.1 ? 0.42 : 1.1, seed: sd, color: [0.9, 0.6, 0.3] });
   // On the ground: the deck hides it under itself, and it lies on the step, the path and the lawn beyond (laid on the

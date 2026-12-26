@@ -69,7 +69,7 @@ function blankWall(g: GeoBuilder, p: readonly P3[], out: readonly [number, numbe
 /** One of the facade's own windows, its opening 1.58 m wide and 1.59 m tall, in a patch of wall `s` along and `o` out of a frame, its foot `y`. */
 const WINDOW_W = 2.1;
 const WINDOW_H = 2.0;
-function windowPatch(g: GeoBuilder, wl: TierWallFrame, s: number, o: number, y: number, night: number, color: RGB): void {
+export function windowPatch(g: GeoBuilder, wl: TierWallFrame, s: number, o: number, y: number, night: number, color: RGB): void {
   const { w, h } = FACADE_CELL.house;
   // Column 1 of the lowest row has a window; the patch shows 0.22 m under its opening.
   const u0 = (1.5 * w - WINDOW_W / 2) / (w * FACADE_COLS), u1 = (1.5 * w + WINDOW_W / 2) / (w * FACADE_COLS);
