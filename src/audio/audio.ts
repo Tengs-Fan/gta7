@@ -31,6 +31,7 @@ import { Ambience, bentShoreInfo, shoreInfo, whisperDue, type AmbienceFrame, typ
 import { Barks, nearestCharacter } from './barks';
 import { Dialogue } from './dialogue';
 import { dopplerFactor } from './doppler';
+import { DriverCabinSound, type CabinSample } from './driverCabin';
 import { EchoBank } from './echo';
 import { EngineVoice } from './engineVoice';
 import { FieldVoices } from './fieldVoices';
@@ -124,6 +125,7 @@ export class AudioEngine {
   private vehicleBus!: GainNode;
   private noise!: AudioBuffer;
   private engine: EngineVoice | null = null;
+  private cabin?: DriverCabinSound;
   private ambience: Ambience | null = null;
   private gallery: InsidePassage | null = null;
   private westwind: WestwindVoice | null = null;
@@ -1399,6 +1401,19 @@ export class AudioEngine {
     this.sirenNodes = { osc, gain, lfo, lfoGain };
   }
 
+  /** Called after the local driver's windscreen has moved, null in any other view. */
+  updateCabin(sample: CabinSample | null): void {
+    if (!sample || !this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx) {
+      this.cabin?.close();
+      return;
+    }
+    if (!this.cabin && sample.stroke >= 2 && !sample.rain) return;
+    this.safely(() => {
+      this.cabin ??= new DriverCabinSound(this.ctx!, this.vehicleBus, this.noise, this.nodes);
+      this.cabin.update(sample, this.subtitleTimer > 0);
+    });
+  }
+
   update(dt: number, sim: ViewState, inGame: boolean, strides?: StrideSource): void {
     this.frame++;
     // One confirmation per frame, the strongest (a shotgun blast is one tick, a multi-kill one thump).
@@ -1417,6 +1432,7 @@ export class AudioEngine {
     const pv = inGame ? this.me(sim).character.vehicle : null;
     // A wreck or a sinking car has no engine; the radio dies with a wreck.
     const live = pv && !pv.destroyed && !pv.inWater && !pv.removed ? pv : null;
+    if (!live) this.cabin?.close();
     const job = inGame && this.localPlayerId === 0 ? sim.activities.job : null;
     const flight = job?.kind === 'westwind' ? job.pose : null;
     const tram = job?.kind === 'skyTram' ? job : null;
@@ -1598,6 +1614,7 @@ export class AudioEngine {
 
   private stopLocationVoices(): void {
     this.stopGenerator();
+    this.cabin?.close();
     this.swimmers?.clear();
     this.leaveGallery();
     this.leaveFlight();
