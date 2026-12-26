@@ -253,6 +253,8 @@ registerMapCategory({
   blips: (sim, localPlayerId) => {
     const me = playerOf(sim, localPlayerId);
     return activityKinds().flatMap((kind) => {
+      // The parked bikes are available online. Beat the Tram needs the single-player cabin.
+      if (kind === 'tramRun' && me.tag.playerId !== undefined) return [];
       const def = getActivity(kind)!;
       if (!def.site || (def.site.plan && def.site.plan !== sim.world.layout.plan.name)) return [];
       const at = def.site.at(sim.world);
