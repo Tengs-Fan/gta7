@@ -184,7 +184,8 @@ export class Body {
   private brace = 0;
   private cheek = 0;
   private stance = 0;
-  private phone = 0;
+  /** Eased share of the captured arm that lifts a handset to the ear. */
+  phone = 0;
   private reads = 0;
   private back = 0;
   private gaze = 0;

@@ -25,6 +25,8 @@ const SHAPES: Partial<Record<keyof typeof HAND, Shape>> = {
   fist: { bend: all(76, 96, 58), thumb: [[0.6, 0.3, 0.72], [0.7, -0.3, 0.7], [0.3, -0.85, 0.42]] },
   forend: { bend: all(38, 58, 40), thumb: [[0.72, 0.55, 0.42], [0.88, 0.22, 0.42], [0.93, -0.05, 0.35]] },
   point: { bend: [[4, 6, 4], [62, 80, 46], [66, 80, 46], [70, 76, 44]], thumb: [[0.7, 0.42, 0.58], [0.8, -0.2, 0.6], [0.6, -0.5, 0.5]] },
+  // Three fingers laid along the back of the handset, the thumb and little finger around its sides.
+  phone: { bend: [[-4, -9, 3], [1, -14, -2], [-1, -13, 0], [3, -5, 1]], thumb: [[0.52, 0.85, 0.03], [0.94, 0.23, 0.17], [0.98, -0.12, 0.32]] },
   // Round a paper cup, the fingers not closed.
   cup: { bend: all(34, 46, 26), thumb: [[0.66, 0.5, 0.56], [0.8, 0.1, 0.6], [0.82, -0.25, 0.5]] },
   // The first two fingers out, what is between them held there, the others and the thumb folded in.
