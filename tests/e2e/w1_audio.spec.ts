@@ -491,21 +491,39 @@ test.describe('GTA 7 wave-1 audio', () => {
   });
 
   for (const station of ['NEON DRIVE 88.7', '月光電台 95.3']) test(`${station}: the music drives harder at 4 stars within 5 s and is calm again within 15 s of the stars clearing`, async ({ page }) => {
+    // The radio follows game time, capped at 100 ms per frame. Keep rendering light for these real-time checks.
+    await page.addInitScript(() => localStorage.setItem('gta7.settings.v1', JSON.stringify({ quality: 'low' })));
     const errors = await boot(page);
     await newGame(page);
     await quietCar(page);
     await installTaps(page);
     await page.evaluate((station) => {
-      const r = (window as Api).__gta7.game.audio.radio;
+      const w = window as Api;
+      const r = w.__gta7.game.audio.radio;
       while (r.stationName !== station) r.next();
+      // Measure the station's music before its tune-in voice joins it, as in radio_dj.spec.
+      w.__w1.tap('station', r.music);
     }, station);
-    await page.waitForTimeout(2000);
-    // Hats and the bright end of the bass: the share of the spectrum above 2 kHz.
-    const calm = await record(page, 'music', 4000, 100, 2000, 24000);
-    await page.evaluate(() => (window as Api).__gta7.setWanted(4));
-    await page.waitForTimeout(1000);
-    const chase = await record(page, 'music', 4000, 100, 2000, 24000);
-    const i4 = await page.evaluate(() => (window as Api).__gta7.game.audio.radio.intensity as number);
+    await page.waitForFunction(() => (window as Api).__gta7.game.audio.radio.nowPlaying !== null);
+    // Compare the same opening of whatever the station picked. Consecutive windows could otherwise compare
+    // two different sections. Rewind only the playhead, leaving the game's tempo and intensity controls live.
+    const sample = (stars: number) => page.evaluate(async (stars) => {
+      const w = window as Api;
+      const g = w.__gta7;
+      const r = g.game.audio.radio;
+      r.bar = r.step = 0;
+      g.setWanted(stars);
+      // Allow the scheduler's queued sounds to drain. Sample the level and >2 kHz share throughout four seconds.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const samples = await w.__w1.record('station', 4000, 20, 2000, 24000) as Sample[];
+      return { samples, serial: r.songSerial as number, intensity: r.intensity as number };
+    }, stars);
+    const { samples: calm, serial, intensity: i0 } = await sample(0);
+    const { samples: chase, serial: after, intensity: i4 } = await sample(4);
+    expect(after).toBe(serial);
+    expect(i0).toBeLessThan(0.03);
+    expect(meanDb(calm)).toBeGreaterThan(-50);
+    expect(meanDb(chase)).toBeGreaterThan(-50);
     await page.evaluate(() => {
       const g = (window as Api).__gta7;
       g.setWanted(0);
