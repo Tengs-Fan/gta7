@@ -334,8 +334,11 @@ const LAND_GRASS = /* glsl */ `
     over = normalize( over );
     float at = dot( lp, over ) + ( mid - 0.5 ) * 0.5;
     float px = abs( dot( dFdx( lp ), over ) ) + abs( dot( dFdy( lp ), over ) );
-    float plough = smoothstep( 0.7, 0.9, rows.z );
-    float straw = smoothstep( 0.2, 0.4, rows.z ) - plough;
+    // The row kind fades to zero with coverage at the headland. Recover the
+    // actual kind before choosing a furrow spacing or bare soil turns gold.
+    float kind = rows.z / max( rows.w, 0.001 );
+    float plough = smoothstep( 0.7, 0.9, kind );
+    float straw = smoothstep( 0.2, 0.4, kind ) - plough;
     float gauge = mix( 1.5, 0.92, max( plough, straw ) );
     float furrow = sin( at * 6.2832 / gauge ) * ( 1.0 - smoothstep( 0.2, 0.5, px / gauge ) );
     float swath = sin( at * 6.2832 / 6.0 );

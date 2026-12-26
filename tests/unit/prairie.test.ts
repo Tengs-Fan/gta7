@@ -54,7 +54,7 @@ describe('The strips between the Lakefront farms', () => {
     const meadow = new Meadow(view, map, wind);
     scan.mockRestore();
     meadow.setEnabled(true);
-    let hay = 0, cut = 0, straw = 0, weeds = 0, furrows = 0;
+    let hay = 0, cut = 0, straw = 0;
     for (const [cx, cz] of [[-1268, -271], [-1320, 237], [-1373, 280]] as const) {
       for (let n = 0; n < 9; n++) meadow.update(cx, cz);
       for (const mesh of meadow.group.children as THREE.InstancedMesh[]) {
@@ -67,25 +67,24 @@ describe('The strips between the Lakefront farms', () => {
           const k = (iz * map.w + ix) * 4;
           if (!map.rows[k + 3]) continue;
           const tile = mesh.geometry.getAttribute('aTuft').getY(i);
-          if (tile > 1) weeds++;
-          if (map.rows[k + 2] === ROW_KIND.ploughed) furrows++;
-          else if (map.rows[k + 2] === ROW_KIND.stubble) {
-            if (tile === 1 && height < 0.25) straw++;
-          } else if (tile === 0 && height < 0.18) cut++;
-          else if (tile === 1 && height >= 0.24) {
+          const width = Math.hypot(m[16 * i]!, m[16 * i + 2]!);
+          if (map.rows[k + 2] === ROW_KIND.ploughed) throw new Error(`Tuft in fallow soil at ${x}, ${z}`);
+          if (map.rows[k + 2] === ROW_KIND.stubble) {
+            if (tile === 1 && height < 0.25 && width <= 0.34) straw++;
+            else throw new Error(`Uncut clump in stubble at ${x}, ${z}`);
+          } else if (tile === 0 && height < 0.18 && width <= 0.3) cut++;
+          else if (tile === 1 && height >= 0.24 && width <= 0.64) {
             const a = map.rows[k]! - 128, b = map.rows[k + 1]! - 128;
             const d = (a * x + b * z) / Math.hypot(a, b);
             expect(Math.abs(d - Math.round(d / 6) * 6)).toBeLessThan(0.38);
             hay++;
-          }
+          } else throw new Error(`Uncut clump on mown strip at ${x}, ${z}`);
         }
       }
     }
     expect(hay).toBeGreaterThan(20);
     expect(cut).toBeGreaterThan(100);
     expect(straw).toBeGreaterThan(100);
-    expect(weeds).toBe(0);
-    expect(furrows).toBe(0);
   });
 
   it('keeps them clear of traffic, drives, structures, brush and the balloon meadows', () => {

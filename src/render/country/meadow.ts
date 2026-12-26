@@ -209,7 +209,12 @@ export class Meadow {
       const wave = 0.5 + 0.25 * Math.sin(t.x * 0.13 + 1.3 * Math.sin(t.z * 0.11)) + 0.25 * Math.sin(t.z * 0.17 + 1.1 * Math.sin(t.x * 0.09));
       const cover = t.land[4];
       const dry = cover === 'wild' ? (1 - t.land[3]) * 0.95 + (wave - 0.5) * 0.6 > 0.35 + 0.35 * u(1) : cover !== 'mown';
-      const wide = 0.55 + 0.45 * u(2) + 0.25 * t.land[0];
+      // A meadow-wide card cut to ankle height reads as an X from above.
+      // Keep the tufts compact between the looser heaps of cut hay.
+      const wide = cover === 'wild' ? 0.55 + 0.45 * u(2) + 0.25 * t.land[0]
+        : cover === 'windrow' ? 0.4 + 0.24 * u(2)
+        : cover === 'stubble' ? 0.17 + 0.17 * u(2)
+        : 0.15 + 0.15 * u(2);
       // The verges' and the wild grass stand taller than what the stock keep down.
       const tall = cover === 'windrow' ? 0.24 + 0.12 * u(3)
         : cover === 'stubble' ? 0.14 + 0.1 * u(3)
