@@ -7,7 +7,10 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BARK_COOLDOWN, BARK_GAP, Barks, barkVoice } from '../../src/audio/barks';
 import { Dialogue } from '../../src/audio/dialogue';
-import { dispatchClips, SpeechBank } from '../../src/audio/speech';
+import { clipUrl, dispatchClips, SpeechBank } from '../../src/audio/speech';
+import { indexVoices, voiceLoader } from '../../src/audio/voiceFiles';
+import { voiceFamily } from '../../src/audio/voiceFamily';
+import { packVoices } from '../../scripts/assets/speech/packs';
 import { HITS } from '../../src/audio/stations/playlists';
 import { COLOUR_NAMES, COMPASS, COUNTY_ZONES, CRIME_PHRASES, SHERIFF } from '../../src/sim/dispatch';
 import { STORY } from '../../src/sim/missions';
@@ -292,6 +295,42 @@ const filters = (ctx: Ctx) => ctx.made.filter((n) => n.kind === 'biquad').map((n
 const sources = (ctx: Ctx) => ctx.made.filter((n) => n.kind === 'source');
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('compressed voices', () => {
+  it('recovers the original encoded lines in order without decoding, including all three families', () => {
+    const ids = [Object.values(SPEECH.dispatch)[0]!, SPEECH.barks.greet[0]![0]!, Object.values(SPEECH.dialogue).find(id => id.startsWith('dlg-lou-'))!];
+    expect(ids.map(voiceFamily)).toEqual(['dsp', 'bark', 'lou']);
+    const index = indexVoices(Uint8Array.from(packVoices(ids)).buffer);
+    expect([...index.keys()]).toEqual(ids);
+    for (const id of ids) expect(Buffer.from(index.get(id)!).equals(readFileSync(DIR + id + '.mp3'))).toBe(true);
+  });
+
+  it('warms the scanner, plays on a failed pack, and replays a second speaker from the same bytes', async () => {
+    const [line, next] = Object.values(SPEECH.dialogue).filter(id => voiceFamily(id) === 'kit');
+    const street = SPEECH.barks.greet[0]![0]!;
+    const dispatcher = Object.values(SPEECH.dispatch)[0]!;
+    const fetchFile = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (url === 'street.bin') return new Response('', { status: 503 });
+      if (url === 'dispatch.bin') return new Response(Uint8Array.from(packVoices([dispatcher])));
+      if (url === 'kit.bin') return new Response(Uint8Array.from(packVoices([line!, next!])));
+      const id = [street, line!].find(k => clipUrl(k) === url);
+      if (!id) throw Error('Unexpected voice request: ' + url);
+      return new Response(Uint8Array.from(readFileSync(DIR + id + '.mp3')));
+    });
+    const played: Buffer[] = [];
+    const ctx = { decodeAudioData(data: ArrayBuffer) {
+      // The real decoder detaches the supplied buffer.
+      played.push(Buffer.from(structuredClone(data, { transfer: [data] })));
+      return Promise.resolve({} as AudioBuffer);
+    } } as unknown as BaseAudioContext;
+    const load = voiceLoader({ bark: 'street.bin', dsp: 'dispatch.bin', kit: 'kit.bin' });
+    expect(fetchFile).toHaveBeenCalledTimes(2);
+    const ids = [street, dispatcher, line!, next!, line!];
+    for (const id of ids) await load(ctx, id);
+    expect(fetchFile).toHaveBeenCalledTimes(5);
+    ids.forEach((id, i) => expect(played[i]!.equals(readFileSync(DIR + id + '.mp3'))).toBe(true));
+  });
+});
 
 describe('decoded speech budget', () => {
   const ctx = new Ctx() as unknown as BaseAudioContext;

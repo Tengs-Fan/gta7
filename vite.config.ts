@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
+import { voiceFiles } from './scripts/assets/speech/packs';
 
 export default defineConfig({
   // Relative asset paths so the production build works from any static host or sub-path.
   base: './',
+  plugins: [voiceFiles()],
   build: {
     target: 'es2022',
     // Models and textures are fetched by URL at boot; none may become a data: URI.

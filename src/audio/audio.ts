@@ -38,7 +38,8 @@ import { distanceCutoff, EXPLOSION_DUCK_RANGE, Glider, Mixer, mixTargets, OPEN_H
 import { Newsroom } from './newsroom';
 import { Radio } from './radio';
 import { PoliceScanner } from './scanner';
-import { eagerClips, playClip, SpeechBank } from './speech';
+import { playClip, SpeechBank } from './speech';
+import { voiceLoader } from './voiceFiles';
 import { inOrbit } from '../world/orbit';
 import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
@@ -226,9 +227,8 @@ export class AudioEngine {
         const d = this.noise.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
         this.radio.init(ctx, this.musicBus, this.noise, this.nodes);
-        const speech = new SpeechBank(ctx);
+        const speech = new SpeechBank(ctx, voiceLoader(), 32 * 1024 * 1024);
         this.speech = speech;
-        speech.preload(eagerClips());
         this.scanner = new PoliceScanner(ctx, this.sfx, this.noise, speech, this.nodes);
         this.dialogue = new Dialogue(ctx, this.uiBus, speech, this.nodes);
         this.barks = new Barks(ctx, speech, (x, y, z, ref, max) => this.spatial(x, y, z, ref, max), (pan, cutoff) => this.out(pan, cutoff), this.nodes);

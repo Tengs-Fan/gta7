@@ -128,11 +128,6 @@ export function playClip(p: ClipPlay): Promise<{ src: AudioBufferSourceNode; gai
   );
 }
 
-/** Every clip short enough to be wanted at once: dialogue, dispatch phrases and barks. */
-export function eagerClips(): string[] {
-  return [...Object.values(SPEECH.dialogue), ...Object.values(SPEECH.dispatch), ...Object.values(SPEECH.barks).flat(2)];
-}
-
 /** The longest dispatch phrase, in words. */
 const LONGEST = Math.max(1, ...Object.keys(SPEECH.dispatch).map((k) => k.split(' ').length));
 
