@@ -1678,6 +1678,7 @@ export class GameRenderer {
       this.country.tracks?.sync(dt, cam.position, this.me(sim).character, this.crowd.avatars, rain * snow, this.cameraCtl.lookout.active);
       if (this.rain.drops) this.rain.shelterWalkers(this.crowd.canopies);
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd, this.onSwimContact);
+      this.effects.foam.wade(this.me(sim).character, this.crowd.avatars, this.world, this.env.sea, dt, this.onSwimContact);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;

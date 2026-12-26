@@ -2,9 +2,14 @@
 // Both follow the sea's own displacement (render/waves.ts), lit by the scene like the smoke layer.
 
 import * as THREE from 'three';
+import { smoothstep } from '../core/math';
+import type { Character } from '../sim/entities';
+import type { StaticWorld } from '../world/staticWorld';
+import { BootContacts } from '../world/country/kestrelBoots';
+import type { AvatarCrowd } from './avatars';
 import { strokePeriod } from './people/swim';
 import type { SwimContacts } from './people/swimContacts';
-import { WATER_Y } from '../world/constants';
+import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { seaHeightAt, seaWaveUniforms, waveUniformsOf, type SeaWaveUniforms } from './sea';
 import { SEA_WAVES_GLSL, WAVE_UNIFORMS } from './waves';
 
@@ -103,6 +108,8 @@ export class FoamRings {
   private readonly iWash: Float32Array;
   private readonly wash = new Float32Array(WASH_SLOTS * 3);
   private nextWash = 0;
+  private wader?: BootContacts;
+  private readonly feet = new THREE.Vector4();
   private readonly x: Float32Array;
   private readonly z: Float32Array;
   private readonly radius: Float32Array;
@@ -179,6 +186,35 @@ export class FoamRings {
     this.wash[j * 3 + 2] = length;
   }
 
+  /** Follow the local walker's planted foot across the shallows between the crawl and dry sand. */
+  wade(c: Character, avatars: Pick<AvatarCrowd, 'stridePhaseOf' | 'feetOf'>, world: Pick<StaticWorld, 'waterDepth'>,
+    sea: SeaWaveUniforms & { uSeaNear: { value: number } }, dt: number, sound?: SwimContact): void {
+    // Start tracking just before touchdown so a jump lands once, with both feet.
+    if (c.state !== 'normal' || c.pos.y > WATER_Y + 0.4) {
+      this.wader = undefined;
+      return;
+    }
+    if (!(dt > 0)) return;
+    this.wader ??= new BootContacts();
+    const hit = this.wader.update(dt, avatars.stridePhaseOf(c), c.onGround, c.speed, c.vel.y);
+    if (!hit || c.pos.y >= WATER_Y || !avatars.feetOf(c, this.feet)) return;
+    const land = hit === 'land';
+    const x = land ? c.pos.x : hit === 'left' ? this.feet.x : this.feet.z;
+    const z = land ? c.pos.z : hit === 'left' ? this.feet.y : this.feet.w;
+    const bottom = world.waterDepth(x, z, c.pos.y);
+    if (bottom <= 0 || bottom > SWIM_DEPTH + 0.2) return;
+    const swell = seaHeightAt(sea, x, z);
+    const depth = bottom + swell;
+    if (depth < 0.015) return;
+    // Strongest at the shins. Once the boot stays submerged it pushes a quieter swell.
+    const force = (land ? 1 : 0.53 + 0.4 * smoothstep(0.6, 6, c.speed))
+      * (0.23 + 0.77 * smoothstep(0.015, 0.18, depth)) * (1 - 0.47 * smoothstep(0.31, 0.98, depth));
+    sound?.(c.id, 'wade', x, WATER_Y + swell, z, force);
+    if (sea.uSeaNear.value < 0.5) return;
+    this.add(x, z, 0.42 + 0.58 * force, 0.55 + 0.37 * force, 0.56 * force);
+    this.churn(x, z, Math.sin(c.heading), Math.cos(c.heading), 0.14 + 0.12 * force, 0.36, 0.54, 0.72 * force);
+  }
+
   update(dt: number): void {
     let n = 0;
     for (let i = 0; i < this.life.length; i++) {
@@ -216,6 +252,7 @@ export class FoamRings {
   }
 
   clear(): void {
+    this.wader = undefined;
     this.life.fill(0);
     this.next = 0;
     this.nextWash = 0;
@@ -247,7 +284,7 @@ interface SwimEffects {
   swimDrops(x: number, y: number, z: number, outX: number, outZ: number): void;
 }
 
-export type SwimContact = (id: number, kind: 'hand' | 'kick' | 'scull', x: number, y: number, z: number, strength: number) => void;
+export type SwimContact = (id: number, kind: 'hand' | 'kick' | 'scull' | 'wade', x: number, y: number, z: number, strength: number) => void;
 
 /** Hands and feet disturb the water where they touch the swell. Sound works even on tiers without foam. */
 export function swimRipples(

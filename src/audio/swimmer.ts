@@ -5,8 +5,9 @@ import { Rng } from '../core/rng';
 import type { Outlet, Placement } from './barks';
 import type { NodeTally } from './tally';
 
-export type Stroke = 'hand' | 'kick' | 'scull';
+export type Stroke = 'hand' | 'kick' | 'scull' | 'wade';
 type Sound = Stroke | 'speedboat' | 'dinghy';
+type Sample = Exclude<Sound, 'wade'>;
 interface Touch {
   id: number;
   kind: Stroke;
@@ -18,7 +19,8 @@ interface Touch {
 
 const RATE = 24000;
 const LENGTH = { hand: 0.435, kick: 0.242, scull: 0.59, speedboat: 0.22, dinghy: 0.22 };
-const SOURCE = { hand: 'swimHand', kick: 'swimKick', scull: 'swimScull', speedboat: 'boatStep', dinghy: 'boatStep' };
+const SOURCE = { hand: 'swimHand', kick: 'swimKick', scull: 'swimScull', wade: 'wadeStep', speedboat: 'boatStep', dinghy: 'boatStep' };
+const LEVEL = { hand: 0.36, kick: 0.16, scull: 1.48, wade: 0.37 };
 
 /** The splash starts wide, then narrows into the pull under the surface.
  * Small air pockets ring briefly as they rise out of the turbulent water. */
@@ -74,7 +76,7 @@ function deck(d: Float32Array, rubber: boolean, rng: Rng): void {
   }
 }
 
-export function waterSample(kind: Sound, variant: number): Float32Array {
+export function waterSample(kind: Sample, variant: number): Float32Array {
   const d = new Float32Array(Math.round(RATE * LENGTH[kind]));
   const rng = new Rng(54881 + variant);
   if (kind === 'dinghy' || kind === 'speedboat') deck(d, kind === 'dinghy', rng);
@@ -127,8 +129,7 @@ export class SwimmerSounds {
       const local = id === localId;
       const place = this.spatial(x, y, z, local ? 7.5 : 4, 22);
       if (!place) continue;
-      const depth = clamp01(strength);
-      const level = kind === 'hand' ? 0.44 * depth : kind === 'scull' ? 1.06 * depth : 0.13 * depth;
+      const level = LEVEL[kind] * clamp01(strength);
       // Occasionally the reaching palm and the opposite heel hit together.
       const overlap = kind === 'kick' && this.touches.some(c => c.id === id && c.kind === 'hand');
       const volume = level * place.gain * (local ? 1 : 0.72) * (speaking ? 0.57 : 1) * (overlap ? 0.42 : 1);
@@ -144,17 +145,19 @@ export class SwimmerSounds {
 
   private emit(kind: Sound, pan: number, cutoff: number, level: number): void {
     const variant = this.rng.int(0, 3);
-    const key = kind + variant;
+    // Boots displace more water over a longer contact than palms.
+    const sampleKind = kind === 'wade' ? 'hand' : kind;
+    const key = sampleKind + variant;
     let sample = this.samples.get(key);
     if (!sample) {
-      const data = waterSample(kind, variant);
+      const data = waterSample(sampleKind, variant);
       sample = this.ctx.createBuffer(1, data.length, RATE);
       sample.getChannelData(0).set(data);
       this.samples.set(key, sample);
     }
     const src = this.ctx.createBufferSource();
     src.buffer = sample;
-    src.playbackRate.value = this.rng.range(0.91, 1.09);
+    src.playbackRate.value = this.rng.range(0.91, 1.09) * (kind === 'wade' ? 0.79 : 1);
     const gain = this.ctx.createGain();
     gain.gain.value = level * this.rng.range(0.91, 1.05);
     src.connect(gain);
