@@ -1,6 +1,7 @@
 // Whether one can walk from a place to a street. The rows of a bent block can close a yard on all sides (rows.ts leaves a way in
 // only where the yard is worth one), and nothing the player is to fetch may lie in such a yard.
 
+import { WATER_Y } from './constants';
 import type { StaticWorld } from './staticWorld';
 
 /** The step (m) and half a walker's width (m) it is tried with, and the ground (m2) past which a place counts as open. */
@@ -13,27 +14,35 @@ export function reachesStreet(world: StaticWorld, x: number, z: number): boolean
   const goal = world.walk.nodes[world.walk.nearestNode(x, z)]!;
   const key = (i: number, j: number) => i * 4096 + j;
   const seen = new Set([key(0, 0)]);
-  // Nearest the goal first: what is still to try, by whole metres from it.
-  const rings: Array<Array<readonly [number, number]>> = [];
-  const off = (i: number, j: number) => Math.hypot(goal.x - x - i * STEP, goal.z - z - j * STEP);
-  const add = (i: number, j: number) => (rings[Math.floor(off(i, j))] ??= []).push([i, j]);
-  add(0, 0);
-  for (let r = 0, tried = 1; r < rings.length; ) {
-    const at = rings[r]?.pop();
-    if (!at) {
+  // Nearest the goal first. Stack r holds i, j pairs at least r but less than r + 1 metres away.
+  const rings: number[][] = [];
+  const add = (i: number, j: number) => {
+    const ring = Math.floor(Math.hypot(goal.x - x - i * STEP, goal.z - z - j * STEP));
+    (rings[ring] ??= []).push(i, j);
+    return ring;
+  };
+  let r = add(0, 0);
+  const visit = (i: number, j: number) => {
+    const k = key(i, j);
+    if (seen.has(k)) return;
+    seen.add(k);
+    const ground = world.freeGround(x + i * STEP, z + j * STEP, HALF);
+    if (ground === null || ground <= WATER_Y) return;
+    r = Math.min(r, add(i, j));
+  };
+  for (let tried = 1; r < rings.length; ) {
+    const at = rings[r];
+    if (!at?.length) {
       r++;
       continue;
     }
-    const [i, j] = at;
-    if (off(i, j) < 1 || world.isOnRoad(x + i * STEP, z + j * STEP) || ++tried * STEP * STEP > OPEN) return true;
-    for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]] as const) {
-      if (seen.has(key(a, b))) continue;
-      seen.add(key(a, b));
-      const [px, pz] = [x + a * STEP, z + b * STEP];
-      if (!world.isFree(px, pz, HALF) || world.waterDepth(px, pz) >= 0) continue;
-      add(a, b);
-      r = Math.min(r, Math.floor(off(a, b)));
-    }
+    const j = at.pop()!;
+    const i = at.pop()!;
+    if (r === 0 || world.isOnRoad(x + i * STEP, z + j * STEP) || ++tried * STEP * STEP > OPEN) return true;
+    visit(i + 1, j);
+    visit(i - 1, j);
+    visit(i, j + 1);
+    visit(i, j - 1);
   }
   return false;
 }

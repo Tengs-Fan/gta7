@@ -68,6 +68,21 @@ it('lays every package and pickup where one can walk to it from a street, none i
   expect(W.layout.openSpots.filter((s) => W.isFree(s.x, s.z, 0.6) && !reachesStreet(W, s.x, s.z)).length).toBeGreaterThan(0);
 });
 
+it('rechecks the way out of a yard when its obstacles change', () => {
+  const w = new StaticWorld();
+  const { x, z } = w.layout.openSpots.find((s) => {
+    const goal = w.walk.nodes[w.walk.nearestNode(s.x, s.z)]!;
+    return Math.hypot(goal.x - s.x, goal.z - s.z) > 1 && !w.isOnRoad(s.x, s.z) && w.isFree(s.x, s.z, 0.6) && reachesStreet(w, s.x, s.z);
+  })!;
+  const y = w.groundHeight(x, z);
+  const around = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+  const trees = around.map(([dx, dz]) => w.grid.addCircle(x + dx, z + dz, 0.3, y, y + 2, 'tree'));
+  expect(w.isFree(x, z, 0.6)).toBe(true);
+  expect(reachesStreet(w, x, z)).toBe(false);
+  for (const tree of trees) tree.broken = true;
+  expect(reachesStreet(w, x, z)).toBe(true);
+});
+
 it('sounds the surf from the shore it has: loud on the sand, over the canal none, and the way it points there is water', () => {
   const at = (x: number, z: number) => bentShoreInfo(W.layout, x, z, { dist: 0, dirX: 0, dirZ: 0 });
   const shape = W.layout.shape!;
