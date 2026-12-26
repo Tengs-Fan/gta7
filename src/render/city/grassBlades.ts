@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CURB_H } from '../../world/constants';
 import { inPlanRect, planRect, worldBounds, type PlanRect } from '../../world/frame';
+import { greenPaths, type GreenPath } from '../../world/greens';
 import { hashInts, type CityLayout, type Rect } from '../../world/layout';
 import { riseAt } from '../../world/terrain';
 import { gabledPath } from './gables';
@@ -22,6 +23,11 @@ const CELL = 0.125;
 const PER_TILE = (TILE / CELL) ** 2;
 const POOL = 45;
 const BLADES = 7;
+// The root offset and blade lean in tuftGeometry together reach less than 25 cm.
+const EDGE = 0.25;
+const tileBounds = new THREE.Box3();
+const projection = new THREE.Matrix4();
+const frustum = new THREE.Frustum();
 
 interface Lawn {
   /** Whether a tuft may stand at (x, z), `rim` m clear of its edge. */
@@ -73,11 +79,13 @@ function tuftGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** The box round a line of x, z pairs, SHORE_WIDE m wider all round: as far as a lawn by the water reaches. */
+/** How far (m) lawn can reach from an outer kerb. */
 const SHORE_WIDE = 45;
-function boxRound(line: Float64Array): Rect {
+
+/** A margin on all sides of the line of x, z pairs. */
+function boxRound(line: Float64Array, margin: number): Rect {
   const [x, z] = [0, 1].map((o) => Array.from(line).filter((_, k) => k % 2 === o)) as [number[], number[]];
-  return { minX: Math.min(...x) - SHORE_WIDE, maxX: Math.max(...x) + SHORE_WIDE, minZ: Math.min(...z) - SHORE_WIDE, maxZ: Math.max(...z) + SHORE_WIDE };
+  return { minX: Math.min(...x) - margin, maxX: Math.max(...x) + margin, minZ: Math.min(...z) - margin, maxZ: Math.max(...z) + margin };
 }
 
 export class GrassBlades {
@@ -88,10 +96,14 @@ export class GrassBlades {
   private readonly tiles = new Map<string, Lawn[]>();
   private readonly pool: Array<{ mesh: THREE.InstancedMesh; key: string; count: number }> = [];
   private readonly at = new THREE.Vector2(Infinity, Infinity);
+  private readonly ceiling: number;
+  private deferred = false;
   private enabled = false;
 
   constructor(private readonly layout: CityLayout) {
     this.group.name = 'grass-blades';
+    // riseAt adds all overlapping rises. Allow another metre above the roots.
+    this.ceiling = CURB_H + 1 + layout.rises.reduce((h, r) => h + r.height + (r.cut?.bank?.height ?? 0), 0);
     const each = <T>(map: Map<string, T[]>, r: Rect, what: T) => {
       for (let i = Math.floor(r.minX / TILE); i <= Math.floor(r.maxX / TILE); i++) for (let j = Math.floor(r.minZ / TILE); j <= Math.floor(r.maxZ / TILE); j++) {
         const k = `${i},${j}`;
@@ -102,8 +114,16 @@ export class GrassBlades {
     for (const g of layout.ground) if ((g.kind === 'grass' && !isPointLawn(layout, g)) || g.kind === 'yard') each(this.tiles, worldBounds(g.frame, g.rect), { on: (x, z, rim) => inPlanRect(g.frame, g.rect, x, z, -rim), tall: g.kind === 'grass' ? 0.75 : 0.95 });
     // By the water: everywhere the outer kerbs are near.
     const shores = new Map<string, true[]>();
-    for (const k of layout.shape ? layout.kerbs : []) each(shores, boxRound(k.back), true);
-    for (const key of shores.keys()) (this.tiles.get(key) ?? this.tiles.set(key, []).get(key)!).push({ on: (x, z, rim) => shoreLawn(layout, x, z) > rim, tall: 0.75 });
+    for (const k of layout.shape ? layout.kerbs : []) each(shores, boxRound(k.back, SHORE_WIDE), true);
+    // Only a path close enough to touch the tile can displace a tuft. The
+    // grass keeps a rim of at most 12 cm. Allow a metre around each path.
+    const paths = new Map<string, GreenPath[]>();
+    for (const p of greenPaths(layout)) each(paths, boxRound(p.pts, p.width / 2 + 1), p);
+    const empty: GreenPath[] = [];
+    for (const key of shores.keys()) {
+      const near = paths.get(key) ?? empty;
+      (this.tiles.get(key) ?? this.tiles.set(key, []).get(key)!).push({ on: (x, z, rim) => shoreLawn(layout, x, z, near) > rim, tall: 0.75 });
+    }
     for (const w of wedgesOf(layout)) if (w.kind === 'grass' || w.kind === 'yard') each(this.tiles, w.box, { on: (x, z) => onWedge(w, x, z), tall: w.kind === 'grass' ? 0.75 : 0.95 });
     for (const b of [...layout.buildings.map((q) => planRect(q.frame, q.rect)), ...housePaving(layout), ...layout.buildings.filter((q) => q.gabled && !q.gabled.shop).map((q) => planRect(q.frame, gabledPath(q)))]) each(this.houses, worldBounds(b.frame, b), b);
   }
@@ -189,9 +209,15 @@ export class GrassBlades {
   }
 
   /** Each frame: the tiles round the camera at (x, z), redone once it has moved half a metre. */
-  update(x: number, z: number): void {
-    if (!this.enabled || Math.hypot(x - this.at.x, z - this.at.y) < 0.5) return;
-    this.at.set(x, z);
+  update(x: number, z: number, camera?: THREE.Camera): void {
+    if (!this.enabled) return;
+    if (Math.hypot(x - this.at.x, z - this.at.y) >= 0.5) this.at.set(x, z);
+    else if (!this.deferred) return;
+    this.deferred = false;
+    const airborne = camera && camera.position.y > this.ceiling;
+    if (airborne) frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    x = this.at.x;
+    z = this.at.y;
     const want: Array<{ key: string; i: number; j: number; d: number }> = [];
     for (let i = Math.floor((x - REACH) / TILE); i <= Math.floor((x + REACH) / TILE); i++) {
       for (let j = Math.floor((z - REACH) / TILE); j <= Math.floor((z + REACH) / TILE); j++) {
@@ -207,6 +233,16 @@ export class GrassBlades {
     for (const w of want) {
       let slot = this.pool.find((s) => s.key === w.key);
       if (!slot) {
+        // In a flyover nearby tiles can lie entirely below the view. Only the
+        // main camera draws them. A tilt can bring them back without any travel.
+        if (airborne) {
+          tileBounds.min.set(w.i * TILE - EDGE, CURB_H - 1, w.j * TILE - EDGE);
+          tileBounds.max.set((w.i + 1) * TILE + EDGE, this.ceiling, (w.j + 1) * TILE + EDGE);
+          if (!frustum.intersectsBox(tileBounds)) {
+            this.deferred = true;
+            continue;
+          }
+        }
         slot = this.pool.find((s) => !keep.has(s.key));
         if (!slot) break;
         this.fill(slot, w.key, w.i, w.j);

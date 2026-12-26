@@ -1037,13 +1037,13 @@ export class PropsView {
    * than `county` m. `zoom` is how much narrower the camera's field of view is than its base (a scope's 8x): the distance
    * level sees a tree 80 m off through it as 10 m away.
    */
-  cull(x: number, z: number, city: number, county: number, zoom = 1): void {
+  cull(x: number, z: number, city: number, county: number, zoom = 1, camera?: THREE.Camera): void {
     this.visibility.update(x, z, city);
     this.countyVisibility.update(x, z, county);
     this.cullSignalQuads();
     this.pickLods(x, z, zoom);
     this.pickPlanters(x, z, zoom);
-    this.grass.update(x, z);
+    this.grass.update(x, z, camera);
     this.litter.update(x, z);
   }
 

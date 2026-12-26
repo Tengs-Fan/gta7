@@ -18,14 +18,26 @@ import { Curve, KerbLine, type P } from './shapes';
 
 /** The squares (m) a NearIndex sorts its curves' pieces into. */
 const SQUARE = 16;
+const STRIDE = 4096;
+
+/** A measured piece shared by every square it reaches. */
+interface Piece {
+  curve: number;
+  s: number;
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  length: number;
+}
 
 /** Which piece of many curves lies nearest a point, up to `reach` m away. */
 export class NearIndex {
-  private readonly squares = new Map<number, number[]>();
+  private readonly squares = new Map<number, Piece[]>();
 
   /** `keep`: which pieces count (all of them when left out). */
   constructor(
-    private readonly curves: readonly Curve[],
+    curves: readonly Curve[],
     readonly reach: number,
     keep: (curve: number, piece: number) => boolean = () => true,
   ) {
@@ -34,44 +46,58 @@ export class NearIndex {
         if (!keep(n, i)) continue;
         const j = (i + 1) % c.n;
         const [ax, az, bx, bz] = [c.pts[2 * i]!, c.pts[2 * i + 1]!, c.pts[2 * j]!, c.pts[2 * j + 1]!];
+        const length = c.s[i + 1]! - c.s[i]!;
+        const piece = { curve: n, s: c.s[i]!, x: ax, z: az, dx: (bx - ax) / length, dz: (bz - az) / length, length };
         const at = (v: number) => Math.floor(v / SQUARE);
         for (let z = at(Math.min(az, bz) - reach); z <= at(Math.max(az, bz) + reach); z++) for (let x = at(Math.min(ax, bx) - reach); x <= at(Math.max(ax, bx) + reach); x++) {
-          const key = z * 4096 + x;
+          const key = z * STRIDE + x;
           const list = this.squares.get(key);
-          if (list) list.push(n, i);
-          else this.squares.set(key, [n, i]);
+          if (list) list.push(piece);
+          else this.squares.set(key, [piece]);
         }
       }
     });
+    // Within each square a piece can get at most one half-diagonal closer than at
+    // the centre, and the nearest piece at most one half-diagonal farther away.
+    // Keep the original ordering and an extra centimetre for the ties in near().
+    for (const [key, list] of this.squares) {
+      const row = Math.round(key / STRIDE);
+      const x = (key - row * STRIDE + 0.5) * SQUARE;
+      const z = (row + 0.5) * SQUARE;
+      const distances = list.map((p) => {
+        const rx = x - p.x, rz = z - p.z;
+        const t = Math.max(0, Math.min(p.length, rx * p.dx + rz * p.dz));
+        return Math.sqrt((rx - p.dx * t) ** 2 + (rz - p.dz * t) ** 2);
+      });
+      const max = Math.min(this.reach, ...distances) + Math.SQRT2 * SQUARE + 0.01;
+      this.squares.set(key, list.filter((_, k) => distances[k]! <= max));
+    }
   }
 
   /** The nearest curve, metres along it, and how far (m) the point lies to its right; null beyond the reach. */
   near(x: number, z: number): { curve: number; s: number; right: number } | null {
-    const list = this.squares.get(Math.floor(z / SQUARE) * 4096 + Math.floor(x / SQUARE));
+    const list = this.squares.get(Math.floor(z / SQUARE) * STRIDE + Math.floor(x / SQUARE));
     if (!list) return null;
     let best = this.reach * this.reach;
-    let out: { curve: number; s: number; right: number } | null = null;
-    let square = -1;
-    for (let k = 0; k < list.length; k += 2) {
-      const c = this.curves[list[k]!]!;
-      const i = list[k + 1]!;
-      const j = (i + 1) % c.n;
-      const l = c.s[i + 1]! - c.s[i]!;
-      const dx = (c.pts[2 * j]! - c.pts[2 * i]!) / l;
-      const dz = (c.pts[2 * j + 1]! - c.pts[2 * i + 1]!) / l;
-      const rx = x - c.pts[2 * i]!;
-      const rz = z - c.pts[2 * i + 1]!;
-      const t = Math.max(0, Math.min(l, rx * dx + rz * dz));
-      const d2 = (rx - dx * t) ** 2 + (rz - dz * t) ** 2;
+    let found: Piece | undefined;
+    let along = 0, right = 0, square = -1;
+    for (let k = 0; k < list.length; k++) {
+      const p = list[k]!;
+      const rx = x - p.x;
+      const rz = z - p.z;
+      const t = Math.max(0, Math.min(p.length, rx * p.dx + rz * p.dz));
+      const d2 = (rx - p.dx * t) ** 2 + (rz - p.dz * t) ** 2;
       if (d2 > best + 1e-6) continue;
       // Two pieces as near share the corner the point lies off: the one it lies squarer to says which side it is on.
-      const off = rz * dx - rx * dz;
-      if (out && d2 > best - 1e-6 && Math.abs(off) <= square) continue;
+      const off = rz * p.dx - rx * p.dz;
+      if (found && d2 > best - 1e-6 && Math.abs(off) <= square) continue;
       best = Math.min(best, d2);
       square = Math.abs(off);
-      out = { curve: list[k]!, s: c.s[i]! + t, right: off >= 0 ? Math.sqrt(d2) : -Math.sqrt(d2) };
+      found = p;
+      along = p.s + t;
+      right = off >= 0 ? Math.sqrt(d2) : -Math.sqrt(d2);
     }
-    return out;
+    return found ? { curve: found.curve, s: along, right } : null;
   }
 }
 
@@ -168,14 +194,14 @@ function turfIn(bluffs: Bluffs, rises: readonly Rise[], x: number, z: number): n
 }
 
 /** The same at any place of the city, for what grows there: clear of the paths too. */
-export function shoreLawn(layout: CityLayout, x: number, z: number): number {
-  if (quayAt(layout.plan, x, z)?.use === 'sand') return -FAR;
+export function shoreLawn(layout: CityLayout, x: number, z: number, paths = greenPaths(layout)): number {
+  if (!layout.shape?.isLand(x, z) || quayAt(layout.plan, x, z)?.use === 'sand') return -FAR;
   const { kerbs, index } = outerKerbs(layout);
   const n = index.near(x, z);
-  if (!layout.shape?.isLand(x, z) || !n || n.right < SIDEWALK_W || (beachX(layout.beach.top, z) ?? Infinity) - BOARDWALK_W - 12 < x) return -FAR;
+  if (!n || n.right < SIDEWALK_W || (beachX(layout.beach.top, z) ?? Infinity) - BOARDWALK_W - 12 < x) return -FAR;
   let lawn = lawnIn(layout, x, z, n.right - SIDEWALK_W, kerbs[n.curve]!.kind === 'ring');
   if (lawn > 0 && onBluffs(layout.rises, x, z)) lawn = Math.min(lawn, turfIn(bluffsOf(layout)!, layout.rises, x, z));
-  if (lawn > 0) for (const p of greenPaths(layout)) if (Math.hypot(p.pts[0]! - x, p.pts[1]! - z) < 50) lawn = Math.min(lawn, nearestOnLine(p.pts, x, z).d - p.width / 2);
+  if (lawn > 0) for (const p of paths) if (Math.hypot(p.pts[0]! - x, p.pts[1]! - z) < 50) lawn = Math.min(lawn, nearestOnLine(p.pts, x, z).d - p.width / 2);
   return lawn;
 }
 

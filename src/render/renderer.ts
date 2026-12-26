@@ -1602,7 +1602,7 @@ export class GameRenderer {
     // at night.
     const reach = this.env.fogReach + COUNTRY_FOG_MARGIN;
     const cityReach = cam.position.x < this.world.bounds.landMinX ? reach : Infinity;
-    if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach, this.cameraCtl.baseFov / cam.fov);
+    if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach, this.cameraCtl.baseFov / cam.fov, cam);
     this.sites.cull(cam.position.x, cam.position.z, cityReach);
     // Signals run on the sim clock, the one drivers and pedestrians obey.
     this.props.update(this.time, night, sim ? sim.time : this.time, this.env.lamps);
