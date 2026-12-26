@@ -4,11 +4,20 @@ import { Matrix4, Vector3 } from 'three';
 import { clamp, lerp, smoothstep, wrapAngle } from '../../core/math';
 import type { Character, Vehicle } from '../../sim/entities';
 import { boatBoardProgress, boardsFromWater } from '../../sim/entry';
-import { SKELETON } from '../../sim/pose';
+import { SKELETON, SWIM_TREAD_LEAN } from '../../sim/pose';
 import { WATER_Y } from '../../world/constants';
 import { boatModel } from '../boatModels';
 import { hullSection } from '../hullGeometry';
 import type { RiderSeatLayout } from '../riders';
+
+export interface BoatExit {
+  readonly v: Vehicle;
+  readonly seat: number;
+  readonly wet: boolean;
+  readonly yaw: number;
+  readonly duration: number;
+  t: number;
+}
 
 export class BoatBoarding {
   readonly hip = new Vector3();
@@ -24,6 +33,63 @@ export class BoatBoarding {
   private readonly inverse = new Matrix4();
   private readonly start = new Vector3();
   private readonly edge = new Vector3();
+
+  /** Leave the wheel, brace on the side, then either hop onto the pier or drop feet first and tread water. */
+  leave(c: Character, exit: BoatExit, frame: Matrix4, seat: RiderSeatLayout, swell: number): void {
+    const { v, wet, yaw, t } = exit;
+    const s = c.appearance.height;
+    const y = wet ? WATER_Y + swell - 0.47 * s : c.pos.y + SKELETON.hipY * s;
+    const end = this.start.set(c.pos.x, y, c.pos.z).applyMatrix4(this.inverse.copy(frame).invert());
+    const boat = boatModel(v.kind);
+    const tube = boat.style === 'dinghy';
+    const side = yaw < 0 ? -1 : 1;
+    const z = tube ? -0.28 : -0.51;
+    const rail = hullSection(boat.hull, 0.5 + z / boat.length);
+    const rim = this.edge.set(side * rail.sheerX, tube ? 0.51 : rail.sheerY + 0.09, z);
+    const rise = smoothstep(0, wet ? 0.32 : 0.47, t);
+    const over = smoothstep(0.04, wet ? 0.82 : 0.94, t);
+    const land = smoothstep(wet ? 0.31 : 0.44, wet ? 0.94 : 1, t);
+    const peak = rim.y + (wet ? 0.49 : 0.62) * s;
+    const leap = wet ? 0 : (0.43 + 0.18 * Math.max(0, end.y - peak)) * Math.sin(Math.PI * land) - 0.12 * Math.sin(Math.PI * smoothstep(0.78, 1, t));
+    this.hip.set(
+      lerp(seat.hip.x, end.x, over),
+      lerp(lerp(seat.hip.y, peak, rise), end.y, land) + leap,
+      lerp(seat.hip.z, end.z, over) - (tube ? 0.09 : 0.19) * Math.sin(Math.PI * over),
+    );
+    const out = yaw * smoothstep(0.04, 0.5, t);
+    this.yaw = out + wrapAngle(c.heading - v.heading - out) * smoothstep(0.54, 1, t);
+    this.pitch = lerp(lerp(-seat.recline, 0.51, smoothstep(0, 0.24, t)), wet ? SWIM_TREAD_LEAN : 0, smoothstep(0.31, 0.95, t));
+    this.head = -0.85 * this.pitch;
+    this.stroke = wet ? smoothstep(0.62, 1, t) : 0;
+    this.wheel = t < 0.055;
+    const release = smoothstep(0.02, 0.35, t);
+    const spread = Math.sin(Math.PI * t);
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    for (const i of [0, 1] as const) {
+      const sd = i ? -1 : 1;
+      const lead = side === sd;
+      const hand = seat.hands[i];
+      const arm = sd * (0.31 + 0.33 * spread) * s;
+      const brace = lead ? 1 - smoothstep(0.24, 0.55, t) : 0;
+      this.hands[i].set(
+        lerp(hand.x, lerp(this.hip.x + cos * arm, rim.x, brace), release),
+        lerp(hand.y, lerp(this.hip.y + (0.42 * spread - 0.06) * s, rim.y, brace), release),
+        lerp(hand.z, lerp(this.hip.z - sin * arm, rim.z, brace), release),
+      );
+      const sole = seat.feet[i];
+      const delay = lead ? 0 : 0.12;
+      const up = smoothstep(0.045 + delay, 0.37 + delay, t);
+      const down = smoothstep((wet ? 0.33 : 0.55) + delay, 0.88 + delay, t);
+      const stride = (lead ? 0.27 : -0.2) * spread * s;
+      const tuck = wet ? 0 : (lead ? 0.26 : 0.13) * Math.sin(Math.PI * smoothstep(0.36 + delay, 0.77 + delay, t));
+      this.feet[i].set(
+        lerp(sole.x, this.hip.x + cos * sd * 0.12 + sin * stride, up),
+        lerp(lerp(sole.y, rim.y + 0.1, up), this.hip.y - SKELETON.hipY * s, down) + tuck,
+        lerp(sole.z, this.hip.z - sin * sd * 0.12 + cos * stride, up),
+      );
+      this.yawFeet[i] = this.yaw * up;
+    }
+  }
 
   /** Water and pier heights are world coordinates. Once his weight is on the rail he moves with the boat. */
   sample(c: Character, v: Vehicle, frame: Matrix4, seat: RiderSeatLayout, swell: number, crawl: number): void {

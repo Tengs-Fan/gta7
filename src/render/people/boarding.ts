@@ -5,6 +5,8 @@
 import { clamp, lerp, moveTowards, smoothstep, wrapAngle } from '../../core/math';
 import type { Character, Vehicle } from '../../sim/entities';
 import { seatSide } from '../../sim/pose';
+import { WATER_Y } from '../../world/constants';
+import type { BoatExit } from './boatBoarding';
 import { bikeModel } from '../bikeModels';
 import { DOOR_OPEN, type DoorPlace } from '../carDoors';
 import { inStreetcar, seatOf, STREETCAR_FLOOR } from '../streetcarSeats';
@@ -92,6 +94,7 @@ interface Swing {
 
 interface Last {
   v: Vehicle | null;
+  exit?: BoatExit;
   seat: number;
   x: number;
   z: number;
@@ -136,11 +139,15 @@ export class Boarding {
     this.doors.clear();
   }
 
+  boatExit(c: Character): BoatExit | undefined {
+    return this.last.get(c)?.exit;
+  }
+
   /** Follows `c` for a frame, seen or not; how he goes in or out, or null when he does neither. */
   follow(c: Character, camX: number, camZ: number): Passage | null {
     const was = this.last.get(c);
     const v = c.state === 'inVehicle' ? c.vehicle : null;
-    const now = was ?? { v: null, seat: 0, x: 0, z: 0, frame: -1 };
+    const now: Last = was ?? { v: null, seat: 0, x: 0, z: 0, frame: -1 };
     const [px, pz, pv, ps] = [now.x, now.z, now.v, now.seat];
     const fresh = now.frame !== this.frame - 1;
     now.frame = this.frame;
@@ -151,7 +158,24 @@ export class Boarding {
     if (!was) this.last.set(c, now);
     let p = this.passages.get(c);
     if (p && (p.v.removed || p.v.destroyed || c.state === 'dead' || c.state === 'swimming' || p.v.pos.y - c.pos.y > 2)) p = this.stop(c);
-    if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > RANGE * RANGE) return this.stop(c) ?? null;
+    if ((c.pos.x - camX) ** 2 + (c.pos.z - camZ) ** 2 > RANGE * RANGE) {
+      if (now.exit) delete now.exit;
+      return this.stop(c) ?? null;
+    }
+    // The simulation puts him safely beside the boat immediately. Draw the step across from his old seat.
+    if (!fresh && pv?.spec.class === 'boat' && !pv.destroyed && !pv.removed && (c.state === 'normal' || c.state === 'swimming')) {
+      const [x, z] = local(pv, c.pos.x, c.pos.z);
+      const distance = Math.hypot(x, z);
+      if (distance <= pv.halfL + 3.3) {
+        const wet = (c.pos.y <= WATER_Y && !c.onGround) || c.state === 'swimming';
+        now.exit = { v: pv, seat: ps, wet, yaw: Math.atan2(x, z), t: 0, duration: wet ? 0.56 : 0.58 + 0.065 * distance };
+      }
+    }
+    if (now.exit) {
+      const e = now.exit;
+      e.t += this.dt / e.duration;
+      if (e.t >= 1 || e.v.removed || e.v.destroyed || (c.state !== 'normal' && c.state !== 'swimming') || c.aiming) delete now.exit;
+    }
     if (c.state === 'entering') {
       const to = c.enterTarget;
       if (!to || !passable(to)) return null;

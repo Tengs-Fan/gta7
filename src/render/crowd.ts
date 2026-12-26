@@ -46,7 +46,7 @@ import { onDrawn, riderMount, type RiderMount } from './riders';
 import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { inStreetcar, seatOf, STREETCAR_FLOOR, STREETCAR_SIT } from './streetcarSeats';
-import { BoatBoarding } from './people/boatBoarding';
+import { BoatBoarding, type BoatExit } from './people/boatBoarding';
 import { Boarding, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
 import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat, type SeatBody } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
@@ -2331,6 +2331,14 @@ export class CrowdView {
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
+    const exit = this.boarding.boatExit(c);
+    if (exit) {
+      const mount = riderMount(exit.v);
+      if (mount) {
+        anim.crawl = 0;
+        return this.riding(c, exit.v, mount, 0, anim, exit);
+      }
+    }
     if (c.state === 'entering' && c.enterTarget?.spec.class === 'boat') {
       const mount = riderMount(c.enterTarget);
       if (mount) {
@@ -5144,10 +5152,10 @@ export class CrowdView {
    * seat says, the hands on the bars, wheel or tiller and the soles on the pegs or the deck, all carried by the body as
    * drawn (a bike's lean and wheelie). A shooter holds his gun out to his side instead of the grip on that side.
    */
-  private riding(c: Character, v: Vehicle | null, mount = v ? riderMount(v) : null, nod = 0, boarding?: Anim): void {
+  private riding(c: Character, v: Vehicle | null, mount = v ? riderMount(v) : null, nod = 0, boarding?: Anim, exit?: BoatExit): void {
     if (!mount || mount.seats.length === 0) return;
     if (v && mount.bike && this.avatars.posing) return this.onBike(c, v, mount, mount.bike, null);
-    const seat = mount.seats[boarding ? 0 : Math.min(c.seat, mount.seats.length - 1)]!;
+    const seat = mount.seats[Math.min(exit?.seat ?? (boarding ? 0 : c.seat), mount.seats.length - 1)]!;
     const a = c.appearance;
     const s = a.height;
     const frame = S.frame.copy(mount.frame.matrixWorld);
@@ -5158,7 +5166,9 @@ export class CrowdView {
     let climb: BoatBoarding | null = null;
     if (boarding && v) {
       climb = this.overRail;
-      climb.sample(c, v, frame, seat, seaHeightAt(this.sea, c.pos.x, c.pos.z), boarding.crawl);
+      const swell = seaHeightAt(this.sea, c.pos.x, c.pos.z);
+      if (exit) climb.leave(c, exit, frame, seat, swell);
+      else climb.sample(c, v, frame, seat, swell, boarding.crawl);
       if (climb.stroke > 0) boarding.stroke = (boarding.stroke + this.dt / (2 * strokePeriod(1.8))) % 1;
       vrot.multiply(S.rot.makeRotationY(climb.yaw));
       S.vleft.setFromMatrixColumn(vrot, 0);
