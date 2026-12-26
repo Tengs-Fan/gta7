@@ -4,22 +4,25 @@
 // The engine's PeriodicWave is built once per vehicle kind.
 //
 //   slow noise -> jitter -> pulse oscillator frequency
-//   pulse oscillator -> low-pass x2 -> body -------------+
-//   noise -> exhaust low-pass -> makeup -> exhaust gain -+-> dip -> out
-//   noise -> road band-pass (170 Hz) -> roar ---------------> out
-//   noise -> high-pass -> low-pass -> wind ------------------> out
-//   noise -> two resonant band-passes -> flutter -> squeal --> out
-//   noise -> wide band-pass -> scrub ------------------------> out
+//   pulse oscillator -> low-pass x2 -> pressure -> body -------+
+//   noise -> pulse modulation -> intake filters -> intake -----+-> dip -+
+//   noise -> exhaust low-pass -> makeup -> exhaust gain -------+        |
+//   noise -> road band-pass (170 Hz) -> roar ---------------------------+
+//   noise -> tread band-pass -> surface flutter -> tread ---------------+-> focus --> out
+//   noise -> high-pass -> low-pass -> wind -----------------------------+
+//   noise -> two resonant band-passes -> flutter -> squeal -------------+
+//   noise -> wide band-pass -> scrub -----------------------------------+
 //   slow noise -> wobble -> band centres; slow noise -> flutter depth -> flutter gain
 //
 // The squeal is noise, not a tone: two steady tones a few hertz apart beat like a bell.
 // Its bands wander and its level flutters with the noise buffer played back a few thousand times slower,
 // a smooth random wave.
 
+import { smoothstep } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import type { VehicleKind } from '../sim/specs';
 import { Glider } from './mixer';
-import { engineProfile, engineParams, engineWave, launchSlip, squealParams, SQUEAL_OVERTONE, type EngineParams, type SquealParams } from './vehicleProfiles';
+import { dbToGain, driveParams, ENGINE_HARMONICS, engineProfile, engineWave, launchSlip, squealParams, SQUEAL_OVERTONE, type DriveParams, type SquealParams } from './vehicleProfiles';
 
 /** The upshift dip: -6 dB for about 80 ms. */
 export const SHIFT_DIP = { gain: 0.5, fall: 0.015, hold: 0.05, rise: 0.02 } as const;
@@ -37,19 +40,29 @@ const FLUTTER_RATE = 0.0015;
 const NO_PEAK_DB = -3.01;
 /** The combustion jitter changes every ~2 ms, several times per cycle at any rpm. */
 const JITTER_RATE = 0.01;
+const DIALOGUE_GAIN = dbToGain(-4);
 
 export class EngineVoice {
   private readonly osc: OscillatorNode;
   private readonly jitter: GainNode;
+  private readonly wander: GainNode;
   private readonly lowpass: BiquadFilterNode;
   private readonly lowpass2: BiquadFilterNode;
   private readonly body: GainNode;
+  private readonly pressure: GainNode;
+  private readonly intake: BiquadFilterNode;
+  private readonly intakeDepth: GainNode;
+  private readonly intakeGain: GainNode;
   private readonly exhaust: BiquadFilterNode;
   private readonly exhaustGain: GainNode;
-  /** Gear-change dip on the engine (pulse and exhaust), scheduled explicitly. */
+  /** Gear-change dip on the engine (pulses, intake and exhaust), scheduled explicitly. */
   readonly dip: GainNode;
+  private readonly focus: GainNode;
   private readonly roarFilter: BiquadFilterNode;
   private readonly roarGain: GainNode;
+  private readonly tread: BiquadFilterNode;
+  private readonly treadGain: GainNode;
+  private readonly treadDepth: GainNode;
   private readonly windFilter: BiquadFilterNode;
   private readonly windLow: BiquadFilterNode;
   private readonly windGain: GainNode;
@@ -63,7 +76,7 @@ export class EngineVoice {
   private readonly sq = {} as SquealParams;
   private readonly glide = new Glider();
   private readonly waves = new Map<VehicleKind, PeriodicWave>();
-  private readonly p = {} as EngineParams;
+  private readonly p = {} as DriveParams;
   /** Every level stage, faded out together when the player leaves the car. */
   private readonly levelNodes: readonly GainNode[];
   private kind: VehicleKind | null = null;
@@ -93,6 +106,10 @@ export class EngineVoice {
     this.lowpass = filter('lowpass', 900, NO_PEAK_DB);
     this.lowpass2 = filter('lowpass', 900, NO_PEAK_DB);
     this.body = gain();
+    this.pressure = gain();
+    this.intake = filter('bandpass', 480, 0.8);
+    this.intakeGain = gain();
+    this.focus = ctx.createGain();
     this.exhaust = filter('lowpass', 150, NO_PEAK_DB);
     const exhaustMakeup = ctx.createGain();
     exhaustMakeup.gain.value = EXHAUST_MAKEUP;
@@ -101,6 +118,9 @@ export class EngineVoice {
     this.dip.gain.value = 1;
     this.roarFilter = filter('bandpass', 170, 0.9);
     this.roarGain = gain();
+    this.tread = filter('bandpass', 650, 1.3);
+    this.treadGain = gain();
+    this.treadDepth = gain();
     this.windFilter = filter('highpass', 150, NO_PEAK_DB);
     this.windLow = filter('lowpass', 1300, NO_PEAK_DB);
     this.windGain = gain();
@@ -132,23 +152,52 @@ export class EngineVoice {
     this.jitter = gain();
     loop(JITTER_RATE, 0.9).connect(this.jitter);
     this.jitter.connect(this.osc.frequency);
+    this.wander = gain();
+    wobble.connect(this.wander);
+    chatter.connect(this.wander);
+    this.wander.connect(this.osc.frequency);
 
     this.osc.connect(this.lowpass);
     this.lowpass.connect(this.lowpass2);
-    this.lowpass2.connect(this.body);
+    const burn = ctx.createGain();
+    this.lowpass2.connect(burn);
+    chatter.connect(this.pressure);
+    this.pressure.connect(burn.gain);
+    burn.connect(this.body);
     this.body.connect(this.dip);
+    // Turbulent airflow in the intake follows the pressure pulses. Modulation before the filter
+    // gives the body a fixed resonance as the firing rate climbs through it.
+    const breath = ctx.createGain();
+    this.intakeDepth = gain();
+    this.lowpass2.connect(this.intakeDepth);
+    this.intakeDepth.connect(breath.gain);
+    loop(1, 0.7).connect(breath);
+    breath.connect(this.intake);
+    const airLow = filter('lowpass', 1250, NO_PEAK_DB);
+    this.intake.connect(airLow);
+    airLow.connect(this.intakeGain);
+    this.intakeGain.connect(this.dip);
     src.connect(this.exhaust);
     this.exhaust.connect(exhaustMakeup);
     exhaustMakeup.connect(this.exhaustGain);
     this.exhaustGain.connect(this.dip);
-    this.dip.connect(out);
+    this.dip.connect(this.focus);
+    this.focus.connect(out);
     src.connect(this.roarFilter);
     this.roarFilter.connect(this.roarGain);
-    this.roarGain.connect(out);
+    this.roarGain.connect(this.focus);
+    const treadFlutter = ctx.createGain();
+    wobble.connect(this.treadDepth);
+    chatter.connect(this.treadDepth);
+    this.treadDepth.connect(treadFlutter.gain);
+    src.connect(this.tread);
+    this.tread.connect(treadFlutter);
+    treadFlutter.connect(this.treadGain);
+    this.treadGain.connect(this.focus);
     src.connect(this.windFilter);
     this.windFilter.connect(this.windLow);
     this.windLow.connect(this.windGain);
-    this.windGain.connect(out);
+    this.windGain.connect(this.focus);
     src.connect(this.squealLow);
     src.connect(this.squealHigh);
     this.squealLow.connect(makeup);
@@ -156,10 +205,10 @@ export class EngineVoice {
     squealHighGain.connect(makeup);
     makeup.connect(flutter);
     flutter.connect(this.squealGain);
-    this.squealGain.connect(out);
+    this.squealGain.connect(this.focus);
     src.connect(scrub);
     scrub.connect(this.scrubGain);
-    this.scrubGain.connect(out);
+    this.scrubGain.connect(this.focus);
     wobble.connect(this.wobbleLow);
     wobble.connect(this.wobbleHigh);
     this.wobbleLow.connect(this.squealLow.frequency);
@@ -167,7 +216,7 @@ export class EngineVoice {
     chatter.connect(this.flutterDepth);
     this.flutterDepth.connect(flutter.gain);
     this.osc.start();
-    this.levelNodes = [this.body, this.exhaustGain, this.roarGain, this.windGain, this.squealGain, this.scrubGain];
+    this.levelNodes = [this.body, this.intakeGain, this.exhaustGain, this.roarGain, this.treadGain, this.windGain, this.squealGain, this.scrubGain];
   }
 
   /** The vehicle kind whose wave is loaded (null before the first car). */
@@ -175,11 +224,11 @@ export class EngineVoice {
     return this.kind;
   }
 
-  private setKind(kind: VehicleKind): void {
+  private setKind(kind: VehicleKind, road: boolean): void {
     this.kind = kind;
     let wave = this.waves.get(kind);
     if (!wave) {
-      const { real, imag } = engineWave(engineProfile(kind));
+      const { real, imag } = engineWave(engineProfile(kind), ENGINE_HARMONICS, road);
       wave = this.ctx.createPeriodicWave(real, imag, { disableNormalization: true });
       this.waves.set(kind, wave);
       this.wavesBuilt++;
@@ -191,39 +240,57 @@ export class EngineVoice {
    * Follows the player's vehicle (null when on foot, wrecked or sinking: everything fades out).
    * `soft` ground (sand, grass) roars louder.
    */
-  update(v: Vehicle | null, now: number, soft: boolean): void {
+  update(v: Vehicle | null, now: number, soft: boolean, speech = false): void {
     const g = this.glide;
     if (!v) {
       this.vehicle = null;
       for (const node of this.levelNodes) g.set(node.gain, 0, now, 0.08);
       return;
     }
-    if (v.kind !== this.kind) this.setKind(v.kind);
+    const road = v.spec.class !== 'boat';
+    if (v.kind !== this.kind) this.setKind(v.kind, road);
     if (v !== this.vehicle) {
       // A new car starts in whatever gear it is in, without a shift.
       this.vehicle = v;
       this.gear = v.gear;
     }
-    const p = engineParams(v.kind, v.rpm, v.controls.throttle, v.speed, soft, this.p);
-    g.set(this.osc.frequency, p.cycleHz, now, 0.03, 0.002);
+    const p = driveParams(v, soft, this.p);
+    g.set(this.osc.frequency, p.cycleHz, now, road ? 0.063 : 0.03, 0.002);
     g.set(this.jitter.gain, p.jitterHz, now, 0.05);
+    g.set(this.wander.gain, p.wanderHz, now, 0.05);
     g.set(this.lowpass.frequency, p.lowpassHz, now, 0.06);
     g.set(this.lowpass2.frequency, p.lowpassHz, now, 0.06);
     g.set(this.body.gain, p.level, now, 0.06);
+    g.set(this.pressure.gain, p.pressure, now, 0.08);
+    g.set(this.intake.frequency, p.intakeHz, now, 0.07);
+    g.set(this.intakeDepth.gain, p.intakeDepth, now, 0.08);
+    g.set(this.intakeGain.gain, p.intakeLevel, now, 0.04);
     g.set(this.exhaust.frequency, p.exhaustHz, now, 0.04);
     g.set(this.exhaustGain.gain, p.exhaustLevel, now, 0.06);
-    g.set(this.roarGain.gain, v.airborne ? 0 : p.roar, now, 0.1);
+    g.set(this.roarGain.gain, p.roar, now, 0.1);
+    g.set(this.tread.frequency, p.treadHz, now, 0.08);
+    g.set(this.treadDepth.gain, p.treadDepth, now, 0.08);
+    g.set(this.treadGain.gain, p.treadLevel, now, 0.06);
     g.set(this.windGain.gain, p.wind, now, 0.15);
+    // The sim starts a 250 ms timer on a solid hit. Let its crack through, then recover as it decays.
+    const hit = road ? smoothstep(0, 0.16, v.impactTimer) : 0;
+    const impact = 1 - (0.32 + 0.42 * smoothstep(0, 0.18, v.loose)) * hit;
+    // Dialogue lowers all the driving sounds together, preserving the pitch and throttle.
+    const focus = Math.min(impact, speech && road ? DIALOGUE_GAIN : 1);
+    g.set(this.focus.gain, focus, now, hit === 1 ? 0.004 : focus < 1 ? 0.045 : 0.17);
     const slip = Math.max(v.skid, launchSlip(v.controls.throttle, v.forwardSpeed, v.spec.accel, v.reversing));
-    const sq = squealParams(slip, v.speed, v.airborne, v.braking && !v.reversing, soft, this.sq);
+    const braking = v.braking && !v.reversing;
+    const sq = squealParams(slip, v.speed, v.airborne, braking, soft, this.sq);
+    // More scrub, less high-pitched squeal when locking up under the brakes.
+    if (road && braking) sq.hz *= 0.78;
     g.set(this.squealLow.frequency, sq.hz, now, 0.08);
     g.set(this.squealHigh.frequency, sq.hz * SQUEAL_OVERTONE, now, 0.08);
     g.set(this.wobbleLow.gain, sq.hz * SQUEAL_WOBBLE, now, 0.1);
     g.set(this.wobbleHigh.gain, sq.hz * SQUEAL_OVERTONE * SQUEAL_WOBBLE, now, 0.1);
     g.set(this.flutterDepth.gain, sq.flutter, now, 0.1);
     // Fast attack, quick release: a squeal starts with the slide and stops with it.
-    g.set(this.squealGain.gain, sq.level, now, 0.025);
-    g.set(this.scrubGain.gain, sq.scrub, now, 0.04);
+    g.set(this.squealGain.gain, sq.level * (road ? (braking ? 0.28 : 0.45) : 1), now, 0.025);
+    g.set(this.scrubGain.gain, sq.scrub * (road ? 0.72 : 1), now, 0.04);
     const gear = v.gear;
     // Upshifts under power only; the sim's gear follows speed, so ignore flicker at a boundary.
     if (gear > this.gear && v.controls.throttle > 0.1 && !v.airborne && now - this.lastDip > 0.4) this.shiftDip(now);

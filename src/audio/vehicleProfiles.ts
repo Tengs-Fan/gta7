@@ -2,7 +2,8 @@
 // Pure data, plus the pure functions that turn a vehicle's state into voice parameters,
 // so the numbers can be unit tested without Web Audio.
 
-import { clamp } from '../core/math';
+import { clamp, clamp01, lerp, smoothstep } from '../core/math';
+import type { Vehicle } from '../sim/entities';
 import { DEFAULT_HORN, engineProfileOf, VEHICLE_SPECS, type EngineProfile, type VehicleKind } from '../sim/specs';
 
 export { DEFAULT_HORN, type EngineProfile };
@@ -83,6 +84,61 @@ export function engineParams(kind: VehicleKind, rpm01: number, throttle: number,
   return o;
 }
 
+/**
+ * The sim's tachometer idles at .18 and sweeps almost its entire range in each of five equal speed bands.
+ * Take up the clutch through first gear, then follow wheel speed in the engaged gear. This gives progressively
+ * smaller drops on upshifts and keeps some engine braking when the driver lifts off.
+ */
+function driveRevs(v: Vehicle): number {
+  const free = clamp01(v.rpm - 0.18 * (1 - smoothstep(0.18, 0.45, v.rpm)));
+  if (v.airborne) return free;
+  // Reverse is a single ratio, even in a car that can back up faster than first gear.
+  if (v.forwardSpeed < 0) return 0.56 * clamp01(-v.forwardSpeed / v.spec.reverseSpeed);
+  const speed = (5 * v.forwardSpeed) / v.spec.maxSpeed;
+  const coupled = clamp01(speed / v.gear) * (0.56 + 0.34 * v.controls.throttle);
+  return lerp(free, coupled, 0.78 * clamp01(speed));
+}
+
+export interface DriveParams extends EngineParams {
+  wanderHz: number;
+  pressure: number;
+  intakeHz: number;
+  intakeDepth: number;
+  intakeLevel: number;
+  treadHz: number;
+  treadDepth: number;
+  treadLevel: number;
+}
+
+/** The player's engine, intake and road contact. Reuses the same output as the player switches vehicles. */
+export function driveParams(v: Vehicle, soft: boolean, out?: DriveParams): DriveParams {
+  const o = out ?? ({} as DriveParams);
+  const road = v.spec.class !== 'boat';
+  const profile = engineProfileOf(v.kind);
+  const revs = road ? driveRevs(v) : v.rpm;
+  const th = clamp01(road && v.reversing ? 0.65 * v.controls.brake : v.controls.throttle);
+  engineParams(v.kind, revs, th, v.speed, soft, o);
+  // Slow variations in crank speed and cylinder pressure. Idle hunts more than an engine under load.
+  o.wanderHz = road ? o.cycleHz * (0.021 + 0.023 * (1 - revs) ** 3) : 0;
+  o.pressure = road ? 0.22 + 0.55 * profile.roughness + 0.22 * th : 0;
+  // Diesel clatter at idle gives way to a low induction growl. Petrol intakes brighten under load.
+  o.intakeHz = profile.diesel ? 570 - 250 * th : 165 + 340 * profile.brightness + 100 * th;
+  o.intakeDepth = profile.diesel ? 1.1 : 0.6;
+  o.intakeLevel = road ? o.level * (0.75 + 1.55 * th + profile.roughness) : 0;
+  // Keep the cruise calibration. At full throttle more of the energy comes from moving air.
+  const weight = road ? (0.52 + 0.42 * smoothstep(0, 0.3, th)) * (1 - 0.26 * smoothstep(0.3, 1, th)) : 1;
+  o.level *= weight;
+  o.exhaustLevel *= weight;
+  // The tread layer picks up the roughness of the surface above the low tyre roar.
+  const roll = clamp01(v.speed / 38);
+  o.treadHz = soft ? 220 + 200 * roll : 410 + 470 * roll;
+  o.treadDepth = soft ? 0.5 : 0.18;
+  o.treadLevel = road && !v.airborne ? Math.sqrt(roll) * (soft ? 0.24 : 0.09) : 0;
+  o.roar *= v.airborne ? 0 : road ? 0.9 : 1;
+  o.wind *= road ? 0.9 : 1;
+  return o;
+}
+
 export interface SquealParams {
   /** Gain of the two resonant squeal bands. */
   level: number;
@@ -139,7 +195,7 @@ export const ENGINE_HARMONICS = 400;
  * Played by an oscillator at the cycle frequency (rpm / 120), the pulses arrive at the firing frequency.
  * Built once per vehicle kind, never per frame.
  */
-export function engineWave(p: EngineProfile, harmonics = ENGINE_HARMONICS): { real: Float32Array; imag: Float32Array } {
+export function engineWave(p: EngineProfile, harmonics = ENGINE_HARMONICS, road = true): { real: Float32Array; imag: Float32Array } {
   const n = p.cylinders;
   // Decay time of a pulse as a fraction of the cycle: brighter engines fire sharper pulses.
   const w = (0.2 - 0.12 * p.brightness) / n;
@@ -153,6 +209,12 @@ export function engineWave(p: EngineProfile, harmonics = ENGINE_HARMONICS): { re
   for (let k = 0; k < n; k++) {
     let phase = k / n + p.roughness * 0.035 * rnd();
     let a = 1 + p.roughness * 0.9 * rnd();
+    if (road && n > 1) {
+      // Unequal runners: each cylinder reaches the collector with a slightly different delay
+      // and weight. The crankshaft order under the firing frequency gives the engine its growl.
+      phase += ((0.18 + 0.16 * p.roughness) * rnd()) / n;
+      a *= 1 + 0.6 * Math.cos((4 * Math.PI * k) / n) + 0.32 * rnd();
+    }
     if (p.uneven && k % 2 === 1) {
       // Alternate pulses come late and weaker: the burble at half the firing frequency.
       phase += 0.22 / n;
@@ -187,8 +249,11 @@ export function engineWave(p: EngineProfile, harmonics = ENGINE_HARMONICS): { re
       cRe += sRe * c - sIm * s;
       cIm += sRe * s + sIm * c;
     }
-    real[h] = 2 * cRe;
-    imag[h] = -2 * cIm;
+    // Roll off the sharp edge of each pulse above the order that hits 1.25 kHz at redline.
+    const redlineHz = (h * p.redlineRpm) / 120;
+    const rise = road ? 1 / Math.sqrt(1 + (redlineHz / 1250) ** 2) : 1;
+    real[h] = 2 * cRe * rise;
+    imag[h] = -2 * cIm * rise;
   }
   // Unit RMS (Parseval) over the band up to PASSED_FIRING_HARMONICS times the firing frequency, the fast-firing kinds' floored cutoff,
   // so `loudness` sets the level to within about 1 dB (a slow-firing kind lands over) and sharper or fewer pulses don't come out quieter.

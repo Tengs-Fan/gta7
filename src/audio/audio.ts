@@ -358,7 +358,7 @@ export class AudioEngine {
         const collider = sim.world.grid.colliders[sim.world.propColliders[e.index]!];
         if (collider && isTrunk(collider)) {
           // A zero direction restores an already fallen tree for a late joiner.
-          if (e.dirX || e.dirZ) this.treeSnap(p.x, p.y + 0.7, p.z, p.scale);
+          if (e.dirX || e.dirZ) this.treeSnap(p.x, p.y + 0.7, p.z, p.scale, this.me(sim).character.vehicle);
           return;
         }
         // Corn rustles as it goes down, a cow moos; the rest thuds.
@@ -1029,11 +1029,14 @@ export class AudioEngine {
   }
 
   /** Dry fracture over the car's own impact, then fibres tearing in quick, uneven succession. */
-  private treeSnap(x: number, y: number, z: number, scale: number): void {
+  private treeSnap(x: number, y: number, z: number, scale: number, car: Vehicle | null): void {
     if (!this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx) return;
     const s = this.spatial(x, y, z, 13, 120);
     if (!s) return;
-    const out = this.out(s.pan, s.cutoff);
+    // A trunk against the bumper transmits the crack through the car. The falling crown and
+    // other trees outside the cabin still pass through the windows' low-pass filter.
+    const contact = car && Math.hypot(car.pos.x - x, car.pos.z - z) <= car.spec.length * 0.5 + 1;
+    const out = this.out(s.pan, s.cutoff, contact ? this.vehicleBus : this.sfx);
     const t = this.ctx!.currentTime + 0.003;
     const k = s.gain;
     const pitch = (0.9 + Math.random() * 0.2) / clamp(scale, 0.75, 1.5);
@@ -1300,7 +1303,7 @@ export class AudioEngine {
     // (A streetcar has motors, which are the streetcar's own voice, and no radio.)
     const rails = live !== null && STREETCAR_DOORS[live.kind] !== undefined;
     if (rails || sim.vehicles.some((v) => v.kind === 'streetcar')) this.streetcar ??= new StreetcarVoice(this.ctx!, this.sfx, this.noise, this.glide);
-    this.engine!.update(rails ? null : live, t, live ? this.softGround(sim.world, live.pos.x, live.pos.z) : false);
+    this.engine!.update(rails ? null : live, t, live ? this.softGround(sim.world, live.pos.x, live.pos.z) : false, this.subtitleTimer > 0);
     this.updateHorn(rails ? null : live, t);
     if (live?.kind === 'streetcar' && live.horn && t - this.gongAt > 0.55) {
       this.gongAt = t;

@@ -151,7 +151,7 @@ class FContext {
   }
 }
 
-type Internals = { sfx: unknown; musicBus: unknown };
+type Internals = { sfx: unknown; musicBus: unknown; vehicleBus: unknown };
 
 /** An unlocked engine on a sim, the listener a few metres behind the player; `frames` runs sim and audio together. */
 function rig(sim: Sim = makeSim({ police: false })) {
@@ -581,6 +581,25 @@ describe('a shout is made by the one it belongs to, in a voice of his or her sex
 });
 
 describe('falling trees', () => {
+  it('carries a direct strike through the car but leaves the crown and other trunks outside', () => {
+    const { sim, audio, ctx, inner } = rig();
+    const index = sim.world.layout.props.findIndex(p => p.kind === 'tree');
+    const { x, y, z } = sim.world.layout.props[index]!;
+    const car = sim.spawnVehicle('sedan', x, z - 2, 0);
+    sim.seat(sim.player, car, 0);
+    audio.setListener(x, y + 1.6, z - 6, 0);
+    const heardOn = (action: () => void, bus: unknown) => {
+      const start = ctx.nodes.length;
+      action();
+      expect(ctx.nodes.slice(start).some(n => n.outputs.includes(bus))).toBe(true);
+    };
+    const snap = () => sim.events.emit('propBroken', { index, dirX: 0, dirZ: 1 });
+    heardOn(snap, inner.vehicleBus);
+    heardOn(() => audio.treeLanding(x, y, z + 6, 1), inner.sfx);
+    car.pos.z -= 10;
+    heardOn(snap, inner.sfx);
+  });
+
   it('ignores restored trees, places the two sounds independently and silences paused or distant impacts', () => {
     const { sim, audio, ctx } = rig();
     const index = sim.world.layout.props.findIndex(p => p.kind === 'tree');
