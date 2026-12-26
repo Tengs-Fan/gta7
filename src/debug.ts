@@ -2,9 +2,11 @@
 // handy for poking at the game from the browser console.
 
 import type { Game } from './game';
+import { SWIM_FLOAT } from './sim/characterPhysics';
 import { playerOf, type ViewState } from './sim/viewState';
 import type { VehicleKind, WeaponId } from './sim/specs';
 import { WEATHER_KINDS, type WeatherFields, type WeatherKind, type WeatherMode } from './sim/weather';
+import { WATER_Y } from './world/constants';
 import { laneAlong, laneHeading, laneX, laneZ } from './world/roads';
 
 const registered = new Map<string, unknown>();
@@ -30,6 +32,23 @@ export function installDebugApi(game: Game) {
   const ext: Record<string, unknown> = {};
   for (const [name, entry] of registered) ext[name] = entry;
   installedExt = ext;
+  function moveTo(x: number, z: number) {
+    const sim = game.sim;
+    const p = sim.player;
+    const t = p.vehicle ?? p;
+    t.pos.x = x;
+    t.pos.z = z;
+    const floor = sim.world.groundHeight(x, z);
+    // In deep water the first physics tick would lift him off the lake bed by
+    // more than the camera's teleport threshold and erase the chosen pitch.
+    t.pos.y = p.vehicle ? floor : Math.max(floor, WATER_Y - SWIM_FLOAT);
+    if (p.vehicle) {
+      p.vehicle.vel.x = 0;
+      p.vehicle.vel.z = 0;
+    }
+    return p;
+  }
+
   const api = {
     game,
     ext,
@@ -70,17 +89,8 @@ export function installDebugApi(game: Game) {
       };
     },
     teleport(x: number, z: number) {
-      const sim = game.sim;
-      const p = sim.player;
-      const t = p.vehicle ?? p;
-      t.pos.x = x;
-      t.pos.z = z;
-      t.pos.y = sim.world.groundHeight(x, z);
-      if (p.vehicle) {
-        p.vehicle.vel.x = 0;
-        p.vehicle.vel.z = 0;
-      }
-      game.renderer.cameraCtl.reset(sim);
+      moveTo(x, z);
+      game.renderer.cameraCtl.reset(game.sim);
     },
     spawnVehicle(kind: VehicleKind, enter = true) {
       const sim = game.sim;
@@ -209,18 +219,9 @@ export function installDebugApi(game: Game) {
     },
     /** Moves the player's vehicle (or the player) to an exact spot and stops it. */
     place(x: number, z: number, heading?: number) {
-      const sim = game.sim;
-      const p = sim.player;
-      const t = p.vehicle ?? p;
-      t.pos.x = x;
-      t.pos.z = z;
-      t.pos.y = sim.world.groundHeight(x, z);
-      if (heading !== undefined) t.heading = heading;
-      if (p.vehicle) {
-        p.vehicle.vel.x = 0;
-        p.vehicle.vel.z = 0;
-        p.vehicle.angVel = 0;
-      }
+      const p = moveTo(x, z);
+      if (heading !== undefined) (p.vehicle ?? p).heading = heading;
+      if (p.vehicle) p.vehicle.angVel = 0;
     },
     spawnPedAhead(dist = 6) {
       const sim = game.sim;
