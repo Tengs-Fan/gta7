@@ -22,6 +22,7 @@ import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import type { PlayerView } from '../../sim/viewState';
 import { hashInts } from '../../world/layout';
+import { fieldBales, fieldFrame, fieldState, TRAMLINE, type FieldState } from '../../world/country/crops';
 import { TALL_CROPS, type Crop, type Field } from '../../world/country/farms';
 import { isMown, type CropCircle } from '../../world/country/oddities';
 import { CORN_H, CORN_LEN, cornGeometry, cornTexture } from '../attractionModels';
@@ -29,7 +30,7 @@ import { GeoBuilder } from '../geo';
 import { fadeNearCamera, type WindUniforms } from '../props';
 import { CROP_RING, type CropRing, type QualityTier } from '../quality';
 import { canvas, toTexture } from '../textures/misc';
-import { fieldGroundTexture, fieldState, fieldWallTexture, FIELD_TILE_U, FIELD_TILE_V, floorLayer, groundLayer, standing, TRAMLINE, wallLayer, type FieldState, type GroundLayer, type WallLayer } from './fieldLooks';
+import { fieldGroundTexture, fieldWallTexture, FIELD_TILE_U, FIELD_TILE_V, floorLayer, groundLayer, standing, wallLayer, type GroundLayer, type WallLayer } from './fieldLooks';
 import type { CountryView } from './index';
 import { tuftCard } from './tufts';
 
@@ -69,17 +70,9 @@ const GREEN_WHEAT = 0.5;
 const GREEN_TINT = new THREE.Color(0.5, 0.86, 0.36);
 /** A small square bale of straw left on the stubble (m): its length, width and height. */
 const BALE = { len: 0.92, w: 0.46, h: 0.36 } as const;
-/** The bales lie down the middle of every other 6 m pass of the combine, one every BALE_EVERY m or so along it. */
-const BALE_EVERY = 14;
-
 /** Where the pool of a ring of `ring` m must reach from its cell's middle to hold the ring round any point of the cell. */
 export function poolRadius(ring: number): number {
   return ring > 0 ? ring + FIELD_CELL * Math.SQRT1_2 : 0;
-}
-
-/** The row frame of a field: u along its rows, v across them. */
-function frame(f: Field): { ux: number; uz: number; vx: number; vz: number } {
-  return { ux: Math.sin(f.rowAngle), uz: Math.cos(f.rowAngle), vx: Math.cos(f.rowAngle), vz: -Math.sin(f.rowAngle) };
 }
 
 /** A 4x4 ordered dither, the foliage's (props.ts fadeBayer4). */
@@ -488,7 +481,7 @@ export function cropPlants(fields: readonly Field[], crop: Crop, radius: number,
     const state = states?.[k];
     if (state && !standing(state)) return;
     const green = state === 'green';
-    const { ux, uz, vx, vz } = frame(f);
+    const { ux, uz, vx, vz } = fieldFrame(f);
     const uc = ox * ux + oz * uz;
     const vc = ox * vx + oz * vz;
     for (let j = Math.floor((vc - radius) / lat.across); j <= Math.ceil((vc + radius) / lat.across); j++) {
@@ -514,28 +507,6 @@ export function cropPlants(fields: readonly Field[], crop: Crop, radius: number,
       }
     }
   });
-  return out;
-}
-
-/** Where the small bales lie on a field of stubble: down the middle of every other pass, about BALE_EVERY m apart, each a little askew. */
-export function fieldBales(f: Field, k: number): Array<{ x: number; z: number; yaw: number }> {
-  const { ux, uz, vx, vz } = frame(f);
-  const r = f.rect;
-  const corners = [[r.minX, r.minZ], [r.maxX, r.minZ], [r.minX, r.maxZ], [r.maxX, r.maxZ]] as const;
-  const us = corners.map(([x, z]) => x * ux + z * uz);
-  const vs = corners.map(([x, z]) => x * vx + z * vz);
-  const out: Array<{ x: number; z: number; yaw: number }> = [];
-  for (let p = Math.ceil(Math.min(...vs) / 12); p * 12 < Math.max(...vs); p++) {
-    const v = p * 12 + 3;
-    for (let u = Math.min(...us) + 4 + (hashInts(k, p, 3) % 700) / 100; u < Math.max(...us) - 3; u += BALE_EVERY * (0.7 + (hashInts(k, p, Math.round(u)) % 600) / 1000)) {
-      const h = hashInts(k, p, Math.round(u * 10), 5);
-      const vv = v + ((h & 0xff) / 255 - 0.5) * 1.4;
-      const x = u * ux + vv * vx;
-      const z = u * uz + vv * vz;
-      if (x < r.minX + 2 || x > r.maxX - 2 || z < r.minZ + 2 || z > r.maxZ - 2) continue;
-      out.push({ x, z, yaw: f.rowAngle + (((h >>> 8) & 0xff) / 255 - 0.5) * 0.5 });
-    }
-  }
   return out;
 }
 
@@ -580,8 +551,7 @@ export class FieldsView {
     this.fields = [...country.farms.fields, ...country.valley.fields];
     this.circle = country.oddities.cropCircle;
     // Halfmoon's wheat (the first, the farms') stands: the combine's circuit and the crop circle are in it.
-    const halfmoon = country.farms.fields.findIndex((f) => f.crop === 'wheat');
-    this.states = this.fields.map((f, k) => fieldState(f, k === halfmoon));
+    this.states = this.fields.map((f, k) => fieldState(f, k === this.circle.field));
     const pad = poolRadius(Math.max(...Object.values(CROP_RING).map((r) => r.ring))) + FIELD_CELL;
     this.near = {
       minX: Math.min(...this.fields.map((f) => f.rect.minX)) - pad,
@@ -620,7 +590,7 @@ export class FieldsView {
     const floors = new FieldBuilder();
     this.fields.forEach((f, k) => {
       const state = this.states[k]!;
-      const { ux, uz, vx, vz } = frame(f);
+      const { ux, uz, vx, vz } = fieldFrame(f);
       const r = f.rect;
       const uv = (x: number, z: number): [number, number] => [(x * ux + z * uz) / FIELD_TILE_U, (x * vx + z * vz) / FIELD_TILE_V];
       const quad = (b: FieldBuilder, y: number, field: [number, number, number, number], under = false) => {

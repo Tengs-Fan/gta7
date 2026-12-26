@@ -1,25 +1,30 @@
 // The close detail on the paper map of Les Collines. Rows are grouped at small
 // scales so that, even through a phone screen, different crops read differently.
 import { Rng } from '../core/rng';
-import type { Crop } from '../world/country/farms';
+import { countyBrush } from '../world/country/brush';
+import { fieldBales, fieldState, TRAMLINE, type FieldState } from '../world/country/crops';
 import { KESTREL_BOX } from '../world/country/kestrel';
 import { QUAY } from '../world/country/harbour';
 import { INLET_BOX } from '../world/country/inlet';
 import { LOOKOUT } from '../world/country/hills';
-import type { PatchKind } from '../world/country/patches';
+import { countyPatches, type PatchKind } from '../world/country/patches';
 import { COVE_GRAVEL, FERRY_APRON, FERRY_BUMPERS, FERRY_EAVES, FERRY_PILES, FERRY_SLIP } from '../world/country/southCove';
 import { VINE_ROWS } from '../world/country/valley';
-import { insetRect, rectContains, rectsOverlap, type CityLayout, type Rect } from '../world/layout';
+import { insetRect, rectContains, rectCX, rectCZ, rectsOverlap, type CityLayout, type Rect } from '../world/layout';
 import type { Ctx } from './cityMap';
 import { roof, tank } from './westernRoofs';
 
-const FIELD: Record<Crop, [string, string]> = {
+const FIELD: Record<FieldState, [string, string]> = {
   canola: ['#dfc451', '#f2dd74'],
   corn: ['#b4bf72', '#909f58'],
   lettuce: ['#98b880', '#73985f'],
-  wheat: ['#dabb70', '#ebcf85'],
+  ripe: ['#dabb70', '#ebcf85'],
+  green: ['#94b461', '#bad47c'],
+  stubble: ['#d7bd82', '#ecd59b'],
   sunflower: ['#e2ae5a', '#f3cd74'],
-  furrow: ['#c6a675', '#b28f64'],
+  ploughed: ['#b18a69', '#906c51'],
+  tilled: ['#c6a675', '#b28f64'],
+  fallow: ['#b7b773', '#c3bf7d'],
 };
 const PAD = '#d9caaa';
 const ROOF = '#886849';
@@ -34,45 +39,68 @@ function dot(ctx: Ctx, x: number, z: number, r: number): void {
   ctx.arc(x, z, r, 0, Math.PI * 2);
 }
 
-// Follow the roadside parcels, softening the corners left by the 8 m sampling grid.
-export function plotPatch(ctx: Ctx, p: Float64Array): void {
-  const n = p.length;
-  ctx.moveTo((p[0]! + p[n - 2]!) / 2, (p[1]! + p[n - 1]!) / 2);
-  for (let i = 0; i < n; i += 2) {
-    const x = p[i]!, z = p[i + 1]!;
-    ctx.quadraticCurveTo(x, z, (x + p[(i + 2) % n]!) / 2, (z + p[(i + 3) % n]!) / 2);
-  }
-  ctx.closePath();
+// The pause sheet is north-up, including the spare margins used while panning.
+function sheetBounds(ctx: Ctx): Rect {
+  const t = ctx.getTransform();
+  return {
+    minX: -t.e / t.a - 20, maxX: (ctx.canvas.width - t.e) / t.a + 20,
+    minZ: -t.f / t.d - 20, maxZ: (ctx.canvas.height - t.f) / t.d + 20,
+  };
 }
 
 function pitch(k: number): number {
   return k > 1.2 ? 4 : k > 0.52 ? 8 : 16;
 }
 
-/** Clip diagonal furrows to the combined path of the strips of one crop. */
-export function hatchPatches(ctx: Ctx, bounds: Rect, kind: PatchKind, k: number): void {
-  ctx.strokeStyle = '#6c733881';
-  ctx.lineWidth = Math.min(2.8, 0.9 / k);
-  ctx.stroke();
-  if (k < 0.21) return;
-  ctx.save();
-  ctx.clip();
-  ctx.strokeStyle = '#ffedb075';
-  ctx.lineWidth = 7;
-  ctx.stroke();
+/** Round the corners left by the sampling grid, keeping the long straight runs along the roads. */
+function outline(ctx: Ctx, pts: Float64Array): void {
   ctx.beginPath();
-  const slope = kind === 'mown' ? -0.4 : kind === 'stubble' ? 0.2 : 0.68;
-  const run = (bounds.maxZ - bounds.minZ) * slope;
-  const step = pitch(k);
-  for (let x = bounds.minX - Math.max(0, run); x < bounds.maxX - Math.min(0, run); x += step) {
-    ctx.moveTo(x, bounds.minZ);
-    ctx.lineTo(x + run, bounds.maxZ);
+  const n = pts.length;
+  for (let i = 0; i <= n; i += 2) {
+    const x = pts[i % n]!, z = pts[(i + 1) % n]!;
+    const ex = pts[(i + 2) % n]! - x, ez = pts[(i + 3) % n]! - z;
+    const q = Math.min(0.5, 4 / Math.hypot(ex, ez));
+    if (i === 0) ctx.moveTo(x + ex * q, z + ez * q);
+    else ctx.quadraticCurveTo(x, z, x + ex * q, z + ez * q);
+    if (i < n) ctx.lineTo(x + ex * (1 - q), z + ez * (1 - q));
   }
-  ctx.lineWidth = step * 0.39;
-  ctx.strokeStyle = kind === 'ploughed' ? '#82563436' : '#fff6b838';
-  ctx.stroke();
-  ctx.restore();
+  ctx.closePath();
 }
+
+/** Clip the passes to their own parcel. The row direction comes straight from the terrain. */
+export function paperPatches(ctx: Ctx, layout: CityLayout, colors: Record<PatchKind, string>, k: number): void {
+  const view = sheetBounds(ctx);
+  for (const { box, pts, kind, dx, dz } of countyPatches(layout)) {
+    if (!rectsOverlap(view, box)) continue;
+    outline(ctx, pts);
+    ctx.fillStyle = colors[kind];
+    ctx.fill();
+    ctx.strokeStyle = '#6c733881';
+    ctx.lineWidth = Math.min(2.8, 0.9 / k);
+    ctx.stroke();
+    if (k < 0.21) continue;
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = '#f8eab56b';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.transform(dz, -dx, dx, dz, rectCX(box), rectCZ(box));
+    const w = box.maxX - box.minX, d = box.maxZ - box.minZ;
+    const a = (Math.abs(w * dz) + Math.abs(d * dx)) / 2;
+    const b = (Math.abs(w * dx) + Math.abs(d * dz)) / 2;
+    const step = pitch(k);
+    ctx.beginPath();
+    for (let x = -a; x < a; x += step) {
+      ctx.moveTo(x, -b);
+      ctx.lineTo(x, b);
+    }
+    ctx.lineWidth = step * 0.44;
+    ctx.strokeStyle = kind === 'ploughed' ? '#6435183a' : kind === 'stubble' ? '#ffdda364' : '#e7f38c50';
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 
 export function plots(ctx: Ctx, layout: CityLayout): void {
   // A plot is the bounds of a collection of features. Avoid enclosing the
@@ -154,12 +182,15 @@ export function woodland(ctx: Ctx, layout: CityLayout, k: number, west: boolean)
   const atlas = crowns ??= crownSheet();
   const plot = !west && k <= 2 ? country.plots.find(p => p.id === 'pinewood') : undefined;
   const grove = plot && insetRect(plot.rect, -60);
-  // The pause sheet is always north-up, including its spare margins.
-  const t = ctx.getTransform();
-  const view = {
-    minX: -t.e / t.a - 20, maxX: (ctx.canvas.width - t.e) / t.a + 20,
-    minZ: -t.f / t.d - 20, maxZ: (ctx.canvas.height - t.f) / t.d + 20,
-  };
+  const view = sheetBounds(ctx);
+  if (!west && k >= 0.45 && rectsOverlap(view, country.bounds)) {
+    // Scrub traces the back of each field. Leave the gaps at farm drives and gateways.
+    for (const { x, z, wide, kind } of countyBrush(layout)) {
+      if (!rectContains(view, x, z)) continue;
+      const r = (kind < 0.14 ? 2.7 : 1.86) * wide;
+      ctx.drawImage(atlas, (Math.floor(kind * 4) & 3) * SIZE, 0, SIZE, SIZE, x - r, z - r, r * 2, r * 2);
+    }
+  }
   function stamp(target: Ctx, belt: boolean): void {
     for (let i = country.firstProp; i < props.length; i++) {
       const p = props[i]!;
@@ -198,8 +229,12 @@ function fields(ctx: Ctx, layout: CityLayout, k: number): void {
   const { farms, valley } = layout.country;
   const { ranch, vineyard } = valley;
   const { rise, winery } = vineyard;
-  for (const { rect: r, crop, rowAngle } of [...farms.fields, ...valley.fields]) {
-    const [field, stripe] = FIELD[crop];
+  const view = sheetBounds(ctx);
+  for (const [index, f] of [...farms.fields, ...valley.fields].entries()) {
+    const { rect: r, crop, rowAngle } = f;
+    if (!rectsOverlap(view, r)) continue;
+    const state = fieldState(f, index === layout.country.oddities.cropCircle.field);
+    const [field, stripe] = FIELD[state];
     const w = r.maxX - r.minX, d = r.maxZ - r.minZ;
     const step = pitch(k);
     ctx.save();
@@ -235,6 +270,23 @@ function fields(ctx: Ctx, layout: CityLayout, k: number): void {
       ctx.lineWidth = 0.72;
       ctx.stroke();
     }
+    // Tramlines are in world space. Both row directions use the same pair
+    // of tracks, repeated every 24 m either side of the centre of the pass.
+    if (k >= 0.88 && (state === 'canola' || state === 'green' || state === 'ripe')) {
+      const start = rowAngle === 0 ? r.minX : r.minZ;
+      const first = Math.ceil((start - TRAMLINE.at) / TRAMLINE.spacing) * TRAMLINE.spacing + TRAMLINE.at;
+      ctx.beginPath();
+      for (let p = first - start; p < across - 2; p += TRAMLINE.spacing) {
+        if (p < 2) continue;
+        for (const d of [-TRAMLINE.track, TRAMLINE.track]) {
+          ctx.moveTo(p + d, 2);
+          ctx.lineTo(p + d, along - 2);
+        }
+      }
+      ctx.lineWidth = Math.max(TRAMLINE.width, 0.78 / k);
+      ctx.strokeStyle = '#846a2691';
+      ctx.stroke();
+    }
     // Sunlit headlands and darker windrows at the edge of the crop.
     const shade = ctx.createLinearGradient(0, 0, 0, along);
     shade.addColorStop(0, '#ffefaa68');
@@ -244,6 +296,23 @@ function fields(ctx: Ctx, layout: CityLayout, k: number): void {
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, across, along);
     ctx.restore();
+    if (state === 'stubble' && k >= 0.9) {
+      // Slightly exaggerate the size of a bale at neighbourhood scale.
+      const size = Math.max(1.25, 3.9 / k);
+      for (const { x, z, yaw } of fieldBales(f, index)) {
+        ctx.save();
+        ctx.translate(x, z);
+        ctx.rotate(-yaw);
+        ctx.scale(size, size);
+        ctx.fillStyle = '#6c422f80';
+        ctx.fillRect(-0.18, -0.36, 0.69, 1.2);
+        ctx.fillStyle = '#b47932';
+        ctx.fillRect(-0.34, -0.59, 0.68, 1.18);
+        ctx.fillStyle = '#ffe4a1';
+        ctx.fillRect(-0.28, -0.54, 0.52, 0.94);
+        ctx.restore();
+      }
+    }
   }
 
   // The trellises follow the winery hill. Keep the gap where the drive cuts through them.

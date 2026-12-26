@@ -13,6 +13,30 @@ export interface Patch {
   /** Its edge, a closed line. */
   pts: Float64Array;
   kind: PatchKind;
+  box: Rect;
+  /** The unit direction of the tractor's rows, along the longest side. */
+  dx: number;
+  dz: number;
+}
+
+function strip(pts: Float64Array, kind: PatchKind): Patch {
+  const box = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
+  let dx = 1, dz = 0, longest = 0;
+  for (let k = 0; k < pts.length; k += 2) {
+    const x = pts[k]!, z = pts[k + 1]!;
+    box.minX = Math.min(box.minX, x);
+    box.maxX = Math.max(box.maxX, x);
+    box.minZ = Math.min(box.minZ, z);
+    box.maxZ = Math.max(box.maxZ, z);
+    const vx = pts[(k + 2) % pts.length]! - x, vz = pts[(k + 3) % pts.length]! - z;
+    const length = Math.hypot(vx, vz);
+    if (length > longest) {
+      dx = vx / length;
+      dz = vz / length;
+      longest = length;
+    }
+  }
+  return { pts, kind, box, dx, dz };
 }
 
 /** The lattice (m) the strips are worked out on. */
@@ -108,7 +132,7 @@ function lay(layout: CityLayout): Patch[] {
     };
     for (const loop of traceField(f, box.minX - 2 * STEP, box.minZ - 2 * STEP, box.maxX + 2 * STEP, box.maxZ + 2 * STEP, STEP)) {
       if (loopArea2(loop) / 2 < LEAST) continue;
-      out.push({ pts: Float64Array.from(simplify([...loop, loop[0]!, loop[1]!], 0.8).slice(0, -2)), kind: KINDS[seed % KINDS.length]! });
+      out.push(strip(Float64Array.from(simplify([...loop, loop[0]!, loop[1]!], 0.8).slice(0, -2)), KINDS[seed % KINDS.length]!));
     }
   }
   return out;

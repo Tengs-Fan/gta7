@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cropPlants, inTramline, poolRadius } from '../../src/render/country/fields';
-import { fieldState, standing } from '../../src/render/country/fieldLooks';
+import { fieldState } from '../../src/world/country/crops';
+import { standing } from '../../src/render/country/fieldLooks';
 import { BALLOON_MEADOWS, BIPLANE_SPEED, dustPaths, newPose, PASS_ALT } from '../../src/render/country/life/flight';
 import { CROP_RING } from '../../src/render/quality';
 import { plotAt } from '../../src/world/country';

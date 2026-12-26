@@ -96,17 +96,6 @@ const smooth = (a: number, b: number, x: number): number => {
 /** Distance from (x, z) to the rectangle r (0 inside). */
 const rectDist = (r: Rect, x: number, z: number): number => Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ));
 
-function bounds(p: Float64Array): Rect {
-  const b = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
-  for (let k = 0; k < p.length; k += 2) {
-    b.minX = Math.min(b.minX, p[k]!);
-    b.maxX = Math.max(b.maxX, p[k]!);
-    b.minZ = Math.min(b.minZ, p[k + 1]!);
-    b.maxZ = Math.max(b.maxZ, p[k + 1]!);
-  }
-  return b;
-}
-
 /** Bakes the county's land map from its roads, fences, hedges, fields, drives, plots and pines. */
 export function landMap(view: CountryView): LandMap {
   const world = view.world;
@@ -128,9 +117,8 @@ export function landMap(view: CountryView): LandMap {
     P.each(plot.rect.minX, plot.rect.minZ, plot.rect.maxX, plot.rect.maxZ, 10, A, (x, z) => lush * (1 - smooth(0, 10, rectDist(plot.rect, x, z))));
   }
   // The strips of farmland along the roads: mown ones greener than the wild ground, stubble a little, ploughed ones bare.
-  for (const { pts, kind } of countyPatches(world.layout)) {
+  for (const { pts, kind, box: b } of countyPatches(world.layout)) {
     const inside = new OutlineIndex([pts]);
-    const b = bounds(pts);
     const v = kind === 'ploughed' ? 0.8 : kind === 'mown' ? 0.9 : 0.55;
     P.each(b.minX, b.minZ, b.maxX, b.maxZ, 0, kind === 'ploughed' ? G : A, (x, z) => (inside.contains(x, z) ? v * smooth(0, 1.6, nearestOnLine(pts, x, z, true).d) : 0));
   }
@@ -196,16 +184,8 @@ export const ROWS = { mown: 0, stubble: 0.5, ploughed: 1 } as const;
 export function rowMap(view: CountryView, map: LandMap): THREE.DataTexture {
   const data = new Uint8Array(map.w * map.h * 4);
   for (let k = 0; k < data.length; k += 4) data[k] = data[k + 1] = 128;
-  for (const { pts, kind } of countyPatches(view.world.layout)) {
-    // Along the strip's longest side, as any field is worked.
-    let [dx, dz, most] = [1, 0, 0];
-    for (let k = 0; k < pts.length; k += 2) {
-      const [ex, ez] = [pts[(k + 2) % pts.length]! - pts[k]!, pts[(k + 3) % pts.length]! - pts[k + 1]!];
-      const l = Math.hypot(ex, ez);
-      if (l > most) [dx, dz, most] = [ex / l, ez / l, l];
-    }
+  for (const { pts, kind, box: b, dx, dz } of countyPatches(view.world.layout)) {
     const inside = new OutlineIndex([pts]);
-    const b = bounds(pts);
     for (let j = Math.floor((b.minZ - map.box.minZ) / LAND_STEP); j <= Math.ceil((b.maxZ - map.box.minZ) / LAND_STEP); j++) {
       for (let i = Math.floor((b.minX - map.box.minX) / LAND_STEP); i <= Math.ceil((b.maxX - map.box.minX) / LAND_STEP); i++) {
         if (i < 0 || j < 0 || i >= map.w || j >= map.h || !inside.contains(map.box.minX + (i + 0.5) * LAND_STEP, map.box.minZ + (j + 0.5) * LAND_STEP)) continue;

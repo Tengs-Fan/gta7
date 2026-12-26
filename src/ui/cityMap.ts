@@ -12,7 +12,7 @@ import {
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
 import { LANE, lanternWalk } from '../world/country/lanternLane';
 import { FERRY_SLIP } from '../world/country/southCove';
-import { countryDetails, hatchPatches, plotPatch, plots, woodland } from './countryMap';
+import { countryDetails, paperPatches, plots, woodland } from './countryMap';
 import { countyBanks, countyRelief, paintBanks, ravenBanks, ravenRelief, shorelineDetails, windFarm } from './countryRelief';
 import { kestrelLinks, kestrelNames, kestrelRelief, kestrelRuns, kestrelVisible } from './kestrelMap';
 import { cedarHarbour, kilnPoint, pavilion } from './westernRoofs';
@@ -71,7 +71,7 @@ const GROUND: Partial<Record<GroundKind, string>> = { grass: '#a9c790', yard: '#
 export const COUNTY = { beach: '#dfc88f', bank: '#a39c83', land: '#b4c596', town: '#d2c9b8', farm: '#c9cf94', venue: '#cfc0a0', wild: '#97b581', circle: '#e6d79a' } as const;
 
 /** The strips of farmland between the county's plots. */
-const PATCH: Record<PatchKind, string> = { ploughed: '#c4b78d', mown: '#a9c284', stubble: '#c6c88f' };
+const PATCH: Record<PatchKind, string> = { ploughed: '#bd9876', mown: '#a4be7e', stubble: '#d3b879' };
 // The small instrument needs luminance separation between streets and parcels even at speed.
 export const RADAR = {
   sea: '#0a243c', shoal: '#146a82', lake: '#0a243c', sand: '#786952', quay: '#344552', rock: '#506270',
@@ -449,16 +449,12 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     }
     ctx.lineCap = 'butt';
     if (banks) paintBanks(ctx, banks, terrain.land, k);
-    if (countyOnSheet) for (const kind of Object.keys(patch) as PatchKind[]) {
+    if (countyOnSheet && !radar) paperPatches(ctx, layout, patch, k);
+    if (radar) for (const kind of Object.keys(patch) as PatchKind[]) {
       ctx.beginPath();
-      for (const p of countyPatches(layout)) {
-        if (p.kind !== kind) continue;
-        if (radar) trace(ctx, p.pts, true);
-        else plotPatch(ctx, p.pts);
-      }
+      for (const p of countyPatches(layout)) if (p.kind === kind) trace(ctx, p.pts, true);
       ctx.fillStyle = patch[kind];
       ctx.fill();
-      if (!radar) hatchPatches(ctx, country.bounds, kind, k);
     }
   } else {
     for (const r of country.land) {

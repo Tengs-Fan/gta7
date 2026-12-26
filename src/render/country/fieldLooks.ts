@@ -9,36 +9,9 @@
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
-import type { Crop, Field } from '../../world/country/farms';
-import { hashInts } from '../../world/layout';
+import { TRAMLINE, type FieldState } from '../../world/country/crops';
 import { canvas } from '../textures/misc';
 import { tuftCard } from './tufts';
-
-/** A field as drawn. */
-export type FieldState = 'canola' | 'corn' | 'sunflower' | 'lettuce' | 'ripe' | 'green' | 'stubble' | 'ploughed' | 'tilled' | 'fallow';
-
-/** The states a crop may be drawn in, the first where none may be picked. */
-const CHOICES: Readonly<Record<Crop, readonly FieldState[]>> = {
-  canola: ['canola'],
-  corn: ['corn'],
-  sunflower: ['sunflower'],
-  lettuce: ['lettuce'],
-  wheat: ['ripe', 'green', 'stubble'],
-  furrow: ['ploughed', 'tilled', 'fallow'],
-};
-/** The hash's salt, chosen by looking at the result: the valley gets one field of stubble and one of green wheat. */
-const STATE_SALT = 0x5ef9f;
-
-/**
- * The state of `field`, the `index`-th of `fields` (the farms' then the valley's): its crop's own where the crop leaves no
- * choice or it is `keep` (Halfmoon's wheat: the combine and the crop circle are in it), else one of its crop's by a hash
- * of its rectangle's corner, so it does not move if the list is reordered.
- */
-export function fieldState(field: Field, keep = false): FieldState {
-  const c = CHOICES[field.crop];
-  if (keep || c.length === 1) return c[0]!;
-  return c[(hashInts(Math.round(field.rect.minX), Math.round(field.rect.minZ), STATE_SALT) >>> 3) % c.length]!;
-}
 
 /** Whether a field in `state` has plants standing in it (its canopy, its walls and the ring of plants round the camera). */
 export function standing(state: FieldState): boolean {
@@ -47,9 +20,7 @@ export function standing(state: FieldState): boolean {
 
 /** A tile of the ground's and the tops' textures: metres along the rows (u), and across them (v): one tramline's spacing. */
 export const FIELD_TILE_U = 4;
-export const FIELD_TILE_V = 24;
-/** The tramlines: across the rows, the middle of each 24 m tile, the two wheel tracks either side of it and their width (m). */
-export const TRAMLINE = { at: 12, track: 0.9, width: 0.45 } as const;
+export const FIELD_TILE_V = TRAMLINE.spacing;
 
 /** The ground's and the tops' layers. */
 export const GROUND_LAYERS = ['soil', 'ripe-top', 'green-top', 'stubble', 'ploughed', 'tilled', 'fallow', 'lettuce', 'corn-top', 'sunflower-top', 'ripe-floor', 'green-floor', 'canola-top'] as const;
