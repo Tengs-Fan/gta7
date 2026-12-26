@@ -8,7 +8,9 @@ import { toWorld } from '../../world/frame';
 import { ORBIT_DOOR } from '../../world/orbit';
 import { buildOrbit } from './orbit';
 import { drawCafeBleu } from './elmBleu';
+import { drawElmCloth } from './elmCloth';
 import { drawElmKitchen } from './elmKitchen';
+import { ElmPavement } from './elmPavement';
 import { drawNorthStar } from './elmRadio';
 import { coverBench, drawElmSupper, SUPPER_STRIP } from './elmSupper';
 import { drawElmHardware, elmScreen, elmShutter, ElmWindows, type ElmShutter } from './elmWindows';
@@ -262,6 +264,7 @@ function artwork(fronts: ElmFront[]) {
   text('ORBIT', 76, 45, 41, 132, '#ffd176');
   c.restore();
   drawElmHardware(c);
+  drawElmCloth(c);
   drawElmSupper(c, rows * H + 64);
   noise(c, sheet.width, sheet.height, rand, 40, 1);
   return toTexture(sheet, true, false);
@@ -319,7 +322,8 @@ export function buildEastElm(city: CityView): void {
   const mural = atlas.image.height - SUPPER_STRIP;
   const strip = mural - 64;
   const g = new GeoBuilder(true);
-  const walls = new GeoBuilder();
+  // White vertex colour on the original walls, dyed panels on the small shared cloth swatch.
+  const walls = new GeoBuilder(true);
   const light = new GeoBuilder();
   const windows = new GeoBuilder();
   const shutters: ElmShutter[] = [];
@@ -340,62 +344,7 @@ export function buildEastElm(city: CityView): void {
     return [l, b, r, b, r, t, l, t];
   };
 
-  // A bowed fly, a turned-back flap and two hoops over a dark groundsheet.
-  let fabric = 0;
-  function tent(x: number) {
-    const col = rgb(colours[fabric++ % colours.length]!);
-    const line = rgb(0xb9b196);
-    const crown = rng.range(0.88, 1.12);
-    const lean = rng.range(-0.2, 0.2);
-    box(x, 0, 0.81, 2.22, 0.12, 1.39, iron);
-    const point = (j: number, k: number): [number, number, number] => {
-      const a = (j / 12) * Math.PI;
-      const e = Math.sin(a);
-      const end = Math.abs(k - 3) / 3;
-      return [
-        x - 1.08 * Math.cos(a) * (1 - end * 0.16 * e) + lean * e,
-        0.105 + e * (crown - 0.19 * end * end - 0.06 * Math.sin((k * Math.PI) / 2) ** 2),
-        0.81 + (k - 3) * 0.225 * (1 - 0.42 * e),
-      ];
-    };
-    for (let j = 0; j < 12; j++) {
-      for (let k = 0; k < 6; k++) {
-        const a = point(j, k),
-          b = point(j + 1, k),
-          c = point(j + 1, k + 1),
-          d = point(j, k + 1);
-        const r = rng.range(0.86, 1.06);
-        const cloth: RGB = [col[0] * r, col[1] * r, col[2] * r];
-        g.tri(...a, ...d, ...b, UV, cloth);
-        g.tri(...b, ...d, ...c, UV, cloth);
-        if (k === 1 || k === 5) tube(g, a, b, 0.017, 0.017, 4, line);
-      }
-      const a = point(j, 6),
-        b = point(j + 1, 6);
-      g.tri(x, 0.115, 1.43, ...b, ...a, UV, j >= 5 && j < 8 ? rgb(0x14171c) : col);
-      tube(g, a, b, 0.014, 0.014, 4, line);
-    }
-    for (const j of [5, 8]) tube(g, [x, 0.13, 1.48], point(j, 6), 0.014, 0.014, 4, line);
-    box(x - 0.7, 0.12, 1.36, 0.32, 0.21, 0.3, 0xb99460);
-  }
-  function cart(x: number) {
-    for (const s of [-1, 1]) {
-      for (const t of [-1, 1]) {
-        const a = x + s * 0.36;
-        tube(g, [a, 0.09, 0.44 + t * 0.26 - 0.04], [a, 0.09, 0.44 + t * 0.26 + 0.04], 0.087, 0.087, 8, rgb(iron));
-        box(a, 0.14, 0.44 + t * 0.26, 0.035, 0.75, 0.035, steel);
-      }
-      for (let i = 0; i < 10; i++) box(x - 0.425 + i * 0.095, 0.45, 0.44 + s * 0.3, 0.018, 0.42, 0.018, steel);
-    }
-    for (const y of [0.19, 0.46, 0.65, 0.86]) {
-      for (const s of [-1, 1]) {
-        box(x, y, 0.44 + s * 0.3, 0.96, 0.022, 0.022, steel);
-        box(x + s * 0.47, y, 0.44, 0.025, 0.022, 0.62, steel);
-      }
-    }
-    box(x - 0.48, 0.9, 0.44, 0.07, 0.065, 0.67, 0x992b20);
-    for (let i = 0; i < 3; i++) box(x + (i - 1) * 0.28, 0.47, 0.43, 0.265, rng.range(0.4, 0.68), 0.48, rng.pick([0x9d815b, 0x3b4844, 0x655b53]));
-  }
+  const pavement = new ElmPavement(g, walls, uv, rng);
   function counter(x: number, kind: 'kitchen' | 'books' | 'vinyl', u: number, v: number) {
     const w = kind === 'kitchen' ? 3.6 : 2.65;
     const wood = 0x744630;
@@ -608,8 +557,8 @@ export function buildEastElm(city: CityView): void {
       }
     }
     for (const [kind, x] of f.stands) {
-      if (kind === 'tent') tent(x);
-      else if (kind === 'cart') cart(x);
+      if (kind === 'tent') pavement.tent(x);
+      else if (kind === 'cart') pavement.cart(x);
       else if (kind === 'repair') {
         // The shop's outside bench. The set and lamp occupy one end, leaving the other free at suppertime.
         const wood = 0x865533;
@@ -642,11 +591,8 @@ export function buildEastElm(city: CityView): void {
         for (const u of [-0.15, -0.116, -0.082]) {
           tube(g, [x + u, 0.95, 0.658], [x + u, 0.991, 0.658], 0.012, 0.012, 5, rgb(0x7b9277));
         }
-      } else if (kind === 'bed') {
-        box(x, 0, 0.54, 1.9, 0.14, 0.72, 0x565654);
-        box(x - 0.2, 0.14, 0.54, 1.41, 0.16, 0.7, 0x875744);
-        box(x + 0.7, 0.14, 0.54, 0.4, 0.14, 0.59, 0xa59c83);
-      } else counter(x, kind, u, v);
+      } else if (kind === 'bed') pavement.bed(x);
+      else counter(x, kind, u, v);
     }
     for (let k = 0; k < 14; k++) {
       const x = rng.range(-w + 0.2, w - 0.2),
@@ -672,7 +618,7 @@ export function buildEastElm(city: CityView): void {
     side: THREE.DoubleSide,
   });
   // The downward-facing lamps wash the printed walls and roller doors even deep under a canopy.
-  const wall = new THREE.MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: 0xffe2b5, emissiveIntensity: 0.135, roughness: 0.92 });
+  const wall = new THREE.MeshStandardMaterial({ vertexColors: true, map: atlas, emissiveMap: atlas, emissive: 0xffe2b5, emissiveIntensity: 0.135, roughness: 0.92 });
   const signs = new THREE.MeshStandardMaterial({
     map: atlas,
     emissiveMap: atlas,
