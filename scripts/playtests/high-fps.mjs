@@ -17,8 +17,10 @@ export default async function (t) {
   t.report.segments.push(...segments.map(s => ({ ...s, fps: Math.round(s.avgFps), device })));
   await t.shot('high-results');
   console.log(device, build);
-  console.table(segments.map(({ label, avgFps, p95ms, p99ms, worstMs, cpuP95ms, overBudget, metres, render }) =>
-    ({ label, avgFps, p95ms, p99ms, worstMs, cpuP95ms, overBudget, metres, calls: render.calls, triangles: render.triangles })));
+  console.table(segments.map(({ label, avgFps, p95ms, p99ms, worstMs, cpuP95ms, overBudget, metres, climbMetres, render }) =>
+    ({ label, avgFps, p95ms, p99ms, worstMs, cpuP95ms, overBudget, metres, climbMetres, calls: render.calls, triangles: render.triangles })));
+  const missing = ['kestrel-drive', 'kestrel-tram', 'kestrel-lodge'].filter(label => !segments.some(s => s.label === label));
+  if (missing.length) throw new Error('Missing High scenes in ' + build + ' — ' + missing.join(', '));
   const missed = segments.filter(s => !s.valid).map(s => s.label);
   if (missed.length) throw new Error('Route blocked in ' + missed.join(', '));
   const under = segments.filter(s => s.avgFps < 30).map(s => s.label);

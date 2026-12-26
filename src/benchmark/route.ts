@@ -1,12 +1,18 @@
 import type { installDebugApi } from '../debug';
 import type { FrameInput } from '../input/input';
+import { DWELL, TRAM_TIME } from '../sim/activities/skyTram';
 import { neutralInput } from '../sim/input';
+import { BRIDGE_BOX } from '../world/country/kestrelBridge';
+import { LODGE } from '../world/country/kestrelRoute';
+import { LIFT_ANGLE, PLATFORMS } from '../world/country/kestrelVenues';
 import { frameStats } from './stats';
 
 export type Api = ReturnType<typeof installDebugApi>;
-type Stop = [label: string, name: string, x: number, z: number, yaw: number, hour: number, weather?: 'clear' | 'rain'];
+type Stop = [label: string, name: string, x: number, z: number, yaw: number, hour: number, weather?: 'clear' | 'rain', pitch?: number];
 
-// The two roads run east to west. Increasing z points south. Drive on the north side.
+const bridgeX = (BRIDGE_BOX.minX + BRIDGE_BOX.maxX) / 2;
+const lower = PLATFORMS[0]!.board;
+// Keep right on the two westbound roads and the northbound bridge. Increasing z points south.
 const streets: Stop[] = [
   ['hillcrest-dusk', 'Hillcrest at dusk', 118, -292, Math.PI, 19.35],
   ['east-elm-day', 'East Elm by day', 222, -162, -1.12, 14],
@@ -17,6 +23,9 @@ const streets: Stop[] = [
   ['cedar-harbour', 'Cedar Harbour', -2650, 116, -Math.PI / 2, 22],
   ['market-day', 'Public Market', -2810, 119, Math.PI, 14],
   ['raven-head', 'Raven Head', -2740, -221, 0.24, 17],
+  ['kestrel-drive', 'Kestrel Bridge', bridgeX + 1.7, BRIDGE_BOX.maxZ - 5, Math.PI, 14],
+  ['kestrel-tram', 'Kestrel Sky Tram', lower.x, lower.z, LIFT_ANGLE, 17],
+  ['kestrel-lodge', 'Snow at Kestrel Lodge', LODGE.x - 12, LODGE.z + 15, 2.1, 20, 'rain', 0.12],
   ['kiln-point', 'Kiln Point', -2776, 400, 1.84, 14],
   ['tideglass-rain', 'Tideglass in rain', -2514, 308, 1.91, 20, 'rain'],
   ['inside-passage', 'Inside Passage', -2481, 298, Math.PI / 2, 21],
@@ -73,7 +82,7 @@ type Progress = (scene: string, fraction: number, fps?: number) => void;
 
 async function measure(g: Api, label: string, name: string, duration: number, progress: Progress, signal: AbortSignal) {
   const { game, sim } = g;
-  const { x, z } = sim.playerPos();
+  const { x, y, z } = sim.playerPos();
   let frame = game.frames, elapsed = 0, next = 0;
   const intervals: number[] = [], cpu: number[] = [];
   while (elapsed < duration) {
@@ -92,11 +101,18 @@ async function measure(g: Api, label: string, name: string, duration: number, pr
   const stats = frameStats(intervals, cpu);
   const { render, perf, vehicles, characters } = g.state();
   const { memory } = performance as Performance & { memory?: { usedJSHeapSize: number } };
-  const metres = Math.round(Math.hypot(x - sim.playerPos().x, z - sim.playerPos().z));
-  const westMetres = Math.round(x - sim.playerPos().x);
-  const valid = label.endsWith('-drive') ? westMetres >= 100 : !label.startsWith('flight-') || metres >= 70;
+  const end = sim.playerPos();
+  const metres = Math.round(Math.hypot(x - end.x, z - end.z));
+  const westMetres = Math.round(x - end.x);
+  const northMetres = Math.round(z - end.z);
+  const climbMetres = Math.round(end.y - y);
+  let valid = true;
+  if (label === 'kestrel-drive') valid = northMetres >= 140;
+  else if (label === 'kestrel-tram') valid = sim.activities.job?.kind === 'skyTram' && metres >= 14 && climbMetres >= 7;
+  else if (label.endsWith('-drive')) valid = westMetres >= 100;
+  else if (label.startsWith('flight-')) valid = metres >= 70;
   return {
-    label, name, ...stats, valid, metres, westMetres,
+    label, name, ...stats, valid, metres, westMetres, northMetres, climbMetres,
     render, perf, vehicles, characters, heapMB: memory ? Math.round(memory.usedJSHeapSize / 1048576) : null,
   };
 }
@@ -111,7 +127,7 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     const until = performance.now() + ms;
     while (await tick(signal) < until) { /* The normal game loop runs under each view. */ }
   };
-  const place = (x: number, z: number, heading: number, drive = false) => {
+  const place = (x: number, z: number, heading: number, drive = false, pitch = -0.08) => {
     if (sim.player.vehicle) sim.playerCtl.ejectPlayer(true);
     g.setWanted(0);
     g.place(x, z, heading);
@@ -120,22 +136,37 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
       g.place(x, z, heading);
     }
     game.renderer.cameraCtl.reset(sim);
-    g.setCamera(heading, -0.08);
+    g.setCamera(heading, pitch);
     sim.populate();
   };
-  for (const [label, name, x, z, heading, hour, weather = 'clear'] of streets) {
+  for (const [label, name, x, z, heading, hour, weather = 'clear', pitch] of streets) {
     progress(name, 0);
     g.setWeather(weather, { instant: true });
     g.setTime(hour);
     const drive = label.endsWith('-drive');
-    place(x, z, heading, drive);
+    place(x, z, heading, drive, pitch);
     await settle(2000);
     if (drive) {
       driver.accelerating = true;
       await settle(1000);
+    } else if (label === 'kestrel-tram') {
+      driver.board = true;
+      await settle(500);
+      const job = sim.activities.job;
+      if (job?.kind !== 'skyTram') throw new Error('The passenger could not board at Kestrel Base.');
+      // Look down the valley as the descending cabin passes the middle tower.
+      job.elapsed = DWELL + TRAM_TIME / 2 - 4;
+      await settle(1500);
     }
-    record(await measure(g, label, name, drive ? 8000 : 5000, progress, signal));
+    // The bridge ends in a sharp left bend. Five seconds takes the car across the arch, clear of the turn.
+    const duration = drive && label !== 'kestrel-drive' ? 8000 : 5000;
+    record(await measure(g, label, name, duration, progress, signal));
     driver.accelerating = false;
+    if (label === 'kestrel-tram') {
+      driver.leave = true;
+      await settle(500);
+      if (sim.activities.busy) throw new Error('The passenger could not leave the Sky Tram.');
+    }
   }
   const gate = sim.interactions.markers.find(m => m.kind === 'westwind' && Number(m.ref) === 0)!;
   progress('Boarding at Azur Pier', 0);
