@@ -21,6 +21,9 @@ import { buildSkyTram } from './skyTram';
 import { buildAlpine } from './alpine';
 import { buildKestrelTrail } from './kestrelTrail';
 import { buildKestrelSafety } from './kestrelSafety';
+import { POSTER_FRAME } from '../../world/country/kestrelVenues';
+import { TRAM_STOPS } from '../../world/country/kestrelLift';
+import { buildKestrelPoster } from './kestrelPoster';
 import { buildKestrelDeck } from './kestrelDeck';
 import { LodgeFire } from './kestrelFire';
 import { buildKestrelCounter } from './kestrelCounter';
@@ -134,7 +137,7 @@ export class CountryView {
       buildAlpine(this);
       this.animated.push(buildKestrelTrail(this), buildKestrelDeck(this), buildKestrelSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
       this.lodgeFire = new LodgeFire(this);
-      this.animated.push(buildKestrelCounter(this), buildSkyTram(this), buildHall(this));
+      this.animated.push(buildKestrelCounter(this), buildSkyTram(this), buildKestrelPoster(this, POSTER_FRAME, TRAM_STOPS[0].y), buildHall(this));
       const maps = city.materials.facadeWalls.slice(wall).flatMap(facadeTexturesOf);
       // Some sheets are both the colour and night map, or shared with a second batch.
       for (const t of new Set([...maps, ...city.kitTextures.slice(sheet)])) {

@@ -4,6 +4,7 @@ import { mountainMesh } from '../../src/render/country/alpine';
 import { kestrelCabins } from '../../src/render/country/kestrelCabin';
 import { buildKestrelCounter, COUNTER_STEAM } from '../../src/render/country/kestrelCounter';
 import { LodgeFire } from '../../src/render/country/kestrelFire';
+import { kestrelPosterGeometry } from '../../src/render/country/kestrelPoster';
 import { buildKestrelLodge } from '../../src/render/country/kestrelLodge';
 import type { CountryView } from '../../src/render/country';
 import type { Effects } from '../../src/render/effects';
@@ -13,7 +14,7 @@ import { cabinOrigin, TramCamera } from '../../src/render/tramCamera';
 import { KESTREL_BOX, KESTREL_STEP, kestrelGround, kestrelSnow } from '../../src/world/country/kestrel';
 import { TRAM_LENGTH, tramPoint } from '../../src/world/country/kestrelLift';
 import { LODGE } from '../../src/world/country/kestrelRoute';
-import { HALL, PLATFORMS, POSTS, TRACK } from '../../src/world/country/kestrelVenues';
+import { HALL, PLATFORMS, POSTS, POSTER_FRAME, TRACK } from '../../src/world/country/kestrelVenues';
 import { localX, localZ } from '../../src/world/frame';
 import { world } from './helpers';
 import { installCanvasStubs } from '../support/canvasStub';
@@ -83,6 +84,27 @@ describe('Mount Kestrel rendering', () => {
       expect(area).toBe(step * step);
       g.dispose();
     }
+  });
+
+  it('fits the printed race board to the stone base without blocking the bike or the driveway', () => {
+    const y = PLATFORMS[0]!.y;
+    const { body, art } = kestrelPosterGeometry(POSTER_FRAME, y);
+    let width = 0, depth = 0;
+    for (const g of [body, art]) {
+      const pos = g.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), z = pos.getZ(i);
+        width = Math.max(width, Math.abs(localX(POSTER_FRAME, x, z)));
+        depth = Math.max(depth, Math.abs(localZ(POSTER_FRAME, x, z)));
+      }
+      g.computeBoundingBox();
+      expect(g.boundingBox!.max.y).toBeLessThan(y + 3.16);
+    }
+    expect(width).toBeCloseTo(2.3, 2);
+    expect(depth).toBeCloseTo(0.47, 2);
+    expect(body.boundingBox!.min.y).toBeLessThanOrEqual(y);
+    expect(world().isFree(POSTER_FRAME.x, POSTER_FRAME.z, 0.45, true)).toBe(false);
+    expect(world().isFree(-2701.2, -660, 0.8, true)).toBe(true);
   });
 
   it('shares the cabin finish but moves both pairs of doors in each car', () => {

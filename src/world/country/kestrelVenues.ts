@@ -15,6 +15,7 @@ export const HEARTH = mkRect(-2.4, -7.62, 2.4, -5.83);
 export const BAR = mkRect(-4.99, -3.2, -2.48, 3.2);
 export const BENCHES = [mkRect(3.69,-4.4,4.97,-1.53), mkRect(3.69,1.53,4.97,4.4)];
 export const FIREPLACE = toWorld(HALL, 0, -4.12);
+export const POSTER_FRAME = frameAt(0, 0, -2699, -665, -0.355);
 export const POSTS = { x: 6.04, z: 4.74, half: 0.25 };
 
 export const PLATFORMS = TRAM_STOPS.map(({ x, y, z }, i) => {
@@ -32,6 +33,7 @@ export const PYLONS = TRAM_TOWERS.map(({ z, y, ground }) => {
 
 export function addKestrelVenueColliders(grid: StaticGrid): void {
   addKestrelTrailColliders(grid);
+  grid.addPlanBox(POSTER_FRAME, mkRect(-2.3, -0.47, 2.3, 0.47), bottom.y, bottom.y + 3.15, 'wall');
   const y = LODGE.y;
   for (const x of [-15, 5]) grid.addPlanBox(HALL, mkRect(x, -8, x + 10, 8), y, y + 7.8, 'wall');
   grid.addPlanBox(HALL, mkRect(-5, -8, 5, -7.6), y, y + 10, 'wall');
