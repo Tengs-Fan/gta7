@@ -45,6 +45,72 @@ function clear(path: V2[]): boolean {
   return true;
 }
 
+describe('Last stretch on foot', () => {
+  const layby = { x: -1360, z: 75 }, van = { x: -1484, z: 78.2 };
+  const counter = { x: -2786.15, z: 92 };
+
+  function walk(sim: Sim, path: V2[]): void {
+    const p = sim.player.pos;
+    for (const node of path.slice(1)) {
+      for (let i = 0; i < 220 && gap(p, node) > 0.45; i++) {
+        step(sim, 0.05, input({ moveZ: 1, sprint: gap(p, node) > 1.8, cameraYaw: Math.atan2(node.x - p.x, node.z - p.z) }));
+      }
+      expect(gap(p, node)).toBeLessThan(0.45);
+      expect(sim.player.state).toBe('normal');
+    }
+  }
+
+  it('takes the open shoulder at Coyote Pass on foot while keeping driving and marked junctions on the road', () => {
+    const sim = fresh(), via = { x: -1330, z: 84 };
+    expect(route(layby, van, sim)).toEqual([layby, van]);
+    expect(gpsRoute(sim, van.x, van.z, 0, true, via)).toContainEqual(via);
+    placeInCar(sim, sim.spawnVehicle('van', layby.x, layby.z, -Math.PI / 2));
+    expect(route(layby, van, sim)).toContainEqual({ x: van.x, z: 82 });
+  });
+
+  it('walks around a short obstacle on the north bank without a detour to the junction in the east', () => {
+    const sim = makeSim({ police: false }), bank = { x: -1452, z: 38.5 };
+    sim.world.grid.addBox(bank.x - 1.2, 39.35, bank.x + 1.2, 40.65, 0, 30, 'wall');
+    const near = { x: bank.x - 9, z: bank.z + 13 };
+    expect(gap(bank, near)).toBeLessThan(ROUTE_NEAR);
+    expect(route(bank, near, sim)).toHaveLength(3);
+    const path = route(bank, van, sim);
+    expect(path).toHaveLength(3);
+    expect(path[1]!.x).toBeLessThan(bank.x - 1.5);
+    expect(length(path)).toBeLessThan(gap(bank, van) + 3);
+    walk(sim, path);
+  });
+
+  it('walks straight up the market aisle, rounding the van if its driver steps out on the far side', () => {
+    const sim = fresh(), bay = { x: -2787.5, z: 113 };
+    expect(route(bay, counter, sim)).toEqual([bay, counter]);
+    const car = sim.spawnVehicle('van', bay.x, bay.z, -Math.PI / 2);
+    placeInCar(sim, car);
+    step(sim, 1 / 60, input({ enterExit: true }));
+    step(sim, 1.4);
+    expect(sim.player.vehicle).toBeNull();
+    expect(sim.player.pos.z).toBeGreaterThan(car.pos.z + car.halfW);
+    const path = gpsRoute(sim, counter.x, counter.z, 0, true);
+    expect(path.at(-1)).toEqual(counter);
+    expect(path).toHaveLength(3);
+    expect(Math.abs(path[1]!.x - car.pos.x)).toBeGreaterThan(car.halfL);
+    expect(length(path)).toBeLessThan(30);
+    walk(sim, path);
+  });
+
+  it('keeps the bridge over Cartier Canal and the cross street around a Cedar block', () => {
+    for (const [a, b] of [
+      [{ x: -265, z: 92 }, { x: -155, z: 92 }],
+      [{ x: -2640, z: 56 }, { x: -2540, z: 56 }],
+    ] as const) {
+      expect(clear([a, b])).toBe(false);
+      const path = route(a, b);
+      expect(path.length).toBeGreaterThan(2);
+      expect(clear(path)).toBe(true);
+    }
+  });
+});
+
 describe('Kestrel free-roam GPS', () => {
   it('draws the shorter continuation across Maple Causeway and reverses the radar line when walking back', () => {
     installPage();
