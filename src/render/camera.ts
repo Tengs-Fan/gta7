@@ -1685,7 +1685,7 @@ export class CameraController {
     else this.perch = this.perchVel = 0;
     // On a fast descent the rock face can take most of the boom before
     // the perch has tilted down. Follow the chest until the water catches up.
-    if (onFoot && !aiming && !p.onGround && p.state === 'normal' && p.vel.y < -FLOOR_FALL) {
+    if (freeLook && !p.onGround && p.vel.y < -FLOOR_FALL) {
       const depth = (p.pos.x - this.desired.x) * Math.sin(this.yaw) + (p.pos.z - this.desired.z) * Math.cos(this.yaw);
       const chest = Math.atan2(p.pos.y + 1.24 * p.appearance.height - this.desired.y, depth);
       const view = this.pitch + this.footTilt;

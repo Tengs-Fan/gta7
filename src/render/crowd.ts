@@ -19,6 +19,7 @@ import { isWoman } from '../sim/appearance';
 import { marketCustomer } from '../sim/cedarMarket';
 import { REPAIR_TIME, wrenchTurns } from '../sim/gasGrits';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
+import { WATER_Y } from '../world/constants';
 import { fistsUp, SHOVE } from '../sim/combat';
 import { speaksAs } from '../sim/missions/contacts';
 import { cowerHandsUp } from '../sim/peds';
@@ -63,6 +64,11 @@ import { cakeGeometry, cakeTexture, keysGeometry, MONEY, moneyGeometry, moneyTex
 import { GUN_IDS, gunGeometry, heldModel, HELD_IDS, type GunId } from './weaponModels';
 
 const MAX = 240;
+// The compact, feet-first pose held across the waterline, for both rigs.
+const DIVE_END = {
+  close: 0.09, pitch: 0.015, head: 0.2, arm: 0.07, out: 0.12, elbow: 0.2, bend: -0.19,
+  thigh: -0.03, spread: -0.022, knee: 0.06, ankle: -0.64,
+};
 /**
  * The flinch of someone hit: how long the sim keeps him hurt (CombatSystem.damageCharacter sets Character.hurtTimer to
  * this), and how far his trunk snaps back (rad), twists to one side (rad) and sinks (m, at a height of 1) at the hit.
@@ -614,6 +620,8 @@ interface Anim {
   /** Water stroke phase in pairs of arm entries and the blend from upright sculling to prone crawl. */
   stroke: number;
   crawl: number;
+  /** Seconds since the hips crossed the surface and downward speed at the end of a cliff dive. */
+  plunge?: { t: number; speed: number };
   water?: SwimContacts;
   /** 0 upright .. 1 lying (knocked down or dead). */
   lie: number;
@@ -2386,6 +2394,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
+    const flight = diveTime(c, this.ground);
+    if (anim.plunge && flight < 0 && c.state !== 'swimming') anim.plunge = undefined;
     const exit = this.boarding.boatExit(c);
     if (exit) {
       const mount = riderMount(exit.v);
@@ -2402,9 +2412,13 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       }
       if (anim.water) return this.swim(c, anim, dt);
     }
-    const flight = diveTime(c, this.ground);
     if (flight >= 0) {
       this.turnAndFall(c, anim, dt);
+      if (flight <= DIVE_END.close) {
+        const plunge = anim.plunge ??= { t: 0, speed: 0 };
+        plunge.speed = -c.vel.y;
+        plunge.t = (WATER_Y - c.pos.y - SKELETON.hipY * c.appearance.height) / plunge.speed;
+      }
       return this.dive(c, flight);
     }
     if (this.avatars.posing && c.state !== 'swimming' && !(c.state === 'dead' && c.sit > SLUMP_FROM)) {
@@ -4855,32 +4869,43 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     return water?.frame === this.frame ? water : undefined;
   }
 
+  // On the scanned rig these are IK targets. Its shoulders drop with a full
+  // reach and the palms extend beyond the wrists. Give the targets the extra
+  // reach so the elbows tuck in and the fingertips skim the thighs.
+  private lowerArmTargets(c: Character, weight: number): void {
+    if (!this.avatars.posing) return;
+    const drop = -0.09 * c.appearance.height * weight;
+    S.shL.addScaledVector(S.up, drop);
+    S.shR.addScaledVector(S.up, drop);
+  }
+
   // Leave the high ledge with one knee up, open the arms at the crest,
   // then sweep them down and bring the feet together before impact.
   private dive(c: Character, time: number): void {
     const rise = smoothstep(-9, 6, c.vel.y);
-    const open = smoothstep(0.09, 0.72, time);
+    const open = smoothstep(DIVE_END.close, 0.72, time);
     // Balance first on the leading side, then counter the turn. Leave a
     // split between the knees until the arms sweep back to the thighs.
     const balance = open * (1 - rise) * Math.sin(0.12 * c.vel.y + 0.29);
     const h = c.appearance.height;
     const P = S.pelvis.set(c.pos.x, c.pos.y + (SKELETON.hipY - 0.09 * rise) * h, c.pos.z);
     S.body.makeRotationY(c.heading + 0.21 * balance)
-      .multiply(S.rot.makeRotationX(0.015 + open * (0.27 + 0.11 * rise)))
+      .multiply(S.rot.makeRotationX(DIVE_END.pitch + open * (0.27 + 0.11 * rise)))
       .multiply(S.rot2.makeRotationZ(0.13 * balance));
-    this.torso(c, P, 0.2 + 0.17 * open);
+    this.torso(c, P, DIVE_END.head + 0.17 * open);
     this.shoulders(c, P);
+    this.lowerArmTargets(c, 1 - open);
     const spread = hipSpread(c.appearance.build);
     for (const side of [1, -1]) {
       const sh = side > 0 ? S.shL : S.shR;
       const hip = (side > 0 ? S.hipL : S.hipR).copy(P).addScaledVector(S.left, side * spread);
       const shift = balance * side;
-      this.armFK(sh, side, 0.09 + open * (0.54 - side * 0.61 * rise) - 0.32 * shift,
-        0.12 + open * (1.1 - 0.33 * rise) + 0.24 * shift,
-        0.16 + 0.53 * rise + 0.2 * (open - shift), -0.11 - 0.17 * shift, c);
-      const knee = 0.06 + open * (0.37 + 0.93 * rise) + 0.26 * shift;
-      this.legFK(hip, side, -0.03 + open * (-0.29 + (side * 0.55 - 0.39) * rise) - 0.2 * shift,
-        -0.022 + 0.13 * open, knee, -0.64 + 0.29 * rise, c);
+      this.armFK(sh, side, DIVE_END.arm + open * (0.54 - side * 0.61 * rise) - 0.32 * shift,
+        DIVE_END.out + open * (1.1 - 0.33 * rise) + 0.24 * shift,
+        DIVE_END.elbow + 0.53 * rise + 0.2 * (open - shift), DIVE_END.bend - 0.17 * shift, c);
+      const knee = DIVE_END.knee + open * (0.37 + 0.93 * rise) + 0.26 * shift;
+      this.legFK(hip, side, DIVE_END.thigh + open * (-0.29 + (side * 0.55 - 0.39) * rise) - 0.2 * shift,
+        DIVE_END.spread + 0.13 * open, knee, DIVE_END.ankle + 0.29 * rise, c);
     }
   }
 
@@ -4893,12 +4918,20 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     const bw = c.appearance.build;
     const weapon = c.inventory.current;
     const shooting = isGun(weapon) && (c.aiming || c.shotTimer > 0);
+    // The simulation sets the swimmer directly at float height. Let the hips
+    // carry on down against drag, then unfold the limbs on the way back up.
+    let tuck = 0;
+    if (anim.plunge) {
+      anim.plunge.t += dt;
+      if (!shooting) tuck = 1 - smoothstep(0.015, 0.34, anim.plunge.t);
+      if (!tuck) anim.plunge = undefined;
+    }
     // Count hand entries like swimRipples. The walking phase wraps at each stride on network clients.
     const speed = shooting ? 0 : c.speed;
     const step = dt / (2 * strokePeriod(speed));
     const cycle = anim.stroke = (anim.stroke + step) % 1;
     const ph = cycle * 2 * Math.PI;
-    const crawl = anim.crawl = shooting ? 0 : damp(anim.crawl, smoothstep(0.3, 1.15, speed), 8, dt);
+    const crawl = anim.crawl = shooting ? 0 : damp(anim.crawl, (1 - tuck) * smoothstep(0.3, 1.15, speed), 8, dt);
     const water = anim.water ??= new SwimContacts();
     water.sample(this.frame, cycle, shooting ? 0 : step, crawl);
     // The recovering shoulder rises while the reaching one sinks. Look down the course between breaths, then
@@ -4911,9 +4944,17 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     const depth = lerp(0.47, 0.135, crawl) * c.appearance.height;
     const y = shooting ? SWIM_HIP : SWIM_FLOAT - depth + 0.025 * Math.sin(2 * ph - 0.35);
     const P = S.pelvis.set(c.pos.x, c.pos.y + y + lift, c.pos.z);
-    S.body.makeRotationY(c.heading).multiply(S.rot.makeRotationX(pitch)).multiply(S.rot2.makeRotationY(roll));
-    this.torso(c, P, lerp(-0.31, -0.57, crawl) - 0.13 * breath, -roll - 1.18 * breath);
+    if (anim.plunge && this.ground) {
+      const limit = clamp(WATER_Y - this.ground(c.pos.x, c.pos.z) - SKELETON.hipY * c.appearance.height, 0.12, 1.08);
+      const fall = anim.plunge.speed * anim.plunge.t;
+      const sink = fall < 0 ? fall : limit * (1 - Math.exp(-fall / limit));
+      P.y = lerp(P.y, WATER_Y - sink, tuck);
+    }
+    const head = lerp(-0.31, -0.57, crawl) - 0.13 * breath;
+    S.body.makeRotationY(c.heading).multiply(S.rot.makeRotationX(lerp(pitch, DIVE_END.pitch, tuck))).multiply(S.rot2.makeRotationY(roll * (1 - tuck)));
+    this.torso(c, P, lerp(head, DIVE_END.head, tuck), (-roll - 1.18 * breath) * (1 - tuck));
     this.shoulders(c, P);
+    if (tuck) this.lowerArmTargets(c, tuck);
     if (shooting) {
       const w = weaponPoseInto(c, this.wp);
       const gun = w.weapon;
@@ -4934,13 +4975,20 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       if (!shooting || side > 0) {
         strokeArm(cycle, crawl, side, S.d1, S.d2);
         const h = c.appearance.height;
-        S.elbow.copy(sh).addScaledVector(S.d1.transformDirection(S.body), SKELETON.upperArm * h);
-        S.hand.copy(S.elbow).addScaledVector(S.d2.transformDirection(S.body), (SKELETON.forearm + SKELETON.hand) * h);
+        S.d1.transformDirection(S.body);
+        S.d2.transformDirection(S.body);
+        if (tuck) {
+          S.d1.lerp(this.limbDir(DIVE_END.arm, DIVE_END.out, side, S.pole), tuck).normalize();
+          S.d2.lerp(this.limbDir(DIVE_END.arm - DIVE_END.elbow, DIVE_END.out + DIVE_END.bend, side, S.pole), tuck).normalize();
+        }
+        S.elbow.copy(sh).addScaledVector(S.d1, SKELETON.upperArm * h);
+        S.hand.copy(S.elbow).addScaledVector(S.d2, (SKELETON.forearm + SKELETON.hand) * h);
         if (water.handSide === side || water.scullSide === side) water.hand.copy(S.hand);
         this.arm(sh, S.elbow, S.hand, S.left, c);
       }
       const k = this.swimKick(side, ph, crawl);
-      this.legFK(hip, side, k.thigh, k.spread, k.knee, k.ankle, c);
+      this.legFK(hip, side, lerp(k.thigh, DIVE_END.thigh, tuck), lerp(k.spread, DIVE_END.spread, tuck),
+        lerp(k.knee, DIVE_END.knee, tuck), lerp(k.ankle, DIVE_END.ankle, tuck), c);
       if (water.kickSide === side) water.heel.copy(S.ankle);
     }
   }
