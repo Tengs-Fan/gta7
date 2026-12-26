@@ -65,9 +65,11 @@ export class TramCamera {
       // Stay between the cabin and the timber columns until the car clears the roof.
       // At the lower stop the uphill bank rises into the full outside orbit.
       const stationZ = u < 0.5 ? 3.68 : -3.68;
+      // At the platform, look through the end window between the corner post and
+      // the roof overhang. Swing out alongside the car once it clears the station.
       camera.position.set(
-        side * lerp(2.1, 7.97, open),
-        lerp(2.94, 4.5, open) + sweep - this.pitch * lerp(1.2, 3, open),
+        side * lerp(1.05, 7.97, open),
+        lerp(2.26, 4.5, open) + sweep - this.pitch * lerp(1.2, 3, open),
         lerp(stationZ + this.yaw * 1.3, -4.62 + this.yaw * 3.8, open),
       );
       target.set(0, lerp(1.42, 1.62, open), 0);
