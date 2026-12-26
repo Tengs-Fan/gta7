@@ -1019,6 +1019,7 @@ export class Game {
     this.perf.renderMs = performance.now() - tr;
     const cp = cam.camera.position;
     this.audio.setListener(cp.x, cp.y, cp.z, cam.yaw);
+    this.audio.updateCabin(this.renderer.cabinSound);
     this.audio.update(dt, sim, true, this.renderer.crowd.avatars);
     this.countUnmute(dt);
     this.updateIntro(dt);
@@ -1227,6 +1228,7 @@ export class Game {
     this.perf.renderMs = performance.now() - tr;
     const cp = cam.camera.position;
     this.audio.setListener(cp.x, cp.y, cp.z, cam.yaw);
+    this.audio.updateCabin(this.renderer.cabinSound);
     this.audio.update(dt, m, true);
     this.countUnmute(dt);
     this.hud.device = fi.device;

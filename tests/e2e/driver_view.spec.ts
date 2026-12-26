@@ -138,3 +138,33 @@ test('the sports car can be photographed from the seat or outside, with working 
   expect(await seat(page)).toMatchObject({ visible: false, glass: true, error: 0 });
   expect(errors).toEqual([]);
 });
+
+test('rain at the wheel plays a stroke through the end stop, then goes quiet when the view changes', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city', weather: null });
+  await newGame(page);
+  await car(page, 'pickup');
+  await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.setWeather('rain', { instant: true });
+    g.setWeather({ wet: 1, rain: 1 });
+  });
+  for (const expected of ['far', 'pickup']) {
+    await page.keyboard.press('KeyV');
+    await expect.poll(async () => (await seat(page)).camera).toBe(expected);
+  }
+  const heard = () => page.evaluate(() => {
+    const { audio, renderer } = (window as Api).__gta7.game;
+    return {
+      rain: renderer.cabinSound?.rain ?? 0,
+      clicks: audio.nodes.started.wiperStop ?? 0,
+      layers: audio.nodes.live.cabin ?? 0,
+    };
+  });
+  await expect.poll(async () => (await heard()).clicks).toBeGreaterThanOrEqual(2);
+  expect((await heard()).rain).toBeGreaterThan(0.8);
+  expect((await heard()).layers).toBeGreaterThan(0);
+  await page.keyboard.press('KeyV');
+  await expect.poll(async () => (await heard()).layers).toBe(0);
+  expect((await heard()).rain).toBe(0);
+  expect(errors).toEqual([]);
+});

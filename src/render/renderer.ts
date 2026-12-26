@@ -1184,6 +1184,11 @@ export class GameRenderer {
     return this.driverCabin;
   }
 
+  /** Audio follows the actual return stroke, including under an overpass. */
+  get cabinSound() {
+    return this.driverCabin?.group.visible && !this.photo ? this.driverCabin.sound : null;
+  }
+
   /** Step the driver's suspension before placing the lens. All other cars still step in syncVehicles. */
   private prepareDriver(v: Vehicle, dt: number): DriverCabin | null {
     const view = this.vehicleViews.get(v.id);

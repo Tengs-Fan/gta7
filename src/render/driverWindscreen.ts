@@ -2,6 +2,7 @@
 // All lengths, including the rubber's sweep, are metres along the rake.
 import * as THREE from 'three';
 import { clamp, damp } from '../core/math';
+import type { CabinSample } from '../audio/driverCabin';
 import type { Vehicle } from '../sim/entities';
 import type { VehicleKind } from '../sim/specs';
 import { breakPanes, PANES, PANE_FRAGMENT, PANE_PARS, panesOf } from './carGlass';
@@ -378,6 +379,7 @@ export class DriverWindscreen {
   private health = -1;
   private dent = -1;
   private cracked = false;
+  readonly sound: CabinSample = { stroke: 2, wet: 0, rain: 0, open: false };
 
   constructor(kind: VehicleKind, layout: CabinLayout) {
     const pane = this.pane = screen(kind, layout);
@@ -415,11 +417,16 @@ export class DriverWindscreen {
       this.vehicle = v;
       this.health = v.health;
       this.dent = v.dentVersion;
-      if (front >= 0) this.cracked = breakPanes(v, panes, this.hits) >= 0;
+      const broken = front >= 0 ? breakPanes(v, panes, this.hits) : -1;
+      this.cracked = broken >= 0;
+      this.sound.open = broken > 0;
     }
     const damage = -this.hits[front + 1]!.w;
     this.wipers.visible = !v.destroyed && (front >= 0 || v.condition >= 0.25);
+    this.sound.rain = rain;
     if (!this.wipers.visible) {
+      this.sound.stroke = 2;
+      this.sound.wet = 0;
       this.mesh.visible = false;
       return;
     }
@@ -446,6 +453,8 @@ export class DriverWindscreen {
         m.x = carry / m.z;
       }
     }
+    this.sound.stroke = m.x;
+    this.sound.wet = m.w;
     const t = Math.max(0, 1 - Math.abs(m.x - 1));
     this.axis.set(
       left.arc.x + t * (left.arc.z - left.arc.x), left.arc.y + t * (left.arc.w - left.arc.y),

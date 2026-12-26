@@ -22,6 +22,8 @@ export class DriverCabin implements DriverMount {
   private readonly dash: DriverDash;
   private readonly glass: DriverWindscreen;
 
+  get sound() { return this.glass.sound; }
+
   constructor(readonly kind: VehicleKind) {
     const layout = this.layout = cabinLayout(kind)!;
     const w = this.wheel = layout.wheel;

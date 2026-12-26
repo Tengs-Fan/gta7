@@ -150,6 +150,7 @@ describe('rain in the driving seat', () => {
     v.dentVersion++;
     view.sync(v, 1 / 60, 0, 0, 0);
     expect(Math.abs(hit.w)).toBe(0);
+    expect(view.sound.open).toBe(false);
     expect(mesh.visible).toBe(true);
     expect(panes.some((p, i) => p.at.x > 0.2 && hits[i + 1]!.w > 0)).toBe(true);
     expect(panes.some((p, i) => Math.abs(p.at.x) < 0.2 && hits[i + 1]!.w > 0)).toBe(true);
@@ -157,6 +158,21 @@ describe('rain in the driving seat', () => {
     v.repair();
     view.sync(v, 1 / 60, 0, 0, 0.02);
     expect(mesh.visible).toBe(false);
+    view.dispose();
+  });
+
+  it('feeds the actual motor phase to audio, finishing the sweep after rain stops hitting the roof', () => {
+    const { view, v, motor } = rig('sedan');
+    for (let i = 0; i < 94; i++) {
+      const rain = i < 20 ? 1 : 0;
+      view.sync(v, 1 / 60, rain, 0, i / 60);
+      expect(view.sound).toEqual({ stroke: motor.x, wet: motor.w, rain, open: false });
+      if (i === 25) {
+        expect(view.sound.stroke).toBeLessThan(1);
+        expect(view.sound.wet).toBeGreaterThan(0);
+      }
+    }
+    expect(view.sound.stroke).toBeGreaterThan(2);
     view.dispose();
   });
 
@@ -233,11 +249,13 @@ describe('rain in the driving seat', () => {
     expect(motor.w).toBeGreaterThan(0);
     strike(0.8, 0.32);
     expect(hit.w).toBeLessThan(-0.8);
+    expect(view.sound).toMatchObject({ open: true, rain: 1, wet: 0 });
     expect(motor.w).toBe(0);
     expect(mesh.material.uniforms.uSide!.value.y).toBeGreaterThan(0);
     expect(mesh.visible).toBe(true);
     v.repair();
     view.sync(v, 0.2, 1, 0, 1);
+    expect(view.sound.open).toBe(false);
     expect(Math.abs(hit.w)).toBe(0);
     expect(motor.w).toBeGreaterThan(0);
     v.destroyed = true;
