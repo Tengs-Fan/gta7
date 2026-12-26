@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { places } from '../sim/activities/places';
+import { CARPORT } from '../world/carport';
 import { VEHICLE_SPECS } from '../sim/specs';
 import { IDENTITY, toWorld, type Frame } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
@@ -14,6 +15,8 @@ import { workshopSign } from './textures/azur';
 import { workshop } from './workshop';
 import { GeoBuilder } from './geo';
 import { StaticVisibility } from './spatial';
+import { mapleCourt } from './city/mapleCourt';
+import type { Overhangs } from './overhangs';
 
 function signTexture(text: string, fg: string, bg: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -42,6 +45,7 @@ export class SiteView {
   /** The plan that is being built in: what the methods below are given and make is laid out in it. */
   private frame = IDENTITY;
   private into = this.group;
+  private readonly court?: ReturnType<typeof mapleCourt>;
   private readonly visibility = new StaticVisibility();
   private readonly post = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.6, metalness: 0.5 });
   /** A sign's unprinted back: painted sheet metal. */
@@ -49,7 +53,7 @@ export class SiteView {
   /** The signs' posts and rims, shaded per part by vertex colour. */
   private readonly metal = new THREE.MeshStandardMaterial({ color: 0x3a3d42, vertexColors: true, roughness: 0.6, metalness: 0.5 });
 
-  constructor(private readonly world: StaticWorld) {
+  constructor(private readonly world: StaticWorld, overhangs?: Overhangs) {
     const at = places(world);
     const board = at.exportBoard;
     // Just behind the marker, on the building side of the sidewalk.
@@ -70,19 +74,31 @@ export class SiteView {
     const g = at.garageArea;
     this.lay(g.frame);
     const bays = at.garageBays.map((s) => toPlan(g.frame, s));
-    this.carport(g.minX, g.minZ, g.maxX, g.maxZ, 3.1, 0x6b7179, 'x+');
+    const lot = world.layout.sites?.garage;
+    this.carport(g.minX, g.minZ, g.maxX, g.maxZ, CARPORT.height, lot ? 0x224145 : 0x6b7179, 'x+');
+    if (lot) {
+      this.court = mapleCourt(world.layout, g, lot);
+      this.group.add(this.court.group);
+    }
+    // Like the awnings, both carport roofs limit the camera from underneath.
+    const ceiling = (area: typeof g, height: number) => {
+      const y = this.ground((area.minX + area.maxX) / 2, (area.minZ + area.maxZ) / 2);
+      overhangs?.add(area.minX - 0.2, area.minZ - 0.2, area.maxX + 0.2, area.maxZ + 0.2, y + height - 0.22, area.frame);
+    };
+    ceiling(g, CARPORT.height);
     const bx = bays[0]!.x;
     const half = SAFEHOUSE_BAY_LENGTH / 2;
     for (let k = 0; k <= bays.length; k++) {
-      const z = bays[0]!.z - 1.7 + k * 3.4;
+      const z = bays[0]!.z + (k - 0.5) * CARPORT.spacing;
       this.box(bx - half, z - 0.06, bx + half, z + 0.06, 0.03, 0xf2f2f2, 0.01);
     }
     this.box(bx + half - 0.12, bays[0]!.z - 1.7, bx + half, bays[bays.length - 1]!.z + 1.7, 0.03, 0xf2c94c, 0.01);
-    this.sign(signTexture('SAFEHOUSE GARAGE', '#3fd96b', '#101614'), g.minX + 0.1, (g.minZ + g.maxZ) / 2, -Math.PI / 2, 4, 0.8, 3.25);
+    this.sign(signTexture('SAFEHOUSE GARAGE', '#ffe8af', '#102d35'), g.minX + 0.1, (g.minZ + g.maxZ) / 2, -Math.PI / 2, 4, 0.8, 3.25);
     // Azur Customs: the shop stands just inside the canopy, with the sign above the entry.
     const c = at.customsBay;
     this.lay(c.frame);
     this.carport(c.minX, c.minZ, c.maxX, c.maxZ, 4.2, 0x2a2238, 'open');
+    ceiling(c, 4.2);
     const shop = workshop();
     const mid = (c.minX + c.maxX) / 2;
     shop.position.set(mid, this.ground(mid, c.minZ + 6), c.minZ);
@@ -116,8 +132,12 @@ export class SiteView {
   }
 
   /** Each frame: hides the meshes farther than `distance` m from (x, z). */
-  cull(x: number, z: number, distance: number): void {
+  cull(x: number, z: number, distance: number, night = 0): void {
     this.visibility.update(x, z, distance);
+    if (this.court) {
+      this.court.sign.color.setScalar(0.66 + 1.33 * night);
+      this.court.paint.emissiveIntensity = 0.02 + 0.17 * night;
+    }
   }
 
   /** A flat box from (x0, z0) to (x1, z1), `h` thick, its bottom `lift` m over the ground. */
@@ -146,7 +166,7 @@ export class SiteView {
       p.castShadow = true;
       this.into.add(p);
     }
-    if (wall !== 'open') this.box(x1 - 0.12, z0, x1, z1, height, color, 0).castShadow = true;
+    if (wall !== 'open') this.box(x1 - CARPORT.wallDepth, z0, x1, z1, height - 0.05, color, 0).castShadow = true;
   }
 
   /** The street kit's: ribbed sheet on purlins and beams inside a pressed fascia, flanged posts on their base plates, a block wall behind. */
@@ -189,7 +209,7 @@ export class SiteView {
     this.into.add(frame);
     if (wall === 'open') return;
     const g = new GeoBuilder();
-    g.box(x1 - 0.14, y, z0, x1, top - 0.05, z1, { uv: { kind: 'world', scale: 2.4 } });
+    g.box(x1 - CARPORT.wallDepth, y, z0, x1, top - 0.05, z1, { uv: { kind: 'world', scale: 2.4 } });
     const set = (k: string) => {
       const t = assets.texture(`tex.concrete_wall_008.${k}`)?.clone() ?? null;
       if (t) t.wrapS = t.wrapT = THREE.RepeatWrapping;

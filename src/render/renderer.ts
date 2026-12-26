@@ -469,7 +469,7 @@ export class GameRenderer {
     this.city.wind = this.props.windUniforms;
     this.streetLighting = new StreetLighting(world);
     this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
-    this.sites = new SiteView(world);
+    this.sites = new SiteView(world, this.city.overhangs);
     this.turbines = new TurbineView(world);
     this.turbines.foam.bindSea(this.env.sea);
     this.offshore = new OffshoreView(world);
@@ -1619,7 +1619,7 @@ export class GameRenderer {
     const reach = this.env.fogReach + COUNTRY_FOG_MARGIN;
     const cityReach = cam.position.x < this.world.bounds.landMinX ? reach : Infinity;
     if (!this.software) this.props.cull(cam.position.x, cam.position.z, cityReach, reach, this.cameraCtl.baseFov / cam.fov, cam);
-    this.sites.cull(cam.position.x, cam.position.z, cityReach);
+    this.sites.cull(cam.position.x, cam.position.z, cityReach, night);
     // Signals run on the sim clock, the one drivers and pedestrians obey.
     this.props.update(this.time, night, sim ? sim.time : this.time, this.env.lamps);
     this.props.setWind(weather?.wind ?? NO_WIND);

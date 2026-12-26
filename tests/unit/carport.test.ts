@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CameraController } from '../../src/render/camera';
+import { mapleLighting } from '../../src/render/city/mapleCourt';
+import type { CityHalo, CityPool } from '../../src/render/lightSprites';
 import { places } from '../../src/sim/activities/places';
 import { GARAGE_KEY, storedCars } from '../../src/sim/properties';
 import { applyExt, serializeExt } from '../../src/sim/saveExt';
@@ -101,4 +103,29 @@ describe('the concrete wall behind the safehouse parking bays', () => {
     expect(storedCars(sim)).toHaveLength(3);
     expect(localX(frame, truck.pos.x, truck.pos.z)).toBeLessThan(area.minX);
   });
+});
+
+it('lights the service wall across the aisle and faces the garage sign toward Maple', () => {
+  const lights: CityHalo[] = [], pools: CityPool[] = [];
+  mapleLighting(W.layout, lights, pools);
+  const lot = W.layout.sites?.garage;
+  if (!lot) {
+    expect(lights).toHaveLength(0);
+    expect(pools).toHaveLength(0);
+    return;
+  }
+  expect(lights).toHaveLength(3);
+  expect(pools).toHaveLength(5);
+  for (let i = 0; i < lights.length; i++) {
+    const lens = lights[i]!, pool = pools[i]!;
+    expect(localX(frame, lens.x, lens.z)).toBeLessThan(area.minX);
+    expect(localZ(frame, lens.x, lens.z)).toBeGreaterThan(area.minZ);
+    expect(localZ(frame, lens.x, lens.z)).toBeLessThan(area.maxZ);
+    expect(lens.x - pool.x).toBeCloseTo(pool.nx * 0.67);
+    expect(lens.z - pool.z).toBeCloseTo(pool.nz * 0.67);
+  }
+  for (const spill of pools.slice(-2)) {
+    const at = localZ(frame, spill.x + spill.nx * spill.reach, spill.z + spill.nz * spill.reach);
+    expect(at).toBeLessThan(area.minZ);
+  }
 });
