@@ -12,6 +12,7 @@ import { FIRE_ROAD_W, fireRoadLine, LOOKOUT, ridgeRise } from './hills';
 import { countryGround, inLake } from './index';
 import { lakeGap, valueNoise } from './lakeland';
 import { countyPatches } from './patches';
+import { COVE_CLEAR } from './southCove';
 
 export interface Brush {
   x: number;
@@ -60,6 +61,7 @@ function grow(layout: CityLayout): Brush[] {
     ...layout.pois.map((p) => ({ x: p.x, z: p.z, r: 12 })),
   ];
   const boxes: Array<{ rect: Rect; pad: number }> = [...country.approaches.map((a) => ({ rect: a.rect, pad: a.pad + 4 })), ...country.oddities.pads.map((rect) => ({ rect, pad: 6 })), ...country.lakeland.pads.map((rect) => ({ rect, pad: 5 }))];
+  if (layout.plan.name === 'lakefront') for (const rect of COVE_CLEAR) boxes.push({ rect, pad: 2.5 });
   const lanes = [...country.lakeland.lanes.map((l) => ({ pts: l.pts, r: l.width / 2 + 3 })), { pts: fireRoadLine(4).flatMap((p) => [p.x, p.z]), r: FIRE_ROAD_W / 2 + 4 }];
   const free = (x: number, z: number, road: number): boolean =>
     shore.at(x, z) < -9 && shore.sand(x, z) <= 0 && !inLake(x, z) && lakeGap(x, z) > OPEN_LAKE &&

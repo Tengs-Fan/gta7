@@ -42,6 +42,7 @@ import { buildShoreThings } from './shoreThings';
 import type { LodBatch } from '../city/kitLod';
 import { buildHills, rockMaterial } from './hills';
 import { buildPassWatch } from './passWatch';
+import { buildSouthCove, hangJuniperBell } from './southCove';
 import { setLandTier, shoreStones, type LandMap } from './land';
 import { CountryLife } from './life';
 import { PlacesKit } from './kit';
@@ -187,9 +188,14 @@ export class CountryView {
     // crops' rule, wildflowers and all (lightSprites.ts lightGround).
     this.flowers = buildWoods(this, lakeKit, wind);
     this.fields.crops.push(this.flowers as THREE.MeshStandardMaterial);
-    if (world.layout.plan.name === 'lakefront') buildWayfinding(this, lakeKit);
+    if (world.layout.plan.name === 'lakefront') {
+      buildWayfinding(this, lakeKit);
+      buildSouthCove(this, lakeKit);
+    }
     // (The dock, the decks and the landing's boards are ground too, for the headlights.)
-    this.valley.lit.push(lakeKit.finish(this));
+    const lakeMaterial = lakeKit.finish(this);
+    this.valley.lit.push(lakeMaterial);
+    if (world.layout.plan.name === 'lakefront') this.animated.push(hangJuniperBell(this, lakeKit, lakeMaterial));
     buildShoreThings(this, wind);
     this.camp = new Campfire(this);
     this.meadow = new Meadow(this, this.landMap, wind);

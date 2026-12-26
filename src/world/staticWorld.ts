@@ -13,6 +13,7 @@ import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } f
 import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, WORKSHOPS } from './country/inlet';
 import { addLanternColliders } from './country/lanternLane';
 import { addPassWatch } from './country/passWatch';
+import { addSouthCove } from './country/southCove';
 import { addTideglassColliders } from './country/tideglass';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
@@ -195,6 +196,8 @@ export class StaticWorld {
       }
     }
     this.carport = addCarport(this.layout, this.grid);
+    // Keep all prior prop and collider IDs intact.
+    if (this.layout.plan.name === 'lakefront') addSouthCove(this.grid);
   }
 
   private buildColliders(): void {

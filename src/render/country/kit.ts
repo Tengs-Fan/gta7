@@ -63,6 +63,14 @@ export class PlacesKit {
     this.pads.push(rectRange(start, this.dirt.vertexCount, [r.minX, r.minZ, r.maxX, r.maxZ]));
   }
 
+  /** Bake the same white-band UVs onto both the static batch and its moving pieces. */
+  plainGeometry(g: GeoBuilder): THREE.BufferGeometry {
+    const plain = g.build();
+    const uv = plain.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, (this.blank[0] + this.blank[1]) / 2);
+    return plain;
+  }
+
   /** Adds every place as a mesh of its own (shadow-casting, culled as a whole), all with one material, which it returns, and the dirt. */
   finish(view: CountryView): THREE.MeshStandardMaterial {
     const surfaces = view.city.ground;
@@ -87,9 +95,7 @@ export class PlacesKit {
     // Lit up after dark with the city's signs (CityView.update).
     view.city.materials.signs.push(mat);
     for (const p of this.places) {
-      const plain = p.plain.build();
-      const uv = plain.getAttribute('uv') as THREE.BufferAttribute;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, (this.blank[0] + this.blank[1]) / 2);
+      const plain = this.plainGeometry(p.plain);
       const geo = mergeGeometries([plain, p.painted.build()], false)!;
       plain.dispose();
       view.add(geo, mat, { shadow: true, split: false, name: p.name });

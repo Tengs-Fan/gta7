@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { onCountyGrass } from '../../world/country';
+import { COVE_GRAVEL } from '../../world/country/southCove';
 import { rectContains } from '../../world/layout';
 import { flowerColumn, FLOWER_COLUMNS } from './woods';
 import type { CountryView } from './index';
@@ -44,6 +45,8 @@ export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeo
     const h = w * rng.range(0.8, 1.0);
     const turn = rng.range(0, Math.PI);
     const shade = rng.range(0.78, 1.08);
+    // Skip after the rolls so the rest of the seeded verge stays put.
+    if (z > 471 && world.layout.plan.name === 'lakefront' && COVE_GRAVEL.some(r => rectContains(r, x, z, 0.4))) return;
     for (const t of [turn, turn + Math.PI / 2]) {
       const dx = Math.cos(t) * (w / 2);
       const dz = Math.sin(t) * (w / 2);

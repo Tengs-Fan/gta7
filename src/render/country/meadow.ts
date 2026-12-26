@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { assets } from '../assets';
 import { RAVEN_BOX, bankEdge, trailEdge } from '../../world/country/raven';
+import { COVE_CLEAR } from '../../world/country/southCove';
 import { onCountyGrass } from '../../world/country';
 import { worldBounds } from '../../world/frame';
 import { hashInts, insetRect, rectContains, type CityLayout, type Rect } from '../../world/layout';
@@ -77,6 +78,7 @@ export class Meadow {
     const L = c.lakeland;
     this.off = [
       ...grassDeckBounds(view.world.layout),
+      ...(view.world.layout.plan.name === 'lakefront' ? COVE_CLEAR.map(r => insetRect(r, -0.35)) : []),
       ...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard),
       ...c.valley.drives, ...L.pads, ...c.plots.filter((p) => p.kind === 'town' || (p.kind === 'venue' && p.id !== 'lake')).map((p) => p.rect),
     ];
