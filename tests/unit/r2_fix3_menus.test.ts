@@ -653,6 +653,26 @@ describe('the full-screen map without a mouse (medium)', () => {
     expect(waypoint()).toBe(null);
   });
 
+  it('Find Me pins the player under the cross even when the safehouse icon overlaps it', () => {
+    const { sim, press, top, waypoint, canvas, base } = mapRig();
+    const { x, z } = sim.playerPos();
+    const home = sim.world.layout.pois.find((p) => p.id === 'safehouse')!;
+    top().all().find((e) => e.classList.contains('map-focus'))!.click();
+    press({ confirm: true }, 'kb');
+    expect(waypoint()).toEqual({ x, z });
+
+    // The adjacent door is still selectable. Switching back to the cross should move the pin, then clear it.
+    const k = base * 1.5 ** 4;
+    const sx = 640 + (home.x - x) * k, sy = 360 + (home.z - z) * k;
+    pointer(canvas, 'down', sx, sy, 1);
+    pointer(canvas, 'up', sx, sy, 0);
+    expect(waypoint()).toEqual({ x: home.x, z: home.z });
+    press({ confirm: true }, 'pad');
+    expect(waypoint()).toEqual({ x, z });
+    press({ confirm: true }, 'pad');
+    expect(waypoint()).toBeNull();
+  });
+
   it('the zoom actions (+ / -, RB / LB) step the zoom by half a level within its limits', () => {
     const { press, scale, base } = mapRig();
     expect(scale() / base).toBeCloseTo(1, 6);

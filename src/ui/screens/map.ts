@@ -606,8 +606,10 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     let nearest: Blip | undefined;
     let best = Infinity;
     for (const d of drawn) {
-      // Live markers (including the player's truck) can move. Prefer the nearest static icon, topmost on a tie.
-      if (!d.b.category || d.b.kind === 'truck') continue;
+      // Find Me puts the cross exactly on You, even when a nearby doorway overlaps it.
+      // Otherwise skip live markers and prefer the nearest static icon, topmost on a tie.
+      const onPlayer = focused && d.b.kind === 'you' && d.x === x && d.y === y;
+      if (!onPlayer && (!d.b.category || d.b.kind === 'truck')) continue;
       const distance = Math.hypot(d.x - x, d.y - y);
       if (distance > best || distance > hitRadius(d.b) || !visible(d.x, d.y)) continue;
       nearest = d.b;
