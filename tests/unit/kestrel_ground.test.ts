@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
 import { clamp, wrapAngle } from '../../src/core/math';
+import { assets } from '../../src/render/assets';
 import { CameraController } from '../../src/render/camera';
+import type { CountryView } from '../../src/render/country';
+import { Meadow } from '../../src/render/country/meadow';
 import { buildCoverMap, coverAt } from '../../src/render/rainCover';
 import { Sim } from '../../src/sim/sim';
 import { steerLimit } from '../../src/sim/vehiclePhysics';
@@ -14,6 +18,7 @@ import {
 import { trailEdge } from '../../src/world/country/raven';
 import { rectContains } from '../../src/world/layout';
 import { lineLength, nearestOnLine, pointsOn } from '../../src/world/outline';
+import { installCanvasStubs } from '../support/canvasStub';
 import { input, placeInCar, step, teleport, world } from './helpers';
 import { behind, DT } from './mp_helpers';
 
@@ -263,5 +268,33 @@ describe('Mount Kestrel', () => {
       expect(peak).toBeGreaterThan(0);
       expect(peak).toBeLessThanOrEqual(hour === 14 ? 5 : 2);
     }
+  });
+
+  it('plants the High grass on both verges at Raven Head while keeping the road and bridge walks bare', () => {
+    installCanvasStubs();
+    // A dense meadow makes every possible grass tile count, regardless of the forest texture.
+    const map = { box: BRIDGE_BOX, w: 1, h: 1, data: new Uint8Array([255, 0, 0, 255]) };
+    const wind = { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2() } };
+    const scan = vi.spyOn(assets, 'texture').mockReturnValueOnce(new THREE.DataTexture(new Uint8Array(4), 1, 1));
+    const meadow = new Meadow({ world: w } as CountryView, map, wind);
+    scan.mockRestore();
+    meadow.setEnabled(true);
+    const apron = BRIDGE_BOX.maxZ - 5;
+    for (let i = 0; i < 12; i++) meadow.update(centre, apron);
+    let onDeck = 0, left = 0, right = 0;
+    for (const mesh of meadow.group.children as THREE.InstancedMesh[]) {
+      if (!mesh.visible) continue;
+      const m = mesh.instanceMatrix.array;
+      for (let i = 0; i < mesh.count; i++) {
+        const x = m[16 * i + 12]!, z = m[16 * i + 14]!;
+        if (rectContains(BRIDGE_BOX, x, z, 0.3)) onDeck++;
+        else if (Math.abs(z - apron) < 8 && Math.abs(x - centre) < 16) {
+          if (x < centre) left++;
+          else right++;
+        }
+      }
+    }
+    expect(Math.min(left, right)).toBeGreaterThan(0);
+    expect(onDeck).toBe(0);
   });
 });

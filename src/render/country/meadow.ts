@@ -166,7 +166,8 @@ export class Meadow {
         const z = (j + unit(i, j, 22)) * CELL;
         if (park) {
           if (!rectContains(RAVEN_BOX, x, z) || bankEdge(x, z) <= 0 || trailEdge(x, z) < 0.32) continue;
-        } else if (!onCountyGrass(country, x, z) || off.some((r) => rectContains(r, x, z))) continue;
+        } else if (!onCountyGrass(country, x, z)) continue;
+        if (off.some((r) => rectContains(r, x, z))) continue;
         const land = this.land(x, z);
         // Bare in patches, as the ground's own noise has it; sparse among the needles.
         if (land[1] > 0.3 || unit(i, j, 23) < 0.12 + land[2] * 1.1 - land[0] * 0.4) continue;
