@@ -863,10 +863,12 @@ export class GameRenderer {
       this.air?.dispose();
       this.air = null;
     }
-    if (t.aa === 'fxaa' || t.grade) {
+    // A page started on Low keeps its single-sample scene target. Keep FXAA until a reload enables MSAA.
+    const fxaa = t.aa === 'fxaa' || (t.aa === 'msaa' && !this.msaa);
+    if (fxaa || t.grade) {
       // Kept across tier switches: they only change its uniforms, so its program is never rebuilt.
       this.finish ??= new FinishPass();
-      this.finish.fxaa = t.aa === 'fxaa';
+      this.finish.fxaa = fxaa;
       this.finish.rushTaps = this.quality === 'high' ? 10 : 5;
       this.finish.grade = t.grade;
       this.finish.vignetteOverride = null;

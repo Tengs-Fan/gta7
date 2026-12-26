@@ -27,7 +27,7 @@ const rendererFacts = (page: Page) =>
       if (o.isSpotLight) spot++;
     });
     const gl = r.renderer.getContext();
-    return { tier: r.currentQuality, msaa: r.msaa, pixelRatio: r.pixelRatio, shadows: r.renderer.shadowMap.enabled, point, spot, canvasW: gl.drawingBufferWidth };
+    return { tier: r.currentQuality, msaa: r.msaa, hdr: r.postProcessing, pixelRatio: r.pixelRatio, shadows: r.renderer.shadowMap.enabled, point, spot, canvasW: gl.drawingBufferWidth };
   });
 
 /** Inspect the actual scene framebuffer during one draw, and every draw to the canvas in that frame. */
@@ -164,6 +164,17 @@ test.describe('graphics quality', () => {
       const s = await state(page);
       expect(s.render.tier).toBe(tier);
       expect(s.crashed).toBe(false);
+      if (tier === 'low' && r.hdr) {
+        await page.evaluate(() => (window as Api).__gta7.game.pause());
+        await page.getByRole('button', { name: 'SETTINGS', exact: true }).click();
+        for (const next of ['medium', 'high']) {
+          await page.locator('.setting select[aria-label="Graphics quality"]').selectOption(next);
+          await shadersBuilt(page);
+          await expect(page.locator('.setting-note')).toHaveText('MSAA anti-aliasing turns on after a reload.');
+          expect((await state(page)).render).toMatchObject({ tier: next, msaa: false, post: { aa: 'fxaa' } });
+          await expectFrameTargets(page);
+        }
+      }
       expect(errors).toEqual([]);
     });
   }

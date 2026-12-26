@@ -343,9 +343,13 @@ describe('GameRenderer quality tiers', () => {
       expect(f.toneMapping).toBe(THREE.AgXToneMapping);
       expect(f.outputColorSpace).toBe(THREE.SRGBColorSpace);
     }
-    // Switching tiers later leaves the original scene target in place.
+    // From Low, FXAA stays on until a reload can create the multisampled scene.
     made[0]!.setQuality('high');
     expect(made[0]!.msaa).toBe(false);
+    expect(made[0]!.post.aa).toBe('fxaa');
+    expect(made[0]!.overridePost({ aa: 'none' }).aa).toBe('none');
+    made[0]!.setQuality('medium');
+    expect(made[0]!.post.aa).toBe('fxaa');
   });
 
   it('software GPUs use LDR and diffuse surfaces while preserving the display colour pipeline', () => {
@@ -486,7 +490,7 @@ describe('GameRenderer quality tiers', () => {
       for (const to of QUALITY_TIERS) {
         r.setQuality(to);
         expect(names(r), `${q} -> ${to}`).toEqual(chains[to]);
-        expect((fakeOf(r).effects.at(-1) as FinishPass).fxaa).toBe(to === 'low');
+        expect((fakeOf(r).effects.at(-1) as FinishPass).fxaa, `${q} -> ${to}`).toBe(q === 'low' || to === 'low');
       }
       r.dispose();
     }
