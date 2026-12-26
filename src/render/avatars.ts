@@ -94,6 +94,8 @@ export const CAST = {
     f: ['female_adult_01', 'female_adult_02', 'female_adult_03', 'female_adult_04', 'female_adult_05', 'female_adult_07', 'female_adult_08', 'female_adult_09', 'female_adult_11', 'female_adult_12', 'female_adult_13', 'female_adult_14', 'female_adult_15', 'female_adult_17', 'business_female_01', 'female_party_02', 'sports_female_02'],
   },
 } as const;
+// The same two neighbours come back for the next shift. The technician stays for supper.
+const ELM_STAFF = { cook: ['female_adult_14'], repairer: ['male_adult_14'] } as const;
 const COMIC_CAST = [['male_adult_07'], ['female_party_02'], ['male_adult_13']] as const;
 // Jackets, boots and hoodies outside, knitwear in the lodge. Both station uniforms take the same red dye.
 const MOUNTAIN = {
@@ -466,6 +468,8 @@ varying vec3 vCloth;`)
     else if (c.comic !== undefined) list = COMIC_CAST[c.comic]!;
     else if (CONTACT_CAST[c.contact]) list = CONTACT_CAST[c.contact]!;
     else if (c.appearance.wear) list = WORK_CAST[c.appearance.wear][sex];
+    else if (c.brain?.elmJob === 'cook') list = ELM_STAFF.cook;
+    else if (c.brain?.elmJob === 'tech' || c.brain?.elmJob === 'diner') list = ELM_STAFF.repairer;
     else if (c.brain?.kestrel) {
       const role = c.brain.kestrel;
       list = role === 'barista' ? MOUNTAIN.barista : MOUNTAIN[role === 'host' || role === 'local' ? role : 'trail'][sex];

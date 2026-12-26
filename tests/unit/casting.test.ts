@@ -39,6 +39,20 @@ describe('casting', () => {
     expect(near).toBeLessThanOrEqual(4);
   });
 
+  it('keeps the repairer in his work shirt at the supper table and through a fresh visit', () => {
+    const shirt = (id: number, elmJob: string) => {
+      const p = { id, role: 'civilian', brain: { elmJob }, appearance: { shirt: 0x1d6c80, pants: 0x333344 } } as Character;
+      const out = new Float32Array(8);
+      dye(p, false, 'male_adult_14', out);
+      return out.slice(0, 4);
+    };
+    const blue = shirt(304, 'tech');
+    expect(blue[2]).toBeGreaterThan(blue[0]!);
+    expect(blue[3]).toBe(1);
+    expect(shirt(304, 'diner')).toEqual(blue);
+    expect(shirt(450, 'diner')).toEqual(blue);
+  });
+
   it('dresses doubles in clothes told from each other, and a street mostly in dark, grey and beige', () => {
     const person = (id: number) => ({ id, role: 'civilian', appearance: {}, contact: '' }) as unknown as Character;
     const light = (d: Float32Array, i: number) => Math.cbrt(0.2126 * d[i * 4]! + 0.7152 * d[i * 4 + 1]! + 0.0722 * d[i * 4 + 2]!);

@@ -584,7 +584,7 @@ export function buildEastElm(city: CityView): void {
       }
       if (kitchen || repair) {
         let last: [number, number, number] | undefined;
-        const lens = uv(u + 11, v + 45, 12, 12);
+        const lens = uv(u + 11, v + 45, 12, 12).slice(0, 6);
         const cable = rgb(iron);
         strand(edge, (x, y, z, lamp) => {
           const point: [number, number, number] = [x, y, z];
@@ -596,8 +596,8 @@ export function buildEastElm(city: CityView): void {
             const t = j * Math.PI / 3;
             const x0 = x + Math.sin(t) * 0.049, z0 = z + Math.cos(t) * 0.049;
             const x1 = x + Math.sin(t + Math.PI / 3) * 0.049, z1 = z + Math.cos(t + Math.PI / 3) * 0.049;
-            light.tri(x0, y - 0.099, z0, x1, y - 0.099, z1, x, y - 0.036, z, lens.slice(0, 6));
-            light.tri(x1, y - 0.099, z1, x0, y - 0.099, z0, x, y - 0.146, z, lens.slice(0, 6));
+            light.tri(x0, y - 0.099, z0, x1, y - 0.099, z1, x, y - 0.036, z, lens);
+            light.tri(x1, y - 0.099, z1, x0, y - 0.099, z0, x, y - 0.146, z, lens);
           }
         });
       }
@@ -671,7 +671,8 @@ export function buildEastElm(city: CityView): void {
     roughness: 0.8,
     side: THREE.DoubleSide,
   });
-  const wall = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.92 });
+  // The downward-facing lamps wash the printed walls and roller doors even deep under a canopy.
+  const wall = new THREE.MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: 0xffe2b5, emissiveIntensity: 0.135, roughness: 0.92 });
   const signs = new THREE.MeshStandardMaterial({
     map: atlas,
     emissiveMap: atlas,

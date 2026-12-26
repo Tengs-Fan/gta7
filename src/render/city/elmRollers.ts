@@ -1,6 +1,6 @@
 // The murals neighbours painted on two East Elm shutters, seen only while they are down: Jo's soup and the North Star.
 // Each is 512 x 256 at about 75 px to the metre. An awning can hide the top 60 px and people stand before the bottom third,
-// so the lettering keeps to y 60-127 and only scenery goes lower.
+// so leave the upper slats free for the shadows of the pendant lamps.
 import { Rng } from '../../core/rng';
 
 type Ink = CanvasRenderingContext2D;
@@ -188,6 +188,8 @@ export function drawElmRoller(c: CanvasRenderingContext2D, kitchen: boolean): vo
   c.lineJoin = 'round';
   rect(c, '#838a87', 0, 0, W, H);
   clip(GUIDE);
+  rect(c, kitchen ? '#328d84' : '#2c327f', 0, 0, W, 23);
+  c.translate(0, 22);
   (kitchen ? soup : northStar)(c);
   c.restore();
   slats(c, new Rng(kitchen ? 0x50b1 : 0x57a2));
