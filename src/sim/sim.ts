@@ -52,7 +52,7 @@ import './ownCar';
 import './shops';
 import './home';
 import './driveIn';
-import { collideVehicles, collideVehicleStatic, stepVehicle, type VehiclePhysicsHost } from './vehiclePhysics';
+import { collideVehicles, collideVehicleStatic, stepVehicles, type VehiclePhysicsHost } from './vehiclePhysics';
 import type { WantedSystem } from './wanted';
 import { WeatherSystem, type WeatherMode } from './weather';
 
@@ -879,7 +879,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     const steps = Math.max(1, Math.ceil(dt / PHYSICS_STEP - 1e-6));
     const h = dt / steps;
     for (let i = 0; i < steps; i++) {
-      for (const v of this.vehicles) stepVehicle(v, h, this);
+      stepVehicles(h, this);
       for (const t of this.streetcars.trains) t.move(h, this);
       for (const v of this.vehicles) collideVehicleStatic(v, this);
       collideVehicles(this.vehicles, this);

@@ -5,7 +5,7 @@ import { clamp, damp, dampAngle, moveTowards, smoothstep, wrapAngle } from '../c
 import { isTrunk, obbVsBox, type StaticCollider } from '../world/colliders';
 import { DECK_SLAB, WATER_Y } from '../world/constants';
 import { BRIDGE_BOX, KESTREL_BOX, kestrelRoadEdge } from '../world/country/kestrel';
-import { rectContains } from '../world/layout';
+import { mkRect, rectContains, type Rect } from '../world/layout';
 import { inPlanRect, obbVsPlanRect, worldBounds } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
 import { bikeTouchdown, stepBike } from './bikePhysics';
@@ -109,8 +109,8 @@ export function slip(vel: { x: number; z: number }, down: { x: number; z: number
  * True when a vehicle centred at (x, z) would have its centre or leading edge on a ledge it cannot climb.
  * Airborne cars are checked too, so a car flying low into a ramp end bounces off instead of landing on top.
  */
-function ledgeTooHigh(v: Vehicle, world: StaticWorld, x: number, z: number, ux: number, uz: number, edge: number): boolean {
-  return Math.max(world.groundHeight(x, z), world.groundHeight(x + ux * edge, z + uz * edge)) > v.pos.y + MAX_STEP_UP;
+function ledgeTooHigh(v: Vehicle, world: StaticWorld, x: number, z: number, ux: number, uz: number, edge: number, ground = world.groundHeight(x, z)): boolean {
+  return Math.max(ground, world.groundHeight(x + ux * edge, z + uz * edge)) > v.pos.y + MAX_STEP_UP;
 }
 
 /** True when pushing a vehicle by d along the unit direction (ux, uz) would move it onto a ledge it cannot climb. */
@@ -144,38 +144,43 @@ const FACE_JUMP = 0.3;
 const FACE_ALONG = [1, 1, 1, -1, -1, -1, 0, 0, 0];
 const FACE_ACROSS = [1, 0, -1, 1, 0, -1, 1, -1, 0];
 
-/** Bounding boxes (min x, min z, max x, max z) of every deck and ramp of a world (see nearRaisedGround). */
-const raisedBoxes = new WeakMap<StaticWorld, Float64Array>();
+// Keep each deck and ramp in all the strips its bounds touch. A car usually checks just one strip.
+const STRIP_WIDTH = 32;
+const raisedBoxes = new WeakMap<StaticWorld, Map<number, Rect[]>>();
+
+function raisedStrips(world: StaticWorld): Map<number, Rect[]> {
+  const strips = new Map<number, Rect[]>();
+  function add(box: Rect): void {
+    const last = Math.floor(box.maxX / STRIP_WIDTH);
+    for (let i = Math.floor(box.minX / STRIP_WIDTH); i <= last; i++) {
+      let strip = strips.get(i);
+      if (!strip) strips.set(i, strip = []);
+      strip.push(box);
+    }
+  }
+  for (const d of world.layout.decks) add(worldBounds(d.frame, d.rect));
+  for (const p of world.layout.ramps) {
+    const h = Math.hypot(p.length, p.width) / 2;
+    add(mkRect(p.x - h, p.z - h, p.x + h, p.z + h));
+  }
+  raisedBoxes.set(world, strips);
+  return strips;
+}
 
 /** Whether a deck or a ramp is within `r` of the segment from (x0, z0) to (x1, z1) (by bounding boxes). */
 function nearRaisedGround(world: StaticWorld, x0: number, z0: number, x1: number, z1: number, r: number): boolean {
-  let boxes = raisedBoxes.get(world);
-  if (!boxes) {
-    const { decks, ramps } = world.layout;
-    boxes = new Float64Array((decks.length + ramps.length) * 4);
-    let i = 0;
-    for (const d of decks) {
-      const r = worldBounds(d.frame, d.rect);
-      boxes[i++] = r.minX;
-      boxes[i++] = r.minZ;
-      boxes[i++] = r.maxX;
-      boxes[i++] = r.maxZ;
-    }
-    for (const p of ramps) {
-      const h = Math.hypot(p.length, p.width) / 2;
-      boxes[i++] = p.x - h;
-      boxes[i++] = p.z - h;
-      boxes[i++] = p.x + h;
-      boxes[i++] = p.z + h;
-    }
-    raisedBoxes.set(world, boxes);
-  }
+  const strips = raisedBoxes.get(world) ?? raisedStrips(world);
   const minX = Math.min(x0, x1) - r;
   const maxX = Math.max(x0, x1) + r;
   const minZ = Math.min(z0, z1) - r;
   const maxZ = Math.max(z0, z1) + r;
-  for (let i = 0; i < boxes.length; i += 4) {
-    if (boxes[i]! <= maxX && boxes[i + 2]! >= minX && boxes[i + 1]! <= maxZ && boxes[i + 3]! >= minZ) return true;
+  const last = Math.floor(maxX / STRIP_WIDTH);
+  for (let i = Math.floor(minX / STRIP_WIDTH); i <= last; i++) {
+    const strip = strips.get(i);
+    if (!strip) continue;
+    for (const b of strip) {
+      if (b.minX <= maxX && b.maxX >= minX && b.minZ <= maxZ && b.maxZ >= minZ) return true;
+    }
   }
   return false;
 }
@@ -294,14 +299,18 @@ const ROOF_REACH = 0.3;
 
 const roofHit = { y: -Infinity, edge: false, nx: 0, nz: 0 };
 
+function roofTop(v: Vehicle): number {
+  return v.removed || v.inWater || v.spec.class === 'boat' ? Infinity : v.pos.y + v.spec.height;
+}
+
 /** The highest car roof under the centre of `v` (bottom at `y`), and whether the centre is past that roof's edge (with its outward direction). */
-function roofUnder(v: Vehicle, vehicles: readonly Vehicle[], y: number): typeof roofHit {
+function roofUnder(v: Vehicle, vehicles: readonly Vehicle[], y: number, lowestRoof: number): typeof roofHit {
   roofHit.y = -Infinity;
   roofHit.edge = false;
-  if (v.spec.class === 'boat' || v.inWater) return roofHit;
+  if (y + ROOF_REACH < lowestRoof) return roofHit;
   for (const o of vehicles) {
-    if (o === v || o.removed || o.inWater || o.spec.class === 'boat') continue;
-    const top = o.pos.y + o.spec.height;
+    if (o === v) continue;
+    const top = roofTop(o);
     if (top > y + ROOF_REACH || top <= roofHit.y) continue;
     const dx = v.pos.x - o.pos.x;
     const dz = v.pos.z - o.pos.z;
@@ -374,7 +383,21 @@ function speedOf(x: number, z: number): number {
   return r;
 }
 
-export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): void {
+/**
+ * A car on street level can't reach any roof in ordinary traffic. Track a lower bound once
+ * per substep so only potential landings scan the other vehicles. A falling car that goes
+ * first can lower the bound for a later one. A rising car leaves it conservative.
+ */
+export function stepVehicles(dt: number, host: VehiclePhysicsHost): void {
+  let lowestRoof = Infinity;
+  for (const v of host.vehicles) lowestRoof = Math.min(lowestRoof, roofTop(v));
+  for (const v of host.vehicles) {
+    stepVehicle(v, dt, host, lowestRoof);
+    lowestRoof = Math.min(lowestRoof, roofTop(v));
+  }
+}
+
+export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lowestRoof = -Infinity): void {
   // (On the rails, and in its rear sections, a streetcar moves as a whole: Train.move.)
   if (v.removed || (v.train && (v.train.rails || v.train.cars[0] !== v))) return;
   const s = v.spec;
@@ -558,12 +581,14 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): v
   const ux = sp > 1e-3 ? v.vel.x / sp : fx * sg;
   const uz = sp > 1e-3 ? v.vel.z / sp : fz * sg;
   const probe = leadingEdge(v, ux, uz);
-  if (ledgeTooHigh(v, world, nx, nz, ux, uz, probe) || faceAhead(v, world, oldX, oldZ, v.heading, nx, nz, v.heading, ux, uz, false)) {
+  let ground = world.groundHeight(nx, nz);
+  if (ledgeTooHigh(v, world, nx, nz, ux, uz, probe, ground) || faceAhead(v, world, oldX, oldZ, v.heading, nx, nz, v.heading, ux, uz, false)) {
     nx = oldX;
     nz = oldZ;
     // Treat as a wall hit, where the body meets it.
     const reach = v.halfL * Math.abs(ux * fx + uz * fz) + v.halfW * Math.abs(ux * fz - uz * fx);
     if (sp > 4) host.onVehicleImpact(v, null, sp * 0.6, oldX + ux * reach, oldZ + uz * reach);
+    ground = world.groundHeight(nx, nz);
     v.vel.x *= -0.15;
     v.vel.z *= -0.15;
   }
@@ -573,12 +598,12 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): v
   // --- Vertical ---
   // Another car's roof under this one is ground too: a car landing on top settles there (or slides off its edge)
   // instead of being shoved out sideways by the collision once it has sunk into the other's body.
-  const roof = roofUnder(v, host.vehicles, v.pos.y);
+  const roof = roofUnder(v, host.vehicles, v.pos.y, lowestRoof);
   if (roof.edge && !v.airborne) {
     v.vel.x += roof.nx * ROOF_SLIDE * dt;
     v.vel.z += roof.nz * ROOF_SLIDE * dt;
   }
-  const gy = Math.max(world.groundHeight(v.pos.x, v.pos.z), roof.y);
+  const gy = Math.max(ground, roof.y);
   if (v.airborne) {
     v.vy -= VEHICLE_GRAVITY * dt;
     v.pos.y += v.vy * dt;

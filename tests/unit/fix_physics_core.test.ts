@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeContact, obbVsAabb } from '../../src/core/collision';
 import { Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
-import { stepVehicle, vehicleObb } from '../../src/sim/vehiclePhysics';
+import { stepVehicle, stepVehicles, vehicleObb } from '../../src/sim/vehiclePhysics';
 import { DECK_SLAB, WATER_Y } from '../../src/world/constants';
 import { input, makeSim, placeInCar, roadPoint, step, teleport } from './helpers';
 
@@ -89,6 +89,55 @@ describe('knocked characters in deep water', () => {
     expect(npc.state).toBe('swimming');
     expect(Math.abs(body.vel.x)).toBeLessThan(0.5);
     expect(body.pos.x).toBeGreaterThan(bx0 - 12);
+  });
+});
+
+describe('vehicle roofs within a physics substep', () => {
+  it('can land on a roof that only came within reach as the lower car landed', () => {
+    const sim = makeSim();
+    sim.vehicles.length = 0;
+    const { x, z } = roadPoint(sim, 60, 15);
+    const lower = sim.spawnVehicle('sedan', x, z, 0);
+    const upper = sim.spawnVehicle('sedan', x, z, 0);
+    const ground = lower.pos.y;
+    const roof = ground + lower.spec.height;
+    lower.pos.y += 0.04;
+    lower.airborne = upper.airborne = true;
+    lower.vy = -6;
+    upper.vy = -1;
+    // 32 cm below the first roof, 28 cm below the new one. Reach is 30 cm.
+    upper.pos.y = roof - 0.28;
+    stepVehicles(1 / 120, sim);
+    expect(lower.pos.y).toBe(ground);
+    expect(upper.pos.y).toBe(roof);
+    expect(upper.airborne).toBe(false);
+  });
+
+  it('matches individual roof searches through a fall, an off-centre landing and sliding off', () => {
+    const setup = () => {
+      const sim = makeSim();
+      sim.vehicles.length = 0;
+      const { x, z } = roadPoint(sim, 60, 15);
+      const lower = sim.spawnVehicle('sedan', x, z, 0);
+      const upper = sim.spawnVehicle('compact', x + 0.35, z, Math.PI / 2);
+      upper.pos.y = lower.pos.y + lower.spec.height + 0.5;
+      upper.vel.x = 4;
+      upper.airborne = true;
+      return { sim, upper, lower };
+    };
+    const a = setup();
+    const b = setup();
+    let onRoof = false;
+    for (let i = 0; i < 240; i++) {
+      stepVehicles(1 / 120, a.sim);
+      for (const v of b.sim.vehicles) stepVehicle(v, 1 / 120, b.sim);
+      expect(a.upper.pos).toEqual(b.upper.pos);
+      expect(a.upper.vel).toEqual(b.upper.vel);
+      expect(a.upper.airborne).toBe(b.upper.airborne);
+      if (!a.upper.airborne && a.upper.pos.y === a.lower.pos.y + a.lower.spec.height) onRoof = true;
+    }
+    expect(onRoof).toBe(true);
+    expect(a.upper.pos.y).toBeLessThan(a.lower.pos.y + a.lower.spec.height);
   });
 });
 
