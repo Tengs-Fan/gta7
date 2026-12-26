@@ -1,0 +1,157 @@
+// Use the actual skinned meshes and rigs, without loading their images or creating a WebGL context.
+import { readdirSync, readFileSync } from 'node:fs';
+import { NodeIO } from '@gltf-transform/core';
+import { EXTMeshoptCompression, EXTTextureWebP } from '@gltf-transform/extensions';
+import { MeshoptDecoder } from 'meshoptimizer';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import MOVES from '../../src/assets/people/moves.json';
+import { CAST } from '../../src/render/avatars';
+import { BikeView } from '../../src/render/bikeView';
+import { CrowdView } from '../../src/render/crowd';
+import type { RawMoves } from '../../src/render/people/motions';
+import { ARMS, FINGERS_AT, HEAD, JAW_AT, makeRig, N, PER_HAND, SOFT_AT, type RestBone } from '../../src/render/people/rig';
+import { playerAppearance } from '../../src/sim/appearance';
+import { Character, Vehicle } from '../../src/sim/entities';
+
+await vi.hoisted(async () => (await import('../support/canvasStub')).installCanvasStubs());
+
+const root = 'src/assets/people/';
+const io = new NodeIO().registerExtensions([EXTMeshoptCompression, EXTTextureWebP]).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+async function model(file: string) {
+  await MeshoptDecoder.ready;
+  return (await io.readBinary(readFileSync(root + file))).getRoot();
+}
+
+async function dressed() {
+  const cv = new CrowdView();
+  cv.bindGround(() => 0);
+  cv.avatars.setMotions(MOVES as RawMoves);
+  const name = CAST.swat[0];
+  const body = await model(name + '.glb');
+  const group = new THREE.Group();
+  group.userData.rest = body.listScenes()[0]!.getExtras().rest;
+  for (const node of body.listNodes()) {
+    const p = node.getMesh()?.listPrimitives()[0];
+    if (!p) continue;
+    const g = new THREE.BufferGeometry();
+    g.setIndex(new THREE.BufferAttribute(p.getIndices()!.getArray()!, 1));
+    for (const [id, attr] of Object.entries({ position: 'POSITION', normal: 'NORMAL', uv: 'TEXCOORD_0', _weight: '_WEIGHT', _bone: '_BONE' })) {
+      const a = p.getAttribute(attr)!;
+      g.setAttribute(id, new THREE.BufferAttribute(a.getArray()!, a.getElementSize(), a.getNormalized()));
+    }
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial());
+    mesh.name = node.getName();
+    group.add(mesh);
+  }
+  cv.avatars.add(name, group);
+  return cv;
+}
+
+const actor = (id = 7, x = 80) => new Character(id, 'swat', x, 0, 45, { ...playerAppearance(0, 'Lee'), height: 1.07 });
+const dt = 1 / 60;
+const camera = new THREE.PerspectiveCamera(68, 16 / 9, 0.05, 180);
+camera.position.set(80, 1, 59);
+camera.updateMatrixWorld();
+const eye = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+function beam(x: number): THREE.Frustum {
+  const light = new THREE.OrthographicCamera(-0.1, 0.1, 5, -5, 1, 50);
+  light.position.set(x, 0, 60);
+  light.updateMatrixWorld();
+  return new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse));
+}
+
+describe('crowd submission', () => {
+  it('accounts for every vertex influence, including the finger chains and face', async () => {
+    for (const file of readdirSync(root).filter(f => f.endsWith('.glb'))) {
+      const body = await model(file);
+      const rig = makeRig(body.listScenes()[0]!.getExtras().rest as RestBone[]);
+      // Sum each finger's links back to its wrist. Face pivots move with the head.
+      const influence = rig.restP.map((_, i) => {
+        const soft = i >= SOFT_AT && i < FINGERS_AT;
+        const pivot = soft ? (i === SOFT_AT + 1 ? JAW_AT : HEAD) : i;
+        const joint = i < N ? i : i < FINGERS_AT ? HEAD : ARMS[Math.floor((i - FINGERS_AT) / PER_HAND)]! + 2;
+        let reach = soft ? 0.1 : 0;
+        for (let b = pivot; b !== joint; b = rig.parent[b]!) reach += rig.offset[b]!.length();
+        return { reach, at: rig.restP[pivot]! };
+      });
+      let farthest = 0;
+      for (const mesh of body.listMeshes()) {
+        const p = mesh.listPrimitives()[0]!;
+        const positions = p.getAttribute('POSITION')!.getArray()!;
+        const bones = p.getAttribute('_BONE')!.getArray()!;
+        const weights = p.getAttribute('_WEIGHT')!.getArray()!;
+        const v = new THREE.Vector3();
+        for (let j = 0; j < weights.length; j++) {
+          if (!weights[j]) continue;
+          const { reach, at } = influence[bones[j]!]!;
+          farthest = Math.max(farthest, v.fromArray(positions, (j >> 2) * 3).distanceTo(at) + reach);
+        }
+      }
+      expect(farthest * 1.07, file).toBeLessThan(1);
+    }
+  });
+
+  it('keeps the full batch at the edge of a light, then lets the first actor walk out of it', async () => {
+    const cv = await dressed();
+    const a = actor(1, 73);
+    const b = actor(2, 87);
+    cv.view(camera, 1080, 0);
+    cv.sync([a, b], 80, 59, dt);
+    const bodies = cv.avatars.group.children.filter(m => m.visible);
+    expect(bodies).toHaveLength(1);
+    const drawn = bodies[0] as THREE.Mesh;
+    expect((drawn.geometry as THREE.InstancedBufferGeometry).instanceCount).toBe(2);
+    expect(drawn.frustumCulled).toBe(true);
+    for (const x of [72, 88]) expect(drawn.intersectsFrustum(beam(x))).toBe(true);
+    expect(drawn.intersectsFrustum(beam(50))).toBe(false);
+    cv.sync([b], 80, 59, dt);
+    expect(drawn.intersectsFrustum(beam(73))).toBe(false);
+    expect(drawn.intersectsFrustum(beam(87))).toBe(true);
+  });
+
+  it.each(['swimming', 'dead', 'inVehicle'] as const)('follows the actual %s pose across tiers', async state => {
+    const cv = await dressed();
+    const c = actor();
+    c.state = state;
+    if (state === 'inVehicle') {
+      const v = new Vehicle(1, 'sportbike', 80, 0, 45, 0, 0xdd4400);
+      v.driver = c;
+      c.vehicle = v;
+      c.seat = 0;
+      v.vel.z = 15;
+      v.lean = 0.75;
+      const bike = new BikeView(v.kind);
+      bike.bind(v);
+      bike.sync(v, dt, 0, 0);
+    } else if (state === 'swimming') c.speed = c.vel.z = 2;
+    for (const tier of ['high', 'medium', 'low'] as const) {
+      cv.view(camera, tier === 'high' ? 1080 : 600, 0, tier);
+      for (let i = 0; i < 35; i++) cv.sync([c], 80, 59, dt);
+      const [body] = cv.avatars.group.children.filter(o => o.visible);
+      expect(body!.intersectsFrustum(eye)).toBe(true);
+      expect(body!.intersectsFrustum(beam(-30))).toBe(false);
+      const joints = cv.avatars.jointsOf(c)!;
+      for (const sign of [-1, 1]) {
+        const edge = Math.max(...joints.map(p => sign * p.x));
+        expect(body!.intersectsFrustum(beam(sign * (edge + 1)))).toBe(true);
+      }
+    }
+  });
+
+  it('shows the fallback meshes whenever their instances return', () => {
+    const cv = new CrowdView();
+    cv.view(camera, 1080, 0);
+    const near = actor(1);
+    const far = actor(2);
+    far.pos.z = -57;
+    for (const people of [[near, far], [], [near, far]]) {
+      cv.sync(people, 80, 59, dt);
+      const shown = people.length > 0;
+      expect(cv.group.getObjectByName('character-far')!.visible).toBe(shown);
+      const parts = cv.group.children.filter(o => o instanceof THREE.InstancedMesh);
+      expect(parts.some(m => m.visible)).toBe(shown);
+      for (const m of parts) expect(m.visible).toBe(m.count > 0);
+    }
+  });
+});

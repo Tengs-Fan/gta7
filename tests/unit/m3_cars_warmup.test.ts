@@ -4,7 +4,9 @@
 // to spawn whole built two programs: its paint and its fittings without hashed alpha.)
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ClassViewPool } from '../../src/render/classViews';
 import { GameRenderer } from '../../src/render/renderer';
+import { Vehicle } from '../../src/sim/entities';
 import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { world } from './helpers';
@@ -109,6 +111,8 @@ describe('VAL-CAR-008 the warm-up covers a car drawn whole and fading', () => {
       const r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu });
       const check = (label: string): void => {
         const c = census();
+        // Released probes still cost a matrix walk if left attached to the scene.
+        expect(r.scene.getObjectByName('body'), label).toBeUndefined();
         // What stands in the scene, then (after the shadows) the rarer variants: a whole and a fading view of each kind.
         expect(compiled.length, label).toBeLessThanOrEqual(2);
         for (const [what, [whole, fading]] of Object.entries(c)) {
@@ -125,6 +129,21 @@ describe('VAL-CAR-008 the warm-up covers a car drawn whole and fading', () => {
       compiled.length = 0;
       (r as unknown as { onContextRestored(): void }).onContextRestored();
       check(`${gpu.renderer || 'hardware'} restore`);
+      const pool = (r as unknown as { pool: ClassViewPool }).pool;
+      for (const kind of ['sedan', 'sportbike', 'speedboat'] as const) {
+        const view = pool.acquire(kind);
+        expect(view.group.parent).toBeNull();
+        const car = new Vehicle(7, kind, 31, 0, 25, 0, 0xdddddd);
+        view.bind(car);
+        r.scene.add(view.group);
+        view.sync(car, 1 / 60, 0, 0, false);
+        expect(view.group.visible).toBe(true);
+        expect(view.group.position.x).toBeCloseTo(31, 1);
+        r.scene.remove(view.group);
+        pool.release(view);
+        expect(pool.acquire(kind)).toBe(view);
+        pool.release(view);
+      }
     }
   });
 });

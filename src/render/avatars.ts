@@ -62,6 +62,7 @@ interface Person {
 interface Batch {
   mesh: THREE.Mesh;
   geometry: THREE.InstancedBufferGeometry;
+  bounds: THREE.Box3;
   row: Float32Array;
   fade: Float32Array;
   n: number;
@@ -203,6 +204,7 @@ export class AvatarCrowd {
 
   constructor(private readonly patch: MaterialPatch, private readonly depthPatch: MaterialPatch) {
     this.group.name = 'people';
+    this.group.matrixAutoUpdate = false;
     const texture = (data: Float32Array, w: number, h: number) => {
       const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
       t.minFilter = t.magFilter = THREE.NearestFilter;
@@ -308,10 +310,14 @@ export class AvatarCrowd {
       mesh.name = `person-${name}-${i}`;
       mesh.customDepthMaterial = depth;
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
+      // Skinning puts the vertices in the world. Test the posed batch against each
+      // camera, so a lamp need not draw everyone on the street into its shadow map.
+      const bounds = new THREE.Box3();
+      mesh.matrixAutoUpdate = false;
+      mesh.intersectsFrustum = (frustum) => frustum.intersectsBox(bounds);
       mesh.visible = false;
       this.group.add(mesh);
-      lods.push({ mesh, geometry, row, fade, n: 0 });
+      lods.push({ mesh, geometry, bounds, row, fade, n: 0 });
     }
     if (!lods.length || this.people.size >= MAX_PEOPLE || !this.motions) return;
     const at = this.people.size;
@@ -671,6 +677,8 @@ varying vec3 vCloth;`)
     this.write(s, row, level);
     const b = P.lods[level]!;
     if (b.n >= MAX_EACH) return;
+    if (!b.n) b.bounds.makeEmpty();
+    for (const joint of s.body.p) b.bounds.expandByPoint(joint);
     b.row[b.n] = row;
     b.fade[b.n] = fade;
     b.n++;
@@ -682,6 +690,9 @@ varying vec3 vCloth;`)
         b.mesh.visible = b.n > 0;
         b.geometry.instanceCount = b.n;
         if (!b.n) continue;
+        // At unit height every vertex is within 0.83 m of its influencing joints,
+        // including the reach of fingers and face. Leave room for taller bodies.
+        b.bounds.expandByScalar(1.25);
         for (const name of ['aRow', 'instanceFade']) {
           const a = b.geometry.getAttribute(name) as THREE.BufferAttribute;
           a.clearUpdateRanges();

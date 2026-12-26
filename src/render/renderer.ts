@@ -742,7 +742,12 @@ export class GameRenderer {
     const kept = [depthProbe.material, ...tmp.flatMap((v) => v.endFade()), ...(reflections ? this.localReflections?.endWarm() ?? [] : [])];
     this.fadeKeepers = kept;
     for (const v of burnt) v.warmBurnt(false);
-    for (const v of [...tmp, ...whole, ...shiny, ...burnt]) this.pool.release(v);
+    // The shader queue already has the probes. Three walks even invisible cars
+    // and all their parts each frame to update world matrices.
+    for (const v of [...tmp, ...whole, ...shiny, ...burnt]) {
+      this.scene.remove(v.group);
+      this.pool.release(v);
+    }
     this.vehicleParts.begin();
     this.vehicleParts.end();
     if (!this.inSteps) shaders.run();

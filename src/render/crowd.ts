@@ -1437,6 +1437,8 @@ export class CrowdView {
 
   constructor() {
     this.group.name = 'crowd';
+    // Instance matrices and posed bones already carry world coordinates.
+    this.group.matrixAutoUpdate = false;
     this.group.add(this.avatars.group);
     const mat = (vertexColors: boolean, shaped: boolean, paint?: { name: string; glsl: string; masked: boolean }, held: readonly [number, number] | null = null, kinds = false) => {
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.83, metalness: 0, vertexColors });
@@ -1487,6 +1489,7 @@ export class CrowdView {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
       mesh.count = 0;
       // Allocate the colour buffer up front.
       mesh.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -1627,6 +1630,7 @@ export class CrowdView {
     depth.customProgramCacheKey = () => 'crowd-far-depth';
     const mesh = new THREE.Mesh(geometry, m);
     mesh.name = 'character-far';
+    mesh.matrixAutoUpdate = false;
     mesh.customDepthMaterial = depth;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -2272,6 +2276,9 @@ export class CrowdView {
     }
     const finish = (p: Part) => {
       p.mesh.count = p.n;
+      // Most fallback parts are empty once the scanned bodies have loaded.
+      // Keep them out of the render list and every light's shadow pass.
+      p.mesh.visible = p.n > 0;
       if (!p.n) return;
       const geo = p.mesh.geometry;
       uploadLive(p.mesh.instanceMatrix, p.n);
@@ -2306,6 +2313,7 @@ export class CrowdView {
     finish(this.umbrellas);
     const far = this.far;
     far.geometry.instanceCount = far.n;
+    far.mesh.visible = far.n > 0;
     if (far.n) {
       for (const name of FAR_ATTRIBUTES) uploadLive(far.geometry.getAttribute(name) as THREE.BufferAttribute, far.n);
       // The rows of the texture the people drawn are in, and of the last only as much as they take.
