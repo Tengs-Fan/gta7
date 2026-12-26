@@ -166,6 +166,51 @@ async function showPiece(page: Page, prefix: string): Promise<Sample[]> {
 }
 
 test.describe('GTA 7 wave-1 audio', () => {
+  test('the opening Citybus idles at the kerb, pulls away and goes quiet on pause', async ({ page }) => {
+    const errors = await boot(page, '/', { plan: 'city' });
+    // Step the opening by hand and hold the bus at the kerb while the analyser fills.
+    // Tap the outlet of that vehicle alone to exclude the rest of the street.
+    await page.evaluate(() => { (window as Api).__gta7.game.running = false; });
+    await newGame(page);
+    await installTaps(page);
+    const signal = await page.evaluate(async () => {
+      const g = (window as Api).__gta7;
+      const game = g.game;
+      const bus = g.sim.missions.opening.bus;
+      let frame = 0;
+      const stepTo = (last: number) => {
+        while (frame < last) {
+          game.step(1 / 30, game.input.poll(1 / 30));
+          game.input.endFrame();
+          frame++;
+        }
+      };
+      stepTo(18);
+      const motor = game.audio.trafficEngines.motors.find((m: { source: unknown }) => m.source === bus);
+      const taps = (window as Api).__w1;
+      taps.tap('diesel', motor.pan);
+      const read = async () => {
+        await new Promise(resolve => setTimeout(resolve, 440));
+        return { db: taps.rms('diesel'), band: taps.band('diesel', 20, 600), hz: motor.cycle.frequency.value };
+      };
+      const idle = await read();
+      stepTo(107);
+      const leaving = await read();
+      const speed = bus.speed;
+      game.audio.setPaused(true);
+      const quiet = await read();
+      return { idle, leaving, quiet, speed };
+    });
+    expect(signal.idle.db).toBeGreaterThan(-45);
+    expect(signal.idle.band).toBeGreaterThan(0.65);
+    expect(signal.idle.hz).toBeCloseTo(550 / 120, 1);
+    expect(signal.speed).toBeGreaterThan(2);
+    expect(signal.leaving.hz).toBeGreaterThan(signal.idle.hz + 2);
+    expect(signal.leaving.db).toBeGreaterThan(signal.idle.db + 1);
+    expect(signal.quiet.db).toBeLessThan(-65);
+    expect(errors).toEqual([]);
+  });
+
   test('the talk station: tuned with R, host speech is voice-band above -50 dBFS on the music bus, gaps fall silent', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
