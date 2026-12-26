@@ -18,6 +18,7 @@ import { jobMarkers, MP_NO_PLACE_JOB, placeJobOpen } from './activities/placeJob
 import { places } from './activities/places';
 import { bankMarkers, bankPrompt, useBank } from './bank';
 import { BOOK_CLUES, readBookClue } from './bookClues';
+import { LastSailing } from './lastSailing';
 import { CedarMarket } from './cedarMarket';
 import { ElmKitchen } from './elmKitchen';
 import { rescueOffer } from './missions/fourOClock';
@@ -131,6 +132,9 @@ export class Interactions {
   lookout?: boolean;
   private readonly lodge?: LodgeService;
   private readonly market?: CedarMarket;
+  private readonly ferry?: LastSailing;
+  get lastSailing(): number | undefined { return this.ferry?.elapsed; }
+  get watchingFerry(): boolean { return !!this.ferry?.watching; }
   private readonly orbit?: Orbit;
   private readonly readingUntil = new WeakMap<PlayerView, number>();
   private readonly kitchen?: ElmKitchen;
@@ -175,6 +179,7 @@ export class Interactions {
         this.markers.push({ id: 'kestrel_lookout', kind: 'lookout', x: KESTREL_SCOPE.x, z: KESTREL_SCOPE.z, radius: 1.75, label: 'Press E to use the summit telescope', color: 0x64e4e5, ref: 'scope' });
         this.lodge = new LodgeService(sim);
         this.market = new CedarMarket(sim);
+        this.ferry = new LastSailing(sim);
       }
       this.markers.push({ id: 'cedar_market', kind: 'courier', ...MARKET, radius: 2, label: 'Market run • Stop a car or bike here and press T', color: 0xffd23d, ref: 'courier', blip: 'activity:courier' });
     }
@@ -235,7 +240,8 @@ export class Interactions {
   prompt(slot: PlayerView = this.sim.players[0]!): string | null {
     const sim = this.sim;
     const m = this.current(slot);
-    if (!m) return rescueOffer(sim, slot)?.label ?? this.streetPrompt(slot) ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? null;
+    if (!m) return rescueOffer(sim, slot)?.label ?? this.ferry?.offer(slot)?.label ?? this.streetPrompt(slot)
+      ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? null;
     if (m.kind === 'mission') {
       if (sim.missions.active) return null;
       return this.startBlock(slot, false) ?? m.label;
@@ -347,10 +353,10 @@ export class Interactions {
     const m = this.current(slot);
     if (!m) {
       if (slot.id !== 0) return;
-      // A car beside Jo's photo or the switch takes F. The local action still has E.
-      const rescue = rescueOffer(sim, slot);
-      if (rescue) {
-        rescue.accept?.();
+      // A car beside Jo's photo, the cutoff or the old ferry bell takes F.
+      const local = rescueOffer(sim, slot) ?? this.ferry?.offer(slot);
+      if (local) {
+        local.accept?.();
         return;
       }
       const offer = this.orbit?.offer(slot) ?? this.market?.offer(slot);
@@ -549,6 +555,7 @@ export class Interactions {
     this.orbit?.update(dt);
     this.kitchen?.update();
     this.market?.update();
+    this.ferry?.update();
     for (const slot of this.sim.players) this.updateSpray(slot);
     const s = propertyState(this.sim.progress);
     for (const m of this.markers) {

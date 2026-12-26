@@ -7,6 +7,8 @@ import { clamp, damp, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
 import { boatBoardProgress, boardsFromWater } from '../sim/entry';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
+import { ferryPose } from '../sim/lastSailing';
+import { FERRY_SLIP } from '../world/country/southCove';
 import { LookoutCamera } from './lookout';
 import { TramCamera } from './tramCamera';
 import { FlightCamera } from './flightCamera';
@@ -662,6 +664,7 @@ export class CameraController {
   readonly flight = new FlightCamera();
   readonly tram = new TramCamera();
   readonly lookout = new LookoutCamera();
+  private watchingFerry = false;
   private airborne: FlightCamera | TramCamera = this.flight;
   private flying = false;
   /** The last frame was a story scene's (see sceneShot). */
@@ -1082,6 +1085,24 @@ export class CameraController {
     this.footLift = 0;
     this.footTilt = 0;
     this.perchShift.x = this.perchShift.z = 0;
+    const crossing = sim.interactions.lastSailing;
+    if (this.mode === 'play' && sim.interactions.watchingFerry && crossing !== undefined) {
+      // Watch from just beyond the locked gate. The forward pair of pilings
+      // passes below the lens, with both ends of the ferry in the frame.
+      this.watchingFerry = true;
+      const cam = this.camera;
+      const p = ferryPose(this.reducedMotion ? 19 : crossing);
+      cam.position.set(FERRY_SLIP.x, 9.1, FERRY_SLIP.z + 5);
+      this.subject.set(p.x, 4.1, p.z);
+      this.target.copy(this.subject);
+      cam.up.set(0, 1, 0);
+      cam.lookAt(this.subject);
+      const width = this.reducedMotion ? 50 : 26;
+      cam.fov = this.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(width / (Math.min(2, cam.aspect) * 45)));
+      cam.updateProjectionMatrix();
+      return;
+    }
+    if (this.watchingFerry) this.reset(sim);
     if (this.mode === 'play' && sim.interactions.lookout) {
       this.lookout.update(this.camera);
       this.yaw = this.lookout.yaw;
@@ -2692,7 +2713,8 @@ export class CameraController {
     this.railing = this.flying = false;
     this.flight.reset();
     this.tram.reset();
-    if (this.lookout.active) this.fov = this.baseFov;
+    if (this.lookout.active || this.watchingFerry) this.fov = this.baseFov;
+    this.watchingFerry = false;
     this.lookout.reset();
     this.rideIn = null;
     this.filming = false;

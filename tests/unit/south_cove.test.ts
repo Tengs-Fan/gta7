@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { bellSwing } from '../../src/sim/lastSailing';
 import { wrapAngle } from '../../src/core/math';
 import type { CountryView } from '../../src/render/country';
 import { PlacesKit } from '../../src/render/country/kit';
@@ -116,11 +117,10 @@ describe('South Cove ferry landing', () => {
     expect(bell.material).toBe(mat);
     update(1, 0, null, { x, y, z: z - 100 });
     expect(bell.visible).toBe(false);
-    for (const a of [-0.32, -0.14, 0, 0.32]) {
-      bell.rotation.x = a;
-      update(1, 1, null, { x, y, z: z - 3 });
+    for (const t of [0, 0.19, 0.65, 1.05, 6.2, undefined]) {
+      update(1, 1, { interactions: { lastSailing: t } }, { x, y, z: z - 3 });
       expect(bell.visible).toBe(true);
-      expect(bell.rotation.x).toBe(a);
+      expect(bell.rotation.x).toBe(bellSwing(t));
       expect(new THREE.Box3().setFromObject(bell, true).min.y).toBeGreaterThan(0.74);
     }
   });

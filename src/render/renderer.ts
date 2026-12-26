@@ -61,6 +61,7 @@ import { installHaze } from './haze';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
 import { WestwindView } from './westwind';
+import { JuniperView } from './country/lastSailing';
 import { OffshoreView } from './offshore';
 import { CountryView } from './country';
 import { PropsView } from './props';
@@ -301,6 +302,7 @@ export class GameRenderer {
   /** AzurLink: the beam, the stations and the train. */
   monorail!: MonorailView;
   westwind: WestwindView | null = null;
+  private juniper?: JuniperView;
   /** Grenades and molotovs in flight, the throw's aiming arc and molotov fires. */
   readonly throwView = new ThrowView();
   rain!: Rain;
@@ -484,6 +486,9 @@ export class GameRenderer {
       this.westwind = new WestwindView();
       this.scene.add(this.westwind.group);
       this.softwareMaterials?.apply(this.westwind.group);
+      this.juniper = new JuniperView();
+      this.scene.add(this.juniper.ship);
+      this.softwareMaterials?.apply(this.juniper.ship);
     }
     yield 0.2;
     this.country = new CountryView(world, this.city, this.props.windUniforms, this.software);
@@ -1672,6 +1677,7 @@ export class GameRenderer {
       this.country.camp.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);
       this.country.lodgeFire?.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);
       this.vehicleEffects(sim, dt);
+      this.juniper?.sync(sim.interactions.lastSailing, cam.position, this.env.sea, this.effects.wakes);
       this.westwind?.sync(flight, this.cameraCtl.flight, cam.position, lights, this.env.sea, this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
@@ -1860,6 +1866,7 @@ export class GameRenderer {
     this.turbines.dispose();
     this.offshore.dispose();
     this.westwind?.dispose();
+    this.juniper?.dispose();
     this.country.dispose();
     this.regatta.dispose();
     this.rain.dispose();

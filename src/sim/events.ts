@@ -57,6 +57,7 @@ export interface SimEvents {
   driveInShush: { x: number; z: number };
   /** The payphone at the end of Hollister Lane rings once, at (x, y, z) (sim/payphone.ts): every few seconds while it rings. */
   payphoneRing: { x: number; y: number; z: number };
+  ferrySignal: { kind: 'bell' | 'horn'; x: number; y: number; z: number };
   /** `victim`: the driver pulled out of it, when it was jacked. */
   vehicleEnter: { vehicle: Vehicle; character: Character; jacked: boolean; victim: Character | null };
   vehicleExit: { vehicle: Vehicle; character: Character };

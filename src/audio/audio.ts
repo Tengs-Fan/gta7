@@ -382,6 +382,7 @@ export class AudioEngine {
       }),
       // The payphone at the end of Hollister Lane, ringing for whoever is within earshot.
       on('payphoneRing', (e) => this.payphoneRing(e.x, e.y, e.z)),
+      on('ferrySignal', (e) => this.ferrySignal(e)),
       // The shops one walks into: the bell over the door, the till, the alarm of one just robbed.
       on('orbitCrowd', ({ kind }) => {
         if (!this.ready() || !this.speech) return;
@@ -933,6 +934,47 @@ export class AudioEngine {
     if (!this.ready()) return;
     const t = this.ctx!.currentTime;
     this.noiseBurst(this.sfx, t, 0.2, 'lowpass', 900, 0.6, 0.4 * k, 200);
+  }
+
+  /** A close bronze strike and the deep whistle that answers from out on the water. */
+  private ferrySignal({ kind, x, y, z }: SimEvents['ferrySignal']): void {
+    if (!this.ready()) return;
+    const bell = kind === 'bell';
+    const s = this.spatial(x, y, z, bell ? 6 : 87, bell ? 130 : 420);
+    if (!s) return;
+    const ctx = this.ctx!, out = this.out(s.pan, s.cutoff);
+    const t = ctx.currentTime + this.sample + (bell ? 0.17 : s.dist / 343);
+    if (bell) {
+      this.noiseBurst(out, t, 0.076, 'bandpass', 1690, 0.8, 0.17 * s.gain);
+      // Pairs of slightly split modes beat together in the long tail.
+      for (const [hz, gain, length] of [
+        [316, 0.055, 4.9], [639, 0.082, 4.3], [642, 0.056, 4.6],
+        [775, 0.043, 2.5], [985, 0.029, 2.7], [1317, 0.068, 1.6],
+        [1324, 0.025, 1.4], [1882, 0.052, 0.94], [2706, 0.03, 0.54],
+      ] as const) this.tone(out, t, 'sine', hz, hz, length, gain * s.gain);
+      return;
+    }
+    // Air pressure builds, holds for two seconds and drops away. A quieter
+    // reflection follows from the bluffs behind the other side of the inlet.
+    for (const [delay, level] of [[0, 1], [0.73, 0.19]] as const) {
+      const at = t + delay;
+      this.noiseBurst(out, at, 1.7, 'bandpass', 315, 1.8, 0.16 * level * s.gain);
+      for (const [hz, gain] of [[109, 0.2], [164.5, 0.12], [218, 0.075], [327, 0.06], [436, 0.036], [654, 0.024]] as const) {
+        const v = gain * level * s.gain;
+        const o = ctx.createOscillator(), env = this.envGain();
+        o.frequency.setValueAtTime(hz * 0.941, at);
+        o.frequency.exponentialRampToValueAtTime(hz, at + 0.18);
+        o.frequency.exponentialRampToValueAtTime(hz * 0.989, at + 1.84);
+        o.frequency.exponentialRampToValueAtTime(hz * 0.93, at + 2.18);
+        env.gain.setValueAtTime(0, at);
+        env.gain.linearRampToValueAtTime(v, at + 0.18);
+        env.gain.linearRampToValueAtTime(v * 0.77, at + 1.8);
+        env.gain.exponentialRampToValueAtTime(0.0001, at + 2.7);
+        o.connect(env).connect(out);
+        o.start(at + this.sample);
+        o.stop(at + 2.73);
+      }
+    }
   }
 
   /**

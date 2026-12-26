@@ -3,6 +3,8 @@
 // one static Lake Collines batch, including its headlight and dusk response.
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
+import { bellSwing } from '../../sim/lastSailing';
+import type { InteractionsView } from '../../sim/viewState';
 import {
   COVE_GRAVEL, FERRY_APRON, FERRY_BELL, FERRY_BUMPERS, FERRY_CLOCK, FERRY_EAVES, FERRY_OFFICE, FERRY_PILES, FERRY_SLIP,
 } from '../../world/country/southCove';
@@ -316,7 +318,7 @@ export function buildSouthCove(view: CountryView, kit: PlacesKit): void {
 }
 
 /** Pivot about X on the cross pin so the clapper and its lanyard go with the bell. */
-export function hangJuniperBell(view: CountryView, kit: PlacesKit, mat: THREE.MeshStandardMaterial): (_night: number, _time: number, _sim: unknown, cam: Camera) => void {
+export function hangJuniperBell(view: CountryView, kit: PlacesKit, mat: THREE.MeshStandardMaterial): (_night: number, _time: number, sim: { interactions: Pick<InteractionsView, 'lastSailing'> } | null, cam: Camera) => void {
   const g = new GeoBuilder(true);
   const old: RGB = [0.33, 0.155, 0.045], bright: RGB = [0.95, 0.625, 0.232];
   box(g, 0, -0.062, 0, 0.145, 0.171, 0.11, IRON);
@@ -344,7 +346,8 @@ export function hangJuniperBell(view: CountryView, kit: PlacesKit, mat: THREE.Me
   bell.position.set(x, y + 0.34, z);
   bell.receiveShadow = true;
   view.moving.add(bell);
-  return (_night, _time, _sim, cam) => {
+  return (_night, _time, sim, cam) => {
     bell.visible = (cam.x - x) ** 2 + (cam.z - z) ** 2 < 90 ** 2;
+    if (bell.visible) bell.rotation.x = bellSwing(sim?.interactions.lastSailing);
   };
 }
