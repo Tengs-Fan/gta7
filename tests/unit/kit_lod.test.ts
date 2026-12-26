@@ -7,6 +7,7 @@ import { assets } from '../../src/render/assets';
 import { CityView } from '../../src/render/city';
 import { FAR_MIN, LOD_CELL, LOD_REACH, LodBatch, LodMesh, thinned } from '../../src/render/city/kitLod';
 import { GeoBuilder } from '../../src/render/geo';
+import { SHADOW_LAYER } from '../../src/render/vehicleBatches';
 import { world } from './helpers';
 
 await vi.hoisted(async () => {
@@ -197,5 +198,30 @@ describe('the city\'s shop fronts', () => {
     console.log(`[walls depth] ${n} triangles, ${facades} of them walls`);
     expect(n).toBeGreaterThan(facades);
     expect(n).toBeLessThan(20000);
+  });
+
+  it('casts exactly the coloured walls once, with their original winding, in fewer shadow-only batches', () => {
+    const meshes = view.group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh);
+    const walls = meshes.filter((m) => m.name.startsWith('facade-'));
+    const shadows = meshes.filter((m) => m.name === 'walls-shadow');
+    expect(shadows.length).toBeGreaterThan(0);
+    expect(shadows.length).toBeLessThan(walls.length);
+    expect(walls.every((m) => !m.castShadow && m.receiveShadow && m.layers.isEnabled(0))).toBe(true);
+    expect(shadows.every((m) => m.castShadow && m.layers.mask === 1 << SHADOW_LAYER)).toBe(true);
+    // Compare complete, oriented triangles. A matching count would miss a shop back replacing a wall.
+    const faces = (batches: THREE.Mesh[]): string[] => {
+      const out: string[] = [];
+      for (const { geometry } of batches) {
+        const p = geometry.getAttribute('position');
+        const ix = geometry.index!.array;
+        const corner = (i: number) => `${p.getX(i)},${p.getY(i)},${p.getZ(i)}`;
+        for (let i = 0; i < ix.length; i += 3) out.push([corner(ix[i]), corner(ix[i + 1]), corner(ix[i + 2])].join('/'));
+      }
+      return out.sort();
+    };
+    const original = faces(walls);
+    const cast = faces(shadows);
+    expect(cast.length).toBe(original.length);
+    expect(cast.findIndex((face, i) => face !== original[i])).toBe(-1);
   });
 });

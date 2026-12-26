@@ -16,6 +16,8 @@ import {
 import { assets } from '../assets';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { standSpots, toPlan } from '../placed';
+import { spatialGeometry, useStaticBounds } from '../spatial';
+import { SHADOW_LAYER } from '../vehicleBatches';
 import { type WallGap, balconies, facadeRelief, fireEscape, houseShutters, officePiers, trimColors, windowUnits } from '../cityArchitecture';
 import { addEastElmLighting } from './eastElm';
 import { blueHouse, PORCH } from './blueHouse';
@@ -543,12 +545,14 @@ export function buildBuildings(view: CityView): void {
     solid.push(g);
   };
   if (layout.plan.quarters) bu.blotch.value = 6;
+  // The street kit divides each style across several materials. Only the colour pass needs those splits.
+  const batchShadows = kit && Number.isFinite(view.chunkSize);
   STYLES.forEach((style, i) => {
     const mat = kit ? createStreetFacade(style, 0, nu, bu, flood) : createFacadeMaterial(style, 100 + i, nu, bu, flood);
     view.materials.facades.set(style, mat);
     const geo = builders.get(style)!.build();
     outline(geo);
-    if (geo.getAttribute('position').count > 0) view.add(geo, mat, { shadow: true, name: `facade-${style}` });
+    if (geo.getAttribute('position').count > 0) view.add(geo, mat, { shadow: !batchShadows, split: true, name: `facade-${style}` });
     for (let k = 1; kit && k < STREET_WALLS[style].length; k++) {
       const more = walls.get(`${style}/${k}`);
       if (!more) continue;
@@ -556,9 +560,11 @@ export function buildBuildings(view: CityView): void {
       view.materials.facadeWalls.push(m);
       const wall = more.build();
       outline(wall);
-      view.add(wall, m, { shadow: true, name: `facade-${style}` });
+      view.add(wall, m, { shadow: !batchShadows, split: true, name: `facade-${style}` });
     }
   });
+  // Shop backs added below are only for the depth prepass.
+  const wallCount = solid.length;
   // Two-sided: from the street a pitched roof's eaves, rakes and the attic gap above the walls are seen
   // from below. The shadow pass keeps drawing back faces only, as a one-sided material does.
   const roofMat = view.surface('roof');
@@ -600,6 +606,22 @@ export function buildBuildings(view: CityView): void {
   if (solid.length) {
     const depth = depthFirst(mergeGeometries(solid)!);
     view.group.add(depth);
+    // Each cascade sees a small fraction of the city. Cull the opaque wall faces in half-size cells
+    // across all styles, leaving the colour and contact passes in their original front-to-back order.
+    if (batchShadows && wallCount) {
+      const walls = mergeGeometries(solid.slice(0, wallCount))!;
+      const parts = spatialGeometry(walls, view.chunkSize / 2);
+      for (const part of parts) {
+        const shadow = new THREE.Mesh(part, depth.material);
+        shadow.name = 'walls-shadow';
+        shadow.layers.set(SHADOW_LAYER);
+        shadow.castShadow = true;
+        shadow.matrixAutoUpdate = false;
+        view.group.add(shadow);
+        useStaticBounds(shadow);
+      }
+      if (parts[0] !== walls) walls.dispose();
+    }
     for (const g of solid) g.dispose();
   }
   const reliefMat = view.surface('concrete');
