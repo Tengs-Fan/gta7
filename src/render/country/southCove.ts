@@ -179,8 +179,19 @@ function loadingLanes(p: PlacePieces, paint: CovePaint): void {
   }
   box(g, x, 8.74, z - 4.29, 11.2, 2.31, 0.13, RUST);
   panel('name', x, 8.74, z - 4.37, 11.1, 2.23, NORTH);
-  box(g, x, 1.04, gateZ - 0.131, 5.6, 0.79, 0.063, IRON);
-  panel('closed', x, 1.04, gateZ - 0.171, 5.55, 0.74, NORTH);
+  // The player stands in front of the latch to look out to sea. Keep the
+  // wording clear of their shoulders, one enamel plate on each gate leaf.
+  for (const side of [-1, 1]) {
+    const mid = x + side * 1.626;
+    box(g, mid, 1.048, gateZ - 0.128, 2.385, 0.675, 0.063, IRON);
+    panel(side > 0 ? 'closed' : 'detour', mid, 1.048, gateZ - 0.165, 2.34, 0.632, NORTH);
+    box(g, x + side * 0.21, 0.95, gateZ - 0.061, 0.134, 0.93, 0.074, RUST);
+  }
+  box(g, x, 1.106, gateZ - 0.124, 0.688, 0.157, 0.048, IRON);
+  for (const dx of [-0.21, 0.21]) box(g, x + dx, 1.106, gateZ - 0.152, 0.093, 0.216, 0.032, STONE);
+  box(g, x, 1.106, gateZ - 0.154, 0.823, 0.052, 0.042, RUST);
+  box(g, x, 1.02, gateZ - 0.162, 0.053, 0.146, 0.022, STONE);
+  box(g, x, 0.917, gateZ - 0.139, 0.104, 0.11, 0.071, GOLD);
   for (const u of FERRY_BUMPERS) {
     box(g, u, 0.182, 496.8, 2.8, 0.294, 0.4, WOOD);
     for (const d of [-1, 1]) box(g, u + d * 0.96, 0.189, 496.8, 0.19, 0.31, 0.445, IRON);

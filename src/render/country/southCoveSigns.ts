@@ -1,9 +1,10 @@
 // The enamel signs, the faded sailing card and the materials at South Cove.
-// Packed into one 512-row band of the lake's existing colour and glow atlas.
 import { Rng } from '../../core/rng';
 import type { RGB } from '../geo';
 import type { PlacePieces, PlacesKit } from './kit';
 
+// The landing uses the last 864 rows of the lake's 5,120-row atlas.
+const HEIGHT = 864;
 const INK = '#133638';
 const IVORY = '#fff2cd';
 const GOLD = '#f8b34e';
@@ -19,7 +20,8 @@ const plates = {
   wood: [964, 167, 54, 175],
   booth: [516, 356, 252, 78],
   plaque: [780, 356, 238, 78],
-  closed: [4, 444, 504, 64],
+  closed: [4, 516, 1016, 168],
+  detour: [4, 692, 1016, 168],
   siding: [518, 445, 308, 62],
   warning: [838, 445, 134, 62],
   light: [988, 450, 28, 52],
@@ -103,8 +105,39 @@ function art(c: CanvasRenderingContext2D, glow: boolean): void {
   }
   fill(RED, 14, 383, 484, 40);
   text('LAST SAILING    •    14 OCT 1984', 256, 405, 27, 456, IVORY);
-  fill(RED, 0, 440, 512, 72);
-  text('FERRY CLOSED   /   USE NARROWS BRIDGE', 256, 478, 39, 480, IVORY);
+  // At the gate each leaf can fill half the screen. Give the text on each
+  // its own full-width strip, with the pictograms nearest the centre lock.
+  for (const detour of [false, true]) {
+    c.save();
+    c.translate(0, detour ? 688 : 512);
+    // Draw to the metal's real proportions before packing into the atlas.
+    c.scale(1024 / 624, 1);
+    const enamel = detour ? '#16483e' : '#a6301d';
+    fill(enamel, 0, 0, 624, 176);
+    c.strokeStyle = IVORY;
+    c.lineWidth = 4;
+    c.beginPath();
+    c.roundRect(15, 18, 594, 140, 12);
+    c.stroke();
+    c.fillStyle = IVORY;
+    if (detour) {
+      text('USE NARROWS BRIDGE', 359, 98, 75, 471, IVORY);
+      c.translate(4, 27);
+      c.scale(0.65, 0.65);
+      // The green suspension bridge, seen across the Narrows.
+      c.lineWidth = 7;
+      c.stroke(new Path2D('M46 105H169 M78 49V123 M136 49V123 M46 96Q65 80 78 54Q108 104 136 54Q152 83 169 96'));
+      for (const x of [61, 92, 107, 122, 153]) fill(IVORY, x, 77, 3, 28);
+      fill(IVORY, 55, 124, 104, 5);
+    } else {
+      text('FERRY CLOSED', 267, 100, 87, 474, IVORY);
+      c.beginPath();
+      c.arc(555, 88, 42, 0, Math.PI * 2);
+      c.fill();
+      fill(enamel, 522, 79, 66, 18);
+    }
+    c.restore();
+  }
   text('TICKETS', 642, 398, 55, 230, IVORY);
   fill('#452914', 774, 350, 250, 87);
   text('MV JUNIPER', 898, 383, 33, 216, '#ffd799');
@@ -115,7 +148,7 @@ function art(c: CanvasRenderingContext2D, glow: boolean): void {
     weather(c, rng);
   } else {
     // A faint return on the signs. The hoist and winches are unpowered.
-    fill('#000b', 0, 0, 1024, 512);
+    fill('#000b', 0, 0, 1024, HEIGHT);
     fill('#000', 512, 160, 512, 192);
     fill('#000', 512, 440, 512, 72);
     fill('#ffb658', 980, 440, 44, 72);
@@ -147,7 +180,7 @@ function weather(c: CanvasRenderingContext2D, rng: Rng): void {
     c.fillStyle = color;
     c.fillRect(x, y, w, h);
   };
-  for (const [ox, oy, w, h] of [plates.ferry, plates.name, plates.closed, plates.booth, plates.plaque]) {
+  for (const [ox, oy, w, h] of [plates.ferry, plates.name, plates.closed, plates.detour, plates.booth, plates.plaque]) {
     for (const x of [ox + 8, ox + w - 8]) for (const y of [oy + 8, oy + h - 8]) {
       fill('#a04a2866', x - 2, y, 4, Math.min(32, oy + h - y));
       fill('#462d24', x - 3, y - 2, 6, 6);
@@ -198,8 +231,8 @@ function weather(c: CanvasRenderingContext2D, rng: Rng): void {
 }
 
 export function covePaint(kit: PlacesKit, p: PlacePieces) {
-  const [lo, hi] = kit.atlas.band(512, c => art(c, c.canvas !== kit.atlas.canvas), true);
-  const v = (y: number) => hi - (hi - lo) * y / 512;
+  const [lo, hi] = kit.atlas.band(HEIGHT, c => art(c, c.canvas !== kit.atlas.canvas), true);
+  const v = (y: number) => hi - (hi - lo) * y / HEIGHT;
   const [u, y, w, h] = plates.concrete;
   const a = u / 1024, b = (u + w) / 1024;
   const concrete = [a, v(y + h), b, v(y + h), b, v(y), a, v(y)];

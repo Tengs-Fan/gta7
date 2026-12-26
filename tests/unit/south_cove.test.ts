@@ -118,6 +118,27 @@ describe('South Cove ferry landing', () => {
     }
   });
 
+  it('keeps the gate lettering on two separate high-resolution leaves clear of the central latch', () => {
+    const plates = new PlacesKit();
+    const place = vi.spyOn(plates, 'place');
+    buildSouthCove(view, plates);
+    const { plain, painted } = place.mock.results[0]!.value;
+    const steel = new THREE.Mesh(plates.plainGeometry(plain)), signs = new THREE.Mesh(painted.build());
+    const { x, gateZ } = FERRY_SLIP;
+    const eye = new THREE.Vector3(x, 1.8, gateZ - 4);
+    const read = (offset: number) => {
+      const aim = new THREE.Vector3(x + offset, 1.04, gateZ - 0.16);
+      const ray = new THREE.Raycaster(eye, aim.sub(eye).normalize());
+      return ray.intersectObjects([signs, steel])[0]!;
+    };
+    expect(read(0).object === steel).toBe(true);
+    for (const offset of [-1.625, 1.625]) {
+      const left = read(offset + 1.05), right = read(offset - 1.05);
+      expect(left.object === signs && right.object === signs).toBe(true);
+      expect((right.uv!.x - left.uv!.x) * plates.atlas.canvas.width).toBeGreaterThan(850);
+    }
+  });
+
   it('leaves the pull clear of the plaque throughout its swing and culls the moving piece away from the site', () => {
     const mat = new THREE.MeshStandardMaterial();
     const update = hangJuniperBell(view, kit, mat);
