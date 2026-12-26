@@ -14,7 +14,8 @@ type Flight = { throttle: number; speed: number; y: number; bank: number };
  * blade passes. Put both pressure waves on one oscillator so even the
  * irregular cranking and the last few turns on shutdown stay in step. */
 export function radialWave() {
-  const wave = engineWave({ ...DEFAULT_ENGINE_PROFILE, cylinders: 9, idleRpm: 690, redlineRpm: 2250, brightness: 0.23, roughness: 0.52 }, 96);
+  // The radial has no road exhaust collector. Keep its nine firing pulses above the six blade passes.
+  const wave = engineWave({ ...DEFAULT_ENGINE_PROFILE, cylinders: 9, idleRpm: 690, redlineRpm: 2250, brightness: 0.23, roughness: 0.52 }, 96, false);
   wave.real[6] += 0.83;
   wave.imag[12] += 0.30;
   wave.real[18] -= 0.13;
