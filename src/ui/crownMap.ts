@@ -9,6 +9,7 @@ import { CROWN_HALF, crownPoint, OPAL_LOOKOUT, OPAL_STATION, opalApron } from '.
 import { CROWN_WEST } from '../world/country/crownSeam';
 import { FALLS_BRIDGE, FALLS_FRAME, FALLS_SPAN, FALLS_TRAIL } from '../world/country/fallsWalk';
 import { HIGHLINE, HIGHLINE_PATH } from '../world/country/highline';
+import { OPAL_TRAIL } from '../world/country/opalTrail';
 import { OPAL_FALLS, streamHalfWidth, streamX } from '../world/country/opalFalls';
 import { ravenGround } from '../world/country/raven';
 import { rectContains } from '../world/layout';
@@ -187,9 +188,11 @@ function meltStream(ctx: Ctx, k: number, radar: boolean): void {
 function fallsPath(ctx: Ctx, k: number, radar: boolean): void {
   if (k < 0.48 && !radar) return;
   ctx.save();
-  const { line } = FALLS_TRAIL;
   ctx.beginPath();
-  for (let j = 0; j < line.length; j += 2) ctx.lineTo(line[j]!, line[j + 1]!);
+  for (const { line } of [FALLS_TRAIL, OPAL_TRAIL]) {
+    ctx.moveTo(line[0]!, line[1]!);
+    for (let j = 2; j < line.length; j += 2) ctx.lineTo(line[j]!, line[j + 1]!);
+  }
   ctx.lineWidth = radar ? 6.4 : 4.2;
   ctx.lineJoin = 'round';
   ctx.strokeStyle = radar ? '#234a48' : '#634837';

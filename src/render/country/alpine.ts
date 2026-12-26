@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { clamp } from '../../core/math';
 import { SEABED_Y } from '../../world/constants';
 import { CAVERN_BOX, cavernGround } from '../../world/country/cavern';
+import { opalTrailEdge } from '../../world/country/opalTrail';
 import { fallsEdge } from '../../world/country/fallsWalk';
 import { HIGHLINE_HALF, HIGHLINE_LENGTH, highlineProjection } from '../../world/country/highline';
 import { CROWN_BOX, CROWN_STEP, crownGround } from '../../world/country/crown';
@@ -84,7 +85,7 @@ export function mountainMesh(step: number, tile: number, range?: Rect): THREE.Bu
     if (range) {
       road[4 * k + 2] = Math.min(12, Math.max(d - CROWN_HALF, CROWN_WEST - x - 0.1, x - CROWN_EAST - 0.1));
       road[4 * k + 3] = side < 0 ? Math.min(8, Math.max(0, d - 6) - opalApron(s)) : 8;
-      road[4 * k + 3] = Math.min(road[4 * k + 3]!, fallsEdge(x, z));
+      road[4 * k + 3] = Math.min(road[4 * k + 3]!, fallsEdge(x, z), opalTrailEdge(x, z));
       land[k * 2] = 10;
       paintHighline(x, z, road, land, k);
     } else {

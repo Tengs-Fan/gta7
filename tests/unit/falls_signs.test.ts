@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { fallsSignGeometry } from '../../src/render/country/fallsSigns';
 import { colliderDist, makeRayHit, StaticGrid } from '../../src/world/colliders';
-import { crownGround, RAM_LEDGE } from '../../src/world/country/crown';
-import { addFallsSigns, fallsSigns, SIGN_ARROW, SIGN_DISTANCE } from '../../src/world/country/fallsSigns';
+import { crownGround, crownRay, RAM_LEDGE } from '../../src/world/country/crown';
+import { addFallsSigns, fallsSigns, LAKE_ARROWS, LAKE_DISTANCE, lakeSigns, RESCUE_POST, SIGN_ARROW, SIGN_DISTANCE } from '../../src/world/country/fallsSigns';
 import { fallsEdge, FALLS_FRAME, FALLS_SPAN, FALLS_TRAIL } from '../../src/world/country/fallsWalk';
 import { OPAL_SCOPE } from '../../src/world/country/opalScope';
+import { OPAL_TRAIL, PLUNGE_START } from '../../src/world/country/opalTrail';
 import { frameAt, localX, localZ, toWorld } from '../../src/world/frame';
 
 const grid = new StaticGrid(-2630, -110, -2410, 60, 5);
@@ -75,5 +76,52 @@ describe('Opal Crossing foot trail signs', () => {
     expect(margin).toBeGreaterThan(6);
     expect(clearance).toBeGreaterThan(2);
     expect((body.index!.count + faces.index!.count) / 3).toBeLessThan(2000);
+  });
+});
+
+describe('from the water to Opal Lookout', () => {
+  const signs = lakeSigns();
+  const { faces, body } = fallsSignGeometry(signs);
+
+  it('aims the pointers along either approach and faces the starting line with the timer', () => {
+    expect(LAKE_DISTANCE).toEqual({ up: '215 m', down: '210 m' });
+    for (const { frame, s, kind } of signs) {
+      if (kind === 'clock') {
+        const { x, z } = PLUNGE_START;
+        expect(localX(frame, x, z)).toBeCloseTo(0);
+        expect(localZ(frame, x, z)).toBeGreaterThan(4);
+      }
+      if (kind === 'up' || kind === 'down') {
+        const p = OPAL_TRAIL.point(s + (kind === 'down' ? -10 : 10));
+        const angle = Math.atan2(localX(frame, p.x, p.z), -localZ(frame, p.x, p.z));
+        expect(Math.abs(angle - LAKE_ARROWS[kind])).toBeLessThan(0.15);
+      }
+    }
+    for (const geo of [body, faces]) {
+      expect(geo.getAttribute('uv').count).toBe(geo.getAttribute('position').count);
+      for (const name of ['position', 'uv']) expect(geo.getAttribute(name).array.every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('shows the rescue triangle above the shore rocks from the splash zone and across the lake', () => {
+    const { x, z } = RESCUE_POST.frame, y = crownGround(x, z) + 3;
+    for (const [ox, oz] of [[-2450, -17], [-2450, 22], [-2508, 33.3], [-2450, -42], [-2476, -13]]) {
+      const dir = new THREE.Vector3(x - ox, y - 0.15, z - oz);
+      const distance = dir.length();
+      dir.normalize();
+      expect(crownRay(ox, 0.15, oz, dir.x, dir.y, dir.z, 0, distance)).toBe(-1);
+    }
+  });
+
+  it('keeps all four faces of the illuminated lens clear of the support', () => {
+    const { height, frame, lens } = RESCUE_POST;
+    const y = crownGround(frame.x, frame.z) + height - lens;
+    for (const [a, b] of [[0, 8], [8, 0], [0, -8], [-8, 0]]) {
+      const eye = toWorld(frame, a, b);
+      const dir = new THREE.Vector3(frame.x - eye.x, 0, frame.z - eye.z).normalize();
+      const ray = new THREE.Raycaster(new THREE.Vector3(eye.x, y, eye.z), dir, 0, 8);
+      expect(ray.intersectObject(new THREE.Mesh(faces))[0]!.distance).toBeCloseTo(8 - 0.1445, 3);
+      expect(ray.intersectObject(new THREE.Mesh(body))).toHaveLength(0);
+    }
   });
 });

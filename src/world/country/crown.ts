@@ -7,6 +7,7 @@ import { frameAt, inPlanRect, localX, localZ } from '../frame';
 import { mkRect, rectContains } from '../layout';
 import { valueNoise } from './lakeland';
 import { mountainSurvey } from './mountainSurvey';
+import { opalTrailCut } from './opalTrail';
 import { opalCut } from './opalFalls';
 import { fallsWalkCut } from './fallsWalk';
 import { highlineCut } from './highline';
@@ -179,7 +180,7 @@ function heights(): Float32Array {
   const h = new Float32Array(nx * nz);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const x = minX + i * CROWN_STEP, z = minZ + j * CROWN_STEP;
-    h[j * nx + i] = fallsWalkCut(x, z, surveyPoint(x, z));
+    h[j * nx + i] = opalTrailCut(x, z, fallsWalkCut(x, z, surveyPoint(x, z)));
   }
   return h;
 }

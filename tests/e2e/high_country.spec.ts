@@ -201,3 +201,29 @@ test('take a running jump from Opal Falls and swim clear of the spray', async ({
   expect(after.distance).toBeLessThan(7);
   expect(errors).toEqual([]);
 });
+
+test('swim to the lifebuoy and run up the shore without jumping', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.setTime(22);
+    g.place(-2514, 33.3, -Math.PI / 2);
+    g.game.renderer.cameraCtl.reset(g.sim);
+    g.setCamera(-Math.PI / 2, 0.04);
+  });
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.state === 'swimming');
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.pos.x < -2534.2);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.up('Shift');
+  const shore = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    const p = g.sim.player;
+    return { state: p.state, health: p.health, ground: p.onGround, y: p.pos.y, gl: g.game.renderer.renderer.getContext().getError() };
+  });
+  expect(shore).toMatchObject({ state: 'normal', health: 100, ground: true, gl: 0 });
+  expect(shore.y).toBeGreaterThan(-0.7);
+  expect(errors).toEqual([]);
+});

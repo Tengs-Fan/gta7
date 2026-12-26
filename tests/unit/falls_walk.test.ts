@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { serializeExt } from '../../src/sim/saveExt';
 import { WEST_END } from '../../src/sim/westEnd';
 import { regionName } from '../../src/ui/hud';
+import { OPAL_TRAIL } from '../../src/world/country/opalTrail';
 import { crownGround } from '../../src/world/country/crown';
 import { bridgeSpot, FALLS_BRIDGE, FALLS_SPAN, FALLS_START, FALLS_TRAIL } from '../../src/world/country/fallsWalk';
 import { underfoot } from '../../src/world/country/kestrelBoots';
@@ -82,24 +83,50 @@ describe('from the Opal parking bay to the head of the falls', () => {
     expect(sim.player.onGround).toBe(true);
   });
 
-  it.each([1, -1])('sprints the complete trail in direction %i on foot with no slides or collisions', direction => {
+  it('leaves a two metre corridor between the rocks and marker posts from the landing to the car park', () => {
+    const w = world();
+    for (let s = 5; s < OPAL_TRAIL.length - 1; s += 0.5) {
+      const p = OPAL_TRAIL.point(s);
+      for (const side of [-1, 0, 1]) {
+        const x = p.x - p.dz * side, z = p.z + p.dx * side;
+        expect(w.slideAt(x, z, crownGround(x, z))).toBeNull();
+        expect(w.isFree(x, z, 0.45, true)).toBe(true);
+      }
+    }
+  });
+
+  it.each([
+    ['lookout to falls', FALLS_TRAIL, 1],
+    ['falls to lookout', FALLS_TRAIL, -1],
+    ['swim to shore and climb to lookout', OPAL_TRAIL, 1],
+    ['lookout to shore and swim out', OPAL_TRAIL, -1],
+  ] as const)('traverses the trail in one sprint without slides or injury — %s', (_, trail, direction) => {
     const sim = makeSim({ world: world(), police: false });
-    const p = sim.player, { length, point } = FALLS_TRAIL;
+    const p = sim.player, { length, point } = trail;
     let s = direction === 1 ? 0 : length;
     const start = point(s);
     const stop = length - s;
-    teleport(sim, start.x, start.z);
+    const lake = trail === OPAL_TRAIL;
+    teleport(sim, start.x + (lake && direction === 1 ? 12 : 0), start.z);
+    if (lake) {
+      step(sim, 0.8);
+      expect(p.state === 'swimming').toBe(direction === 1);
+    }
     const distance = (t: number) => {
       const q = point(t);
       return (p.pos.x - q.x) ** 2 + (p.pos.z - q.z) ** 2;
     };
     let furthest = 0, gap = 0;
-    for (let i = 0; i < 30 * 31 && Math.abs(stop - s) > 0.2; i++) {
+    for (let i = 0; i < 30 * (lake ? 39 : 31) && Math.abs(stop - s) > 0.2; i++) {
       const next = point(s + direction * 2.9);
       sim.update(1 / 30, input({ cameraYaw: Math.atan2(next.x - p.pos.x, next.z - p.pos.z), moveZ: 1, sprint: true }));
       while (distance(s + 0.1 * direction) < distance(s)) s += 0.1 * direction;
+      if (lake && s < 5.5) continue;
       furthest = Math.max(furthest, distance(s));
-      if (s > FALLS_START && s < FALLS_START + FALLS_SPAN) {
+      if (lake) {
+        expect(p.onGround).toBe(true);
+        expect(sim.world.slideAt(p.pos.x, p.pos.z, p.pos.y)).toBeNull();
+      } else if (s > FALLS_START && s < FALLS_START + FALLS_SPAN) {
         gap = Math.max(gap, Math.abs(p.pos.y - bridgeSpot(s - FALLS_START).y));
       }
     }
@@ -107,6 +134,7 @@ describe('from the Opal parking bay to the head of the falls', () => {
     expect(Math.sqrt(furthest)).toBeLessThan(1.1);
     expect(gap).toBeLessThan(0.1);
     expect(p.health).toBe(100);
-    expect(p.onGround).toBe(true);
+    expect(p.state === 'swimming').toBe(lake && direction === -1);
+    if (p.state !== 'swimming') expect(p.onGround).toBe(true);
   });
 });

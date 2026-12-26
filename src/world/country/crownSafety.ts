@@ -5,7 +5,7 @@ import { frameAt, toWorld } from '../frame';
 import { mkRect } from '../layout';
 import { crownGround } from './crown';
 import { CROWN_HALF, CROWN_LENGTH, crownPoint, OPAL_LOOKOUT, OPAL_STATION, opalApron } from './crownRoute';
-import { addFallsSigns } from './fallsSigns';
+import { addFallsSigns, lakeSigns } from './fallsSigns';
 import { bridgeLevel, bridgeSpot, FALLS_FRAME, FALLS_HALF, FALLS_SPAN } from './fallsWalk';
 import { addScopeColliders } from './kestrelTrail';
 import { OPAL_SCOPE } from './opalScope';
@@ -97,6 +97,7 @@ export function addCrownSafetyColliders(grid: StaticGrid): void {
   addScopeColliders(grid, OPAL_SCOPE);
   addFallsCrossing(grid);
   addFallsSigns(grid);
+  addFallsSigns(grid, lakeSigns());
   // The rock-filled crib is flush with the graded shoulder at the back.
   grid.addPlanBox(deck, rect, floor - 11, floor - 0.03, 'wall');
   const { minX, maxX, minZ, maxZ } = rect;

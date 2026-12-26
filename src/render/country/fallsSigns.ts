@@ -5,18 +5,22 @@ import { lerp, TAU } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { CROWN, CROWN_PEAK, crownGround, TALON_PEAK } from '../../world/country/crown';
 import { OPAL_LOOKOUT } from '../../world/country/crownRoute';
-import { BLAZE_HEIGHT, fallsSigns, POINTER, SIGN_ARROW, SIGN_DISTANCE, TRAIL_BOARD } from '../../world/country/fallsSigns';
+import { BLAZE_HEIGHT, fallsSigns, LAKE_ARROWS, LAKE_DISTANCE, lakeSigns, POINTER, RESCUE_POST, SIGN_ARROW, SIGN_DISTANCE, TRAIL_BOARD, type TrailPost } from '../../world/country/fallsSigns';
 import { bridgeLevel, FALLS_BRIDGE, FALLS_SPAN } from '../../world/country/fallsWalk';
+import { PLUNGE_TIMES } from '../../world/country/opalTrail';
 import { GeoBuilder, type RGB } from '../geo';
 import { bakedSheet, canvas } from '../textures/misc';
 import type { CountryView } from './index';
 
 type Ink = CanvasRenderingContext2D;
 type Tile = readonly [x: number, y: number, w: number, h: number];
-const W = 1024, H = 576;
+const W = 1024, H = 1048;
+const race: Tile = [8, 730, 672, 304], diver: Tile = [704, 730, 304, 304];
 const guide: Tile = [8, 8, 672, 304], crest: Tile = [704, 8, 304, 304];
 const falls: Tile = [8, 328, 410, 124], lookout: Tile = [432, 328, 410, 124];
 const mark: Tile = [858, 328, 78, 124], grain: Tile = [8, 468, 1008, 96];
+const uphill: Tile = [8, 586, 410, 124], downhill: Tile = [432, 586, 410, 124];
+const signal: Tile = [858, 586, 150, 124];
 const brass = '#ffc665', ivory = '#fff4d5', fir = '#103d38', pine = '#0c272b', red = '#e14723';
 
 function shape(c: Ink, color: string, path: string): void {
@@ -119,6 +123,48 @@ function pointer(c: Ink, back: boolean): void {
   arrow(c, 363, 62, back ? SIGN_ARROW.lookout : SIGN_ARROW.falls, 0.78);
 }
 
+// Cut-paper diver over the falls, inside a stopwatch dial.
+function plungeBadge(c: Ink): void {
+  for (const [r, color] of [[152, pine], [146, brass], [138, pine]] as const) disc(c, 152, 152, r, color);
+  for (let i = 0; i < 60; i++) {
+    c.save(); c.translate(152, 152); c.rotate(TAU * i / 60);
+    c.fillStyle = i % 5 ? ivory : brass;
+    c.fillRect(-2, -134, 4, i % 5 ? 4 : 11);
+    c.restore();
+  }
+  disc(c, 152, 152, 116, '#f79c4e');
+  c.save(); c.clip();
+  disc(c, 202, 118, 66, '#ffe181');
+  disc(c, 202, 118, 44, ivory);
+  shape(c, '#d8633d', 'M9,137 L59,114 L105,145 L150,121 L209,173 L271,114 V225 H10 Z');
+  shape(c, '#1b6370', 'M0,122 L140,174 L167,158 L211,192 L281,138 V240 H0 Z');
+  shape(c, '#0e8c91', 'M0,202 L176,183 L302,209 V296 H0 Z');
+  shape(c, '#94e1ce', 'M38,218 L165,196 L130,214 L242,207 L136,227 Z M170,239 L147,251 L110,245 Z');
+  shape(c, ivory, 'M28,132 H85 Q102,132 101,163 L108,202 L130,209 L55,211 Z M165,217 L217,212 L190,219 Z');
+  shape(c, pine, 'M8,137 H80 L83,147 L72,154 L79,183 L65,190 L75,230 H8 Z');
+  shape(c, '#20afb2', 'M86,149 L95,185 L94,200 L89,185 Z M84,191 L89,208 L83,207 Z');
+  // Hands lead the arc while the trailing foot is still over the ledge.
+  disc(c, 176, 106, 11, pine);
+  shape(c, pine, 'M70,125 L79,113 L119,93 Q135,84 155,91 L165,99 L164,109 L187,121 L222,148 L222,155 L180,133 L141,111 L123,111 L87,126 Z M123,94 L85,95 L78,90 L71,96 L83,105 L118,107 Z');
+  c.restore();
+}
+
+function timeBoard(c: Ink): void {
+  label(c, 'OPAL PLUNGE', 28, 79, 108, 616);
+  c.fillStyle = '#ad3820'; c.fillRect(11, 137, 650, 59);
+  label(c, 'RUN   /   DIVE   /   SWIM   /   CLIMB', 36, 171, 40, 600);
+  for (const [i, seconds] of Object.values(PLUNGE_TIMES).entries()) {
+    const x = 55 + i * 213;
+    const tone = [brass, '#dce8ee', '#f29a6a'][i]!;
+    c.save(); c.translate(x, 245);
+    shape(c, tone, 'M-17,-24 L0,-16 L17,-24 V-7 L0,3 L-17,-7 Z');
+    disc(c, 0, 9, 17, pine); disc(c, 0, 9, 13, tone);
+    c.restore();
+    const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    label(c, time, x + 31, 250, 61, 120, tone);
+  }
+}
+
 function sheet(): HTMLCanvasElement {
   const [out, c] = canvas(W, H);
   const rng = new Rng(754123);
@@ -161,6 +207,21 @@ function sheet(): HTMLCanvasElement {
     c.beginPath(); c.ellipse(x, y, r * 2, r, -0.034, 0, TAU); c.stroke();
   }
   c.restore();
+  for (const dir of ['up', 'down'] as const) {
+    panel(dir === 'up' ? uphill : downhill, () => {
+      label(c, dir === 'up' ? 'OPAL LOOKOUT' : 'OPAL LAKE', 22, 64, 53, 208);
+      label(c, LAKE_DISTANCE[dir], 244, 65, 45, 78, brass);
+      arrow(c, 363, 62, LAKE_ARROWS[dir], 0.78);
+    });
+  }
+  // The three corners are cut in geometry. Bleed the enamel past the cut.
+  c.save(); c.translate(signal[0], signal[1]);
+  c.fillStyle = '#ff5419'; c.fillRect(-6, -6, 162, 137);
+  shape(c, ivory, 'M75,21 L132,116 H18 Z');
+  shape(c, '#fa3e08', 'M75,44 L111,104 H39 Z');
+  c.restore();
+  panel(race, () => timeBoard(c));
+  c.save(); c.translate(diver[0], diver[1]); plungeBadge(c); c.restore();
   return out;
 }
 
@@ -194,20 +255,20 @@ function plate(g: GeoBuilder, tile: Tile, x: number, y: number, z: number, w: nu
 }
 
 // The bolted circular badge has a bevel of cast bronze standing off the planks.
-function medallion(g: GeoBuilder, ink: GeoBuilder, y: number): void {
-  const x = -1.015, z = 0.203, r = 0.447, u = (crest[0] + 152) / W, v = 1 - (crest[1] + 152) / H;
+function medallion(g: GeoBuilder, ink: GeoBuilder, tile: Tile, y: number, x = -1.015, z = 0.203, r = 0.447): void {
+  const u = (tile[0] + 152) / W, v = 1 - (tile[1] + 152) / H;
   for (let i = 0; i < 28; i++) {
     const a = i * TAU / 28, b = (i + 1) * TAU / 28;
     const c = Math.cos(a), s = Math.sin(a), p = Math.cos(b), q = Math.sin(b);
     ink.tri(x,y,z, x+r*c,y+r*s,z, x+r*p,y+r*q,z,
       [u,v, u+152*c/W,v+152*s/H, u+152*p/W,v+152*q/H]);
-    const rim = r + 0.022;
-    g.quad(x+rim*c,y+rim*s,0.139, x+rim*p,y+rim*q,0.139, x+r*p,y+r*q,z, x+r*c,y+r*s,z, plain, bronze);
+    const rim = r * 1.05, base = z - r * 0.145;
+    g.quad(x+rim*c,y+rim*s,base, x+rim*p,y+rim*q,base, x+r*p,y+r*q,z, x+r*c,y+r*s,z, plain, bronze);
   }
 }
 
-function boardStand(g: GeoBuilder, ink: GeoBuilder, y: number, kind: 'board' | 'falls' | 'lookout'): void {
-  const main = kind === 'board';
+function boardStand(g: GeoBuilder, ink: GeoBuilder, y: number, kind: 'board' | 'clock' | 'falls' | 'lookout' | 'up' | 'down'): void {
+  const main = kind === 'board' || kind === 'clock';
   const { half, bottom, top, feet, timber: w, cap } = main ? TRAIL_BOARD : POINTER;
   const width = 2 * half, mid = y + (bottom + top) / 2, count = main ? 3 : 2;
   const pitch = (top - bottom) / count, d = main ? 0.14 : 0.1;
@@ -233,13 +294,19 @@ function boardStand(g: GeoBuilder, ink: GeoBuilder, y: number, kind: 'board' | '
   for (const edge of [cap.minZ + 0.011, cap.maxZ - 0.011]) block(g, 0, y + top + 0.077, edge, length, 0.042, 0.021, bronze);
   const tx = main ? 0.47 : 0, tw = main ? 1.954 : 1.636, th = main ? 0.913 : 0.486;
   block(g, tx, mid, d + 0.013, tw + 0.042, th + 0.042, 0.034, iron);
-  plate(ink, main ? guide : kind === 'falls' ? falls : lookout, tx, mid, d + 0.034, tw, th);
+  const panel = { board: guide, clock: race, falls, lookout, up: uphill, down: downhill }[kind];
+  plate(ink, panel, tx, mid, d + 0.034, tw, th);
   for (const sign of [-1, 1]) for (const h of [-1, 1]) {
     const x = sign * (half - 0.045);
     block(g, x, mid + 0.37 * h * (top - bottom), d + 0.008, 0.05, 0.05, 0.022, bronze);
     block(g, x, mid + 0.37 * h * (top - bottom), d + 0.024, 0.027, 0.027, 0.018, zinc);
   }
-  if (main) medallion(g, ink, mid);
+  if (main) medallion(g, ink, kind === 'clock' ? diver : crest, mid);
+  if (kind === 'clock') {
+    // Drivers see the course name on the highway side between the posts.
+    block(g, 0, mid, -0.02, tw + 0.042, th + 0.042, 0.044, iron);
+    plate(ink, race, 0, mid, -0.046, tw, th);
+  }
 }
 
 function blaze(g: GeoBuilder, ink: GeoBuilder, y: number): void {
@@ -254,18 +321,62 @@ function blaze(g: GeoBuilder, ink: GeoBuilder, y: number): void {
   }
 }
 
-export function fallsSignGeometry() {
+// A buoy on its hook and a high orange daymark with a lantern for the
+// return swim. Both use the same timber and enamel as the wayfinding.
+function rescue(g: GeoBuilder, ink: GeoBuilder, y: number): void {
+  const height = RESCUE_POST.height, top = y + height;
+  const pole = height - 0.40;
+  block(g, 0, y + (pole - 0.72) / 2, 0, 0.30, pole + 0.72, 0.30);
+  for (const k of [0.25, 0.57, 1.84, 2.18, 4.08, 4.3]) {
+    block(g, 0, y + k, 0, 0.324, 0.118, 0.324, k < 1 || k > 4 ? ochre : iron);
+  }
+  block(g, 0, top - 0.4, 0, 0.42, 0.07, 0.42, iron);
+  block(g, 0, top - 0.035, 0, 0.38, 0.07, 0.38, iron);
+  block(ink, 0, top - RESCUE_POST.lens, 0, 0.289, 0.31, 0.289, zinc);
+  for (const x of [-0.145, 0.145]) for (const z of [-0.145, 0.145]) {
+    block(g, x, top - 0.22, z, 0.029, 0.30, 0.029, bronze);
+  }
+  const a = y + 2.36, b = y + 4, r = 0.93;
+  const [x, v, w, h] = signal;
+  const bottom = 1 - (v + h) / H;
+  ink.tri(-r,a,0.21, r,a,0.21, 0,b,0.21, [x/W,bottom, (x+w)/W,bottom, (x+w/2)/W,1-v/H]);
+  g.tri(r,a,0.19, -r,a,0.19, 0,b,0.19, plain.slice(0, 6), iron);
+  for (const v of [2.51, 3.3]) block(g, 0, y + v, 0.17, v < 3 ? 1.35 : 0.62, 0.086, 0.04, iron);
+
+  // Four white reflective bands wrap the orange lifebuoy.
+  const ivoryBand: RGB = [0.94, 0.93, 0.76], orange: RGB = [1, 0.12, 0.014];
+  const tube = (i: number, j: number): [number, number, number] => {
+    const u = i * TAU / 32, v = j * TAU / 8, radius = 0.365 + 0.092 * Math.cos(v);
+    return [radius * Math.cos(u), y + 1.34 + radius * Math.sin(u), 0.27 + 0.092 * Math.sin(v)];
+  };
+  block(g, 0, y + 1.59, 0.256, 0.067, 0.052, 0.23, bronze);
+  block(g, 0, y + 1.62, 0.37, 0.067, 0.096, 0.045, bronze);
+  for (let i = 0; i < 32; i++) {
+    const paint = i % 8 === 3 || i % 8 === 4 ? ivoryBand : orange;
+    for (let j = 0; j < 8; j++) {
+      g.quad(...tube(i,j), ...tube(i+1,j), ...tube(i+1,j+1), ...tube(i,j+1), plain, paint);
+    }
+  }
+}
+
+export function fallsSignGeometry(signs: TrailPost[] = fallsSigns(), lookoutBadge = false) {
   const body = new GeoBuilder(true), faces = new GeoBuilder();
-  for (const { kind, frame, y } of fallsSigns()) {
-    if (kind === 'blaze') blaze(body, faces, y);
+  for (const { kind, frame, y } of signs) {
+    if (kind === 'rescue') rescue(body, faces, y);
+    else if (kind === 'blaze') blaze(body, faces, y);
     else boardStand(body, faces, y, kind);
+    body.stand(frame); faces.stand(frame);
+  }
+  if (lookoutBadge) {
+    const { frame, y, rect } = OPAL_LOOKOUT;
+    medallion(body, faces, crest, y - 2.48, 0, rect.maxZ, 1.23);
     body.stand(frame); faces.stand(frame);
   }
   return { body: body.build(), faces: faces.build() };
 }
 
 export function buildFallsSigns(view: CountryView): (night: number) => void {
-  const { body, faces } = fallsSignGeometry();
+  const { body, faces } = fallsSignGeometry([...fallsSigns(), ...lakeSigns()], true);
   const map = bakedSheet(sheet());
   view.city.kitTextures.push(map);
   const timber = view.city.wet.patch(new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.78 }));

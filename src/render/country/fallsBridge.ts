@@ -5,6 +5,7 @@ import { smoothstep, TAU } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { crownGround } from '../../world/country/crown';
 import { bridgeLevel, bridgeSpot, FALLS_FRAME, FALLS_HALF, FALLS_SPAN } from '../../world/country/fallsWalk';
+import { RESCUE_POST } from '../../world/country/fallsSigns';
 import { localX, localZ } from '../../world/frame';
 import { tube } from '../city/parks';
 import { prism } from '../city/rooftops';
@@ -120,7 +121,11 @@ function lantern({ metal: g, net }: Parts, x: number, y: number, z: number): voi
   prism(g, x, z, 0.129, 0.126, y + 0.081, y + 0.11, 10, iron, false);
   prism(g, x, z, 0.126, 0.041, y + 0.11, y + 0.169, 10, orange);
   prism(g, x, z, 0.035, 0.024, y + 0.168, y + 0.192, 7, zinc);
-  net.seed = 0.72;
+  halo(net, x, y, z, 0.72);
+}
+
+function halo(net: GeoBuilder, x: number, y: number, z: number, size: number): void {
+  net.seed = size;
   net.quad(x, y, z, x, y, z, x, y, z, x, y, z, [-1, -1, 1, -1, 1, 1, -1, 1]);
   net.seed = 0;
 }
@@ -393,7 +398,11 @@ export function buildFallsBridge(view: CountryView): void {
   suspension(p);
   portal(p, 0, -1);
   portal(p, FALLS_SPAN, 1);
+  // The lamp on the rescue post shares the bridge's dusk pass.
+  const { frame, height, lens } = RESCUE_POST;
+  const glow = 1.84;
+  halo(p.net, localX(FALLS_FRAME, frame.x, frame.z), crownGround(frame.x, frame.z) + height - lens, localZ(FALLS_FRAME, frame.x, frame.z), glow);
   view.add(finish(p.cedar, 0), crossingMaterial(view, true), { name: 'opal-crossing-cedar', split: false, shadow: true });
   view.add(finish(p.metal, 0.26), crossingMaterial(view, false), { name: 'opal-crossing-steel', split: false, shadow: true });
-  view.add(finish(p.net, 0.72, false), crossingNet(view), { name: 'opal-crossing-wire', split: false, receive: false });
+  view.add(finish(p.net, glow, false), crossingNet(view), { name: 'opal-crossing-wire', split: false, receive: false });
 }

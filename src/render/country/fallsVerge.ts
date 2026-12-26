@@ -4,6 +4,7 @@ import { TAU } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { crownGround } from '../../world/country/crown';
 import { FALLS_SPAN, FALLS_START, FALLS_TRAIL, fallsEdge } from '../../world/country/fallsWalk';
+import { OPAL_TRAIL, opalTrailEdge } from '../../world/country/opalTrail';
 import type { FlowerPatch } from '../../world/country/lakeland';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import type { V } from './parts';
@@ -46,20 +47,30 @@ export function fallsVerge() {
   const flowers: FlowerPatch[] = [];
   const rng = new Rng(16973), fronds = new GeoBuilder(true);
   const far = FALLS_START + FALLS_SPAN;
-  for (const side of [-1, 1]) {
-    for (let s = 21 + rng.range(0, 4); s < FALLS_TRAIL.length - 3; s += rng.range(1.2, 3.4)) {
-      if (s > FALLS_START - 8 && s < far + 8) continue;
-      const p = FALLS_TRAIL.point(s), r = rng.range(0.6, 1.52);
-      const depth = side * (1.99 + r + rng.range(0, 1.24));
-      const x = p.x - p.dz * depth, z = p.z + p.dx * depth;
-      if (fallsEdge(x, z) < r + 0.27) continue;
-      const grass = rng.chance(0.63);
-      const hue = grass ? 'grass' : side < 0 ? rng.pick(['lupine', 'daisy'] as const) : rng.pick(['buttercup', 'clover', 'lupine'] as const);
-      flowers.push({ x, z, r, hue, count: Math.ceil(r * (grass ? 11 : 16)), seed: rng.int(1, 100000) });
-      if (!grass || s > far) continue;
-      for (let j = 0; j < 3; j++) {
-        const u = x + rng.range(-r, r), v = z + rng.range(-r, r);
-        if (fallsEdge(u, v) > 0.76) fern(fronds, rng, u, v);
+  for (const path of [FALLS_TRAIL, OPAL_TRAIL]) {
+    const climb = path === OPAL_TRAIL;
+    const edge = climb ? opalTrailEdge : fallsEdge;
+    const end = path.length - (climb ? 26 : 3);
+    for (const side of [-1, 1]) {
+      for (let s = (climb ? 12 : 21) + rng.range(0, 4); s < end; s += rng.range(1.2, 3.4)) {
+        if (!climb && s > FALLS_START - 8 && s < far + 8) continue;
+        const p = path.point(s), r = rng.range(0.6, 1.52);
+        const depth = side * (1.99 + r + rng.range(0, 1.24));
+        const x = p.x - p.dz * depth, z = p.z + p.dx * depth;
+        if (edge(x, z) < r + 0.27) continue;
+        if (climb) {
+          // Alpine meadow grows on the benches, not the bare cliff faces.
+          const rise = Math.hypot(crownGround(x + 1, z) - crownGround(x - 1, z), crownGround(x, z + 1) - crownGround(x, z - 1));
+          if (rise > 1.95 || crownGround(x, z) < 0.8) continue;
+        }
+        const grass = rng.chance(0.63);
+        const hue = grass ? 'grass' : side < 0 ? rng.pick(['lupine', 'daisy'] as const) : rng.pick(['buttercup', 'clover', 'lupine'] as const);
+        flowers.push({ x, z, r, hue, count: Math.ceil(r * (grass ? 11 : 16)), seed: rng.int(1, 100000) });
+        if (!grass || s > far) continue;
+        for (let j = 0; j < (climb ? 1 : 3); j++) {
+          const u = x + rng.range(-r, r), v = z + rng.range(-r, r);
+          if (edge(u, v) > 0.76) fern(fronds, rng, u, v);
+        }
       }
     }
   }

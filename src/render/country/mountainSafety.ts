@@ -448,10 +448,30 @@ function benches(g: GeoBuilder, film: GeoBuilder, road: Roadside): void {
 function lookout(g: GeoBuilder): void {
   const { frame, rect: { minX, minZ, maxX, maxZ }, y } = OPAL_LOOKOUT;
   // Cribbing below the overhang. The back edge meets the gravel flush.
+  const stain: RGB = [0.206, 0.109, 0.055];
   for (let j = 0; j < 26; j++) {
     const top = y - 0.128 - 0.272 * j;
     const off = j % 2 ? 0.15 : 0.04;
-    solid(g, minX + off, top - 0.276, minZ + 0.18, maxX - off, top, maxZ - 0.2 + off, CEDAR, GRAIN[j % 3], false);
+    solid(g, minX + off, top - 0.276, minZ + 0.18, maxX - off, top, maxZ - 0.53 + off, stain, GRAIN[j % 3]);
+  }
+  // Four braced bays face the lake. Recess the timbers behind the pairs
+  // of iron straps, keeping the outermost bolt within the deck footprint.
+  solid(g, minX, y - 0.57, maxZ - 0.62, maxX, y - 0.14, maxZ, CEDAR, GRAIN[0]);
+  const pitch = (maxX - minX - 0.6) / 4;
+  for (let i = 0; i <= 4; i++) {
+    const x = minX + 0.3 + i * pitch;
+    solid(g, x-0.22, y-7.2, maxZ-0.55, x+0.22, y-0.55, maxZ-0.085, CEDAR, GRAIN[i % 3], false);
+    for (const h of [y-0.86, y-4.47, y-4.93]) {
+      solid(g, x-0.245, h-0.128, maxZ-0.49, x+0.245, h+0.128, maxZ-0.04, IRON);
+      for (const dx of [-0.116, 0.116]) solid(g, x+dx-0.044, h-0.044, maxZ-0.05, x+dx+0.044, h+0.044, maxZ, ZINC);
+    }
+    if (i === 4) continue;
+    const a = x + 0.18, b = x + pitch - 0.18;
+    const u = y - (i % 2 ? 0.89 : 4.47), v = y - (i % 2 ? 4.47 : 0.89);
+    const out = maxZ - 0.19, back = maxZ - 0.54;
+    g.quad(a,u-0.25,out, b,v-0.25,out, b,v+0.25,out, a,u+0.25,out, GRAIN[1], CEDAR);
+    g.quad(a,u+0.25,out, b,v+0.25,out, b,v+0.25,back, a,u+0.25,back, GRAIN[2], CEDAR);
+    g.quad(a,u-0.25,back, b,v-0.25,back, b,v-0.25,out, a,u-0.25,out, GRAIN[0], stain);
   }
   for (let i = 0; i < 42; i++) {
     const z = minZ + i * 0.2;
