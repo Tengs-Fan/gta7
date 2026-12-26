@@ -120,6 +120,8 @@ function local(v: Vehicle, x: number, z: number): [number, number] {
 }
 
 export class Boarding {
+  /** Pneumatics and latch timed to the actual travel of the paired leaves. */
+  onBusDoor?: (v: Vehicle, cue: 'open' | 'close' | 'latch') => void;
   private readonly passages = new Map<Character, Passage>();
   private readonly last = new Map<Character, Last>();
   private readonly swings = new Map<string, Swing>();
@@ -499,7 +501,13 @@ export class Boarding {
     this.left(camX, camZ);
     for (const list of this.doors.values()) list.length = 0;
     for (const [key, s] of this.swings) {
-      s.angle = moveTowards(s.angle, s.want, (s.v.kind === 'bus' ? BUS_SWING : SWING) * this.dt);
+      const before = s.angle;
+      s.angle = moveTowards(before, s.want, (s.v.kind === 'bus' ? BUS_SWING : SWING) * this.dt);
+      if (s.v.kind === 'bus' && s.k === 0 && !s.v.removed && !s.v.destroyed) {
+        if (before === 0 && s.angle > 0) this.onBusDoor?.(s.v, 'open');
+        if (before === s.most && s.angle < before) this.onBusDoor?.(s.v, 'close');
+        if (before > 0.01 && s.angle <= 0.01) this.onBusDoor?.(s.v, 'latch');
+      }
       let list = this.doors.get(s.v);
       if (!list) this.doors.set(s.v, (list = []));
       if (s.angle > 0.01) list.push(s);

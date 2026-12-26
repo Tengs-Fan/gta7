@@ -267,6 +267,8 @@ describe('getting in and out', () => {
     const { v, view: w } = view('bus');
     const b = new Boarding();
     b.cars = [v];
+    const cues: string[] = [];
+    b.onBusDoor = (_bus, cue) => cues.push(cue);
     v.atStop = 0;
     const c = person({});
     const first = play(7, b, c, w, () => {}).last;
@@ -277,6 +279,7 @@ describe('getting in and out', () => {
     v.atStop = -1;
     play(25, b, c, w, () => {});
     expect(hung(w)).toHaveLength(0);
+    expect(cues).toEqual(['open', 'close', 'latch']);
     v.atStop = 1;
     b.blocked = (x, _y, z) => x < -1.6 && z < 4.55;
     play(25, b, c, w, () => {});

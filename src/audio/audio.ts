@@ -7,6 +7,7 @@ import { isWoman } from '../sim/appearance';
 import { GENERATOR, MAST } from '../world/country/passWatch';
 import { PassGenerator } from './passGenerator';
 import { COOK } from '../sim/elmKitchen';
+import { BUS_DOOR } from '../sim/streetLife';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import { BARISTA } from '../sim/kestrelLodge';
 import { MECHANIC } from '../sim/gasGrits';
@@ -1288,6 +1289,35 @@ export class AudioEngine {
     if (v.kind !== 'dinghy' && v.kind !== 'speedboat') return this.doorThunk(v);
     if (!this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx || v.destroyed) return;
     this.swimmerSounds().board(v.kind, v.pos.x, v.pos.y + 0.5, v.pos.z, entering);
+  }
+
+  /** A bus exhales at the front entrance, then the rubber seals meet with a double knock. */
+  busEntrance(v: Vehicle, cue: 'open' | 'close' | 'latch' | 'tread' | 'kerb'): void {
+    if (!this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx) return;
+    const sin = Math.sin(v.heading), cos = Math.cos(v.heading);
+    const across = cue === 'kerb' ? -2.12 : -v.halfW;
+    const x = v.pos.x + across * cos + BUS_DOOR.z * sin;
+    const z = v.pos.z - across * sin + BUS_DOOR.z * cos;
+    const s = this.spatial(x, v.pos.y + 0.46, z, 5, 38);
+    if (!s) return;
+    const out = this.out(s.pan, s.cutoff);
+    const t = this.ctx!.currentTime + 0.005;
+    const g = s.gain;
+    if (cue === 'open' || cue === 'close') {
+      const open = cue === 'open';
+      this.noiseBurst(out, t, 0.42, 'bandpass', open ? 3700 : 2500, 0.85, 0.28 * g, open ? 950 : 1200);
+      this.noiseBurst(out, t + 0.04, 0.33, 'bandpass', 720, 1.6, 0.18 * g, 470);
+      this.tone(out, t + 0.05, 'sine', open ? 126 : 182, open ? 172 : 109, 0.32, 0.045 * g, 0.07);
+    } else if (cue === 'latch') {
+      this.tone(out, t, 'sine', 139, 61, 0.16, 0.23 * g);
+      this.noiseBurst(out, t, 0.075, 'lowpass', 1340, 0.75, 0.41 * g, 340);
+      this.noiseBurst(out, t + 0.045, 0.052, 'bandpass', 1850, 1.3, 0.18 * g, 620);
+    } else {
+      const metal = cue === 'tread';
+      this.noiseBurst(out, t, 0.085, 'lowpass', metal ? 1350 : 860, 1, 0.31 * g, 320);
+      this.tone(out, t, 'sine', metal ? 171 : 108, metal ? 101 : 61, metal ? 0.15 : 0.09, 0.17 * g);
+      this.noiseBurst(out, t + 0.019, 0.076, 'bandpass', metal ? 2190 : 1460, 1.9, 0.11 * g);
+    }
   }
 
   /** The player's car door shutting as they get in or out. */

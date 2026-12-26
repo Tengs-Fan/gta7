@@ -12,7 +12,12 @@ import { UP } from './rig';
 
 export const EXIT_GRIP = gripAt(0, new Vector3(), new Vector3(0, 0, 1), new Vector3(0, 1, 0), HAND.grip);
 
+const TREAD = 0.41;
+const KERB = 0.82;
+const BOTH_DOWN = 1.17;
+
 export class BusExit {
+  onStep?: (v: Opening['bus'], cue: 'tread' | 'kerb') => void;
   private opening?: Opening;
   private time = 0;
   private readonly frame = new Matrix4();
@@ -25,10 +30,14 @@ export class BusExit {
 
   sync(sim: ViewState): void {
     const o = sim.missions.opening;
+    const previous = this.opening === o ? this.time : 0;
     this.opening = undefined;
     if (!o || o.shot !== 'bus') return;
     this.time = sim.time - o.start;
-    if (this.time < STEP_DOWN) this.opening = o;
+    if (this.time >= STEP_DOWN) return;
+    this.opening = o;
+    if (previous < TREAD && this.time >= TREAD) this.onStep?.(o.bus, 'tread');
+    if ((previous < KERB && this.time >= KERB) || (previous < BOTH_DOWN && this.time >= BOTH_DOWN)) this.onStep?.(o.bus, 'kerb');
   }
 
   /** Bus coordinates. Out goes towards the pavement. */
@@ -72,9 +81,9 @@ export class BusExit {
     a.look.lerp(this.look, 1 - finish).normalize();
     a.gaze = 1 - finish;
     // Left foot to the extending tread, right to the kerb, then bring the left alongside.
-    if (t < 0.82) this.step(0, 0.05, 0.41, 1, 1.36, 0.445, 0.25);
-    else this.step(0, 0.82, 1.17, 1.36, out, 0.25, kerb);
-    this.step(1, 0.41, 0.82, 0.86, out + 0.045, 0.445, kerb);
+    if (t < KERB) this.step(0, 0.05, TREAD, 1, 1.36, 0.445, 0.25);
+    else this.step(0, KERB, BOTH_DOWN, 1.36, out, 0.25, kerb);
+    this.step(1, TREAD, KERB, 0.86, out + 0.045, 0.445, kerb);
     this.feet.weight = 1 - finish;
     a.steps = this.feet;
     a.grounded = false;

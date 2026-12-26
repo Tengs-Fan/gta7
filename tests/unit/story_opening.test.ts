@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CameraController } from '../../src/render/camera';
 import { BUS_DOOR } from '../../src/sim/streetLife';
+import { BusExit } from '../../src/render/people/busExit';
 import { beginOpening, endOpening } from '../../src/sim/missions/opening';
 import { missionSpots } from '../../src/sim/missions/spots';
 import { gpsRoute } from '../../src/ui/mapRender';
@@ -21,6 +22,19 @@ function begun(ambient = false) {
 }
 
 describe("a new game's opening", () => {
+  it('plays each footfall once even with two renders per tick', () => {
+    const { sim } = begun();
+    const foot = new BusExit();
+    const cues: string[] = [];
+    foot.onStep = (_bus, cue) => cues.push(cue);
+    for (let n = 0; n < 90; n++) {
+      sim.update(DT, input());
+      foot.sync(sim);
+      foot.sync(sim);
+    }
+    expect(cues).toEqual(['tread', 'kerb', 'kerb']);
+  });
+
   it('holds the bus with both leaves open, clears the step, then shuts it before departure', () => {
     const { sim, home, o } = begun();
     const { bus, dx, dz, kerb } = o;

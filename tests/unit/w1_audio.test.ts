@@ -188,6 +188,26 @@ afterEach(() => {
 
 // ---------------------------------------------------------------------------
 
+it('plays a short pneumatic stroke and separate impacts only at an audible bus entrance', () => {
+  const { sim, audio, ctx } = rig();
+  const p = sim.player.pos;
+  const bus = sim.spawnVehicle('bus', p.x + 1, p.z, 0);
+  for (const cue of ['open', 'tread', 'kerb', 'close', 'latch'] as const) {
+    const n = ctx.nodes.length;
+    audio.busEntrance(bus, cue);
+    const sources = ctx.nodes.slice(n).filter(node => node.started);
+    expect(sources.length).toBeGreaterThan(1);
+    expect(sources.every(node => node.stopAt < ctx.currentTime + 0.6)).toBe(true);
+  }
+  const before = ctx.nodes.length;
+  audio.setPaused(true);
+  audio.busEntrance(bus, 'latch');
+  audio.setPaused(false);
+  audio.setListener(p.x + 100, 0, p.z, 0);
+  audio.busEntrance(bus, 'open');
+  expect(ctx.nodes.length).toBe(before);
+});
+
 describe('talk station', () => {
   it('is on the station list, reached by cycling stations, and RADIO OFF stays last', () => {
     expect(STATIONS.some((s) => s.talk)).toBe(true);
