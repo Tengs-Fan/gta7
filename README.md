@@ -932,8 +932,8 @@ A player left standing at 2-3 stars is busted in 15-20 s, as in single player, a
 
 The game targets 60 fps on desktop hardware.
 
-[Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 3 minutes to check the 30 FPS laptop target on your own GPU.
-It uses High at full scale with the in-game FPS cap off for 24 scenes, including a drive west through Coyote Pass, a rainy night on East Elm, two swimming spots, four legs of a Westwind flight, Kestrel Bridge, the passing tram cabins and a snowstorm at the lodge.
+[Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 3½ minutes to check the 30 FPS laptop target on your own GPU.
+It uses High at full scale with the in-game FPS cap off for 27 scenes, including a drive west through Coyote Pass, the climb to Opal Lookout, a rainy night on East Elm, three swimming spots, five legs of a Westwind flight, Kestrel Bridge, the passing tram cabins and a snowstorm at the lodge.
 The two driver’s-seat scenes wait for the cabin to load, then stop in traffic on rainy East Elm and drive west across Cedar Narrows at sunset.
 Both Narrows drives start with a gap in the westbound lane and target 90 km/h to pass both towers.
 Traffic continues to spawn and drive during the test.

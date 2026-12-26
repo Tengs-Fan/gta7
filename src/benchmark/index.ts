@@ -28,7 +28,7 @@ export function showBenchmark(g: Api): void {
       <div class="bench-tag">Grand Turbo Anarchy &nbsp; / &nbsp; High</div>
       <h1>Graphics test</h1>
       <p class="bench-lead">Saint-Azur to Mount Kestrel</p>
-      <p>Ride through ${COUNT} scenes in about 3 minutes. Watch the frame rate from the Sky Tram, the driver’s seat on rainy East Elm and Cedar Narrows, and a Westwind flight.</p>
+      <p>Ride through ${COUNT} scenes in about 3½ minutes. Drive through rainy East Elm and Cedar Narrows, climb the Crown Range and watch the peaks from a Westwind flight.</p>
       <p>The goal is 30 FPS or better on High. Keep this tab open and the window at the same size. Your saves, map and settings stay untouched. Press Esc to stop.</p>
       <div class="bench-machine"></div>
       <nav><button data-go disabled>Preparing shaders…</button>${play}</nav>
@@ -81,7 +81,7 @@ export function showBenchmark(g: Api): void {
     };
     const stop = new AbortController();
     const options = { signal: stop.signal };
-    const cancel = () => stop.abort(new Error('No scores were saved. A full run takes about 3 minutes.'));
+    const cancel = () => stop.abort(new Error('No scores were saved. A full run takes about 3½ minutes.'));
     const changed = () => stop.abort(new Error('Keep the game in front and the window at the same size during the test.'));
     window.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); }, options);
     window.addEventListener('blur', changed, options);

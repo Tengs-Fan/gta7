@@ -66,7 +66,7 @@ describe('High graphics test', () => {
     vi.stubGlobal('window', {});
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      if (elapsed >= 190_000) throw new Error('High test ran longer than its advertised three minutes.');
+      if (elapsed >= 217_000) throw new Error('High test ran longer than its advertised three and a half minutes.');
       const { player: input, ui } = driver.read();
       if (ui.camera) cameraCtl.cameraKey(sim);
       const aim = cameraCtl.rayFor();
@@ -116,6 +116,15 @@ describe('High graphics test', () => {
         } else if (label.startsWith('flight-')) {
           expect(cameraCtl.atWheel).toBeNull();
           expect(sim.weather.state.rain).toBe(0);
+        } else if (label === 'crown-drive') {
+          expect(segment.northMetres).toBeGreaterThan(100);
+          expect(segment.climbMetres).toBeGreaterThan(9);
+          expect(sim.player.vehicle!.health).toBe(sim.player.vehicle!.spec.health);
+          expect(sim.playerPos().z).toBeGreaterThan(0);
+          expect(dir.z).toBeLessThan(-0.9);
+        } else if (label === 'opal-lake') {
+          expect(sim.player.state).toBe('swimming');
+          expect(dir.y).toBeGreaterThan(0);
         } else if (label === 'kestrel-drive') {
           expect(segment.northMetres).toBeGreaterThan(185);
           expect(sim.playerPos().z).toBeGreaterThan(BRIDGE_BOX.minZ + 20);
@@ -135,9 +144,9 @@ describe('High graphics test', () => {
         }
       }, new AbortController().signal);
       expect(labels).toHaveLength(COUNT);
-      expect(labels.slice(-6, -4)).toEqual(['driver-east-elm', 'driver-narrows']);
+      expect(labels.slice(-9, -5)).toEqual(['driver-east-elm', 'driver-narrows', 'crown-drive', 'opal-lake']);
       expect(labels).toEqual(expect.arrayContaining(['kestrel-drive', 'kestrel-tram', 'kestrel-lodge']));
-      expect(labels.filter(l => l.startsWith('flight-'))).toHaveLength(4);
+      expect(labels.filter(l => l.startsWith('flight-'))).toHaveLength(5);
       expect(sim.activities.busy).toBe(false);
     } finally {
       clock.mockRestore();

@@ -4,6 +4,7 @@ import type { Vehicle } from '../sim/entities';
 import type { FrameInput } from '../input/input';
 import { DWELL, TRAM_TIME } from '../sim/activities/skyTram';
 import { neutralInput } from '../sim/input';
+import { crownPoint } from '../world/country/crownRoute';
 import { BRIDGE_BOX } from '../world/country/kestrelBridge';
 import { LODGE } from '../world/country/kestrelRoute';
 import { LIFT_ANGLE, PLATFORMS } from '../world/country/kestrelVenues';
@@ -15,7 +16,8 @@ type Stop = [label: string, name: string, x: number, z: number, yaw: number, hou
 
 const bridgeX = (BRIDGE_BOX.minX + BRIDGE_BOX.maxX) / 2;
 const lower = PLATFORMS[0]!.board;
-// Keep right on the two westbound roads and the northbound bridge. Increasing z points south.
+// The last straight on the climb, looking north past Opal Lookout.
+const summit = crownPoint(743, -2.2);
 const streets: Stop[] = [
   ['hillcrest-dusk', 'Hillcrest at dusk', 118, -292, Math.PI, 19.35],
   ['east-elm-day', 'East Elm by day', 222, -162, -1.12, 14],
@@ -38,11 +40,14 @@ const streets: Stop[] = [
   // Park facing the wet junction, then drive into the sunset through both towers.
   ['driver-east-elm', 'Driver’s seat · East Elm', 264, -157.3, -1.34, 20, 'rain', undefined, 'sedan'],
   ['driver-narrows', 'Driver’s seat · Cedar Narrows', -3037, 114, -Math.PI / 2, 18.6, 'rain', undefined, 'sports'],
+  ['crown-drive', 'Crown Range climb', summit.x, summit.z, summit.heading - Math.PI, 15.7],
+  ['opal-lake', 'Opal Lake', -2444, 117, 3, 14, 'clear', 0.19],
 ];
 const flight: [string, string, number, number][] = [
   ['flight-takeoff', 'Westwind takeoff', 15, 18.1],
   ['flight-skyline', 'Above Saint-Azur', 36, 19.25],
   ['flight-valley', 'Above Les Collines', 61, 14],
+  ['flight-crown', 'Over the Crown', 83, 15.8],
   ['flight-harbour', 'Cedar approach', 95, 22],
 ];
 export const COUNT = streets.length + flight.length;
@@ -66,7 +71,7 @@ export function device(g: Api) {
 /** Feed the same controls as a driver holding W, tapping V, or a passenger pressing E or F. */
 export class Driver {
   accelerating = false;
-  /** Follow the same 90 km/h crossing in both camera views. */
+  /** Hold 90 km/h on the mountain climb and in both views of the bridge. */
   crossing: Vehicle | null = null;
   board = false;
   leave = false;
@@ -143,6 +148,8 @@ async function measure(g: Api, label: string, name: string, duration: number, pr
   let valid = true;
   let problem: string | undefined;
   if (label === 'kestrel-drive') valid = northMetres >= 140;
+  else if (label === 'crown-drive') valid = northMetres >= 100 && climbMetres >= 8;
+  else if (label === 'opal-lake') valid = sim.player.state === 'swimming';
   else if (label === 'kestrel-tram') valid = sim.activities.job?.kind === 'skyTram' && metres >= 14 && climbMetres >= 7;
   else if (label.endsWith('-drive')) valid = westMetres >= 100;
   else if (label.startsWith('flight-')) valid = metres >= 70;
@@ -189,13 +196,17 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     g.setTime(hour);
     const drive = label.endsWith('-drive') || label === 'driver-narrows';
     place(x, z, heading, seat ?? (drive ? 'sports' : undefined), pitch);
-    if (label === 'narrows-drive' || label === 'driver-narrows') {
+    if (label === 'narrows-drive' || label === 'driver-narrows' || label === 'crown-drive') {
       // Stage only the initial gap in our lane, before the warm-up. Otherwise
       // full-throttle runs measure a random rear-end crash halfway up the bridge.
       // Oncoming traffic, spawning, collision and the normal driver AI stay on.
       driver.crossing = sim.player.vehicle;
       for (const v of sim.vehicles) {
-        if (v.owner === 'traffic' && v.pos.x < x + 12 && v.pos.x > x - 150 && Math.abs(v.pos.z - z) < 2.75) sim.removeVehicle(v);
+        if (v.owner !== 'traffic') continue;
+        const dx = v.pos.x - x, dz = v.pos.z - z;
+        const ahead = dx * Math.sin(heading) + dz * Math.cos(heading);
+        const across = dx * Math.cos(heading) - dz * Math.sin(heading);
+        if (ahead > -12 && ahead < 150 && Math.abs(across) < 2.75) sim.removeVehicle(v);
       }
     }
     if (seat) {
@@ -219,8 +230,8 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
       job.elapsed = DWELL + TRAM_TIME / 2 - 4;
       await settle(1500);
     }
-    // The bridge ends in a sharp left bend. Five seconds takes the car across the arch, clear of the turn.
-    const duration = drive && label !== 'kestrel-drive' ? 8000 : 5000;
+    // The two mountain straights end in sharp bends after five seconds.
+    const duration = drive && label !== 'kestrel-drive' && label !== 'crown-drive' ? 8000 : 5000;
     record(await measure(g, label, name, duration, progress, signal, seat));
     driver.accelerating = false;
     driver.crossing = null;
