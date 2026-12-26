@@ -2,7 +2,7 @@
 // bench and eats there with two neighbours. Everyone still belongs to the city's pedestrian pool.
 import { moveAngleTowards, type V2 } from '../core/math';
 import { Rng } from '../core/rng';
-import { ELM_COOK, ELM_TECH } from '../world/eastElm';
+import { ELM_COOK, ELM_TECH, elmDinner, KITCHEN_HOURS, REPAIRS, SUPPER } from '../world/eastElm';
 import { localX, toWorld, worldHeading, type Frame } from '../world/frame';
 import { hashInts } from '../world/layout';
 import { randomAppearance } from './appearance';
@@ -31,15 +31,8 @@ interface Shift {
 }
 
 const distance = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z);
-const SUPPER = 18;
-const CLOSE = 20.5;
 const ARRIVE = 104;
 const LEAVE = 108;
-
-/** The shared meal at the TV shop, also the hours for Jo's supper lines. */
-export function elmDinner(hours: number): boolean {
-  return hours >= SUPPER && hours < CLOSE;
-}
 
 export class ElmLife {
   private readonly jo: Shift;
@@ -58,16 +51,16 @@ export class ElmLife {
       const escape = toWorld(frame, x + Math.sign(x) * 1.9, 3.4);
       return { ...p, job, yaw: worldHeading(frame, yaw), edge: sameSide ? [b, a] : [a, b], pavement: { x: lx, z: lz }, escape };
     };
-    this.jo = { start: 6, finish: 23, place: at(kitchen, 'cook', ELM_COOK), shirt: 0xc94c33, woman: true };
+    this.jo = { start: KITCHEN_HOURS.from, finish: KITCHEN_HOURS.until, place: at(kitchen, 'cook', ELM_COOK), shirt: 0xc94c33, woman: true };
     this.shifts = [
       this.jo,
       {
-        start: 8, finish: CLOSE, shirt: 0x1d6c80, woman: false,
+        start: REPAIRS.from, finish: SUPPER.until, shirt: 0x1d6c80, woman: false,
         place: at(tv, 'tech', ELM_TECH),
         supper: at(tv, 'diner', { x: -0.93, z: 1.38, yaw: -1.6 }),
       },
-      { start: SUPPER, finish: CLOSE, place: at(tv, 'neighbour', { x: -2.34, z: 1.33, yaw: 1.53 }), shirt: 0xffb546, woman: true },
-      { start: SUPPER, finish: CLOSE, place: at(tv, 'neighbour', { x: 1.24, z: 0.73, yaw: -1.28 }), shirt: 0x795484, woman: false },
+      { start: SUPPER.from, finish: SUPPER.until, place: at(tv, 'neighbour', { x: -2.34, z: 1.33, yaw: 1.53 }), shirt: 0xffb546, woman: true },
+      { start: SUPPER.from, finish: SUPPER.until, place: at(tv, 'neighbour', { x: 1.24, z: 0.73, yaw: -1.28 }), shirt: 0x795484, woman: false },
     ];
   }
 

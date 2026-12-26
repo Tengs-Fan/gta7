@@ -9,6 +9,14 @@ import { ORBIT_BUILDING } from './orbit';
 
 export const EAST_ELM = 'East Elm';
 
+/** Both the people and the shop fittings follow these shifts. */
+export const KITCHEN_HOURS = { from: 6, until: 23 };
+export const REPAIRS = { from: 8, until: 18 };
+export const SUPPER = { from: REPAIRS.until, until: 20.5 };
+export function elmDinner(hours: number): boolean {
+  return hours >= SUPPER.from && hours < SUPPER.until;
+}
+
 // Facing the counter from the space at its end and the work mat from the front of the bench.
 export const ELM_COOK = { x: -2.33, z: 0.73, yaw: Math.atan2(1, 0.4) };
 export const ELM_TECH = { x: -1.37, z: 1.31, yaw: Math.atan2(-0.23, -0.66) };

@@ -10,6 +10,7 @@ import { buildOrbit } from './orbit';
 import { drawCafeBleu } from './elmBleu';
 import { drawElmKitchen } from './elmKitchen';
 import { drawNorthStar } from './elmRadio';
+import { coverBench, drawElmSupper, SUPPER_STRIP } from './elmSupper';
 import { drawElmHardware, elmScreen, elmShutter, ElmWindows, type ElmShutter } from './elmWindows';
 import type { CityHalo, CityPool } from '../lightSprites';
 import { GeoBuilder, type RGB } from '../geo';
@@ -31,7 +32,7 @@ const colours = [0x327680, 0xb14f27, 0x244575, 0x546643, 0xa27536, 0x734940, 0x2
 
 function artwork(fronts: ElmFront[]) {
   const rows = Math.ceil(fronts.length / 2);
-  const [sheet, c] = canvas(W * 2 + 128, rows * H + 64);
+  const [sheet, c] = canvas(W * 2 + 128, rows * H + 64 + SUPPER_STRIP);
   const rand = new Rng(7169);
   const rect = (x: number, y: number, w: number, h: number, color: string) => {
     c.fillStyle = color;
@@ -261,12 +262,21 @@ function artwork(fronts: ElmFront[]) {
   text('ORBIT', 76, 45, 41, 132, '#ffd176');
   c.restore();
   drawElmHardware(c);
+  drawElmSupper(c, rows * H + 64);
   noise(c, sheet.width, sheet.height, rand, 40, 1);
   return toTexture(sheet, true, false);
 }
 
 function pendantOffset(width: number): number {
   return (width / 2 - 0.28) * 0.66;
+}
+
+/** A single strand carries across both shops, hooked up to the seams of the striped awning. */
+function strand(edge: number, place: (x: number, y: number, z: number, lamp: boolean) => void) {
+  for (let k = 0; k <= 24; k++) {
+    const u = k / 12 - 1;
+    place(u * edge, 2.637 - 0.212 * (1 - u * u), 1.675, k % 2 === 1);
+  }
 }
 
 /** Join the same high-quality light batches as the other shops. */
@@ -288,6 +298,10 @@ export function addEastElmLighting(city: CityView, halos: CityHalo[], pools: Cit
       halos.push({ cls: 'lamp', ...neon, y: CURB_H + 2.46, size: 1.32, seed: 0, color: [0.04, 0.39, 0.62] });
       continue;
     }
+    if (repair || stand === 'kitchen') strand(width / 2 - 0.28, (x, y, z, lamp) => {
+      if (!lamp) return;
+      halos.push({ cls: 'lamp', ...toWorld(frame, x, z + 0.015), y: CURB_H + y - 0.092, size: 0.31, seed: 0, color: [0.56, 0.27, 0.075] });
+    });
     for (const side of [-1, 1]) {
       const lamp = toWorld(frame, side * (club ? 2.7 : pendantOffset(width)), club ? 1.52 : 1.05);
       halos.push({
@@ -302,13 +316,15 @@ export function buildEastElm(city: CityView): void {
   const fronts = [...city.world.eastElm.values()];
   if (!fronts.length) return;
   const atlas = artwork(fronts);
-  const strip = atlas.image.height - 64;
+  const mural = atlas.image.height - SUPPER_STRIP;
+  const strip = mural - 64;
   const g = new GeoBuilder(true);
   const walls = new GeoBuilder();
   const light = new GeoBuilder();
   const windows = new GeoBuilder();
   const shutters: ElmShutter[] = [];
   let tv = -1;
+  let cover: ReturnType<typeof coverBench> | undefined;
   const rng = new Rng(1824);
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, hex: number) =>
     g.box(x - w / 2, y, z - d / 2, x + w / 2, y + h, z + d / 2, {
@@ -483,7 +499,7 @@ export function buildEastElm(city: CityView): void {
     const repair = shop === 'repair';
     const cafe = f.name === 'CAFÉ BLEU';
     const sheet = kitchen || repair || cafe ? windows : walls;
-    if (kitchen || repair) shutters.push(elmShutter(walls, uv, w, kitchen));
+    if (kitchen || repair) shutters.push(elmShutter(walls, uv, w, kitchen, mural));
     if (f.blade === 'CLUB') {
       const { x, half, h } = ORBIT_DOOR;
       const panel = (left: number, right: number, bottom: number) => {
@@ -566,6 +582,25 @@ export function buildEastElm(city: CityView): void {
           light.quad(x0, 2.33, z0, a, 2.293, 0.91, x1, 2.33, z1, x0, 2.33, z0, lens);
         }
       }
+      if (kitchen || repair) {
+        let last: [number, number, number] | undefined;
+        const lens = uv(u + 11, v + 45, 12, 12);
+        const cable = rgb(iron);
+        strand(edge, (x, y, z, lamp) => {
+          const point: [number, number, number] = [x, y, z];
+          if (last) tube(g, last, point, 0.008, 0.008, 4, cable);
+          last = point;
+          if (!lamp) return;
+          tube(g, point, [x, y - 0.065, z], 0.016, 0.034, 6, cable);
+          for (let j = 0; j < 6; j++) {
+            const t = j * Math.PI / 3;
+            const x0 = x + Math.sin(t) * 0.049, z0 = z + Math.cos(t) * 0.049;
+            const x1 = x + Math.sin(t + Math.PI / 3) * 0.049, z1 = z + Math.cos(t + Math.PI / 3) * 0.049;
+            light.tri(x0, y - 0.099, z0, x1, y - 0.099, z1, x, y - 0.036, z, lens.slice(0, 6));
+            light.tri(x1, y - 0.099, z1, x0, y - 0.099, z0, x, y - 0.146, z, lens.slice(0, 6));
+          }
+        });
+      }
       if (shop === 'books') {
         const half = 1.7;
         box(0, 1.68, 0.13, 2 * half, 1.08, 0.15, 0x412c21);
@@ -592,6 +627,7 @@ export function buildEastElm(city: CityView): void {
         box(cx, 0.961, 0.689, 0.428, 0.368, 0.031, 0xa89c82);
         box(cx, 0.989, 0.701, 0.392, 0.309, 0.009, 0x242424);
         tv = elmScreen(windows, uv, cx);
+        cover = coverBench(walls, uv, x, mural, f.frame);
         for (const y of [1.15, 1.25]) tube(g, [cx + 0.266, y, 0.68], [cx + 0.266, y, 0.717], 0.041, 0.033, 8, rgb(0xbaa887));
         for (let i = 0; i < 6; i++) box(cx + 0.266, 0.971 + i * 0.019, 0.69, 0.067, 0.007, 0.008, steel);
         for (const s of [-1, 1]) tube(g, [cx, 1.35, 0.36], [cx + s * 0.285, 1.715, 0.4], 0.007, 0.004, 4, rgb(steel));
@@ -655,6 +691,9 @@ export function buildEastElm(city: CityView): void {
   const windowGeo = windows.build().translate(0, CURB_H, 0);
   const interior = new THREE.MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: 0xffffff, emissiveIntensity: 0.44, roughness: 0.34 });
   city.add(windowGeo, interior, { name: 'elm-windows' });
-  city.elmWindows = new ElmWindows(shutterGeo, windowGeo, interior, signs, shutters, tv, atlas.image.height, city.world.eastElm.get('358:N:1')?.frame);
+  city.elmWindows = new ElmWindows({
+    walls: shutterGeo, windows: windowGeo, lights: interior, signs, shutters, set: tv,
+    uv, mural, cover, kitchen: city.world.eastElm.get('358:N:1')?.frame,
+  });
   city.add(light.build().translate(0, CURB_H, 0), signs, { name: 'elm-signs' });
 }

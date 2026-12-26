@@ -3,23 +3,24 @@
 import * as THREE from 'three';
 import { smoothstep } from '../../core/math';
 import { CURB_H } from '../../world/constants';
-import { ELM_POT } from '../../world/eastElm';
+import { ELM_POT, elmDinner, KITCHEN_HOURS, REPAIRS } from '../../world/eastElm';
 import { toWorld, type Frame } from '../../world/frame';
 import type { Effects } from '../effects';
 import type { GeoBuilder } from '../geo';
+import { ROLLER_W, SUPPER_STRIP, supperTable, tramFrame, type coverBench, type RectUV } from './elmSupper';
 
 export const ELM_TILES = 768 * 2;
 // The fourth row of the blade-sign column has no blade.
 const STRIP = 448 * 3;
-const SLATS = 237;
-const SET = STRIP + SLATS + 4;
+const RAIL_HEIGHT = 10;
+const SET = STRIP + RAIL_HEIGHT + 4;
 const SET_HEIGHT = 66;
 const LINTEL = 3.43;
 const RAIL = 0.074;
 
 /** Rolled and closed heights of the shop, independent of frame rate or the direction the clock changes. */
 export function shutterOpening(hours: number, kitchen: boolean): number {
-  const from = kitchen ? 6 : 8, until = kitchen ? 23 : 18;
+  const { from, until } = kitchen ? KITCHEN_HOURS : REPAIRS;
   return smoothstep(from - 0.075, from, hours) * (1 - smoothstep(until, until + 0.075, hours));
 }
 
@@ -28,26 +29,8 @@ export function drawElmHardware(c: CanvasRenderingContext2D): void {
   c.translate(ELM_TILES, STRIP);
   c.fillStyle = '#22252a';
   c.fillRect(0, 0, 128, 448);
-  // Ribbing with deep joints and thin worn aluminium on the outward lips.
-  for (let y = 0; y < SLATS - 8; y += 8) {
-    const h = c.createLinearGradient(0, y, 0, y + 8);
-    h.addColorStop(0, '#282d32');
-    h.addColorStop(0.29, '#565e63');
-    h.addColorStop(0.67, '#737e81');
-    h.addColorStop(0.77, '#abb0a6');
-    h.addColorStop(1, '#41484b');
-    c.fillStyle = h;
-    c.fillRect(0, y, 128, 8);
-  }
-  const shadow = c.createLinearGradient(0, 0, 128, 0);
-  shadow.addColorStop(0, '#0a121ccc');
-  shadow.addColorStop(0.23, '#15233411');
-  shadow.addColorStop(0.7, '#15233400');
-  shadow.addColorStop(1, '#0a121caa');
-  c.fillStyle = shadow;
-  c.fillRect(0, 0, 128, SLATS - 7);
   c.fillStyle = '#cc8748';
-  c.fillRect(0, SLATS - 6, 128, 3);
+  c.fillRect(0, 3, 128, 3);
   // Three frames on the CRT. A live colour test, a pinched vertical hold and the dark convex screen.
   c.translate(0, SET - STRIP);
   for (const y of [0, SET_HEIGHT]) {
@@ -72,14 +55,12 @@ export function drawElmHardware(c: CanvasRenderingContext2D): void {
 
 export interface ElmShutter { first: number; kitchen: boolean }
 
-type RectUV = (x: number, y: number, w: number, h: number) => number[];
-
-export function elmShutter(walls: GeoBuilder, uv: RectUV, w: number, kitchen: boolean): ElmShutter {
+export function elmShutter(walls: GeoBuilder, uv: RectUV, w: number, kitchen: boolean, mural: number): ElmShutter {
   const first = walls.vertexCount;
   const x = w - 0.11;
   const z = 0.147;
-  walls.quad(-x, RAIL, z, x, RAIL, z, x, LINTEL, z, -x, LINTEL, z, uv(ELM_TILES, STRIP, 128, SLATS - 7));
-  walls.quad(-x, 0, z + 0.02, x, 0, z + 0.02, x, RAIL, z + 0.02, -x, RAIL, z + 0.02, uv(ELM_TILES, STRIP + SLATS - 7, 128, 7));
+  walls.quad(-x, RAIL, z, x, RAIL, z, x, LINTEL, z, -x, LINTEL, z, uv(kitchen ? ROLLER_W : 0, mural, ROLLER_W, SUPPER_STRIP));
+  walls.quad(-x, 0, z + 0.02, x, 0, z + 0.02, x, RAIL, z + 0.02, -x, RAIL, z + 0.02, uv(ELM_TILES, STRIP, 128, RAIL_HEIGHT));
   return { first, kitchen };
 }
 
@@ -89,13 +70,33 @@ export function elmScreen(window: GeoBuilder, uv: RectUV, x: number): number {
   return first;
 }
 
+interface Fittings {
+  walls: THREE.BufferGeometry;
+  windows: THREE.BufferGeometry;
+  lights: THREE.MeshStandardMaterial;
+  signs: THREE.MeshStandardMaterial;
+  shutters: ElmShutter[];
+  set: number;
+  mural: number;
+  uv: RectUV;
+  cover?: ReturnType<typeof coverBench>;
+  kitchen?: Frame;
+}
+
 export class ElmWindows {
   private readonly doors;
+  private readonly table;
+  private readonly channels;
   private screen = -1;
   private readonly pot;
 
-  constructor(walls: THREE.BufferGeometry, private readonly windows: THREE.BufferGeometry, private readonly lights: THREE.MeshStandardMaterial, private readonly signs: THREE.MeshStandardMaterial,
-    shutters: ElmShutter[], private readonly set: number, private readonly height: number, kitchen?: Frame) {
+  constructor(private readonly shop: Fittings) {
+    const { walls, shutters, cover, kitchen, mural } = shop;
+    this.table = cover && supperTable(walls, cover);
+    this.channels = [
+      ...[0, 1, 2].map(i => shop.uv(ELM_TILES, SET + SET_HEIGHT * i, 128, SET_HEIGHT)),
+      ...Array.from({ length: 6 }, (_, i) => shop.uv(...tramFrame(i, mural))),
+    ];
     this.pot = kitchen && toWorld(kitchen, ELM_POT.x, ELM_POT.z);
     const pos = walls.getAttribute('position'), uv = walls.getAttribute('uv');
     this.doors = shutters.map(({ first, kitchen }) => {
@@ -126,19 +127,19 @@ export class ElmWindows {
   }
 
   update(hours: number, night: number, time: number): void {
-    this.lights.emissiveIntensity = 0.44 + 0.32 * night;
-    this.signs.emissiveIntensity = 0.35 + 1.45 * night;
+    const { lights, signs, set, windows } = this.shop;
+    lights.emissiveIntensity = 0.44 + 0.32 * night;
+    signs.emissiveIntensity = 0.35 + 1.45 * night;
     for (const move of this.doors) move(hours);
-    const channel = hours < 8 || hours >= 18 ? 2 : time % 5.4 < 0.48 ? 1 : 0;
-    if (channel === this.screen || this.set < 0) return;
+    this.table?.(hours);
+    // Test bars while the shop is open. At supper the set picks up a local station.
+    const channel = elmDinner(hours) ? 3 + Math.abs(Math.floor(time * 2.8) % 10 - 5) :
+      hours < REPAIRS.from || hours >= REPAIRS.until ? 2 : time % 5.4 < 0.48 ? 1 : 0;
+    if (channel === this.screen || set < 0) return;
     this.screen = channel;
-    const uv = this.windows.getAttribute('uv');
-    const y = SET + SET_HEIGHT * channel;
-    const height = this.height;
-    for (const i of [0, 1]) {
-      uv.setY(this.set + i, 1 - (y + SET_HEIGHT - 2) / height);
-      uv.setY(this.set + 2 + i, 1 - (y + 2) / height);
-    }
+    const uv = windows.getAttribute('uv');
+    const frame = this.channels[channel]!;
+    for (let i = 0; i < 4; i++) uv.setXY(set + i, frame[i * 2]!, frame[i * 2 + 1]!);
     uv.needsUpdate = true;
   }
 }

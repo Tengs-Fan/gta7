@@ -61,3 +61,58 @@ test('East Elm serves a meal and a book clue with E, without giving away a packa
   expect(await page.evaluate(() => (window as Api).__gta7.sim.progress.packages)).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('Jo explains supper, the repairer joins the table and the counter still works after hours', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  const tech = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    const { x, z } = g.sim.interactions.markers.find((m: Api) => m.kind === 'kitchen');
+    g.setTime(17.8);
+    g.setClockRate(0);
+    g.place(x, z, -0.24);
+    g.game.renderer.cameraCtl.reset(g.sim);
+    g.setCamera(-0.24, -0.08);
+    g.sim.populate();
+    return g.sim.characters.find((c: Api) => c.brain?.elmJob === 'tech')?.id;
+  });
+  expect(tech).toBeDefined();
+  const prompt = page.locator('.hud-left .prompt');
+  await expect(prompt).toContainText('ask Jo');
+  await page.evaluate(() => (window as Api).__gta7.setTime(18.7));
+  await page.keyboard.press('KeyE');
+  await expect(page.locator('.subtitle')).toContainText('Supper by the TV shop');
+  await expect(page.locator('.subtitle')).toContainText('Jo');
+  await page.waitForFunction(id => {
+    const sim = (window as Api).__gta7.sim;
+    return sim.characters.some((c: Api) => c.id === id && c.brain?.elmJob === 'diner' && c.brain.phase === 1);
+  }, tech);
+  await page.waitForFunction(() => {
+    const sim = (window as Api).__gta7.sim;
+    return sim.characters.filter((c: Api) => c.brain?.elmJob === 'neighbour' && c.brain.mode === 'chat').length === 2;
+  }, null, { timeout: 40_000 });
+  await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    const f = g.sim.world.eastElm.get('358:N:0').frame;
+    const x = f.x + f.sin * 4.8;
+    const z = f.z + f.cos * 4.8;
+    const yaw = Math.atan2(-f.sin, -f.cos);
+    g.place(x, z, yaw);
+    g.setCamera(yaw, -0.08);
+  });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-results/east-elm-supper.png' });
+  await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.setTime(23.5);
+    const { x, z } = g.sim.interactions.markers.find((m: Api) => m.kind === 'kitchen');
+    g.place(x, z, -0.24);
+    g.sim.player.health = 20;
+  });
+  await expect(prompt).toContainText('free hot meal');
+  await page.keyboard.press('KeyE');
+  await expect(prompt).toContainText('Come back tomorrow');
+  await expect(page.locator('.subtitle.show')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as Api).__gta7.sim.player.health)).toBe(60);
+  expect(errors).toEqual([]);
+});

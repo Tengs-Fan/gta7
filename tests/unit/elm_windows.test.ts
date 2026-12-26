@@ -66,7 +66,15 @@ describe('East Elm shops', () => {
     expect(pos.version).toBe(version);
     expect(crt.version).toBeGreaterThan(test);
     show(19, 3);
+    const tram = new Float32Array(crt.array);
+    expect(tram).not.toEqual(off);
+    const laid = new Float32Array(pos.array);
+    show(19, 3.58);
+    expect(crt.array).not.toEqual(tram);
+    expect(pos.array).toEqual(laid);
+    show(21, 4);
     expect(crt.array).toEqual(off);
+    expect(pos.array).not.toEqual(laid);
     for (const k of changed) {
       const onKitchen = localZ(city.world.eastElm.get('358:N:1')!.frame, pos.getX(k), pos.getZ(k));
       expect(onKitchen).toBeGreaterThan(0.14);

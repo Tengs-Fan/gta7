@@ -1,6 +1,6 @@
 import { dist3 } from '../core/math';
+import { elmDinner } from '../world/eastElm';
 import { BOOK_CLUES } from './bookClues';
-import { elmDinner } from './elmLife';
 import type { Sim } from './sim';
 import { lineSeconds } from './speech';
 import type { PlayerView } from './viewState';
