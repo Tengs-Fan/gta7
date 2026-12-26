@@ -578,7 +578,7 @@ export class StreetLife {
   }
 
   /** The walking edge nearest to (x, z), how far off it is and its nearest point. */
-  private nearestEdge(x: number, z: number, among = this.edgesBy(x, z)): { best: number; edge: readonly [number, number] | null; lx: number; lz: number } {
+  nearestEdge(x: number, z: number, among = this.edgesBy(x, z)): { best: number; edge: readonly [number, number] | null; lx: number; lz: number } {
     const walk = this.sim.world.walk;
     let best = Infinity;
     let edge: readonly [number, number] | null = null;
@@ -711,6 +711,8 @@ export class StreetLife {
     for (const { frame, width, stands, blade } of world.eastElm.values()) {
       const counter = stands[0]![0];
       for (const side of [-1, 1]) {
+        // Jo works at the kitchen's left end, right where someone would lean against the wall.
+        if (counter === 'kitchen' && side === -1) continue;
         // Step out slightly under the awning, facing the display. Keep both entrances clear.
         const activity = side === 1 && counter === 'books' ? 'reader'
           : side === 1 && counter === 'kitchen' ? 'coffee'
@@ -792,6 +794,7 @@ export class StreetLife {
   isElmResident(c: Character): boolean {
     const b = c.brain;
     if (!b || c.removed || c.persistent || c.owner !== 'ped' || !c.alive || c.state !== 'normal') return false;
+    if (b.elmJob) return b.mode === 'browse' || b.mode === 'chat';
     return (b.mode === 'browse' && !!b.elm) || (b.mode === 'chat' && this.groups.get(b.group)?.club === true);
   }
 

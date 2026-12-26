@@ -20,6 +20,7 @@ import { clusterTarget, mpBudget, playerClusters } from './traffic';
 import { isGun } from './specs';
 import { StreetLife } from './streetLife';
 import { KestrelLife } from './kestrelLife';
+import { ElmLife } from './elmLife';
 import { vehicleObb } from './vehiclePhysics';
 import { laneDX, laneDZ } from '../world/roads';
 
@@ -193,10 +194,12 @@ export class PedSystem {
   /** The benches, the people standing together and the shop windows. */
   readonly life: StreetLife;
   readonly kestrel?: KestrelLife;
+  readonly elm?: ElmLife;
 
   constructor(private readonly sim: Sim) {
     this.life = new StreetLife(sim);
     if (!sim.multiplayer && sim.world.layout.plan.name === 'lakefront') this.kestrel = new KestrelLife(sim);
+    if (!sim.multiplayer && sim.world.eastElm.size) this.elm = new ElmLife(sim, this.life);
     // Once per trigger pull (a shotgun blast is one bang, not nine), from the muzzle.
     sim.events.on('weaponFired', (e) => {
       if (e.shooter && e.weapon !== 'fists') this.onViolence(e.x, e.z, e.shooter, e.weapon === 'pistol' ? 34 : 45);
@@ -251,6 +254,7 @@ export class PedSystem {
         else count++;
       }
       const plan = this.planned(me) ? this.plan(me) : null;
+      if (this.elm) count += this.elm.stream(pp, MOST - count, true);
       // Some of Elm's regulars may already be here when he arrives again.
       let target = plan ? Math.round(plan.reduce((n, w) => n + w.want, 0)) + this.elmResidents : this.targetCount;
       const addExtra = (came: number) => {
@@ -321,7 +325,8 @@ export class PedSystem {
       }
       // Far away, or out of view and either well off or left behind by a player driving on (see AHEAD_SPEED): those
       // just out walking, not one with business in hand (a driver he has angered, on his way back to his car).
-      const behind = driving && d > AHEAD_BEHIND && justOut(c) && (c.pos.x - pp.x) * dir.x + (c.pos.z - pp.z) * dir.z < 0;
+      // Keep the few people working a local shift if he drives past and immediately turns back.
+      const behind = driving && d > AHEAD_BEHIND && !c.brain?.elmJob && justOut(c) && (c.pos.x - pp.x) * dir.x + (c.pos.z - pp.z) * dir.z < 0;
       if (d > 150 || ((d > 110 || behind) && !sim.isVisible(c.pos.x, c.pos.y, c.pos.z))) {
         sim.removeCharacter(c);
         continue;
@@ -347,6 +352,7 @@ export class PedSystem {
     }
     this.onTheClock = clock;
     this.life.sweep();
+    if (this.elm) count += this.elm.stream(pp, MOST - count, false);
     if (this.planned(me)) {
       this.fillPlan(me, count);
       return;
@@ -808,6 +814,7 @@ export class PedSystem {
     for (const c of sim.characters) {
       if (c.removed || !c.brain || c.isLaw || c.isPlayer) continue;
       this.life.leavePost(c, c.brain);
+      if (c.brain.elmJob && (c.state !== 'normal' || c.staggerTimer > 0)) this.elm?.release(c, c.brain);
       if (c.state !== 'normal' && c.state !== 'swimming') {
         c.moveSpeed = 0;
         c.brain.dodge = 0;
@@ -967,6 +974,7 @@ export class PedSystem {
   }
 
   think(c: Character, b: PedBrain, dt: number): void {
+    if ((b.elmJob || b.elmExit) && this.elm?.atPost(c, b, dt)) return;
     if (b.kestrel && b.kestrel !== 'hiker' && this.kestrel?.atPost(c, b, dt)) return;
     switch (b.mode) {
       case 'wander':

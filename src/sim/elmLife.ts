@@ -1,0 +1,251 @@
+// East Elm Kitchen and North Star TV share a pavement. The mechanic finishes work, steps along the
+// bench and eats there with two neighbours. Everyone still belongs to the city's pedestrian pool.
+import { moveAngleTowards, type V2 } from '../core/math';
+import { Rng } from '../core/rng';
+import { ELM_COOK, ELM_TECH } from '../world/eastElm';
+import { localX, toWorld, worldHeading, type Frame } from '../world/frame';
+import { hashInts } from '../world/layout';
+import { randomAppearance } from './appearance';
+import { makeBrain, type PedBrain } from './brains';
+import type { Character } from './entities';
+import type { Sim } from './sim';
+import type { StreetLife } from './streetLife';
+
+interface Place extends V2 {
+  job: NonNullable<PedBrain['elmJob']>;
+  yaw: number;
+  pavement: V2;
+  escape: V2;
+  edge: readonly [number, number];
+}
+
+interface Shift {
+  start: number;
+  finish: number;
+  place: Place;
+  supper?: Place;
+  shirt: number;
+  woman: boolean;
+  person?: Character;
+  joining?: boolean;
+}
+
+const distance = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z);
+const SUPPER = 18;
+const CLOSE = 20.5;
+const ARRIVE = 104;
+const LEAVE = 108;
+
+/** The shared meal at the TV shop, also the hours for Jo's supper lines. */
+export function elmDinner(hours: number): boolean {
+  return hours >= SUPPER && hours < CLOSE;
+}
+
+export class ElmLife {
+  private readonly jo: Shift;
+  private readonly shifts: Shift[];
+
+  constructor(private readonly sim: Sim, life: StreetLife) {
+    const kitchen = sim.world.eastElm.get('358:N:1')!.frame;
+    const tv = sim.world.eastElm.get('358:N:0')!.frame;
+    const at = (frame: Frame, job: Place['job'], { x, z, yaw }: V2 & { yaw: number }): Place => {
+      const p = toWorld(frame, x, z);
+      const { edge, lx, lz } = life.nearestEdge(p.x, p.z);
+      // Come and go from the same end of the block. The two guests needn't cross paths at the table.
+      const [a, b] = edge!;
+      const end = sim.world.walk.nodes[a]!;
+      const sameSide = (localX(tv, end.x, end.z) < 0) === (localX(tv, p.x, p.z) < 0);
+      const escape = toWorld(frame, x + Math.sign(x) * 1.9, 3.4);
+      return { ...p, job, yaw: worldHeading(frame, yaw), edge: sameSide ? [b, a] : [a, b], pavement: { x: lx, z: lz }, escape };
+    };
+    this.jo = { start: 6, finish: 23, place: at(kitchen, 'cook', ELM_COOK), shirt: 0xc94c33, woman: true };
+    this.shifts = [
+      this.jo,
+      {
+        start: 8, finish: CLOSE, shirt: 0x1d6c80, woman: false,
+        place: at(tv, 'tech', ELM_TECH),
+        supper: at(tv, 'diner', { x: -0.93, z: 1.38, yaw: -1.6 }),
+      },
+      { start: SUPPER, finish: CLOSE, place: at(tv, 'neighbour', { x: -2.34, z: 1.33, yaw: 1.53 }), shirt: 0xffb546, woman: true },
+      { start: SUPPER, finish: CLOSE, place: at(tv, 'neighbour', { x: 1.24, z: 0.73, yaw: -1.28 }), shirt: 0x795484, woman: false },
+    ];
+  }
+
+  private get enabled(): boolean {
+    const sim = this.sim;
+    return sim.ambient && sim.streetCrime.pavements && !sim.traffic.onTheClock && sim.players.length === 1;
+  }
+
+  private duty(s: Shift): Place | undefined {
+    const h = this.sim.clock.hours;
+    if (h < s.start || h >= s.finish) return;
+    return s.supper && elmDinner(h) ? s.supper : s.place;
+  }
+
+  /** Only offer Jo's line once she is in place, and never to a player who just cleared the street. */
+  get cook(): Character | undefined {
+    const c = this.jo.person;
+    const p = this.jo.place;
+    if (c && !c.removed && c.alive && c.state === 'normal' && c.staggerTimer <= 0 &&
+        c.brain?.elmJob === 'cook' && c.brain.mode === 'browse' && c.brain.phase === 1 &&
+        this.enabled && this.duty(this.jo) && distance(c.pos, p) < 0.38 && this.sim.crowd.clearAt(p.x, p.z)) return c;
+    return undefined;
+  }
+
+  serve(seconds: number): void {
+    const c = this.cook;
+    if (!c) return;
+    const b = c.brain!;
+    b.waitTimer = Math.min(2.1, seconds);
+    b.modeTimer = seconds;
+    c.shopAct = 3;
+    c.regard = this.sim.player;
+  }
+
+  /** At the half-second crowd tick. Don't replace a frightened or injured worker during the same visit. */
+  stream(player: V2, room: number, arriving: boolean): number {
+    let came = 0;
+    const enabled = this.enabled;
+    for (const s of this.shifts) {
+      const d = distance(player, s.place);
+      const p = this.duty(s);
+      if (!enabled || !p || d > LEAVE) {
+        if (!s.person?.brain?.elmJob || s.person.removed) s.person = undefined;
+        continue;
+      }
+      if (s.person || d > ARRIVE || came >= room || !this.sim.crowd.clearAt(p.x, p.z)) continue;
+      const start = this.start(p, arriving);
+      if (!start) continue;
+      const rng = new Rng(hashInts(this.sim.seed, s.shirt));
+      const look = randomAppearance(rng, 'civilian');
+      look.hat = 0;
+      look.shirt = s.shirt;
+      look.pants = rng.pick([0x333344, 0x453931, 0x32506a]);
+      const c = s.person = this.sim.spawnCharacter('civilian', start.x, start.z, look);
+      c.woman = s.woman;
+      c.man = !s.woman;
+      c.owner = 'ped';
+      const b = c.brain = makeBrain('browse');
+      [b.fromNode, b.toNode] = p.edge;
+      s.joining = start !== p;
+      this.assign(b, p);
+      if (!s.joining) {
+        b.phase = 1;
+        c.heading = p.yaw;
+      } else c.heading = Math.atan2(p.pavement.x - start.x, p.pavement.z - start.z);
+      came++;
+    }
+    return came;
+  }
+
+  /** A player watching opening time should see arrivals down the pavement, never someone materialising at the stove. */
+  private start(p: Place, arriving: boolean): V2 | undefined {
+    const sim = this.sim;
+    const vacant = (q: V2) => !sim.characters.some(c => !c.removed && distance(q, c.pos) < 0.9) &&
+      !sim.vehicles.some(v => !v.removed && distance(q, v.pos) < 2.8);
+    const visible = (q: V2) => sim.isVisible(q.x, sim.world.groundHeight(q.x, q.z) + 1, q.z);
+    if (!vacant(p)) return;
+    if (arriving || sim.distToPlayer(p.x, p.z) > 88 || !visible(p)) return p;
+    const from = p.pavement;
+    for (const node of [p.edge[1], p.edge[0]]) {
+      const end = sim.world.walk.nodes[node]!;
+      const length = distance(from, end);
+      for (let s = 6; s < length - 1; s += 3) {
+        const q = { x: from.x + (end.x - from.x) * s / length, z: from.z + (end.z - from.z) * s / length };
+        if (!visible(q) && vacant(q) && sim.world.isFree(q.x, q.z, 0.4)) return q;
+      }
+    }
+    return undefined;
+  }
+
+  private assign(b: PedBrain, p: Place): void {
+    b.elmJob = p.job;
+    b.spotX = p.x;
+    b.spotZ = p.z;
+    b.spotYaw = p.yaw;
+    b.phase = 0;
+  }
+
+  /** Back to ordinary pavement behaviour. Never override a reaction to the player. */
+  release(c: Character, b: PedBrain): void {
+    const s = this.shifts.find(s => s.person === c);
+    const p = b.elmJob === 'diner' ? s?.supper : s?.place;
+    if (p && c.alive && distance(c.pos, p) < 0.7) b.elmExit = { walk: p.pavement, run: p.escape, left: 2 };
+    b.elmJob = undefined;
+    c.shopAct = 0;
+    c.regard = null;
+    if (b.mode !== 'browse' && b.mode !== 'chat') return;
+    c.moveSpeed = 0;
+    b.mode = 'wander';
+    b.group = b.phase = b.waitTimer = b.modeTimer = 0;
+  }
+
+  /** Turning straight down the block or directly away from a blow would send Jo into the stall. */
+  private leave(c: Character, b: PedBrain, dt: number): boolean {
+    const exit = b.elmExit;
+    if (!exit || b.mode === 'cower') return false;
+    const run = b.mode === 'flee';
+    const to = run ? exit.run : exit.walk;
+    if ((run || b.mode === 'wander') && (exit.left -= dt) > 0 && distance(c.pos, to) > 0.17) {
+      this.sim.peds.steerTo(c, to.x, to.z, run ? 5 : 1.4, dt);
+      return true;
+    }
+    b.elmExit = undefined;
+    return false;
+  }
+
+  atPost(c: Character, b: PedBrain, dt: number): boolean {
+    if (b.elmExit) return this.leave(c, b, dt);
+    const s = this.shifts.find(s => s.person === c);
+    const p = s && this.duty(s);
+    if (!s || !p || !this.enabled || (b.mode !== 'browse' && b.mode !== 'chat') || !this.sim.crowd.clearAt(p.x, p.z)) {
+      this.release(c, b);
+      return this.leave(c, b, dt);
+    }
+    if (p.job !== b.elmJob) this.assign(b, p);
+
+    if (s.joining && distance(c.pos, p.pavement) < 0.12) s.joining = false;
+    const goal = s.joining ? p.pavement : p;
+    const d = distance(c.pos, goal);
+    if (d > (b.phase === 1 ? 0.14 : 0.025)) {
+      b.phase = 0;
+      b.mode = 'browse';
+      c.regard = null;
+      c.shopAct = 0;
+      this.sim.peds.steerTo(c, goal.x, goal.z, Math.min(1.4, 6 * d), dt);
+      return true;
+    }
+    c.moveSpeed = 0;
+    b.phase = 1;
+    let yaw = p.yaw;
+    if (p.job === 'cook') {
+      b.waitTimer = Math.max(0, b.waitTimer - dt);
+      b.modeTimer = Math.max(0, b.modeTimer - dt);
+      if (b.modeTimer === 0) c.shopAct = 0;
+      const player = this.sim.player;
+      c.regard = distance(player.pos, p) < 4.3 ? player : null;
+      if (c.regard && c.shopAct === 3) yaw = Math.atan2(player.pos.x - p.x, player.pos.z - p.z);
+    } else if (p.job !== 'tech') {
+      // Face a different guest every few seconds. A late arrival can still join their conversation.
+      const other = this.partner(c);
+      c.regard = other;
+      b.mode = other ? 'chat' : 'browse';
+      b.group = other ? 1100000 : 0;
+      if (other) yaw = Math.atan2(other.pos.x - c.pos.x, other.pos.z - c.pos.z);
+    }
+    c.heading = moveAngleTowards(c.heading, yaw, 2.6 * dt);
+    return true;
+  }
+
+  private partner(c: Character): Character | null {
+    let partner: Character | null = null;
+    for (const s of this.shifts) {
+      const other = s.person;
+      const b = other?.brain;
+      if (!other || other === c || other.removed || !other.alive || !b || b.phase !== 1 ||
+          (b.elmJob !== 'diner' && b.elmJob !== 'neighbour')) continue;
+      if (!partner || Math.floor(this.sim.time / 6 + c.id) % 2) partner = other;
+    }
+    return partner;
+  }
+}

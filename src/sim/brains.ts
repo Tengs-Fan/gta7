@@ -1,5 +1,6 @@
 // AI state for on-foot NPCs (civilians, gangs, cops). Behaviour lives in peds.ts / police.ts.
 
+import type { V2 } from '../core/math';
 import type { Character, CharacterAct, Vehicle } from './entities';
 
 export type PedMode =
@@ -86,6 +87,10 @@ export interface PedBrain {
   spotAct: CharacterAct;
   /** A particular street stop in East Elm, while browsing. */
   elm?: 'reader' | 'coffee' | 'vinyl' | 'club' | 'wall';
+  /** East Elm's staffed counters and shared supper. Phase 1 once in place, 0 while walking over. */
+  elmJob?: 'cook' | 'tech' | 'diner' | 'neighbour';
+  /** First get out from between the counter and the wall, including after taking cover. */
+  elmExit?: { walk: V2; run: V2; left: number };
   /** Local cast on Mount Kestrel, including the walkers on the summit trail. */
   kestrel?: 'host' | 'barista' | 'local' | 'photographer' | 'friend' | 'hiker';
   /** Hurrying over a crossing to be off it before its traffic's green (PedSystem.pace), until the far side. */
