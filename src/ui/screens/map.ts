@@ -1,6 +1,7 @@
 // Full-screen map.
 
 import { pocketClues } from '../../sim/bookClues';
+import { BRIDGE_BOX, KESTREL, KESTREL_BOX, KESTREL_BRIDGE } from '../../world/country/kestrel';
 import { INLET_BOX } from '../../world/country/inlet';
 import { RAVEN_BOX } from '../../world/country/raven';
 import { QUAY } from '../../world/country/harbour';
@@ -51,7 +52,8 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const b = sim.world.layout.bounds;
   const west = sim.world.layout.plan.name === 'lakefront';
   const inland = west && start.x < b.landMinX;
-  const title = inland ? sim.world.zoneName(start.x, start.z).toUpperCase() : 'SAINT-AZUR';
+  const district = inland ? sim.world.zoneName(start.x, start.z) : 'Saint-Azur';
+  const title = district.toUpperCase();
   const el = h('div', 'map-screen');
   const canvas = h('canvas');
   el.appendChild(canvas);
@@ -288,9 +290,13 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const cx0 = (b.landMinX + b.beachEndX) / 2;
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
   const atHarbour = west && start.x <= INLET_BOX.maxX;
-  const homeX = atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
-  // Show both the bluff and the industrial peninsula, with room below the point for the controls.
-  const homeZ = atHarbour ? (RAVEN_BOX.minZ + INLET_BOX.maxZ + 70) / 2 : inland ? start.z : cz0;
+  // The northern edge of Raven Head lies at the same latitude as the bridge landing.
+  const atKestrel = district === KESTREL || district === KESTREL_BRIDGE;
+  // Show the whole climb and bridge with room below the approach for the controls.
+  const homeX = atKestrel ? (KESTREL_BOX.minX + KESTREL_BOX.maxX) / 2
+    : atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
+  const homeZ = atKestrel ? (KESTREL_BOX.minZ + BRIDGE_BOX.maxZ + 70) / 2
+    : atHarbour ? (RAVEN_BOX.minZ + INLET_BOX.maxZ + 70) / 2 : inland ? start.z : cz0;
   const fitW = 2 * (b.worldMaxX - cx0);
   const fitH = 2 * (b.worldMaxZ - cz0);
   const county = sim.world.layout.country.bounds;
@@ -309,7 +315,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   let navigated = false;
   const initialView = () => {
     focused = west && layerOn('mist');
-    zoom = focused ? STREET_ZOOM : atHarbour ? 1.58 : inland ? 1 : 0;
+    zoom = focused ? STREET_ZOOM : atKestrel ? 2.55 : atHarbour ? 1.58 : inland ? 1 : 0;
     cx = focused ? start.x : homeX;
     cz = focused ? start.z : homeZ;
     showHint();
@@ -531,7 +537,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       // Keep turns through unexplored streets behind the mist. The destination pin stays visible.
       if (fog) {
         paintMist(s, chart, cx, cz, k, w, h);
-        // The names on the highway signs are public. Only those four broad labels show through on the overview.
+        // The names on the highway signs are public. Only the broad region names show through on the overview.
         if (regional) {
           s.save();
           s.globalAlpha = 0.63;

@@ -3,6 +3,7 @@
 // (streets, outlines, frames, the coast) in world metres, at any scale: the radar's picture and the map screen are the
 // same drawing.
 
+import { KESTREL_BOX, kestrelContours } from '../world/country/kestrel';
 import { PAVILION, RAVEN, ravenContours, seawallPoint, SUMMIT_TRAILS, TRAILHEAD } from '../world/country/raven';
 import {
   GLASS_GAP, GLASS_INLET, INLET_BOX, INLET_EDGE, INLET_LAND, INLET_PROMENADE, inletLawn,
@@ -11,6 +12,7 @@ import {
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
 import { countryDetails, hatchPatches, plotPatch, plots, woodland } from './countryMap';
 import { countyBanks, countyRelief, paintBanks, ravenBanks, ravenRelief, shorelineDetails, windFarm } from './countryRelief';
+import { kestrelLinks, kestrelNames, kestrelRelief, kestrelRuns, kestrelVisible } from './kestrelMap';
 import { cedarHarbour, kilnPoint, pavilion } from './westernRoofs';
 import { EAST_ELM } from '../world/eastElm';
 import { GANGS } from '../sim/gangs';
@@ -325,7 +327,7 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
     for (let i = layout.country.firstProp; i < layout.props.length; i++) {
       const p = layout.props[i]!;
       if (p.x > INLET_BOX.maxX || (p.kind !== 'pine' && p.kind !== 'tree')) continue;
-      const r = p.scale * (p.kind === 'pine' ? 4.1 : 3.5);
+      const r = p.scale * (p.z < KESTREL_BOX.maxZ ? 2.65 : p.kind === 'pine' ? 4.1 : 3.5);
       ctx.moveTo(p.x + r, p.z);
       ctx.arc(p.x, p.z, r, 0, Math.PI * 2);
     }
@@ -378,9 +380,11 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   const { layout } = world;
   const { country, bounds: b } = layout;
   // Avoid preparing western details when the entire paper sheet lies east of them.
-  const left = !radar && layout.shape ? -ctx.getTransform().e / k : -Infinity;
+  const transform = !radar && layout.shape ? ctx.getTransform() : undefined;
+  const left = transform ? -transform.e / k : -Infinity;
   const countyOnSheet = left <= country.bounds.maxX;
-  const harbourOnSheet = left < INLET_BOX.maxX;
+  const harbourOnSheet = left < INLET_BOX.maxX && layout.plan.name === 'lakefront';
+  const kestrelOnSheet = harbourOnSheet && (!transform || kestrelVisible(ctx.canvas, transform));
   // A line `px` pixels wide, but no wider than `m` metres of ground.
   const hair = (px: number, m = Infinity) => Math.min(px / k, m);
   ctx.lineJoin = 'round';
@@ -405,7 +409,8 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     ctx.globalAlpha = a;
     ctx.lineWidth = w;
     shoreline();
-    if (harbourOnSheet && layout.plan.name === 'lakefront') {
+    if (harbourOnSheet) {
+      if (kestrelOnSheet) for (const p of kestrelContours()[0]!) trace(ctx, p, true);
       for (const p of ravenContours()[0]!) trace(ctx, p, true);
       trace(ctx, INLET_EDGE, false);
     }
@@ -468,6 +473,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
       for (let i = country.firstProp; i < layout.props.length; i++) {
         const p = layout.props[i]!;
         if (p.kind !== 'pine' && p.kind !== 'tree') continue;
+        if (p.x < INLET_BOX.maxX && p.z < KESTREL_BOX.maxZ) continue; // Individual trees on the mountain.
         ctx.moveTo(p.x + CROWN, p.z);
         ctx.arc(p.x, p.z, CROWN, 0, Math.PI * 2);
       }
@@ -618,7 +624,21 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     ctx.drawImage(s.canvas, s.x, s.z, s.w, s.h);
   }
 
-  if (harbourOnSheet && layout.plan.name === 'lakefront') paintHarbour(ctx, layout, k, radar);
+  // The forest is part of the western tree layer. Pave the bridge over the Seawall path at its south end.
+  if (kestrelOnSheet) {
+    kestrelRelief(ctx, k, radar);
+    // Clip crowns on the steep north cliffs at the shoreline, leaving Raven Head and the port below.
+    ctx.save();
+    ctx.beginPath();
+    for (const p of kestrelContours()[0]!) trace(ctx, p, true);
+    ctx.rect(b.worldMinX, KESTREL_BOX.maxZ, b.worldMaxX - b.worldMinX, b.worldMaxZ - KESTREL_BOX.maxZ);
+    ctx.clip();
+  }
+  if (harbourOnSheet) paintHarbour(ctx, layout, k, radar);
+  if (kestrelOnSheet) {
+    ctx.restore();
+    kestrelLinks(ctx, k, radar);
+  }
 
   // Buildings, the tall ones darker, each with a fine edge once there is room for one.
   // (The dome over the bowl is drawn with the landmarks.)
@@ -830,6 +850,7 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     ...(world.eastElm.size ? [{ text: EAST_ELM, x: 285, z: -145, size: 14, kind: 'place' as const, from: 0.75 }] : []),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...(layout.plan.name === 'lakefront' ? [
+      ...kestrelNames(),
       { text: HARBOUR, x: -2664, z: 166, size: 17, kind: 'region' as const, from: 0 },
       { text: KILN_POINT, x: -2694, z: 460, size: 15, kind: 'district' as const, from: 0.42 },
       { text: GLASS_INLET, x: -2790, z: 322, size: 13, kind: 'water' as const, from: 0.48 },
@@ -864,11 +885,14 @@ export interface NamedRun {
   pts: number[];
   /** Lettered as a water's name, at any scale. */
   water?: boolean;
+  /** A scenic road can be legible earlier than a city street. */
+  from?: number;
 }
 
 export function streetRuns(world: StaticWorld): NamedRun[] {
   // The Sound's name runs up the strait, between the causeway and the bridge.
   const out: NamedRun[] = [{ name: 'Collines Sound', avenue: true, width: 0, pts: [-594, 236, -578, 60, -590, -60, -604, -236], water: true }];
+  if (world.layout.plan.name === 'lakefront') out.push(...kestrelRuns());
   const last = new Map<string, { run: NamedRun; b: number }>();
   for (const s of [...world.layout.streets].sort((p, q) => p.a - q.a)) {
     const at = last.get(s.line.name);
@@ -1003,9 +1027,8 @@ export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[]
   spacing(0);
   taken.push(...icons);
   for (const avenue of [true, false]) {
-    if (!avenue && k < 1.25) break;
     for (const r of runs) {
-      if (r.avenue !== avenue) continue;
+      if (r.avenue !== avenue || k < (r.from ?? (avenue ? 0 : 1.25))) continue;
       const size = r.water ? 15 : Math.min(15, Math.max(avenue ? 10 : 9.5, r.width * k * 0.72));
       ctx.font = `${r.water ? 'italic ' : ''}600 ${size}px ${FONT}`;
       const pts = r.pts.map((v, i) => (i % 2 ? Y(v) : X(v)));
