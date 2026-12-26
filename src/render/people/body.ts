@@ -154,6 +154,11 @@ export class Body {
   private mode: Mode | null = null;
 
   private phase: number;
+  /** Heel contact at each half stride, forwards or backwards. */
+  get stridePhase(): number {
+    return this.phase;
+  }
+
   /** His own walk, stroll and way to stand, and what he does next while he stands. */
   private plain: Clip | null = null;
   private stroll: Clip | null = null;

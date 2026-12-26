@@ -533,6 +533,12 @@ varying vec2 vBadge;`)
     return this.now!.person.trunk;
   }
 
+  /** The same gait phase the animation used, only for a body drawn this frame. */
+  stridePhaseOf(c: Character): number | undefined {
+    const s = this.states.get(c);
+    return s?.frame === this.frame ? s.body.stridePhase : undefined;
+  }
+
   /** Where the feet of `c` are drawn in this frame, into `out`: x and z of the left one, then of the right; false when he is not. */
   feetOf(c: Character, out: THREE.Vector4): boolean {
     const s = this.states.get(c);
