@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { SWIM_FLOAT, SWIM_SPEED } from '../../src/sim/characterPhysics';
-import { WATER_Y } from '../../src/world/constants';
+import { diveTime } from '../../src/render/people/swim';
+import { GRAVITY, WATER_Y } from '../../src/world/constants';
 import { installCanvasStubs } from '../support/canvasStub';
 import { makeSim } from './helpers';
 
@@ -10,6 +11,42 @@ installCanvasStubs();
 const { CrowdView } = await import('../../src/render/crowd');
 
 describe('surface swim', () => {
+  it('opens the arms during a cliff dive and closes up for water entry without diving over a dry slope', () => {
+    const c = makeSim().player;
+    c.pos.x = c.pos.z = c.heading = 0;
+    c.pos.y = WATER_Y + 47;
+    c.onGround = false;
+    c.speed = c.vel.z = 4.3;
+    const lake = (x: number, z: number) => z > 6 && Math.abs(x) < 8 ? WATER_Y - 5 : WATER_Y + 1;
+    expect(diveTime(c, lake)).toBeCloseTo(Math.sqrt(94 / GRAVITY));
+    expect(diveTime(c, () => WATER_Y)).toBe(-1);
+    c.pos.y = WATER_Y + 2;
+    expect(diveTime(c, () => WATER_Y - 5)).toBe(-1);
+    const view = new CrowdView();
+    view.bindGround(lake);
+    const { parts } = view as unknown as { parts: Record<string, { mesh: THREE.InstancedMesh }> };
+    const gap = (part: string) => {
+      const points = [0, 1].map(i => {
+        const m = new THREE.Matrix4();
+        parts[part]!.mesh.getMatrixAt(i, m);
+        return new THREE.Vector3().setFromMatrixPosition(m);
+      });
+      return points[0]!.distanceTo(points[1]!);
+    };
+    const frame = (t: number) => {
+      c.pos.y = WATER_Y + 47 - GRAVITY * t * t / 2;
+      c.vel.y = -GRAVITY * t;
+      c.pos.z = c.speed * t;
+      view.sync([c], 0, c.pos.z - 4, 1 / 60, c.id);
+      return { arms: gap('hand'), feet: gap('shoe') };
+    };
+    const spread = frame(0.68), entry = frame(2);
+    expect(spread.arms).toBeGreaterThan(1.45);
+    expect(entry.arms).toBeLessThan(0.68);
+    expect(spread.feet).toBeGreaterThan(entry.feet + 0.1);
+    expect(entry.feet).toBeLessThan(0.24);
+  });
+
   it('treads at shoulder depth, rolls into alternating recoveries and settles back without a jump', () => {
     const c = makeSim().player;
     c.state = 'swimming';

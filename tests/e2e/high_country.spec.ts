@@ -78,6 +78,10 @@ test('collect the High Country poster through a telescope, from the water and on
   await expect(count).toHaveText('1 / 4');
   await resume();
   await expect(scope).toBeVisible();
+  await action('KeyV');
+  await expect(scope.locator('.sight-name')).toContainText('Opal Lake');
+  await action('KeyV');
+  await expect(scope.locator('.sight-name')).toContainText('Opal Falls');
   await action('KeyE');
   await expect(scope).toBeHidden();
 
@@ -117,5 +121,40 @@ test('collect the High Country poster through a telescope, from the water and on
   await action('ArrowRight');
   await expect(count).toHaveText('4 / 4');
   await expect(selected).toContainText('Polar Night');
+  expect(errors).toEqual([]);
+});
+
+test('take a running jump from Opal Falls and swim clear of the spray', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  const before = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.setClockRate(0);
+    g.setTime(14.75);
+    g.setWeather('clear', { instant: true });
+    g.place(-2450, -61, 0);
+    g.game.renderer.cameraCtl.reset(g.sim);
+    g.setCamera(0, -0.31);
+    return { money: g.sim.progress.money, health: g.sim.player.health };
+  });
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.pos.z > -56.5);
+  await page.keyboard.press('Space', { delay: 100 });
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.vel.y < -15);
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.state === 'swimming');
+  await expect(page.locator('body')).toContainText('CLIFF DIVE');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.pos.z > -34);
+  await page.keyboard.up('KeyW');
+  const after = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    const p = g.sim.player, camera = g.game.renderer.cameraCtl.camera;
+    return {
+      state: p.state, health: p.health, money: g.sim.progress.money,
+      distance: Math.hypot(camera.position.x - p.pos.x, camera.position.y - p.pos.y, camera.position.z - p.pos.z),
+      gl: g.game.renderer.renderer.getContext().getError(),
+    };
+  });
+  expect(after).toMatchObject({ state: 'swimming', health: before.health, money: before.money + 100, gl: 0 });
+  expect(after.distance).toBeLessThan(7);
   expect(errors).toEqual([]);
 });

@@ -7,6 +7,7 @@ import { frameAt, inPlanRect, localX, localZ } from '../frame';
 import { mkRect, rectContains } from '../layout';
 import { valueNoise } from './lakeland';
 import { mountainSurvey } from './mountainSurvey';
+import { opalCut } from './opalFalls';
 import { highlineCut } from './highline';
 import { CROWN_EAST, crownGradeHeight, crownProjection, OPAL_LOOKOUT, OPAL_STATION, opalApron } from './crownRoute';
 import { CROWN_WEST, crownSeam } from './crownSeam';
@@ -111,6 +112,7 @@ function surveyPoint(x: number, z: number): number {
     const bowl = WATER_Y + (lip - 80) * (0.71 - 0.38 * smoothstep(0, 60, a));
     h = lerp(Math.min(h, Math.max(SEABED_Y, bowl)), h, smoothstep(97, 159, lip));
   }
+  if (x > -2514 && x < -2390 && z > -110 && z < -2) h = opalCut(x, z, h, chip, cracks);
   if (x > -2648 && x < -2490 && z > -114 && z < 55) {
     // The shoulder runs down from the west to a blunt, broken nose over
     // the water. A slight dip towards the deck exposes its grassy top.

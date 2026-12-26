@@ -5,6 +5,7 @@ import { Rng } from '../../core/rng';
 import { addProp, mkRect, type CityLayout } from '../layout';
 import { CROWN_BOX, crownGround, OPAL_LAKE } from './crown';
 import { CROWN_WEST } from './crownSeam';
+import { bareChannel } from './opalFalls';
 import { highlineEdge } from './highline';
 import { crownPoint, crownProjection } from './crownRoute';
 import { valueNoise } from './lakeland';
@@ -68,7 +69,7 @@ export function plantCrown(layout: CityLayout): void {
     const x = x0 + rng.range(1.5, 6);
     const z = z0 + rng.range(1.5, 6);
     const y = crownGround(x, z);
-    if (y < 1 || y > 132 || openView(x, z) || !rng.chance(density(x, z, y))) continue;
+    if (y < 1 || y > 132 || openView(x, z) || bareChannel(x, z) || !rng.chance(density(x, z, y))) continue;
     const m = slope(x, z);
     if (m > 1.02 || crownProjection(x, z).d < 10.8 || highlineEdge(x, z) < 1.8) continue;
     const size = rng.range(0.92, 1.88) * (1 - 0.39 * smoothstep(72, 125, y));
@@ -82,7 +83,7 @@ export function plantCrown(layout: CityLayout): void {
   for (let i = 0; i < 3900; i++) {
     const x = rng.range(CROWN_WEST, -2320), z = rng.range(-568, 590);
     const y = crownGround(x, z);
-    if (y < -1.6 || y > 132) continue;
+    if (y < -1.6 || y > 132 || bareChannel(x, z)) continue;
     const m = slope(x, z);
     const p = crownProjection(x, z);
     if (highlineEdge(x, z) < 1.2 || p.d < 8 || (p.side < 0 && Math.abs(p.s - 613) < 63)) continue;

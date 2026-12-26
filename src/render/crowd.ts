@@ -32,7 +32,7 @@ import { AvatarCrowd } from './avatars';
 import { MIRROR_INTERVAL } from './driverMirror';
 import { browsingGeometry, READING } from './people/browsing';
 import { onCall, phoneGeometry } from './people/phone';
-import { strokeArm, strokePeriod } from './people/swim';
+import { diveTime, strokeArm, strokePeriod } from './people/swim';
 import { SwimContacts } from './people/swimContacts';
 import { hash, makeAct, type Body, type Mien } from './people/body';
 import { moodOf, quietMood, sentenceAt } from './people/moods';
@@ -2401,6 +2401,11 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
         return this.riding(c, c.enterTarget, mount, 0, anim);
       }
       if (anim.water) return this.swim(c, anim, dt);
+    }
+    const flight = diveTime(c, this.ground);
+    if (flight >= 0) {
+      this.turnAndFall(c, anim, dt);
+      return this.dive(c, flight);
     }
     if (this.avatars.posing && c.state !== 'swimming' && !(c.state === 'dead' && c.sit > SLUMP_FROM)) {
       this.turnAndFall(c, anim, dt);
@@ -4848,6 +4853,35 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
   swimContacts(id: number): SwimContacts | undefined {
     const water = this.lie.get(id)?.water;
     return water?.frame === this.frame ? water : undefined;
+  }
+
+  // Leave the high ledge with one knee up, open the arms at the crest,
+  // then sweep them down and bring the feet together before impact.
+  private dive(c: Character, time: number): void {
+    const rise = smoothstep(-9, 6, c.vel.y);
+    const open = smoothstep(0.09, 0.72, time);
+    // Balance first on the leading side, then counter the turn. Leave a
+    // split between the knees until the arms sweep back to the thighs.
+    const balance = open * (1 - rise) * Math.sin(0.12 * c.vel.y + 0.29);
+    const h = c.appearance.height;
+    const P = S.pelvis.set(c.pos.x, c.pos.y + (SKELETON.hipY - 0.09 * rise) * h, c.pos.z);
+    S.body.makeRotationY(c.heading + 0.21 * balance)
+      .multiply(S.rot.makeRotationX(0.015 + open * (0.27 + 0.11 * rise)))
+      .multiply(S.rot2.makeRotationZ(0.13 * balance));
+    this.torso(c, P, 0.2 + 0.17 * open);
+    this.shoulders(c, P);
+    const spread = hipSpread(c.appearance.build);
+    for (const side of [1, -1]) {
+      const sh = side > 0 ? S.shL : S.shR;
+      const hip = (side > 0 ? S.hipL : S.hipR).copy(P).addScaledVector(S.left, side * spread);
+      const shift = balance * side;
+      this.armFK(sh, side, 0.09 + open * (0.54 - side * 0.61 * rise) - 0.32 * shift,
+        0.12 + open * (1.1 - 0.33 * rise) + 0.24 * shift,
+        0.16 + 0.53 * rise + 0.2 * (open - shift), -0.11 - 0.17 * shift, c);
+      const knee = 0.06 + open * (0.37 + 0.93 * rise) + 0.26 * shift;
+      this.legFK(hip, side, -0.03 + open * (-0.29 + (side * 0.55 - 0.39) * rise) - 0.2 * shift,
+        -0.022 + 0.13 * open, knee, -0.64 + 0.29 * rise, c);
+    }
   }
 
   /**

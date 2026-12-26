@@ -43,6 +43,7 @@ import type { Mouth } from './lips';
 import { lifeSounds } from './lifeSounds';
 import { distanceCutoff, EXPLOSION_DUCK_RANGE, Glider, Mixer, mixTargets, OPEN_HZ, withinParam, type MixTargets } from './mixer';
 import { Newsroom } from './newsroom';
+import { FallsVoice, hearsFalls } from './opalFalls';
 import { Radio } from './radio';
 import { PoliceScanner } from './scanner';
 import { playClip, SpeechBank } from './speech';
@@ -131,6 +132,7 @@ export class AudioEngine {
   private trafficEngines?: TrafficEngines;
   private cabin?: DriverCabinSound;
   private ambience: Ambience | null = null;
+  private falls: FallsVoice | null = null;
   private gallery: InsidePassage | null = null;
   private westwind: WestwindVoice | null = null;
   private skyTram: SkyTramVoice | null = null;
@@ -1651,6 +1653,7 @@ export class AudioEngine {
     this.stopGenerator();
     this.cabin?.close();
     this.swimmers?.clear();
+    this.leaveFalls();
     this.leaveGallery();
     this.leaveFlight();
     this.leaveTram();
@@ -1679,6 +1682,11 @@ export class AudioEngine {
     this.gallery = null;
   }
 
+  private leaveFalls(): void {
+    this.falls?.close();
+    this.falls = null;
+  }
+
   private updateAmbience(dt: number, sim: ViewState, inGame: boolean, t: number, strides?: StrideSource): void {
     const L = this.listener;
     // A broken camera pose keeps the bed as it was rather than reading NaN places.
@@ -1693,7 +1701,8 @@ export class AudioEngine {
     let sz = 0;
     const me = this.me(sim);
     const { pos: p, vehicle: own } = me.character;
-    const engines = inGame && !this.paused && this.volumes.master && this.volumes.sfx ? this.trafficEngines : null;
+    const audible = inGame && !this.paused && this.volumes.master && this.volumes.sfx;
+    const engines = audible ? this.trafficEngines : null;
     for (const v of sim.vehicles) {
       if (v === own || v.removed || v.destroyed || (!v.driver && !(v.speed > 1))) continue;
       const dx = v.pos.x - L.x;
@@ -1741,10 +1750,16 @@ export class AudioEngine {
       f.firePan = bearingPan(LODGE.x - p.x, HEARTH_Z - p.z, rx, rz);
     } else if (this.kestrel) this.leaveKestrel();
     f.gallery = inGame && !own && world.layout.plan.name === 'lakefront' ? galleryLevel(p.x, p.y, p.z) : 0;
-    if (f.gallery > 0 && !this.paused && this.volumes.master && this.volumes.sfx) {
+    if (f.gallery > 0 && audible) {
       this.gallery ??= new InsidePassage(this.ctx!, this.mixer!.ambBus, this.noise, this.nodes);
       this.gallery.update(t, f.gallery, bearingPan(TIDEGLASS.x - p.x, TIDEGLASS.z - p.z, rx, rz));
     } else if (this.gallery) this.leaveGallery();
+    const nearFalls = audible && world.layout.plan.name === 'lakefront' && hearsFalls(L);
+    const room = nearFalls && world.places.containing(p.x, p.z);
+    if (nearFalls && (!room || p.y >= room.ceiling)) {
+      this.falls ??= new FallsVoice(this.ctx!, this.mixer!.ambBus, this.noise, this.nodes);
+      this.falls.update(t, L, rx, rz, f.kestrel?.outside ?? 1);
+    } else if (this.falls) this.leaveFalls();
     this.ambience!.update(dt, t, f);
   }
 }

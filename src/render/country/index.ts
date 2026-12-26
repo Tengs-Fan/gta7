@@ -19,6 +19,9 @@ import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, CROP_RING, FLOWER_RING,
 import { spatialGeometry, StaticVisibility, useStaticBounds } from '../spatial';
 import { buildSkyTram } from './skyTram';
 import { buildAlpine, buildCrown } from './alpine';
+import type { SeaUniforms } from '../sea';
+import { buildOpalFalls } from './opalFalls';
+import { buildOpalRock } from './opalRock';
 import { buildCavern } from './cavern';
 import { buildHighline } from './highline';
 import { buildKestrelTrail } from './kestrelTrail';
@@ -140,6 +143,7 @@ export class CountryView {
     wind: WindUniforms,
     /** A software renderer's: no plants round the camera, so the tall crops' blocks are drawn from inside too. */
     readonly software = false,
+    sea?: SeaUniforms,
   ) {
     this.group.name = 'country';
     this.moving.name = 'country-moving';
@@ -152,6 +156,8 @@ export class CountryView {
       buildHarbour(this);
       buildAlpine(this);
       buildCrown(this);
+      buildOpalRock(this);
+      if (sea) buildOpalFalls(this, sea);
       buildCavern(this);
       this.animated.push(buildHighline(this), buildKestrelTrail(this), buildKestrelDeck(this), buildMountainSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
       this.lodgeFire = new LodgeFire(this);

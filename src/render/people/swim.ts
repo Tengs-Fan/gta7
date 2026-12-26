@@ -2,6 +2,20 @@
 // Follow directions instead of positions so neither arm can stretch, even when the elbow leads the hand over the water.
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { clamp } from '../../core/math';
+import { CLIFF_DIVE, diveHeight } from '../../sim/characterPhysics';
+import type { Character } from '../../sim/entities';
+import { GRAVITY, SWIM_DEPTH, WATER_Y } from '../../world/constants';
+import type { Ground } from '../gait';
+
+/** Seconds left in a high jump over deep water. Check the predicted landing, so
+ * a leap off a ridge over a dry slope keeps the normal airborne pose. */
+export function diveTime(c: Character, ground: Ground | null): number {
+  if (!ground || !c.isPlayer || c.onGround || c.state !== 'normal' || c.inventory.current !== 'fists' || c.punchTimer > 0) return -1;
+  const height = diveHeight(c);
+  if (height <= CLIFF_DIVE.fall) return -1;
+  const t = Math.max(0, (c.vel.y + Math.sqrt(2 * GRAVITY * height)) / GRAVITY);
+  return ground(c.pos.x + t * c.vel.x, c.pos.z + t * c.vel.z) < WATER_Y - SWIM_DEPTH ? t : -1;
+}
 
 export const SWIM_STROKE = 0.55;
 export const SWIM_TREAD = 1.6;

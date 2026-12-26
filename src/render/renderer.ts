@@ -504,7 +504,7 @@ export class GameRenderer {
       this.softwareMaterials?.apply(this.juniper.ship);
     }
     yield 0.2;
-    this.country = new CountryView(world, this.city, this.props.windUniforms, this.software);
+    this.country = new CountryView(world, this.city, this.props.windUniforms, this.software, this.env.sea);
     this.cameraCtl.lookout.head = this.country.moving.getObjectByName('kestrel-scope-head');
     this.cameraCtl.lookout.opalHead = this.country.moving.getObjectByName('opal-scope-head');
     this.cameraCtl.lookout.ram = this.country.cliff?.herd.target;

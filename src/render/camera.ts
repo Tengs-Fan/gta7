@@ -1633,14 +1633,15 @@ export class CameraController {
       this.hugging.clear();
       this.heldBy = -1;
     }
+    let originalAngle: number | undefined;
     if (onFoot && len > 0.01) {
-      if (lookOver) this.liftSight(sim, lookFrom, d, len, dt);
+      if (lookOver) originalAngle = this.liftSight(sim, lookFrom, d, len, dt);
       else if (this.crossingBoat) this.clearBody(sim, this.crossingBoat, lookFrom);
     } else if (v) {
       this.clearBody(sim, v);
     }
     // Out of the water (or aiming) the camera does not glide: the next time it does, it starts where the rule puts it.
-    if (!(onFoot && len > 0.01 && lookOver)) this.glideOn = false;
+    if (originalAngle === undefined) this.glideOn = false;
     // Stay above the ground and above the sea as drawn, whose surface is invisible from below (see FLOOR_LEAD), unless
     // the camera jumped anyway.
     const floorOf = (x: number, z: number) => Math.max(floorAt(sim.world, x, z, this.target.y), WATER_Y + seaHeightAt(this.sea, x, z) + 0.35);
@@ -1655,6 +1656,8 @@ export class CameraController {
     // over its boom until the boom cut in.)
     if (moved <= 3 && dt > 0 && Number.isFinite(this.floorY) && !(onFoot && !lookOver)) {
       let ahead = floorOf(this.desired.x + mx * (FLOOR_LEAD / dt), this.desired.z + mz * (FLOOR_LEAD / dt));
+      // The swim boom will pull in before reaching a high cliff.
+      if (onFoot && !this.crossingBoat) ahead = Math.min(ahead, this.head.y + SIGHT_RISE);
       // A boom stopped against a bridge abutment won't reach the road above it.
       // Looking ahead through that wall lifted the camera clean through the slab.
       if (ahead > ground && moved > 1e-4 && (this.crossingBoat || v?.spec.class === 'boat' || this.leftCar?.spec.class === 'boat')
@@ -1665,14 +1668,30 @@ export class CameraController {
     } else {
       this.floorVel = 0;
       // (Off a ramp's lip the ground under a camera that rode its top is gone in one step: 0.7 m down in a frame at 30 Hz.)
-      if (onFoot && moved <= 3 && dt > 0 && Number.isFinite(this.floorY)) floor = Math.max(ground, this.floorY - FLOOR_FALL * dt);
+      if (onFoot && moved <= 3 && dt > 0 && Number.isFinite(this.floorY)) {
+        // Follow a fast fall. Holding at the kerb rate left the camera
+        // suspended 30 metres above a diver at the bottom of Opal Falls.
+        floor = Math.max(ground, this.floorY - Math.max(FLOOR_FALL, -p.vel.y) * dt);
+      }
     }
     if (this.desired.y < floor) this.desired.y = floor;
     this.floorY = floor;
+    if (originalAngle !== undefined) this.tiltSight(originalAngle, p.pos.y + 1.5 + this.seaLift, dt);
     let perched = 0;
     if (onFoot && !lookOver) perched = this.perchOverShortBoom(sim, reach, freeLook, fresh, dt);
-    else if (!v && this.perch > 0) perched = this.leavePerch(dt);
+    // Only the death camera captured a departure point. Entering the water
+    // from a short boom must never blend towards that stale (or zero) point.
+    else if (!onFoot && !v && this.perch > 0) perched = this.leavePerch(dt);
     else this.perch = this.perchVel = 0;
+    // On a fast descent the rock face can take most of the boom before
+    // the perch has tilted down. Follow the chest until the water catches up.
+    if (onFoot && !aiming && !p.onGround && p.state === 'normal' && p.vel.y < -FLOOR_FALL) {
+      const depth = (p.pos.x - this.desired.x) * Math.sin(this.yaw) + (p.pos.z - this.desired.z) * Math.cos(this.yaw);
+      const chest = Math.atan2(p.pos.y + 1.24 * p.appearance.height - this.desired.y, depth);
+      const view = this.pitch + this.footTilt;
+      const limit = chest + 0.24 * THREE.MathUtils.degToRad(cam.fov);
+      if (view > limit) this.tiltFoot(view + (limit - view) * smoothstep(FLOOR_FALL, 17, -p.vel.y));
+    }
     // Out of a vehicle: from the chase camera round it to the boom (see ENTRY_TIME).
     if (!v && this.leftCar) {
       const boat = this.leftCar.spec.class === 'boat';
@@ -1718,7 +1737,10 @@ export class CameraController {
     const lens = Math.abs(cam.fov - targetFov) > 0.01 ? targetFov : cam.fov;
     // The boom's end can be clear on the far side of a door while its spring carries the lens
     // past the jamb. Fit the near plane at this frame's actual position, keeping the view steady.
-    let near = NEAR + (PERCH_NEAR_PLANE - NEAR) * perched;
+    // A cliff can clip a strip out of the near plane when looking almost
+    // straight down a shortened swim boom. Use the same clearance as a wall.
+    const tight = lookOver ? 1 - smoothstep(0.25, 0.6, this.boom) : perched;
+    let near = NEAR + (PERCH_NEAR_PLANE - NEAR) * tight;
     if (onFoot && (reach < len - 1e-3 || this.indoor || roofDip > 0)) {
       const limit = this.nearLimit(sim, this.desired, ZERO, 0, this.dir, near, lens);
       if (limit < near) near = Math.max(WALL_SKIN, limit * 0.98);
@@ -1809,9 +1831,7 @@ export class CameraController {
     const down = k * (1 - this.sheltered) * (1 - smoothstep(PERCH_LOOK, PERCH_LOOK_GONE, this.pitch));
     const steep = room ? 0.72 - 0.27 * spare : PERCH_PITCH;
     const view = this.pitch + Math.min(0, -steep - this.pitch) * down;
-    const cv = Math.cos(view);
-    this.dir.set(Math.sin(this.yaw) * cv, Math.sin(view), Math.cos(this.yaw) * cv);
-    this.footTilt = view - this.pitch;
+    this.tiltFoot(view);
     if (this.sheltered > 0.1) {
       const depth = this.leadFrom.copy(head).sub(this.desired).dot(this.dir);
       this.playerFade = smoothstep(0.75, EYE_REACH, depth);
@@ -2060,7 +2080,7 @@ export class CameraController {
     const fits = (len: number): boolean => {
       q.set(from.x + d.x * len + off.x, from.y + d.y * len + off.y, from.z + d.z * len + off.z);
       const floor = floorAt(world, q.x, q.z, h.y);
-      if (rise === 0 && floor > h.y) return false;
+      if (floor > h.y + rise && (rise === 0 || floor > q.y)) return false;
       // A boom passing over a corner can end over water on the other side. Allow it the
       // same rise over a quay there, or its reach collapses right where it clears the lip.
       const base = rise > 0 ? Math.max(q.y, floor, CURB_H + 0.35) : Math.max(q.y, floor);
@@ -2083,7 +2103,7 @@ export class CameraController {
    * line down to his head needs, on a shorter boom where the one it has would need more than SIGHT_RISE, gliding there
    * (GLIDE_RATE) over the `dt` s of this frame, and the view tilts down with it, keeping him where he was in the frame.
    */
-  private liftSight(sim: ViewState, lookFrom: THREE.Vector3, d: THREE.Vector3, len: number, dt: number): void {
+  private liftSight(sim: ViewState, lookFrom: THREE.Vector3, d: THREE.Vector3, len: number, dt: number): number {
     const world = sim.world;
     const h = this.head;
     const p = this.desired;
@@ -2148,16 +2168,21 @@ export class CameraController {
     this.glideUp = lift > 0 ? this.headroom(world, p, lift) : 0;
     this.footLift += this.glideUp;
     p.y += this.glideUp;
-    // (He is not aiming.) The view tilts down by as much as he now lies further below it (following it, see TILT_EASE).
-    const y1 = Math.max(p.y, floorAt(world, p.x, p.z, h.y));
-    // Only depth along the view counts for the vertical angle, especially on a short
-    // boom where the shoulder offset can be greater than that depth.
-    const h1 = (h.x - p.x) * Math.sin(this.yaw) + (h.z - p.z) * Math.cos(this.yaw);
-    const below = Math.atan2(h.y - y1, h1);
-    // At the gunwale the shoulder can be as far away as the boom is long.
-    // Centre the swimmer from above instead of tipping the lens past him.
+    // Keep the usual framing, easing towards the centre at a gunwale or
+    // when the original boom would have ended high on a rock face.
     const usual = Math.atan2(h.y - y0, h0);
-    const tilt = this.crossingBoat ? Math.atan2(this.target.y - y1, h1) - this.pitch : below - (usual + (this.pitch - usual) * smoothstep(0, 0.5, rail));
+    const centre = Math.max(smoothstep(0, 0.5, rail), smoothstep(1.6, SIGHT_RISE, y0 - h.y));
+    return usual + (this.pitch - usual) * centre;
+  }
+
+  // Tilt from the final lens height. The floor spring can still be several
+  // metres up as the swimmer drops under the surface after a cliff dive.
+  private tiltSight(originalAngle: number, swimmerY: number, dt: number): void {
+    const p = this.desired, h = this.head, gliding = this.glideOn;
+    // Only depth along the view counts on a boom shorter than the shoulder offset.
+    const depth = (h.x - p.x) * Math.sin(this.yaw) + (h.z - p.z) * Math.cos(this.yaw);
+    const below = Math.atan2((this.crossingBoat ? h.y : Math.min(h.y, swimmerY)) - p.y, depth);
+    const tilt = this.crossingBoat ? Math.atan2(this.target.y - p.y, depth) - this.pitch : below - originalAngle;
     const last = this.glideTilt;
     this.glideTilt = gliding ? clamp(damp(last, tilt, this.crossingBoat ? 24 : TILT_EASE, dt), tilt - TILT_LAG, tilt + TILT_LAG) : tilt;
     if (this.crossingBoat && gliding) this.glideTilt = clamp(this.glideTilt, last - 2.5 * dt, last + 2.5 * dt);
@@ -2169,7 +2194,11 @@ export class CameraController {
     const edge = (0.9 * THREE.MathUtils.degToRad(this.camera.fov)) / 2;
     this.glideTilt = clamp(this.pitch + this.glideTilt, Math.max(below - edge, Math.min(exact, below - keep)), Math.min(below + edge, Math.max(exact, below + keep))) - this.pitch;
     this.glideOn = true;
-    const view = clamp(this.pitch + this.glideTilt, -1.45, 1.4);
+    this.tiltFoot(this.pitch + this.glideTilt);
+  }
+
+  private tiltFoot(angle: number): void {
+    const view = clamp(angle, -1.45, 1.4);
     this.footTilt = view - this.pitch;
     const cv = Math.cos(view);
     this.dir.set(Math.sin(this.yaw) * cv, Math.sin(view), Math.cos(this.yaw) * cv);
@@ -2187,8 +2216,13 @@ export class CameraController {
     out.y = q.y;
     out.moved = false;
     const y0 = Math.max(q.y, floorAt(world, q.x, q.z, h.y));
-    if (sightFloor(world, h.x, h.y, h.z, q.x, y0, q.z) <= y0) return out;
-    const fit = this.sightReach(world, from, d, reach, SIGHT_RISE, off);
+    // Look over a quay, not a cliff. A high floor under the far end
+    // would otherwise count as a clear shot from its summit.
+    if ((y0 <= h.y + SIGHT_RISE || y0 === q.y) && sightFloor(world, h.x, h.y, h.z, q.x, y0, q.z) <= y0) return out;
+    let fit = this.sightReach(world, from, d, reach, SIGHT_RISE, off);
+    // Leave horizontal clearance too. A 35 cm vertical gap at a nearly
+    // vertical wall still puts the bottom of the lens through the rock.
+    if (y0 > h.y + SIGHT_RISE && fit < reach) fit = Math.max(0, fit - TERRAIN_GAP);
     if (fit < reach) {
       q.set(from.x + d.x * fit + off.x, from.y + d.y * fit + off.y, from.z + d.z * fit + off.z);
       out.reach = fit;

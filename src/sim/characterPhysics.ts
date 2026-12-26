@@ -4,10 +4,19 @@ import { circleVsObb, makeContact, type Contact, type OBB } from '../core/collis
 import { circleVsBox } from '../world/colliders';
 import { clamp, lerp, moveTowards, wrapAngle } from '../core/math';
 import { GRAVITY, SWIM_DEPTH, WATER_Y } from '../world/constants';
+import { opalCurrent } from '../world/country/opalFalls';
 import type { StaticWorld } from '../world/staticWorld';
 import { STONE_SEATS, type Character, type Vehicle } from './entities';
 import { gaitPhaseStep } from './pose';
 import { slip, vehicleObb } from './vehiclePhysics';
+
+/** A cliff dive earns a stunt award once a game day. */
+export const CLIFF_DIVE = { fall: 8, pay: 100 } as const;
+
+/** Height of the top of this arc above the water, including the rise from a running jump. */
+export function diveHeight(c: Character): number {
+  return c.pos.y - WATER_Y + c.vel.y * c.vel.y / (2 * GRAVITY);
+}
 
 /** The highest step (m) a character on foot walks up; higher ground stops him (the side of a deck from the sand). */
 export const MAX_STEP = 0.55;
@@ -103,6 +112,8 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   const oldZ = c.pos.z;
   let nx = c.pos.x + c.vel.x * dt;
   let nz = c.pos.z + c.vel.z * dt;
+  // Keep drift separate from effort, so the current does not animate a crawl.
+  if (c.state === 'swimming' && world.layout.plan.name === 'lakefront') nz += opalCurrent(oldX, oldZ) * dt;
   const gyNew = world.groundHeight(nx, nz, c.pos.y);
   if (c.state === 'swimming') {
     // Climb out where the shore or a quay is low enough above the water.

@@ -7,6 +7,7 @@ import { CROWN_PEAK, OPAL_LAKE, TALON_PEAK } from '../world/country/crown';
 import { TRAM_STOPS } from '../world/country/kestrelLift';
 import { LODGE } from '../world/country/kestrelRoute';
 import { KESTREL_SCOPE, scopeLens } from '../world/country/kestrelTrail';
+import { OPAL_FALLS } from '../world/country/opalFalls';
 import { OPAL_SCOPE } from '../world/country/opalScope';
 
 const stops = [2.7, 4, 6, 9, 13, 18] as const;
@@ -40,6 +41,7 @@ function peak(name: string, peak: { x: number; z: number }, y: number) {
 // importing the camera doesn't bake the mountain heightfield.
 const OPAL_SIGHTS = [
   landmark('Opal Lake', OPAL_LAKE.x + 48, WATER_Y, OPAL_LAKE.z + 26, 0, OPAL_SCOPE.pivot),
+  landmark('Opal Falls', OPAL_FALLS.x, 23.5, OPAL_FALLS.z + 8, 0, OPAL_SCOPE.pivot),
   landmark('Coyote Ridge', -1480, 62, -241, 2, OPAL_SCOPE.pivot),
   peak('The Crown', CROWN_PEAK, 258),
   peak('Mount Talon', TALON_PEAK, 237),

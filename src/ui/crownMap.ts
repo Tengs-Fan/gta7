@@ -8,6 +8,7 @@ import { CROWN_FOREST_EAST } from '../world/country/crownForest';
 import { CROWN_HALF, crownPoint, OPAL_LOOKOUT, OPAL_STATION, opalApron } from '../world/country/crownRoute';
 import { CROWN_WEST } from '../world/country/crownSeam';
 import { HIGHLINE, HIGHLINE_PATH } from '../world/country/highline';
+import { OPAL_FALLS, streamHalfWidth, streamX } from '../world/country/opalFalls';
 import { ravenGround } from '../world/country/raven';
 import { rectContains } from '../world/layout';
 import { OutlineIndex, traceField } from '../world/outline';
@@ -43,6 +44,7 @@ export function crownNames(): PlaceName[] {
     { text: CROWN, x: -2726, z: 72, size: 14, kind: 'district', from: 0.66 },
     { text: HIGHLINE, x: -3023, z: -134, size: 12, kind: 'place', from: 1.02 },
     { text: OPAL_LOOKOUT.name, x: OPAL_LOOKOUT.x + 25, z: OPAL_LOOKOUT.z - 17, size: 12, kind: 'place', from: 1.15 },
+    { text: 'Opal Falls', x: OPAL_FALLS.x + 43, z: OPAL_FALLS.z - 2, size: 12, kind: 'water', from: 1.32 },
     { text: 'Opal Lake', ...OPAL_LAKE, size: 13, kind: 'water', from: 0.57 },
     ...peaks.flatMap((peak): PlaceName[] => [
       { text: peak.name, x: peak.x, z: peak.z - 28, size: 14, kind: 'place', from: 0.54 },
@@ -154,9 +156,34 @@ export function lookoutRail(ctx: Ctx, k: number, radar: boolean): void {
   ctx.restore();
 }
 
+// Thread the meltwater between the contours. Split the blue line into
+// white cascades at the lip once the chart is large enough to read them.
+function meltStream(ctx: Ctx, k: number, radar: boolean): void {
+  const f = OPAL_FALLS;
+  ctx.beginPath();
+  for (let z: number = f.sourceZ; z <= f.impactZ; z++) ctx.lineTo(streamX(z) - streamHalfWidth(z), z);
+  for (let z: number = f.impactZ; z >= f.sourceZ; z--) ctx.lineTo(streamX(z) + streamHalfWidth(z), z);
+  ctx.closePath();
+  ctx.lineWidth = Math.min(3, 1.6 / k);
+  ctx.strokeStyle = radar ? '#244a4a' : '#386778';
+  ctx.stroke();
+  ctx.fillStyle = radar ? '#3e9b99' : '#6bbdc0';
+  ctx.fill();
+  if (k < 0.58 || radar) return;
+  ctx.beginPath();
+  for (let i = -2; i <= 2; i++) {
+    ctx.moveTo(f.x + 2.2 * i, f.z - 4 + 1.4 * (i % 3));
+    ctx.lineTo(f.x + 2.5 * i, f.impactZ + 3 - Math.abs(i));
+  }
+  ctx.strokeStyle = '#ebffff';
+  ctx.lineWidth = Math.min(2.3, 1.5 / k);
+  ctx.stroke();
+}
+
 /** Highline Trail, a gravel pull-off beside Pacific Way and the water route through the ridge. */
 export function crownLinks(ctx: Ctx, k: number, radar: boolean): void {
   ctx.save();
+  meltStream(ctx, k, radar);
   // A thin earth path leads from the seawall. Keep the boat route visible under it.
   ctx.lineJoin = ctx.lineCap = 'round';
   ctx.beginPath();

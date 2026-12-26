@@ -8,6 +8,7 @@ import { cavernAxis, cavernCeiling } from '../../src/world/country/cavern';
 import { CROWN_PEAK, OPAL_LAKE, TALON_PEAK } from '../../src/world/country/crown';
 import { OPAL_LOOKOUT } from '../../src/world/country/crownRoute';
 import { LODGE } from '../../src/world/country/kestrel';
+import { OPAL_FALLS } from '../../src/world/country/opalFalls';
 import { lakePlan } from '../../src/world/lakePlan';
 import { StaticWorld } from '../../src/world/staticWorld';
 
@@ -102,6 +103,81 @@ describe('western surf and lake calls', () => {
     for (const x of [-310, 0, 180, world.layout.shape!.sandTop(100) + 20]) {
       const blank = { dist: 0, dirX: 0, dirZ: 0 };
       expect(listenerShore(world, x, 10, 100, { ...blank })).toEqual(bentShoreInfo(world.layout, x, 100, blank));
+    }
+  });
+
+  // Keep AudioEngine's location and lifecycle checks. Stand in for Web Audio
+  // only where it receives the targets and the sources' start/stop times.
+  function fallsRig() {
+    const scene = new Sim({ world, ambient: false, police: false });
+    const { x, impactZ } = OPAL_FALLS;
+    Object.assign(scene.player.pos, { x, y: WATER_Y, z: impactZ });
+    const engine = new AudioEngine();
+    const param = () => ({ value: 0, setTargetAtTime(v: number) { this.value = v; } });
+    const node = () => ({ connect(other: AudioNode) { return other; } });
+    const gains: ReturnType<typeof param>[] = [], pans: typeof gains = [], bands: typeof gains = [];
+    const ctx = {
+      currentTime: 0, sampleRate: 48000,
+      createBufferSource: () => ({
+        ...node(), playbackRate: param(), onended: null as (() => void) | null,
+        start() {}, disconnect() {}, stop(t: number) {
+          expect(t - ctx.currentTime).toBeGreaterThan(0.05);
+          expect(t - ctx.currentTime).toBeLessThan(0.25);
+          this.onended?.();
+        },
+      }),
+      createBiquadFilter() { const frequency = param(); bands.push(frequency); return { ...node(), frequency, Q: param() }; },
+      createGain() { const gain = param(); gains.push(gain); return { ...node(), gain }; },
+      createStereoPanner() { const pan = param(); pans.push(pan); return { ...node(), pan }; },
+    };
+    const mixer = { ambBus: {}, setPaused() {}, setVolumes() {} };
+    Object.assign(engine, { ctx, mixer, noise: {}, ambience: { update() {} } });
+    function at(dx = 0, y = WATER_Y + 2, z: number = impactZ, yaw = 0, inGame = true) {
+      engine.setListener(x + dx, y, z, yaw);
+      engine['updateAmbience'](1 / 60, scene, inGame, ctx.currentTime);
+      ctx.currentTime += 1 / 60;
+      return { level: gains.map(g => g.value), pan: pans.map(p => p.value), hz: bands.map(f => f.value) };
+    }
+    return { at, engine, scene };
+  }
+
+  it('localizes the low roar at the pool, with a wide, bright rush at the lip and a softer tail across the lake', () => {
+    const { at, engine } = fallsRig();
+    const pool = at();
+    expect(pool.pan[0]).toBe(0);
+    expect(pool.level[0]).toBeGreaterThan(0.1);
+    expect(pool.pan[2]! - pool.pan[1]!).toBeGreaterThan(1);
+    const lip = at(0, OPAL_FALLS.y + 2, OPAL_FALLS.z);
+    expect(lip.level[0]).toBeLessThan(0.4 * pool.level[0]!);
+    expect(lip.level[1]).toBeGreaterThan(0.7 * pool.level[1]!);
+    const side = at(16), turned = at(16, WATER_Y + 2, OPAL_FALLS.impactZ, Math.PI);
+    expect(side.pan.every(p => p > 0)).toBe(true);
+    expect(turned.pan.every(p => p < 0)).toBe(true);
+    const far = at(0, WATER_Y + 2, OPAL_FALLS.impactZ + 120);
+    expect(far.hz[1]).toBeLessThan(0.6 * pool.hz[1]!);
+    expect(far.level[0]).toBeLessThan(0.06 * pool.level[0]!);
+    expect(far.pan[2]! - far.pan[1]!).toBeLessThan(0.1);
+    for (let i = 0; i < 180; ++i) at();
+    expect(engine.nodes.started.opalFalls).toBe(3);
+  });
+
+  it('starts no falls out of earshot and releases every loop on leaving, submerging, going indoors, pause or mute', () => {
+    const { at, engine, scene } = fallsRig();
+    at(151);
+    at(0, WATER_Y + 151);
+    at(0, WATER_Y - 0.1);
+    expect(engine.nodes.started.opalFalls).toBeUndefined();
+    for (const leave of [
+      () => at(151), () => at(0, WATER_Y - 0.1), () => at(0, 2, OPAL_FALLS.impactZ, 0, false),
+      () => engine.setPaused(true), () => engine.setVolumes(1, 1, 0),
+      () => { const shop = world.places.rooms[0]!; Object.assign(scene.player.pos, shop.inside, { y: shop.floor }); at(); },
+    ]) {
+      engine.setPaused(false);
+      engine.setVolumes(1, 1, 1);
+      at();
+      expect(engine.nodes.total).toBe(3);
+      leave();
+      expect(engine.nodes.total).toBe(0);
     }
   });
 });

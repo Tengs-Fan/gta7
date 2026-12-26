@@ -184,7 +184,7 @@ describe('the Opal Lookout telescope', () => {
     ray.near = 0.1;
     ray.far = 3;
     sim.interactions.interact();
-    for (const name of ['Bighorn ram', 'Opal Lake', 'Coyote Ridge', 'The Crown', 'Mount Talon']) {
+    for (const name of ['Bighorn ram', 'Opal Lake', 'Opal Falls', 'Coyote Ridge', 'The Crown', 'Mount Talon']) {
       cam.update(dt, sim, false);
       const camera = cam.camera;
       const at = lens.subject!;

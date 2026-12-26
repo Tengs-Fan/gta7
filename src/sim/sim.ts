@@ -5,7 +5,7 @@ import { Emitter } from '../core/emitter';
 import { clamp, formatMoney, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import { isTrunk, type StaticCollider } from '../world/colliders';
-import { GRAVITY, WATER_Y } from '../world/constants';
+import { WATER_Y } from '../world/constants';
 import { bustStation } from '../world/country/places';
 import type { RoadNetwork } from '../world/roads';
 import { StaticWorld } from '../world/staticWorld';
@@ -13,7 +13,7 @@ import { Activities } from './activities';
 import { hasPerk } from './activities/records';
 import { randomAppearance } from './appearance';
 import {
-  collideCharacters, collideCharactersVehicles, collideCharacterStatic, stepCharacter, type CharacterPhysicsHost,
+  CLIFF_DIVE, collideCharacters, collideCharactersVehicles, collideCharacterStatic, diveHeight, stepCharacter, type CharacterPhysicsHost,
 } from './characterPhysics';
 import { GameClock } from './clock';
 import { CombatSystem, GET_UP_GRACE } from './combat';
@@ -112,8 +112,6 @@ const PHYSICS_STEP = 1 / 120;
  * squeezed against a stopped car by one arriving at V takes blows of up to 1.35 V: 21 m/s at 58 km/h, 54 m/s at 144.
  */
 const BIKE_WRECK_DV = 24;
-/** A player who comes down into deep water from higher than `fall` m over it dived: `pay` dollars, once a game day. */
-const CLIFF_DIVE = { fall: 8, pay: 100 } as const;
 
 function isInputMap(input: PlayerInput | ReadonlyMap<number, PlayerInput>): input is ReadonlyMap<number, PlayerInput> {
   return typeof (input as ReadonlyMap<number, PlayerInput>).get === 'function';
@@ -825,8 +823,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.events.emit('splash', { x: c.pos.x, y: WATER_Y, z: c.pos.z, big: false });
     const slot = this.slotOf(c);
     if (!slot) return;
-    // How high over the water the fall began: its speed still holds it (a jump's or a bail-out's rise included).
-    const fell = c.pos.y + (c.vel.y * c.vel.y) / (2 * GRAVITY) - WATER_Y;
+    const fell = diveHeight(c);
     if (fell <= CLIFF_DIVE.fall || this.cliffDives.get(slot.id) === this.clock.day) return;
     this.cliffDives.set(slot.id, this.clock.day);
     slot.progress.addMoney(CLIFF_DIVE.pay);
