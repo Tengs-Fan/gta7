@@ -3,7 +3,7 @@
 // only the first of them and each tuft shrinks away in the shader before its tile drops it.
 
 import * as THREE from 'three';
-import { CURB_H } from '../../world/constants';
+import { CURB_H, WATER_Y } from '../../world/constants';
 import { inPlanRect, planRect, worldBounds, type PlanRect } from '../../world/frame';
 import { greenPaths, type GreenPath } from '../../world/greens';
 import { hashInts, type CityLayout, type Rect } from '../../world/layout';
@@ -236,7 +236,7 @@ export class GrassBlades {
         // In a flyover nearby tiles can lie entirely below the view. Only the
         // main camera draws them. A tilt can bring them back without any travel.
         if (airborne) {
-          tileBounds.min.set(w.i * TILE - EDGE, CURB_H - 1, w.j * TILE - EDGE);
+          tileBounds.min.set(w.i * TILE - EDGE, WATER_Y - 1, w.j * TILE - EDGE);
           tileBounds.max.set((w.i + 1) * TILE + EDGE, this.ceiling, (w.j + 1) * TILE + EDGE);
           if (!frustum.intersectsBox(tileBounds)) {
             this.deferred = true;
