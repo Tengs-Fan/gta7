@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { kerbRoom } from '../../src/sim/buses';
 import type { Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
+import { LANE_W } from '../../src/world/constants';
 import { laneDX, laneDZ, laneHeading, laneRight, laneX, laneZ } from '../../src/world/roads';
 import { BUS_DOOR } from '../../src/sim/streetLife';
-import { input, makeSim, step } from './helpers';
+import { input, makeSim, step, teleport, world } from './helpers';
 
 const DT = 1 / 60;
 
@@ -42,6 +43,38 @@ function stands(sim: Sim, bus: Vehicle, secs = 25): number {
 it('the room to the kerb is known on every lane, in the country too', () => {
   const { sim, bus } = coming();
   for (const lane of sim.roads.lanes) expect(kerbRoom(lane, bus), `lane ${lane.id}`).toBeGreaterThan(0.5);
+});
+
+it('leaves braking room when traffic streams in behind another bus', () => {
+  const sim = makeSim({ world: world(), seed: 7, police: false, streetCrime: true });
+  const p = sim.buses.stops.find(p => !p.streetcarOnly)!;
+  teleport(sim, p.x, p.z);
+  const buses: Vehicle[] = [];
+  for (let i = 0; i < 80; i++) {
+    const v = sim.traffic.trySpawnTraffic(undefined, undefined, 'bus');
+    if (v?.kind !== 'bus') continue;
+    for (const other of buses) {
+      const gap = Math.hypot(v.pos.x - other.pos.x, v.pos.z - other.pos.z);
+      expect(gap).toBeGreaterThanOrEqual(Math.hypot(v.spec.length, v.spec.width));
+      if (other.ai!.currentLane() === v.ai!.currentLane()) {
+        const speed = Math.hypot(v.vel.x, v.vel.z);
+        expect(gap - other.halfL - v.halfL).toBeGreaterThan(speed ** 2 / (2 * v.spec.brake));
+      }
+    }
+    buses.push(v);
+  }
+  expect(buses.length).toBeGreaterThan(4);
+});
+
+it('keeps the adjacent lane open beside a queue at a bus stop', () => {
+  const sim = makeSim({ world: world() });
+  const { lane, s } = sim.buses.stops.find(p => !p.streetcarOnly && p.s > 25)!;
+  const bus = sim.spawnVehicle('bus', laneX(lane, s), laneZ(lane, s), laneHeading(lane, s));
+  const x = laneX(lane, s - 13), z = laneZ(lane, s - 13);
+  expect(sim.traffic.hasBusGap(lane, x, z)).toBe(false);
+  bus.pos.x += LANE_W * Math.cos(bus.heading);
+  bus.pos.z -= LANE_W * Math.sin(bus.heading);
+  expect(sim.traffic.hasBusGap(lane, x, z)).toBe(true);
 });
 
 describe('a bus with a stop ahead', () => {

@@ -1,6 +1,6 @@
 // Streams ambient traffic and parked cars in and out around the player.
 
-import { axisOf, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ, SIGNAL_CYCLE, SIGNAL_GREEN, type Lane, type RoadNetwork, type Turn } from '../world/roads';
+import { axisOf, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneRight, laneX, laneZ, SIGNAL_CYCLE, SIGNAL_GREEN, type Lane, type RoadNetwork, type Turn } from '../world/roads';
 import { Rng } from '../core/rng';
 import { WATER_Y } from '../world/constants';
 import { COUNTY_BOUNDS } from '../world/country';
@@ -79,6 +79,13 @@ const AHEAD_JUNCTIONS = 3;
 /** Cross traffic waits this far (m) before the stop line, just round the corner. */
 const QUEUE_NEAR = 6;
 const QUEUE_FAR = 10;
+/**
+ * The ordinary 11 m centre spacing is shorter than a Citybus. A diagonal keeps two
+ * clear at any angle. In line, allow 4 m between bumpers to brake from an avenue
+ * spawn (9.35 m/s at 12 m/s²).
+ */
+const BUS_DIAGONAL = Math.hypot(VEHICLE_SPECS.bus.length, VEHICLE_SPECS.bus.width);
+const BUS_SPACING = VEHICLE_SPECS.bus.length + 4;
 /** Seconds the cross street needs a green before the player arrives for its cars to be out in front of him. */
 const CROSS_LEAD = 3;
 /**
@@ -448,6 +455,7 @@ export class TrafficSystem {
     const d = Math.hypot(x - pp.x, z - pp.z);
     if (d > LINK_FAR || sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z, LINK_FAR) || !this.isClear(x, z, 11)) return;
     const k = countryKind(trafficBike(rng.weighted(TRAFFIC_MIX), x, z), x, z);
+    if (k === 'bus' && !this.hasBusGap(lane, x, z)) return;
     const v = sim.spawnVehicle(k, x, z, laneHeading(lane, s), rng.pick(VEHICLE_SPECS[k].colors));
     v.owner = 'traffic';
     sim.addDriver(v, 'civilian', 'traffic', rng).owner = 'traffic';
@@ -830,6 +838,7 @@ export class TrafficSystem {
         if (dq < aheadMin || dq > aheadMax || (!this.arriving && sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z)) || !this.isClear(x, z, 11)) continue;
         if (others && sim.distToPlayer(x, z) < aheadMin) continue;
       }
+      if (k === 'bus' && !this.hasBusGap(lane, x, z)) continue;
       const v = sim.spawnVehicle(k, x, z, laneHeading(lane, s));
       v.owner = 'traffic';
       const driver = sim.addDriver(v, 'civilian', 'traffic');
@@ -857,6 +866,7 @@ export class TrafficSystem {
         const z = laneZ(lane, s);
         const d = Math.hypot(x - pp.x, z - pp.z);
         if (d < minDist || d > maxDist || !this.isClear(x, z, 8)) continue;
+        if (kind === 'bus' && !this.hasBusGap(lane, x, z)) continue;
         const v = sim.spawnVehicle(kind, x, z, laneHeading(lane, s));
         v.owner = 'traffic';
         const driver = sim.addDriver(v, 'civilian', 'traffic');
@@ -866,6 +876,16 @@ export class TrafficSystem {
       }
     }
     return null;
+  }
+
+  /** Check after the kind is drawn and the position adjusted for a red light. */
+  hasBusGap(lane: Lane, x: number, z: number): boolean {
+    for (const v of this.sim.vehicles) {
+      if (v.kind !== 'bus' || v.removed) continue;
+      const d = Math.hypot(v.pos.x - x, v.pos.z - z);
+      if (d < BUS_DIAGONAL || (d < BUS_SPACING && Math.abs(laneRight(lane, v.pos.x, v.pos.z)) < v.spec.width)) return false;
+    }
+    return true;
   }
 
   isClear(x: number, z: number, r: number): boolean {

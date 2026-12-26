@@ -20,6 +20,23 @@ const people = (s: Sim) => s.characters.filter(c => c.owner === 'ped' && !c.remo
 const residents = (s: Sim) => people(s).filter(c => s.peds.life.isElmResident(c));
 const walkers = (s: Sim) => people(s).filter(c => c.brain?.mode === 'wander');
 
+// These arrivals by the Sunset Ave stop used to put two buses 34 cm inside
+// each other, or start one less than a metre behind a stopped bus at 7 m/s.
+it.each([10234, 28973])('leaves a fresh rush-hour queue undamaged by East Elm (seed %i)', seed => {
+  const sim = makeSim({ world: world(), ambient: true, streetCrime: true, police: false, seed, startHour: 17 });
+  const stop = sim.buses.stops.find(p => Math.hypot(p.x - 267, p.z + 204) < 2)!;
+  teleport(sim, stop.x, stop.z);
+  sim.populate();
+  const buses = sim.vehicles.filter(v => v.kind === 'bus' && v.owner === 'traffic');
+  expect(buses.length).toBeGreaterThan(0);
+  expect(sim.vehicles.filter(v => v.owner === 'traffic' && v.driver)).toHaveLength(sim.traffic.targetCount);
+  step(sim, 0.5);
+  for (const v of buses) {
+    expect(v.dents).toHaveLength(0);
+    expect(v.health).toBe(v.spec.health);
+  }
+});
+
 describe('East Elm pedestrian streaming', () => {
   it.each([14, 23])('replaces walkers while the regulars keep their places at %i:00', hour => {
     const { sim } = arrive(hour);
