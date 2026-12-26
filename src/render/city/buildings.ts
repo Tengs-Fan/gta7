@@ -545,14 +545,15 @@ export function buildBuildings(view: CityView): void {
     solid.push(g);
   };
   if (layout.plan.quarters) bu.blotch.value = 6;
-  // The street kit divides each style across several materials. Only the colour pass needs those splits.
+  // The depth prepass already rejects walls behind other blocks. Draw the colour
+  // once per material and keep the finer spatial splits for each shadow cascade.
   const batchShadows = kit && Number.isFinite(view.chunkSize);
   STYLES.forEach((style, i) => {
     const mat = kit ? createStreetFacade(style, 0, nu, bu, flood) : createFacadeMaterial(style, 100 + i, nu, bu, flood);
     view.materials.facades.set(style, mat);
     const geo = builders.get(style)!.build();
     outline(geo);
-    if (geo.getAttribute('position').count > 0) view.add(geo, mat, { shadow: !batchShadows, split: true, name: `facade-${style}` });
+    if (geo.getAttribute('position').count > 0) view.add(geo, mat, { shadow: !batchShadows, name: `facade-${style}` });
     for (let k = 1; kit && k < STREET_WALLS[style].length; k++) {
       const more = walls.get(`${style}/${k}`);
       if (!more) continue;
@@ -560,7 +561,7 @@ export function buildBuildings(view: CityView): void {
       view.materials.facadeWalls.push(m);
       const wall = more.build();
       outline(wall);
-      view.add(wall, m, { shadow: !batchShadows, split: true, name: `facade-${style}` });
+      view.add(wall, m, { shadow: !batchShadows, name: `facade-${style}` });
     }
   });
   // Shop backs added below are only for the depth prepass.
@@ -606,8 +607,8 @@ export function buildBuildings(view: CityView): void {
   if (solid.length) {
     const depth = depthFirst(mergeGeometries(solid)!);
     view.group.add(depth);
-    // Each cascade sees a small fraction of the city. Cull the opaque wall faces in half-size cells
-    // across all styles, preserving the front-to-back order of the colour pass.
+    // Each cascade sees a small fraction of the city. Cull the opaque wall faces
+    // in half-size cells shared across all styles.
     if (batchShadows && wallCount) {
       const walls = mergeGeometries(solid.slice(0, wallCount))!;
       const parts = spatialGeometry(walls, view.chunkSize / 2);

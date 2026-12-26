@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { assets } from '../../src/render/assets';
+import { cityCells } from '../../src/render/spatial';
 import { CityView } from '../../src/render/city';
 import { FAR_MIN, LOD_CELL, LOD_REACH, LodBatch, LodMesh, thinned } from '../../src/render/city/kitLod';
 import { GeoBuilder } from '../../src/render/geo';
@@ -200,12 +201,16 @@ describe('the city\'s shop fronts', () => {
     expect(n).toBeLessThan(20000);
   });
 
-  it('casts exactly the coloured walls once, with their original winding, in fewer shadow-only batches', () => {
+  it('draws each facade material once and casts its walls once, with their original winding, in spatial batches', () => {
     const meshes = view.group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh);
     const walls = meshes.filter((m) => m.name.startsWith('facade-'));
     const shadows = meshes.filter((m) => m.name === 'walls-shadow');
+    // Compare both passes to the old layout of one batch per material per occupied city cell.
+    const split = walls.reduce((n, wall) => n + cityCells(wall.geometry, view.chunkSize).length, 0);
+    expect(new Set(walls.map(m => m.material)).size).toBe(walls.length);
+    expect(walls.length).toBeLessThan(split);
     expect(shadows.length).toBeGreaterThan(0);
-    expect(shadows.length).toBeLessThan(walls.length);
+    expect(shadows.length).toBeLessThan(split);
     expect(walls.every((m) => !m.castShadow && m.receiveShadow && m.layers.isEnabled(0))).toBe(true);
     expect(shadows.every((m) => m.castShadow && m.layers.mask === 1 << SHADOW_LAYER)).toBe(true);
     // Compare complete, oriented triangles. A matching count would miss a shop back replacing a wall.
