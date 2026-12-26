@@ -62,11 +62,11 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Radio next / previous (vehicle) | R / Q | D-pad right / left |
 | Enter / exit vehicle (also carjacks) | F or Enter | Y |
 | Interact: missions, shop, save, retry, skip dialogue | E | D-pad up |
-| Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), Beacon Run (Muskie at Cedar Pier), the Seawall Sprint (Viper at Raven Head), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
+| Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), Beacon Run (Muskie at Cedar Pier), the Seawall Sprint (Viper at Raven Head), Beat the Tram (car or bike at Kestrel Base), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
 | Phone (on foot), answer a call | Tab | D-pad right |
 | Camera distance (in a streetcar: from your seat, or from above) | V | R3 |
 | Look back (in a vehicle) | Hold C | Hold R3 |
-| Board Westwind at a pier / change view / skip the flight | E / V / F | D-pad up / R3 / Y |
+| Ride Westwind at a pier or the Sky Tram at either station / change view / skip the ride | E / V / F | D-pad up / R3 / Y |
 | Map | M | Back |
 | Pause | Esc or P | Start |
 | Open Photo Mode in single player | Pause → Photo Mode | Pause → Photo Mode |
@@ -78,6 +78,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Open the closest postcard clue from Pause | V | R3 |
 | Open Postcards in Photo Mode / choose a place | M / arrows or 1–8 | Back / D-pad or left stick |
 | Keep shot / compare to a saved shot / remove saved shot | Enter / Tab / F | A / X / L3 |
+| Use the summit telescope / cycle views / zoom / leave | E / V / − and + / E | D-pad up / R3 / LB and RB / D-pad up |
 | Save a postcard PNG / save the full poster | V / C | R3 / Y |
 | Menus | W S or Up Down choose, A D or Left Right adjust, Enter or Space confirm, Esc or Backspace back | D-pad or left stick choose and adjust, A confirm, B back |
 
@@ -101,7 +102,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   The Viper 600 pulls a wheelie at full throttle below about 12 m/s; a boat steers only with way on, has no handbrake and no street runs, and you board it from the pier or climb in from the water with F.
 - In multiplayer the same keys apply (see [Multiplayer](#multiplayer-optional)).
   There the phone key, Tab (D-pad right), lists the room's players instead, and T at a course start, or pause > STREET RUNS, opens a head-to-head Street Run for the room.
-- The map opens on the streets around you. Press F or click the left stick to see the region, then again to find yourself. The overview names Saint-Azur, Les Collines County, Les Collines Valley and Cedar Harbour through the mist.
+- The map opens on the streets around you. Press F or click the left stick to see the region, then again to find yourself. The overview names Saint-Azur, Les Collines County, Les Collines Valley, Cedar Harbour and Mount Kestrel through the mist.
   Click to set a waypoint, or use Enter, Space or A at the center cross. The purple line previews your GPS route on explored streets. Click its distance or set the same waypoint again to clear it.
   A small arrow points toward an offscreen destination. Click it to jump there on the map.
   Click **Checklist** or press C to show your progress. On a controller use X without a legend row selected.
@@ -140,6 +141,10 @@ To play with friends on your network, run the optional multiplayer server (see [
 - **Raven Head.** Follow Cedar Street north from the market district to the green trailhead board. Both summit paths reach the timber lookout above the Narrows.
   For the Seawall Sprint, get on the red Viper with F, press T and stop on the chequered line. Hold the throttle through the countdown, ease off at the cove and ride through all 20 gates.
   The 1.06 km lap pays up to $900 for a gold time of 36 seconds. Silver takes 46 seconds and bronze takes 65. Your best time appears in Stats and the event is optional for 100% completion.
+- **Mount Kestrel.** Follow the Seawall around Raven Head to the red arch bridge on the north shore. Across the channel, take the switchbacks up to the lodge. Pull over at Orca Bluff for a view of the water or at Sunrise Point to watch the cabins pass overhead.
+- **Sky Tram.** Walk up to either station in single player and press E for a free ride. Press V for a different view or F to get off at the other end. The doors close and the cabins pull away together. Listen to Mira on the way up for directions to the summit.
+- **Beat the Tram.** Take the red Viper by the race poster at Kestrel Base or bring your own car or bike. Press T in single player, stop on the chequered line and follow the 29 gates up the 1.41 km course. Brake before each of the three hairpins. Get to the lodge inside the cabin’s 58 seconds for gold and $1,450. Silver takes 71 seconds and bronze takes 100.
+- **Summit Trail.** Step in out of the snow and press E at June’s counter for a free hot chocolate if you’re hurt, or a trail tip if you’re well. The flask and notes by the fire work too. Behind the chimney, follow the red posts west for 191 m to the summit at 168 m. Look back for your footprints before the snow fills them in. Press E at the brass telescope, pan with the mouse or stick, use V to pick a landmark and zoom up to 18×.
 - **A whole city.** Saint-Azur lies on a bay like a city on a lake, with a flavour of Toronto and under invented names: seven districts (Downtown towers, Midtown, the Hillcrest suburbs, Westside, Port Azur Docks, Southgate and the Sable Beach strip) on avenues that bend, slant and meet at sharp corners, round a circle and down to a harbour front of quays and slips (see [docs/map.md](docs/map.md)).
   Six landmarks tell you where you are: the 330 m Halcyon Tower, the Halcyon Dome at its foot, City Hall with its two curved towers, pool and arches, the flatiron at Heron Corner, the brick Market Hall, and Wrenfield Castle on Hillcrest Green.
   Between them stand streets of brick houses with gables and bays, the lane of an old distillery under strings of lamps, a market on the quay by day, and yards with ball courts, garages and garden plots behind the flats.
@@ -906,8 +911,8 @@ A player left standing at 2-3 stars is busted in 15-20 s, as in single player, a
 
 The game targets 60 fps on desktop hardware.
 
-[Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 2½ minutes to check the 30 FPS laptop target on your own GPU.
-It uses High at full scale with the in-game FPS cap off for 19 scenes, including a drive west through Coyote Pass, a rainy night on East Elm, two swimming spots and four legs of a Westwind flight.
+[Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 2¾ minutes to check the 30 FPS laptop target on your own GPU.
+It uses High at full scale with the in-game FPS cap off for 22 scenes, including a drive west through Coyote Pass, a rainy night on East Elm, two swimming spots, four legs of a Westwind flight, Kestrel Bridge, the passing tram cabins and a snowstorm at the lodge.
 The test starts a temporary game and leaves your settings, exploration and save alone.
 Check the drawing buffer size and GPU on the report before comparing runs. Average FPS includes long frames. The P95 column shows the time 95% of frames stayed within. The count over 33 ms allows a 30 Hz interval to round to 33.4 ms.
 Download the JSON report for per-scene frame times, CPU times, rendering counters and distances travelled. To run the same route on a local preview, use `node scripts/playtest.mjs --script scripts/playtests/high-fps.mjs --size 1920x1080 --out /tmp/gta7-high`.
