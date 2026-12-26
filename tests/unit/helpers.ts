@@ -6,6 +6,7 @@ import { Sim, type SimOptions } from '../../src/sim/sim';
 import { laneHeading, laneX, laneZ, type Lane, type RoadNetwork, type RoadNode } from '../../src/world/roads';
 import type { StaticCollider } from '../../src/world/colliders';
 import type { RoadLine } from '../../src/world/layout';
+import { ORBIT_TOP } from '../../src/world/orbit';
 import { StaticWorld } from '../../src/world/staticWorld';
 
 let shared: StaticWorld | null = null;
@@ -29,6 +30,7 @@ export function beforeTreeImpacts(c: StaticCollider): StaticCollider {
 export function olderColliders(w: StaticWorld): StaticCollider[] {
   const all = w.grid.colliders;
   const ceilings = new Set(w.places.rooms.map((p) => p.ceiling));
+  if (w.orbit) ceilings.add(ORBIT_TOP);
   const own = all.filter((c) => c.propIndex >= w.layout.firstQuaySignal && c.propIndex < w.layout.firstDockFence);
   return all.slice(0, all.indexOf(own[own.length - 1]!) + 1).map((c) => ({ ...beforeTreeImpacts(c), y0: c.tag === 'building' && ceilings.has(c.y0) ? 0 : c.y0 }));
 }

@@ -234,6 +234,10 @@ export class Character {
   regard: Character | null = null;
   /** Waving down a taxi (activities/taxiHail.ts), or a fare waiting for his cab: > 0 while his arm is up, 0 otherwise. */
   hailTimer = 0;
+  /** For a seated club guest, the start of a chuckle or the final applause. */
+  ovation?: { age: number; finale: boolean };
+  /** Club Orbit's cast, in the order of the posters. */
+  comic?: number;
   /**
    * How far down onto a bench he is (streetLife.ts): 0 on his feet, 1 seated, between while he sits down or gets up;
    * CrowdView draws him seated by it. While above 0, the prop he sits on (its index) does not push him off it.

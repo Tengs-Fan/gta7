@@ -15,6 +15,7 @@ import { CURB_H, GRAVITY, WATER_Y } from '../world/constants';
 import { CREST, SPAN } from '../world/country/narrows';
 import { CAR_GAP, CAR_LENGTH, railAt, trainAt } from '../world/monorail';
 import { worldBounds } from '../world/frame';
+import { inOrbit } from '../world/orbit';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseTop } from '../world/terrain';
 import type { Overhangs } from './overhangs';
@@ -1260,7 +1261,11 @@ export class CameraController {
       // Over his right shoulder; a swimmer's camera takes the left one where that sees him better (SIDE_SWAP).
       // Out to the aim's shoulder and back as the boom draws in and out (at 10/s, as the lift): at once, pressing aim
       // moved the camera 0.2 m sideways in a frame, and the menu's frame (the aim released, no time passing) snapped it back.
-      this.across = this.freshBoom ? (aim ? FOOT_SHOULDER_AIM : FOOT_SHOULDER) : damp(this.across, aim ? FOOT_SHOULDER_AIM : FOOT_SHOULDER, 10, dt);
+      // Let the player see the comic past his own head from the middle of the aisle.
+      const club = sim.world.orbit;
+      const watching = club && p.pos.y < 2.6 && inOrbit(club, p.pos.x, p.pos.z) && Math.cos(this.yaw - club.rot) < -0.75;
+      const offset = aim ? FOOT_SHOULDER_AIM : watching ? 0.96 : FOOT_SHOULDER;
+      this.across = this.freshBoom ? offset : damp(this.across, offset, 10, dt);
       const across = this.across;
       this.sideTarget = swimming ? this.openSide(sim, across, rx, rz) : 1;
       this.shoulderSide = damp(this.shoulderSide, this.sideTarget, SIDE_RATE, dt);

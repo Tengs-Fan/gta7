@@ -9,6 +9,8 @@ import type { NodeTally } from './tally';
 const URLS = import.meta.glob('../assets/speech/*.mp3', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
 export function clipUrl(id: string): string {
+  if (id === 'orbit-chuckle') return new URL('./orbit/Chuckle.mp3', import.meta.url).href;
+  if (id === 'orbit-laugh') return new URL('./orbit/Laugh.mp3', import.meta.url).href;
   return URLS[`../assets/speech/${id}.mp3`]!;
 }
 

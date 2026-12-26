@@ -41,6 +41,7 @@ export type { CityMaterials, Entrance } from './shared';
 
 export class CityView {
   readonly group = new THREE.Group();
+  orbit?: THREE.Group;
   readonly materials: CityMaterials = { facades: new Map(), facadeWalls: [], signs: [], prints: null, storefront: null, decor: null };
   /** The drawn main door of every building with one, by building id (a special's stands in front of its POI marker). */
   readonly entrances = new Map<number, Entrance>();
@@ -111,6 +112,10 @@ export class CityView {
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.visibility.update(camera.position.x, camera.position.z, distance);
+    if (this.orbit) {
+      const door = this.world.orbit!;
+      this.orbit.visible = Math.abs(camera.position.x - door.x) < 62 && Math.abs(camera.position.z - door.z) < 62;
+    }
     for (const mesh of this.softwareMeshes) mesh.prepare(this.frustum, camera.position.x, camera.position.z, distance);
   }
 

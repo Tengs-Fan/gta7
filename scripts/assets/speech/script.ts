@@ -72,6 +72,10 @@ export const CAST = {
   manager: 'bm_fable,bm_lewis',
   hailer: 'am_onyx,am_echo',
   pilot: 'af_heart,af_kore',
+  // The open mic on East Elm.
+  lenny: 'am_eric,am_michael',
+  mae: 'af_bella,af_sarah',
+  rafi: 'am_puck,am_echo,am_liam',
 } as const;
 
 export type Role = keyof typeof CAST;
@@ -128,6 +132,9 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   'Harbour patrol': 'hailer',
   'Requins lookout': 'lookout',
   Pilot: 'pilot',
+  'Lenny Quill': 'lenny',
+  'Mae Bell': 'mae',
+  'Rafi Cruz': 'rafi',
 };
 
 /** How one line is delivered, where it differs from its piece's: a fine-print line read fast, a caller in the studio. */

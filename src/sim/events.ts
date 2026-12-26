@@ -113,6 +113,8 @@ export interface SimEvents {
   tyreBurst: { vehicle: Vehicle; wheel: number; x: number; y: number; z: number };
   /** Police set up a roadblock across the road at (x, z). */
   roadblock: { x: number; z: number; strip: boolean };
+  /** A comic takes the mic, lands a joke or closes a set at Club Orbit. */
+  orbitCrowd: { kind: 'prepare' | 'chuckle' | 'laugh' };
   /** A shop's door bell as someone comes in, or its till's drawer (shops.ts). */
   shopSound: { x: number; y: number; z: number; kind: 'bell' | 'till' };
   /** A player takes the till's bag ($ `amount`) from the counter of the shop at `shop` in world.places.list (shops.ts). */

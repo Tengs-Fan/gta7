@@ -5,6 +5,7 @@ import { frameAt, toWorld, type Frame } from './frame';
 import type { CityLayout } from './layout';
 import { frontKey, frontageSplit } from './shopFronts';
 import type { Places } from './shops';
+import { ORBIT_BUILDING } from './orbit';
 
 export const EAST_ELM = 'East Elm';
 
@@ -74,7 +75,7 @@ const fronts: [number, number, string, number, string, ElmFront['stands'], strin
   ],
   [354, 1, '7TH HAND BOOKS', 0x324737, 'PACKAGE CLUES', [['books', 0]]],
   [
-    390,
+    ORBIT_BUILDING,
     0,
     'CLUB ORBIT',
     0x312d4a,

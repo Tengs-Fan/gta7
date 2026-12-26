@@ -3,7 +3,7 @@
 An original, GTA-style open-world crime sandbox that runs entirely in the browser.
 Steal cars, cause chaos, outrun the cops, and work your way up from a broke ex-con to the top of **Saint-Azur**, a fictional city between a big lake and farm country, part Toronto, part Québec.
 
-The city, the buildings, every sound effect and the music of ten radio stations are generated at runtime.
+The city, the buildings, most sound effects and the music of ten radio stations are generated at runtime.
 The models and textures are free CC0 assets, and every voice (the contacts, the police, people in the street and whole talk stations) is recorded speech rendered offline with an open text-to-speech model, in English and, on one station, in Mandarin (see [Assets](#assets)).
 
 > Fan-made parody.
@@ -123,7 +123,9 @@ To play with friends on your network, run the optional multiplayer server (see [
   Your album lives in this browser across all save slots. It only changes when you keep, replace or remove a photo.
   Save a single card with V or collect all eight and press C for a poster of the journey. The regular camera still saves an unframed, full-resolution PNG with Enter.
 - **East Elm.** Walk along Elm Street opposite Saint-Azur General and look for the heron on Hôtel Lucerne. If hurt, press E at the striped green awning of East Elm Kitchen for a free meal worth up to 40 health, once per game day during the session.
-  Ask at 7th Hand Books for a clue to a package you still need. You can see who is browsing the vinyl shop or hanging around Club Orbit as the neighbourhood changes after dark.
+  Ask at 7th Hand Books for a clue to a package you still need. Look for the browsers outside the vinyl shop and watch the neighbourhood change after dark.
+- **Club Orbit.** Look for the Saturn mural beside the laundromat on East Elm. Step under the marquee between 8 PM and 2 AM for a free comedy show in single player. If you arrive early, press E at the door to wait for showtime.
+  Lenny Quill drives a cab, Mae Bell used to sell chips at Cedar Pier and Rafi Cruz knows who’s calling that payphone on Hollister Lane. When a comic asks for a show of hands, press E or stay quiet to hear a different comeback. After the applause, press E to bring on the next act. You can walk out whenever you like.
 - **Westwind Air.** For a view over the hills in single player, walk out on Azur Pier at Sable Beach. Look for the floatplane near the Ferris wheel and press E at the orange marker or on the boarding ramp. A $45 ticket takes you over Wrenfield Castle, Dry Creek and Coyote Ridge to Cedar Pier in 2 minutes 8 seconds. The return flight leaves from the same pier. Lose the cops and finish any active job before boarding.
   Press V to cycle through the chase camera, cockpit and both windows. Move the camera to look around. Pause and open Photo Mode to keep the view or orbit the aircraft. F skips the rest of the trip and puts you on the arrival pier.
 - **Cedar Harbour.** Take Coyote Pass Road through the ridge and follow Valley Loop around the vineyard to its west side. Turn west on Pacific Way and cross the green suspension bridge. The public market is on the right just before Seawall Drive. Stop a car or bike by the truck sign and press T to deliver produce to Les Collines Valley, Dry Creek and East Elm Kitchen. The deliveries count toward the Azur Express courier run.
@@ -734,6 +736,8 @@ npm run assets         # rebuilds src/assets/**, manifest.json and LICENSES-ASSE
 ```
 
 The raw downloads (zips, FBX, JPG sets) are never committed. To add an asset, add its source to `sources.json`, run `assets:fetch -- --record` once to fill in size and hash, add a line to `catalog.mjs` and run `npm run assets`.
+The two audience reactions in `src/audio/orbit/` were generated with Sound and load when a performance starts. Handclaps are synthesized in the game.
+
 Speech is built apart: `src/assets/speech/` holds one 32 kbps mono MP3 per clip and `speech.json`, its index (which clip says each line of dialogue and each dispatch phrase, each talk show's pieces and ad campaigns and the shouts, and every clip's length, which the sim uses to keep a line up for as long as it is spoken).
 `npm run speech` renders them with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0; 月光電台's Mandarin with [Kokoro-82M v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)): the mission dialogue is read from the mission scripts, the dispatcher's phrases from its tables and the city's zone names, and the rest from `scripts/assets/speech/script.ts` and `shows/`; see [scripts/assets/speech/README.md](scripts/assets/speech/README.md).
 Rerun it after changing a line of dialogue, a vehicle, a zone name or a dispatch line: `tests/unit/speech.test.ts` fails until every line the game can say has its clip.

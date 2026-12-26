@@ -5,6 +5,8 @@ import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
 import { type ElmFront } from '../../world/eastElm';
 import { toWorld } from '../../world/frame';
+import { ORBIT_DOOR } from '../../world/orbit';
+import { buildOrbit } from './orbit';
 import type { CityHalo, CityPool } from '../lightSprites';
 import { GeoBuilder, type RGB } from '../geo';
 import { canvas, noise, toTexture } from '../textures/misc';
@@ -202,16 +204,10 @@ function artwork(fronts: ElmFront[]) {
       c.restore();
     }
     if (f.blade === 'CLUB') {
-      // A glass-panelled stair door and a marquee. Only the transom and the reader board emit light.
+      // The club's lit transom above the opening.
       rect(547, 187, 162, 261, '#0f1017');
-      for (const x of [554, 629]) {
-        rect(x, 230, 72, 218, '#51313c');
-        rect(x + 7, 240, 58, 128, '#16152a');
-        rect(x + 7, 382, 58, 48, '#2b1b29');
-        for (let k = 0; k < 5; k++) rect(x + 8, 249 + k * 23, 56, 3, '#643548');
-      }
       rect(554, 191, 147, 33, '#622232');
-      text('UPSTAIRS', 628, 217, 24, 136, '#ffd99d');
+      text('NO COVER', 628, 217, 24, 136, '#ffd99d');
     }
     if (kitchen) {
       rect(0, 95, W, H, '#2e514c');
@@ -470,7 +466,18 @@ export function buildEastElm(city: CityView): void {
     const kitchen = f.stands[0]![0] === 'kitchen';
     const shop = f.stands[0]![0];
     const sheet = kitchen ? light : walls;
-    sheet.quad(-w, 0, 0.045, w, 0, 0.045, w, y, 0.045, -w, y, 0.045, uv(u, v + fascia, W, H - fascia));
+    if (f.blade === 'CLUB') {
+      const { x, half, h } = ORBIT_DOOR;
+      const panel = (left: number, right: number, bottom: number) => {
+        const pixels = W / f.width, high = (H - fascia) * (y - bottom) / y;
+        sheet.quad(left, bottom, 0.045, right, bottom, 0.045, right, y, 0.045, left, y, 0.045,
+          uv(u + (w + left) * pixels, v + fascia, (right - left) * pixels, high));
+      };
+      panel(-w, x - half, 0);
+      panel(x - half, x + half, h);
+      panel(x + half, w, 0);
+      buildOrbit(city, f.frame);
+    } else sheet.quad(-w, 0, 0.045, w, 0, 0.045, w, y, 0.045, -w, y, 0.045, uv(u, v + fascia, W, H - fascia));
     light.quad(-w, y, 0.18, w, y, 0.18, w, 4.5, 0.18, -w, 4.5, 0.18, uv(u, v, W, fascia));
     box(0, 3.44, 0.09, f.width, 1.06, 0.16, iron);
     for (const s of [-1, 1]) {
@@ -496,8 +503,7 @@ export function buildEastElm(city: CityView): void {
       for (const side of [-1, 1]) {
         const x = side * (edge + 0.01);
         light.quad(x, 2.67, 0.8 + side * 0.58, x, 2.67, 0.8 - side * 0.58, x, 3.23, 0.8 - side * 0.58, x, 3.23, 0.8 + side * 0.58, uv(MARQUEE_END, strip, 152, 62));
-        box(2.36 + side * 0.078, 0.85, 0.11, 0.043, 0.54, 0.075, 0xbc8559);
-        box(2.36 + side * 0.735, 0, 0.075, 0.068, 2.6, 0.116, 0x503038);
+        box(ORBIT_DOOR.x + side * (ORBIT_DOOR.half + 0.041), 0, 0.075, 0.09, 2.6, 0.116, 0x503038);
       }
       light.quad(1.65, 2.23, 0.085, 3.07, 2.23, 0.085, 3.07, 2.57, 0.085, 1.65, 2.57, 0.085, uv(u + 554, v + 191, 147, 33));
       city.overhangs.addOnWall(-edge, 0, 1, 0, 0, 2 * edge, 1.52, 2.61 + CURB_H, f.frame);

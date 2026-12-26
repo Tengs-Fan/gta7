@@ -92,6 +92,11 @@ export const CAST = {
     f: ['female_adult_01', 'female_adult_02', 'female_adult_03', 'female_adult_04', 'female_adult_05', 'female_adult_07', 'female_adult_08', 'female_adult_09', 'female_adult_11', 'female_adult_12', 'female_adult_13', 'female_adult_14', 'female_adult_15', 'female_adult_17', 'business_female_01', 'female_party_02', 'sports_female_02'],
   },
 } as const;
+const COMIC_CAST = [['male_adult_07'], ['female_party_02'], ['male_adult_13']] as const;
+const CLUB_GUESTS = {
+  m: CAST.civilian.m.filter(n => n !== 'male_adult_07' && n !== 'male_adult_13'),
+  f: CAST.civilian.f.filter(n => n !== 'female_party_02'),
+};
 /** Who looks the part of what someone wears for work (Appearance.wear, the bank's people): men, and women where there are any. */
 export const WORK_CAST: Readonly<Record<NonNullable<Appearance['wear']>, { m: readonly string[]; f: readonly string[] }>> = {
   guard: { m: ['security_male_01'], f: ['security_female_01'] },
@@ -448,6 +453,7 @@ varying vec2 vBadge;`)
     const kind = c.state === 'inVehicle' ? c.vehicle?.kind : undefined;
     if (local) list = CAST.player;
     else if (c.role === 'player') list = CAST.guest;
+    else if (c.comic !== undefined) list = COMIC_CAST[c.comic]!;
     else if (CONTACT_CAST[c.contact]) list = CONTACT_CAST[c.contact]!;
     else if (c.appearance.wear) list = WORK_CAST[c.appearance.wear][sex];
     else if (c.role === 'cop' || c.role === 'gang') list = CAST[c.role][sex];
@@ -456,7 +462,7 @@ varying vec2 vBadge;`)
     else if (kind === 'ambulance' && c.seat <= 1) list = CAST.medic;
     else if (kind === 'firetruck') list = CAST.fire;
     else if (c.act === 'work') list = CAST.docker[sex];
-    else list = CAST.civilian[sex];
+    else list = c.sit && c.brain?.indoors ? CLUB_GUESTS[sex] : CAST.civilian[sex];
     const at = Math.floor(hash(c.id, 7) * list.length);
     const person = castFrom(list.flatMap((n) => this.people.get(n) ?? []), at, this.cast, c);
     if (!person) return null;

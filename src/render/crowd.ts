@@ -2711,7 +2711,7 @@ export class CrowdView {
     const works = calm && c.act === 'work' && c.speed < 0.3 && !this.speakerOf(c) ? this.taskOf(c) : null;
     if (works) [a.task, a.taskFor] = [works.is, works.at];
     a.pleads = handsUp && c.sit <= 0 && c.speed < 0.3 && this.saysNow(c);
-    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : works ? 'work' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
+    a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : works ? 'work' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 && !local ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     if (customer && a.mode === 'move') a.mode = 'talk';
 
@@ -2742,6 +2742,14 @@ export class CrowdView {
     const ran = up && !armed && !fists && !held && !walk && c.speed > 2 ? 1 - smoothstep(RUNS_LOW - 0.6, RUNS_LOW, this.time - (this.ranFrom.get(c) ?? -Infinity)) : 0;
     a.crouch = Math.max(c.crouch, 0.42 * ran);
     a.aim = aim || fists || swingAt >= 0 ? 1 : 0;
+    if (c.ovation && a.mode === 'sit') {
+      // Roll back in the chair, then catch a breath. Keep the pelvis on the stool.
+      const t = c.ovation.age;
+      const end = c.ovation.finale ? 2.95 : 1.5;
+      a.aim = smoothstep(0, 0.25, t) * (1 - smoothstep(end - 0.44, end, t));
+      lean = (c.ovation.finale ? -0.065 : -0.13) + 0.065 * Math.sin(t * 21) - 0.09 * Math.sin(t * 5);
+      yaw = c.heading + 0.054 * Math.sin(t * 6);
+    }
     a.chest.setFromEuler(S.e.set(lean, yaw, 0, 'YXZ'));
     a.stance = aim || fists ? 1 : 0;
     a.brace = raised && long ? 1 : raised && weapon === 'pistol' ? 0.4 : 0;
@@ -2891,7 +2899,20 @@ export class CrowdView {
       b.fingers(1, phone ? HAND.phone : HAND.text);
       free = 1;
     }
-    if (a.mode === 'sit' && this.tall > LOOK_PIXELS) this.handsOnLap(b, reads ? 1 : 2);
+    if (local && calm && c.hailTimer > 0) {
+      // A short, vertical show of hands. Keep the palm out of the line of sight to the stage.
+      const weight = smoothstep(0, 0.33, c.hailTimer) * (1 - smoothstep(1.22, 1.65, c.hailTimer));
+      const at = S.pa.copy(S.shR).addScaledVector(high, 0.49 * b.k).addScaledVector(fwd, 0.16 * b.k).addScaledVector(left, -0.08 * b.k);
+      this.palmOn(b, 1, at, high, fwd, pole.copy(left).negate().addScaledVector(high, -0.7), 0.022, weight);
+      free &= ~2;
+    }
+    if (a.mode === 'sit' && this.tall > LOOK_PIXELS) {
+      this.handsOnLap(b, reads ? 1 : 2);
+      if (c.ovation?.finale && c.ovation.age > 0) {
+        this.applaud(c, b, c.ovation.age);
+        free = 0;
+      }
+    }
     free &= ~this.carrying(c, b, s, free);
     if (free & 1) b.fingers(0, HAND.relaxed);
     if (free & 2) b.fingers(1, HAND.relaxed);
@@ -3150,6 +3171,13 @@ export class CrowdView {
       m.wide = S.mouth.wide;
     }
     if (!c.alive) return;
+    if (c.ovation) {
+      const t = c.ovation.age, end = c.ovation.finale ? 3 : 1.5;
+      m.smile = smoothstep(0, 0.19, t) * (1 - smoothstep(end - 0.46, end, t));
+      m.open = m.smile * (0.54 + 0.22 * Math.sin(t * 21));
+      m.wide = 0.72 * m.smile;
+      return;
+    }
     const mode = c.brain?.mode;
     const talks = this.speakerOf(c);
     if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
@@ -3440,11 +3468,11 @@ export class CrowdView {
   }
 
   /** The hand `side` of a scanned body laid with its palm's middle at `at`, its fingers `along`, its palm to `face`, `deep` from the bone to what it lies on. */
-  private palmOn(b: Body, side: 0 | 1, at: THREE.Vector3, along: THREE.Vector3, face: THREE.Vector3, pole: THREE.Vector3, deep = 0.015): void {
+  private palmOn(b: Body, side: 0 | 1, at: THREE.Vector3, along: THREE.Vector3, face: THREE.Vector3, pole: THREE.Vector3, deep = 0.015, weight = 1): void {
     // (palm = along x thumb for the left hand, so thumb = palm x along.)
     const thumb = S.hold2.crossVectors(face, along).multiplyScalar(side ? -1 : 1);
     gripAt(side, S.holdEnd.set(0, 0, 0), along, thumb, HAND.open, S.gripR, GRASP.along, deep);
-    b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole);
+    b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole, weight);
   }
 
   /** The fist `side` of a scanned body closed round a rod at `at` along `dir` (its thumb's way). */
@@ -3452,6 +3480,24 @@ export class CrowdView {
     const along = S.d2.subVectors(at, b.p[ARMS[side] + 1]!);
     gripAt(side, S.holdEnd2.set(0, 0, 0), along, dir, HAND.grip, S.gripR);
     b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole);
+  }
+
+  /** Bring two open palms together below the chin. The elbow poles stay out to the sides. */
+  private applaud(c: Character, b: Body, t: number): void {
+    const weight = smoothstep(0, 0.29, t) * (1 - smoothstep(2.23, 2.89, t));
+    const period = 0.25 + hash(c.id, 9) * 0.09;
+    const gap = 0.122 * Math.abs(Math.sin((t - 0.33) * Math.PI / period));
+    const centre = S.pa.addVectors(S.shL, S.shR).multiplyScalar(0.5)
+      .addScaledVector(S.fwd, 0.39 * b.k).addScaledVector(S.up, (-0.105 + 0.023 * Math.cos(t * 8)) * b.k);
+    for (const side of [0, 1] as const) {
+      const sign = side ? -1 : 1;
+      const along = S.d1.copy(S.fwd).addScaledVector(S.up, 0.84 + sign * 0.26);
+      const thumb = S.d2.copy(S.up).addScaledVector(S.fwd, -0.8);
+      const at = S.pb.copy(centre).addScaledVector(S.left, sign * gap * b.k);
+      const pole = S.pole.copy(S.up).negate().addScaledVector(S.left, sign * 0.62);
+      gripAt(side, S.holdEnd.set(0, 0, 0), along, thumb, HAND.open, S.gripR, GRASP.along, 0.017);
+      b.hold(side, S.inst.makeTranslation(at.x, at.y, at.z), S.gripR, pole, weight);
+    }
   }
 
   /** The first `n` hands of someone seated, off the inside of his thighs and onto them. */

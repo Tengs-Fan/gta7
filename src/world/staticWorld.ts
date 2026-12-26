@@ -3,6 +3,7 @@
 
 import { makeContact } from '../core/collision';
 import { attractionOf, type AttractionSolid } from './attractions';
+import { addOrbit, inOrbit, ORBIT_BUILDING, ORBIT_TOP, RISER, STAGE } from './orbit';
 import { EAST_ELM, elmFronts, FOOTPRINT, onEastElm } from './eastElm';
 import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './constants';
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
@@ -17,7 +18,7 @@ import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './coun
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
 import { marketStalls, STALL } from './quays';
-import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, frameAt, IDENTITY } from './frame';
+import { inPlanRect, rectCentre, toWorld, worldBounds, worldX, worldZ, frameAt, IDENTITY, type Frame } from './frame';
 import { addProp, cellBlock, generateCity, headlandAt, insetRect, OPEN_SEA, PARAPET_H, rectContains, sandHeight, standingPlan, waterAt, type Block, type Building, type CityLayout, type District, type Garage, type Prop, type PropKind, type Ramp, type Rect, mkRect } from './layout';
 import { PLATFORM_SLAB, TOWER_H } from './monorail';
 import { TURBINE_BASE } from './offshore';
@@ -101,6 +102,7 @@ export class StaticWorld {
   /** The wall round the cemetery and its gate's piers, solid after the lanterns. */
   readonly cemeteryWall: readonly WallPiece[];
   readonly eastElm: ReturnType<typeof elmFronts>;
+  readonly orbit: Frame | undefined;
   /** What holds the streetcar's wires up, on a plan with a line. */
   readonly streetcar: StreetcarWires | null;
   private readonly surfaces: SurfaceGrid;
@@ -126,6 +128,8 @@ export class StaticWorld {
         poi.z = o.z + ((o.z - i.z) / d) * DOOR_TO_MARKER;
       }
     }
+    this.eastElm = elmFronts(this.layout, this.places);
+    this.orbit = [...this.eastElm.values()].find(f => f.blade === 'CLUB')?.frame;
     this.buildColliders();
     this.surfaces = buildSurfaceGrid(this.layout.decks.map((d) => worldBounds(d.frame, d.rect)), this.layout.ramps.map(rampBounds));
     // After every other collider, so each keeps its id.
@@ -167,7 +171,10 @@ export class StaticWorld {
       addNarrowsColliders(this.grid);
       addWayfindingColliders(this);
     }
-    this.eastElm = elmFronts(this.layout, this.places);
+    if (this.orbit) {
+      const r = this.layout.buildings.find(b => b.id === ORBIT_BUILDING)!.tiers[0]!;
+      addOrbit(this.grid, this.orbit, r.maxX - r.minX, r.maxZ - r.minZ);
+    }
     for (const { frame, stands } of this.eastElm.values()) {
       for (const [kind, x] of stands) {
         const [width, depth, height] = FOOTPRINT[kind];
@@ -297,7 +304,8 @@ export class StaticWorld {
   /** A box for each tier; that of the ground floor starts over the ceiling of the shops' rooms in it. */
   private addBuilding(b: Building): void {
     const rooms = this.places.rooms.filter((p) => p.spec.building === b.id);
-    b.tiers.forEach((t, i) => this.grid.addPlanBox(b.frame, t, i > 0 ? t.y0 : rooms.length ? Math.max(...rooms.map((p) => p.ceiling)) : 0, t.y1, 'building'));
+    const ceiling = this.orbit && b.id === ORBIT_BUILDING ? ORBIT_TOP : Math.max(0, ...rooms.map(p => p.ceiling));
+    b.tiers.forEach((t, i) => this.grid.addPlanBox(b.frame, t, i > 0 ? t.y0 : ceiling, t.y1, 'building'));
   }
 
   private addGarage(gar: Garage): void {
@@ -532,6 +540,7 @@ export class StaticWorld {
       }
     }
     for (const s of this.layout.sights) h = Math.max(h, sightFloor(s, x, z));
+    if (this.orbit && Math.abs(x - this.orbit.x) < 14 && inPlanRect(this.orbit, STAGE, x, z)) h = CURB_H + RISER;
     return Math.max(h, this.places.floorAt(x, z));
   }
 
@@ -566,7 +575,7 @@ export class StaticWorld {
   zoneName(x: number, z: number): string {
     const l = this.layout;
     for (const d of l.decks) if (inPlanRect(d.frame, d.rect, x, z)) return d.name;
-    if (onEastElm(l, x, z)) return EAST_ELM;
+    if (onEastElm(l, x, z) || this.orbit && inOrbit(this.orbit, x, z)) return EAST_ELM;
     const west = harbourZone(l, x, z);
     if (west) return west;
     const b = l.bounds;

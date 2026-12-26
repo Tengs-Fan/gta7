@@ -34,7 +34,8 @@ import { distanceCutoff, EXPLOSION_DUCK_RANGE, Glider, Mixer, mixTargets, OPEN_H
 import { Newsroom } from './newsroom';
 import { Radio } from './radio';
 import { PoliceScanner } from './scanner';
-import { eagerClips, SpeechBank } from './speech';
+import { eagerClips, playClip, SpeechBank } from './speech';
+import { inOrbit } from '../world/orbit';
 import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
 import { galleryLevel, InsidePassage } from './tideglass';
@@ -140,6 +141,7 @@ export class AudioEngine {
   /** Sources started by the talk station, the barks and the echoes, and how many still play. */
   readonly nodes = new NodeTally();
   private scanner: PoliceScanner | null = null;
+  private speech?: SpeechBank;
   private dialogue: Dialogue | null = null;
   private barks: Barks | null = null;
   /** Seconds until the next look for someone to greet the player or a cruiser to call on him to pull over. */
@@ -216,6 +218,7 @@ export class AudioEngine {
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
         this.radio.init(ctx, this.musicBus, this.noise, this.nodes);
         const speech = new SpeechBank(ctx);
+        this.speech = speech;
         speech.preload(eagerClips());
         this.scanner = new PoliceScanner(ctx, this.sfx, this.noise, speech, this.nodes);
         this.dialogue = new Dialogue(ctx, this.uiBus, speech, this.nodes);
@@ -371,6 +374,26 @@ export class AudioEngine {
       // The payphone at the end of Hollister Lane, ringing for whoever is within earshot.
       on('payphoneRing', (e) => this.payphoneRing(e.x, e.y, e.z)),
       // The shops one walks into: the bell over the door, the till, the alarm of one just robbed.
+      on('orbitCrowd', ({ kind }) => {
+        if (!this.ready() || !this.speech) return;
+        if (kind === 'prepare') return this.speech.preload(['orbit-chuckle', 'orbit-laugh']);
+        const ctx = this.ctx!;
+        const at = ctx.currentTime + this.sample;
+        void playClip({
+          ctx, bank: this.speech, id: 'orbit-' + kind, dest: this.sfx, at,
+          level: kind === 'chuckle' ? 0.28 : 0.69, still: () => !this.paused, tally: this.nodes, kind: 'club',
+        });
+        if (kind === 'laugh') {
+          // The last line earns a few hands, joining and falling away at different speeds.
+          for (let seat = 0; seat < 5; seat++) {
+            const out = this.out(seat * 0.31 - 0.62);
+            for (let j = 0; j < 5 + seat; j++) {
+              const t = at + 0.16 + seat * 0.117 + j * (0.289 - seat * 0.013) + Math.random() * 0.061;
+              this.noiseBurst(out, t, 0.079, 'bandpass', 1320 + seat * 216, 1, 0.064 + Math.random() * 0.055, 780);
+            }
+          }
+        }
+      }),
       on('shopSound', (e) => this.shopSound(e.x, e.y, e.z, e.kind)),
       on('shopAlarm', (e) => {
         if (this.ctx) this.alarms.push({ x: e.x, y: e.y, z: e.z, next: this.ctx.currentTime, until: this.ctx.currentTime + e.seconds });
@@ -1302,7 +1325,10 @@ export class AudioEngine {
       if (this.explosionTimer <= 0) this.explosionDist = Infinity;
     }
     this.updateAmbience(step, sim, inGame, t);
-    if (inGame) this.updateBarks(step, sim);
+    const listener = inGame ? this.me(sim).character.pos : null;
+    const club = sim.world.orbit;
+    const indoors = listener && club && listener.y < 2.6 && inOrbit(club, listener.x, listener.z);
+    if (inGame && !indoors) this.updateBarks(step, sim);
     if (inGame) this.newsroom!.update(step, sim, this.me(sim));
     // The radio is as present in the mix as the music volume lets it be heard (switched off or at 0: not at all).
     const radio = this.radio.playing ? clamp(this.volumes.music / RADIO_FULL, 0, 1) : 0;
@@ -1310,6 +1336,11 @@ export class AudioEngine {
       { inVehicle: this.inVehicle, radio, subtitleActive: this.subtitleTimer > 0, explosionDist: this.explosionDist, paused: this.paused, bigScreen: this.bigTimer > 0 || this.failTimer > 0 },
       this.mix,
     );
+    if (indoors) {
+      // Keep the dull rumble of Elm outside the hall, below the comic and audience.
+      m.amb *= 0.21;
+      m.ambLowpass = 780;
+    }
     this.mixer!.update(m, t, this.explosionTimer > 0);
   }
 

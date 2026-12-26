@@ -16,6 +16,7 @@ import { places } from './activities/places';
 import { bankMarkers, bankPrompt, useBank } from './bank';
 import { BOOK_CLUES } from './bookClues';
 import { CedarMarket } from './cedarMarket';
+import { Orbit } from './orbit';
 import { canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
 import { cowMarkers, cowPrompt, tipCow } from './farms';
@@ -121,12 +122,14 @@ export function gunCounter(world: StaticWorld, poi: { id: string; x: number; z: 
 export class Interactions {
   readonly markers: Marker[] = [];
   private readonly market?: CedarMarket;
+  private readonly orbit?: Orbit;
   private readonly bookmarks = new WeakMap<PlayerView, { next: number; until: number }>();
   private readonly mealDay = new WeakMap<PlayerView, number>();
   /** The spray bay each slot's car is in and has been served at. */
   private readonly sprayBusy = new Map<number, string | null>();
 
   constructor(private readonly sim: Sim) {
+    if (sim.world.orbit && sim.shopPeople && !sim.multiplayer) this.orbit = new Orbit(sim, sim.world.orbit);
     for (const poi of sim.world.layout.pois) {
       if (poi.kind === 'gunshop') this.markers.push(gunCounter(sim.world, poi, 'Press E to shop at Bang Bang Guns'));
       if (poi.kind === 'safehouse') this.markers.push({ id: poi.id, kind: 'save', x: poi.x, z: poi.z, radius: 1.5, label: 'Press E to save your game', color: 0x55ccff, ref: poi.id });
@@ -215,7 +218,7 @@ export class Interactions {
   prompt(slot: PlayerView = this.sim.players[0]!): string | null {
     const sim = this.sim;
     const m = this.current(slot);
-    if (!m) return this.streetPrompt(slot) ?? this.market?.offer(slot)?.label ?? null;
+    if (!m) return this.streetPrompt(slot) ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? null;
     if (m.kind === 'mission') {
       if (sim.missions.active) return null;
       return this.startBlock(slot, false) ?? m.label;
@@ -327,7 +330,7 @@ export class Interactions {
     const m = this.current(slot);
     if (!m) {
       if (slot.id !== 0) return;
-      const offer = this.market?.offer(slot);
+      const offer = this.orbit?.offer(slot) ?? this.market?.offer(slot);
       if (offer && !this.streetPrompt(slot)) {
         offer.accept?.();
         return;
@@ -519,7 +522,8 @@ export class Interactions {
     return item.price;
   }
 
-  update(_dt: number): void {
+  update(dt: number): void {
+    this.orbit?.update(dt);
     for (const slot of this.sim.players) this.updateSpray(slot);
     const s = propertyState(this.sim.progress);
     for (const m of this.markers) {

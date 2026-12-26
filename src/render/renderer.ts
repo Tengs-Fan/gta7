@@ -17,6 +17,8 @@ import { bankSeen } from '../sim/bank';
 import { homeSeen } from '../sim/home';
 import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
+import { worldX, worldZ } from '../world/frame';
+import { MIC } from '../world/orbit';
 import { hasWestwind } from '../world/westwind';
 import { rectContains } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -1450,6 +1452,15 @@ export class GameRenderer {
   private syncSceneKey(sim: ViewState, dark: number): void {
     const { at, light } = this.crowd.sceneKey;
     const scene = sim.missions.scene;
+    if (!scene && this.city.orbit?.visible && sim.world.orbit) {
+      // Reuse the dialogue key for the pool of light under the club's centre rig.
+      const f = sim.world.orbit;
+      at.value.set(worldX(f, MIC.x - 0.64, -7.22), 3.16, worldZ(f, MIC.x - 0.64, -7.22));
+      const k = 2.85 / Math.max(this.renderer.toneMappingExposure, 0.1);
+      light.value.setRGB(k, k * 0.64, k * 0.41);
+      this.keyScene = null;
+      return;
+    }
     if (!scene || dark <= 0) {
       this.keyScene = null;
       light.value.setRGB(0, 0, 0);
