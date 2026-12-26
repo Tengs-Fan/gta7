@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
+import { DriverCabin } from '../../src/render/driverCabin';
 import { DriverMirror } from '../../src/render/driverMirror';
 import { cabinLayout, setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
@@ -123,6 +124,26 @@ describe('cockpit wing mirrors', () => {
       expect(visible(0, 8)).toBe(false);
     }
     mirror.dispose();
+  });
+
+  it('marks opaque seat-view surfaces for reflection filtering, leaving glass and readings alone', () => {
+    const cabin = new DriverCabin('sedan');
+    const opaque: string[] = [];
+    cabin.group.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const m = o.material as THREE.Material;
+      const source = m instanceof THREE.ShaderMaterial ? m.fragmentShader : THREE.ShaderLib.basic.fragmentShader;
+      const shader = { fragmentShader: source } as THREE.WebGLProgramParametersWithUniforms;
+      m.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      if (m.transparent) expect(shader.fragmentShader).toBe(source);
+      else {
+        const mark = Number(/gl_FragColor\.a = ([\d.]+);/.exec(shader.fragmentShader)?.[1]);
+        expect(mark, o.name).toBeGreaterThan(1);
+        opaque.push(o.name);
+      }
+    });
+    expect(opaque).toEqual(expect.arrayContaining(['driver-wheel', 'driver-instruments', 'driver-trim', 'driver-mirror-left', 'driver-mirror-right']));
+    cabin.dispose();
   });
 
   it('captures the road behind without recursion, keeping lights and restoring renderer state', () => {

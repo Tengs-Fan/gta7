@@ -9,6 +9,7 @@ import { DriverMirror } from './driverMirror';
 import { DriverDash } from './driverDash';
 import { DriverGauges } from './driverGauges';
 import { WHEEL_LOCK } from './crowd';
+import { omitCabinFromHistory } from './waterMirror';
 
 /** The close interior travels inside the actual exterior model. */
 export class DriverCabin implements DriverMount {
@@ -45,6 +46,7 @@ export class DriverCabin implements DriverMount {
     this.dash = new DriverDash(kind, layout, this.gauges.group.position);
     this.glass = new DriverWindscreen(kind, layout);
     this.group.add(this.rim.group, this.gauges.group, this.dash.group, this.glass.group, this.mirror.group);
+    omitCabinFromHistory(this.group);
   }
 
   sync(v: Vehicle, view: VehicleView, dt: number, rain: number, night: number, time: number, station = 'RADIO OFF', key?: THREE.Vector3): void {

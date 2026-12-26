@@ -15,6 +15,19 @@ const MIRROR_REACH = 90;
 /** The copy's size, a share of the frame's: the ripples blur what they mirror by more than this loses. */
 export const MIRROR_SHARE = 1 / 3;
 
+// The HDR frame keeps alpha through the air pass. Mark opaque cabin pixels well above
+// additive lighting, even at the edge of a seat after MSAA and the three-by-three filter.
+// The canvas clamps them to opaque. Rain, glass and the dial overlay blend as usual.
+const CABIN_ALPHA = 8192;
+export function omitCabinFromHistory(cabin: THREE.Group): void {
+  cabin.traverse((part) => {
+    if (!(part instanceof THREE.Mesh) || part.material.transparent) return;
+    part.material.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <tonemapping_fragment>', `gl_FragColor.a = ${CABIN_ALPHA}.0;\n#include <tonemapping_fragment>`);
+    };
+  });
+}
+
 /**
  * GLSL bankRead(at): the last frame's colour where the world point `at` stood in it, and in .a how far to trust it. Past
  * the picture's edge it is read back inwards, a street's fronts being much alike, until it is half a picture out.
@@ -26,7 +39,9 @@ vec4 bankRead( vec3 at ) {
   vec2 uv = c.xy / c.w * 0.5 + 0.5;
   vec2 past = max( abs( uv - 0.5 ) - 0.5, 0.0 );
   float w = 1.0 - smoothstep( 0.35, 0.7, max( past.x, past.y ) );
-  return vec4( textureLod( uBankTex, 1.0 - abs( 1.0 - abs( uv ) ), 0.0 ).rgb * w, w );
+  vec4 bank = textureLod( uBankTex, 1.0 - abs( 1.0 - abs( uv ) ), 0.0 );
+  // Valid inverse depths stop at 10 m^-1. Leave the sky where the cabin blocked every sample.
+  return bank.a < -10.0 ? vec4( 0.0 ) : vec4( bank.rgb * w, w );
 }
 `;
 
@@ -68,8 +83,14 @@ varying vec2 vUv;
 uniform sampler2D tDiffuse;
 uniform sampler2D tDepth;
 uniform mat4 invViewProjection;
+uniform vec2 horizon;
 uniform bool acrossBay;
 uniform bool wetStreet;
+const float cabin = ${(CABIN_ALPHA / 256).toFixed(1)};
+vec4 outsideAt( vec2 uv ) {
+  vec4 s = textureLod( tDiffuse, uv, 0.0 );
+  return s.a > cabin ? vec4( 0.0 ) : vec4( min( s.rgb, vec3( 4.0 ) ), 1.0 );
+}
 vec4 mirrorFootprint( sampler2D source, vec2 d ) {
   return 0.25 * ( textureLod( source, vUv + d, 0.0 ) + textureLod( source, vUv - d, 0.0 )
     + textureLod( source, vUv + vec2( d.x, -d.y ), 0.0 ) + textureLod( source, vUv + vec2( -d.x, d.y ), 0.0 ) );
@@ -92,6 +113,16 @@ void main() {
       else if ( wetStreet ) storedDepth = -p.w;
     }
   } else c = textureLod( tDiffuse, vUv, 0.0 );
+  if ( c.a > cabin ) {
+    // A seat or pillar covered the bank. Borrow nearby colour through the windows
+    // along the horizon. No depth here, so neither the street nor the sea can hit it.
+    float y = clamp( horizon.x + horizon.y * ( vUv.x - 0.5 ), 0.05, 0.95 );
+    vec4 light = outsideAt( mix( vUv, vec2( 0.5, y ), vec2( 0.13, 0.67 ) ) )
+               + outsideAt( vec2( mix( vUv.x, 0.5, 0.65 ), y ) );
+    if ( light.a == 0.0 ) light = outsideAt( vec2( 0.5 + ( 0.5 - vUv.x ) * 0.25, y ) );
+    c.rgb = light.rgb / max( light.a, 1.0 );
+    storedDepth = light.a > 0.0 ? 0.0 : -256.0;
+  }
   ${FINITE('c')}
   // A lamp brighter than this would leave one white texel hopping about in the ripples.
   gl_FragColor = vec4( min( c.rgb, vec3( 4.0 ) ), storedDepth );
@@ -107,6 +138,7 @@ export class WaterMirrorPass extends Pass {
   wet = 0;
   depth: THREE.DepthTexture | null = null;
   private readonly inverse = new THREE.Matrix4();
+  private readonly horizon = new THREE.Vector2();
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private readonly quad: FullScreenQuad;
   private readonly copy: THREE.ShaderMaterial;
@@ -123,7 +155,7 @@ export class WaterMirrorPass extends Pass {
       name: 'water-mirror', depthTest: false, depthWrite: false, toneMapped: false,
       uniforms: {
         tDiffuse: { value: null }, tDepth: { value: null }, invViewProjection: { value: this.inverse },
-        acrossBay: { value: false }, wetStreet: { value: false },
+        acrossBay: { value: false }, wetStreet: { value: false }, horizon: { value: this.horizon },
       },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 1.0, 1.0 ); }',
       fragmentShader: COPY,
@@ -169,6 +201,10 @@ export class WaterMirrorPass extends Pass {
     uniforms.wetStreet!.value = street;
     uniforms.tDepth!.value = coast || street ? this.depth : null;
     if (coast || street) this.inverse.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
+    // Project a horizontal ray, keeping the slope of the horizon on a banked road.
+    const p = this.camera.projectionMatrix.elements;
+    const scale = Math.abs(at[5]!) > 1e-5 ? p[5]! / at[5]! : 0;
+    this.horizon.set(0.5 + 0.5 * scale * at[9]!, -scale * at[1]! / p[0]!);
     renderer.setRenderTarget(this.target);
     this.quad.render(renderer);
     this.u.uBankTex.value = this.target.texture;

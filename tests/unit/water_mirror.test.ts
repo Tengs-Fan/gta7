@@ -15,9 +15,10 @@ function setup(coast?: (x: number, z: number) => boolean) {
     camera.updateMatrixWorld(true);
   };
   const setRenderTarget = vi.fn();
-  const renderer = { setRenderTarget, render: vi.fn() } as unknown as THREE.WebGLRenderer;
+  const render = vi.fn<(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>) => void>();
+  const renderer = { setRenderTarget, render } as unknown as THREE.WebGLRenderer;
   const frame = new THREE.WebGLRenderTarget(8, 8);
-  return { u, camera, pass, at, setRenderTarget, draw: () => pass.render(renderer, frame, frame) };
+  return { u, camera, pass, at, render, setRenderTarget, draw: () => pass.render(renderer, frame, frame) };
 }
 
 describe('the water mirror', () => {
@@ -26,6 +27,23 @@ describe('the water mirror', () => {
     expect(nearestWater([CANAL, BASIN], 270, 10)).toBe(BASIN);
     expect(nearestWater([CANAL, BASIN], 0, 200)).toBeNull();
     expect(nearestWater([], 0, 0)).toBeNull();
+  });
+
+  it('looks for outside colour at eye level through turns, including a banked camera without scene depth', () => {
+    const { camera, pass, at, render, draw } = setup();
+    for (const [pitch, yaw, roll] of [[-0.24, 1.45, 0.14], [0.06, -0.8, -0.09]] as const) {
+      camera.rotation.set(pitch, yaw, roll, 'YXZ');
+      at(0, 40);
+      draw();
+      const line = render.mock.lastCall![0].material.uniforms.horizon!.value as THREE.Vector2;
+      for (const off of [-0.6, 0.5]) {
+        const p = camera.position.clone().addScaledVector(new THREE.Vector3(-Math.sin(yaw + off), 0, -Math.cos(yaw + off)), 30);
+        p.project(camera);
+        expect(line.x + 0.5 * p.x * line.y).toBeCloseTo(0.5 + 0.5 * p.y, 6);
+      }
+    }
+    expect(render).toHaveBeenCalledTimes(2);
+    pass.dispose();
   });
 
   it('keeps the frame and its view by still water, and nothing in dry streets away from it', () => {
