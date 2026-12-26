@@ -10,11 +10,12 @@ import { clamp } from '../core/math';
 import type { Appearance, Character } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { SKELETON } from '../sim/pose';
+import { WetClothes } from './people/wetClothes';
 import { trunkOf, type Trunk } from './people/carry';
 import { castFrom, doubleOf, TWINS_WITHIN, type Cast } from './people/casting';
 import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
 import { azurPatch } from './textures/azur';
-import { CLOTH_MAP, CLOTH_PARS, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
+import { CLOTH_MAP, CLOTH_PARS, CLOTH_WET, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
 import { addLate, decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
@@ -72,6 +73,7 @@ interface State {
   cast: Cast<Person>;
   body: Body;
   dye: Float32Array;
+  wet: WetClothes;
   frame: number;
 }
 
@@ -427,9 +429,15 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
       .replace('#include <common>', `#include <common>
 flat varying vec4 vTop;
 flat varying vec4 vLegs;
-varying vec2 vBadge;`)
+varying vec3 vCloth;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-	vBadge = vec2( -position.x, position.y - 1.29 ) / 0.37 + 0.5;
+	vCloth.xy = vec2( -position.x, position.y - 1.29 ) / 0.37 + 0.5;
+	float soak = boneTexel( ${SHIFTS_AT} ).w;
+	float rain = boneTexel( ${SHIFTS_AT + 1} ).w;
+	float tide = boneTexel( ${SHIFTS_AT + 2} ).w;
+	float shoulder = smoothstep( 0.6, 1.42, position.y );
+	float cuffs = smoothstep( 0.0, 0.09, tide ) * ( 1.0 - smoothstep( tide - 0.08, tide + 0.03, position.y ) );
+	vCloth.z = max( soak, max( cuffs, rain * ( 0.27 + 0.62 * shoulder ) ) );
 	vTop = boneTexel( ${DYE_AT} );
 	vLegs = boneTexel( ${DYE_AT + 1} );
 	// Keep the sleeve bands and the jacket dye off the shoes that share their part of the atlas.
@@ -437,7 +445,8 @@ varying vec2 vBadge;`)
 	if ( own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3} ) vTop.a = -1.0;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${CLOTH_PARS}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>${CLOTH_MAP}`);
+      .replace('#include <map_fragment>', `#include <map_fragment>${CLOTH_MAP}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${CLOTH_WET}`);
   }
 
   /**
@@ -496,7 +505,7 @@ varying vec2 vBadge;`)
       const cast = this.castOf(c, local);
       if (!cast) return false;
       const person = cast.person;
-      s = { person, cast, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height), dye: cast.dye, frame: -10 };
+      s = { person, cast, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height), dye: cast.dye, wet: new WetClothes(), frame: -10 };
       this.states.set(c, s);
     }
     // (The player may have bought new clothes.)
@@ -624,7 +633,7 @@ varying vec2 vBadge;`)
   }
 
   /** Draws the character begun: `tall` his height on screen in pixels, `fade` his share of the screen's pixels. */
-  finish(c: Character, tall: number, fade: number): void {
+  finish(c: Character, tall: number, fade: number, shower = 0): void {
     const s = this.now;
     if (!s) return;
     if (!this.posed) {
@@ -652,6 +661,7 @@ varying vec2 vBadge;`)
     s.body.p[HEAD]!.toArray(this.heads, row * 3);
     let level = 0;
     while (level < P.lods.length - 1 && tall < LOD_PIXELS[level]!) level++;
+    s.wet.step(c, this.dt, shower);
     this.write(s, row, level);
     const b = P.lods[level]!;
     if (b.n >= MAX_EACH) return;
@@ -723,6 +733,11 @@ varying vec2 vBadge;`)
         o += 4;
       }
     }
+    // Facial offsets occupy xyz. Their spare w components are also present on the distant rigs.
+    const wet = start + SHIFTS_AT * 4;
+    d[wet + 3] = s.wet.soaked;
+    d[wet + 7] = s.wet.rain;
+    d[wet + 11] = s.wet.line;
     o = start + HANDS_AT * 4;
     for (const h of hands) {
       d[o++] = h.pose;

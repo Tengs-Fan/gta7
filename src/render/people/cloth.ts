@@ -100,7 +100,7 @@ export const CLOTH_PARS = `
 uniform vec4 clothKeys[ 2 ];
 uniform float clothCut;
 uniform sampler2D backPatch;
-varying vec2 vBadge;
+varying vec3 vCloth;
 uniform vec2 clothApart;
 flat varying vec4 vTop;
 flat varying vec4 vLegs;
@@ -147,7 +147,7 @@ export const CLOTH_MAP = `
 		diffuseColor.rgb *= 1.0 - 0.63 * cut.z;
 		float light = clamp( pow( cut.y, 0.57 ), 0.27, 1.65 ) * weave;
 		if ( clothPx.y > 110.0 && clothPx.y < 405.0 && abs( clothPx.x - 512.0 ) < 144.0 ) {
-			vec4 badge = texture2D( backPatch, vBadge );
+			vec4 badge = texture2D( backPatch, vCloth.xy );
 			diffuseColor.rgb = mix( diffuseColor.rgb, badge.rgb * light, badge.a );
 		}
 		if ( abs( clothPx.x - 512.0 ) > 214.0 && clothPx.y > 490.0 && clothPx.y < 850.0 ) {
@@ -178,4 +178,13 @@ export const CLOTH_MAP = `
 		float legFolds = clothCut > 0.5 ? pow( legs.y, 0.75 ) : foldsOf( legs.y, clothKeys[ 1 ] );
 		diffuseColor.rgb = mix( c, vTop.rgb * topFolds * weave, top.x * vTop.a );
 		diffuseColor.rgb = mix( diffuseColor.rgb, vLegs.rgb * legFolds * weave, legs.x * vLegs.a );
+	}`;
+
+// Applied after the skin shader identifies areas of exposed skin.
+export const CLOTH_WET = `
+	// Water darkens cloth and tightens the highlight. Keep skin, eyes and hair on their own response.
+	if ( vCloth.z > 0.0 && vMapUv.x < 0.5 ) {
+		float wet = vCloth.z * ( 1.0 - skinHere );
+		diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.39, 0.44, 0.48 ), wet );
+		roughnessFactor = mix( roughnessFactor, min( roughnessFactor, 0.38 ), wet );
 	}`;

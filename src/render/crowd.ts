@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { WeatherState } from '../sim/weather';
 import type { CoverMap } from './rainCover';
 import { umbrellaGeometry } from './rainUmbrella';
+import { rainOnClothes } from './people/wetClothes';
 import { canopyColour, holdUmbrella, inTheRain, roomAbove } from './people/umbrella';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
@@ -1875,7 +1876,10 @@ export class CrowdView {
   private endFar(): void {
     if (this.avatars.posing) {
       this.skirtAt = -1;
-      this.avatars.finish(this.posing!, this.tall, this.drawFade);
+      const c = this.posing!;
+      const rain = this.weather?.rain ?? 0;
+      const shower = rain > 0 ? rainOnClothes(c, rain, this.rainCover, this.loads.get(c)?.canopy) : 0;
+      this.avatars.finish(c, this.tall, this.drawFade, shower);
       return;
     }
     if (this.skirtAt >= 0) {
