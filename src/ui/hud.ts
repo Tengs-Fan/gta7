@@ -13,9 +13,8 @@ import type { DamageKind } from '../sim/combat';
 import { COUNTY_ZONES } from '../sim/dispatch';
 import { CEDAR_PIER, HARBOUR, NARROWS } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT, SLIPWAY } from '../world/country/inlet';
-import { BRIDGE_BOX, isKestrel, KESTREL, KESTREL_BRIDGE } from '../world/country/kestrel';
-import { isRavenHead, RAVEN } from '../world/country/raven';
-import { rectContains } from '../world/layout';
+import { KESTREL, KESTREL_BRIDGE } from '../world/country/kestrel';
+import { RAVEN } from '../world/country/raven';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import type { BigStyle, SimEvents } from '../sim/events';
 import { bankStatus } from '../sim/bank';
@@ -183,11 +182,6 @@ export function routeMetres(route: readonly V2[]): number {
     total += dist2(a.x, a.z, b.x, b.z);
   }
   return total;
-}
-
-/** A destination on a neighbouring switchback can be a kilometre away by road. */
-function onMountainRoute(p: V2): boolean {
-  return rectContains(BRIDGE_BOX, p.x, p.z) || isKestrel(p.x, p.z) || isRavenHead(p.x, p.z);
 }
 
 /** How far along the planned route (m) trimRoute looks for the player: well past a second's drive at top speed. */
@@ -1271,7 +1265,7 @@ export class Hud {
     const distance = Math.hypot(dx, dz);
     const liningUp = !this.waypoint && (job?.kind === 'seawall' || job?.kind === 'scramble') && job.stage === 'approach';
     const near = docking ? distance <= objective.radius : racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : waypointReach(target.x, target.z));
-    const metres = this.waypoint && this.routeShown.length > 1 && (onMountainRoute(p) || onMountainRoute(target))
+    const metres = this.waypoint && this.routeShown.length > 1 && sim.world.layout.plan.name === 'lakefront'
       ? routeMetres(this.routeShown) : distance;
     const distanceText = near ? docking ? 'STOP' : racing ? 'NOW' : 'HERE' : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
     if (el.navDistance!.textContent !== distanceText) el.navDistance!.textContent = distanceText;

@@ -23,11 +23,12 @@ import { WESTWIND } from '../world/westwind';
 import { CEDAR_LANDING } from '../world/country/harbour';
 import { isKestrel } from '../world/country/kestrel';
 import { rectContains, standingPlan } from '../world/layout';
-import { laneAlong, type RoadNetwork } from '../world/roads';
+import { laneAlong, laneX, laneZ, type Lane, type RoadNetwork } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { BLIP_ICONS } from './blipIcons';
 import { paintMap, paintTurf, RADAR, turfBlocks } from './cityMap';
 import { kestrelDirections } from './kestrelDirections';
+import { pierDirections, pierHead } from './pierDirections';
 
 export const MAP_SCALE = 1; // pixels per metre in the pre-rendered image
 const PACKAGE_COLOR = '#f5cd80';
@@ -593,9 +594,9 @@ export function drawLegendIcon(canvas: HTMLCanvasElement, id: string, dpr: numbe
 const ROUTE_ON_ROAD = 12;
 /** Default distance at which the HUD clears a waypoint. */
 export const ROUTE_NEAR = 20;
-/** Keep the last turn visible behind the lodge and at the tram station drive. */
+/** Keep the last turn visible at the lodge, tram stations and pier gangways. */
 export function waypointReach(x: number, z: number): number {
-  return isKestrel(x, z) ? 6 : ROUTE_NEAR;
+  return isKestrel(x, z) || pierHead(x, z) ? 6 : ROUTE_NEAR;
 }
 /** What turning round costs (m) on top of the drive back: the GPS has a car turn back only when that is clearly shorter. */
 const ROUTE_TURN_BACK = 40;
@@ -605,7 +606,8 @@ const ROUTE_BY = 100;
 /**
  * Road-following GPS route (list of world points) from the player to a target. A car on a road is led on to the
  * junction ahead and on from there without turning straight back (as DriverAI plans), unless turning back to the
- * junction behind is clearly shorter (the target is behind him); on foot, or off the road, it starts at the nearest one.
+ * junction behind is clearly shorter (the target is behind him). A pedestrian already on a Lakefront street can take
+ * either end of it, or stop at a destination partway along the street.
  * Its points are the junctions; with `bends` also those of the streets between them that bend.
  */
 export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId = 0, bends = false, by?: { x: number; z: number }): Array<{ x: number; z: number }> {
@@ -639,29 +641,63 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
   if (v?.spec.class === 'boat' || Math.hypot(pp.x - tx, pp.z - tz) < waypointReach(tx, tz)) return [{ x: pp.x, z: pp.z }, { x: tx, z: tz }];
   const from = { x: pp.x, z: pp.z }, target = { x: tx, z: tz };
   if (sim.world.layout.plan.name === 'lakefront') {
-    const route = kestrelDirections(from, target, (a, b, heading, onStreet) =>
-      streetRoute(sim.roads, a, b, heading, bends, by, onStreet), v?.heading);
-    if (route) return route;
+    const land = (start: V2, end: V2) => {
+      const yaw = start === from ? v?.heading : undefined;
+      return kestrelDirections(start, end, (a, b, heading) =>
+        streetRoute(sim.roads, a, b, heading, bends, by), yaw)
+        ?? streetRoute(sim.roads, start, end, yaw, bends, by);
+    };
+    return pierDirections(sim.world.layout, from, target, land) ?? land(from, target);
   }
   return streetRoute(sim.roads, from, target, v?.heading, bends, by);
 }
 
-function streetRoute(roads: RoadNetwork, pp: V2, target: V2, heading: number | undefined, bends: boolean, by?: V2, onStreet = false): V2[] {
+/** Add only the bend points between the two positions, in travel order. */
+function laneSpan(out: V2[], lane: Lane, start: number, end: number): void {
+  if (!lane.pts || !lane.cum) return;
+  const dir = end > start ? 1 : -1;
+  for (let i = dir > 0 ? 0 : lane.cum.length - 1; i >= 0 && i < lane.cum.length; i += dir) {
+    const s = lane.cum[i]!;
+    if ((s - start) * dir > 0 && (end - s) * dir > 0) out.push({ x: lane.pts[i * 2]!, z: lane.pts[i * 2 + 1]! });
+  }
+}
+
+function streetRoute(roads: RoadNetwork, pp: V2, target: V2, heading: number | undefined, bends: boolean, by?: V2): V2[] {
+  const lake = roads.layout.plan.name === 'lakefront';
   const b = roads.nearestNode(target.x, target.z);
-  const on = onStreet || heading !== undefined ? roads.nearestLane(pp.x, pp.z, heading) : null;
+  const start = heading !== undefined || (lake && roads.isOnRoad(pp.x, pp.z)) ? roads.nearestLane(pp.x, pp.z, heading) : null;
+  const on = start && start.dist <= ROUTE_ON_ROAD ? start.lane : null;
+  const near = lake && !by ? roads.nearestLane(target.x, target.z) : null;
+  const end = near && near.dist <= ROUTE_ON_ROAD && near.s > 0 && near.s < near.lane.length ? near : null;
+  const pts = [{ x: pp.x, z: pp.z }];
+  const finish = () => {
+    // Turn towards a sidewalk pin once abreast of it. An early diagonal crosses trees on the kerb.
+    if (bends && end && end.dist > 2) pts.push({ x: laneX(end.lane, end.s), z: laneZ(end.lane, end.s) });
+    pts.push(target);
+    return pts;
+  };
+  if (on && end && ((on.from === end.lane.from && on.to === end.lane.to) || (on.from === end.lane.to && on.to === end.lane.from))) {
+    if (bends) laneSpan(pts, on, laneAlong(on, pp.x, pp.z), laneAlong(on, target.x, target.z));
+    return finish();
+  }
   const len = (r: number[]) => {
     let l = Math.hypot(roads.nodes[r[0]!]!.x - pp.x, roads.nodes[r[0]!]!.z - pp.z);
     for (let i = 1; i < r.length; i++) l += Math.hypot(roads.nodes[r[i]!]!.x - roads.nodes[r[i - 1]!]!.x, roads.nodes[r[i]!]!.z - roads.nodes[r[i - 1]!]!.z);
     return l;
   };
   const to = (goal: number): number[] | null => {
-    if (!on || on.dist > ROUTE_ON_ROAD) return roads.findRoute(roads.nearestNode(pp.x, pp.z).id, goal);
-    const { lane } = on;
-    const ahead = roads.findRoute(lane.to, goal, lane.from) ?? roads.findRoute(lane.to, goal);
-    const back = roads.findRoute(lane.from, goal);
-    return ahead && (!back || len(ahead) <= len(back) + ROUTE_TURN_BACK) ? ahead : back;
+    if (!on) return roads.findRoute(roads.nearestNode(pp.x, pp.z).id, goal);
+    const ahead = roads.findRoute(on.to, goal, heading === undefined ? -1 : on.from) ?? roads.findRoute(on.to, goal);
+    const back = roads.findRoute(on.from, goal);
+    const turn = heading === undefined ? 0 : ROUTE_TURN_BACK;
+    return ahead && (!back || len(ahead) <= len(back) + turn) ? ahead : back;
   };
-  let route = to(b.id);
+  let route: number[] | null;
+  if (end) {
+    // A pin on Maple Causeway or Coyote Pass may be hundreds of metres from either junction.
+    const first = to(end.lane.from), last = to(end.lane.to);
+    route = first && (!last || len(first) + end.s <= len(last) + end.lane.length - end.s) ? first : last;
+  } else route = to(b.id);
   if (by && route) {
     const { id } = roads.nearestNode(by.x, by.z);
     const [first, rest] = [to(id), roads.findRoute(id, b.id)];
@@ -669,22 +705,14 @@ function streetRoute(roads: RoadNetwork, pp: V2, target: V2, heading: number | u
     if (whole && len(whole) < len(route) + ROUTE_BY) route = whole;
   }
   if (!route) return [];
-  const pts = [{ x: pp.x, z: pp.z }];
-  if (bends && on && on.dist <= ROUTE_ON_ROAD && on.lane.pts) {
-    // The rest of the street he is on, or what he has driven of it, back.
-    const { cum, pts: p } = on.lane;
-    const s = laneAlong(on.lane, pp.x, pp.z);
-    const street = Array.from(cum!, (c, k) => ({ c, x: p[k * 2]!, z: p[k * 2 + 1]! }));
-    const rest = route[0] === on.lane.to ? street.filter((q) => q.c > s) : street.filter((q) => q.c < s).reverse();
-    for (const { x, z } of rest) pts.push({ x, z });
-  }
+  if (bends && on) laneSpan(pts, on, laneAlong(on, pp.x, pp.z), route[0] === on.to ? Infinity : -Infinity);
   route.forEach((id, i) => {
     const p = bends && i > 0 ? roads.lanes.find((l) => l.from === route[i - 1] && l.to === id)?.pts : null;
     if (p) for (let k = 0; k < p.length; k += 2) pts.push({ x: p[k]!, z: p[k + 1]! });
     pts.push({ x: roads.nodes[id]!.x, z: roads.nodes[id]!.z });
   });
-  pts.push({ x: target.x, z: target.z });
-  return pts;
+  if (bends && end) laneSpan(pts, end.lane, route.at(-1) === end.lane.to ? Infinity : -Infinity, end.s);
+  return finish();
 }
 
 export function insideLand(sim: ViewState, x: number, z: number): boolean {

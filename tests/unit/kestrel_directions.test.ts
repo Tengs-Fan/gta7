@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { V2 } from '../../src/core/math';
 import { TRAM_START } from '../../src/sim/activities/tramRun';
 import { Sim } from '../../src/sim/sim';
 import { exploration } from '../../src/ui/exploration';
-import { routeMetres, trimRoute } from '../../src/ui/hud';
-import { gpsRoute, ROUTE_NEAR, waypointReach } from '../../src/ui/mapRender';
+import { Hud, routeMetres, trimRoute } from '../../src/ui/hud';
+import { gpsRoute, MAP_SCALE, MapImage, ROUTE_NEAR, waypointReach } from '../../src/ui/mapRender';
 import { MARKET, MARKET_BAY } from '../../src/world/country/harbour';
 import {
   BRIDGE_BOX, KESTREL_LENGTH, kestrelPoint, kestrelProjection, kestrelTrailEdge, SUMMIT, TURNOUTS,
@@ -13,6 +13,7 @@ import { FIREPLACE, PLATFORMS } from '../../src/world/country/kestrelVenues';
 import { PAVILION, seawallPoint, SUMMIT_TRAILS, trailEdge } from '../../src/world/country/raven';
 import { rectCX } from '../../src/world/layout';
 import { lineLength, pointAt } from '../../src/world/outline';
+import { FakeElement, installPage } from './fake_dom';
 import { input, placeInCar, step, teleport, world } from './helpers';
 
 const w = world();
@@ -45,6 +46,53 @@ function clear(path: V2[]): boolean {
 }
 
 describe('Kestrel free-roam GPS', () => {
+  it('draws the shorter continuation across Maple Causeway and reverses the radar line when walking back', () => {
+    installPage();
+    try {
+      const sim = fresh();
+      teleport(sim, -684, -266);
+      const map = new MapImage(w);
+      const hud = new Hud(new FakeElement('div') as unknown as HTMLElement, map);
+      hud.bind(sim);
+      const view = hud as unknown as { radarCtx: CanvasRenderingContext2D; el: Record<string, FakeElement> };
+      let path: V2[] = [], purple: V2[] = [];
+      const point = (x: number, z: number) => path.push({ x: map.minX + x / MAP_SCALE, z: map.minZ + z / MAP_SCALE });
+      const record = {
+        beginPath: () => { path = []; }, moveTo: point, lineTo: point,
+        stroke: () => { if (view.radarCtx.strokeStyle === '#c04fff') purple = path; },
+      };
+      view.radarCtx = new Proxy(view.radarCtx, { get: (ctx, key) => Reflect.get(record, key) ?? Reflect.get(ctx, key) });
+      const frame = (dt: number, sign: number) => {
+        purple = [];
+        hud.update(dt, sim, Math.PI, false, null, sim.time);
+        expect(purple[0]!.x).toBeCloseTo(sim.playerPos().x, 6);
+        expect(purple.at(-1)).toEqual(hud.waypoint);
+        for (let i = 1; i < purple.length; i++) expect((purple[i]!.x - purple[i - 1]!.x) * sign).toBeGreaterThanOrEqual(0);
+        const metres = Math.round(length(purple));
+        expect(view.el.navDistance!.textContent).toBe(`${metres} m`);
+        return metres;
+      };
+      hud.waypoint = { x: -470, z: -268 };
+      expect(frame(1 / 60, 1)).toBe(214);
+      step(sim, 0.6, input({ cameraYaw: Math.PI / 2, moveZ: 1 }));
+      const closer = frame(0.6, 1);
+      expect(closer).toBeLessThan(214);
+      step(sim, 1, input({ cameraYaw: -Math.PI / 2, moveZ: 1 }));
+      expect(frame(1, 1)).toBeGreaterThan(closer);
+      hud.waypoint = { x: -840, z: -268 };
+      expect(frame(1 / 60, -1)).toBeLessThan(158);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('stops at a pin partway across Coyote Pass instead of turning back from the far end', () => {
+    const pass = { x: -1626, z: 86 }, junction = { x: -1330, z: 84 }, lookout = { x: -1490, z: 82 };
+    expect(length(route(pass, junction))).toBeLessThan(298);
+    expect(length(route(pass, lookout))).toBeLessThan(138);
+    expect(length(route(lookout, pass))).toBeLessThan(138);
+  });
+
   it('connects Cedar Market to the summit via Cedar Street, the shorter eastern arc, bridge and trail in both directions', () => {
     const path = route(MARKET_BAY, SUMMIT);
     const back = route(SUMMIT, MARKET_BAY);

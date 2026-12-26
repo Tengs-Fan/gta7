@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { V2 } from '../../src/core/math';
 import { AIR_FARE, boardingPoint } from '../../src/sim/activities/westwind';
+import { gpsRoute, waypointReach } from '../../src/ui/mapRender';
+import { CEDAR_LANDING } from '../../src/world/country/harbour';
+import { SUMMIT } from '../../src/world/country/kestrel';
 import { FLIGHT_TIME, GANGWAY, WESTWIND, flightAt } from '../../src/world/westwind';
 import { input, makeSim, step, teleport } from './helpers';
 
@@ -16,6 +20,32 @@ function press(sim: ReturnType<typeof atGate>, key: 'interact' | 'enterExit') {
 }
 
 describe('Westwind boarding and travel', () => {
+  it('leads pedestrians the length of both decks in either direction, including transfers to the boat and Kestrel', () => {
+    const sim = makeSim({ police: false, ambient: false });
+    const start = { ...sim.playerPos() }, azur = boardingPoint(0), cedar = boardingPoint(1);
+    const dry = (a: V2, b: V2) => {
+      teleport(sim, a.x, a.z);
+      const path = gpsRoute(sim, b.x, b.z, 0, true);
+      expect(path[0]).toEqual({ x: a.x, z: a.z });
+      expect(path.at(-1)).toEqual({ x: b.x, z: b.z });
+      for (let i = 1; i < path.length; i++) {
+        const u = path[i - 1]!, v = path[i]!;
+        const n = Math.ceil(Math.hypot(u.x - v.x, u.z - v.z));
+        for (let j = 0; j < n; j++) {
+          const x = u.x + (v.x - u.x) * j / n, z = u.z + (v.z - u.z) * j / n;
+          if (sim.world.waterDepth(x, z) > 0 || !sim.world.isFree(x, z, 0.32, false, true)) throw Error(`Blocked at ${x}, ${z}`);
+        }
+      }
+    };
+    for (const [a, b] of [[start, azur], [start, cedar], [azur, cedar], [cedar, CEDAR_LANDING], [cedar, SUMMIT]] as const) {
+      dry(a, b);
+      dry(b, a);
+    }
+    // The anchor and plane are close together. Reaching one does not clear the other's pin.
+    expect(waypointReach(cedar.x, cedar.z)).toBeLessThan(Math.abs(cedar.z - CEDAR_LANDING.z));
+    expect(waypointReach(CEDAR_LANDING.x, CEDAR_LANDING.z)).toBeLessThan(Math.abs(cedar.z - CEDAR_LANDING.z));
+  });
+
   it.each([0, 1])('keeps the pier and its gangway walkable to the plane at %i', from => {
     const sim = atGate(from);
     const p = WESTWIND[from]!;

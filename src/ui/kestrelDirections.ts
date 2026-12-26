@@ -140,7 +140,7 @@ function throughPark(out: V2[], from: Position, to: Position, heading?: number):
   for (const p of metres(hill) < metres(coast) ? hill : coast) append(out, p);
 }
 
-type Streets = (a: V2, b: V2, heading?: number, onStreet?: boolean) => V2[];
+type Streets = (a: V2, b: V2, heading?: number) => V2[];
 
 // Once past Inlet St the player is back on the traffic graph. The market bay is
 // mid-block, so replanning to its nearest junction would overshoot it by 30 m.
@@ -161,13 +161,13 @@ export function kestrelDirections(from: V2, to: V2, streets: Streets, heading?: 
   const a = locate(from), b = locate(to);
   if (!a && !b) return marketArrival(from, to);
   const result: V2[] = [];
-  if (!a) for (const p of streets(from, cedar, heading, rectContains(QUAY, from.x, from.z))) append(result, p);
+  if (!a) for (const p of streets(from, cedar, heading)) append(result, p);
   else append(result, from);
   throughPark(result, a ?? street, b ?? street, heading);
   if (!b) {
     // The quay is two-way. Route from the market's lane to avoid driving past it
     // to the nearest junction, then reversing 30 m back to the loading bay.
-    const leg = rectContains(QUAY, to.x, to.z) ? streets(to, cedar, undefined, true).reverse() : streets(cedar, to);
+    const leg = rectContains(QUAY, to.x, to.z) ? streets(to, cedar).reverse() : streets(cedar, to);
     for (const p of leg) append(result, p);
   } else append(result, to);
   // A snapped endpoint may have landed within a centimetre of the actual pin.
