@@ -33,7 +33,8 @@ import { CanyonLight } from './canyonLight';
 import { nightSources } from './streetLighting';
 import { nearestFirst } from './drawOrder';
 import { skipEmptyDraws } from './passRange';
-import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture } from './interiorLight';
+import { shadePavement } from './streetShade';
+import { installInteriorLight, interiorsOf, wallFieldOf, wallFieldTexture, type WallField } from './interiorLight';
 import { helicopterGlows } from './helicopter';
 import { shopOpenAt } from './city/storefronts';
 import { LightSprites, BLOOM_THRESHOLD, STREAK_RANGE, WET_LIGHTS, type LampGlow } from './lightSprites';
@@ -450,12 +451,12 @@ export class GameRenderer {
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.shaders = new ShaderQueue(this.renderer, this.scene, this.cameraCtl.camera, this.hdr);
     this.inSteps = settings.inSteps ?? false;
-    this.building = this.build(canvas, world, settings, chunk);
+    this.building = this.build(canvas, world, settings, chunk, field);
     if (!this.inSteps) while (!this.building.next().done);
   }
 
   /** The long part of the constructor. Its owner may draw the loading bar between two steps. */
-  private *build(canvas: HTMLCanvasElement, world: StaticWorld, settings: RenderSettings, chunk: number): Generator<number, void> {
+  private *build(canvas: HTMLCanvasElement, world: StaticWorld, settings: RenderSettings, chunk: number, field: WallField | null): Generator<number, void> {
     yield 0;
     this.city = new CityView(world, chunk, this.software, this.renderer.capabilities.maxTextures);
     if (this.canyon) this.city.buildingU.streetMap = { value: this.canyon.map };
@@ -470,6 +471,7 @@ export class GameRenderer {
     this.streetLighting = new StreetLighting(world);
     this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
     this.sites = new SiteView(world, this.city.overhangs);
+    if (this.wallField && field) shadePavement(this.wallField, field, this.city.overhangs, world.eastElm.values());
     this.turbines = new TurbineView(world);
     this.turbines.foam.bindSea(this.env.sea);
     this.offshore = new OffshoreView(world);

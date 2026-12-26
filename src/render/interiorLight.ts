@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { CURB_H } from '../world/constants';
 import { IDENTITY, localX, localZ, planRect, rectCentre, toWorld, worldBounds, type Frame } from '../world/frame';
 import type { CityLayout, Garage, Rect } from '../world/layout';
+import { PAVEMENT_SHADE } from './streetShade';
 import { turned } from './placed';
 import { CANYON_APPLY, CANYON_PARS } from './canyonLight';
 
@@ -177,6 +178,7 @@ uniform vec3 gta7InteriorLight;
 #ifdef GTA7_OPEN_COUNTRY
 float gta7WallOcclusion( vec3 p ) { return 1.0; }
 #else
+${PAVEMENT_SHADE}
 uniform sampler2D gta7WallField;
 // minX, minZ, 1 / extent (twice); and the occlusion's strength (0: no field, the sampler is never read).
 uniform vec4 gta7WallFieldRect;
@@ -185,8 +187,11 @@ float gta7WallOcclusion( vec3 p ) {
   if ( gta7WallAO <= 0.0 ) return 1.0;
   vec2 uv = ( p.xz - gta7WallFieldRect.xy ) * gta7WallFieldRect.zw;
   if ( any( lessThan( uv, vec2( 0.0 ) ) ) || any( greaterThan( uv, vec2( 1.0 ) ) ) ) return 1.0;
-  float d = ${FIELD_MIN.toFixed(1)} + textureLod( gta7WallField, uv, 0.0 ).r * ${(FIELD_MAX - FIELD_MIN).toFixed(1)};
-  return 1.0 - gta7WallAO * exp( - max( d, 0.0 ) / ${WALL_AO_REACH.toFixed(3)} ) * exp( - max( p.y - ${CURB_H.toFixed(3)}, 0.0 ) / ${WALL_AO_REACH.toFixed(3)} );
+  vec4 wall = textureLod( gta7WallField, uv, 0.0 );
+  float d = ${FIELD_MIN.toFixed(1)} + wall.r * ${(FIELD_MAX - FIELD_MIN).toFixed(1)};
+  float y = max( p.y - ${CURB_H.toFixed(3)}, 0.0 );
+  float corner = 1.0 - gta7WallAO * exp( -(max( d, 0.0 ) + y) / ${WALL_AO_REACH.toFixed(3)} );
+  return corner * streetShade( wall.gba, y );
 }
 #endif
 // How far inside one interior a world point is (0..1): the middle of its open door and the way in from there; half its width, its depth, its floor and ceiling.

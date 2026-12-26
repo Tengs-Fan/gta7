@@ -25,6 +25,11 @@ export class Overhangs {
     return this.boxes.length;
   }
 
+  /** The same awnings that keep the camera out also intercept diffuse sky light. */
+  [Symbol.iterator]() {
+    return this.boxes.values();
+  }
+
   private key(cx: number, cz: number): number {
     return (cx + 4096) * 8192 + (cz + 4096);
   }
