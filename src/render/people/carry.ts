@@ -1,6 +1,7 @@
 // What people carry: a backpack, a handbag on the shoulder, a shopping bag, a cup of coffee. All four are one mesh, of
 // which each instance draws the one it is of, so a street of them costs one draw call (and one for their shadows).
 import * as THREE from 'three';
+import type { PedBrain } from '../../sim/brains';
 import type { Appearance } from '../../sim/entities';
 import { hash } from './body';
 import { ARMS, CHEST, CLAVICLES, NECK, SPINE, SPINE1, V, type Rig } from './rig';
@@ -23,13 +24,20 @@ export interface Load {
 }
 
 const PACKS = [0x24262b, 0x24262b, 0x2b323f, 0x4b4c4b, 0x3b4034, 0x6a5c48, 0x5a2a2c];
+const TRAIL_PACKS = [0xa34d32, 0x365a84, 0x326961, 0xa26832, 0x7e3949];
 const HANDBAGS = [0x1d1c1d, 0x1d1c1d, 0x7a5a40, 0x4a3528, 0x8d8375, 0x55262b];
 /** Kraft paper mostly, white, and one shop's own. */
 const SHOPPING = [0xa98660, 0xa98660, 0xd8d5cc, 0xd8d5cc, 0x26282c, 0x7f2b28];
 
 /** What a civilian of this id is out with, at work with nothing: some four in ten have something. */
-export function loadOf(id: number, woman: boolean, wear: Appearance['wear'], works = false): Load {
+export function loadOf(id: number, woman: boolean, wear: Appearance['wear'], works = false, mountain?: PedBrain['kestrel']): Load {
   const of = (list: readonly number[], salt: number) => list[Math.floor(hash(id, salt) * list.length)]!;
+  if (mountain) return {
+    worn: mountain === 'hiker' || mountain === 'photographer' ? KIND.backpack : null,
+    held: mountain === 'local' ? KIND.cup : null,
+    wornColour: of(TRAIL_PACKS, 93),
+    heldColour: 0xfff4dc,
+  };
   const [a, b] = [hash(id, 91), hash(id, 92)];
   const worn = wear || works ? null : woman ? (a < 0.24 ? KIND.handbag : a < 0.32 ? KIND.backpack : null) : a < 0.17 ? KIND.backpack : null;
   const held = wear || works ? null : b < 0.13 && worn !== KIND.handbag ? KIND.shopping : b < 0.21 ? KIND.cup : null;
@@ -153,8 +161,24 @@ export function carriedGeometry(): THREE.BufferGeometry {
 
   // The backpack: a main bag, a pocket on it, a handle, and a strap round each shoulder.
   add(KIND.backpack, 1, pouch(0.29, 0.43, 0.15, [0, -0.235, -0.195], 0.62, 9));
-  add(KIND.backpack, 0.8, pouch(0.225, 0.2, 0.07, [0, -0.315, -0.268], 0.6, 7));
-  add(KIND.backpack, 0.45, strap([[0, -0.115, -0.264], [0.05, -0.12, -0.262], [0.085, -0.13, -0.258]], [0, 1, 0], 0.008, 0.006, 5));
+  add(KIND.backpack, 0.52, pouch(0.225, 0.2, 0.07, [0, -0.315, -0.268], 0.6, 7));
+  // The pocket's zip follows the crown of the pouch. A leather pull and two strips of webbing below.
+  add(KIND.backpack, 0.12, strap([[-0.107, -0.27, -0.289], [-0.078, -0.26, -0.302], [0, -0.255, -0.304], [0.078, -0.26, -0.302], [0.107, -0.27, -0.289]], [0, 1, 0], 0.012, 0.006, 9));
+  add(KIND.backpack, [3.4, 2.4, 1.1], new THREE.BoxGeometry(0.01, 0.042, 0.007).rotateZ(-0.26).translate(0.073, -0.275, -0.306));
+  for (const y of [-0.314, -0.355]) {
+    add(KIND.backpack, 0.16, new THREE.BoxGeometry(0.174, 0.015, 0.005).translate(0, y, -0.302));
+    for (const x of [-0.063, 0.063]) add(KIND.backpack, 0.78, new THREE.BoxGeometry(0.012, 0.021, 0.006).translate(x, y, -0.304));
+  }
+  // A woven summit patch on the top flap. Its layers share the bag's dye, down to the snow line.
+  const patch = (shade: number | readonly [number, number, number], layer: number, points: [number, number][]) => {
+    const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
+    add(KIND.backpack, shade, new THREE.ShapeGeometry(shape).rotateY(Math.PI).translate(0, -0.138, -0.27 - layer * 0.001));
+  };
+  const badge: [number, number][] = [[-0.052, 0.023], [0, 0.039], [0.052, 0.023], [0.052, -0.022], [0, -0.04], [-0.052, -0.022]];
+  patch([4.8, 4.1, 2.4], 0, badge);
+  patch(0.09, 1, badge.map(([x, y]) => [x * 0.87, y * 0.84]));
+  patch([7.4, 3.8, 0.5], 2, [[-0.032, 0.011], [-0.024, 0.019], [-0.016, 0.011], [-0.024, 0.003]]);
+  patch(5.3, 2, [[-0.04, -0.015], [-0.016, 0.004], [-0.01, -0.002], [0.007, 0.023], [0.039, -0.015], [0.011, -0.003], [0.002, -0.011], [-0.009, -0.007]]);
   add(KIND.backpack, 0.6, strap([[-0.03, -0.03, -0.17], [-0.02, 0.005, -0.18], [0.02, 0.005, -0.18], [0.03, -0.03, -0.17]], [0, 0, 1], 0.018, 0.006, 6));
   for (const s of [1, -1]) {
     add(KIND.backpack, 0.62, strap([[0.06 * s, -0.04, -0.15], [0.085 * s, 0.002, -0.06], [0.1 * s, 0.006, 0.01], [0.108 * s, -0.035, 0.075], [0.113 * s, -0.11, 0.115], [0.122 * s, -0.21, 0.122], [0.15 * s, -0.3, 0.06], [0.155 * s, -0.36, -0.05], [0.12 * s, -0.4, -0.14]], [1, 0, 0.15 * s], 0.05, 0.009, 18));

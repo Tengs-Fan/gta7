@@ -86,6 +86,8 @@ export interface PedBrain {
   spotAct: CharacterAct;
   /** A particular street stop in East Elm, while browsing. */
   elm?: 'reader' | 'coffee' | 'vinyl' | 'club' | 'wall';
+  /** Local cast on Mount Kestrel, including the walkers on the summit trail. */
+  kestrel?: 'host' | 'barista' | 'local' | 'photographer' | 'friend' | 'hiker';
   /** Hurrying over a crossing to be off it before its traffic's green (PedSystem.pace), until the far side. */
   hurry: boolean;
   /**

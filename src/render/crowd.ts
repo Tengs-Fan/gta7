@@ -2747,6 +2747,8 @@ export class CrowdView {
     a.mode = down ? 'fall' : (cower && !handsUp) || helps ? 'crouch' : handsUp && c.sit <= 0 && c.speed < 0.3 ? (a.pleads ? 'talk' : 'listen') : watches ? 'move' : works ? 'work' : a.sit > 0 ? 'sit' : phone || !calm ? 'move' : c.shopAct === 3 ? 'talk' : c.shopAct === 2 ? 'text' : c.hailTimer > 0 && !local ? 'wave' : texting || (reads && c.sit <= 0) ? 'text' : c.talk && c.speed < 0.3 ? (c.talk.speaks ? 'talk' : 'listen') : mode === 'chat' && c.speed < 0.3 ? (this.speaking(c) ? 'talk' : 'listen') : 'move';
 
     if (customer && a.mode === 'move') a.mode = 'talk';
+    const greeting = a.mode === 'wave' && (c.brain?.kestrel === 'host' || c.brain?.kestrel === 'friend');
+    if (greeting) a.mode = 'move';
 
     // The chest a gun, a guard or a swing turns, rocked back by a shot.
     let kick = 0;
@@ -2936,11 +2938,25 @@ export class CrowdView {
       b.fingers(1, HAND.text);
       free = 1;
     }
-    if (local && calm && c.hailTimer > 0) {
-      // A short, vertical show of hands. Keep the palm out of the line of sight to the stage.
+    if (c.brain?.kestrel === 'barista' && a.mode === 'talk' && c.shopAct === 3 && c.brain.waitTimer > 0) {
+      // Palm up at the tray, or an open hand towards the hearth and the trail beyond it.
+      const t = c.brain.waitTimer;
+      const weight = smoothstep(0.2, 0.94, t) * (1 - smoothstep(1.47, 2.1, t));
+      const tip = c.brain.phase === 1;
+      const at = tip
+        ? S.pa.copy(S.shL).addScaledVector(left, 0.43 * s).addScaledVector(fwd, 0.22 * s).addScaledVector(high, 0.075 * s)
+        : S.pa.copy(S.shR).addScaledVector(fwd, 0.56 * s).addScaledVector(high, -0.12 * s);
+      const along = tip ? S.pb.copy(left).addScaledVector(high, 0.43) : S.pb.copy(fwd).addScaledVector(left, 0.25);
+      this.palmOn(b, tip ? 0 : 1, at, along, tip ? fwd : high, pole.copy(high).negate(), 0.02, weight);
+      free &= tip ? ~1 : ~2;
+    }
+    if ((local || greeting) && calm && c.hailTimer > 0) {
+      // A short, vertical show of hands. On the mountain wave the palm twice facing the guest or camera.
       const weight = smoothstep(0, 0.33, c.hailTimer) * (1 - smoothstep(1.22, 1.65, c.hailTimer));
-      const at = S.pa.copy(S.shR).addScaledVector(high, 0.49 * b.k).addScaledVector(fwd, 0.16 * b.k).addScaledVector(left, -0.08 * b.k);
-      this.palmOn(b, 1, at, high, fwd, pole.copy(left).negate().addScaledVector(high, -0.7), 0.022, weight);
+      const sway = greeting ? Math.sin(c.hailTimer * 10) * 0.083 : 0;
+      const at = S.pa.copy(S.shR).addScaledVector(high, (greeting ? 0.35 : 0.49) * b.k).addScaledVector(fwd, 0.16 * b.k).addScaledVector(left, (greeting ? -0.2 + sway : -0.08) * b.k);
+      const along = S.pb.copy(high).addScaledVector(left, sway * 3.6).normalize();
+      this.palmOn(b, 1, at, along, fwd, pole.copy(left).negate().addScaledVector(high, -0.7), 0.022, weight);
       free &= ~2;
     }
     if (a.mode === 'sit' && this.tall > LOOK_PIXELS) {
@@ -2960,7 +2976,7 @@ export class CrowdView {
   private carrying(c: Character, b: Body, s: number, free: number): number {
     if ((!c.pack && (c.role !== 'civilian' || c.isPlayer)) || c.contact || (c.talk && !c.pack) || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
     let load = this.loads.get(c);
-    if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work')));
+    if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work', c.brain?.kestrel)));
     // Take the cup away when he leaves the kitchen. As with any drink, a fright can knock it loose.
     if (c.brain?.elm === 'coffee' && c.act === 'wait') {
       load.held = KIND.cup;
@@ -2993,7 +3009,7 @@ export class CrowdView {
       }
     }
     // A bag can hang from the left hand. A drink, a call or a gesture needs the right one.
-    if (this.weather && (free & 2) && load.held !== KIND.cup && !c.pack && c.state === 'normal' && !a.panic) {
+    if (this.weather && (free & 2) && load.held !== KIND.cup && !c.pack && !c.brain?.kestrel && c.state === 'normal' && !a.panic) {
       const want = inTheRain(c, a, this.weather.rain, this.rainCover) ? 1 : 0;
       load.canopy = moveTowards(load.canopy ?? want, want, this.dt / 0.9);
       if (load.canopy > 0) {
@@ -3232,7 +3248,7 @@ export class CrowdView {
       return;
     }
     const mode = c.brain?.mode;
-    const talks = this.speakerOf(c);
+    const talks = c.shopAct === 3 && c.brain?.kestrel === 'barista' ? c : this.speakerOf(c);
     if (talks === c && m.speaks === 0) babble(this.time, c.id, m);
     // One of the story's people, as he says his line or hears another's.
     const story = c.contact || c.talk ? this.storyName(c) : null;
@@ -3613,10 +3629,15 @@ export class CrowdView {
   private filming(c: Character, b: Body, s: number): number {
     const { left, up, pole } = S;
     const way = S.ahead.set(Math.sin(c.heading), -0.06, Math.cos(c.heading)).normalize();
-    const both = hash(c.id, 93) < 0.5;
+    const vista = c.brain?.kestrel === 'photographer' && c.brain.mode === 'browse' ? c.brain : null;
+    const both = vista ? vista.spotYaw < 0 : hash(c.id, 93) < 0.5;
     const sway = Math.sin(this.time * 0.9 + c.id) * 0.012;
     const high = S.d3.crossVectors(way, S.d2.crossVectors(up, way).normalize()).normalize();
     const at = S.pc.copy(b.p[HEAD]!).addScaledVector(high, 0.06 * s + sway).addScaledVector(way, (both ? 0.4 : 0.46) * s).addScaledVector(S.d2, both ? 0 : -0.05);
+    if (vista) {
+      const down = 1 - smoothstep(0, 1, vista.phase);
+      at.addScaledVector(high, -0.43 * s * down).addScaledVector(way, -0.19 * s * down);
+    }
     const m = S.cigAt;
     if (!both) {
       m.makeBasis(S.d2, high, way).setPosition(at);

@@ -68,7 +68,7 @@ const washed = (hex: number): THREE.Color => {
  * stands near, in the colours `unlike`, he wears others, lighter or darker ones.
  */
 export function dye(c: Character, local: boolean, name: string, out: Float32Array, unlike?: Float32Array): void {
-  const told = !!c.appearance.wear || c.role === 'gang' || c.role === 'mission' || (c.role === 'player' && !local);
+  const told = !!c.appearance.wear || !!c.brain?.kestrel || c.role === 'gang' || c.role === 'mission' || (c.role === 'player' && !local);
   const bought = local && c.role === 'player' && (outfitOf(c.appearance) ?? OUTFITS[0]) !== OUTFITS[0];
   if (bought) {
     [c.appearance.shirt, c.appearance.pants].forEach((h, i) => {

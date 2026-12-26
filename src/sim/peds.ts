@@ -19,6 +19,7 @@ import type { Sim } from './sim';
 import { clusterTarget, mpBudget, playerClusters } from './traffic';
 import { isGun } from './specs';
 import { StreetLife } from './streetLife';
+import { KestrelLife } from './kestrelLife';
 import { vehicleObb } from './vehiclePhysics';
 import { laneDX, laneDZ } from '../world/roads';
 
@@ -191,9 +192,11 @@ export class PedSystem {
   private turn = 0;
   /** The benches, the people standing together and the shop windows. */
   readonly life: StreetLife;
+  readonly kestrel?: KestrelLife;
 
   constructor(private readonly sim: Sim) {
     this.life = new StreetLife(sim);
+    if (!sim.multiplayer && sim.world.layout.plan.name === 'lakefront') this.kestrel = new KestrelLife(sim);
     // Once per trigger pull (a shotgun blast is one bang, not nine), from the muzzle.
     sim.events.on('weaponFired', (e) => {
       if (e.shooter && e.weapon !== 'fists') this.onViolence(e.x, e.z, e.shooter, e.weapon === 'pistol' ? 34 : 45);
@@ -240,6 +243,7 @@ export class PedSystem {
       // The crowd streamed round where he was a moment ago is out of his reach now, and would fill the count: those
       // further off than the crowd streams (ARRIVE_FAR) go, as streaming lets them go over the next seconds.
       const pp = me.pos();
+      this.kestrel?.stream(pp);
       let count = 0;
       for (const c of [...sim.characters]) {
         if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped') continue;
@@ -297,6 +301,7 @@ export class PedSystem {
     }
     const me = active[0] ?? sim.players[0]!;
     const pp = me.pos();
+    this.kestrel?.stream(pp);
     const dir = { x: 0, z: 0 };
     const driving = this.lead(me, dir) > 0;
     let count = 0;
@@ -600,9 +605,13 @@ export class PedSystem {
       if (trail) {
         const h = sim.clock.hours;
         const quiet = h < 6 || h >= 21 || sim.weather.state.rain > 0.4;
+        if (summit && this.kestrel?.fullTrail(quiet)) return null;
         const gap = summit ? (quiet ? 58 : 31) : (quiet ? 40 : 17);
         if (sim.characters.some((c) => !c.removed && c.owner === 'ped' && Math.hypot(c.pos.x - pt.x, c.pos.z - pt.z) < gap)) continue;
-        if (sim.rng.chance(0.5)) return this.makeWalker(pt.x, pt.z, pt.b, pt.a);
+        const reverse = sim.rng.chance(0.5);
+        const c = this.makeWalker(pt.x, pt.z, reverse ? pt.b : pt.a, reverse ? pt.a : pt.b);
+        if (summit) this.kestrel?.hiker(c);
+        return c;
       }
       return this.makeWalker(pt.x, pt.z, pt.a, pt.b);
     }
@@ -944,6 +953,7 @@ export class PedSystem {
   }
 
   think(c: Character, b: PedBrain, dt: number): void {
+    if (b.kestrel && b.kestrel !== 'hiker' && this.kestrel?.atPost(c, b, dt)) return;
     switch (b.mode) {
       case 'wander':
         this.wander(c, b, dt);
@@ -1126,7 +1136,7 @@ export class PedSystem {
     } else this.steer(c, t.x, t.z, this.pace(c, b), dt);
     if (!b.waits) this.unstick(c, b, dt);
     // (Someone standing on the very corner he makes for: past him is there.)
-    if (d < 0.8 || (d < 2.2 && b.asideTo !== 0)) {
+    if (d < 0.8 || (d < 2.2 && b.asideTo !== 0 && b.kestrel !== 'hiker')) {
       b.hurry = false;
       const node = walk.nodes[b.toNode]!;
       const options = node.edges.filter((e) => e.to !== b.fromNode);
@@ -1144,7 +1154,7 @@ export class PedSystem {
           b.phase = -1;
         }
       } else {
-        b.lateral = sim.rng.range(-0.4, 0.6);
+        if (b.kestrel !== 'hiker') b.lateral = sim.rng.range(-0.4, 0.6);
         if (sim.rng.chance(0.06)) {
           b.mode = 'idle';
           b.modeTimer = sim.rng.range(2, 6);
@@ -1306,6 +1316,7 @@ export class PedSystem {
   private pace(c: Character, b: PedBrain): number {
     const sim = this.sim;
     const walkPace = 1.45 * b.speedMul;
+    if (b.kestrel === 'hiker') return walkPace * (b.toNode > b.fromNode ? 0.78 : 0.93);
     // (One already hurrying over when a clock starts finishes his crossing as he began it, not slowed to a walk on the
     // road: b.hurry until the far side.)
     if (sim.traffic.onTheClock && !b.hurry) return walkPace;

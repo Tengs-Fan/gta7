@@ -93,6 +93,13 @@ export const CAST = {
   },
 } as const;
 const COMIC_CAST = [['male_adult_07'], ['female_party_02'], ['male_adult_13']] as const;
+// Jackets, boots and hoodies outside, knitwear in the lodge. Both station uniforms take the same red dye.
+const MOUNTAIN = {
+  host: { m: ['male_adult_10'], f: ['female_adult_14'] },
+  barista: ['female_adult_09'],
+  local: { m: ['male_adult_02', 'male_adult_13', 'male_adult_14'], f: ['female_adult_04', 'female_adult_05', 'female_adult_07'] },
+  trail: { m: ['male_adult_04', 'male_adult_07', 'male_adult_17', 'male_adult_18'], f: ['female_adult_04', 'female_adult_07', 'female_adult_14'] },
+} as const;
 const CLUB_GUESTS = {
   m: CAST.civilian.m.filter(n => n !== 'male_adult_07' && n !== 'male_adult_13'),
   f: CAST.civilian.f.filter(n => n !== 'female_party_02'),
@@ -450,7 +457,10 @@ varying vec2 vBadge;`)
     else if (c.comic !== undefined) list = COMIC_CAST[c.comic]!;
     else if (CONTACT_CAST[c.contact]) list = CONTACT_CAST[c.contact]!;
     else if (c.appearance.wear) list = WORK_CAST[c.appearance.wear][sex];
-    else if (c.role === 'cop' || c.role === 'gang') list = CAST[c.role][sex];
+    else if (c.brain?.kestrel) {
+      const role = c.brain.kestrel;
+      list = role === 'barista' ? MOUNTAIN.barista : MOUNTAIN[role === 'host' || role === 'local' ? role : 'trail'][sex];
+    } else if (c.role === 'cop' || c.role === 'gang') list = CAST[c.role][sex];
     else if (c.role === 'swat') list = CAST.swat;
     else if (c.role === 'mission') list = CAST.mission;
     else if (kind === 'ambulance' && c.seat <= 1) list = CAST.medic;
