@@ -33,7 +33,7 @@ export function showPhoto(ctx: MenuCtx, postcard?: number): void {
   const session = ctx.host.photo();
   const { lens, canvas } = session;
   const place = location(sim, here.x, here.z);
-  const viewName = sim.activities.job?.kind === 'westwind' ? 'Flight view' : 'Forward view';
+  const viewName = sim.activities.job?.kind === 'westwind' ? 'Flight view' : sim.activities.job?.kind === 'skyTram' ? 'Tram view' : 'Forward view';
   const time = sim.clock.label();
   const el = h('div', 'screen photo-screen');
   const info = h('div', 'photo-info', `

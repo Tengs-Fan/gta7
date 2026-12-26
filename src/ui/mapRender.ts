@@ -4,6 +4,8 @@ import { formatMoney } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { BEACONS } from '../sim/activities/beaconRun';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
+import { TRAM_GATE_R, TRAM_PATH, TRAM_STEPS } from '../sim/activities/tramRun';
+import { tramTo } from '../sim/activities/skyTram';
 import { SEAWALL_GATE_R, SEAWALL_PATH, SEAWALL_STEPS } from '../sim/activities/seawall';
 import { BOARD_REACH } from '../sim/entry';
 import { GANGS } from '../sim/gangs';
@@ -118,6 +120,8 @@ const KINDS: Record<string, BlipKind> = {
   safehouse: { name: 'Safehouse (save)', color: '#4aa8ff', label: 'house', shape: 'circle', category: 'places' },
   hospital: { name: 'Hospital', color: '#ff4a4a', label: '+', shape: 'circle', category: 'places' },
   police: { name: 'Police station', color: '#3a6bff', label: 'P', shape: 'circle', category: 'places' },
+  skyTram: { name: 'Kestrel Sky Tram', label: 'cable', color: '#e35621', shape: 'circle', category: 'places', plan: 'lakefront' },
+  lodge: { name: 'Kestrel Lodge', label: 'cup', color: '#f5ae32', shape: 'circle', category: 'places', plan: 'lakefront' },
   westwind: { name: 'Westwind Air', label: 'plane', color: '#ed6b40', shape: 'circle', category: 'places', plan: 'lakefront' },
   cedarLaunch: { name: 'Speedboat', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
   monorail: { name: 'AzurLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
@@ -291,6 +295,8 @@ function markerDetail(sim: ViewState, m: Marker): string | undefined {
   if (m.id === 'west_end') return 'West End Hotel';
   if (m.blip === 'garage') return `${formatMoney(GARAGE_PRICE)} · stores ${GARAGE_SLOTS} cars`;
   if (m.blip === 'business') return `${formatMoney(BUSINESS_PRICE)} · pays ${formatMoney(BUSINESS_DAILY)} a day`;
+  if (m.kind === 'skyTram') return `Sky Tram to ${tramTo(Number(m.ref))} · Free`;
+  if (m.kind === 'lodge') return 'Hot chocolate by the fire · Free health refill';
   if (m.kind === 'westwind') return `Flight to ${WESTWIND[1 - Number(m.ref)]!.name} · $${AIR_FARE}`;
   if (m.kind === 'monorail') return `${sim.world.layout.monorail.stations[Number(m.ref)]!.name} station`;
   return undefined;
@@ -419,12 +425,13 @@ export function drawPoliceOverlay(ctx: CanvasRenderingContext2D, sim: ViewState,
  */
 export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState, map: { minX: number; minZ: number }, pxPerUnit: number): void {
   const j = sim.activities.job;
-  if (j?.kind !== 'regatta' && j?.kind !== 'seawall' && j?.kind !== 'beaconRun') return;
-  const sprint = j.kind === 'seawall';
+  if (j?.kind !== 'regatta' && j?.kind !== 'seawall' && j?.kind !== 'tramRun' && j?.kind !== 'beaconRun') return;
+  const climb = j.kind === 'tramRun';
+  const sprint = climb || j.kind === 'seawall';
   const beacons = j.kind === 'beaconRun';
   const gates = sprint ? j.gates : beacons ? BEACONS : REGATTA_GATES;
-  const path = sprint ? SEAWALL_PATH : gates;
-  const first = sprint ? (j.gate + 1) * SEAWALL_STEPS : j.gate;
+  const path = climb ? TRAM_PATH : sprint ? SEAWALL_PATH : gates;
+  const first = sprint ? (j.gate + 1) * (climb ? TRAM_STEPS : SEAWALL_STEPS) : j.gate;
   const start = !beacons && j.stage !== 'racing' ? (sprint ? j.start : REGATTA_START) : null;
   // The lights only show the turn ahead, leaving the rest of the coast to discover.
   const end = beacons ? Math.min(gates.length, j.gate + 2) : gates.length;
@@ -443,7 +450,7 @@ export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState,
   ctx.setLineDash([]);
   for (let i = start && !sprint ? -1 : j.gate; i < end; i++) {
     const g = i === -1 ? start! : gates[i];
-    const radius = beacons ? BEACONS[i]!.radius : sprint ? SEAWALL_GATE_R : REGATTA_GATE_R;
+    const radius = beacons ? BEACONS[i]!.radius : climb ? TRAM_GATE_R : sprint ? SEAWALL_GATE_R : REGATTA_GATE_R;
     if (beacons && i === j.gate) ctx.strokeStyle = '#ffbc42';
     ctx.beginPath();
     ctx.arc(X(g.x), Z(g.z), Math.max(radius * MAP_SCALE, 4 / pxPerUnit), 0, Math.PI * 2);
@@ -600,23 +607,25 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
   const v = me.character.vehicle;
   // Keep a trail rider on the pavement through a bend, never backtrack to Inlet Street between gates.
   const j = sim.activities.job;
-  if (j?.kind === 'seawall') {
+  if (j?.kind === 'seawall' || j?.kind === 'tramRun') {
     const goal = j.stage === 'racing' ? j.gates[j.gate] : j.start;
     if (goal.x === tx && goal.z === tz) {
       const here = { x: pp.x, z: pp.z };
       if (j.stage !== 'racing') return [here, { x: tx, z: tz }];
-      const end = (j.gate + 1) * SEAWALL_STEPS;
+      const path = j.kind === 'tramRun' ? TRAM_PATH : SEAWALL_PATH;
+      const steps = j.kind === 'tramRun' ? TRAM_STEPS : SEAWALL_STEPS;
+      const end = (j.gate + 1) * steps;
       let closest = end;
       let distance = Infinity;
-      for (let i = end - SEAWALL_STEPS; i < end; i++) {
-        const p = SEAWALL_PATH[i];
+      for (let i = end - steps; i < end; i++) {
+        const p = path[i];
         const d = Math.hypot(pp.x - p.x, pp.z - p.z);
         if (d < distance) {
           distance = d;
           closest = i;
         }
       }
-      return [here, ...SEAWALL_PATH.slice(closest + 1, end + 1)];
+      return [here, ...path.slice(closest + 1, end + 1)];
     }
   }
   // A boat sails straight there: the roads are no way for it.

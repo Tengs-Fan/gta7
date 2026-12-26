@@ -189,6 +189,25 @@ export const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: numbe
       ctx.lineTo(0.46 * s, 0.3 * s);
       ctx.closePath();
     }),
+  cable: (ctx, s) =>
+    whiteShape(ctx, () => {
+      ctx.moveTo(-0.42 * s, -0.18 * s);
+      ctx.lineTo(0.41 * s, -0.47 * s);
+      ctx.lineTo(0.41 * s, -0.38 * s);
+      ctx.lineTo(0.05 * s, -0.25 * s);
+      ctx.lineTo(0.05 * s, -0.14 * s);
+      ctx.lineTo(0.34 * s, -0.14 * s);
+      ctx.lineTo(0.34 * s, 0.26 * s);
+      ctx.lineTo(0.23 * s, 0.36 * s);
+      ctx.lineTo(-0.23 * s, 0.36 * s);
+      ctx.lineTo(-0.34 * s, 0.26 * s);
+      ctx.lineTo(-0.34 * s, -0.14 * s);
+      ctx.lineTo(-0.05 * s, -0.14 * s);
+      ctx.lineTo(-0.05 * s, -0.22 * s);
+      ctx.lineTo(-0.42 * s, -0.09 * s);
+      ctx.closePath();
+      for (const x of [-0.26, 0.03]) ctx.rect(x * s, 0.13 * s, 0.23 * s, -0.19 * s);
+    }),
   plane: (ctx, s) =>
     whiteShape(ctx, () => {
       ctx.moveTo(0, -0.46 * s);

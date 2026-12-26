@@ -11,6 +11,8 @@ import { rampageActivity } from './rampage';
 import { regattaActivity } from './regatta';
 import { beaconActivity } from './beaconRun';
 import { scrambleActivity } from './scramble';
+import { skyTramActivity } from './skyTram';
+import { tramRunActivity } from './tramRun';
 import { seawallActivity } from './seawall';
 import { onVehicleLanded } from './stunts';
 import { streetRunActivity, streetRunCourses } from './streetRun';
@@ -84,15 +86,19 @@ registerActivity(regattaActivity);
 registerActivity(beaconActivity);
 registerActivity(monorailActivity);
 registerActivity(westwindActivity);
+registerActivity(skyTramActivity);
 registerActivity(hillClimbActivity);
 registerActivity(scrambleActivity);
 registerActivity(seawallActivity);
+registerActivity(tramRunActivity);
 registerActivity(dinnerActivity);
 registerActivity(tipActivity);
 
 export class Activities {
   /** Slot 0's job (single player's only one); other slots' jobs are behind jobOf. */
   job: Job | null = null;
+  /** Which rope will next take a cabin uphill, and when the last crossing ends. */
+  tram?: { up: number; arrival: number };
   /**
    * Set by the game each frame: the player's last way out of a vehicle may yet be undone. FIXMYRIDE puts him back in
    * the seat its own F got him out of, and that F acts at once (see exitAtStake in game.ts), so a taxi or vigilante job
@@ -257,6 +263,10 @@ export class Activities {
   /** Only offered at a pier. Each end names the other in its prompt. */
   boardFlight(from: string): boolean {
     return westwindActivity.start(this.host, this.sim.player, null, from);
+  }
+
+  boardTram(from: string): boolean {
+    return skyTramActivity.start(this.host, this.sim.player, null, from);
   }
 
   /** The work to be had in a shop (its marker's E): a diner's dinner run, a gun seller's tip. */

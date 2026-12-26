@@ -1,6 +1,8 @@
 // Markers the player can use on foot (gun shops, safehouse, mission starts)
 // and drive-in garages (Spray Shack).
 
+import { FIREPLACE, PLATFORMS } from '../world/country/kestrelVenues';
+import { TRAM_INK, tramPrompt } from './activities/skyTram';
 import { GANGWAY, WESTWIND } from '../world/westwind';
 import { MARKET } from '../world/country/harbour';
 import { WEST_END } from './westEnd';
@@ -33,7 +35,7 @@ import { WEAPON_ORDER, WEAPONS, weaponKindOf, type WeaponId } from './specs';
 import { HELI_SIGHT } from './wanted';
 
 export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'courier' | 'garage' | 'business' | 'customs' | 'streetRun' | 'epitaph' | 'regatta' | 'monorail'
-  | 'westwind'
+  | 'westwind' | 'skyTram' | 'lodge'
   | 'kitchen'
   | 'books'
   | 'hillClimb'
@@ -157,6 +159,10 @@ export class Interactions {
           const { x, z } = boardingPoint(i);
           this.markers.push({ id: 'westwind_' + i, kind: 'westwind', x, z, radius: 1.65, label: '', color: AIR_INK, ref: String(i), blip: 'westwind' });
         });
+        PLATFORMS.forEach(({ board }, i) => {
+          this.markers.push({ id: 'skyTram_' + i, kind: 'skyTram', ...board, radius: 1.63, label: '', color: TRAM_INK, ref: String(i), blip: 'skyTram' });
+        });
+        this.markers.push({ id: 'kestrel_lodge', kind: 'lodge', ...FIREPLACE, radius: 2, label: '', color: 0xf5ae32, ref: 'cocoa', blip: 'lodge' });
         this.market = new CedarMarket(sim);
       }
       this.markers.push({ id: 'cedar_market', kind: 'courier', ...MARKET, radius: 2, label: 'Market run • Stop a car or bike here and press T', color: 0xffd23d, ref: 'courier', blip: 'activity:courier' });
@@ -224,6 +230,11 @@ export class Interactions {
       return this.startBlock(slot, false) ?? m.label;
     }
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
+    if (m.kind === 'skyTram') return tramPrompt(sim, slot, Number(m.ref));
+    if (m.kind === 'lodge') {
+      const p = slot.character;
+      return p.health < p.maxHealth ? 'Press E for hot chocolate by the fire • Free health refill' : 'Press E for a trail tip at Kestrel Lodge';
+    }
     if (m.kind === 'westwind') return flightPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'books') {
@@ -421,6 +432,20 @@ export class Interactions {
       case 'epitaph':
         readEpitaph(sim, slot, Number(m.ref));
         break;
+      case 'skyTram':
+        sim.activities.boardTram(m.ref);
+        break;
+      case 'lodge': {
+        const p = slot.character;
+        if (p.health < p.maxHealth) {
+          p.health = p.maxHealth;
+          sim.events.emit('pickup', { kind: 'health', x: p.pos.x, y: p.pos.y + 1, z: p.pos.z });
+          sim.events.emit('message', { text: 'Kestrel Lodge • Hot chocolate on the house. Health restored.', duration: 3 });
+        } else {
+          sim.events.emit('message', { text: 'Kestrel Lodge • Cross the road behind the chimney. Follow the snow trail west to the summit.', duration: 6 });
+        }
+        break;
+      }
       case 'westwind':
         sim.activities.boardFlight(m.ref);
         break;

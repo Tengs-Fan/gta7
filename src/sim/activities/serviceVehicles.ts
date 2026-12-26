@@ -1,4 +1,4 @@
-// Keep the ambulance, fire truck and Raven Head bike standing ready (places.ts depots). They stream out
+// Keep the ambulance, fire truck and western bikes standing ready (places.ts depots). They stream out
 // like any parked car (traffic.ts) and are replaced on the next approach. Only in sims with serviceVehicles.
 
 import type { Vehicle } from '../entities';
@@ -43,7 +43,7 @@ function restock(sim: Sim): void {
     // Inlet Street looks directly down the access path. Put the bike out while it's still far away,
     // or behind the player after arrival.
     if (d.kind === 'sportbike') {
-      if (dist < 12 || sim.isVisible(d.x, 1, d.z, 90)) return;
+      if (dist < 12 || sim.isVisible(d.x, sim.world.groundHeight(d.x, d.z) + 1, d.z, 90)) return;
     } else if (dist < RESTOCK_DIST || sim.isVisible(d.x, 1, d.z)) return;
     if (!clearOfVehicles(sim, d.kind, d.x, d.z, d.heading)) return;
     held![i] = sim.spawnVehicle(d.kind, d.x, d.z, d.heading, VEHICLE_SPECS[d.kind].colors[0]);

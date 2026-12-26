@@ -4,6 +4,8 @@ import { STATIONS } from '../audio/radio';
 import { formatMoney, formatTime, wrapAngle } from '../core/math';
 import { KeyLabels } from '../input/input';
 import { getActivity } from '../sim/activities';
+import { tramStatus } from '../sim/activities/skyTram';
+import { TRAM_TIMES, climbSection } from '../sim/activities/tramRun';
 import { flightStatus } from '../sim/activities/westwind';
 import { BEACON_FAST, BEACONS, BERTH, FAST_BONUS } from '../sim/activities/beaconRun';
 import { SEAWALL_TIMES, seawallSection } from '../sim/activities/seawall';
@@ -11,6 +13,7 @@ import type { DamageKind } from '../sim/combat';
 import { COUNTY_ZONES } from '../sim/dispatch';
 import { CEDAR_PIER, HARBOUR, NARROWS } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT, SLIPWAY } from '../world/country/inlet';
+import { KESTREL, KESTREL_BRIDGE } from '../world/country/kestrel';
 import { RAVEN } from '../world/country/raven';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import type { BigStyle, SimEvents } from '../sim/events';
@@ -26,7 +29,7 @@ import { exploration } from './exploration';
 import { formatKeys, padGlyph, type InputDevice } from './glyphs';
 import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, ROUTE_NEAR, type Blip, type MapImage } from './mapRender';
 
-const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, GLASS_INLET, KILN_POINT, SLIPWAY]);
+const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY]);
 
 export function regionName(zone: string): string {
   return WEST_COAST.has(zone) ? 'WEST COAST' : COUNTY_ZONES.has(zone) ? 'PRAIRIES' : 'SAINT-AZUR';
@@ -404,7 +407,7 @@ export class Hud {
         this.activityObjective = e.text;
         this.el.objective!.classList.remove('next');
         const job = sim.activities.job;
-        if ((job?.kind === 'streetRun' || job?.kind === 'seawall') && job.stage === 'racing') {
+        if ((job?.kind === 'streetRun' || job?.kind === 'seawall' || job?.kind === 'tramRun') && job.stage === 'racing') {
           this.timers.objective = 0;
           this.el.objective!.classList.remove('show');
           return;
@@ -1041,7 +1044,7 @@ export class Hud {
     if (this.timers.district <= 0) el.place!.classList.remove('show');
     if (this.timers.radio <= 0) el.radio!.classList.remove('show');
     if (this.timers.delta <= 0) this.moneyDelta = 0;
-    const racing = (sim.activities.job?.kind === 'streetRun' || sim.activities.job?.kind === 'seawall') && sim.activities.job.stage === 'racing';
+    const racing = (sim.activities.job?.kind === 'streetRun' || sim.activities.job?.kind === 'seawall' || sim.activities.job?.kind === 'tramRun') && sim.activities.job.stage === 'racing';
     const objText = sim.missions.active?.objectiveText ?? (sim.activities.busy ? this.activityObjective : '');
     // Race guidance lives beside the radar. Keep approach/countdown instructions,
     // but don't repeat every gate across the centre of the driving view.
@@ -1195,7 +1198,7 @@ export class Hud {
     const active = sim.missions.active;
     const job = sim.activities.job;
     const race = !this.waypoint && job?.kind === 'streetRun' && job.stage === 'racing' ? job : null;
-    const sprint = !this.waypoint && job?.kind === 'seawall' && job.stage === 'racing' ? job : null;
+    const sprint = !this.waypoint && (job?.kind === 'seawall' || job?.kind === 'tramRun') && job.stage === 'racing' ? job : null;
     const shift = !this.waypoint && job?.kind === 'beaconRun' ? job : null;
     const docking = shift?.gate === BERTH;
     const racing = !!race || !!sprint || !!shift;
@@ -1206,7 +1209,7 @@ export class Hud {
     const offer = !active && !sim.activities.busy ? this.routedOffer(sim) : undefined;
     const instruction = gate?.label.split(' · ')[0];
     const turn: keyof typeof NAV_PATHS = sprint && sprint.gate === sprint.gates.length - 1 ? 'finish' : !gate ? 'bearing' : instruction === 'Finish' ? 'finish' : instruction === 'Left' ? 'left' : instruction === 'Right' ? 'right' : 'straight';
-    const name = sprint ? seawallSection(sprint.gate) : gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead' : this.waypoint ? 'Your waypoint' : objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
+    const name = sprint?.kind === 'tramRun' ? climbSection(sprint.gate) : sprint ? seawallSection(sprint.gate) : gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead' : this.waypoint ? 'Your waypoint' : objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
     const checkpoint = sprint?.gate ?? race?.checkpoint ?? 0;
     const total = sprint?.gates.length ?? race?.course.checkpoints.length;
     const label = shift ? docking ? 'DOCK' : `LIGHT ${shift.gate + 1} / ${BERTH}`
@@ -1225,8 +1228,11 @@ export class Hud {
     el.navigation!.classList.toggle('unnamed', step && !!objective?.label && (o.textContent ?? '').toLowerCase().includes(objective.label.toLowerCase()));
     let detail = gate ? gate.label.split(' · ').slice(1).join(' · ') || race!.course.name : '';
     if (sprint) {
-      const target = sprint.elapsed <= SEAWALL_TIMES.gold ? 'gold' : sprint.elapsed <= SEAWALL_TIMES.silver ? 'silver' : 'bronze';
-      detail = `${target.toUpperCase()} ${formatRunTime(SEAWALL_TIMES[target])}`;
+      const times = sprint.kind === 'tramRun' ? TRAM_TIMES : SEAWALL_TIMES;
+      const target = sprint.elapsed <= times.gold ? 'gold' : sprint.elapsed <= times.silver ? 'silver' : 'bronze';
+      detail = sprint.kind === 'tramRun' && target === 'gold'
+        ? `Tram arrives in ${Math.ceil(times.gold - sprint.elapsed)}s`
+        : `${target.toUpperCase()} ${formatRunTime(times[target])}`;
     }
     if (shift) {
       if (docking) detail = 'Stop at the first slip';
@@ -1297,7 +1303,8 @@ export class Hud {
     const boat = v?.spec.class === 'boat';
     const driving = !!v && v.driver === this.me(sim).character;
     const flying = sim.activities.job?.kind === 'westwind';
-    const riding = flying || !!monorailRide(sim, this.me(sim));
+    const lift = sim.activities.job?.kind === 'skyTram';
+    const riding = flying || lift || !!monorailRide(sim, this.me(sim));
     const swimming = this.me(sim).character.state === 'swimming';
     const opening = !!sim.missions.opening;
     const scene = !!sim.missions.scene || opening;
@@ -1306,7 +1313,7 @@ export class Hud {
     if (scene && this.bigCur) el.big!.classList.add('aside');
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
     el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding && !scene);
-    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${flying}:${scene}:${opening}:${this.keys.keymap.version}`;
+    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${flying}:${lift}:${scene}:${opening}:${this.keys.keymap.version}`;
     // Indoors there is no car to get into, but for one in reach through a doorway.
     const me = this.me(sim).character;
     const indoors = me.onFoot && !!sim.world.places.containing(me.pos.x, me.pos.z) && !findEnterable(sim, me);
@@ -1321,8 +1328,8 @@ export class Hud {
     }
     const line = scene
       ? `${opening ? '' : '<span><kbd>E</kbd> Next line</span>'}<span><kbd>Space</kbd> Skip scene</span>`
-      : flying
-      ? '<span><kbd>V</kbd> Change view</span><span><kbd>F</kbd> Skip flight</span>'
+      : flying || lift
+      ? `<span><kbd>V</kbd> Change view</span><span><kbd>F</kbd> Skip ${lift ? 'ride' : 'flight'}</span>`
       : riding
       ? '<span><kbd>F</kbd> Skip ride</span>'
       : driving
@@ -1457,6 +1464,7 @@ export class Hud {
       if (m.timer) return `${m.timer.label} ${formatTime(m.timer.endsAt - sim.time)}`;
       if (m.counter) return m.counter;
     }
+    if (sim.activities.job?.kind === 'skyTram') return tramStatus(sim.activities.job);
     if (sim.activities.job?.kind === 'westwind') return flightStatus(sim.activities.job);
     return sim.activities.status() ?? bankStatus(sim) ?? '';
   }
@@ -1607,7 +1615,7 @@ export class Hud {
     if (!t) return null;
     const p = this.me(sim).pos();
     const job = this.waypoint ? null : sim.activities.job;
-    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : job?.kind === 'seawall' ? 6 : ROUTE_NEAR;
+    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : job?.kind === 'seawall' || job?.kind === 'tramRun' ? 6 : ROUTE_NEAR;
     return Math.hypot(t.x - p.x, t.z - p.z) < near ? null : t;
   }
 

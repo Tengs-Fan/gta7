@@ -39,11 +39,12 @@ interface Circuit<K extends string> {
   startRadius: number;
   gateRadius: number;
   laps: number;
+  courseLength?: string;
   bikesOnly?: boolean;
   launchHint: string;
   times: Times;
   reward: number;
-  record: 'scrambleBest' | 'seawallBest';
+  record: 'scrambleBest' | 'seawallBest' | 'tramBest';
 }
 
 export function rideMedal(times: Times, seconds: number): StreetRunMedal | null {
@@ -70,7 +71,7 @@ function holdStart(host: ActivityHost, j: RideJob<string>): void {
 export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<RideJob<K>> {
   const { kind, name, title, laps, times, record } = course;
   const medalOf = (seconds: number) => rideMedal(times, seconds);
-  const lapCount = laps === 1 ? '1 lap' : `${laps} laps`;
+  const lapCount = course.courseLength ?? (laps === 1 ? '1 lap' : `${laps} laps`);
   const bikesRequired = (v: Vehicle) => course.bikesOnly && v.spec.class !== 'bike';
   const bikeHint = `Bring a motorbike for the ${title}.`;
   const retry = `Press T at ${name} to try again.`;
@@ -150,6 +151,7 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
 
     prompt(host, _slot, v) {
       if (!v || v.speed >= 1 || host.sim.multiplayer || host.sim.wanted.level > 0) return null;
+      if (course.kind === 'tramRun') return 'Press T to race the Sky Tram';
       return bikesRequired(v) ? bikeHint : `Press T to ride the ${title}`;
     },
 
@@ -158,7 +160,7 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
       if (!vehicle || !available(sim.world)) return false;
       const start = course.start(sim.world);
       if (sim.multiplayer) {
-        host.say(`The ${title} is single-player only.`, 3);
+        host.say(`${title} is single-player only.`, 3);
         return false;
       }
       if (sim.wanted.level > 0 || bikesRequired(vehicle)) {

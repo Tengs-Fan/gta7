@@ -2,7 +2,7 @@
 // passes quickly, so a busy intercom costs a remark rather than queuing it.
 import type { Emitter } from '../../core/emitter';
 import type { SimEvents } from '../events';
-import { lineSeconds } from '../speech';
+import { RideGuide } from './rideGuide';
 
 export const PILOT = 'Pilot';
 export const PILOT_LINES = [
@@ -24,34 +24,8 @@ export const PILOT_LINES = [
   ],
 ] as const;
 
-export class WestwindPilot {
-  private readonly off: () => void;
-  private elapsed = 0;
-  private busyUntil = 0;
-  private speaking = false;
-  private next = 0;
-
-  constructor(private readonly events: Emitter<SimEvents>, private readonly from: number) {
-    this.off = events.on('subtitle', ({ speaker, text, duration }) => {
-      this.speaking = speaker === PILOT;
-      this.busyUntil = text ? this.elapsed + duration + 0.5 : 0;
-    });
-  }
-
-  update(elapsed: number): void {
-    this.elapsed = elapsed;
-    const cues = PILOT_LINES[this.from]!;
-    while (this.next < cues.length && elapsed >= cues[this.next]!.at) {
-      const { at, text } = cues[this.next++]!;
-      if (elapsed - at < 0.5 && elapsed >= this.busyUntil) {
-        this.events.emit('subtitle', { speaker: PILOT, text, duration: lineSeconds(PILOT, text) });
-      }
-    }
-  }
-
-  end(): void {
-    this.off();
-    // The normal skip signal also cancels a recording still being decoded.
-    if (this.speaking) this.events.emit('subtitle', { speaker: '', text: '', duration: 0 });
+export class WestwindPilot extends RideGuide {
+  constructor(events: Emitter<SimEvents>, from: number) {
+    super(events, PILOT, PILOT_LINES[from]!);
   }
 }

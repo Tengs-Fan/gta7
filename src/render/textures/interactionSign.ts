@@ -6,7 +6,7 @@ import { canvas, toTexture } from './misc';
 const symbols: Record<MarkerKind, string> = {
   save: 'house', garage: 'garage', business: '$', customs: 'wrench', gunshop: 'G',
   courier: 'truck', exportBoard: '≡', hillClimb: 'peak', regatta: 'sail', streetRun: 'race',
-  epitaph: '†', monorail: 'M', westwind: 'plane', payphone: 'phone', mission: '!', placeJob: 'job',
+  epitaph: '†', monorail: 'M', westwind: 'plane', skyTram: 'cable', lodge: 'cup', payphone: 'phone', mission: '!', placeJob: 'job',
   kitchen: 'cup', books: '?', home: 'house', bank: '$', goods: 'cup', cow: '!',
 };
 
