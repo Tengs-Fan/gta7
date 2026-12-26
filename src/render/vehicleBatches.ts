@@ -26,8 +26,6 @@ export interface PartStyle {
   receiveShadow?: boolean;
   /** Casts into the sun's shadow (far bodies). */
   castShadow?: boolean;
-  /** Kept out of the contact-shadow pass (far cars). */
-  noContact?: boolean;
   /** Tinted per instance (a far body's paint). */
   tinted?: boolean;
   /** Drawn before the other transparent draws (the shade under the cars, under any glass seen over it). */
@@ -177,9 +175,9 @@ function release(g: THREE.BufferGeometry, part: THREE.BufferGeometry): void {
   g.dispose();
 }
 
-const styleKey = (s: PartStyle): string => `${s.receiveShadow ? 'r' : ''}${s.castShadow ? 'c' : ''}${s.noContact ? 'n' : ''}${s.tinted ? 't' : ''}${s.first ? 'f' : ''}`;
-/** A style as a number (0..31), for finding a bucket without building its key. */
-const styleBits = (s: PartStyle): number => (s.receiveShadow ? 1 : 0) | (s.castShadow ? 2 : 0) | (s.noContact ? 4 : 0) | (s.tinted ? 8 : 0) | (s.first ? 16 : 0);
+const styleKey = (s: PartStyle): string => `${s.receiveShadow ? 'r' : ''}${s.castShadow ? 'c' : ''}${s.tinted ? 't' : ''}${s.first ? 'f' : ''}`;
+/** A style as a number (0..15), for finding a bucket without building its key. */
+const styleBits = (s: PartStyle): number => (s.receiveShadow ? 1 : 0) | (s.castShadow ? 2 : 0) | (s.tinted ? 4 : 0) | (s.first ? 8 : 0);
 const NO_STYLE: PartStyle = {};
 
 export class VehiclePartBatches {
@@ -431,7 +429,6 @@ export class VehiclePartBatches {
     mesh.receiveShadow = style.receiveShadow === true;
     mesh.castShadow = style.castShadow === true;
     if (mesh.castShadow) mesh.customDepthMaterial = this.depthMat;
-    if (style.noContact) mesh.userData.contactShadow = false;
     if (style.first) mesh.renderOrder = -1;
     // Instances span the whole city; GameRenderer only adds the parts of cars in view.
     mesh.frustumCulled = false;

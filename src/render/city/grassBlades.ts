@@ -139,7 +139,6 @@ export class GrassBlades {
     const geo = tuftGeometry();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
     mat.name = 'grass-blades';
-    mat.userData.contactShadow = false;
     mat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
 {

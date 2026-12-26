@@ -2,6 +2,7 @@
 // which approaches get a mast arm, a bracket or Dry Creek's span wire, the arms' clearance over the tallest vehicle,
 // and the signals' meshes within the props' budget.
 import * as THREE from 'three';
+import { propShader } from '../support/dissolve';
 import { describe, expect, it, vi } from 'vitest';
 import { chaseOffset, CHASE_TARGET_Y } from '../../src/render/camera';
 import { ARM_REACH, lensAt, signalGeometry, signalLayout, type SignalStyle } from '../../src/render/furniture';
@@ -467,7 +468,12 @@ describe('the signals\' meshes', () => {
       const lit = meshes.filter((m) => m.name === 'signal-lit');
       expect(lit.length).toBe(1);
       expect(lit[0]!.castShadow).toBe(false);
-      expect((lit[0]!.material as THREE.Material).userData.contactShadow).toBe(false);
+      // The same vertex work places the lens and dissolves it for both colour and the shared contact depth.
+      const mat = lit[0]!.material as THREE.Material;
+      expect(mat.depthWrite).toBe(true);
+      const shader = propShader(mat);
+      expect(shader.vertexShader).toContain('position.xy * aSize');
+      expect(shader.fragmentShader).toContain('occBayer4( gl_FragCoord.xy ) >= vOccKeep ) discard;');
     }
   });
 

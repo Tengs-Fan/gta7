@@ -33,7 +33,7 @@ import { riseAt } from '../world/terrain';
 import { adsTexture, adUv, barkTextures, groundTexture, radialTexture, signalAtlas, signalGlowTexture, SIGNAL_TILE_RECTS } from './textures';
 import { DARK_SIGNAL, hasOpposite, LIT, LIT_COLORS, quadLit, showKey, showScratch, signalQuads, signalShow, signalStyle, walkAxes, type QuadRole, type SignalShow } from './signalHeads';
 import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
-import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_LENS_FAR, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints, occluderOpacityPath, type OccluderKind } from './occluderFade';
+import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints } from './occluderFade';
 import { assets } from './assets';
 import { farVertices, MAPLE_TRUNK, type BroadleafKind, broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, LOBE_GLSL, PALM_CROWN, scaledLeaves, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, PALM_BARK_ID, PALM_FROND_ID, palmBarkTrunkGeometry, palmCrownGeometry, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown } from './foliage';
 import {
@@ -203,7 +203,6 @@ export function foliagePoints(q: Prop): number[] {
  * sorting and no extra draws; shadows come from the default depth material and are unaffected.
  */
 export function fadeNearCamera(mat: THREE.Material, wind?: WindPatch, sidesAlike = false): void {
-  mat.userData.contactShadow = false; // The normal override cannot reproduce the near-camera dissolve.
   mat.onBeforeCompile = (shader) => {
     if (wind) windVertex(shader, wind);
     shader.vertexShader = shader.vertexShader
@@ -315,8 +314,8 @@ const OCCLUDER_OFF = [-2, -1, -2, -1] as const;
  * Makes an instanced pole or trunk material dissolve where it stands between the camera and what it frames, or right
  * at the lens (occluderFade.ts): each instance's axis, `axis` in its own frame, is tested once per vertex against the
  * shared camera and subject uniforms, and its fragments are thinned out by a 4x4 Bayer dither, as fadeNearCamera does
- * for foliage. Opaque, so no sorting; uniforms only, so switching it on and off compiles nothing. Shadows come from
- * the default depth material and are unaffected; PropsView keeps a dissolving batch out of the contact-shadow pass.
+ * for foliage. The opaque dissolve uses shared uniforms and needs no sorting or recompilation. Sun shadows use the
+ * default depth material. Contact shadows see exactly the fragments left in the main depth buffer.
  */
 function dissolveOccluder(mat: THREE.Material, axis: { readonly from: number; readonly to: number }, shared: OccluderUniforms, bend = 0, reach = 0): void {
   const span = { value: new THREE.Vector2(axis.from, axis.to) };
@@ -501,18 +500,6 @@ function litPalette(): THREE.Color[] {
   return c;
 }
 
-/** A pole or trunk the camera may dissolve: its axis now (world space) and whether it is gone (a knocked-down lamp). */
-interface Occluder {
-  index: number;
-  kind: OccluderKind;
-  base: V3;
-  top: V3;
-  /** The axis as a polyline from base to top (two points unless it bends). */
-  path: V3[];
-  hidden: boolean;
-  fallen: boolean;
-}
-
 /** A palm trunk's built-in curve as the occluder shader takes it: the lean is PALM_BEND x (y / PALM_TOP)^2. */
 const PALM_OCC_BEND = PALM_BEND / (PALM_TOP * PALM_TOP);
 
@@ -541,9 +528,6 @@ export function palmAxis(p: Prop): V3[] {
     return { x: v.x, y: v.y, z: v.z };
   });
 }
-
-/** Bucket size (m) of PropsView's occluder lookup. */
-const OCC_CELL = 16;
 
 const BEAM_LENGTH = 90;
 const GLOW_COLOR = new THREE.Color(0xffe6b0);
@@ -906,7 +890,6 @@ export class PropsView {
     uOccSubject: { value: new THREE.Vector3() },
     uOccFade: { value: new THREE.Vector4(...OCCLUDER_OFF) },
   };
-  private readonly occluders: Occluder[] = [];
   /**
    * Batches with a far model (pickLods): the near and far geometry, the plan box (min x, min z, max x, max z) of their
    * instances, and what they draw below High whatever the distance (`below`: a trunk its far model, leaves their near one).
@@ -914,12 +897,6 @@ export class PropsView {
   private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean; gone?: number; least?: THREE.BufferGeometry; brushBelow?: THREE.BufferGeometry }> = [];
   /** Full detail (High): see setDetail. */
   private detail = true;
-  private readonly occByProp = new Map<number, Occluder>();
-  /** Standing occluders by OCC_CELL cell of their foot; fallen ones (a knocked-over signal) are looked at separately. */
-  private readonly occCells = new Map<string, Occluder[]>();
-  /** Batches holding an occluder that is dissolving now: kept out of the contact-shadow pass (see setOccluderView). */
-  private readonly occFlagged = new Set<THREE.Object3D>();
-  private readonly occFallen = new Set<Occluder>();
   /** Shared by every foliage material (windVertex; the county's crops too, render/country/fields.ts); setWind and setWindEnabled drive it. */
   readonly windUniforms: WindUniforms = { uWindTime: { value: 0 }, uWindAmp: { value: windAmplitude(0) }, uWindDir: { value: new THREE.Vector2(1, 0) } };
   private windOn = true;
@@ -1004,16 +981,7 @@ export class PropsView {
     this.buildBoards();
     this.buildDressing(dressItems);
     world.layout.props.forEach((p, i) => {
-      if (p.kind !== 'lamp' && p.kind !== 'signal' && p.kind !== 'tree' && p.kind !== 'palm' && p.kind !== 'pine') return;
       if (p.kind === 'pine' || p.kind === 'tree') this.tideglassTrees.add(p, this.refs.get(i) ?? []);
-      const o: Occluder = { index: i, kind: p.kind, base: { x: 0, y: 0, z: 0 }, top: { x: 0, y: 0, z: 0 }, path: [], hidden: false, fallen: false };
-      this.standUp(o);
-      this.occluders.push(o);
-      this.occByProp.set(i, o);
-      const key = `${Math.floor(p.x / OCC_CELL)},${Math.floor(p.z / OCC_CELL)}`;
-      let cell = this.occCells.get(key);
-      if (!cell) this.occCells.set(key, cell = []);
-      cell.push(o);
     });
     // Also cover unique signs/landmarks, which are not created by makeInstanced.
     const first = world.layout.country.firstProp;
@@ -1281,7 +1249,6 @@ export class PropsView {
       mesh.layers.set(SHADOW_LAYER);
       mesh.castShadow = true;
       mesh.receiveShadow = false;
-      mesh.userData.contactShadow = false;
       cell.forEach((pi, k) => {
         matrixFor(this.world.layout.props[pi]!, m);
         mesh.setMatrixAt(k, m);
@@ -1579,8 +1546,6 @@ export class PropsView {
         .replace('#include <project_vertex>', '#include <project_vertex>\nif ( aShape != aPick ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );');
     };
     mat.customProgramCacheKey = () => 'gta7-roadside';
-    // The contact-shadow pass draws a batch with the normal override, which would not hide the other shapes.
-    mat.userData.contactShadow = false;
     this.makeInstanced(geo, mat, items, PropsView.standard, { chunked: true, shadow: false });
   }
 
@@ -1838,7 +1803,6 @@ export class PropsView {
     mat.name = 'signal-lit';
     dissolveOccluder(mat, OCCLUDER_AXIS.signal, this.occUniforms);
     litQuads(mat, this.litColors, this.litDots);
-    mat.userData.contactShadow = false;
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     mesh.name = 'signal-lit';
     mesh.castShadow = false;
@@ -2193,9 +2157,8 @@ export class PropsView {
       if (!l) byKind.set(it.kind, l = []);
       l.push(it);
     }
-    // Flat or small pieces cast no shadow map shadow; the flattest also stay out of the contact-shadow pass.
+    // Keep flat or small pieces out of the sun shadow map.
     const shadowless: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence', 'mailbox', 'planter', 'shrub', 'bollard', 'surfboard']);
-    const noContact: ReadonlySet<DressingKind> = new Set(['towel', 'poster', 'lamptube', 'toolwall', 'fence']);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -2203,10 +2166,6 @@ export class PropsView {
     const c = new THREE.Color();
     const c2 = new THREE.Color();
     // The yards' shrubs are the parks' bushes, leaf cards on the bushes' material, 1.2 m across and 0.9 m tall, as the lumps they replace.
-    // They cast no contact shadow, as no foliage does: the contact pass redraws the frame's opaque draws with a normal material
-    // that has neither the leaves' alpha test nor their near-camera dissolve (fadeNearCamera opts the material out), so a shrub
-    // would enter it as 72 opaque cards, and a stand-in (the old lumps, drawn under the leaves) is one more batch in each of
-    // the cells with yards, when the cap on prop batches has two to spare.
     const leafy = (k: DressingKind): boolean => k === 'shrub' && this.shrubMat !== null;
     for (const [kind, list] of byKind) {
       const geo = leafy(kind) ? scaledLeaves(broadleafGeometry('bush'), 0.55, 0.75, 0.55) : builders[kind]();
@@ -2235,7 +2194,6 @@ export class PropsView {
         mesh.userData.dressing = kind;
         mesh.castShadow = !shadowless.has(kind);
         mesh.receiveShadow = kind !== 'lamptube';
-        if (noContact.has(kind)) mesh.userData.contactShadow = false;
         cell.forEach((it, k) => {
           m.compose(new THREE.Vector3(it.x, it.y, it.z), q.setFromAxisAngle(up, it.rot), one);
           mesh.setMatrixAt(k, m);
@@ -2348,17 +2306,11 @@ export class PropsView {
     const origin = new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z);
     const pivot = new THREE.Matrix4();
     const turn = new THREE.Matrix4();
-    const occ = this.occByProp.get(index);
     const point = new THREE.Vector3();
-    const path = occ?.path.map(q => new THREE.Vector3(q.x, q.y, q.z));
-    const height = p.maple ? 7.1 : p.kind === 'pine' ? 7.5 : p.kind === 'palm' ? PALM_TOP : p.kind === 'orchardTree' ? 2.8 : p.kind === 'cypress' ? 4.2 : 5.8;
-    const crown = p.kind === 'palm' && path ? path[path.length - 1]! : new THREE.Vector3(p.x, p.y + height * p.scale, p.z);
+    const height = p.maple ? 7.1 : p.kind === 'pine' ? 7.5 : p.kind === 'orchardTree' ? 2.8 : p.kind === 'cypress' ? 4.2 : 5.8;
+    const crown = p.kind === 'palm' ? new THREE.Vector3().copy(palmAxis(p).at(-1)!) : new THREE.Vector3(p.x, p.y + height * p.scale, p.z);
     let airborne = speed > 0;
     if (airborne) this.onTreeContact?.(p, crown, dx, dz, false);
-    if (occ) {
-      occ.fallen = true;
-      this.occFallen.add(occ);
-    }
     // Cover the sweep once instead of recomputing the whole forest batch's bounds every frame.
     const sweep = new THREE.Sphere(new THREE.Vector3(p.x, p.y, p.z), 2 * reach);
     for (const r of refs) r.mesh.boundingSphere?.union(sweep);
@@ -2380,15 +2332,6 @@ export class PropsView {
       for (const r of refs) {
         r.mesh.setMatrixAt(r.index, this.tmpM.multiplyMatrices(pivot, r.base));
         r.mesh.instanceMatrix.needsUpdate = true;
-      }
-      if (occ && path) {
-        for (let i = 0; i < path.length; i++) {
-          point.copy(path[i]!).applyMatrix4(pivot);
-          const q = occ.path[i]!;
-          q.x = point.x;
-          q.y = point.y;
-          q.z = point.z;
-        }
       }
       return t >= 1.25;
     };
@@ -2430,23 +2373,6 @@ export class PropsView {
       const k = this.signalPropIndex.indexOf(index);
       if (k >= 0) this.signalNext[k] = 0;
     }
-    const occ = this.occByProp.get(index);
-    if (occ) {
-      this.standUp(occ);
-      if (hide) occ.hidden = true;
-      else {
-        const m = back.clone().multiply(fall).multiply(toOrigin);
-        const v = new THREE.Vector3();
-        occ.path = occ.path.map((q) => {
-          v.set(q.x, q.y, q.z).applyMatrix4(m);
-          return { x: v.x, y: v.y, z: v.z };
-        });
-        occ.base = occ.path[0]!;
-        occ.top = occ.path[occ.path.length - 1]!;
-        occ.fallen = true;
-        this.occFallen.add(occ);
-      }
-    }
     const halo = this.lampHaloIndex.get(index);
     if (this.lampHalos && halo !== undefined) {
       const c = this.lampHalos.geometry.getAttribute('color') as THREE.BufferAttribute;
@@ -2469,60 +2395,16 @@ export class PropsView {
     };
   }
 
-  /** An occluder's axis as it was built, upright at its prop. */
-  private standUp(o: Occluder): void {
-    const p = this.world.layout.props[o.index]!;
-    const a = OCCLUDER_AXIS[o.kind];
-    o.path = o.kind === 'palm' ? palmAxis(p) : [{ x: p.x, y: p.y + a.from * p.scale, z: p.z }, { x: p.x, y: p.y + a.to * p.scale, z: p.z }];
-    o.base = o.path[0]!;
-    o.top = o.path[o.path.length - 1]!;
-    o.hidden = false;
-    o.fallen = false;
-    this.occFallen.delete(o);
-  }
-
-  /**
-   * The camera's position and the subject it frames (the player's head on foot, the car when driving; null on the
-   * title screen and with no game: nothing dissolves), for dissolving the poles and trunks in between (occluderFade).
-   * The shader does the dissolve; here the batches holding one that is dissolving are kept out of the contact-shadow
-   * depth pass, whose override material would draw them whole. Returns the prop indices dissolving now.
-   */
-  setOccluderView(cam: V3, subject: V3 | null): number[] {
+  /** Each pole or trunk tests its own drawn instance matrix against this sight line in dissolveOccluder. */
+  setOccluderView(cam: V3, subject: V3 | null): void {
     const u = this.occUniforms;
-    for (const m of this.occFlagged) delete m.userData.contactShadow;
-    this.occFlagged.clear();
-    const out: number[] = [];
     if (!subject) {
       u.uOccFade.value.set(...OCCLUDER_OFF);
-      return out;
+      return;
     }
     u.uOccFade.value.set(...OCCLUDER_FADE_EDGES);
     u.uOccCam.value.set(cam.x, cam.y, cam.z);
     u.uOccSubject.value.set(subject.x, subject.y, subject.z);
-    const check = (o: Occluder) => {
-      if (o.hidden || occluderOpacityPath(cam, subject, o.path, o.kind === 'pine' ? PINE_REACH : 0) >= 1) return;
-      out.push(o.index);
-      for (const r of this.refs.get(o.index) ?? []) {
-        r.mesh.userData.contactShadow = false;
-        this.occFlagged.add(r.mesh);
-      }
-    };
-    // A curved palm's top leans up to 1.5 m off its foot.
-    const pad = OCCLUDER_LENS_FAR + 1.5;
-    const x0 = Math.floor((Math.min(cam.x, subject.x) - pad) / OCC_CELL);
-    const x1 = Math.floor((Math.max(cam.x, subject.x) + pad) / OCC_CELL);
-    const z0 = Math.floor((Math.min(cam.z, subject.z) - pad) / OCC_CELL);
-    const z1 = Math.floor((Math.max(cam.z, subject.z) + pad) / OCC_CELL);
-    // (A camera far from its subject, as on a cut, is not worth a sweep across the city: the shader still dissolves.)
-    if ((x1 - x0 + 1) * (z1 - z0 + 1) <= 16) {
-      for (let cx = x0; cx <= x1; cx++) {
-        for (let cz = z0; cz <= z1; cz++) {
-          for (const o of this.occCells.get(`${cx},${cz}`) ?? []) if (!o.fallen) check(o);
-        }
-      }
-    }
-    for (const o of this.occFallen) check(o);
-    return out;
   }
 
   /** The weather's wind (m/s, sim.weather.state.wind) for the foliage sway; none on the title screen. */
@@ -2555,8 +2437,6 @@ export class PropsView {
     const moved = new Set<THREE.InstancedMesh>();
     for (const i of indices) {
       this.fallingTrees.delete(i);
-      const occ = this.occByProp.get(i);
-      if (occ) this.standUp(occ);
       for (const r of [...(this.refs.get(i) ?? []), ...(this.shadowRefs.get(i) ?? [])]) {
         r.mesh.setMatrixAt(r.index, r.base);
         moved.add(r.mesh);
@@ -2579,9 +2459,6 @@ export class PropsView {
     PropsView.moved(moved);
     this.brokenSignals.clear();
     this.signalNext.fill(0);
-    for (const o of this.occFallen) this.standUp(o);
-    this.occFallen.clear();
-    for (const o of this.occluders) o.hidden = false;
     if (this.lampHalos) {
       const c = this.lampHalos.geometry.getAttribute('color') as THREE.BufferAttribute;
       (c.array as Float32Array).fill(1);

@@ -95,7 +95,6 @@ export class Meadow {
     }
     const mat = new THREE.MeshStandardMaterial({ map: meadowSheet(uprightSheet(sheet)), vertexColors: true, alphaTest: 0.38, roughness: 0.85, side: THREE.DoubleSide });
     mat.name = 'meadow';
-    mat.userData.contactShadow = false;
     swayOnWind(mat, wind, 1.4);
     const prior = mat.onBeforeCompile.bind(mat);
     mat.onBeforeCompile = (shader, renderer) => {

@@ -130,7 +130,6 @@ export class BeachLitter {
   private build(): void {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
     mat.name = 'beach-litter';
-    mat.userData.contactShadow = false;
     const add = (name: string, geo: THREE.BufferGeometry, per: number, share: Kind['share'], place: Kind['place']): void => {
       const mesh = new THREE.InstancedMesh(geo, mat, Math.ceil(2 * (REACH + 1) * per));
       mesh.name = name;

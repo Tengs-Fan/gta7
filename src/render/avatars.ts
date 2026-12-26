@@ -255,9 +255,6 @@ export class AvatarCrowd {
     const lods: Batch[] = [];
     let material: THREE.MeshStandardMaterial | null = null;
     const depth = this.depthMaterial();
-    // What contactShadows.ts draws him with: the shade in corners falls behind him, not through him, and under his feet.
-    const contact = new THREE.MeshNormalMaterial({ blending: THREE.NoBlending });
-    contact.customProgramCacheKey = () => 'people-contact';
     for (let i = 0; i < LOD_COUNT; i++) {
       const src = scene.getObjectByName(`lod${i}`) as THREE.Mesh | undefined;
       if (!src) continue;
@@ -286,16 +283,6 @@ export class AvatarCrowd {
 	}`);
         };
         material.customProgramCacheKey = () => 'people';
-        const { map } = material;
-        contact.onBeforeCompile = (shader) => {
-          this.skin(shader, true);
-          shader.uniforms.cutout = { value: map };
-          shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nattribute float instanceFade;\nvarying vec3 vCut;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\n	vCut = vec3( uv, instanceFade );');
-          shader.fragmentShader = shader.fragmentShader
-            .replace('void main() {', `uniform sampler2D cutout;\nvarying vec3 vCut;\nvoid main() {\n	if ( vCut.z < 0.5 || texture2D( cutout, vCut.xy ).a < ${HAIR_ALPHA_TEST} ) discard;`);
-        };
       }
       const geometry = new THREE.InstancedBufferGeometry();
       geometry.setIndex(src.geometry.index);
@@ -309,7 +296,6 @@ export class AvatarCrowd {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = `person-${name}-${i}`;
       mesh.customDepthMaterial = depth;
-      mesh.userData.contactMaterial = contact;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       mesh.visible = false;

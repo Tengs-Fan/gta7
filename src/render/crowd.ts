@@ -1442,7 +1442,6 @@ export class CrowdView {
           mirroredHand(shader);
         };
       }
-      m.userData.contactShadow = false; // Keep dissolved character parts out of the contact depth pass.
       return m;
     };
     const depth = characterDepthMaterial();
@@ -1604,7 +1603,6 @@ export class CrowdView {
       farShader(shader, bones);
     };
     m.customProgramCacheKey = () => 'crowd-far';
-    m.userData.contactShadow = false;
     const depth = new THREE.MeshDepthMaterial();
     depth.onBeforeCompile = (shader) => {
       fadeByInstance(shader);

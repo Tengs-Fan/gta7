@@ -1903,10 +1903,10 @@ farPaintMat.name = 'vehicle-far-paint';
 farPaintMat.onBeforeCompile = paintPatch;
 farPaintMat.customProgramCacheKey = () => PAINT_PROGRAM;
 keepsPatches(farPaintMat);
-/** Far bodies cast the car's shadow and stay out of the contact-shadow pass, like the dented body drawn by itself. */
-const FAR_BODY = { castShadow: true, receiveShadow: true, noContact: true } as const;
+/** Far bodies cast the car's shadow, like the dented body drawn by itself. */
+const FAR_BODY = { castShadow: true, receiveShadow: true } as const;
 const FAR_PAINT = { ...FAR_BODY, tinted: true } as const;
-const FAR_FITTINGS = { receiveShadow: true, noContact: true } as const;
+const FAR_FITTINGS = { receiveShadow: true } as const;
 /** A part drawn plain (one object for every frame's adds). */
 const PLAIN = {} as const;
 /** A wheel's parts, tinted by the dirt on them (carWear.dirtTints). */
@@ -2695,8 +2695,7 @@ export class VehicleView {
   }
 
   /**
-   * The far version, in two draws a car: its body, which then casts the car's shadow itself and stays out of the
-   * contact-shadow pass. Its glass, fittings and livery join the wheels and lamps in the part batches, drawn from the
+   * The far body casts the car's shadow. Its glass, fittings and livery join the wheels and lamps in the part batches, drawn from the
    * kind's undented geometry, so nothing but those small dents and the shadow's glass and tyres changes at the switch.
    * `coarse` (software GPUs) instead merges a low-poly body, dark glass and wheels into one mesh, with only the lamps and
    * roof gear batched.
@@ -2725,7 +2724,6 @@ export class VehicleView {
       this.distantMesh.name = 'distant-vehicle';
       this.distantMesh.castShadow = true;
       this.distantMesh.receiveShadow = true;
-      this.distantMesh.userData.contactShadow = false;
       this.distantMesh.matrixAutoUpdate = false;
       this.group.add(this.distantMesh);
     }
@@ -2747,7 +2745,6 @@ export class VehicleView {
       this.distantMesh.name = 'distant-vehicle';
       this.distantMesh.castShadow = true;
       this.distantMesh.receiveShadow = true;
-      this.distantMesh.userData.contactShadow = false;
       this.distantMesh.matrixAutoUpdate = false;
       this.group.add(this.distantMesh);
     }
@@ -2775,9 +2772,7 @@ export class VehicleView {
     const bent = this.distant === 'far' && this.dentBody !== null;
     this.body.visible = near || bent;
     this.body.castShadow = this.distant === 'far';
-    this.body.userData.contactShadow = near ? undefined : false;
     this.exterior.visible = near || bent;
-    this.exterior.userData.contactShadow = near ? undefined : false;
     // (A fading view keeps the fade copy it wears.)
     if (!this.fadeState) {
       this.exterior.material = this.burnt ? burntMat : this.fittings;
@@ -2788,10 +2783,7 @@ export class VehicleView {
     if (this.inside) this.inside.visible = near && !this.burnt;
     this.shadowCaster.visible = near;
     this.syncShadow();
-    if (this.stripe) {
-      this.stripe.mesh.visible = near || bent;
-      this.stripe.mesh.userData.contactShadow = near ? undefined : false;
-    }
+    if (this.stripe) this.stripe.mesh.visible = near || bent;
     if (this.star) this.star.visible = this.sheriff;
     for (const w of this.wheels) {
       w.pivot.visible = !coarse;

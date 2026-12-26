@@ -5,6 +5,7 @@
 // (default "1") scale it up for the full measurement: CAM_WALKS=120 CAM_DRIVE_SEEDS=1,2,3 CAM_DRIVE_SECONDS=200.
 
 import * as THREE from 'three';
+import { dissolves, propShader } from '../support/dissolve';
 import { describe, expect, it, vi } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import type { V3 } from '../../src/core/math';
@@ -391,9 +392,7 @@ describe('the props view dissolves poles and trunks through uniforms only', () =
     const mats = new Set(meshesOf(lamp).map((m) => m.material as THREE.Material).filter((m) => m.customProgramCacheKey() === 'gta7-occluder'));
     expect(mats.size).toBe(3);
     for (const mat of mats) {
-      const lib = mat instanceof THREE.MeshBasicMaterial ? THREE.ShaderLib.basic : THREE.ShaderLib.standard;
-      const shader = { uniforms: THREE.UniformsUtils.clone(lib.uniforms), vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader } as unknown as THREE.WebGLProgramParametersWithUniforms;
-      mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      const shader = propShader(mat);
       expect(shader.vertexShader).toContain('vOccKeep = min(');
       expect(shader.vertexShader).toContain('float occSegSeg(');
       expect(shader.fragmentShader).toContain('occBayer4( gl_FragCoord.xy ) >= vOccKeep ) discard;');
@@ -404,18 +403,16 @@ describe('the props view dissolves poles and trunks through uniforms only', () =
     }
   });
 
-  it('standing at a lamp with the camera beyond it: that lamp dissolves, leaves the contact shadows, and comes back', () => {
+  it('a lamp dissolves between camera and player while its batch keeps writing depth', () => {
     const lamp = first('lamp');
     const q = W.layout.props[lamp]!;
     const versions = meshesOf(lamp).map((m) => (m.material as THREE.Material).version);
     // The player 1 m past the pole, the camera 3 m behind it on the same line.
     const head = v(q.x + 1, q.y + 1.6, q.z);
     const camAt = v(q.x - 3, q.y + 2.3, q.z);
-    const on = props.setOccluderView(camAt, head);
-    expect(on).toContain(lamp);
+    expect(dissolves(props, lamp, camAt, head)).toBe(true);
     expect(priv.occUniforms.uOccFade.value.toArray()).toEqual([...OCCLUDER_FADE_EDGES]);
     expect(priv.occUniforms.uOccCam.value.toArray()).toEqual([camAt.x, camAt.y, camAt.z]);
-    for (const m of meshesOf(lamp)) expect(m.userData.contactShadow).toBe(false);
     // Contact shadows reuse the scene depth. The shader's discard (checked above) removes the dissolved
     // pole from depth too, while the rest of this instanced batch stays visible and continues to write depth.
     for (const mesh of meshesOf(lamp)) {
@@ -423,28 +420,25 @@ describe('the props view dissolves poles and trunks through uniforms only', () =
       const mat = mesh.material as THREE.Material;
       expect(mat.depthWrite).toBe(mat.customProgramCacheKey() === 'gta7-occluder');
     }
-    // Stepping 3 m to the side: drawn in full and back in the contact shadows.
-    expect(props.setOccluderView(v(camAt.x, camAt.y, camAt.z + 3), v(head.x, head.y, head.z + 3))).not.toContain(lamp);
-    for (const m of meshesOf(lamp)) expect(m.userData.contactShadow).toBeUndefined();
+    // Stepping 3 m to the side restores the whole pole in the scene depth.
+    expect(dissolves(props, lamp, v(camAt.x, camAt.y, camAt.z + 3), v(head.x, head.y, head.z + 3))).toBe(false);
     // Off (title screen): the fade edges are all negative, so the shader keeps everything.
-    expect(props.setOccluderView(camAt, null)).toEqual([]);
+    props.setOccluderView(camAt, null);
     expect(Math.max(...priv.occUniforms.uOccFade.value.toArray())).toBeLessThan(0);
     // None of it compiled anything new.
     expect(meshesOf(lamp).map((m) => (m.material as THREE.Material).version)).toEqual(versions);
   });
 
-  it('a pine 1.2 m behind the player dissolves, and leaves the contact shadows with the batch that holds it', () => {
+  it('a pine 1.2 m behind the player dissolves and returns as the camera steps aside', () => {
     const pine = first('pine');
     expect(pine).toBeGreaterThanOrEqual(0);
     const q = W.layout.props[pine]!;
     // The player faces +x with the pine 1.2 m behind him; the boom ends 3.1 m behind the pine, as in the Pinewood shot.
     const head = v(q.x + 1.2, q.y + 1.6, q.z);
     const camAt = v(q.x - 3.1, q.y + 2.3, q.z);
-    expect(props.setOccluderView(camAt, head)).toContain(pine);
-    for (const m of meshesOf(pine)) expect(m.userData.contactShadow).toBe(false);
+    expect(dissolves(props, pine, camAt, head)).toBe(true);
     // Off to one side by 3 m it stands drawn in full.
-    expect(props.setOccluderView(v(camAt.x, camAt.y, camAt.z + 3), v(head.x, head.y, head.z + 3))).not.toContain(pine);
-    for (const m of meshesOf(pine)) expect(m.userData.contactShadow).toBeUndefined();
+    expect(dissolves(props, pine, v(camAt.x, camAt.y, camAt.z + 3), v(head.x, head.y, head.z + 3))).toBe(false);
   });
 
   it('a knocked-over signal dissolves along its fallen axis, a knocked-down lamp no more, and a new game stands them up', () => {
@@ -455,11 +449,11 @@ describe('the props view dissolves poles and trunks through uniforms only', () =
     props.breakProp(sig, 1, 0);
     props.breakProp(lamp, 1, 0);
     // The signal lies along +x: a camera 3 m out along it, 1 m up, looking back at a head beyond its foot.
-    expect(props.setOccluderView(v(s.x + 3, s.y + 0.6, s.z - 0.5), v(s.x + 3, s.y + 0.6, s.z + 3))).toContain(sig);
-    expect(props.setOccluderView(v(l.x - 3, l.y + 2.3, l.z), v(l.x + 1, l.y + 1.6, l.z))).not.toContain(lamp);
+    expect(dissolves(props, sig, v(s.x + 3, s.y + 0.6, s.z - 0.5), v(s.x + 3, s.y + 0.6, s.z + 3))).toBe(true);
+    expect(dissolves(props, lamp, v(l.x - 3, l.y + 2.3, l.z), v(l.x + 1, l.y + 1.6, l.z))).toBe(false);
     props.restoreAll();
-    expect(props.setOccluderView(v(s.x + 3, s.y + 0.6, s.z - 0.5), v(s.x + 3, s.y + 0.6, s.z + 3))).not.toContain(sig);
-    expect(props.setOccluderView(v(l.x - 3, l.y + 2.3, l.z), v(l.x + 1, l.y + 1.6, l.z))).toContain(lamp);
+    expect(dissolves(props, sig, v(s.x + 3, s.y + 0.6, s.z - 0.5), v(s.x + 3, s.y + 0.6, s.z + 3))).toBe(false);
+    expect(dissolves(props, lamp, v(l.x - 3, l.y + 2.3, l.z), v(l.x + 1, l.y + 1.6, l.z))).toBe(true);
   });
 });
 

@@ -4,6 +4,7 @@
 // batch of every make, each instance the shape its prop says, falling when its prop is knocked down.
 
 import * as THREE from 'three';
+import { propShader } from '../support/dissolve';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
@@ -179,8 +180,10 @@ describe('the roadside furniture', () => {
     const count = ROADSIDE.map((_, k) => Array.from({ length: shape.count }, (_v, i) => shape.getX(i)).filter((s) => s === k).length);
     for (const [k, n] of count.entries()) expect(n, ROADSIDE[k]!.name).toBeGreaterThan(24);
     expect(batches[0]!.castShadow).toBe(false);
-    // Its vertex shader hides the other shapes, which the contact-shadow pass's normal override would draw all nine of, stacked.
-    expect((batches[0]!.material as THREE.Material).userData.contactShadow).toBe(false);
+    // Unselected shapes must also stay out of the scene depth used for contact shadows.
+    const mat = batches[0]!.material as THREE.Material;
+    expect(mat.depthWrite).toBe(true);
+    expect(propShader(mat).vertexShader).toContain('if ( aShape != aPick ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 )');
   });
 
   it('draws each make as tall as its post and collider: a mailbox about 1.3 to 1.6 m, a sign 1.9 or 2 m', () => {

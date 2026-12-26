@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
+import { dissolves } from '../support/dissolve';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assets } from '../../src/render/assets';
 import { attractionOf } from '../../src/world/attractions';
@@ -421,7 +422,7 @@ describe('VAL-PRP-005 palms have curved, ringed trunks and still dissolve for th
         const across = new THREE.Vector3(-along.z, 0, along.x);
         const cam = v(c.x - across.x * 3, c.y, c.z - across.z * 3);
         const subject = v(c.x + across.x * 3, c.y, c.z + across.z * 3);
-        expect(props.setOccluderView(cam, subject), `palm ${i} at ${y} m`).toContain(i);
+        expect(dissolves(props, i, cam, subject), `palm ${i} at ${y} m`).toBe(true);
         const a = OCCLUDER_AXIS.palm;
         if (occluderOpacity(cam, subject, v(p.x, p.y + a.from * p.scale, p.z), v(p.x, p.y + a.to * p.scale, p.z)) >= 1) straightMisses++;
         checked++;

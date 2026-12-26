@@ -1,5 +1,5 @@
 // Track D (wave 1) render performance: the vehicle draw structure (instanced parts, one shadow caster, the merged far
-// version), High's pixel budget and the contact-shadow fade.
+// version), High's pixel budget and contact shadows in motion.
 
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -286,11 +286,11 @@ describe('vehicle draw structure', () => {
       expect(batches.instancesOf(glass.geometry), kind).toBe(3);
       expect(batches.instancesOf(exterior.geometry), kind).toBe(3);
       expect(batches.instancesOf((view.group.getObjectByName('tire') as THREE.Mesh).geometry), kind).toBe(12);
-      // One draw for the three bodies, casting their shadows, out of the contact pass, each in its own paint.
+      // One draw for the three bodies, casting their shadows and writing the scene depth, each in its own paint.
       const bodies = (batches.group.children as THREE.InstancedMesh[]).filter((m) => batches.partOf(m)?.geometry === body.geometry && m.count > 0);
       expect(bodies.length).toBe(1);
       expect(bodies[0]!.castShadow).toBe(true);
-      expect(bodies[0]!.userData.contactShadow).toBe(false);
+      expect((bodies[0]!.material as THREE.Material).depthWrite).toBe(true);
       const c = new THREE.Color();
       expect([0, 1, 2].map((i) => bodies[0]!.getColorAt(i, c).getHex())).toEqual(list.map(({ view: w }) => ((w.group.getObjectByName('body') as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHex()));
       // A dented one draws its own bent body (and its shadow).
@@ -301,7 +301,7 @@ describe('vehicle draw structure', () => {
       view.sync(v, 1 / 60, 0, 0);
       expect(own().map((m) => m.name).sort()).toEqual(['body', 'exterior', ...(kind === 'police' ? ['livery'] : [])].sort());
       expect(own().find((m) => m.name === 'body')!.castShadow).toBe(true);
-      for (const m of own()) expect(m.userData.contactShadow, m.name).toBe(false);
+      for (const m of own()) expect((m.material as THREE.Material).depthWrite, m.name).toBe(true);
       frame(batches, [{ view }]);
       expect(batches.instancesOf(exterior.geometry), kind).toBe(0);
       // A burnt-out wreck: charred, no glass.
@@ -313,7 +313,7 @@ describe('vehicle draw structure', () => {
       // Back near: the merged shadow body casts again.
       view.setDistant(false);
       expect(body.castShadow).toBe(false);
-      expect(body.userData.contactShadow).toBeUndefined();
+      expect((body.material as THREE.Material).depthWrite).toBe(true);
       // (Revised, mission 3 cars: the police livery mesh is named 'livery' now.)
       expect(own().map((m) => m.name).sort()).toEqual(['body', 'exterior', 'shadow', ...(kind === 'police' ? ['livery'] : [])].sort());
     }
