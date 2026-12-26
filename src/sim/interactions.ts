@@ -298,6 +298,8 @@ export class Interactions {
     const p = slot.character;
     const v = p.vehicle;
     if (!v || p.state !== 'inVehicle' || slot.down || sim.missions.active) return null;
+    const service = sim.peds.gasGrits?.prompt(slot);
+    if (service) return service;
     for (const m of this.markers) {
       if (m.kind !== 'mission' || Math.hypot(m.x - v.pos.x, m.z - v.pos.z) > m.radius + v.halfW + 0.5) continue;
       const def = sim.missions.defs.find((d) => d.id === m.ref);
@@ -556,6 +558,7 @@ export class Interactions {
     this.kitchen?.update();
     this.market?.update();
     this.ferry?.update();
+    this.sim.peds.gasGrits?.update();
     for (const slot of this.sim.players) this.updateSpray(slot);
     const s = propertyState(this.sim.progress);
     for (const m of this.markers) {

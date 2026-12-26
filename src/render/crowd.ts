@@ -3051,7 +3051,7 @@ export class CrowdView {
 
   /** What `c` is out with, on him; `free` are the hands that have nothing else to do. Returns those it takes. */
   private carrying(c: Character, b: Body, s: number, free: number): number {
-    if (c.brain?.elmJob) return 0;
+    if (c.brain?.elmJob || c.brain?.mechanic) return 0;
     if ((!c.pack && (c.role !== 'civilian' || c.isPlayer)) || c.contact || (c.talk && !c.pack) || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
     let load = this.loads.get(c);
     if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work', c.brain?.kestrel)));

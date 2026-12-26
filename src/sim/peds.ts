@@ -19,6 +19,7 @@ import type { Sim } from './sim';
 import { clusterTarget, mpBudget, playerClusters } from './traffic';
 import { isGun } from './specs';
 import { StreetLife } from './streetLife';
+import { GasGrits } from './gasGrits';
 import { KestrelLife } from './kestrelLife';
 import { ElmLife } from './elmLife';
 import { vehicleObb } from './vehiclePhysics';
@@ -194,11 +195,15 @@ export class PedSystem {
   /** The benches, the people standing together and the shop windows. */
   readonly life: StreetLife;
   readonly kestrel?: KestrelLife;
+  readonly gasGrits?: GasGrits;
   readonly elm?: ElmLife;
 
   constructor(private readonly sim: Sim) {
     this.life = new StreetLife(sim);
-    if (!sim.multiplayer && sim.world.layout.plan.name === 'lakefront') this.kestrel = new KestrelLife(sim);
+    if (!sim.multiplayer && sim.world.layout.plan.name === 'lakefront') {
+      this.kestrel = new KestrelLife(sim);
+      this.gasGrits = new GasGrits(sim);
+    }
     if (!sim.multiplayer && sim.world.eastElm.size) this.elm = new ElmLife(sim, this.life);
     // Once per trigger pull (a shotgun blast is one bang, not nine), from the muzzle.
     sim.events.on('weaponFired', (e) => {
@@ -247,6 +252,7 @@ export class PedSystem {
       // further off than the crowd streams (ARRIVE_FAR) go, as streaming lets them go over the next seconds.
       const pp = me.pos();
       this.kestrel?.stream(pp);
+      this.gasGrits?.stream(pp);
       let count = 0;
       for (const c of [...sim.characters]) {
         if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped') continue;
@@ -312,6 +318,7 @@ export class PedSystem {
     const me = active[0] ?? sim.players[0]!;
     const pp = me.pos();
     this.kestrel?.stream(pp);
+    this.gasGrits?.stream(pp);
     const dir = { x: 0, z: 0 };
     const driving = this.lead(me, dir) > 0;
     let count = 0;
@@ -975,6 +982,7 @@ export class PedSystem {
 
   think(c: Character, b: PedBrain, dt: number): void {
     if ((b.elmJob || b.elmExit) && this.elm?.atPost(c, b, dt)) return;
+    if (b.mechanic && this.gasGrits?.atPost(c, b, dt)) return;
     if (b.kestrel && b.kestrel !== 'hiker' && this.kestrel?.atPost(c, b, dt)) return;
     switch (b.mode) {
       case 'wander':

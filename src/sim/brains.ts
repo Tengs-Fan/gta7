@@ -94,6 +94,8 @@ export interface PedBrain {
   windowCook?: WindowCook;
   /** First get out from between the counter and the wall, including after taking cover. */
   elmExit?: { walk: V2; run: V2; left: number };
+  /** Tess at Gas & Grits. Seconds using the wrench, zero between cars. */
+  mechanic?: { elapsed: number; target?: { car: Vehicle; index: number } };
   /** Local cast on Mount Kestrel, including the walkers on the summit trail. */
   kestrel?: 'host' | 'barista' | 'local' | 'photographer' | 'friend' | 'hiker';
   /** Hurrying over a crossing to be off it before its traffic's green (PedSystem.pace), until the far side. */

@@ -455,7 +455,10 @@ export class PlayerController {
 
     if (input.hornPressed) {
       if (v.spec.police) v.siren = !v.siren;
-      else sim.onHorn(v);
+      else {
+        sim.onHorn(v);
+        sim.peds.gasGrits?.call(this.p);
+      }
     } else if (input.horn && !v.spec.police && v.hornTimer <= 0) {
       sim.onHorn(v);
     }
