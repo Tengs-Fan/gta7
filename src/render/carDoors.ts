@@ -5,6 +5,7 @@
 // its outline (scripts/assets/cars, in each car's file).
 import * as THREE from 'three';
 import { FINISH_UV } from './vehicleTextures';
+import { busEntrance } from './busDoors';
 import type { CarModel } from './vehicleModels';
 import type { Pt } from './vehicleGeometry';
 import type { VehicleKind } from '../sim/specs';
@@ -25,7 +26,7 @@ const PANEL_IN = 0.045;
 const RIM_TONE = 0.55;
 const FRAME_TONE = 0.3;
 const PANEL_TONE = 0.09;
-/** On a bus and a tractor the doors' edges and frames are black. */
+/** On a tractor the door's edges and frame are black. */
 const BLACK_TONE = 0.05;
 
 /** Where a door is and what takes hold of it, in the car's frame for the left side (x is mirrored for the right). */
@@ -54,7 +55,7 @@ export interface Cut {
 
 export interface DoorKit {
   readonly place: DoorPlace;
-  /** The door's edges and inner panel, and the frame it leaves, in the paint's attributes. */
+  /** The door's edges and inner panel, and the frame it leaves, in the paint's attributes (bus: fittings). */
   readonly rim: THREE.BufferGeometry;
   readonly frame: THREE.BufferGeometry;
   cut(source: THREE.BufferGeometry, role: 'skin' | 'fittings' | 'glass'): Cut;
@@ -169,10 +170,7 @@ export function doorKit(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
   return kit;
 }
 
-function build(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
-  const o = outlineOf(m, k);
-  if (!o) return null;
-  const half = m.cabinHalf;
+function carTrim(m: CarModel, o: Outline, side: 1 | -1): { rim: THREE.BufferGeometry; frame: THREE.BufferGeometry; outX: number } {
   const loop = resampled(o.pts, 0.09);
   const mid: Pt = [loop.reduce((a, p) => a + p[0], 0) / loop.length, loop.reduce((a, p) => a + p[1], 0) / loop.length];
   // (Read a little inside the line: the shut line itself is a groove of its own finish.)
@@ -180,13 +178,14 @@ function build(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
     const l = Math.hypot(mid[0] - z, mid[1] - y) || 1;
     return [z + ((mid[0] - z) / l) * 0.012, y + ((mid[1] - y) / l) * 0.012];
   });
+  const half = m.cabinHalf;
   const x = skinAt([m.paint, m.trim, ...(m.livery ? [m.livery] : [])], near, half);
   const top = Math.max(...o.pts.map((p) => p[1]));
   const onTop = (p: Pt, q: Pt): boolean => o.low && p[1] > top - 0.09 && q[1] > top - 0.09 && Math.abs(p[0] - q[0]) > 2 * Math.abs(p[1] - q[1]);
   const foot = Math.min(...o.pts.map((p) => p[1]));
   const onFoot = (p: Pt, q: Pt): boolean => p[1] < foot + 0.03 && q[1] < foot + 0.03;
   const floor = Math.max(m.beltY - 0.62, m.bottom + 0.05);
-  const [rimTone, frameTone] = m.kind === 'bus' || m.kind === 'tractor' ? [BLACK_TONE, BLACK_TONE] : [RIM_TONE, FRAME_TONE];
+  const [rimTone, frameTone] = m.kind === 'tractor' ? [BLACK_TONE, BLACK_TONE] : [RIM_TONE, FRAME_TONE];
   const rim = new Sheet(side);
   const frame = new Sheet(side);
   const at = (i: number, deep: number, y = 0): THREE.Vector3 => new THREE.Vector3(x[i]! - deep, loop[i]![1] + y, loop[i]![0]);
@@ -217,19 +216,28 @@ function build(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
     }) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
     rim.tri(p, r, q, PANEL_TONE);
   }
+  return { rim: rim.build(), frame: frame.build(), outX: Math.max(...x) };
+}
+
+function build(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
+  const bus = m.kind === 'bus';
+  const o = outlineOf(m, k);
+  if (!o || (bus && side === 1)) return null;
+  const half = m.cabinHalf;
+  const { rim, frame, outX } = bus ? busEntrance(k, half) : carTrim(m, o, side);
   const front = m.doors![k]!;
   const rear = m.doors![k + 1]!;
   const middle = (line: readonly Pt[]): number => line.reduce((a, p) => a + p[0], 0) / line.length;
   // (A bus's front door is two leaves, the one behind hung at its rear.)
-  const back = m.kind === 'bus' && k === 1;
+  const back = bus && k === 1;
   const place: DoorPlace = {
-    hingeX: Math.max(...x) - 0.05,
+    hingeX: bus ? outX : outX - 0.05,
     // (Ahead of all the door's front edge, whose top runs forward on a cab-forward van: none of it swings in.)
-    hingeZ: back ? Math.min(...rear.map((p) => p[0])) + 0.03 : Math.max(...front.map((p) => p[0])) - 0.03,
+    hingeZ: bus ? middle(back ? rear : front) : Math.max(...front.map((p) => p[0])) - 0.03,
     frontZ: front[0]![0],
     rearZ: middle(back ? front : rear),
-    outX: Math.max(...x),
-    sillY: foot,
+    outX,
+    sillY: Math.min(...o.pts.map((p) => p[1])),
     beltY: m.beltY,
     handleY: m.beltY - 0.15,
     wide: WIDER[m.kind] ?? DOOR_OPEN,
@@ -240,6 +248,8 @@ function build(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
   const post = rear[rear.length - 1]!;
   const ahead = front[front.length - 1]!;
   const [cellU, cellV] = FINISH_UV.gap!;
+  // Just the 5 cm side liner of the bus travels with the flap. Leave the dashboard and floor behind.
+  const inner = half - (bus ? 0.055 : 0.24);
   const cuts = new WeakMap<THREE.BufferGeometry, Cut>();
   const cut = (source: THREE.BufferGeometry, role: 'skin' | 'fittings' | 'glass'): Cut => {
     let c = cuts.get(source);
@@ -262,7 +272,7 @@ function build(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
         if (role === 'glass') {
           mine = nx > 0.5 && (within(o.pts, cz, cy) || (o.low && cy > m.beltY - 0.05 && cz < ahead[0] + 0.12 && cz > post[0] - 0.14 * (cy - m.beltY)));
         } else {
-          mine = within(wide, cz, cy) && (cx > half - 0.03 || (nx > 0.6 && cx > half - 0.24));
+          mine = within(wide, cz, cy) && (cx > half - 0.03 || (nx > 0.6 && cx > inner));
           // Shut lines stay with the frame; the mirror goes with its door.
           if (mine && role === 'fittings' && uv && Math.abs(uv[v * 2]! - cellU) < 1e-3 && Math.abs(uv[v * 2 + 1]! - cellV) < 1e-3) mine = false;
           if (k === 0 && cx > half + 0.015 && cy > m.beltY - 0.07 && cy < m.beltY + 0.36 && cz < ahead[0] + 0.1 && cz > ahead[0] - 0.4) mine = true;
@@ -274,7 +284,7 @@ function build(m: CarModel, k: number, side: 1 | -1): DoorKit | null {
     cuts.set(source, c);
     return c;
   };
-  return { place, rim: rim.build(), frame: frame.build(), cut };
+  return { place, rim, frame, cut };
 }
 
 /** The outline with its top lifted by `up`. */

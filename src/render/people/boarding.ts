@@ -9,6 +9,7 @@ import { WATER_Y } from '../../world/constants';
 import type { BoatExit } from './boatBoarding';
 import { bikeModel } from '../bikeModels';
 import { DOOR_OPEN, type DoorPlace } from '../carDoors';
+import { BUS_GRAB, BUS_SLIDE } from '../busDoors';
 import { inStreetcar, seatOf, STREETCAR_FLOOR } from '../streetcarSeats';
 import { cabinLayout, drawnView } from '../vehicleView';
 import { STREETCAR_DOORS } from '../../sim/specs';
@@ -27,6 +28,11 @@ const LAG = 0.35;
 const CLIMB_IN = 2.3;
 const CLIMB_OUT = 1.6;
 const CLIMB_STOOD = 1.28;
+/** Lead-ins and durations of the step animation, to and from the driver's seat. */
+const CLIMB_ON = 0.38;
+const CLIMB_UP = 1.45;
+const CLIMB_OFF = 0.12;
+const CLIMB_DOWN = 1.15;
 /** Its front door is as much as half a bus away from where the simulation has him get in: there within this (s), unless it drives off first. */
 const BUS_LAG = 1.3;
 /** Onto a motorbike and off it, a leg over the tail (riding.ts), and how far he is before the simulation has him seated. */
@@ -43,6 +49,8 @@ const LEFT_RANGE = 120;
 const FALLS_SHUT = 5;
 /** How fast a door swings (rad/s). */
 const SWING = 5.5;
+/** Pneumatic door, about three eighths of a second between its stops. */
+const BUS_SWING = 4;
 
 export interface Passage {
   readonly v: Vehicle;
@@ -399,7 +407,7 @@ export class Boarding {
     // By the door across from his seat he slides over: his legs are in before he is there, and out after he has come back.
     const over = seatSide(p.seat) !== p.side;
     if (climbed(p.v)) {
-      p.hips = p.dir > 0 ? clamp((t - 0.38) / 1.45, 0, 1) : 1 - clamp((t - 0.12) / 1.15, 0, 1);
+      p.hips = p.dir > 0 ? clamp((t - CLIMB_ON) / CLIMB_UP, 0, 1) : 1 - clamp((t - CLIMB_OFF) / CLIMB_DOWN, 0, 1);
       want = p.dir > 0 ? (p.walking || t < 0.1 || t > 1.85 ? 0 : 1) : t > 1.3 ? 0 : 1;
     } else if (p.dir > 0) {
       p.hips = over ? smoothstep(0.36, 1.16, t) : smoothstep(0.36, 0.96, t);
@@ -417,7 +425,7 @@ export class Boarding {
     s.want = Math.max(s.want, want * s.most);
     p.open = s.angle;
     if (p.v.kind === 'bus') {
-      const other = this.swing(p.v, 1, p.side, p.place);
+      const other = this.swing(p.v, 1, p.side, this.place(p.v, 1));
       other.want = Math.max(other.want, want * other.most);
     }
   }
@@ -444,9 +452,12 @@ export class Boarding {
     const [s, c] = [Math.sin(v.heading), Math.cos(v.heading)];
     for (let a = place.wide; a > 0.35; a -= 0.13) {
       let free = true;
+      const angle = v.kind === 'bus' ? place.wide * smoothstep(0, place.wide, a) : a;
+      const slide = v.kind === 'bus' ? BUS_SLIDE * place.turn * angle / place.wide : 0;
       for (const share of [1, 0.6]) {
-        const x = side * (place.hingeX + 0.05 + Math.sin(a) * l * share);
-        const z = place.hingeZ - Math.cos(a) * l * share;
+        // The bus's rear leaf is reverse hung (negative l), but also swings out towards the pavement.
+        const x = side * (place.hingeX + 0.05 + Math.sin(angle) * l * place.turn * share);
+        const z = place.hingeZ - Math.cos(angle) * l * share + slide;
         const [wx, wz] = [v.pos.x + x * c + z * s, v.pos.z - x * s + z * c];
         if (this.blocked?.(wx, v.pos.y + 0.7, wz)) free = false;
         for (const o of this.cars) {
@@ -472,9 +483,14 @@ export class Boarding {
         const mate = this.swing(v, 0, -1, this.place(v, 0));
         mate.want = mate.most;
       }
-      if (v.atStop < 0 || v.kind !== 'bus') continue;
+      if (v.kind !== 'bus') continue;
       const other = this.swing(v, 1, side, this.place(v, 1));
       other.want = other.most;
+      // The opening shot starts with the bus already unloading. Normal stops play the full stroke.
+      if (v.doorOpen && v.driver) {
+        s.angle = s.most;
+        other.angle = other.most;
+      }
     }
   }
 
@@ -483,7 +499,7 @@ export class Boarding {
     this.left(camX, camZ);
     for (const list of this.doors.values()) list.length = 0;
     for (const [key, s] of this.swings) {
-      s.angle = moveTowards(s.angle, s.want, SWING * this.dt);
+      s.angle = moveTowards(s.angle, s.want, (s.v.kind === 'bus' ? BUS_SWING : SWING) * this.dt);
       let list = this.doors.get(s.v);
       if (!list) this.doors.set(s.v, (list = []));
       if (s.angle > 0.01) list.push(s);
@@ -513,9 +529,9 @@ export interface Climb {
 export const CLIMBS: Readonly<Record<'bus' | 'tractor', Climb>> = {
   bus: {
     hips: [[0, 1.8, 0, 4.76], [0.14, 1.5, 0, 4.76], [0.26, 1.24, 0.06, 4.75], [0.42, 0.86, 0.4, 4.72], [0.6, 0.4, 0.43, 4.66], [0.8, -0.2, 0.4, 4.5]],
-    ahead: [[0, 1.8, 0, 4.86], [0.27, 1.12, 0.44, 4.84], [0.64, 0.28, 0.44, 4.68]],
-    behind: [[0, 1.8, 0, 4.66], [0.13, 1.5, 0, 4.66], [0.46, 0.72, 0.44, 4.64], [0.82, -0.3, 0.44, 4.5]],
-    rail: [1.27, 5.18, 0.9, 1.7],
+    ahead: [[0, 1.8, 0, 4.86], [0.20, 1.46, 0.25, 4.84], [0.60, 0.39, 0.44, 4.68]],
+    behind: [[0, 1.8, 0, 4.66], [0.40, 1.01, 0.446, 4.66], [0.8, -0.12, 0.44, 4.5]],
+    rail: BUS_GRAB,
   },
   tractor: {
     hips: [[0, 1.72, 0, -0.2], [0.14, 1.32, 0, -0.16], [0.27, 1.12, 0.07, -0.14], [0.46, 0.95, 0.46, -0.14], [0.64, 0.7, 0.72, -0.18], [0.82, 0.36, 0.6, -0.36]],
@@ -524,6 +540,26 @@ export const CLIMBS: Readonly<Record<'bus' | 'tractor', Climb>> = {
     rail: [0.735, 0.11, 1.2, 1.85],
   },
 };
+
+/**
+ * StreetLife puts a bus passenger in seat 1 while getting on or off. There is no chair
+ * there: follow the rounded corner past the driver's box, on through the aisle. With
+ * no passage yet, the next person off is standing in the aisle, facing the door.
+ */
+export function busAisle(v: Vehicle, p?: Passage): Pick<Passage, 'v' | 'x' | 'y' | 'z' | 'vx' | 'vz' | 'yaw'> | null {
+  const threshold = 0.55;
+  if (p && (p.walking || p.hips < threshold)) return null;
+  const boarding = p?.dir === 1;
+  const speed = boarding ? 1.65 : 1.85;
+  const time = boarding ? p.t - CLIMB_ON - threshold * CLIMB_UP : CLIMB_OFF + (1 - threshold) * CLIMB_DOWN - (p?.t ?? 0);
+  const along = speed * time;
+  const radius = 0.48;
+  const turn = Math.min(Math.PI / 2, along / radius);
+  const x = -0.54 + radius * Math.sin(turn);
+  const z = 4.67 - radius * (1 - Math.cos(turn)) - (along - radius * turn);
+  const yaw = turn + (boarding ? Math.PI / 2 : -Math.PI / 2);
+  return { v, x, y: 0.44, z, vx: p ? speed * Math.sin(yaw) : 0, vz: p ? speed * Math.cos(yaw) : 0, yaw };
+}
 
 /** Those climbed into on foot, up steps, and not let down into: the bus by its front door, on the kerb's side, and the tractor. */
 export const climbed = (v: Vehicle): boolean => v.kind === 'bus' || v.kind === 'tractor';

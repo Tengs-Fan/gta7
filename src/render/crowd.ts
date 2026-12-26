@@ -52,7 +52,7 @@ import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } f
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { inStreetcar, seatOf, STREETCAR_FLOOR, STREETCAR_SIT } from './streetcarSeats';
 import { BoatBoarding, type BoatExit } from './people/boatBoarding';
-import { Boarding, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
+import { Boarding, busAisle, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
 import { cabinLayout, type CabinLayout, drawnFrame, drawnView, riderSeat, VehicleView, type RiderSeat, type SeatBody } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
@@ -2232,7 +2232,17 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
         this.drawFade = v === this.driverSeat && c === this.player ? AT_WHEEL : v.spec.class === 'car' ? 1 : (riderMount(v)?.level ?? 1);
         const share = this.farShare(c, this.fades.get(c)!, dt);
         this.trackShot(c, dt);
-        const view = c === this.player ? 'main' : this.inSight(v.pos.x, v.pos.y, v.pos.z, c.appearance.height);
+        let x = v.pos.x, z = v.pos.z;
+        if (v.kind === 'bus') {
+          // From the kerb the whole doorway can be in shot with the bus's centre off screen.
+          // Test the cab, or the path from kerb to aisle for someone getting on.
+          const across = passage?.walking ? passage.x : passage || c.seat === 1 ? -0.85 : 0.58;
+          const ahead = passage?.walking ? passage.z : 4.3;
+          const sin = Math.sin(v.heading), cos = Math.cos(v.heading);
+          x += across * cos + ahead * sin;
+          z += ahead * cos - across * sin;
+        }
+        const view = c === this.player ? 'main' : this.inSight(x, v.pos.y, z, c.appearance.height);
         if (!view) continue;
         this.posing = c;
         this.beginFar(share, view);
@@ -2785,7 +2795,9 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       a.yaw = v.heading + walk.yaw;
       a.vx = walk.vx * cos + walk.vz * sin;
       a.vz = -walk.vx * sin + walk.vz * cos;
-      a.grounded = true;
+      // Inside the bus the animation is on its floor. The terrain IK would plant both
+      // shoes on the road below it.
+      a.grounded = v.kind !== 'bus' || walk.y === 0;
     }
     if (anim) {
       anim.kneel = moveTowards(anim.kneel, helps ? KNEELS_IN * s : 0, this.dt * 0.7);
@@ -3084,7 +3096,9 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
         free = 0;
       }
     }
-    free &= ~this.carrying(c, b, s, free);
+    // Someone leaving the bus is already on the pavement in the simulation. No umbrella
+    // opens in the aisle and the hands stay free for the grab pole.
+    if (walk?.v.kind !== 'bus') free &= ~this.carrying(c, b, s, free);
     if (free & 1) b.fingers(0, HAND.relaxed);
     if (free & 2) b.fingers(1, HAND.relaxed);
     this.live = null;
@@ -4942,6 +4956,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       if (at && this.avatars.posing) this.poseAvatar(c, { v, x: at.x, z: at.z, vx: 0, vz: 0, y: STREETCAR_FLOOR, yaw: at.way > 0 ? 0 : Math.PI, sits: true });
       return;
     }
+    if (v.kind === 'bus' && c.seat === 1) {
+      if (this.avatars.posing) this.poseAvatar(c, busAisle(v));
+      return;
+    }
     const layout = cabinLayout(v.kind);
     const weapon = c.inventory.current;
     const shooting = isGun(weapon) && c.shotTimer > 0;
@@ -5189,6 +5207,14 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
   /** Up the steps of a bus or a tractor and to the driver's seat, or down them (CLIMBS): a foot at a time, a hand on the rail. */
   private climbing(c: Character, p: Passage, layout: CabinLayout): void {
     const { v, side } = p;
+    const passenger = v.kind === 'bus' && p.seat === 1;
+    const aisle = passenger && busAisle(v, p);
+    if (aisle) {
+      this.poseAvatar(c, aisle);
+      return;
+    }
+    // Passengers come down facing out, so the other hand takes the pole on the way down.
+    const lead = passenger && p.dir < 0 ? -side : side;
     const s = c.appearance.height;
     const way = CLIMBS[v.kind === 'bus' ? 'bus' : 'tractor'];
     const frame = this.vehicleFrame(v);
@@ -5219,8 +5245,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       return p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
     };
     const P = S.pelvis.set(side * curve(1), curve(2), curve(3)).applyMatrix4(frame);
-    const facing = -side * (Math.PI / 2);
-    // (Down again he comes backwards, as he went up, and turns as he stands.)
+    const facing = -lead * (Math.PI / 2);
+    // Drivers back down the steps and turn as they stand.
     const yaw = facing * (1 - smoothstep(0.68, 0.96, u)) + (p.dir < 0 ? wrapAngle(p.yaw - facing) * (1 - smoothstep(0, 0.12, u)) : 0);
     const lean = Math.sin(Math.PI * smoothstep(0.04, 0.86, u));
     const pitch = lerp(0.05, -seat.recline, smoothstep(0.8, 1, u)) + (v.kind === 'bus' ? 0.2 : 0.3) * lean;
@@ -5232,7 +5258,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     const kneeY = seat.y + SKELETON.thigh * 0.57 * s;
     const drop = clamp(kneeY - layout.footwell, 0, SKELETON.shin * 0.9 * s);
     for (const sd of [1, -1]) {
-      const keys = sd === side ? way.ahead : way.behind;
+      const keys = sd === lead ? way.ahead : way.behind;
       const hip = (sd > 0 ? S.hipL : S.hipR).copy(P).addScaledVector(S.left, sd * hx);
       // Set down at each of its places in turn, over a fifth of the way up.
       const end = keys.length;
@@ -5269,10 +5295,11 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       const held = smoothstep(0.84, 0.99, u);
       target.lerpVectors(free, rest, held);
       let on = 0;
-      if (sd === side) {
+      if (sd === lead) {
         const [rx, rz, low, high] = way.rail;
         S.hold.set(side * rx, clamp(curve(2) + 0.36 * s, low, high), rz).applyMatrix4(frame);
-        on = smoothstep(0.02, 0.14, u) * (1 - smoothstep(0.66, 0.82, u)) * (1 - smoothstep(0.95, 1.12, sh.distanceTo(S.hold) / ARM_REACH / s));
+        const released = passenger ? smoothstep(0.4, 0.55, u) : smoothstep(0.66, 0.82, u);
+        on = smoothstep(0.02, 0.14, u) * (1 - released) * (1 - smoothstep(0.95, 1.12, sh.distanceTo(S.hold) / ARM_REACH / s));
         target.lerp(S.hold, on);
       }
       if (held > 0.97) this.avatars.hold(hand, S.inst, (p.seat === 0 ? WHEEL_GRIP : LAP_GRIP)[hand], pole);

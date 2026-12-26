@@ -22,11 +22,14 @@ vi.hoisted(() => {
 
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { DOOR_OPEN, doorKit } from '../../src/render/carDoors';
-import { Boarding } from '../../src/render/people/boarding';
+import { CrowdView } from '../../src/render/crowd';
+import { Boarding, busAisle, CLIMBS } from '../../src/render/people/boarding';
+import { lampOf } from '../../src/render/vehicleLamps';
 import { PART_LAYER } from '../../src/render/vehicleBatches';
 import { carModel } from '../../src/render/vehicleModels';
 import { VehicleView } from '../../src/render/vehicleView';
-import { type Character, Vehicle } from '../../src/sim/entities';
+import { playerAppearance } from '../../src/sim/appearance';
+import { Character, Vehicle } from '../../src/sim/entities';
 import type { VehicleKind } from '../../src/sim/specs';
 
 const KINDS = ['sedan', 'taxi', 'police', 'compact', 'sports', 'muscle', 'pickup', 'van', 'ambulance', 'swat', 'firetruck'] as const satisfies readonly VehicleKind[];
@@ -212,6 +215,127 @@ describe('getting in and out', () => {
     expect(play(40, b, c, w, () => {}).last).toBeGreaterThan(0.8);
     v.doorOpen = false;
     expect(play(40, b, c, w, () => {}).last).toBe(0);
+  });
+
+  it('unloads through a clear bus entrance from frame one, with the step out and the courtesy lights on', () => {
+    const { v, view: w } = view('bus');
+    const b = new Boarding();
+    b.cars = [v];
+    v.driver = person({ state: 'inVehicle', vehicle: v });
+    v.doorOpen = true;
+    w.sync(v, DT, 0, 1);
+    b.begin(DT);
+    b.end();
+    w.group.updateMatrixWorld(true);
+    const leaves = hung(w);
+    expect(leaves).toHaveLength(2);
+    const frames = w.group.children.filter((o): o is THREE.Mesh => o.name === 'door' && o instanceof THREE.Mesh);
+    const entry = [...own(w), ...leaves, ...frames];
+    // A passenger fits between the open flaps. No fixed divider where the leaves meet when shut.
+    for (const y of [0.55, 1.3, 2]) {
+      const ray = new THREE.Raycaster(w.group.localToWorld(new THREE.Vector3(-1.2, y, 4.47)), new THREE.Vector3(0, 0, 1), 0, 0.62);
+      expect(ray.intersectObjects(entry)).toHaveLength(0);
+    }
+    for (const [, x, y, z] of [CLIMBS.bus.ahead[1]!, CLIMBS.bus.behind[1]!]) {
+      const ray = new THREE.Raycaster(w.group.localToWorld(new THREE.Vector3(-x, 1, z)), new THREE.Vector3(0, -1, 0));
+      expect(1 - ray.intersectObjects(entry)[0]!.distance).toBeCloseTo(y, 2);
+    }
+    const fittings = own(w)[1]!.material as THREE.Material;
+    expect(lampOf(fittings, 0)[0]).toBeGreaterThan(0);
+    for (const m of frames) {
+      expect(m.material).toBe(fittings);
+      expect(m.geometry.getAttribute('lamp').array).toContain(-1);
+    }
+    // Do not pull out corners of the dashboard or the floor with either flap.
+    for (const leaf of leaves) {
+      const g = (leaf.children[1] as THREE.Mesh).geometry;
+      const p = g.getAttribute('position');
+      expect(Math.max(...Array.from(g.index!.array, (i) => p.getX(i)))).toBeLessThan(-1.23);
+    }
+    v.driver = null;
+    w.sync(v, DT, 0, 1);
+    expect(lampOf(fittings, 0)[0]).toBe(0);
+    v.doorOpen = false;
+    for (let i = 0; i < 25; i++) {
+      b.begin(DT);
+      b.end();
+    }
+    expect(w.group.children.some((c) => c.name === 'door')).toBe(false);
+  });
+
+  it('opens both leaves gradually at an ordinary stop and tests rear clearance on the pavement side', () => {
+    const { v, view: w } = view('bus');
+    const b = new Boarding();
+    b.cars = [v];
+    v.atStop = 0;
+    const c = person({});
+    const first = play(7, b, c, w, () => {}).last;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(0.7);
+    expect(hung(w)).toHaveLength(2);
+    expect(play(18, b, c, w, () => {}).last).toBeCloseTo(1.5);
+    v.atStop = -1;
+    play(25, b, c, w, () => {});
+    expect(hung(w)).toHaveLength(0);
+    v.atStop = 1;
+    b.blocked = (x, _y, z) => x < -1.6 && z < 4.55;
+    play(25, b, c, w, () => {});
+    const [front, rear] = hung(w).map((d) => Math.abs(Math.asin(d.matrix.elements[8]!)));
+    expect(front).toBeCloseTo(1.5);
+    expect(rear).toBeLessThan(1.3);
+  });
+
+  it('turns passengers down the aisle after the climb and back towards the kerb on the way out', () => {
+    const { v } = view('bus');
+    v.atStop = 0;
+    for (const boarding of [true, false]) {
+      const b = new Boarding();
+      b.cars = [v];
+      const c = person({ pos: { x: -1.8, y: 0, z: 4.76 }, heading: boarding ? Math.PI / 2 : -Math.PI / 2 });
+      // StreetLife.seatIn gives a passenger a temporary seat number, without a chair in the doorway.
+      const seat = { vehicle: v, seat: 1, state: 'inVehicle' };
+      if (!boarding) Object.assign(c, seat);
+      b.begin(DT);
+      b.follow(c, 0, 0);
+      b.end();
+      Object.assign(c, boarding ? seat : { vehicle: null, seat: 0, state: 'normal' });
+      const walk = [];
+      for (let i = 0; i < (boarding ? 136 : 90); i++) {
+        b.begin(DT);
+        const p = b.follow(c, 0, 0);
+        b.end();
+        const step = p && busAisle(v, p);
+        if (step) walk.push(step);
+      }
+      expect(walk.length).toBeGreaterThan(30);
+      const sill = walk[boarding ? 0 : walk.length - 1]!;
+      const aisle = walk[boarding ? walk.length - 1 : 0]!;
+      expect(sill.x).toBeLessThan(-0.49);
+      expect(sill.z).toBeGreaterThan(4.6);
+      expect(Math.sign(sill.vx)).toBe(boarding ? 1 : -1);
+      expect(Math.abs(aisle.x)).toBeLessThan(0.1);
+      expect(aisle.z).toBeLessThan(3.85);
+      expect(Math.sign(aisle.vz)).toBe(boarding ? -1 : 1);
+      expect(aisle.y).toBe(0.44);
+    }
+  });
+
+  it('keeps the driver in view from the kerb when only the front of the bus is in shot', () => {
+    const { v } = view('bus');
+    const c = new Character(9, 'civilian', 0, 0, 0, playerAppearance(0, 'Lee'));
+    v.driver = c;
+    c.vehicle = v;
+    c.state = 'inVehicle';
+    const crowd = new CrowdView();
+    const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.05, 180);
+    camera.position.set(-4.48, 1.18, 4.15);
+    for (const [z, visible] of [[4.75, 1], [-4.75, 0]] as const) {
+      camera.lookAt(-1.3, 1.18, z);
+      camera.updateMatrixWorld();
+      crowd.view(camera, 1080, 0);
+      crowd.sync([c], camera.position.x, camera.position.z, DT);
+      expect(crowd.drawnHeads()).toHaveLength(visible);
+    }
   });
 
   it('in: up to the door, which opens and shuts again, within two seconds of the simulation seating him', () => {

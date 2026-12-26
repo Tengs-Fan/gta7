@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { inStreetcar } from './streetcarSeats';
 import { burntMaterial } from './fx/burnt';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, damp, lerp } from '../core/math';
+import { clamp, damp, lerp, smoothstep } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { lampsLit, lampsPowered } from '../sim/lamps';
 import { firingRow, GUN_PORT, SKELETON } from '../sim/pose';
@@ -29,6 +29,7 @@ import { breakPanes, PANE_FRAGMENT, PANE_PARS, PANE_VERTEX, panesOf } from './ca
 import { markPanels, panelInsides } from './carPanels';
 import { asWornPaint, carWear, dirtTints, setWear, wearOf, wearUniforms, type CarWear, type WearUniforms } from './carWear';
 import { doorKit, dropView, viewOf, without, type DoorKit, type DoorPlace } from './carDoors';
+import { BUS_SLIDE } from './busDoors';
 import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, STREETCAR_SIGN, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
@@ -2876,8 +2877,21 @@ export class VehicleView {
         m.visible = m.userData.like.visible;
       }
       const { side, angle } = list[i]!;
-      const { hingeX, hingeZ, turn } = d.kit.place;
-      d.group.matrix.makeRotationY(-side * turn * angle).setPosition(side * hingeX, 0, hingeZ).multiply(this.partTmp.makeTranslation(-side * hingeX, 0, -hingeZ));
+      const { hingeX, hingeZ, turn, wide } = d.kit.place;
+      let swing = angle;
+      let slide = 0;
+      if (this.kind === 'bus') {
+        // The two leaves swing out and slide apart clear of the grab rail. The bottom tread
+        // stows under the aisle as they shut, on the same pneumatic stroke.
+        const stroke = smoothstep(0, wide, angle);
+        swing = wide * stroke;
+        slide = turn * BUS_SLIDE * stroke;
+        if (turn < 0) {
+          d.frame.matrix.makeTranslation(0.27 * (1 - stroke), 0.095 * (1 - stroke), 0);
+          d.frame.matrixWorldNeedsUpdate = true;
+        }
+      }
+      d.group.matrix.makeRotationY(-side * turn * swing).setPosition(side * hingeX, 0, hingeZ + slide).multiply(this.partTmp.makeTranslation(-side * hingeX, 0, -hingeZ));
       d.group.matrixWorldNeedsUpdate = true;
     }
   }
@@ -2924,8 +2938,9 @@ export class VehicleView {
       }
       // (Its panel throws its own shadow; the car's shadow body stays shut.)
       list[0]!.castShadow = true;
-      const rim = part(bent(kit.rim), group, this.body);
-      const frame = part(bent(kit.frame), this.group, this.body);
+      const trim = this.kind === 'bus' ? this.exterior : this.body;
+      const rim = part(bent(kit.rim), group, trim);
+      const frame = part(bent(kit.frame), this.group, trim);
       this.group.add(group);
       list.push(rim, frame);
       o.doors.push({ kit, group, meshes: list, rim, frame });
@@ -2961,7 +2976,7 @@ export class VehicleView {
   /** Where door `k` is in the car's frame (its left one's), or null when this car has none. */
   doorPlace(k: number): DoorPlace | null {
     const model = this.kindAssets.model;
-    return model ? (doorKit(model, k, 1)?.place ?? null) : null;
+    return model ? (doorKit(model, k, this.kind === 'bus' ? -1 : 1)?.place ?? null) : null;
   }
 
   /**
@@ -3518,8 +3533,10 @@ export class VehicleView {
     if (this.beacon) this.beacon.emissiveIntensity = powered ? 0.4 + 3 * Math.max(0, Math.sin(time * Math.PI * 2)) ** 4 : 0;
     if (this.cabinLight) {
       this.cabinLight.emissiveIntensity = powered ? CABIN_LIGHT * night : 0;
-      // (A bus's seats have no such light on them: nothing in it is marked for it.)
-      setLamp(this.fittings, 0, powered ? (SALOON_LIGHT * Math.max(night, seated.front === streetcarFront(v) ? SALOON_DAY : 0)) / exposure : 0, 0, 0, false);
+      // A little light on the entry fittings while the bus stands open. The brighter daytime
+      // saloon is for the view from a seat on the tram.
+      const fill = this.kind === 'bus' ? 0.08 + night * 0.42 : Math.max(night, seated.front === streetcarFront(v) ? SALOON_DAY : 0);
+      setLamp(this.fittings, 0, powered ? (SALOON_LIGHT * fill) / exposure : 0, 0, 0, false);
     }
     this.lit.lights = lightsOn;
     this.lit.siren = null;
