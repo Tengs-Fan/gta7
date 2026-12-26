@@ -11,6 +11,7 @@ import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type Collider
 import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, WORKSHOPS } from './country/inlet';
+import { addLanternColliders } from './country/lanternLane';
 import { addTideglassColliders } from './country/tideglass';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
@@ -165,6 +166,7 @@ export class StaticWorld {
       this.grid.addBox(-2728.24, -52, -2727.76, -48, CURB_H, CURB_H + 2.6, 'wall');
       for (const b of harbourBuildings) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, b.h, 'building');
       for (const x of PRODUCE_STANDS) this.grid.addBox(x - 1.9, 105, x + 1.9, 106.3, CURB_H, 1.22, 'wall');
+      addLanternColliders(this.grid);
       addTideglassColliders(this.grid);
       for (let k = 0; k < SILOS.count; k++) {
         this.grid.addCircle(SILOS.x + (2 * k + 1 - SILOS.count) * SILOS.r, SILOS.z, SILOS.r, 0, 32, 'building');

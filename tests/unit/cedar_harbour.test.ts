@@ -11,6 +11,7 @@ import { blipKind, collectBlips, gpsRoute } from '../../src/ui/mapRender';
 import { isRavenHead, trailEdge } from '../../src/world/country/raven';
 import { CURB_H } from '../../src/world/constants';
 import { HARBOUR, harbourBuildings, harbourZone, MARKET_BAY, NARROWS, QUAY, SPAN } from '../../src/world/country/harbour';
+import { LANE, NOODLES } from '../../src/world/country/lanternLane';
 import { narrowsRise } from '../../src/world/country/narrows';
 import { activityRecords } from '../../src/sim/activities/records';
 import { aimAt, input, makeSim, placeInCar, step, teleport, world } from './helpers';
@@ -29,6 +30,23 @@ describe('Cedar Harbour', () => {
     }
     expect(w.waterDepth(-2400, 136)).toBeGreaterThan(2);
     for (const b of harbourBuildings) expect(w.isFree((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2, 0.2)).toBe(false);
+  });
+
+  it('leaves Lantern Lane open between Pacific Way and Inlet Street, past solid counters', () => {
+    const { cook, customer, counter } = NOODLES;
+    for (const p of [cook, customer]) expect(w.groundHeight(p.x, p.z)).toBe(CURB_H);
+    for (let z = counter.minZ - 0.5; z <= counter.maxZ + 0.5; z += 0.25) {
+      expect(w.isFree(cook.x, z, 0.42)).toBe(true);
+      expect(w.isFree(customer.x, z, 0.42)).toBe(true);
+    }
+    expect(w.isFree(counter.minX + 0.2, cook.z, 0.1)).toBe(false);
+    expect(w.isFree(LANE.loft.minX + 0.4, LANE.loft.minZ + 1, 0.1)).toBe(false);
+    for (let z = LANE.inlet.z; z <= LANE.pacific.z; z += 0.5) {
+      const t = Math.min(1, Math.max(0, (z - 54) / (72 - 54)));
+      const x = LANE.inlet.x * (1 - t) + LANE.pacific.x * t;
+      expect(w.isFree(x, z, 2)).toBe(true);
+      expect(w.groundHeight(x, z)).toBe(CURB_H);
+    }
   });
 
   it('can drive between every harbour lane and Coyote Pass in both directions', () => {
