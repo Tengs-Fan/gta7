@@ -805,7 +805,7 @@ interface FxPriv {
 /** What a layer's fragment shader draws at the middle of a sprite whose (vertex) colour is rgba. */
 function spritePixel(layer: Layer, rgba: readonly number[]): Vec {
   const mat = layer.mesh.material;
-  const out = compileGlsl(mat.fragmentShader, mat.defines).run({ ...uniformValues(mat.uniforms), vUv: new Vec([0.5, 0.5]), vColor: new Vec([...rgba]) });
+  const out = compileGlsl(mat.fragmentShader, mat.defines).run({ ...uniformValues(mat.uniforms), vUv: new Vec([0.5, 0.5]), vColor: new Vec([...rgba]), vLeaf: 0 });
   expect(out.discarded).toBe(false);
   return out.get('gl_FragColor') as Vec;
 }
@@ -819,6 +819,18 @@ function skidPixel(fx: FxPriv, vA: number): Vec {
 const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
 describe('lit smoke and skid marks, through their shaders', () => {
+  it('cuts the top of a leaf out of the shared sprite while retaining the same part of a puff', () => {
+    const { smoke } = new Effects() as unknown as FxPriv;
+    const mat = smoke.mesh.material;
+    const shader = compileGlsl(mat.fragmentShader, mat.defines);
+    const pixel = (vLeaf: number, y: number) => shader.run({
+      ...uniformValues(mat.uniforms), vLeaf, vColor: new Vec([0.8, 0.7, 0.1, 1]), vUv: new Vec([0.5, y]),
+    });
+    expect(pixel(0, 0.84).discarded).toBe(false);
+    expect(pixel(1, 0.84).discarded).toBe(true);
+    expect(pixel(1, 0.5).discarded).toBe(false);
+  });
+
   it('the smoke layer\'s shader multiplies its colour by the light, the glow layer\'s does not, and the skid marks take it', () => {
     const fx = new Effects();
     const priv = fx as unknown as FxPriv;
