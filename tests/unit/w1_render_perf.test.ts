@@ -322,6 +322,11 @@ describe('vehicle draw structure', () => {
 });
 
 describe('High pixel budget', () => {
+  it('keeps 1440p native and scales a larger Retina buffer to the same pixel count', () => {
+    expect(pixelRatioFor('high', 1, 2560, 1440)).toBe(1);
+    expect(pixelRatioFor('high', 2, 1920, 1080)).toBeCloseTo(4 / 3);
+  });
+
   it('keeps High within the budget on every window size and display density, never above its cap', () => {
     for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080], [2560, 1440], [3840, 2160]] as const) {
       for (const dpr of [1, 1.5, 2, 3]) {

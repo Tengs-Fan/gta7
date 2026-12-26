@@ -138,7 +138,9 @@ export const QUALITY: Readonly<Record<QualityTier, Readonly<TierSpec>>> = {
  * Most pixels High draws (its drawing buffer). A Retina laptop at High's dprCap of 1.5 would draw 2880 x 1620 = 4.7 MP
  * for a 1920 x 1080 window and be held back by the GPU; at a 1080p dpr-1 window (2.1 MP) the budget changes nothing.
  */
-export const HIGH_PIXEL_BUDGET = 3.5e6;
+// Keep a 1440p display at a 1:1 scale. A slightly smaller cap forced
+// resampling across the whole image, even with resolution scale at 100%.
+export const HIGH_PIXEL_BUDGET = 2560 * 1440;
 
 /**
  * The renderer's pixel ratio at a tier on a display with this devicePixelRatio. Given the canvas size in CSS pixels,

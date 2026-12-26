@@ -559,7 +559,7 @@ It picks High on discrete GPUs (laptop ones included) and on Apple M-series Pro,
 
 | | High | Medium | Low |
 | --- | --- | --- | --- |
-| Resolution | full, pixel ratio up to 1.5, at most 3.5 million pixels | 85%, high-DPI ignored | 67%, high-DPI ignored |
+| Resolution | full, pixel ratio up to 1.5, capped at 2560×1440 pixels by area | 85%, high-DPI ignored | 67%, high-DPI ignored |
 | Anti-aliasing | 4x MSAA | 4x MSAA | FXAA |
 | Time-of-day colour grade and vignette | on | on | on |
 | Sun shadows | 2048 map | 1024 map | off |
@@ -937,7 +937,7 @@ Download the JSON report for per-scene frame times, CPU times, rendering counter
 ### Earlier measurements
 The upgraded build measured 60 fps at native 1920x1080 High on an RX 6600 XT in the perf playtest's starting street, Downtown, four-star pursuit and beach-at-dusk scenes. These short samples were refresh-capped; their last CPU frames took 5.9–8.3 ms.
 With the dawn/dusk smoothing, colour grade, night lights, weather, rain and waves, an Apple M4 Pro at 1920x1080 High measured 60/60/58/60 fps in the same four scenes, and 60 fps in all four segments of `--scenario rainnight` (rain at 23:00). See [graphics notes](docs/graphics.md) for the measurement scope, detailed changes and earlier software-rendering results.
-The second update made the busy scenes cheaper before adding to them: a car's tyres, rims, lamps, light bar and taxi sign are drawn in a few shared instanced batches and its shadow by one merged body, so a nearby sedan costs about 7 draw calls on High instead of 38 and a car beyond 40 m about 2; High caps its drawing buffer at 3.5 million pixels (a 1920x1080 window on a Retina screen draws 2494x1403); contact shadows are cheaper; and ground-height lookups use a grid.
+The second update made the busy scenes cheaper before adding to them: a car's tyres, rims, lamps, light bar and taxi sign are drawn in a few shared instanced batches and its shadow by one merged body, so a nearby sedan costs about 7 draw calls on High instead of 38 and a car beyond 40 m about 2; High at the time capped its drawing buffer at 3.5 million pixels (a 1920x1080 window on a Retina screen drew 2494x1403); contact shadows are cheaper; and ground-height lookups use a grid.
 The release pass then drew the static city (ground layers as one mesh each, shadow casters and props in 256 m cells on hardware GPUs) with about half the draw calls. Measured back to back against the previous release on the M4 Pro, the JavaScript frame time (95th percentile) is 39-52% lower in the four perf scenes (ratios 0.46-0.61 against the earlier release; the four-star pursuit is 0.59 at the median of five pairs), and the plaza at dpr 2 (a 2494x1403 buffer under the High pixel budget) runs uncapped at about 150 fps (55 before).
 With every feature of the update in place (bikes and boats, the new weapons and fire, gangs and roadblocks; the multiplayer client is loaded only for a multiplayer game), the perf playtest measured 60/60/58/60 fps and `rainnight` 60/60/60/60 fps at 1920x1080 High on the M4 Pro, and the two-minute chaos test averaged 59.9 fps.
 Motorbikes and boats now cost about as much as a car (6-8 draw calls on High, 14-30 before), but have no lighter far version yet (see Known issues).
