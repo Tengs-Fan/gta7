@@ -124,6 +124,8 @@ const MOUTH_UV = [[0, 480, 84.5, 768], [0, 560, 107.5, 688], [97, 633, 151, 768]
 
 /** The hair's cards are drawn from this far along the atlas on (scripts/assets/people/export.py, CELL). */
 const CARDS_U = 0.875;
+/** Hair cutouts use the same threshold in colour, sun shadows and contact shadows. */
+const HAIR_ALPHA_TEST = 0.4;
 
 /**
  * Turns the normals of the hair's cards out from the head. A card is a flat strip standing at any angle to the hair about
@@ -235,18 +237,24 @@ export class AvatarCrowd {
     return Array.from({ length: this.rows }, (_, i) => new THREE.Vector3().fromArray(this.heads, i * 3));
   }
 
+  /** Three supplies the body's map when casting a shadow. During warm-up the first skins are still loading. */
+  depthMaterial(map: THREE.Texture | null = null): THREE.MeshDepthMaterial {
+    const depth = new THREE.MeshDepthMaterial({ map, alphaTest: HAIR_ALPHA_TEST });
+    depth.onBeforeCompile = (shader) => {
+      this.depthPatch(shader);
+      this.skin(shader, false);
+    };
+    depth.customProgramCacheKey = () => 'people-depth';
+    return depth;
+  }
+
   /** Adds a body from its decoded GLB (scripts/assets/people/build.mjs). */
   add(name: string, scene: THREE.Object3D): void {
     const rest = (scene.userData.rest ?? scene.children[0]?.userData.rest) as RestBone[];
     const rig = makeRig(rest);
     const lods: Batch[] = [];
     let material: THREE.MeshStandardMaterial | null = null;
-    const depth = new THREE.MeshDepthMaterial();
-    depth.onBeforeCompile = (shader) => {
-      this.depthPatch(shader);
-      this.skin(shader, false);
-    };
-    depth.customProgramCacheKey = () => 'people-depth';
+    const depth = this.depthMaterial();
     // What contactShadows.ts draws him with: the shade in corners falls behind him, not through him, and under his feet.
     const contact = new THREE.MeshNormalMaterial({ blending: THREE.NoBlending });
     contact.customProgramCacheKey = () => 'people-contact';
@@ -256,7 +264,7 @@ export class AvatarCrowd {
       if (!material) {
         material = src.material as THREE.MeshStandardMaterial;
         material.transparent = false;
-        material.alphaTest = 0.4;
+        material.alphaTest = HAIR_ALPHA_TEST;
         // (A card of hair has both its faces in the mesh, each drawn from its own side alone.)
         material.side = material.shadowSide = THREE.FrontSide;
         if (material.map) material.map.anisotropy = 4;
@@ -286,7 +294,7 @@ export class AvatarCrowd {
             .replace('#include <common>', '#include <common>\nattribute float instanceFade;\nvarying vec3 vCut;')
             .replace('#include <begin_vertex>', '#include <begin_vertex>\n	vCut = vec3( uv, instanceFade );');
           shader.fragmentShader = shader.fragmentShader
-            .replace('void main() {', 'uniform sampler2D cutout;\nvarying vec3 vCut;\nvoid main() {\n	if ( vCut.z < 0.5 || texture2D( cutout, vCut.xy ).a < 0.4 ) discard;');
+            .replace('void main() {', `uniform sampler2D cutout;\nvarying vec3 vCut;\nvoid main() {\n	if ( vCut.z < 0.5 || texture2D( cutout, vCut.xy ).a < ${HAIR_ALPHA_TEST} ) discard;`);
         };
       }
       const geometry = new THREE.InstancedBufferGeometry();

@@ -734,9 +734,8 @@ export class GameRenderer {
   }
 
   /**
-   * Shadow-pass stand-ins, built once and kept: a fading vehicle's hashed-alpha depth material (bikes and boats fade in
-   * where they appear) and three's shared depth material taking a textured caster's map. Back-sided, as
-   * the shadow pass draws them, so the first fade or textured caster in the sun builds no program in play.
+   * Keep the shadow programs for people, the things they carry, fading vehicles and textured casters.
+   * People cast from the front of their hair cards. The other casters use the backs of their faces.
    */
   private shadowStandIns(): THREE.Group {
     if (this.shadowStandInGroup) return this.shadowStandInGroup;
@@ -745,6 +744,7 @@ export class GameRenderer {
     const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
     const map = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     map.needsUpdate = true;
+    g.add(new THREE.Mesh(geo, this.crowd.avatars.depthMaterial(map)));
     // (three builds another program for a shape without normals, as a car's shadow body is: every car that faded out built it anew.)
     const bare = geo.clone().deleteAttribute('normal');
     for (const [m, shape] of [[new THREE.MeshDepthMaterial({ alphaHash: true }), geo], [new THREE.MeshDepthMaterial({ alphaHash: true }), bare], [new THREE.MeshDepthMaterial({ map }), geo]] as const) {
