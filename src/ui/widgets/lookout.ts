@@ -72,7 +72,8 @@ export class LookoutOverlay {
     const power = lens.power + '×';
     if (this.power.textContent !== power) this.power.textContent = power;
     const target = lens.subject;
-    const label = target ? target.name + (target.metres ? '  ·  ' + target.metres + ' m' : '') : '';
+    const label = target ? target.name + (target.metres > lens.visibility ? '  ·  Low visibility' :
+      target.metres ? '  ·  ' + target.metres + ' m' : '') : '';
     if (this.name.textContent !== label) this.name.textContent = label;
   }
 }

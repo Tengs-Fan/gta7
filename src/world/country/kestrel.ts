@@ -24,6 +24,13 @@ export {
 export const KESTREL = 'Mount Kestrel';
 export const KESTREL_BOX = mkRect(-3008, -1024, -2432, -608);
 export const KESTREL_STEP = 2;
+
+/** Fraction of a shower falling as snow at this point on the mountain. */
+export function kestrelSnow(x: number, y: number, z: number): number {
+  if (y <= 103 || !rectContains(KESTREL_BOX, x, z)) return 0;
+  return smoothstep(103, 129, y);
+}
+
 const { minX, minZ, maxX, maxZ } = KESTREL_BOX;
 const nx = (maxX - minX) / KESTREL_STEP + 1;
 const nz = (maxZ - minZ) / KESTREL_STEP + 1;

@@ -35,6 +35,8 @@ uniform vec3 uOffset;
 uniform vec3 uVel;
 uniform vec3 uCamVel;
 uniform float uRain;
+uniform float uSnow;
+uniform vec4 uDrift;
 uniform float uPx;
 uniform sampler2D uCover;
 uniform vec4 uCoverRect;
@@ -44,6 +46,7 @@ uniform vec4 uCanopy[${CANOPIES}];
 uniform int uCanopyCount;
 varying vec2 vUv;
 varying float vAlpha;
+varying float vFlake;
 #include <fog_pars_vertex>
 const vec3 BOX = vec3(${RAIN_BOX.x.toFixed(1)}, ${RAIN_BOX.y.toFixed(1)}, ${RAIN_BOX.z.toFixed(1)});
 const vec3 LOW = vec3(${(RAIN_BOX.x / 2).toFixed(1)}, ${RAIN_BELOW.toFixed(1)}, ${(RAIN_BOX.z / 2).toFixed(1)});
@@ -51,12 +54,30 @@ void main() {
   vUv = position.xy;
   vAlpha = 0.0;
   vLit = 0.0;
+  vFlake = 0.0;
   // Outside the clip volume: dropped before rasterising.
   gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
   // Lighter rain draws fewer drops (and fainter ones, below).
   if ( aSeed.w >= uRain ) return;
   vec3 base = uCam - LOW;
-  vec3 p = base + mod( aSeed.xyz * BOX + uOffset - base, BOX );
+  // Give each drop its own freezing level. Fading at the switch avoids dragging
+  // a particle across the screen as a car climbs through the weather boundary.
+  float melt = 1.0;
+  vec3 offset = uOffset;
+  vec3 fall = uVel;
+  if (uSnow > 0.0) {
+    float phase = fract(dot(aSeed.xyz, vec3(6.43, 13.74, 2.28)));
+    float level = uSnow - (0.035 + 0.93 * phase);
+    melt = smoothstep(0., 0.035, abs(level));
+    if (level > 0.0) {
+      vFlake = 1.0;
+      // Small eddies vary with the seed. Wrap the time on whole turns.
+      vec3 angle = uDrift.w * vec3(1., 2., 1.) + 6.2831853 * aSeed.zyx;
+      offset = uDrift.xyz + sin(angle) * vec3(0.53, 0.19, 0.42);
+      fall = vec3(0.67 * uVel.x, -1.37, 0.67 * uVel.z) + cos(angle) * vec3(0.87, 0.62, 0.69);
+    }
+  }
+  vec3 p = base + mod( aSeed.xyz * BOX + offset - base, BOX );
   float roof = texture2D( uCover, ( p.xz - uCoverRect.xy ) * uCoverRect.zw ).r;
   if ( p.y < roof ) return;
   // None falls inside the car the camera rides in (its sections: where, and which way ahead).
@@ -70,34 +91,40 @@ void main() {
     if (i >= uCanopyCount) break;
     vec3 d = p - uCanopy[i].xyz;
     if (d.y >= 0.0 || d.y < -2.5) continue;
-    vec2 offset = d.xz - uVel.xz * (d.y / uVel.y);
-    if (dot(offset, offset) < uCanopy[i].w) return;
+    vec2 drift = d.xz - fall.xz * (d.y / fall.y);
+    if (dot(drift, drift) < uCanopy[i].w) return;
   }
   for (int i = 0; i < ${HEADLIGHTS}; i++) {
     if (i >= uHeadCount) break;
     vLit += uHeadA[i].w * beamAt(beamFrame(p - uHeadA[i].xyz, uHeadB[i].xyz));
   }
-  vec3 rel = uVel - uCamVel;
+  vec3 rel = fall - uCamVel;
   float speed = length( rel );
   vec3 dir = rel / max( speed, 0.001 );
   float len = clamp( speed * ( 0.045 + 0.03 * fract( aSeed.w * 13.7 ) ), 0.25, 3.0 );
+  float radius = ${STREAK_WIDTH};
+  if (vFlake > 0.0) {
+    radius = 0.013 + 0.016 * fract(aSeed.w * 14.13 + aSeed.z * 9.41);
+    len = radius * 2.65 + min(speed * 0.0065, 0.26);
+  }
   vec3 q = p - dir * len * position.y;
   vec3 toCam = q - uCam;
   float d = length( toCam );
   vec3 side = cross( dir, toCam );
   side /= max( length( side ), 0.0001 );
   float widthJitter = mix( 0.72, 1.28, fract( aSeed.w * 19.31 + aSeed.x * 7.17 ) );
-  float w = max( ${STREAK_WIDTH} * widthJitter, d * uPx * 0.75 );
+  float w = max( radius * widthJitter, d * uPx * 0.75 );
   q += side * position.x * w;
   float hd = length( p.xz - uCam.xz );
   float top = base.y + BOX.y;
-  vAlpha = ( ${STREAK_WIDTH} / w )
+  vAlpha = melt * ( radius / w )
     * ( 1.0 - smoothstep( 15.0, ${(RAIN_BOX.x / 2 - 0.5).toFixed(1)}, hd ) )
     * smoothstep( 0.6, 2.0, d )
     * smoothstep( 0.0, 3.0, p.y - base.y ) * smoothstep( 0.0, 3.0, top - p.y )
     * ( 1.0 + 0.35 * ( 1.0 - smoothstep( 5.0, 16.0, d ) ) )
     * ( 0.55 + 0.45 * uRain )
     * mix( 0.62, 1.24, fract( aSeed.x * 13.17 + aSeed.z * 5.91 ) );
+  if (vFlake > 0.) vAlpha *= 1.22 * smoothstep(0.0, 0.65, p.y - roof);
   vec4 mvPosition = viewMatrix * vec4( q, 1.0 );
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -108,9 +135,12 @@ uniform vec3 uColor;
 varying float vLit;
 varying vec2 vUv;
 varying float vAlpha;
+varying float vFlake;
 #include <fog_pars_fragment>
 void main() {
-  float a = vAlpha * ( 1.0 - abs( vUv.x ) ) * sin( 3.14159265 * vUv.y ) * 0.72;
+  vec2 flake = vec2(vUv.x, 2.0 * vUv.y - 1.0);
+  float a = vFlake > 0.0 ? vAlpha * (1.0 - smoothstep(0.04, 1.0, dot(flake, flake))) :
+      vAlpha * ( 1.0 - abs( vUv.x ) ) * sin( 3.14159265 * vUv.y ) * 0.72;
 #ifdef USE_FOG
   #ifdef FOG_EXP2
     a *= exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
@@ -119,7 +149,8 @@ void main() {
   #endif
 #endif
   if ( a < 0.002 ) discard;
-  gl_FragColor = vec4( uColor + vec3(2.4, 2.15, 1.8) * min(vLit, 1.0), a );
+  vec3 light = uColor + vec3(2.4, 2.15, 1.8) * min(vLit, 1.0);
+  gl_FragColor = vec4( light * (1.0 + 0.42 * vFlake) + vFlake * vec3(0.044, 0.057, 0.073), min(a, 1.0) );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -186,6 +217,8 @@ export class Rain {
           uVel: { value: new THREE.Vector3(0, -FALL, 0) },
           uCamVel: { value: new THREE.Vector3() },
           uRain: { value: 0 },
+          uSnow: { value: 0 },
+          uDrift: { value: new THREE.Vector4(0, 0, 0, 0) },
           uPx: { value: 0.001 },
           uCover: { value: null },
           uCoverRect: { value: new THREE.Vector4() },
@@ -275,7 +308,7 @@ export class Rain {
    * One frame: `rain` 0..1, `wind` in m/s, `light` the scene's light level (Environment.smokeLight) and `pixelAngle`
    * 2 tan(fov / 2) / drawing-buffer height, a pixel's width 1 m away.
    */
-  update(dt: number, camera: THREE.Vector3, rain: number, wind: { x: number; z: number }, light: THREE.Color, pixelAngle: number): void {
+  update(dt: number, camera: THREE.Vector3, rain: number, wind: { x: number; z: number }, light: THREE.Color, pixelAngle: number, snow = 0): void {
     const u = this.mesh.material.uniforms;
     if (dt > 0) {
       if (this.hasLast && camera.distanceTo(this.lastCam) < MAX_CAM_SPEED * dt + 0.5) {
@@ -302,6 +335,14 @@ export class Rain {
     (u.uCamVel!.value as THREE.Vector3).copy(this.camVel);
     const r = Math.max(0, Math.min(1, rain));
     u.uRain!.value = r;
+    u.uSnow!.value = snow;
+    if (snow > 0 && dt > 0) {
+      const drift = u.uDrift!.value as THREE.Vector4;
+      drift.x = wrap(drift.x + 0.67 * vel.x * dt, RAIN_BOX.x);
+      drift.y = wrap(drift.y - 1.37 * dt, RAIN_BOX.y);
+      drift.z = wrap(drift.z + 0.67 * vel.z * dt, RAIN_BOX.z);
+      drift.w = wrap(drift.w + 1.64 * dt, Math.PI * 2);
+    }
     u.uPx!.value = pixelAngle;
     (u.uColor!.value as THREE.Color).copy(RAIN_COLOR).multiply(light);
     this.mesh.visible = r > 0.002 && this.count > 0;

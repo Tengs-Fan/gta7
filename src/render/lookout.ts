@@ -25,6 +25,7 @@ export const SIGHTS = [
 
 export class LookoutCamera {
   active = false;
+  visibility = Infinity;
   head?: THREE.Object3D;
   yaw = 0;
   pitch = 0;

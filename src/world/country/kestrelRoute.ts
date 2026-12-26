@@ -13,6 +13,8 @@ export const KESTREL_ROAD = Float64Array.from(new Centreline(-2712, -628, Math.P
 const stations = lineCum(KESTREL_ROAD);
 export const KESTREL_LENGTH = stations[stations.length - 1]!;
 const station = pointsOn(KESTREL_ROAD);
+// Paint and time the same cross sections, leaving the lodge forecourt for braking.
+export const TRAM_RACE = { start: 9, finish: KESTREL_LENGTH - 48 } as const;
 
 export const TURNAROUND = { x: -2644, y: 132, z: -898, r: 14 };
 export const LODGE = { x: -2658, y: 132, z: -875 };

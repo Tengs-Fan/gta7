@@ -68,6 +68,10 @@ test('board both ways, change seats, order cocoa and bring the harbour into focu
   await padTap(page, 11); // right stick
   await expect(lens.locator('.sight-name')).toContainText('Cedar Harbour');
   await expect(lens.locator('.power')).toHaveText('6×');
+  await page.evaluate(() => (window as Api).__gta7.setWeather('storm', { instant: true }));
+  await expect(lens.locator('.sight-name')).toContainText('Low visibility');
+  await page.evaluate(() => (window as Api).__gta7.setWeather('clear', { instant: true }));
+  await expect(lens.locator('.sight-name')).toContainText('1091 m');
   await padTap(page, 5);
   await expect(lens.locator('.power')).toHaveText('9×');
   for (let i = 0; i < 3; i++) await held('Equal');

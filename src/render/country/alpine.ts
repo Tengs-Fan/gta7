@@ -5,7 +5,9 @@ import { clamp } from '../../core/math';
 import { SEABED_Y } from '../../world/constants';
 import { KESTREL_BOX, KESTREL_STEP, kestrelGround } from '../../world/country/kestrel';
 import { BRIDGE_BOX, KESTREL_HALF } from '../../world/country/kestrelBridge';
-import { KESTREL_LENGTH, LODGE_PAD, TRAM_PADS, kestrelProjection, kestrelRoadEdge, kestrelTrailEdge } from '../../world/country/kestrelRoute';
+import { TRAM_STOPS } from '../../world/country/kestrelLift';
+import { LIFT_ANGLE, POSTS } from '../../world/country/kestrelVenues';
+import { KESTREL_LENGTH, LODGE, LODGE_PAD, TRAM_PADS, TRAM_RACE, kestrelProjection, kestrelRoadEdge, kestrelTrailEdge } from '../../world/country/kestrelRoute';
 import type { Rect } from '../../world/layout';
 import { assets } from '../assets';
 import { withTerrainFog } from '../city/facadeShader';
@@ -91,6 +93,9 @@ float stripe(float d, float w, float px) {
 const CLIMB = /* glsl */ `
 float alpPaved;
 float alpFrost;
+float alpRoad;
+float alpRelief;
+float alpSpill = 0.0;
 {
   vec3 p = vWetPos.xyz;
   vec3 n = normalize(vAlpineNormal);
@@ -99,7 +104,11 @@ float alpFrost;
   // The wet layer already binds the same repeating cloud noise as the ground detail.
   float wide = texture2D(uPuddleTex, slope * 0.009).r;
   float grain = texture2D(uPuddleTex, slope * 0.154 + 0.68).r;
+  vec2 swept = mat2(0.84, -0.54, 0.54, 0.84) * slope;
+  // A second, more distant pass covers the boundaries of the near pine-needle scan.
   vec3 grit = texture2D(uTalus, slope / 3.45).rgb;
+  vec3 bed = texture2D(uTalus, swept * 0.067 + (wide - 0.5) * 0.048).rgb;
+  grit = mix(grit, bed, 0.39);
   float edge = 0.26 * (grain - 0.5) + 0.19 * (grit.r - 0.5);
 
   // Graded road, paths, two gravel viewpoints and the level station forecourts.
@@ -107,6 +116,7 @@ float alpFrost;
   float road = 1.0 - smoothstep(-0.06, 0.06, dist + edge);
   float paving = 1.0 - smoothstep(-0.1, 0.08, vShoulder.x);
   alpPaved = max(paving, road);
+  alpRoad = road;
   float path = min(dist - 1.05, min(vShoulder.x - 0.15, vCourse.w));
   float gravel = 1.0 - smoothstep(-0.22, 0.7, path + edge * 4.0);
 
@@ -115,19 +125,27 @@ float alpFrost;
   vec3 weights = n * n;
   weights *= weights;
   weights /= max(0.01, weights.x + weights.y + weights.z);
-  vec3 st = p / 4.8;
-  st.y += dot(st.xz, vec2(0.18, 0.31));
+  vec3 st = p / 5.8;
+  st.y += dot(st.xz, vec2(0.18, 0.31)) + (wide - 0.5) * 0.24;
+  st.xz += vec2(wide, grain) * 0.093;
   vec3 chip = weights.x * texture2D(uOutcrop, st.zy).rgb
             + weights.y * texture2D(uOutcrop, st.xz).rgb
             + weights.z * texture2D(uOutcrop, st.xy).rgb;
   float cut = texture2D(uPuddleTex, vec2(p.x + p.z, st.y * 18.0) * 0.027 + grain * 0.025).r;
-  float crack = smoothstep(0.16, 0.38, cut + edge);
-  vec3 granite = mix(vec3(0.088,0.10,0.116), vec3(0.216,0.193,0.165), wide);
-  granite *= mix(0.49, 1.0, crack) * clamp(0.17 + 5.2 * dot(chip, vec3(0.245,0.68,0.075)), 0.26, 2.55);
+  float crack = smoothstep(0.19, 0.41, cut + edge);
+  float luma = dot(chip, vec3(0.245, 0.68, 0.075));
+  vec3 granite = mix(vec3(0.071,0.085,0.099), vec3(0.225,0.201,0.172), wide);
+  granite *= mix(0.48, 1.0, crack) * clamp(0.12 + 5.45 * luma, 0.23, 2.55);
+  granite *= 0.56 + 0.88 * bed.g;
+  // Shallow iron seams exposed where the cut crosses the bedding.
+  float rust = smoothstep(0.61, 0.75, cut + 0.26 * (bed.r - 0.5));
+  granite *= mix(vec3(1.), vec3(1.23,0.94,0.79), rust);
   float grass = smoothstep(0.62, 0.92, n.y + 0.28 * (grain - 0.5) + edge);
   grass *= smoothstep(0.45, 7.0, p.y) * (1.0 - smoothstep(91.0,137.0,p.y + 26.0*(wide-0.5)));
-  vec3 moss = mix(vec3(0.032,0.068,0.029), vec3(0.162,0.159,0.053), smoothstep(0.21,0.75, wide * 0.68 + grain * 0.32));
-  moss *= (0.28 + 1.44 * grit.b) * mix(0.76, 1.06, cut);
+  vec3 moss = mix(vec3(0.028,0.053,0.026), vec3(0.105,0.127,0.045), smoothstep(0.23,0.72, wide * 0.74 + grain * 0.26));
+  float needles = smoothstep(0.49, 0.72, bed.b * 0.28 + wide * 0.47 + cut * 0.25);
+  moss = mix(moss, vec3(0.135,0.082,0.043), needles * 0.92);
+  moss *= (0.14 + 1.72 * grit.b) * mix(0.76, 1.06, cut);
   vec3 base = mix(granite, moss, grass);
   vec3 scree = mix(vec3(0.22,0.19,0.154), vec3(0.136,0.125,0.117), wide);
   base = mix(base, scree * (0.19 + 1.62 * grit.r), gravel);
@@ -139,8 +157,19 @@ float alpFrost;
   depth -= gravel * 0.74 + (1.0 - grit.r) * 0.25;
   float frost = smoothstep(0.36, 0.74, depth) * smoothstep(0.45, 0.86, n.y + edge);
   alpFrost = frost * (1.0 - alpPaved);
-  vec3 snow = mix(vec3(0.44,0.53,0.64),vec3(0.88,0.89,0.90),smoothstep(0.2, 1.5,depth));
-  base = mix(base, snow * (0.93 + 0.14 * grit.b), frost);
+  // Long, wind-polished ribs run obliquely over the summit. Cold blue in the
+  // troughs and a brighter lip on the leeward side keep relief in a whiteout.
+  float rib = texture2D(uPuddleTex, swept * vec2(0.029, 0.116) + vec2(wide, grain) * 0.026).r;
+  float drift = smoothstep(0.28, 0.74, rib + 0.41 * (wide - 0.5) + 0.25 * (grain - 0.5));
+  float loose = smoothstep(0.35, 1.48, depth) * (1.0 - 0.46 * gravel);
+  vec3 snow = mix(vec3(0.34,0.425,0.535), vec3(0.83,0.87,0.9), 0.66 * loose + 0.34 * drift);
+  snow *= 0.785 + 0.29 * grit.b + 0.14 * bed.r;
+  base = mix(base, snow, frost);
+  // Heights in metres, for the lighting normal. The road keeps its own normal map.
+  float rockH = 0.064 * luma + 0.036 * crack + 0.017 * bed.g;
+  float soilH = mix(0.016 * grit.b, 0.018 * grit.r, gravel);
+  float iceH = mix(0.026, 0.062, loose) * drift + 0.009 * grain + 0.006 * grit.g;
+  alpRelief = mix(mix(rockH, soilH, max(grass, gravel)), iceH, frost);
   base *= mix(0.47, 1.0, smoothstep(-0.2, 0.95, p.y + edge));
 
   vec2 block = (q + vec2(0.04,0.13)) * vec2(1.0, 2.0);
@@ -148,8 +177,36 @@ float alpFrost;
   vec2 joint = abs(fract(block + 0.5) - 0.5);
   vec2 footprint = max(vec2(0.002), fwidth(q) * vec2(1.0,2.0));
   float groove = max(stripe(joint.x, 0.008, footprint.x), stripe(joint.y, 0.016, footprint.y));
-  vec3 paved = vec3(0.275,0.244,0.213) * (0.7 + 0.6 * grit.r) * (1.0 - 0.65 * groove);
+  float tile = wetHash(floor(block)).x;
+  vec3 paved = vec3(0.25,0.219,0.196) * (0.57 + 0.83 * grit.r) * (1.0 - 0.64 * groove) * (0.89 + 0.21 * tile);
+  alpRelief = mix(alpRelief, 0.004 * (grit.r - groove), paving);
   base = mix(base, paved, paving);
+
+  // Pool the four platform lanterns on the actual pavers, including the rainy
+  // approach. Folding the station frame gives the distance to the nearest post.
+  if (vShoulder.x < 3.) {
+    vec2 rel = q - (p.y < 72.0 ? vec2(${TRAM_STOPS[0].x.toFixed(1)}, ${TRAM_STOPS[0].z.toFixed(1)}) :
+        vec2(${TRAM_STOPS[1].x.toFixed(1)}, ${TRAM_STOPS[1].z.toFixed(1)}));
+    const vec2 axis = vec2(${Math.cos(LIFT_ANGLE).toFixed(6)}, ${Math.sin(LIFT_ANGLE).toFixed(6)});
+    vec2 station = abs(mat2(axis.x, axis.y, -axis.y, axis.x) * rel);
+    vec2 pillar = station - vec2(${POSTS.x}, ${POSTS.z});
+    vec2 post = max(abs(pillar) - 0.34, vec2(0.0));
+    float groundShade = 0.76 * exp(-4.0 * dot(post, post));
+    alpSpill = 1.13 * exp(-0.151 * dot(pillar, pillar));
+    vec2 boarding = station - vec2(0., 2.30);
+    alpSpill += 0.62 * exp(-0.093 * dot(boarding, boarding));
+    // Amber squares of light under the windows, warm light from the open door.
+    vec2 hall = abs(q - vec2(${LODGE.x.toFixed(1)}, ${LODGE.z.toFixed(1)}));
+    vec2 wall = hall - vec2(10., 8.);
+    float along = min(abs(wall.x + 3.32), abs(wall.x - 3.52));
+    vec2 jamb = max(vec2(abs(wall.x) - 5., hall.y - 8.), vec2(0.));
+    groundShade += 0.56 * exp(-1.32 * dot(jamb, jamb));
+    alpSpill += 0.89 * exp(-0.147 * dot(vec2(along,wall.y),vec2(along,wall.y)));
+    vec2 door = vec2(hall.x * 0.42, q.y - ${(LODGE.z + 8).toFixed(1)});
+    alpSpill += 1.05 * exp(-0.18 * dot(door,door));
+    base *= 1.0 - groundShade;
+    alpSpill *= 1.0 - smoothstep(0.,3.,vShoulder.x);
+  }
 
   float lane = abs(vCourse.x);
   float s = vCourse.y;
@@ -165,7 +222,35 @@ float alpFrost;
   paint *= smoothstep(-0.2, 0.0, s) * smoothstep(-0.18, 0.04, ${BRIDGE_BOX.minZ.toFixed(1)} - p.z);
   macadam = mix(macadam,vec3(0.86,0.50,0.057),line * paint);
   macadam = mix(macadam,vec3(0.74,0.74,0.66),shoulder * paint * smoothstep(-0.9,-0.45,dist));
+  // The start and finish bands belong to the road, so neither can hover above
+  // a bend. Average the checks into their mean colour in distant grazing views.
+  float band = min(abs(s - ${TRAM_RACE.start.toFixed(2)}), abs(s - ${TRAM_RACE.finish.toFixed(3)}));
+  float ds = max(0.003, fwidth(s));
+  if (band < 0.84 && lane < 3.69) {
+    vec2 pCheck = vec2(vCourse.x, s - (s < 100. ? ${TRAM_RACE.start.toFixed(2)} : ${TRAM_RACE.finish.toFixed(3)})) * 2.0 + 0.5;
+    float w = max(px, ds);
+    float edgeD = min(abs(fract(pCheck.x) - 0.5), abs(fract(pCheck.y) - 0.5));
+    float on = mod(floor(pCheck.x + 0.5) + floor(pCheck.y + 0.5), 2.);
+    float cell = mix(0.5, on, smoothstep(0.0, w, edgeD) * (1.0 - smoothstep(0.06,0.44,w)));
+    vec3 chalk = mix(vec3(0.031,0.035,0.036), vec3(0.8,0.774,0.65), cell);
+    macadam = mix(macadam, chalk, stripe(band, 0.55, ds) * paint);
+  }
   diffuseColor.rgb = mix(base, macadam, road) * vShoulder.y;
+}
+`;
+
+const RELIEF = /* glsl */ `
+{
+  // Differentiate the final mixed surface, so snow, grit and cut stone need
+  // neither separate normal maps nor a second set of texture reads.
+  vec3 dx = -dFdx(vViewPosition), dy = -dFdy(vViewPosition);
+  vec3 across = cross(dy, nonPerturbedNormal);
+  vec3 along = cross(nonPerturbedNormal, dx);
+  float area = dot(dx, across);
+  vec3 slope = (dFdx(alpRelief) * across + dFdy(alpRelief) * along) * sign(area) / max(abs(area), 1e-10);
+  slope *= inversesqrt(1.0 + 3.0 * dot(slope, slope));
+  vec3 roughNormal = normalize(nonPerturbedNormal - slope);
+  normal = normalize(mix(roughNormal, normal, alpRoad));
 }
 `;
 
@@ -194,10 +279,11 @@ vAlpineNormal = normal;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${VARYINGS}${PARS}`)
       .replace('#include <map_fragment>', `#include <map_fragment>${CLIMB}`)
-      .replace('wetK = uWet;', 'wetK = uWet * (1.0 - alpFrost);')
-      .replace('wetPuddle = smoothstep', 'wetPuddle = alpPaved * smoothstep')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-normal = normalize(mix(normal, nonPerturbedNormal, 0.82 * alpFrost));`)
+      .replace('wetK = uWet;', 'wetK = uWet * (1.0 - alpFrost) * (1.0 - 0.24 * smoothstep(103.,129.,vWetPos.y));')
+      .replace('wetPuddle = smoothstep', 'wetPuddle = alpPaved * (1.0 - 0.62 * smoothstep(103.,129.,vWetPos.y)) * smoothstep')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * alpSpill * uWetNight * vec3(1.,0.64,0.29);`)
       .replace('#include <lights_fragment_begin>', `
 material.roughness = max(material.roughness, (1.0 - alpPaved) * 0.76);
 #include <lights_fragment_begin>`);

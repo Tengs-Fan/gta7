@@ -1,6 +1,6 @@
 // A standing start beside the lower station. Follow the road through three hairpins while
 // the other contender takes the cable straight up the face. The mountain road has no lane graph.
-import { KESTREL_LENGTH, kestrelPoint } from '../../world/country/kestrelRoute';
+import { TRAM_RACE, kestrelPoint } from '../../world/country/kestrelRoute';
 import { TRAM_TIME } from './skyTram';
 import { timedRide, type RideJob } from './timedRide';
 
@@ -11,9 +11,7 @@ declare module './types' {
 }
 
 const GATES = 29;
-const START = 9;
-// Leave the length of the lodge forecourt for reaction and braking after a flat-out finish.
-const FINISH = KESTREL_LENGTH - 48;
+const { start: START, finish: FINISH } = TRAM_RACE;
 export const TRAM_STEPS = 12;
 export const TRAM_GATE_R = 5.9;
 export const TRAM_TIMES = { gold: TRAM_TIME, silver: 71, bronze: 100 };

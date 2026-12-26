@@ -7,17 +7,51 @@ import { LodgeFire } from '../../src/render/country/kestrelFire';
 import { buildKestrelLodge } from '../../src/render/country/kestrelLodge';
 import type { CountryView } from '../../src/render/country';
 import type { Effects } from '../../src/render/effects';
+import { RAIN_BOX, Rain } from '../../src/render/rain';
+import { buildCoverMap, coverAt } from '../../src/render/rainCover';
 import { cabinOrigin, TramCamera } from '../../src/render/tramCamera';
-import { KESTREL_BOX, KESTREL_STEP, kestrelGround } from '../../src/world/country/kestrel';
+import { KESTREL_BOX, KESTREL_STEP, kestrelGround, kestrelSnow } from '../../src/world/country/kestrel';
 import { TRAM_LENGTH, tramPoint } from '../../src/world/country/kestrelLift';
 import { LODGE } from '../../src/world/country/kestrelRoute';
 import { HALL, PLATFORMS, POSTS, TRACK } from '../../src/world/country/kestrelVenues';
 import { localX, localZ } from '../../src/world/frame';
+import { world } from './helpers';
 import { installCanvasStubs } from '../support/canvasStub';
 
 installCanvasStubs();
 
 describe('Mount Kestrel rendering', () => {
+  it('turns the same shower to snow above the hairpins and shelters the lodge and both platforms', () => {
+    expect(kestrelSnow(0, 170, 0)).toBe(0);
+    expect(kestrelSnow(-2688, 12, -656)).toBe(0);
+    expect(kestrelSnow(-2688, 116, -760)).toBeCloseTo(0.5);
+    expect(kestrelSnow(LODGE.x, LODGE.y, LODGE.z)).toBe(1);
+    const cover = buildCoverMap(world());
+    for (const stop of PLATFORMS) expect(coverAt(cover, stop.board.x, stop.board.z)).toBeGreaterThan(stop.y + 7);
+    expect(coverAt(cover, LODGE.x, LODGE.z)).toBeGreaterThan(LODGE.y + 6);
+    const rain = new Rain(cover);
+    const camera = new THREE.Vector3(LODGE.x, LODGE.y + 1.5, LODGE.z);
+    const frame = (dt: number, shower: number, snow: number) => rain.update(dt, camera, shower, { x: 4, z: 0 }, new THREE.Color(1, 1, 1), 0.0008, snow);
+    rain.setCount(1600);
+    const seeds = rain.mesh.geometry.getAttribute('aSeed') as THREE.InstancedBufferAttribute;
+    const version = seeds.version;
+    for (let i = 0; i < 60; i++) frame(1 / 60, 1, 1);
+    const drift = rain.uniforms.uDrift!.value as THREE.Vector4;
+    expect(RAIN_BOX.y - drift.y).toBeCloseTo(1.37);
+    expect(drift.x).toBeGreaterThan(0);
+    expect(drift.z).toBe(0);
+    const freeze = drift.clone();
+    frame(0, 1, 1);
+    expect(drift).toEqual(freeze);
+    expect(rain.drops).toBe(1600);
+    frame(1 / 60, 1, 0);
+    expect(rain.uniforms.uSnow!.value).toBe(0);
+    expect(seeds.version).toBe(version);
+    frame(1 / 60, 0, 1);
+    expect(rain.drops).toBe(0);
+    rain.dispose();
+  });
+
   it('shares physical samples across detail levels, with no downward faces or invalid shading data', () => {
     const { minX, maxX, minZ, maxZ } = KESTREL_BOX;
     for (const step of [KESTREL_STEP, KESTREL_STEP * 4]) {

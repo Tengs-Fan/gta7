@@ -17,6 +17,7 @@ import { bankSeen } from '../sim/bank';
 import { homeSeen } from '../sim/home';
 import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
+import { kestrelSnow } from '../world/country/kestrel';
 import { worldX, worldZ } from '../world/frame';
 import { MIC } from '../world/orbit';
 import { setTideglassKey } from './country/tideglassLight';
@@ -1605,19 +1606,24 @@ export class GameRenderer {
     this.effects.setLight(this.env.smokeLight, this.env.sunDir, weather?.wind ?? NO_WIND);
     this.wet = weather?.wet ?? 0;
     const rain = weather?.rain ?? 0;
-    this.raining = rain;
+    const snow = rain > 0 && this.world.layout.plan.name === 'lakefront' ? kestrelSnow(cam.position.x, cam.position.y, cam.position.z) : 0;
+    this.raining = rain * (1 - snow);
     this.hazy = weather?.fog ?? 0;
-    this.city.wet.update(this.wet, rain, this.time);
+    this.city.wet.update(this.wet, this.raining, this.time);
     this.lightSprites.wet = this.wet;
     this.props.wet = this.wet;
     this.floods.wet = this.wet;
     this.renderer.getDrawingBufferSize(this.bufferSize);
-    this.rain.update(dt, cam.position, rain, weather?.wind ?? NO_WIND, this.env.smokeLight, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, this.bufferSize.y));
+    this.rain.update(dt, cam.position, rain, weather?.wind ?? NO_WIND, this.env.smokeLight,
+      (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, this.bufferSize.y), snow);
     const night = this.env.night;
     // From the telescope Cedar Harbour is over a kilometre away. Lift the far haze
     // in clear daylight. The weather and sunset keep their lower visibility.
     if (this.cameraCtl.lookout.active && !this.software) {
       this.env.fog.far *= 1 + 0.23 * (1 - night) * (1 - this.hazy) * (1 - rain);
+    }
+    if (this.cameraCtl.lookout.active) {
+      this.cameraCtl.lookout.visibility = this.hazy > 0.5 ? this.env.fog.far : Infinity;
     }
     this.city.wet.uniforms.uWetNight.value = night;
     this.lightSprites.haze.update(night, rain, this.bufferSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
