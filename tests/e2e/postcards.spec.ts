@@ -74,5 +74,37 @@ test('a postcard is opt-in, can be compared and exported, and survives a reload 
   await page.waitForTimeout(350);
   await page.keyboard.press('Escape');
   await expect(pause).toBeVisible();
+
+  // Look away first. The stamp is a clue to the closest subject, never a free shot.
+  await page.waitForTimeout(350);
+  await page.keyboard.press('Escape');
+  await expect(pause).toBeHidden();
+  await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.place(-910, -255, 0);
+    g.game.renderer.cameraCtl.reset(g.sim);
+    g.setCamera(0, -0.65);
+  });
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Escape');
+  const stamp = page.locator('.pause-postcards');
+  await expect(stamp).toContainText('Dry Creek');
+  await expect(page.locator('.pause-panel .panel-eyebrow')).toContainText('PRAIRIES');
+  await page.screenshot({ path: 'test-results/pause-postcards.png' });
+  await page.waitForTimeout(350);
+  await padTap(page, 11);
+  await expect(index).toContainText('Dry Creek');
+  await expect(note).toContainText('Frame the subject');
+  await expect(page.locator('.album-keep')).toHaveCount(0);
+  await expect(counter).toHaveText('0 / 8');
+  await page.waitForTimeout(350);
+  await page.keyboard.press('Escape');
+  await expect(photo).toBeVisible();
+  await page.waitForTimeout(350);
+  await page.keyboard.press('Escape');
+  await expect(stamp).toBeVisible();
+  await page.waitForTimeout(350);
+  await page.keyboard.press('v');
+  await expect(index).toContainText('Dry Creek');
   expect(errors).toEqual([]);
 });

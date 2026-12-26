@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildOrcas } from '../../src/render/country/tideglassOrcas';
-import { inFrame, POSTCARDS, subjects } from '../../src/render/postcards';
+import { inFrame, nearestPostcard, POSTCARDS, subjects } from '../../src/render/postcards';
 import { StaticGrid } from '../../src/world/colliders';
 import { CURB_H } from '../../src/world/constants';
 import { TIDEGLASS } from '../../src/world/country/inlet';
@@ -31,6 +31,7 @@ describe('Composing Saint-Azur postcards', () => {
   POSTCARDS.forEach((place, id) => {
     it('can photograph ' + place.name + ' on foot, with a clear sightline and enough room in the frame', () => {
       const [x, z] = poses[id];
+      expect(nearestPostcard(w, x, z)).toBe(id);
       // Select the nearer bridge tower on the approach from Les Collines.
       const { focus } = items.find(s => s.id === id && (id !== 4 || s.focus.x === -2330))!;
       expect(w.isFree(x, z, 0.4)).toBe(true);

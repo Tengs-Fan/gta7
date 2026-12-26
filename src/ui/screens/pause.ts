@@ -1,7 +1,10 @@
 // Pause menu.
 
 import { monorailRide } from '../../sim/viewState';
-import { escapeHtml } from '../hud';
+import { nearestPostcard, POSTCARDS } from '../../render/postcards';
+import { escapeHtml, regionName } from '../hud';
+import { padGlyph } from '../glyphs';
+import { drawStamp } from './postmarks';
 import { ButtonList, h, localPlayer, showConfirm, type MenuCtx } from './shared';
 import { showControls } from './controls';
 import { showMap } from './map';
@@ -19,8 +22,10 @@ export function showPause(ctx: MenuCtx): void {
   const el = h('div', 'screen dim');
   const panel = h('div', 'panel pause-panel');
   panel.style.width = 'min(520px, 92vw)';
-  panel.appendChild(h('div', 'panel-eyebrow', 'SAINT-AZUR / TAKE A BREATHER'));
-  panel.appendChild(h('h2', '', 'PAUSED'));
+  const zone = sim?.world.zoneName(here.x, here.z) ?? '';
+  const heading = h('div', 'pause-heading');
+  heading.append(h('div', 'panel-eyebrow', regionName(zone) + ' / TAKE A BREATHER'), h('h2', '', 'PAUSED'));
+  panel.append(heading);
   const items: Array<{ label: string; action: () => void; id?: string; description?: string; disabled?: boolean }> = [
     { label: 'RESUME', action: () => ctx.host.resume() },
     { label: 'MAP', action: () => showMap(ctx) },
@@ -40,8 +45,14 @@ export function showPause(ctx: MenuCtx): void {
     action: () => ctx.host.retryMission?.(),
   });
   const mp = ctx.host.multiplayer?.() ?? null;
+  let postcards: ReturnType<typeof postcardButton> | undefined;
   if (!mp && ctx.host.photo && sim && me && !me.down && !sim.missions.scene && !sim.missions.opening && !monorailRide(sim, me)) {
     items.push({ label: 'PHOTO MODE', id: 'photo-mode', action: () => showPhoto(ctx) });
+    const id = nearestPostcard(sim.world, here.x, here.z);
+    if (id !== null) {
+      postcards = postcardButton(ctx, id);
+      heading.append(postcards.button);
+    }
   }
   if (mp) {
     items.push({ label: 'PLAYERS', id: 'mp-players', action: () => showPlayers(ctx) });
@@ -56,8 +67,44 @@ export function showPause(ctx: MenuCtx): void {
     const doing = m ? (m.won ? 'complete' : escapeHtml(m.objectiveText || m.def.blurb)) : '';
     const job = sim.activities.job;
     const activity = job?.kind === 'streetRun' ? `<b>${escapeHtml(job.course.name)}</b><br>${escapeHtml(sim.activities.status() ?? '')}` : escapeHtml(sim.activities.status() ?? '');
-    panel.appendChild(h('p', 'pause-context', m ? `Mission: <b>${escapeHtml(m.def.title)}</b> — ${doing}` : activity || `Zone: <b>${escapeHtml(sim.world.zoneName(here.x, here.z))}</b> · ${sim.clock.label()} · Day ${sim.clock.day}`));
+    panel.appendChild(h('p', 'pause-context', m ? `Mission: <b>${escapeHtml(m.def.title)}</b> — ${doing}` : activity || `Zone: <b>${escapeHtml(zone)}</b> · ${sim.clock.label()} · Day ${sim.clock.day}`));
   }
   el.appendChild(panel);
-  ctx.push({ el, input: (ui) => (ui.back || ui.pause ? ctx.host.resume() : list.input(ui)) });
+  ctx.push({
+    el,
+    tick: postcards?.tick,
+    input(ui) {
+      if (ui.back || ui.pause) ctx.host.resume();
+      else if (ui.camera && postcards) postcards.button.click();
+      else list.input(ui);
+    },
+  });
+}
+
+/** A local stamp uses the space beside the heading, preserving the mission and retry rows on short screens. */
+function postcardButton(ctx: MenuCtx, id: number) {
+  const cards = h('button', 'pause-postcards');
+  let device = ctx.device;
+  const key = h('span');
+  function shortcut(): void {
+    device = ctx.device;
+    key.innerHTML = device === 'pad' ? padGlyph('r3') : '<kbd>' + escapeHtml(ctx.keys.label('KeyV')) + '</kbd>';
+  }
+  shortcut();
+  const stamp = h('canvas');
+  stamp.width = 160;
+  stamp.height = 200;
+  drawStamp(stamp.getContext('2d')!, id, 0, 0, stamp.width);
+  const place = POSTCARDS[id].name;
+  cards.append(key, h('span', '', 'POSTCARDS<b>' + place + '</b>'), stamp);
+  cards.ariaLabel = 'Postcards · ' + place;
+  cards.tabIndex = -1;
+  cards.onpointerdown = e => e.preventDefault();
+  cards.onclick = () => { ctx.host.click(); showPhoto(ctx, id); };
+  return {
+    button: cards,
+    tick() {
+      if (device !== ctx.device) shortcut();
+    },
+  };
 }

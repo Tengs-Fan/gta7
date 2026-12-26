@@ -75,6 +75,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Switch between orbit and forward views | V | R3 |
 | Switch between rotating and shifting the frame | C | Y |
 | Reset camera / hide guides / save PNG | F / Tab / Enter | L3 / X / A |
+| Open the closest postcard clue from Pause | V | R3 |
 | Open Postcards in Photo Mode / choose a place | M / arrows or 1–8 | Back / D-pad or left stick |
 | Keep shot / compare to a saved shot / remove saved shot | Enter / Tab / F | A / X / L3 |
 | Save a postcard PNG / save the full poster | V / C | R3 / Y |
@@ -119,7 +120,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 
 - **Finding your way.** M opens the map around you. Travel clears the mist, V toggles it for a full view, and F switches between local and regional views. Tab opens the legend and C opens the checklist. Hidden packages have clues instead of pins at their exact locations.
 - **On foot and behind the wheel.** An armed officer who dies on dry land leaves a gun and one magazine for 30 seconds. Walk over the gun to pick it up. At speed, a direct hit can fell a tree. A glancing blow or a thick trunk can still stop your car.
-- **Postcards.** In single player, choose Photo Mode from Pause and press M for eight illustrated clues. The Postcards button turns green when the subject fits in the frame. Press M again from the camera and choose Keep shot.
+- **Postcards.** In single player, click the stamp on Pause or press V to open the closest of eight illustrated clues. A shot already in frame takes priority. Press Esc for the camera. In Photo Mode you can open the same album with M. The Postcards button turns green when the subject fits in the frame. Press M again from the camera and choose Keep shot.
   Your album lives in this browser across all save slots. It only changes when you keep, replace or remove a photo.
   Save a single card with V or collect all eight and press C for a poster of the journey. The regular camera still saves an unframed, full-resolution PNG with Enter.
 - **East Elm.** Walk along Elm Street opposite Saint-Azur General and look for the heron on Hôtel Lucerne. If hurt, press E at the striped green awning of East Elm Kitchen for a free meal worth up to 40 health, once per game day during the session.

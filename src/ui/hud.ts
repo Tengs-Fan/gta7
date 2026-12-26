@@ -28,6 +28,10 @@ import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, g
 
 const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, GLASS_INLET, KILN_POINT, SLIPWAY]);
 
+export function regionName(zone: string): string {
+  return WEST_COAST.has(zone) ? 'WEST COAST' : COUNTY_ZONES.has(zone) ? 'PRAIRIES' : 'SAINT-AZUR';
+}
+
 const NAV_PATHS = {
   bearing: 'm12 3 8 17-8-5-8 5z',
   straight: 'M12 2 3 11h6v11h6V11h6z',
@@ -1151,7 +1155,7 @@ export class Hud {
     const zone = sim.world.zoneName(pos.x, pos.z);
     if (zone !== this.shown.zone && !monorailRide(sim, this.me(sim))) {
       this.shown.zone = zone;
-      el.region!.textContent = WEST_COAST.has(zone) ? 'WEST COAST' : COUNTY_ZONES.has(zone) ? 'PRAIRIES' : 'SAINT-AZUR';
+      el.region!.textContent = regionName(zone);
       el.district!.textContent = zone;
       el.place!.classList.add('show');
       this.timers.district = DISTRICT_SECONDS;

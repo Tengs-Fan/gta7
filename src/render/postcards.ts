@@ -61,6 +61,23 @@ export function subjects(world: StaticWorld, hall?: THREE.Object3D): Subject[] {
   return list;
 }
 
+/** Lead with the closest illustrated clue on Pause. Framing a shot still needs a clear line of sight. */
+export function nearestPostcard(world: StaticWorld, x: number, z: number): number | null {
+  const views = subjects(world);
+  if (!views.length) return null;
+  // Use the entrance to the globe even when the pod is out of sight.
+  let closest = 6;
+  let distance = Math.hypot(x - TIDEGLASS.x, z - TIDEGLASS.z);
+  for (const { focus, id } of views) {
+    const d = Math.hypot(x - focus.x, z - focus.z);
+    if (d < distance) {
+      distance = d;
+      closest = id;
+    }
+  }
+  return closest;
+}
+
 const hit = makeRayHit();
 const centre = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), ray = new THREE.Vector3();
 

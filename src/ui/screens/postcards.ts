@@ -8,7 +8,7 @@ import { h, showConfirm, type MenuCtx } from './shared';
 import './postcards.css';
 
 /** Open directly on the shot lined up in the viewfinder. Nothing is saved until the player chooses Keep. */
-export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number | null, time: string): void {
+export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number | null, time: string, first = 0): void {
   const shot = match === null ? null : expose(session.canvas);
   const photos = new Map<number, { image: ImageBitmap; time: string }>();
   const el = h('div', 'screen album-screen');
@@ -22,7 +22,7 @@ export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number
   note.setAttribute('role', 'status');
   const card = h('canvas');
   const actions = h('div', 'album-actions');
-  let current = match ?? 0;
+  let current = match ?? first;
   let busy = true;
   let preview = true;
   let closed = false;

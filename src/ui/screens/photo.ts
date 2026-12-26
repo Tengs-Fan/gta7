@@ -26,7 +26,7 @@ function location(sim: ViewState, x: number, z: number): string {
   return name;
 }
 
-export function showPhoto(ctx: MenuCtx): void {
+export function showPhoto(ctx: MenuCtx, postcard?: number): void {
   const sim = ctx.host.sim();
   const here = localPlayer(ctx.host)?.pos();
   if (!sim || !here || !ctx.host.photo) return;
@@ -70,11 +70,11 @@ export function showPhoto(ctx: MenuCtx): void {
     return b;
   }
 
-  function album(): void {
+  function album(first?: number): void {
     if (!session.framedPostcard) return;
     drag = null;
     session.draw();
-    showPostcards(ctx, session, session.framedPostcard(), time);
+    showPostcards(ctx, session, session.framedPostcard(), time, first);
   }
   const book = button('', '', album);
   book.ariaLabel = 'Postcards';
@@ -205,4 +205,5 @@ export function showPhoto(ctx: MenuCtx): void {
     },
     close: session.close,
   });
+  if (postcard !== undefined) album(postcard);
 }
