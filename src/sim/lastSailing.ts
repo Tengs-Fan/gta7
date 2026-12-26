@@ -32,6 +32,7 @@ export class LastSailing {
   private started?: number;
   private nextHorn = 0;
   watching = false;
+  private walkingIn = false;
 
   constructor(private readonly sim: Sim) {}
 
@@ -52,7 +53,11 @@ export class LastSailing {
       if (this.watching) return { label: 'Press E to step back', accept: () => { this.watching = false; } };
       if (!this.atGate(slot) || slot.character.aiming || sim.lastInput.fire || sim.lastInput.aim ||
           sim.time - this.started > CROSSING_SEC - 4) return;
-      return { label: 'Press E to watch the crossing', accept: () => { this.watching = true; } };
+      return { label: 'Press E to watch the crossing', accept: () => {
+        this.watching = true;
+        // Let the player press E on the way to the rail, with a stick still held.
+        this.walkingIn = true;
+      } };
     }
     const p = slot.character;
     if (p.state !== 'normal' || Math.abs(p.pos.x - FERRY_BELL.x) > 1.6 ||
@@ -96,8 +101,10 @@ export class LastSailing {
     if (t === undefined) return;
     if (this.watching) {
       const i = sim.lastInput;
+      const walking = Math.hypot(i.moveX, i.moveZ) > 0.2;
+      if (!walking) this.walkingIn = false;
       if (t >= CROSSING_SEC || !this.atGate(sim.players[0]!) || i.aim || i.fire || i.enterExit || i.jump ||
-          Math.abs(i.moveX) + Math.abs(i.moveZ) > 0.2) this.watching = false;
+          (walking && !this.walkingIn)) this.watching = false;
     }
     if (t >= CROSSING_SEC) this.started = undefined;
     else if (this.nextHorn && t >= this.nextHorn) {

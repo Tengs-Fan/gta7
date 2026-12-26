@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CameraController } from '../../src/render/camera';
 import type { SimEvents } from '../../src/sim/events';
 import { bellSwing, CROSSING_SEC, ferryPose } from '../../src/sim/lastSailing';
 import { WATER_Y } from '../../src/world/constants';
@@ -69,6 +70,32 @@ describe('The last sailing from South Cove', () => {
     step(sim, 36, input(), dt);
     expect(sim.interactions.watchingFerry).toBe(false);
     expect(sim.interactions.prompt()).toBeNull();
+  });
+
+  it('opens while approaching, points radar and sound at the ship, then releases on the next walk', () => {
+    const { sim, press } = stopAtBell(22);
+    press();
+    teleport(sim, -2024, 502);
+    sim.update(dt, input({ moveZ: 1, interact: true }));
+    step(sim, 0.25, input({ moveZ: 1 }), dt);
+    expect(sim.interactions.watchingFerry).toBe(true);
+    step(sim, 12, input(), dt);
+    const ctl = new CameraController(16 / 9);
+    ctl.mode = 'play';
+    ctl.reset(sim);
+    ctl.yaw = -1.53;
+    ctl.update(dt, sim, false);
+    const { camera } = ctl;
+    const target = ferryPose(sim.interactions.lastSailing!);
+    expect(ctl.yaw).toBeCloseTo(Math.atan2(target.x - camera.position.x, target.z - camera.position.z));
+    const yaw = ctl.yaw;
+    ctl.look(310, -300);
+    expect(ctl.yaw).toBeCloseTo(yaw);
+    expect(ctl.pitch).toBeLessThan(0);
+    step(sim, 0.1, input({ moveZ: -1 }), dt);
+    expect(sim.interactions.watchingFerry).toBe(false);
+    ctl.update(dt, sim, false);
+    expect(camera.fov).toBeGreaterThan(50);
   });
 
   it('rings immediately after dark without moving the clock, even with a parked car', () => {

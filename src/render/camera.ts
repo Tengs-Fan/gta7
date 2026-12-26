@@ -900,6 +900,7 @@ export class CameraController {
 
   /** Mouse / stick look input in pixels (or equivalent). */
   look(dx: number, dy: number): void {
+    if (this.watchingFerry) return;
     // Through a scope the mouse turns the view as much on screen as without it.
     const k = 0.0024 * this.sensitivity * (this.scoped ? Math.min(1, this.fov / this.baseFov) : 1);
     const ky = (this.invertY ? -1 : 1) * k;
@@ -1097,6 +1098,9 @@ export class CameraController {
       this.target.copy(this.subject);
       cam.up.set(0, 1, 0);
       cam.lookAt(this.subject);
+      cam.getWorldDirection(this.dir);
+      this.yaw = Math.atan2(this.dir.x, this.dir.z);
+      this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
       const width = this.reducedMotion ? 50 : 26;
       cam.fov = this.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(width / (Math.min(2, cam.aspect) * 45)));
       cam.updateProjectionMatrix();
