@@ -11,6 +11,7 @@
 
 import { angleDiff, clamp, lerp, moveAngleTowards, pointSegDist, smoothstep } from '../core/math';
 import { Rng } from '../core/rng';
+import { WATER_Y } from '../world/constants';
 import { MARKET as CEDAR_MARKET, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
 import { busStops } from '../world/busStops';
 import { localX, localZ, toWorld, worldHeading } from '../world/frame';
@@ -405,8 +406,11 @@ export class StreetLife {
 
   constructor(private readonly sim: Sim) {
     this.rng = new Rng(hashInts(sim.seed, SALT_LIFE));
-    this.layNet();
+    const { walkEdges, countyWalkEdges, nodes } = sim.world.walk;
+    // Only the city walk feeds benches. Add the harbour afterwards for the market's vendors and customers.
+    this.layNet(walkEdges);
     this.findBenches();
+    this.layNet(countyWalkEdges.filter(([a]) => nodes[a]!.x <= QUAY.maxX));
     this.findWindows();
     this.findPosts();
     this.findTalks();
@@ -426,11 +430,9 @@ export class StreetLife {
   // ---------------------------------------------------------------------------
   // The places
 
-  private layNet(): void {
-    const { walkEdges, countyWalkEdges, nodes } = this.sim.world.walk;
-    // The harbour shares the county graph. Index its pavements for the market's vendors and customers.
-    const harbour = countyWalkEdges.filter(([a]) => nodes[a]!.x <= QUAY.maxX);
-    for (const e of [...walkEdges, ...harbour]) {
+  private layNet(edges: ReadonlyArray<readonly [number, number]>): void {
+    const { nodes } = this.sim.world.walk;
+    for (const e of edges) {
       const [a, b] = [nodes[e[0]]!, nodes[e[1]]!];
       const [i1, k1] = [Math.floor((Math.max(a.x, b.x) + NET_REACH) / NET), Math.floor((Math.max(a.z, b.z) + NET_REACH) / NET)];
       for (let k = Math.floor((Math.min(a.z, b.z) - NET_REACH) / NET); k <= k1; k++) {
@@ -465,14 +467,19 @@ export class StreetLife {
         for (const sx of at) {
           const x = p.x + ax * sx + fx * k;
           const z = p.z + az * sx + fz * k;
-          if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z) || Math.abs(world.groundHeight(x, z) - p.y) > 0.2) ok = false;
+          const ground = world.freeGround(x, z, 0.36);
+          if (ground === null || world.isOnRoad(x, z) || Math.abs(ground - p.y) > 0.2) {
+            ok = false;
+            break;
+          }
         }
         if (ok) stand = k;
       }
       if (stand < 0) return;
       const sx = p.x + fx * stand;
       const sz = p.z + fz * stand;
-      const way = this.wayIn(sx, sz);
+      // The index preserves edge order. Within its reach the first clear way is also the nearest citywide.
+      const way = this.wayIn(sx, sz, this.edgesBy(sx, sz), NET_REACH) ?? this.wayIn(sx, sz);
       if (!way) return;
       const { a: ea, b: eb, x: lx, z: lz } = way;
       const district = world.districtAt(p.x, p.z);
@@ -508,13 +515,13 @@ export class StreetLife {
    * The point of the pavements from which someone can walk straight to (x, z), and its edge: the nearest point of the
    * nearest edge as a rule; where the bench itself, a tree or a fountain is in the way, the nearest that has none.
    */
-  private wayIn(x: number, z: number): { a: number; b: number; x: number; z: number } | null {
+  private wayIn(x: number, z: number, among: ReadonlyArray<readonly [number, number]> = this.sim.world.walk.walkEdges, reach = WAY_FAR): { a: number; b: number; x: number; z: number } | null {
     const walk = this.sim.world.walk;
     const ways: Array<{ a: number; b: number; x: number; z: number; d: number }> = [];
-    for (const [a, b] of walk.walkEdges) {
+    for (const [a, b] of among) {
       const na = walk.nodes[a]!;
       const nb = walk.nodes[b]!;
-      if (Math.min(na.x, nb.x) - x > WAY_FAR || x - Math.max(na.x, nb.x) > WAY_FAR || pointSegDist(x, z, na.x, na.z, nb.x, nb.z) > WAY_FAR) continue;
+      if (Math.min(na.x, nb.x) - x > reach || x - Math.max(na.x, nb.x) > reach || pointSegDist(x, z, na.x, na.z, nb.x, nb.z) > reach) continue;
       const ex = nb.x - na.x;
       const ez = nb.z - na.z;
       const el = Math.hypot(ex, ez) || 1;
@@ -523,7 +530,7 @@ export class StreetLife {
         const px = na.x + (ex * s) / el;
         const pz = na.z + (ez * s) / el;
         const d = Math.hypot(px - x, pz - z);
-        if (d <= WAY_FAR) ways.push({ a, b, x: px, z: pz, d });
+        if (d <= reach) ways.push({ a, b, x: px, z: pz, d });
       }
     }
     ways.sort((p, q) => p.d - q.d);
@@ -768,7 +775,8 @@ export class StreetLife {
     for (let s = (Math.ceil(d * 2) - 1) / 2; s > 0; s -= 0.5) {
       const x = x0 + ((x1 - x0) * s) / d;
       const z = z0 + ((z1 - z0) * s) / d;
-      if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z) || world.waterDepth(x, z) > -0.2) return false;
+      const ground = world.freeGround(x, z, 0.36);
+      if (ground === null || world.isOnRoad(x, z) || WATER_Y - ground > -0.2) return false;
     }
     return true;
   }

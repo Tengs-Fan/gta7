@@ -70,6 +70,7 @@ interface LifeView {
   benches: BenchView[];
   benchesByEdge: Map<number, BenchView[]>;
   windows: Array<{ x: number; z: number; yaw: number }>;
+  wayIn(x: number, z: number): { a: number; b: number; x: number; z: number } | null;
   want(b: BenchView): number;
   startGroup(c: Character, b: PedBrain): boolean;
   edgeKey(a: number, b: number): number;
@@ -162,6 +163,9 @@ describe('the bench seat', () => {
     // The four round the fountain in Azur Park, which stand across the axes, among them.
     expect(L.benches.filter((b) => Math.hypot(b.x - 214, b.z - 44) < 12).length).toBe(4);
     for (const b of L.benches) {
+      // Compare the indexed choice with a search over every pavement, including ties and park benches.
+      const full = L.wayIn(b.x + b.fx * b.stand, b.z + b.fz * b.stand);
+      expect(full, `bench ${b.prop}`).toMatchObject({ a: b.edgeA, b: b.edgeB, x: b.leaveX, z: b.leaveZ });
       for (const seat of [0, 1]) {
         const s = seatAt(b, seat, 1);
         expect(sim.world.isFree(s.x, s.z, 0.35), `bench ${b.prop}`).toBe(true);
