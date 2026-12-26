@@ -1,4 +1,4 @@
-// What people carry, including the tools and dishes in use on East Elm. These are one mesh, of
+// What people carry, including the tools and dishes in use on East Elm and in Dry Creek. These are one mesh, of
 // which each instance draws the one it is of, so a street of them costs one draw call (and one for their shadows).
 import * as THREE from 'three';
 import type { PedBrain } from '../../sim/brains';
@@ -6,7 +6,7 @@ import type { Appearance } from '../../sim/entities';
 import { hash } from './body';
 import { ARMS, CHEST, CLAVICLES, NECK, SPINE, SPINE1, V, type Rig } from './rig';
 
-export const KIND = { backpack: 0, handbag: 1, shopping: 2, cup: 3, driver: 4, spoon: 5, bowl: 6, ladle: 7 } as const;
+export const KIND = { backpack: 0, handbag: 1, shopping: 2, cup: 3, driver: 4, spoon: 5, bowl: 6, ladle: 7, ratchet: 8 } as const;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 
 /** What somebody is out with: on his back or shoulder, and in a hand. */
@@ -146,8 +146,10 @@ function strap(path: readonly P3[], side: P3, wide: number, thick: number, n = 1
 export const MODEL: Trunk = { top: 0, back: -0.12, front: 0.12, across: 0.1, side: 0.17 };
 /** Where the hand on the handbag's strap closes round it, in the model's frame. */
 export const STRAP_HELD: P3 = [0.115, -0.135, 0.118];
-/** The rim of a cup and the middle of the hand on it, over its foot (m). */
+/** Distance from the grip to the business end of each tool in metres. */
 export const LADLE = 0.391;
+export const RATCHET = { arm: 0.245, socket: 0.168 } as const;
+/** The rim of a cup and the middle of the hand on it, over its foot (m). */
 export const CUP = { tall: 0.12, held: 0.055 } as const;
 
 /**
@@ -213,6 +215,12 @@ export function carriedGeometry(): THREE.BufferGeometry {
   add(KIND.ladle, 0.62, new THREE.SphereGeometry(0.057, 8, 3, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(0, -LADLE + 0.02, 0));
   add(KIND.driver, [0.94, 0.174, 0.022], new THREE.CylinderGeometry(0.025, 0.023, 0.124, 6));
   add(KIND.driver, 0.68, new THREE.CylinderGeometry(0.006, 0.005, 0.115, 5, 1, true).translate(0, -0.1195, 0));
+  // Red rubber grip, steel shank and a six-sided socket pointing along +z.
+  add(KIND.ratchet, [0.677, 0.038, 0.006], new THREE.CylinderGeometry(0.026, 0.022, 0.17, 6));
+  add(KIND.ratchet, 0.024, new THREE.CylinderGeometry(0.027, 0.027, 0.019, 6, 1, true).translate(0, 0.074, 0));
+  add(KIND.ratchet, [0.29, 0.316, 0.342], new THREE.BoxGeometry(0.027, RATCHET.arm - 0.08, 0.021).translate(0, -(RATCHET.arm + 0.08) / 2, 0));
+  add(KIND.ratchet, [0.087, 0.099, 0.128], new THREE.CylinderGeometry(0.041, 0.041, 0.031, 8).rotateX(Math.PI / 2).translate(0, -RATCHET.arm, 0));
+  add(KIND.ratchet, [0.19, 0.221, 0.255], new THREE.CylinderGeometry(0.024, 0.02, RATCHET.socket, 6, 1, true).rotateX(Math.PI / 2).translate(0, -RATCHET.arm, RATCHET.socket / 2));
   add(KIND.spoon, 0.69, new THREE.BoxGeometry(0.012, 0.168, 0.009).translate(0, -0.015, 0));
   add(KIND.spoon, 0.83, new THREE.SphereGeometry(1, 7, 4).scale(0.021, 0.032, 0.011).translate(0, -0.122, 0));
   add(KIND.bowl, 0.81, new THREE.CylinderGeometry(0.104, 0.061, 0.084, 12));
@@ -245,7 +253,7 @@ export const SHOPPING_LOW = 0.165;
 /** Added to a backpack's `instanceKind`, its straps lie flat against it. */
 export const STRAPS_FLAT = 0.4;
 
-/** Of the four, only the one an instance is of (`instanceKind`) has any size. */
+/** Only the object selected by `instanceKind` has any size. */
 export function onlyItsKind(shader: { vertexShader: string }): void {
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float aKind;\nattribute float instanceKind;')

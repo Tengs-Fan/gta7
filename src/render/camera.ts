@@ -692,6 +692,9 @@ export class CameraController {
   private orbitPitchVel = 0;
   /** The player has turned the view himself since he got in or it last came back behind (see LOOK_HOLD). */
   private looked = false;
+  /** A parked driver's view of the wheel being worked on at Dry Creek. */
+  private serviceWheel = 0;
+  private serviceClose = 0;
   /** The car's height last frame and the time since the last kerb (see KERB_MIN). */
   private chaseY = 0;
   private kerbT = 1;
@@ -1197,6 +1200,7 @@ export class CameraController {
       // Boarding from the bow can leave a half turn to get behind the boat. Hold the chosen
       // view until it gets under way, as when the player turns to look around at the helm.
       this.looked = v.spec.class === 'boat';
+      this.serviceClose = 0;
       this.orbitYaw = wrapAngle(this.yaw - v.heading);
       this.orbitPitch = 0;
       this.shoulderSide = 1;
@@ -1261,8 +1265,20 @@ export class CameraController {
         this.vehYaw = wrapAngle(behind + this.eased.x);
         this.vehYawVel = this.eased.v;
       }
+      // Follow the repair on an idle chase camera. A stick/mouse look keeps its
+      // normal priority until the driver pulls away. Leave the far view alone.
+      const wheel = sim.interactions.serviceWheel;
+      const follow = wheel !== undefined && !calm && !this.looked && !this.lookBack && this.zoomLevel === 0;
+      if (follow) this.serviceWheel = wheel;
+      if (follow || this.serviceClose) {
+        this.serviceClose = damp(this.serviceClose, follow ? 1 : 0, follow ? 1.4 : 4.8, dt);
+        if (this.serviceClose < 0.001 && !follow) this.serviceClose = 0;
+      }
+      const flank = this.serviceWheel % 2 ? 1 : -1;
+      const front = this.serviceWheel < 2;
       if (this.lookIdle > LOOK_HOLD && (speed > LOOK_HOLD_SPEED || !this.looked)) {
-        spring(this.orbitYaw, this.orbitYawVel, 0, LOOK_BACK, dt, this.eased);
+        const angle = follow ? flank * (front ? 1.46 : 0.9) : 0;
+        spring(this.orbitYaw, this.orbitYawVel, angle, follow ? 1.65 : LOOK_BACK, dt, this.eased);
         this.orbitYaw = this.eased.x;
         this.orbitYawVel = this.eased.v;
         spring(this.orbitPitch, this.orbitPitchVel, 0, LOOK_BACK, dt, this.eased);
@@ -1306,7 +1322,8 @@ export class CameraController {
       this.chaseY = v.pos.y;
       const lean = this.shakeOn && !calm && !rear && !v.airborne && s.class !== 'boat' ? clamp(-v.angVel * v.forwardSpeed * CHASE_ROLL, -CHASE_ROLL_MAX, CHASE_ROLL_MAX) : 0;
       this.roll = damp(this.roll, lean, 5, dt);
-      const back = boom.back + (rear ? 0 : this.chaseLag);
+      const close = rear ? 0 : this.serviceClose;
+      const back = boom.back + (rear ? 0 : this.chaseLag) + (5.15 - boom.back) * close;
       // A boat afloat rides the drawn swell (the sim's sea is flat): the camera rises and falls with it.
       const afloat = s.class === 'boat' && !v.inWater && Math.abs(v.pos.y - WATER_Y) < 0.05;
       this.seaLift = damp(this.seaLift, afloat ? seaHeightAt(this.sea, v.pos.x, v.pos.z) : 0, 3, dt);
@@ -1316,7 +1333,7 @@ export class CameraController {
       const ease = 1 - Math.exp(-18 * dt);
       const ahead = ease > 1e-6 ? (dt * (1 - ease)) / ease : 0;
       this.target.lerp(new THREE.Vector3(v.pos.x + v.vel.x * ahead, v.pos.y + s.height * CHASE_TARGET_Y + this.seaLift, v.pos.z + v.vel.z * ahead), ease);
-      this.desired.set(this.target.x - Math.sin(yaw) * back, this.target.y + boom.up, this.target.z - Math.cos(yaw) * back);
+      this.desired.set(this.target.x - Math.sin(yaw) * back, this.target.y + boom.up + (0.81 - boom.up) * close, this.target.z - Math.cos(yaw) * back);
       this.dipUnder(v, dt);
       const lead = CHASE_LEAD + CHASE_LEAD_SPEED * k;
       // Hung back in a turn, it looks some way into it (not while the player looks elsewhere).
@@ -1324,10 +1341,17 @@ export class CameraController {
       // The player's look up or down moves the look point by half the angle (the boom's own rise and fall, see
       // chaseOffset, does the rest): at the upper limit the car is still in the bottom of the frame.
       this.chaseLook.set(this.target.x + Math.sin(into) * lead, this.target.y + 0.3 + Math.tan(rear ? 0 : this.orbitPitch * 0.5) * (boom.back + lead), this.target.z + Math.cos(into) * lead);
+      if (close) {
+        const x = -flank * (v.halfW + 0.16), z = (front ? 0.48 : -0.48) * v.halfL;
+        const a = Math.sin(v.heading), b = Math.cos(v.heading);
+        this.chaseLook.x += (v.pos.x + b * x + a * z - this.chaseLook.x) * close;
+        this.chaseLook.z += (v.pos.z - a * x + b * z - this.chaseLook.z) * close;
+        this.chaseLook.y += (v.pos.y + 0.88 - this.chaseLook.y) * close;
+      }
       if (this.entryT < ENTRY_TIME) this.handOver(v, dt);
       this.dir.copy(this.chaseLook).sub(this.desired).normalize();
       lookFrom = this.target.clone();
-      fovTarget = chaseFov(this.baseFov, calm ? 0 : speed);
+      fovTarget = chaseFov(this.baseFov, calm ? 0 : speed) * (1 - 0.15 * close);
       this.rumbleAmt = this.shakeOn && !calm ? 0.035 * smoothstep(24, 58, speed) : 0;
       this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
     } else {
@@ -2672,6 +2696,7 @@ export class CameraController {
     this.vehYaw = this.yaw;
     this.vehYawVel = 0;
     this.looked = false;
+    this.serviceClose = 0;
     this.chaseCar = null;
     this.chaseReach = Infinity;
     this.chaseReachVel = 0;

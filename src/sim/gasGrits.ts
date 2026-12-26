@@ -85,6 +85,13 @@ export class GasGrits {
     return null;
   }
 
+  /** Pan with the last few strides so the mechanic walks into the shot. */
+  get serviceWheel(): number | undefined {
+    const c = this.attendant;
+    if (!this.order || !c || gap(c.pos, this.order.wheel) > 7) return;
+    return c.brain?.mechanic?.target?.index;
+  }
+
   prompt(slot: PlayerView): string | null {
     const v = this.customer(slot);
     if (!v) return null;

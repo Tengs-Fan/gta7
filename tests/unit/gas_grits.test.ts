@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CameraController } from '../../src/render/camera';
 import { input, makeSim, placeInCar, step, world } from './helpers';
 import { REPAIR_COST } from '../../src/sim/gasGrits';
 import { SERVICE_PAD } from '../../src/world/country/gasGrits';
@@ -116,6 +117,33 @@ describe('Gas & Grits full service', () => {
     } finally {
       pump.broken = false;
     }
+  });
+
+  it('orbits toward a flat only for an idle chase camera and gives the stick priority', () => {
+    const { sim, car, horn } = park(0);
+    car.flat[1] = true;
+    horn();
+    expect(sim.interactions.serviceWheel).toBeUndefined();
+    step(sim, 5);
+    expect(sim.interactions.serviceWheel).toBe(1);
+    const camera = (turn: boolean, calm = false, far = false) => {
+      const cam = new CameraController(16 / 9);
+      cam.mode = 'play';
+      cam.reducedMotion = calm;
+      cam.zoomLevel = far ? 1 : 0;
+      cam.reset(sim);
+      for (let i = 0; i < 100; i++) cam.update(1 / 30, sim, false);
+      const x = cam.camera.position.x - car.pos.x;
+      if (turn) {
+        cam.look(950, 0);
+        for (let i = 0; i < 120; i++) cam.update(1 / 30, sim, false);
+        expect(cam.camera.position.x).toBeGreaterThan(car.pos.x + 1);
+      }
+      return x;
+    };
+    expect(camera(true)).toBeLessThan(-2);
+    expect(camera(false, true)).toBeCloseTo(0, 2);
+    expect(camera(false, false, true)).toBeCloseTo(0, 2);
   });
 
   it('retires the attendant on leaving town and avoids doubling her on return', () => {

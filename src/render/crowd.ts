@@ -16,6 +16,7 @@ import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/m
 import type { Character, Vehicle } from '../sim/entities';
 import { isWoman } from '../sim/appearance';
 import { marketCustomer } from '../sim/cedarMarket';
+import { REPAIR_TIME } from '../sim/gasGrits';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
 import { fistsUp, SHOVE } from '../sim/combat';
 import { speaksAs } from '../sim/missions/contacts';
@@ -36,7 +37,7 @@ import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, CHEST, HEAD, LEGS, PELVIS, UP } from './people/rig';
-import { carriedGeometry, CUP, KIND, loadOf, onlyItsKind, PACK_LOW, PACK_MIDDLE, SHOPPING_LOW, SHOPPING_MIDDLE, STRAP_HELD, STRAPS_FLAT, wornAt, type Kind, type Load } from './people/carry';
+import { carriedGeometry, CUP, KIND, RATCHET, loadOf, onlyItsKind, PACK_LOW, PACK_MIDDLE, SHOPPING_LOW, SHOPPING_MIDDLE, STRAP_HELD, STRAPS_FLAT, wornAt, type Kind, type Load } from './people/carry';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
 import { BARE_ARM, BARE_LEG, characterGeometries, DRAWN_SHOULDER, PACK_IN, SKIRT, FAR_BONE, FAR_BONES, FAR_SLOT, FAR_SLOTS, farFigure, WOMAN, type CharacterPartName } from './characterGeometry';
@@ -51,7 +52,7 @@ import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { inStreetcar, seatOf, STREETCAR_FLOOR, STREETCAR_SIT } from './streetcarSeats';
 import { BoatBoarding, type BoatExit } from './people/boatBoarding';
 import { Boarding, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
-import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat, type SeatBody } from './vehicleView';
+import { cabinLayout, type CabinLayout, drawnFrame, drawnView, riderSeat, VehicleView, type RiderSeat, type SeatBody } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
 import { uploadLive } from './fx/upload';
@@ -1156,6 +1157,7 @@ const UPRIGHT = new THREE.Vector3(0, 1, 0);
 const CARRY_PIXELS = 26;
 /** How the left hand has the cords of a shopping bag, and the right a cup. */
 const BAG_GRIP = gripAt(0, new THREE.Vector3(), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), HAND.grip);
+const RATCHET_GRIP = gripAt(1, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.grip);
 const CUP_GRIP = gripAt(1, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.cup);
 /** Whoever has a cup drinks from it once in this long (s). */
 const SIP_EVERY = 13;
@@ -2868,7 +2870,9 @@ export class CrowdView {
     const pole = S.pole;
     let free = 3;
     if (helps) {
-      this.helping(c, b, s, a.yaw);
+      const work = c.brain?.mechanic;
+      if (work?.target) this.tighten(b, work.target.car, work.target.index, work.elapsed);
+      else this.helping(c, b, s, a.yaw);
       free = 0;
     } else if (watches) {
       free = watches === 'film' ? this.filming(c, b, s) : this.gawking(c, b, s);
@@ -3687,6 +3691,33 @@ export class CrowdView {
     }
     face.addScaledVector(along, -face.dot(along)).normalize();
     this.palmOn(b, side, at, along, face, pole, deep);
+  }
+
+  /** Brace the tyre with the left hand. The socket stays on the hub as the right arm turns. */
+  private tighten(b: Body, car: Vehicle, wheel: number, t: number): void {
+    const { pa: hub, ahead, pole } = S;
+    if (!drawnView(car)?.wheelHub(wheel, hub, ahead)) return;
+    const reach = smoothstep(0.04, 0.52, t) * smoothstep(0, 0.38, REPAIR_TIME - t);
+    // Swivel extension. At full steering lock the socket is still on the lug,
+    // while the handle works across the mechanic's body.
+    const pivot = S.d1.copy(hub).sub(S.pelvis).setY(0).normalize();
+    ahead.lerp(pivot, 0.88).normalize();
+    const left = S.d3.set(ahead.z, 0, -ahead.x).normalize();
+    const up = S.d2.crossVectors(ahead, left);
+    // Keep the arc high enough to reach the last lug on a collapsed tyre.
+    hub.y += 0.042;
+    const angle = 0.34 - 0.51 * Math.cos(clamp((t - 0.52) / 2.7, 0, 1) * 8 * Math.PI);
+    const arm = S.pb.copy(up).multiplyScalar(Math.cos(angle)).addScaledVector(left, -Math.sin(angle));
+    const grip = S.d1.copy(hub).addScaledVector(ahead, -RATCHET.socket).addScaledVector(arm, RATCHET.arm);
+    const frame = S.worn.makeBasis(S.sc.crossVectors(arm, ahead), arm, ahead).setPosition(grip);
+    pole.copy(left).negate().addScaledVector(ahead, -0.48).setY(-0.52);
+    b.hold(1, frame, RATCHET_GRIP, pole, reach);
+    this.drawShape = KIND.ratchet;
+    this.put(this.things, b.carried(1, RATCHET_GRIP, S.inst), 0xffffff);
+    this.drawShape = 0;
+    pole.copy(left).addScaledVector(ahead, -0.3).setY(-0.25);
+    hub.addScaledVector(left, 0.165).addScaledVector(up, 0.11).addScaledVector(ahead, -0.023);
+    this.handTo(b, 0, reach, hub, S.pb.copy(up).addScaledVector(left, -0.45).normalize(), S.d1.copy(ahead), pole);
   }
 
   /** Down by someone lying on the ground, both hands on him: some press on his chest, some only hold him. */

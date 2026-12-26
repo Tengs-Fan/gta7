@@ -135,6 +135,7 @@ export class Interactions {
   private readonly ferry?: LastSailing;
   get lastSailing(): number | undefined { return this.ferry?.elapsed; }
   get watchingFerry(): boolean { return !!this.ferry?.watching; }
+  get serviceWheel(): number | undefined { return this.sim.peds.gasGrits?.serviceWheel; }
   private readonly orbit?: Orbit;
   private readonly readingUntil = new WeakMap<PlayerView, number>();
   private readonly kitchen?: ElmKitchen;

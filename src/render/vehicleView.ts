@@ -2608,6 +2608,19 @@ export class VehicleView {
     }
   }
 
+  /** Centre of the visible hubcap and the socket's direction into it.
+   * Follow the steering pivot (including a puncture), before the rim spins. */
+  wheelHub(index: number, hub: THREE.Vector3, inward: THREE.Vector3): boolean {
+    const wheel = this.wheels.find((w) => w.flat === index);
+    if (!wheel) return false;
+    const side = index % 2 ? -1 : 1;
+    const wide = !wheel.front && this.kindAssets.prof.rearR !== undefined;
+    const offset = TYRE_HALF * (wide ? REAR_TYRE_BROAD : 1);
+    hub.set(side * offset, 0, 0).applyMatrix4(wheel.pivot.matrix).applyMatrix4(this.group.matrix);
+    inward.set(-side, 0, 0).transformDirection(wheel.pivot.matrix).transformDirection(this.group.matrix);
+    return true;
+  }
+
   bind(v: Vehicle): void {
     // The bus shows its route (the same for a vehicle every run).
     if (this.signs.length > 0) {

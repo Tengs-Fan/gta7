@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { carriedGeometry, KIND, loadOf, onlyItsKind, PACK_LOW, PACK_MIDDLE, SHOPPING_LOW, SHOPPING_MIDDLE, STRAPS_FLAT, trunkOf } from '../../src/render/people/carry';
+import { carriedGeometry, KIND, loadOf, onlyItsKind, PACK_LOW, PACK_MIDDLE, RATCHET, SHOPPING_LOW, SHOPPING_MIDDLE, STRAPS_FLAT, trunkOf } from '../../src/render/people/carry';
 import { ARMS, makeRig, type RestBone } from '../../src/render/people/rig';
 
 const PEOPLE = join(process.cwd(), 'src/assets/people');
@@ -70,6 +70,8 @@ describe('what people carry', () => {
     const size = boxes.map((b) => b.getSize(new THREE.Vector3()));
     expect(size[KIND.backpack]!.y).toBeGreaterThan(0.4);
     expect(size[KIND.shopping]!.y).toBeCloseTo(0.45, 1);
+    expect(size[KIND.ratchet]!.y).toBeCloseTo(0.37, 2);
+    expect(boxes[KIND.ratchet]!.max.z).toBeCloseTo(RATCHET.socket, 5);
     expect(size[KIND.cup]!.y).toBeCloseTo(0.12, 1);
     expect(size[KIND.handbag]!.z).toBeGreaterThan(0.25);
     // (What is set down beside its owner's feet stands on the ground, neither in it nor over it.)

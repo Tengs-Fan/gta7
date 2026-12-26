@@ -168,6 +168,33 @@ describe('vehicle models', () => {
     }
   });
 
+  it('tracks the four real wheel hubs through a puncture, steering and a repair', () => {
+    const car = new Vehicle(1, 'sedan', 12, 0, 30, 0, 0xb03a2e);
+    const v = view('sedan');
+    v.bind(car);
+    const hub = new THREE.Vector3(), inward = new THREE.Vector3();
+    v.sync(car, 1 / 60, 0, 0);
+    for (let i = 0; i < 4; i++) {
+      expect(v.wheelHub(i, hub, inward)).toBe(true);
+      expect((hub.x - car.pos.x) * (i % 2 ? -1 : 1)).toBeGreaterThan(car.halfW - 0.12);
+      expect((hub.z - car.pos.z) * (i < 2 ? 1 : -1)).toBeGreaterThan(car.halfL * 0.4);
+      expect(inward.x).toBeCloseTo(i % 2 ? 1 : -1);
+    }
+    v.wheelHub(0, hub, inward);
+    const inflated = hub.y;
+    car.flat[0] = true;
+    car.steer = 0.8;
+    v.sync(car, 1 / 60, 0.1, 0);
+    v.wheelHub(0, hub, inward);
+    expect(Math.abs(inward.z)).toBeGreaterThan(0.1);
+    expect(hub.y).toBeCloseTo(inflated * 0.62, 3);
+    car.repair();
+    v.sync(car, 1 / 60, 0.2, 0);
+    v.wheelHub(0, hub, inward);
+    expect(hub.y).toBeCloseTo(inflated, 3);
+    v.release();
+  });
+
   it('crumples exterior fittings per car, chars them with a wreck, and restores pooled geometry and finishes', () => {
     const car = new Vehicle(1, 'sedan', 0, 0, 0, 0, 0xb03a2e);
     const fresh = new Vehicle(2, 'sedan', 5, 0, 0, 0, 0x1f618d);
