@@ -673,17 +673,30 @@ describe('the full-screen map without a mouse (medium)', () => {
     expect(waypoint()).toBeNull();
   });
 
+  it('zooms closer from Find Me without losing the player or the one-press return to Region', () => {
+    const { press, scale, base, sim, viewCentre } = mapRig();
+    const player = sim.playerPos();
+    press({ mapFocus: true });
+    expect(scale() / base).toBeCloseTo(1.5 ** 4, 6);
+    for (let i = 0; i < 5; i++) press({ zoomIn: true });
+    expect(scale() / base).toBeCloseTo(1.5 ** 5.5, 6);
+    expect(viewCentre().x).toBeCloseTo(player.x, 6);
+    expect(viewCentre().z).toBeCloseTo(player.z, 6);
+    press({ mapFocus: true });
+    expect(scale()).toBeLessThan(base);
+  });
+
   it('the zoom actions (+ / -, RB / LB) step the zoom by half a level within its limits', () => {
     const { press, scale, base } = mapRig();
     expect(scale() / base).toBeCloseTo(1, 6);
     press({ zoomIn: true });
     expect(scale() / base).toBeCloseTo(1.5 ** 0.5, 6);
     for (let i = 0; i < 12; i++) press({ zoomIn: true });
-    expect(scale() / base).toBeCloseTo(1.5 ** 4, 6);
+    expect(scale() / base).toBeCloseTo(1.5 ** 5.5, 6);
     press({ zoomOut: true });
-    expect(scale() / base).toBeCloseTo(1.5 ** 3.5, 6);
+    expect(scale() / base).toBeCloseTo(1.5 ** 5, 6);
     // Out as far as the whole county and the valley beyond it in one view (MIN_ZOOM, screens/map.ts).
-    for (let i = 0; i < 12; i++) press({ zoomOut: true });
+    for (let i = 0; i < 16; i++) press({ zoomOut: true });
     expect(scale() / base).toBeCloseTo(1.5 ** -2, 6);
   });
 

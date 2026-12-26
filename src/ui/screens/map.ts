@@ -37,6 +37,8 @@ import { h, localPlayer, type MenuCtx } from './shared';
 /** The map zooms out to this many 1.5x steps (negative) from fitting the city, to show the county and the valley beyond it whole. */
 const MIN_ZOOM = -2;
 const STREET_ZOOM = 4;
+// Leave three half-steps above Find Me for alleys, docks and individual doors.
+const MAX_ZOOM = STREET_ZOOM + 1.5;
 /** How much more of the map than the screen shows is painted on each side of it (a share of the screen), for a pan to slide over. */
 const SHEET_SPARE = 0.25;
 
@@ -347,9 +349,12 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     showHint();
   };
   const setZoom = (next: number) => {
-    manual();
+    const to = clamp(next, MIN_ZOOM, MAX_ZOOM);
+    if (to === zoom) return;
+    // A closer view still has the player under the cross. Keep their exact pin and Region shortcut.
+    if (focused && to >= STREET_ZOOM) navigated = true;
+    else manual();
     const out = (z: number) => clamp(west ? z / regionZoom() : -z, 0, 1);
-    const to = clamp(next, MIN_ZOOM, STREET_ZOOM);
     cx += (regionX - homeX) * (out(to) - out(zoom));
     cz += (regionZ - homeZ) * (out(to) - out(zoom));
     zoom = to;
