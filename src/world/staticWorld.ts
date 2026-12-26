@@ -656,14 +656,19 @@ export class StaticWorld {
    * free only to those already in one (`indoors`): nothing is put there for want of room in the street.
    */
   isFree(x: number, z: number, r: number, allowWater = false, indoors = false): boolean {
+    return this.freeGround(x, z, r, allowWater, indoors) !== null;
+  }
+
+  /** The ground sampled by isFree, or null for a blocked spot. Reuse it when placing things on the ground. */
+  freeGround(x: number, z: number, r: number, allowWater = false, indoors = false): number | null {
     // NaN fails every bounds test below and would come out free.
-    if (!Number.isFinite(x + z + r)) return false;
-    if (!indoors && this.places.containing(x, z, r)) return false;
+    if (!Number.isFinite(x + z + r)) return null;
+    if (!indoors && this.places.containing(x, z, r)) return null;
     const b = this.layout.bounds;
-    if (x < b.worldMinX + 1 || x > b.worldMaxX - 1 || z < b.worldMinZ + 1 || z > b.worldMaxZ - 1) return false;
+    if (x < b.worldMinX + 1 || x > b.worldMaxX - 1 || z < b.worldMinZ + 1 || z > b.worldMaxZ - 1) return null;
     const ground = this.groundHeight(x, z, allowWater ? WATER_Y : Infinity);
     const depth = WATER_Y - ground;
-    if (!allowWater && depth > 0.3) return false;
+    if (!allowWater && depth > 0.3) return null;
     const y = depth > SWIM_DEPTH ? WATER_Y - FLOAT_FEET : ground;
     let free = true;
     this.grid.query(x - r, z - r, x + r, z + r, (c) => {
@@ -675,7 +680,7 @@ export class StaticWorld {
         free = false;
       }
     });
-    return free;
+    return free ? ground : null;
   }
 
   /** Searches outward in rings for a free spot near (x, z). */

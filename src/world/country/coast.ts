@@ -129,6 +129,8 @@ const CELL = 2;
 const REACH = 60;
 /** The seabed is reached this far (m) off the land at most (ShoreField.floor). */
 export const SHORE_OUT = 60;
+/** Maximum inland extent of an even beach, plus two waves of this amplitude at its edge. */
+const BEACH_IN = 14, RIPPLE = 1.1;
 
 /**
  * The distance (m) from the land's edge, more than 0 off the land and less than 0 on it, and how sandy the nearest shore
@@ -181,12 +183,12 @@ export class ShoreField {
 
   /** `v`, one of the grid's two values, between its points; `off` beyond the grid. */
   private read(v: 'd' | 's', off: number, x: number, z: number): number {
-    const [a, b] = [(x - this.box.minX) / CELL, (z - this.box.minZ) / CELL];
+    const a = (x - this.box.minX) / CELL, b = (z - this.box.minZ) / CELL;
     if (!(a >= 0 && b >= 0 && a <= this.nx - 1 && b <= this.nz - 1)) return this.islands ? this.islands.read(v, off, x, z) : off;
     const g = this[v];
     const i = Math.min(Math.floor(a), this.nx - 2);
     const j = Math.min(Math.floor(b), this.nz - 2);
-    const [tu, tv, k] = [a - i, b - j, j * this.nx + i];
+    const tu = a - i, tv = b - j, k = j * this.nx + i;
     return (g[k]! * (1 - tu) + g[k + 1]! * tu) * (1 - tv) + (g[k + this.nx]! * (1 - tu) + g[k + this.nx + 1]! * tu) * tv;
   }
 
@@ -212,12 +214,24 @@ export class ShoreField {
     return beachHeight(d, ShoreField.waterline(s), 30 + 30 * s);
   }
 
+  private sandAt(x: number, z: number, d: number, s: number): number {
+    const begins = s > 0.5 ? -2 * BEACH_IN * (s - 0.5) : Math.min(1, 3.2 * (0.5 - s)) * (ShoreField.waterline(s) + 1.5);
+    const ragged = Math.sin(x * 0.31 + 2 * Math.sin(z * 0.17)) + Math.sin(z * 0.27 + 2 * Math.sin(x * 0.13));
+    return d - begins + ragged * RIPPLE * Math.min(1, 2 * s);
+  }
+
   /** More than 0 where the shore is sand: metres past the ragged line it begins at. */
   sand(x: number, z: number): number {
+    return this.sandAt(x, z, this.at(x, z), this.sandy(x, z));
+  }
+
+  /** Grass extends down a bank to a metre over the water, but stops at the sand. */
+  grassy(x: number, z: number): boolean {
+    const d = this.at(x, z);
+    // Even at full sandiness and both wave crests, sand cannot reach farther inland.
+    if (d < -(BEACH_IN + 2 * RIPPLE)) return true;
     const s = this.sandy(x, z);
-    const begins = s > 0.5 ? -28 * (s - 0.5) : Math.min(1, 3.2 * (0.5 - s)) * (ShoreField.waterline(s) + 1.5);
-    const ragged = Math.sin(x * 0.31 + 2 * Math.sin(z * 0.17)) + Math.sin(z * 0.27 + 2 * Math.sin(x * 0.13));
-    return this.at(x, z) - begins + ragged * 1.1 * Math.min(1, 2 * s);
+    return d < ShoreField.waterline(s) - 1.5 && this.sandAt(x, z, d, s) <= 0;
   }
 }
 

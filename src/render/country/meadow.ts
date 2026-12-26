@@ -160,7 +160,7 @@ export class Meadow {
     const ground = park || country.land.some(touches) || (country.shore !== null && country.shore.at((ti + 0.5) * TILE, (tj + 0.5) * TILE) < TILE);
     const off = this.off.filter(touches);
     const lanes = this.lanes.filter(([ax, az, bx, bz, w]) => touches({ minX: Math.min(ax, bx) - w, minZ: Math.min(az, bz) - w, maxX: Math.max(ax, bx) + w, maxZ: Math.max(az, bz) + w }));
-    const clumps: Array<{ x: number; z: number; rank: number; land: readonly [number, number, number, number]; i: number; j: number }> = [];
+    const clumps: Array<{ x: number; y: number; z: number; rank: number; land: readonly [number, number, number, number]; i: number; j: number }> = [];
     const n = TILE / CELL;
     for (let i = ti * n; ground && i < (ti + 1) * n; i++) {
       for (let j = tj * n; j < (tj + 1) * n; j++) {
@@ -178,8 +178,10 @@ export class Meadow {
           const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / Math.max(dx * dx + dz * dz, 1e-6)));
           return Math.hypot(x - ax - dx * t, z - az - dz * t) < w;
         });
-        if (near || !world.isFree(x, z, 0.2)) continue;
-        clumps.push({ x, z, rank: unit(i, j, 24), land, i, j });
+        if (near) continue;
+        const y = world.freeGround(x, z, 0.2);
+        if (y === null) continue;
+        clumps.push({ x, y, z, rank: unit(i, j, 24), land, i, j });
       }
     }
     clumps.sort((a, b) => a.rank - b.rank);
@@ -193,7 +195,6 @@ export class Meadow {
       const wide = 0.55 + 0.45 * u(2) + 0.25 * t.land[0];
       // The verges' and the wild grass stand taller than what the stock keep down.
       const tall = wide * (0.62 + 0.3 * u(3)) * (0.45 + 0.75 * wave + 0.5 * t.land[0]) * (1 - 0.25 * t.land[3]);
-      const y = world.groundHeight(t.x, t.z);
       // In drifts some metres across, one kind of weed or flower to each, among the grass.
       const [di, dj] = [Math.floor(t.x / 7 + 0.9 * Math.sin(t.z * 0.31)), Math.floor(t.z / 7 + 0.9 * Math.sin(t.x * 0.27))];
       const kind = unit(di, dj, 61);
@@ -203,7 +204,7 @@ export class Meadow {
       const size = row === 2 ? (WEEDS[column] === 'clover' ? 0.5 : 0.75) : row === 3 ? (FLOWERS[column] === 'oats' ? 0.9 : 0.58) : 0;
       if (size) s.set(size * (0.7 + 0.5 * u(2)), size * (0.6 + 0.4 * u(3)) * (row === 3 ? 0.95 : 0.7), size * (0.7 + 0.5 * u(2)));
       else s.set(wide, tall, wide);
-      m.makeRotationY(u(4) * Math.PI * 2).scale(s).setPosition(t.x, y - 0.03, t.z);
+      m.makeRotationY(u(4) * Math.PI * 2).scale(s).setPosition(t.x, t.y - 0.03, t.z);
       slot.mesh.setMatrixAt(k, m);
       const light = 1.25 + 0.4 * u(5);
       slot.mesh.setColorAt(k, size ? c.setRGB(light * 0.8, light * 0.8, light * 0.76) : dry ? c.setRGB(light * 1.45, light * 1.5, light * 1.35) : c.setRGB(light * 1.75, light * 1.65, light * 1.3));

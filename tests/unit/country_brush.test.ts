@@ -7,7 +7,8 @@ import { broadleafClusters, broadleafGeometry } from '../../src/render/foliage';
 import { foliagePoints, foliageSpheres } from '../../src/render/props';
 import { chapter2Spots } from '../../src/sim/missions/spots';
 import { countyBrush } from '../../src/world/country/brush';
-import { inLake } from '../../src/world/country';
+import { inLake, onCountyGrass } from '../../src/world/country';
+import { ShoreField } from '../../src/world/country/coast';
 import { rectContains } from '../../src/world/layout';
 import { nearestOnLine } from '../../src/world/outline';
 import { StaticWorld } from '../../src/world/staticWorld';
@@ -17,6 +18,21 @@ const c = W.layout.country;
 const brush = countyBrush(W.layout);
 
 describe('the county\'s brush', () => {
+  it('keeps the same grass boundary as the ragged sand, banks and lake on the mainland and islands', () => {
+    const shore = c.shore!;
+    const errors: [number, number][] = [];
+    // Sample between grid points, including the inland side of the widest beaches.
+    for (const b of [c.bounds, c.isles!]) {
+      for (let x = b.minX + 0.31; x < b.maxX; x += 5) {
+        for (let z = b.minZ + 0.57; z < b.maxZ; z += 5) {
+          const grass = shore.sand(x, z) <= 0 && !inLake(x, z) && shore.at(x, z) < ShoreField.waterline(shore.sandy(x, z)) - 1.5;
+          if (onCountyGrass(c, x, z) !== grass) errors.push([x, z]);
+        }
+      }
+    }
+    expect(errors).toEqual([]);
+  });
+
   it('is there, on the ground, clear of the roads, the lanes, the drives, the farms, the water and the jobs\' spots', () => {
     expect(brush.length).toBeGreaterThan(3000);
     const spots = chapter2Spots(W);

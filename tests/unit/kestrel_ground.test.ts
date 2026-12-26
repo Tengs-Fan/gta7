@@ -299,7 +299,13 @@ describe('Mount Kestrel', () => {
     scan.mockRestore();
     meadow.setEnabled(true);
     const apron = BRIDGE_BOX.maxZ - 5;
+    const heights = vi.spyOn(w, 'groundHeight');
     for (let i = 0; i < 12; i++) meadow.update(centre, apron);
+    // Placing a clump reuses the terrain sample taken when checking clearance.
+    const samples = heights.mock.calls.map(([x, z]) => `${x},${z}`);
+    heights.mockRestore();
+    expect(samples.length).toBeGreaterThan(0);
+    expect(new Set(samples).size).toBe(samples.length);
     let onDeck = 0, left = 0, right = 0;
     for (const mesh of meadow.group.children as THREE.InstancedMesh[]) {
       if (!mesh.visible) continue;
