@@ -21,6 +21,8 @@ export function standing(state: FieldState): boolean {
 /** A tile of the ground's and the tops' textures: metres along the rows (u), and across them (v): one tramline's spacing. */
 export const FIELD_TILE_U = 4;
 export const FIELD_TILE_V = TRAMLINE.spacing;
+/** The shorter stalks fit a longer run on the same wall tile. */
+export const TUFT_TILE_U = 8;
 
 /** The ground's and the tops' layers. */
 export const GROUND_LAYERS = ['soil', 'ripe-top', 'green-top', 'stubble', 'ploughed', 'tilled', 'fallow', 'lettuce', 'corn-top', 'sunflower-top', 'ripe-floor', 'green-floor', 'canola-top'] as const;
@@ -51,7 +53,7 @@ export const wallLayer = (l: WallLayer): number => WALL_LAYERS.indexOf(l);
 /** Pixels of a ground tile: along the rows (u) and across them (v). */
 const GW = 256;
 const GH = 512;
-/** Pixels of a wall tile: 4 m along it, and up it. */
+/** Pixels of a wall tile, along it and up it. */
 const WW = 512;
 const WH = 256;
 
@@ -363,7 +365,7 @@ export function fieldGroundTexture(): THREE.DataArrayTexture {
   return groundTex;
 }
 
-/** A wall layer's canvas: 4 m along it, its foot at the bottom (v 0). */
+/** A wall layer's canvas: its foot at the bottom (v 0). */
 function wallCanvas(layer: WallLayer, cornCard: HTMLCanvasElement | null): Uint8ClampedArray {
   const [, ctx] = canvas(WW, WH);
   const rng = new Rng(31 + wallLayer(layer));
@@ -374,17 +376,34 @@ function wallCanvas(layer: WallLayer, cornCard: HTMLCanvasElement | null): Uint8
     case 'canola': {
       ctx.setTransform(1, 0, 0, -1, 0, WH);
       const card = tuftCard(layer);
-      fill(ctx, layer === 'wheat' ? '#8f6d35' : '#465529', 0, WH * 0.22, WW, WH * 0.78);
-      // Overlapping tufts, wrapped at the ends, the furthest row in shade.
+      const shade = ctx.createLinearGradient(0, WH * 0.16, 0, WH * 0.37);
+      shade.addColorStop(0, layer === 'wheat' ? '#d9ab61' : '#dbb82d');
+      shade.addColorStop(1, layer === 'wheat' ? '#8f6d35' : '#465529');
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, WH * 0.155, WW, WH * 0.745);
+      // Irregular drifts of ears in front of a darker, denser row. Mirror
+      // each clump independently. The wall UVs give the stalks their lean.
       for (let row = 0; row < 2; row++) {
-        for (let k = 0; k < 11; k++) {
-          const x = (k + rng.next() * 0.5) * WW / 11 - 52;
-          const h = WH * rng.range(0.91, 1.03);
-          for (const dx of [0, -WW, WW]) ctx.drawImage(card, x + dx, WH - h, 104, h);
+        const count = row ? 20 : 24;
+        for (let k = 0; k < count; k++) {
+          const x = (k + rng.next() * 0.7) * WW / count;
+          const h = WH * (row ? rng.range(0.68, 1.06) : rng.range(0.86, 1.01));
+          const w = WW * rng.range(0.58, 0.92) / TUFT_TILE_U;
+          const flip = rng.next() < 0.5 ? -1 : 1;
+          for (const dx of [0, -WW, WW]) {
+            if (x + dx < -w / 2 || x + dx > WW + w / 2) continue;
+            ctx.setTransform(flip, 0, 0, -1, x + dx, 0);
+            ctx.drawImage(card, -w / 2, -h, w, h + 6);
+          }
         }
+        ctx.setTransform(1, 0, 0, -1, 0, WH);
         if (!row) {
           ctx.globalCompositeOperation = 'source-atop';
-          fill(ctx, 'rgba(27,26,7,0.36)', 0, 0, WW, WH);
+          const deep = ctx.createLinearGradient(0, WH * 0.1, 0, WH * 0.58);
+          deep.addColorStop(0, 'rgba(27,26,7,0.12)');
+          deep.addColorStop(1, 'rgba(27,26,7,0.55)');
+          ctx.fillStyle = deep;
+          ctx.fillRect(0, 0, WW, WH);
           ctx.globalCompositeOperation = 'source-over';
         }
       }

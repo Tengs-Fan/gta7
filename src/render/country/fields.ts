@@ -31,7 +31,7 @@ import { GeoBuilder } from '../geo';
 import { fadeNearCamera, type WindUniforms } from '../props';
 import { CROP_RING, type CropRing, type QualityTier } from '../quality';
 import { canvas, toTexture } from '../textures/misc';
-import { fieldGroundTexture, fieldWallTexture, FIELD_TILE_U, FIELD_TILE_V, floorLayer, groundLayer, standing, wallLayer, type GroundLayer, type WallLayer } from './fieldLooks';
+import { fieldGroundTexture, fieldWallTexture, FIELD_TILE_U, FIELD_TILE_V, TUFT_TILE_U, floorLayer, groundLayer, standing, wallLayer, type GroundLayer, type WallLayer } from './fieldLooks';
 import type { CountryView } from './index';
 import { tuftCard } from './tufts';
 
@@ -50,6 +50,7 @@ const LATTICE: Partial<Record<Crop, { along: number; across: number }>> = {
 };
 /** Height of a wheat tuft (m). Canola uses the same cards scaled 20% taller. */
 const WHEAT_H = 0.95;
+const TUFT_WIDTH = 0.75;
 /** A sunflower's head: its height, and the head's radius. */
 const SUN_HEAD_Y = 1.75;
 const SUN_HEAD_R = 0.17;
@@ -59,7 +60,14 @@ const SLAB_Y = 0.02;
  * or tassels and leaves are thick), its top's layer, the wall's, how far the wall's ragged top stands over the canopy,
  * and how much of the wind's sheen it takes. The green wheat's plants are drawn GREEN_WHEAT of the ripe's height.
  */
-const CANOPY: Partial<Record<FieldState, { y: number; top: GroundLayer; wall: WallLayer; lift: number; sway: number }>> = {
+interface Canopy {
+  y: number;
+  top: GroundLayer;
+  wall: WallLayer;
+  lift: number;
+  sway: number;
+}
+const CANOPY: Partial<Record<FieldState, Canopy>> = {
   corn: { y: 2.45, top: 'corn-top', wall: 'corn', lift: 0.3, sway: 0 },
   sunflower: { y: 1.9, top: 'sunflower-top', wall: 'sunflower', lift: 0.3, sway: 0 },
   canola: { y: 0.93, top: 'canola-top', wall: 'canola', lift: 0.21, sway: 0.8 },
@@ -224,8 +232,8 @@ interface FieldUniforms {
   uGroundNoise: { value: THREE.Texture };
 }
 
-// Sample the tops and the edges at the same spacing. Colour and height are baked
-// into these vertices once, including on hardware with no extra texture units.
+// A coarse grid inland, with closer samples on the outline and at each wheel mark.
+// Colour and height are baked in even on hardware with no extra texture units.
 const HARVEST_STEP = 6;
 const BLOOM = new THREE.Color(0.84, 0.89, 0.78);
 
@@ -240,17 +248,69 @@ class FieldBuilder {
 
   /** Drier bands ripen earlier, growing a little shorter and paler. The
    * stalk wall and the ears over it meet at the same (x, z) samples. */
-  harvest(x: number, y: number, z: number, tint: THREE.Color): void {
+  harvest(x: number, y: number, z: number, tint: THREE.Color, rise = 1, light = 1): void {
     const dry = 1.12 * valueNoise(x, z, 30, 721) + 0.6 * valueNoise(x, z, 13, 722) + 0.28 * valueNoise(x, z, 7, 723) - 1;
     const lift = y > SLAB_Y ? 0.13 * (valueNoise(x, z, HARVEST_STEP, 724) - 0.5) - 0.075 * dry : 0;
-    this.pos.push(x, y + lift, z);
-    this.col.push(tint.r * (0.91 + dry * 0.58), tint.g * (0.95 + dry * 0.34), tint.b * (0.9 + dry * 0.21));
+    this.pos.push(x, (y + lift) * rise, z);
+    this.col.push(light * tint.r * (0.91 + dry * 0.58), light * tint.g * (0.95 + dry * 0.34), light * tint.b * (0.9 + dry * 0.21));
   }
 
-  /** The same quad seen from its other side: its corners turned round, its normal reversed. */
-  back(p: ReadonlyArray<readonly [number, number, number]>, n: readonly [number, number, number], uv: ReadonlyArray<readonly [number, number]>, field: readonly [number, number, number, number], tint: THREE.Color = WHITE): void {
-    const turn = <T>(a: ReadonlyArray<T>) => [a[0]!, a[3]!, a[2]!, a[1]!];
-    this.quad(turn(p), [-n[0], -n[1], -n[2]], turn(uv), field, tint);
+  /** Connect an irregular outline to the neighbouring row of the regular
+   * grid, one triangle at a time. This keeps the track subdivisions local. */
+  joinEdge({ points, len }: FieldEdge, first: number, start: number, step: number, count: number, under: boolean): void {
+    // Each recess has two shoulders. Fill the small wedge on either side
+    // so only the back of the recess joins the grid. Adjacent shoulders
+    // between two tyres share a diagonal.
+    const edge: number[] = [];
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i]!;
+      if (!point.cut && points[i + 1]?.cut) this.indices.push(first + edge[edge.length - 1]!, first + i, first + i + 1);
+      else if (!point.cut && points[i - 1]?.cut) this.indices.push(first + i - 1, first + i, first + i + 1);
+      else edge.push(i);
+    }
+    // Advance whichever side has the nearer next midpoint. The grid starts
+    // one cell in from each corner.
+    let outer = 0, inner = 0;
+    const cell = len / (count + 2);
+    while (outer + 1 < edge.length || inner < count) {
+      const left = edge[outer]!, right = edge[outer + 1];
+      const a = first + left, c = start + inner * step;
+      const advance = inner === count || (right !== undefined
+        && (points[left]!.at + points[right]!.at) / 2 <= cell * (inner + 1.5));
+      const d = advance ? first + right! : c + step;
+      if (under) this.indices.push(a, c, d);
+      else this.indices.push(a, d, c);
+      if (advance) outer++;
+      else inner++;
+    }
+  }
+
+  /** One shared foot and tip per sample. The stems sit low in the shade
+   * behind the wheels, where the canopy also shows a strip of bare soil. */
+  stalks({ points, dx, dz }: FieldEdge, top: Canopy, ring: number, tint: THREE.Color, facing: 1 | -1): void {
+    const layer = wallLayer(top.wall);
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!;
+      const a = this.pos.length / 3;
+      this.harvest(p.x, top.y + (p.cut ? 0.03 : top.lift * p.tip), p.z, tint, p.rise, p.cut ? 0.51 : p.light);
+      // The same patch of grain in the shade at the foot of the wall.
+      this.pos.push(p.x, 0, p.z);
+      const c = a * 3;
+      this.col.push(this.col[c]! * 0.61, this.col[c + 1]! * 0.61, this.col[c + 2]! * 0.61);
+      this.uv.push(p.u + (p.light - 0.88) * 0.17, p.cut ? 0.62 : 1, p.u, 0);
+      // Soften the turns. Each side shares a diagonal normal with its
+      // neighbours at the corners and follows the wavering line in between.
+      const prev = points[i - 1], next = points[i + 1];
+      const bend = !prev ? -1 : !next ? 1 : 0.26 * ((next.x - prev.x) * dz - (next.z - prev.z) * dx)
+        / Math.hypot(next.x - prev.x, next.z - prev.z);
+      const scale = facing / Math.hypot(1, bend);
+      const nx = (dx * bend - dz) * scale, nz = (dz * bend + dx) * scale;
+      this.nrm.push(nx, 0, nz, nx, 0, nz);
+      this.field.push(layer, ring, 0, 0, layer, ring, 0, 0);
+      if (i === 0) continue;
+      if (facing > 0) this.indices.push(a - 1, a + 1, a, a - 1, a, a - 2);
+      else this.indices.push(a - 1, a, a + 1, a - 1, a - 2, a);
+    }
   }
 
   /** A quad a, b, c, d (counter-clockwise seen from the side it faces), its normal n, uvs per corner. */
@@ -272,7 +332,7 @@ class FieldBuilder {
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+    if (this.nrm.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
     g.setIndex(this.indices);
     g.setAttribute('aFieldUv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('aField', new THREE.Float32BufferAttribute(this.field, 4));
@@ -292,10 +352,108 @@ const tuft = (crop: Crop) => crop === 'wheat' || crop === 'canola';
 const FLAG_CANOPY = 1;
 const FLAG_CIRCLE = 2;
 
+interface EdgePoint {
+  x: number;
+  z: number;
+  /** Distance from the nominal corner along this side of the field. */
+  at: number;
+  /** The short, shaded rear of a wheel opening. */
+  cut: boolean;
+  /** Standing height and the tips above the canopy, relative to the crop. */
+  rise: number;
+  tip: number;
+  light: number;
+  u: number;
+}
+
+interface FieldEdge {
+  points: EdgePoint[];
+  len: number;
+  dx: number;
+  dz: number;
+}
+
+/** Outer tufts grow between the first row and the full-height stand. */
+const FIRST_ROW = 0.4;
+const FULL_HEIGHT = 4;
+
+/** Relative height of the outer row. Keep the same five-metre patches of
+ * shorter stems as the distant edge dissolves into individual tufts. */
+function rimHeight(x: number, z: number, seed: number, taper: number, short: boolean): number {
+  const h = 0.44 * ((seed & 255) / 255) + 0.56 * valueNoise(x, z, 5, 727);
+  return short ? 0.59 + h * 0.38 - 0.24 * taper : 0.86 + h * 0.15 - 0.12 * taper;
+}
+
+/** The same line of stems shapes both the canopy and its walls. Walk the
+ * four sides counterclockwise, easing back from the corners where the tractor
+ * turns. Only the ends of the rows need openings for the sprayer's wheels. */
+function fieldEdge(f: Field, side: number): FieldEdge {
+  const { minX, minZ, maxX, maxZ } = f.rect;
+  const corners = [[minX, maxZ], [maxX, maxZ], [maxX, minZ], [minX, minZ]];
+  const [ax, az] = corners[side]!;
+  const [bx, bz] = corners[(side + 1) % 4]!;
+  const len = Math.hypot(bx - ax, bz - az);
+  const dx = (bx - ax) / len, dz = (bz - az) / len;
+  const shortCrop = tuft(f.crop);
+  const { vx, vz } = fieldFrame(f);
+  const v = ax * vx + az * vz, across = dx * vx + dz * vz;
+  const turn = 0.48;
+  const shoulder = 0.68 * TRAMLINE.width;
+  const tracks: number[] = [];
+  if (shortCrop && Math.abs(across) > 0.5) {
+    const { spacing, at, track } = TRAMLINE;
+    const end = v + across * len;
+    for (let tile = Math.floor(Math.min(v, end) / spacing); tile * spacing < Math.max(v, end); tile++) {
+      for (const wheel of [-track, track]) {
+        const t = (tile * spacing + at + wheel - v) / across;
+        if (t > turn + shoulder && t < len - turn - shoulder) tracks.push(t);
+      }
+    }
+    if (across < 0) tracks.reverse();
+  }
+
+  const points: EdgePoint[] = [];
+  let u = (hashInts(ax, az, 728) & 255) / 255;
+  const sample = (at: number, cut = false) => {
+    const fromCorner = Math.min(at, len - at) - turn;
+    const taper = Math.max(0, 1 - fromCorner / 2);
+    const px = ax + dx * at, pz = az + dz * at;
+    const run = cut ? Math.min(0.98, 0.69 * fromCorner) : 0;
+    const inset = run + taper * turn + (1 - taper) * (0.09 + 0.45 * valueNoise(px, pz, 3, 725));
+    const x = px + dz * inset, z = pz - dx * inset;
+    const seed = hashInts(Math.round(x * 10), Math.round(z * 10), 726);
+    const rise = cut ? 0.77 : rimHeight(x, z, seed, taper, shortCrop);
+    // Vary the spacing and shade of the ears independently of their height.
+    const light = cut ? 0.94 : 0.74 + ((seed >>> 8) & 255) * 0.0011;
+    const prev = points[points.length - 1];
+    if (prev) u += Math.hypot(x - prev.x, z - prev.z) * (0.74 + ((seed >>> 16) & 255) * 0.002) / (shortCrop ? TUFT_TILE_U : 4);
+    const tip = shortCrop ? 1 + (seed >>> 24) * 0.0017 : 1;
+    points.push({ x, z, at, rise, tip, light, u, cut });
+  };
+  // Walk to the shoulder of each track, then in and out around it. The
+  // short open run exposes the same wheel mark painted on the soil.
+  const reach = (to: number) => {
+    const a = points[points.length - 1]!.at;
+    const steps = Math.ceil((to - a) / (shortCrop ? 3.5 : HARVEST_STEP));
+    for (let i = 1; i <= steps; i++) sample(a + (to - a) * i / steps);
+  };
+  sample(turn);
+  if (!tracks.length || tracks[0]! - shoulder > 2.5) sample(1.42);
+  for (const centre of tracks) {
+    reach(centre - shoulder);
+    sample(centre - 0.43 * TRAMLINE.width, true);
+    sample(centre + 0.43 * TRAMLINE.width, true);
+    sample(centre + shoulder);
+  }
+  if (len - points[points.length - 1]!.at > 2.5) reach(len - 1.42);
+  reach(len - turn);
+  return { points, len, dx, dz };
+}
+
 /** A tuft: three cards crossed, scaled to the crop's height per instance, drawn from both sides. */
 function tuftGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < 3; k++) parts.push(new THREE.PlaneGeometry(0.75, WHEAT_H).translate(0, WHEAT_H / 2, 0).rotateY((k * Math.PI) / 3));
+  for (let k = 0; k < 3; k++) parts.push(new THREE.PlaneGeometry(TUFT_WIDTH, WHEAT_H).translate(0, WHEAT_H / 2, 0).rotateY((k * Math.PI) / 3));
   return mergeAll(parts, 'tuft');
 }
 
@@ -482,10 +640,15 @@ export interface Plant {
   green: boolean;
 }
 
+/** Across the rows, distance from the nearest tractor pass and from its nearer wheel. */
+const passOffset = (v: number) => ((v % FIELD_TILE_V) + FIELD_TILE_V) % FIELD_TILE_V - TRAMLINE.at;
+const wheelDistance = (offset: number) => Math.abs(Math.abs(offset) - TRAMLINE.track);
+const TRACK_BARE = TRAMLINE.width / 2 + 0.05;
+const TRACK_SHOULDER = (TRAMLINE.width + TUFT_WIDTH) / 2;
+
 /** Whether the point `v` m across a field's rows lies on one of its tramlines' wheel tracks, where nothing grows. */
 export function inTramline(v: number): boolean {
-  const t = ((v % FIELD_TILE_V) + FIELD_TILE_V) % FIELD_TILE_V;
-  return Math.abs(Math.abs(t - TRAMLINE.at) - TRAMLINE.track) < TRAMLINE.width / 2 + 0.05;
+  return wheelDistance(passOffset(v)) < TRACK_BARE;
 }
 
 /**
@@ -497,6 +660,7 @@ export function inTramline(v: number): boolean {
 export function cropPlants(fields: readonly Field[], crop: Crop, radius: number, ox: number, oz: number, mown?: CropCircle, states?: readonly FieldState[]): Plant[] {
   const out: Plant[] = [];
   const lat = LATTICE[crop]!;
+  const short = tuft(crop);
   fields.forEach((f, k) => {
     const r = f.rect;
     if (f.crop !== crop || radius <= 0 || ox + radius < r.minX || ox - radius > r.maxX || oz + radius < r.minZ || oz - radius > r.maxZ) return;
@@ -511,21 +675,35 @@ export function cropPlants(fields: readonly Field[], crop: Crop, radius: number,
       const half = Math.sqrt(Math.max(0, radius * radius - (v - vc) ** 2));
       // Each row's plants shifted along it by a hash of the row, so the rows do not line up across.
       const shift = (hashInts(k, j, 7) % 1000) / 1000;
+      // A row's jitter is small compared with the 24 m between passes.
+      const pass = short ? passOffset(v) : Infinity;
       for (let i = Math.floor((uc - half) / lat.along - shift); i <= Math.ceil((uc + half) / lat.along - shift); i++) {
         const h = hashInts(k, i, j);
         const ju = ((h & 0xff) / 255 - 0.5) * lat.along * 0.3;
         const jv = (((h >>> 8) & 0xff) / 255 - 0.5) * lat.across * (crop === 'corn' ? 0.3 : 0.5);
         const u = (i + shift + 0.5) * lat.along + ju;
         const vv = v + jv;
-        if (tuft(crop) && inTramline(vv)) continue;
+        const wheel = wheelDistance(pass + jv);
+        if (wheel < TRACK_BARE) continue;
         const x = u * ux + vv * vx;
         const z = u * uz + vv * vz;
-        if (x < r.minX + 0.4 || x > r.maxX - 0.4 || z < r.minZ + 0.4 || z > r.maxZ - 0.4) continue;
+        const dx = Math.min(x - r.minX, r.maxX - x), dz = Math.min(z - r.minZ, r.maxZ - z);
+        const edge = Math.min(dx, dz);
+        if (edge < FIRST_ROW) continue;
         if (mown?.field === k && isMown(mown, x, z)) continue;
         const d = Math.hypot(x - ox, z - oz);
         if (d > radius) continue;
         const yaw = crop === 'corn' ? f.rowAngle - Math.PI / 2 + (((h >>> 16) & 0xff) / 255 - 0.5) * 0.12 : (((h >>> 16) & 0xff) / 255) * Math.PI * 2;
-        out.push({ x, z, d, yaw, h: 0.92 + (((h >>> 24) & 0xff) / 255) * 0.14, s: 0.9 + ((h % 97) / 97) * 0.2, tint: (h >>> 4) & 0xff, green });
+        let height = 0.92 + (((h >>> 24) & 0xff) / 255) * 0.14;
+        if (short && edge < FULL_HEIGHT) {
+          const taper = Math.max(0, 1 - (Math.max(dx, dz) - FIRST_ROW) / 2);
+          const amount = (FULL_HEIGHT - edge) / (FULL_HEIGHT - FIRST_ROW);
+          height *= 1 - (1 - rimHeight(x, z, h, taper, short)) * amount;
+        }
+        // Part of a tuft inside a wheel track is pressed down. Without
+        // this, wind closes a track as soon as individual tufts take over.
+        if (wheel < TRACK_SHOULDER) height *= 1 - 0.46 * (TRACK_SHOULDER - wheel) / (TRACK_SHOULDER - TRACK_BARE);
+        out.push({ x, z, d, yaw, h: height, s: 0.9 + ((h % 97) / 97) * 0.2, tint: (h >>> 4) & 0xff, green });
       }
     }
   });
@@ -595,10 +773,16 @@ export class FieldsView {
     this.circleTex = this.u.uCircleTex;
     this.circleBox = this.u.uCircleBox;
     this.buildCircle(view);
-    this.groundMat = this.buildGround(view, wind);
-    this.buildWalls(view);
+    const outlines = this.outlines();
+    this.groundMat = this.buildGround(view, wind, outlines);
+    this.buildWalls(view, outlines);
     this.buildBales(view);
     this.buildPools(view, wind);
+  }
+
+  /** Share each sampled edge between the ears and the stalks during construction only. */
+  private outlines(): FieldEdge[][] {
+    return this.fields.map((f, k) => CANOPY[this.states[k]!] ? [0, 1, 2, 3].map((side) => fieldEdge(f, side)) : []);
   }
 
   /**
@@ -606,27 +790,45 @@ export class FieldsView {
    * world coordinates as the plants. Draw canopies first to cover the soil
    * underneath them. The corn and sunflowers also close over a walker.
    */
-  private buildGround(view: CountryView, wind: WindUniforms): THREE.MeshStandardMaterial {
+  private buildGround(view: CountryView, wind: WindUniforms, outlines: FieldEdge[][]): THREE.MeshStandardMaterial {
     const b = new FieldBuilder();
-    const surface = (f: Field, y: number, field: [number, number, number, number], tint: THREE.Color, under = false) => {
+    const surface = (f: Field, y: number, field: [number, number, number, number], tint: THREE.Color, outline?: FieldEdge[], under = false) => {
       const { ux, uz, vx, vz } = fieldFrame(f);
       const { minX, minZ, maxX, maxZ } = f.rect;
-      const nx = Math.ceil((maxX - minX) / HARVEST_STEP);
-      const nz = Math.ceil((maxZ - minZ) / HARVEST_STEP);
+      const vertex = (x: number, z: number, rise = 1, light = 1) => {
+        b.harvest(x, y, z, tint, rise, light);
+        b.uv.push((x * ux + z * uz) / FIELD_TILE_U, (x * vx + z * vz) / FIELD_TILE_V);
+        b.field.push(...field);
+      };
+      // Keep the soil rectangular. On a standing crop, leave the outside
+      // course of cells for the more closely sampled edge.
+      const base = b.pos.length / 3;
+      const rim = outline ? 1 : 0;
+      const nx = Math.ceil((maxX - minX) / HARVEST_STEP) - 2 * rim;
+      const nz = Math.ceil((maxZ - minZ) / HARVEST_STEP) - 2 * rim;
+      const stepX = (maxX - minX) / (nx + 2 * rim);
+      const stepZ = (maxZ - minZ) / (nz + 2 * rim);
       for (let j = 0; j <= nz; j++) {
-        const z = maxZ - (maxZ - minZ) * j / nz;
+        const z = maxZ - stepZ * (j + rim);
         for (let i = 0; i <= nx; i++) {
-          const x = minX + (maxX - minX) * i / nx;
+          const x = minX + stepX * (i + rim);
           const a = b.pos.length / 3;
-          b.harvest(x, y, z, tint);
-          b.uv.push((x * ux + z * uz) / FIELD_TILE_U, (x * vx + z * vz) / FIELD_TILE_V);
-          b.field.push(...field);
-          b.nrm.push(0, under ? -1 : 1, 0);
+          vertex(x, z);
           if (i === nx || j === nz) continue;
           const d = a + nx + 1;
           if (under) b.indices.push(a, d, d + 1, a, d + 1, a + 1);
           else b.indices.push(a, a + 1, d + 1, a, d + 1, d);
         }
+      }
+      if (!outline) return;
+      const stride = nx + 1;
+      const start = [0, nx, nz * stride + nx, nz * stride];
+      const step = [1, stride, -1, -stride];
+      for (let side = 0; side < 4; side++) {
+        const line = outline[side]!;
+        const first = b.pos.length / 3;
+        for (const p of line.points) vertex(p.x, p.z, p.rise, p.light);
+        b.joinEdge(line, first, base + start[side]!, step[side]!, side % 2 ? nz : nx, under);
       }
     };
     this.fields.forEach((f, k) => {
@@ -637,8 +839,8 @@ export class FieldsView {
         groundLayer(top.top), tuft(f.crop) ? RING_WHEAT : RING_TALL, top.sway, this.circle.field === k ? FLAG_CIRCLE : FLAG_CANOPY,
       ];
       const tint = state === 'canola' ? BLOOM : WHITE;
-      surface(f, top.y, field, tint);
-      if (TALL_CROPS.has(f.crop)) surface(f, top.y, field, tint, true);
+      surface(f, top.y, field, tint, outlines[k]);
+      if (TALL_CROPS.has(f.crop)) surface(f, top.y, field, tint, outlines[k], true);
     });
     this.fields.forEach((f, k) => {
       surface(f, SLAB_Y, [groundLayer(floorLayer(this.states[k]!)), RING_NONE, 0, 0], WHITE);
@@ -658,30 +860,17 @@ export class FieldsView {
    * out (the corn's and the sunflowers' in too, seen from among them); and round the crop circle the wheat left standing, facing in to the mown ground: wherever a boundary of its
    * pattern has standing wheat on one side and none on the other. Each keeps out of its ring.
    */
-  private buildWalls(view: CountryView): void {
+  private buildWalls(view: CountryView, outlines: FieldEdge[][]): void {
     const b = new FieldBuilder();
     this.fields.forEach((f, k) => {
       const state = this.states[k]!;
       const top = CANOPY[state];
       if (!top) return;
-      const { minX, minZ, maxX, maxZ } = f.rect;
-      const h = top.y + top.lift;
       const ring = tuft(f.crop) ? RING_WHEAT : RING_TALL;
       const tint = state === 'green' ? GREEN_TINT : state === 'canola' ? BLOOM : WHITE;
-      // The sides, walked counter-clockwise from above so each faces out; the texture is 4 m along.
-      const corners: Array<[number, number]> = [[minX, maxZ], [maxX, maxZ], [maxX, minZ], [minX, minZ]];
-      let u = 0;
-      for (let s = 0; s < 4; s++) {
-        const [ax, az] = corners[s]!;
-        const [bx, bz] = corners[(s + 1) % 4]!;
-        const len = Math.hypot(bx - ax, bz - az);
-        const divisions = Math.ceil(len / HARVEST_STEP);
-        for (let i = 0; i < divisions; i++) {
-          const a = i / divisions, d = (i + 1) / divisions;
-          wall(b, ax + (bx - ax) * a, az + (bz - az) * a, ax + (bx - ax) * d, az + (bz - az) * d,
-            h, u + len * a / 4, u + len * d / 4, [wallLayer(top.wall), ring, 0, 0], tint, TALL_CROPS.has(f.crop));
-        }
-        u += len / 4;
+      for (const line of outlines[k]!) {
+        b.stalks(line, top, ring, tint, 1);
+        if (TALL_CROPS.has(f.crop)) b.stalks(line, top, ring, tint, -1);
       }
     });
     const cc = this.circle;
@@ -691,7 +880,11 @@ export class FieldsView {
       for (const m of cc.mown) {
         for (const [r, inward] of [[m.r1, true], [m.r0, false]] as const) {
           if (r <= 0) continue;
-          const n = Math.max(12, Math.ceil((r * Math.PI * 2) / 2.5));
+          const length = r * Math.PI * 2;
+          const n = Math.max(12, Math.ceil(length / 2.5));
+          // Run whole tiles around a ring. Reverse the texture coordinates
+          // with the geometry on the inner bank so neighbouring stems meet.
+          const step = Math.max(1, Math.round(length / TUFT_TILE_U)) / n;
           for (let i = 0; i < n; i++) {
             const a0 = (i / n) * Math.PI * 2;
             const a1 = ((i + 1) / n) * Math.PI * 2;
@@ -707,11 +900,10 @@ export class FieldsView {
             if (sx < f.rect.minX || sx > f.rect.maxX || sz < f.rect.minZ || sz > f.rect.maxZ) continue;
             const p0 = [m.cx + Math.cos(a0) * r, m.cz + Math.sin(a0) * r] as const;
             const p1 = [m.cx + Math.cos(a1) * r, m.cz + Math.sin(a1) * r] as const;
-            const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 4;
             // A wall faces to the right of its way: from a0 to a1 (the angle rising) it faces the circle's middle, the
             // mown side of its outer edge; turned round, out, the mown side of an inner one.
-            if (inward) wall(b, p0[0], p0[1], p1[0], p1[1], h, i * len, (i + 1) * len, [wallLayer('wheat'), RING_WHEAT, 0, 0], WHITE);
-            else wall(b, p1[0], p1[1], p0[0], p0[1], h, i * len, (i + 1) * len, [wallLayer('wheat'), RING_WHEAT, 0, 0], WHITE);
+            if (inward) wall(b, p0[0], p0[1], p1[0], p1[1], h, i * step, (i + 1) * step, [wallLayer('wheat'), RING_WHEAT, 0, 0], WHITE);
+            else wall(b, p1[0], p1[1], p0[0], p0[1], h, (i + 1) * step, i * step, [wallLayer('wheat'), RING_WHEAT, 0, 0], WHITE);
           }
         }
       }
@@ -977,14 +1169,13 @@ vec3 sunTurn( vec3 v ) {
 }
 
 /** A wall of stalks from (ax, az) to (bx, bz), facing to the right of that way, `h` tall, u from u0 to u1. */
-function wall(b: FieldBuilder, ax: number, az: number, bx: number, bz: number, h: number, u0: number, u1: number, field: readonly [number, number, number, number], tint: THREE.Color, inside = false): void {
+function wall(b: FieldBuilder, ax: number, az: number, bx: number, bz: number, h: number, u0: number, u1: number, field: readonly [number, number, number, number], tint: THREE.Color): void {
   const len = Math.hypot(bx - ax, bz - az);
   // Facing right of a to b, seen from above with x right and z down: (b - a) x up.
   const n: [number, number, number] = [-(bz - az) / len, 0, (bx - ax) / len];
   const p = [[ax, 0, az], [bx, 0, bz], [bx, h, bz], [ax, h, az]] as const;
   const uv = [[u0, 0], [u1, 0], [u1, 1], [u0, 1]] as const;
   b.quad(p, n, uv, field, tint);
-  if (inside) b.back(p, n, uv, field, tint);
 }
 
 /** A small bale at (x, z), its length along `yaw`, `k` of the usual size: five faces (none under it) in the straw layer. */

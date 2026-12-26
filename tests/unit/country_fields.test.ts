@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
-import { cropPlants, FIELD_CELL, inTramline, poolRadius } from '../../src/render/country/fields';
-import { fieldBales, fieldState, TRAMLINE } from '../../src/world/country/crops';
+import { cropPlants, FIELD_CELL, FieldsView, inTramline, poolRadius } from '../../src/render/country/fields';
+import { fieldBales, fieldFrame, fieldState, TRAMLINE } from '../../src/world/country/crops';
 import { groundLayer, standing } from '../../src/render/country/fieldLooks';
 import { CROP_RING } from '../../src/render/quality';
 import { Sim } from '../../src/sim/sim';
@@ -46,6 +46,8 @@ const W = world();
 const farms = W.layout.country.farms;
 const allFields = [...farms.fields, ...W.layout.country.valley.fields];
 const circle = W.layout.country.oddities.cropCircle;
+const edgeDistance = (r: Field['rect'], x: number, z: number) => Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z);
+const edgeField = (x: number, z: number) => allFields.find(({ rect: r }) => rectContains(r, x, z) && edgeDistance(r, x, z) < 2);
 
 describe('Les Collines County: the fields', () => {
   it('lies every field in a farm plot, 12 m and more off every road edge, on flat ground', () => {
@@ -304,7 +306,8 @@ describe('Les Collines County: drawing the fields', () => {
     for (const [layer, height] of ranges) {
       const heights: number[] = [];
       for (let i = 0; i < pos.count; i++) {
-        if (flag.getW(i) > 0.5 && flag.getX(i) === groundLayer(layer)) heights.push(pos.getY(i));
+        // Measure the stand itself, away from the shorter stems on the perimeter.
+        if (flag.getW(i) > 0.5 && flag.getX(i) === groundLayer(layer) && !edgeField(pos.getX(i), pos.getZ(i))) heights.push(pos.getY(i));
       }
       expect(heights.length, layer).toBeGreaterThan(40);
       expect(Math.max(...heights) - Math.min(...heights), layer).toBeGreaterThan(0.08);
@@ -316,27 +319,126 @@ describe('Les Collines County: drawing the fields', () => {
   it('joins the ears to the stalks along every edge and keeps the field floor level', () => {
     const geo = (view.group.getObjectByName('field-ground') as THREE.Mesh).geometry;
     const surface = geo.getAttribute('position'), flags = geo.getAttribute('aField');
-    const walls = (view.group.getObjectByName('field-walls') as THREE.Mesh).geometry.getAttribute('position');
+    const stems = (view.group.getObjectByName('field-walls') as THREE.Mesh).geometry;
+    const walls = stems.getAttribute('position'), uv = stems.getAttribute('aFieldUv');
     const ends = new Map<string, number>();
+    const circleU = new Map<string, number>();
     for (let i = 0; i < walls.count; i++) {
-      if (walls.getY(i) > 0) ends.set(`${walls.getX(i)},${walls.getZ(i)}`, walls.getY(i));
+      if (walls.getY(i) <= 0) continue;
+      const key = `${walls.getX(i)},${walls.getZ(i)}`;
+      if (edgeField(walls.getX(i), walls.getZ(i))) ends.set(key, walls.getY(i));
+      else {
+        // The inner and outer banks of the crop circle face opposite ways.
+        // Adjacent panels must meet on the same stalk, including at the wrap.
+        const u = uv.getX(i);
+        if (circleU.has(key)) expect(u - circleU.get(key)!).toBeCloseTo(Math.round(u - circleU.get(key)!), 5);
+        circleU.set(key, u);
+      }
     }
-    let edges = 0;
+    const edges = new Set<string>();
     for (let i = 0; i < surface.count; i++) {
       const x = surface.getX(i), z = surface.getZ(i), y = surface.getY(i);
       if (flags.getW(i) < 0.5) {
         expect(y).toBeCloseTo(0.02, 5);
         continue;
       }
-      const atEdge = allFields.some(({ rect: r }) => rectContains(r, x, z, 0.001)
-        && Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z) < 0.001);
-      if (!atEdge) continue;
-      const lift = ends.get(`${x},${z}`)! - y;
-      expect(lift, `wall at ${x}, ${z}`).toBeGreaterThan(0.099);
+      const f = edgeField(x, z);
+      if (!f) continue;
+      const { vx, vz } = fieldFrame(f);
+      const cut = !TALL_CROPS.has(f.crop) && inTramline(x * vx + z * vz);
+      const key = `${x},${z}`;
+      const lift = ends.get(key)! - y;
+      expect(edgeDistance(f.rect, x, z)).toBeGreaterThan(0.05);
+      expect(lift, `wall at ${x}, ${z}`).toBeGreaterThan(cut ? 0.02 : y * 0.1);
       expect(lift).toBeLessThan(0.301);
-      edges++;
+      edges.add(key);
     }
-    expect(edges).toBeGreaterThan(200);
+    expect(edges.size).toBeGreaterThan(500);
+    expect(edges.size).toBe(ends.size);
+  });
+
+  // The grid fixture has no canola. Include both Lakefront rectangles, in
+  // particular the tight turn by the last pair of tracks at Coyote Pass.
+  const tuftFields: Field[] = [
+    biggest('wheat'),
+    allFields.find((f) => fieldState(f) === 'green')!,
+    { crop: 'canola', rect: { minX: -1055, maxX: -936, minZ: -338, maxZ: -289 }, rowAngle: Math.PI / 2 },
+    { crop: 'canola', rect: { minX: -1306, maxX: -1175, minZ: 48, maxZ: 128 }, rowAngle: 0 },
+  ];
+
+  it('matches the shorter outer rows and wheel marks as individual plants take over', () => {
+    for (const f of tuftFields) {
+      const tufts = cropPlants([f], f.crop, 30, f.rect.minX, rectCZ(f.rect));
+      const mean = (band: typeof tufts) => band.reduce((sum, p) => sum + p.h * p.s, 0) / band.length;
+      const { vx, vz } = fieldFrame(f);
+      const shoulder = (p: typeof tufts[number]) => {
+        const v = p.x * vx + p.z * vz;
+        return inTramline(v - 0.25) || inTramline(v + 0.25);
+      };
+      const inland = tufts.filter((p) => edgeDistance(f.rect, p.x, p.z) > 5);
+      const full = mean(inland.filter((p) => !shoulder(p)));
+      const outside = mean(tufts.filter((p) => p.x - f.rect.minX < 1));
+      expect(full).toBeCloseTo(1, 1);
+      expect(outside).toBeLessThan(full * 0.9);
+      expect(outside).toBeGreaterThan(full * 0.65);
+      expect(mean(inland.filter(shoulder))).toBeLessThan(full * 0.85);
+    }
+  });
+
+  it('leaves the soil visible between the stalks in each wheel mark, on both row axes and at both ends', () => {
+    const fields = tuftFields;
+    const meshes = new Map<string, THREE.Mesh>();
+    new FieldsView({
+      world: { layout: { country: { farms: { fields }, valley: { fields: [] }, oddities: { cropCircle: { ...circle, field: 0 } } } } },
+      moving: new THREE.Group(), city: view.city,
+      add: (g: THREE.BufferGeometry, m: THREE.Material, opts: { name: string }) => meshes.set(opts.name, new THREE.Mesh(g, m)),
+    } as unknown as CountryView, wind);
+    const walls = meshes.get('field-walls')!, ground = meshes.get('field-ground')!;
+    const g = ground.geometry, p = g.getAttribute('position'), index = g.index!;
+    // Ask the raycaster to interpolate the shader's actual field coordinates.
+    g.setAttribute('uv', g.getAttribute('aFieldUv'));
+    // The irregular outline and regular grid must meet without folded or zero-area triangles.
+    let minArea = Infinity;
+    for (let t = 0; t < index.count; t += 3) {
+      const a = index.getX(t), b = index.getX(t + 1), c = index.getX(t + 2);
+      minArea = Math.min(minArea, (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a)));
+    }
+    expect(minArea).toBeGreaterThan(0);
+    let openings = 0;
+    for (const f of fields) {
+      const { ux, uz, vx, vz } = fieldFrame(f);
+      const { minX, minZ, maxX, maxZ } = f.rect;
+      const a = minX * vx + minZ * vz, b = maxX * vx + maxZ * vz;
+      const { spacing, at, track, width } = TRAMLINE;
+      const first = Math.floor(Math.min(a, b) / spacing) * spacing + at;
+      for (let v = first; v < Math.max(a, b) + track; v += spacing) {
+        for (const dir of [1, -1]) {
+          const end = dir > 0 ? minX * ux + minZ * uz : maxX * ux + maxZ * uz;
+          const position = (u: number, v: number, y: number) => new THREE.Vector3(ux * u + vx * v, y, uz * u + vz * v);
+          const depth = (q: number) => new THREE.Raycaster(position(end, q, 0.1), position(dir, 0, 0)).intersectObject(walls)[0]!.distance;
+          const height = (q: number, offset = 0.7) => {
+            const ray = new THREE.Raycaster(position(end + dir * offset, q, 3), new THREE.Vector3(0, -1, 0));
+            const hit = ray.intersectObject(ground)[0]!;
+            expect(hit.uv!.y * spacing).toBeCloseTo(q, 3);
+            return hit.point.y;
+          };
+          for (const q of [v - track, v + track]) {
+            // Near the corner of Halfmoon's wheat only one of the pair fits.
+            if (q < Math.min(a, b) || q > Math.max(a, b)) continue;
+            const back = depth(q);
+            const sides = [q - 0.85 * width, q + 0.85 * width];
+            for (const flank of sides) {
+              expect(depth(flank)).toBeLessThan(back - 0.15);
+              expect(height(flank)).toBeGreaterThan(0.15);
+            }
+            expect(height(q)).toBeCloseTo(0.02, 5);
+            expect(height(q, 2)).toBeGreaterThan(0.15);
+            openings++;
+          }
+        }
+      }
+    }
+    expect(openings).toBe(66);
   });
 
   it('shares the vehicle footprint between the stalks and their far canopy, even on Low and in reverse', () => {
@@ -391,13 +493,14 @@ describe('Les Collines County: drawing the fields', () => {
     const wp = walls.geometry.getAttribute('position');
     const wn = walls.geometry.getAttribute('normal');
     const wi = walls.geometry.index!;
+    // The shared strips should average over two uses per vertex, including the crop circle's separate panels.
+    expect(wi.count).toBeGreaterThan(2 * wp.count);
     for (const f of allFields) {
       for (let t = 0; t < wi.count; t += 3) {
         const i = wi.getX(t), j = wi.getX(t + 1);
         const x = wp.getX(i);
         const z = wp.getZ(i);
-        if (Math.abs(x - f.rect.minX) > 1e-6 && Math.abs(x - f.rect.maxX) > 1e-6 && Math.abs(z - f.rect.minZ) > 1e-6 && Math.abs(z - f.rect.maxZ) > 1e-6) continue;
-        if (!rectContains({ minX: f.rect.minX - 0.01, minZ: f.rect.minZ - 0.01, maxX: f.rect.maxX + 0.01, maxZ: f.rect.maxZ + 0.01 }, x, z)) continue;
+        if (!rectContains(f.rect, x, z) || edgeDistance(f.rect, x, z) >= 2) continue;
         const mx = (wp.getX(i) + wp.getX(j)) / 2 - rectCX(f.rect);
         const mz = (wp.getZ(i) + wp.getZ(j)) / 2 - rectCZ(f.rect);
         // Out of the field; a tall crop's walls have a second face, into it.
