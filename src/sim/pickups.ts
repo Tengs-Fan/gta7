@@ -1,5 +1,6 @@
 // World pickups: health, armour, weapons, dropped cash, hidden packages and rampage icons.
 
+import { WATER_Y } from '../world/constants';
 import { reachesStreet } from '../world/onFoot';
 import { type Character, Pickup } from './entities';
 import type { PlayerSlot } from './playerSlot';
@@ -90,8 +91,7 @@ export class PickupSystem {
     this.syncCollected();
   }
 
-  private add(kind: PickupKind, x: number, z: number, amount: number, weapon: WeaponId | null, respawn: number, tag: string, id = this.sim.newId()): Pickup {
-    const y = this.sim.world.groundHeight(x, z);
+  private add(kind: PickupKind, x: number, z: number, amount: number, weapon: WeaponId | null, respawn: number, tag: string, id = this.sim.newId(), y = this.sim.world.groundHeight(x, z)): Pickup {
     const p = new Pickup(id, kind, { x, y, z }, amount, weapon, respawn, tag);
     this.sim.pickups.push(p);
     return p;
@@ -111,8 +111,8 @@ export class PickupSystem {
     return this.add('parcel', x, z, 0, null, 0, 'parcel');
   }
 
-  dropMoney(x: number, z: number, amount: number): void {
-    this.drop(x, z, amount, null);
+  dropMoney(x: number, z: number, amount: number, levelY?: number): void {
+    this.drop(x, z, amount, null, levelY);
   }
 
   /** Leave one magazine with the gun, even though officers have unlimited ammunition. */
@@ -122,16 +122,19 @@ export class PickupSystem {
     // Put it beside the body so the gun and ring stay visible. At a wall or a drop, keep it at the feet.
     const x = c.pos.x - 0.7 * Math.cos(c.heading);
     const z = c.pos.z + 0.7 * Math.sin(c.heading);
-    const beside = world.isFree(x, z, 0.3) && world.waterDepth(x, z) <= 0 && Math.abs(world.groundHeight(x, z) - c.pos.y) < 0.5;
+    const y = world.groundHeight(x, z, c.pos.y);
+    const beside = y >= WATER_Y && Math.abs(y - c.pos.y) < 0.5 && world.isFree(x, z, 0.3);
     const spot = beside ? { x, z } : c.pos;
     // One gun per officer. Reserve the top bit of the unsigned network ID for it so the drop
     // doesn't shift subsequent entity IDs, which seed traffic and police tactics.
-    this.drop(spot.x, spot.z, WEAPONS[weapon].mag, weapon, 0x8000_0000 + c.id);
+    this.drop(spot.x, spot.z, WEAPONS[weapon].mag, weapon, c.pos.y, 0x8000_0000 + c.id);
   }
 
-  private drop(x: number, z: number, amount: number, weapon: WeaponId | null, id?: number): void {
-    if (this.sim.world.waterDepth(x, z) > 0) return;
-    const p = this.add(weapon ? 'weapon' : 'money', x, z, amount, weapon, 0, 'drop', id);
+  private drop(x: number, z: number, amount: number, weapon: WeaponId | null, levelY?: number, id?: number): void {
+    // Under a bridge, a swimmer's belongings go into the channel, not onto the deck.
+    const y = this.sim.world.groundHeight(x, z, levelY);
+    if (y < WATER_Y) return;
+    const p = this.add(weapon ? 'weapon' : 'money', x, z, amount, weapon, 0, 'drop', id, y);
     p.expires = this.sim.time + 30;
   }
 

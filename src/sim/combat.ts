@@ -1571,7 +1571,7 @@ export class CombatSystem {
       if (c.isLaw && isGun(c.inventory.current)) sim.pickupSys.dropGun(c);
       // (Killed on a bench he stays on it, slumped: his money lies on the ground past his feet, not on his back.)
       const out = c.sit > 0.5 ? 0.95 : 0;
-      if (c.cash > 0) sim.pickupSys.dropMoney(c.pos.x + Math.sin(c.heading) * out, c.pos.z + Math.cos(c.heading) * out, c.cash);
+      if (c.cash > 0) sim.pickupSys.dropMoney(c.pos.x + Math.sin(c.heading) * out, c.pos.z + Math.cos(c.heading) * out, c.cash, c.pos.y);
       c.cash = 0;
       if (c.owner === 'traffic') c.owner = 'ped';
     }

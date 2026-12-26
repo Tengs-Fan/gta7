@@ -34,6 +34,25 @@ function camera(sim: Sim) {
 }
 
 describe('Mount Kestrel', () => {
+  it('keeps police guns and cash on the bridge only when the officer was on its deck', () => {
+    const sim = fresh();
+    const x = -2712, z = -501;
+    const fallen = (y: number) => {
+      const officer = sim.spawnCharacter('cop', x, z);
+      officer.pos.y = y;
+      if (y < WATER_Y) officer.state = 'swimming';
+      officer.inventory.give('pistol', 12);
+      officer.inventory.current = 'pistol';
+      officer.cash = 16;
+      sim.combat.kill(officer, sim.player, 'bullet', 1, 0);
+      return sim.pickups.filter(p => p.tag === 'drop');
+    };
+    expect(fallen(WATER_Y - 1.3)).toHaveLength(0);
+    const deck = fallen(w.groundHeight(x, z));
+    expect(deck.map(p => p.kind).sort()).toEqual(['money', 'weapon']);
+    for (const p of deck) expect(p.pos.y).toBeCloseTo(bridgeHeight(p.pos.z));
+  });
+
   it('keeps the north and west sea lanes open and samples the same two triangles across every cell', () => {
     const { minX, minZ, maxX, maxZ } = KESTREL_BOX;
     const h = KESTREL_STEP, g = kestrelGround;
