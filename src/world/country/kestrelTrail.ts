@@ -30,7 +30,7 @@ export function kestrelLens(heading: number, pitch: number): V3 {
 }
 
 // Initial view down the channel, framing Kestrel Bridge and the headland beyond.
-const heading = 0.146, pitch = -0.265;
+const heading = 0.146, pitch = -0.214;
 export const KESTREL_SCOPE = { x: pivot.x, y, z: pivot.z, pivot, heading, pitch, lens: kestrelLens(heading, pitch) };
 
 const stake = { width: 0.17, bottom: 0, height: 1.44 };
@@ -72,7 +72,7 @@ export function addKestrelTrailColliders(grid: StaticGrid): void {
     const { width, bottom, height } = TRAIL_BOARDS[board];
     const half = width / 2;
     if (board === 'map') {
-      for (const x of [-0.75, 0.75]) grid.addPlanBox(frame, mkRect(x - 0.085, -0.085, x + 0.085, 0.085), y - 0.12, y + 2.09, 'wall');
+      for (const x of [-0.75, 0.75]) grid.addPlanBox(frame, mkRect(x - 0.085, -0.085, x + 0.085, 0.085), y - 0.12, y + 2.16, 'wall');
     } else {
       grid.addCircle(frame.x, frame.z, 0.105, y - 0.12, y + height + bottom + (board === 'stake' ? 0 : 0.16), 'pillar');
     }
