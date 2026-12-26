@@ -4,15 +4,20 @@ import { clamp, wrapAngle } from '../../src/core/math';
 import { Mirror } from '../../src/net/mirror';
 import { decodeMessage } from '../../src/net/protocol';
 import { dressingItems } from '../../src/render/dressing';
+import { riderMount } from '../../src/render/riders';
 import { hullDepth } from '../../src/sim/boatPhysics';
 import { mooredBoats } from '../../src/sim/boats';
+import { boatBoardTime, boardsFromWater } from '../../src/sim/entry';
 import { Sim } from '../../src/sim/sim';
 import type { ViewState } from '../../src/sim/viewState';
 import { collectBlips } from '../../src/ui/mapRender';
+import { WATER_Y } from '../../src/world/constants';
 import { CEDAR_LANDING, CEDAR_PIER, CEDAR_PIER_HEAD } from '../../src/world/country/harbour';
 import { rectContains } from '../../src/world/layout';
+import { installCanvasStubs } from '../support/canvasStub';
 import { input, placeInCar, step, teleport, world } from './helpers';
 import { behind, DT, place } from './mp_helpers';
+import { makeClient, run, testManager, VirtualClock } from './net_client_helpers';
 import { FakePeer } from './net_helpers';
 
 function atPier() {
@@ -151,6 +156,91 @@ describe('Cedar Harbour speedboat', () => {
       expect(pins(mirror, slot.id)).toHaveLength(1);
     } finally {
       room.close();
+    }
+  });
+
+  it('draws both sides of a networked pier step and swim climb on the visible hull through prediction handoff', async () => {
+    installCanvasStubs();
+    const { BoatView } = await import('../../src/render/boatView');
+    const clock = new VirtualClock();
+    const mgr = testManager({ dev: true });
+    try {
+      const link = { latencyMs: 80, jitterMs: 12, loss: 0 };
+      const local = makeClient(mgr, clock, { name: 'Pilot', link });
+      const clients = [local, makeClient(mgr, clock, { name: 'Observer', link })];
+      const views = clients.map(() => new BoatView('speedboat'));
+      run(mgr, clock, clients, 2);
+      const sim = mgr.room('r')!.sim;
+      const pilot = sim.players[local.mirror.slot]!.character;
+      const play = (seconds: number, press = false, afterFrame?: (client: typeof local, i: number) => void) => {
+        const start = clock.t;
+        run(mgr, clock, clients, seconds, {
+          input: (c, _, t) => behind(c.mirror.localCharacter!, { enterExit: press && c === local && t - start < DT * 1000 }),
+          afterFrame,
+        });
+      };
+      const { x, z } = CEDAR_LANDING;
+      clients.forEach((c, i) => c.command('debug', JSON.stringify({ teleport: [x + 4 * i, z + 3 * i] })));
+      play(1.8);
+      const boat = mooredBoats(sim).find(v => v?.kind === 'speedboat' && Math.abs(v.pos.x - x) < 8)!;
+      for (const wet of [false, true]) {
+        if (wet) {
+          // Let physics put the swimmer between two boardable hulls. The Muskie is closer.
+          Object.assign(pilot.pos, { x: boat.pos.x - 2.6, y: WATER_Y, z: boat.pos.z });
+          const dinghy = sim.spawnVehicle('dinghy', pilot.pos.x - 2.9, pilot.pos.z, Math.PI);
+          dinghy.pos.y = WATER_Y;
+          dinghy.owner = 'moored';
+          play(1.8);
+        }
+        expect(pilot.state).toBe(wet ? 'swimming' : 'normal');
+        const duration = boatBoardTime(pilot.pos.y);
+        const timers = clients.map(() => 0);
+        let predicted = false, handedOff = false;
+        play(1.6, true, (c, i) => {
+          const actor = c.mirror.character(pilot.id)!;
+          if (actor.state !== 'entering') return;
+          const hull = c.mirror.vehicle(boat.id)!;
+          views[i]!.sync(hull, DT, c.mirror.time, 0);
+          expect(actor.enterTarget).toBe(hull);
+          expect(riderMount(actor.enterTarget!)).not.toBeNull();
+          expect(boardsFromWater(actor.pos.y)).toBe(wet);
+          expect(actor.enterTimer).toBeGreaterThanOrEqual(timers[i]!);
+          expect(actor.enterTimer - timers[i]!).toBeLessThanOrEqual(2 * DT + 1e-6);
+          timers[i] = actor.enterTimer;
+          if (c === local && c.predictor.active) {
+            const proxy = c.predictor.char.enterTarget!;
+            expect(proxy.id).toBe(hull.id);
+            expect(riderMount(proxy)).toBeNull();
+            predicted = true;
+          } else if (c === local && predicted) handedOff = true;
+        });
+        expect(handedOff).toBe(true);
+        expect(pilot.vehicle?.id).toBe(boat.id);
+        for (const [i, c] of clients.entries()) {
+          expect(timers[i]).toBeGreaterThan(duration - 0.1);
+          const actor = c.mirror.character(pilot.id)!;
+          expect(actor.vehicle?.id).toBe(boat.id);
+          expect(actor.enterTarget).toBeNull();
+          expect(actor.enterTimer).toBe(0);
+        }
+        play(1.5, true);
+      }
+      // Abort a new climb in progress by removing the boat before anyone is seated.
+      local.command('debug', JSON.stringify({ teleport: [x, z] }));
+      play(1);
+      play(0.4, true);
+      expect(pilot.enterTarget).toBe(boat);
+      sim.removeVehicle(boat);
+      play(0.8);
+      for (const c of clients) {
+        const actor = c.mirror.character(pilot.id)!;
+        expect(actor.state).toBe('normal');
+        expect(actor.enterTarget).toBeNull();
+        expect(actor.enterTimer).toBe(0);
+        expect(c.mirror.vehicle(boat.id)).toBeNull();
+      }
+    } finally {
+      mgr.closeAll();
     }
   });
 });

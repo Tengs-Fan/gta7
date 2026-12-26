@@ -7,6 +7,7 @@ import { Emitter } from '../core/emitter';
 import type { V3 } from '../core/math';
 import { GameClock } from '../sim/clock';
 import { Character, Helicopter, Pickup, Projectile, Vehicle, type Appearance } from '../sim/entities';
+import { boatBoardTime, boardsFromWater, findEnterable } from '../sim/entry';
 import type { SimEvents } from '../sim/events';
 import { cowsAtDawn } from '../sim/farms';
 import type { PlayerCheats, PlayerTag } from '../sim/playerSlot';
@@ -368,7 +369,21 @@ export class Mirror implements ViewState {
       if (!c) continue;
       this.store(u.id, 'character', u);
       applyCharacterUpdate(c, u, (id) => this.vehicle(id));
-      if (u.status) this.seatLinks(c);
+      if (u.status) {
+        this.seatLinks(c);
+        // Snapshots announce 'entering' before there is a seat link. A player stays
+        // at the rail throughout a climb. Use the same choice F made at that spot,
+        // retaining the local prediction's boat and progress across the handoff.
+        // This is visual only. Centimetre rounding can tie two close hulls, and
+        // the server's eventual seat link always decides which one was boarded.
+        if (c.isPlayer && c.state === 'entering' && !c.enterTarget) {
+          const v = findEnterable(this, c, boardsFromWater(c.pos.y));
+          if (v?.spec.class === 'boat') c.enterTarget = v;
+        } else if (c.state !== 'entering' && c.enterTarget) {
+          c.enterTarget = null;
+          c.enterTimer = 0;
+        }
+      }
       if (u.motion) this.trackOf(u.id).push(characterSample(s.tick, u), knownUntil);
     }
     for (const u of s.projectiles) {
@@ -506,8 +521,10 @@ export class Mirror implements ViewState {
         c.heading = s.heading;
         c.speed = Math.hypot(s.vx, s.vz);
       }
-      if (c.state === 'entering') c.animPhase += dt * 8;
-      else if (c.state === 'normal' || c.state === 'swimming') c.animPhase += gaitPhaseStep(c.speed, dt);
+      if (c.state === 'entering') {
+        c.animPhase += dt * 8;
+        if (c.enterTarget) c.enterTimer = Math.min(c.enterTimer + dt, boatBoardTime(c.pos.y));
+      } else if (c.state === 'normal' || c.state === 'swimming') c.animPhase += gaitPhaseStep(c.speed, dt);
     }
     for (const p of this.projectiles) {
       const tr = this.tracks.get(p.id);
@@ -765,9 +782,15 @@ export class Mirror implements ViewState {
         for (let k = 0; k < v.passengers.length; k++) if (v.passengers[k] === c) v.passengers[k] = null;
       }
     } else if (x.kind === 'vehicle') {
-      for (const c of this.characters) if (c.vehicle === x.e) {
-        c.vehicle = null;
-        if (c.state === 'inVehicle') c.state = 'normal';
+      for (const c of this.characters) {
+        if (c.enterTarget === x.e) {
+          c.enterTarget = null;
+          c.enterTimer = 0;
+        }
+        if (c.vehicle === x.e) {
+          c.vehicle = null;
+          if (c.state === 'inVehicle') c.state = 'normal';
+        }
       }
     }
   }

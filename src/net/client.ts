@@ -487,6 +487,11 @@ export class NetClient {
     for (const id of p.ownedIds()) m.locallyDriven.add(id);
     const pose = p.renderPose(this.alpha, dt, this.pose);
     const pc = p.char;
+    // Only the mirror's hull has the drawn seats and swell. Keep the climb clock when
+    // prediction hands control back on the first server snapshot of boarding.
+    const boat = pc.state === 'entering' && pc.enterTarget?.spec.class === 'boat' ? pc.enterTarget : null;
+    mc.enterTarget = boat ? m.vehicle(boat.id) : null;
+    mc.enterTimer = mc.enterTarget ? pc.enterTimer : 0;
     const pv = pc.state === 'inVehicle' && pc.seat === 0 ? pc.vehicle : null;
     if (pv?.kind !== 'streetcar') this.trailed.length = 0;
     const mv = pv ? m.vehicle(pv.id) : null;
