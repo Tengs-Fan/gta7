@@ -78,8 +78,10 @@ class FakeClassList {
   }
 }
 
+const createImageData = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
+
 /** A 2D context that accepts any drawing call. */
-const ctx2d: unknown = new Proxy({ createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) } as Record<string | symbol, unknown>, {
+const ctx2d: unknown = new Proxy({ createImageData } as Record<string | symbol, unknown>, {
   get: (t, k) => (k in t ? t[k] : () => ({ addColorStop: () => undefined, width: 0 })),
   set: (t, k, v) => {
     t[k] = v;
@@ -3766,6 +3768,7 @@ function recordingCtx() {
         ? t[k]
         : (...args: unknown[]) => {
             calls.push({ fn: String(k), args, strokeStyle: t.strokeStyle, fillStyle: t.fillStyle });
+            if (k === 'createImageData') return createImageData(Number(args[0]), Number(args[1]));
             return { addColorStop: () => undefined, width: 0 };
           },
     set: (t, k, v) => {
