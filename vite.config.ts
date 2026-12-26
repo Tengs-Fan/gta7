@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { voiceFiles } from './scripts/assets/speech/packs';
+import { voiceFiles } from './scripts/assets/speech/packs.ts';
 
 export default defineConfig({
   // Relative asset paths so the production build works from any static host or sub-path.

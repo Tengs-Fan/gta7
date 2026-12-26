@@ -3,8 +3,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
-import speech from '../../../src/assets/speech/speech.json';
-import { voiceFamily } from '../../../src/audio/voiceFamily';
+import speech from '../../../src/assets/speech/speech.json' with { type: 'json' };
+import { voiceFamily } from '../../../src/audio/voiceFamily.ts';
 
 export function packVoices(ids: string[]): Buffer {
   const mp3s = ids.map(id => readFileSync(new URL(`../../../src/assets/speech/${id}.mp3`, import.meta.url)));
