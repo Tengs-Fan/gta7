@@ -29,7 +29,7 @@ export const ACTIONS = [
   { id: 'job', label: 'Side job', key: 'KeyT' },
   { id: 'phone', label: 'Phone', key: 'Tab' },
   { id: 'map', label: 'Map', key: 'KeyM' },
-  { id: 'camera', label: 'Camera distance', key: 'KeyV' },
+  { id: 'camera', label: 'Camera view', key: 'KeyV' },
   { id: 'pause', label: 'Pause', key: 'KeyP' },
 ] as const satisfies readonly ActionDef[];
 

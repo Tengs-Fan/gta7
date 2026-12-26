@@ -1,5 +1,7 @@
 // Owns the three.js renderer and scene; mirrors the simulation every frame.
 
+import { DriverCabin } from './driverCabin';
+import { hasDriverView } from './driverCamera';
 import { StreetcarJoints } from './streetcarParts';
 import { streetcarLine } from '../world/streetcar';
 import { StreetcarRiders } from './people/streetcarRiders';
@@ -279,6 +281,7 @@ export class GameRenderer {
   city!: CityView;
   props!: PropsView;
   onSwimContact?: SwimContact;
+  radioStation?: () => string;
   onTreeLanding?: (x: number, y: number, z: number, scale: number) => void;
   streetLighting!: StreetLighting;
   readonly crowd = new CrowdView();
@@ -324,6 +327,10 @@ export class GameRenderer {
   private readonly lampGlows: LampGlow[] = [];
   private readonly bufferSize = new THREE.Vector2();
   private readonly vehicleViews = new Map<number, AnyVehicleView>();
+  private driverCabin?: DriverCabin;
+  private driverProbe?: DriverCabin;
+  private drivingView?: VehicleView;
+  private preparedCar?: Vehicle;
   /** Views by the vehicle's class (cars, bikes, boats): see classViews.ts. */
   private readonly pool = new ClassViewPool();
   /** Tyres, rims, lamps and roof gear of every detailed car, drawn instanced. */
@@ -445,6 +452,7 @@ export class GameRenderer {
     this.renderer.info.autoReset = false;
     this.cameraCtl = new CameraController(canvas.clientWidth / Math.max(1, canvas.clientHeight));
     this.cameraCtl.baseFov = settings.fov;
+    this.cameraCtl.driverMount = (v, dt) => this.prepareDriver(v, dt);
 
     // Without half-float targets there is no environment map (three's PMREM needs them).
     this.env = new Environment(this.scene, this.renderer, { hdr: this.hdr, software: this.software });
@@ -731,6 +739,11 @@ export class GameRenderer {
     const { shaders } = this;
     shaders.clear();
     const probes = new Set<THREE.Object3D>([assetProbe, heliProbe, railProbe, fxProbe, depthProbe, ...[...tmp, ...shiny, ...burnt].map((v) => v.group)]);
+    // Every trim uses the same programs. Keep the sedan for the next drive
+    // so replacing an interior never drops their last compiled material.
+    this.driverProbe ??= new DriverCabin('sedan');
+    if (!this.driverProbe.group.parent) this.driverProbe.group.visible = false;
+    probes.add(this.driverProbe.group);
     // What the camera sees comes first, then the rest of the city and every vehicle as it drives, then what is seen seldom.
     for (const o of this.scene.children) if (!probes.has(o)) shaders.add(o);
     if (this.renderer.shadowMap.enabled) shaders.add(shadowScene, true);
@@ -1013,6 +1026,9 @@ export class GameRenderer {
   attach(sim: ViewState, localPlayerId = 0): void {
     // Released, not disposed: the warm-up's cube filter stays compiled for the new session's first drive.
     this.localReflections?.release();
+    this.drivingView?.setDriverView(false);
+    this.drivingView = this.preparedCar = undefined;
+    this.releaseCabin();
     this.localPlayerId = localPlayerId;
     this.cameraCtl.localPlayerId = localPlayerId;
     for (const u of this.unsub) u();
@@ -1152,6 +1168,36 @@ export class GameRenderer {
     return p;
   }
 
+  private releaseCabin(): void {
+    if (this.driverCabin === this.driverProbe) this.driverCabin?.group.removeFromParent();
+    else this.driverCabin?.dispose();
+    this.driverCabin = undefined;
+  }
+
+  private cabinFor(kind: VehicleKind): DriverCabin {
+    if (this.driverCabin?.kind !== kind) {
+      this.releaseCabin();
+      this.driverCabin = kind === 'sedan' && this.driverProbe ? this.driverProbe : new DriverCabin(kind);
+      this.driverCabin.group.visible = false;
+      this.scene.add(this.driverCabin.group);
+    }
+    return this.driverCabin;
+  }
+
+  /** Step the driver's suspension before placing the lens. All other cars still step in syncVehicles. */
+  private prepareDriver(v: Vehicle, dt: number): DriverCabin | null {
+    const view = this.vehicleViews.get(v.id);
+    const sim = this.sim;
+    if (!(view instanceof VehicleView) || !sim) return null;
+    const cabin = this.cabinFor(v.kind);
+    const night = lampDarkness(sim.clock.hours, sim.weather.state.dim);
+    setLampExposure(this.renderer.toneMappingExposure);
+    view.sync(v, dt, this.time, night, this.bloom !== null);
+    this.preparedCar = v;
+    cabin.frame.copy(view.group.matrix);
+    return cabin;
+  }
+
   private syncVehicles(sim: ViewState, dt: number, night: number): void {
     setLampExposure(this.renderer.toneMappingExposure);
     const seen = new Set<number>();
@@ -1172,7 +1218,7 @@ export class GameRenderer {
       }
       if (view instanceof VehicleView) view.lead = StreetcarJoints.lead(sim.vehicles, v);
       // Without a bloom halo the light bars, like the traffic lights, must carry their hue in the lamp itself.
-      view.sync(v, dt, this.time, night, this.bloom !== null);
+      if (v !== this.preparedCar) view.sync(v, dt, this.time, night, this.bloom !== null);
       this.chooseDetail(view, v, sim);
       this.softwareMaterials?.apply(view.group);
       this.cullFar(view, v);
@@ -1255,8 +1301,7 @@ export class GameRenderer {
     this.fadingIn.length = 0;
   }
 
-  private updateFrustum(): void {
-    const cam = this.cameraCtl.camera;
+  private updateFrustum(cam = this.cameraCtl.camera): void {
     cam.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.viewProjection.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
   }
@@ -1288,9 +1333,10 @@ export class GameRenderer {
   }
 
   /** Refills the part batches with the cars drawn this frame (fading ones included) whose bounds are in the camera's view. */
-  private drawVehicleParts(): void {
+  private drawVehicleParts(camera = this.cameraCtl.camera): void {
+    if (camera !== this.cameraCtl.camera) this.updateFrustum(camera);
     const parts = this.vehicleParts;
-    parts.begin(this.cameraCtl.camera.position);
+    parts.begin(camera.position);
     for (const view of this.vehicleViews.values()) this.drawPartsInView(view);
     for (const e of this.fadingViews) this.drawPartsInView(e.view);
     parts.end();
@@ -1594,11 +1640,17 @@ export class GameRenderer {
     const sim = this.sim;
     const cam = this.cameraCtl.camera;
     const photo = this.photo;
+    this.preparedCar = undefined;
     if (photo) photo.apply();
     else if (sim) this.cameraCtl.update(dt, sim, aiming);
     const hours = sim ? sim.clock.hours : 17.5;
-    // From a streetcar's seat: the room round him is drawn, no rain falls in it, and the player himself is not drawn.
-    const inside = sim && !photo ? this.cameraCtl.inside : null;
+    // The streetcar hides the rider. A driver keeps his hands and body in the cabin.
+    const inside = sim && (!photo || (photo.forward && this.cameraCtl.atWheel)) ? this.cameraCtl.inside : null;
+    const atWheel = inside && this.cameraCtl.atWheel;
+    const driving = atWheel ? this.vehicleViews.get(atWheel.id) as VehicleView : undefined;
+    if (this.drivingView !== driving) this.drivingView?.setDriverView(false);
+    this.drivingView = driving;
+    if (this.driverCabin) this.driverCabin.group.visible = !!driving;
     seated.front = inside ? streetcarFront(inside) : -1;
     const flight = sim?.activities.job?.kind === 'westwind' ? sim.activities.job : null;
     const cabin = flight && this.cameraCtl.flight.cabin && (!photo || photo.forward);
@@ -1606,7 +1658,7 @@ export class GameRenderer {
     const windowSeat = tram && this.cameraCtl.tram.cabin && (!photo || photo.forward);
     this.rain.shelter(cabin ? [{ pos: flight.pose, heading: flight.pose.heading, halfL: 2.9 }]
       : windowSeat ? [{ pos: this.me(sim!).pos(), heading: this.me(sim!).character.heading, halfL: 2.12 }]
-      : inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
+      : atWheel ? [atWheel] : inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
     // Riding AzurLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
     const subject = sim && this.cameraCtl.mode === 'play' ? (riding ? this.cameraCtl.occlusionSubject()! : this.me(sim).pos()) : null;
@@ -1676,9 +1728,17 @@ export class GameRenderer {
     this.props.setOccluderView(cam.position, subjectInView);
     this.effects.seeThrough(sim && this.cameraCtl.mode === 'play' && !riding && this.me(sim).character.vehicle ? this.me(sim).character.vehicle!.pos : null);
     this.country.farms.sight(cam.position, subjectInView, dt);
+    const mirror = driving && this.driverCabin?.mirror;
+    let rear = false;
     if (sim) {
       const lights = lampDarkness(hours, this.weatherDim);
       this.syncVehicles(sim, dt, lights);
+      if (atWheel && driving && this.driverCabin) {
+        driving.setDriverView(true);
+        const wet = coverAt(this.cover, atWheel.pos.x, atWheel.pos.z) < atWheel.pos.y + 0.3 ? this.raining : 0;
+        this.driverCabin.sync(atWheel, driving, dt, wet, lights, this.time, this.radioStation?.(), this.env.keyDir);
+        rear = this.driverCabin.mirror.prepare(driving, cam, this.time, this.hdr && this.quality !== 'low', night);
+      }
       this.carSheet.sync(sim.vehicles.find(isOwnCar) ?? null, cam.position);
       this.lightSprites.dark = lights;
       this.syncSceneKey(sim, lights);
@@ -1696,7 +1756,9 @@ export class GameRenderer {
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
       // Scoped, in a streetcar's seat, or riding AzurLink (he waits out of sight at the far station), the player is not drawn.
-      const hidePlayer = flight || windowSeat || (photo ? photo.hidePlayer : this.cameraCtl.scoped || this.cameraCtl.lookout.active || riding || inside);
+      const hidePlayer = flight || windowSeat || (photo ? photo.hidePlayer : this.cameraCtl.scoped || this.cameraCtl.lookout.active || riding || (inside && !atWheel));
+      this.crowd.driverSeat = atWheel;
+      this.crowd.rear = rear ? mirror!.rearFrustum : null;
       this.crowd.scopeHiddenId = hidePlayer ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.weather = weather;
@@ -1760,7 +1822,8 @@ export class GameRenderer {
     this.renderer.info.reset();
     const car = sim ? this.me(sim).character.vehicle : null;
     const view = car ? this.vehicleViews.get(car.id) : null;
-    const reflect = this.hdr && this.quality === 'high' && this.cameraCtl.mode === 'play' && car && view && !car.destroyed;
+    // In the driver's seat the small rear view replaces the exterior paint cube.
+    const reflect = !driving && this.hdr && this.quality === 'high' && this.cameraCtl.mode === 'play' && car && view && !car.destroyed;
     if (reflect) {
       this.localReflections ??= new LocalReflections(this.renderer, this.scene);
       if (car.spec.class === 'car') this.localReflections.film.copy(wearFor(car).water);
@@ -1794,6 +1857,11 @@ export class GameRenderer {
     for (const e of this.fadingViews) e.view.hideParts(true);
     try {
       this.renderer.render(this.scene, cam);
+      // The main frustum's batches omit most of the cars behind the driver.
+      // Refill them after the last use of the forward view this frame.
+      if (rear && mirror) mirror.capture(this.renderer, this.scene,
+        [this.driverCabin!.group, this.effects.group, this.markers.group, this.props.group, this.lightSprites.glows],
+        camera => this.drawVehicleParts(camera));
     } finally {
       for (const view of this.vehicleViews.values()) view.hideParts(false);
       for (const e of this.fadingViews) e.view.hideParts(false);
@@ -1815,6 +1883,9 @@ export class GameRenderer {
         this.scene.matrixWorldAutoUpdate = matrices;
       }
     }
+    // Far chase precedes the seat on V. Form the trim there, so the seat cut
+    // doesn't have to build the cabin and upload its textures on the same frame.
+    if (car && this.cameraCtl.zoomLevel === 1 && this.cameraCtl.mode === 'play' && !photo && hasDriverView(car.kind)) this.cabinFor(car.kind);
     // What is not compiled yet, one program a frame: waited for all at once, a change of quality would freeze the game.
     this.shaders.run(SHADER_FRAME_MS, 1);
   }
@@ -1862,6 +1933,8 @@ export class GameRenderer {
   };
 
   dispose(): void {
+    this.releaseCabin();
+    this.driverProbe?.dispose();
     this.clearLocalReflections();
     for (const u of this.unsub) u();
     const canvas = this.renderer.domElement;

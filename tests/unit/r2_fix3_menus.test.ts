@@ -599,7 +599,7 @@ describe('CONTROLS, STATS and CREDITS scroll with the keyboard and a pad (medium
     const pad = html.slice(html.indexOf('<h3>Gamepad</h3>'), html.indexOf('<h3>Tips</h3>'));
     const rows = [...pad.matchAll(/<div><span>([^<]*)<\/span><span>([^<]*)<\/span><\/div>/g)].map((m) => `${m[1]}: ${m[2]}`);
     expect(rows).toContain('Horn (in a vehicle): L3');
-    expect(rows).toContain('Camera distance: R3');
+    expect(rows).toContain('Camera view: R3');
     expect(rows).toContain('Look back (in a vehicle): hold R3');
     expect(rows).toContain('Shoot from a vehicle: X');
     expect(rows).toContain('Shoot (on foot) / Accelerate: RT');

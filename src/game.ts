@@ -223,6 +223,7 @@ export class Game {
     this.mapImage = parts.mapImage;
     this.autoTier = parts.autoTier;
     this.renderer = parts.renderer;
+    this.renderer.radioStation = () => this.audio.radio.stationName;
     this.renderer.onTreeLanding = (x, y, z, scale) => this.audio.treeLanding(x, y, z, scale);
     this.renderer.onSwimContact = (id, kind, x, y, z, strength) => this.audio.swimContact(id, kind, x, y, z, strength);
     this.renderer.crowd.voice = (c, out) => this.audio.mouthOf(c, this.renderer.crowd.localVehicle, out);

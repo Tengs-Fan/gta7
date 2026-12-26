@@ -44,7 +44,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Action | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
 | Move / steer | W A S D or the arrow keys | Left stick |
-| Look (in a vehicle it orbits the camera) | Mouse | Right stick |
+| Look around from your seat or orbit a vehicle | Mouse | Right stick |
 | Sprint (on foot) | Shift | A |
 | Walk (on foot, hold) | Z | left stick |
 | Crouch (on foot) | C | L3 |
@@ -64,7 +64,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Interact: missions, shop, save, retry, skip dialogue | E | D-pad up |
 | Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), Beacon Run (Muskie at Cedar Pier), the Seawall Sprint (Viper at Raven Head), Beat the Tram (car or bike at Kestrel Base), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
 | Phone (on foot), answer a call | Tab | D-pad right |
-| Camera distance (in a streetcar: from your seat, or from above) | V | R3 |
+| Camera view (near, far and driver’s seat in supported cars, seat or overhead in a streetcar) | V | R3 |
 | Look back (in a vehicle) | Hold C | Hold R3 |
 | Ride Westwind at a pier or the Sky Tram at either station / change view / skip the ride | E / V / F | D-pad up / R3 / Y |
 | Map | M | Back |
@@ -308,6 +308,9 @@ To play with friends on your network, run the optional multiplayer server (see [
   Ram another car hard and its driver may jump out to fight you or run for it.
 - **Driving.** Sixteen vehicles: the Pipsqueak compact, Velora sedan, Azur Cab, Nightjar GT sports car, Thunderhoof muscle car, Dustrunner pickup, Breadbox van, Citybus, Patrol Cruiser, Riot Van, an ambulance and a fire truck, the Viper 600 sport bike and the Zippa 50 scooter, and the Muskie speedboat and Puffin dinghy, and you can steal any road vehicle, even with someone inside.
   An articulated streetcar runs along the main avenue: ride it from a door of its rear two sections, or take it at the front door and drive it off its rails.
+  **Drive from the seat.** In the compact, sedan, sports car, muscle car, pickup, taxi or police cruiser, press V twice from the near chase view to move behind the wheel. Tap R3 on a gamepad.
+  Your hands turn the wheel, the needles follow road and engine speed, the radio follows R and Q, and the wipers clear the windscreen when it rains. On Medium and High with hardware acceleration, glance at the wing mirror to see traffic behind you.
+  Hold C or R3 to look back. Release to return to your seat. Photo Mode opens at your eye and V takes the camera outside.
   The chase camera rides close and low behind the car on a longer lens than you have on foot, and swings after it: the car turns first, so its flank shows in a corner and more of it in a slide, and the view leans and looks a little into the turn.
   With speed it drops, draws back and its lens opens; it falls behind as you pull away, closes up as you brake, knocks over kerbs and in crashes, and passes under shop awnings instead of through them.
   Look round with the mouse or stick and the view is yours for two seconds after you let go, or for as long as you stand still, before it swings back behind.

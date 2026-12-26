@@ -2185,6 +2185,10 @@ export class VehicleView {
   readonly group = new THREE.Group();
   private readonly body: THREE.Mesh;
   private readonly cabin: THREE.Mesh;
+  /** From the driver's seat the windscreen is drawn from the inside. */
+  setDriverView(inside: boolean): void {
+    this.cabin.visible = !inside && !this.distant && !this.burnt;
+  }
   private readonly exterior: THREE.Mesh;
   private kindAssets: KindAssets;
   /** Whether the view draws High's near assets, and High's roof gear (ensureDetail). */

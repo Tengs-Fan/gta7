@@ -11,6 +11,7 @@ import { ferryPose } from '../sim/lastSailing';
 import { FERRY_SLIP } from '../world/country/southCove';
 import { LookoutCamera } from './lookout';
 import { TramCamera } from './tramCamera';
+import { DRIVER_DOWN, DRIVER_PAN, DRIVER_UP, DriverCamera, hasDriverView, type DriverMount } from './driverCamera';
 import { FlightCamera } from './flightCamera';
 import { passengerEye } from './streetcarSeats';
 import type { Scene } from '../sim/missions/people';
@@ -658,6 +659,10 @@ export class CameraController {
   private rideAbove = false;
   /** The last frame was seen from his seat in this section (seatView). */
   private rideIn: Vehicle | null = null;
+  /** Ask for the chassis after its suspension has stepped for this frame. */
+  driverMount?: (car: Vehicle, dt: number) => DriverMount | null;
+  private driverChoice: Vehicle | null = null;
+  private readonly driver = new DriverCamera();
   mode: CameraMode = 'title';
   /** The last update rode the train (railView): the next one off it starts again behind the player. */
   private railing = false;
@@ -880,16 +885,31 @@ export class CameraController {
     this.camera.up.set(0, 1, 0);
   }
 
-  /** The camera key: near or far, and for a streetcar's passenger his seat or the view from above. */
+  /** Road cars add a driver's seat after the two chase distances. */
   cameraKey(sim: ViewState): void {
     if (this.lookout.active) this.lookout.next();
     else if (sim.activities.job?.kind === 'skyTram') this.tram.next();
     else if (sim.activities.job?.kind === 'westwind') this.flight.next();
     else if (this.seatOf(sim)) this.rideAbove = !this.rideAbove;
-    else this.zoomLevel = this.zoomLevel === 0 ? 1 : 0;
+    else if (this.driverChoice) this.driverChoice = null;
+    else {
+      const p = this.me(sim).character;
+      const car = p.vehicle;
+      if (this.zoomLevel === 1 && this.driverMount && p.state === 'inVehicle' && car?.driver === p && hasDriverView(car.kind)) this.driverChoice = car;
+      this.zoomLevel = this.zoomLevel === 0 ? 1 : 0;
+    }
   }
 
-  /** The section the view is inside of, from a passenger's seat; null: it is outside. */
+  /** The local player's car when seen from the driver's seat. */
+  get atWheel(): Vehicle | null {
+    return this.inside && this.driver.vehicle === this.inside ? this.inside : null;
+  }
+
+  get driverLens() {
+    return this.atWheel ? { pan: this.orbitYaw, pitch: this.orbitPitch, lens: this.driver } : null;
+  }
+
+  /** The car or streetcar section seen from inside. */
   get inside(): Vehicle | null {
     return this.mode === 'play' && !this.filming ? this.rideIn : null;
   }
@@ -917,8 +937,14 @@ export class CameraController {
       this.entryLook.applyAxisAngle(THREE.Object3D.DEFAULT_UP, -dx * k);
     }
     if (this.wasInVehicle) {
-      this.orbitYaw = wrapAngle(this.orbitYaw - dx * k);
-      this.orbitPitch = this.rideIn ? clamp(this.orbitPitch - dy * ky, -0.9, 0.7) : clamp(this.orbitPitch - dy * ky, -0.5, 0.6);
+      const yaw = this.orbitYaw - dx * k, pitch = this.orbitPitch - dy * ky;
+      if (this.atWheel) {
+        this.orbitYaw = clamp(yaw, -DRIVER_PAN, DRIVER_PAN);
+        this.orbitPitch = clamp(pitch, DRIVER_DOWN, DRIVER_UP);
+      } else {
+        this.orbitYaw = wrapAngle(yaw);
+        this.orbitPitch = this.rideIn ? clamp(pitch, -0.9, 0.7) : clamp(pitch, -0.5, 0.6);
+      }
     } else {
       this.yaw = wrapAngle(this.yaw - dx * k);
       // Steep enough to aim at the police helicopter orbiting overhead (about 1 rad up).
@@ -1018,7 +1044,7 @@ export class CameraController {
    * On foot the view is rebuilt the way update() frames it, from the current target and distance (no smoothing step),
    * its root as far out over the shoulder, pulled in along the boom, lifted and tilted as far as the last frame's
    * collision did and kept above its floor (no new raycast).
-   * In a vehicle, while wasted and on the title screen it is aimRay().
+   * In the chase view, while wasted and on the title screen it is aimRay().
    * It changes nothing.
    */
   rayFor(): { origin: V3; dir: V3 } {
@@ -1029,6 +1055,11 @@ export class CameraController {
       return { origin: { x: this.eye.x, y: this.eye.y, z: this.eye.z }, dir: { x: Math.sin(yaw) * cp, y: Math.sin(pitch), z: Math.cos(yaw) * cp } };
     }
     // (Handed over from a vehicle, the view drawn is not yet the boom's.)
+    if (this.atWheel) {
+      const o = this.camera.position;
+      const d = this.driver.shot(this.scratch, this.orbitYaw, this.orbitPitch);
+      return { origin: { x: o.x, y: o.y, z: o.z }, dir: { x: d.x, y: d.y, z: d.z } };
+    }
     if (!this.footView || this.leftCar) return this.aimRay();
     const cy = Math.cos(this.pitch);
     const dx = Math.sin(this.yaw) * cy;
@@ -1160,6 +1191,14 @@ export class CameraController {
     if (scene) return this.sceneShot(scene, sceneView(sim.world, sim.vehicles, scene, me.character, sim.time, this.reducedMotion, this.sceneAt));
     const opening = me.id === 0 ? sim.missions.opening : null;
     if (opening) return this.sceneShot(null, openingView(sim.world, opening, sim.time, this.reducedMotion, this.sceneAt));
+    const car = this.driverChoice;
+    if (car) {
+      if (car !== me.character.vehicle || car.driver !== me.character || me.character.state !== 'inVehicle' || me.down || car.destroyed) this.driverChoice = null;
+      else if (!this.lookBack) {
+        const mount = this.driverMount?.(car, dt);
+        if (mount) return this.driveView(sim, car, mount, dt);
+      }
+    }
     const eye = this.rideAbove ? null : this.seatOf(sim);
     if (eye) return this.seatView(sim, me.character.vehicle!, eye, dt);
     // Off the streetcar, or out over it: a cut, the way between is through its side.
@@ -1826,6 +1865,24 @@ export class CameraController {
     }
     cam.lookAt(this.target);
     this.subject.set(lead.x, m.beamY + 1.6, lead.z);
+  }
+
+  private driveView(sim: ViewState, car: Vehicle, mount: DriverMount, dt: number): void {
+    if (this.rideIn !== car || this.filming) {
+      this.reset(sim);
+      this.rideIn = car;
+    }
+    if (car.speed > LOOK_HOLD_SPEED && this.lookIdle > LOOK_HOLD) {
+      this.orbitYaw = damp(this.orbitYaw, 0, 4.7, dt);
+      this.orbitPitch = damp(this.orbitPitch, 0, 4.7, dt);
+    }
+    this.driver.apply(this.camera, mount, car, dt, this.baseFov, this.reducedMotion || !this.shakeEnabled, this.orbitYaw, this.orbitPitch);
+    this.fov = this.camera.fov;
+    this.camera.getWorldDirection(this.dir);
+    this.yaw = Math.atan2(this.dir.x, this.dir.z);
+    this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
+    this.subject.copy(this.camera.position);
+    this.target.copy(this.subject).add(this.dir);
   }
 
   /**
@@ -2745,6 +2802,10 @@ export class CameraController {
     if (this.lookout.active || this.watchingFerry) this.fov = this.baseFov;
     this.watchingFerry = false;
     this.lookout.reset();
+    if (this.driver.vehicle) {
+      this.level();
+      this.driver.vehicle = null;
+    }
     this.rideIn = null;
     this.filming = false;
   }

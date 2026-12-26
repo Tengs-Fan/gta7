@@ -1519,7 +1519,7 @@ describe('key names follow the keyboard layout', () => {
     expect(rows['Weapons']).toBe('1-9, A, wheel');
     expect(rows['Headlights (in a vehicle)']).toBe('L');
     // M works on its printed key too (letter alias), and the other shortcuts sit where QWERTY has them.
-    expect([rows['Map'], rows['Enter / Exit vehicle'], rows['Interact / Horn'], rows['Reload / Next radio'], rows['Side job / Street run'], rows['Camera distance'], rows['Pause']]).toEqual(['M', 'F', 'E', 'R', 'T', 'V', 'Esc / P']);
+    expect([rows['Map'], rows['Enter / Exit vehicle'], rows['Interact / Horn'], rows['Reload / Next radio'], rows['Side job / Street run'], rows['Camera view'], rows['Pause']]).toEqual(['M', 'F', 'E', 'R', 'T', 'V', 'Esc / P']);
   });
 
   it('every label names a key that really does the job (AZERTY, Dvorak, Colemak, Colemak-DH)', async () => {

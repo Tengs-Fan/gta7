@@ -5,6 +5,7 @@ import { clamp, wrapAngle } from '../core/math';
 import type { Character } from '../sim/entities';
 import { blocksCamera, makeRayHit } from '../world/colliders';
 import type { ViewState } from '../sim/viewState';
+import { DRIVER_DOWN, DRIVER_PAN, DRIVER_UP } from './driverCamera';
 import { floorAt, type CameraController } from './camera';
 
 export interface PhotoSession {
@@ -26,6 +27,7 @@ export class PhotoCamera {
   private readonly eye: number;
   private readonly nose: number;
   private readonly flying: boolean;
+  readonly driver: CameraController['driverLens'];
   private readonly viewYaw: number;
   private readonly viewPitch: number;
   readonly subject = new THREE.Vector3();
@@ -39,6 +41,7 @@ export class PhotoCamera {
 
   constructor(private readonly ctl: CameraController, private readonly sim: ViewState, private readonly p: Character) {
     const camera = ctl.camera;
+    this.driver = ctl.driverLens;
     this.saved = new THREE.PerspectiveCamera().copy(camera, false);
     const dir = this.saved.getWorldDirection(this.direction);
     this.viewYaw = Math.atan2(dir.x, dir.z);
@@ -68,10 +71,10 @@ export class PhotoCamera {
 
   reset(): void {
     this.yaw = this.viewYaw;
-    this.pitch = this.flying ? this.viewPitch : clamp(this.viewPitch, -1.3, 0.12);
+    this.forward = this.flying || !!this.driver;
+    this.pitch = this.forward ? this.viewPitch : clamp(this.viewPitch, -1.3, 0.12);
     this.zoom = 1;
     this.shiftX = this.shiftY = 0;
-    this.forward = this.flying;
   }
 
   /** Movement is in fractions of the width and height of the image. */
@@ -80,7 +83,14 @@ export class PhotoCamera {
       this.shiftX = clamp(this.shiftX + x, -0.42, 0.42);
       this.shiftY = clamp(this.shiftY + y, -0.42, 0.42);
     } else {
-      this.yaw = wrapAngle(this.yaw - x * 1.8 * this.ctl.camera.aspect / this.zoom);
+      this.yaw -= x * 1.8 * this.ctl.camera.aspect / this.zoom;
+      if (this.forward && this.driver) {
+        const centre = this.viewYaw - this.driver.pan, level = this.viewPitch - this.driver.pitch;
+        this.yaw = clamp(this.yaw, centre - DRIVER_PAN, centre + DRIVER_PAN);
+        this.pitch = clamp(this.pitch - y * 1.8 / this.zoom, level + DRIVER_DOWN, level + DRIVER_UP);
+        return;
+      }
+      this.yaw = wrapAngle(this.yaw);
       this.pitch = clamp(this.pitch - y * 1.8 / this.zoom, -UP, this.forward ? UP : 0.19);
     }
   }
@@ -92,6 +102,11 @@ export class PhotoCamera {
   toggleView(): void {
     this.forward = !this.forward;
     if (!this.forward) this.pitch = Math.min(0.19, this.pitch);
+    else if (this.driver) {
+      const centre = this.viewYaw - this.driver.pan;
+      this.yaw = centre + wrapAngle(this.yaw - centre);
+      this.move(0, 0, false);
+    }
   }
 
   /** Shorten the boom at the first wall, bridge deck, bank or patch of rising ground. */
@@ -113,10 +128,12 @@ export class PhotoCamera {
     const cam = this.ctl.camera;
     const pos = cam.position.copy(this.subject);
     const d = this.direction;
-    this.hidePlayer = this.forward;
-    const fromSeat = this.forward && this.flying;
-    if (fromSeat) {
-      // Keep the aircraft bank and the position of the selected lens on entry.
+    this.hidePlayer = this.forward && !this.driver;
+    const fromSeat = this.forward && (this.flying || this.driver);
+    if (this.forward && this.driver) {
+      this.driver.lens.frame(cam, this.driver.pan + this.yaw - this.viewYaw, this.driver.pitch + this.pitch - this.viewPitch);
+    } else if (fromSeat) {
+      // Match the vehicle bank and eye position on entry.
       pos.copy(this.saved.position);
       cam.quaternion.copy(this.saved.quaternion);
       cam.rotateOnWorldAxis(d.set(0, 1, 0), this.yaw - this.viewYaw);
@@ -136,7 +153,7 @@ export class PhotoCamera {
       this.hidePlayer = reach < 0.6;
     }
     if (!fromSeat) cam.rotation.set(this.pitch, this.yaw + Math.PI, 0, 'YXZ');
-    cam.near = fromSeat ? this.saved.near : 0.1;
+    if (!this.forward || !this.driver) cam.near = fromSeat ? this.saved.near : 0.1;
     const halfFov = fromSeat ? this.saved.fov / 2 : 29;
     cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(halfFov)) / this.zoom));
     // Lens shift keeps the horizon level and the boom fixed when composing off-centre.

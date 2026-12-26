@@ -131,7 +131,9 @@ export const OCCUPANT_RANGE = 60;
  * The driver's hands turn this far round the wheel at full lock (rad, clockwise for a right turn), which keeps the lower
  * hand above the cabin floor (the wheel's centre sits 0.1 m above it).
  */
-const WHEEL_LOCK = 0.5;
+export const WHEEL_LOCK = 0.5;
+// Over the normal 0..1 fade range. Keep the arms of the driver holding the wheel opaque at 20 cm.
+const AT_WHEEL = 2;
 
 type Gun = Exclude<WeaponId, 'fists'>;
 /**
@@ -270,7 +272,7 @@ function fadeNearLens(shader: THREE.WebGLProgramParametersWithUniforms): void {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <clipping_planes_fragment>',
     `#include <clipping_planes_fragment>
-if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && lensBayer4( gl_FragCoord.xy ) >= smoothstep( ${LENS_FADE_GONE.toFixed(2)}, ${LENS_FADE_FULL.toFixed(2)}, vViewPosition.z ) ) discard;`,
+if ( vViewPosition.z < ${LENS_FADE_FULL.toFixed(2)} && vInstanceFade < ${(AT_WHEEL - 0.5).toFixed(1)} && lensBayer4( gl_FragCoord.xy ) >= smoothstep( ${LENS_FADE_GONE.toFixed(2)}, ${LENS_FADE_FULL.toFixed(2)}, vViewPosition.z ) ) discard;`,
   );
 }
 
@@ -1341,6 +1343,10 @@ export class CrowdView {
   /** The scanned bodies that stand in for the figures here once they are loaded (avatars.ts). */
   readonly avatars = new AvatarCrowd((s) => {
     fadeNearLens(s);
+    // The driver's mouth can be ahead of the near plane in a low seat. Drop only the
+    // head in the colour pass. The cloth coordinates are the mesh's rest position.
+    s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 && vCloth.y > 1.0 ) discard;`);
     nightBounce(s, this.nightLight, this.sceneKey);
   }, fadeByInstance);
   /** The height on screen (pixels) of the person being posed. */
@@ -1372,6 +1378,9 @@ export class CrowdView {
   private camZ = 0;
   /** Also hidden: the player looking through a rifle scope from his own eye. */
   scopeHiddenId = -1;
+  driverSeat: Vehicle | null = null;
+  /** Set only on frames where the driver’s visible wing mirror refreshes. */
+  rear: THREE.Frustum | null = null;
   private frame = 0;
   private time = 0;
   /** The character this screen's player controls: dressed as the player, and the one a gun-pointed ped reacts to. */
@@ -2127,7 +2136,12 @@ export class CrowdView {
     const r = POSE_MARGIN * s;
     const a = S.sightA.set(x, y + 0.9 * s, z);
     const b = S.sightB.set(x + L.shadow.x * s, y, z + L.shadow.z * s);
-    for (const plane of S.sight.planes) if (plane.distanceToPoint(a) < -r && plane.distanceToPoint(b) < -r) return false;
+    for (const plane of S.sight.planes) {
+      if (plane.distanceToPoint(a) >= -r || plane.distanceToPoint(b) >= -r) continue;
+      if (!this.rear) return false;
+      for (const side of this.rear.planes) if (side.distanceToPoint(a) < -r) return false;
+      return true;
+    }
     return true;
   }
 
@@ -2212,7 +2226,7 @@ export class CrowdView {
         if (!v || v.removed || v.destroyed) continue;
         if ((v.pos.x - camX) ** 2 + (v.pos.z - camZ) ** 2 > OCCUPANT_RANGE * OCCUPANT_RANGE) continue;
         // A bike's or boat's riders fade with it (riders.ts RiderMount.level).
-        this.drawFade = v.spec.class === 'car' ? 1 : (riderMount(v)?.level ?? 1);
+        this.drawFade = v === this.driverSeat && c === this.player ? AT_WHEEL : v.spec.class === 'car' ? 1 : (riderMount(v)?.level ?? 1);
         const share = this.farShare(c, this.fades.get(c)!, dt);
         this.trackShot(c, dt);
         if (c !== this.player && !this.inSight(v.pos.x, v.pos.y, v.pos.z, c.appearance.height)) continue;

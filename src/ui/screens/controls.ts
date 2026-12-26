@@ -27,7 +27,7 @@ export function showControls(ctx: MenuCtx): void {
     ['Weapons', `1-${weaponKeyCount()}, ${k('KeyQ')}, wheel`],
     ['Side job / Street run', k('KeyT')],
     ['Phone (on foot) / Answer a call', k('Tab')],
-    ['Camera distance', k('KeyV')],
+    ['Camera view', k('KeyV')],
     ['Look back (in a vehicle)', `hold ${k('KeyC')}`],
     ['Map', k('KeyM')],
     ['Pause', `Esc / ${k('KeyP')}`],
@@ -48,7 +48,7 @@ export function showControls(ctx: MenuCtx): void {
     ['Weapons (LB in a vehicle)', 'LB / RB'],
     ['Horn (in a vehicle)', 'L3'],
     ['Headlights (in a vehicle)', 'B'],
-    ['Camera distance', 'R3'],
+    ['Camera view', 'R3'],
     ['Look back (in a vehicle)', 'hold R3'],
     ['Interact', 'D-pad up'],
     ['Radio', 'D-pad left/right'],
@@ -58,7 +58,7 @@ export function showControls(ctx: MenuCtx): void {
   ];
   const grid = (rows: Array<[string, string]>) => `<div class="keys">${rows.map(([a, b]) => `<div><span>${a}</span><span>${escapeHtml(b)}</span></div>`).join('')}</div>`;
   panel.innerHTML = `<h2>CONTROLS</h2><h3>Keyboard &amp; mouse</h3>${grid(kb)}<h3>Gamepad</h3>${grid(pad)}
-    <h3>Tips</h3><p>Steal any car with <kbd>${escapeHtml(k('KeyF'))}</kbd>, even with someone inside. Lose the cops by breaking line of sight or by driving into a Spray Shack. Hidden packages, stunt ramps and rampages are scattered across Saint-Azur. Drive a taxi or police car and press <kbd>${escapeHtml(k('KeyT'))}</kbd> for side jobs.</p>
+    <h3>Tips</h3><p>Steal any car with <kbd>${escapeHtml(k('KeyF'))}</kbd>, even with someone inside. In a road car, tap <kbd>${escapeHtml(k('KeyV'))}</kbd> or R3 to cycle between near chase, far chase and the driver's seat. Lose the cops by breaking line of sight or by driving into a Spray Shack. Hidden packages, stunt ramps and rampages are scattered across Saint-Azur. Drive a taxi or police car and press <kbd>${escapeHtml(k('KeyT'))}</kbd> for side jobs.</p>
     <h3>Street runs</h3><p>Choose a course from the title screen, or press <kbd>${escapeHtml(k('KeyT'))}</kbd> in an ordinary road car to find the nearest run. Stop in the start gate, then follow the gold route through every checkpoint in order. Brake before the corners and use the handbrake to turn sharply. Gold, silver and bronze finishes pay cash; your best time is saved. Press <kbd>${escapeHtml(k('KeyT'))}</kbd> again to cancel.</p>`;
   pushScrolling(ctx, el, panel);
 }

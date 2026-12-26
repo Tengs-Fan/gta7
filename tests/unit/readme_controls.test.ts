@@ -36,7 +36,7 @@ const ROW_OF: Record<ActionId, string> = {
   job: 'Start / cancel',
   phone: 'Phone',
   map: 'Map',
-  camera: 'Camera distance',
+  camera: 'Camera view',
   pause: 'Pause',
 };
 

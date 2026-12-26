@@ -2,6 +2,7 @@
 // satin trim and lit switches share a single draw. Coordinates are in metres.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const GRAIN = 0, SOFT = 1, STEEL = 2, VENEER = 3, CARBON = 4, LAMP = 5;
 export const REVERSE = 7, DRIVE = 8;
@@ -12,6 +13,26 @@ const tint = new THREE.Color();
 const matrix = new THREE.Matrix4(), rotation = new THREE.Euler();
 const face = (x: number, y: number, z: number, pitch = 0, yaw = 0, roll = 0) =>
   matrix.makeRotationFromEuler(rotation.set(pitch, yaw, roll, 'YXZ')).setPosition(x, y, z);
+
+// A single indexed template for the bevels. The trim takes a copy immediately,
+// so boxes of different sizes can use the same scratch positions and normals.
+function mould(g: THREE.BufferGeometry) {
+  const p = g.getAttribute('position'), n = g.getAttribute('normal');
+  const sign = Int8Array.from(p.array, Math.sign);
+  return (width: number, height: number, depth: number, r: number) => {
+    r = Math.min(r, width / 2, height / 2, depth / 2);
+    for (let i = 0; i < p.count; ++i) {
+      p.setXYZ(i,
+        sign[i * 3]! * (width / 2 - r) + r * n.getX(i),
+        sign[i * 3 + 1]! * (height / 2 - r) + r * n.getY(i),
+        sign[i * 3 + 2]! * (depth / 2 - r) + r * n.getZ(i));
+    }
+    return g;
+  };
+}
+
+const bevel = mould(mergeVertices(new RoundedBoxGeometry(1, 1, 1, 1, 0.125).deleteAttribute('uv')));
+const block = mould(new THREE.BoxGeometry());
 
 export class Trim {
   private readonly position: number[] = [];
@@ -48,7 +69,7 @@ export class Trim {
   }
 
   box(x: number, y: number, z: number, width: number, height: number, depth: number, paint: number, round = 0, material = GRAIN, pitch = 0, yaw = 0, roll = 0): void {
-    const g = round ? new RoundedBoxGeometry(width, height, depth, 1, round) : new THREE.BoxGeometry(width, height, depth);
+    const g = (round ? bevel : block)(width, height, depth, round);
     this.include(g, paint, material, face(x, y, z, pitch, yaw, roll));
   }
 
@@ -58,7 +79,7 @@ export class Trim {
     const along = b.clone().sub(a).normalize();
     const across = new THREE.Vector3(along.z, 0, -along.x).normalize();
     const top = new THREE.Vector3().crossVectors(along, across);
-    const g = new RoundedBoxGeometry(width, depth, a.distanceTo(b), 1, round);
+    const g = bevel(width, depth, a.distanceTo(b), round);
     this.include(g, paint, material, matrix.makeBasis(across, top, along).setPosition(a.lerp(b, 0.5)));
   }
 
