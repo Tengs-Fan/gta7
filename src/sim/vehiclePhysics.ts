@@ -1,9 +1,11 @@
 // Arcade vehicle dynamics and collision response (static world and vehicle vs vehicle).
 
 import { circleVsObb, makeContact, obbBounds, obbVsObb, type AABB, type Contact, type OBB } from '../core/collision';
-import { clamp, damp, dampAngle, moveTowards, wrapAngle } from '../core/math';
+import { clamp, damp, dampAngle, moveTowards, smoothstep, wrapAngle } from '../core/math';
 import { isTrunk, obbVsBox, type StaticCollider } from '../world/colliders';
 import { DECK_SLAB, WATER_Y } from '../world/constants';
+import { BRIDGE_BOX, KESTREL_BOX, kestrelRoadEdge } from '../world/country/kestrel';
+import { rectContains } from '../world/layout';
 import { inPlanRect, obbVsPlanRect, worldBounds } from '../world/frame';
 import type { StaticWorld } from '../world/staticWorld';
 import { bikeTouchdown, stepBike } from './bikePhysics';
@@ -432,6 +434,9 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): v
   const slipNow = drift ? Math.atan2(v.vel.x * -fz + v.vel.z * fx, Math.abs(vF)) : 0;
   const tyres = flatTyreEffect(v);
   const loose = v.loose > 0;
+  // Wet needles and scree take grip away progressively as the wheels leave Kestrel Road.
+  const surface = rectContains(KESTREL_BOX, oldX, oldZ) && !rectContains(BRIDGE_BOX, oldX, oldZ) && world.layout.plan.name === 'lakefront'
+    ? 1 - 0.32 * smoothstep(0.3, 2.5, kestrelRoadEdge(oldX, oldZ)) : 1;
 
   if (!v.airborne) {
     // --- Yaw (kinematic bicycle model limited by tyre grip) ---
@@ -440,7 +445,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): v
     const maxSteer = steerLimit(s, speedAbs);
     const delta = -v.steer * maxSteer;
     let yawTarget = (vF * Math.tan(delta)) / wheelbase + tyres.pull * Math.min(1, speedAbs / 12);
-    const gripLimit = ((handbrake ? 2.0 : 1.12) * s.grip * v.tune.grip * tyres.grip) / Math.max(speedAbs, 2.5);
+    const gripLimit = ((handbrake ? 2.0 : 1.12) * s.grip * v.tune.grip * tyres.grip * surface) / Math.max(speedAbs, 2.5);
     yawTarget = clamp(yawTarget, -gripLimit, gripLimit);
     if (drift) {
       // Yaw assist into the slide, easing off as the slip angle passes DRIFT_SLIP so the tail does not swing all the
@@ -515,7 +520,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost): v
     vF = moveTowards(vF, 0, friction * dt);
 
     // --- Lateral grip ---
-    const grip = v.tune.grip * (drift ? s.grip * DRIFT_GRIP : handbrake ? s.grip * 0.3 : v.destroyed || v.flipped || v.toppled ? s.grip * 1.5 : s.grip * tyres.grip) * (1 - 0.4 * wade) * (loose ? JOLT_GRIP : 1);
+    const grip = v.tune.grip * (drift ? s.grip * DRIFT_GRIP : handbrake ? s.grip * 0.3 : v.destroyed || v.flipped || v.toppled ? s.grip * 1.5 : s.grip * tyres.grip) * (1 - 0.4 * wade) * (loose ? JOLT_GRIP : 1) * surface;
     const skidLat = Math.abs(vR);
     const vR0 = vR;
     // A tyre pulls sideways only as it slips: with a player at the wheel a car up to speed runs up to SLIP_PEAK off its

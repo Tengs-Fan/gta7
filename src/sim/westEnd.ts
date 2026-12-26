@@ -3,6 +3,7 @@
 import { HARBOUR, harbourZone } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT } from '../world/country/inlet';
 import { RAVEN } from '../world/country/raven';
+import { KESTREL } from '../world/country/kestrel';
 import type { Marker } from './interactions';
 import { registerSaveCodec } from './saveExt';
 
@@ -16,7 +17,7 @@ registerSaveCodec({
   serialize(sim) {
     const p = sim.players[0]!.pos();
     const zone = harbourZone(sim.world.layout, p.x, p.z);
-    return zone === HARBOUR || zone === RAVEN || zone === KILN_POINT || zone === GLASS_INLET ? WEST_END.id : undefined;
+    return zone === HARBOUR || zone === RAVEN || zone === KESTREL || zone === KILN_POINT || zone === GLASS_INLET ? WEST_END.id : undefined;
   },
   parse: (raw) => raw === WEST_END.id ? WEST_END.id : undefined,
   apply(sim) {

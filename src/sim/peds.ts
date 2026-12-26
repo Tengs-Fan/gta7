@@ -4,6 +4,7 @@ import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { isRavenHead } from '../world/country/raven';
+import { isKestrel } from '../world/country/kestrel';
 import { hashInts } from '../world/layout';
 import type { WalkEdge } from '../world/sidewalks';
 import { makeBrain, type PedBrain } from './brains';
@@ -586,7 +587,9 @@ export class PedSystem {
       if (!pt) return null;
       const d = Math.hypot(pt.x - pp.x, pt.z - pp.z);
       if (d < near) continue;
-      const trail = sim.world.layout.plan.name === 'lakefront' && isRavenHead(pt.x, pt.z);
+      const west = sim.world.layout.plan.name === 'lakefront';
+      const summit = west && isKestrel(pt.x, pt.z);
+      const trail = summit || (west && isRavenHead(pt.x, pt.z));
       const eye = trail ? sim.world.groundHeight(pt.x, pt.z) + 1 : 1;
       if (!this.arriving && d < (lead > 0 ? AHEAD_SEEN : NEAR_SEEN) && sim.isVisible(pt.x, eye, pt.z)) continue;
       // Never closer to another player, or nearer in his view, than the spawn ring allows round this one.
@@ -596,7 +599,8 @@ export class PedSystem {
       // The whole county population would otherwise fill the only trail in reach, all walking uphill.
       if (trail) {
         const h = sim.clock.hours;
-        const gap = h < 6 || h >= 21 || sim.weather.state.rain > 0.4 ? 40 : 17;
+        const quiet = h < 6 || h >= 21 || sim.weather.state.rain > 0.4;
+        const gap = summit ? (quiet ? 58 : 31) : (quiet ? 40 : 17);
         if (sim.characters.some((c) => !c.removed && c.owner === 'ped' && Math.hypot(c.pos.x - pt.x, c.pos.z - pt.z) < gap)) continue;
         if (sim.rng.chance(0.5)) return this.makeWalker(pt.x, pt.z, pt.b, pt.a);
       }

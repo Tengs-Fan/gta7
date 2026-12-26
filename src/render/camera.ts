@@ -13,6 +13,7 @@ import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
 import { CURB_H, GRAVITY, WATER_Y } from '../world/constants';
 import { CREST, SPAN } from '../world/country/narrows';
+import { BRIDGE_BOX, KESTREL_BOX } from '../world/country/kestrel';
 import { CAR_GAP, CAR_LENGTH, railAt, trainAt } from '../world/monorail';
 import { worldBounds } from '../world/frame';
 import { inOrbit, ORBIT_TOP } from '../world/orbit';
@@ -548,6 +549,8 @@ export function floorAt(world: StaticWorld, x: number, z: number, subjectY: numb
 
 /** The highest the terrain reaches (curbs, rises, decks, ramps; see StaticWorld.groundHeight) over the box x0..x1, z0..z1. */
 function terrainTop(world: StaticWorld, x0: number, z0: number, x1: number, z1: number): number {
+  // Check the actual cliff or curved bridge under the sight line in this corner of the world.
+  if (x0 <= KESTREL_BOX.maxX && x1 >= KESTREL_BOX.minX && z0 <= BRIDGE_BOX.maxZ && z1 >= KESTREL_BOX.minZ && world.layout.plan.name === 'lakefront') return Infinity;
   let top = CURB_H + Math.max(riseTop(world.layout.rises, x0, z0, x1, z1), riseTop(world.layout.country.rises, x0, z0, x1, z1));
   if (x0 <= SPAN.maxX && x1 >= SPAN.minX && z0 <= SPAN.maxZ && z1 >= SPAN.minZ) top = Math.max(top, CURB_H + CREST);
   for (const d of world.layout.decks) {

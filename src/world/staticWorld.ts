@@ -16,6 +16,10 @@ import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
 import { harbourBuildings, harbourWater, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
 import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
+import { KESTREL_BOX, kestrelGround, kestrelRay, kestrelRoadEdge, kestrelSlide } from './country/kestrel';
+import { addKestrelBridgeColliders, BRIDGE_BOX, BRIDGE_CHANNEL, BRIDGE_SLAB, bridgeHeight, KESTREL_BRIDGE, KESTREL_HALF } from './country/kestrelBridge';
+import { addKestrelVenueColliders } from './country/kestrelVenues';
+import { addKestrelSafetyColliders } from './country/kestrelSafety';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
 import { marketStalls, STALL } from './quays';
@@ -172,6 +176,9 @@ export class StaticWorld {
       this.grid.addBox(x - half, z - post, x + half, z + post, clearance, top, 'wall');
       addNarrowsColliders(this.grid);
       addWayfindingColliders(this);
+      addKestrelBridgeColliders(this.grid);
+      addKestrelSafetyColliders(this.grid);
+      addKestrelVenueColliders(this.grid);
     }
     if (this.orbit) {
       const r = this.layout.buildings.find(b => b.id === ORBIT_BUILDING)!.tiers[0]!;
@@ -502,6 +509,7 @@ export class StaticWorld {
       return CURB_H + riseAt(this.layout.rises, x, z);
     }
     if (x < b.landMinX || z < b.landMinZ || z > b.landMaxZ || x > b.beachEndX) {
+      if (x <= KESTREL_BOX.maxX && z <= KESTREL_BOX.maxZ && this.layout.plan.name === 'lakefront') return kestrelGround(x, z);
       if (x <= RAVEN_BOX.maxX && z < RAVEN_BOX.maxZ && this.layout.plan.name === 'lakefront') return ravenGround(x, z);
       const h = headlandAt(this.layout, x, z);
       if (h && x <= QUAY.maxX) return pavements.some(r => rectContains(r, x, z)) ? CURB_H : 0;
@@ -514,7 +522,7 @@ export class StaticWorld {
     return CURB_H + riseAt(this.layout.rises, x, z);
   }
 
-  /** Highest surface at (x, z). A reference height below the Narrows slab follows the channel underneath. */
+  /** Highest surface at (x, z). Below a high bridge's slab, follow the channel underneath. */
   groundHeight(x: number, z: number, levelY = Infinity): number {
     const base = this.baseGround(x, z);
     const s = this.surfaces;
@@ -532,6 +540,11 @@ export class StaticWorld {
         const rise = narrowsRise(x);
         if (x > CHANNEL.minX && x < CHANNEL.maxX && levelY < rise - SLAB) continue;
         h = Math.max(h, d.y + rise);
+      } else if (d.name === KESTREL_BRIDGE) {
+        if (!rectContains(d.rect, x, z)) continue;
+        const road = bridgeHeight(z);
+        if (z > BRIDGE_CHANNEL.minZ && z < BRIDGE_CHANNEL.maxZ && levelY < road - BRIDGE_SLAB) continue;
+        h = Math.max(h, d.y + road);
       } else if (d.y > h && inPlanRect(d.frame, d.rect, x, z)) h = d.y;
     }
     const ramps = this.layout.ramps;
@@ -549,6 +562,7 @@ export class StaticWorld {
 
   /** The way down and the slope where the ground at (x, z) is too steep to stand on (a bluff's face, world/bluffs.ts); null everywhere else. */
   slideAt(x: number, z: number): { x: number; z: number; slope: number } | null {
+    if (x <= KESTREL_BOX.maxX && z <= KESTREL_BOX.maxZ && this.layout.plan.name === 'lakefront') return kestrelSlide(x, z);
     return this.layout.plan.bluffs ? slideAt(this.layout.rises, x, z) : null;
   }
 
@@ -558,6 +572,10 @@ export class StaticWorld {
   }
 
   isOnRoad(x: number, z: number): boolean {
+    if (x <= KESTREL_BOX.maxX && z <= BRIDGE_BOX.maxZ && this.layout.plan.name === 'lakefront') {
+      if (rectContains(BRIDGE_BOX, x, z)) return Math.abs(x + 2712) <= KESTREL_HALF;
+      if (rectContains(KESTREL_BOX, x, z)) return kestrelRoadEdge(x, z) <= 0;
+    }
     return this.roads.isOnRoad(x, z);
   }
 
@@ -712,7 +730,10 @@ export class StaticWorld {
   riseRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t0: number, t1: number): number {
     const city = riseRay(this.layout.rises, ox, oy, oz, dx, dy, dz, t0, t1);
     const county = riseRay(this.layout.country.rises, ox, oy, oz, dx, dy, dz, t0, city >= 0 ? city : t1, this.countyFloor);
-    return county >= 0 ? county : city;
+    const hit = county >= 0 ? county : city;
+    if (this.layout.plan.name !== 'lakefront') return hit;
+    const peak = kestrelRay(ox, oy, oz, dx, dy, dz, t0, hit >= 0 ? hit : t1);
+    return peak >= 0 ? peak : hit;
   }
 
   /**

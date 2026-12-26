@@ -6,6 +6,9 @@ import { addProp, mkRect, rectContains, rectCZ, type CityLayout, type Rect } fro
 import { GLASS_INLET, INLET_ROADS, KILN_POINT, layInlet, onInlet } from './inlet';
 import { NARROWS, SPAN } from './narrows';
 import { isRavenHead, plantRavenHead, RAVEN } from './raven';
+import { isKestrel, KESTREL, KESTREL_BOX } from './kestrel';
+import { layKestrelBridge } from './kestrelBridge';
+import { plantKestrel } from './kestrelForest';
 import type { CountryRoad } from './index';
 
 export const HARBOUR = 'Cedar Harbour';
@@ -21,6 +24,7 @@ export const ROWS = [16, 116, 216];
 
 export function harbourZone(layout: CityLayout, x: number, z: number): string | null {
   if (x > SPAN.maxX || layout.plan.name !== 'lakefront') return null;
+  if (isKestrel(x, z)) return KESTREL;
   if (isRavenHead(x, z)) return RAVEN;
   if (onInlet(x, z)) return z > 340 ? KILN_POINT : HARBOUR;
   if (x >= -2890 && x < -2590 && z > QUAY.maxZ && z < 357) return GLASS_INLET;
@@ -30,6 +34,7 @@ export function harbourZone(layout: CityLayout, x: number, z: number): string | 
 /** The channel, the floatplane berth and the sailing circuit belong to the western waterfront.
  * Only used over open water. Dry land still decides where an autosave should resume. */
 export function harbourWater(x: number, z: number): string | null {
+  if (rectContains(KESTREL_BOX, x, z, 18)) return KESTREL;
   if (x > -2330 || x < -3200 || z < -590 || z > 760) return null;
   if (z < -120) return RAVEN;
   if (x < QUAY.minX && Math.abs(z - CEDAR_LANDING.z) < 72 && x > CEDAR_PIER_HEAD.minX - 65) return CEDAR_PIER;
@@ -175,6 +180,8 @@ export function layHarbour(layout: CityLayout, region: string): void {
   }
   plantRavenHead(layout);
   layInlet(layout);
+  layKestrelBridge(layout);
+  plantKestrel(layout);
 }
 
 // The white truck sign by the market, and the loading bay on Pacific Way.

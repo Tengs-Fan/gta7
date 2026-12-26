@@ -5,6 +5,7 @@ import { addProp, mkRect, rectContains, type CityLayout } from '../layout';
 import { LineIndex } from '../outline';
 import { valueNoise } from './lakeland';
 import { TRAM_STOPS } from './kestrelLift';
+import { BRIDGE_BOX } from './kestrelBridge';
 import {
   KESTREL_BOX, KESTREL_TRAIL, kestrelGround, kestrelRoadEdge, kestrelTrailEdge, LODGE, LODGE_PAD,
   SUMMIT, TRAM_PADS, TURNOUTS,
@@ -16,7 +17,8 @@ const jumps = new LineIndex([Float64Array.of(-2695, -719, -2644, -699), Float64A
 const turn = Math.PI * 2;
 
 function reserved(x: number, z: number, clear: number): boolean {
-  return lift.dist(x, z) < 7 + clear || jumps.dist(x, z) < 5 || rectContains(LODGE_PAD, x, z, 6 + clear)
+  return rectContains(BRIDGE_BOX, x, z, clear) || lift.dist(x, z) < 7 + clear || jumps.dist(x, z) < 5
+    || rectContains(LODGE_PAD, x, z, 6 + clear)
     || TRAM_PADS.some((pad) => rectContains(pad, x, z, 3 + clear))
     || Math.hypot(x - SUMMIT.x, z - SUMMIT.z) < 9 + clear
     || kestrelRoadEdge(x, z) < clear || kestrelTrailEdge(x, z) < clear;

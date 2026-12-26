@@ -8,6 +8,7 @@ import type { Rng } from '../core/rng';
 import type { CityShape, Face } from './cityShape';
 import { PED_INSET, WATER_Y } from './constants';
 import { INLET_BOX } from './country/inlet';
+import { KESTREL_BOX } from './country/kestrel';
 import { QUAY } from './country/harbour';
 import { countryGround } from './country';
 import { inPlanRect } from './frame';
@@ -46,6 +47,8 @@ export class SidewalkGraph {
   private readonly streetEdges: Array<[number, number]> = [];
   /** Les Collines County's: its footpaths' edges pedestrians spawn on there (the verges are not among them). */
   readonly countyWalkEdges: Array<[number, number]> = [];
+  /** Keep the isolated high trail out of the county's random edge pool. */
+  private readonly summitWalkEdges: Array<[number, number]> = [];
   /** The nodes of the ways off the street, over the squares and round the quays (squares.ts): what the place is. */
   readonly squareNodes = new Map<number, SquareUse>();
   private readonly county: CityLayout['country'];
@@ -343,7 +346,7 @@ export class SidewalkGraph {
       const mz = (w.az + w.bz) / 2;
       // A footpath over a road is a crosswalk on the light of the junction nearest it (a town's arms).
       if (roads.isOnRoad(mx, mz)) this.link(a, b, true, Math.abs(w.bx - w.ax) > Math.abs(w.bz - w.az) ? 'NS' : 'EW', roads.nearestNode(mx, mz).id);
-      else this.link(a, b, false, null, -1, w.spawn ? this.countyWalkEdges : null);
+      else this.link(a, b, false, null, -1, w.spawn ? this.countryEdges(mx, mz) : null);
     }
   }
 
@@ -399,11 +402,15 @@ export class SidewalkGraph {
     return best;
   }
 
+  private countryEdges(x: number, z: number): Array<[number, number]> {
+    return rectContains(KESTREL_BOX, x, z) ? this.summitWalkEdges : this.countyWalkEdges;
+  }
+
   /** The pavement (no crossing) nearest to (x, z), by its ends; null when none is within `reach` m. */
   nearestWalk(x: number, z: number, reach: number): readonly [number, number] | null {
     let best: readonly [number, number] | null = null;
     let bd = reach;
-    for (const e of x <= INLET_BOX.maxX || rectContains(this.county.bounds, x, z) ? this.countyWalkEdges : this.walkEdges) {
+    for (const e of x <= INLET_BOX.maxX || rectContains(this.county.bounds, x, z) ? this.countryEdges(x, z) : this.walkEdges) {
       const [a, b] = [this.nodes[e[0]]!, this.nodes[e[1]]!];
       const d = pointSegDist(x, z, a.x, a.z, b.x, b.z);
       if (d >= bd) continue;
@@ -418,10 +425,10 @@ export class SidewalkGraph {
    * County its own (none there, none drawn, where none of its footpaths is in reach).
    */
   randomPointNear(rng: Rng, px: number, pz: number, minD: number, maxD: number): { a: number; b: number; t: number; x: number; z: number } | null {
-    const pool = px <= INLET_BOX.maxX || rectContains(this.county.bounds, px, pz) ? this.countyWalkEdges : this.streetEdges;
+    const pool = px <= INLET_BOX.maxX || rectContains(this.county.bounds, px, pz) ? this.countryEdges(px, pz) : this.streetEdges;
     if (pool.length === 0) return null;
     const near = ([a, b]: readonly [number, number]) => pointSegDist(px, pz, this.nodes[a]!.x, this.nodes[a]!.z, this.nodes[b]!.x, this.nodes[b]!.z) <= maxD;
-    if (pool === this.countyWalkEdges && !pool.some(near)) return null;
+    if (pool !== this.streetEdges && !pool.some(near)) return null;
     for (let tries = 0; tries < 40; tries++) {
       const [a, b] = rng.pick(pool);
       const na = this.nodes[a]!;

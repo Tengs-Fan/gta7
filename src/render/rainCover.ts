@@ -4,6 +4,7 @@
 
 import { GARAGE_EAVE, GARAGE_ROOF, type StaticWorld } from '../world/staticWorld';
 import { NARROWS, narrowsRise } from '../world/country/narrows';
+import { bridgeHeight, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
 import { harbourBuildings } from '../world/country/harbour';
 import { SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
 import { CURB_H } from '../world/constants';
@@ -57,10 +58,11 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL): CoverMap {
     for (let k = 0; k < SILOS.count; k++) drum(SILOS.x + (2 * k + 1 - SILOS.count) * SILOS.r, SILOS.z, SILOS.r, 32);
   }
   for (const d of L.decks) {
-    if (d.name === NARROWS) {
+    if (d.name === NARROWS || d.name === KESTREL_BRIDGE) {
       squaresOfRect(grid, d.frame, d.rect, (k) => {
-        const x = map.minX + (k % width + 0.5) * cell;
-        map.data[k] = Math.max(map.data[k]!, d.y + narrowsRise(x));
+        const rise = d.name === NARROWS ? narrowsRise(map.minX + (k % width + 0.5) * cell)
+          : bridgeHeight(map.minZ + (Math.floor(k / width) + 0.5) * cell);
+        map.data[k] = Math.max(map.data[k]!, d.y + rise);
       });
     } else cover(d.frame, d.rect, d.y);
   }

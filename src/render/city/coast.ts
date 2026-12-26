@@ -5,6 +5,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import { CURB_H, DECK_SLAB, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../world/constants';
 import { NARROWS } from '../../world/country/narrows';
+import { KESTREL_BRIDGE } from '../../world/country/kestrelBridge';
 import { frameAt, IDENTITY, inPlanRect, type Frame, localX, localZ, rectCentre, worldBounds, worldX, worldZ } from '../../world/frame';
 import { PARAPET_H, PARAPET_T, rectContains, type CityLayout, type Rect, type RoadLine } from '../../world/layout';
 import { foreshoreReach, shores, type Shore } from '../../world/shore';
@@ -76,8 +77,8 @@ export function buildCoast(view: CityView): void {
   // On a plan the city's bridges follow their streets; the county's, and all of the grid's, lie along the axes.
   const spans = layout.shape ? streetSpans(layout) : [];
   const own = (r: Rect) => layout.shape === null || r.minX < layout.bounds.landMinX;
-  // The Narrows slab follows a vertical curve and is built with its suspension towers.
-  const decks = layout.decks.filter((d) => d.bridge && d.name !== NARROWS && own(worldBounds(d.frame, d.rect)));
+  // The two high bridges follow vertical curves and are built with their own steelwork.
+  const decks = layout.decks.filter((d) => d.bridge && d.name !== NARROWS && d.name !== KESTREL_BRIDGE && own(worldBounds(d.frame, d.rect)));
   const group = (r: Rect) => {
     // A parapet goes with the deck it lies along; the lookout's rail, on no deck, with its own cell.
     const deck = decks.find((d) => r.minX < d.rect.maxX + 0.5 && r.maxX > d.rect.minX - 0.5 && r.minZ < d.rect.maxZ + 0.5 && r.maxZ > d.rect.minZ - 0.5);

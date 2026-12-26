@@ -49,6 +49,12 @@ function plaza(x: number, z: number): number {
 
 /** Negative inside the paved trail, the bike turnout or a summit path. */
 export function trailEdge(x: number, z: number): number {
+  // Carry the asphalt across the north shoulder to Kestrel Bridge. Plant from the
+  // original footprint so the pre-existing forest and boulders keep their locations.
+  return Math.min(parkEdge(x, z), Math.max(Math.abs(x + 2712) - 5.5, -375 - z, z + 369));
+}
+
+function parkEdge(x: number, z: number): number {
   const neck = Math.max(Math.abs(x - X) - 5, -66 - z);
   const t = TRAILHEAD;
   const parking = Math.max(x - t.maxX, t.minX - x, t.minZ - z, z - t.maxZ);
@@ -128,7 +134,7 @@ function granite(layout: CityLayout, rng: Rng): void {
         const x = ax + rng.range(-5, 5);
         const z = az + rng.range(-5, 5);
         const y = ravenGround(x, z);
-        if (y < -3 || y > 3.5 || trailEdge(x, z) < 3.5) continue;
+        if (y < -3 || y > 3.5 || parkEdge(x, z) < 3.5) continue;
         const size = rng.chance(0.38) ? rng.range(0.94, 3.25) : rng.range(0.22, 0.86);
         const rock = { x, y, z, size, yaw: rng.range(0, TAU), variant: rng.int(0, 2), tint: rng.next() };
         if (size < 0.9) stones.push(rock);
@@ -155,7 +161,7 @@ export function plantRavenHead(layout: CityLayout): void {
   }
   const tree = (x: number, z: number, size: number) => {
     const y = ravenGround(x, z);
-    if (y < 0 || trailEdge(x, z) < 3.3 || bankEdge(x, z) < 0.1 || plaza(x, z) < 22) return;
+    if (y < 0 || parkEdge(x, z) < 3.3 || bankEdge(x, z) < 0.1 || plaza(x, z) < 22) return;
     // Frame the skyline to the south, the Narrows to the east and a view north over open water.
     const { x: px, z: pz } = PAVILION;
     if (Math.abs(x - px) < 8 + Math.abs(z - pz) * 0.23 || (x > px && Math.abs(z - pz) < 6 + (x - px) * 0.25)) return;
@@ -172,7 +178,7 @@ export function plantRavenHead(layout: CityLayout): void {
     const x = rng.range(minX, maxX);
     const z = rng.range(minZ, maxZ);
     const y = ravenGround(x, z);
-    if (y < 0 || trailEdge(x, z) < 1.75 || plaza(x, z) < 22) continue;
+    if (y < 0 || parkEdge(x, z) < 1.75 || plaza(x, z) < 22) continue;
     addProp(layout, 'bush', x, z, rng.range(0, TAU), rng.range(0.66, 1.38), y - 0.05);
   }
   // Small seating groups just under the pavilion eaves, facing out over the city and the sound.
@@ -184,7 +190,7 @@ export function plantRavenHead(layout: CityLayout): void {
     const yaw = Math.atan2(X - p.x, Z - p.z);
     const x = p.x - Math.sin(yaw) * 7.8;
     const z = p.z - Math.cos(yaw) * 7.8;
-    if (trailEdge(x, z) <= 0.7) continue;
+    if (parkEdge(x, z) <= 0.7) continue;
     const y = ravenGround(x, z);
     if (y >= 0) addProp(layout, 'lamp', x, z, yaw, 1, y);
   }

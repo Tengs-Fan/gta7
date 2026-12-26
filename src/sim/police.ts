@@ -5,6 +5,7 @@ import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards, pointSegDist, wrapAngle } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
+import { KESTREL_BOX, kestrelTop } from '../world/country/kestrel';
 import { inPlanRect, localX, localZ, toWorld } from '../world/frame';
 import { rectContains, type Deck } from '../world/layout';
 import { type Lane, laneDist, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../world/roads';
@@ -2036,6 +2037,7 @@ export class PoliceSystem {
   /** Top of the highest static obstacle within a helicopter's rotor reach of (x, z). */
   private skyTop(x: number, z: number): number {
     let top = -Infinity;
+    if (rectContains(KESTREL_BOX, x, z, HELI_PAD) && this.sim.world.layout.plan.name === 'lakefront') top = kestrelTop(x, z, HELI_PAD);
     this.sim.world.grid.query(x - HELI_PAD, z - HELI_PAD, x + HELI_PAD, z + HELI_PAD, (c) => {
       if (c.y1 > top) top = c.y1;
     });
