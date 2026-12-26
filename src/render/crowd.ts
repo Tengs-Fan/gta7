@@ -3000,7 +3000,7 @@ export class CrowdView {
       load.canopy = moveTowards(load.canopy ?? want, want, this.dt / 0.9);
       if (load.canopy > 0) {
         const clear = roomAbove(c, this.everyone, this.loads);
-        load.raised = moveTowards(load.raised ?? clear, clear, this.dt * 4);
+        load.raised = moveTowards(load.raised ?? clear, clear, this.dt * 1.6);
         this.drawShape = holdUmbrella(b, a, c.id, this.time, load.canopy, this.weather.wind, S.inst, load.raised);
         const fade = this.drawFade;
         this.drawFade *= smoothstep(0.14, 0.23, load.canopy) * smoothstep(CARRY_PIXELS, 36, this.tall);

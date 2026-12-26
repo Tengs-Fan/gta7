@@ -36,10 +36,13 @@ describe('umbrellas on a rainy street', () => {
     const load = { worn: null, held: null, heldColour: 0, wornColour: 0, canopy: 1 };
     const loads = new WeakMap([[a, load], [b, load]]);
     expect(roomAbove(a, [a, b], loads)).toBe(0);
-    expect(roomAbove(b, [b, a], loads)).toBe(1);
+    expect(roomAbove(b, [b, a], loads)).toBeCloseTo(0.46);
+    const c = new Character(3, 'civilian', 1.8, 0, 1, outfit);
+    const trio = new WeakMap([[a, load], [b, { ...load, raised: 0.46 }], [c, load]]);
+    expect(roomAbove(c, [c, b, a], trio)).toBe(0.51);
     a.pos.x = 2.5;
     expect(roomAbove(b, [a, b], loads)).toBeGreaterThan(0);
-    expect(roomAbove(b, [a, b], loads)).toBeLessThan(1);
+    expect(roomAbove(b, [a, b], loads)).toBeLessThan(0.46);
     a.pos.x = 3;
     expect(roomAbove(b, [a, b], loads)).toBe(0);
     a.pos.x = 0;

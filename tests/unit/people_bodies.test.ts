@@ -63,7 +63,7 @@ describe('scanned bodies', () => {
       for (const lift of [0.15, 0.32, 0.5, 0.68, 0.9, 1]) {
         body.pose(act, STEP, lift, lift === 0.15, flat);
         body.headTurn(q);
-        for (const sign of [-1, 1]) for (const raised of [0, 1]) {
+        for (const sign of [-1, 1]) for (const raised of [0, 0.51]) {
           const open = holdUmbrella(body, act, i, lift, lift, { x: -8 * sign, z: 9 * sign }, grip, raised);
           local.copy(grip).invert();
           // Measure the skull in the umbrella frame. The rim spreads out as the runner slides up.
