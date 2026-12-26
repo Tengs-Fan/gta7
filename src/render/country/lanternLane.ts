@@ -18,7 +18,7 @@ const WHITE: RGB = [1, 1, 1], GOLD: RGB = [0.93, 0.51, 0.155], OAK: RGB = [0.44,
 const IRON: RGB = [0.041, 0.067, 0.069], BRASS: RGB = [0.61, 0.35, 0.112], BONE: RGB = [0.91, 0.83, 0.59];
 const JADE: RGB = [0.027, 0.257, 0.211], BLUE: RGB = [0.08, 0.21, 0.235], RED: RGB = [0.67, 0.079, 0.036];
 const SILK: RGB[] = [WHITE, [1, 0.11, 0.028], [1, 0.58, 0.15], [0.91, 0.052, 0.026]];
-const POT: V = [-2784.68, NOODLES.top - CURB_H, NOODLES.cook.z - 0.58];
+const POT: V = [NOODLES.kettle.x, NOODLES.top - CURB_H, NOODLES.kettle.z];
 
 function uv([x, y, w, h]: Cell): number[] {
   const l = (x + 3) / SIZE, r = (x + w - 3) / SIZE, b = 1 - (y + h - 3) / SIZE, t = 1 - (y + 3) / SIZE;

@@ -636,7 +636,7 @@ export class AudioEngine {
     if (this.barks!.mouth(c.id, out)) return true;
     // Counter staff have a speaking gesture but no story contact or mission dialogue partner.
     const staff = c.shopAct === 3 ? c.brain : null;
-    const name = staff?.elmJob === 'cook' ? COOK : staff?.kestrel === 'barista' ? BARISTA : speaksAs(c);
+    const name = staff?.elmJob === 'cook' ? (staff.windowCook ?? COOK) : staff?.kestrel === 'barista' ? BARISTA : speaksAs(c);
     const met = !!c.talk?.speaks && c.talk.to.isPlayer;
     if (c.isPlayer || (!name && !met && !(c.vehicle && c.vehicle === ridesWith))) return false;
     const speaker = this.dialogue!.mouth(out);

@@ -3,6 +3,7 @@
 import { Matrix4, Vector3 } from 'three';
 import { smoothstep } from '../../core/math';
 import type { Character } from '../../sim/entities';
+import { NOODLES } from '../../world/country/lanternLane';
 import { ELM_COOK, ELM_POT, ELM_RADIO, ELM_TECH } from '../../world/eastElm';
 import type { Body } from './body';
 import { LADLE } from './carry';
@@ -41,11 +42,12 @@ export class ElmHands {
     const cook = b.elmJob === 'cook';
     const spot = cook ? ELM_COOK : ELM_TECH;
     const object = cook ? ELM_POT : ELM_RADIO;
-    const yaw = b.spotYaw - spot.yaw;
+    const yaw = b.windowCook ? Math.PI : b.spotYaw - spot.yaw;
     const { tip, place, pole, axis, side, ahead, frame } = this;
     side.set(Math.cos(yaw), 0, -Math.sin(yaw));
     ahead.set(Math.sin(yaw), 0, Math.cos(yaw));
-    tip.set(b.spotX, c.pos.y + object.y, b.spotZ).addScaledVector(side, object.x - spot.x).addScaledVector(ahead, object.z - spot.z);
+    if (b.windowCook) tip.set(NOODLES.kettle.x, NOODLES.top + NOODLES.kettle.broth, NOODLES.kettle.z);
+    else tip.set(b.spotX, c.pos.y + object.y, b.spotZ).addScaledVector(side, object.x - spot.x).addScaledVector(ahead, object.z - spot.z);
     const turn = time * (cook ? 2.7 : 7.4);
     const glance = smoothstep(0.61, 0.87, Math.sin(time * 1.3));
     if (cook) {
@@ -53,7 +55,7 @@ export class ElmHands {
       const stir = 1 - smoothstep(0, 0.6, pause);
       tip.addScaledVector(side, (0.085 * Math.cos(turn) - 0.05) * stir).addScaledVector(ahead, 0.09 * Math.sin(turn) * stir);
       tip.y -= 0.147 - (0.101 + 0.026 * Math.cos(turn)) * stir;
-      axis.copy(side).multiplyScalar(-0.815).addScaledVector(ahead, 0.25).addScaledVector(Y, 0.605).normalize();
+      axis.copy(side).multiplyScalar(-0.815).addScaledVector(ahead, b.windowCook ? -0.42 : 0.25).addScaledVector(Y, 0.605).normalize();
     } else {
       tip.addScaledVector(ahead, 0.062 * glance);
       tip.y += 0.11 * glance;

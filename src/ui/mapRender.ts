@@ -1,6 +1,5 @@
 // The radar's picture of the map (cityMap.ts draws it) and the icons on it, shared by the radar and the full-screen map.
 
-import { rayObb3 } from '../core/collision';
 import { formatMoney, pointSegDist, type V2 } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { BEACONS } from '../sim/activities/beaconRun';
@@ -8,8 +7,8 @@ import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/
 import { TRAM_GATE_R, TRAM_PATH, TRAM_STEPS } from '../sim/activities/tramRun';
 import { tramTo } from '../sim/activities/skyTram';
 import { SEAWALL_GATE_R, SEAWALL_PATH, SEAWALL_STEPS } from '../sim/activities/seawall';
-import { MAX_STEP } from '../sim/characterPhysics';
-import { BOARD_REACH, entryWorld } from '../sim/entry';
+import { blockedWalk, walkAround } from '../sim/shortWalk';
+import { BOARD_REACH } from '../sim/entry';
 import type { Pickup } from '../sim/entities';
 import { GANGS } from '../sim/gangs';
 import { MP_NO_PROPERTY, type Marker } from '../sim/interactions';
@@ -23,7 +22,6 @@ import { HELI_SIGHT } from '../sim/wanted';
 import { CALLER_COLOR, callers } from '../sim/witnesses';
 import { AIR_FARE } from '../sim/activities/westwind';
 import { WESTWIND } from '../world/westwind';
-import { WATER_Y } from '../world/constants';
 import { CEDAR_LANDING } from '../world/country/harbour';
 import { isKestrel } from '../world/country/kestrel';
 import { rectContains, standingPlan } from '../world/layout';
@@ -613,7 +611,6 @@ const ROUTE_TURN_BACK = 40;
 const ROUTE_BY = 100;
 /** A short walk across open ground can skip the traffic graph for roughly one city block. */
 const WALK_RANGE = 150;
-const WALK_CLEARANCE = 0.5;
 
 /**
  * Road-following GPS route (list of world points) from the player to a target. A car on a road is led on to the
@@ -659,14 +656,14 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
     // Even a nearby pin can be on the far side of a wall or canal. Beyond that radius the
     // surveyed pier and trail approaches have priority over a walk across open ground.
     if (near) {
-      const path = shortWalk(sim, me, from, target, distance);
+      const path = shortWalk(sim, me, from, target);
       if (path) return path;
     }
     const land = (start: V2, end: V2) => {
       const yaw = start === from ? v?.heading : undefined;
       return kestrelDirections(start, end, (a, b, heading) =>
         streetRoute(sim.roads, a, b, heading, bends, by), yaw)
-        ?? (walking && !near && start === from && end === target ? shortWalk(sim, me, from, target, distance) : null)
+        ?? (walking && !near && start === from && end === target ? shortWalk(sim, me, from, target) : null)
         ?? streetRoute(sim.roads, start, end, yaw, bends, by);
     };
     const path = pierDirections(sim.world.layout, from, target, land) ?? land(from, target);
@@ -678,49 +675,11 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
   return streetRoute(sim.roads, from, target, v?.heading, bends, by);
 }
 
-/** First obstruction at walking width. Sample close enough to catch posts and keep each step on a slope small. */
-function blockedWalk(world: StaticWorld, a: V2, b: V2): V2 | null {
-  const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) * 3);
-  let height = world.groundHeight(a.x, a.z);
-  for (let i = 1; i <= steps; i++) {
-    const x = a.x + (b.x - a.x) * i / steps, z = a.z + (b.z - a.z) * i / steps;
-    const next = world.groundHeight(x, z);
-    if (next < WATER_Y || Math.abs(next - height) > MAX_STEP || world.slideAt(x, z) || !world.isFree(x, z, WALK_CLEARANCE)) return { x, z };
-    height = next;
-  }
-  return null;
-}
-
-/** Try a straight walk, then one short turn around the obstruction. Leave more involved trips to the street graph. */
-function shortWalk(sim: ViewState, me: PlayerView, a: V2, b: V2, distance: number): V2[] | null {
-  const { world } = sim;
-  const r = WALK_CLEARANCE, margin = 2 * r;
+function shortWalk(sim: ViewState, me: PlayerView, a: V2, b: V2): V2[] | null {
   // The driver's door can face away from the destination. Check the car we just left once per plan.
   const parked = sim.vehicles.find(v => v.lastDriver === me.character && !v.driver && !v.removed && v.speed < 0.5 &&
     Math.hypot(a.x - v.pos.x, a.z - v.pos.z) < v.halfL + 2 && Math.hypot(b.x - v.pos.x, b.z - v.pos.z) > v.halfL + 1);
-  const car = parked && { x: parked.pos.x, z: parked.pos.z, h: parked.heading, hw: parked.halfW + r, hl: parked.halfL + r };
-  const clipsCar = (p: V2, q: V2) => car && rayObb3(p.x, 0, p.z, q.x - p.x, 0, q.z - p.z, car, -1, 1, 1) >= 0;
-  const corners: V2[] = [];
-  if (parked && clipsCar(a, b)) {
-    for (const side of [-1, 1]) for (const end of [-1, 1]) {
-      corners.push(entryWorld(parked, { x: (parked.halfW + margin) * side, z: (parked.halfL + margin) * end }));
-    }
-  } else {
-    const at = blockedWalk(world, a, b);
-    if (!at) return [a, b];
-    world.grid.query(at.x - r, at.z - r, at.x + r, at.z + r, c => {
-      for (const x of [c.minX - margin, c.maxX + margin]) for (const z of [c.minZ - margin, c.maxZ + margin]) corners.push({ x, z });
-    });
-  }
-  // Test the shortest first. Crossing the same long slope for every corner is expensive.
-  const via = (p: V2) => Math.hypot(a.x - p.x, a.z - p.z) + Math.hypot(b.x - p.x, b.z - p.z);
-  corners.sort((u, v) => via(u) - via(v));
-  for (const p of corners) {
-    if (via(p) > distance + 8) break;
-    if (clipsCar(a, p) || clipsCar(p, b) || blockedWalk(world, a, p) || blockedWalk(world, p, b)) continue;
-    return [a, p, b];
-  }
-  return null;
+  return walkAround(sim.world, a, b, parked);
 }
 
 /** Drop only a near reversal along this same straight stretch. Keep the corner when crossing from a side street. */

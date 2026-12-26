@@ -54,11 +54,17 @@ registerSystem({
       else if (over && !c.vehicle) {
         // A passer-by like any other from here on.
         all.delete(c);
+        const home = m.won && c.contact === 'kit';
         c.contact = '';
         c.surrendered = false;
         c.owner = 'ped';
         c.persistent = false;
         c.brain = makeBrain('wander');
+        if (home) {
+          c.regard = null;
+          c.role = 'civilian';
+          sim.peds.elm?.returnToWindow(c, m.vehicles.find(v => v.kind === 'van' && !v.removed));
+        }
       }
     }
   },

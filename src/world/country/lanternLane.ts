@@ -21,6 +21,7 @@ export const NOODLES = {
   price: 8, opens: 19, closes: 3,
   cook: { x: -2783.91, z: 92, heading: -Math.PI / 2 },
   customer: { x: -2786.15, z: 92, heading: Math.PI / 2 },
+  kettle: { x: -2784.68, z: 91.42, broth: 0.19 },
   counter: mkRect(-2785.15, 90.45, -2784.43, 93.55),
   // The eave shelters the whole customer cell on the 2 m rain grid.
   canopy: mkRect(-2787.08, 89.4, -2783, 94.6),

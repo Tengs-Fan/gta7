@@ -548,6 +548,7 @@ export class Interactions {
     if (this.lookout && this.current()?.kind !== 'lookout') this.lookout = false;
     this.orbit?.update(dt);
     this.kitchen?.update();
+    this.market?.update();
     for (const slot of this.sim.players) this.updateSpray(slot);
     const s = propertyState(this.sim.progress);
     for (const m of this.markers) {

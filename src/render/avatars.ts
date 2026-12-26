@@ -468,6 +468,7 @@ varying vec3 vCloth;`)
     else if (c.comic !== undefined) list = COMIC_CAST[c.comic]!;
     else if (CONTACT_CAST[c.contact]) list = CONTACT_CAST[c.contact]!;
     else if (c.appearance.wear) list = WORK_CAST[c.appearance.wear][sex];
+    else if (c.brain?.windowCook) list = c.brain.windowCook === 'Kit' ? CONTACT_CAST.kit! : ['male_adult_10'];
     else if (c.brain?.elmJob === 'cook') list = ELM_STAFF.cook;
     else if (c.brain?.elmJob === 'tech' || c.brain?.elmJob === 'diner') list = ELM_STAFF.repairer;
     else if (c.brain?.kestrel) {

@@ -2,6 +2,7 @@
 // share the pavement with the Market Run, which keeps its own central marker.
 import { PRODUCE_STANDS } from '../world/country/harbour';
 import type { Character } from './entities';
+import { NightTide } from './nightTide';
 import type { Sim } from './sim';
 import type { PlayerView } from './viewState';
 
@@ -42,13 +43,20 @@ export class CedarMarket {
   private nextTip = 0;
   private talkingUntil = 0;
 
-  constructor(private readonly sim: Sim) {}
+  private readonly night: NightTide;
+
+  constructor(private readonly sim: Sim) {
+    this.night = new NightTide(sim);
+  }
+
+  update(): void { this.night.update(); }
 
   /** The walk-up side only. Resolve again on E in case the trader has fled. */
   offer(slot: PlayerView): Offer | null {
     const p = slot.character;
     const i = counterAt(p);
-    if (i < 0 || slot.down) return null;
+    if (i < 0) return this.night.offer(slot);
+    if (slot.down) return null;
     const sim = this.sim;
     switch (sim.peds.life.marketService(PRODUCE_STANDS[i]!)) {
       case 'closed': return { label: 'Cedar Public Market • Open 8 AM to 7 PM in dry weather.' };

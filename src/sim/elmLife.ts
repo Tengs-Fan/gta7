@@ -2,12 +2,15 @@
 // bench and eats there with two neighbours. Everyone still belongs to the city's pedestrian pool.
 import { moveAngleTowards, type V2 } from '../core/math';
 import { Rng } from '../core/rng';
+import { FOUR_OCLOCK_ID, LANE, NOODLES, noodlesOpen } from '../world/country/lanternLane';
+import { KIT_LOOK } from './nightTide';
 import { ELM_COOK, ELM_TECH, elmDinner, KITCHEN_HOURS, REPAIRS, SUPPER } from '../world/eastElm';
 import { localX, toWorld, worldHeading, type Frame } from '../world/frame';
 import { hashInts } from '../world/layout';
 import { randomAppearance } from './appearance';
 import { makeBrain, type PedBrain } from './brains';
-import type { Character } from './entities';
+import type { Character, Vehicle } from './entities';
+import { walkAround } from './shortWalk';
 import type { Sim } from './sim';
 import type { StreetLife } from './streetLife';
 
@@ -27,7 +30,7 @@ interface Shift {
   shirt: number;
   woman: boolean;
   person?: Character;
-  joining?: boolean;
+  wayIn?: V2[];
 }
 
 const distance = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -36,6 +39,7 @@ const LEAVE = 108;
 
 export class ElmLife {
   private readonly jo: Shift;
+  private readonly night: Shift;
   private readonly shifts: Shift[];
 
   constructor(private readonly sim: Sim, life: StreetLife) {
@@ -52,7 +56,19 @@ export class ElmLife {
       return { ...p, job, yaw: worldHeading(frame, yaw), edge: sameSide ? [b, a] : [a, b], pavement: { x: lx, z: lz }, escape };
     };
     this.jo = { start: KITCHEN_HOURS.from, finish: KITCHEN_HOURS.until, place: at(kitchen, 'cook', ELM_COOK), shirt: 0xc94c33, woman: true };
+    // The window is down a side lane. Its entrance faces the first block of
+    // Pacific Way, with a narrow staff aisle on the far side of the counter.
+    const { cook, opens, closes } = NOODLES;
+    const door = { x: cook.x, z: cook.z + 3.4 };
+    this.night = {
+      start: opens, finish: closes, shirt: 0x314c65, woman: false,
+      place: {
+        job: 'cook', x: cook.x, z: cook.z, yaw: cook.heading, pavement: door, escape: door,
+        edge: life.nearestEdge(LANE.pacific.x, LANE.pacific.z).edge!,
+      },
+    };
     this.shifts = [
+      this.night,
       this.jo,
       {
         start: REPAIRS.from, finish: SUPPER.until, shirt: 0x1d6c80, woman: false,
@@ -71,22 +87,52 @@ export class ElmLife {
 
   private duty(s: Shift): Place | undefined {
     const h = this.sim.clock.hours;
+    if (s === this.night) {
+      // During the rescue the window waits for its passenger. Don't spawn a
+      // second Kit at the stove when the progress flag changes in the van.
+      if (this.sim.missions.active?.def.id === FOUR_OCLOCK_ID || !noodlesOpen(h)) return;
+      return s.place;
+    }
     if (h < s.start || h >= s.finish) return;
     return s.supper && elmDinner(h) ? s.supper : s.place;
   }
 
   /** Only offer Jo's line once she is in place, and never to a player who just cleared the street. */
-  get cook(): Character | undefined {
-    const c = this.jo.person;
-    const p = this.jo.place;
+  private working(shift: Shift): Character | undefined {
+    const c = shift.person;
+    const p = shift.place;
     if (c && !c.removed && c.alive && c.state === 'normal' && c.staggerTimer <= 0 &&
         c.brain?.elmJob === 'cook' && c.brain.mode === 'browse' && c.brain.phase === 1 &&
-        this.enabled && this.duty(this.jo) && distance(c.pos, p) < 0.38 && this.sim.crowd.clearAt(p.x, p.z)) return c;
+        this.enabled && this.duty(shift) && distance(c.pos, p) < 0.38 && this.sim.crowd.clearAt(p.x, p.z)) return c;
     return undefined;
   }
 
-  serve(seconds: number): void {
-    const c = this.cook;
+  get cook(): Character | undefined { return this.working(this.jo); }
+  get nightCook(): Character | undefined { return this.working(this.night); }
+  get kitComing(): boolean {
+    const c = this.night.person;
+    return !!c && !c.removed && c.brain?.windowCook === 'Kit' && c.brain.phase === 0;
+  }
+
+  /** Keep the passenger's identity, position and clothes as she walks in from the van. */
+  returnToWindow(c: Character, van?: Vehicle): void {
+    if (!this.enabled || !this.duty(this.night) || c.removed || !c.alive) return;
+    const p = this.night.place;
+    const b = c.brain = makeBrain('browse');
+    this.night.person = c;
+    // The tree beside the kerb can block the diagonal from the van's bumper
+    // to the staff aisle. In that case go through the mouth of the lane first.
+    const walk = (target: V2) => walkAround(this.sim.world, c.pos, target, van)?.slice(1);
+    const z = LANE.pacific.z - 4;
+    this.night.wayIn = walk(p.pavement) ?? [
+      ...(walk({ x: NOODLES.customer.x, z }) ?? walk({ x: LANE.pacific.x - 3.5, z }) ?? []),
+      p.pavement,
+    ];
+    [b.fromNode, b.toNode] = p.edge;
+    this.assign(b, p);
+  }
+
+  serve(seconds: number, c = this.cook): void {
     if (!c) return;
     const b = c.brain!;
     b.waitTimer = Math.min(2.1, seconds);
@@ -110,19 +156,20 @@ export class ElmLife {
       const start = this.start(p, arriving);
       if (!start) continue;
       const rng = new Rng(hashInts(this.sim.seed, s.shirt));
+      const kit = s === this.night && this.sim.progress.hasDone(FOUR_OCLOCK_ID);
       const look = randomAppearance(rng, 'civilian');
       look.hat = 0;
       look.shirt = s.shirt;
       look.pants = rng.pick([0x333344, 0x453931, 0x32506a]);
-      const c = s.person = this.sim.spawnCharacter('civilian', start.x, start.z, look);
-      c.woman = s.woman;
-      c.man = !s.woman;
+      const c = s.person = this.sim.spawnCharacter('civilian', start.x, start.z, kit ? { ...KIT_LOOK } : look);
+      c.woman = kit || s.woman;
+      c.man = !c.woman;
       c.owner = 'ped';
       const b = c.brain = makeBrain('browse');
       [b.fromNode, b.toNode] = p.edge;
-      s.joining = start !== p;
+      s.wayIn = start === p ? undefined : s === this.night ? [LANE.pacific, p.pavement] : [p.pavement];
       this.assign(b, p);
-      if (!s.joining) {
+      if (!s.wayIn) {
         b.phase = 1;
         c.heading = p.yaw;
       } else c.heading = Math.atan2(p.pavement.x - start.x, p.pavement.z - start.z);
@@ -139,7 +186,7 @@ export class ElmLife {
     const visible = (q: V2) => sim.isVisible(q.x, sim.world.groundHeight(q.x, q.z) + 1, q.z);
     if (!vacant(p)) return;
     if (arriving || sim.distToPlayer(p.x, p.z) > 88 || !visible(p)) return p;
-    const from = p.pavement;
+    const from = p === this.night.place ? LANE.pacific : p.pavement;
     for (const node of [p.edge[1], p.edge[0]]) {
       const end = sim.world.walk.nodes[node]!;
       const length = distance(from, end);
@@ -153,6 +200,7 @@ export class ElmLife {
 
   private assign(b: PedBrain, p: Place): void {
     b.elmJob = p.job;
+    if (p === this.night.place) b.windowCook = this.sim.progress.hasDone(FOUR_OCLOCK_ID) ? 'Kit' : 'Bao';
     b.spotX = p.x;
     b.spotZ = p.z;
     b.spotYaw = p.yaw;
@@ -165,6 +213,7 @@ export class ElmLife {
     const p = b.elmJob === 'diner' ? s?.supper : s?.place;
     if (p && c.alive && distance(c.pos, p) < 0.7) b.elmExit = { walk: p.pavement, run: p.escape, left: 2 };
     b.elmJob = undefined;
+    b.windowCook = undefined;
     c.shopAct = 0;
     c.regard = null;
     if (b.mode !== 'browse' && b.mode !== 'chat') return;
@@ -197,8 +246,8 @@ export class ElmLife {
     }
     if (p.job !== b.elmJob) this.assign(b, p);
 
-    if (s.joining && distance(c.pos, p.pavement) < 0.12) s.joining = false;
-    const goal = s.joining ? p.pavement : p;
+    if (s.wayIn?.length && distance(c.pos, s.wayIn[0]!) < 0.12) s.wayIn.shift();
+    const goal = s.wayIn?.[0] ?? p;
     const d = distance(c.pos, goal);
     if (d > (b.phase === 1 ? 0.14 : 0.025)) {
       b.phase = 0;

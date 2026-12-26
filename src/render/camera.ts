@@ -34,6 +34,20 @@ export type CameraMode = 'play' | 'title';
 
 const hit = makeRayHit();
 
+// A cook on the other side of the counter can be hidden behind his head.
+// Ease out of the two-shot when he turns away or walks off during the line.
+function counterView(sim: ViewState, p: Character, yaw: number): number {
+  if (p.state !== 'normal' || p.aiming || p.moveSpeed > 1.5 || weaponKindOf(p.inventory.current) !== 'melee') return 0;
+  for (const c of sim.characters) {
+    if (c.shopAct !== 3 || c.regard !== p || c.removed || (c.brain?.elmJob !== 'cook' && c.brain?.kestrel !== 'barista')) continue;
+    const x = c.pos.x - p.pos.x, z = c.pos.z - p.pos.z;
+    const ahead = x * Math.sin(yaw) + z * Math.cos(yaw);
+    const side = z * Math.sin(yaw) - x * Math.cos(yaw);
+    return smoothstep(0.7, 1.2, ahead) * (1 - smoothstep(2.8, 4, ahead)) * (1 - smoothstep(0.55, 1.5, Math.abs(side)));
+  }
+  return 0;
+}
+
 /** Shake and speed rumble are smooth noise: three sines per axis at these frequencies (Hz). */
 const NOISE_HZ = [6.3, 9.7, 13.1] as const;
 /** Impact kick: a damped spring (natural frequency rad/s, damping ratio) with a capped swing (m). */
@@ -766,6 +780,7 @@ export class CameraController {
   private shoulder = FOOT_SHOULDER;
   /** How far out (m) the shoulder the boom runs from stands, eased between FOOT_SHOULDER and FOOT_SHOULDER_AIM. */
   private across = FOOT_SHOULDER;
+  private atCounter = 0;
   private pivotK = 1;
   /** How fast pivotK moves (1/s, see BOOM_IN), and where it is going. */
   private pivotVel = 0;
@@ -1344,7 +1359,9 @@ export class CameraController {
       this.lift = damp(this.lift, aim ? FOOT_LIFT_AIM : FOOT_LIFT + (SWIM_LIFT - FOOT_LIFT) * wet, 10, dt);
       const swimBoom = Math.max(this.zoomLevel === 1 ? SWIM_BOOM_FAR : SWIM_BOOM, FOOT_FRAME_BELOW / Math.tan((this.baseFov * Math.PI) / 360));
       this.restBoom = footBoom(this.baseFov, this.zoomLevel === 1) * (1 - wet) + swimBoom * wet;
-      this.dist = damp(this.dist, aim ? FOOT_BOOM_AIM : this.restBoom, 10, dt);
+      const serving = aim || this.reducedMotion || this.zoomLevel === 1 ? 0 : counterView(sim, p, this.yaw);
+      this.atCounter = damp(this.atCounter, serving, 5, dt);
+      this.dist = damp(this.dist, aim ? FOOT_BOOM_AIM : this.restBoom - this.atCounter, 10, dt);
       const cy = Math.cos(this.pitch);
       this.dir.set(Math.sin(this.yaw) * cy, Math.sin(this.pitch), Math.cos(this.yaw) * cy);
       const rx = -Math.cos(this.yaw);
@@ -1360,7 +1377,7 @@ export class CameraController {
       this.indoor = !!inHall || (!!shop && p.pos.y < shop.ceiling);
       // Let the player see the comic past his own head from the middle of the aisle.
       const watching = inHall && p.pos.y < 2.6 && Math.cos(this.yaw - club.rot) < -0.75;
-      const offset = aim ? FOOT_SHOULDER_AIM : watching ? 0.96 : FOOT_SHOULDER;
+      const offset = aim ? FOOT_SHOULDER_AIM : watching ? 0.96 : FOOT_SHOULDER + 0.64 * this.atCounter;
       this.across = this.freshBoom ? offset : damp(this.across, offset, 10, dt);
       const across = this.across;
       this.sideTarget = swimming ? this.openSide(sim, across, rx, rz) : 1;
@@ -1593,6 +1610,9 @@ export class CameraController {
       }
     }
 
+    // Keep both faces in the frame as the shoulder moves out. The player's
+    // input yaw doesn't change, and a reticle always uses its true heading.
+    if (freeLook && this.atCounter > 0.001) this.dir.applyAxisAngle(THREE.Object3D.DEFAULT_UP, 0.26 * this.atCounter);
     cam.position.copy(this.desired);
     this.fov = damp(this.fov, fovTarget, 6, dt);
     const targetFov = this.fov + PERCH_FOV * perched;
@@ -2661,6 +2681,7 @@ export class CameraController {
     this.yawRate = 0;
     this.swayFresh = true;
     this.swayNow.set(0, 0, 0);
+    this.atCounter = 0;
     this.wet = p.state === 'swimming' || p.pos.y < WATER_Y ? 1 : 0;
     this.lift = FOOT_LIFT + (SWIM_LIFT - FOOT_LIFT) * this.wet;
     const pos = this.me(sim).pos();

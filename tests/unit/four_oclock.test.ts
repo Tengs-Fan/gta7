@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
+import { CameraController } from '../../src/render/camera';
 import { DROP, FOUR_OCLOCK as job, LAYBY, PASS_EXIT, rescueOf, VAN } from '../../src/sim/missions/fourOClock';
+import { WINDOW_LINES } from '../../src/sim/nightTide';
+import { dialogueKey, SPEECH } from '../../src/sim/speech';
+import { NOODLES } from '../../src/world/country/lanternLane';
 import { NIGHT_TIDE_RED } from '../../src/sim/specs';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import type { Sim } from '../../src/sim/sim';
@@ -176,5 +181,150 @@ describe("The Four O'Clock Van", () => {
     expect(second.progress.hasDone(job.id)).toBe(true);
     expect(second.interactions.prompt() ?? '').not.toContain(job.title);
     expect(second.missions.start(job.id)).toBe(false);
+  });
+});
+
+describe('Night Tide Noodles', () => {
+  function atWindow(hour: number, rescued = false) {
+    const s = makeSim({ world: w, startHour: hour, police: false, ambient: true, streetCrime: true });
+    if (rescued) s.progress.markDone(job.id);
+    s.clock.rate = 0;
+    teleport(s, NOODLES.customer.x, NOODLES.customer.z);
+    s.populate();
+    step(s, 0.45, input(), dt);
+    return s;
+  }
+
+  it('frames the cook past the driver’s shoulder, then returns to the original view without steering him', () => {
+    const sim = atWindow(21.2, true);
+    const cam = new CameraController(16 / 9);
+    cam.mode = 'play';
+    cam.reset(sim);
+    cam.yaw = NOODLES.customer.heading;
+    cam.pitch = -0.12;
+    const look = () => {
+      for (let n = 0; n < 60; n++) cam.update(dt, sim, false);
+      cam.camera.updateMatrixWorld();
+      return cam.camera.position.clone();
+    };
+    const start = look();
+    const face = (p: typeof sim.player) => new Vector3(p.pos.x, p.pos.y + 1.6 * p.appearance.height, p.pos.z).project(cam.camera).x;
+    use(sim);
+    look();
+    const cook = face(sim.peds.elm!.nightCook!);
+    expect(Math.abs(cook)).toBeLessThan(0.2);
+    expect(cook - face(sim.player)).toBeGreaterThan(0.17);
+    expect(cam.yaw).toBe(NOODLES.customer.heading);
+    cam.reducedMotion = true;
+    expect(look().distanceTo(start)).toBeLessThan(0.02);
+    cam.reducedMotion = false;
+    step(sim, 12);
+    expect(look().distanceTo(start)).toBeLessThan(0.02);
+  });
+
+  it('cuts the cook’s voice on leaving the lane without cutting a new speaker', () => {
+    const sim = atWindow(21);
+    const said: string[] = [];
+    sim.events.on('subtitle', e => said.push(e.speaker));
+    use(sim);
+    teleport(sim, DROP.x, DROP.z);
+    step(sim, 0.1);
+    expect(said).toEqual(['Bao', '']);
+    teleport(sim, NOODLES.customer.x, NOODLES.customer.z);
+    use(sim);
+    sim.events.emit('subtitle', { speaker: 'Jo (phone)', text: 'Hello.', duration: 1 });
+    teleport(sim, DROP.x, DROP.z);
+    step(sim, 0.1);
+    expect(said).toEqual(['Bao', '', 'Bao', 'Jo (phone)']);
+  });
+
+  it('staffs the window in rain, pauses orders while Bao speaks and charges once per bowl', () => {
+    const sim = atWindow(23.7);
+    sim.weather.override('rain', 0);
+    step(sim, 0.2);
+    const cook = sim.peds.elm!.nightCook!;
+    expect(cook.brain?.windowCook).toBe('Bao');
+    const said: string[] = [];
+    sim.events.on('subtitle', e => said.push(e.speaker));
+    const balance = sim.progress.money;
+    expect(sim.interactions.prompt()).toContain('talk to Bao');
+    sim.player.health = 33;
+    expect(sim.interactions.prompt()).toContain('$8');
+    use(sim);
+    expect(cook.shopAct).toBe(3);
+    step(sim, 0.2);
+    use(sim);
+    expect(sim.progress.money).toBe(balance - 8);
+    expect(sim.player.health).toBe(73);
+    expect(said).toEqual(['Bao']);
+    step(sim, 10, input(), dt);
+    sim.progress.money = 7;
+    expect(sim.interactions.prompt()).toContain('need $8');
+    use(sim);
+    expect(sim.player.health).toBe(73);
+    expect(sim.progress.money).toBe(7);
+  });
+
+  it('restores Kit at the kettle with enough headroom and honours the photographed reward after midnight', () => {
+    const sim = atWindow(1.5, true);
+    const cook = sim.peds.elm!.nightCook!;
+    expect(cook.brain?.windowCook).toBe('Kit');
+    expect(cook.pos.y + cook.height).toBeLessThan(NOODLES.clearance);
+    expect(cook.pos.x).toBeCloseTo(NOODLES.cook.x, 1);
+    sim.player.health = 84;
+    sim.progress.money = 0;
+    expect(sim.interactions.prompt()).toContain('On the house');
+    use(sim);
+    expect(sim.player.health).toBe(100);
+    expect(sim.progress.money).toBe(0);
+    step(sim, 6, input(), dt);
+    expect(sim.interactions.prompt()).toContain('talk to Kit');
+    sim.clock.set(3);
+    expect(sim.interactions.prompt()).toContain('Open 7 PM');
+    expect(sim.peds.elm!.nightCook).toBeUndefined();
+  });
+
+  it('never charges through the closed blind or from behind the till', () => {
+    const sim = atWindow(18.99);
+    sim.player.health = 10;
+    const before = sim.progress.money;
+    expect(sim.interactions.prompt()).toContain('Open 7 PM');
+    use(sim);
+    teleport(sim, NOODLES.cook.x, NOODLES.cook.z);
+    sim.clock.set(19);
+    use(sim);
+    expect(sim.player.health).toBe(10);
+    expect(sim.progress.money).toBe(before);
+  });
+
+  it.each([[-90, 0], [90, 0], [0, 0], [90, 1]])('walks the actual passenger to the stove from %i° with a %i m offset', (heading, dx) => {
+    const sim = makeSim({ world: w, startHour: 21, police: false, ambient: true, streetCrime: true });
+    sim.clock.rate = 0;
+    // The resume point after a quiet rescue.
+    expect(sim.missions.start(job.id, { resume: 2 })).toBe(true);
+    step(sim, 0.1, input(), dt);
+    const a = rescueOf(sim.missions.active)!;
+    const kit = a.van.passengers[0]!;
+    teleport(sim, DROP.x + dx, DROP.z);
+    a.van.heading = heading * Math.PI / 180;
+    sim.populate();
+    step(sim, 0.5, input(), dt);
+    expect(kit.vehicle).toBeNull();
+    expect(sim.peds.elm!.nightCook).toBeUndefined();
+    expect(sim.progress.hasDone(job.id)).toBe(true);
+    step(sim, 12, input(), dt);
+    enter(sim);
+    teleport(sim, NOODLES.customer.x, NOODLES.customer.z);
+    expect(sim.interactions.prompt()).toContain('Kit is on her way');
+    step(sim, 22, input(), dt);
+    expect(sim.peds.elm!.nightCook?.id).toBe(kit.id);
+    expect(sim.characters.filter(c => !c.removed && c.brain?.windowCook)).toHaveLength(1);
+    expect(sim.interactions.prompt()).toContain('On the house');
+  });
+
+  it('has a spoken take for both evening shifts', () => {
+    for (const [speaker, shift] of Object.entries(WINDOW_LINES)) {
+      for (const text of [shift.meal, ...shift.chat]) expect(SPEECH.dialogue[dialogueKey(speaker, text)], text).toBeTruthy();
+    }
   });
 });

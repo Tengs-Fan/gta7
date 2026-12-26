@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AudioEngine } from '../../src/audio/audio';
 import { BOOK_CLUES, pocketClues } from '../../src/sim/bookClues';
-import { BLOCK, COOK, SHIFT, SOUP } from '../../src/sim/elmKitchen';
+import { FOUR_OCLOCK_ID } from '../../src/world/country/lanternLane';
+import { BLOCK, COOK, REUNION, SHIFT, SOUP } from '../../src/sim/elmKitchen';
 import type { SimEvents } from '../../src/sim/events';
 import { BARISTA } from '../../src/sim/kestrelLodge';
 import { dialogueKey, LINE_TAIL, SPEECH } from '../../src/sim/speech';
@@ -53,6 +54,20 @@ describe('East Elm Kitchen', () => {
     ask();
     expect(heard.at(-1)?.text).toBe(BLOCK[1]);
     expect(sim.player.health).toBe(75);
+  });
+
+  it('thanks the driver once after Kit gets home, even on a visit for soup', () => {
+    const { sim, heard, ask } = visit();
+    sim.progress.markDone(FOUR_OCLOCK_ID);
+    sim.player.health = 47;
+    ask();
+    expect(sim.player.health).toBe(87);
+    expect(heard[0]?.text).toBe(REUNION);
+    const clip = SPEECH.dialogue[dialogueKey(COOK, REUNION)]!;
+    expect(clip).toMatch(/^dlg-jo-/);
+    step(sim, SPEECH.clips[clip]! + LINE_TAIL + 0.1);
+    ask();
+    expect(heard[1]?.text).toBe(BLOCK[0]);
   });
 
   it('serves once per day, caps at full health and still takes questions afterwards', () => {

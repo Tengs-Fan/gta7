@@ -76,6 +76,7 @@ export const CAST = {
   june: 'af_heart,af_alloy',
   jo: 'af_kore,af_alloy,af_river',
   kit: 'af_heart,af_river,af_bella',
+  bao: 'am_michael,am_echo,am_onyx',
   // The open mic on East Elm.
   lenny: 'am_eric,am_michael',
   mae: 'af_bella,af_sarah',
@@ -140,6 +141,7 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   June: 'june',
   Jo: 'jo',
   Kit: 'kit',
+  Bao: 'bao',
   'Lenny Quill': 'lenny',
   'Mae Bell': 'mae',
   'Rafi Cruz': 'rafi',

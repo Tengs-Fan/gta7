@@ -1,4 +1,5 @@
 import { dist3 } from '../core/math';
+import { FOUR_OCLOCK_ID } from '../world/country/lanternLane';
 import { elmDinner } from '../world/eastElm';
 import { BOOK_CLUES } from './bookClues';
 import type { Sim } from './sim';
@@ -6,6 +7,7 @@ import { lineSeconds } from './speech';
 import type { PlayerView } from './viewState';
 
 export const COOK = 'Jo';
+export const REUNION = "Kit called. First thing she asked was if I remembered to soak the beans. That's my little sister. Thank you.";
 export const SOUP = [
   'Here you go. Take the big piece of bread. I cut it crooked on purpose.',
   "Mind the bowl, it's hot. I saved you the end of the loaf for dipping.",
@@ -26,6 +28,7 @@ export const BLOCK = [
 
 export class ElmKitchen {
   private readonly mealDay = new WeakMap<PlayerView, number>();
+  private thanked = false;
   private nextBowl = 0;
   private nextStory = 0;
   private shift?: keyof typeof SHIFT;
@@ -93,7 +96,9 @@ export class ElmKitchen {
       sim.events.emit('message', { text: 'East Elm Kitchen • Soup and fresh bread.', duration: 3, ...slot.tag });
     }
     if (sim.time < this.heardUntil || !this.canTalk(slot)) return;
-    const text = meal ? SOUP[this.nextBowl++ % SOUP.length]! : this.about(slot);
+    const home = !this.thanked && slot.progress.hasDone(FOUR_OCLOCK_ID);
+    const text = home ? REUNION : meal ? SOUP[this.nextBowl++ % SOUP.length]! : this.about(slot);
+    if (home) this.thanked = true;
     const duration = lineSeconds(COOK, text);
     sim.peds.elm!.serve(duration);
     sim.events.emit('subtitle', { speaker: COOK, text, duration });

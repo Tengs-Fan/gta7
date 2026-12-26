@@ -6,7 +6,8 @@ import { CUTOFF, MAST } from '../../world/country/passWatch';
 import { toWorld } from '../../world/frame';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Objective } from '../activities';
-import type { Appearance, Vehicle } from '../entities';
+import type { Vehicle } from '../entities';
+import { KIT_LOOK } from '../nightTide';
 import { NIGHT_TIDE_RED } from '../specs';
 import type { Sim } from '../sim';
 import type { PlayerView } from '../viewState';
@@ -14,7 +15,7 @@ import { clearLeftovers, secureCar, TIBURONES } from './helpers';
 import { chasing, driveTail, markChasers } from './lou';
 import { onTheWay, type Line } from './onTheWay';
 import { LAMP_CIRCLE } from './patrol';
-import { critic, rider } from './rider';
+import { critic, letOut, rider } from './rider';
 import type { MissionCtx, MissionDef, Script } from './runner';
 
 const JO = 'Jo';
@@ -22,7 +23,6 @@ const PHONE = 'Jo (phone)';
 const KIT = 'Kit';
 const RADIO = 'Requins lookout';
 
-export const KIT_LOOK: Appearance = { skin: 0xca916e, shirt: 0x186258, pants: 0x283136, hair: 0x211511, hat: 0, height: 1.68, build: 0.94 };
 export const VAN = { x: MAST.x, z: 78.2, heading: -Math.PI / 2 };
 export const LAYBY = { x: -1360, z: 75, heading: -Math.PI / 2 };
 export const DROP = { x: LANE.pacific.x, z: 113 };
@@ -221,6 +221,11 @@ function* bringHerHome(m: MissionCtx, attempt: Rescue): Script {
   if (state !== 'alert') m.reward += QUIET_BONUS;
   if (intact) m.reward += INTACT_BONUS;
   m.complete();
+  // She steps out while the van is still stopped. The driver is free to leave
+  // during the last exchange. The riders system hands her over to the night shift.
+  letOut(sim, kit);
+  kit.heading = Math.atan2(van.pos.x - kit.pos.x, van.pos.z - kit.pos.z);
+  kit.regard = sim.player;
   m.counter = null;
   m.outro = { text: 'NIGHT TIDE NOODLES', sub: 'On the house • Lantern Lane, 7 PM to 3 AM', duration: 4 };
   yield* m.say(KIT, intact ? "Even the fish is still smiling. Tell my sister I'll be there at four." : "I'll get her there tomorrow, even if I have to take the bus.");
@@ -268,6 +273,7 @@ function* job(m: MissionCtx): Script {
   const at = driving ? PASS_EXIT : VAN;
   const van = m.spawnVehicle('van', at.x, at.z, at.heading, NIGHT_TIDE_RED);
   const kit = rider(m, van, 'kit', { ...KIT_LOOK });
+  kit.height = KIT_LOOK.height * 1.8;
   kit.woman = true;
   kit.man = false;
   const state = !driving ? 'sweeping' : m.resume === DARK ? 'dark' : m.resume === SLIPPED ? 'slipped' : 'alert';
