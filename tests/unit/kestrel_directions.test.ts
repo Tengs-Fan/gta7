@@ -14,7 +14,7 @@ import { PAVILION, seawallPoint, SUMMIT_TRAILS, trailEdge } from '../../src/worl
 import { rectCX } from '../../src/world/layout';
 import { lineLength, pointAt } from '../../src/world/outline';
 import { FakeElement, installPage } from './fake_dom';
-import { input, placeInCar, step, teleport, world } from './helpers';
+import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
 
 const w = world();
 const fresh = () => new Sim({ world: w, ambient: false, police: false });
@@ -84,6 +84,26 @@ describe('Kestrel free-roam GPS', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('replans west across Maple without retracing the canal crossing or clipping a turn', () => {
+    const sim = makeSim({ police: false });
+    const shop = sim.world.layout.pois.find(p => p.kind === 'gunshop' && p.x < -800)!;
+    let last = Infinity;
+    for (const x of [-194, -199, -204, -209, -214, -219, -224, -229]) {
+      const path = route({ x, z: -284.5 }, shop, sim);
+      expect(path[1]!.x).toBeLessThan(x);
+      expect(length(path)).toBeLessThan(last - 4);
+      last = length(path);
+    }
+    const corner = route({ x: -191, z: -292 }, shop, sim)[1]!;
+    expect(corner.x).toBeCloseTo(-191, 0);
+    expect(corner.z).toBeCloseTo(-285, 0);
+    // Offset from the line by a pace, with a wall between here and the next bend.
+    const here = { x: -219, z: -283 };
+    expect(route(here, shop, sim)[1]!.x).toBeLessThan(here.x);
+    sim.world.grid.addBox(-222.15, -283.45, -221.85, -283.15, -5, 10, 'wall');
+    expect(route(here, shop, sim)[1]).toEqual(corner);
   });
 
   it('stops at a pin partway across Coyote Pass instead of turning back from the far end', () => {

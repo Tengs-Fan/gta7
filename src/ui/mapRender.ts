@@ -1,6 +1,6 @@
 // The radar's picture of the map (cityMap.ts draws it) and the icons on it, shared by the radar and the full-screen map.
 
-import { formatMoney, type V2 } from '../core/math';
+import { formatMoney, pointSegDist, type V2 } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { BEACONS } from '../sim/activities/beaconRun';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
@@ -653,9 +653,27 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
         streetRoute(sim.roads, a, b, heading, bends, by), yaw)
         ?? streetRoute(sim.roads, start, end, yaw, bends, by);
     };
-    return pierDirections(sim.world.layout, from, target, land) ?? land(from, target);
+    const path = pierDirections(sim.world.layout, from, target, land) ?? land(from, target);
+    // In a wide crossing (Maple over Cartier Canal), the nearest junction can be behind
+    // a pedestrian who's already on the outgoing street, beyond either traffic lane.
+    if (!v && !by && bends && path.length > 2 && passedJunction(sim.world, from, path[1]!, path[2]!)) path.splice(1, 1);
+    return path;
   }
   return streetRoute(sim.roads, from, target, v?.heading, bends, by);
+}
+
+/** Drop only a near reversal along this same straight stretch. Keep the corner when crossing from a side street. */
+function passedJunction(world: StaticWorld, p: V2, a: V2, b: V2): boolean {
+  const back = Math.hypot(p.x - a.x, p.z - a.z);
+  if (!back || back >= Math.hypot(b.x - a.x, b.z - a.z)) return false;
+  if (pointSegDist(p.x, p.z, a.x, a.z, b.x, b.z) > Math.min(2, back / 4)) return false;
+  if (!world.roads.isOnRoad(p.x, p.z)) return false;
+  // Check the shortened line at walking width, including the space between samples.
+  const steps = Math.ceil(Math.hypot(b.x - p.x, b.z - p.z) * 2);
+  for (let i = 1; i < steps; i++) {
+    if (!world.isFree(p.x + (b.x - p.x) * i / steps, p.z + (b.z - p.z) * i / steps, 0.5)) return false;
+  }
+  return true;
 }
 
 /** Add only the bend points between the two positions, in travel order. */
