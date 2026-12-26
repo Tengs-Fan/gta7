@@ -20,6 +20,7 @@ import type { CityLights } from '../lightSprites';
 import { ironDepth, ironMaterial } from './ironwork';
 import { buildEastElm } from './eastElm';
 import type { ElmWindows } from './elmWindows';
+import { FourPhotos } from './fourPhotos';
 import { buildGround } from './ground';
 import { GeoBuilder } from '../geo';
 import { Lanterns } from './lanterns';
@@ -44,6 +45,7 @@ export class CityView {
   readonly group = new THREE.Group();
   orbit?: THREE.Group;
   elmWindows?: ElmWindows;
+  readonly fourPhotos?: FourPhotos;
   readonly materials: CityMaterials = { facades: new Map(), facadeWalls: [], signs: [], prints: null, storefront: null, decor: null };
   /** The drawn main door of every building with one, by building id (a special's stands in front of its POI marker). */
   readonly entrances = new Map<number, Entrance>();
@@ -82,6 +84,12 @@ export class CityView {
     if (software) this.buildingU.skyline.value = 0;
     buildBuildings(this);
     buildEastElm(this);
+    const kitchen = world.eastElm.get('358:N:1');
+    if (kitchen) {
+      this.fourPhotos = new FourPhotos(kitchen.frame);
+      this.kitTextures.push(this.fourPhotos.map);
+      this.group.add(this.fourPhotos.board, this.fourPhotos.photo);
+    }
     buildGround(this);
     buildRoads(this);
     buildRails(this);

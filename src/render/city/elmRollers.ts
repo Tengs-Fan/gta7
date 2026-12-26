@@ -119,8 +119,9 @@ function soup(c: Ink): void {
 
   shape(c, 'M133 127Q129 107 156 106Q183 107 179 127Z', fade(c, 0, 106, 0, 127, '#ffcb7c', '#d5833a', '#8a4419'), ink);
   shape(c, 'M141 119l6 -9M153 119l6 -10M165 119l6 -9', null, '#fff0c4', 3.2);
-  lettering(c, 'SOUP ALL NIGHT', 190, 60, 275, 34, cream, ink, '#8e3d1c');
-  lettering(c, 'JO  6 AM – 11 PM', 190, 102, 275, 25, '#ffdb9c', ink, ink);
+  // Leave the right-hand slats behind Jo's notice clear even when seen from across the walk.
+  lettering(c, 'SOUP ALL NIGHT', 186, 60, 218, 34, cream, ink, '#8e3d1c');
+  lettering(c, 'JO  6 AM – 11 PM', 186, 102, 218, 25, '#ffdb9c', ink, ink);
 }
 
 /** The shop's own star, thrown up over the pines and rooftops with its three colours trailing right across the shutter. */

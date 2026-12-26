@@ -325,7 +325,8 @@ function kitchen(b: Batch): void {
       } else if (i % 2) {
         for (let k = 0; k < 2; k++) {
           const at: V = [tileX, row + k * 0.134, d];
-          turned.turned(at, [[0.067, 0], [0.067, 0.13]], 10, WHITE, { cell: CELL.tin, wrap: true, yaw: 1.58 });
+          // The mirrored half of the wrap faces the tile wall.
+          turned.turned(at, [[0.067, 0], [0.067, 0.13]], 10, WHITE, { cell: CELL.tin, wrap: true, yaw: -Math.PI / 2 });
           turned.turned(at, [[0.069, 0.126], [0.069, 0.135], [0, 0.135]], 10, BONE);
         }
       } else {

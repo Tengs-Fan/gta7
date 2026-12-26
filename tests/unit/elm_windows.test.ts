@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildEastElm } from '../../src/render/city/eastElm';
 import { shutterOpening } from '../../src/render/city/elmWindows';
+import { FourPhotos } from '../../src/render/city/fourPhotos';
 import type { CityView } from '../../src/render/city';
+import { applySave, parseSave, Progress, serialize } from '../../src/sim/progress';
+import { FOUR_OCLOCK_ID, NOODLES, NOTICE_X } from '../../src/world/country/lanternLane';
 import { ELM_POT } from '../../src/world/eastElm';
 import { CURB_H } from '../../src/world/constants';
-import { localZ, toWorld } from '../../src/world/frame';
+import { localX, localZ, toWorld } from '../../src/world/frame';
 import { installCanvasStubs } from '../support/canvasStub';
 import { world } from './helpers';
 
@@ -101,5 +104,65 @@ describe('East Elm shops', () => {
     expect(tv.stands[0]).toEqual(['repair', -1.6]);
     const bench = toWorld(tv.frame, -1.6, 0.55);
     expect(w.isFree(bench.x, bench.z, 0.36)).toBe(false);
+  });
+});
+
+describe('Jo and Kit’s photographs', () => {
+  const frame = world().eastElm.get('358:N:1')!.frame;
+  const door = toWorld(frame, NOTICE_X, 1.48);
+
+  it('changes the notice after a saved rescue, keeps it up at night and restores it on starting over', () => {
+    const pictures = new FourPhotos(frame);
+    const { board, photo } = pictures;
+    const uv = board.geometry.getAttribute('uv') as THREE.BufferAttribute;
+    const blank = new Progress();
+    pictures.update(blank, 12, 0, door);
+    expect(board.visible).toBe(true);
+    expect(uv.getX(0)).toBeLessThan(0.5);
+    const day = board.material.emissiveIntensity;
+    pictures.update(blank, 21, 1, NOODLES.customer);
+    expect(photo.visible).toBe(false);
+
+    const progress = new Progress(), restored = new Progress();
+    progress.markDone(FOUR_OCLOCK_ID);
+    const save = parseSave(JSON.parse(JSON.stringify(serialize(progress, [], 0, 2, 3))))!;
+    applySave(restored, save);
+    pictures.update(restored, 2, 1, door);
+    expect(board.visible).toBe(true);
+    expect(board.material.emissiveIntensity).toBeGreaterThan(day);
+    expect(uv.getX(0)).toBeGreaterThan(0.5);
+    const version = uv.version;
+    pictures.update(restored, 7, 0, door);
+    expect(uv.version).toBe(version);
+    for (const hours of [13, 19, 0.5, 3]) {
+      pictures.update(restored, hours, 1, NOODLES.customer);
+      expect(board.visible).toBe(false);
+      expect(photo.visible).toBe(hours === 19 || hours === 0.5);
+    }
+    pictures.update(blank, 12, 0, door);
+    expect(uv.getX(0)).toBeLessThan(0.5);
+    expect(board.material).toBe(photo.material);
+  });
+
+  it('clears the kitchen counter and the roller door, and fits the reserved slot on the noodle stall', () => {
+    const { board, photo } = new FourPhotos(frame);
+    const pos = board.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const x = localX(frame, pos.getX(i), pos.getZ(i));
+      const z = localZ(frame, pos.getX(i), pos.getZ(i));
+      expect(x).toBeGreaterThan(1.8);
+      expect(x).toBeLessThan(world().eastElm.get('358:N:1')!.width / 2);
+      expect(z).toBeGreaterThan(0.167);
+      expect(z).toBeLessThan(0.56);
+    }
+    const { x, y, z, width } = NOODLES.photo;
+    photo.geometry.computeBoundingBox();
+    const { min, max } = photo.geometry.boundingBox!;
+    expect(min.x).toBeGreaterThan(x - 0.2);
+    expect(max.x).toBeLessThan(x + 0.2);
+    expect(min.y).toBeCloseTo(y, 4);
+    expect(max.y).toBeLessThan(y + 0.42);
+    expect(min.z).toBeGreaterThan(z - width / 2);
+    expect(max.z).toBeLessThan(z + width / 2);
   });
 });
