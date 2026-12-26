@@ -76,7 +76,7 @@ export function buildHills(view: CountryView): void {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   mat.name = 'fire-lookout';
   view.add(lookoutTower(top, LOOKOUT.tower), mat, { shadow: true, name: 'fire-lookout', split: false });
-  view.add(passCutGeometry(world.layout.country), passRockMaterial(view.city.wet, landScan()), { shadow: true, name: 'pass-rocks' });
+  view.add(passCutGeometry(world.layout.country, world.layout.plan.name === 'lakefront'), passRockMaterial(view.city.wet, landScan()), { shadow: true, name: 'pass-rocks' });
 }
 
 /** The material of every boulder of the county's: grey-brown rock, wet in the rain. */

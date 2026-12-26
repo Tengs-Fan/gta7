@@ -41,6 +41,7 @@ import { buildCountryGround } from './ground';
 import { buildShoreThings } from './shoreThings';
 import type { LodBatch } from '../city/kitLod';
 import { buildHills, rockMaterial } from './hills';
+import { buildPassWatch } from './passWatch';
 import { setLandTier, shoreStones, type LandMap } from './land';
 import { CountryLife } from './life';
 import { PlacesKit } from './kit';
@@ -150,6 +151,7 @@ export class CountryView {
       this.tracks = new KestrelTracks();
       this.moving.add(this.tracks.mesh);
       this.animated.push(buildKestrelCounter(this), buildSkyTram(this), buildKestrelPoster(this, POSTER_FRAME, TRAM_STOPS[0].y), buildHall(this));
+      this.animated.push(buildPassWatch(this));
       const maps = city.materials.facadeWalls.slice(wall).flatMap(facadeTexturesOf);
       // Some sheets are both the colour and night map, or shared with a second batch.
       for (const t of new Set([...maps, ...city.kitTextures.slice(sheet)])) {

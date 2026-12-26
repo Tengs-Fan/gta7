@@ -1,16 +1,23 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { neutralInput } from '../../src/sim/input';
+import { Sim } from '../../src/sim/sim';
+import { rescueOf, VAN } from '../../src/sim/missions/fourOClock';
 import { GeoBuilder } from '../../src/render/geo';
+import type { CountryView } from '../../src/render/country';
 import { landPatch } from '../../src/render/country/land';
-import { barePassRock, passBands, passCutGeometry, passRockMaterial, PASS_STONE } from '../../src/render/country/passCut';
+import { barePassRock, passBands, passCutGeometry, passRockMaterial, PASS_STONE, serviceClearing, serviceTrack } from '../../src/render/country/passCut';
+import { buildPassWatch } from '../../src/render/country/passWatch';
 import { WetGround } from '../../src/render/wetGround';
 import { PASS_Z } from '../../src/world/country';
 import { fireRoadLine, FIRE_ROAD_W } from '../../src/world/country/hills';
+import { CUTOFF, GENERATOR, MAST } from '../../src/world/country/passWatch';
+import { installCanvasStubs } from '../support/canvasStub';
 import { world } from './helpers';
 
 const w = world();
 const country = w.layout.country;
-const geo = passCutGeometry(country);
+const geo = passCutGeometry(country, true);
 const p = geo.getAttribute('position');
 const index = geo.index!;
 
@@ -142,5 +149,136 @@ describe('Coyote Pass rock cut', () => {
     expect(land.uniforms.uPassWet).toBe(ledge.uniforms.uWet);
     expect(ledge.vertexShader).toContain('vWetPos.w = 0.0;');
     expect(ledge.fragmentShader).not.toContain('uBankTex');
+  });
+});
+
+/** Mount just the three parts of the rig, using the same animator and mission state as the full view. */
+function rig() {
+  installCanvasStubs();
+  const moving = new THREE.Group();
+  const group = new THREE.Group();
+  const update = buildPassWatch({
+    world: w, city: { kitTextures: [] }, moving,
+    add(geometry: THREE.BufferGeometry, material: THREE.Material) { group.add(new THREE.Mesh(geometry, material)); },
+  } as unknown as CountryView);
+  const body = group.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  const head = moving.getObjectByName('pass-lamp') as THREE.Mesh;
+  const lever = moving.getObjectByName('pass-switch') as THREE.Mesh;
+  const shader = { ...THREE.ShaderLib.standard, uniforms: {} as Record<string, THREE.IUniform>, defines: {} };
+  body.material.onBeforeCompile(shader as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+  const lights = shader.uniforms.uWorkLight!.value as THREE.Vector4;
+  return { body, head, lever, lights, update };
+}
+
+describe('Coyote Pass maintenance light', () => {
+  it('fits one static batch and two moving parts on the same small sheet, with the switch reachable from the road', () => {
+    const { body, head, lever } = rig();
+    const { material } = body;
+    expect(head.material).toBe(material);
+    expect(lever.material).toBe(material);
+    expect(material.map!.image).toMatchObject({ width: 512, height: 512 });
+    const tris = [body, head, lever].reduce((n, m) => n + m.geometry.index!.count / 3, 0);
+    expect(tris).toBeLessThan(5000);
+    expect(lever.position.z).toBeLessThan(GENERATOR.z);
+    expect(Math.hypot(CUTOFF.x - lever.position.x, CUTOFF.z - lever.position.z)).toBeLessThan(1.3);
+    for (let z = 34; z <= CUTOFF.z; z += 0.2) expect(w.isFree(CUTOFF.x, z, 0.4)).toBe(true);
+    expect(head.position.y).toBeCloseTo(w.groundHeight(MAST.x, MAST.z) + MAST.height, 5);
+  });
+
+  it('keeps the path above the actual outcrops and the treads against the ground to the road verge', () => {
+    const { body } = rig();
+    const near = passCell(false, -1536, -1344);
+    const far = passCell(true, -1536, -1344);
+    const raw = new THREE.Mesh(passCutGeometry(country));
+    const rock = new THREE.Mesh(geo);
+    const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+    const height = (m: THREE.Mesh) => ray.intersectObject(m)[0]?.point.y ?? -Infinity;
+    let old = 0, above = 0, clearance = Infinity, nearFar = 0;
+    for (let z = 48; z <= 72; z += 0.125) {
+      for (const dx of [-0.67, 0, 0.67]) {
+        const x = serviceTrack(z) + dx;
+        ray.ray.origin.set(x, 24, z);
+        const ground = near(x, z);
+        const farGround = far(x, z);
+        const track = height(body);
+        old = Math.max(old, height(raw) - ground);
+        above = Math.max(above, track - ground);
+        clearance = Math.min(clearance, track - Math.max(ground, farGround, height(rock)));
+        nearFar = Math.max(nearFar, Math.abs(ground - farGround));
+        expect(serviceClearing(x, z)).toBe(true);
+      }
+    }
+    expect(old).toBeGreaterThan(0.5);
+    expect(above).toBeLessThan(0.12);
+    expect(clearance).toBeGreaterThan(0.01);
+    expect(nearFar).toBeLessThan(0.008);
+    expect(serviceClearing(MAST.x, MAST.z)).toBe(true);
+    expect(serviceClearing(MAST.x + 15, 63)).toBe(false);
+    expect(serviceClearing(GENERATOR.x, 79)).toBe(false);
+  });
+
+  it.each(['dark', 'alert'])('aims down the actual moving beam and reacts to a %s outcome', (state) => {
+    const { head, lever, lights, update } = rig();
+    const sim = new Sim({ world: w, ambient: false, police: false, startHour: 19.75 });
+    Object.assign(sim.player.pos, CUTOFF, { y: w.groundHeight(CUTOFF.x, CUTOFF.z) });
+    const tick = (interact = false) => {
+      sim.update(1 / 60, { ...neutralInput(), interact });
+      update(1, sim.time, sim, sim.player.pos);
+    };
+    tick();
+    expect(lights.y).toBeGreaterThan(1);
+    expect(lights.w).toBe(0);
+    expect(sim.missions.start('four_oclock', { retrying: true, resume: 1 })).toBe(true);
+    const m = sim.missions.active!;
+    const direction = new THREE.Vector3(), aim = new THREE.Vector3();
+    let min = Infinity, max = -Infinity;
+    for (let i = 0; i < 540; i++) {
+      tick();
+      if (!m.lamp) continue;
+      min = Math.min(min, head.rotation.y);
+      max = Math.max(max, head.rotation.y);
+      aim.set(m.lamp.atX, m.lamp.atY!, m.lamp.atZ).sub(head.position).normalize();
+      expect(head.getWorldDirection(direction).dot(aim)).toBeCloseTo(1, 6);
+    }
+    expect(min).toBeLessThan(-0.6);
+    expect(max).toBeGreaterThan(0.6);
+    expect(lights.y).toBe(0);
+    expect(lights.z).toBeGreaterThan(1);
+    expect(lights.w).toBeGreaterThan(1);
+    expect(sim.interactions.prompt()).toMatch(/cut the power/i);
+    const raised = lever.rotation.x;
+    if (state === 'alert') sim.player.shotTimer = 0.6;
+    tick(state === 'dark');
+    expect(rescueOf(m)?.state).toBe(state);
+    expect(lights.w).toBe(0);
+    expect(lights.z).toBe(0);
+    if (state === 'dark') expect(lever.rotation.x).toBeLessThan(raised);
+    for (let i = 0; i < 20; i++) tick();
+    expect(lever.rotation.x).toBe(state === 'dark' ? -raised : raised);
+    expect(lights.y > 0).toBe(state === 'alert');
+    if (state === 'dark') {
+      // Walk the painted route under normal player control. In particular, rounded gravel bends
+      // must not guide the player through the generator's box or into a fall over the steep lip.
+      const p = sim.player.pos;
+      const until = sim.time + 24;
+      const walk = (x: number, z: number) => {
+        while (sim.time < until && Math.hypot(x - p.x, z - p.z) > 0.44) {
+          sim.update(1 / 60, { ...neutralInput(), moveZ: 1, cameraYaw: Math.atan2(x - p.x, z - p.z) });
+        }
+        expect(Math.hypot(x - p.x, z - p.z)).toBeLessThan(0.45);
+      };
+      for (const z of [CUTOFF.z, 46, 53, 60, 66, 76]) walk(serviceTrack(z), z);
+      walk(VAN.x + 4, VAN.z + 1.7);
+      walk(VAN.x + 1, VAN.z + 1.7);
+      sim.update(1 / 60, { ...neutralInput(), enterExit: true });
+      for (let i = 0; i < 75; i++) tick();
+      expect(sim.player.vehicle).toBe(rescueOf(m)!.van);
+      expect(sim.player.health).toBe(100);
+      expect(lever.rotation.x).toBe(-raised);
+    }
+    update(1, sim.time, null, sim.player.pos);
+    expect(lever.rotation.x).toBe(raised);
+    expect(lights.y).toBeGreaterThan(1);
+    expect(lights.w).toBe(0);
   });
 });

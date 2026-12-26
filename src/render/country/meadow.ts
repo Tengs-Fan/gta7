@@ -11,7 +11,7 @@ import { worldBounds } from '../../world/frame';
 import { hashInts, insetRect, rectContains, type CityLayout, type Rect } from '../../world/layout';
 import { swayOnWind } from './lake';
 import { LAND_STEP, SHOULDER, type LandMap } from './land';
-import { barePassRock } from './passCut';
+import { barePassRock, serviceClearing, SERVICE_BOX } from './passCut';
 import { COLUMNS, FLOWERS, meadowSheet, ROWS, WEEDS } from './meadowSheet';
 import { uprightSheet } from './woods';
 import type { WindUniforms } from '../props';
@@ -156,6 +156,7 @@ export class Meadow {
     const tile = { minX: ti * TILE, minZ: tj * TILE, maxX: (ti + 1) * TILE, maxZ: (tj + 1) * TILE };
     const touches = (r: Rect) => r.maxX > tile.minX && r.minX < tile.maxX && r.maxZ > tile.minZ && r.minZ < tile.maxZ;
     const park = world.layout.plan.name === 'lakefront' && touches(RAVEN_BOX);
+    const service = world.layout.plan.name === 'lakefront' && touches(SERVICE_BOX);
     const ground = park || country.land.some(touches) || (country.shore !== null && country.shore.at((ti + 0.5) * TILE, (tj + 0.5) * TILE) < TILE);
     const off = this.off.filter(touches);
     const lanes = this.lanes.filter(([ax, az, bx, bz, w]) => touches({ minX: Math.min(ax, bx) - w, minZ: Math.min(az, bz) - w, maxX: Math.max(ax, bx) + w, maxZ: Math.max(az, bz) + w }));
@@ -168,7 +169,7 @@ export class Meadow {
         if (park) {
           if (!rectContains(RAVEN_BOX, x, z) || bankEdge(x, z) <= 0 || trailEdge(x, z) < 0.32) continue;
         } else if (!onCountyGrass(country, x, z) || barePassRock(country, x, z)) continue;
-        if (off.some((r) => rectContains(r, x, z))) continue;
+        if ((service && serviceClearing(x, z)) || off.some((r) => rectContains(r, x, z))) continue;
         const land = this.land(x, z);
         // Bare in patches, as the ground's own noise has it; sparse among the needles.
         if (land[1] > 0.3 || unit(i, j, 23) < 0.12 + land[2] * 1.1 - land[0] * 0.4) continue;

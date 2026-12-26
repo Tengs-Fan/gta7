@@ -5,6 +5,7 @@ import { smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { countryGround, PASS_Z, type Country } from '../../world/country';
 import { passRocks } from '../../world/country/hills';
+import { CUTOFF, MAST } from '../../world/country/passWatch';
 import type { Rect } from '../../world/layout';
 import { riseAt } from '../../world/terrain';
 import type { WetGround } from '../wetGround';
@@ -12,6 +13,23 @@ import type { WetGround } from '../wetGround';
 const CUT_X = -1475;
 const CUT_REACH = 125;
 const MID_SLOPE = 23.5;
+
+/** Centre of the linemen's path. It bends by the mast, then holds a straight line through the steep cut. */
+export function serviceTrack(z: number): number {
+  if (z < 53) return CUTOFF.x - 3 - 6 * (z - CUTOFF.z) / (53 - CUTOFF.z) + 0.18 * Math.sin((z - 53) * 0.79);
+  if (z < 66) return -1475 - 4 * (z - 53) / 13;
+  return -1479 - (z - 66) / 14;
+}
+
+export const SERVICE_BOX: Rect = { minX: MAST.x - 1, maxX: CUTOFF.x + 2.45, minZ: 34, maxZ: 73.5 };
+
+/** Grass on either side, but none poking up through the skid, the cable or the path. */
+export function serviceClearing(x: number, z: number): boolean {
+  if (x > SERVICE_BOX.maxX || x < SERVICE_BOX.minX || z < SERVICE_BOX.minZ || z > SERVICE_BOX.maxZ) return false;
+  if (z <= 42 && x >= CUTOFF.x - 3.8) return true;
+  if (z >= 51.4 && z <= MAST.z + 0.7 && x <= -1474) return true;
+  return z >= 37.5 && Math.abs(x - serviceTrack(z)) < (z < 54 ? 1.7 : 1.21);
+}
 
 /** Tall meadow cards intersect the rock as green flecks on slopes steeper than the grass line in land.ts. */
 export function barePassRock(country: Country, x: number, z: number): boolean {
@@ -111,7 +129,7 @@ export function passRockMaterial(wet: WetGround, scan: THREE.Texture): THREE.Mes
 
 /** Interpolate the 2 m near mesh (ground.ts, GeoBuilder.heightGrid), including its diagonal. The difference from
  * the smooth analytic curve matters for small stones on the lower lip where the slope changes quickly. */
-function cutSurface(country: Country): (x: number, z: number) => number {
+export function cutSurface(country: Country): (x: number, z: number) => number {
   const cache = new Map<number, number>();
   const at = (x: number, z: number) => {
     const key = x * 256 + z;
@@ -133,7 +151,7 @@ function cutSurface(country: Country): (x: number, z: number) => number {
 /** Build open, upward-facing strips with their entire perimeter sunk into the hillside. Sections across each slab
  * climb from a dark contact line to a broken lip, then run back into the slope. Shearing the whole section keeps
  * the steep joint faces from folding over. The same construction on a smaller scale gives the fans of scree. */
-export function passCutGeometry(country: Country): THREE.BufferGeometry {
+export function passCutGeometry(country: Country, trail = false): THREE.BufferGeometry {
   const rng = new Rng(0xc0707e);
   const ground = cutSurface(country);
   const pos: number[] = [];
@@ -157,8 +175,14 @@ export function passCutGeometry(country: Country): THREE.BufferGeometry {
         const px = x + along + shear * v;
         const pz = z + side * (v + tilt * along);
         const buried = edge || Math.abs(across) === 1;
-        const y = ground(px, pz) + (buried ? -Math.min(0.42, 0.08 + depth * 0.43) : h);
-        pos.push(px, y, pz);
+        let offset = buried ? -Math.min(0.42, 0.08 + depth * 0.43) : h;
+        // Ease the ledges back at the service steps on the north face. The player's feet follow the
+        // original ground. Just sinking the centre vertices leaves tall chips crossing the path.
+        if (trail && side < 0 && px > MAST.x - 4 && px < CUTOFF.x) {
+          const clearance = Math.min(smoothstep(1.52, 2.55, Math.abs(px - serviceTrack(pz))), smoothstep(0.72, 1.6, Math.hypot(px - MAST.x, pz - MAST.z)));
+          offset = (offset + 0.32) * clearance - 0.32;
+        }
+        pos.push(px, ground(px, pz) + offset, pz);
         const c = tint * (edge ? 0.47 : shade);
         colors.push(c, c, c);
         const j = pos.length / 3 - 1;
