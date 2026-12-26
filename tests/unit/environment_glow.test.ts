@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { CanyonLight } from '../../src/render/canyonLight';
 import { cityAway, CITY_AWAY_RANGE, cityLand, Environment } from '../../src/render/environment';
 import { CAUSEWAY_NAME } from '../../src/world/country';
 import { mkRect } from '../../src/world/layout';
@@ -92,11 +93,11 @@ function rig(shore: boolean) {
   if (shore) env.setShore(world());
   const cam = new THREE.PerspectiveCamera();
   const u = (env.sky.material as THREE.ShaderMaterial).uniforms;
-  const at = (hours: number, x: number, z: number) => {
+  const at = (hours: number, x: number, z: number, cloud = 0) => {
     cam.position.set(x, 2, z);
-    env.update(hours, new THREE.Vector3(x, 0, z), cam, 10, renderer);
+    env.update(hours, new THREE.Vector3(x, 0, z), cam, 10, renderer, { cloud, rain: 0, storm: 0, fog: 0 });
   };
-  return { env, u, at };
+  return { env, renderer, u, at };
 }
 
 /** main's fog colour, from the sky's own top and horizon colours this frame: the night's glow at its full share times `k`. */
@@ -113,6 +114,30 @@ const land = () => {
 };
 
 describe('uCityAway', () => {
+  it('lights an unlit switchback in moonlight without brightening town, daylight or the storm sky', () => {
+    const { env, renderer, at } = rig(true);
+    const canyon = new CanyonLight(renderer, world().layout, []);
+    env.setCanyon(canyon);
+    const light = (distance: number, hour: number, cloud = 0) => {
+      at(hour, land().minX - distance, 0, cloud);
+      return [env.sun.intensity, env.frame.sky.length(), renderer.toneMappingExposure];
+    };
+    const city = light(0, 0);
+    const crossing = light(CITY_AWAY_RANGE / 2, 0);
+    const pass = light(CITY_AWAY_RANGE, 0);
+    expect(city[0]).toBeCloseTo(0.08);
+    for (const i of [0, 1]) {
+      expect(pass[i]!).toBeGreaterThan(city[i]! * 1.5);
+      expect(crossing[i]!).toBeCloseTo(0.5 * (city[i]! + pass[i]!), 6);
+    }
+    expect(pass[2]).toBe(city[2]);
+    expect(light(1200, 0)).toEqual(pass);
+    expect(light(0, 0, 1)).toEqual(light(1200, 0, 1));
+    expect(light(0, 12)).toEqual(light(1200, 12));
+    canyon.dispose();
+    env.dispose();
+  });
+
   it('is 0 on the city\'s land, its beach and its headlands included, and rises smoothly to 1 by 600 m off it', () => {
     const r = land();
     const city = cityLand(world().layout);

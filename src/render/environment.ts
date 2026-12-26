@@ -773,8 +773,11 @@ const DECK_LIGHT = 1.25;
 const NIGHT_SKY = 0.12;
 /** What the sky still has of the day an hour after sunset and before sunrise, the moon hardly up: gone two hours after. */
 const AFTERGLOW_SKY = 0.1;
-/** The moon's share of its old strength: it was the night's key light, and the lamps are now. */
+/** Beside street lamps the moon plays a small part. On unlit roads let it model the cliffs,
+ * and let the sky light the lane in their shadow. The dome and the lamps keep the same exposure. */
 const CITY_MOON = 0.25;
+const COUNTRY_MOON = 0.73;
+const COUNTRY_NIGHT_SKY = 0.205;
 /** What the walls and streets send back of the sky's light they catch. */
 const SKY_BOUNCE = 0.2;
 
@@ -1287,6 +1290,7 @@ export class Environment {
     (u.uCityGlow!.value as THREE.Color).copy(CITY_GLOW).multiplyScalar(cityGlow(hours) * (1 - 0.5 * cloud));
     const away = cityAway(this.glowLand, camera.position.x, camera.position.z);
     u.uCityAway!.value = away;
+    const openMoon = away * (1 - cloud);
     (u.uCityGlowDir!.value as THREE.Vector2).set(this.cityCentre.x - camera.position.x, this.cityCentre.y - camera.position.z).normalize();
     (u.uSunDir!.value as THREE.Vector3).copy(sunDir);
     (u.uSunColor!.value as THREE.Color).copy(s.sun);
@@ -1326,7 +1330,7 @@ export class Environment {
     if (this.canyon) {
       if (useMoon) {
         this.sun.color.setRGB(0.68, 0.82, 1);
-        this.sun.intensity = moonI * CITY_MOON;
+        this.sun.intensity = moonI * lerp(CITY_MOON, COUNTRY_MOON, openMoon);
       }
       else {
         // Colour and strength from the air the light crosses: the colour's strongest channel 1, the intensity the irradiance.
@@ -1429,7 +1433,7 @@ export class Environment {
       const k = clamp(luminance(this.upNow) / Math.max(luminance(this.bakedUp), 1e-4), 0.5, 2);
       this.scene.environmentIntensity = envI * k;
     }
-    if (this.canyon) this.lightCity(hours, night, cloud, rain, storm, haze, flash);
+    if (this.canyon) this.lightCity(hours, night, cloud, rain, storm, haze, flash, openMoon);
     this.updateSmokeLight(s);
     renderer.toneMappingExposure = s.exposure * (1 + CLOUD_EXPOSURE * cloud);
     if (this.canyon) {
@@ -1464,11 +1468,11 @@ export class Environment {
   roomEye = 0;
 
   /** The frame's light for the canyon volume: the sky's strength on open ground sets the baked map's, whatever it was baked from. */
-  private lightCity(hours: number, night: number, cloud: number, rain: number, storm: number, haze: number, flash: number): void {
+  private lightCity(hours: number, night: number, cloud: number, rain: number, storm: number, haze: number, flash: number, openMoon: number): void {
     const y = this.sunDir.y;
     const day = skyShare(y, 1 - cloud) * smoothstep(-0.2, 0.06, y) * lerp(1, DECK_LIGHT * (1 - 0.2 * rain - 0.12 * storm), cloud);
     const after = smoothstep(-0.55, -0.3, y) * (1 - 0.5 * cloud);
-    const open = day + NIGHT_SKY * night * (1 + 0.3 * cloud) + AFTERGLOW_SKY * night * after;
+    const open = day + lerp(NIGHT_SKY, COUNTRY_NIGHT_SKY, openMoon) * night * (1 + 0.3 * cloud) + AFTERGLOW_SKY * night * after;
     const up = this.envFill ? this.upNow : this.bakedUp;
     this.scene.environmentIntensity = open / (Math.PI * Math.max(luminance(up), 1e-4));
     // The map is as strong as the light it gives the ground, more than the dome draws at noon; the sea mirrors the dome.
