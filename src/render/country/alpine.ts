@@ -19,6 +19,7 @@ import { withTerrainFog } from '../city/facadeShader';
 import { ROCK_ID } from '../city/rockScan';
 import type { CountryView } from './index';
 import { landScan } from './land';
+import { Slope } from './slope';
 
 const apron = (r: Rect, x: number, z: number) => Math.max(r.minX - x, x - r.maxX, r.minZ - z, z - r.maxZ);
 
@@ -464,8 +465,8 @@ export function buildCrown(view: CountryView): void {
   const { minX, maxX, minZ, maxZ } = CROWN_BOX;
   const cell = (bounds: Rect) => {
     const geo = mountainMesh(CROWN_STEP, view.city.ground.tile('road'), bounds);
-    const near = new THREE.Mesh(geo, mat);
-    const far = new THREE.Mesh(distantMountain(geo, view.world.layout, bounds), mat);
+    const near = new Slope(geo, mat);
+    const far = new Slope(distantMountain(geo, view.world.layout, bounds), mat);
     near.name = far.name = 'crown-range';
     near.castShadow = true;
     view.addCell(bounds, [near], [far], true);
@@ -480,8 +481,8 @@ export function buildCrown(view: CountryView): void {
 export function buildAlpine(view: CountryView): void {
   const mat = mountainMaterial(view);
   const geometry = mountainMesh(KESTREL_STEP, view.city.ground.tile('road'));
-  const near = new THREE.Mesh(geometry, mat);
-  const far = new THREE.Mesh(distantMountain(geometry, view.world.layout), mat);
+  const near = new Slope(geometry, mat);
+  const far = new Slope(distantMountain(geometry, view.world.layout), mat);
   near.name = far.name = 'kestrel-mountainside';
   near.castShadow = true;
   view.addCell(KESTREL_BOX, [near], [far], true);

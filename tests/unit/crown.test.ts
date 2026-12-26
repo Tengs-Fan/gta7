@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { distantMountain, mountainMesh } from '../../src/render/country/alpine';
+import { Slope } from '../../src/render/country/slope';
 import { roadsideGeometry, roadsideReflectors } from '../../src/render/country/mountainSafety';
 import { serializeExt } from '../../src/sim/saveExt';
 import { WEST_END } from '../../src/sim/westEnd';
@@ -98,6 +99,50 @@ describe('Crown Range', () => {
     expect(normal.array.every(Number.isFinite)).toBe(true);
     near.dispose();
     far.dispose();
+  });
+
+  it('draws every triangle in the road and shadow views without resending either terrain index', () => {
+    const x = CROWN_WEST + 216;
+    const bounds = { minX: x, maxX: x + 216, minZ: -96, maxZ: 160 };
+    const near = mountainMesh(CROWN_STEP, 8, bounds);
+    const far = distantMountain(near, w.layout, bounds);
+    const material = new THREE.MeshBasicMaterial();
+    const road = new THREE.PerspectiveCamera(55, 1.5, 0.1, 1600);
+    road.position.set(x + 108, 114, 32);
+    road.lookAt(x + 108, 78, -92);
+    const light = new THREE.OrthographicCamera(-32, 32, 32, -32, 0.1, 800);
+    light.position.set(x + 108, 340, 110);
+    light.lookAt(x + 108, 0, 110);
+    for (const g of [near, far]) {
+      const slope = new Slope(g, material);
+      const idx = g.index!;
+      const version = idx.version;
+      const vertex = (i: number) => new THREE.Vector3().fromBufferAttribute(g.getAttribute('position'), i);
+      const points = Array.from({ length: g.getAttribute('position').count }, (_, i) => vertex(i));
+      const box = new THREE.Box3();
+      for (const camera of [road, light]) {
+        camera.updateMatrixWorld();
+        const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        expect(slope.selectRange(camera)).toBe(true);
+        const { start, count } = g.drawRange;
+        expect(count).toBeLessThan(idx.count * 0.8);
+        expect(start % 3).toBe(0);
+        expect(count % 3).toBe(0);
+        let lost = 0;
+        for (let k = 0; k < idx.count; k += 3) {
+          if (k >= start && k < start + count) continue;
+          box.makeEmpty();
+          for (let i = k; i < k + 3; i++) box.expandByPoint(points[idx.getX(i)]!);
+          if (view.intersectsBox(box)) lost++;
+        }
+        expect(lost).toBe(0);
+        slope.restoreRange();
+        expect(g.drawRange).toEqual({ start: 0, count: Infinity });
+        expect(idx.version).toBe(version);
+      }
+      g.dispose();
+    }
+    material.dispose();
   });
 
   it('supports a walk from the pull-off through the bumper gap onto the level deck, even at its outer edge', () => {

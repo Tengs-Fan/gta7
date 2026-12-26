@@ -13,6 +13,7 @@ import { GeoBuilder } from '../geo';
 import type { Overhangs } from '../overhangs';
 import { crownSurface, distantMountain, mountainMaterial, mountainShelter, paintHighline } from './alpine';
 import type { CountryView } from './index';
+import { Slope } from './slope';
 
 const passage = CAVERN_TUNNEL;
 // Pad the last drowned row to a full 8 m square for the shared distant lattice.
@@ -301,7 +302,7 @@ outgoingLight = mix(outgoingLight, outgoingLight * 0.58 + 0.9 * bounce + 0.09 * 
   };
   mat.customProgramCacheKey = () => key + '|cathedral-reach';
   const geo = cavernMeshes(view.world.layout, view.city.ground.tile('road'));
-  const near = new THREE.Mesh(geo.near, mat), far = new THREE.Mesh(geo.far, mat);
+  const near = new Slope(geo.near, mat), far = new Slope(geo.far, mat);
   near.name = far.name = 'cathedral-reach';
   near.castShadow = true;
   view.addCell(CAVERN_BOX, [near], [far], true);
