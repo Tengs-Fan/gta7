@@ -136,6 +136,15 @@ export class WaterMirrorPass extends Pass {
       this.u.uBankOn.value = 0;
       return;
     }
+    // Only the open-coast shader on High uses filtered colour. Keep the allocation across
+    // shore crossings, and rebuild the mip chain only when switching quality tiers.
+    const mip = this.depth !== null;
+    const texture = this.target.texture;
+    if (texture.generateMipmaps !== mip) {
+      this.target.dispose();
+      texture.generateMipmaps = mip;
+      texture.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+    }
     const uniforms = this.copy.uniforms;
     uniforms.tDiffuse!.value = readBuffer.texture;
     uniforms.acrossBay!.value = coast;

@@ -54,6 +54,9 @@ describe('the water mirror', () => {
     pass.depth = depth;
     draw();
     expect(u.uBankOn.value).toBe(1);
+    const texture = u.uBankTex.value!;
+    expect(texture.generateMipmaps).toBe(true);
+    expect(texture.minFilter).toBe(THREE.LinearMipmapLinearFilter);
     at(855, 220); // Still in view from shore.
     draw();
     expect(setRenderTarget).toHaveBeenCalledTimes(2);
@@ -64,10 +67,16 @@ describe('the water mirror', () => {
     camera.updateMatrixWorld(true);
     draw();
     expect(setRenderTarget).toHaveBeenCalledTimes(2);
+    expect(texture.generateMipmaps).toBe(true);
     pass.depth = null;
     at(955, 220);
     draw();
     expect(u.uBankOn.value).toBe(0);
+    at(0, 40);
+    draw();
+    expect(u.uBankOn.value).toBe(1);
+    expect(u.uBankTex.value!.generateMipmaps).toBe(false);
+    expect(u.uBankTex.value!.minFilter).toBe(THREE.LinearFilter);
     pass.dispose();
     depth.dispose();
   });

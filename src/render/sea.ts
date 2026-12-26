@@ -1004,7 +1004,7 @@ ${BANK_READ_GLSL}
 // Across open water there is no single wall to mirror. Project one point along the reflected ray
 // into the previous view, then move along the ray to the forward depth found there. Reject close
 // foreground objects, offscreen rays and silhouettes where the two depths disagree.
-vec3 seaCoast( vec3 p, vec3 r, vec3 sky ) {
+vec3 seaCoast( vec3 p, vec3 r, vec3 sky, float footprint ) {
   vec4 origin = uBankView * vec4( p, 1.0 );
   vec4 ray = uBankView * vec4( r, 0.0 );
   if ( ray.w <= 0.23 || origin.w < 0.0 || r.y > 0.8 ) return sky;
@@ -1020,7 +1020,11 @@ vec3 seaCoast( vec3 p, vec3 r, vec3 sky ) {
     * smoothstep( 5.0, 19.0, land.a - origin.w )
     * ( 1.0 - smoothstep( 0.33, 0.68, abs( land.a - metres ) / max( land.a, metres ) ) )
     * ( 1.0 - smoothstep( 14.0, 32.0, cameraPosition.y ) ) * ( 1.0 - smoothstep( 0.45, 0.8, r.y ) );
-  return mix( sky, land.rgb, 0.87 * confidence );
+  // Test depths at full resolution, but average the colour over the patch the ripple reflects.
+  // A single bright window otherwise skips from crest to crest with every camera movement.
+  float lod = clamp( log2( 1.0 + footprint ) * 0.68, 1.12, 2.7 );
+  vec3 reflected = textureLod( uBankTex, st, lod ).rgb;
+  return mix( sky, reflected, 0.87 * confidence );
 }
 #endif
 vec3 seaBank( vec3 p, vec3 r, vec3 sky ) {
@@ -1236,14 +1240,24 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   // separation Lake Collines turns into a white, noisy mirror at sunset instead of reading as a deep
   // freshwater body.
   vec3 seaMirrored = seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness ) * mix( 1.0, 0.56, lake );
+#ifdef SEA_NEAR
+  float seaFootprint = length( fwidth( geometryNormal.xy ) ) * float( textureSize( uBankTex, 0 ).y );
+#endif
   if ( uBankOn > 0.5 ) {
     vec3 seaR = transformDirectionByInverseViewMatrix( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
-    seaR.y = max( abs( seaR.y ), 0.01 );
     vec3 surface = vec3( vSeaXZ.x, ${n(WATER_Y)}, vSeaXZ.y );
     vec3 openSky = seaMirrored;
 #ifdef SEA_NEAR
-    if ( seaStill < 1.0 && cameraPosition.y < 32.0 ) seaMirrored = seaCoast( surface, seaR, openSky );
+    if ( seaStill < 1.0 && cameraPosition.y < 32.0 ) {
+      // Calm swells carry the distant skyline. Smaller ripples still catch the full sky and sun.
+      vec3 eye = transformDirectionByInverseViewMatrix( geometryViewDir, viewMatrix );
+      float scatter = mix( 0.5, 1.0, smoothstep( 0.31, 0.9, uSeaAmp ) );
+      vec3 coastRay = normalize( mix( eye * vec3( -1.0, 1.0, -1.0 ), seaR, scatter ) );
+      coastRay.y = max( abs( coastRay.y ), 0.01 );
+      seaMirrored = seaCoast( surface, coastRay, openSky, seaFootprint );
+    }
 #endif
+    seaR.y = max( abs( seaR.y ), 0.01 );
     if ( seaStill > 0.0 ) seaMirrored = mix( seaMirrored, seaBank( surface, seaR, openSky ), seaStill );
   }
   radiance += seaMirrored;
@@ -1328,7 +1342,14 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   // Water is lit through its depth: in the shadow of a pier or a wall it keeps light from the sunlit water round it.
   reflectedLight.directDiffuse = max( reflectedLight.directDiffuse, ${n(SHADE_GLOW)} * ( 1.0 - seaFoamAmt ) * directionalLights[ 0 ].color * saturate( dot( geometryNormal, directionalLights[ 0 ].direction ) ) * BRDF_Lambert( material.diffuseColor ) );
 #endif
-  reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;\n#include <aomap_fragment>`)
+  reflectedLight.indirectDiffuse *= 1.0 + ${n(FOAM_SKY_LIFT)} * seaFoamAmt;
+  // Light scattered from the night sky fills the dark troughs between the specular highlights.
+  // The sheltered canal sees far less sky and Lake Collines retains its own colour.
+  float nightSea = uNight * ( 1.0 - seaFoamAmt ) * ( 1.0 - lake ) * ( 1.0 - 0.88 * seaStill );
+  float roll = 1.0 - smoothstep( 0.125, 0.85, dot( geometryNormal, geometryViewDir ) );
+  vec3 glow = mix( vec3( 0.003, 0.0068, 0.013 ), vec3( 0.010, 0.0063, 0.012 ), uDusk * 0.76 );
+  reflectedLight.indirectDiffuse += glow * ( 0.35 + 1.32 * roll ) * ( 1.36 * nightSea );
+#include <aomap_fragment>`)
       .replace(
         '#include <normal_fragment_begin>',
         `#include <normal_fragment_begin>
