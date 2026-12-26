@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
+import { FarGround } from '../../src/render/country/ground';
 import { VERGE_RING } from '../../src/render/country/verges';
 import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, FLOWER_RING } from '../../src/render/quality';
 import { COUNTY, PAPER, RADAR, RADAR_COUNTY, paintMap } from '../../src/ui/cityMap';
@@ -166,29 +167,68 @@ describe('drawing Les Collines County', () => {
     // The ground's own cells (ground.ts): the near meshes within COUNTRY_NEAR, the far ones beyond, and those under a rise
     // past the cull too (country_hills.test.ts).
     const near = new Set(['country-grass', 'country-sand', 'country-shore']);
-    const far = new Set(['country-grass-far', 'country-sand-far', 'country-shore-far']);
+    const all = new THREE.Frustum();
+    for (const p of all.planes) p.setComponents(0, 1, 0, 1000);
     const check = (x: number, z: number) => {
       view.cull(x, z, 780);
       for (const m of meshes) {
+        if (m instanceof FarGround) {
+          m.intersectsFrustum(all);
+          for (const { cell: { bounds: box }, start, count } of m.spans) {
+            const d = Math.hypot(Math.max(box.minX - x, 0, x - box.maxX), Math.max(box.minZ - z, 0, z - box.maxZ));
+            const rise = W.layout.country.rises.some((r) => r.bounds.minX < box.maxX && r.bounds.maxX > box.minX && r.bounds.minZ < box.maxZ && r.bounds.maxZ > box.minZ);
+            const drawn = m.geometry.groups.some((g) => g.start <= start && g.start + g.count >= start + count);
+            expect(drawn, `${m.name} ${d.toFixed(0)} m off at ${x}, ${z}`).toBe(d >= COUNTRY_NEAR && (d <= 780 + COUNTRY_FOG_MARGIN || rise));
+          }
+          continue;
+        }
         const bb = new THREE.Box3().setFromObject(m);
         const cell = (v: number) => Math.floor(v / COUNTRY_CELL) * COUNTRY_CELL;
         const c = { minX: cell((bb.min.x + bb.max.x) / 2), minZ: cell((bb.min.z + bb.max.z) / 2) };
-        const box = near.has(m.name) || far.has(m.name) ? { minX: c.minX, minZ: c.minZ, maxX: c.minX + COUNTRY_CELL, maxZ: c.minZ + COUNTRY_CELL } : { minX: bb.min.x, minZ: bb.min.z, maxX: bb.max.x, maxZ: bb.max.z };
+        const box = near.has(m.name) ? { minX: c.minX, minZ: c.minZ, maxX: c.minX + COUNTRY_CELL, maxZ: c.minZ + COUNTRY_CELL } : { minX: bb.min.x, minZ: bb.min.z, maxX: bb.max.x, maxZ: bb.max.z };
         const d = Math.hypot(Math.max(box.minX - x, 0, x - box.maxX), Math.max(box.minZ - z, 0, z - box.maxZ));
         const reach = d <= 780 + COUNTRY_FOG_MARGIN;
-        const rise = W.layout.country.rises.some((r) => r.bounds.minX < box.maxX && r.bounds.maxX > box.minX && r.bounds.minZ < box.maxZ && r.bounds.maxZ > box.minZ);
         // (Pinewood's wildflowers and tussocks are drawn within High's FLOWER_RING of the camera, not out to the fog.)
         // (and the verges' tufts and the lake's stones within VERGE_RING.)
         const ring = m.name === 'wildflowers' ? FLOWER_RING.high.patch : m.name === 'tussocks' ? FLOWER_RING.high.tussock : m.name === 'verge-grass' || m.name === 'shore-stones' ? VERGE_RING.high : Infinity;
-        const want = near.has(m.name) ? d < COUNTRY_NEAR && reach : far.has(m.name) ? d >= COUNTRY_NEAR && (reach || rise) : reach && d <= ring;
+        const want = near.has(m.name) ? d < COUNTRY_NEAR && reach : reach && d <= ring;
         expect(m.visible, `${m.name} ${d.toFixed(0)} m off at ${x}, ${z}`).toBe(want);
       }
     };
     check(0, 0);
     expect(meshes.filter((m) => m.visible).length).toBeLessThan(meshes.length);
-    expect(meshes.some((m) => m.visible && m.name === 'country-grass-far')).toBe(true);
+    expect(meshes.some((m) => m.name === 'country-grass-far' && m.geometry.groups.length > 0)).toBe(true);
     check(-1000, 0);
     check(-1475, -100);
+  });
+
+  it('joins adjacent distant draws without filling gaps or rewriting indices when the camera turns', () => {
+    const layers = meshes.filter((m): m is FarGround => m instanceof FarGround);
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.3, 2400);
+    const frustum = new THREE.Frustum();
+    const indices = layers.map(m => m.geometry.index!);
+    const versions = indices.map(index => index.version);
+    let calls = 0, cells = 0;
+    for (const [x, y, z] of [[222, 2, -162], [-1440, 15, 84], [-2776, 177, -942]] as const) {
+      view.cull(x, z, 960);
+      camera.position.set(x, y, z);
+      for (let k = 0; k < 8; k++) {
+        camera.rotation.set(-0.08, k * Math.PI / 4, 0, 'YXZ');
+        camera.updateMatrixWorld();
+        frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        for (const layer of layers) {
+          const visible = layer.spans.filter(s => s.cell.distant && frustum.intersectsBox(s.box) && frustum.intersectsSphere(s.sphere));
+          expect(layer.intersectsFrustum(frustum)).toBe(visible.length > 0);
+          const groups = layer.geometry.groups;
+          expect(groups.reduce((n, g) => n + g.count, 0)).toBe(visible.reduce((n, s) => n + s.count, 0));
+          for (const s of visible) expect(groups.some(g => g.start <= s.start && g.start + g.count >= s.start + s.count)).toBe(true);
+          calls += groups.length;
+          cells += visible.length;
+        }
+      }
+    }
+    expect(calls).toBeLessThan(cells / 2);
+    expect(indices.map(index => index.version)).toEqual(versions);
   });
 
   it('stands the arch on the posts the sim makes solid', () => {

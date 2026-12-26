@@ -68,6 +68,14 @@ export interface Camera {
   z: number;
 }
 
+export interface GroundCell {
+  bounds: Rect;
+  near: THREE.Mesh[];
+  far: THREE.Mesh[];
+  silhouette: boolean;
+  distant: boolean;
+}
+
 export class CountryView {
   readonly group = new THREE.Group();
   /** What moves or follows the camera (the crops round it, the windpump's wheel): no cells. */
@@ -76,7 +84,7 @@ export class CountryView {
   readonly reflectors: Reflectors;
   private readonly visibility = new StaticVisibility();
   /** The ground's cells, each drawn by its near or its far meshes (addCell). */
-  private readonly cells: Array<{ bounds: Rect; near: THREE.Mesh[]; far: THREE.Mesh[]; silhouette: boolean }> = [];
+  private readonly cells: GroundCell[] = [];
   /** The wildflower and tussock cells, hidden past the tier's FLOWER_RING (setTier, cull). */
   private readonly flowerCells: Array<{ mesh: THREE.Mesh; bounds: THREE.Box3; kind: FlowerKind }> = [];
   private flowerRing: FlowerRing = FLOWER_RING.high;
@@ -280,9 +288,10 @@ export class CountryView {
 
   /**
    * A cell of the ground, drawn by its near meshes while the camera is within COUNTRY_NEAR of it and by its far ones
-   * beyond; past the fog's cull the far ones stay only for a `silhouette` (a rise's) on the hardware tiers.
+   * beyond. Only silhouettes stay past the fog on hardware. FarGround reads the same decision from the returned
+   * cell when several cells share a mesh.
    */
-  addCell(bounds: Rect, near: THREE.Mesh[], far: THREE.Mesh[], silhouette: boolean): void {
+  addCell(bounds: Rect, near: THREE.Mesh[], far: THREE.Mesh[], silhouette: boolean): GroundCell {
     for (const m of [...near, ...far]) {
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
@@ -290,7 +299,9 @@ export class CountryView {
       this.group.add(m);
       if (!this.software) useStaticBounds(m);
     }
-    this.cells.push({ bounds, near, far, silhouette });
+    const cell = { bounds, near, far, silhouette, distant: true };
+    this.cells.push(cell);
+    return cell;
   }
 
   /** Each frame: hides the cells farther from the camera than the fog's far end and the margin, and picks each ground cell's meshes. */
@@ -309,8 +320,9 @@ export class CountryView {
       const b = c.bounds;
       const d = Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
       const near = d < COUNTRY_NEAR;
+      c.distant = !near && (d <= reach || (c.silhouette && outline));
       for (const m of c.near) m.visible = near && d <= reach;
-      for (const m of c.far) m.visible = !near && (d <= reach || (c.silhouette && outline));
+      for (const m of c.far) m.visible = c.distant;
     }
   }
 

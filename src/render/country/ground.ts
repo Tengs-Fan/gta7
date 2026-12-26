@@ -2,12 +2,13 @@
 // by cell, each cell twice (CountryView.addCell). Its near mesh follows the sim's ground on a 2 m lattice wherever a
 // rise (country.rises) reaches the cell, the slopes' triangles within a centimetre of the sim's, and elsewhere draws
 // the flat land as a few quads and the beaches on a 4 m lattice. Its far mesh, drawn past COUNTRY_NEAR, follows the
-// ground on a 16 m lattice, its flat land a few quads again, with 2 m skirts hanging under its edges so no gap opens
+// ground on a 16 m lattice, its flat land a few quads again, with 3 m skirts hanging under its edges so no gap opens
 // where it meets a neighbour's finer mesh. Both take the terrain fog (city/facadeShader.ts): on the hardware tiers the
 // far meshes of the cells under a rise stay drawn past the fog's cull, Coyote Ridge's outline in the haze. The city's
 // ground surfaces draw it.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAUSEWAY } from '../../world/country';
 import { mkRect, rectsMinus, rectsOverlap, type Rect } from '../../world/layout';
 import { riseBounds } from '../../world/terrain';
@@ -15,7 +16,7 @@ import { withTerrainFog } from '../city/facadeShader';
 import { NO_EDGE, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder, type UvMode } from '../geo';
 import { COUNTRY_CELL } from '../quality';
-import type { CountryView } from './index';
+import type { CountryView, GroundCell } from './index';
 import { LAND_STEP as LAND_STEP_M, landMap, landPatch, landScan, landTexture, rowMap, shoreMap } from './land';
 
 /** Lattices (m) of the near mesh where a rise reaches its cell and elsewhere (the beaches), and of the far mesh. */
@@ -26,6 +27,48 @@ const FAR_STEP = 16;
 const FAR_SHORE_STEP = 8;
 /** How far (m) the far mesh's skirts hang under its edges: more than its chords ever stray from the finer meshes' (2.4 m across Coyote Pass's walls). */
 const SKIRT = 3;
+
+interface Piece {
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+  cell: GroundCell;
+}
+
+/** A distant landscape has many small cells. Store their original triangles
+ * together, keeping rises adjacent since they stay visible beyond the fog.
+ * Each pass draws runs of visible cells without rewriting the index buffer. */
+export class FarGround extends THREE.Mesh {
+  readonly spans: Array<{ cell: GroundCell; box: THREE.Box3; sphere: THREE.Sphere; start: number; count: number }> = [];
+
+  constructor(pieces: Piece[]) {
+    pieces.sort((a, b) => Number(a.cell.silhouette) - Number(b.cell.silhouette));
+    const first = pieces[0]!.mesh;
+    // An array tells Three to draw the groups even though they all share one material.
+    super(mergeGeometries(pieces.map((p) => p.mesh.geometry)), [first.material]);
+    this.name = first.name;
+    this.receiveShadow = true;
+    this.matrixAutoUpdate = false;
+    let start = 0;
+    for (const { mesh, cell } of pieces) {
+      const g = mesh.geometry;
+      const count = g.index!.count;
+      // GeoBuilder supplies both bounds, in world coordinates. Match useStaticBounds.
+      this.spans.push({ cell, box: g.boundingBox!.expandByScalar(1.1), sphere: g.boundingSphere!, start, count });
+      start += count;
+    }
+  }
+
+  override intersectsFrustum(view: THREE.Frustum): boolean {
+    const g = this.geometry;
+    g.clearGroups();
+    for (const span of this.spans) {
+      if (!span.cell.distant || !view.intersectsBox(span.box) || !view.intersectsSphere(span.sphere)) continue;
+      const last = g.groups[g.groups.length - 1];
+      if (last && last.start + last.count === span.start) last.count += span.count;
+      else g.addGroup(span.start, span.count, 0);
+    }
+    return g.groups.length > 0;
+  }
+}
 
 /** r and the cell's overlap, or null. */
 function clip(r: Rect, cell: Rect): Rect | null {
@@ -106,6 +149,7 @@ export function buildCountryGround(view: CountryView): void {
   const sandMat = withTerrainFog(surfaces.patch(surfaces.material('sand'), 'sand'), fog);
   view.land.push(grassMat);
   const lake = country.lake;
+  const layers = new Map<string, Piece[]>();
   for (const b of country.isles ? [country.bounds, country.isles] : [country.bounds]) {
     // The beaches and the seabed round the land, short of the causeway's verges.
     const sea = rectsMinus([b], [...country.land, CAUSEWAY]);
@@ -159,13 +203,22 @@ export function buildCountryGround(view: CountryView): void {
           m.name = name;
           return m;
         };
-        view.addCell(
-          cell,
-          [mesh(near.grass, grassMat, 'country-grass'), mesh(near.sand, sandMat, 'country-sand'), mesh(near.shore, grassMat, 'country-shore')].filter((m) => m !== null),
-          [mesh(far.grass, grassMat, 'country-grass-far'), mesh(far.sand, sandMat, 'country-sand-far'), mesh(far.shore, grassMat, 'country-shore-far')].filter((m) => m !== null),
-          sloped,
-        );
+        const meshes = (g: typeof near, suffix = '') => [
+          mesh(g.grass, grassMat, 'country-grass' + suffix),
+          mesh(g.sand, sandMat, 'country-sand' + suffix),
+          mesh(g.shore, grassMat, 'country-shore' + suffix),
+        ].filter((m) => m !== null);
+        const close = meshes(near);
+        const distant = meshes(far, '-far');
+        // SoftwareMaterials collapses single-material arrays, bypassing draw groups.
+        const state = view.addCell(cell, close, view.software ? distant : [], sloped);
+        if (!view.software) for (const part of distant) {
+          let pieces = layers.get(part.name);
+          if (!pieces) layers.set(part.name, pieces = []);
+          pieces.push({ mesh: part, cell: state });
+        }
       }
     }
   }
+  for (const pieces of layers.values()) view.group.add(new FarGround(pieces));
 }
