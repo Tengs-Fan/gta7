@@ -172,43 +172,34 @@ export function bakeSeaShelter(world: StaticWorld, county: CountyShore): Shelter
 }
 
 /**
- * The share of the easterly swell that gets past the land to each lattice point (LEE_WAVE, LEE_SOFT), in O(n): a sweep of
- * each row from the east finds the shadow and how far behind its land each point lies, then running sums down each column
- * average the shadow over each point's penumbra.
+ * The share of easterly swell getting past the land (LEE_WAVE, LEE_SOFT). Sweep from the east
+ * a column at a time. For each row keep the distance to land in the columns already visited.
+ * Both blurs run along the current column, so only the final field needs a full lattice.
  */
 function leeOf(land: Uint8Array, nx: number, nz: number, cell: number): Float32Array {
-  const n = nx * nz;
-  const lit = new Float32Array(n);
-  const behind = new Float32Array(n);
-  for (let j = 0; j < nz; j++) {
-    let fetch = Infinity;
-    for (let i = nx - 1; i >= 0; i--) {
-      const k = j * nx + i;
-      // A point is in the shadow of land east of it, not of its own (the beach's sand keeps the swell at its waterline).
-      lit[k] = fetch === Infinity ? 1 : 0;
-      behind[k] = fetch;
-      fetch = land[k] ? 0 : fetch + cell;
-    }
-  }
-  // Down each column: the shadow averaged over the penumbra behind its land (none in the open), then softened.
-  const sums = new Float64Array(nz + 1);
-  const pass = (from: Float32Array, to: Float32Array, radius: (k: number) => number) => {
-    for (let i = 0; i < nx; i++) {
-      for (let j = 0; j < nz; j++) sums[j + 1] = sums[j]! + from[j * nx + i]!;
-      for (let j = 0; j < nz; j++) {
-        const r = radius(j * nx + i);
-        const lo = Math.max(0, j - r);
-        const hi = Math.min(nz, j + r + 1);
-        to[j * nx + i] = (sums[hi]! - sums[lo]!) / (hi - lo);
-      }
-    }
-  };
-  const penumbra = new Float32Array(n);
+  const out = new Float32Array(nx * nz);
+  const behind = new Float32Array(nz).fill(Infinity);
+  const lit = new Float64Array(nz + 1);
+  const penumbra = new Float64Array(nz + 1);
   const maxR = Math.ceil(nz / 2);
-  pass(lit, penumbra, (k) => (behind[k] === Infinity ? 0 : Math.min(maxR, Math.round(Math.sqrt(LEE_WAVE * behind[k]!) / cell))));
-  const out = new Float32Array(n);
   const soft = Math.round(LEE_SOFT / cell);
-  pass(penumbra, out, () => soft);
+  const average = (sum: Float64Array, j: number, r: number) => {
+    const lo = Math.max(0, j - r);
+    const hi = Math.min(nz, j + r + 1);
+    return (sum[hi]! - sum[lo]!) / (hi - lo);
+  };
+  for (let i = nx - 1; i >= 0; i--) {
+    for (let j = 0; j < nz; j++) lit[j + 1] = lit[j]! + (behind[j] === Infinity ? 1 : 0);
+    for (let j = 0; j < nz; j++) {
+      const d = behind[j]!;
+      const r = d === Infinity ? 0 : Math.min(maxR, Math.round(Math.sqrt(LEE_WAVE * d) / cell));
+      // Preserve the single-precision penumbra values before summing the second blur.
+      penumbra[j + 1] = penumbra[j]! + Math.fround(average(lit, j, r));
+      // Only land farther east casts a shadow. Keep the beach lit at its own waterline.
+      behind[j] = land[j * nx + i] ? 0 : d + cell;
+    }
+    for (let j = 0; j < nz; j++) out[j * nx + i] = average(penumbra, j, soft);
+  }
   return out;
 }
 
@@ -217,29 +208,26 @@ function chamfer(seed: Uint8Array, nx: number, nz: number, cell: number): Float3
   const d = new Float32Array(nx * nz);
   for (let k = 0; k < d.length; k++) d[k] = seed[k] ? 0 : Infinity;
   const diag = cell * Math.SQRT2;
-  const relax = (k: number, i: number, j: number, di: number, dj: number, w: number) => {
-    const ii = i + di;
-    const jj = j + dj;
-    if (ii < 0 || ii >= nx || jj < 0 || jj >= nz) return;
-    const v = d[jj * nx + ii]! + w;
-    if (v < d[k]!) d[k] = v;
-  };
-  for (let j = 0; j < nz; j++) {
-    for (let i = 0; i < nx; i++) {
-      const k = j * nx + i;
-      relax(k, i, j, -1, 0, cell);
-      relax(k, i, j, 0, -1, cell);
-      relax(k, i, j, -1, -1, diag);
-      relax(k, i, j, 1, -1, diag);
-    }
-  }
-  for (let j = nz - 1; j >= 0; j--) {
-    for (let i = nx - 1; i >= 0; i--) {
-      const k = j * nx + i;
-      relax(k, i, j, 1, 0, cell);
-      relax(k, i, j, 0, 1, cell);
-      relax(k, i, j, 1, 1, diag);
-      relax(k, i, j, -1, 1, diag);
+  // In each direction the previous row is complete, so take all four candidates
+  // at once and update the current point once. A seed is already at distance zero.
+  for (const step of [1, -1]) {
+    const start = step > 0 ? 0 : nx - 1;
+    const end = nx - 1 - start;
+    const first = step > 0 ? 0 : nz - 1;
+    for (let j = first; j >= 0 && j < nz; j += step) {
+      for (let i = start; i >= 0 && i < nx; i += step) {
+        const k = j * nx + i;
+        if (d[k] === 0) continue;
+        let best = d[k]!;
+        if (i !== start) best = Math.min(best, d[k - step]! + cell);
+        if (j !== first) {
+          const prev = k - step * nx;
+          best = Math.min(best, d[prev]! + cell);
+          if (i !== start) best = Math.min(best, d[prev - step]! + diag);
+          if (i !== end) best = Math.min(best, d[prev + step]! + diag);
+        }
+        d[k] = best;
+      }
     }
   }
   return d;

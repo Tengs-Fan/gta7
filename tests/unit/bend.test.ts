@@ -16,6 +16,7 @@ import { CAUSEWAY } from '../../src/world/country';
 import { toWorld } from '../../src/world/frame';
 import { rectContains } from '../../src/world/layout';
 import { reachesStreet } from '../../src/world/onFoot';
+import { nearestOnLine } from '../../src/world/outline';
 import { laneHeading, laneX, laneZ } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { GRID_PLAN } from '../../src/world/streets';
@@ -81,6 +82,26 @@ it('rechecks the way out of a yard when its obstacles change', () => {
   expect(reachesStreet(w, x, z)).toBe(false);
   for (const tree of trees) tree.broken = true;
   expect(reachesStreet(w, x, z)).toBe(true);
+});
+
+it('keeps the exact canal banks and uses the nearest block centre beyond the ring road', () => {
+  const s = W.layout.shape!;
+  const p = s.canal;
+  // Halfway along each segment, test both banks and a tenth of a millimetre either side.
+  for (let i = 2; i < p.length; i += 2) {
+    const dx = p[i]! - p[i - 2]!, dz = p[i + 1]! - p[i - 1]!;
+    for (const side of [-1, 1]) for (const offset of [-0.0001, 0, 0.0001]) {
+      const r = side * (s.canalHalf + offset) / Math.hypot(dx, dz);
+      const x = p[i - 2]! + dx / 2 + dz * r;
+      const z = p[i - 1]! + dz / 2 - dx * r;
+      expect(s.onCanal(x, z)).toBe(nearestOnLine(p, x, z).d < s.canalHalf);
+    }
+  }
+  const centres = Array.from({ length: s.n * s.n }, (_, k) => s.cellCentre(k % s.n, Math.floor(k / s.n)));
+  for (const [x, z] of [[-700, 125], [700, 0], [-120, 700], [250, -700]] as const) {
+    const d = centres.map((c) => Math.hypot(c.x - x, c.z - z));
+    expect(s.cellNear(x, z)).toBe(d.indexOf(Math.min(...d)));
+  }
 });
 
 it('sounds the surf from the shore it has: loud on the sand, over the canal none, and the way it points there is water', () => {

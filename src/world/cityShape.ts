@@ -7,7 +7,7 @@ import { wrapAngle } from '../core/math';
 import { BEACH_W, BOARDWALK_W, CANAL_RUN, PROMENADE_W, SIDEWALK_W } from './constants';
 import { frameAt, toWorld, type Frame } from './frame';
 import { insetRect, mkRect, type Block, type CityLayout, type Rect, type Side } from './layout';
-import { crossing, insetLoop, largestBox, LineIndex, lineLength, loopArea2, nearestOnLine, offsetLine, OutlineIndex, pointAt, reversed, simplify, subLine, traceField } from './outline';
+import { crossing, insetLoop, largestBox, LineIndex, lineLength, loopArea2, nearestOnLine, nearness, offsetLine, OutlineIndex, pointAt, reversed, simplify, subLine, traceField } from './outline';
 import { streetKey, type Beach, type Coast, type CoastEdge, type Kerb, type Street, type StreetPlan } from './streets';
 
 /** The kerb's radius (m) at a corner of a block and at the ring road's outer corners, and the longest its rounding may be along a kerb. */
@@ -78,6 +78,7 @@ export class CityShape {
   /** Cartier Canal's middle line from beyond the north shore to beyond the south shore, and its half width. */
   readonly canal: Float64Array;
   readonly canalHalf: number;
+  private readonly nearCanal: ReturnType<typeof nearness>;
   /** From the canal's middle to the blocks' kerbs: at its water, or beyond its green banks. */
   readonly valleyHalf: number;
   /** Whether the canal has green banks, and then what lies between the blocks and the streets along each of its stretches. */
@@ -93,6 +94,7 @@ export class CityShape {
   private readonly asphalt: OutlineIndex;
   private land: OutlineIndex;
   private readonly cellLoops: OutlineIndex[] = [];
+  private readonly centres: { x: number; z: number }[] = [];
   private readonly faceOf = new Map<number, Face>();
 
   constructor(
@@ -141,6 +143,7 @@ export class CityShape {
     this.walkFaces();
     const canal = Array.from({ length: n }, (_, j) => this.lines.get(streetKey(true, canalLine, j))!);
     this.canal = runOn(Float64Array.from([...canal[0]!, ...canal.slice(1).flatMap((p) => [...p.slice(2)])]), CANAL_RUN);
+    this.nearCanal = nearness(this.canal);
     this.valley = this.valleyHalf > this.canalHalf;
     // Green banks run on past a junction no street crosses them at: one loop from bridge to bridge.
     const crossed = (j: number) => [1, 3].every((d) => this.arms.get(this.id(canalLine, j) * 4 + d)?.street);
@@ -156,6 +159,7 @@ export class CityShape {
     for (let bj = 0; bj < n; bj++) {
       for (let bi = 0; bi < n; bi++) {
         this.cellLoops.push(new OutlineIndex([this.loopRound(bi, bj, bi, bj)]));
+        this.centres.push(this.cellCentre(bi, bj));
       }
     }
     const side = (vertical: boolean, l: number) => runOn(Float64Array.from(Array.from({ length: n }, (_, k) => [...this.lines.get(streetKey(vertical, vertical ? l : k, vertical ? k : l))!]).flat()), 80);
@@ -655,7 +659,7 @@ export class CityShape {
   }
 
   onCanal(x: number, z: number): boolean {
-    return nearestOnLine(this.canal, x, z).d < this.canalHalf;
+    return this.nearCanal(x, z, this.canalHalf);
   }
 
   /** The sea body whose cell is under (x, z) or, off the ring road, nearest it. */
@@ -790,7 +794,7 @@ export class CityShape {
     let best = 0;
     let bd = Infinity;
     for (let k = 0; k < this.cellLoops.length; k++) {
-      const c = this.cellCentre(k % this.n, Math.floor(k / this.n));
+      const c = this.centres[k]!;
       const d = Math.hypot(c.x - x, c.z - z);
       if (d < bd) {
         bd = d;

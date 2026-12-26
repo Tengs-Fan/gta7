@@ -189,12 +189,17 @@ function boxSum(a: Float32Array, cols: number, rows: number, r: number, across: 
 function distances(segs: ReadonlyArray<readonly [number, number, number, number]>, minX: number, minZ: number, nx: number, nz: number): Float32Array {
   const d2 = new Float32Array(nx * nz).fill(Infinity);
   const own = new Int32Array(nx * nz).fill(-1);
+  // Each edge competes for many texels. Reuse its direction and squared length across both sweeps.
+  const edges = segs.map(([ax, az, bx, bz]) => {
+    const dx = bx - ax, dz = bz - az;
+    return { ax, az, dx, dz, len2: Math.max(1e-9, dx * dx + dz * dz) };
+  });
   const ask = (i: number, j: number, n: number) => {
-    const [ax, az, bx, bz] = segs[n]!;
-    const [px, pz] = [minX + (i + 0.5) * SHORE_CELL - ax, minZ + (j + 0.5) * SHORE_CELL - az];
-    const [ex, ez] = [bx - ax, bz - az];
-    const t = clamp((px * ex + pz * ez) / Math.max(1e-9, ex * ex + ez * ez), 0, 1);
-    const d = (px - ex * t) ** 2 + (pz - ez * t) ** 2;
+    const e = edges[n]!;
+    const px = minX + (i + 0.5) * SHORE_CELL - e.ax;
+    const pz = minZ + (j + 0.5) * SHORE_CELL - e.az;
+    const t = clamp((px * e.dx + pz * e.dz) / e.len2, 0, 1);
+    const d = (px - e.dx * t) ** 2 + (pz - e.dz * t) ** 2;
     const k = j * nx + i;
     if (d < d2[k]!) {
       d2[k] = d;
@@ -210,7 +215,7 @@ function distances(segs: ReadonlyArray<readonly [number, number, number, number]
     }
   });
   const from = (i: number, j: number, di: number, dj: number) => {
-    const [ii, jj] = [i + di, j + dj];
+    const ii = i + di, jj = j + dj;
     if (ii < 0 || ii >= nx || jj < 0 || jj >= nz) return;
     const n = own[jj * nx + ii]!;
     if (n >= 0 && n !== own[j * nx + i]) ask(i, j, n);
