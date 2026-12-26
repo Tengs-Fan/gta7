@@ -632,8 +632,7 @@ export function blowOf(d: DentLike): Blow {
   };
 }
 
-function lattice(i: number, j: number, seed: number): number {
-  let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(seed, 1442695041)) | 0;
+function lattice(h: number): number {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) & 0xffff) / 65535;
 }
@@ -645,9 +644,12 @@ function noise(x: number, y: number, seed: number): number {
   let v = y - j;
   u *= u * (3 - 2 * u);
   v *= v * (3 - 2 * v);
-  const a = lattice(i, j, seed);
-  const c = lattice(i, j + 1, seed);
-  return (a + (lattice(i + 1, j, seed) - a) * u) * (1 - v) + (c + (lattice(i + 1, j + 1, seed) - c) * u) * v;
+  // The four corners share the lower left's integer coordinates and seed.
+  const dx = 374761393, dy = 668265263;
+  const base = (Math.imul(i, dx) + Math.imul(j, dy) + Math.imul(seed, 1442695041)) | 0;
+  const a = lattice(base);
+  const c = lattice(base + dy);
+  return (a + (lattice(base + dx) - a) * u) * (1 - v) + (c + (lattice(base + dx + dy) - c) * u) * v;
 }
 function ease(k: number): number {
   return k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
@@ -673,13 +675,17 @@ function move(x: number, y: number, z: number, blows: readonly Blow[]): boolean 
     const up = roof ? dz : dy;
     const far = Math.sqrt(across * across + up * up + deep * deep) / b.r;
     if (far < 1) {
-      // The hollow: round for a knock, its outline uneven for a blow.
-      const at = far * (1 + DENT.wobble * b.fold * (1 - far) * (noise(across * DENT.wobbleK, (up + deep) * DENT.wobbleK, b.seed) - 0.5));
-      const k = 1 - at;
-      const wall = 1 - ease((at - DENT.wall0 - DENT.wall2 * b.wide) / (DENT.wall1 - DENT.wall0));
-      const lip = ease(1 - Math.abs(at - DENT.lipAt) / DENT.lipWide);
-      let push = b.amount * (k * k * (1 - b.fold * (1 - DENT.bowl)) + b.fold * ((1 - DENT.bowl) * wall - DENT.lip * lip));
-      if (b.fold > 0) {
+      let push: number;
+      if (b.fold === 0) {
+        // A small knock or roof dent is a smooth bowl with no creases, wobble or lip.
+        const k = 1 - far;
+        push = b.amount * (k * k);
+      } else {
+        const at = far * (1 + DENT.wobble * b.fold * (1 - far) * (noise(across * DENT.wobbleK, (up + deep) * DENT.wobbleK, b.seed) - 0.5));
+        const k = 1 - at;
+        const wall = 1 - ease((at - DENT.wall0 - DENT.wall2 * b.wide) / (DENT.wall1 - DENT.wall0));
+        const lip = ease(1 - Math.abs(at - DENT.lipAt) / DENT.lipWide);
+        push = b.amount * (k * k * (1 - b.fold * (1 - DENT.bowl)) + b.fold * ((1 - DENT.bowl) * wall - DENT.lip * lip));
         // Creases: where stretched noise crosses its middle, sharp and curved.
         const p = across * b.runX + (up + deep) * b.runY;
         const q = (up + deep) * b.runX - across * b.runY;
@@ -845,13 +851,13 @@ function bendNormal(x: number, y: number, z: number, nx: number, ny: number, nz:
   const bz = nx * ay - ny * ax;
   const h = 1e-3;
   move(x + ax * h, y + ay * h, z + az * h, blows);
-  let [ux, uy, uz] = [movedX, movedY, movedZ];
+  let ux = movedX, uy = movedY, uz = movedZ;
   move(x - ax * h, y - ay * h, z - az * h, blows);
   ux = (ux - movedX) / (2 * h) + ax;
   uy = (uy - movedY) / (2 * h) + ay;
   uz = (uz - movedZ) / (2 * h) + az;
   move(x + bx * h, y + by * h, z + bz * h, blows);
-  let [vx, vy, vz] = [movedX, movedY, movedZ];
+  let vx = movedX, vy = movedY, vz = movedZ;
   move(x - bx * h, y - by * h, z - bz * h, blows);
   vx = (vx - movedX) / (2 * h) + bx;
   vy = (vy - movedY) / (2 * h) + by;
@@ -884,17 +890,18 @@ function outsideSpan(p: ArrayLike<number>, i: number, lo: number, hi: number): b
   return (p[i]! < lo && p[i + 3]! < lo && p[i + 6]! < lo) || (p[i]! >= hi && p[i + 3]! >= hi && p[i + 6]! >= hi);
 }
 
-// The same corner occurs in several triangles of a non-indexed body. Remember a recent corner
-// per slot for this update so the position and four probes used to bend the normal can serve adjoining faces.
+// A corner shared by adjacent triangles needs one displacement. Keep normals separate because
+// hard edges have several, and a triangle that didn't move never probes its normals.
 const bentAt = new Int32Array(2048);
+const movedAt = new Int32Array(bentAt.length);
 
 function cornerSlot(x: number, y: number, z: number): number {
   return ((x * 54061) ^ (y * 73829) ^ (z * 38069)) & (bentAt.length - 1);
 }
 
-function previousCorner(src: ArrayLike<number>, i: number): number {
+function previousCorner(table: Int32Array, src: ArrayLike<number>, i: number): number {
   const x = src[i]!, y = src[i + 1]!, z = src[i + 2]!;
-  const j = bentAt[cornerSlot(x, y, z)]!;
+  const j = table[cornerSlot(x, y, z)]!;
   return j >= 0 && src[j] === x && src[j + 1] === y && src[j + 2] === z ? j : -1;
 }
 
@@ -1005,17 +1012,22 @@ export class DentedGeometry {
     const nor = nAttr.array as Float32Array;
     const sn = this.srcNormal;
     const live = blowsOf(this.shown, beaten);
+    movedAt.fill(-1);
     bentAt.fill(-1);
     for (const t of q) {
       const o = t * 9;
       let moved = false;
       for (let i = o; i < o + 9; i += 3) {
-        const j = previousCorner(src, i);
+        const j = previousCorner(movedAt, src, i);
         if (j >= 0) {
           pos[i] = pos[j]!;
           pos[i + 1] = pos[j + 1]!;
           pos[i + 2] = pos[j + 2]!;
-        } else displacePoint(src[i]!, src[i + 1]!, src[i + 2]!, live, pos, i);
+        } else {
+          const x = src[i]!, y = src[i + 1]!, z = src[i + 2]!;
+          movedAt[cornerSlot(x, y, z)] = i;
+          displacePoint(x, y, z, live, pos, i);
+        }
         if (pos[i] !== src[i] || pos[i + 1] !== src[i + 1] || pos[i + 2] !== src[i + 2]) moved = true;
       }
       if (!this.bendsNormals) continue;
@@ -1024,7 +1036,7 @@ export class DentedGeometry {
         continue;
       }
       for (let i = o; i < o + 9; i += 3) {
-        const j = previousCorner(src, i);
+        const j = previousCorner(bentAt, src, i);
         // A hard edge has two normals at the same point.
         if (j >= 0 && sn[j] === sn[i] && sn[j + 1] === sn[i + 1] && sn[j + 2] === sn[i + 2]) {
           nor[i] = nor[j]!;

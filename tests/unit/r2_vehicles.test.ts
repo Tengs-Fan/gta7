@@ -1387,6 +1387,33 @@ describe('round-2 fixes: wrecks, lamps, livery, lean and dents', () => {
     body.dispose();
   });
 
+  it('matches a full bend at both ends of a taxi hit six times on the western drive', () => {
+    const body = meshNamed(new VehicleView('taxi'), 'body').geometry;
+    const copy = new DentedGeometry(body);
+    const pos = body.getAttribute('position').array, normal = body.getAttribute('normal').array;
+    // Recorded contact locations and depths rounded to the centimetre, including the oblique rear hit.
+    const dents: Dent[] = [
+      { lx: 0, ly: 0.725, lz: -2.35, nx: 0, nz: 1, depth: 0.22 },
+      { lx: -0.03, ly: 0.725, lz: 2.35, nx: 0, nz: -1, depth: 0.24 },
+      { lx: 0.88, ly: 0.725, lz: -2.35, nx: 0, nz: 1, depth: 0.13 },
+      { lx: -0.95, ly: 0.725, lz: -2.35, nx: 0.024, nz: 0.9997, depth: 0.05 },
+      { lx: -0.94, ly: 0.725, lz: 2.35, nx: 0, nz: -1, depth: 0.24 },
+      { lx: -0.95, ly: 0.725, lz: 1.6, nx: 1, nz: 0, depth: 0.06 },
+    ];
+    const want = new Float32Array(pos.length);
+    copy.update(dents, true);
+    displace(pos, want, dents, true);
+    expect(copy.geometry.getAttribute('position').array).toEqual(want);
+    const bent = new Float32Array(normal.length);
+    bendNormals(pos, normal, bent, dents, true);
+    // Untouched triangles keep their original normals even at the edge of a dent.
+    for (let i = 0; i < want.length; i += 9) {
+      if (want.subarray(i, i + 9).every((v, j) => v === pos[i + j])) bent.set(normal.subarray(i, i + 9), i);
+    }
+    expect(copy.geometry.getAttribute('normal').array).toEqual(bent);
+    copy.dispose();
+  });
+
   it('a dent change uploads the bent body and glass whole, never in stretches', () => {
     // Chrome's WebGL on Vulkan (ANGLE) turns a partial update of a buffer the GPU may still read into a copy outside
     // the render pass. Uploading each dent change in stretches made dozens of them in a crash-heavy frame (a chase, a
