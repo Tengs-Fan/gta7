@@ -306,7 +306,8 @@ describe('Lantern Lane', () => {
       expect(coverAt(cover, at.x, at.z)).toBeCloseTo(NOODLES.clearance + 0.55);
     }
     expect(coverAt(cover, LANE.loft.minX + 0.3, 44)).toBeCloseTo(CURB_H + 3.37);
-    expect(coverAt(cover, NOODLES.canopy.minX - 1.2, 92)).toBe(COVER_NONE);
+    expect(coverAt(cover, NOODLES.canopy.minX - 0.25, 92)).toBe(COVER_NONE);
+    expect(coverAt(cover, NOODLES.canopy.minX + 0.25, 92)).toBeCloseTo(NOODLES.clearance + 0.55);
   });
 
   it('rolls up the blind at seven even in rain and lets the broth steam through midnight', () => {

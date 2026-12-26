@@ -1,6 +1,5 @@
-// The rain cover map: for every COVER_CELL square over the world, the height of the highest roof over its centre
-// (buildings, garage roofs, pier and marina decks). Rain streaks below it are not drawn and the ground under it stays
-// dry. Pure data, built once from the static world, so tests can read it without a GPU.
+// Rain streaks stop and puddles disappear below the highest roof at each spot. The big roofs, piers and bridges
+// use a two-metre grid. Awnings need finer edges to shelter someone at a counter while the kerb stays wet.
 
 import { GARAGE_EAVE, GARAGE_ROOF, type StaticWorld } from '../world/staticWorld';
 import { NARROWS, narrowsRise } from '../world/country/narrows';
@@ -14,15 +13,18 @@ import { SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
 import { CURB_H } from '../world/constants';
 import { IDENTITY, type Frame } from '../world/frame';
 import type { Rect } from '../world/layout';
+import type { Overhang, Overhangs } from './overhangs';
 import { squaresOfRect } from './planGrid';
 
 /** Cell size of the cover map in metres. */
 export const COVER_CELL = 2;
 /** Height stored where nothing covers a cell: far below any ground, so nothing counts as under it. */
 export const COVER_NONE = -1000;
+const SUB = 10; // 20 cm cells keep the worst error on a diagonal under 15 cm.
+const TILE = SUB + 2; // One neighbouring sample all around, for a soft wet/dry boundary.
 
 export interface CoverMap {
-  /** Row-major heights, `width` cells along x per row, `height` rows along z. */
+  /** Row-major heights, followed by close-up tiles. Values below COVER_NONE point into those tiles. */
   data: Float32Array;
   width: number;
   height: number;
@@ -31,7 +33,7 @@ export interface CoverMap {
   cell: number;
 }
 
-export function buildCoverMap(world: StaticWorld, cell = COVER_CELL): CoverMap {
+export function buildCoverMap(world: StaticWorld, cell = COVER_CELL, overhangs?: Overhangs): CoverMap {
   const L = world.layout;
   const b = L.bounds;
   const width = Math.ceil((b.worldMaxX - b.worldMinX) / cell);
@@ -44,17 +46,19 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL): CoverMap {
   });
   for (const bld of L.buildings) for (const t of bld.tiers) cover(bld.frame, t, t.y1);
   for (const s of L.sights) for (const q of s.solids) cover(q.frame, q.rect, q.y1);
+  const edges = overhangs ? [...overhangs] : [];
+  const edge = (frame: Frame, r: Rect, y0: number) => edges.push({ frame, ...r, y0 });
   for (const g of L.garages) {
     const r = g.rect;
-    cover(g.frame, { minX: r.minX - GARAGE_EAVE, minZ: r.minZ - GARAGE_EAVE, maxX: r.maxX + GARAGE_EAVE, maxZ: r.maxZ + GARAGE_EAVE }, g.height + GARAGE_ROOF);
+    edge(g.frame, { minX: r.minX - GARAGE_EAVE, minZ: r.minZ - GARAGE_EAVE, maxX: r.maxX + GARAGE_EAVE, maxZ: r.maxZ + GARAGE_EAVE }, g.height + GARAGE_ROOF);
   }
   if (L.plan.name === 'lakefront') {
     cover(HALL, { minX: -16, minZ: -9, maxX: 16, maxZ: 9 }, LODGE.y + 8);
     for (const p of PLATFORMS) cover(p.frame, { minX: -7.48, maxX: 7.48, minZ: -5.7, maxZ: 5.7 }, p.y + 8.65);
     for (const b of harbourBuildings) cover(IDENTITY, b, b.h);
-    cover(IDENTITY, NOODLES.canopy, NOODLES.clearance + 0.55);
-    cover(IDENTITY, LANE.loftRoof, CURB_H + 3.37);
-    cover(IDENTITY, FERRY_EAVES, 3.65);
+    edge(IDENTITY, NOODLES.canopy, NOODLES.clearance + 0.55);
+    edge(IDENTITY, LANE.loftRoof, CURB_H + 3.37);
+    edge(IDENTITY, FERRY_EAVES, 3.65);
     for (const w of WORKSHOPS) cover(IDENTITY, w, w.height);
     const drum = (cx: number, cz: number, r: number, y: number) => {
       squaresOfRect(grid, IDENTITY, { minX: cx - r, minZ: cz - r, maxX: cx + r, maxZ: cz + r }, k => {
@@ -75,13 +79,96 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL): CoverMap {
       });
     } else cover(d.frame, d.rect, d.y);
   }
+  detailEaves(map, edges);
   return map;
+}
+
+/** One 20 cm sample grid per partial cell, packed after the ordinary map in the same R32F texture.
+ * Only cells crossing an edge need tiles. Large solid roofs take one height each. */
+function detailEaves(map: CoverMap, overhangs: Overhang[]): void {
+  const { width, height, minX, minZ, cell, data } = map;
+  const grid = { minX, minZ, cell: cell / SUB, nx: width * SUB, nz: height * SUB };
+  const tiles = new Map<number, Float32Array>();
+  for (const o of overhangs) squaresOfRect(grid, o.frame, o, i => {
+    const x = i % grid.nx, z = Math.floor(i / grid.nx);
+    const k = Math.floor(z / SUB) * width + Math.floor(x / SUB);
+    if (o.y0 <= data[k]!) return;
+    let tile = tiles.get(k);
+    if (!tile) tiles.set(k, tile = new Float32Array(SUB * SUB).fill(data[k]!));
+    const sub = (z % SUB) * SUB + x % SUB;
+    tile[sub] = Math.max(tile[sub]!, o.y0);
+  });
+  for (const [k, tile] of tiles) {
+    if (tile.every(y => y === tile[0])) {
+      data[k] = tile[0]!;
+      tiles.delete(k);
+    }
+  }
+  if (!tiles.size) return;
+  // A negative index points to the first centre sample, one row and column inside a tile.
+  const across = Math.floor(width / TILE);
+  const rows = Math.ceil(tiles.size / across);
+  map.data = new Float32Array(data.length + rows * TILE * width);
+  map.data.set(data);
+  let i = 0;
+  for (const [k, tile] of tiles) {
+    const start = data.length + (Math.floor(i / across) * width + i % across) * TILE + width + 1;
+    map.data[k] = COVER_NONE - start;
+    for (let z = -1; z <= SUB; z++) {
+      for (let x = -1; x <= SUB; x++) {
+        const other = k + Math.floor(z / SUB) * width + Math.floor(x / SUB);
+        const src = other === k ? tile : tiles.get(other);
+        map.data[start + z * width + x] = src ? src[((z + SUB) % SUB) * SUB + (x + SUB) % SUB]! : data[other]!;
+      }
+    }
+    i++;
+  }
 }
 
 /** The cover height of the cell holding (x, z); COVER_NONE outside the map. */
 export function coverAt(map: CoverMap, x: number, z: number): number {
-  const i = Math.floor((x - map.minX) / map.cell);
-  const j = Math.floor((z - map.minZ) / map.cell);
+  const u = (x - map.minX) / map.cell, v = (z - map.minZ) / map.cell;
+  const i = Math.floor(u), j = Math.floor(v);
   if (i < 0 || j < 0 || i >= map.width || j >= map.height) return COVER_NONE;
-  return map.data[j * map.width + i]!;
+  const roof = map.data[j * map.width + i]!;
+  if (roof >= COVER_NONE) return roof;
+  return map.data[COVER_NONE - roof + Math.floor((v - j) * SUB) * map.width + Math.floor((u - i) * SUB)]!;
 }
+
+/** The same lookup for falling drops and puddles. Only a partial cell needs the second read. */
+export const RAIN_COVER_GLSL = /* glsl */ `
+uniform highp sampler2D uCover;
+uniform vec4 uCoverRect;
+float roofCell(vec2 grid) {
+  ivec2 size = ivec2(textureSize(uCover, 0).x, int(uCoverRect.w));
+  return texelFetch(uCover, clamp(ivec2(grid), ivec2(0), size - 1), 0).r;
+}
+ivec2 roofTile(float ref) {
+  int w = textureSize(uCover, 0).x;
+  int k = ${COVER_NONE} - int(ref);
+  return ivec2(k % w, k / w);
+}
+float rainRoof(vec2 p) {
+  vec2 grid = (p - uCoverRect.xy) * uCoverRect.z;
+  float roof = roofCell(grid);
+  if (roof >= ${COVER_NONE.toFixed(1)}) return roof;
+  return texelFetch(uCover, roofTile(roof) + ivec2(fract(grid) * ${SUB.toFixed(1)}), 0).r;
+}`;
+
+/** Interpolate the four exposure tests, never the heights. A drop stops at the edge, but the
+ * paving gets a little damp under the lip, even on diagonals or across a tile seam. */
+export const RAIN_EXPOSURE_GLSL = /* glsl */ `
+${RAIN_COVER_GLSL}
+float rainExposure(vec2 p, float y) {
+  vec2 grid = (p - uCoverRect.xy) * uCoverRect.z;
+  float roof = roofCell(grid);
+  if (roof >= ${COVER_NONE.toFixed(1)}) return step(roof, y);
+  vec2 pos = fract(grid) * ${SUB.toFixed(1)} - 0.5;
+  ivec2 at = roofTile(roof) + ivec2(floor(pos));
+  vec4 heights = vec4(texelFetch(uCover, at, 0).r, texelFetchOffset(uCover, at, 0, ivec2(1, 0)).r,
+                      texelFetchOffset(uCover, at, 0, ivec2(0, 1)).r, texelFetchOffset(uCover, at, 0, ivec2(1, 1)).r);
+  vec4 exposed = step(heights, vec4(y));
+  vec2 w = fract(pos);
+  vec2 row = mix(exposed.xz, exposed.yw, w.x);
+  return mix(row.x, row.y, w.y);
+}`;

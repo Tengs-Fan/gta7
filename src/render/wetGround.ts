@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { WET_LIGHTS, type WetLightUniforms } from './lightSprites';
-import { COVER_NONE } from './rainCover';
+import { COVER_NONE, RAIN_EXPOSURE_GLSL } from './rainCover';
 import { STREET_AT, WET_REFLECTION_GLSL } from './wetReflection';
 import { BANK_READ_GLSL, waterMirrorUniforms, type WaterMirrorUniforms } from './waterMirror';
 import { CLOUD_NOISE_SIZE, cloudNoiseTexture } from './textures';
@@ -89,8 +89,7 @@ uniform float uRainNow;
 uniform float uWetTime;
 uniform float uWetMode;
 uniform sampler2D uPuddleTex;
-uniform sampler2D uCover;
-uniform vec4 uCoverRect;
+${RAIN_EXPOSURE_GLSL}
 uniform vec4 uWetLightA[ ${WET_LIGHTS} ];
 uniform vec4 uWetLightC[ ${WET_LIGHTS} ];
 uniform int uWetLightN;
@@ -116,10 +115,8 @@ vec2 wetRipple = vec2( 0.0 );
 vec2 wetNoise = vec2( 0.5 );
 float wetRipplePulse = 0.0;
 if ( uWet > 0.001 ) {
-  wetK = uWet;
+  wetK = uWet * rainExposure(vWetPos.xz, vWetPos.y + ${COVER_CLEARANCE.toFixed(1)});
   if ( uWetMode > 0.5 ) {
-    float roof = texture2D( uCover, ( vWetPos.xz - uCoverRect.xy ) * uCoverRect.zw ).r;
-    if ( roof > vWetPos.y + ${COVER_CLEARANCE.toFixed(1)} ) wetK = 0.0;
     wetNoise = vec2( texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_A} ).r, texture2D( uPuddleTex, vWetPos.xz * ${PUDDLE_UV_B} + ${PUDDLE_UV_B_OFFSET} ).r );
     float n = dot( wetNoise, vec2( 0.65, 0.35 ) );
     float th = mix( 0.8, 0.6, smoothstep( 0.35, 1.0, wetK ) );

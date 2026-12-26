@@ -78,7 +78,10 @@ describe('South Cove ferry landing', () => {
     expect(w.isFree(x, z, 0.2)).toBe(false);
     for (let dx = -3; dx <= 3; dx += 0.25) expect(w.freeGround(x + dx, z - 1.1, 0.45)).toBe(0);
     expect(w.isFree(FERRY_OFFICE.minX + 1, FERRY_OFFICE.minZ + 1, 0.3)).toBe(false);
-    expect(coverAt(buildCoverMap(w), -2008, 495)).toBeCloseTo(3.65);
+    const office = buildCoverMap(w);
+    expect(coverAt(office, -2008, 495)).toBeCloseTo(3.65);
+    expect(coverAt(office, -2008, 491.8)).toBeCloseTo(3.65);
+    expect(coverAt(office, -2008, 491.3)).toBeLessThan(1);
     const s = FERRY_SLIP;
     for (const side of [-1, 1]) {
       expect(w.isFree(s.x + side * 2, s.gateZ - 3, 2)).toBe(true);

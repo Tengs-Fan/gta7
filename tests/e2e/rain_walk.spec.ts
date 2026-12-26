@@ -25,20 +25,23 @@ test('East Elm walkers lift, shelter under and fold their umbrellas as a shower 
     const shape = mesh.geometry.getAttribute('instanceShape').array.slice(0, mesh.count);
     return {
       raised: mesh.count,
+      runoff: r.rain.mesh.getObjectByName('elm-runoff').visible,
       open: shape.filter((k: number) => k > 0.98).length,
       shelter: r.rain.uniforms.uCanopyCount.value,
       gl: r.renderer.getContext().getError(),
     };
   });
-  expect((await counts()).raised).toBe(0);
+  expect(await counts()).toMatchObject({ raised: 0, runoff: false });
   await page.keyboard.type('raindance', { delay: 60 });
   await page.waitForFunction(() => (window as Api).__gta7.sim.weather.state.rain > 0.98);
   const wet = await counts();
   expect(wet.open).toBeGreaterThan(1);
   expect(wet.shelter).toBeGreaterThan(1);
   expect(wet.gl).toBe(0);
+  expect(wet.runoff).toBe(true);
   await page.screenshot({ path: 'test-results/rain-walk.png' });
   await page.evaluate(() => (window as Api).__gta7.setWeather('clear', { instant: true }));
   await expect.poll(async () => (await counts()).raised).toBe(0);
+  expect((await counts()).runoff).toBe(false);
   expect(errors).toEqual([]);
 });

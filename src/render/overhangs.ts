@@ -6,7 +6,7 @@ import type { V3 } from '../core/math';
 import { IDENTITY, localX, localZ, worldBounds, type Frame } from '../world/frame';
 
 /** A box in the plan of `frame`. */
-interface Overhang {
+export interface Overhang {
   frame: Frame;
   minX: number;
   minZ: number;
@@ -25,7 +25,7 @@ export class Overhangs {
     return this.boxes.length;
   }
 
-  /** The same awnings that keep the camera out also intercept diffuse sky light. */
+  /** The same awnings that keep the camera out also block rain and diffuse sky light. */
   [Symbol.iterator]() {
     return this.boxes.values();
   }

@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { buildCoverMap, coverAt, COVER_CELL, COVER_NONE } from '../../src/render/rainCover';
 import { CityView } from '../../src/render/city';
 import { HOLLISTER_PORCH } from '../../src/render/city/attractions';
 import { CountryView } from '../../src/render/country';
@@ -37,6 +38,19 @@ const mesh = (root: THREE.Object3D, name: string): THREE.Mesh => {
 };
 
 describe('Dry Creek\'s fronts, drawn', () => {
+  it('shelters the repair bay and boardwalks while the roadway still gets wet', () => {
+    const cover = buildCoverMap(W, COVER_CELL, city.overhangs);
+    const { canopy: c, canopyY } = town;
+    const x = (c.minX + c.maxX) / 2;
+    expect(coverAt(cover, x, c.maxZ - 0.25)).toBeCloseTo(canopyY[0]);
+    expect(coverAt(cover, x, c.maxZ + 0.25)).toBe(COVER_NONE);
+    for (const s of town.stores) {
+      const r = L.buildings.find(b => b.id === s.building)!.tiers[0]!;
+      const z = s.front === 'S' ? r.maxZ + 1.5 : r.minZ - 1.5;
+      expect(coverAt(cover, (r.minX + r.maxX) / 2, z), s.name).toBeGreaterThan(2.7);
+    }
+  });
+
   it('repeat their bays within a sixth of the band\'s proportions, an odd number of them so the door\'s is in the middle', () => {
     // The drawn shop front's boards: quads 3 cm proud of each false front, from the deck to the shop's top (3.2 m).
     const g = mesh(view.group, 'dry-creek').geometry;

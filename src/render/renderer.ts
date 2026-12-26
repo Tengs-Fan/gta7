@@ -71,7 +71,8 @@ import { CarSheet } from './carSheet';
 import { isOwnCar } from '../sim/ownCar';
 import { onDrawn } from './riders';
 import { seaHeightAt, setPilings } from './sea';
-import { buildCoverMap, coverAt, type CoverMap } from './rainCover';
+import { ElmRunoff } from './city/elmRunoff';
+import { buildCoverMap, coverAt, COVER_CELL, type CoverMap } from './rainCover';
 import { COUNTRY_FOG_MARGIN, FEW_POINT_LIGHTS, gpuClass, pixelRatioFor, probeGpu, QUALITY, softwarePixelRatioFor, type GpuProbe, type QualityTier, type TierSpec } from './quality';
 import { HARDWARE_CHUNK_SIZE, STATIC_CHUNK_SIZE } from './spatial';
 import { SoftwareMaterials } from './softwareMaterials';
@@ -306,6 +307,7 @@ export class GameRenderer {
   /** Grenades and molotovs in flight, the throw's aiming arc and molotov fires. */
   readonly throwView = new ThrowView();
   rain!: Rain;
+  private runoff?: ElmRunoff;
   /** Roof heights over the world (rain and dry ground under cover, no tyre spray in a garage). */
   cover!: CoverMap;
   /** Ground wetness 0..1 drawn this frame (the sim's weather.wet). */
@@ -524,9 +526,10 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.props.group);
     this.softwareMaterials?.apply(this.crowd.group);
     this.softwareMaterials?.apply(this.throwView.group);
-    this.cover = buildCoverMap(world);
+    this.cover = buildCoverMap(world, COVER_CELL, this.city.overhangs);
     this.crowd.rainCover = this.cover;
     this.rain = new Rain(this.cover, this.lightSprites.headlights);
+    if (world.eastElm.size) this.runoff = new ElmRunoff(world.eastElm.values(), this.city.overhangs, this.rain);
     this.scene.add(this.rain.mesh);
     this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
     this.city.wet.mirror(this.lightSprites.wetLights, this.env.sea);
@@ -1632,6 +1635,7 @@ export class GameRenderer {
     const rain = weather?.rain ?? 0;
     const snow = rain > 0 && this.world.layout.plan.name === 'lakefront' ? kestrelSnow(cam.position.x, cam.position.y, cam.position.z) : 0;
     this.raining = rain * (1 - snow);
+    this.runoff?.update(this.time, cam.position, this.raining);
     this.hazy = weather?.fog ?? 0;
     this.city.wet.update(this.wet, this.raining, this.time);
     this.lightSprites.wet = this.wet;
@@ -1880,6 +1884,7 @@ export class GameRenderer {
     this.juniper?.dispose();
     this.country.dispose();
     this.regatta.dispose();
+    this.runoff?.dispose();
     this.rain.dispose();
     this.city.wet.dispose();
     this.env.dispose();

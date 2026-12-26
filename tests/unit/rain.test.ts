@@ -397,7 +397,10 @@ describe('wet ground', () => {
     const { r } = setup('high');
     const s = compiled(r.city.wet.materials[0]!);
     expect(s.vertexShader).toContain('vWetPos.w = smoothstep( 0.86, 0.99, dot( normalize( transformedNormal ), viewMatrix[1].xyz ) );');
-    expect(s.fragmentShader).toContain('if ( roof > vWetPos.y + 0.3 ) wetK = 0.0;');
+    const roof = 'wetK = uWet * rainExposure(vWetPos.xz, vWetPos.y + 0.3);';
+    expect(s.fragmentShader).toContain(roof);
+    // Low drops the puddles, but still shades dry ground under a roof.
+    expect(s.fragmentShader.indexOf(roof)).toBeLessThan(s.fragmentShader.indexOf('if ( uWetMode > 0.5 )'));
     expect(s.fragmentShader).toContain('wetPuddle = smoothstep( th, th + 0.05, n ) * min( 1.0, wetK * 8.0 ) * vWetPos.w;');
     expect(s.fragmentShader).toContain('wetShine = mix( 1.0 - uWetSoil, 1.0, wetPuddle ) * wetK * vWetPos.w;');
     // The ground and its puddles share one noise sampler to fit WebGL's 16-unit minimum.

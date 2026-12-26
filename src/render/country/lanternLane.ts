@@ -221,11 +221,10 @@ function noodleWindow(b: Batch, lamps: Lamp[], light: GeoBuilder): void {
   const front = canopy.minX, wall = canopy.maxX, low = clearance - CURB_H;
   const { minZ: l, maxZ: r } = counter;
   const redwood = scaleRgb(OAK, 0.54);
-  // Six rubber mats meet the lip of the counter. Their outside edge follows the dry
-  // paving on the rain grid and stays below the shadows at the player's feet.
+  // Six rubber mats run from the drip edge to the counter, below the shadows at the player's feet.
   g.seed = 0.85;
   for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) {
-    const a = lerp(-2788, x, i / 2), d = lerp(-2788, x, (i + 1) / 2);
+    const a = lerp(NOODLES.canopy.minX, x, i / 2), d = lerp(NOODLES.canopy.minX, x, (i + 1) / 2);
     const p = z - 2 + 4 * j / 3, q = p + 4 / 3;
     face(g, [a, 0.017, p], [a, 0.017, q], [d, 0.017, q], [d, 0.017, p], [0, 1, 0], WHITE, uv(CELL.mat));
   }

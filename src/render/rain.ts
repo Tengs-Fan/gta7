@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { HEADLIGHT_AIR, HEADLIGHTS, type HeadlightUniforms } from './lightSprites';
-import type { CoverMap } from './rainCover';
+import { RAIN_COVER_GLSL, type CoverMap } from './rainCover';
 
 /** Instances allocated: High's count. Lower tiers draw a prefix of them. */
 export const RAIN_CAPACITY = 6000;
@@ -38,8 +38,7 @@ uniform float uRain;
 uniform float uSnow;
 uniform vec4 uDrift;
 uniform float uPx;
-uniform sampler2D uCover;
-uniform vec4 uCoverRect;
+${RAIN_COVER_GLSL}
 uniform vec4 uRoofs[3];
 uniform float uHalf[3];
 uniform vec4 uCanopy[${CANOPIES}];
@@ -78,7 +77,7 @@ void main() {
     }
   }
   vec3 p = base + mod( aSeed.xyz * BOX + offset - base, BOX );
-  float roof = texture2D( uCover, ( p.xz - uCoverRect.xy ) * uCoverRect.zw ).r;
+  float roof = rainRoof(p.xz);
   if ( p.y < roof ) return;
   // None falls inside the car the camera rides in (its sections: where, and which way ahead).
   for ( int i = 0; i < 3; i ++ ) {
@@ -107,7 +106,9 @@ void main() {
     radius = 0.013 + 0.016 * fract(aSeed.w * 14.13 + aSeed.z * 9.41);
     len = radius * 2.65 + min(speed * 0.0065, 0.26);
   }
-  vec3 q = p - dir * len * position.y;
+  vec3 tail = p - dir * len;
+  if (tail.y < rainRoof(tail.xz)) return;
+  vec3 q = mix(p, tail, position.y);
   vec3 toCam = q - uCam;
   float d = length( toCam );
   vec3 side = cross( dir, toCam );
@@ -157,7 +158,7 @@ void main() {
 
 /** A float texture of the cover map (nearest filtered: a roof edge stays sharp to the cell). */
 export function coverTexture(map: CoverMap): THREE.DataTexture {
-  const t = new THREE.DataTexture(map.data, map.width, map.height, THREE.RedFormat, THREE.FloatType);
+  const t = new THREE.DataTexture(map.data, map.width, map.data.length / map.width, THREE.RedFormat, THREE.FloatType);
   t.magFilter = THREE.NearestFilter;
   t.minFilter = THREE.NearestFilter;
   t.generateMipmaps = false;
@@ -167,9 +168,9 @@ export function coverTexture(map: CoverMap): THREE.DataTexture {
   return t;
 }
 
-/** (minX, minZ, 1 / width in m, 1 / depth in m): world x/z to cover-map texture coordinates. */
+/** Origin, cells per metre and number of rows before the close-up tiles. */
 export function coverRect(map: CoverMap): THREE.Vector4 {
-  return new THREE.Vector4(map.minX, map.minZ, 1 / (map.width * map.cell), 1 / (map.height * map.cell));
+  return new THREE.Vector4(map.minX, map.minZ, 1 / map.cell, map.height);
 }
 
 /** Deterministic seeds in [0, 1): xyz the place in the box, w the rain intensity from which the drop is drawn. */

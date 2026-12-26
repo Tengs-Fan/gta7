@@ -24,6 +24,7 @@ import { groundTexture } from '../textures';
 import { canvas, toTexture } from '../textures/misc';
 import { withGrime } from '../city/shopKit';
 import { streetKitReady } from '../city/streetFacade';
+import type { Overhangs } from '../overhangs';
 import type { CountryView } from './index';
 import { withDirtScan } from './dirt';
 
@@ -352,7 +353,7 @@ export interface PorchSpec {
  * along its front edge with a top and a bottom rail and balusters between them, open at the steps; a tin roof, painted
  * boards under it and a fascia board along its front.
  */
-export function farmPorch(g: GeoBuilder, painted: GeoBuilder, tin: readonly [number, number], house: Rect, front: 'N' | 'S', P: PorchSpec): void {
+export function farmPorch(g: GeoBuilder, painted: GeoBuilder, tin: readonly [number, number], house: Rect, front: 'N' | 'S', P: PorchSpec, roofs: Overhangs): void {
   const { minX, maxX } = house;
   const out = front === 'S' ? 1 : -1;
   const wz = front === 'S' ? house.maxZ : house.minZ;
@@ -398,6 +399,7 @@ export function farmPorch(g: GeoBuilder, painted: GeoBuilder, tin: readonly [num
   const B: V = [x1 + 0.25, P.y0 + P.high, wz];
   const C: V = [x1 + 0.25, P.y0 + P.low, z(P.depth + 0.35)];
   const D: V = [x0 - 0.25, P.y0 + P.low, z(P.depth + 0.35)];
+  roofs.add(A[0], A[2], C[0], C[2], P.y0 + P.low - 0.25);
   paint(painted, D, C, B, A, [0, 1, out * 0.15], roof, tin, rw);
   face(g, A, B, C, D, [0, -1, 0], [0.86, 0.84, 0.78]);
   const [za, zb] = zr(P.depth + 0.3, P.depth + 0.4);
@@ -409,13 +411,13 @@ export function farmPorch(g: GeoBuilder, painted: GeoBuilder, tin: readonly [num
  * a porch along the front (farmPorch), the front door behind it, and a brick chimney up through the roof by one end of the
  * ridge (the city's gable runs along the longer side).
  */
-function farmhouse(g: GeoBuilder, painted: GeoBuilder, bands: FarmBands, house: Rect, eaves: number, front: 'N' | 'S', k: number): void {
+function farmhouse(g: GeoBuilder, painted: GeoBuilder, bands: FarmBands, house: Rect, eaves: number, front: 'N' | 'S', k: number, roofs: Overhangs): void {
   const { minX, minZ, maxX, maxZ } = house;
   // The plinth's top a few centimetres under the deck's, which runs over its edge along the front.
   const plinth = PORCH.deck - 0.03;
   boxC(g, minX - 0.07, 0, minZ - 0.07, maxX + 0.07, plinth, maxZ + 0.07, [0.5, 0.47, 0.42]);
   for (const x of [minX, maxX]) for (const z of [minZ, maxZ]) boxC(g, x - 0.12, plinth, z - 0.12, x + 0.12, eaves - 0.15, z + 0.12, WHITE);
-  farmPorch(g, painted, bands.tin, house, front, PORCH);
+  farmPorch(g, painted, bands.tin, house, front, PORCH, roofs);
   const out = front === 'S' ? 1 : -1;
   const wz = front === 'S' ? maxZ : minZ;
   const cx = (minX + maxX) / 2;
@@ -885,7 +887,7 @@ export class FarmsView {
       const gar = layout.garages.find((q) => q.poi === `${f.id}_barn`)!;
       barn(g, painted, bands.tin, f, gar.height, gar.color, BARN_ROOF[f.id], !CROWS_ON_RIDGE.has(f.id));
       const house = layout.buildings.find((b) => b.id === f.house)!;
-      farmhouse(g, painted, bands, house.rect, house.height, HOUSE_FRONT[f.id], k);
+      farmhouse(g, painted, bands, house.rect, house.height, HOUSE_FRONT[f.id], k, view.city.overhangs);
     });
     for (const f of farms.farmsteads) {
       const s = SIGNS[f.id];

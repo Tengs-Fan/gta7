@@ -414,8 +414,14 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
   }
   if (!shops) onFront(slab.minX + 0.1, SHOP_TOP, slab.maxX - 0.1, SHOP_TOP + 0.3, 0.16, L.trim);
   // Over the boardwalk: the diner's striped awning on iron rods, everyone else's porch roof in tin on posts.
-  if (L.front === 'diner') awning(p, bands.awning, slab.minX + 0.4, slab.maxX - 0.4, fz, out);
-  else porchRoof(p, bands.tin, slab, fz, out, L.trim, shops ? b.id : -1);
+  if (L.front === 'diner') {
+    const a = slab.minX + 0.4, b = slab.maxX - 0.4;
+    awning(p, bands.awning, a, b, fz, out);
+    view.city.overhangs.add(a, fz, b, fz + out * 2, 2.78);
+  } else {
+    porchRoof(p, bands.tin, slab, fz, out, L.trim, shops ? b.id : -1);
+    view.city.overhangs.add(slab.minX - 0.1, fz, slab.maxX + 0.1, fz + out * 3.15, PORCH.low - 0.26);
+  }
   // The sign between the porch and the cornice: its board on a backing of the trim, a moulding along its top and foot.
   const lo = PORCH.high + 0.25;
   const hi = s.top - 0.6;
@@ -612,6 +618,8 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
   for (const x of [-796, -784]) boxC(p.plain, x - 0.7, 0, -296.6, x + 0.7, 0.16, -283.4, CONCRETE);
 
   gasGrits(kit, p, town, SIGN_GLOW);
+  const { canopy, canopyY } = town;
+  view.city.overhangs.add(canopy.minX, canopy.minZ, canopy.maxX, canopy.maxZ, canopyY[0]);
 
   grainElevator(p, town.elevator, tin, grain, kit, SIGN_GLOW);
   waterTower(p, town.tower, kit);

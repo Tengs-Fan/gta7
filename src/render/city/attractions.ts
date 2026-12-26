@@ -56,7 +56,7 @@ export function buildAttractionViews(view: CityView): void {
   const house = L.buildings.find((q) => q.id === farm.house)!;
   const hr = house.rect;
   for (const x of [hr.minX, hr.maxX]) for (const z of [hr.minZ, hr.maxZ]) boxC(g, x - 0.12, CURB_H, z - 0.12, x + 0.12, house.height - 0.15, z + 0.12, WHITE);
-  farmPorch(g, painted, tin, hr, 'S', HOLLISTER_PORCH);
+  farmPorch(g, painted, tin, hr, 'S', HOLLISTER_PORCH, view.overhangs);
   board(atlas.board([['HOLLISTER FARM', 150, '#f3eadb']], '#6e1e16', 220), 9, 1.95, rectCX(b), 4.1, b.maxZ + 0.06, 0);
   // The silo: galvanised steel in bands, a domed cap and a ladder up its west side.
   const s = farm.silo;

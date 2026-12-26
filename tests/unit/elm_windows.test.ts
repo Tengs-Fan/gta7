@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { Overhangs } from '../../src/render/overhangs';
+import { buildCoverMap, coverAt, COVER_CELL, COVER_NONE } from '../../src/render/rainCover';
+import { Rain } from '../../src/render/rain';
+import { ElmRunoff } from '../../src/render/city/elmRunoff';
 import { buildEastElm } from '../../src/render/city/eastElm';
 import { shutterOpening } from '../../src/render/city/elmWindows';
 import { FourPhotos } from '../../src/render/city/fourPhotos';
@@ -7,7 +11,7 @@ import type { CityView } from '../../src/render/city';
 import { setCounterKey } from '../../src/render/people/counterLight';
 import { applySave, parseSave, Progress, serialize } from '../../src/sim/progress';
 import { FOUR_OCLOCK_ID, NOODLES, NOTICE_X } from '../../src/world/country/lanternLane';
-import { ELM_COOK, ELM_POT } from '../../src/world/eastElm';
+import { ELM_COOK, ELM_POT, ELM_TECH } from '../../src/world/eastElm';
 import { CURB_H } from '../../src/world/constants';
 import { localX, localZ, toWorld } from '../../src/world/frame';
 import { installCanvasStubs } from '../support/canvasStub';
@@ -25,14 +29,70 @@ describe('East Elm shops', () => {
     expect(shutterOpening(5.9625, true)).toBeCloseTo(0.5);
   });
 
-  it('opens both windows inside their original atlas and updates only moving shutters and the set', () => {
+  function buildBlock() {
     const objects = new Map<string, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>();
     const city = {
       world: world(), group: new THREE.Group(), kitTextures: [], materials: { signs: [] },
-      overhangs: { addOnWall: () => {} },
+      overhangs: new Overhangs(),
       add: (g: THREE.BufferGeometry, m: THREE.MeshStandardMaterial, opts: { name: string }) => objects.set(opts.name, new THREE.Mesh(g, m)),
     } as unknown as CityView;
     buildEastElm(city);
+    return { city, objects };
+  }
+
+  it('keeps the cook, technician and club line dry without sheltering the whole pavement', () => {
+    const { city } = buildBlock();
+    const rain = buildCoverMap(city.world, COVER_CELL, city.overhangs);
+    expect(city.overhangs.count).toBe(5);
+    for (const [key, stand] of [['358:N:1', ELM_COOK], ['358:N:0', ELM_TECH]] as const) {
+      const f = city.world.eastElm.get(key)!.frame;
+      const p = toWorld(f, stand.x, stand.z);
+      expect(coverAt(rain, p.x, p.z)).toBeCloseTo(CURB_H + 2.63);
+    }
+    for (const e of city.overhangs) {
+      for (let x = e.minX + 0.25; x < e.maxX - 0.25; x += 0.25) {
+        const a = toWorld(e.frame, x, e.maxZ - 0.25);
+        const b = toWorld(e.frame, x, e.maxZ + 0.25);
+        expect(coverAt(rain, a.x, a.z)).toBeGreaterThan(2.6);
+        expect(coverAt(rain, b.x, b.z)).toBe(COVER_NONE);
+      }
+    }
+  });
+
+  it('starts runoff at the actual hems and draws it only on the block in a shower', () => {
+    const { city } = buildBlock();
+    const rain = new Rain(buildCoverMap(city.world, COVER_CELL, city.overhangs));
+    const drips = new ElmRunoff(city.world.eastElm.values(), city.overhangs, rain);
+    const { mesh } = drips;
+    const lips = mesh.geometry.getAttribute('aLip');
+    const roofs = [...city.overhangs];
+    const hits = new Set();
+    for (let i = 0; i < lips.count; i++) {
+      const x = lips.getX(i), z = lips.getZ(i);
+      const roof = roofs.find(o => {
+        const a = localX(o.frame, x, z);
+        return a > o.minX && a < o.maxX && Math.abs(localZ(o.frame, x, z) - o.maxZ) < 0.02;
+      });
+      expect(lips.getY(i)).toBeCloseTo(roof!.y0);
+      hits.add(roof);
+    }
+    expect(hits.size).toBe(roofs.length);
+    const eye = new THREE.Vector3(lips.getX(0), 1.65, lips.getZ(0));
+    drips.update(0, eye, 0);
+    expect(mesh.visible).toBe(false);
+    drips.update(1.5, eye, 1);
+    expect(mesh.visible).toBe(true);
+    expect(mesh.material.uniforms.uRain).toBe(rain.uniforms.uRain);
+    expect(mesh.material.uniforms.uTime!.value).toBe(1.5);
+    expect(mesh.material.forceSinglePass).toBe(true);
+    drips.update(2, eye.set(0, 2, 0), 1);
+    expect(mesh.visible).toBe(false);
+    drips.dispose();
+    rain.dispose();
+  });
+
+  it('opens both windows inside their original atlas and updates only moving shutters and the set', () => {
+    const { city, objects } = buildBlock();
     expect(objects.size).toBe(4);
     // Soup stays available after Jo leaves, but a camera across the street shouldn't emit steam.
     const pot = toWorld(city.world.eastElm.get('358:N:1')!.frame, ELM_POT.x, ELM_POT.z);
