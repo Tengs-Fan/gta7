@@ -8,10 +8,11 @@ import { TRAM_GATE_R, TRAM_PATH, TRAM_STEPS } from '../sim/activities/tramRun';
 import { tramTo } from '../sim/activities/skyTram';
 import { SEAWALL_GATE_R, SEAWALL_PATH, SEAWALL_STEPS } from '../sim/activities/seawall';
 import { BOARD_REACH } from '../sim/entry';
+import type { Pickup } from '../sim/entities';
 import { GANGS } from '../sim/gangs';
 import { MP_NO_PROPERTY, type Marker } from '../sim/interactions';
 import { CONTACTS, contactById, findContact, giverPlace } from '../sim/missions/contacts';
-import { playerOf, type ViewState } from '../sim/viewState';
+import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { playerColor } from '../sim/appearance';
 import { packageIndex } from '../sim/pickups';
 import { isOwnCar } from '../sim/ownCar';
@@ -228,6 +229,11 @@ export function unregisterMapCategory(id: string): boolean {
   return true;
 }
 
+// Shared pickups have one state in the room. An inactive package has been found by somebody there.
+function claimed(me: PlayerView, p: Pickup): boolean {
+  return me.slot !== undefined ? !p.active : me.progress.packages.includes(packageIndex(p.tag));
+}
+
 registerMapCategory({ id: 'missions', label: 'Missions' });
 registerMapCategory({ id: 'shops', label: 'Shops' });
 registerMapCategory({ id: 'places', label: 'Places' });
@@ -238,12 +244,12 @@ registerMapCategory({
   label: 'Collectibles',
   areas: () => ['package'],
   blips: (sim, localPlayerId) => {
-    const prog = playerOf(sim, localPlayerId).progress;
+    const me = playerOf(sim, localPlayerId);
     const out: Blip[] = [];
     for (const p of sim.pickups) {
       if (p.removed) continue;
-      if (p.kind === 'package' && prog.packages.includes(packageIndex(p.tag))) out.push(blipOf('packageFound', p.pos.x, p.pos.z));
-      else if (p.kind === 'rampage') out.push(blipOf(prog.rampages.includes(p.tag) ? 'rampageDone' : 'rampage', p.pos.x, p.pos.z));
+      if (p.kind === 'package' && claimed(me, p)) out.push(blipOf('packageFound', p.pos.x, p.pos.z));
+      else if (p.kind === 'rampage') out.push(blipOf(me.progress.rampages.includes(p.tag) ? 'rampageDone' : 'rampage', p.pos.x, p.pos.z));
     }
     return out;
   },
@@ -254,8 +260,8 @@ registerMapCategory({
   blips: (sim, localPlayerId) => {
     const me = playerOf(sim, localPlayerId);
     return activityKinds().flatMap((kind) => {
-      // The parked bikes are available online. Beat the Tram needs the single-player cabin.
-      if (kind === 'tramRun' && me.tag.playerId !== undefined) return [];
+      // Vehicles remain available online. Only show sites where a job can actually start.
+      if (me.tag.playerId !== undefined && ['tramRun', 'seawall', 'scramble', 'regatta', 'hillClimb', 'carExport'].includes(kind)) return [];
       const def = getActivity(kind)!;
       if (!def.site || (def.site.plan && def.site.plan !== sim.world.layout.plan.name)) return [];
       const at = def.site.at(sim.world);
@@ -281,12 +287,12 @@ export function legendRows(blips: readonly Blip[], live: readonly string[]): Arr
   ];
 }
 
-/** How many packages remain in each neighbourhood. Unfound pickups never become blips or hover targets. */
+/** How many packages remain in each neighbourhood. Online the room streams only nearby pickups. */
 export function packageClues(sim: ViewState, localPlayerId: number): Map<string, number> {
-  const found = playerOf(sim, localPlayerId).progress.packages;
+  const me = playerOf(sim, localPlayerId);
   const areas = new Map<string, number>();
   for (const p of sim.pickups) {
-    if (p.removed || p.kind !== 'package' || found.includes(packageIndex(p.tag))) continue;
+    if (p.removed || p.kind !== 'package' || claimed(me, p)) continue;
     const area = sim.world.zoneName(p.pos.x, p.pos.z);
     areas.set(area, (areas.get(area) ?? 0) + 1);
   }

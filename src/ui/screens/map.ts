@@ -229,19 +229,27 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   // Use the checklist's space for neighbourhood totals when the legend points to the package hunt.
   // A pad can only pick a header, so the Collectibles header opens the clues too.
   let clueCount = -1;
+  let nearby = '';
+  const online = me.slot !== undefined;
   const showClues = (active: boolean) => {
     const count = active ? me.progress.packages.length : -1;
-    if (count === clueCount) return;
+    if (count === clueCount && !(active && online)) return;
+    // Another player can take a package, or the character can move, with this map open.
+    const areas = active ? [...packageClues(sim, localId)].sort(([a], [b]) => a.localeCompare(b)) : [];
+    const stream = online ? JSON.stringify(areas) : '';
+    if (count === clueCount && stream === nearby) return;
+    nearby = stream;
     clueCount = count;
     panel.classList.toggle('clues', active);
     panel.classList.toggle('folded', !active && !checklistOpen);
     list.scrollTop = 0;
     if (!active) return drawChecklist();
-    const areas = [...packageClues(sim, localId)].sort(([a], [b]) => a.localeCompare(b));
-    list.innerHTML = `<div class="legend-head">PACKAGES · ${count} FOUND</div>` +
-      (areas.length ? `<div class="check-group">Left to find by area</div>` : `<div class="check-group">All packages found</div>`) +
+    const title = online ? 'NEARBY PACKAGES' : `PACKAGES · ${count} FOUND`;
+    const empty = online ? 'No unclaimed packages nearby' : 'All packages found';
+    list.innerHTML = `<div class="legend-head">${title}</div>` +
+      `<div class="check-group">${areas.length ? 'Left to find by area' : empty}</div>` +
       areas.map(([area, left]) => `<div class="check-row"><span>${escapeHtml(area)}</span><b>${left}</b></div>`).join('') +
-      `<div class="check-row none">Gold rings mark past finds.</div>`;
+      `<div class="check-row none">Gold rings mark ${online ? 'nearby finds in this room' : 'past finds'}.</div>`;
   };
   drawChecklist();
   const focus = button(el, 'map-focus', () => toggleFocus());

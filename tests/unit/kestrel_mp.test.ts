@@ -1,13 +1,16 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { V2 } from '../../src/core/math';
 import type { NetClient } from '../../src/net/client';
+import { DEFAULT_SETTINGS, type Settings } from '../../src/settings';
 import { places } from '../../src/sim/activities/places';
 import { depotVehicles } from '../../src/sim/activities/serviceVehicles';
 import type { PlayerInput } from '../../src/sim/input';
 import { playerOf } from '../../src/sim/viewState';
-import { collectBlips, gpsRoute } from '../../src/ui/mapRender';
+import { collectBlips, gpsRoute, MAP_CATEGORIES, MapImage, packageClues } from '../../src/ui/mapRender';
+import { Menus, type MenuHost } from '../../src/ui/menus';
 import { bridgeHeight, SUMMIT } from '../../src/world/country/kestrel';
 import { CURB_H } from '../../src/world/constants';
+import { FakeElement, installPage, ui } from './fake_dom';
 import { behind } from './mp_helpers';
 import { makeClient, run, testManager, VirtualClock } from './net_client_helpers';
 
@@ -47,7 +50,11 @@ it('streams the two Kestrel bikes into a real room without offering the single-p
     expect(m.vehicle(bike.id)?.kind).toBe('sportbike');
     expect(m.vehicle(bike.id)?.pos.y).toBeCloseTo(y, 2);
     const blips = collectBlips(m, sim.time, m.playerId, { map: true });
-    expect(blips.some(p => ['activity:tramRun', 'skyTram', 'lodge'].includes(p.kind))).toBe(false);
+    const hidden = ['tramRun', 'seawall', 'scramble', 'regatta', 'hillClimb', 'carExport'].map(id => 'activity:' + id);
+    hidden.push('skyTram', 'lodge');
+    expect(blips.some(p => hidden.includes(p.kind))).toBe(false);
+    expect(blips.some(p => p.kind === 'activity:courier')).toBe(true);
+    expect(m.interactions.markers.some(p => p.kind === 'streetRun')).toBe(true);
     expect(m.interactions.markers.some(p => ['skyTram', 'lookout', 'lodge'].includes(p.kind))).toBe(false);
   }
   expect(gpsRoute(base.mirror, SUMMIT.x, SUMMIT.z, base.mirror.playerId, true)).toContainEqual({ x: -2712, z: -628 });
@@ -90,4 +97,63 @@ it('streams the two Kestrel bikes into a real room without offering the single-p
     expect(next.id).not.toBe(old.id);
   }
   mgr.closeAll();
+});
+
+it('keeps shared package clues local as another player collects one and the map moves to Kestrel', () => {
+  const clock = new VirtualClock();
+  const mgr = testManager({ dev: true });
+  const a = makeClient(mgr, clock, { name: 'Local' });
+  const b = makeClient(mgr, clock, { name: 'Friend' });
+  const play = () => run(mgr, clock, [a, b], 1);
+  play();
+  const sim = mgr.room('r')!.sim;
+  const p = sim.pickups.find(p => p.kind === 'package')!.pos;
+  const go = (c: NetClient, x: number, z: number) => c.command('debug', JSON.stringify({ teleport: [x, z] }));
+  go(a, p.x + 3, p.z);
+  go(b, p.x + 5, p.z);
+  play();
+  const m = a.mirror;
+  const clues = () => [...packageClues(m, m.playerId).values()].reduce((a, b) => a + b, 0);
+  const rings = () => collectBlips(m, sim.time, m.playerId, { map: true }).filter(b => b.kind === 'packageFound');
+  const count = clues();
+  expect(count).toBeGreaterThan(0);
+  expect(rings()).toEqual([]);
+  const { storage } = installPage();
+  try {
+    let settings = DEFAULT_SETTINGS;
+    const host = {
+      settings: () => settings, applySettings: (s: Settings) => { settings = s; },
+      sim: () => m, localPlayerId: () => m.playerId, waypoint: () => null, click: () => {},
+    } as unknown as MenuHost;
+    const menus = new Menus(new FakeElement('div') as unknown as HTMLElement, host, new MapImage(m.world));
+    menus.showMap();
+    const screen = menus.top!.el as unknown as FakeElement;
+    const panel = screen.all().find(e => e.classList.contains('check-body'))!;
+    const frame = (keys = {}) => menus.input(ui(keys), 1 / 60, 'pad');
+    for (let i = 0; i < 15; i++) frame();
+    for (const c of MAP_CATEGORIES) {
+      frame({ padY: true });
+      if (c.id === 'collectibles') break;
+    }
+    frame();
+    const before = panel.textContent;
+    expect(before).toContain('NEARBY PACKAGES');
+    go(b, p.x, p.z);
+    play();
+    frame();
+    expect(panel.textContent).not.toBe(before);
+    expect(clues()).toBe(count - 1);
+    expect(rings()).toHaveLength(1);
+    expect(rings()[0]!.x).toBeCloseTo(p.x, 1);
+    go(a, SUMMIT.x, SUMMIT.z);
+    play();
+    frame();
+    expect(panel.textContent).toContain('No unclaimed packages nearby');
+    expect(panel.textContent).not.toContain('All packages found');
+    expect(rings()).toHaveLength(0);
+    // The uphill trip belongs to the room and cannot uncover the single-player map.
+    expect(storage.keys.some(k => k.startsWith('gta7.chart.'))).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
