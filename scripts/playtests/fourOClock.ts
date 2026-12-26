@@ -35,9 +35,14 @@ function trafficSpeed(sim: Sim, car: Vehicle, heading: number, speed: number): n
     const ahead = x * fx + z * fz, side = z * fx - x * fz;
     if (ahead < 0 || ahead > 80 || Math.abs(other.pos.y - car.pos.y) >= 2.5) return;
     const along = other.vel.x * fx + other.vel.z * fz, across = other.vel.z * fx - other.vel.x * fz;
-    const time = clamp(ahead / Math.max(2, car.speed - along), 0, 1.7);
-    if (Math.abs(side + across * time) > car.halfW + halfW + 0.35) return;
-    const room = ahead - car.halfL - halfL - 2.5, lead = Math.max(0, along);
+    // A turning vehicle can clear our lane by the time our centres align
+    // but still clip a bumper. Yield if our paths overlap in between.
+    const gap = ahead - car.halfL - halfL, closing = Math.max(2, car.speed - along);
+    const first = side + across * clamp(gap / closing, 0, 1.7);
+    const last = side + across * clamp(ahead / closing, 0, 1.7);
+    const clearance = car.halfW + halfW + 0.35;
+    if (Math.min(first, last) > clearance || Math.max(first, last) < -clearance) return;
+    const room = gap - 2.5, lead = Math.max(0, along);
     speed = Math.min(speed, Math.sqrt(Math.max(0, lead * lead + 13 * room)), Math.max(0, lead + (room - car.speed * 0.55) * 1.5));
   }
   for (const v of sim.vehicles) if (v !== car && !v.removed) yieldTo(v, v.halfL, v.halfW);
