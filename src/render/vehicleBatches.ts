@@ -5,6 +5,7 @@
 // here every frame. A car fading out stays in the same draws: each instance carries its own fade.
 
 import * as THREE from 'three';
+import { PropBatch } from './passRange';
 
 /** Layer of the per-vehicle part meshes drawn through VehiclePartBatches (no camera renders it). */
 export const PART_LAYER = 30;
@@ -422,7 +423,8 @@ export class VehiclePartBatches {
   }
 
   private instanced(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, style: PartStyle, lamps: boolean): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(wrap(geometry, capacity, lamps), material, capacity);
+    // The player's camera sees cars much further out than contact and near sun shadows do.
+    const mesh = new PropBatch(wrap(geometry, capacity, lamps), material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     if (lamps || style.tinted) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
     mesh.name = 'vehicle-part';
@@ -442,7 +444,7 @@ export class VehiclePartBatches {
 
   private push(b: Bucket, matrix: THREE.Matrix4, fade: number): void {
     if (b.n >= b.capacity) this.grow(b);
-    matrix.toArray(b.mesh.instanceMatrix.array as Float32Array, b.n * 16);
+    b.mesh.setMatrixAt(b.n, matrix);
     (b.mesh.geometry.getAttribute('instanceFade').array as Float32Array)[b.n] = fade;
     b.n++;
   }

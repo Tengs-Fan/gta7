@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { LodBatch, LOD_CELL } from '../../src/render/city/kitLod';
 import { hasPassRange, PropBatch, skipEmptyDraws } from '../../src/render/passRange';
+import { VehiclePartBatches } from '../../src/render/vehicleBatches';
 
 function view(x: number): THREE.Camera {
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.1, 10);
@@ -38,6 +39,37 @@ describe('draw ranges for individual cameras', () => {
     expect(draw).toHaveBeenNthCalledWith(1, camera, scene, geometry, material, mesh, group);
     expect(draw).toHaveBeenNthCalledWith(2, camera, scene, geometry, material, batch, group);
     expect(draw.mock.contexts[0]).toBe(renderer);
+  });
+
+  it('drops distant car parts from a short pass and follows moving parts through a resize', () => {
+    const parts = new VehiclePartBatches();
+    const geometry = new THREE.BoxGeometry();
+    const material = new THREE.MeshBasicMaterial();
+    const frame = (n: number, close: number) => {
+      parts.begin();
+      for (let i = 0; i < n; i++) {
+        parts.add(geometry, material, new THREE.Matrix4().makeTranslation(i === close ? 0 : 100, 0, 0), { castShadow: true });
+      }
+      parts.end();
+      const mesh = parts.group.children.find((o) => o.visible)!;
+      if (!(mesh instanceof THREE.InstancedMesh && hasPassRange(mesh))) throw new Error('missing per-camera range');
+      const test = (x: number, visible: number) => {
+        expect(mesh.selectRange(view(x))).toBe(visible > 0);
+        expect(mesh.count).toBe(visible);
+        mesh.restoreRange();
+        expect(mesh.count).toBe(n);
+      };
+      test(0, close + 1);
+      test(100, n);
+    };
+    frame(8, 1);
+    frame(90, 7);
+    frame(90, 84);
+    frame(90, -1);
+    frame(6, 2);
+    parts.dispose();
+    geometry.dispose();
+    material.dispose();
   });
 
   it('keeps complete cells in the current LOD, including the wind margin, without an index upload', () => {
