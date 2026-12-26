@@ -28,7 +28,8 @@ import { formatRunTime } from '../sim/streetRuns';
 import { exploration } from './exploration';
 import { formatKeys, padGlyph, type InputDevice } from './glyphs';
 import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, highlinePinY, MAP_SCALE, RADAR_SEA, waypointLevel, waypointReach, type Blip, type MapImage, type Waypoint } from './mapRender';
-import { isTrailRace, TRAIL_RACES } from './trailRaces';
+import { isTrailRace, TRAIL_RACES, trailGateRadius } from './trailRaces';
+import { PLUNGE_NAME } from '../sim/activities/opalPlunge';
 
 const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, CROWN, FALLS_BRIDGE, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY]);
 
@@ -460,7 +461,7 @@ export class Hud {
         if (!this.mine(e)) return;
         const j = sim.activities.job;
         this.bigQueue = [];
-        const sub = j?.kind === 'streetRun' ? j.course.name : (j && getActivity(j.kind)?.site?.name.toUpperCase()) ?? 'STREET RUN';
+        const sub = j?.kind === 'opalPlunge' ? PLUNGE_NAME.toUpperCase() : j?.kind === 'streetRun' ? j.course.name : (j && getActivity(j.kind)?.site?.name.toUpperCase()) ?? 'STREET RUN';
         this.showBig({ text: e.count === 0 ? 'GO' : String(e.count), sub, style: 'info', duration: e.count === 0 ? 1.1 : 1.2 });
         this.el.big!.classList.add('countdown');
       }),
@@ -1280,7 +1281,8 @@ export class Hud {
     const dz = target.z - p.z;
     const distance = Math.hypot(dx, dz);
     const liningUp = !this.waypoint && (isTrailRace(job) || job?.kind === 'scramble') && job.stage === 'approach';
-    const near = docking ? distance <= objective.radius : racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : waypointReach(target.x, target.z));
+    const cue = sprint?.kind === 'opalPlunge' ? 2 : 8;
+    const near = docking ? distance <= objective.radius : racing ? distance < (gate?.radius ?? objective.radius) + cue : distance < (liningUp ? objective.radius : waypointReach(target.x, target.z));
     const metres = this.waypoint && this.routeShown.length > 1 && sim.world.layout.plan.name === 'lakefront'
       ? routeMetres(this.routeShown) : distance;
     const distanceText = near ? docking ? 'STOP' : racing ? 'NOW' : waypointLevel(this.waypoint, p) ?? 'HERE'
@@ -1650,7 +1652,7 @@ export class Hud {
     if (!t) return null;
     const p = this.me(sim).pos();
     const job = this.waypoint ? null : sim.activities.job;
-    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : isTrailRace(job) ? TRAIL_RACES[job.kind].radius : waypointReach(t.x, t.z);
+    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : isTrailRace(job) ? trailGateRadius(job) : waypointReach(t.x, t.z);
     return Math.hypot(t.x - p.x, t.z - p.z) < near ? null : t;
   }
 

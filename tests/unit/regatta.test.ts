@@ -10,6 +10,7 @@ import { multiplayerInteractions } from '../../src/net/mpPlaces';
 import { RegattaView } from '../../src/render/regatta';
 import { activityRecords } from '../../src/sim/activities/records';
 import { MP_NO_REGATTA, REGATTA_GATE_R, REGATTA_GATES, REGATTA_START, REGATTA_TIMES, regattaMedal, type RegattaJob } from '../../src/sim/activities/regatta';
+import { PLUNGE_GATES } from '../../src/sim/activities/opalPlunge';
 import type { Vehicle } from '../../src/sim/entities';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import { applyExt, serializeExt } from '../../src/sim/saveExt';
@@ -241,6 +242,34 @@ describe('Gull Regatta', () => {
     console.log(`[regatta] three-quarter-throttle lap ${slow.toFixed(2)} s (${regattaMedal(slow)})`);
     expect(slow).toBeGreaterThan(t);
     expect(activityRecords(again.progress).regattaBest).toBe(best);
+  });
+
+  it('marks both Opal Lake swim gates with buoys on the scoring radius and releases them after the race', () => {
+    const view = new RegattaView();
+    view.sync({ activities: { job: { kind: 'opalPlunge', gates: PLUNGE_GATES } } } as unknown as ViewState, 0);
+    expect(view.mesh.visible).toBe(true);
+    expect(view.mesh.count).toBe(4);
+    const m = new THREE.Matrix4(), p = new THREE.Vector3();
+    let i = 0;
+    for (const g of PLUNGE_GATES.filter(g => g.leg === 'swim')) {
+      expect(g.worldMarker).toBe(false);
+      const sum = new THREE.Vector3();
+      for (let k = 0; k < 2; k++) {
+        view.mesh.getMatrixAt(i++, m);
+        p.setFromMatrixPosition(m);
+        expect(Math.hypot(p.x - g.x, p.z - g.z)).toBeCloseTo(g.radius, 3);
+        expect(Math.abs(p.y - WATER_Y)).toBeLessThan(0.13);
+        expect(world().waterDepth(p.x, p.z)).toBeGreaterThan(2);
+        sum.add(p);
+      }
+      expect(sum.x).toBeCloseTo(g.x * 2, 3);
+      expect(sum.z).toBeCloseTo(g.z * 2, 3);
+    }
+    view.sync({ activities: { job: null } } as unknown as ViewState, 1);
+    expect(view.mesh.visible).toBe(false);
+    view.sync({ activities: { job: { kind: 'regatta', stage: 'racing', gate: 0 } } } as unknown as ViewState, 2);
+    expect(view.mesh.count).toBe(REGATTA_GATES.length * 2);
+    view.dispose();
   });
 
   it('floats every gate once: the pier end, passed going out and coming home, shows one pair of buoys at a time', () => {

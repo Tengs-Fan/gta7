@@ -65,6 +65,7 @@ export class RegattaView {
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
   private readonly p = new THREE.Vector3();
+  private readonly swim = new THREE.Vector3(0.76, 0.76, 0.76);
   private readonly one = new THREE.Vector3(1, 1, 1);
   private readonly big = new THREE.Vector3(1.4, 1.4, 1.4);
   private sea: SeaUniforms | null = null;
@@ -91,22 +92,43 @@ export class RegattaView {
    */
   sync(sim: ViewState, time: number): void {
     const j = sim.activities.job;
-    this.mesh.visible = j?.kind === 'regatta' || j?.kind === 'beaconRun';
+    this.mesh.visible = j?.kind === 'regatta' || j?.kind === 'beaconRun' || j?.kind === 'opalPlunge';
     this.beacons.body.visible = j?.kind === 'beaconRun';
     this.mesh.count = this.beacons.body.visible ? 0 : this.spots.length;
     if (j?.kind === 'beaconRun') this.beacons.sync(j, time, this.sea);
+    if (j?.kind === 'opalPlunge') {
+      // Use the same draw for the smaller pairs on Opal Lake. Keep both
+      // gates afloat throughout the swim, including when looking back.
+      let n = 0;
+      for (let i = 0; i < j.gates.length; i++) {
+        const g = j.gates[i]!;
+        if (g.leg !== 'swim') continue;
+        const a = j.gates[i-1]!, b = j.gates[i+1]!;
+        const dx = b.x - a.x, dz = b.z - a.z, k = g.radius / Math.hypot(dx, dz);
+        this.float(n++, g.x - dz * k, g.z + dx * k, time, this.swim);
+        this.float(n++, g.x + dz * k, g.z - dx * k, time, this.swim);
+      }
+      this.mesh.count = n;
+      this.mesh.instanceMatrix.needsUpdate = true;
+      return;
+    }
     if (j?.kind !== 'regatta') return;
     const finish = REGATTA_GATES.length - 1;
     const next = j.stage === 'racing' ? j.gate : finish;
     this.spots.forEach((s, i) => {
       const gate = i >> 1;
-      const t = time * 1.4 + this.phase[i]!;
       const twin = this.twin[gate]!;
-      const y = gate < next || (twin < gate && twin >= next) ? -100 : WATER_Y + seaHeightAt(this.sea, s.x, s.z) + Math.sin(t) * 0.12;
-      this.e.set(Math.sin(t * 0.8) * 0.08, 0, Math.cos(t * 0.9) * 0.08);
-      this.mesh.setMatrixAt(i, this.m.compose(this.p.set(s.x, y, s.z), this.q.setFromEuler(this.e), gate === next ? this.big : this.one));
+      const hidden = gate < next || (twin < gate && twin >= next);
+      this.float(i, s.x, s.z, time, gate === next ? this.big : this.one, hidden);
     });
     this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private float(i: number, x: number, z: number, time: number, scale: THREE.Vector3, hidden = false): void {
+    const t = time * 1.4 + this.phase[i]!;
+    const y = hidden ? -100 : WATER_Y + seaHeightAt(this.sea, x, z) + Math.sin(t) * 0.12;
+    this.e.set(Math.sin(t * 0.8) * 0.08, 0, Math.cos(t * 0.9) * 0.08);
+    this.mesh.setMatrixAt(i, this.m.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e), scale));
   }
 
   dispose(): void {

@@ -346,7 +346,7 @@ export class Body {
     this.mode = mode;
 
     // A swimmer's feet still trail almost horizontally over deeper water.
-    // Plant the stride we are easing into, not the kick we are leaving.
+    // Solve the planted stride first, then ease into it from the last kick.
     if (from) this.offSwim = !!act.ashore && mode === 'move';
     const ashore = this.offSwim && (from || this.offAge < this.offTime);
     if (ashore) this.trunk(act, dt, mode);

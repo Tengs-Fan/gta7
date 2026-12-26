@@ -31,7 +31,7 @@ import { BLIP_ICONS } from './blipIcons';
 import { paintMap, paintTurf, RADAR, turfBlocks } from './cityMap';
 import { highlineStation, kestrelDirections } from './kestrelDirections';
 import { pierDirections, pierHead } from './pierDirections';
-import { isTrailRace, TRAIL_RACES } from './trailRaces';
+import { isTrailRace, TRAIL_RACES, trailGateRadius } from './trailRaces';
 
 export const MAP_SCALE = 1; // pixels per metre in the pre-rendered image
 const PACKAGE_COLOR = '#f5cd80';
@@ -448,8 +448,11 @@ export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState,
   const path = course?.path ?? gates;
   const first = course ? (j.gate + 1) * course.steps : j.gate;
   const start = !beacons && j.stage !== 'racing' ? (sprint ? j.start : REGATTA_START) : null;
-  // The lights only show the turn ahead, leaving the rest of the coast to discover.
-  const end = beacons ? Math.min(gates.length, j.gate + 2) : gates.length;
+  // Reveal the next turn on the coast or the foot race. The rest of
+  // the route stays in the mist until the player gets there.
+  const plunge = j.kind === 'opalPlunge';
+  const end = beacons || plunge ? Math.min(gates.length, j.gate + 2) : gates.length;
+  const pathEnd = plunge ? end * TRAIL_RACES.opalPlunge.steps + 1 : beacons ? end : path.length;
   const X = (x: number) => (x - map.minX) * MAP_SCALE;
   const Z = (z: number) => (z - map.minZ) * MAP_SCALE;
   ctx.save();
@@ -460,18 +463,18 @@ export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState,
   const from = sprint && start ? 0 : first;
   const origin = start ?? path[from];
   ctx.moveTo(X(origin.x), Z(origin.z));
-  for (let i = from; i < (beacons ? end : path.length); i++) ctx.lineTo(X(path[i].x), Z(path[i].z));
+  for (let i = from; i < pathEnd; i++) ctx.lineTo(X(path[i].x), Z(path[i].z));
   ctx.stroke();
   ctx.setLineDash([]);
   // At region scale the Highline gates sit closer than the 8 px rings plus
   // their stroke. Keep the continuous line and the next spaced-out rings.
-  const gap = j.kind === 'highline' ? 12 / (pxPerUnit * MAP_SCALE) : 0;
+  const gap = plunge || j.kind === 'highline' ? 12 / (pxPerUnit * MAP_SCALE) : 0;
   let last: V2 | null = start;
   for (let i = start && !sprint ? -1 : j.gate; i < end; i++) {
     const g = i === -1 ? start! : gates[i];
     if (gap && last && (g.x - last.x) ** 2 + (g.z - last.z) ** 2 < gap * gap) continue;
     last = g;
-    const radius = beacons ? BEACONS[i]!.radius : course?.radius ?? REGATTA_GATE_R;
+    const radius = sprint ? trailGateRadius(j, i) : beacons ? BEACONS[i]!.radius : REGATTA_GATE_R;
     if (beacons && i === j.gate) ctx.strokeStyle = '#ffbc42';
     ctx.beginPath();
     ctx.arc(X(g.x), Z(g.z), Math.max(radius * MAP_SCALE, 4 / pxPerUnit), 0, Math.PI * 2);

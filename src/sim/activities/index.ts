@@ -14,6 +14,7 @@ import { scrambleActivity } from './scramble';
 import { skyTramActivity } from './skyTram';
 import { tramRunActivity } from './tramRun';
 import { highlineActivity } from './highline';
+import { opalPlungeActivity } from './opalPlunge';
 import { seawallActivity } from './seawall';
 import { onVehicleLanded } from './stunts';
 import { streetRunActivity, streetRunCourses } from './streetRun';
@@ -93,6 +94,7 @@ registerActivity(scrambleActivity);
 registerActivity(seawallActivity);
 registerActivity(tramRunActivity);
 registerActivity(highlineActivity);
+registerActivity(opalPlungeActivity);
 registerActivity(dinnerActivity);
 registerActivity(tipActivity);
 
@@ -198,15 +200,14 @@ export class Activities {
     return slot.id === 0 && this.sim.missions.active !== null;
   }
 
-  /** The T-key prompt for the player's vehicle: what the job key would start there right now, if anything. */
+  /** The T-key prompt on foot or in a vehicle: what the job key would start there right now, if anything. */
   jobPrompt(who: PlayerSlot | Character = this.sim.players[0]!): string | null {
     const slot = this.sim.resolveSlot(who);
     const c = slot?.character;
-    const v = c?.vehicle;
-    if (!slot || !c || !v || this.busyFor(slot) || this.missionFor(slot)) return null;
+    if (!slot || !c || this.busyFor(slot) || this.missionFor(slot)) return null;
     const host = this.hostOf(slot);
-    const def = this.startableBy(host, c, v);
-    return def ? def.prompt(host, c, v) : null;
+    const def = this.startableBy(host, c, c.vehicle);
+    return def ? def.prompt(host, c, c.vehicle) : null;
   }
 
   /** The job key pressed by a player (slot 0 by default): it ends or starts that player's own job only. */
@@ -222,7 +223,6 @@ export class Activities {
       return;
     }
     if (job || this.missionFor(slot)) return;
-    if (!v) return;
     const host = this.hostOf(slot);
     this.startableBy(host, c, v)?.start(host, c, v);
   }
@@ -299,8 +299,8 @@ export class Activities {
     }
   }
 
-  private startableBy(host: ActivityHost, c: Character, v: Vehicle): ActivityDef | undefined {
-    return registry.find((d) => d.canStart(host, c, v));
+  private startableBy(host: ActivityHost, c: Character, v: Vehicle | null): ActivityDef | undefined {
+    return registry.find((d) => (v || d.onFoot) && d.canStart(host, c, v));
   }
 
   private say(text: string, duration = 3, slot?: PlayerSlot): void {

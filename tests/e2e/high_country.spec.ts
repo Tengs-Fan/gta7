@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import { bridgeSpot, FALLS_SPAN } from '../../src/world/country/fallsWalk';
 import { KESTREL_SCOPE } from '../../src/world/country/kestrelTrail';
+import { PLUNGE_START } from '../../src/world/country/opalTrail';
 import { PLATFORMS } from '../../src/world/country/kestrelVenues';
 import { boot, newGame, type Api } from './helpers';
 
@@ -225,5 +226,34 @@ test('swim to the lifebuoy and run up the shore without jumping', async ({ page 
   });
   expect(shore).toMatchObject({ state: 'normal', health: 100, ground: true, gl: 0 });
   expect(shore.y).toBeGreaterThan(-0.7);
+  expect(errors).toEqual([]);
+});
+
+test('start Opal Plunge on foot, take the first gate and abandon the run', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  const before = await page.evaluate(({ x, z, heading }) => {
+    const g = (window as Api).__gta7;
+    g.place(x, z, heading);
+    g.game.renderer.cameraCtl.reset(g.sim);
+    g.setCamera(heading, -0.13);
+    return g.sim.progress.money;
+  }, PLUNGE_START);
+  await expect(page.locator('body')).toContainText('Opal Plunge');
+  await page.keyboard.press('KeyT', { delay: 110 });
+  await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.stage === 'racing');
+  await expect(page.locator('body')).toContainText('North trail');
+  await page.evaluate(() => (window as Api).__gta7.setCamera(Math.atan2(-3.2, -25), -0.13));
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.gate === 1);
+  await page.keyboard.up('KeyW');
+  await expect(page.locator('body')).toContainText('Bend right');
+  await page.keyboard.press('KeyT', { delay: 110 });
+  await page.waitForFunction(() => !(window as Api).__gta7.sim.activities.busy);
+  const end = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    return { cash: g.sim.progress.money, state: g.sim.player.state, gl: g.game.renderer.renderer.getContext().getError() };
+  });
+  expect(end).toEqual({ cash: before, state: 'normal', gl: 0 });
   expect(errors).toEqual([]);
 });
