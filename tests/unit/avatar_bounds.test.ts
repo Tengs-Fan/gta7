@@ -11,10 +11,12 @@ import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testin
 import { BikeView } from '../../src/render/bikeView';
 import { CrowdView } from '../../src/render/crowd';
 import type { RawMoves } from '../../src/render/people/motions';
-import { ARMS, FINGERS_AT, HEAD, JAW_AT, LEGS, makeRig, N, PER_HAND, SOFT_AT, type RestBone } from '../../src/render/people/rig';
+import { ARMS, FINGERS_AT, HEAD, JAW_AT, LEGS, makeRig, N, PELVIS, PER_HAND, SOFT_AT, type RestBone } from '../../src/render/people/rig';
 import { ShaderQueue } from '../../src/render/shaderQueue';
 import { playerAppearance } from '../../src/sim/appearance';
+import { SWIM_FLOAT, SWIM_SPEED } from '../../src/sim/characterPhysics';
 import { Character, Vehicle } from '../../src/sim/entities';
+import { SWIM_DEPTH, WATER_Y } from '../../src/world/constants';
 
 await vi.hoisted(async () => (await import('../support/canvasStub')).installCanvasStubs());
 
@@ -25,11 +27,10 @@ async function model(file: string) {
   return (await io.readBinary(readFileSync(root + file))).getRoot();
 }
 
-async function dressed() {
+async function dressed(name: string = CAST.swat[0]) {
   const cv = new CrowdView();
   cv.bindGround(() => 0);
   cv.avatars.setMotions(MOVES as RawMoves);
-  const name = CAST.swat[0];
   const body = await model(name + '.glb');
   const group = new THREE.Group();
   group.userData.rest = body.listScenes()[0]!.getExtras().rest;
@@ -204,6 +205,52 @@ describe('crowd submission', () => {
     } finally {
       unloadAssets();
     }
+  });
+
+  it.each([30, 60, 120])('brings trailing feet under a swimmer without pulling his head under on the bank at %i Hz', async hz => {
+    const cv = await dressed(CAST.player[0]);
+    // The landing starts a metre underwater. The swimmer's feet still kick
+    // over the deeper bed behind him when the simulation switches to walking.
+    const ground = (_x: number, z: number) => WATER_Y - SWIM_DEPTH + 0.01 + 0.54 * (z - 45);
+    cv.bindGround(ground);
+    cv.view(camera, 1080, 0);
+    const c = new Character(1, 'player', 80, WATER_Y - SWIM_FLOAT, 45, playerAppearance(0, 'Kai'));
+    const frame = () => {
+      cv.sync([c], 80, 59, 1 / hz, c.id);
+      return cv.avatars.jointsOf(c)!.map(p => p.clone());
+    };
+    c.state = 'swimming';
+    c.vel.z = c.speed = SWIM_SPEED;
+    for (let i = 0; i < hz; i++) {
+      c.pos.z = 45 - SWIM_SPEED * (1 - i / hz);
+      frame();
+    }
+    const swimming = cv.avatars.jointsOf(c)!.map(p => p.clone());
+    c.state = 'normal';
+    c.onGround = true;
+    c.pos.z = 45;
+    // At higher refresh rates the first tick still has the swimmer's base Y.
+    if (hz === 30) c.pos.y = ground(80, 45);
+    let pose = frame();
+    for (const i of [HEAD, PELVIS, ...LEGS.map(b => b + 2)]) {
+      expect(pose[i]!.distanceTo(swimming[i]!)).toBeLessThan(0.025);
+    }
+    let contact = Infinity;
+    for (let i = 0; i < hz / 2; i++) {
+      c.speed = c.vel.z = Math.min(6, c.speed + 14 / hz);
+      c.pos.z += c.speed / hz;
+      c.pos.y = ground(80, c.pos.z);
+      const prev = pose;
+      pose = frame();
+      expect(pose[HEAD]!.y - prev[HEAD]!.y).toBeGreaterThan(-2 / hz);
+      for (const leg of LEGS) {
+        const toe = pose[leg + 3]!;
+        contact = Math.min(contact, toe.y - ground(toe.x, toe.z));
+      }
+    }
+    expect(pose[HEAD]!.y).toBeGreaterThan(WATER_Y + 1);
+    expect(contact).toBeGreaterThan(-0.08);
+    expect(contact).toBeLessThan(0.1);
   });
 
   it.each(['swimming', 'dead', 'inVehicle'] as const)('follows the actual %s pose across tiers', async state => {

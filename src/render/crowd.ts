@@ -19,7 +19,7 @@ import { isWoman } from '../sim/appearance';
 import { marketCustomer } from '../sim/cedarMarket';
 import { REPAIR_TIME, wrenchTurns } from '../sim/gasGrits';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
-import { WATER_Y } from '../world/constants';
+import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { fistsUp, SHOVE } from '../sim/combat';
 import { speaksAs } from '../sim/missions/contacts';
 import { cowerHandsUp } from '../sim/peds';
@@ -2806,6 +2806,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     a.vx = entering ? Math.sin(c.heading) * 1.8 : c.vel.x;
     a.vz = entering ? Math.cos(c.heading) * 1.8 : c.vel.z;
     a.grounded = c.onGround || entering;
+    a.ashore = anim?.water?.frame === this.frame - 1 && c.state === 'normal' && c.onGround && c.pos.y < WATER_Y;
+    // The first wading tick can still carry the deeper float height. The
+    // shallows start at SWIM_DEPTH, even under a bridge or a rock arch.
+    if (a.ashore) a.y = Math.max(a.y, WATER_Y - SWIM_DEPTH);
     if (walk) {
       // Walking up to a car's door: where he is drawn, not where the simulation has him already.
       const { v } = walk;

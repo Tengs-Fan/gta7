@@ -46,6 +46,8 @@ export interface Act extends Mien {
   vx: number;
   vz: number;
   grounded: boolean;
+  /** His first step out of a swim onto the shallows. */
+  ashore?: boolean;
   /** Explicit support for each sole when descending steps above the ground. */
   steps?: { soles: readonly [THREE.Vector3, THREE.Vector3]; weight: number };
   /** Runs for his life. */
@@ -150,6 +152,7 @@ export class Body {
   private readonly offP = V();
   private offAge = 1;
   private offTime = 1;
+  private offSwim = false;
   private mode: Mode | null = null;
 
   private phase: number;
@@ -342,11 +345,16 @@ export class Body {
     else this.motion(act, mode, time, dt);
     this.mode = mode;
 
+    // A swimmer's feet still trail almost horizontally over deeper water.
+    // Plant the stride we are easing into, not the kick we are leaving.
+    if (from) this.offSwim = !!act.ashore && mode === 'move';
+    const ashore = this.offSwim && (from || this.offAge < this.offTime);
+    if (ashore) this.trunk(act, dt, mode);
     if (from && mode !== 'fall') {
       for (let b = 0; b < N; b++) this.off[b]!.multiply(T.q.copy(q[b]!).invert());
       this.offP.sub(p[PELVIS]!);
       this.offAge = 0;
-      this.offTime = EASE[mode] ?? (was === 'crouch' || was === 'sit' || was === 'joints' ? 0.45 : EASE_ELSE);
+      this.offTime = EASE[mode] ?? (was === 'crouch' || was === 'sit' || (was === 'joints' && !ashore) ? 0.45 : EASE_ELSE);
       // (Set down somewhere else altogether he is there at once: he does not glide over.)
       if (this.offP.lengthSq() > 2.25) this.offAge = this.offTime;
     } else if (this.offAge < this.offTime) this.offAge += dt;
@@ -356,7 +364,7 @@ export class Body {
       p[PELVIS]!.addScaledVector(this.offP, w);
     }
     if (mode !== 'fall') {
-      if (mode !== 'joints') this.trunk(act, dt, mode);
+      if (mode !== 'joints' && !ashore) this.trunk(act, dt, mode);
       else chain(rig, k, q, p);
       this.head(act, dt, mode, time);
     } else chain(rig, k, q, p);
