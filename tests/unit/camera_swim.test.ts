@@ -24,11 +24,11 @@ it('glides over a pier corner, past a moored hull and around a crane on the far 
   const end = { x: pier.maxX, z: (pier.minZ + pier.maxZ) / 2, yaw: east };
   // A turn in 1.5 to 3 seconds. At the corner also change zoom as the boom crosses the lip.
   for (const test of [
-    { name: 'far pier', ...end, x: end.x + 0.02, frames: 90, turn: 1 },
-    { name: 'corner', x: end.x - 0.35, z: pier.maxZ + 0.15, yaw: 0, frames: 180, turn: 1, zoom: true },
-    { name: 'moored boat', x: finger.maxX + 0.02, z: (finger.minZ + finger.maxZ) / 2, yaw: east, frames: 90, turn: 1 },
-    { name: 'gantry leg', x: crane.x + 6, z: crane.z + 10.3, yaw: 0, frames: 120, turn: -1 },
-    { name: 'zoom while stationary', ...end, x: end.x + 0.3, frames: 144, turn: 0, zoom: true },
+    { name: 'far pier', ...end, x: end.x + 0.02, frames: 90, turn: 1, maxMove: 0.65 },
+    { name: 'corner', x: end.x - 0.35, z: pier.maxZ + 0.15, yaw: 0, frames: 180, turn: 1, zoom: true, startNear: true, maxMove: 0.55 },
+    { name: 'moored boat', x: finger.maxX + 0.02, z: (finger.minZ + finger.maxZ) / 2, yaw: east, frames: 90, turn: 1, maxMove: 0.55 },
+    { name: 'gantry leg', x: crane.x + 6, z: crane.z + 10.3, yaw: 0, frames: 120, turn: -1, maxMove: 0.55 },
+    { name: 'zoom while stationary', ...end, x: end.x + 0.3, frames: 144, turn: 0, zoom: true, maxMove: 0.04 },
   ]) {
     Object.assign(p.pos, { x: test.x, y: WATER_Y - SWIM_FLOAT, z: test.z });
     p.state = 'swimming';
@@ -39,7 +39,7 @@ it('glides over a pier corner, past a moored hull and around a crane on the far 
     cam.reset(sim);
     cam.yaw = test.yaw;
     cam.pitch = -0.12;
-    if (test.name !== 'corner') cam.cameraKey(sim);
+    if (!test.startNear) cam.cameraKey(sim);
     const lens = cam.camera.position;
     const prev = new Vector3();
     const look = new Vector3();
@@ -84,7 +84,7 @@ it('glides over a pier corner, past a moored hull and around a crane on the far 
     expect(gap, test.name).toBeGreaterThan(0);
     expect(edge, test.name).toBeLessThan(1);
     // Up to 2.35 m at the corner, 18.5 degrees at the hull, 0.30 m on V while stationary.
-    expect(move, test.name).toBeLessThan(test.turn === 0 ? 0.04 : test.frames === 90 ? 0.65 : 0.55);
+    expect(move, test.name).toBeLessThan(test.maxMove);
     expect(pan * 180 / Math.PI, test.name).toBeLessThan(6);
   }
 });
