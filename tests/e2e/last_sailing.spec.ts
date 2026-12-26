@@ -39,7 +39,7 @@ test('South Cove holds the crossing in view and lets you step back from the rail
     if (!ship.visible || ship.children.some((m: Api) => m.material.opacity < 0.9)) return;
     return { x: ship.position.x, fov: r.cameraCtl.camera.fov };
   });
-  const { x, fov } = await first.jsonValue();
+  const { x, fov } = (await first.jsonValue())!;
   await page.waitForFunction(from => (window as Api).__gta7.game.renderer.scene.getObjectByName('mv-juniper').position.x < from - 2, x);
   await page.keyboard.press('KeyE');
   await expect(prompt).toContainText('watch the crossing');
