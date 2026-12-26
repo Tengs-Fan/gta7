@@ -6,6 +6,7 @@ import { isTrunk, obbVsBox, type StaticCollider } from '../world/colliders';
 import { DECK_SLAB, WATER_Y } from '../world/constants';
 import { CAVERN_BOX } from '../world/country/cavern';
 import { CROWN_BOX } from '../world/country/crown';
+import { FALLS_BRIDGE, fallsFloor, nearFallsWalk } from '../world/country/fallsWalk';
 import { CROWN_WEST } from '../world/country/crownSeam';
 import { CROWN_HALF, crownProjection } from '../world/country/crownRoute';
 import { BRIDGE_BOX, KESTREL_BOX, kestrelRoadEdge } from '../world/country/kestrel';
@@ -109,12 +110,18 @@ export function slip(vel: { x: number; z: number }, down: { x: number; z: number
   vel.z += down.z * more;
 }
 
+// A car can come down the gorge below Opal Crossing. Sample its own
+// level, allowing for the rise between the rear axle and the leading edge.
+function wheelLevel(v: Vehicle): number {
+  return nearFallsWalk(v.pos.x, v.pos.z) ? v.pos.y + MAX_STEP_UP : Infinity;
+}
+
 /**
  * True when a vehicle centred at (x, z) would have its centre or leading edge on a ledge it cannot climb.
  * Airborne cars are checked too, so a car flying low into a ramp end bounces off instead of landing on top.
  */
-function ledgeTooHigh(v: Vehicle, world: StaticWorld, x: number, z: number, ux: number, uz: number, edge: number, ground = world.groundHeight(x, z)): boolean {
-  return Math.max(ground, world.groundHeight(x + ux * edge, z + uz * edge)) > v.pos.y + MAX_STEP_UP;
+function ledgeTooHigh(v: Vehicle, world: StaticWorld, x: number, z: number, ux: number, uz: number, edge: number, ground = world.groundHeight(x, z, wheelLevel(v))): boolean {
+  return Math.max(ground, world.groundHeight(x + ux * edge, z + uz * edge, wheelLevel(v))) > v.pos.y + MAX_STEP_UP;
 }
 
 /** True when pushing a vehicle by d along the unit direction (ux, uz) would move it onto a ledge it cannot climb. */
@@ -191,7 +198,9 @@ function nearRaisedGround(world: StaticWorld, x0: number, z0: number, x1: number
 
 /** Whether (x, z), with the ground at height y, is on a deck. */
 function onDeck(world: StaticWorld, x: number, z: number, y: number): boolean {
-  for (const d of world.layout.decks) if (d.y >= y - 1e-6 && inPlanRect(d.frame, d.rect, x, z)) return true;
+  for (const d of world.layout.decks) if (d.y >= y - 1e-6 && inPlanRect(d.frame, d.rect, x, z)) {
+    if (d.name !== FALLS_BRIDGE || fallsFloor(x, z, y) > -Infinity) return true;
+  }
   return false;
 }
 
@@ -229,6 +238,7 @@ function faceAhead(v: Vehicle, world: StaticWorld, x0: number, z0: number, h0: n
   const f1x = Math.sin(h1);
   const f1z = Math.cos(h1);
   const lift = Math.sin(v.pitch);
+  const level = wheelLevel(v);
   for (let i = 0; i < FACE_ALONG.length; i++) {
     const a = FACE_ALONG[i]! * v.halfL;
     const b = FACE_ACROSS[i]! * v.halfW;
@@ -244,11 +254,11 @@ function faceAhead(v: Vehicle, world: StaticWorld, x0: number, z0: number, h0: n
       continue;
     }
     const from = v.pos.y + a * lift;
-    const g1 = world.groundHeight(px1, pz1);
+    const g1 = world.groundHeight(px1, pz1, level);
     if (!inFace(world, px1, pz1, g1, from)) continue;
-    const g0 = world.groundHeight(px0, pz0);
+    const g0 = world.groundHeight(px0, pz0, level);
     if (inFace(world, px0, pz0, g0, from)) continue;
-    if (g1 - g0 > FACE_JUMP || g1 - world.groundHeight(x1 + f1x * a, z1 + f1z * a) > FACE_JUMP) return true;
+    if (g1 - g0 > FACE_JUMP || g1 - world.groundHeight(x1 + f1x * a, z1 + f1z * a, level) > FACE_JUMP) return true;
   }
   return false;
 }
@@ -585,7 +595,8 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     }
   }
 
-  const down = v.airborne ? null : world.slideAt(v.pos.x, v.pos.z);
+  const level = wheelLevel(v);
+  const down = v.airborne ? null : world.slideAt(v.pos.x, v.pos.z, level);
   const slid = down ? v.vel.x * down.x + v.vel.z * down.z : 0;
   v.vel.x = fx * vF + rx * vR;
   v.vel.z = fz * vF + rz * vR;
@@ -600,14 +611,14 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
   const ux = sp > 1e-3 ? v.vel.x / sp : fx * sg;
   const uz = sp > 1e-3 ? v.vel.z / sp : fz * sg;
   const probe = leadingEdge(v, ux, uz);
-  let ground = world.groundHeight(nx, nz);
+  let ground = world.groundHeight(nx, nz, level);
   if (ledgeTooHigh(v, world, nx, nz, ux, uz, probe, ground) || faceAhead(v, world, oldX, oldZ, v.heading, nx, nz, v.heading, ux, uz, false)) {
     nx = oldX;
     nz = oldZ;
     // Treat as a wall hit, where the body meets it.
     const reach = v.halfL * Math.abs(ux * fx + uz * fz) + v.halfW * Math.abs(ux * fz - uz * fx);
     if (sp > 4) host.onVehicleImpact(v, null, sp * 0.6, oldX + ux * reach, oldZ + uz * reach);
-    ground = world.groundHeight(nx, nz);
+    ground = world.groundHeight(nx, nz, level);
     v.vel.x *= -0.15;
     v.vel.z *= -0.15;
   }
@@ -666,8 +677,8 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     }
     // Visual pitch from the terrain slope (ramps), settle roll/pitch otherwise.
     if (!v.flipped) {
-      const hf = world.groundHeight(v.pos.x + fx * v.halfL * 0.8, v.pos.z + fz * v.halfL * 0.8);
-      const hb = world.groundHeight(v.pos.x - fx * v.halfL * 0.8, v.pos.z - fz * v.halfL * 0.8);
+      const hf = world.groundHeight(v.pos.x + fx * v.halfL * 0.8, v.pos.z + fz * v.halfL * 0.8, level);
+      const hb = world.groundHeight(v.pos.x - fx * v.halfL * 0.8, v.pos.z - fz * v.halfL * 0.8, level);
       const slope = Math.atan2(hf - hb, v.halfL * 1.6);
       v.pitch = dampAngle(v.pitch, clamp(slope, -0.6, 0.6), 12, dt);
       v.roll = dampAngle(v.roll, 0, 8, dt);
@@ -680,7 +691,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
   if (s.class === 'bike') stepBike(v, dt, throttle);
 
   // --- Water ---
-  if (v.pos.y < WATER_Y + 0.15 && world.waterDepth(v.pos.x, v.pos.z) > SINK_DEPTH) {
+  if (v.pos.y < WATER_Y + 0.15 && world.waterDepth(v.pos.x, v.pos.z, level) > SINK_DEPTH) {
     v.inWater = true;
     v.airborne = false;
     host.onVehicleEnteredWater(v);
@@ -768,6 +779,9 @@ function staticHit(c: StaticCollider): void {
   const v = st.v!;
   const host = st.host!;
   if (c.y1 < st.bottom || c.y0 > st.top) return;
+  // The front axle can be half a metre above the centre climbing out
+  // of the sag. The slab is a ceiling only for vehicles in the ravine.
+  if (c.tag === 'planks' && v.pos.y + MAX_STEP_UP >= c.y0) return;
   vehicleObb(v, obbA);
   let hit: boolean;
   if (c.circle) {

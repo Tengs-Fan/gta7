@@ -11,6 +11,7 @@ import type { DamageKind } from '../sim/combat';
 import { COUNTY_ZONES } from '../sim/dispatch';
 import { CEDAR_PIER, HARBOUR, NARROWS } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT, SLIPWAY } from '../world/country/inlet';
+import { FALLS_BRIDGE } from '../world/country/fallsWalk';
 import { CROWN } from '../world/country/crown';
 import { KESTREL, KESTREL_BRIDGE } from '../world/country/kestrel';
 import { RAVEN } from '../world/country/raven';
@@ -29,7 +30,7 @@ import { formatKeys, padGlyph, type InputDevice } from './glyphs';
 import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, highlinePinY, MAP_SCALE, RADAR_SEA, waypointLevel, waypointReach, type Blip, type MapImage, type Waypoint } from './mapRender';
 import { isTrailRace, TRAIL_RACES } from './trailRaces';
 
-const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, CROWN, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY]);
+const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, CROWN, FALLS_BRIDGE, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY]);
 
 export function regionName(zone: string): string {
   return WEST_COAST.has(zone) ? 'WEST COAST' : COUNTY_ZONES.has(zone) ? 'PRAIRIES' : 'SAINT-AZUR';

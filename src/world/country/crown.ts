@@ -8,6 +8,7 @@ import { mkRect, rectContains } from '../layout';
 import { valueNoise } from './lakeland';
 import { mountainSurvey } from './mountainSurvey';
 import { opalCut } from './opalFalls';
+import { fallsWalkCut } from './fallsWalk';
 import { highlineCut } from './highline';
 import { CROWN_EAST, crownGradeHeight, crownProjection, OPAL_LOOKOUT, OPAL_STATION, opalApron } from './crownRoute';
 import { CROWN_WEST, crownSeam } from './crownSeam';
@@ -168,7 +169,8 @@ function foldsAt(s: number): number {
 function heights(): Float32Array {
   const h = new Float32Array(nx * nz);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-    h[j * nx + i] = surveyPoint(minX + i * CROWN_STEP, minZ + j * CROWN_STEP);
+    const x = minX + i * CROWN_STEP, z = minZ + j * CROWN_STEP;
+    h[j * nx + i] = fallsWalkCut(x, z, surveyPoint(x, z));
   }
   return h;
 }

@@ -6,6 +6,7 @@ import { clamp, moveAngleTowards, pointSegDist, wrapAngle } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
 import { CAVERN_BOX, cavernTop } from '../world/country/cavern';
+import { FALLS_BRIDGE, bridgeLevel } from '../world/country/fallsWalk';
 import { CROWN_BOX, crownTop } from '../world/country/crown';
 import { KESTREL_BOX, kestrelTop } from '../world/country/kestrel';
 import { inPlanRect, localX, localZ, toWorld } from '../world/frame';
@@ -1728,7 +1729,7 @@ export class PoliceSystem {
     let deck: Deck | null = null;
     let exit: DeckExit | null = null;
     for (const d of world.layout.decks) {
-      if (c.pos.y < d.y - 0.3 || !inPlanRect(d.frame, d.rect, c.pos.x, c.pos.z)) continue;
+      if (!standingOn(c, d)) continue;
       const e = deckExit(world, d);
       // Where a finger pier meets the main deck he stands on both: the one with the end on land.
       if (e && (!exit || (e.land && !exit.land))) {
@@ -1798,7 +1799,13 @@ export class PoliceSystem {
     let z = tz;
     for (let i = 0; i < 3; i++) {
       const d = world.layout.decks.find((o) => inPlanRect(o.frame, o.rect, x, z));
-      if (!d || (c.pos.y >= d.y - 0.3 && inPlanRect(d.frame, d.rect, c.pos.x, c.pos.z))) break;
+      if (!d || standingOn(c, d)) break;
+      if (d.name === FALLS_BRIDGE) {
+        // Both portals reach dry land. Enter at the one on this side of the gorge.
+        const left = localX(d.frame, c.pos.x, c.pos.z) < d.rect.maxX / 2;
+        ends.push(toWorld(d.frame, left ? -1 : d.rect.maxX + 1, 0));
+        break;
+      }
       const e = deckExit(world, d);
       if (!e) break;
       const { rect: r, frame: f } = d;
@@ -2196,6 +2203,12 @@ interface DeckExit {
   nx: number;
   nz: number;
   land: boolean;
+}
+
+function standingOn(c: Character, d: Deck): boolean {
+  const { x, y, z } = c.pos;
+  const top = d.name === FALLS_BRIDGE ? bridgeLevel(localX(d.frame, x, z)) : d.y;
+  return y >= top - 0.3 && inPlanRect(d.frame, d.rect, x, z);
 }
 
 const DECK_SIDES: ReadonlyArray<readonly [number, number]> = [

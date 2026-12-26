@@ -1,7 +1,8 @@
 // A former survey track over Cathedral Reach. From the eastern bend in the
 // Seawall, climb the seaward shelf above the boats and join Pacific Way.
 import { lerp, smoothstep } from '../../core/math';
-import { lineCum, pointsOn } from '../outline';
+import { pointsOn } from '../outline';
+import { mountainTrail } from './mountainTrail';
 import { mountainProjection } from './mountainProjection';
 
 export const HIGHLINE = 'Highline Trail';
@@ -21,31 +22,9 @@ const stakes = [
   [junction.x, junction.z, junction.y],
 ] as const;
 
-// Catmull-Rom through the stakes. Keep survey points about two metres apart
-// so even the inside of the tightest bend has a continuous grading line.
-function survey() {
-  const xz: number[] = [], heights: number[] = [];
-  for (let i = 0; i < stakes.length - 1; i++) {
-    const b = stakes[i]!, c = stakes[i + 1]!;
-    const a = stakes[i - 1] ?? b, d = stakes[i + 2] ?? c;
-    const n = Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / 2);
-    for (let j = 0; j < n; j++) {
-      const t = j / n, u = 1 - t;
-      const at = (k: 0 | 1 | 2) => lerp(b[k], c[k], t * t * (3 - 2 * t))
-        + t * u * 0.5 * (u * (c[k] - a[k]) - t * (d[k] - b[k]));
-      xz.push(at(0), at(1));
-      heights.push(at(2));
-    }
-  }
-  xz.push(junction.x, junction.z);
-  heights.push(junction.y);
-  return { line: Float64Array.from(xz), heights };
-}
-
-const { line, heights } = survey();
+const { line, grade, length } = mountainTrail(stakes);
 export const HIGHLINE_PATH = line;
-const stations = lineCum(line);
-export const HIGHLINE_LENGTH = stations[stations.length - 1]!;
+export const HIGHLINE_LENGTH = length;
 export const highlinePoint = pointsOn(line);
 export const HIGHLINE_START = HIGHLINE_LENGTH - 26;
 export const HIGHLINE_FINISH = 18;
@@ -69,13 +48,6 @@ export function highlineCut(x: number, z: number, y: number): number {
   if (x < -3318 || x > -2838 || z < -214 || z > 7) return y;
   const { d, s } = highlineProjection(x, z);
   if (d >= REACH) return y;
-  let a = 0, b = stations.length - 1;
-  while (b > a + 1) {
-    const i = (a + b) >> 1;
-    if (stations[i]! < s) a = i;
-    else b = i;
-  }
-  const level = lerp(heights[a]!, heights[b]!, (s - stations[a]!) / (stations[b]! - stations[a]!));
   const join = smoothstep(-3318, -3304, x) * (1 - smoothstep(-2849, -2838, x));
-  return lerp(y, level, join * (1 - smoothstep(5, REACH, d)));
+  return lerp(y, grade(s), join * (1 - smoothstep(5, REACH, d)));
 }

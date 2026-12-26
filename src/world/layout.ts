@@ -225,7 +225,7 @@ export interface Deck {
   name: string;
   /** A bridge's carriageway or footway over the canal (a slab with parapets), not a pier on pilings. */
   bridge: boolean;
-  /** A dirt track's tabletop (world/country/places.ts), drawn by the track: no pier, no pilings. */
+  /** A trail, lookout or dirt track deck with its own model, without the generic pier, slab or pilings. */
   dirt?: true;
 }
 

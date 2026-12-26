@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
+import { bridgeSpot, FALLS_SPAN } from '../../src/world/country/fallsWalk';
 import { KESTREL_SCOPE } from '../../src/world/country/kestrelTrail';
 import { PLATFORMS } from '../../src/world/country/kestrelVenues';
 import { boot, newGame, type Api } from './helpers';
@@ -121,6 +122,48 @@ test('collect the High Country poster through a telescope, from the water and on
   await action('ArrowRight');
   await expect(count).toHaveText('4 / 4');
   await expect(selected).toContainText('Polar Night');
+  expect(errors).toEqual([]);
+});
+
+test('cross the sagging footbridge between the two portals on foot', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  const start = bridgeSpot(-3);
+  const slabs = await page.evaluate(({ x, z, heading }) => {
+    const g = (window as Api).__gta7;
+    g.setClockRate(0);
+    g.setTime(19.5);
+    g.place(x, z, heading);
+    g.game.renderer.cameraCtl.reset(g.sim);
+    g.setCamera(heading, -0.13);
+    // A generic road slab for the local walkway rectangle would appear
+    // over Azur Avenue at x=0..103, z=0 instead of at the falls.
+    const tops = [];
+    for (const m of g.game.renderer.city.group.children) if (m.name === 'bridges') {
+      const p = m.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) < 2 && p.getX(i) >= 0 && p.getX(i) < 104) tops.push(p.getY(i));
+    }
+    return Math.max(0, ...tops);
+  }, start);
+  expect(slabs).toBeLessThan(20);
+  await page.keyboard.down('ShiftLeft');
+  await page.keyboard.down('KeyW');
+  const advance = async (x: number) => {
+    await page.waitForFunction(mark => (window as Api).__gta7.sim.player.pos.x >= mark, x, { timeout: 75_000 });
+    return page.evaluate(() => {
+      const g = (window as Api).__gta7;
+      const { pos, onGround, health } = g.sim.player;
+      return { y: pos.y, onGround, health, gl: g.game.renderer.renderer.getContext().getError() };
+    });
+  };
+  const middle = await advance(bridgeSpot(FALLS_SPAN / 2).x);
+  const end = await advance(bridgeSpot(FALLS_SPAN + 1).x);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.up('ShiftLeft');
+  expect(middle).toMatchObject({ onGround: true, health: 100, gl: 0 });
+  expect(middle.y).toBeCloseTo(51.7, 1);
+  expect(end).toMatchObject({ onGround: true, health: 100, gl: 0 });
+  expect(end.y).toBeGreaterThan(56);
   expect(errors).toEqual([]);
 });
 

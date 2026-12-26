@@ -2,6 +2,7 @@
 // use a two-metre grid. Awnings need finer edges to shelter someone at a counter while the kerb stays wet.
 
 import { GARAGE_EAVE, GARAGE_ROOF, type StaticWorld } from '../world/staticWorld';
+import { FALLS_BRIDGE, bridgeLevel } from '../world/country/fallsWalk';
 import { NARROWS, narrowsRise } from '../world/country/narrows';
 import { bridgeHeight, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
 import { HALL, PLATFORMS } from '../world/country/kestrelVenues';
@@ -11,7 +12,7 @@ import { LANE, NOODLES } from '../world/country/lanternLane';
 import { FERRY_EAVES } from '../world/country/southCove';
 import { SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
 import { CURB_H } from '../world/constants';
-import { IDENTITY, type Frame } from '../world/frame';
+import { IDENTITY, localX, type Frame } from '../world/frame';
 import type { Rect } from '../world/layout';
 import type { Overhang, Overhangs } from './overhangs';
 import { squaresOfRect } from './planGrid';
@@ -71,11 +72,12 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL, overhangs?:
     for (let k = 0; k < SILOS.count; k++) drum(SILOS.x + (2 * k + 1 - SILOS.count) * SILOS.r, SILOS.z, SILOS.r, 32);
   }
   for (const d of L.decks) {
-    if (d.name === NARROWS || d.name === KESTREL_BRIDGE) {
+    if (d.name === NARROWS || d.name === KESTREL_BRIDGE || d.name === FALLS_BRIDGE) {
       squaresOfRect(grid, d.frame, d.rect, (k) => {
-        const rise = d.name === NARROWS ? narrowsRise(map.minX + (k % width + 0.5) * cell)
-          : bridgeHeight(map.minZ + (Math.floor(k / width) + 0.5) * cell);
-        map.data[k] = Math.max(map.data[k]!, d.y + rise);
+        const x = map.minX + (k % width + 0.5) * cell, z = map.minZ + (Math.floor(k / width) + 0.5) * cell;
+        const y = d.name === FALLS_BRIDGE ? bridgeLevel(localX(d.frame, x, z))
+          : d.y + (d.name === NARROWS ? narrowsRise(x) : bridgeHeight(z));
+        map.data[k] = Math.max(map.data[k]!, y);
       });
     } else cover(d.frame, d.rect, d.y);
   }

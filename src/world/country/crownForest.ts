@@ -5,6 +5,7 @@ import { Rng } from '../../core/rng';
 import { addProp, mkRect, type CityLayout } from '../layout';
 import { CROWN_BOX, crownGround, OPAL_LAKE } from './crown';
 import { CROWN_WEST } from './crownSeam';
+import { fallsEdge, FALLS_SPAN, FALLS_START, FALLS_TRAIL } from './fallsWalk';
 import { bareChannel } from './opalFalls';
 import { highlineEdge } from './highline';
 import { crownPoint, crownProjection } from './crownRoute';
@@ -71,7 +72,7 @@ export function plantCrown(layout: CityLayout): void {
     const y = crownGround(x, z);
     if (y < 1 || y > 132 || openView(x, z) || bareChannel(x, z) || !rng.chance(density(x, z, y))) continue;
     const m = slope(x, z);
-    if (m > 1.02 || crownProjection(x, z).d < 10.8 || highlineEdge(x, z) < 1.8) continue;
+    if (m > 1.02 || crownProjection(x, z).d < 10.8 || highlineEdge(x, z) < 1.8 || fallsEdge(x, z) < 2.6) continue;
     const size = rng.range(0.92, 1.88) * (1 - 0.39 * smoothstep(72, 125, y));
     const kind = y < 55 && rng.chance(0.055) ? 'tree' : 'pine';
     const radius = size * (kind === 'tree' ? 0.32 : 0.26);
@@ -80,20 +81,34 @@ export function plantCrown(layout: CityLayout): void {
     addProp(layout, kind, x, z, rng.range(0, fullTurn), size, foot);
   }
   const { rocks, stones, solids } = layout.country.shoreThings;
+  // Small scree fans beside the trail. Keep the flow of random numbers
+  // for the rest of the range independent of the number of stones here.
+  const talus = new Rng(81237);
+  for (const s of [25, 31, 34, 40, 45, 53, 59, FALLS_START + FALLS_SPAN + 12, FALLS_TRAIL.length - 5]) {
+    const p = FALLS_TRAIL.point(s);
+    const side = talus.pick([-1, 1]);
+    for (let i = 0; i < 10; i++) {
+      const d = side * talus.range(2.22, 5.1), u = talus.range(-2.6, 2.6);
+      const x = p.x - p.dz * d + p.dx * u, z = p.z + p.dx * d + p.dz * u;
+      const size = i === 0 ? talus.range(0.56, 0.85) : talus.range(0.09, 0.36);
+      if (fallsEdge(x, z) < size || bareChannel(x, z)) continue;
+      stones.push({ x, y: crownGround(x, z) - 0.12 * size, z, size, yaw: 0.37 + talus.range(-0.6, 0.6), variant: talus.int(0, 2), tint: talus.next() });
+    }
+  }
   for (let i = 0; i < 3900; i++) {
     const x = rng.range(CROWN_WEST, -2320), z = rng.range(-568, 590);
     const y = crownGround(x, z);
     if (y < -1.6 || y > 132 || bareChannel(x, z)) continue;
     const m = slope(x, z);
     const p = crownProjection(x, z);
-    if (highlineEdge(x, z) < 1.2 || p.d < 8 || (p.side < 0 && Math.abs(p.s - 613) < 63)) continue;
+    if (highlineEdge(x, z) < 1.2 || fallsEdge(x, z) < 1.2 || p.d < 8 || (p.side < 0 && Math.abs(p.s - 613) < 63)) continue;
     if (y > 1 && y < 97 && m < 0.65 && rng.chance(0.74)) {
       addProp(layout, 'bush', x, z, rng.range(0, fullTurn), rng.range(0.52, 1.21), y - 0.13 - 0.14 * m);
       continue;
     }
     if (m > 1.45 || !rng.chance(y < 3 || p.d < 30 ? 0.96 : 0.6)) continue;
     const size = rng.chance(0.46) ? rng.range(0.95, 3.45) : rng.range(0.2, 0.88);
-    if (p.d < 7 + size || highlineEdge(x, z) < 1.2 + size) continue;
+    if (p.d < 7 + size || highlineEdge(x, z) < 1.2 + size || fallsEdge(x, z) < 1.2 + size) continue;
     const boulder = { x, y, z, size, yaw: rng.range(0, fullTurn), variant: rng.int(0, 2), tint: rng.next() };
     // Exposed bedrock and snow carry the high faces. The warmer, loose
     // valley boulders only settle on shelves below the snow line.

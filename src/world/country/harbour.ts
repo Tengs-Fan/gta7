@@ -9,6 +9,7 @@ import { NARROWS, SPAN } from './narrows';
 import { plantCavern } from './cavern';
 import { CROWN } from './crown';
 import { plantCrown } from './crownForest';
+import { FALLS_BRIDGE, FALLS_FRAME, FALLS_HALF, FALLS_SPAN, bridgeLevel } from './fallsWalk';
 import { CROWN_BENDS, OPAL_LOOKOUT } from './crownRoute';
 import { isRavenHead, plantRavenHead, RAVEN } from './raven';
 import { isKestrel, KESTREL, KESTREL_BOX } from './kestrel';
@@ -202,6 +203,10 @@ export function layHarbour(layout: CityLayout, region: string): void {
   plantKestrel(layout);
   const { frame, rect, y } = OPAL_LOOKOUT;
   layout.decks.push({ frame, rect, y, name: CROWN, bridge: false, dirt: true });
+  layout.decks.push({
+    frame: FALLS_FRAME, rect: mkRect(0, -FALLS_HALF, FALLS_SPAN, FALLS_HALF),
+    name: FALLS_BRIDGE, y: bridgeLevel(0), bridge: true, dirt: true,
+  });
   plantCrown(layout);
   plantCavern(layout);
 }

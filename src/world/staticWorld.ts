@@ -22,6 +22,7 @@ import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './coun
 import { addCavernColliders, CAVERN_BOX, cavernGround, cavernRay, cavernSlide } from './country/cavern';
 import { CROWN, CROWN_BOX, crownGround, crownRay, crownSlide, OPAL_BASIN } from './country/crown';
 import { CROWN_EAST, CROWN_HALF, crownProjection } from './country/crownRoute';
+import { FALLS_BRIDGE, fallsFloor } from './country/fallsWalk';
 import { CROWN_WEST } from './country/crownSeam';
 import { KESTREL_BOX, kestrelGround, kestrelRay, kestrelRoadEdge, kestrelSlide } from './country/kestrel';
 import { addKestrelBridgeColliders, BRIDGE_BOX, BRIDGE_CHANNEL, BRIDGE_SLAB, bridgeHeight, KESTREL_BRIDGE, KESTREL_HALF } from './country/kestrelBridge';
@@ -566,6 +567,8 @@ export class StaticWorld {
         const road = bridgeHeight(z);
         if (z > BRIDGE_CHANNEL.minZ && z < BRIDGE_CHANNEL.maxZ && levelY < road - BRIDGE_SLAB) continue;
         h = Math.max(h, d.y + road);
+      } else if (d.name === FALLS_BRIDGE) {
+        h = Math.max(h, fallsFloor(x, z, levelY));
       } else if (d.y > h && inPlanRect(d.frame, d.rect, x, z)) h = d.y;
     }
     const ramps = this.layout.ramps;
@@ -585,7 +588,9 @@ export class StaticWorld {
   slideAt(x: number, z: number, levelY = Infinity): { x: number; z: number; slope: number } | null {
     if (x <= KESTREL_BOX.maxX && z <= KESTREL_BOX.maxZ && this.layout.plan.name === 'lakefront') return kestrelSlide(x, z);
     if (rectContains(CAVERN_BOX, x, z) && this.layout.plan.name === 'lakefront') return cavernSlide(x, z, levelY);
-    if (rectContains(CROWN_BOX, x, z) && this.layout.plan.name === 'lakefront' && crownGround(x, z) >= 0) return crownSlide(x, z);
+    if (rectContains(CROWN_BOX, x, z) && this.layout.plan.name === 'lakefront' && crownGround(x, z) >= 0) {
+      return fallsFloor(x, z, levelY) > -Infinity ? null : crownSlide(x, z);
+    }
     return this.layout.plan.bluffs ? slideAt(this.layout.rises, x, z) : null;
   }
 

@@ -15,6 +15,8 @@ export type ColliderTag =
   | 'rock'
   | 'pillar'
   | 'boat'
+  /** The underside of the sloping timber deck. Its running surface is part of groundHeight. */
+  | 'planks'
   /** A sight core buried in a rise (world/terrain.ts): nothing standing on the ground ever reaches one. */
   | 'terrain'
   /** Standing crops (the corn maze): they stop people and slow cars, but hide nothing from sight. */
@@ -74,7 +76,7 @@ export function makeRayHit(): RayHit {
 
 /** Tags that block bullets and line of sight (and, but for hedgerows, the camera: blocksCamera). */
 export function isSolidForSight(c: StaticCollider): boolean {
-  return c.tag === 'building' || c.tag === 'wall' || c.tag === 'container' || c.tag === 'pillar' || c.tag === 'boat' || c.tag === 'terrain' || c.tag === 'hedge' || c.tag === 'fitting';
+  return c.tag === 'building' || c.tag === 'wall' || c.tag === 'container' || c.tag === 'pillar' || c.tag === 'boat' || c.tag === 'planks' || c.tag === 'terrain' || c.tag === 'hedge' || c.tag === 'fitting';
 }
 
 /** What the camera's rays stop at: what blocks sight, but a hedgerow, which the camera looks through rather than snapping in at; and a shop's window, so that it stays in the room with the player. */

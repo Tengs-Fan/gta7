@@ -20,6 +20,8 @@ import { spatialGeometry, StaticVisibility, useStaticBounds } from '../spatial';
 import { buildSkyTram } from './skyTram';
 import { buildAlpine, buildCrown } from './alpine';
 import type { SeaUniforms } from '../sea';
+import { buildFallsSigns } from './fallsSigns';
+import { buildFallsBridge } from './fallsBridge';
 import { buildOpalFalls } from './opalFalls';
 import { buildOpalRock } from './opalRock';
 import { buildCavern } from './cavern';
@@ -157,6 +159,8 @@ export class CountryView {
       buildAlpine(this);
       buildCrown(this);
       buildOpalRock(this);
+      buildFallsBridge(this);
+      this.animated.push(buildFallsSigns(this));
       if (sea) buildOpalFalls(this, sea);
       buildCavern(this);
       this.animated.push(buildHighline(this), buildKestrelTrail(this), buildKestrelDeck(this), buildMountainSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));

@@ -7,6 +7,7 @@ import { CROWN, CROWN_BOX, CROWN_PEAK, CROWN_STEP, OPAL_LAKE, TALON_PEAK, crownG
 import { CROWN_FOREST_EAST } from '../world/country/crownForest';
 import { CROWN_HALF, crownPoint, OPAL_LOOKOUT, OPAL_STATION, opalApron } from '../world/country/crownRoute';
 import { CROWN_WEST } from '../world/country/crownSeam';
+import { FALLS_BRIDGE, FALLS_FRAME, FALLS_SPAN, FALLS_TRAIL } from '../world/country/fallsWalk';
 import { HIGHLINE, HIGHLINE_PATH } from '../world/country/highline';
 import { OPAL_FALLS, streamHalfWidth, streamX } from '../world/country/opalFalls';
 import { ravenGround } from '../world/country/raven';
@@ -44,6 +45,7 @@ export function crownNames(): PlaceName[] {
     { text: CROWN, x: -2726, z: 72, size: 14, kind: 'district', from: 0.66 },
     { text: HIGHLINE, x: -3023, z: -134, size: 12, kind: 'place', from: 1.02 },
     { text: OPAL_LOOKOUT.name, x: OPAL_LOOKOUT.x + 25, z: OPAL_LOOKOUT.z - 17, size: 12, kind: 'place', from: 1.15 },
+    { text: FALLS_BRIDGE, x: -2528, z: -76, size: 11, kind: 'place', from: 1.72 },
     { text: 'Opal Falls', x: OPAL_FALLS.x + 43, z: OPAL_FALLS.z - 2, size: 12, kind: 'water', from: 1.32 },
     { text: 'Opal Lake', ...OPAL_LAKE, size: 13, kind: 'water', from: 0.57 },
     ...peaks.flatMap((peak): PlaceName[] => [
@@ -180,7 +182,44 @@ function meltStream(ctx: Ctx, k: number, radar: boolean): void {
   ctx.stroke();
 }
 
-/** Highline Trail, a gravel pull-off beside Pacific Way and the water route through the ridge. */
+// Thin dashed paths on shore. On the span the paired cables close around
+// a line of warm boards with a short crossbar at each portal.
+function fallsPath(ctx: Ctx, k: number, radar: boolean): void {
+  if (k < 0.48 && !radar) return;
+  ctx.save();
+  const { line } = FALLS_TRAIL;
+  ctx.beginPath();
+  for (let j = 0; j < line.length; j += 2) ctx.lineTo(line[j]!, line[j + 1]!);
+  ctx.lineWidth = radar ? 6.4 : 4.2;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = radar ? '#234a48' : '#634837';
+  ctx.stroke();
+  ctx.lineWidth = radar ? 3.8 : 2.65;
+  ctx.strokeStyle = radar ? '#f4dfaa' : '#ffecbf';
+  ctx.setLineDash([6, 2]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.translate(FALLS_FRAME.x, FALLS_FRAME.z);
+  ctx.rotate(-FALLS_FRAME.rot);
+  const h = radar ? 4 : 2.65;
+  ctx.fillStyle = radar ? '#263937' : '#593527';
+  ctx.fillRect(0, -h, FALLS_SPAN, 2 * h);
+  ctx.fillStyle = radar ? '#ffc97d' : '#ffc787';
+  ctx.fillRect(0, 1 - h, FALLS_SPAN, 2 * h - 2);
+  if (!radar && k > 1.25) {
+    ctx.fillStyle = '#b26e40';
+    for (let i = 1; i < 36; i++) ctx.fillRect(i * FALLS_SPAN / 36, 1 - h, 0.5, 2 * h - 2);
+  }
+  for (const x of [0, FALLS_SPAN]) {
+    ctx.fillStyle = radar ? '#243537' : '#593527';
+    ctx.fillRect(x - 1.8, -1.8 * h, 3.6, 3.6 * h);
+    ctx.fillStyle = radar ? '#ffaf6d' : '#de6a36';
+    ctx.fillRect(x - 1, -1.45 * h, 2, 2.9 * h);
+  }
+  ctx.restore();
+}
+
+/** The mountain trails, gravel pull-off and water route through the ridge. */
 export function crownLinks(ctx: Ctx, k: number, radar: boolean): void {
   ctx.save();
   meltStream(ctx, k, radar);
@@ -211,6 +250,7 @@ export function crownLinks(ctx: Ctx, k: number, radar: boolean): void {
   ctx.lineWidth = Math.min(1.3, 0.8 / k);
   ctx.fill();
   ctx.stroke();
+  fallsPath(ctx, k, radar);
   if (k > 0.46) for (const p of peaks) summitMark(ctx, k, radar, p);
   ctx.beginPath();
   ctx.moveTo(cavernAxis(north), north);

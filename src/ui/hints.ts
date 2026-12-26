@@ -11,6 +11,7 @@ import { hasPerk } from '../sim/activities/records';
 import { HAIL_STARS } from '../sim/activities/taxiHail';
 import { GARAGE_PRICE, GARAGE_SLOTS, propertyState } from '../sim/properties';
 import { isGun, WEAPONS } from '../sim/specs';
+import { OPAL_FALLS } from '../world/country/opalFalls';
 import { diveSpot } from '../world/terrain';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { callers, WITNESS_RANGE } from '../sim/witnesses';
@@ -167,11 +168,15 @@ const RULES: readonly Rule[] = [
   },
   {
     id: 'cliffDive',
-    text: 'The water is deep right under this edge: run and jump off on foot. A dive of more than 8 m pays $100, once a game day.',
+    text: 'Run towards deep water and jump with <kbd>Space</kbd>. A dive of more than 8 m pays $100 once per game day.',
     duration: 7,
     when: (sim, me) => {
       const at = diveSpot(sim.world.layout);
-      return calm(sim, me) && me.wanted.level === 0 && !me.character.vehicle && at !== null && near(me, at.x, at.z, 14);
+      const f = OPAL_FALLS;
+      const aboveLake = sim.world.layout.plan.name === 'lakefront' && me.character.pos.y > f.y - 1
+        && near(me, f.x, f.z, 12);
+      return calm(sim, me) && me.wanted.level === 0 && !me.character.vehicle
+        && (aboveLake || (at !== null && near(me, at.x, at.z, 14)));
     },
   },
   {

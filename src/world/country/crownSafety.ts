@@ -5,6 +5,8 @@ import { frameAt, toWorld } from '../frame';
 import { mkRect } from '../layout';
 import { crownGround } from './crown';
 import { CROWN_HALF, CROWN_LENGTH, crownPoint, OPAL_LOOKOUT, OPAL_STATION, opalApron } from './crownRoute';
+import { addFallsSigns } from './fallsSigns';
+import { bridgeLevel, bridgeSpot, FALLS_FRAME, FALLS_HALF, FALLS_SPAN } from './fallsWalk';
 import { addScopeColliders } from './kestrelTrail';
 import { OPAL_SCOPE } from './opalScope';
 import {
@@ -93,6 +95,8 @@ export function crownRoadside(): Roadside {
 export function addCrownSafetyColliders(grid: StaticGrid): void {
   addRoadsideColliders(grid, crownRoadside());
   addScopeColliders(grid, OPAL_SCOPE);
+  addFallsCrossing(grid);
+  addFallsSigns(grid);
   // The rock-filled crib is flush with the graded shoulder at the back.
   grid.addPlanBox(deck, rect, floor - 11, floor - 0.03, 'wall');
   const { minX, maxX, minZ, maxZ } = rect;
@@ -100,4 +104,34 @@ export function addCrownSafetyColliders(grid: StaticGrid): void {
     grid.addPlanBox(deck, mkRect(x, minZ, x + OPAL_POST, maxZ), floor, floor + OPAL_RAIL, 'wall');
   }
   grid.addPlanBox(deck, mkRect(minX, maxZ - OPAL_POST, maxX, maxZ), floor, floor + OPAL_RAIL, 'wall');
+}
+
+// Two steps per hanger bay. The feet follow the continuous sag in fallsFloor.
+// Keep the slab's top below the downhill edge so a stride never hits its riser.
+function addFallsCrossing(grid: StaticGrid): void {
+  const f = FALLS_FRAME;
+  const steps = 72;
+  for (let i = 0; i < steps; i++) {
+    const x = i * FALLS_SPAN / steps, end = (i + 1) * FALLS_SPAN / steps;
+    const a = bridgeLevel(x), b = bridgeLevel(end);
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    grid.addPlanBox(f, mkRect(x, -FALLS_HALF, end, FALLS_HALF), lo - 0.26, lo - 0.03, 'planks');
+    for (const side of [-1, 1]) {
+      const z = side * FALLS_HALF;
+      grid.addPlanBox(f, mkRect(x, z - 0.06, end, z + 0.06), lo - 0.18, hi + 1.2, 'wall');
+    }
+  }
+  for (const x of [0, FALLS_SPAN]) {
+    const y = bridgeLevel(x);
+    grid.addPlanBox(f, mkRect(x - 0.29, -1.69, x + 0.29, 1.69), y + 5.38, y + 7.75, 'wall');
+    for (const side of [-1, 1]) {
+      const z = 1.69 * side;
+      grid.addPlanBox(f, mkRect(x - 0.415, z - 0.415, x + 0.415, z + 0.415), y - 1.2, y + 0.7, 'wall');
+      grid.addPlanBox(f, mkRect(x - 0.27, z - 0.27, x + 0.27, z + 0.27), y + 0.7, y + 7.75, 'pillar');
+      const u = x === 0 ? -6 : x + 6, v = 2.7 * side;
+      const anchor = bridgeSpot(u, v);
+      const h = crownGround(anchor.x, anchor.z);
+      grid.addPlanBox(f, mkRect(u - 0.51, v - 0.44, u + 0.51, v + 0.44), h - 0.6, h + 0.95, 'wall');
+    }
+  }
 }

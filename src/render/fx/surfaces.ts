@@ -114,7 +114,7 @@ export function surfaceAt(w: SurfaceWorld | null, x: number, y: number, z: numbe
   const tag = (probe.hit as StaticCollider | null)?.tag;
   if (tag === 'container') return 'metal';
   if (tag === 'fitting') return 'wood';
-  if (tag === 'boat') return 'wood';
+  if (tag === 'boat' || tag === 'planks') return 'wood';
   if (tag === 'hedge' || tag === 'crop') return 'leaves';
   if (tag === 'terrain' || tag === 'rock') return 'dirt';
   if (tag === 'wall' || tag === 'pillar') return 'concrete';

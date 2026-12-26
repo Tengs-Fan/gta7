@@ -1,5 +1,6 @@
 // A place to stay at the far end of the drive. Use the regular slot picker and save restrictions.
 // Western autosaves (for example, a finish at Raven Head) resume here too.
+import { FALLS_BRIDGE } from '../world/country/fallsWalk';
 import { CROWN } from '../world/country/crown';
 import { HARBOUR, harbourZone } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT } from '../world/country/inlet';
@@ -17,7 +18,8 @@ registerSaveCodec({
   key: 'lodging',
   serialize(sim) {
     const p = sim.players[0]!.pos();
-    if (sim.world.zoneName(p.x, p.z) === CROWN) return WEST_END.id;
+    const at = sim.world.zoneName(p.x, p.z);
+    if (at === CROWN || at === FALLS_BRIDGE) return WEST_END.id;
     const zone = harbourZone(sim.world.layout, p.x, p.z);
     return zone === HARBOUR || zone === RAVEN || zone === KESTREL || zone === KILN_POINT || zone === GLASS_INLET ? WEST_END.id : undefined;
   },

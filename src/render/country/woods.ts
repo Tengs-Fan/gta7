@@ -11,6 +11,8 @@ import { PINE_TOWER } from '../../world/country/woods';
 import type { CountyLakeland, FlowerHue, FlowerPatch } from '../../world/country/lakeland';
 import type { WindUniforms } from '../props';
 import { canvas, toTexture } from '../textures/misc';
+import { fallsVerge } from './fallsVerge';
+import { reedMaterial } from './lakeShore';
 import { boulders, lookoutTower, rockMaterial } from './hills';
 import { swayOnWind } from './lake';
 import { DIRT_Y, type PlacesKit } from './kit';
@@ -178,7 +180,7 @@ function scannedAtlas(sheet: CanvasImageSource & { width: number; height: number
 }
 
 /** A patch's tufts: two crossed cards each, in a disc, their sizes and turns from the patch's own seed. */
-function flowerGeometry(view: CountryView, patches: readonly FlowerPatch[]): THREE.BufferGeometry {
+function flowerGeometry(view: CountryView, patches: readonly FlowerPatch[], slope = false): THREE.BufferGeometry {
   const pos: number[] = [];
   const nrm: number[] = [];
   const uv: number[] = [];
@@ -194,7 +196,7 @@ function flowerGeometry(view: CountryView, patches: readonly FlowerPatch[]): THR
       const x = patch.x + Math.cos(a) * d;
       const z = patch.z + Math.sin(a) * d;
       const y = view.world.groundHeight(x, z) - 0.03;
-      const w = patch.hue === 'grass' ? rng.range(1.0, 1.6) : rng.range(0.55, 0.95);
+      const w = (patch.hue === 'grass' ? rng.range(1.0, 1.6) : rng.range(0.55, 0.95)) * (slope ? 0.75 : 1);
       const h = w * (patch.hue === 'grass' ? rng.range(0.8, 1.05) : rng.range(0.7, 0.95));
       const turn = rng.range(0, Math.PI);
       const shade = rng.range(0.82, 1.1);
@@ -204,7 +206,10 @@ function flowerGeometry(view: CountryView, patches: readonly FlowerPatch[]): THR
         const dx = Math.cos(t) * (w / 2) * edge;
         const dz = Math.sin(t) * (w / 2) * edge;
         const base = pos.length / 3;
-        pos.push(x - dx, y, z - dz, x + dx, y, z + dz, x + dx, y + h * edge, z + dz, x - dx, y + h * edge, z - dz);
+        // At the falls the grade reaches 55%. Set each lower corner into the hill.
+        const left = slope ? view.world.groundHeight(x - dx, z - dz) - 0.052 : y;
+        const right = slope ? view.world.groundHeight(x + dx, z + dz) - 0.052 : y;
+        pos.push(x - dx, left, z - dz, x + dx, right, z + dz, x + dx, right + h * edge, z + dz, x - dx, left + h * edge, z - dz);
         for (let i = 0; i < 4; i++) {
           nrm.push(0, 1, 0);
           // Tall grass is dark at its foot, where no light comes, and straw above, never as pale as its picture.
@@ -297,5 +302,10 @@ export function buildWoods(view: CountryView, kit: PlacesKit, wind: WindUniforms
   swayOnWind(flowerMat, wind, 1.4);
   view.addFlowers(flowerGeometry(view, land.flowers), flowerMat, 'patch');
   view.addFlowers(flowerGeometry(view, land.tussocks), flowerMat, 'tussock');
+  if (view.world.layout.plan.name === 'lakefront' && !view.software) {
+    const { flowers, fronds } = fallsVerge();
+    view.addFlowers(flowerGeometry(view, flowers, true), flowerMat, 'tussock', 'falls-flowers');
+    view.addFlowers(fronds, reedMaterial(wind), 'tussock', 'falls-ferns', true);
+  }
   return flowerMat;
 }
