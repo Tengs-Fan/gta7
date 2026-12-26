@@ -1678,7 +1678,7 @@ export class GameRenderer {
     // Riding AzurLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
     const subject = sim && this.cameraCtl.mode === 'play' ? (riding ? this.cameraCtl.occlusionSubject()! : this.me(sim).pos()) : null;
     // The sun map is centred FAR_AHEAD m ahead of the camera along the view, at the player's height; the near cascade
-    // NEAR_AHEAD m ahead. The title flyover keeps the map over the city it circles.
+    // NEAR_AHEAD m ahead. On the tour, cast shadows around each subject.
     const focus = this.shadowFocus;
     const fwd = cam.getWorldDirection(this.tmpV);
     const flat = Math.hypot(fwd.x, fwd.z);
@@ -1688,7 +1688,9 @@ export class GameRenderer {
       focus.set(cam.position.x + fx * FAR_AHEAD, subject.y, cam.position.z + fz * FAR_AHEAD);
       this.nearFocus.set(cam.position.x + fx * NEAR_AHEAD, subject.y, cam.position.z + fz * NEAR_AHEAD);
     } else {
-      focus.set(cam.position.x * 0.3, 0, cam.position.z * 0.3);
+      const shot = this.cameraCtl.mode === 'title' && this.cameraCtl.titleTour?.view;
+      if (shot) focus.set(...shot.at);
+      else focus.set(cam.position.x * 0.3, 0, cam.position.z * 0.3);
       this.nearFocus.copy(focus);
     }
     const weather = sim?.weather.state;
@@ -1787,11 +1789,12 @@ export class GameRenderer {
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd, this.onSwimContact);
       this.effects.foam.wade(this.me(sim).character, this.crowd.avatars, this.world, this.env.sea, dt, this.onSwimContact);
       this.effects.runoff(this.me(sim).character, this.crowd.avatars, this.env.sea, dt);
-      this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
+      const title = this.cameraCtl.mode === 'title';
+      this.footShadows.update(sim.characters, cam.position, title ? this.crowd.hiddenId : this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
-      const filmed = !!photo || !!flight || tram || this.cameraCtl.lookout.active || !!sim.missions.scene || !!sim.missions.opening;
+      const filmed = title || !!photo || !!flight || tram || this.cameraCtl.lookout.active || !!sim.missions.scene || !!sim.missions.opening;
       // A new player's first job has one mark to go to: the safehouse's rings come after it.
       const firstJob = sim.missions.active?.def.id === 'wheels';
       this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(firstJob && (m.kind === 'save' || m.kind === 'garage')) && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
@@ -1799,7 +1802,7 @@ export class GameRenderer {
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
       this.regatta.sync(sim, this.time);
-      this.markers.syncPickups(photo ? [] : sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
+      this.markers.syncPickups(photo || title ? [] : sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
       const floods = !this.software && this.quality !== 'low' ? this.floods : null;
       floods?.begin(cam.position);
       this.markers.syncHelis(sim.helis, night, (x, z) => sim.world.groundHeight(x, z), floods, Math.min(1, this.raining + this.hazy));

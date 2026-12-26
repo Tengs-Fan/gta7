@@ -34,6 +34,11 @@ npm run preview    # serves dist/ at http://localhost:4173
 
 `dist/` is a static site with relative paths, so it can be hosted anywhere, under a sub-path too.
 
+The title screen tours seven locations, from East Elm in the rain to sunset over the Narrows.
+Use the left and right arrows, D-pad, left stick or the chevrons beside the place name to change views.
+Reduced Motion holds your selected view.
+The tour runs separately from your save and leaves the discovery map untouched.
+
 Choose NEW GAME on the title screen: a bus lets you off outside the safehouse (Space skips it), and Mama Lou calls with your first job: steal a car (walk up to one and press F) and drive it into her garage in the Docks, following the route on the radar.
 Choose STREET RUN for an immediate drive in a Nightjar GT and a choice of three timed courses.
 Progress stays in this browser: the game autosaves after every mission passed and street run finished, E at the safehouse saves, and CONTINUE on the title screen picks up from there.
@@ -559,7 +564,7 @@ It picks High on discrete GPUs (laptop ones included) and on Apple M-series Pro,
 
 | | High | Medium | Low |
 | --- | --- | --- | --- |
-| Resolution | full, pixel ratio up to 1.5, capped at 2560×1440 pixels by area | 85%, high-DPI ignored | 67%, high-DPI ignored |
+| Resolution | full, pixel ratio up to 1.5, capped at 2560×1440 pixels by area | 85%, high-DPI ignored | 75%, high-DPI ignored |
 | Anti-aliasing | 4x MSAA | 4x MSAA | FXAA |
 | Time-of-day colour grade and vignette | on | on | on |
 | Sun shadows | 2048 map | 1024 map | off |

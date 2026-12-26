@@ -1,5 +1,6 @@
 // Title screen and credits.
 
+import { SHOT_SECONDS, VIEWS } from '../../render/titleTour';
 import { escapeHtml } from '../hud';
 import { ButtonList, h, pushScrolling, showConfirm, type MenuCtx } from './shared';
 import { showControls } from './controls';
@@ -20,7 +21,7 @@ export function showTitle(ctx: MenuCtx, notice?: string): void {
   wrap.appendChild(h('div', 'title-eyebrow', '<span class="title-mark"></span> SAINT-AZUR / AN OPEN WORLD CRIME SANDBOX'));
   const intro = h('div', 'title-intro');
   intro.appendChild(h('div', 'logo', '<span class="gta">GTA</span><span class="seven">7</span><span class="sub">GRAND TURBO ANARCHY</span>'));
-  intro.appendChild(h('p', 'title-copy', 'A city of opportunity.<br>A spectacular way to get in trouble.'));
+  intro.appendChild(h('p', 'title-copy', 'Six years since you left Saint-Azur.<br>Mama Lou still has your number.'));
   wrap.appendChild(intro);
   const list = new ButtonList(
     [
@@ -30,14 +31,14 @@ export function showTitle(ctx: MenuCtx, notice?: string): void {
         label: 'NEW GAME',
         action: () => (ctx.host.hasSave() ? showConfirm(ctx, ctx.host.newGameNote?.() ?? NEW_GAME_WARNING, () => ctx.host.newGame()) : ctx.host.newGame()),
         id: 'new',
-        description: 'Meet the city. Make a name for yourself.',
+        description: 'Step off the bus and take the call.',
       },
       ...(ctx.host.startStreetRun ? [{
-        label: 'STREET RUN', id: 'street-run', description: 'Get behind the wheel. Beat the clock.',
+        label: 'STREET RUN', id: 'street-run', description: 'Pick a course and race the clock.',
         action: () => showStreetRuns(ctx),
       }] : []),
       ...(ctx.host.joinMultiplayer ? [{
-        label: 'MULTIPLAYER', id: 'multiplayer', description: 'Free roam and head-to-head races on a game server.',
+        label: 'MULTIPLAYER', id: 'multiplayer', description: 'Roam the city or race a friend.',
         action: () => showMultiplayer(ctx),
       }] : []),
       { label: 'CONTROLS', action: () => showControls(ctx) },
@@ -52,10 +53,64 @@ export function showTitle(ctx: MenuCtx, notice?: string): void {
   wrap.appendChild(h('div', 'title-input-note', 'KEYBOARD + MOUSE / GAMEPAD'));
   wrap.appendChild(h('div', 'title-foot', 'An original parody sandbox. All names are fictional. Not affiliated with Rockstar Games or Take-Two Interactive.'));
   el.appendChild(wrap);
-  el.appendChild(h('div', 'title-world-caption', '<span>WELCOME TO</span><strong>SAINT-<br>AZUR.</strong><small>GOOD WEATHER. BAD DECISIONS.</small>'));
+  const tour = ctx.host.titleTour?.();
+  const caption = h('div', 'title-world-caption');
+  const location = h('span', '', 'Saint-Azur');
+  const name = h('strong', '', 'Downtown');
+  caption.appendChild(location);
+  caption.appendChild(name);
+  const strip = h('div', 'tour-strip');
+  const stripBars = VIEWS.map(() => h('i', ''));
+  const change = (direction: 1 | -1) => {
+    tour!.change(direction);
+    ctx.host.click();
+    paint();
+  };
+  const arrow = (direction: 1 | -1) => {
+    const button = h('button', direction === 1 ? 'tour-next' : 'tour-prev');
+    button.setAttribute('aria-label', direction === 1 ? 'Next view' : 'Previous view');
+    // The menu owns Enter. Clicking a view button must not give it focus.
+    button.tabIndex = -1;
+    button.onmousedown = event => event.preventDefault();
+    button.onclick = () => change(direction);
+    return button;
+  };
+  let shown = -1;
+  function paint() {
+    if (!tour || shown === tour.index) return;
+    shown = tour.index;
+    const shot = tour.view;
+    const minutes = Math.round(shot.hour * 60);
+    const stamp = Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0');
+    location.textContent = shot.region + '   /   ' + stamp;
+    name.textContent = shot.name;
+    stripBars.forEach((bar, i) => bar.classList.toggle('current', shown === i));
+  }
+  if (tour) {
+    strip.appendChild(arrow(-1));
+    for (const bar of stripBars) strip.appendChild(bar);
+    strip.appendChild(arrow(1));
+    caption.appendChild(strip);
+    paint();
+  }
+  el.appendChild(caption);
   ctx.push({
     el,
-    input: (ui) => list.input(ui),
+    singleHorizontalStep: !!tour,
+    tick: (dt) => {
+      if (!tour) return;
+      const still = ctx.host.settings().reducedMotion;
+      if (!still) tour.tick(dt);
+      paint();
+      // A short fade between locations. The menu remains live through the cut.
+      const edge = Math.min(SHOT_SECONDS - tour.elapsed, tour.elapsed);
+      if (!still && edge < 0.35) el.style.setProperty('--cut', String(1 - edge / 0.35));
+      else if (el.style.getPropertyValue('--cut')) el.style.removeProperty('--cut');
+    },
+    input: (ui) => {
+      if (tour && (ui.left || ui.right)) change(ui.left ? -1 : 1);
+      else list.input(ui);
+    },
     // The save may have been deleted from SETTINGS meanwhile.
     refresh: () => list.setDisabled('continue', !ctx.host.hasSave()),
   });

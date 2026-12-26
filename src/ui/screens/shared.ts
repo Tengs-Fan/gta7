@@ -1,6 +1,7 @@
 // Pieces every menu screen uses: the stack-facing context a screen talks to, DOM helpers and the button list.
 
 import type { KeyLabels, UiActions } from '../../input/input';
+import type { TitleTour } from '../../render/titleTour';
 import type { PhotoSession } from '../../render/photo';
 import type { QualityTier } from '../../render/quality';
 import { playerOf, type PlayerView, type ViewState } from '../../sim/viewState';
@@ -16,6 +17,7 @@ export type StreetRunMedalTimes = Pick<StreetRunCourse, StreetRunMedal>;
 
 export interface MenuHost {
   hasSave(): boolean;
+  titleTour?(): TitleTour | undefined;
   newGame(): void;
   /** Start the standalone driving challenge from the title screen. */
   startStreetRun?(id?: string): void;
@@ -108,6 +110,8 @@ export interface Screen {
   close?(): void;
   /** The screen pans with the left stick itself (the map): the stick makes it no up / down / left / right steps. */
   pans?: boolean;
+  /** A full scene change per horizontal step. Wait for the next press before changing again. */
+  singleHorizontalStep?: boolean;
 }
 
 /** What a screen needs of the Menus controller that owns the screen stack. */

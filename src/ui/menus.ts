@@ -136,6 +136,7 @@ export class Menus {
       st.wait = STICK_REPEAT_DELAY;
       return dir;
     }
+    if (s.singleHorizontalStep && (st.dir === 'left' || st.dir === 'right')) return null;
     st.wait -= dt;
     if (st.wait > 0) return null;
     st.wait = Math.max(st.wait + STICK_REPEAT, 0);

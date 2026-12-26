@@ -2,6 +2,7 @@
 // orbit when wasted, slow flyover on the title screen. Collides with buildings.
 
 import * as THREE from 'three';
+import type { TitleTour } from './titleTour';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
@@ -763,6 +764,7 @@ export class CameraController {
   private lastYaw = 0;
   private lastPitch = 0;
   private stillFor = Infinity;
+  titleTour?: TitleTour;
   private titleT = 0;
   private deathT = 0;
   /** Where the orbit over him starts (clearDeathYaw). */
@@ -2644,6 +2646,12 @@ export class CameraController {
 
   private updateTitle(dt: number): void {
     this.level();
+    if (this.titleTour) {
+      this.titleTour.frame(this.camera);
+      this.camera.getWorldDirection(this.dir);
+      return;
+    }
+    // The test plans have no East Elm or western shoreline.
     this.titleT += dt;
     const a = this.titleT * 0.045 + 0.6;
     const r = 260;

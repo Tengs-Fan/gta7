@@ -1,6 +1,7 @@
 // Top-level game: owns the world, the current simulation, the renderer, input,
 // HUD, menus and audio, and runs the frame loop.
 
+import { TitleTour } from './render/titleTour';
 import { beginOpening, openingRings } from './sim/missions/opening';
 import { AudioEngine } from './audio/audio';
 import { registerDebug } from './debug';
@@ -298,6 +299,12 @@ export class Game {
     sim.clock.rate = 0;
     this.applyDensity(sim);
     this.renderer.crowd.hiddenId = p.id;
+    const cam = this.renderer.cameraCtl;
+    if (this.world.layout.plan.name === 'lakefront') {
+      cam.titleTour = new TitleTour();
+      cam.titleTour.prepare(sim);
+      cam.toTitle();
+    }
     return sim;
   }
 
@@ -318,6 +325,7 @@ export class Game {
   private menuHost(): MenuHost {
     return {
       hasSave: () => anySave(),
+      titleTour: () => this.renderer.cameraCtl.titleTour,
       newGame: this.guard(() => this.newGame()),
       startStreetRun: this.guard((id?: string) => this.startStreetRun(id)),
       streetRunCourses: () => {
@@ -388,7 +396,7 @@ export class Game {
     if (this.sim) this.applyDensity(this.sim);
     this.renderer.setFov(s.fov);
     this.renderer.lightningFlashes = s.lightningFlashes;
-    // The title flyover stays clear; a game in progress ramps to the new mode.
+    // The tour sets the weather for each shot. Only a running game follows this setting.
     if (this.sim && this.mode === 'game') this.sim.weather.mode = this.weatherMode;
     this.renderer.cameraCtl.sensitivity = s.sensitivity;
     this.renderer.cameraCtl.invertY = s.invertY;
@@ -926,6 +934,8 @@ export class Game {
       if (this.netStatus.open) this.netStatus.input(fi.ui);
       else this.menus.input(fi.ui, dt, fi.device);
       this.net?.client.frame(dt, null);
+      // A menu selection may have started a game. Never move the new player.
+      if (this.mode === 'title') cam.titleTour?.prepare(this.sim);
       const inp = neutralInput();
       inp.aimOrigin = { x: cam.camera.position.x, y: cam.camera.position.y, z: cam.camera.position.z };
       const d = cam.aimRay().dir;
