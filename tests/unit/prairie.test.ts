@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { assets } from '../../src/render/assets';
+import type { CountryView } from '../../src/render/country';
+import { LAND_STEP, landMap, ROW_KIND } from '../../src/render/country/land';
+import { Meadow } from '../../src/render/country/meadow';
 import { cropPlants, inTramline, poolRadius } from '../../src/render/country/fields';
 import { fieldState } from '../../src/world/country/crops';
 import { standing } from '../../src/render/country/fieldLooks';
@@ -10,6 +15,7 @@ import { countyPatches } from '../../src/world/country/patches';
 import { insetRect, rectContains, rectCX, rectCZ, type Rect } from '../../src/world/layout';
 import { crossing, OutlineIndex } from '../../src/world/outline';
 import { rectClearance } from './farm_helpers';
+import { installCanvasStubs } from '../support/canvasStub';
 import { world } from './helpers';
 
 const W = world();
@@ -37,6 +43,49 @@ describe('The strips between the Lakefront farms', () => {
   it('keeps the scrub off the Valley harvest as well as the county farms', () => {
     const brush = countyBrush(W.layout);
     for (const { rect } of fields) expect(brush.some(b => rectContains(rect, b.x, b.z, 1.5))).toBe(false);
+  });
+
+  it('cuts verges back to straw and low grass across worked strips, with hay along the painted windrows', () => {
+    installCanvasStubs();
+    const view = { world: W } as CountryView;
+    const map = landMap(view);
+    const wind = { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2() } };
+    const scan = vi.spyOn(assets, 'texture').mockReturnValueOnce(new THREE.DataTexture(new Uint8Array(4), 1, 1));
+    const meadow = new Meadow(view, map, wind);
+    scan.mockRestore();
+    meadow.setEnabled(true);
+    let hay = 0, cut = 0, straw = 0, weeds = 0, furrows = 0;
+    for (const [cx, cz] of [[-1268, -271], [-1320, 237], [-1373, 280]] as const) {
+      for (let n = 0; n < 9; n++) meadow.update(cx, cz);
+      for (const mesh of meadow.group.children as THREE.InstancedMesh[]) {
+        if (!mesh.visible) continue;
+        const m = mesh.instanceMatrix.array;
+        for (let i = 0; i < mesh.count; i++) {
+          const x = m[16 * i + 12]!, z = m[16 * i + 14]!, height = m[16 * i + 5]!;
+          if (Math.hypot(x - cx, z - cz) > 11) continue;
+          const ix = Math.floor((x - map.box.minX) / LAND_STEP), iz = Math.floor((z - map.box.minZ) / LAND_STEP);
+          const k = (iz * map.w + ix) * 4;
+          if (!map.rows[k + 3]) continue;
+          const tile = mesh.geometry.getAttribute('aTuft').getY(i);
+          if (tile > 1) weeds++;
+          if (map.rows[k + 2] === ROW_KIND.ploughed) furrows++;
+          else if (map.rows[k + 2] === ROW_KIND.stubble) {
+            if (tile === 1 && height < 0.25) straw++;
+          } else if (tile === 0 && height < 0.18) cut++;
+          else if (tile === 1 && height >= 0.24) {
+            const a = map.rows[k]! - 128, b = map.rows[k + 1]! - 128;
+            const d = (a * x + b * z) / Math.hypot(a, b);
+            expect(Math.abs(d - Math.round(d / 6) * 6)).toBeLessThan(0.38);
+            hay++;
+          }
+        }
+      }
+    }
+    expect(hay).toBeGreaterThan(20);
+    expect(cut).toBeGreaterThan(100);
+    expect(straw).toBeGreaterThan(100);
+    expect(weeds).toBe(0);
+    expect(furrows).toBe(0);
   });
 
   it('keeps them clear of traffic, drives, structures, brush and the balloon meadows', () => {

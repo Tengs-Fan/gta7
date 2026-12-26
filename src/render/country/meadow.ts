@@ -11,7 +11,7 @@ import { onCountyGrass } from '../../world/country';
 import { worldBounds } from '../../world/frame';
 import { hashInts, insetRect, rectContains, type CityLayout, type Rect } from '../../world/layout';
 import { swayOnWind } from './lake';
-import { LAND_STEP, SHOULDER, type LandMap } from './land';
+import { LAND_STEP, ROW_KIND, SHOULDER, type LandMap } from './land';
 import { barePassRock, serviceClearing, SERVICE_BOX } from './passCut';
 import { COLUMNS, FLOWERS, meadowSheet, ROWS, WEEDS } from './meadowSheet';
 import { uprightSheet } from './woods';
@@ -20,6 +20,8 @@ import type { CountryView } from './index';
 
 export const TUFTS_ID = 'tex.tufts.albedo';
 const TILE = 12;
+type Cover = 'wild' | 'mown' | 'windrow' | 'stubble' | 'ploughed';
+type Site = readonly [verge: number, dirt: number, needles: number, lush: number, cover: Cover];
 const REACH = 58;
 /** All of a tile's clumps stand within FULL m, thinning as the square of the distance from there. */
 const FULL = 17;
@@ -143,13 +145,24 @@ export class Meadow {
     this.at.set(Infinity, Infinity);
   }
 
-  /** The land map's texel at (x, z): rough grass, dirt, needles, how lush. */
-  private land(x: number, z: number): readonly [number, number, number, number] {
+  /** Sample the same worked rows as the terrain, including its six-metre swaths of cut hay. */
+  private land(x: number, z: number): Site {
     const m = this.map;
     const i = Math.min(m.w - 1, Math.max(0, Math.floor((x - m.box.minX) / LAND_STEP)));
     const j = Math.min(m.h - 1, Math.max(0, Math.floor((z - m.box.minZ) / LAND_STEP)));
     const k = (j * m.w + i) * 4;
-    return [m.data[k]! / 255, m.data[k + 1]! / 255, m.data[k + 2]! / 255, m.data[k + 3]! / 255];
+    let cover: Cover = 'wild';
+    if (m.rows[k + 3]) {
+      const work = m.rows[k + 2]!;
+      if (work === ROW_KIND.mown) {
+        // Match the shader after byte quantisation. Even a 0.2% length
+        // error moves the cut hay off its row several kilometres from town.
+        const a = m.rows[k]! - 128, b = m.rows[k + 1]! - 128;
+        const at = (a * x + b * z) / Math.sqrt(a * a + b * b);
+        cover = Math.abs(at - 6 * Math.round(at / 6)) < 0.37 ? 'windrow' : 'mown';
+      } else cover = work === ROW_KIND.stubble ? 'stubble' : 'ploughed';
+    }
+    return [m.data[k]! / 255, m.data[k + 1]! / 255, m.data[k + 2]! / 255, m.data[k + 3]! / 255, cover];
   }
 
   private fill(slot: Slot, key: string, ti: number, tj: number): void {
@@ -162,7 +175,7 @@ export class Meadow {
     const ground = park || country.land.some(touches) || (country.shore !== null && country.shore.at((ti + 0.5) * TILE, (tj + 0.5) * TILE) < TILE);
     const off = this.off.filter(touches);
     const lanes = this.lanes.filter(([ax, az, bx, bz, w]) => touches({ minX: Math.min(ax, bx) - w, minZ: Math.min(az, bz) - w, maxX: Math.max(ax, bx) + w, maxZ: Math.max(az, bz) + w }));
-    const clumps: Array<{ x: number; y: number; z: number; rank: number; land: readonly [number, number, number, number]; i: number; j: number }> = [];
+    const clumps: Array<{ x: number; y: number; z: number; rank: number; land: Site; i: number; j: number }> = [];
     const n = TILE / CELL;
     for (let i = ti * n; ground && i < (ti + 1) * n; i++) {
       for (let j = tj * n; j < (tj + 1) * n; j++) {
@@ -174,7 +187,8 @@ export class Meadow {
         if ((service && serviceClearing(x, z)) || off.some((r) => rectContains(r, x, z))) continue;
         const land = this.land(x, z);
         // Bare in patches, as the ground's own noise has it; sparse among the needles.
-        if (land[1] > 0.3 || unit(i, j, 23) < 0.12 + land[2] * 1.1 - land[0] * 0.4) continue;
+        const bare = land[4] === 'stubble' ? 0.47 : land[4] === 'mown' ? 0.64 : 0.12;
+        if (land[4] === 'ploughed' || land[1] > 0.3 || unit(i, j, 23) < bare + land[2] * 1.1 - land[0] * 0.4) continue;
         const near = lanes.some(([ax, az, bx, bz, w]) => {
           const [dx, dz] = [bx - ax, bz - az];
           const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / Math.max(dx * dx + dz * dz, 1e-6)));
@@ -193,14 +207,18 @@ export class Meadow {
     clumps.forEach((t, k) => {
       const u = (q: number) => unit(t.i, t.j, 30 + q);
       const wave = 0.5 + 0.25 * Math.sin(t.x * 0.13 + 1.3 * Math.sin(t.z * 0.11)) + 0.25 * Math.sin(t.z * 0.17 + 1.1 * Math.sin(t.x * 0.09));
-      const dry = (1 - t.land[3]) * 0.95 + (wave - 0.5) * 0.6 > 0.35 + 0.35 * u(1);
+      const cover = t.land[4];
+      const dry = cover === 'wild' ? (1 - t.land[3]) * 0.95 + (wave - 0.5) * 0.6 > 0.35 + 0.35 * u(1) : cover !== 'mown';
       const wide = 0.55 + 0.45 * u(2) + 0.25 * t.land[0];
       // The verges' and the wild grass stand taller than what the stock keep down.
-      const tall = wide * (0.62 + 0.3 * u(3)) * (0.45 + 0.75 * wave + 0.5 * t.land[0]) * (1 - 0.25 * t.land[3]);
+      const tall = cover === 'windrow' ? 0.24 + 0.12 * u(3)
+        : cover === 'stubble' ? 0.14 + 0.1 * u(3)
+        : cover === 'mown' ? 0.1 + 0.07 * u(3)
+        : wide * (0.62 + 0.3 * u(3)) * (0.45 + 0.75 * wave + 0.5 * t.land[0]) * (1 - 0.25 * t.land[3]);
       // In drifts some metres across, one kind of weed or flower to each, among the grass.
       const [di, dj] = [Math.floor(t.x / 7 + 0.9 * Math.sin(t.z * 0.31)), Math.floor(t.z / 7 + 0.9 * Math.sin(t.x * 0.27))];
       const kind = unit(di, dj, 61);
-      const other = u(7) < (kind < 0.3 ? 0.3 : kind < 0.62 ? 0.13 : 0.02);
+      const other = cover === 'wild' && u(7) < (kind < 0.3 ? 0.3 : kind < 0.62 ? 0.13 : 0.02);
       const row = !other ? (dry ? 1 : 0) : (kind < 0.3) === !dry ? 2 : 3;
       const column = Math.floor((other ? (unit(di, dj, 62) * 0.8 + u(6) * 0.2) : u(6)) * COLUMNS);
       const size = row === 2 ? (WEEDS[column] === 'clover' ? 0.5 : 0.75) : row === 3 ? (FLOWERS[column] === 'oats' ? 0.9 : 0.58) : 0;

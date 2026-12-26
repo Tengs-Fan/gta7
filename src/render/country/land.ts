@@ -40,6 +40,8 @@ const VERGE_FADE = 2;
 /** The land map: its texels (RGBA, row by row from minZ, each row from minX), size and the box it covers. */
 export interface LandMap {
   data: Uint8Array;
+  /** The perpendicular to the passes in RG, their kind in B, 255 in A on worked ground. */
+  rows: Uint8Array;
   w: number;
   h: number;
   box: Rect;
@@ -57,7 +59,7 @@ class Painter {
   }
 
   /** Over the texels within `reach` of the box (x0, z0, x1, z1), `f` of each texel's middle: a value 0 to 1 for channel `ch`, kept if stronger. */
-  each(x0: number, z0: number, x1: number, z1: number, reach: number, ch: number, f: (x: number, z: number) => number, add = false): void {
+  each(x0: number, z0: number, x1: number, z1: number, reach: number, ch: number, f: (x: number, z: number, offset: number) => number, add = false): void {
     const b = this.box;
     const i0 = Math.max(0, Math.floor((Math.min(x0, x1) - reach - b.minX) / LAND_STEP));
     const i1 = Math.min(this.w - 1, Math.ceil((Math.max(x0, x1) + reach - b.minX) / LAND_STEP));
@@ -65,9 +67,10 @@ class Painter {
     const j1 = Math.min(this.h - 1, Math.ceil((Math.max(z0, z1) + reach - b.minZ) / LAND_STEP));
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
-        const v = f(b.minX + (i + 0.5) * LAND_STEP, b.minZ + (j + 0.5) * LAND_STEP);
+        const offset = (j * this.w + i) * 4;
+        const v = f(b.minX + (i + 0.5) * LAND_STEP, b.minZ + (j + 0.5) * LAND_STEP, offset);
         if (v <= 0) continue;
-        const k = (j * this.w + i) * 4 + ch;
+        const k = offset + ch;
         const q = Math.round(Math.min(1, v) * 255);
         this.data[k] = add ? Math.min(255, this.data[k]! + q) : Math.max(this.data[k]!, q);
       }
@@ -117,10 +120,17 @@ export function landMap(view: CountryView): LandMap {
     P.each(plot.rect.minX, plot.rect.minZ, plot.rect.maxX, plot.rect.maxZ, 10, A, (x, z) => lush * (1 - smooth(0, 10, rectDist(plot.rect, x, z))));
   }
   // The strips of farmland along the roads: mown ones greener than the wild ground, stubble a little, ploughed ones bare.
-  for (const { pts, kind, box: b } of countyPatches(world.layout)) {
+  const rows = new Uint8Array(P.data.length);
+  for (let k = 0; k < rows.length; k += 4) rows[k] = rows[k + 1] = 128;
+  for (const { pts, kind, box: b, dx, dz } of countyPatches(world.layout)) {
     const inside = new OutlineIndex([pts]);
+    const work = [Math.round(128 - dz * 127), Math.round(128 + dx * 127), ROW_KIND[kind], 255];
     const v = kind === 'ploughed' ? 0.8 : kind === 'mown' ? 0.9 : 0.55;
-    P.each(b.minX, b.minZ, b.maxX, b.maxZ, 0, kind === 'ploughed' ? G : A, (x, z) => (inside.contains(x, z) ? v * smooth(0, 1.6, nearestOnLine(pts, x, z, true).d) : 0));
+    P.each(b.minX, b.minZ, b.maxX, b.maxZ, 0, kind === 'ploughed' ? G : A, (x, z, offset) => {
+      if (!inside.contains(x, z)) return 0;
+      rows.set(work, offset);
+      return v * smooth(0, 1.6, nearestOnLine(pts, x, z, true).d);
+    });
   }
   // Green down to the lake.
   P.each(c.lake.minX, c.lake.minZ, c.lake.maxX, c.lake.maxZ, 60, A, (x, z) => 0.95 * (1 - smooth(10, 60, rectDist(c.lake, x, z))));
@@ -176,26 +186,14 @@ export function landMap(view: CountryView): LandMap {
   }
   // Use the same origin when sampling as when painting. The Lakefront
   // raster starts at Raven Head, 608 m west of the county proper.
-  return { data: P.data, w: P.w, h: P.h, box: P.box };
+  return { data: P.data, rows, w: P.w, h: P.h, box: P.box };
 }
 
-/** The passes of a tractor across the farmland (countyPatches): how they lie, as the unit vector across them times how much of the ground is worked, and which work it was. */
-export const ROWS = { mown: 0, stubble: 0.5, ploughed: 1 } as const;
+/** Byte values for the ground shader and the grass cards. */
+export const ROW_KIND = { mown: 0, stubble: 128, ploughed: 255 } as const;
 
-/** Where the land is worked in rows: the land map's own texels, 128 the nothing of the first two. */
-export function rowMap(view: CountryView, map: LandMap): THREE.DataTexture {
-  const data = new Uint8Array(map.w * map.h * 4);
-  for (let k = 0; k < data.length; k += 4) data[k] = data[k + 1] = 128;
-  for (const { pts, kind, box: b, dx, dz } of countyPatches(view.world.layout)) {
-    const inside = new OutlineIndex([pts]);
-    for (let j = Math.floor((b.minZ - map.box.minZ) / LAND_STEP); j <= Math.ceil((b.maxZ - map.box.minZ) / LAND_STEP); j++) {
-      for (let i = Math.floor((b.minX - map.box.minX) / LAND_STEP); i <= Math.ceil((b.maxX - map.box.minX) / LAND_STEP); i++) {
-        if (i < 0 || j < 0 || i >= map.w || j >= map.h || !inside.contains(map.box.minX + (i + 0.5) * LAND_STEP, map.box.minZ + (j + 0.5) * LAND_STEP)) continue;
-        data.set([Math.round(128 - dz * 127), Math.round(128 + dx * 127), Math.round(ROWS[kind] * 255), 255], (j * map.w + i) * 4);
-      }
-    }
-  }
-  const t = new THREE.DataTexture(data, map.w, map.h, THREE.RGBAFormat, THREE.UnsignedByteType);
+export function rowMap(map: LandMap): THREE.DataTexture {
+  const t = new THREE.DataTexture(map.rows, map.w, map.h, THREE.RGBAFormat, THREE.UnsignedByteType);
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return t;

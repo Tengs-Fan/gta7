@@ -292,7 +292,7 @@ describe('Mount Kestrel', () => {
   it('plants the High grass on both verges at Raven Head while keeping the road and bridge walks bare', () => {
     installCanvasStubs();
     // A dense meadow makes every possible grass tile count, regardless of the forest texture.
-    const map = { box: BRIDGE_BOX, w: 1, h: 1, data: new Uint8Array([255, 0, 0, 255]) };
+    const map = { box: BRIDGE_BOX, w: 1, h: 1, data: new Uint8Array([255, 0, 0, 255]), rows: new Uint8Array(4) };
     const wind = { uWindTime: { value: 0 }, uWindAmp: { value: 0 }, uWindDir: { value: new THREE.Vector2() } };
     const scan = vi.spyOn(assets, 'texture').mockReturnValueOnce(new THREE.DataTexture(new Uint8Array(4), 1, 1));
     const meadow = new Meadow({ world: w } as CountryView, map, wind);

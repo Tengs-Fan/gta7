@@ -139,7 +139,7 @@ export function buildCountryGround(view: CountryView): void {
   shoreTexture.needsUpdate = true;
   const u = {
     uLandMap: { value: landTexture(map) as THREE.Texture },
-    uRowMap: { value: rowMap(view, map) as THREE.Texture },
+    uRowMap: { value: rowMap(map) as THREE.Texture },
     uLandBox: { value: new THREE.Vector4(map.box.minX, map.box.minZ, 1 / (map.w * LAND_STEP_M), 1 / (map.h * LAND_STEP_M)) },
     uGroundNoise: surfaces.uniforms.uGroundNoise,
     uLandScan: { value: landScan() },
