@@ -22,7 +22,7 @@ export const hazeUniforms = { gta7Haze: uniform };
 
 /** In how many metres of height the evening's and the night's haze thins to 1/e. */
 export const HAZE_HEIGHT = 120;
-/** What is left of the haze's light straight down and to some 14 degrees under the horizon, as the dome has it. */
+/** Fraction of the haze light retained 14 degrees below the horizon at full dusk or night. */
 export const HAZE_BELOW = 0.55;
 
 /** The haze's colour along a unit ray `d`, where the plain fog's is `plain`. */
@@ -33,6 +33,19 @@ vec3 gta7Air( vec3 plain, vec3 d ) {
   vec3 c = mix( gta7Haze[ 1 ].rgb, gta7Haze[ 0 ].rgb, warm * warm );
   c = mix( gta7Haze[ 2 ].rgb, c, exp( - 6.0 * max( d.y, 0.0 ) ) );
   return mix( plain, c, gta7Haze[ 0 ].w );
+}
+vec3 gta7LowerHaze( vec3 air, float elevation ) {
+  return air * ( 1.0 - ${(1 - HAZE_BELOW).toFixed(2)} * gta7Haze[ 1 ].w * clamp( - 4.0 * elevation, 0.0, 1.0 ) );
+}`;
+
+// From above, the sky fills a strip between the horizon and the sea's far clip.
+// Reach fully fogged water at the angle of a point 4 km away, beyond even the
+// wide camera's 2.4 km far plane at the sides. Keep a soft rim at beach height.
+export const SEA_HAZE_BAND = { metres: 4000, min: 0.009, max: 0.045 } as const;
+export const SEA_HAZE_GLSL = /* glsl */ `
+float gta7SeaHaze( float elevation, float height ) {
+  float width = clamp( height / ${SEA_HAZE_BAND.metres.toFixed(1)}, ${SEA_HAZE_BAND.min}, ${SEA_HAZE_BAND.max} );
+  return smoothstep( 0.0, width, -elevation );
 }`;
 
 /** The mean share of the ground's haze between a height (m) and one `dy` above it, `k` being gta7Haze[ 2 ].w. */
@@ -62,7 +75,7 @@ const FRAG_PARS = /* glsl */ `
   ${HAZE_GLSL}
   vec3 gta7FogColor() {
     vec3 d = normalize( vFogWay + vec3( 0.0, 0.0, 1e-5 ) );
-    return gta7Air( fogColor, d ) * ( 1.0 - ${(1 - HAZE_BELOW).toFixed(2)} * gta7Haze[ 1 ].w * clamp( - 4.0 * d.y, 0.0, 1.0 ) );
+    return gta7LowerHaze( gta7Air( fogColor, d ), d.y );
   }
 #endif`;
 
@@ -71,7 +84,12 @@ const FRAG_MIX = /* glsl */ `vec3 gta7Fog = gta7FogColor();
   // By night a lit street carries further than a dark one. (The floor is a dry night's haze: rain's is a third as bright, and
   // pale steel and wave crests passed for lights in it.)
   vec3 gta7Lit = gl_FragColor.rgb / ( max( max( gta7Fog.r, 0.06 ), max( gta7Fog.g, gta7Fog.b ) ) + 0.01 );
-  fogFactor *= 1.0 - gta7Haze[ 3 ].z * smoothstep( 1.5, 6.0, max( gta7Lit.r, max( gta7Lit.g, gta7Lit.b ) ) );
+  float gta7Through = gta7Haze[ 3 ].z * smoothstep( 1.5, 6.0, max( gta7Lit.r, max( gta7Lit.g, gta7Lit.b ) ) );
+  #ifdef GTA7_SEA
+    // Let moonlit crests disappear into the haze before the sea ends at the 2400 m clip.
+    gta7Through *= 1.0 - smoothstep( 1550.0, 2200.0, vViewPosition.z );
+  #endif
+  fogFactor *= 1.0 - gta7Through;
   gl_FragColor.rgb = mix( gl_FragColor.rgb, gta7Fog, fogFactor );`;
 
 /** Patches three's fog, once, before any program is compiled. Throws if three's chunk changed. */

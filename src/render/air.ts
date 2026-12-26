@@ -8,7 +8,9 @@
 
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
+import { WATER_Y } from '../world/constants';
 import { CANYON_MIN, CANYON_SIZE } from './canyonLight';
+import { SEA_HAZE_GLSL } from './haze';
 import { HEADLIGHT_AIR, HEADLIGHTS, type HeadlightUniforms } from './lightSprites';
 import { CONTACT_RANGE, CONTACT_SCALE } from './contactShadows';
 import { FINITE } from './finite';
@@ -50,6 +52,7 @@ vec3 viewAt( vec2 uv, float depth ) {
 `;
 
 const MARCH_FS = /* glsl */ `${PARS}
+${SEA_HAZE_GLSL}
 uniform sampler2D tShade;
 uniform float uShade;
 uniform float uDensity;
@@ -86,13 +89,14 @@ float sunAt( vec3 p ) {
 }
 void main() {
   float depth = textureLod( tDepth, vUv, 0.0 ).r;
-  bool sky = depth >= 1.0;
   vec3 v = viewAt( vUv, min( depth, 0.99999 ) );
   float d = length( v );
   vec3 eye = uCamera[ 3 ].xyz;
   vec3 way = normalize( ( uCamera * vec4( v, 0.0 ) ).xyz );
-  // The dome has its own haze: over it only the street's worth of lit air is drawn.
-  float reach = sky ? 420.0 : min( d, 900.0 );
+  // Above the horizon the dome has its own haze. Over the gap beyond the
+  // sea's far clip it needs the same light and extinction as distant water.
+  float sky = depth >= 1.0 ? 1.0 - gta7SeaHaze( way.y, eye.y - ${f(WATER_Y)} ) : 0.0;
+  float reach = mix( min( d, 900.0 ), 420.0, sky );
   float n = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
   float cosine = dot( way, uDir );
   const float G = ${f(FORWARD)};
@@ -124,7 +128,7 @@ void main() {
     }
     sum += vec3(1.0, 0.91, 0.75) * min(0.38, uMist * beams);
   }
-  gl_FragColor = vec4( sum, sky ? mix( 1.0, T, 0.35 ) : T );
+  gl_FragColor = vec4( sum, mix( T, 1.0, 0.65 * sky ) );
 }`;
 
 const LAY_FS = /* glsl */ `${PARS}

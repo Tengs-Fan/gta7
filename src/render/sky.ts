@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math';
 import { SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_HALO } from './sea';
 import { CLOUD_MAP_READ } from './cloudMap';
-import { HAZE_BELOW, HAZE_GLSL } from './haze';
+import { HAZE_GLSL, SEA_HAZE_GLSL } from './haze';
 import { SKY_NOISE_SIZE } from './skyNoise';
 
 /** Game hours since midnight before day 1: the one clock every moving part of the sky runs on, shared by every client. */
@@ -202,6 +202,7 @@ uniform vec3 uHorizon;
 uniform vec3 uFog;
 // ...and the haze's by bearing at dusk and dawn, which it meets then (haze.ts).
 ${HAZE_GLSL}
+${SEA_HAZE_GLSL}
 uniform vec3 uGlow;
 uniform vec3 uCityGlow;
 // Towards the city's centre (xz), and how far off the city's land the camera is (cityAway).
@@ -492,9 +493,8 @@ void main() {
   col = max(col, uNightFloor * (0.8 + 0.2 * hp));
   // The haze: the gradient meets the fog's colour at the horizon, so whatever fades into the fog fades into the sky.
   vec3 air = gta7Air(uFog, vec3(d.x, 0.0, d.z));
-  col = mix(air, col, smoothstep(0.0, HAZE_BAND, hp));
-  // Below the horizon a darker haze.
-  if (h < 0.0) col = mix(air, air * ${HAZE_BELOW}, clamp(-h * 4.0, 0.0, 1.0));
+  vec3 fog = gta7LowerHaze(air, h);
+  col = mix(fog, col, smoothstep(0.0, HAZE_BAND, hp));
   // (Under the horizon the glows end at once: from high up they shone in the gap between the sea's end and the hills.)
   float sunk = exp(60.0 * min(h, 0.0));
   // The glows of light on top: the night's horizon glow and the city's, and the sun's.
@@ -575,6 +575,9 @@ void main() {
     col = mix(col, mix(air, uCloudAmb * 0.7, 0.5), veil * 0.55);
   }
 #endif
+  // Let the atmospheric flash, halo and rain shafts fade into the water's haze before drawing distant hills and bolts.
+  col += vec3(0.55, 0.6, 0.75) * uFlash * 0.22;
+  if (h < 0.0) col = mix(col, fog, gta7SeaHaze(h, uCamY));
 #ifndef FAR_RANGE
   // Drawn where the baked range (farRange.ts) is not loaded.
   // Hills across the bay to the north, west and south (the open ocean lies east): a far ridge about
@@ -608,8 +611,6 @@ void main() {
   }
 #endif
   if (uBoltGlow > 0.004) col += bolts(d, hz, pix);
-  // Lightning lights the whole sky.
-  col += vec3(0.55, 0.6, 0.75) * uFlash * 0.22;
   // The painted sky at noon, for an eye stopped down to the sunlit ground; the horizon stays the fog's.
   col *= 1.0 + uNoon * smoothstep(0.0, 0.2, d.y);
   gl_FragColor = vec4(col, 1.0);

@@ -8,10 +8,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { Environment, skyPath, sunVisibility } from '../../src/render/environment';
 import { BLOOM_CEIL } from '../../src/render/renderer';
 import { BLOOM_THRESHOLD } from '../../src/render/lightSprites';
+import { AirPass } from '../../src/render/air';
+import { CameraController } from '../../src/render/camera';
+import { HAZE_GLSL, HAZE_SKY, SEA_HAZE_BAND, SEA_HAZE_GLSL } from '../../src/render/haze';
+import { WATER_Y } from '../../src/world/constants';
+import { KESTREL_SCOPE } from '../../src/world/country/kestrelTrail';
 import { SKY_SUN_HALO } from '../../src/render/sea';
 import { CLOUD_MAP, cloudHold } from '../../src/render/cloudMap';
 import { BOLTS, CLOUD_DRIFT, CLOUD_HEADING, CLOUD_TILE, HAZE_BAND, MOON_CYCLE, MOON_MAX_PHASE, SKY_SECONDS_PER_HOUR, SUN_DISC, boltChannels, cloudDeck, layerOffset, moonLit, moonPhaseAngle, skyHours, sunDiscPeak } from '../../src/render/sky';
 import { clearWeather, type WeatherState } from '../../src/sim/weather';
+import { glslang, shaderErrors } from '../support/glsl';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -153,12 +159,17 @@ describe('the sky', () => {
     // The sky reads the fog's own colour object, so it is the fog's whatever sets it before the frame is drawn.
     expect(r.u.uFog!.value).toBe(r.env.fog.color);
     // The gradient blends to it at the horizon before any glow of light (the night's, the city's, the sun's) is added;
-    // below the horizon it darkens from it; the far hills haze into it.
+    // below the horizon it follows the same day-to-night darkening as the sea. The far hills haze into it.
     // (By bearing at dusk and dawn, which is the haze of all that takes the fog: gta7Air.)
     expect(r.fs).toContain('vec3 air = gta7Air(uFog, vec3(d.x, 0.0, d.z));');
-    const blend = 'col = mix(air, col, smoothstep(0.0, HAZE_BAND, hp));';
+    const blend = 'col = mix(fog, col, smoothstep(0.0, HAZE_BAND, hp));';
     expect(r.fs).toContain(blend);
-    expect(r.fs).toContain('if (h < 0.0) col = mix(air, air * 0.55, clamp(-h * 4.0, 0.0, 1.0));');
+    const fog = THREE.ShaderChunk.fog_pars_fragment;
+    expect(r.u.gta7Haze!.value).toBe(HAZE_SKY);
+    expect(r.fs).toContain(HAZE_GLSL);
+    expect(fog).toContain(HAZE_GLSL);
+    expect(fog).toContain('return gta7LowerHaze( gta7Air( fogColor, d ), d.y );');
+    expect(r.fs).toContain('vec3 fog = gta7LowerHaze(air, h);');
     expect(r.fs.indexOf(blend)).toBeLessThan(r.fs.indexOf('col = max(col + uGlow * exp('));
     expect(r.fs.indexOf(blend)).toBeLessThan(r.fs.indexOf('col += uSunColor * ('));
     expect(r.fs).toContain('col = mix(col, mix(land, air, mix(0.74, 0.45, day)), far);');
@@ -168,6 +179,38 @@ describe('the sky', () => {
       r.at(12, { weather: kind });
       expect((r.u.uGlow!.value as THREE.Color).toArray()).toEqual([0, 0, 0]);
       expect((r.u.uCityGlow!.value as THREE.Color).toArray()).toEqual([0, 0, 0]);
+    }
+  });
+
+  it('reaches fully fogged sea before the far clip, from the telescope out to the sides of the flight camera', () => {
+    const { env, fs } = rig();
+    const camera = new CameraController(16 / 9).camera;
+    const pass = new AirPass(camera, null, {
+      uHeadA: { value: new Float32Array() }, uHeadB: { value: new Float32Array() }, uHeadCount: { value: 0 },
+    });
+    const { march } = pass as unknown as { march: THREE.ShaderMaterial };
+    if (glslang) {
+      expect(shaderErrors(env.sky.material as THREE.Material)).toBe('');
+      expect(shaderErrors(march)).toBe('');
+      expect(shaderErrors(env.water.material as THREE.Material)).toBe('');
+    }
+    pass.dispose();
+    // Glare and rain reach the same colour as the sea. High also matches the length and transmission of the air above it.
+    expect(fs).toContain(SEA_HAZE_GLSL);
+    expect(march.fragmentShader).toContain(SEA_HAZE_GLSL);
+    const sea = fs.indexOf('col = mix(col, fog, gta7SeaHaze(h, uCamY))');
+    expect(sea).toBeGreaterThan(fs.indexOf('float veil = uRainShaft'));
+    expect(sea).toBeGreaterThan(fs.indexOf('* uFlash *'));
+    expect(march.fragmentShader).toContain('depth >= 1.0 ? 1.0 - gta7SeaHaze(');
+    const { min, max, metres } = SEA_HAZE_BAND;
+    for (const elevation of [35, 67, KESTREL_SCOPE.pivot.y]) {
+      const height = elevation - WATER_Y;
+      const width = THREE.MathUtils.clamp(height / metres, min, max);
+      for (const fov of [4, 8, 28, camera.fov]) {
+        const halfWidth = camera.far * Math.tan(fov * Math.PI / 360) * camera.aspect;
+        const edge = height / Math.hypot(camera.far, halfWidth, height);
+        expect(edge).toBeGreaterThanOrEqual(width);
+      }
     }
   });
 

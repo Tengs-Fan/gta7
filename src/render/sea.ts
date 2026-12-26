@@ -1226,6 +1226,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
       )
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed += uDisplace * seaDisplaceEdge( seaBase.xz, aEdge );');
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <fog_fragment>', '#define GTA7_SEA\n#include <fog_fragment>')
       .replace('#include <normalmap_pars_fragment>', `#include <normalmap_pars_fragment>\n${SEA_TILE_GLSL}`)
       .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${SEA_WAVES_GLSL}\n${SHORE_GLSL}\n${SEA_SKY_GLSL}\n${SEA_BANK_GLSL}\n${SEA_CREST_GLSL}\n#ifdef SEA_NEAR\n${foamLaceGlsl(2)}\n#else\n${foamLaceGlsl(1)}\n#endif\nuniform float uSeaSkip;\nvarying vec2 vSeaXZ;`)
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${SEA_DIRECT_GLSL}`)
