@@ -6,7 +6,7 @@
 import { fireRoadLine, FIRE_ROAD } from '../../world/country/hills';
 import type { Vehicle } from '../entities';
 import { registerStatRow } from '../statRows';
-import { formatRunTime } from '../streetRuns';
+import { formatFinishTime, formatRunTime } from '../streetRuns';
 import type { PlayerView } from '../viewState';
 import { activityRecords } from './records';
 import { medalLine, medalPay, paidMedal, prizeLeft } from './shared';
@@ -170,9 +170,9 @@ function update(host: ActivityHost, j: HillClimbJob, dt: number): void {
 
 function finish(host: ActivityHost, j: HillClimbJob): void {
   const sim = host.sim;
-  const medal = hillClimbMedal(j.elapsed)!;
   const rec = activityRecords(sim.progress);
   const ms = Math.round(j.elapsed * 1000);
+  const medal = hillClimbMedal(ms / 1000)!;
   // The best time's medal is the best one paid (every finish before medals paid once was paid in full).
   const paid = paidMedal(rec.hillClimbBest, hillClimbMedal);
   const best = rec.hillClimbBest === 0 || ms < rec.hillClimbBest;
@@ -182,7 +182,7 @@ function finish(host: ActivityHost, j: HillClimbJob): void {
   // End before announcing the result: a listener cannot collect it twice.
   host.end('Take in the view. Press T at the foot of the fire road to climb it again.');
   if (reward > 0) sim.events.emit('money', { amount: reward });
-  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${HILL_CLIMB_NAME} · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
+  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${HILL_CLIMB_NAME} · ${formatFinishTime(ms)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
   sim.events.emit('activityMilestone', { kind: 'hillClimb', reward });
 }
 
@@ -244,7 +244,7 @@ export const hillClimbActivity: ActivityDef<HillClimbJob> = {
 /** The player's best time and its medal (STATS, the map's hover), or none before his first finish. */
 function bestTime(me: PlayerView): string | undefined {
   const best = activityRecords(me.progress).hillClimbBest;
-  return best > 0 ? `${formatRunTime(best / 1000)} (${hillClimbMedal(best / 1000)})` : undefined;
+  return best > 0 ? `${formatFinishTime(best)} (${hillClimbMedal(best / 1000)})` : undefined;
 }
 
 registerStatRow({ id: 'hillClimbBest', label: 'Coyote Ridge Hill Climb best', value: (v) => bestTime(v.player) ?? '-' });

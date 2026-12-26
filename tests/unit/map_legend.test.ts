@@ -99,7 +99,7 @@ describe('the map legend', () => {
     expect(regatta()).toBe('Gull Regatta medal: 0 / 1');
     activityRecords(sim.progress).regattaBest = 140_500;
     const stats = statRows().find((r) => r.id === 'regattaBest')!.value({ sim, player: sim.players[0]! });
-    expect(stats).toBe('2:20.5 (silver)');
+    expect(stats).toBe('2:20.500 (silver)');
     expect(regatta()).toBe(`Gull Regatta medal: 1 / 1 · best ${stats}`);
   });
 

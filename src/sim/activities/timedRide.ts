@@ -4,7 +4,7 @@ import type { V2 } from '../../core/math';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Vehicle } from '../entities';
 import { registerStatRow } from '../statRows';
-import { formatRunTime, type StreetRunMedal } from '../streetRuns';
+import { formatFinishTime, formatRunTime, type StreetRunMedal } from '../streetRuns';
 import type { PlayerView } from '../viewState';
 import type { Spot } from './places';
 import { activityRecords } from './records';
@@ -80,7 +80,7 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
 
   function bestTime(me: PlayerView): string | undefined {
     const best = activityRecords(me.progress)[record] ?? 0;
-    return best > 0 ? `${formatRunTime(best / 1000)} (${medalOf(best / 1000)})` : undefined;
+    return best > 0 ? `${formatFinishTime(best)} (${medalOf(best / 1000)})` : undefined;
   }
 
   registerStatRow({
@@ -134,7 +134,7 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
     // End before announcing the result: a listener cannot collect it twice.
     host.end('Press T at the start line to ride again.');
     if (reward > 0) sim.events.emit('money', { amount: reward });
-    sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${name} · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
+    sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${name} · ${formatFinishTime(ms)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
     sim.events.emit('activityMilestone', { kind, reward });
   }
 

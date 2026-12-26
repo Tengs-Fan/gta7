@@ -5,7 +5,7 @@
 
 import type { Vehicle } from '../entities';
 import { registerStatRow } from '../statRows';
-import { formatRunTime } from '../streetRuns';
+import { formatFinishTime, formatRunTime } from '../streetRuns';
 import type { PlayerView } from '../viewState';
 import { activityRecords } from './records';
 import { medalLine, medalPay, paidMedal, prizeLeft } from './shared';
@@ -176,9 +176,9 @@ function update(host: ActivityHost, j: RegattaJob, dt: number): void {
 
 function finish(host: ActivityHost, j: RegattaJob): void {
   const sim = host.sim;
-  const medal = regattaMedal(j.elapsed)!;
   const rec = activityRecords(sim.progress);
   const ms = Math.round(j.elapsed * 1000);
+  const medal = regattaMedal(ms / 1000)!;
   // The best time's medal is the best one paid (every finish before medals paid once was paid in full).
   const paid = paidMedal(rec.regattaBest, regattaMedal);
   const best = rec.regattaBest === 0 || ms < rec.regattaBest;
@@ -188,7 +188,7 @@ function finish(host: ActivityHost, j: RegattaJob): void {
   // End before announcing the result: a listener cannot collect it twice.
   host.end('Press T to sail it again.');
   if (reward > 0) sim.events.emit('money', { amount: reward });
-  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `Gull Regatta · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
+  sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `Gull Regatta · ${formatFinishTime(ms)} · ${medalLine(medal, reward, paid)}${best ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
   sim.events.emit('activityMilestone', { kind: 'regatta', reward });
 }
 
@@ -247,7 +247,7 @@ export const regattaActivity: ActivityDef<RegattaJob> = {
 /** The player's best time and its medal (STATS, the map's hover), or none before his first finish. */
 function bestTime(me: PlayerView): string | undefined {
   const best = activityRecords(me.progress).regattaBest;
-  return best > 0 ? `${formatRunTime(best / 1000)} (${regattaMedal(best / 1000)})` : undefined;
+  return best > 0 ? `${formatFinishTime(best)} (${regattaMedal(best / 1000)})` : undefined;
 }
 
 registerStatRow({ id: 'regattaBest', label: 'Gull Regatta best', value: (v) => bestTime(v.player) ?? '-' });

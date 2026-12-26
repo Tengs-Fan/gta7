@@ -123,6 +123,8 @@ describe('Beat the Tram', () => {
     const sim = fresh();
     const bike = rideThenMount(sim, 1);
     const money = sim.progress.money;
+    let result = '';
+    sim.events.on('big', e => { if (e.style === 'passed') result = e.sub ?? ''; });
     const countdown: number[] = [];
     sim.events.on('streetRunCountdown', e => countdown.push(e.count));
     expect(sim.activities.jobPrompt()).toContain('race the Sky Tram');
@@ -136,6 +138,10 @@ describe('Beat the Tram', () => {
     expect(countdown).toEqual([3, 2, 1, 0]);
     expect(ms).toBeLessThan(TRAM_TIME * 1000);
     expect(activityRecords(sim.progress).tramBest).toBe(ms);
+    const time = '0:' + (ms / 1000).toFixed(3);
+    expect(result).toContain(`Beat the Tram · ${time} · Gold`);
+    const row = statRows().find(r => r.id === 'tramBest')!;
+    expect(row.value({ sim, player: sim.players[0]! })).toBe(`${time} (gold)`);
     expect(sim.progress.money).toBe(money + 1450);
   });
 

@@ -3,7 +3,7 @@ import type { StreetRunJob } from '../../src/sim/activities';
 import type { Vehicle } from '../../src/sim/entities';
 import { applySave, parseSave, Progress, serialize } from '../../src/sim/progress';
 import { Sim } from '../../src/sim/sim';
-import { allStreetRunCourses, buildCountyRunCourses, buildStreetRunCourses, formatRunTime, runMedal, type StreetRunCourse } from '../../src/sim/streetRuns';
+import { allStreetRunCourses, buildCountyRunCourses, buildStreetRunCourses, formatFinishTime, formatRunTime, runMedal, type StreetRunCourse } from '../../src/sim/streetRuns';
 import { multiplayerInteractions } from '../../src/net/mpPlaces';
 import { streetRunCourses } from '../../src/sim/activities/streetRun';
 import { HeadToHead } from '../../src/sim/headToHead';
@@ -83,6 +83,9 @@ describe('authored street courses', () => {
     expect(courses[2]!.checkpoints.some((g) => g.label.startsWith('Left'))).toBe(true);
     expect(formatRunTime(61.29)).toBe('1:01.2');
     expect(formatRunTime(0)).toBe('0:00.0');
+    expect(formatFinishTime(50_098)).toBe('0:50.098');
+    expect(formatFinishTime(58_001)).toBe('0:58.001');
+    expect(formatFinishTime(60_000)).toBe('1:00.000');
   });
 });
 

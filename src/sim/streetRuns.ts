@@ -111,6 +111,11 @@ export function formatRunTime(seconds: number): string {
   return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
 }
 
+/** A finish uses all the milliseconds the medal and the personal best use. */
+export function formatFinishTime(ms: number): string {
+  return formatRunTime(ms / 1000) + String(ms % 100).padStart(2, '0');
+}
+
 export function runMedal(course: StreetRunCourse, seconds: number): StreetRunMedal | null {
   if (seconds <= 0 || seconds > course.bronze) return null;
   if (seconds <= course.gold) return 'gold';
