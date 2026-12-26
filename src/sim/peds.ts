@@ -359,6 +359,7 @@ export class PedSystem {
     }
     this.onTheClock = clock;
     this.life.sweep();
+    if (this.life.boardwalks) this.life.boardwalks.homeward = count > this.targetCount;
     if (this.elm) count += this.elm.stream(pp, MOST - count, false);
     if (this.planned(me)) {
       this.fillPlan(me, count);
@@ -638,6 +639,14 @@ export class PedSystem {
         const reverse = sim.rng.chance(0.5);
         const c = this.makeWalker(pt.x, pt.z, reverse ? pt.b : pt.a, reverse ? pt.a : pt.b);
         if (summit) this.kestrel?.hiker(c);
+        return c;
+      }
+      // All four of Dry Creek's walks are laid out west to east. Start in both directions
+      // and let someone stop on this first stretch as he would after turning a corner.
+      if (this.life.boardwalks?.onDeck(pt.a) && sim.streetCrime.pavements && !sim.traffic.onTheClock) {
+        const reverse = hash01(sim.seed, pt.a, Math.round(pt.x * 100)) < 0.5;
+        const c = this.makeWalker(pt.x, pt.z, reverse ? pt.b : pt.a, reverse ? pt.a : pt.b);
+        this.life.choose(c, c.brain!);
         return c;
       }
       return this.makeWalker(pt.x, pt.z, pt.a, pt.b);
@@ -1122,8 +1131,10 @@ export class PedSystem {
     const along = dx * ux + dz * uz;
     const off = Math.abs(dz * ux - dx * uz - b.lateral);
     if (off < LINE_OFF || along > el - LINE_STEPS) return t;
-    // On his way round somebody he keeps to it, where the way ahead is open.
-    if (b.asideTo !== 0 || this.sim.time < b.sideUntil) {
+    // On the narrow boardwalk a step straight back into line can point at a
+    // sitter beside him. If held up there, try the clear way ahead again.
+    const byBench = b.waits && this.sim.streetCrime.pavements && this.life.boardwalks?.onDeck(b.fromNode) && this.life.boardwalks.onDeck(b.toNode);
+    if (b.asideTo !== 0 || this.sim.time < b.sideUntil || byBench) {
       const l = Math.hypot(t.x - c.pos.x, t.z - c.pos.z) || 1;
       const open = (d: number) => this.sim.world.isFree(c.pos.x + ((t.x - c.pos.x) * d) / l, c.pos.z + ((t.z - c.pos.z) * d) / l, 0.36);
       if (open(1.5) && open(3)) return t;
@@ -1206,7 +1217,11 @@ export class PedSystem {
     const rain = sim.weather.state.rain;
     // (Nobody strolls into the docks, and the men there stay.)
     const docker = c.brain!.docker;
-    const weight = pool.map((e) => (e.crosswalk || (atWork(sim.world, node, e.to) === docker && !shut(sim.world, node, e.to, hour, rain)) ? 1 : 0.02) * (0.012 + (e.crosswalk ? 0.03 : pull(sim.world, node, e.to, hour, rain)) + LACK_PULL * (this.short.get(edgeKey(node, e.to)) ?? 0)));
+    const weight = pool.map((e) => {
+      const draw = e.crosswalk ? 0.03 : this.life.boardwalks?.pull(node, e.to) || pull(sim.world, node, e.to, hour, rain);
+      const open = e.crosswalk || (atWork(sim.world, node, e.to) === docker && !shut(sim.world, node, e.to, hour, rain));
+      return (open ? 1 : 0.02) * (0.012 + draw + LACK_PULL * (this.short.get(edgeKey(node, e.to)) ?? 0));
+    });
     let u = sim.rng.next() * weight.reduce((x, y) => x + y, 0);
     for (let i = 0; i < pool.length; i++) if ((u -= weight[i]!) < 0) return pool[i]!;
     return pool[pool.length - 1]!;

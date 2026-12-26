@@ -18,6 +18,7 @@ import { localX, localZ, toWorld, worldHeading } from '../world/frame';
 import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
 import { randomAppearance, workwear } from './appearance';
+import { Boardwalks, busy, closed, type Porch } from './boardwalks';
 import { makeBrain, type PedBrain } from './brains';
 import { TRADER_Z } from './cedarMarket';
 import { BUYERS, marketStalls, quayAt, sandBeds, SELLER } from '../world/quays';
@@ -103,6 +104,7 @@ export function sitPose(sit: number, scale: number, out: SitPose = makeSitPose()
 /** A bench people can sit on, in the world: its prop, frame, the stand point in front of its seats and its way in. */
 interface Bench {
   prop: number;
+  porch?: Porch;
   x: number;
   y: number;
   z: number;
@@ -134,6 +136,7 @@ interface Bench {
 
 /** A place on the pavement in front of a shop window, or before a market's stall, facing it. */
 interface WindowSpot {
+  porch?: Porch;
   /** In the open: nobody stands there in the rain. */
   stall?: boolean;
   /** On which of the places off the street it is (world/squares.ts), if on one. */
@@ -342,8 +345,8 @@ const TALK_PART = 0.4;
 const POST_NIGHT = 0.25;
 
 /**
- * How busy the benches are: the share of benches wanted occupied by district, at the height of the day. (The county's
- * benches and shop windows are not used, 0 here and below: its walks are not among the city's, world/sidewalks.ts walkEdges.)
+ * How busy the benches are: the share of benches wanted occupied by district, at the height of the day.
+ * The county's benches and windows are quiet except at Dry Creek's shops, which have their own hours.
  */
 const BENCH_SHARE: Record<District, number> = {
   park: 0.9, beachfront: 0.75, midtown: 0.75, downtown: 0.75, hillcrest: 0.4, westside: 0.45, southgate: 0.4, docks: 0.2, country: 0,
@@ -378,6 +381,7 @@ function shopsOpen(h: number): boolean {
 }
 
 export class StreetLife {
+  readonly boardwalks?: Boardwalks;
   private readonly benches: Bench[] = [];
   /** Benches by the walking edge they are reached from (both ways: a * N + b and b * N + a). */
   private readonly benchesByEdge = new Map<number, Bench[]>();
@@ -407,8 +411,12 @@ export class StreetLife {
   constructor(private readonly sim: Sim) {
     this.rng = new Rng(hashInts(sim.seed, SALT_LIFE));
     const { walkEdges, countyWalkEdges, nodes } = sim.world.walk;
-    // Only the city walk feeds benches. Add the harbour afterwards for the market's vendors and customers.
+    // Only the city and Dry Creek have benches. Add the harbour afterwards for the market's vendors and customers.
     this.layNet(walkEdges);
+    if (!sim.multiplayer && sim.world.layout.country.places.town.stores.length) {
+      this.boardwalks = new Boardwalks(sim.world);
+      this.layNet(this.boardwalks.edges);
+    }
     this.findBenches();
     this.layNet(countyWalkEdges.filter(([a]) => nodes[a]!.x <= QUAY.maxX));
     this.findWindows();
@@ -489,6 +497,7 @@ export class StreetLife {
         collider, use: world.walk.squareNodes.get(ea) ?? world.walk.squareNodes.get(eb),
         edgeA: ea, edgeB: eb, leaveX: lx, leaveZ: lz, at, seats: at.map(() => null),
       };
+      if (district === 'country') bench.porch = this.boardwalks?.byBench(p.x, p.z);
       this.benches.push(bench);
       for (const key of [this.edgeKey(ea, eb), this.edgeKey(eb, ea)]) {
         const list = this.benchesByEdge.get(key);
@@ -496,8 +505,13 @@ export class StreetLife {
         else this.benchesByEdge.set(key, [bench]);
       }
     };
+    // Keep every city seat's index, including the stone seats below. The crowd
+    // uses that index to pair neighbours for a conversation.
+    const boardwalk: number[] = [];
     props.forEach((p, i) => {
-      if (p.kind === 'bench') add(i, p, BENCH_SIT.seats, colliders.get(i) ?? null);
+      if (p.kind !== 'bench') return;
+      if (this.boardwalks?.contains(p.x, p.z)) boardwalk.push(i);
+      else add(i, p, BENCH_SIT.seats, colliders.get(i) ?? null);
     });
     // The loungers on a quay's sand, which are no props: one sits on the foot of each.
     sandBeds(world.layout).flatMap((b) => b.loungers).forEach((l, k) => {
@@ -509,16 +523,18 @@ export class StreetLife {
       const y = world.groundHeight(s.x + Math.sin(s.rot), s.z + Math.cos(s.rot));
       add(STONE_SEATS + k, { x: s.x, y, z: s.z, rot: s.rot }, Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * 0.9), null);
     });
+    for (const i of boardwalk) add(i, props[i]!, BENCH_SIT.seats, colliders.get(i) ?? null);
   }
 
   /**
    * The point of the pavements from which someone can walk straight to (x, z), and its edge: the nearest point of the
    * nearest edge as a rule; where the bench itself, a tree or a fountain is in the way, the nearest that has none.
    */
-  private wayIn(x: number, z: number, among: ReadonlyArray<readonly [number, number]> = this.sim.world.walk.walkEdges, reach = WAY_FAR): { a: number; b: number; x: number; z: number } | null {
+  private wayIn(x: number, z: number, among?: ReadonlyArray<readonly [number, number]>, reach = WAY_FAR): { a: number; b: number; x: number; z: number } | null {
     const walk = this.sim.world.walk;
+    const edges = among ?? (this.boardwalks?.contains(x, z) ? this.boardwalks.edges : walk.walkEdges);
     const ways: Array<{ a: number; b: number; x: number; z: number; d: number }> = [];
-    for (const [a, b] of among) {
+    for (const [a, b] of edges) {
       const na = walk.nodes[a]!;
       const nb = walk.nodes[b]!;
       if (Math.min(na.x, nb.x) - x > reach || x - Math.max(na.x, nb.x) > reach || pointSegDist(x, z, na.x, na.z, nb.x, nb.z) > reach) continue;
@@ -540,13 +556,15 @@ export class StreetLife {
   private findWindows(): void {
     const world = this.sim.world;
     const elm = [...world.eastElm.values()];
-    const add = (x: number, z: number, yaw: number, stall?: true) => {
+    const add = (x: number, z: number, yaw: number, stall?: true, porch?: Porch) => {
       if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
       const { best, edge, lx, lz } = this.nearestEdge(x, z);
       if (!edge || best > SHOP_LINE || !this.open(lx, lz, x, z)) return;
       const district = world.districtAt(x, z);
       const spot: WindowSpot = { x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], ...(stall && { stall, use: world.walk.squareNodes.get(edge[0]) ?? world.walk.squareNodes.get(edge[1]) }) };
-      this.windows.push(spot);
+      // Leave the market's cycle through city windows and stalls unchanged.
+      if (porch) spot.porch = porch;
+      else this.windows.push(spot);
       for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
         const list = this.windowsByEdge.get(key);
         if (list) list.push(spot);
@@ -582,6 +600,7 @@ export class StreetLife {
     }
     // What the market hall sells lies under its awnings.
     for (const s of squareStops(world.layout)) if (s.act === 'none') add(s.x, s.z, s.yaw, true);
+    for (const p of this.boardwalks?.porches ?? []) add(p.x, p.z, p.yaw, undefined, p);
   }
 
   /** The walking edge nearest to (x, z), how far off it is and its nearest point. */
@@ -853,6 +872,21 @@ export class StreetLife {
         return true;
       }
     }
+    if (sim.streetCrime.pavements && this.boardwalks?.onDeck(b.fromNode)) {
+      const spot = this.windowsByEdge.get(key)?.[0];
+      const porch = spot?.porch;
+      if (!spot || !porch || closed(porch, h) || !sim.crowd.clearAt(spot.x, spot.z)) return false;
+      // A pair talking or a single window shopper. Keep the narrow walk clear.
+      if (spot.by && (this.browsing(spot.by, spot) || (!spot.by.removed && spot.by.brain?.mode === 'chat'))) return false;
+      const rush = busy(porch, h);
+      const talk = hash01(sim.seed, SALT_CHAT, c.id, b.fromNode, slot) < (rush ? 0.75 : 0.38);
+      if (talk && Math.abs(spot.x - c.pos.x) <= 11 && this.startGroup(c, b, spot)) {
+        spot.by = c;
+        return true;
+      }
+      if (porch.store.kind === 'sheriff' || hash01(sim.seed, SALT_SHOP, c.id, b.fromNode, slot) > (rush ? 0.35 : 0.22)) return false;
+      return this.lookAtWindow(c, b, spot);
+    }
     const district = this.districtOf(c);
     if (hash01(sim.seed, SALT_CHAT, c.id, b.fromNode, Math.floor(sim.time / 30)) < (use ? CHAT_THERE * bustle(use, h, sim.weather.state.rain) : CHAT_RATE[district] * dayShare(h, district)) && this.startGroup(c, b)) return true;
     const spots = shopsOpen(h) ? this.windowsByEdge.get(key) : undefined;
@@ -869,16 +903,7 @@ export class StreetLife {
         const along = ((s.x - from.x) * ex + (s.z - from.z) * ez) / el;
         const end = s.stall ? 1 : 3;
         if (along < end || along > el - end || (s.by && this.browsing(s.by, s)) || (s.stall && !this.marketOpen)) continue;
-        s.by = c;
-        b.mode = 'browse';
-        b.spotX = s.x;
-        b.spotZ = s.z;
-        b.spotYaw = s.yaw;
-        b.spotAct = 'none';
-        b.phase = 0;
-        b.modeTimer = lerp(SHOP_MIN, SHOP_MAX, hash01(sim.seed, SALT_SHOP, c.id, 1)) * (s.stall ? BUY_LONG : 1);
-        b.waitTimer = -this.walkTime(c, b, s.x, s.z);
-        return true;
+        return this.lookAtWindow(c, b, s);
       }
     }
     // In at a door further on, where there are people enough without him.
@@ -905,6 +930,19 @@ export class StreetLife {
       return true;
     }
     return false;
+  }
+
+  private lookAtWindow(c: Character, b: PedBrain, s: WindowSpot): boolean {
+    s.by = c;
+    b.mode = 'browse';
+    b.spotX = s.x;
+    b.spotZ = s.z;
+    b.spotYaw = s.yaw;
+    b.spotAct = 'none';
+    b.phase = 0;
+    b.modeTimer = lerp(SHOP_MIN, SHOP_MAX, hash01(this.sim.seed, SALT_SHOP, c.id, 1)) * (s.stall ? BUY_LONG : 1);
+    b.waitTimer = -this.walkTime(c, b, s.x, s.z);
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -1250,6 +1288,13 @@ export class StreetLife {
     // Nobody sits down beside a body.
     if (bench.seats.some((c) => c && !c.alive && this.holds(c, bench))) return 0;
     const slot = Math.floor(sim.time / BENCH_SLOT);
+    if (bench.porch) {
+      const p = bench.porch;
+      const h = sim.clock.hours;
+      if (!sim.streetCrime.pavements || closed(p, h) || !sim.crowd.clearAt(bench.x, bench.z)) return 0;
+      if (busy(p, h)) return 2;
+      return hash01(sim.seed, SALT_WANT, bench.prop, slot) < 0.45 ? 1 : 0;
+    }
     const share = bench.use ? (bench.use === 'market' ? 0.2 : 0.75) * bustle(bench.use, sim.clock.hours, 0) : BENCH_SHARE[bench.district] * dayShare(sim.clock.hours, bench.district);
     if (hash01(sim.seed, SALT_WANT, bench.prop, slot) >= share) return 0;
     return hash01(sim.seed, SALT_WANT, bench.prop, slot, 2) < 0.45 ? 2 : 1;
@@ -1331,7 +1376,8 @@ export class StreetLife {
       return;
     }
     const clock = sim.traffic.onTheClock;
-    const leave = clock || this.raining || !!bench.collider?.broken;
+    const closing = bench.porch && closed(bench.porch, sim.clock.hours);
+    const leave = clock || this.raining || !!bench.collider?.broken || (closing && b.phase < 3);
     const walkSpeed = 1.45 * b.speedMul;
     switch (b.phase) {
       case 0: {
@@ -1376,7 +1422,9 @@ export class StreetLife {
         }
         c.heading = Math.atan2(bench.fx, bench.fz);
         this.place(c, bench, b.seat, 1, bench.front);
-        b.modeTimer -= dt;
+        // When a shop shuts, let its last few sitters finish in their own time
+        // over the next seconds. They still stand up and walk off in full.
+        b.modeTimer -= closing ? 10 * dt : dt;
         if (b.modeTimer <= 0 || leave) b.phase = 4;
         break;
       }
@@ -1492,7 +1540,7 @@ export class StreetLife {
   // Standing together
 
   /** `c` stops just along his new edge and one or two others near him join him there. True if they did. */
-  private startGroup(c: Character, b: PedBrain): boolean {
+  private startGroup(c: Character, b: PedBrain, bay?: WindowSpot): boolean {
     const sim = this.sim;
     const world = sim.world;
     const walk = world.walk;
@@ -1519,16 +1567,20 @@ export class StreetLife {
       if (o === c || !o.brain || o.brain.mode !== 'wander' || !this.eligible(o, o.brain)) continue;
       // Not someone out on a crossing.
       if (walk.edge(o.brain.fromNode, o.brain.toNode)?.crosswalk || world.isOnRoad(o.pos.x, o.pos.z)) continue;
+      if (bay && (Math.abs(o.pos.z - bay.z) > 2 || Math.abs(o.pos.x - bay.x) > 12)) continue;
       const d = Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z);
       if (d < CHAT_REACH) others.push({ o, d });
     }
     if (others.length === 0) return false;
     others.sort((p, q) => p.d - q.d || p.o.id - q.o.id);
-    const three = others.length > 1 && hash01(sim.seed, SALT_CHAT, c.id, 3) < 0.35;
+    const three = !bay && others.length > 1 && hash01(sim.seed, SALT_CHAT, c.id, 3) < 0.35;
     const spots = three
       ? [[0.55, CHAT_OFF - 0.25], [-0.55, CHAT_OFF - 0.25], [0, CHAT_OFF + 0.4]]
       : [[0.5, CHAT_OFF], [-0.5, CHAT_OFF]];
-    const at = spots.map(([a, o]) => ({ x: lx + ux * a! + nx * o!, z: lz + uz * a! + nz * o! }));
+    const side = c.pos.x < others[0]!.o.pos.x ? -0.5 : 0.5;
+    const at = bay
+      ? [{ x: bay.x + side, z: bay.z }, { x: bay.x - side, z: bay.z }]
+      : spots.map(([a, o]) => ({ x: lx + ux * a! + nx * o!, z: lz + uz * a! + nz * o! }));
     for (const p of at) {
       if (!world.isFree(p.x, p.z, 0.4) || world.isOnRoad(p.x, p.z) || Math.abs(world.groundHeight(p.x, p.z) - c.pos.y) > 0.2) return false;
       // Nobody else stopped there already: a bench's sitters, a group, someone at a window.
