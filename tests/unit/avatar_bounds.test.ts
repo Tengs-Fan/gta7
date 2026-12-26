@@ -7,10 +7,11 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import MOVES from '../../src/assets/people/moves.json';
 import { CAST } from '../../src/render/avatars';
+import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { BikeView } from '../../src/render/bikeView';
 import { CrowdView } from '../../src/render/crowd';
 import type { RawMoves } from '../../src/render/people/motions';
-import { ARMS, FINGERS_AT, HEAD, JAW_AT, makeRig, N, PER_HAND, SOFT_AT, type RestBone } from '../../src/render/people/rig';
+import { ARMS, FINGERS_AT, HEAD, JAW_AT, LEGS, makeRig, N, PER_HAND, SOFT_AT, type RestBone } from '../../src/render/people/rig';
 import { ShaderQueue } from '../../src/render/shaderQueue';
 import { playerAppearance } from '../../src/sim/appearance';
 import { Character, Vehicle } from '../../src/sim/entities';
@@ -172,6 +173,37 @@ describe('crowd submission', () => {
     const first = sample();
     for (let i = 0; i < 24; i++) cv.sync([c], 80, 59, dt);
     expect(sample() - first).toBeCloseTo(first - start, 6);
+  });
+
+  it.each([30, 60, 120])('steps down onto the Citybus tread without crossing the saloon floor at %i Hz', async fps => {
+    await loadAssetsFromDisk({ filter: e => e.id === 'veh.car.bus' });
+    try {
+      const cv = await dressed();
+      const bus = new Vehicle(1, 'bus', 0, 0, 0, 0, 0xb03a2e);
+      const c = actor(7, -1.8);
+      c.pos.z = 4.76;
+      c.heading = -Math.PI / 2;
+      // StreetLife gives each alighting passenger a quarter second in seat 1.
+      Object.assign(c, { state: 'inVehicle', vehicle: bus, seat: 1 });
+      const frame = () => cv.sync([c], -4.48, 4.15, 1 / fps);
+      for (let i = 0; i < fps / 4; i++) frame();
+      Object.assign(c, { state: 'normal', vehicle: null, seat: 0 });
+      let overFloor = Infinity, onTread = false;
+      for (let i = 0; i < 1.28 * fps; i++) {
+        frame();
+        const pose = cv.avatars.jointsOf(c)!;
+        const ankle = pose[LEGS[0] + 2]!;
+        const toe = pose[LEGS[0] + 3]!;
+        if (toe.x >= -1.26) overFloor = Math.min(overFloor, toe.y);
+        if (ankle.x < -1.28 && ankle.x > -1.49 && Math.abs(ankle.y - 0.34) < 0.03) onTread = true;
+      }
+      // 44 cm floor and 25 cm tread. The toe is at the sole and the ankle about 9 cm above.
+      expect(overFloor).toBeGreaterThan(0.41);
+      expect(overFloor).toBeLessThan(0.5);
+      expect(onTread).toBe(true);
+    } finally {
+      unloadAssets();
+    }
   });
 
   it.each(['swimming', 'dead', 'inVehicle'] as const)('follows the actual %s pose across tiers', async state => {

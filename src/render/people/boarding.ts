@@ -549,6 +549,14 @@ export const CLIMBS: Readonly<Record<'bus' | 'tractor', Climb>> = {
   },
 };
 
+/** Facing the kerb, plant on the mat before reaching over the lip for the lower tread.
+ * Reversing the driver's long stride slides the leading shoe through the raised floor. */
+export const BUS_ALIGHT: Climb = {
+  ...CLIMBS.bus,
+  ahead: [[0, 1.8, 0, 4.86], [0.20, 1.46, 0.25, 4.84], [0.40, 0.84, 0.446, 4.82], [0.57, 0.38, 0.44, 4.72]],
+  behind: [[0, 1.8, 0, 4.66], [0.36, 1.01, 0.446, 4.66], [0.8, -0.12, 0.44, 4.5]],
+};
+
 /**
  * StreetLife puts a bus passenger in seat 1 while getting on or off. There is no chair
  * there: follow the rounded corner past the driver's box, on through the aisle. With

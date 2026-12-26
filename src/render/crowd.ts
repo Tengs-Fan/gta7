@@ -53,7 +53,7 @@ import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } f
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { inStreetcar, seatOf, STREETCAR_FLOOR, STREETCAR_SIT } from './streetcarSeats';
 import { BoatBoarding, type BoatExit } from './people/boatBoarding';
-import { Boarding, busAisle, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
+import { Boarding, BUS_ALIGHT, busAisle, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
 import { cabinLayout, type CabinLayout, drawnFrame, drawnView, riderSeat, VehicleView, type RiderSeat, type SeatBody } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
 import { gunPartMask, gunPartsShader, MAG_GRAB } from './fx/gunParts';
@@ -5222,9 +5222,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       return;
     }
     // Passengers come down facing out, so the other hand takes the pole on the way down.
-    const lead = passenger && p.dir < 0 ? -side : side;
+    const alighting = passenger && p.dir < 0;
+    const lead = alighting ? -side : side;
     const s = c.appearance.height;
-    const way = CLIMBS[v.kind === 'bus' ? 'bus' : 'tractor'];
+    const way = alighting ? BUS_ALIGHT : CLIMBS[v.kind === 'bus' ? 'bus' : 'tractor'];
     const frame = this.vehicleFrame(v);
     const vrot = S.vrot.extractRotation(frame);
     S.vleft.set(1, 0, 0).transformDirection(vrot);
