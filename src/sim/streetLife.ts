@@ -13,7 +13,7 @@ import { angleDiff, clamp, lerp, moveAngleTowards, pointSegDist, smoothstep } fr
 import { Rng } from '../core/rng';
 import { MARKET as CEDAR_MARKET, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
 import { busStops } from '../world/busStops';
-import { toWorld, worldHeading } from '../world/frame';
+import { localX, localZ, toWorld, worldHeading } from '../world/frame';
 import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
 import { randomAppearance, workwear } from './appearance';
@@ -532,6 +532,7 @@ export class StreetLife {
 
   private findWindows(): void {
     const world = this.sim.world;
+    const elm = [...world.eastElm.values()];
     const add = (x: number, z: number, yaw: number, stall?: true) => {
       if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
       const { best, edge, lx, lz } = this.nearestEdge(x, z);
@@ -559,6 +560,8 @@ export class StreetLife {
         const len = Math.hypot(x1 - x0, z1 - z0);
         for (let s = 2.5; s <= len - 2.5; s += SHOP_STEP) {
           const { x, z } = toWorld(bd.frame, x0 + ((x1 - x0) * s) / len + nx * SHOP_OUT, z0 + ((z1 - z0) * s) / len + nz * SHOP_OUT);
+          // East Elm's painted shutters and counters have their own stops. Keep the other shops on the same building.
+          if (elm.some(({ frame, width }) => Math.abs(localZ(frame, x, z) - SHOP_OUT) < 0.01 && Math.abs(localX(frame, x, z)) <= width / 2)) continue;
           add(x, z, worldHeading(bd.frame, Math.atan2(-nx, -nz)));
         }
       }
@@ -783,6 +786,13 @@ export class StreetLife {
   /** How many stand behind a market's stalls now. */
   get sellers(): number {
     return this.posts.reduce((n, p) => n + (p.stall && p.by && this.browsing(p.by, p) ? 1 : 0), 0);
+  }
+
+  /** East Elm's regulars have their own places. They count towards the crowd cap, but leave room for passers-by. */
+  isElmResident(c: Character): boolean {
+    const b = c.brain;
+    if (!b || c.removed || c.persistent || c.owner !== 'ped' || !c.alive || c.state !== 'normal') return false;
+    return (b.mode === 'browse' && !!b.elm) || (b.mode === 'chat' && this.groups.get(b.group)?.club === true);
   }
 
   private onShift(p: Post): boolean {

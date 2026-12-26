@@ -251,28 +251,34 @@ export class PedSystem {
         else count++;
       }
       const plan = this.planned(me) ? this.plan(me) : null;
-      let target = plan ? Math.round(plan.reduce((n, w) => n + w.want, 0)) : this.targetCount;
+      // Some of Elm's regulars may already be here when he arrives again.
+      let target = plan ? Math.round(plan.reduce((n, w) => n + w.want, 0)) + this.elmResidents : this.targetCount;
+      const addExtra = (came: number) => {
+        count += came;
+        target = Math.min(MOST, target + came);
+      };
       const fill = (among: Wanted[]) => {
         this.tally(among);
         for (let tries = target * 3; count < target && tries > 0; tries--) {
           const w = this.pickWanted(among, (o) => Math.max(0, o.want - o.have));
           if (!w) return;
-          count += this.comeTo(w, sim.rng.chance(0.5), ARRIVE_NEAR, true);
+          count += this.comeTo(w, sim.rng.chance(0.5), ARRIVE_NEAR, true, MOST - count);
         }
       };
-      // Those who are at something on a square or at a market, over and above the strollers.
-      if (plan) for (let came = 1; came > 0; ) {
-        came = this.life.spawnThere(ARRIVE_NEAR, true, count);
-        count += came;
-        target += came;
+      if (plan) {
+        // Those on the squares and along East Elm, over and above the strollers.
+        for (let came = 1; came > 0; ) {
+          came = this.life.spawnThere(ARRIVE_NEAR, true, count);
+          addExtra(came);
+        }
+        while (count < MOST && this.life.spawnPosted(ARRIVE_NEAR, true, 'elm')) addExtra(1);
+        // What he sees first.
+        fill(plan.filter((w) => w.seen));
       }
-      if (plan) for (; count < MOST && this.life.spawnPosted(ARRIVE_NEAR, true, 'elm'); target++) count++;
-      // What he sees first.
-      if (plan) fill(plan.filter((w) => w.seen));
       // Some of them sat on the benches round him (a fifth of the crowd at most).
       for (let k = Math.round(target / 5); k > 0 && count < target && this.life.spawnSeated(ARRIVE_NEAR, true); k--) count++;
       // The sellers at a market's stalls, over and above the strollers.
-      for (; count < MOST && this.life.spawnPosted(ARRIVE_NEAR, true, 'stall'); target++) count++;
+      while (count < MOST && this.life.spawnPosted(ARRIVE_NEAR, true, 'stall')) addExtra(1);
       // An eighth at most stood against the walls and at the bus stops.
       for (let k = Math.round(target / 8); k > 0 && count < target && this.life.spawnPosted(ARRIVE_NEAR, true); k--) count++;
       if (plan) {
@@ -375,12 +381,18 @@ export class PedSystem {
     return wantedRound(sim.world, p.x + dir.x * lead, p.z + dir.z * lead, sim.clock.hours, sim.weather.state.rain, this.density, (x, z) => sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z));
   }
 
+  private get elmResidents(): number {
+    let count = 0;
+    if (this.sim.world.eastElm.size) for (const c of this.sim.characters) if (this.life.isElmResident(c)) count++;
+    return count;
+  }
+
   /** Counts who is on which stretch of `plan`; returns each one's. */
   private tally(plan: Wanted[]): Map<Character, Wanted> {
     const on = new Map<Character, Wanted>();
     const there = this.life.there;
     for (const c of this.sim.characters) {
-      if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped' || there.has(c)) continue;
+      if (c.removed || c.persistent || c.isPlayer || !c.alive || c.owner !== 'ped' || there.has(c) || this.life.isElmResident(c)) continue;
       let best: Wanted | null = null;
       let bd = 11;
       for (const w of plan) {
@@ -403,10 +415,10 @@ export class PedSystem {
     const plan = this.plan(me);
     const on = this.tally(plan);
     const p = me.pos();
-    // Those on their way: there by now, or making for a place he no longer sees, they are free again.
+    // A walker who stops at an Elm post along the way no longer counts towards the street that wanted him.
     for (const [c, k] of this.bound) {
       const goal = plan.find((w) => w.cell.x === k.x && w.cell.z === k.z);
-      if (c.removed || sim.time > k.until || !goal?.seen || Math.hypot(c.pos.x - k.x, c.pos.z - k.z) < 12) this.bound.delete(c);
+      if (c.removed || sim.time > k.until || !goal?.seen || this.life.isElmResident(c) || Math.hypot(c.pos.x - k.x, c.pos.z - k.z) < 12) this.bound.delete(c);
       else goal.due++;
     }
     const hidden = [...on].filter(([c]) => justOut(c) && c.brain!.mode === 'wander' && !this.bound.has(c) && !sim.isVisible(c.pos.x, c.pos.y, c.pos.z));
@@ -443,11 +455,13 @@ export class PedSystem {
       const key = edgeKey(w.cell.a, w.cell.b);
       if (lack(w) > 0) this.short.set(key, (this.short.get(key) ?? 0) + lack(w) / w.cell.length);
     }
-    const target = Math.min(MOST, Math.round(plan.reduce((n, w) => n + w.want, 0) + 2 * short.reduce((n, w) => n + lack(w), 0) + this.life.sellers + this.life.there.size));
+    const wanted = plan.reduce((n, w) => n + w.want, 0) + 2 * short.reduce((n, w) => n + lack(w), 0) + this.life.sellers + this.life.there.size;
     count += this.life.spawnThere(COME_NEAR, false, count);
     if (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'work')) count++;
     while (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'stall')) count++;
     while (count < MOST && this.life.spawnPosted(COME_NEAR, false, 'elm')) count++;
+    // Include both the club queue and the posts filled this tick.
+    const target = Math.min(MOST, Math.round(wanted) + this.elmResidents);
     // Out of the shops on a stretch that is short, by how much it is.
     if (count < MOST) {
       const w = this.pickWanted(short, (o) => (lack(o) > 0.35 ? lack(o) : 0));
@@ -476,7 +490,7 @@ export class PedSystem {
       const goal = near && (near.cell.kind === 'works') === (w.cell.kind === 'works') ? near : undefined;
       const [a, b] = [nodes[w.cell.a]!, nodes[w.cell.b]!];
       const forth = goal ? Math.hypot(b.x - goal.cell.x, b.z - goal.cell.z) < Math.hypot(a.x - goal.cell.x, a.z - goal.cell.z) : sim.rng.chance(0.5);
-      const came = this.comeTo(w, forth, COME_NEAR, false, goal);
+      const came = this.comeTo(w, forth, COME_NEAR, false, MOST - count, goal);
       count += came;
       if (goal) goal.due += came;
     }
@@ -497,7 +511,7 @@ export class PedSystem {
   }
 
   /** Somebody, or two or three together, on the stretch `w`, walking from its a to its b (`forth`) or back; how many came. */
-  private comeTo(w: Wanted, forth: boolean, near: number, inView: boolean, goal: Wanted = w): number {
+  private comeTo(w: Wanted, forth: boolean, near: number, inView: boolean, room: number, goal: Wanted = w): number {
     const sim = this.sim;
     const rng = sim.rng;
     const nodes = sim.world.walk.nodes;
@@ -516,7 +530,7 @@ export class PedSystem {
     if (first.role === 'civilian' && !first.brain!.docker && rng.chance(IN_COMPANY)) {
       const n = rng.chance(IN_THREES) ? 2 : 1;
       const lead = first.brain!;
-      for (let k = 0; k < n; k++) {
+      for (let k = 0; k < n && party.length < room; k++) {
         const side = k === 0 ? 1 : -1;
         const mx = x + uz * side * ABREAST;
         const mz = z - ux * side * ABREAST;
