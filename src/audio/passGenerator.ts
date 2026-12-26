@@ -1,3 +1,4 @@
+import { Rng } from '../core/rng';
 import type { NodeTally } from './tally';
 
 // A single cylinder firing every second revolution at 1,800 rpm, its exhaust
@@ -5,14 +6,21 @@ import type { NodeTally } from './tally';
 // the phase periodic, including the alternator, so the loop has no splice.
 export function generatorCycle(samples: Float32Array): void {
   const tau = 2 * Math.PI;
+  const rng = new Rng(1484);
+  let intake = 0, caseNoise = 0;
   for (let k = 0; k < samples.length; k++) {
     const u = tau * k / samples.length;
     const turn = 15 * u + 0.032 * Math.sin(5 * u) + 0.054 * Math.sin(2 * u);
     const phase = turn % tau;
     const combustion = Math.exp(-phase * 0.94);
     const shell = Math.sin(12 * turn) + 0.69 * Math.sin(17 * turn) + 0.3 * Math.sin(49 * turn);
-    samples[k] = (0.23 * Math.sin(4 * turn) + 0.14 * Math.sin(8 * turn)) * (0.8 + 0.18 * Math.sin(turn))
-      + 0.26 * combustion * (Math.sin(6 * turn) + shell) + 0.032 * Math.sin(3 * turn);
+    // Air rushing round the fan and a rasp behind each exhaust pulse.
+    const noise = 2 * rng.next() - 1;
+    intake += (noise - intake) * 0.48;
+    caseNoise += (intake - caseNoise) * 0.11;
+    const air = (0.061 + 0.23 * combustion) * (intake + 1.3 * caseNoise);
+    samples[k] = (0.2 * Math.sin(4 * turn) + 0.14 * Math.sin(8 * turn)) * (0.8 + 0.18 * Math.sin(turn))
+      + 0.24 * combustion * (Math.sin(6 * turn) + shell) + 0.032 * Math.sin(3 * turn) + air;
   }
 }
 

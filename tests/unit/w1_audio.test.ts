@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AudioEngine } from '../../src/audio/audio';
+import { generatorCycle } from '../../src/audio/passGenerator';
 import { Barks } from '../../src/audio/barks';
 import { DOPPLER_RANGE, dopplerFactor } from '../../src/audio/doppler';
 import { decayTime, echoImpulse, gunEcho } from '../../src/audio/echo';
@@ -579,6 +580,17 @@ describe('a shout is made by the one it belongs to, in a voice of his or her sex
     dice.mockRestore();
     say.mockRestore();
     void audio;
+  });
+});
+
+describe('Coyote Pass generator', () => {
+  it('runs without clipping or a step at the loop boundary', () => {
+    const cycle = new Float32Array(16000);
+    generatorCycle(cycle);
+    const rms = Math.sqrt(cycle.reduce((v, x) => v + x * x, 0) / cycle.length);
+    expect(rms).toBeGreaterThan(0.1);
+    expect(Math.max(...cycle.map(Math.abs))).toBeLessThan(1);
+    expect(Math.abs(cycle[0]! - cycle.at(-1)!)).toBeLessThan(0.16);
   });
 });
 
