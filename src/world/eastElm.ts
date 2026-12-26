@@ -9,17 +9,24 @@ import { ORBIT_BUILDING } from './orbit';
 
 export const EAST_ELM = 'East Elm';
 
+// Facing the counter from the space at its end and the work mat from the front of the bench.
+export const ELM_COOK = { x: -2.33, z: 0.73, yaw: Math.atan2(1, 0.4) };
+export const ELM_TECH = { x: -1.37, z: 1.31, yaw: Math.atan2(-0.23, -0.66) };
+export const ELM_POT = { x: -1.54, z: 0.61, y: 1.226 };
+export const ELM_RADIO = { x: -1.686, z: 0.691, y: 0.953 };
+
 export function onEastElm(layout: CityLayout, x: number, z: number): boolean {
   if (layout.plan.name !== 'lakefront' || layout.seed !== CITY_SEED || x < 158 || x > 335) return false;
   const road = x < 241 ? -175.2 + (x - 157) * 0.237 : -155.1 + (x - 251) * 0.07;
   return Math.abs(z - road) < 11;
 }
 
-type Stand = 'tent' | 'cart' | 'kitchen' | 'books' | 'vinyl' | 'bed';
+type Stand = 'tent' | 'cart' | 'repair' | 'kitchen' | 'books' | 'vinyl' | 'bed';
 export const FOOTPRINT = {
   tent: [2.18, 1.36, 1.18],
   cart: [1.02, 0.65, 1],
   kitchen: [3.6, 0.75, 0.98],
+  repair: [1.89, 0.75, 0.875],
   books: [2.65, 0.85, 0.83],
   vinyl: [2.65, 0.85, 0.83],
   bed: [1.89, 0.75, 0.34],
@@ -56,7 +63,7 @@ const fronts: [number, number, string, number, string, ElmFront['stands'], strin
     0x293e58,
     'LUCK',
     [
-      ['bed', -1.6],
+      ['repair', -1.6],
       ['cart', 0.25],
     ],
   ],

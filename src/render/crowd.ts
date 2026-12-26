@@ -3376,7 +3376,7 @@ export class CrowdView {
       if (d < STARE_NEAR && this.stared && hash(c.id, 47) < 0.85) at = p;
       else if (!at && d < LOOK_NEAR && p.state === 'normal' && hash(c.id, 43) < 0.55) at = p;
     }
-    if (!at && c.act === 'wait' && a.mode === 'move' && a.phone === 0 && hash(c.id, Math.floor(this.time / 3.4 + hash(c.id, 87) * 5)) < 0.45) {
+    if (!at && !b?.elm && c.act === 'wait' && a.mode === 'move' && a.phone === 0 && hash(c.id, Math.floor(this.time / 3.4 + hash(c.id, 87) * 5)) < 0.45) {
       // Is it coming? Up the road, where the near side's traffic comes from.
       a.look.set(Math.sin(c.heading + 1.15), -0.03, Math.cos(c.heading + 1.15));
       a.gaze = 0.9;

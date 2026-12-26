@@ -1,12 +1,16 @@
 // East Elm: weathered shop shutters, hand-painted signs and the things set out along the wall.
-// Three batches for both blocks. Even the blade signs share the shopfront atlas.
+// One atlas across the block, including the interiors, blade signs and the CRT on the bench.
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
-import { type ElmFront } from '../../world/eastElm';
+import { ELM_POT, ELM_RADIO, type ElmFront } from '../../world/eastElm';
 import { toWorld } from '../../world/frame';
 import { ORBIT_DOOR } from '../../world/orbit';
 import { buildOrbit } from './orbit';
+import { drawCafeBleu } from './elmBleu';
+import { drawElmKitchen } from './elmKitchen';
+import { drawNorthStar } from './elmRadio';
+import { drawElmHardware, elmScreen, elmShutter, ElmWindows, type ElmShutter } from './elmWindows';
 import type { CityHalo, CityPool } from '../lightSprites';
 import { GeoBuilder, type RGB } from '../geo';
 import { canvas, noise, toTexture } from '../textures/misc';
@@ -209,20 +213,12 @@ function artwork(fronts: ElmFront[]) {
       rect(554, 191, 147, 33, '#622232');
       text('NO COVER', 628, 217, 24, 136, '#ffd99d');
     }
-    if (kitchen) {
-      rect(0, 95, W, H, '#2e514c');
-      rect(93, 134, 582, 217, '#36261d');
-      for (let r = 0; r < 3; r++) {
-        rect(100, 187 + r * 60, 568, 7, '#a77145');
-        for (let a = 0; a < 20; a++) {
-          const h = rand.int(18, 42);
-          rect(115 + a * 27, 187 + r * 60 - h, 20, h, rand.pick(['#b36c44', '#d7c699', '#79958b']));
-        }
-      }
-      rect(96, 136, 574, 14, '#fff2b0');
-      rect(225, 191, 318, 113, '#192d28');
-      text('HOT SOUP', 384, 244, 48, 275, '#ffdf90');
-      text('BREAD  +  COFFEE    /    FREE', 384, 284, 22, 280, '#f3ebdf');
+    const paint = kitchen ? drawElmKitchen : f.stands[0]![0] === 'repair' ? drawNorthStar : f.name === 'CAFÉ BLEU' ? drawCafeBleu : null;
+    if (paint) {
+      c.save();
+      c.translate(0, 104);
+      paint(c);
+      c.restore();
     }
     rect(0, 0, W, 103, ink);
     for (const y of [7, 95]) rect(10, y, W - 20, 3, '#dbbf81');
@@ -247,7 +243,7 @@ function artwork(fronts: ElmFront[]) {
       c.lineWidth = 4;
       c.strokeStyle = '#ffbf69';
       c.strokeRect(7, 6, 114, H - 12);
-      const chars = [...f.blade, '↓'];
+      const chars = [...f.blade, f.blade === 'CLUB' ? '↓' : '★'];
       chars.forEach((ch, j) => text(ch, 64, 59 + (j * 382) / chars.length, 62, 102, '#fff2c3'));
       c.restore();
     }
@@ -264,6 +260,7 @@ function artwork(fronts: ElmFront[]) {
   rect(0, 0, 152, 62, '#8a232c');
   text('ORBIT', 76, 45, 41, 132, '#ffd176');
   c.restore();
+  drawElmHardware(c);
   noise(c, sheet.width, sheet.height, rand, 40, 1);
   return toTexture(sheet, true, false);
 }
@@ -274,16 +271,23 @@ function pendantOffset(width: number): number {
 
 /** Join the same high-quality light batches as the other shops. */
 export function addEastElmLighting(city: CityView, halos: CityHalo[], pools: CityPool[]): void {
-  for (const { frame, stands, width, blade } of city.world.eastElm.values()) {
+  for (const { frame, stands, width, blade, name } of city.world.eastElm.values()) {
     const stand = stands[0]![0];
     const club = blade === 'CLUB';
-    if (!club && stand !== 'books' && stand !== 'kitchen' && stand !== 'vinyl') continue;
+    const cafe = name === 'CAFÉ BLEU';
+    const repair = stand === 'repair';
+    if (!club && !cafe && !repair && stand !== 'books' && stand !== 'kitchen' && stand !== 'vinyl') continue;
     const normal = { nx: frame.sin, nz: frame.cos };
     const front = toWorld(frame, 0, 0.16);
     pools.push({
       cls: 'lamp', ...front, ...normal, y: CURB_H + 0.032, w: width - 0.55, reach: club ? 4 : 3.5, seed: 0,
-      color: club ? [0.32, 0.064, 0.097] : [0.26, 0.152, 0.063],
+      color: club ? [0.32, 0.064, 0.097] : cafe ? [0.049, 0.182, 0.31] : [0.26, 0.152, 0.063],
     });
+    if (cafe) {
+      const neon = toWorld(frame, -width * 0.342, 0.21);
+      halos.push({ cls: 'lamp', ...neon, y: CURB_H + 2.46, size: 1.32, seed: 0, color: [0.04, 0.39, 0.62] });
+      continue;
+    }
     for (const side of [-1, 1]) {
       const lamp = toWorld(frame, side * (club ? 2.7 : pendantOffset(width)), club ? 1.52 : 1.05);
       halos.push({
@@ -302,6 +306,9 @@ export function buildEastElm(city: CityView): void {
   const g = new GeoBuilder(true);
   const walls = new GeoBuilder();
   const light = new GeoBuilder();
+  const windows = new GeoBuilder();
+  const shutters: ElmShutter[] = [];
+  let tv = -1;
   const rng = new Rng(1824);
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, hex: number) =>
     g.box(x - w / 2, y, z - d / 2, x + w / 2, y + h, z + d / 2, {
@@ -384,10 +391,18 @@ export function buildEastElm(city: CityView): void {
     walls.quad(x - span, 0.22, 0.9, x + span, 0.22, 0.9, x + span, 0.68, 0.9, x - span, 0.68, 0.9, uv(CARDS[kind], strip, 246, 63));
     if (kind === 'kitchen') {
       for (const side of [-1, 1]) {
-        tube(g, [x + side, 0.88, 0.51], [x + side, 1.26, 0.51], 0.22, 0.22, 12, rgb(steel));
-        tube(g, [x + side, 1.26, 0.51], [x + side, 1.3, 0.51], 0.237, 0.2, 14, rgb(0x909594));
-        box(x + side, 1.3, 0.51, 0.1, 0.045, 0.046, iron);
-        for (const offset of [-0.24, 0.24]) box(x + side + offset, 1.18, 0.51, 0.14, 0.034, 0.078, iron);
+        const pot = x + (side < 0 ? ELM_POT.x : 1.02);
+        const z = side < 0 ? ELM_POT.z : 0.51;
+        tube(g, [pot, 0.88, z], [pot, 1.22, z], 0.19, 0.223, 14, rgb(0x879896));
+        for (const h of [0.935, 1.198]) tube(g, [pot, h, z], [pot, h + 0.014, z], 0.223, 0.224, 14, rgb(0xd1ccbb));
+        if (side < 0) {
+          tube(g, [pot, ELM_POT.y, z], [pot, 1.218, z], 0, 0.213, 14, rgb(0xbe5124));
+          for (let i = 1; i <= 7; i++) box(pot + Math.cos(i * 12) * 0.113, 1.228, z + Math.sin(i * 4.1) * 0.127, 0.031, 0.012, 0.028, i % 2 ? 0xf69735 : 0x305923);
+        } else {
+          tube(g, [pot, 1.225, z], [pot, 1.29, z], 0.237, 0, 14, rgb(0xb5b6a5));
+          box(pot, 1.29, z, 0.1, 0.045, 0.046, iron);
+        }
+        for (const offset of [-0.24, 0.24]) box(pot + offset, 1.16, z, 0.14, 0.034, 0.078, iron);
         // Tapered stacks of soup bowls, with a lip on the top one.
         const a = x + side * 0.54;
         for (let j = 0; j < 5; j++) {
@@ -406,7 +421,7 @@ export function buildEastElm(city: CityView): void {
       }
       box(x, 1, 0.69, 0.66, 0.075, 0.044, 0xb07945);
       for (let i = 0; i < 4; i++) box(x - 0.3 + i * 0.2, 0.88, 0.69, 0.038, 0.21, 0.04, 0x8d6035);
-      const urn = x - 1.53;
+      const urn = x - 0.98;
       tube(g, [urn, 0.88, 0.47], [urn, 1.36, 0.47], 0.13, 0.13, 12, rgb(0xa1adac));
       tube(g, [urn, 1.36, 0.47], [urn, 1.405, 0.47], 0.145, 0.024, 12, rgb(iron));
       box(urn, 0.995, 0.64, 0.05, 0.069, 0.144, iron);
@@ -465,7 +480,10 @@ export function buildEastElm(city: CityView): void {
     const fascia = 104;
     const kitchen = f.stands[0]![0] === 'kitchen';
     const shop = f.stands[0]![0];
-    const sheet = kitchen ? light : walls;
+    const repair = shop === 'repair';
+    const cafe = f.name === 'CAFÉ BLEU';
+    const sheet = kitchen || repair || cafe ? windows : walls;
+    if (kitchen || repair) shutters.push(elmShutter(walls, uv, w, kitchen));
     if (f.blade === 'CLUB') {
       const { x, half, h } = ORBIT_DOOR;
       const panel = (left: number, right: number, bottom: number) => {
@@ -508,7 +526,21 @@ export function buildEastElm(city: CityView): void {
       light.quad(1.65, 2.23, 0.085, 3.07, 2.23, 0.085, 3.07, 2.57, 0.085, 1.65, 2.57, 0.085, uv(u + 554, v + 191, 147, 33));
       city.overhangs.addOnWall(-edge, 0, 1, 0, 0, 2 * edge, 1.52, 2.61 + CURB_H, f.frame);
     }
-    if (kitchen || shop === 'books' || shop === 'vinyl') {
+    if (cafe) {
+      // Tiled kickplate, brass dividers, three little stems over the espresso bar.
+      box(0, 0, 0.09, f.width, 0.52, 0.14, 0x123047);
+      for (const x of [-w + 0.22, -1.12, 0.16, w - 0.22]) {
+        box(x, 0.51, 0.092, 0.046, 2.96, 0.094, iron);
+        box(x, 0.51, 0.146, 0.012, 2.96, 0.026, 0xbb8851);
+      }
+      for (const a of [0.56, 0.84, 3.19]) box(0, a, 0.103, f.width - 0.26, 0.047, 0.106, 0x7d633e);
+      for (const x of [0.4, 1.56, 2.63]) {
+        box(x, 2.66, 0.36, 0.016, 0.8, 0.016, iron);
+        tube(g, [x, 2.63, 0.36], [x, 2.85, 0.36], 0.185, 0.044, 9, rgb(0xb17a48));
+        tube(g, [x, 2.6, 0.36], [x, 2.63, 0.36], 0.12, 0.17, 9, rgb(0xffcc75));
+      }
+    }
+    if (kitchen || repair || shop === 'books' || shop === 'vinyl') {
       const d = 1.72,
         edge = w - 0.28;
       for (let k = 0; k < 15; k++) {
@@ -543,7 +575,38 @@ export function buildEastElm(city: CityView): void {
     for (const [kind, x] of f.stands) {
       if (kind === 'tent') tent(x);
       else if (kind === 'cart') cart(x);
-      else if (kind === 'bed') {
+      else if (kind === 'repair') {
+        // The shop's outside bench. The set and lamp occupy one end, leaving the other free at suppertime.
+        const wood = 0x865533;
+        box(x, 0.795, 0.54, 1.91, 0.08, 0.76, wood);
+        box(x, 0.715, 0.87, 1.85, 0.098, 0.053, 0x463325);
+        for (const side of [-1, 1]) {
+          for (const z of [0.27, 0.81]) box(x + 0.8 * side, 0, z, 0.065, 0.8, 0.063, steel);
+          box(x + 0.8 * side, 0.24, 0.53, 0.06, 0.06, 0.59, iron);
+          box(x + 0.43 * side, 0.07, 0.49, 0.54, 0.41, 0.41, 0xb38b5b);
+          box(x + 0.43 * side, 0.235, 0.701, 0.38, 0.116, 0.014, 0xede1ca);
+        }
+        const cx = x + 0.47;
+        box(cx + 0.04, 0.88, 0.45, 0.587, 0.47, 0.428, 0x673c23);
+        box(cx + 0.04, 0.912, 0.667, 0.56, 0.42, 0.036, 0x211f1a);
+        box(cx, 0.961, 0.689, 0.428, 0.368, 0.031, 0xa89c82);
+        box(cx, 0.989, 0.701, 0.392, 0.309, 0.009, 0x242424);
+        tv = elmScreen(windows, uv, cx);
+        for (const y of [1.15, 1.25]) tube(g, [cx + 0.266, y, 0.68], [cx + 0.266, y, 0.717], 0.041, 0.033, 8, rgb(0xbaa887));
+        for (let i = 0; i < 6; i++) box(cx + 0.266, 0.971 + i * 0.019, 0.69, 0.067, 0.007, 0.008, steel);
+        for (const s of [-1, 1]) tube(g, [cx, 1.35, 0.36], [cx + s * 0.285, 1.715, 0.4], 0.007, 0.004, 4, rgb(steel));
+        // A low circuit board below the tip of the driver's bit, with a row of soldered capacitors.
+        box(x - 0.28, 0.876, 0.605, 0.76, 0.008, 0.491, 0x285a4d);
+        box(x - 0.79, 0.875, 0.43, 0.18, 0.033, 0.15, iron);
+        tube(g, [x - 0.79, 0.9, 0.43], [x - 0.89, 1.36, 0.43], 0.018, 0.018, 5, rgb(steel));
+        tube(g, [x - 0.89, 1.36, 0.43], [x - 0.46, 1.51, 0.52], 0.017, 0.017, 5, rgb(iron));
+        tube(g, [x - 0.4, 1.343, 0.565], [x - 0.46, 1.51, 0.52], 0.13, 0.045, 10, rgb(0xbc5421));
+        box(x - 0.086, 0.892, 0.691, 0.246, 0.052, 0.184, 0x332420);
+        box(ELM_RADIO.x, ELM_RADIO.y - 0.008, ELM_RADIO.z, 0.242, 0.008, 0.18, 0x235839);
+        for (const u of [-0.15, -0.116, -0.082]) {
+          tube(g, [x + u, 0.95, 0.658], [x + u, 0.991, 0.658], 0.012, 0.012, 5, rgb(0x7b9277));
+        }
+      } else if (kind === 'bed') {
         box(x, 0, 0.54, 1.9, 0.14, 0.72, 0x565654);
         box(x - 0.2, 0.14, 0.54, 1.41, 0.16, 0.7, 0x875744);
         box(x + 0.7, 0.14, 0.54, 0.4, 0.14, 0.59, 0xa59c83);
@@ -553,7 +616,7 @@ export function buildEastElm(city: CityView): void {
       const x = rng.range(-w + 0.2, w - 0.2),
         z = rng.range(0.75, 2.95);
       // Keep the counters swept. Away from them, cups roll onto their sides and flyers catch at the wall.
-      if ((kitchen || shop === 'books' || shop === 'vinyl') && k < 9) continue;
+      if ((kitchen || repair || cafe || shop === 'books' || shop === 'vinyl') && k < 9) continue;
       if (k % 4 === 0) {
         const end = x + (k % 8 ? 0.125 : -0.115);
         tube(g, [x, 0.032, z], [end, 0.045, z + 0.049], 0.033, 0.044, 7, rgb(k % 8 ? 0x7a4634 : 0xe8decc));
@@ -565,7 +628,7 @@ export function buildEastElm(city: CityView): void {
         g.quad(x - dx + dz, h, z - dz - dx, x + dx + dz, h, z + dz - dx, x + dx - dz, h, z + dz + dx, x - dx - dz, h, z - dz + dx, UV, rgb(rng.pick([0x92897e, 0xd3c6ab, 0xa0978a])));
       }
     }
-    for (const layer of [g, walls, light]) layer.stand(f.frame);
+    for (const layer of [g, walls, light, windows]) layer.stand(f.frame);
   }
   const solid = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -581,14 +644,17 @@ export function buildEastElm(city: CityView): void {
     roughness: 0.65,
   });
   city.kitTextures.push(atlas);
-  city.materials.signs.push(signs);
+  // The white faces over these small shops are painted enamel. Keep their dark grounds legible at night.
   city.add(g.build().translate(0, CURB_H, 0), solid, {
     name: 'elm-pavement',
     shadow: true,
     split: false,
   });
-  city.add(walls.build().translate(0, CURB_H, 0), wall, {
-    name: 'elm-shutters',
-  });
+  const shutterGeo = walls.build().translate(0, CURB_H, 0);
+  city.add(shutterGeo, wall, { name: 'elm-shutters' });
+  const windowGeo = windows.build().translate(0, CURB_H, 0);
+  const interior = new THREE.MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: 0xffffff, emissiveIntensity: 0.44, roughness: 0.34 });
+  city.add(windowGeo, interior, { name: 'elm-windows' });
+  city.elmWindows = new ElmWindows(shutterGeo, windowGeo, interior, signs, shutters, tv, atlas.image.height);
   city.add(light.build().translate(0, CURB_H, 0), signs, { name: 'elm-signs' });
 }

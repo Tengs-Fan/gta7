@@ -19,6 +19,7 @@ import type { QualityTier } from '../quality';
 import type { CityLights } from '../lightSprites';
 import { ironDepth, ironMaterial } from './ironwork';
 import { buildEastElm } from './eastElm';
+import type { ElmWindows } from './elmWindows';
 import { buildGround } from './ground';
 import { GeoBuilder } from '../geo';
 import { Lanterns } from './lanterns';
@@ -42,6 +43,7 @@ export type { CityMaterials, Entrance } from './shared';
 export class CityView {
   readonly group = new THREE.Group();
   orbit?: THREE.Group;
+  elmWindows?: ElmWindows;
   readonly materials: CityMaterials = { facades: new Map(), facadeWalls: [], signs: [], prints: null, storefront: null, decor: null };
   /** The drawn main door of every building with one, by building id (a special's stands in front of its POI marker). */
   readonly entrances = new Map<number, Entrance>();
@@ -268,6 +270,7 @@ export class CityView {
       const pulse = 0.92 + 0.08 * Math.sin(time * (2.1 + (i % 5) * 0.17) + i * 1.73);
       m.emissiveIntensity = 0.35 + night * 3.8 * pulse;
     });
+    this.elmWindows?.update(hours, night, time);
     this.hillSign.update(night);
     this.lanterns.update(lamps);
   }
