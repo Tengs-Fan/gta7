@@ -105,6 +105,7 @@ describe('Les Collines County: drawing the fields', () => {
       expect(low[k]).toBeLessThan(medium[k]);
       expect(software[k]).toBe(0);
       expect(pool(k).instanceMatrix.count).toBe(high[k]);
+      expect(pool(k).instanceColor?.count).toBe(high[k]);
     }
     expect(medium.ring).toBeLessThan(high.ring);
     expect(low.ring).toBeLessThan(medium.ring);

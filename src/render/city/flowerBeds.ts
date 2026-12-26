@@ -127,6 +127,7 @@ export class FlowerBeds {
   private readonly models: THREE.BufferGeometry[] = [];
   private readonly firstOf = new Map<Plant, number>();
   private readonly near: THREE.InstancedMesh[] = [];
+  private readonly plants = new THREE.Group();
   private g = new GeoBuilder(true);
   private readonly stretches: Stretch[] = [];
   private readonly mesh: THREE.Mesh;
@@ -236,7 +237,7 @@ export class FlowerBeds {
     this.stretches[this.stretches.length - 1]!.far[1] = this.g.indexCount;
   }
 
-  /** Adds the far meshes to the city; the whole plants join it with the first update. */
+  /** Keep both instanced materials in the scene for shader warm-up before the first drive past a bed. */
   finish(): void {
     const { mesh } = this;
     mesh.geometry = this.g.build();
@@ -253,9 +254,13 @@ export class FlowerBeds {
       const mesh = new THREE.InstancedMesh(g, k === this.models.length - 1 ? this.hedges : this.material, count[k]!);
       mesh.name = 'park-plants';
       mesh.count = 0;
+      mesh.visible = false;
       mesh.receiveShadow = true;
       this.near.push(mesh);
+      this.plants.add(mesh);
     });
+    this.plants.visible = false;
+    this.group.add(this.plants);
   }
 
   /** The stretches near (x, z) whole, the others in sight far; `reach` as the shop fronts have it. */
@@ -289,13 +294,13 @@ export class FlowerBeds {
       const mesh = this.near[q.model]!;
       mesh.setMatrixAt(mesh.count++, q.m);
     }
+    this.plants.visible = false;
     for (const m of this.near) {
+      m.visible = m.count > 0;
+      if (!m.visible) continue;
+      this.plants.visible = true;
       m.instanceMatrix.needsUpdate = true;
-      if (m.count === 0) m.removeFromParent();
-      else {
-        m.computeBoundingSphere();
-        this.group.add(m);
-      }
+      m.computeBoundingSphere();
     }
   }
 }

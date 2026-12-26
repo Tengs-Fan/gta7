@@ -849,6 +849,8 @@ vec3 sunTurn( vec3 v ) {
     const make = (crop: Pool['crop'], geo: THREE.BufferGeometry, mat: THREE.Material, ring: { value: THREE.Vector4 }, capacity: number, shadow: boolean) => {
       const mesh = new THREE.InstancedMesh(geo, mat, capacity);
       mesh.name = `crops-${crop}`;
+      // Warm the tinted program the first refill uses. Software draws no individual stalks.
+      if (!view.software) mesh.setColorAt(0, this.c);
       mesh.count = 0;
       mesh.visible = false;
       mesh.castShadow = shadow;

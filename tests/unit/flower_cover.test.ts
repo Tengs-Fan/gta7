@@ -5,6 +5,35 @@ import { Rng } from '../../src/core/rng';
 import { FlowerBeds, PLANTS, STREET_SIGHT } from '../../src/render/city/flowerBeds';
 
 describe('the cover of a small bed', () => {
+  it('exposes both near shaders at warm-up and draws the same batches only at close range', () => {
+    const group = new THREE.Group();
+    const flowers = new THREE.MeshStandardMaterial(), hedge = new THREE.MeshStandardMaterial();
+    const beds = new FlowerBeds(group, flowers, hedge);
+    beds.open();
+    beds.plant(0, 0, 0, PLANTS.white, new Rng(1));
+    beds.hedge({ x: 0, z: 1 }, { x: 2, z: 1 }, 0);
+    beds.finish();
+    const near = (visible: boolean) => {
+      const meshes: THREE.InstancedMesh[] = [];
+      const collect = (o: THREE.Object3D) => {
+        if (o instanceof THREE.InstancedMesh) meshes.push(o);
+      };
+      if (visible) group.traverseVisible(collect);
+      else group.traverse(collect);
+      return meshes;
+    };
+    const ready = new Set(near(false));
+    expect(new Set([...ready].map((m) => m.material))).toEqual(new Set([flowers, hedge]));
+    expect(near(true)).toHaveLength(0);
+    for (const x of [0, 50, 0, 400]) {
+      beds.update(x, 0, 110);
+      const active = near(true);
+      expect(active.length).toBe(x === 0 ? 2 : 0);
+      expect(active.every((m) => ready.has(m) && m.count > 0)).toBe(true);
+      expect(new Set(near(false))).toEqual(ready);
+    }
+  });
+
   it('stands in for the plants from the end of their sight to the end of the parks’', () => {
     const group = new THREE.Group();
     const beds = new FlowerBeds(group, new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial());
