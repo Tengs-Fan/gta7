@@ -1184,6 +1184,10 @@ export class GameRenderer {
     return this.driverCabin;
   }
 
+  get driverMirrorCaptures(): number {
+    return this.driverCabin?.group.visible ? this.driverCabin.mirror.captures : 0;
+  }
+
   /** Audio follows the actual return stroke, including under an overpass. */
   get cabinSound() {
     return this.driverCabin?.group.visible && !this.photo ? this.driverCabin.sound : null;

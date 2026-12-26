@@ -128,6 +128,8 @@ class Wing {
 }
 
 export class DriverMirror {
+  /** Completed rear-view draws for this cabin, including the first live picture. */
+  captures = 0;
   readonly group = new THREE.Group();
   /** Additional crowd sightline only on frames where prepare requests a capture. */
   readonly rearFrustum = new THREE.Frustum();
@@ -222,6 +224,7 @@ export class DriverMirror {
       traffic(this.camera);
       renderer.setRenderTarget(this.target);
       renderer.render(scene, this.camera);
+      this.captures++;
       this.material.uniforms.live!.value = this.side;
     } finally {
       for (const root of hidden) root.visible = true;

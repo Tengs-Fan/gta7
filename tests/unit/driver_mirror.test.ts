@@ -148,7 +148,9 @@ describe('cockpit wing mirrors', () => {
     });
     const draw = () => mirror.capture(renderer as unknown as THREE.WebGLRenderer, scene, [mirror.group, effects], traffic);
     expect(look(0)).toBe(true);
+    expect(mirror.captures).toBe(0);
     draw();
+    expect(mirror.captures).toBe(1);
     expect(traffic).toHaveBeenCalledOnce();
     expect(renderer.render).toHaveBeenCalledOnce();
     const target = setTarget.mock.calls[0]![0] as THREE.WebGLRenderTarget;
@@ -159,6 +161,7 @@ describe('cockpit wing mirrors', () => {
     expect(left.material.uniforms.live!.value).toBe(0);
     renderer.render.mockImplementationOnce(() => { throw new Error('lost'); });
     expect(draw).toThrow('lost');
+    expect(mirror.captures).toBe(1);
     expect(setTarget).toHaveBeenLastCalledWith(original, 2, 1);
     expect(scene.matrixWorldAutoUpdate && renderer.shadowMap.autoUpdate && renderer.xr.enabled).toBe(true);
     expect(view.group.visible && mirror.group.visible && smoke.visible).toBe(true);
