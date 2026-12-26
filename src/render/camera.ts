@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
-import { boatBoardTime, boardsFromWater } from '../sim/entry';
+import { boatBoardProgress, boardsFromWater } from '../sim/entry';
+import { SWIM_FLOAT } from '../sim/characterPhysics';
 import { LookoutCamera } from './lookout';
 import { TramCamera } from './tramCamera';
 import { FlightCamera } from './flightCamera';
@@ -26,6 +27,7 @@ import type { Overhangs } from './overhangs';
 import { openingView, sceneView, type SceneView } from './sceneCamera';
 import { FOLIAGE_FADE_FAR, foliageKept, foliagePoints, foliageSpheres } from './props';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
+import { riderMount } from './riders';
 import { crouchDrop } from '../sim/pose';
 
 export type CameraMode = 'play' | 'title';
@@ -206,6 +208,9 @@ const BOOM_OUT = 4;
  * the first frame as the boom's root went over to him beside the car, and 0.5 m a frame after).
  */
 const ENTRY_TIME = 0.5;
+// From across the boat the swim boom may finish on the opposite side of the rail,
+// up to 13 m from the far chase camera. Travel over the open cockpit on the way out.
+const BOAT_EXIT_TIME = 1.12;
 /**
  * The camera's floor (the ground or the sea as drawn under it, 0.35 m down) goes up and down as a critically damped
  * spring of FLOOR_EASE rad/s toward the higher of the floor under it and the floor where it will be FLOOR_LEAD s on,
@@ -657,7 +662,7 @@ export class CameraController {
   private readonly dir = new THREE.Vector3(0, 0, 1);
   private readonly chase = { back: 0, up: 0, pitch: 0 };
   /** The chase camera's weight (see CHASE_LAG): the car it follows, its forward speed last frame, its smoothed acceleration, how far the camera hangs back and its lean. */
-  private chaseCar: unknown = null;
+  private chaseCar: Vehicle | null = null;
   private chaseSpeed = 0;
   private chaseAccel = 0;
   private chaseUsed = 0;
@@ -754,8 +759,8 @@ export class CameraController {
    * and how far the view tilted down to keep him framed from up there, and the floor it was kept above.
    */
   private footView = false;
-  /** While climbing, the boom pivots through the gunwale. Keep the lens clear like a chase camera. */
-  private boardingBoat: Vehicle | null = null;
+  /** While climbing in or stepping off, the boom pivots through the gunwale. Keep the lens clear like a chase camera. */
+  private crossingBoat: Vehicle | null = null;
   private shoulder = FOOT_SHOULDER;
   /** How far out (m) the shoulder the boom runs from stands, eased between FOOT_SHOULDER and FOOT_SHOULDER_AIM. */
   private across = FOOT_SHOULDER;
@@ -880,6 +885,13 @@ export class CameraController {
     const ky = (this.invertY ? -1 : 1) * k;
     if (this.lookout.active) return this.lookout.pan(dx * k, dy * ky);
     if (this.flying) return this.airborne.look(dx * k, dy * ky);
+    // During the crossing, turn both ends of the move with the player's look.
+    // Turning just the destination held the view back and then whipped it round.
+    const crossing = this.wasInVehicle ? this.chaseCar : this.leftCar;
+    if (dx && crossing?.spec.class === 'boat' && this.entryT < (this.wasInVehicle ? ENTRY_TIME : BOAT_EXIT_TIME)) {
+      this.entryPos.applyAxisAngle(THREE.Object3D.DEFAULT_UP, -dx * k);
+      this.entryLook.applyAxisAngle(THREE.Object3D.DEFAULT_UP, -dx * k);
+    }
     if (this.wasInVehicle) {
       this.orbitYaw = wrapAngle(this.orbitYaw - dx * k);
       this.orbitPitch = this.rideIn ? clamp(this.orbitPitch - dy * ky, -0.9, 0.7) : clamp(this.orbitPitch - dy * ky, -0.5, 0.6);
@@ -1048,7 +1060,7 @@ export class CameraController {
     if (dt <= 0 && wasScoped && this.mode === 'play') return;
     this.scoped = false;
     this.footView = false;
-    this.boardingBoat = null;
+    this.crossingBoat = null;
     this.playerFade = 1;
     this.footLift = 0;
     this.footTilt = 0;
@@ -1135,11 +1147,14 @@ export class CameraController {
     if (v && !this.wasInVehicle) {
       // From where the camera stands and looks now (after a reset it starts behind the vehicle instead, see reset()).
       this.entryT = 0;
+      this.leftCar = null;
       toCar(v, cam.position, this.entryPos);
       toCar(v, this.scratch.copy(cam.position).addScaledVector(this.dir, Math.max(1, cam.position.distanceTo(this.target))), this.entryLook);
       this.vehYaw = v.heading;
       this.vehYawVel = 0;
-      this.looked = false;
+      // Boarding from the bow can leave a half turn to get behind the boat. Hold the chosen
+      // view until it gets under way, as when the player turns to look around at the helm.
+      this.looked = v.spec.class === 'boat';
       this.orbitYaw = wrapAngle(this.yaw - v.heading);
       this.orbitPitch = 0;
       this.shoulderSide = 1;
@@ -1153,12 +1168,16 @@ export class CameraController {
       // The follow point starts at his head: eased from the car's (in its body), the boom's root began inside the car.
       this.target.set(p.pos.x, p.pos.y + 1.58 * p.appearance.height - crouchDrop(p) * 0.85, p.pos.z);
       this.dist = this.restBoom;
-      const car = this.chaseCar as Vehicle | null;
+      const car = this.chaseCar;
       if (car && !car.removed) {
         this.leftCar = car;
         this.entryT = 0;
+        if (car.spec.class === 'boat' && p.pos.y <= WATER_Y) this.target.y = WATER_Y - SWIM_FLOAT + 1.6 + this.seaLift;
         toCar(car, cam.position, this.entryPos);
-        toCar(car, this.scratch.copy(cam.position).addScaledVector(this.dir, Math.max(1, cam.position.distanceTo(this.chaseLook))), this.entryLook);
+        // For the short swim boom, use comparable look distances at both ends.
+        // A point 16 m down the course held the tilt back until the last few frames.
+        const depth = car.spec.class === 'boat' ? 3 : Math.max(1, cam.position.distanceTo(this.chaseLook));
+        toCar(car, this.scratch.copy(cam.position).addScaledVector(this.dir, depth), this.entryLook);
       }
     }
     this.wasInVehicle = !!v;
@@ -1271,15 +1290,16 @@ export class CameraController {
       this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
     } else {
       this.deathT = 0;
-      const boat = this.boardingBoat = p.state === 'entering' && p.enterTarget?.spec.class === 'boat' ? p.enterTarget : null;
-      swimming = p.state === 'swimming' || (!!boat && boardsFromWater(p.pos.y));
+      const boat = this.crossingBoat = p.state === 'entering' && p.enterTarget?.spec.class === 'boat' ? p.enterTarget : null;
+      const splash = this.leftCar?.spec.class === 'boat' && p.state === 'normal' && p.pos.y <= WATER_Y;
+      swimming = p.state === 'swimming' || splash || (!!boat && boardsFromWater(p.pos.y));
       // The camera cannot dip under the sea surface, so looking up from the water would lose the swimmer;
       // swimmers cannot aim either, so they keep the wider camera.
       if (swimming && this.pitch > 0.3) this.pitch = 0.3;
       const aim = aiming && !swimming;
       const scope = aim && p.state === 'normal' && p.alive ? WEAPONS[p.inventory.current].scope : undefined;
       if (scope) return this.scopeView(dt, p, scope.zooms[Math.min(scope.zooms.length - 1, Math.max(0, p.scopeLevel))]!, scope.sway, wasScoped);
-      lookOver = !aim && (swimming || p.pos.y < WATER_Y);
+      lookOver = !aim && (swimming || p.pos.y < WATER_Y || !!boat);
       const lying = p.state === 'knocked' || p.state === 'dead';
       // A swimmer rides the drawn swell (CrowdView.swim), the camera eased after him as after a boat.
       this.seaLift = damp(this.seaLift, swimming ? seaHeightAt(this.sea, p.pos.x, p.pos.z) : 0, 3, dt);
@@ -1290,15 +1310,27 @@ export class CameraController {
       const ahead = ease > 1e-6 ? (dt * (1 - ease)) / ease : 0;
       // (Up and down too: falling at 20 m/s it trailed him by 0.9 m.)
       this.scratch.set(p.pos.x + p.vel.x * ahead, p.pos.y + headY + p.vel.y * ahead, p.pos.z + p.vel.z * ahead);
+      // The destination of the hand-over is at the waterline. Following the falling feet
+      // would send that boom through the rail and pull it abruptly back at the splash.
+      if (splash) this.scratch.y = WATER_Y - SWIM_FLOAT + headY;
       // His feet stay put in the sim during the climb. Follow his rise over the rail and the step across
       // to the helm so the chase camera starts looking at the skipper, even from the end of the pier.
+      const climb = boat ? boatBoardProgress(p, boat) : 0;
+      let side = 1;
       if (boat) {
-        const t = p.enterTimer / boatBoardTime(p.pos.y);
-        const k = smoothstep(0, 0.94, t);
-        this.scratch.x += (boat.pos.x - p.pos.x) * k;
-        this.scratch.z += (boat.pos.z - p.pos.z) * k;
+        const t = climb;
+        // From the bow or stern he swims round to the side before pulling in.
+        // A straight pan to the helm left him behind the camera on a long approach.
+        const local = toCar(boat, p.pos, this.aheadFrom);
+        side = local.x < -0.035 ? -1 : 1;
+        local.x += (side * (boat.halfW + 0.43) - local.x) * smoothstep(0, 0.29, t);
+        local.z += (-0.48 - local.z) * smoothstep(0.04, 0.34, t);
+        local.multiplyScalar(1 - smoothstep(0.36, 0.94, t));
+        fromCar(boat, local, this.aheadDir);
+        this.scratch.x = this.aheadDir.x;
+        this.scratch.z = this.aheadDir.z;
         const at = boat.pos.y + 1.18 + this.seaLift;
-        this.scratch.y += (at - this.scratch.y) * smoothstep(0.05, swimming ? 0.64 : 1, t);
+        this.scratch.y += (at - this.scratch.y) * smoothstep(swimming ? 0.19 : 0.05, swimming ? 0.68 : 1, t);
       }
       this.target.lerp(this.scratch, ease);
       this.stepSway(dt, p.vel, aim || swimming || lying);
@@ -1364,6 +1396,18 @@ export class CameraController {
       lookFrom = new THREE.Vector3(this.target.x + rx * out, this.target.y, this.target.z + rz * out);
       const w = this.swayNow;
       this.desired.set(lookFrom.x - this.dir.x * this.dist + w.x, lookFrom.y - this.dir.y * this.dist + this.lift, lookFrom.z - this.dir.z * this.dist + w.z);
+      // Hold a view along the rail until his head rises clear. A boom swinging
+      // straight out over the deck can hide the whole pull-up behind the hull.
+      if (boat && swimming && climb < 0.85) {
+        const local = toCar(boat, this.desired, this.aheadFrom);
+        const hold = smoothstep(0, 0.28, climb) * (1 - smoothstep(0.26, 0.85, climb));
+        const across = side * Math.sin(this.yaw - boat.heading);
+        const edge = Math.min(boat.halfW - 0.08, side * toCar(boat, this.target, this.aheadDir).x - 0.61);
+        const slide = Math.max(0, edge - side * local.x) * hold;
+        local.x += side * slide;
+        local.z += 0.84 * slide * Math.cos(this.yaw - boat.heading) * Math.max(0, across);
+        fromCar(boat, local, this.desired);
+      }
       // (A swimmer on the full setting's lens: see SWIM_BOOM.)
       const speed = swimming || lying ? 0 : Math.hypot(p.vel.x, p.vel.z);
       fovTarget = footFov(this.baseFov, aim, this.zoomLevel === 1, speed) * (1 - wet) + footFov(this.baseFov, aim, true, speed) * wet;
@@ -1472,8 +1516,8 @@ export class CameraController {
       this.heldBy = -1;
     }
     if (onFoot && len > 0.01) {
-      if (lookOver) this.liftSight(sim.world, lookFrom, d, len, dt);
-      if (this.boardingBoat) this.clearBody(sim, this.boardingBoat, lookFrom);
+      if (lookOver) this.liftSight(sim, lookFrom, d, len, dt);
+      else if (this.crossingBoat) this.clearBody(sim, this.crossingBoat, lookFrom);
     } else if (v) {
       this.clearBody(sim, v);
     }
@@ -1492,7 +1536,11 @@ export class CameraController {
     // beside a ramp's back face, and sinking slowly behind him as he dropped off a ramp's lip it held the camera 2 m
     // over its boom until the boom cut in.)
     if (moved <= 3 && dt > 0 && Number.isFinite(this.floorY) && !(onFoot && !lookOver)) {
-      const ahead = floorOf(this.desired.x + mx * (FLOOR_LEAD / dt), this.desired.z + mz * (FLOOR_LEAD / dt));
+      let ahead = floorOf(this.desired.x + mx * (FLOOR_LEAD / dt), this.desired.z + mz * (FLOOR_LEAD / dt));
+      // A boom stopped against a bridge abutment won't reach the road above it.
+      // Looking ahead through that wall lifted the camera clean through the slab.
+      if (ahead > ground && moved > 1e-4 && (this.crossingBoat || v?.spec.class === 'boat' || this.leftCar?.spec.class === 'boat')
+        && sim.world.grid.raycast(this.desired.x, this.desired.y, this.desired.z, mx / moved, 0, mz / moved, moved * FLOOR_LEAD / dt, hit, blocksCamera)) ahead = ground;
       spring(this.floorY, this.floorVel, Math.max(ground, ahead), FLOOR_EASE, dt, this.eased);
       floor = Math.max(ground, this.eased.x);
       this.floorVel = this.eased.x < ground ? 0 : this.eased.v;
@@ -1509,10 +1557,19 @@ export class CameraController {
     else this.perch = this.perchVel = 0;
     // Out of a vehicle: from the chase camera round it to the boom (see ENTRY_TIME).
     if (!v && this.leftCar) {
-      if (this.leftCar.removed || this.entryT >= ENTRY_TIME || !this.footView) this.leftCar = null;
+      const boat = this.leftCar.spec.class === 'boat';
+      if (this.leftCar.removed || this.entryT >= (boat ? BOAT_EXIT_TIME : ENTRY_TIME) || !this.footView) this.leftCar = null;
       else {
-        this.chaseLook.copy(this.desired).addScaledVector(this.dir, Math.max(1, this.desired.distanceTo(this.target)));
-        this.handOver(this.leftCar, dt);
+        this.chaseLook.copy(this.desired).addScaledVector(this.dir, boat ? 2 : Math.max(1, this.desired.distanceTo(this.target)));
+        if (boat) {
+          // Directly over the hull. Orbiting its centre can switch sides mid-arc
+          // as the swimmer falls and his boom shortens against the gunwale.
+          this.crossingBoat = this.leftCar;
+          this.entryT += dt;
+          const t = smoothstep(0, BOAT_EXIT_TIME, this.entryT);
+          this.desired.lerp(fromCar(this.leftCar, this.entryPos, this.scratch), 1 - t);
+          this.chaseLook.lerp(fromCar(this.leftCar, this.entryLook, this.scratch), 1 - t);
+        } else this.handOver(this.leftCar, dt);
         // Its way round the car is checked as the boom is: no wall or car between his head and the lens, nor in its near
         // plane (going round from a chase camera beside an alley's wall, it passed through the wall).
         const d = this.leadDir.copy(this.desired).sub(this.target);
@@ -1522,6 +1579,10 @@ export class CameraController {
           const view = this.leadFrom.copy(this.chaseLook).sub(this.desired).normalize();
           const r = this.footStop(sim, this.target, d, len, view);
           if (r < len) this.desired.copy(this.target).addScaledVector(d, r);
+        }
+        if (boat) {
+          this.clearBody(sim, this.leftCar);
+          this.desired.y = Math.max(this.desired.y, floorOf(this.desired.x, this.desired.z));
         }
         this.dir.copy(this.chaseLook).sub(this.desired).normalize();
       }
@@ -1880,7 +1941,8 @@ export class CameraController {
    * line down to his head needs, on a shorter boom where the one it has would need more than SIGHT_RISE, gliding there
    * (GLIDE_RATE) over the `dt` s of this frame, and the view tilts down with it, keeping him where he was in the frame.
    */
-  private liftSight(world: StaticWorld, lookFrom: THREE.Vector3, d: THREE.Vector3, len: number, dt: number): void {
+  private liftSight(sim: ViewState, lookFrom: THREE.Vector3, d: THREE.Vector3, len: number, dt: number): void {
+    const world = sim.world;
     const h = this.head;
     const p = this.desired;
     const gliding = this.glideOn;
@@ -1925,14 +1987,22 @@ export class CameraController {
     this.glideReach = at === reach ? Infinity : at;
     p.copy(lookFrom).addScaledVector(d, at).add(off);
     this.boom = at / len;
+    // If the hull is at our back, rise to see over the rail while still swimming.
+    // Waiting until F lifted the lens 1.5 m in one frame right beside his head.
+    let rail = 0;
+    for (const v of sim.vehicles) {
+      if (v.removed || v.spec.class !== 'boat') continue;
+      const radius = v.halfL + v.halfW + BODY_CLEAR + BODY_BAND;
+      if (Math.abs(p.x - v.pos.x) <= radius && Math.abs(p.z - v.pos.z) <= radius) rail = Math.max(rail, this.bodyLift(v));
+    }
+    const rise = Math.max(rail, wantY - p.y);
     // Looking up, the free boom ends underwater. Start a climb at the waterline and
     // come down at half speed while the boom swings back out and down underneath it.
-    const rise = Math.max(0, wantY - p.y);
     const low = Math.min(rise, WATER_Y + 0.35 - p.y);
-    this.glideUp = gliding ? Math.max(this.glideUp - most * 0.5, step(Math.max(this.glideUp, low), rise)) : Math.max(0, now.y - p.y);
+    this.glideUp = gliding ? Math.max(this.glideUp - most * 0.5, step(Math.max(this.glideUp, low), rise)) : Math.max(rail, now.y - p.y);
     // Never lower than the line down to his head needs from there.
     const need = sightFloor(world, h.x, h.y, h.z, p.x, Math.max(p.y + this.glideUp, floorAt(world, p.x, p.z, h.y)), p.z);
-    const lift = Math.max(this.glideUp, need - p.y);
+    const lift = Math.max(this.glideUp, need - p.y, this.crossingBoat ? rail : 0);
     this.glideUp = lift > 0 ? this.headroom(world, p, lift) : 0;
     this.footLift += this.glideUp;
     p.y += this.glideUp;
@@ -1942,8 +2012,13 @@ export class CameraController {
     // boom where the shoulder offset can be greater than that depth.
     const h1 = (h.x - p.x) * Math.sin(this.yaw) + (h.z - p.z) * Math.cos(this.yaw);
     const below = Math.atan2(h.y - y1, h1);
-    const tilt = below - Math.atan2(h.y - y0, h0);
-    this.glideTilt = gliding ? clamp(damp(this.glideTilt, tilt, TILT_EASE, dt), tilt - TILT_LAG, tilt + TILT_LAG) : tilt;
+    // At the gunwale the shoulder can be as far away as the boom is long.
+    // Centre the swimmer from above instead of tipping the lens past him.
+    const usual = Math.atan2(h.y - y0, h0);
+    const tilt = this.crossingBoat ? Math.atan2(this.target.y - y1, h1) - this.pitch : below - (usual + (this.pitch - usual) * smoothstep(0, 0.5, rail));
+    const last = this.glideTilt;
+    this.glideTilt = gliding ? clamp(damp(last, tilt, this.crossingBoat ? 24 : TILT_EASE, dt), tilt - TILT_LAG, tilt + TILT_LAG) : tilt;
+    if (this.crossingBoat && gliding) this.glideTilt = clamp(this.glideTilt, last - 2.5 * dt, last + 2.5 * dt);
     // (Never easing him out of the frame: where the rule's own view keeps him in it.)
     const keep = (TILT_KEEP * THREE.MathUtils.degToRad(this.camera.fov)) / 2;
     const exact = this.pitch + tilt;
@@ -2118,23 +2193,37 @@ export class CameraController {
    * as far as a ceiling lets it, and looks at the car from there. The body frame is the vehicle's as drawn: turned,
    * pitched and rolled about the middle of its height.
    */
-  private clearBody(sim: ViewState, v: Vehicle, look = this.chaseLook): void {
+  private bodyLift(v: Vehicle): number {
     const p = this.desired;
     const h = v.spec.height;
     const turn = this.bodyTurn.setFromEuler(this.bodyEuler.set(-v.pitch, v.heading, v.roll, 'YXZ')).invert();
     // A world rise lifts the camera this much in the body frame: no help on a car tipped far over (it is upright again
     // or he is out of it within moments).
     const up = this.scratch.set(0, 1, 0).applyQuaternion(turn).y;
-    if (!(up > 0.5)) return;
+    if (!(up > 0.5)) return 0;
     const local = this.scratch.set(p.x - v.pos.x, p.y - v.pos.y - h / 2, p.z - v.pos.z).applyQuaternion(turn);
     const out = Math.hypot(Math.max(0, Math.abs(local.x) - v.halfW), Math.max(0, Math.abs(local.z) - v.halfL));
     const near = 1 - smoothstep(BODY_CLEAR, BODY_CLEAR + BODY_BAND, out);
-    let lift = (near * Math.max(0, h / 2 + ROOF_CLEAR - local.y)) / up;
+    if (!near) return 0;
+    let rise = Math.max(0, h / 2 + ROOF_CLEAR - local.y) / up;
+    // The sim keeps a boat level. Measure clearance above the pitching deck
+    // at the lens as well, using the hull's drawn up axis (column 1).
+    const drawn = v.spec.class === 'boat' && riderMount(v)?.frame.matrixWorld.elements;
+    if (drawn && drawn[5]! > 0.5) {
+      const y = (p.x - drawn[12]!) * drawn[4]! + (p.y - drawn[13]!) * drawn[5]! + (p.z - drawn[14]!) * drawn[6]!;
+      rise = Math.max(rise, (h + ROOF_CLEAR - y) / drawn[5]!);
+    }
+    return near * rise;
+  }
+
+  private clearBody(sim: ViewState, v: Vehicle, look = this.chaseLook): void {
+    const p = this.desired;
+    let lift = this.bodyLift(v);
     if (!(lift > 1e-4)) return;
     if (sim.world.grid.raycast(p.x, p.y, p.z, 0, 1, 0, lift + 0.3, hit, blocksCamera)) lift = Math.max(0, hit.t - 0.3);
     p.y += lift;
     this.dir.copy(look).sub(p).normalize();
-    if (!this.boardingBoat) this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
+    if (!this.crossingBoat) this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
   }
 
   /**
@@ -2182,7 +2271,7 @@ export class CameraController {
     for (const dy of [-edge, 0, edge]) {
       const from = { x: head.x, y: head.y + dy, z: head.z };
       if (sim.world.grid.raycast(from.x, from.y, from.z, side.x, 0, side.z, wall, hit, blocksCamera)) wall = hit.t;
-      wall = Math.min(wall, this.vehicleHit(sim, from, side, wall, 0, this.boardingBoat));
+      wall = Math.min(wall, this.vehicleHit(sim, from, side, wall, 0, this.crossingBoat));
     }
     // Raised ground (a quay or a deck beside a swimmer, a step up beside him) counts as a wall where it reaches the near
     // plane's bottom edge.
@@ -2205,7 +2294,7 @@ export class CameraController {
   private footStop(sim: ViewState, from: V3, d: V3, len: number, view?: V3, sight = true): number {
     let stop = len;
     if (sim.world.grid.raycast(from.x, from.y, from.z, d.x, d.y, d.z, len, hit, blocksCamera)) stop = Math.max(0, hit.t - WALL_SKIN);
-    stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len, VEHICLE_PAD, this.boardingBoat) - BODY_SKIN), this.shopDoorStop(sim.world, from, d, len));
+    stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len, VEHICLE_PAD, this.crossingBoat) - BODY_SKIN), this.shopDoorStop(sim.world, from, d, len));
     if (this.onLand) {
       stop = Math.min(stop, this.floorStop(sim.world, from, d, stop));
       // Raised ground (a ramp, a deck, a quay) between his head and the lens: the boom is drawn in short of it (in the
@@ -2321,7 +2410,7 @@ export class CameraController {
       for (const sy of [-1, 1]) {
         c.set((fx * n + rx * hx * sx + ux * hy * sy) / len, (fy * n + uy * hy * sy) / len, (fz * n + rz * hx * sx + uz * hy * sy) / len);
         if (sim.world.grid.raycast(px, py, pz, c.x, c.y, c.z, clear, hit, blocksCamera)) clear = hit.t;
-        clear = Math.min(clear, this.vehicleHit(sim, { x: px, y: py, z: pz }, c, clear, 0, this.boardingBoat));
+        clear = Math.min(clear, this.vehicleHit(sim, { x: px, y: py, z: pz }, c, clear, 0, this.crossingBoat));
       }
     }
     return n * (clear / len);
