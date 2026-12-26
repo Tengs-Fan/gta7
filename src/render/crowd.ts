@@ -8,7 +8,7 @@ import type { WeatherState } from '../sim/weather';
 import type { CoverMap } from './rainCover';
 import { umbrellaGeometry } from './rainUmbrella';
 import { rainOnClothes } from './people/wetClothes';
-import { elmAtWork, ElmHands } from './people/elmHands';
+import { CUP_GRIP, elmAtWork, ElmHands } from './people/elmHands';
 import { HandleMotion } from './people/handleMotion';
 import { canopyColour, holdUmbrella, inTheRain, roomAbove } from './people/umbrella';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1158,7 +1158,6 @@ const CARRY_PIXELS = 26;
 /** How the left hand has the cords of a shopping bag, and the right a cup. */
 const BAG_GRIP = gripAt(0, new THREE.Vector3(), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), HAND.grip);
 const RATCHET_GRIP = gripAt(1, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.grip);
-const CUP_GRIP = gripAt(1, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.cup);
 /** Whoever has a cup drinks from it once in this long (s). */
 const SIP_EVERY = 13;
 /** At a bar he drinks from his glass once in this long (s); between, his hand is round it on the counter, this high and this far before the stool and to his right (m). */
@@ -2740,10 +2739,11 @@ export class CrowdView {
     const customer = idles && !c.talk && c.phoneTimer <= 0 ? marketCustomer(c, this.player) : null;
     const alone = calm && !customer && c.role === 'civilian' && !c.isPlayer && c.owner === 'ped' && c.hailTimer <= 0 && !c.talk && !this.speakerOf(c);
     const habit = hash(c.id, 81);
+    const ordering = c.brain?.elm === 'coffee';
     const elm = idles && c.act === 'wait' && c.brain?.mode === 'browse' && c.brain.phase === 1 && c.phoneTimer <= 0 && !c.talk ? c.brain.elm : undefined;
     const job = calm && elmAtWork(c) ? c.brain!.elmJob : undefined;
     const paper = elm === 'reader' || elm === 'vinyl' ? elm : null;
-    const phone = !reaching && calm && !elm && !job && (this.onPhone(c) || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
+    const phone = !reaching && calm && !ordering && !elm && !job && (this.onPhone(c) || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
     const smokes = idles && c.act === 'smoke';
     const drinks = calm && c.sit >= 0.999 && (c.act === 'pint' || c.act === 'whiskey') ? GLASSES[c.act] : null;
     const reads = alone && !elm && !job && !phone && !drinks && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
@@ -2853,6 +2853,7 @@ export class CrowdView {
       }
     }
     if (customer && a.mode === 'talk') this.lookAt(c, customer, 1.4);
+    if (c.brain?.coffee) this.elmHands.prepareCoffee(c, a, c.brain.coffee);
     if (paper && !c.regard && !this.stared) {
       // Trace a line and glance back to the other page, looking up for a passer-by now and then.
       const scan = c.heading + 0.13 * Math.sin(this.time * 2.3);
@@ -3003,7 +3004,8 @@ export class CrowdView {
       free &= ~(1 << this.handles.side);
     }
     if (job && free === 3 && this.tall > CARRY_PIXELS) {
-      const speaking = a.mode === 'talk' ? 1 : 0;
+      const order = c.brain!.coffee;
+      const speaking = a.mode === 'talk' || order ? 1 : 0;
       if (anim) anim.mealPause = moveTowards(anim.mealPause ?? speaking, speaking, this.dt * 2.5);
       const pause = anim?.mealPause ?? speaking;
       if (job === 'cook' && c.shopAct === 3) {
@@ -3017,6 +3019,13 @@ export class CrowdView {
         this.drawShape = job === 'tech' ? KIND.driver : KIND.ladle;
         this.put(this.things, this.elmHands.right, 0xffffff);
         free = job === 'cook' && !speaking ? 1 : 0;
+        if (order) {
+          this.elmHands.coffee(c, b, order);
+          if (!order.guest.brain!.takeaway) {
+            this.drawShape = KIND.cup;
+            this.put(this.things, this.elmHands.left, 0xffffff);
+          }
+        }
       } else {
         this.elmHands.eat(c, b, this.time, pause);
         this.drawShape = KIND.bowl;
@@ -3067,11 +3076,9 @@ export class CrowdView {
     if ((!c.pack && (c.role !== 'civilian' || c.isPlayer)) || c.contact || (c.talk && !c.pack) || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
     let load = this.loads.get(c);
     if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work', c.brain?.kestrel)));
-    // Take the cup away when he leaves the kitchen. As with any drink, a fright can knock it loose.
-    if (c.brain?.elm === 'coffee' && c.act === 'wait') {
-      load.held = KIND.cup;
-      load.heldColour = 0xffffff;
-    }
+    const order = c.brain?.coffee;
+    if (c.brain?.takeaway) load.takeaway ??= this.time + 3.7;
+    const cup = load.takeaway !== undefined || (load.held === KIND.cup && c.brain?.elm !== 'coffee');
     const { left, up, fwd, pole } = S;
     const a = this.act;
     // Sitting, or with his back to a wall, he has his bag beside his feet.
@@ -3099,8 +3106,8 @@ export class CrowdView {
       }
     }
     // A bag can hang from the left hand. A drink, a call or a gesture needs the right one.
-    if (this.weather && (free & 2) && load.held !== KIND.cup && !c.pack && !c.brain?.kestrel && c.state === 'normal' && !a.panic) {
-      const want = inTheRain(c, a, this.weather.rain, this.rainCover) ? 1 : 0;
+    if (this.weather && (free & 2) && !cup && !c.pack && !c.brain?.kestrel && c.state === 'normal' && !a.panic) {
+      const want = !order && inTheRain(c, a, this.weather.rain, this.rainCover) ? 1 : 0;
       load.canopy = moveTowards(load.canopy ?? want, want, this.dt / 0.9);
       if (load.canopy > 0) {
         const clear = roomAbove(c, this.everyone, this.loads);
@@ -3114,23 +3121,24 @@ export class CrowdView {
         took |= 2;
       }
     }
-    if (load.held === null) return took;
-    const side = load.held === KIND.shopping ? 0 : 1;
+    if (!cup && load.held !== KIND.shopping && !order) return took;
     // Running from something, on the ground or with his hands up he lets it go; a hand that is busy only for a moment has it all the same.
     if (a.panic || a.mode === 'fall' || a.mode === 'crouch' || c.state === 'dead') {
-      b.carried(side, side ? CUP_GRIP : BAG_GRIP, S.worn);
-      this.fallen.push({ kind: load.held, colour: load.heldColour, m: S.worn.clone(), v: new THREE.Vector3(c.vel.x * 0.6, 0.6, c.vel.z * 0.6), tip: 0, at: this.time });
-      if (this.fallen.length > FALLEN_MOST) this.fallen.shift();
+      const drop = (side: 0 | 1, kind: Kind, colour: number) => {
+        b.carried(side, side ? CUP_GRIP : BAG_GRIP, S.worn);
+        this.fallen.push({ kind, colour, m: S.worn.clone(), v: new THREE.Vector3(c.vel.x * 0.6, 0.6, c.vel.z * 0.6), tip: 0, at: this.time });
+        if (this.fallen.length > FALLEN_MOST) this.fallen.shift();
+      };
+      if (load.held === KIND.shopping) drop(0, KIND.shopping, load.heldColour);
+      if (cup) drop(1, KIND.cup, load.takeaway ? 0xffffff : load.heldColour);
       load.held = null;
+      load.takeaway = undefined;
       return took;
     }
-    if (side === 0 && load.down === 1) {
+    if (load.held === KIND.shopping && load.down === 1) {
       put(load.held, this.setDown(b, S.worn.identity(), SHOPPING_MIDDLE, SHOPPING_LOW, 1, 1), load.heldColour);
-      return took;
-    }
-    if (!(free & (side ? 2 : 1))) return took;
-    const [sin, cos] = [Math.sin(a.yaw), Math.cos(a.yaw)];
-    if (side === 0) {
+    } else if (load.held === KIND.shopping && (free & 1)) {
+      const [sin, cos] = [Math.sin(a.yaw), Math.cos(a.yaw)];
       // Down his side by its weight: the arm swings a third as far as an empty one.
       const wrist = b.p[ARMS[0] + 2]!;
       const swing = clamp((wrist.x - S.shL.x) * sin + (wrist.z - S.shL.z) * cos, -0.3 * s, 0.3 * s) * 0.33;
@@ -3144,11 +3152,16 @@ export class CrowdView {
       S.worn.makeRotationFromEuler(S.e.set(clamp(-swing * 1.4, -0.2, 0.2), a.yaw, 0, 'YXZ')).setPosition(at);
       if (load.down > 0) this.setDown(b, S.worn, SHOPPING_MIDDLE, SHOPPING_LOW, 1, load.down);
       put(load.held, S.worn, load.heldColour);
-      return took | 1;
+      took |= 1;
+    }
+    if (!(free & 2) || (!cup && !order)) return took;
+    if (order && !cup) {
+      this.elmHands.coffee(c, b, order);
+      return took | 2;
     }
     // A cup before him, the forearm level, and up to his lips for a mouthful now and then.
-    const t = (this.time + hash(c.id, 95) * SIP_EVERY) % SIP_EVERY;
-    const k = a.mode === 'talk' ? 0 : smoothstep(0, 0.9, t) * (1 - smoothstep(2, 3, t));
+    const t = (load.takeaway === undefined ? this.time + hash(c.id, 95) * SIP_EVERY : Math.max(0, this.time - load.takeaway)) % SIP_EVERY;
+    const k = a.mode === 'talk' || order ? 0 : smoothstep(0, 0.9, t) * (1 - smoothstep(2, 3, t));
     const lips = b.lips(S.pc);
     const face = S.d3.set(0, 0, 1).applyQuaternion(b.headTurn(S.q));
     const tip = 0.95 * smoothstep(0.55, 1, k);
@@ -3161,9 +3174,10 @@ export class CrowdView {
     S.wrist.copy(axis);
     this.fist(b, 1, S.pa, S.wrist, pole);
     b.fingers(1, HAND.cup);
+    if (order) this.elmHands.coffee(c, b, order);
     const at = S.d1.setFromMatrixPosition(b.carried(1, CUP_GRIP, S.inst));
     S.worn.makeRotationFromQuaternion(S.q.setFromUnitVectors(UP, S.wrist)).setPosition(at);
-    put(load.held, S.worn, load.heldColour);
+    put(KIND.cup, S.worn, load.takeaway ? 0xffffff : load.heldColour);
     return took | 2;
   }
 

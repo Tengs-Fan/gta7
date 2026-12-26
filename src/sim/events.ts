@@ -60,6 +60,8 @@ export interface SimEvents {
   ferrySignal: { kind: 'bell' | 'horn'; x: number; y: number; z: number };
   generatorCut: { x: number; y: number; z: number };
   ratchet: { x: number; y: number; z: number };
+  /** A quiet exchange at the pickup rail, spatial like other bystanders. */
+  coffee: { speaker: Character; line: 'coffee' | 'thanks' };
   /** `victim`: the driver pulled out of it, when it was jacked. */
   vehicleEnter: { vehicle: Vehicle; character: Character; jacked: boolean; victim: Character | null };
   vehicleExit: { vehicle: Vehicle; character: Character };

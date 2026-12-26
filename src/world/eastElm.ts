@@ -19,6 +19,9 @@ export function elmDinner(hours: number): boolean {
 
 // Facing the counter from the space at its end and the work mat from the front of the bench.
 export const ELM_COOK = { x: -2.33, z: 0.73, yaw: Math.atan2(1, 0.4) };
+// The end of the counter beside the TV shop. A waiting customer leaves the soup marker free.
+export const ELM_COFFEE = { x: -2.22, z: 1.61, take: 1.82, finish: 2.88 };
+export const CUP_RACK = { x: -1.922, z: 0.956, y: 1.058 };
 export const ELM_TECH = { x: -1.37, z: 1.31, yaw: Math.atan2(-0.23, -0.66) };
 export const ELM_POT = { x: -1.54, z: 0.61, y: 1.226 };
 export const ELM_RADIO = { x: -1.686, z: 0.691, y: 0.953 };

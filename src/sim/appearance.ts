@@ -23,6 +23,22 @@ export function isWoman(c: { role: CharacterRole; id: number; man?: boolean; wom
   return (Math.imul(c.id, 2654435761) >>> 0) / 4294967296 < share;
 }
 
+/** Stable visual variations shared with the character renderer. */
+export function appearanceHash(id: number, salt: number): number {
+  let h = Math.imul(id ^ (salt * 0x9e3779b1), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** What a pedestrian already has with them when deciding whether to stop for a drink. */
+export function streetLoad(id: number, woman: boolean) {
+  const a = appearanceHash(id, 91);
+  const b = appearanceHash(id, 92);
+  const worn = woman ? (a < 0.24 ? 'handbag' : a < 0.32 ? 'backpack' : null) : a < 0.17 ? 'backpack' : null;
+  const held = b < 0.13 && worn !== 'handbag' ? 'shopping' : b < 0.21 ? 'cup' : null;
+  return { worn, held } as const;
+}
+
 export function randomAppearance(rng: Rng, role: CharacterRole): Appearance {
   const skin = rng.pick(SKINS);
   switch (role) {

@@ -1,10 +1,10 @@
 // East Elm Kitchen and North Star TV share a pavement. The mechanic finishes work, steps along the
 // bench and eats there with two neighbours. Everyone still belongs to the city's pedestrian pool.
-import { moveAngleTowards, type V2 } from '../core/math';
+import { angleDiff, moveAngleTowards, smoothstep, type V2 } from '../core/math';
 import { Rng } from '../core/rng';
 import { FOUR_OCLOCK_ID, LANE, NOODLES, noodlesOpen } from '../world/country/lanternLane';
 import { KIT_LOOK } from './nightTide';
-import { ELM_COOK, ELM_TECH, elmDinner, KITCHEN_HOURS, REPAIRS, SUPPER } from '../world/eastElm';
+import { ELM_COFFEE, ELM_COOK, ELM_TECH, elmDinner, KITCHEN_HOURS, REPAIRS, SUPPER } from '../world/eastElm';
 import { localX, toWorld, worldHeading, type Frame } from '../world/frame';
 import { hashInts } from '../world/layout';
 import { randomAppearance } from './appearance';
@@ -40,6 +40,7 @@ const LEAVE = 108;
 export class ElmLife {
   private readonly jo: Shift;
   private readonly night: Shift;
+  private readonly pickup: V2;
   private readonly shifts: Shift[];
 
   constructor(private readonly sim: Sim, life: StreetLife) {
@@ -55,6 +56,7 @@ export class ElmLife {
       const escape = toWorld(frame, x + Math.sign(x) * 1.9, 3.4);
       return { ...p, job, yaw: worldHeading(frame, yaw), edge: sameSide ? [b, a] : [a, b], pavement: { x: lx, z: lz }, escape };
     };
+    this.pickup = toWorld(kitchen, ELM_COFFEE.x, ELM_COFFEE.z);
     this.jo = { start: KITCHEN_HOURS.from, finish: KITCHEN_HOURS.until, place: at(kitchen, 'cook', ELM_COOK), shirt: 0xc94c33, woman: true };
     // The window is down a side lane. Its entrance faces the first block of
     // Pacific Way, with a narrow staff aisle on the far side of the counter.
@@ -132,9 +134,57 @@ export class ElmLife {
     this.assign(b, p);
   }
 
+  /** The coffee drinker keeps their spot under North Star's awning during this short walk. */
+  collectCoffee(c: Character, b: PedBrain, dt: number): boolean {
+    const cook = this.cook;
+    c.moveSpeed = 0;
+    if (!b.coffee && cook?.shopAct !== 3) b.waitTimer += dt;
+    if (!cook) {
+      // If the crowd nudged Jo off her mark she can step back before the order times out.
+      this.endCoffee(b);
+      const jo = this.jo.person;
+      return !!jo && !jo.removed && jo.brain?.elmJob === 'cook' && this.enabled;
+    }
+    const d = distance(c.pos, this.pickup);
+    if (d > (b.coffee ? 0.12 : 0.036)) {
+      if (b.coffee) {
+        this.endCoffee(b);
+        if (b.takeaway) return true;
+      }
+      this.sim.peds.steerTo(c, this.pickup.x, this.pickup.z, Math.min(1.3, 6 * d), dt);
+      return true;
+    }
+    const yaw = Math.atan2(cook.pos.x - c.pos.x, cook.pos.z - c.pos.z);
+    c.heading = moveAngleTowards(c.heading, yaw, 4 * dt);
+    // Jo takes the player's order first. Leave time to face each other before reaching.
+    if (cook.shopAct === 3 || Math.abs(angleDiff(c.heading, yaw)) > 0.04) return true;
+    const order = b.coffee ??= { cook, guest: c, elapsed: 0 };
+    c.regard = cook;
+    cook.brain!.coffee = order;
+    const before = order.elapsed;
+    order.elapsed += dt;
+    if (before < 0.24 && order.elapsed >= 0.24) this.sim.events.emit('coffee', { speaker: cook, line: 'coffee' });
+    if (!b.takeaway && order.elapsed >= ELM_COFFEE.take) {
+      b.takeaway = true;
+      this.sim.events.emit('coffee', { speaker: c, line: 'thanks' });
+    }
+    if (order.elapsed >= ELM_COFFEE.finish) this.endCoffee(b);
+    return true;
+  }
+
+  endCoffee(b: PedBrain): void {
+    if (!b.coffee) return;
+    const { guest, cook } = b.coffee;
+    if (guest.brain) guest.brain.coffee = undefined;
+    if (cook.brain) cook.brain.coffee = undefined;
+    if (guest.regard === cook) guest.regard = null;
+    if (cook.regard === guest) cook.regard = null;
+  }
+
   serve(seconds: number, c = this.cook): void {
     if (!c) return;
     const b = c.brain!;
+    this.endCoffee(b);
     b.waitTimer = Math.min(2.1, seconds);
     b.modeTimer = seconds;
     c.shopAct = 3;
@@ -212,6 +262,7 @@ export class ElmLife {
     const s = this.shifts.find(s => s.person === c);
     const p = b.elmJob === 'diner' ? s?.supper : s?.place;
     if (p && c.alive && distance(c.pos, p) < 0.7) b.elmExit = { walk: p.pavement, run: p.escape, left: 2 };
+    this.endCoffee(b);
     b.elmJob = undefined;
     b.windowCook = undefined;
     c.shopAct = 0;
@@ -250,6 +301,7 @@ export class ElmLife {
     const goal = s.wayIn?.[0] ?? p;
     const d = distance(c.pos, goal);
     if (d > (b.phase === 1 ? 0.14 : 0.025)) {
+      this.endCoffee(b);
       b.phase = 0;
       b.mode = 'browse';
       c.regard = null;
@@ -265,8 +317,12 @@ export class ElmLife {
       b.modeTimer = Math.max(0, b.modeTimer - dt);
       if (b.modeTimer === 0) c.shopAct = 0;
       const player = this.sim.player;
-      c.regard = distance(player.pos, p) < 4.3 ? player : null;
-      if (c.regard && c.shopAct === 3) yaw = Math.atan2(player.pos.x - p.x, player.pos.z - p.z);
+      if (b.coffee?.guest.removed) this.endCoffee(b);
+      c.regard = b.coffee?.guest ?? (distance(player.pos, p) < 4.3 ? player : null);
+      if (c.regard && (b.coffee || c.shopAct === 3)) {
+        const face = Math.atan2(c.regard.pos.x - p.x, c.regard.pos.z - p.z);
+        yaw = b.coffee ? p.yaw + angleDiff(p.yaw, face) * smoothstep(0.5, 1.45, b.coffee.elapsed) : face;
+      }
     } else if (p.job !== 'tech') {
       // Face a different guest every few seconds. A late arrival can still join their conversation.
       const other = this.partner(c);

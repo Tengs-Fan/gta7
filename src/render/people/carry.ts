@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { PedBrain } from '../../sim/brains';
 import type { Appearance } from '../../sim/entities';
-import { hash } from './body';
+import { appearanceHash as hash, streetLoad } from '../../sim/appearance';
 import { ARMS, CHEST, CLAVICLES, NECK, SPINE, SPINE1, V, type Rig } from './rig';
 
 export const KIND = { backpack: 0, handbag: 1, shopping: 2, cup: 3, driver: 4, spoon: 5, bowl: 6, ladle: 7, ratchet: 8 } as const;
@@ -15,6 +15,8 @@ export interface Load {
   held: typeof KIND.shopping | typeof KIND.cup | null;
   wornColour: number;
   heldColour: number;
+  /** Time to take the first sip with the right hand. A bag stays in the left. */
+  takeaway?: number;
   /** How far the bag is set down beside him (0..1), once he has been drawn. */
   down?: number;
   /** From gathered to raised, including lifting the still-folded shaft. */
@@ -38,9 +40,9 @@ export function loadOf(id: number, woman: boolean, wear: Appearance['wear'], wor
     wornColour: of(TRAIL_PACKS, 93),
     heldColour: 0xfff4dc,
   };
-  const [a, b] = [hash(id, 91), hash(id, 92)];
-  const worn = wear || works ? null : woman ? (a < 0.24 ? KIND.handbag : a < 0.32 ? KIND.backpack : null) : a < 0.17 ? KIND.backpack : null;
-  const held = wear || works ? null : b < 0.13 && worn !== KIND.handbag ? KIND.shopping : b < 0.21 ? KIND.cup : null;
+  const load = wear || works ? null : streetLoad(id, woman);
+  const worn = load?.worn ? KIND[load.worn] : null;
+  const held = load?.held ? KIND[load.held] : null;
   return { worn, held, wornColour: worn === KIND.handbag ? of(HANDBAGS, 93) : of(PACKS, 93), heldColour: held === KIND.cup ? 0xffffff : of(SHOPPING, 94) };
 }
 

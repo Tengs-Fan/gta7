@@ -12,10 +12,11 @@ import { Character } from '../../src/sim/entities';
 import { bellSwing } from '../../src/sim/lastSailing';
 import { CUTOFF, GENERATOR } from '../../src/world/country/passWatch';
 import { FERRY_BELL } from '../../src/world/country/southCove';
-import { ELM_COOK, ELM_POT, ELM_RADIO, ELM_TECH } from '../../src/world/eastElm';
+import { smoothstep } from '../../src/core/math';
+import { ELM_COFFEE, ELM_COOK, ELM_POT, ELM_RADIO, ELM_TECH } from '../../src/world/eastElm';
 import { ARM, BELL_PIN, KNOT_STEP, LANYARD, leverAngle } from '../../src/render/country/handlePoints';
 import { LADLE } from '../../src/render/people/carry';
-import { elmAtWork, ElmHands } from '../../src/render/people/elmHands';
+import { CUP_BASE, CUP_GRIP, elmAtWork, ElmHands } from '../../src/render/people/elmHands';
 import { Body, makeAct } from '../../src/render/people/body';
 import { HandleMotion } from '../../src/render/people/handleMotion';
 import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
@@ -138,6 +139,41 @@ describe('scanned bodies', () => {
     c.speed = 0;
     c.state = 'entering';
     expect(h.begin(c)).toBe(false);
+  });
+
+  it('supports the cup from pickup and brings both hands together at the pass', () => {
+    const hands = new ElmHands(), matrix = new THREE.Matrix4();
+    const cup = new THREE.Vector3(), contact = new THREE.Vector3();
+    const face = Math.atan2(ELM_COFFEE.x - ELM_COOK.x, ELM_COFFEE.z - ELM_COOK.z);
+    let gap = 0;
+    for (const k of [0.9, 1.07]) for (let i = 0; i < rigs.length; i++) {
+      const cook = new Character(6, 'civilian', ELM_COOK.x, 0, ELM_COOK.z, playerAppearance(0, 'Lee'));
+      const guest = new Character(7, 'civilian', ELM_COFFEE.x, 0, ELM_COFFEE.z, playerAppearance(0, 'Lee'));
+      const a = make(i, cook.id, k), b = make(i, guest.id, k);
+      const order = { cook, guest, elapsed: 0 };
+      const brain = cook.brain = makeBrain('browse');
+      brain.spotX = a.act.x = cook.pos.x;
+      brain.spotZ = a.act.z = cook.pos.z;
+      brain.spotYaw = ELM_COOK.yaw;
+      b.act.x = guest.pos.x;
+      b.act.z = guest.pos.z;
+      b.act.yaw = guest.heading = face - Math.PI;
+      for (const act of [a.act, b.act]) act.grounded = act.near = true;
+      for (let j = 0; j <= 54; j++) {
+        const t = order.elapsed = j / 30;
+        a.act.yaw = cook.heading = ELM_COOK.yaw + (face - ELM_COOK.yaw) * smoothstep(0.5, 1.45, t);
+        a.act.look.set(Math.sin(face), 0, Math.cos(face));
+        hands.prepareCoffee(cook, a.act, order);
+        a.body.pose(a.act, 1 / 30, t, j === 0, flat);
+        b.body.pose(b.act, 1 / 30, t, j === 0, flat);
+        hands.coffee(cook, a.body, order);
+        hands.coffee(guest, b.body, order);
+        cup.setFromMatrixPosition(hands.left);
+        if (t >= 0.73) gap = Math.max(gap, cup.distanceTo(contact.setFromMatrixPosition(a.body.carried(0, CUP_BASE, matrix))));
+        if (t >= 1.72) gap = Math.max(gap, cup.distanceTo(contact.setFromMatrixPosition(b.body.carried(1, CUP_GRIP, matrix))));
+      }
+    }
+    expect(gap).toBeLessThan(0.018);
   });
 
   it('puts the ladle in the pot, turns the driver on the board and raises a spoonful from a level bowl', () => {

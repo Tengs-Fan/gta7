@@ -223,3 +223,108 @@ describe('The kitchen and the TV shop on East Elm', () => {
     }
   });
 });
+
+describe('Coffee at the end of the counter', () => {
+  function regular() {
+    const { sim, look } = visit(14, kitchen, 13);
+    const customer = sim.characters.find((c) => !c.removed && c.brain?.elm === 'coffee')!;
+    const jo = sim.peds.elm!.cook!;
+    const b = customer.brain!;
+    const voices: string[] = [];
+    sim.events.on('coffee', ({ speaker, line }) => voices.push(speaker.id + ' ' + line));
+    return { sim, look, customer, jo, b, voices };
+  }
+
+  it.each([30, 60])('walks up empty handed, receives a cup from Jo and takes it back to the awning at %i Hz', (hz) => {
+    const { sim, look, customer, jo, b, voices } = regular();
+    const marker = sim.interactions.markers.find(m => m.kind === 'kitchen')!;
+    const home = { ...customer.pos };
+    if (hz === 30) sim.weather.override('rain', 0);
+    let stride = 0, closest = Infinity, served = false, returned = false;
+    for (let i = 0; i < hz * 18; i++) {
+      const last = { ...customer.pos };
+      step(sim, 1 / hz, look, 1 / hz);
+      stride = Math.max(stride, distance(customer.pos, last));
+      closest = Math.min(closest, distance(customer.pos, marker));
+      if (b.coffee && !b.takeaway) expect(jo.brain!.coffee).toBe(b.coffee);
+      if (b.takeaway && !served) {
+        expect(jo.regard).toBe(customer);
+        expect(customer.regard).toBe(jo);
+        expect(distance(customer.pos, jo.pos)).toBeLessThan(1.1);
+        expect(voices).toEqual([jo.id + ' coffee', customer.id + ' thanks']);
+        served = true;
+      }
+      if (served && customer.act === 'wait') {
+        returned = true;
+        break;
+      }
+    }
+    expect(stride * hz).toBeLessThan(2);
+    expect(closest).toBeGreaterThan(marker.radius + customer.radius);
+    expect(returned).toBe(true);
+    expect(distance(home, customer.pos)).toBeLessThan(0.26);
+    expect(b.takeaway).toBe(true);
+    expect(b.coffee).toBeUndefined();
+    expect(jo.brain!.coffee).toBeUndefined();
+    expect(jo.shopAct).toBe(0);
+  });
+
+  it('steers a walk-in to the awning even when the player is across the street', () => {
+    const { sim, look, customer, b, voices } = regular();
+    const home = { ...customer.pos };
+    const across = toWorld(kitchen, 0, 25);
+    teleport(sim, across.x, across.z);
+    Object.assign(customer.pos, toWorld(kitchen, -3.54, 3.4));
+    b.phase = 0;
+    b.waitTimer = -22;
+    customer.act = 'none';
+    customer.moveSpeed = 1.4;
+    step(sim, 5, look);
+    expect(distance(customer.pos, home)).toBeLessThan(0.26);
+    expect(customer.moveSpeed).toBe(0);
+    expect(customer.act).toBe('wait');
+    expect(voices).toEqual([]);
+    const near = toWorld(kitchen, 0, 10);
+    teleport(sim, near.x, near.z);
+    step(sim, 7, look);
+    expect(b.takeaway).toBe(true);
+    expect(voices).toHaveLength(2);
+  });
+
+  it("gives the player's meal priority without sending the waiting customer away", () => {
+    const { sim, look, jo, b, customer, voices } = regular();
+    b.waitTimer = 0;
+    step(sim, 2.5, look);
+    expect(b.coffee?.cook).toBe(jo);
+    const at = toWorld(kitchen, 0, 1.45);
+    teleport(sim, at.x, at.z);
+    sim.player.health = 20;
+    sim.interactions.interact();
+    expect(sim.player.health).toBe(60);
+    expect(jo.regard).toBe(sim.player);
+    expect(b.coffee).toBeUndefined();
+    expect(b.takeaway).toBeUndefined();
+    step(sim, 1, look);
+    expect(jo.regard).toBe(sim.player);
+    expect(b.elm).toBe('coffee');
+    sim.peds.elm!.serve(12.6);
+    step(sim, 16, look);
+    expect(b.takeaway).toBe(true);
+    expect(voices.filter(s => s === customer.id + ' thanks')).toHaveLength(1);
+  });
+
+  it.each(['closing', 'violence'])('releases both people before the handover on %s', (reason) => {
+    const { sim, look, customer, jo, b, voices } = regular();
+    b.waitTimer = 0;
+    step(sim, 2.5, look);
+    expect(jo.brain!.coffee?.guest).toBe(customer);
+    if (reason === 'closing') sim.clock.set(23);
+    else sim.peds.onViolence(customer.pos.x, customer.pos.z, sim.player, 5);
+    step(sim, 1.8, look);
+    expect(b.coffee).toBeUndefined();
+    expect(jo.brain!.coffee).toBeUndefined();
+    expect(b.elm).toBeUndefined();
+    expect(b.takeaway).toBeUndefined();
+    expect(voices).not.toContain(customer.id + ' thanks');
+  });
+});

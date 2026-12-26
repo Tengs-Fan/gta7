@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
-import { ELM_POT, ELM_RADIO, type ElmFront } from '../../world/eastElm';
+import { CUP_RACK, ELM_POT, ELM_RADIO, type ElmFront } from '../../world/eastElm';
 import { toWorld } from '../../world/frame';
 import { ORBIT_DOOR } from '../../world/orbit';
 import { buildOrbit } from './orbit';
@@ -378,6 +378,14 @@ export function buildEastElm(city: CityView): void {
         }
         tube(g, [a, 1.084, 0.63], [a, 1.02, 0.63], 0.107, 0, 12, rgb(0x91866e));
       }
+      // A rail carries the cups by their rims, leaving room underneath for Jo's palm.
+      const rack = x + CUP_RACK.x, rim = CUP_RACK.y + 0.102;
+      box(rack + 0.17, 0.875, 0.795, 0.066, rim - 0.86, 0.052, iron);
+      box(rack + 0.078, rim - 0.012, 0.795, 0.25, 0.025, 0.04, 0x919e99);
+      for (const side of [-1, 1]) box(rack + side * 0.046, rim - 0.01, 0.897, 0.011, 0.012, 0.209, 0xc6d1cc);
+      tube(g, [rack, CUP_RACK.y, 0.853], [rack, rim, 0.853], 0.03, 0.041, 12, rgb(0xe5dfd1));
+      tube(g, [rack, rim - 0.078, 0.853], [rack, rim - 0.023, 0.853], 0.034, 0.041, 12, rgb(0x96623c));
+      tube(g, [rack, rim, 0.853], [rack, rim + 0.012, 0.853], 0.044, 0.038, 12, rgb(iron));
       // A slatted bread basket, takeaway cups and the hot coffee urn.
       box(x, 0.88, 0.49, 0.66, 0.09, 0.42, wood);
       for (let j = 0; j < 5; j++) {

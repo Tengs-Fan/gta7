@@ -20,6 +20,8 @@ export type Outlet = (pan: number, cutoff: number) => AudioNode;
 
 /** Seconds before a kind of shout may come again. */
 export const BARK_COOLDOWN: Readonly<Record<BarkKind, number>> = {
+  coffee: 16,
+  thanks: 16,
   greet: 12,
   hurt: 1.5,
   jacked: 2,
@@ -89,7 +91,7 @@ export class Barks {
   /** Until when each speaker is still talking (by id). */
   private readonly busy = new Map<number, number>();
   /** The shout each speaker is at, and since when (by id). */
-  private readonly shouts = new Map<number, { buffer: AudioBuffer; at: number }>();
+  private readonly shouts = new Map<number, { buffer: AudioBuffer; at: number; source: AudioBufferSourceNode }>();
   private curve: Float32Array<ArrayBuffer> | null = null;
 
   constructor(
@@ -110,25 +112,35 @@ export class Barks {
     const now = this.ctx.currentTime;
     if (now - this.last < BARK_GAP || now - (this.lastOf.get(kind) ?? -Infinity) < BARK_COOLDOWN[kind] || now < (this.busy.get(who) ?? 0)) return false;
     const megaphone = kind === 'pullOver' || kind === 'marina';
-    const s = this.place(x, y, z, megaphone ? 14 : 6, megaphone ? MEGAPHONE_RANGE : RANGE);
+    const byCounter = kind === 'coffee' || kind === 'thanks';
+    const s = byCounter ? this.place(x, y, z, 3, 13) : this.place(x, y, z, megaphone ? 14 : 6, megaphone ? MEGAPHONE_RANGE : RANGE);
     if (!s) return false;
     const lines = barkVoice(kind, who, woman);
     const id = lines[Math.floor(Math.random() * lines.length)]!;
     this.last = now;
     this.lastOf.set(kind, now);
     if (this.busy.size > 200) for (const [k, t] of this.busy) if (t < now) this.busy.delete(k);
-    this.busy.set(who, now + SPEECH.clips[id]! + 1);
+    const until = now + SPEECH.clips[id]! + 1;
+    this.busy.set(who, until);
     const out = this.outlet(s.pan, s.cutoff);
     const gain = (megaphone ? MEGAPHONE_LEVEL : LEVEL) * s.gain;
     this.bank.load(id).then(
       (buffer) => {
+        if (this.busy.get(who) !== until) return;
         for (const [k, v] of this.shouts) if (this.ctx.currentTime > v.at + v.buffer.duration) this.shouts.delete(k);
-        this.shouts.set(who, { buffer, at: this.ctx.currentTime });
-        this.play(buffer, out, gain, megaphone);
+        const source = this.play(buffer, out, gain, megaphone);
+        this.shouts.set(who, { buffer, at: this.ctx.currentTime, source });
       },
       () => undefined,
     );
     return true;
+  }
+
+  /** Yield this speaker to a conversation, including a street line still being loaded. */
+  silence(who: number): void {
+    this.busy.delete(who);
+    this.shouts.get(who)?.source.stop(this.ctx.currentTime);
+    this.shouts.delete(who);
   }
 
   /** The mouth of `who` into `out` while he shouts something; false when he is not. */
@@ -155,7 +167,7 @@ export class Barks {
     return true;
   }
 
-  private play(buffer: AudioBuffer, out: AudioNode, level: number, megaphone: boolean): void {
+  private play(buffer: AudioBuffer, out: AudioNode, level: number, megaphone: boolean): AudioBufferSourceNode {
     const ctx = this.ctx;
     let into = out;
     if (megaphone) {
@@ -182,5 +194,6 @@ export class Barks {
     src.connect(g);
     this.tally?.track('voice', src);
     src.start(ctx.currentTime);
+    return src;
   }
 }

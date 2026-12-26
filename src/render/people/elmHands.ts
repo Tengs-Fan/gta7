@@ -2,19 +2,22 @@
 // coordinates as the shop furniture, then solved on the actual shoulders of each scanned body.
 import { Matrix4, Vector3 } from 'three';
 import { smoothstep } from '../../core/math';
+import type { PedBrain } from '../../sim/brains';
 import type { Character } from '../../sim/entities';
 import { NOODLES } from '../../world/country/lanternLane';
-import { ELM_COOK, ELM_POT, ELM_RADIO, ELM_TECH } from '../../world/eastElm';
-import type { Body } from './body';
-import { LADLE } from './carry';
+import { CUP_RACK, ELM_COFFEE, ELM_COOK, ELM_POT, ELM_RADIO, ELM_TECH } from '../../world/eastElm';
+import type { Act, Body } from './body';
+import { CUP, LADLE } from './carry';
 import { GRASP, gripAt, HAND } from './hands';
 import { ARMS } from './rig';
 
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
+export const CUP_GRIP = gripAt(1, new Vector3(), Z, Y, HAND.cup);
 const TOOL = gripAt(1, new Vector3(), Z, Y, HAND.grip);
 const BOWL = gripAt(0, new Vector3(0, -0.049, -0.025), Z, X, HAND.open, undefined, GRASP.along, 0.017);
+export const CUP_BASE = gripAt(0, new Vector3(0, -CUP.held, -0.012), Z, X, HAND.open, undefined, GRASP.along, 0.013);
 const STEADY = gripAt(0, new Vector3(), Z, new Vector3(-1, 0, 0), HAND.open, undefined, GRASP.along, 0.015);
 
 export function elmAtWork(c: Character): boolean {
@@ -78,6 +81,47 @@ export class ElmHands {
       place.y = c.pos.y + 0.9;
       pole.set(Math.cos(c.heading), -1.2, -Math.sin(c.heading));
       body.hold(0, frame.makeRotationY(c.heading).setPosition(place), STEADY, pole);
+    }
+  }
+
+  /** Look down for the handoff. The cook shifts her weight towards the rail with both feet planted. */
+  prepareCoffee(c: Character, act: Act, order: NonNullable<PedBrain['coffee']>): void {
+    const t = order.elapsed;
+    const receive = smoothstep(0.1, 0.64, t) * (1 - smoothstep(1.94, 2.52, t));
+    act.look.y -= 0.62 * receive;
+    act.look.normalize();
+    act.gaze = 1;
+    if (c === order.cook) {
+      const reach = smoothstep(0.16, 0.71, t) * (1 - smoothstep(1.16, ELM_COFFEE.take, t));
+      act.lunge = reach * 0.109;
+      act.crouch = reach * 0.083;
+    }
+  }
+
+  /** One upright cup, supported from below until the guest closes their right hand around it. */
+  coffee(c: Character, body: Body, order: NonNullable<PedBrain['coffee']>): void {
+    const { frame, place, pole, ahead, side } = this;
+    const { cook, guest, elapsed: t } = order;
+    const station = cook.brain!;
+    const angle = station.spotYaw - ELM_COOK.yaw;
+    const jo = c === cook;
+    side.set(Math.cos(angle), 0, -Math.sin(angle));
+    ahead.set(Math.sin(angle), 0, Math.cos(angle));
+    // Slide clear of the rails before lifting. The top of the cup stays level.
+    const slide = smoothstep(0.74, 1.08, t);
+    const lift = smoothstep(1, 1.55, t);
+    const x = CUP_RACK.x - ELM_COOK.x, z = CUP_RACK.z - ELM_COOK.z;
+    place.set(station.spotX, cook.pos.y + CUP_RACK.y + CUP.held + 0.102 * lift + 0.032 * Math.sin(Math.PI * lift), station.spotZ)
+      .addScaledVector(side, x + (0.211 - x) * lift).addScaledVector(ahead, z + 0.106 * slide + (0.33 - z) * lift);
+    frame.makeRotationY(jo ? angle + 0.95 - 0.82 * lift : guest.heading).setPosition(place);
+    pole.copy(side).addScaledVector(Y, -1.24);
+    if (jo) {
+      const holding = smoothstep(0.23, 0.72, t) * (1 - smoothstep(ELM_COFFEE.take, 2.62, t));
+      body.hold(0, frame, CUP_BASE, pole, holding);
+      this.left.copy(frame);
+    } else {
+      const reaching = smoothstep(0.96, 1.71, t) * (1 - smoothstep(2.01, ELM_COFFEE.finish, t));
+      body.hold(1, frame, CUP_GRIP, pole, reaching);
     }
   }
 

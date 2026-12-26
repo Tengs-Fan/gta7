@@ -1534,6 +1534,25 @@
   "dj-pixel-103-9-back-4": 3.531,
   "dj-pixel-103-9-front-5": 3.132,
   "dj-pixel-103-9-back-5": 3.144,
+  "bark-coffee-af-kore-af-alloy-af-river-0": 0.885,
+  "bark-coffee-af-kore-af-alloy-af-river-1": 1.325,
+  "bark-coffee-af-kore-af-alloy-af-river-2": 1.146,
+  "bark-thanks-am-liam-0": 0.863,
+  "bark-thanks-am-liam-1": 1.184,
+  "bark-thanks-bm-fable-0": 1.191,
+  "bark-thanks-bm-fable-1": 1.286,
+  "bark-thanks-am-echo-0": 0.949,
+  "bark-thanks-am-echo-1": 1.393,
+  "bark-thanks-bm-lewis-0": 1.028,
+  "bark-thanks-bm-lewis-1": 1.072,
+  "bark-thanks-af-jessica-0": 0.796,
+  "bark-thanks-af-jessica-1": 1.114,
+  "bark-thanks-af-river-0": 0.961,
+  "bark-thanks-af-river-1": 1.199,
+  "bark-thanks-af-kore-0": 0.736,
+  "bark-thanks-af-kore-1": 0.894,
+  "bark-thanks-bf-lily-0": 1.066,
+  "bark-thanks-bf-lily-1": 1.433,
   "bark-greet-am-liam-0": 0.829,
   "bark-greet-am-liam-1": 1.171,
   "bark-greet-am-liam-2": 1.138,
@@ -2992,6 +3011,47 @@
   ]
  },
  "barks": {
+  "coffee": [
+   [
+    "bark-coffee-af-kore-af-alloy-af-river-0",
+    "bark-coffee-af-kore-af-alloy-af-river-1",
+    "bark-coffee-af-kore-af-alloy-af-river-2"
+   ]
+  ],
+  "thanks": [
+   [
+    "bark-thanks-am-liam-0",
+    "bark-thanks-am-liam-1"
+   ],
+   [
+    "bark-thanks-bm-fable-0",
+    "bark-thanks-bm-fable-1"
+   ],
+   [
+    "bark-thanks-am-echo-0",
+    "bark-thanks-am-echo-1"
+   ],
+   [
+    "bark-thanks-bm-lewis-0",
+    "bark-thanks-bm-lewis-1"
+   ],
+   [
+    "bark-thanks-af-jessica-0",
+    "bark-thanks-af-jessica-1"
+   ],
+   [
+    "bark-thanks-af-river-0",
+    "bark-thanks-af-river-1"
+   ],
+   [
+    "bark-thanks-af-kore-0",
+    "bark-thanks-af-kore-1"
+   ],
+   [
+    "bark-thanks-bf-lily-0",
+    "bark-thanks-bf-lily-1"
+   ]
+  ],
   "greet": [
    [
     "bark-greet-am-liam-0",

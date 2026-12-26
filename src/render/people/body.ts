@@ -3,6 +3,7 @@
 // he holds; AvatarCrowd (avatars.ts) draws him.
 import * as THREE from 'three';
 import { clamp, damp, lerp, moveTowards, smoothstep, wrapAngle } from '../../core/math';
+import { appearanceHash as hash } from '../../sim/appearance';
 import { CROUCH_DOWN, CROUCH_LEAN } from '../../sim/pose';
 import type { Clip, Moves, Temper } from './motions';
 import { armsOf, Blend } from './motions';
@@ -114,11 +115,7 @@ const STEP_TIME = 0.26;
 /** Getting up takes this long (s), and less when he is off at once. */
 const RISE_TIME = 1.6;
 
-export function hash(id: number, salt: number): number {
-  let h = Math.imul(id ^ (salt * 0x9e3779b1), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
+export { hash };
 
 /** To and fro in the middle of a clip that starts and ends with the arms down. */
 const middleOf = (time: number, own: number): number => 0.5 + 0.1 * Math.sin(time * 0.6 + own * 6.28);

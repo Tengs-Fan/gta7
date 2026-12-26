@@ -389,6 +389,9 @@ export class AudioEngine {
       on('ferrySignal', (e) => this.ferrySignal(e)),
       on('generatorCut', (e) => this.generatorCut(e)),
       on('ratchet', (e) => this.ratchet(e)),
+      on('coffee', ({ speaker, line }) => {
+        if (this.subtitleTimer <= 0 && !this.me(sim).wanted.level) this.shout(line, speaker);
+      }),
       // The shops one walks into: the bell over the door, the till, the alarm of one just robbed.
       on('orbitCrowd', ({ kind }) => {
         if (!this.ready() || !this.speech) return;
@@ -449,6 +452,10 @@ export class AudioEngine {
         // Dialogue ducks the music and the ambience for as long as the line shows (as in the HUD).
         this.subtitleTimer = e.duration;
         if (e.speaker === PAYPHONE_SPEAKER) this.cutBell();
+        if (e.speaker === COOK) {
+          const jo = sim.characters.find(c => !c.removed && c.brain?.elmJob === 'cook' && !c.brain.windowCook);
+          if (jo) this.barks?.silence(jo.id);
+        }
         void this.dialogue?.say(e.speaker, e.text);
       }),
       on('scream', (e) => {
@@ -690,7 +697,7 @@ export class AudioEngine {
       const h = hollister(sim);
       const c = nearestCharacter(sim.characters, pc.pos.x, pc.pos.z, 3, (c) => c.role === 'civilian' && c.state === 'normal' && c !== pc);
       if (h && h.alive && Math.hypot(h.pos.x - pc.pos.x, h.pos.z - pc.pos.z) < 6) this.bark('farmer', h.id, h.pos.x, h.pos.y + 1.6, h.pos.z);
-      else if (c) this.shout('greet', c);
+      else if (c && c.brain?.elmJob !== 'cook' && c.brain?.elm !== 'coffee') this.shout('greet', c);
     }
     // At three in the morning, by the Bramble family crypt, once a night.
     const crypt = attractionOf(sim.world.layout, 'cemetery').anchors.crypt;

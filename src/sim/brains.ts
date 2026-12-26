@@ -88,6 +88,9 @@ export interface PedBrain {
   spotAct: CharacterAct;
   /** A particular street stop in East Elm, while browsing. */
   elm?: 'reader' | 'coffee' | 'vinyl' | 'club' | 'wall';
+  /** Shared by Jo and the customer while the cup passes between them. */
+  coffee?: { cook: Character; guest: Character; elapsed: number };
+  takeaway?: boolean;
   /** East Elm's staffed counters and shared supper. Phase 1 once in place, 0 while walking over. */
   elmJob?: 'cook' | 'tech' | 'diner' | 'neighbour';
   /** At the evening window, the same ladle and service gesture as East Elm. */

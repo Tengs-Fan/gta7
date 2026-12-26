@@ -189,8 +189,10 @@ describe('the talk station and the street', () => {
   });
 
   it('has every kind of shout in several voices, each voice saying every line of its kind', () => {
-    // Old Man Hollister, the dairy's farmer and the voice by the Bramble crypt are one person each, with one voice.
-    const one = new Set(['farmer', 'farmerAngry', 'dairyman', 'whisper']);
+    // Jo, Old Man Hollister, the dairy's farmer and the voice by the Bramble crypt each have one voice.
+    const one = new Set(['coffee', 'farmer', 'farmerAngry', 'dairyman', 'whisper']);
+    expect(SPEECH.barks.thanks).toHaveLength(SPEECH.barks.greet.length);
+    for (const id of SPEECH.barks.coffee[0]!) expect(SPEECH.clips[id]).toBeLessThan(1.58);
     for (const [kind, voices] of Object.entries(SPEECH.barks)) {
       if (one.has(kind)) expect(voices.length, kind).toBe(1);
       else expect(voices.length, kind).toBeGreaterThanOrEqual(3);
@@ -450,6 +452,17 @@ describe('voices in the street', () => {
     return { ctx, b, out, mute: () => (heard = null) };
   }
   const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it.each([false, true])("yields Jo's voice to her dialogue, decoded = %s", async (decoded) => {
+    const { ctx, b } = rig();
+    expect(b.say('coffee', 37, 0, 0, 0, true)).toBe(true);
+    if (decoded) await flush();
+    b.silence(37);
+    await flush();
+    expect(sources(ctx)).toHaveLength(decoded ? 1 : 0);
+    if (decoded) expect(sources(ctx)[0]!.stoppedAt).toBe(ctx.currentTime);
+    expect(b.mouth(37, { open: 0, wide: 0 })).toBe(false);
+  });
 
   it('a person keeps one voice: the clip comes from the voice their id picks', async () => {
     for (const who of [0, 1, 2, 7, 12345]) {

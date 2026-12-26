@@ -116,3 +116,42 @@ test('Jo explains supper, the repairer joins the table and the counter still wor
   expect(await page.evaluate(() => (window as Api).__gta7.sim.player.health)).toBe(60);
   expect(errors).toEqual([]);
 });
+
+test('the coffee regular yields to E, gets one cup and takes it back to North Star', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  const guest = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.setTime(14);
+    g.setClockRate(0);
+    const f = g.sim.world.eastElm.get('358:N:1').frame;
+    const yaw = f.rot + Math.PI;
+    g.place(f.x + f.sin * 13, f.z + f.cos * 13, yaw);
+    g.sim.populate();
+    const regular = g.sim.characters.find((c: Api) => !c.removed && c.brain?.elm === 'coffee');
+    const spot = g.sim.interactions.markers.find((m: Api) => m.kind === 'kitchen');
+    g.place(spot.x, spot.z, yaw);
+    g.setCamera(yaw, -0.08);
+    g.sim.player.health = 20;
+    regular.brain.waitTimer = 0;
+    const lines: string[] = (window as Api).coffeeLines = [];
+    g.sim.events.on('coffee', ({ line }: Api) => lines.push(line));
+    return regular.id;
+  });
+  await page.waitForFunction(() => (window as Api).coffeeLines.length === 1);
+  await page.keyboard.press('KeyE');
+  await expect(page.locator('.subtitle')).toContainText('Jo');
+  const meal = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    const jo = g.sim.peds.elm.cook;
+    return [g.sim.player.health, jo.regard === g.sim.player, !!jo.brain.coffee, !!g.game.audio.barks?.shouts.has(jo.id)];
+  });
+  expect(meal).toEqual([60, true, false, false]);
+  await page.waitForFunction(id => {
+    const g = (window as Api).__gta7;
+    const c = g.sim.characters.find((p: Api) => p.id === id);
+    return c?.act === 'wait' && c.brain?.takeaway && g.game.renderer.crowd.loads.get(c)?.takeaway;
+  }, guest, { timeout: 30_000 });
+  expect(await page.evaluate(() => (window as Api).coffeeLines)).toEqual(['coffee', 'coffee', 'thanks']);
+  expect(errors).toEqual([]);
+});

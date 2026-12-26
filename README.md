@@ -125,7 +125,8 @@ To play with friends on your network, run the optional multiplayer server (see [
   Your album lives in this browser across all save slots. It only changes when you keep, replace or remove a photo.
   Save a single card with V or collect all eight and press C for a poster of the journey. The regular camera still saves an unframed, full-resolution PNG with Enter.
 - **East Elm.** Walk along Elm Street opposite Saint-Azur General and look for the heron on Hôtel Lucerne. If hurt, press E at the striped green awning of East Elm Kitchen for a free meal worth up to 40 health, once per game day during the session.
-  In single player, Jo is there from 6 AM to 11 PM. Press E at full health or after a meal to ask her about the block. When North Star TV closes at 6 PM, follow the technician to supper under the awning. The neighbours stay until 8:30 PM. The soup stays out all night.
+  In single player, Jo is there from 6 AM to 11 PM. Press E at full health or after a meal to ask her about the block. Stand between the kitchen and North Star TV to hear Jo call out a regular’s coffee order.
+  When North Star TV closes at 6 PM, follow the technician to supper under the awning. The neighbours stay until 8:30 PM. The soup stays out all night.
   Press E at 7th Hand Books for a clue. Each note stays in your save until you find its package. Open the map checklist with M then C and turn the notes with Q and E, or use Back, X and the triggers on a controller.
   Look for people browsing the crates at Elm Exchange. The coffee at Café Bleu is always on.
 - **The Four O’Clock Van.** In single player, look for a photograph pinned outside East Elm Kitchen and press E to help Jo find her sister. Watch the sweep of the light in Coyote Pass. Bring the van back in one piece for a bonus.

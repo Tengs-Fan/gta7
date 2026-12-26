@@ -652,6 +652,9 @@ const GANG = ['am_echo', 'am_onyx', 'af_alloy'];
 const FARE_VOICES = FARES.map((f) => CAST[SPEAKERS[f.speaker]!]);
 
 export const BARKS: Readonly<Record<BarkKind, BarkSet>> = {
+  /** At East Elm's coffee rail, as Jo passes over the cup and the regular takes it. */
+  coffee: { voices: [CAST.jo], lines: ['Your usual.', 'I left room for milk.', "Careful, it's hot."] },
+  thanks: { voices: PEDS, lines: ['Thanks, Jo.', 'See you tomorrow.'] },
   /** A passer-by the player walks up to. */
   greet: { voices: PEDS, lines: ['Hey there.', 'Nice day, huh?', "How's it going?", 'Morning.', 'Watch your step.', 'Nice jacket.', 'You lost?', "Don't look at me."] },
   /** Punched or shot and still standing. */

@@ -9,6 +9,7 @@ export type TalkKind = 'host' | 'call' | 'news' | 'ad' | 'ident' | 'serial';
 /** The talk shows: AZUR TALK's, THE BOWL's, SAPR's and STATIC's. */
 export type ShowId = 'azura' | 'bowl' | 'sapr' | 'static';
 export type BarkKind =
+  | 'coffee' | 'thanks'
   | 'greet' | 'hurt' | 'jacked' | 'panic' | 'rammed' | 'witness' | 'freeze' | 'shots' | 'officerDown' | 'pullOver' | 'arrest' | 'turf'
   // Someone jumping out of the way of the player's car.
   | 'dodge'

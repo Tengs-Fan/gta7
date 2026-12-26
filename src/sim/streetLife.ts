@@ -17,7 +17,7 @@ import { busStops } from '../world/busStops';
 import { localX, localZ, toWorld, worldHeading } from '../world/frame';
 import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
-import { randomAppearance, workwear } from './appearance';
+import { isWoman, randomAppearance, streetLoad, workwear } from './appearance';
 import { Boardwalks, busy, closed, type Porch } from './boardwalks';
 import { makeBrain, type PedBrain } from './brains';
 import { TRADER_Z } from './cedarMarket';
@@ -271,6 +271,8 @@ const STEPS_ALL = 2.3;
 const MISSES_BUS = 7;
 /** (To a streetcar he has a lane to cross.) */
 const MISSES_STREETCAR = 11;
+/** Off the wall at North Star TV, on the short walk to Jo's counter and through the handover. */
+const PICK_UP_COFFEE = 2;
 /** What someone at a bus stop is up to (PedBrain.phase, past those of any post): on his way to the door, or just off the bus. */
 const BOARDS = 10;
 const ALIGHTS = 11;
@@ -925,6 +927,7 @@ export class StreetLife {
     }
     for (const p of this.postsByEdge.get(key) ?? []) {
       if (p.kind === 'work' || !this.wanted(p) || hash01(sim.seed, SALT_POST, c.id, Math.round(p.x * 10), slot) >= POST_TAKE) continue;
+      if (p.elm === 'coffee' && !c.appearance.wear && streetLoad(c.id, isWoman(c)).held === 'cup') continue;
       this.startPost(c, b, p);
       b.waitTimer = -this.walkTime(c, b, p.x, p.z);
       return true;
@@ -1004,7 +1007,11 @@ export class StreetLife {
 
   /** Whatever has taken someone from where he stood (a fright, a blow, his time being up), he is not leaning there any more. */
   leavePost(c: Character, b: PedBrain): void {
-    if (b.elm && (b.mode !== 'browse' || c.state !== 'normal')) b.elm = undefined;
+    if (b.elm && (b.mode !== 'browse' || c.state !== 'normal')) {
+      this.sim.peds.elm?.endCoffee(b);
+      b.elm = undefined;
+      b.takeaway = undefined;
+    }
     if (c.doorway && (b.mode !== 'browse' || c.state !== 'normal')) c.doorway = false;
     if ((c.act === 'lean' || c.act === 'smoke' || c.act === 'wait' || c.act === 'work') && (b.mode !== 'browse' || c.state !== 'normal')) c.act = 'none';
     // (Who films what goes on round him is crowd.ts's.)
@@ -1149,6 +1156,8 @@ export class StreetLife {
       // There for a while already.
       b.phase = 1;
       b.modeTimer = p.inside ? STAYS : b.modeTimer * this.rng.range(0.3, 1);
+      // A regular already waiting under the awning steps over when Jo has a moment.
+      if (p.elm === 'coffee') b.waitTimer = -4 - 4 * hash01(sim.seed, SALT_POST, c.id, 3);
       c.act = b.spotAct;
       c.heading = p.yaw;
       return true;
@@ -1491,6 +1500,10 @@ export class StreetLife {
 
   /** Done with whatever he stopped for: on along his edge. */
   private walkOn(c: Character, b: PedBrain): void {
+    if (b.elm === 'coffee') {
+      this.sim.peds.elm?.endCoffee(b);
+      b.takeaway = undefined;
+    }
     b.elm = undefined;
     b.mode = 'wander';
     b.phase = 0;
@@ -1681,6 +1694,15 @@ export class StreetLife {
     // A seller packs up in the rain and at night, once nobody looks.
     if (b.modeTimer > STAYS / 2 && !b.docker && !this.marketOpen && !this.sim.isVisible(c.pos.x, c.pos.y + 1, c.pos.z)) return this.sim.removeCharacter(c);
     if ((this.sim.traffic.onTheClock && b.modeTimer < STAYS / 2) || (this.raining && (b.spotAct === 'lean' || b.spotAct === 'smoke' || b.spotAct === 'film'))) return this.walkOn(c, b);
+    if (b.phase === PICK_UP_COFFEE) {
+      if (b.takeaway && !b.coffee) {
+        b.phase = 0;
+        b.waitTimer = 0;
+      } else {
+        if (!this.sim.peds.elm?.collectCoffee(c, b, dt) || b.waitTimer > LATE) this.walkOn(c, b);
+        return;
+      }
+    }
     const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
     if (b.phase === 0) {
       b.waitTimer += dt;
@@ -1690,6 +1712,7 @@ export class StreetLife {
         return;
       }
       b.phase = 1;
+      if (b.elm === 'coffee') b.waitTimer = 0;
     } else if (b.spotAct !== 'none' && d > 0.3) {
       // Pushed off his place: back to it.
       b.phase = 0;
@@ -1699,6 +1722,15 @@ export class StreetLife {
     c.moveSpeed = 0;
     c.heading = moveAngleTowards(c.heading, b.spotYaw, 4 * dt);
     if (b.phase === 1 && Math.abs(angleDiff(c.heading, b.spotYaw)) < 0.02) c.act = b.spotAct;
+    if (b.phase === 1 && b.elm === 'coffee' && !b.takeaway) {
+      // A passerby gets to the awning first. Only start the short wait for an order in earshot.
+      if (this.sim.distToPlayer(b.spotX, b.spotZ) <= 21 && (b.waitTimer += dt) >= 0) {
+        b.phase = PICK_UP_COFFEE;
+        c.act = 'none';
+        b.waitTimer = 0;
+      }
+      return;
+    }
     b.modeTimer -= dt;
     if (b.modeTimer <= 0) this.walkOn(c, b);
   }
