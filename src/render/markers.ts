@@ -469,8 +469,8 @@ export class MarkerView {
     const dt = Math.min(0.1, Math.max(0, time - this.markerTime));
     this.markerTime = time;
     for (const m of markers) {
-      // A stone one can read has its prompt alone: twelve columns of light stood among the graves.
-      if (m.kind === 'epitaph') continue;
+      // The text on a stone and the lodge's open hearth need to stay visible at eye level.
+      if (m.kind === 'epitaph' || m.kind === 'lodge' || m.kind === 'lookout') continue;
       seen.add(m.id);
       let g = this.markerViews.get(m.id);
       if (!g) {

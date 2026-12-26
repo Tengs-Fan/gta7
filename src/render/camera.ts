@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
+import { LookoutCamera } from './lookout';
 import { TramCamera } from './tramCamera';
 import { FlightCamera } from './flightCamera';
 import { passengerEye } from './streetcarSeats';
@@ -638,6 +639,7 @@ export class CameraController {
   private railing = false;
   readonly flight = new FlightCamera();
   readonly tram = new TramCamera();
+  readonly lookout = new LookoutCamera();
   private airborne: FlightCamera | TramCamera = this.flight;
   private flying = false;
   /** The last frame was a story scene's (see sceneShot). */
@@ -849,7 +851,8 @@ export class CameraController {
 
   /** The camera key: near or far, and for a streetcar's passenger his seat or the view from above. */
   cameraKey(sim: ViewState): void {
-    if (sim.activities.job?.kind === 'skyTram') this.tram.next();
+    if (this.lookout.active) this.lookout.next();
+    else if (sim.activities.job?.kind === 'skyTram') this.tram.next();
     else if (sim.activities.job?.kind === 'westwind') this.flight.next();
     else if (this.seatOf(sim)) this.rideAbove = !this.rideAbove;
     else this.zoomLevel = this.zoomLevel === 0 ? 1 : 0;
@@ -872,6 +875,7 @@ export class CameraController {
     // Through a scope the mouse turns the view as much on screen as without it.
     const k = 0.0024 * this.sensitivity * (this.scoped ? Math.min(1, this.fov / this.baseFov) : 1);
     const ky = (this.invertY ? -1 : 1) * k;
+    if (this.lookout.active) return this.lookout.pan(dx * k, dy * ky);
     if (this.flying) return this.airborne.look(dx * k, dy * ky);
     if (this.wasInVehicle) {
       this.orbitYaw = wrapAngle(this.orbitYaw - dx * k);
@@ -1045,6 +1049,16 @@ export class CameraController {
     this.footLift = 0;
     this.footTilt = 0;
     this.perchShift.x = this.perchShift.z = 0;
+    if (this.mode === 'play' && sim.interactions.lookout) {
+      this.lookout.update(this.camera);
+      this.yaw = this.lookout.yaw;
+      this.pitch = this.lookout.pitch;
+      this.fov = this.camera.fov;
+      this.subject.copy(this.camera.position);
+      this.target.copy(this.subject);
+      return;
+    }
+    if (this.lookout.active) this.reset(sim);
     const job = sim.activities.job;
     if (this.mode === 'play' && (job?.kind === 'westwind' || job?.kind === 'skyTram')) {
       this.flying = true;
@@ -2541,6 +2555,8 @@ export class CameraController {
     this.railing = this.flying = false;
     this.flight.reset();
     this.tram.reset();
+    if (this.lookout.active) this.fov = this.baseFov;
+    this.lookout.reset();
     this.rideIn = null;
     this.filming = false;
   }

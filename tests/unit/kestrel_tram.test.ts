@@ -3,6 +3,8 @@ import { liftFraction, openDoors, TRAM_TIME, tramTo } from '../../src/sim/activi
 import { OPERATOR, TRAM_LINES } from '../../src/sim/activities/tramGuide';
 import { dialogueKey, SPEECH } from '../../src/sim/speech';
 import { tramPoint } from '../../src/world/country/kestrelLift';
+import { BARISTA, COCOA, TRAIL_TIPS } from '../../src/sim/kestrelLodge';
+import { LODGE } from '../../src/world/country/kestrelRoute';
 import { FIREPLACE, PLATFORMS, TRACK } from '../../src/world/country/kestrelVenues';
 import { input, makeSim, step, teleport, world } from './helpers';
 
@@ -80,6 +82,29 @@ describe('Kestrel Sky Tram', () => {
     expect(sim.activities.job).toBeNull();
     const mp = atStation(0, true);
     expect(mp.interactions.markers.some(m => m.kind === 'skyTram' || m.kind === 'lodge')).toBe(false);
+  });
+
+  it('serves a free cup before giving directions, without interrupting June when E is pressed twice', () => {
+    const sim = makeSim({ world: w, ambient: true, police: false });
+    teleport(sim, LODGE.x - 1.6, LODGE.z);
+    sim.populate();
+    step(sim, 0.1);
+    const said: string[] = [];
+    sim.events.on('subtitle', line => { if (line.speaker === BARISTA) said.push(line.text); });
+    sim.player.health = 23;
+    expect(sim.interactions.prompt()).toContain('order hot chocolate');
+    sim.interactions.interact();
+    sim.interactions.interact();
+    expect(sim.player.health).toBe(sim.player.maxHealth);
+    expect(said).toEqual([COCOA[0]]);
+    step(sim, 3.5);
+    expect(sim.interactions.prompt()).toContain('ask June');
+    sim.interactions.interact();
+    expect(said).toEqual([COCOA[0], TRAIL_TIPS[0]]);
+    for (const text of [...COCOA, ...TRAIL_TIPS]) {
+      const clip = SPEECH.dialogue[dialogueKey(BARISTA, text)]!;
+      expect(SPEECH.clips[clip]).toBeGreaterThan(2);
+    }
   });
 
   it('warms up at the hearth, then offers a summit trail tip', () => {

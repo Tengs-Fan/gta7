@@ -43,9 +43,10 @@ export class PhotoCamera {
     const dir = this.saved.getWorldDirection(this.direction);
     this.viewYaw = Math.atan2(dir.x, dir.z);
     this.viewPitch = Math.asin(dir.y);
-    this.flying = p.state === 'inFlight';
+    this.flying = p.state === 'inFlight' || ctl.lookout.active;
     if (this.flying) {
-      this.subject.copy((sim.activities.job?.kind === 'skyTram' ? ctl.tram : ctl.flight).frame.position);
+      const seat = sim.activities.job?.kind === 'skyTram' ? ctl.tram : ctl.flight;
+      this.subject.copy(ctl.lookout.active ? camera.position : seat.frame.position);
       this.subject.y += 2.1;
       this.range = Math.max(22, this.subject.distanceTo(camera.position));
       this.eye = this.subject.y;

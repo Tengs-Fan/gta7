@@ -28,6 +28,7 @@ import type { WeatherMode } from './sim/weather';
 import { HintSystem } from './ui/hints';
 import { Hud } from './ui/hud';
 import { FrameMonitor } from './ui/widgets/frameMonitor';
+import { LookoutOverlay } from './ui/widgets/lookout';
 import { ScopeOverlay } from './ui/widgets/scope';
 import { MapImage } from './ui/mapRender';
 import { Menus, type MenuHost } from './ui/menus';
@@ -116,6 +117,7 @@ export class Game {
   readonly input: Input;
   readonly hud: Hud;
   readonly scope: ScopeOverlay;
+  readonly lookout: LookoutOverlay;
   readonly menus: Menus;
   readonly audio = new AudioEngine();
   readonly mapImage: MapImage;
@@ -232,6 +234,7 @@ export class Game {
     this.hud.setVisible(false);
     this.phoneCard = new PhoneWidget(this.hud.messageColumn);
     this.scope = new ScopeOverlay(ui);
+    this.lookout = new LookoutOverlay(ui, this.input.labels);
     this.menus = new Menus(ui, this.menuHost(), this.mapImage, this.input.labels);
     this.exportList = new ExportListWidget(ui);
     registerDebug('phone', {
@@ -650,6 +653,7 @@ export class Game {
     this.audio.setPaused(true);
     // The scope's opaque mask sits above the screens; the next gameplay frame shows it again if still aiming.
     this.scope.update(false);
+    this.lookout.hide();
   }
 
   resume(): void {
@@ -927,6 +931,7 @@ export class Game {
       this.sim.update(dt, inp);
       this.renderer.render(dt, false);
       this.scope.update(false);
+      this.lookout.hide();
       // The flyover aims with lookAt and never sets cam.yaw: the listener faces where the view looks.
       const view = cam.aimRay().dir;
       this.audio.setListener(cam.camera.position.x, cam.camera.position.y, cam.camera.position.z, Math.atan2(view.x, view.z));
@@ -945,6 +950,7 @@ export class Game {
       }
       this.renderer.render(0, false);
       this.scope.update(false);
+      this.lookout.hide();
       return;
     }
     if (fi.ui.pause) {
@@ -966,7 +972,15 @@ export class Game {
     cam.lookBack = !!fi.lookBack;
     // This frame's look, not the last frame's view: aimRay() only catches up in render().
     const aim = cam.rayFor();
-    const inp = fi.player;
+    const inp = sim.interactions.lookout ? neutralInput() : fi.player;
+    if (sim.interactions.lookout) {
+      // Steer the eyepiece without walking off the cliff or cycling the player's weapon.
+      inp.interact = fi.player.interact || fi.player.enterExit;
+      const closer = fi.ui.zoomIn || (fi.device === 'kb' && fi.player.prevWeapon);
+      const farther = fi.ui.zoomOut || (fi.device === 'kb' && fi.player.nextWeapon);
+      if (closer || farther) cam.lookout.zoom(closer ? 1 : -1);
+      cam.lookout.pan((fi.ui.panX ?? 0) * dt * 2.4, (fi.ui.panY ?? 0) * dt * 1.6);
+    }
     inp.aimOrigin = aim.origin;
     inp.aimDir = aim.dir;
     inp.cameraYaw = cam.yaw;
@@ -999,6 +1013,7 @@ export class Game {
     const tr = performance.now();
     this.renderer.render(dt, aiming);
     this.scope.update(cam.scoped);
+    this.lookout.update(cam.lookout, fi.device);
     this.perf.renderMs = performance.now() - tr;
     const cp = cam.camera.position;
     this.audio.setListener(cp.x, cp.y, cp.z, cam.yaw);

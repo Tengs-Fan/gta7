@@ -1,7 +1,8 @@
 // Markers the player can use on foot (gun shops, safehouse, mission starts)
 // and drive-in garages (Spray Shack).
 
-import { FIREPLACE, PLATFORMS } from '../world/country/kestrelVenues';
+import { KESTREL_SCOPE } from '../world/country/kestrelTrail';
+import { FIREPLACE, HALL, PLATFORMS } from '../world/country/kestrelVenues';
 import { TRAM_INK, tramPrompt } from './activities/skyTram';
 import { GANGWAY, WESTWIND } from '../world/westwind';
 import { MARKET } from '../world/country/harbour';
@@ -18,6 +19,7 @@ import { places } from './activities/places';
 import { bankMarkers, bankPrompt, useBank } from './bank';
 import { BOOK_CLUES, readBookClue } from './bookClues';
 import { CedarMarket } from './cedarMarket';
+import { LodgeService } from './kestrelLodge';
 import { Orbit } from './orbit';
 import { canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
@@ -35,7 +37,7 @@ import { WEAPON_ORDER, WEAPONS, weaponKindOf, type WeaponId } from './specs';
 import { HELI_SIGHT } from './wanted';
 
 export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'courier' | 'garage' | 'business' | 'customs' | 'streetRun' | 'epitaph' | 'regatta' | 'monorail'
-  | 'westwind' | 'skyTram' | 'lodge'
+  | 'westwind' | 'skyTram' | 'lodge' | 'lookout'
   | 'kitchen'
   | 'books'
   | 'hillClimb'
@@ -123,6 +125,9 @@ export function gunCounter(world: StaticWorld, poi: { id: string; x: number; z: 
 
 export class Interactions {
   readonly markers: Marker[] = [];
+  /** Only the local player can occupy the eyepiece. */
+  lookout?: boolean;
+  private readonly lodge?: LodgeService;
   private readonly market?: CedarMarket;
   private readonly orbit?: Orbit;
   private readonly readingUntil = new WeakMap<PlayerView, number>();
@@ -163,6 +168,9 @@ export class Interactions {
           this.markers.push({ id: 'skyTram_' + i, kind: 'skyTram', ...board, radius: 1.63, label: '', color: TRAM_INK, ref: String(i), blip: 'skyTram' });
         });
         this.markers.push({ id: 'kestrel_lodge', kind: 'lodge', ...FIREPLACE, radius: 2, label: '', color: 0xf5ae32, ref: 'cocoa', blip: 'lodge' });
+        this.markers.push({ id: 'kestrel_counter', kind: 'lodge', ...toWorld(HALL, -1.56, 0), radius: 1.52, label: '', color: 0xf5ae32, ref: 'counter' });
+        this.markers.push({ id: 'kestrel_lookout', kind: 'lookout', x: KESTREL_SCOPE.x, z: KESTREL_SCOPE.z, radius: 1.75, label: 'Press E to use the summit telescope', color: 0x64e4e5, ref: 'scope' });
+        this.lodge = new LodgeService(sim);
         this.market = new CedarMarket(sim);
       }
       this.markers.push({ id: 'cedar_market', kind: 'courier', ...MARKET, radius: 2, label: 'Market run • Stop a car or bike here and press T', color: 0xffd23d, ref: 'courier', blip: 'activity:courier' });
@@ -231,10 +239,8 @@ export class Interactions {
     }
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
     if (m.kind === 'skyTram') return tramPrompt(sim, slot, Number(m.ref));
-    if (m.kind === 'lodge') {
-      const p = slot.character;
-      return p.health < p.maxHealth ? 'Press E for hot chocolate by the fire • Free health refill' : 'Press E for a trail tip at Kestrel Lodge';
-    }
+    if (m.kind === 'lookout') return this.lookout ? 'Press E to leave the telescope' : m.label;
+    if (m.kind === 'lodge') return this.lodge?.prompt(m.ref === 'counter') ?? null;
     if (m.kind === 'westwind') return flightPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'books') {
@@ -435,17 +441,12 @@ export class Interactions {
       case 'skyTram':
         sim.activities.boardTram(m.ref);
         break;
-      case 'lodge': {
-        const p = slot.character;
-        if (p.health < p.maxHealth) {
-          p.health = p.maxHealth;
-          sim.events.emit('pickup', { kind: 'health', x: p.pos.x, y: p.pos.y + 1, z: p.pos.z });
-          sim.events.emit('message', { text: 'Kestrel Lodge • Hot chocolate on the house. Health restored.', duration: 3 });
-        } else {
-          sim.events.emit('message', { text: 'Kestrel Lodge • Cross the road behind the chimney. Follow the snow trail west to the summit.', duration: 6 });
-        }
+      case 'lookout':
+        this.lookout = !this.lookout;
         break;
-      }
+      case 'lodge':
+        this.lodge?.visit(m.ref === 'counter');
+        break;
       case 'westwind':
         sim.activities.boardFlight(m.ref);
         break;
@@ -543,6 +544,7 @@ export class Interactions {
   }
 
   update(dt: number): void {
+    if (this.lookout && this.current()?.kind !== 'lookout') this.lookout = false;
     this.orbit?.update(dt);
     for (const slot of this.sim.players) this.updateSpray(slot);
     const s = propertyState(this.sim.progress);

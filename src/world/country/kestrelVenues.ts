@@ -13,6 +13,7 @@ export const TRACK = 3;
 export const HALL = frameAt(0, 0, LODGE.x, LODGE.z, 0);
 export const HEARTH = mkRect(-2.4, -7.62, 2.4, -5.83);
 export const BAR = mkRect(-4.99, -3.2, -2.48, 3.2);
+export const BENCHES = [mkRect(3.69,-4.4,4.97,-1.53), mkRect(3.69,1.53,4.97,4.4)];
 export const FIREPLACE = toWorld(HALL, 0, -4.12);
 export const POSTS = { x: 6.04, z: 4.74, half: 0.25 };
 
@@ -35,7 +36,12 @@ export function addKestrelVenueColliders(grid: StaticGrid): void {
   for (const x of [-15, 5]) grid.addPlanBox(HALL, mkRect(x, -8, x + 10, 8), y, y + 7.8, 'wall');
   grid.addPlanBox(HALL, mkRect(-5, -8, 5, -7.6), y, y + 10, 'wall');
   grid.addPlanBox(HALL, HEARTH, y, y + 4.5, 'wall');
-  grid.addPlanBox(HALL, BAR, y, y + 1.13, 'wall');
+  // Leave the server the aisle between the machine and the serving ledge.
+  for (const slab of [
+    mkRect(BAR.minX, BAR.minZ, BAR.maxX, -0.65), mkRect(BAR.minX, 0.65, BAR.maxX, BAR.maxZ),
+    mkRect(BAR.minX, -0.65, -4.2, 0.65), mkRect(-3.23, -0.65, BAR.maxX, 0.65),
+  ]) grid.addPlanBox(HALL, slab, y, y + 1.13, 'wall');
+  for (const bench of BENCHES) grid.addPlanBox(HALL, bench, y, y + 1.03, 'wall');
   for (const { frame, y } of PLATFORMS) {
     for (const side of [-1, 1]) {
       // Both cars wait in their berths. The passenger boards from the island between them.

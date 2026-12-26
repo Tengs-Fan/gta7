@@ -484,6 +484,7 @@ export class GameRenderer {
     }
     yield 0.2;
     this.country = new CountryView(world, this.city, this.props.windUniforms, this.software);
+    this.cameraCtl.lookout.head = this.country.moving.getObjectByName('kestrel-scope-head');
     yield 0.28;
     // Auto-updating an identity root forces every static child to multiply its world
     // matrix again on every draw. Moving children still update their own matrices.
@@ -1613,6 +1614,11 @@ export class GameRenderer {
     this.renderer.getDrawingBufferSize(this.bufferSize);
     this.rain.update(dt, cam.position, rain, weather?.wind ?? NO_WIND, this.env.smokeLight, (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(1, this.bufferSize.y));
     const night = this.env.night;
+    // From the telescope Cedar Harbour is over a kilometre away. Lift the far haze
+    // in clear daylight. The weather and sunset keep their lower visibility.
+    if (this.cameraCtl.lookout.active && !this.software) {
+      this.env.fog.far *= 1 + 0.23 * (1 - night) * (1 - this.hazy) * (1 - rain);
+    }
     this.city.wet.uniforms.uWetNight.value = night;
     this.lightSprites.haze.update(night, rain, this.bufferSize.y / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)));
     this.streetLighting.update(cam.position, this.env.lamps, dt);
@@ -1647,12 +1653,13 @@ export class GameRenderer {
       this.throwView.sync(sim, this.me(sim).character, this.cameraCtl.aimRay().dir, this.effects, dt, this.time, cam.position, !photo);
       // The campground's fire burns after dark: flames and smoke, and the shared fire light unless a molotov's fire has it.
       this.country.camp.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);
+      this.country.lodgeFire?.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);
       this.vehicleEffects(sim, dt);
       this.westwind?.sync(flight, this.cameraCtl.flight, cam.position, lights, this.env.sea, this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
       // Scoped, in a streetcar's seat, or riding AzurLink (he waits out of sight at the far station), the player is not drawn.
-      const hidePlayer = flight || windowSeat || (photo ? photo.hidePlayer : this.cameraCtl.scoped || riding || inside);
+      const hidePlayer = flight || windowSeat || (photo ? photo.hidePlayer : this.cameraCtl.scoped || this.cameraCtl.lookout.active || riding || inside);
       this.crowd.scopeHiddenId = hidePlayer ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.weather = weather;
@@ -1666,7 +1673,7 @@ export class GameRenderer {
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
-      const filmed = !!photo || !!flight || tram || !!sim.missions.scene || !!sim.missions.opening;
+      const filmed = !!photo || !!flight || tram || this.cameraCtl.lookout.active || !!sim.missions.scene || !!sim.missions.opening;
       // A new player's first job has one mark to go to: the safehouse's rings come after it.
       const firstJob = sim.missions.active?.def.id === 'wheels';
       this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(firstJob && (m.kind === 'save' || m.kind === 'garage')) && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));

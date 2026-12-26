@@ -1811,6 +1811,17 @@ export class Effects {
     return this.parts.active;
   }
 
+  /** White vapour rising from a mug or drifting away from a stovepipe. */
+  vapour(x: number, y: number, z: number, dt: number, stack: boolean): void {
+    for (let i = this.count(stack ? 7 : 9, dt); i > 0; i--) {
+      if (stack) {
+        this.smoke.emit(x, y, z, this.r(0.74, 1.23), this.r(1.45, 2.14), -0.34, this.r(4.9, 7.2), 0.54, 5.2, 0xb6b0a7, 0x9eb0c1, 0.23, 0.5);
+      } else {
+        this.smoke.emit(x, y + 0.013, z, this.r(-0.026, 0.023), this.r(0.15, 0.26), 0, this.r(0.85, 1.45), 0.036, 0.154, 0xffebd1, 0xf4e7e1, 0.19, 0.4);
+      }
+    }
+  }
+
   tireSmoke(x: number, y: number, z: number): void {
     this.puffs.tyre(x, y, z, this.world);
   }

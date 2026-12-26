@@ -19,8 +19,11 @@ import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, CROP_RING, FLOWER_RING,
 import { spatialGeometry, StaticVisibility, useStaticBounds } from '../spatial';
 import { buildSkyTram } from './skyTram';
 import { buildAlpine } from './alpine';
+import { buildKestrelTrail } from './kestrelTrail';
 import { buildKestrelSafety } from './kestrelSafety';
 import { buildKestrelDeck } from './kestrelDeck';
+import { LodgeFire } from './kestrelFire';
+import { buildKestrelCounter } from './kestrelCounter';
 import { buildKestrelLodge } from './kestrelLodge';
 import { LODGE } from '../../world/country/kestrelRoute';
 import { buildBridge } from './bridge';
@@ -106,6 +109,7 @@ export class CountryView {
   private readonly animated: Array<(night: number, time: number, sim: ViewState | null, cam: Camera) => void> = [];
   /** The campground's fire: the renderer lends it the effects (Campfire.sync). */
   readonly camp: Campfire;
+  readonly lodgeFire?: LodgeFire;
   /** The drive-in's cars flash their lights at a horn (driveInShush). */
   readonly shush: (time: number) => void;
 
@@ -128,8 +132,9 @@ export class CountryView {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
       buildHarbour(this);
       buildAlpine(this);
-      this.animated.push(buildKestrelDeck(this), buildKestrelSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
-      this.animated.push(buildSkyTram(this), buildHall(this));
+      this.animated.push(buildKestrelTrail(this), buildKestrelDeck(this), buildKestrelSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
+      this.lodgeFire = new LodgeFire(this);
+      this.animated.push(buildKestrelCounter(this), buildSkyTram(this), buildHall(this));
       const maps = city.materials.facadeWalls.slice(wall).flatMap(facadeTexturesOf);
       // Some sheets are both the colour and night map, or shared with a second batch.
       for (const t of new Set([...maps, ...city.kitTextures.slice(sheet)])) {
