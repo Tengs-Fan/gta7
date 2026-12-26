@@ -232,7 +232,9 @@ describe('the county\'s beaches as the sea draws them', () => {
 
   it('the shader samples each map once per fragment: the county map in seaDepthAt, the city map in seaShoreAt, out of control flow', () => {
     const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0;
-    expect(count(SHORE_GLSL, /texture/g)).toBe(2);
+    // Count sample instructions, excluding mentions of a texture in comments.
+    expect(count(SHORE_GLSL, /\btexture\w*\s*\(/g)).toBe(2);
+    expect(count(SHORE_GLSL, /textureLod\( ?uShore/g)).toBe(1);
     expect(count(SHORE_GLSL, /textureLod\( ?uCountyDepth/g)).toBe(1);
     // Its definition and seaDepthAt's call; seaDepthAt is only defined here, and called once by each sea's fragment.
     expect(count(SHORE_GLSL, /seaCountyAt\(/g)).toBe(2);

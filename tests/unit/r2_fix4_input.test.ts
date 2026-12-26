@@ -4,6 +4,7 @@
 // Node has no DOM or Web Audio: the browser pieces run against the small fakes below (copied from
 // r2_fix3_input.test.ts, whose fakes follow fix_frontend.test.ts), and the WebGL renderer is mocked.
 
+import { createImageData } from '../support/canvasStub';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Game } from '../../src/game';
 import { loadSettings } from '../../src/settings';
@@ -64,7 +65,7 @@ class FakeClassList {
 }
 
 /** A 2D context that accepts any drawing call. */
-const ctx2d: unknown = new Proxy({} as Record<string | symbol, unknown>, {
+const ctx2d: unknown = new Proxy({ createImageData } as Record<string | symbol, unknown>, {
   get: (t, k) => (k in t ? t[k] : () => ({ addColorStop: () => undefined, width: 0 })),
   set: (t, k, v) => {
     t[k] = v;

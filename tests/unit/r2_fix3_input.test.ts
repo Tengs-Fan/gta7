@@ -4,6 +4,7 @@
 // Node has no DOM or Web Audio: the browser pieces run against the small fakes below (as in fix_frontend.test.ts,
 // whose fakes these follow), and the WebGL renderer is mocked.
 
+import { canvasResult, createImageData } from '../support/canvasStub';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Game } from '../../src/game';
 import { Input, type FrameInput } from '../../src/input/input';
@@ -66,7 +67,7 @@ class FakeClassList {
 }
 
 /** A 2D context that accepts any drawing call. */
-const ctx2d: unknown = new Proxy({ createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) } as Record<string | symbol, unknown>, {
+const ctx2d: unknown = new Proxy({ createImageData } as Record<string | symbol, unknown>, {
   get: (t, k) => (k in t ? t[k] : () => ({ addColorStop: () => undefined, width: 0 })),
   set: (t, k, v) => {
     t[k] = v;
@@ -83,7 +84,7 @@ function recordingCtx() {
         ? t[k]
         : (...args: unknown[]) => {
             calls.push({ fn: String(k), args, strokeStyle: t.strokeStyle });
-            return { addColorStop: () => undefined, width: 0 };
+            return canvasResult(k, args);
           },
     set: (t, k, v) => {
       t[k] = v;

@@ -1,11 +1,19 @@
 // Canvas and DOM stubs so CrowdView, which builds its textures on 2D canvases, runs in Node.
 
+export const createImageData = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
+
+/** Keep the return values when the tests also record paint order and colours. */
+export function canvasResult(key: string | symbol, args: unknown[]) {
+  if (key === 'createImageData') return createImageData(Number(args[0]), Number(args[1]));
+  return { addColorStop: () => undefined, width: 0 };
+}
+
 export function installCanvasStubs(): void {
   const g = globalThis as Record<string, unknown>;
   const ctx2d = (): unknown => {
     const store: Record<string | symbol, unknown> = {
-      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
-      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+      getImageData: (_x: number, _y: number, w: number, h: number) => createImageData(w, h),
+      createImageData,
       measureText: () => ({ width: 100, actualBoundingBoxLeft: 50, actualBoundingBoxRight: 50, actualBoundingBoxAscent: 30, actualBoundingBoxDescent: 8 }),
       createLinearGradient: () => ({ addColorStop: () => {} }),
       createRadialGradient: () => ({ addColorStop: () => {} }),

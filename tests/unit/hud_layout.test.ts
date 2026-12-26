@@ -2,6 +2,7 @@
 // route line starting at the player. Node has no DOM, so the HUD runs against a small fake one; element boxes are
 // whatever a test sets (nothing is laid out unless it says so).
 
+import { createImageData } from '../support/canvasStub';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sim } from '../../src/sim/sim';
@@ -37,7 +38,7 @@ class FakeClassList {
   }
 }
 
-const ctx2d: unknown = new Proxy({} as Record<string | symbol, unknown>, {
+const ctx2d: unknown = new Proxy({ createImageData } as Record<string | symbol, unknown>, {
   get: (t, k) => (k in t ? t[k] : () => ({ addColorStop: () => undefined, width: 0 })),
   set: (t, k, v) => {
     t[k] = v;

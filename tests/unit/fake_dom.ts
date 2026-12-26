@@ -1,6 +1,7 @@
 // A small fake DOM, window and localStorage for driving the HUD, the menus and Game in Node (as in
 // r2_fix3_menus.test.ts). Call installPage() in a beforeEach and vi.unstubAllGlobals() in an afterEach.
 
+import { createImageData } from '../support/canvasStub';
 import { vi } from 'vitest';
 import type { UiActions } from '../../src/input/input';
 
@@ -32,7 +33,7 @@ class FakeClassList {
 
 /** A 2D context that accepts any drawing call. */
 const ctx2d: unknown = new Proxy({
-  createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+  createImageData,
 } as Record<string | symbol, unknown>, {
   get: (t, k) => (k in t ? t[k] : () => ({ addColorStop: () => undefined, width: 0 })),
   set: (t, k, v) => {

@@ -3,6 +3,7 @@
 // Node has no DOM or Web Audio, so the browser pieces run against small fakes defined below,
 // and the WebGL renderer is mocked.
 
+import { canvasResult, createImageData } from '../support/canvasStub';
 import { DEFAULT_BINDINGS } from '../../src/input/bindings';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioEngine } from '../../src/audio/audio';
@@ -77,8 +78,6 @@ class FakeClassList {
     for (const c of v.split(/\s+/)) if (c) this.set.add(c);
   }
 }
-
-const createImageData = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
 
 /** A 2D context that accepts any drawing call. */
 const ctx2d: unknown = new Proxy({ createImageData } as Record<string | symbol, unknown>, {
@@ -3768,8 +3767,7 @@ function recordingCtx() {
         ? t[k]
         : (...args: unknown[]) => {
             calls.push({ fn: String(k), args, strokeStyle: t.strokeStyle, fillStyle: t.fillStyle });
-            if (k === 'createImageData') return createImageData(Number(args[0]), Number(args[1]));
-            return { addColorStop: () => undefined, width: 0 };
+            return canvasResult(k, args);
           },
     set: (t, k, v) => {
       t[k] = v;

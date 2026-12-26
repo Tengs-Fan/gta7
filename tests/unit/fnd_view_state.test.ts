@@ -1,6 +1,7 @@
 // Presentation code reads the game through ViewState and a local player id, and player-scoped events carry an
 // optional playerId that single-player listeners treat as slot 0.
 
+import { createImageData } from '../support/canvasStub';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -138,7 +139,7 @@ describe('the HUD and the game treat an event without a playerId as slot 0', () 
       for (const c of v.split(/\s+/)) if (c) this.set.add(c);
     }
   }
-  const ctx2d: unknown = new Proxy({} as Record<string | symbol, unknown>, {
+  const ctx2d: unknown = new Proxy({ createImageData } as Record<string | symbol, unknown>, {
     get: (t, k) => (k in t ? t[k] : () => ({ addColorStop: () => undefined, width: 0 })),
     set: (t, k, v) => {
       t[k] = v;

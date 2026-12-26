@@ -4,6 +4,7 @@
 // Node has no DOM or Web Audio: the browser pieces run against the small fakes below (copied from
 // r2_fix4_input.test.ts, whose fakes follow fix_frontend.test.ts), and the WebGL renderer is mocked.
 
+import { canvasResult } from '../support/canvasStub';
 import { DEFAULT_BINDINGS } from '../../src/input/bindings';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Game } from '../../src/game';
@@ -79,7 +80,7 @@ function recordingContext(calls: Call[]): unknown {
         ? t[k]
         : (...args: unknown[]) => {
             if (dom.record) calls.push([String(k), args]);
-            return { addColorStop: () => undefined, width: 0 };
+            return canvasResult(k, args);
           },
     set: (t, k, v) => {
       t[k] = v;

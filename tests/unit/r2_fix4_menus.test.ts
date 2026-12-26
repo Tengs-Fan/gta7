@@ -3,6 +3,7 @@
 // Node has no DOM: the menus run on the small fakes below (as in r2_fix3_menus.test.ts), whose canvases record
 // every 2D drawing call.
 
+import { canvasResult } from '../support/canvasStub';
 import { DEFAULT_BINDINGS } from '../../src/input/bindings';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UiActions } from '../../src/input/input';
@@ -54,7 +55,7 @@ function recordingContext(calls: Call[]): unknown {
         ? t[k]
         : (...args: unknown[]) => {
             calls.push([String(k), args]);
-            return { addColorStop: () => undefined, width: 0 };
+            return canvasResult(k, args);
           },
     set: (t, k, v) => {
       t[k] = v;

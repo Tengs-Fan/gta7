@@ -4,6 +4,7 @@
 // Node has no DOM: the browser pieces run on the small fakes below (as in fix_frontend.test.ts), and the
 // WebGL renderer is mocked.
 
+import { createImageData } from '../support/canvasStub';
 import { registerStatRow } from '../../src/sim/statRows';
 import { DEFAULT_BINDINGS } from '../../src/input/bindings';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -67,7 +68,7 @@ class FakeClassList {
 }
 
 /** A 2D context that accepts any drawing call. */
-const ctx2d: unknown = new Proxy({ createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) } as Record<string | symbol, unknown>, {
+const ctx2d: unknown = new Proxy({ createImageData } as Record<string | symbol, unknown>, {
   get: (t, k) => (k in t ? t[k] : () => ({ addColorStop: () => undefined, width: 0 })),
   set: (t, k, v) => {
     t[k] = v;
