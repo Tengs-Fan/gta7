@@ -247,12 +247,16 @@ interface SwimEffects {
   swimDrops(x: number, y: number, z: number, outX: number, outZ: number): void;
 }
 
-/** Water disturbed by a swimmer's hands and feet on tiers with the sea's near detail. */
+export type SwimContact = (id: number, kind: 'hand' | 'kick' | 'scull', x: number, y: number, z: number, strength: number) => void;
+
+/** Hands and feet disturb the water where they touch the swell. Sound works even on tiers without foam. */
 export function swimRipples(
   characters: readonly SwimmerLike[], fx: SwimEffects, sea: SeaWaveUniforms & { uSeaNear: { value: number } },
   dt: number, cam: { x: number; z: number }, crowd?: { swimContacts(id: number): SwimContacts | undefined },
+  onContact?: SwimContact,
 ): void {
-  if (sea.uSeaNear.value < 0.5 || !(dt > 0)) return;
+  const visible = sea.uSeaNear.value >= 0.5;
+  if ((!visible && !onContact) || !(dt > 0)) return;
   near.length = 0;
   for (const c of characters) {
     if (c.state !== 'swimming' || c.removed) continue;
@@ -262,12 +266,18 @@ export function swimRipples(
   near.sort((a, b) => a.d2 - b.d2);
   if (near.length > SWIM_MAX) near.length = SWIM_MAX;
   for (const id of strokes.keys()) if (!near.some((s) => s.c.id === id)) strokes.delete(id);
-  for (const { c } of near) {
+  for (const { c, d2 } of near) {
+    const sound = d2 < 22 * 22 ? onContact : undefined;
+    if (!visible && !sound) continue;
     const pose = crowd?.swimContacts(c.id);
     const dx = Math.sin(c.heading);
     const dz = Math.cos(c.heading);
     if (pose) {
       strokes.delete(c.id);
+      if (pose.scullSide && sound) {
+        const { x, z } = pose.hand;
+        sound(c.id, 'scull', x, WATER_Y + seaHeightAt(sea, x, z), z, 0.24);
+      }
       if (pose.kickSide) {
         // The heel tops out just under the surface. Deeper kicks barely stir the surface.
         const { x, y, z } = pose.heel;
@@ -275,12 +285,17 @@ export function swimRipples(
         const strength = pose.crawl * (1 - THREE.MathUtils.smoothstep(depth, 0.12, 0.44));
         // Spread over the shin and trailing toes so successive kicks overlap.
         const inset = pose.kickSide * 0.055;
-        if (strength > 0.04) fx.foam.churn(x + dx * 0.19 - dz * inset, z + dz * 0.19 + dx * inset, dx, dz, 0.28, 0.84, 1.16, strength * 0.59);
+        if (strength > 0.04) {
+          sound?.(c.id, 'kick', x, y + depth, z, strength);
+          if (visible) fx.foam.churn(x + dx * 0.19 - dz * inset, z + dz * 0.19 + dx * inset, dx, dz, 0.28, 0.84, 1.16, strength * 0.59);
+        }
       }
       if (pose.handSide) {
         const { x, y, z } = pose.hand;
         const surface = WATER_Y + seaHeightAt(sea, x, z);
         if (Math.abs(surface - y) < 0.16) {
+          if (!pose.lifting) sound?.(c.id, 'hand', x, surface, z, pose.crawl);
+          if (!visible) continue;
           if (pose.lifting) fx.foam.churn(x, z, dx, dz, 0.15, 0.4, 0.55, 0.36);
           else {
             fx.foam.churn(x, z, dx, dz, 0.18, 0.4, 0.88, 0.68);
@@ -292,6 +307,7 @@ export function swimRipples(
     }
 
     // Off camera, where a swimmer is not posed, keep a light shoulder disturbance in view.
+    if (!visible) continue;
     const speed = Math.hypot(c.vel.x, c.vel.z);
     let s = strokes.get(c.id);
     if (!s) strokes.set(c.id, (s = { phase: 0, n: 0 }));

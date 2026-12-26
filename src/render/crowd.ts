@@ -4685,7 +4685,7 @@ export class CrowdView {
     const ph = cycle * 2 * Math.PI;
     const crawl = anim.crawl = shooting ? 0 : damp(anim.crawl, smoothstep(0.3, 1.15, speed), 8, dt);
     const water = anim.water ??= new SwimContacts();
-    water.sample(this.frame, cycle, step, crawl);
+    water.sample(this.frame, cycle, shooting ? 0 : step, crawl);
     // The recovering shoulder rises while the reaching one sinks. Look down the course between breaths, then
     // turn the head with the right shoulder, lifting the cheek just clear of the surface.
     const roll = shooting ? 0 : lerp(0.08 * Math.sin(2 * ph), -0.47 * Math.sin(ph), crawl);
@@ -4721,7 +4721,7 @@ export class CrowdView {
         const h = c.appearance.height;
         S.elbow.copy(sh).addScaledVector(S.d1.transformDirection(S.body), SKELETON.upperArm * h);
         S.hand.copy(S.elbow).addScaledVector(S.d2.transformDirection(S.body), (SKELETON.forearm + SKELETON.hand) * h);
-        if (water.handSide === side) water.hand.copy(S.hand);
+        if (water.handSide === side || water.scullSide === side) water.hand.copy(S.hand);
         this.arm(sh, S.elbow, S.hand, S.left, c);
       }
       // Alternating eggbeater to six-beat flutter. The knee bends on the up-kick, toes trailing the heel.

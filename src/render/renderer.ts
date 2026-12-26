@@ -48,7 +48,7 @@ import { ShaderQueue } from './shaderQueue';
 import { CrowdView } from './crowd';
 import { pushOut } from './people/solid';
 import { Effects, flashSize, TYRE_SPRAY_SPEED, WADE_MIN } from './effects';
-import { swimRipples } from './foamRings';
+import { swimRipples, type SwimContact } from './foamRings';
 import { ThrowView } from './throwView';
 import { Environment } from './environment';
 import { FinishPass, rushAt } from './finishPass';
@@ -275,6 +275,7 @@ export class GameRenderer {
   readonly env: Environment;
   city!: CityView;
   props!: PropsView;
+  onSwimContact?: SwimContact;
   onTreeLanding?: (x: number, y: number, z: number, scale: number) => void;
   streetLighting!: StreetLighting;
   readonly crowd = new CrowdView();
@@ -1676,7 +1677,7 @@ export class GameRenderer {
       this.crowd.sync(people, cam.position.x, cam.position.z, dt, this.me(sim).character.id, photo ? 1 : this.cameraCtl.playerFade);
       this.country.tracks?.sync(dt, cam.position, this.me(sim).character, this.crowd.avatars, rain * snow, this.cameraCtl.lookout.active);
       if (this.rain.drops) this.rain.shelterWalkers(this.crowd.canopies);
-      swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd);
+      swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd, this.onSwimContact);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;

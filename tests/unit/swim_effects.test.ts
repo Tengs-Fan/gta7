@@ -71,6 +71,50 @@ describe('swimmer water contact', () => {
     foam.dispose();
   });
 
+  it.each([0, 1])('sounds only the contacts of nearby limbs on the drawn surface, with sea detail %i', (detail) => {
+    const view = new CrowdView();
+    const c = makeSim().player;
+    c.state = 'swimming';
+    c.pos.x = c.pos.z = 0;
+    c.pos.y = WATER_Y - SWIM_FLOAT;
+    c.heading = 0;
+    const sea = { ...seaWaveUniforms(), uSeaNear: { value: detail } };
+    view.bindSea(sea);
+    const fx = { foam: new FoamRings(), swimDrops: vi.fn() };
+    const sounds: string[] = [];
+    const advance = (speed: number, seconds: number, distance = 3) => {
+      sounds.length = 0;
+      for (let n = 0; n < Math.round(seconds * 60); n++) {
+        c.speed = c.vel.z = speed;
+        c.pos.z += speed / 60;
+        const cam = { x: 0, z: c.pos.z - distance };
+        view.sync([c], cam.x, cam.z, 1 / 60, c.id);
+        swimRipples([c], fx, sea, 1 / 60, cam, view, (id, kind, x, y, z, strength) => {
+          expect(id).toBe(c.id);
+          expect(y).toBeCloseTo(WATER_Y + seaHeightAt(sea, x, z), 6);
+          expect(strength).toBeGreaterThan(0);
+          expect(strength).toBeLessThanOrEqual(1);
+          sounds.push(kind);
+        });
+        fx.foam.update(1 / 60);
+      }
+    };
+    advance(SWIM_SPEED, 1.1);
+    advance(SWIM_SPEED, 2.2);
+    expect(sounds.filter(s => s === 'hand')).toHaveLength(4);
+    expect(sounds.filter(s => s === 'kick')).toHaveLength(12);
+    expect(sounds).not.toContain('scull');
+    advance(0, 3.6);
+    expect(sounds.filter(s => s === 'scull').length).toBeGreaterThan(1);
+    advance(SWIM_SPEED, 2.2, 25);
+    expect(sounds).toHaveLength(0);
+    if (!detail) {
+      expect(fx.swimDrops).not.toHaveBeenCalled();
+      expect(fx.foam.active).toBe(0);
+    }
+    fx.foam.dispose();
+  });
+
   it('places a nearby pedestrian’s hand splash on the drawn swell', () => {
     const sim = makeSim();
     const c = sim.spawnCharacter('civilian', 7, 0);

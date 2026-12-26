@@ -12,6 +12,7 @@ export class SwimContacts {
   readonly hand = new Vector3();
   readonly heel = new Vector3();
   handSide = 0;
+  scullSide = 0;
   lifting = false;
   kickSide = 0;
   frame = 0;
@@ -20,7 +21,9 @@ export class SwimContacts {
   sample(frame: number, cycle: number, step: number, crawl: number): void {
     this.frame = frame;
     this.crawl = crawl;
-    // Ignore the submerged eggbeater and sculling during treading or aiming.
+    // The palms fan out just under the water while treading. They can be heard,
+    // but never make the foam or drops of breaking the surface.
+    this.scullSide = crawl < 0.18 ? sideAt(cycle, step, 0.10, 2) : 0;
     if (crawl < 0.65) step = 0;
     // The fingers skim in just before full extension. The hand at the hip lifts into recovery.
     const entry = sideAt(cycle, step, 0.94, 2);
