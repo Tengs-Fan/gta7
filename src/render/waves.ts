@@ -377,12 +377,13 @@ export function waveDisplacement(sea: SeaSurface, x: number, z: number, out: [nu
 }
 
 const scratchD: [number, number, number] = [0, 0, 0];
+const scratchRest: [number, number] = [0, 0];
 
 /**
- * The drawn sea's height (m over WATER_Y) at world (x, z): the surface moves sideways too, so the point at rest whose
- * water is over (x, z) is found by stepping back along that push (twice), and its height taken.
+ * The water moves sideways too. Step back along that push twice to find the point on the
+ * resting sea whose water now lies over world (x, z). A splash starts on that patch of water.
  */
-export function seaHeight(sea: SeaSurface, x: number, z: number): number {
+export function waveRestAt(sea: SeaSurface, x: number, z: number, out: [number, number]): [number, number] {
   let px = x;
   let pz = z;
   for (let k = 0; k < 2; k++) {
@@ -390,7 +391,15 @@ export function seaHeight(sea: SeaSurface, x: number, z: number): number {
     px = x - d[0];
     pz = z - d[2];
   }
-  return waveDisplacement(sea, px, pz, scratchD)[1];
+  out[0] = px;
+  out[1] = pz;
+  return out;
+}
+
+/** The drawn sea's height in metres over WATER_Y at world (x, z). */
+export function seaHeight(sea: SeaSurface, x: number, z: number): number {
+  const p = waveRestAt(sea, x, z, scratchRest);
+  return waveDisplacement(sea, p[0], p[1], scratchD)[1];
 }
 
 const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { FoamRings, swimRipples } from '../../src/render/foamRings';
-import { seaHeightAt, seaWaveUniforms } from '../../src/render/sea';
+import { seaHeightAt, seaSurface, seaUniforms, seaWaveUniforms, updateSea } from '../../src/render/sea';
+import { waveDisplacement } from '../../src/render/waves';
 import { NPC_SWIM_SPEED, SWIM_FLOAT, SWIM_SPEED } from '../../src/sim/characterPhysics';
 import { WATER_Y } from '../../src/world/constants';
 import { installCanvasStubs } from '../support/canvasStub';
@@ -9,6 +10,7 @@ import { makeSim } from './helpers';
 
 installCanvasStubs();
 const { CrowdView } = await import('../../src/render/crowd');
+const { Effects } = await import('../../src/render/effects');
 
 describe('swimmer water contact', () => {
   it.each([30, 60])('follows each reaching hand and each of the six kicks per cycle at %i fps', (fps) => {
@@ -138,6 +140,49 @@ describe('swimmer water contact', () => {
     fx.foam.dispose();
   });
 
+  it('centres impact foam on the spray, then lets the swell carry it', () => {
+    const sea = seaUniforms();
+    const foam = new FoamRings(1);
+    foam.bindSea(sea);
+    const material = foam.mesh.material as THREE.ShaderMaterial;
+    expect(material.uniforms.uFoamTex!.value).toBe(sea.uFoamTex.value);
+    const x = 721.05, z = -160;
+    // A speedboat exit in open water. This wave moves the surface over a metre sideways.
+    sea.uDisplace.value = 1;
+    updateSea(sea, 20.5, 1, x, z);
+    foam.add(x, z, 2.4, 1.8);
+    foam.update(1 / 30);
+    const ring = foam.mesh.geometry.getAttribute('iRing');
+    const px = ring.getX(0), pz = ring.getY(0);
+    expect(Math.hypot(px - x, pz - z)).toBeGreaterThan(1);
+    const [dx, dy, dz] = waveDisplacement(seaSurface(sea), px, pz);
+    expect(Math.hypot(px + dx - x, pz + dz - z)).toBeLessThan(0.02);
+    expect(dy).toBeCloseTo(seaHeightAt(sea, x, z), 3);
+    updateSea(sea, 21.1, 1, x, z);
+    foam.update(0.6);
+    expect([ring.getX(0), ring.getY(0)]).toEqual([px, pz]);
+    sea.uDisplace.value = 0;
+    foam.add(x, z, 2.4, 1.8);
+    foam.update(1 / 30);
+    expect(ring.getX(0)).toBeCloseTo(x, 3);
+    expect(ring.getY(0)).toBeCloseTo(z, 3);
+    foam.dispose();
+  });
+
+  it('clears a swimmer’s spray before the foam dissipates, while a car still throws up mist', () => {
+    const fx = new Effects();
+    for (const big of [false, true]) {
+      fx.reset();
+      fx.splash(12, WATER_Y, 5, big);
+      fx.update(1 / 30, 1 / 30);
+      expect(fx.particleCount).toBeGreaterThan(12);
+      for (let i = 2; i <= 36; i++) fx.update(1 / 30, i / 30);
+      expect(fx.foam.active).toBe(1);
+      if (big) expect(fx.particleCount).toBeGreaterThan(0);
+      else expect(fx.particleCount).toBe(0);
+    }
+  });
+
   it('shares one draw with ordinary impacts and leaves their slots and lifetimes intact', () => {
     const foam = new FoamRings(1);
     foam.add(1, 2, 3, 2);
@@ -146,6 +191,7 @@ describe('swimmer water contact', () => {
     const geometry = foam.mesh.geometry as THREE.InstancedBufferGeometry;
     expect(geometry.instanceCount).toBe(17);
     expect(geometry.getAttribute('iWash').getW(0)).toBe(0);
+    expect(geometry.getAttribute('iWash').getX(0)).toBeCloseTo(0.25);
     foam.update(0.6);
     expect(geometry.instanceCount).toBe(1);
     expect(geometry.getAttribute('iRing').getX(0)).toBe(1);

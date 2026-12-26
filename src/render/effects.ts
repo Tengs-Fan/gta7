@@ -1912,6 +1912,7 @@ export class Effects {
     const kind: SplashSize = size === true ? 'big' : size === false ? 'body' : size;
     const p = SPLASH[kind];
     const k = p.k;
+    const body = kind === 'body';
     for (let i = 0; i < p.drops; i++) {
       const a = this.r(0, Math.PI * 2);
       const out = this.r(0.8, 2.6) * k;
@@ -1919,12 +1920,22 @@ export class Effects {
       this.smoke.emit(x + Math.cos(a) * r0, y + 0.05, z + Math.sin(a) * r0, Math.cos(a) * out, this.r(2.5, 5.5) * Math.sqrt(k), Math.sin(a) * out, this.r(0.45, 0.85), this.r(0.07, 0.12) * k, 0.05, 0xffffff, 0xd6eaf4, 0.85, 9.8, 0.4, 0, 4, 0, DROPLET_STYLE);
     }
     if (kind !== 'small') {
-      // The column thrown straight up by a body or a car.
-      const n = kind === 'body' ? 8 : 18;
-      for (let i = 0; i < n; i++) this.smoke.emit(x + this.r(-0.4, 0.4) * k, y + 0.1, z + this.r(-0.4, 0.4) * k, this.r(-1, 1), this.r(3, 6.5) * k, this.r(-1, 1), this.r(0.6, 1.1), 0.25 * k, 0.7 * k, 0xffffff, 0xcfe8f5, 0.75, 12, 0.3);
+      // A swimmer throws up short streaks of spray. A car drives a broad column into the air.
+      const n = body ? 8 : 18;
+      for (let i = 0; i < n; i++) {
+        this.smoke.emit(x + this.r(-0.4, 0.4) * k, y + 0.1, z + this.r(-0.4, 0.4) * k,
+          this.r(-1, 1), this.r(3, 6.5) * k, this.r(-1, 1), this.r(0.6, 1.1),
+          0.25 * k, (body ? 0.48 : 0.7) * k, 0xffffff, 0xcfe8f5, 0.75, 12, 0.3,
+          0, body ? 2.3 : 1, undefined, body ? DROPLET_STYLE : undefined);
+      }
     }
+    // Settle before the swim camera comes in over his head. A metre of lingering
+    // mist filled over half the screen long after the last droplets landed.
+    const mist = body ? 0.42 : 1;
     for (let i = 0; i < p.mist; i++) {
-      this.smoke.emit(x + this.r(-0.3, 0.3) * k, y + this.r(0.1, 0.4) * k, z + this.r(-0.3, 0.3) * k, this.r(-0.4, 0.4), this.r(0.3, 0.9), this.r(-0.4, 0.4), this.r(1.2, 2), 0.4 * k, 1.8 * k, 0xf2f8fb, 0xdfeaf0, 0.28, 0, 1.2, this.r(-0.3, 0.3));
+      this.smoke.emit(x + this.r(-0.3, 0.3) * k, y + this.r(0.1, 0.4) * k, z + this.r(-0.3, 0.3) * k,
+        this.r(-0.4, 0.4), this.r(0.3, 0.9), this.r(-0.4, 0.4), this.r(1.2, 2) * mist,
+        0.4 * k, 1.8 * k * mist, 0xf2f8fb, 0xdfeaf0, 0.28 * mist, 0, 1.2, this.r(-0.3, 0.3));
     }
     this.foam.add(x, z, p.ring, p.ringLife);
   }

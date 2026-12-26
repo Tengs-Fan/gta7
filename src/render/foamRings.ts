@@ -10,22 +10,23 @@ import type { AvatarCrowd } from './avatars';
 import { strokePeriod } from './people/swim';
 import type { SwimContacts } from './people/swimContacts';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
-import { seaHeightAt, seaWaveUniforms, waveUniformsOf, type SeaWaveUniforms } from './sea';
-import { SEA_WAVES_GLSL, WAVE_UNIFORMS } from './waves';
+import { seaHeightAt, seaSurface, seaWaveUniforms, waveUniformsOf, type SeaWaveUniforms } from './sea';
+import { foamLaceGlsl, foamTexture } from './shoreFoam';
+import { SEA_WAVES_GLSL, WAVE_UNIFORMS, waveRestAt } from './waves';
 
 const RING_VS = /* glsl */ `
 attribute vec4 iRing;
 attribute vec4 iWash;
 varying vec2 vQ;
 varying float vA;
-varying vec2 vWash;
+varying vec4 vWash;
 #include <common>
 #include <fog_pars_vertex>
 ${SEA_WAVES_GLSL}
 void main() {
   vQ = position.xz;
   vA = iRing.w;
-  vWash = vec2(iWash.w, iRing.z);
+  vWash = vec4(iWash.w, iRing.z, 0.0, 0.0);
   vec2 p = iRing.xy + position.xz * iRing.z;
   float lift = 0.05;
   if (iWash.w > 0.0) {
@@ -34,6 +35,9 @@ void main() {
     p = iRing.xy + iWash.xy * vQ.x + vec2(-iWash.y, iWash.x) * (iWash.z * vQ.y);
     p -= uDisplace * seaDisplace(p).xz * (1.0 - iRing.z);
     lift = 0.014 + 0.027 * max(0.0, 1.0 - dot(vQ, vQ)) * (1.0 - iRing.z);
+  } else {
+    // Age, diameter in frame heights before perspective division, and a seed.
+    vWash.yzw = vec3(iWash.x, projectionMatrix[1][1] * iRing.z, fract(dot(iRing.xy, vec2(0.37, 0.73))));
   }
   vec3 d = uDisplace * seaDisplace(p);
   vec4 mvPosition = viewMatrix * vec4(p.x + d.x, ${WATER_Y.toFixed(1)} + lift + d.y, p.y + d.z, 1.0);
@@ -44,19 +48,11 @@ void main() {
 const RING_FS = /* glsl */ `
 varying vec2 vQ;
 varying float vA;
-varying vec2 vWash;
+varying vec4 vWash;
 uniform vec3 uLight;
 #include <common>
 #include <fog_pars_fragment>
-float impact() {
-  float r = length(vQ);
-  float ring = smoothstep(0.5, 0.86, r) * (1.0 - smoothstep(0.88, 1.0, r));
-  // Foam breaks up round the ring, and a faint film stays inside it. The bearing is left at 0 at the centre, where
-  // atan(0, 0) is undefined (a NaN there would be spread over the frame by the bloom).
-  ring *= 0.7 + 0.3 * sin((r > 1e-4 ? atan(vQ.y, vQ.x) : 0.0) * 7.0 + r * 11.0);
-  return max(ring, 0.18 * (1.0 - smoothstep(0.6, 0.9, r)));
-}
-
+${foamLaceGlsl(2)}
 float bubble(vec2 p) {
   vec3 v = fract(p.xyx * 0.1031);
   v += dot(v, v.yzx + 33.33);
@@ -67,6 +63,26 @@ float froth(vec2 p) {
   f *= f * (3.0 - 2.0 * f);
   return mix(mix(bubble(i), bubble(i + vec2(1,0)), f.x),
              mix(bubble(i + vec2(0,1)), bubble(i + 1.0), f.x), f.y);
+}
+float impact() {
+  float t = vWash.y;
+  float size = vWash.z * gl_FragCoord.w;
+  float r = length(vQ);
+  vec2 uv = vQ * 5.1 + vec2(8.4, 15.1) * vWash.w;
+  float curl = froth(uv * 0.73 + vec2(0.0, t * 0.6));
+  float roll = froth(mat2(1.7, -1.1, 1.1, 1.7) * uv + curl * 1.3);
+  // A breaking lip and a smaller retreating wash. Leave the centre open around the swimmer.
+  float d = r + 0.14 * (curl - 0.5) + 0.07 * (roll - 0.5);
+  float lip = smoothstep(0.59, 0.80, d) * (1.0 - smoothstep(0.80, 0.93, d));
+  float trail = smoothstep(0.20, 0.47, d) * (1.0 - smoothstep(0.47, 0.69, d));
+  float edge = (lip + 0.54 * (1.0 - t) * trail) * (1.0 - smoothstep(0.90, 1.0, r));
+  // Resolve flecks when close and keep their average further out. With the lens
+  // just over the rail the crest can fill the frame, so let water show through.
+  vec2 net = uv * 0.83 + vec2(roll * 0.085, curl * 0.10 + 0.15 * t);
+  float pixel = max(length(dFdx(net)), length(dFdy(net)));
+  float flecks = foamLace(net, 0.19 + 0.39 * roll + 0.28 * curl - 0.28 * t, pixel);
+  float film = mix(0.48 + 0.45 * curl, 0.08 + 0.92 * flecks, smoothstep(0.09, 0.40, size));
+  return edge * film * (1.0 - 0.42 * smoothstep(0.38, 1.36, size));
 }
 float churn() {
   float t = vWash.y;
@@ -86,7 +102,7 @@ void main() {
   bool wash = vWash.x > 0.0;
   float a = vA * (wash ? churn() : impact());
   if (a < 0.004) discard;
-  vec3 foam = wash ? vec3(0.58, 0.85, 0.95) : vec3(0.9, 0.94, 0.95);
+  vec3 foam = wash ? vec3(0.58, 0.85, 0.95) : mix(vec3(0.45, 0.78, 0.87), vec3(0.92, 0.96, 1.0), smoothstep(0.12, 0.52, a));
   gl_FragColor = vec4(foam * uLight, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -110,6 +126,9 @@ export class FoamRings {
   private nextWash = 0;
   private wader?: BootContacts;
   private readonly feet = new THREE.Vector4();
+  private sea = seaWaveUniforms();
+  private readonly surface = seaSurface(this.sea);
+  private readonly rest: [number, number] = [0, 0];
   private readonly x: Float32Array;
   private readonly z: Float32Array;
   private readonly radius: Float32Array;
@@ -134,7 +153,11 @@ export class FoamRings {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: RING_VS,
       fragmentShader: RING_FS,
-      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLight: { value: new THREE.Color(1, 1, 1) } }]), ...waveUniformsOf(seaWaveUniforms()) },
+      uniforms: {
+        ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uLight: { value: new THREE.Color(1, 1, 1) } }]),
+        ...waveUniformsOf(this.sea),
+        uFoamTex: { value: foamTexture() },
+      },
       transparent: true,
       depthWrite: false,
       fog: true,
@@ -154,6 +177,7 @@ export class FoamRings {
 
   /** Shares the sea's wave uniforms, so the rings ride the waves the sea draws. Before the first render. */
   bindSea(u: SeaWaveUniforms): void {
+    this.sea = u;
     for (const k of WAVE_UNIFORMS) this.mat.uniforms[k] = u[k];
   }
 
@@ -162,6 +186,13 @@ export class FoamRings {
     if (radius <= 0 || life <= 0) return;
     const i = this.next;
     this.next = (this.next + 1) % this.max;
+    // Choose the patch once at impact and let the swell carry it. Placing the
+    // ring at the uncorrected world point could start it a metre from the spray.
+    if (this.sea.uDisplace.value) {
+      const p = waveRestAt(seaSurface(this.sea, this.surface), x, z, this.rest);
+      x = p[0];
+      z = p[1];
+    }
     this.x[i] = x;
     this.z[i] = z;
     this.radius[i] = radius;
@@ -230,6 +261,7 @@ export class FoamRings {
       this.iRing[n * 4] = this.x[i]!;
       this.iRing[n * 4 + 1] = this.z[i]!;
       if (i < this.max) {
+        this.iWash[n * 4] = t;
         this.iWash[n * 4 + 3] = 0;
         this.iRing[n * 4 + 2] = Math.max(0.05, this.radius[i]! * grow);
         this.iRing[n * 4 + 3] = this.alpha[i]! * Math.min(1, t * 10) * (1 - t * t);
