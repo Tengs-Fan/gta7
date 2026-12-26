@@ -6,6 +6,7 @@
 // at the edge of reach or of the 7 m/s limit can still be refused there.
 
 import { circleVsObb, makeContact, segmentHitsAabb } from '../core/collision';
+import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import type { StaticWorld } from '../world/staticWorld';
 import { MAX_STEP } from './characterPhysics';
 import type { Character, Vehicle } from './entities';
@@ -20,6 +21,15 @@ const obb = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
 /** Boats: how far from the hull he can board one or step off it (m), and how high a deck he can climb to. */
 export const BOARD_REACH = 3.2;
 export const BOARD_RISE = 3;
+
+/** While boarding, the feet stay where the climb began. A swimmer has to pull up to the rail first. */
+export function boardsFromWater(y: number): boolean {
+  return y <= WATER_Y - SWIM_DEPTH;
+}
+
+export function boatBoardTime(y: number): number {
+  return boardsFromWater(y) ? 0.95 : 0.72;
+}
 
 export interface EntryPoint { x: number; z: number }
 export interface EntryRoute { side: 1 | -1; points: EntryPoint[]; length: number }

@@ -4,7 +4,7 @@ import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, lerp, moveAngleTowards, moveTowards, smoothstep, wrapAngle } from '../core/math';
 import { throwDamage } from './bikes';
 import { SWIM_SPEED } from './characterPhysics';
-import { BOARD_REACH, BOARD_RISE, entryRoute, entryRouteClear, entryWorld, findEnterable, type EntryPoint } from './entry';
+import { BOARD_REACH, BOARD_RISE, boatBoardTime, entryRoute, entryRouteClear, entryWorld, findEnterable, type EntryPoint } from './entry';
 import type { Character, Vehicle } from './entities';
 import type { PlayerInput } from './input';
 import { lampDarkness, lampsLit, switchFor } from './lamps';
@@ -334,7 +334,7 @@ export class PlayerController {
   }
 
   /**
-   * Climbing into a boat from the quay, a pier or the water: no walk to a door, BOARD_TIME s and he is at the helm. Its
+   * Climbing into a boat direct from the quay, a pier or the water, without walking up to a door. Its
    * NPC skipper, if any, goes over the side.
    */
   private boarding(dt: number, v: Vehicle): void {
@@ -349,7 +349,7 @@ export class PlayerController {
     p.vel.x = 0;
     p.vel.z = 0;
     p.heading = moveAngleTowards(p.heading, Math.atan2(v.pos.x - p.pos.x, v.pos.z - p.pos.z), 10 * dt);
-    if (p.enterTimer < BOARD_TIME) return;
+    if (p.enterTimer < boatBoardTime(p.pos.y)) return;
     if (v.driver && v.driver !== p) {
       const victim = v.driver;
       sim.unseat(victim);
@@ -700,9 +700,6 @@ export class PlayerController {
     sim.events.emit('vehicleExit', { vehicle: v, character: p });
   }
 }
-
-/** Boats: the time it takes to board or leave one (s). */
-const BOARD_TIME = 0.5;
 
 /** Keyboard steering: wind-in rate (full lock per second) at walking pace, and the rate back to the centre. */
 const KEY_STEER_RATE = 4.2;
