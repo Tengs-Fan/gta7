@@ -300,6 +300,28 @@ describe('the mirror reproduces the server view of the player (VAL-MPCL-002)', (
     expect(h.mirror.vehicle(car.id)).toBeNull();
   });
 
+  it('only plays driver reactions when the struck vehicle is in the snapshot', () => {
+    const h = harness();
+    const room = h.mgr.room('mir')!;
+    const { sim } = room;
+    const p = sim.player.pos;
+    const car = sim.spawnVehicle('sedan', p.x + 12, p.z + 12, 0);
+    car.persistent = true;
+    for (let i = 0; i < 12; i++) { room.step(); h.apply(); }
+    const visible = h.mirror.vehicle(car.id);
+    expect(visible).toBeTruthy();
+    for (const type of ['driverShoved', 'vehicleRammed'] as const) {
+      const seen: Vehicle[] = [];
+      h.mirror.events.on(type, e => seen.push(e.vehicle));
+      h.mirror.queueEvents({ type: 'event', tick: h.mirror.tick, events: [car.id, 999999].map(id => ({
+        type, playerId: 0, data: { vehicle: { $id: id }, by: { $id: sim.player.id }, deltaV: 6 },
+      })) });
+      h.mirror.flushEvents();
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toBe(visible);
+    }
+  });
+
   it('an attacker outside the interest set keeps its id beside a null entity', () => {
     const h = harness();
     const room = h.mgr.room('mir')!;

@@ -34,6 +34,8 @@ const REQUIRED_REFS: Readonly<Record<string, readonly string[]>> = {
   vehicleEnter: ['vehicle', 'character'],
   vehicleExit: ['vehicle', 'character'],
   vehicleDestroyed: ['vehicle'],
+  driverShoved: ['vehicle'],
+  vehicleRammed: ['vehicle'],
   characterKilled: ['victim'],
   reload: ['character'],
 };
