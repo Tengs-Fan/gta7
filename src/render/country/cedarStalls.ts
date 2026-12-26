@@ -50,7 +50,7 @@ const LAMP: RGB = [1, 0.86, 0.62];
 // The sheet
 
 type Cell = readonly [x: number, y: number, w: number, h: number];
-const SHEET = { w: 2048, h: 1024 } as const;
+const SHEET = { w: 2048, h: 1024 };
 const CELL = {
   flowerSign: [0, 0, 1024, 232],
   fruitSign: [0, 232, 1024, 168],
@@ -79,8 +79,8 @@ const card = (k: number): Cell => [1040 + (k % 6) * 120, 784 + Math.floor(k / 6)
 const chalk = (k: number): Cell => [k * 256, 688, 256, 96];
 
 /** A cell's left, right, bottom and top in the texture, drawn in a little so that no neighbour bleeds over its edge. */
-function edges([x, y, w, h]: Cell): [number, number, number, number] {
-  return [(x + 1.5) / SHEET.w, (x + w - 1.5) / SHEET.w, 1 - (y + h - 1.5) / SHEET.h, 1 - (y + 1.5) / SHEET.h];
+function edges([x, y, w, h]: Cell, sheet = SHEET): [number, number, number, number] {
+  return [(x + 1.5) / sheet.w, (x + w - 1.5) / sheet.w, 1 - (y + h - 1.5) / sheet.h, 1 - (y + 1.5) / sheet.h];
 }
 function uvOf(cell: Cell): number[] {
   const [l, r, b, t] = edges(cell);
@@ -504,7 +504,9 @@ function paintSheet(): THREE.CanvasTexture {
 type Ring = readonly [r: number, y: number, shade?: number];
 
 /** What GeoBuilder has no smooth shapes for, in its attributes (colour and seed), so that the two merge. */
-class Rounds {
+export class Rounds {
+  constructor(private readonly sheet = SHEET, private readonly plain = PLAIN) {}
+
   private readonly pos: number[] = [];
   private readonly nrm: number[] = [];
   private readonly uv: number[] = [];
@@ -529,7 +531,7 @@ class Rounds {
   turned([x, y, z]: V, rings: readonly Ring[], n: number, color: RGB, o: { long?: number; yaw?: number; slope?: number; cell?: Cell; wrap?: boolean } = {}): void {
     const { long = 1, yaw = 0, slope = 0, cell, wrap = false } = o;
     const base = this.pos.length / 3;
-    const [l, r, b, t] = cell ? edges(cell) : [PLAIN[0], PLAIN[0], PLAIN[1], PLAIN[1]];
+    const [l, r, b, t] = cell ? edges(cell, this.sheet) : [this.plain[0], this.plain[0], this.plain[1], this.plain[1]];
     const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
     const widest = Math.max(...rings.map((q) => q[0]));
     rings.forEach(([rad, up, shade = 1], k) => {
@@ -561,7 +563,7 @@ class Rounds {
    */
   patch(cx: number, cz: number, yaw: number, len: number, wid: number, nu: number, nv: number, y: (x: number, z: number, u: number, v: number) => number, cell: Cell, color: RGB = WHITE): void {
     const base = this.pos.length / 3;
-    const [l, r, b, t] = edges(cell);
+    const [l, r, b, t] = edges(cell, this.sheet);
     const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
     const at = (u: number, v: number): V => {
       const [a, d] = [(u * len) / 2, (v * wid) / 2];
@@ -586,7 +588,7 @@ class Rounds {
 
   /** An upright cut-out seen from both sides, dark at its foot; lit from above as the bunch it stands for would be. */
   cutout([x, y, z]: V, yaw: number, w: number, h: number, cell: Cell, flip = false): void {
-    const [l, r, b, t] = edges(cell);
+    const [l, r, b, t] = edges(cell, this.sheet);
     const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
     for (const side of [1, -1]) {
       const base = this.pos.length / 3;
@@ -733,12 +735,12 @@ class Booth {
     const small = [this.trim.build(), this.goods.build()];
     const fine = mergeGeometries(small, false)!;
     for (const g of small) g.dispose();
-    return [this.frame.build(), fine].map((g) => bake(g, this.lamps).translate(x, CURB_H, BACK)) as [THREE.BufferGeometry, THREE.BufferGeometry];
+    return [this.frame.build(), fine].map((g) => bakeStall(g, this.lamps).translate(x, CURB_H, BACK)) as [THREE.BufferGeometry, THREE.BufferGeometry];
   }
 }
 
 /** Darkens what is near the ground and faces down, and turns the seeds into aGlow: a vertex's own light, or the lamps' on it. */
-function bake(geo: THREE.BufferGeometry, lamps: Booth['lamps']): THREE.BufferGeometry {
+export function bakeStall(geo: THREE.BufferGeometry, lamps: ReadonlyArray<readonly [x: number, y: number, z: number, power: number]>): THREE.BufferGeometry {
   const [p, n, c, own] = ['position', 'normal', 'color', 'aSeed'].map((name) => geo.getAttribute(name));
   const glow = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
@@ -1129,9 +1131,26 @@ function onPavement(xs: readonly number[], zs: readonly number[], y: number, rgb
 
 const steps = (a: number, b: number, n: number): number[] => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
 
+/** The market stalls and the shops in Lantern Lane share this program. */
+export function stallMaterial(view: CountryView, name: string, map: THREE.Texture): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ name, map, vertexColors: true, alphaTest: 0.5, roughness: 0.74, emissive: new THREE.Color(1, 0.84, 0.6), emissiveIntensity: 0 });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * vGlow;');
+  };
+  mat.customProgramCacheKey = () => 'gta7-cedar-stalls';
+  view.city.materials.facadeWalls.push(mat);
+  view.city.kitTextures.push(map);
+  return mat;
+}
+
 /** Builds the four stalls at PRODUCE_STANDS, behind which z 104 to 105 is left clear for whoever keeps them. */
 export function buildCedarStalls(view: CountryView): void {
-  const { materials, kitTextures, nightU, overhangs } = view.city;
+  const { nightU, overhangs } = view.city;
   const [casting, small]: [THREE.BufferGeometry[], THREE.BufferGeometry[]] = [[], []];
   const trades = [flowers, fish, fruit, waffles];
   PRODUCE_STANDS.forEach((x, i) => {
@@ -1145,19 +1164,7 @@ export function buildCedarStalls(view: CountryView): void {
     overhangs.add(x - HALF, BACK + REAR, x + HALF, BACK + FRONT + 0.1, CURB_H + CLEAR);
   });
 
-  const map = paintSheet();
-  const mat = new THREE.MeshStandardMaterial({ name: 'cedar-stalls', map, vertexColors: true, alphaTest: 0.5, roughness: 0.74, emissive: new THREE.Color(1, 0.84, 0.6), emissiveIntensity: 0 });
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vGlow;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * vGlow;');
-  };
-  mat.customProgramCacheKey = () => 'gta7-cedar-stalls';
-  materials.facadeWalls.push(mat);
-  kitTextures.push(map);
+  const mat = stallMaterial(view, 'cedar-stalls', paintSheet());
   for (const [parts, name, shadow] of [[casting, 'cedar-stalls', true], [small, 'cedar-stalls-goods', false]] as const) {
     view.add(mergeGeometries(parts, false)!, mat, { name, shadow, split: false });
     for (const g of parts) g.dispose();

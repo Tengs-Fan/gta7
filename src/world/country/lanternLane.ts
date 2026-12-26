@@ -9,6 +9,7 @@ export const LANE = {
   pacific: { x: -2787.5, z: 108.5 },
   inlet: { x: -2792.5, z: 23.5 },
   loft: mkRect(-2786, 39, -2785, 47),
+  loftRoof: mkRect(-2786.47, 38.76, -2785, 47.24),
 };
 
 export const NOODLES = {
@@ -17,7 +18,8 @@ export const NOODLES = {
   cook: { x: -2783.91, z: 92, heading: -Math.PI / 2 },
   customer: { x: -2786.15, z: 92, heading: Math.PI / 2 },
   counter: mkRect(-2785.15, 90.45, -2784.43, 93.55),
-  canopy: mkRect(-2786.55, 89.4, -2783, 94.6),
+  // The eave shelters the whole customer cell on the 2 m rain grid.
+  canopy: mkRect(-2787.08, 89.4, -2783, 94.6),
   top: CURB_H + 1.06,
   clearance: CURB_H + 2.82,
   // Centre of the clear space on the ledge beside the till, flat on the wood.

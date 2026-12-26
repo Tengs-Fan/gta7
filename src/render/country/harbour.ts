@@ -11,6 +11,7 @@ import { buildInlet } from './inlet';
 import { buildNarrows } from './narrows';
 import { buildCedarGardens } from './cedarGardens';
 import { buildCedarPier } from './cedarPier';
+import { buildLanternLane } from './lanternLane';
 import { buildHarbourTowers } from './burrardTowers';
 
 export function buildHarbour(view: CountryView): void {
@@ -59,4 +60,5 @@ export function buildHarbour(view: CountryView): void {
   buildNarrows(view);
   buildCedarPier(view);
   buildHarbourTowers(view, harbourBuildings);
+  buildLanternLane(view);
 }

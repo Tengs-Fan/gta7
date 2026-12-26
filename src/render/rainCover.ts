@@ -8,6 +8,7 @@ import { bridgeHeight, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
 import { HALL, PLATFORMS } from '../world/country/kestrelVenues';
 import { LODGE } from '../world/country/kestrelRoute';
 import { harbourBuildings } from '../world/country/harbour';
+import { LANE, NOODLES } from '../world/country/lanternLane';
 import { SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
 import { CURB_H } from '../world/constants';
 import { IDENTITY, type Frame } from '../world/frame';
@@ -50,6 +51,8 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL): CoverMap {
     cover(HALL, { minX: -16, minZ: -9, maxX: 16, maxZ: 9 }, LODGE.y + 8);
     for (const p of PLATFORMS) cover(p.frame, { minX: -7.48, maxX: 7.48, minZ: -5.7, maxZ: 5.7 }, p.y + 8.65);
     for (const b of harbourBuildings) cover(IDENTITY, b, b.h);
+    cover(IDENTITY, NOODLES.canopy, NOODLES.clearance + 0.55);
+    cover(IDENTITY, LANE.loftRoof, CURB_H + 3.37);
     for (const w of WORKSHOPS) cover(IDENTITY, w, w.height);
     const drum = (cx: number, cz: number, r: number, y: number) => {
       squaresOfRect(grid, IDENTITY, { minX: cx - r, minZ: cz - r, maxX: cx + r, maxZ: cz + r }, k => {

@@ -4,8 +4,10 @@ import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
 import { setTideglassKey, TideglassTrees } from '../../src/render/country/tideglassLight';
 import { bakedSheet } from '../../src/render/textures/misc';
+import { buildCoverMap, COVER_NONE, coverAt } from '../../src/render/rainCover';
 import { CURB_H } from '../../src/world/constants';
 import { harbourBuildings } from '../../src/world/country/harbour';
+import { LANE, NOODLES } from '../../src/world/country/lanternLane';
 import { GALLERY } from '../../src/world/country/tideglass';
 import { GLASS_GAP, TIDEGLASS, WORKSHOPS } from '../../src/world/country/inlet';
 import { smoothstep } from '../../src/core/math';
@@ -288,5 +290,70 @@ describe('the western approach to Coyote Pass', () => {
     expect(view.nextHarbourMap(-1150, 21)).toBe(maps.values().next().value);
     view.setTier('high');
     expect(view.nextHarbourMap(-1150, 22)).toBe(maps.values().next().value);
+  });
+});
+
+describe('Lantern Lane', () => {
+  const lane = view.group.getObjectByName('lantern-lane')!;
+  const shop = lane.getObjectByName('lantern-kitchen') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  const shutter = lane.getObjectByName('lantern-shutter') as THREE.Mesh;
+  const wet = view.group.getObjectByName('lantern-paving') as THREE.Mesh;
+  const light = lane.getObjectByName('lantern-light') as THREE.Mesh;
+
+  it('keeps the diners and the nets dry while the open paving beside them catches rain', () => {
+    const cover = buildCoverMap(w);
+    for (const at of [NOODLES.customer, NOODLES.cook, NOODLES.photo]) {
+      expect(coverAt(cover, at.x, at.z)).toBeCloseTo(NOODLES.clearance + 0.55);
+    }
+    expect(coverAt(cover, LANE.loft.minX + 0.3, 44)).toBeCloseTo(CURB_H + 3.37);
+    expect(coverAt(cover, NOODLES.canopy.minX - 1.2, 92)).toBe(COVER_NONE);
+  });
+
+  it('rolls up the blind at seven even in rain and lets the broth steam through midnight', () => {
+    const set = (hour: number, time: number) => {
+      city.update(1, hour, time, 1);
+      city.detail(-2786, 92);
+      const position = light.geometry.getAttribute('position');
+      return position.getY(position.count - 1);
+    };
+    set(18.8, 1);
+    expect(shop.visible).toBe(false);
+    expect(shutter.visible).toBe(true);
+    const lower = shutter.geometry.getAttribute('position');
+    const down = lower.getY(0);
+    set(18.9625, 1.5);
+    expect(lower.getY(0)).toBeCloseTo((down + lower.getY(2)) / 2);
+    expect(lower.getY(4)).toBeCloseTo(lower.getY(0));
+    const opening = set(19, 2);
+    expect(shop.visible).toBe(true);
+    expect(shutter.visible).toBe(false);
+    expect(set(0.05, 3)).not.toBe(opening);
+    const closed = set(3.1, 4);
+    expect(lower.getY(0)).toBeCloseTo(down, 6);
+    expect(shop.visible).toBe(false);
+    expect(shutter.visible).toBe(true);
+    expect(set(5, 5)).toBe(closed);
+    city.detail(-1500, 84);
+    expect(lane.visible).toBe(false);
+  });
+
+  it('shares the market shader, leaves room for the cook and keeps moisture on the bricks', () => {
+    const { cook, photo } = NOODLES;
+    const stalls = view.group.getObjectByName('cedar-stalls') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    expect(shop.material.customProgramCacheKey()).toBe(stalls.material.customProgramCacheKey());
+    expect(shop.material.map).toBe((shutter.material as THREE.MeshStandardMaterial).map);
+    expect(city.wet.materials).toContain(wet.material);
+    const blocked: number[] = [];
+    for (const obj of [shop, lane.getObjectByName('lantern-arcade') as THREE.Mesh]) {
+      const g = obj.geometry, p = g.getAttribute('position');
+      expect(g.getAttribute('uv').count).toBe(p.count);
+      expect(g.getAttribute('aGlow').count).toBe(p.count);
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        if (Math.abs(x - cook.x) < 0.35 && y < CURB_H + 1.8 && Math.abs(z - cook.z) < 2) blocked.push(i);
+        if (Math.abs(x - photo.x) < 0.2 && Math.abs(z - photo.z) < photo.width / 2 && y > photo.y + 0.001 && y < photo.y + 0.42) blocked.push(i);
+      }
+    }
+    expect(blocked).toEqual([]);
   });
 });
