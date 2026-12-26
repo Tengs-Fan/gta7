@@ -3,7 +3,7 @@
 // map screen (ui/cityMap.ts): no crop, no collider, nothing the simulation knows of.
 
 import { hashInts, rectContains, type CityLayout, type Rect } from '../layout';
-import { loopArea2, nearestOnLine, simplify, traceField } from '../outline';
+import { loopArea2, nearestOnLine, OutlineIndex, simplify, traceField } from '../outline';
 import { riseAt } from '../terrain';
 import { inLake } from './index';
 
@@ -12,6 +12,8 @@ export type PatchKind = 'ploughed' | 'mown' | 'stubble';
 export interface Patch {
   /** Its edge, a closed line. */
   pts: Float64Array;
+  /** The outside edge and the unworked islands around trees within it. */
+  outline: OutlineIndex;
   kind: PatchKind;
   box: Rect;
   /** The unit direction of the tractor's rows, along the longest side. */
@@ -19,7 +21,7 @@ export interface Patch {
   dz: number;
 }
 
-function strip(pts: Float64Array, kind: PatchKind): Patch {
+function strip(pts: Float64Array, outline: OutlineIndex, kind: PatchKind): Patch {
   const box = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
   let dx = 1, dz = 0, longest = 0;
   for (let k = 0; k < pts.length; k += 2) {
@@ -36,7 +38,7 @@ function strip(pts: Float64Array, kind: PatchKind): Patch {
       longest = length;
     }
   }
-  return { pts, kind, box, dx, dz };
+  return { pts, outline, kind, box, dx, dz };
 }
 
 /** The lattice (m) the strips are worked out on. */
@@ -67,7 +69,6 @@ export function countyPatches(layout: CityLayout): readonly Patch[] {
 function lay(layout: CityLayout): Patch[] {
   const { country } = layout;
   const shore = country.shore!;
-  const planted = [...country.farms.fields, ...country.valley.fields];
   const b = country.bounds;
   const nx = Math.round((b.maxX - b.minX) / STEP) + 1;
   const nz = Math.round((b.maxZ - b.minZ) / STEP) + 1;
@@ -84,11 +85,6 @@ function lay(layout: CityLayout): Patch[] {
       let room = -shore.at(x, z) - SHORE;
       if (room <= -STEP || inLake(x, z) || country.plots.some((p) => rectContains(p.rect, x, z)) || riseAt(country.rises, x, z) > 0.3) continue;
       for (const p of country.plots) room = Math.min(room, gap(p.rect, x, z) - PLOT);
-      // Several fields have no enclosing farm plot. Carve out their edges
-      // before tracing, so the tractor turns around them on both maps.
-      for (const { rect } of planted) {
-        if (rectContains(rect, x, z, HEADLAND + STEP)) room = Math.min(room, gap(rect, x, z) - HEADLAND);
-      }
       let best = Infinity;
       let next = Infinity;
       const k = j * nx + i;
@@ -114,6 +110,28 @@ function lay(layout: CityLayout): Patch[] {
       }
     }
   }
+  // Keep a turning strip around the crops outside farm plots, the drives
+  // and the woods. Stamp just the nearby grid points for each tree.
+  function leave(rect: Rect, margin = HEADLAND): void {
+    const reach = margin + STEP;
+    const i0 = Math.max(0, Math.ceil((rect.minX - b.minX - reach) / STEP));
+    const i1 = Math.min(nx - 1, Math.floor((rect.maxX - b.minX + reach) / STEP));
+    const j0 = Math.max(0, Math.ceil((rect.minZ - b.minZ - reach) / STEP));
+    const j1 = Math.min(nz - 1, Math.floor((rect.maxZ - b.minZ + reach) / STEP));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j * nx + i;
+      free[k] = Math.min(free[k]!, gap(rect, b.minX + i * STEP, b.minZ + j * STEP) - margin);
+    }
+  }
+  for (const { rect } of [...country.farms.fields, ...country.valley.fields]) leave(rect);
+  for (const r of [...country.valley.drives, ...country.farms.hedges, ...country.valley.hedges]) leave(r);
+  for (let i = country.firstProp; i < layout.props.length; i++) {
+    const { kind, scale, x, z } = layout.props[i]!;
+    if (kind === 'tree' || kind === 'pine' || kind === 'bush' || kind === 'roadside') {
+      leave({ minX: x, maxX: x, minZ: z, maxZ: z }, HEADLAND + (kind === 'bush' ? 1 : 3) * scale);
+    }
+  }
+
   const out: Patch[] = [];
   for (const [key, box] of boxes) {
     const [s, m, n] = key.split(',').map(Number) as [number, number, number];
@@ -130,9 +148,19 @@ function lay(layout: CityLayout): Patch[] {
       const [i, j] = [Math.floor(u), Math.floor(v)];
       return (point(i, j) * (1 - u + i) + point(i + 1, j) * (u - i)) * (1 - v + j) + (point(i, j + 1) * (1 - u + i) + point(i + 1, j + 1) * (u - i)) * (v - j);
     };
-    for (const loop of traceField(f, box.minX - 2 * STEP, box.minZ - 2 * STEP, box.maxX + 2 * STEP, box.maxZ + 2 * STEP, STEP)) {
-      if (loopArea2(loop) / 2 < LEAST) continue;
-      out.push(strip(Float64Array.from(simplify([...loop, loop[0]!, loop[1]!], 0.8).slice(0, -2)), KINDS[seed % KINDS.length]!));
+    const loops = traceField(f, box.minX - 2 * STEP, box.minZ - 2 * STEP, box.maxX + 2 * STEP, box.maxZ + 2 * STEP, STEP);
+    // traceField gives every loop the same winding. Attach nested loops to
+    // their parcel so a lone oak gets the same headland as a forest edge.
+    loops.sort((a, b) => loopArea2(b) - loopArea2(a));
+    while (loops.length) {
+      const loop = loops.shift()!;
+      if (loopArea2(loop) / 2 < LEAST) break;
+      const pts = Float64Array.from(simplify([...loop, loop[0]!, loop[1]!], 0.8).slice(0, -2));
+      const outer = new OutlineIndex([pts]);
+      const holes = loops.filter((p) => outer.contains(p[0]!, p[1]!));
+      for (const hole of holes) loops.splice(loops.indexOf(hole), 1);
+      const outline = holes.length ? new OutlineIndex([pts, ...holes]) : outer;
+      out.push(strip(pts, outline, KINDS[seed % KINDS.length]!));
     }
   }
   return out;

@@ -26,7 +26,7 @@ import { boulder } from '../city/coast';
 import { FENCE_RUN } from '../../world/country/farms';
 import { countyPatches } from '../../world/country/patches';
 import type { Rect } from '../../world/layout';
-import { nearestOnLine, OutlineIndex } from '../../world/outline';
+import { nearestOnLine } from '../../world/outline';
 import type { CountryView } from './index';
 
 /** Metres a texel of the land map. */
@@ -122,14 +122,15 @@ export function landMap(view: CountryView): LandMap {
   // The strips of farmland along the roads: mown ones greener than the wild ground, stubble a little, ploughed ones bare.
   const rows = new Uint8Array(P.data.length);
   for (let k = 0; k < rows.length; k += 4) rows[k] = rows[k + 1] = 128;
-  for (const { pts, kind, box: b, dx, dz } of countyPatches(world.layout)) {
-    const inside = new OutlineIndex([pts]);
+  for (const { outline, kind, box: b, dx, dz } of countyPatches(world.layout)) {
     const work = [Math.round(128 - dz * 127), Math.round(128 + dx * 127), ROW_KIND[kind], 255];
     const v = kind === 'ploughed' ? 0.8 : kind === 'mown' ? 0.9 : 0.55;
     P.each(b.minX, b.minZ, b.maxX, b.maxZ, 0, kind === 'ploughed' ? G : A, (x, z, offset) => {
-      if (!inside.contains(x, z)) return 0;
+      if (!outline.contains(x, z)) return 0;
       rows.set(work, offset);
-      return v * smooth(0, 1.6, nearestOnLine(pts, x, z, true).d);
+      let edge = Infinity;
+      for (const line of outline.loops) edge = Math.min(edge, nearestOnLine(line, x, z, true).d);
+      return v * smooth(0, 1.6, edge);
     });
   }
   // Green down to the lake.

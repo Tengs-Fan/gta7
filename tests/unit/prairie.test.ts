@@ -9,11 +9,12 @@ import { fieldState } from '../../src/world/country/crops';
 import { standing } from '../../src/render/country/fieldLooks';
 import { BALLOON_MEADOWS, BIPLANE_SPEED, dustPaths, newPose, PASS_ALT } from '../../src/render/country/life/flight';
 import { CROP_RING } from '../../src/render/quality';
+import { paintMap, RADAR_COUNTY } from '../../src/ui/cityMap';
 import { plotAt } from '../../src/world/country';
 import { countyBrush } from '../../src/world/country/brush';
 import { countyPatches } from '../../src/world/country/patches';
 import { insetRect, rectContains, rectCX, rectCZ, type Rect } from '../../src/world/layout';
-import { crossing, OutlineIndex } from '../../src/world/outline';
+import { crossing } from '../../src/world/outline';
 import { rectClearance } from './farm_helpers';
 import { installCanvasStubs } from '../support/canvasStub';
 import { world } from './helpers';
@@ -26,11 +27,12 @@ const canola = outlying.filter((f) => f.crop === 'canola');
 
 describe('The strips between the Lakefront farms', () => {
   it('leaves turning space between every worked strip and the planted fields on both sides of Coyote Pass', () => {
-    const strips = countyPatches(W.layout).map(({ pts }) => ({
-      outline: new OutlineIndex([pts]), line: [...pts, pts[0]!, pts[1]!],
+    const strips = countyPatches(W.layout).map(({ outline, pts }) => ({
+      outline, line: [...pts, pts[0]!, pts[1]!],
     }));
     expect(strips.length).toBeGreaterThan(50);
-    for (const { rect } of fields) {
+    const edges = [...fields.map((f) => f.rect), ...c.valley.drives, ...c.farms.hedges, ...c.valley.hedges];
+    for (const rect of edges) {
       const margin = insetRect(rect, -2);
       const { minX: x, minZ: z, maxX: east, maxZ: south } = margin;
       const edge = [x, z, east, z, east, south, x, south, x, z];
@@ -38,6 +40,33 @@ describe('The strips between the Lakefront farms', () => {
         || rectContains(margin, line[0]!, line[1]!) || crossing(edge, line));
       expect(touches, `worked strip in field at ${x}, ${z}`).toBe(false);
     }
+  });
+
+  it('keeps planted plots on the radar even where the farm boundaries end', () => {
+    installCanvasStubs();
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const painted = new Set<Rect>();
+    ctx.fillRect = (x, z, w, h) => {
+      if (ctx.fillStyle === RADAR_COUNTY.land) return;
+      for (const { rect: r } of fields) {
+        if (x === r.minX && z === r.minZ && w === r.maxX - r.minX && h === r.maxZ - r.minZ) painted.add(r);
+      }
+    };
+    paintMap(ctx, W, 1, 'radar');
+    expect(fields.filter((f) => !painted.has(f.rect))).toEqual([]);
+  });
+
+  it('turns around lone trees as well as groves on the map and on the ground', () => {
+    const strips = countyPatches(W.layout);
+    const map = landMap({ world: W } as CountryView);
+    expect(strips.some((s) => s.outline.loops.length > 1)).toBe(true);
+    const planted = W.layout.props.slice(c.firstProp).filter(({ kind, x, z }) => {
+      if ((kind !== 'tree' && kind !== 'pine') || !rectContains(c.bounds, x, z)) return false;
+      const i = Math.floor((x - map.box.minX) / LAND_STEP);
+      const j = Math.floor((z - map.box.minZ) / LAND_STEP);
+      return !!map.rows[4 * (j * map.w + i) + 3] || strips.some((s) => s.outline.contains(x, z));
+    });
+    expect(planted).toEqual([]);
   });
 
   it('keeps the scrub off the Valley harvest as well as the county farms', () => {

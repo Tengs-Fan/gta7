@@ -6,7 +6,7 @@
 // straight grid.
 
 import { hashInts, rectContains, type CityLayout, type Rect } from '../layout';
-import { nearestOnLine, OutlineIndex } from '../outline';
+import { nearestOnLine } from '../outline';
 import { riseAt } from '../terrain';
 import { FIRE_ROAD_W, fireRoadLine, LOOKOUT, ridgeRise } from './hills';
 import { countryGround, inLake } from './index';
@@ -136,7 +136,7 @@ function grow(layout: CityLayout): Brush[] {
     }
   }
   // Out in the open, where nothing is sown: a thicket here and there.
-  const sown = countyPatches(layout).map((p) => new OutlineIndex([p.pts]));
+  const sown = countyPatches(layout).map((p) => p.outline);
   const land = country.bounds;
   for (let i = Math.ceil(land.minX / 6); i * 6 < land.maxX; i++) {
     for (let j = Math.ceil(land.minZ / 6); j * 6 < land.maxZ; j++) {

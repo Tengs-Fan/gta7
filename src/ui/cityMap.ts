@@ -3,6 +3,7 @@
 // (streets, outlines, frames, the coast) in world metres, at any scale: the radar's picture and the map screen are the
 // same drawing.
 
+import { fieldState, type FieldState } from '../world/country/crops';
 import { KESTREL_BOX, kestrelContours } from '../world/country/kestrel';
 import { PAVILION, RAVEN, ravenContours, seawallPoint, SUMMIT_TRAILS, TRAILHEAD } from '../world/country/raven';
 import {
@@ -92,6 +93,11 @@ const RADAR_BLOCK: typeof BLOCK = {
 const RADAR_GROUND: typeof GROUND = { grass: '#205048', yard: '#21443f', plaza: '#3c4751', parking: '#29303b', dirt: '#4b4640' };
 export const RADAR_COUNTY = { beach: RADAR.sand, bank: '#59574c', land: '#244742', town: '#37444e', farm: '#414f3d', venue: '#524f46', wild: '#163933', circle: '#777252' };
 const RADAR_PATCH: typeof PATCH = { ploughed: '#464638', mown: '#2e5041', stubble: '#444f38' };
+
+const RADAR_FIELD: Record<FieldState, string> = {
+  canola: '#646034', sunflower: '#675437', ripe: '#675c3c', green: '#405c35', corn: '#37573a', lettuce: '#365b46',
+  stubble: '#584f36', ploughed: RADAR_PATCH.ploughed, tilled: '#564836', fallow: RADAR_PATCH.mown,
+};
 
 /** A pine's or a tree's share of the woods, as a round of green (m). */
 const CROWN = 11;
@@ -452,9 +458,11 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     if (countyOnSheet && !radar) paperPatches(ctx, layout, patch, k);
     if (radar) for (const kind of Object.keys(patch) as PatchKind[]) {
       ctx.beginPath();
-      for (const p of countyPatches(layout)) if (p.kind === kind) trace(ctx, p.pts, true);
+      for (const p of countyPatches(layout)) if (p.kind === kind) {
+        for (const edge of p.outline.loops) trace(ctx, edge, true);
+      }
       ctx.fillStyle = patch[kind];
-      ctx.fill();
+      ctx.fill('evenodd');
     }
   } else {
     for (const r of country.land) {
@@ -483,6 +491,11 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
         ctx.roundRect(p.rect.minX, p.rect.minZ, p.rect.maxX - p.rect.minX, p.rect.maxZ - p.rect.minZ, 12);
         ctx.fillStyle = terrain[p.kind];
         ctx.fill();
+      }
+      // Three planted fields stand outside a farm plot. Give the radar the
+      // same footprints as the paper map without drawing individual rows.
+      for (const [i, field] of [...country.farms.fields, ...country.valley.fields].entries()) {
+        fillRect(ctx, field.rect, RADAR_FIELD[fieldState(field, i === country.oddities.cropCircle.field)]);
       }
     } else {
       if (countyOnSheet) plots(ctx, layout);

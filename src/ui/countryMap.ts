@@ -54,7 +54,6 @@ function pitch(k: number): number {
 
 /** Round the corners left by the sampling grid, keeping the long straight runs along the roads. */
 function outline(ctx: Ctx, pts: Float64Array): void {
-  ctx.beginPath();
   const n = pts.length;
   for (let i = 0; i <= n; i += 2) {
     const x = pts[i % n]!, z = pts[(i + 1) % n]!;
@@ -70,17 +69,18 @@ function outline(ctx: Ctx, pts: Float64Array): void {
 /** Clip the passes to their own parcel. The row direction comes straight from the terrain. */
 export function paperPatches(ctx: Ctx, layout: CityLayout, colors: Record<PatchKind, string>, k: number): void {
   const view = sheetBounds(ctx);
-  for (const { box, pts, kind, dx, dz } of countyPatches(layout)) {
+  for (const { box, outline: border, kind, dx, dz } of countyPatches(layout)) {
     if (!rectsOverlap(view, box)) continue;
-    outline(ctx, pts);
+    ctx.beginPath();
+    for (const edge of border.loops) outline(ctx, edge);
     ctx.fillStyle = colors[kind];
-    ctx.fill();
+    ctx.fill('evenodd');
     ctx.strokeStyle = '#6c733881';
     ctx.lineWidth = Math.min(2.8, 0.9 / k);
     ctx.stroke();
     if (k < 0.21) continue;
     ctx.save();
-    ctx.clip();
+    ctx.clip('evenodd');
     ctx.strokeStyle = '#f8eab56b';
     ctx.lineWidth = 7;
     ctx.stroke();
