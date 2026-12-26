@@ -8,7 +8,8 @@ import { LIFT_ANGLE, PLATFORMS } from '../world/country/kestrelVenues';
 import { frameStats } from './stats';
 
 export type Api = ReturnType<typeof installDebugApi>;
-type Stop = [label: string, name: string, x: number, z: number, yaw: number, hour: number, weather?: 'clear' | 'rain', pitch?: number];
+type DriverCar = 'sedan' | 'sports';
+type Stop = [label: string, name: string, x: number, z: number, yaw: number, hour: number, weather?: 'clear' | 'rain', pitch?: number, seat?: DriverCar];
 
 const bridgeX = (BRIDGE_BOX.minX + BRIDGE_BOX.maxX) / 2;
 const lower = PLATFORMS[0]!.board;
@@ -32,6 +33,9 @@ const streets: Stop[] = [
   ['narrows-drive', 'Cedar Narrows drive', -2220, 114, -Math.PI / 2, 18],
   ['cedar-reflections', 'Harbour lights', -2940, 70, 1.43, 20],
   ['sable-reflections', 'Sable Beach lights', 676, 44, -2, 19.5],
+  // Park facing the wet junction, then drive into the sunset through both towers.
+  ['driver-east-elm', 'Driver’s seat · East Elm', 264, -157.3, -1.34, 20, 'rain', undefined, 'sedan'],
+  ['driver-narrows', 'Driver’s seat · Cedar Narrows', -2240, 114, -Math.PI / 2, 18.6, 'rain', undefined, 'sports'],
 ];
 const flight: [string, string, number, number][] = [
   ['flight-takeoff', 'Westwind takeoff', 15, 18.1],
@@ -53,24 +57,27 @@ export function device(g: Api) {
     textureUnits: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
     quality: r.currentQuality,
     software: r.software,
+    hdr: r.postProcessing,
   };
 }
 
-/** Feed the same controls as a driver holding W or a passenger pressing E or F. */
+/** Feed the same controls as a driver holding W, tapping V, or a passenger pressing E or F. */
 export class Driver {
   accelerating = false;
   board = false;
   leave = false;
+  camera = false;
 
   readonly read = (): FrameInput => {
     const player = neutralInput();
     if (this.accelerating) player.throttle = player.moveZ = 1;
     player.interact = this.board;
     player.enterExit = this.leave;
-    this.board = this.leave = false;
+    const camera = this.camera;
+    this.board = this.leave = this.camera = false;
     return {
       player, lookX: 0, lookY: 0, device: 'kb',
-      ui: { pause: false, map: false, camera: false, radioNext: false, radioPrev: false, confirm: false, back: false, up: false, down: false, left: false, right: false },
+      ui: { pause: false, map: false, camera, radioNext: false, radioPrev: false, confirm: false, back: false, up: false, down: false, left: false, right: false },
     };
   };
 }
@@ -80,15 +87,34 @@ const tick = (signal: AbortSignal) => new Promise<number>((resolve, reject) => {
 });
 type Progress = (scene: string, fraction: number, fps?: number) => void;
 
-async function measure(g: Api, label: string, name: string, duration: number, progress: Progress, signal: AbortSignal) {
+async function measure(g: Api, label: string, name: string, duration: number, progress: Progress, signal: AbortSignal, seat?: DriverCar) {
   const { game, sim } = g;
   const { x, y, z } = sim.playerPos();
+  const { renderer } = game;
+  const car = sim.player.vehicle;
+  const driver = seat && {
+    car: seat, seatFrames: 0, movingFrames: 0, mirrorCaptures: 0, wiperSweeps: 0,
+    nearbyTraffic: sim.vehicles.filter(v => !v.removed && v.driver && v.owner === 'traffic' &&
+      Math.hypot(v.pos.x - x, v.pos.z - z) < 120).length,
+  };
+  const captures = renderer.driverMirrorCaptures;
+  let stroke = renderer.cabinSound?.stroke ?? 0;
   let frame = game.frames, elapsed = 0, next = 0;
   const intervals: number[] = [], cpu: number[] = [];
   while (elapsed < duration) {
     await tick(signal);
     if (game.frames === frame) continue;
     frame = game.frames;
+    if (driver) {
+      const glass = renderer.cabinSound;
+      if (car && car.kind === driver.car && renderer.cameraCtl.atWheel === car && glass) {
+        driver.seatFrames++;
+        if (car.forwardSpeed > 5) driver.movingFrames++;
+        // A wet blade reaches its turning point once per full sweep.
+        if (glass.wet > 0 && stroke < 1 && glass.stroke >= 1) driver.wiperSweeps++;
+        stroke = glass.stroke;
+      }
+    }
     const { frameIntervalMs, frameMs } = game.perf;
     intervals.push(frameIntervalMs);
     cpu.push(frameMs);
@@ -107,12 +133,22 @@ async function measure(g: Api, label: string, name: string, duration: number, pr
   const northMetres = Math.round(z - end.z);
   const climbMetres = Math.round(end.y - y);
   let valid = true;
+  let problem: string | undefined;
   if (label === 'kestrel-drive') valid = northMetres >= 140;
   else if (label === 'kestrel-tram') valid = sim.activities.job?.kind === 'skyTram' && metres >= 14 && climbMetres >= 7;
   else if (label.endsWith('-drive')) valid = westMetres >= 100;
   else if (label.startsWith('flight-')) valid = metres >= 70;
+  if (driver) {
+    driver.mirrorCaptures = renderer.driverMirrorCaptures - captures;
+    if (driver.seatFrames !== stats.frames) problem = 'The driver’s seat was not active throughout the sample.';
+    else if (driver.mirrorCaptures < 2) problem = 'The door mirror did not refresh. Use a wide window and hardware with HDR rendering.';
+    else if (driver.wiperSweeps < 2) problem = 'The wipers did not sweep in the rain.';
+    else if (label === 'driver-east-elm' && (!driver.nearbyTraffic || metres > 3)) problem = 'The car must stay at the junction with traffic nearby.';
+    else if (label === 'driver-narrows' && (westMetres < 150 || driver.movingFrames < stats.frames / 2)) problem = 'The drive across Cedar Narrows was cut short.';
+    valid = !problem;
+  }
   return {
-    label, name, ...stats, valid, metres, westMetres, northMetres, climbMetres,
+    label, name, ...stats, valid, problem, driver, metres, westMetres, northMetres, climbMetres,
     render, perf, vehicles, characters, heapMB: memory ? Math.round(memory.usedJSHeapSize / 1048576) : null,
   };
 }
@@ -127,24 +163,32 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     const until = performance.now() + ms;
     while (await tick(signal) < until) { /* The normal game loop runs under each view. */ }
   };
-  const place = (x: number, z: number, heading: number, drive = false, pitch = -0.08) => {
+  const place = (x: number, z: number, heading: number, car?: DriverCar, pitch = -0.08) => {
     if (sim.player.vehicle) sim.playerCtl.ejectPlayer(true);
     g.setWanted(0);
     g.place(x, z, heading);
-    if (drive) {
-      g.spawnVehicle('sports');
+    if (car) {
+      g.spawnVehicle(car);
       g.place(x, z, heading);
     }
     game.renderer.cameraCtl.reset(sim);
     g.setCamera(heading, pitch);
     sim.populate();
   };
-  for (const [label, name, x, z, heading, hour, weather = 'clear', pitch] of streets) {
+  for (const [label, name, x, z, heading, hour, weather = 'clear', pitch, seat] of streets) {
     progress(name, 0);
     g.setWeather(weather, { instant: true });
     g.setTime(hour);
-    const drive = label.endsWith('-drive');
-    place(x, z, heading, drive, pitch);
+    const drive = label.endsWith('-drive') || label === 'driver-narrows';
+    place(x, z, heading, seat ?? (drive ? 'sports' : undefined), pitch);
+    if (seat) {
+      // Let the car spawn. Tap V for far chase, then V for the seat. Keep
+      // both cuts and the first frames of the glass and rear view out of the timing.
+      await settle(250);
+      driver.camera = true;
+      await settle(250);
+      driver.camera = true;
+    }
     await settle(2000);
     if (drive) {
       driver.accelerating = true;
@@ -160,7 +204,7 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     }
     // The bridge ends in a sharp left bend. Five seconds takes the car across the arch, clear of the turn.
     const duration = drive && label !== 'kestrel-drive' ? 8000 : 5000;
-    record(await measure(g, label, name, duration, progress, signal));
+    record(await measure(g, label, name, duration, progress, signal, seat));
     driver.accelerating = false;
     if (label === 'kestrel-tram') {
       driver.leave = true;
@@ -168,6 +212,7 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
       if (sim.activities.busy) throw new Error('The passenger could not leave the Sky Tram.');
     }
   }
+  g.setWeather('clear', { instant: true });
   const gate = sim.interactions.markers.find(m => m.kind === 'westwind' && Number(m.ref) === 0)!;
   progress('Boarding at Azur Pier', 0);
   place(gate.x, gate.z, Math.PI);

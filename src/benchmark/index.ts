@@ -28,8 +28,8 @@ export function showBenchmark(g: Api): void {
       <div class="bench-tag">Grand Turbo Anarchy &nbsp; / &nbsp; High</div>
       <h1>Graphics test</h1>
       <p class="bench-lead">Saint-Azur to Mount Kestrel</p>
-      <p>Ride through ${COUNT} scenes in about 2¾ minutes. Watch the frame rate as you drive through the mountains, ride the Sky Tram and fly over the city.</p>
-      <p>The goal is 30 FPS or better on High. Keep this tab open and the window at the same size. Your saves, map and settings stay untouched.</p>
+      <p>Ride through ${COUNT} scenes in about 3 minutes. Watch the frame rate from the Sky Tram, the driver’s seat on rainy East Elm and Cedar Narrows, and a Westwind flight.</p>
+      <p>The goal is 30 FPS or better on High. Keep this tab open and the window at the same size. Your saves, map and settings stay untouched. Press Esc to stop.</p>
       <div class="bench-machine"></div>
       <nav><button data-go disabled>Preparing shaders…</button>${play}</nav>
     </section>`);
@@ -81,7 +81,7 @@ export function showBenchmark(g: Api): void {
     };
     const stop = new AbortController();
     const options = { signal: stop.signal };
-    const cancel = () => stop.abort(new Error('No scores were saved. A full run takes about 2¾ minutes.'));
+    const cancel = () => stop.abort(new Error('No scores were saved. A full run takes about 3 minutes.'));
     const changed = () => stop.abort(new Error('Keep the game in front and the window at the same size during the test.'));
     window.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); }, options);
     window.addEventListener('blur', changed, options);
@@ -117,7 +117,7 @@ function results(segments: Segment[]): string {
   const complete = segments.filter(s => s.valid);
   const lowest = complete.reduce((a, b) => a.avgFps < b.avgFps ? a : b);
   const ok = complete.filter(s => s.avgFps >= 30).length;
-  const missed = complete.length !== COUNT;
+  const missed = segments.filter(s => !s.valid);
   const slow = complete.reduce((n, s) => n + s.overBudget, 0);
   const total = complete.reduce((n, s) => n + s.frames, 0);
   const top = Math.max(60, ...complete.map(s => s.avgFps));
@@ -134,7 +134,7 @@ function results(segments: Segment[]): string {
     <div class="bench-tag">Graphics test &nbsp; / &nbsp; High</div>
     <h1>${ok} of ${COUNT} at 30+ FPS</h1>
     <p>Lowest average &nbsp; <b>${lowest.name} · ${lowest.avgFps.toFixed(1)} FPS</b><br>${slow} of ${total} measured frames took over 33 ms.</p>
-    ${missed ? '<p class="bench-low">Traffic or a blocked route cut a scene short. Run again for a full result.</p>' : ''}
+    ${missed.map(s => `<p class="bench-low">${s.name} · ${s.problem ?? 'Traffic or a blocked route cut the scene short.'}</p>`).join('')}
     <div class="bench-machine"></div>
     <nav><a download="gta7-high.json">Download JSON</a>${replay}${play}</nav>
     <p class="bench-info">At 30 FPS each frame has about 33 ms. P95 is the time 95% of frames stayed within. CPU time covers the game’s work in JavaScript.</p>

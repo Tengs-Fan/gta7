@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { COUNT, Driver, driveRoute } from '../../src/benchmark/route';
 import { frameStats } from '../../src/benchmark/stats';
@@ -25,11 +26,14 @@ describe('High graphics test', () => {
     expect(stats.p95ms).toBe(66.7);
   });
 
-  it('holds acceleration and taps the boarding and skip buttons for one frame each', () => {
+  it('holds acceleration and taps camera, boarding and skip for one frame each', () => {
     const d = new Driver();
     d.accelerating = true;
     for (let i = 0; i < 3; i++) expect(d.read().player).toEqual({ ...neutralInput(), throttle: 1, moveZ: 1 });
     d.accelerating = false;
+    d.camera = true;
+    expect(d.read().ui.camera).toBe(true);
+    expect(d.read().ui.camera).toBe(false);
     d.board = true;
     expect(d.read().player).toEqual({ ...neutralInput(), interact: true });
     expect(d.read().player).toEqual(neutralInput());
@@ -43,19 +47,27 @@ describe('High graphics test', () => {
     const cameraCtl = new CameraController(16 / 9);
     cameraCtl.mode = 'play';
     const { camera } = cameraCtl;
+    const frame = new THREE.Matrix4();
+    const wheel = { x: 0.44, y: 1.1, z: 0.36, radius: 0.16, tilt: 0.45 };
+    cameraCtl.driverMount = v => ({ frame: frame.makeRotationY(v.heading).setPosition(v.pos.x, v.pos.y, v.pos.z), wheel });
     const driver = new Driver();
     const dt = 1 / 30;
+    let elapsed = 0;
     const game = {
-      sim, view: sim, frames: 0, menus: { open: false }, renderer: { cameraCtl, stats: () => ({}) },
+      sim, view: sim, frames: 0, menus: { open: false }, renderer: {
+        cameraCtl, stats: () => ({}),
+        get driverMirrorCaptures() { return cameraCtl.atWheel ? Math.floor(elapsed * 15 / 1000) : 0; },
+        get cabinSound() { return cameraCtl.atWheel ? { wet: sim.weather.state.rain, stroke: elapsed / 500 % 2 } : null; },
+      },
       perf: { frameIntervalMs: 1000 * dt, frameMs: 0 },
     };
-    let elapsed = 0;
     // Keep the production input, placement, camera and activity code. Substitute only the browser clock and GL.
     vi.stubGlobal('window', {});
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      if (elapsed >= 180_000) throw new Error('High test exceeded three minutes.');
-      const input = driver.read().player;
+      if (elapsed >= 190_000) throw new Error('High test ran longer than its advertised three minutes.');
+      const { player: input, ui } = driver.read();
+      if (ui.camera) cameraCtl.cameraKey(sim);
       input.cameraYaw = cameraCtl.yaw;
       sim.update(dt, input);
       cameraCtl.update(dt, sim, false);
@@ -73,7 +85,28 @@ describe('High graphics test', () => {
         expect(segment.valid, label).toBe(true);
         const { x, y, z } = camera.position;
         const dir = camera.getWorldDirection(camera.position.clone());
-        if (label === 'kestrel-drive') {
+        if (label.startsWith('driver-')) expect(segment.driver).toBeDefined();
+        if (segment.driver) {
+          expect(cameraCtl.atWheel).toBe(sim.player.vehicle);
+          expect(sim.weather.state).toMatchObject({ rain: 1, wet: 1 });
+          expect(segment.driver.seatFrames).toBe(segment.frames);
+          expect(segment.driver.mirrorCaptures).toBeGreaterThan(70);
+          expect(segment.driver.wiperSweeps).toBeGreaterThan(3);
+          if (label === 'driver-east-elm') {
+            expect(cameraCtl.atWheel!.kind).toBe('sedan');
+            expect(segment.driver.nearbyTraffic).toBeGreaterThan(0);
+            expect(segment.metres).toBeLessThan(2);
+            expect(segment.driver.movingFrames).toBe(0);
+          } else {
+            expect(cameraCtl.atWheel!.kind).toBe('sports');
+            expect(segment.westMetres).toBeGreaterThan(180);
+            expect(segment.driver.movingFrames).toBeGreaterThan(segment.frames * 0.8);
+            expect(dir.x).toBeLessThan(-0.9);
+          }
+        } else if (label.startsWith('flight-')) {
+          expect(cameraCtl.atWheel).toBeNull();
+          expect(sim.weather.state.rain).toBe(0);
+        } else if (label === 'kestrel-drive') {
           expect(segment.northMetres).toBeGreaterThan(185);
           expect(sim.playerPos().z).toBeGreaterThan(BRIDGE_BOX.minZ + 20);
           expect(sim.player.vehicle!.health).toBe(sim.player.vehicle!.spec.health);
@@ -92,6 +125,7 @@ describe('High graphics test', () => {
         }
       }, new AbortController().signal);
       expect(labels).toHaveLength(COUNT);
+      expect(labels.slice(-6, -4)).toEqual(['driver-east-elm', 'driver-narrows']);
       expect(labels).toEqual(expect.arrayContaining(['kestrel-drive', 'kestrel-tram', 'kestrel-lodge']));
       expect(labels.filter(l => l.startsWith('flight-'))).toHaveLength(4);
       expect(sim.activities.busy).toBe(false);
