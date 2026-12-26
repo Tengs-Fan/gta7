@@ -61,7 +61,9 @@ export class ShaderQueue {
       for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false;
       if (!object.frustumCulled || !(object as THREE.Mesh).geometry) return true;
       object.updateWorldMatrix(true, false);
-      return view.intersectsObject(object);
+      // Match the draw pass. A posed crowd batch can be in view while its
+      // untransformed geometry is still centred at the world origin.
+      return object.intersectsFrustum(view) ?? true;
     };
     const front: Entry[] = [];
     const back: Entry[] = [];
