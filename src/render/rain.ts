@@ -14,6 +14,8 @@ export const SOFTWARE_RAIN_DROPS = 500;
 /** The wrapping box round the camera (m): x and z centred on it, y from RAIN_BELOW under it. */
 export const RAIN_BOX = { x: 48, y: 30, z: 48 } as const;
 const RAIN_BELOW = 12;
+/** Only the canopies within the rain box need to intercept a drop. */
+const CANOPIES = 8;
 /** Fall speed (m/s) and the share of the wind that slants it. */
 const FALL = 9;
 const WIND_SLANT = 0.6;
@@ -38,6 +40,8 @@ uniform sampler2D uCover;
 uniform vec4 uCoverRect;
 uniform vec4 uRoofs[3];
 uniform float uHalf[3];
+uniform vec4 uCanopy[${CANOPIES}];
+uniform int uCanopyCount;
 varying vec2 vUv;
 varying float vAlpha;
 #include <fog_pars_vertex>
@@ -60,6 +64,14 @@ void main() {
     vec2 o = p.xz - uRoofs[ i ].xy;
     vec2 ahead = uRoofs[ i ].zw;
     if ( abs( dot( o, ahead ) ) < uHalf[ i ] && abs( o.x * ahead.y - o.y * ahead.x ) < 1.3 ) return;
+  }
+  // Trace the slanting drop back to the cloth above it, before its streak is stretched by camera motion.
+  for (int i = 0; i < ${CANOPIES}; i++) {
+    if (i >= uCanopyCount) break;
+    vec3 d = p - uCanopy[i].xyz;
+    if (d.y >= 0.0 || d.y < -2.5) continue;
+    vec2 offset = d.xz - uVel.xz * (d.y / uVel.y);
+    if (dot(offset, offset) < uCanopy[i].w) return;
   }
   for (int i = 0; i < ${HEADLIGHTS}; i++) {
     if (i >= uHeadCount) break;
@@ -179,6 +191,8 @@ export class Rain {
           uCoverRect: { value: new THREE.Vector4() },
           uRoofs: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
           uHalf: { value: [0, 0, 0] },
+          uCanopyCount: { value: 0 },
+          uCanopy: { value: new Float32Array(4 * CANOPIES) },
           uColor: { value: RAIN_COLOR.clone() },
         },
       ]),
@@ -218,6 +232,31 @@ export class Rain {
 
   get uniforms(): Record<string, THREE.IUniform> {
     return this.mesh.material.uniforms;
+  }
+
+  /** The crown sits along the second column of each walker's grip. A disc through the ribs
+   * approximates the open cloth. Its radius follows the same per-instance morph as the fabric. */
+  shelterWalkers(umbrellas: THREE.InstancedMesh): void {
+    const u = this.uniforms;
+    const a = u.uCanopy!.value as Float32Array;
+    const cam = u.uCam!.value as THREE.Vector3;
+    const m = umbrellas.instanceMatrix.array;
+    const shape = umbrellas.geometry.getAttribute('instanceShape');
+    let n = 0;
+    for (let i = 0; i < umbrellas.count && n < CANOPIES; i++) {
+      const j = i * 16;
+      const x = m[j + 12]! + 0.8 * m[j + 4]!;
+      const z = m[j + 14]! + 0.8 * m[j + 6]!;
+      if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > (RAIN_BOX.x / 2) ** 2) continue;
+      const open = shape.getX(i);
+      if (open < 0.1) continue;
+      a[n * 4] = x;
+      a[n * 4 + 1] = m[j + 13]! + 0.8 * m[j + 5]!;
+      a[n * 4 + 2] = z;
+      a[n * 4 + 3] = (0.54 * open) ** 2;
+      n++;
+    }
+    u.uCanopyCount!.value = n;
   }
 
   /** The sections of the streetcar the camera is inside of; none: it is outside. */

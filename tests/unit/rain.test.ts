@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { LightSprites, WET_LIGHTS } from '../../src/render/lightSprites';
 import { QUALITY } from '../../src/render/quality';
 import { Rain, RAIN_BOX, RAIN_CAPACITY, SOFTWARE_RAIN_DROPS } from '../../src/render/rain';
+import { umbrellaGeometry } from '../../src/render/rainUmbrella';
 import { buildCoverMap, COVER_NONE, coverAt } from '../../src/render/rainCover';
 import { GameRenderer } from '../../src/render/renderer';
 import type { Sim } from '../../src/sim/sim';
@@ -195,6 +196,28 @@ describe('rain streaks', () => {
     expect(o.x).toBeGreaterThanOrEqual(0);
     expect(o.y).toBeGreaterThanOrEqual(0);
     expect(o.y).toBeLessThan(RAIN_BOX.y);
+    rain.dispose();
+  });
+
+  it('follows a tilted, half-open umbrella in the rain box, dropping it as it folds or leaves', () => {
+    const rain = new Rain(buildCoverMap(W));
+    const g = umbrellaGeometry();
+    const shape = new THREE.InstancedBufferAttribute(new Float32Array([1, 0, 0.5]), 1);
+    g.setAttribute('instanceShape', shape);
+    const batch = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial(), 3);
+    batch.setMatrixAt(0, new THREE.Matrix4().makeTranslation(30, 1, 8));
+    batch.setMatrixAt(1, new THREE.Matrix4().makeTranslation(2, 1, 1));
+    batch.setMatrixAt(2, new THREE.Matrix4().makeRotationZ(Math.PI / 6).setPosition(3, 1.4, 5));
+    rain.shelterWalkers(batch);
+    expect(rain.uniforms.uCanopyCount!.value).toBe(1);
+    const values = rain.uniforms.uCanopy!.value as Float32Array;
+    expect(values[0]).toBeCloseTo(2.6);
+    expect(values[1]).toBeCloseTo(1.4 + 0.4 * Math.sqrt(3));
+    expect(values[2]).toBe(5);
+    expect(values[3]).toBeCloseTo(0.27 ** 2, 5);
+    batch.count = 0;
+    rain.shelterWalkers(batch);
+    expect(rain.uniforms.uCanopyCount!.value).toBe(0);
     rain.dispose();
   });
 

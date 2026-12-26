@@ -511,6 +511,7 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.crowd.group);
     this.softwareMaterials?.apply(this.throwView.group);
     this.cover = buildCoverMap(world);
+    this.crowd.rainCover = this.cover;
     this.rain = new Rain(this.cover, this.lightSprites.headlights);
     this.scene.add(this.rain.mesh);
     this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
@@ -1649,10 +1650,12 @@ export class GameRenderer {
       const hidePlayer = flight || (photo ? photo.hidePlayer : this.cameraCtl.scoped || riding || inside);
       this.crowd.scopeHiddenId = hidePlayer ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
+      this.crowd.weather = weather;
       this.crowd.boarding.cars = sim.vehicles;
       this.crowd.aboard = this.riders.people;
       const people = this.riders.update(sim.characters, sim.vehicles, cam.position.x, cam.position.z, dt, this.software ? 'low' : this.quality);
       this.crowd.sync(people, cam.position.x, cam.position.z, dt, this.me(sim).character.id, photo ? 1 : this.cameraCtl.playerFade);
+      if (this.rain.drops) this.rain.shelterWalkers(this.crowd.canopies);
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.

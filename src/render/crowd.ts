@@ -4,6 +4,10 @@
 // passengers are drawn in their seats.
 
 import * as THREE from 'three';
+import type { WeatherState } from '../sim/weather';
+import type { CoverMap } from './rainCover';
+import { umbrellaGeometry } from './rainUmbrella';
+import { canopyColour, holdUmbrella, inTheRain, roomAbove } from './people/umbrella';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
@@ -1283,6 +1287,12 @@ export class CrowdView {
   private readonly weapons = new Map<WeaponId, Part>();
   /** Backpacks, handbags, shopping bags and cups (people/carry.ts), what each is out with, and those let fall. */
   private readonly things: Part;
+  private readonly umbrellas: Part;
+  get canopies(): THREE.InstancedMesh {
+    return this.umbrellas.mesh;
+  }
+  weather?: Pick<WeatherState, 'rain' | 'wind'>;
+  rainCover?: CoverMap;
   private readonly loads = new WeakMap<Character, Load>();
   /** Everybody there is, and whom each on his way has last looked at as they met (glance). */
   private everyone: readonly Character[] = [];
@@ -1508,6 +1518,9 @@ export class CrowdView {
     Object.assign(this.glasses.mesh.material, { transparent: true, roughness: 0.08 });
     this.things = make(carriedGeometry(), MAX);
     this.things.mesh.name = 'carried';
+    this.umbrellas = make(umbrellaGeometry(), MAX);
+    this.umbrellas.mesh.name = 'held-umbrella';
+    (this.umbrellas.mesh.material as THREE.MeshStandardMaterial).roughness = 0.42;
     // Melee weapons and throwables (weaponModels.ts heldModel): along +y out of the fist, coloured by their vertices.
     for (const id of HELD_IDS) {
       const p = make(heldModel(id).clone(), MAX);
@@ -1538,10 +1551,10 @@ export class CrowdView {
     }
   }
 
-  /** Warm both shadows even on an empty street: phones and weapons share one, bags and cups use a per-instance kind. */
+  /** Warm the three shadow variants even on an empty street, including the folding canopy. */
   addHeldShadowProbes(group: THREE.Group): void {
-    for (const { mesh } of [this.phone, this.things]) {
-      const depth = characterDepthMaterial(false, null, mesh.geometry.hasAttribute('aKind'));
+    for (const { mesh } of [this.phone, this.things, this.umbrellas]) {
+      const depth = characterDepthMaterial(mesh.geometry.hasAttribute('positionB'), null, mesh.geometry.hasAttribute('aKind'));
       depth.side = THREE.BackSide;
       const probe = new THREE.InstancedMesh(mesh.geometry, depth, 1);
       probe.instanceColor = mesh.instanceColor;
@@ -2128,7 +2141,7 @@ export class CrowdView {
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = this.money.n = 0;
-    this.browsing.n = this.cigarette.n = this.glasses.n = this.things.n = 0;
+    this.browsing.n = this.cigarette.n = this.glasses.n = this.things.n = this.umbrellas.n = 0;
     this.frame++;
     this.time += dt;
     this.player = null;
@@ -2273,6 +2286,7 @@ export class CrowdView {
     finish(this.glasses);
     this.drops(dt);
     finish(this.things);
+    finish(this.umbrellas);
     const far = this.far;
     far.geometry.instanceCount = far.n;
     if (far.n) {
@@ -2978,6 +2992,22 @@ export class CrowdView {
         pole.copy(left).addScaledVector(S.up, -0.8).addScaledVector(S.fwd, -0.35);
         this.fist(b, 0, S.pa, S.pb.copy(S.up).addScaledVector(S.fwd, -0.12).normalize(), pole);
         took |= 1;
+      }
+    }
+    // A bag can hang from the left hand. A drink, a call or a gesture needs the right one.
+    if (this.weather && (free & 2) && load.held !== KIND.cup && !c.pack && c.state === 'normal' && !a.panic) {
+      const want = inTheRain(c, a, this.weather.rain, this.rainCover) ? 1 : 0;
+      load.canopy = moveTowards(load.canopy ?? want, want, this.dt / 0.9);
+      if (load.canopy > 0) {
+        const clear = roomAbove(c, this.everyone, this.loads);
+        load.raised = moveTowards(load.raised ?? clear, clear, this.dt * 4);
+        this.drawShape = holdUmbrella(b, a, c.id, this.time, load.canopy, this.weather.wind, S.inst, load.raised);
+        const fade = this.drawFade;
+        this.drawFade *= smoothstep(0.14, 0.23, load.canopy) * smoothstep(CARRY_PIXELS, 36, this.tall);
+        this.put(this.umbrellas, S.inst, canopyColour(c.id));
+        this.drawFade = fade;
+        this.drawShape = 0;
+        took |= 2;
       }
     }
     if (load.held === null) return took;

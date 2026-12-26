@@ -11,6 +11,7 @@ import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses }
 import { addLate, decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
 import { ARMS, CHEST, FINGERS, FINGERS_AT, HEAD, LEGS, makeRig, N, PELVIS, type RestBone } from '../../src/render/people/rig';
+import { holdUmbrella } from '../../src/render/people/umbrella';
 import { wrapAngle } from '../../src/core/math';
 
 const ROOT = join(process.cwd(), 'src/assets/people');
@@ -53,6 +54,34 @@ function whole(body: Body, k: number) {
 }
 
 describe('scanned bodies', () => {
+  it('keeps the umbrella in a closed hand and clear of the head through the lift and both crosswinds', () => {
+    const grip = new THREE.Matrix4(), local = new THREE.Matrix4(), head = new THREE.Vector3(), wrist = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    for (let i = 0; i < rigs.length; i++) for (const k of [0.93, 1.06]) {
+      const { body, act, rig } = make(i, i, k);
+      act.vz = 1.45;
+      for (const lift of [0.15, 0.32, 0.5, 0.68, 0.9, 1]) {
+        body.pose(act, STEP, lift, lift === 0.15, flat);
+        body.headTurn(q);
+        for (const sign of [-1, 1]) for (const raised of [0, 1]) {
+          const open = holdUmbrella(body, act, i, lift, lift, { x: -8 * sign, z: 9 * sign }, grip, raised);
+          local.copy(grip).invert();
+          // Measure the skull in the umbrella frame. The rim spreads out as the runner slides up.
+          head.set(0, -0.004, -0.07).add(rig.eyes).multiplyScalar(k).applyQuaternion(q).add(body.p[HEAD]!).applyMatrix4(local);
+          const d = Math.hypot(head.x, head.z);
+          expect(d).toBeGreaterThan(0.125);
+          const rim = 0.077 + 0.503 * open;
+          const bottom = 0.236 + 0.399 * open;
+          expect(Math.hypot(Math.max(0, d - rim), Math.max(0, bottom - head.y))).toBeGreaterThan(0.16);
+          if (lift === 1) expect(d).toBeLessThan(0.4);
+          const hold = wrist.setFromMatrixPosition(grip).distanceTo(body.p[ARMS[1] + 2]!);
+          expect(hold).toBeGreaterThan(0.065);
+          expect(hold).toBeLessThan(0.108);
+        }
+      }
+    }
+  });
+
   it('stand and walk on the ground, whoever they are', () => {
     for (let i = 0; i < rigs.length; i++) {
       const { body, act, run, rig } = make(i, i);

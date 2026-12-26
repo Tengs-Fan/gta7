@@ -16,6 +16,10 @@ export interface Load {
   heldColour: number;
   /** How far the bag is set down beside him (0..1), once he has been drawn. */
   down?: number;
+  /** From gathered to raised, including lifting the still-folded shaft. */
+  canopy?: number;
+  /** The higher of two umbrellas lifts out of the way in a crowd. */
+  raised?: number;
 }
 
 const PACKS = [0x24262b, 0x24262b, 0x2b323f, 0x4b4c4b, 0x3b4034, 0x6a5c48, 0x5a2a2c];
