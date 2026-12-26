@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FARES } from '../../../src/sim/activities/fares';
+import { OPERATOR, TRAM_LINES } from '../../../src/sim/activities/tramGuide';
 import { PILOT, PILOT_LINES } from '../../../src/sim/activities/westwindPilot';
 import { STORY } from '../../../src/sim/missions';
 import { BUSY_LINE, CONTACTS, contactById, offerLine } from '../../../src/sim/missions/contacts';
@@ -119,6 +120,7 @@ export function dialogueLines(world = new StaticWorld()): DialogueLine[] {
   for (const speaker of [CLERK, CASHIER]) for (const said of Object.values(CLERK_LINES)) for (const text of said) lines.push({ speaker, text });
   for (const [speaker, kinds] of Object.entries(BANK_LINES)) for (const said of Object.values(kinds)) for (const text of said ?? []) lines.push({ speaker, text });
   for (const comic of ORBIT_SETS) for (const text of linesOf(comic)) lines.push({ speaker: comic.name, text });
+  for (const ride of TRAM_LINES) for (const { text } of ride) lines.push({ speaker: OPERATOR, text });
   for (const flight of PILOT_LINES) for (const { text } of flight) lines.push({ speaker: PILOT, text });
   const seen = new Set<string>();
   return lines

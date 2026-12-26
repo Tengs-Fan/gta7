@@ -86,7 +86,7 @@ for (const line of dialogueLines(world)) {
   const role = SPEAKERS[line.speaker];
   if (!role) throw new Error(`No voice for "${line.speaker}": add the speaker to SPEAKERS in script.ts`);
   const id = `dlg-${role}-${hash(line.text).slice(0, 10)}`;
-  clips.push({ id, takes: [{ voice: CAST[role], text: line.text, speed: 1, phone: role === 'pilot' ? 'headset' : false }] });
+  clips.push({ id, takes: [{ voice: CAST[role], text: line.text, speed: 1, phone: role === 'pilot' || role === 'mira' ? 'headset' : false }] });
   index.dialogue[dialogueKey(line.speaker, line.text)] = id;
 }
 for (const [role, phrase] of [...dispatchPhrases(world).map((p) => ['dispatch', p] as const), ...sheriffPhrases().map((p) => ['sheriff', p] as const)]) {
