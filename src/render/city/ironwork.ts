@@ -67,7 +67,12 @@ const VERTEX = ['#include <common>', '#include <common>\nattribute float aSeed;\
 const VERTEX_MAIN = ['#include <begin_vertex>', '#include <begin_vertex>\nvIron = uv;\nvTall = aSeed;'] as const;
 
 export function ironMaterial(bu: BuildingUniforms): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.1, side: THREE.DoubleSide, transparent: true, depthWrite: false });
+  // Each panel is a single sheet. Both sides use the same coverage and
+  // can be drawn together, including at the edges of the glass.
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.62, metalness: 0.1, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, forceSinglePass: true,
+  });
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(...VERTEX).replace(...VERTEX_MAIN);
     shader.fragmentShader = shader.fragmentShader

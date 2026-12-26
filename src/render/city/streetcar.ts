@@ -217,7 +217,7 @@ export function buildWires(view: CityView): void {
   const wires = view.world.streetcar;
   if (!wires) return;
   const px = { value: 0.0015 };
-  const mat = new THREE.MeshBasicMaterial({ color: 0x0b0c0d, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const mat = new THREE.MeshBasicMaterial({ color: 0x0b0c0d, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uPx = px;
     shader.vertexShader = shader.vertexShader
