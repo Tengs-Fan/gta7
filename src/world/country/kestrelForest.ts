@@ -15,6 +15,7 @@ const [lower, upper] = TRAM_STOPS;
 const lift = new LineIndex([Float64Array.of(lower.x, lower.z, upper.x, upper.z)], 16);
 const jumps = new LineIndex([Float64Array.of(-2695, -719, -2644, -699), Float64Array.of(-2800, -873, -2856, -812)], 6);
 const turn = Math.PI * 2;
+const rootRing = Array.from({ length: 20 }, (_, i) => [Math.cos(i * turn / 20), Math.sin(i * turn / 20)] as const);
 
 function reserved(x: number, z: number, clear: number): boolean {
   return rectContains(BRIDGE_BOX, x, z, clear) || lift.dist(x, z) < 7 + clear || jumps.dist(x, z) < 5
@@ -53,7 +54,13 @@ export function plantKestrel(layout: CityLayout): void {
     const alpine = smoothstep(92, 153, y);
     if (!rng.chance((0.35 + valueNoise(x, z, 31, 676)) * (1 - alpine))) continue;
     const size = rng.range(0.82, 1.97) * (1 - alpine * 0.37);
-    addProp(layout, y < 60 && rng.chance(0.08) ? 'tree' : 'pine', x, z, rng.range(0, turn), size, y - 0.09 - 0.13 * m);
+    const kind = y < 60 && rng.chance(0.08) ? 'tree' : 'pine';
+    // The trunks are open at the foot. Set the downhill edge of the root flare
+    // into the actual triangulated cut, including trees straddling a crease.
+    const radius = size * (kind === 'pine' ? 0.26 : 0.32);
+    let foot = y - 0.09 - 0.13 * m;
+    for (const [dx, dz] of rootRing) foot = Math.min(foot, kestrelGround(x + radius * dx, z + radius * dz) - 0.03);
+    addProp(layout, kind, x, z, rng.range(0, turn), size, foot);
   }
 
   const { rocks, stones, solids } = layout.country.shoreThings;

@@ -8,7 +8,7 @@ import { BRIDGE_BOX, KESTREL_HALF } from '../../world/country/kestrelBridge';
 import { TRAM_STOPS } from '../../world/country/kestrelLift';
 import { LIFT_ANGLE, POSTS } from '../../world/country/kestrelVenues';
 import { KESTREL_LENGTH, LODGE, LODGE_PAD, TRAM_PADS, TRAM_RACE, kestrelProjection, kestrelRoadEdge, kestrelTrailEdge } from '../../world/country/kestrelRoute';
-import type { Rect } from '../../world/layout';
+import type { CityLayout, Rect } from '../../world/layout';
 import { assets } from '../assets';
 import { withTerrainFog } from '../city/facadeShader';
 import { ROCK_ID } from '../city/rockScan';
@@ -71,6 +71,10 @@ export function mountainMesh(step: number, tile: number): THREE.BufferGeometry {
   g.setAttribute('aShoulder', new THREE.BufferAttribute(land, 2));
   g.setIndex(indices);
   g.computeVertexNormals();
+  // The coarse coastline reaches seabed vertices skipped by the fine mesh.
+  // Give those unused vertices an up normal before sharing the attribute.
+  const normal = g.getAttribute('normal');
+  for (let i = 0; i < count; i++) if (normal.getY(i) === 0) normal.setY(i, 1);
   g.computeBoundingBox();
   return g;
 }
@@ -292,14 +296,75 @@ material.roughness = max(material.roughness, (1.0 - alpPaved) * 0.76);
   return withTerrainFog(mat, city.buildingU);
 }
 
+// Keep the 8 m grid over bare slopes. Under the forest and rocks, split its
+// triangles twice to recover the exact 2 m surface the objects stand on.
+// Neighbours share each edge midpoint so a cut never opens a crack.
+export function distantMountain(near: THREE.BufferGeometry, layout: CityLayout): THREE.BufferGeometry {
+  const nx = (maxX - minX) / KESTREL_STEP + 1;
+  const position = near.getAttribute('position');
+  const split = new Uint8Array(position.count);
+  const support = (x: number, z: number, radius: number) => {
+    if (x < minX || x > maxX || z < minZ || z > maxZ) return;
+    for (const stride of [4, 2]) {
+      const cell = stride * KESTREL_STEP;
+      const half = stride / 2;
+      const x0 = Math.max(0, Math.floor((x - radius - minX) / cell));
+      const z0 = Math.max(0, Math.floor((z - radius - minZ) / cell));
+      const x1 = Math.min((maxX - minX) / cell - 1, Math.floor((x + radius - minX) / cell));
+      const z1 = Math.min((maxZ - minZ) / cell - 1, Math.floor((z + radius - minZ) / cell));
+      for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
+        const mid = (j * stride + half) * nx + i * stride + half;
+        // Which side(s) of the cell diagonal the footprint touches.
+        const side = x + z - (minX + minZ + (i + j + 1) * cell);
+        split[mid] = 1;
+        if (side <= 2 * radius) split[mid - half] = split[mid - half * nx] = 1;
+        if (side >= -2 * radius) split[mid + half] = split[mid + half * nx] = 1;
+      }
+    }
+  };
+  for (const p of layout.props) support(p.x, p.z, p.scale * (p.kind === 'bush' ? 0.5 : 0.32));
+  const { rocks, stones } = layout.country.shoreThings;
+  for (const rock of rocks) support(rock.x, rock.z, 1.2 * rock.size);
+  for (const stone of stones) support(stone.x, stone.z, 0);
+
+  // Only the original horizontal, vertical and diagonal edges have midpoints.
+  // The shorter connecting edges created along a transition are terminal.
+  const edges = new Uint8Array(4 * nx + 1);
+  for (const s of [4, 2]) edges[s] = edges[s * nx] = edges[s * (nx - 1)] = 1;
+  const midpoint = (a: number, b: number) => edges[Math.abs(a - b)] && split[(a + b) / 2] ? (a + b) / 2 : 0;
+  const indices: number[] = [];
+  const face = (a: number, b: number, c: number): void => {
+    const m = midpoint(a, b), n = midpoint(b, c), o = midpoint(c, a);
+    if (m && n && o) {
+      face(a, m, o); face(b, n, m); face(c, o, n); face(m, n, o);
+    } else if (m) {
+      face(a, m, c); face(m, b, c);
+    } else if (n) {
+      face(b, n, a); face(n, c, a);
+    } else if (o) {
+      face(c, o, b); face(o, a, b);
+    } else if (position.getY(a) > SEABED_Y || position.getY(b) > SEABED_Y || position.getY(c) > SEABED_Y) {
+      indices.push(a, b, c);
+    }
+  };
+  for (let row = 0; row < position.count - nx; row += nx * 4) for (let i = 0; i < nx - 1; i += 4) {
+    const a = row + i, b = a + 4, c = a + 4 * nx;
+    face(a, c, b);
+    face(b, c, c + 4);
+  }
+  const far = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(near.attributes)) far.setAttribute(name, attr);
+  far.setIndex(indices);
+  far.boundingBox = near.boundingBox;
+  return far;
+}
+
 export function buildAlpine(view: CountryView): void {
   const mat = mountainMaterial(view);
-  const mesh = (step: number) => {
-    const m = new THREE.Mesh(mountainMesh(step, view.city.ground.tile('road')), mat);
-    m.name = 'kestrel-mountainside';
-    return m;
-  };
-  const near = mesh(KESTREL_STEP);
+  const geometry = mountainMesh(KESTREL_STEP, view.city.ground.tile('road'));
+  const near = new THREE.Mesh(geometry, mat);
+  const far = new THREE.Mesh(distantMountain(geometry, view.world.layout), mat);
+  near.name = far.name = 'kestrel-mountainside';
   near.castShadow = true;
-  view.addCell(KESTREL_BOX, [near], [mesh(KESTREL_STEP * 4)], true);
+  view.addCell(KESTREL_BOX, [near], [far], true);
 }
