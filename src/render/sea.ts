@@ -13,6 +13,7 @@ import { countryGround, type Country } from '../world/country';
 import { rectCentre, type Frame } from '../world/frame';
 import { rectContains, type Rect } from '../world/layout';
 import { WATER_TILE, WATER_TILT } from './textures';
+import { AURORA_REFLECTION } from './aurora';
 import { DROP_OFF, SHORE_CELL, type SeaShore } from './seaShore';
 import { foamLaceGlsl, foamTexture } from './shoreFoam';
 import { BANK_READ_GLSL, waterMirrorUniforms, type WaterMirrorUniforms } from './waterMirror';
@@ -513,6 +514,8 @@ export interface SeaUniforms extends SeaWaveUniforms, WaterMirrorUniforms {
   uMoonDir: { value: THREE.Vector3 };
   uMoon: { value: number };
   uNight: { value: number };
+  /** Northern lights, shared with the dome (visibility after city glow, seconds). */
+  uAurora: { value: THREE.Vector2 };
   /** Les Collines County's depth map (countyShore; none until setCountyShore), and its box: minX, minZ, 1 / width, 1 / depth. */
   uCountyDepth: { value: THREE.DataTexture | null };
   uCountyBox: { value: THREE.Vector4 };
@@ -601,6 +604,7 @@ export function seaUniforms(): SeaUniforms {
     uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
     uMoon: { value: 0 },
     uNight: { value: 0 },
+    uAurora: { value: new THREE.Vector2() },
     uCountyDepth: { value: null },
     uCountyBox: { value: new THREE.Vector4(1e6, 1e6, 1, 1) },
     uIsleBox: { value: new THREE.Vector4(1e6, 1e6, 1, 1) },
@@ -1045,6 +1049,7 @@ vec3 seaBank( vec3 p, vec3 r, vec3 sky ) {
 `;
 
 const SEA_SKY_GLSL = /* glsl */ `
+${AURORA_REFLECTION}
 uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
 uniform float uSkyI;
@@ -1098,7 +1103,7 @@ vec3 seaSkyRadiance( vec3 viewDir, vec3 normal, float roughness ) {
   vec3 sky = mix( uSkyHorizon, uSkyTop, pow( r.y, 0.55 ) ) * uSkyI;
 #endif
   sky = mix( sky, dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( ${SEA_NIGHT_SKY.map(n).join(', ')} ), smoothstep( ${n(LAST_LIGHT[0])}, ${n(LAST_LIGHT[1])}, uNight ) );
-  return sky * uSkyLift + glow;
+  return sky * uSkyLift + glow + auroraReflection(r);
 }
 `;
 
@@ -1458,6 +1463,7 @@ export function softwareSeaMaterial(u: SeaUniforms, extra: Record<string, THREE.
       #include <fog_pars_fragment>
       ${SEA_WAVES_GLSL}
       ${SEA_SLOPE2_GLSL}
+      ${AURORA_REFLECTION}
       ${SHORE_GLSL}
       void main() {
         vec2 warp = (texture2D(uNormal, vWorld.xz * ${n(RIPPLE_WARP.a)} + vec2(0.21, 0.57)).xy - 0.5) * ${n(RIPPLE_WARP.gainA)};
@@ -1470,6 +1476,7 @@ export function softwareSeaMaterial(u: SeaUniforms, extra: Record<string, THREE.
         reflection.y = abs(reflection.y);
         vec3 sky = mix(uHorizon, uTop, pow(reflection.y, 0.55)) * uSkyLift;
         sky = mix(sky, dot(sky, vec3(0.2126, 0.7152, 0.0722)) * vec3(${SEA_NIGHT_SKY.map(n).join(', ')}), uNight);
+        sky += auroraReflection(reflection);
         float fresnel = ${n(SEA_F0)} + ${n(1 - SEA_F0)} * pow(1.0 - max(dot(n, eye), 0.0), 5.0);
         vec4 shore = seaShoreAt(vWorld.xz);
         float depth = seaDepthAt(vWorld.xz, shore).x;

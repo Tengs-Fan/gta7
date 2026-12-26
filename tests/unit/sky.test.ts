@@ -18,6 +18,7 @@ import { CLOUD_MAP, cloudHold } from '../../src/render/cloudMap';
 import { BOLTS, CLOUD_DRIFT, CLOUD_HEADING, CLOUD_TILE, HAZE_BAND, MOON_CYCLE, MOON_MAX_PHASE, SKY_SECONDS_PER_HOUR, SUN_DISC, boltChannels, cloudDeck, layerOffset, moonLit, moonPhaseAngle, skyHours, sunDiscPeak } from '../../src/render/sky';
 import { clearWeather, type WeatherState } from '../../src/sim/weather';
 import { glslang, shaderErrors } from '../support/glsl';
+import { world } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -348,6 +349,35 @@ describe('the sky', () => {
     r.at(12);
     expect((r.u.uNightFloor!.value as THREE.Color).toArray()).toEqual([0, 0, 0]);
     expect(r.u.uStars!.value).toBe(0);
+  });
+
+  it('keeps the northern lights continuous at midnight, hidden by cloud and in sync with the water', () => {
+    const r = rig();
+    r.env.setShore(world());
+    expect(r.u.uAurora).toBe(r.env.sea.uAurora);
+    const light = r.env.sea.uAurora.value;
+    r.at(23);
+    const city = light.x;
+    r.at(23, { x: -2772, z: -950 });
+    expect(light.x).toBeGreaterThan(city * 2);
+    const clear = light.x;
+    expect(clear).toBeCloseTo(1);
+    r.at(23, { x: -2772, z: -950, time: 1700 });
+    expect(light.x).toBe(clear);
+    r.at(23, { weather: { cloud: 0.9 } });
+    expect(light.x).toBe(0);
+    r.at(23.99999);
+    const last = light.clone();
+    r.at(0, { day: 2 });
+    expect(last.x).toBe(light.x);
+    expect(light.y - last.y).toBeCloseTo(0.0006, 5);
+    for (const hour of [3, 6, 12, 20.5, 23]) {
+      r.at(hour, { day: 2 });
+      expect(light.x).toBe(0);
+    }
+    r.at(23, { day: 4 });
+    expect(light.x).toBeGreaterThan(0);
+    expect(light.x).toBeLessThan(city);
   });
 
   it('draws no NaN: no negative number to a power opposite the sun, no infinite haze at the horizon', () => {

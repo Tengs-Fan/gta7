@@ -36,6 +36,27 @@ export function darkness(hours: number): number {
   return 1 - smoothstep(0.02, 0.45, sunIntensity(hours) / 3.3);
 }
 
+// Three clear-night windows a week. The evening owns both sides of midnight.
+const NORTHERN_LIGHTS = [1, 0, 0, 0.47, 0, 0.76, 0];
+
+export function nightOf(day: number, hours: number): number {
+  return hours < 12 ? day - 1 : day;
+}
+
+/** How much of the aurora is visible under the current cloud cover, outside the city. */
+export function auroraStrength(day: number, hours: number, cloud: number): number {
+  if ((hours >= 3 && hours <= 20.5) || cloud >= 0.75) return 0;
+  const evening = nightOf(day, hours);
+  const strength = NORTHERN_LIGHTS[(evening + 6) % 7]!;
+  const fade = hours < 12 ? 1 - smoothstep(1, 3, hours) : smoothstep(20.5, 21.75, hours);
+  return strength * fade * (1 - smoothstep(0.03, 0.75, cloud));
+}
+
+/** Bright enough for June to recommend the view through the summit telescope. */
+export function auroraVisible(clock: GameClock, cloud: number): boolean {
+  return auroraStrength(clock.day, clock.hours, cloud) > 0.32;
+}
+
 /** In-game time of day. One real second is one game minute by default. */
 export class GameClock {
   /** Hours since midnight, 0..24. */

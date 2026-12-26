@@ -54,6 +54,35 @@ describe('the public summit telescope', () => {
     expect(sim.controlLock).toBe(0);
   });
 
+  it('opens on the northern lights on a clear active night and keeps the framing if clouds roll in', () => {
+    const { sim, cam } = atScope();
+    sim.clock.day = 1;
+    sim.clock.set(23);
+    expect(sim.interactions.prompt()).toContain('northern lights');
+    sim.interactions.interact();
+    cam.update(dt, sim, false);
+    expect(cam.lookout.subject?.name).toBe('Northern lights');
+    expect(cam.lookout.bearing).toBe(0);
+    expect(cam.lookout.pitch).toBeGreaterThan(0.3);
+    expect(Math.cos(cam.listenerYaw - Math.PI)).toBeCloseTo(1, 6);
+    for (const sight of SIGHTS) {
+      cam.cameraKey(sim);
+      cam.update(dt, sim, false);
+      expect(cam.lookout.subject).toBe(sight);
+    }
+    cam.cameraKey(sim);
+    cam.update(dt, sim, false);
+    expect(cam.lookout.subject?.name).toBe('Northern lights');
+    const rotation = cam.camera.quaternion.clone();
+    sim.weather.state.cloud = 0.98;
+    cam.update(dt, sim, false);
+    expect(cam.lookout.subject).toBeUndefined();
+    expect(cam.camera.quaternion.angleTo(rotation)).toBeLessThan(1e-6);
+    cam.cameraKey(sim);
+    cam.update(dt, sim, false);
+    expect(cam.lookout.subject).toBe(SIGHTS[0]);
+  });
+
   it('holds direction on a paused frame, can photograph exactly what the lens sees and exits when displaced', () => {
     const { sim,cam } = atScope();
     sim.interactions.interact();

@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FARES } from '../../../src/sim/activities/fares';
 import { GARAGE_LINES, MECHANIC } from '../../../src/sim/gasGrits';
-import { BARISTA, COCOA, TRAIL_TIPS } from '../../../src/sim/kestrelLodge';
+import { BARISTA, COCOA, LIGHTS_TIP, TRAIL_TIPS } from '../../../src/sim/kestrelLodge';
 import { WINDOW_LINES } from '../../../src/sim/nightTide';
 import { BLOCK, COOK, REUNION, SHIFT, SOUP } from '../../../src/sim/elmKitchen';
 import { OPERATOR, TRAM_LINES } from '../../../src/sim/activities/tramGuide';
@@ -125,7 +125,7 @@ export function dialogueLines(world = new StaticWorld()): DialogueLine[] {
   for (const [speaker, kinds] of Object.entries(BANK_LINES)) for (const said of Object.values(kinds)) for (const text of said ?? []) lines.push({ speaker, text });
   for (const comic of ORBIT_SETS) for (const text of linesOf(comic)) lines.push({ speaker: comic.name, text });
   for (const text of Object.values(GARAGE_LINES)) lines.push({ speaker: MECHANIC, text });
-  for (const text of [...COCOA, ...TRAIL_TIPS]) lines.push({ speaker: BARISTA, text });
+  for (const text of [...COCOA, ...TRAIL_TIPS, LIGHTS_TIP]) lines.push({ speaker: BARISTA, text });
   for (const [speaker, window] of Object.entries(WINDOW_LINES)) {
     for (const text of [window.meal, ...window.chat]) lines.push({ speaker, text });
   }

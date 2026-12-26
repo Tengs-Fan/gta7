@@ -23,6 +23,7 @@ import { CedarMarket } from './cedarMarket';
 import { ElmKitchen } from './elmKitchen';
 import { rescueOffer } from './missions/fourOClock';
 import { LodgeService } from './kestrelLodge';
+import { auroraVisible } from './clock';
 import { Orbit } from './orbit';
 import { canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
@@ -249,7 +250,10 @@ export class Interactions {
     }
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
     if (m.kind === 'skyTram') return tramPrompt(sim, slot, Number(m.ref));
-    if (m.kind === 'lookout') return this.lookout ? 'Press E to leave the telescope' : m.label;
+    if (m.kind === 'lookout') {
+      if (this.lookout) return 'Press E to leave the telescope';
+      return auroraVisible(sim.clock, sim.weather.state.cloud) ? 'Press E to see the northern lights through the summit telescope' : m.label;
+    }
     if (m.kind === 'lodge') return this.lodge?.prompt(m.ref === 'counter') ?? null;
     if (m.kind === 'westwind') return flightPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { farRange, type FarRange } from './farRange';
 import { clamp, lerp, smoothstep } from '../core/math';
-import { darkness, sunIntensity } from '../sim/clock';
+import { auroraStrength, darkness, nightOf, sunIntensity } from '../sim/clock';
 import { duskLamps } from '../sim/lamps';
 import type { WeatherState } from '../sim/weather';
 import { WATER_Y } from '../world/constants';
@@ -871,6 +871,7 @@ export class Environment {
         uMoonDir: this.sea.uMoonDir,
         uMoon: this.sea.uMoon,
         uNight: this.sea.uNight,
+        uAurora: this.sea.uAurora,
         uCityAway: { value: 0 },
         uCityRel: v2(),
         uCityReach: { value: 900 },
@@ -1317,7 +1318,15 @@ export class Environment {
     // The channels cool a little slower than the flash fades, and glow only with one: with flashes turned off neither shows.
     u.uBoltGlow!.value = Math.max(flash, flash > 0 ? (u.uBoltGlow!.value as number) * Math.exp(-Math.max(time - this.boltTime, 0) / BOLT_COOL) : 0);
     this.boltTime = time;
-    const cover = Math.min(0.97, coverAt(hours, night) + WEATHER_COVER * cloud);
+    // The best viewing nights coincide with breaks in the fair-weather cloud
+    // field. Leave the weather deck and its actual occlusion of the sky intact.
+    const aurora = auroraStrength(day, hours, cloud);
+    const clear = 1 - smoothstep(0.01, 0.33, cloud);
+    const cover = Math.min(0.97, coverAt(hours, night) * (1 - 0.74 * aurora * clear) + WEATHER_COVER * cloud);
+    // Use seconds around midnight for fine motion, even far into a save.
+    const midnight = nightOf(day, hours);
+    const offset = (hours < 12 ? hours : hours - 24) + 1;
+    this.sea.uAurora.value.set(aurora * lerp(0.23, 1, away), offset * SKY_SECONDS_PER_HOUR + ((midnight - 1) % 17) * 43);
     u.uCloudT!.value = cloudThreshold(cover);
     u.uCamY!.value = Math.max(0.5, camera.position.y - WATER_Y);
     this.updateSky(u, s, hours, day, camera.position, weather, useMoon, moonUp);

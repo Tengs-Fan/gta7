@@ -23,12 +23,15 @@ export const SIGHTS = [
   landmark('Upper Station', TRAM_STOPS[1].x, TRAM_STOPS[1].y + 5, TRAM_STOPS[1].z, 3),
 ];
 
+const NIGHT_SIGHTS = [...SIGHTS, { name: 'Northern lights', heading: Math.PI, pitch: 0.39, metres: 0, step: 0 }];
+
 export class LookoutCamera {
   active = false;
   visibility = Infinity;
   head?: THREE.Object3D;
   yaw = 0;
   pitch = 0;
+  private sights = SIGHTS;
   private sight = 0;
   private step = 0;
 
@@ -41,7 +44,7 @@ export class LookoutCamera {
   get subject() {
     let best = this.fov * Math.PI / 180 * 0.18;
     let target: (typeof SIGHTS)[number] | undefined;
-    for (const sight of SIGHTS) {
+    for (const sight of this.sights) {
       const angle = Math.hypot(wrapAngle(this.yaw - sight.heading) * Math.cos(this.pitch), this.pitch - sight.pitch);
       if (angle < best) {
         best = angle;
@@ -52,8 +55,8 @@ export class LookoutCamera {
   }
 
   select(index: number): void {
-    this.sight = index % SIGHTS.length;
-    const at = SIGHTS[this.sight]!;
+    this.sight = index % this.sights.length;
+    const at = this.sights[this.sight]!;
     this.yaw = at.heading;
     this.pitch = at.pitch;
     this.step = at.step;
@@ -72,8 +75,12 @@ export class LookoutCamera {
     this.head?.rotation.set(-KESTREL_SCOPE.pitch, KESTREL_SCOPE.heading, 0, 'YXZ');
   }
 
-  update(camera: THREE.PerspectiveCamera): void {
-    if (!this.active) this.select(0);
+  update(camera: THREE.PerspectiveCamera, showAurora = false): void {
+    this.sights = showAurora ? NIGHT_SIGHTS : SIGHTS;
+    // Start on the sky while the lights are out. If the weather closes
+    // in, drop the label and keep the exact framing until the next V.
+    if (!this.active) this.select(showAurora ? SIGHTS.length : 0);
+    if (this.sight >= this.sights.length) this.sight = -1;
     this.active = true;
     this.head?.rotation.set(-this.pitch, this.yaw, 0, 'YXZ');
     const p = kestrelLens(this.yaw, this.pitch);

@@ -1,8 +1,10 @@
+import { auroraVisible, nightOf } from './clock';
 import { lineSeconds } from './speech';
 import type { Sim } from './sim';
 
 // A round of hot chocolate at the Windhover. The first answer always gives directions.
 export const BARISTA = 'June';
+export const LIGHTS_TIP = "Hey, the northern lights are back. Follow the red posts behind the chimney. You'll get the whole sky up there.";
 export const COCOA = [
   "There you go. Both hands on that mug, it's cold out.",
   "Extra marshmallows. You look like you had a long climb.",
@@ -17,6 +19,7 @@ export const TRAIL_TIPS = [
 
 export class LodgeService {
   private nextTip = 0;
+  private lastSighting = -1;
   private nextCup = 0;
   private speakingUntil = 0;
 
@@ -48,7 +51,14 @@ export class LodgeService {
       return;
     }
     if (sim.time < this.speakingUntil) return;
-    const text = hurt ? COCOA[this.nextCup++ % COCOA.length]! : TRAIL_TIPS[this.nextTip++ % TRAIL_TIPS.length]!;
+    const { day, hours } = sim.clock;
+    const evening = nightOf(day, hours);
+    let text: string;
+    if (hurt) text = COCOA[this.nextCup++ % COCOA.length]!;
+    else if (evening !== this.lastSighting && auroraVisible(sim.clock, sim.weather.state.cloud)) {
+      this.lastSighting = evening;
+      text = LIGHTS_TIP;
+    } else text = TRAIL_TIPS[this.nextTip++ % TRAIL_TIPS.length]!;
     const duration = lineSeconds(BARISTA, text);
     staff.serve(duration, !hurt);
     this.speakingUntil = sim.time + duration;

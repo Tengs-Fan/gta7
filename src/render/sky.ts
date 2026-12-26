@@ -8,6 +8,7 @@ import { SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_HALO } from './sea';
 import { CLOUD_MAP_READ } from './cloudMap';
 import { HAZE_GLSL, SEA_HAZE_GLSL } from './haze';
 import { SKY_NOISE_SIZE } from './skyNoise';
+import { AURORA_SKY } from './aurora';
 
 /** Game hours since midnight before day 1: the one clock every moving part of the sky runs on, shared by every client. */
 export function skyHours(day: number, hours: number): number {
@@ -289,6 +290,8 @@ uniform vec3 uBoltTop;
 uniform float uSouthOpen;
 varying vec3 vDir;
 
+${AURORA_SKY}
+
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -513,6 +516,7 @@ void main() {
   float disc = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, r);
   float rr = min(r * r, 1.0);
   col += uSunDisc * disc * (0.45 + 0.55 * sqrt(1.0 - rr));
+  if (uAurora.x > 0.0 && h > 0.025 && d.z < 0.12) col += northernLights(d, pix);
   // The stars' band, and the stars, fading near the horizon and drowned where the sky is bright (the city's glow, the moon).
   if (h > 0.0 && uStars > 0.0) {
     vec3 ds = uStarRot * d;

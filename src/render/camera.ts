@@ -6,6 +6,7 @@ import type { TitleTour } from './titleTour';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
+import { auroraVisible } from '../sim/clock';
 import { boatBoardProgress, boardsFromWater } from '../sim/entry';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
 import { ferryPose } from '../sim/lastSailing';
@@ -1147,7 +1148,8 @@ export class CameraController {
     }
     if (this.watchingFerry) this.reset(sim);
     if (this.mode === 'play' && sim.interactions.lookout) {
-      this.lookout.update(this.camera);
+      this.lookout.update(this.camera, auroraVisible(sim.clock, sim.weather.state.cloud));
+      this.camera.getWorldDirection(this.dir);
       this.yaw = this.lookout.yaw;
       this.pitch = this.lookout.pitch;
       this.fov = this.camera.fov;
