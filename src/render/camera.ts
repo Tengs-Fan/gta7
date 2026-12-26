@@ -1346,12 +1346,22 @@ export class CameraController {
       this.desired.add(this.offset);
     }
 
+    // Fit the boom under the roof before casting it. Lowering an already clear lens
+    // could put it straight through the carport wall it had passed above.
+    const onFoot = !v && !(me.down && me.deathKind === 'wasted');
+    const freeLook = onFoot && !lookOver && !aiming && p.state === 'normal' && weaponKindOf(p.inventory.current) === 'melee';
+    let roofDip = 0;
+    if (freeLook && !this.indoor && this.desired.y > this.target.y) {
+      const top = this.overhangs?.ceiling(this.target, this.desired, 0.36, 0.1) ?? Infinity;
+      roofDip = Math.max(0, this.desired.y - top);
+      this.desired.y -= roofDip;
+    }
+
     // Keep the camera out of buildings, and on foot out of cars and in front of tree trunks (see SIDE_CLEAR, BOOM_IN). A
     // trunk (thin, and swept across by every turn of the camera) pulls the boom in over a few frames and lets it back
     // out slowly, so the camera glides instead of popping.
     const d = this.desired.clone().sub(lookFrom);
     const len = d.length();
-    const onFoot = !v && !(me.down && me.deathKind === 'wasted');
     if (onFoot) {
       // How long the view has held still, for the trunk hysteresis (HUG_HOLD), and how fast it turns (GLIDE_LEAD; a cut,
       // such as the one leaving a car, is no turn).
@@ -1406,6 +1416,7 @@ export class CameraController {
       }
     }
     this.boom = len > 0.01 ? Math.min(1, reach / len) : 1;
+    this.footLift -= roofDip * this.boom;
     if (!onFoot) {
       this.swayFresh = true;
       this.swayNow.set(0, 0, 0);
@@ -1446,7 +1457,7 @@ export class CameraController {
     if (this.desired.y < floor) this.desired.y = floor;
     this.floorY = floor;
     let perched = 0;
-    if (onFoot && !lookOver) perched = this.perchOverShortBoom(sim, reach, aiming, fresh, dt);
+    if (onFoot && !lookOver) perched = this.perchOverShortBoom(sim, reach, freeLook, fresh, dt);
     else if (!v && this.perch > 0) perched = this.leavePerch(dt);
     else this.perch = this.perchVel = 0;
     // Out of a vehicle: from the chase camera round it to the boom (see ENTRY_TIME).
@@ -1476,7 +1487,7 @@ export class CameraController {
     // The boom's end can be clear on the far side of a door while its spring carries the lens
     // past the jamb. Fit the near plane at this frame's actual position, keeping the view steady.
     let near = NEAR + (PERCH_NEAR_PLANE - NEAR) * perched;
-    if (onFoot && (reach < len - 1e-3 || this.indoor)) {
+    if (onFoot && (reach < len - 1e-3 || this.indoor || roofDip > 0)) {
       const limit = this.nearLimit(sim, this.desired, ZERO, 0, this.dir, near, lens);
       if (limit < near) near = Math.max(WALL_SKIN, limit * 0.98);
     }
@@ -1509,20 +1520,12 @@ export class CameraController {
    * Takes the camera from a boom left `reach` m long to the perch over him (see PERCH_RISE), and returns how far over it
    * is (0..1).
    */
-  private perchOverShortBoom(sim: ViewState, reach: number, aiming: boolean, fresh: boolean, dt: number): number {
+  private perchOverShortBoom(sim: ViewState, reach: number, freeLook: boolean, fresh: boolean, dt: number): number {
     const p = this.me(sim).character;
-    const reticle = weaponKindOf(p.inventory.current) !== 'melee';
     const head = this.target;
     const tight = reach < PERCH_FAR || this.perch > 1e-4;
     const room = this.indoor;
-    const freeLook = !aiming && !reticle && p.state === 'normal';
-    const top = !room && freeLook && (tight || this.desired.y > head.y)
-      ? this.overhangs?.ceiling(head, this.desired, 0.36, 0.1) ?? Infinity : Infinity;
-    const canopy = top < head.y + PERCH_RISE;
-    if (this.desired.y > top) {
-      this.footLift += top - this.desired.y;
-      this.desired.y = top;
-    }
+    const canopy = !room && freeLook && tight && (this.overhangs?.ceiling(head, this.desired, 0.36, 0.1) ?? Infinity) < head.y + PERCH_RISE;
     let want = 0;
     if (freeLook) {
       // Start the lift just ahead of a pan or a backwards step. At a wall the boom speed

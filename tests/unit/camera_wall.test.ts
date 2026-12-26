@@ -10,7 +10,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { CameraController, FOOT_BOOM, FOOT_SHOULDER, FOOT_SHOULDER_AIM } from '../../src/render/camera';
 import { CrowdView, LENS_FADE_FULL } from '../../src/render/crowd';
 import { Overhangs } from '../../src/render/overhangs';
+import { CARPORT } from '../../src/world/carport';
 import { blocksCamera } from '../../src/world/colliders';
+import { localX, toWorld } from '../../src/world/frame';
 import type { PlayerInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
 import { isSolidForSight, makeRayHit } from '../../src/world/colliders';
@@ -471,6 +473,26 @@ describe('his back flat to a wall or in a corner with nothing in hand, at 30, 60
         expect(most, `${hz} Hz, ${f.side} face`).toBeLessThan(0.2);
         expect(turn, `${hz} Hz, ${f.side} face`).toBeLessThan(0.08);
       }
+    }
+  });
+
+  it('keeps a downward pan under the carport roof on the near side of its back wall', () => {
+    const W = world();
+    const a = W.carport.area;
+    const wall = a.maxX - CARPORT.wallDepth;
+    const at = toWorld(a.frame, wall - 1.8, a.minZ + 9);
+    const r = standAt(W, at.x, at.z, a.frame.rot, 0, -0.72);
+    r.sim.player.inventory.current = 'fists';
+    const roof = r.sim.player.pos.y + CARPORT.height - 0.22;
+    r.cam.overhangs = new Overhangs();
+    r.cam.overhangs.add(a.minX - 0.2, a.minZ - 0.2, a.maxX + 0.2, a.maxZ + 0.2, roof, a.frame);
+    for (let i = 0; i < 120; i++) {
+      r.cam.yaw = a.frame.rot + i * Math.PI / 60;
+      frame(r);
+      const c = r.cam.camera.position;
+      expect(localX(a.frame, c.x, c.z)).toBeLessThan(wall);
+      expect(c.y).toBeLessThan(roof);
+      expectSoundView(r, `carport pan ${i}`);
     }
   });
 
