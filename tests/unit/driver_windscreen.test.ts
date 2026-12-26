@@ -57,7 +57,9 @@ describe('rain in the driving seat', () => {
     const model = carModel(kind)!;
     const { lower, upper } = windscreenPillar(cabinLayout(kind)!, model.cabinHalf, model.beltY);
     const pos = mesh.geometry.getAttribute('position');
-    const count = pos.count;
+    const ids = mesh.geometry.getAttribute('aPane');
+    const count = Array.from({ length: ids.count }, (_, i) => ids.getX(i))
+      .filter(id => id === mesh.material.uniforms.uPane!.value).length;
     // The original bodywork hides up to 24 cm of glass near the driver's
     // pillar. All four corners must meet the seals of the slimmer trim.
     const corners = Array.from({ length: count }, (_, i) => new THREE.Vector3().fromBufferAttribute(pos, i));
@@ -112,6 +114,52 @@ describe('rain in the driving seat', () => {
     view.dispose();
   });
 
+  it.each(kinds)('%s uses the exterior pane ids on both doors and the back glass', kind => {
+    const { view, v, mesh, wheel } = rig(kind);
+    const panes = panesOf(carModel(kind)!.fine.glass);
+    const ids = mesh.geometry.getAttribute('aPane');
+    const actual = new Set(Array.from({ length: ids.count }, (_, i) => ids.getX(i)));
+    expect(actual).toEqual(new Set(panes.map((_, i) => i + 1)));
+    view.sync(v, 0, 1, 0, 0);
+    const ray = new THREE.Raycaster();
+    ray.ray.origin.set(wheel.x - 0.04, wheel.y + (kind === 'pickup' ? 0.28 : 0.235), wheel.z - 0.4);
+    const hitAlong = (direction: THREE.Vector3) => {
+      ray.ray.direction.copy(direction).normalize();
+      const through = ray.intersectObject(mesh).map(hit => ids.getX(hit.face!.a));
+      // Overlapping door and rear panes can show two impacts at once.
+      expect(new Set(through).size).toBe(1);
+      return through[0];
+    };
+    for (const side of [-1, 1]) {
+      const door = panes.filter(p => p.at.x * side > 0.2).sort((a, b) => b.at.z - a.at.z)[0]!;
+      const id = panes.indexOf(door) + 1;
+      for (const z of [-0.19, -0.1, 0, 0.15]) {
+        expect(hitAlong(new THREE.Vector3(side, 0, z))).toBe(id);
+      }
+    }
+    const rear = panes.find(p => !p.front && Math.abs(p.at.x) < 0.2)!;
+    expect(hitAlong(rear.at.clone().sub(ray.ray.origin))).toBe(panes.indexOf(rear) + 1);
+    view.dispose();
+  });
+
+  it('keeps the side and rear glass active when dry and cracked, then hides it after repairs', () => {
+    const { view, v, mesh, hit } = rig('sedan');
+    const panes = panesOf(carModel(v.kind)!.fine.glass);
+    const hits: THREE.Vector4[] = mesh.material.uniforms.paneHit!.value;
+    v.dents.push({ lx: 0.71, ly: 1.1, lz: -1.32, nx: -1, nz: 0, depth: 0.12 });
+    v.dentVersion++;
+    view.sync(v, 1 / 60, 0, 0, 0);
+    expect(Math.abs(hit.w)).toBe(0);
+    expect(mesh.visible).toBe(true);
+    expect(panes.some((p, i) => p.at.x > 0.2 && hits[i + 1]!.w > 0)).toBe(true);
+    expect(panes.some((p, i) => Math.abs(p.at.x) < 0.2 && hits[i + 1]!.w > 0)).toBe(true);
+    expect(panes.every((p, i) => p.at.x >= -0.2 || hits[i + 1]!.w === 0)).toBe(true);
+    v.repair();
+    view.sync(v, 1 / 60, 0, 0, 0.02);
+    expect(mesh.visible).toBe(false);
+    view.dispose();
+  });
+
   it('holds the same speed across repeated sweeps at 30, 60 and 120 frames per second', () => {
     const phase = (fps: number) => {
       const { view, v, motor } = rig('compact');
@@ -123,6 +171,19 @@ describe('rain in the driving seat', () => {
     const expected = phase(120);
     expect(phase(30)).toBeCloseTo(expected, 8);
     expect(phase(60)).toBeCloseTo(expected, 8);
+  });
+
+  it('builds up light rain on dry windows even at 120 Hz', () => {
+    const { view, v, mesh, motor } = rig('pickup');
+    view.sync(v, 0, 0, 0, 0);
+    v.forwardSpeed = 18;
+    for (let i = 1; i <= 120; i++) view.sync(v, 1 / 120, 0.12, 0, i / 120);
+    const side = mesh.material.uniforms.uSide!.value as THREE.Vector2;
+    expect(side.y).toBeGreaterThan(0.05);
+    expect(side.x).toBeLessThan(0);
+    expect(motor.w).toBeGreaterThan(0.1);
+    expect(mesh.visible).toBe(true);
+    view.dispose();
   });
 
   it('sweeps faster at speed, drains downhill at rest and parks after leaving rain mid-stroke', () => {
@@ -173,6 +234,7 @@ describe('rain in the driving seat', () => {
     strike(0.8, 0.32);
     expect(hit.w).toBeLessThan(-0.8);
     expect(motor.w).toBe(0);
+    expect(mesh.material.uniforms.uSide!.value.y).toBeGreaterThan(0);
     expect(mesh.visible).toBe(true);
     v.repair();
     view.sync(v, 0.2, 1, 0, 1);

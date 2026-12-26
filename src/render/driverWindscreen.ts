@@ -9,7 +9,7 @@ import { carModel } from './vehicleModels';
 import type { CabinLayout } from './vehicleView';
 
 const vertex = /* glsl */ `
-uniform float uPane;
+attribute vec2 aPane;
 varying vec2 glassAt;
 varying vec2 vPane;
 varying vec3 vPaneAt;
@@ -18,7 +18,7 @@ void main() {
   glassAt = uv;
   vPaneAt = position;
   vPaneN = normal;
-  vPane = vec2(uPane, 0.);
+  vPane = aPane;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
 }`;
 
@@ -71,6 +71,8 @@ uniform vec4 uArc[2];      // parked and raised unit vectors
 uniform vec4 uMotor;       // half strokes elapsed, previous dwell, seconds per half stroke, wetness
 uniform float uLastStroke; // seconds per half stroke before the last rest
 uniform vec4 uFlow;        // sideways and up the glass, clock, night
+uniform float uPane;       // windscreen id
+uniform vec2 uSide;        // drift along doors, wetness outside the windscreen
 ${PANE_PARS}
 
 // Signed distances to the ends of the swept sector. The arm is the normalised
@@ -108,12 +110,11 @@ vec3 seeds(vec2 cell) {
 
 // The bead has a bright sky catch, a dark upper rim and an inverted second
 // reflection along the lower edge. The larger drops run and leave thin tails.
-vec2 beads(vec2 at, float scale, float since, float px, float runs) {
+vec2 beads(vec2 at, float scale, float since, float px, float runs, float water, vec2 drift, bool side) {
   vec2 p = at * vec2(scale, scale * (1. - .60 * runs));
   vec3 n = seeds(floor(p));
   float duration = .87 + 1.52 * n.x;
   float life = fract(uFlow.z / duration + n.y);
-  float water = uMotor.w;
   // Only a *new* drop can reappear on glass that's just been wiped.
   if (life * duration > since || n.z > water) return vec2(0.);
   float growth = smoothstep(.0, .027, life) * (1. - smoothstep(.81, 1., life));
@@ -121,7 +122,7 @@ vec2 beads(vec2 at, float scale, float since, float px, float runs) {
   float rad = (.047 + .106 * size * size) * growth;
   vec2 q = (fract(p) - .5) * vec2(1., 1. + 1.5 * runs) - (.61 - runs * .28) * (n.xy - .5);
   float slide = runs * smoothstep(.12, .88, life);
-  vec2 motion = uFlow.xy * vec2(.17, .95) * (.32 + .68 * size);
+  vec2 motion = drift * vec2(.17, .95) * (.32 + .68 * size);
   q -= motion * (slide - .18 * runs);
   float aa = px * scale;
   float d = length(q);
@@ -129,7 +130,7 @@ vec2 beads(vec2 at, float scale, float since, float px, float runs) {
   float t = clamp(-dot(q, motion) / max(.00001, dot(motion, motion)), 0., slide);
   float trail = (1. - smoothstep(.017, .033 + aa, length(q + motion * t))) * max(0., slide - .92 * t);
   if (body + trail < .003) return vec2(0.);
-  vec2 lens = q / max(.022, rad);
+  vec2 lens = (side ? q.yx : q) / max(.022, rad);
   float sky = smoothstep(.06, .85, -lens.y) * .49;
   float spark = 1. - smoothstep(.08, .45 + aa * 3., length(lens - vec2(-.27, .43)));
   float edge = smoothstep(.45, .94, length(lens));
@@ -141,19 +142,29 @@ vec2 beads(vec2 at, float scale, float since, float px, float runs) {
 void main() {
   float px = max(.00015, .44 * (fwidth(glassAt.x) + fwidth(glassAt.y)));
   vec4 diffuseColor = vec4(0.);
-  if (uMotor.w > 0.) {
+  bool front = abs(vPane.x - uPane) < .5;
+  float wet = front ? uMotor.w : uSide.y;
+  if (wet > 0.) {
     float age = 100., trail = 0.;
-    sweep(uBlade[0], uArc[0], px, age, trail);
-    sweep(uBlade[1], uArc[1], px, age, trail);
+    if (front) {
+      sweep(uBlade[0], uArc[0], px, age, trail);
+      sweep(uBlade[1], uArc[1], px, age, trail);
+    }
+    // On the doors the long axis of the streak runs towards the back of
+    // the car. Smaller beads leave the wing mirrors legible at arm's length.
+    bool side = abs(vPaneN.x) > .5;
+    vec2 drift = front ? uFlow.xy : side ? vec2(-.86, uSide.x) : vec2(.3 * uFlow.x, -.72);
+    vec2 at = side ? glassAt + vec2(.49, .24) * vPaneN.x : glassAt;
+    float scale = side ? 32. : 23.;
     float night = uFlow.w;
-    vec2 drops = beads(glassAt, 23., age, px, 1.);
-    vec2 fine = beads(mat2(.80, .60, -.60, .80) * glassAt, 46., age, px, 0.);
+    vec2 drops = beads(at, scale, age, px, 1., wet, drift, side);
+    vec2 fine = beads(mat2(.80, .60, -.60, .80) * at, 2. * scale, age, px, 0., wet, drift, side);
     if (fine.x > drops.x) drops = fine * .92;
-    float film = uMotor.w * (trail + .054 * smoothstep(.06, 2.4, age));
+    float film = wet * (trail + .054 * smoothstep(.06, 2.4, age));
     vec3 hue = mix(vec3(.79, .90, 1.), vec3(.23, .32, .46), night);
     vec3 tint = hue * (film * .36 + drops.y * drops.x);
     float alpha = film + drops.x;
-    diffuseColor = vec4(tint / max(alpha, .0001), alpha);
+    diffuseColor = vec4(tint / max(alpha, .0001), side ? .78 * alpha : alpha);
   }
   // Match the actual exterior pane, including holes in torn laminated glass.
   ${PANE_FRAGMENT}
@@ -185,7 +196,8 @@ function arm(points: Point[], w: number, eye: number, driver: boolean) {
   const end = (driver ? -0.126 : -0.89) * w;
   const parked = Math.atan2(edge(points, end, false) + 0.026 - y, x - end);
   const tip = driver ? 0.725 * w : 0.21 * w;
-  const high = edge(points, tip + 0.015, true) - 0.019;
+  // Leave the unwiped band below the header and the two folded sun visors.
+  const high = edge(points, tip + 0.015, true) - 0.08;
   const length = Math.min((x - end) / Math.cos(parked), high - y);
   const raised = Math.PI / 2 + Math.asin((tip - x) / length);
   return {
@@ -196,9 +208,73 @@ function arm(points: Point[], w: number, eye: number, driver: boolean) {
 
 /** Driver-side seal endpoints. Mirror x for the passenger side. */
 export function windscreenPillar(layout: CabinLayout, half: number, belt: number) {
-  const lower: [number, number, number] = [half - 0.034, belt - 0.061, layout.glass[0]![0] - 0.174];
-  const upper: [number, number, number] = [half - 0.092, layout.roof.y + 0.029, layout.glass[1]![0] - 0.062];
+  const lower: [number, number, number] = [half - 0.034, belt - 0.061, layout.glass[0]![0] - 0.094];
+  const upper: [number, number, number] = [half - 0.092, layout.roof.y + 0.029, layout.glass[1]![0] - 0.032];
   return { lower, upper };
+}
+
+interface Sheet { pos: number[]; uv: number[]; normal: number[]; pane: number[] }
+
+/** From the seat the door glass meets the new A pillar. Keep the actual pane
+ * numbers (including separate quarter lights) so dents affect the right window. */
+function sideWindows(out: Sheet, glass: THREE.BufferGeometry, layout: CabinLayout, frame: ReturnType<typeof windscreenPillar>) {
+  const { lower, upper } = frame;
+  const { lerp } = THREE.MathUtils;
+  const panes = panesOf(glass);
+  const post = Math.min(-0.406, layout.roof.z0 + 0.404);
+  const rear = panes.findIndex(p => !p.front && Math.abs(p.at.x) < p.half.x);
+  const back = panes[rear]!;
+  for (const side of [-1, 1]) {
+    const windows = panes.filter(p => side * p.at.x > p.half.x).sort((a, b) => b.at.z - a.at.z);
+    // Split the ribbon at the original joints, snapping the nearest to the
+    // padded B post. The compact has both a rear door and a quarter light.
+    const cuts = windows.slice(1).map((p, i) => {
+      const prev = windows[i]!;
+      return (prev.at.z - prev.half.z + p.at.z + p.half.z) / 2;
+    });
+    let closest = 0;
+    for (let i = 1; i < cuts.length; i++) {
+      if (Math.abs(cuts[i]! - post) < Math.abs(cuts[closest]! - post)) closest = i;
+    }
+    const endAt = (i: number, t: number) => {
+      if (i < 0) return lerp(lower[2], upper[2], t);
+      if (i === closest) return post - 0.035 * t;
+      return cuts[i] ?? back.at.z - back.half.z;
+    };
+    for (const [i, part] of windows.entries()) {
+      const id = panes.indexOf(part) + 1;
+      const corner = (u: number, t: number) => {
+        const start = endAt(i - 1, t), end = endAt(i, t);
+        // Tuck under the rubber strips, outside the pillar trim.
+        const x = lerp(lower[0], upper[0], t) + 0.026;
+        const y = lerp(lower[1], upper[1], t), z = lerp(start, end, u);
+        out.pos.push(side * x, y, z);
+        out.normal.push(side, 0, 0);
+        out.uv.push(y, z);
+        out.pane.push(id, Math.min(start - z, z - end, y - lower[1], upper[1] - y));
+      };
+      for (let j = 0; j < 4; j++) {
+        for (let k = 0; k < 4; k++) {
+          const a = (side > 0 ? k : k + 1) / 4, b = (side > 0 ? k + 1 : k) / 4;
+          const t = j / 4, h = (j + 1) / 4;
+          corner(a, t); corner(b, t); corner(b, h);
+          corner(b, h); corner(a, h); corner(a, t);
+        }
+      }
+    }
+  }
+  // The rear windscreen keeps the exact body opening and distance to its edges.
+  const { y: dy, z: dz } = back.half, length = Math.hypot(dy, dz);
+  const pos = glass.getAttribute('position'), pane = glass.getAttribute('aPane');
+  for (let i = 0; i < pos.count; i++) {
+    const id = pane.getX(i);
+    if (id !== rear + 1) continue;
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    out.pos.push(x, y, z);
+    out.pane.push(id, pane.getY(i));
+    out.normal.push(0, dz / length, -dy / length);
+    out.uv.push(x, (y * dy + z * dz) / length);
+  }
 }
 
 /** The outside mesh stops short of the slimmer interior pillars. Bow the
@@ -212,7 +288,8 @@ function screen(kind: VehicleKind, layout: CabinLayout) {
   const length = Math.hypot(z0 - z1, y1 - y0);
   const dy = (y1 - y0) / length, dz = (z0 - z1) / length;
   const half = model?.cabinHalf ?? layout.seatX * 1.82;
-  const { lower, upper } = windscreenPillar(layout, half, model?.beltY ?? layout.floor);
+  const frame = windscreenPillar(layout, half, model?.beltY ?? layout.floor);
+  const { lower, upper } = frame;
   const points: Point[] = [];
   const point = (u: number, t: number): Point => {
     const bend = u * u;
@@ -232,17 +309,20 @@ function screen(kind: VehicleKind, layout: CabinLayout) {
   const w = lower[0] * 0.95;
   const left = arm(points, w, layout.wheel.x, true);
   const right = arm(points, w, layout.wheel.x, false);
-  const pos: number[] = [], uv: number[] = [], normal: number[] = [];
+  const sheet: Sheet = { pos: [], uv: [], normal: [], pane: [] };
   for (const q of points) {
-    pos.push(q.x, q.y, q.z);
-    uv.push(q.x, q.rise);
-    normal.push(0, dz, dy);
+    sheet.pos.push(q.x, q.y, q.z);
+    sheet.uv.push(q.x, q.rise);
+    sheet.normal.push(0, dz, dy);
+    sheet.pane.push(front + 1, 0);
   }
+  if (model) sideWindows(sheet, model.fine.glass, layout, frame);
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-  return { geometry, panes, front, dy, dz, left, right };
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(sheet.pos, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(sheet.uv, 2));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(sheet.normal, 3));
+  geometry.setAttribute('aPane', new THREE.Float32BufferAttribute(sheet.pane, 2));
+  return { geometry, frontCount: points.length, panes, front, dy, dz, left, right };
 }
 
 // The atmospheric pass reads scene depth. Without the blades writing their own
@@ -250,7 +330,7 @@ function screen(kind: VehicleKind, layout: CabinLayout) {
 // crossed during each part of the stroke so this costs little even when parked.
 const SECTORS = 24;
 
-function bladeSurface({ geometry, left, right }: ReturnType<typeof screen>) {
+function bladeSurface({ geometry, frontCount, left, right }: ReturnType<typeof screen>) {
   const uv = geometry.getAttribute('uv');
   const indices: number[] = [], starts = [0];
   function crossed(i: number, { blade, arc }: typeof left, t: number): boolean {
@@ -270,7 +350,7 @@ function bladeSurface({ geometry, left, right }: ReturnType<typeof screen>) {
     return lo < 0.04 && hi > -0.04 && forward > -0.025;
   }
   for (let t = 0; t < SECTORS; t++) {
-    for (let i = 0; i < uv.count; i += 3) {
+    for (let i = 0; i < frontCount; i += 3) {
       if (crossed(i, left, t) || crossed(i, right, t)) indices.push(i, i + 1, i + 2);
     }
     starts.push(indices.length);
@@ -290,12 +370,14 @@ export class DriverWindscreen {
   private readonly starts;
   private readonly hits = Array.from({ length: PANES + 1 }, () => new THREE.Vector4(0, 0, 0, 0));
   private readonly flow = new THREE.Vector4();
+  private readonly side = new THREE.Vector2();
   private readonly axis = new THREE.Vector4();
   private readonly motor = new THREE.Vector4(12, 10, 0.55, 0);
   private readonly lastStroke = { value: 0.55 };
   private vehicle?: Vehicle;
   private health = -1;
   private dent = -1;
+  private cracked = false;
 
   constructor(kind: VehicleKind, layout: CabinLayout) {
     const pane = this.pane = screen(kind, layout);
@@ -307,6 +389,7 @@ export class DriverWindscreen {
         uArc: { value: [left.arc, right.arc] },
         uMotor: { value: this.motor }, uLastStroke: this.lastStroke,
         uAxis: { value: this.axis }, uFlow: { value: this.flow },
+        uSide: { value: this.side },
         paneHit: { value: this.hits }, uPane: { value: pane.front + 1 },
       },
       vertexShader: vertex, fragmentShader: fragment,
@@ -332,7 +415,7 @@ export class DriverWindscreen {
       this.vehicle = v;
       this.health = v.health;
       this.dent = v.dentVersion;
-      if (front >= 0) breakPanes(v, panes, this.hits);
+      if (front >= 0) this.cracked = breakPanes(v, panes, this.hits) >= 0;
     }
     const damage = -this.hits[front + 1]!.w;
     this.wipers.visible = !v.destroyed && (front >= 0 || v.condition >= 0.25);
@@ -346,7 +429,7 @@ export class DriverWindscreen {
     const wet = torn ? 0 : clamp(rain * (0.9 + speed * 0.012), 0, 1);
     if (change || torn) m.set(12, 10, 0.55, wet);
     m.w = damp(m.w, wet, wet > m.w ? 6 : 1.7, dt);
-    if (m.w < 0.008) m.w = 0;
+    if (wet < 0.008 && m.w < 0.008) m.w = 0;
 
     // The dwell changes with rain and speed. Finish the return stroke, even in a tunnel.
     m.x += dt / m.z;
@@ -376,10 +459,15 @@ export class DriverWindscreen {
     const up = clamp(v.forwardSpeed * dz / 9 - dy, -0.8, 1);
     const f = this.flow;
     f.set(change ? side : damp(f.x, side, 5, dt), change ? up : damp(f.y, up, 5, dt), time, night);
+    const slip = clamp(-v.forwardSpeed / 24, -1, 1);
+    const rainAtDoor = rain * (0.63 + 0.16 * Math.abs(side));
+    this.side.x = change ? slip : damp(this.side.x, slip, 5, dt);
+    this.side.y = change ? rainAtDoor : damp(this.side.y, rainAtDoor, 2, dt);
+    if (rainAtDoor < 0.008 && this.side.y < 0.008) this.side.y = 0;
     const sector = Math.min(SECTORS - 1, Math.floor(t * SECTORS));
     const start = this.starts[sector]!;
     this.wipers.geometry.setDrawRange(start, this.starts[sector + 1]! - start);
-    this.mesh.visible = !!damage || m.w > 0;
+    this.mesh.visible = this.cracked || m.w > 0 || this.side.y > 0;
   }
 
   dispose(): void {
