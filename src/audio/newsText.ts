@@ -77,6 +77,7 @@ export const ZONE_PREP: Readonly<Record<string, string>> = {
   'Raven Head': 'at Raven Head',
   'Kestrel Bridge': 'on Kestrel Bridge',
   'Mount Kestrel': 'on Mount Kestrel',
+  'Crown Range': 'in the Crown Range',
   'Glass Inlet': 'in Glass Inlet',
   'Kiln Point': 'at Kiln Point',
   'Marine Works': 'at Marine Works',

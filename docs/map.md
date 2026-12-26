@@ -450,6 +450,15 @@ The valley's farms have a record of their own, `Country.valley`, kept apart from
   The string lights are emissive bulbs on the signs' glow band (lit by `CityView.update` with the city's signs), and a glow round each (additive points, off by day) that fades in with the night.
 - **Trees** of the valley's farms (the props from `ValleyFarms.firstProp`) are one batch each, as the orchard's: the trunks, the leaves and the bushes are three meshes for the whole valley rather than three a cell, and the prop-mesh cap counts them as 3 meshes for the valley (the pumpkin patch's cell takes a fourth); the range is `[firstProp, endProp)`, so the lakeland's oaks, appended before them, stay in the cells' batches.
 
+## The Crown Range and Cedar Harbour
+
+Follow Pacific Way west from the vineyard. At the summit a gravel turnout leads to Opal Lookout. From here you can see the blue-green lake and the prairie on the way back to Saint-Azur. The road descends to the Narrows suspension bridge at the edge of Cedar Harbour. North of the bridge the ridge reaches all the way to Raven Head. Boats pass beneath that ridge through Cathedral Reach.
+
+- The road follows six circular bends over 1,195 metres. `crownRoute.ts` measures distance east from the bridge. Its surveyed line supplies the lanes, paint, signs, terrain cuts and map. The 12.7% ramps roll over a 650 metre vertical radius, so the tyres stay in contact at the summit.
+- `crown.ts` samples the rock, lake and pass on a two metre grid. The simulation and the near mesh use the same diagonals. Distant tiles keep the detailed road and tile edges so their coarser interiors can change independently. The western sea reads the lake bed from the existing wave shelter texture.
+- `cavern.ts` separates the bank, roof and crest. A boat below the roof and a walker above it can share map coordinates. The camera, rain cover, ambience and district name respect their heights.
+- To fit the range, the west coast and Mount Kestrel moved 768 metres west. The single-player chart moves existing visits on that side and leaves the new interior for you to explore. The large map and radar conceal unseen landmarks, terrain and road detail. Toggle the mist with V on the large map.
+
 ## Rejected, and why
 
 - **Diagonal or curved roads in the grid.** The grid's lane graph knows four directions, and its lanes, turns, signals, crosswalks, furniture and renderers are built on that.

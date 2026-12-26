@@ -3,6 +3,7 @@
 import { Rng } from '../core/rng';
 import { ShoreField } from '../world/country/coast';
 import { passRocks, type PassRock } from '../world/country/hills';
+import { INLET_BOX } from '../world/country/inlet';
 import { bankEdge, RAVEN_BOX, ravenContours, ravenGround } from '../world/country/raven';
 import type { CityLayout, Rect } from '../world/layout';
 import { TURBINE_HUB, TURBINE_ROTOR } from '../world/offshore';
@@ -231,7 +232,7 @@ export function shorelineDetails(ctx: Ctx, layout: CityLayout, k: number, west: 
   for (const lit of [false, true]) {
     ctx.beginPath();
     for (const { x, z, size: r, variant } of stones) {
-      if ((x < country.bounds.minX) !== west || r * k < 0.79) continue;
+      if ((x < INLET_BOX.maxX) !== west || r * k < 0.79) continue;
       const s = (variant - 1) * 0.46 * r;
       ctx.moveTo(x - r, z + s);
       ctx.lineTo(x + s, z - r);

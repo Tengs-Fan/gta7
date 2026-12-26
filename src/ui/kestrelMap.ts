@@ -1,8 +1,5 @@
 // The Mount Kestrel sheet. Terrain, trail, switchbacks and lift towers all come from the
 // playable survey. Only the paper sheet gets the detailed slope wash and downhill strokes.
-import { lerp, smoothstep } from '../core/math';
-import { Rng } from '../core/rng';
-import { WATER_Y } from '../world/constants';
 import {
   BRIDGE_BOX, BRIDGE_CHANNEL, KESTREL, KESTREL_BOX, KESTREL_BRIDGE, KESTREL_HALF, KESTREL_ROAD, KESTREL_STEP,
   KESTREL_WALKS, kestrelContours, kestrelGround, LODGE, LODGE_PAD, SUMMIT, TRAM_PADS, TRAM_STOPS,
@@ -10,12 +7,13 @@ import {
 } from '../world/country/kestrel';
 import { KESTREL_VIEWPOINTS } from '../world/country/kestrelSafety';
 import { LIFT_ANGLE, PYLONS, TRACK } from '../world/country/kestrelVenues';
-import { offsetLine, subLine } from '../world/outline';
+import { subLine } from '../world/outline';
 import { mkRect, rectCX, type Rect } from '../world/layout';
 import type { Ctx, NamedRun, PlaceName } from './cityMap';
+import { mountainRelief, summitMark } from './mountainMap';
 import { roof } from './westernRoofs';
 
-const { minX, minZ, maxX, maxZ } = KESTREL_BOX;
+const { minX, minZ, maxX } = KESTREL_BOX;
 const bridgeX = rectCX(BRIDGE_BOX);
 const join = BRIDGE_BOX.maxZ + 6; // Up to Raven Head's Seawall path.
 const [lower] = TRAM_STOPS;
@@ -28,7 +26,7 @@ export function kestrelVisible(canvas: HTMLCanvasElement, t: DOMMatrix): boolean
 
 export function kestrelNames(): PlaceName[] {
   return [
-    { text: KESTREL, x: -2750, z: -846, size: 15, kind: 'region', from: 0, until: 0.64 },
+    { text: KESTREL, x: -3518, z: -846, size: 15, kind: 'region', from: 0, until: 0.64 },
     { text: KESTREL, x: SUMMIT.x, z: SUMMIT.z - 29, size: 14, kind: 'district', from: 0.64 },
     { text: SUMMIT.y + ' m', x: SUMMIT.x - 21, z: SUMMIT.z + 1, size: 12, kind: 'place', from: 1.25 },
     { text: 'Kestrel Lodge', x: LODGE.x - 14, z: LODGE.z + 26, size: 13, kind: 'place', from: 0.84 },
@@ -55,119 +53,7 @@ function trace(ctx: Ctx, points: ArrayLike<number>): void {
   for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i]!, points[i + 1]!);
 }
 
-function outline(ctx: Ctx, loops: Float64Array[]): void {
-  ctx.beginPath();
-  for (const loop of loops) {
-    trace(ctx, loop);
-    ctx.closePath();
-  }
-}
-
-// Two metres per sample, same as the terrain. Use a central difference for the local
-// slope and a wider one for the light across a whole shoulder. The light comes from NW.
-function survey() {
-  const step = KESTREL_STEP;
-  const sheet = document.createElement('canvas');
-  const w = sheet.width = (maxX - minX) / step;
-  const h = sheet.height = (maxZ - minZ) / step;
-  const ctx = sheet.getContext('2d')!;
-  const wash = ctx.createImageData(w, h);
-  const stride = w + 8;
-  const a = new Float32Array(stride * (h + 8));
-  for (let j = -4; j < h + 4; j++) for (let i = -4; i < w + 4; i++) {
-    a[(j + 4) * stride + i + 4] = kestrelGround(minX + (i + 0.5) * step, minZ + (j + 0.5) * step);
-  }
-  const rng = new Rng(931);
-  const strokes: number[] = [];
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const p = (j + 4) * stride + i + 4;
-    const y = a[p]!;
-    if (y < WATER_Y) continue;
-    const dx = (a[p + 1]! - a[p - 1]!) / (2 * step);
-    const dz = (a[p + stride]! - a[p - stride]!) / (2 * step);
-    const slope = Math.sqrt(dx * dx + dz * dz);
-    const up = 1 / Math.sqrt(1 + slope * slope);
-    const broad = (a[p + 4]! - a[p - 4]! + a[p + stride * 4]! - a[p - stride * 4]!) / (8 * step);
-    const light = (dx + dz) * up * 0.45 + 0.42 * broad / Math.sqrt(1 + broad * broad);
-    const grit = rng.next() - 0.5;
-    const stone = 1 - smoothstep(0.63, 0.94, up) * (1 - smoothstep(83, 134, y));
-    // As on the mountain, upward and north-facing shelves hold snow longest.
-    const frost = smoothstep(0.36, 0.74, (y - 117) * 0.037 + (up - 0.9) * 1.65 + dz * up * 0.52 + 0.36 + grit * 0.3)
-      * smoothstep(0.45, 0.86, up);
-    const q = (j * w + i) * 4;
-    const contrast = 59 * light + 14 * grit;
-    wash.data[q] = lerp(lerp(154, 173, stone), 238, frost) + contrast;
-    wash.data[q + 1] = lerp(lerp(184, 168, stone), 243, frost) + 0.85 * contrast;
-    wash.data[q + 2] = lerp(lerp(136, 157, stone), 241, frost) + 0.65 * contrast - 7 * light;
-    wash.data[q + 3] = 255 * smoothstep(-1, 6, y);
-    if (slope < 0.44 || y < 8 || rng.next() > 0.13) continue;
-    // Short tapered hachures follow the fall line. Steeper cuts get the boldest ink.
-    const x = minX + (i + rng.next()) * step;
-    const z = minZ + (j + rng.next()) * step;
-    const run = rng.range(2.4, 8.8) / slope;
-    const width = Math.min(0.4, 0.12 + slope * 0.13) / slope;
-    strokes.push(x - dz * width, z + dx * width, x - dx * run, z - dz * run, x + dz * width, z - dx * width);
-  }
-  ctx.putImageData(wash, 0, 0);
-  const breakers = kestrelContours()[0]!.map(p => offsetLine(p, -3.1, true));
-  return { sheet, strokes, breakers };
-}
-
-let relief: ReturnType<typeof survey> | undefined;
-
-/** Paint beneath the actual forest crowns so clearings match the drive. */
-export function kestrelRelief(ctx: Ctx, k: number, radar: boolean): void {
-  ctx.save();
-  const levels = kestrelContours();
-  outline(ctx, levels[0]!);
-  ctx.fillStyle = radar ? '#1c403d' : '#d8c394';
-  ctx.fill();
-  ctx.strokeStyle = radar ? '#457e8a' : '#daf5e5';
-  ctx.lineWidth = Math.min(4.6, 3.4 / k);
-  ctx.stroke();
-  if (!radar) {
-    const { sheet, strokes, breakers } = relief ??= survey();
-    ctx.save();
-    ctx.clip();
-    ctx.drawImage(sheet, minX, minZ, maxX - minX, maxZ - minZ);
-    if (k > 0.66) {
-      ctx.beginPath();
-      for (let i = 0; i < strokes.length; i += 6) {
-        ctx.moveTo(strokes[i]!, strokes[i + 1]!);
-        ctx.lineTo(strokes[i + 2]!, strokes[i + 3]!);
-        ctx.lineTo(strokes[i + 4]!, strokes[i + 5]!);
-      }
-      ctx.fillStyle = '#463c364f';
-      ctx.fill();
-    }
-    ctx.restore();
-    outline(ctx, levels[0]!);
-    ctx.lineWidth = Math.min(1.4, 0.95 / k);
-    ctx.strokeStyle = '#536b6f';
-    ctx.stroke();
-    if (k > 0.6) {
-      outline(ctx, breakers);
-      ctx.setLineDash([11, 5, 3, 17, 22, 7]);
-      ctx.lineWidth = Math.min(1.6, 1.32 / k);
-      ctx.strokeStyle = '#e1fbf491';
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-  }
-  for (let i = 1; i < levels.length; i++) {
-    const index = i % 2 === 0;
-    if (!index && (radar || k < 0.55)) continue;
-    outline(ctx, levels[i]!);
-    if (radar) {
-      ctx.fillStyle = i >= 6 ? '#aac2d32e' : '#567f8729';
-      ctx.fill();
-    }
-    ctx.strokeStyle = radar ? '#577f80' : index ? '#654e40a1' : '#6e5d4673';
-    ctx.lineWidth = Math.min(1.35, (index ? 0.91 : 0.65) / k);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
+export const kestrelRelief = mountainRelief(KESTREL_BOX, KESTREL_STEP, kestrelGround, kestrelContours);
 
 function rect(ctx: Ctx, b: Rect): void {
   ctx.rect(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ);
@@ -230,7 +116,7 @@ export function kestrelLinks(ctx: Ctx, k: number, radar: boolean): void {
   ctx.beginPath();
   rect(ctx, LODGE_PAD);
   for (const pad of TRAM_PADS) rect(ctx, pad);
-  rect(ctx, mkRect(-2650, -891, -2614, -866));
+  rect(ctx, mkRect(-3418, -891, -3382, -866));
   ctx.fillStyle = radar ? '#676c67' : '#d5c5aa';
   ctx.fill();
 
@@ -248,8 +134,8 @@ export function kestrelLinks(ctx: Ctx, k: number, radar: boolean): void {
       for (const [u, v] of [[-5.5, -19], [6, -9], [6, 9], [-5.5, 19], [-19, 19]] as const) ctx.lineTo(bay.x + u * side, bay.z + v);
       ctx.closePath();
     }
-    rect(ctx, mkRect(-2721, -652.7, -2699, -645.3));
-    rect(ctx, mkRect(-2704, -663, -2698, -645));
+    rect(ctx, mkRect(-3489, -652.7, -3467, -645.3));
+    rect(ctx, mkRect(-3472, -663, -3466, -645));
     ctx.moveTo(TURNAROUND.x + TURNAROUND.r, TURNAROUND.z);
     ctx.arc(TURNAROUND.x, TURNAROUND.z, TURNAROUND.r, 0, 2 * Math.PI);
     if (fill) ctx.fill();
@@ -273,17 +159,7 @@ export function kestrelLinks(ctx: Ctx, k: number, radar: boolean): void {
   ctx.strokeStyle = radar ? '#b1cbc1' : '#884931';
   ctx.stroke();
   ctx.setLineDash([]);
-  const r = Math.max(5, 5 / k);
-  ctx.beginPath();
-  ctx.moveTo(SUMMIT.x, SUMMIT.z - r);
-  ctx.lineTo(SUMMIT.x + r, SUMMIT.z + r * 0.7);
-  ctx.lineTo(SUMMIT.x - r, SUMMIT.z + r * 0.7);
-  ctx.closePath();
-  ctx.fillStyle = radar ? '#ccd5d1' : '#453a32';
-  ctx.fill();
-  ctx.strokeStyle = radar ? '#1d3b41' : '#fffbed';
-  ctx.lineWidth = Math.min(2, 1.2 / k);
-  ctx.stroke();
+  summitMark(ctx, k, radar, SUMMIT);
 
   skyTram(ctx, k, radar);
   // The walk between the two tram platforms follows the cable, with the canopy across it.

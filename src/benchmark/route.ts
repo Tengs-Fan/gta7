@@ -23,27 +23,27 @@ const streets: Stop[] = [
   ['east-elm-rain', 'East Elm in rain', 222, -162, -1.12, 21, 'rain'],
   ['prairie-day', 'Dry Creek', -909, -266, -2.12, 15],
   ['coyote-pass-drive', 'Coyote Pass drive', -1345, 82, -Math.PI / 2, 12],
-  ['cedar-harbour', 'Cedar Harbour', -2650, 116, -Math.PI / 2, 22],
-  ['market-day', 'Public Market', -2810, 119, Math.PI, 14],
-  ['raven-head', 'Raven Head', -2740, -221, 0.24, 17],
+  ['cedar-harbour', 'Cedar Harbour', -3418, 116, -Math.PI / 2, 22],
+  ['market-day', 'Public Market', -3578, 119, Math.PI, 14],
+  ['raven-head', 'Raven Head', -3508, -221, 0.24, 17],
   ['kestrel-drive', 'Kestrel Bridge', bridgeX + 1.7, BRIDGE_BOX.maxZ - 5, Math.PI, 14],
   ['kestrel-tram', 'Kestrel Sky Tram', lower.x, lower.z, LIFT_ANGLE, 17],
   ['kestrel-lodge', 'Snow at Kestrel Lodge', LODGE.x - 12, LODGE.z + 15, 2.1, 20, 'rain', 0.12],
-  ['kiln-point', 'Kiln Point', -2776, 400, 1.84, 14],
-  ['tideglass-rain', 'Tideglass in rain', -2514, 308, 1.91, 20, 'rain'],
-  ['inside-passage', 'Inside Passage', -2481, 298, Math.PI / 2, 21],
-  ['narrows-drive', 'Cedar Narrows drive', -2269, 114, -Math.PI / 2, 18],
-  ['cedar-reflections', 'Harbour lights', -2940, 70, 1.43, 20],
+  ['kiln-point', 'Kiln Point', -3544, 400, 1.84, 14],
+  ['tideglass-rain', 'Tideglass in rain', -3282, 308, 1.91, 20, 'rain'],
+  ['inside-passage', 'Inside Passage', -3249, 298, Math.PI / 2, 21],
+  ['narrows-drive', 'Cedar Narrows drive', -3037, 114, -Math.PI / 2, 18],
+  ['cedar-reflections', 'Harbour lights', -3708, 70, 1.43, 20],
   ['sable-reflections', 'Sable Beach lights', 676, 44, -2, 19.5],
   // Park facing the wet junction, then drive into the sunset through both towers.
   ['driver-east-elm', 'Driver’s seat · East Elm', 264, -157.3, -1.34, 20, 'rain', undefined, 'sedan'],
-  ['driver-narrows', 'Driver’s seat · Cedar Narrows', -2269, 114, -Math.PI / 2, 18.6, 'rain', undefined, 'sports'],
+  ['driver-narrows', 'Driver’s seat · Cedar Narrows', -3037, 114, -Math.PI / 2, 18.6, 'rain', undefined, 'sports'],
 ];
 const flight: [string, string, number, number][] = [
   ['flight-takeoff', 'Westwind takeoff', 15, 18.1],
   ['flight-skyline', 'Above Saint-Azur', 36, 19.25],
   ['flight-valley', 'Above Les Collines', 61, 14],
-  ['flight-harbour', 'Cedar approach', 82, 22],
+  ['flight-harbour', 'Cedar approach', 95, 22],
 ];
 export const COUNT = streets.length + flight.length;
 

@@ -51,11 +51,11 @@ describe('Westwind boarding and travel', () => {
         host.setWaypoint(null);
       };
       // First aim through mist, then repeat from the foot of the pier where the terminal is visible.
-      aim(-2784, 36);
+      aim(WESTWIND[1].x + 219, 36);
       frame({ confirm: true });
       raw();
       frame({ back: true });
-      const screen = aim(-2894, 18);
+      const screen = aim(WESTWIND[1].x + 109, 18);
       const canvas = screen.children[0]!;
       const click = (x: number, y: number) => {
         for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }));

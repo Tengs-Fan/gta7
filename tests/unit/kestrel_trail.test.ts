@@ -14,7 +14,7 @@ import { input, step, teleport, world } from './helpers';
 
 const w = world();
 const trail = pointsOn(KESTREL_TRAIL);
-const grid = new StaticGrid(-3008, -1024, -2420, -300, 20);
+const grid = new StaticGrid(-3776, -1024, -3188, -300, 20);
 addKestrelTrailColliders(grid);
 const geometry = kestrelTrailGeometry();
 
@@ -73,7 +73,7 @@ describe('Mount Kestrel summit trail', () => {
       for (const c of grid.colliders) if (v.y >= c.y0 - 0.12 && v.y <= c.y1 + 0.12) gap = Math.min(gap, colliderDist(c, v.x, v.z));
     }
     expect(gap).toBeGreaterThan(0.11);
-    for (const [x, y, z] of [[-2712, 31, -501], [-2658, 141, -875], [-2616, 139, -878], [-2672, 24, -218]] as const) {
+    for (const [x, y, z] of [[-3480, 31, -501], [-3426, 141, -875], [-3384, 139, -878], [-3440, 24, -218]] as const) {
       expect(w.lineOfSight(lens.x, lens.y, lens.z, x, y, z)).toBe(true);
     }
   });

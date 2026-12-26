@@ -2,6 +2,7 @@
 // the actual terrain triangles, including prints astride the ridge of a trail.
 import * as THREE from 'three';
 import type { Character } from '../../sim/entities';
+import { CROWN_BOX, crownGround } from '../../world/country/crown';
 import { KESTREL_BOX, kestrelGround } from '../../world/country/kestrel';
 import { BootContacts, underfoot } from '../../world/country/kestrelBoots';
 import { rectContains } from '../../world/layout';
@@ -95,7 +96,8 @@ export class KestrelTracks {
   }
 
   private stamp(x: number, z: number, yaw: number, side: number): void {
-    const y = kestrelGround(x, z);
+    const ground = rectContains(CROWN_BOX, x, z) ? crownGround : kestrelGround;
+    const y = ground(x, z);
     if (underfoot(x, y, z) !== 'snow') return;
     const sin = Math.sin(yaw + side * 0.076), cos = Math.cos(yaw + side * 0.076);
     const first = this.next * POINTS;
@@ -104,7 +106,7 @@ export class KestrelTracks {
       const u = 2 * i / (W - 1) - 1, v = 2 * j / (H - 1) - 1;
       const right = u * 0.116, forward = v * 0.208 + 0.037;
       const px = x + right * cos + forward * sin, pz = z - right * sin + forward * cos;
-      this.position.setXYZ(k, px, kestrelGround(px, pz) + 0.007, pz);
+      this.position.setXYZ(k, px, ground(px, pz) + 0.007, pz);
       this.uv.setXY(k, -u * side, v);
       this.planted.setX(k, this.clock.value);
     }
@@ -122,13 +124,14 @@ export class KestrelTracks {
     const { x, y, z } = player.pos;
     this.clock.value += dt * (1 + 1.9 * snowfall);
     if (this.count && this.clock.value - this.last > LIFETIME) this.reset();
-    const here = y >= 120 && rectContains(KESTREL_BOX, x, z);
+    const here = y >= 120 && (rectContains(KESTREL_BOX, x, z) || rectContains(CROWN_BOX, x, z));
     const walking = here && !lookout && player.state === 'normal';
     const hit = this.contacts.update(dt, walking ? avatars.stridePhaseOf(player) : undefined, player.onGround, player.speed, player.vel.y);
     if (hit && avatars.feetOf(player, this.feet)) {
       if (hit !== 'right') this.stamp(this.feet.x, this.feet.y, player.heading, 1);
       if (hit !== 'left') this.stamp(this.feet.z, this.feet.w, player.heading, -1);
     }
-    this.mesh.visible = this.count > 0 && camera.y > 89 && rectContains(KESTREL_BOX, camera.x, camera.z);
+    this.mesh.visible = this.count > 0 && camera.y > 89 &&
+      (rectContains(KESTREL_BOX, camera.x, camera.z) || rectContains(CROWN_BOX, camera.x, camera.z));
   }
 }

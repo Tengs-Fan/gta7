@@ -23,12 +23,13 @@ import { attractionOf } from '../world/attractions';
 import { isTrunk } from '../world/colliders';
 import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
+import { inCrown, OPAL_LAKE } from '../world/country/crown';
 import { TIDEGLASS } from '../world/country/inlet';
 import { isKestrel, LODGE } from '../world/country/kestrel';
 import { lakeGap } from '../world/country/lakeland';
 import type { Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
-import { Ambience, bentShoreInfo, shoreInfo, whisperDue, type AmbienceFrame, type ShoreInfo } from './ambience';
+import { Ambience, listenerShore, opalGap, shoreInfo, whisperDue, type AmbienceFrame, type ShoreInfo } from './ambience';
 import { Barks, nearestCharacter } from './barks';
 import { Dialogue } from './dialogue';
 import { dopplerFactor } from './doppler';
@@ -313,9 +314,9 @@ export class AudioEngine {
     this.confirm = null;
     this.unsub.push(
       // One bang per trigger pull; helicopter rounds come only as 'shot' events.
-      on('weaponFired', (e) => this.gunshot(e.weapon, e.x, e.y, e.z, !!e.shooter && e.shooter === this.me(sim).character, sim.world.districtAt(e.x, e.z))),
+      on('weaponFired', (e) => this.gunshot(e.weapon, e.x, e.y, e.z, !!e.shooter && e.shooter === this.me(sim).character, sim.world.districtAt(e.x, e.z, e.y))),
       on('shot', (e) => {
-        if (!e.shooter) this.gunshot(e.weapon, e.fx, e.fy, e.fz, false, sim.world.districtAt(e.fx, e.fz));
+        if (!e.shooter) this.gunshot(e.weapon, e.fx, e.fy, e.fz, false, sim.world.districtAt(e.fx, e.fz, e.fy));
       }),
       on('dispatch', (e) => {
         if (!this.mine(e)) return;
@@ -1683,7 +1684,7 @@ export class AudioEngine {
     // A broken camera pose keeps the bed as it was rather than reading NaN places.
     if (!finite(L.x, L.y, L.z, L.yaw)) return;
     const world = sim.world;
-    const shore = world.layout.shape ? bentShoreInfo(world.layout, L.x, L.z, this.shore) : shoreInfo(world.bounds, L.x, L.z, this.shore, this.waterRects(world), world.layout.country);
+    const shore = world.layout.shape ? listenerShore(world, L.x, L.y, L.z, this.shore) : shoreInfo(world.bounds, L.x, L.z, this.shore, this.waterRects(world), world.layout.country);
     const rx = -Math.cos(L.yaw);
     const rz = Math.sin(L.yaw);
     // Moving traffic within 120 m (in 3D: rooftops and the title flyover hear the street from afar), speed-weighted, and where it is.
@@ -1710,7 +1711,7 @@ export class AudioEngine {
     if (engines) engines.mix(this.ear, t);
     else this.trafficEngines?.clear();
     const f = this.ambFrame;
-    f.district = world.districtAt(L.x, L.z);
+    f.district = world.districtAt(L.x, L.z, L.y);
     f.hours = sim.clock.hours;
     f.shoreDist = shore.dist;
     f.height = inGame ? p.y : L.y;
@@ -1724,13 +1725,16 @@ export class AudioEngine {
     const bx = tower.x - L.x;
     const bz = tower.z - L.z;
     f.bell = { dist: Math.hypot(bx, bz), pan: bearingPan(bx, bz, rx, rz) };
-    // Lake Collines's loons and ducks, and the campground's fire: how far, and which way.
+    // One waterfowl source at the nearer lake. The campground stays at Lake Collines.
     const fire = world.layout.country.lakeland.camp.fire;
-    f.lakeDist = lakeGap(L.x, L.z);
-    f.lakePan = bearingPan(LAKE_CENTRE.x - L.x, LAKE_CENTRE.z - L.z, rx, rz);
+    const collines = lakeGap(L.x, L.z);
+    const opal = world.layout.plan.name === 'lakefront' ? opalGap(L.x, L.y, L.z) : Infinity;
+    const lake = opal < collines ? OPAL_LAKE : LAKE_CENTRE;
+    f.lakeDist = Math.min(collines, opal);
+    f.lakePan = bearingPan(lake.x - L.x, lake.z - L.z, rx, rz);
     f.fireDist = Math.hypot(fire.x - L.x, fire.z - L.z);
     f.firePan = bearingPan(fire.x - L.x, fire.z - L.z, rx, rz);
-    if (strides && isKestrel(p.x, p.z) && world.layout.plan.name === 'lakefront') {
+    if (strides && world.layout.plan.name === 'lakefront' && (isKestrel(p.x, p.z) || inCrown(p.x, p.z))) {
       this.kestrel ??= new KestrelSound(this.ctx!, this.sfx, this.mixer!.ambBus, this.nodes);
       this.kestrel.update(t, dt, me.character, strides, sim.weather.state.rain, !!sim.interactions.lookout, this.subtitleTimer > 0);
       f.kestrel = this.kestrel.bed;

@@ -1,12 +1,20 @@
 // Kestrel's cleated boots leave the same impression in sound and in snow.
 // Each consumer tracks only its own sequence of rendered strides.
+import { inPlanRect } from '../frame';
 import { rectContains } from '../layout';
+import { CROWN_BOX } from './crown';
+import { CROWN_HALF, crownProjection, OPAL_LOOKOUT } from './crownRoute';
 import { kestrelRoadEdge, kestrelTrailEdge, LODGE, LODGE_PAD, TRAM_PADS } from './kestrelRoute';
 
 export type Surface = 'boards' | 'pavement' | 'grit' | 'snow';
 
 /** Called at contact, never as a per-frame road query. Ploughed areas stay clear even in a storm. */
 export function underfoot(x: number, y: number, z: number): Surface {
+  if (rectContains(CROWN_BOX, x, z)) {
+    if (inPlanRect(OPAL_LOOKOUT.frame, OPAL_LOOKOUT.rect, x, z)) return 'boards';
+    if (crownProjection(x, z).d <= CROWN_HALF) return 'pavement';
+    return y >= 128 ? 'snow' : 'grit';
+  }
   if (rectContains(LODGE_PAD, x, z)) {
     return Math.abs(x - LODGE.x) < 5 && Math.abs(z - LODGE.z) < 7.5 ? 'boards' : 'pavement';
   }

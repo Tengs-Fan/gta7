@@ -2,14 +2,14 @@
 // only the cuffs below the highest waterline. No scene material or map per character.
 import type { Character } from '../../sim/entities';
 import { WATER_Y } from '../../world/constants';
-import { kestrelSnow } from '../../world/country/kestrel';
+import { mountainSnow } from '../../world/country/mountainSnow';
 import { coverAt, type CoverMap } from '../rainCover';
 
 export function rainOnClothes(c: Character, rain: number, cover?: CoverMap, canopy = 0): number {
   if (rain <= 0 || c.vehicle?.spec.class === 'car' || c.brain?.indoors) return 0;
   const { x, y, z } = c.pos;
   if (cover && coverAt(cover, x, z) >= y + 1) return 0;
-  return rain * (1 - kestrelSnow(x, y, z)) * (1 - canopy);
+  return rain * (1 - mountainSnow(x, y, z)) * (1 - canopy);
 }
 
 export class WetClothes {

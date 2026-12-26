@@ -3,6 +3,7 @@ import { circleVsObb, makeContact, obbCorners, obbVsAabb, type OBB } from '../..
 import { DEG, wrapAngle } from '../../src/core/math';
 import { colliderDist, obbVsBox } from '../../src/world/colliders';
 import { WATER_Y } from '../../src/world/constants';
+import { CROWN_BOX, crownTop } from '../../src/world/country/crown';
 import { TURBINE_HUB, TURBINE_ROTOR } from '../../src/world/offshore';
 import { FLIGHT_TIME, GANGWAY, WESTWIND, flightAt, propellerRPM } from '../../src/world/westwind';
 import { world } from './helpers';
@@ -34,7 +35,7 @@ describe('Westwind Air', () => {
       expect(flightAt(from, end ? FLIGHT_TIME + 1 : -1)).toEqual(rest);
       expect(flightAt(from, end ? FLIGHT_TIME - 1e-8 : 1e-8).heading).toBe(heading);
     }
-    for (const t of [21, 106]) {
+    for (const t of [21, FLIGHT_TIME - 22]) {
       const p = flightAt(from, t);
       expect(p.y).toBe(WATER_Y);
       expect(p.speed).toBeGreaterThan(27);
@@ -69,12 +70,12 @@ describe('Westwind Air', () => {
       maxRoll = Math.max(maxRoll, Math.abs(q.bank));
       maxSpeed = Math.max(maxSpeed, speed);
       peak = Math.max(peak, q.y);
-      if (t > 25 && t <= 101) {
+      if (t > 25 && t <= FLIGHT_TIME - 27) {
         const bank = Math.atan2(turn * hz * Math.hypot(dx, dz) * hz, 9.81);
         turnError = Math.max(turnError, Math.abs(bank - (p.bank + q.bank) / 2));
       }
       if (q.throttle < 0 || q.throttle > 1 || q.y < WATER_Y) throw new Error(`Invalid flight pose at ${t}s`);
-      if ((t <= 21 || t >= 106) && (q.y !== WATER_Y || q.bank !== 0)) throw new Error(`Off the step at ${t}s`);
+      if ((t <= 21 || t >= FLIGHT_TIME - 22) && (q.y !== WATER_Y || q.bank !== 0)) throw new Error(`Off the step at ${t}s`);
       p = q;
     }
     expect(lateral).toBeLessThan(0.001);
@@ -90,6 +91,21 @@ describe('Westwind Air', () => {
     expect(peak).toBeLessThan(165);
   });
 
+  it.each([0, 1])('keeps a full camera orbit above the northern Crown Range saddle from pier %i', (from) => {
+    // The boom is 27 m long. Include the target offset and the 3.4 m the
+    // aircraft can travel either side of a 10 Hz sample at 68 m/s.
+    const radius = 33;
+    let gap = Infinity, saddle = 0;
+    for (let i = 0; i <= FLIGHT_TIME * 10; i++) {
+      const { x, y, z } = flightAt(from, i / 10);
+      if (x < CROWN_BOX.minX - radius || x > CROWN_BOX.maxX + radius) continue;
+      gap = Math.min(gap, y - crownTop(x, z, radius));
+      if (x >= -3110 && x <= -2460 && z >= -560 && z <= -430) saddle++;
+    }
+    expect(gap).toBeGreaterThan(radius);
+    expect(saddle / 10).toBeGreaterThan(10);
+  });
+
   it.each([0, 1])('clears the piers, moored boats, shoreline, skyline and rotors from pier %i', (from) => {
     const decks = w.layout.decks.filter((d) => WESTWIND.some((p) => p.name === d.name));
     const turbines = w.layout.props.filter((p) => p.kind === 'turbine');
@@ -97,7 +113,7 @@ describe('Westwind Air', () => {
     let depth = Infinity, clearance = Infinity, rotorGap = Infinity;
     for (let i = 0; i <= FLIGHT_TIME * 30; i++) {
       const t = i / 30, p = flightAt(from, t), { x, y, z } = p;
-      if (x < -3046) throw new Error(`Out of camera bounds at ${t}s`);
+      if (x < w.layout.bounds.worldMinX + 27) throw new Error(`Out of camera bounds at ${t}s`);
       if (y > 8) {
         // A nine-metre sphere about the waterline covers both tips even at full bank.
         clearance = Math.min(clearance, y - w.groundHeight(x, z));

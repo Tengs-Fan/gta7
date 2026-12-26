@@ -1189,7 +1189,7 @@ export class Environment {
     const b = layout.bounds;
     this.sea.uShore.value.dispose();
     setShore(this.sea, seaShore(layout));
-    const county = countyShore(layout.country);
+    const county = countyShore(layout.country, world);
     setCountyShore(this.sea, county);
     this.sea.uSeaShelter.value.dispose();
     setSeaShelter(this.sea, bakeSeaShelter(world, county));

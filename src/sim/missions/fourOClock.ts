@@ -210,7 +210,7 @@ function* bringHerHome(m: MissionCtx, attempt: Rescue): Script {
       [KIT, "I turned my ankle on the bank. Take me to Lantern Lane, by the market."],
     ],
     when: [
-      [() => sim.playerPos().x < -2280, [KIT, "West over the green bridge. Last block on the right. Look for the lanterns."]],
+      [() => sim.playerPos().x < -3048, [KIT, "West over the green bridge. Last block on the right. Look for the lanterns."]],
       [() => !!crew && !tailed() && sim.distToPlayer(DROP.x, DROP.z) > 80, [KIT, "I can't see them any more. You can let go of the wheel a little."]],
     ],
     knock: [[KIT, "That's a whole tray of eggs."]],

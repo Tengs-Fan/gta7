@@ -582,7 +582,6 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     return (this.players.find((s) => s.id === id) ?? this.players[0]!).pos();
   }
 
-  /** Rough "could a player see this point" test using every player's camera pose. */
   /**
    * Fills the streets and the pavements round the one player at once, in his view too: he has just arrived somewhere
    * he could not see a moment ago (see TrafficSystem.populate). Nothing without ambient life, or in a room.
@@ -593,6 +592,13 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.peds.populate();
   }
 
+  /** A vehicle or pedestrian about to appear on a road. A fixed world height
+   * puts the sight line underground on bridges and mountain passes. */
+  roadVisible(x: number, z: number, maxDist?: number): boolean {
+    return this.isVisible(x, this.world.groundHeight(x, z) + 1, z, maxDist);
+  }
+
+  /** Rough "could a player see this point" test using every player's camera pose. */
   isVisible(x: number, y: number, z: number, maxDist = 320): boolean {
     for (const slot of this.activePlayers()) if (this.seenFrom(slot, x, y, z, maxDist)) return true;
     return false;

@@ -10,7 +10,7 @@ test('the title tour stays separate from the player and save across two circuits
   const keys = () => page.evaluate(() => Object.keys(localStorage).sort());
   const before = await keys();
   const next = page.getByRole('button', { name: 'Next view' });
-  const views = ['Hillcrest', 'Coyote Pass', 'The Narrows', 'Glass Inlet', 'Mount Kestrel', 'Downtown', 'East Elm'];
+  const views = ['Hillcrest', 'Coyote Pass', 'Crown Range', 'The Narrows', 'Glass Inlet', 'Mount Kestrel', 'Downtown', 'East Elm'];
   for (let lap = 0; lap < 2; lap++) {
     for (const view of views) {
       await next.click();

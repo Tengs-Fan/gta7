@@ -1,5 +1,6 @@
 // Raven Head. A low isthmus links Cedar Harbour's street grid to a forested bluff.
 // The rider, foot traffic, terrain meshes and the map all use the same two-metre lattice.
+import { PACIFIC_OFFSET } from './coastalSurvey';
 import { clamp, lerp, smoothstep, type V2 } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { CURB_H, SEABED_Y, WATER_Y } from '../constants';
@@ -7,11 +8,11 @@ import { addProp, mkRect, rectContains, type CityLayout } from '../layout';
 import { LineIndex, traceField } from '../outline';
 
 export const RAVEN = 'Raven Head';
-export const RAVEN_BOX = mkRect(-3008, -454, -2480, -26);
-export const PAVILION = { x: -2672, z: -218, y: 21.25 };
+export const RAVEN_BOX = mkRect(-3776, -454, -3248, -26);
+export const PAVILION = { x: -3440, z: -218, y: 21.25 };
 export const RAVEN_STEP = 2;
-export const TRAILHEAD = mkRect(-2739, -58, -2716, -40);
-const X = -2740;
+export const TRAILHEAD = mkRect(-3507, -58, -3484, -40);
+const X = -3508;
 const Z = -218;
 const RX = 178;
 const RZ = 153;
@@ -38,8 +39,8 @@ function inland(x: number, z: number): number {
 
 // The two gravel walks to the summit, with a longer switchback from the beach.
 export const SUMMIT_TRAILS = [
-  new Float64Array([X, -65, -2734, -88, -2710, -111, -2699, -135, -2703, -164, -2696, -182, -2672, -203, PAVILION.x, PAVILION.z]),
-  new Float64Array([-2918, -218, -2894, -205, -2851, -199, -2824, -213, -2808, -259, -2778, -277, -2747, -275, -2709, -240, -2688, -218, PAVILION.x, PAVILION.z]),
+  new Float64Array([X, -65, -3502, -88, -3478, -111, -3467, -135, -3471, -164, -3464, -182, -3440, -203, PAVILION.x, PAVILION.z]),
+  new Float64Array([-3686, -218, -3662, -205, -3619, -199, -3592, -213, -3576, -259, -3546, -277, -3515, -275, -3477, -240, -3456, -218, PAVILION.x, PAVILION.z]),
 ];
 const summits = new LineIndex(SUMMIT_TRAILS, 20);
 
@@ -51,7 +52,7 @@ function plaza(x: number, z: number): number {
 export function trailEdge(x: number, z: number): number {
   // Carry the asphalt across the north shoulder to Kestrel Bridge. Plant from the
   // original footprint so the pre-existing forest and boulders keep their locations.
-  return Math.min(parkEdge(x, z), Math.max(Math.abs(x + 2712) - 5.5, -375 - z, z + 369));
+  return Math.min(parkEdge(x, z), Math.max(Math.abs(x + 3480) - 5.5, -375 - z, z + 369));
 }
 
 function parkEdge(x: number, z: number): number {
@@ -62,20 +63,21 @@ function parkEdge(x: number, z: number): number {
 }
 
 function cove(x: number, z: number): number {
-  return 1 - smoothstep(38, 97, Math.hypot(x + 2915, z + 152));
+  return 1 - smoothstep(38, 97, Math.hypot(x + 3683, z + 152));
 }
 
 function landscape(x: number, z: number): number {
   const d = inland(x, z);
   const beach = cove(x, z);
   const neck = 40 + 0.3 * Math.max(0, -z - 26) - Math.abs(x - X);
-  const stone = 5 * Math.cos(x * 0.08 + z * 0.125) + 3 * Math.sin(x * 0.31 - z * 0.11) + 2 * Math.sin(x * 0.26 + z * 0.5);
-  const edge = Math.max(d + 25 + 8 * Math.cos(x * 0.053 + z * 0.027) + stone * (1 - beach) * 0.74, Math.min(neck, z + 106));
+  const u = x + PACIFIC_OFFSET;
+  const stone = 5 * Math.cos(u * 0.08 + z * 0.125) + 3 * Math.sin(u * 0.31 - z * 0.11) + 2 * Math.sin(u * 0.26 + z * 0.5);
+  const edge = Math.max(d + 25 + 8 * Math.cos(u * 0.053 + z * 0.027) + stone * (1 - beach) * 0.74, Math.min(neck, z + 106));
   const rise = (1 - beach) * smoothstep(71, 294, -z);
-  const shelf = CURB_H + rise * (6.4 + 1.4 * Math.sin(x * 0.033) + Math.cos((x - z) * 0.024));
+  const shelf = CURB_H + rise * (6.4 + 1.4 * Math.sin(u * 0.033) + Math.cos((u - z) * 0.024));
   // A broad, level shoulder on the rolling bluff overlooks the harbour through the trees.
   const summit = smoothstep(9, 104, d);
-  let ground = lerp(shelf, 18 + 2.7 * Math.sin(x / 36) + 3 * Math.cos((z + 210) / 29), summit);
+  let ground = lerp(shelf, 18 + 2.7 * Math.sin(u / 36) + 3 * Math.cos((z + 210) / 29), summit);
   ground = lerp(PAVILION.y, ground, smoothstep(20, 78, plaza(x, z)));
   // Shallow sand at the cove, broken granite and deeper water off the point.
   return lerp(SEABED_Y, ground, smoothstep(-21 - beach * 16, 8 + beach * 7, edge));
@@ -170,7 +172,8 @@ export function plantRavenHead(layout: CityLayout): void {
   // Patchy cedar groves with open meadow between, thinning out along the trail's shoulders.
   for (let x = minX; x < maxX; x += 10) {
     for (let z = minZ; z < maxZ - 8; z += 10) {
-      const density = clamp(0.47 + 0.3 * Math.cos(x / 18) + 0.32 * Math.sin((x + 2 * z) / 43), 0, 1);
+      const u = x + PACIFIC_OFFSET;
+      const density = clamp(0.47 + 0.3 * Math.cos(u / 18) + 0.32 * Math.sin((u + 2 * z) / 43), 0, 1);
       if (rng.chance(density)) tree(x + rng.range(1, 9), z + rng.range(1, 9), rng.range(0.72, 1.67));
     }
   }

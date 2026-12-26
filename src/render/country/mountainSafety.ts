@@ -1,11 +1,11 @@
-// Switchback Road's two static batches. One carries the steel, cedar and sign backs.
+// The two mountain roads share one sign sheet and one hardware map. One carries the steel, cedar and sign backs.
 // The other carries the reflective film, including the amber tabs lit by Reflectors.
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
-import {
-  KESTREL_VIEWPOINTS, RAIL_TOP, SIGN_SIZES, kestrelBenches, kestrelBumpers, kestrelDelineators,
-  kestrelRails, kestrelSigns, signPosts, type RoadPost, type SignFace,
-} from '../../world/country/kestrelSafety';
+import { OPAL_LOOKOUT } from '../../world/country/crownRoute';
+import { crownRoadside, OPAL_POST, OPAL_RAIL } from '../../world/country/crownSafety';
+import { KESTREL_VIEWPOINTS, kestrelRoadside } from '../../world/country/kestrelSafety';
+import { RAIL_TOP, SIGN_SIZES, signPosts, type RoadPost, type Roadside, type SignFace } from '../../world/country/mountainSafety';
 import { frameAt, IDENTITY } from '../../world/frame';
 import { GeoBuilder, type RGB } from '../geo';
 import { bakedSheet, canvas, noise } from '../textures/misc';
@@ -77,7 +77,7 @@ function hardwareMap(): THREE.DataTexture {
 }
 
 // Each sign has a gutter. The two different sides of each chevron share one post.
-const SHEET_W = 1024, SHEET_H = 1664;
+const SHEET_W = 1024, SHEET_H = 2048;
 const wide = (col: number, row: number): Tile => [col * 512 + 8, row * 208 + 8, 496, 192];
 const tiles = {
   welcome: wide(0, 0), lodge: wide(1, 0), ravenLeft: wide(0, 1), ravenRight: wide(1, 1),
@@ -88,6 +88,8 @@ const tiles = {
   turnLeft: [8, 1256, 184, 270], turnRight: [208, 1256, 184, 270], grade: [408, 1256, 184, 270],
   limit: [608, 1256, 120, 160],
   orca: [8, 1544, 496, 112], sunrise: [520, 1544, 496, 112],
+  crown: wide(0, 8), opal: [8, 1880, 496, 112],
+  opalLeft: [520, 1672, 294, 114], opalRight: [520, 1802, 294, 114], grade13: [830, 1672, 184, 270],
   tab: [924, 1048, 80, 88], end: [920, 1152, 88, 92],
 } satisfies Record<SignFace | 'tab' | 'end', Tile>;
 
@@ -132,15 +134,28 @@ function crest(c: Ink, x: number, y: number, scale: number, orca = false): void 
 
 function guide(c: Ink, sign: SignFace): void {
   const bluff = sign.startsWith('bluff'), point = sign.startsWith('point');
-  const welcome = sign === 'welcome';
-  c.fillStyle = bluff || point ? '#704125' : welcome ? '#113d39' : '#006454';
+  const welcome = sign === 'welcome' || sign === 'crown';
+  const opal = sign.startsWith('opal');
+  c.fillStyle = bluff || point || opal ? '#704125' : welcome ? '#113d39' : '#006454';
   c.fillRect(0, 0, 496, 192);
   c.strokeStyle = welcome ? '#efb85d' : CREAM; c.lineWidth = 5; c.lineJoin = 'round';
   c.strokeRect(9, 9, 478, 174);
   if (welcome) {
     crest(c, 97, 96, 1.13);
-    text(c, 'Mount Kestrel', 55, 321, 75, 298);
-    text(c, 'SWITCHBACK ROAD', 28, 322, 136, 276, '#ffc469');
+    text(c, sign === 'crown' ? 'Crown Range' : 'Mount Kestrel', 55, 321, 75, 298);
+    text(c, sign === 'crown' ? 'PACIFIC WAY' : 'SWITCHBACK ROAD', 28, 322, 136, 276, '#ffc469');
+  } else if (opal) {
+    const left = sign.endsWith('Left');
+    const x = left ? 406 : 90;
+    c.fillStyle = CREAM;
+    c.fillRect(x - 47, 70, 94, 67);
+    path(c, CREAM, [x - 30, 76, x - 21, 56, x + 17, 56, x + 25, 76]);
+    disc(c, x, 103, 28, '#704125');
+    disc(c, x, 103, 21, CREAM);
+    disc(c, x, 103, 15, '#704125');
+    arrow(c, left ? 59 : 437, 96, 0.89, left ? -1 : 1);
+    text(c, OPAL_LOOKOUT.name, 48, left ? 219 : 277, 72, 246);
+    text(c, '100 m', 34, left ? 219 : 277, 132, 216, '#ffca74');
   } else if (bluff || point || sign.startsWith('raven')) {
     const left = sign.endsWith('Left');
     const lookout = bluff || point;
@@ -173,8 +188,8 @@ function warning(c: Ink, sign: SignFace): void {
   c.strokeStyle = INK; c.lineWidth = 5; c.lineJoin = 'round';
   c.beginPath(); c.moveTo(7, 92); c.lineTo(92, 7); c.lineTo(177, 92); c.lineTo(92, 177); c.closePath(); c.stroke();
   c.strokeRect(5, 205, 174, 60);
-  if (sign === 'grade') {
-    text(c, '10%', 30, 92, 54, 66, INK);
+  if (sign.startsWith('grade')) {
+    text(c, sign === 'grade13' ? '13%' : '10%', 30, 92, 54, 66, INK);
     path(c, INK, [42, 97, 125, 133, 60, 118]);
     c.translate(92, 95); c.rotate(0.41);
     c.fillStyle = INK; c.fillRect(-43, -13, 50, 24);
@@ -249,6 +264,20 @@ function panorama(c: Ink, west: boolean): void {
   text(c, west ? '250°     270° W     290°' : '070°     090° E     110°', 14, 399, 96, 166);
 }
 
+function opalGuide(c: Ink): void {
+  c.fillStyle = '#102f32'; c.fillRect(0, 0, 496, 112);
+  c.strokeStyle = '#d4b57d'; c.lineWidth = 3; c.strokeRect(3, 3, 490, 106);
+  text(c, 'OPAL LAKE', 30, 110, 33, 186);
+  text(c, 'Fine rock dust carried by ice', 13, 110, 66, 196, '#b1e8dc');
+  text(c, 'turns the water blue-green.', 13, 110, 84, 196, '#b1e8dc');
+  c.translate(218, 10);
+  path(c, '#75968d', [0,50, 42,21, 56,31, 99,9, 125,28, 157,24, 190,36, 243,15, 264,41, 264,63, 0,63]);
+  path(c, '#315959', [0,36, 82,58, 152,57, 264,27, 264,80, 0,80]);
+  path(c, '#62b8b7', [3,60, 171,57, 211,64, 188,70, 264,80, 0,80, 69,70]);
+  text(c, 'E', 17, 142, 34, 20);
+  text(c, 'N', 15, 14, 12, 20); text(c, 'S', 15, 251, 12, 20);
+}
+
 function signMap(): THREE.DataTexture {
   const [sheet, c] = canvas(SHEET_W, SHEET_H);
   c.fillStyle = '#425045'; c.fillRect(0, 0, SHEET_W, SHEET_H);
@@ -258,8 +287,12 @@ function signMap(): THREE.DataTexture {
     c.beginPath(); c.rect(0, 0, w, h); c.clip();
     if (sign === 'end' || sign === 'tab') marker(c, sign, w, h);
     else if (sign === 'orca' || sign === 'sunrise') panorama(c, sign === 'orca');
-    else if (SIGN_SIZES[sign].width > 2) guide(c, sign);
-    else if (sign === 'grade' || sign.startsWith('turn')) warning(c, sign);
+    else if (sign === 'opal') opalGuide(c);
+    else if (SIGN_SIZES[sign].width > 2) {
+      c.scale(w / 496, h / 192);
+      guide(c, sign);
+    }
+    else if (sign.startsWith('grade') || sign.startsWith('turn')) warning(c, sign);
     else marker(c, sign, w, h);
     c.restore();
   }
@@ -297,9 +330,9 @@ function hasTab(i: number, count: number): boolean {
   return i === count - 1 || (i % 4 === 0 && i + 2 < count);
 }
 
-export function kestrelReflectors(): ReflectorPost[] {
-  const markers = kestrelDelineators();
-  for (const { posts } of kestrelRails()) posts.forEach((p, i) => {
+export function roadsideReflectors(road: Roadside): ReflectorPost[] {
+  const markers = road.delineators.slice();
+  for (const { posts } of road.rails) posts.forEach((p, i) => {
     if (hasTab(i, posts.length)) markers.push(p);
   });
   return markers.map(({ x, y, z, heading }) => ({ x, y, z, dx: Math.sin(heading), dz: Math.cos(heading) }));
@@ -313,8 +346,8 @@ const SECTION = [
   [0.622, 0.064], [0.679, 0.163], [0.733, 0.163], [0.799, 0.084], [RAIL_TOP, 0.008],
 ] as const;
 
-function rails(g: GeoBuilder, film: GeoBuilder): void {
-  for (const { side, posts } of kestrelRails()) {
+function rails(g: GeoBuilder, film: GeoBuilder, road: Roadside): void {
+  for (const { side, posts } of road.rails) {
     const section = (p: RoadPost) => SECTION.map(([height, offset]): V => [
       p.x + side * Math.cos(p.heading) * offset, p.y + height, p.z - side * Math.sin(p.heading) * offset,
     ]);
@@ -345,15 +378,15 @@ function rails(g: GeoBuilder, film: GeoBuilder): void {
       g.stand(f); film.stand(f);
     });
   }
-  for (const { x, y, z, heading } of kestrelDelineators()) {
+  for (const { x, y, z, heading } of road.delineators) {
     const f = frameAt(0, 0, x, z, heading);
     tab(g, film, y, false);
     g.stand(f); film.stand(f);
   }
 }
 
-function signs(g: GeoBuilder, film: GeoBuilder): void {
-  for (const { face: sign, back, frame, y } of kestrelSigns()) {
+function signs(g: GeoBuilder, film: GeoBuilder, road: Roadside): void {
+  for (const { face: sign, back, frame, y } of road.signs) {
     const { width, height, bottom } = SIGN_SIZES[sign];
     const r = width / 2, base = y + bottom, top = base + height;
     const wood = width > 2;
@@ -364,11 +397,11 @@ function signs(g: GeoBuilder, film: GeoBuilder): void {
     if (wood) {
       for (const v of [base + 0.17, top - 0.17]) solid(g, -r + 0.08, v, -0.034, r - 0.08, v + 0.072, 0.083, IRON);
     }
-    if (sign === 'welcome') {
+    if (sign === 'welcome' || sign === 'crown') {
       for (const v of [base - 0.115, top]) solid(g, -r - 0.09, v, -0.087, r + 0.09, v + 0.115, 0.143, CEDAR, GRAIN[0]);
       for (const x of [-r, r]) solid(g, x - 0.035, base, -0.082, x + 0.035, top, 0.134, CEDAR, GRAIN[2]);
     }
-    if (sign === 'grade' || sign.startsWith('turn')) {
+    if (sign.startsWith('grade') || sign.startsWith('turn')) {
       // A cut diamond with a separate advisory plaque underneath.
       const [x, v, w] = tiles[sign], mid = top - r;
       const l = x / SHEET_W, m = (x + w / 2) / SHEET_W, h = (x + w) / SHEET_W;
@@ -387,8 +420,8 @@ function signs(g: GeoBuilder, film: GeoBuilder): void {
   }
 }
 
-function benches(g: GeoBuilder, film: GeoBuilder): void {
-  for (const { frame, y } of kestrelBumpers()) {
+function benches(g: GeoBuilder, film: GeoBuilder, road: Roadside): void {
+  for (const { frame, y } of road.bumpers) {
     solid(g, -1.12, y+0.07, -0.13, 1.12, y+0.34, 0.13, CEDAR, GRAIN[1]);
     for (const x of [-0.82, 0.82]) {
       solid(g, x-0.062, y-0.05, -0.138, x+0.062, y+0.35, 0.138, IRON, PAINT, false);
@@ -397,7 +430,7 @@ function benches(g: GeoBuilder, film: GeoBuilder): void {
     }
     g.stand(frame); film.stand(frame);
   }
-  for (const { frame, y } of kestrelBenches()) {
+  for (const { frame, y } of road.benches) {
     for (const x of [-0.83, 0.83]) {
       solid(g, x-0.055, y-0.12, -0.052, x+0.055, y+0.388, 0.052, IRON, PAINT, false);
       solid(g, x-0.049, y+0.31, -0.31, x+0.049, y+0.389, 0.29, IRON);
@@ -412,22 +445,56 @@ function benches(g: GeoBuilder, film: GeoBuilder): void {
   }
 }
 
-export function kestrelSafetyGeometry(): { hardware: THREE.BufferGeometry; film: THREE.BufferGeometry } {
+function lookout(g: GeoBuilder): void {
+  const { frame, rect: { minX, minZ, maxX, maxZ }, y } = OPAL_LOOKOUT;
+  // Cribbing below the overhang. The back edge meets the gravel flush.
+  for (let j = 0; j < 26; j++) {
+    const top = y - 0.128 - 0.272 * j;
+    const off = j % 2 ? 0.15 : 0.04;
+    solid(g, minX + off, top - 0.276, minZ + 0.18, maxX - off, top, maxZ - 0.2 + off, CEDAR, GRAIN[j % 3], false);
+  }
+  for (let i = 0; i < 42; i++) {
+    const z = minZ + i * 0.2;
+    solid(g, minX, y - 0.14, z, maxX, y, z + 0.194, CEDAR, GRAIN[i % 3]);
+  }
+  // Brushed metal cables below the timber handrail keep the view open.
+  const r = OPAL_POST / 2;
+  const post = (x: number, z: number) => {
+    solid(g, x-r, y-0.18, z-r, x+r, y+OPAL_RAIL-0.05, z+r, CEDAR, GRAIN[2], false);
+    solid(g, x-r-0.01, y, z-r-0.01, x+r+0.01, y+0.18, z+r+0.01, IRON);
+  };
+  for (let i = 0; i <= 6; i++) post(minX+r+i*(maxX-minX-2*r)/6, maxZ-r);
+  for (const x of [minX+r, maxX-r]) for (let i = 0; i < 5; i++) post(x, minZ+r+i*(maxZ-minZ-2*r)/5);
+  for (const h of [0.22, 0.45, 0.68, 0.89, OPAL_RAIL]) {
+    const top = h === OPAL_RAIL;
+    const w = top ? 0.096 : 0.014, a = y+h-(top ? 0.08 : 0.022);
+    const col = top ? CEDAR : ZINC, uv = top ? GRAIN[1] : PAINT;
+    solid(g, minX, a, maxZ-r-w, maxX, y+h, maxZ-r+w, col, uv);
+    for (const x of [minX+r, maxX-r]) solid(g, x-w, a, minZ, x+w, y+h, maxZ-r-w, col, uv);
+  }
+  g.stand(frame);
+}
+
+export function roadsideGeometry(road: Roadside, opal = false): { hardware: THREE.BufferGeometry; film: THREE.BufferGeometry } {
   const hardware = new GeoBuilder(true);
   const film = new GeoBuilder();
-  rails(hardware, film);
-  signs(hardware, film);
-  benches(hardware, film);
+  rails(hardware, film, road);
+  signs(hardware, film, road);
+  benches(hardware, film, road);
+  if (opal) lookout(hardware);
   return { hardware: hardware.build(), film: film.build() };
 }
 
-export function buildKestrelSafety(view: CountryView): (night: number) => void {
-  const { hardware, film } = kestrelSafetyGeometry();
+export function buildMountainSafety(view: CountryView): (night: number) => void {
   const stock = hardwareMap(), map = signMap();
   view.city.kitTextures.push(stock, map);
   const base = new THREE.MeshStandardMaterial({ map: stock, vertexColors: true, roughness: 0.64, metalness: 0.14 });
   const ink = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, roughness: 0.71 });
-  view.add(hardware, view.city.wet.patch(base), { name: 'kestrel-roadside', split: false, shadow: true });
-  view.add(film, ink, { name: 'kestrel-signs', split: false });
+  const wet = view.city.wet.patch(base);
+  for (const [name, road] of [['kestrel', kestrelRoadside()], ['crown', crownRoadside()]] as const) {
+    const { hardware, film } = roadsideGeometry(road, name === 'crown');
+    view.add(hardware, wet, { name: name + '-roadside', split: false, shadow: true });
+    view.add(film, ink, { name: name + '-signs', split: false });
+  }
   return (night) => { ink.emissiveIntensity = 0.07 + 0.41 * night; };
 }

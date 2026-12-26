@@ -57,9 +57,9 @@ test('board both ways, change seats, order cocoa and bring the harbour into focu
   await place(FIREPLACE, Math.PI);
   await expect(page.locator('.prompt')).toContainText('trail tip');
 
-  await place({ x: -2767, z: -944.5 }, -1.78);
+  await place({ x: -3535, z: -944.5 }, -1.78);
   await page.keyboard.down('KeyW');
-  await page.waitForFunction(() => (window as Api).__gta7.sim.player.pos.x < -2773);
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.pos.x < -3541);
   await page.keyboard.up('KeyW');
   const trail = await page.evaluate(() => {
     const mesh = (window as Api).__gta7.game.renderer.country.tracks.mesh;
@@ -111,14 +111,14 @@ test('the red Viper at Kestrel Base can enter Beat the Tram straight from its pa
   // Approach over the bridge so the station bike comes into range before we walk up.
   await page.evaluate(() => {
     const g = (window as Api).__gta7;
-    g.place(-2712, -523, Math.PI);
+    g.place(-3480, -523, Math.PI);
     g.game.renderer.cameraCtl.reset(g.sim);
   });
   await page.waitForFunction(() => (window as Api).__gta7.sim.vehicles.some((v: Vehicle) =>
-    v.kind === 'sportbike' && Math.hypot(v.pos.x + 2701.2, v.pos.z + 660) < 2));
+    v.kind === 'sportbike' && Math.hypot(v.pos.x + 3469.2, v.pos.z + 660) < 2));
   await page.evaluate(() => {
     const g = (window as Api).__gta7;
-    g.place(-2702.68, -659.4, 2.62);
+    g.place(-3470.68, -659.4, 2.62);
     g.game.renderer.cameraCtl.reset(g.sim);
   });
   await expect(page.locator('.prompt')).toContainText('Viper 600');

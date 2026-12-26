@@ -279,7 +279,7 @@ export class RoadblockSystem implements SimSystem {
       const outer = lane.line.index < 0 || !!sim.world.layout.shape;
       const cx = outer ? lx + dz * off : along ? lx : lane.line.pos;
       const cz = outer ? lz - dx * off : along ? lane.line.pos : lz;
-      if (sim.isVisible(cx, 1, cz)) continue;
+      if (sim.roadVisible(cx, cz)) continue;
       // Across the road, positive towards the curb of the player's side. The cruisers block the road but for an opening
       // the width of his lane, where it runs on through the roadblock; the spike strip covers that too.
       let ax = -dz;
@@ -298,7 +298,7 @@ export class RoadblockSystem implements SimSystem {
       if (!carSpots.every((c) => sim.traffic.isClear(c.x, c.z, 6.5) && Math.hypot(c.x - pp.x, c.z - pp.z) > 30 && this.bodyClear(c.x, c.z, c.heading))) continue;
       // Nor on top of another player.
       if (sim.players.length > 1 && carSpots.some((c) => sim.distToPlayer(c.x, c.z) <= 30)) continue;
-      const rb: Roadblock = { id: ++this.ids, x: cx, z: cz, ux, uz, cars: [], officers: [], strip: null, createdAt: sim.time, level, ahead: sp.ahead, visibleAtSpawn: sim.isVisible(cx, 1, cz), removedAt: -1, behindFor: 0, blockedFor: 0, blocked: null, slot: slotId };
+      const rb: Roadblock = { id: ++this.ids, x: cx, z: cz, ux, uz, cars: [], officers: [], strip: null, createdAt: sim.time, level, ahead: sp.ahead, visibleAtSpawn: sim.roadVisible(cx, cz), removedAt: -1, behindFor: 0, blockedFor: 0, blocked: null, slot: slotId };
       carSpots.forEach((c, i) => {
         const v = sim.spawnVehicle(level >= 5 && i === 0 ? 'swat' : 'police', c.x, c.z, heads[i]!);
         v.owner = 'police';
@@ -338,7 +338,7 @@ export class RoadblockSystem implements SimSystem {
    */
   post(car: { x: number; z: number; heading: number }, officers: ReadonlyArray<{ x: number; z: number }>, face: { x: number; z: number }, slot: PlayerSlot, range: number): boolean {
     const sim = this.sim;
-    if (sim.isVisible(car.x, 1, car.z) || !sim.traffic.isClear(car.x, car.z, 4)) return false;
+    if (sim.roadVisible(car.x, car.z) || !sim.traffic.isClear(car.x, car.z, 4)) return false;
     const v = sim.spawnVehicle('police', car.x, car.z, car.heading);
     v.owner = 'police';
     v.siren = true;

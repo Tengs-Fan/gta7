@@ -52,7 +52,7 @@ test('map mist follows travel outside the map, persists and leaves mission guida
     await page.waitForTimeout(700);
   };
   await visit(hospital.x, hospital.z);
-  await visit(-2690, 116);
+  await visit(-3458, 116);
   await open();
   await page.screenshot({ path: 'test-results/map-mist-west.png' });
   await page.reload();

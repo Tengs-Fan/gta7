@@ -47,7 +47,7 @@ function clear(path: V2[]): boolean {
 
 describe('Last stretch on foot', () => {
   const layby = { x: -1360, z: 75 }, van = { x: -1484, z: 78.2 };
-  const counter = { x: -2786.15, z: 92 };
+  const counter = { x: -3554.15, z: 92 };
 
   function walk(sim: Sim, path: V2[]): void {
     const p = sim.player.pos;
@@ -82,7 +82,7 @@ describe('Last stretch on foot', () => {
   });
 
   it('walks straight up the market aisle, rounding the van if its driver steps out on the far side', () => {
-    const sim = fresh(), bay = { x: -2787.5, z: 113 };
+    const sim = fresh(), bay = { x: -3555.5, z: 113 };
     expect(route(bay, counter, sim)).toEqual([bay, counter]);
     const car = sim.spawnVehicle('van', bay.x, bay.z, -Math.PI / 2);
     placeInCar(sim, car);
@@ -101,7 +101,7 @@ describe('Last stretch on foot', () => {
   it('keeps the bridge over Cartier Canal and the cross street around a Cedar block', () => {
     for (const [a, b] of [
       [{ x: -265, z: 92 }, { x: -155, z: 92 }],
-      [{ x: -2640, z: 56 }, { x: -2540, z: 56 }],
+      [{ x: -3408, z: 56 }, { x: -3308, z: 56 }],
     ] as const) {
       expect(clear([a, b])).toBe(false);
       const path = route(a, b);
@@ -184,10 +184,10 @@ describe('Kestrel free-roam GPS', () => {
     const back = route(SUMMIT, MARKET_BAY);
     expect(path).toHaveLength(back.length);
     expect(path.every((p, i) => gap(p, back[back.length - 1 - i]!) < 1e-6)).toBe(true);
-    expect(path).toContainEqual({ x: -2740, z: 16 });
+    expect(path).toContainEqual({ x: -3508, z: 16 });
     expect(path).toContainEqual({ x, z: BRIDGE_BOX.maxZ });
     expect(path).toContainEqual({ x, z: BRIDGE_BOX.minZ });
-    expect(path.some(p => p.x > -2600 && p.z > -300 && p.z < -150)).toBe(true);
+    expect(path.some(p => p.x > -3368 && p.z > -300 && p.z < -150)).toBe(true);
     expect(length(path)).toBeGreaterThan(2600);
     expect(length(path)).toBeLessThan(2630);
     expect(clear(path)).toBe(true);
@@ -244,25 +244,25 @@ describe('Kestrel free-roam GPS', () => {
       }
     }
     const north = route(PAVILION, TRAM_START);
-    expect(north.some(p => p.x < -2900)).toBe(true);
+    expect(north.some(p => p.x < -3668)).toBe(true);
     expect(clear(north)).toBe(true);
   });
 
   it('continues south then west to the market on each replan after leaving Raven Head', () => {
     for (const driving of [false, true]) {
       const sim = fresh();
-      const car = driving ? sim.spawnVehicle('sports', -2740, 0, 0) : null;
+      const car = driving ? sim.spawnVehicle('sports', -3508, 0, 0) : null;
       if (car) placeInCar(sim, car);
       let last = Infinity;
       for (let s = 0; s <= 170; s += 5) {
-        const p = { x: -2740 - Math.max(0, s - 116), z: Math.min(s, 116) };
+        const p = { x: -3508 - Math.max(0, s - 116), z: Math.min(s, 116) };
         if (car && s >= 116) car.heading = -Math.PI / 2;
         const path = route(p, MARKET_BAY, sim);
         expect(length(path)).toBeLessThan(last);
         expect(clear(path)).toBe(true);
         last = length(path);
       }
-      const near = { x: -2789, z: 116 };
+      const near = { x: -3557, z: 116 };
       expect(length(route(near, MARKET_BAY, sim))).toBeCloseTo(gap(near, MARKET_BAY));
       expect(length(route(near, MARKET, sim))).toBeLessThan(30);
     }

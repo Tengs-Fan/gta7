@@ -201,7 +201,7 @@ function spawnCab(host: ActivityHost, minDist: number, maxDist: number): { cab: 
       if (d < minDist || d > maxDist) continue;
       const len = driveLength(sim, lane, s, near.lane, near.s);
       if (len > MAX_DRIVE || (best && len >= best.len)) continue;
-      if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 11) || sim.world.waterDepth(x, z) > 0) continue;
+      if (sim.roadVisible(x, z) || !sim.traffic.isClear(x, z, 11) || sim.world.waterDepth(x, z) > 0) continue;
       best = { lane, s, len };
     }
   }

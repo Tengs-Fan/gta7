@@ -56,7 +56,7 @@ describe('clothing after coming ashore', () => {
     expect(rainOnClothes(c, 1)).toBe(0);
     c.vehicle = new Vehicle(2, 'sportbike', 10, 0, 15, 0, 0);
     expect(rainOnClothes(c, 1)).toBe(1);
-    Object.assign(c.pos, { x: -2660, y: 156, z: -862 });
+    Object.assign(c.pos, { x: -3428, y: 156, z: -862 });
     expect(rainOnClothes(c, 1)).toBe(0);
     c.pos.y = 116;
     expect(rainOnClothes(c, 0.4)).toBeCloseTo(0.2);

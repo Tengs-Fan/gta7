@@ -34,19 +34,24 @@ export const VIEWS: readonly Location[] = [
     street: [-1478, 76],
   },
   {
+    name: 'Crown Range', region: 'Opal Lake', hour: 15.8, fov: 54,
+    from: [-2408, 84, 170], to: [-2466, 56, 40], at: [-2686, 116, -200],
+    street: [-2597, 24],
+  },
+  {
     name: 'The Narrows', region: 'Cedar Harbour', hour: 17.78, fov: 51,
-    from: [-2225, 32, 175], to: [-2320, 25, 152], at: [-2530, 26, 155],
-    street: [-2438, 122],
+    from: [-3002, 26, 131], to: [-3088, 22, 154], at: [-3298, 26, 155],
+    street: [-3206, 122],
   },
   {
     name: 'Glass Inlet', region: 'Cedar Harbour', hour: 14.2, fov: 51,
-    from: [-2823, 3.6, 330], to: [-2752, 2.5, 335], at: [-2720, 43, 159],
-    street: [-2744, 221],
+    from: [-3591, 3.6, 330], to: [-3520, 2.5, 335], at: [-3488, 43, 159],
+    street: [-3512, 221],
   },
   {
     name: 'Mount Kestrel', region: 'Coastal Range', hour: 17, fov: 51,
-    from: [-2577, 140, -735], to: [-2586, 162, -855], at: [-2697, 133, -886],
-    street: [-2652, -860],
+    from: [-3345, 140, -735], to: [-3354, 162, -855], at: [-3465, 133, -886],
+    street: [-3420, -860],
   },
   {
     name: 'Downtown', region: 'Saint-Azur', hour: 19.7, fov: 49,

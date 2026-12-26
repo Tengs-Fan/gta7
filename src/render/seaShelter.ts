@@ -6,6 +6,7 @@
 
 import { DECK_SLAB, WATER_Y } from '../world/constants';
 import { LAKE_RECTS } from '../world/country';
+import { CROWN_BOX, OPAL_BASIN } from '../world/country/crown';
 import { CEDAR_PIER } from '../world/country/harbour';
 import { CHANNEL, NARROWS } from '../world/country/narrows';
 import { BRIDGE_CHANNEL, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
@@ -66,6 +67,7 @@ const smooth = (a: number, b: number, x: number): number => {
 export function bakeSeaShelter(world: StaticWorld, county: CountyShore): ShelterMap {
   const layout = world.layout;
   const b = layout.bounds;
+  const pacific = layout.plan.name === 'lakefront';
   const shore = seaShore(layout);
   const cell = SHELTER_CELL;
   const minX = Math.floor((b.worldMinX - SHELTER_MARGIN) / cell) * cell;
@@ -84,9 +86,13 @@ export function bakeSeaShelter(world: StaticWorld, county: CountyShore): Shelter
       const x = minX + (i + 0.5) * cell;
       const g = world.baseGround(x, z);
       const k = j * nx + i;
-      if (g > WATER_Y) {
+      if (g > WATER_Y) land[k] = 1;
+      if (pacific && x < CROWN_BOX.maxX) {
+        // A high mountain next to a 4 m water cell must not pull the shore
+        // across that entire cell. Use the bank below Cathedral Reach here.
+        depth[k] = Math.max(-1, WATER_Y - g);
+      } else if (g > WATER_Y) {
         depth[k] = WATER_Y - g;
-        land[k] = 1;
       } else {
         depth[k] = seaDepthCpu(shore, x, z, county);
       }
@@ -133,7 +139,9 @@ export function bakeSeaShelter(world: StaticWorld, county: CountyShore): Shelter
     }
   }
   // The water cut into the land: the city's, and Lake Collines in the valley, which no swell reaches.
-  for (const r of [...layout.water.flatMap((w) => w.rects), ...LAKE_RECTS]) {
+  const inland = [...layout.water.flatMap((w) => w.rects), ...LAKE_RECTS];
+  if (pacific) inland.push(OPAL_BASIN);
+  for (const r of inland) {
     const [i0, i1] = cells(r.minX + cell / 2, r.maxX - cell / 2, minX, nx);
     const [j0, j1] = cells(r.minZ + cell / 2, r.maxZ - cell / 2, minZ, nz);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) seed[j * nx + i] = 1;

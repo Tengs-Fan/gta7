@@ -1,20 +1,21 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { kestrelReflectors, kestrelSafetyGeometry } from '../../src/render/country/kestrelSafety';
+import { roadsideReflectors, roadsideGeometry } from '../../src/render/country/mountainSafety';
 import { Sim } from '../../src/sim/sim';
 import { collideVehicleStatic, stepVehicle } from '../../src/sim/vehiclePhysics';
 import { colliderDist, makeRayHit, StaticGrid } from '../../src/world/colliders';
 import { kestrelGround, kestrelPoint, kestrelProjection } from '../../src/world/country/kestrel';
 import {
-  addKestrelSafetyColliders, KESTREL_VIEWPOINTS, kestrelRails, kestrelSigns, RAIL_TOP, SIGN_SIZES,
+  addKestrelSafetyColliders, KESTREL_VIEWPOINTS, kestrelRails, kestrelSigns, kestrelRoadside,
 } from '../../src/world/country/kestrelSafety';
+import { RAIL_TOP, SIGN_SIZES } from '../../src/world/country/mountainSafety';
 import { seawallPoint } from '../../src/world/country/raven';
 import { placeInCar, world } from './helpers';
 
 const w = world();
-const grid = new StaticGrid(-3008, -1024, -2420, -300, 20);
+const grid = new StaticGrid(-3776, -1024, -3188, -300, 20);
 addKestrelSafetyColliders(grid);
-const { hardware, film } = kestrelSafetyGeometry();
+const { hardware, film } = roadsideGeometry(kestrelRoadside());
 
 describe('Switchback Road', () => {
   it('keeps both approaches, sightlines across the parking bays and the lower tram drive clear', () => {
@@ -26,7 +27,7 @@ describe('Switchback Road', () => {
     }
     expect(sprint).toBeGreaterThan(6.5);
     for (const bay of KESTREL_VIEWPOINTS) expect(clearance(bay.x, bay.z)).toBeGreaterThan(6.8);
-    for (let x = -2717; x <= -2696; x++) expect(clearance(x, -649)).toBeGreaterThan(4);
+    for (let x = -3485; x <= -3464; x++) expect(clearance(x, -649)).toBeGreaterThan(4);
   });
 
   it('stops the tyres at each log bumper and leaves a central opening to the view', () => {
@@ -121,7 +122,7 @@ describe('Switchback Road', () => {
         expect(ray.intersectObject(ink)[0]?.distance).toBeCloseTo(1.885, 2);
       }
     }
-    const tabs = kestrelReflectors();
+    const tabs = roadsideReflectors(kestrelRoadside());
     expect(tabs.length).toBeGreaterThan(100);
     for (const { x, y, z, dx, dz } of tabs) {
       const ray = new THREE.Raycaster(new THREE.Vector3(x + dx, y + RAIL_TOP + 0.06, z + dz), new THREE.Vector3(-dx, 0, -dz), 0, 1);

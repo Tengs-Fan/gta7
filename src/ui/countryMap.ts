@@ -14,6 +14,7 @@ import { COVE_GRAVEL, FERRY_APRON, FERRY_BUMPERS, FERRY_EAVES, FERRY_PILES, FERR
 import { VINE_ROWS } from '../world/country/valley';
 import { insetRect, rectContains, rectCX, rectCZ, rectsOverlap, type CityLayout, type Rect } from '../world/layout';
 import type { Ctx } from './cityMap';
+import { inCrownForest } from './crownMap';
 import { roof, tank } from './westernRoofs';
 
 const FIELD: Record<FieldState, [string, string]> = {
@@ -203,8 +204,9 @@ export function woodland(ctx: Ctx, layout: CityLayout, k: number, west: boolean)
       const inBelt = !!grove && !shrub && rectContains(grove, x, z);
       if (inBelt !== belt) continue;
       if (shrub && k < 0.6) continue;
-      // Kestrel's dense six-metre stands have narrower crowns. Keep the clearings and the contour lines readable.
-      const r = p.scale * (west && z < KESTREL_BOX.maxZ ? (shrub ? 1.9 : 4.35)
+      // Mountain pines grow in dense stands. Keep the clearings and the contour lines readable.
+      const mountain = (west && z < KESTREL_BOX.maxZ) || inCrownForest(x, z);
+      const r = p.scale * (mountain ? (shrub ? 1.9 : 4.35)
         : orchard ? 3.6 : shrub ? 3 : west && z >= QUAY.minZ ? 6 : pine ? 10 : 12);
       const tile = (pine ? 4 : 0) + (i & 3);
       target.drawImage(atlas, tile * SIZE, 0, SIZE, SIZE, x - r, z - r, r * 2, r * 2);

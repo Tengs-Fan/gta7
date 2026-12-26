@@ -19,9 +19,14 @@ import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
 import { harbourBuildings, harbourWater, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
 import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
+import { addCavernColliders, CAVERN_BOX, cavernGround, cavernRay, cavernSlide } from './country/cavern';
+import { CROWN, CROWN_BOX, crownGround, crownRay, crownSlide, OPAL_BASIN } from './country/crown';
+import { CROWN_EAST, CROWN_HALF, crownProjection } from './country/crownRoute';
+import { CROWN_WEST } from './country/crownSeam';
 import { KESTREL_BOX, kestrelGround, kestrelRay, kestrelRoadEdge, kestrelSlide } from './country/kestrel';
 import { addKestrelBridgeColliders, BRIDGE_BOX, BRIDGE_CHANNEL, BRIDGE_SLAB, bridgeHeight, KESTREL_BRIDGE, KESTREL_HALF } from './country/kestrelBridge';
 import { addKestrelVenueColliders } from './country/kestrelVenues';
+import { addCrownSafetyColliders } from './country/crownSafety';
 import { addKestrelSafetyColliders } from './country/kestrelSafety';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
@@ -165,7 +170,7 @@ export class StaticWorld {
       for (const x of [PAVILION.x - 8, PAVILION.x + 8]) {
         for (const z of [PAVILION.z - 5, PAVILION.z + 5]) this.grid.addBox(x - 0.36, z - 0.36, x + 0.36, z + 0.36, PAVILION.y, PAVILION.y + 6.4, 'pillar');
       }
-      this.grid.addBox(-2728.24, -52, -2727.76, -48, CURB_H, CURB_H + 2.6, 'wall');
+      this.grid.addBox(-3496.24, -52, -3495.76, -48, CURB_H, CURB_H + 2.6, 'wall');
       for (const b of harbourBuildings) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, b.h, 'building');
       for (const x of PRODUCE_STANDS) this.grid.addBox(x - 1.9, 105, x + 1.9, 106.3, CURB_H, 1.22, 'wall');
       addLanternColliders(this.grid);
@@ -179,10 +184,12 @@ export class StaticWorld {
       for (const a of [x - half, x + half]) this.grid.addBox(a - post, z - post, a + post, z + post, CURB_H, top, 'pillar');
       this.grid.addBox(x - half, z - post, x + half, z + post, clearance, top, 'wall');
       addNarrowsColliders(this.grid);
+      addCavernColliders(this.grid);
       addPassWatch(this);
       addWayfindingColliders(this);
       addKestrelBridgeColliders(this.grid);
       addKestrelSafetyColliders(this.grid);
+      addCrownSafetyColliders(this.grid);
       addKestrelVenueColliders(this.grid);
     }
     if (this.orbit) {
@@ -505,7 +512,7 @@ export class StaticWorld {
    * Terrain height ignoring ramps and decks: the rises (world/terrain.ts) stand on lawns and the headland only. Off the
    * land, a headland's height (the causeway's is the road's), else Les Collines County's ground or the seabed.
    */
-  baseGround(x: number, z: number): number {
+  baseGround(x: number, z: number, levelY = -Infinity): number {
     const b = this.layout.bounds;
     const shape = this.layout.shape;
     if (shape && x >= b.landMinX) {
@@ -516,6 +523,11 @@ export class StaticWorld {
       return CURB_H + riseAt(this.layout.rises, x, z);
     }
     if (x < b.landMinX || z < b.landMinZ || z > b.landMaxZ || x > b.beachEndX) {
+      if (rectContains(CAVERN_BOX, x, z) && this.layout.plan.name === 'lakefront') return cavernGround(x, z, levelY);
+      if (rectContains(CROWN_BOX, x, z) && this.layout.plan.name === 'lakefront') {
+        const y = crownGround(x, z);
+        return x < this.layout.country.bounds.minX ? y : Math.max(y, countryGround(this.layout.country, x, z));
+      }
       if (x <= KESTREL_BOX.maxX && z <= KESTREL_BOX.maxZ && this.layout.plan.name === 'lakefront') return kestrelGround(x, z);
       if (x <= RAVEN_BOX.maxX && z < RAVEN_BOX.maxZ && this.layout.plan.name === 'lakefront') return ravenGround(x, z);
       const h = headlandAt(this.layout, x, z);
@@ -531,7 +543,7 @@ export class StaticWorld {
 
   /** Highest surface at (x, z). Below a high bridge's slab, follow the channel underneath. */
   groundHeight(x: number, z: number, levelY = Infinity): number {
-    const base = this.baseGround(x, z);
+    const base = this.baseGround(x, z, levelY);
     const s = this.surfaces;
     const cx = Math.floor((x - s.minX) / SURFACE_CELL);
     const cz = Math.floor((z - s.minZ) / SURFACE_CELL);
@@ -568,8 +580,10 @@ export class StaticWorld {
   }
 
   /** The way down and the slope where the ground at (x, z) is too steep to stand on (a bluff's face, world/bluffs.ts); null everywhere else. */
-  slideAt(x: number, z: number): { x: number; z: number; slope: number } | null {
+  slideAt(x: number, z: number, levelY = Infinity): { x: number; z: number; slope: number } | null {
     if (x <= KESTREL_BOX.maxX && z <= KESTREL_BOX.maxZ && this.layout.plan.name === 'lakefront') return kestrelSlide(x, z);
+    if (rectContains(CAVERN_BOX, x, z) && this.layout.plan.name === 'lakefront') return cavernSlide(x, z, levelY);
+    if (rectContains(CROWN_BOX, x, z) && this.layout.plan.name === 'lakefront' && crownGround(x, z) >= 0) return crownSlide(x, z);
     return this.layout.plan.bluffs ? slideAt(this.layout.rises, x, z) : null;
   }
 
@@ -579,8 +593,9 @@ export class StaticWorld {
   }
 
   isOnRoad(x: number, z: number): boolean {
+    if (x >= CROWN_WEST && x <= CROWN_EAST && this.layout.plan.name === 'lakefront') return crownProjection(x, z).d <= CROWN_HALF;
     if (x <= KESTREL_BOX.maxX && z <= BRIDGE_BOX.maxZ && this.layout.plan.name === 'lakefront') {
-      if (rectContains(BRIDGE_BOX, x, z)) return Math.abs(x + 2712) <= KESTREL_HALF;
+      if (rectContains(BRIDGE_BOX, x, z)) return Math.abs(x + 3480) <= KESTREL_HALF;
       if (rectContains(KESTREL_BOX, x, z)) return kestrelRoadEdge(x, z) <= 0;
     }
     return this.roads.isOnRoad(x, z);
@@ -604,6 +619,10 @@ export class StaticWorld {
     const l = this.layout;
     for (const d of l.decks) if (inPlanRect(d.frame, d.rect, x, z)) return d.name;
     if (onEastElm(l, x, z) || this.orbit && inOrbit(this.orbit, x, z)) return EAST_ELM;
+    if (rectContains(CAVERN_BOX, x, z) && l.plan.name === 'lakefront' && cavernGround(x, z) > Math.max(WATER_Y, ravenGround(x, z))) return CROWN;
+    if (rectContains(CROWN_BOX, x, z) && l.plan.name === 'lakefront' && (x < -2300 || crownGround(x, z) > 0)) {
+      if (this.baseGround(x, z) > WATER_Y || rectContains(OPAL_BASIN, x, z)) return CROWN;
+    }
     const west = harbourZone(l, x, z);
     if (west) return west;
     const b = l.bounds;
@@ -745,7 +764,11 @@ export class StaticWorld {
     const hit = county >= 0 ? county : city;
     if (this.layout.plan.name !== 'lakefront') return hit;
     const peak = kestrelRay(ox, oy, oz, dx, dy, dz, t0, hit >= 0 ? hit : t1);
-    return peak >= 0 ? peak : hit;
+    const first = peak >= 0 ? peak : hit;
+    const range = crownRay(ox, oy, oz, dx, dy, dz, t0, first >= 0 ? first : t1);
+    const last = range >= 0 ? range : first;
+    const vault = cavernRay(ox, oy, oz, dx, dy, dz, t0, last >= 0 ? last : t1);
+    return vault >= 0 ? vault : last;
   }
 
   /**
@@ -753,8 +776,8 @@ export class StaticWorld {
    * 'beach' east of the city down to the waterline, 'country' west of the city's land (the causeway and Les Collines
    * County) and 'sea' over water (decks included).
    */
-  districtAt(x: number, z: number): District | 'beach' | 'sea' {
-    if (!Number.isFinite(x) || !Number.isFinite(z) || this.baseGround(x, z) < WATER_Y) return 'sea';
+  districtAt(x: number, z: number, levelY = -Infinity): District | 'beach' | 'sea' {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || this.baseGround(x, z, levelY) < WATER_Y) return 'sea';
     const l = this.layout;
     if (l.shape ? l.shape.isEast(x, z) : x > l.bounds.cityMaxX) return 'beach';
     if (x < l.bounds.landMinX) return 'country';

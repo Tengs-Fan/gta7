@@ -163,9 +163,9 @@ export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
   for (const b of harbourBlocks) rim(ctx, insetRect(b, 4), k, '#8b775a65');
   for (const z of [16, 116, 211]) {
     ctx.fillStyle = '#cec8b7';
-    ctx.fillRect(-2871, z - 3, 25, 6);
+    ctx.fillRect(-3639, z - 3, 25, 6);
   }
-  ctx.fillRect(-2551, 225, 22, 27);
+  ctx.fillRect(-3319, 225, 22, 27);
   if (k > 0.85) {
     ctx.beginPath();
     ctx.moveTo(lanternWalk[0]!, lanternWalk[1]!);
@@ -202,8 +202,8 @@ export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
     roof(ctx, NOODLES.canopy, k, NOODLES.clearance, '#326965');
     // Two red gates across the lighter stone. The lanterns span this walk.
     ctx.fillStyle = '#b05636';
-    ctx.fillRect(-2793.24, 101.27, 10.39, 0.86);
-    ctx.fillRect(-2799.15, 29.57, 14.3, 0.86);
+    ctx.fillRect(-3561.24, 101.27, 10.39, 0.86);
+    ctx.fillRect(-3567.15, 29.57, 14.3, 0.86);
   }
 
   // The five permanent moorings, independent of the player's speedboat.

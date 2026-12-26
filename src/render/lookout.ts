@@ -17,8 +17,8 @@ function landmark(name: string, x: number, y: number, z: number, step: number) {
 
 export const SIGHTS = [
   { name: 'The south face', heading: KESTREL_SCOPE.heading, pitch: KESTREL_SCOPE.pitch, metres: 0, step: 0 },
-  landmark('Kestrel Bridge', -2712, 25, -456, 3),
-  landmark('Cedar Harbour', -2711, 65, 149, 2),
+  landmark('Kestrel Bridge', -3480, 25, -456, 3),
+  landmark('Cedar Harbour', -3479, 65, 149, 2),
   landmark('Kestrel Lodge', LODGE.x, LODGE.y + 5, LODGE.z, 1),
   landmark('Upper Station', TRAM_STOPS[1].x, TRAM_STOPS[1].y + 5, TRAM_STOPS[1].z, 3),
 ];

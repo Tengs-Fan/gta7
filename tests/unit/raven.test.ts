@@ -20,8 +20,8 @@ describe('Raven Head', () => {
       expect(w.isFree(PAVILION.x + dx, PAVILION.z + dz, 0.3)).toBe(false);
     }
     for (let z = -65; z <= 11; z++) {
-      expect(w.groundHeight(-2740, z)).toBeCloseTo(CURB_H, 5);
-      expect(w.isFree(-2740, z, 2)).toBe(true);
+      expect(w.groundHeight(-3508, z)).toBeCloseTo(CURB_H, 5);
+      expect(w.isFree(-3508, z, 2)).toBe(true);
     }
     for (const path of SUMMIT_TRAILS) {
       for (let j = 2; j < path.length; j += 2) {

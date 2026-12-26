@@ -31,10 +31,10 @@ describe('Cedar Harbour planting', () => {
       const pos = mesh.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i), z = pos.getZ(i);
-        const pier = 116 + 5 * smoothstep(0, 16, -2852 - x);
-        if (x < -2868 || x > -2503 || z < -24 || z > 252 ||
-            ((z <= 3 || z >= 225) && Math.abs(x + 2740) < 5) || (z >= 225 && Math.abs(x + 2540) < 11) ||
-            (z > 3 && z < 225 && (x > -2852 || Math.abs(z - pier) < 2.5))) {
+        const pier = 116 + 5 * smoothstep(0, 16, -3620 - x);
+        if (x < -3636 || x > -3271 || z < -24 || z > 252 ||
+            ((z <= 3 || z >= 225) && Math.abs(x + 3508) < 5) || (z >= 225 && Math.abs(x + 3308) < 11) ||
+            (z > 3 && z < 225 && (x > -3620 || Math.abs(z - pier) < 2.5))) {
           stray.push({ name: mesh.name, x, z });
         }
       }
@@ -46,8 +46,8 @@ describe('Cedar Harbour planting', () => {
     const lawn = view.group.getObjectByName('cedar-lawn')!;
     const ray = new THREE.Raycaster();
     ray.ray.direction.set(0, -1, 0);
-    for (let x = -2849; x >= -2888; x--) {
-      const z = 116 + 5 * smoothstep(0, 16, -2852 - x);
+    for (let x = -3617; x >= -3656; x--) {
+      const z = 116 + 5 * smoothstep(0, 16, -3620 - x);
       expect(w.isFree(x, z, 1)).toBe(true);
       ray.ray.origin.set(x, 2, z);
       expect(ray.intersectObject(lawn)).toHaveLength(0);
@@ -89,13 +89,13 @@ describe('Cedar Harbour towers', () => {
     };
     // Look at Salal Court from each side of its stepped corner, crossing each exposed storey group.
     const levels = [18, 42, 62, 74];
-    const east = levels.map(y => hit(-2505, y, 151, -1, 0).distance);
-    const north = levels.map(y => hit(-2574, y, 116, 0, 1).distance);
+    const east = levels.map(y => hit(-3273, y, 151, -1, 0).distance);
+    const north = levels.map(y => hit(-3342, y, 116, 0, 1).distance);
     for (const steps of [east, north]) {
       for (let i = 1; i < steps.length; i++) expect(steps[i]! - steps[i - 1]!).toBeGreaterThan(2);
     }
-    const flat = hit(-2791, 20.7, 143, 1, 0);
-    const bow = hit(-2791, 20.7, 130.8, 1, 0);
+    const flat = hit(-3559, 20.7, 143, 1, 0);
+    const bow = hit(-3559, 20.7, 130.8, 1, 0);
     expect(bow.distance).toBeGreaterThan(flat.distance + 1);
     expect(bow.face!.normal.x).toBeLessThan(-0.45);
     expect(bow.face!.normal.z).toBeLessThan(-0.45);
@@ -340,7 +340,7 @@ describe('Lantern Lane', () => {
   it('rolls up the blind at seven even in rain and lets the broth steam through midnight', () => {
     const set = (hour: number, time: number) => {
       city.update(1, hour, time, 1);
-      city.detail(-2786, 92);
+      city.detail(-3554, 92);
       const position = light.geometry.getAttribute('position');
       return position.getY(position.count - 1);
     };

@@ -38,7 +38,7 @@ it('streams the two Kestrel bikes into a real room without offering the single-p
   expect(sim.serviceVehicles).toBe(false);
   expect(top.mirror.slot).toBe(1);
   const arrive = () => {
-    go(base, { x: -2712, z: -535 });
+    go(base, { x: -3480, z: -535 });
     go(top, SUMMIT);
     play(1.3);
   };
@@ -57,7 +57,7 @@ it('streams the two Kestrel bikes into a real room without offering the single-p
     expect(m.interactions.markers.some(p => p.kind === 'streetRun')).toBe(true);
     expect(m.interactions.markers.some(p => ['skyTram', 'lookout', 'lodge'].includes(p.kind))).toBe(false);
   }
-  expect(gpsRoute(base.mirror, SUMMIT.x, SUMMIT.z, base.mirror.playerId, true)).toContainEqual({ x: -2712, z: -628 });
+  expect(gpsRoute(base.mirror, SUMMIT.x, SUMMIT.z, base.mirror.playerId, true)).toContainEqual({ x: -3480, z: -628 });
 
   go(base, { x: a.pos.x + 1.2, z: a.pos.z });
   go(top, { x: b.pos.x, z: b.pos.z + 1.2 });
@@ -77,12 +77,12 @@ it('streams the two Kestrel bikes into a real room without offering the single-p
   expect(p.y).toBeCloseTo(sim.world.groundHeight(p.x, p.z), 2);
 
   // The bridge rail stops the runner above the water on both the server and the predicted client.
-  go(base, { x: -2712, z: -490 });
+  go(base, { x: -3480, z: -490 });
   play(1);
   play(2, c => ({ moveZ: c === base ? 1 : 0, sprint: true, cameraYaw: Math.PI / 2 }));
   for (const at of [me(base).pos(), sim.players[base.mirror.slot]!.pos()]) {
-    expect(at.x).toBeGreaterThan(-2707.7);
-    expect(at.x).toBeLessThan(-2706.5);
+    expect(at.x).toBeGreaterThan(-3475.7);
+    expect(at.x).toBeLessThan(-3474.5);
     expect(at.y).toBeCloseTo(bridgeHeight(at.z) + CURB_H, 2);
   }
 

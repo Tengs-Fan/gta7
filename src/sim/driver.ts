@@ -754,7 +754,7 @@ export class DriverAI {
     }
   }
 
-  private targetPos(): { x: number; z: number } | null {
+  private targetPos(): { x: number; y?: number; z: number } | null {
     if (this.dest) return this.dest;
     const t = this.target;
     if (!t) return this.fleeFrom;
@@ -1233,7 +1233,7 @@ export class DriverAI {
       if (this.sightTimer <= 0) {
         this.sightTimer = 0.35;
         const d = Math.hypot(tp.x - v.pos.x, tp.z - v.pos.z);
-        this.visibleTarget = d < 70 && this.host.world.lineOfSight(v.pos.x, v.pos.y + 1.2, v.pos.z, tp.x, v.pos.y + 1.2, tp.z);
+        this.visibleTarget = d < 70 && this.host.world.lineOfSight(v.pos.x, v.pos.y + 1.2, v.pos.z, tp.x, (tp.y ?? this.host.world.groundHeight(tp.x, tp.z)) + 1.2, tp.z);
         const wasDirect = this.direct;
         this.direct = this.visibleTarget && d < this.directFrom;
         if (wasDirect && !this.direct) this.resetPath();

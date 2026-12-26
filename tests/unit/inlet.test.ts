@@ -44,7 +44,7 @@ describe('Kiln Point and Glass Inlet', () => {
 
   it('links both footways to the older six blocks and their crossings to the nearest lights', () => {
     const { nodes } = w.walk;
-    const seen = new Set([w.walk.nearestNode(-2547.5, 208.5)]);
+    const seen = new Set([w.walk.nearestNode(-3315.5, 208.5)]);
     for (const k of seen) for (const e of nodes[k]!.edges) seen.add(e.to);
     const crossings = new Set<number>();
     for (const n of nodes) {
@@ -86,8 +86,8 @@ describe('Kiln Point and Glass Inlet', () => {
     expect(w.isFree(TIDEGLASS.x - TIDEGLASS.r - 1, TIDEGLASS.z, 0.3)).toBe(true);
     expect(w.isFree(TIDEGLASS.x - TIDEGLASS.r + 1, TIDEGLASS.z, 0.3)).toBe(true);
     expect(w.isFree(TIDEGLASS.x + TIDEGLASS.r, TIDEGLASS.z, 0.3)).toBe(false);
-    expect(harbourZone(w.layout, -2712, 392)).toBe(KILN_POINT);
-    expect(harbourZone(w.layout, -2712, 319)).toBe(GLASS_INLET);
+    expect(harbourZone(w.layout, -3480, 392)).toBe(KILN_POINT);
+    expect(harbourZone(w.layout, -3480, 319)).toBe(GLASS_INLET);
     for (const dock of INLET_SLIPS) {
       expect(w.baseGround(rectCX(dock), dock.minZ + 2)).toBeLessThan(-3);
       expect(w.groundHeight(rectCX(dock), dock.minZ + 2)).toBeGreaterThan(0);
@@ -161,7 +161,7 @@ describe('Inside Passage at Tideglass', () => {
     }
     for (const b of [...WORKSHOPS, ...harbourBuildings]) expect(coverAt(m, rectCX(b), rectCZ(b))).toBeGreaterThan(5);
     expect(coverAt(m, SILOS.x, SILOS.z)).toBe(32);
-    expect(coverAt(m, -2712, 319)).toBe(COVER_NONE);
+    expect(coverAt(m, -3480, 319)).toBe(COVER_NONE);
   });
 });
 

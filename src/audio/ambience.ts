@@ -1,5 +1,5 @@
 // The ambience bed: city hum, traffic wash, wind, surf, crowd murmur and crackling fires at camp and in the lodge as looping
-// layers, plus rate-limited one-shots (birds, gulls, crickets, far horns, dogs, a distant siren, cows, and Lake Collines's loons
+// layers, plus rate-limited one-shots (birds, gulls, crickets, far horns, dogs, a distant siren, cows and the lakes' loons
 // and ducks at dawn and dusk), and the cemetery chapel's bell, tolling twelve at noon and at midnight.
 // The layers are a fixed set of about two dozen nodes.
 // Their loops are generated procedurally (no files), one per frame after start-up,
@@ -15,8 +15,11 @@
 import { clamp, smoothstep } from '../core/math';
 import { BEACH_W, WATER_Y } from '../world/constants';
 import { countryGround, LAKE, type Country } from '../world/country';
+import { cavernCeiling } from '../world/country/cavern';
+import { crownGround, OPAL_BASIN } from '../world/country/crown';
 import { campfireLit } from '../world/country/lakeland';
 import { beachOffsetAt, rectContains, type Bounds, type CityLayout, type District, type Rect } from '../world/layout';
+import type { StaticWorld } from '../world/staticWorld';
 import { Glider, OPEN_HZ, dbToGain, withinParam } from './mixer';
 import type { KestrelBed } from './kestrel';
 
@@ -35,7 +38,7 @@ export interface AmbienceInput {
   inVehicle: boolean;
   /** Wanted level: the rare distant siren only plays at 0 stars. */
   wanted?: number;
-  /** Metres to Lake Collines's water (0 over it) and to the campground's fire: the loons, the ducks and the crackle are heard within their ranges. */
+  /** Metres to the nearest fresh water (0 over it) and to the campground's fire. */
   lakeDist?: number;
   fireDist?: number;
   kestrel?: KestrelBed;
@@ -56,7 +59,7 @@ export interface AmbienceLevels {
   siren: number;
   /** Cows lowing across the fields: Les Collines County's farms only. */
   moos: number;
-  /** Loons and ducks calling on Lake Collines, at dawn and dusk. */
+  /** Loons and ducks calling on the lakes at dawn and dusk. */
   loons: number;
   ducks: number;
   /** The campfire's crackle, 0..1: it burns from dusk to dawn (campfireLit) and carries FIRE_RANGE m. */
@@ -98,11 +101,13 @@ function timeWindow(h: number, from: number, to: number, ease: number): number {
 
 /** Sea walls (the west, north and south coasts) lap rather than break: they count this much farther away than the beach. */
 const SEAWALL_EXTRA = 60;
+const SURF_RANGE = 180;
+const surfStrength = (distance: number) => clamp(1 - (distance - 15) / (SURF_RANGE - 15), 0, 1);
 
 export interface ShoreInfo {
-  /** Metres to the shore that makes surf (0 over water). */
+  /** Metres to the shore that makes surf (0 at the water, Infinity outside earshot). */
   dist: number;
-  /** Unit direction toward it (0, 0 over water). */
+  /** Horizontal components of the unit direction toward it (0, 0 over water). */
   dirX: number;
   dirZ: number;
 }
@@ -120,23 +125,35 @@ export function countyCoast(country: Country): Float32Array {
   let segs = coasts.get(country);
   if (segs) return segs;
   const out: number[] = [];
-  for (const b of country.isles ? [country.bounds, country.isles] : [country.bounds]) traceCoast(country, b, out);
+  const ground = (x: number, z: number) => rectContains(LAKE, x, z) ? 0 : countryGround(country, x, z);
+  for (const b of country.isles ? [country.bounds, country.isles] : [country.bounds]) traceCoast(ground, b, out);
   segs = new Float32Array(out);
   coasts.set(country, segs);
   return segs;
 }
 
-function traceCoast(country: Country, b: Rect, out: number[]): void {
+function traceCoast(ground: (x: number, z: number) => number, b: Rect, out: number[]): void {
   const nx = Math.ceil((b.maxX - b.minX) / COAST_STEP);
   const nz = Math.ceil((b.maxZ - b.minZ) / COAST_STEP);
   const sx = (b.maxX - b.minX) / nx;
   const sz = (b.maxZ - b.minZ) / nz;
   const h = new Float32Array((nx + 1) * (nz + 1));
-  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) h[j * (nx + 1) + i] = countryGround(country, b.minX + i * sx, b.minZ + j * sz) - WATER_Y;
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) h[j * (nx + 1) + i] = ground(b.minX + i * sx, b.minZ + j * sz) - WATER_Y;
   const cut: number[] = [];
   // Where the edge from corner a to corner b crosses the waterline, if it does.
   const edge = (ha: number, hb: number, xa: number, za: number, xb: number, zb: number): void => {
     if (ha > 0 === hb > 0) return;
+    // A vertical quay drops straight from the pavement to the sea floor.
+    // Linear interpolation there can put the surf behind someone at the rail.
+    if (Math.abs(ha - hb) > COAST_STEP) for (let i = 0; i < 4; i++) {
+      const x = (xa + xb) / 2, z = (za + zb) / 2;
+      const h = ground(x, z) - WATER_Y;
+      if (h > 0 === ha > 0) {
+        xa = x; za = z; ha = h;
+      } else {
+        xb = x; zb = z; hb = h;
+      }
+    }
     const t = ha / (ha - hb);
     cut.push(xa + (xb - xa) * t, za + (zb - za) * t);
   };
@@ -152,7 +169,7 @@ function traceCoast(country: Country, b: Rect, out: number[]): void {
       edge(h[k + 1]!, h[k + nx + 2]!, x0 + sx, z0, x0 + sx, z0 + sz);
       edge(h[k + nx + 2]!, h[k + nx + 1]!, x0 + sx, z0 + sz, x0, z0 + sz);
       edge(h[k + nx + 1]!, h[k]!, x0, z0 + sz, x0, z0);
-      for (let c = 0; c < cut.length; c += 4) if (!rectContains(LAKE, (cut[c]! + cut[c + 2]!) / 2, (cut[c + 1]! + cut[c + 3]!) / 2)) out.push(cut[c]!, cut[c + 1]!, cut[c + 2]!, cut[c + 3]!);
+      for (let c = 0; c < cut.length; c += 4) out.push(cut[c]!, cut[c + 1]!, cut[c + 2]!, cut[c + 3]!);
     }
   }
 }
@@ -278,6 +295,85 @@ function nearestCoast(segs: Float32Array, x: number, z: number, o: ShoreInfo): S
   return o;
 }
 
+// Lakefront's valley, range and islands overlap. Trace the same merged surface
+// as the listener, only within earshot. A 96 m tile costs 25 × 25 soundings.
+const TILE = COAST_STEP * 24;
+const coastsByWorld = new WeakMap<StaticWorld, Map<number, Float32Array>>();
+const fresh = (x: number, z: number) => rectContains(LAKE, x, z) || rectContains(OPAL_BASIN, x, z);
+
+function shoreTile(world: StaticWorld, tiles: Map<number, Float32Array>, i: number, j: number, under: boolean): Float32Array {
+  // Keep the channel's two banks separate from the solid crest above them.
+  const key = ((i << 16) | (j & 0xffff)) * 2 + Number(under);
+  const tile = tiles.get(key);
+  if (tile) return tile;
+  const minX = i * TILE, minZ = j * TILE;
+  const segs: number[] = [];
+  const ground = (x: number, z: number) => fresh(x, z) ? 0 : world.baseGround(x, z, under ? WATER_Y : Infinity);
+  traceCoast(ground, { minX, minZ, maxX: minX + TILE, maxZ: minZ + TILE }, segs);
+  const coast = Float32Array.from(segs);
+  tiles.set(key, coast);
+  return coast;
+}
+
+/** The listener's level selects the roof or the channel in Cathedral Reach.
+ * The vertical part of the distance matters on cliffs and mountains. */
+export function listenerShore(world: StaticWorld, x: number, y: number, z: number, o: ShoreInfo): ShoreInfo {
+  const layout = world.layout;
+  if (layout.plan.name !== 'lakefront' || x >= layout.country.bounds.maxX) return bentShoreInfo(layout, x, z, o);
+  o.dirX = o.dirZ = 0;
+  const height = Math.max(0, y - WATER_Y);
+  if (!fresh(x, z) && world.baseGround(x, z, y) <= WATER_Y) {
+    o.dist = height;
+    return o;
+  }
+  o.dist = Infinity;
+  if (height >= SURF_RANGE) return o;
+  const roof = cavernCeiling(x, z);
+  const under = y < roof && roof < Infinity;
+  let tiles = coastsByWorld.get(world);
+  if (!tiles) coastsByWorld.set(world, tiles = new Map());
+  const radius = Math.sqrt(SURF_RANGE ** 2 - height ** 2);
+  const candidate = { dist: 0, dirX: 0, dirZ: 0 };
+  for (let j = Math.floor((z - radius) / TILE); j <= Math.floor((z + radius) / TILE); ++j) {
+    for (let i = Math.floor((x - radius) / TILE); i <= Math.floor((x + radius) / TILE); ++i) {
+      const tile = shoreTile(world, tiles, i, j, under);
+      if (!tile.length) continue;
+      nearestCoast(tile, x, z, candidate);
+      if (candidate.dist < o.dist) {
+        o.dist = candidate.dist;
+        o.dirX = candidate.dirX;
+        o.dirZ = candidate.dirZ;
+      }
+    }
+  }
+  // As with other close sources, centre the sound right at the water's edge.
+  // Higher up, project the direction down from the ledge into the stereo image.
+  const distance = Math.hypot(o.dist, height);
+  if (o.dist < 1) {
+    o.dirX = o.dirZ = 0;
+  } else if (o.dist < distance) {
+    o.dirX *= o.dist / distance;
+    o.dirZ *= o.dist / distance;
+  }
+  o.dist = distance;
+  return o;
+}
+
+let opalShore: Float32Array | undefined;
+
+/** Distance to the actual glacial water, including the rise up to the lookout. */
+export function opalGap(x: number, y: number, z: number): number {
+  if (!rectContains(OPAL_BASIN, x, z, LAKE_FAR)) return Infinity;
+  if (rectContains(OPAL_BASIN, x, z) && crownGround(x, z) <= WATER_Y) return 0;
+  if (!opalShore) {
+    const segs: number[] = [];
+    traceCoast(crownGround, OPAL_BASIN, segs);
+    opalShore = Float32Array.from(segs);
+  }
+  const lake = nearestCoast(opalShore, x, z, { dist: 0, dirX: 0, dirZ: 0 });
+  return Math.hypot(lake.dist, y - WATER_Y);
+}
+
 /** In a car the outside world is 8 dB down (and goes through a 900 Hz low-pass). */
 export const IN_CAR = dbToGain(-8);
 
@@ -299,7 +395,7 @@ export function ambienceTargets(i: AmbienceInput, out?: AmbienceLevels): Ambienc
   o.cityHum = k * m.hum * (0.72 + 0.28 * day);
   o.trafficWash = k * traffic;
   o.wind = k * clamp(m.wind + 0.75 * smoothstep(8, 45, height), 0, 1);
-  o.surf = k * Math.pow(clamp(1 - (shore - 15) / 165, 0, 1), 1.4);
+  o.surf = k * Math.pow(surfStrength(shore), 1.4);
   o.murmur = k * street * m.murmur * day;
   o.birds = k * m.birds * birdsTime;
   o.gulls = k * m.gulls * (0.3 + 0.7 * day);
@@ -308,9 +404,9 @@ export function ambienceTargets(i: AmbienceInput, out?: AmbienceLevels): Ambienc
   o.horns = k * m.horns * (0.25 + 0.75 * traffic) * (0.4 + 0.6 * day);
   o.siren = (i.wanted ?? 0) > 0 ? 0 : k * m.hum;
   o.moos = i.district === 'country' ? k * street * (0.4 + 0.6 * day) : 0;
-  // Lake Collines's loons wail and its ducks quack at dawn and dusk, from the water out to a few hundred metres; the campfire
-  // crackles within FIRE_RANGE of it while it burns.
+  // Loons and ducks replace gulls near fresh water. The campground's fire stays at Lake Collines.
   const lake = 1 - smoothstep(LAKE_NEAR, LAKE_FAR, Number.isFinite(i.lakeDist) ? i.lakeDist! : 1e4);
+  o.gulls *= 1 - lake;
   const twilight = Math.max(timeWindow(h, 4.8, 8.2, 0.9), timeWindow(h, 17.4, 20.8, 0.9));
   o.loons = k * lake * twilight;
   o.ducks = k * lake * (0.12 + 0.88 * twilight);
@@ -699,7 +795,7 @@ export class Ambience {
     if (this.fire.pan) g.set(this.fire.pan.pan, clamp(f.firePan ?? 0, -0.9, 0.9), now, 0.2, 0, 0.03);
     // The farther the surf, the darker it gets.
     const shore = Number.isFinite(f.shoreDist) ? f.shoreDist : 1e4;
-    g.set(this.surfFilter.frequency, 1200 + 4800 * clamp(1 - (shore - 15) / 165, 0, 1), now, 1);
+    g.set(this.surfFilter.frequency, 1200 + 4800 * surfStrength(shore), now, 1);
     if (this.surf.pan) g.set(this.surf.pan.pan, clamp(f.seaPan, -0.85, 0.85), now, 0.4, 0, 0.03);
     if (this.traffic.pan) g.set(this.traffic.pan.pan, clamp(f.trafficPan, -0.7, 0.7), now, 0.6, 0, 0.03);
     // Only the outside bed fades through the entrance. The projection shares

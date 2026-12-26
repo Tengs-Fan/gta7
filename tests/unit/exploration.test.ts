@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Sim } from '../../src/sim/sim';
 import { paintNames } from '../../src/ui/cityMap';
-import { Exploration, paintMist, paperMist } from '../../src/ui/exploration';
+import { Exploration, exploration, paintMist, paperMist } from '../../src/ui/exploration';
 import { blipOf, type MapImage } from '../../src/ui/mapRender';
+import { lakePlan } from '../../src/world/lakePlan';
+import { StaticWorld } from '../../src/world/staticWorld';
 import { makeSim, world } from './helpers';
 
 afterEach(() => {
@@ -22,6 +25,39 @@ function paper() {
 }
 
 describe('full map exploration', () => {
+  it('moves a saved Lakefront trail once with the coast, leaving a gap for the new range', () => {
+    const lake = new StaticWorld(undefined, lakePlan());
+    const open = () => {
+      const sim = new Sim({ world: lake, ambient: false, police: false });
+      return exploration(sim, sim.players[0]!);
+    };
+    const v1 = 'gta7.chart.v1.lakefront', v2 = 'gta7.chart.v2.lakefront';
+    const old = JSON.stringify([
+      { x: 32, z: 0 }, { x: -2304, z: 128 }, { x: -2336, z: 128 },
+      { x: -2688, z: -224 }, { x: -2656, z: -864 }, { x: -2816, z: 96 },
+    ]);
+    const values = new Map([[v1, old]]);
+    vi.stubGlobal('window', { localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    } });
+    const trip = open();
+    expect(values.get(v1)).toBe(old);
+    expect(JSON.parse(values.get(v2)!)).toEqual([
+      { x: 32, z: 0 }, { x: -2304, z: 128 }, { x: -3104, z: 128 },
+      { x: -3456, z: -224 }, { x: -3424, z: -864 }, { x: -3584, z: 96 },
+    ]);
+    expect(trip.known({ x: -3456, z: -224 })).toBe(true);
+    expect(trip.known({ x: -2688, z: -224 })).toBe(false);
+    const range = { x: -2688, z: 128 };
+    expect(trip.known(range)).toBe(false);
+    trip.visit(range);
+    const again = open();
+    expect(again.size).toBe(7);
+    expect(again.distanceToTrail(range.x, range.z)).toBe(0);
+    expect(again.distanceToTrail(-3584, 96)).toBe(0);
+  });
+
   it('prints opaque blank paper beyond the discovered trail, independent of the underlying terrain', () => {
     const terrain = vi.spyOn(world(), 'baseGround');
     const trip = new Exploration(world());

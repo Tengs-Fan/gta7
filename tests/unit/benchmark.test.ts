@@ -7,7 +7,8 @@ import type { Game } from '../../src/game';
 import { CameraController } from '../../src/render/camera';
 import { neutralInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
-import { BRIDGE_BOX, kestrelSnow, LODGE } from '../../src/world/country/kestrel';
+import { BRIDGE_BOX, LODGE } from '../../src/world/country/kestrel';
+import { mountainSnow } from '../../src/world/country/mountainSnow';
 
 describe('High graphics test', () => {
   it('retains stalls in the delivered FPS and separates CPU time from wall time', () => {
@@ -68,6 +69,9 @@ describe('High graphics test', () => {
       if (elapsed >= 190_000) throw new Error('High test ran longer than its advertised three minutes.');
       const { player: input, ui } = driver.read();
       if (ui.camera) cameraCtl.cameraKey(sim);
+      const aim = cameraCtl.rayFor();
+      input.aimOrigin = aim.origin;
+      input.aimDir = aim.dir;
       input.cameraYaw = cameraCtl.yaw;
       sim.update(dt, input);
       cameraCtl.update(dt, sim, false);
@@ -86,7 +90,7 @@ describe('High graphics test', () => {
         if (label === 'narrows-drive' || label === 'driver-narrows') {
           expect(segment.westMetres).toBeGreaterThan(185);
           expect(segment.westMetres).toBeLessThan(210);
-          expect(sim.playerPos().x).toBeLessThan(-2450);
+          expect(sim.playerPos().x).toBeLessThan(-3218);
           expect(sim.player.vehicle!.forwardSpeed).toBeCloseTo(25, 0);
         }
         const { x, y, z } = camera.position;
@@ -124,7 +128,7 @@ describe('High graphics test', () => {
         } else if (label === 'kestrel-lodge') {
           expect(sim.activities.busy).toBe(false);
           expect(sim.weather.state).toMatchObject({ rain: 1, wet: 1 });
-          expect(kestrelSnow(x, y, z)).toBe(1);
+          expect(mountainSnow(x, y, z)).toBe(1);
           // Centre the open hall in the view, with room above the player for the gable.
           expect(Math.abs(x + dir.x * (LODGE.z + 8 - z) / dir.z - LODGE.x)).toBeLessThan(2);
           expect(dir.y).toBeGreaterThan(0);

@@ -1,8 +1,10 @@
 // Mount Kestrel, west of the Valley and north across the channel from Raven Head.
 // Carve the road, lodge and trails into the rock once. Wheels, footsteps, the map and the
 // terrain renderer use the same triangle of that two-metre survey at every point.
+import { PACIFIC_OFFSET } from './coastalSurvey';
 import { clamp, lerp, smoothstep } from '../../core/math';
 import { SLIDES } from '../bluffs';
+import { mountainSurvey } from './mountainSurvey';
 import { SEABED_Y, WATER_Y } from '../constants';
 import { mkRect, rectContains, type Rect } from '../layout';
 import { BRIDGE_BOX } from './kestrelBridge';
@@ -22,14 +24,8 @@ export {
 } from './kestrelRoute';
 
 export const KESTREL = 'Mount Kestrel';
-export const KESTREL_BOX = mkRect(-3008, -1024, -2432, -608);
+export const KESTREL_BOX = mkRect(-3776, -1024, -3200, -608);
 export const KESTREL_STEP = 2;
-
-/** Fraction of a shower falling as snow at this point on the mountain. */
-export function kestrelSnow(x: number, y: number, z: number): number {
-  if (y <= 103 || !rectContains(KESTREL_BOX, x, z)) return 0;
-  return smoothstep(103, 129, y);
-}
 
 const { minX, minZ, maxX, maxZ } = KESTREL_BOX;
 const nx = (maxX - minX) / KESTREL_STEP + 1;
@@ -37,13 +33,13 @@ const nz = (maxZ - minZ) / KESTREL_STEP + 1;
 
 // Headlands, coves below the two lookouts, a steep north wall, a low shingle beach by the bridge.
 const coast = new Float64Array([
-  -2991, -775, -2972, -809, -2978, -852, -2959, -863, -2940, -898, -2915, -925, -2901, -917,
-  -2874, -972, -2843, -997, -2816, -976, -2792, -1005, -2750, -1007, -2728, -1010, -2689, -992, -2662, -984,
-  -2626, -998, -2611, -972, -2586, -980, -2564, -945, -2520, -939, -2490, -911, -2495, -884,
-  -2470, -870, -2449, -853, -2458, -821, -2441, -790, -2446, -748, -2463, -731, -2479, -690,
-  -2514, -686, -2562, -661, -2586, -680, -2603, -654, -2638, -656, -2654, -638, -2706, -618,
-  -2741, -627, -2775, -620, -2823, -642, -2865, -638, -2877, -651, -2937, -646, -2986, -684,
-  -2971, -722, -2991, -747,
+  -3759, -775, -3740, -809, -3746, -852, -3727, -863, -3708, -898, -3683, -925, -3669, -917,
+  -3642, -972, -3611, -997, -3584, -976, -3560, -1005, -3518, -1007, -3496, -1010, -3457, -992, -3430, -984,
+  -3394, -998, -3379, -972, -3354, -980, -3332, -945, -3288, -939, -3258, -911, -3263, -884,
+  -3238, -870, -3217, -853, -3226, -821, -3209, -790, -3214, -748, -3231, -731, -3247, -690,
+  -3282, -686, -3330, -661, -3354, -680, -3371, -654, -3406, -656, -3422, -638, -3474, -618,
+  -3509, -627, -3543, -620, -3591, -642, -3633, -638, -3645, -651, -3705, -646, -3754, -684,
+  -3739, -722, -3759, -747,
 ]);
 const land = new OutlineIndex([coast]);
 const shore = new LineIndex([Float64Array.of(...coast, coast[0]!, coast[1]!)], 78);
@@ -54,13 +50,13 @@ const trailLength = lineLength(KESTREL_TRAIL);
 // act as additional elevations so the road needs shallow cuts even on steep faces.
 function survey(): Float64Array {
   const points = [
-    [-2952, -706, 22], [-2941, -771, 39], [-2947, -839, 73], [-2917, -875, 105], [-2882, -897, 138],
-    [-2868, -938, 149], [-2842, -949, 154], [-2816, -925, 138], [-2799, -933, 152], [-2790, -964, 174],
-    [-2753, -976, 153], [-2723, -954, 158], [-2686, -969, 145], [-2652, -950, 131], [-2622, -943, 157],
-    [-2573, -924, 139], [-2549, -887, 122], [-2506, -862, 100], [-2463, -839, 79], [-2473, -775, 71],
-    [-2843, -704, 29], [-2776, -693, 32], [-2718, -681, 24], [-2662, -688, 26], [-2537, -703, 32],
-    [-2892, -771, 53], [-2821, -792, 92], [-2773, -770, 56], [-2700, -757, 73], [-2602, -755, 69],
-    [-2815, -839, 129], [-2735, -857, 123], [-2669, -823, 95], [-2555, -837, 97], [-2708, -924, 136],
+    [-3720, -706, 22], [-3709, -771, 39], [-3715, -839, 73], [-3685, -875, 105], [-3650, -897, 138],
+    [-3636, -938, 149], [-3610, -949, 154], [-3584, -925, 138], [-3567, -933, 152], [-3558, -964, 174],
+    [-3521, -976, 153], [-3491, -954, 158], [-3454, -969, 145], [-3420, -950, 131], [-3390, -943, 157],
+    [-3341, -924, 139], [-3317, -887, 122], [-3274, -862, 100], [-3231, -839, 79], [-3241, -775, 71],
+    [-3611, -704, 29], [-3544, -693, 32], [-3486, -681, 24], [-3430, -688, 26], [-3305, -703, 32],
+    [-3660, -771, 53], [-3589, -792, 92], [-3541, -770, 56], [-3468, -757, 73], [-3370, -755, 69],
+    [-3583, -839, 129], [-3503, -857, 123], [-3437, -823, 95], [-3323, -837, 97], [-3476, -924, 136],
   ].flat();
   for (let s = 0; s < KESTREL_LENGTH; s += 20) {
     const p = kestrelPoint(s);
@@ -73,18 +69,18 @@ function survey(): Float64Array {
 // The high broken spine behind the walkable summit. Each tooth has a long buttress
 // falling down one face and a short, much steeper face towards its neighbour.
 const crags = [
-  [-2891, -897, 157, 0.33], [-2865, -909, 187, 0.11], [-2844, -925, 216, -0.36],
-  [-2824, -933, 191, -0.44], [-2795, -957, 197, -0.05], [-2696, -972, 171, -0.25],
-  [-2615, -942, 186, -0.37], [-2581, -905, 171, 0.32], [-2537, -886, 147, 0.72],
-  [-2900, -793, 118, 0.4], [-2855, -789, 133, 0.31], [-2828, -798, 123, 0.23],
-  [-2766, -851, 141, -0.43], [-2534, -845, 113, 0.31],
+  [-3659, -897, 157, 0.33], [-3633, -909, 187, 0.11], [-3612, -925, 216, -0.36],
+  [-3592, -933, 191, -0.44], [-3563, -957, 197, -0.05], [-3464, -972, 171, -0.25],
+  [-3383, -942, 186, -0.37], [-3349, -905, 171, 0.32], [-3305, -886, 147, 0.72],
+  [-3668, -793, 118, 0.4], [-3623, -789, 133, 0.31], [-3596, -798, 123, 0.23],
+  [-3534, -851, 141, -0.43], [-3302, -845, 113, 0.31],
 ] as const;
 
 function mountainside(x: number, z: number, stations: Float64Array): number {
   const coastDist = shore.dist(x, z) * (land.contains(x, z) ? 1 : -1);
   if (coastDist < -14) return SEABED_Y;
-  const stone = valueNoise(x, z, 8, 913) - 0.5;
-  const cracks = valueNoise(x, z, 17, 743) - 0.5;
+  const stone = valueNoise(x + PACIFIC_OFFSET, z, 8, 913) - 0.5;
+  const cracks = valueNoise(x + PACIFIC_OFFSET, z, 17, 743) - 0.5;
   const bank = coastDist + 10 * cracks + 5 * stone;
   if (bank <= 0) return Math.max(SEABED_Y, WATER_Y + bank);
   // Inverse-distance interpolation. A 17 m radius lets neighbouring readings blend across a shoulder.
@@ -96,8 +92,8 @@ function mountainside(x: number, z: number, stations: Float64Array): number {
   }
   let h = sum / weight;
   // Erosion follows the grain of the rock. Narrow ribs remain on the faces between gullies.
-  const folds = valueNoise(x, z, 41, 361) - 0.5;
-  const grain = x + z * 0.37 + 14 * folds;
+  const folds = valueNoise(x + PACIFIC_OFFSET, z, 41, 361) - 0.5;
+  const grain = x + PACIFIC_OFFSET + z * 0.37 + 14 * folds;
   for (const [px, pz, crest, skew] of crags) {
     const a = x - px, b = z - pz;
     const reach = Math.max(Math.abs(a), Math.abs(b));
@@ -148,7 +144,7 @@ function sculpt(x: number, z: number, y: number): number {
   }
   // Meet the bridge level, then drop below its solid north abutment.
   if (z >= -628) {
-    const apron = lerp(8 - 0.8 * (z + 628), y, smoothstep(6, 16, Math.abs(x + 2712)));
+    const apron = lerp(8 - 0.8 * (z + 628), y, smoothstep(6, 16, Math.abs(x + 3480)));
     return lerp(apron, SEABED_Y, smoothstep(-616, maxZ, z));
   }
   const top = Math.min(padGap(LODGE_PAD, x, z), padGap(TRAM_PADS[1], x, z),
@@ -171,15 +167,15 @@ function sculpt(x: number, z: number, y: number): number {
 // down into the water, so a dinghy can tuck between them but never through one.
 // x, z, half widths, height, horizontal shear per metre along z.
 const benches = [
-  [-2980, -778, 17, 15, 12, 0.2], [-2986, -854, 10, 14, 11, -0.42], [-2956, -882, 18, 16, 17, -0.25],
-  [-2886, -957, 15, 12, 9, -0.25], [-2873, -967, 18, 13, 28, 0.47], [-2850, -990, 20, 9, 8, -0.4],
-  [-2805, -995, 12, 15, 7, -0.28], [-2796, -1007, 10, 8, 14, -0.37],
-  [-2712, -998, 27, 13, 14, 0.5], [-2692, -988, 17, 17, 44, -0.82], [-2670, -1001, 7, 8, 17, -0.22],
-  [-2606, -985, 17, 13, 11, 0.52], [-2578, -963, 20, 17, 16, 0.12],
-  [-2509, -904, 16, 21, 26, -0.57], [-2479, -874, 11, 14, 6, 0.38], [-2467, -830, 14, 16, 14, -0.21],
-  [-2444, -821, 6, 8, 7, -0.05], [-2449, -799, 9, 10, 8, 0.29], [-2453, -782, 12, 10, 54, 0.29],
-  [-2454, -766, 14, 14, 29, -0.64], [-2449, -757, 11, 14, 9, -0.18], [-2459, -752, 15, 10, 34, 0.65],
-  [-2468, -739, 18, 9, 8, 0.65], [-2512, -693, 12, 9, 9, 0.68],
+  [-3748, -778, 17, 15, 12, 0.2], [-3754, -854, 10, 14, 11, -0.42], [-3724, -882, 18, 16, 17, -0.25],
+  [-3654, -957, 15, 12, 9, -0.25], [-3641, -967, 18, 13, 28, 0.47], [-3618, -990, 20, 9, 8, -0.4],
+  [-3573, -995, 12, 15, 7, -0.28], [-3564, -1007, 10, 8, 14, -0.37],
+  [-3480, -998, 27, 13, 14, 0.5], [-3460, -988, 17, 17, 44, -0.82], [-3438, -1001, 7, 8, 17, -0.22],
+  [-3374, -985, 17, 13, 11, 0.52], [-3346, -963, 20, 17, 16, 0.12],
+  [-3277, -904, 16, 21, 26, -0.57], [-3247, -874, 11, 14, 6, 0.38], [-3235, -830, 14, 16, 14, -0.21],
+  [-3212, -821, 6, 8, 7, -0.05], [-3217, -799, 9, 10, 8, 0.29], [-3221, -782, 12, 10, 54, 0.29],
+  [-3222, -766, 14, 14, 29, -0.64], [-3217, -757, 11, 14, 9, -0.18], [-3227, -752, 15, 10, 34, 0.65],
+  [-3236, -739, 18, 9, 8, 0.65], [-3280, -693, 12, 9, 9, 0.68],
 ] as const;
 
 function seaBenches(h: Float32Array): void {
@@ -195,7 +191,7 @@ function seaBenches(h: Float32Array): void {
         const x = minX + i * KESTREL_STEP;
         if (x > x0 + rx * 1.3) break;
         const u = (x - x0) / rx;
-        const crack = valueNoise(x, z, 6, 548) - 0.5;
+        const crack = valueNoise(x + PACIFIC_OFFSET, z, 6, 548) - 0.5;
         const edge = Math.max(Math.abs(u), Math.abs(v), 0.68 * Math.abs(v + u), 0.86 * Math.abs(v - u)) + 0.32 * crack;
         const crown = high * (0.92 - 0.36 * u + 0.19 * v) + 6 * crack;
         const at = j * nx + i;
@@ -205,8 +201,7 @@ function seaBenches(h: Float32Array): void {
   }
 }
 
-const court = mkRect(-2650, -891, -2614, -866);
-let heights: Float32Array | undefined;
+const court = mkRect(-3418, -891, -3382, -866);
 function bakeHeight(): Float32Array {
   const data = new Float32Array(nx * nz).fill(SEABED_Y);
   const stations = survey();
@@ -219,20 +214,7 @@ function bakeHeight(): Float32Array {
   return data;
 }
 
-/** Same diagonal as GeoBuilder.heightGridWhere. The road and crags are both part of the ground. */
-export function kestrelGround(x: number, z: number): number {
-  if (x < minX || x > maxX || z < minZ || z > maxZ) return SEABED_Y;
-  const h = heights ??= bakeHeight();
-  const u = (x - minX) / KESTREL_STEP;
-  const v = (z - minZ) / KESTREL_STEP;
-  const i = Math.min(Math.floor(u), nx - 2);
-  const j = Math.min(Math.floor(v), nz - 2);
-  const a = i + j * nx;
-  const du = u - i;
-  const dv = v - j;
-  if (du + dv < 1) return h[a]! * (1 - du - dv) + h[a + 1]! * du + h[a + nx]! * dv;
-  return h[a + nx + 1]! * (du + dv - 1) + h[a + 1]! * (1 - dv) + h[a + nx]! * (1 - du);
-}
+export const { ground: kestrelGround, top: kestrelTop, ray: kestrelRay } = mountainSurvey(KESTREL_BOX, KESTREL_STEP, bakeHeight);
 
 let outlines: Float64Array[][] | undefined;
 export function kestrelContours(): Float64Array[][] {
@@ -244,18 +226,6 @@ export function isKestrel(x: number, z: number): boolean {
   return rectContains(KESTREL_BOX, x, z) && kestrelGround(x, z) > WATER_Y;
 }
 
-/** Highest lattice vertex under a helicopter's rotor, including the edges of the cells it overlaps. */
-export function kestrelTop(x: number, z: number, radius: number): number {
-  const h = heights ??= bakeHeight();
-  const i0 = Math.max(0, Math.floor((x - radius - minX) / KESTREL_STEP));
-  const i1 = Math.min(nx - 1, Math.ceil((x + radius - minX) / KESTREL_STEP));
-  const j0 = Math.max(0, Math.floor((z - radius - minZ) / KESTREL_STEP));
-  const j1 = Math.min(nz - 1, Math.ceil((z + radius - minZ) / KESTREL_STEP));
-  let top = SEABED_Y;
-  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) top = Math.max(top, h[i + j * nx]!);
-  return top;
-}
-
 /** Loose faces shed cars and people by the same rule as Azur Point. */
 export function kestrelSlide(x: number, z: number): { x: number; z: number; slope: number } | null {
   if (rectContains(BRIDGE_BOX, x, z) || kestrelGround(x, z) <= WATER_Y) return null;
@@ -263,31 +233,4 @@ export function kestrelSlide(x: number, z: number): { x: number; z: number; slop
   const gz = (kestrelGround(x, z + 1) - kestrelGround(x, z - 1)) / 2;
   const slope = Math.hypot(gx, gz);
   return slope > SLIDES ? { x: -gx / slope, z: -gz / slope, slope } : null;
-}
-
-/** First hit of the actual terrain triangles. Between consecutive crossings of x, z or x+z
- * lattice lines, the vertical clearance over a triangle changes linearly. */
-export function kestrelRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t0: number, t1: number): number {
-  const x = ox + dx * t0, z = oz + dz * t0;
-  if (Math.max(x, ox + dx * t1) < minX || Math.min(x, ox + dx * t1) > maxX ||
-      Math.max(z, oz + dz * t1) < minZ || Math.min(z, oz + dz * t1) > maxZ) return -1;
-  const next = (u: number, speed: number) => {
-    if (speed === 0) return Infinity;
-    const f = Math.sign(speed) * u / KESTREL_STEP;
-    return t0 + (Math.floor(f) + 1 - f) * KESTREL_STEP / Math.abs(speed);
-  };
-  let tx = next(x, dx), tz = next(z, dz), td = next(x + z, dx + dz);
-  let t = t0, prev = t0, above = 0;
-  for (;;) {
-    const ground = kestrelGround(ox + dx * t, oz + dz * t);
-    const d = oy + dy * t - ground;
-    if (d < 0 && ground > WATER_Y) return above > 0 ? prev + (t - prev) * above / (above - d) : t;
-    if (t >= t1) return -1;
-    above = d;
-    prev = t;
-    t = Math.min(tx, tz, td, t1);
-    if (t === tx) tx += KESTREL_STEP / Math.abs(dx);
-    if (t === tz) tz += KESTREL_STEP / Math.abs(dz);
-    if (t === td) td += KESTREL_STEP / Math.abs(dx + dz);
-  }
 }

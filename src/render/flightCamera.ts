@@ -85,16 +85,23 @@ export class FlightCamera {
       if (reduced) camera.up.lerp(UP, 0.78).normalize();
       target.copy(camera.position).add(dir);
     } else {
-      const t = job.elapsed;
-      const raised = smoothstep(17, 36, t) * (1 - smoothstep(92, 110, t));
-      const air = smoothstep(24, 40, t) * (1 - smoothstep(87, 103, t));
+      const t = job.elapsed, remaining = FLIGHT_TIME - t;
+      const raised = smoothstep(17, 36, t) * smoothstep(18, 36, remaining);
+      const air = smoothstep(24, 40, t) * smoothstep(25, 41, remaining);
       // Once over land we arc towards the wing for a view over the valley.
       // At either berth we approach the aircraft from the water, clear of the pier.
-      const dock = 1 - smoothstep(1, 14, Math.min(t, FLIGHT_TIME - t));
+      const dock = 1 - smoothstep(1, 14, Math.min(t, remaining));
       const side = job.from ? -1 : 1;
-      const sweep = reduced ? 0 : side * air * (0.93 + 0.52 * Math.cos((t - 42) * 0.132));
+      // Track the same sights in reverse. Look along the wing over the castle
+      // and Raven Head, then forward between the rows of ridge turbines.
+      const crossing = job.from ? remaining : t;
+      const valley = reduced ? 0 : 1 - smoothstep(0, 20, Math.abs(crossing - 66));
+      const peaks = reduced ? 0 : 1 - smoothstep(1, 12, Math.abs(crossing - 88));
+      const sweep = reduced ? 0 : side * air * (1.4 - 0.8 * valley);
       const yaw = p.heading + lerp(sweep, 1.42, dock) + this.yaw;
-      const down = clamp(0.22 + 0.15 * raised - this.pitch, lerp(0.115, -0.48, raised), 1.25);
+      // Rise just enough to see the crop circles over the wing. The summits
+      // rise above the aircraft, so ease the horizon down across the saddle.
+      const down = clamp(0.22 + 0.15 * raised + 0.22 * valley - 0.5 * peaks - this.pitch, lerp(0.115, -0.48, raised), 1.25);
       const distance = 20 + 7 * raised - 3 * dock;
       const back = distance * Math.cos(down);
       target.copy(frame.position);

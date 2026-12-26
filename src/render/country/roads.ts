@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { CROSSWALK_W, LANE_W } from '../../world/constants';
 import { onCountyLand } from '../../world/country';
+import { CROWN_EAST } from '../../world/country/crownRoute';
 import { narrowsRise, SPAN, SPAN_STEP } from '../../world/country/narrows';
 import { mkRect } from '../../world/layout';
 import type { RoadNode } from '../../world/roads';
@@ -89,9 +90,16 @@ export function buildCountryRoads(view: CountryView): void {
       const s0 = box(first);
       const total = pts[pts.length - 1]!.s;
       const s1 = total - box(last);
-      ribbon(asphalt, ranges, pts, s0, s1, -half, half, ASPHALT_Y, uv);
-      for (const [o0, o1] of [[-half - SHOULDER_OUT, -half + 0.05], [half - 0.05, half + SHOULDER_OUT]] as const) shoulder(gravel, gravelIn, land, pts, s0, s1, o0, o1, dirtUv.scale);
-      for (const o of [-(half - 0.35), half - 0.35]) line(white, pts, s0, s1, o, 0.1, false);
+      // The climbing part of Pacific Way is painted directly on the mountain triangles.
+      // Stop the flat ribbons at the two tangent joints, leaving both junctions intact.
+      const pass = road.name === 'Pacific Way' && first.x < SPAN.minX && last.x > CROWN_EAST;
+      const west = SPAN.maxX - first.x, east = total - (last.x - CROWN_EAST);
+      const pieces = pass ? [[s0, west], [east, s1]] as const : [[s0, s1]] as const;
+      for (const [a, b] of pieces) {
+        ribbon(asphalt, ranges, pts, a, b, -half, half, ASPHALT_Y, uv);
+        for (const [o0, o1] of [[-half - SHOULDER_OUT, -half + 0.05], [half - 0.05, half + SHOULDER_OUT]] as const) shoulder(gravel, gravelIn, land, pts, a, b, o0, o1, dirtUv.scale);
+        for (const o of [-(half - 0.35), half - 0.35]) line(white, pts, a, b, o, 0.1, false);
+      }
       const centre = s0 + CROSSWALK_W;
       const stop = s1 - CROSSWALK_W;
       if (road.lanes === 2) {
@@ -100,7 +108,7 @@ export function buildCountryRoads(view: CountryView): void {
         for (const o of [-0.18, 0.18]) line(yellow, pts, centre, stop, o, 0.12, false, (v) => v.radius < Infinity);
         line(yellow, pts, centre, stop, 0, 0.13, true, (v) => v.radius === Infinity);
       } else {
-        line(yellow, pts, centre, stop, 0, 0.13, true);
+        for (const [a, b] of pieces) line(yellow, pts, Math.max(centre, a), Math.min(stop, b), 0, 0.13, true);
       }
       // Stop lines at a county junction's signal or stop sign, across the half coming in.
       const stopFrom = (n: RoadNode, from: RoadNode) => n.signal || (n.stops & (1 << n.neighbors.indexOf(from.id))) !== 0;
@@ -195,6 +203,7 @@ function ribbon(g: GeoBuilder, ranges: GroundRange[], pts: Vertex[], s0: number,
   for (let k = 1; k < pts.length; k++) {
     const a = pts[k - 1]!;
     const b = pts[k]!;
+    if (a.s >= s1 || b.s <= s0) continue;
     // Pacific Way crosses in a single straight stretch. Follow the curved deck between the two ends.
     if (a.x <= SPAN.minX && b.x >= SPAN.maxX && a.z === b.z && a.z >= SPAN.minZ && a.z <= SPAN.maxZ) {
       for (let x = SPAN.minX; x <= SPAN.maxX; x += SPAN_STEP) cuts.push(a.s + x - a.x);

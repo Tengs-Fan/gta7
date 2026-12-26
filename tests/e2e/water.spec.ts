@@ -66,7 +66,7 @@ test.describe('the sea', () => {
       const g = (window as Api).__gta7;
       g.setClockRate(0);
       g.setTime(20);
-      g.place(-2940, 70, 1.43);
+      g.place(-3708, 70, 1.43);
       g.game.renderer.cameraCtl.reset(g.sim);
       g.setCamera(1.43, -0.08);
     });

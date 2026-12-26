@@ -1,4 +1,5 @@
 // Temperate stands between the switchbacks, thinning to scrub and granite on the ridge.
+import { PACIFIC_OFFSET } from './coastalSurvey';
 import { smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { addProp, mkRect, rectContains, type CityLayout } from '../layout';
@@ -13,7 +14,7 @@ import {
 
 const [lower, upper] = TRAM_STOPS;
 const lift = new LineIndex([Float64Array.of(lower.x, lower.z, upper.x, upper.z)], 16);
-const jumps = new LineIndex([Float64Array.of(-2695, -719, -2644, -699), Float64Array.of(-2800, -873, -2856, -812)], 6);
+const jumps = new LineIndex([Float64Array.of(-3463, -719, -3412, -699), Float64Array.of(-3568, -873, -3624, -812)], 6);
 const turn = Math.PI * 2;
 const rootRing = Array.from({ length: 20 }, (_, i) => [Math.cos(i * turn / 20), Math.sin(i * turn / 20)] as const);
 
@@ -52,7 +53,7 @@ export function plantKestrel(layout: CityLayout): void {
     const m = slope(x, z);
     if (m > 1.08) continue;
     const alpine = smoothstep(92, 153, y);
-    if (!rng.chance((0.35 + valueNoise(x, z, 31, 676)) * (1 - alpine))) continue;
+    if (!rng.chance((0.35 + valueNoise(x + PACIFIC_OFFSET, z, 31, 676)) * (1 - alpine))) continue;
     const size = rng.range(0.82, 1.97) * (1 - alpine * 0.37);
     const kind = y < 60 && rng.chance(0.08) ? 'tree' : 'pine';
     // The trunks are open at the foot. Set the downhill edge of the root flare

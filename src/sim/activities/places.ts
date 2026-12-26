@@ -109,10 +109,10 @@ export function places(world: StaticWorld): Places {
   }
   if (world.layout.plan.name === 'lakefront') {
     // Beside the trailhead sign, aimed straight at the start line 15 m north and 7 m west.
-    p.depots.push({ kind: 'sportbike', name: 'Seawall Sprint', x: -2733, z: -50, heading: Math.atan2(-7, -15) });
+    p.depots.push({ kind: 'sportbike', name: 'Seawall Sprint', x: -3501, z: -50, heading: Math.atan2(-7, -15) });
     // A ride home whichever way the player took the cable.
-    p.depots.push({ kind: 'sportbike', name: 'Beat the Tram', x: -2701.2, z: -660, heading: -0.482 });
-    p.depots.push({ kind: 'sportbike', name: 'Kestrel Lodge', x: -2632, z: -892, heading: -Math.PI / 2 });
+    p.depots.push({ kind: 'sportbike', name: 'Beat the Tram', x: -3469.2, z: -660, heading: -0.482 });
+    p.depots.push({ kind: 'sportbike', name: 'Kestrel Lodge', x: -3400, z: -892, heading: -Math.PI / 2 });
   }
   cache.set(world, p);
   return p;

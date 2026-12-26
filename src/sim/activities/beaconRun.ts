@@ -1,6 +1,7 @@
 // Marine Works hires the Cedar Pier launch for the evening rounds. The contract pays for
 // lights checked, plus the fast and clean bonuses, only when the boat ties up in Glass Inlet.
 import { formatMoney, formatTime, pointSegDist } from '../../core/math';
+import { CAVERN } from '../../world/country/cavern';
 import { CEDAR_LANDING, CEDAR_PIER_HEAD } from '../../world/country/harbour';
 import { INLET_SLIPS, SLIPWAY } from '../../world/country/inlet';
 import { rectContains } from '../../world/layout';
@@ -41,28 +42,28 @@ const station = (x: number, z: number, radius: number, label: string) => ({ x, z
 /** Clockwise around the island. Leave a straight line under the Narrows, room to turn
  * on the open coast, then narrow the pair at Glass Gap for a straight approach to the slip. */
 export const BEACONS = [
-  station(-3012, -64, 17, 'West beach'),
-  station(-3024, -307, 18, 'Raven Head'),
-  station(-2952, -426, 18, 'Northwest turn'),
-  station(-2818, -493, 18, 'North Point'),
-  station(-2645, -455, 17, 'North ridge'),
-  station(-2480, -397, 18, 'East bluff'),
-  station(-2409, -242, 17, 'Outer channel'),
-  station(-2450, -96, 17, 'Inner channel'),
-  station(-2390, 50, 19, 'Bridge approach'),
-  station(-2384, 153, 18, 'The Narrows'),
-  station(-2352, 289, 18, 'Tideglass'),
-  station(-2385, 394, 19, 'South cove'),
-  station(-2396, 512, 19, 'Kiln Point'),
-  station(-2490, 619, 18, 'Outer shoal'),
-  station(-2634, 646, 18, 'South bank'),
-  station(-2770, 584, 16, 'Inside turn'),
-  station(-2923, 542, 17, 'West bluff'),
-  station(-3007, 455, 19, 'Foundry bend'),
-  station(-3003, 357, 19, 'Inlet mouth'),
-  station(-2932, 302, 18, 'Glass Inlet'),
-  station(-2826, 319, 15, 'Sail Loft'),
-  station(-2740, 322, 12, 'Glass Gap'),
+  station(-3780, -64, 17, 'West beach'),
+  station(-3792, -307, 18, 'Raven Head'),
+  station(-3720, -426, 18, 'Northwest turn'),
+  station(-3586, -493, 18, 'North Point'),
+  station(-3413, -455, 17, 'North ridge'),
+  station(-3248, -397, 18, 'East bluff'),
+  station(-3190, -242, 17, CAVERN),
+  station(-3196, -96, 17, 'South portal'),
+  station(-3158, 50, 19, 'Bridge approach'),
+  station(-3152, 153, 18, 'The Narrows'),
+  station(-3120, 289, 18, 'Tideglass'),
+  station(-3153, 394, 19, 'South cove'),
+  station(-3164, 512, 19, 'Kiln Point'),
+  station(-3258, 619, 18, 'Outer shoal'),
+  station(-3402, 646, 18, 'South bank'),
+  station(-3538, 584, 16, 'Inside turn'),
+  station(-3691, 542, 17, 'West bluff'),
+  station(-3775, 455, 19, 'Foundry bend'),
+  station(-3771, 357, 19, 'Inlet mouth'),
+  station(-3700, 302, 18, 'Glass Inlet'),
+  station(-3594, 319, 15, 'Sail Loft'),
+  station(-3508, 322, 12, 'Glass Gap'),
   station(slip.minX - 3.5, slip.minZ + 10, 2.8, SLIPWAY),
 ] as const;
 export const BERTH = BEACONS.length - 1;

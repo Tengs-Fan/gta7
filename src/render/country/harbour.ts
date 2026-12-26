@@ -31,8 +31,8 @@ export function buildHarbour(view: CountryView): void {
       for (const dir of [-1, 1]) {
         for (let j = -4.6; j < 4.6; j += 1) {
           const a = dir === 1 ? 5.5 : -8.5;
-          if (COLUMNS.includes(x + dir * 100) || (dir > 0 && x === -2540 && z === 116)) paint.flat(x + a, z + j, x + a + 3, z + j + 0.49, 0.03, uv);
-          if (ROWS.includes(z + dir * 100) || (dir > 0 && x === -2540 && z === 216)) paint.flat(x + j, z + a, x + j + 0.49, z + a + 3, 0.03, uv);
+          if (COLUMNS.includes(x + dir * 100) || (dir > 0 && x === -3308 && z === 116)) paint.flat(x + a, z + j, x + a + 3, z + j + 0.49, 0.03, uv);
+          if (ROWS.includes(z + dir * 100) || (dir > 0 && x === -3308 && z === 216)) paint.flat(x + j, z + a, x + j + 0.49, z + a + 3, 0.03, uv);
         }
       }
     }
@@ -43,7 +43,7 @@ export function buildHarbour(view: CountryView): void {
   // The seawall walk changes to timber along the water's edge. Its opening between
   // the pines frames the view of the market when you turn in from the water.
   const planks = new GeoBuilder(false);
-  planks.flat(QUAY.minX, QUAY.minZ, -2871, QUAY.maxZ, CURB_H + 0.004, { kind: 'world', scale: 3 });
+  planks.flat(QUAY.minX, QUAY.minZ, -3639, QUAY.maxZ, CURB_H + 0.004, { kind: 'world', scale: 3 });
   view.add(planks.build(), view.city.wet.patch(view.city.surface('wood')), { name: 'cedar-boardwalk', split: false });
   buildCedarGardens(view);
   buildCedarStalls(view);

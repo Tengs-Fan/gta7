@@ -1,5 +1,6 @@
 // A place to stay at the far end of the drive. Use the regular slot picker and save restrictions.
 // Western autosaves (for example, a finish at Raven Head) resume here too.
+import { CROWN } from '../world/country/crown';
 import { HARBOUR, harbourZone } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT } from '../world/country/inlet';
 import { RAVEN } from '../world/country/raven';
@@ -8,7 +9,7 @@ import type { Marker } from './interactions';
 import { registerSaveCodec } from './saveExt';
 
 export const WEST_END: Marker = {
-  id: 'west_end', kind: 'save', blip: 'safehouse', ref: 'west_end', x: -2829.3, z: 144.85,
+  id: 'west_end', kind: 'save', blip: 'safehouse', ref: 'west_end', x: -3597.3, z: 144.85,
   radius: 1.5, label: 'Press E to save at the West End Hotel', color: 0x55ccff,
 };
 
@@ -16,6 +17,7 @@ registerSaveCodec({
   key: 'lodging',
   serialize(sim) {
     const p = sim.players[0]!.pos();
+    if (sim.world.zoneName(p.x, p.z) === CROWN) return WEST_END.id;
     const zone = harbourZone(sim.world.layout, p.x, p.z);
     return zone === HARBOUR || zone === RAVEN || zone === KESTREL || zone === KILN_POINT || zone === GLASS_INLET ? WEST_END.id : undefined;
   },

@@ -15,6 +15,7 @@ import { LANE, lanternWalk } from '../world/country/lanternLane';
 import { FERRY_SLIP } from '../world/country/southCove';
 import { countryDetails, paperPatches, plots, woodland } from './countryMap';
 import { countyBanks, countyRelief, paintBanks, ravenBanks, ravenRelief, shorelineDetails, windFarm } from './countryRelief';
+import { crownCoast, crownLinks, crownNames, crownRelief, crownVisible, inCrownForest, lookoutRail, opalLake, reachName } from './crownMap';
 import { kestrelLinks, kestrelNames, kestrelRelief, kestrelRuns, kestrelVisible } from './kestrelMap';
 import { cedarHarbour, kilnPoint, pavilion } from './westernRoofs';
 import { EAST_ELM } from '../world/eastElm';
@@ -286,11 +287,19 @@ function paintInlet(ctx: Ctx, k: number, radar: boolean): void {
   disc(TIDEGLASS.x, TIDEGLASS.z, 20, '#47797a');
 }
 
-function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): void {
+function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean, crownOnSheet: boolean): void {
   const ink = radar ? RADAR : PAPER;
   const block = radar ? RADAR_BLOCK : BLOCK;
   const contours = ravenContours();
   ctx.save();
+  if (crownOnSheet) {
+    // Cathedral Reach joins Raven Head along a short neck above the waterline.
+    const b = layout.bounds;
+    ctx.beginPath();
+    ctx.rect(b.worldMinX, b.worldMinZ, b.worldMaxX - b.worldMinX, b.worldMaxZ - b.worldMinZ);
+    for (const p of crownCoast()) trace(ctx, p, true);
+    ctx.clip('evenodd');
+  }
   if (radar) {
     ctx.beginPath();
     for (const p of contours[0]!) trace(ctx, p, true);
@@ -318,13 +327,15 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
   } else {
     paintBanks(ctx, ravenBanks(), block.park[0], k);
     ravenRelief(ctx, k);
-    shorelineDetails(ctx, layout, k, true);
   }
+  ctx.restore();
+  ctx.save();
+  if (!radar) shorelineDetails(ctx, layout, k, true);
   paintInlet(ctx, k, radar);
   fillRect(ctx, QUAY, block.downtown[0]);
-  fillRect(ctx, { ...QUAY, maxX: -2871 }, ink.wood);
-  fillRect(ctx, { ...QUAY, minX: -2871, maxX: -2852 }, block.park[0]);
-  for (const minZ of [-24, 225]) fillRect(ctx, { minX: -2868, maxX: -2503, minZ, maxZ: minZ + 27 }, block.park[0]);
+  fillRect(ctx, { ...QUAY, maxX: -3639 }, ink.wood);
+  fillRect(ctx, { ...QUAY, minX: -3639, maxX: -3620 }, block.park[0]);
+  for (const minZ of [-24, 225]) fillRect(ctx, { minX: -3636, maxX: -3271, minZ, maxZ: minZ + 27 }, block.park[0]);
   for (const lane of YARD_LANES) fillRect(ctx, lane, radar ? '#566879' : '#e4dbcd');
   const { x, z, width, length } = GLASS_GAP;
   fillRect(ctx, { minX: x - width / 2, minZ: z - length / 2, maxX: x + width / 2, maxZ: z + length / 2 }, radar ? '#eea15a' : '#ae6b3b');
@@ -334,7 +345,7 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
     ctx.beginPath();
     for (let i = layout.country.firstProp; i < layout.props.length; i++) {
       const p = layout.props[i]!;
-      if (p.x > INLET_BOX.maxX || (p.kind !== 'pine' && p.kind !== 'tree')) continue;
+      if (p.x > INLET_BOX.maxX || (p.kind !== 'pine' && p.kind !== 'tree') || inCrownForest(p.x, p.z)) continue;
       const r = p.scale * (p.z < KESTREL_BOX.maxZ ? 2.65 : p.kind === 'pine' ? 4.1 : 3.5);
       ctx.moveTo(p.x + r, p.z);
       ctx.arc(p.x, p.z, r, 0, Math.PI * 2);
@@ -366,8 +377,8 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean): 
   fillRect(ctx, TRAILHEAD, ink.quay);
   ctx.beginPath();
   trace(ctx, SEAWALL, true);
-  ctx.moveTo(-2740, -65);
-  ctx.lineTo(-2740, 16);
+  ctx.moveTo(-3508, -65);
+  ctx.lineTo(-3508, 16);
   ctx.strokeStyle = radar ? '#54c8b5' : '#348f86';
   ctx.lineWidth = Math.max(11, 2.3 / k);
   ctx.stroke();
@@ -392,6 +403,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   const left = transform ? -transform.e / k : -Infinity;
   const countyOnSheet = left <= country.bounds.maxX;
   const harbourOnSheet = left < INLET_BOX.maxX && layout.plan.name === 'lakefront';
+  const crownOnSheet = layout.plan.name === 'lakefront' && (!transform || crownVisible(ctx.canvas, transform));
   const kestrelOnSheet = harbourOnSheet && (!transform || kestrelVisible(ctx.canvas, transform));
   // A line `px` pixels wide, but no wider than `m` metres of ground.
   const hair = (px: number, m = Infinity) => Math.min(px / k, m);
@@ -417,6 +429,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     ctx.globalAlpha = a;
     ctx.lineWidth = w;
     shoreline();
+    if (crownOnSheet) for (const p of crownCoast()) trace(ctx, p, true);
     if (harbourOnSheet) {
       if (kestrelOnSheet) for (const p of kestrelContours()[0]!) trace(ctx, p, true);
       for (const p of ravenContours()[0]!) trace(ctx, p, true);
@@ -455,6 +468,11 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     }
     ctx.lineCap = 'butt';
     if (banks) paintBanks(ctx, banks, terrain.land, k);
+    if (crownOnSheet && !radar) opalLake(ctx);
+    if (crownOnSheet) crownRelief(ctx, k, radar, {
+      edge: [...(banks?.edge ?? coasts.map(c => c.pts)), ...ravenContours()[0]!],
+      land: terrain.land,
+    });
     if (countyOnSheet && !radar) paperPatches(ctx, layout, patch, k);
     if (radar) for (const kind of Object.keys(patch) as PatchKind[]) {
       ctx.beginPath();
@@ -480,8 +498,9 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
         const p = layout.props[i]!;
         if (p.kind !== 'pine' && p.kind !== 'tree') continue;
         if (p.x < INLET_BOX.maxX && p.z < KESTREL_BOX.maxZ) continue; // Individual trees on the mountain.
-        ctx.moveTo(p.x + CROWN, p.z);
-        ctx.arc(p.x, p.z, CROWN, 0, Math.PI * 2);
+        const r = inCrownForest(p.x, p.z) ? p.scale * 3.4 : CROWN;
+        ctx.moveTo(p.x + r, p.z);
+        ctx.arc(p.x, p.z, r, 0, Math.PI * 2);
       }
       ctx.fillStyle = terrain.wild;
       ctx.fill();
@@ -645,11 +664,13 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     ctx.rect(b.worldMinX, KESTREL_BOX.maxZ, b.worldMaxX - b.worldMinX, b.worldMaxZ - KESTREL_BOX.maxZ);
     ctx.clip();
   }
-  if (harbourOnSheet) paintHarbour(ctx, layout, k, radar);
+  if (harbourOnSheet) paintHarbour(ctx, layout, k, radar, crownOnSheet);
   if (kestrelOnSheet) {
     ctx.restore();
     kestrelLinks(ctx, k, radar);
   }
+
+  if (crownOnSheet) crownLinks(ctx, k, radar);
 
   // Buildings, the tall ones darker, each with a fine edge once there is room for one.
   // (The dome over the bowl is drawn with the landmarks.)
@@ -714,6 +735,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   for (const d of layout.decks) if (!d.bridge) traceRect(ctx, d.frame, d.rect);
   ctx.fillStyle = paper.wood;
   ctx.fill();
+  if (crownOnSheet) lookoutRail(ctx, k, radar);
   // The turbines' towers: Turbine Row's out at sea, and Coyote Ridge's.
   ctx.beginPath();
   for (const p of layout.props) {
@@ -861,23 +883,23 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     ...(world.eastElm.size ? [{ text: EAST_ELM, x: 285, z: -145, size: 14, kind: 'place' as const, from: 0.75 }] : []),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...(layout.plan.name === 'lakefront' ? [
-      ...kestrelNames(),
+      ...kestrelNames(), ...crownNames(),
       ...country.places.town.stores.flatMap((s): PlaceName[] => {
         if (s.kind === 'gas') return [{ text: 'Gas & Grits', ...rect(s.body), size: 13, kind: 'place', color: '#8b3326', from: 1.8 }];
         if (s.kind === 'diner') return [{ text: "Moo-Moo's", ...rect(s.body), size: 12, kind: 'place', from: 3.5 }];
         return [];
       }),
       { text: 'South Cove', x: FERRY_SLIP.x, z: FERRY_SLIP.z + 49, size: 13, kind: 'water' as const, from: 0.69 },
-      { text: HARBOUR, x: -2664, z: 166, size: 17, kind: 'region' as const, from: 0 },
-      { text: KILN_POINT, x: -2694, z: 460, size: 15, kind: 'district' as const, from: 0.42 },
-      { text: GLASS_INLET, x: -2790, z: 322, size: 13, kind: 'water' as const, from: 0.48 },
+      { text: HARBOUR, x: -3432, z: 166, size: 17, kind: 'region' as const, from: 0 },
+      { text: KILN_POINT, x: -3462, z: 460, size: 15, kind: 'district' as const, from: 0.42 },
+      { text: GLASS_INLET, x: -3558, z: 322, size: 13, kind: 'water' as const, from: 0.48 },
       { text: 'Tideglass', x: TIDEGLASS.x, z: TIDEGLASS.z + 39, size: 12, kind: 'place' as const, from: 0.53 },
       { text: GLASS_GAP.gap.name, x: GLASS_GAP.x, z: GLASS_GAP.z - 13, size: 12, kind: 'place' as const, from: 1.13 },
       { text: 'Mural Silos', x: SILOS.x, z: SILOS.z + 13, size: 12, kind: 'place' as const, from: 1.1 },
-      { text: RAVEN, x: -2772, z: -202, size: 15, kind: 'district' as const, from: 0.45 },
+      { text: RAVEN, x: -3540, z: -202, size: 15, kind: 'district' as const, from: 0.45 },
       { text: NARROWS, ...rect(SPAN), z: 96, size: 12, kind: 'place' as const, from: 0.53 },
       { text: 'Lookout', x: PAVILION.x, z: PAVILION.z - 24, size: 12, kind: 'place' as const, from: 0.9 },
-      { text: 'Driftwood Cove', x: -2951, z: -146, size: 12, kind: 'water' as const, from: 0.9 },
+      { text: 'Driftwood Cove', x: -3719, z: -146, size: 12, kind: 'water' as const, from: 0.9 },
       { text: 'Public Market', ...rect(harbourBuildings[2]!), size: 13, kind: 'place' as const, from: 0.85 },
     ] : []),
     ...layout.headlands.filter((h) => h.rects.length && h.rects[0] !== QUAY && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),
@@ -910,7 +932,7 @@ export function streetRuns(world: StaticWorld): NamedRun[] {
   // The Sound's name runs up the strait, between the causeway and the bridge.
   const out: NamedRun[] = [{ name: 'Collines Sound', avenue: true, width: 0, pts: [-594, 236, -578, 60, -590, -60, -604, -236], water: true }];
   if (world.layout.plan.name === 'lakefront') {
-    out.push(...kestrelRuns(), { name: LANE.name, avenue: false, width: 6.5, pts: lanternWalk, from: 1.85 });
+    out.push(...kestrelRuns(), reachName(), { name: LANE.name, avenue: false, width: 6.5, pts: lanternWalk, from: 1.85 });
   }
   const last = new Map<string, { run: NamedRun; b: number }>();
   for (const s of [...world.layout.streets].sort((p, q) => p.a - q.a)) {
@@ -924,7 +946,11 @@ export function streetRuns(world: StaticWorld): NamedRun[] {
     out.push(run);
     last.set(s.line.name, { run, b: s.b });
   }
-  for (const { road, nodes } of world.roads.outerRoads) out.push({ name: road.name, avenue: road.kind === 'highway', width: road.width, pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]) });
+  for (const { road, nodes } of world.roads.outerRoads) out.push({
+    name: road.name, avenue: road.kind === 'highway', width: road.width,
+    from: road.name === 'Pacific Way' ? 0.57 : undefined,
+    pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]),
+  });
   return out;
 }
 

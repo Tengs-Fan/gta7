@@ -4,6 +4,9 @@ import { circleVsObb, makeContact, obbBounds, obbVsObb, type AABB, type Contact,
 import { clamp, damp, dampAngle, moveTowards, smoothstep, wrapAngle } from '../core/math';
 import { isTrunk, obbVsBox, type StaticCollider } from '../world/colliders';
 import { DECK_SLAB, WATER_Y } from '../world/constants';
+import { CROWN_BOX } from '../world/country/crown';
+import { CROWN_WEST } from '../world/country/crownSeam';
+import { CROWN_HALF, crownProjection } from '../world/country/crownRoute';
 import { BRIDGE_BOX, KESTREL_BOX, kestrelRoadEdge } from '../world/country/kestrel';
 import { mkRect, rectContains, type Rect } from '../world/layout';
 import { inPlanRect, obbVsPlanRect, worldBounds } from '../world/frame';
@@ -457,9 +460,20 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
   const slipNow = drift ? Math.atan2(v.vel.x * -fz + v.vel.z * fx, Math.abs(vF)) : 0;
   const tyres = flatTyreEffect(v);
   const loose = v.loose > 0;
-  // Wet needles and scree take grip away progressively as the wheels leave Kestrel Road.
-  const surface = rectContains(KESTREL_BOX, oldX, oldZ) && !rectContains(BRIDGE_BOX, oldX, oldZ) && world.layout.plan.name === 'lakefront'
-    ? 1 - 0.32 * smoothstep(0.3, 2.5, kestrelRoadEdge(oldX, oldZ)) : 1;
+  // Wet needles and scree take grip away progressively beyond the alpine roads.
+  let surface = 1;
+  let gradeForce = 0;
+  if (oldX < CROWN_BOX.maxX && world.layout.plan.name === 'lakefront') {
+    if (rectContains(KESTREL_BOX, oldX, oldZ) && !rectContains(BRIDGE_BOX, oldX, oldZ)) {
+      surface -= 0.32 * smoothstep(0.3, 2.5, kestrelRoadEdge(oldX, oldZ));
+    } else if (oldX >= CROWN_WEST && rectContains(CROWN_BOX, oldX, oldZ) && v.pos.y > 0.1) {
+      const gravel = smoothstep(0.3, 2.5, crownProjection(oldX, oldZ).d - CROWN_HALF);
+      surface -= 0.32 * gravel;
+      // The chassis follows the wheelbase grade. A 12.7% climb takes 1.24 m/s²
+      // off the throttle and adds the same to the coast on the way back.
+      gradeForce = 9.81 * Math.sin(clamp(v.pitch, -0.14, 0.14)) * (1 - gravel);
+    }
+  }
 
   if (!v.airborne) {
     // --- Yaw (kinematic bicycle model limited by tyre grip) ---
@@ -525,6 +539,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
       }
     }
     if (v.burning) accel *= 0.7;
+    accel -= gradeForce;
     const before = vF;
     vF += accel * dt;
     // Braking may not reverse the direction of travel within one step.

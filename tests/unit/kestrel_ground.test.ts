@@ -36,7 +36,7 @@ function camera(sim: Sim) {
 describe('Mount Kestrel', () => {
   it('keeps police guns and cash on the bridge only when the officer was on its deck', () => {
     const sim = fresh();
-    const x = -2712, z = -501;
+    const x = -3480, z = -501;
     const fallen = (y: number) => {
       const officer = sim.spawnCharacter('cop', x, z);
       officer.pos.y = y;
@@ -134,7 +134,7 @@ describe('Mount Kestrel', () => {
   it('lets the tyres slide farther in loose material just outside the asphalt', () => {
     const lateral = (z: number) => {
       const sim = fresh();
-      const v = sim.spawnVehicle('sports', -2674, z, Math.PI / 2);
+      const v = sim.spawnVehicle('sports', -3442, z, Math.PI / 2);
       placeInCar(sim, v);
       v.vel.z = 5;
       step(sim, DT);
@@ -164,18 +164,18 @@ describe('Mount Kestrel', () => {
 
   it('keeps a speedboat and chase camera under the span on the Beacon Run line', () => {
     const sim = fresh();
-    const boat = sim.spawnVehicle('speedboat', -2779, -484, Math.atan2(173, 38));
+    const boat = sim.spawnVehicle('speedboat', -3547, -484, Math.atan2(173, 38));
     const health = boat.health;
     placeInCar(sim, boat);
     const cam = camera(sim);
     let clearance = Infinity;
-    for (let i = 0; i < 15 / DT && boat.pos.x < -2670; i++) {
+    for (let i = 0; i < 15 / DT && boat.pos.x < -3438; i++) {
       step(sim, DT, behind(sim.player, { throttle: 1 }));
       cam.update(DT, sim, false);
       const p = cam.camera.position;
       if (rectContains(BRIDGE_BOX, p.x, p.z)) clearance = Math.min(clearance, bridgeHeight(p.z) - BRIDGE_SLAB - p.y);
     }
-    expect(boat.pos.x).toBeGreaterThanOrEqual(-2670);
+    expect(boat.pos.x).toBeGreaterThanOrEqual(-3438);
     expect(boat.health).toBe(health);
     expect(boat.pos.y).toBe(WATER_Y);
     expect(clearance).toBeGreaterThan(0.2);
@@ -227,10 +227,10 @@ describe('Mount Kestrel', () => {
     const { x, y, z } = SUMMIT;
     expect(w.riseRay(x, y + 5, z, 0, -1, 0, 0, 10)).toBeCloseTo(5);
     expect(w.riseRay(x, y + 1, z, 5, 0, 0, 0, 1)).toBe(-1);
-    expect(w.riseRay(-2846, 180, -1000, 0, 0, 130, 0, 1)).toBeGreaterThan(0);
-    expect(kestrelTop(-2846, -924, 7)).toBeGreaterThan(190);
+    expect(w.riseRay(-3614, 180, -1000, 0, 0, 130, 0, 1)).toBeGreaterThan(0);
+    expect(kestrelTop(-3614, -924, 7)).toBeGreaterThan(190);
     let faces = 0;
-    for (let i = -2920; i < -2560; i += 5) for (let j = -990; j < -925; j += 5) {
+    for (let i = -3688; i < -3328; i += 5) for (let j = -990; j < -925; j += 5) {
       const down = w.slideAt(i, j);
       if (!down) continue;
       expect(down.slope).toBeGreaterThan(0.8);
@@ -272,7 +272,7 @@ describe('Mount Kestrel', () => {
     for (const hour of [14, 23]) {
       const sim = new Sim({ world: w, ambient: true, police: false, streetCrime: true });
       sim.clock.set(hour);
-      teleport(sim, -2698, -931);
+      teleport(sim, -3466, -931);
       sim.populate();
       let peak = 0;
       for (let i = 0; i < 40; i++) {

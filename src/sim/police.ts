@@ -5,6 +5,8 @@ import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards, pointSegDist, wrapAngle } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
+import { CAVERN_BOX, cavernTop } from '../world/country/cavern';
+import { CROWN_BOX, crownTop } from '../world/country/crown';
 import { KESTREL_BOX, kestrelTop } from '../world/country/kestrel';
 import { inPlanRect, localX, localZ, toWorld } from '../world/frame';
 import { rectContains, type Deck } from '../world/layout';
@@ -806,7 +808,7 @@ export class PoliceSystem {
       if (away && (x - pp.x) * laneDX(lane, s) + (z - pp.z) * laneDZ(lane, s) < 0) continue;
       // In his view: never for a search (the fog at 180 m by day does not hide a car down the street he looks
       // along), and for a pursuit unit only within 160 m while other spots may still turn up.
-      if ((searching || (d < 160 && tries < 25)) && sim.isVisible(x, 1, z)) continue;
+      if ((searching || (d < 160 && tries < 25)) && sim.roadVisible(x, z)) continue;
       if (!sim.traffic.isClear(x, z, 9)) continue;
       return this.placeUnit(kind, pursuit, searching, lane, s);
     }
@@ -826,7 +828,7 @@ export class PoliceSystem {
       const z = laneZ(lane, s);
       const d = Math.hypot(x - pp.x, z - pp.z);
       if (d < 95 || d > 215 || (this.multi && sim.distToPlayer(x, z) < 95)) continue;
-      if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9)) continue;
+      if (sim.roadVisible(x, z) || !sim.traffic.isClear(x, z, 9)) continue;
       return { lane, s };
     }
     return null;
@@ -898,7 +900,7 @@ export class PoliceSystem {
       const ahead = (x - pp.x) * ux + (z - pp.z) * uz;
       const side = Math.abs((x - pp.x) * uz - (z - pp.z) * ux);
       if (ahead < AHEAD_MIN || ahead > AHEAD_MAX || side > ahead) continue;
-      if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9)) continue;
+      if (sim.roadVisible(x, z) || !sim.traffic.isClear(x, z, 9)) continue;
       return { lane, s };
     }
     return null;
@@ -949,7 +951,7 @@ export class PoliceSystem {
       const s = sim.rng.range(span.s0, span.s1);
       const x = laneX(span.lane, s);
       const z = laneZ(span.lane, s);
-      if (sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 9)) continue;
+      if (sim.roadVisible(x, z) || !sim.traffic.isClear(x, z, 9)) continue;
       return { lane: span.lane, s };
     }
     return null;
@@ -2037,6 +2039,8 @@ export class PoliceSystem {
   /** Top of the highest static obstacle within a helicopter's rotor reach of (x, z). */
   private skyTop(x: number, z: number): number {
     let top = -Infinity;
+    if (rectContains(CAVERN_BOX, x, z, HELI_PAD) && this.sim.world.layout.plan.name === 'lakefront') top = Math.max(top, cavernTop(x, z, HELI_PAD));
+    if (rectContains(CROWN_BOX, x, z, HELI_PAD) && this.sim.world.layout.plan.name === 'lakefront') top = Math.max(top, crownTop(x, z, HELI_PAD));
     if (rectContains(KESTREL_BOX, x, z, HELI_PAD) && this.sim.world.layout.plan.name === 'lakefront') top = kestrelTop(x, z, HELI_PAD);
     this.sim.world.grid.query(x - HELI_PAD, z - HELI_PAD, x + HELI_PAD, z + HELI_PAD, (c) => {
       if (c.y1 > top) top = c.y1;

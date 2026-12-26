@@ -52,8 +52,8 @@ export function inletSurfaces(): { base: THREE.BufferGeometry; pavement: THREE.B
   wall(base, INLET_EDGE, SEABED_Y);
   const sidewalk = new GeoBuilder();
   const { outer, blocks } = inletKerbs(5);
-  const rim = [-2535, 256, ...reversed(outer), -2545, 256];
-  pave(sidewalk, [...INLET_EDGE, -2500, 256, ...rim, -2890, 256], CURB_H);
+  const rim = [-3303, 256, ...reversed(outer), -3313, 256];
+  pave(sidewalk, [...INLET_EDGE, -3268, 256, ...rim, -3658, 256], CURB_H);
   wall(sidewalk, rim, 0);
   for (const p of blocks) {
     pave(sidewalk, p, CURB_H);

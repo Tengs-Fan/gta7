@@ -171,7 +171,8 @@ describe('busy scene budget', () => {
     // 21: the flight gangways at the two piers carry players and block boats.
     // 22: the ground floor of Club Orbit has a doorway, furniture and a stage.
     // 23: the back wall of the safehouse garage stops cars, players and shots.
-    expect(PROTOCOL_VERSION).toBe(23);
+    // 24: the Crown Range and the longer Pacific Way move the entire west coast.
+    expect(PROTOCOL_VERSION).toBe(24);
     room.close();
   }, 120_000);
   }

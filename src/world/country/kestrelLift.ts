@@ -3,8 +3,8 @@
 import { lerp, type V3 } from '../../core/math';
 
 export const TRAM_STOPS = [
-  { x: -2688, y: 10, z: -656 },
-  { x: -2616, y: 132, z: -878 },
+  { x: -3456, y: 10, z: -656 },
+  { x: -3384, y: 132, z: -878 },
 ] as const;
 export const TRAM_TOWERS = [
   { z: -704, y: 61, ground: 44 },

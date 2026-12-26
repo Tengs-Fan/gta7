@@ -1,0 +1,100 @@
+// Pacific Way. Stations run east from the Narrows, side +1 is the
+// eastbound shoulder. Leave breaks in the steel at the forest paths.
+import type { StaticGrid } from '../colliders';
+import { frameAt, toWorld } from '../frame';
+import { mkRect } from '../layout';
+import { crownGround } from './crown';
+import { CROWN_HALF, CROWN_LENGTH, crownPoint, OPAL_LOOKOUT, OPAL_STATION, opalApron } from './crownRoute';
+import {
+  addRoadsideColliders, guardrails, SIGN_SIZES, type RoadPost, type Roadside, type RoadSign, type RoadSpans, type Side, type SignFace,
+} from './mountainSafety';
+
+const OFFSET = CROWN_HALF + 1.2;
+const spans: RoadSpans = [
+  [-1, 205, 267], [-1, 489, 560], [-1, 665, 794], [-1, 875, 1075],
+  [1, 308, 427], [1, 441, 575], [1, 677, 747], [1, 763, 806],
+];
+
+function shoulder(s: number, offset: number): RoadPost {
+  const p = crownPoint(s, offset);
+  p.y = crownGround(p.x, p.z);
+  return p;
+}
+
+function delineators(boards: RoadSign[]): RoadPost[] {
+  const posts: RoadPost[] = [];
+  for (const side of [-1, 1] as const) for (let s = 15; s < CROWN_LENGTH - 67; s += 25) {
+    if (spans.some(([bank, a, b]) => side === bank && s >= a - 5 && s <= b + 5)) continue;
+    if (side < 0 && opalApron(s) > 0) continue;
+    const p = shoulder(s, side * OFFSET);
+    if (!boards.some(b => (b.frame.x - p.x) ** 2 + (b.frame.z - p.z) ** 2 < 3 ** 2)) posts.push(p);
+  }
+  return posts;
+}
+
+const { frame: deck, rect, y: floor } = OPAL_LOOKOUT;
+export const OPAL_RAIL = 1.07;
+export const OPAL_POST = 0.142;
+
+function signs(): RoadSign[] {
+  const signs: RoadSign[] = [];
+  function board(s: number, dir: Side, face: SignFace): void {
+    const p = shoulder(s, dir * (SIGN_SIZES[face].width > 2 ? 7.4 : 6.78));
+    const eye = crownPoint(s - dir * 30, dir * 2.25);
+    const heading = Math.atan2(eye.x - p.x, eye.z - p.z);
+    signs.push({ face, frame: frameAt(0, 0, p.x, p.z, heading), y: p.y });
+  }
+  board(42, 1, 'crown');
+  board(1152, -1, 'crown');
+  board(488, 1, 'opalLeft');
+  board(737, -1, 'opalRight');
+  board(546, -1, 'grade13');
+  board(671, 1, 'grade13');
+
+  function bend(side: Side, stations: number[]): void {
+    for (const s of stations) {
+      const p = shoulder(s, side * 6.98);
+      signs.push({
+        face: side < 0 ? 'right' : 'left', back: side < 0 ? 'left' : 'right',
+        frame: frameAt(0, 0, p.x, p.z, p.heading + Math.PI), y: p.y,
+      });
+    }
+  }
+  bend(1, [116, 132, 148, 164, 180, 196]);
+  bend(-1, [313, 331, 349, 367, 385, 403, 421]);
+  bend(-1, [497, 515, 533]);
+  bend(1, [763, 781, 799, 817, 835, 853]);
+  bend(1, [922, 940, 958, 976, 994, 1012]);
+
+  // Read the guide looking across the lake.
+  const p = toWorld(deck, 0, rect.maxZ - 0.49);
+  signs.push({ face: 'opal', frame: frameAt(0, 0, p.x, p.z, deck.rot + Math.PI), y: floor });
+  return signs;
+}
+
+export function crownRoadside(): Roadside {
+  const benches = [-3.45, 3.45].map(x => {
+    const p = toWorld(deck, x, -1.1);
+    return { frame: frameAt(0, 0, p.x, p.z, deck.rot), y: floor };
+  });
+  const bumpers = [-10.7, -7.85, -5, -2.15, 2.15, 5, 7.85, 10.7].map(ds => {
+    const p = shoulder(OPAL_STATION + ds, -16.5);
+    return { frame: frameAt(0, 0, p.x, p.z, p.heading + Math.PI / 2), y: p.y };
+  });
+  const boards = signs();
+  return {
+    rails: guardrails(spans, OFFSET, shoulder), delineators: delineators(boards), signs: boards,
+    benches, bumpers, foot: (face, x, z) => face === 'opal' ? floor : crownGround(x, z),
+  };
+}
+
+export function addCrownSafetyColliders(grid: StaticGrid): void {
+  addRoadsideColliders(grid, crownRoadside());
+  // The rock-filled crib is flush with the graded shoulder at the back.
+  grid.addPlanBox(deck, rect, floor - 11, floor - 0.03, 'wall');
+  const { minX, maxX, minZ, maxZ } = rect;
+  for (const x of [minX, maxX - OPAL_POST]) {
+    grid.addPlanBox(deck, mkRect(x, minZ, x + OPAL_POST, maxZ), floor, floor + OPAL_RAIL, 'wall');
+  }
+  grid.addPlanBox(deck, mkRect(minX, maxZ - OPAL_POST, maxX, maxZ), floor, floor + OPAL_RAIL, 'wall');
+}

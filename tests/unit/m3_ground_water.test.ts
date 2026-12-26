@@ -720,7 +720,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
       r.env.update(h, new THREE.Vector3(), new THREE.PerspectiveCamera(), h, r.renderer);
       expect(r.env.sea.uSkyLift.value * (r.env as unknown as { scene: THREE.Scene }).scene.environmentIntensity, `${h}:00`).toBeCloseTo(1, 2);
     }
-    expect(fs).toContain('return sky * uSkyLift + glow;');
+    expect(fs).toContain('return sky * uSkyLift + glow + auroraReflection(r);');
     // The sky dome's glows and moon are the sea's uniforms, and fall off alike on both.
     const sky = (r.env.sky.material as THREE.ShaderMaterial).uniforms;
     expect(sky.uGlow).toBe(r.env.sea.uSkyGlow);

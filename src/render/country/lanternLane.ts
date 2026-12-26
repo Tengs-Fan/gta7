@@ -103,15 +103,15 @@ function overhead(b: Batch, light: GeoBuilder): void {
     }
     b.g.seed = 0;
   };
-  gate(-2793.24, -2782.85, 101.7);
-  gate(-2799.15, -2784.85, 30);
+  gate(-3561.24, -3550.85, 101.7);
+  gate(-3567.15, -3552.85, 30);
   // Screens beside the two gates, then progressively wider strings strung diagonally over the yard.
   for (const [z, t] of [[99.3, 100], [96.3, 96.3], [90.1, 88], [83.8, 85.1], [77.5, 76.4], [70.2, 73.8]]) {
-    span(b, light, [-2793.14, 5.42, z], [-2782.95, 5.93, t], 0.66, 5, Math.round(z));
+    span(b, light, [-3561.14, 5.42, z], [-3550.95, 5.93, t], 0.66, 5, Math.round(z));
   }
-  span(b, light, [-2799.04, 6.2, 56], [-2782.96, 6.4, 72.5], 1.43, 10, 3);
+  span(b, light, [-3567.04, 6.2, 56], [-3550.96, 6.4, 72.5], 1.43, 10, 3);
   for (const [z, t] of [[52.8, 51], [45.5, 46.8], [39.3, 39.1], [32.7, 34]]) {
-    span(b, light, [-2799.05, 5.81, z], [-2784.95, 5.84, t], 1.04, 7, Math.round(z));
+    span(b, light, [-3567.05, 5.81, z], [-3552.95, 5.84, t], 1.04, 7, Math.round(z));
   }
 }
 
@@ -526,9 +526,9 @@ export function buildLanternLane(view: CountryView): void {
   const light = new GeoBuilder(true);
   const shops = new Batch();
   overhead(shops, light);
-  loadingBay(shops, -2785, 34.5, -1, WHITE);
-  loadingBay(shops, -2799, 39, 1, BONE);
-  loadingBay(shops, -2783, 79.8, -1, WHITE);
+  loadingBay(shops, -3553, 34.5, -1, WHITE);
+  loadingBay(shops, -3567, 39, 1, BONE);
+  loadingBay(shops, -3551, 79.8, -1, WHITE);
   netLoft(shops, lamps, light);
   noodleWindow(shops, lamps, light);
   const map = paintLane(view.software, [

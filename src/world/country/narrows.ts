@@ -5,8 +5,8 @@ import { CURB_H, SEABED_Y } from '../constants';
 import { PARAPET_H, PARAPET_T } from '../layout';
 
 export const NARROWS = 'Cedar Narrows Bridge';
-export const SPAN = { minX: -2500, minZ: 107, maxX: -2280, maxZ: 125 };
-export const PYLONS = [-2450, -2330] as const;
+export const SPAN = { minX: -3268, minZ: 107, maxX: -3048, maxZ: 125 };
+export const PYLONS = [-3218, -3098] as const;
 export const CHANNEL = { minX: PYLONS[0] + 2, maxX: PYLONS[1] - 2 };
 export const SLAB = 0.7;
 export const SPAN_STEP = 2;

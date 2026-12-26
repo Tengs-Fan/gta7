@@ -8,7 +8,7 @@ import { KESTREL_HALF } from './kestrelRoute';
 
 export const KESTREL_BRIDGE = 'Kestrel Bridge';
 export { KESTREL_HALF };
-export const BRIDGE_BOX = mkRect(-2717.5, -628, -2706.5, -375);
+export const BRIDGE_BOX = mkRect(-3485.5, -628, -3474.5, -375);
 export const BRIDGE_CHANNEL = { minZ: -589, maxZ: -413 };
 export const BRIDGE_SLAB = 0.70;
 const { minX, minZ, maxX, maxZ } = BRIDGE_BOX;

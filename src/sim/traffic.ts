@@ -3,6 +3,7 @@
 import { axisOf, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneRight, laneX, laneZ, SIGNAL_CYCLE, SIGNAL_GREEN, type Lane, type RoadNetwork, type Turn } from '../world/roads';
 import { Rng } from '../core/rng';
 import { WATER_Y } from '../world/constants';
+import { CROWN_BOX } from '../world/country/crown';
 import { COUNTY_BOUNDS } from '../world/country';
 import { hashInts, rectContains } from '../world/layout';
 import { showtime } from './driveIn';
@@ -261,7 +262,8 @@ export class TrafficSystem {
     const h = this.sim.clock.hours;
     const base = this.sparse ? (h < 5 ? 14 : h < 7 ? 20 : h < 10 ? 30 : h < 16 ? 26 : h < 20 ? 30 : 20) : h < 5 ? 18 : h < 7 ? 28 : h < 10 ? 42 : h < 16 ? 38 : h < 20 ? 42 : 28;
     const p = this.anchorPos();
-    return Math.round(base * this.density * (rectContains(COUNTY_BOUNDS, p.x, p.z) ? (this.sparse ? COUNTY_SPARSE : COUNTY_DENSITY) : 1));
+    const rural = rectContains(COUNTY_BOUNDS, p.x, p.z) || rectContains(CROWN_BOX, p.x, p.z);
+    return Math.round(base * this.density * (rural ? (this.sparse ? COUNTY_SPARSE : COUNTY_DENSITY) : 1));
   }
 
   updateStreaming(dt: number): void {
@@ -453,7 +455,7 @@ export class TrafficSystem {
     const x = laneX(lane, s);
     const z = laneZ(lane, s);
     const d = Math.hypot(x - pp.x, z - pp.z);
-    if (d > LINK_FAR || sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z, LINK_FAR) || !this.isClear(x, z, 11)) return;
+    if (d > LINK_FAR || sim.roadVisible(x, z, LINK_FAR) || !this.isClear(x, z, 11)) return;
     const k = countryKind(trafficBike(rng.weighted(TRAFFIC_MIX), x, z), x, z);
     if (k === 'bus' && !this.hasBusGap(lane, x, z)) return;
     const v = sim.spawnVehicle(k, x, z, laneHeading(lane, s), rng.pick(VEHICLE_SPECS[k].colors));
@@ -821,7 +823,7 @@ export class TrafficSystem {
       if (red && this.anchor.wanted.level > 0 && (ahead || this.aheadPath.has(lane) || this.aheadCross.has(lane))) continue;
       // Test at the height where spawnVehicle places the car. A ray to sea level
       // hits a rising bridge deck and hides even a lane in plain sight.
-      if (!this.arriving && sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z, open ? ROAD_AHEAD[0] - 12 : undefined)) continue;
+      if (!this.arriving && sim.roadVisible(x, z, open ? ROAD_AHEAD[0] - 12 : undefined)) continue;
       if (!this.isClear(x, z, 11)) continue;
       let k = kind ?? countryKind(trafficBike(sim.rng.weighted(TRAFFIC_MIX), x, z), x, z);
       if (k === 'bus' && !throughAvenues(sim.roads).has(lane)) k = 'sedan';
@@ -835,7 +837,7 @@ export class TrafficSystem {
         x = laneX(lane, s);
         z = laneZ(lane, s);
         const dq = Math.hypot(x - pp.x, z - pp.z);
-        if (dq < aheadMin || dq > aheadMax || (!this.arriving && sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z)) || !this.isClear(x, z, 11)) continue;
+        if (dq < aheadMin || dq > aheadMax || (!this.arriving && sim.roadVisible(x, z)) || !this.isClear(x, z, 11)) continue;
         if (others && sim.distToPlayer(x, z) < aheadMin) continue;
       }
       if (k === 'bus' && !this.hasBusGap(lane, x, z)) continue;

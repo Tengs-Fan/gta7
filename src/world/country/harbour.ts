@@ -1,10 +1,15 @@
 // Cedar Harbour, a paved waterfront west of the valley. It shares the outer lane graph and
 // has city blocks with footpaths on both sides of each road.
+import { PACIFIC_OFFSET } from './coastalSurvey';
 import { CURB_H, WATER_Y } from '../constants';
 import { IDENTITY } from '../frame';
 import { addProp, mkRect, rectContains, rectCZ, type CityLayout, type Rect } from '../layout';
 import { GLASS_INLET, INLET_ROADS, KILN_POINT, layInlet, onInlet } from './inlet';
 import { NARROWS, SPAN } from './narrows';
+import { plantCavern } from './cavern';
+import { CROWN } from './crown';
+import { plantCrown } from './crownForest';
+import { CROWN_BENDS, OPAL_LOOKOUT } from './crownRoute';
 import { isRavenHead, plantRavenHead, RAVEN } from './raven';
 import { isKestrel, KESTREL, KESTREL_BOX } from './kestrel';
 import { layKestrelBridge } from './kestrelBridge';
@@ -13,13 +18,13 @@ import type { CountryRoad } from './index';
 
 export const HARBOUR = 'Cedar Harbour';
 export { NARROWS, SPAN };
-export const QUAY = mkRect(-2890, -26, -2500, 256);
+export const QUAY = mkRect(-3658, -26, -3268, 256);
 // The east-coast Marina's railing run starts at the first of its own finger piers.
 export const CEDAR_PIER = 'Cedar Pier';
-export const CEDAR_PIER_HEAD = mkRect(-3008, 109, -2992, 136);
+export const CEDAR_PIER_HEAD = mkRect(-3776, 109, -3760, 136);
 /** A dry spot to board from and to route to, opposite the speedboat on the west face. */
 export const CEDAR_LANDING = { x: CEDAR_PIER_HEAD.minX + 1, z: rectCZ(CEDAR_PIER_HEAD) };
-export const COLUMNS = [-2840, -2740, -2640, -2540];
+export const COLUMNS = [-3608, -3508, -3408, -3308];
 export const ROWS = [16, 116, 216];
 
 export function harbourZone(layout: CityLayout, x: number, z: number): string | null {
@@ -27,7 +32,7 @@ export function harbourZone(layout: CityLayout, x: number, z: number): string | 
   if (isKestrel(x, z)) return KESTREL;
   if (isRavenHead(x, z)) return RAVEN;
   if (onInlet(x, z)) return z > 340 ? KILN_POINT : HARBOUR;
-  if (x >= -2890 && x < -2590 && z > QUAY.maxZ && z < 357) return GLASS_INLET;
+  if (x >= -3658 && x < -3358 && z > QUAY.maxZ && z < 357) return GLASS_INLET;
   return rectContains(QUAY, x, z) ? HARBOUR : rectContains(SPAN, x, z) ? NARROWS : null;
 }
 
@@ -35,11 +40,11 @@ export function harbourZone(layout: CityLayout, x: number, z: number): string | 
  * Only used over open water. Dry land still decides where an autosave should resume. */
 export function harbourWater(x: number, z: number): string | null {
   if (rectContains(KESTREL_BOX, x, z, 18)) return KESTREL;
-  if (x > -2330 || x < -3200 || z < -590 || z > 760) return null;
+  if (x > -3098 || x < -3968 || z < -590 || z > 760) return null;
   if (z < -120) return RAVEN;
   if (x < QUAY.minX && Math.abs(z - CEDAR_LANDING.z) < 72 && x > CEDAR_PIER_HEAD.minX - 65) return CEDAR_PIER;
   if (z > 380) return KILN_POINT;
-  if (z > QUAY.maxZ && x < -2590) return GLASS_INLET;
+  if (z > QUAY.maxZ && x < -3358) return GLASS_INLET;
   return HARBOUR;
 }
 
@@ -83,23 +88,23 @@ for (const z of ROWS.slice(0, -1))
 // Lower glass apartments near the working waterfront preserve the view of the
 // higher towers from the channel. The former factory yards are still open.
 for (const [x, z, w, d, h, name] of [
-  [-2586, 363, 34, 31, 45, 'THE SHIPYARD'],
-  [-2585, 418, 33, 29, 59, 'KEEL HOUSE'],
-  [-2531, 418, 32, 32, 43, 'OLYMPIC'],
-  [-2648, 466, 28, 31, 46, 'THE ANCHOR'],
-  [-2595, 464, 33, 33, 74, 'FOUNDRY'],
-  [-2528, 468, 29, 29, 52, 'STILLWATER'],
+  [-3354, 363, 34, 31, 45, 'THE SHIPYARD'],
+  [-3353, 418, 33, 29, 59, 'KEEL HOUSE'],
+  [-3299, 418, 32, 32, 43, 'OLYMPIC'],
+  [-3416, 466, 28, 31, 46, 'THE ANCHOR'],
+  [-3363, 464, 33, 33, 74, 'FOUNDRY'],
+  [-3296, 468, 29, 29, 52, 'STILLWATER'],
 ] as const) harbourBuildings.push({ ...mkRect(x, z, x + w, z + d), h, name, kind: 'glass' });
 
 // The six island blocks, outside sidewalks and the break between them at the bridge mouth.
 export const pavements = [
   ...harbourBlocks,
-  mkRect(QUAY.minX, QUAY.minZ, -2845, QUAY.maxZ),
-  mkRect(-2845, QUAY.minZ, QUAY.maxX, 11),
-  mkRect(-2845, 221, -2545, QUAY.maxZ),
-  mkRect(-2535, 221, QUAY.maxX, QUAY.maxZ),
-  mkRect(-2535, 11, QUAY.maxX, 111),
-  mkRect(-2535, 121, QUAY.maxX, 221),
+  mkRect(QUAY.minX, QUAY.minZ, -3613, QUAY.maxZ),
+  mkRect(-3613, QUAY.minZ, QUAY.maxX, 11),
+  mkRect(-3613, 221, -3313, QUAY.maxZ),
+  mkRect(-3303, 221, QUAY.maxX, QUAY.maxZ),
+  mkRect(-3303, 11, QUAY.maxX, 111),
+  mkRect(-3303, 121, QUAY.maxX, 221),
 ];
 
 export function harbourRoads(roads: readonly CountryRoad[]): CountryRoad[] {
@@ -117,7 +122,19 @@ export function harbourRoads(roads: readonly CountryRoad[]): CountryRoad[] {
   out[index] = { ...loop, pts, radii };
   const street = (name: string, pts: number[]) =>
     out.push({ name, pts, radii: new Array(pts.length / 2 - 1).fill(Infinity), lanes: 1, kind: 'country', width: 10, priority: 1 });
-  ROWS.forEach((a, i) => street(['Inlet St', 'Pacific Way', 'Granite St'][i]!, [...COLUMNS.flatMap((b) => [b, a]), ...(a === z ? [x, z] : [])]));
+  ROWS.forEach((a, i) => {
+    const row = COLUMNS.flatMap((b) => [b, a]);
+    if (a !== z) {
+      street(i === 0 ? 'Inlet St' : 'Granite St', row);
+      return;
+    }
+    // The first and last tangents run on to the intersections on either side of the pass.
+    const radii = new Array<number>(COLUMNS.length - 1).fill(Infinity);
+    out.push({
+      name: 'Pacific Way', kind: 'country', width: 10, lanes: 1, priority: 1,
+      pts: [...row, ...CROWN_BENDS.pts.slice(2, -2), x, z], radii: [...radii, ...CROWN_BENDS.radii],
+    });
+  });
   COLUMNS.forEach((a, i) =>
     street(
       ['Seawall Dr', 'Cedar St', 'Orca St', 'Fir St'][i]!,
@@ -140,15 +157,15 @@ export function layHarbour(layout: CityLayout, region: string): void {
   pier(mkRect(CEDAR_PIER_HEAD.maxX, 116, QUAY.minX, 126));
   pier(CEDAR_PIER_HEAD);
   for (let i = 0; i < 5; i++) {
-    const x = -2904 - 18 * i;
+    const x = -3672 - 18 * i;
     pier(mkRect(x - 1.5, 90, x + 1.5, 116));
     const boat = addProp(layout, 'boat', x - 5, 101 + (i % 3), 0, 1, WATER_Y);
     boat.color = [0xe5dcca, 0x136274, 0xb64329, 0xdddddf, 0x264377][i]!;
     addProp(layout, 'lamp', x, 125, Math.PI, 1, 0.38);
   }
   // Leave a straight walk from the pier head onto the flight gangway.
-  addProp(layout, 'bench', -2996.5, 112, 0, 1, 0.38);
-  addProp(layout, 'bench', -3000, 133, Math.PI, 1, 0.38);
+  addProp(layout, 'bench', -3764.5, 112, 0, 1, 0.38);
+  addProp(layout, 'bench', -3768, 133, Math.PI, 1, 0.38);
   // Walk the kerbs round each block. The sidewalk graph marks the shorter links as crossings.
   const walk = (ax: number, az: number, bx: number, bz: number) => layout.country.walks.push({ ax, az, bx, bz, spawn: true });
   const xs = COLUMNS.flatMap((x) => [x - 7.5, x + 7.5]),
@@ -171,20 +188,25 @@ export function layHarbour(layout: CityLayout, region: string): void {
     }
   // Keep the openings to the boardwalk and pier clear.
   for (let z = -12; z < 250; z += 19) {
-    addProp(layout, 'pine', -2860, z === 121 ? 129 : z, 0, 1.05 + 0.15 * Math.sin(z));
-    if (Math.abs(z - 121) > 7) addProp(layout, 'bench', -2878, z, -Math.PI / 2, 1);
-    addProp(layout, 'lamp', -2887, z + 5, Math.PI / 2, 1);
+    addProp(layout, 'pine', -3628, z === 121 ? 129 : z, 0, 1.05 + 0.15 * Math.sin(z));
+    if (Math.abs(z - 121) > 7) addProp(layout, 'bench', -3646, z, -Math.PI / 2, 1);
+    addProp(layout, 'lamp', -3655, z + 5, Math.PI / 2, 1);
   }
-  for (let x = -2870; x < -2510; x += 17) {
-    for (const z of [-9, 237]) if (Math.abs(x + 2740) > 9 && (z < 0 || Math.abs(x + 2540) > 10)) addProp(layout, 'pine', x, z + 3 * Math.sin(x), x, 0.95 + 0.22 * Math.sin(x));
+  for (let x = -3638; x < -3278; x += 17) {
+    const u = x + PACIFIC_OFFSET;
+    for (const z of [-9, 237]) if (Math.abs(x + 3508) > 9 && (z < 0 || Math.abs(x + 3308) > 10)) addProp(layout, 'pine', x, z + 3 * Math.sin(u), u, 0.95 + 0.22 * Math.sin(u));
   }
   plantRavenHead(layout);
   layInlet(layout);
   layKestrelBridge(layout);
   plantKestrel(layout);
+  const { frame, rect, y } = OPAL_LOOKOUT;
+  layout.decks.push({ frame, rect, y, name: CROWN, bridge: false, dirt: true });
+  plantCrown(layout);
+  plantCavern(layout);
 }
 
 // The white truck sign by the market, and the loading bay on Pacific Way.
-export const PRODUCE_STANDS = [-2824, -2819, -2801, -2796];
-export const MARKET = { x: -2810, z: 108 };
+export const PRODUCE_STANDS = [-3592, -3587, -3569, -3564];
+export const MARKET = { x: -3578, z: 108 };
 export const MARKET_BAY = { x: MARKET.x, z: 114, radius: 9 };

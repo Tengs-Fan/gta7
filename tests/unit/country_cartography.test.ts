@@ -37,7 +37,7 @@ describe('western paper map', () => {
     };
     // Gravel verges along Creek Road and the green belt at Raven Head, at their real world positions.
     expect(channel(-833, -145, 0)).toBeGreaterThan(200);
-    expect(channel(-2650, -201, 3)).toBeGreaterThan(180);
+    expect(channel(-3418, -201, 3)).toBeGreaterThan(180);
     for (const f of layout.country.farms.farmsteads) expect(channel(f.drive[0], f.drive[1], 1), f.id).toBeGreaterThan(160);
   });
 
@@ -74,7 +74,7 @@ describe('western paper map', () => {
       expect(coast.contains(p.x, p.z)).toBe(true);
     }
     let sand = 0, beach = 0;
-    for (let x = -2995; x < -2740; x++) {
+    for (let x = -3763; x < -3508; x++) {
       const above = ravenGround(x, -152) - WATER_Y;
       if (Math.abs(above) > 0.15) expect(coast.contains(x, -152)).toBe(above > 0);
       if (above > 0 && bankEdge(x, -152) < 0) beach++;

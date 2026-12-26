@@ -12,7 +12,8 @@ import type { Effects } from '../../src/render/effects';
 import { RAIN_BOX, Rain } from '../../src/render/rain';
 import { buildCoverMap, coverAt } from '../../src/render/rainCover';
 import { cabinOrigin, TramCamera } from '../../src/render/tramCamera';
-import { KESTREL_BOX, KESTREL_STEP, kestrelGround, kestrelSnow } from '../../src/world/country/kestrel';
+import { KESTREL_BOX, KESTREL_STEP, kestrelGround } from '../../src/world/country/kestrel';
+import { mountainSnow } from '../../src/world/country/mountainSnow';
 import { TRAM_LENGTH, tramPoint } from '../../src/world/country/kestrelLift';
 import { LODGE, SUMMIT } from '../../src/world/country/kestrelRoute';
 import { HALL, PLATFORMS, POSTS, POSTER_FRAME, TRACK } from '../../src/world/country/kestrelVenues';
@@ -24,10 +25,10 @@ installCanvasStubs();
 
 describe('Mount Kestrel rendering', () => {
   it('turns the same shower to snow above the hairpins and shelters the lodge and both platforms', () => {
-    expect(kestrelSnow(0, 170, 0)).toBe(0);
-    expect(kestrelSnow(-2688, 12, -656)).toBe(0);
-    expect(kestrelSnow(-2688, 116, -760)).toBeCloseTo(0.5);
-    expect(kestrelSnow(LODGE.x, LODGE.y, LODGE.z)).toBe(1);
+    expect(mountainSnow(0, 170, 0)).toBe(0);
+    expect(mountainSnow(-3456, 12, -656)).toBe(0);
+    expect(mountainSnow(-3456, 116, -760)).toBeCloseTo(0.5);
+    expect(mountainSnow(LODGE.x, LODGE.y, LODGE.z)).toBe(1);
     const cover = buildCoverMap(world());
     for (const stop of PLATFORMS) expect(coverAt(cover, stop.board.x, stop.board.z)).toBeGreaterThan(stop.y + 7);
     expect(coverAt(cover, LODGE.x, LODGE.z)).toBeGreaterThan(LODGE.y + 6);
@@ -163,7 +164,7 @@ describe('Mount Kestrel rendering', () => {
     expect(depth).toBeCloseTo(0.47, 2);
     expect(body.boundingBox!.min.y).toBeLessThanOrEqual(y);
     expect(world().isFree(POSTER_FRAME.x, POSTER_FRAME.z, 0.45, true)).toBe(false);
-    expect(world().isFree(-2701.2, -660, 0.8, true)).toBe(true);
+    expect(world().isFree(-3469.2, -660, 0.8, true)).toBe(true);
   });
 
   it('shares the cabin finish but moves both pairs of doors in each car', () => {

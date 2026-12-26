@@ -135,7 +135,7 @@ describe('Mount Kestrel visitors', () => {
   });
 
   it('keeps hikers with packs moving both ways along the actual footpath, short of the telescope', () => {
-    const s = arrive({ x: -2698, z: -931 });
+    const s = arrive({ x: -3466, z: -931 });
     const hikers = people(s).filter(c => c.brain?.kestrel === 'hiker');
     const along = (c: Character) => nearestOnLine(KESTREL_TRAIL, c.pos.x, c.pos.z).s;
     const start = hikers.map(along);
@@ -153,7 +153,7 @@ describe('Mount Kestrel visitors', () => {
 
   it('passes on the hairpin without cutting the corner or filling the gap behind a pair', () => {
     for (const startHour of [14, 23]) {
-      const s = arrive({ x: -2698, z: -931 }, { seed: 4, startHour });
+      const s = arrive({ x: -3466, z: -931 }, { seed: 4, startHour });
       let edge = -Infinity, peak = 0;
       for (let n = 0; n < 100; n++) {
         step(s, 0.5, input(), 1 / 30);

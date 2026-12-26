@@ -1,6 +1,7 @@
 // Full-screen map.
 
 import { pocketClues } from '../../sim/bookClues';
+import { CROWN } from '../../world/country/crown';
 import { BRIDGE_BOX, KESTREL, KESTREL_BOX, KESTREL_BRIDGE } from '../../world/country/kestrel';
 import { INLET_BOX } from '../../world/country/inlet';
 import { RAVEN_BOX } from '../../world/country/raven';
@@ -299,7 +300,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   // Start close to the explored streets. With mist off, fit the city or the player's western district.
   const cx0 = (b.landMinX + b.beachEndX) / 2;
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
-  const atHarbour = west && start.x <= INLET_BOX.maxX;
+  const atHarbour = west && district !== CROWN && start.x <= INLET_BOX.maxX;
   // The northern edge of Raven Head lies at the same latitude as the bridge landing.
   const atKestrel = district === KESTREL || district === KESTREL_BRIDGE;
   // Show the whole climb and bridge with room below the approach for the controls.

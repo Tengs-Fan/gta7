@@ -5,7 +5,8 @@ import { NodeTally } from '../../src/audio/tally';
 import { playerAppearance } from '../../src/sim/appearance';
 import { Character } from '../../src/sim/entities';
 import { underfoot } from '../../src/world/country/kestrelBoots';
-import { kestrelSnow, LODGE, SUMMIT } from '../../src/world/country/kestrel';
+import { LODGE, SUMMIT } from '../../src/world/country/kestrel';
+import { mountainSnow } from '../../src/world/country/mountainSnow';
 import { FIREPLACE, PLATFORMS } from '../../src/world/country/kestrelVenues';
 
 const base: AmbienceInput = {
@@ -53,7 +54,7 @@ describe('Mount Kestrel sound', () => {
     expect(ambienceTargets({ ...base, kestrel: open }).birds).toBe(0);
     expect(ambienceTargets({ ...base, kestrel: kestrelBed(x, y, z, 0, true) }).birds).toBe(0);
     for (const h of [98, 109, 116, 120, 132]) {
-      expect(kestrelBed(x, h, z, 1, false).snow).toBe(kestrelSnow(x, h, z));
+      expect(kestrelBed(x, h, z, 1, false).snow).toBe(mountainSnow(x, h, z));
     }
     for (const { board, y } of PLATFORMS) {
       expect(kestrelBed(board.x, y, board.z, 1, false).weather).toBeLessThan(0.32);
@@ -93,7 +94,7 @@ describe('Mount Kestrel sound', () => {
     };
     const tally = new NodeTally();
     const sound = new KestrelSound(ctx as unknown as BaseAudioContext, {} as AudioNode, {} as AudioNode, tally);
-    const c = new Character(0, 'player', -2740, 11.77, -660, playerAppearance(0, 'Lee'));
+    const c = new Character(0, 'player', -3508, 11.77, -660, playerAppearance(0, 'Lee'));
     c.speed = 3;
     const step = (phase: number, rain: number, scope = false) => {
       ctx.currentTime += 0.2;

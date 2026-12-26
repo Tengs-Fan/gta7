@@ -715,8 +715,8 @@ describe('the third pass: what the bottom centre, the legend and the district sa
     for (const [x, z, region, district] of [
       [202, -164, 'SAINT-AZUR', 'East Elm'],
       [-1480, 84, 'PRAIRIES', 'Coyote Pass'],
-      [-2380, 116, 'WEST COAST', 'Cedar Narrows Bridge'],
-      [-2940, 70, 'WEST COAST', 'Cedar Pier'],
+      [-3148, 116, 'WEST COAST', 'Cedar Narrows Bridge'],
+      [-3708, 70, 'WEST COAST', 'Cedar Pier'],
       [676, 44, 'SAINT-AZUR', 'Saint-Azur Bay'],
     ] as const) {
       teleport(sim, x, z);

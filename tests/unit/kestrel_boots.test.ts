@@ -6,11 +6,11 @@ import { FIREPLACE } from '../../src/world/country/kestrelVenues';
 describe('Mount Kestrel boot contacts', () => {
   it('distinguishes the road, a cleared apron, the lodge, the snow and a trodden path at the same height', () => {
     const at = (x: number, z: number) => underfoot(x, kestrelGround(x, z), z);
-    expect(at(-2670, -895)).toBe('pavement');
+    expect(at(-3438, -895)).toBe('pavement');
     expect(at(LODGE.x, LODGE.z + 10)).toBe('pavement');
     expect(at(FIREPLACE.x, FIREPLACE.z)).toBe('boards');
-    expect(at(-2682, -905)).toBe('grit');
-    expect(at(-2685, -905)).toBe('snow');
+    expect(at(-3450, -905)).toBe('grit');
+    expect(at(-3453, -905)).toBe('snow');
     expect(at(SUMMIT.x, SUMMIT.z)).toBe('snow');
     for (const bay of TURNOUTS) expect(at(bay.x, bay.z)).toBe('pavement');
   });

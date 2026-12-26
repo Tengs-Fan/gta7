@@ -10,32 +10,32 @@ export const FOUR_OCLOCK_ID = 'four_oclock';
 
 export const LANE = {
   name: 'Lantern Lane',
-  pacific: { x: -2787.5, z: 108.5 },
-  inlet: { x: -2792.5, z: 23.5 },
-  loft: mkRect(-2786, 39, -2785, 47),
-  loftRoof: mkRect(-2786.47, 38.76, -2785, 47.24),
+  pacific: { x: -3555.5, z: 108.5 },
+  inlet: { x: -3560.5, z: 23.5 },
+  loft: mkRect(-3554, 39, -3553, 47),
+  loftRoof: mkRect(-3554.47, 38.76, -3553, 47.24),
 };
 
 /** Centre line of the pedestrian lane. The back of the market is set in
  * from the inlet, then steps out around the covered stalls. */
 export const lanternWalk = [
-  LANE.pacific.x, LANE.pacific.z, -2788.8, 98, -2788.8, 66,
-  -2791.8, 61, -2791.8, 32, LANE.inlet.x, LANE.inlet.z,
+  LANE.pacific.x, LANE.pacific.z, -3556.8, 98, -3556.8, 66,
+  -3559.8, 61, -3559.8, 32, LANE.inlet.x, LANE.inlet.z,
 ];
 
 export const NOODLES = {
   name: 'Night Tide Noodles',
   price: 8, opens: 19, closes: 3,
-  cook: { x: -2783.91, z: 92, heading: -Math.PI / 2 },
-  customer: { x: -2786.15, z: 92, heading: Math.PI / 2 },
-  kettle: { x: -2784.68, z: 91.42, broth: 0.19 },
-  counter: mkRect(-2785.15, 90.45, -2784.43, 93.55),
+  cook: { x: -3551.91, z: 92, heading: -Math.PI / 2 },
+  customer: { x: -3554.15, z: 92, heading: Math.PI / 2 },
+  kettle: { x: -3552.68, z: 91.42, broth: 0.19 },
+  counter: mkRect(-3553.15, 90.45, -3552.43, 93.55),
   // The eave shelters the whole customer cell on the 2 m rain grid.
-  canopy: mkRect(-2787.08, 89.4, -2783, 94.6),
+  canopy: mkRect(-3555.08, 89.4, -3551, 94.6),
   top: CURB_H + 1.06,
   clearance: CURB_H + 2.82,
   // Centre of the clear space on the ledge beside the till, flat on the wood.
-  photo: { x: -2784.91, y: CURB_H + 1.06, z: 92.94, width: 0.5 },
+  photo: { x: -3552.91, y: CURB_H + 1.06, z: 92.94, width: 0.5 },
 };
 
 export function noodlesOpen(hour: number): boolean {

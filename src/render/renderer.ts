@@ -19,7 +19,7 @@ import { bankSeen } from '../sim/bank';
 import { homeSeen } from '../sim/home';
 import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
-import { kestrelSnow } from '../world/country/kestrel';
+import { mountainSnow } from '../world/country/mountainSnow';
 import { worldX, worldZ } from '../world/frame';
 import { MIC } from '../world/orbit';
 import { setTideglassKey } from './country/tideglassLight';
@@ -1708,7 +1708,7 @@ export class GameRenderer {
     this.effects.setLight(this.env.smokeLight, this.env.sunDir, weather?.wind ?? NO_WIND);
     this.wet = weather?.wet ?? 0;
     const rain = weather?.rain ?? 0;
-    const snow = rain > 0 && this.world.layout.plan.name === 'lakefront' ? kestrelSnow(cam.position.x, cam.position.y, cam.position.z) : 0;
+    const snow = rain > 0 && this.world.layout.plan.name === 'lakefront' ? mountainSnow(cam.position.x, cam.position.y, cam.position.z) : 0;
     this.raining = rain * (1 - snow);
     this.runoff?.update(this.time, cam.position, this.raining);
     this.hazy = weather?.fog ?? 0;

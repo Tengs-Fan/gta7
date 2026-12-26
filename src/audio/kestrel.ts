@@ -3,7 +3,8 @@
 import { clamp01, smoothstep } from '../core/math';
 import { Rng } from '../core/rng';
 import type { Character } from '../sim/entities';
-import { kestrelSnow, LODGE } from '../world/country/kestrel';
+import { LODGE } from '../world/country/kestrel';
+import { mountainSnow } from '../world/country/mountainSnow';
 import { BootContacts, underfoot, type Surface } from '../world/country/kestrelBoots';
 import { PLATFORMS } from '../world/country/kestrelVenues';
 import { localX, localZ } from '../world/frame';
@@ -37,7 +38,7 @@ export function kestrelBed(x: number, y: number, z: number, rain: number, scope:
   out.fire = hall * (1 - smoothstep(2.8, 15, Math.hypot(dx, z - HEARTH_Z)));
   out.outside = (1 - 0.87 * hall) * (scope ? 0.33 : 1) * (1 - 0.25 * roof);
   // Rain softens into blowing snow around the same altitude as the visible flakes.
-  out.snow = kestrelSnow(x, y, z);
+  out.snow = mountainSnow(x, y, z);
   out.weather = clamp01(rain) * out.outside * (scope ? 0.4 : 1) * (1 - 0.65 * roof);
   out.wildlife = smoothstep(0.35, 0.9, out.outside) * (1 - smoothstep(0.12, 0.85, rain));
   return out;

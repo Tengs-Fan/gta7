@@ -15,7 +15,7 @@ import { swayOnWind } from './lake';
 const TAU = 2 * Math.PI;
 const TURF = CURB_H + 0.005;
 const BED = TURF + 0.014;
-const WEST = -2868, EAST = -2852;
+const WEST = -3636, EAST = -3620;
 
 function turf(view: CountryView): void {
   const { ground, wet } = view.city;
@@ -35,11 +35,11 @@ function turf(view: CountryView): void {
     }
   }
   // Leave the road through to Raven Head and the approach to the inlet clear.
-  strip(WEST, -2745, -24, 3);
-  strip(-2735, -2503, -24, 3);
-  strip(WEST, -2745, 225, 252);
-  strip(-2735, -2551, 225, 252);
-  strip(-2529, -2503, 225, 252);
+  strip(WEST, -3513, -24, 3);
+  strip(-3503, -3271, -24, 3);
+  strip(WEST, -3513, 225, 252);
+  strip(-3503, -3319, 225, 252);
+  strip(-3297, -3271, 225, 252);
   strip(WEST, EAST, 3, 13.7);
   strip(WEST, EAST, 18.3, 117, 18.3, 113);
   strip(WEST, EAST, 125, 206, 119, 209);
@@ -252,28 +252,28 @@ export function buildCedarGardens(view: CountryView): void {
   }
 
   for (const p of view.world.layout.props) {
-    if (p.kind !== 'pine' || p.x <= WEST || p.x >= -2503 || p.z <= -24 || p.z >= 252) continue;
+    if (p.kind !== 'pine' || p.x <= WEST || p.x >= -3271 || p.z <= -24 || p.z >= 252) continue;
     const bloom = rng.int(3, 6);
-    if (p.x === -2860) bed(p.x, p.z, 2.72, rng.range(3.1, 4.1), bloom, true);
+    if (p.x === -3628) bed(p.x, p.z, 2.72, rng.range(3.1, 4.1), bloom, true);
     else bed(p.x, p.z, rng.range(3.4, 4.7), rng.range(2.4, 3.5), bloom, true);
   }
   // Two pairs of perennial beds frame the view along the pier. The stems stay below eye level.
-  bed(-2855.5, 110.6, 2.5, 1.72, 3, false);
-  bed(-2855.5, 123.3, 2.5, 1.66, 4, false);
-  bed(-2864.8, 113.2, 2.2, 1.78, 5, false);
-  bed(-2865.0, 127.7, 2.0, 1.58, 3, false);
+  bed(-3623.5, 110.6, 2.5, 1.72, 3, false);
+  bed(-3623.5, 123.3, 2.5, 1.66, 4, false);
+  bed(-3632.8, 113.2, 2.2, 1.78, 5, false);
+  bed(-3633.0, 127.7, 2.0, 1.58, 3, false);
 
   // Smaller drifts, set back from the two road openings. They leave the lawns between them walkable.
-  bed(-2749.8, -0.8, 3.2, 1.85, 3, false);
-  bed(-2730.2, -1.4, 3.2, 2.1, 5, false);
-  bed(-2556, 229, 3.1, 1.8, 4, false);
-  bed(-2524, 229.7, 3.1, 1.9, 6, false);
-  for (const [x, z] of [[-2828, -1], [-2690, -20], [-2642, -2], [-2575, -18], [-2811, 230], [-2758, 246], [-2691, 231], [-2623, 245]]) {
+  bed(-3517.8, -0.8, 3.2, 1.85, 3, false);
+  bed(-3498.2, -1.4, 3.2, 2.1, 5, false);
+  bed(-3324, 229, 3.1, 1.8, 4, false);
+  bed(-3292, 229.7, 3.1, 1.9, 6, false);
+  for (const [x, z] of [[-3596, -1], [-3458, -20], [-3410, -2], [-3343, -18], [-3579, 230], [-3526, 246], [-3459, 231], [-3391, 245]]) {
     bed(x, z, rng.range(3.8, 5.5), rng.range(1.4, 2.2), rng.int(3, 6), false);
   }
   // Low grass spills out of the shade in short arcs, without a continuous border along the kerb.
   for (const z of [31, 58, 90, 143, 175, 197]) {
-    const x = rng.pick([-2855.5, -2864.5]);
+    const x = rng.pick([-3623.5, -3632.5]);
     for (let i = 0; i < 42; i++) {
       const d = rng.range(-3.5, 3.5);
       tuft(x + 0.14 * d * d + rng.range(-0.8, 0.8), z + d, rng.range(0.18, 0.49), rng.chance(0.22) ? 2 : 1);

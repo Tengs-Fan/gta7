@@ -26,14 +26,14 @@ function camera(x: number, z: number, focus: THREE.Vector3) {
 
 describe('Composing Saint-Azur postcards', () => {
   const items = views();
-  const poses = [[524, 40], [216, -166], [118, -292], [-910, -255], [-2254, 116], [-2810, 126], [-2483, 298], [-2690, 258]];
+  const poses = [[524, 40], [216, -166], [118, -292], [-910, -255], [-3022, 116], [-3578, 126], [-3251, 298], [-3458, 258]];
 
   POSTCARDS.forEach((place, id) => {
     it('can photograph ' + place.name + ' on foot, with a clear sightline and enough room in the frame', () => {
       const [x, z] = poses[id];
       expect(nearestPostcard(w, x, z)).toBe(id);
       // Select the nearer bridge tower on the approach from Les Collines.
-      const { focus } = items.find(s => s.id === id && (id !== 4 || s.focus.x === -2330))!;
+      const { focus } = items.find(s => s.id === id && (id !== 4 || s.focus.x === -3098))!;
       expect(w.isFree(x, z, 0.4)).toBe(true);
       const c = camera(x, z, focus);
       expect(inFrame(c, w, items)).toBe(id);
@@ -48,7 +48,7 @@ describe('Composing Saint-Azur postcards', () => {
   });
 
   it('recognizes either green tower, rejects a cropped tower even when the focus is dead centre', () => {
-    const c = camera(-2374, 116, items.find(s => s.id === 4)!.focus);
+    const c = camera(-3142, 116, items.find(s => s.id === 4)!.focus);
     expect(inFrame(c, w, items)).toBe(4);
     c.zoom = 5;
     c.updateProjectionMatrix();
@@ -71,9 +71,9 @@ describe('Composing Saint-Azur postcards', () => {
 
   it('uses both orcas at their current positions and the actual viewing ring', () => {
     const first = items.find(s => s.id === 6)!;
-    const c = camera(-2483, 298, first.focus);
+    const c = camera(-3251, 298, first.focus);
     expect(inFrame(c, w, views())).toBe(6);
-    expect(inFrame(camera(-2491, 298, first.focus), w, items)).toBeNull();
+    expect(inFrame(camera(-3259, 298, first.focus), w, items)).toBeNull();
     c.zoom = 2;
     c.updateProjectionMatrix();
     expect(inFrame(c, w, views(7))).toBeNull();

@@ -66,7 +66,7 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   }
   const world = host.world;
   const controllable = c.state === 'normal' || c.state === 'swimming';
-  const down = c.onGround && c.state !== 'swimming' ? world.slideAt(c.pos.x, c.pos.z) : null;
+  const down = c.onGround && c.state !== 'swimming' ? world.slideAt(c.pos.x, c.pos.z, c.pos.y) : null;
   const slid = down ? c.vel.x * down.x + c.vel.z * down.z : 0;
 
   if (controllable) {

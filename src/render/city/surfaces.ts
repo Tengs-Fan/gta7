@@ -752,7 +752,7 @@ export function registerGroundDebug(view: { world: StaticWorld; ground: GroundSu
      * The sim's water depth at (x, z) and the depth the sea is drawn with (the render-only shelf offshore, Les Collines
      * County's beaches from its depth map, baked on the first call).
      */
-    seaDepth: (x: number, z: number) => ({ sim: view.world.waterDepth(x, z), drawn: seaDrawnDepth(seaShore(view.world.layout), x, z, (county ??= countyShore(view.world.layout.country))) }),
+    seaDepth: (x: number, z: number) => ({ sim: view.world.waterDepth(x, z), drawn: seaDrawnDepth(seaShore(view.world.layout), x, z, (county ??= countyShore(view.world.layout.country, view.world))) }),
     /** The beach's waterline (waterDepth 0 contour) and the wet sand band's inland reach (frayed up to +2.6 m). */
     shore: () => ({ waterlineX: b.beachStartX + (BEACH_W * (CURB_H - WATER_Y)) / SAND_DROP, wetBand: WET_SAND_BAND, landMinZ: b.landMinZ, landMaxZ: b.landMaxZ }),
   });

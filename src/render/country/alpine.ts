@@ -3,6 +3,10 @@
 import * as THREE from 'three';
 import { clamp } from '../../core/math';
 import { SEABED_Y } from '../../world/constants';
+import { CAVERN_BOX, cavernGround } from '../../world/country/cavern';
+import { CROWN_BOX, CROWN_STEP, crownGround } from '../../world/country/crown';
+import { CROWN_WEST } from '../../world/country/crownSeam';
+import { CROWN_EAST, CROWN_HALF, crownProjection, opalApron } from '../../world/country/crownRoute';
 import { KESTREL_BOX, KESTREL_STEP, kestrelGround } from '../../world/country/kestrel';
 import { BRIDGE_BOX, KESTREL_HALF } from '../../world/country/kestrelBridge';
 import { TRAM_STOPS } from '../../world/country/kestrelLift';
@@ -15,24 +19,31 @@ import { ROCK_ID } from '../city/rockScan';
 import type { CountryView } from './index';
 import { landScan } from './land';
 
-const { minX, minZ, maxX, maxZ } = KESTREL_BOX;
 const apron = (r: Rect, x: number, z: number) => Math.max(r.minX - x, x - r.maxX, r.minZ - z, z - r.maxZ);
+
+// Across the western seam, the next sample belongs to the other half of the same slope.
+export function crownSurface(x: number, z: number): number {
+  return x < CROWN_WEST && z >= CAVERN_BOX.minZ && z <= CAVERN_BOX.maxZ ? cavernGround(x, z) : crownGround(x, z);
+}
 
 // Darken hollows, particularly under the steep cuts along the road. Sample the horizon in
 // eight directions from the actual surface. The cosine-weighted area under it is sin²(elevation).
-function shelter(x: number, y: number, z: number): number {
+export function mountainShelter(x: number, y: number, z: number, ground: (x: number, z: number) => number): number {
   let sum = 0;
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     if (!a && !b) continue;
     let rise = 0;
-    for (let r = 4; r <= 64; r *= 2) rise = Math.max(rise, (kestrelGround(x + r * a, z + r * b) - y) / r);
+    for (let r = 4; r <= 64; r *= 2) rise = Math.max(rise, (ground(x + r * a, z + r * b) - y) / r);
     sum += rise * rise / (rise * rise + a * a + b * b);
   }
   return 1 - sum * 0.11;
 }
 
 /** The far mesh keeps points on the near lattice. */
-export function mountainMesh(step: number, tile: number): THREE.BufferGeometry {
+export function mountainMesh(step: number, tile: number, range?: Rect): THREE.BufferGeometry {
+  const { minX, minZ, maxX, maxZ } = range ?? KESTREL_BOX;
+  const ground = range ? crownSurface : kestrelGround;
+  const projection = range ? crownProjection : kestrelProjection;
   const nx = (maxX - minX) / step + 1;
   const nz = (maxZ - minZ) / step + 1;
   const count = nx * nz;
@@ -44,20 +55,27 @@ export function mountainMesh(step: number, tile: number): THREE.BufferGeometry {
 
   for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) {
     const x = minX + i * step, z = minZ + j * step;
-    const y = kestrelGround(x, z);
+    const y = ground(x, z);
+    const { s, side, d } = projection(x, z);
     position[3 * k] = x;
-    position[3 * k + 1] = y;
+    // Match the two ribbons' 12 mm asphalt lift where the road meets the deck and valley.
+    position[3 * k + 1] = range && d < 8 && x >= CROWN_WEST && x <= CROWN_EAST ? y + 0.012 : y;
     position[3 * k + 2] = z;
     uv[2 * k] = x / tile;
     uv[2 * k + 1] = z / tile;
-    const { s, side } = kestrelProjection(x, z);
     // A signed cross road coordinate keeps both centre stripes visible through turns.
     road[4 * k] = side;
     road[4 * k + 1] = s;
-    road[4 * k + 2] = Math.min(12, kestrelRoadEdge(x, z));
-    road[4 * k + 3] = clamp(kestrelTrailEdge(x, z), -4, 8);
-    land[k * 2] = Math.min(10, apron(LODGE_PAD, x, z), apron(TRAM_PADS[0], x, z), apron(TRAM_PADS[1], x, z));
-    land[k * 2 + 1] = y <= SEABED_Y ? 1 : shelter(x, y, z);
+    if (range) {
+      road[4 * k + 2] = Math.min(12, Math.max(d - CROWN_HALF, CROWN_WEST - x - 0.1, x - CROWN_EAST - 0.1));
+      road[4 * k + 3] = side < 0 ? Math.min(8, Math.max(0, d - 6) - opalApron(s)) : 8;
+      land[k * 2] = 10;
+    } else {
+      road[4 * k + 2] = Math.min(12, kestrelRoadEdge(x, z));
+      road[4 * k + 3] = clamp(kestrelTrailEdge(x, z), -4, 8);
+      land[k * 2] = Math.min(10, apron(LODGE_PAD, x, z), apron(TRAM_PADS[0], x, z), apron(TRAM_PADS[1], x, z));
+    }
+    land[k * 2 + 1] = y <= SEABED_Y ? 1 : mountainShelter(x, y, z, ground);
 
     if (!i || !j) continue;
     const a = k - nx - 1, b = k - nx, c = k - 1;
@@ -75,6 +93,17 @@ export function mountainMesh(step: number, tile: number): THREE.BufferGeometry {
   // Give those unused vertices an up normal before sharing the attribute.
   const normal = g.getAttribute('normal');
   for (let i = 0; i < count; i++) if (normal.getY(i) === 0) normal.setY(i, 1);
+  if (range) {
+    // Adjacent cells share positions and lighting, even when only one is at full detail.
+    const n = new THREE.Vector3();
+    const edge = (k: number) => {
+      const x = position[3 * k]!, z = position[3 * k + 2]!;
+      n.set(ground(x - step, z) - ground(x + step, z), step * 2, ground(x, z - step) - ground(x, z + step)).normalize();
+      normal.setXYZ(k, n.x, n.y, n.z);
+    };
+    for (let i = 0; i < nx; i++) { edge(i); edge(count - nx + i); }
+    for (let i = nx; i < count - nx; i += nx) { edge(i); edge(i + nx - 1); }
+  }
   g.computeBoundingBox();
   return g;
 }
@@ -143,7 +172,17 @@ float alpSpill = 0.0;
   granite *= 0.56 + 0.88 * bed.g;
   // Shallow iron seams exposed where the cut crosses the bedding.
   float rust = smoothstep(0.61, 0.75, cut + 0.26 * (bed.r - 0.5));
+#ifdef CROWN_RANGE
+  // The dipping beds cut across the gullies at an angle. Narrow shale
+  // seams darken the lee side while limestone catches light on the lip.
+  float fault = p.y + 0.23 * p.x - 0.135 * p.z + 7.8 * wide + 0.85 * cut;
+  float stratum = texture2D(uPuddleTex, vec2(0.0051 * (p.x - p.z), 0.183 * fault)).r;
+  float seam = smoothstep(0.35, 0.625, 0.7 * stratum + 0.3 * cut);
+  granite *= mix(vec3(0.56,0.63,0.7),vec3(1.04,1.09,1.13),seam);
+  granite *= mix(vec3(1.), vec3(1.15,0.94,0.74), rust);
+#else
   granite *= mix(vec3(1.), vec3(1.23,0.94,0.79), rust);
+#endif
   float grass = smoothstep(0.62, 0.92, n.y + 0.28 * (grain - 0.5) + edge);
   grass *= smoothstep(0.45, 7.0, p.y) * (1.0 - smoothstep(91.0,137.0,p.y + 26.0*(wide-0.5)));
   vec3 moss = mix(vec3(0.028,0.053,0.026), vec3(0.105,0.127,0.045), smoothstep(0.23,0.72, wide * 0.74 + grain * 0.26));
@@ -159,7 +198,15 @@ float alpSpill = 0.0;
   float depth = (p.y - 117.0) * 0.037 + wide * 0.68 + grain * 0.24 + edge;
   depth += (n.y - 0.90) * 1.65 - n.z * 0.52;
   depth -= gravel * 0.74 + (1.0 - grit.r) * 0.25;
+#ifdef CROWN_RANGE
+  // A cap persists over the high ridge. On steep walls the underlying
+  // bedding remains visible as exposed ribs between the snow chutes.
+  depth += 0.23 + 0.38 * (0.64 - n.y) + 0.52 * (stratum - 0.4);
+  float shelter = n.y + edge + (seam - 0.6) * 0.16 + (wide - 0.5) * 0.36;
+  float frost = smoothstep(0.12,0.65,depth) * smoothstep(0.21,0.63,shelter);
+#else
   float frost = smoothstep(0.36, 0.74, depth) * smoothstep(0.45, 0.86, n.y + edge);
+#endif
   alpFrost = frost * (1.0 - alpPaved);
   // Long, wind-polished ribs run obliquely over the summit. Cold blue in the
   // troughs and a brighter lip on the leeward side keep relief in a whiteout.
@@ -186,6 +233,7 @@ float alpSpill = 0.0;
   alpRelief = mix(alpRelief, 0.004 * (grit.r - groove), paving);
   base = mix(base, paved, paving);
 
+#ifndef CROWN_RANGE
   // Pool the four platform lanterns on the actual pavers, including the rainy
   // approach. Folding the station frame gives the distance to the nearest post.
   if (vShoulder.x < 3.) {
@@ -212,20 +260,31 @@ float alpSpill = 0.0;
     alpSpill *= 1.0 - smoothstep(0.,3.,vShoulder.x);
   }
 
+#endif
   float lane = abs(vCourse.x);
   float s = vCourse.y;
   float px = clamp(fwidth(vCourse.x), 0.003, 2.0);
   vec3 macadam = diffuseColor.rgb * (0.82 + 0.38 * grain);
-  float tracks = 1.0 - smoothstep(0.10, 0.5, abs(abs(lane - 1.96) - 0.8) + edge);
+#ifdef CROWN_RANGE
+  const float trackCentre = 2.5;
+  const float stripeOffset = 4.65;
+#else
+  const float trackCentre = 1.96;
+  const float stripeOffset = ${(KESTREL_HALF - 0.39).toFixed(3)};
+#endif
+  float tracks = 1.0 - smoothstep(0.10, 0.5, abs(abs(lane - trackCentre) - 0.8) + edge);
   macadam *= 1.0 - 0.18 * tracks;
   macadam = mix(macadam, scree, 0.62 * smoothstep(-0.51,0.12,dist + edge));
   float line = stripe(lane - 0.138, 0.063, px);
-  float shoulder = stripe(lane - ${(KESTREL_HALF - 0.39).toFixed(3)}, 0.066, px);
+  float shoulder = stripe(lane - stripeOffset, 0.066, px);
   float paint = smoothstep(0.14,0.53,grit.r + 0.16) * 0.86;
+  #ifndef CROWN_RANGE
   paint *= 1.0 - smoothstep(${(KESTREL_LENGTH - 18).toFixed(3)}, ${(KESTREL_LENGTH - 16).toFixed(3)}, s);
   paint *= smoothstep(-0.2, 0.0, s) * smoothstep(-0.18, 0.04, ${BRIDGE_BOX.minZ.toFixed(1)} - p.z);
+  #endif
   macadam = mix(macadam,vec3(0.86,0.50,0.057),line * paint);
   macadam = mix(macadam,vec3(0.74,0.74,0.66),shoulder * paint * smoothstep(-0.9,-0.45,dist));
+  #ifndef CROWN_RANGE
   // The start and finish bands belong to the road, so neither can hover above
   // a bend. Average the checks into their mean colour in distant grazing views.
   float band = min(abs(s - ${TRAM_RACE.start.toFixed(2)}), abs(s - ${TRAM_RACE.finish.toFixed(3)}));
@@ -239,6 +298,7 @@ float alpSpill = 0.0;
     vec3 chalk = mix(vec3(0.031,0.035,0.036), vec3(0.8,0.774,0.65), cell);
     macadam = mix(macadam, chalk, stripe(band, 0.55, ds) * paint);
   }
+  #endif
   diffuseColor.rgb = mix(base, macadam, road) * vShoulder.y;
 }
 `;
@@ -258,11 +318,12 @@ const RELIEF = /* glsl */ `
 }
 `;
 
-function mountainMaterial(view: CountryView): THREE.Material {
+export function mountainMaterial(view: CountryView, crown = false): THREE.Material {
   const city = view.city;
   const mat = city.wet.patch(city.ground.material('road'));
   // Self-shade comes from the mesh horizon. Don't additionally bind the asphalt AO.
   mat.aoMap = null;
+  if (crown) mat.defines = { ...mat.defines, CROWN_RANGE: 1 };
   const before = mat.onBeforeCompile.bind(mat);
   const stone = assets.texture(ROCK_ID);
   if (stone) stone.wrapS = stone.wrapT = THREE.RepeatWrapping;
@@ -292,21 +353,23 @@ totalEmissiveRadiance += diffuseColor.rgb * alpSpill * uWetNight * vec3(1.,0.64,
 material.roughness = max(material.roughness, (1.0 - alpPaved) * 0.76);
 #include <lights_fragment_begin>`);
   };
-  mat.customProgramCacheKey = () => 'kestrel-alpine';
+  mat.customProgramCacheKey = () => crown ? 'crown-alpine' : 'kestrel-alpine';
   return withTerrainFog(mat, city.buildingU);
 }
 
 // Keep the 8 m grid over bare slopes. Under the forest and rocks, split its
 // triangles twice to recover the exact 2 m surface the objects stand on.
 // Neighbours share each edge midpoint so a cut never opens a crack.
-export function distantMountain(near: THREE.BufferGeometry, layout: CityLayout): THREE.BufferGeometry {
-  const nx = (maxX - minX) / KESTREL_STEP + 1;
+export function distantMountain(near: THREE.BufferGeometry, layout: CityLayout, range?: Rect): THREE.BufferGeometry {
+  const { minX, minZ, maxX, maxZ } = range ?? KESTREL_BOX;
+  const step = range ? CROWN_STEP : KESTREL_STEP;
+  const nx = (maxX - minX) / step + 1;
   const position = near.getAttribute('position');
   const split = new Uint8Array(position.count);
   const support = (x: number, z: number, radius: number) => {
     if (x < minX || x > maxX || z < minZ || z > maxZ) return;
     for (const stride of [4, 2]) {
-      const cell = stride * KESTREL_STEP;
+      const cell = stride * step;
       const half = stride / 2;
       const x0 = Math.max(0, Math.floor((x - radius - minX) / cell));
       const z0 = Math.max(0, Math.floor((z - radius - minZ) / cell));
@@ -326,6 +389,15 @@ export function distantMountain(near: THREE.BufferGeometry, layout: CityLayout):
   const { rocks, stones } = layout.country.shoreThings;
   for (const rock of rocks) support(rock.x, rock.z, 1.2 * rock.size);
   for (const stone of stones) support(stone.x, stone.z, 0);
+
+  if (range) {
+    // No T junctions at cell boundaries or across either side of the road. The
+    // far cells retain the paint and the same survey points on all four edges.
+    const road = near.getAttribute('aCourse');
+    for (let k = 0; k < position.count; k++) {
+      if (k < nx || k >= position.count - nx || k % nx === 0 || k % nx === nx - 1 || road.getZ(k) < 9) split[k] = 1;
+    }
+  }
 
   // Only the original horizontal, vertical and diagonal edges have midpoints.
   // The shorter connecting edges created along a transition are terminal.
@@ -357,6 +429,26 @@ export function distantMountain(near: THREE.BufferGeometry, layout: CityLayout):
   far.setIndex(indices);
   far.boundingBox = near.boundingBox;
   return far;
+}
+
+/** Keep the cliff above Cathedral Reach open along the western edge. East
+ * of it, tile at most 216 × 256 m per draw, with an 8 m distant lattice. */
+export function buildCrown(view: CountryView): void {
+  const mat = mountainMaterial(view, true);
+  const { minX, maxX, minZ, maxZ } = CROWN_BOX;
+  const cell = (bounds: Rect) => {
+    const geo = mountainMesh(CROWN_STEP, view.city.ground.tile('road'), bounds);
+    const near = new THREE.Mesh(geo, mat);
+    const far = new THREE.Mesh(distantMountain(geo, view.world.layout, bounds), mat);
+    near.name = far.name = 'crown-range';
+    near.castShadow = true;
+    view.addCell(bounds, [near], [far], true);
+  };
+  // Only the sheltered shoreline extends west beneath the eastern abutment.
+  cell({ minX, maxX: CROWN_WEST, minZ: -8, maxZ });
+  for (let x = CROWN_WEST; x < maxX; x += 216) for (let z = minZ; z < maxZ; z += 256) {
+    cell({ minX: x, maxX: Math.min(maxX, x + 216), minZ: z, maxZ: z + 256 });
+  }
 }
 
 export function buildAlpine(view: CountryView): void {

@@ -127,13 +127,13 @@ function paving(view: CountryView, trim: GeoBuilder): void {
 // fastening plates are sunk into concrete, level with the road surface.
 function tracks(g: GeoBuilder): void {
   for (const z of [362, 372]) {
-    for (let x = -2800; x < -2754; x += 1.32) {
+    for (let x = -3568; x < -3522; x += 1.32) {
       g.flat(x, z - 0.75, x + 0.28, z + 0.75, CURB_H + 0.006, UNIT, [0.24, 0.155, 0.092]);
       for (const dz of [-0.24, 0.24]) g.flat(x - 0.05, z + dz - 0.09, x + 0.33, z + dz + 0.09, CURB_H + 0.009, UNIT, IRON);
     }
-    g.flat(-2801, z - 0.16, -2753, z + 0.16, CURB_H + 0.012, UNIT, IRON);
-    g.flat(-2801, z - 0.092, -2753, z + 0.092, CURB_H + 0.015, UNIT, [0.42, 0.39, 0.33]);
-    g.flat(-2801, z - 0.04, -2753, z + 0.03, CURB_H + 0.018, UNIT, [0.63, 0.6, 0.54]);
+    g.flat(-3569, z - 0.16, -3521, z + 0.16, CURB_H + 0.012, UNIT, IRON);
+    g.flat(-3569, z - 0.092, -3521, z + 0.092, CURB_H + 0.015, UNIT, [0.42, 0.39, 0.33]);
+    g.flat(-3569, z - 0.04, -3521, z + 0.03, CURB_H + 0.018, UNIT, [0.63, 0.6, 0.54]);
   }
 }
 
@@ -268,7 +268,7 @@ export function buildKilnYard(view: CountryView, trim: GeoBuilder): void {
   timber(yard);
   printWalk(view, yard);
   for (const p of view.world.layout.props) {
-    if (p.kind === 'tree' && p.x < -2500 && Math.abs(Math.abs(p.z - 406) - 9.6) < 0.01) {
+    if (p.kind === 'tree' && p.x < -3268 && Math.abs(Math.abs(p.z - 406) - 9.6) < 0.01) {
       boxC(trim, p.x - 0.82, CURB_H, p.z - 0.82, p.x + 0.82, CURB_H + 0.017, p.z + 0.82, IRON);
     }
   }

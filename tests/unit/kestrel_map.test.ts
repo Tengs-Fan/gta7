@@ -59,7 +59,7 @@ describe('Mount Kestrel on the Lakefront chart', () => {
       expect(visible(rectCX(BRIDGE_BOX), BRIDGE_BOX.maxZ, scale)).toBe(true);
       expect(visible(rectCX(KESTREL_BOX), KESTREL_BOX.minZ - 20 - 100 / scale, scale)).toBe(true);
       expect(visible(0, 0, scale)).toBe(false);
-      expect(visible(-2700, 100, scale)).toBe(false);
+      expect(visible(-3468, 100, scale)).toBe(false);
     }
   });
 });

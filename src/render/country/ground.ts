@@ -9,7 +9,8 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAUSEWAY } from '../../world/country';
+import { CROWN_BOX } from '../../world/country/crown';
+import { CAUSEWAY, countryGround } from '../../world/country';
 import { mkRect, rectsMinus, rectsOverlap, type Rect } from '../../world/layout';
 import { riseBounds } from '../../world/terrain';
 import { withTerrainFog } from '../city/facadeShader';
@@ -118,6 +119,9 @@ export function buildCountryGround(view: CountryView): void {
   // over its rises and rounds the lake's shore, about 1.1 million asks for 0.4 million points).
   const memo = new Map<number, number>();
   const ground = (x: number, z: number) => {
+    // The eastern foothills have their own surface. Keep the coarse beach
+    // underneath so its chords cannot cut through the pass or its paint.
+    if (x < CROWN_BOX.maxX && world.layout.plan.name === 'lakefront') return countryGround(country, x, z);
     const qx = x * 4;
     const qz = z * 4;
     if (qx !== Math.round(qx) || qz !== Math.round(qz)) return world.baseGround(x, z);

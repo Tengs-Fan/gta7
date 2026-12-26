@@ -131,7 +131,7 @@ export class BusSystem implements SimSystem {
         const x = laneX(lane, s);
         const z = laneZ(lane, s);
         const d = sim.distToPlayer(x, z);
-        if (d < SENT_FROM[0] || d > SENT_FROM[1] || sim.isVisible(x, 1, z) || !sim.traffic.isClear(x, z, 13)) continue;
+        if (d < SENT_FROM[0] || d > SENT_FROM[1] || sim.roadVisible(x, z) || !sim.traffic.isClear(x, z, 13)) continue;
         if (!sim.traffic.hasBusGap(lane, x, z)) continue;
         const v = sim.spawnVehicle('bus', x, z, laneHeading(lane, s));
         v.owner = 'traffic';

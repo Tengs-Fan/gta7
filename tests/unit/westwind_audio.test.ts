@@ -63,7 +63,7 @@ describe('Westwind radial and float noise', () => {
     expect(biggestStep).toBeLessThan(0.02);
     expect(flightLevels(flightAt(from, 19)).spray).toBeGreaterThan(0.09);
     expect(flightLevels(flightAt(from, 64)).spray).toBe(0);
-    expect(flightLevels(flightAt(from, 108)).spray).toBeGreaterThan(0.09);
+    expect(flightLevels(flightAt(from, FLIGHT_TIME - 20)).spray).toBeGreaterThan(0.09);
   });
 
   it('schedules no new automation at steady cruise and releases every source on exit', () => {

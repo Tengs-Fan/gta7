@@ -12,6 +12,7 @@ const STEP = 32; // metres between trail samples on the chart
 const KNOWN = 192;
 const REACH = 255; // beyond the feathered edge
 const PAD = Math.ceil(REACH / STEP);
+const LAKEFRONT_CHART = 'gta7.chart.v2.lakefront';
 
 export class Exploration {
   private readonly visited = new Map<string, V2>();
@@ -31,7 +32,13 @@ export class Exploration {
     this.distance = new Uint8Array(this.width * this.height).fill(REACH);
     if (key) {
       try {
-        for (const p of JSON.parse(window.localStorage.getItem(key) ?? '[]')) this.record(p.x, p.z);
+        const data = window.localStorage.getItem(key);
+        const oldCoast = key === LAKEFRONT_CHART && data == null;
+        const trail = oldCoast ? window.localStorage.getItem('gta7.chart.v1.lakefront') : data;
+        // The Crown Range moved the harbour and its islands 24 cells west. Translate the
+        // existing samples only, leaving the new stretch between them and the valley blank.
+        for (const p of JSON.parse(trail ?? '[]')) this.record(oldCoast && p.x < -2320 ? p.x - 768 : p.x, p.z);
+        if (oldCoast && this.size) this.store();
       } catch { /* A browser with storage disabled still tracks the current trip. */ }
     }
   }
@@ -58,7 +65,11 @@ export class Exploration {
   }
 
   visit(p: V2): void {
-    if (!this.record(p.x, p.z) || !this.key) return;
+    if (this.record(p.x, p.z)) this.store();
+  }
+
+  private store(): void {
+    if (!this.key) return;
     try {
       window.localStorage.setItem(this.key, JSON.stringify([...this.visited.values()]));
     } catch { /* Keep the session chart when storage is full. */ }
@@ -121,8 +132,8 @@ export function exploration(sim: ViewState, me: PlayerView): Exploration {
   let chart = charts.get(sim);
   if (!chart) {
     const { plan } = sim.world.layout;
-    const key = !highBenchmark && me.slot === undefined ? `gta7.chart.v1.${plan.name}` : undefined;
-    chart = new Exploration(sim.world, key);
+    const key = plan.name === 'lakefront' ? LAKEFRONT_CHART : `gta7.chart.v1.${plan.name}`;
+    chart = new Exploration(sim.world, !highBenchmark && me.slot === undefined ? key : undefined);
     charts.set(sim, chart);
   }
   return chart;

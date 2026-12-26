@@ -13,6 +13,7 @@ import { isRavenHead, trailEdge } from '../../src/world/country/raven';
 import { CURB_H } from '../../src/world/constants';
 import { HARBOUR, harbourBuildings, harbourZone, MARKET_BAY, NARROWS, QUAY, SPAN } from '../../src/world/country/harbour';
 import { LANE, NOODLES } from '../../src/world/country/lanternLane';
+import { crownGradeHeight, crownProjection } from '../../src/world/country/crownRoute';
 import { narrowsRise } from '../../src/world/country/narrows';
 import { activityRecords } from '../../src/sim/activities/records';
 import { aimAt, input, makeSim, placeInCar, step, teleport, world } from './helpers';
@@ -20,8 +21,8 @@ import { aimAt, input, makeSim, placeInCar, step, teleport, world } from './help
 describe('Cedar Harbour', () => {
   const w = world();
   it('carries both lanes and a sidewalk across the Narrows, with water either side', () => {
-    expect(harbourZone(w.layout, -2380, 116)).toBe(NARROWS);
-    expect(harbourZone(w.layout, -2580, 116)).toBe(HARBOUR);
+    expect(harbourZone(w.layout, -3148, 116)).toBe(NARROWS);
+    expect(harbourZone(w.layout, -3348, 116)).toBe(HARBOUR);
     for (let x = SPAN.minX; x <= SPAN.maxX; x++) {
       for (const z of [114, 118]) {
         expect(w.groundHeight(x, z)).toBe(narrowsRise(x));
@@ -29,7 +30,7 @@ describe('Cedar Harbour', () => {
       }
       expect(w.groundHeight(x, 109.8)).toBe(CURB_H + narrowsRise(x));
     }
-    expect(w.waterDepth(-2400, 136)).toBeGreaterThan(2);
+    expect(w.waterDepth(-3168, 136)).toBeGreaterThan(2);
     for (const b of harbourBuildings) expect(w.isFree((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2, 0.2)).toBe(false);
   });
 
@@ -81,29 +82,30 @@ describe('Cedar Harbour', () => {
         const x = l.sx + l.dx * i,
           z = l.sz + l.dz * i;
         expect(w.isFree(x, z, 1.2)).toBe(true);
-        expect(w.groundHeight(x, z)).toBe(narrowsRise(x));
+        const grade = x > SPAN.maxX ? crownGradeHeight(crownProjection(x, z).s) : narrowsRise(x);
+        expect(Math.abs(w.groundHeight(x, z) - grade)).toBeLessThan(0.012);
       }
     }
   });
 
-  it('drives a sports car off Valley Loop across the bridge and onto Pacific Way', () => {
+  it('drives a sports car flat out from the last rock cut across the bridge and onto Pacific Way', () => {
     const sim = makeSim();
-    const v = sim.spawnVehicle('sports', -2178, 118, -Math.PI / 2);
+    const v = sim.spawnVehicle('sports', -2978, 118, -Math.PI / 2);
     placeInCar(sim, v);
     step(sim, 12, input({ throttle: 1 }));
-    expect(v.pos.x).toBeLessThan(-2540);
+    expect(v.pos.x).toBeLessThan(-3308);
     expect(v.pos.z).toBeCloseTo(118, 0);
     expect(v.drivable).toBe(true);
   });
 
   it('keeps traffic from appearing on a visible stretch of the rising bridge', () => {
     const sim = makeSim({ ambient: false, police: false });
-    const x = -2290, z = 114;
+    const x = -3058, z = 114;
     teleport(sim, x, z);
     Object.assign(sim.cam, { x, y: w.groundHeight(x, z) + 1.26, z });
     Object.assign(sim.camDir, { x: -1, y: 0, z: 0 });
-    expect(sim.isVisible(-2372, 1, z)).toBe(false);
-    expect(sim.isVisible(-2372, w.groundHeight(-2372, z) + 1, z)).toBe(true);
+    expect(sim.isVisible(-3140, 1, z)).toBe(false);
+    expect(sim.isVisible(-3140, w.groundHeight(-3140, z) + 1, z)).toBe(true);
     let spawned = 0;
     for (let i = 0; i < 100; i++) {
       const v = sim.traffic.trySpawnTraffic(45, 135, 'sedan');
@@ -120,7 +122,7 @@ describe('Cedar Harbour', () => {
       for (let k = 0; k <= 100; k++) expect(w.isFree(p.ax + ((p.bx - p.ax) * k) / 100, p.az + ((p.bz - p.az) * k) / 100, 0.33)).toBe(true);
     }
     const sim = makeSim({ ambient: true, streetCrime: true });
-    teleport(sim, -2650, 116);
+    teleport(sim, -3418, 116);
     sim.populate();
     expect(sim.characters.filter((c) => c.pos.x < QUAY.maxX && c.owner === 'ped' && !c.vehicle).length).toBeGreaterThan(4);
     expect(sim.vehicles.filter((v) => v.pos.x < QUAY.maxX).length).toBeGreaterThan(3);
@@ -192,7 +194,7 @@ describe('Raven Head · Seawall Sprint', () => {
     for (const hour of [14, 23]) {
       const sim = makeSim({ world: w, ambient: true, streetCrime: true, police: false });
       sim.clock.set(hour);
-      teleport(sim, -2733, -50);
+      teleport(sim, -3501, -50);
       sim.populate();
       const walkers = sim.characters.filter((c) => c.owner === 'ped' && !c.removed && isRavenHead(c.pos.x, c.pos.z));
       expect(walkers.length).toBeGreaterThan(0);

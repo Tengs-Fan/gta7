@@ -209,7 +209,7 @@ describe('drawing Les Collines County', () => {
     const indices = layers.map(m => m.geometry.index!);
     const versions = indices.map(index => index.version);
     let calls = 0, cells = 0;
-    for (const [x, y, z] of [[222, 2, -162], [-1440, 15, 84], [-2776, 177, -942]] as const) {
+    for (const [x, y, z] of [[222, 2, -162], [-1440, 15, 84], [-3544, 177, -942]] as const) {
       view.cull(x, z, 960);
       camera.position.set(x, y, z);
       for (let k = 0; k < 8; k++) {

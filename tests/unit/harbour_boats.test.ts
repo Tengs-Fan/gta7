@@ -39,9 +39,9 @@ describe('Cedar Harbour speedboat', () => {
     const w = world();
     if (w.layout.plan.name !== 'lakefront') return;
     for (const [x, z, name] of [
-      [-3003, 100, CEDAR_PIER], [-2940, 70, CEDAR_PIER], [-3024, -307, 'Raven Head'],
-      [-2390, 50, 'Cedar Harbour'], [-2390, 116, 'Cedar Narrows Bridge'], [-2384, 153, 'Cedar Harbour'],
-      [-2634, 646, 'Kiln Point'], [-2932, 302, 'Glass Inlet'], [676, 44, 'Saint-Azur Bay'],
+      [-3771, 100, CEDAR_PIER], [-3708, 70, CEDAR_PIER], [-3792, -307, 'Raven Head'],
+      [-3158, 50, 'Cedar Harbour'], [-3158, 116, 'Cedar Narrows Bridge'], [-3152, 153, 'Cedar Harbour'],
+      [-3402, 646, 'Kiln Point'], [-3700, 302, 'Glass Inlet'], [676, 44, 'Saint-Azur Bay'],
     ] as const) expect(w.zoneName(x, z), [x, z].join(', ')).toBe(name);
   });
 
@@ -81,9 +81,9 @@ describe('Cedar Harbour speedboat', () => {
     step(sim, 5, () => behind(sim.player, { throttle: 1 }));
     expect(pins(sim)).toHaveLength(0);
     const course = [
-      [-3010, -330], [-2950, -438], [-2850, -476], [-2630, -476], [-2490, -397], [-2440, -278], [-2440, -86],
-      [-2394, 42], [-2366, 192], [-2350, 303], [-2370, 420], [-2417, 567], [-2520, 641], [-2710, 660],
-      [-2930, 578], [-3000, 492], [-3010, 278], [-3010, 184],
+      [-3778, -330], [-3718, -438], [-3618, -476], [-3398, -476], [-3258, -397], [-3208, -278], [-3208, -86],
+      [-3162, 42], [-3134, 192], [-3118, 303], [-3138, 420], [-3185, 567], [-3288, 641], [-3478, 660],
+      [-3698, 578], [-3768, 492], [-3778, 278], [-3778, 184],
     ] as const;
     const health = boat.health;
     for (const [x, z] of course) {
@@ -105,12 +105,12 @@ describe('Cedar Harbour speedboat', () => {
 
   it('grounds in the shallows at Raven’s west beach and can back out', () => {
     const sim = new Sim({ world: world(), ambient: false, police: false });
-    const boat = sim.spawnVehicle('speedboat', -3000, -152, Math.PI / 2);
+    const boat = sim.spawnVehicle('speedboat', -3768, -152, Math.PI / 2);
     placeInCar(sim, boat);
     step(sim, 12, input({ throttle: 1 }));
     const { x, z } = boat.pos;
     expect(boat.speed).toBeLessThan(0.5);
-    expect(x).toBeGreaterThan(-2960);
+    expect(x).toBeGreaterThan(-3728);
     expect(hullDepth(boat, sim.world, x, z, boat.heading)).toBeGreaterThan(0);
     step(sim, 4, input({ brake: 1 }));
     expect(boat.pos.x).toBeLessThan(x - 5);

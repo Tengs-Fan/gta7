@@ -44,7 +44,7 @@ function lining(): THREE.BufferGeometry {
     a = b;
   }
   for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) {
-    const x = -2740.5 + j * 0.5;
+    const x = -3508.5 + j * 0.5;
     const z = -69 + i * 0.5;
     g.flat(x, z, x + 0.5, z + 0.5, CURB_H + 0.024, { kind: 'unit' }, (i + j) % 2 ? [0.94, 0.92, 0.84] : [0.02, 0.035, 0.04]);
   }
@@ -55,11 +55,11 @@ function trailSign(view: CountryView): void {
   const timber = new GeoBuilder(true);
   const wood: RGB = [0.19, 0.083, 0.032];
   for (const z of [-51.64, -48.36]) {
-    boxC(timber, -2728.11, CURB_H, z - 0.11, -2727.89, 2.98, z + 0.11, wood);
-    boxC(timber, -2728.14, CURB_H, z - 0.14, -2727.86, 0.57, z + 0.14, [0.22, 0.24, 0.24]);
+    boxC(timber, -3496.11, CURB_H, z - 0.11, -3495.89, 2.98, z + 0.11, wood);
+    boxC(timber, -3496.14, CURB_H, z - 0.14, -3495.86, 0.57, z + 0.14, [0.22, 0.24, 0.24]);
   }
-  boxC(timber, -2728.22, 0.7, -52, -2727.78, 2.72, -48, [0.012, 0.09, 0.09]);
-  boxC(timber, -2728.38, 2.72, -52.21, -2727.62, 2.87, -47.79, wood);
+  boxC(timber, -3496.22, 0.7, -52, -3495.78, 2.72, -48, [0.012, 0.09, 0.09]);
+  boxC(timber, -3496.38, 2.72, -52.21, -3495.62, 2.87, -47.79, wood);
   view.add(timber.build(), new THREE.MeshStandardMaterial({ vertexColors: true }), { name: 'raven-trailhead', shadow: true, split: false });
 
   const board = document.createElement('canvas');
@@ -92,7 +92,7 @@ function trailSign(view: CountryView): void {
   tex.anisotropy = 4;
   const signs = new GeoBuilder(false);
   for (const side of [-1, 1]) {
-    const x = -2728 + 0.226 * side;
+    const x = -3496 + 0.226 * side;
     const a = -50 + 1.96 * side;
     const b = -50 - 1.96 * side;
     signs.quad(x, 0.73, a, x, 0.73, b, x, 2.69, b, x, 2.69, a, tile);

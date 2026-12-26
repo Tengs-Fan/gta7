@@ -10,10 +10,10 @@ describe('Pacific Way', () => {
   const w = world();
   it('keeps the public market staffed during the day as you drive in, leaving the pavement open', () => {
     const sim = makeSim({ ambient: true, streetCrime: true, startHour: 13 });
-    teleport(sim, -2660, 116);
+    teleport(sim, -3428, 116);
     step(sim, 1);
     expect(sim.peds.life.sellers).toBe(0);
-    teleport(sim, -2730, 116);
+    teleport(sim, -3498, 116);
     step(sim, 1);
     const selling = () => sim.characters.filter(c => c.owner === 'ped' && !c.removed && c.act === 'wait' && PRODUCE_STANDS.includes(c.pos.x));
     expect(selling().length).toBeGreaterThanOrEqual(2);
@@ -23,7 +23,7 @@ describe('Pacific Way', () => {
       expect(c.heading).toBe(0);
     }
     sim.clock.set(22);
-    teleport(sim, -2630, 116);
+    teleport(sim, -3398, 116);
     step(sim, 2);
     teleport(sim, MARKET.x, MARKET.z + 9);
     sim.populate();
@@ -36,7 +36,7 @@ describe('Pacific Way', () => {
     teleport(sim, WEST_END.x, WEST_END.z);
     expect(w.isFree(WEST_END.x, WEST_END.z, 0.5)).toBe(true);
     expect(sim.interactions.prompt()).toContain('West End Hotel');
-    expect(collectBlips(sim, 0).find(b => b.kind === 'safehouse' && b.x < -2500)?.detail).toBe('West End Hotel');
+    expect(collectBlips(sim, 0).find(b => b.kind === 'safehouse' && b.x < -3268)?.detail).toBe('West End Hotel');
     const saves: string[] = [];
     sim.events.on('saveRequested', e => saves.push(e.poi));
     sim.player.health = 23;

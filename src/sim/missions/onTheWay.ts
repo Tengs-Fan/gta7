@@ -107,7 +107,7 @@ function aheadOf(sim: Sim, to: { x: number; z: number }, min: number, max: numbe
         const own = oncoming ? back.length - s : s;
         const x = laneX(back, own);
         const z = laneZ(back, own);
-        if (sim.isVisible(x, 1, z, UNSEEN) || !sim.traffic.isClear(x, z, 12)) continue;
+        if (sim.roadVisible(x, z, UNSEEN) || !sim.traffic.isClear(x, z, 12)) continue;
         const at = { lane: back, s: own, x, z };
         if (fits(at)) return at;
       }

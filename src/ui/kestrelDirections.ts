@@ -35,20 +35,20 @@ const walks = SUMMIT_TRAILS.map(path => spur(sea, path));
 const pavilion = walks.map(line => ({ line, s: lineLength(line.xy) }));
 const park = [sea, neck, bridge, ...walks];
 const road = spur(bridge, KESTREL_ROAD);
-const driveway = spur(road, Float64Array.of(-2720, -649, -2701, -649, -2701, -660));
-const court = spur(road, Float64Array.of(TURNAROUND.x, -895, -2636, -894, -2633, -887));
+const driveway = spur(road, Float64Array.of(-3488, -649, -3469, -649, -3469, -660));
+const court = spur(road, Float64Array.of(TURNAROUND.x, -895, -3404, -894, -3401, -887));
 const platform = (parent: Line, i: number, x: number, z: number, approach: number): Line => {
   const { exit, board } = PLATFORMS[i]!;
   return spur(parent, Float64Array.of(x, z, approach, z, exit.x, exit.z, board.x, board.z));
 };
 const mountain = [
   road, driveway, court,
-  platform(driveway, 0, -2701, -649, -2692),
-  platform(court, 1, -2633, -887, -2614),
+  platform(driveway, 0, -3469, -649, -3460),
+  platform(court, 1, -3401, -887, -3382),
   // Come to the hearth through the open south doorway, clear of the wings and the chimney.
-  spur(court, Float64Array.of(-2633, -887, -2634, -865, LODGE.x, -865, FIREPLACE.x, FIREPLACE.z)),
+  spur(court, Float64Array.of(-3401, -887, -3402, -865, LODGE.x, -865, FIREPLACE.x, FIREPLACE.z)),
   // The summit walk crosses the road just behind the lodge.
-  spur(road, Float64Array.of(-2681, -895, ...KESTREL_TRAIL.slice(2))),
+  spur(road, Float64Array.of(-3449, -895, ...KESTREL_TRAIL.slice(2))),
   ...TURNOUTS.map(p => spur(road, Float64Array.of(p.x, p.z, p.x, p.z))),
 ];
 

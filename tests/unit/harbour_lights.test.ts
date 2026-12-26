@@ -23,7 +23,7 @@ await vi.hoisted(async () => {
 
 function atPier(multiplayer = false) {
   const sim = new Sim({ world: world(), ambient: false, police: false, multiplayer });
-  const boat = sim.spawnVehicle('speedboat', -3010, CEDAR_LANDING.z, Math.PI);
+  const boat = sim.spawnVehicle('speedboat', -3778, CEDAR_LANDING.z, Math.PI);
   placeInCar(sim, boat);
   return { sim, boat };
 }

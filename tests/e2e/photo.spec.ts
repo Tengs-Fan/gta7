@@ -24,7 +24,7 @@ test('a photo captures the world without guides and returns to the same paused m
   await page.evaluate(() => {
     const g = (window as Api).__gta7;
     g.setTime(14);
-    g.place(-2824, 115, Math.PI);
+    g.place(-3592, 115, Math.PI);
     g.setCamera(Math.PI, -0.1);
     g.game.renderer.cameraCtl.reset(g.sim);
     g.sim.populate();

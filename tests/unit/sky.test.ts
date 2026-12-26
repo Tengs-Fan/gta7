@@ -358,11 +358,11 @@ describe('the sky', () => {
     const light = r.env.sea.uAurora.value;
     r.at(23);
     const city = light.x;
-    r.at(23, { x: -2772, z: -950 });
+    r.at(23, { x: -3540, z: -950 });
     expect(light.x).toBeGreaterThan(city * 2);
     const clear = light.x;
     expect(clear).toBeCloseTo(1);
-    r.at(23, { x: -2772, z: -950, time: 1700 });
+    r.at(23, { x: -3540, z: -950, time: 1700 });
     expect(light.x).toBe(clear);
     r.at(23, { weather: { cloud: 0.9 } });
     expect(light.x).toBe(0);

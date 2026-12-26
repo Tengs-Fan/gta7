@@ -287,7 +287,7 @@ export class Tactics {
   private free(slot: PlayerSlot, x: number, z: number, min: number): boolean {
     const sim = this.sim;
     const pp = slot.pos();
-    if (Math.hypot(x - pp.x, z - pp.z) < min || sim.isVisible(x, 1, z)) return false;
+    if (Math.hypot(x - pp.x, z - pp.z) < min || sim.roadVisible(x, z)) return false;
     if (sim.players.length > 1 && sim.distToPlayer(x, z) < min) return false;
     // Not in the open behind his back either: round a corner, or a good way off.
     if (Math.hypot(x - pp.x, z - pp.z) < 95 && sim.world.lineOfSight(pp.x, 1.5, pp.z, x, 1.2, z)) return false;

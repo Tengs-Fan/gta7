@@ -10,8 +10,12 @@
 import * as THREE from 'three';
 import { BEACH_W, CURB_H, SAND_DROP, SEABED_Y, WATER_Y } from '../world/constants';
 import { countryGround, type Country } from '../world/country';
+import { CROWN_BOX, OPAL_BASIN } from '../world/country/crown';
+import { CROWN_WEST } from '../world/country/crownSeam';
+import { CAVERN_TUNNEL } from '../world/country/cavern';
 import { rectCentre, type Frame } from '../world/frame';
 import { rectContains, type Rect } from '../world/layout';
+import type { StaticWorld } from '../world/staticWorld';
 import { WATER_TILE, WATER_TILT } from './textures';
 import { AURORA_REFLECTION } from './aurora';
 import { DROP_OFF, SHORE_CELL, type SeaShore } from './seaShore';
@@ -31,6 +35,10 @@ export const BED_EXTINCTION = [2.1, 0.75, 0.62] as const;
 const LAKE_SHALLOW = new THREE.Color(0x4f7d57);
 const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
+// Limestone in suspension scatters light through the full depth of Opal Lake.
+const OPAL_SHALLOW = new THREE.Color(0x87cec2);
+const OPAL_FLOUR = new THREE.Color(0x288a95);
+const OPAL_BED = new THREE.Color(0x9d9f87);
 /** The share of the surf bands and the swash taken off inside the lake's box (a lake has ripples at its shore, not breakers). */
 const LAKE_SURF = 0.85;
 /**
@@ -287,6 +295,8 @@ export function seaShelfDepth(simDepth: number, outside: number): number {
  */
 export interface CountyShore {
   box: Rect;
+  /** The western relief is sampled on the wave lattice, outside the old beach map. */
+  westernDepth?: (x: number, z: number) => number;
   /** The box round Lake Collines's water, which the sea shader draws as fresh water. */
   lake: Rect;
   /** WATER_Y less the county's ground (m, negative on land), row by row along +x, the rows going +z. */
@@ -302,14 +312,15 @@ export interface CountyShore {
  * Bakes the county's shore from its ground: countryGround is baseGround off the city's land, but for the causeway,
  * whose quay walls are no beach (its headland's ground would draw swash along them up to the box's edge).
  */
-export function countyShore(country: Country): CountyShore {
+export function countyShore(country: Country, world?: StaticWorld): CountyShore {
   const { bounds: box, isles } = country;
   // (The islands' box ends in the north where the city's quays begin: their harbour side is no open coast.)
   const bake = (b: Rect, NZ: number, northOpen: boolean) => {
     const depth = bakeDepth(country, b, NZ);
     return { box: b, depth, open: countyOpen(b, depth, northOpen) };
   };
-  return { ...bake(box, COUNTY_TEXELS_Z, true), lake: country.lake, land: country.shelf, isles: isles && bake(isles, ISLE_TEXELS_Z, false) };
+  const westernDepth = world?.layout.plan.name === 'lakefront' ? (x: number, z: number) => Math.max(-1, WATER_Y - world.baseGround(x, z)) : undefined;
+  return { ...bake(box, COUNTY_TEXELS_Z, true), westernDepth, lake: country.lake, land: country.shelf, isles: isles && bake(isles, ISLE_TEXELS_Z, false) };
 }
 
 function bakeDepth(country: Country, b: Rect, NZ: number): Float32Array {
@@ -409,17 +420,21 @@ const smooth = (a: number, b: number, x: number): number => {
 
 /** The sea's depth at (x, z) as the shader's seaDepthAt has it: over the beach and the deep; with `county`, the county's map where it is shallower. */
 export function seaDepthCpu(shore: SeaShore, x: number, z: number, county?: CountyShore): number {
+  if (county?.westernDepth && x < CROWN_BOX.maxX) return county.westernDepth(x, z);
   const depth = shore.depth(x, z);
   return county ? Math.min(depth, countyDepthAt(county, x, z)) : depth;
 }
 
 /** The depth the sea's colour is drawn with at (x, z): seaDepthCpu, falling on along the shelf offshore. */
 export function seaDrawnDepth(shore: SeaShore, x: number, z: number, county?: CountyShore): number {
-  return seaShelfDepth(seaDepthCpu(shore, x, z, county), outsideLand(shore, x, z, county));
+  const depth = seaDepthCpu(shore, x, z, county);
+  const shelf = seaShelfDepth(depth, outsideLand(shore, x, z, county));
+  return county?.westernDepth && x < CROWN_BOX.maxX ? depth + smooth(5, 7, depth) * (shelf - depth) : shelf;
 }
 
 /** CPU twin of the shader's seaOnBeach: 1 where the surf bands and the swash may run, fading to 0 off the city's beach, and mostly off in Lake Collines's box. */
 export function seaOnBeach(shore: SeaShore, x: number, z: number, county?: CountyShore): number {
+  if (county?.westernDepth && x < CROWN_BOX.maxX) return rectContains(OPAL_BASIN, x, z) ? 1 - LAKE_SURF : 1;
   if (county?.isles && rectContains(county.isles.box, x, z)) return 1;
   if (county && rectContains(county.box, x, z)) return rectContains(county.lake, x, z) ? 1 - LAKE_SURF : 1;
   return shore.onBeach(x, z);
@@ -427,9 +442,13 @@ export function seaOnBeach(shore: SeaShore, x: number, z: number, county?: Count
 
 /**
  * CPU twin of the shader's seaShallows: the sea's albedo over water `depth` m deep with the drawn shelf `shelf` m deep,
- * for the material's own colour `mid` (linear), into `out`; `lake` for a point inside Lake Collines's box (fresh water).
+ * for the material's own colour `mid` (linear), into `out`. Use true for Lake Collines, 'opal' for the glacial lake.
  */
-export function seaShallowsCpu(u: SeaUniforms, mid: THREE.Color, depth: number, shelf: number, out: THREE.Color, lake = false): THREE.Color {
+export function seaShallowsCpu(u: SeaUniforms, mid: THREE.Color, depth: number, shelf: number, out: THREE.Color, lake: boolean | 'opal' = false): THREE.Color {
+  if (lake === 'opal') {
+    const d = Math.max(0, depth);
+    return out.copy(OPAL_FLOUR).lerp(OPAL_SHALLOW, Math.exp(-0.55 * d)).lerp(OPAL_BED, Math.exp(-2.2 * d));
+  }
   out.copy(lake ? LAKE_SHALLOW : u.uShallow.value).lerp(lake ? LAKE_MID : mid, smooth(0, 3, depth));
   out.lerp(u.uSeaDeep.value, smooth(3, 9, shelf));
   out.lerp(u.uSeaAbyss.value, smooth(9, 30, shelf));
@@ -762,9 +781,17 @@ uniform vec3 uSeaDeep;
 uniform vec3 uSeaAbyss;
 uniform vec4 uPilings[${MAX_PILING_DECKS}];
 uniform vec2 uPilingSize[${MAX_PILING_DECKS}];
-/** 1 inside Lake Collines's box (its water is fresh and has no surf), else 0. */
+/** The western terrain shares the depth channel of the wave shelter texture. */
+float seaPacific(vec2 p) {
+  return step(uSeaShelterBox.x, ${n(CROWN_WEST)}) * step(p.x, ${n(CROWN_BOX.maxX)});
+}
+float seaOpal(vec2 p) {
+  vec2 d = abs(p - vec2(${n((OPAL_BASIN.minX + OPAL_BASIN.maxX) / 2)}, ${n((OPAL_BASIN.minZ + OPAL_BASIN.maxZ) / 2)}));
+  return seaPacific(p) * step(d.x, ${n((OPAL_BASIN.maxX - OPAL_BASIN.minX) / 2)}) * step(d.y, ${n((OPAL_BASIN.maxZ - OPAL_BASIN.minZ) / 2)});
+}
 float seaInLake(vec2 p) {
-  return step(uLakeBox.x, p.x) * step(p.x, uLakeBox.z) * step(uLakeBox.y, p.y) * step(p.y, uLakeBox.w);
+  float collines = step(uLakeBox.x, p.x) * step(p.x, uLakeBox.z) * step(uLakeBox.y, p.y) * step(p.y, uLakeBox.w);
+  return max(collines, seaOpal(p));
 }
 /** 1 inside the box round the islands off the city, else 0. */
 float seaByIsles(vec2 p) {
@@ -813,7 +840,7 @@ vec4 seaShoreAt(vec2 p) {
 }
 /** 1 where the surf bands and the swash may run: over the city's beach and off its ends, and round the county, all beach. */
 float seaOnBeach(vec2 p, vec4 shore) {
-  return max(max(shore.w, 0.0), seaInCounty(p)) * (1.0 - ${n(LAKE_SURF)} * seaInLake(p));
+  return max(max(shore.w, seaPacific(p)), seaInCounty(p)) * (1.0 - ${n(LAKE_SURF)} * seaInLake(p));
 }
 /** The depth at a point (x), and how open the shore there lies, 0..1 (y: the county's; the city's is 1). */
 vec2 seaDepthAt(vec2 p, vec4 shore) {
@@ -822,7 +849,8 @@ vec2 seaDepthAt(vec2 p, vec4 shore) {
 }
 /** The drawn seabed's depth: the sim's near land, falling on along the shelf offshore of the city or the county (seaShelfDepth). */
 float seaShelf(vec2 p, float depth, vec4 shore) {
-  return depth + ${n(SHELF_SLOPE)} * max(min(shore.z, seaCountyOut(p)) - ${n(SHELF_START)}, 0.0);
+  float reach = mix(1.0, smoothstep(5.0, 7.0, depth), seaPacific(p));
+  return depth + reach * ${n(SHELF_SLOPE)} * max(min(shore.z, seaCountyOut(p)) - ${n(SHELF_START)}, 0.0);
 }
 /** Foam 0..1 round the pilings of the decks in uPilings (the lattice of CityView.buildCoast); px: m per screen pixel. */
 float seaPilingFoam(vec2 p, float noise, float px) {
@@ -937,6 +965,11 @@ float seaFoam(vec2 p, vec4 shore, float depth, float open, vec4 sh, vec3 b, floa
  * offshore one as the drawn shelf falls away (seaShelf).
  */
 vec3 seaShallows(vec3 mid, float depth, vec2 p, vec4 shore) {
+  if (seaOpal(p) > 0.5) {
+    float d = max(0.0, depth);
+    vec3 flour = mix(${vec3Glsl(OPAL_FLOUR)}, ${vec3Glsl(OPAL_SHALLOW)}, exp(-0.55 * d));
+    return mix(flour, ${vec3Glsl(OPAL_BED)}, exp(-2.2 * d));
+  }
   // The beach's sand drops off along the shore's line, seven metres in twenty-five. The colour goes by a gentler bed off it, some
   // six metres in a hundred, sand lying farther out here than there, so that turquoise turns to blue over a hundred metres.
   float shelf = seaShelf(p, depth, shore);
@@ -1048,8 +1081,29 @@ vec3 seaBank( vec3 p, vec3 r, vec3 sky ) {
 }
 `;
 
+// In Cathedral Reach the ambient sky comes through two arches. Follow the long curves of
+// cavernLip, softening over the short steps in the rock. The grid map has no western strait.
+const SEA_VAULT_GLSL = /* glsl */ `
+float seaRoofAt( vec2 p ) {
+  if ( uSeaShelterBox.x > ${n(CAVERN_TUNNEL.minX)} || abs( p.x + 3192.0 ) > 56.0 || abs( p.y + 182.0 ) > 124.0 ) return 0.0;
+  float u = p.x + 3192.0;
+  float north = -281.0 + 6.0 * sin( u * 0.09 ) - 0.18 * u;
+  float south = -83.0 + 10.0 * cos( u * 0.069 ) - 0.11 * u;
+  return smoothstep( -6.0, 16.0, min( p.y - north, south - p.y ) ) * ( 1.0 - smoothstep( 46.0, 56.0, abs( u ) ) );
+}
+// Project the reflection ray onto the nearer arch in its direction. Outside it the
+// sky lookup sees shaded stone. Screen-space reflections still take precedence.
+vec3 seaVault( vec2 p, vec3 ray, float cover, float night, vec3 sky ) {
+  float t = max( 0.0, ray.z > 0.0 ? -76.0 - p.y : p.y + 280.0 ) / max( abs( ray.z ), 0.015 );
+  vec2 q = ( vec2( p.x + 3193.0, 0.0 ) + ray.xy * t ) / vec2( 38.0, 29.0 );
+  vec3 stone = vec3( 0.033, 0.052, 0.059 ) * ( 1.0 - night * 0.87 );
+  return mix( sky, stone, cover * smoothstep( 0.67, 1.39, dot( q, q ) ) );
+}
+`;
+
 const SEA_SKY_GLSL = /* glsl */ `
 ${AURORA_REFLECTION}
+${SEA_VAULT_GLSL}
 uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
 uniform float uSkyI;
@@ -1246,6 +1300,10 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   // separation Lake Collines turns into a white, noisy mirror at sunset instead of reading as a deep
   // freshwater body.
   vec3 seaMirrored = seaSkyRadiance( geometryViewDir, geometryNormal, material.roughness ) * mix( 1.0, 0.56, lake );
+  if ( seaRoof > 0.0 ) {
+    vec3 ray = transformDirectionByInverseViewMatrix( reflect( -geometryViewDir, geometryNormal ), viewMatrix );
+    seaMirrored = seaVault( vSeaXZ, ray, seaRoof, uNight, seaMirrored );
+  }
 #ifdef SEA_NEAR
   float seaFootprint = length( fwidth( geometryNormal.xy ) ) * float( textureSize( uBankTex, 0 ).y );
 #endif
@@ -1275,9 +1333,11 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+  float seaRoof = seaRoofAt( vSeaXZ );
   vec4 seaShore = seaShoreAt( vSeaXZ );
   vec2 seaDepthOpen = seaDepthAt( vSeaXZ, seaShore );
-  float seaDepth = seaDepthOpen.x;
+  vec4 seaSh = seaShelterAt( vSeaXZ );
+  float seaDepth = mix( seaDepthOpen.x, seaSh.y, seaPacific(vSeaXZ) );
   // The city beach's waterline bends (shoreBay): short of it the sea is not drawn and the wet sand under it shows.
   float seaBay = shoreBay( vSeaXZ.y ) * max( seaShore.w, 0.0 ) * ( 1.0 - smoothstep( 0.0, 1.5, seaDepth ) );
   if ( seaBay > 0.0 && seaDepth < seaBay ) discard;
@@ -1291,7 +1351,6 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
 #endif
   float seaFoamAmt = 0.0;
   SeaWave seaW = seaWave( vSeaXZ, dFdx( vSeaXZ ), dFdy( vSeaXZ ), uSeaSkip * step( ${n(SURF_REACH)}, seaDepth ) );
-  vec4 seaSh = seaShelterAt( vSeaXZ );
   // How far the water lies still here (and is not the beaches', nor the lake's, which has its own look): out from the walls it
   // turns into the open sea, whatever its shelter.
   float seaStill = ( 1.0 - smoothstep( ${n(STILL_SHELTER[0])}, ${n(STILL_SHELTER[1])}, seaSh.x ) ) * ( 1.0 - lake ) * ( 1.0 - smoothstep( ${n(STILL_OUT[0])}, ${n(STILL_OUT[1])}, seaShore.y ) )
@@ -1316,6 +1375,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
     }
   }
 #endif
+  seaFoamAmt *= 1.0 - 0.78 * seaRoof;
   // A breaker's face darkens as it rears up before it breaks.
   float seaFace = 0.0;
   if ( seaW.deep < 0.5 ) seaFace = ${n(SURF_FACE)} * seaSurfFace( seaBrk, seaW.surfDepth, seaCyc ) * seaSurfShelve( seaSh ) * seaOnBeach( vSeaXZ, seaShore );
@@ -1355,6 +1415,13 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   float roll = 1.0 - smoothstep( 0.125, 0.85, dot( geometryNormal, geometryViewDir ) );
   vec3 glow = mix( vec3( 0.003, 0.0068, 0.013 ), vec3( 0.010, 0.0063, 0.012 ), uDusk * 0.76 );
   reflectedLight.indirectDiffuse += glow * ( 0.35 + 1.32 * roll ) * ( 1.36 * nightSea );
+  if ( seaRoof > 0.0 ) {
+    reflectedLight.directDiffuse *= 1.0 - 0.91 * seaRoof;
+    reflectedLight.directSpecular *= 1.0 - 0.99 * seaRoof;
+    reflectedLight.indirectDiffuse *= 1.0 - 0.48 * seaRoof;
+    // Blue light scattered through the cut keeps the hull against the water at short range.
+    reflectedLight.indirectDiffuse += vec3( 0.004, 0.018, 0.025 ) * seaRoof * ( 1.0 - 0.91 * uNight ) * ( 1.24 - 0.88 * roll );
+  }
 #include <aomap_fragment>`)
       .replace(
         '#include <normal_fragment_begin>',
@@ -1366,6 +1433,7 @@ export function patchSeaMaterial(mat: THREE.MeshStandardMaterial, u: SeaUniforms
   vec2 seaRippleUv = vNormalMapUv + seaWarp;
   vec2 seaNormalScale = normalScale * mix( 1.0, 0.38, lake ) * mix( 1.0, ${n(STILL_RIPPLES)}, seaStill ) * ( 0.85 + 0.3 * smoothstep( 0.4, 0.6, seaTileNear( vSeaXZ * ${n(RIPPLE_WARP.macro)} + vec2( 0.4, 0.9 ), seaSlowCubic ).x ) )
     * ( ${n(RIPPLE_SEA_BASE)} + ${n(RIPPLE_SEA_GAIN)} * uSeaAmp );
+  seaNormalScale *= 1.0 - 0.56 * seaRoof;
 #ifdef SEA_NEAR
   // Calmer open water keeps the wind ripples, but breaks up less of a skyline. Storms keep full chop.
   seaNormalScale *= 1.0 - 0.39 * ( 1.0 - seaStill ) * ( 1.0 - lake ) * ( 1.0 - smoothstep( 0.30, 0.97, uSeaAmp ) );
@@ -1465,10 +1533,12 @@ export function softwareSeaMaterial(u: SeaUniforms, extra: Record<string, THREE.
       ${SEA_SLOPE2_GLSL}
       ${AURORA_REFLECTION}
       ${SHORE_GLSL}
+      ${SEA_VAULT_GLSL}
       void main() {
         vec2 warp = (texture2D(uNormal, vWorld.xz * ${n(RIPPLE_WARP.a)} + vec2(0.21, 0.57)).xy - 0.5) * ${n(RIPPLE_WARP.gainA)};
         vec3 ripple = texture2D(uNormal, vWorld.xz * 0.15 + uDrift + warp).xyz;
-        vec2 wave = ripple.xy * 2.0 - 1.0;
+        float roof = seaRoofAt(vWorld.xz);
+        vec2 wave = (ripple.xy * 2.0 - 1.0) * (1.0 - 0.56 * roof) * (1.0 - 0.62 * seaOpal(vWorld.xz));
         vec2 swell = seaSlope2(vWorld.xz);
         vec3 n = normalize(vec3(wave.x * 0.18 - swell.x, 1.0, wave.y * 0.18 - swell.y));
         vec3 eye = normalize(cameraPosition - vWorld);
@@ -1477,18 +1547,25 @@ export function softwareSeaMaterial(u: SeaUniforms, extra: Record<string, THREE.
         vec3 sky = mix(uHorizon, uTop, pow(reflection.y, 0.55)) * uSkyLift;
         sky = mix(sky, dot(sky, vec3(0.2126, 0.7152, 0.0722)) * vec3(${SEA_NIGHT_SKY.map(n).join(', ')}), uNight);
         sky += auroraReflection(reflection);
+        sky *= 1.0 - 0.44 * seaOpal(vWorld.xz);
         float fresnel = ${n(SEA_F0)} + ${n(1 - SEA_F0)} * pow(1.0 - max(dot(n, eye), 0.0), 5.0);
         vec4 shore = seaShoreAt(vWorld.xz);
-        float depth = seaDepthAt(vWorld.xz, shore).x;
+        vec4 sh = seaShelterAt(vWorld.xz);
+        float depth = mix(seaDepthAt(vWorld.xz, shore).x, sh.y, seaPacific(vWorld.xz));
         float light = 1.0 - uNight * 0.94;
         vec3 sea = seaShallows(vec3(${[mid.r, mid.g, mid.b].map((c) => c.toFixed(4)).join(', ')}), depth, vWorld.xz, shore) * ${n(SOFTWARE_BODY)} * light;
         float onBeach = seaOnBeach(vWorld.xz, shore);
-        vec4 sh = seaShelterAt(vWorld.xz);
         float felt = seaSurfDepth(vWorld.xz, depth);
         vec3 ph = seaSurfPhases(vWorld.xz, felt);
         float surf = seaSurfFoam(seaSurfAt(ph, vWorld.z, sh.x), felt, depth, ripple.x, fwidth(ph.x) * ${n(1 / (2 * Math.PI))}) * seaSurfShelve(sh) * smoothstep(${n(SURF_BAND_FADE[0])}, ${n(SURF_BAND_FADE[1])}, depth);
         float foam = clamp(surf * onBeach * (0.95 + 0.25 * uSeaAmp), 0.0, 1.0);
         vec3 glint = uKeyLight * pow(max(dot(reflection, uKeyDir), 0.0), 600.0) * 40.0 * fresnel;
+        if (roof > 0.0) {
+          sky = seaVault(vWorld.xz, reflection, roof, uNight, sky);
+          sea = mix(sea, sea * 0.28 + vec3(0.004, 0.018, 0.025) * light, roof);
+          foam *= 1.0 - 0.78 * roof;
+          glint *= 1.0 - roof;
+        }
         vec3 col = mix(sea, sky, fresnel * (1.0 - foam)) + min(glint, vec3(${n(SEA_GLINT_MAX)})) * (1.0 - foam);
         gl_FragColor = vec4(mix(col, vec3(0.8) * light, foam), 1.0);
         #include <tonemapping_fragment>

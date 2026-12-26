@@ -15,7 +15,7 @@ export const HEARTH = mkRect(-2.4, -7.62, 2.4, -5.83);
 export const BAR = mkRect(-4.99, -3.2, -2.48, 3.2);
 export const BENCHES = [mkRect(3.69,-4.4,4.97,-1.53), mkRect(3.69,1.53,4.97,4.4)];
 export const FIREPLACE = toWorld(HALL, 0, -4.12);
-export const POSTER_FRAME = frameAt(0, 0, -2699, -665, -0.355);
+export const POSTER_FRAME = frameAt(0, 0, -3467, -665, -0.355);
 export const POSTS = { x: 6.04, z: 4.74, half: 0.25 };
 
 export const PLATFORMS = TRAM_STOPS.map(({ x, y, z }, i) => {

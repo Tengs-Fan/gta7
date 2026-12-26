@@ -15,7 +15,7 @@ describe('Wayfinding across Les Collines', () => {
 
   it('follows the GPS route from both city crossings and all nine western junction approaches', () => {
     const destinations: Record<Destination, [number, number]> = {
-      'Cedar Harbour': [-2540, 116],
+      'Cedar Harbour': [-3308, 116],
       'Lake Collines': [-2020, -450],
       'Saint-Azur': [-470, 268],
       Southgate: [-470, 268],
