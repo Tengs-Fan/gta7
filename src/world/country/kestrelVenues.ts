@@ -4,6 +4,7 @@ import type { StaticGrid } from '../colliders';
 import { frameAt, toWorld } from '../frame';
 import { mkRect } from '../layout';
 import { TRAM_STOPS, TRAM_TOWERS, tramPoint } from './kestrelLift';
+import { addKestrelTrailColliders } from './kestrelTrail';
 import { LODGE } from './kestrelRoute';
 
 const [bottom, top] = TRAM_STOPS;
@@ -29,6 +30,7 @@ export const PYLONS = TRAM_TOWERS.map(({ z, y, ground }) => {
 });
 
 export function addKestrelVenueColliders(grid: StaticGrid): void {
+  addKestrelTrailColliders(grid);
   const y = LODGE.y;
   for (const x of [-15, 5]) grid.addPlanBox(HALL, mkRect(x, -8, x + 10, 8), y, y + 7.8, 'wall');
   grid.addPlanBox(HALL, mkRect(-5, -8, 5, -7.6), y, y + 10, 'wall');
