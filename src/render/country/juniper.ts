@@ -21,6 +21,8 @@ const SIGNS = [-1, 1] as const;
 const DECK = 1.48;
 const WALK = 4.93;
 const ROOF = 7.42;
+const MAST_Z = 6.91, AFT_HEIGHT = 13.68;
+const CLOTH = 12;
 const TAU = 2 * Math.PI;
 type Yard = { body: GeoBuilder; paint: GeoBuilder; lit: GeoBuilder };
 type Tile = Parameters<typeof tile>[0];
@@ -70,6 +72,13 @@ const LEVELS = [
   [1.18, 0.84, 0], [1.21, 0.86, 0.17], [1.40, 1, 0.17], [DECK, 1, 0],
 ] as const;
 const STRAKES: RGB[] = [RUBBER, [0.46, 0.045, 0.019], CREAM, WHITE, WOOD, RUBBER, BRASS];
+
+/** Half the waterline from midships to the stem, on the painted boot stripe. */
+export function juniperWaterline() {
+  const [bottom] = LEVELS[1], [top, run] = LEVELS[2];
+  const t = -bottom * run / (top - bottom);
+  return STATIONS.map(([x, z, u, v]) => ({ x: u + (x - u) * t, z: v + (z - v) * t }));
+}
 
 function hull({ body: g, paint }: Yard): void {
   const last = STATIONS.length - 1;
@@ -424,7 +433,7 @@ function funnel(b: Yard): void {
 
 function rig(b: Yard, end: number): void {
   const { body: g } = b;
-  const z = end * 6.91, h = end > 0 ? 14.12 : 13.68;
+  const z = end * MAST_Z, h = end > 0 ? 14.12 : AFT_HEIGHT;
   prism(g, 0, z, 0.26, 0.18, 9.96, 10.49, 8, DARK);
   prism(g, 0, z, 0.127, 0.07, 10.49, h - 0.12, 8, BRASS);
   bar(g, [-1.62, h - 1.4, z], [1.62, h - 1.4, z], 0.084, CREAM);
@@ -447,17 +456,48 @@ function rig(b: Yard, end: number): void {
     }
     box(g, x, 10.28, z + end * (1.28 + length * 0.86), 0.308, 0.308, 0.07, RUBBER);
   }
-  if (end < 0) {
-    // The line's swallowtail, cut from three strips of bunting, streamed aft.
-    const at = (i: number, j: number): V => {
-      const t = i / 9;
-      return [0.19 * Math.sin(t * TAU * 1.2), h - 0.42 - j / 3 - 0.17 * t + 0.06 * Math.sin(t * TAU),
-        z - t * (j === 1 || j === 2 ? 1.85 : 2.58)];
-    };
-    for (let j = 0; j < 3; j++) {
-      const row = (k: number) => Array.from({ length: 10 }, (_, i) => at(i, k));
-      g.cloth([row(j), row(j + 1)], j === 1 ? CREAM : RED);
+}
+
+const lengthOf = (row: number) => row === 1 || row === 2 ? 1.85 : 2.58;
+const hoist = (row: number) => AFT_HEIGHT - 0.42 - row / 3;
+
+/** The line's swallowtail is the last piece in the hull batch. Integrate the
+ * bend along the seams so the cloth never stretches or slides up the mast. */
+export function streamPennant(g: THREE.BufferGeometry, time: number, speed: number): void {
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  const n = g.getAttribute('normal') as THREE.BufferAttribute;
+  const count = 3 * 2 * 2 * CLOTH; // stripes, faces, seams, samples
+  const first = p.count - count;
+  const wind = 0.13 * Math.sin(time * 0.93) + 0.07;
+  const phase = time * 7.8 + 0.55 * Math.sin(time * 1.5);
+  for (let row = 0; row < 4; row++) {
+    const step = lengthOf(row) / (CLOTH - 1);
+    let x = 0, y = hoist(row), z = -MAST_Z;
+    for (let i = 0; i < CLOTH; i++) {
+      const d = i * step;
+      const wave = d * 2.83 - phase;
+      const turn = wind + (0.28 + 0.07 * d) * Math.sin(wave) + 0.085 * Math.sin(2.3 * wave + time);
+      const lift = -0.42 / speed + 0.16 * Math.sin(d * 2.54 - time * 5.8);
+      const u = Math.sin(turn), v = Math.cos(turn);
+      if (i) {
+        x += u * Math.cos(lift) * step;
+        y += Math.sin(lift) * step;
+        z -= v * Math.cos(lift) * step;
+      }
+      // Adjacent stripes share a seam, each drawn on both faces (GeoBuilder.cloth).
+      for (let j = Math.max(0, row - 1); j <= Math.min(row, 2); j++) {
+        const at = first + (3 * j + row) * CLOTH + i;
+        p.setXYZ(at, x, y, z);
+        p.setXYZ(at + 2 * CLOTH, x, y, z);
+        n.setXYZ(at, v, 0, u);
+        n.setXYZ(at + 2 * CLOTH, -v, 0, -u);
+      }
     }
+  }
+  for (const attr of [p, n]) {
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(first * 3, count * 3);
+    attr.needsUpdate = true;
   }
 }
 
@@ -472,6 +512,9 @@ export function buildJuniper(): THREE.Group {
     tender(b.body, s);
     rig(b, s);
   }
+  const row = (j: number) => Array.from({ length: CLOTH }, (_, i): V =>
+    [0, hoist(j), -MAST_Z - lengthOf(j) * i / (CLOTH - 1)]);
+  for (let j = 0; j < 3; j++) b.body.cloth([row(j), row(j + 1)], j === 1 ? CREAM : RED);
   const map = juniperPaint();
   const ship = new THREE.Group();
   const steel = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.08, roughness: 0.61 });
@@ -479,6 +522,7 @@ export function buildJuniper(): THREE.Group {
   const lights = new THREE.MeshBasicMaterial({ map, vertexColors: true });
   for (const [name, material] of [['body', steel], ['paint', boards], ['lit', lights]] as const) {
     const mesh = new THREE.Mesh(b[name].build(), material);
+    if (name === 'body') streamPennant(mesh.geometry, 0, 4);
     mesh.name = 'juniper-' + name;
     ship.add(mesh);
   }

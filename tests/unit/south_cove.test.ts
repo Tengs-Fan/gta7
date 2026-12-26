@@ -1,16 +1,20 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { mapPlaces } from '../../src/ui/cityMap';
-import { bellSwing } from '../../src/sim/lastSailing';
+import { bellSwing, CROSSING_SEC, ferryPose } from '../../src/sim/lastSailing';
 import { wrapAngle } from '../../src/core/math';
+import { BoatWakes } from '../../src/render/boatWakes';
 import type { CountryView } from '../../src/render/country';
 import { PlacesKit } from '../../src/render/country/kit';
+import { JuniperView } from '../../src/render/country/lastSailing';
 import { reflectorPosts } from '../../src/render/country/reflectors';
 import { buildSouthCove, hangJuniperBell } from '../../src/render/country/southCove';
+import { puffNoiseTexture } from '../../src/render/fx/noise';
 import { buildCoverMap, coverAt } from '../../src/render/rainCover';
+import { seaWaveUniforms } from '../../src/render/sea';
+import { LANE_W, WATER_Y } from '../../src/world/constants';
 import { countyBrush } from '../../src/world/country/brush';
 import { COVE_CLEAR, COVE_GRAVEL, FERRY_BELL, FERRY_BUMPERS, FERRY_OFFICE, FERRY_PILES, FERRY_SLIP } from '../../src/world/country/southCove';
-import { LANE_W } from '../../src/world/constants';
 import { rectContains } from '../../src/world/layout';
 import { pointAt } from '../../src/world/outline';
 import { installCanvasStubs } from '../support/canvasStub';
@@ -154,5 +158,91 @@ describe('South Cove ferry landing', () => {
       expect(bell.rotation.x).toBe(bellSwing(t));
       expect(new THREE.Box3().setFromObject(bell, true).min.y).toBeGreaterThan(0.74);
     }
+  });
+});
+
+describe('MV Juniper underway', () => {
+  it('keeps the hoist tied and the cloth inextensible, updating just the end of the hull batch', () => {
+    const view = new JuniperView(), wakes = new BoatWakes(), sea = seaWaveUniforms();
+    const p = (view.ship.getObjectByName('juniper-body') as THREE.Mesh).geometry.getAttribute('position') as THREE.BufferAttribute;
+    const eye = new THREE.Vector3(FERRY_SLIP.x, 9.1, FERRY_SLIP.z + 5);
+    view.sync(6, eye, sea, wakes);
+    const { start, count } = p.updateRanges[0]!;
+    const first = start / 3, seam = count / (3 * 3 * 2 * 2);
+    expect(first + count / 3).toBe(p.count);
+    expect(count * 4 * 2).toBeLessThan(4096); // positions and normals
+    const hoist = new THREE.Vector3().fromBufferAttribute(p, first);
+    const here = new THREE.Vector3(), last = new THREE.Vector3();
+    let min = Infinity, max = -Infinity;
+    for (let t = 6; t <= 30; t += 0.17) {
+      view.sync(t, eye, sea, wakes);
+      expect(p.updateRanges).toEqual([{ start, count }]);
+      expect(last.fromBufferAttribute(p, first).distanceTo(hoist)).toBe(0);
+      let length = 0;
+      for (let i = first + 1; i < first + seam; i++) {
+        here.fromBufferAttribute(p, i);
+        length += last.distanceTo(here);
+        last.copy(here);
+      }
+      expect(length).toBeCloseTo(2.58, 4);
+      min = Math.min(min, here.x);
+      max = Math.max(max, here.x);
+      expect(Math.abs(view.ship.rotation.z)).toBeLessThan(0.03);
+      expect(Math.abs(view.ship.position.y - WATER_Y)).toBeLessThan(0.06);
+    }
+    expect(max - min).toBeGreaterThan(0.45);
+    view.dispose();
+    wakes.dispose();
+  });
+
+  it('brings the wash in and out with the crossing and leaves the shared sea and smoke textures intact', () => {
+    const view = new JuniperView(), wakes = new BoatWakes(), sea = seaWaveUniforms();
+    const eye = new THREE.Vector3(FERRY_SLIP.x, 9.1, FERRY_SLIP.z + 5);
+    const { ship } = view;
+    view.sync(undefined, eye, sea, wakes);
+    expect(ship.visible).toBe(false);
+    const wash = ship.getObjectByName('juniper-wash') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    expect(wash.geometry.index).toBeNull();
+    expect(wash.geometry.getAttribute('position').count).toBe(0);
+    expect(wash.material.uniforms.uNoise).toBeUndefined();
+    view.sync(16, eye, sea, wakes);
+    const uniforms = wash.material.uniforms;
+    expect(ship.children.length).toBe(4);
+    expect(wash.material.depthWrite).toBe(false);
+    expect(wash.material.forceSinglePass).toBe(true);
+    expect(uniforms.uSeaShelter).toBe(sea.uSeaShelter);
+    expect(uniforms.uNoise!.value).toBe(puffNoiseTexture());
+    // After a cut across the turn, the tail of the churn stays where the
+    // stern passed three seconds ago, with the original heading.
+    const trail = uniforms.uStern!.value as Float32Array;
+    const start = trail.slice(0, 4);
+    view.sync(19, eye, sea, wakes);
+    expect(trail.slice(-4)).toEqual(start);
+    expect(trail.slice(0, 4)).not.toEqual(start);
+    let tris = 0;
+    for (const part of ship.children as THREE.Mesh[]) tris += part.geometry.index!.count / 3;
+    expect(tris).toBeLessThan(18000);
+    for (const [t, k] of [[16, 1], [CROSSING_SEC - 3, 0.5], [2.625, 0.5]] as const) {
+      view.sync(t, eye, sea, wakes);
+      expect(ship.visible).toBe(true);
+      expect(uniforms.uFade!.value).toBeCloseTo(k, 5);
+      for (const m of ship.children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]) expect(m.material.opacity).toBeCloseTo(k, 5);
+    }
+    const pose = ferryPose(16);
+    for (const [distance, visible] of [[33, true], [23, false]] as const) {
+      view.sync(16, eye.set(pose.x, WATER_Y, pose.z + distance), sea, wakes);
+      expect(ship.visible).toBe(visible);
+      if (visible) expect(uniforms.uFade!.value).toBeCloseTo(0.5, 5);
+    }
+    view.sync(undefined, eye, sea, wakes);
+    expect(ship.getObjectByName('juniper-wash')).toBe(wash);
+    const dispose = vi.fn();
+    sea.uSeaShelter.value.addEventListener('dispose', dispose);
+    puffNoiseTexture().addEventListener('dispose', dispose);
+    view.dispose();
+    sea.uSeaShelter.value.removeEventListener('dispose', dispose);
+    puffNoiseTexture().removeEventListener('dispose', dispose);
+    expect(dispose).not.toHaveBeenCalled();
+    wakes.dispose();
   });
 });

@@ -4,17 +4,21 @@ import { CROSSING_SEC, ferryPose } from '../../sim/lastSailing';
 import { WATER_Y } from '../../world/constants';
 import type { BoatWakes } from '../boatWakes';
 import { seaHeightAt, type SeaWaveUniforms } from '../sea';
-import { buildJuniper } from './juniper';
+import { buildJuniper, streamPennant } from './juniper';
+import { JUNIPER_STERN_Z, juniperWash } from './juniperWash';
 
 /** Only a memory of the last crossing. She fades away if you swim out to board her. */
 export class JuniperView {
   readonly ship = buildJuniper();
+  private readonly hull = (this.ship.getObjectByName('juniper-body') as THREE.Mesh).geometry;
   private readonly materials: THREE.Material[] = [];
   private readonly paint = new Set<THREE.Texture>();
+  private readonly wash = juniperWash();
 
   constructor() {
     this.ship.name = 'mv-juniper';
     this.ship.visible = false;
+    this.ship.add(this.wash.mesh);
     for (const part of this.ship.children) {
       if (!(part instanceof THREE.Mesh)) continue;
       const m = part.material;
@@ -45,9 +49,16 @@ export class JuniperView {
     const aft = seaHeightAt(sea, x - dx * 15, z - dz * 15);
     const port = seaHeightAt(sea, x + dz * 5, z - dx * 5);
     const starboard = seaHeightAt(sea, x - dz * 5, z + dx * 5);
-    ship.position.y += (fore + aft + port + starboard) * 0.25;
-    ship.rotation.set((aft - fore) / 30, yaw, (port - starboard) / 10, 'YXZ');
-    wakes.feed(-9, x - dx * 20, z - dz * 20, dx, dz, speed, 0.67 * opacity, 5);
+    // A slight heel to the outside of the turn, even on the sheltered
+    // water here. The run of the bow wave lifts and settles the forefoot.
+    const rate = (yaw - ferryPose(t - 0.25).yaw) * 4;
+    const heel = 0.31 * speed * rate / 9.81;
+    const rise = 0.044 * Math.sin(t * 1.85) + 0.019 * Math.sin(t * 3.63);
+    ship.position.y += (fore + aft + port + starboard) * 0.25 + 0.5 * rise;
+    ship.rotation.set((aft - fore - rise) / 30, yaw, (port - starboard) / 10 + heel, 'YXZ');
+    streamPennant(this.hull, t, speed);
+    this.wash.update(t, speed, sea, wakes.light);
+    wakes.feed(-9, x + dx * JUNIPER_STERN_Z, z + dz * JUNIPER_STERN_Z, dx, dz, speed, 0.95 * opacity, 4.7);
   }
 
   dispose(): void {
