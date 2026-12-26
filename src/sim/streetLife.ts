@@ -711,11 +711,12 @@ export class StreetLife {
     for (const { frame, width, stands, blade } of world.eastElm.values()) {
       const counter = stands[0]![0];
       for (const side of [-1, 1]) {
-        // Jo works at the kitchen's left end, right where someone would lean against the wall.
-        if (counter === 'kitchen' && side === -1) continue;
+        // Jo works at one end of the kitchen and her notice hangs at the
+        // other. Stop for coffee under the TV shop awning next door.
+        if (counter === 'kitchen') continue;
         // Step out slightly under the awning, facing the display. Keep both entrances clear.
         const activity = side === 1 && counter === 'books' ? 'reader'
-          : side === 1 && counter === 'kitchen' ? 'coffee'
+          : side === 1 && counter === 'repair' ? 'coffee'
           : side === -1 && counter === 'vinyl' ? 'vinyl' : undefined;
         const across = activity === 'reader' ? 2.04 : side * (width / 2 - 0.62);
         const { x, z } = toWorld(frame, across, activity ? 0.78 : LEAN_OUT);

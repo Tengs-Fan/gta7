@@ -67,11 +67,12 @@ export function rescueOffer(sim: Sim, slot: PlayerView) {
       m.lamp = null;
     } };
   }
-  if (sim.activities.busy || sim.missions.opening || sim.missions.retryOffer() || slot.progress.hasDone(FOUR_OCLOCK.id)) return;
+  if (sim.missions.opening || sim.missions.retryOffer() || slot.progress.hasDone(FOUR_OCLOCK.id)) return;
   if (!sim.world.eastElm.has('358:N:1')) return;
   const p = notice(sim.world);
   if (sim.distToPlayer(p.x, p.z) > 1.18) return;
   if (slot.wanted.level > 0) return { label: 'Lose the cops before helping Jo.' };
+  if (sim.activities.busy) return { label: 'Finish your current job before helping Jo.' };
   return { label: "Press E to help Jo • The Four O'Clock Van", accept: () => sim.missions.start(FOUR_OCLOCK.id) };
 }
 

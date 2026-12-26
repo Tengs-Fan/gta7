@@ -66,6 +66,23 @@ function wreckAndRetry(sim: Sim) {
 }
 
 describe("The Four O'Clock Van", () => {
+  it('keeps coffee drinkers clear of the portrait and explains a blocked start without cancelling a job', () => {
+    const sim = makeSim({ world: w, startHour: 14, police: false, streetCrime: true, ambient: true });
+    sim.weather.override('rain', 0);
+    teleport(sim, 226, -166);
+    sim.populate();
+    step(sim, 0.3);
+    const coffee = sim.characters.find(c => c.brain?.elm === 'coffee')!;
+    expect(Math.hypot(coffee.pos.x - notice.x, coffee.pos.z - notice.z)).toBeGreaterThan(1.65);
+    teleport(sim, notice.x, notice.z);
+    expect(sim.interactions.prompt()).toContain(job.title);
+    expect(sim.activities.startExport()).toBe(true);
+    expect(sim.interactions.prompt()).toContain('Finish');
+    use(sim);
+    expect(sim.missions.active).toBeNull();
+    expect(sim.activities.busy).toBe(true);
+  });
+
   it('offers a local job beside the kitchen even with a parked car, without a story contact or a permanent pin', () => {
     const s = visitor();
     const before = s.missions.available().map(d => d.id);
