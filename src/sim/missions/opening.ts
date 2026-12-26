@@ -4,6 +4,8 @@
 
 import type { Character, Vehicle } from '../entities';
 import { neutralInput } from '../input';
+import { VEHICLE_SPECS } from '../specs';
+import { BUS_DOOR } from '../streetLife';
 import type { Sim } from '../sim';
 import type { DriverAI } from '../driver';
 import { registerSystem } from '../systems';
@@ -15,6 +17,8 @@ export type OpeningShot = 'bus' | 'street' | 'phone';
 export interface Opening {
   readonly player: Character;
   readonly bus: Vehicle;
+  /** Kerb point at the open entrance, fixed as the bus pulls away. */
+  readonly kerb: { x: number; z: number };
   /** The way the bus goes (unit vector): the camera's down the street. */
   readonly dx: number;
   readonly dz: number;
@@ -30,9 +34,9 @@ const PHONE_AT = 8.2;
 const END_AT = 11.4;
 /** The bus pulls away this long (s) in. */
 const LEAVES_AT = 2.4;
-/** Its front door stands this far (m) behind its middle's front end. */
-const DOOR = 1.3;
-const BUS_L = 11.5;
+/** Both feet are down before he sets off along the pavement. */
+export const STEP_DOWN = 1.32;
+const BUS_L = VEHICLE_SPECS.bus.length;
 /** No stroller starts a shot within this far (m) of him on the side the lens is: at a walk, none reaches it before the cut. */
 const LENS_CLEAR = 16;
 
@@ -62,8 +66,9 @@ export function beginOpening(sim: Sim): boolean {
   const p = sim.player;
   if (sim.multiplayer || p.vehicle || running.has(sim)) return false;
   const { lane, s, dist } = sim.roads.nearestLane(p.pos.x, p.pos.z);
-  // The door comes to a stop abreast of him; the kerb must be the lane's right-hand side, where the door is.
-  const along = s + BUS_L / 2 - DOOR;
+  // Stop the door a couple of paces before home. The lane position is the bus centre,
+  // so the front entrance is ahead of it. The kerb must be on the entrance side.
+  const along = s - BUS_DOOR.z - 2.15;
   const [dx, dz] = [laneDX(lane, along - BUS_L / 2), laneDZ(lane, along - BUS_L / 2)];
   const ahead = lane.length - along;
   const kerb = laneRight(lane, p.pos.x, p.pos.z);
@@ -75,17 +80,18 @@ export function beginOpening(sim: Sim): boolean {
   const bus = sim.spawnVehicle('bus', mid.x, mid.z, laneHeading(lane, along - BUS_L / 2));
   bus.owner = 'traffic';
   sim.addDriver(bus, 'civilian', 'traffic');
+  bus.doorOpen = true;
   const ai = bus.ai;
   ai?.setLane(lane, along);
   bus.ai = null;
   const to = { x: p.pos.x, z: p.pos.z };
   // On the pavement by the open door.
-  const off = bus.halfW + 0.75;
-  p.pos.x = mid.x + dx * (BUS_L / 2 - DOOR) - dz * off;
-  p.pos.z = mid.z + dz * (BUS_L / 2 - DOOR) + dx * off;
+  const off = bus.halfW + 0.81;
+  p.pos.x = mid.x + dx * BUS_DOOR.z - dz * off;
+  p.pos.z = mid.z + dz * BUS_DOOR.z + dx * off;
   p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z);
   p.heading = Math.atan2(to.x - p.pos.x, to.z - p.pos.z);
-  const o: Opening = { player: p, bus, dx, dz, shot: 'bus', shotAt: sim.time, start: sim.time };
+  const o: Opening = { player: p, bus, kerb: { x: p.pos.x, z: p.pos.z }, dx, dz, shot: 'bus', shotAt: sim.time, start: sim.time };
   const st: State = { o, ai, to, jumpWas: true };
   running.set(sim, st);
   clearPavement(sim, st, -LENS_CLEAR, LENS_CLEAR);
@@ -121,6 +127,7 @@ function clearPavement(sim: Sim, st: State, from: number, until: number): void {
 }
 
 function leave(st: State): void {
+  st.o.bus.doorOpen = false;
   if (st.ai && !st.o.bus.ai) st.o.bus.ai = st.ai;
   st.ai = null;
 }
@@ -152,12 +159,13 @@ registerSystem({
       clearPavement(sim, st, shot === 'street' ? -LENS_CLEAR : 0, shot === 'street' ? 0 : LENS_CLEAR);
       if (shot === 'street') sim.events.emit('big', { text: 'SAINT-AZUR', sub: 'First day out', style: 'title', duration: 3.2 });
     }
+    if (t >= LEAVES_AT - 0.44) o.bus.doorOpen = false;
     if (t >= LEAVES_AT) leave(st);
     if (shot === 'phone') p.phoneTimer = 1;
     // He walks to the middle of the pavement, then turns after the bus.
     const walk = { ...neutralInput(), aimOrigin: inp.aimOrigin, aimDir: inp.aimDir };
     const far = Math.hypot(to.x - p.pos.x, to.z - p.pos.z);
-    if (t > 0.5 && far > 0.35 && shot === 'bus') {
+    if (t > STEP_DOWN && far > 0.14 && shot === 'bus') {
       walk.moveZ = 0.5;
       walk.cameraYaw = Math.atan2(to.x - p.pos.x, to.z - p.pos.z);
     } else if (t > LEAVES_AT) {

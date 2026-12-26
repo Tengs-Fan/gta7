@@ -19,6 +19,10 @@ import { LADLE } from '../../src/render/people/carry';
 import { CUP_BASE, CUP_GRIP, elmAtWork, ElmHands } from '../../src/render/people/elmHands';
 import { Body, makeAct } from '../../src/render/people/body';
 import { HandleMotion } from '../../src/render/people/handleMotion';
+import { BusExit, EXIT_GRIP } from '../../src/render/people/busExit';
+import { BUS_GRAB } from '../../src/render/busDoors';
+import { beginOpening } from '../../src/sim/missions/opening';
+import { input, makeSim } from './helpers';
 import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
 import { addLate, decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
@@ -66,6 +70,52 @@ function whole(body: Body, k: number) {
 }
 
 describe('scanned bodies', () => {
+  it('plants Kai on the bus floor, tread and kerb while he holds the entrance rail', () => {
+    const sim = makeSim({ ambient: false, police: false });
+    expect(beginOpening(sim)).toBe(true);
+    const { bus } = sim.missions.opening!;
+    const c = sim.player, k = c.appearance.height;
+    const { body, rig } = make(rigs.findIndex(r => r.name === 'male_adult_12.glb'), c.id, k);
+    const motion = new BusExit();
+    const local = (p: THREE.Vector3) => p.clone().sub(bus.pos).applyAxisAngle(new THREE.Vector3(0, 1, 0), -bus.heading);
+    const sole = (side: 0 | 1) => {
+      const ankle = local(body.p[LEGS[side] + 2]!);
+      ankle.y -= rig.ankle * k;
+      return ankle;
+    };
+    for (let f = 0; f <= 80; f++) {
+      const a = makeAct();
+      Object.assign(a, c.pos, { yaw: c.heading });
+      motion.sync(sim);
+      if (f === 80) {
+        expect(motion.pose(a)).toBe(false);
+        break;
+      }
+      expect(motion.pose(a)).toBe(true);
+      body.pose(a, STEP, sim.time, f === 0, flat);
+      motion.hold(body);
+      whole(body, k);
+      const left = sole(0), right = sole(1);
+      if (f < 25) expect(right.y).toBeCloseTo(0.445, 2);
+      if (f >= 25 && f <= 49) {
+        expect(left.x).toBeCloseTo(-1.36, 2);
+        expect(left.y).toBeCloseTo(0.25, 2);
+      }
+      if (f >= 50 && f < 64) {
+        const ankle = body.p[LEGS[1] + 2]!;
+        expect(right.y).toBeCloseTo(sim.world.groundHeight(ankle.x, ankle.z) - bus.pos.y, 2);
+      }
+      if (f < 37) {
+        const point = local(new THREE.Vector3().setFromMatrixPosition(body.carried(0, EXIT_GRIP, new THREE.Matrix4())));
+        expect(Math.hypot(point.x + BUS_GRAB[0], point.z - BUS_GRAB[1])).toBeLessThan(0.012);
+        expect(point.y).toBeGreaterThan(BUS_GRAB[2]);
+        expect(point.y).toBeLessThan(BUS_GRAB[3]);
+        expect(local(body.p[HEAD]!).y).toBeLessThan(2.02);
+      }
+      sim.update(STEP, input());
+    }
+  });
+
   it('takes the moving cutoff and the bell pull in either hand, with the feet still under the player', () => {
     const i = rigs.findIndex(r => r.name === 'male_adult_12.glb');
     // The cutoff marker is about 21 cm uphill of the generator's base.

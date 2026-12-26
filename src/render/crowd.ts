@@ -10,6 +10,7 @@ import { umbrellaGeometry } from './rainUmbrella';
 import { rainOnClothes } from './people/wetClothes';
 import { CUP_GRIP, elmAtWork, ElmHands } from './people/elmHands';
 import { HandleMotion } from './people/handleMotion';
+import { BusExit } from './people/busExit';
 import { canopyColour, holdUmbrella, inTheRain, roomAbove } from './people/umbrella';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
@@ -1420,6 +1421,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
   private readonly overRail = new BoatBoarding();
   private readonly elmHands = new ElmHands();
   readonly handles = new HandleMotion();
+  readonly busExit = new BusExit();
   private frameDt = 0;
   /** How far down a ducking driver is (Character.act), and when someone ran from a car he left standing open (`time`). */
   private readonly ducks = new WeakMap<Character, number>();
@@ -2896,6 +2898,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       }
     }
     if (reaching) this.handles.posture(a);
+    a.steps = undefined;
+    const leavingBus = local && this.busExit.pose(a);
     const b = this.live = this.avatars.pose(a, this.tall);
 
     // The frames the arms are placed by, off the body as posed.
@@ -3030,6 +3034,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0xffffff);
       b.fingers(1, HAND.text);
       free = 1;
+    }
+    if (leavingBus) {
+      this.busExit.hold(b);
+      free &= ~1;
     }
     if (reaching && (free & (1 << this.handles.side))) {
       this.handles.take(b);

@@ -46,6 +46,8 @@ export interface Act extends Mien {
   vx: number;
   vz: number;
   grounded: boolean;
+  /** Explicit support for each sole when descending steps above the ground. */
+  steps?: { soles: readonly [THREE.Vector3, THREE.Vector3]; weight: number };
   /** Runs for his life. */
   panic: boolean;
   /** 0 on his feet .. 1 seated, and the height of his hip joints there. */
@@ -721,7 +723,15 @@ export class Body {
       });
       moved = true;
     }
-    if (act.near && act.grounded && upright && back <= 0.01) moved = this.stand(act, dt) || moved;
+    if (act.steps) {
+      const { soles, weight } = act.steps;
+      this.standing = false;
+      LEGS.forEach((r, i) => {
+        ankles[i]!.lerp(T.a.copy(soles[i]!).addScaledVector(UP, rig.ankle * k), weight);
+        heels[i]!.slerp(T.q.setFromAxisAngle(UP, act.yaw).multiply(rig.restQ[r + 2]!), weight);
+      });
+      moved = true;
+    } else if (act.near && act.grounded && upright && back <= 0.01) moved = this.stand(act, dt) || moved;
     else this.standing = false;
 
     chain(rig, k, q, p);

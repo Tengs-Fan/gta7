@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CameraController } from '../../src/render/camera';
+import { BUS_DOOR } from '../../src/sim/streetLife';
 import { beginOpening, endOpening } from '../../src/sim/missions/opening';
 import { missionSpots } from '../../src/sim/missions/spots';
 import { gpsRoute } from '../../src/ui/mapRender';
@@ -20,6 +21,24 @@ function begun(ambient = false) {
 }
 
 describe("a new game's opening", () => {
+  it('holds the bus with both leaves open, clears the step, then shuts it before departure', () => {
+    const { sim, home, o } = begun();
+    const { bus, dx, dz, kerb } = o;
+    expect((kerb.x - bus.pos.x) * dx + (kerb.z - bus.pos.z) * dz).toBeCloseTo(BUS_DOOR.z, 4);
+    expect(bus.doorOpen).toBe(true);
+    step(sim, 1.28);
+    expect(sim.player.pos.x).toBeCloseTo(kerb.x, 3);
+    expect(sim.player.pos.z).toBeCloseTo(kerb.z, 3);
+    expect(bus.doorOpen).toBe(true);
+    step(sim, 0.8);
+    expect(bus.doorOpen).toBe(false);
+    expect(bus.speed).toBe(0);
+    step(sim, 1.8);
+    expect(bus.speed).toBeGreaterThan(1);
+    // He must arrive by walking. The cut used to move him nearly two metres.
+    expect(Math.hypot(sim.player.pos.x - home.x, sim.player.pos.z - home.z)).toBeLessThan(0.18);
+  });
+
   it('lets him off a bus that drives away, and is over within 12 s with him where a new game puts him', () => {
     const { sim, home, o } = begun(true);
     const at = { ...o.bus.pos };
@@ -49,16 +68,18 @@ describe("a new game's opening", () => {
     const at = { ...o.bus.pos };
     sim.update(DT, input({ [k]: true }));
     expect(sim.missions.opening).toBeNull();
+    expect(o.bus.doorOpen).toBe(false);
     expect(sim.player.vehicle).toBeNull();
     expect(Math.hypot(sim.player.pos.x - home.x, sim.player.pos.z - home.z)).toBeLessThan(0.1);
     step(sim, 6);
     expect(Math.hypot(o.bus.pos.x - at.x, o.bus.pos.z - at.z)).toBeGreaterThan(10);
   });
 
-  it('keeps him in every picture, and hands the view over behind him', () => {
+  it.each([false, true])('keeps him in every picture and hands the view over behind him with reduced motion %s', (still) => {
     const { sim } = begun();
     const cam = new CameraController(16 / 9);
     cam.mode = 'play';
+    cam.reducedMotion = still;
     cam.reset(sim);
     let frames = 0;
     while (sim.missions.opening && frames < 900) {

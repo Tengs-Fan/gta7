@@ -1783,6 +1783,7 @@ export class GameRenderer {
       this.crowd.aboard = this.riders.people;
       const people = this.riders.update(sim.characters, sim.vehicles, cam.position.x, cam.position.z, dt, this.software ? 'low' : this.quality);
       this.crowd.handles.sync(sim);
+      this.crowd.busExit.sync(sim);
       this.crowd.sync(people, cam.position.x, cam.position.z, dt, this.me(sim).character.id, photo ? 1 : this.cameraCtl.playerFade);
       this.country.tracks?.sync(dt, cam.position, this.me(sim).character, this.crowd.avatars, rain * snow, this.cameraCtl.lookout.active);
       if (this.rain.drops) this.rain.shelterWalkers(this.crowd.canopies);

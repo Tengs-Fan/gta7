@@ -2,6 +2,7 @@
 // player's shoulder, close on whoever he is talking to, and near from the side on what they hand him, each shot creeping in a little. Every shot stays on one side
 // of the line between them, the side with the more room, so nobody swaps places over a cut.
 import * as THREE from 'three';
+import { smoothstep } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
 import type { Opening } from '../sim/missions/opening';
 import type { Scene } from '../sim/missions/people';
@@ -205,9 +206,15 @@ export function openingView(world: StaticWorld, o: Opening, time: number, still:
   // Off the road, to the right of the bus's way.
   const [kx, kz] = [-dz, dx];
   if (o.shot === 'bus') {
-    out.eye.set(p.x + dx * (6.4 - 0.12 * t) + kx * 1.5, p.y + 1.05, p.z + dz * (6.4 - 0.12 * t) + kz * 1.5);
-    out.at.set(p.x - kx * 0.5, p.y + 1.35, p.z - kz * 0.5);
-    out.fov = 42;
+    // Look through the open leaves from the pavement. Pull back with him
+    // as he steps down, then let the bus cross behind him.
+    const track = still ? 1 : smoothstep(0.03, 3.78, t);
+    const across = 3.04 + track * 0.08;
+    const ahead = -0.90 + 7.18 * track;
+    out.eye.set(o.kerb.x + dx * ahead + kx * across, p.y + 1.09, o.kerb.z + dz * ahead + kz * across);
+    const focus = 0.78 - 0.59 * smoothstep(0.22, 1.55, time - o.shotAt);
+    out.at.set(p.x - kx * focus, p.y + 1.03 - 0.13 * smoothstep(0.25, 1.5, time - o.shotAt), p.z - kz * focus);
+    out.fov = 47;
   } else if (o.shot === 'street') {
     const back = 2.5 + 0.12 * t;
     out.eye.set(p.x - dx * back + kx * 0.85, head + 0.05 + 0.09 * t, p.z - dz * back + kz * 0.85);
