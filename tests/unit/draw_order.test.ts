@@ -11,6 +11,9 @@ describe('draw order of opaque things', () => {
   it('keeps a material together among things about as far', () => {
     expect(order(item(1, 5, 110), item(2, 4, 111), item(3, 5, 112), item(4, 4, 113))).toEqual([2, 4, 1, 3]);
   });
+  it('batches a street of the same finish until the next doubling', () => {
+    expect(order(item(1, 5, 32), item(2, 4, 61), item(3, 5, 57), item(4, 4, 64))).toEqual([2, 1, 3, 4]);
+  });
   it('still obeys the group and render orders: the sky last, though its middle is at the camera', () => {
     expect(order(item(1, 1, 0, 1000), item(2, 2, 500), item(3, 3, -40), item(4, 1, 5, 0, -1))).toEqual([4, 3, 2, 1]);
   });

@@ -9,11 +9,9 @@ export interface DrawItem {
   material: { id: number };
 }
 
-/** Steps of distance to each doubling of it. */
-const STEPS = 3;
-
+/** One bucket per doubling keeps materials together across a block, while walls still hide the next block. */
 function step(z: number): number {
-  return z <= 0 ? 0 : Math.floor(Math.log2(1 + z) * STEPS);
+  return z <= 0 ? 0 : Math.floor(Math.log2(1 + z));
 }
 
 /**

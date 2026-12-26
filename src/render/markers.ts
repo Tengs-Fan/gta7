@@ -331,7 +331,10 @@ export function markerFade(cam: { x: number; y: number; z: number }, x: number, 
 }
 
 function beamMaterial(color: number, opacity: number): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({ map: beamTex, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  // The faces add light without writing depth, so the front and back can draw together.
+  const material = new THREE.MeshBasicMaterial({ map: beamTex, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  material.forceSinglePass = true;
+  return material;
 }
 
 function iconGeometry(kind: PickupKind): THREE.BufferGeometry {
