@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { PropBatch } from './passRange';
+import { TideglassTrees } from './country/tideglassLight';
 import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
 import { busStops } from '../world/busStops';
@@ -836,6 +837,7 @@ export class PropsView {
    */
   private readonly visibility = new StaticVisibility();
   private readonly countyVisibility = new StaticVisibility();
+  private readonly tideglassTrees = new TideglassTrees();
   private readonly fallingTrees = new Map<number, (time: number) => boolean>();
   /** Crown position at the break and on its first contact with the ground. */
   onTreeContact?: (tree: Prop, crown: THREE.Vector3, dx: number, dz: number, landed: boolean) => void;
@@ -1003,6 +1005,7 @@ export class PropsView {
     this.buildDressing(dressItems);
     world.layout.props.forEach((p, i) => {
       if (p.kind !== 'lamp' && p.kind !== 'signal' && p.kind !== 'tree' && p.kind !== 'palm' && p.kind !== 'pine') return;
+      if (p.kind === 'pine' || p.kind === 'tree') this.tideglassTrees.add(p, this.refs.get(i) ?? []);
       const o: Occluder = { index: i, kind: p.kind, base: { x: 0, y: 0, z: 0 }, top: { x: 0, y: 0, z: 0 }, path: [], hidden: false, fallen: false };
       this.standUp(o);
       this.occluders.push(o);
@@ -2592,6 +2595,7 @@ export class PropsView {
    */
   update(time: number, night: number, signalTime: number, lamps = night): void {
     this.propTime = signalTime;
+    this.tideglassTrees.update(night);
     if (this.fallingTrees.size) {
       for (const [i, animate] of this.fallingTrees) if (animate(signalTime)) this.fallingTrees.delete(i);
     }

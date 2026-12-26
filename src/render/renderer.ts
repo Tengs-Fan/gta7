@@ -19,6 +19,7 @@ import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
 import { worldX, worldZ } from '../world/frame';
 import { MIC } from '../world/orbit';
+import { setTideglassKey } from './country/tideglassLight';
 import { hasWestwind } from '../world/westwind';
 import { rectContains } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -1452,6 +1453,10 @@ export class GameRenderer {
   private syncSceneKey(sim: ViewState, dark: number): void {
     const { at, light } = this.crowd.sceneKey;
     const scene = sim.missions.scene;
+    if (!scene && setTideglassKey(this.me(sim).character.pos, at.value, light.value, this.renderer.toneMappingExposure, this.env.night)) {
+      this.keyScene = null;
+      return;
+    }
     if (!scene && this.city.orbit?.visible && sim.world.orbit) {
       // Reuse the dialogue key for the pool of light under the club's centre rig.
       const f = sim.world.orbit;

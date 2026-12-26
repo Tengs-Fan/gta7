@@ -14,6 +14,7 @@ import { boulders, rockMaterial } from './hills';
 import type { CountryView } from './index';
 import { boxC, face, type V } from './parts';
 import { buildTideglass } from './tideglass';
+import { lightPark, lightPlaza } from './tideglassLight';
 import { buildKilnYard } from './kilnYard';
 import { buildWorkshops } from './workshops';
 import { buildMuralSilos } from './muralSilos';
@@ -124,12 +125,12 @@ function banks(g: GeoBuilder): PassRock[] {
 export function buildInlet(view: CountryView): void {
   const { base, pavement } = inletSurfaces();
   view.add(base, view.city.wet.patch(view.city.surface('concrete')), { name: 'inlet-base', split: false });
-  view.add(pavement, view.city.wet.patch(view.city.surface('sidewalk')), { name: 'inlet-pavements', split: false });
+  view.add(pavement, lightPlaza(view.city.wet.patch(view.city.surface('sidewalk'))), { name: 'inlet-pavements', split: false });
 
   const lawn = new GeoBuilder();
   const { minX, minZ, maxX, maxZ } = INLET_BOX;
   lawn.heightGridWhere(minX, minZ, maxX, maxZ, 4, () => CURB_H + 0.012, inletLawn, 5);
-  view.add(lawn.build(), view.land[0]!, { name: 'inlet-park' });
+  view.add(lawn.build(), lightPark(view), { name: 'inlet-park' });
 
   const planks = new GeoBuilder();
   const board = INLET_PROMENADE;
@@ -151,6 +152,6 @@ export function buildInlet(view: CountryView): void {
   buildWorkshops(view);
   buildMuralSilos(view, SILOS.x, SILOS.z, CURB_H);
   const paint = view.city.wet.patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.77, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  view.add(trim.build(), paint, { name: 'inlet-trim' });
+  view.add(trim.build(), lightPlaza(paint), { name: 'inlet-trim' });
   view.add(boulders(rocks, 1), rockMaterial(view), { name: 'inlet-rocks' });
 }

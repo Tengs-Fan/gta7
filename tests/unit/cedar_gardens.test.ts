@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
+import { setTideglassKey, TideglassTrees } from '../../src/render/country/tideglassLight';
 import { bakedSheet } from '../../src/render/textures/misc';
 import { CURB_H } from '../../src/world/constants';
 import { GALLERY } from '../../src/world/country/tideglass';
@@ -68,6 +69,72 @@ describe('the print walk', () => {
         expect(uv.getY(j)).toBeGreaterThan(1 - (i + 1) / 4);
         expect(uv.getY(j)).toBeLessThan(1 - i / 4);
       }
+    }
+  });
+});
+
+describe('Tideglass courtyard lighting', () => {
+  const { x, z } = TIDEGLASS;
+
+  it('lights the lobby in amber and the tide clock in blue, fading into the lawn without borrowing the key elsewhere', () => {
+    const at = new THREE.Vector3(), light = new THREE.Color();
+    const aim = (dx: number, dz: number, dark = 1, exposure = 1, y = CURB_H) =>
+      setTideglassKey({ x: x + dx, y, z: z + dz }, at, light, exposure, dark);
+    expect(aim(-28, 0)).toBe(true);
+    expect(light.r).toBeGreaterThan(light.b);
+    expect(at.x).toBeGreaterThan(x - 28);
+    expect(aim(0, 28)).toBe(true);
+    const blue = light.b;
+    expect(blue).toBeGreaterThan(light.r);
+    expect(at.z).toBeLessThan(z + 28);
+    aim(0, 28, 0.5, 2);
+    expect(light.b).toBeCloseTo(blue * 0.25);
+    expect(aim(0, 64)).toBe(true);
+    expect(light.b).toBeGreaterThan(0);
+    expect(light.b).toBeLessThan(blue * 0.02);
+    const sky = [at.clone(), light.clone()];
+    expect(aim(-26, 0, 0)).toBe(false);
+    expect(aim(-26, 0, 1, 1, 8)).toBe(false);
+    expect(aim(68, 0)).toBe(false);
+    expect(aim(49, 49)).toBe(false);
+    expect([at, light]).toEqual(sky);
+  });
+
+  it('retains the daytime tint of every tree, even for a distant pine in the same batch', () => {
+    const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 3);
+    const lights = new TideglassTrees();
+    for (const [index, d] of [52, 64, 73].entries()) {
+      mesh.setColorAt(index, new THREE.Color(0.6, 0.7, 0.8));
+      lights.add({ x: x + d, z }, [{ mesh, index }]);
+    }
+    const c = mesh.instanceColor!;
+    const day = c.array.slice();
+    lights.update(1);
+    expect(c.getZ(0)).toBeGreaterThan(c.getZ(1));
+    expect(c.getZ(1)).toBeGreaterThan(c.getZ(2));
+    expect(c.getZ(2)).toEqual(day[8]);
+    const before = c.version;
+    lights.update(1);
+    expect(c.version).toBe(before);
+    lights.update(0.4);
+    lights.update(0);
+    expect(c.array).toEqual(day);
+  });
+
+  it('keeps open-country terrain on the park and adds no samplers to any of the three lit surfaces', () => {
+    const mat = (name: string) => (view.group.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>).material;
+    const samplers = (m: THREE.Material) => {
+      const shader = { ...THREE.ShaderLib.physical, uniforms: {}, defines: {} };
+      m.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+      return shader.fragmentShader.match(/uniform sampler\w+ \w+/g) ?? [];
+    };
+    const grass = mat('inlet-park');
+    expect(view.land).toContain(grass);
+    expect(grass).not.toBe(view.land[0]);
+    expect(grass.defines).toHaveProperty('GTA7_OPEN_COUNTRY');
+    expect(samplers(grass)).toEqual(samplers(view.land[0]!));
+    for (const name of ['inlet-pavements', 'inlet-trim']) {
+      expect(samplers(mat(name))).toEqual(samplers(mat('inlet-base')));
     }
   });
 });

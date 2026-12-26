@@ -240,12 +240,15 @@ function pools(view: CountryView): void {
     }
   }
   for (const z of [426, 437, 444, 462, 472, 480]) blob(GLASS_GAP.x, z, 8.8, 8.6, [0.038, 0.029, 0.018]);
-  const { x, z, r } = TIDEGLASS;
-  for (let i = -10; i <= 10; i++) {
-    const t = i * 0.17;
-    const radius = r + 2.1;
-    blob(x - Math.cos(t) * radius, z + Math.sin(t) * radius, 7.9, 7.9,
-      Math.abs(i) <= 2 ? [0.29, 0.138, 0.059] : [0.035, 0.15, 0.17]);
+  // SoftwareMaterials replaces the wet paving shader, so give the fallback
+  // renderer the light in this existing lamp batch all the way round.
+  if (view.software) {
+    const { x, z, r } = TIDEGLASS;
+    for (let i = -18; i < 18; i++) {
+      const t = i * Math.PI / 18;
+      blob(x - Math.cos(t) * (r + 2.1), z + Math.sin(t) * (r + 2.1), 7.9, 7.9,
+        Math.abs(i) <= 2 ? [0.29, 0.138, 0.059] : [0.035, 0.15, 0.17]);
+    }
   }
   for (const side of [-1, 1]) blob(GANTRY.x + side * GANTRY.half, GANTRY.z - 0.7, 4, 4, [0.29, 0.12, 0.024]);
   const light = new THREE.MeshBasicMaterial({

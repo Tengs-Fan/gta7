@@ -112,10 +112,6 @@ export class CityView {
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.visibility.update(camera.position.x, camera.position.z, distance);
-    if (this.orbit) {
-      const door = this.world.orbit!;
-      this.orbit.visible = Math.abs(camera.position.x - door.x) < 62 && Math.abs(camera.position.z - door.z) < 62;
-    }
     for (const mesh of this.softwareMeshes) mesh.prepare(this.frustum, camera.position.x, camera.position.z, distance);
   }
 
@@ -209,6 +205,11 @@ export class CityView {
 
   /** Which fronts are whole for a camera at (x, z), `zoom` times closer than its field of view at rest. */
   detail(x: number, z: number, zoom = 1): void {
+    if (this.orbit) {
+      const door = this.world.orbit!;
+      const range = 62 * Math.max(zoom, 1);
+      this.orbit.visible = Math.abs(x - door.x) < range && Math.abs(z - door.z) < range;
+    }
     for (const m of this.lods) m.update(x, z, this.lodReach * Math.max(zoom, 1));
     for (const r of this.rocks) {
       const s = r.mesh.boundingSphere!;

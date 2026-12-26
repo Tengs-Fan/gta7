@@ -27,7 +27,7 @@ const DEG = Math.PI / 180;
 const WALL = 25;
 const GLASS = 24.72;
 /** Windows round the drum; the portal takes the three at the door. */
-const BAYS = 48;
+export const BAYS = 48;
 const BAY = TAU / BAYS;
 const PORTAL = 1.5 * BAY;
 /** Heights: the windows' sill and head, the foot of the wave, the terrace behind it and the pool. */
@@ -42,7 +42,7 @@ const GLOBE = { y: 26, r: 20 } as const;
 const FREQUENCY = 8;
 
 /** The moon's ring: its tilt, its middle line, and seconds to a turn (a whole number of them in a day, for the clock wraps daily). */
-const RING = { tilt: 24 * DEG, r: 23.95, seconds: 240 } as const;
+export const RING = { tilt: 24 * DEG, r: 23.95, seconds: 240 } as const;
 const MOON = { r: 2.1, over: 2.75 } as const;
 
 /** The shell's surfaces, in aSeed. */
