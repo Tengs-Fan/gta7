@@ -338,7 +338,7 @@ export class WetGround {
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${FS_NORMAL}`)
         .replace('#include <lights_fragment_end>', FS_LIGHTS(street));
     };
-    mat.customProgramCacheKey = () => (street === 'high' ? 'gta7-wet-ground-high' : street ? 'gta7-wet-ground' : 'gta7-wet-ground-plain');
+    mat.customProgramCacheKey = () => (street === 'high' ? 'gta7-wet-ground-depth' : street ? 'gta7-wet-ground' : 'gta7-wet-ground-plain');
     this.materials.push(mat);
     return mat;
   }
