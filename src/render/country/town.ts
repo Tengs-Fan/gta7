@@ -3,22 +3,23 @@
 // render/props.ts draws them with pumpGeometry); the grain elevator, the water tower and the World's Second-Largest Corn
 // Cob; the town's two billboards; the gravel of the forecourt and the parking; and Moo-Moo's neon cow, which kicks after
 // dark. The stores' walls take the city's facade materials (and so its night windows), a draw a style; the rest is the
-// town's piece of the places' atlas (kit.ts) but for the neon, a draw of its own.
+// town's piece of the places' atlas (kit.ts) apart from the neon and the light on the forecourt at night.
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
+import type { ViewState } from '../../sim/viewState';
 import type { Store, StoreKind } from '../../world/country/places';
 import { hashInts, rectContains, type FacadeStyle } from '../../world/layout';
 import { boxC, face, tri, type V } from './parts';
 import { prism } from '../city/rooftops';
-import { box, cyl, ModelBuilder } from '../furniture';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { FACADE_CELL, FACADE_COLS, FACADE_ROWS, facadeSeed } from '../textures/facade';
 import { canvas, toTexture } from '../textures/misc';
 import { packHours } from '../city/openHours';
 import { ShopKit } from '../city/shopKit';
-import type { CountryView } from './index';
+import type { Camera, CountryView } from './index';
 import { beam, TIN_TILE, tinBand } from './farms';
+import { gasGrits, serviceSpill } from './gasGrits';
 import { grainBands, grainElevator, waterTower } from './grain';
 import { DIRT_Y, type PlacePieces, type PlacesKit } from './kit';
 
@@ -77,21 +78,7 @@ function look(s: Store): (typeof LOOK)[keyof typeof LOOK] {
   return LOOK[s.kind];
 }
 
-/** Gas & Grits' pump, its origin at its foot, facing +z: a plinth, the cabinet with its display, two holstered nozzles and the hose. */
-export function pumpGeometry(): THREE.BufferGeometry {
-  const b = new ModelBuilder();
-  b.add('plinth', box(0.9, 0.12, 0.62, 0, 0, 0), 0x9a9890);
-  b.add('cabinet', box(0.72, 1.45, 0.48, 0, 0.12, 0), 0xd42a20);
-  b.add('band', box(0.74, 0.22, 0.5, 0, 1.0, 0), 0xf2f0ea);
-  b.add('head', box(0.76, 0.3, 0.52, 0, 1.57, 0), 0xf2f0ea);
-  for (const z of [-0.255, 0.255]) {
-    b.add('display', box(0.46, 0.2, 0.01, 0, 1.08, z), 0x1d2a2e);
-    b.add('holster', box(0.12, 0.2, 0.08, 0.26, 0.7, z * 1.2), 0x262626);
-    b.add('nozzle', cyl(0.025, 0.03, 0.22, 6, 0.26, 0.55, z * 1.3), 0x1a1a1a);
-  }
-  b.add('hose', cyl(0.03, 0.03, 0.9, 6, 0.4, 0.4, 0).rotateZ(0.12), 0x111111);
-  return b.build('pump');
-}
+export { pumpGeometry } from './gasGrits';
 
 /**
  * Paints a band of a lit sign: the board and its letters, and in the glow its letters alone at SIGN_GLOW (the signs'
@@ -582,7 +569,7 @@ function awning(p: PlacePieces, band: [number, number], x0: number, x1: number, 
   for (let x = x0 + 0.3; x < x1; x += 2.4) beam(p.plain, [x, 2.6, fz], [x, 3.08, ez - out * 0.1], 0.04, [0.16, 0.16, 0.17]);
 }
 
-export function buildTown(view: CountryView, kit: PlacesKit): (night: number, time: number) => void {
+export function buildTown(view: CountryView, kit: PlacesKit): (night: number, time: number, sim: ViewState | null, camera: Camera) => void {
   const L = view.world.layout;
   const town = L.country.places.town;
   const p = kit.place('dry-creek');
@@ -624,30 +611,7 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
   for (const b of bays) for (const dx of [-1.8, 1.8]) boxC(p.plain, b.x + dx - 0.06, 0, b.z - 2.3, b.x + dx + 0.06, DIRT_Y + 0.012, b.z + 2.3, [0.86, 0.86, 0.82]);
   for (const x of [-796, -784]) boxC(p.plain, x - 0.7, 0, -296.6, x + 0.7, 0.16, -283.4, CONCRETE);
 
-  // Gas & Grits' canopy: a white slab on red posts, its name round the fascia and lit panels underneath.
-  const c = town.canopy;
-  const [y0, y1] = town.canopyY;
-  boxC(p.plain, c.minX, y0, c.minZ, c.maxX, y1, c.maxZ, WHITE, true);
-  for (const [x, z] of [[-796, -284], [-796, -296], [-784, -284], [-784, -296]] as const) boxC(p.plain, x - 0.2, 0, z - 0.2, x + 0.2, y0, z + 0.2, [0.78, 0.12, 0.12]);
-  const fascia = sign(kit, [['GAS & GRITS', 70]], '#ffffff', '#c41f1f', 96);
-  const cxm = (c.minX + c.maxX) / 2;
-  const czm = (c.minZ + c.maxZ) / 2;
-  kit.board(p, fascia, c.maxX - c.minX, y1 - y0, cxm, (y0 + y1) / 2, c.maxZ + 0.02, 0);
-  kit.board(p, fascia, c.maxX - c.minX, y1 - y0, cxm, (y0 + y1) / 2, c.minZ - 0.02, Math.PI);
-  kit.board(p, fascia, c.maxZ - c.minZ, y1 - y0, c.maxX + 0.02, (y0 + y1) / 2, czm, Math.PI / 2);
-  kit.board(p, fascia, c.maxZ - c.minZ, y1 - y0, c.minX - 0.02, (y0 + y1) / 2, czm, -Math.PI / 2);
-  // The panels' light lit in the middle third of its band only, so the bands either side never sample its glow at their
-  // edges (the CO-OP's sign, painted next, showed a line of it along its top after dark).
-  const lit = kit.atlas.band(48, (ctx) => {
-    ctx.fillStyle = '#fffaf0';
-    if (ctx.canvas === kit.atlas.canvas) ctx.fillRect(0, 0, 1024, 48);
-    else ctx.fillRect(0, 16, 1024, 16);
-  }, true);
-  const panel: [number, number] = [lit[0] + (lit[1] - lit[0]) / 3, lit[1] - (lit[1] - lit[0]) / 3];
-  for (const x of [-796, -784]) {
-    const q: V[] = [[x - 1.6, y0 - 0.02, -283], [x + 1.6, y0 - 0.02, -283], [x + 1.6, y0 - 0.02, -297], [x - 1.6, y0 - 0.02, -297]];
-    face(p.painted, q[0]!, q[1]!, q[2]!, q[3]!, [0, -1, 0], [1, 1, 1], [0, panel[0], 1, panel[0], 1, panel[1], 0, panel[1]]);
-  }
+  gasGrits(kit, p, town, SIGN_GLOW);
 
   grainElevator(p, town.elevator, tin, grain, kit, SIGN_GLOW);
   waterTower(p, town.tower, kit);
@@ -711,7 +675,12 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
     kit.board(p, ad, 12, 6, q.x - 0.38, 8.2, q.z, -Math.PI / 2);
   }
 
-  return neonCow(view, town.neon);
+  const neon = neonCow(view, town.neon);
+  const spill = serviceSpill(view);
+  return (night, time, _sim, camera) => {
+    neon(night, time);
+    spill(night, camera);
+  };
 }
 
 /**

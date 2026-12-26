@@ -17,6 +17,7 @@ import { GeoBuilder } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView } from './index';
 import { SPILL, withDirtScan } from './dirt';
+import { serviceMarkings } from './gasGrits';
 import { withHighway, withWornPaint } from './highway';
 import { SHOULDER } from './land';
 
@@ -125,6 +126,7 @@ export function buildCountryRoads(view: CountryView): void {
   view.add(setGroundAttribute(gravel.build(), [{ start: 0, end: gravelIn.length, fill: (() => { let i = 0; return (_x, _y, _z, out) => out.fill(gravelIn[i++]!); })() }]), gravelMat, { name: 'country-shoulders', split: false });
   const paint = (color: number) => withWornPaint(view.city.wet.patch(new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
   view.add(white.build(), paint(0xe6e6e0), { name: 'country-markings-white', split: false });
+  serviceMarkings(yellow);
   view.add(yellow.build(), paint(0xe8b923), { name: 'country-markings-yellow', split: false });
 }
 
