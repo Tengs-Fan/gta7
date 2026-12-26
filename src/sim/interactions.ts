@@ -231,7 +231,7 @@ export class Interactions {
   }
 
   private streetPrompt(slot: PlayerView): string | null {
-    return this.vehiclePrompt(slot) ?? this.retryPrompt(slot) ?? this.enterPrompt(slot) ?? this.retryNotice(slot);
+    return this.vehiclePrompt(slot) ?? this.retryPrompt(slot) ?? this.sim.peds.gasGrits?.prompt(slot) ?? this.enterPrompt(slot) ?? this.retryNotice(slot);
   }
 
   /**
@@ -299,8 +299,6 @@ export class Interactions {
     const p = slot.character;
     const v = p.vehicle;
     if (!v || p.state !== 'inVehicle' || slot.down || sim.missions.active) return null;
-    const service = sim.peds.gasGrits?.prompt(slot);
-    if (service) return service;
     for (const m of this.markers) {
       if (m.kind !== 'mission' || Math.hypot(m.x - v.pos.x, m.z - v.pos.z) > m.radius + v.halfW + 0.5) continue;
       const def = sim.missions.defs.find((d) => d.id === m.ref);

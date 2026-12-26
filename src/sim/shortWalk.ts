@@ -1,4 +1,4 @@
-// Shared by the pedestrian GPS and the night-shift walk from the van into the lane.
+// Shared by the pedestrian GPS, the night-shift walk into the lane and the Dry Creek mechanic.
 import { rayObb3 } from '../core/collision';
 import type { V2 } from '../core/math';
 import { WATER_Y } from '../world/constants';
@@ -23,15 +23,16 @@ export function blockedWalk(world: StaticWorld, a: V2, b: V2): V2 | null {
 }
 
 /** A clear walk, or a short detour round a parked car or an obstacle. Longer trips use the street graph. */
-export function walkAround(world: StaticWorld, a: V2, b: V2, parked?: Vehicle): V2[] | null {
+export function walkAround(world: StaticWorld, a: V2, b: V2, parked?: Vehicle | Vehicle[]): V2[] | null {
   const r = WALK_CLEARANCE, margin = 2 * r;
   const distance = Math.hypot(b.x - a.x, b.z - a.z);
-  const car = parked && { x: parked.pos.x, z: parked.pos.z, h: parked.heading, hw: parked.halfW + r, hl: parked.halfL + r };
-  const clipsCar = (p: V2, q: V2) => car && rayObb3(p.x, 0, p.z, q.x - p.x, 0, q.z - p.z, car, -1, 1, 1) >= 0;
+  const cars = Array.isArray(parked) ? parked : parked ? [parked] : [];
+  const boxes = cars.map(v => ({ x: v.pos.x, z: v.pos.z, h: v.heading, hw: v.halfW + r, hl: v.halfL + r }));
+  const clipsCar = (p: V2, q: V2) => boxes.some(car => rayObb3(p.x, 0, p.z, q.x - p.x, 0, q.z - p.z, car, -1, 1, 1) >= 0);
   const corners: V2[] = [];
-  if (parked && clipsCar(a, b)) {
-    for (const side of [-1, 1]) for (const end of [-1, 1]) {
-      corners.push(entryWorld(parked, { x: (parked.halfW + margin) * side, z: (parked.halfL + margin) * end }));
+  if (clipsCar(a, b)) {
+    for (const v of cars) for (const side of [-1, 1]) for (const end of [-1, 1]) {
+      corners.push(entryWorld(v, { x: (v.halfW + margin) * side, z: (v.halfL + margin) * end }));
     }
   } else {
     const at = blockedWalk(world, a, b);
@@ -50,7 +51,7 @@ export function walkAround(world: StaticWorld, a: V2, b: V2, parked?: Vehicle): 
   }
   // A passenger getting out facing away from the kerb can need both corners
   // of one end of the vehicle. A single diagonal would cut through the bumper.
-  if (car) {
+  if (cars.length) {
     for (const p of corners) {
       if (clipsCar(a, p) || blockedWalk(world, a, p)) continue;
       for (const q of corners) {

@@ -33,8 +33,8 @@ describe('Gas & Grits full service', () => {
     expect(Math.hypot(tess.pos.x - start.x, tess.pos.z - start.z)).toBeGreaterThan(5);
     expect(car.condition).toBe(0.55);
     expect(paid).toEqual([]);
-    horn();
-    step(sim, 14);
+    step(sim, 2, input({ horn: true }));
+    step(sim, 12);
     expect(paid).toEqual([-REPAIR_COST]);
     expect(sim.progress.money).toBe(250 - REPAIR_COST);
     expect(car.condition).toBe(1);
@@ -144,6 +144,80 @@ describe('Gas & Grits full service', () => {
     expect(camera(true)).toBeLessThan(-2);
     expect(camera(false, true)).toBeCloseTo(0, 2);
     expect(camera(false, false, true)).toBeCloseTo(0, 2);
+  });
+
+  it('lets another press of the horn cancel a call before work starts', () => {
+    const { sim, paid, horn, car } = park();
+    horn();
+    step(sim, 2);
+    expect(sim.interactions.prompt()).toContain('cancel');
+    horn();
+    step(sim, 18);
+    expect(paid).toEqual([]);
+    expect(car.condition).toBeLessThan(1);
+  });
+
+  it('walks round a second vehicle parked across the forecourt, in both directions', () => {
+    const { sim, car, horn, tess } = park();
+    const other = sim.spawnVehicle('sedan', -788.5, -298.2, Math.PI / 2);
+    const home = { ...tess.pos };
+    horn();
+    let far = 0;
+    for (let j = 0; j < 840; j++) {
+      sim.update(1 / 30, input());
+      if (Math.abs(tess.pos.z - other.pos.z) < 0.4) far = Math.max(far, Math.abs(tess.pos.x - other.pos.x));
+    }
+    expect(far).toBeGreaterThan(other.halfL);
+    expect(car.condition).toBe(1);
+    expect(Math.hypot(tess.pos.x - home.x, tess.pos.z - home.z)).toBeLessThan(0.2);
+  });
+
+  it('takes cover for a gunshot, returns to work after the scene clears and never bills the abandoned job', () => {
+    const { sim, car, horn, tess, paid } = park();
+    const home = { ...tess.pos }, notes: string[] = [];
+    sim.events.on('message', e => notes.push(e.text));
+    horn();
+    step(sim, 5);
+    sim.events.emit('weaponFired', { shooter: sim.player, weapon: 'pistol', ...car.pos, dx: 1, dy: 0, dz: 0, pellets: 1 });
+    step(sim, 0.5);
+    expect(sim.interactions.prompt()).toContain('closed');
+    step(sim, 60, input(), 1 / 30);
+    expect(paid).toEqual([]);
+    expect(notes.some((t) => t.includes('No charge'))).toBe(true);
+    expect(tess.brain?.mode).toBe('browse');
+    expect(Math.hypot(tess.pos.x - home.x, tess.pos.z - home.z)).toBeLessThan(0.2);
+    expect(sim.interactions.prompt()).toContain('call Tess');
+    horn();
+    step(sim, 17);
+    expect(car.condition).toBe(1);
+  });
+
+  it('waits until Tess is back in earshot before taking another job', () => {
+    const { sim, tess, horn } = park();
+    tess.pos.z += 42;
+    expect(sim.interactions.prompt()).toContain('heading back');
+    horn();
+    expect(tess.brain!.mechanic!.target).toBeUndefined();
+  });
+
+  it('keeps the police siren working and leaves a cruiser untouched', () => {
+    const sim = makeSim({ world: w, police: false });
+    const v = sim.spawnVehicle('police', bay.x, bay.z, 0);
+    placeInCar(sim, v);
+    v.health *= 0.5;
+    sim.peds.gasGrits!.stream(v.pos);
+    expect(sim.interactions.prompt()).toContain('Civilian cars only');
+    sim.update(1 / 60, input({ horn: true, hornPressed: true }));
+    expect(v.siren).toBe(true);
+    expect(sim.peds.gasGrits!.attendant!.brain!.mechanic!.target).toBeUndefined();
+  });
+
+  it('gets back to the storefront after a dodge', () => {
+    const { sim, tess } = park();
+    const home = { ...tess.pos };
+    tess.pos.x += 1.8;
+    step(sim, 3);
+    expect(Math.hypot(tess.pos.x - home.x, tess.pos.z - home.z)).toBeLessThan(0.2);
   });
 
   it('retires the attendant on leaving town and avoids doubling her on return', () => {

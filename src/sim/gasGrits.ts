@@ -28,6 +28,7 @@ export class GasGrits {
   attendant?: Character;
   private order?: Repair;
   private steps: V2[] = [];
+  private retryHome = 0;
 
   constructor(private readonly sim: Sim) {}
 
@@ -70,6 +71,11 @@ export class GasGrits {
     return v;
   }
 
+  /** Include cars left by the pumps when choosing a wheel and on the way home. */
+  private forecourt(): Vehicle[] {
+    return this.sim.vehicles.filter(v => !v.removed && v.speed < 1 && rectContains(SERVICE_PAD, v.pos.x, v.pos.z, 12));
+  }
+
   private onDuty(): boolean {
     const c = this.attendant;
     return !!c && !c.removed && c.alive && c.state === 'normal' && c.staggerTimer <= 0 && c.brain?.mode === 'browse' && !this.closed();
@@ -77,6 +83,7 @@ export class GasGrits {
 
   private blocked(slot: PlayerView, v: Vehicle): string | null {
     if (!this.onDuty()) return 'Gas & Grits • Service bay closed';
+    if (gap(this.attendant!.pos, POST) > 25) return 'Tess is heading back to the station';
     if (slot.wanted.level > 0) return 'Lose the cops before asking for repairs';
     if (v.burning) return 'Get the burning car away from the pumps!';
     if (v.health >= v.spec.health && !v.flat.includes(true) && !v.dents.length) return 'Gas & Grits • Your car is in good shape';
@@ -93,11 +100,16 @@ export class GasGrits {
   }
 
   prompt(slot: PlayerView): string | null {
+    const car = slot.character.vehicle;
+    if (!car || slot.down || slot.character.state !== 'inVehicle' || this.sim.missions.active) return null;
+    if (car.driver === slot.character && car.speed <= 0.4 && (car.spec.class !== 'car' || car.spec.police) &&
+        rectContains(SERVICE_PAD, car.pos.x, car.pos.z)) return 'Gas & Grits • Civilian cars only';
     const v = this.customer(slot);
     if (!v) return null;
+    if (!rectContains(SERVICE_PAD, v.pos.x, v.pos.z) && v.health >= v.spec.health && !v.flat.includes(true)) return null;
     if (this.order) {
       const t = this.attendant!.brain!.mechanic!.elapsed;
-      return t > 0 ? `Tess is working • Stay parked for ${Math.ceil(REPAIR_TIME - t)} s` : 'Tess is on her way • Stay parked';
+      return t > 0 ? `Tess is working • Stay parked for ${Math.ceil(REPAIR_TIME - t)} s` : 'Tess is on her way • Press H to cancel';
     }
     return this.blocked(slot, v) ?? `Press H to call Tess • Repairs $${REPAIR_COST}`;
   }
@@ -106,7 +118,12 @@ export class GasGrits {
    * Try another wheel if a pump island blocks the short walk. */
   call(slot: PlayerView): void {
     const v = this.customer(slot);
-    if (!v || this.order || this.blocked(slot, v)) return;
+    if (!v) return;
+    if (this.order) {
+      if (!this.attendant!.brain!.mechanic!.elapsed) this.finish(false);
+      return;
+    }
+    if (this.blocked(slot, v)) return;
     const from = this.attendant!.pos;
     const options = [2, 3, 0, 1].map((i) => {
       const side = i % 2 ? -1 : 1, z = (i < 2 ? 0.6 : -0.6) * v.halfL;
@@ -115,18 +132,32 @@ export class GasGrits {
       const rank = v.flat[i] ? 0 : i >= 2 ? 1 : 2;
       return { at, wheel, i, rank };
     }).sort((a, b) => a.rank - b.rank || gap(a.at, from) - gap(b.at, from));
+    const parked = this.forecourt();
     for (const { at, wheel, i } of options) {
-      const walk = walkAround(this.sim.world, from, at, v);
+      const walk = walkAround(this.sim.world, from, at, parked);
       if (!walk) continue;
       this.steps = walk.slice(1);
       this.attendant!.brain!.mechanic!.target = { car: v, index: i };
       this.order = { car: v, parked: { x: v.pos.x, z: v.pos.z }, wheel, deadline: this.sim.time + 20 };
       return;
     }
-    this.say('Give Tess some room by the back wheels.');
+    this.say('Tess needs a clear path to the wheels.');
   }
 
   atPost(c: Character, b: PedBrain, dt: number): boolean {
+    if (b.mode !== 'browse' && b.mode !== 'wander') {
+      this.steps = [];
+      return false;
+    }
+    // After a scare let her leave the scene first. Walk back as soon as the
+    // crowd disperses. A driver dodged on the forecourt can displace her too.
+    if (!this.order && !this.steps.length && gap(c.pos, POST) > 0.18 && this.sim.time >= this.retryHome) {
+      const walk = this.sim.crowd.clearAt(POST.x, POST.z) && walkAround(this.sim.world, c.pos, POST, this.forecourt());
+      if (walk) {
+        this.steps = walk.slice(1);
+        b.mode = 'browse';
+      } else this.retryHome = this.sim.time + 1;
+    }
     if (b.mode !== 'browse') return false;
     c.act = 'none';
     c.regard = null;
@@ -161,20 +192,24 @@ export class GasGrits {
     if (!this.order) return;
     const sim = this.sim, slot = sim.players[0]!;
     const { car, parked, deadline } = this.order;
-    const c = this.attendant!;
     const active = sim.time < deadline && this.customer(slot) === car && gap(parked, car.pos) < 0.32 && !this.blocked(slot, car);
-    const work = c.brain!.mechanic!;
-    if (active && work.elapsed < REPAIR_TIME) return;
-    if (active && slot.progress.spend(REPAIR_COST)) {
-      car.repair();
+    if (active && this.attendant!.brain!.mechanic!.elapsed < REPAIR_TIME) return;
+    this.finish(active && slot.progress.spend(REPAIR_COST));
+  }
+
+  private finish(paid: boolean): void {
+    const sim = this.sim, slot = sim.players[0]!;
+    const c = this.attendant!, work = c.brain!.mechanic!;
+    if (paid) {
+      this.order!.car.repair();
       sim.events.emit('money', { amount: -REPAIR_COST, ...slot.tag });
       this.say(`Gas & Grits • Car repaired for $${REPAIR_COST}`);
-    } else if (this.onDuty()) this.say('Repair cancelled • No charge');
+    } else this.say('Repair cancelled • No charge');
     c.act = 'none';
     work.elapsed = 0;
     work.target = undefined;
     this.order = undefined;
-    this.steps = this.onDuty() ? (walkAround(sim.world, c.pos, POST, car)?.slice(1) ?? [POST]) : [];
+    this.steps = [];
   }
 
   private say(text: string): void {
