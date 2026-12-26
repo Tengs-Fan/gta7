@@ -24,6 +24,7 @@ import type { PlayerView } from '../../sim/viewState';
 import { hashInts } from '../../world/layout';
 import { fieldBales, fieldFrame, fieldState, TRAMLINE, type FieldState } from '../../world/country/crops';
 import { TALL_CROPS, type Crop, type Field } from '../../world/country/farms';
+import { valueNoise } from '../../world/country/lakeland';
 import { isMown, type CropCircle } from '../../world/country/oddities';
 import { CORN_H, CORN_LEN, cornGeometry, cornTexture } from '../attractionModels';
 import { GeoBuilder } from '../geo';
@@ -223,6 +224,11 @@ interface FieldUniforms {
   uGroundNoise: { value: THREE.Texture };
 }
 
+// Sample the tops and the edges at the same spacing. Colour and height are baked
+// into these vertices once, including on hardware with no extra texture units.
+const HARVEST_STEP = 6;
+const BLOOM = new THREE.Color(0.84, 0.89, 0.78);
+
 /** Vertices with the fields' attributes: a position, a normal, the layer's uv and aField (layer, ring, sway, flags). */
 class FieldBuilder {
   readonly pos: number[] = [];
@@ -230,6 +236,16 @@ class FieldBuilder {
   readonly uv: number[] = [];
   readonly field: number[] = [];
   readonly col: number[] = [];
+  readonly indices: number[] = [];
+
+  /** Drier bands ripen earlier, growing a little shorter and paler. The
+   * stalk wall and the ears over it meet at the same (x, z) samples. */
+  harvest(x: number, y: number, z: number, tint: THREE.Color): void {
+    const dry = 1.12 * valueNoise(x, z, 30, 721) + 0.6 * valueNoise(x, z, 13, 722) + 0.28 * valueNoise(x, z, 7, 723) - 1;
+    const lift = y > SLAB_Y ? 0.13 * (valueNoise(x, z, HARVEST_STEP, 724) - 0.5) - 0.075 * dry : 0;
+    this.pos.push(x, y + lift, z);
+    this.col.push(tint.r * (0.91 + dry * 0.58), tint.g * (0.95 + dry * 0.34), tint.b * (0.9 + dry * 0.21));
+  }
 
   /** The same quad seen from its other side: its corners turned round, its normal reversed. */
   back(p: ReadonlyArray<readonly [number, number, number]>, n: readonly [number, number, number], uv: ReadonlyArray<readonly [number, number]>, field: readonly [number, number, number, number], tint: THREE.Color = WHITE): void {
@@ -239,22 +255,28 @@ class FieldBuilder {
 
   /** A quad a, b, c, d (counter-clockwise seen from the side it faces), its normal n, uvs per corner. */
   quad(p: ReadonlyArray<readonly [number, number, number]>, n: readonly [number, number, number], uv: ReadonlyArray<readonly [number, number]>, field: readonly [number, number, number, number], tint: THREE.Color = WHITE): void {
-    for (const i of [0, 1, 2, 0, 2, 3]) {
-      this.pos.push(...p[i]!);
+    const a = this.pos.length / 3;
+    this.indices.push(a, a + 1, a + 2, a, a + 2, a + 3);
+    for (let i = 0; i < 4; i++) {
+      if (field[1] !== RING_NONE) this.harvest(...p[i]!, tint);
+      else {
+        this.pos.push(...p[i]!);
+        this.col.push(tint.r, tint.g, tint.b);
+      }
       this.nrm.push(...n);
       this.uv.push(...uv[i]!);
       this.field.push(...field);
-      this.col.push(tint.r, tint.g, tint.b);
     }
   }
 
-  build(colors: boolean): THREE.BufferGeometry {
+  build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+    g.setIndex(this.indices);
     g.setAttribute('aFieldUv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('aField', new THREE.Float32BufferAttribute(this.field, 4));
-    if (colors) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     return g;
   }
 }
@@ -580,32 +602,50 @@ export class FieldsView {
   }
 
   /**
-   * Every field's ground and every standing crop's canopy, one mesh: per field a quad of its floor's layer just over the
-   * grass and, if it stands, a quad of its top's layer at its height that keeps out of its ring (and, over Halfmoon's
-   * wheat, out of the crop circle), its rows along the field's. The canopies come first, so the ground under them is hidden
-   * before it is shaded. Seen from inside too on the software tier, which has no plants.
+   * An indexed grid over the field, with the tramlines locked to the same
+   * world coordinates as the plants. Draw canopies first to cover the soil
+   * underneath them. The corn and sunflowers also close over a walker.
    */
   private buildGround(view: CountryView, wind: WindUniforms): THREE.MeshStandardMaterial {
-    const canopies = new FieldBuilder();
-    const floors = new FieldBuilder();
+    const b = new FieldBuilder();
+    const surface = (f: Field, y: number, field: [number, number, number, number], tint: THREE.Color, under = false) => {
+      const { ux, uz, vx, vz } = fieldFrame(f);
+      const { minX, minZ, maxX, maxZ } = f.rect;
+      const nx = Math.ceil((maxX - minX) / HARVEST_STEP);
+      const nz = Math.ceil((maxZ - minZ) / HARVEST_STEP);
+      for (let j = 0; j <= nz; j++) {
+        const z = maxZ - (maxZ - minZ) * j / nz;
+        for (let i = 0; i <= nx; i++) {
+          const x = minX + (maxX - minX) * i / nx;
+          const a = b.pos.length / 3;
+          b.harvest(x, y, z, tint);
+          b.uv.push((x * ux + z * uz) / FIELD_TILE_U, (x * vx + z * vz) / FIELD_TILE_V);
+          b.field.push(...field);
+          b.nrm.push(0, under ? -1 : 1, 0);
+          if (i === nx || j === nz) continue;
+          const d = a + nx + 1;
+          if (under) b.indices.push(a, d, d + 1, a, d + 1, a + 1);
+          else b.indices.push(a, a + 1, d + 1, a, d + 1, d);
+        }
+      }
+    };
     this.fields.forEach((f, k) => {
       const state = this.states[k]!;
-      const { ux, uz, vx, vz } = fieldFrame(f);
-      const r = f.rect;
-      const uv = (x: number, z: number): [number, number] => [(x * ux + z * uz) / FIELD_TILE_U, (x * vx + z * vz) / FIELD_TILE_V];
-      const quad = (b: FieldBuilder, y: number, field: [number, number, number, number], under = false) => {
-        const pts: Array<[number, number, number]> = [[r.minX, y, r.maxZ], [r.maxX, y, r.maxZ], [r.maxX, y, r.minZ], [r.minX, y, r.minZ]];
-        b.quad(pts, [0, 1, 0], pts.map(([x, , z]) => uv(x, z)), field);
-        if (under) b.back(pts, [0, 1, 0], pts.map(([x, , z]) => uv(x, z)), field);
-      };
       const top = CANOPY[state];
-      // The corn and the sunflowers stand over the camera on foot: their canopy has an underside too, or past the ring
-      // the field is open to the sky.
-      if (top) quad(canopies, top.y, [groundLayer(top.top), tuft(f.crop) ? RING_WHEAT : RING_TALL, top.sway, this.circle.field === k ? FLAG_CIRCLE : FLAG_CANOPY], TALL_CROPS.has(f.crop));
-      quad(floors, SLAB_Y, [groundLayer(floorLayer(state)), RING_NONE, 0, 0]);
+      if (!top) return;
+      const field: [number, number, number, number] = [
+        groundLayer(top.top), tuft(f.crop) ? RING_WHEAT : RING_TALL, top.sway, this.circle.field === k ? FLAG_CIRCLE : FLAG_CANOPY,
+      ];
+      const tint = state === 'canola' ? BLOOM : WHITE;
+      surface(f, top.y, field, tint);
+      if (TALL_CROPS.has(f.crop)) surface(f, top.y, field, tint, true);
     });
-    const geo = mergeBuilt([canopies.build(false), floors.build(false)]);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: view.software ? THREE.DoubleSide : THREE.FrontSide });
+    this.fields.forEach((f, k) => {
+      surface(f, SLAB_Y, [groundLayer(floorLayer(this.states[k]!)), RING_NONE, 0, 0], WHITE);
+    });
+    const geo = b.build();
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: view.software ? THREE.DoubleSide : THREE.FrontSide });
     mat.name = 'field-ground';
     fieldGround(mat, this.u, wind);
     this.ground.push(mat);
@@ -627,16 +667,21 @@ export class FieldsView {
       const { minX, minZ, maxX, maxZ } = f.rect;
       const h = top.y + top.lift;
       const ring = tuft(f.crop) ? RING_WHEAT : RING_TALL;
-      const tint = state === 'green' ? GREEN_TINT : WHITE;
+      const tint = state === 'green' ? GREEN_TINT : state === 'canola' ? BLOOM : WHITE;
       // The sides, walked counter-clockwise from above so each faces out; the texture is 4 m along.
       const corners: Array<[number, number]> = [[minX, maxZ], [maxX, maxZ], [maxX, minZ], [minX, minZ]];
       let u = 0;
       for (let s = 0; s < 4; s++) {
         const [ax, az] = corners[s]!;
         const [bx, bz] = corners[(s + 1) % 4]!;
-        const len = Math.hypot(bx - ax, bz - az) / 4;
-        wall(b, ax, az, bx, bz, h, u, u + len, [wallLayer(top.wall), ring, 0, 0], tint, TALL_CROPS.has(f.crop));
-        u += len;
+        const len = Math.hypot(bx - ax, bz - az);
+        const divisions = Math.ceil(len / HARVEST_STEP);
+        for (let i = 0; i < divisions; i++) {
+          const a = i / divisions, d = (i + 1) / divisions;
+          wall(b, ax + (bx - ax) * a, az + (bz - az) * a, ax + (bx - ax) * d, az + (bz - az) * d,
+            h, u + len * a / 4, u + len * d / 4, [wallLayer(top.wall), ring, 0, 0], tint, TALL_CROPS.has(f.crop));
+        }
+        u += len / 4;
       }
     });
     const cc = this.circle;
@@ -675,7 +720,7 @@ export class FieldsView {
     mat.name = 'field-walls';
     fieldWalls(mat, this.u);
     this.crops.push(mat);
-    view.add(b.build(true), mat, { name: 'field-walls', split: false });
+    view.add(b.build(), mat, { name: 'field-walls', split: false });
   }
 
   /** The small bales on every field of stubble (fieldBales): boxes of straw, one mesh casting shadows. */
@@ -694,7 +739,7 @@ export class FieldsView {
     mat.name = 'field-bales';
     fieldWalls(mat, this.u);
     this.crops.push(mat);
-    view.add(b.build(true), mat, { name: 'field-bales', split: false, shadow: true });
+    view.add(b.build(), mat, { name: 'field-bales', split: false, shadow: true });
   }
 
 
@@ -969,17 +1014,4 @@ function bale(b: FieldBuilder, x: number, z: number, yaw: number, k: number): vo
     b.quad([p0, p1, P(a1, q1, h), P(a0, q0, h)], [-dz / len, 0, dx / len], [[0, 0], [len / 4, 0], [len / 4, 0.36], [0, 0.36]], field, tint);
   }
   b.quad([P(l, -w, h), P(l, w, h), P(-l, w, h), P(-l, -w, h)], [0, 1, 0], [[0, 0.4], [0, 0.6], [l / 2, 0.6], [l / 2, 0.4]], field, new THREE.Color(1.05, 1.03, 0.96));
-}
-
-/** Non-indexed geometries with the same attributes, one after the other. */
-function mergeBuilt(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  for (const name of Object.keys(parts[0]!.attributes)) {
-    const size = parts[0]!.getAttribute(name).itemSize;
-    const all: number[] = [];
-    for (const p of parts) all.push(...(p.getAttribute(name).array as Float32Array));
-    g.setAttribute(name, new THREE.Float32BufferAttribute(all, size));
-  }
-  for (const p of parts) p.dispose();
-  return g;
 }

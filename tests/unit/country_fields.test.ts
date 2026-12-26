@@ -11,7 +11,7 @@ import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
 import { cropPlants, FIELD_CELL, inTramline, poolRadius } from '../../src/render/country/fields';
 import { fieldBales, fieldState, TRAMLINE } from '../../src/world/country/crops';
-import { standing } from '../../src/render/country/fieldLooks';
+import { groundLayer, standing } from '../../src/render/country/fieldLooks';
 import { CROP_RING } from '../../src/render/quality';
 import { Sim } from '../../src/sim/sim';
 import { plotAt } from '../../src/world/country';
@@ -300,10 +300,43 @@ describe('Les Collines County: drawing the fields', () => {
     const ground = view.group.getObjectByName('field-ground') as THREE.Mesh;
     const pos = ground.geometry.getAttribute('position');
     const flag = ground.geometry.getAttribute('aField');
-    const tops = new Set<number>();
-    for (let i = 0; i < pos.count; i++) if (flag.getW(i) > 0.5) tops.add(Math.round(pos.getY(i) * 100) / 100);
-    expect([...tops].sort((a, b) => a - b)).toEqual([0.42, 0.78, 1.9, 2.45]);
+    const ranges = [['green-top', 0.42], ['ripe-top', 0.78], ['sunflower-top', 1.9], ['corn-top', 2.45]] as const;
+    for (const [layer, height] of ranges) {
+      const heights: number[] = [];
+      for (let i = 0; i < pos.count; i++) {
+        if (flag.getW(i) > 0.5 && flag.getX(i) === groundLayer(layer)) heights.push(pos.getY(i));
+      }
+      expect(heights.length, layer).toBeGreaterThan(40);
+      expect(Math.max(...heights) - Math.min(...heights), layer).toBeGreaterThan(0.08);
+      expect(Math.max(...heights.map((y) => Math.abs(y - height))), layer).toBeLessThan(0.14);
+    }
     view.setTier('high');
+  });
+
+  it('joins the ears to the stalks along every edge and keeps the field floor level', () => {
+    const geo = (view.group.getObjectByName('field-ground') as THREE.Mesh).geometry;
+    const surface = geo.getAttribute('position'), flags = geo.getAttribute('aField');
+    const walls = (view.group.getObjectByName('field-walls') as THREE.Mesh).geometry.getAttribute('position');
+    const ends = new Map<string, number>();
+    for (let i = 0; i < walls.count; i++) {
+      if (walls.getY(i) > 0) ends.set(`${walls.getX(i)},${walls.getZ(i)}`, walls.getY(i));
+    }
+    let edges = 0;
+    for (let i = 0; i < surface.count; i++) {
+      const x = surface.getX(i), z = surface.getZ(i), y = surface.getY(i);
+      if (flags.getW(i) < 0.5) {
+        expect(y).toBeCloseTo(0.02, 5);
+        continue;
+      }
+      const atEdge = allFields.some(({ rect: r }) => rectContains(r, x, z, 0.001)
+        && Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z) < 0.001);
+      if (!atEdge) continue;
+      const lift = ends.get(`${x},${z}`)! - y;
+      expect(lift, `wall at ${x}, ${z}`).toBeGreaterThan(0.099);
+      expect(lift).toBeLessThan(0.301);
+      edges++;
+    }
+    expect(edges).toBeGreaterThan(200);
   });
 
   it('shares the vehicle footprint between the stalks and their far canopy, even on Low and in reverse', () => {
@@ -357,14 +390,16 @@ describe('Les Collines County: drawing the fields', () => {
     const walls = view.group.getObjectByName('field-walls') as THREE.Mesh;
     const wp = walls.geometry.getAttribute('position');
     const wn = walls.geometry.getAttribute('normal');
+    const wi = walls.geometry.index!;
     for (const f of allFields) {
-      for (let i = 0; i < wp.count; i += 6) {
+      for (let t = 0; t < wi.count; t += 3) {
+        const i = wi.getX(t), j = wi.getX(t + 1);
         const x = wp.getX(i);
         const z = wp.getZ(i);
         if (Math.abs(x - f.rect.minX) > 1e-6 && Math.abs(x - f.rect.maxX) > 1e-6 && Math.abs(z - f.rect.minZ) > 1e-6 && Math.abs(z - f.rect.maxZ) > 1e-6) continue;
         if (!rectContains({ minX: f.rect.minX - 0.01, minZ: f.rect.minZ - 0.01, maxX: f.rect.maxX + 0.01, maxZ: f.rect.maxZ + 0.01 }, x, z)) continue;
-        const mx = (wp.getX(i) + wp.getX(i + 1)) / 2 - rectCX(f.rect);
-        const mz = (wp.getZ(i) + wp.getZ(i + 1)) / 2 - rectCZ(f.rect);
+        const mx = (wp.getX(i) + wp.getX(j)) / 2 - rectCX(f.rect);
+        const mz = (wp.getZ(i) + wp.getZ(j)) / 2 - rectCZ(f.rect);
         // Out of the field; a tall crop's walls have a second face, into it.
         if (!TALL_CROPS.has(f.crop)) expect(mx * wn.getX(i) + mz * wn.getZ(i)).toBeGreaterThan(0);
       }
