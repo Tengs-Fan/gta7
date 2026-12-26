@@ -26,13 +26,15 @@ it('follows the climb and disembarkation without jumping through hull, pier or b
   const sea = seaUniforms();
   sea.uDisplace.value = 1;
   crowd.bindSea(sea);
-  const poses: Array<{ name: string; yaw: number; exit?: boolean; reboard?: boolean; dinghy?: boolean; far?: boolean; pier?: boolean; bridge?: boolean; x?: number; z?: number }> = [
+  const poses: Array<{ name: string; yaw: number; exit?: boolean; reboard?: boolean; dinghy?: boolean; far?: boolean; pan?: boolean; pier?: boolean; bridge?: 'calm' | 'swell'; x?: number; z?: number }> = [
     { name: 'back against the rail', yaw: east },
     { name: 'bow facing out', yaw: 0, x: 0, z: 4.8 },
     { name: 'bow facing in', yaw: Math.PI, x: 0, z: 4.8 },
     { name: 'other side', yaw: -east, x: -2, dinghy: true, far: true },
     { name: 'from the pier', yaw: -east, pier: true },
-    { name: 'under the span', yaw: east, bridge: true },
+    { name: 'under the span', yaw: east, bridge: 'calm' },
+    { name: 'bow under the bridge in a swell', yaw: east, bridge: 'swell', far: true, x: 0, z: 5.6 },
+    { name: 'fast pan across the gunwale', yaw: Math.PI, far: true, exit: true, pan: true },
     { name: 'step onto the pier', yaw: -east, pier: true, exit: true },
     { name: 'drop into water', yaw: 0.188, exit: true },
     { name: 'cross over the boat', yaw: east, exit: true },
@@ -76,9 +78,11 @@ it('follows the climb and disembarkation without jumping through hull, pier or b
     const q = new THREE.Vector3(), m = new THREE.Matrix4();
     let move = 0, angle = 0, edge = 0, hull = Infinity, floor = Infinity, roof = Infinity;
     for (let i = -15; i <= 80; i++) {
+      // One full turn in two seconds, starting at the helm and ending in the water.
+      if (pose.pan && i > 0 && i <= 60) cam.look(-Math.PI * dt / 0.0024, 0);
       sim.update(dt / 2, input({ enterExit: i === 1 || (i === 13 && !!pose.reboard), cameraYaw: cam.yaw }));
       sim.update(dt / 2, input({ cameraYaw: cam.yaw }));
-      updateSea(sea, (i + 15) * dt, bridge ? 0 : 1, p.pos.x, p.pos.z);
+      updateSea(sea, (i + 15) * dt, bridge === 'calm' ? 0 : 1, p.pos.x, p.pos.z);
       cam.update(dt, sim, false);
       boat.sync(v, dt, (i + 15) * dt, 0);
       crowd.sync([p], lens.x, lens.z, dt, p.id);
@@ -98,8 +102,8 @@ it('follows the climb and disembarkation without jumping through hull, pier or b
       last.copy(look);
     }
     expect(p.state, name).toBe(exit && !pose.reboard ? pier ? 'normal' : 'swimming' : 'inVehicle');
-    expect(move, name).toBeLessThan(pose.far ? 0.78 : 0.55);
-    expect(THREE.MathUtils.radToDeg(angle), name).toBeLessThan(5.5);
+    expect(move, name).toBeLessThan(pose.pan ? 1.3 : pose.far ? 0.78 : 0.55);
+    expect(THREE.MathUtils.radToDeg(angle), name).toBeLessThan(pose.pan ? 12 : 5.5);
     expect(edge, name).toBeLessThan(0.85);
     expect(hull, name).toBeGreaterThan(0.15);
     expect(floor, name).toBeGreaterThan(0.34);

@@ -275,6 +275,8 @@ const PITCH_MAX = 1.35;
 const BODY_CLEAR = 0.5;
 const ROOF_CLEAR = 0.45;
 const BODY_BAND = 0.6;
+// A long swim boom can sweep a metre across the rail in one frame.
+const BOAT_BAND = 2.4;
 /**
  * On foot, raised ground (a quay over the sea, a deck, a stunt ramp: StaticWorld.groundHeight, which the camera's floor
  * follows but no collider marks) must not come between the camera and the player: the line from the camera to his head
@@ -1581,7 +1583,10 @@ export class CameraController {
           if (r < len) this.desired.copy(this.target).addScaledVector(d, r);
         }
         if (boat) {
+          const before = this.desired.y;
           this.clearBody(sim, this.leftCar);
+          // Share a last correction over the rail between raising the view and tipping it down.
+          this.chaseLook.y += 0.5 * (this.desired.y - before);
           this.desired.y = Math.max(this.desired.y, floorOf(this.desired.x, this.desired.z));
         }
         this.dir.copy(this.chaseLook).sub(this.desired).normalize();
@@ -1992,7 +1997,7 @@ export class CameraController {
     let rail = 0;
     for (const v of sim.vehicles) {
       if (v.removed || v.spec.class !== 'boat') continue;
-      const radius = v.halfL + v.halfW + BODY_CLEAR + BODY_BAND;
+      const radius = v.halfL + v.halfW + BODY_CLEAR + BOAT_BAND;
       if (Math.abs(p.x - v.pos.x) <= radius && Math.abs(p.z - v.pos.z) <= radius) rail = Math.max(rail, this.bodyLift(v));
     }
     const rise = Math.max(rail, wantY - p.y);
@@ -2203,17 +2208,22 @@ export class CameraController {
     if (!(up > 0.5)) return 0;
     const local = this.scratch.set(p.x - v.pos.x, p.y - v.pos.y - h / 2, p.z - v.pos.z).applyQuaternion(turn);
     const out = Math.hypot(Math.max(0, Math.abs(local.x) - v.halfW), Math.max(0, Math.abs(local.z) - v.halfL));
-    const near = 1 - smoothstep(BODY_CLEAR, BODY_CLEAR + BODY_BAND, out);
+    const boat = v.spec.class === 'boat';
+    const near = 1 - smoothstep(BODY_CLEAR, BODY_CLEAR + (boat ? BOAT_BAND : BODY_BAND), out);
     if (!near) return 0;
     let rise = Math.max(0, h / 2 + ROOF_CLEAR - local.y) / up;
     // The sim keeps a boat level. Measure clearance above the pitching deck
     // at the lens as well, using the hull's drawn up axis (column 1).
-    const drawn = v.spec.class === 'boat' && riderMount(v)?.frame.matrixWorld.elements;
+    const drawn = boat && riderMount(v)?.frame.matrixWorld.elements;
     if (drawn && drawn[5]! > 0.5) {
       const y = (p.x - drawn[12]!) * drawn[4]! + (p.y - drawn[13]!) * drawn[5]! + (p.z - drawn[14]!) * drawn[6]!;
       rise = Math.max(rise, (h + ROOF_CLEAR - y) / drawn[5]!);
     }
-    return near * rise;
+    if (!boat) return near * rise;
+    // The swim boom and the final exit path both check the rail. Ease the required
+    // height above the waterline so the second check cannot lift the lens twice.
+    const above = Math.max(0, p.y - v.pos.y);
+    return Math.max(0, near * (rise + above) - above);
   }
 
   private clearBody(sim: ViewState, v: Vehicle, look = this.chaseLook): void {
