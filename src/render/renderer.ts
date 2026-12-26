@@ -19,7 +19,6 @@ import { shopSeen } from '../sim/shops';
 import { WATER_Y } from '../world/constants';
 import { hasWestwind } from '../world/westwind';
 import { rectContains } from '../world/layout';
-import { isTrunk } from '../world/colliders';
 import type { StaticWorld } from '../world/staticWorld';
 import { CameraController } from './camera';
 import { subjects, inFrame } from './postcards';
@@ -271,6 +270,7 @@ export class GameRenderer {
   readonly env: Environment;
   city!: CityView;
   props!: PropsView;
+  onTreeLanding?: (x: number, y: number, z: number, scale: number) => void;
   streetLighting!: StreetLighting;
   readonly crowd = new CrowdView();
   readonly effects = new Effects();
@@ -459,6 +459,10 @@ export class GameRenderer {
     yield 0.15;
     this.cameraCtl.overhangs = this.city.overhangs;
     this.props = new PropsView(world, chunk, this.city.planters);
+    this.props.onTreeContact = (tree, crown, dx, dz, landed) => {
+      this.effects.treeContact(tree, crown, dx, dz, landed);
+      if (landed) this.onTreeLanding?.(crown.x, crown.y, crown.z, tree.scale);
+    };
     this.city.wind = this.props.windUniforms;
     this.streetLighting = new StreetLighting(world);
     this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
@@ -1071,8 +1075,6 @@ export class GameRenderer {
       ev.on('propBroken', (e) => {
         this.props.breakProp(e.index, e.dirX, e.dirZ);
         const p = this.world.layout.props[e.index];
-        const c = this.world.grid.colliders[this.world.propColliders[e.index]!];
-        if (c && isTrunk(c) && (e.dirX || e.dirZ)) fx.debris(p.x, p.y + 0.7, p.z, 0xc99251, 0x623820);
         if (p.kind === 'hydrant') fx.hydrantSpray(p.x, p.y, p.z);
         if (p.kind === 'lamp') fx.debris(p.x, p.y + 0.6, p.z);
         if (p.kind === 'pumpkin') fx.debris(p.x, p.y, p.z, 0xff7a12, 0xc24a08);

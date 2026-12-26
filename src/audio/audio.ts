@@ -14,6 +14,7 @@ import { PAYPHONE_SPEAKER } from '../sim/payphone';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { STREETCAR_DOORS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { attractionOf } from '../world/attractions';
+import { isTrunk } from '../world/colliders';
 import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
 import { TIDEGLASS } from '../world/country/inlet';
@@ -351,6 +352,12 @@ export class AudioEngine {
       }),
       on('propBroken', (e) => {
         const p = sim.world.layout.props[e.index]!;
+        const collider = sim.world.grid.colliders[sim.world.propColliders[e.index]!];
+        if (collider && isTrunk(collider)) {
+          // A zero direction restores an already fallen tree for a late joiner.
+          if (e.dirX || e.dirZ) this.treeSnap(p.x, p.y + 0.7, p.z, p.scale);
+          return;
+        }
         // Corn rustles as it goes down, a cow moos; the rest thuds.
         if (p.kind === 'corn') this.rustle(p.x, p.y, p.z);
         else if (p.kind === 'cow') this.moo(p.x, p.y + 1.1, p.z, 1);
@@ -996,6 +1003,42 @@ export class AudioEngine {
     g.connect(out);
     o.start(t + this.sample);
     o.stop(t + len + 0.05);
+  }
+
+  /** Dry fracture over the car's own impact, then fibres tearing in quick, uneven succession. */
+  private treeSnap(x: number, y: number, z: number, scale: number): void {
+    if (!this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx) return;
+    const s = this.spatial(x, y, z, 13, 120);
+    if (!s) return;
+    const out = this.out(s.pan, s.cutoff);
+    const t = this.ctx!.currentTime + 0.003;
+    const k = s.gain;
+    const pitch = (0.9 + Math.random() * 0.2) / clamp(scale, 0.75, 1.5);
+    this.tone(out, t, 'triangle', 265 * pitch, 98 * pitch, 0.12, 0.22 * k);
+    this.noiseBurst(out, t, 0.12, 'bandpass', 2250 * pitch, 1.4, 0.66 * k, 620);
+    this.noiseBurst(out, t + 0.018, 0.18, 'bandpass', 640 * pitch, 3.8, 0.63 * k, 350);
+    this.noiseBurst(out, t + 0.054, 0.42, 'bandpass', 430 * pitch, 4, 0.52 * k, 120);
+    for (let i = 1; i <= 4; i++) {
+      const at = t + 0.013 * i * i + 0.012 * Math.random();
+      this.noiseBurst(out, at, 0.05 + 0.04 * Math.random(), 'bandpass', 1900 + 2300 * Math.random(), 1.6, (0.5 - 0.08 * i) * k, 850);
+    }
+  }
+
+  /** At the crown's actual landing, heard from where the listener has driven by then. */
+  treeLanding(x: number, y: number, z: number, scale: number): void {
+    if (!this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx) return;
+    const s = this.spatial(x, y, z, 16, 140);
+    if (!s) return;
+    const out = this.out(s.pan, s.cutoff);
+    const t = this.ctx!.currentTime + 0.003;
+    const k = s.gain * clamp(scale, 0.7, 1.25);
+    this.tone(out, t, 'sine', 101, 38, 0.32, 0.29 * k, 0.008);
+    this.noiseBurst(out, t, 0.52, 'lowpass', 720, 0.7, 0.62 * k, 140);
+    this.noiseBurst(out, t + 0.014, 0.06, 'bandpass', 2700, 1.4, 0.26 * k, 800);
+    this.noiseBurst(out, t + 0.03, 0.55, 'bandpass', 3200, 0.8, 0.15 * k, 1150);
+    this.noiseBurst(out, t + 0.09, 0.09, 'bandpass', 2200, 1.8, 0.17 * k, 670);
+    this.noiseBurst(out, t + 0.13, 0.36, 'bandpass', 880, 1.5, 0.23 * k, 370);
+    this.noiseBurst(out, t + 0.23, 0.62, 'bandpass', 2600, 0.7, 0.088 * k, 940);
   }
 
   /** Stalks swept down: a dry, bright swish of leaves where corn falls. */

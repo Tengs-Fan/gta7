@@ -837,6 +837,8 @@ export class PropsView {
   private readonly visibility = new StaticVisibility();
   private readonly countyVisibility = new StaticVisibility();
   private readonly fallingTrees = new Map<number, (time: number) => boolean>();
+  /** Crown position at the break and on its first contact with the ground. */
+  onTreeContact?: (tree: Prop, crown: THREE.Vector3, dx: number, dz: number, landed: boolean) => void;
   private propTime = 0;
   private readonly refs = new Map<number, InstanceRef[]>();
   /** Shadow-only stand-ins (SHADOW_LAYER) by prop index, moved with their prop by breakProp and restoreAll. */
@@ -2346,6 +2348,10 @@ export class PropsView {
     const occ = this.occByProp.get(index);
     const point = new THREE.Vector3();
     const path = occ?.path.map(q => new THREE.Vector3(q.x, q.y, q.z));
+    const height = p.maple ? 7.1 : p.kind === 'pine' ? 7.5 : p.kind === 'palm' ? PALM_TOP : p.kind === 'orchardTree' ? 2.8 : p.kind === 'cypress' ? 4.2 : 5.8;
+    const crown = p.kind === 'palm' && path ? path[path.length - 1]! : new THREE.Vector3(p.x, p.y + height * p.scale, p.z);
+    let airborne = speed > 0;
+    if (airborne) this.onTreeContact?.(p, crown, dx, dz, false);
     if (occ) {
       occ.fallen = true;
       this.occFallen.add(occ);
@@ -2364,6 +2370,10 @@ export class PropsView {
       const y = p.y + (baseY - p.y) * travel + lift + Math.sin(angle) * c.r * 0.6;
       pivot.makeTranslation(p.x + dx * slide * travel, y, p.z + dz * slide * travel)
         .multiply(turn.makeRotationAxis(axis, angle)).multiply(origin);
+      if (airborne && t >= 1) {
+        airborne = false;
+        this.onTreeContact?.(p, point.copy(crown).applyMatrix4(pivot), dx, dz, true);
+      }
       for (const r of refs) {
         r.mesh.setMatrixAt(r.index, this.tmpM.multiplyMatrices(pivot, r.base));
         r.mesh.instanceMatrix.needsUpdate = true;

@@ -9,7 +9,7 @@ import { hash01 } from './noise';
 import type { PuffLayer } from './puffs';
 import { uploadLive } from './upload';
 
-export const DEBRIS_SHAPES = ['panel', 'bumper', 'wheel', 'chunk', 'strut', 'mirror'] as const;
+export const DEBRIS_SHAPES = ['panel', 'bumper', 'wheel', 'chunk', 'strut', 'mirror', 'splinter'] as const;
 export type DebrisShape = (typeof DEBRIS_SHAPES)[number];
 
 export const DEBRIS_GRAVITY = 12;
@@ -139,7 +139,13 @@ function mirror(): THREE.BufferGeometry {
   return mergeGeometries([tint(crumple(shell.toNonIndexed(), 0.012, 9), 0xffffff), tint(glass, 0x8fa0aa)], false)!;
 }
 
-const BUILD: Record<DebrisShape, () => THREE.BufferGeometry> = { panel, bumper, wheel, chunk, strut, mirror };
+/** A long split of sapwood, tapered and twisted, a dark strip of bark still on one face. */
+function splinter(): THREE.BufferGeometry {
+  const wood = new THREE.CylinderGeometry(0.009, 0.064, 0.58, 5).rotateZ(Math.PI / 2).scale(1, 0.45, 1);
+  return twoFaced(crumple(wood.toNonIndexed(), 0.016, 33), (_, n) => n.y < -0.48, 0.17);
+}
+
+const BUILD: Record<DebrisShape, () => THREE.BufferGeometry> = { panel, bumper, wheel, chunk, strut, mirror, splinter };
 
 let shared: { geometry: THREE.BufferGeometry; info: ShapeInfo[] } | null = null;
 

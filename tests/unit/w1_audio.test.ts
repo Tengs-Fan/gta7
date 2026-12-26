@@ -580,6 +580,35 @@ describe('a shout is made by the one it belongs to, in a voice of his or her sex
   });
 });
 
+describe('falling trees', () => {
+  it('ignores restored trees, places the two sounds independently and silences paused or distant impacts', () => {
+    const { sim, audio, ctx } = rig();
+    const index = sim.world.layout.props.findIndex(p => p.kind === 'tree');
+    const { x, y, z } = sim.world.layout.props[index]!;
+    audio.setListener(x, y + 1.6, z - 2, 0);
+    const start = ctx.nodes.length;
+    sim.events.emit('propBroken', { index, dirX: 0, dirZ: 0 });
+    expect(ctx.nodes).toHaveLength(start);
+    sim.events.emit('propBroken', { index, dirX: 0, dirZ: 1 });
+    const snap = ctx.nodes.slice(start).filter(n => n.started);
+    expect(snap.length).toBeGreaterThan(1);
+    expect(snap.every(n => n.stopAt < ctx.currentTime + 0.6)).toBe(true);
+    const next = ctx.nodes.length;
+    audio.setListener(x, y + 1.6, z + 200, 0);
+    audio.treeLanding(x, y, z + 6, 1);
+    expect(ctx.nodes).toHaveLength(next);
+    audio.setListener(x, y + 1.6, z + 8, 0);
+    audio.treeLanding(x, y, z + 6, 1);
+    const landing = ctx.nodes.slice(next).filter(n => n.started);
+    expect(landing.length).toBeGreaterThan(1);
+    expect(landing.every(n => n.stopAt < ctx.currentTime + 1)).toBe(true);
+    audio.setPaused(true);
+    const paused = ctx.nodes.length;
+    audio.treeLanding(x, y, z + 6, 1);
+    expect(ctx.nodes).toHaveLength(paused);
+  });
+});
+
 describe('police radio barks', () => {
   it('each dispatch line starts one bark, at most one at a time and BARK_MIN_GAP apart; counted', () => {
     const { sim, audio, frames } = rig();

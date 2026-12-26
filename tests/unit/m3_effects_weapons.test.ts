@@ -219,6 +219,25 @@ describe('VAL-FXW-003: the fireball is a layered volume with a deterministic lif
 });
 
 describe('VAL-FXW-004: debris and sparks', () => {
+  it('throws wood on trunk fracture only, stirs dust when the crown lands and frees its pool slots', () => {
+    const fx = new Effects();
+    const tree = makeSim().world.layout.props.find(p => p.kind === 'tree')!;
+    const { x, y, z } = tree;
+    fx.treeContact(tree, new THREE.Vector3(x, y + 5, z), 1, 0, false);
+    const pieces = fx.partCount;
+    expect(pieces).toBeGreaterThan(0);
+    for (let i = 1; i < 60; i++) fx.update(DT, i * DT);
+    expect(fx.debrisProbe().every(p => p.shape === 'splinter')).toBe(true);
+    expect(fx.debrisProbe().some(p => Math.abs(p.z - z) > 0.8)).toBe(true);
+    fx.treeContact(tree, new THREE.Vector3(x + 6, y + 0.6, z), 1, 0, true);
+    fx.update(DT, 1);
+    expect(fx.partCount).toBe(pieces);
+    expect(fx.stats().dustPuffs).toBeGreaterThan(0);
+    for (let i = 61; i <= 360; i++) fx.update(DT, i * DT);
+    expect(fx.partCount).toBe(0);
+    expect(fx.stats().dustPuffs).toBe(0);
+  });
+
   it('debris shapes are modelled pieces, not unit boxes', () => {
     const { info, geometry } = debrisGeometry();
     expect(DEBRIS_SHAPES.length).toBeGreaterThanOrEqual(5);

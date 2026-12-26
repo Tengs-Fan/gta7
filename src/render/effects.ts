@@ -6,6 +6,7 @@ import { Rng } from '../core/rng';
 import type { Character, Projectile, Vehicle } from '../sim/entities';
 import type { SimEvents } from '../sim/events';
 import { flashSizeOf, WEAPONS, type WeaponId } from '../sim/specs';
+import type { Prop } from '../world/layout';
 import { registerDebug } from '../debug';
 import { BoatWakes } from './boatWakes';
 import { FoamRings } from './foamRings';
@@ -154,6 +155,7 @@ const SPLASH: Readonly<Record<SplashSize, { k: number; drops: number; mist: numb
   plume: { k: 1.8, drops: 44, mist: 14, ring: 7, ringLife: 3.2 },
 };
 const DROPLET_STYLE: EmitStyle = { align: true };
+const LEAF_STYLE: EmitStyle = { leaf: true, instant: true };
 
 const PARTICLE_VS = /* glsl */ `
 attribute vec3 iPos;
@@ -161,6 +163,9 @@ attribute vec4 iColor;
 attribute vec3 iSizeRot;
 #ifdef ALIGN
 attribute vec4 iVel;
+#ifdef LIT
+varying float vLeaf;
+#endif
 #endif
 varying vec2 vUv;
 varying vec4 vColor;
@@ -174,6 +179,15 @@ void main() {
   float width = iSizeRot.x / iSizeRot.z;
   float len = iSizeRot.x;
   #ifdef ALIGN
+  #ifdef LIT
+  vLeaf = step(1.5, iVel.w);
+  if (vLeaf > 0.5) {
+    // A tumbling leaf flashes brighter and thinner as it twists edge-on.
+    float face = abs(cos(rot * 1.65));
+    width *= 0.17 + 0.83 * face;
+    vColor.rgb *= 1.26 - 0.62 * face;
+  } else
+  #endif
   if (iVel.w > 0.5) {
     // A streak along its motion on screen: d/dt of xy / -z for a point at mvPosition moving with v (view space).
     vec3 v = (modelViewMatrix * vec4(iVel.xyz, 0.0)).xyz;
@@ -198,6 +212,9 @@ const PARTICLE_FS = /* glsl */ `
 varying vec2 vUv;
 varying vec4 vColor;
 uniform float uSoft;
+#if defined(ALIGN) && defined(LIT)
+varying float vLeaf;
+#endif
 #ifdef LIT
 uniform vec3 uLight;
 #endif
@@ -205,6 +222,13 @@ uniform vec3 uLight;
 void main() {
   float d = length(vUv - 0.5) * 2.0;
   float a = smoothstep(1.0, uSoft, d);
+  #if defined(ALIGN) && defined(LIT)
+  if (vLeaf > 0.5) {
+    vec2 p = vUv * 2.0 - 1.0;
+    float rib = p.y + 0.16 * (1.0 - p.x * p.x);
+    a = 1.0 - smoothstep(0.72, 1.0, p.x * p.x + 1.23 * abs(rib));
+  }
+  #endif
   gl_FragColor = vec4(vColor.rgb, vColor.a * a);
   #ifdef LIT
   // Smoke, spray and dust scatter the scene's light (Effects.setLight): dim at night, tinted at dusk.
@@ -219,6 +243,8 @@ void main() {
 
 /** Optional looks of a particle (ParticleLayer.emit). */
 interface EmitStyle {
+  /** Tapered and turning edge-on in free fall. */
+  leaf?: boolean;
   /** Streak along the way it moves on screen (on a layer made `aligned`); emit's `stretch` sets its length:width. */
   align?: boolean;
   /** Scale the starting and the final colour, which may so go past 1 (HDR, to bloom). */
@@ -234,7 +260,7 @@ class ParticleLayer {
   private readonly iPos: Float32Array;
   private readonly iColor: Float32Array;
   private readonly iSizeRot: Float32Array;
-  /** Velocity and whether to streak along it (w = 1), on a layer that can (`aligned`). */
+  /** Velocity and sprite style (1 = streak, 2 = leaf) on an aligned layer. */
   private readonly iVel: Float32Array | null;
   // Simulation state.
   private readonly px: Float32Array;
@@ -356,7 +382,7 @@ class ParticleLayer {
     this.rot[i] = rot;
     this.spin[i] = spin;
     this.stretch[i] = Math.max(1, stretch);
-    this.align[i] = style?.align && this.iVel ? 1 : 0;
+    this.align[i] = style?.leaf ? 2 : style?.align && this.iVel ? 1 : 0;
     this.instant[i] = style?.instant ? 1 : 0;
     this.fresh[i] = 1;
     return i;
@@ -2059,6 +2085,57 @@ export class Effects {
 
   hydrantSpray(x: number, y: number, z: number): void {
     this.sprays.push({ x, y, z, t: 12, acc: 0 });
+  }
+
+  /** A trunk splitting at the bumper, then its crown striking the ground. Both use the live tree's transform. */
+  treeContact(tree: Prop, crown: THREE.Vector3, dx: number, dz: number, landed: boolean): void {
+    if (this.eyeKnown && this.eye.distanceToSquared(crown) > 130 * 130) return;
+    const rate = this.budget.plumeRate;
+    if (!landed) {
+      // Larger splits tumble and settle on the slope. Small chips fan out across the bonnet.
+      const large = Math.round(6 * rate);
+      const count = Math.round(24 * rate);
+      const ground = this.world ?? (() => tree.y);
+      for (let i = 0; i < 4; i++) {
+        this.smoke.emit(tree.x, tree.y + 0.68, tree.z, this.r(-2, 2), this.r(0.9, 2.4), this.r(-2, 2), this.r(0.42, 0.85), 0.28, 1.4, 0x976037, 0x54361b, 0.4, 1, 1.5);
+      }
+      for (let i = 0; i < count; i++) {
+        const across = (i % 2 ? 1 : -1) * this.r(1.6, 5.4);
+        const along = this.r(-2, 4.5);
+        const vx = dx * along + dz * across;
+        const vz = dz * along - dx * across;
+        const y = tree.y + this.r(0.48, 1.05);
+        const up = this.r(1.2, 5.7);
+        if (i < large) {
+          const spin = this.tmpSpin.set(this.r(-12, 12), this.r(-10, 10), this.r(-15, 15));
+          const tint = this.tmpColor.set(i % 3 ? 0xeab56d : 0x996739);
+          this.parts.spawn('splinter', tree.x, y, tree.z, vx, up, vz, spin, this.r(0.52, 1.1), tint, this.r(3.5, 5), 0.75, ground);
+        } else {
+          this.smoke.emit(tree.x, y, tree.z, vx * 1.3, up, vz * 1.3, this.r(0.48, 0.9), this.r(0.09, 0.24), 0.05, 0xd08a40, 0x4d2811, 1, 11, 0.8, this.r(-15, 15), 4);
+        }
+      }
+    }
+
+    const { x, y, z } = crown;
+    const ground = landed ? this.groundAt(x, y, z) : tree.y;
+    if (landed && (this.world?.waterDepth?.(x, z) ?? 0) <= 0) this.puffs.burst(x, ground + 0.35, z, ground);
+    const needles = tree.kind === 'pine' || tree.kind === 'cypress';
+    const palm = tree.kind === 'palm';
+    const radius = (tree.maple ? 3.1 : needles ? 1 : 1.5) * tree.scale;
+    const count = Math.round((landed ? 52 : 28) * rate);
+    for (let i = 0; i < count; i++) {
+      const a = this.r(0, Math.PI * 2);
+      const ax = Math.sin(a), az = Math.cos(a);
+      const r = radius * this.r(0.35, 1);
+      const speed = landed ? this.r(2.5, 7.5) : this.r(0.6, 2.7);
+      const up = landed ? this.r(1.4, 5.5) : this.r(-1.1, 0.6);
+      const high = landed ? ground + this.r(0.3, 1.1) : y + this.r(-0.8, 0.8);
+      const life = landed ? this.r(0.9, 1.6) : 0.65 + (high - ground) * this.r(0.28, 0.46);
+      const size = this.r(0.10, 0.2) * (palm ? 1.6 : tree.maple ? 1.3 : 1);
+      const tint = needles ? 0x112407 : i % 4 ? 0x273a08 : 0x7c6813;
+      this.smoke.emit(x + ax * r, high, z + az * r, ax * speed + dx, up, az * speed + dz, life, size, size * 0.76, tint, 0x18220a, 1,
+        landed ? 7.8 : 4.7, 1.5, this.r(-11, 11), needles ? 4 : palm ? 3 : 1.4, a, LEAF_STYLE);
+    }
   }
 
   /** Bits thrown up from (x, y, z) and falling back: grey by default (a knocked lamp), in any colour (a smashed pumpkin). */
