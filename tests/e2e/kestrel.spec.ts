@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { KESTREL_SCOPE } from '../../src/world/country/kestrelTrail';
 import { PLATFORMS, FIREPLACE } from '../../src/world/country/kestrelVenues';
 import { LODGE } from '../../src/world/country/kestrelRoute';
+import type { Vehicle } from '../../src/sim/entities';
 import { boot, fakePad, newGame, padTap, type Api } from './helpers';
 
 test('board both ways, change seats, order cocoa and bring the harbour into focus at the summit', async ({ page }) => {
@@ -56,6 +57,16 @@ test('board both ways, change seats, order cocoa and bring the harbour into focu
   await place(FIREPLACE, Math.PI);
   await expect(page.locator('.prompt')).toContainText('trail tip');
 
+  await place({ x: -2767, z: -944.5 }, -1.78);
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.pos.x < -2773);
+  await page.keyboard.up('KeyW');
+  const trail = await page.evaluate(() => {
+    const mesh = (window as Api).__gta7.game.renderer.country.tracks.mesh;
+    return { drawn: mesh.visible && mesh.geometry.drawRange.count > 0, gl: (window as Api).__gta7.game.renderer.renderer.getContext().getError() };
+  });
+  expect(trail).toEqual({ drawn: true, gl: 0 });
+
   await place({ x: KESTREL_SCOPE.x, z: KESTREL_SCOPE.z - 1.06 }, KESTREL_SCOPE.heading);
   await expect(page.locator('.prompt')).toContainText('summit telescope');
   await held('KeyE');
@@ -91,5 +102,38 @@ test('board both ways, change seats, order cocoa and bring the harbour into focu
   await held('KeyE');
   await expect(lens).toBeHidden();
   await expect(page.locator('.hud')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('the red Viper at Kestrel Base can enter Beat the Tram straight from its parking spot', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  // Approach over the bridge so the station bike comes into range before we walk up.
+  await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.place(-2712, -523, Math.PI);
+    g.game.renderer.cameraCtl.reset(g.sim);
+  });
+  await page.waitForFunction(() => (window as Api).__gta7.sim.vehicles.some((v: Vehicle) =>
+    v.kind === 'sportbike' && Math.hypot(v.pos.x + 2701.2, v.pos.z + 660) < 2));
+  await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.place(-2702.68, -659.4, 2.62);
+    g.game.renderer.cameraCtl.reset(g.sim);
+  });
+  await expect(page.locator('.prompt')).toContainText('Viper 600');
+  await page.keyboard.press('KeyF', { delay: 90 });
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.vehicle?.kind === 'sportbike');
+  await expect(page.locator('.prompt')).toContainText('race the Sky Tram');
+  await page.keyboard.press('KeyT', { delay: 90 });
+  await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.kind === 'tramRun');
+  expect(await page.evaluate(() => (window as Api).__gta7.sim.activities.job.stage)).toBe('approach');
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.vehicle.pos.z > -647.65);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.down('KeyS');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job.stage === 'countdown');
+  await page.keyboard.up('KeyS');
+  await page.screenshot({ path: 'test-results/kestrel-run.png' });
   expect(errors).toEqual([]);
 });
