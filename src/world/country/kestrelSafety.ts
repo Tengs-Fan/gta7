@@ -65,6 +65,7 @@ export function kestrelDelineators(): RoadPost[] {
 
 const guide = { width: 3.5, height: 1.42, bottom: 1.44 };
 const lookout = { width: 2.75, height: 1.05, bottom: 1.36 };
+const panorama = { width: 3, height: 0.69, bottom: 0.66 };
 const chevron = { width: 0.66, height: 0.84, bottom: 1.13 };
 const warning = { width: 1.26, height: 1.85, bottom: 1.25 };
 const jump = { width: 1.18, height: 1.04, bottom: 1.22 };
@@ -72,6 +73,7 @@ export const SIGN_SIZES = {
   ravenLeft: guide, ravenRight: guide, uphill: guide, downhill: guide, lodge: guide,
   welcome: { width: 4.1, height: 1.65, bottom: 0.96 },
   bluffLeft: lookout, bluffRight: lookout, pointLeft: lookout, pointRight: lookout,
+  orca: panorama, sunrise: panorama,
   turnLeft: warning, turnRight: warning, grade: warning,
   left: chevron, right: chevron, jumpLeft: jump, jumpRight: jump,
   limit: { width: 0.81, height: 1.08, bottom: 1.37 },
@@ -142,6 +144,12 @@ export function kestrelSigns(): RoadSign[] {
   bend(-1, [206, 224, 284, 301]);
   bend(1, [697, 713, 767, 783]);
   bend(-1, [1150, 1165, 1180, 1195, 1210, 1225, 1237]);
+  // A low field guide in the far corner of each bay, looking in towards the pull-off.
+  KESTREL_VIEWPOINTS.forEach((bay, i) => {
+    const side = i ? 1 : -1;
+    const x = bay.x + side * 7.1, z = bay.z - side * 7;
+    signs.push({ face: i ? 'sunrise' : 'orca', frame: frameAt(0, 0, x, z, -side * Math.PI / 2), y: kestrelGround(x, z) });
+  });
   return signs;
 }
 
@@ -151,6 +159,15 @@ export function kestrelBenches(): { frame: Frame; y: number }[] {
     const x = bay.x + side * 7.1, z = bay.z + side * 7;
     return { frame: frameAt(0, 0, x, z, side * Math.PI / 2), y: kestrelGround(x, z) };
   });
+}
+
+/** Two low log bumpers mark the drop beyond each gravel apron, with a walk between. */
+export function kestrelBumpers(): { frame: Frame; y: number }[] {
+  return KESTREL_VIEWPOINTS.flatMap((bay, i) => [-3.9, 3.9].map((dz) => {
+    const side = i ? 1 : -1;
+    const x = bay.x + side * 6.42, z = bay.z + dz;
+    return { frame: frameAt(0, 0, x, z, side * Math.PI / 2), y: kestrelGround(x, z) };
+  }));
 }
 
 export function addKestrelSafetyColliders(grid: StaticGrid): void {
@@ -170,6 +187,9 @@ export function addKestrelSafetyColliders(grid: StaticGrid): void {
       grid.addCircle(px, pz, width > 2 ? 0.11 : 0.062, ground - 0.1, top, 'pillar');
     }
     grid.addPlanBox(frame, mkRect(-width / 2, -0.06, width / 2, 0.12), y + bottom, top, 'wall');
+  }
+  for (const { frame, y } of kestrelBumpers()) {
+    grid.addPlanBox(frame, mkRect(-1.12, -0.13, 1.12, 0.13), y - 0.08, y + 0.34, 'wall');
   }
   for (const { frame, y } of kestrelBenches()) {
     grid.addPlanBox(frame, mkRect(-1.18, -0.35, 1.18, 0.34), y - 0.1, y + 0.92, 'wall');

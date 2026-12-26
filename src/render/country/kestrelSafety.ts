@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import {
-  KESTREL_VIEWPOINTS, RAIL_TOP, SIGN_SIZES, kestrelBenches, kestrelDelineators,
+  KESTREL_VIEWPOINTS, RAIL_TOP, SIGN_SIZES, kestrelBenches, kestrelBumpers, kestrelDelineators,
   kestrelRails, kestrelSigns, signPosts, type RoadPost, type SignFace,
 } from '../../world/country/kestrelSafety';
 import { frameAt, IDENTITY } from '../../world/frame';
@@ -77,7 +77,7 @@ function hardwareMap(): THREE.DataTexture {
 }
 
 // Each sign has a gutter. The two different sides of each chevron share one post.
-const SHEET_W = 1024, SHEET_H = 1536;
+const SHEET_W = 1024, SHEET_H = 1664;
 const wide = (col: number, row: number): Tile => [col * 512 + 8, row * 208 + 8, 496, 192];
 const tiles = {
   welcome: wide(0, 0), lodge: wide(1, 0), ravenLeft: wide(0, 1), ravenRight: wide(1, 1),
@@ -87,6 +87,7 @@ const tiles = {
   left: [744, 1256, 120, 152], right: [880, 1256, 120, 152],
   turnLeft: [8, 1256, 184, 270], turnRight: [208, 1256, 184, 270], grade: [408, 1256, 184, 270],
   limit: [608, 1256, 120, 160],
+  orca: [8, 1544, 496, 112], sunrise: [520, 1544, 496, 112],
   tab: [924, 1048, 80, 88], end: [920, 1152, 88, 92],
 } satisfies Record<SignFace | 'tab' | 'end', Tile>;
 
@@ -210,7 +211,8 @@ function marker(c: Ink, sign: keyof typeof tiles, w: number, h: number): void {
     if (sign === 'left') { c.translate(w, 0); c.scale(-1, 1); }
     path(c, INK, [15, 13, 64, 13, 107, 76, 64, 139, 15, 139, 59, 76]);
   } else {
-    text(c, 'JUMP', 46, 93, 131, 145, INK);
+    text(c, 'JUMP', 42, 64, 132, 95, INK);
+    text(c, '15 m', 25, 144, 134, 57, INK);
     if (sign === 'jumpLeft') { c.translate(w, 0); c.scale(-1, 1); }
     path(c, INK, [16, 97, 100, 70, 100, 98]);
     path(c, INK, [103, 42, 140, 29, 134, 14, 172, 30, 149, 63, 144, 47, 108, 59]);
@@ -218,6 +220,33 @@ function marker(c: Ink, sign: keyof typeof tiles, w: number, h: number): void {
     path(c, INK, [-39, 8, -38, -9, -27, -10, -15, -22, 8, -22, 22, -10, 39, -6, 40, 8]);
     for (const x of [-23, 23]) disc(c, x, 8, 8, INK);
   }
+}
+
+// The guide faces inland. Looking over it, west is the open water below Orca
+// Bluff and east is the harbour skyline beyond Sunrise Point.
+function panorama(c: Ink, west: boolean): void {
+  const bay = KESTREL_VIEWPOINTS[west ? 0 : 1];
+  c.fillStyle = west ? '#123c49' : '#703429'; c.fillRect(0, 0, 496, 112);
+  crest(c, 58, 56, 0.71, west);
+  text(c, bay.name, 39, 207, 39, 185);
+  text(c, (west ? 'WEST' : 'EAST') + '   •   ELEV. ' + Math.round(bay.y) + ' m', 19, 207, 80, 183, '#ffcb72');
+  const sky = c.createLinearGradient(0, 11, 0, 77);
+  sky.addColorStop(0, west ? '#318691' : '#f18043'); sky.addColorStop(1, '#ffda81');
+  c.fillStyle = sky; c.fillRect(316, 12, 167, 67);
+  disc(c, west ? 380 : 429, 56, 17, '#fff6cf');
+  if (west) {
+    path(c, '#4a797e', [316, 28, 349, 51, 359, 46, 387, 63, 427, 50, 446, 32, 456, 37, 483, 26, 483, 78, 316, 78]);
+    path(c, '#225764', [316, 48, 347, 64, 390, 72, 411, 62, 439, 66, 483, 54, 483, 79, 316, 79]);
+  } else {
+    c.fillStyle = '#69424a'; c.fillRect(316, 64, 167, 15);
+    for (const [i, h] of [12, 5, 9, 17, 23, 17, 32, 16, 25, 35, 22, 9, 18, 22, 12, 15, 8, 13].entries()) {
+      c.fillRect(317 + i * 9, 65 - h, 8, h);
+    }
+  }
+  // Degree ticks and the bearing of the horizon directly ahead.
+  c.fillStyle = CREAM;
+  for (let i = 0; i < 13; i++) c.fillRect(321 + i * 13, 74, 2, i % 3 === 0 ? 9 : 5);
+  text(c, west ? '250°     270° W     290°' : '070°     090° E     110°', 14, 399, 96, 166);
 }
 
 function signMap(): THREE.DataTexture {
@@ -228,6 +257,7 @@ function signMap(): THREE.DataTexture {
     c.save(); c.translate(x, y);
     c.beginPath(); c.rect(0, 0, w, h); c.clip();
     if (sign === 'end' || sign === 'tab') marker(c, sign, w, h);
+    else if (sign === 'orca' || sign === 'sunrise') panorama(c, sign === 'orca');
     else if (SIGN_SIZES[sign].width > 2) guide(c, sign);
     else if (sign === 'grade' || sign.startsWith('turn')) warning(c, sign);
     else marker(c, sign, w, h);
@@ -277,7 +307,7 @@ export function kestrelReflectors(): ReflectorPost[] {
 
 // Folded W beam from the lower return to the top lip. Each pair is height above
 // the post's foot and distance towards traffic. Share the exact same section
-// at the end of one span and the start of the next, even on the banked hairpins.
+// at the end of one span and the start of the next, even in the tightest hairpin.
 const SECTION = [
   [0.42, 0.008], [0.447, 0.083], [0.512, 0.163], [0.563, 0.163],
   [0.622, 0.064], [0.679, 0.163], [0.733, 0.163], [0.799, 0.084], [RAIL_TOP, 0.008],
@@ -345,6 +375,7 @@ function signs(g: GeoBuilder, film: GeoBuilder): void {
       const s = 1 - v / SHEET_H, t = 1 - (v + w / 2) / SHEET_H, b = 1 - (v + w) / SHEET_H;
       film.quad(0,mid-r,0.115, r,mid,0.115, 0,top,0.115, -r,mid,0.115, [m,b, h,t, m,s, l,t]);
       g.quad(0,mid-r,0.11, -r,mid,0.11, 0,top,0.11, r,mid,0.11, PAINT, ZINC);
+      solid(g, -0.051, mid - 0.29, 0.038, 0.051, mid + 0.29, 0.11, ZINC);
       solid(g, -r, base, 0.038, r, base + 0.48, 0.11, ZINC);
       panel(film, [x, v + 200, w, 70], r, base, base + 0.48, 0.115);
     } else {
@@ -356,7 +387,16 @@ function signs(g: GeoBuilder, film: GeoBuilder): void {
   }
 }
 
-function benches(g: GeoBuilder): void {
+function benches(g: GeoBuilder, film: GeoBuilder): void {
+  for (const { frame, y } of kestrelBumpers()) {
+    solid(g, -1.12, y+0.07, -0.13, 1.12, y+0.34, 0.13, CEDAR, GRAIN[1]);
+    for (const x of [-0.82, 0.82]) {
+      solid(g, x-0.062, y-0.05, -0.138, x+0.062, y+0.35, 0.138, IRON, PAINT, false);
+      film.quad(x+0.05,y+0.17,-0.141, x-0.05,y+0.17,-0.141, x-0.05,y+0.28,-0.141, x+0.05,y+0.28,-0.141,
+        uv(tiles.tab, SHEET_W, SHEET_H));
+    }
+    g.stand(frame); film.stand(frame);
+  }
   for (const { frame, y } of kestrelBenches()) {
     for (const x of [-0.83, 0.83]) {
       solid(g, x-0.055, y-0.12, -0.052, x+0.055, y+0.388, 0.052, IRON, PAINT, false);
@@ -377,7 +417,7 @@ export function kestrelSafetyGeometry(): { hardware: THREE.BufferGeometry; film:
   const film = new GeoBuilder();
   rails(hardware, film);
   signs(hardware, film);
-  benches(hardware);
+  benches(hardware, film);
   return { hardware: hardware.build(), film: film.build() };
 }
 
@@ -389,5 +429,5 @@ export function buildKestrelSafety(view: CountryView): (night: number) => void {
   const ink = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, roughness: 0.71 });
   view.add(hardware, view.city.wet.patch(base), { name: 'kestrel-roadside', split: false, shadow: true });
   view.add(film, ink, { name: 'kestrel-signs', split: false });
-  return (night) => { ink.emissiveIntensity = 0.05 + 0.34 * night; };
+  return (night) => { ink.emissiveIntensity = 0.07 + 0.41 * night; };
 }
