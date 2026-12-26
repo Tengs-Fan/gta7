@@ -312,6 +312,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   Your hands turn the wheel, the needles follow road and engine speed, and the radio follows R and Q.
   You can hear rain on the roof and each pass of the wipers. Drive under cover and the blades finish their sweep before parking.
   On Medium and High with hardware acceleration, glance at the wing mirror to see traffic behind you.
+  The HUD shows your speed when you look away from the gauges or play in a small window. Damage to the car still shows in the corner.
   Hold C or R3 to look back. Release to return to your seat. Photo Mode opens at your eye and V takes the camera outside.
   The chase camera rides close and low behind the car on a longer lens than you have on foot, and swings after it: the car turns first, so its flank shows in a corner and more of it in a slide, and the view leans and looks a little into the turn.
   With speed it drops, draws back and its lens opens; it falls behind as you pull away, closes up as you brake, knocks over kerbs and in crashes, and passes under shop awnings instead of through them.
@@ -925,8 +926,10 @@ A player left standing at 2-3 stars is busted in 15-20 s, as in single player, a
 
 The game targets 60 fps on desktop hardware.
 
-[Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 2¾ minutes to check the 30 FPS laptop target on your own GPU.
-It uses High at full scale with the in-game FPS cap off for 22 scenes, including a drive west through Coyote Pass, a rainy night on East Elm, two swimming spots, four legs of a Westwind flight, Kestrel Bridge, the passing tram cabins and a snowstorm at the lodge.
+[Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 3 minutes to check the 30 FPS laptop target on your own GPU.
+It uses High at full scale with the in-game FPS cap off for 24 scenes, including a drive west through Coyote Pass, a rainy night on East Elm, two swimming spots, four legs of a Westwind flight, Kestrel Bridge, the passing tram cabins and a snowstorm at the lodge.
+The two driver’s-seat scenes wait for the cabin to load, then stop in traffic on rainy East Elm and drive west across Cedar Narrows at sunset.
+The report includes frames at the wheel, frames moving faster than 5 m/s, nearby traffic at the start, completed mirror refreshes and wiper sweeps.
 The test starts a temporary game and leaves your settings, exploration and save alone.
 Check the drawing buffer size and GPU on the report before comparing runs. Average FPS includes long frames. The P95 column shows the time 95% of frames stayed within. The count over 33 ms allows a 30 Hz interval to round to 33.4 ms.
 Download the JSON report for per-scene frame times, CPU times, rendering counters and distances travelled. To run the same route on a local preview, use `node scripts/playtest.mjs --script scripts/playtests/high-fps.mjs --size 1920x1080 --out /tmp/gta7-high`.
