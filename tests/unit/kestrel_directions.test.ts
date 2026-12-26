@@ -3,7 +3,7 @@ import type { V2 } from '../../src/core/math';
 import { TRAM_START } from '../../src/sim/activities/tramRun';
 import { Sim } from '../../src/sim/sim';
 import { exploration } from '../../src/ui/exploration';
-import { trimRoute } from '../../src/ui/hud';
+import { routeMetres, trimRoute } from '../../src/ui/hud';
 import { gpsRoute, ROUTE_NEAR, waypointReach } from '../../src/ui/mapRender';
 import { MARKET_BAY } from '../../src/world/country/harbour';
 import {
@@ -104,6 +104,17 @@ describe('Kestrel free-roam GPS', () => {
     expect(clear(toFire)).toBe(true);
     expect(toFire.some(p => p.z > -867)).toBe(true);
     expect(waypointReach(MARKET_BAY.x, MARKET_BAY.z)).toBe(ROUTE_NEAR);
+  });
+
+  it('counts the remaining switchbacks and lodge entrance walk on the same scale as the paper map', () => {
+    const full = route(MARKET_BAY, SUMMIT);
+    expect(Math.round(routeMetres(full))).toBe(2614);
+    const steps = route({ x, z: -510 }, SUMMIT);
+    const forward = trimRoute(steps, x, -540);
+    expect(routeMetres(forward)).toBeCloseTo(routeMetres(steps) - 30, 3);
+    const rear = kestrelPoint(KESTREL_LENGTH - 14);
+    expect(Math.round(gap(rear, FIREPLACE))).toBe(16);
+    expect(Math.round(routeMetres(route(rear, FIREPLACE)))).toBe(90);
   });
 
   it('records the places visited, leaving the planned route under mist until then', () => {

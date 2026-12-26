@@ -9,7 +9,7 @@ import { clamp } from '../../core/math';
 import { WHEEL_GESTURE_GAP, WHEEL_STEP } from '../../input/input';
 import { padGlyph, type InputDevice } from '../glyphs';
 import { exploration, paintMist } from '../exploration';
-import { escapeHtml } from '../hud';
+import { escapeHtml, routeMetres } from '../hud';
 import { COMPLETION_GROUP_NAMES, COMPLETION_GROUPS, completionPercent, completionRows } from '../../sim/completion';
 import {
   blipKind,
@@ -394,7 +394,9 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     const scale = Math.min((vw / 2 - 108) / Math.abs(dx), (vh / 2 - 99) / Math.abs(dz));
     const pos = me.pos();
     const metres = Math.hypot(guide.x - pos.x, guide.z - pos.z);
-    const distance = metres > 999 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
+    // Keep the off-screen pin and the route badge in agreement on either side of a switchback.
+    const distance = guide.kind === 'waypoint' && routeDistance ? routeDistance
+      : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
     const name = blipKind(guide.kind).name.split(' (')[0]!;
     const text = `${name} · ${distance}`;
     if (destination.textContent !== text) destination.textContent = text;
@@ -432,6 +434,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   };
   // The world keeps moving under an online map. Replan when the player has moved down the street.
   let route: Array<{ x: number; z: number }> = [];
+  let routeDistance = '';
   let lastPin = '';
   let rulerScale = 0;
   const draw = (time: number) => {
@@ -463,10 +466,9 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     if (pin !== lastPin || (origin && Math.hypot(p.x - origin.x, p.z - origin.z) > 20)) {
       lastPin = pin;
       route = wp ? gpsRoute(sim, wp.x, wp.z, localId, true) : [];
-      let metres = 0;
-      for (let i = 1; i < route.length; i++) metres += Math.hypot(route[i]!.x - route[i - 1]!.x, route[i]!.z - route[i - 1]!.z);
-      const dist = metres < 0.5 ? 'Here' : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
-      routeInfo.textContent = `WAYPOINT${route.length ? ' · ' + dist : ''}   ×`;
+      const metres = routeMetres(route);
+      routeDistance = !route.length ? '' : metres < 0.5 ? 'Here' : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
+      routeInfo.textContent = `WAYPOINT${routeDistance ? ' · ' + routeDistance : ''}   ×`;
       routeInfo.classList.toggle('hidden', !wp);
       sheetView = '';
     }

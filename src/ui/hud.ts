@@ -1,7 +1,7 @@
 // In-game heads-up display: status cluster, radar, messages and prompts.
 
 import { STATIONS } from '../audio/radio';
-import { formatMoney, formatTime, wrapAngle } from '../core/math';
+import { dist2, formatMoney, formatTime, wrapAngle, type V2 } from '../core/math';
 import { KeyLabels } from '../input/input';
 import { getActivity } from '../sim/activities';
 import { tramStatus } from '../sim/activities/skyTram';
@@ -13,8 +13,9 @@ import type { DamageKind } from '../sim/combat';
 import { COUNTY_ZONES } from '../sim/dispatch';
 import { CEDAR_PIER, HARBOUR, NARROWS } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT, SLIPWAY } from '../world/country/inlet';
-import { KESTREL, KESTREL_BRIDGE } from '../world/country/kestrel';
-import { RAVEN } from '../world/country/raven';
+import { BRIDGE_BOX, isKestrel, KESTREL, KESTREL_BRIDGE } from '../world/country/kestrel';
+import { isRavenHead, RAVEN } from '../world/country/raven';
+import { rectContains } from '../world/layout';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import type { BigStyle, SimEvents } from '../sim/events';
 import { bankStatus } from '../sim/bank';
@@ -173,6 +174,22 @@ export function trimRoute(route: ReadonlyArray<{ x: number; z: number }>, x: num
   }
   return [{ x, z }, ...route.slice(best + 1)];
 }
+
+/** The paper map and the radar measure the same road, including bends. */
+export function routeMetres(route: readonly V2[]): number {
+  let total = 0;
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1]!, b = route[i]!;
+    total += dist2(a.x, a.z, b.x, b.z);
+  }
+  return total;
+}
+
+/** A destination on a neighbouring switchback can be a kilometre away by road. */
+function onMountainRoute(p: V2): boolean {
+  return rectContains(BRIDGE_BOX, p.x, p.z) || isKestrel(p.x, p.z) || isRavenHead(p.x, p.z);
+}
+
 /** How far along the planned route (m) trimRoute looks for the player: well past a second's drive at top speed. */
 const ROUTE_TRIM_REACH = 150;
 /** Damage kinds that show the hitmarker when the player deals them. */
@@ -1183,9 +1200,9 @@ export class Hud {
     this.updateHitFeedback(dt, camYaw);
 
     this.updateWaypoint(sim);
+    this.drawRadar(sim, camYaw, time, dt); // Refresh routeShown before reading the remaining distance.
     this.updateNavigation(sim, camYaw);
     this.updateDriving(sim);
-    this.drawRadar(sim, camYaw, time, dt);
     this.fitTitle();
   }
 
@@ -1254,7 +1271,9 @@ export class Hud {
     const distance = Math.hypot(dx, dz);
     const liningUp = !this.waypoint && (job?.kind === 'seawall' || job?.kind === 'scramble') && job.stage === 'approach';
     const near = docking ? distance <= objective.radius : racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : waypointReach(target.x, target.z));
-    const distanceText = near ? docking ? 'STOP' : racing ? 'NOW' : 'HERE' : distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
+    const metres = this.waypoint && this.routeShown.length > 1 && (onMountainRoute(p) || onMountainRoute(target))
+      ? routeMetres(this.routeShown) : distance;
+    const distanceText = near ? docking ? 'STOP' : racing ? 'NOW' : 'HERE' : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
     if (el.navDistance!.textContent !== distanceText) el.navDistance!.textContent = distanceText;
     el.navArrow!.style.transform = turn !== 'bearing' ? 'rotate(0deg)' : `rotate(${(-wrapAngle(Math.atan2(dx, dz) - camYaw) * 180 / Math.PI).toFixed(1)}deg)`;
     el.navArrow!.style.color = shift ? '#ffbc42' : racing ? '#50f1d1' : target.color;
