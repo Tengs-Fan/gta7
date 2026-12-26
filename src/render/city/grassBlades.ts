@@ -3,11 +3,13 @@
 // only the first of them and each tuft shrinks away in the shader before its tile drops it.
 
 import * as THREE from 'three';
+import { smoothstep } from '../../core/math';
 import { CURB_H, WATER_Y } from '../../world/constants';
 import { inPlanRect, planRect, worldBounds, type PlanRect } from '../../world/frame';
 import { greenPaths, type GreenPath } from '../../world/greens';
 import { hashInts, type CityLayout, type Rect } from '../../world/layout';
 import { riseAt } from '../../world/terrain';
+import { usePassRange } from '../passRange';
 import { gabledPath } from './gables';
 import { housePaving } from './houses';
 import { offLawn } from './parkMap';
@@ -18,6 +20,8 @@ const TILE = 8;
 /** Tufts stand within this far (m) of the camera, all of them within FULL m. */
 const REACH = 22;
 const FULL = 6;
+const FADE = REACH - 6;
+const LEAD = 0.02;
 /** One tuft to a cell of this side (m). */
 const CELL = 0.125;
 const PER_TILE = (TILE / CELL) ** 2;
@@ -28,6 +32,42 @@ const EDGE = 0.25;
 const tileBounds = new THREE.Box3();
 const projection = new THREE.Matrix4();
 const frustum = new THREE.Frustum();
+// Include the full height of the tallest scaled blade as well as its lean.
+const tuft = new THREE.Sphere(new THREE.Vector3(), 0.32);
+
+/** Tile counts use the nearest corner. Trim the tail to the last tuft that
+ * could actually draw, keeping the shader's rank (gl_InstanceID) intact. */
+class GrassBatch extends THREE.InstancedMesh {
+  private total = 0;
+
+  selectRange(camera: THREE.Camera): boolean {
+    this.total = this.count;
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld));
+    if (!frustum.intersectsBox(this.boundingBox!)) {
+      this.count = 0;
+      return false;
+    }
+    const eye = camera.matrixWorld.elements;
+    const data = this.instanceMatrix.array;
+    for (; this.count > 0; this.count--) {
+      const k = this.count - 1, offset = 16 * k + 12;
+      const dx = data[offset]! - eye[12], dz = data[offset + 2]! - eye[14];
+      const d2 = dx * dx + dz * dz;
+      // The vertex shader shrinks to zero at keep <= rank - LEAD. Leave
+      // a little room for float rounding, including the first ranks beyond REACH.
+      const need = (k / PER_TILE - LEAD - 0.0001) * d2;
+      if (need > FULL * FULL) continue;
+      if (d2 > FADE * FADE && need > FULL * FULL * (1 - smoothstep(FADE, REACH, Math.sqrt(d2)))) continue;
+      tuft.center.fromArray(data, offset);
+      if (frustum.intersectsSphere(tuft)) break;
+    }
+    return this.count > 0;
+  }
+
+  restoreRange(): void {
+    this.count = this.total;
+  }
+}
 
 interface Lawn {
   /** Whether a tuft may stand at (x, z), `rim` m clear of its edge. */
@@ -144,10 +184,10 @@ export class GrassBlades {
 {
   vec3 root = instanceMatrix[ 3 ].xyz;
   float dist = distance( cameraPosition.xz, root.xz );
-  float keep = min( 1.0, ${(FULL * FULL).toFixed(1)} / max( dist * dist, 1.0 ) ) * ( 1.0 - smoothstep( ${(REACH - 6).toFixed(1)}, ${REACH.toFixed(1)}, dist ) );
+  float keep = min( 1.0, ${(FULL * FULL).toFixed(1)} / max( dist * dist, 1.0 ) ) * ( 1.0 - smoothstep( ${FADE.toFixed(1)}, ${REACH.toFixed(1)}, dist ) );
   // The rank of the tuft in its tile (its hash, which the instances are sorted by) against the share kept at this distance.
   float rank = float( gl_InstanceID ) / ${PER_TILE.toFixed(1)};
-  transformed *= smoothstep( rank - 0.02, rank + 0.1, keep );
+  transformed *= smoothstep( rank - ${LEAD}, rank + 0.1, keep );
 }`)
         // Both sides of a blade take the lawn's light: a blade is not a wall.
         ;
@@ -155,7 +195,8 @@ export class GrassBlades {
     };
     mat.customProgramCacheKey = () => 'gta7-grass-blades';
     for (let i = 0; i < POOL; i++) {
-      const mesh = new THREE.InstancedMesh(geo.clone(), mat, PER_TILE);
+      const mesh = new GrassBatch(geo.clone(), mat, PER_TILE);
+      usePassRange(mesh);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(PER_TILE * 3).fill(1), 3);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
@@ -188,6 +229,8 @@ export class GrassBlades {
     tufts.sort((a, b) => a.h - b.h);
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
+    const bounds = slot.mesh.boundingBox ??= new THREE.Box3();
+    bounds.makeEmpty();
     tufts.forEach((t, k) => {
       const u = (s: number) => unit(Math.round(t.x * 977), Math.round(t.z * 977), s);
       const s = t.tall * (0.7 + 0.6 * u(1));
@@ -196,13 +239,16 @@ export class GrassBlades {
       const patch = 0.5 + 0.25 * Math.sin(t.x * 2.1 + 1.3 * Math.sin(t.z * 1.7)) + 0.25 * Math.sin(t.z * 2.6 + 1.1 * Math.sin(t.x * 1.3));
       m.makeRotationY(a).scale(new THREE.Vector3(1, s * (0.75 + 0.5 * patch), 1)).setPosition(t.x, CURB_H + 0.004 + riseAt(this.layout.rises, t.x, t.z), t.z);
       slot.mesh.setMatrixAt(k, m);
+      bounds.expandByPoint(tuft.center.setFromMatrixPosition(m));
       slot.mesh.setColorAt(k, c.setRGB(1.2 - 0.35 * patch, 0.92 + 0.12 * patch, 0.95).multiplyScalar(0.85 + 0.3 * u(3)));
     });
     slot.mesh.instanceMatrix.needsUpdate = true;
     slot.mesh.instanceColor!.needsUpdate = true;
-    slot.mesh.boundingSphere = null;
+    bounds.expandByScalar(tuft.radius);
+    // The same expanded bounds cover every blade. Avoid a second walk over all
+    // the instance matrices to produce the renderer's broad-phase sphere.
+    bounds.getBoundingSphere(slot.mesh.boundingSphere ??= new THREE.Sphere());
     slot.mesh.count = tufts.length;
-    if (tufts.length) slot.mesh.computeBoundingSphere();
     slot.key = key;
     slot.count = tufts.length;
   }
@@ -248,7 +294,7 @@ export class GrassBlades {
       }
       // The camera may come half a metre nearer before the next pass.
       const near = Math.max(w.d - 0.5, 1);
-      slot.mesh.count = Math.min(slot.count, Math.ceil(PER_TILE * (Math.min(1, (FULL * FULL) / (near * near)) + 0.02)));
+      slot.mesh.count = Math.min(slot.count, Math.ceil(PER_TILE * (Math.min(1, (FULL * FULL) / (near * near)) + LEAD)));
       slot.mesh.visible = slot.mesh.count > 0;
     }
   }
