@@ -297,6 +297,9 @@ export function wallFieldTexture(f: WallField): THREE.DataTexture {
   t.wrapT = THREE.ClampToEdgeWrapping;
   t.colorSpace = THREE.NoColorSpace;
   t.name = 'wall-field';
+  // All lit materials read the same renderer-owned field. Three clones ShaderLib uniforms for each
+  // new material. Cloning a DataTexture bumps its shared source version and uploads the entire city again.
+  t.clone = () => t;
   t.needsUpdate = true;
   return t;
 }

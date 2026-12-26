@@ -247,7 +247,13 @@ describe('occlusion at the foot of walls', () => {
     for (const id of ['standard', 'physical', 'lambert'] as const) {
       const u = THREE.ShaderLib[id].uniforms as Record<string, THREE.IUniform>;
       expect(u.gta7WallAO!.value, id).toBe(WALL_AO);
-      expect((u.gta7WallField!.value as THREE.DataTexture).image.width, id).toBe(f.size);
+      const wall = u.gta7WallField!.value as THREE.DataTexture;
+      expect(wall.image.width, id).toBe(f.size);
+      // The first draw of another material must not mark a city-sized texture for upload again.
+      const before = wall.source.version;
+      const copy = THREE.UniformsUtils.clone(u);
+      expect(wall.source.version, id).toBe(before);
+      expect(copy.gta7WallField!.value, id).toBe(wall);
     }
   });
 });
