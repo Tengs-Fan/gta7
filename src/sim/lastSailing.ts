@@ -29,6 +29,7 @@ export function bellSwing(seconds?: number): number {
 
 export class LastSailing {
   private waitUntil = 0;
+  private ringAt = 0;
   private started?: number;
   private nextHorn = 0;
   watching = false;
@@ -63,7 +64,7 @@ export class LastSailing {
     if (p.state !== 'normal' || Math.abs(p.pos.x - FERRY_BELL.x) > 1.6 ||
         Math.hypot(p.pos.x - FERRY_BELL.x, p.pos.z - FERRY_BELL.z) > 1.6 || p.pos.y > 1 ||
         slot.down || slot.controlLock || p.aiming || sim.lastInput.fire || sim.lastInput.aim ||
-        sim.missions.active || sim.missions.opening || sim.missions.retryOffer() || this.waitUntil) return;
+        sim.missions.active || sim.missions.opening || sim.missions.retryOffer() || this.waitUntil || this.ringAt) return;
     if (slot.wanted.level) return { label: 'Lose the cops before ringing the bell.' };
     if (sim.activities.busy) return { label: 'Finish your current job before ringing the bell.' };
     const hour = sim.clock.hours;
@@ -95,6 +96,11 @@ export class LastSailing {
       if (sim.wanted.level || sim.missions.active || sim.distToPlayer(FERRY_BELL.x, FERRY_BELL.z) > 2) return;
       // Land inside the minute: the clock floors 19:49:59.999… to 19:49.
       sim.clock.set(LAST_DEPARTURE + 1 / 3600);
+      // Let the screen fade back in before the hand reaches for the pull.
+      this.ringAt = sim.time + 0.75;
+    }
+    if (this.ringAt && sim.time >= this.ringAt) {
+      this.ringAt = 0;
       this.ring();
     }
     const t = this.elapsed;

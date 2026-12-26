@@ -26,11 +26,13 @@ describe('The last sailing from South Cove', () => {
     press();
     expect(sim.clock.hours).toBe(11);
     expect(sim.controlLock).toBeGreaterThan(0);
-    step(sim, 1.8, input(), dt);
+    step(sim, 1.3, input(), dt);
     expect(sim.clock.label()).toBe('19:50');
+    expect(signals).toHaveLength(0);
+    step(sim, 0.5, input(), dt);
     expect(sim.controlLock).toBe(0);
     expect(signals).toEqual([{ kind: 'bell', ...FERRY_BELL }]);
-    expect(sim.interactions.lastSailing).toBeCloseTo(1, 1);
+    expect(sim.interactions.lastSailing).toBeCloseTo(0.25, 1);
     press();
     step(sim, 4, input(), dt);
     expect(signals[1]?.kind).toBe('horn');
