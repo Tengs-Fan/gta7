@@ -65,7 +65,7 @@ bool inPassCut( vec2 p ) {
 vec3 passStone( vec3 p, float range ) {
   float x = p.x - passCentre.x;
   float d = abs( p.z - passCentre.y ) - ${MID_SLOPE.toFixed(1)};
-  vec2 st = vec2( x + 0.23 * d, p.y + 0.34 * d );
+  vec2 st = vec2( x + 0.23 * d, p.y + 0.47 * d );
   float wide = textureLod( uLandScan, st.yx / 21.0, log2( max( range / 35.0, 9.0 ) ) ).g;
   float footprint = max( range / 5.0, 1.25 );
   float mip = log2( footprint );
@@ -76,18 +76,21 @@ vec3 passStone( vec3 p, float range ) {
     vec2 texel = vec2( footprint / 1024.0, 0.0 );
     float dx = textureLod( uLandScan, st / 4.7 + texel.xy, mip ).g - grain;
     float dy = textureLod( uLandScan, st / 4.7 + texel.yx, mip ).g - grain;
-    vec3 slope = vec3( dx, dy, sign( p.z - passCentre.y ) * ( 0.23 * dx + 0.34 * dy ) );
-    passGrain = mat3( viewMatrix ) * clamp( slope * 1.18, -0.19, 0.19 ) * ( 1.0 - smoothstep( 14.0, 64.0, range ) );
+    vec3 slope = vec3( dx, dy, sign( p.z - passCentre.y ) * ( 0.23 * dx + 0.47 * dy ) );
+    passGrain = mat3( viewMatrix ) * clamp( slope * 1.58, -0.23, 0.23 ) * ( 1.0 - smoothstep( 14.0, 64.0, range ) );
   }
 #endif
-  float chip = textureLod( uLandScan, ( st.yx + st * vec2( -0.5, 0.5 ) ) / 1.4, log2( max( range / 2.0, 1.0 ) ) ).g;
+  // Chip across the grain. This second projection keeps a broken texture
+  // on a sliver of talus that turns edge-on to the larger rock scan.
+  vec2 flecks = st.yx + st * vec2( -0.5, 0.5 ) + d * vec2( 0.61, -0.32 );
+  float chip = textureLod( uLandScan, flecks / 1.4, log2( max( range / 2.0, 1.0 ) ) ).g;
   float wear = ( wide - 0.5 ) * 0.69 + ( grain - 0.5 ) * 0.09 + ( chip - 0.5 ) * 0.018;
   // Faults displace the two sides of a bed by up to a metre. The smaller joints stop at the next layer.
   float rake = st.x - 0.58 * p.y + 0.51 * sin( st.y * 0.69 + x * 0.37 ) + wear * 2.25;
   float block = rake * 0.095 + 0.33 * sin( rake * 0.17 ) + 0.12 * sin( rake * 0.31 );
   float fault = abs( fract( block + 0.5 ) - 0.5 ) * 10.5;
   float slip = 0.58 * sin( floor( block + 0.5 ) * 7.97 );
-  float level = p.y - 0.092 * x + 0.08 * d + 0.81 * sin( x * 0.085 ) + 0.22 * sin( x * 0.38 ) + wear + slip;
+  float level = p.y - 0.07 * x + 0.069 * d + 0.71 * sin( x * 0.085 ) + 0.154 * sin( x * 0.38 ) + wear + slip;
   level += 0.25 * sin( level * 1.35 ) + 0.34 * sin( level * 0.48 );
   float bed = fract( floor( level ) * 0.413 );
   float f = fract( level );
@@ -98,13 +101,24 @@ vec3 passStone( vec3 p, float range ) {
   float joints = abs( fract( join ) - 0.5 ) * 2.6;
   float split = 1.0 - smoothstep( -aa, 0.072 + aa, min( joints, fault ) );
   float occlusion = max( seam * ( 0.31 + 0.61 * bed ), split * smoothstep( 0.27, 0.56, 0.81 - wide + 0.38 * f ) );
-  float frost = smoothstep( 0.76, 0.94, f ) * smoothstep( 0.24, 0.72, grain );
-  vec3 stone = mix( vec3( 0.11, 0.101, 0.095 ), vec3( 0.245, 0.202, 0.160 ), 0.21 + bed * 0.56 + wear );
-  float rust = smoothstep( 0.48, 0.63, wide ) * smoothstep( 0.22, 0.78, 0.45 + 0.35 * slip + wear );
-  stone *= mix( vec3( 1.0 ), vec3( 1.24, 0.96, 0.72 ), rust );
-  stone *= ( 0.24 + 1.52 * wide ) * ( 0.28 + 1.44 * grain ) * ( 0.59 + 0.82 * chip );
-  stone *= 1.0 - 0.5 * ( 1.0 - smoothstep( 0.0, 0.43, fault ) );
-  return stone * ( 1.0 + ( 0.28 * frost - 0.86 * occlusion ) * ( 1.0 - smoothstep( 0.05, 0.24, aa ) ) );
+  // The beds break hard at their upper edge. The weathered band below
+  // is recessed, with ochre staining where the water follows a joint.
+  float dust = 1.0 - smoothstep( 0.22, 1.93, p.y + wear );
+  float fade = ( 1.0 - smoothstep( 0.045, 0.24, aa ) ) * ( 1.0 - 0.42 * dust );
+  float lip = smoothstep( 0.66, 0.94, f ) * ( 1.0 - seam );
+  float toe = 1.0 - smoothstep( 0.06, 0.31, f );
+  float frost = lip * smoothstep( 0.24, 0.68, grain );
+  float rust = smoothstep( 0.42, 0.62, wide ) * smoothstep( 0.21, 0.77, 0.42 + 0.34 * slip + wear + toe * 0.18 * fade );
+#ifdef STANDARD
+  passGrain += viewMatrix[1].xyz * ( toe - lip ) * fade * 0.32;
+#endif
+  vec3 stone = mix( vec3( 0.079, 0.087, 0.097 ), vec3( 0.297, 0.251, 0.199 ), 0.12 + bed * 0.77 + wear );
+  stone *= mix( vec3( 1.0 ), vec3( 1.31, 0.915, 0.69 ), rust );
+  // Powder collects on the talus and in the first seams above the grass.
+  stone = mix( stone, vec3( 0.191, 0.147, 0.098 ), dust * ( 0.26 + wide * 0.39 ) );
+  stone *= ( 0.31 + 1.38 * wide ) * ( 0.19 + 1.62 * grain ) * ( 0.31 + 1.38 * chip );
+  stone *= 0.53 + 0.47 * smoothstep( 0.0, 0.43, fault );
+  return stone * ( 1.0 + ( 0.52 * frost - 0.17 * toe - 0.81 * occlusion ) * fade );
 }`;
 
 export function passRockMaterial(wet: WetGround, scan: THREE.Texture): THREE.MeshStandardMaterial {
@@ -121,7 +135,7 @@ export function passRockMaterial(wet: WetGround, scan: THREE.Texture): THREE.Mes
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         // Retain a broken angular face but roll the edges off the chips.
         vec3 facet = cross( dFdx( vViewPosition ), dFdy( vViewPosition ) );
-        normal = normalize( mix( normal, facet / max( length( facet ), 1e-8 ), 0.61 ) - passGrain );`);
+        normal = normalize( mix( normal, facet / max( length( facet ), 1e-8 ), 0.83 ) - passGrain );`);
   };
   mat.customProgramCacheKey = () => 'gta7-pass-rock';
   return mat;
@@ -148,85 +162,177 @@ export function cutSurface(country: Country): (x: number, z: number) => number {
   };
 }
 
-/** Build open, upward-facing strips with their entire perimeter sunk into the hillside. Sections across each slab
- * climb from a dark contact line to a broken lip, then run back into the slope. Shearing the whole section keeps
- * the steep joint faces from folding over. The same construction on a smaller scale gives the fans of scree. */
+/** All relief is a skin on top of the cut. The material boundary and every
+ * uncovered edge disappear into the actual ground, including the service trail. */
 export function passCutGeometry(country: Country, trail = false): THREE.BufferGeometry {
   const rng = new Rng(0xc0707e);
   const ground = cutSurface(country);
   const pos: number[] = [];
   const colors: number[] = [];
   const idx: number[] = [];
-  const debris: { x: number; z: number; size: number }[] = [];
 
-  function slab(x: number, z: number, width: number, depth: number, lift: number, tilt: number, tint: number, chip: boolean) {
-    const side = Math.sign(z - PASS_Z);
-    const shear = rng.range(-0.55, 0.55);
-    const n = chip ? 3 : rng.int(4, 7);
-    const foot = pos.length / 3;
-    for (let i = 0; i <= n; i++) {
-      const edge = i === 0 || i === n;
-      const along = width * (2 * (i + (edge ? 0 : rng.range(-0.23, 0.23))) / n - 1);
-      const cut = rng.range(-0.21, 0.21);
-      const spread = edge ? 0.57 : rng.range(0.81, 1.17);
-      const rise = lift * rng.range(0.62, 1.12);
-      const row = (across: number, h: number, shade: number) => {
-        const v = (across * spread + cut) * depth;
-        const px = x + along + shear * v;
-        const pz = z + side * (v + tilt * along);
-        const buried = edge || Math.abs(across) === 1;
-        let offset = buried ? -Math.min(0.42, 0.08 + depth * 0.43) : h;
-        // Ease the ledges back at the service steps on the north face. The player's feet follow the
-        // original ground. Just sinking the centre vertices leaves tall chips crossing the path.
-        if (trail && side < 0 && px > MAST.x - 4 && px < CUTOFF.x) {
-          const clearance = Math.min(smoothstep(1.52, 2.55, Math.abs(px - serviceTrack(pz))), smoothstep(0.72, 1.6, Math.hypot(px - MAST.x, pz - MAST.z)));
-          offset = (offset + 0.32) * clearance - 0.32;
-        }
-        pos.push(px, ground(px, pz) + offset, pz);
-        const c = tint * (edge ? 0.47 : shade);
-        colors.push(c, c, c);
-        const j = pos.length / 3 - 1;
-        if (i && j > foot + 5 * i) {
-          if (side > 0) idx.push(j - 6, j - 5, j, j - 6, j, j - 1);
-          else idx.push(j - 6, j, j - 5, j - 6, j - 1, j);
-        }
-      };
-      row(-1, 0, 0.24);
-      row(-0.79, 0.025 * rise, 0.31);
-      row(rng.range(-0.65, -0.32), rise, 0.95);
-      row(rng.range(0.17, 0.54), rise * rng.range(0.42, 0.9), 1.09);
-      row(1, 0, 0.4);
+  function vertex(x: number, z: number, offset: number, shade: number, iron: number) {
+    // Ease back both the rock and its rubble at the steps up to the light.
+    if (trail && z < PASS_Z && x > MAST.x - 4 && x < CUTOFF.x) {
+      const clearance = Math.min(smoothstep(1.52, 2.55, Math.abs(x - serviceTrack(z))), smoothstep(0.72, 1.6, Math.hypot(x - MAST.x, z - MAST.z)));
+      offset = (offset + 0.32) * clearance - 0.32;
+    }
+    pos.push(x, ground(x, z) + offset, z);
+    colors.push(shade * (1 + 0.16 * iron), shade * (1 - 0.09 * iron), shade * (1 - 0.28 * iron));
+  }
+
+  // Walk left to right in the pass. Each section leans the same way, even
+  // through a joint, so the steep front and the top cannot fold over.
+  function strip(start: number, rows: number, side: number, pointed = false) {
+    const first = start + (pointed ? 1 : 0);
+    const last = pos.length / 3 - (pointed ? 1 : 0);
+    if (pointed) {
+      for (let i = 0; i < rows - 1; i++) {
+        const a = first + i, b = last - rows + i;
+        if (side > 0) idx.push(start, a + 1, a, last, b, b + 1);
+        else idx.push(start, a, a + 1, last, b + 1, b);
+      }
+    }
+    for (let i = first + rows; i < last; i += rows) {
+      for (let j = i; j < i + rows - 1; j++) {
+        const a = j - rows;
+        if (side > 0) idx.push(a, a + 1, j + 1, a, j + 1, j);
+        else idx.push(a, j + 1, a + 1, a, j, j + 1);
+      }
     }
   }
 
-  for (const a of passRocks(country)) {
+  // The bedding follows the long wave in passStone. Trace each ledge at
+  // that dip by compensating for the bank falling away at either mouth.
+  const seeds = passRocks(country);
+  for (const a of seeds) {
     const side = Math.sign(a.z - PASS_Z);
     const grade = ground(a.x, a.z + side * 0.5) - ground(a.x, a.z - side * 0.5);
-    const steep = smoothstep(0.15, 1.06, grade);
-    const width = Math.min(5.1, a.size * rng.range(0.92, 1.76) * (0.64 + 0.64 * steep));
-    const depth = Math.min(1.65, a.size * rng.range(0.33, 0.57));
-    const lift = Math.min(1.02, depth * (0.23 + 0.64 * steep));
-    slab(a.x, a.z, width, depth, lift, 0.064 + 0.11 * Math.cos(a.yaw), 0.83 + 0.29 * a.tint, false);
-    if (Math.abs(a.z - PASS_Z) > 22.4 || !rng.chance(0.57)) continue;
-    const count = rng.int(4, 9);
-    for (let k = 0; k < count; k++) {
-      const size = rng.range(0.1, 0.61) * (1 - 0.53 * k / count);
-      const d = rng.range(17.6, 20.1) - 1.85 * k / count;
-      const x = a.x + rng.range(-1, 1) * (1 + k * 0.38);
-      const z = PASS_Z + side * d;
-      slab(x, z, size, size * rng.range(0.43, 0.98), size * rng.range(0.2, 0.67), rng.range(-0.66, 0.66), rng.range(0.65, 1.13), true);
-      if (size > 0.22) debris.push({ x, z, size });
+    const steep = smoothstep(0.16, 0.95, grade);
+    const gx = (ground(a.x + 2, a.z) - ground(a.x - 2, a.z)) * 0.25;
+    const dip = 0.07 - 0.71 * 0.085 * Math.cos((a.x - CUT_X) * 0.085) + rng.range(-0.061, 0.063);
+    const tilt = Math.max(-0.24, Math.min(0.24, (dip - gx) / Math.max(0.52, grade)));
+    const shear = rng.range(-0.58, 0.51);
+    let width = Math.min(7.8, a.size * rng.range(1.31, 2.27) * (0.56 + 1.05 * steep));
+    const notch = width > 2.3 && rng.chance(0.59);
+    // Long shelves would bridge the service trail even with their ends sunk.
+    if (trail && side < 0) width = Math.min(width, Math.max(1.25, Math.abs(a.x - serviceTrack(a.z)) - 1.44));
+    const lift = Math.min(1.045, a.size * rng.range(0.39, 0.63) * (0.29 + 0.74 * steep));
+    const split = rng.range(-0.31, 0.32);
+    const tint = 0.89 + 0.21 * a.tint;
+    const iron = rng.range(-0.43, 0.51);
+    const first = pos.length / 3;
+    const edge = (u: number) => {
+      const d = rng.range(-0.41, 0.55);
+      vertex(a.x + u * width + shear * d, a.z + side * (tilt * u * width + d), -0.42, 0.63, iron);
+    };
+    const section = (u: number, tip: boolean, joint = false) => {
+      const along = u * width;
+      const tx = a.x + along;
+      const tz = a.z + side * tilt * along;
+      const inset = rng.range(-0.27, 0.22) + (joint ? 0.24 : 0);
+      const h = lift * rng.range(0.77, 1.09) * (joint ? 0.27 : tip ? rng.range(0.62, 1.01) : 1);
+      const toe = 0.02 + h * rng.range(0.11, 0.25);
+      const bevel = 0.042 + h * rng.range(0.048, 0.128);
+      const shelf = h * rng.range(0.57, 0.97) / Math.max(0.68, grade);
+      const c = tint * (joint ? 0.43 : rng.range(0.97, 1.08));
+      const row = (d: number, rise: number, light: number) => vertex(tx + shear * d, tz + side * d, rise, light * c, iron);
+
+      // Eroded foot, recess under the lip, steep face and broken bevel.
+      const base = inset - toe - bevel;
+      row(base - 0.73, -0.38, 1);
+      row(base - 0.36, 0.043, 0.88);
+      row(base, 0.059, 0.36);
+      row(inset - bevel, h * 0.84, 1.04);
+      row(inset, h, 1.27);
+      // Keep the shelf shallow as it returns into the bank.
+      const lip = ground(tx + shear * inset, tz + side * inset) + h;
+      const back = ground(tx + shear * (inset + shelf), tz + side * (inset + shelf));
+      row(inset + shelf, Math.max(0.018, Math.min(h, lip + shelf * 0.15 - back)), 1.07);
+      row(inset + shelf + 0.46, -0.49, 0.66);
+    };
+    edge(-1);
+    section(-rng.range(0.58, 0.92), true);
+    if (notch) {
+      section(split - 0.085, false);
+      section(split, false, true);
+      section(split + 0.104, false);
+    } else section(split, false);
+    section(rng.range(0.59, 0.93), true);
+    edge(1);
+    strip(first, 7, side, true);
+  }
+
+  // Broken shale. Give the larger pieces a flat top and the small ones a
+  // single ridge. Bury their bases, then turn them in plan as they tumble.
+  function shard(x: number, z: number, r: number, iron: number) {
+    const yaw = rng.range(0, Math.PI * 2);
+    const dx = r * Math.cos(yaw), dz = r * Math.sin(yaw);
+    const depth = rng.range(0.39, 0.86);
+    const h = r * rng.range(0.26, 0.56) + Math.min(0.07, 0.2 * r);
+    const tint = rng.range(0.81, 1.14);
+    const start = pos.length / 3;
+    const point = (u: number, v: number, y: number, c: number) =>
+      vertex(x + u * dx - v * dz * depth, z + u * dz + v * dx * depth, y, c * tint, iron);
+    const base = -0.09 - 0.26 * r;
+    if (r < 0.48) {
+      point(-1, -0.59, base, 0.45);
+      point(0.55, -1, base, 0.4);
+      point(1, 0.38, base, 0.61);
+      point(-0.56, 1, base, 0.39);
+      point(-0.56, -0.23, h * 0.88, 1.29);
+      point(0.58, 0.08, h, 1.14);
+      idx.push(start, start + 4, start + 1, start + 4, start + 5, start + 1, start + 1, start + 5, start + 2,
+        start + 2, start + 5, start + 3, start + 3, start + 5, start + 4, start + 3, start + 4, start);
+      return;
+    }
+    point(-1, -0.24, base, 0.4);
+    point(-0.52, -1, base, 0.56);
+    point(0.58, -0.93, base, 0.42);
+    point(1, 0.17, base, 0.55);
+    point(0.51, 0.94, base, 0.51);
+    point(-0.67, 0.89, base, 0.31);
+    point(-0.63, 0.06, h * rng.range(0.47, 0.9), 0.92);
+    point(0.33, -0.56, h, 1.27);
+    point(0.55, 0.47, h * rng.range(0.56, 1), 1.04);
+    for (let i = 0; i < 3; i++) {
+      const a = start + 6 + i, b = start + 6 + (i + 1) % 3;
+      const j = start + 2 * i;
+      idx.push(a, j + 1, j, a, b, j + 1, b, start + (2 * i + 2) % 6, j + 1);
+    }
+    idx.push(start + 6, start + 8, start + 7);
+  }
+
+  for (const a of seeds) {
+    if (Math.abs(a.z - PASS_Z) > 22.5 || !rng.chance(0.65)) continue;
+    const side = Math.sign(a.z - PASS_Z);
+    const fan = rng.range(1.14, 3.08);
+    const iron = rng.range(-0.05, 0.32);
+    const drift = rng.range(-1.41, 1.41);
+    const first = pos.length / 3;
+    // The aprons of weathered shale fade under the grass at their toes.
+    for (let i = -2; i <= 2; i++) {
+      const u = i / 2;
+      for (let j = 0; j <= 4; j++) {
+        const t = j / 4;
+        const x = a.x + drift * t + u * fan * (0.62 + 0.53 * t);
+        const d = 20.98 - t * 4.94 + (t - 0.5) * u * u * 0.9 + rng.range(-0.15, 0.15);
+        const h = i === -2 || i === 2 || j === 0 || j === 4 ? -0.32 : (1 - u * u) * rng.range(0.036, 0.147);
+        vertex(x, PASS_Z + side * d, h, rng.range(0.84, 1.1), iron);
+      }
+    }
+    strip(first, 5, -side);
+    const count = rng.int(12, 17);
+    for (let i = 0; i < count; i++) {
+      const t = (i + rng.next()) / count;
+      const x = a.x + drift * t + fan * rng.range(-1, 1) * (0.43 + t * 0.83);
+      const z = PASS_Z + side * (19.72 - 3.37 * t + rng.range(-0.33, 0.33));
+      const r = i < 2 ? rng.range(0.6, 1.11) : rng.range(0.16, 0.74) * (1 - 0.58 * t);
+      shard(x, z, r, iron * rng.range(-0.71, 1.12));
+      if (r > 0.22) shard(x + r * rng.range(-0.8, 0.81), z - side * r * 0.87, r * rng.range(0.36, 0.68), iron);
     }
   }
-  // Small splinters collect against the larger fragments where they came to rest.
-  for (const a of debris) {
-    for (const side of [-1, 1]) {
-      const x = a.x + a.size * side * rng.range(0.58, 1.24);
-      const z = a.z - a.size * Math.sign(a.z - PASS_Z) * rng.range(0.16, 0.94);
-      const size = a.size * rng.range(0.28, 0.53);
-      slab(x, z, size, size * 0.74, size * rng.range(0.32, 0.66), rng.range(-0.77, 0.77), rng.range(0.69, 1.1), true);
-    }
-  }
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));

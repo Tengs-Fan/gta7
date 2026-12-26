@@ -97,7 +97,36 @@ describe('Coyote Pass rock cut', () => {
     expect(talus).toBeGreaterThan(50);
   });
 
-  it('buries all open edges and has no inverted or vertical faces, within one third of the old triangle cost', () => {
+  it('has shallow shelves and steep risers on both sides of the cut', () => {
+    // Weight by area and exclude the verge. Small, flat chips there would
+    // otherwise score as shelves even with a completely rounded bank.
+    const north = { total: 0, shelf: 0, riser: 0 };
+    const south = { total: 0, shelf: 0, riser: 0 };
+    const tri = new THREE.Triangle();
+    const centre = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    const shallow = Math.cos(THREE.MathUtils.degToRad(15));
+    const steep = Math.cos(THREE.MathUtils.degToRad(70));
+    for (let i = 0; i < index.count; i += 3) {
+      tri.a.fromBufferAttribute(p, index.getX(i));
+      tri.b.fromBufferAttribute(p, index.getX(i + 1));
+      tri.c.fromBufferAttribute(p, index.getX(i + 2));
+      const { x, y, z } = tri.getMidpoint(centre);
+      if (Math.abs(ground(x, z + 0.5) - ground(x, z - 0.5)) < 0.5 || y - ground(x, z) < 0.04) continue;
+      const side = z < PASS_Z ? north : south;
+      const area = tri.getArea();
+      const up = tri.getNormal(normal).y;
+      side.total += area;
+      if (up > shallow) side.shelf += area;
+      if (up < steep) side.riser += area;
+    }
+    for (const side of [north, south]) {
+      expect(side.shelf).toBeGreaterThan(side.total * 0.12);
+      expect(side.riser).toBeGreaterThan(side.total * 0.25);
+    }
+  });
+
+  it('buries all open edges and has no inverted or vertical faces, within the existing outcrop budget', () => {
     const edges = new Set<number>();
     let area = Infinity;
     for (let i = 0; i < index.count; i += 3) {
@@ -122,7 +151,7 @@ describe('Coyote Pass rock cut', () => {
     }
     expect(highest).toBeLessThan(-0.01);
     expect(area).toBeGreaterThan(0);
-    expect(index.count / 3).toBeLessThan(75520 / 3);
+    expect(index.count / 3).toBeLessThanOrEqual(19552);
   });
 
   it('continues the same bedding onto the ledges using the existing land scan, darkening in rain without pooling', () => {
