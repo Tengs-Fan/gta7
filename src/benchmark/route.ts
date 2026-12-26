@@ -1,4 +1,6 @@
+import { clamp } from '../core/math';
 import type { installDebugApi } from '../debug';
+import type { Vehicle } from '../sim/entities';
 import type { FrameInput } from '../input/input';
 import { DWELL, TRAM_TIME } from '../sim/activities/skyTram';
 import { neutralInput } from '../sim/input';
@@ -30,12 +32,12 @@ const streets: Stop[] = [
   ['kiln-point', 'Kiln Point', -2776, 400, 1.84, 14],
   ['tideglass-rain', 'Tideglass in rain', -2514, 308, 1.91, 20, 'rain'],
   ['inside-passage', 'Inside Passage', -2481, 298, Math.PI / 2, 21],
-  ['narrows-drive', 'Cedar Narrows drive', -2220, 114, -Math.PI / 2, 18],
+  ['narrows-drive', 'Cedar Narrows drive', -2269, 114, -Math.PI / 2, 18],
   ['cedar-reflections', 'Harbour lights', -2940, 70, 1.43, 20],
   ['sable-reflections', 'Sable Beach lights', 676, 44, -2, 19.5],
   // Park facing the wet junction, then drive into the sunset through both towers.
   ['driver-east-elm', 'Driver’s seat · East Elm', 264, -157.3, -1.34, 20, 'rain', undefined, 'sedan'],
-  ['driver-narrows', 'Driver’s seat · Cedar Narrows', -2240, 114, -Math.PI / 2, 18.6, 'rain', undefined, 'sports'],
+  ['driver-narrows', 'Driver’s seat · Cedar Narrows', -2269, 114, -Math.PI / 2, 18.6, 'rain', undefined, 'sports'],
 ];
 const flight: [string, string, number, number][] = [
   ['flight-takeoff', 'Westwind takeoff', 15, 18.1],
@@ -64,13 +66,19 @@ export function device(g: Api) {
 /** Feed the same controls as a driver holding W, tapping V, or a passenger pressing E or F. */
 export class Driver {
   accelerating = false;
+  /** Follow the same 90 km/h crossing in both camera views. */
+  crossing: Vehicle | null = null;
   board = false;
   leave = false;
   camera = false;
 
   readonly read = (): FrameInput => {
     const player = neutralInput();
-    if (this.accelerating) player.throttle = player.moveZ = 1;
+    if (this.accelerating) {
+      const error = this.crossing ? 25 - this.crossing.forwardSpeed : 25;
+      player.throttle = player.moveZ = clamp(error * 0.46 + 0.1, 0, 1);
+      player.brake = clamp((-error - 0.25) * 0.7, 0, 1);
+    }
     player.interact = this.board;
     player.enterExit = this.leave;
     const camera = this.camera;
@@ -181,6 +189,15 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     g.setTime(hour);
     const drive = label.endsWith('-drive') || label === 'driver-narrows';
     place(x, z, heading, seat ?? (drive ? 'sports' : undefined), pitch);
+    if (label === 'narrows-drive' || label === 'driver-narrows') {
+      // Stage only the initial gap in our lane, before the warm-up. Otherwise
+      // full-throttle runs measure a random rear-end crash halfway up the bridge.
+      // Oncoming traffic, spawning, collision and the normal driver AI stay on.
+      driver.crossing = sim.player.vehicle;
+      for (const v of sim.vehicles) {
+        if (v.owner === 'traffic' && v.pos.x < x + 12 && v.pos.x > x - 150 && Math.abs(v.pos.z - z) < 2.75) sim.removeVehicle(v);
+      }
+    }
     if (seat) {
       // Let the car spawn. Tap V for far chase, then V for the seat. Keep
       // both cuts and the first frames of the glass and rear view out of the timing.
@@ -206,6 +223,7 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     const duration = drive && label !== 'kestrel-drive' ? 8000 : 5000;
     record(await measure(g, label, name, duration, progress, signal, seat));
     driver.accelerating = false;
+    driver.crossing = null;
     if (label === 'kestrel-tram') {
       driver.leave = true;
       await settle(500);

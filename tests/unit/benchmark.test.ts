@@ -83,6 +83,12 @@ describe('High graphics test', () => {
         const { label } = segment;
         labels.push(label);
         expect(segment.valid, label).toBe(true);
+        if (label === 'narrows-drive' || label === 'driver-narrows') {
+          expect(segment.westMetres).toBeGreaterThan(185);
+          expect(segment.westMetres).toBeLessThan(210);
+          expect(sim.playerPos().x).toBeLessThan(-2450);
+          expect(sim.player.vehicle!.forwardSpeed).toBeCloseTo(25, 0);
+        }
         const { x, y, z } = camera.position;
         const dir = camera.getWorldDirection(camera.position.clone());
         if (label.startsWith('driver-')) expect(segment.driver).toBeDefined();

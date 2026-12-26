@@ -934,6 +934,8 @@ The game targets 60 fps on desktop hardware.
 [Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 3 minutes to check the 30 FPS laptop target on your own GPU.
 It uses High at full scale with the in-game FPS cap off for 24 scenes, including a drive west through Coyote Pass, a rainy night on East Elm, two swimming spots, four legs of a Westwind flight, Kestrel Bridge, the passing tram cabins and a snowstorm at the lodge.
 The two driver’s-seat scenes wait for the cabin to load, then stop in traffic on rainy East Elm and drive west across Cedar Narrows at sunset.
+Both Narrows drives start with a gap in the westbound lane and target 90 km/h to pass both towers.
+Traffic continues to spawn and drive during the test.
 The report includes frames at the wheel, frames moving faster than 5 m/s, nearby traffic at the start, completed mirror refreshes and wiper sweeps.
 The test starts a temporary game and leaves your settings, exploration and save alone.
 Check the drawing buffer size and GPU on the report before comparing runs. Average FPS includes long frames. The P95 column shows the time 95% of frames stayed within. The count over 33 ms allows a 30 Hz interval to round to 33.4 ms.
