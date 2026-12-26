@@ -6,7 +6,7 @@ import { keepLights } from './localReflections';
 import { FINISH_UV } from './vehicleTextures';
 import type { VehicleView } from './vehicleView';
 
-const INTERVAL = 1 / 15;
+export const MIRROR_INTERVAL = 1 / 15;
 const WIDTH = 288;
 
 const vertexShader = `
@@ -189,7 +189,7 @@ export class DriverMirror {
       this.next = time;
     }
     if (!best || time + 1e-7 < this.next) return false;
-    this.next = (time - this.next < INTERVAL ? this.next : time) + INTERVAL;
+    this.next = (time - this.next < MIRROR_INTERVAL ? this.next : time) + MIRROR_INTERVAL;
     const cam = this.camera;
     cam.position.copy(best.centre);
     this.matrix.multiplyMatrices(view.group.matrix, best.mesh.matrix);

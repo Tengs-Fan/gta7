@@ -28,6 +28,7 @@ import {
 } from '../sim/pose';
 import { isGun, WEAPONS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { AvatarCrowd } from './avatars';
+import { MIRROR_INTERVAL } from './driverMirror';
 import { browsingGeometry, READING } from './people/browsing';
 import { onCall, phoneGeometry } from './people/phone';
 import { strokeArm, strokePeriod } from './people/swim';
@@ -1876,11 +1877,13 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
   }
 
   /** Starts the far figure of the person about to be posed, drawn `far` of the way (farShare). */
-  private beginFar(far: number): void {
+  private beginFar(far: number, view: 'main' | 'rear'): void {
     this.nearShare = 1 - far;
     this.farAt = -1;
     const f = this.far;
-    const body = this.posing && this.avatars.start(this.posing, this.posing === this.player);
+    // A 15 Hz capture can arrive nearly one interval late. After a missed capture, restart as for anyone out of view.
+    const hold = view === 'rear' ? 2 * MIRROR_INTERVAL : 0;
+    const body = this.posing && this.avatars.start(this.posing, this.posing === this.player, hold);
     if (body) this.feel(this.posing!);
     if (body || far <= 0 || f.n >= MAX) {
       this.nearShare = 1;
@@ -2130,19 +2133,19 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
    * most of the crowd's time: in a street a third of the 60-odd people within 200 m are in view). Everyone is posed
    * without a lens (sync without view()).
    */
-  private inSight(x: number, y: number, z: number, s: number): boolean {
+  private inSight(x: number, y: number, z: number, s: number): 'main' | 'rear' | null {
     const L = this.lensNow;
-    if (!L.focal) return true;
+    if (!L.focal) return 'main';
     const r = POSE_MARGIN * s;
     const a = S.sightA.set(x, y + 0.9 * s, z);
     const b = S.sightB.set(x + L.shadow.x * s, y, z + L.shadow.z * s);
     for (const plane of S.sight.planes) {
       if (plane.distanceToPoint(a) >= -r || plane.distanceToPoint(b) >= -r) continue;
-      if (!this.rear) return false;
-      for (const side of this.rear.planes) if (side.distanceToPoint(a) < -r) return false;
-      return true;
+      if (!this.rear) return null;
+      for (const side of this.rear.planes) if (side.distanceToPoint(a) < -r) return null;
+      return 'rear';
     }
-    return true;
+    return 'main';
   }
 
   /**
@@ -2229,9 +2232,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
         this.drawFade = v === this.driverSeat && c === this.player ? AT_WHEEL : v.spec.class === 'car' ? 1 : (riderMount(v)?.level ?? 1);
         const share = this.farShare(c, this.fades.get(c)!, dt);
         this.trackShot(c, dt);
-        if (c !== this.player && !this.inSight(v.pos.x, v.pos.y, v.pos.z, c.appearance.height)) continue;
+        const view = c === this.player ? 'main' : this.inSight(v.pos.x, v.pos.y, v.pos.z, c.appearance.height);
+        if (!view) continue;
         this.posing = c;
-        this.beginFar(share);
+        this.beginFar(share, view);
         if (passage && this.avatars.posing) this.passing(c, passage);
         else this.seated(c, v);
         this.endFar();
@@ -2246,12 +2250,13 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       this.drawFade = c === this.player ? localFade : fade.f * (whole ? 1 : this.offTheLens(c, fade, dt));
       const share = this.farShare(c, fade, dt);
       this.trackShot(c, dt);
-      if (c !== this.player && !this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
+      const view = c === this.player ? 'main' : this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height);
+      if (!view) {
         this.poseUnseen(c, dt);
         continue;
       }
       this.posing = c;
-      this.beginFar(share);
+      this.beginFar(share, view);
       if (passage && this.avatars.posing) this.passing(c, passage);
       else this.poseOnFoot(c, dt);
       this.endFar();
@@ -2269,13 +2274,14 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       s.frame = this.frame;
       // (The gun in his hand is posed from its state, which goes on until he is gone.)
       this.trackShot(c, dt);
-      if (!this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
+      const view = this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height);
+      if (!view) {
         this.poseUnseen(c, dt);
         continue;
       }
       this.drawFade = s.f;
       this.posing = c;
-      this.beginFar(s.far);
+      this.beginFar(s.far, view);
       this.poseOnFoot(c, dt);
       this.endFar();
     }

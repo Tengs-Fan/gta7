@@ -122,6 +122,58 @@ describe('crowd submission', () => {
     expect(queue.seenFirst()).toBe(1);
   });
 
+  it.each([30, 60, 120])('keeps the 15 Hz wing mirror stride and gaze in time at %i Hz without posing between captures', async fps => {
+    const cv = await dressed();
+    const reference = await dressed();
+    const away = camera.clone();
+    away.rotateY(Math.PI);
+    cv.view(away, 1080, 0);
+    reference.view(camera, 1080, 0);
+    const c = actor();
+    const friend = actor(8, 82);
+    friend.pos.z = 49;
+    c.speed = c.vel.z = 1.4;
+    let last = 0;
+    // Look back directly between two mirror updates, after the walker has turned to a friend and back.
+    const turn = fps + Math.floor(fps / 30);
+    for (let frame = 0; frame <= turn; frame++) {
+      c.pos.z = 45 + c.speed * frame / fps;
+      c.regard = frame >= fps / 4 && frame < fps * 3 / 4 ? friend : null;
+      cv.rear = frame % (fps / 15) === 0 ? eye : null;
+      if (frame === turn) cv.view(camera, 1080, 0);
+      cv.sync([c], 80, 59, frame ? 1 / fps : 0);
+      if (!cv.rear && frame !== turn) {
+        expect(cv.avatars.jointsOf(c)).toBeUndefined();
+        continue;
+      }
+      reference.sync([c], 80, 59, (frame - last) / fps);
+      last = frame;
+      expect(cv.fadeOf(c)).toBeCloseTo(reference.fadeOf(c)!, 6);
+      expect(cv.avatars.stridePhaseOf(c)).toBeCloseTo(reference.avatars.stridePhaseOf(c)!, 6);
+      const head = cv.avatars.jointsOf(c)![HEAD]!;
+      expect(head.distanceTo(reference.avatars.jointsOf(c)![HEAD]!)).toBeLessThan(1e-5);
+    }
+  });
+
+  it('does not advance an old mirror pose by the whole time the driver looked away', async () => {
+    const cv = await dressed();
+    const away = camera.clone();
+    away.rotateY(Math.PI);
+    cv.view(away, 1080, 0);
+    const c = actor();
+    c.speed = c.vel.z = 1.4;
+    const sample = () => {
+      cv.rear = eye;
+      cv.sync([c], 80, 59, dt);
+      cv.rear = null;
+      return cv.avatars.stridePhaseOf(c)!;
+    };
+    const start = sample();
+    const first = sample();
+    for (let i = 0; i < 24; i++) cv.sync([c], 80, 59, dt);
+    expect(sample() - first).toBeCloseTo(first - start, 6);
+  });
+
   it.each(['swimming', 'dead', 'inVehicle'] as const)('follows the actual %s pose across tiers', async state => {
     const cv = await dressed();
     const c = actor();

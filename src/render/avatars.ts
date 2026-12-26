@@ -76,6 +76,8 @@ interface State {
   dye: Float32Array;
   wet: WetClothes;
   frame: number;
+  time: number;
+  hold: number;
 }
 
 /** Who may be drawn as whom. (Whoever is in a gang or another player's character wears clothes that take their colour.) */
@@ -185,6 +187,8 @@ export class AvatarCrowd {
   private frame = 0;
   private time = 0;
   private dt = 0;
+  private poseDt = 0;
+  private fresh = false;
   /** The character being posed, whether his Body has posed him, and the joints put for him so far (CrowdView.put). */
   private now: State | null = null;
   private posed = false;
@@ -509,7 +513,7 @@ varying vec3 vCloth;`)
   }
 
   /** Starts `c`; false when he has no body here and CrowdView must draw its own figure. */
-  start(c: Character, local: boolean): boolean {
+  start(c: Character, local: boolean, hold = 0): boolean {
     this.now = null;
     if (!this.motions || !this.people.size || this.rows >= MAX) return false;
     let s = this.states.get(c);
@@ -517,9 +521,17 @@ varying vec3 vCloth;`)
       const cast = this.castOf(c, local);
       if (!cast) return false;
       const person = cast.person;
-      s = { person, cast, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height), dye: cast.dye, wet: new WetClothes(), frame: -10 };
+      s = { person, cast, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height), dye: cast.dye, wet: new WetClothes(), frame: -10, time: 0, hold: 0 };
       this.states.set(c, s);
     }
+    // A pose held in a mirror skips frames on purpose. Advance by the time since that pose, including
+    // when he next appears in the main view. Otherwise an unseen character starts fresh as before.
+    const missed = s.frame < this.frame - 1;
+    const elapsed = this.time - s.time;
+    this.fresh = missed && elapsed >= s.hold;
+    this.poseDt = missed && !this.fresh ? elapsed : this.dt;
+    s.time = this.time;
+    s.hold = hold;
     // (The player may have bought new clothes.)
     if (local) dye(c, true, s.person.name, s.dye);
     this.now = s;
@@ -543,7 +555,7 @@ varying vec3 vCloth;`)
     act.close = tall >= LOD_PIXELS[0];
     Object.assign(act, this.mien);
     s.body.ground = act.near && this.solid ? this.solid.height : null;
-    s.body.pose(act, this.dt, this.time, s.frame < this.frame - 1, this.solid, () => this.fromJoints(s));
+    s.body.pose(act, this.poseDt, this.time, this.fresh, this.solid, () => this.fromJoints(s));
     s.frame = this.frame;
     this.posed = true;
     return s.body;
@@ -673,7 +685,7 @@ varying vec3 vCloth;`)
     s.body.p[HEAD]!.toArray(this.heads, row * 3);
     let level = 0;
     while (level < P.lods.length - 1 && tall < LOD_PIXELS[level]!) level++;
-    s.wet.step(c, this.dt, shower);
+    s.wet.step(c, this.poseDt, shower);
     this.write(s, row, level);
     const b = P.lods[level]!;
     if (b.n >= MAX_EACH) return;
