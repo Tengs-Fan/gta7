@@ -181,9 +181,16 @@ export const DOCK_LIGHT = (sheet: string): string => /* glsl */ `
 {
   vec2 dock = ${sheet};
   float about = dock.y * mix( 1.0, ${DIM.toFixed(2)} * dock.y, uDockNight );
+#ifdef STANDARD
   reflectedLight.indirectDiffuse *= about;
   reflectedLight.indirectSpecular *= about;
-  reflectedLight.directDiffuse += uDockNight * dock.x * dock.x * ${FULL.toFixed(2)} * ${TINT} * BRDF_Lambert( material.diffuseColor );
+  vec3 paint = material.diffuseColor;
+#else
+  // Software combines sky and sun in the vertex lighting, with no PBR material.
+  reflectedLight.directDiffuse *= about;
+  vec3 paint = diffuseColor.rgb;
+#endif
+  reflectedLight.directDiffuse += uDockNight * dock.x * dock.x * ${FULL.toFixed(2)} * ${TINT} * BRDF_Lambert( paint );
 }
 #include <aomap_fragment>`;
 

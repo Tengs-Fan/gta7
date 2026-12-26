@@ -636,6 +636,10 @@ function lit({ g, round: normals }: Part): THREE.BufferGeometry {
 const GLOW = /* glsl */ `#include <emissivemap_fragment>
 {
   vec3 warm = vec3( 1.0, 0.79, 0.52 ) * vGlow * uCounterGlow;
+#ifndef STANDARD
+  // The software vertex lighting skips the per-pixel normal chunk.
+  vec3 normal = normalize( vNormal );
+#endif
   vec3 ray = ( vec4( reflect( - normalize( vViewPosition ), normal ), 0.0 ) * viewMatrix ).xyz;
   float lamps = pow( max( dot( normalize( ray.xy + 1e-4 ), vec2( 0.2, 0.98 ) ), 0.0 ), 28.0 );
   float hall = pow( max( dot( normalize( ray.xz + 1e-4 ), vec2( 0.45, 0.89 ) ), 0.0 ), 36.0 );

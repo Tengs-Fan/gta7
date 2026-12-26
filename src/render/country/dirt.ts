@@ -30,6 +30,17 @@ export function withDirtScan<T extends THREE.MeshStandardMaterial>(mat: T, spill
   const key = mat.customProgramCacheKey.bind(mat);
   mat.onBeforeCompile = (shader, renderer) => {
     prior(shader, renderer);
+    // Software skips the ground detail patch, but the shoulder geometry still
+    // includes the spill. Wet ground already binds the same seeded cloud noise.
+    if (spill && !shader.uniforms.uGroundNoise) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec4 aGround;\nvarying vec4 vGround;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = aGround;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>
+varying vec4 vGround;
+float gN( vec2 p ) { return texture2D( uPuddleTex, p ).r; }
+float gRect() { return min( min( vGround.x, vGround.y ), min( vGround.z, vGround.w ) ); }`);
+    }
     shader.uniforms.uLandScan = { value: landScan() };
     shader.uniforms.uDirtTone = { value: new THREE.Vector4(...tone) };
     shader.vertexShader = shader.vertexShader
