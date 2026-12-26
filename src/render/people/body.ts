@@ -271,7 +271,8 @@ export class Body {
     if (this.blow.time >= 0) this.blow.time += dt;
     const speed = Math.hypot(act.vx, act.vz);
     const l = this.last;
-    this.moved = fresh || Math.hypot(act.x - l.x, act.z - l.z) > MOVED + speed * dt || Math.abs(wrapAngle(act.yaw - l.yaw)) > Math.PI / 2;
+    // Riders and swimmers bypass stand(). On landing their last footholds can be a whole trip away.
+    this.moved = fresh || (this.mode === 'joints' && act.mode !== 'joints') || Math.hypot(act.x - l.x, act.z - l.z) > MOVED + speed * dt || Math.abs(wrapAngle(act.yaw - l.yaw)) > Math.PI / 2;
     l.x = act.x;
     l.z = act.z;
     l.yaw = act.yaw;

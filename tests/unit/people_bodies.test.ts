@@ -272,6 +272,21 @@ describe('scanned bodies', () => {
     expect(tops.angry / (n / 2)).toBeGreaterThan(tops.calm / (n / 2) + 0.03);
   });
 
+  it('plants both feet where the ride ended after a seated torso and hands left the old stance behind', () => {
+    const { body, act, run } = make(0);
+    act.mode = 'move';
+    act.near = true;
+    act.grounded = true;
+    run(0.6);
+    act.mode = 'joints';
+    act.x += 2.6;
+    for (let i = 0; i < 38; i++) body.pose(act, STEP, 0.6 + i * STEP, false, flat, () => { body.p[PELVIS]!.x = act.x; });
+    act.mode = 'move';
+    run(0.32, () => {
+      for (const l of LEGS) expect(Math.abs(body.p[l + 2]!.x - act.x)).toBeLessThan(0.32);
+    });
+  });
+
   it('put somewhere else or turned about in one frame, have their feet under them in that very frame', () => {
     for (const mode of ['move', 'talk'] as const) {
       for (const [x, z, turn] of [[9, -4, 0], [0.9, 0, 0], [0, 0, 2.6], [400, 300, 1]] as const) {
