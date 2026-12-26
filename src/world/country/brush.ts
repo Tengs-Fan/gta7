@@ -8,6 +8,7 @@
 import { hashInts, rectContains, type CityLayout, type Rect } from '../layout';
 import { nearestOnLine } from '../outline';
 import { riseAt } from '../terrain';
+import { CROWN_BOX, crownGround } from './crown';
 import { FIRE_ROAD_W, fireRoadLine, LOOKOUT, ridgeRise } from './hills';
 import { countryGround, inLake } from './index';
 import { lakeGap, valueNoise } from './lakeland';
@@ -81,8 +82,11 @@ function grow(layout: CityLayout): Brush[] {
     const v = unit(qz, qx);
     // Mostly brush; one in seven a young tree that has got away from it.
     const tree = u > 0.86;
+    // The eastern foot of the Crown overlaps the old shore below the fields.
+    let y = countryGround(country, x, z);
+    if (layout.plan.name === 'lakefront' && rectContains(CROWN_BOX, x, z)) y = Math.max(y, crownGround(x, z));
     const b: Brush = {
-      x, z, y: countryGround(country, x, z), rot: v * Math.PI * 2,
+      x, z, y, rot: v * Math.PI * 2,
       wide: (1.05 + 0.55 * v) * (0.5 + 0.5 * tall) * (tree ? 1.2 : 1), high: (0.75 + 0.5 * u) * tall * (tree ? 1.4 : 1),
       kind: valueNoise(x, z, 46, 77),
     };
