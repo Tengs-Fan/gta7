@@ -874,16 +874,15 @@ export function bendNormals(src: ArrayLike<number>, srcNormal: ArrayLike<number>
   for (let i = 0; i < src.length; i += 3) bendNormal(src[i]!, src[i + 1]!, src[i + 2]!, srcNormal[i]!, srcNormal[i + 1]!, srcNormal[i + 2]!, blows, dst, i);
 }
 
-/** Cells of the triangle grid (m). */
+/** Cell width (m) for dent bounds and the shadow's point grid. */
 const CELL = 0.5;
 
-/** Triangles of a non-indexed geometry bucketed by the grid cells their bounds overlap. */
-interface TriangleGrid {
-  cells: Map<number, number[]>;
-  count: number;
-}
+const cellStart = (x: number): number => Math.floor(x / CELL) * CELL;
 
-const grids = new WeakMap<THREE.BufferGeometry, TriangleGrid>();
+// Does one axis of the triangle lie wholly outside the half-open span [lo, hi)?
+function outsideSpan(p: ArrayLike<number>, i: number, lo: number, hi: number): boolean {
+  return (p[i]! < lo && p[i + 3]! < lo && p[i + 6]! < lo) || (p[i]! >= hi && p[i + 3]! >= hi && p[i + 6]! >= hi);
+}
 
 // The same corner occurs in several triangles of a non-indexed body. Remember a recent corner
 // per slot for this update so the position and four probes used to bend the normal can serve adjoining faces.
@@ -901,48 +900,10 @@ function previousCorner(src: ArrayLike<number>, i: number): number {
 
 const cellKey = (i: number, j: number, k: number): number => ((i + 512) * 1024 + (j + 512)) * 1024 + (k + 512);
 
-function triangleGrid(g: THREE.BufferGeometry): TriangleGrid {
-  let grid = grids.get(g);
-  if (grid) return grid;
-  const p = g.getAttribute('position').array as ArrayLike<number>;
-  const count = p.length / 9;
-  const cells = new Map<number, number[]>();
-  for (let t = 0; t < count; t++) {
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let z0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
-    let z1 = -Infinity;
-    for (let v = 0; v < 3; v++) {
-      const o = t * 9 + v * 3;
-      x0 = Math.min(x0, p[o]!);
-      x1 = Math.max(x1, p[o]!);
-      y0 = Math.min(y0, p[o + 1]!);
-      y1 = Math.max(y1, p[o + 1]!);
-      z0 = Math.min(z0, p[o + 2]!);
-      z1 = Math.max(z1, p[o + 2]!);
-    }
-    for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) {
-      for (let j = Math.floor(y0 / CELL); j <= Math.floor(y1 / CELL); j++) {
-        for (let k = Math.floor(z0 / CELL); k <= Math.floor(z1 / CELL); k++) {
-          const key = cellKey(i, j, k);
-          let list = cells.get(key);
-          if (!list) cells.set(key, (list = []));
-          list.push(t);
-        }
-      }
-    }
-  }
-  grid = { cells, count };
-  grids.set(g, grid);
-  return grid;
-}
-
 /**
  * A per-view copy of a shared, flat-shaded (non-indexed) geometry that dents bend: its own positions (and normals,
  * unless `normals` is false: a shadow caster draws only depth), every other attribute shared with the source. A change
- * re-evaluates only the triangles within reach of the dents that changed since the last update (a grid finds them) and
+ * re-evaluates only the triangles within reach of the dents that changed since the last update and
  * turns their normals with the bend (bendNormal), instead of displacing every vertex against every dent and recomputing
  * every normal: a crash costs about a third to a sixth of what a full rebuild did (2-4 ms per change).
  *
@@ -956,7 +917,6 @@ export class DentedGeometry {
   private readonly src: ArrayLike<number>;
   private readonly srcNormal: ArrayLike<number>;
   private readonly bendsNormals: boolean;
-  private readonly grid: TriangleGrid;
   private readonly bounds: THREE.Box3;
   /** The dents shown, as of the last update. */
   private shown: DentLike[] = [];
@@ -987,10 +947,33 @@ export class DentedGeometry {
     this.bendsNormals = normals;
     this.src = source.getAttribute('position').array as ArrayLike<number>;
     this.srcNormal = source.getAttribute('normal').array as ArrayLike<number>;
-    this.grid = triangleGrid(source);
     if (!source.boundingBox) source.computeBoundingBox();
     this.bounds = source.boundingBox!.clone();
-    this.stamp = new Uint32Array(this.grid.count);
+    this.stamp = new Uint32Array(this.src.length / 9);
+  }
+
+  // Scan the flat position buffer in mesh order. Keeping the same half-metre cells as the
+  // shadow gives the same candidate triangles without first indexing the entire car.
+  private triangles(changed: readonly DentLike[]): number[] {
+    this.pass = (this.pass + 1) >>> 0 || 1;
+    const q = this.queue;
+    const src = this.src;
+    q.length = 0;
+    for (const d of changed) {
+      const r = dentRadius(d);
+      const b = this.bounds;
+      if (d.lx + r < b.min.x || d.lx - r > b.max.x || d.ly + r < b.min.y || d.ly - r > b.max.y || d.lz + r < b.min.z || d.lz - r > b.max.z) continue;
+      const x0 = cellStart(d.lx - r), x1 = cellStart(d.lx + r) + CELL;
+      const y0 = cellStart(d.ly - r), y1 = cellStart(d.ly + r) + CELL;
+      const z0 = cellStart(d.lz - r), z1 = cellStart(d.lz + r) + CELL;
+      for (let o = 0, t = 0; o < src.length; o += 9, t++) {
+        if (outsideSpan(src, o + 2, z0, z1) || outsideSpan(src, o, x0, x1) || outsideSpan(src, o + 1, y0, y1)) continue;
+        if (this.stamp[t] === this.pass) continue;
+        this.stamp[t] = this.pass;
+        q.push(t);
+      }
+    }
+    return q;
   }
 
   /** Shows `dents`; returns whether any vertex may have moved. */
@@ -1000,43 +983,26 @@ export class DentedGeometry {
     for (let i = 0; i < n; i++) {
       const a = this.shown[i];
       const b = dents[i];
-      if (a && b && a.lx === b.lx && a.ly === b.ly && a.lz === b.lz && a.nx === b.nx && a.nz === b.nz && a.depth === b.depth && beaten === this.beaten) continue;
-      if (a) changed.push(a);
-      if (b) changed.push(b);
+      if (a && b && a.lx === b.lx && a.ly === b.ly && a.lz === b.lz) {
+        // At the same point, scanning the larger radius covers both the old and the new dent.
+        if (a.nx !== b.nx || a.nz !== b.nz || a.depth !== b.depth || beaten !== this.beaten) changed.push(a.depth > b.depth ? a : b);
+      } else {
+        if (a) changed.push(a);
+        if (b) changed.push(b);
+      }
     }
     this.beaten = beaten;
     this.shown = dents.map((d) => ({ lx: d.lx, ly: d.ly, lz: d.lz, nx: d.nx, nz: d.nz, depth: d.depth }));
     this.touched = 0;
     if (changed.length === 0) return false;
-    // Triangles within reach of a changed dent, before or after the change.
-    this.pass = (this.pass + 1) >>> 0 || 1;
-    const q = this.queue;
-    q.length = 0;
-    for (const d of changed) {
-      const r = dentRadius(d);
-      const b = this.bounds;
-      if (d.lx + r < b.min.x || d.lx - r > b.max.x || d.ly + r < b.min.y || d.ly - r > b.max.y || d.lz + r < b.min.z || d.lz - r > b.max.z) continue;
-      for (let i = Math.floor((d.lx - r) / CELL); i <= Math.floor((d.lx + r) / CELL); i++) {
-        for (let j = Math.floor((d.ly - r) / CELL); j <= Math.floor((d.ly + r) / CELL); j++) {
-          for (let k = Math.floor((d.lz - r) / CELL); k <= Math.floor((d.lz + r) / CELL); k++) {
-            const list = this.grid.cells.get(cellKey(i, j, k));
-            if (!list) continue;
-            for (const t of list) {
-              if (this.stamp[t] === this.pass) continue;
-              this.stamp[t] = this.pass;
-              q.push(t);
-            }
-          }
-        }
-      }
-    }
+    const q = this.triangles(changed);
+    const src = this.src;
     if (q.length === 0) return false;
     this.touched = q.length;
     const posAttr = this.geometry.getAttribute('position') as THREE.BufferAttribute;
     const nAttr = this.geometry.getAttribute('normal') as THREE.BufferAttribute;
     const pos = posAttr.array as Float32Array;
     const nor = nAttr.array as Float32Array;
-    const src = this.src;
     const sn = this.srcNormal;
     const live = blowsOf(this.shown, beaten);
     bentAt.fill(-1);

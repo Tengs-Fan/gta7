@@ -1347,6 +1347,27 @@ describe('round-2 fixes: wrecks, lamps, livery, lean and dents', () => {
     expect(meshNamed(view, 'body').geometry).toBe(shared);
   });
 
+  it('bends a triangle that straddles the hit and restores the old reach as a dent shrinks, moves and clears', () => {
+    // Only the middle corner of the first triangle is hit. The next triangle is just inside the deeper dent.
+    const pos = new Float32Array([
+      -1.8, 0.6, 1, 0.1, 0.55, 1, 1.8, 0.6, 1,
+      1.02, 0.55, 1, 1.12, 0.6, 1, 1.08, 0.5, 1,
+      3, 0.5, 1, 3.1, 0.55, 1, 3.2, 0.5, 1,
+    ]);
+    const body = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    body.computeVertexNormals();
+    const copy = new DentedGeometry(body);
+    const dent: Dent = { lx: 0.1, ly: 0.55, lz: 1, nx: 0, nz: -1, depth: 0.4 };
+    const want = new Float32Array(pos.length);
+    for (const dents of [[dent], [{ ...dent, depth: 0.05 }], [{ ...dent, lx: 3.1 }], []]) {
+      expect(copy.update(dents, true)).toBe(true);
+      displace(pos, want, dents, true);
+      expect(copy.geometry.getAttribute('position').array).toEqual(want);
+    }
+    copy.dispose();
+    body.dispose();
+  });
+
   it('keeps hard edges at shared dented corners across repeated impacts and detail changes', () => {
     const body = new THREE.BoxGeometry(0.4, 0.3, 0.38, 4, 4, 3).toNonIndexed();
     const copy = new DentedGeometry(body);
