@@ -31,6 +31,25 @@ export function boatBoardTime(y: number): number {
   return boardsFromWater(y) ? 0.95 : 0.72;
 }
 
+/** The reach test covers the whole hull, including the bow and its surroundings. Give him time
+ * to swim round to the open cockpit before the pull on the rail, without slowing nearby entry. */
+export function boatApproachTime(c: Pick<Character, 'pos'>, v: Vehicle): number {
+  const dx = c.pos.x - v.pos.x;
+  const dz = c.pos.z - v.pos.z;
+  const sn = Math.sin(v.heading);
+  const cs = Math.cos(v.heading);
+  const out = Math.max(0, Math.abs(cs * dx - sn * dz) - v.halfW - 1);
+  const along = Math.max(0, Math.abs(sn * dx + cs * dz) - 0.85);
+  return Math.min(0.95, Math.hypot(out, along) / 4.1);
+}
+
+export function boatBoardProgress(c: Pick<Character, 'pos' | 'enterTimer'>, v: Vehicle): number {
+  const base = boatBoardTime(c.pos.y);
+  const extra = boatApproachTime(c, v);
+  const approach = base * 0.34 + extra;
+  return c.enterTimer < approach ? 0.34 * c.enterTimer / approach : Math.min(1, (c.enterTimer - extra) / base);
+}
+
 export interface EntryPoint { x: number; z: number }
 export interface EntryRoute { side: 1 | -1; points: EntryPoint[]; length: number }
 

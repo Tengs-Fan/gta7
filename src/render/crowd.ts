@@ -667,6 +667,7 @@ const S = {
   /** Vehicle body frame and its rotation (seated characters). */
   frame: new THREE.Matrix4(),
   vrot: new THREE.Matrix4(),
+  kick: { thigh: 0, knee: 0, spread: 0, ankle: 0 },
   /** Temporary rotations inside helpers. */
   rot: new THREE.Matrix4(),
   rot2: new THREE.Matrix4(),
@@ -4734,14 +4735,21 @@ export class CrowdView {
         if (water.handSide === side || water.scullSide === side) water.hand.copy(S.hand);
         this.arm(sh, S.elbow, S.hand, S.left, c);
       }
-      // Alternating eggbeater to six-beat flutter. The knee bends on the up-kick, toes trailing the heel.
-      const tread = ph * 2 + side * Math.PI / 2;
-      const kick = side * Math.sin(ph * 3);
-      const thigh = lerp(-0.78 + 0.25 * Math.sin(tread), -0.09 + 0.19 * kick, crawl);
-      const knee = lerp(1.05 + 0.34 * Math.sin(tread - 0.9), 0.2 + 0.14 * side * Math.sin(ph * 3 + 1.1), crawl);
-      this.legFK(hip, side, thigh, lerp(0.34 + 0.17 * Math.cos(tread), 0.04, crawl), knee, lerp(-0.45, -1.05, crawl), c);
+      const k = this.swimKick(side, ph, crawl);
+      this.legFK(hip, side, k.thigh, k.spread, k.knee, k.ankle, c);
       if (water.kickSide === side) water.heel.copy(S.ankle);
     }
+  }
+
+  /** The same kick through the last strokes to the rail. The knee bends on the up-kick, toes trailing the heel. */
+  private swimKick(side: number, ph: number, crawl: number) {
+    const t = ph * 2 + side * Math.PI / 2;
+    const k = S.kick;
+    k.thigh = lerp(-0.78 + 0.25 * Math.sin(t), -0.09 + 0.19 * side * Math.sin(ph * 3), crawl);
+    k.knee = lerp(1.05 + 0.34 * Math.sin(t - 0.9), 0.2 + 0.14 * side * Math.sin(ph * 3 + 1.1), crawl);
+    k.spread = lerp(0.34 + 0.17 * Math.cos(t), 0.04, crawl);
+    k.ankle = lerp(-0.45, -1.05, crawl);
+    return k;
   }
 
   /** Height a vehicle kind's view is rotated about: half the model's height, measured as VehicleView does. */
@@ -5151,6 +5159,7 @@ export class CrowdView {
     if (boarding && v) {
       climb = this.overRail;
       climb.sample(c, v, frame, seat, seaHeightAt(this.sea, c.pos.x, c.pos.z), boarding.crawl);
+      if (climb.stroke > 0) boarding.stroke = (boarding.stroke + this.dt / (2 * strokePeriod(1.8))) % 1;
       vrot.multiply(S.rot.makeRotationY(climb.yaw));
       S.vleft.setFromMatrixColumn(vrot, 0);
       S.vfwd.setFromMatrixColumn(vrot, 2);
@@ -5167,6 +5176,13 @@ export class CrowdView {
       const f = rider.feet[sd > 0 ? 0 : 1];
       const foot = S.ankle.set(f.x, f.y + SKELETON.ankleY * s, f.z).applyMatrix4(frame);
       S.pole.copy(S.vfwd).addScaledVector(S.vleft, sd * 0.35);
+      if (boarding && climb?.stroke) {
+        const k = this.swimKick(sd, boarding.stroke * 2 * Math.PI, boarding.crawl);
+        const kick = S.knee.copy(hip).addScaledVector(this.limbDir(k.thigh, k.spread, sd, S.d1), SKELETON.thigh * s);
+        kick.addScaledVector(this.limbDir(k.thigh + k.knee, k.spread, sd, S.d2), SKELETON.shin * s);
+        foot.lerp(kick, climb.stroke);
+        S.pole.lerp(S.d1, climb.stroke);
+      }
       solveTwoBone(hip.x, hip.y, hip.z, foot.x, foot.y, foot.z, SKELETON.thigh * s, SKELETON.shin * s, S.pole.x, S.pole.y, S.pole.z, ik);
       S.knee.set(ik.mx, ik.my, ik.mz);
       const ankle = S.wrist.set(ik.ex, ik.ey, ik.ez);
@@ -5189,6 +5205,13 @@ export class CrowdView {
       const h = rider.hands[sd > 0 ? 0 : 1];
       const target = (sd > 0 ? S.targetL : S.targetR).set(h.x, h.y, h.z).applyMatrix4(frame);
       S.pole.copy(S.vup).negate().addScaledVector(S.vleft, sd * 0.6).addScaledVector(S.vfwd, -0.3);
+      if (boarding && climb?.stroke) {
+        strokeArm(boarding.stroke, boarding.crawl, sd, S.d1, S.d2);
+        const hand = S.hand.copy(sd > 0 ? S.shL : S.shR).addScaledVector(S.d1.transformDirection(S.body), SKELETON.upperArm * s);
+        hand.addScaledVector(S.d2.transformDirection(S.body), (SKELETON.forearm + SKELETON.hand) * s);
+        target.lerp(hand, climb.stroke);
+        S.pole.lerp(S.d1, climb.stroke);
+      }
       if (!climb || climb.wheel) this.avatars.hold(sd > 0 ? 0 : 1, S.inst.copy(vrot).setPosition(target), (v ? BAR_GRIP : LAP_GRIP)[sd > 0 ? 0 : 1], S.pole);
       this.armTo(sd > 0 ? S.shL : S.shR, target, S.pole, S.left, c);
     }

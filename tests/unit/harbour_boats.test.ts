@@ -7,7 +7,7 @@ import { dressingItems } from '../../src/render/dressing';
 import { riderMount } from '../../src/render/riders';
 import { hullDepth } from '../../src/sim/boatPhysics';
 import { mooredBoats } from '../../src/sim/boats';
-import { boatBoardTime, boardsFromWater } from '../../src/sim/entry';
+import { boatApproachTime, boatBoardTime, boardsFromWater } from '../../src/sim/entry';
 import { Sim } from '../../src/sim/sim';
 import type { ViewState } from '../../src/sim/viewState';
 import { collectBlips } from '../../src/ui/mapRender';
@@ -193,7 +193,7 @@ describe('Cedar Harbour speedboat', () => {
           play(1.8);
         }
         expect(pilot.state).toBe(wet ? 'swimming' : 'normal');
-        const duration = boatBoardTime(pilot.pos.y);
+        const duration = boatBoardTime(pilot.pos.y) + boatApproachTime(pilot, boat);
         const timers = clients.map(() => 0);
         let predicted = false, handedOff = false;
         play(1.6, true, (c, i) => {

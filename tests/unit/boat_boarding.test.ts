@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { SWIM_FLOAT } from '../../src/sim/characterPhysics';
-import { boatBoardTime } from '../../src/sim/entry';
+import { boatApproachTime, boatBoardTime } from '../../src/sim/entry';
 import { WATER_Y } from '../../src/world/constants';
 import { installCanvasStubs } from '../support/canvasStub';
 import { input, makeSim, step } from './helpers';
@@ -79,6 +79,32 @@ describe('climbing aboard', () => {
     }
   });
 
+  it.each([4.8, -5.6])('swims around the hull from z=%s instead of crossing the bow or outboard in a frame', (z) => {
+    const sim = makeSim({ ambient: false, police: false });
+    const v = sim.spawnVehicle('speedboat', 700, -190, 0);
+    v.pos.y = WATER_Y;
+    const boat = new BoatView(v.kind);
+    boat.bind(v);
+    boat.sync(v, 1 / 30, 1, 0);
+    const mount = riderMount(v)!;
+    const climb = new BoatBoarding();
+    const c = sim.player;
+    Object.assign(c.pos, { x: v.pos.x + 0.1, y: WATER_Y - SWIM_FLOAT, z: v.pos.z + z });
+    c.state = 'swimming';
+    c.heading = z > 0 ? Math.PI : 0;
+    const duration = boatBoardTime(c.pos.y) + boatApproachTime(c, v);
+    expect(duration).toBeGreaterThan(1.4);
+    const last = new THREE.Vector3();
+    for (let i = 0; i <= Math.ceil(30 * duration); i++) {
+      c.enterTimer = i / 30;
+      climb.sample(c, v, mount.frame.matrixWorld, mount.seats[0]!, 0, 1);
+      if (i > 0) expect(last.distanceTo(climb.hip)).toBeLessThan(0.32);
+      if (Math.abs(climb.hip.z) < 2 && climb.hip.y < 0) expect(climb.hip.x).toBeGreaterThan(v.halfW);
+      last.copy(climb.hip);
+    }
+    expect(climb.wheel).toBe(true);
+  });
+
   it('steps down from a quay and plants both shoes in the footwell without dropping below the sole', () => {
     const sim = makeSim();
     const v = sim.spawnVehicle('speedboat', 700, -190, 0);
@@ -95,7 +121,7 @@ describe('climbing aboard', () => {
     c.heading = -Math.PI / 2;
     const climb = new BoatBoarding();
     for (let i = 0; i <= 30; i++) {
-      c.enterTimer = i / 30 * boatBoardTime(c.pos.y);
+      c.enterTimer = i / 30 * (boatBoardTime(c.pos.y) + boatApproachTime(c, v));
       climb.sample(c, v, m.frame.matrixWorld, seat, 0, 0);
       for (const k of [0, 1] as const) expect(climb.feet[k].y).toBeGreaterThanOrEqual(seat.feet[k].y - 0.001);
     }

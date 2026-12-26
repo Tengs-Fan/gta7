@@ -7,7 +7,7 @@ import { Emitter } from '../core/emitter';
 import type { V3 } from '../core/math';
 import { GameClock } from '../sim/clock';
 import { Character, Helicopter, Pickup, Projectile, Vehicle, type Appearance } from '../sim/entities';
-import { boatBoardTime, boardsFromWater, findEnterable } from '../sim/entry';
+import { boardsFromWater, findEnterable } from '../sim/entry';
 import type { SimEvents } from '../sim/events';
 import { cowsAtDawn } from '../sim/farms';
 import type { PlayerCheats, PlayerTag } from '../sim/playerSlot';
@@ -523,7 +523,8 @@ export class Mirror implements ViewState {
       }
       if (c.state === 'entering') {
         c.animPhase += dt * 8;
-        if (c.enterTarget) c.enterTimer = Math.min(c.enterTimer + dt, boatBoardTime(c.pos.y));
+        // The pose limits its progress at the helm. Distant swimmers need extra time to reach the rail.
+        if (c.enterTarget) c.enterTimer += dt;
       } else if (c.state === 'normal' || c.state === 'swimming') c.animPhase += gaitPhaseStep(c.speed, dt);
     }
     for (const p of this.projectiles) {

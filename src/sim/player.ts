@@ -4,7 +4,7 @@ import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, lerp, moveAngleTowards, moveTowards, smoothstep, wrapAngle } from '../core/math';
 import { throwDamage } from './bikes';
 import { SWIM_SPEED } from './characterPhysics';
-import { BOARD_REACH, BOARD_RISE, boatBoardTime, entryRoute, entryRouteClear, entryWorld, findEnterable, type EntryPoint } from './entry';
+import { BOARD_REACH, BOARD_RISE, boatBoardProgress, entryRoute, entryRouteClear, entryWorld, findEnterable, type EntryPoint } from './entry';
 import type { Character, Vehicle } from './entities';
 import type { PlayerInput } from './input';
 import { lampDarkness, lampsLit, switchFor } from './lamps';
@@ -349,7 +349,7 @@ export class PlayerController {
     p.vel.x = 0;
     p.vel.z = 0;
     p.heading = moveAngleTowards(p.heading, Math.atan2(v.pos.x - p.pos.x, v.pos.z - p.pos.z), 10 * dt);
-    if (p.enterTimer < boatBoardTime(p.pos.y)) return;
+    if (boatBoardProgress(p, v) < 1) return;
     if (v.driver && v.driver !== p) {
       const victim = v.driver;
       sim.unseat(victim);
