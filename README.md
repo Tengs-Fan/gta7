@@ -578,7 +578,7 @@ All of these are minor; the most noticeable come first.
 **Camera**
 
 - With your back right against a wall the camera has no room behind you: it stands at your shoulder and you fade out near the lens until you step away or turn the view.
-- Swimming right against a pier, a fast swing with the far camera (V) can make it jump for a frame, and near the edge a wall, a crane leg or a change of camera distance can make it dive in toward you and back out.
+- Switching camera distance during a fast turn right against the corner of a pier can still pull the view in abruptly.
 
 **Traffic and driving**
 

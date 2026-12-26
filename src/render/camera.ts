@@ -291,17 +291,13 @@ const SIDE_SWAP = 0.5;
 const SIDE_BACK = 0.1;
 const SIDE_RATE = 5;
 /**
- * In the water what that rule adds glides rather than jumps: how far the camera is drawn in along its boom and lifted
- * over it change by up to GLIDE_RATE (m/s), never leaving the camera lower or further out than the rule needs at that
- * moment, so he stays in sight whatever the view does (the boom itself, swung by the view, stopped by a wall or drawn in
- * to aim, does not glide). While the view turns it also heads for where the rule will want it GLIDE_LEAD (s) into the
- * turn (at most GLIDE_LEAD_MAX rad ahead). Close to a quay or a deck the height that keeps him in sight changes by
- * metres over a few degrees of yaw: taken frame by frame, a steady pan (1.5 degrees a frame) dropped or raised the
- * camera 1.8 m and turned the view 18 degrees from one frame to the next.
+ * A few degrees of yaw beside a quay can change the height needed to keep the swimmer in view by metres.
+ * Lead the turn by GLIDE_LEAD seconds (up to GLIDE_LEAD_MAX radians), gliding in and up at GLIDE_RATE m/s
+ * on the usual boom. The current frame's sight line and solid stops always take priority.
  */
 const GLIDE_RATE = 12;
 const GLIDE_LEAD = 0.35;
-const GLIDE_LEAD_MAX = 1.1;
+const GLIDE_LEAD_MAX = 1.5;
 /** Short of GLIDE_RATE, the glide closes this fraction (1/s, exponentially) of the way still to go: small changes ease in. */
 const GLIDE_EASE = 9;
 /**
@@ -573,10 +569,22 @@ function terrainTop(world: StaticWorld, x0: number, z0: number, x1: number, z1: 
  * so the line is never let through the corner of an edge.
  */
 function sightFloor(world: StaticWorld, tx: number, ty: number, tz: number, cx: number, cy: number, cz: number): number {
-  if (Math.min(ty, cy) > terrainTop(world, Math.min(tx, cx), Math.min(tz, cz), Math.max(tx, cx), Math.max(tz, cz)) + SIGHT_MARGIN) return -Infinity;
+  // terrainTop is at least curb height. A swimmer below it can skip that scan.
+  const low = Math.min(ty, cy) - SIGHT_MARGIN;
+  if (low > CURB_H && low > terrainTop(world, Math.min(tx, cx), Math.min(tz, cz), Math.max(tx, cx), Math.max(tz, cz))) return -Infinity;
   const ground = (s: number) => world.groundHeight(tx + (cx - tx) * s, tz + (cz - tz) * s, ty) + SIGHT_MARGIN;
   const n = Math.max(1, Math.ceil(Math.hypot(cx - tx, cz - tz) / SIGHT_STEP));
   let need = -Infinity;
+  // A line grazing the very end of a pier can cross its corner entirely between samples. Take the
+  // exact entry fraction for the flat, axis-aligned piers. Bridges can have a navigable underside.
+  if (ty < CURB_H) {
+    for (const d of world.layout.decks) {
+      if (d.bridge || d.frame.rot !== 0 || d.y <= ty) continue;
+      const r = d.rect;
+      const at = rayAabb3(tx, 0, tz, cx - tx, 0, cz - tz, r.minX, -1, r.minZ, r.maxX, 1, r.maxZ, 1);
+      if (at >= 0) need = Math.max(need, ty + (d.y + SIGHT_MARGIN - ty) / Math.max(1e-3, at));
+    }
+  }
   let s0 = 0;
   let g0 = ground(0);
   for (let i = 1; i <= n; i++) {
@@ -784,8 +792,6 @@ export class CameraController {
   private reachNow = Infinity;
   private reachVel = 0;
   private lenNow = 0;
-  /** Whether something stopped the on-foot boom short this frame (not only its easing back out). */
-  private boomHeld = false;
   /** In a shop or the club, leave room beside the shoulder and ease into a lower perch. */
   private indoor = false;
   /** On land (not in the water): footStop also stops the boom where its line meets the floor (see floorStop). */
@@ -797,12 +803,9 @@ export class CameraController {
   private readonly corner = new THREE.Vector3();
   /** The camera's offset from the boom it stands on while liftSight shortens that (the shake and kick it carries). */
   private readonly boomOff = new THREE.Vector3();
-  /**
-   * The camera in the water as it glides (see GLIDE_RATE): whether it is gliding, how far (m) it is in from the boom as
-   * the walls leave it, how far (m) it is up from that boom's own height, and its view's tilt (rad).
-   */
+  /** In the water (see GLIDE_RATE), the reach along the boom in metres, height added and tilt in radians. */
   private glideOn = false;
-  private glideIn = 0;
+  private glideReach = Infinity;
   private glideUp = 0;
   private glideTilt = 0;
   /** How fast the on-foot view turns (rad/s, smoothed), for the glide's lead. */
@@ -1811,7 +1814,9 @@ export class CameraController {
       q.set(from.x + d.x * len + off.x, from.y + d.y * len + off.y, from.z + d.z * len + off.z);
       const floor = floorAt(world, q.x, q.z, h.y);
       if (rise === 0 && floor > h.y) return false;
-      const base = Math.max(q.y, floor);
+      // A boom passing over a corner can end over water on the other side. Allow it the
+      // same rise over a quay there, or its reach collapses right where it clears the lip.
+      const base = rise > 0 ? Math.max(q.y, floor, CURB_H + 0.35) : Math.max(q.y, floor);
       return sightFloor(world, h.x, h.y, h.z, q.x, base, q.z) - base <= rise;
     };
     if (fits(reach)) return reach;
@@ -1843,12 +1848,12 @@ export class CameraController {
     const now = this.sightTarget(world, lookFrom, d, reach, off, this.wantNow);
     let wantReach = now.reach;
     let wantY = now.y;
-    // Turning, it also heads for where it will be wanted a moment into the turn: the boom there as update() lays it out
-    // (no wall stops it: one stops the boom at once when it is there). Not while a wall holds the boom in here: the
-    // camera would rise right beside his head (a moored hull), turning the view by tens of degrees a frame.
+    // Start climbing while a moored hull still shortens the boom, unless the camera is right
+    // beside his head. In a fast pan the far probe can already be past the corner of a pier.
     const lead = clamp(this.yawRate * GLIDE_LEAD, -GLIDE_LEAD_MAX, GLIDE_LEAD_MAX);
-    if (Math.abs(lead) > 0.01 && !this.boomHeld) {
-      const yaw = this.yaw + lead;
+    const probes = reach < PERCH_FAR || Math.abs(lead) < 0.01 ? 0 : Math.abs(lead) > BOOM_LEAD_MAX ? 2 : 1;
+    for (let i = 0; i < probes; i++) {
+      const yaw = this.yaw + (i === 0 ? lead : lead / 3);
       const cp = Math.cos(this.pitch);
       const rx = -Math.cos(yaw);
       const rz = Math.sin(yaw);
@@ -1866,19 +1871,21 @@ export class CameraController {
         }
       }
     }
-    // Only what the rule adds glides: how far in from the boom and how far up from its height the camera is (the boom
-    // itself, swung by the view, cut by a wall or drawn in to aim, does not). A step of the way still to go, each no
-    // further than GLIDE_RATE allows; never further out than the rule allows now.
-    // (As fast for the far boom, which has as much further to go.)
+    // Ease from the actual reach. Subtracting last frame's pull-in from a boom that a crane
+    // or a zoom change has already shortened pulls the camera in twice. At full reach it
+    // follows the boom's own easing, including V in open water.
     const ease = 1 - Math.exp(-GLIDE_EASE * dt);
-    const most = GLIDE_RATE * Math.max(1, this.dist / SWIM_BOOM) * dt;
+    const most = GLIDE_RATE * Math.max(1, reach / SWIM_BOOM) * dt;
     const step = (from: number, to: number) => (dt <= 0 ? from : Math.abs(to - from) < 1e-4 ? to : from + clamp((to - from) * ease, -most, most));
-    this.glideIn = gliding ? step(this.glideIn, reach - wantReach) : reach - now.reach;
-    const at = clamp(reach - this.glideIn, 0, now.reach);
-    this.glideIn = reach - at;
+    const at = gliding ? Math.min(now.reach, step(Math.min(this.glideReach, reach), wantReach)) : now.reach;
+    this.glideReach = at === reach ? Infinity : at;
     p.copy(lookFrom).addScaledVector(d, at).add(off);
     this.boom = at / len;
-    this.glideUp = gliding ? step(this.glideUp, Math.max(0, wantY - p.y)) : Math.max(0, now.y - p.y);
+    // Looking up, the free boom ends underwater. Start a climb at the waterline and
+    // come down at half speed while the boom swings back out and down underneath it.
+    const rise = Math.max(0, wantY - p.y);
+    const low = Math.min(rise, WATER_Y + 0.35 - p.y);
+    this.glideUp = gliding ? Math.max(this.glideUp - most * 0.5, step(Math.max(this.glideUp, low), rise)) : Math.max(0, now.y - p.y);
     // Never lower than the line down to his head needs from there.
     const need = sightFloor(world, h.x, h.y, h.z, p.x, Math.max(p.y + this.glideUp, floorAt(world, p.x, p.z, h.y)), p.z);
     const lift = Math.max(this.glideUp, need - p.y);
@@ -1887,7 +1894,9 @@ export class CameraController {
     p.y += this.glideUp;
     // (He is not aiming.) The view tilts down by as much as he now lies further below it (following it, see TILT_EASE).
     const y1 = Math.max(p.y, floorAt(world, p.x, p.z, h.y));
-    const h1 = Math.hypot(p.x - h.x, p.z - h.z);
+    // Only depth along the view counts for the vertical angle, especially on a short
+    // boom where the shoulder offset can be greater than that depth.
+    const h1 = (h.x - p.x) * Math.sin(this.yaw) + (h.z - p.z) * Math.cos(this.yaw);
     const below = Math.atan2(h.y - y1, h1);
     const tilt = below - Math.atan2(h.y - y0, h0);
     this.glideTilt = gliding ? clamp(damp(this.glideTilt, tilt, TILT_EASE, dt), tilt - TILT_LAG, tilt + TILT_LAG) : tilt;
@@ -2282,7 +2291,6 @@ export class CameraController {
   private footReach(sim: ViewState, from: V3, d: V3, len: number, who: { pos: V3; vel: V3 }, dt: number, fresh: boolean): number {
     const vel = who.vel;
     const hard = this.footStop(sim, from, d, len, undefined, false);
-    this.boomHeld = hard < len - 1e-3;
     let soft = this.onLand ? Math.min(hard, this.footStop(sim, from, d, hard)) : hard;
     // A tall shelf just to either side can be clear at both ends of the boom. Anticipate
     // its edge so the first few degrees of a pan by it don't cut the camera in by metres.
@@ -2294,7 +2302,9 @@ export class CameraController {
         }
       }
     }
-    const turn = clamp(this.yawRate * BOOM_LEAD, -BOOM_LEAD_MAX, BOOM_LEAD_MAX);
+    // The longer swim boom reaches a moored hull earlier in the turn.
+    const maxTurn = this.onLand ? BOOM_LEAD_MAX : 1;
+    const turn = clamp(this.yawRate * BOOM_LEAD, -maxTurn, maxTurn);
     const speed = Math.hypot(vel.x, vel.z);
     if (!fresh && (Math.abs(turn) > 0.01 || speed > 0.3 || Math.abs(vel.y) > 0.3 || this.pivotTo > this.pivotK + 0.01)) {
       // The boom a moment on: its root carried with him (as far as nothing stops him) and out over his shoulder as far
