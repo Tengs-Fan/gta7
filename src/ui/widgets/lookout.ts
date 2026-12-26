@@ -15,6 +15,7 @@ export class LookoutOverlay {
   private readonly name = document.createElement('span');
   private readonly controls = document.createElement('div');
   private device?: InputDevice;
+  private reacquire = false;
   private azimuth = -1;
 
   constructor(private readonly root: HTMLElement, private readonly labels: KeyLabels) {
@@ -48,12 +49,14 @@ export class LookoutOverlay {
 
   update(lens: LookoutCamera, device: InputDevice): void {
     if (!lens.active) return this.hide();
-    if (this.device !== device) {
+    if (this.device !== device || this.reacquire !== lens.reacquire) {
       this.device = device;
+      this.reacquire = lens.reacquire;
       this.root.classList.add('at-lookout');
       this.el.classList.remove('hidden');
       const zoom = device === 'kb' ? '<kbd>−</kbd><kbd>+</kbd>' : padGlyph('lb') + padGlyph('rb');
-      this.controls.innerHTML = zoom + ' Zoom ' + formatKeys('<kbd>V</kbd> Next view <kbd>E</kbd> Leave', device, { labels: this.labels });
+      const next = this.reacquire ? 'Find ram' : 'Next view';
+      this.controls.innerHTML = zoom + ' Zoom ' + formatKeys('<kbd>V</kbd> ' + next + ' <kbd>E</kbd> Leave', device, { labels: this.labels });
     }
     if (this.azimuth !== lens.azimuth) {
       // One division per degree, a major tick every 15°, the compass roses every 45°.
@@ -73,7 +76,7 @@ export class LookoutOverlay {
     if (this.power.textContent !== power) this.power.textContent = power;
     const target = lens.subject;
     const label = target ? target.name + (target.metres > lens.visibility ? '  ·  Low visibility' :
-      target.metres ? '  ·  ' + target.metres + ' m' : '') : '';
+      target.metres ? '  ·  ' + target.metres + ' m' : '') + (lens.tracking ? '  ·  Tracking' : '') : '';
     if (this.name.textContent !== label) this.name.textContent = label;
   }
 }

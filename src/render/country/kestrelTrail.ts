@@ -1,5 +1,5 @@
-// Mount Kestrel's red trail. All fixed furnishings share three batches along the
-// short walk. Only the viewing head turns. Its pivot and lens are also used by play.
+// Mount Kestrel's red trail and the public instruments at the summit and Opal.
+// Both heads turn independently around the same pivots used by the cameras.
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { kestrelGround } from '../../world/country/kestrel';
@@ -7,6 +7,7 @@ import { KESTREL_TRAIL, SUMMIT } from '../../world/country/kestrelRoute';
 import {
   KESTREL_BENCH, KESTREL_CAIRN, KESTREL_SCOPE, KESTREL_TABLE, TRAIL_BOARDS, TRAIL_METRES, kestrelTrailPosts,
 } from '../../world/country/kestrelTrail';
+import { OPAL_SCOPE } from '../../world/country/opalScope';
 import { IDENTITY } from '../../world/frame';
 import { pointsOn } from '../../world/outline';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
@@ -26,6 +27,9 @@ const BRONZE: RGB = [0.42, 0.185, 0.066];
 const OXIDE: RGB = [0.076, 0.244, 0.226];
 const BRASS: RGB = [0.86, 0.52, 0.155];
 const TEAL: RGB = [0.023, 0.157, 0.174];
+const AMBER: RGB = [0.97, 0.29, 0.032];
+const ENAMEL: RGB = [0.914, 0.823, 0.62];
+const OPAL: RGB = [0.049, 0.45, 0.474];
 const TURN = Math.PI * 2;
 const Y = SUMMIT.y;
 
@@ -347,23 +351,43 @@ function table(g: GeoBuilder, ink: GeoBuilder): void {
   g.stand(KESTREL_TABLE); ink.stand(KESTREL_TABLE);
 }
 
-function viewer(metal: GeoBuilder, head: GeoBuilder): void {
-  const { x, y, z } = KESTREL_SCOPE;
+// Twin snowcaps beneath a little gilt sun, over an enamel strip of lake.
+// The casting is visible on either cheek as the binocular head turns.
+function opalBadge(g: GeoBuilder, side: number): void {
+  const n: V = [side, 0, 0];
+  const p = (u: number, v: number, h = 0): V => [side * (0.24 + h), v, 0.13 + side * u];
+  face(g, p(-0.083,-0.058), p(0.083,-0.058), p(0.083,0.052), p(-0.083,0.052), n, IRON);
+  tri(g, p(-0.071,-0.023,0.002), p(-0.024,0.04,0.002), p(0.025,-0.023,0.002), n, ENAMEL);
+  tri(g, p(-0.016,-0.023,0.003), p(0.028,0.021,0.003), p(0.068,-0.023,0.003), n, SNOW);
+  face(g, p(-0.067,-0.03,0.002), p(0.067,-0.03,0.002), p(0.041,-0.046,0.002), p(-0.041,-0.046,0.002), n, OPAL);
+  const sun = (a: number) => p(0.056 + 0.012 * Math.sin(a), 0.029 + 0.012 * Math.cos(a), 0.002);
+  for (let i = 0; i < 8; i++) tri(g, p(0.056,0.029,0.002), sun(i * TURN / 8), sun((i + 1) * TURN / 8), n, BRASS);
+}
+
+function viewer(metal: GeoBuilder, head: GeoBuilder, station = KESTREL_SCOPE): void {
+  const { x, y, z, pivot } = station;
+  const opal = station === OPAL_SCOPE;
+  const paint = opal ? AMBER : TEAL, trim = opal ? ENAMEL : BRASS, barrel = opal ? IRON : OXIDE;
+  const h = pivot.y - y;
   const post = (a: number, b: number, r: number, t: number, color: RGB) => turned(metal, x,y,z, a,b,r,t,color,16);
   post(-0.04, 0.08, 0.326, 0.29, IRON);
-  post(0.076, 0.19, 0.239, 0.144, TEAL);
-  post(0.189, 0.22, 0.148, 0.146, BRASS);
-  post(0.219, 1.14, 0.12, 0.084, TEAL);
-  post(1.14, 1.28, 0.084, 0.174, OXIDE);
-  post(1.278, 1.32, 0.18, 0.18, BRASS);
-  post(1.319, 1.37, 0.16, 0.116, IRON);
+  post(0.076, 0.19, 0.239, 0.144, paint);
+  post(0.189, 0.22, 0.148, 0.146, trim);
+  post(0.219, h-0.33, 0.12, 0.084, opal ? IRON : paint);
+  if (opal) {
+    post(0.91, 0.99, 0.101, 0.098, OPAL);
+    post(1.02, 1.048, 0.097, 0.096, trim);
+  }
+  post(h-0.33, h-0.19, 0.084, 0.174, opal ? paint : barrel);
+  post(h-0.192, h-0.15, 0.18, 0.18, trim);
+  post(h-0.151, h-0.1, 0.16, 0.116, IRON);
   for (let i = 0; i < 6; i++) {
     const a = i * TURN / 6;
     turned(metal, x+0.261*Math.sin(a),y,z+0.261*Math.cos(a), 0.077,0.105,0.019,0.019,ZINC,6);
   }
   metal.stand(IDENTITY);
 
-  // Twin objectives, brass collars and the black rubber eye cups. Everything
+  // Twin objectives, retaining collars and the black rubber eye cups. Everything
   // below is in the pivot's local frame, including the two hand grips.
   boxC(head, -0.097, -0.184, -0.113, 0.097, 0.081, 0.14, IRON, true);
   // Cast housing with chamfered shoulders and a narrow brass weather seal.
@@ -373,31 +397,32 @@ function viewer(metal: GeoBuilder, head: GeoBuilder): void {
   ] as const;
   for (let i = 0; i < shell.length; i++) {
     const [x, y] = shell[i]!, [u, v] = shell[(i+1) % shell.length]!;
-    for (const [a, b, tint] of [[-0.161,-0.114,TEAL], [-0.114,-0.104,BRASS], [-0.104,0.229,TEAL]] as const) {
+    for (const [a, b, tint] of [[-0.161,-0.114,paint], [-0.114,-0.104,trim], [-0.104,0.229,paint]] as const) {
       head.quad(x,y,a, u,v,a, u,v,b, x,y,b, [0,0, 1,0, 1,1, 0,1], tint);
     }
-    for (const z of [-0.161, 0.229]) tri(head, [0,0,z], [x,y,z], [u,v,z], [0,0,z], TEAL);
+    for (const z of [-0.161, 0.229]) tri(head, [0,0,z], [x,y,z], [u,v,z], [0,0,z], paint);
   }
   for (let i = 0; i < 5; i++) {
     const z = 0.027 + i * 0.035;
-    boxC(head, -0.11,0.126,z, 0.11,0.136,z+0.017, OXIDE);
+    boxC(head, -0.11,0.126,z, 0.11,0.136,z+0.017, barrel);
   }
   for (const side of [-1, 1]) {
     const tube = (x: number, a: number, b: number, r: number, t: number, color: RGB) =>
       turned(head, x*side,0,0, a,b,r,t,color,16,true);
-    tube(0.107, 0.19, 0.36, 0.11, 0.10, OXIDE);
-    tube(0.107, 0.358, 0.39, 0.106, 0.106, BRASS);
+    if (opal) opalBadge(head, side);
+    tube(0.107, 0.19, 0.36, 0.11, 0.10, barrel);
+    tube(0.107, 0.358, 0.39, 0.106, 0.106, trim);
     tube(0.107, 0.389, 0.45, 0.104, 0.104, IRON);
     tube(0.107, 0.449, 0.46, 0.081, 0.075, GLASS);
-    tube(0.055, -0.267, -0.157, 0.052, 0.082, OXIDE);
-    tube(0.055, -0.282, -0.266, 0.053, 0.053, BRASS);
+    tube(0.055, -0.267, -0.157, 0.052, 0.082, barrel);
+    tube(0.055, -0.282, -0.266, 0.053, 0.053, trim);
     tube(0.055, -0.333, -0.28, 0.052, 0.049, IRON);
     tube(0.055, -0.336, -0.332, 0.031, 0.033, GLASS);
     turned(head, 0.055*side+0.009,0.01,0, -0.337,-0.335,0.008,0.008,ZINC,8,true);
     const x = side * 0.242;
-    boxC(head, x-0.042,-0.08,-0.083, x+0.042,0.063,0.031, BRASS, true);
+    boxC(head, x-0.042,-0.08,-0.083, x+0.042,0.063,0.031, trim, true);
     turned(head, side*0.265, 0,-0.046, -0.267,-0.042,0.036,0.044,IRON);
-    turned(head, side*0.265, 0,-0.046, -0.282,-0.258,0.041,0.041,BRASS);
+    turned(head, side*0.265, 0,-0.046, -0.282,-0.258,0.041,0.041,opal ? OPAL : trim);
   }
 }
 
@@ -514,6 +539,12 @@ export function kestrelTrailGeometry() {
   return { body: body.build(), metal: metal.build(), ink: ink.build(), head: head.build() };
 }
 
+export function opalScopeGeometry() {
+  const metal = new GeoBuilder(true), head = new GeoBuilder(true);
+  viewer(metal, head, OPAL_SCOPE);
+  return { metal: metal.build(), head: head.build() };
+}
+
 export function buildKestrelTrail(view: CountryView): (night: number) => void {
   const { body, metal, ink, head } = kestrelTrailGeometry();
   const sheet = trailSheet(), weather = grain();
@@ -525,12 +556,17 @@ export function buildKestrelTrail(view: CountryView): (night: number) => void {
   view.add(metal, cast, { name: 'kestrel-bronze', shadow: true, split: false });
   view.add(ink, paint, { name: 'kestrel-enamel', split: false });
 
-  const { pivot, heading, pitch } = KESTREL_SCOPE;
-  const scope = new THREE.Mesh(head, cast);
-  scope.name = 'kestrel-scope-head';
-  scope.position.set(pivot.x, pivot.y, pivot.z);
-  scope.rotation.set(-pitch, heading, 0, 'YXZ');
-  scope.castShadow = scope.receiveShadow = true;
-  view.moving.add(scope);
+  // Separate stands so the distant summit isn't drawn alongside the turnout.
+  const opal = opalScopeGeometry();
+  view.add(opal.metal, cast, { name: 'opal-scope-base', shadow: true, split: false });
+  for (const [name, station, lens] of [['kestrel', KESTREL_SCOPE, head], ['opal', OPAL_SCOPE, opal.head]] as const) {
+    const { pivot, heading, pitch } = station;
+    const scope = new THREE.Mesh(lens, cast);
+    scope.name = name + '-scope-head';
+    scope.position.set(pivot.x, pivot.y, pivot.z);
+    scope.rotation.set(-pitch, heading, 0, 'YXZ');
+    scope.castShadow = scope.receiveShadow = true;
+    view.moving.add(scope);
+  }
   return (night) => { paint.emissiveIntensity = 0.037 + 0.26 * night; };
 }

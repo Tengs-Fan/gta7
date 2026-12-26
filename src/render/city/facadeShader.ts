@@ -47,7 +47,10 @@ const BUILDING_FOG = /* glsl */ `
       float cap = mix( 0.97, 0.45, clearAir );
       cap += ( 1.0 - cap ) * 0.5 * smoothstep( fogFar, fogFar * 3.2, vFogDepth );
       float skyline = min( fogFactor, cap ) * ( 1.0 - 0.55 * clearAir * smoothstep( 15.0, 140.0, vBFogY ) );
-      fogFactor = mix( skyline, fogFactor, smoothstep( 24.0, 96.0, cameraPosition.y - vBFogY ) );
+      // Across the whole prairie the city is behind two layers of hills.
+      // Fade the cap out too, or distant houses float above invisible ground.
+      float above = smoothstep( 24.0, 96.0, cameraPosition.y - vBFogY );
+      fogFactor = mix( skyline, fogFactor, max( above, smoothstep( 1450.0, 1900.0, vFogDepth ) ) );
     }
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, gta7FogColor(), fogFactor );

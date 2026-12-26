@@ -1,4 +1,4 @@
-// The eight postage stamps of Saint-Azur's travel album, each a small poster cut as if from a block: flat inks, one large
+// The postage stamps of Saint-Azur's travel album, each a small poster cut as if from a block: flat inks, one large
 // silhouette, a stepped halo round the sun or the moon, and tapering burin strokes for the light.
 //
 // A stamp is drawn in its own 320 by 400 units. The names are set in an alphabet drawn here, so no font has to load first.
@@ -694,12 +694,316 @@ function kilnPoint(c: Ctx): void {
 }
 
 // ---------------------------------------------------------------------------
+// 8. Ram's Ledge
+
+function ramsLedge(c: Ctx): void {
+  const [INK, SHADE, BROWN, FOX, TAN, BONE] = ['#301c29', '#592935', '#893f2d', '#c56332', '#f2a94d', '#fff0c9'];
+  sky(c, '#ce6153', 82, 91, [[273, '#ef8754'], [207, '#ffab54'], [147, '#ffc365'], [75, '#ffda84'], [34, BONE]]);
+  engrave(c, '#fff0b1', fan(82, 91, 40, 69, -3.4, 1.9, 24, 2.7));
+  fill(c, BONE, 'M10,146 L50,118 L70,136 L101,84 L159,153 L212,146 L269,92 L322,144 V273 H10 Z');
+  fill(c, '#45809a', 'M9,156 L46,130 L45,140 L52,128 L70,151 L97,103 L109,128 L106,109 L164,164 L221,151 L264,109 L280,131 L277,116 L318,153 V268 H9 Z');
+  fill(c, '#145b69', 'M12,140 L43,158 L78,187 L225,195 L301,120 L308,168 V248 H10 Z');
+  fill(c, '#0c4350', 'M10,171 L52,198 L68,219 L95,234 H12 Z');
+  box(c, '#24b7ad', LEFT, 234, WIDE, 96);
+  fill(c, '#057689', 'M12,251 L83,269 L57,274 L104,302 L90,303 L145,336 H8 Z');
+  engrave(c, '#98efe0', strew(19, 241, 335, 52, 2.7));
+  engrave(c, '#fffae0', glints(88, 253, 326, 99, 52, 7, 4.2));
+  for (const [x, h] of [[26, 72], [43, 52], [65, 35], [264, 40], [289, 72], [301, 96]]) {
+    fill(c, '#07384a', fir(x, 336 - h, 336, h * 0.22));
+  }
+
+  // The far horn and the far ear behind the brow.
+  keyed(c, INK, 3, [[BROWN, 'M96,146 C80,118 93,77 127,61 C159,45 195,62 204,83 L142,144 Z']]);
+  engrave(c, TAN, [[91, 120, 117, 128, 3], [94, 104, 117, 116, 4], [101, 90, 124, 107, 4], [111, 76, 130, 98, 4], [127, 66, 139, 89, 4], [145, 57, 147, 81, 4]]);
+  fill(c, SHADE, 'M80,182 Q75,162 88,137 L101,164 Z');
+  const body = 'M330,234 Q285,208 244,199 L176,123 L103,130 C87,147 75,164 61,182 Q48,200 33,217 Q22,230 39,240 Q44,254 63,246 L116,222 L166,294 L187,304 L201,337 H330 Z';
+  keyed(c, INK, 3, [[SHADE, body]]);
+  inside(c, body, () => {
+    fill(c, INK, 'M110,214 L141,163 L249,189 L268,244 L184,309 Z');
+    fill(c, BROWN, 'M28,233 L46,170 L131,120 L163,150 L146,189 L113,219 L53,250 Z');
+    fill(c, FOX, 'M24,231 L55,165 L106,130 L121,154 L90,171 L75,196 L113,178 L74,219 Z');
+    fill(c, BONE, 'M23,216 L61,192 L57,207 L83,198 L80,213 L134,194 L49,261 L21,248 Z');
+    fill(c, '#dc985b', 'M44,244 L88,229 L129,202 L133,235 L70,255 Z');
+    fill(c, FOX, 'M179,308 Q212,305 249,251 L238,272 L279,200 L321,208 V347 H163 Z');
+    fill(c, TAN, 'M205,324 Q253,290 289,221 L330,208 L319,281 L310,250 L277,307 L282,287 L236,334 Z');
+    engrave(c, '#ec9249', [[113, 182, 92, 201, 4], [136, 177, 102, 202, 5, 3], [144, 173, 124, 193, 4]]);
+    engrave(c, '#70312c', [[123, 223, 165, 277, 6, -3], [142, 207, 156, 249, 7], [156, 225, 181, 277, 8, -4], [194, 243, 221, 235, 5, 2], [203, 252, 248, 221, 6, 5], [221, 259, 259, 223, 4, 4], [203, 328, 236, 288, 7, 5], [277, 329, 309, 274, 5]]);
+  });
+  // White lip, blunt muzzle and the gold of the iris under a pale orbital ridge.
+  fill(c, INK, 'M29,226 Q34,212 46,220 Q52,225 44,233 L35,234 Z M35,231 Q49,237 71,228 L59,235 L48,237 L39,235 Z');
+  oval(c, BONE, 36, 223, 2.7, 1.8);
+  fill(c, INK, 'M98,172 Q116,154 136,168 Q124,194 98,172 Z');
+  oval(c, '#ffb52c', 117, 172, 8, 6);
+  oval(c, INK, 118, 173, 7, 2.8);
+  oval(c, BONE, 114, 169, 2.3);
+  engrave(c, '#ffdd94', [[96, 162, 133, 159, 6, -3], [48, 213, 77, 171, 4, -4]]);
+  keyed(c, INK, 2.5, [[TAN, 'M169,151 Q188,134 222,144 Q215,179 183,172 Z']]);
+  fill(c, BROWN, 'M175,154 Q192,144 214,149 L203,153 L204,156 L191,155 L199,159 L181,163 Z');
+
+  // The coil narrows towards the ear. Score each growth ring across the curved face, leaving its leading edge in light.
+  const horn = (t: number, k: number): P => {
+    const a = -2.97 + t * 6.08;
+    const r = 75 - 12 * t - 41 * t ** 3 + k * (27 * (1 - t ** 1.5) + 1.4);
+    return [190 + Math.cos(a) * r, 159 + Math.sin(a) * r];
+  };
+  const stripe = (a: number, b: number) => 'M' + [
+    ...times(65, i => horn(i / 64, a)), ...times(65, i => horn(1 - i / 64, b)),
+  ].join(' L') + ' Z';
+  const coil = stripe(-1, 1);
+  keyed(c, INK, 3.2, [[BROWN, coil]]);
+  fill(c, '#d17a36', stripe(-0.67, 0.94));
+  fill(c, '#ffc867', stripe(-0.32, 0.8));
+  fill(c, '#ffecac', stripe(0.27, 0.68));
+  inside(c, coil, () => {
+    const scores = (offset: number, width: number) => times(25, (i): Cut => {
+      const t = (i + 0.45) / 25 + offset;
+      return [...horn(t, -1), ...horn(t, 1), width * (1 - t * 0.8), 4.5 * (1 - t)];
+    });
+    engrave(c, '#fff5c4', scores(0.011, 3.2));
+    engrave(c, '#793729', scores(0, 5.2));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 9. Cathedral Reach
+
+function cathedral(c: Ctx): void {
+  const [NIGHT, WALL, REEF, BLUE, LIGHT, SUN] = ['#0b1733', '#163458', '#105474', '#07859a', '#76e2dc', '#fff7cf'];
+  sky(c, '#ee825e', 191, 122, [[144, '#f99760'], [106, '#ffb669'], [71, '#ffce73']]);
+  engrave(c, '#fff39d', fan(191, 122, 38, 67, 0, TAU * 35 / 36, 36, 3.5));
+
+  // Beyond the mouth, ridges and a last sliver of sea.
+  fill(c, '#af6271', 'M28,126 L111,154 L127,147 L136,152 L149,145 L165,159 L171,158 L191,170 L225,139 L254,135 V214 H28 Z');
+  fill(c, SUN, 'M117,152 L127,147 L136,152 L149,145 L159,154 L149,150 L145,155 L143,151 L137,155 Z');
+  fill(c, '#695380', 'M69,133 L100,143 L122,163 L153,173 L191,178 L235,149 L268,145 V215 H57 Z');
+  fill(c, '#315277', 'M60,153 L101,161 L119,175 L143,179 L156,188 H210 L242,159 L286,142 V215 H60 Z');
+  fill(c, '#ffc664', 'M84,194 L111,186 H225 V220 H84 Z');
+  box(c, '#22acb3', LEFT, 193, WIDE, 137);
+  engrave(c, LIGHT, strew(25, 196, 260, 50, 2.5));
+
+  // A shaft past a notch in the crown, falling across the launch and breaking up at its bow.
+  fill(c, '#ffdc68', 'M223,64 L242,83 L157,245 L91,243 Z');
+  fill(c, '#fff49a', 'M224,71 L240,82 L146,244 L104,243 Z');
+  fill(c, '#fff9dd', 'M235,76 L136,239 L118,239 Z');
+  oval(c, SUN, 191, 122, 32);
+  engrave(c, SUN, glints(141, 195, 246, 40, 121, 9, 4));
+
+  // The vault, from the reflected rim back to the deepest recesses.
+  const mouth = 'M0,212 L105,201 L94,180 L102,158 L98,140 L111,111 L131,100 L143,83 L172,76 L198,83 L204,80 L218,98 L232,112 L229,124 L236,145 L237,159 L246,170 L229,194 L330,208 V8 H0 Z';
+  line(c, '#ffd376', 5, mouth);
+  fill(c, BLUE, mouth);
+  fill(c, REEF, 'M7,218 L92,201 L77,174 L87,135 L81,142 L93,111 L118,96 L144,70 L119,80 L166,61 L204,71 L177,55 L222,65 L240,95 L251,143 L261,160 L241,199 L320,212 V11 H7 Z');
+  fill(c, WALL, 'M0,222 L89,210 L61,178 L68,136 L60,141 L76,102 L103,84 L111,72 L165,46 L122,53 L184,28 L207,43 L234,47 L274,125 L256,71 L293,138 L248,211 L320,223 V6 H0 Z');
+  fill(c, NIGHT, 'M5,221 L47,213 L31,172 L49,127 L39,134 L59,95 L94,75 L69,80 L111,50 L177,22 L138,28 L100,42 L122,13 H4 Z M183,13 L225,36 L245,40 L266,77 L248,32 L295,104 L297,154 L278,187 L281,200 L258,215 L318,232 V5 H229 Z');
+  fill(c, NIGHT, 'M43,209 L38,185 L54,170 L75,194 L70,192 L91,207 Z M312,173 L274,183 L259,198 L242,204 L222,211 L311,232 Z');
+  fill(c, REEF, 'M117,102 L122,122 L126,99 L129,107 L132,92 Z M220,87 L216,118 L208,88 L204,97 L202,79 Z');
+  fill(c, NIGHT, 'M67,91 L76,119 L79,89 L85,132 L92,82 L97,101 L102,69 Z M231,35 L241,84 L245,66 L250,93 L254,62 Z');
+  engrave(c, BLUE, [[35, 165, 70, 106, 4, -4], [102, 91, 151, 59, 4, -4], [267, 180, 290, 120, 4, -6], [220, 62, 253, 113, 3, -5]]);
+  engrave(c, LIGHT, [[81, 180, 94, 134, 3, -3], [117, 103, 138, 85, 3], [235, 109, 245, 153, 3], [233, 193, 245, 166, 4]]);
+
+  // Sea-blue shadows and the wavering reflections.
+  fill(c, BLUE, 'M7,200 L112,198 L75,205 L108,210 L69,217 L100,229 L77,232 L122,241 L71,246 L130,259 L140,294 L212,261 L202,249 L253,226 L207,210 L238,191 L315,199 V343 H7 Z');
+  fill(c, REEF, 'M13,195 L93,201 L65,209 L78,213 L40,219 L100,244 L71,250 L100,265 L91,271 L168,321 L242,250 L226,244 L267,232 L239,222 L270,213 L223,205 L312,187 V345 H8 Z');
+  fill(c, NIGHT, 'M0,201 L77,210 L45,219 L65,230 L34,238 L75,258 L40,260 L86,289 L72,292 L138,325 L187,327 L234,295 L229,288 L276,254 L256,251 L296,229 L258,222 L318,205 V351 H0 Z');
+  engrave(c, BLUE, strew(18, 229, 330, 62, 2.7));
+  engrave(c, '#0e5776', strew(19, 253, 333, 48, 3.5));
+  engrave(c, LIGHT, [[61, 215, 121, 215, 2.7], [169, 209, 237, 209, 3], [208, 233, 267, 233, 3], [69, 282, 139, 282, 2.8]]);
+  engrave(c, '#ffe36d', glints(140, 247, 332, 112, 46, 10, 4));
+  engrave(c, '#fa6c39', glints(158, 266, 294, 86, 42, 4, 5.7));
+  engrave(c, SUN, [[64, 228, 116, 228, 2.6], [155, 222, 204, 222, 3.7], [99, 207, 138, 207, 3.4]]);
+
+  // Low, swept windshield and one person steering into the light.
+  fill(c, NIGHT, 'M121,243 L124,224 Q132,217 139,225 L143,231 L149,230 L148,234 L141,236 L138,242 Z');
+  oval(c, NIGHT, 135, 217, 6.4);
+  fill(c, NIGHT, 'M130,215 Q136,208 146,215 Z M133,217 L141,216 L143,219 L139,220 Z');
+  keyed(c, NIGHT, 2.7, [
+    [LIGHT, 'M140,241 L150,220 H161 L181,239 Z'],
+    ['#ff6424', 'M88,235 Q144,241 219,225 Q209,250 173,257 H104 Z'],
+  ]);
+  fill(c, '#c72b28', 'M97,246 Q148,254 213,235 Q193,257 171,257 H104 Z');
+  line(c, SUN, 4, 'M94,239 Q143,245 211,230 M159,222 L168,234');
+  fill(c, SUN, 'M57,261 L19,249 L72,254 L62,244 Q91,253 125,253 L153,258 L129,261 L189,263 L222,257 L188,266 Z M77,246 L65,236 L96,250 Z M200,254 L227,239 L214,251 L249,248 Z');
+  engrave(c, LIGHT, [[34, 267, 156, 270, 4], [165, 266, 237, 254, 3.7, 2], [24, 242, 79, 256, 3.4]]);
+}
+
+// ---------------------------------------------------------------------------
+// 10. Sky Tram
+
+function skyTram(c: Ctx): void {
+  const [NAVY, FIR, ICE, SNOW, RED, WINE, CREAM] = ['#142140', '#254773', '#91dce3', '#fffbe9', '#e52b22', '#991734', '#ffe8b0'];
+  sky(c, '#2072ad', 234, 95, [[214, '#2e96bf'], [154, '#55bbce'], [99, '#9cdbd8'], [63, '#ffd262'], [35, '#fff8c5']]);
+  engrave(c, SNOW, fan(234, 95, 39, 60, 0, TAU * 31 / 32, 32, 3.4));
+  engrave(c, SNOW, [[12, 90, 96, 90, 8], [39, 81, 141, 81, 6], [66, 74, 114, 74, 3.5], [249, 111, 312, 111, 5], [271, 103, 306, 103, 4]]);
+
+  // Blue shadows laced through the snowfields.
+  fill(c, SNOW, 'M7,174 L84,119 L113,132 L132,112 L170,148 L201,123 L217,126 L247,83 L321,164 V335 H7 Z');
+  fill(c, '#709dce', 'M16,180 L84,119 L68,141 L79,137 L33,199 Z M84,119 L113,132 L132,112 L114,159 L99,135 Z M123,190 L201,123 L217,126 L247,83 L201,201 Z M247,83 L321,164 L310,206 L274,147 L283,168 L258,133 L250,136 Z');
+  fill(c, '#42669e', 'M222,174 L247,83 L238,143 L231,149 L233,170 L230,202 Z M253,108 L263,131 L274,134 L291,163 L281,155 L296,189 L275,165 L265,161 Z M276,114 L315,160 V174 Z');
+  fill(c, SNOW, 'M198,149 L226,119 L220,136 L240,107 L221,156 L219,143 L185,177 Z M248,151 L252,124 L258,151 L266,161 L277,183 L256,161 L258,178 Z');
+  fill(c, '#3b628f', 'M1,167 L67,222 L131,261 L166,261 L229,229 L307,171 V271 L175,294 L14,242 Z');
+  fill(c, ICE, 'M117,330 L272,226 L307,187 V244 L168,330 Z');
+  fill(c, FIR, times(29, i => {
+    const base = 299 - Math.abs(14 - i) * 4;
+    return fir(13 + 10.5 * i, base - 20 - 36 * spread(i)[0], base + 22, 11);
+  }).join(' '));
+  fill(c, FIR, 'M18,238 Q89,261 163,295 Q212,282 308,232 V342 H15 Z');
+  fill(c, NAVY, times(20, i => {
+    const base = 329 - Math.abs(i - 9) * 4;
+    return fir(15 + i * 15.7, base - 26 - 39 * spread(i + 2)[0], base + 10, 16);
+  }).join(' '));
+  fill(c, NAVY, 'M5,279 L179,317 L312,281 V346 H5 Z');
+  fill(c, '#6394bd', 'M6,288 Q166,339 320,268 V345 H6 Z');
+  fill(c, SNOW, 'M66,304 C116,322 198,299 240,291 L224,301 L242,297 L229,304 L246,303 L232,314 L209,309 L104,325 L45,319 Z');
+  engrave(c, '#659ec4', [[57, 302, 152, 310, 3, 4], [158, 316, 218, 309, 2, -2]]);
+  fill(c, NAVY, 'M13,236 L66,306 L76,334 V343 H14 Z M308,240 L239,302 L223,342 H312 Z');
+  for (const [x, h] of [[20, 140], [42, 103], [67, 56], [239, 62], [264, 96], [299, 154]]) {
+    fill(c, NAVY, fir(x, 340 - h, 340, 0.19 * h));
+  }
+
+  // The uphill cable, carriage wheels and hinged hanger.
+  line(c, FIR, 2.4, 'M0,168 L320,-11');
+  line(c, NAVY, 5, 'M0,159 L320,-20');
+  place(c, 145, 78, 1, -0.51, () => {
+    for (const x of [-25, -13, 13, 25]) {
+      oval(c, NAVY, x, -4, 6.5);
+      oval(c, SNOW, x, -4, 2);
+    }
+    line(c, NAVY, 10, 'M-29,5 H29');
+    line(c, ICE, 2.5, 'M-28,4 H28');
+  });
+  line(c, NAVY, 14, 'M148,82 V139');
+  line(c, ICE, 4.5, 'M145,85 V135');
+  line(c, NAVY, 4.6, 'M99,150 L148,105 L194,135');
+  oval(c, NAVY, 148, 83, 8);
+  oval(c, RED, 148, 83, 4);
+  box(c, RED, 139, 101, 18, 7);
+
+  // The livery dips to a chevron between the headlamps.
+  const car = 'M50,148 L169,122 Q176,120 185,122 L243,134 Q250,137 249,148 L244,232 Q243,247 234,249 L185,263 Q174,266 164,263 L60,237 Q49,234 48,224 L42,158 Q41,150 50,148 Z';
+  keyed(c, SNOW, 6, [[NAVY, car]]);
+  line(c, NAVY, 3.4, car);
+  fill(c, RED, 'M41,151 L63,140 L168,117 Q176,115 190,118 L232,127 L247,137 L178,124 Z');
+  fill(c, CREAM, 'M48,148 L68,140 L167,118 L182,118 L162,124 Z');
+  fill(c, RED, 'M49,202 L146,206 L178,216 L245,206 L244,236 Q243,245 233,247 L181,259 Q177,261 168,259 L60,234 Q53,231 51,226 Z');
+  fill(c, WINE, 'M178,216 L245,206 L244,236 Q243,245 233,247 L178,260 Z');
+  fill(c, '#ff4927', 'M178,216 L245,206 L244,224 L211,239 L178,240 Z');
+  fill(c, WINE, 'M52,220 L178,247 V260 L59,234 Z');
+  fill(c, CREAM, 'M50,211 L108,225 L151,224 L177,232 L212,236 L244,220 L244,226 L212,242 L178,243 L94,229 L51,216 Z');
+  line(c, NAVY, 2.5, 'M52,220 L178,247 L242,231 M82,202 L85,240 M115,204 L117,248');
+  for (const [x, y] of [[193, 243], [231, 233]]) {
+    oval(c, NAVY, x, y, 6.6);
+    oval(c, SNOW, x, y, 4.2);
+  }
+
+  // One reflection across the panes, broken by the dividing posts.
+  const glass = 'M49,169 Q49,164 54,163 L73,160 Q78,159 78,164 L80,198 L52,197 Z M84,164 Q84,159 89,158 L111,155 L113,199 L86,198 Z M117,154 L140,150 Q145,149 145,154 L146,201 L119,199 Z M151,154 Q151,148 156,147 L174,144 V210 L152,202 Z M181,144 L236,152 Q243,153 243,160 L240,195 Q240,202 234,203 L186,211 Q180,212 180,206 Z';
+  fill(c, '#4189a3', glass);
+  inside(c, glass, () => {
+    fill(c, ICE, 'M43,157 L177,125 L249,144 V169 L218,159 L175,164 L113,171 L52,184 Z');
+    fill(c, '#184471', 'M30,204 L79,186 L96,189 L116,177 L134,180 L150,169 L181,193 L213,179 L228,187 L257,165 V224 H30 Z');
+    for (const [x, y] of [[67, 183], [133, 179], [198, 186]]) {
+      oval(c, NAVY, x, y, 6.5, 8);
+      oval(c, NAVY, x, y + 26, 13, 20);
+    }
+    fill(c, 'rgba(252,252,225,0.62)', 'M70,149 L86,147 L48,198 Z M141,139 L168,136 L108,209 L93,209 Z M223,134 L239,134 L183,187 L183,175 Z M236,145 L245,146 L213,175 Z');
+  });
+  place(c, 111, 141, 0.29, -0.19, () => letter(c, SNOW, 'KESTREL', 0, 0, 172));
+  line(c, CREAM, 2.8, 'M57,157 L72,154 M148,140 L165,137 M191,135 L200,136 M225,141 L235,142');
+  oval(c, NAVY, 143, 225, 11);
+  ring(c, CREAM, 1.6, 143, 225, 11);
+  fill(c, CREAM, 'M134,221 L141,223 L143,220 L145,223 L152,221 L146,227 L143,227 L143,231 L140,227 Z');
+}
+
+// ---------------------------------------------------------------------------
+// 11. Polar Night
+
+function polarNight(c: Ctx): void {
+  const [MIDNIGHT, BLUE, LILAC, ICE, GOLD, MILK] = ['#101732', '#244374', '#6260a0', '#8ce5e7', '#ffaf47', '#fff2cd'];
+  sky(c, '#111739', 80, 146, [[233, '#19204a'], [151, '#252860'], [88, '#353e83'], [53, '#4f5793'], [31, '#7389b2'], [18, MILK]]);
+  oval(c, '#7389b2', 72, 139, 16);
+
+  // The hem of the aurora in green, with fine upright cuts reaching up through the violet fringe.
+  const hem = 'M-9,141 C63,133 106,39 165,64 C195,77 128,116 183,121 C243,125 271,55 335,47';
+  const veil = hem + ' V-32 H-9 Z';
+  inside(c, veil, () => {
+    line(c, '#4c3a86', 166, hem);
+    line(c, '#235184', 128, hem);
+    line(c, '#087783', 98, hem);
+    line(c, '#0ca583', 62, hem);
+    line(c, '#3ce698', 32, hem);
+    line(c, '#aff98f', 12, hem);
+    engrave(c, 'rgba(193,255,182,0.34)', times(57, (i): Cut => {
+      const x = 12 + 5.3 * i;
+      const [u, v] = spread(i + 10);
+      return [x - 17, 78 * u - 26, x + 1, 132 + v * 10, 1.5 + 4 * v];
+    }));
+    engrave(c, 'rgba(13,37,82,0.36)', times(31, (i): Cut => {
+      const x = 16 + 9.5 * i;
+      return [x - 20, 12, x, 74 + 69 * spread(i + 5)[0], 4.3];
+    }));
+  });
+  line(c, '#d3fc93', 2.4, hem);
+  fill(c, '#115f74', 'M193,147 C233,138 277,82 309,101 V80 C266,80 241,129 193,147 Z');
+  fill(c, '#1db993', 'M217,135 C266,110 276,84 309,99 V92 C274,78 268,108 217,135 Z');
+  stars(c, MILK, [[80, 34, 5], [39, 99, 3.1], [135, 86, 4.8], [207, 33, 4], [249, 56, 5.8], [179, 143, 4.4], [278, 128, 4.4], [44, 136, 3.7], [116, 139, 3]]);
+  for (let i = 0; i < 22; i++) {
+    const [u, v] = spread(i);
+    oval(c, '#def3ee', 24 + u * 272, 24 + v * 133, 1 + (i % 3) * 0.27);
+  }
+
+  // Moonlit ridge and the firs below it.
+  fill(c, LILAC, 'M10,166 L58,206 L102,175 L129,183 L164,163 L192,182 L216,155 L242,172 L276,150 L312,171 V300 H10 Z');
+  fill(c, BLUE, 'M12,142 L68,209 L108,161 L122,167 L143,131 L166,159 L177,174 L206,187 L239,140 L278,159 L321,212 V313 H12 Z');
+  fill(c, ICE, 'M87,187 L108,161 L122,167 L143,131 L166,159 L149,148 L157,167 L143,148 L131,177 L128,171 L119,179 L108,168 Z M214,176 L239,140 L278,159 L252,155 L241,148 L230,166 L234,154 Z');
+  fill(c, MIDNIGHT, 'M8,162 L65,212 L117,177 L143,149 L173,185 L203,190 L261,165 L318,188 V311 H8 Z');
+  engrave(c, BLUE, [[96, 203, 137, 170, 5], [154, 170, 182, 213, 9], [234, 194, 271, 173, 6], [23, 192, 70, 231, 6]]);
+  fill(c, '#205274', times(28, i => fir(12 + i * 11, 187 + 40 * spread(i)[0], 264, 13)).join(' '));
+  fill(c, MIDNIGHT, times(18, i => fir(11 + i * 18, 201 + 38 * spread(i)[1], 285, 18)).join(' '));
+  fill(c, BLUE, 'M9,249 L155,282 L310,248 V344 H9 Z');
+  fill(c, '#68a2c3', 'M82,279 Q181,268 313,283 V340 H14 V326 Z');
+
+  // Three joined gables, the chimney and the last windows still burning.
+  fill(c, '#a8dbdf', 'M226,183 C225,172 194,174 198,161 C202,148 221,158 222,147 Q225,155 211,157 C194,161 223,165 227,171 Q232,176 226,183 Z');
+  box(c, MIDNIGHT, 215, 180, 21, 44);
+  box(c, '#b55058', 218, 185, 11, 36);
+  line(c, '#622741', 1.6, 'M218,193 H230 M218,202 H230');
+  box(c, MIDNIGHT, 212, 178, 27, 9);
+  box(c, MILK, 213, 178, 25, 4);
+  fill(c, '#8a4354', 'M111,275 V240 L142,211 L157,216 L192,184 L226,215 L243,211 L270,240 V275 Z');
+  fill(c, MIDNIGHT, 'M115,275 V242 H151 L191,196 L234,242 H267 V275 Z');
+  for (const x of [114, 227]) {
+    box(c, '#ef6136', x, 243, 42, 26);
+    box(c, GOLD, x + 2, 244, 38, 20);
+    box(c, MILK, x + 3, 246, 36, 12);
+    line(c, '#612637', 3.4, `M${x + 14},243 V271 M${x + 28},243 V271 M${x},255 H${x + 42}`);
+  }
+  fill(c, '#be453a', 'M163,273 V236 L191,204 L220,236 V273 Z');
+  fill(c, GOLD, 'M170,274 V238 L191,214 L212,238 V274 Z');
+  fill(c, MILK, 'M174,270 V238 L191,219 L208,238 V270 Z');
+  line(c, '#59283c', 4, 'M164,238 H219 M184,225 V272 M200,225 V272');
+  const roof = 'M104,241 L137,208 L155,224 L191,184 L227,224 L244,208 L278,241';
+  line(c, MIDNIGHT, 14, roof);
+  line(c, ICE, 6, roof);
+  line(c, MILK, 3.8, 'M105,238 L137,205 M153,222 L191,181 M228,221 L244,205');
+  box(c, MIDNIGHT, 108, 270, 166, 8);
+  fill(c, '#f3804c', 'M119,278 H149 L117,291 H86 Z M172,278 H209 L224,308 H114 Z M229,278 H258 L286,290 H237 Z');
+  fill(c, GOLD, 'M179,278 H206 L206,290 H153 Z');
+  fill(c, '#a1cadf', 'M8,308 Q155,289 314,317 V336 H8 Z');
+  fill(c, BLUE, 'M9,286 Q73,299 167,312 L103,314 L127,322 H12 Z M309,278 L199,317 L253,312 L185,332 H313 Z');
+  for (const [x, y, w] of [[25, 145, 42], [63, 188, 30], [87, 226, 20], [292, 196, 34], [310, 119, 26]]) {
+    fill(c, MIDNIGHT, fir(x, y, 350, w));
+  }
+  engrave(c, MIDNIGHT, [[169, 332, 169, 323, 6], [180, 321, 181, 314, 5], [174, 312, 177, 306, 4], [186, 304, 186, 299, 3]]);
+}
+
+// ---------------------------------------------------------------------------
 // The sheet they all share
 
 const [OVER, UNDER] = ['A5.75,5.75 0 0 1', 'A5.75,5.75 0 0 0'];
 /** The alphabet: every letter's width, and its strokes, 5 wide on a body 26 high. Slanted strokes run past the body, which trims them. */
 const LETTERS: Readonly<Record<string, readonly [wide: number, d: string]>> = {
   ' ': [7, ''],
+  "'": [6, 'M3,0 L2,9'],
   7: [14, 'M0,2.5 H10.8 L3.4,30'],
   A: [16.5, `M2.5,26 V8.25 ${OVER} 14,8.25 V26 M2.5,16.5 H14`],
   C: [16.5, `M14,8.25 ${UNDER} 2.5,8.25 V17.75 ${UNDER} 14,17.75`],
@@ -769,10 +1073,14 @@ const STAMPS: readonly Stamp[] = [
   { name: 'CEDAR MARKET', ink: '#14585c', draw: cedarMarket },
   { name: 'TIDEGLASS', ink: '#083a50', draw: tideglass },
   { name: 'KILN POINT', ink: '#33295c', draw: kilnPoint },
+  { name: "RAM'S LEDGE", ink: '#632c25', draw: ramsLedge },
+  { name: 'CATHEDRAL', ink: '#0f3751', draw: cathedral },
+  { name: 'SKY TRAM', ink: '#9f2435', draw: skyTram },
+  { name: 'POLAR NIGHT', ink: '#18385a', draw: polarNight },
 ];
 
 /**
- * Stamp `id` (0 to 7, in the order of STAMPS), its top left corner at (x, y), `width` wide and 1.25 `width` tall with its
+ * Stamp `id` (0 to 11, in the order of STAMPS), its top left corner at (x, y), `width` wide and 1.25 `width` tall with its
  * perforations. Nothing is drawn outside the paper, nor for any other id.
  */
 export function drawStamp(c: CanvasRenderingContext2D, id: number, x: number, y: number, width: number): void {

@@ -1,5 +1,5 @@
 import type { PhotoSession } from '../../render/photo';
-import { POSTCARDS } from '../../render/postcards';
+import { COAST, HIGH_COUNTRY, POSTCARDS, tourOf } from '../../render/postcards';
 import { padGlyph, type PadButton } from '../glyphs';
 import { escapeHtml } from '../hud';
 import { album, develop, expose, saveSheet, type Print } from './album';
@@ -36,12 +36,21 @@ export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number
     b.onclick = () => { ctx.host.click(); action(); };
     return b;
   }
+  const tours = [COAST, HIGH_COUNTRY];
+  const last = new Map(tours.map(tour => [tour, tour === tourOf(current) ? current : tour.first]));
+  const nav = h('div', 'album-tours');
+  const tabs = tours.map((tour, i) => {
+    const tab = button(i ? tour.name + ' ›' : '‹ ' + tour.name, () => select(last.get(tour)!));
+    tab.ariaLabel = tour.name;
+    return tab;
+  });
+  nav.append(...tabs);
   const rows = POSTCARDS.map(({ name }, i) => {
-    const item = button(`<span>0${i + 1}</span>${name}<i></i>`, () => select(i));
+    const item = button(`<span>${String(i + 1).padStart(2, '0')}</span>${name}<i></i>`, () => select(i));
     item.ariaLabel = name;
     return item;
   });
-  side.append(title, ...rows);
+  side.append(title, nav, ...rows);
   page.append(card, note, actions);
   book.append(side, page);
   el.append(book);
@@ -52,13 +61,24 @@ export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number
     return '<kbd>' + escapeHtml(label) + '</kbd>';
   }
 
+  function total(id: number): number {
+    const tour = tourOf(id);
+    let n = 0;
+    for (let i = tour.first; i < tour.first + tour.count; i++) if (photos.has(i)) n++;
+    return n;
+  }
+
   function refresh(): void {
     device = ctx.device;
     const saved = photos.get(current);
     const live = match === current && preview && shot;
     const place = POSTCARDS[current];
-    count.textContent = photos.size + ' / ' + POSTCARDS.length;
+    const tour = tourOf(current);
+    const collected = total(current);
+    count.textContent = collected + ' / ' + tour.count;
+    tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(tours[i] === tour)));
     rows.forEach((b, i) => {
+      b.hidden = tourOf(i) !== tour;
       b.classList.toggle('selected', current === i);
       b.setAttribute('aria-pressed', String(current === i));
       b.querySelector('i')!.textContent = photos.has(i) ? '✓' : match === i ? '●' : '';
@@ -81,11 +101,12 @@ export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number
     } else if (saved) {
       actions.append(button(key('KeyV', 'r3') + 'Save PNG', save), button(key('KeyF', 'l3') + 'Remove', remove));
     }
-    if (photos.size === POSTCARDS.length) actions.append(button(key('KeyC', 'y') + 'Save set', poster));
+    if (collected === tour.count) actions.append(button(key('KeyC', 'y') + 'Save set', poster));
   }
 
   function select(i: number): void {
-    current = (i + POSTCARDS.length) % POSTCARDS.length;
+    current = i;
+    last.set(tourOf(i), i);
     if (!busy) message = '';
     refresh();
   }
@@ -113,7 +134,7 @@ export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number
       if (print) {
         await load(print);
         preview = false;
-        message = photos.size === POSTCARDS.length ? 'All eight collected · Your poster is ready' : 'Kept in this browser · ' + POSTCARDS[id].name;
+        message = total(id) === tourOf(id).count ? tourOf(id).name + ' complete · Your poster is ready' : 'Kept in this browser · ' + POSTCARDS[id].name;
       } else {
         photos.get(id)?.image.close();
         photos.delete(id);
@@ -142,7 +163,8 @@ export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number
     if (!busy && photos.has(current) && !(match === current && preview)) saveSheet(card, current);
   }
   function poster(): void {
-    if (!busy && photos.size === POSTCARDS.length) saveSheet(contactSheet(photos));
+    const tour = tourOf(current);
+    if (!busy && total(current) === tour.count) saveSheet(contactSheet(photos, tour), tour === COAST ? 'Postcard set' : tour.name);
   }
 
   ctx.push({
@@ -150,9 +172,10 @@ export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number
     tick() { if (ctx.device !== device) refresh(); },
     input(ui) {
       if (ui.back || ui.pause || ui.map) return ctx.pop();
-      if (ui.up || ui.left) select(current - 1);
-      else if (ui.down || ui.right) select(current + 1);
-      else if (ui.digit && ui.digit <= rows.length) select(ui.digit - 1);
+      const tour = tourOf(current);
+      if (ui.left || ui.right) select(last.get(tour === COAST ? HIGH_COUNTRY : COAST)!);
+      else if (ui.up || ui.down) select(tour.first + (current - tour.first + (ui.up ? -1 : 1) + tour.count) % tour.count);
+      else if (ui.digit && ui.digit <= tour.count) select(tour.first + ui.digit - 1);
       else if (ui.tab || ui.padX) compare();
       else if (ui.confirm) store();
       else if (ui.camera) save();

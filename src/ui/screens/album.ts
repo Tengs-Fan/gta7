@@ -10,7 +10,7 @@ export interface Print {
 
 const STORE = 'prints';
 
-/** Read the eight slots, or commit one replacement/removal before reporting success. */
+/** Read the album, or commit one replacement/removal before reporting success. */
 export function album(change?: Print | number): Promise<Print[]> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open('gta7.postcards', 1);
@@ -49,12 +49,12 @@ export function develop(canvas: HTMLCanvasElement, id: number, time: string): Pr
   });
 }
 
-export function saveSheet(canvas: HTMLCanvasElement, id?: number): void {
+export function saveSheet(canvas: HTMLCanvasElement, id: number | string): void {
   canvas.toBlob(blob => {
     if (!blob) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.download = 'Saint-Azur - ' + (id === undefined ? 'Postcard set' : POSTCARDS[id].name) + '.png';
+    a.download = 'Saint-Azur - ' + (typeof id === 'string' ? id : POSTCARDS[id].name) + '.png';
     a.href = url;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1500);

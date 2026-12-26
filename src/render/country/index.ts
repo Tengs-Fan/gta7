@@ -47,6 +47,7 @@ import { buildPassWatch } from './passWatch';
 import { buildSouthCove, hangJuniperBell } from './southCove';
 import { setLandTier, shoreStones, type LandMap } from './land';
 import { CountryLife } from './life';
+import { CliffView } from './life/cliff';
 import { PlacesKit } from './kit';
 import { buildLake } from './lake';
 import { buildOddities } from './oddities';
@@ -127,6 +128,7 @@ export class CountryView {
   readonly camp: Campfire;
   readonly lodgeFire?: LodgeFire;
   readonly tracks?: KestrelTracks;
+  readonly cliff?: CliffView;
   /** The drive-in's cars flash their lights at a horn (driveInShush). */
   readonly shush: (time: number) => void;
 
@@ -153,6 +155,8 @@ export class CountryView {
       buildCavern(this);
       this.animated.push(buildHighline(this), buildKestrelTrail(this), buildKestrelDeck(this), buildMountainSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
       this.lodgeFire = new LodgeFire(this);
+      this.cliff = new CliffView(wind);
+      this.moving.add(this.cliff.group);
       this.tracks = new KestrelTracks();
       this.moving.add(this.tracks.mesh);
       this.animated.push(buildKestrelCounter(this), buildSkyTram(this), buildKestrelPoster(this, POSTER_FRAME, TRAM_STOPS[0].y), buildHall(this));
@@ -339,6 +343,7 @@ export class CountryView {
   }
 
   dispose(): void {
+    this.cliff?.dispose();
     const geos = new Set<THREE.BufferGeometry>();
     const mats = new Set<THREE.Material>();
     this.group.traverse((o) => {

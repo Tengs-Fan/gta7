@@ -506,6 +506,8 @@ export class GameRenderer {
     yield 0.2;
     this.country = new CountryView(world, this.city, this.props.windUniforms, this.software);
     this.cameraCtl.lookout.head = this.country.moving.getObjectByName('kestrel-scope-head');
+    this.cameraCtl.lookout.opalHead = this.country.moving.getObjectByName('opal-scope-head');
+    this.cameraCtl.lookout.ram = this.country.cliff?.herd.target;
     yield 0.28;
     // Auto-updating an identity root forces every static child to multiply its world
     // matrix again on every draw. Moving children still update their own matrices.
@@ -1635,7 +1637,12 @@ export class GameRenderer {
     const sim = this.sim!;
     const lens = new PhotoCamera(this.cameraCtl, sim, this.me(sim).character);
     this.photo = lens;
-    const views = subjects(sim.world, this.country.moving.getObjectByName('tideglass-hall'));
+    const { moving, cliff } = this.country;
+    const views = subjects(sim.world, moving.getObjectByName('tideglass-hall'), {
+      ram: cliff?.group.visible ? cliff.herd.target : undefined,
+      cabins: moving.getObjectsByProperty('name', 'kestrel-cabin'),
+      northernLights: this.env.sea.uAurora.value.x > 0.32,
+    });
     const rush = this.finish?.rush ?? 0;
     if (this.finish) this.finish.rush = 0;
     return {
@@ -1662,6 +1669,7 @@ export class GameRenderer {
     const cam = this.cameraCtl.camera;
     const photo = this.photo;
     this.preparedCar = undefined;
+    this.country.cliff?.update(photo ? 0 : dt, cam.position, sim);
     if (photo) photo.apply();
     else if (sim) this.cameraCtl.update(dt, sim, aiming);
     const hours = sim ? sim.clock.hours : 17.5;
@@ -1723,7 +1731,11 @@ export class GameRenderer {
     // From the telescope Cedar Harbour is over a kilometre away. Lift the far haze
     // in clear daylight. The weather and sunset keep their lower visibility.
     if (this.cameraCtl.lookout.active && !this.software) {
-      this.env.fog.far *= 1 + 0.23 * (1 - night) * (1 - this.hazy) * (1 - rain);
+      const clear = (1 - night) * (1 - this.hazy) * (1 - rain);
+      // Opal is down in the pass, below the layer where Kestrel gets its
+      // height bonus. Give both telescopes a clear view of Coyote Ridge.
+      const gain = sim?.interactions.lookout === 'opal' ? 0.76 : 0.23;
+      this.env.fog.far *= 1 + gain * clear;
     }
     if (this.cameraCtl.lookout.active) {
       this.cameraCtl.lookout.visibility = this.hazy > 0.5 ? this.env.fog.far : Infinity;

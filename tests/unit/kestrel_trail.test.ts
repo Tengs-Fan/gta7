@@ -2,13 +2,17 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { clamp } from '../../src/core/math';
 import { CameraController } from '../../src/render/camera';
-import { kestrelTrailGeometry } from '../../src/render/country/kestrelTrail';
+import { kestrelTrailGeometry, opalScopeGeometry } from '../../src/render/country/kestrelTrail';
 import { Sim } from '../../src/sim/sim';
 import { colliderDist, StaticGrid } from '../../src/world/colliders';
+import { OPAL_LOOKOUT } from '../../src/world/country/crownRoute';
+import { addCrownSafetyColliders } from '../../src/world/country/crownSafety';
 import { KESTREL_TRAIL, SUMMIT, kestrelGround, kestrelTrailEdge } from '../../src/world/country/kestrel';
 import {
-  addKestrelTrailColliders, KESTREL_SCOPE, TRAIL_BOARDS, TRAIL_METRES, kestrelLens, kestrelTrailPosts,
+  addKestrelTrailColliders, KESTREL_SCOPE, TRAIL_BOARDS, TRAIL_METRES, kestrelLens, kestrelTrailPosts, scopeLens,
 } from '../../src/world/country/kestrelTrail';
+import { OPAL_SCOPE } from '../../src/world/country/opalScope';
+import { toWorld } from '../../src/world/frame';
 import { nearestOnLine, pointsOn } from '../../src/world/outline';
 import { input, step, teleport, world } from './helpers';
 
@@ -17,6 +21,33 @@ const trail = pointsOn(KESTREL_TRAIL);
 const grid = new StaticGrid(-3776, -1024, -3188, -300, 20);
 addKestrelTrailColliders(grid);
 const geometry = kestrelTrailGeometry();
+
+it('bolts the Opal instrument to the deck, clear of both benches and the guide, with room to swing the lens', () => {
+  const { x, y, z, pivot } = OPAL_SCOPE;
+  const { head, metal } = opalScopeGeometry();
+  const stand = new THREE.Box3().setFromBufferAttribute(metal.getAttribute('position') as THREE.BufferAttribute);
+  expect(stand.min.y).toBeLessThan(y);
+  expect(stand.max.y).toBeCloseTo(pivot.y - 0.1, 3);
+  expect(new THREE.Box3().setFromBufferAttribute(head.getAttribute('position') as THREE.BufferAttribute).max.z).toBeCloseTo(0.46, 3);
+  expect(w.isFree(x, z, 0.2)).toBe(false);
+  const deck = new StaticGrid(x - 20, z - 20, x + 20, z + 20, 10);
+  addCrownSafetyColliders(deck);
+  const nearby = deck.colliders.filter(c => c.y1 > y && colliderDist(c, x, z) < 2);
+  for (const [u, v] of [[3, 2.6], [0, 2.6], [-3.45, 0.1], [3.45, 0.1]] as const) {
+    const p = toWorld(OPAL_LOOKOUT.frame, u, v);
+    expect(w.isFree(p.x, p.z, 0.35)).toBe(true);
+  }
+  let clearance = Infinity;
+  for (let yaw = -Math.PI; yaw < Math.PI; yaw += 0.1) for (let i = 0; i <= 30; i++) {
+    const lens = scopeLens(pivot, yaw, -0.84 + i * 1.48 / 30);
+    for (const c of nearby) {
+      const dy = Math.max(0, c.y0 - lens.y, lens.y - c.y1);
+      const dxz = Math.max(0, colliderDist(c, lens.x, lens.z));
+      clearance = Math.min(clearance, Math.hypot(dxz, dy));
+    }
+  }
+  expect(clearance).toBeGreaterThan(0.11);
+});
 
 describe('Mount Kestrel summit trail', () => {
   it('keeps the red markers off the walking line and measures the remaining hike along its switchbacks', () => {

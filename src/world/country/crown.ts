@@ -3,7 +3,7 @@
 import { lerp, smoothstep } from '../../core/math';
 import { SLIDES } from '../bluffs';
 import { SEABED_Y, WATER_Y } from '../constants';
-import { inPlanRect } from '../frame';
+import { frameAt, inPlanRect, localX, localZ } from '../frame';
 import { mkRect, rectContains } from '../layout';
 import { valueNoise } from './lakeland';
 import { mountainSurvey } from './mountainSurvey';
@@ -16,6 +16,9 @@ export const CROWN_BOX = mkRect(-3104, -608, -2208, 672);
 export const CROWN_STEP = 2;
 export const CROWN_PEAK = { x: -2696, z: -248 };
 export const TALON_PEAK = { x: -2682, z: 394 };
+// A sandstone spur on the north side of the lookout. The long axis runs
+// along its grass ledge and local +z faces the deck.
+export const RAM_LEDGE = frameAt(0, 0, -2552, -20, -0.62);
 export const OPAL_LAKE = { x: -2455, z: 50 };
 // The four edges run inland so the fresh water and coastal effects can blend under dry ground.
 export const OPAL_BASIN = mkRect(-2562, -100, -2348, 200);
@@ -107,6 +110,17 @@ function surveyPoint(x: number, z: number): number {
     const lip = Math.sqrt(b * b * 1.52 + a * a * 0.58) + 33 * fold + 15 * cracks + 5 * chip + spur - cove;
     const bowl = WATER_Y + (lip - 80) * (0.71 - 0.38 * smoothstep(0, 60, a));
     h = lerp(Math.min(h, Math.max(SEABED_Y, bowl)), h, smoothstep(97, 159, lip));
+  }
+  if (x > -2648 && x < -2490 && z > -114 && z < 55) {
+    // The shoulder runs down from the west to a blunt, broken nose over
+    // the water. A slight dip towards the deck exposes its grassy top.
+    const u = localX(RAM_LEDGE, x, z), v = localZ(RAM_LEDGE, x, z);
+    const ridge = v + 0.88 * Math.sin(u * 0.19) + 0.35 * chip;
+    const brow = Math.hypot(Math.max(0, -48 - u, u - 6), ridge * 1.05);
+    const lip = Math.max(0, brow - 6.9 - 0.78 * Math.cos(u * 0.24) - 0.6 * cracks);
+    const ledge = 54.65 - u * 0.105 - v * 0.132 + 0.38 * Math.sin(0.19 * u + 0.2 * v) + 0.34 * chip;
+    const face = 1.46 + 0.38 * cracks + 0.24 * chip + 0.22 * Math.sin(u * 0.81 + v * 0.33);
+    h = Math.max(h, ledge - lip * (0.31 + smoothstep(0, 8, lip) * face));
   }
   h = lerp(SEABED_Y, h, smoothstep(-9, 42 + 20 * fold, bank));
   if (z < -10 && x < CROWN_WEST + 64) h = lerp(crownSeam(z), h, smoothstep(0, 64, x - CROWN_WEST));

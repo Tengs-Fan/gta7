@@ -2,6 +2,8 @@
 // and drive-in garages (Spray Shack).
 
 import { KESTREL_SCOPE } from '../world/country/kestrelTrail';
+import { OPAL_LOOKOUT } from '../world/country/crownRoute';
+import { OPAL_SCOPE } from '../world/country/opalScope';
 import { FIREPLACE, HALL, PLATFORMS } from '../world/country/kestrelVenues';
 import { TRAM_INK, tramPrompt } from './activities/skyTram';
 import { GANGWAY, WESTWIND } from '../world/westwind';
@@ -130,7 +132,7 @@ export function gunCounter(world: StaticWorld, poi: { id: string; x: number; z: 
 export class Interactions {
   readonly markers: Marker[] = [];
   /** Only the local player can occupy the eyepiece. */
-  lookout?: boolean;
+  lookout?: 'kestrel' | 'opal' | false;
   private readonly lodge?: LodgeService;
   private readonly market?: CedarMarket;
   private readonly ferry?: LastSailing;
@@ -178,7 +180,8 @@ export class Interactions {
         });
         this.markers.push({ id: 'kestrel_lodge', kind: 'lodge', ...FIREPLACE, radius: 2, label: '', color: 0xf5ae32, ref: 'cocoa', blip: 'lodge' });
         this.markers.push({ id: 'kestrel_counter', kind: 'lodge', ...toWorld(HALL, -1.56, 0), radius: 1.52, label: '', color: 0xf5ae32, ref: 'counter' });
-        this.markers.push({ id: 'kestrel_lookout', kind: 'lookout', x: KESTREL_SCOPE.x, z: KESTREL_SCOPE.z, radius: 1.75, label: 'Press E to use the summit telescope', color: 0x64e4e5, ref: 'scope' });
+        this.markers.push({ id: 'kestrel_lookout', kind: 'lookout', x: KESTREL_SCOPE.x, z: KESTREL_SCOPE.z, radius: 1.75, label: 'Press E to use the summit telescope', color: 0x64e4e5, ref: 'kestrel' });
+        this.markers.push({ id: 'opal_lookout', kind: 'lookout', x: OPAL_SCOPE.x, z: OPAL_SCOPE.z, radius: 1.65, label: 'Press E to watch the bighorns through the telescope', color: 0xffaf55, ref: 'opal' });
         this.lodge = new LodgeService(sim);
         this.market = new CedarMarket(sim);
         this.ferry = new LastSailing(sim);
@@ -210,6 +213,8 @@ export class Interactions {
       if (m.kind === 'westwind' && Math.abs(m.x - p.pos.x) <= GANGWAY.halfWidth && p.pos.z <= m.z && p.pos.z >= WESTWIND[Number(m.ref)]!.z + GANGWAY.end) return m;
       // (Not from the roof over a shop.)
       if (d > m.radius || (m.indoors && p.pos.y > 2)) continue;
+      // The ledge below the deck is also inside the instrument's horizontal reach.
+      if (m.ref === 'opal' && (!inPlanRect(OPAL_LOOKOUT.frame, OPAL_LOOKOUT.rect, p.pos.x, p.pos.z) || Math.abs(p.pos.y - OPAL_LOOKOUT.y) > 0.4)) continue;
       if (!m.indoors && m.kind !== 'goods') return m;
       // What a shop's room has stands close together: the nearest.
       if (d < near) {
@@ -252,7 +257,7 @@ export class Interactions {
     if (m.kind === 'skyTram') return tramPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'lookout') {
       if (this.lookout) return 'Press E to leave the telescope';
-      return auroraVisible(sim.clock, sim.weather.state.cloud) ? 'Press E to see the northern lights through the summit telescope' : m.label;
+      return m.ref === 'kestrel' && auroraVisible(sim.clock, sim.weather.state.cloud) ? 'Press E to see the northern lights through the summit telescope' : m.label;
     }
     if (m.kind === 'lodge') return this.lodge?.prompt(m.ref === 'counter') ?? null;
     if (m.kind === 'westwind') return flightPrompt(sim, slot, Number(m.ref));
@@ -454,7 +459,7 @@ export class Interactions {
         sim.activities.boardTram(m.ref);
         break;
       case 'lookout':
-        this.lookout = !this.lookout;
+        this.lookout = this.lookout ? false : m.ref === 'opal' ? 'opal' : 'kestrel';
         break;
       case 'lodge':
         this.lodge?.visit(m.ref === 'counter');
@@ -556,7 +561,7 @@ export class Interactions {
   }
 
   update(dt: number): void {
-    if (this.lookout && this.current()?.kind !== 'lookout') this.lookout = false;
+    if (this.lookout && this.current()?.ref !== this.lookout) this.lookout = false;
     this.orbit?.update(dt);
     this.kitchen?.update();
     this.market?.update();

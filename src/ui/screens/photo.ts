@@ -1,6 +1,7 @@
 // A paused still. Guides, controls and status live in the menu, outside the WebGL canvas.
 import type { ViewState } from '../../sim/viewState';
 import { POSTCARDS } from '../../render/postcards';
+import { CAVERN, cavernCeiling } from '../../world/country/cavern';
 import { TIDEGLASS } from '../../world/country/inlet';
 import { mapPlaces } from '../cityMap';
 import { padGlyph, type PadButton } from '../glyphs';
@@ -11,7 +12,12 @@ import './photo.css';
 
 /** Credit a nearby named landmark in the viewfinder and filename. The Tideglass
  * label sits well south of the globe on the map, under its much larger footprint. */
-function location(sim: ViewState, x: number, z: number): string {
+function location(sim: ViewState, x: number, y: number, z: number): string {
+  if (sim.activities.job?.kind === 'skyTram') return 'Kestrel Sky Tram';
+  if (sim.world.layout.plan.name === 'lakefront') {
+    const ceiling = cavernCeiling(x, z);
+    if (Number.isFinite(ceiling) && y < ceiling) return CAVERN;
+  }
   if (sim.world.layout.plan.name === 'lakefront' && Math.hypot(x - TIDEGLASS.x, z - TIDEGLASS.z) < 85) return 'Tideglass';
   let name = sim.world.zoneName(x, z);
   let nearest = 55;
@@ -32,7 +38,7 @@ export function showPhoto(ctx: MenuCtx, postcard?: number): void {
   if (!sim || !here || !ctx.host.photo) return;
   const session = ctx.host.photo();
   const { lens, canvas } = session;
-  const place = location(sim, here.x, here.z);
+  const place = location(sim, here.x, here.y, here.z);
   const viewName = sim.interactions.lookout ? 'Telescope' : sim.activities.job?.kind === 'westwind' ? 'Flight view' : sim.activities.job?.kind === 'skyTram' ? 'Tram view' : lens.driver ? 'Driver’s seat' : 'Forward view';
   const time = sim.clock.label();
   const el = h('div', 'screen photo-screen');

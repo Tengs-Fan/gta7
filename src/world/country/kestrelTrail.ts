@@ -19,14 +19,18 @@ export const KESTREL_BENCH = frameAt(0, 0, x - 6.28, z - 0.86, 1.13);
 export const KESTREL_TABLE = frameAt(0, 0, x - 3.89, z + 4.86, Math.PI + 0.56);
 const pivot = { x: x + 1.4, y: y + 1.47, z: z + 6.6 };
 
-/** 18 cm ahead of the objective. The moving head's optical axis is local +Z. */
-export function kestrelLens(heading: number, pitch: number): V3 {
+/** Both public instruments put the eye 18 cm ahead of the objective, along the moving head's local +Z. */
+export function scopeLens(origin: V3, heading: number, pitch: number): V3 {
   const reach = 0.64 * Math.cos(pitch);
   return {
-    x: pivot.x + Math.sin(heading) * reach,
-    y: pivot.y + Math.sin(pitch) * 0.64,
-    z: pivot.z + Math.cos(heading) * reach,
+    x: origin.x + Math.sin(heading) * reach,
+    y: origin.y + Math.sin(pitch) * 0.64,
+    z: origin.z + Math.cos(heading) * reach,
   };
+}
+
+export function kestrelLens(heading: number, pitch: number): V3 {
+  return scopeLens(pivot, heading, pitch);
 }
 
 // Initial view down the channel, framing Kestrel Bridge and the headland beyond.
@@ -83,6 +87,10 @@ export function addKestrelTrailColliders(grid: StaticGrid): void {
   grid.addCircle(KESTREL_CAIRN.x, KESTREL_CAIRN.z, 0.84, y, y + 1.46, 'pillar');
   grid.addCircle(KESTREL_CAIRN.x, KESTREL_CAIRN.z, 0.27, y + 1.46, y + 2.58, 'pillar');
   grid.addPlanBox(KESTREL_CAIRN, mkRect(-1.73, -0.36, 1.73, 0.4), y + 2.47, y + 2.9, 'wall');
-  grid.addCircle(pivot.x, pivot.z, 0.19, y, y + 1.3, 'pillar');
-  grid.addCircle(pivot.x, pivot.z, 0.36, y + 1.26, y + 1.78, 'pillar');
+  addScopeColliders(grid, KESTREL_SCOPE);
+}
+
+export function addScopeColliders(grid: StaticGrid, { x, y, z, pivot }: typeof KESTREL_SCOPE): void {
+  grid.addCircle(x, z, 0.19, y, pivot.y - 0.17, 'pillar');
+  grid.addCircle(x, z, 0.36, pivot.y - 0.21, pivot.y + 0.31, 'pillar');
 }

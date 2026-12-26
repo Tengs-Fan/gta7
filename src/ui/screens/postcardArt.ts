@@ -1,5 +1,5 @@
 // The album preview and the downloaded prints use the same artwork.
-import { POSTCARDS } from '../../render/postcards';
+import { COAST, POSTCARDS } from '../../render/postcards';
 import { drawStamp } from './postmarks';
 
 const W = 1500, H = 800;
@@ -131,24 +131,28 @@ export function drawCard(canvas: HTMLCanvasElement, id: number, photo?: Photo, t
 }
 
 /** A tour poster unlocked when the last location has been photographed. */
-export function contactSheet(photos: ReadonlyMap<number, { image: ImageBitmap; time: string }>): HTMLCanvasElement {
+export function contactSheet(photos: ReadonlyMap<number, { image: ImageBitmap; time: string }>, tour = COAST): HTMLCanvasElement {
   const sheet = document.createElement('canvas');
   sheet.width = 2 * W + 3 * 56;
-  sheet.height = 4 * H + 5 * 56 + 230;
+  const rows = tour.count / 2;
+  sheet.height = rows * H + (rows + 1) * 56 + 230;
   const c = sheet.getContext('2d')!;
   c.fillStyle = INK;
   c.fillRect(0, 0, sheet.width, sheet.height);
   c.fillStyle = PAPER;
   c.font = '142px Anton';
-  c.fillText('SAINT-AZUR', 56, 191);
+  c.fillText(tour === COAST ? 'SAINT-AZUR' : 'HIGH COUNTRY', 56, 191);
   c.textAlign = 'right';
   c.fillStyle = '#89d8bf';
   c.font = 'bold 62px Rajdhani';
-  c.fillText('EIGHT POSTCARDS     /     FROM THE PIER TO THE PACIFIC', sheet.width - 56, 187);
+  const subtitle = tour === COAST ? 'EIGHT POSTCARDS     /     FROM THE PIER TO THE PACIFIC' : 'FOUR POSTCARDS     /     FROM THE SEA CAVES TO THE SKY';
+  c.fillText(subtitle, sheet.width - 56, 187);
   const card = document.createElement('canvas');
-  for (const [id, { image, time }] of photos) {
+  for (let i = 0; i < tour.count; i++) {
+    const id = tour.first + i;
+    const { image, time } = photos.get(id)!;
     drawCard(card, id, image, time);
-    c.drawImage(card, 56 + id % 2 * (W + 56), 286 + Math.floor(id / 2) * (H + 56));
+    c.drawImage(card, 56 + i % 2 * (W + 56), 286 + Math.floor(i / 2) * (H + 56));
   }
   return sheet;
 }

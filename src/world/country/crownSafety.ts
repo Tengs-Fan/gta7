@@ -5,6 +5,8 @@ import { frameAt, toWorld } from '../frame';
 import { mkRect } from '../layout';
 import { crownGround } from './crown';
 import { CROWN_HALF, CROWN_LENGTH, crownPoint, OPAL_LOOKOUT, OPAL_STATION, opalApron } from './crownRoute';
+import { addScopeColliders } from './kestrelTrail';
+import { OPAL_SCOPE } from './opalScope';
 import {
   addRoadsideColliders, guardrails, SIGN_SIZES, type RoadPost, type Roadside, type RoadSign, type RoadSpans, type Side, type SignFace,
 } from './mountainSafety';
@@ -90,6 +92,7 @@ export function crownRoadside(): Roadside {
 
 export function addCrownSafetyColliders(grid: StaticGrid): void {
   addRoadsideColliders(grid, crownRoadside());
+  addScopeColliders(grid, OPAL_SCOPE);
   // The rock-filled crib is flush with the graded shoulder at the back.
   grid.addPlanBox(deck, rect, floor - 11, floor - 0.03, 'wall');
   const { minX, maxX, minZ, maxZ } = rect;

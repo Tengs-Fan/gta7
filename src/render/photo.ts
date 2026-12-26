@@ -128,7 +128,10 @@ export class PhotoCamera {
     const cam = this.ctl.camera;
     const pos = cam.position.copy(this.subject);
     const d = this.direction;
-    this.hidePlayer = this.forward && !this.driver;
+    // The outside tram view borrows the same lens as a window seat,
+    // but the passenger is visible behind the glass in this view.
+    const outsideTram = this.sim.activities.job?.kind === 'skyTram' && !this.ctl.tram.cabin;
+    this.hidePlayer = this.forward && !this.driver && !outsideTram;
     const fromSeat = this.forward && (this.flying || this.driver);
     if (this.forward && this.driver) {
       this.driver.lens.frame(cam, this.driver.pan + this.yaw - this.viewYaw, this.driver.pitch + this.pitch - this.viewPitch);

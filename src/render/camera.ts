@@ -1152,7 +1152,7 @@ export class CameraController {
     }
     if (this.watchingFerry) this.reset(sim);
     if (this.mode === 'play' && sim.interactions.lookout) {
-      this.lookout.update(this.camera, auroraVisible(sim.clock, sim.weather.state.cloud));
+      this.lookout.update(this.camera, auroraVisible(sim.clock, sim.weather.state.cloud), sim.interactions.lookout, dt);
       this.camera.getWorldDirection(this.dir);
       this.yaw = this.lookout.yaw;
       this.pitch = this.lookout.pitch;

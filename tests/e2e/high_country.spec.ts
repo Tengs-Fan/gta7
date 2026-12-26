@@ -1,0 +1,121 @@
+import { expect, test } from '@playwright/test';
+import sharp from 'sharp';
+import { KESTREL_SCOPE } from '../../src/world/country/kestrelTrail';
+import { PLATFORMS } from '../../src/world/country/kestrelVenues';
+import { boot, newGame, type Api } from './helpers';
+
+test('collect the High Country poster through a telescope, from the water and on a moving tram', async ({ page }) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  const action = (code: string) => page.keyboard.press(code, { delay: 100 });
+  const pause = page.locator('button[data-id="photo-mode"]');
+  const book = page.locator('.photo-book');
+  const count = page.locator('.album-title strong');
+  const selected = page.locator('.album-index .selected');
+  const keep = page.locator('.album-keep');
+  const scope = page.locator('.lookout-overlay');
+  const ready = () => page.waitForFunction(() => (window as Api).__gta7.game.menus.age >= 0.28);
+  const place = async (x: number, z: number, h: number, pitch = -0.12, swim = false) => {
+    await page.evaluate(({ x, z, h, pitch, swim }) => {
+      const g = (window as Api).__gta7;
+      g.place(x, z, h);
+      const p = g.sim.player;
+      p.state = swim ? 'swimming' : 'normal';
+      if (swim) p.pos.y = -2.3;
+      g.game.renderer.cameraCtl.reset(g.sim);
+      g.setCamera(h, pitch);
+    }, { x, z, h, pitch, swim });
+    await page.waitForTimeout(480);
+  };
+  async function print(name: string, n: number, forward = false) {
+    await action('Escape');
+    await pause.click();
+    await expect(book).toBeVisible();
+    await ready();
+    if (forward) await action('KeyV');
+    await expect(book).toContainText(name);
+    await action('KeyM');
+    await expect(keep).toBeVisible();
+    await expect(selected).toContainText(name);
+    await ready();
+    await action('Enter');
+    await expect(count).toHaveText(n + ' / 4');
+    const buttons = page.locator('.album-actions');
+    if (n < 4) await expect(buttons).not.toContainText('Save set');
+    else await expect(buttons).toContainText('Save set');
+  }
+  async function resume() {
+    await action('Escape');
+    await expect(book).toBeVisible();
+    await ready();
+    await action('Escape');
+    await expect(pause).toBeVisible();
+    await ready();
+    await action('Escape');
+    await expect(pause).toBeHidden();
+  }
+
+  await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.setClockRate(0);
+    g.setTime(14.25);
+    g.setWeather('clear', { instant: true });
+  });
+  await place(-2581.04, 17.65, 2.48);
+  await action('KeyE');
+  await expect(scope.locator('.sight-name')).toContainText('Bighorn ram');
+  await expect(scope.locator('.power')).toHaveText('9×');
+  await action('Equal');
+  await expect(scope.locator('.power')).toHaveText('13×');
+  await action('Equal');
+  await expect(scope.locator('.power')).toHaveText('18×');
+  await print('Ram’s Ledge', 1);
+  await action('ArrowLeft');
+  await expect(count).toHaveText('0 / 8');
+  await expect(selected).toContainText('Azur Pier');
+  await page.getByRole('button', { name: 'High Country', exact: true }).click();
+  await expect(selected).toContainText('Ram’s Ledge');
+  await expect(count).toHaveText('1 / 4');
+  await resume();
+  await expect(scope).toBeVisible();
+  await action('KeyE');
+  await expect(scope).toBeHidden();
+
+  await place(-3195, -175, 0.03, 0.086, true);
+  await print('Cathedral Reach', 2, true);
+  await resume();
+
+  const { x, z } = PLATFORMS[0].board;
+  await place(x, z, Math.PI);
+  await action('KeyE');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.kind === 'skyTram');
+  await action('KeyV');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.t > 0.24, null, { timeout: 60000 });
+  await print('Sky Tram', 3);
+  expect(await page.evaluate(() => (window as Api).__gta7.game.renderer.photo.hidePlayer)).toBe(false);
+  await resume();
+  await action('KeyF');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.state === 'normal');
+
+  await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.sim.clock.day = 1;
+    g.setTime(23);
+  });
+  await place(KESTREL_SCOPE.x, KESTREL_SCOPE.z - 1.06, KESTREL_SCOPE.heading);
+  await action('KeyE');
+  await expect(scope.locator('.sight-name')).toContainText('Northern lights');
+  await print('Polar Night', 4);
+  const downloading = page.waitForEvent('download');
+  await action('KeyC');
+  const poster = await downloading;
+  expect(poster.suggestedFilename()).toBe('Saint-Azur - High Country.png');
+  expect(await sharp(await poster.path()).metadata()).toMatchObject({ format: 'png', width: 3168, height: 1998 });
+  await action('ArrowRight');
+  await expect(count).toHaveText('0 / 8');
+  await expect(page.locator('.album-actions')).not.toContainText('Save set');
+  await action('ArrowRight');
+  await expect(count).toHaveText('4 / 4');
+  await expect(selected).toContainText('Polar Night');
+  expect(errors).toEqual([]);
+});
