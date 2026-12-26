@@ -67,7 +67,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Radio next / previous (vehicle) | R / Q | D-pad right / left |
 | Enter / exit vehicle (also carjacks) | F or Enter | Y |
 | Interact: missions, shop, save, retry, skip dialogue | E | D-pad up |
-| Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), Beacon Run (Muskie at Cedar Pier), the Seawall Sprint (Viper at Raven Head), Beat the Tram (car or bike at Kestrel Base), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
+| Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), Beacon Run (Muskie at Cedar Pier), the Seawall Sprint (Viper at Raven Head), Highline Downhill (bike at Pacific Way), Beat the Tram (car or bike at Kestrel Base), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
 | Phone (on foot), answer a call | Tab | D-pad right |
 | Camera view (near, far and driver’s seat in supported cars, seat or overhead in a streetcar) | V | R3 |
 | Look back (in a vehicle) | Hold C | Hold R3 |
@@ -155,6 +155,8 @@ To play with friends on your network, run the optional multiplayer server (see [
 - **Raven Head.** Follow Cedar Street north from the market district to the green trailhead board. Both summit paths reach the timber lookout above the Narrows.
   For the Seawall Sprint, get on the red Viper with F, press T and stop on the chequered line. Hold the throttle through the countdown, ease off at the cove and ride through all 20 gates.
   The 1.06 km lap pays up to $900 for a gold time of 36 seconds. Silver takes 46 seconds and bronze takes 65. Your best time appears in Stats and the event is optional for 100% completion.
+- **Highline Trail.** Follow the ochre diamonds from the east bend of the Raven Head Seawall. The 623 m gravel trail climbs over Cathedral Reach and joins Pacific Way. You can walk or ride from the harbour into the mountains on dry ground.
+- **Highline Downhill.** From the green bridge, take the first sweeping left on Pacific Way. Look for the red Viper by the motorcycle poster on the left. Press F to get on, then T in single player and stop at the chequered line. Climb over the crest, follow all 16 gates and brake before the Seawall. The 579 m course pays up to $1,100 for gold in 43 seconds. Silver is 56 seconds and bronze is 80. A faster medal earns the difference.
 - **Mount Kestrel.** Follow the Seawall around Raven Head to the red arch bridge on the north shore. Across the channel, take the switchbacks up to the lodge. Pull over at Orca Bluff for a view of the water or at Sunrise Point to watch the cabins pass overhead.
 - **Sky Tram.** Walk up to either station in single player and press E for a free ride. Press V for a different view or F to get off at the other end. The doors close and the cabins pull away together. Listen to Mira on the way up for directions to the summit.
 - **Beat the Tram.** Take the red Viper by the race poster at Kestrel Base or bring your own car or bike. Press T in single player, stop on the chequered line and follow the 29 gates up the 1.41 km course. Brake before each of the three hairpins. Get to the lodge inside the cabin’s 58 seconds for gold and $1,450. Silver takes 71 seconds and bronze takes 100.

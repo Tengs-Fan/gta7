@@ -5,10 +5,8 @@ import { dist2, formatMoney, formatTime, wrapAngle, type V2 } from '../core/math
 import { KeyLabels } from '../input/input';
 import { getActivity } from '../sim/activities';
 import { tramStatus } from '../sim/activities/skyTram';
-import { TRAM_TIMES, climbSection } from '../sim/activities/tramRun';
 import { flightStatus } from '../sim/activities/westwind';
 import { BEACON_FAST, BEACONS, BERTH, FAST_BONUS } from '../sim/activities/beaconRun';
-import { SEAWALL_TIMES, seawallSection } from '../sim/activities/seawall';
 import type { DamageKind } from '../sim/combat';
 import { COUNTY_ZONES } from '../sim/dispatch';
 import { CEDAR_PIER, HARBOUR, NARROWS } from '../world/country/harbour';
@@ -29,6 +27,7 @@ import { formatRunTime } from '../sim/streetRuns';
 import { exploration } from './exploration';
 import { formatKeys, padGlyph, type InputDevice } from './glyphs';
 import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, waypointReach, type Blip, type MapImage } from './mapRender';
+import { isTrailRace, TRAIL_RACES } from './trailRaces';
 
 const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, CROWN, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY]);
 
@@ -422,7 +421,7 @@ export class Hud {
         this.activityObjective = e.text;
         this.el.objective!.classList.remove('next');
         const job = sim.activities.job;
-        if ((job?.kind === 'streetRun' || job?.kind === 'seawall' || job?.kind === 'tramRun') && job.stage === 'racing') {
+        if ((job?.kind === 'streetRun' || isTrailRace(job)) && job.stage === 'racing') {
           this.timers.objective = 0;
           this.el.objective!.classList.remove('show');
           return;
@@ -1059,7 +1058,7 @@ export class Hud {
     if (this.timers.district <= 0) el.place!.classList.remove('show');
     if (this.timers.radio <= 0) el.radio!.classList.remove('show');
     if (this.timers.delta <= 0) this.moneyDelta = 0;
-    const racing = (sim.activities.job?.kind === 'streetRun' || sim.activities.job?.kind === 'seawall' || sim.activities.job?.kind === 'tramRun') && sim.activities.job.stage === 'racing';
+    const racing = (sim.activities.job?.kind === 'streetRun' || isTrailRace(sim.activities.job)) && sim.activities.job.stage === 'racing';
     const objText = sim.missions.active?.objectiveText ?? (sim.activities.busy ? this.activityObjective : '');
     // Race guidance lives beside the radar. Keep approach/countdown instructions,
     // but don't repeat every gate across the centre of the driving view.
@@ -1213,7 +1212,7 @@ export class Hud {
     const active = sim.missions.active;
     const job = sim.activities.job;
     const race = !this.waypoint && job?.kind === 'streetRun' && job.stage === 'racing' ? job : null;
-    const sprint = !this.waypoint && (job?.kind === 'seawall' || job?.kind === 'tramRun') && job.stage === 'racing' ? job : null;
+    const sprint = !this.waypoint && isTrailRace(job) && job.stage === 'racing' ? job : null;
     const shift = !this.waypoint && job?.kind === 'beaconRun' ? job : null;
     const docking = shift?.gate === BERTH;
     const racing = !!race || !!sprint || !!shift;
@@ -1224,7 +1223,9 @@ export class Hud {
     const offer = !active && !sim.activities.busy ? this.routedOffer(sim) : undefined;
     const instruction = gate?.label.split(' · ')[0];
     const turn: keyof typeof NAV_PATHS = sprint && sprint.gate === sprint.gates.length - 1 ? 'finish' : !gate ? 'bearing' : instruction === 'Finish' ? 'finish' : instruction === 'Left' ? 'left' : instruction === 'Right' ? 'right' : 'straight';
-    const name = sprint?.kind === 'tramRun' ? climbSection(sprint.gate) : sprint ? seawallSection(sprint.gate) : gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead' : this.waypoint ? 'Your waypoint' : objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
+    const name = sprint ? TRAIL_RACES[sprint.kind].section(sprint.gate)
+      : gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead'
+      : this.waypoint ? 'Your waypoint' : objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
     const checkpoint = sprint?.gate ?? race?.checkpoint ?? 0;
     const total = sprint?.gates.length ?? race?.course.checkpoints.length;
     const label = shift ? docking ? 'DOCK' : `LIGHT ${shift.gate + 1} / ${BERTH}`
@@ -1243,7 +1244,7 @@ export class Hud {
     el.navigation!.classList.toggle('unnamed', step && !!objective?.label && (o.textContent ?? '').toLowerCase().includes(objective.label.toLowerCase()));
     let detail = gate ? gate.label.split(' · ').slice(1).join(' · ') || race!.course.name : '';
     if (sprint) {
-      const times = sprint.kind === 'tramRun' ? TRAM_TIMES : SEAWALL_TIMES;
+      const { times } = TRAIL_RACES[sprint.kind];
       const target = sprint.elapsed <= times.gold ? 'gold' : sprint.elapsed <= times.silver ? 'silver' : 'bronze';
       detail = sprint.kind === 'tramRun' && target === 'gold'
         ? `Tram arrives in ${Math.ceil(times.gold - sprint.elapsed)}s`
@@ -1267,7 +1268,7 @@ export class Hud {
     const dx = target.x - p.x;
     const dz = target.z - p.z;
     const distance = Math.hypot(dx, dz);
-    const liningUp = !this.waypoint && (job?.kind === 'seawall' || job?.kind === 'scramble') && job.stage === 'approach';
+    const liningUp = !this.waypoint && (isTrailRace(job) || job?.kind === 'scramble') && job.stage === 'approach';
     const near = docking ? distance <= objective.radius : racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : waypointReach(target.x, target.z));
     const metres = this.waypoint && this.routeShown.length > 1 && sim.world.layout.plan.name === 'lakefront'
       ? routeMetres(this.routeShown) : distance;
@@ -1637,7 +1638,7 @@ export class Hud {
     if (!t) return null;
     const p = this.me(sim).pos();
     const job = this.waypoint ? null : sim.activities.job;
-    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : job?.kind === 'seawall' || job?.kind === 'tramRun' ? 6 : waypointReach(t.x, t.z);
+    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : isTrailRace(job) ? TRAIL_RACES[job.kind].radius : waypointReach(t.x, t.z);
     return Math.hypot(t.x - p.x, t.z - p.z) < near ? null : t;
   }
 

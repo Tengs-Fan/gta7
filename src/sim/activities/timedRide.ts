@@ -1,5 +1,5 @@
-// Timed circuits off the road graph. Snap the stopped rider onto the line, hold through the countdown,
-// then require a continuous ride through every gate, including the gate back on the start line.
+// Timed courses off the road graph. Snap the stopped rider onto the line, hold through the countdown,
+// then require a continuous ride through every gate.
 import type { V2 } from '../../core/math';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Vehicle } from '../entities';
@@ -44,7 +44,7 @@ interface Circuit<K extends string> {
   launchHint: string;
   times: Times;
   reward: number;
-  record: 'scrambleBest' | 'seawallBest' | 'tramBest';
+  record: 'scrambleBest' | 'seawallBest' | 'tramBest' | 'highlineBest';
 }
 
 export function rideMedal(times: Times, seconds: number): StreetRunMedal | null {

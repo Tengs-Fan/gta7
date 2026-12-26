@@ -1,5 +1,6 @@
 // Raven Head. A low isthmus links Cedar Harbour's street grid to a forested bluff.
 // The rider, foot traffic, terrain meshes and the map all use the same two-metre lattice.
+import { highlineEdge } from './highline';
 import { PACIFIC_OFFSET } from './coastalSurvey';
 import { clamp, lerp, smoothstep, type V2 } from '../../core/math';
 import { Rng } from '../../core/rng';
@@ -52,7 +53,7 @@ function plaza(x: number, z: number): number {
 export function trailEdge(x: number, z: number): number {
   // Carry the asphalt across the north shoulder to Kestrel Bridge. Plant from the
   // original footprint so the pre-existing forest and boulders keep their locations.
-  return Math.min(parkEdge(x, z), Math.max(Math.abs(x + 3480) - 5.5, -375 - z, z + 369));
+  return Math.min(parkEdge(x, z), Math.max(x + 3300, highlineEdge(x, z)), Math.max(Math.abs(x + 3480) - 5.5, -375 - z, z + 369));
 }
 
 function parkEdge(x: number, z: number): number {

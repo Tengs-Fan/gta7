@@ -50,6 +50,7 @@ const PAYOUT_NAMES: Record<string, string> = {
   beaconRun: 'Marine Works night shift',
   seawall: 'Seawall Sprint prize',
   tramRun: 'Beat the Tram prize',
+  highline: 'Highline Downhill prize',
   ambulance: 'Paramedic pay',
   firefighter: 'Firefighter pay',
   courier: 'Azur Express pay',

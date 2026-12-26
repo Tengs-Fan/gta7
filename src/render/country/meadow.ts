@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { assets } from '../assets';
+import { highlineEdge } from '../../world/country/highline';
 import { RAVEN_BOX, bankEdge, trailEdge } from '../../world/country/raven';
 import { COVE_CLEAR } from '../../world/country/southCove';
 import { onCountyGrass } from '../../world/country';
@@ -182,7 +183,7 @@ export class Meadow {
         const x = (i + unit(i, j, 21)) * CELL;
         const z = (j + unit(i, j, 22)) * CELL;
         if (park) {
-          if (!rectContains(RAVEN_BOX, x, z) || bankEdge(x, z) <= 0 || trailEdge(x, z) < 0.32) continue;
+          if (!rectContains(RAVEN_BOX, x, z) || bankEdge(x, z) <= 0 || trailEdge(x, z) < 0.32 || highlineEdge(x, z) < 0.52) continue;
         } else if (!onCountyGrass(country, x, z) || barePassRock(country, x, z)) continue;
         if ((service && serviceClearing(x, z)) || off.some((r) => rectContains(r, x, z))) continue;
         const land = this.land(x, z);

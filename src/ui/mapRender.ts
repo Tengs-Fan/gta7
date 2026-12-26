@@ -4,9 +4,7 @@ import { formatMoney, pointSegDist, type V2 } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { BEACONS } from '../sim/activities/beaconRun';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
-import { TRAM_GATE_R, TRAM_PATH, TRAM_STEPS } from '../sim/activities/tramRun';
 import { tramTo } from '../sim/activities/skyTram';
-import { SEAWALL_GATE_R, SEAWALL_PATH, SEAWALL_STEPS } from '../sim/activities/seawall';
 import { blockedWalk, walkAround } from '../sim/shortWalk';
 import { BOARD_REACH } from '../sim/entry';
 import type { Pickup } from '../sim/entities';
@@ -29,8 +27,9 @@ import { laneAlong, laneX, laneZ, type Lane, type RoadNetwork } from '../world/r
 import type { StaticWorld } from '../world/staticWorld';
 import { BLIP_ICONS } from './blipIcons';
 import { paintMap, paintTurf, RADAR, turfBlocks } from './cityMap';
-import { kestrelDirections } from './kestrelDirections';
+import { highlineStation, kestrelDirections } from './kestrelDirections';
 import { pierDirections, pierHead } from './pierDirections';
+import { isTrailRace, TRAIL_RACES } from './trailRaces';
 
 export const MAP_SCALE = 1; // pixels per metre in the pre-rendered image
 const PACKAGE_COLOR = '#f5cd80';
@@ -262,7 +261,9 @@ registerMapCategory({
     const me = playerOf(sim, localPlayerId);
     return activityKinds().flatMap((kind) => {
       // Vehicles remain available online. Only show sites where a job can actually start.
-      if (me.tag.playerId !== undefined && ['tramRun', 'seawall', 'scramble', 'regatta', 'hillClimb', 'carExport'].includes(kind)) return [];
+      if (me.tag.playerId !== undefined && ['tramRun', 'seawall', 'highline', 'scramble', 'regatta', 'hillClimb', 'carExport'].includes(kind)) return [];
+      // The active start marker takes the place of its flag.
+      if (kind === 'highline' && sim.activities.job?.kind === kind) return [];
       const def = getActivity(kind)!;
       if (!def.site || (def.site.plan && def.site.plan !== sim.world.layout.plan.name)) return [];
       const at = def.site.at(sim.world);
@@ -437,13 +438,13 @@ export function drawPoliceOverlay(ctx: CanvasRenderingContext2D, sim: ViewState,
  */
 export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState, map: { minX: number; minZ: number }, pxPerUnit: number): void {
   const j = sim.activities.job;
-  if (j?.kind !== 'regatta' && j?.kind !== 'seawall' && j?.kind !== 'tramRun' && j?.kind !== 'beaconRun') return;
-  const climb = j.kind === 'tramRun';
-  const sprint = climb || j.kind === 'seawall';
+  const sprint = isTrailRace(j);
+  if (!sprint && j?.kind !== 'regatta' && j?.kind !== 'beaconRun') return;
+  const course = sprint ? TRAIL_RACES[j.kind] : null;
   const beacons = j.kind === 'beaconRun';
   const gates = sprint ? j.gates : beacons ? BEACONS : REGATTA_GATES;
-  const path = climb ? TRAM_PATH : sprint ? SEAWALL_PATH : gates;
-  const first = sprint ? (j.gate + 1) * (climb ? TRAM_STEPS : SEAWALL_STEPS) : j.gate;
+  const path = course?.path ?? gates;
+  const first = course ? (j.gate + 1) * course.steps : j.gate;
   const start = !beacons && j.stage !== 'racing' ? (sprint ? j.start : REGATTA_START) : null;
   // The lights only show the turn ahead, leaving the rest of the coast to discover.
   const end = beacons ? Math.min(gates.length, j.gate + 2) : gates.length;
@@ -460,9 +461,15 @@ export function drawRegattaCourse(ctx: CanvasRenderingContext2D, sim: ViewState,
   for (let i = from; i < (beacons ? end : path.length); i++) ctx.lineTo(X(path[i].x), Z(path[i].z));
   ctx.stroke();
   ctx.setLineDash([]);
+  // At region scale the Highline gates sit closer than the 8 px rings plus
+  // their stroke. Keep the continuous line and the next spaced-out rings.
+  const gap = j.kind === 'highline' ? 12 / (pxPerUnit * MAP_SCALE) : 0;
+  let last: V2 | null = start;
   for (let i = start && !sprint ? -1 : j.gate; i < end; i++) {
     const g = i === -1 ? start! : gates[i];
-    const radius = beacons ? BEACONS[i]!.radius : climb ? TRAM_GATE_R : sprint ? SEAWALL_GATE_R : REGATTA_GATE_R;
+    if (gap && last && (g.x - last.x) ** 2 + (g.z - last.z) ** 2 < gap * gap) continue;
+    last = g;
+    const radius = beacons ? BEACONS[i]!.radius : course?.radius ?? REGATTA_GATE_R;
     if (beacons && i === j.gate) ctx.strokeStyle = '#ffbc42';
     ctx.beginPath();
     ctx.arc(X(g.x), Z(g.z), Math.max(radius * MAP_SCALE, 4 / pxPerUnit), 0, Math.PI * 2);
@@ -601,9 +608,9 @@ export function drawLegendIcon(canvas: HTMLCanvasElement, id: string, dpr: numbe
 const ROUTE_ON_ROAD = 12;
 /** Default distance at which the HUD clears a waypoint. */
 export const ROUTE_NEAR = 20;
-/** Keep the last turn visible at the lodge, tram stations and pier gangways. */
+/** Keep the last turn visible at the lodge, tram stations, trail and pier gangways. */
 export function waypointReach(x: number, z: number): number {
-  return isKestrel(x, z) || pierHead(x, z) ? 6 : ROUTE_NEAR;
+  return isKestrel(x, z) || pierHead(x, z) || highlineStation(x, z) !== null ? 6 : ROUTE_NEAR;
 }
 /** What turning round costs (m) on top of the drive back: the GPS has a car turn back only when that is clearly shorter. */
 const ROUTE_TURN_BACK = 40;
@@ -623,15 +630,14 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
   const me = playerOf(sim, localPlayerId);
   const pp = me.pos();
   const v = me.character.vehicle;
-  // Keep a trail rider on the pavement through a bend, never backtrack to Inlet Street between gates.
+  // Follow the survey through each bend without backtracking to a road between gates.
   const j = sim.activities.job;
-  if (j?.kind === 'seawall' || j?.kind === 'tramRun') {
+  if (isTrailRace(j)) {
     const goal = j.stage === 'racing' ? j.gates[j.gate] : j.start;
     if (goal.x === tx && goal.z === tz) {
       const here = { x: pp.x, z: pp.z };
       if (j.stage !== 'racing') return [here, { x: tx, z: tz }];
-      const path = j.kind === 'tramRun' ? TRAM_PATH : SEAWALL_PATH;
-      const steps = j.kind === 'tramRun' ? TRAM_STEPS : SEAWALL_STEPS;
+      const { path, steps } = TRAIL_RACES[j.kind];
       const end = (j.gate + 1) * steps;
       let closest = end;
       let distance = Infinity;

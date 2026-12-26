@@ -2,6 +2,7 @@
 // move with them: service vehicle depots, the hospital drop-off, the courier office, Lou's export board and the crane,
 // the garage across the street from the safehouse, the Pier Arcade and Azur Customs.
 
+import { HIGHLINE_BIKE } from '../../world/country/highline';
 import { frameAt, inPlanRect, localX, localZ, planRect, toWorld, worldHeading, type Frame, type PlanRect } from '../../world/frame';
 import { mkRect } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
@@ -113,6 +114,7 @@ export function places(world: StaticWorld): Places {
     // A ride home whichever way the player took the cable.
     p.depots.push({ kind: 'sportbike', name: 'Beat the Tram', x: -3469.2, z: -660, heading: -0.482 });
     p.depots.push({ kind: 'sportbike', name: 'Kestrel Lodge', x: -3400, z: -892, heading: -Math.PI / 2 });
+    p.depots.push({ kind: 'sportbike', name: 'Highline Downhill', ...HIGHLINE_BIKE });
   }
   cache.set(world, p);
   return p;

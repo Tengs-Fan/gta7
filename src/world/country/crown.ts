@@ -7,6 +7,7 @@ import { inPlanRect } from '../frame';
 import { mkRect, rectContains } from '../layout';
 import { valueNoise } from './lakeland';
 import { mountainSurvey } from './mountainSurvey';
+import { highlineCut } from './highline';
 import { CROWN_EAST, crownGradeHeight, crownProjection, OPAL_LOOKOUT, OPAL_STATION, opalApron } from './crownRoute';
 import { CROWN_WEST, crownSeam } from './crownSeam';
 
@@ -120,6 +121,7 @@ function surveyPoint(x: number, z: number): number {
   if (x > edge - 93) h = lerp(h, -0.41 + 1.45 * apron * smoothstep(129, 169, z), smoothstep(edge - 93, edge, x));
   if (x > maxX - 8) h = lerp(h, SEABED_Y, smoothstep(maxX - 8, maxX, x));
 
+  h = highlineCut(x, z, h);
   if (z < -142 || z > 298 || x < CROWN_WEST - 16 || x > CROWN_EAST + 6) return h;
   const { s, side, d } = crownProjection(x, z);
   if (d >= 48) return h;

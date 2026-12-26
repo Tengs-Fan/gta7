@@ -13,6 +13,7 @@ import { beaconActivity } from './beaconRun';
 import { scrambleActivity } from './scramble';
 import { skyTramActivity } from './skyTram';
 import { tramRunActivity } from './tramRun';
+import { highlineActivity } from './highline';
 import { seawallActivity } from './seawall';
 import { onVehicleLanded } from './stunts';
 import { streetRunActivity, streetRunCourses } from './streetRun';
@@ -91,6 +92,7 @@ registerActivity(hillClimbActivity);
 registerActivity(scrambleActivity);
 registerActivity(seawallActivity);
 registerActivity(tramRunActivity);
+registerActivity(highlineActivity);
 registerActivity(dinnerActivity);
 registerActivity(tipActivity);
 

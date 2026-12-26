@@ -26,6 +26,7 @@ import { CROWN_WEST } from './country/crownSeam';
 import { KESTREL_BOX, kestrelGround, kestrelRay, kestrelRoadEdge, kestrelSlide } from './country/kestrel';
 import { addKestrelBridgeColliders, BRIDGE_BOX, BRIDGE_CHANNEL, BRIDGE_SLAB, bridgeHeight, KESTREL_BRIDGE, KESTREL_HALF } from './country/kestrelBridge';
 import { addKestrelVenueColliders } from './country/kestrelVenues';
+import { highlineColliders } from './country/highlineSigns';
 import { addCrownSafetyColliders } from './country/crownSafety';
 import { addKestrelSafetyColliders } from './country/kestrelSafety';
 import { countyCores, LOOKOUT } from './country/hills';
@@ -190,6 +191,7 @@ export class StaticWorld {
       addKestrelBridgeColliders(this.grid);
       addKestrelSafetyColliders(this.grid);
       addCrownSafetyColliders(this.grid);
+      highlineColliders(this, this.grid);
       addKestrelVenueColliders(this.grid);
     }
     if (this.orbit) {

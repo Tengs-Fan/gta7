@@ -5,6 +5,7 @@ import { Rng } from '../../core/rng';
 import { addProp, mkRect, type CityLayout } from '../layout';
 import { CROWN_BOX, crownGround, OPAL_LAKE } from './crown';
 import { CROWN_WEST } from './crownSeam';
+import { highlineEdge } from './highline';
 import { crownPoint, crownProjection } from './crownRoute';
 import { valueNoise } from './lakeland';
 
@@ -69,7 +70,7 @@ export function plantCrown(layout: CityLayout): void {
     const y = crownGround(x, z);
     if (y < 1 || y > 132 || openView(x, z) || !rng.chance(density(x, z, y))) continue;
     const m = slope(x, z);
-    if (m > 1.02 || crownProjection(x, z).d < 10.8) continue;
+    if (m > 1.02 || crownProjection(x, z).d < 10.8 || highlineEdge(x, z) < 1.8) continue;
     const size = rng.range(0.92, 1.88) * (1 - 0.39 * smoothstep(72, 125, y));
     const kind = y < 55 && rng.chance(0.055) ? 'tree' : 'pine';
     const radius = size * (kind === 'tree' ? 0.32 : 0.26);
@@ -84,14 +85,14 @@ export function plantCrown(layout: CityLayout): void {
     if (y < -1.6 || y > 132) continue;
     const m = slope(x, z);
     const p = crownProjection(x, z);
-    if (p.d < 8 || (p.side < 0 && Math.abs(p.s - 613) < 63)) continue;
+    if (highlineEdge(x, z) < 1.2 || p.d < 8 || (p.side < 0 && Math.abs(p.s - 613) < 63)) continue;
     if (y > 1 && y < 97 && m < 0.65 && rng.chance(0.74)) {
       addProp(layout, 'bush', x, z, rng.range(0, fullTurn), rng.range(0.52, 1.21), y - 0.13 - 0.14 * m);
       continue;
     }
     if (m > 1.45 || !rng.chance(y < 3 || p.d < 30 ? 0.96 : 0.6)) continue;
     const size = rng.chance(0.46) ? rng.range(0.95, 3.45) : rng.range(0.2, 0.88);
-    if (p.d < 7 + size) continue;
+    if (p.d < 7 + size || highlineEdge(x, z) < 1.2 + size) continue;
     const boulder = { x, y, z, size, yaw: rng.range(0, fullTurn), variant: rng.int(0, 2), tint: rng.next() };
     // Exposed bedrock and snow carry the high faces. The warmer, loose
     // valley boulders only settle on shelves below the snow line.

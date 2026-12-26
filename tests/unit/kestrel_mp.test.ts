@@ -50,7 +50,7 @@ it('streams the two Kestrel bikes into a real room without offering the single-p
     expect(m.vehicle(bike.id)?.kind).toBe('sportbike');
     expect(m.vehicle(bike.id)?.pos.y).toBeCloseTo(y, 2);
     const blips = collectBlips(m, sim.time, m.playerId, { map: true });
-    const hidden = ['tramRun', 'seawall', 'scramble', 'regatta', 'hillClimb', 'carExport'].map(id => 'activity:' + id);
+    const hidden = ['tramRun', 'seawall', 'highline', 'scramble', 'regatta', 'hillClimb', 'carExport'].map(id => 'activity:' + id);
     hidden.push('skyTram', 'lodge');
     expect(blips.some(p => hidden.includes(p.kind))).toBe(false);
     expect(blips.some(p => p.kind === 'activity:courier')).toBe(true);

@@ -11,7 +11,7 @@ import {
 import type { CityLayout } from '../../world/layout';
 import { GeoBuilder } from '../geo';
 import type { Overhangs } from '../overhangs';
-import { crownSurface, distantMountain, mountainMaterial, mountainShelter } from './alpine';
+import { crownSurface, distantMountain, mountainMaterial, mountainShelter, paintHighline } from './alpine';
 import type { CountryView } from './index';
 
 const passage = CAVERN_TUNNEL;
@@ -145,6 +145,9 @@ function texture(geo: THREE.BufferGeometry, kind: Surface, tile: number): void {
     course[i * 4 + 2] = Math.abs(rim) < 6 ? 8 : 12;
     course[i * 4 + 3] = 8;
     land[i * 2] = 10;
+    if (kind === 'crest' || (kind === 'bank' && (x <= passage.minX || x >= passage.maxX))) {
+      paintHighline(x, z, course, land, i);
+    }
     land[i * 2 + 1] = shade;
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));

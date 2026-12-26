@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { clamp } from '../../core/math';
 import { SEABED_Y } from '../../world/constants';
 import { CAVERN_BOX, cavernGround } from '../../world/country/cavern';
+import { HIGHLINE_HALF, HIGHLINE_LENGTH, highlineProjection } from '../../world/country/highline';
 import { CROWN_BOX, CROWN_STEP, crownGround } from '../../world/country/crown';
 import { CROWN_WEST } from '../../world/country/crownSeam';
 import { CROWN_EAST, CROWN_HALF, crownProjection, opalApron } from '../../world/country/crownRoute';
@@ -39,6 +40,18 @@ export function mountainShelter(x: number, y: number, z: number, ground: (x: num
   return 1 - sum * 0.11;
 }
 
+/** Both sides of Cathedral Reach use the same signed track offset. The
+ * +16 keeps it outside the range used for paved forecourts on Kestrel. */
+export function paintHighline(x: number, z: number, road: Float32Array, land: Float32Array, k: number): void {
+  if (x < -3336 || x > -2822 || z < -207 || z > 1) return;
+  const { d, s, side } = highlineProjection(x, z);
+  if (d > 8) return;
+  // A crescent of hard standing beside the parked Viper.
+  const widening = side > 0 ? 2.45 * Math.max(0, 1 - Math.abs(s - HIGHLINE_LENGTH + 14) / 9) : 0;
+  road[4 * k + 3] = Math.min(road[4 * k + 3]!, d - HIGHLINE_HALF - widening);
+  land[k * 2] = 16 + side;
+}
+
 /** The far mesh keeps points on the near lattice. */
 export function mountainMesh(step: number, tile: number, range?: Rect): THREE.BufferGeometry {
   const { minX, minZ, maxX, maxZ } = range ?? KESTREL_BOX;
@@ -70,6 +83,7 @@ export function mountainMesh(step: number, tile: number, range?: Rect): THREE.Bu
       road[4 * k + 2] = Math.min(12, Math.max(d - CROWN_HALF, CROWN_WEST - x - 0.1, x - CROWN_EAST - 0.1));
       road[4 * k + 3] = side < 0 ? Math.min(8, Math.max(0, d - 6) - opalApron(s)) : 8;
       land[k * 2] = 10;
+      paintHighline(x, z, road, land, k);
     } else {
       road[4 * k + 2] = Math.min(12, kestrelRoadEdge(x, z));
       road[4 * k + 3] = clamp(kestrelTrailEdge(x, z), -4, 8);
@@ -191,6 +205,15 @@ float alpSpill = 0.0;
   moss *= (0.14 + 1.72 * grit.b) * mix(0.76, 1.06, cut);
   vec3 base = mix(granite, moss, grass);
   vec3 scree = mix(vec3(0.22,0.19,0.154), vec3(0.136,0.125,0.117), wide);
+#ifdef CROWN_RANGE
+  // Pale crushed rock, twin ruts and a thin strip of moss between them.
+  float verge = abs(vShoulder.x - 16.0 + 0.12 * (wide - 0.5) + 0.08 * edge);
+  float bedK = gravel * (1.0 - smoothstep(1.5, 2.6, verge));
+  float trailRut = 1.0 - smoothstep(0.12, 0.41, abs(verge - 0.81) + edge * 0.36);
+  float clover = (1.0 - smoothstep(0.02, 0.55, verge + edge)) * smoothstep(0.33,0.68, wide + edge * 1.6);
+  vec3 track = mix(vec3(0.32,0.245,0.166), vec3(0.155,0.118,0.081), trailRut);
+  scree = mix(scree, mix(track, moss, clover * 0.63), bedK);
+#endif
   base = mix(base, scree * (0.19 + 1.62 * grit.r), gravel);
 
   // Snow settles in lee gullies and on upward faces. The service crew clears the
@@ -219,6 +242,9 @@ float alpSpill = 0.0;
   // Heights in metres, for the lighting normal. The road keeps its own normal map.
   float rockH = 0.064 * luma + 0.036 * crack + 0.017 * bed.g;
   float soilH = mix(0.016 * grit.b, 0.018 * grit.r, gravel);
+#ifdef CROWN_RANGE
+  soilH -= 0.032 * trailRut * bedK;
+#endif
   float iceH = mix(0.026, 0.062, loose) * drift + 0.009 * grain + 0.006 * grit.g;
   alpRelief = mix(mix(rockH, soilH, max(grass, gravel)), iceH, frost);
   base *= mix(0.47, 1.0, smoothstep(-0.2, 0.95, p.y + edge));
@@ -395,7 +421,7 @@ export function distantMountain(near: THREE.BufferGeometry, layout: CityLayout, 
     // far cells retain the paint and the same survey points on all four edges.
     const road = near.getAttribute('aCourse');
     for (let k = 0; k < position.count; k++) {
-      if (k < nx || k >= position.count - nx || k % nx === 0 || k % nx === nx - 1 || road.getZ(k) < 9) split[k] = 1;
+      if (k < nx || k >= position.count - nx || k % nx === 0 || k % nx === nx - 1 || road.getZ(k) < 9 || road.getW(k) < 4) split[k] = 1;
     }
   }
 

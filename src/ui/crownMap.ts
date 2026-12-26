@@ -7,6 +7,7 @@ import { CROWN, CROWN_BOX, CROWN_PEAK, CROWN_STEP, OPAL_LAKE, TALON_PEAK, crownG
 import { CROWN_FOREST_EAST } from '../world/country/crownForest';
 import { CROWN_HALF, crownPoint, OPAL_LOOKOUT, OPAL_STATION, opalApron } from '../world/country/crownRoute';
 import { CROWN_WEST } from '../world/country/crownSeam';
+import { HIGHLINE, HIGHLINE_PATH } from '../world/country/highline';
 import { ravenGround } from '../world/country/raven';
 import { rectContains } from '../world/layout';
 import { OutlineIndex, traceField } from '../world/outline';
@@ -40,6 +41,7 @@ export function crownNames(): PlaceName[] {
   return [
     { text: CROWN, x: -2692, z: 72, size: 17, kind: 'region', from: 0, until: 0.66 },
     { text: CROWN, x: -2726, z: 72, size: 14, kind: 'district', from: 0.66 },
+    { text: HIGHLINE, x: -3023, z: -134, size: 12, kind: 'place', from: 1.02 },
     { text: OPAL_LOOKOUT.name, x: OPAL_LOOKOUT.x + 25, z: OPAL_LOOKOUT.z - 17, size: 12, kind: 'place', from: 1.15 },
     { text: 'Opal Lake', ...OPAL_LAKE, size: 13, kind: 'water', from: 0.57 },
     ...peaks.flatMap((peak): PlaceName[] => [
@@ -152,9 +154,20 @@ export function lookoutRail(ctx: Ctx, k: number, radar: boolean): void {
   ctx.restore();
 }
 
-/** A gravel pull-off beside Pacific Way and a submerged route through the ridge. */
+/** Highline Trail, a gravel pull-off beside Pacific Way and the water route through the ridge. */
 export function crownLinks(ctx: Ctx, k: number, radar: boolean): void {
   ctx.save();
+  // A thin earth path leads from the seawall. Keep the boat route visible under it.
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < HIGHLINE_PATH.length; i += 2) ctx.lineTo(HIGHLINE_PATH[i]!, HIGHLINE_PATH[i + 1]!);
+  ctx.strokeStyle = radar ? '#274a46' : '#775d41';
+  ctx.lineWidth = radar ? 8 : 6.2;
+  ctx.stroke();
+  ctx.strokeStyle = radar ? '#d5d2ae' : '#f7deaf';
+  ctx.lineWidth = radar ? 5.4 : 4.5;
+  ctx.stroke();
+
   // Follow the actual bay tapers, then lay the highway over the inner edge.
   ctx.beginPath();
   for (let s = OPAL_STATION - 48; s <= OPAL_STATION + 48; s += 2) {

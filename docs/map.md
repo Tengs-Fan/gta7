@@ -457,6 +457,7 @@ Follow Pacific Way west from the vineyard. At the summit a gravel turnout leads 
 - The road follows six circular bends over 1,195 metres. `crownRoute.ts` measures distance east from the bridge. Its surveyed line supplies the lanes, paint, signs, terrain cuts and map. The 12.7% ramps roll over a 650 metre vertical radius, so the tyres stay in contact at the summit.
 - `crown.ts` samples the rock, lake and pass on a two metre grid. The simulation and the near mesh use the same diagonals. Distant tiles keep the detailed road and tile edges so their coarser interiors can change independently. The western sea reads the lake bed from the existing wave shelter texture.
 - `cavern.ts` separates the bank, roof and crest. A boat below the roof and a walker above it can share map coordinates. The camera, rain cover, ambience and district name respect their heights.
+- The Highline Trail joins the east side of Raven Head to Pacific Way near the 287.5 metre mark. Its graded track follows the upper surface across Cathedral Reach. The same 623 metre survey drives the park guide, trail paint, countdown line, gate positions and GPS. Directions use the track when you start or finish there. Other trips continue along roads.
 - To fit the range, the west coast and Mount Kestrel moved 768 metres west. The single-player chart moves existing visits on that side and leaves the new interior for you to explore. The large map and radar conceal unseen landmarks, terrain and road detail. Toggle the mist with V on the large map.
 
 ## Rejected, and why

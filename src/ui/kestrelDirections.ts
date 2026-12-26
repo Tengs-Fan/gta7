@@ -3,6 +3,7 @@
 import { dist2, type V2 } from '../core/math';
 import { SEAWALL_PATH } from '../sim/activities/seawall';
 import { COLUMNS, MARKET_BAY, QUAY, ROWS } from '../world/country/harbour';
+import { HIGHLINE_HALF, HIGHLINE_LENGTH, HIGHLINE_PATH, highlinePoint, highlineProjection } from '../world/country/highline';
 import {
   BRIDGE_BOX, isKestrel, KESTREL_BOX, KESTREL_ROAD, KESTREL_TRAIL, LODGE, TURNAROUND, TURNOUTS,
 } from '../world/country/kestrel';
@@ -24,6 +25,7 @@ function spur(parent: Line, xy: Float64Array): Line {
 }
 
 const sea: Line = { xy: Float64Array.from(SEAWALL_PATH.flatMap(p => [p.x, p.z])) };
+const highline: Line = { xy: HIGHLINE_PATH };
 const lap = lineLength(sea.xy);
 const cedar = { x: sea.xy[0]!, z: ROWS[0]! };
 const marketTurn = { x: cedar.x, z: ROWS[1]! };
@@ -123,6 +125,11 @@ function follow(out: V2[], from: Position, to: Position, heading?: number): void
   for (const p of down.reverse()) span(out, p.line, 0, p.s);
 }
 
+function metres(path: V2[]): number {
+  return path.reduce((sum, p, i) =>
+    i ? sum + dist2(path[i - 1]!.x, path[i - 1]!.z, p.x, p.z) : sum, 0);
+}
+
 // If either pin is on a Raven Head walk, compare its usual exit onto the Seawall
 // with going over the top. Both walks end under the same roof. Through traffic
 // stays on the paved loop, never across the gravel or the bluff.
@@ -135,8 +142,6 @@ function throughPark(out: V2[], from: Position, to: Position, heading?: number):
   else span(hill, from.line, from.s, pavilion[a]!.s);
   if (b < 0) follow(hill, pavilion[1 - a]!, to);
   else span(hill, to.line, pavilion[b]!.s, to.s);
-  const metres = (path: V2[]) => path.reduce((sum, p, i) =>
-    i ? sum + dist2(path[i - 1]!.x, path[i - 1]!.z, p.x, p.z) : sum, 0);
   for (const p of metres(hill) < metres(coast) ? hill : coast) append(out, p);
 }
 
@@ -157,7 +162,7 @@ function marketArrival(from: V2, to: V2): V2[] | null {
   return route;
 }
 
-export function kestrelDirections(from: V2, to: V2, streets: Streets, heading?: number): V2[] | null {
+function parkDirections(from: V2, to: V2, streets: Streets, heading?: number): V2[] | null {
   const a = locate(from), b = locate(to);
   if (!a && !b) return marketArrival(from, to);
   const result: V2[] = [];
@@ -173,4 +178,36 @@ export function kestrelDirections(from: V2, to: V2, streets: Streets, heading?: 
   // A snapped endpoint may have landed within a centimetre of the actual pin.
   result[result.length - 1] = to;
   return result;
+}
+
+/** Include the bike lay-by but leave the first six metres at each T to its paved road. */
+export function highlineStation(x: number, z: number): number | null {
+  const { s, d } = highlineProjection(x, z);
+  return d <= HIGHLINE_HALF + 1.6 && s >= 6 && s <= HIGHLINE_LENGTH - 6 ? s : null;
+}
+
+// The survey track is narrow. Compare the two entrances only for a pin or rider
+// on the track itself, so through traffic stays on Pacific Way and the Seawall.
+export function kestrelDirections(from: V2, to: V2, streets: Streets, heading?: number): V2[] | null {
+  const a = highlineStation(from.x, from.z), b = highlineStation(to.x, to.z);
+  if (a === null && b === null) return parkDirections(from, to, streets, heading);
+  const route = (exit: number): V2[] => {
+    const { x, z } = highlinePoint(exit);
+    const at = { x, z };
+    const out = [from];
+    if (a === null) {
+      for (const p of parkDirections(from, at, streets, heading) ?? streets(from, at, heading)) append(out, p);
+    }
+    span(out, highline, a ?? exit, b ?? exit);
+    if (b === null) {
+      for (const p of parkDirections(at, to, streets) ?? streets(at, to)) append(out, p);
+    }
+    append(out, to);
+    out[out.length - 1] = to;
+    return out;
+  };
+  const viaSeawall = route(0);
+  if (a !== null && b !== null) return viaSeawall;
+  const viaPacific = route(HIGHLINE_LENGTH);
+  return metres(viaPacific) < metres(viaSeawall) ? viaPacific : viaSeawall;
 }

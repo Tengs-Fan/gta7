@@ -20,6 +20,7 @@ import { spatialGeometry, StaticVisibility, useStaticBounds } from '../spatial';
 import { buildSkyTram } from './skyTram';
 import { buildAlpine, buildCrown } from './alpine';
 import { buildCavern } from './cavern';
+import { buildHighline } from './highline';
 import { buildKestrelTrail } from './kestrelTrail';
 import { buildMountainSafety } from './mountainSafety';
 import { POSTER_FRAME } from '../../world/country/kestrelVenues';
@@ -150,7 +151,7 @@ export class CountryView {
       buildAlpine(this);
       buildCrown(this);
       buildCavern(this);
-      this.animated.push(buildKestrelTrail(this), buildKestrelDeck(this), buildMountainSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
+      this.animated.push(buildHighline(this), buildKestrelTrail(this), buildKestrelDeck(this), buildMountainSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
       this.lodgeFire = new LodgeFire(this);
       this.tracks = new KestrelTracks();
       this.moving.add(this.tracks.mesh);

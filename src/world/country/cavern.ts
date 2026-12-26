@@ -11,6 +11,7 @@ import { SEABED_Y, WATER_Y } from '../constants';
 import { addProp, type CityLayout, type Rect } from '../layout';
 import { traceField } from '../outline';
 import { CROWN_WEST, crownSeam } from './crownSeam';
+import { highlineCut, highlineEdge } from './highline';
 import { ravenGround } from './raven';
 
 export const CAVERN = 'Cathedral Reach';
@@ -92,7 +93,7 @@ function bake(): Record<Field, Float32Array> {
       const wall = 32.5 + 8 * opening + bays + 5.6 * joint + 2.8 * flake;
       const edge = across < 0 ? axis - CAVERN_TUNNEL.minX : CAVERN_TUNNEL.maxX - axis;
       const gradient = smoothstep(wall, Math.max(wall + 5, edge), side);
-      const ridge = mantle(x, z, seam);
+      const ridge = highlineCut(x, z, mantle(x, z, seam));
       const floor = lerp(SEABED_Y, ridge, gradient);
       const dip = 5.5 * joint + 2.3 * flake + 1.4 * noise(x, z, 3, 257);
       const arch = 12.0 + Math.max(0, 1 - sq(across / 45)) * (16 + 3.1 * Math.sin(z * 0.12 + x * 0.024));
@@ -223,6 +224,9 @@ export function addCavernColliders(grid: StaticGrid): void {
         high = Math.min(high, cavernCrest(i, j));
       }
     }
+    // Vehicle boxes stay horizontal on a climb. Keep the uphill end of a
+    // wheelbase out of the core as it crosses the next block of the ridge.
+    high -= 1.25;
     if (low < high) grid.addBox(x, z, x + step, z + step, low, high, 'terrain');
   }
 }
@@ -247,6 +251,6 @@ export function plantCavern(layout: CityLayout): void {
     for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
       foot = Math.min(foot, cavernGround(x + 0.26 * size * Math.cos(a), z + 0.26 * size * Math.sin(a)) - 0.04);
     }
-    if (y - foot < 0.82) addProp(layout, 'pine', x, z, rng.range(0, Math.PI * 2), size, foot);
+    if (y - foot < 0.82 && highlineEdge(x, z) > 1.8) addProp(layout, 'pine', x, z, rng.range(0, Math.PI * 2), size, foot);
   }
 }
