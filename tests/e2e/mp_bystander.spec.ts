@@ -1,7 +1,7 @@
 // VAL-MPX-002 in the browser, start to finish: one player is chased by the police for a full minute while the other,
 // at 0 stars, stands close by and is never targeted, shot at, hurt or arrested. A real server process (--dev), two real
 // pages, real sustained key events and mouse buttons; the only debug commands are scene setup (a weapon, a spot) and
-// god mode for A alone, so that the chase stays live for the whole minute instead of ending in a death or a bust.
+// god mode for A alone to prevent a death. He can still be arrested if he stops.
 // B has no god mode, no weapon and no cheats.
 //
 // Scene: A's route is the straightest 72 m of pavement along a two-lane street of the city the server stands on
@@ -198,11 +198,13 @@ async function startRouteSteering(A: Player): Promise<void> {
     const cam = g.game.renderer.cameraCtl;
     const state = { onward: true, legs: 0, timer: 0 };
     w.__route = state;
+    const { from, dx, dz, length, across } = route;
+    const streetSide = Math.sign((across.x - from.x) * -dz + (across.z - from.z) * dx);
+    let check = performance.now(), last = 0, dodgeUntil = 0;
     state.timer = window.setInterval(() => {
       const me = g.net.local()?.character;
       if (!me) return;
       // Metres along the route, and off it to the side.
-      const { from, dx, dz, length } = route;
       const s = (me.x - from.x) * dx + (me.z - from.z) * dz;
       const off = (me.x - from.x) * -dz + (me.z - from.z) * dx;
       if (Math.abs(s - (state.onward ? length : 0)) < 3 && Math.abs(off) < 6) {
@@ -210,9 +212,20 @@ async function startRouteSteering(A: Player): Promise<void> {
         state.legs++;
       }
       const goal = state.onward ? length : 0;
-      // Back onto the sidewalk line first when he is far off it, then along it.
-      const aim = Math.abs(off) > 4 ? 0 : off * -0.3;
-      const [ds, dOff] = [goal - s, aim - off];
+      // A cruiser can pull across the pavement. Holding W against its door
+      // until arrested cuts the measurement short. Run round it on the kerb
+      // side, still well short of B, then steer back to the same endpoint.
+      const now = performance.now();
+      if (now - check > 500) {
+        if (Math.abs(s - last) < 0.65) dodgeUntil = now + 1600;
+        check = now;
+        last = s;
+      }
+      const dodge = now < dodgeUntil;
+      const aim = dodge ? streetSide * 3.8 : 0;
+      const goalDistance = goal - s;
+      const ds = Math.sign(goalDistance) * Math.min(Math.abs(goalDistance), dodge ? 1.2 : 6);
+      const dOff = aim - off;
       cam.yaw = Math.atan2(ds * dx - dOff * dz, ds * dz + dOff * dx);
       cam.pitch = 0.05;
     }, 50);
