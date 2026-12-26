@@ -97,6 +97,32 @@ describe('a batch of fronts', () => {
     expect(m!.geometry.drawRange.count).toBe(18);
   });
 
+  it('counts shared vertices in both cells when a face straddles their boundary', () => {
+    const g = new GeoBuilder(true, true);
+    const face = (x: number, width: number, h: number): void => g.quad(x, 0, 0, x + width, 0, 0, x + width, h, 0, x, h, 0, [0, 0, 1, 0, 1, 1, 0, 1], [1, 1, 1]);
+    const left = LOD_CELL - 40;
+    const right = LOD_CELL + 40;
+    // The first triangle lies mostly on the right, the second on the left. Both use vertices 0 and 2.
+    face(LOD_CELL - 6, 12, 2);
+    face(left, 1, FAR_MIN / 2);
+    face(right, 1, FAR_MIN / 2);
+    const source = g.build();
+    const [mesh] = thinned(source, new THREE.MeshBasicMaterial(), 2 * LOD_CELL);
+    const geometry = mesh!.geometry;
+    expect(geometry.boundingBox).toEqual(source.boundingBox);
+    expect(geometry.boundingSphere).toEqual(source.boundingSphere);
+    const visible = (x: number): number[] => {
+      mesh!.update(x, 0, 1);
+      return Array.from(geometry.index!.array.slice(0, geometry.drawRange.count));
+    };
+    const thinLeft = [4, 5, 6, 4, 6, 7];
+    const thinRight = [8, 9, 10, 8, 10, 11];
+    expect(visible(left)).toEqual([0, 1, 2, 0, 2, 3, ...thinLeft]);
+    expect(visible(right)).toEqual([0, 1, 2, ...thinRight, 0, 2, 3]);
+    expect(visible(LOD_CELL)).toEqual([0, 1, 2, ...thinRight, 0, 2, 3, ...thinLeft]);
+    expect(visible(1e4)).toEqual([0, 1, 2, 0, 2, 3]);
+  });
+
   it('does not flicker at the edge of its reach', () => {
     const b = new LodBatch();
     b.open(0, 0);

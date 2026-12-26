@@ -120,10 +120,10 @@ function vertexMap(near: THREE.BufferGeometry, far: THREE.BufferGeometry) {
   return { copied: new Uint32Array(count), taken: new Uint32Array(count), turn: 0 };
 }
 
-interface Cell<T = Uint16Array | Uint32Array> {
+interface Cell {
   bounds: THREE.Box3;
-  near: T;
-  far: T;
+  near: Uint16Array | Uint32Array;
+  far: Uint16Array | Uint32Array;
   whole: boolean;
   start: number;
   end: number;
@@ -136,27 +136,30 @@ export class LodMesh extends THREE.Mesh {
   constructor(near: THREE.BufferGeometry, far: THREE.BufferGeometry, spans: readonly Span[], material: THREE.Material, vertices = vertexMap(near, far)) {
     super(new THREE.BufferGeometry(), material);
     usePassRange(this);
-    const cells = new Map<string, Cell<number[]>>();
+    const cells = new Map<string, { bounds: THREE.Box3; near: number[]; far: number[]; farCount: number }>();
     const { copied, taken } = vertices;
     let turn = vertices.turn;
-    // The vertices the mesh takes, in its order: which of its source, and whether of the far one.
-    const from: number[] = [];
-    const ofFar: boolean[] = [];
-    const copy = (source: THREE.BufferGeometry, at: number): number => {
-      if (taken[at] !== turn) {
-        taken[at] = turn;
-        copied[at] = from.length;
-        from.push(at);
-        ofFar.push(source !== near);
-      }
-      return copied[at]!;
-    };
+    // thinned() puts each cell in a single span, with its far triangles first.
+    const shared = near === far;
+    // At most one output vertex per index. Store far vertex i as -i-1 so both sources can use vertex zero.
+    const limit = spans.reduce((n, s) => n + s.near[1] - s.near[0] + (shared ? 0 : s.far[1] - s.far[0]), 0);
+    const from = new Int32Array(limit);
+    let count = 0;
     const take = (source: THREE.BufferGeometry, [a, b]: readonly [number, number], into: number[], { min, max }: THREE.Box3): void => {
+      if (!shared) turn++;
       const index = source.index!.array;
       const p = source.getAttribute('position').array;
       for (let i = a; i < b; i++) {
         const at = index[i]!;
-        into.push(copy(source, at));
+        const fresh = taken[at] !== turn;
+        if (fresh) {
+          taken[at] = turn;
+          copied[at] = count;
+          from[count++] = source === near ? at : -at - 1;
+        }
+        into.push(copied[at]!);
+        // Separate sources start a fresh turn per span. Reused vertices are already in this cell's bounds.
+        if (!fresh && !shared) continue;
         const [x, y, z] = [p[at * 3]!, p[at * 3 + 1]!, p[at * 3 + 2]!];
         if (x < min.x) min.x = x;
         if (y < min.y) min.y = y;
@@ -167,50 +170,66 @@ export class LodMesh extends THREE.Mesh {
       }
     };
     // Two versions of one source have its vertices once, in its order.
-    const shared = near === far;
     if (shared) {
       turn++;
       const index = near.index!.array;
-      const used: number[] = [];
       for (const s of spans) {
         for (let i = s.near[0]; i < s.near[1]; i++) {
           const at = index[i]!;
           if (taken[at] === turn) continue;
           taken[at] = turn;
-          used.push(at);
+          from[count++] = at;
         }
       }
-      turn++;
-      for (const at of Uint32Array.from(used).sort()) copy(near, at);
+      from.subarray(0, count).sort();
+      for (let i = 0; i < count; i++) copied[from[i]!] = i;
     }
     for (const s of spans) {
       const key = spatialKey(s.x, s.z, LOD_CELL);
       let cell = cells.get(key);
-      if (!cell) cells.set(key, cell = { bounds: new THREE.Box3(), near: [], far: [], whole: true, start: 0, end: 0 });
-      if (!shared) turn++;
+      if (!cell) cells.set(key, cell = { bounds: new THREE.Box3(), near: [], far: [], farCount: 0 });
       take(near, s.near, cell.near, cell.bounds);
-      if (!shared) turn++;
-      take(far, s.far, cell.far, cell.bounds);
+      if (shared) cell.farCount = s.far[1] - s.far[0];
+      else take(far, s.far, cell.far, cell.bounds);
     }
     vertices.turn = turn;
     // Store both lists in the active index buffer's format so LOD changes can copy them directly.
-    const Index = from.length > 65535 ? Uint32Array : Uint16Array;
-    for (const c of cells.values()) this.cells.push({ ...c, near: new Index(c.near), far: new Index(c.far) });
+    const Index = count > 65535 ? Uint32Array : Uint16Array;
+    for (const c of cells.values()) {
+      const whole = new Index(c.near);
+      const coarse = shared ? whole.subarray(0, c.farCount) : new Index(c.far);
+      this.cells.push({ bounds: c.bounds, near: whole, far: coarse, whole: true, start: 0, end: 0 });
+    }
     for (const [name, attr] of Object.entries(near.attributes)) {
       const size = attr.itemSize;
       const [of, ofF] = [attr.array, far.getAttribute(name).array];
-      const values = new Float32Array(from.length * size);
-      for (let n = 0; n < from.length; n++) {
-        const source = ofFar[n] ? ofF : of;
-        const at = from[n]! * size;
+      const values = new Float32Array(count * size);
+      for (let n = 0; n < count; n++) {
+        const ref = from[n]!;
+        const source = ref < 0 ? ofF : of;
+        const at = (ref < 0 ? -ref - 1 : ref) * size;
         for (let k = 0; k < size; k++) values[n * size + k] = source[at + k]!;
       }
       this.geometry.setAttribute(name, new THREE.BufferAttribute(values, size));
     }
     const most = this.cells.reduce((n, c) => n + Math.max(c.near.length, c.far.length), 0);
     this.geometry.setIndex(new THREE.BufferAttribute(new Index(most), 1).setUsage(THREE.DynamicDrawUsage));
-    this.geometry.computeBoundingBox();
-    this.geometry.computeBoundingSphere();
+    // Every vertex is already in a cell's bounds. Only the sphere radius needs a pass over the positions.
+    const box = new THREE.Box3();
+    for (const cell of this.cells) box.union(cell.bounds);
+    this.geometry.boundingBox = box;
+    const sphere = new THREE.Sphere();
+    const center = box.getCenter(sphere.center);
+    const p = this.geometry.getAttribute('position').array;
+    let radiusSq = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i]! - center.x;
+      const y = p[i + 1]! - center.y;
+      const z = p[i + 2]! - center.z;
+      radiusSq = Math.max(radiusSq, x * x + y * y + z * z);
+    }
+    sphere.radius = Math.sqrt(radiusSq);
+    this.geometry.boundingSphere = sphere;
     this.write();
   }
 

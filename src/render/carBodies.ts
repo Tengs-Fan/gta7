@@ -91,7 +91,11 @@ function level(scene: THREE.Object3D, k: number): Map<string, Soup> {
 function split(s: Soup, max: number): Soup {
   const out: Soup = { p: [], n: [], t: [] };
   type V = readonly number[];
-  const at = (i: number): V => [...s.p.slice(i * 3, i * 3 + 3), ...s.n.slice(i * 3, i * 3 + 3), ...s.t.slice(i * 2, i * 2 + 2)];
+  const at = (i: number): V => [
+    s.p[i * 3]!, s.p[i * 3 + 1]!, s.p[i * 3 + 2]!,
+    s.n[i * 3]!, s.n[i * 3 + 1]!, s.n[i * 3 + 2]!,
+    s.t[i * 2]!, s.t[i * 2 + 1]!,
+  ];
   const len = (a: V, b: V): number => (a[0]! - b[0]!) ** 2 + (a[1]! - b[1]!) ** 2 + (a[2]! - b[2]!) ** 2;
   const mid = (a: V, b: V): V => {
     const m = a.map((x, i) => (x + b[i]!) / 2);
@@ -179,9 +183,7 @@ function widthAt(soups: readonly Soup[], z: number, y: number): number {
 }
 
 /** The parts of one level. */
-function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null, falling: boolean): CarParts {
-  const by = level(scene, k);
-  const near = k < 2;
+function parts(by: ReadonlyMap<string, Soup>, near: boolean, length: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null, falling: boolean): CarParts {
   // (A dent on a big vehicle is a broad one.)
   const spread = length > 9 ? 2.2 : length > 5.35 ? 1.4 : 1;
   const get = (n: string): Soup => {
@@ -189,16 +191,28 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
     return near && !INSIDE.has(n) ? split(s, n === 'plate' ? 0.09 : (COARSE.has(n) || n === 'seam' ? 0.7 : n in TONES || n === 'livery' || (falling && (GLASS as readonly string[]).includes(n)) ? MAX_EDGE : 0.45) * spread) : s;
   };
   const merge = (list: ReadonlyArray<readonly [Soup, number]>): THREE.BufferGeometry => {
-    const all: Soup = { p: [], n: [], t: [] };
-    const color: number[] = [];
+    // Painted surfaces all have zero UVs. Pack each finish straight into the final attributes.
+    const n = list.reduce((size, [s]) => size + s.p.length, 0);
+    const pos = new THREE.Float32BufferAttribute(n, 3);
+    const normal = new THREE.Float32BufferAttribute(n, 3);
+    const color = new THREE.Float32BufferAttribute(n, 3);
+    let offset = 0;
     for (const [s, tone] of list) {
-      for (const key of ['p', 'n', 't'] as const) for (const x of s[key]) all[key].push(x);
-      for (let i = 0; i < s.p.length; i++) color.push(tone);
+      pos.array.set(s.p, offset);
+      normal.array.set(s.n, offset);
+      color.array.fill(tone, offset, offset + s.p.length);
+      offset += s.p.length;
     }
-    return geometry(all, { color });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', pos);
+    g.setAttribute('normal', normal);
+    g.setAttribute('uv', new THREE.Float32BufferAttribute((n / 3) * 2, 2));
+    g.setAttribute('color', color);
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    return g;
   };
-  const plain = (s: Soup): Soup => ({ ...s, t: new Array<number>((s.p.length / 3) * 2).fill(0) });
-  const painted = Object.entries(TONES).map(([n, tone]) => [plain(get(n)), tone] as const);
+  const painted = Object.entries(TONES).map(([n, tone]) => [get(n), tone] as const);
   // Glass: planar coordinates, so the cracked panes' texture spreads over the windows.
   const glass: Soup = { p: [], n: [], t: [] };
   for (const n of GLASS) {
@@ -266,7 +280,7 @@ function parts(scene: THREE.Object3D, k: number, length: number, lamps: { head: 
   if (near) markPanes(panes);
   return {
     paint: merge(painted),
-    livery: livery ? merge([[plain(livery), 1]]) : null,
+    livery: livery ? merge([[livery, 1]]) : null,
     trim: geometry(trim),
     glass: panes,
     liner: geometry(liner, { color: new Array<number>(liner.p.length).fill(LINER_SHADE) }),
@@ -367,9 +381,9 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   if (walls && kind === 'van') Object.assign(walls, { rear: z0 - 0.12, half: cabinHalf + 0.01, rearTop: roof + 0.05 });
   // (Glass is split finer for the teeth a broken pane leaves in its frame; the riot van's is armoured, and never falls out.)
   const falling = kind !== 'swat';
-  const fine = parts(scene, 0, s.length, lampSizes, beltY, walls, falling);
-  const near = parts(scene, 1, s.length, lampSizes, beltY, walls, falling);
-  const far = parts(scene, 2, s.length, lampSizes, beltY, walls, falling);
+  const fine = parts(level(scene, 0), true, s.length, lampSizes, beltY, walls, falling);
+  const near = parts(mid, true, s.length, lampSizes, beltY, walls, falling);
+  const far = parts(level(scene, 2), false, s.length, lampSizes, beltY, walls, falling);
   const box = new THREE.Box3().copy(near.paint.boundingBox!);
   let roofTopY = roof;
   const pp = near.paint.getAttribute('position');
