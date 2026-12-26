@@ -11,7 +11,7 @@ import { registerStatRow } from '../statRows';
 import { formatFinishTime, formatRunTime } from '../streetRuns';
 import { vehicleObb } from '../vehiclePhysics';
 import { activityRecords } from './records';
-import { medalLine, medalPay, paidMedal, prizeLeft } from './shared';
+import { advanceCountdown, medalLine, medalPay, paidMedal, prizeLeft } from './shared';
 import { rideMedal } from './timedRide';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
@@ -198,15 +198,8 @@ export const opalPlungeActivity: ActivityDef<PlungeJob> = {
     if (slot.wanted.level || p.hurtTimer > 0 || !p.alive || p.state === 'knocked') return fail(host, 'Get clear of danger and try again.');
     if (!p.onFoot) return fail(host, 'Stay on foot for the whole course.');
     if (j.stage === 'countdown') {
-      // The controller is locked, so accept a fresh cancel here.
-      if (j.countdown < 3 && slot.input.job) return sim.activities.toggleJob(slot);
-      const before = Math.ceil(j.countdown);
-      j.countdown = Math.max(0, j.countdown - dt);
-      const count = Math.ceil(j.countdown) as 0 | 1 | 2 | 3;
-      if (count !== before) sim.events.emit('streetRunCountdown', { count });
-      if (j.countdown > 0) return;
+      if (!advanceCountdown(host, j, dt)) return;
       j.stage = 'racing';
-      if (slot.controlLock <= 0.101) slot.controlLock = 0;
       return;
     }
     j.elapsed += dt;

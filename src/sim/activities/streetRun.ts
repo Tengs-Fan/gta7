@@ -1,7 +1,7 @@
 import type { Vehicle } from '../entities';
 import type { Sim } from '../sim';
 import { allStreetRunCourses, formatRunTime, greenWave, runMedal, type StreetRunCourse } from '../streetRuns';
-import { medalLine, medalPay, prizeLeft } from './shared';
+import { advanceCountdown, medalLine, medalPay, prizeLeft } from './shared';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
 export interface StreetRunJob {
@@ -74,14 +74,9 @@ function update(host: ActivityHost, j: StreetRunJob, dt: number): void {
     return;
   }
   if (j.stage === 'countdown') {
-    const before = Math.ceil(j.countdown);
-    j.countdown = Math.max(0, j.countdown - dt);
     holdStart(host, j);
-    const count = Math.ceil(j.countdown) as 0 | 1 | 2 | 3;
-    if (count !== before) sim.events.emit('streetRunCountdown', { count });
-    if (j.countdown > 0) return;
+    if (!advanceCountdown(host, j, dt)) return;
     j.stage = 'racing';
-    if (sim.controlLock <= 0.101) sim.controlLock = 0;
     car.controls.handbrake = false;
     syncGreenWave(sim, j);
     announceGate(host, j);

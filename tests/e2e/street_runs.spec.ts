@@ -63,6 +63,22 @@ const toGate = (page: Page, k: number) =>
   }, k) as Promise<number>;
 
 test.describe('street runs: player journeys', () => {
+  test('T on the starting grid cancels the countdown without waiting for GO', async ({ page }) => {
+    const errors = await boot(page);
+    await chooseCourse(page);
+    const before = await snapshot(page);
+    expect(before.stage).toBe('countdown');
+    await page.keyboard.press('KeyT', { delay: 100 });
+    await page.waitForFunction(() => !(window as Api).__gta7.sim.activities.busy, null, { timeout: RUN_TIMEOUT });
+    const free = await snapshot(page);
+    expect(free.lock).toBe(0);
+    expect(free.money).toBe(before.money);
+    await page.keyboard.press('KeyT', { delay: 100 });
+    await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.stage === 'countdown');
+    expect((await snapshot(page)).elapsed).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   test('launches from the course picker, locks the countdown and drives through the first gate with W', async ({ page }) => {
     const errors = await boot(page);
     await chooseCourse(page);

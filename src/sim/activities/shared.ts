@@ -1,6 +1,24 @@
 import { formatMoney } from '../../core/math';
 import type { Character } from '../entities';
 import type { StreetRunMedal } from '../streetRuns';
+import type { ActivityHost } from './types';
+
+/** Tick after physics, with the racer already held on the line. */
+export function advanceCountdown(host: ActivityHost, job: { countdown: number }, dt: number): boolean {
+  const before = job.countdown;
+  job.countdown = Math.max(0, before - dt);
+
+  // Input can start a race after the sim has already ticked the control lock.
+  // Match the lock to the clock even when the starting frame was slow. Leave
+  // a longer lock (e.g. a respawn) to its owner.
+  const slot = host.slot;
+  if (slot.controlLock <= before + 0.101) {
+    slot.controlLock = job.countdown > 0 ? job.countdown + 0.1 : 0;
+  }
+  const count = Math.ceil(job.countdown) as 0 | 1 | 2 | 3;
+  if (count !== Math.ceil(before)) host.sim.events.emit('streetRunCountdown', { count });
+  return job.countdown === 0;
+}
 
 /** Hands a mission-tagged character back to the ambient systems. */
 export function releaseCharacter(c: Character): void {

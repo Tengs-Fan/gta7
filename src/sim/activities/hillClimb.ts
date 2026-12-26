@@ -9,7 +9,7 @@ import { registerStatRow } from '../statRows';
 import { formatFinishTime, formatRunTime } from '../streetRuns';
 import type { PlayerView } from '../viewState';
 import { activityRecords } from './records';
-import { medalLine, medalPay, paidMedal, prizeLeft } from './shared';
+import { advanceCountdown, medalLine, medalPay, paidMedal, prizeLeft } from './shared';
 import type { ActivityDef, ActivityHost, Objective } from './types';
 
 declare module './types' {
@@ -127,14 +127,9 @@ function update(host: ActivityHost, j: HillClimbJob, dt: number): void {
     return;
   }
   if (j.stage === 'countdown') {
-    const before = Math.ceil(j.countdown);
-    j.countdown = Math.max(0, j.countdown - dt);
     holdStart(host, j);
-    const count = Math.ceil(j.countdown) as 0 | 1 | 2 | 3;
-    if (count !== before) sim.events.emit('streetRunCountdown', { count });
-    if (j.countdown > 0) return;
+    if (!advanceCountdown(host, j, dt)) return;
     j.stage = 'racing';
-    if (sim.controlLock <= 0.101) sim.controlLock = 0;
     car.controls.handbrake = false;
     announceGate(host, j);
     return;

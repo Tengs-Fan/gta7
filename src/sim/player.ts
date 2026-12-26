@@ -81,6 +81,11 @@ export class PlayerController {
         c.brake = 0;
         c.handbrake = true;
       }
+      // While held on the starting line the job key can still cancel the race.
+      if (input.job) {
+        const job = sim.activities.jobOf(slot);
+        if (job && 'stage' in job && job.stage === 'countdown') sim.activities.toggleJob(slot);
+      }
       return;
     }
     if (p.state !== 'normal' && p.state !== 'swimming') this.converge = 0;

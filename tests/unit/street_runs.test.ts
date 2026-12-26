@@ -149,6 +149,19 @@ describe('street run start, countdown and lifecycle', () => {
     expect(sim.activities.startStreetRun()).toBe(false);
   });
 
+  it('accepts a second job-key press while the starting grid has locked the controls', () => {
+    const { sim, car } = setup();
+    sim.update(0.092, input({ job: true }));
+    expect(job(sim).stage).toBe('countdown');
+    sim.update(0.012, input());
+    sim.update(0.015, input({ job: true }));
+    expect(sim.activities.busy).toBe(false);
+    expect(sim.controlLock).toBe(0);
+    expect(car.controls.handbrake).toBe(false);
+    sim.update(1 / 60, input({ throttle: 1 }));
+    expect(car.controls.throttle).toBe(1);
+  });
+
   it('releases only its own countdown lock on cancellation and never pays', () => {
     const { sim } = setup();
     const money = sim.progress.money;

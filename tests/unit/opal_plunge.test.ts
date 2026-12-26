@@ -83,6 +83,22 @@ function run(sim: Sim, pace: 'sprint' | 'mixed' | 'jog', hz: number): number {
 }
 
 describe('Opal Plunge', () => {
+  it('takes the first stride on GO even when the start key was pressed in a long frame', () => {
+    const sim = clock();
+    sim.update(0.092, input({ job: true }));
+    const j = sim.activities.job;
+    if (j?.kind !== 'opalPlunge') throw new Error('Missing Opal Plunge');
+    const stride = input({ moveZ: 1, sprint: true, cameraYaw: heading });
+    for (let i = 0; i < 200 && j.stage === 'countdown'; i++) sim.update(1 / 60, stride);
+    expect(j.stage).toBe('racing');
+    expect(j.elapsed).toBe(0);
+    expect(sim.controlLock).toBe(0);
+    expect(sim.player.pos.z).toBeCloseTo(z, 3);
+    sim.update(1 / 60, stride);
+    expect(sim.player.pos.z).toBeLessThan(z);
+    expect(j.elapsed).toBeCloseTo(1 / 60);
+  });
+
   it('times a continuous sprint, running cliff jump, swim and climb with ordinary movement at 60 Hz', () => {
     const sim = clock(), phone = new PhoneLog();
     phone.bind(sim);
