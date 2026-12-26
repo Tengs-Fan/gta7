@@ -160,7 +160,7 @@ export function timedRide<K extends string>(course: Circuit<K>): ActivityDef<Rid
       if (!vehicle || !available(sim.world)) return false;
       const start = course.start(sim.world);
       if (sim.multiplayer) {
-        host.say(`${title} is single-player only.`, 3);
+        host.say(`${kind === 'tramRun' ? title : `The ${title}`} is single-player only.`, 3);
         return false;
       }
       if (sim.wanted.level > 0 || bikesRequired(vehicle)) {

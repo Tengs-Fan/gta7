@@ -296,20 +296,34 @@ test.describe('multiplayer cross-area flows', () => {
       return { x: me.x + (b.x - me.x) * k, z: me.z + (b.z - me.z) * k };
     });
     await debug(A, { godMode: true, neverWanted: true, teleport: [bay.x, bay.z] });
-    await A.page.waitForFunction(() => (window as Api).__gta7.game.view.vehicles.some((x: Api) => x.owner === 'parked' && !x.driver && !x.removed && x.spec.class === 'car'), null, { timeout: 10_000 });
-    // A car parked there, as the mirror holds it: the server stands him at its driver's door.
-    const car = await A.page.evaluate(() => {
-      const v = (window as Api).__gta7.game.view.vehicles.find((x: { owner: string; driver: unknown; removed: boolean; spec: { class: string } }) => x.owner === 'parked' && !x.driver && !x.removed && x.spec.class === 'car');
-      return v ? { id: v.id, name: v.spec.name as string, x: v.pos.x + Math.cos(v.heading) * 2.3, z: v.pos.z - Math.sin(v.heading) * 2.3 } : null;
-    });
-    expect(car, 'a parked car in the mirror').not.toBeNull();
-    await debug(A, { godMode: true, neverWanted: true, teleport: [car!.x, car!.z] });
+    // The debug command queues a wire message. Until the first snapshot at the bay, parked
+    // cars in the mirror are from the spawn neighbourhood and can disappear as interest moves.
+    const picked = await A.page.waitForFunction(({ x, z }) => {
+      const g = (window as Api).__gta7;
+      const p = g.net.local().character;
+      if (Math.hypot(p.x - x, p.z - z) > 21) return null;
+      const { vehicles, world } = g.game.view;
+      for (const v of vehicles) {
+        if (v.owner !== 'parked' || v.driver || v.removed || v.spec.class !== 'car') continue;
+        if (Math.hypot(p.x - v.pos.x, p.z - v.pos.z) > 140) continue;
+        const doorX = v.pos.x + Math.cos(v.heading) * 2.3;
+        const doorZ = v.pos.z - Math.sin(v.heading) * 2.3;
+        if (world.isFree(doorX, doorZ, 0.5, true)) return { id: v.id as number, name: v.spec.name as string, x: doorX, z: doorZ };
+      }
+      return null;
+    }, bay, { timeout: 15_000 });
+    const car = (await picked.jsonValue())!;
+    await debug(A, { godMode: true, neverWanted: true, teleport: [car.x, car.z] });
+    await A.page.waitForFunction(({ x, z }) => {
+      const p = (window as Api).__gta7.net.local().character;
+      return Math.hypot(p.x - x, p.z - z) < 1;
+    }, car, { timeout: 15_000 });
     const prompt = A.page.locator('.prompt');
-    await expect(prompt).toHaveText(`Press F to get in the ${car!.name}`, { timeout: 8000 });
+    await expect(prompt).toHaveText(`Press F to get in the ${car.name}`, { timeout: 8000 });
     await expect(prompt.locator('kbd')).toHaveText('F');
     // F takes the car the prompt named.
     await A.page.keyboard.press('f');
-    await A.page.waitForFunction((id) => (window as Api).__gta7.net.local().vehicle?.id === id, car!.id, { timeout: 8000 });
+    await A.page.waitForFunction((id) => (window as Api).__gta7.net.local().vehicle?.id === id, car.id, { timeout: 8000 });
     expect(appErrors(A.errors)).toEqual([]);
     await A.ctx.close();
   });
