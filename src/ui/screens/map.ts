@@ -1,5 +1,6 @@
 // Full-screen map.
 
+import { pocketClues } from '../../sim/bookClues';
 import { INLET_BOX } from '../../world/country/inlet';
 import { RAVEN_BOX } from '../../world/country/raven';
 import { QUAY } from '../../world/country/harbour';
@@ -175,6 +176,35 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   // The completion checklist: the same rows as STATS (the completion registry).
   const panel = el.appendChild(h('div', 'map-checklist folded'));
   const checklistToggle = button(panel, 'map-checklist-toggle', () => expandChecklist(!checklistOpen));
+  // Single-player pauses under the map. Only notes the player read and hasn't solved go into the pocket.
+  const notes = pocketClues(me.progress);
+  let page = 0;
+  const slip = h('div', 'map-book-note');
+  const noteText = h('p');
+  noteText.ariaLive = 'polite';
+  const count = h('b');
+  const turn = (dir: number) => {
+    page = (page + dir + notes.length) % notes.length;
+    noteText.textContent = notes[page]!;
+    count.textContent = `${page + 1} / ${notes.length}`;
+    if (dir) {
+      panel.scrollTop = 0;
+      menus.host.click();
+    }
+  };
+  const keys = h('div', 'map-book-keys');
+  const prev = button(keys, '', () => turn(-1));
+  const next = button(keys, '', () => turn(1));
+  prev.ariaLabel = 'Previous clue';
+  next.ariaLabel = 'Next clue';
+  if (notes.length) {
+    const store = h('div', 'map-book-head', '7th Hand Books');
+    store.append(count);
+    slip.append(store, noteText);
+    if (notes.length > 1) slip.append(keys);
+    panel.append(slip);
+    turn(0);
+  }
   const list = panel.appendChild(h('div', 'check-body'));
   const expandChecklist = (open: boolean) => {
     checklistOpen = open;
@@ -232,6 +262,11 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     legendToggle.innerHTML = `${pad ? padGlyph('y') : tab} LEGEND`;
     legendToggle.ariaExpanded = String(legendOpen);
     checklistToggle.innerHTML = `${pad ? padGlyph('x') : key('KeyC')} CHECKLIST · ${completionPercent(sim, me)}%`;
+    if (notes.length) {
+      checklistToggle.innerHTML += ` <span class="map-book-count">${notes.length} ${notes.length === 1 ? 'CLUE' : 'CLUES'}</span>`;
+      prev.innerHTML = (pad ? padGlyph('lt') : key('KeyQ')) + ' Prev';
+      next.innerHTML = 'Next ' + (pad ? padGlyph('rt') : key('KeyE'));
+    }
     checklistToggle.ariaExpanded = String(checklistOpen);
     focus.innerHTML = `${pad ? padGlyph('l3') : key('KeyF')} ${focused ? 'REGION' : 'FIND ME'}`;
     const layers = !legendOpen ? '' : pad ? `${padGlyph('y')} category · ${padGlyph('x')} switch layer · ` :
@@ -472,8 +507,10 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       paintMap(s, sim.world, kx);
       if (turf) paintTurf(s, sim.world.layout, kx);
       s.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
-      // The names keep clear of the icons that stay where they are: the player and the police move over them.
-      const marks = drawn.filter((d) => d.b.kind !== 'you' && d.b.kind !== 'packageFound' && blipKind(d.b.kind).category).map((d) => ({ x: d.x + (w - vw) / 2, y: d.y + (h - vh) / 2, r: blipReach(d.b.shape, MAP_BLIP) }));
+      // Reserve the player's initial position as well as the printed icons. Panning never reflows the labels.
+      const marks = drawn.filter(({ b }) => b.kind === 'you' || b.kind === 'waypoint' || (b.kind !== 'packageFound' && blipKind(b.kind).category))
+        .map((d) => ({ x: d.x + (w - vw) / 2, y: d.y + (h - vh) / 2, r: blipReach(d.b.shape, MAP_BLIP) + 2 }));
+      if (regional) marks.push({ x: w / 2 + (regionX - cx) * k, y: h / 2 + (regionZ - cz) * k, r: 14 });
       const names = regional
         ? [...places.filter((p) => p.kind === 'region').map((p) => ({ ...p, until: Infinity })), { text: 'Saint-Azur', x: cx0, z: cz0, size: 17, kind: 'region' as const, from: 0 }]
         : turf ? [...places, ...gangs] : places;
@@ -492,7 +529,16 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
         s.stroke();
       }
       // Keep turns through unexplored streets behind the mist. The destination pin stays visible.
-      if (fog) paintMist(s, chart, cx, cz, k, w, h);
+      if (fog) {
+        paintMist(s, chart, cx, cz, k, w, h);
+        // The names on the highway signs are public. Only those four broad labels show through on the overview.
+        if (regional) {
+          s.save();
+          s.globalAlpha = 0.63;
+          paintNames(s, { cx, cz, k, w, h }, names, [], marks);
+          s.restore();
+        }
+      }
     }
     // Laid on whole pixels of the screen, or a pan would blur it.
     const onPixel = (v: number, scale: number) => Math.round(v * scale) / scale;
@@ -618,6 +664,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       if (ui.camera) toggleMist();
       if (ui.mapChecklist || (ui.padX && pick < 0)) expandChecklist(!checklistOpen);
       if (ui.mapFocus) toggleFocus();
+      if (ui.mapClue && notes.length > 1 && (checklistOpen || clueCount >= 0)) turn(ui.mapClue);
       if ((ui.tab || ui.padY || (ui.digit && MAP_CATEGORIES[ui.digit - 1])) && !legendOpen) expandLegend(true);
       if (ui.digit) toggleLayer(MAP_CATEGORIES[ui.digit - 1]);
       if (ui.tab) stepPick(ui.tab);

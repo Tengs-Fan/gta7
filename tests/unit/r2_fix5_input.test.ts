@@ -948,15 +948,17 @@ describe('the full-screen map labels each district on its own blocks (low)', () 
   });
 
   it('a label moves up or down off an icon on its place, and stays there without one', () => {
-    const lettered = (marks: Array<{ x: number; y: number; r: number }>) => {
+    const lettered = (marks: Array<{ x: number; y: number; r: number }>, kind: 'district' | 'place' | 'region' = 'district') => {
       const at = new Map<string, number>();
       const ctx = new Proxy({} as Record<string, unknown>, {
         get: (t, k) => (k === 'measureText' ? (s: string) => ({ width: s.length * 9 }) : k === 'fillText' ? (s: string, _x: number, y: number) => at.set(s, y) : k in t ? t[k as string] : () => {}),
       });
-      paintNames(ctx as unknown as CanvasRenderingContext2D, { cx: 0, cz: 0, k: 1, w: 800, h: 600 }, [{ text: 'Westside', x: 0, z: 0, size: 17, kind: 'district', from: 0 }], [], marks);
-      return at.get('WESTSIDE')!;
+      paintNames(ctx as unknown as CanvasRenderingContext2D, { cx: 0, cz: 0, k: 1, w: 800, h: 600 }, [{ text: 'Westside', x: 0, z: 0, size: 17, kind, from: 0 }], [], marks);
+      return at.get(kind === 'place' ? 'Westside' : 'WESTSIDE')!;
     };
-    expect(lettered([])).toBe(300);
-    expect(Math.abs(lettered([{ x: 390, y: 300, r: 11 }]) - 300)).toBeGreaterThan(17 * 0.6 + 11);
+    for (const kind of ['district', 'place', 'region'] as const) {
+      expect(lettered([], kind)).toBe(300);
+      expect(Math.abs(lettered([{ x: 390, y: 300, r: 11 }], kind) - 300)).toBeGreaterThan(17 * 0.6 + 11);
+    }
   });
 });

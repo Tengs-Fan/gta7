@@ -14,7 +14,7 @@ import { monorailPrompt, rideMonorail } from './activities/monorail';
 import { jobMarkers, MP_NO_PLACE_JOB, placeJobOpen } from './activities/placeJobs';
 import { places } from './activities/places';
 import { bankMarkers, bankPrompt, useBank } from './bank';
-import { BOOK_CLUES } from './bookClues';
+import { BOOK_CLUES, readBookClue } from './bookClues';
 import { CedarMarket } from './cedarMarket';
 import { Orbit } from './orbit';
 import { canTakeVehicle, enterPromptFor } from './entry';
@@ -123,7 +123,7 @@ export class Interactions {
   readonly markers: Marker[] = [];
   private readonly market?: CedarMarket;
   private readonly orbit?: Orbit;
-  private readonly bookmarks = new WeakMap<PlayerView, { next: number; until: number }>();
+  private readonly readingUntil = new WeakMap<PlayerView, number>();
   private readonly mealDay = new WeakMap<PlayerView, number>();
   /** The spray bay each slot's car is in and has been served at. */
   private readonly sprayBusy = new Map<number, string | null>();
@@ -228,9 +228,9 @@ export class Interactions {
     if (m.kind === 'monorail') return monorailPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'books') {
       if (slot.progress.packages.length >= BOOK_CLUES.length) return '7th Hand Books • All packages found.';
-      const mark = this.bookmarks.get(slot);
-      if (!mark) return m.label;
-      if (sim.time < mark.until) return null;
+      const until = this.readingUntil.get(slot);
+      if (!until) return m.label;
+      if (sim.time < until) return null;
       return slot.progress.packages.length + 1 === BOOK_CLUES.length ? 'Press E to read the last clue again' : 'Press E for another package clue';
     }
     if (m.kind === 'kitchen') {
@@ -343,17 +343,12 @@ export class Interactions {
     }
     switch (m.kind) {
       case 'books': {
-        const mark = this.bookmarks.get(slot);
-        if (mark && sim.time < mark.until) return;
-        for (let n = 0; n < BOOK_CLUES.length; n++) {
-          const i = ((mark?.next ?? 0) + n) % BOOK_CLUES.length;
-          const [id, text] = BOOK_CLUES[i]!;
-          if (slot.progress.packages.includes(id)) continue;
-          const duration = 7;
-          this.bookmarks.set(slot, { next: i + 1, until: sim.time + duration });
-          sim.events.emit('message', { text, duration, ...slot.tag });
-          break;
-        }
+        if (sim.time < (this.readingUntil.get(slot) ?? 0)) return;
+        const text = readBookClue(slot.progress);
+        if (!text) return;
+        const duration = 7;
+        this.readingUntil.set(slot, sim.time + duration);
+        sim.events.emit('message', { text, duration, ...slot.tag });
         break;
       }
       case 'kitchen': {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BOOK_CLUES } from '../../src/sim/bookClues';
+import { applyExt, parseExt, serializeExt } from '../../src/sim/saveExt';
+import { HintSystem } from '../../src/ui/hints';
+import type { HintOptions } from '../../src/ui/hud';
+import { BOOK_CLUES, pocketClues, readBookClue } from '../../src/sim/bookClues';
 import { PACKAGE_COUNT } from '../../src/sim/pickups';
 import { EAST_ELM, FOOTPRINT, onEastElm } from '../../src/world/eastElm';
 import { localX, localZ, toWorld } from '../../src/world/frame';
@@ -70,6 +73,62 @@ describe('East Elm on the Lakefront', () => {
     ]);
   });
 
+  it('keeps only read and unsolved notes in the checklist across a save and resumes at the next book', () => {
+    const sim = makeSim();
+    const [[first, clue], [second, other], [, third]] = BOOK_CLUES;
+    expect(pocketClues(sim.progress)).toEqual([]);
+    expect(serializeExt(sim)?.eastElmBooks).toBeUndefined();
+    expect(readBookClue(sim.progress)).toBe(clue);
+    expect(readBookClue(sim.progress)).toBe(other);
+    const saved = serializeExt(sim);
+    expect(saved?.eastElmBooks).toEqual([second, first]);
+    const next = makeSim();
+    applyExt(next, parseExt(saved));
+    expect(pocketClues(next.progress)).toEqual([other, clue]);
+    next.progress.packages.push(second);
+    expect(pocketClues(next.progress)).toEqual([clue]);
+    expect(readBookClue(next.progress)).toBe(third);
+    expect(pocketClues(next.progress)).toEqual([third, clue]);
+    const old = makeSim();
+    applyExt(old, parseExt({ eastElmBooks: [first, first, 99, '4', null] }));
+    expect(pocketClues(old.progress)).toEqual([clue]);
+    old.progress.packages = BOOK_CLUES.map(([id]) => id);
+    expect(readBookClue(old.progress)).toBeUndefined();
+    expect(pocketClues(old.progress)).toEqual([]);
+  });
+
+  it('points to the bookshop once on foot, never during a mission or after walking off the block', () => {
+    const sim = makeSim({ police: false });
+    const counter = sim.interactions.markers.find(m => m.kind === 'books')!;
+    const seen: string[] = [], shown: HintOptions[] = [];
+    const hints = new HintSystem({
+      enabled: () => true, seen: () => seen, pending: () => false,
+      markSeen: id => seen.push(id),
+      show: (_text, _duration, options) => {
+        if (options.id === 'eastElmBooks') shown.push(options);
+        return true;
+      },
+    });
+    const tick = () => hints.update(1 / 60, sim, { device: 'kb', mouseFree: false });
+    expect(sim.missions.start('wheels')).toBe(true);
+    teleport(sim, counter.x, counter.z);
+    tick();
+    expect(shown).toHaveLength(0);
+    sim.missions.abandon();
+    step(sim, 0.1);
+    expect(sim.missions.active).toBeNull();
+    expect(onEastElm(w.layout, sim.player.pos.x, sim.player.pos.z)).toBe(true);
+    tick();
+    expect(shown).toHaveLength(1);
+    teleport(sim, 0, 0);
+    expect(shown[0]!.valid!()).toBe(false);
+    teleport(sim, counter.x, counter.z);
+    shown[0]!.onRead!();
+    hints.bind();
+    tick();
+    expect(shown).toHaveLength(1);
+  });
+
   it('cycles only unfound clues on E, without opening a menu, marking the map or rewarding the player', () => {
     const sim = makeSim();
     const counter = sim.interactions.markers.find((m) => m.kind === 'books')!;
@@ -83,6 +142,7 @@ describe('East Elm on the Lakefront', () => {
     expect(sim.interactions.prompt()).toMatch(/Press E.*package clue/);
     sim.update(1 / 60, input({ interact: true }));
     expect(messages.at(-1)?.text).toBe(first[1]);
+    expect(pocketClues(sim.progress)).toEqual([first[1]]);
     const count = messages.length;
     sim.interactions.interact();
     expect(messages).toHaveLength(count);

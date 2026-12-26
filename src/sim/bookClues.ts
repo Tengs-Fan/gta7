@@ -1,3 +1,6 @@
+import type { Progress } from './progress';
+import { registerSaveCodec } from './saveExt';
+
 // Notes tucked into second-hand books, starting a block north of the shop.
 // IDs refer to the default Lakefront package layout. East Elm only exists on that plan and seed.
 export const BOOK_CLUES: ReadonlyArray<readonly [number, string]> = [
@@ -22,3 +25,33 @@ export const BOOK_CLUES: ReadonlyArray<readonly [number, string]> = [
   [9, 'Midtown • Follow Elm west past Marten. Look for a bench by the flowers and a blue court.'],
   [4, 'Downtown • North of Central and Delorme, find the car park with flowers between the bays.'],
 ];
+
+// The slips in the player's map. Newest first. Save only package IDs, so an edited clue also updates old saves.
+const notes = new WeakMap<Progress, number[]>();
+const byId = new Map(BOOK_CLUES);
+
+export function readBookClue(progress: Progress): string | undefined {
+  const ids = notes.get(progress) ?? [];
+  const last = BOOK_CLUES.findIndex(([id]) => id === ids[0]);
+  for (let n = 1; n <= BOOK_CLUES.length; n++) {
+    const [id, text] = BOOK_CLUES[(last + n) % BOOK_CLUES.length]!;
+    if (progress.packages.includes(id)) continue;
+    notes.set(progress, [id, ...ids.filter(p => p !== id)]);
+    return text;
+  }
+  return undefined;
+}
+
+/** Nothing here until a player has actually opened a book. Retire a slip as soon as the package is found. */
+export function pocketClues(progress: Progress): string[] {
+  return (notes.get(progress) ?? []).filter(id => !progress.packages.includes(id)).map(id => byId.get(id)!);
+}
+
+registerSaveCodec<number[]>({
+  key: 'eastElmBooks',
+  serialize: sim => notes.get(sim.progress),
+  parse: raw => Array.isArray(raw) ? [...new Set<number>(raw.filter(id => byId.has(id)))] : undefined,
+  apply(sim, ids) {
+    if (sim.world.eastElm.size) notes.set(sim.progress, ids);
+  },
+});

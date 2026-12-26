@@ -34,6 +34,7 @@ test('map mist follows travel outside the map, persists and leaves mission guida
   await expect(focus).toContainText('REGION');
   await page.keyboard.press('KeyF');
   await expect(focus).toContainText('FIND ME');
+  await page.screenshot({ path: 'test-results/map-mist-regions.png' });
   await page.mouse.move(lou.px, lou.py);
   await expect(tip).toContainText('Mama Lou');
   await page.mouse.move(hospital.px, hospital.py);

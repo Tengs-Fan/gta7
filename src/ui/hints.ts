@@ -5,6 +5,8 @@
 // it after Sim.update; the HUD's help queue decides when a hint appears (never over a message,
 // never while a subtitle is up).
 
+import { BOOK_CLUES } from '../sim/bookClues';
+import { onEastElm } from '../world/eastElm';
 import { hasPerk } from '../sim/activities/records';
 import { HAIL_STARS } from '../sim/activities/taxiHail';
 import { GARAGE_PRICE, GARAGE_SLOTS, propertyState } from '../sim/properties';
@@ -130,6 +132,17 @@ const RULES: readonly Rule[] = [
     text: 'Bang Bang Guns, the G on your radar: guns, body armor and first aid. Whatever you buy is yours to keep.',
     duration: 7,
     when: (sim, me) => calm(sim, me) && me.id === 0 && me.wanted.level === 0 && me.progress.money >= WEAPONS.pistol.price && sim.interactions.markers.some((m) => m.kind === 'gunshop' && near(me, m.x, m.z, 35)),
+  },
+  {
+    id: 'eastElmBooks',
+    text: '7th Hand Books on East Elm has clues to hidden packages. Read them again in the map checklist.',
+    duration: 7,
+    when: (sim, me) => {
+      const p = me.character;
+      return !p.vehicle && onEastElm(sim.world.layout, p.pos.x, p.pos.z) &&
+        me.wanted.level === 0 && !sim.missions.active && calm(sim, me) && me.progress.packages.length < BOOK_CLUES.length &&
+        sim.interactions.markers.some(m => m.kind === 'books' && near(me, m.x, m.z, 32));
+    },
   },
   {
     id: 'garage',

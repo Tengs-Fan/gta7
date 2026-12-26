@@ -67,12 +67,20 @@ export class Exploration {
   // Sample the relief on first opening, never in gameplay or per pixel.
   land(x: number, z: number): number {
     if (!this.relief) {
-      this.relief = new Uint8Array(this.distance.length);
+      const w = this.width;
+      const land = new Uint8Array(this.distance.length);
       for (let j = 0; j < this.height; j++) {
-        for (let i = 0; i < this.width; i++) {
+        for (let i = 0; i < w; i++) {
           const y = this.world.baseGround((this.x0 + i) * STEP, (this.z0 + j) * STEP);
-          this.relief[j * this.width + i] = y < WATER_Y ? 0 : 155 + 100 * smoothstep(1, 30, y);
+          land[j * w + i] = y < WATER_Y ? 0 : 155 + 100 * smoothstep(1, 30, y);
         }
+      }
+      // Diffuse the shore through a 3x3 tent filter once. The 32 m survey cells used to show as steps
+      // all round the coast. This only colours the fog, leaving discovery distances and the real shoreline alone.
+      this.relief = new Uint8Array(land.length);
+      const row = (i: number) => land[i - 1]! + 2 * land[i]! + land[i + 1]!;
+      for (let j = 1; j < this.height - 1; j++) {
+        for (let i = j * w + 1; i < (j + 1) * w - 1; i++) this.relief[i] = (row(i - w) + 2 * row(i) + row(i + w)) / 16;
       }
     }
     return this.sample(this.relief, x, z, 0) / 255;
@@ -132,10 +140,11 @@ export function paintMist(ctx: CanvasRenderingContext2D, chart: Exploration, cx:
       if (dist < 125) continue;
       const a = tile(x / 6, z / 4);
       const b = tile((x + z) / 2, (z - x) / 2);
-      const cloud = (base[a]! * 0.56 + fbm[a]! * 0.25 + detail[b]! * 0.19) / 255;
+      const wisps = tile((x - z * 0.32) / 3, (z + x * 0.28) / 1.1);
+      const cloud = (base[a]! * 0.43 + fbm[a]! * 0.23 + detail[b]! * 0.16 + fbm[wisps]! * 0.18) / 255;
       const p = (i + j * width) * 4;
       // Disturb the shoreline just enough to hide the coarse relief grid in drifting banks of cloud.
-      const land = chart.land(x + (fbm[a]! - 127) * 0.22, z + (base[a]! - 127) * 0.22);
+      const land = chart.land(x + (fbm[a]! - 127) * 0.38, z + (base[a]! - 127) * 0.32);
       d[p] = 53 + cloud * 96 + land * 103;
       d[p + 1] = 97 + cloud * 83 + land * 66;
       d[p + 2] = 119 + cloud * 76 + land * 35;

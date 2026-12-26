@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { BOOK_CLUES } from '../../src/sim/bookClues';
-import { boot, newGame, type Api } from './helpers';
+import { boot, fakePad, newGame, padTap, type Api } from './helpers';
 
 test('East Elm serves a meal and a book clue with E, without giving away a package', async ({ page }) => {
+  await fakePad(page);
   const errors = await boot(page, '/?intro=0', { plan: 'city' });
   await newGame(page);
   const counter = (kind: string) => page.evaluate(kind => {
@@ -31,6 +32,32 @@ test('East Elm serves a meal and a book clue with E, without giving away a packa
   await page.keyboard.press('KeyE');
   await expect(page.locator('.hud-left .help')).toContainText(BOOK_CLUES[0]![1]);
   await page.screenshot({ path: 'test-results/east-elm-clue.png' });
+  expect(await page.evaluate(() => (window as Api).__gta7.sim.progress.packages)).toEqual([]);
+  await expect(prompt).toContainText('another package clue', { timeout: 14000 });
+  await page.keyboard.press('KeyE');
+  await expect(page.locator('.hud-left .help')).toContainText(BOOK_CLUES[1]![1]);
+  await page.keyboard.press('KeyM');
+  const header = page.locator('.map-checklist-toggle');
+  const slip = page.locator('.map-book-note');
+  await expect(header).toContainText('2 CLUES');
+  await expect(slip).toBeHidden();
+  await page.waitForTimeout(350);
+  await page.keyboard.press('KeyC');
+  await expect(slip).toContainText(BOOK_CLUES[1]![1]);
+  await page.keyboard.press('KeyE');
+  await expect(slip).toContainText(BOOK_CLUES[0]![1]);
+  await page.screenshot({ path: 'test-results/east-elm-map-note.png' });
+  await page.keyboard.press('KeyQ');
+  await expect(slip).toContainText(BOOK_CLUES[1]![1]);
+  await padTap(page, 7);
+  await expect(slip).toContainText(BOOK_CLUES[0]![1]);
+  await padTap(page, 6);
+  await expect(slip).toContainText(BOOK_CLUES[1]![1]);
+  await padTap(page, 2);
+  await expect(slip).toBeHidden();
+  await header.click();
+  await page.getByRole('button', { name: 'Next clue' }).click();
+  await expect(slip).toContainText(BOOK_CLUES[0]![1]);
   expect(await page.evaluate(() => (window as Api).__gta7.sim.progress.packages)).toEqual([]);
   expect(errors).toEqual([]);
 });

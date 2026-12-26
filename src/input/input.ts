@@ -30,6 +30,8 @@ export interface UiActions {
   /** Map controls use the same remappable keys as crouch and enter/exit in play. */
   mapChecklist?: boolean;
   mapFocus?: boolean;
+  /** Leaf through the bookshop clues in the map checklist, Q/E or the pad triggers. */
+  mapClue?: number;
   /** A number key 1-9 pressed this frame (1-based), else 0: the map legend toggles its rows with them. */
   digit?: number;
   /** Map zoom: the keys typing + and - (and the keypad's), the pad's RB and LB. */
@@ -703,6 +705,7 @@ export class Input {
     ui.camera = this.pressed('KeyV');
     ui.mapChecklist = this.pressed('KeyC');
     ui.mapFocus = this.pressed('KeyF');
+    ui.mapClue = this.pressed('KeyQ') ? -1 : this.pressed('KeyE') ? 1 : 0;
     ui.phone = this.pressed('Tab');
     ui.tab = ui.phone ? (this.pressed('Shift+Tab') ? -1 : 1) : 0;
     ui.confirm = this.pressed('Enter', 'Space');
@@ -799,6 +802,7 @@ export class Input {
       ui.zoomOut = ui.zoomOut || tap(4);
       ui.padX = tap(2);
       ui.mapFocus = ui.mapFocus || tap(10);
+      if (tap(6) || tap(7)) ui.mapClue = tap(6) ? -1 : 1;
       ui.padY = tap(3);
       ui.panX = Math.max(-1, Math.min(1, (ui.panX ?? 0) + lx + (b(15) ? 1 : 0) - (b(14) ? 1 : 0)));
       ui.panY = Math.max(-1, Math.min(1, (ui.panY ?? 0) + ly + (b(13) ? 1 : 0) - (b(12) ? 1 : 0)));

@@ -826,7 +826,8 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     { text: COUNTY_NAME, x: -1060, z: 69, size: 14, kind: 'region', from: 0, until: 0.5, color: '#544934' },
     { text: VALLEY_NAME, x: -2000, z: -25, size: 14, kind: 'region', from: 0, until: 0.5, color: '#544934' },
     ...districtNames(world),
-    ...(world.eastElm.size ? [{ text: EAST_ELM, x: 221, z: -143, size: 14, kind: 'place' as const, from: 0.75 }] : []),
+    // East of Sunset, clear of the hospital, shops and the reader at the book stand.
+    ...(world.eastElm.size ? [{ text: EAST_ELM, x: 285, z: -145, size: 14, kind: 'place' as const, from: 0.75 }] : []),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...(layout.plan.name === 'lakefront' ? [
       { text: HARBOUR, x: -2664, z: 166, size: 17, kind: 'region' as const, from: 0 },
@@ -980,13 +981,17 @@ export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[]
     const half = Math.max(...lines.map((t) => ctx.measureText(t).width)) / 2;
     const tall = p.size * (0.6 + (lines.length - 1) * 0.55);
     const boxAt = (at: number): Box => [x - half - 4, at - tall, x + half + 4, at + tall];
-    if (p.kind === 'district' || p.kind === 'turf') {
-      const free = [0, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6].map((d) => y + d * p.size).find((at) => ![...icons, ...taken].some((t) => hits(t, boxAt(at))));
-      y = free ?? y;
+    if (p.kind !== 'water') {
+      const free = [0, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6, 3.2, -3.2].find(d => {
+        const box = boxAt(y + d * p.size);
+        return !icons.some(t => hits(t, box)) && !taken.some(t => hits(t, box));
+      });
+      // Keep the neighbourhood even on a crowded chart. Smaller labels can wait until the next zoom.
+      if (free === undefined && p.kind === 'place') return;
+      y += (free ?? 0) * p.size;
     }
     const box = boxAt(y);
     if (box[2] < 0 || box[0] > w || box[3] < 0 || box[1] > h) return;
-    if (p.kind === 'place' && taken.some((t) => hits(t, box))) return;
     taken.push(box);
     ctx.lineWidth = p.size * (water ? 0.18 : 0.26);
     ctx.strokeStyle = water ? SHALLOW : PAPER.halo;
