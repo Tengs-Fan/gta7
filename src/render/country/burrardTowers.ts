@@ -19,6 +19,7 @@ import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import type { Overhangs } from '../overhangs';
 import { canvas, toTexture } from '../textures/misc';
 import { GLASS, harbourFaces, harbourGlass } from './harbourGlass';
+import { HarbourTerraces, type Side } from './harbourTerraces';
 import { finishRegion, GOODS_TALL, goodsRegion, roomRegion, shopSheet, SHOPS, signRegion, signShape, type Region, type ShopId } from './harbourWindows';
 import type { CountryView } from './index';
 import { Atlas, boxC, face, tri, type V } from './parts';
@@ -73,6 +74,14 @@ const inset = (r: Rect, d: number): Rect => ({ minX: r.minX + d, minZ: r.minZ + 
 
 /** Mineral green, steel blue, sea glass, clear silver and smoke bronze. The sky itself provides most of the colour. */
 const TINTS: readonly RGB[] = [[0.36, 0.78, 0.77], [0.39, 0.58, 0.82], [0.44, 0.77, 0.64], [0.62, 0.71, 0.79], [0.73, 0.57, 0.43]];
+// The pair either side of the bridge mouth, the bakery and bookshop across Cedar Street, and the hotel block.
+const SALAL = 11, HEMLOCK = 5, TIDEWATER = 1, ORCA = 2, NORTHLIGHT = 7;
+const FRAME = lin('#f1e5d1');
+const BRONZE = lin('#563b30');
+const CHARCOAL = lin('#373c40');
+const RED_CEDAR: RGB = [0.87, 0.61, 0.58];
+const FIR: RGB = [1.12, 1.06, 0.91];
+const SHADE: readonly RGB[] = [RED_CEDAR, [0.44, 0.38, 0.37], [0.81, 0.74, 0.66]];
 const SLAB = lin('#dce0dc');
 const COPPER = lin('#b7764c');
 const SOFFIT = lin('#a8a297');
@@ -85,6 +94,7 @@ const MASON = lin('#8d4a38');
 const BRASS = lin('#c79a4c');
 const DARK = lin('#15120f');
 const UNIT = [0, 0, 1, 0, 1, 1, 0, 1] as const;
+const TRI = [0, 0, 1, 0, 1, 1] as const;
 
 /** What a building wears over its shops: brick with sash windows, or a podium's glass behind metal, cedar slats or stone. */
 type Skin = 'brick' | 'seam' | 'slats' | 'stone';
@@ -130,9 +140,6 @@ function on([u0, v0, u1, v1]: Region, a = 0, b = 1): number[] {
   const [l, r] = [u0 + (u1 - u0) * a, u0 + (u1 - u0) * b];
   return [l, v0, r, v0, r, v1, l, v1];
 }
-
-/** A wall of a rectangle: `at(u, d)` is u m along it, left to right seen from outside, and d m out of its plane. */
-interface Side { readonly len: number; readonly at: (u: number, d: number) => P2 }
 
 /** South, east, north, west: round the rectangle with its outside on the right hand. */
 function sides(r: Rect): readonly [Side, Side, Side, Side] {
@@ -180,27 +187,54 @@ function glassSheet(): Record<Layer, THREE.CanvasTexture> {
         const [x, y] = [c * 64, r * 128];
         const gloss = rng.range(0.065, 0.16);
         fill(x, y, 64, 94, `hsl(${rng.int(188, 212)},${rng.int(8, 23)}%,${rng.int(18, 36)}%)`, gloss, lit);
-        // Blinds sit behind the pane, so their slats don't change its reflection.
-        if (blind) fill(x, y, 64, blind, '#a6a69e', gloss, lit);
         const hanging = curtain && left === 0;
-        if (hanging) fill(x + 64 - curtain, y, curtain, 94, '#81847e', gloss, lit);
         const furnishing = rng.int(0, 4);
         const shelf = rng.int(6, 32);
         if (layer !== 'rough') {
-          ctx.fillStyle = 'rgba(12,18,22,0.22)';
-          for (let i = 4; i < blind; i += 5) ctx.fillRect(x, y + i, 64, 1.5);
-          if (hanging) for (let i = 4; i < curtain; i += 6) ctx.fillRect(x + 64 - i, y, 3, 92);
-          ctx.fillStyle = 'rgba(9,18,23,0.47)';
+          // A bookcase, reading lamp, ceiling pendant or a plant on the sill. The same silhouettes cut the light at night.
+          ctx.fillStyle = 'rgba(9,18,23,0.64)';
           if (furnishing === 0) {
-            ctx.fillRect(x + shelf, y + 47, 28, 45);
-            ctx.fillRect(x + shelf + 3, y + 38, 7, 10);
+            for (const dx of [0, 26]) ctx.fillRect(x + shelf + dx, y + 33, 3, 59);
+            for (const dy of [32, 50, 68]) {
+              ctx.fillRect(x + shelf, y + dy, 29, 3);
+              const w = 6 + (dy + shelf) % 12;
+              ctx.fillRect(x + shelf + (dy === 50 ? 24 - w : 4), y + dy - 11, w, 12);
+            }
           } else if (furnishing === 1) {
             ctx.fillRect(x + 4, y + 72, 42, 19);
             ctx.fillRect(x + 10, y + 61, 18, 12);
+            ctx.fillRect(x + 39, y + 46, 2.5, 30);
+            ctx.fillRect(x + 31, y + 34, 19, 13);
+            if (layer === 'glow' && lit !== '#04070a') {
+              ctx.fillStyle = '#ffdf94';
+              ctx.fillRect(x + 30, y + 43, 21, 5);
+            }
           } else if (furnishing === 2) {
-            ctx.fillRect(x + 15, y, 2, 24);
-            ctx.fillRect(x + 8, y + 24, 16, 6);
+            const u = x + shelf + 8, drop = 18 + shelf % 13;
+            ctx.fillRect(u, y, 2, drop + 1);
+            ctx.beginPath();
+            ctx.moveTo(u - 4, y + drop);
+            ctx.lineTo(u + 6, y + drop);
+            ctx.lineTo(u + 13, y + drop + 10);
+            ctx.lineTo(u - 11, y + drop + 10);
+            ctx.fill();
+          } else if (furnishing === 3) {
+            const u = x + shelf + 11, leaves = 3 + shelf % 5;
+            ctx.fillRect(u - 9, y + 68, 19, 15);
+            ctx.fillRect(u, y + 64 - leaves * 6, 2, leaves * 6 + 6);
+            for (let j = 0; j < leaves; j++) {
+              const side = j % 2 ? 1 : -1;
+              ctx.beginPath();
+              ctx.ellipse(u + 5 * side, y + 60 - j * 6, 7 + (shelf + j) % 5, 4, -0.51 * side, 0, 2 * Math.PI);
+              ctx.fill();
+            }
           }
+          // Blinds and curtains are in front of the furniture but behind the reflective pane.
+          if (blind) fill(x, y, 64, blind, '#b4aca3', gloss, lit);
+          if (hanging) fill(x + 64 - curtain, y, curtain, 94, '#a19c91', gloss, lit);
+          ctx.fillStyle = 'rgba(12,18,22,0.29)';
+          for (let i = 4; i < blind; i += 5) ctx.fillRect(x, y + i, 64, 1.5);
+          if (hanging) for (let i = 4; i < curtain; i += 6) ctx.fillRect(x + 64 - i, y, 3, 92);
           // Ceiling pocket, interior light falloff and the shadow of the outer frame.
           for (let j = 0; j < 8; j++) {
             ctx.fillStyle = 'rgba(5,12,18,0.085)';
@@ -339,16 +373,7 @@ class HarbourKit {
   });
   private readonly warm = lightBand(this.atlas, '#fff0cc', '#a87838');
   private readonly aqua = lightBand(this.atlas, '#d4f4f0', '#3aa6a2');
-  /** Mottled light on the planters, painted once in the same sheet as the signs. */
-  private readonly foliage = this.atlas.band(48, ctx => {
-    const rng = new Rng(7813);
-    ctx.fillStyle = '#bcbcbc';
-    ctx.fillRect(0, 0, 1024, 48);
-    for (let i = 0; i < 860; i++) {
-      ctx.fillStyle = rng.pick(['#727272', '#929292', '#dcdcdc', '#efefef']);
-      ctx.fillRect(rng.int(0, 128), rng.int(0, 48), rng.int(1, 4), rng.int(1, 4));
-    }
-  });
+  private readonly terraces = new HarbourTerraces(this.atlas, this.painted);
 
   constructor(private readonly overhangs: Overhangs, private readonly software: boolean, private readonly buildings: readonly HarbourBuilding[]) {}
 
@@ -596,45 +621,20 @@ class HarbourKit {
   }
 
   /** A roof with its parapet inside the walls' line. */
-  private deck(r: Rect, y: number, high: number, c: RGB): void {
-    this.plain.flat(r.minX, r.minZ, r.maxX, r.maxZ, y, { kind: 'unit' }, ROOF);
-    for (const s of sides(r)) this.block(s, 0, s.len, y, y + high, -0.28, 0, c, false);
+  private deck(r: Rect, y: number): void {
+    this.plain.flat(r.minX, r.minZ, r.maxX, r.maxZ, y + 0.18, { kind: 'unit' }, ROOF);
+    for (const s of sides(r)) this.block(s, 0, s.len, y, y + 1.18, -0.28, 0, SLAB, false);
   }
 
-  /** Three overlapping sprays of foliage, each lighter on top, with a little variation in their profile. */
-  private shrub(rng: Rng, x: number, z: number, y: number, radius: number, high: number): void {
-    const leaf = rng.pick(PLANTS);
-    const axis = rng.range(0, 2 * Math.PI);
-    for (const k of [0, -1, 1]) {
-      const cx = x + Math.cos(axis) * radius * k * 0.43;
-      const cz = z + Math.sin(axis) * radius * k * 0.43;
-      const bottom: V = [cx, y, cz];
-      const tip: V = [cx, y + high * (k === 0 ? 1 : rng.range(0.69, 0.96)), cz];
-      const ring: V[] = [];
-      for (let j = 0; j < 7; j++) {
-        const a = axis + j * (Math.PI * 2 / 7);
-        const r = rng.range(0.65, 1) * radius * (k === 0 ? 0.82 : 0.57);
-        ring.push([cx + r * Math.cos(a), y + (tip[1] - y) * rng.range(0.46, 0.91), cz + r * Math.sin(a)]);
-      }
-      ring.forEach((p, j) => {
-        const q = ring[(j + 1) % ring.length]!;
-        const [a, b] = this.foliage;
-        const v = (a + b) * 0.5, u = (12 + 12 * j) / 1024;
-        this.painted.tri(...q, ...p, ...tip, [u, v, u + 0.026, v, u + 0.013, 0.2 * a + 0.8 * b], scaleRgb(leaf, rng.range(1.2, 1.68)));
-        this.painted.tri(...p, ...q, ...bottom, [u + 0.026, v, u, v, u + 0.013, 0.8 * a + 0.2 * b], scaleRgb(leaf, rng.range(0.75, 1.2)));
-      });
-    }
-  }
-
-  private tree(rng: Rng, x: number, z: number, y: number, high: number): void {
+  private tree(rng: Rng, x: number, z: number, y: number, high: number, radius = 0.55): void {
     prism(this.plain, x, z, 0.07, 0.05, y, y + high * 0.5, 5, lin('#5b4636'), false);
-    this.shrub(rng, x, z, y + high * 0.32, 0.55, high * 0.68);
+    this.terraces.shrub(rng, x, z, y + high * 0.32, radius, high * 0.68, rng.pick(PLANTS));
   }
 
   private pot(s: Side, u: number, y: number, depth: number, rng: Rng): void {
     const [x, z] = s.at(u, depth / 2);
     prism(this.plain, x, z, 0.2, 0.31, y + 0.14, y + 0.79, 6, rng.chance(0.5) ? COPPER : STEEL);
-    this.shrub(rng, x, z, y + 0.68, 0.47, rng.range(0.91, 1.66));
+    this.terraces.shrub(rng, x, z, y + 0.68, 0.47, rng.range(0.91, 1.66), rng.pick(PLANTS));
   }
 
   /** A few neighbours tend pots, shade one end with cedar screens or air a throw over the balustrade. */
@@ -646,14 +646,16 @@ class HarbourKit {
     } else if (kind < 0.74) {
       for (const d of [0.14, depth - 0.19]) this.block(s, u - 0.035, u + 0.035, y + 0.14, y + 2.08, d, d + 0.06, STEEL, false);
       for (let j = 0; j < 5; j++) this.block(s, u - 0.022, u + 0.022, y + 1.08 + j * 0.2, y + 1.24 + j * 0.2, 0.2, depth - 0.19, COPPER);
-    } else {
-      const cloth = rng.pick(THROWS);
-      const end = y + rng.range(0.37, 0.63);
-      this.level(this.plain, s, u - 0.45, u + 0.45, y + 1.18, depth - 0.01, depth - 0.08, UNIT, true, cloth);
-      this.panel(this.plain, s, u - 0.45, u + 0.45, end, y + 1.18, depth - 0.01, UNIT, cloth);
-      this.panel(this.plain, s, u + 0.45, u - 0.45, y + 0.72, y + 1.18, depth - 0.08, UNIT, cloth);
-      this.panel(this.plain, s, u - 0.45, u + 0.45, end + 0.08, end + 0.13, depth, UNIT, SLAB);
-    }
+    } else this.blanket(s, u, y, depth, rng);
+  }
+
+  private blanket(s: Side, u: number, y: number, depth: number, rng: Rng): void {
+    const cloth = rng.pick(THROWS);
+    const end = y + rng.range(0.37, 0.63);
+    this.level(this.plain, s, u - 0.45, u + 0.45, y + 1.18, depth - 0.01, depth - 0.08, UNIT, true, cloth);
+    this.panel(this.plain, s, u - 0.45, u + 0.45, end, y + 1.18, depth - 0.01, UNIT, cloth);
+    this.panel(this.plain, s, u + 0.45, u - 0.45, y + 0.72, y + 1.18, depth - 0.08, UNIT, cloth);
+    this.panel(this.plain, s, u - 0.45, u + 0.45, end + 0.08, end + 0.13, depth, UNIT, SLAB);
   }
 
   /** A balcony's glass along a line of points, seen from both sides. */
@@ -670,8 +672,11 @@ class HarbourKit {
   }
 
   /** The pressed seams over the shops repeat under the balconies, closer together and in bronze. */
-  private slab(s: Side, u0: number, u1: number, y: number, d: number): void {
-    this.block(s, u0, u1, y - 0.08, y + 0.14, 0, d, SLAB, false);
+  private slab(s: Side, u0: number, u1: number, y: number, d: number, rim = SLAB, enclosed = false): void {
+    // The curtain wall closes the back. In a recessed bay the adjoining piers also close the ends.
+    if (enclosed) this.panel(this.plain, s, u0, u1, y - 0.08, y + 0.14, d, UNIT, rim);
+    else this.bar(s, u0, u1, y - 0.08, y + 0.14, 0, d, rim);
+    this.level(this.plain, s, u0, u1, y + 0.14, d, 0, UNIT, true, rim);
     const [a, b] = this.seams;
     const v0 = a * 0.75 + b * 0.25, v1 = b * 0.75 + a * 0.25;
     const u = (u1 - u0) / 3.2;
@@ -691,6 +696,131 @@ class HarbourKit {
     this.rail([s.at(s.len - run, 0), s.at(s.len - run, e), s.at(s.len + e, e), next.at(run, e), next.at(run, 0)], y, tint);
   }
 
+  /** Sliding cedar privacy panels. The deep returns keep the end grain visible from the road. */
+  private screen(s: Side, u: number, width: number, bottom: number, top: number, depth: number, wood: RGB): void {
+    this.terraces.slats(s, u, u + width, bottom, top, depth, wood);
+    this.cross(this.plain, s, u, depth - 0.14, depth, bottom, top, UNIT, BRONZE);
+    this.cross(this.plain, s, u + width, depth, depth - 0.14, bottom, top, UNIT, BRONZE);
+  }
+
+  private trough(s: Side, u: number, y: number, depth: number, garden: Rng): void {
+    const w = garden.range(1.55, 2.55);
+    this.block(s, u - w * 0.5, u + w * 0.5, y + 0.14, y + 1, depth - 0.74, depth - 0.11, STEEL, false);
+    this.terraces.hedge(s, u, depth - 0.45, y + 0.96, w, garden);
+  }
+
+  /** Recessed warm downlight in the soffit of the floor above. */
+  private light(s: Side, u: number, y: number): void {
+    const [a, b] = this.warm;
+    this.level(this.painted, s, u - 0.26, u + 0.26, y - 0.093, 0.93, 0.72, [0.4, a, 0.6, a, 0.6, b, 0.4, b], false);
+  }
+
+  /** Salal Court turns the corner with a continuous curved rail. Form the fan at the end of two straight runs. */
+  private bow(s: Side, next: Side, start: number, end: number, y: number, tint: RGB): void {
+    const d = 1.44;
+    this.slab(s, start, s.len, y, d, FRAME, true);
+    this.slab(next, 0, end, y, d, FRAME, true);
+    const [cx, cz] = s.at(s.len, 0);
+    const curve: P2[] = [s.at(start, d - 0.04)];
+    const lo = y - 0.08, hi = y + 0.14;
+    let [ax, az] = s.at(s.len, d);
+    for (let k = 0; k <= 3; k++) {
+      const angle = k * Math.PI / 6;
+      const sin = Math.sin(angle), cos = Math.cos(angle);
+      curve.push(s.at(s.len + sin * (d - 0.04), cos * (d - 0.04)));
+      if (!k) continue;
+      const [bx, bz] = s.at(s.len + sin * d, cos * d);
+      this.plain.tri(ax, hi, az, bx, hi, bz, cx, hi, cz, TRI, FRAME);
+      this.plain.tri(bx, lo, bz, ax, lo, az, cx, lo, cz, TRI, [0.51, 0.38, 0.25]);
+      this.plain.quad(ax, lo, az, bx, lo, bz, bx, hi, bz, ax, hi, az, UNIT, FRAME);
+      [ax, az] = [bx, bz];
+    }
+    this.rail([...curve, next.at(end, d - 0.04)], y, tint);
+  }
+
+  /** The deep gardens at Salal face Pacific Way and the Narrows. The stairs and lift stack behind timber fins. */
+  private salal(r: Rect, y0: number, y1: number, floors: number, tint: RGB, garden: Rng, terrace: boolean): void {
+    const step = (y1 - y0) / floors;
+    const S = sides(r);
+    const bay = (s: Side) => s.len * 0.42;
+    S.forEach((s, k) => {
+      const a = bay(s), b = a + 5.4;
+      for (const u of [a, b - 0.27]) this.block(s, u, u + 0.27, y0 + 0.14, y1 + 0.14, 0, 1.44, FRAME);
+      this.bar(s, a + 0.27, a + 2.35, y0 + 0.14, y1 + 0.14, 0, 0.79, BRONZE);
+      this.screen(s, a + 0.27, 2.08, y0 + 0.14, y1 + 0.14, 0.91, FIR);
+      for (let f = 1; f < floors; f++) {
+        const y = y0 + step * f;
+        const next = S[(k + 1) % 4]!;
+        this.bow(s, next, b, bay(next), y, tint);
+        if (garden.chance(0.42)) this.trough(s, a - 1.75, y, 1.44, garden);
+        else if (garden.chance(0.26)) this.blanket(s, a - 1.5, y, 1.44, garden);
+        if (garden.chance(0.45)) this.light(s, a * 0.5, y);
+        if (f < floors - 1 && garden.chance(0.45)) {
+          this.screen(s, b + garden.range(0.05, 0.34), garden.range(1.41, 2.85), y + 0.14, y + step - 0.08, 1.43, FIR);
+        }
+      }
+      // Continuous overhang at the top of each group of apartments.
+      this.slab(s, 0, s.len + 1.47, y1, 1.47, FRAME);
+      this.board(this.warm, s, 0.15, s.len + 1.31, y1 - 0.05, y1 + 0.014, 1.48);
+      if (terrace && (k === 1 || k === 2)) {
+        for (const f of [0.21, 0.72]) {
+          const u = s.len * f;
+          this.block(s, u - 1.38, u + 1.38, y1 + 0.18, y1 + 0.76, -2.46, -0.47, STEEL, false);
+          this.tree(garden, ...s.at(u, -1.5), y1 + 0.76, garden.range(3.12, 3.85), 1.34);
+        }
+        for (const f of [0.37, 0.56]) this.trough(s, s.len * f, y1, -0.31, garden);
+      }
+    });
+  }
+
+  /** The Hemlock has two unequal stacks of loggias in a pale frame. At Tidewater the brick-red
+   * partitions beside the market are closer together, with deep charcoal sills. */
+  private loggias(s: Side, y0: number, y1: number, floors: number, tint: RGB, garden: Rng, market: boolean): void {
+    const bays = market ? [[0.12, 0.34], [0.54, 0.86]] : [[0.069, 0.425], [0.627, 0.834]];
+    const step = (y1 - y0) / floors;
+    const rim = market ? CHARCOAL : FRAME;
+    for (const [left, right] of bays) {
+      const a = left * s.len, b = right * s.len;
+      for (const u of [a - 0.36, b]) this.block(s, u, u + 0.36, y0 + 0.14, y1 + 0.38, 0, 1.45, rim);
+      for (let f = 1; f <= floors; f++) {
+        const y = y0 + step * f;
+        this.slab(s, a, b, y, 1.445, rim, true);
+        if (garden.chance(0.36)) this.light(s, (a + b) / 2, y);
+        if (f === floors) break;
+        this.rail([s.at(a, 1.37), s.at(b, 1.37)], y, tint);
+        const width = garden.range(1.35, 2.95);
+        const hand = garden.chance(0.5);
+        if (garden.chance(0.78)) {
+          this.screen(s, hand ? a : b - width, width, y + 0.14, y + step - 0.08, 1.414, market ? garden.pick(SHADE) : FIR);
+        }
+        const u = hand ? b - 1.5 : a + 1.5;
+        const beam = (floors - f) % (market ? 3 : 4) === 0;
+        if (garden.chance(y < 28 ? 0.56 : 0.27)) this.trough(s, u, y, 1.42, garden);
+        else if (!beam && garden.chance(0.15)) this.blanket(s, u, y, 1.42, garden);
+        if (beam) {
+          this.panel(this.plain, s, a, b, y + 0.14, y + 0.73, 1.445, UNIT, rim);
+          this.level(this.plain, s, a, b, y + 0.73, 1.445, 1.36, UNIT, true, rim);
+        }
+      }
+    }
+  }
+
+  /** Paired bays at the two corners of Orca House left free by the balconies. */
+  private orca(s: Side, end: boolean, y0: number, y1: number, floors: number, garden: Rng): void {
+    const a = end ? s.len - 7 : 1.3, b = a + 5.7;
+    const step = (y1 - y0) / floors;
+    const side = end ? a : b - 1.75;
+    this.bar(s, side, side + 1.75, y0, y1 + 0.14, 0, 0.76, BRONZE);
+    this.screen(s, side, 1.75, y0, y1 + 0.14, 0.88, RED_CEDAR);
+    for (const u of [a - 0.35, b]) this.block(s, u, u + 0.35, y0 + 0.14, y1 + 0.14, 0, 1.18, FRAME);
+    for (let f = 2; f <= floors; f += 3) {
+      const y = y0 + f * step;
+      this.slab(s, a, b, y, 1.35, FRAME);
+      this.block(s, a, b, y + 0.14, y + 0.75, 1.13, 1.35, FRAME, false);
+      if (f < floors) this.trough(s, end ? b - 1.8 : a + 1.8, y, 1.35, garden);
+    }
+  }
+
   /** A balcony all round a floor, its edge swelling and drawing back; the swell climbs the tower from floor to floor. */
   private wave(r: Rect, y: number, phase: number, tint: RGB, garden: Rng): void {
     const S = sides(r);
@@ -707,23 +837,79 @@ class HarbourKit {
       }
       run += s.len;
     }
-    const [lo, hi, g, uv] = [y - 0.08, y + 0.14, this.plain, [0, 0, 1, 0, 1, 1, 0, 1]];
+    this.ribbon(inner, outer, y, tint);
+  }
+
+  /** A continuous balcony round a floor, including the return between two flat sides at a sharp corner. */
+  private ribbon(inner: P2[], outer: P2[], y: number, tint: RGB, fascia = 0): void {
+    const [lo, hi, g] = [y - 0.08, y + 0.14, this.plain];
+    const rail = fascia > 0 ? outer.map(([x, z], i): P2 => [x + 0.04 * (inner[i]![0] - x), z + 0.04 * (inner[i]![1] - z)]) : outer;
     for (let i = 0; i < outer.length; i++) {
       const j = (i + 1) % outer.length;
       const [[ax, az], [bx, bz], [cx, cz], [dx, dz]] = [outer[i]!, outer[j]!, inner[j]!, inner[i]!];
-      // (At a corner c and d are one point: both quads begin with the triangle that has an area, for its normal.)
-      g.quad(ax, hi, az, bx, hi, bz, cx, hi, cz, dx, hi, dz, uv, SLAB);
-      g.quad(bx, lo, bz, ax, lo, az, dx, lo, dz, cx, lo, cz, uv, SOFFIT);
-      g.quad(ax, lo, az, bx, lo, bz, bx, hi, bz, ax, hi, az, uv, SLAB);
+      if (cx === dx && cz === dz) {
+        g.tri(ax, hi, az, bx, hi, bz, cx, hi, cz, TRI, SLAB);
+        g.tri(bx, lo, bz, ax, lo, az, dx, lo, dz, TRI, SOFFIT);
+      } else {
+        g.quad(ax, hi, az, bx, hi, bz, cx, hi, cz, dx, hi, dz, UNIT, SLAB);
+        g.quad(bx, lo, bz, ax, lo, az, dx, lo, dz, cx, lo, cz, UNIT, SOFFIT);
+      }
+      g.quad(ax, lo, az, bx, lo, bz, bx, hi + fascia, bz, ax, hi + fascia, az, UNIT, SLAB);
+      if (fascia > 0) {
+        const [[x, z], [a, b], top] = [rail[i]!, rail[j]!, hi + fascia];
+        g.quad(ax, top, az, bx, top, bz, a, top, b, x, top, z, UNIT, SLAB);
+      }
     }
-    this.rail([...outer, outer[0]!], y, tint);
+    this.rail([...rail, rail[0]!], y, tint);
+  }
+
+  /** Northlight above the hotel. One bay of glass per facet of the round corners. The white
+   * parapets wrap the common garden levels, with the inlet-facing bays open between them. */
+  private northlight(r: Rect, base: number, roof: number, tint: RGB, garden: Rng): void {
+    const S = sides(r), radius = 5.1;
+    const ring = (d: number) => S.flatMap(s => {
+      const arc = [s.at(radius, d)];
+      for (let k = 0; k < 5; k++) {
+        const a = k * Math.PI / 10;
+        arc.push(s.at(s.len - radius + (radius + d) * Math.sin(a), (radius + d) * Math.cos(a) - radius));
+      }
+      return arc;
+    });
+    const center: V = [(r.minX + r.maxX) * 0.5, roof + 0.14, (r.minZ + r.maxZ) * 0.5];
+    const inner = ring(0), floors = Math.round((roof - base) / 3.15);
+    let column = 0;
+    for (let i = 0; i < inner.length; i++) {
+      const [x, z] = inner[i]!, [a, b] = inner[(i + 1) % inner.length]!;
+      const l = column / GLASS.cols;
+      column += Math.max(1, Math.round(Math.hypot(a - x, b - z) / GLASS.panel));
+      const u = column / GLASS.cols, v = floors / GLASS.rows;
+      this.glass.quad(x, base, z, a, base, b, a, roof, b, x, roof, z, [l, 0, u, 0, u, v, l, v], tint);
+      this.plain.tri(x, center[1], z, a, center[1], b, ...center, TRI, ROOF);
+    }
+    for (const s of S) {
+      const u = s.len * 0.34;
+      this.block(s, u, u + 1.92, base, roof + 1.16, 0, 1.46, CHARCOAL, false);
+      this.terraces.slats(s, u + 0.22, u + 1.7, base, roof + 1.16, 1.475, [0.51, 0.49, 0.48]);
+    }
+    for (let f = 1; f <= floors; f++) {
+      const y = base + f * (roof - base) / floors;
+      const common = (floors - f) % 6 === 0;
+      const depth = common ? 1.42 : 1.04 + 0.24 * Math.cos(1.2 * f);
+      this.ribbon(inner, ring(depth), y, tint, common ? 0.68 : 0);
+      for (const s of S) {
+        const u = s.len * 0.69;
+        if (common || garden.chance(0.21)) this.trough(s, u, y, depth, garden);
+        else if (garden.chance(0.1)) this.blanket(s, u, y, depth + 0.04, garden);
+      }
+    }
   }
 
   tower(b: HarbourBuilding, i: number): void {
     const seed = hashInts(i, Math.round(b.minX), Math.round(b.minZ));
     const garden = new Rng(seed);
     const style = i % 4;
-    const tint = TINTS[i % TINTS.length]!;
+    const tint: RGB = i === SALAL ? [0.55, 0.69, 0.75] : i === TIDEWATER ? [0.56, 0.60, 0.63] : TINTS[i % TINTS.length]!;
+    const loggias = i === HEMLOCK || i === TIDEWATER;
     const { skin, walls, trim } = SKINS[(i + (i >> 2)) % SKINS.length]!;
     const [corner, other] = TENANTS[i % TENANTS.length]!;
     this.masonry(b, PODIUM_TOP, { skin, wall: walls[(i >> 2) % 3]!, trim, tint }, seed, b.name || ADDRESSES[i % ADDRESSES.length]!, (k, n) => Array.from({ length: n }, (_, j): Bay => {
@@ -738,20 +924,46 @@ class HarbourKit {
     const body = inset(b, SETBACK);
     // Give the central harbour landmark a taller lantern within its original roof height.
     const roof = b.h - CROWN[style]! - (style === 0 && b.h > 100 ? 6.3 : 0);
-    // The planting on the podium, between its parapet and the tower.
+    // Place the podium gardens in the clear gaps between each building's piers.
+    const trees = loggias ? [0.22, 0.72] : i === ORCA ? [0.32, 0.68] : [0.20, 0.81];
+    const hedge = i === SALAL ? 0.32 : i === TIDEWATER ? 0.44 : style < 2 && !loggias ? 0.39 : 0.5;
     for (const s of sides(b)) {
       this.block(s, 1.2, s.len - 1.2, base, base + 0.75, -1.15, -0.6, LEAF, false);
-      for (const f of [0.12, 0.5, 0.88]) this.tree(garden, ...s.at(s.len * f + garden.range(-1.2, 1.2), -0.95), base, garden.range(2.15, 3.02));
+      const along = (f: number) => SETBACK + (s.len - 2 * SETBACK) * f;
+      for (const f of trees) this.tree(garden, ...s.at(along(f) + garden.range(-0.4, 0.4), -0.85), base, garden.range(2.31, 2.9), 0.65);
+      this.terraces.hedge(s, along(hedge), -0.82, base + 0.75, 2.38, garden);
     }
-    const mid = base + (roof - base) * 0.62;
-    // (Behind the terrace's parapet on the other two sides, so that the two never lie in one plane.)
-    const upper: Rect = { minX: body.minX + 0.35, minZ: body.minZ + 3, maxX: body.maxX - 4.4, maxZ: body.maxZ - 0.35 };
-    const tiers = style === 2 ? [{ r: body, y0: base, y1: mid }, { r: upper, y0: mid, y1: roof }] : [{ r: body, y0: base, y1: roof }];
+    if (i === NORTHLIGHT) {
+      this.northlight(body, base, roof, tint, garden);
+      this.crown(body, roof + 0.14, b.h, style, seed, tint);
+      return;
+    }
+    const tiers: { r: Rect; y0: number; y1: number }[] = [];
+    if (i === SALAL) {
+      // Step back from the inlet and the bridge. Each retreat leaves a 4 m roof garden.
+      let y0 = base;
+      for (const [t, floor] of [8, 14, 19, 22].entries()) {
+        const r = { minX: body.minX + 0.36 * t, maxX: body.maxX - 3.95 * t, minZ: body.minZ + 4.24 * t, maxZ: body.maxZ - 0.36 * t };
+        const y1 = base + (roof - base) * floor / 22;
+        tiers.push({ r, y0, y1 });
+        y0 = y1;
+      }
+    } else if (style === 2) {
+      const mid = base + (roof - base) * 0.62;
+      // Keep the upper floors behind the parapet on the two sides without a roof garden, too.
+      const upper = { minX: body.minX + 0.35, minZ: body.minZ + 3, maxX: body.maxX - 4.4, maxZ: body.maxZ - 0.35 };
+      tiers.push({ r: body, y0: base, y1: mid }, { r: upper, y0: mid, y1: roof });
+    } else tiers.push({ r: body, y0: base, y1: roof });
     tiers.forEach(({ r, y0, y1 }, t) => {
       const S = sides(r);
       const n = Math.max(1, Math.round((y1 - y0) / 3.15));
       S.forEach((s, k) => this.wall('glass', s, 0, y0, y1, n, hashInts(seed, k, t), tint));
-      for (let f = 1; f <= n; f++) {
+      if (i === ORCA) S.forEach((s, k) => this.orca(s, k % 2 === 1, y0, y1, n, garden));
+      if (i === SALAL) {
+        this.salal(r, y0, y1, n, tint, garden, t < tiers.length - 1);
+      } else if (loggias) {
+        for (const s of S) this.loggias(s, y0, y1, n, tint, garden, i === TIDEWATER);
+      } else for (let f = 1; f <= n; f++) {
         const y = y0 + ((y1 - y0) * f) / n;
         if (style === 3 && f < n) {
           this.wave(r, y, f * 0.3 + (seed % 7), tint, garden);
@@ -776,7 +988,7 @@ class HarbourKit {
         });
       }
       // White blades up the middle of the walls that have no balconies there.
-      if (style < 2) for (const s of S) {
+      if (style < 2 && !loggias) for (const s of S) {
         const middle = s.len / 2;
         if (style === 0) {
           this.block(s, middle - 0.72, middle + 0.72, y0, y1 + 1, 0, 0.22, STEEL);
@@ -789,11 +1001,11 @@ class HarbourKit {
           this.board(this.warm, s, middle - 0.06, middle + 0.06, y1 - 12, y1 + 0.88, 0.55);
         }
       }
-      this.deck(r, y1 + 0.18, 1, SLAB);
-      this.glowLine(r, y1 + 0.9, 0.03, i % 2 ? this.warm : this.aqua);
-      if (t + 1 < tiers.length) for (let k = 0; k < 5; k++) this.tree(garden, r.maxX - 1.4, r.minZ + 2 + ((r.maxZ - r.minZ - 4) * k) / 4, y1 + 0.14, garden.range(2.4, 3.5));
+      this.deck(r, y1);
+      if (i !== SALAL) this.glowLine(r, y1 + 0.9, 0.03, i % 2 ? this.warm : this.aqua);
+      if (style === 2 && t === 0) for (let k = 0; k < 5; k++) this.tree(garden, r.maxX - 1.4, r.minZ + 2 + ((r.maxZ - r.minZ - 4) * k) / 4, y1 + 0.14, garden.range(2.4, 3.5));
     });
-    this.crown(tiers[tiers.length - 1]!.r, roof + 0.14, b.h, style, seed, tint);
+    this.crown(tiers[tiers.length - 1]!.r, roof + 0.14, b.h, i === SALAL ? 1 : style, seed, tint);
   }
 
   /** A tower's top, from its roof at y to exactly `top`. */

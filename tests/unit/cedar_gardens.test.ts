@@ -79,6 +79,28 @@ describe('Cedar Harbour towers', () => {
     expect(peaks).toEqual(towers.map(b => b.h));
   });
 
+  it('steps back from both the bridge and Pacific Way, and carries the round bays past the hotel', () => {
+    const ray = new THREE.Raycaster();
+    ray.far = 95;
+    const hit = (x: number, y: number, z: number, dx: number, dz: number) => {
+      ray.ray.origin.set(x, y, z);
+      ray.ray.direction.set(dx, 0, dz);
+      return ray.intersectObjects(glass, false)[0]!;
+    };
+    // Look at Salal Court from each side of its stepped corner, crossing each exposed storey group.
+    const levels = [18, 42, 62, 74];
+    const east = levels.map(y => hit(-2505, y, 151, -1, 0).distance);
+    const north = levels.map(y => hit(-2574, y, 116, 0, 1).distance);
+    for (const steps of [east, north]) {
+      for (let i = 1; i < steps.length; i++) expect(steps[i]! - steps[i - 1]!).toBeGreaterThan(2);
+    }
+    const flat = hit(-2791, 20.7, 143, 1, 0);
+    const bow = hit(-2791, 20.7, 130.8, 1, 0);
+    expect(bow.distance).toBeGreaterThan(flat.distance + 1);
+    expect(bow.face!.normal.x).toBeLessThan(-0.45);
+    expect(bow.face!.normal.z).toBeLessThan(-0.45);
+  });
+
   it('carries the real opposite building through spatial batching and keeps rails distinct from rooms', () => {
     const across = new Set<number>();
     let open = 0, rails = 0, faces = 0;
@@ -112,6 +134,11 @@ describe('Cedar Harbour towers', () => {
   it('reuses the sky probe and the existing window maps, slots and batches in all weather', () => {
     expect(glass).toHaveLength(5);
     expect(trim).toHaveLength(5);
+    expect(trim[0]!.material.map!.image).toMatchObject({ width: 1024, height: 4608 });
+    const towers = [...glass, ...trim];
+    expect(towers.every(m => m.castShadow && m.receiveShadow)).toBe(true);
+    // The old curtain walls and trim drew this many triangles across the five spatial cells.
+    expect(towers.reduce((n, m) => n + m.geometry.index!.count / 3, 0)).toBeLessThanOrEqual(25_652 + 149_032);
     const mat = glass[0]!.material;
     const shader = { ...THREE.ShaderLib.standard, uniforms: {}, defines: {} };
     mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
