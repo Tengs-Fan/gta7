@@ -2156,23 +2156,10 @@ export function setVehicleDetail(high: boolean): void {
   setLensDetail(high);
 }
 
-/** While set, batched parts skip three's per-frame world-matrix update: drawParts places their instances itself. */
-let partsFrozen = false;
-
-/** GameRenderer freezes the parts around its main draw; at any other time they update like any object. */
-export function freezeVehicleParts(frozen: boolean): void {
-  partsFrozen = frozen;
-}
-
-function updateUnlessFrozen(this: THREE.Object3D, force?: boolean): void {
-  if (!partsFrozen) THREE.Object3D.prototype.updateMatrixWorld.call(this, force);
-}
-
 /** A part drawn through VehiclePartBatches: no camera draws the mesh itself. */
 function markPart(m: THREE.Object3D): void {
   m.layers.set(PART_LAYER);
   m.userData.batched = true;
-  m.updateMatrixWorld = updateUnlessFrozen;
 }
 
 /** The view that last drew each vehicle (see drawnFrame). */
@@ -2237,8 +2224,9 @@ export class VehicleView {
   private readonly underHalf = new THREE.Color();
   private readonly underAt = new THREE.Vector3();
   private readonly underScale = new THREE.Vector3();
-  /** Wheel visibility saved by hideParts. */
-  private readonly partsShown = new Uint8Array(8);
+  /** The whole model between draws, and the children drawn directly by three during a draw. */
+  private readonly model = this.group.children;
+  private readonly direct: THREE.Object3D[] = [];
   private fadeState: { entries: FadeEntry[]; depth: THREE.MeshDepthMaterial } | null = null;
   /** How much of the view is left while it fades (setFade): its instances in the part batches carry it. */
   private fadeLeft = 1;
@@ -2389,7 +2377,7 @@ export class VehicleView {
           pivot.add(inner);
           markPart(inner);
         }
-        pivot.updateMatrixWorld = updateUnlessFrozen;
+        markPart(pivot);
         this.group.add(pivot);
         // The view's +x is the car's left.
         this.wheels.push({ pivot, tire, rim, inner, front, base: pivot.position.clone(), flat: (front ? 0 : 2) + (side > 0 ? 0 : 1), r: wheelRadius(a.prof, front) });
@@ -2579,12 +2567,6 @@ export class VehicleView {
     if (reds.length > 0 && blues.length > 0) this.sirenSets.detail = { red: reds[reds.length >> 1]!, blue: blues[blues.length >> 1]! };
   }
 
-  /** Whether a part is drawn by the version shown (gear of one version only shows with it). */
-  private shows(o: THREE.Object3D): boolean {
-    const t = this.tierOf.get(o);
-    return t === undefined || t === this.detailed;
-  }
-
   private gearMaterial(role: GearRole): THREE.Material {
     switch (role) {
       case 'housing':
@@ -2652,6 +2634,7 @@ export class VehicleView {
   /** Hands the view back to the pool: frees its dented geometry. */
   release(): void {
     this.restoreShape();
+    this.direct.length = 0;
     // (Whole and clean for whoever draws it next.)
     this.body.material = bodyMaterial(0xffffff, 0, this.rich);
     this.cabin.material = wholeGlass(this.kind, this.rich);
@@ -3093,26 +3076,17 @@ export class VehicleView {
   }
 
   /**
-   * Takes the part meshes out of three's walks of the scene for the frame's draw (no camera draws them; the batches do),
-   * or puts them back as they were.
+   * Wheels, lamps and gear already draw through VehiclePartBatches. Leave them out of the
+   * matrix, shadow and colour walks, preserving visibility, parents and order. Refill the
+   * list each frame so opening doors and swapped detail meshes join immediately.
    */
   hideParts(hidden: boolean): void {
-    const shown = this.partsShown;
     if (hidden) {
-      for (let i = 0; i < this.wheels.length; i++) {
-        const p = this.wheels[i]!.pivot;
-        shown[i] = p.visible ? 1 : 0;
-        p.visible = false;
-      }
-      for (const b of this.boxParts) b.visible = false;
-      for (const b of this.shapedParts) b.visible = false;
-    } else {
-      for (let i = 0; i < this.wheels.length; i++) this.wheels[i]!.pivot.visible = shown[i] === 1;
-      // (Gear of one version only shows with it.)
-      for (const b of this.boxParts) b.visible = this.shows(b);
-      for (const b of this.shapedParts) b.visible = this.shows(b);
-      if (this.star) this.star.visible = this.sheriff;
+      let n = 0;
+      for (const child of this.model) if (!child.userData.batched) this.direct[n++] = child;
+      this.direct.length = n;
     }
+    this.group.children = hidden ? this.direct : this.model;
   }
 
   private addWheelPart(batches: VehiclePartBatches, pivot: THREE.Matrix4, part: THREE.Mesh, tint: THREE.Color, fade: number): void {

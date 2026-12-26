@@ -23,6 +23,7 @@ vi.hoisted(() => {
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { DOOR_OPEN, doorKit } from '../../src/render/carDoors';
 import { Boarding } from '../../src/render/people/boarding';
+import { PART_LAYER } from '../../src/render/vehicleBatches';
 import { carModel } from '../../src/render/vehicleModels';
 import { VehicleView } from '../../src/render/vehicleView';
 import { type Character, Vehicle } from '../../src/sim/entities';
@@ -50,6 +51,37 @@ const hung = (view: VehicleView): THREE.Group[] => view.group.children.filter((o
 const drawn = (g: THREE.BufferGeometry): number => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
 
 describe('doors', () => {
+  it('omits batched parts for the draw and restores the model through doors, distant detail and reuse', () => {
+    const { view: w } = view('police');
+    const draw = (doors: number) => {
+      const model = w.group.children;
+      const state = model.map((o) => [o.id, o.visible]);
+      const direct = model.filter((o) => !o.layers.isEnabled(PART_LAYER));
+      expect(model.length - direct.length).toBeGreaterThan(8);
+      w.hideParts(true);
+      w.group.updateMatrixWorld(true);
+      expect(w.group.children.map((o) => o.id)).toEqual(direct.map((o) => o.id));
+      expect(hung(w)).toHaveLength(doors);
+      expect(model.every((o) => o.parent === w.group)).toBe(true);
+      w.hideParts(false);
+      expect(w.group.children).toBe(model);
+      expect(model.map((o) => [o.id, o.visible])).toEqual(state);
+    };
+    draw(0);
+    w.setDoors([{ k: 0, side: 1, angle: 1 }]);
+    draw(1);
+    w.setDistant(true, true);
+    draw(0);
+    w.setDistant(false);
+    w.setDoors([{ k: 0, side: -1, angle: 0.5 }]);
+    draw(1);
+    w.release();
+    const replacement = new Vehicle(2, 'police', 2, 0, 5, Math.PI, 0x2c5f94);
+    w.bind(replacement);
+    w.sync(replacement, DT, 0, 0);
+    draw(0);
+  });
+
   it('every car with hinged doors has them on both sides, whole on the car while shut', () => {
     for (const kind of KINDS) {
       const { view: w } = view(kind);

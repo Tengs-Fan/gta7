@@ -83,7 +83,7 @@ import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
 import { PANEL } from './carPanels';
 import { carModel } from './vehicleModels';
-import { fadeMaterial, freezeVehicleParts, seated, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
+import { fadeMaterial, seated, setLampExposure, setVehicleDetail, VehicleView, wearFor } from './vehicleView';
 import { assets } from './assets';
 import { FINITE } from './finite';
 
@@ -1790,7 +1790,6 @@ export class GameRenderer {
       if (this.canyon) this.bloom.threshold = DAY_BLOOM_THRESHOLD + (BLOOM_THRESHOLD - DAY_BLOOM_THRESHOLD) * this.env.frame.lamps.x;
     }
     // The batches draw the vehicles' part meshes: no pass need walk them or update their matrices.
-    freezeVehicleParts(true);
     for (const view of this.vehicleViews.values()) view.hideParts(true);
     for (const e of this.fadingViews) e.view.hideParts(true);
     try {
@@ -1798,7 +1797,6 @@ export class GameRenderer {
     } finally {
       for (const view of this.vehicleViews.values()) view.hideParts(false);
       for (const e of this.fadingViews) e.view.hideParts(false);
-      freezeVehicleParts(false);
     }
     if (reflect && this.localReflections) {
       // Draw the main scene first: quality changes and context recovery rebuild shadow maps here.

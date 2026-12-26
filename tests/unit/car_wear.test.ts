@@ -229,6 +229,11 @@ describe('as good as new', () => {
     expect(state.open).toBe(true);
     expect(part(w, 'body')!.material).not.toBe(fresh);
     expect(part(w, 'glass')!.material).not.toBe(glass);
+    const broken = part(w, 'glass')!;
+    w.hideParts(true);
+    expect(part(w, 'glass')).toBe(broken);
+    expect(part(w, 'inside')?.visible).toBe(true);
+    w.hideParts(false);
     // (Both leave full health and no dents; the spray shop always picks another colour.)
     v.dents.length = 0;
     v.dentVersion++;
@@ -239,6 +244,10 @@ describe('as good as new', () => {
     expect(state.hurt).toBe(false);
     expect([state.dust, state.mud]).toEqual([0, 0]);
     expect(part(w, 'glass')!.material).toBe(glass);
+    w.hideParts(true);
+    expect(part(w, 'glass')!.material).toBe(glass);
+    expect(part(w, 'inside')?.visible ?? false).toBe(false);
+    w.hideParts(false);
     if (how === 'repair') expect(part(w, 'body')!.material).toBe(fresh);
   });
 
