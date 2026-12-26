@@ -1032,6 +1032,9 @@ export class CameraController {
     this.kickVel.addScaledVector(d, clamp(most - this.kickVel.dot(d), 0, amp / KICK_PEAK));
   }
 
+  /** Story shots and in-car glances can face a different way from movement controls. */
+  get listenerYaw(): number { return Math.atan2(this.dir.x, this.dir.z); }
+
   /** Ray through the centre of the screen. */
   aimRay(): { origin: V3; dir: V3 } {
     return {

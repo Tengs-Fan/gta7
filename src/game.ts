@@ -946,9 +946,7 @@ export class Game {
       this.renderer.render(dt, false);
       this.scope.update(false);
       this.lookout.hide();
-      // The flyover aims with lookAt and never sets cam.yaw: the listener faces where the view looks.
-      const view = cam.aimRay().dir;
-      this.audio.setListener(cam.camera.position.x, cam.camera.position.y, cam.camera.position.z, Math.atan2(view.x, view.z));
+      this.audio.setListener(cam.camera.position.x, cam.camera.position.y, cam.camera.position.z, cam.listenerYaw);
       this.audio.update(dt, this.sim, false);
       this.countUnmute(dt);
       return;
@@ -1030,7 +1028,7 @@ export class Game {
     this.lookout.update(cam.lookout, fi.device);
     this.perf.renderMs = performance.now() - tr;
     const cp = cam.camera.position;
-    this.audio.setListener(cp.x, cp.y, cp.z, cam.yaw);
+    this.audio.setListener(cp.x, cp.y, cp.z, cam.listenerYaw);
     this.audio.updateCabin(this.renderer.cabinSound);
     this.audio.update(dt, sim, true, this.renderer.crowd.avatars);
     this.countUnmute(dt);
@@ -1240,7 +1238,7 @@ export class Game {
     this.renderer.render(dt, aiming && inp !== null);
     this.perf.renderMs = performance.now() - tr;
     const cp = cam.camera.position;
-    this.audio.setListener(cp.x, cp.y, cp.z, cam.yaw);
+    this.audio.setListener(cp.x, cp.y, cp.z, cam.listenerYaw);
     this.audio.updateCabin(this.renderer.cabinSound);
     this.audio.update(dt, m, true);
     this.countUnmute(dt);

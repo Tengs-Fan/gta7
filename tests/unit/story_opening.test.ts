@@ -101,6 +101,8 @@ describe("a new game's opening", () => {
       if (!sim.missions.opening) break;
       cam.update(DT, sim, false);
       cam.camera.updateMatrixWorld(true);
+      const view = cam.camera.getWorldDirection(new THREE.Vector3());
+      expect(Math.cos(cam.listenerYaw - Math.atan2(view.x, view.z))).toBeCloseTo(1, 6);
       const p = new THREE.Vector3(sim.player.pos.x, sim.player.pos.y + 1.5, sim.player.pos.z).project(cam.camera);
       expect(p.z, `frame ${frames}`).toBeLessThan(1);
       expect(Math.max(Math.abs(p.x), Math.abs(p.y)), `frame ${frames}`).toBeLessThan(0.9);

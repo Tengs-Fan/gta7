@@ -208,6 +208,105 @@ it('plays a short pneumatic stroke and separate impacts only at an audible bus e
   expect(ctx.nodes.length).toBe(before);
 });
 
+describe('passing vehicles', () => {
+  function trafficRig() {
+    const { sim, audio, ctx } = rig();
+    const { x, y, z } = sim.player.pos;
+    const motors = (audio as unknown as { trafficEngines: { motors: {
+      source: Vehicle | null; level: GainNode; pan: StereoPannerNode; cycle: OscillatorNode; road: GainNode;
+    }[] } }).trafficEngines.motors;
+    const hear = (yaw = 0, play = true) => {
+      ctx.currentTime += 1 / 60;
+      audio.setListener(x, y + 1, z, yaw);
+      audio.update(1 / 60, sim, play);
+    };
+    return { sim, audio, ctx, x, z, motors, hear };
+  }
+
+  it('hears the idling Citybus behind the front door, then follows its revs and motion past the camera', () => {
+    const { sim, x, z, motors, hear } = trafficRig();
+    const bus = sim.spawnVehicle('bus', x + 4, z, 0);
+    hear();
+    expect(motors).toHaveLength(0);
+    sim.addDriver(bus, 'civilian', 'traffic');
+    hear();
+    const motor = motors[0]!;
+    const idle = motor.level.gain.value;
+    expect(idle).toBeGreaterThan(0.015);
+    expect(motor.cycle.frequency.value).toBeCloseTo(550 / 120);
+    expect(motor.pan.pan.value).toBeLessThan(-0.4);
+    // Turning toward +X puts the engine at the rear of the bus on camera left.
+    hear(Math.PI / 2);
+    expect(motor.pan.pan.value).toBeLessThan(-0.4);
+    hear(Math.PI);
+    expect(motor.pan.pan.value).toBeGreaterThan(0.4);
+    bus.controls.throttle = 1;
+    bus.forwardSpeed = bus.speed = bus.vel.z = 16;
+    bus.rpm = 0.8;
+    bus.gear = 3;
+    bus.pos.z = z - 12;
+    hear();
+    const approach = motor.cycle.frequency.value;
+    expect(approach).toBeGreaterThan(10);
+    bus.pos.z = z + 21;
+    hear();
+    expect(motor.cycle.frequency.value).toBeLessThan(approach * 0.93);
+    bus.pos.z += 50;
+    hear();
+    expect(motor.level.gain.value).toBe(0);
+    expect(motor.road.gain.value).toBe(0);
+  });
+
+  it('fades out a distant bus behind two nearer cars without cutting either engine', () => {
+    const { sim, x, z, motors, hear } = trafficRig();
+    const bus = sim.spawnVehicle('bus', x + 50, z, 0);
+    const near = sim.spawnVehicle('sedan', x + 4, z, 0);
+    const arriving = sim.spawnVehicle('sedan', x + 9, z, 0);
+    sim.addDriver(bus, 'civilian', 'traffic');
+    sim.addDriver(near, 'civilian', 'traffic');
+    hear();
+    expect(motors.some(m => m.source === bus)).toBe(true);
+    sim.addDriver(arriving, 'civilian', 'traffic');
+    hear();
+    expect(motors.some(m => m.source === bus)).toBe(false);
+    for (const v of [near, arriving]) expect(motors.some(m => m.source === v && m.level.gain.value > 0)).toBe(true);
+  });
+
+  it('keeps two voices and a fading tail as traffic changes order, silences them in menus and excludes the player', () => {
+    const { sim, audio, x, z, motors, hear } = trafficRig();
+    placeInCar(sim, sim.spawnVehicle('sports', x, z, 0));
+    hear();
+    expect(motors).toHaveLength(0);
+    const cars = [3, 4, 8, 9].map((d, i) => {
+      const v = sim.spawnVehicle(i % 2 ? 'muscle' : 'sedan', x + d, z, 0);
+      sim.addDriver(v, 'civilian', 'traffic');
+      return v;
+    });
+    hear();
+    cars[1]!.pos.x = x + 2;
+    hear();
+    expect(motors[0]!.source === cars[0] && motors[1]!.source === cars[1]).toBe(true);
+    for (let frame = 0; frame < 600; frame++) {
+      for (const [i, car] of cars.entries()) car.pos.x = x + 30 * Math.sin(i * 0.8 + frame / 32);
+      hear();
+    }
+    expect(audio.nodes.started.traffic).toBe(9);
+    expect(motors).toHaveLength(3);
+    for (let i = 0; i < 20; i++) hear();
+    expect(motors.filter(m => m.level.gain.value > 0)).toHaveLength(2);
+    audio.setPaused(true);
+    expect(motors.every(m => !m.source && !m.level.gain.value)).toBe(true);
+    audio.setPaused(false);
+    for (let i = 0; i < 20; i++) hear();
+    audio.setVolumes(1, 1, 0);
+    expect(motors.every(m => !m.source && !m.level.gain.value)).toBe(true);
+    audio.setVolumes(1, 1, 1);
+    for (let i = 0; i < 20; i++) hear();
+    hear(0, false);
+    expect(motors.every(m => !m.source && !m.level.gain.value)).toBe(true);
+  });
+});
+
 describe('talk station', () => {
   it('is on the station list, reached by cycling stations, and RADIO OFF stays last', () => {
     expect(STATIONS.some((s) => s.talk)).toBe(true);

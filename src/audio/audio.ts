@@ -35,6 +35,7 @@ import { dopplerFactor } from './doppler';
 import { DriverCabinSound, type CabinSample } from './driverCabin';
 import { EchoBank } from './echo';
 import { EngineVoice } from './engineVoice';
+import { TrafficEngines } from './trafficEngines';
 import { FieldVoices } from './fieldVoices';
 import { HEARTH_Z, KestrelSound, type StrideSource } from './kestrel';
 import type { Mouth } from './lips';
@@ -126,6 +127,7 @@ export class AudioEngine {
   private vehicleBus!: GainNode;
   private noise!: AudioBuffer;
   private engine: EngineVoice | null = null;
+  private trafficEngines?: TrafficEngines;
   private cabin?: DriverCabinSound;
   private ambience: Ambience | null = null;
   private gallery: InsidePassage | null = null;
@@ -241,6 +243,7 @@ export class AudioEngine {
         this.barks = new Barks(ctx, speech, (x, y, z, ref, max) => this.spatial(x, y, z, ref, max), (pan, cutoff) => this.out(pan, cutoff), this.nodes);
         this.echo = new EchoBank(ctx, this.sfx, this.nodes);
         this.engine = new EngineVoice(ctx, this.vehicleBus, this.noise);
+        this.trafficEngines = new TrafficEngines(ctx, mixer.ambBus, this.noise, this.nodes);
         this.ambience = new Ambience(ctx, mixer.ambBus);
         this.buildHorn();
         this.buildSiren();
@@ -1643,6 +1646,7 @@ export class AudioEngine {
   }
 
   private stopLocationVoices(): void {
+    this.trafficEngines?.clear();
     this.stopGenerator();
     this.cabin?.close();
     this.swimmers?.clear();
@@ -1688,18 +1692,23 @@ export class AudioEngine {
     let sz = 0;
     const me = this.me(sim);
     const { pos: p, vehicle: own } = me.character;
+    const engines = inGame && !this.paused && this.volumes.master && this.volumes.sfx ? this.trafficEngines : null;
     for (const v of sim.vehicles) {
-      if (v === own || v.removed || v.destroyed || !(v.speed > 1)) continue;
+      if (v === own || v.removed || v.destroyed || (!v.driver && !(v.speed > 1))) continue;
       const dx = v.pos.x - L.x;
       const dz = v.pos.z - L.z;
       const d = Math.hypot(dx, v.pos.y - L.y, dz);
       if (!(d < 120)) continue;
+      engines?.consider(v, d);
+      if (!(v.speed > 1)) continue;
       const k = Math.min(1, v.speed / 20) * (1 - d / 120);
       const hd = Math.hypot(dx, dz) || 1;
       w += k;
       sx += (dx / hd) * k;
       sz += (dz / hd) * k;
     }
+    if (engines) engines.mix(this.ear, t);
+    else this.trafficEngines?.clear();
     const f = this.ambFrame;
     f.district = world.districtAt(L.x, L.z);
     f.hours = sim.clock.hours;
