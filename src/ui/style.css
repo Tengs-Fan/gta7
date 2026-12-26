@@ -2284,6 +2284,18 @@ body {
   color: #ff9179;
 }
 
+/* Let the real instruments take over when driving straight ahead. Keep
+ * damage visible, and keep the large speed display on small screens. */
+@media (min-width: 1000px) and (min-height: 660px) {
+  .hud.dashboard .drive-panel.intact,
+  .hud.dashboard .drive-speed,
+  .hud.dashboard .rev-sweep { display: none; }
+}
+
+@media (max-width: 999px), (max-height: 659px) {
+  .quick-controls .view-key { display: none; }
+}
+
 /* The keys for the moment, on the help box's backing: a shadow alone was lost over a light pavement. */
 .quick-controls {
   position: absolute;

@@ -266,6 +266,8 @@ export class Hud {
   visible = true;
   /** Device of the last input (Game writes it every frame); keys in HUD text are drawn for it. */
   device: InputDevice = 'kb';
+  /** The driver's own gauges are in frame and large enough to read. */
+  dashboard = false;
   private sim: ViewState | null = null;
   /** Id of the player slot this HUD shows; player-scoped events about others are ignored. */
   private localPlayerId = 0;
@@ -1292,6 +1294,7 @@ export class Hud {
     const inVehicle = !!v;
     this.watchSwitch(sim, v);
     this.root.classList.toggle('in-vehicle', inVehicle);
+    this.root.classList.toggle('dashboard', inVehicle && this.dashboard);
     // The station's name goes with the car: on foot he stands where it is shown in a small window.
     if (!inVehicle) this.el.radio!.classList.remove('show');
     el.drive!.classList.toggle('hidden', !v || this.me(sim).down);
@@ -1308,6 +1311,7 @@ export class Hud {
       if (el.condition!.textContent !== conditionText) el.condition!.textContent = conditionText;
       el.conditionFill!.style.transform = `scaleX(${condition})`;
       el.drive!.classList.toggle('damaged', condition < 0.3);
+      el.drive!.classList.toggle('intact', condition >= 1);
       const label = condition < 0.3 ? 'CRITICAL' : 'CONDITION';
       if (el.conditionLabel!.textContent !== label) el.conditionLabel!.textContent = label;
     }
@@ -1346,7 +1350,7 @@ export class Hud {
       : riding
       ? '<span><kbd>F</kbd> Skip ride</span>'
       : driving
-      ? `<span>${this.device === 'pad' ? `${padGlyph('rt')} / ${padGlyph('lt')}` : '<kbd>W</kbd><kbd>S</kbd>'} Drive</span>${boat ? '' : '<span><kbd>Space</kbd> Handbrake</span>'}<span><kbd>F</kbd> Exit</span>`
+      ? `<span>${this.device === 'pad' ? `${padGlyph('rt')} / ${padGlyph('lt')}` : '<kbd>W</kbd><kbd>S</kbd>'} Drive</span>${boat ? '' : '<span><kbd>Space</kbd> Handbrake</span>'}<span class="view-key"><kbd>V</kbd> View</span><span><kbd>F</kbd> Exit</span>`
       : inVehicle
       ? '<span><kbd>F</kbd> Exit</span>'
       : swimming

@@ -24,6 +24,14 @@ export class DriverCabin implements DriverMount {
 
   get sound() { return this.glass.sound; }
 
+  private readonly centre = new THREE.Vector3();
+
+  /** Keep a margin for the gear, the outer two speed digits and the radar. */
+  canReadDials(eye: THREE.Camera): boolean {
+    const p = this.centre.setFromMatrixPosition(this.gauges.group.matrixWorld).project(eye);
+    return p.z > -1 && p.z < 1 && Math.abs(p.x) < 0.67 && Math.abs(p.y) < 0.74;
+  }
+
   constructor(readonly kind: VehicleKind) {
     const layout = this.layout = cabinLayout(kind)!;
     const w = this.wheel = layout.wheel;

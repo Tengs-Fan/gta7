@@ -1027,6 +1027,7 @@ export class Game {
     // What stands where he is, and apart from it the job key's offer in his vehicle, which ranks below everything.
     const me = sim.players[this.localPlayerId]!;
     this.hud.device = fi.device;
+    this.hud.dashboard = this.renderer.dashboardVisible;
     this.hud.update(dt, sim, cam.yaw, aiming, sim.interactions.prompt(me), this.renderer.time, sim.activities.jobPrompt(me));
     this.exportList.update(sim, this.localPlayerId);
     this.updateCalls(dt, fi.device);
@@ -1232,6 +1233,7 @@ export class Game {
     this.audio.update(dt, m, true);
     this.countUnmute(dt);
     this.hud.device = fi.device;
+    this.hud.dashboard = this.renderer.dashboardVisible;
     this.hud.menuOpen = this.menus.open || this.netStatus.open;
     this.hud.update(dt, m, cam.yaw, aiming, this.mpOverlay.inRace ? null : m.interactions.prompt(me), this.renderer.time);
     this.mpOverlay.update(dt, m, cam.camera, m.tick, this.menus.open || this.netStatus.open);

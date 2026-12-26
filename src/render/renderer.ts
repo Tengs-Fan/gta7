@@ -1184,6 +1184,12 @@ export class GameRenderer {
     return this.driverCabin;
   }
 
+  /** A low resolution scale can leave only a handful of pixels for a digit. */
+  get dashboardVisible(): boolean {
+    return !!this.driverCabin?.group.visible && this.renderer.domElement.height >= 660 &&
+      this.driverCabin.canReadDials(this.cameraCtl.camera);
+  }
+
   get driverMirrorCaptures(): number {
     return this.driverCabin?.group.visible ? this.driverCabin.mirror.captures : 0;
   }
