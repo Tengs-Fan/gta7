@@ -28,44 +28,55 @@ interface LidLines {
 
 export const PANEL = { body: 0, bonnet: 1, boot: 2, front: 3, rear: 4 } as const;
 export const PANELS = 5;
+const ENDS = [1, -1] as const;
 
-/** `points` read as a line y(x), held flat past its ends (x rising or falling). */
-function along(points: ReadonlyArray<readonly [number, number]>, x: number): number {
-  const up = points.length < 2 || points[points.length - 1]![0] > points[0]![0];
-  const at = (i: number): readonly [number, number] => points[up ? i : points.length - 1 - i]!;
-  if (x <= at(0)[0]) return at(0)[1];
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [at(i - 1), at(i)];
-    if (x <= b[0]) return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0] || 1);
+// Read an edge as y(x), or a side as x(z). Traverse from the lower end on either axis
+// without transposing the polyline into new pairs for each triangle.
+function along(points: ReadonlyArray<readonly [number, number]>, x: number, axis: 0 | 1): number {
+  const other = axis === 0 ? 1 : 0;
+  const last = points.length - 1;
+  const up = last === 0 || points[last]![axis] > points[0]![axis];
+  let a = points[up ? 0 : last]!;
+  if (x <= a[axis]) return a[other];
+  for (let i = 1; i <= last; i++) {
+    const b = points[up ? i : last - i]!;
+    if (x <= b[axis]) return a[other] + ((b[other] - a[other]) * (x - a[axis])) / (b[axis] - a[axis] || 1);
+    a = b;
   }
-  return at(points.length - 1)[1];
+  return a[other];
 }
-
-const flip = (p: ReadonlyArray<readonly [number, number]>): Array<[number, number]> => p.map(([a, b]) => [b, a]);
 
 /** The panel the point (x, y, z) of a car's skin lies on, or of its fittings (`fitted`: a grille and lamps stay on the body). */
 export function panelAt(lines: PanelLines, x: number, y: number, z: number, fitted = false): number {
   const ax = Math.abs(x);
-  for (const [lid, id, end] of [[lines.bonnet, PANEL.bonnet, 1], [lines.boot, PANEL.boot, -1]] as const) {
-    if (!lid || (z - lid.hinge[1]) * end < 0) continue;
+  for (const end of ENDS) {
+    const lid = end === 1 ? lines.bonnet : lines.boot;
+    if (!lid || (z - lid.hinge[1]) * end < 0 || ax >= along(lid.side, z, 1)) continue;
     // (A deck that rises to its tail lies lower ahead of the free edge than the edge itself.)
     const ahead = (lid.side[0]![1] - z) * end > 0.06;
-    const foot = along(lid.edge, ax);
-    if (ax < along(flip(lid.side), z) && y > (ahead ? Math.min(foot, lid.hinge[0] - 0.1) : foot)) return id;
+    const foot = along(lid.edge, ax, 0);
+    if (y > (ahead ? Math.min(foot, lid.hinge[0] - 0.1) : foot)) return end === 1 ? PANEL.bonnet : PANEL.boot;
   }
-  for (const [line, id, end] of [[lines.front, PANEL.front, 1], [lines.rear, PANEL.rear, -1]] as const) {
+  for (const end of ENDS) {
+    const line = end === 1 ? lines.front : lines.rear;
     if (!line?.length || (z - line[line.length - 1]![2]) * end < 0) continue;
     // The edge beside the point: at the nearest place on the line in plan.
-    let [best, top] = [Infinity, 0];
+    let best = Infinity;
+    let top = 0;
     for (let i = 1; i < line.length; i++) {
-      const [a, b] = [line[i - 1]!, line[i]!];
-      const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
+      const a = line[i - 1]!;
+      const b = line[i]!;
+      const dx = b[0] - a[0];
+      const dz = b[2] - a[2];
       const t = Math.min(1, Math.max(0, ((ax - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz || 1)));
       const d = (a[0] + dx * t - ax) ** 2 + (a[2] + dz * t - z) ** 2;
-      if (d < best) [best, top] = [d, a[1] + (b[1] - a[1]) * t];
+      if (d < best) {
+        best = d;
+        top = a[1] + (b[1] - a[1]) * t;
+      }
     }
-    if (fitted && id === PANEL.front && lines.grille && ax < lines.grille[0] + 0.02) top = Math.min(top, lines.grille[1]);
-    if (y < top) return id;
+    if (fitted && end === 1 && lines.grille && ax < lines.grille[0] + 0.02) top = Math.min(top, lines.grille[1]);
+    if (y < top) return end === 1 ? PANEL.front : PANEL.rear;
   }
   return PANEL.body;
 }

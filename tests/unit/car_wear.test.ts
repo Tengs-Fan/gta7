@@ -21,7 +21,7 @@ vi.hoisted(() => {
 });
 
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
-import { PANEL } from '../../src/render/carPanels';
+import { PANEL, panelAt } from '../../src/render/carPanels';
 import { carWear, LOOSE, wearOf } from '../../src/render/carWear';
 import { carModel } from '../../src/render/vehicleModels';
 import { setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
@@ -53,6 +53,71 @@ function view(v: Vehicle): VehicleView {
 const part = (w: VehicleView, name: string): THREE.Mesh | undefined => w.group.children.find((o) => o.name === name) as THREE.Mesh | undefined;
 
 describe('loose panels', () => {
+  it('reads a tapered lid in either direction and keeps its seam and grille on the body', () => {
+    const lines = {
+      bonnet: { side: [[0.5, 2], [1, 1]], edge: [[0, 1], [1, 0.5]], hinge: [1, 1] },
+      boot: { side: [[0.5, -2], [1, -1]], edge: [[1, 0.5], [0, 1]], hinge: [1, -1] },
+      front: [[0, 0.7, 2], [1, 0.7, 1.8]],
+      grille: [0.3, 0.4],
+    } as const;
+    for (const end of [1, -1]) {
+      const lid = end === 1 ? PANEL.bonnet : PANEL.boot;
+      expect(panelAt(lines, -0.74, 1, end * 1.5)).toBe(lid);
+      expect(panelAt(lines, 0.75, 1, end * 1.5)).toBe(PANEL.body);
+      expect(panelAt(lines, 0.25, 0.876, end * 2)).toBe(lid);
+      expect(panelAt(lines, 0.25, 0.875, end * 2)).toBe(PANEL.body);
+    }
+    expect(panelAt(lines, 0.1, 0.6, 2)).toBe(PANEL.front);
+    expect(panelAt(lines, 0.1, 0.6, 2, true)).toBe(PANEL.body);
+  });
+
+  it.each([false, true])('shares exact undamaged meshes across tiers and releases only the crashed copy (close=%s)', (close) => {
+    setVehicleDetail(false);
+    const plain = view(car());
+    plain.setClose(close);
+    setVehicleDetail(true);
+    try {
+      const v = car();
+      const high = view(v);
+      high.setClose(close);
+      expect(part(plain, 'glass')!.geometry.hasAttribute('glassTop')).toBe(false);
+      expect(part(high, 'glass')!.geometry.hasAttribute('glassTop')).toBe(true);
+      const parts = ['body', 'exterior'].map((name) => {
+        const shared = part(plain, name)!.geometry;
+        expect(part(high, name)!.geometry).toBe(shared);
+        const position = shared.getAttribute('position');
+        const ref = new THREE.BufferGeometry().setAttribute('position', position);
+        ref.computeBoundingBox();
+        ref.computeBoundingSphere();
+        expect(shared.boundingBox).toEqual(ref.boundingBox);
+        expect(shared.boundingSphere).toEqual(ref.boundingSphere);
+        return { name, shared, before: position.array.slice() };
+      });
+      hit(v, 1, 0, 25);
+      high.sync(v, DT, 0, 0);
+      const disposed = vi.fn();
+      const lostShared = vi.fn();
+      for (const { name, shared } of parts) {
+        const copy = part(high, name)!.geometry;
+        expect(copy.uuid).not.toBe(shared.uuid);
+        expect(copy.getAttribute('aPanel')).toBe(shared.getAttribute('aPanel'));
+        copy.addEventListener('dispose', disposed);
+        shared.addEventListener('dispose', lostShared);
+      }
+      high.release();
+      expect(disposed).toHaveBeenCalledTimes(parts.length);
+      expect(lostShared).not.toHaveBeenCalled();
+      for (const { name, shared, before } of parts) {
+        shared.removeEventListener('dispose', lostShared);
+        expect(part(high, name)!.geometry).toBe(shared);
+        expect(part(plain, name)!.geometry).toBe(shared);
+        expect(shared.getAttribute('position').array.every((x, i) => x === before[i])).toBe(true);
+      }
+    } finally {
+      setVehicleDetail(false);
+    }
+  });
+
   it('every car model has bumpers to lose, and every one with a bonnet or a boot lid has triangles on it', () => {
     for (const kind of ['sedan', 'compact', 'sports', 'muscle', 'pickup', 'police', 'van', 'ambulance', 'swat', 'bus', 'tractor', 'firetruck'] as const) {
       const lines = carModel(kind)!.panels;

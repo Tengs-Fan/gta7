@@ -1157,6 +1157,33 @@ function lensPieces(places: readonly LampPlace[]): THREE.BufferGeometry[] {
   return out;
 }
 
+// These merged surfaces have flat xyz arrays, no morph targets. Reuse the box centre for
+// the tight sphere instead of traversing every vertex a second time to find it.
+function carBounds(g: THREE.BufferGeometry): void {
+  const p = g.getAttribute('position').array;
+  const box = new THREE.Box3();
+  const { min, max } = box;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i]!, y = p[i + 1]!, z = p[i + 2]!;
+    min.x = Math.min(min.x, x);
+    min.y = Math.min(min.y, y);
+    min.z = Math.min(min.z, z);
+    max.x = Math.max(max.x, x);
+    max.y = Math.max(max.y, y);
+    max.z = Math.max(max.z, z);
+  }
+  const sphere = new THREE.Sphere();
+  const c = box.getCenter(sphere.center);
+  let r2 = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i]! - c.x, y = p[i + 1]! - c.y, z = p[i + 2]! - c.z;
+    r2 = Math.max(r2, x * x + y * y + z * z);
+  }
+  sphere.radius = Math.sqrt(r2);
+  g.boundingBox = box;
+  g.boundingSphere = sphere;
+}
+
 /**
  * A car's near fittings with its lenses merged in (one draw): every vertex gets the `lamp` attribute (0 off the lenses).
  */
@@ -1172,8 +1199,7 @@ function withLenses(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeo
     return g;
   })];
   const out = mergeGeometries(pieces)!;
-  out.computeBoundingBox();
-  out.computeBoundingSphere();
+  carBounds(out);
   return out;
 }
 
@@ -1300,7 +1326,11 @@ function kindAssets(kind: VehicleKind, coarse = false, high = false, close = fal
   const detailed = high && !model && hasDetail(kind);
   const rich = high && !detailed;
   if (model) {
-    a = modelAssets(kind, model, coarse, rich, close);
+    if (rich) {
+      // Authored cars have the same body, fittings and panel cuts on every tier. High only tints the top of the glass.
+      const plain = kindAssets(kind, false, false, close);
+      a = { ...plain, cabin: withShadeBand(plain.cabin) };
+    } else a = modelAssets(kind, model, coarse, close);
     assets.set(key, a);
     return a;
   }
@@ -1517,7 +1547,7 @@ function ownWheel(kind: VehicleKind, radius: number, far: boolean): { tyre: THRE
   return w;
 }
 
-function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: boolean, close: boolean): KindAssets {
+function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, close: boolean): KindAssets {
   const near: CarParts = close ? m.fine : m;
   const prof = profile(kind);
   const layout = cabinLayout(kind);
@@ -1528,8 +1558,7 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
     // The lining last: a camera inside the body (pressed against a wall) leaves it out (hideLiningInside).
     body = mergeGeometries([near.paint, near.liner])!;
     body.userData.linerStart = near.paint.getAttribute('position').count;
-    body.computeBoundingBox();
-    body.computeBoundingSphere();
+    carBounds(body);
     markPanels(body, m.panels, body.userData.linerStart as number);
   }
   const wheel = coarse ? new THREE.CylinderGeometry(m.wheelR, m.wheelR, 0.26, 6).rotateZ(Math.PI / 2) : ownWheel(kind, m.wheelR, false).tyre;
@@ -1558,7 +1587,7 @@ function modelAssets(kind: VehicleKind, m: CarModel, coarse: boolean, rich: bool
   if (!coarse) markPanels(exterior, m.panels, exterior.userData.linerStart as number | undefined, true);
   return {
     body,
-    cabin: coarse ? m.farGlass : rich ? withShadeBand(near.glass) : near.glass,
+    cabin: coarse ? m.farGlass : near.glass,
     exterior,
     wheel,
     rim,
