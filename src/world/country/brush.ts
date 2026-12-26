@@ -49,6 +49,7 @@ export function countyBrush(layout: CityLayout): readonly Brush[] {
 
 function grow(layout: CityLayout): Brush[] {
   const { country } = layout;
+  const planted = [...country.farms.fields, ...country.valley.fields];
   const shore = country.shore!;
   const out: Brush[] = [];
   const cells = new Map<string, Brush[]>();
@@ -66,7 +67,7 @@ function grow(layout: CityLayout): Brush[] {
   const free = (x: number, z: number, road: number): boolean =>
     shore.at(x, z) < -9 && shore.sand(x, z) <= 0 && !inLake(x, z) && lakeGap(x, z) > OPEN_LAKE &&
     !country.plots.some((p) => p.kind !== 'wild' && rectContains(p.rect, x, z, 1.5)) &&
-    !country.farms.fields.some((f) => rectContains(f.rect, x, z, 1.5)) &&
+    !planted.some((f) => rectContains(f.rect, x, z, 1.5)) &&
     !country.plots.some((p) => (p.id === 'pass' || p.id === 'pinewood') && rectContains(p.rect, x, z, 2)) &&
     !spots.some((s) => Math.hypot(s.x - x, s.z - z) < s.r) &&
     !boxes.some(({ rect, pad }) => rectContains(rect, x, z, pad)) &&

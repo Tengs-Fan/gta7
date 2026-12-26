@@ -20,6 +20,7 @@ const STEP = 8;
 /** Metres kept free along a road's middle line, round a plot, from the shore, and between two strips. */
 const ROAD = 17;
 const PLOT = 9;
+const HEADLAND = 6;
 const SHORE = 26;
 const BALK = 2.5;
 /** The strips' depths off the road, and about how long they are along it. */
@@ -42,6 +43,7 @@ export function countyPatches(layout: CityLayout): readonly Patch[] {
 function lay(layout: CityLayout): Patch[] {
   const { country } = layout;
   const shore = country.shore!;
+  const planted = [...country.farms.fields, ...country.valley.fields];
   const b = country.bounds;
   const nx = Math.round((b.maxX - b.minX) / STEP) + 1;
   const nz = Math.round((b.maxZ - b.minZ) / STEP) + 1;
@@ -58,6 +60,11 @@ function lay(layout: CityLayout): Patch[] {
       let room = -shore.at(x, z) - SHORE;
       if (room <= -STEP || inLake(x, z) || country.plots.some((p) => rectContains(p.rect, x, z)) || riseAt(country.rises, x, z) > 0.3) continue;
       for (const p of country.plots) room = Math.min(room, gap(p.rect, x, z) - PLOT);
+      // Several fields have no enclosing farm plot. Carve out their edges
+      // before tracing, so the tractor turns around them on both maps.
+      for (const { rect } of planted) {
+        if (rectContains(rect, x, z, HEADLAND + STEP)) room = Math.min(room, gap(rect, x, z) - HEADLAND);
+      }
       let best = Infinity;
       let next = Infinity;
       const k = j * nx + i;

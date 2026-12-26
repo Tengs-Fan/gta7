@@ -5,7 +5,9 @@ import { BALLOON_MEADOWS, BIPLANE_SPEED, dustPaths, newPose, PASS_ALT } from '..
 import { CROP_RING } from '../../src/render/quality';
 import { plotAt } from '../../src/world/country';
 import { countyBrush } from '../../src/world/country/brush';
-import { rectContains, rectCX, rectCZ, type Rect } from '../../src/world/layout';
+import { countyPatches } from '../../src/world/country/patches';
+import { insetRect, rectContains, rectCX, rectCZ, type Rect } from '../../src/world/layout';
+import { crossing, OutlineIndex } from '../../src/world/outline';
 import { rectClearance } from './farm_helpers';
 import { world } from './helpers';
 
@@ -16,6 +18,26 @@ const outlying = c.farms.fields.filter(({ rect }) => !plotAt(c, rectCX(rect), re
 const canola = outlying.filter((f) => f.crop === 'canola');
 
 describe('The strips between the Lakefront farms', () => {
+  it('leaves turning space between every worked strip and the planted fields on both sides of Coyote Pass', () => {
+    const strips = countyPatches(W.layout).map(({ pts }) => ({
+      outline: new OutlineIndex([pts]), line: [...pts, pts[0]!, pts[1]!],
+    }));
+    expect(strips.length).toBeGreaterThan(50);
+    for (const { rect } of fields) {
+      const margin = insetRect(rect, -2);
+      const { minX: x, minZ: z, maxX: east, maxZ: south } = margin;
+      const edge = [x, z, east, z, east, south, x, south, x, z];
+      const touches = strips.some(({ outline, line }) => outline.contains(x, z)
+        || rectContains(margin, line[0]!, line[1]!) || crossing(edge, line));
+      expect(touches, `worked strip in field at ${x}, ${z}`).toBe(false);
+    }
+  });
+
+  it('keeps the scrub off the Valley harvest as well as the county farms', () => {
+    const brush = countyBrush(W.layout);
+    for (const { rect } of fields) expect(brush.some(b => rectContains(rect, b.x, b.z, 1.5))).toBe(false);
+  });
+
   it('keeps them clear of traffic, drives, structures, brush and the balloon meadows', () => {
     expect(outlying.map((f) => fieldState(f)).sort()).toEqual(['canola', 'canola', 'stubble']);
     const brush = countyBrush(W.layout);
