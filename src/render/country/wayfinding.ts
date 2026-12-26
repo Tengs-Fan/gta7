@@ -60,9 +60,13 @@ function paint(c: CanvasRenderingContext2D, sign: Guide, seed: number, glow: boo
   c.font = '700 36px Rajdhani, sans-serif';
   c.textBaseline = 'middle';
   c.textAlign = 'center';
-  c.fillText(sign.crossing.toUpperCase(), 217, 30, 232);
-  c.fillRect(341, 11, 3, 34);
-  c.fillText(sign.metres + ' m', 382, 30, 68);
+  c.fillText(sign.crossing.toUpperCase(), 207, 30, 212);
+  // Separate the distance from the crossing name. Even the three digits at
+  // the entrance to the causeway need to survive the first few mip levels.
+  c.fillRect(321, 8, 111, 40);
+  c.fillStyle = '#ffda81';
+  c.font = '700 42px Rajdhani, sans-serif';
+  c.fillText(sign.metres + ' m', 371, 30, 89);
 
   sign.rows.forEach(([to, turn], i) => {
     const y = 104 + i * 96;
@@ -135,8 +139,8 @@ export function buildWayfinding(view: CountryView, kit: PlacesKit): void {
     });
   }, true);
 
-  const { posts, postZ, bottom, width, height, tabWidth, tabHeight } = BOARD;
-  signs.forEach(({ frame }, i) => {
+  const { postZ, bottom, width, height, tabWidth, tabHeight } = BOARD;
+  signs.forEach(({ frame, posts }, i) => {
     const u = (i % 2) * 512;
     const v = (y: number) => hi - ((hi - lo) * (Math.floor(i / 2) * 256 + y)) / h;
     const top = bottom + height;
