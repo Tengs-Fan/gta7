@@ -1649,7 +1649,8 @@ export class GameRenderer {
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.boarding.cars = sim.vehicles;
       this.crowd.aboard = this.riders.people;
-      this.crowd.sync(this.riders.update(sim.characters, sim.vehicles, cam.position.x, cam.position.z, dt, this.software ? 'low' : this.quality), cam.position.x, cam.position.z, dt, this.me(sim).character.id);
+      const people = this.riders.update(sim.characters, sim.vehicles, cam.position.x, cam.position.z, dt, this.software ? 'low' : this.quality);
+      this.crowd.sync(people, cam.position.x, cam.position.z, dt, this.me(sim).character.id, photo ? 1 : this.cameraCtl.playerFade);
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd);
       this.footShadows.update(sim.characters, cam.position, this.crowd.scopeHiddenId, (c, out) => this.crowd.avatars.feetOf(c, out));
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.

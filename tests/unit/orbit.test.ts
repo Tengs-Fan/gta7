@@ -1,4 +1,6 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { CameraController } from '../../src/render/camera';
 import { linesOf, ORBIT_SETS } from '../../src/sim/orbitSets';
 import { dialogueKey, SPEECH } from '../../src/sim/speech';
 import { CURB_H } from '../../src/world/constants';
@@ -44,6 +46,30 @@ describe('Club Orbit on East Elm', () => {
     place(-8.3, MIC.x + 3.02);
     step(s, 1.6, walk);
     expect(localZ(f, p.x, p.z)).toBeGreaterThan(-9.87);
+  });
+
+  it('frames the room from the mic and lifts clear of the player when backing up against the sign', () => {
+    const { s, f, place } = club(19);
+    place(MIC.z - 0.6);
+    const cam = new CameraController(16 / 9);
+    cam.mode = 'play';
+    cam.reset(s);
+    cam.yaw = f.rot;
+    cam.pitch = -0.14;
+    const dir = new Vector3();
+    for (let i = 0; i < 120; i++) {
+      s.update(1 / 60, input({ moveZ: i < 20 ? 0 : -1, cameraYaw: f.rot }));
+      cam.update(1 / 60, s, false);
+      const look = Math.asin(cam.camera.getWorldDirection(dir).y);
+      if (i === 19) expect(look).toBeGreaterThan(-0.3);
+      expect(look).toBeGreaterThan(-0.74);
+      const c = cam.camera.position;
+      expect(localZ(f, c.x, c.z)).toBeGreaterThan(HALL.minZ + 0.5);
+      expect(cam.playerFade).toBe(1);
+      const head = new Vector3(s.player.pos.x, s.player.pos.y + 1.58, s.player.pos.z);
+      expect(head.sub(c).dot(dir)).toBeGreaterThan(0.78);
+    }
+    expect(localZ(f, s.player.pos.x, s.player.pos.z)).toBeLessThan(MIC.z - 1.05);
   });
 
   it('waits until 8 PM by choice, then starts only when the player comes in', () => {

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CameraController, FOOT_BOOM, FOOT_SHOULDER, FOOT_SHOULDER_AIM } from '../../src/render/camera';
 import { CrowdView, LENS_FADE_FULL } from '../../src/render/crowd';
+import { Overhangs } from '../../src/render/overhangs';
 import { blocksCamera } from '../../src/world/colliders';
 import type { PlayerInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
@@ -471,6 +472,36 @@ describe('his back flat to a wall or in a corner with nothing in hand, at 30, 60
         expect(turn, `${hz} Hz, ${f.side} face`).toBeLessThan(0.08);
       }
     }
+  });
+
+  it('backs under a low awning at eye level and restores the local player on the way out', () => {
+    const W = world();
+    const f = openFaces(W)[0]!;
+    const r = standAt(W, f.x + f.ox * 2.5, f.z + f.oz * 2.5, Math.atan2(f.ox, f.oz));
+    const p = r.sim.player;
+    p.inventory.current = 'fists';
+    const roof = p.pos.y + 1.9;
+    r.cam.overhangs = new Overhangs();
+    r.cam.overhangs.add(f.x - 2, f.z - 2, f.x + 2, f.z + 2, roof);
+    const other = r.sim.addPlayer(f.x + f.ox * 5, f.z + f.oz * 5).character;
+    const c = r.cam.camera.position;
+    const fades = () => {
+      r.crowd.sync([p, other], c.x, c.z, DT, p.id, r.cam.playerFade);
+      const parts = (r.crowd as unknown as { parts: Record<string, { mesh: THREE.InstancedMesh }> }).parts;
+      const a = parts.head!.mesh.geometry.getAttribute('instanceFade');
+      return [a.getX(0), a.getX(1)];
+    };
+    for (let i = 0; i < 120; i++) {
+      frame(r, { moveZ: -1 });
+      expect(c.y).toBeLessThan(roof);
+      expect(viewPitch(r.cam)).toBeCloseTo(REST, 4);
+    }
+    expect(c.distanceTo(followed(r.cam))).toBeLessThan(0.05);
+    expect(fades()).toEqual([0, 1]);
+    expectSoundView(r, 'under the awning');
+    for (let i = 0; i < 130; i++) frame(r, { moveZ: i < 50 ? 1 : 0 });
+    expect(fades()).toEqual([1, 1]);
+    expect(c.distanceTo(followed(r.cam))).toBeGreaterThan(2);
   });
 
   it('tilting up and down at the wall, and dying there, it moves without a jump at any rate', () => {

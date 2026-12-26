@@ -2090,7 +2090,7 @@ export class CrowdView {
    * `localCharacterId` is the id of the character the local player controls. Other players' characters are drawn as
    * ordinary characters in their own appearance.
    */
-  sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1): void {
+  sync(chars: readonly Character[], camX: number, camZ: number, dt: number, localCharacterId = -1, localFade = 1): void {
     this.dt = dt;
     this.everyone = chars;
     this.nightLight.value = this.night;
@@ -2183,7 +2183,8 @@ export class CrowdView {
       const whole = c === this.player || c.role === 'player' || !!c.talk || this.saysNow(c) || !!this.aboard?.has(c);
       const fade = this.fadeFor(c, whole, dt);
       fade.foot = true;
-      this.drawFade = fade.f * (whole ? 1 : this.offTheLens(c, fade, dt));
+      // In the move to eye level under a low awning, fade this screen's player as one figure.
+      this.drawFade = c === this.player ? localFade : fade.f * (whole ? 1 : this.offTheLens(c, fade, dt));
       const share = this.farShare(c, fade, dt);
       this.trackShot(c, dt);
       if (c !== this.player && !this.inSight(c.pos.x, c.pos.y, c.pos.z, c.appearance.height)) {
