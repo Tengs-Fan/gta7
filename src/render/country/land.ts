@@ -174,7 +174,9 @@ export function landMap(view: CountryView): LandMap {
     // The valley's drives are rectangles from the loop: the end nearest the road (the loop runs along their short side).
     P.each(d.minX, d.minZ, d.maxX, d.maxZ, 4, G, (x, z) => 0.5 * (1 - smooth(1, 4, rectDist(d, x, z))));
   }
-  return { data: P.data, w: P.w, h: P.h, box: c.bounds };
+  // Use the same origin when sampling as when painting. The Lakefront
+  // raster starts at Raven Head, 608 m west of the county proper.
+  return { data: P.data, w: P.w, h: P.h, box: P.box };
 }
 
 /** The passes of a tractor across the farmland (countyPatches): how they lie, as the unit vector across them times how much of the ground is worked, and which work it was. */

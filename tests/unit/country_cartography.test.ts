@@ -1,13 +1,30 @@
 import { describe, expect, it } from 'vitest';
+import type { CountryView } from '../../src/render/country';
+import { LAND_STEP, landMap } from '../../src/render/country/land';
 import { countyBanks, ravenBanks } from '../../src/ui/countryRelief';
 import { WATER_Y } from '../../src/world/constants';
 import { ShoreField } from '../../src/world/country/coast';
-import { bankEdge, PAVILION, ravenGround, seawallPoint } from '../../src/world/country/raven';
+import { bankEdge, PAVILION, RAVEN_BOX, ravenGround, seawallPoint } from '../../src/world/country/raven';
 import { OutlineIndex } from '../../src/world/outline';
 import { world } from './helpers';
 
 describe('western paper map', () => {
   const { layout } = world();
+
+  it('maps the expanded terrain from Raven Head through the county without shifting the paint east', () => {
+    const map = landMap({ world: world() } as CountryView);
+    expect(map.box.minX).toBe(RAVEN_BOX.minX);
+    expect(map.w * LAND_STEP).toBe(map.box.maxX - map.box.minX);
+    const channel = (x: number, z: number, c: number) => {
+      const i = Math.floor((x - map.box.minX) / LAND_STEP);
+      const j = Math.floor((z - map.box.minZ) / LAND_STEP);
+      return map.data[4 * (j * map.w + i) + c]!;
+    };
+    // Gravel verges along Creek Road and the green belt at Raven Head, at their real world positions.
+    expect(channel(-833, -145, 0)).toBeGreaterThan(200);
+    expect(channel(-2650, -201, 3)).toBeGreaterThan(180);
+    for (const f of layout.country.farms.farmsteads) expect(channel(f.drive[0], f.drive[1], 1), f.id).toBeGreaterThan(160);
+  });
 
   it('follows the varying waterline and sand, including the five islands in the marsh', () => {
     const { bounds, shore } = layout.country;
