@@ -156,7 +156,7 @@ const smooth = (a: number, b: number, x: number) => {
  * pool does, at SPOT_CORE of the texture's white in the middle. (It was a dim disc inside a bright ring, which read as
  * a ring drawn on the road.)
  */
-function poolTexture(): THREE.DataTexture {
+function poolTexture(ground = false): THREE.DataTexture {
   const S = 64;
   const data = new Uint8Array(S * S * 4);
   for (let j = 0; j < S; j++) {
@@ -164,7 +164,9 @@ function poolTexture(): THREE.DataTexture {
       const r = Math.hypot(((i + 0.5) / S) * 2 - 1, ((j + 0.5) / S) * 2 - 1);
       const k = (j * S + i) * 4;
       data[k] = data[k + 1] = data[k + 2] = 255;
-      data[k + 3] = Math.round(255 * SPOT_CORE * (1 - smooth(0.1, 1, r)));
+      // On the road the rim is also the boundary of the lookout's field of view.
+      const strength = ground ? (0.62 + 0.38 * (1 - r)) * (1 - smooth(0.78, 1, r)) : 1 - smooth(0.1, 1, r);
+      data[k + 3] = Math.round(255 * SPOT_CORE * strength);
     }
   }
   const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
@@ -774,14 +776,14 @@ export class MarkerView {
     }
   }
 
-  private boatLamp: { cone: THREE.Mesh; pool: THREE.Mesh } | null = null;
+  private boatLamp: { cone: THREE.Mesh; pool: THREE.Mesh; road: THREE.MeshBasicMaterial } | null = null;
 
   /**
-   * The harbour patrol's searchlight (MissionCtx.lamp), low over the water: its beam, its circle painted on the water, which
-   * takes no lamp's light, and, where it falls on people and land, the light (between the helicopters' begin and end).
+   * The patrol boat and Coyote Pass share one searchlight. The warm pool in the cut
+   * shows exactly how far the sweep reaches, including in daylight and on Low.
    */
   syncLamp(lamp: MissionCtx['lamp'], night: number, floods: Floodlights | null, air: number): void {
-    const shows = !!lamp && night > SPOTLIGHT_DARK;
+    const shows = !!lamp && (lamp.atY !== undefined || night > SPOTLIGHT_DARK);
     if (this.boatLamp) this.boatLamp.cone.visible = this.boatLamp.pool.visible = shows;
     if (!shows) return;
     let v = this.boatLamp;
@@ -790,11 +792,20 @@ export class MarkerView {
       const cone = t.cone.clone();
       cone.material = (t.cone.material as THREE.ShaderMaterial).clone();
       cone.onBeforeRender = (_r, _s, camera) => fadeBeam(cone, camera);
-      this.boatLamp = v = { cone, pool: t.pool.clone() };
+      const road = (t.pool.material as THREE.MeshBasicMaterial).clone();
+      road.map = poolTexture(true);
+      road.color.set(0xffdb88);
+      this.boatLamp = v = { cone, pool: t.pool.clone(), road };
       this.group.add(cone, v.pool);
     }
-    const { cone, pool } = v;
-    pool.position.set(lamp.atX, WATER_Y + 0.35, lamp.atZ);
+    const { cone, pool, road } = v;
+    const ground = lamp.atY !== undefined;
+    pool.material = ground ? road : this.heliTemplate!.pool.material;
+    road.opacity = 0.53 - night * 0.28;
+    const uniforms = (cone.material as THREE.ShaderMaterial).uniforms;
+    uniforms.uColor!.value.set(ground ? 0xffedbe : 0xeef4ff);
+    uniforms.uAlpha!.value = ground ? 0.14 : SPOT_ALPHA;
+    pool.position.set(lamp.atX, lamp.atY ?? WATER_Y + 0.35, lamp.atZ);
     cone.position.set(lamp.x, lamp.y, lamp.z);
     const to = pool.position.clone().sub(cone.position);
     const len = Math.max(1, to.length());

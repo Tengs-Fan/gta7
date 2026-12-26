@@ -12,6 +12,7 @@ import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, WORKSHOPS } from './country/inlet';
 import { addLanternColliders } from './country/lanternLane';
+import { addPassWatch } from './country/passWatch';
 import { addTideglassColliders } from './country/tideglass';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
@@ -177,6 +178,7 @@ export class StaticWorld {
       for (const a of [x - half, x + half]) this.grid.addBox(a - post, z - post, a + post, z + post, CURB_H, top, 'pillar');
       this.grid.addBox(x - half, z - post, x + half, z + post, clearance, top, 'wall');
       addNarrowsColliders(this.grid);
+      addPassWatch(this);
       addWayfindingColliders(this);
       addKestrelBridgeColliders(this.grid);
       addKestrelSafetyColliders(this.grid);

@@ -92,9 +92,10 @@ export class PhoneLog {
         const fresh = me().progress.missionsDone.find((id) => !this.done.has(id));
         if (fresh) {
           this.done.add(fresh);
-          const def = view.missions.defs.find((d) => d.id === fresh);
-          const c = def ? contactById(def.giver) : null;
-          this.add(view, { kind: 'text', from: c?.name ?? 'Mission', color: c?.color, text: def ? `${def.title}: nice work. Your cut is in.` : 'Mission passed.', amount: e.amount });
+          const job = view.missions.active?.def;
+          const def = job?.id === fresh ? job : view.missions.defs.find((d) => d.id === fresh);
+          const c = def && !def.byline ? contactById(def.giver) : null;
+          this.add(view, { kind: 'text', from: def?.byline ?? c?.name ?? 'Mission', color: c?.color, text: def ? `${def.title}: nice work. Your cut is in.` : 'Mission passed.', amount: e.amount });
           return;
         }
         this.pending.push(e.amount);

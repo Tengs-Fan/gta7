@@ -309,18 +309,18 @@ function sendTail(m: MissionCtx): Vehicle | null {
 }
 
 /**
- * Drives the tail as one: it keeps TAIL_GAP m behind the player while it sees him, no faster than TAIL_TOP of the
+ * Drives the tail as one: it keeps a gap behind the player while it sees him, no faster than TAIL_TOP of the
  * car he drives, so it never closes in to ram; out of his sight for TAIL_BLIND s it has lost him, and goes on as
  * its own lanes take it (straight on, or a turn it guesses) until it sees him again within TAIL_REGAIN m.
  */
-function driveTail(m: MissionCtx, tail: Vehicle): number {
+export function driveTail(m: MissionCtx, tail: Vehicle, gap = TAIL_GAP, limit = Infinity): number {
   const sim = m.sim;
   const ai = tail.ai!;
   // Lane limits off, as a getaway driver takes them, and corners a little slower than he can (9 m/s² sideways
   // where the chase policy's 11 is a police driver's): a sharp turn taken at speed gains on it.
   ai.speedMul = 3;
   ai.cornering = TAIL_CORNERING / 3;
-  let top = TAIL_TOP * (sim.player.vehicle?.spec.maxSpeed ?? tail.spec.maxSpeed);
+  let top = Math.min(limit, TAIL_TOP * (sim.player.vehicle?.spec.maxSpeed ?? tail.spec.maxSpeed));
   let seen = 0;
   let still = 0;
   let look = 0;
@@ -333,7 +333,7 @@ function driveTail(m: MissionCtx, tail: Vehicle): number {
   const id = m.watch((dt) => {
     if (tail.ai !== ai || calledOff.has(tail)) return;
     const pv = sim.player.vehicle;
-    if (pv) top = TAIL_TOP * pv.spec.maxSpeed;
+    if (pv) top = Math.min(limit, TAIL_TOP * pv.spec.maxSpeed);
     const p = sim.playerPos();
     const d = Math.hypot(p.x - tail.pos.x, p.z - tail.pos.z);
     look -= dt;
@@ -379,7 +379,7 @@ function driveTail(m: MissionCtx, tail: Vehicle): number {
       sim.events.emit('message', { text: lost ? 'You lost the tail.' : 'The tail drove on past you.', duration: 3 });
       return;
     }
-    ai.maxSpeed = lost ? top : clamp(ps + (d - TAIL_GAP) * 0.6, 0, top);
+    ai.maxSpeed = lost ? top : clamp(ps + (d - gap) * 0.6, 0, top);
   });
   return id;
 }

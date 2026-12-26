@@ -1419,7 +1419,7 @@ export class Hud {
    * and a contact with new work calls. The line does not mention the route: within ROUTE_NEAR of the marker none is drawn.
    */
   showNextStep(sim: ViewState): void {
-    if (this.me(sim).progress.missionsDone.length > 0) return;
+    if (sim.missions.defs.some((d) => this.me(sim).progress.hasDone(d.id))) return;
     if (!sim.missions.active && !sim.activities.busy && sim.missions.offers().length > 0) this.nextPending = true;
   }
 
@@ -1449,7 +1449,7 @@ export class Hud {
     // instruction) is no longer offered, and through a mission or a job.
     if (!this.nextPending || busy || retry || this.bigCur || this.bigQueue.length > 0) return;
     this.nextPending = false;
-    if (this.me(sim).progress.missionsDone.length > 0) return;
+    if (sim.missions.defs.some((d) => this.me(sim).progress.hasDone(d.id))) return;
     // The contact the card and the route lead to.
     const d = this.routedOffer(sim);
     // Already on that marker (Wheels hands over at Lou's): the card says it.

@@ -33,7 +33,7 @@ export const CONTACTS: ContactDef[] = [
 ];
 
 /** Others of a job's own who have a face and a voice (Character.contact), and the name on their lines. */
-const COMPANY: Readonly<Record<string, string>> = { owner: 'The Owner', sergeant: 'The Sergeant', walt: 'Walt' };
+const COMPANY: Readonly<Record<string, string>> = { owner: 'The Owner', sergeant: 'The Sergeant', walt: 'Walt', kit: 'Kit' };
 
 /** The name `c`'s lines go by when he says them in person, or null for someone without one. */
 export function speaksAs(c: { readonly contact: string }): string | null {

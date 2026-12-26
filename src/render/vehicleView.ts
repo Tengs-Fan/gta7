@@ -9,7 +9,7 @@ import { clamp, damp, lerp } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { lampsLit, lampsPowered } from '../sim/lamps';
 import { firingRow, GUN_PORT, SKELETON } from '../sim/pose';
-import { SHERIFF_COLOR, streetcarFront, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
+import { NIGHT_TIDE_RED, SHERIFF_COLOR, streetcarFront, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
@@ -21,6 +21,7 @@ import { weldPositions } from './weld';
 import { EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBody, tailLamp, taperCabin, tireGeometry } from './vehicleDetails';
 import { carModel, LENS_UV, type CarModel, type ModelLamp, type CarParts } from './vehicleModels';
 import { filmPatch } from './carRain';
+import { nightTidePaint } from './kitVan';
 import { mixedPaint } from './paintColors';
 import { mirrorStreet, PAINT, paintPatch, PAINT_PROGRAM } from './streetMirror';
 import { carRim, carTyre } from './carWheels';
@@ -2262,6 +2263,7 @@ export class VehicleView {
   private readonly wear = wearUniforms();
   /** By tier: Medium's and Low's, High's (another program: the dents differ). */
   private readonly wornPaint: [THREE.MeshPhysicalMaterial | null, THREE.MeshPhysicalMaterial | null] = [null, null];
+  private kitPaint?: THREE.MeshPhysicalMaterial[];
   private readonly wornStripe: [THREE.MeshPhysicalMaterial | null, THREE.MeshPhysicalMaterial | null] = [null, null];
   private readonly brokenGlass: [THREE.MeshStandardMaterial | null, THREE.MeshStandardMaterial | null] = [null, null];
   /** What its loose panels let one see: the one draw a badly damaged car near by costs on top. */
@@ -3220,8 +3222,10 @@ export class VehicleView {
     dirtTints(w.dust, w.mud, this.tyreTint, this.rimTint, this.dirtTint);
     this.farDirt = Math.min(0.6, 0.3 * w.dust + 0.45 * w.mud);
     const dust = this.rich ? dustOf(v.id) : 0;
-    if (w.marked(dust)) {
-      const paint = (this.wornPaint[this.rich ? 1 : 0] ??= ownPaint(this.rich, this.wear));
+    const kit = this.kind === 'van' && v.color === NIGHT_TIDE_RED;
+    if (kit || w.marked(dust)) {
+      const variants = kit ? (this.kitPaint ??= []) : this.wornPaint;
+      const paint = (variants[this.rich ? 1 : 0] ??= kit ? nightTidePaint(ownPaint(this.rich, this.wear)) : ownPaint(this.rich, this.wear));
       paint.color.set(mixedPaint(v.color));
       this.body.material = paint;
       if (this.stripe) {

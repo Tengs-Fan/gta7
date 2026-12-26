@@ -225,6 +225,9 @@ export const VEHICLE_SPECS: Readonly<Record<VehicleKind, VehicleSpec>> = {
 /** The Les Collines County Sheriff's tan: a patrol cruiser placed in the county wears it (police.ts), and a gold star for the white doors. */
 export const SHERIFF_COLOR = 0xc8a96a;
 
+/** A dedicated colour keeps the Night Tide lettering when the van is garaged. A respray covers it. */
+export const NIGHT_TIDE_RED = 0xb32316;
+
 /** The engine of a kind with no `engine` of its own: the sedan's. */
 export const DEFAULT_ENGINE_PROFILE: EngineProfile = { cylinders: 4, idleRpm: 800, redlineRpm: 6500, brightness: 0.5, roughness: 0.12, loudness: -1.5, horn: DEFAULT_HORN };
 

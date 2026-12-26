@@ -16,6 +16,7 @@ import { findVehicleRoom, vehiclesInTheWay } from '../vehicleRoom';
 import type { SightId } from '../../world/sights';
 import { CONTACTS, contactById, contactColorNumber, giverPlace, type ContactId, type GiverPlace } from './contacts';
 import { storyOn } from './index';
+import { FOUR_OCLOCK } from './fourOClock';
 import { openingOf, type Opening } from './opening';
 import { ContactPeople, type Scene, type SceneOpts } from './people';
 
@@ -52,6 +53,8 @@ export interface MissionDef {
   reward: number;
   requires: string[];
   blurb: string;
+  /** A local job can credit the place where it starts instead of a phone contact. */
+  byline?: string;
   /** Only in a city with this landmark. */
   needs?: SightId;
   /** Where its giver waits with it, away from their own place. */
@@ -81,8 +84,8 @@ export class MissionCtx {
   timer: { label: string; endsAt: number; out: string | (() => void) } | null = null;
   /** Free-form HUD counter (e.g. "VAULT 12/20"). */
   counter: string | null = null;
-  /** A searchlight of the job's own (the harbour patrol's): the lamp, and the middle of its circle. */
-  lamp: { x: number; y: number; z: number; atX: number; atZ: number } | null = null;
+  /** A searchlight and the centre of its pool. The harbour patrol aims at the water by default. */
+  lamp: { x: number; y: number; z: number; atX: number; atZ: number; atY?: number } | null = null;
   /** Contacts who are not at their places now: the job has them somewhere else. */
   readonly away = new Set<ContactId>();
   private fails: FailCheck[] = [];
@@ -819,6 +822,13 @@ export class MissionSystem {
     return this.defs.filter((d) => !prog.hasDone(d.id) && d.requires.every((r) => prog.hasDone(r)));
   }
 
+  /** A job found on foot shares the retry, payout and save rules. It never enters the phone,
+   * the default route or the list of story missions that count towards 100%. */
+  private ready(id: string): MissionDef | undefined {
+    if (id === FOUR_OCLOCK.id && this.sim.world.eastElm.size && !this.sim.progress.hasDone(id)) return FOUR_OCLOCK;
+    return this.available().find((d) => d.id === id);
+  }
+
   /** Why no story mission can start in this sim at all (multiplayer), or null. */
   get refusal(): string | null {
     return this.sim.multiplayer ? MP_NO_STORY : null;
@@ -854,8 +864,8 @@ export class MissionSystem {
       return false;
     }
     if (this.active || sim.playerDown) return false;
-    const def = this.defs.find((d) => d.id === id);
-    if (!def || !this.available().includes(def)) return false;
+    const def = this.ready(id);
+    if (!def) return false;
     sim.activities.cancelAll('mission');
     // A restart keeps the loadout from before the first attempt, and what he keeps on top (restart put both back).
     if (!opts.retrying || !this.base) this.base = { start: takeLoadout(sim.player), kept: new Map(), keptArmor: 0 };
@@ -865,7 +875,7 @@ export class MissionSystem {
     this.refreshMarkers();
     sim.events.emit('missionStarted', { id: def.id, title: def.title });
     // A retry goes straight back to work, as it skips the intro: no title card.
-    if (!opts.retrying) sim.events.emit('big', { text: def.title.toUpperCase(), sub: contactById(def.giver).name, style: 'title', duration: 3.5 });
+    if (!opts.retrying) sim.events.emit('big', { text: def.title.toUpperCase(), sub: def.byline ?? contactById(def.giver).name, style: 'title', duration: 3.5 });
     return true;
   }
 
@@ -996,14 +1006,14 @@ export class MissionSystem {
   retryOffer(): MissionDef | null {
     const r = this.retry;
     if (!r || r.until === null || this.sim.time >= r.until || this.active || this.sim.playerDown) return null;
-    return this.defs.find((d) => d.id === r.id) ?? null;
+    return this.ready(r.id) ?? null;
   }
 
   /** The failed mission whose retry is offered once the police are lost (its window opens then), if any. */
   retryAfterCops(): MissionDef | null {
     const r = this.retry;
     if (!r || r.until !== null || !r.failed || this.active || this.sim.playerDown) return null;
-    return this.defs.find((d) => d.id === r.id) ?? null;
+    return this.ready(r.id) ?? null;
   }
 
   /**
@@ -1014,7 +1024,7 @@ export class MissionSystem {
     const sim = this.sim;
     const r = this.retry;
     if (!r || this.active) return null;
-    const def = this.defs.find((d) => d.id === r.id);
+    const def = this.ready(r.id);
     if (!def) return null;
     const state = sim.player.state;
     const blocked = sim.playerDown || state === 'knocked' || state === 'dead' ? 'Wait until you recover to retry.'
@@ -1052,8 +1062,8 @@ export class MissionSystem {
 
   private restart(r: RetryOffer): void {
     const sim = this.sim;
-    const def = this.defs.find((d) => d.id === r.id);
-    if (!def || this.active || !this.available().includes(def)) return;
+    const def = this.ready(r.id);
+    if (!def || this.active) return;
     if (sim.playerDown) {
       // Killed or busted during the fade: offer it again after the respawn (see armRetry).
       this.retry = { ...r, until: null };

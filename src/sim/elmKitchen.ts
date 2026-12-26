@@ -36,7 +36,10 @@ export class ElmKitchen {
   constructor(private readonly sim: Sim) {
     if (!sim.multiplayer) sim.events.on('subtitle', ({ speaker, text, duration }) => {
       this.heardUntil = text ? sim.time + duration : 0;
-      this.speaking = speaker === COOK && !!text;
+      // The rescue can also have Jo talking. The mission owns that line even after the player leaves.
+      const jo = speaker === COOK && !!text;
+      this.speaking = jo && !sim.missions.active;
+      if (jo && sim.missions.active) sim.peds.elm?.serve(duration);
     });
   }
 

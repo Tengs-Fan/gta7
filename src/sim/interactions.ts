@@ -20,6 +20,7 @@ import { bankMarkers, bankPrompt, useBank } from './bank';
 import { BOOK_CLUES, readBookClue } from './bookClues';
 import { CedarMarket } from './cedarMarket';
 import { ElmKitchen } from './elmKitchen';
+import { rescueOffer } from './missions/fourOClock';
 import { LodgeService } from './kestrelLodge';
 import { Orbit } from './orbit';
 import { canTakeVehicle, enterPromptFor } from './entry';
@@ -234,7 +235,7 @@ export class Interactions {
   prompt(slot: PlayerView = this.sim.players[0]!): string | null {
     const sim = this.sim;
     const m = this.current(slot);
-    if (!m) return this.streetPrompt(slot) ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? null;
+    if (!m) return rescueOffer(sim, slot)?.label ?? this.streetPrompt(slot) ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? null;
     if (m.kind === 'mission') {
       if (sim.missions.active) return null;
       return this.startBlock(slot, false) ?? m.label;
@@ -346,6 +347,12 @@ export class Interactions {
     const m = this.current(slot);
     if (!m) {
       if (slot.id !== 0) return;
+      // A car beside Jo's photo or the switch takes F. The local action still has E.
+      const rescue = rescueOffer(sim, slot);
+      if (rescue) {
+        rescue.accept?.();
+        return;
+      }
       const offer = this.orbit?.offer(slot) ?? this.market?.offer(slot);
       if (offer && !this.streetPrompt(slot)) {
         offer.accept?.();
