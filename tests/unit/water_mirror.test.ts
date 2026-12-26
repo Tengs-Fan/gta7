@@ -81,12 +81,57 @@ describe('the water mirror', () => {
     depth.dispose();
   });
 
-  it('keeps it in wet streets anywhere', () => {
-    const { u, pass, at, draw } = setup();
+  it('adds depth to the wet street copy on High and discards stale projections on a resize, tier change or dry road', () => {
+    const { u, pass, at, draw, setRenderTarget } = setup();
     pass.wet = 1;
     at(0, 500);
+    draw(); // Medium has no resolved depth.
+    expect(u.uBankOn.value).toBe(1);
+    expect(u.uWetDepth.value).toBe(0);
+    const texture = u.uBankTex.value!;
+    const depth = new THREE.DepthTexture(16, 16);
+    pass.depth = depth;
+    draw();
+    expect(setRenderTarget).toHaveBeenCalledTimes(2); // One copy per frame, also on High.
+    expect(u.uBankTex.value).toBe(texture);
+    expect(texture.generateMipmaps).toBe(true);
+    expect(u.uWetDepth.value).toBe(1);
+    pass.setSize(1920, 1080);
+    expect(u.uBankOn.value).toBe(0);
+    expect(u.uWetDepth.value).toBe(0);
+    draw();
+    expect(u.uWetDepth.value).toBe(1);
+    pass.depth = null;
+    draw();
+    expect(u.uWetDepth.value).toBe(0);
+    expect(texture.generateMipmaps).toBe(false);
+    pass.depth = depth;
+    draw();
+    pass.wet = 0;
+    draw();
+    expect(setRenderTarget).toHaveBeenCalledTimes(5);
+    expect(u.uBankOn.value).toBe(0);
+    expect(u.uWetDepth.value).toBe(0);
+    pass.dispose();
+    depth.dispose();
+  });
+
+  it('keeps the bay reflection when the streets dry by the water', () => {
+    const { u, pass, at, draw } = setup();
+    const depth = new THREE.DepthTexture(16, 16);
+    pass.depth = depth;
+    at(0, 40);
+    pass.wet = 1;
+    draw();
+    expect(u.uWetDepth.value).toBe(1);
+    pass.wet = 0;
     draw();
     expect(u.uBankOn.value).toBe(1);
+    expect(u.uWetDepth.value).toBe(0);
+    pass.wet = 1;
+    draw();
     pass.dispose();
+    expect(u.uWetDepth.value).toBe(0);
+    depth.dispose();
   });
 });

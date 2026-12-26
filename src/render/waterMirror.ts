@@ -2,7 +2,7 @@
 // A second drawing of the city for it would cost as much as the first, so both read the frame before this one: a
 // third-size copy of the picture, and the matrix it was drawn with. Where a mirrored ray meets the bank is looked for in the shore map (the
 // quay, then the fronts that stand back from it), and the copy is read there (sea.ts, seaBank).
-// High also stores view depth in the same copy's alpha for reflections across the open bay.
+// High also stores view depth in the same copy's alpha for reflections across the open bay and on the street.
 
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
@@ -13,7 +13,7 @@ import { FINITE } from './finite';
 /** No water farther than this (m) from the camera is worth the copy. */
 const MIRROR_REACH = 90;
 /** The copy's size, a share of the frame's: the ripples blur what they mirror by more than this loses. */
-const MIRROR_SHARE = 1 / 3;
+export const MIRROR_SHARE = 1 / 3;
 
 /**
  * GLSL bankRead(at): the last frame's colour where the world point `at` stood in it, and in .a how far to trust it. Past
@@ -38,10 +38,12 @@ export interface WaterMirrorUniforms {
   uBankView: { value: THREE.Matrix4 };
   /** 1 while there is a picture to mirror, else 0 (the wet street reads it too: wetGround.ts). */
   uBankOn: { value: number };
+  /** That frame carries street depth as well as colour (wet High). */
+  uWetDepth: { value: number };
 }
 
 export function waterMirrorUniforms(): WaterMirrorUniforms {
-  return { uBankTex: { value: null }, uBankView: { value: new THREE.Matrix4() }, uBankOn: { value: 0 } };
+  return { uBankTex: { value: null }, uBankView: { value: new THREE.Matrix4() }, uBankOn: { value: 0 }, uWetDepth: { value: 0 } };
 }
 
 /** The rectangle of `waters` nearest (x, z), if it is within `reach` m of it. */
@@ -58,35 +60,45 @@ export function nearestWater(waters: readonly Rect[], x: number, z: number, reac
   return best;
 }
 
-// High already resolves this depth for aerial perspective. Zero marks sky, nearby subjects
-// such as the player, and the water itself. A deep pixel's value is forward distance in metres.
+// High already resolves forward depth for aerial perspective. Zero marks sky and water.
+// The coast needs metres beyond 9 m. Streets can also use negative inverse depth, which
+// interpolates on planes and leaves foreground objects outside the coast's depth range.
 const COPY = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tDiffuse;
 uniform sampler2D tDepth;
 uniform mat4 invViewProjection;
 uniform bool acrossBay;
+uniform bool wetStreet;
+vec4 mirrorFootprint( sampler2D source, vec2 d ) {
+  return 0.25 * ( textureLod( source, vUv + d, 0.0 ) + textureLod( source, vUv - d, 0.0 )
+    + textureLod( source, vUv + vec2( d.x, -d.y ), 0.0 ) + textureLod( source, vUv + vec2( -d.x, d.y ), 0.0 ) );
+}
 void main() {
   vec4 c;
-  float metres = 0.0;
-  if ( acrossBay ) {
+  float storedDepth = 0.0;
+  if ( acrossBay || wetStreet ) {
     // Filter the three-by-three source footprint with four bilinear reads. A single central
     // texel blinks in and out of lit windows as the camera pans.
     vec2 d = vec2( 0.78 ) / vec2( textureSize( tDiffuse, 0 ) );
-    c = 0.25 * ( textureLod( tDiffuse, vUv + d, 0.0 ) + textureLod( tDiffuse, vUv - d, 0.0 )
-      + textureLod( tDiffuse, vUv + vec2( d.x, -d.y ), 0.0 ) + textureLod( tDiffuse, vUv + vec2( -d.x, d.y ), 0.0 ) );
-    float depth = textureLod( tDepth, vUv, 0.0 ).r;
+    c = mirrorFootprint( tDiffuse, d );
+    // Inland, match depth to the filtered colour. Perspective depth is affine in 1/z.
+    // At the coast retain the original centre sample that the water traces against.
+    float depth = acrossBay ? textureLod( tDepth, vUv, 0.0 ).r : mirrorFootprint( tDepth, d ).r;
     vec4 p = invViewProjection * vec4( vec3( vUv, depth ) * 2.0 - 1.0, 1.0 );
     float z = 1.0 / p.w;
-    if ( depth < 1.0 && z > 9.0 && z < 850.0 && p.y * z > ${WATER_Y + 0.35} ) metres = z;
+    if ( depth < 1.0 && z > 0.1 && z < 850.0 && p.y * z > ${WATER_Y + 0.35} ) {
+      if ( acrossBay && z > 9.0 ) storedDepth = z;
+      else if ( wetStreet ) storedDepth = -p.w;
+    }
   } else c = textureLod( tDiffuse, vUv, 0.0 );
   ${FINITE('c')}
   // A lamp brighter than this would leave one white texel hopping about in the ripples.
-  gl_FragColor = vec4( min( c.rgb, vec3( 4.0 ) ), metres );
+  gl_FragColor = vec4( min( c.rgb, vec3( 4.0 ) ), storedDepth );
 }`;
 
 // Named canals and basins have rectangles. For the open coast, check the camera
-// and a ring just beyond the foreground water. Inland frames still skip the copy.
+// and a ring just beyond the foreground water. Dry inland frames skip the copy.
 const rim = Array.from({ length: 8 }, (_, i) => [MIRROR_REACH * Math.cos(i * Math.PI / 4), MIRROR_REACH * Math.sin(i * Math.PI / 4)] as const);
 
 /** Keeps the copy, from the lit frame before its bloom and grade; it changes nothing on the screen. */
@@ -109,7 +121,10 @@ export class WaterMirrorPass extends Pass {
     this.needsSwap = false;
     this.copy = new THREE.ShaderMaterial({
       name: 'water-mirror', depthTest: false, depthWrite: false, toneMapped: false,
-      uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, invViewProjection: { value: this.inverse }, acrossBay: { value: false } },
+      uniforms: {
+        tDiffuse: { value: null }, tDepth: { value: null }, invViewProjection: { value: this.inverse },
+        acrossBay: { value: false }, wetStreet: { value: false },
+      },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 1.0, 1.0 ); }',
       fragmentShader: COPY,
     });
@@ -119,6 +134,7 @@ export class WaterMirrorPass extends Pass {
   override setSize(width: number, height: number): void {
     this.target.setSize(Math.max(1, Math.round(width * MIRROR_SHARE)), Math.max(1, Math.round(height * MIRROR_SHARE)));
     this.u.uBankOn.value = 0;
+    this.u.uWetDepth.value = 0;
   }
 
   private byCoast(x: number, z: number): boolean {
@@ -132,11 +148,13 @@ export class WaterMirrorPass extends Pass {
     const at = this.camera.matrixWorld.elements;
     const water = nearestWater(this.waters, at[12]!, at[14]!);
     const coast = this.depth !== null && at[13]! < 32 && (water !== null || this.byCoast(at[12]!, at[14]!));
+    const street = this.depth !== null && this.wet > 0.01;
+    this.u.uWetDepth.value = street ? 1 : 0;
     if (!water && !coast && this.wet <= 0.01) {
       this.u.uBankOn.value = 0;
       return;
     }
-    // Only the open-coast shader on High uses filtered colour. Keep the allocation across
+    // Reflections on High use filtered colour. Keep the allocation across
     // shore crossings, and rebuild the mip chain only when switching quality tiers.
     const mip = this.depth !== null;
     const texture = this.target.texture;
@@ -148,8 +166,9 @@ export class WaterMirrorPass extends Pass {
     const uniforms = this.copy.uniforms;
     uniforms.tDiffuse!.value = readBuffer.texture;
     uniforms.acrossBay!.value = coast;
-    uniforms.tDepth!.value = coast ? this.depth : null;
-    if (coast) this.inverse.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
+    uniforms.wetStreet!.value = street;
+    uniforms.tDepth!.value = coast || street ? this.depth : null;
+    if (coast || street) this.inverse.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
     renderer.setRenderTarget(this.target);
     this.quad.render(renderer);
     this.u.uBankTex.value = this.target.texture;
@@ -160,6 +179,7 @@ export class WaterMirrorPass extends Pass {
   override dispose(): void {
     this.u.uBankOn.value = 0;
     this.u.uBankTex.value = null;
+    this.u.uWetDepth.value = 0;
     this.target.dispose();
     this.copy.dispose();
     this.quad.dispose();

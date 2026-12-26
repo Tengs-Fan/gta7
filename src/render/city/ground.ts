@@ -358,7 +358,7 @@ export function buildGround(view: CityView): void {
   const { top, foot } = layout.beach;
   const xs = (line: Float64Array) => line.filter((_, k) => k % 2 === 0);
   surfaces.uniforms.uGroundBeach.value.set(Math.min(...xs(top)), top[1]!, Math.max(...xs(foot)), top[top.length - 1]!);
-  view.add(walk.build(), surfaces.patch(wet.patch(surfaces.material('kerb'), false, false), 'kerb'), { name: 'sidewalks' });
+  view.add(walk.build(), surfaces.patch(wet.patch(surfaces.material('kerb'), false, 'high'), 'kerb'), { name: 'sidewalks' });
   view.add(curbs.build(), surfaces.patch(wet.patch(surfaces.material('curb')), 'curb'), { name: 'curbs' });
   if (!view.software) {
     const paved = promenadeMaterial(view, surfaces.patch(wet.patch(surfaces.material(DETAIL.plaza, 'plaza')), DETAIL.plaza));
