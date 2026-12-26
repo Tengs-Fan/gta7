@@ -100,7 +100,7 @@ export function kestrelSigns(): RoadSign[] {
 
   function board(s: number, dir: Side, side: Side, face: SignFace): void {
     const { width } = SIGN_SIZES[face];
-    const p = shoulder(s, side * (width > 2 ? 6.62 : 5.96));
+    const p = shoulder(s, side * (width > 2 ? 7.1 : 5.96));
     // Face the driver on approach, even where the road is already turning.
     const approach = s - dir * 25;
     const eye = shoulder(approach, dir * 1.85);

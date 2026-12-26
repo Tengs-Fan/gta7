@@ -1,0 +1,393 @@
+// Switchback Road's two static batches. One carries the steel, cedar and sign backs.
+// The other carries the reflective film, including the amber tabs lit by Reflectors.
+import * as THREE from 'three';
+import { Rng } from '../../core/rng';
+import {
+  KESTREL_VIEWPOINTS, RAIL_TOP, SIGN_SIZES, kestrelBenches, kestrelDelineators,
+  kestrelRails, kestrelSigns, signPosts, type RoadPost, type SignFace,
+} from '../../world/country/kestrelSafety';
+import { frameAt, IDENTITY } from '../../world/frame';
+import { GeoBuilder, type RGB } from '../geo';
+import { bakedSheet, canvas, noise } from '../textures/misc';
+import type { CountryView } from './index';
+import { face, type V } from './parts';
+import type { ReflectorPost } from './reflectors';
+
+type Ink = CanvasRenderingContext2D;
+type Tile = readonly [x: number, y: number, width: number, height: number];
+const WHITE: RGB = [1, 1, 1];
+const ZINC: RGB = [0.38, 0.42, 0.43];
+const IRON: RGB = [0.075, 0.094, 0.099];
+const CEDAR: RGB = [0.43, 0.23, 0.12];
+const SUN = '#ffb421', INK = '#121d20', CREAM = '#fff7df';
+
+// One strip per 3.1 m length of corrugated beam, three cuts of timber and a patch
+// of plain paint. The steel's highlights come from its folded cross section.
+const STOCK_W = 512, STOCK_H = 256;
+const BEAM: Tile = [8, 8, 496, 64];
+const stock = (x: number, y: number, w: number, h: number) => uv([x, y, w, h], STOCK_W, STOCK_H);
+const PAINT = stock(298, 108, 178, 116);
+const GRAIN = [0, 1, 2].map((i) => stock(10 + i * 80, 90, 64, 154));
+
+function uv([x, y, w, h]: Tile, width: number, height: number): number[] {
+  const a = x / width, b = (x + w) / width, c = 1 - (y + h) / height, d = 1 - y / height;
+  return [a, c, b, c, b, d, a, d];
+}
+
+function disc(c: Ink, x: number, y: number, r: number, color: string): void {
+  c.fillStyle = color;
+  c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+}
+
+function hardwareMap(): THREE.DataTexture {
+  const [sheet, c] = canvas(STOCK_W, STOCK_H);
+  const rng = new Rng(0x1ec105);
+  c.fillStyle = '#f8f8f8';
+  c.fillRect(0, 0, STOCK_W, STOCK_H);
+  c.fillStyle = '#b5bcc1';
+  c.fillRect(0, 0, STOCK_W, 80);
+  for (let i = 0; i < 830; i++) {
+    c.fillStyle = rng.chance(0.5) ? '#263f5312' : '#fff9ed28';
+    c.fillRect(rng.next() * STOCK_W, rng.next() * 80, rng.range(2, 11), rng.range(1, 6));
+  }
+  c.fillStyle = '#344451';
+  c.fillRect(16, 8, 2, 64);
+  c.fillStyle = '#efefef';
+  c.fillRect(18, 8, 2, 64);
+  for (const x of [26, 39]) for (const y of [22, 40, 58]) {
+    disc(c, x, y, 3.5, '#4e5a64');
+    disc(c, x, y - 0.7, 2.5, '#e6e8ea');
+  }
+  const damp = c.createLinearGradient(0, 100, 0, 235);
+  damp.addColorStop(0, '#f2eae2'); damp.addColorStop(0.7, '#d5ccb9'); damp.addColorStop(1, '#878373');
+  c.fillStyle = damp;
+  c.fillRect(0, 80, 252, 176);
+  for (let i = 0; i < 320; i++) {
+    const x = rng.range(4, 247), y = rng.range(15, 245);
+    c.strokeStyle = rng.chance(0.7) ? '#482e182a' : '#fffbe842';
+    c.lineWidth = rng.range(0.5, 2);
+    c.beginPath(); c.moveTo(x, Math.max(84, y)); c.quadraticCurveTo(x - 2, y + 50, x + 1, y + 100); c.stroke();
+  }
+  for (const x of [22, 121, 179]) {
+    const y = rng.range(146, 190);
+    c.beginPath(); c.ellipse(x, y, 4, 8, 0, 0, Math.PI * 2); c.fillStyle = '#63473461'; c.fill();
+  }
+  noise(c, STOCK_W, STOCK_H, rng, 25);
+  return bakedSheet(sheet);
+}
+
+// Each sign has a gutter. The two different sides of each chevron share one post.
+const SHEET_W = 1024, SHEET_H = 1536;
+const wide = (col: number, row: number): Tile => [col * 512 + 8, row * 208 + 8, 496, 192];
+const tiles = {
+  welcome: wide(0, 0), lodge: wide(1, 0), ravenLeft: wide(0, 1), ravenRight: wide(1, 1),
+  uphill: wide(0, 2), downhill: wide(1, 2), bluffLeft: wide(0, 3), bluffRight: wide(1, 3),
+  pointLeft: wide(0, 4), pointRight: wide(1, 4), distance: wide(0, 5),
+  jumpLeft: [520, 1048, 186, 164], jumpRight: [720, 1048, 186, 164],
+  left: [744, 1256, 120, 152], right: [880, 1256, 120, 152],
+  turnLeft: [8, 1256, 184, 270], turnRight: [208, 1256, 184, 270], grade: [408, 1256, 184, 270],
+  limit: [608, 1256, 120, 160],
+  tab: [924, 1048, 80, 88], end: [920, 1152, 88, 92],
+} satisfies Record<SignFace | 'tab' | 'end', Tile>;
+
+function path(c: Ink, fill: string, points: number[]): void {
+  c.fillStyle = fill;
+  c.beginPath();
+  for (let i = 0; i < points.length; i += 2) c.lineTo(points[i]!, points[i + 1]!);
+  c.closePath(); c.fill();
+}
+
+function text(c: Ink, label: string, size: number, x: number, y: number, width: number, color = CREAM): void {
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = 'bold ' + size + 'px "Trebuchet MS", Arial, sans-serif';
+  c.fillStyle = color; c.fillText(label, x, y, width);
+}
+
+function arrow(c: Ink, x: number, y: number, scale: number, direction: -1 | 0 | 1): void {
+  c.save();
+  c.translate(x, y); c.scale(scale, scale); c.rotate(direction * Math.PI / 2);
+  path(c, CREAM, [0, -42, 36, -6, 24, 6, 10, -9, 10, 38, -10, 38, -10, -9, -24, 6, -36, -6]);
+  c.restore();
+}
+
+// An evening sun over the coastal range, cut out by the fork of a diving kestrel.
+function crest(c: Ink, x: number, y: number, scale: number, orca = false): void {
+  c.save(); c.translate(x, y); c.scale(scale, scale);
+  disc(c, 0, 0, 61, CREAM);
+  disc(c, 0, 0, 55, '#177677');
+  disc(c, 0, -10, 38, SUN);
+  if (orca) {
+    path(c, INK, [-49, 15, -12, 0, -19, -36, -7, -27, 7, -2, 31, 0, 44, 6, 50, 17, 20, 23, -21, 27]);
+    path(c, CREAM, [19, 9, 33, 6, 27, 12, 17, 13]);
+    path(c, CREAM, [-56, 22, -20, 17, 5, 23, 52, 17, 35, 25, 3, 31, -23, 25, -41, 29]);
+    path(c, CREAM, [-33, 37, 8, 34, 30, 38, 12, 40]);
+  } else {
+    path(c, CREAM, [-53, 16, -19, -16, -5, -4, 14, -22, 52, 15, 38, 31, 8, 37, -24, 31, -46, 25]);
+    path(c, '#185256', [-50, 21, -23, 0, -15, 7, -11, 2, -3, 7, 11, 0, 12, -8, 24, 6, 27, 1, 49, 23, 33, 39, 0, 49, -26, 42]);
+    path(c, INK, [-39, -43, -18, -38, -9, -30, -3, -34, 2, -32, 17, -42, 39, -43, 17, -35, 2, -24, 4, -17, -5, -19, -8, -25, -20, -33]);
+  }
+  c.restore();
+}
+
+function guide(c: Ink, sign: SignFace): void {
+  const bluff = sign.startsWith('bluff'), point = sign.startsWith('point');
+  const welcome = sign === 'welcome';
+  c.fillStyle = bluff || point ? '#704125' : welcome ? '#113d39' : '#006454';
+  c.fillRect(0, 0, 496, 192);
+  c.strokeStyle = welcome ? '#efb85d' : CREAM; c.lineWidth = 5; c.lineJoin = 'round';
+  c.strokeRect(9, 9, 478, 174);
+  if (welcome) {
+    crest(c, 97, 96, 1.13);
+    text(c, 'Mount Kestrel', 55, 321, 75, 298);
+    text(c, 'SWITCHBACK ROAD', 28, 322, 136, 276, '#ffc469');
+  } else if (bluff || point || sign.startsWith('raven')) {
+    const left = sign.endsWith('Left');
+    const lookout = bluff || point;
+    const label = bluff ? KESTREL_VIEWPOINTS[0].name : point ? KESTREL_VIEWPOINTS[1].name : 'Mount Kestrel';
+    crest(c, left ? 408 : 88, 96, 0.98, bluff);
+    arrow(c, left ? 59 : 437, 96, 0.89, left ? -1 : 1);
+    text(c, label, 50, left ? 219 : 277, 72, 246);
+    text(c, lookout ? 'VIEWPOINT   60 m' : 'LODGE  •  SKY TRAM', 28, left ? 219 : 277, 132, 238);
+  } else if (sign === 'distance') {
+    crest(c, 86, 96, 0.9);
+    text(c, 'Kestrel Lodge', 48, 269, 71, 238);
+    text(c, '500 m', 43, 269, 136, 192);
+    arrow(c, 434, 96, 0.94, 0);
+  } else {
+    c.fillStyle = CREAM; c.fillRect(11, 94, 474, 4);
+    text(c, sign === 'downhill' ? 'Raven Head' : 'Kestrel Lodge', 54, 205, 56, 340);
+    arrow(c, 435, 54, 0.75, 0);
+    text(c, 'Sky Tram', 51, 230, 144, 252);
+    arrow(c, 435, 142, 0.75, sign === 'uphill' ? 1 : sign === 'downhill' ? -1 : 0);
+    // Cable, hanger, gondola and glazing.
+    path(c, CREAM, [30, 124, 98, 106, 98, 112, 69, 120, 69, 129, 62, 129, 62, 121, 30, 130]);
+    path(c, CREAM, [46, 127, 85, 127, 92, 143, 84, 165, 46, 165, 39, 143]);
+    c.fillStyle = '#006454';
+    for (const x of [48, 68]) c.fillRect(x, 133, 15, 13);
+  }
+}
+
+function warning(c: Ink, sign: SignFace): void {
+  c.fillStyle = SUN; c.fillRect(0, 0, 184, 270);
+  c.strokeStyle = INK; c.lineWidth = 5; c.lineJoin = 'round';
+  c.beginPath(); c.moveTo(7, 92); c.lineTo(92, 7); c.lineTo(177, 92); c.lineTo(92, 177); c.closePath(); c.stroke();
+  c.strokeRect(5, 205, 174, 60);
+  if (sign === 'grade') {
+    text(c, '10%', 30, 92, 54, 66, INK);
+    path(c, INK, [42, 97, 125, 133, 60, 118]);
+    c.translate(92, 95); c.rotate(0.41);
+    c.fillStyle = INK; c.fillRect(-43, -13, 50, 24);
+    path(c, INK, [10, -8, 24, -8, 38, 6, 38, 13, 10, 13]);
+    for (const x of [-31, -3, 27]) disc(c, x, 16, 6, INK);
+    c.rotate(-0.41); c.translate(-92, -95);
+    text(c, 'LOW GEAR', 32, 92, 238, 154, INK);
+  } else {
+    text(c, '30', 61, 68, 239, 82, INK);
+    text(c, 'km/h', 25, 135, 240, 56, INK);
+    if (sign === 'turnLeft') { c.translate(184, 0); c.scale(-1, 1); }
+    c.lineWidth = 15;
+    c.beginPath(); c.moveTo(68, 130); c.lineTo(68, 83); c.arc(92, 83, 24, Math.PI, 2 * Math.PI); c.lineTo(116, 100); c.stroke();
+    path(c, INK, [96, 96, 136, 96, 116, 122]);
+  }
+}
+
+function marker(c: Ink, sign: keyof typeof tiles, w: number, h: number): void {
+  c.fillStyle = sign === 'limit' ? '#fcf9ef' : sign.startsWith('jump') ? '#ff872b' : SUN;
+  c.fillRect(0, 0, w, h);
+  c.strokeStyle = INK; c.lineWidth = 5; c.strokeRect(5, 5, w - 10, h - 10);
+  if (sign === 'tab') {
+    for (let y = 12; y < h; y += 12) for (let x = 12; x < w; x += 12) disc(c, x, y, 4, '#ffef9c');
+  } else if (sign === 'end') {
+    c.lineWidth = 21;
+    for (let x = -62; x <= w; x += 50) {
+      c.beginPath(); c.moveTo(x, h); c.lineTo(x + 64, 0); c.stroke();
+    }
+  } else if (sign === 'limit') {
+    text(c, 'MAXIMUM', 21, 60, 29, 96, INK);
+    text(c, '50', 83, 60, 88, 97, INK);
+    text(c, 'km/h', 22, 60, 135, 72, INK);
+  } else if (sign === 'left' || sign === 'right') {
+    if (sign === 'left') { c.translate(w, 0); c.scale(-1, 1); }
+    path(c, INK, [15, 13, 64, 13, 107, 76, 64, 139, 15, 139, 59, 76]);
+  } else {
+    text(c, 'JUMP', 46, 93, 131, 145, INK);
+    if (sign === 'jumpLeft') { c.translate(w, 0); c.scale(-1, 1); }
+    path(c, INK, [16, 97, 100, 70, 100, 98]);
+    path(c, INK, [103, 42, 140, 29, 134, 14, 172, 30, 149, 63, 144, 47, 108, 59]);
+    c.translate(59, 54); c.rotate(-0.32);
+    path(c, INK, [-39, 8, -38, -9, -27, -10, -15, -22, 8, -22, 22, -10, 39, -6, 40, 8]);
+    for (const x of [-23, 23]) disc(c, x, 8, 8, INK);
+  }
+}
+
+function signMap(): THREE.DataTexture {
+  const [sheet, c] = canvas(SHEET_W, SHEET_H);
+  c.fillStyle = '#425045'; c.fillRect(0, 0, SHEET_W, SHEET_H);
+  for (const sign of Object.keys(tiles) as (keyof typeof tiles)[]) {
+    const [x, y, w, h] = tiles[sign];
+    c.save(); c.translate(x, y);
+    c.beginPath(); c.rect(0, 0, w, h); c.clip();
+    if (sign === 'end' || sign === 'tab') marker(c, sign, w, h);
+    else if (SIGN_SIZES[sign].width > 2) guide(c, sign);
+    else if (sign === 'grade' || sign.startsWith('turn')) warning(c, sign);
+    else marker(c, sign, w, h);
+    c.restore();
+  }
+  return bakedSheet(sheet);
+}
+
+// All hardware uses a swatch on the same sheet. The four vertical faces on a post
+// run with its grain. Flush support feet have no underside.
+function solid(g: GeoBuilder, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number,
+  color: RGB, tile = PAINT, bottom = true): void {
+  g.quad(x0,y0,z1, x1,y0,z1, x1,y1,z1, x0,y1,z1, tile, color);
+  g.quad(x1,y0,z1, x1,y0,z0, x1,y1,z0, x1,y1,z1, tile, color);
+  g.quad(x1,y0,z0, x0,y0,z0, x0,y1,z0, x1,y1,z0, tile, color);
+  g.quad(x0,y0,z0, x0,y0,z1, x0,y1,z1, x0,y1,z0, tile, color);
+  g.quad(x0,y1,z1, x1,y1,z1, x1,y1,z0, x0,y1,z0, tile, color);
+  if (bottom) g.quad(x0,y0,z0, x1,y0,z0, x1,y0,z1, x0,y0,z1, tile, color);
+}
+
+function panel(g: GeoBuilder, tile: Tile, half: number, base: number, top: number, z: number, dir = 1): void {
+  const x = half * dir;
+  g.quad(-x,base,z, x,base,z, x,top,z, -x,top,z, uv(tile, SHEET_W, SHEET_H));
+}
+
+function tab(g: GeoBuilder, film: GeoBuilder, y: number, onRail: boolean): void {
+  if (onRail) {
+    solid(g, -0.069, y + 0.71, -0.039, 0.069, y + 0.967, 0.039, IRON);
+  } else {
+    solid(g, -0.058, y - 0.07, -0.039, 0.058, y + 1.05, 0.039, WHITE, PAINT, false);
+    solid(g, -0.06, y + 0.66, -0.041, 0.06, y + 0.76, 0.041, IRON);
+  }
+  for (const dir of [-1, 1]) panel(film, tiles.tab, 0.05, y + 0.82, y + 0.94, dir * 0.042, dir);
+}
+
+function hasTab(i: number, count: number): boolean {
+  return i === count - 1 || (i % 4 === 0 && i + 2 < count);
+}
+
+export function kestrelReflectors(): ReflectorPost[] {
+  const markers = kestrelDelineators();
+  for (const { posts } of kestrelRails()) posts.forEach((p, i) => {
+    if (hasTab(i, posts.length)) markers.push(p);
+  });
+  return markers.map(({ x, y, z, heading }) => ({ x, y, z, dx: Math.sin(heading), dz: Math.cos(heading) }));
+}
+
+// Folded W beam from the lower return to the top lip. Each pair is height above
+// the post's foot and distance towards traffic. Share the exact same section
+// at the end of one span and the start of the next, even on the banked hairpins.
+const SECTION = [
+  [0.42, 0.008], [0.447, 0.083], [0.512, 0.163], [0.563, 0.163],
+  [0.622, 0.064], [0.679, 0.163], [0.733, 0.163], [0.799, 0.084], [RAIL_TOP, 0.008],
+] as const;
+
+function rails(g: GeoBuilder, film: GeoBuilder): void {
+  for (const { side, posts } of kestrelRails()) {
+    const section = (p: RoadPost) => SECTION.map(([height, offset]): V => [
+      p.x + side * Math.cos(p.heading) * offset, p.y + height, p.z - side * Math.sin(p.heading) * offset,
+    ]);
+    let old = section(posts[0]!);
+    posts.forEach((p, i) => {
+      const f = frameAt(0, 0, p.x, p.z, p.heading);
+      const { y } = p;
+      if (i > 0) {
+        const next = section(p);
+        const inside: V = [side * f.cos, 0, -side * f.sin];
+        for (let j = 1; j < next.length; j++) {
+          const h0 = SECTION[j - 1]![0], h1 = SECTION[j]![0];
+          const strip = stock(BEAM[0], BEAM[1] + (RAIL_TOP - h1) * 160, BEAM[2], (h1 - h0) * 160);
+          face(g, old[j - 1]!, next[j - 1]!, next[j]!, old[j]!, inside, WHITE, strip);
+        }
+        face(g, old[0]!, next[0]!, next.at(-1)!, old.at(-1)!, [-inside[0], 0, -inside[2]], ZINC, PAINT);
+        old = next;
+        g.stand(IDENTITY);
+      }
+      const x = -side * 0.076;
+      solid(g, x - 0.081, y - 0.09, -0.087, x + 0.081, y + 0.771, 0.087, CEDAR, GRAIN[i % 3], false);
+      if (hasTab(i, posts.length)) tab(g, film, y, true);
+      if (i === 0 || i === posts.length - 1) {
+        const dir = i === 0 ? -1 : 1;
+        solid(g, -0.177, y + 0.315, -0.098, 0.177, y + 0.822, 0.098, IRON);
+        panel(film, tiles.end, 0.164, y + 0.33, y + 0.807, dir * 0.102, dir);
+      }
+      g.stand(f); film.stand(f);
+    });
+  }
+  for (const { x, y, z, heading } of kestrelDelineators()) {
+    const f = frameAt(0, 0, x, z, heading);
+    tab(g, film, y, false);
+    g.stand(f); film.stand(f);
+  }
+}
+
+function signs(g: GeoBuilder, film: GeoBuilder): void {
+  for (const { face: sign, back, frame, y } of kestrelSigns()) {
+    const { width, height, bottom } = SIGN_SIZES[sign];
+    const r = width / 2, base = y + bottom, top = base + height;
+    const wood = width > 2;
+    const leg = wood ? 0.081 : 0.04;
+    for (const x of signPosts(sign)) {
+      solid(g, x - leg, y - 0.2, -leg, x + leg, top - 0.11, leg, wood ? CEDAR : ZINC, wood ? GRAIN[1] : PAINT, false);
+    }
+    if (wood) {
+      for (const v of [base + 0.17, top - 0.17]) solid(g, -r + 0.08, v, -0.034, r - 0.08, v + 0.072, 0.083, IRON);
+    }
+    if (sign === 'welcome') {
+      for (const v of [base - 0.115, top]) solid(g, -r - 0.09, v, -0.087, r + 0.09, v + 0.115, 0.143, CEDAR, GRAIN[0]);
+      for (const x of [-r, r]) solid(g, x - 0.035, base, -0.082, x + 0.035, top, 0.134, CEDAR, GRAIN[2]);
+    }
+    if (sign === 'grade' || sign.startsWith('turn')) {
+      // A cut diamond with a separate advisory plaque underneath.
+      const [x, v, w] = tiles[sign], mid = top - r;
+      const l = x / SHEET_W, m = (x + w / 2) / SHEET_W, h = (x + w) / SHEET_W;
+      const s = 1 - v / SHEET_H, t = 1 - (v + w / 2) / SHEET_H, b = 1 - (v + w) / SHEET_H;
+      film.quad(0,mid-r,0.115, r,mid,0.115, 0,top,0.115, -r,mid,0.115, [m,b, h,t, m,s, l,t]);
+      g.quad(0,mid-r,0.11, -r,mid,0.11, 0,top,0.11, r,mid,0.11, PAINT, ZINC);
+      solid(g, -r, base, 0.038, r, base + 0.48, 0.11, ZINC);
+      panel(film, [x, v + 200, w, 70], r, base, base + 0.48, 0.115);
+    } else {
+      solid(g, -r, base, back ? -0.11 : leg - 0.004, r, top, 0.11, ZINC);
+      panel(film, tiles[sign], r, base, top, 0.115);
+      if (back) panel(film, tiles[back], r, base, top, -0.115, -1);
+    }
+    g.stand(frame); film.stand(frame);
+  }
+}
+
+function benches(g: GeoBuilder): void {
+  for (const { frame, y } of kestrelBenches()) {
+    for (const x of [-0.83, 0.83]) {
+      solid(g, x-0.055, y-0.12, -0.052, x+0.055, y+0.388, 0.052, IRON, PAINT, false);
+      solid(g, x-0.049, y+0.31, -0.31, x+0.049, y+0.389, 0.29, IRON);
+      solid(g, x-0.038, y+0.31, -0.321, x+0.038, y+0.886, -0.251, IRON);
+    }
+    for (let i = 0; i < 4; i++) {
+      const z = -0.201 + 0.141 * i;
+      solid(g, -1.18, y+0.386, z, 1.18, y+0.446, z+0.12, CEDAR, GRAIN[i % 3]);
+    }
+    for (const y0 of [y + 0.566, y + 0.759]) solid(g, -1.18, y0, -0.256, 1.18, y0+0.156, -0.193, CEDAR, GRAIN[0]);
+    g.stand(frame);
+  }
+}
+
+export function kestrelSafetyGeometry(): { hardware: THREE.BufferGeometry; film: THREE.BufferGeometry } {
+  const hardware = new GeoBuilder(true);
+  const film = new GeoBuilder();
+  rails(hardware, film);
+  signs(hardware, film);
+  benches(hardware);
+  return { hardware: hardware.build(), film: film.build() };
+}
+
+export function buildKestrelSafety(view: CountryView): (night: number) => void {
+  const { hardware, film } = kestrelSafetyGeometry();
+  const stock = hardwareMap(), map = signMap();
+  view.city.kitTextures.push(stock, map);
+  const base = new THREE.MeshStandardMaterial({ map: stock, vertexColors: true, roughness: 0.64, metalness: 0.14 });
+  const ink = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, roughness: 0.71 });
+  view.add(hardware, view.city.wet.patch(base), { name: 'kestrel-roadside', split: false, shadow: true });
+  view.add(film, ink, { name: 'kestrel-signs', split: false });
+  return (night) => { ink.emissiveIntensity = 0.05 + 0.34 * night; };
+}
