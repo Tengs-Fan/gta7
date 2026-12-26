@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { QUALITY, type QualityTier } from '../../src/render/quality';
+import type { GameRenderer } from '../../src/render/renderer';
 import { boot, newGame, shadersBuilt, state, type Api } from './helpers';
 
 // Graphics quality tiers (Auto, Low, Medium, High) and recovery from a lost WebGL context.
@@ -26,8 +27,46 @@ const rendererFacts = (page: Page) =>
       if (o.isSpotLight) spot++;
     });
     const gl = r.renderer.getContext();
-    return { tier: r.currentQuality, msaa: r.msaa, antialias: gl.getContextAttributes().antialias, pixelRatio: r.pixelRatio, shadows: r.renderer.shadowMap.enabled, point, spot, canvasW: gl.drawingBufferWidth };
+    return { tier: r.currentQuality, msaa: r.msaa, pixelRatio: r.pixelRatio, shadows: r.renderer.shadowMap.enabled, point, spot, canvasW: gl.drawingBufferWidth };
   });
+
+/** Inspect the actual scene framebuffer during one draw, and every draw to the canvas in that frame. */
+async function expectFrameTargets(page: Page): Promise<void> {
+  const frame = await page.evaluate(() => {
+    const r = (window as Api).__gta7.game.renderer as GameRenderer;
+    const renderer = r.renderer;
+    const gl = renderer.getContext();
+    const { alpha, antialias, depth } = gl.getContextAttributes()!;
+    const canvas = { alpha, antialias, depth, clearAlpha: renderer.getClearAlpha() };
+    const writes: { vertices: number; depthTest: boolean; depthWrite: boolean }[] = [];
+    let samples = -1;
+    let depthBits = -1;
+    if (r.postProcessing) {
+      const draw = renderer.renderBufferDirect;
+      renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+        if (renderer.getRenderTarget() === null) {
+          writes.push({ vertices: geometry.getAttribute('position').count, depthTest: material.depthTest, depthWrite: material.depthWrite });
+        } else if (camera === r.cameraCtl.camera && samples < 0) {
+          samples = gl.getParameter(gl.SAMPLES);
+          depthBits = gl.getParameter(gl.DEPTH_BITS);
+        }
+        draw.call(renderer, camera, scene, geometry, material, object, group);
+      };
+      try {
+        r.render(0, false);
+      } finally {
+        renderer.renderBufferDirect = draw;
+      }
+    }
+    return { canvas, writes, samples, depthBits, hdr: r.postProcessing, msaa: r.msaa };
+  });
+  expect(frame.canvas).toEqual({ alpha: true, antialias: !frame.hdr && frame.msaa, depth: !frame.hdr, clearAlpha: 1 });
+  if (frame.hdr) {
+    expect(frame.samples).toBe(frame.msaa ? 4 : 0);
+    expect(frame.depthBits).toBe(24);
+    expect(frame.writes).toEqual([{ vertices: 3, depthTest: false, depthWrite: false }]);
+  }
+}
 
 test.describe('graphics quality', () => {
   test('switches Auto -> Low -> High in settings with zero console errors', async ({ page }) => {
@@ -44,6 +83,7 @@ test.describe('graphics quality', () => {
     // MSAA is fixed when the renderer is made (here from Auto); everything else applies at once.
     const builtMsaa = QUALITY[auto].msaa;
     expect((await state(page)).render.tier).toBe(auto);
+    await expectFrameTargets(page);
     await page.getByRole('button', { name: 'SETTINGS', exact: true }).click();
     const select = page.locator('.setting select[aria-label="Graphics quality"]');
     const note = page.locator('.setting-note');
@@ -55,7 +95,7 @@ test.describe('graphics quality', () => {
     if (builtMsaa) await expect(note).toHaveText('FXAA applies now; MSAA turns off after a reload.');
     else await expect(note).toBeHidden();
     let r = await rendererFacts(page);
-    expect(r).toMatchObject({ tier: 'low', msaa: builtMsaa, antialias: builtMsaa, shadows: false, point: 0, spot: 0 });
+    expect(r).toMatchObject({ tier: 'low', msaa: builtMsaa, shadows: false, point: 0, spot: 0 });
     expect(r.pixelRatio).toBeCloseTo(0.75, 5);
     await select.selectOption('high');
     expect((await state(page)).render.tier).toBe('high');
@@ -71,6 +111,7 @@ test.describe('graphics quality', () => {
     await page.getByRole('button', { name: 'SETTINGS', exact: true }).click();
     await select.selectOption('low');
     await shadersBuilt(page);
+    await expectFrameTargets(page);
     const low = await page.evaluate(() => {
       const g = (window as Api).__gta7;
       return { tier: g.state().render.tier, traffic: g.sim.traffic.density, peds: g.sim.peds.density, px: g.samplePixels() };
@@ -106,7 +147,7 @@ test.describe('graphics quality', () => {
       expect(r.tier).toBe(tier);
       // Low is created without MSAA; Medium keeps it.
       expect(r.msaa).toBe(tier !== 'low');
-      expect(r.antialias).toBe(tier !== 'low');
+      await expectFrameTargets(page);
       expect(r.shadows).toBe(tier !== 'low');
       expect(r.point).toBe(tier === 'low' ? 0 : 2);
       // Medium: the player's headlights and the police helicopter's searchlight (dark, and skipped, until one flies at night).
@@ -243,6 +284,7 @@ test.describe('WebGL context loss', () => {
     expect(await page.evaluate(() => (window as Api).__gta7.game.contextLost)).toBe(false);
     await expect(page.locator('.panel h2:visible')).toHaveText('PAUSED');
     await shadersBuilt(page);
+    await expectFrameTargets(page);
     await page.waitForTimeout(300);
     const px = await page.evaluate(() => (window as Api).__gta7.samplePixels());
     expect(px.colors).toBeGreaterThan(6);

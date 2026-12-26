@@ -160,7 +160,7 @@ const HDR = { renderer: '', halfFloat: true };
 
 /** A canvas that really dispatches events, for the context-loss handlers. */
 function eventCanvas(): HTMLCanvasElement {
-  return Object.assign(new EventTarget(), { width: 300, height: 150, clientWidth: 1280, clientHeight: 720, style: {}, getContext: () => null }) as unknown as HTMLCanvasElement;
+  return Object.assign(new EventTarget(), { width: 300, height: 150, clientWidth: 1280, clientHeight: 720, style: {}, getContext: vi.fn(() => null) }) as unknown as HTMLCanvasElement;
 }
 
 function fakeOf(r: GameRenderer): Fake {
@@ -328,19 +328,22 @@ describe('GameRenderer quality tiers', () => {
     vi.restoreAllMocks();
   });
 
-  it('MSAA follows the starting tier; the HDR output (and so the colour pipeline) is the same on every tier', () => {
+  it('the starting tier selects scene MSAA while the HDR output stays single-sampled', () => {
     const made = QUALITY_TIERS.map((q) => newRenderer(eventCanvas(), W, { quality: q, fov: 68, gpu: HDR }));
     const [low, medium, high] = made.map(fakeOf);
     expect(low!.params.antialias).toBe(false);
     expect(medium!.params.antialias).toBe(true);
     expect(high!.params.antialias).toBe(true);
     expect(made.map((r) => r.msaa)).toEqual([false, true, true]);
+    for (const r of made) {
+      expect(r.renderer.domElement.getContext).toHaveBeenCalledWith('webgl2', { powerPreference: 'high-performance', alpha: true, depth: false, antialias: false });
+    }
     for (const f of [low!, medium!, high!]) {
       expect(f.params.outputBufferType).toBe(THREE.HalfFloatType);
       expect(f.toneMapping).toBe(THREE.AgXToneMapping);
       expect(f.outputColorSpace).toBe(THREE.SRGBColorSpace);
     }
-    // Switching tiers later never touches MSAA (the context attribute), only the rest.
+    // Switching tiers later leaves the original scene target in place.
     made[0]!.setQuality('high');
     expect(made[0]!.msaa).toBe(false);
   });
@@ -490,6 +493,8 @@ describe('GameRenderer quality tiers', () => {
     const software = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: { renderer: 'SwiftShader', halfFloat: true } });
     const plain = newRenderer(eventCanvas(), W, { quality: 'low', fov: 68, gpu: { renderer: '', halfFloat: false } });
     for (const r of [software, plain]) {
+      // LDR needs the canvas depth buffer. Leave its creation to Three.
+      expect(r.renderer.domElement.getContext).not.toHaveBeenCalled();
       expect(fakeOf(r).effects).toEqual([]);
       for (const q of QUALITY_TIERS) {
         r.setQuality(q);

@@ -13,9 +13,9 @@ export interface TierSpec {
   dprCap: number;
   /** Fraction of that pixel ratio actually rendered (the browser scales the canvas up). */
   renderScale: number;
-  /** 4x MSAA. A WebGL context attribute (it also sizes three's HDR scene target), so it is only chosen when the renderer is created. */
+  /** 4× MSAA on the HDR scene target or the LDR canvas, chosen when the renderer is created. */
   msaa: boolean;
-  /** Anti-aliasing: MSAA from the context, or FXAA in FinishPass (hardware HDR renderers only). */
+  /** Scene MSAA or FXAA in FinishPass (hardware HDR renderers only). */
   aa: 'msaa' | 'fxaa' | 'none';
   /** Time-of-day colour grade and vignette in FinishPass. */
   grade: boolean;

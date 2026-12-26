@@ -361,7 +361,7 @@ export class GameRenderer {
   private readonly hdr: boolean;
   readonly software: boolean;
   private readonly softwareMaterials: SoftwareMaterials | null;
-  /** Whether the context was created with MSAA: fixed for the page's life (see QUALITY). */
+  /** Whether the scene was created with MSAA, fixed for the page's life (see QUALITY). */
   readonly msaa: boolean;
   /** The dynamic point lights (siren, muzzle flash, explosion flash) as their owners drive them. */
   private pointSources: THREE.PointLight[] = [];
@@ -413,14 +413,17 @@ export class GameRenderer {
     // Garage interiors and the occlusion at the foot of walls: patched into three's lighting chunks before the first program is built.
     const field = this.software ? null : wallFieldOf(world.layout);
     this.wallField = field ? wallFieldTexture(field) : null;
-    // MSAA is a context attribute that also sizes three's internal HDR scene target, so it can only
-    // be chosen here, from the starting tier. Hardware tiers keep the HDR output pass. Software
-    // GPUs use an LDR canvas, with the same tone mapping/sRGB conversion in each material shader.
     this.msaa = QUALITY[settings.quality].msaa && !this.software;
+    const powerPreference = 'high-performance';
+    // Three uses the renderer options below for the HDR scene's depth and MSAA. Only its final
+    // fullscreen triangle reaches the canvas, so that surface needs neither. LDR draws straight to it.
+    // Prime the canvas so Three gets the same context from getContext(). Passing it as "context"
+    // would change Three's default clear alpha from 1 to 0 both here and on context restoration.
+    if (this.hdr) canvas.getContext('webgl2', { powerPreference, alpha: true, depth: false, antialias: false });
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: this.msaa,
-      powerPreference: 'high-performance',
+      powerPreference,
       outputBufferType: this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
     });
     const canyon = this.canyon = this.hdr ? new CanyonLight(this.renderer, world.layout, nightSources(world)) : null;
