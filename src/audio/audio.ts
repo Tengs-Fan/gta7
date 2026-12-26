@@ -4,7 +4,9 @@
 
 import { clamp } from '../core/math';
 import { isWoman } from '../sim/appearance';
+import { COOK } from '../sim/elmKitchen';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
+import { BARISTA } from '../sim/kestrelLodge';
 import { CONTACTS, speaksAs } from '../sim/missions/contacts';
 import { hollister } from '../sim/farm';
 import { dairyman } from '../sim/farms';
@@ -632,8 +634,9 @@ export class AudioEngine {
   mouthOf(c: Character, ridesWith: Vehicle | null, out: Mouth): boolean {
     if (!this.ready()) return false;
     if (this.barks!.mouth(c.id, out)) return true;
-    // (A line's speaker is one of the story's people by name, or whoever says something to the player's face or rides with him.)
-    const name = speaksAs(c);
+    // Counter staff have a speaking gesture but no story contact or mission dialogue partner.
+    const staff = c.shopAct === 3 ? c.brain : null;
+    const name = staff?.elmJob === 'cook' ? COOK : staff?.kestrel === 'barista' ? BARISTA : speaksAs(c);
     const met = !!c.talk?.speaks && c.talk.to.isPlayer;
     if (c.isPlayer || (!name && !met && !(c.vehicle && c.vehicle === ridesWith))) return false;
     const speaker = this.dialogue!.mouth(out);

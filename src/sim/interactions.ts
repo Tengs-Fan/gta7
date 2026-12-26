@@ -19,6 +19,7 @@ import { places } from './activities/places';
 import { bankMarkers, bankPrompt, useBank } from './bank';
 import { BOOK_CLUES, readBookClue } from './bookClues';
 import { CedarMarket } from './cedarMarket';
+import { ElmKitchen } from './elmKitchen';
 import { LodgeService } from './kestrelLodge';
 import { Orbit } from './orbit';
 import { canTakeVehicle, enterPromptFor } from './entry';
@@ -131,7 +132,7 @@ export class Interactions {
   private readonly market?: CedarMarket;
   private readonly orbit?: Orbit;
   private readonly readingUntil = new WeakMap<PlayerView, number>();
-  private readonly mealDay = new WeakMap<PlayerView, number>();
+  private readonly kitchen?: ElmKitchen;
   /** The spray bay each slot's car is in and has been served at. */
   private readonly sprayBusy = new Map<number, string | null>();
 
@@ -143,6 +144,7 @@ export class Interactions {
     }
     for (const { frame, stands } of sim.world.eastElm.values()) {
       for (const [kind, x] of stands) if (kind === 'kitchen') {
+        this.kitchen = new ElmKitchen(sim);
         this.markers.push({ id: 'east_elm', kind, ...toWorld(frame, x, 1.45), radius: 1.25, label: 'Press E for a free hot meal (+40 health)', color: 0x51d6ac, ref: 'east_elm' });
       } else if (kind === 'books' && !sim.multiplayer) {
         this.markers.push({ id: 'east_elm_books', kind, ...toWorld(frame, x, 1.48), radius: 1.3, label: 'Press E for a hidden package clue', color: 0xffcc57, ref: 'east_elm_books' });
@@ -250,10 +252,7 @@ export class Interactions {
       if (sim.time < until) return null;
       return slot.progress.packages.length + 1 === BOOK_CLUES.length ? 'Press E to read the last clue again' : 'Press E for another package clue';
     }
-    if (m.kind === 'kitchen') {
-      if (this.mealDay.get(slot) === sim.clock.day) return 'East Elm Kitchen • Come back tomorrow.';
-      return slot.character.health >= slot.character.maxHealth ? 'East Elm Kitchen • You’re at full health.' : m.label;
-    }
+    if (m.kind === 'kitchen') return this.kitchen!.prompt(slot, m.label);
     if (m.kind === 'goods') return goodsPrompt(sim, m);
     if (m.kind === 'bank') return bankPrompt(sim, m);
     if (m.kind === 'home' && m.ref !== 'bed') return homePrompt(sim, m);
@@ -368,14 +367,9 @@ export class Interactions {
         sim.events.emit('message', { text, duration, ...slot.tag });
         break;
       }
-      case 'kitchen': {
-        const p = slot.character;
-        if (p.health >= p.maxHealth || this.mealDay.get(slot) === sim.clock.day) return;
-        this.mealDay.set(slot, sim.clock.day);
-        p.health = Math.min(p.maxHealth, p.health + 40);
-        sim.events.emit('message', { text: 'East Elm Kitchen • Soup and fresh bread.', duration: 3, ...slot.tag });
+      case 'kitchen':
+        this.kitchen!.visit(slot);
         break;
-      }
       case 'gunshop':
         if (!serving(sim, m.ref)) return;
         sim.events.emit('shopOpen', { poi: m.ref, ...slot.tag });
@@ -546,6 +540,7 @@ export class Interactions {
   update(dt: number): void {
     if (this.lookout && this.current()?.kind !== 'lookout') this.lookout = false;
     this.orbit?.update(dt);
+    this.kitchen?.update();
     for (const slot of this.sim.players) this.updateSpray(slot);
     const s = propertyState(this.sim.progress);
     for (const m of this.markers) {
