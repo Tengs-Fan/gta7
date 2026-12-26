@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
+import { TramCamera } from './tramCamera';
 import { FlightCamera } from './flightCamera';
 import { passengerEye } from './streetcarSeats';
 import type { Scene } from '../sim/missions/people';
@@ -636,6 +637,8 @@ export class CameraController {
   /** The last update rode the train (railView): the next one off it starts again behind the player. */
   private railing = false;
   readonly flight = new FlightCamera();
+  readonly tram = new TramCamera();
+  private airborne: FlightCamera | TramCamera = this.flight;
   private flying = false;
   /** The last frame was a story scene's (see sceneShot). */
   private filming = false;
@@ -846,7 +849,8 @@ export class CameraController {
 
   /** The camera key: near or far, and for a streetcar's passenger his seat or the view from above. */
   cameraKey(sim: ViewState): void {
-    if (sim.activities.job?.kind === 'westwind') this.flight.next();
+    if (sim.activities.job?.kind === 'skyTram') this.tram.next();
+    else if (sim.activities.job?.kind === 'westwind') this.flight.next();
     else if (this.seatOf(sim)) this.rideAbove = !this.rideAbove;
     else this.zoomLevel = this.zoomLevel === 0 ? 1 : 0;
   }
@@ -868,7 +872,7 @@ export class CameraController {
     // Through a scope the mouse turns the view as much on screen as without it.
     const k = 0.0024 * this.sensitivity * (this.scoped ? Math.min(1, this.fov / this.baseFov) : 1);
     const ky = (this.invertY ? -1 : 1) * k;
-    if (this.flying) return this.flight.look(dx * k, dy * ky);
+    if (this.flying) return this.airborne.look(dx * k, dy * ky);
     if (this.wasInVehicle) {
       this.orbitYaw = wrapAngle(this.orbitYaw - dx * k);
       this.orbitPitch = this.rideIn ? clamp(this.orbitPitch - dy * ky, -0.9, 0.7) : clamp(this.orbitPitch - dy * ky, -0.5, 0.6);
@@ -1042,14 +1046,20 @@ export class CameraController {
     this.footTilt = 0;
     this.perchShift.x = this.perchShift.z = 0;
     const job = sim.activities.job;
-    if (this.mode === 'play' && job?.kind === 'westwind') {
+    if (this.mode === 'play' && (job?.kind === 'westwind' || job?.kind === 'skyTram')) {
       this.flying = true;
-      this.flight.update(this.camera, job, this.sea, this.reducedMotion);
+      if (job.kind === 'skyTram') {
+        this.airborne = this.tram;
+        this.tram.update(this.camera, job, this.reducedMotion, sim.activities.tram?.up);
+      } else {
+        this.airborne = this.flight;
+        this.flight.update(this.camera, job, this.sea, this.reducedMotion);
+      }
       this.fov = this.camera.fov;
       this.camera.getWorldDirection(this.dir);
       this.yaw = Math.atan2(this.dir.x, this.dir.z);
       this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
-      this.subject.copy(this.flight.frame.position);
+      this.subject.copy(this.airborne.frame.position);
       this.subject.y += 2.1;
       this.target.copy(this.subject);
       return;
@@ -2530,6 +2540,7 @@ export class CameraController {
     this.initialized = true;
     this.railing = this.flying = false;
     this.flight.reset();
+    this.tram.reset();
     this.rideIn = null;
     this.filming = false;
   }

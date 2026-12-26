@@ -6,6 +6,7 @@
 // bright as its headlights fall on them: on Low, with no headlight beam, they are what you steer by.
 
 import * as THREE from 'three';
+import { kestrelReflectors } from './kestrelSafety';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Vehicle } from '../../sim/entities';
 import { CROSSWALK_W } from '../../world/constants';
@@ -95,6 +96,7 @@ export class Reflectors {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 });
     mat.name = 'reflector-posts';
     view.add(geo, mat, { name: 'reflector-posts' });
+    if (view.world.layout.plan.name === 'lakefront') this.posts.push(...kestrelReflectors());
   }
 
   get count(): number {

@@ -5,6 +5,8 @@
 import { GARAGE_EAVE, GARAGE_ROOF, type StaticWorld } from '../world/staticWorld';
 import { NARROWS, narrowsRise } from '../world/country/narrows';
 import { bridgeHeight, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
+import { HALL, PLATFORMS } from '../world/country/kestrelVenues';
+import { LODGE } from '../world/country/kestrelRoute';
 import { harbourBuildings } from '../world/country/harbour';
 import { SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
 import { CURB_H } from '../world/constants';
@@ -45,6 +47,8 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL): CoverMap {
     cover(g.frame, { minX: r.minX - GARAGE_EAVE, minZ: r.minZ - GARAGE_EAVE, maxX: r.maxX + GARAGE_EAVE, maxZ: r.maxZ + GARAGE_EAVE }, g.height + GARAGE_ROOF);
   }
   if (L.plan.name === 'lakefront') {
+    cover(HALL, { minX: -16, minZ: -9, maxX: 16, maxZ: 9 }, LODGE.y + 8);
+    for (const p of PLATFORMS) cover(p.frame, { minX: -7.48, maxX: 7.48, minZ: -5.7, maxZ: 5.7 }, p.y + 8.65);
     for (const b of harbourBuildings) cover(IDENTITY, b, b.h);
     for (const w of WORKSHOPS) cover(IDENTITY, w, w.height);
     const drum = (cx: number, cz: number, r: number, y: number) => {

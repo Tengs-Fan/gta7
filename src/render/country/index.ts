@@ -17,6 +17,12 @@ import { facadeTexturesOf } from '../city/facadeShader';
 import type { WindUniforms } from '../props';
 import { COUNTRY_CELL, COUNTRY_FOG_MARGIN, COUNTRY_NEAR, CROP_RING, FLOWER_RING, type FlowerRing, type QualityTier } from '../quality';
 import { spatialGeometry, StaticVisibility, useStaticBounds } from '../spatial';
+import { buildSkyTram } from './skyTram';
+import { buildAlpine } from './alpine';
+import { buildKestrelSafety } from './kestrelSafety';
+import { buildKestrelDeck } from './kestrelDeck';
+import { buildKestrelLodge } from './kestrelLodge';
+import { LODGE } from '../../world/country/kestrelRoute';
 import { buildBridge } from './bridge';
 import { buildHarbour } from './harbour';
 import { buildHall } from './tideglassHall';
@@ -121,7 +127,9 @@ export class CountryView {
     if (world.layout.plan.name === 'lakefront') {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
       buildHarbour(this);
-      this.animated.push(buildHall(this));
+      buildAlpine(this);
+      this.animated.push(buildKestrelDeck(this), buildKestrelSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
+      this.animated.push(buildSkyTram(this), buildHall(this));
       const maps = city.materials.facadeWalls.slice(wall).flatMap(facadeTexturesOf);
       // Some sheets are both the colour and night map, or shared with a second batch.
       for (const t of new Set([...maps, ...city.kitTextures.slice(sheet)])) {
@@ -299,6 +307,7 @@ export class CountryView {
     const mats = new Set<THREE.Material>();
     this.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
+      if (o instanceof THREE.InstancedMesh) o.dispose();
       geos.add(o.geometry);
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) mats.add(m);
     });

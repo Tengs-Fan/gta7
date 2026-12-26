@@ -45,7 +45,7 @@ export class PhotoCamera {
     this.viewPitch = Math.asin(dir.y);
     this.flying = p.state === 'inFlight';
     if (this.flying) {
-      this.subject.copy(ctl.flight.frame.position);
+      this.subject.copy((sim.activities.job?.kind === 'skyTram' ? ctl.tram : ctl.flight).frame.position);
       this.subject.y += 2.1;
       this.range = Math.max(22, this.subject.distanceTo(camera.position));
       this.eye = this.subject.y;

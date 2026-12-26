@@ -1573,7 +1573,10 @@ export class GameRenderer {
     seated.front = inside ? streetcarFront(inside) : -1;
     const flight = sim?.activities.job?.kind === 'westwind' ? sim.activities.job : null;
     const cabin = flight && this.cameraCtl.flight.cabin && (!photo || photo.forward);
+    const tram = sim?.activities.job?.kind === 'skyTram';
+    const windowSeat = tram && this.cameraCtl.tram.cabin && (!photo || photo.forward);
     this.rain.shelter(cabin ? [{ pos: flight.pose, heading: flight.pose.heading, halfL: 2.9 }]
+      : windowSeat ? [{ pos: this.me(sim!).pos(), heading: this.me(sim!).character.heading, halfL: 2.12 }]
       : inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
     // Riding AzurLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
@@ -1649,7 +1652,7 @@ export class GameRenderer {
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
       // Scoped, in a streetcar's seat, or riding AzurLink (he waits out of sight at the far station), the player is not drawn.
-      const hidePlayer = flight || (photo ? photo.hidePlayer : this.cameraCtl.scoped || riding || inside);
+      const hidePlayer = flight || windowSeat || (photo ? photo.hidePlayer : this.cameraCtl.scoped || riding || inside);
       this.crowd.scopeHiddenId = hidePlayer ? this.me(sim).character.id : -1;
       this.crowd.view(cam, this.bufferSize.y, this.env.night, this.software ? 'low' : this.quality, this.env.keyDir);
       this.crowd.weather = weather;
@@ -1663,7 +1666,7 @@ export class GameRenderer {
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
-      const filmed = !!photo || !!flight || !!sim.missions.scene || !!sim.missions.opening;
+      const filmed = !!photo || !!flight || tram || !!sim.missions.scene || !!sim.missions.opening;
       // A new player's first job has one mark to go to: the safehouse's rings come after it.
       const firstJob = sim.missions.active?.def.id === 'wheels';
       this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(firstJob && (m.kind === 'save' || m.kind === 'garage')) && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
