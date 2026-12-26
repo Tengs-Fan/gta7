@@ -60,7 +60,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   // The cross in the middle, where the keyboard and a pad set the waypoint: the view centre (cx, cz) is
   // drawn at the middle of the canvas, which fills the screen, so CSS puts it there at any pixel ratio.
   el.appendChild(h('div', 'map-cross'));
-  el.appendChild(h('div', 'map-title', escapeHtml(title)));
+  const mapTitle = el.appendChild(h('div', 'map-title', escapeHtml(title)));
   const button = (parent: HTMLElement, cls: string, action: () => void) => {
     const btn = parent.appendChild(h('button', cls));
     // Keep keyboard focus in the game. Enter always drops a pin, even after clicking a control.
@@ -422,11 +422,12 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   let pointerAt: { x: number; y: number } | null = null;
   /** This frame's icons and where they are drawn (CSS px), the topmost last. */
   let drawn: Array<{ b: Blip; x: number; y: number }> = [];
+  const hitRadius = (b: Blip) => Math.max(6, blipReach(b.shape, MAP_BLIP) + 2);
   const showTip = () => {
     const at = aim === 'cross' ? { x: vw / 2, y: vh / 2 } : pointerAt;
     // Within the icon as drawn (at least 6 px for the small ones), topmost first, each kind and place once.
     const hits = new Map<string, Blip>();
-    if (at) for (const d of [...drawn].reverse()) if (Math.hypot(d.x - at.x, d.y - at.y) <= Math.max(6, blipReach(d.b.shape, MAP_BLIP) + 2)) hits.set(`${d.b.kind}|${d.b.detail ?? ''}`, d.b);
+    if (at) for (const d of [...drawn].reverse()) if (Math.hypot(d.x - at.x, d.y - at.y) <= hitRadius(d.b)) hits.set(`${d.b.kind}|${d.b.detail ?? ''}`, d.b);
     const key = [...hits.keys()].join('\n');
     if (key !== tipKey) {
       tipKey = key;
@@ -594,10 +595,28 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     drawBearing();
     showTip();
   };
-  /** Sets a waypoint at a point of the world, or clears the one within 16 px of it on the map. */
-  const toggleWaypointAt = (w: { x: number; z: number }) => {
+  /** The cross and clicks use the same visible places as the tooltip. A few pixels at a pier can land in water. */
+  const toggleWaypointAt = (x: number, y: number) => {
+    // Pointer capture can release over a control. Check the hit and the icon centre, only on confirmation.
+    const { left, top } = canvas.getBoundingClientRect();
+    const controls = [mapTitle, panel, legend, hint, focus, ruler, routeInfo, bearing].map(e => e.getBoundingClientRect());
+    const visible = (x: number, y: number) => x >= 0 && x < vw && y >= 0 && y < vh &&
+      !controls.some(r => x + left >= r.left && x + left < r.right && y + top >= r.top && y + top < r.bottom);
+    if (!visible(x, y)) return;
+    let nearest: Blip | undefined;
+    let best = Infinity;
+    for (const d of drawn) {
+      // Live markers (including the player's truck) can move. Prefer the nearest static icon, topmost on a tie.
+      if (!d.b.category || d.b.kind === 'truck') continue;
+      const distance = Math.hypot(d.x - x, d.y - y);
+      if (distance > best || distance > hitRadius(d.b) || !visible(d.x, d.y)) continue;
+      nearest = d.b;
+      best = distance;
+    }
+    const w = nearest ? { x: nearest.x, z: nearest.z } : toWorld(x, y);
     const cur = menus.host.waypoint();
-    if (cur && Math.hypot(cur.x - w.x, cur.z - w.z) * scale() < 16) menus.host.setWaypoint(null);
+    // Adjacent icons can be less than 16 px apart. Selecting the other one should move the pin there.
+    if (cur && (nearest ? cur.x === w.x && cur.z === w.z : Math.hypot(cur.x - w.x, cur.z - w.z) * scale() < 16)) menus.host.setWaypoint(null);
     else menus.host.setWaypoint(w);
     menus.host.click();
   };
@@ -645,7 +664,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     dragging = false;
     if (moved > 6) return;
     const r = canvas.getBoundingClientRect();
-    toggleWaypointAt(toWorld(e.clientX - r.left, e.clientY - r.top));
+    toggleWaypointAt(e.clientX - r.left, e.clientY - r.top);
   });
   // Steps like the weapon wheel: the first event of a gesture (see WHEEL_GESTURE_GAP) is one
   // 0.5 step whatever its size, so a notch is a step on every platform (4 px on macOS, 53 on
@@ -676,7 +695,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
         menus.pop();
         return;
       }
-      if (ui.confirm) toggleWaypointAt({ x: cx, z: cz });
+      if (ui.confirm) toggleWaypointAt(vw / 2, vh / 2);
       if (ui.camera) toggleMist();
       if (ui.mapChecklist || (ui.padX && pick < 0)) expandChecklist(!checklistOpen);
       if (ui.mapFocus) toggleFocus();

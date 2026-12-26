@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { V2 } from '../../src/core/math';
+import { DEFAULT_SETTINGS, type Settings } from '../../src/settings';
 import { AIR_FARE, boardingPoint } from '../../src/sim/activities/westwind';
-import { gpsRoute, waypointReach } from '../../src/ui/mapRender';
+import { gpsRoute, MAP_CATEGORIES, MapImage, waypointReach } from '../../src/ui/mapRender';
+import { Menus, type MenuHost } from '../../src/ui/menus';
 import { CEDAR_LANDING } from '../../src/world/country/harbour';
 import { SUMMIT } from '../../src/world/country/kestrel';
 import { FLIGHT_TIME, GANGWAY, WESTWIND, flightAt } from '../../src/world/westwind';
+import { FakeElement, installPage, ui } from './fake_dom';
 import { input, makeSim, step, teleport } from './helpers';
 
 function atGate(from: number, multiplayer = false) {
@@ -20,6 +23,77 @@ function press(sim: ReturnType<typeof atGate>, key: 'interact' | 'enterExit') {
 }
 
 describe('Westwind boarding and travel', () => {
+  it('pins the selected pier icon with the stick or mouse, respecting mist, layers and controls', () => {
+    const sim = makeSim({ police: false, ambient: true });
+    installPage();
+    try {
+      let settings = DEFAULT_SETTINGS;
+      let pin: V2 | null = null;
+      const host = {
+        settings: () => settings, applySettings: (s: Settings) => { settings = s; },
+        sim: () => sim, click: () => {}, waypoint: () => pin, setWaypoint: (p: V2 | null) => { pin = p; },
+      } as unknown as MenuHost;
+      const menus = new Menus(new FakeElement('div') as unknown as HTMLElement, host, new MapImage(sim.world));
+      const frame = (keys = {}) => menus.input(ui(keys), 1 / 60, 'pad');
+      const aim = (startX: number, frames: number) => {
+        teleport(sim, startX, 119);
+        step(sim, 0.6); // stream the moored speedboat on approach
+        menus.showMap();
+        for (let i = 0; i < 17; i++) frame();
+        for (let i = 0; i < frames; i++) frame({ panX: -1 });
+        for (let i = 0; i < 2; i++) frame({ panY: -1 });
+        frame();
+        return menus.top!.el as unknown as FakeElement;
+      };
+      const raw = () => {
+        const p = host.waypoint()!;
+        expect(sim.world.waterDepth(p.x, p.z)).toBeGreaterThan(5);
+        host.setWaypoint(null);
+      };
+      // First aim through mist, then repeat from the foot of the pier where the terminal is visible.
+      aim(-2784, 36);
+      frame({ confirm: true });
+      raw();
+      frame({ back: true });
+      const screen = aim(-2894, 18);
+      const canvas = screen.children[0]!;
+      const click = (x: number, y: number) => {
+        for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: y }));
+      };
+      const control = (cls: string) => screen.all().find(e => e.classList.contains(cls))!;
+      expect(control('map-tip').textContent).toContain('Westwind Air');
+      const { x, z } = boardingPoint(1);
+      frame({ confirm: true });
+      expect(host.waypoint()).toEqual({ x, z });
+      click(640, 360);
+      expect(host.waypoint()).toBeNull();
+      click(640, 360);
+      expect(host.waypoint()).toEqual({ x, z });
+      // The nearby anchor and plane overlap at the next zoom. Either can replace the other.
+      frame({ zoomOut: true });
+      frame({ zoomOut: true });
+      frame();
+      click(638, 374);
+      expect(host.waypoint()).toEqual(CEDAR_LANDING);
+      frame({ confirm: true });
+      expect(host.waypoint()).toEqual({ x, z });
+      host.setWaypoint(null);
+      const legend = control('map-legend');
+      const bounds = legend.getBoundingClientRect;
+      legend.getBoundingClientRect = () => ({ left: 642, top: 362, right: 675, bottom: 390, width: 33, height: 28 });
+      click(644, 365);
+      expect(host.waypoint()).toBeNull();
+      click(640, 360); // exposed edge of an icon underneath the panel
+      raw();
+      legend.getBoundingClientRect = bounds;
+      frame({ digit: MAP_CATEGORIES.findIndex(c => c.id === 'places') + 1 });
+      frame({ confirm: true });
+      raw();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('leads pedestrians the length of both decks in either direction, including transfers to the boat and Kestrel', () => {
     const sim = makeSim({ police: false, ambient: false });
     const start = { ...sim.playerPos() }, azur = boardingPoint(0), cedar = boardingPoint(1);
