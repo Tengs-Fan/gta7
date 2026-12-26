@@ -1023,7 +1023,13 @@ export class GameRenderer {
     cam.updateProjectionMatrix();
   }
 
+  cut(): void {
+    this.env.resetExposure();
+    this.waterMirror?.invalidate();
+  }
+
   attach(sim: ViewState, localPlayerId = 0): void {
+    this.cut();
     // Released, not disposed: the warm-up's cube filter stays compiled for the new session's first drive.
     this.localReflections?.release();
     this.drivingView?.setDriverView(false);

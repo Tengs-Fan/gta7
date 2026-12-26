@@ -27,7 +27,8 @@ describe('the title tour', () => {
     const world = sim.world;
     const issues = new Set<string>();
     for (const shot of VIEWS) {
-      tour.prepare(sim);
+      expect(tour.prepare(sim)).toBe(true);
+      expect(tour.prepare(sim)).toBe(false);
       expect(sim.clock.hours).toBeCloseTo(shot.hour);
       expect(sim.weather.overridden).toBe(shot.wet ? 'rain' : 'clear');
       if (!world.isFree(...shot.street, 0.36)) issues.add(shot.name + ' has no clear pavement');

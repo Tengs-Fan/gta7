@@ -935,7 +935,7 @@ export class Game {
       else this.menus.input(fi.ui, dt, fi.device);
       this.net?.client.frame(dt, null);
       // A menu selection may have started a game. Never move the new player.
-      if (this.mode === 'title') cam.titleTour?.prepare(this.sim);
+      if (this.mode === 'title' && cam.titleTour?.prepare(this.sim)) this.renderer.cut();
       const inp = neutralInput();
       inp.aimOrigin = { x: cam.camera.position.x, y: cam.camera.position.y, z: cam.camera.position.z };
       const d = cam.aimRay().dir;

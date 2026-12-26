@@ -1247,6 +1247,11 @@ export class Environment {
     (u.uBoltTop!.value as THREE.Vector3).set(first.x * first.z, this.deck.base, first.y * first.z).normalize();
   }
 
+  /** On a cut, expose the new location immediately. Keep adapting while walking. */
+  resetExposure(): void {
+    this.eyeOpen = 0;
+  }
+
   /**
    * Updates lighting for the given time of day and weather (clear when absent), and moves the shadow frustum with the
    * camera focus. `flash` (0..1) is the lightning flash; the caller leaves it 0 when flashes are turned off.

@@ -65,6 +65,8 @@ export function showTitle(ctx: MenuCtx, notice?: string): void {
     tour!.change(direction);
     ctx.host.click();
     paint();
+    // Keyboard input arrives after tick. Cover this frame too.
+    if (!ctx.host.settings().reducedMotion) el.style.setProperty('--cut', '1');
   };
   const arrow = (direction: 1 | -1) => {
     const button = h('button', direction === 1 ? 'tour-next' : 'tour-prev');

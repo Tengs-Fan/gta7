@@ -73,10 +73,10 @@ export class TitleTour {
     if (this.elapsed >= SHOT_SECONDS) this.change(1);
   }
 
-  /** Once per cut, before stepping the ambient sim. */
-  prepare(sim: Sim): void {
+  /** Before stepping the ambient sim. True on the first frame of a location. */
+  prepare(sim: Sim): boolean {
     const shot = this.view;
-    if (shot === this.placed) return;
+    if (shot === this.placed) return false;
     this.placed = shot;
     const [x, z] = shot.street;
     const p = sim.player;
@@ -88,6 +88,7 @@ export class TitleTour {
     sim.weather.override(shot.wet ? 'rain' : 'clear', 0);
     sim.weather.state.wet = shot.wet ? 1 : 0;
     sim.populate();
+    return true;
   }
 
   frame(camera: PerspectiveCamera): void {

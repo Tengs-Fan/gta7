@@ -114,6 +114,13 @@ describe('the water mirror', () => {
     expect(u.uBankTex.value).toBe(texture);
     expect(texture.generateMipmaps).toBe(true);
     expect(u.uWetDepth.value).toBe(1);
+    // A change of location or time must drop the projection immediately.
+    pass.invalidate();
+    expect(u.uBankOn.value).toBe(0);
+    expect(u.uWetDepth.value).toBe(0);
+    draw();
+    expect(u.uBankOn.value).toBe(1);
+    expect(u.uWetDepth.value).toBe(1);
     pass.setSize(1920, 1080);
     expect(u.uBankOn.value).toBe(0);
     expect(u.uWetDepth.value).toBe(0);
@@ -127,7 +134,7 @@ describe('the water mirror', () => {
     draw();
     pass.wet = 0;
     draw();
-    expect(setRenderTarget).toHaveBeenCalledTimes(5);
+    expect(setRenderTarget).toHaveBeenCalledTimes(6);
     expect(u.uBankOn.value).toBe(0);
     expect(u.uWetDepth.value).toBe(0);
     pass.dispose();

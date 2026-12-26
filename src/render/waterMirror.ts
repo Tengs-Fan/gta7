@@ -165,6 +165,11 @@ export class WaterMirrorPass extends Pass {
 
   override setSize(width: number, height: number): void {
     this.target.setSize(Math.max(1, Math.round(width * MIRROR_SHARE)), Math.max(1, Math.round(height * MIRROR_SHARE)));
+    this.invalidate();
+  }
+
+  /** The stored projection belongs to the camera and weather before a cut. */
+  invalidate(): void {
     this.u.uBankOn.value = 0;
     this.u.uWetDepth.value = 0;
   }
@@ -213,9 +218,8 @@ export class WaterMirrorPass extends Pass {
   }
 
   override dispose(): void {
-    this.u.uBankOn.value = 0;
+    this.invalidate();
     this.u.uBankTex.value = null;
-    this.u.uWetDepth.value = 0;
     this.target.dispose();
     this.copy.dispose();
     this.quad.dispose();
