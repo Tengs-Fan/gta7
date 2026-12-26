@@ -206,6 +206,7 @@ const ARC_MERGE = 0.35;
 
 export class Hud {
   readonly root: HTMLDivElement;
+  mapMist = true;
   private readonly el: Record<string, HTMLElement> = {};
   private readonly radar: HTMLCanvasElement;
   private readonly radarCtx: CanvasRenderingContext2D;
@@ -1515,6 +1516,8 @@ export class Hud {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.map.canvas, 0, 0);
     ctx.drawImage(this.map.turf, this.map.turfX, this.map.turfZ);
+    const chart = this.mapMist ? exploration(sim, this.me(sim)) : null;
+    chart?.shadeRadar(ctx, p, W / (2 * zoom), this.map, MAP_SCALE);
     drawPoliceOverlay(ctx, sim, this.map, time, zoom / MAP_SCALE, this.localPlayerId);
     drawRegattaCourse(ctx, sim, this.map, zoom / MAP_SCALE);
     // GPS route to the waypoint or first objective.
@@ -1585,6 +1588,7 @@ export class Hud {
         if (!b.sticky) continue;
         s = { x: cx + (dx / d) * range, y: cy + (dy / d) * range };
       }
+      if (chart && !chart.shows(b)) continue;
       drawBlip(ctx, b, s.x, s.y, b.shape === 'dot' ? 9 : 14);
     }
     // North marker.

@@ -8,7 +8,7 @@ import { QUAY } from '../../world/country/harbour';
 import { clamp } from '../../core/math';
 import { WHEEL_GESTURE_GAP, WHEEL_STEP } from '../../input/input';
 import { padGlyph, type InputDevice } from '../glyphs';
-import { exploration, paintMist } from '../exploration';
+import { exploration, paintMist, paperMist } from '../exploration';
 import { escapeHtml, routeMetres } from '../hud';
 import { COMPLETION_GROUP_NAMES, COMPLETION_GROUPS, completionPercent, completionRows } from '../../sim/completion';
 import {
@@ -507,8 +507,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       if (b.kind === 'packageFound' && !hunt) continue;
       if (overview && b.kind === 'safehouse' && b.x < sim.world.layout.bounds.landMinX) continue; // keep the market visible next door
       if (overview && b.category && b.category !== 'missions' && b.category !== 'activities' && b.kind !== 'truck' && b.kind !== 'safehouse' && b.kind !== 'hospital') continue;
-      // Contacts, active objectives, waypoints, live markers and your own truck remain usable in the mist.
-      if (fog && b.category && b.category !== 'missions' && b.kind !== 'truck' && !chart.known(b)) continue;
+      if (fog && !chart.shows(b)) continue;
       drawn.push({ b, x: vw / 2 + (b.x - cx) * k, y: vh / 2 + (b.z - cz) * k });
     }
     // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and with SHEET_SPARE of it
@@ -536,7 +535,8 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       const names = regional
         ? [...places.filter((p) => p.kind === 'region').map((p) => ({ ...p, until: Infinity })), { text: 'Saint-Azur', x: cx0, z: cz0, size: 17, kind: 'region' as const, from: 0 }]
         : turf ? [...places, ...gangs] : places;
-      paintNames(s, { cx, cz, k, w, h }, names, runs, marks);
+      const charted = fog ? paperMist(chart, k).charted : undefined;
+      paintNames(s, { cx, cz, k, w, h, charted }, names, runs, marks);
       if (route.length > 1) {
         s.lineJoin = 'round';
         s.lineCap = 'round';
@@ -551,16 +551,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
         s.stroke();
       }
       // Keep turns through unexplored streets behind the mist. The destination pin stays visible.
-      if (fog) {
-        paintMist(s, chart, cx, cz, k, w, h);
-        // The names on the highway signs are public. Only the broad region names show through on the overview.
-        if (regional) {
-          s.save();
-          s.globalAlpha = 0.63;
-          paintNames(s, { cx, cz, k, w, h }, names, [], marks);
-          s.restore();
-        }
-      }
+      if (fog) paintMist(s, chart, cx, cz, k, w, h);
     }
     // Laid on whole pixels of the screen, or a pan would blur it.
     const onPixel = (v: number, scale: number) => Math.round(v * scale) / scale;

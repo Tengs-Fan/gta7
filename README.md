@@ -107,7 +107,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   The Viper 600 pulls a wheelie at full throttle below about 12 m/s; a boat steers only with way on, has no handbrake and no street runs, and you board it from the pier or climb in from the water with F.
 - In multiplayer the same keys apply (see [Multiplayer](#multiplayer-optional)).
   There the phone key, Tab (D-pad right), lists the room's players instead, and T at a course start, or pause > STREET RUNS, opens a head-to-head Street Run for the room.
-- The map opens on the streets around you. Press F or click the left stick to see the region, then again to find yourself. The overview names Saint-Azur, Les Collines County, Les Collines Valley, Cedar Harbour and Mount Kestrel through the mist.
+- The map opens on the streets around you. Press F or click the left stick to see the region, then again to find yourself. Roads, landmarks and place names appear as you explore.
   Click to set a waypoint, or use Enter, Space or A at the center cross. The purple line previews your GPS route on explored streets. Click its distance or set the same waypoint again to clear it.
   A small arrow points toward an offscreen destination. Click it to jump there on the map.
   Click **Checklist** or press C to show your progress. On a controller use X without a legend row selected.

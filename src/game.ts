@@ -406,6 +406,7 @@ export class Game {
     this.renderer.cameraCtl.reducedMotion = s.reducedMotion;
     this.renderer.resolutionScale = s.resolutionScale;
     this.input.keymap.set(s.bindings);
+    this.hud.mapMist = s.mapLayers.mist !== false;
     if (s.frameMonitor) this.frameMonitor ??= new FrameMonitor(this.hud.root);
     else if (this.frameMonitor) {
       this.frameMonitor.el.remove();

@@ -2,13 +2,14 @@
 // appearance of the mist and the size of the revealed neighbourhood can change independently.
 
 import { highBenchmark } from '../benchmark/mode';
-import { lerp, smoothstep, type V2 } from '../core/math';
+import { clamp, lerp, smoothstep, type V2 } from '../core/math';
 import { skyNoise, SKY_NOISE_SIZE } from '../render/skyNoise';
 import type { PlayerView, ViewState } from '../sim/viewState';
-import { WATER_Y } from '../world/constants';
 import type { StaticWorld } from '../world/staticWorld';
+import type { Blip, MapImage } from './mapRender';
 
 const STEP = 32; // metres between trail samples on the chart
+const KNOWN = 192;
 const REACH = 255; // beyond the feathered edge
 const PAD = Math.ceil(REACH / STEP);
 
@@ -19,9 +20,9 @@ export class Exploration {
   private readonly width: number;
   private readonly height: number;
   private readonly distance: Uint8Array;
-  private relief?: Uint8Array;
+  private radar?: { image: HTMLCanvasElement; mask: ImageData; x: number; z: number; visits: number };
 
-  constructor(private readonly world: StaticWorld, private readonly key?: string) {
+  constructor(world: StaticWorld, private readonly key?: string) {
     const b = world.layout.bounds;
     this.x0 = Math.floor(b.worldMinX / STEP) - PAD;
     this.z0 = Math.floor(b.worldMinZ / STEP) - PAD;
@@ -63,46 +64,54 @@ export class Exploration {
     } catch { /* Keep the session chart when storage is full. */ }
   }
 
-  // Cooler clouds over open water, a warm bank along each shore and a brighter haze on the ridges.
-  // Sample the relief on first opening, never in gameplay or per pixel.
-  land(x: number, z: number): number {
-    if (!this.relief) {
-      const w = this.width;
-      const land = new Uint8Array(this.distance.length);
-      for (let j = 0; j < this.height; j++) {
-        for (let i = 0; i < w; i++) {
-          const y = this.world.baseGround((this.x0 + i) * STEP, (this.z0 + j) * STEP);
-          land[j * w + i] = y < WATER_Y ? 0 : 155 + 100 * smoothstep(1, 30, y);
-        }
-      }
-      // Diffuse the shore through a 3x3 tent filter once. The 32 m survey cells used to show as steps
-      // all round the coast. This only colours the fog, leaving discovery distances and the real shoreline alone.
-      this.relief = new Uint8Array(land.length);
-      const row = (i: number) => land[i - 1]! + 2 * land[i]! + land[i + 1]!;
-      for (let j = 1; j < this.height - 1; j++) {
-        for (let i = j * w + 1; i < (j + 1) * w - 1; i++) this.relief[i] = (row(i - w) + 2 * row(i) + row(i + w)) / 16;
-      }
-    }
-    return this.sample(this.relief, x, z, 0) / 255;
-  }
-
-  private sample(d: Uint8Array, x: number, z: number, outside: number): number {
+  distanceToTrail(x: number, z: number): number {
     const u = x / STEP - this.x0;
     const v = z / STEP - this.z0;
     const i = Math.floor(u);
     const j = Math.floor(v);
-    if (i < 0 || j < 0 || i + 1 >= this.width || j + 1 >= this.height) return outside;
+    if (i < 0 || j < 0 || i + 1 >= this.width || j + 1 >= this.height) return REACH;
     const a = i + j * this.width;
     const b = a + this.width;
+    const d = this.distance;
     return lerp(lerp(d[a]!, d[a + 1]!, u - i), lerp(d[b]!, d[b + 1]!, u - i), v - j);
   }
 
-  distanceToTrail(x: number, z: number): number {
-    return this.sample(this.distance, x, z, REACH);
+  known(p: V2): boolean {
+    return this.distanceToTrail(p.x, p.z) <= KNOWN;
   }
 
-  known(p: V2): boolean {
-    return this.distanceToTrail(p.x, p.z) <= 192;
+  /** Live guidance and the player's own truck remain usable beyond the chart. */
+  shows(b: Blip): boolean {
+    return !b.category || b.category === 'missions' || b.kind === 'truck' || this.known(b);
+  }
+
+  /** At speed the radar can see 244m ahead. Keep a small mask underneath its GPS, rebuilt
+   * only on new ground or when leaving the tile. The ordinary walking view fits inside it. */
+  shadeRadar(ctx: CanvasRenderingContext2D, p: V2, radius: number, map: MapImage, scale: number): void {
+    if (radius + this.distanceToTrail(p.x, p.z) < 160) return;
+    const cell = 8, side = 80, half = cell * side / 2;
+    if (!this.radar) {
+      const image = document.createElement('canvas');
+      image.width = image.height = side;
+      this.radar = { image, mask: ctx.createImageData(side, side), x: 0, z: 0, visits: -1 };
+    }
+    const tile = this.radar;
+    if (tile.visits !== this.size || Math.max(Math.abs(p.x - tile.x), Math.abs(p.z - tile.z)) + radius > half) {
+      tile.visits = this.size;
+      tile.x = Math.round(p.x / cell) * cell;
+      tile.z = Math.round(p.z / cell) * cell;
+      const d = tile.mask.data;
+      for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+        const a = (j * side + i) * 4;
+        const dist = this.distanceToTrail(tile.x - half + (i + 0.5) * cell, tile.z - half + (j + 0.5) * cell);
+        d[a] = 17;
+        d[a + 1] = 35;
+        d[a + 2] = 47;
+        d[a + 3] = 255 * smoothstep(160, KNOWN - cell * Math.SQRT2, dist);
+      }
+      tile.image.getContext('2d')!.putImageData(tile.mask, 0, 0);
+    }
+    ctx.drawImage(tile.image, (tile.x - half - map.minX) * scale, (tile.z - half - map.minZ) * scale, half * 2 * scale, half * 2 * scale);
   }
 }
 
@@ -119,8 +128,29 @@ export function exploration(sim: ViewState, me: PlayerView): Exploration {
   return chart;
 }
 
-/** Printed once with each map sheet, using the sky's existing cloud textures at two world scales.
- * The map's fine lettering stays sharp underneath this softer, lower-resolution layer. */
+// Use the same feather for the printed chart and the placement of whole words along its roads.
+export function paperMist(chart: Exploration, k: number) {
+  const { fbm } = skyNoise();
+  const mask = SKY_NOISE_SIZE - 1;
+  const grain = (x: number, z: number) => fbm[(Math.floor(x) & mask) + (Math.floor(z) & mask) * SKY_NOISE_SIZE]! - 128;
+  const wave = (u: number, v: number) => {
+    const x = Math.floor(u), z = Math.floor(v);
+    return lerp(lerp(grain(x, z), grain(x + 1, z), u - x), lerp(grain(x, z + 1), grain(x + 1, z + 1), u - x), v - z);
+  };
+  // Allow for bilinear filtering when stretching a mask texel to three display pixels.
+  const edge = KNOWN - Math.min(40, 4.25 / k);
+  const opacity = (x: number, z: number): number => {
+    const dist = chart.distanceToTrail(x, z);
+    if (dist >= edge) return 1;
+    if (dist < edge - 84) return 0;
+    const swell = wave(x / 4 + z / 12, z / 4 - x / 12);
+    const drift = clamp(swell * 0.55 + grain(x, z) * 0.13, -24, 24);
+    return smoothstep(edge - 60 + drift, Math.min(edge, edge - 9 + drift * 0.6), dist);
+  };
+  return { grain, opacity, charted: (x: number, z: number) => opacity(x, z) < 0.34 };
+}
+
+/** Uncharted paper, printed once per sheet. The colour and grid have no access to world relief. */
 export function paintMist(ctx: CanvasRenderingContext2D, chart: Exploration, cx: number, cz: number, k: number, w: number, h: number): void {
   const layer = document.createElement('canvas');
   layer.width = Math.ceil(w / 3);
@@ -129,28 +159,39 @@ export function paintMist(ctx: CanvasRenderingContext2D, chart: Exploration, cx:
   const c = layer.getContext('2d')!;
   const img = c.createImageData(width, height);
   const d = img.data;
-  const { base, fbm, detail } = skyNoise();
-  const mask = SKY_NOISE_SIZE - 1;
-  const tile = (x: number, z: number) => (Math.floor(x) & mask) + (Math.floor(z) & mask) * SKY_NOISE_SIZE;
+  const { opacity, grain } = paperMist(chart, k);
   for (let j = 0; j < height; j++) {
     const z = cz + ((j + 0.5) / height - 0.5) * h / k;
     for (let i = 0; i < width; i++) {
       const x = cx + ((i + 0.5) / width - 0.5) * w / k;
-      const dist = chart.distanceToTrail(x, z);
-      if (dist < 125) continue;
-      const a = tile(x / 6, z / 4);
-      const b = tile((x + z) / 2, (z - x) / 2);
-      const wisps = tile((x - z * 0.32) / 3, (z + x * 0.28) / 1.1);
-      const cloud = (base[a]! * 0.43 + fbm[a]! * 0.23 + detail[b]! * 0.16 + fbm[wisps]! * 0.18) / 255;
+      const alpha = opacity(x, z);
+      if (!alpha) continue;
       const p = (i + j * width) * 4;
-      // Disturb the shoreline just enough to hide the coarse relief grid in drifting banks of cloud.
-      const land = chart.land(x + (fbm[a]! - 127) * 0.38, z + (base[a]! - 127) * 0.32);
-      d[p] = 53 + cloud * 96 + land * 103;
-      d[p + 1] = 97 + cloud * 83 + land * 66;
-      d[p + 2] = 119 + cloud * 76 + land * 35;
-      d[p + 3] = 255 * smoothstep(155, 225, dist + (cloud - 0.5) * 60);
+      const tint = 70 * alpha * (1 - alpha) + grain(x * k, z * k) * 0.035;
+      d[p] = 45 + tint;
+      d[p + 1] = 79 + tint;
+      d[p + 2] = 92 + tint;
+      d[p + 3] = 255 * alpha;
     }
   }
   c.putImageData(img, 0, 0);
+  // Faint survey lines give a point of reference while panning across blank paper.
+  const step = [10, 20, 50, 100, 200, 500, 1000].find(n => n * k >= 90) ?? 2000;
+  const pitch = step * k;
+  const x0 = w / 2 - cx * k;
+  const z0 = h / 2 - cz * k;
+  c.scale(width / w, height / h);
+  c.globalCompositeOperation = 'source-atop';
+  c.strokeStyle = '#c2e8e921';
+  c.beginPath();
+  for (let x = x0 - Math.floor(x0 / pitch) * pitch; x < w; x += pitch) {
+    c.moveTo(x, 0);
+    c.lineTo(x, h);
+  }
+  for (let z = z0 - Math.floor(z0 / pitch) * pitch; z < h; z += pitch) {
+    c.moveTo(0, z);
+    c.lineTo(w, z);
+  }
+  c.stroke();
   ctx.drawImage(layer, 0, 0, w, h);
 }

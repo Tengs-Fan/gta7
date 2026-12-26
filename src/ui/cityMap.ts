@@ -935,13 +935,15 @@ export interface MapView {
   k: number;
   w: number;
   h: number;
+  /** On the paused map a name can be wider than the strip of discovered land. */
+  charted?: (x: number, z: number) => boolean;
 }
 
 type Box = readonly [x0: number, y0: number, x1: number, y1: number];
 const hits = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 /** Letters `text` along a line of screen points from `s` px on it, upright; false when it bends too sharply there for letters. */
-function letterAlong(ctx: Ctx, text: string, p: readonly number[], s: number, gap: number, draw: boolean, taken: Box[], size: number): boolean {
+function letterAlong(ctx: Ctx, text: string, p: readonly number[], s: number, gap: number, draw: boolean, taken: Box[], size: number, legible?: (x: number, y: number) => boolean): boolean {
   const widths = [...text].map((c) => ctx.measureText(c).width + gap);
   const total = widths.reduce((a, w) => a + w, 0);
   const at = (d: number): { x: number; y: number; a: number } | null => {
@@ -967,6 +969,7 @@ function letterAlong(ctx: Ctx, text: string, p: readonly number[], s: number, ga
     const q0 = at(back ? s + total - m - 5 : s + m - 5);
     const q1 = at(back ? s + total - m + 5 : s + m + 5);
     if (!q0 || !q1) return false;
+    if (legible && !legible(q0.x, q0.y)) return false;
     let turn = Math.atan2(q1.y - q0.y, q1.x - q0.x);
     if (back) turn += Math.PI;
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -999,7 +1002,9 @@ const SHALLOW = 'rgba(200, 226, 230, 0.55)';
  * will be drawn over the names (px): a district's name moves up or down off them, a street's along the street.
  */
 export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[], runs: readonly NamedRun[], marks: ReadonlyArray<{ x: number; y: number; r: number }> = []): void {
-  const { cx, cz, k, w, h } = view;
+  const { cx, cz, k, w, h, charted } = view;
+  const legible = charted && ((x: number, y: number) => charted(cx + (x - w / 2) / k, cz + (y - h / 2) / k));
+  const fits = ([l, t, r, b]: Box) => !legible || (legible(l, t) && legible(l, b) && legible(r, t) && legible(r, b));
   const X = (x: number) => w / 2 + (x - cx) * k;
   const Y = (z: number) => h / 2 + (z - cz) * k;
   const icons = marks.map(({ x, y, r }): Box => [x - r, y - r, x + r, y + r]);
@@ -1012,6 +1017,7 @@ export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[]
     if ('letterSpacing' in ctx) ctx.letterSpacing = `${px}px`;
   };
   const drawPlace = (p: PlaceName) => {
+    if (charted && !charted(p.x, p.z)) return;
     const x = X(p.x);
     let y = Y(p.z);
     const water = p.kind === 'water';
@@ -1027,7 +1033,7 @@ export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[]
     if (p.kind !== 'water') {
       const free = [0, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6, 3.2, -3.2].find(d => {
         const box = boxAt(y + d * p.size);
-        return !icons.some(t => hits(t, box)) && !taken.some(t => hits(t, box));
+        return fits(box) && !icons.some(t => hits(t, box)) && !taken.some(t => hits(t, box));
       });
       // Keep the neighbourhood even on a crowded chart. Smaller labels can wait until the next zoom.
       if (free === undefined && p.kind === 'place') return;
@@ -1035,6 +1041,7 @@ export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[]
     }
     const box = boxAt(y);
     if (box[2] < 0 || box[0] > w || box[3] < 0 || box[1] > h) return;
+    if (!fits(box)) return;
     taken.push(box);
     ctx.lineWidth = p.size * (water ? 0.18 : 0.26);
     ctx.strokeStyle = water ? SHALLOW : PAPER.halo;
@@ -1068,7 +1075,8 @@ export function paintNames(ctx: Ctx, view: MapView, places: readonly PlaceName[]
           if (s < 8 || s + long > total - 8) continue;
           const mid = pointOn(pts, s + long / 2);
           if (mid.x < -60 || mid.x > w + 60 || mid.y < -60 || mid.y > h + 60) break;
-          if (letterAlong(ctx, text, pts, s, 0.6, true, taken, size)) break;
+          if (legible && !legible(mid.x, mid.y)) continue;
+          if (letterAlong(ctx, text, pts, s, 0.6, true, taken, size, legible)) break;
         }
       }
     }
