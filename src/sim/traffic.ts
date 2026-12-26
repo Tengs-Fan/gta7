@@ -446,7 +446,7 @@ export class TrafficSystem {
     const x = laneX(lane, s);
     const z = laneZ(lane, s);
     const d = Math.hypot(x - pp.x, z - pp.z);
-    if (d > LINK_FAR || sim.isVisible(x, 1, z, LINK_FAR) || !this.isClear(x, z, 11)) return;
+    if (d > LINK_FAR || sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z, LINK_FAR) || !this.isClear(x, z, 11)) return;
     const k = countryKind(trafficBike(rng.weighted(TRAFFIC_MIX), x, z), x, z);
     const v = sim.spawnVehicle(k, x, z, laneHeading(lane, s), rng.pick(VEHICLE_SPECS[k].colors));
     v.owner = 'traffic';
@@ -811,8 +811,9 @@ export class TrafficSystem {
       // (A stop sign holds its traffic like a red light.)
       const red = sim.roads.signalState(lane.to, axisOf(lane.dir), sim.time) !== 'green' || sim.roads.stopsAt(lane);
       if (red && this.anchor.wanted.level > 0 && (ahead || this.aheadPath.has(lane) || this.aheadCross.has(lane))) continue;
-      // Spawn ranges lie inside the fog-free distance: never pop a car into view (but see ROAD_AHEAD).
-      if (!this.arriving && sim.isVisible(x, 1, z, open ? ROAD_AHEAD[0] - 12 : undefined)) continue;
+      // Test at the height where spawnVehicle places the car. A ray to sea level
+      // hits a rising bridge deck and hides even a lane in plain sight.
+      if (!this.arriving && sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z, open ? ROAD_AHEAD[0] - 12 : undefined)) continue;
       if (!this.isClear(x, z, 11)) continue;
       let k = kind ?? countryKind(trafficBike(sim.rng.weighted(TRAFFIC_MIX), x, z), x, z);
       if (k === 'bus' && !throughAvenues(sim.roads).has(lane)) k = 'sedan';
@@ -826,7 +827,7 @@ export class TrafficSystem {
         x = laneX(lane, s);
         z = laneZ(lane, s);
         const dq = Math.hypot(x - pp.x, z - pp.z);
-        if (dq < aheadMin || dq > aheadMax || (!this.arriving && sim.isVisible(x, 1, z)) || !this.isClear(x, z, 11)) continue;
+        if (dq < aheadMin || dq > aheadMax || (!this.arriving && sim.isVisible(x, sim.world.groundHeight(x, z) + 1, z)) || !this.isClear(x, z, 11)) continue;
         if (others && sim.distToPlayer(x, z) < aheadMin) continue;
       }
       const v = sim.spawnVehicle(k, x, z, laneHeading(lane, s));
@@ -905,7 +906,10 @@ export class TrafficSystem {
       if (d > 175 || d < (this.arriving ? ARRIVE_PARKED : 35)) continue;
       if (i >= show.first && i < show.end ? !open || hash(i) % 100 >= DRIVE_IN_FILL : hash(i) % 100 >= 55) continue;
       // Several players: no higher than a moving car's check either (a roof can show over a wall).
-      if (!this.arriving && (sim.isVisible(s.x, 0.5, s.z) || (multi && sim.isVisible(s.x, 1, s.z)))) continue;
+      if (!this.arriving) {
+        const y = sim.world.groundHeight(s.x, s.z);
+        if (sim.isVisible(s.x, y + 0.5, s.z) || (multi && sim.isVisible(s.x, y + 1, s.z))) continue;
+      }
       if (!this.isClear(s.x, s.z, BAY_SPACING)) continue;
       const kind = countryKind(parkedBike(PARKED_MIX[hash(i * 7 + 3) % PARKED_MIX.length]![0], i), s.x, s.z);
       if (!clearOfVehicles(sim, kind, s.x, s.z, s.heading)) continue;

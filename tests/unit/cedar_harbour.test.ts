@@ -96,6 +96,25 @@ describe('Cedar Harbour', () => {
     expect(v.drivable).toBe(true);
   });
 
+  it('keeps traffic from appearing on a visible stretch of the rising bridge', () => {
+    const sim = makeSim({ ambient: false, police: false });
+    const x = -2290, z = 114;
+    teleport(sim, x, z);
+    Object.assign(sim.cam, { x, y: w.groundHeight(x, z) + 1.26, z });
+    Object.assign(sim.camDir, { x: -1, y: 0, z: 0 });
+    expect(sim.isVisible(-2372, 1, z)).toBe(false);
+    expect(sim.isVisible(-2372, w.groundHeight(-2372, z) + 1, z)).toBe(true);
+    let spawned = 0;
+    for (let i = 0; i < 100; i++) {
+      const v = sim.traffic.trySpawnTraffic(45, 135, 'sedan');
+      if (!v) continue;
+      spawned++;
+      expect(sim.isVisible(v.pos.x, v.pos.y + 1, v.pos.z)).toBe(false);
+      sim.removeVehicle(v);
+    }
+    expect(spawned).toBeGreaterThan(0);
+  });
+
   it('supports pedestrian crossings, people and traffic in the new blocks', () => {
     for (const p of w.layout.country.walks.filter((p) => p.ax < QUAY.maxX)) {
       for (let k = 0; k <= 100; k++) expect(w.isFree(p.ax + ((p.bx - p.ax) * k) / 100, p.az + ((p.bz - p.az) * k) / 100, 0.33)).toBe(true);
