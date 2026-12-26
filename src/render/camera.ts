@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { rayAabb3 } from '../core/collision';
 import { clamp, damp, smoothstep, wrapAngle, type V3 } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
+import { boatBoardTime, boardsFromWater } from '../sim/entry';
 import { LookoutCamera } from './lookout';
 import { TramCamera } from './tramCamera';
 import { FlightCamera } from './flightCamera';
@@ -753,6 +754,8 @@ export class CameraController {
    * and how far the view tilted down to keep him framed from up there, and the floor it was kept above.
    */
   private footView = false;
+  /** While climbing, the boom pivots through the gunwale. Keep the lens clear like a chase camera. */
+  private boardingBoat: Vehicle | null = null;
   private shoulder = FOOT_SHOULDER;
   /** How far out (m) the shoulder the boom runs from stands, eased between FOOT_SHOULDER and FOOT_SHOULDER_AIM. */
   private across = FOOT_SHOULDER;
@@ -1045,6 +1048,7 @@ export class CameraController {
     if (dt <= 0 && wasScoped && this.mode === 'play') return;
     this.scoped = false;
     this.footView = false;
+    this.boardingBoat = null;
     this.playerFade = 1;
     this.footLift = 0;
     this.footTilt = 0;
@@ -1267,7 +1271,8 @@ export class CameraController {
       this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
     } else {
       this.deathT = 0;
-      swimming = p.state === 'swimming';
+      const boat = this.boardingBoat = p.state === 'entering' && p.enterTarget?.spec.class === 'boat' ? p.enterTarget : null;
+      swimming = p.state === 'swimming' || (!!boat && boardsFromWater(p.pos.y));
       // The camera cannot dip under the sea surface, so looking up from the water would lose the swimmer;
       // swimmers cannot aim either, so they keep the wider camera.
       if (swimming && this.pitch > 0.3) this.pitch = 0.3;
@@ -1284,7 +1289,18 @@ export class CameraController {
       const ease = 1 - Math.exp(-22 * dt);
       const ahead = ease > 1e-6 ? (dt * (1 - ease)) / ease : 0;
       // (Up and down too: falling at 20 m/s it trailed him by 0.9 m.)
-      this.target.lerp(this.scratch.set(p.pos.x + p.vel.x * ahead, p.pos.y + headY + p.vel.y * ahead, p.pos.z + p.vel.z * ahead), ease);
+      this.scratch.set(p.pos.x + p.vel.x * ahead, p.pos.y + headY + p.vel.y * ahead, p.pos.z + p.vel.z * ahead);
+      // His feet stay put in the sim during the climb. Follow his rise over the rail and the step across
+      // to the helm so the chase camera starts looking at the skipper, even from the end of the pier.
+      if (boat) {
+        const t = p.enterTimer / boatBoardTime(p.pos.y);
+        const k = smoothstep(0, 0.94, t);
+        this.scratch.x += (boat.pos.x - p.pos.x) * k;
+        this.scratch.z += (boat.pos.z - p.pos.z) * k;
+        const at = boat.pos.y + 1.18 + this.seaLift;
+        this.scratch.y += (at - this.scratch.y) * smoothstep(0.05, swimming ? 0.64 : 1, t);
+      }
+      this.target.lerp(this.scratch, ease);
       this.stepSway(dt, p.vel, aim || swimming || lying);
       // `aiming` is the aim button (Character.aimZoom): hip fire keeps the wide view.
       // In the water (swimming, wading, or dropping into it off a boat or a quay) the boom, the lift and the lens go over
@@ -1457,6 +1473,7 @@ export class CameraController {
     }
     if (onFoot && len > 0.01) {
       if (lookOver) this.liftSight(sim.world, lookFrom, d, len, dt);
+      if (this.boardingBoat) this.clearBody(sim, this.boardingBoat, lookFrom);
     } else if (v) {
       this.clearBody(sim, v);
     }
@@ -2101,7 +2118,7 @@ export class CameraController {
    * as far as a ceiling lets it, and looks at the car from there. The body frame is the vehicle's as drawn: turned,
    * pitched and rolled about the middle of its height.
    */
-  private clearBody(sim: ViewState, v: Vehicle): void {
+  private clearBody(sim: ViewState, v: Vehicle, look = this.chaseLook): void {
     const p = this.desired;
     const h = v.spec.height;
     const turn = this.bodyTurn.setFromEuler(this.bodyEuler.set(-v.pitch, v.heading, v.roll, 'YXZ')).invert();
@@ -2116,8 +2133,8 @@ export class CameraController {
     if (!(lift > 1e-4)) return;
     if (sim.world.grid.raycast(p.x, p.y, p.z, 0, 1, 0, lift + 0.3, hit, blocksCamera)) lift = Math.max(0, hit.t - 0.3);
     p.y += lift;
-    this.dir.copy(this.chaseLook).sub(p).normalize();
-    this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
+    this.dir.copy(look).sub(p).normalize();
+    if (!this.boardingBoat) this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
   }
 
   /**
@@ -2165,7 +2182,7 @@ export class CameraController {
     for (const dy of [-edge, 0, edge]) {
       const from = { x: head.x, y: head.y + dy, z: head.z };
       if (sim.world.grid.raycast(from.x, from.y, from.z, side.x, 0, side.z, wall, hit, blocksCamera)) wall = hit.t;
-      wall = Math.min(wall, this.vehicleHit(sim, from, side, wall, 0));
+      wall = Math.min(wall, this.vehicleHit(sim, from, side, wall, 0, this.boardingBoat));
     }
     // Raised ground (a quay or a deck beside a swimmer, a step up beside him) counts as a wall where it reaches the near
     // plane's bottom edge.
@@ -2188,7 +2205,7 @@ export class CameraController {
   private footStop(sim: ViewState, from: V3, d: V3, len: number, view?: V3, sight = true): number {
     let stop = len;
     if (sim.world.grid.raycast(from.x, from.y, from.z, d.x, d.y, d.z, len, hit, blocksCamera)) stop = Math.max(0, hit.t - WALL_SKIN);
-    stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len) - BODY_SKIN), this.shopDoorStop(sim.world, from, d, len));
+    stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len, VEHICLE_PAD, this.boardingBoat) - BODY_SKIN), this.shopDoorStop(sim.world, from, d, len));
     if (this.onLand) {
       stop = Math.min(stop, this.floorStop(sim.world, from, d, stop));
       // Raised ground (a ramp, a deck, a quay) between his head and the lens: the boom is drawn in short of it (in the
@@ -2304,7 +2321,7 @@ export class CameraController {
       for (const sy of [-1, 1]) {
         c.set((fx * n + rx * hx * sx + ux * hy * sy) / len, (fy * n + uy * hy * sy) / len, (fz * n + rz * hx * sx + uz * hy * sy) / len);
         if (sim.world.grid.raycast(px, py, pz, c.x, c.y, c.z, clear, hit, blocksCamera)) clear = hit.t;
-        clear = Math.min(clear, this.vehicleHit(sim, { x: px, y: py, z: pz }, c, clear, 0));
+        clear = Math.min(clear, this.vehicleHit(sim, { x: px, y: py, z: pz }, c, clear, 0, this.boardingBoat));
       }
     }
     return n * (clear / len);

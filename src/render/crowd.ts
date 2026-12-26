@@ -46,6 +46,7 @@ import { onDrawn, riderMount, type RiderMount } from './riders';
 import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { inStreetcar, seatOf, STREETCAR_FLOOR, STREETCAR_SIT } from './streetcarSeats';
+import { BoatBoarding } from './people/boatBoarding';
 import { Boarding, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
 import { cabinLayout, type CabinLayout, drawnFrame, riderSeat, VehicleView, type RiderSeat, type SeatBody } from './vehicleView';
 import { actionAt, BOLT_TIMES, KNOB, plateau, PUMP, RECOIL_TRUNK_TIME, recoilEnvelope, recoilOf, shudder, SLIDE, type Action } from './fx/gunMotion';
@@ -1395,6 +1396,7 @@ export class CrowdView {
   private posing: Character | null = null;
   /** Those getting into cars and out of them, and the doors. */
   readonly boarding = new Boarding();
+  private readonly overRail = new BoatBoarding();
   private frameDt = 0;
   /** How far down a ducking driver is (Character.act), and when someone ran from a car he left standing open (`time`). */
   private readonly ducks = new WeakMap<Character, number>();
@@ -2328,6 +2330,14 @@ export class CrowdView {
       this.lie.set(c.id, anim);
     }
     anim.frame = this.frame;
+    if (c.state === 'entering' && c.enterTarget?.spec.class === 'boat') {
+      const mount = riderMount(c.enterTarget);
+      if (mount) {
+        this.turnAndFall(c, anim, dt);
+        return this.riding(c, c.enterTarget, mount, 0, anim);
+      }
+      if (anim.water) return this.swim(c, anim, dt);
+    }
     if (this.avatars.posing && c.state !== 'swimming' && !(c.state === 'dead' && c.sit > SLUMP_FROM)) {
       this.turnAndFall(c, anim, dt);
       return this.poseAvatar(c);
@@ -5126,10 +5136,10 @@ export class CrowdView {
    * seat says, the hands on the bars, wheel or tiller and the soles on the pegs or the deck, all carried by the body as
    * drawn (a bike's lean and wheelie). A shooter holds his gun out to his side instead of the grip on that side.
    */
-  private riding(c: Character, v: Vehicle | null, mount = v ? riderMount(v) : null, nod = 0): void {
+  private riding(c: Character, v: Vehicle | null, mount = v ? riderMount(v) : null, nod = 0, boarding?: Anim): void {
     if (!mount || mount.seats.length === 0) return;
     if (v && mount.bike && this.avatars.posing) return this.onBike(c, v, mount, mount.bike, null);
-    const seat = mount.seats[Math.min(c.seat, mount.seats.length - 1)]!;
+    const seat = mount.seats[boarding ? 0 : Math.min(c.seat, mount.seats.length - 1)]!;
     const a = c.appearance;
     const s = a.height;
     const frame = S.frame.copy(mount.frame.matrixWorld);
@@ -5137,38 +5147,49 @@ export class CrowdView {
     S.vleft.set(1, 0, 0).transformDirection(vrot);
     S.vup.set(0, 1, 0).transformDirection(vrot);
     S.vfwd.set(0, 0, 1).transformDirection(vrot);
-    const P = S.pelvis.set(seat.hip.x, seat.hip.y, seat.hip.z).applyMatrix4(frame);
-    S.body.copy(vrot).multiply(S.rot2.makeRotationX(-seat.recline));
+    let climb: BoatBoarding | null = null;
+    if (boarding && v) {
+      climb = this.overRail;
+      climb.sample(c, v, frame, seat, seaHeightAt(this.sea, c.pos.x, c.pos.z), boarding.crawl);
+      vrot.multiply(S.rot.makeRotationY(climb.yaw));
+      S.vleft.setFromMatrixColumn(vrot, 0);
+      S.vfwd.setFromMatrixColumn(vrot, 2);
+    }
+    const rider = climb ?? seat;
+    const P = S.pelvis.copy(rider.hip).applyMatrix4(frame);
+    S.body.copy(vrot).multiply(S.rot2.makeRotationX(climb?.pitch ?? -seat.recline));
     // Leaning forward over the bars he lifts his head to look ahead; leaning back he tips it forward.
-    this.torso(c, P, seat.recline * 0.85 + nod);
+    this.torso(c, P, climb?.head ?? seat.recline * 0.85 + nod);
     this.shoulders(c, P);
     const hx = hipSpread(a.build);
     for (const sd of [1, -1] as const) {
       const hip = (sd > 0 ? S.hipL : S.hipR).copy(P).addScaledVector(S.vleft, sd * hx);
-      const f = seat.feet[sd > 0 ? 0 : 1];
+      const f = rider.feet[sd > 0 ? 0 : 1];
       const foot = S.ankle.set(f.x, f.y + SKELETON.ankleY * s, f.z).applyMatrix4(frame);
       S.pole.copy(S.vfwd).addScaledVector(S.vleft, sd * 0.35);
       solveTwoBone(hip.x, hip.y, hip.z, foot.x, foot.y, foot.z, SKELETON.thigh * s, SKELETON.shin * s, S.pole.x, S.pole.y, S.pole.z, ik);
       S.knee.set(ik.mx, ik.my, ik.mz);
       const ankle = S.wrist.set(ik.ex, ik.ey, ik.ez);
       this.leg(hip, S.knee, ankle, S.vleft, c);
-      S.inst.copy(vrot).scale(S.sc.set(1, s, s)).setPosition(ankle);
+      S.inst.copy(vrot);
+      if (climb) S.inst.multiply(S.rot.makeRotationY(climb.yawFeet[sd > 0 ? 0 : 1]! - climb.yaw));
+      S.inst.scale(S.sc.set(1, s, s)).setPosition(ankle);
       this.put(this.parts.shoe, S.inst, 0xffffff);
     }
     const weapon = c.inventory.current;
     const side = seatSide(c.seat);
     let busy = 0;
     // Only a gun is held out (a bat or a grenade switched to just after a shot has no barrel to hold out).
-    if (v && isGun(weapon) && c.shotTimer > 0) {
+    if (!climb && v && isGun(weapon) && c.shotTimer > 0) {
       busy = side;
       this.windowGun(c, v, weapon as Gun, side > 0 ? S.shL : S.shR, side);
     }
     for (const sd of [1, -1] as const) {
       if (sd === busy) continue;
-      const h = seat.hands[sd > 0 ? 0 : 1];
+      const h = rider.hands[sd > 0 ? 0 : 1];
       const target = (sd > 0 ? S.targetL : S.targetR).set(h.x, h.y, h.z).applyMatrix4(frame);
       S.pole.copy(S.vup).negate().addScaledVector(S.vleft, sd * 0.6).addScaledVector(S.vfwd, -0.3);
-      this.avatars.hold(sd > 0 ? 0 : 1, S.inst.copy(vrot).setPosition(target), (v ? BAR_GRIP : LAP_GRIP)[sd > 0 ? 0 : 1], S.pole);
+      if (!climb || climb.wheel) this.avatars.hold(sd > 0 ? 0 : 1, S.inst.copy(vrot).setPosition(target), (v ? BAR_GRIP : LAP_GRIP)[sd > 0 ? 0 : 1], S.pole);
       this.armTo(sd > 0 ? S.shL : S.shR, target, S.pole, S.left, c);
     }
   }
