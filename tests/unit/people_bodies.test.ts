@@ -9,10 +9,15 @@ import MOVES from '../../src/assets/people/moves.json';
 import { playerAppearance } from '../../src/sim/appearance';
 import { makeBrain } from '../../src/sim/brains';
 import { Character } from '../../src/sim/entities';
+import { bellSwing } from '../../src/sim/lastSailing';
+import { CUTOFF, GENERATOR } from '../../src/world/country/passWatch';
+import { FERRY_BELL } from '../../src/world/country/southCove';
 import { ELM_COOK, ELM_POT, ELM_RADIO, ELM_TECH } from '../../src/world/eastElm';
+import { ARM, BELL_PIN, KNOT_STEP, LANYARD, leverAngle } from '../../src/render/country/handlePoints';
 import { LADLE } from '../../src/render/people/carry';
 import { elmAtWork, ElmHands } from '../../src/render/people/elmHands';
 import { Body, makeAct } from '../../src/render/people/body';
+import { HandleMotion } from '../../src/render/people/handleMotion';
 import { CIGARETTE, GRASP, gripAt, gunGrips, HAND, HAND_TEXELS, writeHandPoses } from '../../src/render/people/hands';
 import { addLate, decodeMoves, type RawMoves } from '../../src/render/people/motions';
 import type { Solid } from '../../src/render/people/ragdoll';
@@ -60,6 +65,81 @@ function whole(body: Body, k: number) {
 }
 
 describe('scanned bodies', () => {
+  it('takes the moving cutoff and the bell pull in either hand, with the feet still under the player', () => {
+    const i = rigs.findIndex(r => r.name === 'male_adult_12.glb');
+    // The cutoff marker is about 21 cm uphill of the generator's base.
+    const base = -0.21;
+    const grip = new THREE.Matrix4(), inProp = new THREE.Vector3(), across = new THREE.Vector3(1, 0, 0);
+    const knot = new THREE.Vector3(...LANYARD);
+    knot.y -= 2 * KNOT_STEP;
+    for (const [bell, dx, dz, side] of [
+      [false, 0, 0, 1], [false, -0.86, 0.39, 0],
+      [true, 0, -1.05, 1], [true, -0.26, -1.2, 0], [true, 0, -0.61, 1],
+    ] as const) {
+      const h = new HandleMotion(), at = bell ? FERRY_BELL : CUTOFF;
+      const c = new Character(7, 'player', at.x + dx, 0, at.z + dz, playerAppearance(0, 'Lee'));
+      const { body } = make(i, c.id, c.appearance.height);
+      for (let f = -12; f <= 42; f++) {
+        const a = makeAct();
+        Object.assign(a, c.pos);
+        if (f >= 0) {
+          if (bell) h.lanyard(f * STEP);
+          else h.lever(f * STEP, base);
+        }
+        const reaching = h.begin(c);
+        expect(reaching).toBe(f >= 0 && f < 39);
+        if (reaching) h.posture(a);
+        body.pose(a, STEP, 1 + f * STEP, f === -12, flat);
+        if (reaching) h.take(body);
+        whole(body, c.appearance.height);
+        if (f === (bell ? 16 : 22)) expect(body.hands[side]!.next).toBe(HAND.open);
+        if (f < (bell ? 7 : 9) || f > (bell ? 14 : 20)) continue;
+        expect(h.side).toBe(side);
+        expect(body.hands[side]!.next).toBe(HAND.grip);
+        inProp.setFromMatrixPosition(body.carried(side, h.grip, grip));
+        if (bell) {
+          // Even right against the plinth, the knot should clear the jacket.
+          expect(inProp.z - body.p[PELVIS]!.z).toBeGreaterThan(0.15);
+          inProp.sub(FERRY_BELL).setY(inProp.y - BELL_PIN).applyAxisAngle(across, -bellSwing(f * STEP));
+          expect(inProp.distanceTo(knot)).toBeLessThan(0.01);
+        } else {
+          inProp.x -= GENERATOR.x - ARM.x;
+          inProp.y -= base + ARM.y;
+          inProp.z -= GENERATOR.z - ARM.z;
+          inProp.applyAxisAngle(across, -leverAngle(f * STEP));
+          expect(Math.abs(inProp.x)).toBeLessThan(0.13);
+          expect(Math.hypot(inProp.y, inProp.z + ARM.length)).toBeLessThan(0.055);
+        }
+      }
+    }
+  });
+
+  it('makes a shorter open-handed gesture at range and gives way to other actions', () => {
+    const h = new HandleMotion();
+    const c = new Character(7, 'player', CUTOFF.x, 0, CUTOFF.z - 1, playerAppearance(0, 'Lee'));
+    h.lever(0.2, 0);
+    expect(h.begin(c)).toBe(true);
+    expect(h.weight).toBeGreaterThan(0.2);
+    expect(h.weight).toBeLessThan(0.6);
+    const { body, act } = make(0);
+    Object.assign(act, c.pos);
+    h.posture(act);
+    body.pose(act, STEP, 0.2, true, flat);
+    h.take(body);
+    expect(body.hands[h.side]!.next).toBe(HAND.open);
+    whole(body, 1);
+    c.heading = Math.PI;
+    expect(h.begin(c)).toBe(false);
+    c.heading = 0;
+    expect(h.begin(c, true)).toBe(true);
+    expect(h.side).toBe(0);
+    c.speed = 4;
+    expect(h.begin(c)).toBe(false);
+    c.speed = 0;
+    c.state = 'entering';
+    expect(h.begin(c)).toBe(false);
+  });
+
   it('puts the ladle in the pot, turns the driver on the board and raises a spoonful from a level bowl', () => {
     const hands = new ElmHands();
     const tip = new THREE.Vector3(), bowl = new THREE.Vector3(), lips = new THREE.Vector3();

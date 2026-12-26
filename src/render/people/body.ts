@@ -62,7 +62,7 @@ export interface Act extends Mien {
   sight: THREE.Vector3;
   /** Feet apart and hips down, as one stands to fight or shoot (0..1), the left foot ahead. */
   stance: number;
-  /** How far his hips go forward over his feet, into a blow (m). */
+  /** Hip travel over the planted feet, forwards into a blow or back on a pull (m). */
   lunge: number;
   /** Crouching, 0 to 1 (Character.crouch): only in 'move'. */
   crouch: number;
@@ -687,10 +687,10 @@ export class Body {
       });
       moved = true;
     }
-    if (act.lunge > 0) {
+    if (act.lunge !== 0) {
       root.x += Math.sin(act.yaw) * act.lunge * k;
       root.z += Math.cos(act.yaw) * act.lunge * k;
-      root.y -= act.lunge * 0.25 * k;
+      root.y -= Math.abs(act.lunge) * 0.25 * k;
       moved = true;
     }
     if (this.brace > 0.01) {

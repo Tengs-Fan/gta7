@@ -9,6 +9,7 @@ import type { CoverMap } from './rainCover';
 import { umbrellaGeometry } from './rainUmbrella';
 import { rainOnClothes } from './people/wetClothes';
 import { elmAtWork, ElmHands } from './people/elmHands';
+import { HandleMotion } from './people/handleMotion';
 import { canopyColour, holdUmbrella, inTheRain, roomAbove } from './people/umbrella';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, moveTowards, wrapAngle, smoothstep } from '../core/math';
@@ -1407,6 +1408,7 @@ export class CrowdView {
   readonly boarding = new Boarding();
   private readonly overRail = new BoatBoarding();
   private readonly elmHands = new ElmHands();
+  readonly handles = new HandleMotion();
   private frameDt = 0;
   /** How far down a ducking driver is (Character.act), and when someone ran from a car he left standing open (`time`). */
   private readonly ducks = new WeakMap<Character, number>();
@@ -2716,6 +2718,8 @@ export class CrowdView {
     const blow = punching ? clamp(1 - c.punchTimer / PUNCH_TIME, 0, 1) : -1;
     const combo = c.meleeCombo === SHOVE ? PUSH : (((c.meleeCombo + 2) % 3) + 3) % 3;
     const calm = up && !armed && !held && !fists;
+    const reaching = local && !walk && (calm || (armed && weapon === 'pistol' && !aim && !reloading(c) && c.shotTimer <= 0))
+      && this.handles.begin(c, armed);
     const texting = calm && c.speed < 0.3 && c.sit <= 0 && c.role === 'civilian' && c.hailTimer <= 0 && (mode === 'idle' || mode === 'cross') && hash(c.id, 41) < 0.4;
     // Someone out on his own may be on the phone as he goes; at a wall, a stop or on a bench one in a few reads his.
     const idles = calm && (c.act === 'lean' || c.act === 'smoke' || c.act === 'wait') && c.speed < 0.3;
@@ -2729,7 +2733,7 @@ export class CrowdView {
     const elm = idles && c.act === 'wait' && c.brain?.mode === 'browse' && c.brain.phase === 1 && c.phoneTimer <= 0 && !c.talk ? c.brain.elm : undefined;
     const job = calm && elmAtWork(c) ? c.brain!.elmJob : undefined;
     const paper = elm === 'reader' || elm === 'vinyl' ? elm : null;
-    const phone = calm && !elm && !job && (this.onPhone(c) || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
+    const phone = !reaching && calm && !elm && !job && (this.onPhone(c) || c.act === 'call' || (alone && c.sit <= 0 && c.act !== 'smoke' && c.speed < 2.2 && (!mode || mode === 'wander' || mode === 'cross' || idles) && habit < (idles ? 0.2 : 0.07)));
     const smokes = idles && c.act === 'smoke';
     const drinks = calm && c.sit >= 0.999 && (c.act === 'pint' || c.act === 'whiskey') ? GLASSES[c.act] : null;
     const reads = alone && !elm && !job && !phone && !drinks && (idles ? !smokes && habit < 0.62 : c.sit >= 0.999 && habit < 0.45);
@@ -2848,6 +2852,7 @@ export class CrowdView {
         a.gaze = 1;
       }
     }
+    if (reaching) this.handles.posture(a);
     const b = this.live = this.avatars.pose(a, this.tall);
 
     // The frames the arms are placed by, off the body as posed.
@@ -2972,7 +2977,7 @@ export class CrowdView {
     } else if (drinks) {
       this.drinking(c, b, s, drinks);
       free = 1;
-    } else if (phone || (local && calm && b.phone > 0.15 && !c.talk && c.hailTimer <= 0)) {
+    } else if (phone || (!reaching && local && calm && b.phone > 0.15 && !c.talk && c.hailTimer <= 0)) {
       // After the last words, keep it in his hand until his arm is down.
       this.put(this.phone, onCall(b, S.inst), 0xffffff);
       free = 1;
@@ -2980,6 +2985,10 @@ export class CrowdView {
       this.put(this.phone, b.carried(1, PHONE_READ, S.inst), 0xffffff);
       b.fingers(1, HAND.text);
       free = 1;
+    }
+    if (reaching && (free & (1 << this.handles.side))) {
+      this.handles.take(b);
+      free &= ~(1 << this.handles.side);
     }
     if (job && free === 3 && this.tall > CARRY_PIXELS) {
       const speaking = a.mode === 'talk' ? 1 : 0;
@@ -4303,6 +4312,14 @@ export class CrowdView {
       pole.copy(up).negate().addScaledVector(left, -0.4).addScaledVector(fwd, -0.3);
       this.armTo(S.shR, S.targetR, pole, left, c);
       rightDone = true;
+    } else if (c === this.player && !held && this.handles.begin(c)) {
+      const right = this.handles.side === 1;
+      const sh = right ? S.shR : S.shL;
+      const target = (right ? S.targetR : S.targetL).copy(sh).addScaledVector(up, -0.59 * s)
+        .addScaledVector(fwd, 0.11 * s).lerp(this.handles.target, this.handles.weight);
+      this.armTo(sh, target, this.handles.pole, left, c);
+      rightDone = right;
+      leftDone = !right;
     } else if (this.onPhone(c) && !held) {
       // On a call: the right hand up at the ear, the phone in it.
       S.targetR.copy(S.neck).addScaledVector(up, 0.17 * s).addScaledVector(left, -0.11).addScaledVector(fwd, 0.03);

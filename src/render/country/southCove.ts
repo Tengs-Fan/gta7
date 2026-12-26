@@ -16,6 +16,7 @@ import type { Camera, CountryView } from './index';
 import { DIRT_Y, type PlacePieces, type PlacesKit } from './kit';
 import { boxC, face, type V } from './parts';
 import { covePaint, type CovePaint } from './southCoveSigns';
+import { BELL_PIN, KNOT_STEP, LANYARD } from './handlePoints';
 
 const IRON: RGB = [0.045, 0.05, 0.044];
 const RUST: RGB = [0.21, 0.038, 0.014];
@@ -336,14 +337,14 @@ export function hangJuniperBell(view: CountryView, kit: PlacesKit, mat: THREE.Me
   }
   prism(g, 0, 0, 0.027, 0.027, -0.64, -0.14, 8, IRON);
   prism(g, 0, 0, 0.06, 0.069, -0.676, -0.574, 10, old);
-  const end: V = [0.02, -1.32, -0.213];
+  const end = LANYARD;
   bar(g, [0, -0.645, 0], [-0.023, -0.969, -0.131], 0.027, CREAM, 8);
   bar(g, [-0.023, -0.969, -0.131], end, 0.026, CREAM, 8);
-  for (let i = 0; i < 6; i++) prism(g, end[0], end[2], 0.048, 0.041, end[1] - 0.031 * i, end[1] - 0.031 * i + 0.032, 8, i % 2 ? VERMILION : CREAM);
+  for (let i = 0; i < 6; i++) prism(g, end[0], end[2], 0.048, 0.041, end[1] - KNOT_STEP * i, end[1] - KNOT_STEP * i + 0.032, 8, i % 2 ? VERMILION : CREAM);
   const bell = new THREE.Mesh(kit.plainGeometry(g), mat);
   bell.name = 'juniper-bell';
   const { x, y, z } = FERRY_BELL;
-  bell.position.set(x, y + 0.34, z);
+  bell.position.set(x, y + BELL_PIN, z);
   bell.receiveShadow = true;
   view.moving.add(bell);
   return (_night, _time, sim, cam) => {

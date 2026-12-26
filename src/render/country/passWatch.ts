@@ -13,6 +13,7 @@ import { canvas, toTexture } from '../textures/misc';
 import type { Camera, CountryView } from './index';
 import { tri, type V } from './parts';
 import { cutSurface, serviceTrack } from './passCut';
+import { ARM, leverAngle } from './handlePoints';
 
 const RED: RGB = [0.51, 0.033, 0.016];
 const DARK: RGB = [0.014, 0.017, 0.019];
@@ -23,8 +24,6 @@ const YELLOW: RGB = [0.96, 0.52, 0.019];
 const ORANGE: RGB = [0.91, 0.17, 0.018];
 const WHITE: RGB = [1, 1, 1];
 const UV = [0, 0, 1, 0, 1, 1, 0, 1] as const;
-const ARM = { x: 0.57, y: 0.91, z: 0.41 };
-const THROW = 1.03;
 const AMBER = -1, RUN = -2, LAMP = -3;
 type Surface = (x: number, z: number) => number;
 
@@ -233,7 +232,7 @@ function handle(): THREE.BufferGeometry {
   g.seed = 0.29;
   for (const d of [-1, 1]) block(g, d * 0.084, 0, -0.095, 0.041, 0.04, 0.19, STEEL);
   g.seed = 2.94;
-  tube(g, [[-0.157, 0, -0.181], [0.157, 0, -0.181]], 0.048, YELLOW, 10, true);
+  tube(g, [[-0.157, 0, -ARM.length], [0.157, 0, -ARM.length]], 0.048, YELLOW, 10, true);
   return finish(g);
 }
 
@@ -433,8 +432,7 @@ export function buildPassWatch(view: CountryView): (night: number, time: number,
   head.rotation.order = 'YXZ';
   head.rotation.x = 0.55;
   view.moving.add(lever, head);
-  let lowered = 0, last = 0;
-  return (night, time, sim, cam) => {
+  return (night, _time, sim, cam) => {
     const near = Math.abs(cam.x - MAST.x) < 1000 && Math.abs(cam.z - MAST.z) < 1000;
     head.visible = near;
     lever.visible = near && Math.abs(cam.x - GENERATOR.x) < 150 && Math.abs(cam.z - GENERATOR.z) < 150;
@@ -442,7 +440,8 @@ export function buildPassWatch(view: CountryView): (night: number, time: number,
     const m = sim?.missions.active;
     const lamp = m?.lamp;
     const on = lamp && lamp.x === MAST.x && lamp.z === MAST.z;
-    const down = m && rescueOf(m)?.state === 'dark';
+    const rescue = m && rescueOf(m);
+    const down = rescue?.state === 'dark';
     light.set(night, on || down ? 0 : 4, on ? 5 : 0, on ? 12 : 0);
     // Let the head park where it stopped. Hold the handle down through the rescue until the job resets.
     if (on) {
@@ -450,9 +449,6 @@ export function buildPassWatch(view: CountryView): (night: number, time: number,
       head.rotation.y = Math.atan2(dx, dz);
       head.rotation.x = Math.atan2(lamp.y - lamp.atY!, Math.hypot(dx, dz));
     } else if (!m) head.rotation.set(0.55, 0, 0);
-    const step = Math.max(0, time - last) * 4;
-    last = time;
-    lowered = down ? Math.min(1, lowered + step) : 0;
-    lever.rotation.x = (1 - 2 * lowered) * THROW;
+    lever.rotation.x = leverAngle(down ? (rescue.cutAt === undefined ? 1 : sim!.time - rescue.cutAt) : undefined);
   };
 }
