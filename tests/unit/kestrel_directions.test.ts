@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import type { V2 } from '../../src/core/math';
+import { TRAM_START } from '../../src/sim/activities/tramRun';
+import { Sim } from '../../src/sim/sim';
+import { exploration } from '../../src/ui/exploration';
+import { trimRoute } from '../../src/ui/hud';
+import { gpsRoute, ROUTE_NEAR, waypointReach } from '../../src/ui/mapRender';
+import { MARKET_BAY } from '../../src/world/country/harbour';
+import {
+  BRIDGE_BOX, KESTREL_LENGTH, kestrelPoint, kestrelProjection, kestrelTrailEdge, SUMMIT, TURNOUTS,
+} from '../../src/world/country/kestrel';
+import { FIREPLACE, PLATFORMS } from '../../src/world/country/kestrelVenues';
+import { seawallPoint, trailEdge } from '../../src/world/country/raven';
+import { rectCX } from '../../src/world/layout';
+import { placeInCar, teleport, world } from './helpers';
+
+const w = world();
+const fresh = () => new Sim({ world: w, ambient: false, police: false });
+const x = rectCX(BRIDGE_BOX);
+const gap = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z);
+const length = (route: V2[]) => route.slice(1).reduce((s, p, i) => s + gap(route[i]!, p), 0);
+const xy = (p: V2) => ({ x: p.x, z: p.z });
+
+function route(a: V2, b: V2, sim = fresh()): V2[] {
+  teleport(sim, a.x, a.z);
+  const path = gpsRoute(sim, b.x, b.z, 0, true);
+  expect(path[0]).toEqual(xy(a));
+  expect(path.at(-1)).toEqual(xy(b));
+  return path;
+}
+
+// Check every metre between knots too. A chord across the cove or the inside
+// of a switchback can have both ends on sound pavement.
+function clear(path: V2[]): boolean {
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!, b = path[i]!, n = Math.ceil(gap(a, b));
+    for (let j = 0; j <= n; j++) {
+      const u = a.x + (b.x - a.x) * j / n, v = a.z + (b.z - a.z) * j / n;
+      if (w.groundHeight(u, v) < 0 || w.slideAt(u, v) || !w.isFree(u, v, 0.43)) return false;
+      if (v < -65 && v > BRIDGE_BOX.maxZ && trailEdge(u, v) > 0.2) return false;
+    }
+  }
+  return true;
+}
+
+describe('Kestrel free-roam GPS', () => {
+  it('connects Cedar Market to the summit via Cedar Street, the shorter eastern arc, bridge and trail in both directions', () => {
+    const path = route(MARKET_BAY, SUMMIT);
+    const back = route(SUMMIT, MARKET_BAY);
+    expect(path).toHaveLength(back.length);
+    expect(path.every((p, i) => gap(p, back[back.length - 1 - i]!) < 1e-6)).toBe(true);
+    expect(path).toContainEqual({ x: -2740, z: 16 });
+    expect(path).toContainEqual({ x, z: BRIDGE_BOX.maxZ });
+    expect(path).toContainEqual({ x, z: BRIDGE_BOX.minZ });
+    expect(path.some(p => p.x > -2600 && p.z > -300 && p.z < -150)).toBe(true);
+    expect(length(path)).toBeGreaterThan(2600);
+    expect(length(path)).toBeLessThan(2630);
+    expect(clear(path)).toBe(true);
+    for (const p of path) if (p.z < BRIDGE_BOX.minZ) {
+      expect(Math.min(kestrelProjection(p.x, p.z).d, kestrelTrailEdge(p.x, p.z))).toBeLessThan(0.1);
+    }
+  });
+
+  it('stays on the current side of the Seawall when approaching from either shore and leaves a boat alone', () => {
+    for (const t of [0.25, 0.75]) {
+      const a = seawallPoint(t);
+      const path = route(a, TRAM_START);
+      expect(path[1]!.z).toBeLessThan(a.z);
+      expect(path.every(p => p.z <= a.z)).toBe(true);
+      expect(clear(path)).toBe(true);
+    }
+    const start = { x, z: -470 };
+    const onDeck = route(start, TRAM_START);
+    expect(onDeck[1]).toEqual({ x, z: BRIDGE_BOX.minZ });
+    const sim = fresh();
+    placeInCar(sim, sim.spawnVehicle('speedboat', start.x, start.z, 0));
+    expect(route(start, TRAM_START, sim)).toEqual([start, xy(TRAM_START)]);
+  });
+
+  it('trims the radar through the next hairpin without returning to the bridge or skipping a traverse', () => {
+    for (const dir of [-1, 1]) {
+      const a = kestrelPoint(740 - dir * 40), b = kestrelPoint(740 + dir * 200);
+      const path = route(a, b);
+      const next = kestrelPoint(740 - dir * 10);
+      const shown = trimRoute(path, next.x, next.z);
+      expect(shown[0]).toEqual(xy(next));
+      expect(shown.at(-1)).toEqual(xy(b));
+      expect(length(shown)).toBeCloseTo(210, 0);
+      expect(length(route(next, b))).toBeCloseTo(length(shown), 1);
+      expect(clear(shown)).toBe(true);
+    }
+  });
+
+  it('follows the parking spurs, station entrances and the open side of the lodge', () => {
+    for (const point of [...TURNOUTS, ...PLATFORMS.map(p => p.board), FIREPLACE]) {
+      const path = route(TRAM_START, point);
+      expect(clear(path)).toBe(true);
+      expect(length(route(point, TRAM_START))).toBeCloseTo(length(path), 3);
+      expect(waypointReach(point.x, point.z)).toBe(6);
+    }
+    const behind = kestrelPoint(KESTREL_LENGTH - 14);
+    expect(gap(behind, FIREPLACE)).toBeLessThan(ROUTE_NEAR);
+    const toFire = route(behind, FIREPLACE);
+    expect(clear(toFire)).toBe(true);
+    expect(toFire.some(p => p.z > -867)).toBe(true);
+    expect(waypointReach(MARKET_BAY.x, MARKET_BAY.z)).toBe(ROUTE_NEAR);
+  });
+
+  it('records the places visited, leaving the planned route under mist until then', () => {
+    const sim = fresh();
+    const chart = exploration(sim, sim.players[0]!);
+    chart.visit(MARKET_BAY);
+    const path = route(MARKET_BAY, SUMMIT, sim);
+    expect(chart.size).toBe(1);
+    expect(chart.known(TRAM_START)).toBe(false);
+    for (const p of path) {
+      chart.visit(p);
+      if (p.z === BRIDGE_BOX.minZ) {
+        expect(chart.known(TRAM_START)).toBe(true);
+        expect(chart.known(SUMMIT)).toBe(false);
+      }
+    }
+    expect(chart.known(SUMMIT)).toBe(true);
+  });
+});

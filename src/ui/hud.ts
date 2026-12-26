@@ -27,7 +27,7 @@ import { isGun, WEAPONS, weaponIconOf, weaponKindOf, type WeaponId } from '../si
 import { formatRunTime } from '../sim/streetRuns';
 import { exploration } from './exploration';
 import { formatKeys, padGlyph, type InputDevice } from './glyphs';
-import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, ROUTE_NEAR, type Blip, type MapImage } from './mapRender';
+import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, waypointReach, type Blip, type MapImage } from './mapRender';
 
 const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY]);
 
@@ -1253,7 +1253,7 @@ export class Hud {
     const dz = target.z - p.z;
     const distance = Math.hypot(dx, dz);
     const liningUp = !this.waypoint && (job?.kind === 'seawall' || job?.kind === 'scramble') && job.stage === 'approach';
-    const near = docking ? distance <= objective.radius : racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : ROUTE_NEAR);
+    const near = docking ? distance <= objective.radius : racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : waypointReach(target.x, target.z));
     const distanceText = near ? docking ? 'STOP' : racing ? 'NOW' : 'HERE' : distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
     if (el.navDistance!.textContent !== distanceText) el.navDistance!.textContent = distanceText;
     el.navArrow!.style.transform = turn !== 'bearing' ? 'rotate(0deg)' : `rotate(${(-wrapAngle(Math.atan2(dx, dz) - camYaw) * 180 / Math.PI).toFixed(1)}deg)`;
@@ -1343,7 +1343,7 @@ export class Hud {
   }
 
   /**
-   * The player's own waypoint is done once he gets within ROUTE_NEAR of it (where its route stops anyway): it goes,
+   * The player's own waypoint is done once he gets within reach of it (where its route stops anyway): it goes,
    * and the GPS leads to the objective or the contact again. A side job starting clears it as a mission does (game.ts);
    * one set during the job stays until reached.
    */
@@ -1355,7 +1355,7 @@ export class Hud {
     const w = this.waypoint;
     if (!w) return;
     const p = this.me(sim).pos();
-    if (Math.hypot(w.x - p.x, w.z - p.z) >= ROUTE_NEAR) return;
+    if (Math.hypot(w.x - p.x, w.z - p.z) >= waypointReach(w.x, w.z)) return;
     this.waypoint = null;
     this.toast('Waypoint reached');
   }
@@ -1608,14 +1608,14 @@ export class Hud {
   /**
    * Where the GPS route leads, in its colour: the player's own waypoint, else the first mission or
    * job objective, else (with neither going on) the contact who has work next. Null with none of
-   * them, or once the player is within ROUTE_NEAR of it.
+   * them, or once the player is within reach of it.
    */
   private routeTarget(sim: ViewState): RouteGoal | null {
     const t = this.routeGoal(sim);
     if (!t) return null;
     const p = this.me(sim).pos();
     const job = this.waypoint ? null : sim.activities.job;
-    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : job?.kind === 'seawall' || job?.kind === 'tramRun' ? 6 : ROUTE_NEAR;
+    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : job?.kind === 'seawall' || job?.kind === 'tramRun' ? 6 : waypointReach(t.x, t.z);
     return Math.hypot(t.x - p.x, t.z - p.z) < near ? null : t;
   }
 

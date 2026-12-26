@@ -1,6 +1,6 @@
 // The radar's picture of the map (cityMap.ts draws it) and the icons on it, shared by the radar and the full-screen map.
 
-import { formatMoney } from '../core/math';
+import { formatMoney, type V2 } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { BEACONS } from '../sim/activities/beaconRun';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
@@ -21,11 +21,13 @@ import { CALLER_COLOR, callers } from '../sim/witnesses';
 import { AIR_FARE } from '../sim/activities/westwind';
 import { WESTWIND } from '../world/westwind';
 import { CEDAR_LANDING } from '../world/country/harbour';
+import { isKestrel } from '../world/country/kestrel';
 import { rectContains, standingPlan } from '../world/layout';
-import { laneAlong } from '../world/roads';
+import { laneAlong, type RoadNetwork } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import { BLIP_ICONS } from './blipIcons';
 import { paintMap, paintTurf, RADAR, turfBlocks } from './cityMap';
+import { kestrelDirections } from './kestrelDirections';
 
 export const MAP_SCALE = 1; // pixels per metre in the pre-rendered image
 const PACKAGE_COLOR = '#f5cd80';
@@ -587,8 +589,12 @@ export function drawLegendIcon(canvas: HTMLCanvasElement, id: string, dpr: numbe
 
 /** Within this distance (m) of the lane he drives on, a car is on that road: its GPS route leads on along it. */
 const ROUTE_ON_ROAD = 12;
-/** At this distance the HUD clears a waypoint. Its preview goes straight to the marker. */
+/** Default distance at which the HUD clears a waypoint. */
 export const ROUTE_NEAR = 20;
+/** Keep the last turn visible behind the lodge and at the tram station drive. */
+export function waypointReach(x: number, z: number): number {
+  return isKestrel(x, z) ? 6 : ROUTE_NEAR;
+}
 /** What turning round costs (m) on top of the drive back: the GPS has a car turn back only when that is clearly shorter. */
 const ROUTE_TURN_BACK = 40;
 /** By the junction at `by`, a way there may be this much longer (m) than the shortest. */
@@ -603,7 +609,6 @@ const ROUTE_BY = 100;
 export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId = 0, bends = false, by?: { x: number; z: number }): Array<{ x: number; z: number }> {
   const me = playerOf(sim, localPlayerId);
   const pp = me.pos();
-  const roads = sim.roads;
   const v = me.character.vehicle;
   // Keep a trail rider on the pavement through a bend, never backtrack to Inlet Street between gates.
   const j = sim.activities.job;
@@ -629,9 +634,19 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
     }
   }
   // A boat sails straight there: the roads are no way for it.
-  if (v?.spec.class === 'boat' || Math.hypot(pp.x - tx, pp.z - tz) < ROUTE_NEAR) return [{ x: pp.x, z: pp.z }, { x: tx, z: tz }];
-  const b = roads.nearestNode(tx, tz);
-  const on = v ? roads.nearestLane(pp.x, pp.z, v.heading) : null;
+  if (v?.spec.class === 'boat' || Math.hypot(pp.x - tx, pp.z - tz) < waypointReach(tx, tz)) return [{ x: pp.x, z: pp.z }, { x: tx, z: tz }];
+  const from = { x: pp.x, z: pp.z }, target = { x: tx, z: tz };
+  if (sim.world.layout.plan.name === 'lakefront') {
+    const route = kestrelDirections(from, target, (a, b, heading, onStreet) =>
+      streetRoute(sim.roads, a, b, heading, bends, by, onStreet), v?.heading);
+    if (route) return route;
+  }
+  return streetRoute(sim.roads, from, target, v?.heading, bends, by);
+}
+
+function streetRoute(roads: RoadNetwork, pp: V2, target: V2, heading: number | undefined, bends: boolean, by?: V2, onStreet = false): V2[] {
+  const b = roads.nearestNode(target.x, target.z);
+  const on = onStreet || heading !== undefined ? roads.nearestLane(pp.x, pp.z, heading) : null;
   const len = (r: number[]) => {
     let l = Math.hypot(roads.nodes[r[0]!]!.x - pp.x, roads.nodes[r[0]!]!.z - pp.z);
     for (let i = 1; i < r.length; i++) l += Math.hypot(roads.nodes[r[i]!]!.x - roads.nodes[r[i - 1]!]!.x, roads.nodes[r[i]!]!.z - roads.nodes[r[i - 1]!]!.z);
@@ -666,7 +681,7 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
     if (p) for (let k = 0; k < p.length; k += 2) pts.push({ x: p[k]!, z: p[k + 1]! });
     pts.push({ x: roads.nodes[id]!.x, z: roads.nodes[id]!.z });
   });
-  pts.push({ x: tx, z: tz });
+  pts.push({ x: target.x, z: target.z });
   return pts;
 }
 
