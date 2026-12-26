@@ -3,7 +3,7 @@
 import { dist2, type V2 } from '../core/math';
 import { SEAWALL_PATH } from '../sim/activities/seawall';
 import { COLUMNS, MARKET_BAY, QUAY, ROWS } from '../world/country/harbour';
-import { HIGHLINE_HALF, HIGHLINE_LENGTH, HIGHLINE_PATH, highlinePoint, highlineProjection } from '../world/country/highline';
+import { HIGHLINE_LENGTH, HIGHLINE_PATH, highlinePoint, highlineProjection } from '../world/country/highline';
 import {
   BRIDGE_BOX, isKestrel, KESTREL_BOX, KESTREL_ROAD, KESTREL_TRAIL, LODGE, TURNAROUND, TURNOUTS,
 } from '../world/country/kestrel';
@@ -180,10 +180,11 @@ function parkDirections(from: V2, to: V2, streets: Streets, heading?: number): V
   return result;
 }
 
-/** Include the bike lay-by but leave the first six metres at each T to its paved road. */
+/** Match the five-metre shelf either side of the centreline plus 1.5 m for
+ * map clicks. Leave the first six metres at each T to the paved road. */
 export function highlineStation(x: number, z: number): number | null {
   const { s, d } = highlineProjection(x, z);
-  return d <= HIGHLINE_HALF + 1.6 && s >= 6 && s <= HIGHLINE_LENGTH - 6 ? s : null;
+  return d <= 6.5 && s >= 6 && s <= HIGHLINE_LENGTH - 6 ? s : null;
 }
 
 // The survey track is narrow. Compare the two entrances only for a pin or rider

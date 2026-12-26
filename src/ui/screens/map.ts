@@ -29,6 +29,7 @@ import {
   packageClues,
   searchArea,
   visibleBlips,
+  waypointLevel,
   type Blip,
   type MapCategory,
 } from '../mapRender';
@@ -476,13 +477,14 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       ruler.style.width = `${metres * k}px`;
       ruler.textContent = metres >= 1000 ? `${metres / 1000} km` : `${metres} m`;
     }
-    const pin = wp ? `${wp.x},${wp.z}` : '';
+    const level = waypointLevel(wp, p);
+    const pin = wp ? `${wp.x},${wp.z},${level ?? ''}` : '';
     const origin = route[0];
     if (pin !== lastPin || (origin && Math.hypot(p.x - origin.x, p.z - origin.z) > 20)) {
       lastPin = pin;
       route = wp ? gpsRoute(sim, wp.x, wp.z, localId, true) : [];
       const metres = routeMetres(route);
-      routeDistance = !route.length ? '' : metres < 0.5 ? 'Here' : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
+      routeDistance = level ?? (!route.length ? '' : metres < 0.5 ? 'Here' : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`);
       routeInfo.textContent = `WAYPOINT${routeDistance ? ' · ' + routeDistance : ''}   ×`;
       routeInfo.classList.toggle('hidden', !wp);
       sheetView = '';

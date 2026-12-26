@@ -26,7 +26,7 @@ import { isGun, WEAPONS, weaponIconOf, weaponKindOf, type WeaponId } from '../si
 import { formatRunTime } from '../sim/streetRuns';
 import { exploration } from './exploration';
 import { formatKeys, padGlyph, type InputDevice } from './glyphs';
-import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, MAP_SCALE, RADAR_SEA, waypointReach, type Blip, type MapImage } from './mapRender';
+import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, gpsRoute, highlinePinY, MAP_SCALE, RADAR_SEA, waypointLevel, waypointReach, type Blip, type MapImage, type Waypoint } from './mapRender';
 import { isTrailRace, TRAIL_RACES } from './trailRaces';
 
 const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, CROWN, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY]);
@@ -256,7 +256,17 @@ export class Hud {
   /** Police: seconds the dispatch line stays up, and the evade bar as last written ('' = hidden). */
   private scannerTimer = 0;
   private shownEvade = '';
-  waypoint: { x: number; z: number } | null = null;
+  private pin: Waypoint | null = null;
+
+  get waypoint(): Waypoint | null {
+    return this.pin;
+  }
+
+  set waypoint(p: V2 | null) {
+    const levelY = p && this.sim ? highlinePinY(this.sim.world, this.me(this.sim), p) : null;
+    this.pin = p && levelY !== null ? { ...p, levelY } : p;
+  }
+
   /**
    * A menu covers the game. Only multiplayer updates the HUD under one (its world goes on); the controls line's time
    * holds there, as it does in single player, so keys rebound in the menu are still up to read on getting back.
@@ -1272,7 +1282,8 @@ export class Hud {
     const near = docking ? distance <= objective.radius : racing ? distance < (gate?.radius ?? objective.radius) + 8 : distance < (liningUp ? objective.radius : waypointReach(target.x, target.z));
     const metres = this.waypoint && this.routeShown.length > 1 && sim.world.layout.plan.name === 'lakefront'
       ? routeMetres(this.routeShown) : distance;
-    const distanceText = near ? docking ? 'STOP' : racing ? 'NOW' : 'HERE' : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
+    const distanceText = near ? docking ? 'STOP' : racing ? 'NOW' : waypointLevel(this.waypoint, p) ?? 'HERE'
+      : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
     if (el.navDistance!.textContent !== distanceText) el.navDistance!.textContent = distanceText;
     el.navArrow!.style.transform = turn !== 'bearing' ? 'rotate(0deg)' : `rotate(${(-wrapAngle(Math.atan2(dx, dz) - camYaw) * 180 / Math.PI).toFixed(1)}deg)`;
     el.navArrow!.style.color = shift ? '#ffbc42' : racing ? '#50f1d1' : target.color;
@@ -1375,7 +1386,7 @@ export class Hud {
     const w = this.waypoint;
     if (!w) return;
     const p = this.me(sim).pos();
-    if (Math.hypot(w.x - p.x, w.z - p.z) >= waypointReach(w.x, w.z)) return;
+    if (Math.hypot(w.x - p.x, w.z - p.z) >= waypointReach(w.x, w.z) || waypointLevel(w, p)) return;
     this.waypoint = null;
     this.toast('Waypoint reached');
   }

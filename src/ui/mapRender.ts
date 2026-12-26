@@ -1,6 +1,6 @@
 // The radar's picture of the map (cityMap.ts draws it) and the icons on it, shared by the radar and the full-screen map.
 
-import { formatMoney, pointSegDist, type V2 } from '../core/math';
+import { formatMoney, pointSegDist, type V2, type V3 } from '../core/math';
 import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { BEACONS } from '../sim/activities/beaconRun';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
@@ -20,6 +20,8 @@ import { HELI_SIGHT } from '../sim/wanted';
 import { CALLER_COLOR, callers } from '../sim/witnesses';
 import { AIR_FARE } from '../sim/activities/westwind';
 import { WESTWIND } from '../world/westwind';
+import { WATER_Y } from '../world/constants';
+import { cavernCeiling } from '../world/country/cavern';
 import { CEDAR_LANDING } from '../world/country/harbour';
 import { isKestrel } from '../world/country/kestrel';
 import { rectContains, standingPlan } from '../world/layout';
@@ -612,6 +614,30 @@ export const ROUTE_NEAR = 20;
 export function waypointReach(x: number, z: number): number {
   return isKestrel(x, z) || pierHead(x, z) || highlineStation(x, z) !== null ? 6 : ROUTE_NEAR;
 }
+
+function underVault(p: V3): boolean {
+  const ceiling = cavernCeiling(p.x, p.z);
+  return Number.isFinite(ceiling) && p.y < ceiling;
+}
+
+export type Waypoint = V2 & { levelY?: number };
+
+/** A chart click on Highline can also be in the channel beneath it. Choose the
+ * surface when the player pins it, before they change vehicles or levels. */
+export function highlinePinY(world: StaticWorld, me: PlayerView, pin: V2): number | null {
+  if (world.layout.plan.name !== 'lakefront' || highlineStation(pin.x, pin.z) === null) return null;
+  const c = me.character;
+  const onWater = c.vehicle?.spec.class === 'boat' || c.state === 'swimming' || underVault(me.pos());
+  if (onWater && world.waterDepth(pin.x, pin.z, WATER_Y) > 0) return WATER_Y;
+  return world.groundHeight(pin.x, pin.z);
+}
+
+/** Allow for the trail grade within the arrival radius, but not a different floor. */
+export function waypointLevel(pin: Waypoint | null, p: V3): string | null {
+  if (pin?.levelY === undefined || Math.abs(pin.levelY - p.y) < 6 || Math.hypot(pin.x - p.x, pin.z - p.z) >= 6) return null;
+  return pin.levelY > p.y ? 'ABOVE' : 'BELOW';
+}
+
 /** What turning round costs (m) on top of the drive back: the GPS has a car turn back only when that is clearly shorter. */
 const ROUTE_TURN_BACK = 40;
 /** By the junction at `by`, a way there may be this much longer (m) than the shortest. */
@@ -659,6 +685,8 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
   const walking = lake && !v && !by && distance <= WALK_RANGE;
   if (v?.spec.class === 'boat' || (near && !walking)) return [from, target];
   if (lake) {
+    // A swimmer underneath the ridge cannot enter the trail overhead.
+    if (underVault(pp) || (me.character.state === 'swimming' && highlinePinY(sim.world, me, target) === WATER_Y)) return [from, target];
     // Even a nearby pin can be on the far side of a wall or canal. Beyond that radius the
     // surveyed pier and trail approaches have priority over a walk across open ground.
     if (near) {

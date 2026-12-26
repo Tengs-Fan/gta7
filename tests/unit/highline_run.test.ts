@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { wrapAngle, type V2 } from '../../src/core/math';
+import { DEFAULT_SETTINGS } from '../../src/settings';
 import { DOWNHILL_GATE_R, DOWNHILL_GATES, DOWNHILL_START, DOWNHILL_TIMES } from '../../src/sim/activities/highline';
 import { places } from '../../src/sim/activities/places';
 import { activityRecords } from '../../src/sim/activities/records';
@@ -11,13 +12,15 @@ import { Sim } from '../../src/sim/sim';
 import { Exploration } from '../../src/ui/exploration';
 import { Hud } from '../../src/ui/hud';
 import { blipKind, collectBlips, drawRegattaCourse, gpsRoute, MapImage, waypointReach } from '../../src/ui/mapRender';
+import { Menus, type MenuHost } from '../../src/ui/menus';
 import { TRAIL_RACES } from '../../src/ui/trailRaces';
+import { WATER_Y } from '../../src/world/constants';
 import { crownPoint } from '../../src/world/country/crownRoute';
 import {
-  HIGHLINE_BIKE, HIGHLINE_FINISH, HIGHLINE_HALF, HIGHLINE_LENGTH, HIGHLINE_START, highlinePoint, highlineProjection,
+  HIGHLINE_BIKE, HIGHLINE_FINISH, HIGHLINE_HALF, HIGHLINE_LENGTH, HIGHLINE_START, highlinePoint, highlineProjection, highlineSpot,
 } from '../../src/world/country/highline';
 import { PAVILION } from '../../src/world/country/raven';
-import { FakeElement, installPage } from './fake_dom';
+import { FakeElement, installPage, ui } from './fake_dom';
 import { aimAt, input, placeInCar, step, teleport, world } from './helpers';
 
 const w = world();
@@ -110,7 +113,9 @@ describe('Highline Downhill', () => {
     const road = crownPoint(420), crest = highlinePoint(290), bottom = highlinePoint(0), top = highlinePoint(HIGHLINE_LENGTH);
     const via = (from: V2, to: V2, pin: V2) => {
       teleport(sim, from.x, from.z);
-      return gpsRoute(sim, to.x, to.z, 0, true).some(p => distance(p, pin) < 2);
+      const path = gpsRoute(sim, to.x, to.z, 0, true);
+      expect(path.at(-1)).toEqual({ x: to.x, z: to.z });
+      return path.some(p => distance(p, pin) < 2);
     };
     expect(via(road, site, top)).toBe(true);
     expect(via(site, road, top)).toBe(true);
@@ -118,6 +123,97 @@ describe('Highline Downhill', () => {
     expect(via(bottom, site, crest)).toBe(true);
     expect(via(site, bottom, crest)).toBe(true);
     expect(via(bottom, road, crest)).toBe(false);
+    placeInCar(sim, sim.spawnVehicle('sedan', road.x, road.z, road.heading));
+    expect(via(road, bottom, crest)).toBe(false);
+    expect(via(bottom, highlineSpot(HIGHLINE_LENGTH - 4, -6), crest)).toBe(false);
+  });
+
+  it('keeps near misses on either side of the shelf on the survey in both directions', () => {
+    const sim = fresh();
+    const check = (from: V2, to: V2, length: number) => {
+      teleport(sim, from.x, from.z);
+      const path = gpsRoute(sim, to.x, to.z, 0, true);
+      expect(path.at(-1)).toEqual({ x: to.x, z: to.z });
+      expect(waypointReach(to.x, to.z)).toBe(6);
+      expect(path.slice(1, -1).every(p => highlineProjection(p.x, p.z).d < 0.1)).toBe(true);
+      const metres = path.slice(1).reduce((sum, p, i) => sum + distance(path[i]!, p), 0);
+      expect(metres).toBeCloseTo(length, 0);
+    };
+    for (const d of [4.5, -4.5, 6, -6]) {
+      check(highlinePoint(300), highlineSpot(340, d), 40 + Math.abs(d));
+      check(highlineSpot(300, d), highlinePoint(100), 200 + Math.abs(d));
+    }
+  });
+
+  it('remembers whether the same map pin was placed for the Highline or the channel below it', () => {
+    installPage();
+    try {
+      const sim = fresh();
+      const parent = new FakeElement('div') as unknown as HTMLElement;
+      const map = new MapImage(w), hud = new Hud(parent, map);
+      hud.bind(sim);
+      const { el } = hud as unknown as { el: Record<string, FakeElement> };
+      const tick = () => hud.update(1 / 60, sim, 0, false, null, sim.time);
+      const menus = new Menus(parent, {
+        sim: () => sim, settings: () => DEFAULT_SETTINGS, waypoint: () => hud.waypoint,
+      } as unknown as MenuHost, map);
+      const { x, z } = highlinePoint(200);
+      expect(w.groundHeight(x, z)).toBeGreaterThan(40);
+      expect(w.waterDepth(x, z, WATER_Y)).toBeGreaterThan(5);
+      const from = highlinePoint(300);
+      teleport(sim, from.x, from.z);
+      hud.waypoint = { x, z };
+      tick();
+      menus.showMap();
+      const screen = menus.top!.el as unknown as FakeElement;
+      const badge = screen.all().find(e => e.classList.contains('map-route'))!;
+      const chart = () => menus.input(ui(), 1 / 60, 'kb');
+      chart();
+      expect(badge.textContent).toContain('100 m');
+      const boat = sim.spawnVehicle('speedboat', x, z, 0);
+      placeInCar(sim, boat);
+      tick();
+      chart();
+      expect(hud.waypoint).toMatchObject({ x, z });
+      expect(el.navDistance!.textContent).toBe('ABOVE');
+      expect(badge.textContent).toContain('ABOVE');
+      sim.unseat(sim.player);
+      teleport(sim, x, z);
+      tick();
+      expect(hud.waypoint).toBeNull();
+      placeInCar(sim, boat);
+      boat.pos.z -= 38;
+      hud.waypoint = { x, z };
+      tick();
+      expect(gpsRoute(sim, x, z, 0, true)).toEqual([{ x, z: z - 38 }, { x, z }]);
+      sim.unseat(sim.player);
+      teleport(sim, x, z);
+      tick();
+      chart();
+      expect(hud.waypoint).toMatchObject({ x, z });
+      expect(el.navDistance!.textContent).toBe('BELOW');
+      expect(badge.textContent).toContain('BELOW');
+      placeInCar(sim, boat);
+      for (let i = 0; i < 80 && hud.waypoint; i++) {
+        step(sim, 0.1, input({ throttle: 1 }));
+        tick();
+      }
+      expect(boat.pos.y).toBe(WATER_Y);
+      expect(distance(boat.pos, { x, z })).toBeLessThan(6);
+      expect(hud.waypoint).toBeNull();
+      expect(el.toast!.textContent).toBe('Waypoint reached');
+      chart();
+      expect(badge.classList.contains('hidden')).toBe(true);
+      step(sim, 1 / 60, input({ enterExit: true }));
+      step(sim, 1.6);
+      expect(sim.player.state).toBe('swimming');
+      const goal = highlinePoint(175), p = sim.player.pos;
+      hud.waypoint = { x: goal.x, z: goal.z };
+      expect(hud.waypoint).toMatchObject({ levelY: WATER_Y });
+      expect(gpsRoute(sim, goal.x, goal.z, 0, true)).toEqual([{ x: p.x, z: p.z }, { x: goal.x, z: goal.z }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('streams in a Viper from Pacific Way and earns gold from the lay-by through all gates in the rain', () => {
