@@ -17,6 +17,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { assets } from '../assets';
+import { PASS_STONE } from './passCut';
+import { WET_DARKEN } from '../wetGround';
 import { Rng } from '../../core/rng';
 import { RAVEN_BOX } from '../../world/country/raven';
 import { WATER_Y } from '../../world/constants';
@@ -238,6 +240,7 @@ export interface LandUniforms {
   uGroundNoise: { value: THREE.Texture };
   /** The scans of bare ground (landScan). */
   uLandScan: { value: THREE.Texture };
+  uPassWet: { value: number };
   /** The lake's shore (shoreMap) and the box it covers, as the land's. */
   uShoreMap: { value: THREE.Texture };
   uShoreBox: { value: THREE.Vector4 };
@@ -270,6 +273,9 @@ uniform vec4 uLandBox;
 uniform sampler2D uRowMap;
 uniform sampler2D uGroundNoise;
 uniform sampler2D uLandScan;
+uniform float uPassWet;
+float passExposure = 0.0;
+${PASS_STONE}
 uniform sampler2D uShoreMap;
 uniform vec4 uShoreBox;
 varying vec3 vLandPos;
@@ -366,7 +372,18 @@ const LAND_GRASS = /* glsl */ `
   col = mix( col, vec3( 0.15, 0.092, 0.05 ) * mix( 0.8, 1.2, fray ) * scan.b * 2.0 * mix( 1.0, scan2.b * 2.0, 0.5 ), needles * 0.92 );
   // Ground steeper than a lawn grows on is bare rock, in layers (Coyote Pass's carved walls, up to 48 degrees).
   float rock = 1.0 - smoothstep( 0.8, 0.9, abs( ln.y ) );
-  if ( rock > 0.0 ) {
+  if ( inPassCut( lp ) ) {
+    // The carved bank climbs as a cosine (world/country/hills.ts). Its grade is h * k * cot(k*d/2).
+    // It varies smoothly even where the coarse triangle normal changes abruptly. Fray its edges into the turf.
+    float a = clamp( ( abs( lp.y - passCentre.y ) - 17.5 ) * 0.1309, 0.09, 1.57 );
+    float grade = vLandPos.y * 0.2618 / tan( a );
+    float wash = ( mid - 0.5 ) * 0.5 + ( fray - 0.5 ) * 0.42 + ( scan.g - 0.5 ) * 0.38;
+    passExposure = smoothstep( 0.31, 0.78, grade + wash );
+    if ( passExposure > 0.0 ) {
+      vec3 wall = passStone( vLandPos, length( vViewPosition ) );
+      col = mix( col, wall * ( 1.0 - ${WET_DARKEN} * uPassWet ), passExposure );
+    }
+  } else if ( rock > 0.0 ) {
     float layer = 0.5 + 0.5 * sin( vLandPos.y * 2.3 + 6.0 * macro + 1.5 * mid );
     // Laid on the wall from the side it faces.
     vec2 rp = abs( ln.x ) > abs( ln.z ) ? vLandPos.zy : vLandPos.xy;
@@ -435,7 +452,11 @@ export function landPatch(mat: THREE.MeshStandardMaterial, u: LandUniforms, soft
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${LAND_PARS}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${LAND_GRASS}`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.3, landWet );');
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if ( passExposure > 0.0 ) normal = normalize( mix( normal, nonPerturbedNormal - passGrain, passExposure ) );`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix( roughnessFactor, mix( 0.96, 0.6, uPassWet ), passExposure );
+        roughnessFactor = mix( roughnessFactor, 0.3, landWet );`);
   };
   mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}|gta7-land-grass`;
   // The city's wall and bounce maps end before the county. With both bound this shader

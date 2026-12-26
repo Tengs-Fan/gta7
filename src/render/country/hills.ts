@@ -1,12 +1,12 @@
 // Coyote Ridge's fire road and Lookout Point (world/country/hills.ts): the gravel road draped on the ridge's south
 // shoulder from its turn-off on the Collines Highway, across the Pass Road, up to the car park on the crest, the car park, its parapet, and the
-// timber fire lookout tower, and the boulders on the walls of Coyote Pass. The ground itself is ground.ts's, the turbines
+// timber fire lookout tower, and the rock faces of Coyote Pass. The ground itself is ground.ts's, the turbines
 // turbines.ts's, and the plaque and the coin telescope are dressing (dressing.ts viewpoints). A few thousand triangles:
 // one mesh per material.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FIRE_ROAD_W, fireRoadLine, LOOKOUT, PASS_ROCK_VARIANTS, passRocks, type PassRock } from '../../world/country/hills';
+import { FIRE_ROAD_W, fireRoadLine, LOOKOUT, PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
 import type { FireTower } from '../../world/country/lakeland';
 import { PARAPET_H } from '../../world/layout';
 import { boulder } from '../city/coast';
@@ -15,6 +15,8 @@ import { NO_EDGE, setGroundAttribute } from '../city/surfaces';
 import { GeoBuilder } from '../geo';
 import type { CountryView } from './index';
 import { withDirtScan } from './dirt';
+import { landScan } from './land';
+import { passCutGeometry, passRockMaterial } from './passCut';
 
 /** Height (m) of the gravel over the ground it is draped on, above the ground mesh's chords over the slopes. */
 const GRAVEL_Y = 0.05;
@@ -74,8 +76,7 @@ export function buildHills(view: CountryView): void {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   mat.name = 'fire-lookout';
   view.add(lookoutTower(top, LOOKOUT.tower), mat, { shadow: true, name: 'fire-lookout', split: false });
-  // Wet in the rain and lit by the headlights as the ground they lie on is.
-  view.add(boulders(passRocks(world.layout.country)), rockMaterial(view), { shadow: true, name: 'pass-rocks' });
+  view.add(passCutGeometry(world.layout.country), passRockMaterial(view.city.wet, landScan()), { shadow: true, name: 'pass-rocks' });
 }
 
 /** The material of every boulder of the county's: grey-brown rock, wet in the rain. */

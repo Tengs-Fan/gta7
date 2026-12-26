@@ -2,7 +2,7 @@
 // by cell, each cell twice (CountryView.addCell). Its near mesh follows the sim's ground on a 2 m lattice wherever a
 // rise (country.rises) reaches the cell, the slopes' triangles within a centimetre of the sim's, and elsewhere draws
 // the flat land as a few quads and the beaches on a 4 m lattice. Its far mesh, drawn past COUNTRY_NEAR, follows the
-// ground on a 16 m lattice, its flat land a few quads again, with 3 m skirts hanging under its edges so no gap opens
+// ground on a 16 m lattice (keeping the cut's 2 m rows), with 3 m skirts hanging under its edges so no gap opens
 // where it meets a neighbour's finer mesh. Both take the terrain fog (city/facadeShader.ts): on the hardware tiers the
 // far meshes of the cells under a rise stay drawn past the fog's cull, Coyote Ridge's outline in the haze. The city's
 // ground surfaces draw it.
@@ -18,6 +18,7 @@ import { GeoBuilder, type UvMode } from '../geo';
 import { COUNTRY_CELL } from '../quality';
 import type { CountryView, GroundCell } from './index';
 import { LAND_STEP as LAND_STEP_M, landMap, landPatch, landScan, landTexture, rowMap, shoreMap } from './land';
+import { passBands } from './passCut';
 
 /** Lattices (m) of the near mesh where a rise reaches its cell and elsewhere (the beaches), and of the far mesh. */
 const SLOPE_STEP = 2;
@@ -25,7 +26,7 @@ const NEAR_STEP = 4;
 const FAR_STEP = 16;
 /** The far lattice of a drawn coast, whose waterline lies 4 to 12 m off the land. */
 const FAR_SHORE_STEP = 8;
-/** How far (m) the far mesh's skirts hang under its edges: more than its chords ever stray from the finer meshes' (2.4 m across Coyote Pass's walls). */
+/** How far (m) the far mesh's skirts hang under its edges: more than its chords stray from the finer meshes'. */
 const SKIRT = 3;
 
 interface Piece {
@@ -142,6 +143,7 @@ export function buildCountryGround(view: CountryView): void {
     uLandBox: { value: new THREE.Vector4(map.box.minX, map.box.minZ, 1 / (map.w * LAND_STEP_M), 1 / (map.h * LAND_STEP_M)) },
     uGroundNoise: surfaces.uniforms.uGroundNoise,
     uLandScan: { value: landScan() },
+    uPassWet: view.city.wet.uniforms.uWet,
     uShoreMap: { value: shoreTexture as THREE.Texture },
     uShoreBox: { value: new THREE.Vector4(shore.box.minX, shore.box.minZ, 1 / shore.w, 1 / shore.h) },
   };
@@ -167,8 +169,10 @@ export function buildCountryGround(view: CountryView): void {
           const risen = country.rises.map((rise) => clip(riseBounds(rise), q)).filter((h) => h !== null);
           for (const h of risen) {
             near.grass.heightGrid(h.minX, h.minZ, h.maxX, h.maxZ, SLOPE_STEP, ground, grassUv);
-            far.grass.heightGrid(h.minX, h.minZ, h.maxX, h.maxZ, FAR_STEP, ground, grassUv);
-            skirts(far.grass, h, cell, FAR_STEP, ground, grassUv);
+            for (const band of passBands(h)) {
+              far.grass.heightGrid(band.minX, band.minZ, band.maxX, band.maxZ, FAR_STEP, ground, grassUv);
+              skirts(far.grass, band, cell, FAR_STEP, ground, grassUv);
+            }
           }
           for (const f of rectsMinus([q], risen)) {
             near.grass.flat(f.minX, f.minZ, f.maxX, f.maxZ, 0, grassUv);

@@ -11,6 +11,7 @@ import { worldBounds } from '../../world/frame';
 import { hashInts, insetRect, rectContains, type CityLayout, type Rect } from '../../world/layout';
 import { swayOnWind } from './lake';
 import { LAND_STEP, SHOULDER, type LandMap } from './land';
+import { barePassRock } from './passCut';
 import { COLUMNS, FLOWERS, meadowSheet, ROWS, WEEDS } from './meadowSheet';
 import { uprightSheet } from './woods';
 import type { WindUniforms } from '../props';
@@ -166,7 +167,7 @@ export class Meadow {
         const z = (j + unit(i, j, 22)) * CELL;
         if (park) {
           if (!rectContains(RAVEN_BOX, x, z) || bankEdge(x, z) <= 0 || trailEdge(x, z) < 0.32) continue;
-        } else if (!onCountyGrass(country, x, z)) continue;
+        } else if (!onCountyGrass(country, x, z) || barePassRock(country, x, z)) continue;
         if (off.some((r) => rectContains(r, x, z))) continue;
         const land = this.land(x, z);
         // Bare in patches, as the ground's own noise has it; sparse among the needles.
