@@ -60,7 +60,7 @@ void main() {
       float radius = 0.026 + (0.75 - 0.72 * after) * after * size;
       p.xz += radius * position.xy;
       vRing = 1.;
-      opacity *= 0.55 * (1. - smoothstep(0., 0.44, after));
+      opacity *= 0.38 * (1. - smoothstep(0., 0.44, after));
     } else {
       // Two flecks kick out in opposite directions on impact.
       float v = (kind == 2. ? 1.24 : 0.86) * size;

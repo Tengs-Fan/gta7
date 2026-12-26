@@ -6,6 +6,7 @@ import { CURB_H } from '../../world/constants';
 import { ELM_POT, elmDinner, KITCHEN_HOURS, REPAIRS } from '../../world/eastElm';
 import { toWorld, type Frame } from '../../world/frame';
 import type { Effects } from '../effects';
+import type { BladeLights } from './elmBlades';
 import type { GeoBuilder } from '../geo';
 import { ROLLER_W, SUPPER_STRIP, supperTable, tramFrame, type coverBench, type RectUV } from './elmSupper';
 
@@ -71,6 +72,8 @@ export function elmScreen(window: GeoBuilder, uv: RectUV, x: number): number {
 }
 
 interface Fittings {
+  bulbs: BladeLights;
+  lettering: THREE.BufferGeometry;
   walls: THREE.BufferGeometry;
   windows: THREE.BufferGeometry;
   lights: THREE.MeshStandardMaterial;
@@ -130,6 +133,7 @@ export class ElmWindows {
     const { lights, signs, set, windows } = this.shop;
     lights.emissiveIntensity = 0.44 + 0.32 * night;
     signs.emissiveIntensity = 0.35 + 1.45 * night;
+    this.shop.bulbs.update(this.shop.lettering.getAttribute('uv'), night, time);
     for (const move of this.doors) move(hours);
     this.table?.(hours);
     // Test bars while the shop is open. At supper the set picks up a local station.

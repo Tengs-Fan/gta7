@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Overhangs } from '../../src/render/overhangs';
 import { buildCoverMap, coverAt, COVER_CELL, COVER_NONE } from '../../src/render/rainCover';
+import { GeoBuilder } from '../../src/render/geo';
+import { fireEscape } from '../../src/render/cityArchitecture';
+import { plainStreetSides } from '../../src/render/city/buildings';
 import { Rain } from '../../src/render/rain';
 import { ElmRunoff } from '../../src/render/city/elmRunoff';
 import { buildEastElm } from '../../src/render/city/eastElm';
@@ -89,6 +92,50 @@ describe('East Elm shops', () => {
     expect(mesh.visible).toBe(false);
     drips.dispose();
     rain.dispose();
+  });
+
+  it('keeps the ROOMS sign clear of the iron stairs and chases only the small lamps at dusk', () => {
+    const { objects, city } = buildBlock();
+    const sign = objects.get('elm-signs')!;
+    expect(objects.size).toBe(4);
+    const atlas = sign.material.map!.image as HTMLCanvasElement;
+    expect([atlas.width, atlas.height]).toEqual([1664, 2560]);
+    const face = city.world.eastElm.get('365:N:2')!.frame;
+    const house = city.world.layout.buildings.find(b => b.id === 365)!;
+    const rail = new GeoBuilder();
+    expect(fireEscape(rail, house, house.tiers[0]!, CURB_H + house.groundH, plainStreetSides(house))).toBeGreaterThan(1);
+    rail.stand(house.frame);
+    const stairs = rail.build().getAttribute('position');
+    let left = Infinity;
+    for (let i = 0; i < stairs.count; i++) left = Math.min(left, localX(face, stairs.getX(i), stairs.getZ(i)));
+    const pos = sign.geometry.getAttribute('position');
+    let right = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const x = localX(face, pos.getX(i), pos.getZ(i));
+      if (Math.abs(x) < 3 && pos.getY(i) > 4.7) right = Math.max(right, x);
+    }
+    expect(right).toBeGreaterThan(-3);
+    expect(right + 0.25).toBeLessThan(left);
+
+    const uv = sign.geometry.getAttribute('uv') as THREE.BufferAttribute;
+    const plain = new Float32Array(uv.array);
+    const updates = uv.version;
+    city.elmWindows!.update(13, 0, 0);
+    city.elmWindows!.update(13, 0, 3.2);
+    expect(uv.version).toBe(updates);
+    city.elmWindows!.update(22, 1, 4);
+    const lit = new Float32Array(uv.array);
+    city.elmWindows!.update(22, 1, 4.01);
+    expect(uv.version).toBe(updates + 1);
+    city.elmWindows!.update(22, 1, 4.5);
+    expect(uv.array).not.toEqual(lit);
+    // No changes to the readable letters or to the TV and the roller doors' shared atlas.
+    for (let i = 0; i < uv.count; i++) if (uv.getY(i) !== plain[i * 2 + 1]) {
+      expect(uv.getX(i) * atlas.width).toBeGreaterThan(1584);
+      expect((1 - uv.getY(i)) * atlas.height).toBeGreaterThan(2240);
+    }
+    city.elmWindows!.update(13, 0, 7);
+    expect(uv.array).toEqual(plain);
   });
 
   it('opens both windows inside their original atlas and updates only moving shutters and the set', () => {

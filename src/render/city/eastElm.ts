@@ -7,6 +7,8 @@ import { ELM_POT, ELM_RADIO, type ElmFront } from '../../world/eastElm';
 import { toWorld } from '../../world/frame';
 import { ORBIT_DOOR } from '../../world/orbit';
 import { buildOrbit } from './orbit';
+import { BladeLights, bladeLights, buildBlade, drawBulbs } from './elmBlades';
+import { drawElmBlade } from './elmGlass';
 import { drawCafeBleu } from './elmBleu';
 import { drawElmCloth } from './elmCloth';
 import { drawElmKitchen } from './elmKitchen';
@@ -239,17 +241,6 @@ function artwork(fronts: ElmFront[]) {
       rect(x + 4, y + 4, 238, 55, ink);
       text(title, x + 123, y + 40, 24, 222, '#f7e3b8');
     }
-    if (f.blade) {
-      c.save();
-      c.translate(W * 2, Math.floor(i / 2) * H);
-      rect(0, 0, 128, H, ink);
-      c.lineWidth = 4;
-      c.strokeStyle = '#ffbf69';
-      c.strokeRect(7, 6, 114, H - 12);
-      const chars = [...f.blade, f.blade === 'CLUB' ? '↓' : '★'];
-      chars.forEach((ch, j) => text(ch, 64, 59 + (j * 382) / chars.length, 62, 102, '#fff2c3'));
-      c.restore();
-    }
   }
   c.save();
   c.translate(MARQUEE, rows * H);
@@ -267,6 +258,14 @@ function artwork(fronts: ElmFront[]) {
   drawElmCloth(c);
   drawElmSupper(c, rows * H + 64);
   noise(c, sheet.width, sheet.height, rand, 40, 1);
+  // Keep the coarse wall grit off the neon and its ceramic sockets.
+  drawBulbs(c, rows * H);
+  for (const [i, f] of fronts.entries()) if (f.blade) {
+    c.save();
+    c.translate(W * 2, Math.floor(i / 2) * H);
+    drawElmBlade(c, f.blade);
+    c.restore();
+  }
   return toTexture(sheet, true, false);
 }
 
@@ -284,7 +283,9 @@ function strand(edge: number, place: (x: number, y: number, z: number, lamp: boo
 
 /** Join the same high-quality light batches as the other shops. */
 export function addEastElmLighting(city: CityView, halos: CityHalo[], pools: CityPool[]): void {
-  for (const { frame, stands, width, blade, name } of city.world.eastElm.values()) {
+  for (const f of city.world.eastElm.values()) {
+    bladeLights(f, halos, pools);
+    const { frame, stands, width, blade, name } = f;
     const stand = stands[0]![0];
     const club = blade === 'CLUB';
     const cafe = name === 'CAFÉ BLEU';
@@ -343,6 +344,7 @@ export function buildEastElm(city: CityView): void {
       t = 1 - (y + 2) / atlas.image.height;
     return [l, b, r, b, r, t, l, t];
   };
+  const bulbs = new BladeLights(uv, strip);
 
   const pavement = new ElmPavement(g, walls, uv, rng);
   function counter(x: number, kind: 'kitchen' | 'books' | 'vinyl', u: number, v: number) {
@@ -467,17 +469,7 @@ export function buildEastElm(city: CityView): void {
       box(s * (w - 0.08), 0, 0.06, 0.16, y, 0.16, steel);
       box(0, 3.44 + (s + 1) * 0.51, 0.16, f.width, 0.06, 0.14, 0x998369);
     }
-    if (f.blade) {
-      const x = w - 0.48;
-      for (const a of [4.85, 8.9]) box(x, a, 1.17, 0.14, 0.12, 2.34, iron);
-      box(x, 4.7, 1.53, 0.38, 4.53, 1.53, iron);
-      for (const s of [-1, 1]) {
-        const a = x + s * 0.2,
-          b = 1.53 + s * 0.72,
-          d = 1.53 - s * 0.72;
-        light.quad(a, 4.8, b, a, 4.8, d, a, 9.14, d, a, 9.14, b, uv(2 * W, v, 128, H));
-      }
-    }
+    if (f.blade) buildBlade(g, light, box, bulbs, f, uv(2 * W, v, 128, H));
     if (f.blade === 'CLUB') {
       const edge = w - 0.52;
       box(0, 2.64, 0.74, edge * 2, 0.65, 1.39, 0x632335);
@@ -638,9 +630,11 @@ export function buildEastElm(city: CityView): void {
   const windowGeo = windows.build().translate(0, CURB_H, 0);
   const interior = new THREE.MeshStandardMaterial({ map: atlas, emissiveMap: atlas, emissive: 0xffffff, emissiveIntensity: 0.44, roughness: 0.34 });
   city.add(windowGeo, interior, { name: 'elm-windows' });
+  const lettering = light.build().translate(0, CURB_H, 0);
   city.elmWindows = new ElmWindows({
+    bulbs, lettering,
     walls: shutterGeo, windows: windowGeo, lights: interior, signs, shutters, set: tv,
     uv, mural, cover, kitchen: city.world.eastElm.get('358:N:1')?.frame,
   });
-  city.add(light.build().translate(0, CURB_H, 0), signs, { name: 'elm-signs' });
+  city.add(lettering, signs, { name: 'elm-signs' });
 }
