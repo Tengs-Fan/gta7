@@ -1446,7 +1446,7 @@ export class GameRenderer {
       if (v.skid > 0.25 && !v.airborne && !v.inWater && v.speed > 2) {
         const sx = Math.cos(v.heading);
         const sz = -Math.sin(v.heading);
-        const earth = fx.bareGround(v.pos.x, v.pos.z);
+        const earth = fx.bareGround(v.pos.x, v.pos.z, v.pos.y);
         const rx = v.pos.x - fxh * v.halfL * 0.62;
         const rz = v.pos.z - fzh * v.halfL * 0.62;
         for (const [side, key] of [[1, 'l'], [-1, 'r']] as const) {
@@ -1468,7 +1468,7 @@ export class GameRenderer {
     const w = wearFor(v);
     const rain = coverAt(this.cover, v.pos.x, v.pos.z) < v.pos.y + 0.3 ? this.raining : 0;
     w.water.advance(dt, rain, v.speed);
-    if (!v.airborne && (v.speed > 2 || rain > 0 || v.inWater)) w.soil(dt, v.speed, v.speed > 2 && fx.bareGround(v.pos.x, v.pos.z), this.wet, rain, v.inWater);
+    if (!v.airborne && (v.speed > 2 || rain > 0 || v.inWater)) w.soil(dt, v.speed, v.speed > 2 && fx.bareGround(v.pos.x, v.pos.z, v.pos.y), this.wet, rain, v.inWater);
     const ground = (x: number, z: number): number => this.world.groundHeight(x, z);
     for (const id of w.takeShed()) {
       const lines = carModel(v.kind)?.panels;

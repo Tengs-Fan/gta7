@@ -1692,12 +1692,12 @@ export class Effects {
     this.puffs.seeThrough(car);
   }
 
-  /** Dust off unpaved ground behind a driving vehicle's wheels, unless it is wet, and its exhaust pulling away (fx/puffs.ts PuffLayer.driving). */
-  /** Whether (x, z) is bare earth or sand, not paving. */
-  bareGround(x: number, z: number): boolean {
-    return dustAt(this.world, x, z, this.tmpColor);
+  /** Whether the tyres are on bare earth or sand at this height. */
+  bareGround(x: number, z: number, levelY?: number): boolean {
+    return dustAt(this.world, x, z, this.tmpColor, levelY);
   }
 
+  /** Dust off unpaved ground unless it is wet, and exhaust when pulling away. */
   driving(v: Vehicle, dt: number, wet = false): void {
     this.puffs.driving(v, wet ? null : this.world, dt, this.budget.plumeRate);
   }

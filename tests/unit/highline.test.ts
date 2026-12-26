@@ -1,6 +1,8 @@
+import { Color } from 'three';
 import { describe, expect, it } from 'vitest';
 import { wrapAngle } from '../../src/core/math';
 import { CameraController } from '../../src/render/camera';
+import { dustAt } from '../../src/render/fx/puffs';
 import { highlineGeometry } from '../../src/render/country/highline';
 import { places } from '../../src/sim/activities/places';
 import { HIGHLINE_BIKE, HIGHLINE_HALF, HIGHLINE_LENGTH, highlinePoint, highlineProjection, highlineSpot } from '../../src/world/country/highline';
@@ -67,6 +69,27 @@ describe('Highline Trail over Cathedral Reach', () => {
       expect(off).toBeLessThan(0.8);
     }
     expect(sim.player.health).toBe(health);
+  });
+
+  it('keeps the gravel grip over the tunnel and throws dust on the track alone', () => {
+    const turn = (s: number) => {
+      const sim = makeSim({ world: w, police: false });
+      const p = highlinePoint(s);
+      const v = sim.spawnVehicle('sportbike', p.x, p.z, Math.atan2(p.dx, p.dz));
+      placeInCar(sim, v);
+      v.vel.x = p.dx * 20;
+      v.vel.z = p.dz * 20;
+      v.steer = 1;
+      step(sim, 1 / 60, input({ steer: 1 }));
+      return Math.abs(v.angVel);
+    };
+    const rate = turn(200);
+    expect(rate).toBeGreaterThan(0);
+    expect(turn(460)).toBeCloseTo(rate, 6);
+    const { x, z } = highlinePoint(200);
+    const dirt = new Color();
+    expect(dustAt(w, x, z, dirt, w.groundHeight(x, z))).toBe(true);
+    expect(dustAt(w, x, z, dirt, WATER_Y)).toBe(false);
   });
 
   it.each([1, -1])('rides the wet trail with steering keys, direction %i', dir => {

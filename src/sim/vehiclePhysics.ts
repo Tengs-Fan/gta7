@@ -4,6 +4,7 @@ import { circleVsObb, makeContact, obbBounds, obbVsObb, type AABB, type Contact,
 import { clamp, damp, dampAngle, moveTowards, smoothstep, wrapAngle } from '../core/math';
 import { isTrunk, obbVsBox, type StaticCollider } from '../world/colliders';
 import { DECK_SLAB, WATER_Y } from '../world/constants';
+import { CAVERN_BOX } from '../world/country/cavern';
 import { CROWN_BOX } from '../world/country/crown';
 import { CROWN_WEST } from '../world/country/crownSeam';
 import { CROWN_HALF, crownProjection } from '../world/country/crownRoute';
@@ -466,6 +467,9 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
   if (oldX < CROWN_BOX.maxX && world.layout.plan.name === 'lakefront') {
     if (rectContains(KESTREL_BOX, oldX, oldZ) && !rectContains(BRIDGE_BOX, oldX, oldZ)) {
       surface -= 0.32 * smoothstep(0.3, 2.5, kestrelRoadEdge(oldX, oldZ));
+    } else if (rectContains(CAVERN_BOX, oldX, oldZ) && v.pos.y > 0.1) {
+      // The gravel continues across the rock roof all the way down to the paved Seawall.
+      surface -= 0.32 * smoothstep(CAVERN_BOX.minX, CAVERN_BOX.minX + 6, oldX);
     } else if (oldX >= CROWN_WEST && rectContains(CROWN_BOX, oldX, oldZ) && v.pos.y > 0.1) {
       const gravel = smoothstep(0.3, 2.5, crownProjection(oldX, oldZ).d - CROWN_HALF);
       surface -= 0.32 * gravel;
