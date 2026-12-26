@@ -57,6 +57,7 @@ class FNode {
   readonly outputs: unknown[] = [];
   onended: (() => void) | null = null;
   started = false;
+  startAt = Infinity;
   stopAt = Infinity;
   constructor(
     readonly ctx: FContext,
@@ -76,6 +77,7 @@ class FNode {
   /** A buffer source that does not loop ends with its buffer, as a real one does. */
   start(t = 0, offset = 0): void {
     this.started = true;
+    this.startAt = t;
     const { buffer, loop } = this as unknown as { buffer?: { duration: number } | null; loop?: boolean };
     if (buffer && !loop) this.stopAt = Math.min(this.stopAt, t + buffer.duration - offset);
   }
@@ -629,6 +631,49 @@ describe('falling trees', () => {
 });
 
 describe('police radio barks', () => {
+  it('reserves the radio while cold phrases load, then keys and closes it around the actual voice', async () => {
+    const ctx = new FContext();
+    const ac = ctx as unknown as BaseAudioContext;
+    const bank = new SpeechBank(ac, async () => ({ duration: 0.65 } as AudioBuffer));
+    const scanner = new PoliceScanner(ac, ctx.destination as unknown as AudioNode, ctx.createBuffer(1, 8) as AudioBuffer, bank);
+    const pending = scanner.bark('All units, a carjacking reported in Midtown. Suspect in a red Velora.');
+    expect(scanner.busy).toBe(true);
+    expect(scanner.bark('SWAT is rolling.')).toBe(false);
+    ctx.currentTime += 1.1;
+    const t = ctx.currentTime;
+    await pending;
+    const keys = ctx.nodes.filter(n => n.kind === 'source');
+    expect(keys).toHaveLength(5);
+    expect(keys[0]!.startAt).toBe(t);
+    for (let i = 0; i < 4; i++) expect(keys[1 + i]!.startAt).toBeCloseTo(t + 0.08 + i * 0.65);
+    const end = keys[4]!.stopAt;
+    expect(keys[0]!.stopAt).toBeCloseTo(end + 0.27);
+    ctx.currentTime = end + 0.34;
+    expect(scanner.busy).toBe(true);
+    ctx.currentTime = end + 0.36;
+    expect(scanner.busy).toBe(false);
+    expect(scanner.canBark(t + BARK_MIN_GAP - 0.1)).toBe(false);
+    expect(scanner.canBark(t + BARK_MIN_GAP + 0.1)).toBe(true);
+  });
+
+  it.each(['stale', 'failed'])('releases a %s transmission without a stray hiss and lets the next call play on time', async issue => {
+    const ctx = new FContext();
+    const ac = ctx as unknown as BaseAudioContext;
+    const loader = vi.fn(async () => ({ duration: 1 } as AudioBuffer));
+    if (issue === 'failed') loader.mockRejectedValueOnce(new Error('HTTP 503'));
+    const scanner = new PoliceScanner(ac, ctx.destination as unknown as AudioNode, ctx.createBuffer(1, 8) as AudioBuffer, new SpeechBank(ac, loader));
+    const pending = scanner.bark('SWAT is rolling.');
+    if (issue === 'stale') ctx.currentTime += BARK_WAIT + 0.5;
+    await pending;
+    expect(scanner.busy).toBe(false);
+    expect(ctx.nodes.some(n => n.kind === 'source')).toBe(false);
+    ctx.currentTime += BARK_MIN_GAP + 0.1;
+    await scanner.bark('SWAT is rolling.');
+    const [hiss, words] = ctx.nodes.filter(n => n.kind === 'source');
+    expect(hiss!.startAt).toBeCloseTo(ctx.currentTime + 0.02);
+    expect(words!.startAt).toBeCloseTo(ctx.currentTime + 0.1);
+  });
+
   it('each dispatch line starts one bark, at most one at a time and BARK_MIN_GAP apart; counted', () => {
     const { sim, audio, frames } = rig();
     const say = (text: string) => sim.events.emit('dispatch', { text });

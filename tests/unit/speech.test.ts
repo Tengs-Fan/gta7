@@ -293,6 +293,44 @@ const sources = (ctx: Ctx) => ctx.made.filter((n) => n.kind === 'source');
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('decoded speech budget', () => {
+  const ctx = new Ctx() as unknown as BaseAudioContext;
+  const clip = (length: number, numberOfChannels = 1) => ({ length, numberOfChannels } as AudioBuffer);
+
+  it('counts float samples across channels and evicts the least recently used clips on both kinds of hit', async () => {
+    const loader = vi.fn(async (_: BaseAudioContext, id: string) => clip(4, id === 'stereo' ? 2 : 1));
+    const b = new SpeechBank(ctx, loader, 48);
+    const first = await b.load('a');
+    await b.load('stereo');
+    expect(b.get('a')).toBe(first);
+    await b.load('b');
+    expect(b.get('stereo')).toBeUndefined();
+    expect(await b.load('a')).toBe(first);
+    const stereo = await b.load('stereo');
+    expect(b.get('b')).toBeUndefined();
+    expect(b.get('a')).toBe(first);
+    expect(loader).toHaveBeenCalledTimes(4);
+    b.forget('a');
+    await b.load('c');
+    expect(b.get('stereo')).toBe(stereo);
+  });
+
+  it('coalesces a preload with playback, retries a failed decode and plays oversized clips without flushing the cache', async () => {
+    const loader = vi.fn(async (_: BaseAudioContext, id: string) => clip(id === 'long' ? 8 : 4));
+    loader.mockRejectedValueOnce(new Error('unavailable'));
+    const b = new SpeechBank(ctx, loader, 16);
+    b.preload(['short']);
+    await expect(b.load('short')).rejects.toThrow('unavailable');
+    const short = await b.load('short');
+    const long = b.load('long');
+    expect(b.load('long')).toBe(long);
+    expect((await long).length).toBe(8);
+    expect(b.get('long')).toBeUndefined();
+    expect(b.get('short')).toBe(short);
+    expect(loader).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('dialogue', () => {
   const [key] = Object.keys(SPEECH.dialogue);
   const [speaker, text] = key!.split('|') as [string, string];
@@ -319,6 +357,30 @@ describe('dialogue', () => {
     expect(sources(ctx)[0]!.stoppedAt).toBeLessThan(ctx.currentTime + 0.1);
     await d.say('Nobody', 'Unrecorded.');
     expect(sources(ctx).length).toBe(1);
+  });
+
+  it('cuts a line still decoding when the game ends or the next session attaches', async () => {
+    const ctx = new Ctx();
+    const d = new Dialogue(ctx as unknown as BaseAudioContext, new N('bus') as unknown as AudioNode, bank(ctx));
+    const pending = d.say(speaker, text);
+    d.cut();
+    await pending;
+    expect(sources(ctx)).toHaveLength(0);
+  });
+
+  it('keeps a paused line even if the speech bank evicts it while the menu is up', async () => {
+    const ctx = new Ctx();
+    const ac = ctx as unknown as BaseAudioContext;
+    const b = new SpeechBank(ac, async () => ({ duration: 2, length: 16000, numberOfChannels: 1 } as AudioBuffer), 64000);
+    const d = new Dialogue(ac, new N('bus') as unknown as AudioNode, b);
+    const pending = d.say(speaker, text);
+    d.setPaused(true);
+    await pending;
+    await b.load('another');
+    expect(b.get(Dialogue.clipOf(speaker, text)!)).toBeUndefined();
+    expect(sources(ctx)).toHaveLength(0);
+    d.setPaused(false);
+    expect(sources(ctx)[0]!.offset).toBe(0);
   });
 
   it('holds a line under the pause menu and resumes it where it stopped', async () => {

@@ -1,6 +1,5 @@
 // Recorded speech: the MP3 clips of src/assets/speech (rendered by `npm run speech`, indexed in src/sim/speech.ts),
-// fetched and decoded on first use and kept. The dialogue, dispatch and bark clips are small and fetched in the
-// background once the context exists; the talk station's pieces when the programme comes to them.
+// decoded on demand. A bank can keep recent clips within a PCM budget, or let a station manage its own playlist.
 
 import { phraseWords, SPEECH } from '../sim/speech';
 import type { NodeTally } from './tally';
@@ -19,34 +18,57 @@ export type ClipLoader = (ctx: BaseAudioContext, id: string) => Promise<AudioBuf
 
 const fetchClip: ClipLoader = async (ctx, id) => ctx.decodeAudioData(await (await fetch(clipUrl(id))).arrayBuffer());
 
+const pcmBytes = (b: AudioBuffer) => b.length * b.numberOfChannels * Float32Array.BYTES_PER_ELEMENT;
+
 export class SpeechBank {
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly loading = new Map<string, Promise<AudioBuffer>>();
+  private bytes = 0;
 
   constructor(
     private readonly ctx: BaseAudioContext,
     private readonly loader: ClipLoader = fetchClip,
+    /** Decoded bytes held for replay. Sources and paused dialogue hold their own buffer references. */
+    private readonly maxBytes = Infinity,
   ) {}
 
   /** The decoded clip, or undefined while it is not loaded. */
   get(id: string): AudioBuffer | undefined {
-    return this.buffers.get(id);
+    const b = this.buffers.get(id);
+    if (b && this.maxBytes < Infinity) {
+      // Keep the least recently used clip first in the map.
+      this.buffers.delete(id);
+      this.buffers.set(id, b);
+    }
+    return b;
   }
 
   /** Drops a decoded clip: a long clip heard once is fetched again (from the HTTP cache) if it plays again. */
   forget(id: string): void {
+    const b = this.buffers.get(id);
+    if (b && this.maxBytes < Infinity) this.bytes -= pcmBytes(b);
     this.buffers.delete(id);
+  }
+
+  private remember(id: string, b: AudioBuffer): void {
+    if (this.maxBytes < Infinity) {
+      const size = pcmBytes(b);
+      if (size > this.maxBytes) return;
+      while (this.bytes + size > this.maxBytes) this.forget(this.buffers.keys().next().value!);
+      this.bytes += size;
+    }
+    this.buffers.set(id, b);
   }
 
   /** The clip, decoded. A clip that fails to load (the network) is forgotten, so the next request tries again. */
   load(id: string): Promise<AudioBuffer> {
-    const ready = this.buffers.get(id);
+    const ready = this.get(id);
     if (ready) return Promise.resolve(ready);
     let p = this.loading.get(id);
     if (!p) {
       p = this.loader(this.ctx, id).then(
         (b) => {
-          this.buffers.set(id, b);
+          this.remember(id, b);
           this.loading.delete(id);
           return b;
         },

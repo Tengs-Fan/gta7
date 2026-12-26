@@ -13,7 +13,7 @@ import type { NodeTally } from './tally';
 
 /** Seconds between the starts of two barks. */
 export const BARK_MIN_GAP = 4;
-/** A bark never starts while another is on the air: it waits for it, at most this many seconds, or is dropped. */
+/** Maximum wait for the previous transmission or a cold clip before a dispatch goes stale. */
 export const BARK_WAIT = 2;
 /** The radio band, Hz. */
 export const RADIO_BAND: readonly [number, number] = [300, 3400];
@@ -21,10 +21,14 @@ export const RADIO_BAND: readonly [number, number] = [300, 3400];
 const BARK_LEVEL = 0.4;
 /** The voice starts this long after the key opens. */
 const VOICE_AT = 0.08;
+/** Time to leave the channel clear for the squelch tail. */
+const TAIL = 0.35;
+
+const phraseSeconds = (clips: string[]) => clips.reduce((s, id) => s + SPEECH.clips[id]!, 0);
 
 /** Seconds of voice for a line: its phrases back to back. */
 export function barkLength(text: string): number {
-  return dispatchClips(text).reduce((s, id) => s + SPEECH.clips[id]!, 0);
+  return phraseSeconds(dispatchClips(text));
 }
 
 /** A gentle tanh drive: the radio's speaker breaking up a little. */
@@ -63,17 +67,34 @@ export class PoliceScanner {
 
   /**
    * Plays `text` as a bark asked for at context time `t` (default now), from then or from the end of the bark on the
-   * air; false when rate-limited. Resolves once its voice is scheduled (its clips are normally loaded already).
+   * air; false when rate-limited. Resolves once its voice is scheduled or the request is dropped.
    */
   bark(text: string, asked = this.ctx.currentTime + 0.02): Promise<void> | false {
     if (!this.canBark(asked)) return false;
-    const ctx = this.ctx;
-    const t = Math.max(asked, this.busyUntil);
+    const previousEnd = this.busyUntil;
+    const reserved = Math.max(asked, previousEnd);
     const clips = dispatchClips(text);
-    const len = barkLength(text);
-    this.lastStart = t;
-    this.busyUntil = t + VOICE_AT + len + 0.35;
+    // Reserve the channel immediately, even if the clips have to come off the network.
+    this.lastStart = reserved;
+    this.busyUntil = reserved + VOICE_AT + phraseSeconds(clips) + TAIL;
+    return Promise.all(clips.map((id) => this.bank.load(id))).catch(() => null).then((buffers) => {
+      const t = Math.max(reserved, this.ctx.currentTime);
+      if (!buffers || t - asked > BARK_WAIT) {
+        if (this.lastStart === reserved) this.busyUntil = previousEnd;
+        return;
+      }
+      const len = buffers.reduce((sum, b) => sum + b.duration, 0);
+      if (this.lastStart === reserved) {
+        this.lastStart = t;
+        this.busyUntil = t + VOICE_AT + len + TAIL;
+      }
+      this.transmit(buffers, t, len);
+    });
+  }
 
+  /** Schedule the key, voice and closing hiss together so a slow decode cannot put the words after the squelch. */
+  private transmit(buffers: AudioBuffer[], t: number, len: number): void {
+    const ctx = this.ctx;
     // The radio band.
     const filters: BiquadFilterNode[] = [];
     for (const [type, hz] of [
@@ -119,19 +140,14 @@ export class PoliceScanner {
     hiss.start(t, Math.random() * 1.5);
     hiss.stop(t + VOICE_AT + len + 0.27);
 
-    return Promise.all(clips.map((id) => this.bank.load(id))).then(
-      (buffers) => {
-        let at = Math.max(ctx.currentTime, t + VOICE_AT);
-        for (const b of buffers) {
-          const s = ctx.createBufferSource();
-          s.buffer = b;
-          s.connect(band);
-          this.tally?.track('bark', s);
-          s.start(at);
-          at += b.duration;
-        }
-      },
-      () => undefined,
-    );
+    let at = t + VOICE_AT;
+    for (const b of buffers) {
+      const s = ctx.createBufferSource();
+      s.buffer = b;
+      s.connect(band);
+      this.tally?.track('bark', s);
+      s.start(at);
+      at += b.duration;
+    }
   }
 }

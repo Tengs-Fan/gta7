@@ -30,7 +30,7 @@ interface Line {
 
 export class Dialogue {
   private line: Line | null = null;
-  /** Bumped by every new line: a clip that finishes loading after its line was replaced is not played. */
+  /** Every cut, including a change of session, cancels any clip still decoding. */
   private serial = 0;
   private paused = false;
 
@@ -49,7 +49,7 @@ export class Dialogue {
   /** Speaks the subtitle `text` of `speaker`, cutting the line before; an empty or unrecorded line only cuts. */
   say(speaker: string, text: string): Promise<void> {
     this.cut();
-    const serial = ++this.serial;
+    const serial = this.serial;
     const id = text ? Dialogue.clipOf(speaker, text) : undefined;
     if (!id) return Promise.resolve();
     return this.bank.load(id).then(
@@ -88,8 +88,9 @@ export class Dialogue {
     return l.speaker;
   }
 
-  /** Stops the line playing. */
+  /** Stops the line playing or waiting for its clip. */
   cut(): void {
+    this.serial++;
     if (this.line) this.release(this.line);
     this.line = null;
   }
