@@ -1362,9 +1362,7 @@ export class Game {
         // Otherwise fix the car he last drove nearby.
         const v = p.vehicle ?? recentRide(sim);
         if (v) {
-          v.health = v.spec.health;
-          v.burning = false;
-          v.burnTimer = 0;
+          v.repair();
           // A car on its roof is undrivable: put it back on its wheels.
           v.flipped = false;
           v.roll = 0;

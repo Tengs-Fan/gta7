@@ -1127,11 +1127,13 @@ describe('a cheat code whose keys all arrive within one frame has no side effect
     const { sim, frames, burst } = await playing();
     const { v, lane } = driving(sim, 'sedan');
     v.health = v.spec.health * 0.3;
+    v.flat[2] = true;
     setSpeed(v, lane, 20);
     frames(1);
     const n = watch(sim);
     burst('FIXMYRIDE');
     frames(30);
+    expect(v.flat[2]).toBe(false);
     expect(n.exits).toBe(0);
     expect(sim.player.vehicle).toBe(v);
     expect(v.health).toBe(v.spec.health);

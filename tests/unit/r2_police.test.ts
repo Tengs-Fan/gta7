@@ -1185,6 +1185,17 @@ describe('the Spray Shack', () => {
     return { v, c };
   }
 
+  it('repairs flat tyres at full health and charges for a single visit', () => {
+    const sim = makeSim();
+    const { v } = inBay(sim);
+    v.flat[0] = v.flat[3] = true;
+    placeInCar(sim, v);
+    const money = sim.progress.money;
+    step(sim, 3);
+    expect(v.flat).toEqual([false, false, false, false]);
+    expect(sim.progress.money).toBe(money - 100);
+  });
+
   it('refuses a car the police watched drive in, without charging', () => {
     const sim = makeSim();
     sim.cheats.godMode = true;

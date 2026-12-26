@@ -590,7 +590,7 @@ export class Interactions {
     }
     const level = wantedSys.level;
     const wanted = level > 0;
-    const damaged = v.health < v.spec.health * 0.98 || v.burning;
+    const damaged = v.health < v.spec.health * 0.98 || v.burning || v.flat.includes(true);
     if (!wanted && !damaged) {
       sim.events.emit('message', { text: "Spray Shack: your ride's already clean. Come back with some heat.", duration: 3.5, ...slot.tag });
       return;
@@ -612,9 +612,7 @@ export class Interactions {
     }
     slot.controlLock = 2.2;
     sim.events.emit('fade', { duration: 2.2, ...slot.tag });
-    v.health = v.spec.health;
-    v.burning = false;
-    v.burnTimer = 0;
+    v.repair();
     const colors = v.spec.colors.filter((c) => c !== v.color);
     if (colors.length > 0) v.color = sim.rng.pick(colors);
     wantedSys.clear();

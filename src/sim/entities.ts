@@ -424,6 +424,18 @@ export class Vehicle {
     return !this.destroyed && !this.inWater && !this.flipped;
   }
 
+  /** Workshop service. A spike strip can flatten the tyres on an otherwise undamaged car. */
+  repair(): void {
+    this.health = this.spec.health;
+    this.burning = false;
+    this.burnTimer = 0;
+    this.flat.fill(false);
+    if (this.dents.length) {
+      this.dents.length = 0;
+      this.dentVersion++;
+    }
+  }
+
   /** Health fraction 0..1. */
   get condition(): number {
     return Math.max(0, this.health) / this.spec.health;
