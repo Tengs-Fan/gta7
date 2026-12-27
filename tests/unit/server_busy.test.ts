@@ -174,7 +174,8 @@ describe('busy scene budget', () => {
     // 24: the Crown Range and the longer Pacific Way move the entire west coast.
     // 25: Southbank and its bridges replace open water with land, roads and new breakable props.
     // 26: Rivet Yard connects the two banks at grade with new streets, sidewalks and building collisions.
-    expect(PROTOCOL_VERSION).toBe(26);
+    // 27: Pilot Rock, the anchorage and the new public buildings change the west coast collision map.
+    expect(PROTOCOL_VERSION).toBe(27);
     room.close();
   }, 120_000);
   }

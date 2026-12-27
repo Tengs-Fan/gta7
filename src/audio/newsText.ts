@@ -74,6 +74,7 @@ export const ZONE_PREP: Readonly<Record<string, string>> = {
   'Cedar Harbour': 'in Cedar Harbour',
   'Cedar Narrows Bridge': 'on the Cedar Narrows Bridge',
   'Cedar Pier': 'on Cedar Pier',
+  'Pilot Rock': 'on Pilot Rock',
   'Raven Head': 'at Raven Head',
   'Kestrel Bridge': 'on Kestrel Bridge',
   'Mount Kestrel': 'on Mount Kestrel',

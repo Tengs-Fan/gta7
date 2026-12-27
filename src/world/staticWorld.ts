@@ -12,8 +12,14 @@ import { addWestSignals, BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, 
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, WORKSHOPS } from './country/inlet';
 import { addLanternColliders } from './country/lanternLane';
+import { addPilotRail, PILOT_BOX, pilotGround, pilotRay, pilotSlide, plantPilotRock } from './country/pilotRock';
+import { addPilotStation } from './country/pilotStation';
+import { addAlderColliders, addAlderProps, alderGround, BEACH_NORTH, BEACH_SOUTH } from './country/alderBeach';
+import { addSteamClock } from './country/steamClock';
+import { addMeridianColliders, MERIDIAN, onMeridianDeck } from './country/meridian';
 import { addPassWatch } from './country/passWatch';
 import { hasSoundline } from './coastalFerry';
+import { HOP_STOPS } from './harbourHop';
 import { addFerryColliders } from './ferryTerminals';
 import { addStillhouse } from './country/stillhouse';
 import { addSouthCove } from './country/southCove';
@@ -24,7 +30,9 @@ import { harbourBuildings, harbourWater, harbourZone, pavements, PRODUCE_STANDS,
 import { onWestCity, onWestStreet } from './country/westCity';
 import { addWestBuildings, addWestProps } from './country/westBlocks';
 import { addMailColliders } from './country/mailRound';
+import { addAnchorage, ANCHORAGE_BOX, shipDeck } from './country/anchorage';
 import { addSeawallProps, addSeawallRails } from './country/westSeawall';
+import { addWindwardColliders, addWindwardProps } from './country/windward';
 import { addRivetYard } from './country/rivetYard';
 import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
 import { addCavernColliders, CAVERN_BOX, cavernGround, cavernRay, cavernSlide } from './country/cavern';
@@ -233,7 +241,10 @@ export class StaticWorld {
     if (this.layout.plan.name === 'lakefront') {
       addSouthCove(this.grid);
       addStillhouse(this.grid);
-      if (hasSoundline(this.layout)) addFerryColliders(this.grid);
+      if (hasSoundline(this.layout)) {
+        addFerryColliders(this.grid);
+        for (const { post } of HOP_STOPS) this.grid.addCircle(post.x, post.z, 0.19, 0, 3.1, 'pillar');
+      }
     }
     if (this.roadPosts) for (let i = this.roadPosts.firstPost; i < this.roadPosts.end; i++) {
       const p = props[i]!;
@@ -248,12 +259,22 @@ export class StaticWorld {
         addWestSignals(this.layout);
         addWestProps(this.layout);
         addSeawallProps(this.layout);
+        addWindwardProps(this.layout);
+        addAlderProps(this.layout);
+        plantPilotRock(this.layout);
       }
       for (let i = start; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
       addRivetYard(this.grid);
       addWestBuildings(this.grid);
       addSeawallRails(this.grid);
       addMailColliders(this.grid);
+      addWindwardColliders(this.grid);
+      addAnchorage(this.grid);
+      addSteamClock(this.grid);
+      addAlderColliders(this.grid);
+      addPilotStation(this.grid);
+      addPilotRail(this.grid);
+      addMeridianColliders(this.grid);
     }
   }
 
@@ -581,7 +602,9 @@ export class StaticWorld {
       }
       if (x <= KESTREL_BOX.maxX && z <= KESTREL_BOX.maxZ && this.layout.plan.name === 'lakefront') return kestrelGround(x, z);
       if (x <= RAVEN_BOX.maxX && z < RAVEN_BOX.maxZ && this.layout.plan.name === 'lakefront') return ravenGround(x, z);
+      if (rectContains(PILOT_BOX, x, z) && this.layout.plan.name === 'lakefront') return pilotGround(x, z);
       if (onWestCity(x, z) && this.layout.plan.name === 'lakefront') return onWestStreet(x, z) ? 0 : CURB_H;
+      if (x < -3710 && z > BEACH_NORTH && z < BEACH_SOUTH && this.layout.plan.name === 'lakefront') return alderGround(x, z);
       const h = headlandAt(this.layout, x, z);
       if (h && x <= QUAY.maxX) return pavements.some(r => rectContains(r, x, z)) ? CURB_H : 0;
       if (onInlet(x, z) && this.layout.plan.name === 'lakefront') return inletRoadDistance(x, z) < 5 ? 0 : CURB_H;
@@ -595,6 +618,11 @@ export class StaticWorld {
 
   /** Highest surface at (x, z). Below a high bridge's slab, follow the channel underneath. */
   groundHeight(x: number, z: number, levelY = Infinity): number {
+    if (onMeridianDeck(x, z, levelY) && this.layout.plan.name === 'lakefront') return MERIDIAN.y;
+    if (rectContains(ANCHORAGE_BOX, x, z) && this.layout.plan.name === 'lakefront') {
+      const deck = shipDeck(x, z);
+      if (deck !== undefined) return deck;
+    }
     const base = this.baseGround(x, z, levelY);
     const s = this.surfaces;
     const cx = Math.floor((x - s.minX) / SURFACE_CELL);
@@ -635,6 +663,7 @@ export class StaticWorld {
 
   /** The way down and the slope where the ground at (x, z) is too steep to stand on (a bluff's face, world/bluffs.ts); null everywhere else. */
   slideAt(x: number, z: number, levelY = Infinity): { x: number; z: number; slope: number } | null {
+    if (rectContains(PILOT_BOX, x, z) && this.layout.plan.name === 'lakefront') return pilotSlide(x, z);
     if (x <= KESTREL_BOX.maxX && z <= KESTREL_BOX.maxZ && this.layout.plan.name === 'lakefront') return kestrelSlide(x, z);
     if (rectContains(CAVERN_BOX, x, z) && this.layout.plan.name === 'lakefront') return cavernSlide(x, z, levelY);
     if (rectContains(GROTTO_BOX, x, z) && levelY < 21 && this.layout.plan.name === 'lakefront') return grottoSlide(x, z, levelY);
@@ -823,8 +852,10 @@ export class StaticWorld {
   riseRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t0: number, t1: number): number {
     const city = riseRay(this.layout.rises, ox, oy, oz, dx, dy, dz, t0, t1);
     const county = riseRay(this.layout.country.rises, ox, oy, oz, dx, dy, dz, t0, city >= 0 ? city : t1, this.countyFloor);
-    const hit = county >= 0 ? county : city;
-    if (this.layout.plan.name !== 'lakefront') return hit;
+    const mainland = county >= 0 ? county : city;
+    if (this.layout.plan.name !== 'lakefront') return mainland;
+    const island = pilotRay(ox, oy, oz, dx, dy, dz, t0, mainland >= 0 ? mainland : t1);
+    const hit = island >= 0 ? island : mainland;
     const peak = kestrelRay(ox, oy, oz, dx, dy, dz, t0, hit >= 0 ? hit : t1);
     const first = peak >= 0 ? peak : hit;
     const range = grottoRay(ox, oy, oz, dx, dy, dz, t0, first >= 0 ? first : t1, true);

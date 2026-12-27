@@ -1,5 +1,5 @@
 import type { PhotoSession } from '../../render/photo';
-import { COAST, HIGH_COUNTRY, POSTCARDS, tourOf } from '../../render/postcards';
+import { COAST, POSTCARDS, TOURS, tourOf } from '../../render/postcards';
 import { padGlyph, type PadButton } from '../glyphs';
 import { escapeHtml } from '../hud';
 import { album, develop, expose, saveSheet, type Print } from './album';
@@ -36,11 +36,12 @@ export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number
     b.onclick = () => { ctx.host.click(); action(); };
     return b;
   }
-  const tours = [COAST, HIGH_COUNTRY];
+  const tours = TOURS;
   const last = new Map(tours.map(tour => [tour, tour === tourOf(current) ? current : tour.first]));
   const nav = h('div', 'album-tours');
   const tabs = tours.map((tour, i) => {
-    const tab = button(i ? tour.name + ' ›' : '‹ ' + tour.name, () => select(last.get(tour)!));
+    const tab = button(i === 0 ? '‹ ' + tour.name : i === tours.length - 1 ? tour.name + ' ›' : tour.name,
+      () => select(last.get(tour)!));
     tab.ariaLabel = tour.name;
     return tab;
   });
@@ -173,8 +174,10 @@ export function showPostcards(ctx: MenuCtx, session: PhotoSession, match: number
     input(ui) {
       if (ui.back || ui.pause || ui.map) return ctx.pop();
       const tour = tourOf(current);
-      if (ui.left || ui.right) select(last.get(tour === COAST ? HIGH_COUNTRY : COAST)!);
-      else if (ui.up || ui.down) select(tour.first + (current - tour.first + (ui.up ? -1 : 1) + tour.count) % tour.count);
+      if (ui.left || ui.right) {
+        const next = (tours.indexOf(tour) + (ui.left ? -1 : 1) + tours.length) % tours.length;
+        select(last.get(tours[next]!)!);
+      } else if (ui.up || ui.down) select(tour.first + (current - tour.first + (ui.up ? -1 : 1) + tour.count) % tour.count);
       else if (ui.digit && ui.digit <= tour.count) select(tour.first + ui.digit - 1);
       else if (ui.tab || ui.padX) compare();
       else if (ui.confirm) store();

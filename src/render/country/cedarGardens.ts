@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { lerp, smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
+import { PILOT_TRAILS, pilotCover, pilotGround, pilotSlope } from '../../world/country/pilotRock';
+import { lineLength, pointsOn } from '../../world/outline';
 import { PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
 import { Flats } from '../city/flats';
 import { GeoBuilder } from '../geo';
@@ -165,7 +167,10 @@ export function buildCedarGardens(view: CountryView): void {
   turf(view);
   if (view.software) return;
   const rng = new Rng(0x64ca);
-  const plants = new GeoBuilder(true);
+  // The three gardens share one wind-driven leaf atlas. Keep separate cells
+  // so an island plant is never submitted for a view of the city beds.
+  const harbour = new GeoBuilder(true), beach = new GeoBuilder(true), island = new GeoBuilder(true);
+  let plants = harbour;
   const mulch = new Flats(1.8, [['color', 3]]);
   const shade = new Flats(1, [['color', 4]]);
   const rocks: PassRock[] = [];
@@ -179,7 +184,7 @@ export function buildCedarGardens(view: CountryView): void {
     shade.face([corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)], BED + 0.004);
   }
 
-  function tuft(x: number, z: number, size: number, k: number): void {
+  function tuft(x: number, z: number, size: number, k: number, y = TURF, shadeRoot = true): void {
     const yaw = rng.range(0, Math.PI);
     const h = size * rng.range(0.84, 1.16);
     const tone = rng.range(0.52, 0.88);
@@ -189,14 +194,14 @@ export function buildCedarGardens(view: CountryView): void {
       const l = k / COLUMNS, r = (k + 1) / COLUMNS;
       // The two fans lean away from one another at the tips and narrow where they meet the soil.
       const tx = x + dz * 0.32, tz = z - dx * 0.32;
-      plants.quad(x - dx * 0.72, TURF, z - dz * 0.72, x + dx * 0.72, TURF, z + dz * 0.72, tx + dx, BED + h, tz + dz, tx - dx, BED + h, tz - dz,
+      plants.quad(x - dx * 0.72, y, z - dz * 0.72, x + dx * 0.72, y, z + dz * 0.72, tx + dx, y + 0.014 + h, tz + dz, tx - dx, y + 0.014 + h, tz - dz,
         [l, 0, r, 0, r, 1, l, 1], [tone, tone, tone]);
     }
-    shadow(x, z, size * 0.65, 0.61);
+    if (shadeRoot) shadow(x, z, size * 0.65, 0.61);
   }
 
   // Each frond arches away from the root in its own plane. Its tip droops over the lower ring of leaves.
-  function fern(x: number, z: number): void {
+  function fern(x: number, z: number, y = TURF): void {
     const phase = rng.range(0, TAU);
     const size = rng.range(0.58, 0.97);
     for (let j = 0; j < 9; j++) {
@@ -207,7 +212,7 @@ export function buildCedarGardens(view: CountryView): void {
       const h = rng.range(0.65, 0.95) * size;
       const point = (t: number, s: number): [number, number, number] => [
         x + dx * span * t - dz * width * s,
-        TURF + h * t * (1.65 - t * (j < 6 ? 1.25 : 0.79)),
+        y + h * t * (1.65 - t * (j < 6 ? 1.25 : 0.79)),
         z + dz * span * t + dx * width * s,
       ];
       const tone = rng.range(0.38, 0.78);
@@ -217,7 +222,7 @@ export function buildCedarGardens(view: CountryView): void {
           [0, u, 1 / COLUMNS, u, 1 / COLUMNS, v, 0, v], [tone, tone, tone]);
       }
     }
-    shadow(x, z, size * 0.93, 0.74);
+    if (y === TURF) shadow(x, z, size * 0.93, 0.74);
   }
 
   function bed(x: number, z: number, rx: number, rz: number, bloom: number, pine: boolean): void {
@@ -280,6 +285,46 @@ export function buildCedarGardens(view: CountryView): void {
     }
   }
 
+  plants = beach;
+  // Perennial drifts at the foot of the beach palms use the same leaf sheet
+  // and near-only cells. The lawn under the trees already has contact shade.
+  for (const [x, z, rx, rz, bloom] of [
+    [-3720, 805, 2.85, 6.6, 5], [-3720.8, 829.7, 2.58, 9.1, 4], [-3706, 960, 1.91, 5.5, 6],
+    [-3718, 982, 3.8, 8.2, 4], [-3713.1, 1006, 4.8, 8.3, 3], [-3706.5, 1021.5, 2.9, 2.4, 5],
+  ] as const) {
+    const phase = rng.range(0, TAU);
+    for (let i = 0; i < rx * rz * 6; i++) {
+      const angle = rng.range(0, TAU), k = Math.sqrt(rng.next());
+      const drift = Math.sin(angle * 3 + phase) + Math.cos(5 * k + phase);
+      if (drift < -0.36) continue;
+      tuft(x + k * rx * Math.cos(angle), z + k * rz * Math.sin(angle), rng.range(0.26, 0.64) * (1.32 - k * 0.44),
+        drift > 0.63 ? bloom : rng.chance(0.31) ? 2 : 1, TURF + 0.012, false);
+    }
+  }
+  plants = island;
+  // Clumps of sword ferns along the damp island paths. Lupines catch the
+  // light where the pines thin out above the eastern cove and at the light.
+  for (const path of PILOT_TRAILS) {
+    const at = pointsOn(path), length = lineLength(path);
+    for (let s = 0; s < length; s += rng.range(0.64, 1.43)) {
+      const q = at(s);
+      const side = rng.chance(0.5) ? 1 : -1;
+      const span = rng.range(2.12, 5.9) * side;
+      const x = q.x + q.dz * span, z = q.z - q.dx * span;
+      const flower = z > 385 || x > -3996;
+      for (let i = 0; i < 7; i++) {
+        const u = x + rng.range(-1.16, 1.16), v = z + rng.range(-1.16, 1.16);
+        const y = pilotGround(u, v);
+        if (y <= 0 || pilotCover(u, v).trail < 0.15 || pilotSlope(u, v).slope > 0.69) continue;
+        if (i === 0 && !flower) fern(u, v, y - 0.052);
+        else {
+          const kind = flower && rng.chance(0.46) ? (s % 18 < 10 ? 3 : 4) : rng.chance(0.33) ? 2 : 1;
+          tuft(u, v, rng.range(0.29, 0.87), kind, y - 0.058, false);
+        }
+      }
+    }
+  }
+
   const chips = bark();
   view.city.kitTextures.push(chips);
   view.add(mulch.build(), view.city.wet.patch(new THREE.MeshStandardMaterial({ map: chips, roughness: 1, vertexColors: true }), true),
@@ -293,17 +338,20 @@ export function buildCedarGardens(view: CountryView): void {
   view.city.kitTextures.push(map);
   const mat = new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.4 });
   swayOnWind(mat, view.city.wind, 1.4);
-  const geometry = plants.build();
-  const pos = geometry.getAttribute('position'), normal = geometry.getAttribute('normal'), color = geometry.getAttribute('color');
-  const sway = new Float32Array(pos.count);
-  for (let i = 0; i < pos.count; i++) {
-    const nx = normal.getX(i) * 0.56, nz = normal.getZ(i) * 0.56;
-    const y = 1 / Math.hypot(nx, 1, nz);
-    normal.setXYZ(i, nx * y, y, nz * y);
-    const tone = color.getX(i) * (0.74 + 0.26 * smoothstep(TURF, TURF + 0.35, pos.getY(i)));
-    color.setXYZ(i, tone, tone, tone);
-    sway[i] = Math.max(0, pos.getY(i) - TURF);
+  for (const [builder, name] of [[harbour, 'cedar-plants'], [beach, 'alder-plants'], [island, 'pilot-plants']] as const) {
+    const geometry = builder.build();
+    const pos = geometry.getAttribute('position'), normal = geometry.getAttribute('normal'), color = geometry.getAttribute('color');
+    const sway = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      const nx = normal.getX(i) * 0.56, nz = normal.getZ(i) * 0.56;
+      const y = 1 / Math.hypot(nx, 1, nz);
+      normal.setXYZ(i, nx * y, y, nz * y);
+      const floor = builder === island ? pilotGround(pos.getX(i), pos.getZ(i)) : builder === beach ? TURF + 0.012 : TURF;
+      const tone = color.getX(i) * (0.74 + 0.26 * smoothstep(floor, floor + 0.35, pos.getY(i)));
+      color.setXYZ(i, tone, tone, tone);
+      sway[i] = Math.max(0, pos.getY(i) - floor);
+    }
+    geometry.setAttribute('aSway', new THREE.BufferAttribute(sway, 1));
+    view.addFlowers(geometry, mat, 'tussock', name);
   }
-  geometry.setAttribute('aSway', new THREE.BufferAttribute(sway, 1));
-  view.addFlowers(geometry, mat, 'tussock', 'cedar-plants');
 }

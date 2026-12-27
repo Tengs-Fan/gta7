@@ -48,7 +48,7 @@ describe('Kiln Point and Glass Inlet', () => {
     for (const k of seen) for (const e of nodes[k]!.edges) seen.add(e.to);
     const crossings = new Set<number>();
     for (const n of nodes) {
-      if (n.x >= INLET_BOX.maxX || n.z <= QUAY.maxZ || n.z >= INLET_BOX.maxZ) continue;
+      if (!rectContains(INLET_BOX, n.x, n.z) || n.z <= QUAY.maxZ || n.z >= INLET_BOX.maxZ) continue;
       expect(seen.has(n.id)).toBe(true);
       expect(n.edges.length).toBeGreaterThanOrEqual(2);
       for (const e of n.edges) {

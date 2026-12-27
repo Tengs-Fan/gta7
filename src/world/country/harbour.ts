@@ -1,5 +1,7 @@
 // Cedar Harbour, a paved waterfront west of the valley. It shares the outer lane graph and
 // has city blocks with footpaths on both sides of each road.
+import { layPilotRock, onPilotRock, PILOT_ROCK } from './pilotRock';
+import { layBeachWalks } from './alderBeach';
 import { PACIFIC_OFFSET } from './coastalSurvey';
 import { CURB_H, WATER_Y } from '../constants';
 import { IDENTITY } from '../frame';
@@ -15,6 +17,7 @@ import { isRavenHead, plantRavenHead, RAVEN } from './raven';
 import { isKestrel, KESTREL, KESTREL_BOX } from './kestrel';
 import { layKestrelBridge } from './kestrelBridge';
 import { layWestCity, onWestCity, SOUTHBANK, WEST_BOX, WEST_ROADS } from './westCity';
+import { layWindward } from './windward';
 import { plantKestrel } from './kestrelForest';
 import type { CountryRoad } from './index';
 
@@ -31,6 +34,7 @@ export const ROWS = [16, 116, 216];
 
 export function harbourZone(layout: CityLayout, x: number, z: number): string | null {
   if (x > WEST_BOX.maxX || layout.plan.name !== 'lakefront') return null;
+  if (onPilotRock(x, z)) return PILOT_ROCK;
   if (isKestrel(x, z)) return KESTREL;
   if (isRavenHead(x, z)) return RAVEN;
   if (onWestCity(x, z)) return SOUTHBANK;
@@ -44,7 +48,8 @@ export function harbourZone(layout: CityLayout, x: number, z: number): string | 
 export function harbourWater(x: number, z: number): string | null {
   if (z >= WEST_BOX.minZ && rectContains(WEST_BOX, x, z, 65)) return SOUTHBANK;
   if (rectContains(KESTREL_BOX, x, z, 18)) return KESTREL;
-  if (x > -3098 || x < -3968 || z < -590 || z > 760) return null;
+  if (x < -3850 && z > -590) return z > 555 ? SOUTHBANK : HARBOUR;
+  if (x > -3098 || z < -590 || z > 760) return null;
   if (z < -120) return RAVEN;
   if (x < QUAY.minX && Math.abs(z - CEDAR_LANDING.z) < 72 && x > CEDAR_PIER_HEAD.minX - 65) return CEDAR_PIER;
   if (z > 380) return KILN_POINT;
@@ -213,6 +218,9 @@ export function layHarbour(layout: CityLayout, region: string): void {
   plantCrown(layout);
   plantCavern(layout);
   layWestCity(layout);
+  layBeachWalks(layout);
+  layPilotRock(layout);
+  layWindward(layout, HARBOUR);
 }
 
 // The white truck sign by the market, and the loading bay on Pacific Way.

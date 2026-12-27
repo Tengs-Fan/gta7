@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { clamp, wrapAngle } from '../../src/core/math';
+import { crossStreet } from '../../src/render/country/streetBlades';
+import { PropsView } from '../../src/render/props';
 import { MarkerView } from '../../src/render/markers';
 import { RegattaView } from '../../src/render/regatta';
 import { getActivity } from '../../src/sim/activities';
@@ -237,4 +239,35 @@ describe('Beacon Run, the Marine Works night shift', () => {
     expect(sim.player.state).toBe('normal');
     expect(rectContains(INLET_SLIPS[0]!, sim.player.pos.x, sim.player.pos.z)).toBe(true);
   });
+});
+
+it('hangs the cross street above each western signal and knocks its name down with the pole', () => {
+  const w = world(), props = new PropsView(w);
+  const labels = new Set<string>();
+  const at = w.layout.props.findIndex(p => p.kind === 'signal' && p.dir === 3 && w.roads.nodes[p.node]!.x === -3508 && w.roads.nodes[p.node]!.z === 16);
+  expect(crossStreet(w.roads, w.layout.props[at]!)).toEqual({ name: 'Cedar St', district: 'inlet' });
+  const before = new THREE.Matrix4(), after = new THREE.Matrix4();
+  let hit = false;
+  props.group.traverse(mesh => {
+    if (!(mesh instanceof THREE.InstancedMesh) || mesh.geometry.name !== 'west-street-blade') return;
+    const ids: number[] = mesh.userData.propIndices;
+    expect(mesh.geometry.getAttribute('aBlade').count).toBe(ids.length);
+    for (const id of ids) {
+      const pole = w.layout.props[id]!;
+      expect(pole.kind).toBe('signal');
+      labels.add(crossStreet(w.roads, pole)!.name);
+    }
+    const slot = ids.indexOf(at);
+    if (slot < 0) return;
+    mesh.getMatrixAt(slot, before);
+    props.breakProp(at, 1, 0);
+    mesh.getMatrixAt(slot, after);
+    expect(after.equals(before)).toBe(false);
+    props.restoreAll();
+    mesh.getMatrixAt(slot, after);
+    expect(after.equals(before)).toBe(true);
+    hit = true;
+  });
+  expect(hit).toBe(true);
+  for (const name of ['Pacific Way', 'Inlet St', 'Seawall Dr', 'Kiln Lane', 'Cordage Ave']) expect(labels.has(name)).toBe(true);
 });

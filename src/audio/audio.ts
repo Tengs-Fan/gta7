@@ -21,12 +21,13 @@ import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { STREETCAR_DOORS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { attractionOf } from '../world/attractions';
 import { isTrunk } from '../world/colliders';
-import { WATER_Y } from '../world/constants';
+import { CURB_H, WATER_Y } from '../world/constants';
 import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
 import { inCrown, OPAL_LAKE } from '../world/country/crown';
 import { atGrottoMouth, grottoDepth } from '../world/country/grotto';
 import { TIDEGLASS } from '../world/country/inlet';
+import { quarterAge, STEAM_CLOCK } from '../world/country/steamClock';
 import { isKestrel, LODGE } from '../world/country/kestrel';
 import { lakeGap } from '../world/country/lakeland';
 import type { Rect } from '../world/layout';
@@ -58,6 +59,7 @@ import { SkyTramVoice } from './skyTram';
 import { SwimmerSounds, type Stroke } from './swimmer';
 import { SoundlineVoice } from './soundline';
 import { soundlineAt } from '../world/coastalFerry';
+import { hopAt } from '../world/harbourHop';
 import { WestwindVoice } from './westwind';
 import { softGroundAt } from '../render/city/verges';
 import { PA_RANGE, TrainVoice, type Hearing } from './trainVoice';
@@ -214,6 +216,7 @@ export class AudioEngine {
   private water: Rect[] = [];
   /** The game day the whisper by the Bramble crypt was last heard on (once a night). */
   private whisperDay = -1;
+  private lastQuarter = -1;
   /** Instrumentation for tests: sounds started since the page loaded. */
   readonly counters = { gunshots: 0, doorThunks: 0, scrapes: 0, dispatches: 0, barks: 0, voices: 0, echoes: 0, switchClicks: 0 };
   private failed = false;
@@ -1037,6 +1040,30 @@ export class AudioEngine {
     this.noiseBurst(out, now + 0.361, 0.071, 'highpass', 1890, 0.65, 0.098 * s.gain);
   }
 
+  /** A single steam pipe. Its odd partials catch as the valve opens and fall away into the hiss. */
+  private steamWhistle(): void {
+    const { x, z, whistle } = STEAM_CLOCK;
+    const s = this.spatial(x, CURB_H + whistle, z, 10, 56);
+    if (!s) return;
+    const ctx = this.ctx!, out = this.out(s.pan, s.cutoff);
+    const t = ctx.currentTime + this.sample + s.dist / 343;
+    this.noiseBurst(out, t, 1.4, 'bandpass', 2340, 0.78, 0.24 * s.gain, 1180);
+    for (const [hz, level] of [[423, 0.094], [1269, 0.016], [2117, 0.005]] as const) {
+      const pipe = ctx.createOscillator(), env = this.envGain();
+      pipe.frequency.setValueAtTime(0.89 * hz, t);
+      pipe.frequency.exponentialRampToValueAtTime(hz, t + 0.15);
+      pipe.frequency.exponentialRampToValueAtTime(1.003 * hz, t + 0.57);
+      pipe.frequency.exponentialRampToValueAtTime(0.918 * hz, t + 0.89);
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(level * s.gain, t + 0.14);
+      env.gain.linearRampToValueAtTime(level * s.gain * 0.75, t + 0.56);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.97);
+      pipe.connect(env).connect(out);
+      pipe.start(t + this.sample);
+      pipe.stop(t + 1);
+    }
+  }
+
   /** A close bronze strike and the deep whistle that answers from out on the water. */
   private ferrySignal({ kind, x, y, z }: SimEvents['ferrySignal']): void {
     if (!this.ready()) return;
@@ -1527,9 +1554,11 @@ export class AudioEngine {
       else this.swimmers.clear();
     }
     const epoch = sim.activities.ferryEpoch;
-    const coast = this.listener.z > 140 && this.listener.x < -30;
+    const local = this.listener.x < -3400 && sim.activities.hopEpoch !== undefined;
+    const coast = this.listener.x < -30 && this.listener.z > (local ? -30 : 140);
+    // The two routes never come within earshot of each other.
     const vessel = inGame && audible && epoch !== undefined && (aboard || coast)
-      ? (aboard ? job : soundlineAt(sim.time - epoch)) : null;
+      ? (aboard ? job : local ? hopAt(sim.time - sim.activities.hopEpoch!) : soundlineAt(sim.time - epoch)) : null;
     const ear = vessel && this.spatial(vessel.pose.x, vessel.pose.y + 2, vessel.pose.z, 20, 158);
     if (vessel && ear) {
       this.ferry ??= new SoundlineVoice(this.ctx!, this.vehicleBus, this.noise, this.nodes, vessel);
@@ -1758,6 +1787,11 @@ export class AudioEngine {
     const me = this.me(sim);
     const { pos: p, vehicle: own } = me.character;
     const audible = inGame && !this.paused && this.volumes.master && this.volumes.sfx;
+    const quarter = Math.floor(sim.clock.hours * 4);
+    if (quarter !== this.lastQuarter) {
+      if (audible && this.lastQuarter >= 0 && quarterAge(sim.clock.hours) < 0.6 && world.layout.plan.name === 'lakefront') this.steamWhistle();
+      this.lastQuarter = quarter;
+    }
     const engines = audible ? this.trafficEngines : null;
     for (const v of sim.vehicles) {
       if (v === own || v.removed || v.destroyed || (!v.driver && !(v.speed > 1))) continue;

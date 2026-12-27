@@ -4,7 +4,7 @@ import { buildOrcas } from '../../src/render/country/tideglassOrcas';
 import { Bighorns } from '../../src/render/country/life/herd';
 import { LookoutCamera } from '../../src/render/lookout';
 import { cabinOrigin } from '../../src/render/tramCamera';
-import { COAST, HIGH_COUNTRY, inFrame, nearestPostcard, POSTCARDS, subjects, tourOf } from '../../src/render/postcards';
+import { COAST, HIGH_COUNTRY, inFrame, nearestPostcard, PACIFIC, POSTCARDS, subjects, tourOf } from '../../src/render/postcards';
 import { StaticGrid } from '../../src/world/colliders';
 import { CURB_H } from '../../src/world/constants';
 import { cavernAxis } from '../../src/world/country/cavern';
@@ -171,5 +171,77 @@ describe('High Country postcards', () => {
     c.lookAt(lit.find(s => s.id === 11)!.focus);
     c.updateMatrixWorld();
     expect(inFrame(c, w, lit)).toBeNull();
+  });
+});
+
+describe('Pacific postcards', () => {
+  const shots = subjects(w);
+  const still = { cabins: [], northernLights: false };
+
+  it('appends six photos without moving a saved print or changing either earlier poster', () => {
+    expect(POSTCARDS.filter((_, id) => tourOf(id) === PACIFIC).map(p => p.id)).toEqual(['sails', 'steam', 'meridian', 'beach', 'light', 'pod']);
+    expect(PACIFIC.first).toBe(HIGH_COUNTRY.first + HIGH_COUNTRY.count);
+    expect(POSTCARDS.length).toBe(PACIFIC.first + PACIFIC.count);
+  });
+
+  for (const [id, x, z, zoom] of [
+    [12, -3747, 120, 1.3], [13, -3515.7, 36.8, 1.1], [14, -3720, 60.8, 2.6],
+    [15, -3731, 810.4, 1.13], [16, -4013, 403, 1],
+  ] as const) it('can frame ' + POSTCARDS[id].name + ' on foot from public space', () => {
+    const s = shots.find(p => p.id === id)!;
+    const c = camera(x, z, s.focus);
+    c.zoom = zoom;
+    c.updateProjectionMatrix();
+    expect(w.isFree(x, z, 0.32)).toBe(true);
+    expect(inFrame(c, w, shots)).toBe(id);
+    c.lookAt(c.position.clone().multiplyScalar(2).sub(s.focus));
+    c.updateMatrixWorld();
+    expect(inFrame(c, w, shots)).not.toBe(id);
+  });
+
+  it('sees the sails through the gallery window and never awards the lookout from inside its own crown', () => {
+    const sails = shots.find(s => s.id === 12)!;
+    const c = camera(-3502.85, 95, sails.focus);
+    c.position.y = 149.68;
+    c.lookAt(sails.focus);
+    c.zoom = 4;
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld();
+    expect(inFrame(c, w, shots)).toBe(12);
+    c.lookAt(shots.find(s => s.id === 14)!.focus);
+    c.updateMatrixWorld();
+    expect(inFrame(c, w, shots)).toBeNull();
+  });
+
+  it('requires both wild orcas above the surface. A paused exposure retains the actual positions', () => {
+    const pod = new THREE.Group(), adult = new THREE.Group(), calf = new THREE.Group();
+    adult.name = 'pilot-orca-mother';
+    calf.name = 'pilot-orca-calf';
+    adult.position.set(-3900, -0.6, 353);
+    calf.position.set(-3894, -0.7, 355);
+    pod.add(adult, calf);
+    const picture = () => subjects(w, undefined, { ...still, pod });
+    const frame = picture();
+    const c = camera(-3914, 292, frame.find(s => s.id === 17)!.focus);
+    c.zoom = 3;
+    c.updateProjectionMatrix();
+    expect(inFrame(c, w, frame)).toBe(17);
+    const launch = new THREE.Group();
+    launch.position.set(-3908, -1, 317);
+    launch.updateMatrixWorld();
+    const obstructed = subjects(w, undefined, { ...still, pod, launch });
+    expect(inFrame(c, w, obstructed)).toBeNull();
+    launch.position.z = 380;
+    launch.updateMatrixWorld();
+    expect(inFrame(c, w, obstructed)).toBeNull();
+    expect(inFrame(c, w, subjects(w, undefined, { ...still, pod, launch }))).toBe(17);
+    calf.visible = false;
+    expect(inFrame(c, w, picture())).toBeNull();
+    expect(inFrame(c, w, frame)).toBe(17);
+    calf.visible = true;
+    calf.position.z = 410;
+    expect(inFrame(c, w, frame)).toBe(17);
+    pod.visible = false;
+    expect(inFrame(c, w, picture())).toBeNull();
   });
 });

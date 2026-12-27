@@ -13,6 +13,7 @@ import { ferryPose } from '../sim/lastSailing';
 import { FERRY_SLIP } from '../world/country/southCove';
 import { LookoutCamera } from './lookout';
 import { TramCamera } from './tramCamera';
+import { MeridianCamera } from './meridianCamera';
 import { DRIVER_DOWN, DRIVER_PAN, DRIVER_UP, DriverCamera, hasDriverView, type DriverMount } from './driverCamera';
 import { FerryCamera } from './ferryCamera';
 import { FlightCamera } from './flightCamera';
@@ -696,9 +697,10 @@ export class CameraController {
   readonly ferry = new FerryCamera();
   readonly flight = new FlightCamera();
   readonly tram = new TramCamera();
+  readonly meridian = new MeridianCamera();
   readonly lookout = new LookoutCamera();
   private watchingFerry = false;
-  private airborne: FlightCamera | TramCamera | FerryCamera = this.flight;
+  private airborne: FlightCamera | TramCamera | FerryCamera | MeridianCamera = this.flight;
   private flying = false;
   /** The last frame was a story scene's (see sceneShot). */
   private filming = false;
@@ -919,6 +921,7 @@ export class CameraController {
   cameraKey(sim: ViewState): void {
     if (this.lookout.active) this.lookout.next();
     else if (sim.activities.job?.kind === 'skyTram') this.tram.next();
+    else if (sim.activities.job?.kind === 'meridian') this.meridian.next();
     else if (sim.activities.job?.kind === 'coastalFerry') this.ferry.next();
     else if (sim.activities.job?.kind === 'westwind') this.flight.next();
     else if (this.seatOf(sim)) this.rideAbove = !this.rideAbove;
@@ -1187,11 +1190,14 @@ export class CameraController {
     }
     if (this.lookout.active) this.reset(sim);
     const job = sim.activities.job;
-    if (this.mode === 'play' && (job?.kind === 'westwind' || job?.kind === 'skyTram' || (job?.kind === 'coastalFerry' && job.elapsed >= 0))) {
+    if (this.mode === 'play' && (job?.kind === 'westwind' || job?.kind === 'skyTram' || job?.kind === 'meridian' || (job?.kind === 'coastalFerry' && job.elapsed >= 0))) {
       this.flying = true;
       if (job.kind === 'skyTram') {
         this.airborne = this.tram;
         this.tram.update(this.camera, job, this.reducedMotion, sim.activities.tram?.up);
+      } else if (job.kind === 'meridian') {
+        this.airborne = this.meridian;
+        this.meridian.update(this.camera, job, this.reducedMotion);
       } else if (job.kind === 'coastalFerry') {
         this.airborne = this.ferry;
         this.ferry.update(this.camera, job, this.sea, this.reducedMotion);
@@ -2908,6 +2914,7 @@ export class CameraController {
     this.ferry.reset();
     this.flight.reset();
     this.tram.reset();
+    this.meridian.reset();
     if (this.lookout.active || this.watchingFerry) this.fov = this.baseFov;
     this.watchingFerry = false;
     this.lookout.reset();

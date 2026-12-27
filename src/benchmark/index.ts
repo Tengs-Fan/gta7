@@ -1,11 +1,15 @@
-import { COUNT, device, Driver, driveRoute, type Api, type Segment } from './route';
+import { COUNT, PACIFIC_COUNT, device, Driver, driveRoute, type Api, type Segment } from './route';
+import { pacificBenchmark } from './mode';
 import { FRAME_BUDGET } from './stats';
 import './style.css';
 
 const play = '<a href="./">Play the game</a>';
 const replay = '<button data-again>Run again</button>';
 
-/** Opt-in via ?benchmark=high. The game still owns the animation loop, scene, input frames and HUD. */
+const scenes = pacificBenchmark ? PACIFIC_COUNT : COUNT;
+const duration = pacificBenchmark ? '1 minute' : '4 minutes';
+
+/** Opt-in via ?benchmark=high or ?benchmark=pacific. The game still owns the animation loop, scene, input frames and HUD. */
 export function showBenchmark(g: Api): void {
   const { game } = g;
   const driver = new Driver();
@@ -27,8 +31,10 @@ export function showBenchmark(g: Api): void {
     <section class="bench-card">
       <div class="bench-tag">Grand Turbo Anarchy &nbsp; / &nbsp; High</div>
       <h1>Graphics test</h1>
-      <p class="bench-lead">Saint-Azur to Mount Kestrel</p>
-      <p>Ride through ${COUNT} scenes in about 4 minutes. Drive through rainy East Elm and Cedar Narrows, tour Southbank, climb the Crown Range and watch the peaks from a Westwind flight.</p>
+      <p class="bench-lead">${pacificBenchmark ? 'Cedar Harbour to Pilot Rock' : 'Saint-Azur to Mount Kestrel'}</p>
+      <p>Ride through ${scenes} scenes in about ${duration}. ${pacificBenchmark
+        ? 'Drive down Pacific Way, ride the glass lift, cross the harbour on Kingfisher and finish on the Southbank seawall after dark.'
+        : 'Drive through rainy East Elm and Cedar Narrows, tour Southbank, climb the Crown Range and watch the peaks from a Westwind flight.'}</p>
       <p>The goal is 30 FPS or better on High. Keep this tab open and the window at the same size. Your saves, map and settings stay untouched. Press Esc to stop.</p>
       <div class="bench-machine"></div>
       <nav><button data-go disabled>Preparing shaders…</button>${play}</nav>
@@ -70,21 +76,21 @@ export function showBenchmark(g: Api): void {
     display('running', `
       <section class="bench-ticker">
         <div><span></span><strong></strong><output></output><button class="bench-cancel" aria-label="Stop test (Escape)">Stop <kbd>Esc</kbd></button></div>
-        <progress max="${COUNT}" value="0" aria-label="Scenes measured"></progress>
+        <progress max="${scenes}" value="0" aria-label="Scenes measured"></progress>
       </section>`);
     const count = panel.querySelector('span')!;
     const place = panel.querySelector('strong')!;
     const rate = panel.querySelector('output')!;
     const progress = panel.querySelector('progress')!;
     const update = (name: string, fraction: number, fps?: number) => {
-      count.textContent = (segments.length + 1) + ' / ' + COUNT;
+      count.textContent = (segments.length + 1) + ' / ' + scenes;
       place.textContent = name;
       rate.value = fps ? fps.toFixed(1) + ' FPS' : 'Warming up';
       progress.value = segments.length + Math.min(fraction, 1);
     };
     const stop = new AbortController();
     const options = { signal: stop.signal };
-    const cancel = () => stop.abort(new Error('No scores were saved. A full run takes about 4 minutes.'));
+    const cancel = () => stop.abort(new Error(`No scores were saved. A full run takes about ${duration}.`));
     const changed = () => stop.abort(new Error('Keep the game in front and the window at the same size during the test.'));
     window.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); }, options);
     window.addEventListener('blur', changed, options);
@@ -93,9 +99,9 @@ export function showBenchmark(g: Api): void {
     panel.querySelector('button')!.addEventListener('click', cancel, options);
     try {
       g.newGame({ intro: false });
-      await driveRoute(g, driver, update, segment => segments.push(segment), stop.signal);
+      await driveRoute(g, driver, update, segment => segments.push(segment), stop.signal, pacificBenchmark);
       const report = {
-        device: hardware, targetFps: 30, date: new Date().toISOString(),
+        device: hardware, route: pacificBenchmark ? 'pacific' : 'high', targetFps: 30, date: new Date().toISOString(),
         build: document.querySelector<HTMLScriptElement>('script[type=module]')?.src.split('/').pop(),
         segments,
       };
@@ -135,11 +141,11 @@ function results(segments: Segment[]): string {
     </tr>`).join('');
   return `<section class="bench-results">
     <div class="bench-tag">Graphics test &nbsp; / &nbsp; High</div>
-    <h1>${ok} of ${COUNT} at 30+ FPS</h1>
+    <h1>${ok} of ${scenes} at 30+ FPS</h1>
     <p>Lowest average &nbsp; <b>${lowest.name} · ${lowest.avgFps.toFixed(1)} FPS</b><br>${slow} of ${total} measured frames took over ${FRAME_BUDGET} ms.</p>
     ${missed.map(s => `<p class="bench-low">${s.name} · ${s.problem ?? 'Traffic or a blocked route cut the scene short.'}</p>`).join('')}
     <div class="bench-machine"></div>
-    <nav><a download="gta7-high.json">Download JSON</a>${replay}${play}</nav>
+    <nav><a download="gta7-${pacificBenchmark ? 'pacific' : 'high'}.json">Download JSON</a>${replay}${play}</nav>
     <p class="bench-info">At 30 FPS each frame has about 33 ms. P95 is the time 95% of frames stayed within. CPU time covers the game’s work in JavaScript.</p>
     <table>
       <thead><tr><th scope="col">Scene</th><th class="bench-plot" scope="col">Target &nbsp; 30 FPS</th><th>Avg FPS</th><th>P95</th><th>CPU P95</th><th>Over ${FRAME_BUDGET} ms</th></tr></thead>

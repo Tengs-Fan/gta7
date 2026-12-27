@@ -5,6 +5,7 @@ import { CROWN } from '../world/country/crown';
 import { HARBOUR, harbourZone } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT } from '../world/country/inlet';
 import { RAVEN } from '../world/country/raven';
+import { PILOT_ROCK } from '../world/country/pilotRock';
 import { SOUTHBANK } from '../world/country/westCity';
 import { KESTREL } from '../world/country/kestrel';
 import type { Marker } from './interactions';
@@ -22,7 +23,7 @@ registerSaveCodec({
     const at = sim.world.zoneName(p.x, p.z);
     if (at === CROWN || at === FALLS_BRIDGE) return WEST_END.id;
     const zone = harbourZone(sim.world.layout, p.x, p.z);
-    return zone === HARBOUR || zone === RAVEN || zone === KESTREL || zone === KILN_POINT || zone === GLASS_INLET || zone === SOUTHBANK ? WEST_END.id : undefined;
+    return zone === HARBOUR || zone === RAVEN || zone === KESTREL || zone === KILN_POINT || zone === GLASS_INLET || zone === SOUTHBANK || zone === PILOT_ROCK ? WEST_END.id : undefined;
   },
   parse: (raw) => raw === WEST_END.id ? WEST_END.id : undefined,
   apply(sim) {

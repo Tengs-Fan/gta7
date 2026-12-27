@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math';
 import { SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_HALO } from './sea';
+import { COAST_WEIGHT, STRAIT } from './coastalRange';
 import { CLOUD_MAP_READ } from './cloudMap';
 import { HAZE_GLSL, SEA_HAZE_GLSL } from './haze';
 import { SKY_NOISE_SIZE } from './skyNoise';
@@ -589,6 +590,9 @@ void main() {
   if (h < 0.12) {
     // The plan's open south (StreetPlan.mountainsFrom), roughly.
     float present = (1.0 - smoothstep(0.05, 0.85, hz.x)) * (1.0 - uSouthOpen * smoothstep(0.0, 0.5, hz.y));
+    // Leave the same open water as the baked range on the west coast.
+    float strait = smoothstep(${(-Math.sin(STRAIT * Math.PI / 180)).toFixed(5)}, 0.86603, -hz.y);
+    present *= mix(1.0, strait, uSouthOpen * ${COAST_WEIGHT});
     if (present > 0.0) {
       float lightK = (1.0 - 0.92 * uNight) * (1.0 - 0.45 * uOvercast);
       vec3 land = vec3(0.2, 0.27, 0.21) * lightK;

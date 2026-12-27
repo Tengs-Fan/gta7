@@ -13,6 +13,7 @@ import { angleDiff, clamp, lerp, moveAngleTowards, pointSegDist, smoothstep } fr
 import { Rng } from '../core/rng';
 import { WATER_Y } from '../world/constants';
 import { MARKET as CEDAR_MARKET, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
+import { ALDER_LOGS, onAlderSand } from '../world/country/alderBeach';
 import { onSouthLookout } from '../world/country/westSeawall';
 import { busStops } from '../world/busStops';
 import { localX, localZ, toWorld, worldHeading } from '../world/frame';
@@ -497,7 +498,7 @@ export class StreetLife {
       const district = world.districtAt(p.x, p.z);
       const bench: Bench = {
         prop: i, x: p.x, y: p.y, z: p.z, fx, fz, ax, az, stand, front: Math.min(stand, SIT_FRONT),
-        district: district === 'beach' || district === 'sea' || quayAt(world.layout.plan, p.x, p.z) || onSouthLookout(p.x, p.z) ? 'beachfront' : district,
+        district: district === 'beach' || district === 'sea' || quayAt(world.layout.plan, p.x, p.z) || onSouthLookout(p.x, p.z) || onAlderSand(p.x, p.z) ? 'beachfront' : district,
         collider, use: world.walk.squareNodes.get(ea) ?? world.walk.squareNodes.get(eb),
         edgeA: ea, edgeB: eb, leaveX: lx, leaveZ: lz, at, seats: at.map(() => null),
       };
@@ -522,12 +523,20 @@ export class StreetLife {
       const [x, z] = [l.x + Math.sin(l.rot) * LOUNGER_FOOT, l.z + Math.cos(l.rot) * LOUNGER_FOOT];
       add(LOUNGERS + k, { x, y: world.groundHeight(x, z), z, rot: l.rot }, [0], null);
     });
-    stoneSeats(world.layout).forEach((s, k) => {
+    const seats = stoneSeats(world.layout);
+    seats.forEach((s, k) => {
       const n = Math.floor(s.long / 0.9);
       const y = world.groundHeight(s.x + Math.sin(s.rot), s.z + Math.cos(s.rot));
       add(STONE_SEATS + k, { x: s.x, y, z: s.z, rot: s.rot }, Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * 0.9), null);
     });
     for (const i of boardwalk) add(i, props[i]!, BENCH_SIT.seats, colliders.get(i) ?? null);
+    // The outer row of cedar logs faces the water. People approach over
+    // the firm sand, and stand up on the same side as on a stone seat.
+    if (world.layout.plan.name === 'lakefront') ALDER_LOGS.forEach(({ f, seat }, k) => {
+      if (!seat) return;
+      add(STONE_SEATS + seats.length + k, { x: f.x, y: world.groundHeight(f.x, f.z), z: f.z, rot: f.rot - Math.PI / 2 },
+        BENCH_SIT.seats, null);
+    });
   }
 
   /**
@@ -536,7 +545,7 @@ export class StreetLife {
    */
   private wayIn(x: number, z: number, among?: ReadonlyArray<readonly [number, number]>, reach = WAY_FAR): { a: number; b: number; x: number; z: number } | null {
     const walk = this.sim.world.walk;
-    const edges = among ?? (this.boardwalks?.contains(x, z) ? this.boardwalks.edges : onSouthLookout(x, z) ? walk.westWalkEdges : walk.walkEdges);
+    const edges = among ?? (this.boardwalks?.contains(x, z) ? this.boardwalks.edges : onSouthLookout(x, z) || onAlderSand(x, z) ? walk.westWalkEdges : walk.walkEdges);
     const ways: Array<{ a: number; b: number; x: number; z: number; d: number }> = [];
     for (const [a, b] of edges) {
       const na = walk.nodes[a]!;

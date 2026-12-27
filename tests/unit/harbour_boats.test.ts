@@ -13,6 +13,7 @@ import type { ViewState } from '../../src/sim/viewState';
 import { collectBlips } from '../../src/ui/mapRender';
 import { WATER_Y } from '../../src/world/constants';
 import { CEDAR_LANDING, CEDAR_PIER, CEDAR_PIER_HEAD } from '../../src/world/country/harbour';
+import { PILOT_HEAD, PILOT_LANDING } from '../../src/world/country/pilotRock';
 import { rectContains } from '../../src/world/layout';
 import { installCanvasStubs } from '../support/canvasStub';
 import { input, placeInCar, step, teleport, world } from './helpers';
@@ -102,6 +103,36 @@ describe('Cedar Harbour speedboat', () => {
     boardOrExit();
     expect(sim.player.state).toBe('normal');
     expect(rectContains(CEDAR_PIER_HEAD, sim.player.pos.x, sim.player.pos.z)).toBe(true);
+  });
+
+  it('leaves Cedar Pier on the Muskie and steps onto Pilot Rock in the open visitor berth', () => {
+    const { sim, boat, boardOrExit } = atPier();
+    boardOrExit();
+    const health = boat.health;
+    // Clear the end of Cedar Pier, turn across the channel and approach
+    // bow first between the return dinghy and the passenger landing.
+    for (const [x, z, speed, radius] of [
+      [-3781, 106, 7, 4], [-3812, 102, 8, 9], [-3852, 229, 17, 14],
+      [-3868, 277, 12, 6], [-3890, PILOT_LANDING.z, 8, 3], [PILOT_HEAD.maxX + 4.8, PILOT_LANDING.z, 5, 0.33],
+    ] as const) {
+      const gap = () => Math.hypot(x - boat.pos.x, z - boat.pos.z);
+      for (let j = 0; j < 420 && gap() > radius; j++) {
+        const turn = wrapAngle(Math.atan2(x - boat.pos.x, z - boat.pos.z) - boat.heading);
+        const target = Math.min(speed, Math.sqrt(gap() * (radius < 1 ? 6 : 22)));
+        const steer = clamp(0.58 * boat.angVel - 2.5 * turn, -1, 1);
+        const throttle = clamp(0.045 + (target - boat.speed) * 0.72, 0, 1);
+        const brake = clamp((boat.speed - target) * 0.9, 0, 1);
+        step(sim, 1 / 30, behind(sim.player, { steer, throttle, brake }), 1 / 30);
+      }
+      expect(gap()).toBeLessThanOrEqual(radius);
+    }
+    step(sim, 1.2);
+    expect(boat.health).toBe(health);
+    boardOrExit();
+    const { x, z } = sim.player.pos;
+    expect(sim.player.state).toBe('normal');
+    expect(rectContains(PILOT_HEAD, x, z)).toBe(true);
+    expect(sim.world.waterDepth(x, z)).toBeLessThan(0);
   });
 
   it('grounds in the shallows at Raven’s west beach and can back out', () => {

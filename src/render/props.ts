@@ -24,6 +24,7 @@ import { BeachLitter } from './city/beachLitter';
 import { buildFountain, fountainKind } from './fountain';
 import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
+import { streetBlades } from './country/streetBlades';
 import { countyBrush, type Brush } from '../world/country/brush';
 import { FENCE_GATE, FENCE_NOTICE } from '../world/dockFence';
 import { inPlanRect, worldBounds, worldX, worldZ } from '../world/frame';
@@ -1788,6 +1789,8 @@ export class PropsView {
       geo.setAttribute('aSpareOff', new THREE.InstancedBufferAttribute(Float32Array.from(own, (i) => (walkAxes(this.world.roads, L.props[i]!)[1] === null ? 1 : 0)), 1));
       this.makeInstanced(geo, poleMat, own, PropsView.standard, { depth, far: boundedAs(signalFarGeometry(style), geo) });
     }
+    const blades = streetBlades(this.world, signals);
+    if (blades) this.makeInstanced(blades.geo, blades.mat, blades.poles, PropsView.standard, { shadow: false });
     this.signalProps = signals.map((i) => L.props[i]!);
     this.signalPropIndex = signals;
     // Every signal's lenses, countdown digits and walk figures citywide in one draw: a few thousand quads cost the GPU

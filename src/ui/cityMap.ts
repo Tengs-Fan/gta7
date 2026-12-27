@@ -11,14 +11,20 @@ import {
   KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
 } from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
+import { CANOPY, WINDWARD, WINGS } from '../world/country/windward';
+import { ALDER_TIDE } from '../world/country/alderBeach';
+import { STEAM_CLOCK } from '../world/country/steamClock';
 import { WEST_BOX, WEST_EDGE } from '../world/country/westCity';
 import { LANE, lanternWalk } from '../world/country/lanternLane';
 import { FERRY_SLIP } from '../world/country/southCove';
 import { countryDetails, paperPatches, plots, woodland } from './countryMap';
 import { countyBanks, countyRelief, paintBanks, ravenBanks, ravenRelief, shorelineDetails, windFarm } from './countryRelief';
 import { crownCoast, crownLinks, crownNames, crownRelief, crownVisible, inCrownForest, lookoutRail, opalLake, reachName } from './crownMap';
+import { PILOT_BOX, pilotContours } from '../world/country/pilotRock';
+import { pilotNames, pilotPaths, pilotRelief } from './pilotMap';
 import { kestrelLinks, kestrelNames, kestrelRelief, kestrelRuns, kestrelVisible } from './kestrelMap';
-import { cedarHarbour, kilnPoint, pavilion } from './westernRoofs';
+import { cedarHarbour, kilnPoint, pavilion, windward } from './westernRoofs';
+import { paintAnchorage } from './anchorage';
 import { paintSouthbank, seawallRun, southbankAvenues, southbankNames } from './southbankMap';
 import { EAST_ELM } from '../world/eastElm';
 import { GANGS } from '../sim/gangs';
@@ -336,6 +342,7 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean, c
   ctx.save();
   if (!radar) shorelineDetails(ctx, layout, k, true);
   paintInlet(ctx, k, radar);
+  paintAnchorage(ctx, k, radar);
   paintSouthbank(ctx, k, radar);
   fillRect(ctx, QUAY, block.downtown[0]);
   fillRect(ctx, { ...QUAY, maxX: -3639 }, ink.wood);
@@ -405,10 +412,11 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   const { country, bounds: b } = layout;
   // Avoid preparing western details when the entire paper sheet lies east of them.
   const transform = !radar && layout.shape ? ctx.getTransform() : undefined;
-  const left = transform ? -transform.e / k : -Infinity;
+  const left = transform ? -transform.e / transform.a : -Infinity;
   const countyOnSheet = left <= country.bounds.maxX;
   const harbourOnSheet = left < WEST_BOX.maxX && layout.plan.name === 'lakefront';
   const crownOnSheet = layout.plan.name === 'lakefront' && (!transform || crownVisible(ctx.canvas, transform));
+  const pilotOnSheet = harbourOnSheet && left < PILOT_BOX.maxX + 30;
   const kestrelOnSheet = harbourOnSheet && (!transform || kestrelVisible(ctx.canvas, transform));
   // A line `px` pixels wide, but no wider than `m` metres of ground.
   const hair = (px: number, m = Infinity) => Math.min(px / k, m);
@@ -436,10 +444,12 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     shoreline();
     if (crownOnSheet) for (const p of crownCoast()) trace(ctx, p, true);
     if (harbourOnSheet) {
+      if (pilotOnSheet) for (const p of pilotContours()[0]!) trace(ctx, p, true);
       if (kestrelOnSheet) for (const p of kestrelContours()[0]!) trace(ctx, p, true);
       for (const p of ravenContours()[0]!) trace(ctx, p, true);
       for (const shore of INLET_SHORES) trace(ctx, shore, false);
       trace(ctx, WEST_EDGE, false);
+      trace(ctx, ALDER_TIDE, false);
     }
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
     ctx.stroke();
@@ -670,7 +680,9 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     ctx.rect(b.worldMinX, KESTREL_BOX.maxZ, b.worldMaxX - b.worldMinX, b.worldMaxZ - KESTREL_BOX.maxZ);
     ctx.clip();
   }
+  if (pilotOnSheet) pilotRelief(ctx, k, radar);
   if (harbourOnSheet) paintHarbour(ctx, layout, k, radar, crownOnSheet);
+  if (pilotOnSheet) pilotPaths(ctx, k, radar);
   if (kestrelOnSheet) {
     ctx.restore();
     kestrelLinks(ctx, k, radar);
@@ -753,6 +765,10 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   for (const d of layout.decks) if (!d.bridge) traceRect(ctx, d.frame, d.rect);
   ctx.fillStyle = paper.wood;
   ctx.fill();
+  if (harbourOnSheet) {
+    if (radar) for (const wing of WINGS) fillRect(ctx, wing, block.downtown[1]);
+    else windward(ctx, k);
+  }
   if (crownOnSheet) lookoutRail(ctx, k, radar);
   // The turbines' towers: Turbine Row's out at sea, and Coyote Ridge's.
   ctx.beginPath();
@@ -901,7 +917,7 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
     ...(world.eastElm.size ? [{ text: EAST_ELM, x: 285, z: -145, size: 14, kind: 'place' as const, from: 0.75 }] : []),
     ...layout.water.map((w): PlaceName => ({ text: w.name, ...rect(w.bounds), size: 13, kind: 'water', from: 0.9 })),
     ...(layout.plan.name === 'lakefront' ? [
-      ...kestrelNames(), ...crownNames(),
+      ...pilotNames(), ...kestrelNames(), ...crownNames(),
       ...country.places.town.stores.flatMap((s): PlaceName[] => {
         if (s.kind === 'gas') return [{ text: 'Gas & Grits', ...rect(s.body), size: 13, kind: 'place', color: '#8b3326', from: 1.8 }];
         if (s.kind === 'diner') return [{ text: "Moo-Moo's", ...rect(s.body), size: 12, kind: 'place', from: 3.5 }];
@@ -920,6 +936,8 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
       { text: 'Lookout', x: PAVILION.x, z: PAVILION.z - 24, size: 12, kind: 'place' as const, from: 0.9 },
       { text: 'Driftwood Cove', x: -3719, z: -146, size: 12, kind: 'water' as const, from: 0.9 },
       { text: 'Public Market', ...rect(harbourBuildings[2]!), size: 13, kind: 'place' as const, from: 0.85 },
+      { text: STEAM_CLOCK.name, x: STEAM_CLOCK.x, z: STEAM_CLOCK.z + 6, size: 12, kind: 'place' as const, from: 1.3 },
+      { text: WINDWARD, ...rect(CANOPY), size: 12, kind: 'place' as const, from: 0.76 },
     ] : []),
     ...layout.headlands.filter((h) => h.rects.length && h.rects[0] !== QUAY && !h.name.includes('Causeway')).map((h): PlaceName => ({ text: h.name, ...rect(h.rects[0]!), size: 12, kind: 'place', from: 0.5 })),
     ...(layout.plan.islands ?? []).map((i): PlaceName => ({ text: i.name, ...centroid(i.pts), size: 12, kind: 'place', from: 0.5 })),

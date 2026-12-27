@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { COUNT, Driver, driveRoute } from '../../src/benchmark/route';
+import { COUNT, PACIFIC_COUNT, Driver, driveRoute } from '../../src/benchmark/route';
 import { frameStats } from '../../src/benchmark/stats';
 import { installDebugApi } from '../../src/debug';
 import type { Game } from '../../src/game';
@@ -9,6 +9,7 @@ import { neutralInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
 import { BRIDGE_BOX, LODGE } from '../../src/world/country/kestrel';
 import { mountainSnow } from '../../src/world/country/mountainSnow';
+import { HALL_X, PASSAGE_Z } from '../../src/world/country/windward';
 
 describe('High graphics test', () => {
   it('retains stalls in the delivered FPS and separates CPU time from wall time', () => {
@@ -43,7 +44,8 @@ describe('High graphics test', () => {
     expect(d.read().player).toEqual(neutralInput());
   });
 
-  it('drives the full route at a simulated 30 Hz, including a downhill view from the climbing tram', async () => {
+  it.each(['high', 'pacific'])('completes the %s route at a simulated 30 Hz with the right vehicles and views', async route => {
+    const pacific = route === 'pacific';
     const sim = new Sim({ serviceVehicles: true, streetCrime: true });
     const cameraCtl = new CameraController(16 / 9);
     cameraCtl.mode = 'play';
@@ -66,7 +68,7 @@ describe('High graphics test', () => {
     vi.stubGlobal('window', {});
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      if (elapsed >= 247_000) throw new Error('High test ran longer than its advertised four minutes.');
+      if (elapsed >= (pacific ? 65_000 : 247_000)) throw new Error('Graphics test ran longer than advertised.');
       const { player: input, ui } = driver.read();
       if (ui.camera) cameraCtl.cameraKey(sim);
       const aim = cameraCtl.rayFor();
@@ -87,6 +89,16 @@ describe('High graphics test', () => {
         const { label } = segment;
         labels.push(label);
         expect(segment.valid, label).toBe(true);
+        if (label === 'meridian') {
+          expect(sim.activities.job?.kind).toBe('meridian');
+          expect(segment.climbMetres).toBeGreaterThan(60);
+        }
+        if (label === 'harbour-hop') {
+          expect(sim.activities.job).toMatchObject({ kind: 'coastalFerry', hop: true, from: 0 });
+          expect(segment.metres).toBeGreaterThan(26);
+        }
+        if (label === 'pilot-rock') expect(sim.world.zoneName(sim.playerPos().x, sim.playerPos().z)).toBe('Pilot Rock');
+        if (label === 'alder-night') expect(sim.player.vehicle?.kind).toBe('pickup');
         if (label === 'southbank-drive') {
           expect(segment.westMetres).toBeGreaterThan(105);
           expect(sim.world.zoneName(sim.playerPos().x, sim.playerPos().z)).toBe('Southbank');
@@ -99,6 +111,10 @@ describe('High graphics test', () => {
         }
         const { x, y, z } = camera.position;
         const dir = camera.getWorldDirection(camera.position.clone());
+        if (label === 'windward') {
+          const toward = new THREE.Vector3(HALL_X - x, 17 - y, PASSAGE_Z - z).normalize();
+          expect(dir.dot(toward)).toBeGreaterThan(0.96);
+        }
         if (label.startsWith('driver-')) expect(segment.driver).toBeDefined();
         if (segment.driver) {
           expect(cameraCtl.atWheel).toBe(sim.player.vehicle);
@@ -146,7 +162,13 @@ describe('High graphics test', () => {
           expect(Math.abs(x + dir.x * (LODGE.z + 8 - z) / dir.z - LODGE.x)).toBeLessThan(2);
           expect(dir.y).toBeGreaterThan(0);
         }
-      }, new AbortController().signal);
+      }, new AbortController().signal, pacific);
+      if (pacific) {
+        expect(labels).toHaveLength(PACIFIC_COUNT);
+        expect(labels).toEqual(['pacific-drive', 'saltworks', 'meridian', 'windward', 'harbour-hop', 'pilot-rock', 'alder-day', 'alder-night']);
+        expect(sim.activities.busy).toBe(false);
+        return;
+      }
       expect(labels).toHaveLength(COUNT);
       expect(labels.slice(-9, -5)).toEqual(['driver-east-elm', 'driver-narrows', 'crown-drive', 'opal-lake']);
       expect(labels).toEqual(expect.arrayContaining(['kestrel-drive', 'kestrel-tram', 'kestrel-lodge']));

@@ -997,6 +997,521 @@ function polarNight(c: Ctx): void {
 }
 
 // ---------------------------------------------------------------------------
+// 12. Windward Hall
+
+function windward(c: Ctx): void {
+  const [NIGHT, PLUM, CEDAR, SUN, CLOTH, SKY] = ['#191d46', '#643663', '#d65535', '#ffcd72', '#fffae8', '#93c8dc'];
+  sky(c, '#683d80', 220, 92, [[209, '#a94670'], [161, '#d9555f'], [122, '#f97750'], [86, '#ffa34e'], [47, '#ffe9a9']]);
+  engrave(c, SUN, fan(220, 92, 51, 82, 0, TAU * 39 / 40, 40, 3.7));
+  engrave(c, '#ffad70', [[3, 83, 58, 83, 4], [15, 75, 101, 75, 5], [70, 34, 156, 34, 5], [100, 42, 144, 42, 3], [254, 104, 309, 104, 5]]);
+  fill(c, '#ab4861', 'M7,136 L30,128 L55,142 L93,122 L127,143 L175,131 L196,142 L252,123 L265,128 L310,108 V234 H7 Z');
+  fill(c, PLUM, 'M6,152 L47,144 L85,159 L123,151 L172,163 L204,150 L227,157 L269,148 L308,127 V218 H6 Z');
+  box(c, '#365284', LEFT, 204, WIDE, 126);
+  engrave(c, '#ee7881', strew(20, 208, 330, 41, 2.6));
+  engrave(c, SUN, glints(266, 216, 332, 87, 34, 15, 4.7));
+
+  // The floatplane climbs out over the harbour.
+  place(c, 191, 62, 0.91, -0.16, () => {
+    line(c, NIGHT, 2.8, 'M-20,6 L-9,23 L6,6 L21,19 L31,4 M-6,5 L-3,19 M19,5 L22,20');
+    fill(c, NIGHT, 'M-32,22 L17,21 L31,18 L26,24 L14,27 H-24 Z M-15,17 H30 L46,14 L42,19 L28,21 H-7 Z');
+    fill(c, NIGHT, 'M-73,-24 H-63 L-47,-7 L-11,-7 L-6,-14 H14 L22,-6 H33 Q40,-6 40,3 Q36,11 5,11 L-63,1 L-83,-4 L-66,-7 Z');
+    fill(c, NIGHT, 'M-7,-12 L-42,-34 H-27 L13,-15 L43,-16 L58,-12 L14,-9 Z');
+    fill(c, SUN, 'M4,-11 H13 L19,-5 H4 Z M-6,-4 H1 V-11 H-3 Z M-50,-3 L22,1 L27,4 Z');
+    for (const x of [-23, -17, -11]) box(c, SUN, x, -5, 3.5, 3.5);
+    line(c, NIGHT, 2.6, 'M37,1 H46');
+    engrave(c, NIGHT, [[46, -8, 46, 12, 3.3]]);
+  });
+
+  // The piles, the shadow under the wharf and long slivers of reflected light.
+  fill(c, NIGHT, 'M8,246 L294,218 L274,227 L300,229 L280,234 L287,239 L253,245 L273,249 L230,255 L251,260 L202,274 L216,279 L152,286 L213,289 L120,304 L143,310 L36,329 L7,320 Z');
+  engrave(c, PLUM, strew(15, 254, 332, 66, 4.2));
+  for (let i = 0; i < 6; i++) {
+    const [x, y, k] = [40 + 58 * i - 1.65 * i * i, 269 - 9 * i, 1 - i * 0.075];
+    box(c, NIGHT, x - 6 * k, y - 10, 13 * k, 34 * k);
+    box(c, CEDAR, x - 4 * k, y, 3 * k, 20 * k);
+    engrave(c, i % 2 ? '#6fb4d1' : '#e46654', glints(x, y + 20 * k, y + 65 * k, 42 * k, 14 * k, 7, 2.8 * k));
+  }
+  fill(c, NIGHT, 'M0,186 L44,195 L280,170 V220 L301,219 V225 L38,275 L0,262 Z');
+  fill(c, CEDAR, 'M2,243 L41,258 L281,216 L303,219 L38,268 L0,255 Z');
+  line(c, SUN, 2.6, 'M4,255 L39,268 L302,219');
+  line(c, SKY, 2.6, 'M6,211 L41,222 M6,230 L41,243 M17,207 V249 M29,209 V253');
+
+  // Each bay has a curved seam between spars, with the seaward point higher than the landward one.
+  for (let i = 4; i >= 0; i--) {
+    const [x, y, w] = [41 + 56 * i - 1.55 * i * i, 208 - 5 * i, 54.45 - 3.1 * i];
+    place(c, x, y, w / 55, 0, () => {
+      c.transform(1, -5 / w, 0, 1, 0, 0);
+      c.save();
+      c.scale(1, (49 - 3.45 * i) * 55 / (46 * w));
+      box(c, '#35648b', 0, 0, 55, 46);
+      fill(c, SKY, 'M0,4 H53 V11 H32 L10,26 H0 Z');
+      fill(c, NIGHT, 'M0,46 V29 L31,14 L47,14 L56,9 V46 Z');
+      line(c, CLOTH, 1.7, 'M0,21 H55 M2,3 V46 M15,3 V46 M28,3 V46 M41,3 V46 M54,3 V46');
+      box(c, CEDAR, 1, 23, 11, 25);
+      box(c, SUN, 1, 23, 3, 25);
+      box(c, SUN, 17, 26, 8, 11);
+      box(c, '#fe8460', 30, 26, 9, 11);
+      c.restore();
+      c.scale(1, 1 - i * 0.051);
+      const sail = 'M-23,-61 Q12,0 24,-115 Q31,-31 56,0 Q32,-17 0,0 Q-6,-31 -23,-61 Z';
+      keyed(c, NIGHT, 2, [[CLOTH, sail]]);
+      fill(c, '#6288b4', 'M-23,-61 Q12,0 24,-115 Q17,-29 0,0 Q-6,-31 -23,-61 Z');
+      fill(c, SKY, 'M24,-115 Q17,-29 0,0 Q17,-14 27,-9 Z');
+      engrave(c, '#5c85b1', [[24, -93, 6, -7, 2.7, -6], [25, -80, 19, -10, 2.4, -2]]);
+      engrave(c, SKY, [[27, -67, 40, -11, 2.3, 2], [0, -31, -1, -12, 2]]);
+      line(c, CLOTH, 2.5, 'M24,-115 L27,-3 M0,0 H55');
+      oval(c, SUN, 24, -116, 2.2);
+    });
+  }
+  keyed(c, NIGHT, 1.8, [[CLOTH, 'M-15,129 Q50,209 65,92 Q54,184 41,208 L-24,184 Z']]);
+  engrave(c, SKY, [[55, 144, 23, 199, 3, -6], [58, 147, 32, 201, 3, -3]]);
+  place(c, 165, 217, 0.44, -0.132, () => {
+    box(c, NIGHT, -139, -9, 278, 46);
+    letter(c, SUN, 'WINDWARD HALL', 0, 0, 251);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 13. Saltworks
+
+function saltworks(c: Ctx): void {
+  const [IRON, ENAMEL, COPPER, GOLD, CREAM, LIT] = ['#0b242a', '#145156', '#bd672d', '#ffb543', '#fff0bb', '#fffbe9'];
+  sky(c, '#162441', 253, 85, [[210, '#233a57'], [148, '#285572'], [95, '#397b85'], [60, '#61a49f'], [32, CREAM]]);
+  engrave(c, '#a9d2a9', fan(253, 85, 35, 57, 0, TAU * 31 / 32, 32, 2.5));
+  stars(c, CREAM, [[78, 40, 4], [201, 57, 5.4], [297, 27, 4], [103, 104, 4.2], [177, 28, 3]]);
+  fill(c, '#214153', 'M10,173 L80,134 L116,163 L158,151 L220,179 L241,168 L260,136 L279,151 L313,121 V274 H10 Z');
+  fill(c, '#9bc8b5', 'M235,172 L260,136 L279,151 L261,144 L267,158 L257,149 L255,157 L253,151 Z');
+
+  // Gables, chimneys, light spilling out under a striped awning.
+  for (const [x, y] of [[77, 186], [278, 185], [34, 123]]) {
+    const gable = `M${x - 37},${y} L${x},${y - 37} L${x + 37},${y} Z`;
+    box(c, '#702931', x + 18, y - 39, 12, 41);
+    brick(c, x - 37, y, 74, 3, '#a0382c', '#67242a');
+    fill(c, '#a0382c', gable);
+    inside(c, gable, () => courses(c, '#702931', x - 37, 74, y - 35, y, 7, 9));
+    line(c, IRON, 6, `M${x - 40},${y} L${x},${y - 40} L${x + 40},${y}`);
+    if (x !== 77) {
+      oval(c, IRON, x, y - 13, 8);
+      oval(c, GOLD, x, y - 13, 5.6);
+    }
+  }
+  box(c, IRON, 18, 201, 56, 66);
+  box(c, GOLD, 18, 218, 50, 36);
+  line(c, COPPER, 4, 'M36,220 V253 M54,220 V253 M18,232 H69');
+  for (let x = 9; x < 72; x += 10) fill(c, x % 20 === 9 ? CREAM : ENAMEL, `M${x},197 h10 l8,21 h-10 Z`);
+
+  box(c, '#b34732', LEFT, 263, WIDE, 67);
+  for (let i = 0; i < 6; i++) {
+    const y = 267 + 5 * i + i * i;
+    courses(c, '#742735', 5 + 18 * (i % 2), 312, y, y + 1, 5, 17 + 4 * i);
+  }
+  engrave(c, '#e9793d', glints(65, 265, 332, 87, 37, 9, 4));
+  oval(c, '#602334', 174, 305, 83, 13);
+  oval(c, COPPER, 174, 304, 74, 10);
+  oval(c, IRON, 174, 304, 69, 8);
+
+  // The three globes and a basket of fuchsias.
+  line(c, IRON, 6, 'M70,141 V288 M40,169 Q70,197 100,169');
+  line(c, GOLD, 1.7, 'M68,188 V277 M38,170 Q70,198 102,170');
+  fill(c, IRON, 'M59,292 L66,236 H74 L81,292 Z');
+  box(c, COPPER, 60, 278, 20, 5);
+  for (const [x, y, r] of [[40, 156, 11], [100, 156, 11], [70, 129, 14]]) {
+    oval(c, 'rgba(255,185,62,0.25)', x, y, r + 8);
+    box(c, IRON, x - 6, y + r - 2, 12, 7);
+    oval(c, GOLD, x, y, r + 1);
+    oval(c, LIT, x, y - 1, r - 1);
+  }
+  line(c, IRON, 2, 'M93,176 L80,205 H108 Z');
+  fill(c, ENAMEL, 'M78,204 Q95,236 110,204 Z');
+  for (let i = 0; i < 14; i++) {
+    const [u, v] = spread(i);
+    oval(c, ['#ff5759', '#eab440', '#669752'][i % 3], 78 + u * 32, 198 + v * 13, 4.1);
+  }
+
+  // Scrolls of steam bending west in the breeze.
+  fill(c, '#9acec7', 'M171,84 Q168,72 147,68 C114,63 137,42 116,44 Q98,46 93,31 C113,45 118,22 140,37 C154,48 130,56 164,62 Q180,67 175,84 Z');
+  fill(c, LIT, 'M171,85 C168,68 136,67 148,52 C160,36 133,26 115,33 C99,39 85,29 93,18 Q96,29 111,22 C141,6 180,32 163,52 C151,67 185,63 176,85 Z');
+  engrave(c, '#a1d3c8', [[168, 59, 175, 34, 4, 4], [133, 72, 119, 54, 4, -4]]);
+
+  // Cast iron and bevelled glass around the brass wheel and pendulum.
+  keyed(c, GOLD, 2.2, [[IRON, 'M139,193 H209 V272 H214 V296 H220 V304 H128 V296 H134 V272 H139 Z']]);
+  box(c, ENAMEL, 146, 205, 56, 62);
+  line(c, COPPER, 7, 'M142,207 V267 M206,207 V267 M135,271 H213');
+  line(c, GOLD, 2.5, 'M140,207 V267 M204,207 V267 M134,269 H214 M136,293 H212');
+  line(c, GOLD, 3.4, 'M170,211 L181,251');
+  oval(c, COPPER, 181, 251, 10.6);
+  oval(c, GOLD, 179, 249, 8.5);
+  for (const [x, y, r] of [[162, 224, 12], [184, 220, 8]]) {
+    ring(c, GOLD, 2.7, x, y, r);
+    engrave(c, GOLD, fan(x, y, 0, r, 0, TAU * 5 / 6, 6, 2.4));
+    oval(c, CREAM, x, y, 3.5);
+  }
+  fill(c, 'rgba(193,255,237,0.42)', 'M147,211 H164 L147,235 Z M201,214 L166,267 H155 L196,206 H201 Z');
+  place(c, 174, 278, 0.34, 0, () => letter(c, GOLD, 'SALTWORKS', 0, 0, 190));
+
+  // The dial at the quarter. Roman figures turn with the minute track.
+  for (const [x, y, w] of [[174, 80, 14], [141, 94, 6], [207, 94, 6], [123, 104, 7], [225, 104, 7]]) {
+    box(c, COPPER, x - w / 2, y, w, 30);
+    box(c, GOLD, x - w / 3, y, w / 3, 25);
+    box(c, GOLD, x - w / 2 - 1, y, w + 2, 3);
+  }
+  keyed(c, GOLD, 2.5, [[IRON, 'M119,115 L174,96 L229,115 V121 H224 V196 H230 V205 H118 V196 H124 V121 H119 Z']]);
+  line(c, COPPER, 4, 'M129,126 V192 M219,126 V192 M121,200 H227 M120,117 H228 M151,110 L174,102 L197,110');
+  oval(c, GOLD, 174, 158, 44);
+  oval(c, CREAM, 174, 158, 40);
+  ring(c, IRON, 1.7, 174, 158, 40);
+  ring(c, COPPER, 1.4, 174, 158, 21);
+  engrave(c, IRON, fan(174, 158, 35, 38, 0, TAU * 59 / 60, 60, 1.6));
+  const numerals = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+  const roman: Record<string, [number, string]> = {
+    I: [3.4, 'M0,-32 V-25'], V: [6.4, 'M-2,-32 L0,-25 L2,-32'], X: [6.4, 'M-2,-32 L2,-25 M2,-32 L-2,-25'],
+  };
+  numerals.forEach((n, i) => place(c, 174, 158, 1, TAU * i / 12, () => {
+    const marks = [...n].map(s => roman[s]);
+    c.translate(-marks.reduce((sum, [w]) => sum + w, 0) / 2, 0);
+    for (const [w, d] of marks) {
+      c.translate(w / 2, 0);
+      line(c, IRON, 1.85, d);
+      c.translate(w / 2, 0);
+    }
+  }));
+  fill(c, IRON, 'M172,161 L160,152 L157,145 L165,146 L177,156 L194,156 L197,158 L194,160 Z');
+  oval(c, IRON, 174, 158, 5.3);
+  oval(c, COPPER, 174, 158, 2.6);
+}
+
+// ---------------------------------------------------------------------------
+// 14. Meridian Lookout
+
+function meridian(c: Ctx): void {
+  const [INK, BLUE, JADE, GLINT, SNOW, GOLD, RUST] = ['#102c49', '#285477', '#16868b', '#8fe2ce', '#fff9db', '#ffbe54', '#b74c31'];
+  sky(c, '#d76462', 120, 119, [[198, '#f38a67'], [156, '#ffad73'], [118, '#ffd480'], [91, '#fff1b3']]);
+  engrave(c, SNOW, fan(120, 119, 94, 114, 0, TAU * 55 / 56, 56, 3.4));
+  engrave(c, '#ffdb98', [[222, 58, 340, 58, 8], [249, 48, 309, 48, 4.6], [201, 65, 273, 65, 4], [15, 125, 69, 125, 4]]);
+  fill(c, INK, 'M214,45 Q226,43 230,49 Q236,41 249,40 Q236,43 231,55 Q226,48 214,45 Z M253,75 Q258,73 264,76 Q268,70 277,70 Q269,73 265,81 Z');
+
+  // The split summit reflected on the east side of the glass.
+  fill(c, '#636593', 'M7,154 L50,130 L106,191 L187,155 L204,163 L249,96 L261,113 L270,105 L316,167 V335 H5 Z');
+  fill(c, SNOW, 'M166,201 L207,156 L218,151 L249,96 L261,113 L270,105 L309,159 L282,137 L288,154 L269,118 L256,135 L261,120 L251,110 L246,132 L238,128 L224,167 L223,151 L209,173 Z');
+  fill(c, '#8c9bc2', 'M180,205 L249,96 L231,140 L235,134 L215,182 L218,158 Z M249,96 L269,131 L258,122 Z M270,105 L297,143 L275,122 L281,149 L266,125 Z');
+  fill(c, BLUE, 'M6,197 L45,160 L133,216 L182,189 L209,191 L248,136 L244,148 L263,128 L302,166 V340 H0 Z');
+  fill(c, SNOW, 'M215,184 L248,136 L244,148 L263,128 L277,143 L263,136 L246,168 L250,150 Z');
+
+  // Two circular decks seen from below. The divisions of the windows follow the ellipse of each rim.
+  keyed(c, INK, 1.7, [[SNOW, 'M131,72 L135,37 H137 L141,72 Z']]);
+  oval(c, RUST, 136, 35, 4.6);
+  oval(c, SNOW, 135, 34, 1.9);
+  const drum = 'M52,92 A84,29 0 0 1 220,92 L211,126 A75,26 0 0 1 61,126 Z';
+  keyed(c, INK, 3, [[JADE, drum]]);
+  inside(c, drum, () => {
+    fill(c, BLUE, 'M54,118 Q116,85 207,89 L221,71 V154 H63 Z M148,60 H232 V157 H148 Z');
+    fill(c, GLINT, 'M48,121 L106,61 H133 L72,132 Z M100,109 L152,58 H165 L115,109 Z');
+    fill(c, INK, 'M49,112 A87,27 0 0 1 223,112 V158 H48 Z');
+    for (let i = 0; i <= 20; i++) {
+      const a = i * Math.PI / 20;
+      const [u, v] = [Math.cos(a), Math.sin(a)];
+      line(c, i % 2 ? SNOW : GOLD, i % 2 ? 1.6 : 3, `M${136 + 83 * u},${92 - 29 * v} L${136 + 75 * u},${126 - 26 * v}`);
+    }
+    line(c, INK, 10, 'M52,95 A84,29 0 0 1 220,95 M57,112 A79,27 0 0 1 215,112');
+    line(c, GOLD, 5.5, 'M52,94 A84,29 0 0 1 220,94 M57,112 A79,27 0 0 1 215,112');
+    line(c, SNOW, 2.3, 'M52,93 A84,29 0 0 1 220,93 M57,111 A79,27 0 0 1 215,111');
+  });
+  oval(c, INK, 136, 126, 75, 26);
+  line(c, GOLD, 2.3, 'M61,126 A75,26 0 0 1 211,126');
+  for (let i = 0; i < 36; i++) {
+    const a = TAU * i / 36;
+    line(c, GOLD, 1.7, `M136,123 L${136 + 74 * Math.cos(a)},${126 + 25 * Math.sin(a)}`);
+  }
+  keyed(c, INK, 2.4, [[SNOW, 'M103,126 Q136,111 169,126 L160,141 L165,338 H107 L112,141 Z']]);
+  fill(c, '#e8a360', 'M135,119 L169,126 L160,141 L165,338 H135 Z');
+  fill(c, BLUE, 'M149,121 L169,126 L160,141 L165,338 H153 L151,142 Z');
+  line(c, '#cf7648', 2.5, 'M110,124 L118,142 L113,333 M122,122 L126,141 L124,338 M144,122 V329');
+  line(c, SNOW, 3, 'M138,121 V329 M150,123 L155,146 L159,333');
+  engrave(c, GOLD, [[105, 129, 113, 139, 3], [117, 120, 121, 137, 2.5]]);
+  stars(c, SNOW, [[83, 83, 12], [72, 81, 3]]);
+
+  // Tiers of balconies converge towards the lookout.
+  const block = (x: number, y: number, w: number, tilt: number, lit: string, shade: string) => place(c, x, y, 1, 0, () => {
+    c.transform(1, -tilt / w, -tilt / 145, 1, 0, 0);
+    box(c, INK, -3, -5, w + 6, 217);
+    box(c, lit, 0, 0, w, 210);
+    box(c, shade, w * 0.64, 0, w * 0.36, 210);
+    fill(c, 'rgba(237,255,214,0.45)', `M0,32 L${w * 0.64},8 V24 L0,64 Z M0,69 L${w * 0.64},31 V39 L0,79 Z`);
+    line(c, GLINT, 2.4, times(14, i => `M-1,${i * 12} h${w + 2}`).join(' '));
+    for (let i = 0; i < 4; i++) box(c, INK, w * (i + 1) / 5, 1, 1.8, 208);
+    box(c, SNOW, 0, -3, w, 4);
+    box(c, RUST, w * 0.62, -3, 5, 210);
+    box(c, GOLD, w * 0.62, -3, 2, 210);
+  });
+  block(165, 197, 51, -9, JADE, BLUE);
+  block(27, 177, 53, 7, '#438faf', BLUE);
+  block(75, 251, 42, 3, JADE, INK);
+  block(4, 246, 62, 12, BLUE, INK);
+  block(128, 297, 69, 6, BLUE, INK);
+  block(225, 236, 82, -10, '#2f879e', BLUE);
+  place(c, 191, 224, 1, -0.055, () => {
+    fill(c, INK, 'M-4,130 V0 Q41,-29 88,0 V130 Z');
+    fill(c, JADE, 'M1,130 V1 Q32,-16 57,-11 V130 Z');
+    box(c, BLUE, 59, 3, 22, 128);
+    for (let row = 0; row < 10; row++) {
+      const d = `M0,${15 * row + 2} q42,-25 84,0`;
+      line(c, INK, 7.7, d);
+      line(c, row ? GLINT : SNOW, 2.7, d);
+    }
+    box(c, RUST, 52, -11, 7, 148);
+    box(c, GOLD, 52, -11, 2.6, 148);
+    engrave(c, GLINT, [[11, 3, 11, 107, 3.5], [18, 4, 18, 89, 2.4]]);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 15. Alder Beach
+
+function alderBeach(c: Ctx): void {
+  const [PLUM, WINE, RED, GOLD, SAND, WHITE, SEA] = ['#38213f', '#9b2639', '#ed3822', '#ffbd37', '#ffd587', '#fff8db', '#228192'];
+  sky(c, '#b24663', 84, 144, [[209, '#e45b59'], [168, '#f57a4e'], [127, '#ff9a4b'], [94, GOLD], [53, '#fff2b4']]);
+  engrave(c, WHITE, fan(84, 144, 59, 89, 0, TAU * 39 / 40, 40, 3.8));
+  engrave(c, SAND, [[24, 104, 99, 104, 4], [14, 113, 67, 113, 4], [197, 58, 296, 58, 5.6], [236, 51, 312, 51, 3.4]]);
+  fill(c, '#a75167', 'M4,125 L71,161 L110,157 L162,133 L220,148 L277,113 L326,135 V179 H4 Z');
+  fill(c, '#644362', 'M7,151 L74,170 L131,159 L192,149 L221,157 L276,135 L312,147 V184 H6 Z');
+  box(c, SEA, LEFT, 173, WIDE, 158);
+  box(c, '#415177', LEFT, 173, WIDE, 30);
+  engrave(c, '#55c2bc', strew(31, 177, 258, 55, 3.6));
+  engrave(c, SAND, glints(83, 174, 246, 88, 38, 13, 4.6));
+
+  // A bulk carrier at anchor against the sun, with its derricks folded.
+  fill(c, PLUM, 'M28,165 H38 V143 H53 V164 H119 L130,159 L124,177 H34 Z');
+  box(c, PLUM, 34, 141, 23, 6);
+  box(c, PLUM, 39, 135, 5, 7);
+  box(c, SAND, 38, 144, 15, 2.2);
+  line(c, PLUM, 2.6, 'M49,142 V127 M44,132 H54 M70,164 V139 L89,147 M98,164 V140 L116,148 M58,161 H123');
+  line(c, PLUM, 1.2, 'M69,141 L60,162 M70,145 L89,147 V160 M98,145 L116,148 V159');
+  fill(c, '#d94935', 'M32,172 H126 L124,177 H34 Z');
+  engrave(c, PLUM, glints(75, 179, 189, 91, 50, 3, 3));
+
+  // The swash curves in behind the stand. Cut ends show the growth rings in the drift logs.
+  const beach = 'M0,269 C49,251 42,234 110,238 C174,241 189,211 265,218 L323,209 V338 H0 Z';
+  line(c, WHITE, 13, beach);
+  fill(c, SAND, beach);
+  engrave(c, WHITE, [[8, 249, 70, 229, 4, -4], [32, 246, 102, 226, 3.6, -6], [120, 223, 209, 199, 5.4, 7]]);
+  engrave(c, '#ed9e53', strew(26, 260, 333, 36, 2.7));
+  fill(c, '#d7764b', 'M98,283 L150,261 L256,254 L338,271 V288 L263,276 L183,288 Z');
+  for (const [x, y, k] of [[70, 257, 0.53], [109, 310, 1.14], [314, 298, 0.86]]) {
+    place(c, x, y, k, -0.18, () => {
+      oval(c, '#d7764b', -30, 12, 65, 8);
+      fill(c, PLUM, 'M0,14 H-96 C-111,14 -111,-14 -96,-14 H0 Z');
+      fill(c, '#a64131', 'M0,7 L-101,3 L-98,-12 H0 Z');
+      oval(c, PLUM, 0, 0, 13, 14);
+      oval(c, '#ef9752', 0, 0, 10, 11);
+      ring(c, '#a64131', 1.5, 0, 0, 6);
+      engrave(c, PLUM, [[0, 1, 8, -8, 2], [-95, -2, -28, 3, 3]]);
+      engrave(c, '#f8ad5c', [[-97, -9, -8, -10, 3], [-76, -5, -29, -6, 2.5]]);
+    });
+  }
+
+  // The wind lifts the pennant above the corrugated canopy.
+  line(c, PLUM, 3.6, 'M163,34 V144');
+  keyed(c, WINE, 1.9, [[RED, 'M162,37 C138,37 126,54 96,44 Q116,60 162,70 Z']]);
+  fill(c, GOLD, 'M160,43 L143,55 L160,64 Z');
+  oval(c, PLUM, 163, 34, 3.7);
+  const frame = 'M160,102 V187 L148,259 M255,88 V182 L266,264 M184,107 V194 L176,282 M273,96 V187 L286,272';
+  line(c, PLUM, 11, frame);
+  line(c, WHITE, 7.5, frame);
+  line(c, WINE, 9, 'M158,199 L262,254 M149,249 L251,193');
+  line(c, PLUM, 13, 'M184,206 L281,263 M181,269 L273,199');
+  line(c, RED, 9, 'M184,206 L281,263 M181,269 L273,199');
+  fill(c, PLUM, 'M138,92 L260,72 L294,88 L297,98 L176,118 L138,103 Z');
+  fill(c, WHITE, 'M140,96 L256,78 L290,91 L177,111 Z');
+  fill(c, RED, 'M137,89 L260,68 L296,85 V96 L176,115 L137,101 Z');
+  fill(c, WINE, 'M138,90 L174,102 V114 L138,102 Z');
+  line(c, '#ff9751', 3, 'M139,89 L176,102 L295,84');
+  line(c, PLUM, 5, 'M203,145 V180 M247,140 V173');
+  line(c, RED, 6, 'M199,138 L253,132 M199,148 L253,142 M199,158 L253,152');
+  for (const h of [143, 159, 174]) {
+    const rail = `M151,${h - 4} L181,${h + 5} L280,${h - 6}`;
+    line(c, PLUM, 8, rail);
+    line(c, WHITE, 5, rail);
+  }
+  fill(c, PLUM, 'M138,169 L170,179 L291,165 V203 L171,216 L138,202 Z');
+  fill(c, WINE, 'M140,172 L171,182 V213 L140,200 Z');
+  place(c, 174, 182, 1, -0.115, () => {
+    box(c, RED, 0, 0, 115, 31);
+    box(c, WHITE, 5, 12, 21, 7);
+    box(c, WHITE, 12, 5, 7, 21);
+    place(c, 54, 10, 0.42, 0, () => letter(c, WHITE, 'RESCUE', 0, 0, 109));
+    place(c, 97, 5, 0.8, 0, () => letter(c, WHITE, '04', 0, 0, 36));
+  });
+  ring(c, PLUM, 12.5, 161, 153, 17);
+  ring(c, GOLD, 8.5, 161, 153, 17);
+  fill(c, WHITE, 'M157,132 h8 v8.5 h-8 Z M157,165.5 h8 v8.5 h-8 Z M140,149 h8.5 v8 h-8.5 Z M173.5,149 h8.5 v8 h-8.5 Z');
+  const ladder = 'M95,284 L137,196 V165 L145,158 M134,290 L176,203 V170 L183,164';
+  line(c, PLUM, 9, ladder);
+  line(c, WHITE, 5, ladder);
+  for (let i = 0; i < 6; i++) {
+    const step = `M${136 - 7 * i},${204 + 14 * i} l36,6`;
+    line(c, PLUM, 8, step);
+    line(c, RED, 5, step);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 16. Pilot Rock
+
+function pilotRock(c: Ctx): void {
+  const [NIGHT, BLUE, SEA, ICE, WHITE, BEAM, GOLD, RED, CRIMSON] = ['#101838', '#294878', '#247da0', '#8cd5de', '#fff8dc', '#fff198', '#ffaf32', '#f43720', '#a61532'];
+  sky(c, NIGHT, 184, 82, [[208, '#172855'], [156, '#1c416f'], [111, '#246386'], [74, '#398496'], [47, '#77afaa'], [30, '#d5bc73']]);
+  stars(c, WHITE, [[85, 39, 5.5], [124, 64, 4], [219, 31, 3], [255, 47, 6.4], [281, 35, 3.6], [38, 85, 3.7], [108, 151, 4.8], [242, 127, 4], [280, 152, 4.2]]);
+  fill(c, BLUE, 'M7,162 L61,143 L95,165 L129,160 L212,165 L239,177 L266,159 L316,173 V235 H8 Z');
+  fill(c, '#142b51', 'M0,177 L89,145 L135,179 L188,195 L211,186 L270,201 L312,179 V225 H3 Z');
+  box(c, SEA, LEFT, 213, WIDE, 117);
+  engrave(c, BLUE, strew(28, 215, 329, 56, 3));
+  engrave(c, ICE, glints(278, 216, 265, 65, 27, 11, 3.6));
+
+  // The two beams cut the mist at a shallow angle.
+  fill(c, '#dbb866', 'M182,77 L327,58 V112 L182,87 L-5,153 V101 Z');
+  fill(c, BEAM, 'M182,77 L325,69 V102 L182,87 L7,137 V107 Z');
+  fill(c, WHITE, 'M184,79 L310,80 V89 L184,84 L6,125 V114 Z');
+  engrave(c, GOLD, [[11, 99, 157, 80, 2.6], [19, 151, 124, 110, 3.3], [213, 68, 299, 54, 2.7], [214, 95, 306, 115, 3]]);
+
+  // A broken granite wall catches a little light above the breakers.
+  fill(c, NIGHT, times(17, i => {
+    const x = 2 + 8.7 * i;
+    return fir(x, 117 + 0.45 * x + spread(i)[0] * 43, 232, 12);
+  }).join(' '));
+  fill(c, NIGHT, 'M5,151 L78,205 L149,215 L190,231 L240,245 L266,278 L290,288 L302,311 L252,318 L133,310 L42,321 L6,315 Z');
+  fill(c, BLUE, 'M0,259 L38,245 L103,233 L160,246 L194,242 L228,251 L246,280 L218,262 L201,280 L179,266 L150,303 L131,292 L103,314 L84,270 L45,279 L36,310 L5,303 Z');
+  fill(c, NIGHT, 'M9,292 L42,258 L78,245 L66,267 L89,256 L95,279 L112,246 L174,254 L146,266 L114,317 L76,328 L13,317 Z');
+  fill(c, '#5386a4', 'M33,263 L64,243 L104,233 L92,266 L100,241 L80,251 L85,242 Z M148,302 L178,256 L158,257 L184,245 L203,243 L195,252 L205,264 L183,259 Z M205,278 L225,253 L256,285 L227,264 Z');
+  engrave(c, SEA, [[132, 255, 105, 302, 4], [101, 257, 78, 300, 4], [182, 276, 158, 311, 6], [201, 296, 229, 267, 4], [29, 270, 46, 285, 3]]);
+  fill(c, BLUE, 'M6,304 L46,288 L71,305 L85,295 L97,288 L109,314 L193,304 L238,275 L262,292 L289,290 L314,310 L287,331 H7 Z');
+  fill(c, NIGHT, 'M4,313 L45,294 L62,303 L37,302 L61,318 L99,294 L91,305 L111,312 L139,301 L168,309 L225,295 L239,280 L237,292 L263,304 L283,297 L310,314 V337 H9 Z');
+  fill(c, ICE, 'M6,305 Q57,326 122,316 L89,322 L181,315 L160,308 L200,313 L226,308 L208,316 L273,312 L250,299 Q278,311 314,294 V340 H6 Z');
+  fill(c, SEA, 'M2,324 Q77,335 134,320 L114,329 L208,319 L192,328 L261,315 L245,326 L320,313 V340 H2 Z');
+  fill(c, WHITE, 'M15,287 Q23,300 54,310 Q30,284 47,291 Q41,304 80,314 L52,311 L83,322 Q52,325 14,308 Z M222,315 Q254,320 280,305 Q256,300 254,287 Q268,298 285,297 Q275,292 277,283 Q289,296 303,277 V306 Q280,319 222,315 Z');
+  for (const [x, y, r] of [[36, 284, 2.9], [28, 292, 2], [55, 298, 2], [270, 282, 2.4], [278, 273, 1.8], [293, 279, 3.1]]) oval(c, WHITE, x, y, r);
+  engrave(c, WHITE, [[39, 313, 108, 318, 3.6, 5], [129, 324, 173, 321, 3], [228, 310, 302, 301, 4, 7]]);
+
+  // White clapboard at the gable and a dormer on the red roof.
+  box(c, CRIMSON, 104, 170, 10, 23);
+  box(c, WHITE, 102, 169, 13, 3);
+  fill(c, CRIMSON, 'M42,203 L88,181 L134,193 V233 L82,235 L42,226 Z');
+  fill(c, WHITE, 'M42,203 L62,181 L84,204 V233 L42,226 Z');
+  fill(c, RED, 'M62,181 L114,175 L140,197 L83,207 Z');
+  line(c, WHITE, 3, 'M36,206 L62,179 L88,207 L139,198 M89,234 V207 M131,230 V199');
+  line(c, CRIMSON, 3, 'M36,203 L62,177 L89,204');
+  fill(c, WHITE, 'M94,196 V186 L101,178 L109,186 V195 Z');
+  line(c, NIGHT, 2, 'M93,187 L101,178 L111,185');
+  for (const [x, y, w, h] of [[50, 208, 11, 14], [66, 210, 11, 14], [98, 210, 14, 18], [117, 207, 11, 13], [98, 186, 7, 8]]) {
+    box(c, NIGHT, x - 2, y - 2, w + 4, h + 4);
+    box(c, BEAM, x, y, w, h);
+    box(c, GOLD, x, y + h / 2, w, h / 2);
+    line(c, CRIMSON, 1.5, `M${x + w / 2},${y} v${h} M${x},${y + h / 2} h${w}`);
+  }
+
+  // The flutes flare into the corbels of the gallery.
+  const shaft = 'M147,122 H221 L205,144 L220,235 Q184,246 148,235 L163,144 Z';
+  keyed(c, NIGHT, 3.4, [[WHITE, shaft]]);
+  fill(c, ICE, 'M147,122 H184 V240 Q164,240 148,235 L163,144 Z');
+  fill(c, '#5682a9', 'M149,122 L164,128 L168,144 L157,237 L148,235 L163,144 Z M173,126 H184 L182,144 L181,240 L170,239 L176,144 Z M208,123 L218,125 L205,144 L220,235 L215,237 L200,144 Z');
+  fill(c, WHITE, 'M166,124 H172 L174,144 L165,238 L160,237 L171,144 Z M185,123 H203 L198,144 L210,238 L203,239 L193,144 Z');
+  for (const [x, y] of [[185, 157], [168, 189], [193, 211]]) {
+    box(c, NIGHT, x - 4.5, y - 8, 9, 15);
+    box(c, BEAM, x - 2.5, y - 6, 5, 11);
+    box(c, RED, x - 6, y + 7, 12, 2.7);
+  }
+  line(c, NIGHT, 2.7, 'M184,30 V57 M177,34 H191');
+  fill(c, RED, 'M190,30 L201,34 L190,38 Z');
+  keyed(c, NIGHT, 2.6, [
+    [RED, 'M164,123 V98 H160 V92 H164 V70 H160 Q162,59 178,52 V45 H190 V52 Q206,59 208,70 H204 V92 H208 V98 H204 V123 Z'],
+  ]);
+  fill(c, CRIMSON, 'M165,123 V99 H177 V123 Z M160,70 Q165,57 180,52 L174,70 Z');
+  line(c, GOLD, 2.6, 'M187,54 Q196,59 199,67 M182,48 H190');
+  box(c, BEAM, 164, 70, 40, 22);
+  line(c, NIGHT, 2.7, 'M160,70 H208 M160,93 H208 M168,70 V93 M176,70 V93 M192,70 V93 M200,70 V93');
+  oval(c, GOLD, 184, 108, 4.5);
+  oval(c, WHITE, 184, 82, 9);
+  stars(c, WHITE, [[184, 82, 13.6]]);
+  line(c, CRIMSON, 3.4, 'M149,123 V109 H219 V123 M149,116 H219');
+  line(c, RED, 2.5, times(9, i => `M${149 + i * 8.75},109 v15`).join(' '));
+  line(c, WHITE, 5, 'M146,124 H222');
+}
+
+// ---------------------------------------------------------------------------
+// 17. The Channel
+
+function theChannel(c: Ctx): void {
+  const [INK, BLUE, PINE, JADE, MINT, MILK, SALMON] = ['#06182a', '#215575', '#0c4d54', '#298b88', '#9ed9bc', '#fff8d7', '#ffc187'];
+  sky(c, '#448689', 128, 111, [[168, '#60a699'], [127, '#8ec7a8'], [97, '#cee3a8'], [68, '#ffe19b'], [45, MILK]]);
+  engrave(c, MILK, fan(128, 111, 48, 65, 0, TAU * 39 / 40, 40, 3));
+  engrave(c, '#dbebbf', [[26, 71, 106, 71, 5.4], [51, 79, 119, 79, 4.5], [164, 55, 246, 55, 5.6], [186, 47, 280, 47, 3], [117, 128, 250, 128, 4.6]]);
+
+  // Forested points recede into banks of fog on the far side of the channel.
+  fill(c, '#6bb19e', 'M10,107 L56,130 L98,146 L162,149 L209,107 L235,113 L310,59 V186 H10 Z');
+  fill(c, '#46928b', 'M5,92 L108,165 L154,159 L190,143 L235,120 L278,129 L317,94 V190 H0 Z');
+  engrave(c, MINT, [[35, 138, 138, 138, 9], [79, 146, 209, 146, 7], [133, 156, 257, 156, 6], [158, 140, 253, 140, 5]]);
+  fill(c, PINE, 'M0,91 L49,121 L67,148 L104,161 L126,182 H4 Z M190,176 L237,152 L261,98 L309,71 V182 H190 Z');
+  for (const side of [-1, 1]) {
+    fill(c, PINE, times(13, i => {
+      const [u, v] = spread(i + side + 7);
+      const x = side < 0 ? 12 + i * 6.1 : 308 - i * 5;
+      const base = (side < 0 ? 110 : 84) + i * 5.9;
+      return fir(x, base - 15 - u * 45, base + 21, 5 + 5 * v);
+    }).join(' '));
+  }
+  fill(c, JADE, 'M11,119 L42,129 L61,156 L107,173 H68 L47,151 L47,162 Z M228,166 L273,116 L297,99 L270,152 L277,124 Z');
+  fill(c, '#193f4b', 'M8,133 L43,148 L54,169 L83,180 H5 Z M260,171 L277,144 L301,118 L320,112 V180 H219 Z');
+  for (const [x, y, base, half] of [[26, 77, 148, 14], [52, 106, 165, 10], [286, 68, 143, 12], [302, 49, 134, 14]]) {
+    fill(c, '#193f4b', fir(x, y, base, half));
+  }
+  engrave(c, MINT, [[30, 161, 143, 161, 6], [52, 171, 196, 171, 6], [205, 160, 313, 160, 9], [252, 150, 320, 150, 3.5]]);
+
+  // A trail of sun between the two wakes.
+  box(c, JADE, LEFT, 175, WIDE, 155);
+  fill(c, BLUE, 'M7,198 L129,214 L154,231 L308,210 V340 H6 Z');
+  fill(c, PINE, 'M10,244 L112,270 L228,250 L313,238 V339 H12 Z');
+  engrave(c, MINT, strew(30, 178, 328, 47, 2.8));
+  engrave(c, JADE, strew(21, 247, 331, 69, 4.5));
+  engrave(c, SALMON, glints(215, 214, 327, 104, 36, 17, 4.2));
+  engrave(c, INK, glints(123, 224, 250, 212, 89, 5, 5.3));
+  engrave(c, INK, glints(96, 293, 332, 148, 38, 7, 5.6));
+
+  // The mother rolls up first. The trailing edge of her fin hooks back over a grey saddle.
+  const cow = 'M19,223 Q55,188 94,175 C124,165 120,114 95,84 Q91,77 99,79 C144,91 154,154 175,159 C212,163 237,171 258,187 Q274,199 281,218 L254,228 H20 Z';
+  keyed(c, MILK, 2.2, [[INK, cow]]);
+  fill(c, BLUE, 'M98,81 C146,103 140,153 174,164 C160,161 145,158 138,151 Q130,113 98,81 Z');
+  fill(c, '#94babe', 'M51,207 C66,187 97,184 116,156 Q110,170 113,178 L123,174 C111,194 80,181 51,207 Z');
+  fill(c, MILK, 'M201,183 C222,179 248,189 250,201 Q246,208 227,202 Q209,196 201,183 Z M260,220 L282,214 L278,226 H177 L188,211 Q217,222 260,220 Z');
+  oval(c, BLUE, 256, 207, 3);
+  oval(c, MILK, 257, 206, 1.2);
+  engrave(c, BLUE, [[24, 223, 81, 191, 4, -4], [63, 209, 149, 179, 4.2, -10], [97, 204, 189, 177, 3.8, -11], [153, 168, 214, 177, 4, -4], [131, 170, 122, 128, 3, 6], [109, 95, 139, 156, 3, -7]]);
+  engrave(c, MINT, [[165, 164, 206, 168, 2.6, -2], [104, 87, 137, 130, 3, -6], [219, 173, 253, 188, 2.8, -2]]);
+
+  // Each breath is swept to the left, with the spray breaking into separate drops.
+  const blow = () => {
+    fill(c, '#a7dcd1', 'M0,1 Q-6,-48 -39,-61 Q-45,-71 -30,-69 Q-27,-84 -13,-76 Q5,-85 9,-70 Q25,-67 18,-53 Q6,-32 6,0 Z');
+    fill(c, MILK, 'M0,1 Q-5,-40 -31,-58 C-46,-71 -20,-65 -14,-51 Q-26,-73 -14,-70 Q1,-70 1,-33 Q4,-65 11,-59 Q19,-53 11,-44 Q6,-26 5,0 Z');
+    engrave(c, MILK, [[-6, -13, -37, -47, 4, 6], [12, -18, 28, -58, 4, -6], [-2, -46, -27, -83, 4, 4]]);
+    for (const [x, y, r] of [[-34, -78, 2.4], [-47, -64, 3.4], [-20, -90, 2.6], [17, -71, 2.4], [-41, -39, 2.2], [-4, -80, 3.5], [28, -43, 2.5]]) oval(c, MILK, x, y, r);
+  };
+  place(c, 212, 164, 0.86, 0.27, blow);
+  fill(c, MINT, 'M5,206 Q52,227 91,215 L78,211 L143,221 L198,217 L193,211 Q208,223 249,217 L227,210 Q267,223 308,203 V227 L270,237 L115,227 L137,235 L61,228 L15,232 Z');
+  fill(c, MILK, 'M6,210 Q52,227 95,218 L124,224 L61,223 L74,227 L16,222 Z M160,219 L190,216 L171,208 Q202,224 245,220 L221,226 Z M240,220 Q271,221 269,201 Q282,206 279,212 L303,193 Q295,218 275,224 L289,224 L254,232 L267,222 Z');
+  engrave(c, BLUE, [[43, 224, 138, 232, 3], [119, 227, 214, 228, 3], [221, 227, 289, 222, 2.5, 2]]);
+
+  // The calf still has warm apricot patches.
+  const calf = 'M25,289 Q52,275 74,271 Q96,265 76,238 C104,244 100,260 117,260 C151,258 177,270 192,291 Q135,303 25,289 Z';
+  keyed(c, MILK, 2, [[INK, calf]]);
+  fill(c, SALMON, 'M137,273 Q160,267 171,283 Q154,288 137,273 Z');
+  fill(c, '#89b2b2', 'M48,287 Q60,276 79,273 L86,267 Q87,280 48,287 Z');
+  engrave(c, BLUE, [[81, 243, 101, 269, 3.6, -3], [82, 283, 147, 267, 3.5, -6]]);
+  place(c, 139, 261, 0.32, 0.19, blow);
+  fill(c, MINT, 'M9,279 Q50,299 82,285 Q109,293 154,290 L147,286 Q177,296 209,278 L195,294 L212,290 Q174,307 118,296 L44,300 L12,293 Z');
+  fill(c, MILK, 'M11,280 L48,292 L19,289 Z M60,295 Q103,286 122,296 Z M137,293 Q184,292 182,282 Q186,292 211,275 L198,291 L218,287 Q201,301 137,293 Z');
+  engrave(c, JADE, [[38, 297, 110, 295, 2.5], [112, 300, 218, 296, 3.5, 3]]);
+  for (const [x, y, r] of [[281, 198, 3.6], [290, 190, 2.4], [269, 196, 2], [198, 279, 2.5], [211, 267, 2], [53, 211, 2.2]]) oval(c, MILK, x, y, r);
+}
+
+// ---------------------------------------------------------------------------
 // The sheet they all share
 
 const [OVER, UNDER] = ['A5.75,5.75 0 0 1', 'A5.75,5.75 0 0 0'];
@@ -1004,8 +1519,11 @@ const [OVER, UNDER] = ['A5.75,5.75 0 0 1', 'A5.75,5.75 0 0 0'];
 const LETTERS: Readonly<Record<string, readonly [wide: number, d: string]>> = {
   ' ': [7, ''],
   "'": [6, 'M3,0 L2,9'],
+  0: [16.5, `M2.5,8.25 ${OVER} 14,8.25 V17.75 ${OVER} 2.5,17.75 Z`],
+  4: [17, 'M8,-2 L2.5,17 H17 M12,7 V26'],
   7: [14, 'M0,2.5 H10.8 L3.4,30'],
   A: [16.5, `M2.5,26 V8.25 ${OVER} 14,8.25 V26 M2.5,16.5 H14`],
+  B: [16.5, 'M2.5,2.5 H8 A5.25,5.25 0 0 1 8,13 H2.5 H8.75 A5.25,5.25 0 0 1 8.75,23.5 H2.5 Z'],
   C: [16.5, `M14,8.25 ${UNDER} 2.5,8.25 V17.75 ${UNDER} 14,17.75`],
   D: [16.5, `M2.5,2.5 H8.25 ${OVER} 14,8.25 V17.75 ${OVER} 8.25,23.5 H2.5 Z`],
   E: [14, 'M14,2.5 H2.5 V23.5 H14 M2.5,13 H12'],
@@ -1077,11 +1595,17 @@ const STAMPS: readonly Stamp[] = [
   { name: 'CATHEDRAL', ink: '#0f3751', draw: cathedral },
   { name: 'SKY TRAM', ink: '#9f2435', draw: skyTram },
   { name: 'POLAR NIGHT', ink: '#18385a', draw: polarNight },
+  { name: 'WINDWARD', ink: '#433064', draw: windward },
+  { name: 'SALTWORKS', ink: '#155051', draw: saltworks },
+  { name: 'MERIDIAN', ink: '#255071', draw: meridian },
+  { name: 'ALDER BEACH', ink: '#aa2b2d', draw: alderBeach },
+  { name: 'PILOT ROCK', ink: '#1a375d', draw: pilotRock },
+  { name: 'THE CHANNEL', ink: '#0c4d54', draw: theChannel },
 ];
 
 /**
- * Stamp `id` (0 to 11, in the order of STAMPS), its top left corner at (x, y), `width` wide and 1.25 `width` tall with its
- * perforations. Nothing is drawn outside the paper, nor for any other id.
+ * Draw stamp `id` in STAMPS order at (x, y), including its perforations. The sheet is `width` wide and 1.25 `width` tall.
+ * Nothing is drawn outside the paper or for any other id.
  */
 export function drawStamp(c: CanvasRenderingContext2D, id: number, x: number, y: number, width: number): void {
   const stamp = STAMPS[id];

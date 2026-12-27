@@ -4,7 +4,7 @@ import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
 const NOSE = 3.15;
-const CALF = 0.635;
+export const CALF = 0.635;
 type Section = readonly [number, number, number, number, number];
 type Point = [x: number, y: number, z: number];
 
@@ -164,9 +164,19 @@ function skin(calf: boolean): THREE.BufferGeometry {
   return g;
 }
 
-const VERTEX = /* glsl */`
+// The projection and the pair off Pilot Rock use the same immutable meshes.
+// Only their poses, light and surroundings differ.
+const skins: THREE.BufferGeometry[] = [];
+export function orcaSkin(calf: boolean) {
+  return skins[Number(calf)] ??= skin(calf);
+}
+
+export const ORCA_VERTEX = /* glsl */`
 attribute vec4 aSkin;
 uniform vec4 uSwim; // seconds, phase, power, curvature in model space
+#ifdef SURFACING
+  uniform float uArch;
+#endif
 varying vec4 vSkin;
 varying vec3 vRest;
 varying vec3 vN;
@@ -209,6 +219,13 @@ void main() {
   float nose = max(0.0, p.z);
   p.y += power * t * t * sin(wave) + hinge * max(0.0, -3.13 - p.z) + heave * nose * nose;
   slope += 2.0 * heave * nose - hinge * step(p.z, -3.13);
+  #ifdef SURFACING
+    // Bow the back over the crest. The head starts down before the fin,
+    // with the tail stock still trailing below the water.
+    float arch = uArch * (p.z > 0.0 ? 0.019 : 0.074);
+    p.y -= arch * p.z * p.z;
+    slope -= 2.0 * arch * p.z;
+  #endif
   n.z -= slope * n.y;
 
   // Wrap the whole length onto the swim path so the tail follows the head.
@@ -223,7 +240,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`;
 
-const FRAGMENT = /* glsl */`
+export const ORCA_MARKINGS = /* glsl */`
 uniform float uYoung;
 uniform mat4 uDisplay;
 uniform vec4 uSwim;
@@ -290,6 +307,9 @@ void main() {
     cream = smoothstep(0.28, 0.49, -vSkin.w) * (1.0 - smoothstep(0.75, 0.96, vSkin.y));
   }
 
+`;
+
+const FRAGMENT = ORCA_MARKINGS + /* glsl */`
   float time = uSwim.x;
   // A pair of refracted wave trains fixed in the water, not painted on the animal.
   vec3 pool = vWorld - uDisplay[3].xyz;
@@ -364,10 +384,10 @@ export function buildOrcas() {
     const swim = new THREE.Vector4();
     const mat = new THREE.ShaderMaterial({
       name: 'Tideglass • Orca',
-      vertexShader: VERTEX, fragmentShader: FRAGMENT,
+      vertexShader: ORCA_VERTEX, fragmentShader: FRAGMENT,
       uniforms: { uSwim: { value: swim }, uYoung: { value: calf ? 1 : 0 }, uDisplay: { value: group.matrixWorld } },
     });
-    const mesh = new THREE.Mesh(skin(calf), mat);
+    const mesh = new THREE.Mesh(orcaSkin(calf), mat);
     mesh.name = calf ? 'Calf' : 'Mother';
     const size = calf ? CALF : 1;
     mesh.scale.setScalar(size);

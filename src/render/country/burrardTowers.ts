@@ -918,7 +918,7 @@ class HarbourKit {
       const at = onStreet(b, (k + 3) % 4) ? j : n - 1 - j;
       if (at < 2) return { shop: corner, door: at === 1 };
       if (at >= n - 2) return { shop: other, door: at === n - 2 };
-      return { shop: 'lobby', door: at === (n - 1) >> 1 };
+      return { shop: 'lobby', door: at === (i === ORCA ? n >> 1 : (n - 1) >> 1) };
     }));
     const base = PODIUM_TOP - PARAPET;
     const body = inset(b, SETBACK);
@@ -1127,12 +1127,14 @@ class HarbourKit {
       const L = SHOPS[id];
       const [a, b] = [j0 ? u0 + bay * j0 : 0.08, j1 < n ? u0 + bay * j1 : s.len - 0.08];
       this.block(s, a, b, 4, SHOP_H, -RECESS, -0.08, lin(L.paint));
-      const [mid, half] = [(a + b) / 2, Math.min((b - a) / 2 - 0.4, 3.4)];
+      // Orca House keeps the right-hand bay of the lobby beside the panorama lift.
+      const lift = id === 'lobby' && address === ADDRESSES[ORCA];
+      const [mid, half] = lift ? [b - bay / 2, bay / 2 - 0.22] : [(a + b) / 2, Math.min((b - a) / 2 - 0.4, 3.4)];
       const high = (half * 2 * 96) / 1024;
       this.block(s, mid - half - 0.05, mid + half + 0.05, 4.37 - high / 2 - 0.035, 4.37 + high / 2 + 0.035, -0.08, -0.035, lin(L.accent));
       this.board(this.nameBoard(id, L.name || address), s, mid - half, mid + half, 4.37 - high / 2, 4.37 + high / 2, -0.01);
       if (L.cover === 'awning') for (let j = j0; j < j1; j++) this.awning(id, s, u0 + bay * j + 0.24, u0 + bay * (j + 1) - 0.24);
-      if (L.cover === 'canopy') {
+      if (L.cover === 'canopy' && !lift) {
         // Over the whole of a short front; over the door and the bays beside it on a long one.
         const door = bays.findIndex((q, j) => j >= j0 && q.door);
         const [c0, c1] = j1 - j0 > 3 ? [door - 1, door + 2] : [j0, j1];

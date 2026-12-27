@@ -199,6 +199,25 @@ export const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: numbe
       ctx.lineTo(0.46 * s, 0.3 * s);
       ctx.closePath();
     }),
+  lookoutTower: (ctx, s) => {
+    whiteLines(ctx, s * 0.1, () => {
+      ctx.moveTo(0, -0.5 * s);
+      ctx.lineTo(0, -0.26 * s);
+    });
+    whiteShape(ctx, () => {
+      ctx.moveTo(-0.32 * s, -0.31 * s);
+      ctx.lineTo(0.32 * s, -0.31 * s);
+      ctx.lineTo(0.42 * s, -0.16 * s);
+      ctx.lineTo(0.12 * s, 0.01 * s);
+      ctx.lineTo(0.17 * s, 0.46 * s);
+      ctx.lineTo(-0.17 * s, 0.46 * s);
+      ctx.lineTo(-0.12 * s, 0.01 * s);
+      ctx.lineTo(-0.42 * s, -0.16 * s);
+      ctx.closePath();
+    });
+    ctx.fillStyle = '#16242c';
+    ctx.fillRect(-0.275 * s, -0.21 * s, 0.55 * s, 0.085 * s);
+  },
   cable: (ctx, s) =>
     whiteShape(ctx, () => {
       ctx.moveTo(-0.42 * s, -0.18 * s);

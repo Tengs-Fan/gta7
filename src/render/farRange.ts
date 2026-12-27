@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { assets } from './assets';
-import { CoastalRange } from './coastalRange';
+import { CoastalRange, COAST_WEIGHT, STRAIT } from './coastalRange';
 import { HAZE_GLSL } from './haze';
 import { hashInts } from '../world/layout';
 
@@ -21,11 +21,15 @@ const COLS = 1152;
 const ROWS = 44;
 const SECTORS = 9;
 
-// The divide rises smoothly on the approach to the Narrows. Maps without an opening have no western coast.
+// The mountains belong behind the north shore. Open the western strait on
+// the descent through the Crown Range. All three shaders share the same cut.
 const COAST = /* glsl */ `
 uniform float uOpen;
 float coastWeight() {
-  return step( 0.01, uOpen ) * smoothstep( 2180.0, 2570.0, -cameraPosition.x );
+  return step( 0.01, uOpen ) * ${COAST_WEIGHT};
+}
+float rangeStart() {
+  return mix( uOpen, ${((STRAIT * Math.PI / 180 - FROM) / SPAN).toFixed(7)}, coastWeight() );
 }`;
 
 const PLACE = /* glsl */ `${COAST}
@@ -45,7 +49,8 @@ vec3 rangePoint( vec2 q, float up, float rise ) {
   // Keep a little of the eroded shoreline even in the lowest inlets.
   h = max( 0.10 * h, h + rise * coastWeight() );
   // The range sinks into the sea where the ocean opens.
-  h *= smoothstep( uOpen, uOpen + 0.1, q.x ) * smoothstep( 1.0, 0.9, q.x ) * smoothstep( 0.0, 0.02, q.y );
+  float start = rangeStart();
+  h *= smoothstep( start, start + 0.1, q.x ) * ( 1.0 - smoothstep( 0.9, 1.0, q.x ) ) * smoothstep( 0.0, 0.02, q.y );
   return vec3( r * cos( a ), h - 6.0 + up - uCamY, r * sin( a ) );
 }
 /** A point's place on the screen, its depth squeezed in between the far plane and all that is nearer. */
@@ -65,7 +70,7 @@ void main() {
   vP = rangePoint( vQ, 0.0, relief.x );
   float bearing = degrees( ${FROM.toFixed(6)} + ${SPAN.toFixed(6)} * vQ.x );
   float west = coastWeight();
-  vCoast = vec3( relief.yz * west, west * smoothstep( 152.0, 177.0, bearing ) * ( 1.0 - smoothstep( 300.0, 321.0, bearing ) ) );
+  vCoast = vec3( relief.yz * west, west * smoothstep( ${STRAIT}.0, ${STRAIT + 21}.0, bearing ) * ( 1.0 - smoothstep( 300.0, 321.0, bearing ) ) );
   gl_Position = rangeClip( vP );
 }`;
 
@@ -87,7 +92,8 @@ varying vec3 vCoast;
 void main() {
   // Where the range sinks into the sea at either end, what lies under the water is not drawn: from up in the air the sheet's
   // last bearing stood there as a straight edge. In the middle all of it is drawn, 6 m under the water at its foot.
-  float ends = max( smoothstep( 0.22, 0.4, abs( vQ.x - 0.5 ) ), 1.0 - smoothstep( uOpen + 0.1, uOpen + 0.18, vQ.x ) );
+  float start = rangeStart();
+  float ends = max( smoothstep( 0.22, 0.4, abs( vQ.x - 0.5 ) ), 1.0 - smoothstep( start + 0.1, start + 0.18, vQ.x ) );
   if ( vP.y + uCamY < 6.0 * ends * ( 1.0 - vCoast.z ) - 6.01 ) discard;
   float k = step( 0.5, vQ.x );
   vec2 uv = vec2( clamp( vQ.x * 2.0 - k, 0.0002, 0.9998 ), ( 1.0 - k ) * 0.5 + 0.006 + 0.488 * ( 1.0 - clamp( vQ.y, 0.0, 1.0 ) ) );
@@ -156,7 +162,7 @@ void main() {
   gl_Position = rangeClip( p );
   float mast = step( tone.g * 6.0, tone.r );
   float blink = mix( 1.0, step( 0.55, fract( uTime * 0.45 + position.x * 37.0 ) ), mast );
-  vTone = tone * blink * smoothstep( 0.35, 0.9, uNight ) * step( uOpen + 0.1 * step( 0.001, uOpen ), position.x );
+  vTone = tone * blink * smoothstep( 0.35, 0.9, uNight ) * step( rangeStart() + 0.1 * step( 0.001, uOpen ), position.x );
   gl_PointSize = mix( 1.7, 3.2, mast );
 }`;
 const LAMP_FRAG = /* glsl */ `

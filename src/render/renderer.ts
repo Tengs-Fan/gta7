@@ -65,6 +65,7 @@ import { installHaze } from './haze';
 import { MarkerView } from './markers';
 import { MonorailView } from './monorail';
 import { CoastalFerryView } from './coastalFerry';
+import { HarbourHopView } from './harbourHop';
 import { WestwindView } from './westwind';
 import { JuniperView } from './country/lastSailing';
 import { OffshoreView } from './offshore';
@@ -310,6 +311,7 @@ export class GameRenderer {
   monorail!: MonorailView;
   westwind: WestwindView | null = null;
   private coastalFerry?: CoastalFerryView;
+  private harbourHop?: HarbourHopView;
   private juniper?: JuniperView;
   /** Grenades and molotovs in flight, the throw's aiming arc and molotov fires. */
   readonly throwView = new ThrowView();
@@ -506,6 +508,10 @@ export class GameRenderer {
       this.coastalFerry = new CoastalFerryView();
       this.scene.add(this.coastalFerry.group);
       this.softwareMaterials?.apply(this.coastalFerry.group);
+      this.harbourHop = new HarbourHopView(world);
+      this.scene.add(this.harbourHop.group);
+      this.softwareMaterials?.apply(this.harbourHop.group);
+      this.crowd.launch = this.harbourHop;
       this.juniper = new JuniperView();
       this.scene.add(this.juniper.ship);
       this.softwareMaterials?.apply(this.juniper.ship);
@@ -1649,6 +1655,8 @@ export class GameRenderer {
     const views = subjects(sim.world, moving.getObjectByName('tideglass-hall'), {
       ram: cliff?.group.visible ? cliff.herd.target : undefined,
       cabins: moving.getObjectsByProperty('name', 'kestrel-cabin'),
+      pod: moving.getObjectByName('pilot-orcas'),
+      launch: this.harbourHop?.group.getObjectByName('Kingfisher'),
       northernLights: this.env.sea.uAurora.value.x > 0.32,
     });
     const rush = this.finish?.rush ?? 0;
@@ -1693,7 +1701,8 @@ export class GameRenderer {
     const cabin = flight && this.cameraCtl.flight.cabin && (!photo || photo.forward);
     const ferry = sim?.activities.job?.kind === 'coastalFerry' && sim.activities.job.elapsed >= 0 ? sim.activities.job : null;
     const tram = sim?.activities.job?.kind === 'skyTram';
-    const windowSeat = tram && this.cameraCtl.tram.cabin && (!photo || photo.forward);
+    const lift = sim?.activities.job?.kind === 'meridian';
+    const windowSeat = (lift || (tram && this.cameraCtl.tram.cabin)) && (!photo || photo.forward);
     this.rain.shelter(cabin ? [{ pos: flight.pose, heading: flight.pose.heading, halfL: 2.9 }]
       : windowSeat ? [{ pos: this.me(sim!).pos(), heading: this.me(sim!).character.heading, halfL: 2.12 }]
       : atWheel ? [atWheel] : inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
@@ -1796,7 +1805,9 @@ export class GameRenderer {
       this.country.lodgeFire?.sync(this.effects, dt, cam.position, this.time, this.throwView.fireLit);
       this.vehicleEffects(sim, dt);
       this.juniper?.sync(sim.interactions.lastSailing, cam.position, this.env.sea, this.effects.wakes);
-      this.coastalFerry?.sync(sim.time, sim.activities.ferryEpoch, ferry, this.cameraCtl.ferry, cam.position, lights, this.env.sea,
+      this.harbourHop?.sync(sim.time, sim.activities.hopEpoch, ferry?.hop ? ferry : null, this.cameraCtl.ferry, cam.position, lights, this.env.sea,
+        this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
+      this.coastalFerry?.sync(sim.time, sim.activities.ferryEpoch, ferry?.hop ? null : ferry, this.cameraCtl.ferry, cam.position, lights, this.env.sea,
         this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
       this.westwind?.sync(flight, this.cameraCtl.flight, cam.position, lights, this.env.sea, this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
       this.activityFx.sync(sim, dt, this.effects, this.time);
@@ -1815,7 +1826,7 @@ export class GameRenderer {
       this.crowd.handles.sync(sim);
       this.crowd.busExit.sync(sim);
       const neighborhood = this.country.grove?.residents(people, sim, cam.position) ?? people;
-      this.crowd.sync(neighborhood, cam.position.x, cam.position.z, dt, this.me(sim).character.id, photo ? 1 : this.cameraCtl.playerFade);
+      this.crowd.sync(this.harbourHop?.passengers(neighborhood, cam.position) ?? neighborhood, cam.position.x, cam.position.z, dt, this.me(sim).character.id, photo ? 1 : this.cameraCtl.playerFade);
       this.country.tracks?.sync(dt, cam.position, this.me(sim).character, this.crowd.avatars, rain * snow, this.cameraCtl.lookout.active);
       if (this.rain.drops) this.rain.shelterWalkers(this.crowd.canopies);
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd, this.onSwimContact);
@@ -1826,7 +1837,7 @@ export class GameRenderer {
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
-      const filmed = title || !!photo || !!flight || !!ferry || tram || this.cameraCtl.lookout.active || !!sim.missions.scene || !!sim.missions.opening || !!conversation(sim);
+      const filmed = title || !!photo || !!flight || !!ferry || tram || lift || this.cameraCtl.lookout.active || !!sim.missions.scene || !!sim.missions.opening || !!conversation(sim);
       // A new player's first job has one mark to go to: the safehouse's rings come after it.
       const firstJob = sim.missions.active?.def.id === 'wheels';
       this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(firstJob && (m.kind === 'save' || m.kind === 'garage')) && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
@@ -2002,6 +2013,7 @@ export class GameRenderer {
     this.turbines.dispose();
     this.offshore.dispose();
     this.coastalFerry?.dispose();
+    this.harbourHop?.dispose();
     this.westwind?.dispose();
     this.juniper?.dispose();
     this.country.dispose();

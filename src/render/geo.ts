@@ -126,7 +126,16 @@ export class GeoBuilder {
     let nx = uy * vz - uz * vy;
     let ny = uz * vx - ux * vz;
     let nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
+    let l = Math.hypot(nx, ny, nz);
+    if (l === 0) {
+      // At a pole the first two corners can coincide. The other triangle
+      // still draws, and a zero normal there can black out bloom on WebKit.
+      const wx = dx - ax, wy = dy - ay, wz = dz - az;
+      nx = vy * wz - vz * wy;
+      ny = vz * wx - vx * wz;
+      nz = vx * wy - vy * wx;
+      l = Math.hypot(nx, ny, nz) || 1;
+    }
     nx /= l;
     ny /= l;
     nz /= l;
@@ -232,9 +241,10 @@ export class GeoBuilder {
 
   /**
    * heightGrid's quads where `side` is 0 or less at the lattice's points, cut along the line where it is 0: two calls with
-   * `side` and its negative fill the rectangle and share that line's vertices. World uvs only.
+   * `side` and its negative fill the rectangle and share that line's vertices. Where three or more materials meet,
+   * supply the lattice's row-major region IDs with the same absolute edge distances for every pass. World uvs only.
    */
-  heightGridWhere(minX: number, minZ: number, maxX: number, maxZ: number, step: number, h: (x: number, z: number) => number, side: (x: number, z: number) => number, scale: number): void {
+  heightGridWhere(minX: number, minZ: number, maxX: number, maxZ: number, step: number, h: (x: number, z: number) => number, side: (x: number, z: number) => number, scale: number, regions?: Uint8Array): void {
     const lattice = (a: number, b: number) => {
       const out = [a];
       for (let v = (Math.floor(a / step) + 1) * step; v < b - 1e-6; v += step) if (v > a + 1e-6) out.push(v);
@@ -267,7 +277,7 @@ export class GeoBuilder {
     // Where the line crosses the edge between two lattice points, worked out from the lower one whichever way it is walked.
     const cut = (p: number, q: number): number => {
       const [i, j] = p < q ? [p, q] : [q, p];
-      const t = on[i]! / (on[i]! - on[j]!);
+      const t = Math.abs(on[i]!) / (Math.abs(on[i]!) + Math.abs(on[j]!));
       const [[ax, az], [bx, bz]] = [point(i), point(j)];
       return add(n + i * n + j, ax + (bx - ax) * t, az + (bz - az) * t);
     };
@@ -282,6 +292,16 @@ export class GeoBuilder {
             if ((on[p]! < 0 && on[q]! > 0) || (on[p]! > 0 && on[q]! < 0)) out.push(cut(p, q));
           });
           for (let k = 2; k < out.length; k++) this.idx.push(out[0]!, out[k - 1]!, out[k]!);
+          // Three different corners produce three separate clips. Fill the triangle between
+          // their edge cuts exactly once, in the material of the highest-numbered corner.
+          if (regions && out.length === 3) {
+            const a = tri[0]!, b = tri[1]!, c = tri[2]!;
+            const x = regions[a]!, y = regions[b]!, z = regions[c]!;
+            if (x !== y && y !== z && z !== x) {
+              const owner = x > y && x > z ? a : y > z ? b : c;
+              if (on[owner]! < 0) this.idx.push(cut(a, b), cut(b, c), cut(c, a));
+            }
+          }
         }
       }
     }

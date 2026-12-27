@@ -63,10 +63,11 @@ export const BEACONS = [
   station(-3149, 1118, 18, 'Spindrift'),
   station(-3331, 1106, 18, 'Aster Quay'),
   station(-3508, 1116, 17, 'Southbank'),
-  station(-3702, 1114, 19, 'Park Point', true),
-  station(-3785, 1016, 19, 'West bend'),
-  station(-3785, 877, 17, 'Alder Way'),
-  station(-3777, 728, 18, 'Market shore'),
+  // Round the beach beyond its underwater shelf, inside the two moorings.
+  station(-3715, 1114, 19, 'Park Point', true),
+  station(-3809, 1024, 19, 'West bend'),
+  station(-3807, 877, 17, 'Alder Beach'),
+  station(-3794, 728, 18, 'Market shore'),
   station(-3752, 579, 18, 'West bluff'),
   station(-3775, 455, 19, 'Foundry bend', true),
   station(-3771, 357, 19, 'Inlet mouth'),
@@ -97,6 +98,8 @@ function finish(host: ActivityHost, job: BeaconJob): void {
 
 function update(host: ActivityHost, job: BeaconJob, dt: number): void {
   const sim = host.sim;
+  // Hold the launch at Cedar while the course crosses its western approach.
+  sim.activities.hopEpoch = sim.time;
   const boat = job.boat;
   if (sim.player.vehicle !== boat || boat.driver !== sim.player || !boat.drivable || boat.removed || !sim.player.alive) {
     host.end('Beacon Run ended. Take the Muskie at Cedar Pier to try again.');

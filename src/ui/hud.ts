@@ -12,6 +12,7 @@ import type { DamageKind } from '../sim/combat';
 import { COUNTY_ZONES } from '../sim/dispatch';
 import { CEDAR_PIER, HARBOUR, NARROWS } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT, SLIPWAY } from '../world/country/inlet';
+import { PILOT_ROCK } from '../world/country/pilotRock';
 import { SOUTHBANK } from '../world/country/westCity';
 import { FALLS_BRIDGE } from '../world/country/fallsWalk';
 import { CROWN } from '../world/country/crown';
@@ -37,7 +38,7 @@ import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, g
 import { isTrailRace, TRAIL_RACES, trailGateRadius } from './trailRaces';
 import { PLUNGE_NAME } from '../sim/activities/opalPlunge';
 
-const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, CROWN, FALLS_BRIDGE, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY, SOUTHBANK]);
+const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, CROWN, FALLS_BRIDGE, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY, SOUTHBANK, PILOT_ROCK]);
 
 export function regionName(zone: string): string {
   return WEST_COAST.has(zone) ? 'WEST COAST' : COUNTY_ZONES.has(zone) ? 'PRAIRIES' : 'SAINT-AZUR';
@@ -1348,7 +1349,7 @@ export class Hud {
     const boat = v?.spec.class === 'boat';
     const driving = !!v && v.driver === this.me(sim).character;
     const flying = sim.activities.job?.kind === 'westwind';
-    const lift = sim.activities.job?.kind === 'skyTram';
+    const lift = sim.activities.job?.kind === 'skyTram' || sim.activities.job?.kind === 'meridian';
     const ferry = sim.activities.job?.kind === 'coastalFerry';
     const riding = ferry || flying || lift || !!monorailRide(sim, this.me(sim));
     const swimming = this.me(sim).character.state === 'swimming';
@@ -1397,8 +1398,9 @@ export class Hud {
    * one set during the job stays until reached.
    */
   private updateWaypoint(sim: ViewState): void {
-    // A cab ride goes to the waypoint: calling one keeps it.
-    const busy = sim.activities.busy && sim.activities.job?.kind !== 'cab';
+    // A passenger can change boats or step off the lift and keep walking to the same pin.
+    const ride = sim.activities.job?.kind;
+    const busy = sim.activities.busy && ride !== 'cab' && ride !== 'coastalFerry' && ride !== 'meridian';
     if (busy && !this.jobRunning) this.waypoint = null;
     this.jobRunning = busy;
     const w = this.waypoint;

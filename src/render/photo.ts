@@ -50,10 +50,10 @@ export class PhotoCamera {
     const job = sim.activities.job;
     this.flying = (p.state === 'inFlight' && (job?.kind !== 'coastalFerry' || job.elapsed >= 0)) || ctl.lookout.active;
     if (this.flying) {
-      const seat = job?.kind === 'skyTram' ? ctl.tram : job?.kind === 'coastalFerry' ? ctl.ferry : ctl.flight;
+      const seat = job?.kind === 'skyTram' ? ctl.tram : job?.kind === 'meridian' ? ctl.meridian : job?.kind === 'coastalFerry' ? ctl.ferry : ctl.flight;
       this.subject.copy(ctl.lookout.active ? camera.position : seat.frame.position);
-      this.subject.y += job?.kind === 'coastalFerry' ? 2.65 : 2.1;
-      this.range = Math.max(job?.kind === 'coastalFerry' ? 28 : 22, this.subject.distanceTo(camera.position));
+      this.subject.y += job?.kind === 'coastalFerry' && !job.hop ? 2.65 : 2.1;
+      this.range = Math.max(job?.kind === 'coastalFerry' ? (job.hop ? 12 : 28) : 22, this.subject.distanceTo(camera.position));
       this.eye = this.subject.y;
       this.nose = 0;
       this.reset();

@@ -3,13 +3,17 @@
 import { lerp, smoothstep } from '../core/math';
 import { valueNoise } from '../world/country/lakeland';
 
-// Bearing in degrees from east through south, rise above the baked relief in metres, log distance on the polar grid.
-// West to north: a pair of horns above the headland, an inlet, the broken ridge and the broad icefield on the right.
+// Bearings run east through south. Looking west from the seawall (180°) the water
+// stays open. The first foothills are thirty degrees north of the setting sun.
+export const STRAIT = 210;
+export const COAST_WEIGHT = 'smoothstep(2180.0, 2570.0, -cameraPosition.x)';
+
+// Bearing, rise above the erosion map in metres, log distance on the polar grid.
+// The twin horns sit northwest of Raven Head, across a saddle from the icefield.
 const DIVIDE = [
-  [150, 0, 0.85], [169, 230, 0.90], [177, 570, 0.83], [183, 780, 0.82], [186, 1190, 0.79],
-  [187.6, 920, 0.79], [192, 1070, 0.83], [197, 620, 0.89], [207, 200, 0.93], [214, 600, 0.88],
-  [218, 920, 0.85], [227, 510, 0.83], [236, 840, 0.78], [240, 720, 0.77], [247, 410, 0.87],
-  [253, 930, 0.90], [259, 1070, 0.83], [262, 1440, 0.80], [266, 950, 0.84], [272, 580, 0.92],
+  [STRAIT, 0, 0.85], [224, 220, 0.90], [231, 560, 0.84], [236, 780, 0.82], [239, 1190, 0.79],
+  [240.6, 920, 0.79], [244, 1070, 0.83], [247, 620, 0.89], [251, 200, 0.93],
+  [255, 650, 0.90], [259, 1070, 0.83], [262, 1440, 0.80], [266, 950, 0.84], [272, 580, 0.92],
   [281, 1180, 0.81], [285, 1330, 0.82], [288, 1180, 0.84], [294, 620, 0.89], [301, 860, 0.82],
   [309, 480, 0.79], [322, 0, 0.84],
 ] as const;
@@ -51,13 +55,13 @@ export class CoastalRange {
     this.height = new Float32Array((cols + 1) * (rows + 1));
     for (let i = 0; i <= cols; i++) {
       const a = (from + i * this.da) * 180 / Math.PI;
-      const edge = smoothstep(152, 177, a) * smoothstep(321, 300, a);
+      const edge = smoothstep(STRAIT, STRAIT + 21, a) * smoothstep(321, 300, a);
       if (!edge) continue;
       const middle = 320 + 200 * noise(a * 0.066, 3, 21);
       const shore = 95 + 88 * noise(a * 0.048, 0, 49);
       // The low ridge runs down to three inlets between the harbour lights.
       const b = a + 1.45 * noise(a * 0.28, 5, 41);
-      const inlet = Math.max(smoothstep(12, 1, Math.abs(b - 203)), smoothstep(8, 0, Math.abs(b - 246)), smoothstep(10, 2, Math.abs(b - 264)));
+      const inlet = Math.max(smoothstep(12, 1, Math.abs(b - 226)), smoothstep(8, 0, Math.abs(b - 246)), smoothstep(10, 2, Math.abs(b - 264)));
       for (let j = 0; j <= rows; j++) {
         const s = j / rows;
         const cut = inlet * smoothstep(0, 0.09, s) * smoothstep(0.47, 0.26, s);

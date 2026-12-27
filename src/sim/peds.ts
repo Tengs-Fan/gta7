@@ -3,6 +3,7 @@
 import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
+import { onPilotRock } from '../world/country/pilotRock';
 import { isRavenHead } from '../world/country/raven';
 import { isKestrel } from '../world/country/kestrel';
 import { hashInts } from '../world/layout';
@@ -627,7 +628,8 @@ export class PedSystem {
       if (d < near) continue;
       const west = sim.world.layout.plan.name === 'lakefront';
       const summit = west && isKestrel(pt.x, pt.z);
-      const trail = summit || (west && isRavenHead(pt.x, pt.z));
+      const island = west && onPilotRock(pt.x, pt.z);
+      const trail = summit || island || (west && isRavenHead(pt.x, pt.z));
       const eye = trail ? sim.world.groundHeight(pt.x, pt.z) + 1 : 1;
       if (!this.arriving && d < (lead > 0 ? AHEAD_SEEN : NEAR_SEEN) && sim.isVisible(pt.x, eye, pt.z)) continue;
       // Never closer to another player, or nearer in his view, than the spawn ring allows round this one.
@@ -638,12 +640,13 @@ export class PedSystem {
       if (trail) {
         const h = sim.clock.hours;
         const quiet = h < 6 || h >= 21 || sim.weather.state.rain > 0.4;
+        if (island && quiet) return null;
         if (summit && this.kestrel?.fullTrail(quiet)) return null;
-        const gap = summit ? (quiet ? 58 : 31) : (quiet ? 40 : 17);
+        const gap = island ? 52 : summit ? (quiet ? 58 : 31) : (quiet ? 40 : 17);
         if (sim.characters.some((c) => !c.removed && c.owner === 'ped' && Math.hypot(c.pos.x - pt.x, c.pos.z - pt.z) < gap)) continue;
         const reverse = sim.rng.chance(0.5);
         const c = this.makeWalker(pt.x, pt.z, reverse ? pt.b : pt.a, reverse ? pt.a : pt.b);
-        if (summit) this.kestrel?.hiker(c);
+        if (summit || island) this.kestrel?.hiker(c);
         return c;
       }
       // All four of Dry Creek's walks are laid out west to east. Start in both directions

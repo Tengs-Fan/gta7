@@ -3,27 +3,28 @@
 import { clamp01, smoothstep } from '../core/math';
 import { DEFAULT_ENGINE_PROFILE } from '../sim/specs';
 import { COASTAL_LEGS, FERRY_DWELL, FERRY_RAMP } from '../world/coastalFerry';
+import { HOP_DWELL, HOP_LEGS } from '../world/harbourHop';
 import { Glider } from './mixer';
 import type { NodeTally } from './tally';
 import { engineWave } from './vehicleProfiles';
 
-type Passage = { index: number; elapsed: number; pose: { speed: number } };
+type Passage = { hop?: boolean; index: number; elapsed: number; pose: { speed: number } };
 type Ear = { gain: number; pan: number; cutoff: number; dist: number };
 
 /** The engines load up before the ship accelerates. The bow wave stays
  * behind the throttle when slowing into either berth. */
-export function soundlineLevels({ index, elapsed, pose }: Passage) {
-  const remaining = COASTAL_LEGS[index]!.duration - elapsed;
-  const speed = clamp01(pose.speed / 16.25);
+export function soundlineLevels({ index, elapsed, pose, hop }: Passage) {
+  const remaining = (hop ? HOP_LEGS : COASTAL_LEGS)[index]!.duration - elapsed;
+  const speed = clamp01(pose.speed / (hop ? 8.9 : 16.25));
   const pull = smoothstep(FERRY_RAMP - 1, FERRY_RAMP + 1.8, elapsed) * (1 - smoothstep(FERRY_RAMP + 1.8, FERRY_RAMP + 16, elapsed));
   const revs = Math.sqrt(speed) + 0.39 * pull;
   // At a stop, the schedule changes to the next departure as soon as the
   // bow arrives. Negative elapsed times include the previous ramp lowering.
-  const landing = elapsed < 0 ? elapsed + FERRY_DWELL - FERRY_RAMP : FERRY_RAMP - remaining;
+  const landing = elapsed < 0 ? elapsed + (hop ? HOP_DWELL : FERRY_DWELL) - FERRY_RAMP : FERRY_RAMP - remaining;
   const ramp = Math.max(rampAt(landing), rampAt(elapsed));
   return {
-    hz: (610 + revs * 754) / 120,
-    low: 0.035 + 0.038 * revs,
+    hz: (610 + revs * 754) / (hop ? 78 : 120),
+    low: hop ? 0.014 + 0.024 * revs : 0.035 + 0.038 * revs,
     wash: 0.003 + 0.092 * smoothstep(0.08, 0.98, speed),
     air: 0.024 + 0.116 * speed,
     cutoff: 184 + 304 * revs,
@@ -146,7 +147,7 @@ export class SoundlineVoice {
   update(now: number, passage: Passage, ear: Ear, aboard: boolean, speech: boolean): void {
     const { elapsed } = passage;
     const p = soundlineLevels(passage);
-    const vol = aboard ? 0.83 : ear.gain * (1 - smoothstep(104, 158, ear.dist));
+    const vol = aboard ? 0.83 : ear.gain * (1 - (passage.hop ? smoothstep(46, 105, ear.dist) : smoothstep(104, 158, ear.dist)));
     const g = this.glide;
     g.set(this.output.gain, vol * (speech ? 0.41 : 0.79), now, 0.061);
     g.set(this.filter.frequency, aboard ? 10800 : ear.cutoff, now, 0.092);
@@ -157,10 +158,10 @@ export class SoundlineVoice {
     g.set(this.diesel.gain, p.low, now, 0.086);
     g.set(this.air.gain, p.air, now, 0.114);
     g.set(this.wash.gain, p.wash, now, 0.079);
-    g.set(this.winch.gain, 0.26 * p.ramp, now, 0.052);
+    g.set(this.winch.gain, (passage.hop ? 0.08 : 0.26) * p.ramp, now, 0.052);
     // Never replay the signal after a map pause, a skip or a switch of berth.
     const signal = FERRY_RAMP - 0.72;
-    if (this.previous < signal && elapsed >= signal && elapsed - this.previous < 0.55) {
+    if (!passage.hop && this.previous < signal && elapsed >= signal && elapsed - this.previous < 0.55) {
       this.departure(now + (aboard ? 0 : ear.dist / 343));
     }
     this.previous = elapsed;

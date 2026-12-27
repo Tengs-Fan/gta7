@@ -7,6 +7,7 @@
 import { WATER_Y } from '../world/constants';
 import { CEDAR_LANDING, CEDAR_PIER_HEAD } from '../world/country/harbour';
 import { toWorld, worldHeading } from '../world/frame';
+import { PILOT_DINGHY, PILOT_HEAD } from '../world/country/pilotRock';
 import type { Deck } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Vehicle } from './entities';
@@ -83,6 +84,12 @@ function cedarMooring(): Mooring {
   return { kind: 'speedboat', x: CEDAR_PIER_HEAD.minX - 0.65 - s.width / 2, z: CEDAR_LANDING.z, heading: Math.PI, color: s.colors[2]! };
 }
 
+// The south end of the east face is left clear for a visiting Muskie.
+function pilotMooring(): Mooring {
+  const s = VEHICLE_SPECS.dinghy;
+  return { kind: 'dinghy', x: PILOT_HEAD.maxX + 0.65 + s.width / 2, z: PILOT_DINGHY.z, heading: 0, color: s.colors[0]! };
+}
+
 interface MarinaState {
   moorings: Mooring[];
   boats: (Vehicle | null)[];
@@ -105,7 +112,7 @@ export const MARINA_SYSTEM: SimSystem = {
     let st = states.get(sim);
     if (!st) {
       const moorings = [...marinaMoorings(sim.world), ...lakeMoorings(sim.world), ...jettyMoorings(sim.world)];
-      if (sim.world.layout.plan.name === 'lakefront') moorings.push(cedarMooring());
+      if (sim.world.layout.plan.name === 'lakefront') moorings.push(cedarMooring(), pilotMooring());
       st = { moorings, boats: moorings.map(() => null), filled: moorings.map(() => false), next: 0 };
       states.set(sim, st);
     }

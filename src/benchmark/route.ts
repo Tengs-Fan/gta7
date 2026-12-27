@@ -5,6 +5,9 @@ import type { Vehicle } from '../sim/entities';
 import type { FrameInput } from '../input/input';
 import { DWELL, TRAM_TIME } from '../sim/activities/skyTram';
 import { neutralInput } from '../sim/input';
+import { MERIDIAN_DOOR } from '../world/country/meridian';
+import { HALL_X, PASSAGE_Z } from '../world/country/windward';
+import { HOP_STOPS } from '../world/harbourHop';
 import { crownPoint } from '../world/country/crownRoute';
 import { BRIDGE_BOX } from '../world/country/kestrelBridge';
 import { LODGE } from '../world/country/kestrelRoute';
@@ -56,6 +59,21 @@ const flight: [string, string, number, number][] = [
   ['flight-harbour', 'Cedar approach', 95, 22],
 ];
 export const COUNT = streets.length + flight.length;
+
+// A shorter run for the coast. Use the same settings, motion and timing as
+// the original route so reports from that route stay directly comparable.
+const pier = HOP_STOPS[0].board;
+const pacificStops: Stop[] = [
+  ['pacific-drive', 'Pacific Way · market drive', -3340, 113.6, -Math.PI / 2, 17.68],
+  ['saltworks', 'Steam clock in rain', -3515.66, 36.2, -2.966, 18.69, 'rain', 0.085],
+  ['meridian', 'Meridian · glass lift', MERIDIAN_DOOR.x, MERIDIAN_DOOR.z, Math.PI, 17.4],
+  ['windward', 'Windward Hall at dusk', -3746, 120, Math.atan2(HALL_X + 3746, PASSAGE_Z - 120), 19.75, 'clear', 0.11],
+  ['harbour-hop', 'Harbour Hop · underway', pier.x, pier.z, 0, 17.5],
+  ['pilot-rock', 'Pilot Rock · light station', -4013, 403, 0.279, 19.9, 'clear', 0.19],
+  ['alder-day', 'Alder Beach · shoreline', -3750, 841, 3.1, 16.5],
+  ['alder-night', 'Southbank · pickup at night', -3718, 854, -1.71, 22.34, 'clear', -0.063],
+];
+export const PACIFIC_COUNT = pacificStops.length;
 
 export function device(g: Api) {
   const r = g.game.renderer;
@@ -155,6 +173,10 @@ async function measure(g: Api, label: string, name: string, duration: number, pr
   let problem: string | undefined;
   if (label === 'kestrel-drive') valid = northMetres >= 140;
   else if (label === 'crown-drive') valid = northMetres >= 100 && climbMetres >= 8;
+  else if (label === 'meridian') valid = sim.activities.job?.kind === 'meridian' && climbMetres >= 35;
+  else if (label === 'harbour-hop') valid = sim.activities.job?.kind === 'coastalFerry' && sim.activities.job.hop && metres >= 23;
+  else if (label === 'alder-night') valid = sim.player.vehicle?.kind === 'pickup' && metres < 3;
+  else if (label === 'pilot-rock') valid = y > 15 && sim.player.onGround;
   else if (label === 'opal-lake') valid = sim.player.state === 'swimming';
   else if (label === 'kestrel-tram') valid = sim.activities.job?.kind === 'skyTram' && metres >= 14 && climbMetres >= 7;
   else if (label.endsWith('-drive')) valid = westMetres >= 100;
@@ -176,7 +198,7 @@ async function measure(g: Api, label: string, name: string, duration: number, pr
 
 export type Segment = Awaited<ReturnType<typeof measure>>;
 
-export async function driveRoute(g: Api, driver: Driver, progress: Progress, record: (segment: Segment) => void, signal: AbortSignal): Promise<void> {
+export async function driveRoute(g: Api, driver: Driver, progress: Progress, record: (segment: Segment) => void, signal: AbortSignal, pacific = false): Promise<void> {
   const { game, sim } = g;
   g.godMode();
   g.setClockRate(1);
@@ -184,7 +206,7 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     const until = performance.now() + ms;
     while (await tick(signal) < until) { /* The normal game loop runs under each view. */ }
   };
-  const place = (x: number, z: number, heading: number, car?: DriverCar, pitch = -0.08) => {
+  const place = (x: number, z: number, heading: number, car?: DriverCar | 'pickup', pitch = -0.08) => {
     if (sim.player.vehicle) sim.playerCtl.ejectPlayer(true);
     g.setWanted(0);
     g.place(x, z, heading);
@@ -196,13 +218,13 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     g.setCamera(heading, pitch);
     sim.populate();
   };
-  for (const [label, name, x, z, heading, hour, weather = 'clear', pitch, seat] of streets) {
+  for (const [label, name, x, z, heading, hour, weather = 'clear', pitch, seat] of pacific ? pacificStops : streets) {
     progress(name, 0);
     g.setWeather(weather, { instant: true });
     g.setTime(hour);
     const drive = label.endsWith('-drive') || label === 'driver-narrows';
-    place(x, z, heading, seat ?? (drive ? 'sports' : undefined), pitch);
-    if (label === 'narrows-drive' || label === 'driver-narrows' || label === 'crown-drive' || label === 'southbank-drive') {
+    place(x, z, heading, label === 'alder-night' ? 'pickup' : seat ?? (drive ? 'sports' : undefined), pitch);
+    if (label === 'pacific-drive' || label === 'narrows-drive' || label === 'driver-narrows' || label === 'crown-drive' || label === 'southbank-drive') {
       // Stage only the initial gap in our lane, before the warm-up. Otherwise
       // full-throttle runs measure a random rear-end crash halfway up the bridge.
       // Oncoming traffic, spawning, collision and the normal driver AI stay on.
@@ -227,6 +249,18 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     if (drive) {
       driver.accelerating = true;
       await settle(1000);
+    } else if (label === 'meridian' || label === 'harbour-hop') {
+      driver.board = true;
+      await settle(600);
+      const job = sim.activities.job;
+      if (label === 'meridian' && job?.kind === 'meridian') {
+        job.elapsed = 3;
+      } else if (label === 'harbour-hop' && job?.kind === 'coastalFerry' && job.hop) {
+        // Keep the observer's timetable and the passenger on the same boat.
+        sim.activities.hopEpoch! -= 10 - job.elapsed;
+        job.elapsed = 10;
+      } else throw new Error('The passenger could not board at ' + name + '.');
+      await settle(1100);
     } else if (label === 'kestrel-tram') {
       driver.board = true;
       await settle(500);
@@ -237,16 +271,17 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
       await settle(1500);
     }
     // Stop before the two mountain bends and the end of Douglas Avenue.
-    const duration = drive && label !== 'kestrel-drive' && label !== 'crown-drive' && label !== 'southbank-drive' ? 8000 : 5000;
+    const duration = drive && !pacific && label !== 'kestrel-drive' && label !== 'crown-drive' && label !== 'southbank-drive' ? 8000 : 5000;
     record(await measure(g, label, name, duration, progress, signal, seat));
     driver.accelerating = false;
     driver.crossing = null;
-    if (label === 'kestrel-tram') {
+    if (label === 'kestrel-tram' || label === 'meridian' || label === 'harbour-hop') {
       driver.leave = true;
       await settle(500);
-      if (sim.activities.busy) throw new Error('The passenger could not leave the Sky Tram.');
+      if (sim.activities.busy) throw new Error('The passenger could not disembark at ' + name + '.');
     }
   }
+  if (pacific) return;
   g.setWeather('clear', { instant: true });
   const gate = sim.interactions.markers.find(m => m.kind === 'westwind' && Number(m.ref) === 0)!;
   progress('Boarding at Azur Pier', 0);

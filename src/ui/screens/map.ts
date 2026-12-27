@@ -1,9 +1,11 @@
 // Full-screen map.
 
 import { COASTAL_LEGS, crossingAt } from '../../world/coastalFerry';
+import { HOP_LEGS, HOP_STOPS, hopCrossing } from '../../world/harbourHop';
 import { MAIL_COLOR, mailRoute } from '../../sim/letters/trail';
 import { pocketClues } from '../../sim/bookClues';
 import { CROWN } from '../../world/country/crown';
+import { PILOT_BOX, PILOT_ROCK } from '../../world/country/pilotRock';
 import { BRIDGE_BOX, KESTREL, KESTREL_BOX, KESTREL_BRIDGE } from '../../world/country/kestrel';
 import { INLET_BOX } from '../../world/country/inlet';
 import { RIVET_Z, SOUTHBANK, WEST_BOX } from '../../world/country/westCity';
@@ -49,25 +51,27 @@ const SHEET_SPARE = 0.25;
 
 // Follow the hull around the points and through the Narrows. A thin
 // two-colour dash distinguishes a sailing from a drivable GPS route.
-function sailing(ctx: CanvasRenderingContext2D, k: number, leg: number) {
+function sailing(ctx: CanvasRenderingContext2D, k: number, leg: number, local: boolean) {
+  const legs = local ? HOP_LEGS : COASTAL_LEGS;
+  const crossing = local ? hopCrossing : crossingAt;
   ctx.save();
   ctx.beginPath();
   ctx.lineCap = 'round';
-  for (const i of [0, 1]) {
+  for (const i of local ? [0, 1, 2] : [0, 1]) {
     if (leg >= 0 && leg !== i) continue;
-    const start = crossingAt(i, 0);
+    const start = crossing(i, 0);
     ctx.moveTo(start.x, start.z);
-    for (let t = 1; t <= COASTAL_LEGS[i]!.duration; t++) {
-      const { x, z } = crossingAt(i, t);
+    for (let t = 1; t <= legs[i]!.duration; t++) {
+      const { x, z } = crossing(i, t);
       ctx.lineTo(x, z);
     }
   }
   ctx.lineWidth = 3.3 / k;
-  ctx.strokeStyle = '#15526a';
+  ctx.strokeStyle = local ? '#83452d' : '#15526a';
   ctx.stroke();
   ctx.lineWidth = 1.8 / k;
   ctx.setLineDash([4 / k, 5 / k]);
-  ctx.strokeStyle = '#c1fff8';
+  ctx.strokeStyle = local ? '#ffe9bb' : '#c1fff8';
   ctx.stroke();
   ctx.restore();
 }
@@ -331,24 +335,27 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
   const atHarbour = west && district !== CROWN && start.x <= INLET_BOX.maxX;
   const atSouthbank = district === SOUTHBANK;
+  const atPilot = district === PILOT_ROCK;
+  const aboard = sim.activities.job?.kind === 'coastalFerry' && sim.activities.job.hop;
+  const atPier = atHarbour && !atPilot && !atSouthbank && start.x < QUAY.minX && start.z >= 0 && start.z <= QUAY.maxZ;
   // The northern edge of Raven Head lies at the same latitude as the bridge landing.
   const atKestrel = district === KESTREL || district === KESTREL_BRIDGE;
   // Show the whole climb and bridge with room below the approach for the controls.
-  const homeX = atKestrel ? (KESTREL_BOX.minX + KESTREL_BOX.maxX) / 2
+  const homeX = aboard || atPier ? (PILOT_BOX.minX + QUAY.maxX) / 2 : atPilot ? (PILOT_BOX.minX + PILOT_BOX.maxX) / 2 : atKestrel ? (KESTREL_BOX.minX + KESTREL_BOX.maxX) / 2
     : atSouthbank ? (WEST_BOX.minX + WEST_BOX.maxX) / 2
     : atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
-  const homeZ = atKestrel ? (KESTREL_BOX.minZ + BRIDGE_BOX.maxZ + 70) / 2
+  const homeZ = aboard ? (HOP_STOPS[2].z + HOP_STOPS[0].z) / 2 : atPier ? 212 : atPilot ? (PILOT_BOX.minZ + PILOT_BOX.maxZ) / 2 : atKestrel ? (KESTREL_BOX.minZ + BRIDGE_BOX.maxZ + 70) / 2
     : atSouthbank ? (WEST_BOX.minZ + WEST_BOX.maxZ + 70) / 2
     : atHarbour ? (RAVEN_BOX.minZ + RIVET_Z + 70) / 2 : inland ? start.z : cz0;
   const fitW = 2 * (b.worldMaxX - cx0);
   const fitH = 2 * (b.worldMaxZ - cz0);
   const county = sim.world.layout.country.bounds;
-  const regionX = west ? (QUAY.minX + b.beachEndX) / 2 : (county.minX + county.maxX) / 2;
+  const regionX = west ? (PILOT_BOX.minX + b.beachEndX) / 2 : (county.minX + county.maxX) / 2;
   const regionZ = (county.minZ + county.maxZ) / 2;
   const regionZoom = () => {
     const base = Math.min(vw / fitW, vh / fitH);
     // Leave room either side for the western pier and eastern islets, even on squarer displays.
-    const fit = (vw - 80) / (b.beachEndX - QUAY.minX + 360);
+    const fit = (vw - 80) / (b.beachEndX - PILOT_BOX.minX + 360);
     return clamp(Math.log(fit / base) / Math.log(1.5), MIN_ZOOM, -0.5);
   };
   let cx = homeX;
@@ -358,7 +365,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   let navigated = false;
   const initialView = () => {
     focused = west && layerOn('mist');
-    zoom = focused ? STREET_ZOOM : atKestrel ? 2.55 : atSouthbank ? 2.4 : atHarbour ? 1.58 : inland ? 1 : 0;
+    zoom = focused ? STREET_ZOOM : aboard ? 1.58 : atPilot ? 3.3 : atKestrel ? 2.55 : atSouthbank ? 2.4 : atHarbour ? 1.58 : inland ? 1 : 0;
     cx = focused ? start.x : homeX;
     cz = focused ? start.z : homeZ;
     showHint();
@@ -479,7 +486,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     const th = tip.offsetHeight;
     tip.style.left = `${at.x + 16 + w > vw ? at.x - 16 - w : at.x + 16}px`;
     tip.style.top = `${at.y + 16 + th > vh ? at.y - 16 - th : at.y + 16}px`;
-    return [...hits.values()].some((b) => b.kind === 'coastalFerry');
+    return [...hits.values()].find(b => b.kind === 'coastalFerry' || b.kind === 'harbourHop')?.kind;
   };
   // The world keeps moving under an online map. Replan when the player has moved down the street.
   let route: Array<{ x: number; z: number }> = [];
@@ -553,9 +560,10 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     const turf = !overview && layerOn('turf');
     const ferryTip = showTip();
     const job = sim.activities.job;
-    const service = ferryTip || (r?.kinds.includes('coastalFerry') && layerOn('places')) ? -1
-      : job?.kind === 'coastalFerry' ? Math.min(job.from, job.to) : null;
-    const view = [k, bw, bh, overview, service, fog ? chart.size : 0, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
+    const highlight = ferryTip || (layerOn('places') && r?.kinds.find(kind => kind === 'coastalFerry' || kind === 'harbourHop'));
+    const local = highlight ? highlight === 'harbourHop' : job?.kind === 'coastalFerry' && job.hop;
+    const service = highlight ? -1 : job?.kind === 'coastalFerry' ? (local ? job.index : Math.min(job.from, job.to)) : null;
+    const view = [k, bw, bh, overview, service, local, fog ? chart.size : 0, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
     if (view !== sheetView || Math.abs(cx - sheetX) * k > SHEET_SPARE * vw || Math.abs(cz - sheetZ) * k > SHEET_SPARE * vh) {
       sheetView = view;
       sheetX = cx;
@@ -569,7 +577,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       s.setTransform(kx, 0, 0, kz, sheet.width / 2 - cx * kx, sheet.height / 2 - cz * kz);
       paintMap(s, sim.world, kx);
       if (turf) paintTurf(s, sim.world.layout, kx);
-      if (service !== null) sailing(s, k, service);
+      if (service !== null) sailing(s, k, service, local);
       s.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
       // Reserve the player's initial position as well as the printed icons. Panning never reflows the labels.
       const marks = drawn.filter(({ b }) => b.kind === 'you' || b.kind === 'waypoint' || (b.kind !== 'packageFound' && blipKind(b.kind).category))

@@ -121,11 +121,13 @@
 
 .album-tours button {
   justify-content: center;
-  font-size: 0.9em;
+  width: auto;
+  flex: 1 1 auto;
+  font-size: 0.86em;
   background: var(--panel-strong);
   color: var(--muted);
   border: 0;
-  padding: 0.45em;
+  padding: 0.52em 0.3em;
 }
 
 .album-tours [aria-pressed=true] {

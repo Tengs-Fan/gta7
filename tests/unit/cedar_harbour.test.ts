@@ -7,7 +7,9 @@ import { completionRows, statRows } from '../../src/sim/completion';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
 import { applyExt, serializeExt } from '../../src/sim/saveExt';
 import type { Sim } from '../../src/sim/sim';
-import { streetRuns } from '../../src/ui/cityMap';
+import { mapPlaces, streetRuns } from '../../src/ui/cityMap';
+import { buildCoverMap, coverAt } from '../../src/render/rainCover';
+import { DECK_Y, HALL_X, PASSAGE_Z, ROOF_Y, WINDWARD, WINDWARD_DECK } from '../../src/world/country/windward';
 import { blipKind, collectBlips, gpsRoute } from '../../src/ui/mapRender';
 import { isRavenHead, trailEdge } from '../../src/world/country/raven';
 import { CURB_H } from '../../src/world/constants';
@@ -20,6 +22,28 @@ import { aimAt, input, makeSim, placeInCar, step, teleport, world } from './help
 
 describe('Cedar Harbour', () => {
   const w = world();
+
+  it('connects both sides of Windward Hall to the water by an open, covered passage', () => {
+    expect(mapPlaces(w).find(p => p.text === WINDWARD)).toMatchObject({ x: HALL_X, z: PASSAGE_Z });
+    const cover = buildCoverMap(w);
+    for (let x = WINDWARD_DECK.maxX + 1; x > WINDWARD_DECK.minX + 2; x--) {
+      expect(w.isFree(x, PASSAGE_Z, 1.4)).toBe(true);
+      expect(w.zoneName(x, PASSAGE_Z)).toBe(HARBOUR);
+    }
+    for (const z of [15, 49]) expect(w.isFree(HALL_X, z, 0.4)).toBe(false);
+    expect(w.groundHeight(HALL_X, PASSAGE_Z)).toBe(DECK_Y);
+    expect(coverAt(cover, HALL_X, PASSAGE_Z)).toBeCloseTo(ROOF_Y);
+    expect(coverAt(cover, -3717, PASSAGE_Z)).toBeCloseTo(DECK_Y);
+    expect(w.isFree(-3723.5, PASSAGE_Z, 0.35)).toBe(false);
+  });
+
+  it('keeps a navigable channel along the north face of Cedar Pier and out to Westwind', () => {
+    for (let x = -3770; x < -3662; x += 2) for (const z of [69, 77, 85]) {
+      expect(w.waterDepth(x, z)).toBeGreaterThan(2);
+      expect(w.isFree(x, z, 2.5, true)).toBe(true);
+    }
+  });
+
   it('carries both lanes and a sidewalk across the Narrows, with water either side', () => {
     expect(harbourZone(w.layout, -3148, 116)).toBe(NARROWS);
     expect(harbourZone(w.layout, -3348, 116)).toBe(HARBOUR);

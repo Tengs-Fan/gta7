@@ -38,3 +38,31 @@ test('the High test runs as a guest and leaves the player profile untouched on E
   expect(await page.evaluate(() => ({ ...localStorage }))).toEqual(entries);
   expect(errors).toEqual([]);
 });
+
+test('Pacific visits eight locations and exports a separate High report without touching saves', async ({ page }) => {
+  const errors = await boot(page, '/?benchmark=pacific', { plan: 'city', weather: null });
+  const panel = page.locator('.benchmark');
+  await expect(panel).toContainText('8 scenes in about 1 minute');
+  await expect(panel).toContainText('Cedar Harbour to Pilot Rock');
+  const initial = await page.evaluate(() => ({ ...localStorage }));
+  if (await page.evaluate(() => (window as Api).__gta7.game.renderer.software)) {
+    await expect(panel).toHaveAttribute('data-state', 'unsupported');
+    return;
+  }
+  await panel.getByRole('button', { name: 'Start test' }).click();
+  await expect(panel.locator('strong')).toHaveText('Pacific Way · market drive');
+  await expect(panel).toHaveAttribute('data-state', 'complete', { timeout: 105_000 });
+  const report = await panel.locator('[download]').evaluate(async el => {
+    const response = await fetch((el as HTMLAnchorElement).href);
+    return response.json();
+  });
+  expect(report.route).toBe('pacific');
+  expect(report.device).toMatchObject({ quality: 'high', software: false });
+  expect(report.segments).toHaveLength(8);
+  for (const scene of report.segments) {
+    expect(scene.valid, scene.label).toBe(true);
+    expect(scene.frames).toBeGreaterThan(0);
+  }
+  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual(initial);
+  expect(errors).toEqual([]);
+});

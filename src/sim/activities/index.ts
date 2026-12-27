@@ -14,6 +14,7 @@ import { beaconActivity } from './beaconRun';
 import { scrambleActivity } from './scramble';
 import { coastalFerryActivity } from './coastalFerry';
 import { skyTramActivity } from './skyTram';
+import { meridianActivity } from './meridian';
 import { tramRunActivity } from './tramRun';
 import { highlineActivity } from './highline';
 import { opalPlungeActivity } from './opalPlunge';
@@ -91,6 +92,7 @@ registerActivity(beaconActivity);
 registerActivity(monorailActivity);
 registerActivity(westwindActivity);
 registerActivity(skyTramActivity);
+registerActivity(meridianActivity);
 registerActivity(coastalFerryActivity);
 registerActivity(hillClimbActivity);
 registerActivity(scrambleActivity);
@@ -108,6 +110,8 @@ export class Activities {
   tram?: { up: number; arrival: number };
   /** Start of the Soundline timetable, reset by waiting for or skipping a crossing. */
   ferryEpoch?: number;
+  /** Kingfisher runs to a separate timetable in the western harbour. */
+  hopEpoch?: number;
   /**
    * Set by the game each frame: the player's last way out of a vehicle may yet be undone. FIXMYRIDE puts him back in
    * the seat its own F got him out of, and that F acts at once (see exitAtStake in game.ts), so a taxi or vigilante job
@@ -120,7 +124,7 @@ export class Activities {
   private readonly others = new Map<number, { host: ActivityHost; job: Job | null }>();
 
   constructor(private readonly sim: Sim) {
-    if (!sim.multiplayer && hasSoundline(sim.world.layout)) this.ferryEpoch = 0;
+    if (!sim.multiplayer && hasSoundline(sim.world.layout)) this.ferryEpoch = this.hopEpoch = 0;
     const self = this;
     this.host = {
       sim,
@@ -279,6 +283,10 @@ export class Activities {
 
   boardTram(from: string): boolean {
     return skyTramActivity.start(this.host, this.sim.player, null, from);
+  }
+
+  boardMeridian(): boolean {
+    return meridianActivity.start(this.host, this.sim.player);
   }
 
   /** The work to be had in a shop (its marker's E): a diner's dinner run, a gun seller's tip. */

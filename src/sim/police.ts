@@ -8,6 +8,7 @@ import { COUNTY_BOUNDS, inValley, pastCitySea } from '../world/country';
 import { CAVERN_BOX, cavernTop } from '../world/country/cavern';
 import { FALLS_BRIDGE, bridgeLevel } from '../world/country/fallsWalk';
 import { CROWN_BOX, crownTop } from '../world/country/crown';
+import { PILOT_BOX, pilotTop } from '../world/country/pilotRock';
 import { KESTREL_BOX, kestrelTop } from '../world/country/kestrel';
 import { inPlanRect, localX, localZ, toWorld } from '../world/frame';
 import { rectContains, type Deck } from '../world/layout';
@@ -2053,6 +2054,7 @@ export class PoliceSystem {
     let top = -Infinity;
     if (rectContains(CAVERN_BOX, x, z, HELI_PAD) && this.sim.world.layout.plan.name === 'lakefront') top = Math.max(top, cavernTop(x, z, HELI_PAD));
     if (rectContains(CROWN_BOX, x, z, HELI_PAD) && this.sim.world.layout.plan.name === 'lakefront') top = Math.max(top, crownTop(x, z, HELI_PAD));
+    if (rectContains(PILOT_BOX, x, z, HELI_PAD) && this.sim.world.layout.plan.name === 'lakefront') top = pilotTop(x, z, HELI_PAD);
     if (rectContains(KESTREL_BOX, x, z, HELI_PAD) && this.sim.world.layout.plan.name === 'lakefront') top = kestrelTop(x, z, HELI_PAD);
     this.sim.world.grid.query(x - HELI_PAD, z - HELI_PAD, x + HELI_PAD, z + HELI_PAD, (c) => {
       if (c.y1 > top) top = c.y1;

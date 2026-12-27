@@ -29,7 +29,7 @@ export const FERRY_BOW = 8.65;
 
 // Westbound time, x, z, velocity and acceleration. The first and last
 // stretches run parallel to the wharves, so the bows clear the fenders.
-type Mark = readonly [number, number, number, number, number, number, number];
+export type Mark = readonly [number, number, number, number, number, number, number];
 const sound: Mark[] = [
   [0, -197, 568.8, 0, 0, -0.78, 0],
   [9, -228, 568.8, -6.9, 0, -0.76, 0],
@@ -89,10 +89,14 @@ export function crossingAt(index: number, elapsed: number) {
   const back = from > to;
   const t = (back ? duration - elapsed : elapsed) - FERRY_RAMP;
   const last = track[track.length - 1]!;
-  const direction = back ? -1 : 1;
   if (t <= 0) return berthed(Math.min(from, to), back);
   if (t >= last[0]) return berthed(Math.max(from, to), back);
+  return underWay(track, t, back) ?? berthed(elapsed < duration / 2 ? from : to, back);
+}
 
+/** A continuous position, tangent and heel between surveyed marks. The berth sets heading at rest. */
+export function underWay(track: Mark[], t: number, back = false) {
+  const direction = back ? -1 : 1;
   let i = 0;
   while (track[i + 1]![0] <= t) i++;
   const p = track[i]!, q = track[i + 1]!;
@@ -100,7 +104,7 @@ export function crossingAt(index: number, elapsed: number) {
   const [x, vx, ax] = motionAxis(dt, h, p[1], q[1], p[3], q[3], p[5], q[5]);
   const [z, vz, az] = motionAxis(dt, h, p[2], q[2], p[4], q[4], p[6], q[6]);
   const speed = Math.hypot(vx, vz);
-  if (speed < 1e-5) return berthed(elapsed < duration / 2 ? from : to, back);
+  if (speed < 1e-5) return null;
   const heading = wrapAngle(Math.atan2(direction * vx, direction * vz));
   const heel = (ax * vz - az * vx) / (speed * 9.81) * 0.22;
   return { x, y: WATER_Y, z, heading, speed, heel };

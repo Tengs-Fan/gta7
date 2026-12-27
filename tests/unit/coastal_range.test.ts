@@ -11,18 +11,18 @@ const height = (bearing: number, s: number) => lattice.at((bearing - 32) / 296, 
 
 describe('The coastal divide', () => {
   it('leaves the sea and the foot of the range clear and separates the horns from the northern icefield', () => {
-    for (const a of [55, 149, 325]) for (let j = 0; j <= rows; j++) expect(height(a, j / rows)).toBe(0);
-    for (const a of [186, 262, 285]) {
+    for (const a of [55, 149, 165, 180, 186, 192, 205, 209.5, 325]) for (let j = 0; j <= rows; j++) expect(height(a, j / rows)).toBe(0);
+    for (const a of [239, 262, 285]) {
       expect(height(a, 0)).toBe(0);
       expect(height(a, 0.225)).toBeLessThan(height(a, 0.52));
       expect(height(a, 0.8)).toBeGreaterThan(1000);
     }
-    expect(height(207, 0.85)).toBeLessThan(400);
+    expect(height(251, 0.85)).toBeLessThan(400);
   });
 
-  it('cuts inlets through the low ridge while keeping the three neighbouring towns above the water', () => {
-    for (const a of [203, 246, 264]) expect(height(a, 0.225)).toBeLessThan(0);
-    for (const [a, s] of [[190.7, 0.26], [236.8, 0.17], [272.2, 0.18]]) expect(height(a, s)).toBeGreaterThan(0);
+  it('cuts inlets through the low ridge while keeping the neighbouring towns above the water', () => {
+    for (const a of [226, 246, 264]) expect(height(a, 0.225)).toBeLessThan(0);
+    for (const [a, s] of [[236.8, 0.17], [272.2, 0.18]]) expect(height(a, s)).toBeGreaterThan(0);
   });
 
   it('places lamps on either side of the diagonal of the two actual terrain triangles', () => {

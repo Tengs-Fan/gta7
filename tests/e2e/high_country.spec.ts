@@ -118,6 +118,9 @@ test('collect the High Country poster through a telescope, from the water and on
   expect(poster.suggestedFilename()).toBe('Saint-Azur - High Country.png');
   expect(await sharp(await poster.path()).metadata()).toMatchObject({ format: 'png', width: 3168, height: 1998 });
   await action('ArrowRight');
+  await expect(count).toHaveText('0 / 6');
+  await expect(page.locator('.album-actions')).not.toContainText('Save set');
+  await action('ArrowRight');
   await expect(count).toHaveText('0 / 8');
   await expect(page.locator('.album-actions')).not.toContainText('Save set');
   await action('ArrowRight');

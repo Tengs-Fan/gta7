@@ -14,7 +14,7 @@ import './photo.css';
 /** Credit a nearby named landmark in the viewfinder and filename. The Tideglass
  * label sits well south of the globe on the map, under its much larger footprint. */
 function location(sim: ViewState, x: number, y: number, z: number): string {
-  if (sim.activities.job?.kind === 'coastalFerry') return 'MV Kittiwake';
+  if (sim.activities.job?.kind === 'coastalFerry') return sim.activities.job.hop ? 'Kingfisher' : 'MV Kittiwake';
   if (sim.activities.job?.kind === 'skyTram') return 'Kestrel Sky Tram';
   if (sim.world.layout.plan.name === 'lakefront') {
     if (grottoDepth(x, y, z) > 0.86) return GROTTO;

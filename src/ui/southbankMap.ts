@@ -1,5 +1,6 @@
 // Southbank on the harbour chart. Inset roofs and print shadows on paper, simple silhouettes
 // for the rotating radar. The streets and crowns are printed by the common road and tree layers.
+import { ALDER_LOGS, ALDER_STANDS, ALDER_TIDE, BEACH_MATS, BEACH_NAME, BEACH_SECTIONS, beachSection } from '../world/country/alderBeach';
 import { RIVET_GANTRIES, RIVET_POST_X, RIVET_RUNS, RIVET_X } from '../world/country/rivetYard';
 import { INLET_ROADS } from '../world/country/inlet';
 import { WEST_ALLEYS, WEST_BUILDINGS, type WestBuilding, type WestStyle } from '../world/country/westBlocks';
@@ -28,6 +29,7 @@ export function southbankNames(): PlaceName[] {
   return [
     { text: SOUTHBANK, x: -3390, z: 897, size: 15, kind: 'district', from: 0.38 },
     { text: 'Rivet Yard', x: RIVET_X, z: 670, size: 13, kind: 'place', from: 0.78 },
+    { text: BEACH_NAME, x: -3740, z: 923, size: 12, kind: 'place', from: 0.92 },
     { text: 'Southbank Market', x: MARKET.clock.x, z: MARKET.clock.z, size: 13, kind: 'place', from: 0.93 },
   ];
 }
@@ -116,6 +118,40 @@ function plaza(c: Ctx, k: number, radar: boolean): void {
   }
 }
 
+function beach(c: Ctx, k: number, radar: boolean): void {
+  c.beginPath();
+  trace(c, ALDER_TIDE, false);
+  for (let i = BEACH_SECTIONS.length - 1; i >= 0; i--) c.lineTo(BEACH_SECTIONS[i]!.x, BEACH_SECTIONS[i]!.z);
+  c.fillStyle = radar ? '#806f57' : '#eed399';
+  c.fill();
+  c.beginPath();
+  trace(c, ALDER_TIDE, false);
+  c.strokeStyle = radar ? '#61a4a5' : '#fff3c8';
+  c.lineWidth = radar ? 1.4 : 2;
+  c.stroke();
+  if (radar || k < 0.92) return;
+  c.beginPath();
+  for (const z of BEACH_MATS) {
+    const s = beachSection(z);
+    c.moveTo(s.x, z);
+    c.lineTo(s.tide + 2, z);
+  }
+  c.strokeStyle = '#b88c59';
+  c.lineWidth = 1.9;
+  c.stroke();
+  c.fillStyle = '#c8593b';
+  for (const { x, z } of ALDER_STANDS) c.fillRect(x - 1.5, z - 1.5, 3, 3);
+  if (k < 1.55) return;
+  c.beginPath();
+  for (const { f, half } of ALDER_LOGS) {
+    c.moveTo(f.x - half * f.sin, f.z - half * f.cos);
+    c.lineTo(f.x + half * f.sin, f.z + half * f.cos);
+  }
+  c.lineWidth = 0.77;
+  c.strokeStyle = '#997344';
+  c.stroke();
+}
+
 function waterfront(c: Ctx, k: number, radar: boolean): void {
   c.beginPath();
   for (const g of COAST_GARDENS) trace(c, g.outline);
@@ -190,6 +226,7 @@ export function paintSouthbank(c: Ctx, k: number, radar: boolean): void {
   c.lineWidth = Math.min(1.2 / k, 2.2);
   c.stroke();
   if (!radar) edges(c, k);
+  beach(c, k, radar);
   c.beginPath();
   for (const kerb of WEST_KERBS) trace(c, kerb);
   c.fillStyle = radar ? '#283843' : '#cfc3b0';

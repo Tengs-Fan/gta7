@@ -3,7 +3,10 @@
 import { harbourBlocks, harbourBuildings, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
 import { FREIGHT, INLET_BANK, INLET_EDGE, inletKerbs, SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
 import { LANE, lanternWalk, NOODLES } from '../world/country/lanternLane';
+import { MERIDIAN } from '../world/country/meridian';
 import { PAVILION } from '../world/country/raven';
+import { STEAM_CLOCK } from '../world/country/steamClock';
+import { CANOPY, HALL_X, PASSAGE_Z, PLANTERS, ROOF_Y, WINDWARD_DECK } from '../world/country/windward';
 import { insetRect, rectCX, rectCZ, type CityLayout, type Rect } from '../world/layout';
 import type { Ctx } from './cityMap';
 
@@ -159,6 +162,55 @@ export function kilnPoint(ctx: Ctx, k: number): void {
   globe(ctx, k);
 }
 
+/** The deck sits over open water. Keep the cross-hall arcade readable through the middle sail. */
+export function windward(ctx: Ctx, k: number): void {
+  rim(ctx, insetRect(WINDWARD_DECK, 1.2), k, LIGHT);
+  roof(ctx, CANOPY, k, ROOF_Y, '#447279');
+  const l = HALL_X - 16.2, r = HALL_X + 16.2;
+  for (let i = -2; i <= 2; i++) {
+    const z = PASSAGE_Z + 11 * i;
+    for (const side of [-1, 1]) {
+      const v = z + side * 5.5;
+      ctx.beginPath();
+      ctx.moveTo(l, z - 1.3);
+      ctx.quadraticCurveTo(HALL_X, z + 0.8, r, z - 1.3);
+      ctx.quadraticCurveTo(r - 4, z + 2 * side, r - 0.52, v);
+      ctx.lineTo(l + 0.52, v);
+      ctx.quadraticCurveTo(l + 4, z + 2 * side, l, z - 1.3);
+      ctx.fillStyle = side === -1 ? '#fffbea' : '#b9d2ce';
+      ctx.fill();
+    }
+    if (k > 1) for (const x of [l, r]) disc(ctx, x, z - 1.3, 0.86, '#cf9861');
+  }
+  ctx.fillStyle = '#ffedc655';
+  ctx.fillRect(WINDWARD_DECK.minX, PASSAGE_Z - 2, CANOPY.minX - WINDWARD_DECK.minX, 4);
+  ctx.fillRect(CANOPY.maxX, PASSAGE_Z - 2, WINDWARD_DECK.maxX - CANOPY.maxX, 4);
+  if (k > 0.7) for (const { x, z } of PLANTERS) disc(ctx, x, z, 1.6, '#668459');
+}
+
+function lookout(ctx: Ctx, k: number): void {
+  // Contract the observation ring to the tower footprint to keep Pacific Way clear.
+  const { x, z } = MERIDIAN;
+  disc(ctx, x + 3, z + 3, 13, SHADE);
+  disc(ctx, x, z, 13, '#3d6368');
+  disc(ctx, x, z, 11.7, '#e7e7d4');
+  disc(ctx, x, z, 9.9, '#82abaa');
+  if (k > 0.9) {
+    ctx.beginPath();
+    for (let i = 0; i < 20; ++i) {
+      const a = i * Math.PI / 10;
+      ctx.moveTo(x, z);
+      ctx.lineTo(x + 10 * Math.cos(a), z + 10 * Math.sin(a));
+    }
+    ctx.lineWidth = 0.74;
+    ctx.strokeStyle = LIGHT;
+    ctx.stroke();
+  }
+  disc(ctx, x, z, 6.2, '#41666d');
+  disc(ctx, x - 0.3, z - 0.4, 4.4, '#e3b77a');
+  disc(ctx, x - 0.4, z - 0.5, 1.8, '#fff9cf');
+}
+
 export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
   for (const b of harbourBlocks) rim(ctx, insetRect(b, 4), k, '#8b775a65');
   for (const z of [16, 116, 211]) {
@@ -197,7 +249,12 @@ export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
     }
   }
 
+  lookout(ctx, k);
   if (k > 1.2) {
+    const { x, z } = STEAM_CLOCK;
+    disc(ctx, x, z, 3.4, '#927351');
+    disc(ctx, x, z, 2.7, '#f9e2b0');
+    disc(ctx, x, z, 1.5, '#65453a');
     roof(ctx, LANE.loftRoof, k, 3.2, '#517673');
     roof(ctx, NOODLES.canopy, k, NOODLES.clearance, '#326965');
     // Two red gates across the lighter stone. The lanterns span this walk.

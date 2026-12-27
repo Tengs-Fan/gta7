@@ -2,12 +2,17 @@
 // be visible. A destination on the route is only a hint about where to look.
 import * as THREE from 'three';
 import type { V3 } from '../core/math';
-import { blocksCamera, makeRayHit } from '../world/colliders';
-import { CITY_SEED } from '../world/constants';
+import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
+import { CITY_SEED, WATER_Y } from '../world/constants';
 import { cavernAxis, cavernCeiling, cavernLip } from '../world/country/cavern';
 import { OPAL_LOOKOUT } from '../world/country/crownRoute';
 import { TRAM_STOPS } from '../world/country/kestrelLift';
 import { KESTREL_SCOPE } from '../world/country/kestrelTrail';
+import { ALDER_STANDS } from '../world/country/alderBeach';
+import { HALL_X, PASSAGE_Z } from '../world/country/windward';
+import { MERIDIAN, onMeridianDeck } from '../world/country/meridian';
+import { STEAM_CLOCK } from '../world/country/steamClock';
+import { PILOT_LIGHT } from '../world/country/pilotStation';
 import { MARKET } from '../world/country/harbour';
 import { SILOS, TIDEGLASS } from '../world/country/inlet';
 import { PYLONS } from '../world/country/narrows';
@@ -28,13 +33,20 @@ export const POSTCARDS = [
   { id: 'reach', name: 'Cathedral Reach', title: 'Through the mountain', hint: 'Take a boat north from the green bridge into the sea cave. From under the roof, frame the arch at either end with daylight beyond.' },
   { id: 'tram', name: 'Sky Tram', title: 'Above the firs', hint: 'Stand back from the boarding gate at Kestrel Base. Frame the whole orange cabin under its cable, or switch to the outside view on the ride up.' },
   { id: 'aurora', name: 'Polar Night', title: 'The midnight curtain', hint: 'On a clear night at Mount Kestrel, look north above the snowline. Ask June at the lodge about the lights, then try the summit telescope.' },
+  { id: 'sails', name: 'Windward Hall', title: 'Five sails at anchor', hint: 'Walk out along Cedar Pier and turn north. Frame the white peaks of the roof above the marina. The sails turn blue at dusk.' },
+  { id: 'steam', name: 'Saltworks', title: 'A quarter past', hint: 'Follow Inlet Street east to the brick corner at Cedar Street. Aim at the brass clock. Every quarter hour it lets off steam.' },
+  { id: 'meridian', name: 'Meridian', title: 'A table in the sky', hint: 'From the west side of Windward Hall, face the city. Zoom in on the round lookout above the towers. The elevator is on Pacific Way.' },
+  { id: 'beach', name: 'Alder Beach', title: 'The last patrol', hint: 'Head to the west end of Cordage Avenue in Southbank. Frame either red rescue stand from the beach, with the ships behind it.' },
+  { id: 'light', name: 'Pilot Rock', title: 'Two white flashes', hint: 'Take the free Harbour Hop from Cedar Pier. Follow the short trail from the east dock and frame the lighthouse.' },
+  { id: 'pod', name: 'The Channel', title: 'Out in the wild', hint: 'Look southeast from the light or the tip of the island dock. Pause when both orcas surface. Use forward view and zoom in on the pair.' },
 ] as const;
 
-// The first eight print IDs are already in players’ albums. Each tour
-// unlocks its own poster without requiring the other set.
-export const COAST = { name: 'Coast', first: 0, count: 8 };
-export const HIGH_COUNTRY = { name: 'High Country', first: COAST.count, count: POSTCARDS.length - COAST.count };
-export const tourOf = (id: number) => id < HIGH_COUNTRY.first ? COAST : HIGH_COUNTRY;
+// Print IDs are IndexedDB keys. Append new tours after the existing posters.
+export const COAST = { name: 'Coast', first: 0, count: 8, print: 'SAINT-AZUR', subtitle: 'EIGHT POSTCARDS     /     FROM THE PIER TO THE PACIFIC' };
+export const HIGH_COUNTRY = { name: 'High Country', first: 8, count: 4, print: 'HIGH COUNTRY', subtitle: 'FOUR POSTCARDS     /     FROM THE SEA CAVES TO THE SKY' };
+export const PACIFIC = { name: 'Pacific', first: 12, count: 6, print: 'CEDAR HARBOUR', subtitle: 'SIX POSTCARDS     /     FROM INLET STREET TO PILOT ROCK' };
+export const TOURS = [COAST, HIGH_COUNTRY, PACIFIC];
+export const tourOf = (id: number) => id < HIGH_COUNTRY.first ? COAST : id < PACIFIC.first ? HIGH_COUNTRY : PACIFIC;
 
 interface Subject {
   id: number;
@@ -44,17 +56,20 @@ interface Subject {
   radius: number;
   depth: number;
   front?: [number, number];
+  launch?: THREE.Matrix4;
 }
 
 const point = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-interface HighCountry {
+interface PhotoSubjects {
   ram?: V3;
   cabins: readonly THREE.Object3D[];
   northernLights: boolean;
+  pod?: THREE.Object3D;
+  launch?: THREE.Object3D;
 }
 
-export function subjects(world: StaticWorld, hall?: THREE.Object3D, high?: HighCountry): Subject[] {
+export function subjects(world: StaticWorld, hall?: THREE.Object3D, snapshot?: PhotoSubjects): Subject[] {
   const l = world.layout;
   if (l.plan.name !== 'lakefront' || l.seed !== CITY_SEED) return [];
   const wheel = l.props.find(p => p.kind === 'ferris')!;
@@ -79,16 +94,16 @@ export function subjects(world: StaticWorld, hall?: THREE.Object3D, high?: HighC
     const calf = hall.getObjectByName('Calf')!.getWorldPosition(new THREE.Vector3());
     list.push({ id: 6, focus: mother.clone().lerp(calf, 0.5), edges: [mother, calf], radius: 40, depth: 0 });
   }
-  if (high) {
+  if (snapshot) {
     // Snapshot motion once. A paused camera can pan and zoom, but the subjects
     // must stay where they were when the player pressed Pause.
-    const ram = high.ram;
+    const ram = snapshot.ram;
     if (ram) list.push(frame(8, point(ram.x, ram.y, ram.z), point(0, 0.77, 0), 100, 0));
     for (const south of [true, false]) {
       const x = cavernAxis(south ? -82 : -280);
       list.push(frame(9, point(x, 11, cavernLip(x, south)), point(25, 0, 0), 215, 0));
     }
-    for (const cabin of high.cabins) {
+    for (const cabin of snapshot.cabins) {
       if (!cabin.visible) continue;
       const centre = cabin.getWorldPosition(new THREE.Vector3());
       centre.y += 1.5;
@@ -96,9 +111,27 @@ export function subjects(world: StaticWorld, hall?: THREE.Object3D, high?: HighC
       // the visibility ray at its bounding sphere, outside that collider.
       list.push(frame(10, centre, point(0, 1.5, 0), 155, 3));
     }
-    if (high.northernLights) {
+    if (snapshot.northernLights) {
       const p = KESTREL_SCOPE.pivot;
       list.push(frame(11, point(p.x, p.y + 0.41 * 460, p.z - 460), point(28, 0, 0), 665, 0));
+    }
+  }
+  list.push(
+    frame(12, point(HALL_X, 20.3, PASSAGE_Z), point(0, 10, 0), 318, 0),
+    frame(13, point(STEAM_CLOCK.x, STEAM_CLOCK.dial, STEAM_CLOCK.z), point(0, 1.5, 0), 38, 1.02),
+    frame(14, point(MERIDIAN.x, MERIDIAN.y + 2, MERIDIAN.z), point(0, 14, 0), 410, MERIDIAN.eave + 2),
+    ...ALDER_STANDS.map(s => frame(15, point(s.x, s.y + 2.55, s.z), point(0, 2.5, 0), 78, 2.25)),
+    frame(16, point(PILOT_LIGHT.x, PILOT_LIGHT.y + 13, PILOT_LIGHT.z), point(0, 12.9, 0), 315, PILOT_LIGHT.radius + 0.1),
+  );
+  const pod = snapshot?.pod;
+  if (pod?.visible) {
+    const cow = pod.getObjectByName('pilot-orca-mother'), calf = pod.getObjectByName('pilot-orca-calf');
+    if (cow?.visible && calf?.visible) {
+      const near = cow.getWorldPosition(new THREE.Vector3()).setY(WATER_Y + 0.5);
+      const small = calf.getWorldPosition(new THREE.Vector3()).setY(WATER_Y + 0.32);
+      const launch = snapshot?.launch;
+      list.push({ id: 17, focus: near.clone().lerp(small, 0.5), edges: [near, small], radius: 245, depth: 0,
+        launch: launch?.visible ? launch.matrixWorld.clone().invert() : undefined });
     }
   }
   return list;
@@ -126,15 +159,32 @@ export function nearestPostcard(world: StaticWorld, x: number, z: number): numbe
   return closest;
 }
 
+// The camera cannot move through the gallery's glass, but can see through it.
+const throughGallery = (c: StaticCollider) => (c.tag !== 'glass' || c.y1 < MERIDIAN.y) && blocksCamera(c);
+// A passing launch can hide the pair even when its wake never comes near
+// them. Check the frozen sight lines in hull space, including from the bow.
+const cabin = new THREE.Box3(point(-1.76, 1.22, -2.93), point(1.76, 3.65, 2.93));
+const hull = new THREE.Box3(point(-2, -0.3, -4.5), point(2, 1.22, 4.5));
+const sight = new THREE.Ray(), clip = new THREE.Vector3();
+function behindLaunch(eye: THREE.Vector3, target: THREE.Vector3, frame: THREE.Matrix4): boolean {
+  sight.origin.copy(eye).applyMatrix4(frame);
+  sight.direction.copy(target).applyMatrix4(frame).sub(sight.origin);
+  const distance = sight.direction.lengthSq();
+  sight.direction.normalize();
+  return !!(sight.intersectBox(cabin, clip) && sight.origin.distanceToSquared(clip) < distance) ||
+    !!(sight.intersectBox(hull, clip) && sight.origin.distanceToSquared(clip) < distance);
+}
+
 const hit = makeRayHit();
 const centre = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), ray = new THREE.Vector3();
 
 export function inFrame(camera: THREE.PerspectiveCamera, world: Pick<StaticWorld, 'grid'> & Partial<Pick<StaticWorld, 'riseRay'>>, list: readonly Subject[]): number | null {
   const eye = camera.position;
+  const blocks = onMeridianDeck(eye.x, eye.z, eye.y) ? throughGallery : blocksCamera;
   for (const s of list) {
     ray.subVectors(s.focus, eye);
     const dist = ray.length();
-    if (dist > s.radius || dist < 0.01) continue;
+    if (dist > s.radius || dist < 0.01 || (s.id >= PACIFIC.first && dist < s.depth)) continue;
     ray.divideScalar(dist);
     if (s.front && s.front[0] * ray.x + s.front[1] * ray.z > -0.27) continue;
     if (s.id === 0 && Math.abs(ray.x) < 0.4) continue;
@@ -143,7 +193,7 @@ export function inFrame(camera: THREE.PerspectiveCamera, world: Pick<StaticWorld
     a.copy(s.edges[0]).project(camera);
     b.copy(s.edges[1]).project(camera);
     if (Math.max(Math.abs(a.x), Math.abs(a.y), Math.abs(b.x), Math.abs(b.y), a.z, b.z) > 1) continue;
-    if (Math.hypot((a.x - b.x) * camera.aspect, a.y - b.y) < 0.185) continue;
+    if (Math.hypot((a.x - b.x) * camera.aspect, a.y - b.y) < (s.id === 17 ? 0.11 : 0.185)) continue;
     // A picture of the trail directly over the channel isn't a picture
     // through the arch. Likewise, a tram passenger must see the other car.
     if (s.id === 9) {
@@ -153,10 +203,19 @@ export function inFrame(camera: THREE.PerspectiveCamera, world: Pick<StaticWorld
     if (s.id === 10 && dist < 4.5) continue;
     if (s.id === 11 && (eye.y < 95 || Math.hypot(eye.x - KESTREL_SCOPE.x, eye.z - KESTREL_SCOPE.z) > 145)) continue;
     if (s.id >= 8 && world.riseRay && world.riseRay(eye.x, eye.y, eye.z, ray.x, ray.y, ray.z, 0, dist - s.depth) >= 0) continue;
-    if (s.id === 6) {
+    if (s.id === 17) {
+      // Both fins must clear the cliff and the keeper's cottage, even when
+      // the point between them is visible over the edge.
+      if (s.edges.some(p => {
+        if (s.launch && behindLaunch(eye, p, s.launch)) return true;
+        const d = ray.subVectors(p, eye);
+        return world.grid.raycast(eye.x, eye.y, eye.z, d.x, d.y, d.z, 1, hit, blocks) ||
+          (world.riseRay && world.riseRay(eye.x, eye.y, eye.z, d.x, d.y, d.z, 0, 1) >= 0);
+      })) continue;
+    } else if (s.id === 6) {
       // The tank itself is solid. Only a visitor on the inside of the gallery can see through it.
       if (Math.hypot(eye.x - TIDEGLASS.x, eye.z - TIDEGLASS.z) > GALLERY.wall || eye.y > GALLERY.ceiling) continue;
-    } else if (dist > s.depth && world.grid.raycast(eye.x, eye.y, eye.z, ray.x, ray.y, ray.z, dist - s.depth, hit, blocksCamera)) continue;
+    } else if (dist > s.depth && world.grid.raycast(eye.x, eye.y, eye.z, ray.x, ray.y, ray.z, dist - s.depth, hit, blocks)) continue;
     return s.id;
   }
   return null;

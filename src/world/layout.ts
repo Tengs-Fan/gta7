@@ -702,9 +702,9 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
     landMaxZ: cityMaxZ + PROMENADE_W,
     beachStartX,
     beachEndX,
-    // Leave room for the valley and, on Lakefront, the range and the coast. Both extensions
-    // are whole 12 m cells of the StaticGrid so the older collider boundaries stay put.
-    worldMinX: cityMinX - PROMENADE_W - 1888 - (plan.name === 'lakefront' ? 1440 : 0),
+    // Leave room for the valley and, on Lakefront, the range, Cedar Harbour and
+    // 384 m of navigable anchorage. Whole 12 m cells keep the older grid lines in place.
+    worldMinX: cityMinX - PROMENADE_W - 1888 - (plan.name === 'lakefront' ? 1440 + 384 : 0),
     worldMaxX: beachEndX + 160,
     // The north sea reaches 384 m further, out past Turbine Row: exactly 32 cells of the StaticGrid, so every collider
     // keeps its cell boundaries.

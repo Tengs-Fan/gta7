@@ -53,6 +53,7 @@ import {
 import { onDrawn, riderMount, type RiderMount } from './riders';
 import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
+import type { HarbourHopView } from './harbourHop';
 import { inStreetcar, seatOf, STREETCAR_FLOOR, STREETCAR_SIT } from './streetcarSeats';
 import { BoatBoarding, type BoatExit } from './people/boatBoarding';
 import { Boarding, BUS_ALIGHT, busAisle, climbed, CLIMBS, doorHand, seatX, type Passage } from './people/boarding';
@@ -2392,6 +2393,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
   /** Those in the streetcars' seats (people/streetcarRiders.ts): never faded in. */
   aboard: ReadonlySet<Character> | null = null;
   ferryDeck?: Act['steps'];
+  launch?: HarbourHopView;
 
   private poseOnFoot(c: Character, dt: number): void {
     let anim = this.lie.get(c.id);
@@ -2927,7 +2929,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       }
     }
     if (reaching) this.handles.posture(a);
-    a.steps = local ? this.ferryDeck : undefined;
+    a.steps = local ? this.ferryDeck : this.launch?.feet.get(c);
     if (a.steps) {
       // The moving deck, not the shoreline or seabed, supports both feet.
       const [port, starboard] = a.steps.soles;
@@ -2951,7 +2953,13 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     S.pelvis.copy(b.p[PELVIS]!);
     const pole = S.pole;
     let free = 3;
-    if (helps) {
+    if (c === this.launch?.pilot) {
+      for (const side of [0, 1] as const) {
+        pole.copy(left).multiplyScalar(side ? -0.56 : 0.56).addScaledVector(high, -1);
+        this.fist(b, side, this.launch.helm[side], S.d1.copy(high).addScaledVector(fwd, 0.56).normalize(), pole);
+      }
+      free = 0;
+    } else if (helps) {
       const work = c.brain?.mechanic;
       if (work?.target) this.tighten(b, work.target.car, work.target.index, work.elapsed);
       else this.helping(c, b, s, a.yaw);

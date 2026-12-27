@@ -3,6 +3,8 @@
 // start, wasted or busted, and its cab is the radar objective while it comes.
 
 import { formatMoney } from '../../core/math';
+import { onPilotRock } from '../../world/country/pilotRock';
+import { onMeridianDeck } from '../../world/country/meridian';
 import { makeBrain } from '../brains';
 import { ARRIVE_RADIUS } from '../driver';
 import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
@@ -135,6 +137,10 @@ export function cabRefusal(sim: Sim, slot: PlayerSlot = sim.players[0]!): string
   if (sim.missions.active) return 'Azur Cab: not during a mission.';
   if (j) return 'Finish your job first.';
   if (slot.character.vehicle || slot.character.state !== 'normal') return 'Call a cab on foot.';
+  // The lift back to the road needs the same job slot as a waiting cab.
+  const { x, y, z } = slot.character.pos;
+  if (onPilotRock(x, z)) return 'Take the dinghy or the free Harbour Hop from the east dock before calling a cab.';
+  if (onMeridianDeck(x, z, y)) return 'Take the elevator down to Pacific Way before calling a cab.';
   return null;
 }
 

@@ -25,6 +25,7 @@ import { CALLER_COLOR, callers } from '../sim/witnesses';
 import { AIR_FARE } from '../sim/activities/westwind';
 import { FERRY_FARE } from '../sim/activities/coastalFerry';
 import { COASTAL_LEGS, COASTAL_STOPS } from '../world/coastalFerry';
+import { HOP_LEGS, HOP_STOPS } from '../world/harbourHop';
 import { WESTWIND } from '../world/westwind';
 import { WATER_Y } from '../world/constants';
 import { cavernCeiling } from '../world/country/cavern';
@@ -32,6 +33,7 @@ import { CEDAR_LANDING } from '../world/country/harbour';
 import { mailDirections, mailDrop } from '../world/country/mailRound';
 import { MARKET, MARKET_WALKS, SUNWARD } from '../world/country/westPlaza';
 import { BLUE_HOUR, HARBOUR_POLICE, SOUTH_CLINIC, SUNWARD_REACH } from '../world/country/westServices';
+import { onPilotRock, PILOT_DINGHY, PILOT_LANDING } from '../world/country/pilotRock';
 import { isKestrel } from '../world/country/kestrel';
 import { rectContains, standingPlan } from '../world/layout';
 import { laneAlong, laneX, laneZ, type Lane, type RoadNetwork } from '../world/roads';
@@ -39,6 +41,7 @@ import type { StaticWorld } from '../world/staticWorld';
 import { BLIP_ICONS } from './blipIcons';
 import { paintMap, paintTurf, RADAR, turfBlocks } from './cityMap';
 import { highlineStation, kestrelDirections } from './kestrelDirections';
+import { pilotDirections, pilotTrail } from './pilotDirections';
 import { ferryHead, pierDirections, pierHead } from './pierDirections';
 import { isTrailRace, TRAIL_RACES, trailGateRadius } from './trailRaces';
 
@@ -135,10 +138,13 @@ const KINDS: Record<string, BlipKind> = {
   safehouse: { name: 'Safehouse (save)', color: '#4aa8ff', label: 'house', shape: 'circle', category: 'places' },
   hospital: { name: 'Hospital', color: '#ff4a4a', label: '+', shape: 'circle', category: 'places' },
   police: { name: 'Police station', color: '#3a6bff', label: 'P', shape: 'circle', category: 'places' },
+  meridian: { name: 'Meridian Lookout', label: 'lookoutTower', color: '#f6b45c', shape: 'circle', category: 'places', plan: 'lakefront' },
   skyTram: { name: 'Kestrel Sky Tram', label: 'cable', color: '#e35621', shape: 'circle', category: 'places', plan: 'lakefront' },
   lodge: { name: 'Kestrel Lodge', label: 'cup', color: '#f5ae32', shape: 'circle', category: 'places', plan: 'lakefront' },
+  harbourHop: { name: 'Harbour Hop', label: 'ferry', color: '#f18c47', shape: 'circle', category: 'places', plan: 'lakefront' },
   coastalFerry: { name: 'Soundline Ferry', label: 'ferry', color: '#41c5d2', shape: 'circle', category: 'places', plan: 'lakefront' },
   westwind: { name: 'Westwind Air', label: 'plane', color: '#ed6b40', shape: 'circle', category: 'places', plan: 'lakefront' },
+  pilotLaunch: { name: 'Pilot Rock dinghy', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
   cedarLaunch: { name: 'Speedboat', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
   monorail: { name: 'AzurLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
   gunshop: { name: 'Gun shop', color: '#ff8a1f', label: 'G', shape: 'circle', category: 'shops' },
@@ -323,8 +329,10 @@ function markerDetail(sim: ViewState, m: Marker): string | undefined {
   if (m.id === 'west_end') return 'West End Hotel';
   if (m.blip === 'garage') return `${formatMoney(GARAGE_PRICE)} · stores ${GARAGE_SLOTS} cars`;
   if (m.blip === 'business') return `${formatMoney(BUSINESS_PRICE)} · pays ${formatMoney(BUSINESS_DAILY)} a day`;
+  if (m.kind === 'meridian') return 'Meridian Lookout · Free glass elevator';
   if (m.kind === 'skyTram') return `Sky Tram to ${tramTo(Number(m.ref))} · Free`;
   if (m.kind === 'lodge') return 'Hot chocolate by the fire · Free health refill';
+  if (m.kind === 'harbourHop') return `Free boat to ${HOP_STOPS[HOP_LEGS[Number(m.ref)]!.to]!.name}`;
   if (m.kind === 'coastalFerry') {
     const { from, to } = COASTAL_LEGS[Number(m.ref)]!;
     const destination = from === 1 ? `${COASTAL_STOPS[0].name} or ${COASTAL_STOPS[2].name}` : COASTAL_STOPS[to]!.name;
@@ -388,6 +396,11 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
     const boat = sim.vehicles.find((v) => v.kind === 'speedboat' && !v.removed && !v.driver && v.drivable && v.speed <= 3 &&
       Math.hypot(v.pos.x - CEDAR_LANDING.x, v.pos.z - CEDAR_LANDING.z) <= BOARD_REACH + v.halfW);
     if (boat) out.push(blipOf('cedarLaunch', CEDAR_LANDING.x, CEDAR_LANDING.z, { detail: `${boat.spec.name} · Cedar Harbour west pier` }));
+  }
+  if (me.vehicle?.spec.class !== 'boat' && onPilotRock(me.pos.x, me.pos.z)) {
+    const boat = sim.vehicles.find(v => v.kind === 'dinghy' && !v.removed && !v.driver && v.drivable && v.speed <= 3 &&
+      Math.hypot(v.pos.x - PILOT_DINGHY.x, v.pos.z - PILOT_DINGHY.z) <= BOARD_REACH + v.halfW);
+    if (boat) out.push(blipOf('pilotLaunch', PILOT_DINGHY.x, PILOT_DINGHY.z, { detail: boat.spec.name + ' · East dock' }));
   }
   // Pedestrians waving down the taxi you drive, small.
   if (me.vehicle?.kind === 'taxi' && me.vehicle.driver === me) {
@@ -646,9 +659,9 @@ const ROUTE_ON_ROAD = 12;
 export const ROUTE_NEAR = 20;
 /** Keep the last turn visible at the lodge, tram stations, trail and pier gangways. */
 export function waypointReach(x: number, z: number): number {
-  if (mailDrop(x, z) >= 0) return 1.8;
+  if (mailDrop(x, z) >= 0 || HOP_STOPS.some(s => Math.hypot(s.board.x - x, s.board.z - z) < 1.7)) return 1.8;
   if (rectContains(MARKET.rect, x, z) || (Math.abs(x - BLUE_HOUR.x) <= 2 && Math.abs(z - BLUE_HOUR.z) <= 4)) return 3;
-  return isKestrel(x, z) || pierHead(x, z) || highlineStation(x, z) !== null ? 6 : ROUTE_NEAR;
+  return onPilotRock(x, z) || isKestrel(x, z) || pierHead(x, z) || highlineStation(x, z) !== null ? 6 : ROUTE_NEAR;
 }
 
 function underVault(p: V3): boolean {
@@ -719,7 +732,11 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
   const near = distance < waypointReach(tx, tz);
   const lake = sim.world.layout.plan.name === 'lakefront';
   const walking = lake && !v && !by && distance <= WALK_RANGE;
-  if (v?.spec.class === 'boat' || (near && !walking)) return [from, target];
+  if (v?.spec.class === 'boat') {
+    if (lake && onPilotRock(tx, tz) && pp.x > PILOT_LANDING.x) return [from, ...pilotTrail(PILOT_LANDING, target)];
+    return [from, target];
+  }
+  if (near && !walking) return [from, target];
   if (lake) {
     // A swimmer underneath the ridge cannot enter the trail overhead.
     if (underVault(pp) || (me.character.state === 'swimming' && highlinePinY(sim.world, me, target) === WATER_Y)) return [from, target];
@@ -743,7 +760,9 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
         ?? streets(start, end, yaw);
     };
     const letter = !by && localPlayerId === 0 ? letterDirections(sim, from, target, (p, q) => shortWalk(sim, me, p, q), land) : null;
-    const path = letter ?? pierDirections(sim.world.layout, from, target, land) ?? land(from, target);
+    const mainland = (a: V2, b: V2) => pierDirections(sim.world.layout, a, b, land) ?? land(a, b);
+    const ferry = !v && !by && sim.activities.hopEpoch !== undefined && !sim.activities.busy && !sim.missions.active && !me.wanted.level;
+    const path = letter ?? pilotDirections(from, target, mainland, ferry, j?.kind === 'coastalFerry' ? j : undefined) ?? mainland(from, target);
     // In a wide crossing (Maple over Cartier Canal), the nearest junction can be behind
     // a pedestrian who's already on the outgoing street, beyond either traffic lane.
     if (!v && !by && bends && path.length > 2 && passedJunction(sim.world, from, path[1]!, path[2]!)) path.splice(1, 1);

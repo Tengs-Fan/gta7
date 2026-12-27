@@ -10,6 +10,7 @@ import { CURB_H } from '../../src/world/constants';
 import {
   SOUTHBANK, WEST_BLOCKS, WEST_BOX, YARD_STREETS, WEST_JUNCTIONS, WEST_PARKING, WEST_ROADS, onWestCity, westShore,
 } from '../../src/world/country/westCity';
+import { alderGround, onAlderSand } from '../../src/world/country/alderBeach';
 import { MARKET } from '../../src/world/country/westPlaza';
 import { onSouthLookout, SEAWALL_LENGTH, SEAWALL_LINE, SEAWALL_WALK } from '../../src/world/country/westSeawall';
 import { rectContains } from '../../src/world/layout';
@@ -68,7 +69,7 @@ describe('Southbank · both banks of the harbour share one street network', () =
         for (let i = 0; i <= e.length; i++) {
           const x = n.x + (q.x - n.x) * i / e.length, z = n.z + (q.z - n.z) * i / e.length;
           expect(w.isFree(x, z, 0.35), [x, z].join()).toBe(true);
-          if (!e.crosswalk) expect(w.groundHeight(x, z)).toBeCloseTo(CURB_H, 5);
+          if (!e.crosswalk) expect(w.groundHeight(x, z)).toBeCloseTo(onAlderSand(x, z) ? alderGround(x, z) : CURB_H, 5);
         }
       }
     }

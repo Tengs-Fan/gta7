@@ -13,8 +13,11 @@ import { buildRivetYard } from './rivetYard';
 import { buildNarrows } from './narrows';
 import { buildCedarGardens } from './cedarGardens';
 import { buildCedarPier } from './cedarPier';
+import { buildAnchorage } from './anchorage';
 import { buildLanternLane } from './lanternLane';
+import { buildSteamClock } from './steamClock';
 import { buildWestSkyline } from './westSkyline';
+import { buildWindward } from './windward';
 import { buildHarbourTowers } from './burrardTowers';
 
 export function buildHarbour(view: CountryView): void {
@@ -64,7 +67,12 @@ export function buildHarbour(view: CountryView): void {
   buildRivetYard(view);
   buildNarrows(view);
   buildCedarPier(view);
+  buildAnchorage(view);
   const walls = buildHarbourTowers(view, harbourBuildings);
-  if (walls) buildWestSkyline(view, walls);
+  if (walls) {
+    buildWestSkyline(view, walls);
+    buildWindward(view, walls.glass);
+  }
   buildLanternLane(view);
+  buildSteamClock(view);
 }

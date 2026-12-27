@@ -7,6 +7,7 @@ import { PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
 import {
   WEST_BANK, WEST_KERBS, WEST_EDGE, WEST_JUNCTIONS, WEST_PARKING, WEST_RIM, westRoadDistance,
 } from '../../world/country/westCity';
+import { BEACH_NORTH, BEACH_SOUTH } from '../../world/country/alderBeach';
 import { YARD_LINE } from '../../world/country/inletRoads';
 import { reversed } from '../../world/outline';
 import { SOUTH_LOOKOUTS } from '../../world/country/westSeawall';
@@ -16,6 +17,7 @@ import { GeoBuilder, type RGB } from '../geo';
 import { boulders, rockMaterial } from './hills';
 import type { CountryView } from './index';
 import { boxC, face, type V } from './parts';
+import { buildAlderBeach } from './alderBeach';
 import { buildWestSeawall } from './westSeawall';
 
 const TILE = { kind: 'world', scale: 4 } as const;
@@ -87,6 +89,7 @@ function wharf(g: GeoBuilder): PassRock[] {
   for (let i = 2; i < p.length; i += 2) {
     const x = p[i - 2]!, z = p[i - 1]!, ux = p[i]! - x, uz = p[i + 1]! - z;
     const length = Math.hypot(ux, uz), dx = ux / length, dz = uz / length;
+    if (x < -3710 && z <= BEACH_SOUTH && z + uz >= BEACH_NORTH) continue;
     const bank = WEST_BANK[i / 2 - 1] === 'rock';
     const q = (s: number, d: number, y: number): V => [x + dx * s + dz * d, y, z + dz * s - dx * d];
     const water = WATER_Y + rng.range(0.25, 0.37);
@@ -127,4 +130,5 @@ export function buildWestCity(view: CountryView): void {
   view.add(trim.build(), view.city.wet.patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.81 })), { name: 'southbank-wharves' });
   view.add(boulders(rocks, 1), rockMaterial(view), { name: 'southbank-riprap' });
   buildWestSeawall(view);
+  buildAlderBeach(view);
 }

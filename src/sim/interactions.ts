@@ -6,8 +6,11 @@ import { OPAL_LOOKOUT } from '../world/country/crownRoute';
 import { OPAL_SCOPE } from '../world/country/opalScope';
 import { FIREPLACE, HALL, PLATFORMS } from '../world/country/kestrelVenues';
 import { TRAM_INK, tramPrompt } from './activities/skyTram';
-import { FERRY_INK, ferryPrompt } from './activities/coastalFerry';
+import { MERIDIAN_MARKER, meridianPrompt } from './activities/meridian';
+import { atMeridianDoor } from '../world/country/meridian';
+import { FERRY_INK, ferryPrompt, HOP_INK } from './activities/coastalFerry';
 import { COASTAL_LEGS, hasSoundline } from '../world/coastalFerry';
+import { HOP_STOPS } from '../world/harbourHop';
 import { GANGWAY, WESTWIND } from '../world/westwind';
 import { MARKET } from '../world/country/harbour';
 import { WEST_END } from './westEnd';
@@ -48,7 +51,7 @@ import { WEAPON_ORDER, WEAPONS, weaponKindOf, type WeaponId } from './specs';
 import { HELI_SIGHT } from './wanted';
 
 export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'courier' | 'garage' | 'business' | 'customs' | 'streetRun' | 'epitaph' | 'regatta' | 'monorail'
-  | 'westwind' | 'coastalFerry' | 'skyTram' | 'lodge' | 'lookout'
+  | 'westwind' | 'coastalFerry' | 'harbourHop' | 'skyTram' | 'meridian' | 'lodge' | 'lookout'
   | 'kitchen'
   | 'books'
   | 'hillClimb'
@@ -176,6 +179,7 @@ export class Interactions {
     if (sim.world.layout.plan.name === 'lakefront') {
       if (!sim.multiplayer) {
         this.markers.push(WEST_END);
+        this.markers.push(MERIDIAN_MARKER);
         if (airportOpen(sim)) WESTWIND.forEach((_, i) => {
           const { x, z } = boardingPoint(i);
           this.markers.push({ id: 'westwind_' + i, kind: 'westwind', x, z, radius: 1.65, label: '', color: AIR_INK, ref: String(i), blip: 'westwind' });
@@ -183,6 +187,9 @@ export class Interactions {
         if (hasSoundline(sim.world.layout)) COASTAL_LEGS.forEach(({ board }, i) => {
           // One chart symbol at the two-gate Les Collines landing.
           this.markers.push({ id: 'coastalFerry_' + i, kind: 'coastalFerry', ...board, radius: 1.65, label: '', color: FERRY_INK, ref: String(i), blip: i === 3 ? undefined : 'coastalFerry' });
+        });
+        if (hasSoundline(sim.world.layout)) HOP_STOPS.forEach(({ board }, i) => {
+          this.markers.push({ id: 'harbourHop_' + i, kind: 'harbourHop', ...board, radius: 1.7, label: '', color: HOP_INK, ref: String(i), blip: 'harbourHop' });
         });
         PLATFORMS.forEach(({ board }, i) => {
           this.markers.push({ id: 'skyTram_' + i, kind: 'skyTram', ...board, radius: 1.63, label: '', color: TRAM_INK, ref: String(i), blip: 'skyTram' });
@@ -222,7 +229,9 @@ export class Interactions {
       // Keep E available along the boarding spur after walking through the gate.
       if (m.kind === 'westwind' && Math.abs(m.x - p.pos.x) <= GANGWAY.halfWidth && p.pos.z <= m.z && p.pos.z >= WESTWIND[Number(m.ref)]!.z + GANGWAY.end) return m;
       // (Not from the roof over a shop.)
-      if (d > m.radius || (m.indoors && p.pos.y > 2)) continue;
+      if (d > m.radius) continue;
+      if (m.kind === 'meridian') return atMeridianDoor(p.pos) ? m : null;
+      if (m.indoors && p.pos.y > 2) continue;
       // The ledge below the deck is also inside the instrument's horizontal reach.
       if (m.ref === 'opal' && (!inPlanRect(OPAL_LOOKOUT.frame, OPAL_LOOKOUT.rect, p.pos.x, p.pos.z) || Math.abs(p.pos.y - OPAL_LOOKOUT.y) > 0.4)) continue;
       if (!m.indoors && m.kind !== 'goods') return m;
@@ -264,8 +273,9 @@ export class Interactions {
       return this.startBlock(slot, false) ?? m.label;
     }
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
-    if (m.kind === 'coastalFerry') return ferryPrompt(sim, slot, Number(m.ref));
+    if (m.kind === 'coastalFerry' || m.kind === 'harbourHop') return ferryPrompt(sim, slot, Number(m.ref), m.kind === 'harbourHop');
     if (m.kind === 'skyTram') return tramPrompt(sim, slot, Number(m.ref));
+    if (m.kind === 'meridian') return meridianPrompt(sim, slot);
     if (m.kind === 'lookout') {
       if (this.lookout) return 'Press E to leave the telescope';
       if (m.ref === 'opal' && mailState(sim)?.stage === 'scope') return 'Press E to compare the windmills with your postcard';
@@ -468,10 +478,14 @@ export class Interactions {
         readEpitaph(sim, slot, Number(m.ref));
         break;
       case 'coastalFerry':
-        sim.activities.boardFerry(m.ref);
+      case 'harbourHop':
+        sim.activities.boardFerry(m.kind === 'harbourHop' ? 'hop:' + m.ref : m.ref);
         break;
       case 'skyTram':
         sim.activities.boardTram(m.ref);
+        break;
+      case 'meridian':
+        sim.activities.boardMeridian();
         break;
       case 'lookout':
         this.lookout = this.lookout ? false : m.ref === 'opal' ? 'opal' : 'kestrel';

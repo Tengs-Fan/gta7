@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { boot, newGame, type Api } from './helpers';
-import { QUAY } from '../../src/world/country/harbour';
+import { PILOT_BOX } from '../../src/world/country/pilotRock';
 
 test('map mist follows travel outside the map, persists and leaves mission guidance visible', async ({ page }) => {
   const errors = await boot(page, '/?intro=0', { plan: 'city' });
@@ -24,7 +24,7 @@ test('map mist follows travel outside the map, persists and leaves mission guida
     const k = Math.min((innerWidth - 80) / (b.beachEndX - west + 360), base / Math.sqrt(1.5));
     const { x, z } = sim.world.layout.pois.find((p: Api) => p.kind === kind);
     return { x, z, px: innerWidth / 2 + (x - cx) * k, py: innerHeight / 2 + (z - cz) * k };
-  }, { kind, west: QUAY.minX });
+  }, { kind, west: PILOT_BOX.minX });
   const hospital = await poi('hospital');
   const lou = await poi('contactLou');
   await open();

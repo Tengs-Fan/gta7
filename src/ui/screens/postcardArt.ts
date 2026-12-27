@@ -1,5 +1,5 @@
 // The album preview and the downloaded prints use the same artwork.
-import { COAST, POSTCARDS } from '../../render/postcards';
+import { COAST, PACIFIC, POSTCARDS, tourOf } from '../../render/postcards';
 import { drawStamp } from './postmarks';
 
 const W = 1500, H = 800;
@@ -58,7 +58,7 @@ function clue(c: CanvasRenderingContext2D, id: number): void {
   const place = POSTCARDS[id];
   c.fillStyle = RED;
   c.font = 'bold 38px Rajdhani';
-  c.fillText('Nº ' + number(id) + '     /     SAINT-AZUR', 82, 126);
+  c.fillText('Nº ' + number(id) + '     /     ' + (tourOf(id) === PACIFIC ? PACIFIC.print : COAST.print), 82, 126);
   c.fillStyle = INK;
   c.font = '84px Anton';
   c.fillText(place.title, 80, 284, 799);
@@ -104,7 +104,7 @@ function print(c: CanvasRenderingContext2D, id: number, photo: Photo, time: stri
   c.fillText(place.title, 34, 756);
   c.fillStyle = SEA;
   c.textAlign = 'right';
-  c.fillText('Nº ' + number(id) + '    /    SAINT-AZUR', 1210, 756);
+  c.fillText('Nº ' + number(id) + '    /    ' + (tourOf(id) === PACIFIC ? PACIFIC.print : COAST.print), 1210, 756);
   c.textAlign = 'left';
   drawStamp(c, id, 1246, 50, 216);
   postmark(c, 1383, 346, 150, time);
@@ -141,12 +141,11 @@ export function contactSheet(photos: ReadonlyMap<number, { image: ImageBitmap; t
   c.fillRect(0, 0, sheet.width, sheet.height);
   c.fillStyle = PAPER;
   c.font = '142px Anton';
-  c.fillText(tour === COAST ? 'SAINT-AZUR' : 'HIGH COUNTRY', 56, 191);
+  c.fillText(tour.print, 56, 191);
   c.textAlign = 'right';
   c.fillStyle = '#89d8bf';
   c.font = 'bold 62px Rajdhani';
-  const subtitle = tour === COAST ? 'EIGHT POSTCARDS     /     FROM THE PIER TO THE PACIFIC' : 'FOUR POSTCARDS     /     FROM THE SEA CAVES TO THE SKY';
-  c.fillText(subtitle, sheet.width - 56, 187);
+  c.fillText(tour.subtitle, sheet.width - 56, 187, sheet.width * 0.58);
   const card = document.createElement('canvas');
   for (let i = 0; i < tour.count; i++) {
     const id = tour.first + i;
