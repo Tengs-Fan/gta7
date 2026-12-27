@@ -292,6 +292,36 @@ describe('joining a room whose slot is taken, and taking it over', () => {
 });
 
 describe('losing the server and reconnecting (VAL-MPCL-006, unit)', () => {
+  it('keeps a fallen lamp out of the predicted path on impact and after reconnecting', () => {
+    const clock = new VirtualClock();
+    const mgr = testManager({ sim: { ambient: false, startHour: 5 } });
+    const a = makeClient(mgr, clock);
+    run(mgr, clock, [a], 0.5);
+    const sim = mgr.room('r')!.sim;
+    const collider = (w: StaticWorld, i: number) => w.grid.colliders[w.propColliders[i]!]!;
+    const lamp = sim.world.layout.props.findIndex(p => p.kind === 'lamp');
+    const cow = sim.world.layout.props.findIndex(p => p.kind === 'cow');
+    const car = sim.spawnVehicle('sedan', 0, 0, 0);
+    for (const i of [lamp, cow]) sim.onPropBroken(collider(sim.world, i), car);
+    run(mgr, clock, [a], 0.6);
+    const check = (client: NetClient, dawn: boolean) => {
+      for (const w of [sim.world, client.mirror.world, client.predictor.sim.world]) {
+        expect(collider(w, lamp).broken).toBe(true);
+        expect(collider(w, cow).broken).toBe(!dawn);
+      }
+    };
+    check(a, false);
+    a.close();
+    const b = makeClient(mgr, clock);
+    run(mgr, clock, [b], 0.6);
+    check(b, false);
+    sim.clock.set(6.2);
+    run(mgr, clock, [b], 0.6);
+    check(b, true);
+    b.close();
+    mgr.closeAll();
+  });
+
   it('a closed connection reports "lost" at once, a silent one within 3 s; a new client joins the room again', () => {
     const clock = new VirtualClock();
     const mgr = testManager({ dev: true });

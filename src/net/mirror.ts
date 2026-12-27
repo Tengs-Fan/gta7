@@ -20,7 +20,6 @@ import {
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import type { ActivitiesView, CombatView, InteractionsView, MissionView, PlayerView, ViewState, WantedView } from '../sim/viewState';
 import { clearWeather } from '../sim/weather';
-import type { StaticCollider } from '../world/colliders';
 import type { StaticWorld } from '../world/staticWorld';
 import { emptySample, MotionTrack, RenderClock, type MotionSample } from './interp';
 import { multiplayerInteractions } from './mpPlaces';
@@ -121,6 +120,8 @@ export interface RawGroups {
 
 export interface MirrorOptions {
   world: StaticWorld;
+  /** Local movement uses a separate collision grid. A fallen prop must clear both. */
+  predictionWorld?: StaticWorld;
   /** Muzzle-in-wall checks (the renderer's muzzle flash): a Sim's CombatSystem over the same world. */
   combat?: CombatView;
   tickRate?: number;
@@ -206,7 +207,7 @@ export class Mirror implements ViewState {
    * server's own event (which has the direction) normally plays first; this plays it at that tick if the event is lost.
    */
   private readonly pendingBroken: Array<{ index: number; tick: number }> = [];
-  private readonly colliderOfProp = new Map<number, StaticCollider>();
+  private readonly predictionWorld?: StaticWorld;
   private readonly scratch: MotionSample = emptySample(0);
   private snapTime = 0;
   /** Shots of the local player shown at once from the prediction, until the server's own event for them arrives. */
@@ -223,7 +224,7 @@ export class Mirror implements ViewState {
     });
     this.tickRate = opts.tickRate ?? 60;
     this.renderClock = new RenderClock(this.tickRate, opts.delayTicks ?? 7);
-    for (const c of this.world.grid.colliders) if (c.breakable && c.propIndex >= 0) this.colliderOfProp.set(c.propIndex, c);
+    this.predictionWorld = opts.predictionWorld;
     const home = this.world.layout.pois.find((p) => p.id === 'safehouse');
     this.placeholder = new Character(0, 'player', home?.x ?? 0, this.world.groundHeight(home?.x ?? 0, home?.z ?? 0), home?.z ?? 0, PLACEHOLDER_LOOK);
     this.me = new NetPlayer(0, this.placeholder);
@@ -633,14 +634,20 @@ export class Mirror implements ViewState {
    */
   private dawn(before: number): void {
     const up = cowsAtDawn(this.world, before, this.clock.hours);
+    if (this.predictionWorld) cowsAtDawn(this.predictionWorld, before, this.clock.hours);
     for (const i of up) this.broken.delete(i);
     if (up.length > 0) this.emit('propsRestored', { indices: up });
   }
 
   private breakLocal(i: number): void {
     this.broken.add(i);
-    const c = this.colliderOfProp.get(i);
-    if (c) this.world.breakCollider(c);
+    this.breakProp(this.world, i);
+    if (this.predictionWorld) this.breakProp(this.predictionWorld, i);
+  }
+
+  private breakProp(world: StaticWorld, i: number): void {
+    const c = world.grid.colliders[world.propColliders[i]!];
+    if (c) world.breakCollider(c);
   }
 
   private applyHolds(holds: ReadonlyArray<readonly [number, 'NS' | 'EW']>): void {
