@@ -81,6 +81,7 @@ export const ZONE_PREP: Readonly<Record<string, string>> = {
   'Opal Crossing': 'on Opal Crossing',
   'Glass Inlet': 'in Glass Inlet',
   'Kiln Point': 'at Kiln Point',
+  Southbank: 'in Southbank',
   'Marine Works': 'at Marine Works',
 };
 

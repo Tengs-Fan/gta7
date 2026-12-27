@@ -9,6 +9,7 @@ import { CROWN } from '../../../src/world/country/crown';
 import { FALLS_BRIDGE } from '../../../src/world/country/fallsWalk';
 import { CEDAR_PIER, HARBOUR, NARROWS } from '../../../src/world/country/harbour';
 import { GLASS_INLET, KILN_POINT, SLIPWAY } from '../../../src/world/country/inlet';
+import { SOUTHBANK } from '../../../src/world/country/westCity';
 import { KESTREL, KESTREL_BRIDGE } from '../../../src/world/country/kestrel';
 import { RAVEN } from '../../../src/world/country/raven';
 import { EAST_ELM } from '../../../src/world/eastElm';
@@ -26,7 +27,7 @@ export function zoneNames(world: StaticWorld): string[] {
   zones.add(VALLEY_NAME);
   for (const p of world.layout.country.plots) zones.add(p.name);
   // All street plans share one speech bank. The legacy grids omit the western decks.
-  for (const name of [EAST_ELM, CROWN, FALLS_BRIDGE, HARBOUR, GLASS_INLET, KILN_POINT, RAVEN, KESTREL, KESTREL_BRIDGE, CEDAR_PIER, NARROWS, SLIPWAY]) zones.add(name);
+  for (const name of [EAST_ELM, CROWN, FALLS_BRIDGE, HARBOUR, GLASS_INLET, KILN_POINT, SOUTHBANK, RAVEN, KESTREL, KESTREL_BRIDGE, CEDAR_PIER, NARROWS, SLIPWAY]) zones.add(name);
   return [...zones];
 }
 
