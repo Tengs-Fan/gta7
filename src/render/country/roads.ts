@@ -10,7 +10,9 @@ import { CROSSWALK_W, LANE_W } from '../../world/constants';
 import { onCountyLand } from '../../world/country';
 import { CROWN_EAST } from '../../world/country/crownRoute';
 import { narrowsRise, SPAN, SPAN_STEP } from '../../world/country/narrows';
-import { mkRect } from '../../world/layout';
+import { westBridgeAt, westRise, westSections } from '../../world/country/westBridges';
+import { WEST_BOX, WEST_BRIDGES, WEST_ROADS } from '../../world/country/westCity';
+import { mkRect, rectContains } from '../../world/layout';
 import type { RoadNode } from '../../world/roads';
 import { quadLine } from '../city/shared';
 import { setGroundAttribute, type GroundRange } from '../city/surfaces';
@@ -21,6 +23,7 @@ import { SPILL, withDirtScan } from './dirt';
 import { serviceMarkings } from './gasGrits';
 import { withHighway, withWornPaint } from './highway';
 import { SHOULDER } from './land';
+import { southbankPaint } from './westCity';
 
 /** Heights (m) of the asphalt and the paint over the flush ground. */
 const ASPHALT_Y = 0.012;
@@ -56,10 +59,9 @@ interface Vertex {
 export function buildCountryRoads(view: CountryView): void {
   const roads = view.world.roads;
   const surfaces = view.city.ground;
-  const asphalt = new GeoBuilder(false);
-  const ranges: GroundRange[] = [];
-  const white = new GeoBuilder(false);
-  const yellow = new GeoBuilder(false);
+  // Keep the extra city blocks and bridge markings out of the draws for the rest of the county.
+  const batch = () => ({ asphalt: new GeoBuilder(false), ranges: [] as GroundRange[], white: new GeoBuilder(false), yellow: new GeoBuilder(false) });
+  const county = batch(), southbank = batch();
   const uv = { kind: 'world', scale: surfaces.tile('road') } as const;
   const gravel = new GeoBuilder(false);
   const gravelIn: number[] = [];
@@ -69,6 +71,8 @@ export function buildCountryRoads(view: CountryView): void {
   // A gateway's own box in the city reaches as far west as the avenue it stands on is wide.
   const avenue = view.world.layout.vLines[0]!.width / 2;
   for (const { road, nodes } of roads.outerRoads) {
+    const urban = WEST_ROADS.includes(road);
+    const { asphalt, ranges, white, yellow } = urban ? southbank : county;
     const half = road.width / 2;
     // The road in runs between its junctions (and gateways), each a chain of straight stretches through bends.
     let run: RoadNode[] = [roads.nodes[nodes[0]!]!];
@@ -82,7 +86,8 @@ export function buildCountryRoads(view: CountryView): void {
       }
     }
     for (const r of runs) {
-      const pts = runVertices(r, road.radii.slice(nodes.indexOf(r[0]!.id)), roads.isBend.bind(roads));
+      // Match Southbank's mitred kerbs at every bend. The rural roads have rounded gravel shoulders.
+      const pts = runVertices(r, urban ? [] : road.radii.slice(nodes.indexOf(r[0]!.id)), roads.isBend.bind(roads));
       const first = r[0]!;
       const last = r[r.length - 1]!;
       // Start and end at a junction's box: a county junction's pad, a gateway's own box in the city.
@@ -97,7 +102,7 @@ export function buildCountryRoads(view: CountryView): void {
       const pieces = pass ? [[s0, west], [east, s1]] as const : [[s0, s1]] as const;
       for (const [a, b] of pieces) {
         ribbon(asphalt, ranges, pts, a, b, -half, half, ASPHALT_Y, uv);
-        for (const [o0, o1] of [[-half - SHOULDER_OUT, -half + 0.05], [half - 0.05, half + SHOULDER_OUT]] as const) shoulder(gravel, gravelIn, land, pts, a, b, o0, o1, dirtUv.scale);
+        if (!urban) for (const [o0, o1] of [[-half - SHOULDER_OUT, -half + 0.05], [half - 0.05, half + SHOULDER_OUT]] as const) shoulder(gravel, gravelIn, land, pts, a, b, o0, o1, dirtUv.scale);
         for (const o of [-(half - 0.35), half - 0.35]) line(white, pts, a, b, o, 0.1, false);
       }
       const centre = s0 + CROSSWALK_W;
@@ -119,23 +124,28 @@ export function buildCountryRoads(view: CountryView): void {
   // A pad on every county junction.
   for (const n of roads.nodes.slice(roads.gridNodeCount)) {
     if (roads.isBend(n)) continue;
-    asphalt.flat(n.x - n.halfX, n.z - n.halfZ, n.x + n.halfX, n.z + n.halfZ, ASPHALT_Y, uv);
-    padShoulders(gravel, gravelIn, land, n, dirtUv.scale);
+    const urban = rectContains(WEST_BOX, n.x, n.z);
+    (urban ? southbank : county).asphalt.flat(n.x - n.halfX, n.z - n.halfZ, n.x + n.halfX, n.z + n.halfZ, ASPHALT_Y, uv);
+    if (!urban) padShoulders(gravel, gravelIn, land, n, dirtUv.scale);
   }
   const roadMat = withHighway(surfaces.patch(view.city.wet.patch(surfaces.material('road')), 'road'));
   roadMat.polygonOffset = true;
   roadMat.polygonOffsetFactor = -1;
   roadMat.polygonOffsetUnits = -1;
-  view.add(setGroundAttribute(asphalt.build(), ranges), roadMat, { name: 'country-roads', split: false });
   const gravelMat = withDirtScan(surfaces.patch(view.city.wet.patch(surfaces.material('plain', 'dirt'), true), 'plain'), true, GRAVEL_TONE);
   gravelMat.polygonOffset = true;
   gravelMat.polygonOffsetFactor = -1;
   gravelMat.polygonOffsetUnits = -1;
   view.add(setGroundAttribute(gravel.build(), [{ start: 0, end: gravelIn.length, fill: (() => { let i = 0; return (_x, _y, _z, out) => out.fill(gravelIn[i++]!); })() }]), gravelMat, { name: 'country-shoulders', split: false });
   const paint = (color: number) => withWornPaint(view.city.wet.patch(new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
-  view.add(white.build(), paint(0xe6e6e0), { name: 'country-markings-white', split: false });
-  serviceMarkings(yellow);
-  view.add(yellow.build(), paint(0xe8b923), { name: 'country-markings-yellow', split: false });
+  const whiteMat = paint(0xe6e6e0), yellowMat = paint(0xe8b923);
+  serviceMarkings(county.yellow);
+  southbankPaint(southbank.white);
+  for (const [key, { asphalt, ranges, white, yellow }] of [['country', county], ['southbank', southbank]] as const) {
+    view.add(setGroundAttribute(asphalt.build(), ranges), roadMat, { name: key + '-roads', split: false });
+    view.add(white.build(), whiteMat, { name: key + '-markings-white', split: false });
+    view.add(yellow.build(), yellowMat, { name: key + '-markings-yellow', split: false });
+  }
 }
 
 /** A run's vertices with their mitred right normals and distances along it, and the curves' own between them; `radii` from the run's first stretch on. */
@@ -191,7 +201,8 @@ function at(pts: Vertex[], s: number, o: number): { x: number; y: number; z: num
   const t = (s - a.s) / (b.s - a.s);
   const x = a.x + (b.x - a.x) * t + (a.rx + (b.rx - a.rx) * t) * o;
   const z = a.z + (b.z - a.z) * t + (a.rz + (b.rz - a.rz) * t) * o;
-  return { x, y: z >= SPAN.minZ && z <= SPAN.maxZ ? narrowsRise(x) : 0, z, k };
+  const deck = westBridgeAt(x, z);
+  return { x, y: deck ? westRise(deck, z) : z >= SPAN.minZ && z <= SPAN.maxZ ? narrowsRise(x) : 0, z, k };
 }
 
 /**
@@ -207,6 +218,11 @@ function ribbon(g: GeoBuilder, ranges: GroundRange[], pts: Vertex[], s0: number,
     // Pacific Way crosses in a single straight stretch. Follow the curved deck between the two ends.
     if (a.x <= SPAN.minX && b.x >= SPAN.maxX && a.z === b.z && a.z >= SPAN.minZ && a.z <= SPAN.maxZ) {
       for (let x = SPAN.minX; x <= SPAN.maxX; x += SPAN_STEP) cuts.push(a.s + x - a.x);
+    }
+    if (a.x === b.x) for (const span of WEST_BRIDGES) {
+      if (span.x !== a.x || a.z > span.rect.minZ || b.z < span.rect.maxZ) continue;
+      westSections(span, z => cuts.push(a.s + z - a.z));
+      cuts.push(a.s + span.rect.maxZ - a.z);
     }
     for (const [p, q] of [[a.x, b.x], [a.z, b.z]] as const) {
       for (let c = Math.ceil(Math.min(p, q) / COUNTRY_CELL) * COUNTRY_CELL; c < Math.max(p, q); c += COUNTRY_CELL) {

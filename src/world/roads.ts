@@ -10,6 +10,7 @@ import { COUNTRY_SPEED, laneEnd, slotOf, STOP_SIGNS, type CountryGraph, type Cou
 import { DIR_VECTORS, hashInts, mkRect, rectContains, roadFrom, type CityLayout, type Rect, type RoadLine } from './layout';
 import { lineCum, lineLength, nearestOnLine, offsetLine, reversed, simplify, subLine } from './outline';
 import type { Street } from './streets';
+import { WEST_BOX, WEST_BRIDGES, WEST_HALF, onWestStreet } from './country/westCity';
 
 export type Dir = 0 | 1 | 2 | 3; // N E S W
 export type Axis = 'NS' | 'EW';
@@ -864,6 +865,9 @@ export class RoadNetwork {
   /** Off the city: on the land, the links' mouths through the promenade; beyond it, the county's roads. */
   private isOnOuterRoad(x: number, z: number): boolean {
     const b = this.layout.bounds;
+    if (rectContains(WEST_BOX, x, z) && this.layout.plan.name === 'lakefront') {
+      return onWestStreet(x, z) || WEST_BRIDGES.some(b => z <= b.rect.maxZ && Math.abs(b.x - x) <= WEST_HALF);
+    }
     if (x >= b.landMinX && x <= b.beachEndX && z >= b.landMinZ && z <= b.landMaxZ) return this.mouths.some((r) => rectContains(r, x, z));
     const { segs, discs, bounds } = this.outerSurface;
     if (!rectContains(bounds, x, z)) return false;
@@ -888,6 +892,8 @@ function outerSurface(nodes: readonly RoadNode[], graph: CountryGraph): { segs: 
   for (const link of graph.links) {
     const a = nodes[link.a]!;
     const b = nodes[link.b]!;
+    // The southern island has its own segment index. Keep the approaches from the north in both.
+    if (rectContains(WEST_BOX, a.x, a.z)) continue;
     const half = link.road.width / 2;
     segs.push(a.x, a.z, b.x, b.z, half);
     bounds.minX = Math.min(bounds.minX, a.x - half, b.x - half);
@@ -895,7 +901,7 @@ function outerSurface(nodes: readonly RoadNode[], graph: CountryGraph): { segs: 
     bounds.maxX = Math.max(bounds.maxX, a.x + half, b.x + half);
     bounds.maxZ = Math.max(bounds.maxZ, a.z + half, b.z + half);
   }
-  for (const v of graph.vertices) if (v.half > 0) discs.push(v.x, v.z, v.half);
+  for (const v of graph.vertices) if (v.half > 0 && !rectContains(WEST_BOX, v.x, v.z)) discs.push(v.x, v.z, v.half);
   return { segs: Float64Array.from(segs), discs: Float64Array.from(discs), bounds };
 }
 

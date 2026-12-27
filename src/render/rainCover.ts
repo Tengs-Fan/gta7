@@ -8,7 +8,10 @@ import { NARROWS, narrowsRise } from '../world/country/narrows';
 import { bridgeHeight, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
 import { HALL, PLATFORMS } from '../world/country/kestrelVenues';
 import { LODGE } from '../world/country/kestrelRoute';
+import { WEST_BUILDINGS } from '../world/country/westBlocks';
 import { harbourBuildings } from '../world/country/harbour';
+import { westBridgeAt, westRise } from '../world/country/westBridges';
+import { SOUTHBANK } from '../world/country/westCity';
 import { LANE, NOODLES } from '../world/country/lanternLane';
 import { FERRY_EAVES } from '../world/country/southCove';
 import { SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
@@ -61,6 +64,10 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL, overhangs?:
     cover(HALL, { minX: -16, minZ: -9, maxX: 16, maxZ: 9 }, LODGE.y + 8);
     for (const p of PLATFORMS) cover(p.frame, { minX: -7.48, maxX: 7.48, minZ: -5.7, maxZ: 5.7 }, p.y + 8.65);
     for (const b of harbourBuildings) cover(IDENTITY, b, b.h);
+    for (const b of WEST_BUILDINGS) {
+      cover(IDENTITY, b, b.h);
+      for (const step of b.tiers) cover(IDENTITY, step, step.h);
+    }
     edge(IDENTITY, NOODLES.canopy, NOODLES.clearance + 0.55);
     edge(IDENTITY, LANE.loftRoof, CURB_H + 3.37);
     edge(IDENTITY, FERRY_EAVES, 3.65);
@@ -76,11 +83,12 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL, overhangs?:
     for (let k = 0; k < SILOS.count; k++) drum(SILOS.x + (2 * k + 1 - SILOS.count) * SILOS.r, SILOS.z, SILOS.r, 32);
   }
   for (const d of L.decks) {
-    if (d.name === NARROWS || d.name === KESTREL_BRIDGE || d.name === FALLS_BRIDGE) {
+    const span = d.name === SOUTHBANK && d.bridge ? westBridgeAt(d.rect.minX, d.rect.minZ) : undefined;
+    if (span || d.name === NARROWS || d.name === KESTREL_BRIDGE || d.name === FALLS_BRIDGE) {
       squaresOfRect(grid, d.frame, d.rect, (k) => {
         const x = map.minX + (k % width + 0.5) * cell, z = map.minZ + (Math.floor(k / width) + 0.5) * cell;
         const y = d.name === FALLS_BRIDGE ? bridgeLevel(localX(d.frame, x, z))
-          : d.y + (d.name === NARROWS ? narrowsRise(x) : bridgeHeight(z));
+          : d.y + (span ? westRise(span, z) : d.name === NARROWS ? narrowsRise(x) : bridgeHeight(z));
         map.data[k] = Math.max(map.data[k]!, y);
       });
     } else cover(d.frame, d.rect, d.y);

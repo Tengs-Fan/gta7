@@ -106,8 +106,9 @@ Every 10 s the server also logs one line per room, for example:
 
 ### Protocol
 
-`src/net/protocol.ts` (pure TypeScript, shared by server and browser). One binary frame per message:
-`u8 0x47 ('G'), u8 version (10), u8 type`, then the body. Messages:
+The server and browser share `PROTOCOL_VERSION` in `src/net/protocol.ts`. They must agree on the static world as well as the wire format because clients predict movement and collisions locally.
+
+Each message occupies one binary frame with the header `u8 0x47 ('G'), u8 version, u8 type` followed by the body.
 
 | Type | Direction | Body |
 |---|---|---|

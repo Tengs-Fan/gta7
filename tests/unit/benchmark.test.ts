@@ -66,7 +66,7 @@ describe('High graphics test', () => {
     vi.stubGlobal('window', {});
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      if (elapsed >= 217_000) throw new Error('High test ran longer than its advertised three and a half minutes.');
+      if (elapsed >= 247_000) throw new Error('High test ran longer than its advertised four minutes.');
       const { player: input, ui } = driver.read();
       if (ui.camera) cameraCtl.cameraKey(sim);
       const aim = cameraCtl.rayFor();
@@ -87,6 +87,10 @@ describe('High graphics test', () => {
         const { label } = segment;
         labels.push(label);
         expect(segment.valid, label).toBe(true);
+        if (label === 'southbank-drive') {
+          expect(segment.westMetres).toBeGreaterThan(105);
+          expect(sim.world.zoneName(sim.playerPos().x, sim.playerPos().z)).toBe('Southbank');
+        }
         if (label === 'narrows-drive' || label === 'driver-narrows') {
           expect(segment.westMetres).toBeGreaterThan(185);
           expect(segment.westMetres).toBeLessThan(210);
@@ -146,6 +150,7 @@ describe('High graphics test', () => {
       expect(labels).toHaveLength(COUNT);
       expect(labels.slice(-9, -5)).toEqual(['driver-east-elm', 'driver-narrows', 'crown-drive', 'opal-lake']);
       expect(labels).toEqual(expect.arrayContaining(['kestrel-drive', 'kestrel-tram', 'kestrel-lodge']));
+      expect(labels.filter(l => l.startsWith('southbank-'))).toEqual(['southbank-bridge', 'southbank-hall', 'southbank-rain', 'southbank-drive']);
       expect(labels.filter(l => l.startsWith('flight-'))).toHaveLength(5);
       expect(sim.activities.busy).toBe(false);
     } finally {

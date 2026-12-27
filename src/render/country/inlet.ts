@@ -119,7 +119,7 @@ function banks(g: GeoBuilder): PassRock[] {
   for (const s of INLET_SLIPS) for (const x of [s.minX + 0.36, s.maxX - 0.36]) {
     for (const z of [s.minZ + 0.45, s.minZ + 8]) mooring(g, x, z);
   }
-  return rocks;
+  return rocks.filter(p => p.z < 490 || Math.min(Math.abs(p.x + 3564), Math.abs(p.x + 3428)) > 10);
 }
 
 export function buildInlet(view: CountryView): void {
@@ -143,6 +143,7 @@ export function buildInlet(view: CountryView): void {
       for (const offset of [-8.5, 5.5]) trim.flat(x + offset, z + j, x + offset + 3, z + j + 0.49, 0.03, PAVING, SHELL);
       const a = north ? -8.5 : 5.5;
       trim.flat(x + j, z + a, x + j + 0.49, z + a + 3, 0.03, PAVING, SHELL);
+      if (z > 490) trim.flat(x + j, z + 5.5, x + j + 0.49, z + 8.5, 0.03, PAVING, SHELL);
     }
   }
   const rocks = banks(trim);

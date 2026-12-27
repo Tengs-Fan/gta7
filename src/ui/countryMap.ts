@@ -8,6 +8,7 @@ import type { Store } from '../world/country/places';
 import { KESTREL_BOX } from '../world/country/kestrel';
 import { QUAY } from '../world/country/harbour';
 import { INLET_BOX } from '../world/country/inlet';
+import { WEST_BOX } from '../world/country/westCity';
 import { LOOKOUT } from '../world/country/hills';
 import { countyPatches, type PatchKind } from '../world/country/patches';
 import { COVE_GRAVEL, FERRY_APRON, FERRY_BUMPERS, FERRY_EAVES, FERRY_PILES, FERRY_SLIP } from '../world/country/southCove';
@@ -200,7 +201,7 @@ export function woodland(ctx: Ctx, layout: CityLayout, k: number, west: boolean)
       const pine = p.kind === 'pine', shrub = p.kind === 'bush', orchard = p.kind === 'orchardTree';
       if (!pine && !orchard && !shrub && p.kind !== 'tree') continue;
       const { x, z } = p;
-      if ((x < INLET_BOX.maxX) !== west || (!belt && !rectContains(view, x, z))) continue;
+      if ((x < INLET_BOX.maxX || rectContains(WEST_BOX, x, z)) !== west || (!belt && !rectContains(view, x, z))) continue;
       const inBelt = !!grove && !shrub && rectContains(grove, x, z);
       if (inBelt !== belt) continue;
       if (shrub && k < 0.6) continue;

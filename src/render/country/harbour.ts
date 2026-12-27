@@ -8,10 +8,13 @@ import { GeoBuilder } from '../geo';
 import type { CountryView } from './index';
 import { buildRavenHead } from './raven';
 import { buildInlet } from './inlet';
+import { buildWestCity } from './westCity';
+import { buildWestBridges } from './westBridges';
 import { buildNarrows } from './narrows';
 import { buildCedarGardens } from './cedarGardens';
 import { buildCedarPier } from './cedarPier';
 import { buildLanternLane } from './lanternLane';
+import { buildWestSkyline } from './westSkyline';
 import { buildHarbourTowers } from './burrardTowers';
 
 export function buildHarbour(view: CountryView): void {
@@ -57,8 +60,11 @@ export function buildHarbour(view: CountryView): void {
   });
   buildRavenHead(view);
   buildInlet(view);
+  buildWestCity(view);
+  buildWestBridges(view);
   buildNarrows(view);
   buildCedarPier(view);
-  buildHarbourTowers(view, harbourBuildings);
+  const walls = buildHarbourTowers(view, harbourBuildings);
+  if (walls) buildWestSkyline(view, walls);
   buildLanternLane(view);
 }

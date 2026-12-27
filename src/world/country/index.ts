@@ -17,6 +17,7 @@ import { beachHeight, countyCoast, inlandRects, islandCoast, SHELF_RECTS, SHORE_
 import { buildFarms, noFarms, type CountyFarms } from './farms';
 import { Centreline } from './centreline';
 import { harbourRoads, layHarbour, QUAY } from './harbour';
+import { WEST_BOX, WEST_CORNERS, WEST_ROADS } from './westCity';
 import { buildHills } from './hills';
 import { buildOddities, noOddities, type CountyOddities } from './oddities';
 import { buildLakeland, noLakeland, type CountyLakeland } from './lakeland';
@@ -436,7 +437,10 @@ export function countryGraph(layout: CityLayout, roads: readonly CountryRoad[]):
     }
     return ids;
   });
-  for (const v of vertices) if (v.links.length >= 3 || (v.x <= QUAY.maxX && v.z <= QUAY.maxZ)) v.half = Math.max(...v.links.map((l) => links[l]!.road.width / 2));
+  for (const v of vertices) {
+    const corner = (v.x <= QUAY.maxX && v.z <= QUAY.maxZ) || WEST_CORNERS.some(([x, z]) => v.x === x && v.z === z);
+    if (v.links.length >= 3 || corner) v.half = Math.max(...v.links.map((l) => links[l]!.road.width / 2));
+  }
   const junctions = Object.fromEntries(Object.entries(COUNTY_JUNCTIONS).map(([name, [x, z]]) => [name, nodeAt(x, z)])) as Record<CountyJunction, number>;
   return { vertices, links, roadNodes, gateways, junctions };
 }
@@ -577,11 +581,9 @@ export function buildCountry(layout: CityLayout): void {
       const top = Math.max(...v.links.map((l) => graph.links[l]!.road.priority));
       for (const l of v.links) {
         const link = graph.links[l]!;
-        const other = link.a === v.id ? link.b : link.a;
-        const o = nodeXZ(layout, graph, other);
-        // Traffic coming in along this arm travels the other way.
+        if (WEST_ROADS.includes(link.road)) continue;
         const kind = !stops.has(v.id) ? 'signal' : link.road.priority < top ? 'stopSign' : 'lamp';
-        signalHead(layout, v.id, (slotOf(o.x - v.x, o.z - v.z) + 2) % 4, v.x, v.z, v.half, v.half, kind);
+        armHead(layout, v, link, kind);
       }
     }
   };
@@ -612,6 +614,21 @@ export function buildCountry(layout: CityLayout): void {
   }
 }
 
+/** Append only new arms, including the two added to Foundry Crescent, after the existing prop range. */
+export function addWestSignals(layout: CityLayout): void {
+  const graph = layout.country.graph;
+  for (const v of graph.vertices) if (v.links.length >= 3) for (const i of v.links) {
+    const link = graph.links[i]!;
+    if (WEST_ROADS.includes(link.road)) armHead(layout, v, link, 'signal');
+  }
+}
+
+function armHead(layout: CityLayout, v: OuterVertex, link: OuterLink, kind: 'signal' | 'stopSign' | 'lamp'): void {
+  const other = nodeXZ(layout, layout.country.graph, link.a === v.id ? link.b : link.a);
+  // Traffic coming in along this arm travels the other way.
+  signalHead(layout, v.id, (slotOf(other.x - v.x, other.z - v.z) + 2) % 4, v.x, v.z, v.half, v.half, kind);
+}
+
 /** A node's place: a grid node's line crossing, or a county vertex. */
 export function nodeXZ(layout: CityLayout, graph: CountryGraph, id: number): { x: number; z: number } {
   const first = (layout.n + 1) * (layout.n + 1);
@@ -631,7 +648,8 @@ function signalHead(layout: CityLayout, node: number, dir: number, x: number, z:
   const tz = dir === 2 ? 1 : dir === 0 ? -1 : 0;
   // On a gateway's sidewalk corner, at the kerb's height; in the county, on its ground.
   const rot = kind === 'lamp' ? Math.atan2(x - px, z - pz) : Math.atan2(-tx, -tz);
-  const p = addProp(layout, kind, px, pz, rot, 1, px > QUAY.maxX && px < layout.bounds.landMinX ? countryGround(layout.country, px, pz) : CURB_H);
+  const rural = px > QUAY.maxX && px < layout.bounds.landMinX && !rectContains(WEST_BOX, px, pz);
+  const p = addProp(layout, kind, px, pz, rot, 1, rural ? countryGround(layout.country, px, pz) : CURB_H);
   p.node = node;
   p.dir = dir;
 }

@@ -35,7 +35,7 @@ import { epitaphMarkers, readEpitaph } from './epitaphs';
 import { cowMarkers, cowPrompt, tipCow } from './farms';
 import { homeMarkers, homePrompt, useHome, type HomeSpot } from './home';
 import { answerPayphone } from './payphone';
-import { buyGoods, goodsPrompt, placeMarkers, serving } from './shops';
+import { buyGoods, goodsPrompt, placeMarkers, serving, southbankMarkers } from './shops';
 import { formatMoney } from '../core/math';
 import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, buyProperty, GARAGE_PRICE, GARAGE_SLOTS, propertyState, storedCars } from './properties';
 import { Inventory } from './entities';
@@ -53,7 +53,7 @@ export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'couri
   | 'cow'
   // The payphone at the end of Hollister Lane, while it rings (sim/payphone.ts).
   | 'payphone'
-  // A shelf in a shop with a room (sim/shops.ts).
+  // A shelf, shop window or market stall (sim/shops.ts).
   | 'goods'
   // Work to be had in one (activities/placeJobs.ts).
   | 'placeJob'
@@ -193,6 +193,7 @@ export class Interactions {
         this.market = new CedarMarket(sim);
         this.ferry = new LastSailing(sim);
       }
+      this.markers.push(...southbankMarkers(sim.multiplayer));
       this.markers.push({ id: 'cedar_market', kind: 'courier', ...MARKET, radius: 2, label: 'Market run • Stop a car or bike here and press T', color: 0xffd23d, ref: 'courier', blip: 'activity:courier' });
     }
     // In front of each of Eternal Rest Cemetery's twelve epitaph stones.

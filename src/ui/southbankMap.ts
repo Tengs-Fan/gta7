@@ -1,0 +1,213 @@
+// Southbank on the harbour chart. Inset roofs and print shadows on paper, simple silhouettes
+// for the rotating radar. The streets and crowns are printed by the common road and tree layers.
+import { INLET_ROADS } from '../world/country/inlet';
+import { WEST_ALLEYS, WEST_BUILDINGS, type WestBuilding, type WestStyle } from '../world/country/westBlocks';
+import { SOUTHBANK, WEST_BANK, WEST_BLOCKS, WEST_BRIDGES, WEST_EDGE, WEST_LAND, WEST_PARKING, WEST_RIM, WEST_ROADS } from '../world/country/westCity';
+import { MARKET, MARKET_PARK, MARKET_ROOFS, MARKET_WALKS, PARK_PATHS } from '../world/country/westPlaza';
+import { BASIN_WALK, COAST_GARDENS, SEAWALL_ACCESS, SEAWALL_CYCLE, SEAWALL_WALK, SOUTH_LOOKOUTS } from '../world/country/westSeawall';
+import { insetRect, rectCX, rectCZ, type Rect } from '../world/layout';
+import type { Ctx, NamedRun, PlaceName } from './cityMap';
+import { roof } from './westernRoofs';
+
+// Letter each route continuously across the three surveys. At medium zoom the two bridges
+// and the crosstown route stand out. The smaller streets wait until neighbourhood scale.
+const routes: NamedRun[] = WEST_BRIDGES.map(({ road }) => {
+  const north = INLET_ROADS.find(r => r.name === road.name)!;
+  const south = WEST_ROADS.find(r => r.name === road.name && r !== road)!;
+  return { name: road.name, width: road.width, avenue: true, from: 0.49,
+    pts: [...north.pts, ...road.pts.slice(2), ...south.pts.slice(2)] };
+});
+const cross = WEST_ROADS.find(r => r.name === 'Cordage Ave')!;
+routes.push({ name: cross.name, width: cross.width, avenue: true, from: 0.57, pts: cross.pts });
+export const southbankAvenues = new Map(routes.map(r => [r.name, r]));
+export const seawallRun: NamedRun = { name: 'Southbank Seawall', width: 5.9, avenue: false, from: 0.94, pts: Array.from(SEAWALL_WALK) };
+
+export function southbankNames(): PlaceName[] {
+  return [
+    { text: SOUTHBANK, x: -3390, z: 897, size: 15, kind: 'district', from: 0.38 },
+    { text: 'Southbank Market', x: MARKET.clock.x, z: MARKET.clock.z, size: 13, kind: 'place', from: 0.93 },
+  ];
+}
+
+function trace(c: Ctx, p: ArrayLike<number>, closed = true): void {
+  c.moveTo(p[0]!, p[1]!);
+  for (let i = 2; i < p.length; i += 2) c.lineTo(p[i]!, p[i + 1]!);
+  if (closed) c.closePath();
+}
+
+function fill(c: Ctx, r: Rect, col: string): void {
+  c.fillStyle = col;
+  c.fillRect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
+}
+
+const roofs: Record<WestStyle, string> = {
+  masonry: '#ad8e76', cedar: '#bd9c74', apartment: '#b8a38a', loft: '#a89787', office: '#938678', condo: '#a6927d',
+};
+
+function building(c: Ctx, r: WestBuilding, k: number, radar: boolean): void {
+  if (radar) {
+    fill(c, r, '#405365');
+    if (r.tiers.length) fill(c, r.tiers[0]!, '#536779');
+    return;
+  }
+  roof(c, r, k, r.h, roofs[r.style], r.style === 'cedar');
+  // A stepped setback and a little skylight on the taller roofs. The projection is
+  // relative to the preceding storey so the shadows don't swallow the narrow lanes.
+  let y = r.h;
+  for (const t of r.tiers) {
+    roof(c, t, k, t.h - y, t.h > 75 ? '#75675c' : '#8a7666');
+    y = t.h;
+  }
+  const last = r.tiers.at(-1);
+  if (last && k > 0.69 && Math.min(last.maxX - last.minX, last.maxZ - last.minZ) > 8) {
+    fill(c, insetRect(last, 1.38), '#e2d8bf55');
+    const cx = rectCX(last), cz = rectCZ(last);
+    c.fillStyle = '#75695a';
+    c.fillRect(cx - 2.1, cz - 1.75, 5.1, 4.7);
+    c.fillStyle = '#d3c5ae';
+    c.fillRect(cx - 2.6, cz - 2.1, 4.9, 4.4);
+  }
+}
+
+function plaza(c: Ctx, k: number, radar: boolean): void {
+  fill(c, MARKET_PARK, radar ? '#21413f' : '#a4bf83');
+  c.beginPath();
+  for (const path of PARK_PATHS) {
+    c.moveTo(path[0]!.x, path[0]!.z);
+    for (const p of path) c.lineTo(p.x, p.z);
+  }
+  c.lineWidth = radar ? 3 : 2.84;
+  c.strokeStyle = radar ? '#4f645b' : '#e8d3a6';
+  c.stroke();
+  fill(c, MARKET.rect, radar ? '#344950' : '#ddc6a9');
+  c.beginPath();
+  for (const w of MARKET_WALKS) {
+    c.moveTo(w.ax, w.az);
+    c.lineTo(w.bx, w.bz);
+  }
+  c.lineWidth = 3.8;
+  c.strokeStyle = radar ? '#5b7071' : '#f0dfc3';
+  c.stroke();
+  // A green copper roof over each side aisle. Leave the through walks legible on radar.
+  for (const r of [...MARKET_ROOFS].reverse()) {
+    if (radar) {
+      fill(c, r, '#437175');
+      continue;
+    }
+    roof(c, r, k, r.ridge, '#608c81');
+    c.fillStyle = '#a8ba98';
+    c.fillRect(r.minX + 0.56, r.minZ + 0.56, r.x - r.minX, r.maxZ - r.minZ - 1.12);
+    c.fillStyle = '#e1dcb9';
+    c.fillRect(r.x - 0.9, r.minZ + 0.56, 1.8, r.maxZ - r.minZ - 1.12);
+  }
+  if (!radar) {
+    const { x, z } = MARKET.clock;
+    c.fillStyle = '#956135';
+    c.beginPath();
+    c.arc(x, z, 4.2, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#fce3a8';
+    c.beginPath();
+    c.arc(x, z, 2.88, 0, Math.PI * 2);
+    c.fill();
+  }
+}
+
+function waterfront(c: Ctx, k: number, radar: boolean): void {
+  c.beginPath();
+  for (const g of COAST_GARDENS) trace(c, g.outline);
+  c.fillStyle = radar ? '#254643' : '#a3bc82';
+  c.fill();
+  for (const { f, half, depth } of SOUTH_LOOKOUTS) {
+    c.save();
+    c.translate(f.x, f.z);
+    c.rotate(-f.rot);
+    c.fillStyle = radar ? '#7e6853' : '#b18c62';
+    c.fillRect(-half, -depth, 2 * half, depth);
+    if (!radar && k > 0.94) {
+      c.fillStyle = '#745a40';
+      c.fillRect(-half, -0.78, 2 * half, 0.78);
+      c.fillStyle = '#876745';
+      for (let i = 2; i < depth; i += 1.37) c.fillRect(-half, -i, 2 * half, 0.22);
+    }
+    c.restore();
+  }
+  c.beginPath();
+  trace(c, BASIN_WALK, false);
+  trace(c, SEAWALL_WALK, false);
+  for (const { ax, az, bx, bz } of SEAWALL_ACCESS) {
+    c.moveTo(ax, az);
+    c.lineTo(bx, bz);
+  }
+  c.lineWidth = 2.62;
+  c.strokeStyle = radar ? '#5c707a' : '#f5e7cc';
+  c.stroke();
+  c.beginPath();
+  trace(c, SEAWALL_CYCLE, false);
+  c.lineWidth = 3.12;
+  c.strokeStyle = radar ? '#3c6667' : '#74918b';
+  c.stroke();
+  if (!radar && k > 1.42) {
+    c.save();
+    c.lineWidth = 0.68;
+    c.setLineDash([1.66, 2.34]);
+    c.strokeStyle = '#ead292';
+    c.stroke();
+    c.restore();
+  }
+}
+
+function edges(c: Ctx, k: number): void {
+  for (const rock of [false, true]) {
+    c.beginPath();
+    for (let i = 0; i < WEST_BANK.length; i++) if ((WEST_BANK[i] === 'rock') === rock) {
+      c.moveTo(WEST_EDGE[i * 2]!, WEST_EDGE[i * 2 + 1]!);
+      c.lineTo(WEST_EDGE[i * 2 + 2]!, WEST_EDGE[i * 2 + 3]!);
+    }
+    c.strokeStyle = rock ? '#9a927c' : '#7e8178';
+    c.lineWidth = rock ? 3.8 : 1.54;
+    c.stroke();
+  }
+  if (k < 0.7) return;
+  c.lineWidth = Math.min(1.35, 0.8 / k);
+  c.strokeStyle = '#afa08e';
+  c.beginPath();
+  for (const { x, z } of WEST_PARKING) c.rect(x - 3.6, z - 1.38, 7.2, 2.76);
+  c.stroke();
+}
+
+export function paintSouthbank(c: Ctx, k: number, radar: boolean): void {
+  c.save();
+  c.beginPath();
+  trace(c, WEST_LAND);
+  c.fillStyle = radar ? '#283d47' : '#dcd2c1';
+  c.fill();
+  c.strokeStyle = radar ? '#428998' : '#5f7b85';
+  c.lineWidth = Math.min(1.2 / k, 2.2);
+  c.stroke();
+  if (!radar) edges(c, k);
+  waterfront(c, k, radar);
+  c.beginPath();
+  for (const b of WEST_BLOCKS) trace(c, b.kerb);
+  c.fillStyle = radar ? '#283843' : '#cfc3b0';
+  c.fill();
+  if (!radar) {
+    trace(c, WEST_RIM);
+    c.strokeStyle = '#ece2cf';
+    c.lineWidth = 4;
+    c.stroke();
+  }
+  for (const a of WEST_ALLEYS) fill(c, a, radar ? '#384e58' : '#bcb3a6');
+  plaza(c, k, radar);
+  for (const b of WEST_BUILDINGS) building(c, b, k, radar);
+  // The two footways are wide enough to read on the printed chart as well as the radar.
+  for (const { rect, north, south } of WEST_BRIDGES) {
+    fill(c, rect, radar ? '#506174' : '#ddd0ba');
+    for (const x of [rect.minX, rect.maxX]) {
+      c.fillStyle = radar ? '#355563' : '#85857b';
+      c.fillRect(x - 0.72, rect.minZ, 1.44, rect.maxZ - rect.minZ);
+      for (const z of [north, south]) c.fillRect(x - 1.9, z - 2.45, 3.8, 4.9);
+    }
+  }
+  c.restore();
+}

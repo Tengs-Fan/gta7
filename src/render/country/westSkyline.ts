@@ -1,0 +1,508 @@
+// Southbank. A street has storefronts below a shared cornice, not one
+// enormous lot face. Taller buildings step back from the old property line.
+// Keep the same limits in westBlocks, the shadow casters and the map.
+import * as THREE from 'three';
+import { Rng } from '../../core/rng';
+import { CURB_H } from '../../world/constants';
+import { WEST_BUILDINGS, type WestBuilding, type WestRoof } from '../../world/country/westBlocks';
+import type { HarbourBuilding } from '../../world/country/harbour';
+import type { Side as Direction } from '../../world/layout';
+import { LodBatch } from '../city/kitLod';
+import { GeoBuilder, scaleRgb, type RGB } from '../geo';
+import { lin, on, sides, type buildHarbourTowers } from './burrardTowers';
+import { GLASS, harbourFaces } from './harbourGlass';
+import { HarbourTerraces, type Side } from './harbourTerraces';
+import { prism } from '../city/rooftops';
+import { buildWestLanes } from './westLanes';
+import { westCrown } from './westRoofs';
+import { finishRegion, goodsRegion, roomRegion, SHOPS, type Region } from './harbourWindows';
+import type { CountryView } from './index';
+import { boxC, face, type V } from './parts';
+import { WestTrades, type ShopFront } from './westTrades';
+
+type Materials = NonNullable<ReturnType<typeof buildHarbourTowers>>;
+const SIDES: Direction[] = ['S', 'E', 'N', 'W'];
+const GROUND = 0.04;
+const SHOPS_H = 4.8;
+const STONE: RGB = [0.59, 0.55, 0.48];
+const PAPER: RGB = [0.77, 0.79, 0.73];
+const IRON: RGB = [0.046, 0.064, 0.073];
+const RUBBER: RGB = [0.057, 0.052, 0.047];
+const CHALK: RGB = [0.52, 0.51, 0.48];
+const BRASS: RGB = [0.74, 0.44, 0.18];
+const WHITE: RGB = [1, 1, 1];
+const WOOD: RGB = [0.34, 0.14, 0.064];
+const CLAY: RGB[] = [[0.97, 0.68, 0.54], [1.21, 1.17, 1.03], [0.67, 0.58, 0.52], [1.37, 1.32, 1.21], [1.14, 0.88, 0.74]];
+const TINTS: RGB[] = [[0.37, 0.66, 0.77], [0.33, 0.66, 0.53], [0.54, 0.77, 0.74], [0.55, 0.63, 0.79], [0.63, 0.51, 0.41], [0.32, 0.41, 0.48]];
+const EDGES: RGB[] = [PAPER, STONE, CHALK, IRON, [0.33, 0.42, 0.43], [0.37, 0.21, 0.14]];
+const TILES: RGB[] = [[0.12, 0.13, 0.11], [0.22, 0.23, 0.21], [0.17, 0.15, 0.14], [0.24, 0.26, 0.25]];
+const UNIT = [0, 0, 1, 0, 1, 1, 0, 1];
+
+function panel(g: GeoBuilder, s: Side, u: number, v: number, y: number, top: number, d: number, uv = UNIT, color: RGB = WHITE) {
+  const [ax, az] = s.at(u, d), [bx, bz] = s.at(v, d);
+  g.quad(ax, y, az, bx, y, bz, bx, top, bz, ax, top, az, uv, color);
+}
+
+function block(g: GeoBuilder, s: Side, u: number, v: number, y: number, top: number, back: number, out: number, color: RGB, underside = true) {
+  const [ax, az] = s.at(u, back), [bx, bz] = s.at(v, out);
+  boxC(g, Math.min(ax, bx), y, Math.min(az, bz), Math.max(ax, bx), top, Math.max(az, bz), color, underside);
+}
+
+function spot(s: Side, u: number, y: number, d: number): V {
+  const [x, z] = s.at(u, d);
+  return [x, y, z];
+}
+
+function lid(g: GeoBuilder, s: Side, u: number, v: number, y: number, d: number, e: number, uv: number[], c: RGB = WHITE, slope = 0) {
+  g.quad(...spot(s, u, y, d), ...spot(s, v, y, d), ...spot(s, v, y + slope, e), ...spot(s, u, y + slope, e), uv, c);
+}
+
+function cheek(g: GeoBuilder, s: Side, u: number, y: number, top: number, d: number, e: number, uv = UNIT, c: RGB = WHITE) {
+  g.quad(...spot(s, u, y, d), ...spot(s, u, y, e), ...spot(s, u, top, e), ...spot(s, u, top, d), uv, c);
+}
+
+function wall(g: GeoBuilder, s: Side, base: number, top: number, floors: number, seed: number, tint: RGB, glass: boolean) {
+  const [cols, rows, pitch] = glass ? [GLASS.cols, GLASS.rows, GLASS.panel] : [8, 4, 3];
+  const a = (seed % cols) / cols, b = ((seed >>> 7) % rows) / rows;
+  const u = a + Math.max(1, Math.round(s.len / pitch)) / cols, v = b + floors / rows;
+  panel(g, s, 0, s.len, base, top, 0, [a, b, u, b, u, v, a, v], tint);
+}
+
+/** Strip of soffit and the three sides of the rail above it. The projecting
+ * ends cast real shadows while keeping a whole row in the same two batches. */
+function balcony(solid: GeoBuilder, glass: GeoBuilder, s: Side, a: number, b: number, y: number, out: number, rim: RGB, tint: RGB) {
+  block(solid, s, a, b, y - 0.08, y + 0.16, -0.01, out, rim);
+  const [v0, v1] = GLASS.rail;
+  const top = y + 1.15;
+  const u = (b - a) / (GLASS.panel * GLASS.cols);
+  const uv = [0, v0, u, v0, u, v1, 0, v1];
+  for (const reverse of [false, true]) {
+    panel(glass, s, reverse ? b : a, reverse ? a : b, y + 0.16, top, out - 0.045, uv, tint);
+    const from = reverse ? 0 : out - 0.045, to = reverse ? out - 0.045 : 0;
+    cheek(glass, s, a, y + 0.16, top, from, to, uv, tint);
+    cheek(glass, s, b, y + 0.16, top, to, from, uv, tint);
+  }
+}
+
+// Almost all flights and both bridge approaches look down at roofs.
+// Vary the equipment, pitches of skylights, parapets and paint by address.
+function roof(g: GeoBuilder, r: WestRoof, rng: Rng, top: boolean) {
+  const h = r.h;
+  g.flat(r.minX, r.minZ, r.maxX, r.maxZ, h, { kind: 'unit' }, rng.pick(TILES));
+  const x = (r.minX + r.maxX) / 2, z = (r.minZ + r.maxZ) / 2;
+  if (!top) return;
+  const vx = (r.maxX - r.minX) * 0.14, vz = (r.maxZ - r.minZ) * 0.19;
+  const tank = rng.chance(0.38);
+  const high = tank ? 1.17 : 0.53;
+  const a = x + rng.range(-vx, vx), b = z + rng.range(-vz, vz);
+  boxC(g, a - 1.25, h, b - 1.3, a + 1.25, h + high, b + 1.3, tank ? IRON : CHALK);
+  boxC(g, a - 1.33, h + high - 0.04, b - 1.38, a + 1.33, h + high + 0.12, b + 1.38, tank ? CHALK : STONE);
+  if (r.maxX - r.minX > 13) {
+    const toward = a > x ? -1 : 1;
+    for (let i = -1; i <= 1; i++) {
+      const c = x + toward * vx * 1.41, d = z + i * vz * 0.76;
+      boxC(g, c - 0.76, h, d - 0.48, c + 0.76, h + 0.39, d + 0.48, RUBBER);
+      boxC(g, c - 0.68, h + 0.39, d - 0.39, c + 0.68, h + 0.45, d + 0.39, [0.17, 0.29, 0.31]);
+    }
+  }
+}
+
+class Bank {
+  readonly glass = new GeoBuilder(true);
+  readonly brick = new GeoBuilder(true);
+  readonly body = new GeoBuilder(true);
+  readonly face = new GeoBuilder(true);
+  readonly trim = new LodBatch();
+  readonly rooms = new GeoBuilder();
+  readonly sheen = new GeoBuilder();
+  readonly spill = new GeoBuilder(true);
+  readonly trades = new WestTrades();
+  readonly gardens = new HarbourTerraces(this.trades.paint, this.face);
+
+  constructor(readonly view: CountryView) {}
+
+  private board(s: Side, a: number, b: number, y: number, h: number, d: number, reg: Region, c: RGB = WHITE) {
+    panel(this.face, s, a, b, y, h, d, on(reg), c);
+  }
+
+  // The shop windows are shallow rooms. A passer-by sees merchandise move
+  // against the back wall, clerestory, ceiling lights and polished floor.
+  private shop(s: Side, trade: ShopFront, seed: number, trim: RGB, service: boolean) {
+    const { id, boardUV, frame } = trade;
+    const w = s.len, left = 0.66, right = w - left;
+    const n = service ? 3 : Math.max(2, Math.round((right - left) / 4.45)), span = (right - left) / n;
+    const door = service ? 1 : seed % n;
+    const curb = -0.45, back = -1.68;
+    const fill = SHOPS[id];
+    const desk = service && id !== 'vintage';
+    const clinic = desk && id === 'optical';
+    const street = this.trim.near;
+    const jamb = on(finishRegion('cheek'));
+    const inset = 0.13;
+    const tall = 3.43;
+    block(this.body, s, 0, w, tall, SHOPS_H, back, -0.01, frame);
+    // Return the piers all the way to the inside. The side walls of the
+    // neighbours close the ends at attached lots.
+    for (const [a, b] of [[0, left], [right, w]] as const) {
+      block(this.body, s, a, b, GROUND, tall, back, 0, trim, false);
+      block(street, s, a, b, GROUND, 0.64, -0.06, 0.06, IRON, false);
+    }
+    cheek(this.rooms, s, left, CURB_H, tall, curb, back, jamb);
+    cheek(this.rooms, s, right, CURB_H, tall, back, curb, jamb);
+    lid(this.rooms, s, left, right, CURB_H + 0.004, curb, back, on(finishRegion('boards')));
+    for (let j = 0; j < n; j++) {
+      const a = left + j * span, b = a + span;
+      const center = (a + b) / 2;
+      if (desk) {
+        const hall = clinic ? this.trades.reception : this.trades.precinct;
+        panel(this.face, s, a, b, 0.61, tall, back, on(hall, j / n, (j + 1) / n));
+      } else panel(this.rooms, s, a, b, 0.61, tall, back, on(roomRegion(id, j)));
+      lid(this.rooms, s, a, b, tall - 0.02, back, curb, on(finishRegion('ceiling')));
+      if (!this.view.software) panel(this.sheen, s, a, b, j === door ? 0.31 : 0.67, tall, curb, on(finishRegion('sheen')));
+      if (j > 0) block(this.body, s, a - inset, a + inset, GROUND, tall, curb - 0.11, 0, frame, false);
+      if (j === door) {
+        panel(this.rooms, s, a, b, CURB_H, 0.61, back, jamb);
+        for (const u of [center - 1.04, center, center + 1.04]) {
+          block(this.body, s, u - 0.056, u + 0.056, GROUND, tall, curb - 0.05, curb + 0.064, IRON, false);
+        }
+        for (const dir of [-1, 1]) {
+          const x = center + dir * 0.135;
+          block(street, s, x - 0.02, x + 0.02, 0.92, 1.64, curb + 0.01, curb + 0.16, BRASS);
+        }
+        block(this.body, s, a, b, GROUND, 0.33, curb - 0.07, curb + 0.03, IRON, false);
+        block(this.body, s, a, b, 2.53, 2.64, curb - 0.08, curb + 0.03, IRON);
+        this.board(s, center - 0.93, center + 0.93, 2.56, 2.61, curb + 0.038, this.trades.neon);
+      } else {
+        const bottom = 0.7;
+        block(this.body, s, a, b, GROUND, bottom, back, curb + 0.05, frame, false);
+        if (desk) {
+          const health = clinic ? [0.062, 0.32, 0.26] as const : [0.04, 0.085, 0.164] as const;
+          for (let i = 0; i < 3; i++) {
+            const seat = a + (b - a) * (i + 0.5) / 3;
+            block(street, s, seat - 0.41, seat + 0.41, bottom, 0.86, curb - 0.89, curb - 0.46, CHALK);
+            block(street, s, seat - 0.37, seat + 0.37, 0.84, 1.38, curb - 0.87, curb - 0.77, health);
+          }
+          for (const y of [1.48, 1.68]) panel(this.body, s, a, b, y, y + 0.066, curb + 0.017, UNIT, PAPER);
+          if (clinic) {
+            panel(this.body, s, center - 0.29, center + 0.29, 1.99, 2.16, curb + 0.02, UNIT, health);
+            panel(this.body, s, center - 0.085, center + 0.085, 1.785, 2.35, curb + 0.025, UNIT, health);
+          } else {
+            for (let k = 0; k < 16; k++) {
+              const low = 1.54 + 0.056 * (k % 2);
+              panel(this.body, s, a + span * k / 16, a + span * (k + 1) / 16, low, low + 0.064, curb + 0.02, UNIT, health);
+            }
+          }
+        } else panel(this.rooms, s, a, b, bottom, bottom + span * 0.269, curb - 0.34, on(goodsRegion(id, j + (seed & 1))));
+        for (const u of [a + span / 3, b - span / 3]) {
+          block(street, s, u - 0.027, u + 0.027, bottom, tall, curb - 0.04, curb + 0.04, IRON);
+        }
+        block(street, s, a, b, 2.75, 2.82, curb - 0.04, curb + 0.04, IRON);
+        block(street, s, a + 0.025, b - 0.025, 0.58, bottom, curb - 0.064, -0.052, trim);
+      }
+    }
+    if (desk) {
+      const center = w / 2;
+      block(street, s, center - 1.5, center + 1.5, GROUND, 1.23, back + 0.09, back + 0.52, frame);
+      block(street, s, center - 1.53, center + 1.53, 1.23, 1.32, back + 0.08, back + 0.59, PAPER);
+      block(street, s, center - 0.86, center - 0.74, 1.32, 1.51, back + 0.19, back + 0.34, IRON);
+      block(street, s, center - 1.14, center - 0.46, 1.46, 1.86, back + 0.19, back + 0.32, RUBBER);
+    }
+    if (!this.view.software) {
+      const color = scaleRgb(lin(fill.light), 0.52);
+      lid(this.spill, s, left, right, CURB_H + 0.006, 3.76, curb + 0.05, on(finishRegion('spill')), color);
+    }
+    const half = Math.min(w * 0.42, 3.06), mid = w / 2;
+    const y = 4.097, r = half * 0.204;
+    block(this.body, s, mid - half - 0.07, mid + half + 0.07, y - r - 0.035, y + r + 0.035, -0.05, 0.064, IRON);
+    this.board(s, mid - half, mid + half, y - r, y + r, 0.074, boardUV);
+    if (fill.cover !== 'none') {
+      const doorAt = left + (door + 0.5) * span;
+      const striped = fill.cover === 'awning' && seed % 3 !== 0;
+      const a = striped ? 0.29 : Math.max(0.29, doorAt - 3.9);
+      const b = striped ? w - 0.29 : Math.min(w - 0.29, doorAt + 3.9);
+      const d = striped ? 1.42 : 1.81;
+      const h = striped ? 2.96 : 3.27;
+      if (striped) {
+        const count = Math.ceil((b - a) / 5);
+        for (let j = 0; j < count; j++) {
+          const u = a + (b - a) * j / count, v = a + (b - a) * (j + 1) / count;
+          const [l, v0, u1, v1] = trade.clothUV;
+          const stripe = [l, v0, l, v1, u1, v1, u1, v0];
+          lid(this.face, s, u, v, h, d, -0.016, stripe, WHITE, 0.49);
+          lid(this.face, s, v, u, h, d, -0.016, stripe, CHALK, 0.49);
+          panel(this.face, s, u, v, h - 0.25, h, d, stripe);
+        }
+        for (const u of [a, b]) {
+          const [ax, az] = s.at(u, 0), [bx, bz] = s.at(u, d);
+          const k = u === a ? 1 : -1;
+          const [cx, cz] = s.at(u - k, 0);
+          face(this.body, spot(s, u, h - 0.24, 0), [bx, h - 0.24, bz], [bx, h, bz], [ax, h + 0.49, az], [cx - ax, 0, cz - az], frame);
+        }
+      } else {
+        block(this.body, s, a, b, h - 0.19, h, -0.1, d, IRON);
+        this.board(s, a + 0.07, b - 0.07, h - 0.135, h - 0.076, d + 0.008, this.trades.neon);
+        lid(this.face, s, a + 0.14, b - 0.14, h - 0.20, 0, d - 0.15, on(this.trades.siding));
+      }
+      const [x, z] = s.at(a, 0), [x1, z1] = s.at(b, d);
+      this.view.city.overhangs.add(Math.min(x, x1), Math.min(z, z1), Math.max(x, x1), Math.max(z, z1), h - 0.2);
+    }
+    // Hanging blade on a brass arm, equally legible from both directions.
+    const letters = ['coffee', 'lobby', 'vintage', 'bikes', 'salt', 'records', 'books', 'noodles'].indexOf(id);
+    if (letters >= 0 && id !== 'lobby' && (service || seed % 3 === 0)) {
+      const p = seed % 2 ? 1.06 : w - 1.06;
+      const y = 4.23, h = id === 'vintage' ? 5.59 : 4.78;
+      for (const v of [y + 0.39, y + h - 0.39]) block(this.body, s, p - 0.07, p + 0.07, v, v + 0.18, -0.06, 1.06, IRON);
+      const range = this.trades.blades;
+      const strip: Region = [(letters + 0.06) / 8, range[1], (letters + 0.94) / 8, range[3]];
+      block(this.body, s, p - 0.105, p + 0.105, y, y + h, 0.41, 1.68, IRON);
+      for (const k of [-1, 1]) {
+        cheek(this.face, s, p + k * 0.115, y + 0.04, y + h - 0.04, 1.045 + k * 0.62, 1.045 - k * 0.62, on(strip));
+      }
+      this.board(s, p - 0.043, p + 0.043, y + 0.045, y + h - 0.045, 1.692, this.trades.neon, [1, 0.24, 0.075]);
+    } else if (seed % 3 !== 2 || service) {
+      const p = seed % 2 ? 0.76 : w - 0.76;
+      block(this.body, s, p - 0.056, p + 0.056, 4.95, 5.04, -0.09, 1.52, BRASS);
+      block(this.body, s, p - 0.066, p + 0.066, 3.65, 4.95, 0.18, 1.48, IRON);
+      for (const k of [-1, 1]) {
+        cheek(this.face, s, p + k * 0.07, 3.69, 4.9, 0.83 + k * 0.6, 0.83 - k * 0.6, on(trade.flagUV));
+      }
+    }
+  }
+
+  private lane(s: Side, seed: number, style: WestBuilding['style'], color: RGB) {
+    const w = s.len;
+    const back = s.len * (seed % 2 ? 0.31 : 0.68);
+    panel(this.body, s, 0, w, GROUND, SHOPS_H, 0, UNIT, color);
+    block(this.body, s, 0, w, GROUND, 0.56, -0.01, 0.05, IRON, false);
+    const large = style === 'loft' || style === 'office' || seed % 3 === 0;
+    const half = large ? 2.34 : 0.74;
+    const h = large ? 3.51 : 2.52;
+    block(this.body, s, back - half - 0.1, back + half + 0.1, GROUND, h + 0.11, 0, 0.09, IRON, false);
+    if (large) this.board(s, back - half, back + half, CURB_H, h, 0.097, this.trades.shutter);
+    else {
+      panel(this.body, s, back - half, back + half, CURB_H, h, 0.096, UNIT, scaleRgb(color, 0.45));
+      block(this.trim.near, s, back + 0.42, back + 0.52, 0.94, 1.25, 0.1, 0.19, BRASS);
+      block(this.trim.near, s, back - 0.31, back + 0.31, 1.56, 2.26, 0.095, 0.12, RUBBER);
+    }
+    const lamp = h + 0.51;
+    block(this.trim.near, s, back - 0.36, back + 0.36, lamp - 0.08, lamp + 0.19, 0, 0.26, IRON);
+    this.board(s, back - 0.3, back + 0.3, lamp - 0.042, lamp + 0.104, 0.27, this.trades.neon);
+    const vent = back < w / 2 ? w * 0.8 : w * 0.2;
+    block(this.trim.near, s, vent - 0.51, vent + 0.51, 2.12, 3.15, 0, 0.13, RUBBER);
+    for (let i = 0; i < 7; i++) {
+      const y = 2.21 + i * 0.135;
+      panel(this.trim.near, s, vent - 0.44, vent + 0.44, y, y + 0.068, 0.14, UNIT, CHALK);
+    }
+  }
+
+  private home(s: Side, color: RGB, seed: number) {
+    const w = s.len, p = seed % 2 ? w - 1.92 : 1.92;
+    const a = p > w / 2 ? 0.21 : 3.46, b = p > w / 2 ? w - 3.46 : w - 0.21;
+    this.board(s, 0, w, GROUND, SHOPS_H, 0, this.trades.siding, color);
+    block(this.body, s, p - 1.17, p + 1.17, GROUND, 2.82, 0, 0.09, IRON, false);
+    panel(this.rooms, s, p - 0.9, p + 0.9, 0.31, 2.62, 0.093, on(roomRegion('lobby', 0)));
+    for (const u of [p - 0.87, p, p + 0.87]) block(this.trim.near, s, u - 0.05, u + 0.05, 0.27, 2.69, 0.09, 0.17, IRON);
+    block(this.body, s, p - 1.42, p + 1.42, 2.78, 2.96, 0.03, 1.4, PAPER);
+    this.board(s, p - 0.7, p + 0.7, 2.814, 2.88, 1.41, this.trades.neon);
+    const bays = Math.max(1, Math.round((b - a) / 3.1));
+    for (let i = 0; i < bays; i++) {
+      const l = a + (b - a) * i / bays + 0.23, r = a + (b - a) * (i + 1) / bays - 0.23;
+      block(this.body, s, l, r, 0.72, 3.32, 0, 0.09, IRON, false);
+      panel(this.rooms, s, l + 0.11, r - 0.11, 0.88, 3.18, 0.096, on(roomRegion('lobby', i)));
+      block(this.trim.near, s, l + 0.56, l + 0.62, 0.82, 3.26, 0.09, 0.15, CHALK);
+      block(this.trim.near, s, l, r, 2.57, 2.63, 0.09, 0.15, CHALK);
+      block(this.trim.near, s, l - 0.06, r + 0.06, 0.69, 0.81, 0.074, 0.23, CHALK);
+    }
+  }
+
+  // One of the row houses, a converted loft, old masonry or the lower
+  // floors of a tower. End walls that face an alley still have windows.
+  lot(b: WestBuilding) {
+    const rng = new Rng(51791 + b.id * 367);
+    const brick = b.style === 'masonry' || b.style === 'loft';
+    const cedar = b.style === 'cedar';
+    const apartment = b.style === 'apartment';
+    const trim = brick ? rng.pick([PAPER, STONE, CHALK]) : rng.pick(EDGES);
+    const tint = rng.pick(TINTS), clay = rng.pick(CLAY);
+    const color = brick ? scaleRgb(clay, 0.24) : cedar ? WOOD : scaleRgb(trim, 0.67);
+    const floors = Math.round((b.h - SHOPS_H) / (b.style === 'loft' ? 3.9 : 3.22));
+    const side = SIDES.indexOf(b.front);
+    const street = this.trim.near;
+    this.trim.open((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2);
+    const service = this.trades.service(b.id);
+    const front = service ?? this.trades.trade(b.id, b.name);
+    const around = sides(b);
+    for (const [k, s] of around.entries()) {
+      const facing = k === side, corner = SIDES[k] === b.corner, rear = k === (side + 2) % 4;
+      const seed = rng.int(1, 200000);
+      const w = s.len;
+      if (facing || corner) {
+        const home = !service && (cedar || apartment) && ((!corner && b.id % 3 !== 0) || (corner && !b.name && b.id % 2 === 1));
+        if (home) this.home(s, seed & 1 ? WHITE : [0.67, 0.76, 0.81], seed);
+        else this.shop(s, facing ? front : this.trades.trade(b.id + 13), seed, trim, !!service);
+      } else if (rear) this.lane(s, seed, b.style, color);
+      else {
+        // Party wall. The next building’s setback determines how much shows.
+        panel(this.body, s, 0, w, GROUND, SHOPS_H, 0, UNIT, color);
+      }
+      wall(brick ? this.brick : this.glass, s, SHOPS_H, b.h, floors, seed, brick ? clay : tint, !brick);
+      if (facing || corner || rear) {
+        block(this.body, s, 0.01, w - 0.01, SHOPS_H - 0.06, SHOPS_H + 0.14, -0.028, 0.17, trim);
+        block(this.body, s, 0.01, w - 0.01, b.h - 0.19, b.h + 0.27, -0.2, 0.21, trim);
+      }
+      if (rear) {
+        const u = seed & 1 ? 0.44 : w - 0.44;
+        block(street, s, u - 0.076, u + 0.076, CURB_H, b.h, 0.05, 0.22, IRON);
+      }
+      if (!facing && !corner) continue;
+      if (brick) {
+        const count = Math.round(w / 3);
+        for (let j = 0; j <= count; j += b.style === 'loft' ? 1 : 2) {
+          const u = Math.min(w - 0.23, Math.max(0.23, j * w / count));
+          block(this.body, s, u - 0.21, u + 0.21, SHOPS_H, b.h - 0.11, 0, 0.19, color);
+          block(street, s, u - 0.23, u + 0.23, b.h - 0.78, b.h - 0.21, 0.17, 0.26, trim);
+        }
+        for (let f = 1; f < floors; f++) {
+          const h = SHOPS_H + f * (b.h - SHOPS_H) / floors;
+          block(street, s, 0.01, w - 0.01, h - 0.08, h + 0.095, 0, 0.126, trim);
+        }
+        block(street, s, 0.01, w - 0.01, b.h - 0.38, b.h - 0.23, 0, 0.32, trim);
+      } else if (cedar || apartment) {
+        const width = w * (seed % 2 ? 0.38 : 0.56);
+        const start = (w - width) * (seed & 2 ? 0.19 : 0.81);
+        for (let f = 0; f < floors; f++) {
+          const y = SHOPS_H + f * (b.h - SHOPS_H) / floors;
+          balcony(this.body, this.glass, s, start, start + width, y + 0.21, 1.07, PAPER, tint);
+          if (f % 2 === 0) {
+            const mid = start + width * 0.54;
+            block(street, s, mid - 0.87, mid + 0.87, y + 0.38, y + 0.92, 0.55, 0.99, WOOD);
+            this.gardens.hedge(s, mid, 0.76, y + 0.89, 1.6, rng);
+          }
+        }
+        const u = start > w / 5 ? 0.04 : w - 1.38;
+        this.board(s, u, u + 1.34, SHOPS_H, b.h, 0.034, this.trades.siding);
+        for (const x of [u, u + 1.31]) block(this.body, s, x, x + 0.09, SHOPS_H, b.h, 0.03, 0.16, trim);
+      } else {
+        const n = Math.round(w / 4.67);
+        for (let i = 0; i <= n; i++) {
+          const u = (w - 0.49) * i / n;
+          block(this.body, s, u, u + 0.49, SHOPS_H, b.h, 0, 0.32, trim);
+        }
+      }
+    }
+    roof(this.body, b, rng, !b.tiers.length);
+    if (b.name && b.style === 'condo') {
+      // Green edge behind the curb of the podium. Pin every root to a
+      // real roof slab and stay outside the curtain wall.
+      const trees = new Rng(95550 + b.id);
+      for (const k of [side, SIDES.indexOf(b.corner!)]) {
+        const s = around[k]!, ledge = k === side ? -1.06 : -0.79;
+        const start = s.len * 0.26;
+        block(this.body, s, start - 0.5, s.len - start + 0.5, b.h + 0.01, b.h + 0.63, ledge - 0.54, ledge + 0.54, CHALK);
+        this.gardens.hedge(s, s.len / 2, ledge, b.h + 0.63, s.len - start * 2, trees);
+        for (let u = start + 0.5; u < s.len - start; u += 3.86) {
+          const [x, z] = s.at(u, ledge);
+          prism(this.body, x, z, 0.093, 0.056, b.h + 0.59, b.h + 2.08, 5, WOOD);
+          this.gardens.shrub(trees, x, z, b.h + 1.66, 0.85, trees.range(1.77, 2.62), [0.18, 0.42, 0.077]);
+        }
+      }
+    }
+    let y = b.h;
+    for (const [i, r] of b.tiers.entries()) {
+      this.tower(b, r, i, y, tint, trim, rng);
+      y = r.h;
+    }
+  }
+
+  // Wren and Sounder frame the market spire. One has a fan of white outer
+  // fins, the other a sawtooth diagonal set into dark, blue-green glazing.
+  private tower(b: WestBuilding, r: WestRoof, stage: number, y: number, tint: RGB, trim: RGB, rng: Rng) {
+    const office = b.style === 'office';
+    const peak = stage === b.tiers.length - 1;
+    const fins = b.name === 'WREN', diagonal = b.name === 'SOUNDER';
+    const floors = Math.max(1, Math.round((r.h - y) / (office ? 3.74 : 3.13)));
+    const ledge = office ? (diagonal ? BRASS : PAPER) : trim;
+    const around = sides(r);
+    const lights = b.id % 2 ? [0.21, 0.85, 0.9] as const : [1, 0.54, 0.22] as const;
+    const glass: RGB = diagonal ? [0.21, 0.46, 0.53] : fins ? [0.28, 0.5, 0.7] : tint;
+    for (const [k, s] of around.entries()) {
+      const w = s.len;
+      wall(this.glass, s, y, r.h, floors, rng.int(1, 130001), glass, true);
+      const h = peak ? 0.74 : 0.4;
+      block(this.body, s, -0.06, w + 0.06, r.h - h, r.h, -0.04, 0.17, ledge);
+      if (peak || b.name && r.h > 70) {
+        this.board(s, 0, w, r.h - h + 0.045, r.h - h + 0.21, 0.182, this.trades.neon, lights);
+      }
+      if (office) {
+        const n = Math.max(2, Math.round(w / (fins ? 2 : 4.7)));
+        for (let i = 0; i <= n; i++) {
+          const u = (w - 0.25) * i / n;
+          const depth = fins ? 0.48 + 0.9 * (1 + Math.sin(i * Math.PI / n * 1.5 + k)) / 2 : 0.24;
+          const end = r.h - (fins ? i * 0.45 : h);
+          if (end <= y) continue;
+          block(this.body, s, u, u + 0.25, y, end, 0, depth, fins ? PAPER : IRON);
+          if (fins && i % 2) this.board(s, u + 0.045, u + 0.19, y + 0.16, end - 0.14, depth + 0.01, this.trades.neon, lights);
+        }
+        if (diagonal && !peak) {
+          const bands = Math.ceil((r.h - y) / 25);
+          for (let j = 0; j < bands; j++) {
+            const start = y + 0.08 + (r.h - y - 1.13) * j / bands;
+            const end = y + 0.08 + (r.h - y - 1.13) * (j + 1) / bands;
+            const left = (k + j) & 1 ? start : end, right = left === start ? end : start;
+            for (const [a, d, c] of [[0.82, 0.396, BRASS], [0.42, 0.409, PAPER]] as const) {
+              const box = (u: number, h: number) => spot(s, u, h, d);
+              this.body.quad(...box(0, left), ...box(w, right), ...box(w, right + a), ...box(0, left + a), UNIT, c);
+            }
+          }
+        } else if (!fins) {
+          for (let j = 3; j < floors; j += 4 + b.id % 4) {
+            const high = y + j * (r.h - y) / floors;
+            block(this.body, s, -0.22, w + 0.22, high - 0.19, high + 0.18, 0, 0.35, ledge);
+          }
+        }
+      } else {
+        const front = SIDES[k] === b.front || SIDES[k] === b.corner;
+        // Offset the decks up the face to give each residential stack a
+        // continuous band of sky reflection rather than a solid wall of rails.
+        if (front || b.id % 3 === k % 2) {
+          const width = w * (b.id % 3 === 1 ? 0.58 : 0.37);
+          for (let j = 0; j < floors; j++) {
+            const offset = (k + b.id) * 1.5 + (b.id % 2 ? Math.floor(j / 4) : j) * 0.64;
+            const a = 0.38 + (w - width - 0.76) * (0.5 + 0.5 * Math.sin(offset));
+            const h = y + (r.h - y) * j / floors;
+            balcony(this.body, this.glass, s, a, a + width, h + 0.16, 1.23, b.id % 4 === 2 ? ledge : PAPER, tint);
+          }
+        }
+        const pos = b.id % 2 ? 0.02 : w - 0.53;
+        block(this.body, s, pos, pos + 0.51, y, r.h, -0.05, 0.49, ledge);
+        if (b.id % 3 === 0) this.board(s, pos + 0.07, pos + 0.44, y + 0.43, r.h, 0.506, this.trades.siding);
+      }
+    }
+    roof(this.body, r, rng, peak && !b.name);
+    if (peak && b.name) westCrown(this.body, this.face, b, this.trades.neon);
+  }
+
+  finish(m: Materials) {
+    const view = this.view;
+    const reflect: HarbourBuilding[] = WEST_BUILDINGS.map(b => ({
+      ...b, h: b.tiers.at(-1)?.h ?? b.h, name: b.name ?? '', kind: b.name ? 'glass' : 'brick',
+    }));
+    view.add(harbourFaces(this.glass.build(), reflect), m.glass, { name: 'southbank-glass', shadow: true });
+    view.add(this.brick.build(), m.brick, { name: 'southbank-brick', shadow: true });
+    const stone = new THREE.MeshStandardMaterial({ name: 'southbank-stone', vertexColors: true, roughness: 0.72 });
+    view.add(this.body.build(), stone, { name: 'southbank-frames', shadow: true });
+    view.addLod(this.trim, stone, 'southbank-details');
+    view.add(this.face.build(), this.trades.finish(view), { name: 'southbank-signs', shadow: true });
+    if (!m.shops) return;
+    view.add(this.rooms.build(), m.shops.rooms, { name: 'southbank-rooms' });
+    if (m.shops.sheen) view.add(this.sheen.build(), m.shops.sheen, { name: 'southbank-panes', receive: false });
+    if (m.shops.light) view.add(this.spill.build(), m.shops.light, { name: 'southbank-windows', receive: false });
+  }
+}
+
+export function buildWestSkyline(view: CountryView, materials: Materials) {
+  const bank = new Bank(view);
+  for (const b of WEST_BUILDINGS) bank.lot(b);
+  bank.finish(materials);
+  buildWestLanes(view);
+}

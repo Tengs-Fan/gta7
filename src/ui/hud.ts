@@ -12,6 +12,7 @@ import type { DamageKind } from '../sim/combat';
 import { COUNTY_ZONES } from '../sim/dispatch';
 import { CEDAR_PIER, HARBOUR, NARROWS } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT, SLIPWAY } from '../world/country/inlet';
+import { SOUTHBANK } from '../world/country/westCity';
 import { FALLS_BRIDGE } from '../world/country/fallsWalk';
 import { CROWN } from '../world/country/crown';
 import { KESTREL, KESTREL_BRIDGE } from '../world/country/kestrel';
@@ -32,7 +33,7 @@ import { blipOf, collectBlips, drawBlip, drawPoliceOverlay, drawRegattaCourse, g
 import { isTrailRace, TRAIL_RACES, trailGateRadius } from './trailRaces';
 import { PLUNGE_NAME } from '../sim/activities/opalPlunge';
 
-const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, CROWN, FALLS_BRIDGE, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY]);
+const WEST_COAST = new Set([HARBOUR, CEDAR_PIER, NARROWS, RAVEN, CROWN, FALLS_BRIDGE, KESTREL, KESTREL_BRIDGE, GLASS_INLET, KILN_POINT, SLIPWAY, SOUTHBANK]);
 
 export function regionName(zone: string): string {
   return WEST_COAST.has(zone) ? 'WEST COAST' : COUNTY_ZONES.has(zone) ? 'PRAIRIES' : 'SAINT-AZUR';

@@ -18,7 +18,7 @@ import { STORY } from '../sim/missions';
 import { MP_NO_STORY } from '../sim/missions/runner';
 import { Progress } from '../sim/progress';
 import { homeMarkers } from '../sim/home';
-import { placeMarkers } from '../sim/shops';
+import { placeMarkers, southbankMarkers } from '../sim/shops';
 import type { InteractionsView, PlayerView } from '../sim/viewState';
 import type { Sim } from '../sim/sim';
 import { rectCentre } from '../world/frame';
@@ -58,6 +58,7 @@ function markersOf(world: StaticWorld): Marker[] {
   }
   // The shops one walks into work here as they do alone (the server's sim keeps them).
   for (const p of world.places.list) out.push(...placeMarkers(p));
+  if (world.layout.plan.name === 'lakefront') out.push(...southbankMarkers(true));
   out.push(...bankMarkers(world, MP_NO_BANK));
   out.push(...homeMarkers(world, MP_NO_SAVE));
   out.push(...jobMarkers(world, MP_NO_PLACE_JOB));
@@ -76,6 +77,7 @@ export function multiplayerInteractions(world: StaticWorld, takeable: () => Vehi
     if (slot.down || (p.state !== 'normal' && p.state !== 'inVehicle')) return null;
     const at = slot.pos();
     for (const m of markers) {
+      if (m.indoors && p.pos.y > 2) continue;
       const d = Math.hypot(m.x - at.x, m.z - at.z);
       if (m.kind === 'streetRun' ? d <= RACE_START_REACH : p.state === 'normal' && d <= m.radius) return m;
     }

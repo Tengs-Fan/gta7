@@ -5,6 +5,7 @@ import { pocketClues } from '../../sim/bookClues';
 import { CROWN } from '../../world/country/crown';
 import { BRIDGE_BOX, KESTREL, KESTREL_BOX, KESTREL_BRIDGE } from '../../world/country/kestrel';
 import { INLET_BOX } from '../../world/country/inlet';
+import { SOUTHBANK, WEST_BOX, WEST_BRIDGES } from '../../world/country/westCity';
 import { RAVEN_BOX } from '../../world/country/raven';
 import { QUAY } from '../../world/country/harbour';
 import { clamp } from '../../core/math';
@@ -328,12 +329,15 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const cx0 = (b.landMinX + b.beachEndX) / 2;
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
   const atHarbour = west && district !== CROWN && start.x <= INLET_BOX.maxX;
+  const atSouthbank = district === SOUTHBANK;
   // The northern edge of Raven Head lies at the same latitude as the bridge landing.
   const atKestrel = district === KESTREL || district === KESTREL_BRIDGE;
   // Show the whole climb and bridge with room below the approach for the controls.
   const homeX = atKestrel ? (KESTREL_BOX.minX + KESTREL_BOX.maxX) / 2
+    : atSouthbank ? (WEST_BOX.minX + WEST_BOX.maxX) / 2
     : atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
   const homeZ = atKestrel ? (KESTREL_BOX.minZ + BRIDGE_BOX.maxZ + 70) / 2
+    : atSouthbank ? (WEST_BRIDGES[0]!.rect.minZ + WEST_BOX.maxZ + 70) / 2
     : atHarbour ? (RAVEN_BOX.minZ + INLET_BOX.maxZ + 70) / 2 : inland ? start.z : cz0;
   const fitW = 2 * (b.worldMaxX - cx0);
   const fitH = 2 * (b.worldMaxZ - cz0);
@@ -353,7 +357,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   let navigated = false;
   const initialView = () => {
     focused = west && layerOn('mist');
-    zoom = focused ? STREET_ZOOM : atKestrel ? 2.55 : atHarbour ? 1.58 : inland ? 1 : 0;
+    zoom = focused ? STREET_ZOOM : atKestrel ? 2.55 : atSouthbank ? 2.4 : atHarbour ? 1.58 : inland ? 1 : 0;
     cx = focused ? start.x : homeX;
     cz = focused ? start.z : homeZ;
     showHint();

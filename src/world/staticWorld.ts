@@ -8,7 +8,7 @@ import { EAST_ELM, elmFronts, FOOTPRINT, onEastElm } from './eastElm';
 import { addCarport } from './carport';
 import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './constants';
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
-import { BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
+import { addWestSignals, BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
 import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, WORKSHOPS } from './country/inlet';
 import { addLanternColliders } from './country/lanternLane';
@@ -21,6 +21,10 @@ import { addTideglassColliders } from './country/tideglass';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
 import { harbourBuildings, harbourWater, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
+import { onWestCity, onWestStreet, SOUTHBANK } from './country/westCity';
+import { addWestBuildings, addWestProps } from './country/westBlocks';
+import { addSeawallProps, addSeawallRails } from './country/westSeawall';
+import { addWestBridges, westBridgeAt, westRise, WEST_SLAB } from './country/westBridges';
 import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
 import { addCavernColliders, CAVERN_BOX, cavernGround, cavernRay, cavernSlide } from './country/cavern';
 import { GROTTO_BOX, grottoGround, grottoRay, grottoSlide } from './country/grotto';
@@ -90,6 +94,7 @@ const DOOR_TO_MARKER = 2;
 const cities = new WeakMap<StreetPlan, CityLayout>();
 /** The streetcar's street of a layout whose first world has set its poles and shelters out among the layout's props. */
 const streetcars = new WeakMap<CityLayout, StreetcarWires | null>();
+const firstWestProp = new WeakMap<CityLayout, number>();
 
 /**
  * The game's own city on `plan`, laid out once: that takes seconds on a plan that bends, and nothing changes a layout
@@ -163,7 +168,8 @@ export class StaticWorld {
     const { frame } = attractionOf(this.layout, 'cemetery');
     for (const { rect, top } of this.cemeteryWall) this.grid.addPlanBox(frame, rect, CURB_H, top, 'wall');
     const props = this.layout.props;
-    for (let i = this.layout.firstDockFence; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
+    const oldEnd = firstWestProp.get(this.layout) ?? props.length;
+    for (let i = this.layout.firstDockFence; i < oldEnd; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
     // The streetcar's poles and shelters, last of all: where they may stand hangs on everything older. The layout's first
     // world sets them out; a later one has found them among the props.
     let street = streetcars.get(this.layout);
@@ -231,6 +237,21 @@ export class StaticWorld {
     if (this.roadPosts) for (let i = this.roadPosts.firstPost; i < this.roadPosts.end; i++) {
       const p = props[i]!;
       this.propColliders[i] = this.grid.addCircle(p.x, p.z, 0.062, p.y - 0.07, p.y + p.h, 'delineator', i, true).id;
+    }
+    if (this.layout.plan.name === 'lakefront') {
+      // A cached layout already has this district's props. Append their colliders in the same order on every world.
+      let start = firstWestProp.get(this.layout);
+      if (start === undefined) {
+        start = props.length;
+        firstWestProp.set(this.layout, start);
+        addWestSignals(this.layout);
+        addWestProps(this.layout);
+        addSeawallProps(this.layout);
+      }
+      for (let i = start; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
+      addWestBridges(this.grid);
+      addWestBuildings(this.grid);
+      addSeawallRails(this.grid);
     }
   }
 
@@ -558,6 +579,7 @@ export class StaticWorld {
       }
       if (x <= KESTREL_BOX.maxX && z <= KESTREL_BOX.maxZ && this.layout.plan.name === 'lakefront') return kestrelGround(x, z);
       if (x <= RAVEN_BOX.maxX && z < RAVEN_BOX.maxZ && this.layout.plan.name === 'lakefront') return ravenGround(x, z);
+      if (onWestCity(x, z) && this.layout.plan.name === 'lakefront') return onWestStreet(x, z) ? 0 : CURB_H;
       const h = headlandAt(this.layout, x, z);
       if (h && x <= QUAY.maxX) return pavements.some(r => rectContains(r, x, z)) ? CURB_H : 0;
       if (onInlet(x, z) && this.layout.plan.name === 'lakefront') return inletRoadDistance(x, z) < 5 ? 0 : CURB_H;
@@ -587,6 +609,12 @@ export class StaticWorld {
         const rise = narrowsRise(x);
         if (x > CHANNEL.minX && x < CHANNEL.maxX && levelY < rise - SLAB) continue;
         h = Math.max(h, d.y + rise);
+      } else if (d.name === SOUTHBANK && d.bridge) {
+        if (!rectContains(d.rect, x, z)) continue;
+        const span = westBridgeAt(x, z)!;
+        const road = westRise(span, z);
+        if (z > span.north && z < span.south && levelY < road - WEST_SLAB) continue;
+        h = Math.max(h, d.y + road);
       } else if (d.name === KESTREL_BRIDGE) {
         if (!rectContains(d.rect, x, z)) continue;
         const road = bridgeHeight(z);

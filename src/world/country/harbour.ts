@@ -14,6 +14,8 @@ import { CROWN_BENDS, OPAL_LOOKOUT } from './crownRoute';
 import { isRavenHead, plantRavenHead, RAVEN } from './raven';
 import { isKestrel, KESTREL, KESTREL_BOX } from './kestrel';
 import { layKestrelBridge } from './kestrelBridge';
+import { onWestCity, SOUTHBANK, WEST_BOX, WEST_ROADS } from './westCity';
+import { layWestCity } from './westBridges';
 import { plantKestrel } from './kestrelForest';
 import type { CountryRoad } from './index';
 
@@ -29,9 +31,10 @@ export const COLUMNS = [-3608, -3508, -3408, -3308];
 export const ROWS = [16, 116, 216];
 
 export function harbourZone(layout: CityLayout, x: number, z: number): string | null {
-  if (x > SPAN.maxX || layout.plan.name !== 'lakefront') return null;
+  if (x > WEST_BOX.maxX || layout.plan.name !== 'lakefront') return null;
   if (isKestrel(x, z)) return KESTREL;
   if (isRavenHead(x, z)) return RAVEN;
+  if (onWestCity(x, z)) return SOUTHBANK;
   if (onInlet(x, z)) return z > 340 ? KILN_POINT : HARBOUR;
   if (x >= -3658 && x < -3358 && z > QUAY.maxZ && z < 357) return GLASS_INLET;
   return rectContains(QUAY, x, z) ? HARBOUR : rectContains(SPAN, x, z) ? NARROWS : null;
@@ -40,6 +43,7 @@ export function harbourZone(layout: CityLayout, x: number, z: number): string | 
 /** The channel, the floatplane berth and the sailing circuit belong to the western waterfront.
  * Only used over open water. Dry land still decides where an autosave should resume. */
 export function harbourWater(x: number, z: number): string | null {
+  if (z > 682 && rectContains(WEST_BOX, x, z, 65)) return SOUTHBANK;
   if (rectContains(KESTREL_BOX, x, z, 18)) return KESTREL;
   if (x > -3098 || x < -3968 || z < -590 || z > 760) return null;
   if (z < -120) return RAVEN;
@@ -142,7 +146,7 @@ export function harbourRoads(roads: readonly CountryRoad[]): CountryRoad[] {
       ROWS.flatMap((b) => [a, b]),
     ),
   );
-  out.push(...INLET_ROADS);
+  out.push(...INLET_ROADS, ...WEST_ROADS);
   return out;
 }
 
@@ -209,6 +213,7 @@ export function layHarbour(layout: CityLayout, region: string): void {
   });
   plantCrown(layout);
   plantCavern(layout);
+  layWestCity(layout);
 }
 
 // The white truck sign by the market, and the loading bay on Pacific Way.

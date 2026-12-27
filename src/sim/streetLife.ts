@@ -13,6 +13,7 @@ import { angleDiff, clamp, lerp, moveAngleTowards, pointSegDist, smoothstep } fr
 import { Rng } from '../core/rng';
 import { WATER_Y } from '../world/constants';
 import { MARKET as CEDAR_MARKET, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
+import { onSouthLookout } from '../world/country/westSeawall';
 import { busStops } from '../world/busStops';
 import { localX, localZ, toWorld, worldHeading } from '../world/frame';
 import { hashInts, type District } from '../world/layout';
@@ -413,12 +414,13 @@ export class StreetLife {
   constructor(private readonly sim: Sim) {
     this.rng = new Rng(hashInts(sim.seed, SALT_LIFE));
     const { walkEdges, countyWalkEdges, nodes } = sim.world.walk;
-    // Only the city and Dry Creek have benches. Add the harbour afterwards for the market's vendors and customers.
+    // The city, Dry Creek and Southbank have benches. Add the rest of the harbour afterwards for the market.
     this.layNet(walkEdges);
     if (!sim.multiplayer && sim.world.layout.country.places.town.stores.length) {
       this.boardwalks = new Boardwalks(sim.world);
       this.layNet(this.boardwalks.edges);
     }
+    this.layNet(sim.world.walk.westWalkEdges);
     this.findBenches();
     this.layNet(countyWalkEdges.filter(([a]) => nodes[a]!.x <= QUAY.maxX));
     this.findWindows();
@@ -495,7 +497,7 @@ export class StreetLife {
       const district = world.districtAt(p.x, p.z);
       const bench: Bench = {
         prop: i, x: p.x, y: p.y, z: p.z, fx, fz, ax, az, stand, front: Math.min(stand, SIT_FRONT),
-        district: district === 'beach' || district === 'sea' || quayAt(world.layout.plan, p.x, p.z) ? 'beachfront' : district,
+        district: district === 'beach' || district === 'sea' || quayAt(world.layout.plan, p.x, p.z) || onSouthLookout(p.x, p.z) ? 'beachfront' : district,
         collider, use: world.walk.squareNodes.get(ea) ?? world.walk.squareNodes.get(eb),
         edgeA: ea, edgeB: eb, leaveX: lx, leaveZ: lz, at, seats: at.map(() => null),
       };
@@ -512,7 +514,7 @@ export class StreetLife {
     const boardwalk: number[] = [];
     props.forEach((p, i) => {
       if (p.kind !== 'bench') return;
-      if (this.boardwalks?.contains(p.x, p.z)) boardwalk.push(i);
+      if (this.boardwalks?.contains(p.x, p.z) || onSouthLookout(p.x, p.z)) boardwalk.push(i);
       else add(i, p, BENCH_SIT.seats, colliders.get(i) ?? null);
     });
     // The loungers on a quay's sand, which are no props: one sits on the foot of each.
@@ -534,7 +536,7 @@ export class StreetLife {
    */
   private wayIn(x: number, z: number, among?: ReadonlyArray<readonly [number, number]>, reach = WAY_FAR): { a: number; b: number; x: number; z: number } | null {
     const walk = this.sim.world.walk;
-    const edges = among ?? (this.boardwalks?.contains(x, z) ? this.boardwalks.edges : walk.walkEdges);
+    const edges = among ?? (this.boardwalks?.contains(x, z) ? this.boardwalks.edges : onSouthLookout(x, z) ? walk.westWalkEdges : walk.walkEdges);
     const ways: Array<{ a: number; b: number; x: number; z: number; d: number }> = [];
     for (const [a, b] of edges) {
       const na = walk.nodes[a]!;

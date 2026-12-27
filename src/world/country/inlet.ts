@@ -6,8 +6,9 @@ import { CURB_H } from '../constants';
 import { Rng } from '../../core/rng';
 import { addProp, mkRect, rectContains, type CityLayout, type Rect } from '../layout';
 import { LineIndex, OutlineIndex, offsetLine, pointsOn, lineLength, shoreCurve, type Shore } from '../outline';
-import { Centreline } from './centreline';
-import type { CountryRoad } from './index';
+import { farZ, INLET_JUNCTIONS, INLET_ROADS } from './inletRoads';
+
+export { INLET_JUNCTIONS, INLET_ROADS };
 
 export const KILN_POINT = 'Kiln Point';
 export const GLASS_INLET = 'Glass Inlet';
@@ -66,40 +67,26 @@ const ground = new OutlineIndex([INLET_LAND], true);
 export const onInlet = (x: number, z: number) => rectContains(INLET_BOX, x, z) && ground.contains(x, z);
 export const inletShore = new LineIndex([INLET_EDGE], 30);
 
-// Keep the long approaches to the signals on the axes, even where the road sweeps
-// around the two ends. The two bends on Foundry Crescent take it out to the bay.
-const west = -Math.PI / 2;
-const south = new Centreline(-3308, 216, 0).to(-3308, 406);
-const crescent = new Centreline(-3308, 406, west).to(-3428, 406).to(-3564, 406)
-  .to(-3599, 406).arc(45, 180, 18).to(-3564, 496)
-  .to(-3536, 496).arc(136, -18, 2).arc(136, 18, 2);
-const farZ = crescent.pts.at(-1)!;
-crescent.to(-3428, farZ).to(-3282, farZ).arc((farZ - 406) / 2, 180, 18).to(-3308, 406);
-const spoke = new Centreline(-3428, 406, 0).to(-3428, farZ);
-const kiln = new Centreline(-3564, 406, 0).to(-3564, 496);
-export const INLET_JUNCTIONS = [
-  ...[south, spoke, kiln].map(r => ({ x: r.pts[0]!, z: 406, north: r === south })),
-  { x: -3428, z: farZ, north: true }, { x: -3564, z: 496, north: true },
-];
-
-const road = (name: string, { pts, radii }: Centreline): CountryRoad =>
-  ({ name, pts, radii, kind: 'country', lanes: 1, width: 10, priority: 1 });
-export const INLET_ROADS = [
-  road('Fir St', south), road('Foundry Crescent', crescent), road('Keel St', spoke), road('Kiln Lane', kiln),
-];
 const routes = INLET_ROADS.map(r => Float64Array.from(r.pts));
 const streets = new LineIndex(routes, 20);
 // The exterior kerb runs from one side of Fir Street to the other. Split the inner
 // kerb into three blocks wherever the two cross streets touch it.
-export function inletKerbs(d: number): { outer: number[]; blocks: number[][] } {
+export function inletKerbs(d: number, footpath = false): { outer: number[]; blocks: number[][] } {
   const pts = routes[1]!.slice(0, -2);
   const out = offsetLine(pts, d, true);
   const inn = offsetLine(pts, -d, true);
   const westStart = pts.indexOf(-3564);
   const westEnd = pts.indexOf(-3564, westStart + 2);
   const middleEnd = pts.indexOf(-3428, westEnd);
+  const outer = [-3308 - d, 406 - d, ...out.slice(2), -3308 + d, 406 - d];
+  // Remove the old midpoint at both southern mouths for a single walk crossing.
+  // The kerb turns onto the ramp until the deck stands above the pavement.
+  for (const { x, z } of INLET_JUNCTIONS) if (z > 490) {
+    const cut = [x - d, z + d, x - d, z + 22, x + d, z + 22, x + d, z + d];
+    outer.splice(outer.lastIndexOf(x), 2, ...(footpath ? [] : cut));
+  }
   return {
-    outer: [-3308 - d, 406 - d, ...out.slice(2), -3308 + d, 406 - d],
+    outer,
     blocks: [
       [-3564 - d, 406 + d, ...inn.slice(westStart + 2, westEnd), -3564 - d, 496 - d],
       [-3564 + d, 406 + d, -3564 + d, 496 - d, ...inn.slice(westEnd + 2, middleEnd), -3428 - d, farZ - d, -3428 - d, 406 + d],
@@ -108,7 +95,12 @@ export function inletKerbs(d: number): { outer: number[]; blocks: number[][] } {
   };
 }
 
-export const inletRoadDistance = (x: number, z: number) => streets.dist(x, z);
+export function inletRoadDistance(x: number, z: number): number {
+  let d = streets.dist(x, z);
+  if (z >= 496 && z <= 518) d = Math.min(d, Math.abs(x + 3564));
+  if (z >= farZ && z <= farZ + 22) d = Math.min(d, Math.abs(x + 3428));
+  return d;
+}
 
 // Reclaimed warehouses with a short cut between the courtyards, and a marine
 // works facing the pontoon. The rectangles include the loading doors and piers.
@@ -139,29 +131,40 @@ export const INLET_PROMENADE = mkRect(-3634, 256, -3371, 266);
 
 // A continuous margin, wider along the broken sea coast than in the inset docks.
 // The map traces this same field and tree trunks are planted inside it.
-export function inletLawn(x: number, z: number): number {
+function originalLawn(x: number, z: number): number {
   const park = Math.min(
     x + 3658, 520 - z,
     Math.max(-3235 - x, 385 - z), Math.max(-3268 - x, z - 248),
     Math.max(-3297 - x, z - 394, 322 - z, 50 - Math.hypot(x - TIDEGLASS.x, z - TIDEGLASS.z))
   );
   const edge = inletShore.dist(x, z);
-  return Math.max(park, 10 - inletRoadDistance(x, z), 2 + (onInlet(x, z) ? -edge : edge));
+  return Math.max(park, 10 - streets.dist(x, z), 2 + (onInlet(x, z) ? -edge : edge));
+}
+export function inletLawn(x: number, z: number): number {
+  const lawn = originalLawn(x, z);
+  return z < 496 ? lawn : Math.max(lawn, 10 - Math.min(Math.abs(x + 3428), Math.abs(x + 3564)));
 }
 
 export const INLET_TREES: Array<{ x: number; z: number; size: number; pine: boolean }> = [];
 const green = new Rng(47333);
 const tree = (x: number, z: number, pine: boolean) => {
-  if (!onInlet(x, z) || inletShore.dist(x, z) < 4 || inletRoadDistance(x, z) < 12 ||
+  if (!onInlet(x, z) || inletShore.dist(x, z) < 4 || streets.dist(x, z) < 12 ||
       Math.hypot(x - TIDEGLASS.x, z - TIDEGLASS.z) < 47) return;
   INLET_TREES.push({ x, z, size: green.range(0.95, pine ? 1.68 : 1.19), pine });
 };
 for (let z = 149; z < 610; z += 9) for (let x = -3735; x < -3150; x += 9) {
   const a = x + green.range(-3.8, 3.8);
   const b = z + green.range(-3.8, 3.8);
-  const park = inletLawn(a, b) < -1.4;
+  const park = originalLawn(a, b) < -1.4;
   if (park && green.chance(0.54 + 0.19 * Math.sin((a + PACIFIC_OFFSET) / 11))) tree(a, b, green.chance(0.9));
 }
+
+// Transplant the eleven trees on the Keel St approach to the adjoining verge after
+// the seeded planting, preserving all other trees and every prop number.
+const verge = [[-3442, 528], [-3414, 528], [-3414, 536], [-3442, 548], [-3442, 556], [-3442, 564],
+  [-3448, 560], [-3442, 572], [-3448, 576], [-3414, 582], [-3454, 580]] as const;
+let moved = 0;
+for (const p of INLET_TREES) if (p.z > farZ && Math.abs(p.x + 3428) < 13) [p.x, p.z] = verge[moved++]!;
 
 // Put an unbroken footpath down each side of a street. Split its straight
 // stretches at crossing ends, so a pedestrian waits on the kerb for the light.
@@ -170,7 +173,7 @@ export function layInlet(layout: CityLayout): void {
   const walks = layout.country.walks;
   const walk = (ax: number, az: number, bx: number, bz: number) => walks.push({ ax, az, bx, bz, spawn: true });
   const d = 7.5;
-  const { outer, blocks } = inletKerbs(d);
+  const { outer, blocks } = inletKerbs(d, true);
   const crossings = [-3564, -3428, -3308];
   for (const path of [[-3308 - d, 216 + d, ...outer, -3308 + d, 216 + d], ...blocks.map(p => [...p, p[0]!, p[1]!])]) {
     for (let i = 2; i < path.length; i += 2) {

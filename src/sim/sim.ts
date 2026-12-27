@@ -6,6 +6,8 @@ import { clamp, formatMoney, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import { isTrunk, type StaticCollider } from '../world/colliders';
 import { WATER_Y } from '../world/constants';
+import { onWestCity } from '../world/country/westCity';
+import { HARBOUR_POLICE, SOUTH_CLINIC } from '../world/country/westServices';
 import { bustStation } from '../world/country/places';
 import type { RoadNetwork } from '../world/roads';
 import { StaticWorld } from '../world/staticWorld';
@@ -1067,8 +1069,11 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     if (!slot.deathKind) return;
     const busted = slot.deathKind === 'busted';
     const p = slot.character;
-    // Busted out in Les Collines County, he walks out of the Sheriff's Office.
-    const poi = busted ? bustStation(this.world.layout, p.pos.x, p.pos.z) : this.world.layout.pois.find((q) => q.id === 'hospital')!;
+    // Southbank has its own clinic and precinct. Keep the existing sheriff's catchment across the pass.
+    const { layout } = this.world;
+    const poi = layout.plan.name === 'lakefront' && onWestCity(p.pos.x, p.pos.z)
+      ? (busted ? HARBOUR_POLICE : SOUTH_CLINIC)
+      : busted ? bustStation(layout, p.pos.x, p.pos.z) : layout.pois.find((q) => q.id === 'hospital')!;
     if (p.vehicle) this.unseat(p);
     p.state = 'normal';
     p.health = p.maxHealth;

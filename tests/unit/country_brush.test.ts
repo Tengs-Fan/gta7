@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { broadleafClusters, broadleafGeometry } from '../../src/render/foliage';
 import { foliagePoints, foliageSpheres } from '../../src/render/props';
 import { chapter2Spots } from '../../src/sim/missions/spots';
+import { onWestCity } from '../../src/world/country/westCity';
 import { countyBrush } from '../../src/world/country/brush';
 import { inLake, onCountyGrass } from '../../src/world/country';
 import { ShoreField } from '../../src/world/country/coast';
@@ -56,8 +57,8 @@ describe('the county\'s maples', () => {
     const trees = W.layout.props.filter((p) => p.kind === 'tree');
     const maples = trees.filter((p) => p.maple);
     expect(maples.length).toBeGreaterThan(400);
-    expect(maples.every((p) => p.x < -700)).toBe(true);
-    expect(trees.filter((p) => !p.maple).every((p) => p.x >= -700)).toBe(true);
+    expect(maples.every((p) => p.x < -700 && !onWestCity(p.x, p.z))).toBe(true);
+    expect(trees.filter((p) => !p.maple).every((p) => p.x >= -700 || onWestCity(p.x, p.z))).toBe(true);
     const clusters = broadleafClusters('maple');
     const pos = broadleafGeometry('maple').getAttribute('position');
     const v = new THREE.Vector3();

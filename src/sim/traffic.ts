@@ -4,6 +4,7 @@ import { axisOf, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneRight, la
 import { Rng } from '../core/rng';
 import { WATER_Y } from '../world/constants';
 import { CROWN_BOX } from '../world/country/crown';
+import { WEST_BOX } from '../world/country/westCity';
 import { COUNTY_BOUNDS } from '../world/country';
 import { hashInts, rectContains } from '../world/layout';
 import { showtime } from './driveIn';
@@ -588,7 +589,9 @@ export class TrafficSystem {
     // Off the city's land, Les Collines County's lanes too: on it the grid's alone, as they ever were.
     const roads = this.sim.roads;
     const pool = pp.x < this.sim.world.bounds.landMinX ? roads.lanes : roads.gridLanes;
-    this.nearLanes = pool.filter((l) => laneDist(l, pp.x, pp.z) < 235);
+    // The short chords of Cedar's S-bends cannot take a car. Keep them out of the weighted street draw.
+    const island = rectContains(WEST_BOX, pp.x, pp.z);
+    this.nearLanes = pool.filter((l) => (!island || l.length >= 16) && laneDist(l, pp.x, pp.z) < 235);
     this.nearCum = runningWeights(this.nearLanes.map((l) => l.lanesInDir));
   }
 
@@ -791,6 +794,7 @@ export class TrafficSystem {
       const ahead = this.aheadSpans.length > 0 && aheadMax > aheadMin && tries < AHEAD_TRIES;
       let lane: Lane;
       let s: number;
+      let approach = Infinity;
       // An oncoming span's own band of distances, unless the caller asked for one.
       let band: readonly [number, number] | undefined;
       // On the road ahead in the city (see ROAD_AHEAD): in view is fine that far off.
@@ -806,7 +810,12 @@ export class TrafficSystem {
         if (lane.length < 16) continue;
         s = sim.rng.range(6, lane.length - 6);
         // Not at speed just short of a county junction, where it would meet whoever is crossing it with no time to stop.
-        if (lane.length - s < this.clearance[lane.id]!) continue;
+        if (lane.length - s < this.clearance[lane.id]!) {
+          // A short signal block barely fits the county's cruising-speed margin. Start slower,
+          // leaving a full STOP_GAP for a driver already committed to a turn across this street.
+          if (lane.length - s < 15 || !sim.roads.nodes[lane.to]!.signal || !rectContains(WEST_BOX, lane.sx, lane.sz)) continue;
+          approach = lane.length - s;
+        }
       }
       let x = laneX(lane, s);
       let z = laneZ(lane, s);
@@ -848,7 +857,7 @@ export class TrafficSystem {
       v.ai!.setLane(lane, s);
       // Cross traffic queued at a light that is not green waits there: a few metres from the line it
       // could not stop from cruising speed.
-      let sp = ahead && !open && red ? 0 : lane.speedLimit * 0.55;
+      let sp = ahead && !open && red ? 0 : Math.min(lane.speedLimit * 0.55, (approach - v.halfL) / STOP_GAP);
       // (Nor any other so fast that he would have to stand on the brake for it.)
       if (red && sim.tempers) sp = Math.min(sp, Math.sqrt(2 * 2.2 * Math.max(0, queueAt - s)));
       v.vel.x = laneDX(lane, s) * sp;

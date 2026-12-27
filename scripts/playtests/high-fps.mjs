@@ -8,7 +8,7 @@ export default async function (t) {
   if (await panel.getAttribute('data-state') === 'unsupported') throw new Error(await panel.locator('.bench-machine').innerText());
   await panel.locator('[data-go]').click();
   await page.waitForFunction(() => ['complete', 'stopped'].includes(document.querySelector('.benchmark')?.dataset.state), null,
-    { timeout: 240_000, polling: 500 });
+    { timeout: 280_000, polling: 500 });
   if (await panel.getAttribute('data-state') === 'stopped') throw new Error(await panel.locator('p').innerText());
 
   const { device, segments, build } = await panel.locator('[download]').evaluate(async a => (await fetch(a.href)).json());

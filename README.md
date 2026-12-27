@@ -142,6 +142,11 @@ To play with friends on your network, run the optional multiplayer server (see [
   Press V to cycle through the chase camera, cockpit and both windows. Move the camera to look around. Pause and open Photo Mode to keep the view or orbit the aircraft. F skips the rest of the trip and puts you on the arrival pier.
 - **Gas & Grits.** Take Maple Causeway west to Dry Creek and look for the winged wrench on the right, just before the town light. Zoom in on the local map to see the pumps and yellow box. In single player, stop a damaged civilian car in the box and tap the horn (H or L3) to call Tess. She works on flat tyres too. Honk again while she’s walking over to cancel, or pull away at any time. You pay $75 when she finishes. You keep your paint. Lose any police attention first, and keep fire away from the pumps.
 
+- **Soundline Ferry.** Walk to the passenger gates on the waterfront south of Seaview Boulevard, near the AzurLink stop.
+  In single player, press E on foot to board the Kittiwake for $8. If it’s still at sea you can wait at the gate and board at the next call.
+  In Les Collines, walk across the pier to change for Tideglass in Cedar Harbour, or follow the worn path north to Valley Loop.
+  You can also head east from Tideglass. Each leg has its own ticket.
+  Press V to change views, or F to finish the crossing. On the map, point at a ferry icon to see both routes through the waters you’ve explored.
 - **South Cove.** Follow the south side of Valley Loop to the red ferry hoists. Walk up to the bell beside the ticket office and press E in single player. By day, the prompt offers to wait until 7:50 PM. At night, listen for the answer across the water.
   Walk to the closed gate and press E for a closer view. Press E again or walk away to step back.
 - **Crown Range.** Take Pacific Way west from Les Collines Valley. Watch for the 13% grade and brake before the bends. At the summit pull off at the Opal Lake sign and walk between the bollards onto the viewing deck. The lake gets its blue-green colour from fine rock dust. For a view from the water, swim out and look back up at the snowy peaks.
@@ -159,6 +164,10 @@ To play with friends on your network, run the optional multiplayer server (see [
 - **Raven Head.** Follow Cedar Street north from the market district to the green trailhead board. Both summit paths reach the timber lookout above the Narrows.
   For the Seawall Sprint, get on the red Viper with F, press T and stop on the chequered line. Hold the throttle through the countdown, ease off at the cove and ride through all 20 gates.
   The 1.06 km lap pays up to $900 for a gold time of 36 seconds. Silver takes 46 seconds and bronze takes 65. Your best time appears in Stats and the event is optional for 100% completion.
+- **Southbank.** From Kiln Point take the red truss on Kiln Lane or the cable bridge on Keel Street.
+  The public market stands between the two landings. Visit the stalls during the day or buy a $4 bag of fruit from the Sunward honour box after closing.
+  Head south from the clock along Wren Lane for Blue Hour Vintage. Try both windows and the door for different outfits.
+  Take Douglas Avenue west to the park, or follow the seawall around the south shore to the lookout decks.
 - **Highline Trail.** Follow the ochre diamonds from the east bend of the Raven Head Seawall. The 623 m gravel trail climbs over Cathedral Reach and joins Pacific Way. You can walk or ride from the harbour into the mountains on dry ground.
 - **Highline Downhill.** From the green bridge, take the first sweeping left on Pacific Way. Look for the red Viper by the motorcycle poster on the left. Press F to get on, then T in single player and stop at the chequered line. Climb over the crest, follow all 16 gates and brake before the Seawall. The 579 m course pays up to $1,100 for gold in 43 seconds. Silver is 56 seconds and bronze is 80. A faster medal earns the difference.
 - **Mount Kestrel.** Follow the Seawall around Raven Head to the red arch bridge on the north shore. Across the channel, take the switchbacks up to the lodge. Pull over at Orca Bluff for a view of the water or at Sunrise Point to watch the cabins pass overhead.
@@ -322,7 +331,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 - **Driving.** Sixteen vehicles: the Pipsqueak compact, Velora sedan, Azur Cab, Nightjar GT sports car, Thunderhoof muscle car, Dustrunner pickup, Breadbox van, Citybus, Patrol Cruiser, Riot Van, an ambulance and a fire truck, the Viper 600 sport bike and the Zippa 50 scooter, and the Muskie speedboat and Puffin dinghy, and you can steal any road vehicle, even with someone inside.
   An articulated streetcar runs along the main avenue: ride it from a door of its rear two sections, or take it at the front door and drive it off its rails.
   **Drive from the seat.** In the compact, sedan, sports car, muscle car, pickup, taxi or police cruiser, press V twice from the near chase view to move behind the wheel. Tap R3 on a gamepad.
-  Your hands turn the wheel, the needles follow road and engine speed, and the radio follows R and Q.
+  Your hands turn the wheel and the needles follow road and engine speed. The radio stays off on entry. Press R or Q to choose a station.
   You can hear rain on the roof and each pass of the wipers. Drive under cover and the blades finish their sweep before parking.
   On Medium and High with hardware acceleration, glance at the wing mirror to see traffic behind you.
   The HUD shows your speed when you look away from the gauges or play in a small window. Damage to the car still shows in the corner.
@@ -637,6 +646,7 @@ All of these are minor; the most noticeable come first.
 - Story missions, cheats, saving and shops are single player only; properties, Lou's export board and the phone's cab are single-player features too.
 - In Les Collines County, tipping cows, the scarecrows' set and the payphone are single player only: in multiplayer E beside a cow does nothing, a knocked-down scarecrow counts for nobody (a cow a car hits still goes over and gets up at dawn), and the payphone never rings.
 - Your own movement and driving are predicted on your machine. On a slow or lossy link (a few hundred milliseconds of lag, or lost packets) the server's answer can differ from the prediction, and your character or car is eased back, or jumps when it is more than 3 m off; other players and the traffic are drawn about 0.1 s behind the server and can stutter when snapshots are lost. Play on a LAN or a nearby server.
+- If you host a room, rebuild the server and refresh the clients together. Older maps have open water where Southbank and its bridges stand.
 - A page that the game server did not serve (`npm run dev`, `npm run preview`, the GitHub Pages build) looks for the server on its own host at port 4210 with `?mp=1`, and the MULTIPLAYER screen suggests `ws://localhost:4210`; for any other server, type its address or add `&server=<host>:<port>`.
 - An `https://` page (such as the GitHub Pages build) can only reach a `wss://` server or `ws://localhost`; playing over the internet needs your own hosting behind a TLS proxy (see [docs/multiplayer.md](docs/multiplayer.md)).
 - The Docker image has not been built or run (Docker was not available where it was written).
@@ -939,8 +949,8 @@ A player left standing at 2-3 stars is busted in 15-20 s, as in single player, a
 
 The game targets 60 fps on desktop hardware.
 
-[Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 3½ minutes to check the 30 FPS laptop target on your own GPU.
-It uses High at full scale with the in-game FPS cap off for 27 scenes, including a drive west through Coyote Pass, the climb to Opal Lookout, a rainy night on East Elm, three swimming spots, five legs of a Westwind flight, Kestrel Bridge, the passing tram cabins and a snowstorm at the lodge.
+[Run the High graphics test](https://tengs-fan.github.io/gta7/?benchmark=high) in a foreground tab for about 4 minutes to check the 30 FPS laptop target on your own GPU.
+It uses High at full scale with the in-game FPS cap off for 31 scenes, including Southbank’s market and a drive west through Coyote Pass, the climb to Opal Lookout, a rainy night on East Elm, three swimming spots, five legs of a Westwind flight, Kestrel Bridge, the passing tram cabins and a snowstorm at the lodge.
 The two driver’s-seat scenes wait for the cabin to load, then stop in traffic on rainy East Elm and drive west across Cedar Narrows at sunset.
 Both Narrows drives start with a gap in the westbound lane and target 90 km/h to pass both towers.
 Traffic continues to spawn and drive during the test.

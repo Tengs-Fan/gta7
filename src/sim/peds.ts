@@ -22,6 +22,7 @@ import { StreetLife } from './streetLife';
 import { GasGrits } from './gasGrits';
 import { KestrelLife } from './kestrelLife';
 import { ElmLife } from './elmLife';
+import { SouthbankLife } from './southbankLife';
 import { vehicleObb } from './vehiclePhysics';
 import { laneDX, laneDZ } from '../world/roads';
 
@@ -197,11 +198,13 @@ export class PedSystem {
   readonly kestrel?: KestrelLife;
   readonly gasGrits?: GasGrits;
   readonly elm?: ElmLife;
+  private readonly southbank?: SouthbankLife;
 
   constructor(private readonly sim: Sim) {
     this.life = new StreetLife(sim);
     if (!sim.multiplayer && sim.world.layout.plan.name === 'lakefront') {
       this.kestrel = new KestrelLife(sim);
+      this.southbank = new SouthbankLife(sim);
       this.gasGrits = new GasGrits(sim);
     }
     if (!sim.multiplayer && sim.world.eastElm.size) this.elm = new ElmLife(sim, this.life);
@@ -261,6 +264,7 @@ export class PedSystem {
       }
       const plan = this.planned(me) ? this.plan(me) : null;
       if (this.elm) count += this.elm.stream(pp, MOST - count, true);
+      if (this.southbank) count += this.southbank.stream(pp, MOST - count, true);
       // Some of Elm's regulars may already be here when he arrives again.
       let target = plan ? Math.round(plan.reduce((n, w) => n + w.want, 0)) + this.elmResidents : this.targetCount;
       const addExtra = (came: number) => {
@@ -333,7 +337,7 @@ export class PedSystem {
       // Far away, or out of view and either well off or left behind by a player driving on (see AHEAD_SPEED): those
       // just out walking, not one with business in hand (a driver he has angered, on his way back to his car).
       // Keep the few people working a local shift if he drives past and immediately turns back.
-      const behind = driving && d > AHEAD_BEHIND && !c.brain?.elmJob && justOut(c) && (c.pos.x - pp.x) * dir.x + (c.pos.z - pp.z) * dir.z < 0;
+      const behind = driving && d > AHEAD_BEHIND && !c.brain?.elmJob && !c.brain?.southbank && justOut(c) && (c.pos.x - pp.x) * dir.x + (c.pos.z - pp.z) * dir.z < 0;
       if (d > 150 || ((d > 110 || behind) && !sim.isVisible(c.pos.x, c.pos.y, c.pos.z))) {
         sim.removeCharacter(c);
         continue;
@@ -361,6 +365,7 @@ export class PedSystem {
     this.life.sweep();
     if (this.life.boardwalks) this.life.boardwalks.homeward = count > this.targetCount;
     if (this.elm) count += this.elm.stream(pp, MOST - count, false);
+    if (this.southbank) count += this.southbank.stream(pp, MOST - count, false);
     if (this.planned(me)) {
       this.fillPlan(me, count);
       return;
@@ -991,6 +996,7 @@ export class PedSystem {
 
   think(c: Character, b: PedBrain, dt: number): void {
     if ((b.elmJob || b.elmExit) && this.elm?.atPost(c, b, dt)) return;
+    if (b.southbank && this.southbank?.atPost(c, b, dt)) return;
     if (b.mechanic && this.gasGrits?.atPost(c, b, dt)) return;
     if (b.kestrel && b.kestrel !== 'hiker' && this.kestrel?.atPost(c, b, dt)) return;
     switch (b.mode) {

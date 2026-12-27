@@ -40,6 +40,7 @@ import { buildKestrelCounter } from './kestrelCounter';
 import { buildKestrelLodge } from './kestrelLodge';
 import { LODGE } from '../../world/country/kestrelRoute';
 import { buildBridge } from './bridge';
+import { buildWestPlaza } from './westPlaza';
 import { buildHarbour } from './harbour';
 import { buildHall } from './tideglassHall';
 import { Campfire } from './campfire';
@@ -159,6 +160,7 @@ export class CountryView {
     if (world.layout.plan.name === 'lakefront') {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
       buildHarbour(this);
+      this.animated.push(buildWestPlaza(this));
       buildAlpine(this);
       buildCrown(this);
       buildOpalRock(this);

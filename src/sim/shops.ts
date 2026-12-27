@@ -8,13 +8,15 @@
 // The shops draw from a generator of their own and number their people apart from everyone else (FIRST_ID), so the street
 // outside goes on as it would without them.
 
+import { SUNWARD } from '../world/country/westPlaza';
+import { BLUE_HOUR, SUNWARD_REACH } from '../world/country/westServices';
 import { localX, localZ, worldHeading } from '../world/frame';
 import { hashInts } from '../world/layout';
 import { Rng } from '../core/rng';
 import { moveAngleTowards } from '../core/math';
 import type { GoodsKind, Place, PlaceKind, RoomKind, Spot } from '../world/shops';
 import { isWoman, randomAppearance } from './appearance';
-import { nextOutfit, ownedOutfits, wear, type Outfit } from './outfits';
+import { BLUE_HOUR_OUTFIT, nextOutfit, outfitOf, ownedOutfits, wear, type Outfit } from './outfits';
 import { makeBrain } from './brains';
 import { Character } from './entities';
 import type { Marker } from './interactions';
@@ -150,11 +152,11 @@ export interface Shop {
   meals: Array<{ slot: number; at: number; time: number }>;
   /** A stool a job keeps (its goods spot), and who of the job's is on it. */
   kept: { at: number; by: Character | null } | null;
-  /** The player changing his clothes, single player only. */
-  dressing: { outfit: Outfit; timer: number } | null;
 }
 
 const shops = new WeakMap<Sim, Shop[]>();
+/** The same brief change of clothes at indoor racks and street windows, single player only. */
+const dressing = new WeakMap<Sim, { outfit: Outfit; timer: number }>();
 
 /** The sim's shops, in the order of world.places.list. */
 export function shopsOf(sim: Sim): Shop[] {
@@ -180,7 +182,6 @@ export function shopsOf(sim: Sim): Shop[] {
       nextId: FIRST_ID + place.index * 1000,
       meals: [],
       kept: null,
-      dressing: null,
     }));
     shops.set(sim, list);
   }
@@ -210,51 +211,78 @@ export function placeMarkers(place: Place): Marker[] {
 /** Whether somebody has the stool at the shop's `i`-th goods spot. */
 const taken = (s: Shop, i: number): boolean => s.kept?.at === i || s.meals.some((m) => m.at === i) || s.customers.some((o) => o.shelf === i && o.state === 'browse' && !!s.place.goods[i]!.seat);
 
-/** What the marker of a shelf says to the player: null while the shop has other things on its mind. */
-export function goodsPrompt(sim: Sim, m: Marker): string | null {
-  const [s, i] = shelfOf(sim, m);
-  const { item } = s.place.goods[i]!;
-  if (!item || s.robbery || s.dressing || taken(s, i)) return null;
-  if (item === 'outfit') {
-    if (sim.multiplayer) return MP_NO_OUTFITS;
-    const o = nextOutfit(sim, i);
-    if (!o || !s.clerk?.alive) return null;
-    return `Press E to put on the ${o.name}${ownedOutfits(sim).has(o.id) ? '' : ` ($${o.price})`}`;
-  }
-  if (s.place.goods[i]!.seat && !s.clerk?.alive) return null;
-  return s.clerk?.alive ? goodsLabel(item) : `Press E to take ${GOODS[item].name}`;
+/** The honour box and the two windows flanking Blue Hour's fitting door. As in a shop,
+ * the counter and window signs remain visible without a column over each display. */
+export function southbankMarkers(multiplayer: boolean): Marker[] {
+  const fruit: Marker = {
+    id: 'sunward', kind: 'goods', x: SUNWARD.x, z: SUNWARD.z, radius: SUNWARD_REACH, ref: 'sunward',
+    color: 0xf2c94c, indoors: true, blip: 'deli',
+    label: `Press E for Sunward fruit ($${SUNWARD.price}, +${GOODS.snack.health} health)`,
+  };
+  const clothes = [0, -2.92, 2.92].map((dz, i): Marker => ({
+    id: `blue_hour:${i}`, kind: 'goods', x: BLUE_HOUR.x, z: BLUE_HOUR.z + dz, radius: 1.75,
+    label: multiplayer ? MP_NO_OUTFITS : 'Shop both windows', color: 0x7fd0ff, ref: `blue_hour:${i}`, indoors: true, ...(i === 0 ? { blip: 'clothes' } : {}),
+  }));
+  return [fruit, ...clothes];
 }
 
-function shelfOf(sim: Sim, m: Marker): [Shop, number] {
-  const [p, i] = m.ref.split(':').map(Number) as [number, number];
-  return [shopsOf(sim)[p]!, i];
+/** A sale at a shelf or from an open frontage. Only a room has a clerk and can be held up. */
+function shelfOf(sim: Sim, m: Marker) {
+  if (m.ref === 'sunward') return { item: 'snack', at: 0, shop: null } as const;
+  const [place, spot] = m.ref.split(':');
+  const at = Number(spot);
+  if (place === 'blue_hour') return { item: 'outfit', at, shop: null } as const;
+  const shop = shopsOf(sim)[Number(place)]!;
+  return { item: shop.place.goods[at]!.item, at, shop };
+}
+
+/** The door displays the house outfit to a player in his starting denim.
+ * Someone already wearing a purchase can still change back for free. */
+function fitting(sim: Sim, shop: Shop | null, at: number): Outfit | null {
+  if (!shop && at === 0 && outfitOf(sim.player.appearance)?.id === 'own' && !ownedOutfits(sim).has(BLUE_HOUR_OUTFIT.id)) return BLUE_HOUR_OUTFIT;
+  return nextOutfit(sim, at);
+}
+
+/** What the marker of a shelf says to the player: null while the shop has other things on its mind. */
+export function goodsPrompt(sim: Sim, m: Marker): string | null {
+  const { item, at, shop: s } = shelfOf(sim, m);
+  if (!item || dressing.has(sim) || (s && (s.robbery || taken(s, at)))) return null;
+  if (item === 'outfit') {
+    if (sim.multiplayer) return MP_NO_OUTFITS;
+    const o = fitting(sim, s, at);
+    if (!o || (s && !s.clerk?.alive)) return null;
+    const windows = !s && at === 0 ? ' · More in both windows' : '';
+    return `Press E to put on the ${o.name}${ownedOutfits(sim).has(o.id) ? '' : ` ($${o.price})`}${windows}`;
+  }
+  if (!s) return m.label;
+  if (s.place.goods[at]!.seat && !s.clerk?.alive) return null;
+  return s.clerk?.alive ? goodsLabel(item) : `Press E to take ${GOODS[item].name}`;
 }
 
 /** `slot` presses E at a shelf: he pays for a drink or a snack and has it there and then; at a diner's stool he sits down to eat. */
 export function buyGoods(sim: Sim, slot: PlayerView, m: Marker): void {
-  const [s, i] = shelfOf(sim, m);
-  const { item, seat } = s.place.goods[i]!;
+  const { item, at, shop: s } = shelfOf(sim, m);
   if (!item || goodsPrompt(sim, m) === null || (item === 'outfit' && sim.multiplayer)) return;
-  const outfit = item === 'outfit' ? nextOutfit(sim, i)! : null;
+  const outfit = item === 'outfit' ? fitting(sim, s, at)! : null;
   const g = GOODS[item];
-  const price = outfit ? (ownedOutfits(sim).has(outfit.id) ? 0 : outfit.price) : g.price;
+  const price = outfit ? (ownedOutfits(sim).has(outfit.id) ? 0 : outfit.price) : s ? g.price : SUNWARD.price;
   const p = slot.character;
-  const sold = !!s.clerk?.alive && price > 0;
+  const sold = (!s || !!s.clerk?.alive) && price > 0;
   if (sold && !slot.progress.spend(price)) {
     sim.events.emit('message', { text: `You can't afford ${outfit ? `the ${outfit.name}` : g.name} ($${price}).`, duration: 2.5, ...slot.tag });
     return;
   }
   if (sold) sim.events.emit('money', { amount: -price, ...slot.tag });
   if (outfit) {
-    s.dressing = { outfit, timer: DRESS };
+    dressing.set(sim, { outfit, timer: DRESS });
     sim.players[0]!.controlLock = 2 * DRESS;
     sim.events.emit('fade', { duration: 2 * DRESS, ...slot.tag });
-  } else if (seat && !sim.multiplayer) s.meals.push({ slot: slot.id, at: i, time: 0 });
+  } else if (s?.place.goods[at]!.seat && !sim.multiplayer) s.meals.push({ slot: slot.id, at, time: 0 });
   else {
     p.health = Math.min(p.maxHealth, p.health + g.health);
     sim.events.emit('pickup', { kind: 'health', x: p.pos.x, y: p.pos.y + 1, z: p.pos.z });
   }
-  if (sold && s.talk <= 0 && s.rng.chance(0.5)) say(sim, s, 'thanks', slot.tag);
+  if (sold && s && s.talk <= 0 && s.rng.chance(0.5)) say(sim, s, 'thanks', slot.tag);
 }
 
 /** Puts `c` on the stool of the `i`-th goods spot, `sit` of the way down (0: on his feet before it). */
@@ -744,10 +772,6 @@ function updateShop(sim: Sim, s: Shop, dt: number): void {
   updateVisits(sim, s);
   updateMeals(sim, s, dt);
   if (s.kept?.by?.state === 'normal') perch(s.place, s.kept.by, s.kept.at, 1);
-  if (s.dressing && (s.dressing.timer -= dt) <= 0) {
-    wear(sim, s.dressing.outfit);
-    s.dressing = null;
-  }
   if (!s.staffed) return;
   updateHoldUp(sim, s, dt);
   updateClerk(sim, s, dt);
@@ -783,8 +807,14 @@ registerSystem({
   slot: 'afterInteractions',
   update(sim, dt) {
     for (const s of shopsOf(sim)) updateShop(sim, s, dt);
+    const change = dressing.get(sim);
+    if (change && (change.timer -= dt) <= 0) {
+      wear(sim, change.outfit);
+      dressing.delete(sim);
+    }
   },
   reset(sim) {
+    dressing.delete(sim);
     const list = shops.get(sim);
     if (!list) return;
     for (const s of list) {

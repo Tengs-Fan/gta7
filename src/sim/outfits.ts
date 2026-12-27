@@ -14,6 +14,11 @@ export interface Outfit {
   pants: number;
 }
 
+/** A wash unique to the door at Blue Hour, wearable at any fitting room once bought. */
+export const BLUE_HOUR_OUTFIT: Outfit = {
+  id: 'cobalt', name: 'Blue Hour jacket and stonewash jeans', price: 135, shirt: 0x354691, pants: 0x90a7bd,
+};
+
 /** The first is what he came to Vista Azur in (appearance.ts); the others hang on the rail, then lie on the shelves. */
 export const OUTFITS: readonly Outfit[] = [
   { id: 'own', name: 'blue denim you came in', price: 0, shirt: 0x86a8c8, pants: 0x3f5070 },
@@ -24,6 +29,7 @@ export const OUTFITS: readonly Outfit[] = [
   { id: 'cream', name: 'cream jacket and indigo jeans', price: 180, shirt: 0xc9bfa6, pants: 0x2c3a55 },
   { id: 'mustard', name: 'mustard jacket and brown jeans', price: 130, shirt: 0xb0862c, pants: 0x3a3632 },
   { id: 'teal', name: 'teal jacket and stone jeans', price: 150, shirt: 0x1f5f66, pants: 0xb8b2a4 },
+  BLUE_HOUR_OUTFIT,
 ];
 /** Which of them hang on the rail; the rest are on the shelves. */
 const ON_RAIL = [1, 2, 3, 4];
@@ -48,7 +54,8 @@ export function wear(sim: Sim, o: Outfit): void {
 
 /** What the clothes shop's `spot` (0 the fitting room, 1 the rail, 2 the shelves) offers next to what he wears; null if that is all he has. */
 export function nextOutfit(sim: Sim, spot: number): Outfit | null {
-  const list = OUTFITS.filter((o, i) => (spot === 0 ? ownedOutfits(sim).has(o.id) : i > 0 && ON_RAIL.includes(i) === (spot === 1)));
+  const list = OUTFITS.filter((o, i) => spot === 0 ? ownedOutfits(sim).has(o.id)
+    : i > 0 && o !== BLUE_HOUR_OUTFIT && ON_RAIL.includes(i) === (spot === 1));
   const at = list.findIndex((o) => o === outfitOf(sim.player.appearance));
   const next = list[(at + 1) % list.length]!;
   return at >= 0 && list.length === 1 ? null : next;

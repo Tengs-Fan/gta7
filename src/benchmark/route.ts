@@ -35,6 +35,10 @@ const streets: Stop[] = [
   ['tideglass-rain', 'Tideglass in rain', -3282, 308, 1.91, 20, 'rain'],
   ['inside-passage', 'Inside Passage', -3249, 298, Math.PI / 2, 21],
   ['narrows-drive', 'Cedar Narrows drive', -3037, 114, -Math.PI / 2, 18],
+  ['southbank-bridge', 'Southbank · Keel Street', -3429.9, 632, 0, 8, 'clear', 0.095],
+  ['southbank-hall', 'Southbank · farmers’ market', -3496, 769, 0, 13, 'clear', 0.035],
+  ['southbank-rain', 'Southbank · Cordage Avenue', -3398, 843.8, -1.45, 20, 'rain', 0.035],
+  ['southbank-drive', 'Southbank · Douglas Avenue', -3446, 943.75, -Math.PI / 2, 16],
   ['cedar-reflections', 'Harbour lights', -3708, 70, 1.43, 20],
   ['sable-reflections', 'Sable Beach lights', 676, 44, -2, 19.5],
   // Park facing the wet junction, then drive into the sunset through both towers.
@@ -196,7 +200,7 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     g.setTime(hour);
     const drive = label.endsWith('-drive') || label === 'driver-narrows';
     place(x, z, heading, seat ?? (drive ? 'sports' : undefined), pitch);
-    if (label === 'narrows-drive' || label === 'driver-narrows' || label === 'crown-drive') {
+    if (label === 'narrows-drive' || label === 'driver-narrows' || label === 'crown-drive' || label === 'southbank-drive') {
       // Stage only the initial gap in our lane, before the warm-up. Otherwise
       // full-throttle runs measure a random rear-end crash halfway up the bridge.
       // Oncoming traffic, spawning, collision and the normal driver AI stay on.
@@ -230,8 +234,8 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
       job.elapsed = DWELL + TRAM_TIME / 2 - 4;
       await settle(1500);
     }
-    // The two mountain straights end in sharp bends after five seconds.
-    const duration = drive && label !== 'kestrel-drive' && label !== 'crown-drive' ? 8000 : 5000;
+    // Stop before the two mountain bends and the end of Douglas Avenue.
+    const duration = drive && label !== 'kestrel-drive' && label !== 'crown-drive' && label !== 'southbank-drive' ? 8000 : 5000;
     record(await measure(g, label, name, duration, progress, signal, seat));
     driver.accelerating = false;
     driver.crossing = null;

@@ -11,6 +11,7 @@ import {
   KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
 } from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
+import { WEST_BOX, WEST_EDGE } from '../world/country/westCity';
 import { LANE, lanternWalk } from '../world/country/lanternLane';
 import { FERRY_SLIP } from '../world/country/southCove';
 import { countryDetails, paperPatches, plots, woodland } from './countryMap';
@@ -18,6 +19,7 @@ import { countyBanks, countyRelief, paintBanks, ravenBanks, ravenRelief, shoreli
 import { crownCoast, crownLinks, crownNames, crownRelief, crownVisible, inCrownForest, lookoutRail, opalLake, reachName } from './crownMap';
 import { kestrelLinks, kestrelNames, kestrelRelief, kestrelRuns, kestrelVisible } from './kestrelMap';
 import { cedarHarbour, kilnPoint, pavilion } from './westernRoofs';
+import { paintSouthbank, seawallRun, southbankAvenues, southbankNames } from './southbankMap';
 import { EAST_ELM } from '../world/eastElm';
 import { GANGS } from '../sim/gangs';
 import { BEACH_W, WATER_Y } from '../world/constants';
@@ -334,6 +336,7 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean, c
   ctx.save();
   if (!radar) shorelineDetails(ctx, layout, k, true);
   paintInlet(ctx, k, radar);
+  paintSouthbank(ctx, k, radar);
   fillRect(ctx, QUAY, block.downtown[0]);
   fillRect(ctx, { ...QUAY, maxX: -3639 }, ink.wood);
   fillRect(ctx, { ...QUAY, minX: -3639, maxX: -3620 }, block.park[0]);
@@ -347,7 +350,7 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean, c
     ctx.beginPath();
     for (let i = layout.country.firstProp; i < layout.props.length; i++) {
       const p = layout.props[i]!;
-      if (p.x > INLET_BOX.maxX || (p.kind !== 'pine' && p.kind !== 'tree') || inCrownForest(p.x, p.z)) continue;
+      if (p.x > WEST_BOX.maxX || (p.kind !== 'pine' && p.kind !== 'tree') || inCrownForest(p.x, p.z)) continue;
       const r = p.scale * (p.z < KESTREL_BOX.maxZ ? 2.65 : p.kind === 'pine' ? 4.1 : 3.5);
       ctx.moveTo(p.x + r, p.z);
       ctx.arc(p.x, p.z, r, 0, Math.PI * 2);
@@ -404,7 +407,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   const transform = !radar && layout.shape ? ctx.getTransform() : undefined;
   const left = transform ? -transform.e / k : -Infinity;
   const countyOnSheet = left <= country.bounds.maxX;
-  const harbourOnSheet = left < INLET_BOX.maxX && layout.plan.name === 'lakefront';
+  const harbourOnSheet = left < WEST_BOX.maxX && layout.plan.name === 'lakefront';
   const crownOnSheet = layout.plan.name === 'lakefront' && (!transform || crownVisible(ctx.canvas, transform));
   const kestrelOnSheet = harbourOnSheet && (!transform || kestrelVisible(ctx.canvas, transform));
   // A line `px` pixels wide, but no wider than `m` metres of ground.
@@ -436,6 +439,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
       if (kestrelOnSheet) for (const p of kestrelContours()[0]!) trace(ctx, p, true);
       for (const p of ravenContours()[0]!) trace(ctx, p, true);
       trace(ctx, INLET_EDGE, false);
+      trace(ctx, WEST_EDGE, false);
     }
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
     ctx.stroke();
@@ -706,8 +710,12 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   ctx.fill();
 
   // Streets: an edge under all of them, then the side streets, then the avenues and the county's highway over them.
-  const outer = world.roads.outerRoads.map(({ road, nodes }) => ({ width: road.width, avenue: road.kind === 'highway', pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]) }));
-  const streets = layout.streets.map((s) => ({ width: s.width, avenue: s.line.avenue, pts: s.pts }));
+  const outer = world.roads.outerRoads.filter(({ road }) => !southbankAvenues.has(road.name)).map(({ road, nodes }) => ({
+    width: road.width, avenue: road.kind === 'highway', pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]),
+  }));
+  const streets: Array<{ width: number; avenue: boolean; pts: ArrayLike<number> }> =
+    layout.streets.map(s => ({ width: s.width, avenue: s.line.avenue, pts: s.pts }));
+  if (harbourOnSheet) streets.push(...southbankAvenues.values());
   const edge = hair(1, 1.6);
   ctx.lineCap = 'round';
   for (const over of [false, true]) {
@@ -902,6 +910,7 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
       { text: 'South Cove', x: FERRY_SLIP.x, z: FERRY_SLIP.z + 49, size: 13, kind: 'water' as const, from: 0.69 },
       { text: HARBOUR, x: -3432, z: 166, size: 17, kind: 'region' as const, from: 0 },
       { text: KILN_POINT, x: -3462, z: 460, size: 15, kind: 'district' as const, from: 0.42 },
+      ...southbankNames(),
       { text: GLASS_INLET, x: -3558, z: 322, size: 13, kind: 'water' as const, from: 0.48 },
       { text: 'Tideglass', x: TIDEGLASS.x, z: TIDEGLASS.z + 39, size: 12, kind: 'place' as const, from: 0.53 },
       { text: GLASS_GAP.gap.name, x: GLASS_GAP.x, z: GLASS_GAP.z - 13, size: 12, kind: 'place' as const, from: 1.13 },
@@ -956,7 +965,8 @@ export function streetRuns(world: StaticWorld): NamedRun[] {
     out.push(run);
     last.set(s.line.name, { run, b: s.b });
   }
-  for (const { road, nodes } of world.roads.outerRoads) out.push({
+  if (world.layout.plan.name === 'lakefront') out.push(...southbankAvenues.values(), seawallRun);
+  for (const { road, nodes } of world.roads.outerRoads) if (!southbankAvenues.has(road.name)) out.push({
     name: road.name, avenue: road.kind === 'highway', width: road.width,
     from: road.name === 'Pacific Way' ? 0.57 : undefined,
     pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]),

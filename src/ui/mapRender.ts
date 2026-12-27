@@ -25,6 +25,8 @@ import { WESTWIND } from '../world/westwind';
 import { WATER_Y } from '../world/constants';
 import { cavernCeiling } from '../world/country/cavern';
 import { CEDAR_LANDING } from '../world/country/harbour';
+import { MARKET, MARKET_WALKS, SUNWARD } from '../world/country/westPlaza';
+import { BLUE_HOUR, HARBOUR_POLICE, SOUTH_CLINIC, SUNWARD_REACH } from '../world/country/westServices';
 import { isKestrel } from '../world/country/kestrel';
 import { rectContains, standingPlan } from '../world/layout';
 import { laneAlong, laneX, laneZ, type Lane, type RoadNetwork } from '../world/roads';
@@ -310,6 +312,8 @@ export function packageClues(sim: ViewState, localPlayerId: number): Map<string,
 function markerDetail(sim: ViewState, m: Marker): string | undefined {
   // A multiplayer client's properties, which cannot be bought there, say so instead of their price.
   if (m.label === MP_NO_PROPERTY) return m.label;
+  if (m.id === 'sunward') return `Sunward · Bag of fruit · $${SUNWARD.price}`;
+  if (m.id === 'blue_hour:0') return `${BLUE_HOUR.name} · ${m.label}`;
   if (m.id === 'west_end') return 'West End Hotel';
   if (m.blip === 'garage') return `${formatMoney(GARAGE_PRICE)} · stores ${GARAGE_SLOTS} cars`;
   if (m.blip === 'business') return `${formatMoney(BUSINESS_PRICE)} · pays ${formatMoney(BUSINESS_DAILY)} a day`;
@@ -339,6 +343,10 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
     // A POI kind with an icon is a kind of its own (KINDS); the hover names the place.
     if (!(p.kind in KINDS)) continue;
     out.push(blipOf(p.kind, p.x, p.z, { detail: blipKind(p.kind).name.startsWith(p.name) ? undefined : p.name }));
+  }
+  if (sim.world.layout.plan.name === 'lakefront') {
+    out.push(blipOf('hospital', SOUTH_CLINIC.x, SOUTH_CLINIC.z, { detail: SOUTH_CLINIC.name }));
+    out.push(blipOf('police', HARBOUR_POLICE.x, HARBOUR_POLICE.z, { detail: HARBOUR_POLICE.name }));
   }
   // Places a marker carries an icon for (the properties, Azur Customs, AzurLink).
   for (const m of sim.interactions.markers) if (m.blip) out.push(blipOf(m.blip, m.x, m.z, { detail: markerDetail(sim, m) }));
@@ -623,6 +631,7 @@ const ROUTE_ON_ROAD = 12;
 export const ROUTE_NEAR = 20;
 /** Keep the last turn visible at the lodge, tram stations, trail and pier gangways. */
 export function waypointReach(x: number, z: number): number {
+  if (rectContains(MARKET.rect, x, z) || (Math.abs(x - BLUE_HOUR.x) <= 2 && Math.abs(z - BLUE_HOUR.z) <= 4)) return 3;
   return isKestrel(x, z) || pierHead(x, z) || highlineStation(x, z) !== null ? 6 : ROUTE_NEAR;
 }
 
@@ -704,12 +713,16 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
       const path = shortWalk(sim, me, from, target);
       if (path) return path;
     }
+    const streets = (a: V2, b: V2, heading?: number) => {
+      const market = by ? null : marketDirections(sim.world, a, b, (p, q) =>
+        (walking ? shortWalk(sim, me, p, q) : null) ?? streetRoute(sim.roads, p, q, p === a ? heading : undefined, bends));
+      return market ?? streetRoute(sim.roads, a, b, heading, bends, by);
+    };
     const land = (start: V2, end: V2) => {
       const yaw = start === from ? v?.heading : undefined;
-      return kestrelDirections(start, end, (a, b, heading) =>
-        streetRoute(sim.roads, a, b, heading, bends, by), yaw)
+      return kestrelDirections(start, end, streets, yaw)
         ?? (walking && !near && start === from && end === target ? shortWalk(sim, me, from, target) : null)
-        ?? streetRoute(sim.roads, start, end, yaw, bends, by);
+        ?? streets(start, end, yaw);
     };
     const path = pierDirections(sim.world.layout, from, target, land) ?? land(from, target);
     // In a wide crossing (Maple over Cartier Canal), the nearest junction can be behind
@@ -718,6 +731,42 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
     return path;
   }
   return streetRoute(sim.roads, from, target, v?.heading, bends, by);
+}
+
+/** The market is a double block with stalls across the diagonal to the nearest
+ * junction. Keep the last turn in a surveyed aisle and join the road at its mouth. */
+function marketDirections(world: StaticWorld, a: V2, b: V2, connect: (p: V2, q: V2) => V2[]): V2[] | null {
+  const from = rectContains(MARKET.rect, a.x, a.z, 3);
+  const to = rectContains(MARKET.rect, b.x, b.z, 3);
+  if (!from && !to) return null;
+  const here = from ? a : b, q = from ? b : a;
+  // A shopper facing the honour box can get closer to the counter than the
+  // GPS walking clearance. Take one step back before turning along its face.
+  const p = here.z < SUNWARD.z && Math.hypot(here.x - SUNWARD.x, here.z - SUNWARD.z) <= SUNWARD_REACH
+    ? { x: here.x, z: SUNWARD.z } : here;
+  const inside = from && to;
+  const northSouth = q.z < MARKET.rect.minZ || q.z > MARKET.rect.maxZ;
+  let best = Infinity, turn: V2 | undefined, end: V2 | undefined;
+  for (const { ax, az, bx, bz } of MARKET_WALKS) {
+    const vertical = ax === bx;
+    if (!inside && vertical !== northSouth) continue;
+    const project = (v: V2) => vertical ? { x: ax, z: v.z } : { x: v.x, z: az };
+    const start = project(p);
+    const reverse = vertical ? q.z < MARKET.z : q.x < MARKET.x;
+    const finish = inside ? project(q) : reverse ? { x: ax, z: az } : { x: bx, z: bz };
+    const cost = Math.hypot(start.x - p.x, start.z - p.z) + Math.hypot(finish.x - start.x, finish.z - start.z)
+      + Math.hypot(q.x - finish.x, q.z - finish.z);
+    if (cost >= best || blockedWalk(world, p, start) || (inside && blockedWalk(world, q, finish))) continue;
+    best = cost;
+    turn = start;
+    end = finish;
+  }
+  if (!turn || !end) return null;
+  const leg = here === p ? [here, turn] : [here, p, turn];
+  if (inside) return [...leg, end, q];
+  const { lane, s } = world.roads.nearestLane(end.x, end.z);
+  const gate = { x: laneX(lane, s), z: laneZ(lane, s) };
+  return from ? [...leg, ...connect(gate, q)] : [...connect(q, gate), ...leg.reverse()];
 }
 
 function shortWalk(sim: ViewState, me: PlayerView, a: V2, b: V2): V2[] | null {

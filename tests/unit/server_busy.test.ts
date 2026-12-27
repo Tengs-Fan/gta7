@@ -172,7 +172,8 @@ describe('busy scene budget', () => {
     // 22: the ground floor of Club Orbit has a doorway, furniture and a stage.
     // 23: the back wall of the safehouse garage stops cars, players and shots.
     // 24: the Crown Range and the longer Pacific Way move the entire west coast.
-    expect(PROTOCOL_VERSION).toBe(24);
+    // 25: Southbank and its bridges replace open water with land, roads and new breakable props.
+    expect(PROTOCOL_VERSION).toBe(25);
     room.close();
   }, 120_000);
   }

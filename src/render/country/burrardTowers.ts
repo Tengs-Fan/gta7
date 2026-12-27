@@ -62,7 +62,7 @@ type P2 = readonly [number, number];
 type Band = [number, number];
 
 /** A CSS colour as linear RGB, as vertex colours are. */
-const lin = (css: string): RGB => {
+export const lin = (css: string): RGB => {
   const c = new THREE.Color(css);
   return [c.r, c.g, c.b];
 };
@@ -136,13 +136,13 @@ function onStreet(b: Rect, k: number): boolean {
 }
 
 /** A stretch of the shops' sheet on a quad, from `a` to `b` of its width. */
-function on([u0, v0, u1, v1]: Region, a = 0, b = 1): number[] {
+export function on([u0, v0, u1, v1]: Region, a = 0, b = 1): number[] {
   const [l, r] = [u0 + (u1 - u0) * a, u0 + (u1 - u0) * b];
   return [l, v0, r, v0, r, v1, l, v1];
 }
 
 /** South, east, north, west: round the rectangle with its outside on the right hand. */
-function sides(r: Rect): readonly [Side, Side, Side, Side] {
+export function sides(r: Rect): readonly [Side, Side, Side, Side] {
   const [w, d] = [r.maxX - r.minX, r.maxZ - r.minZ];
   return [
     { len: w, at: (u, o) => [r.minX + u, r.maxZ + o] },
@@ -1320,7 +1320,7 @@ class HarbourKit {
     for (const s of [S[1], S[3]]) name(s, 14, 6.45, 0.06);
   }
 
-  finish(view: CountryView): void {
+  finish(view: CountryView) {
     const { nightU, materials, kitTextures } = view.city;
     const walls = (t: Record<Layer, THREE.CanvasTexture>, name: string, metalness: number, normalMap: THREE.Texture | null) => {
       const mat = new THREE.MeshStandardMaterial({ name, map: t.map, emissiveMap: t.glow, roughnessMap: t.rough, normalMap, emissive: 0xffffff, emissiveIntensity: 0, vertexColors: true, roughness: 1, metalness });
@@ -1335,11 +1335,12 @@ class HarbourKit {
       materials.facadeWalls.push(mat);
       return mat;
     };
-    if (this.glass.vertexCount) {
-      const glass = harbourGlass(walls(glassSheet(), 'harbour-glass', 0.1, tiltMap()), nightU, view.city.buildingU);
-      view.add(harbourFaces(this.glass.build(), this.buildings), glass, { shadow: true, name: 'harbour-glass' });
-    }
-    if (this.brick.vertexCount) view.add(this.brick.build(), walls(brickSheet(), 'harbour-brick', 0, null), { shadow: true, name: 'harbour-brick' });
+    // Both shores use the same pane, masonry and shop sheets. Each shore
+    // has its own batches and reflection survey, and its own sign lettering.
+    const glass = harbourGlass(walls(glassSheet(), 'harbour-glass', 0.1, tiltMap()), nightU, view.city.buildingU);
+    const brick = walls(brickSheet(), 'harbour-brick', 0, null);
+    if (this.glass.vertexCount) view.add(harbourFaces(this.glass.build(), this.buildings), glass, { shadow: true, name: 'harbour-glass' });
+    if (this.brick.vertexCount) view.add(this.brick.build(), brick, { shadow: true, name: 'harbour-brick' });
 
     const [plain, painted] = [this.plain.build(), this.painted.build()];
     const white = plain.getAttribute('uv') as THREE.BufferAttribute;
@@ -1355,11 +1356,11 @@ class HarbourKit {
     view.add(mergeGeometries([plain, painted], false)!, trim, { shadow: true, name: 'harbour-trim' });
     plain.dispose();
     painted.dispose();
-    this.finishShops(view);
+    return { glass, brick, shops: this.finishShops(view) };
   }
 
   /** The shops' rooms, goods and hanging signs, which light with the city's windows; the panes before them and their light outside. */
-  private finishShops(view: CountryView): void {
+  private finishShops(view: CountryView) {
     if (!this.shop.vertexCount) return;
     const { nightU, materials } = view.city;
     const map = shopSheet(this.software);
@@ -1367,7 +1368,7 @@ class HarbourKit {
     const rooms = new THREE.MeshStandardMaterial({ name: 'harbour-shops', map, emissiveMap: map, emissive: new THREE.Color(1.7, 1.55, 1.35), emissiveIntensity: 0, alphaTest: 0.5, roughness: 0.7 });
     materials.facadeWalls.push(rooms);
     view.add(this.shop.build(), rooms, { name: 'harbour-shops' });
-    if (this.software) return;
+    if (this.software) return { rooms, sheen: null, light: null };
     const sheen = new THREE.MeshStandardMaterial({ name: 'harbour-panes', map, transparent: true, depthWrite: false, roughness: 0.06 });
     view.add(this.panes.build(), sheen, { name: 'harbour-panes', receive: false });
     // Unlit, for the light on the pavement is the window's own; by day it fades to nothing.
@@ -1379,11 +1380,12 @@ class HarbourKit {
       light.opacity = nightU.night.value;
     };
     if (this.spill.vertexCount) view.add(this.spill.build(), light, { name: 'harbour-spill', receive: false });
+    return { rooms, sheen, light };
   }
 }
 
 /** Builds Cedar Harbour's towers, heritage blocks and market: six materials (four on software), each drawn once per county cell. */
-export function buildHarbourTowers(view: CountryView, buildings: readonly HarbourBuilding[]): void {
+export function buildHarbourTowers(view: CountryView, buildings: readonly HarbourBuilding[]) {
   if (buildings.length === 0) return;
   const kit = new HarbourKit(view.city.overhangs, view.city.software, buildings);
   let [towers, blocks] = [0, 0];
@@ -1392,5 +1394,5 @@ export function buildHarbourTowers(view: CountryView, buildings: readonly Harbou
     else if (b.kind === 'brick') kit.heritage(b, blocks++);
     else kit.market(b);
   }
-  kit.finish(view);
+  return kit.finish(view);
 }

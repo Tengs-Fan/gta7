@@ -28,7 +28,7 @@ describe('Kiln Point and Glass Inlet', () => {
       return seen;
     };
     const from = reachable(start.id);
-    const lanes = roads.lanes.filter(l => l.sx < INLET_BOX.maxX && Math.max(l.sz, l.ez) > QUAY.maxZ);
+    const lanes = roads.lanes.filter(l => l.sx < INLET_BOX.maxX && Math.max(l.sz, l.ez) > QUAY.maxZ && Math.max(l.sz, l.ez) < INLET_BOX.maxZ);
     expect(lanes).toHaveLength(2 * INLET_ROADS.reduce((n, r) => n + r.radii.length, 0));
     for (const l of lanes) {
       expect(from.has(l.id) && reachable(l.id).has(start.id)).toBe(true);
@@ -48,11 +48,11 @@ describe('Kiln Point and Glass Inlet', () => {
     for (const k of seen) for (const e of nodes[k]!.edges) seen.add(e.to);
     const crossings = new Set<number>();
     for (const n of nodes) {
-      if (n.x >= INLET_BOX.maxX || n.z <= QUAY.maxZ) continue;
+      if (n.x >= INLET_BOX.maxX || n.z <= QUAY.maxZ || n.z >= INLET_BOX.maxZ) continue;
       expect(seen.has(n.id)).toBe(true);
       expect(n.edges.length).toBeGreaterThanOrEqual(2);
       for (const e of n.edges) {
-        if (n.id > e.to) continue;
+        if (n.id > e.to || nodes[e.to]!.z >= INLET_BOX.maxZ) continue;
         const q = nodes[e.to]!;
         for (let i = 0; i <= e.length; i++) {
           const x = n.x + (q.x - n.x) * i / e.length, z = n.z + (q.z - n.z) * i / e.length;
