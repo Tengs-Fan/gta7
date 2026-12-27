@@ -1,8 +1,9 @@
-// A practical light for people underneath the two kitchen awnings. It shares the
+// A practical light for people in the kitchens. It shares the
 // character key with dialogue, the tide clock and Orbit, with a tighter falloff.
 import { MathUtils } from 'three';
 import { CURB_H } from '../../world/constants';
 import { NOODLES } from '../../world/country/lanternLane';
+import { GROVE_HOUSE } from '../../world/country/mailRound';
 import { ELM_COOK } from '../../world/eastElm';
 import { worldX, worldZ } from '../../world/frame';
 import type { StaticWorld } from '../../world/staticWorld';
@@ -19,6 +20,11 @@ export function setCounterKey(
     x = NOODLES.counter.minX - 0.36;
     y = NOODLES.clearance - 0.42;
     z = NOODLES.cook.z - 0.19;
+  } else if (Math.abs(eye.x - GROVE_HOUSE.minX) < 29 && eye.z >= GROVE_HOUSE.maxZ) {
+    // The kitchen pendant and light bounced from the sill at Grove House.
+    x = GROVE_HOUSE.minX + 5.01;
+    y = 2.081;
+    z = GROVE_HOUSE.maxZ - 0.057;
   } else {
     const f = kitchen.frame;
     if (Math.abs(eye.x - f.x) >= 27) return false;

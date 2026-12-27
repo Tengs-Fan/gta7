@@ -3,17 +3,18 @@
 import * as THREE from 'three';
 import { trackedMail } from '../../sim/letters/state';
 import type { ViewState } from '../../sim/viewState';
-import { MAILBOXES, NELL, POST_BEAMS, POST_ROOF } from '../../world/country/mailRound';
+import { GROVE_HOUSE, MAILBOXES, NELL, POST_BEAMS, POST_ROOF } from '../../world/country/mailRound';
 import { frameAt } from '../../world/frame';
 import { GeoBuilder, type RGB } from '../geo';
 import { block, face, strut, texel } from '../setPieceModels';
 import { bakedSheet, canvas } from '../textures/misc';
 import { bakeStall, stallMaterial } from './cedarStalls';
+import { GroveWindow, paintGrove } from './groveHouse';
 import type { Camera, CountryView } from './index';
 
 const gilt: RGB = [0.93, 0.56, 0.16], red: RGB = [0.76, 0.042, 0.022], wine: RGB = [0.23, 0.018, 0.014];
 const iron: RGB = [0.026, 0.036, 0.042], ink: RGB = [0.009, 0.005, 0.004], white: RGB = [1, 1, 1];
-const solid = texel(0.875, 0.56);
+const solid = texel(0.9375, 0.40625);
 function uv(x: number, y: number, w: number, h: number): number[] {
   const l = (x + 4) / 1024, r = (x + w - 4) / 1024;
   const b = 1 - (y + h - 4) / 512, t = 1 - (y + 4) / 512;
@@ -27,6 +28,7 @@ function enamel(): THREE.DataTexture {
   const [sheet, c] = canvas(1024, 512);
   c.fillStyle = '#ffffff';
   c.fillRect(0, 0, 1024, 512);
+  paintGrove(c);
   const cream = '#fff2ca', gold = '#ffbd57';
   c.textAlign = 'center';
   const paint = (color: string, ...points: number[]) => {
@@ -331,7 +333,11 @@ export function buildMailRound(view: CountryView) {
   postOffice(view, paint);
   const g = new GeoBuilder(true, true);
   MAILBOXES.forEach((_, i) => casting(g, i));
-  view.add(bakeStall(g.build(), []), paint, { name: 'southbank-post', split: false });
+  view.grove = new GroveWindow(g, map, { solid, paper, uv });
+  view.moving.add(view.grove.room);
+  const { x, z } = MAILBOXES[1].face;
+  view.city.overhangs.add(GROVE_HOUSE.minX + 7.445, z, GROVE_HOUSE.minX + 10.78, z + 1.336, 2.79);
+  view.add(bakeStall(g.build(), [[x + 0.1, 2.68, z + 0.6, 1.3], [x + 2.4, 2.68, z + 0.6, 1.17]]), paint, { name: 'southbank-post', split: false });
   // The semaphore slides down behind the cornice as the envelope goes in.
   const flag = new GeoBuilder(true);
   const amber: RGB = [2, 0.99, 0.148];

@@ -284,7 +284,7 @@ function strand(edge: number, place: (x: number, y: number, z: number, lamp: boo
 /** Join the same high-quality light batches as the other shops. */
 export function addEastElmLighting(city: CityView, halos: CityHalo[], pools: CityPool[]): void {
   for (const f of city.world.eastElm.values()) {
-    bladeLights(f, halos, pools);
+    bladeLights(f, halos, pools, city.wet);
     const { frame, stands, width, blade, name } = f;
     const stand = stands[0]![0];
     const club = blade === 'CLUB';
@@ -299,9 +299,15 @@ export function addEastElmLighting(city: CityView, halos: CityHalo[], pools: Cit
     });
     if (cafe) {
       const neon = toWorld(frame, -width * 0.342, 0.21);
-      halos.push({ cls: 'lamp', ...neon, y: CURB_H + 2.46, size: 1.32, seed: 0, color: [0.04, 0.39, 0.62] });
+      const color: RGB = [0.04, 0.39, 0.62];
+      halos.push({ cls: 'lamp', ...neon, y: CURB_H + 2.46, size: 1.32, seed: 0, color });
+      city.wet.fixtures.push({ ...neon, ...normal, y: CURB_H + 2.46, color, size: 0.41 });
       continue;
     }
+    // The whole string reads as one warm source in the asphalt.
+    if (repair || stand === 'kitchen') city.wet.fixtures.push({
+      ...toWorld(frame, 0, 1.675), ...normal, y: CURB_H + 2.42, color: [0.29, 0.14, 0.039], size: 1.14,
+    });
     if (repair || stand === 'kitchen') strand(width / 2 - 0.28, (x, y, z, lamp) => {
       if (!lamp) return;
       halos.push({ cls: 'lamp', ...toWorld(frame, x, z + 0.015), y: CURB_H + y - 0.092, size: 0.31, seed: 0, color: [0.56, 0.27, 0.075] });

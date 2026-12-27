@@ -531,6 +531,7 @@ export class LightSprites {
   private streakCount = 0;
   /** Fixed lights offered this frame (offerStreakLight): x, y, z, r, g, b, size each. */
   private readonly lights = new Float32Array(LIGHT_CAPACITY * 7);
+  private readonly lightCap = new Float32Array(LIGHT_CAPACITY);
   private lightCount = 0;
   private readonly bestD = new Float32Array(STREAK_CAPACITY);
   private readonly bestI = new Int32Array(STREAK_CAPACITY);
@@ -790,13 +791,15 @@ export class LightSprites {
   /**
    * Offers a fixed light (a street lamp's head, a signal's lens, a lit shop front) for the wet ground to mirror this frame:
    * its position, linear colour and size (m). These and the vehicle glows compete for the WET_LIGHTS places.
+   * A cap limits a light's rank without clipping the colour of the reflection itself.
    */
-  offerStreakLight(x: number, y: number, z: number, r: number, g: number, b: number, size = WET_LAMP_SIZE): void {
+  offerStreakLight(x: number, y: number, z: number, r: number, g: number, b: number, size = WET_LAMP_SIZE, cap = Infinity): void {
     if (this.wet <= STREAK_MIN_WET || this.lightCount >= LIGHT_CAPACITY) return;
     const dx = x - this.cam.x;
     const dz = z - this.cam.z;
     if (dx * dx + dz * dz > STREAK_RANGE * STREAK_RANGE) return;
     const L = this.lights;
+    this.lightCap[this.lightCount] = cap;
     const o = this.lightCount++ * 7;
     L[o] = x;
     L[o + 1] = y;
@@ -836,16 +839,20 @@ export class LightSprites {
       const pos = this.glowPos.array as Float32Array;
       const col = this.glowColor.array as Float32Array;
       // bestD holds minus the score, so rank() keeps the highest.
-      const score = (id: number, x: number, z: number, sum: number, size: number): void => {
+      const score = (id: number, x: number, z: number, power: number): void => {
         const dx = x - cam.x;
         const dz = z - cam.z;
         const d = Math.hypot(dx, dz);
         if (d > STREAK_RANGE || dx * look.x + dz * look.y < -WET_BEHIND) return;
-        const s = (sum * (1 + size) * (1 - THREE.MathUtils.smoothstep(d, STREAK_RANGE * 0.75, STREAK_RANGE))) / (d + 8);
+        const s = (power * (1 - THREE.MathUtils.smoothstep(d, STREAK_RANGE * 0.75, STREAK_RANGE))) / (d + 8);
         if (s > 1e-4) n = this.rank(id, -s, n);
       };
-      for (let i = 0; i < this.glowCount; i++) score(i, pos[i * 3]!, pos[i * 3 + 2]!, col[i * 3]! + col[i * 3 + 1]! + col[i * 3 + 2]!, 0);
-      for (let j = 0; j < this.lightCount; j++) score(GLOW_CAPACITY + j, L[j * 7]!, L[j * 7 + 2]!, L[j * 7 + 3]! + L[j * 7 + 4]! + L[j * 7 + 5]!, L[j * 7 + 6]!);
+      for (let i = 0; i < this.glowCount; i++) score(i, pos[i * 3]!, pos[i * 3 + 2]!, col[i * 3]! + col[i * 3 + 1]! + col[i * 3 + 2]!);
+      for (let j = 0; j < this.lightCount; j++) {
+        const o = j * 7;
+        const power = (L[o + 3]! + L[o + 4]! + L[o + 5]!) * (1 + L[o + 6]!);
+        score(GLOW_CAPACITY + j, L[o]!, L[o + 2]!, Math.min(power, this.lightCap[j]!));
+      }
       const cut = n > n0 ? -this.bestD[n0]! : 0;
       n = Math.min(n, n0);
       const A = u.uWetLightA.value;

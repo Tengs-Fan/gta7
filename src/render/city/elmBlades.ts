@@ -6,6 +6,7 @@ import { toWorld } from '../../world/frame';
 import type { ElmFront } from '../../world/eastElm';
 import type { GeoBuilder, RGB } from '../geo';
 import type { CityHalo, CityPool } from '../lightSprites';
+import type { WetGround } from '../wetGround';
 import { tube } from './parks';
 import type { RectUV } from './elmSupper';
 
@@ -69,7 +70,7 @@ type Box = (x: number, y: number, z: number, w: number, h: number, d: number, he
 // and hotel signs some distance from the laundromat and bar next door.
 const bladeX = (f: ElmFront) => f.width * (f.blade === 'LOANS' ? 0.31 : -0.215);
 
-export function bladeLights(f: ElmFront, halos: CityHalo[], pools: CityPool[]): void {
+export function bladeLights(f: ElmFront, halos: CityHalo[], pools: CityPool[], wet: WetGround): void {
   const s = f.blade;
   if (!s) return;
   const x = bladeX(f);
@@ -77,6 +78,8 @@ export function bladeLights(f: ElmFront, halos: CityHalo[], pools: CityPool[]): 
     s === 'LOANS' ? [0.38, 0.22, 0.05] : [0.082, 0.19, 0.43];
   const at = toWorld(f.frame, x, 0.23);
   pools.push({ cls: 'lamp', ...at, nx: f.frame.sin, nz: f.frame.cos, y: CURB_H + 0.032, w: 2.95, reach: 4.1, seed: 0, color });
+  // The two faces share a single reflection at the centre of the neon.
+  wet.fixtures.push({ ...toWorld(f.frame, x, Z), y: CURB_H + 7.01, nx: f.frame.sin, nz: f.frame.cos, size: 0.68, color });
   for (const sign of [-1, 1]) {
     const center = toWorld(f.frame, x + sign * 0.25, Z);
     halos.push({ cls: 'lamp', ...center, y: CURB_H + 7.01, size: 1.74, seed: 0, color });

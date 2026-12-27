@@ -58,6 +58,7 @@ import { CountryLife } from './life';
 import { CliffView } from './life/cliff';
 import { PlacesKit } from './kit';
 import { buildMailRound } from './mailRound';
+import type { GroveWindow } from './groveHouse';
 import { buildCountryLetters } from './letterProps';
 import { buildLakeMail } from './lakeMail';
 import { buildLake } from './lake';
@@ -139,6 +140,7 @@ export class CountryView {
   readonly camp: Campfire;
   readonly lodgeFire?: LodgeFire;
   readonly tracks?: KestrelTracks;
+  grove?: GroveWindow;
   readonly cliff?: CliffView;
   /** The drive-in's cars flash their lights at a horn (driveInShush). */
   readonly shush: (time: number) => void;

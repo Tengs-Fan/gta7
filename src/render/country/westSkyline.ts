@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
+import { GROVE_HOUSE } from '../../world/country/mailRound';
 import { WEST_BUILDINGS, type WestBuilding, type WestRoof } from '../../world/country/westBlocks';
 import type { HarbourBuilding } from '../../world/country/harbour';
 import type { Side as Direction } from '../../world/layout';
@@ -18,7 +19,8 @@ import { westCrown } from './westRoofs';
 import { finishRegion, goodsRegion, roomRegion, SHOPS, type Region } from './harbourWindows';
 import type { CountryView } from './index';
 import { boxC, face, type V } from './parts';
-import { WestTrades, type ShopFront } from './westTrades';
+import { WestTrades, tubeColor, type ShopFront } from './westTrades';
+import { GROVE_GLASS } from './groveHouse';
 
 type Materials = NonNullable<ReturnType<typeof buildHarbourTowers>>;
 const SIDES: Direction[] = ['S', 'E', 'N', 'W'];
@@ -212,9 +214,17 @@ class Bank {
       block(street, s, center - 0.86, center - 0.74, 1.32, 1.51, back + 0.19, back + 0.34, IRON);
       block(street, s, center - 1.14, center - 0.46, 1.46, 1.86, back + 0.19, back + 0.32, RUBBER);
     }
+    // Give each shop one reflection, using the brighter projecting sign when present.
+    const letters = ['coffee', 'lobby', 'vintage', 'bikes', 'salt', 'records', 'books', 'noodles'].indexOf(id);
+    const blade = letters >= 0 && id !== 'lobby' && (service || seed % 3 === 0);
+    const reflect = (u: number, y: number, d: number, size: number, color: RGB) => {
+      const [x, z] = s.at(u, d), [outX, outZ] = s.at(u, d + 1);
+      this.view.city.wet.fixtures.push({ x, y, z, nx: outX - x, nz: outZ - z, size, color });
+    };
     if (!this.view.software) {
       const color = scaleRgb(lin(fill.light), 0.52);
       lid(this.spill, s, left, right, CURB_H + 0.006, 3.76, curb + 0.05, on(finishRegion('spill')), color);
+      if (!blade) reflect((left + right) / 2, (0.67 + tall) / 2, curb, 1.32, scaleRgb(color, 0.53));
     }
     const half = Math.min(w * 0.42, 3.06), mid = w / 2;
     const y = 4.097, r = half * 0.204;
@@ -252,10 +262,10 @@ class Bank {
       this.view.city.overhangs.add(Math.min(x, x1), Math.min(z, z1), Math.max(x, x1), Math.max(z, z1), h - 0.2);
     }
     // Hanging blade on a brass arm, equally legible from both directions.
-    const letters = ['coffee', 'lobby', 'vintage', 'bikes', 'salt', 'records', 'books', 'noodles'].indexOf(id);
-    if (letters >= 0 && id !== 'lobby' && (service || seed % 3 === 0)) {
+    if (blade) {
       const p = seed % 2 ? 1.06 : w - 1.06;
       const y = 4.23, h = id === 'vintage' ? 5.59 : 4.78;
+      if (!this.view.software) reflect(p, y + h / 2, 1.045, 0.62, scaleRgb(lin(tubeColor(letters)), 0.38));
       for (const v of [y + 0.39, y + h - 0.39]) block(this.body, s, p - 0.07, p + 0.07, v, v + 0.18, -0.06, 1.06, IRON);
       const range = this.trades.blades;
       const strip: Region = [(letters + 0.06) / 8, range[1], (letters + 0.94) / 8, range[3]];
@@ -301,22 +311,83 @@ class Bank {
   }
 
   private home(s: Side, color: RGB, seed: number) {
-    const w = s.len, p = seed % 2 ? w - 1.92 : 1.92;
-    const a = p > w / 2 ? 0.21 : 3.46, b = p > w / 2 ? w - 3.46 : w - 0.21;
-    this.board(s, 0, w, GROUND, SHOPS_H, 0, this.trades.siding, color);
-    block(this.body, s, p - 1.17, p + 1.17, GROUND, 2.82, 0, 0.09, IRON, false);
-    panel(this.rooms, s, p - 0.9, p + 0.9, 0.31, 2.62, 0.093, on(roomRegion('lobby', 0)));
-    for (const u of [p - 0.87, p, p + 0.87]) block(this.trim.near, s, u - 0.05, u + 0.05, 0.27, 2.69, 0.09, 0.17, IRON);
-    block(this.body, s, p - 1.42, p + 1.42, 2.78, 2.96, 0.03, 1.4, PAPER);
-    this.board(s, p - 0.7, p + 0.7, 2.814, 2.88, 1.41, this.trades.neon);
+    const w = s.len, right = seed % 2 === 1, p = right ? w - 1.92 : 1.92;
+    const a = right ? 0.21 : 3.46, b = right ? w - 3.46 : w - 0.21;
+    const street = this.trim.near, rooms = this.trades.homes;
+    const [u, v, u1, v1] = this.trades.siding;
+    const y = (h: number) => v + (v1 - v) * (h - GROUND) / (SHOPS_H - GROUND);
+    const timber = (l: number, r: number, low: number, high: number) =>
+      panel(this.face, s, l, r, low, high, 0, on([u, y(low), u1, y(high)], l / w, r / w), color);
+    // Cut the cedar around each opening in street order. A 50 cm reveal keeps
+    // adjacent rooms clear of each other at the tightest two-sided corner.
+    let edge = 0;
+    const bay = (l: number, r: number, room: number, mirror: boolean) => {
+      const door = room === 0, lo = door ? 0.31 : 0.88, hi = door ? 2.62 : 3.18;
+      const frame = door ? 0.21 : 0.11;
+      timber(edge, l, GROUND, SHOPS_H);
+      timber(l, r, GROUND, lo);
+      timber(l, r, hi, SHOPS_H);
+      edge = r;
+      const d = 0.047, back = -0.5, jamb = on(finishRegion('cheek'));
+      cheek(this.rooms, s, l, lo, hi, d, back, jamb);
+      cheek(this.rooms, s, r, lo, hi, back, d, jamb);
+      lid(this.rooms, s, l, r, lo, d, back, on(finishRegion('boards')));
+      lid(this.rooms, s, r, l, hi, d, back, on(finishRegion('ceiling')));
+      panel(this.face, s, l, r, lo, hi, back, on(rooms[room]!, mirror ? 1 : 0, mirror ? 0 : 1));
+      if (!this.view.software) panel(this.sheen, s, l, r, lo, hi, 0.035, on(finishRegion('sheen')));
+      for (const x of [l - frame, r]) panel(this.body, s, x, x + frame, lo, hi, d, UNIT, IRON);
+      panel(this.body, s, l - frame, r + frame, lo - 0.15, lo, d, UNIT, IRON);
+      panel(this.body, s, l - frame, r + frame, hi, hi + 0.15, d, UNIT, IRON);
+    };
+    if (!right) bay(p - 0.9, p + 0.9, 0, true);
     const bays = Math.max(1, Math.round((b - a) / 3.1));
+    const sash = seed % 3 === 0 ? CHALK : IRON;
     for (let i = 0; i < bays; i++) {
-      const l = a + (b - a) * i / bays + 0.23, r = a + (b - a) * (i + 1) / bays - 0.23;
-      block(this.body, s, l, r, 0.72, 3.32, 0, 0.09, IRON, false);
-      panel(this.rooms, s, l + 0.11, r - 0.11, 0.88, 3.18, 0.096, on(roomRegion('lobby', i)));
-      block(this.trim.near, s, l + 0.56, l + 0.62, 0.82, 3.26, 0.09, 0.15, CHALK);
-      block(this.trim.near, s, l, r, 2.57, 2.63, 0.09, 0.15, CHALK);
-      block(this.trim.near, s, l - 0.06, r + 0.06, 0.69, 0.81, 0.074, 0.23, CHALK);
+      const l = a + (b - a) * i / bays + 0.34, r = a + (b - a) * (i + 1) / bays - 0.34;
+      const mirror = ((seed >> (i + 2)) & 1) === 1;
+      const room = 1 + (seed + i * (1 + seed % 4)) % (rooms.length - 1);
+      bay(l, r, room, mirror);
+      const bar = mirror ? r - 0.47 : l + 0.47;
+      block(street, s, bar - 0.03, bar + 0.03, 0.85, 3.24, 0.04, 0.1, sash);
+      block(street, s, l - 0.07, r + 0.07, 2.63, 2.69, 0.04, 0.11, sash);
+      block(street, s, l - 0.17, r + 0.17, 0.74, 0.85, 0.044, 0.23, CHALK);
+      if ((seed + i) % 3 === 0) {
+        // Slatted shade, in front of the scene and behind the glass.
+        for (let j = 0; j < 4 + seed % 5; j++) {
+          const h = 3.1 - j * 0.095;
+          panel(street, s, l, r, h, h + 0.065, -0.1, UNIT, seed % 2 ? STONE : WOOD);
+        }
+      }
+    }
+    if (right) bay(p - 0.9, p + 0.9, 0, false);
+    timber(edge, w, GROUND, SHOPS_H);
+    for (const x of [p - 0.88, p, p + 0.88]) block(street, s, x - 0.054, x + 0.054, 0.27, 2.69, 0.038, 0.13, IRON);
+    for (const x of [p - 0.14, p + 0.14]) {
+      block(street, s, x - 0.044, x + 0.044, 0.81, 1.42, 0.037, 0.065, IRON);
+      block(street, s, x - 0.022, x + 0.022, 0.86, 1.37, 0.065, 0.15, BRASS);
+    }
+    block(this.body, s, p - 1.42, p + 1.42, 2.78, 2.96, 0, 1.4, PAPER);
+    this.board(s, p - 0.7, p + 0.7, 2.814, 2.88, 1.41, this.trades.neon);
+  }
+
+  // Cut through the cedar siding so the kitchen stays visible even from
+  // the shallow angle of a rider pulling up beside the post box.
+  private grove(s: Side) {
+    const { left, right, sill, head } = GROVE_GLASS;
+    const [u, v, u1, v1] = this.trades.siding;
+    const y = (h: number) => v + (v1 - v) * (h - GROUND) / (SHOPS_H - GROUND);
+    for (const [a, b, low, high] of [[0, left, GROUND, SHOPS_H], [right, s.len, GROUND, SHOPS_H],
+      [left, right, GROUND, sill], [left, right, head, SHOPS_H]] as const) {
+      panel(this.face, s, a, b, low, high, 0, on([u, y(low), u1, y(high)], a / s.len, b / s.len));
+    }
+    // Keep a dark recess when the interior itself is out of range.
+    block(this.body, s, left - 0.01, right + 0.01, sill, head, -2.24, -2.08, IRON);
+    if (!this.view.software) {
+      panel(this.sheen, s, left, right, sill, head, 0.046, on(finishRegion('sheen')));
+      const color = scaleRgb(lin('#ffbc73'), 0.41);
+      lid(this.spill, s, left, right, CURB_H + 0.006, 2.93, 0.16, on(finishRegion('spill')), color);
+      const [x, z] = s.at(5.227, 0.049);
+      this.view.city.wet.fixtures.push({ x, y: 2.12, z, nx: 0, nz: 1, size: 1.08, color: scaleRgb(color, 0.53) });
     }
   }
 
@@ -343,7 +414,8 @@ class Bank {
       const w = s.len;
       if (facing || corner) {
         const home = !service && (cedar || apartment) && ((!corner && b.id % 3 !== 0) || (corner && !b.name && b.id % 2 === 1));
-        if (home) this.home(s, seed & 1 ? WHITE : [0.67, 0.76, 0.81], seed);
+        if (b === GROVE_HOUSE && k === 0) this.grove(s);
+        else if (home) this.home(s, seed & 1 ? WHITE : [0.67, 0.76, 0.81], seed);
         else {
           const turn = facing ? 0 : k === (side + 1) % 4 ? -1 : 1;
           this.shop(s, facing ? front : this.trades.trade(b.id + 13), seed, trim, !!service, turn);

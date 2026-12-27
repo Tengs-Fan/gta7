@@ -6,7 +6,8 @@
 // only the darkening has anything to act on.
 
 import * as THREE from 'three';
-import { WET_LIGHTS, type WetLightUniforms } from './lightSprites';
+import type { RGB } from './geo';
+import { WET_LIGHTS, type LightSprites, type WetLightUniforms } from './lightSprites';
 import { COVER_NONE, RAIN_EXPOSURE_GLSL } from './rainCover';
 import { STREET_AT, WET_REFLECTION_GLSL } from './wetReflection';
 import { BANK_READ_GLSL, waterMirrorUniforms, type WaterMirrorUniforms } from './waterMirror';
@@ -286,9 +287,13 @@ export interface WetUniforms extends WetLightUniforms, WaterMirrorUniforms {
   uCoverRect: { value: THREE.Vector4 };
 }
 
+/** A luminous sign or shopfront placed with its geometry, facing out into the street. */
+type Fixture = { x: number; y: number; z: number; nx: number; nz: number; color: RGB; size: number };
+
 export class WetGround {
   readonly uniforms: WetUniforms;
   readonly materials: THREE.MeshStandardMaterial[] = [];
+  readonly fixtures: Fixture[] = [];
   private readonly noCover: THREE.DataTexture;
 
   constructor() {
@@ -338,6 +343,31 @@ export class WetGround {
     mat.customProgramCacheKey = () => (street === 'high' ? 'gta7-wet-ground-depth' : street ? 'gta7-wet-ground' : 'gta7-wet-ground-plain');
     this.materials.push(mat);
     return mat;
+  }
+
+  /** A faint, broad reflection can outlive the image of a sign as it leaves the screen.
+   * Share the regular lamp budget. Fade near the edge of the street and behind the light. */
+  offerFixtures(lights: LightSprites, eye: THREE.Vector3): void {
+    const night = this.uniforms.uWetNight.value;
+    if (night <= 0.01 || lights.pools) return;
+    for (const f of this.fixtures) {
+      const dx = eye.x - f.x, dz = eye.z - f.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= 52 * 52) continue;
+      // Reserve the scarce slots for sources ahead. Taper off as the reflected
+      // image travels out of view at the sides and bottom of the frame.
+      const ahead = -dx * lights.look.x - dz * lights.look.y;
+      if (ahead <= 0) continue;
+      const direct = smoothstep(0.1 * d2, 0.31 * d2, ahead * ahead) * smoothstep(0.7 * f.y, 1.5 * f.y, ahead);
+      const side = f.nx * dx + f.nz * dz;
+      const range = smoothstep(27 * 27, 52 * 52, d2);
+      const c = f.color;
+      // Leave LightSprites' 1.4× fade margin for a red signal (0.79) or single
+      // tail lamp (0.985) at the same distance, even beside a broad window.
+      const gain = night * direct * smoothstep(0, 3, side) * (1 - range);
+      if (gain <= 0.001) continue;
+      lights.offerStreakLight(f.x, f.y, f.z, c[0] * gain, c[1] * gain, c[2] * gain, f.size, 0.55 * gain);
+    }
   }
 
   setCover(texture: THREE.Texture, rect: THREE.Vector4): void {

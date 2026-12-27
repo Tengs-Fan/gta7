@@ -1517,6 +1517,7 @@ export class GameRenderer {
       if (lights > 0.05) this.offerShopStreaks(sim.clock.hours);
       const e = cam.matrixWorld.elements;
       ls.look.set(-e[8]!, -e[10]!).normalize();
+      this.city.wet.offerFixtures(ls, cam.position);
     }
     ls.finish((x, z) => sim.world.groundHeight(x, z));
   }
@@ -1813,7 +1814,8 @@ export class GameRenderer {
       const people = this.riders.update(sim.characters, sim.vehicles, cam.position.x, cam.position.z, dt, this.software ? 'low' : this.quality);
       this.crowd.handles.sync(sim);
       this.crowd.busExit.sync(sim);
-      this.crowd.sync(people, cam.position.x, cam.position.z, dt, this.me(sim).character.id, photo ? 1 : this.cameraCtl.playerFade);
+      const neighborhood = this.country.grove?.residents(people, sim, cam.position) ?? people;
+      this.crowd.sync(neighborhood, cam.position.x, cam.position.z, dt, this.me(sim).character.id, photo ? 1 : this.cameraCtl.playerFade);
       this.country.tracks?.sync(dt, cam.position, this.me(sim).character, this.crowd.avatars, rain * snow, this.cameraCtl.lookout.active);
       if (this.rain.drops) this.rain.shelterWalkers(this.crowd.canopies);
       swimRipples(sim.characters, this.effects, this.env.sea, dt, cam.position, this.crowd, this.onSwimContact);

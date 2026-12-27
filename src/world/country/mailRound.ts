@@ -24,11 +24,11 @@ export function addMailColliders(grid: StaticGrid): void {
 }
 
 const mural = WEST_BUILDINGS[79]!;
-const cedar = WEST_BUILDINGS[63]!;
+export const GROVE_HOUSE = WEST_BUILDINGS[63]!;
 const pier = SOUTH_LOOKOUTS[0]!.f;
 export const MAILBOXES = [
   { label: 'Mural Lane', face: frameAt(0, 0, mural.maxX, mural.maxZ - 1.57, Math.PI / 2) },
-  { label: 'Grove House', face: frameAt(0, 0, cedar.maxX - 3.334, cedar.maxZ, 0) },
+  { label: 'Grove House', face: frameAt(0, 0, GROVE_HOUSE.maxX - 3.334, GROVE_HOUSE.maxZ, 0) },
   { label: 'Kiln Landing', face: frameAt(0, 0, pier.x, pier.z + 0.55, 0) },
 ] as const;
 
@@ -65,7 +65,7 @@ export function mailDirections(a: V2, b: V2, connect: (p: V2, q: V2) => V2[]): V
   // takes the player north over Kiln. Ordinary chart pins stay on their routes.
   if (i < 0 && !(atPier && a.z <= 722 && b.z < 500)) return null;
   const lane = a.x >= -3533.75 && a.x <= -3524.6 && a.z > 854 && a.z < 946;
-  const house = a.x >= grove.x - 3 && a.x <= groveGate.x + 1 && a.z >= cedar.maxZ && a.z < groveGate.z;
+  const house = a.x >= grove.x - 3 && a.x <= groveGate.x + 1 && a.z >= GROVE_HOUSE.maxZ && a.z < groveGate.z;
   if ((i === 0 && lane) || (i === 1 && house)) return [a, b];
   if (i === 2 && atPier) {
     // Once over the kerb, stay on the walk all the way to the letter box.
@@ -74,7 +74,7 @@ export function mailDirections(a: V2, b: V2, connect: (p: V2, q: V2) => V2[]): V
     if (a.x < pier.x - 0.7 && a.z >= 746) return [a, { x: pier.x, z: a.z }, b];
     return [a, b];
   }
-  const leaving = i === 2 && a.x > groveExit.x && a.x <= grove.x + 2 && a.z >= cedar.maxZ && a.z < 938.95;
+  const leaving = i === 2 && a.x > groveExit.x && a.x <= grove.x + 2 && a.z >= GROVE_HOUSE.maxZ && a.z < 938.95;
   const exit = lane ? { x: muralX, z: 946 } : leaving ? groveExit : atPier ? landing : a;
   const gate = i === 0 ? { x: muralX, z: a.z > 900 ? 946 : 854 } : i === 1 ? groveGate : i === 2 ? landing : b;
   // A straight start on the loan scooter avoids a sharp 90° turn through
@@ -84,7 +84,7 @@ export function mailDirections(a: V2, b: V2, connect: (p: V2, q: V2) => V2[]): V
   const path = connect(exit, gate);
   if (atPier && a.x > pier.x + 1.25 && a.z < 712) path.unshift({ x: pier.x, z: 712 });
   if (lane && a.x < mural.maxX + 0.6) path.unshift({ x: muralX, z: a.z });
-  if (leaving && a.z < cedar.maxZ + 0.6) path.unshift({ x: a.x, z: groveExit.z });
+  if (leaving && a.z < GROVE_HOUSE.maxZ + 0.6) path.unshift({ x: a.x, z: groveExit.z });
   if (exit !== a) path.unshift(a);
   if (gate !== b) path.push(b);
   return path;

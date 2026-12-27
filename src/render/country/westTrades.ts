@@ -8,6 +8,7 @@ import type { RGB } from '../geo';
 import { lin } from './burrardTowers';
 import { SHOPS, type Region, type ShopId } from './harbourWindows';
 import { Atlas } from './parts';
+import { homeBand } from './westHomes';
 import type { CountryView } from './index';
 
 interface Trade {
@@ -147,6 +148,8 @@ function publicDesk(c: CanvasRenderingContext2D, glow: boolean, health: boolean)
   box(398, 183, 228, 2, '#d0b37d');
 }
 
+export const tubeColor = (index: number) => ['#fc6843', '#8cfaea', '#fff5ae'][index % 3]!;
+
 function signTubes(c: CanvasRenderingContext2D, glow: boolean) {
   const letters = ['CAFE', 'ROOMS', 'VINTAGE', 'BIKES', 'GRILL', 'VINYL', 'BOOKS', 'NOODLE'];
   c.fillStyle = glow ? '#000000' : '#24313a';
@@ -160,7 +163,7 @@ function signTubes(c: CanvasRenderingContext2D, glow: boolean) {
     c.strokeRect(x - 47, 12, 94, 424);
     c.font = 'bold ' + (label.length > 5 ? 48 : 62) + 'px Arial, sans-serif';
     c.lineWidth = 1.9;
-    c.strokeStyle = ['#fc6843', '#8cfaea', '#fff5ae'][i % 3]!;
+    c.strokeStyle = tubeColor(i);
     for (let j = 0; j < label.length; j++) {
       const y = 28 + (392 / label.length) * (j + 0.55);
       c.strokeText(label[j]!, x, y, 72);
@@ -180,6 +183,7 @@ export class WestTrades {
   readonly names: ShopFront[] = [];
   readonly neon: Region;
   readonly shutter: Region;
+  readonly homes: readonly Region[];
   readonly siding: Region;
   readonly reception: Region;
   readonly precinct: Region;
@@ -194,7 +198,7 @@ export class WestTrades {
       c.fillStyle = '#fff6db';
       c.fillRect(0, 0, 1024, 16);
     }, true);
-    this.shutter = strip(224, c => {
+    this.homes = homeBand(this.paint, c => {
       const r = new Rng(728);
       for (let i = 0; i < 224; i += 8) {
         const y = Math.round(144 + r.range(-7, 7));
@@ -212,6 +216,8 @@ export class WestTrades {
         c.fillStyle = '#50636a'; c.fillRect(85 + i * 234, 73, 146, 16);
       }
     });
+    const [, v, , v1] = this.homes[0]!;
+    this.shutter = [2 / 1024, v, 254 / 1024, v1];
     this.siding = strip(176, c => {
       const r = new Rng(1592);
       c.fillStyle = '#613d2b'; c.fillRect(0, 0, 1024, 176);

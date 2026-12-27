@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
 import { sides } from '../../src/render/country/burrardTowers';
+import { LightSprites, WET_LIGHTS } from '../../src/render/lightSprites';
+import { SIGNAL_STREAK } from '../../src/render/streetLighting';
 import { buildCoverMap, coverAt } from '../../src/render/rainCover';
 import { WEST_ALLEYS, WEST_BUILDINGS, WEST_STREET_TREES } from '../../src/world/country/westBlocks';
 import { onWestCity, WEST_BLOCKS, WEST_SIDES } from '../../src/world/country/westCity';
@@ -12,6 +14,49 @@ import { world } from './helpers';
 await vi.hoisted(async () => (await import('../support/canvasStub')).installCanvasStubs());
 
 const w = world();
+
+function checkWetLights(city: CityView) {
+  const wet = city.wet, lights = new LightSprites();
+  const { uWetLightN: count, uWetLightC: colors } = lights.wetLights;
+  const streaks = (x: number, z: number, dx: number, dz: number) => {
+    const eye = new THREE.Vector3(x, 2, z);
+    lights.begin(eye, 800);
+    lights.look.set(dx, dz);
+    wet.offerFixtures(lights, eye);
+    lights.finish(() => 0);
+    expect(count.value).toBeLessThanOrEqual(WET_LIGHTS);
+    return Array.from({ length: count.value }, (_, i) => colors.value.slice(i * 4, i * 4 + 3));
+  };
+  lights.wet = 1;
+  expect(streaks(-3496, 876, 0, 1)).toHaveLength(0); // shop lights off by day
+  wet.uniforms.uWetNight.value = 1;
+  for (const dir of [-1, 1]) {
+    expect(streaks(-3496, 903, 0, dir).length).toBeGreaterThan(0);
+    expect(streaks(201, -166, dir, 0).length).toBeGreaterThan(0);
+  }
+  lights.wet = 0;
+  expect(streaks(-3496, 876, 0, 1)).toHaveLength(0);
+
+  // At equal distance even the brightest sign leaves the signal and braking car in front.
+  lights.wet = 1;
+  lights.wetLimit = 2;
+  const eye = new THREE.Vector3(0, 2, 0);
+  wet.fixtures.push({ x: 12, z: 0, y: 4, nx: -1, nz: 0, size: 1.5, color: [1, 1, 1] });
+  expect(streaks(24, 0, -1, 0)).toHaveLength(0); // behind the frontage
+  expect(streaks(0, 0, 0, 1)).toHaveLength(0); // off to the side
+  expect(streaks(0, 0, 1, 0)[0]![0]).toBe(1); // unopposed, the full colour comes through
+  lights.begin(eye, 800);
+  lights.look.set(1, 0);
+  lights.addGlow({ kind: 'brake', x: 12, z: 0, y: 0.72, fx: 0, fz: 0 });
+  lights.offerStreakLight(12, 6, 0, ...SIGNAL_STREAK.red);
+  wet.offerFixtures(lights, eye);
+  lights.finish(() => 0);
+  expect(count.value).toBe(2);
+  expect(colors.value[0]!).toBeGreaterThan(1);
+  expect(colors.value[4]!).toBeCloseTo(SIGNAL_STREAK.red[0]);
+  wet.fixtures.pop();
+  lights.dispose();
+}
 
 describe('Southbank’s street walls', () => {
   it('keeps every party wall on its surveyed lot and steps inward, preserving the hall and the park', () => {
@@ -123,6 +168,17 @@ describe('Southbank’s street walls', () => {
         expect(ray.intersectObjects(street).length, `lot ${b.id}, ${edge}`).toBe(1);
       }
     }
+    // Walk past the long cedar frontage on Keel St. A solid wall at the lot
+    // line would hide the foyer and all five flats behind the sashes.
+    const frontage = sides(WEST_BUILDINGS[25]!)[3];
+    const rooms = new Set<number>();
+    for (let u = 0.5; u < frontage.len; u++) {
+      const [x, z] = frontage.at(u, 2);
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, 1.53, z), new THREE.Vector3(1, 0, 0), 0, 3);
+      const [wall] = ray.intersectObjects(street);
+      if (Math.abs(wall!.distance - 2.5) < 0.01) rooms.add(Math.floor(wall!.uv!.x * 8));
+    }
+    expect([...rooms].sort()).toEqual([2, 3, 4, 5, 6, 7]);
     const peaks = WEST_BUILDINGS.filter(b => b.name).map(b => b.tiers.at(-1)!);
     for (const r of peaks) {
       const ray = new THREE.Raycaster(new THREE.Vector3((r.minX + r.maxX) / 2, r.h + 2, (r.minZ + r.maxZ) / 2), new THREE.Vector3(0, -1, 0));
@@ -134,5 +190,6 @@ describe('Southbank’s street walls', () => {
     expect(new Set(bodies.map(m => m.material)).size).toBe(4);
     const faces = bodies.reduce((n, m) => n + m.geometry.index!.count / 3, 0);
     expect(faces).toBeLessThan(220_000);
+    checkWetLights(city);
   });
 });

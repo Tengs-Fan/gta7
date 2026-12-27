@@ -98,7 +98,7 @@ export const signShape = (id: ShopId): readonly P2[] | null => {
 };
 
 /** A brush on a stretch of the sheet, its origin at the top left. */
-class Pen {
+export class Pen {
   constructor(readonly c: CanvasRenderingContext2D, readonly w: number, readonly h: number) {}
 
   rect(x: number, y: number, w: number, h: number, fill: string): void {
@@ -241,7 +241,7 @@ function bicycle(p: Pen, x: number, y: number, s: number, frame: string, way = 1
 }
 
 /** A potted plant: leaves of `kind` out of a pot standing at (x, y). */
-function plant(p: Pen, x: number, y: number, h: number, pot: string, leaf: string, kind: 'broad' | 'spike' | 'fern' | 'bloom', rng: Rng, bloom = '#e8788a'): void {
+export function plant(p: Pen, x: number, y: number, h: number, pot: string, leaf: string, kind: 'broad' | 'spike' | 'fern' | 'bloom', rng: Rng, bloom = '#e8788a'): void {
   const r = h * 0.2;
   const top = y - h * 0.3;
   const n = kind === 'fern' ? 15 : 9;
@@ -275,7 +275,7 @@ function bottle(p: Pen, x: number, y: number, h: number, glass: string, label: s
 }
 
 /** Books standing on a shelf at y, from x to x1. */
-function spines(p: Pen, x: number, x1: number, y: number, h: number, hues: readonly string[], rng: Rng): void {
+export function spines(p: Pen, x: number, x1: number, y: number, h: number, hues: readonly string[], rng: Rng): void {
   for (let u = x; u < x1 - 5;) {
     const [w, t] = [Math.min(rng.int(5, 12), x1 - u), h * rng.range(0.66, 1)];
     p.rect(u, y - t, w - 1, t, rng.pick(hues));
@@ -306,7 +306,7 @@ function vinyl(p: Pen, x: number, y: number, r: number, label: string): void {
 }
 
 /** Sleeve art in a square: one of six little designs. */
-function sleeve(p: Pen, x: number, y: number, s: number, k: number): void {
+export function sleeve(p: Pen, x: number, y: number, s: number, k: number): void {
   const [a, b, c] = [['#e4513b', '#ffd34d', '#2b1836'], ['#1d6f86', '#f2ecdd', '#0d2a3a'], ['#f0b62e', '#20252b', '#e4513b'], ['#5b3a7a', '#f39aa8', '#ffe3a1'], ['#e9dfc4', '#17453f', '#e07a3f'], ['#141418', '#7cc4b8', '#e8d6a8']][k % 6]!;
   p.rect(x, y, s, s, a!);
   if (k % 6 === 0) for (let i = 4; i > 0; i--) p.disc(x + s * 0.5, y + s * 0.62, (s * 0.38 * i) / 4, i % 2 ? c! : b!);
