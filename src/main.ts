@@ -88,9 +88,10 @@ async function boot(): Promise<void> {
         const report = await models;
         clearTimeout(offer);
         quick.remove();
+        if (report.skipped) setLoadingNote(ui, 'Starting with reduced detail…');
+        else if (report.manifestFailed || report.failed.length) setLoadingNote(ui, 'Some files were unavailable. Using simpler graphics.');
+        else setLoadingNote(ui, 'Preparing the graphics…');
         await Promise.all([people, sights]);
-        setLoadingNote(ui, report.skipped ? 'Starting with reduced detail…' :
-          report.manifestFailed || report.failed.length ? 'Some files were unavailable. Using simpler graphics.' : 'Preparing the graphics…');
       },
       onProgress: (f) => setLoadingProgress(ui, f),
       paint,
