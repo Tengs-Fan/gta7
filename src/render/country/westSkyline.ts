@@ -127,12 +127,14 @@ class Bank {
 
   // The shop windows are shallow rooms. A passer-by sees merchandise move
   // against the back wall, clerestory, ceiling lights and polished floor.
-  private shop(s: Side, trade: ShopFront, seed: number, trim: RGB, service: boolean) {
+  private shop(s: Side, trade: ShopFront, seed: number, trim: RGB, service: boolean, turn: -1 | 0 | 1) {
     const { id, boardUV, frame } = trade;
-    const w = s.len, left = 0.66, right = w - left;
+    // At a corner the second window starts beyond the first shop's display case.
+    const curb = -0.45, back = -1.68;
+    const pier = -back + 0.14;
+    const w = s.len, left = turn < 0 ? pier : 0.66, right = w - (turn > 0 ? pier : 0.66);
     const n = service ? 3 : Math.max(2, Math.round((right - left) / 4.45)), span = (right - left) / n;
     const door = service ? 1 : seed % n;
-    const curb = -0.45, back = -1.68;
     const fill = SHOPS[id];
     const desk = service && id !== 'vintage';
     const clinic = desk && id === 'optical';
@@ -140,13 +142,16 @@ class Bank {
     const jamb = on(finishRegion('cheek'));
     const inset = 0.13;
     const tall = 3.43;
-    block(this.body, s, 0, w, tall, SHOPS_H, back, -0.01, frame);
-    // Return the piers all the way to the inside. The side walls of the
-    // neighbours close the ends at attached lots.
+    // The adjoining facade closes both ends. A solid box here also draws its
+    // end cap through that wall, right on top of the neighbouring siding.
+    panel(this.body, s, 0, w, tall, SHOPS_H, 0, UNIT, frame);
+    lid(this.body, s, right, left, tall, 0, curb, UNIT, frame);
     for (const [a, b] of [[0, left], [right, w]] as const) {
-      block(this.body, s, a, b, GROUND, tall, back, 0, trim, false);
-      block(street, s, a, b, GROUND, 0.64, -0.06, 0.06, IRON, false);
+      panel(this.body, s, a, b, GROUND, tall, 0, UNIT, trim);
+      block(street, s, a, b, GROUND, 0.64, 0, 0.06, IRON, false);
     }
+    cheek(this.body, s, left, GROUND, tall, 0, curb, UNIT, trim);
+    cheek(this.body, s, right, GROUND, tall, curb, 0, UNIT, trim);
     cheek(this.rooms, s, left, CURB_H, tall, curb, back, jamb);
     cheek(this.rooms, s, right, CURB_H, tall, back, curb, jamb);
     lid(this.rooms, s, left, right, CURB_H + 0.004, curb, back, on(finishRegion('boards')));
@@ -339,7 +344,10 @@ class Bank {
       if (facing || corner) {
         const home = !service && (cedar || apartment) && ((!corner && b.id % 3 !== 0) || (corner && !b.name && b.id % 2 === 1));
         if (home) this.home(s, seed & 1 ? WHITE : [0.67, 0.76, 0.81], seed);
-        else this.shop(s, facing ? front : this.trades.trade(b.id + 13), seed, trim, !!service);
+        else {
+          const turn = facing ? 0 : k === (side + 1) % 4 ? -1 : 1;
+          this.shop(s, facing ? front : this.trades.trade(b.id + 13), seed, trim, !!service, turn);
+        }
       } else if (rear) this.lane(s, seed, b.style, color);
       else {
         // Party wall. The next building’s setback determines how much shows.

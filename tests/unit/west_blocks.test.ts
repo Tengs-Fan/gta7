@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
+import { sides } from '../../src/render/country/burrardTowers';
 import { buildCoverMap, coverAt } from '../../src/render/rainCover';
 import { WEST_ALLEYS, WEST_BUILDINGS, WEST_STREET_TREES } from '../../src/world/country/westBlocks';
 import { onWestCity, WEST_BLOCKS, WEST_SIDES } from '../../src/world/country/westCity';
@@ -103,6 +104,25 @@ describe('Southbank’s street walls', () => {
       expect(y - ground).toBeLessThan(0.02);
     }
     const bodies = [...at('southbank-glass'), ...at('southbank-brick'), ...at('southbank-frames'), ...at('southbank-signs')];
+    // A ray at eye height just round either corner should touch exactly one wall.
+    // The end caps of the shop piers used to flicker through the cedar siding here.
+    const street = [...at('southbank-frames'), ...at('southbank-signs')];
+    for (const b of WEST_BUILDINGS) {
+      if (!b.corner) continue;
+      const walls = sides(b);
+      const order = 'SENW';
+      for (const edge of [b.front, b.corner]) {
+        const i = order.indexOf(edge);
+        const side = walls[i]!;
+        const next = edge === b.front ? b.corner : b.front;
+        const end = order[(i + 1) % 4] === next;
+        const u = end ? side.len - 0.31 : 0.31;
+        const [x, z] = side.at(u, 1);
+        const [tx, tz] = side.at(u, 0);
+        const ray = new THREE.Raycaster(new THREE.Vector3(x, 1.72, z), new THREE.Vector3(tx - x, 0, tz - z), 0.99, 1.01);
+        expect(ray.intersectObjects(street).length, `lot ${b.id}, ${edge}`).toBe(1);
+      }
+    }
     const peaks = WEST_BUILDINGS.filter(b => b.name).map(b => b.tiers.at(-1)!);
     for (const r of peaks) {
       const ray = new THREE.Raycaster(new THREE.Vector3((r.minX + r.maxX) / 2, r.h + 2, (r.minZ + r.maxZ) / 2), new THREE.Vector3(0, -1, 0));

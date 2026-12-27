@@ -11,7 +11,7 @@ import {
   KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
 } from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
-import { WEST_BOX, WEST_EDGE } from '../world/country/westCity';
+import { WEST_BOX, WEST_LAND } from '../world/country/westCity';
 import { LANE, lanternWalk } from '../world/country/lanternLane';
 import { FERRY_SLIP } from '../world/country/southCove';
 import { countryDetails, paperPatches, plots, woodland } from './countryMap';
@@ -439,7 +439,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
       if (kestrelOnSheet) for (const p of kestrelContours()[0]!) trace(ctx, p, true);
       for (const p of ravenContours()[0]!) trace(ctx, p, true);
       trace(ctx, INLET_EDGE, false);
-      trace(ctx, WEST_EDGE, false);
+      trace(ctx, WEST_LAND, true);
     }
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
     ctx.stroke();
