@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { browserBackend } from '../../src/render/assets/browser';
+import { browserBackend, playAsset } from '../../src/render/assets/browser';
 import { fetchFirstPeople } from '../../src/render/assets/people';
 import type { ManifestEntry } from '../../src/render/assets/types';
 import { STREET_TEXTURES } from '../../src/render/city/streetFacade';
@@ -29,6 +29,15 @@ describe('browser backend', () => {
     expect(requests.length).toBeGreaterThan(primary.length);
   });
 
+  it('keeps superseded assets available to tools but out of the game download and GPU warmup', () => {
+    const active = manifest.filter(playAsset).map(e => e.id);
+    expect(active).toEqual(expect.arrayContaining([...STREET_TEXTURES, 'veh.car.sports', 'veh.bike.scooter', 'veh.bike.sportbike',
+      'street.hydrant', 'street.hydrant_far', 'tex.white_plaster_02.albedo', 'tex.brick_pavement_02.albedo']));
+    const archive = manifest.filter(e => !playAsset(e));
+    expect(archive.map(e => e.id)).toContain('prop.q.hydrant');
+    expect(archive.reduce((n, e) => n + e.bytes, 0)).toBeGreaterThan(2_500_000);
+  });
+
   it('puts the traffic bodies and complete street kit ahead of secondary scenery on a cold boot', async () => {
     vi.stubGlobal('fetch', async () => Response.json({ version: 1, entries: manifest }));
     const { entries } = await browserBackend.manifest(new AbortController().signal);
@@ -37,6 +46,8 @@ describe('browser backend', () => {
     const cars = manifest.filter(e => e.id.startsWith('veh.car.'));
     expect(ids.slice(0, cars.length)).toEqual(expect.arrayContaining(cars.map(e => e.id)));
     expect(ids.slice(cars.length, cars.length + STREET_TEXTURES.length).sort()).toEqual([...STREET_TEXTURES].sort());
+    const bikes = manifest.filter(e => e.kind === 'bike').map(e => e.id);
+    expect(ids.slice(cars.length + STREET_TEXTURES.length, cars.length + STREET_TEXTURES.length + bikes.length)).toEqual(bikes);
     expect(ids.sort()).toEqual(manifest.map(e => e.id).sort());
   });
 

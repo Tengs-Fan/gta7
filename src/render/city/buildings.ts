@@ -13,7 +13,6 @@ import {
   SPECIALS, blockOf, hashInts, rectD, rectW,
   type Block, type Building, type FacadeStyle, type Side, type Tier,
 } from '../../world/layout';
-import { assets } from '../assets';
 import { GeoBuilder, hexToRgb, scaleRgb, type RGB, type UvMode } from '../geo';
 import { standSpots, toPlan } from '../placed';
 import { spatialGeometry, useStaticBounds } from '../spatial';
@@ -490,11 +489,13 @@ export function buildBuildings(view: CityView): void {
   if (houses) drawCourts(houses, wedgesOf(layout).courts);
   const adverts = houses && shops ? ghostSigns(layout, ends, view.buildingU) : null;
   if (adverts) view.add(adverts.geometry, adverts.material, { name: 'ghost-signs' });
-  if (layout.distillery && houses && assets.texture('tex.brick_pavement_02.albedo')) {
+  // The chimney, barrels and bollards have solid colliders even if the
+  // paving scan did not load. Draw their trim in the regular city batch.
+  if (layout.distillery) {
     const from = { halos: lights.halos.length, pools: lights.pools.length, planters: view.planters.length };
     const setts = new GeoBuilder(true);
     const dark = layout.buildings.find((b) => b.shed?.wall === 1)!;
-    drawDistillery(houses, builderOf(dark, 'brick'), setts, lights, layout.distillery);
+    drawDistillery({ trim: relief, iron: iron ?? relief }, builderOf(dark, 'brick'), setts, lights, layout.distillery);
     setts.stand(layout.distillery.frame);
     standing(layout.distillery.frame, from);
     view.add(setts.build(), settMaterial(view.buildingU), { name: 'setts' });

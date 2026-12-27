@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { boot, newGame, type Api } from './helpers';
 
-// Mission 3 asset library in the browser: every manifest entry loads from a relative URL with HTTP 200; a failed prop
+// Mission 3 asset library in the browser: every active manifest entry loads from a relative URL with HTTP 200; a failed prop
 // model, car model and texture fall back to the procedural forms of their own families only, each with one warning,
 // and the game stays playable.
 
@@ -19,7 +19,7 @@ async function play(page: Page): Promise<void> {
 }
 
 test.describe('m3 asset library', () => {
-  test('every asset loads with HTTP 200 from a relative URL', async ({ page }) => {
+  test('every active asset loads with HTTP 200 from a relative URL', async ({ page }) => {
     const bad: string[] = [];
     let requests = 0;
     let people = 0;
@@ -53,7 +53,7 @@ test.describe('m3 asset library', () => {
 
   test('a failed prop model, car model and texture fall back alone, with one warning each', async ({ page }) => {
     let texture = '';
-    await page.route(/\/assets\/(q_hydrant|car_police)-[^/]*\.glb$/, (r) => r.abort());
+    await page.route(/\/assets\/(street_hydrant|car_police)-[^/]*\.glb$/, (r) => r.abort());
     await page.route(/\/assets\/[^/]*\.webp$/, (r) => {
       if (texture) return r.continue();
       texture = new URL(r.request().url()).pathname;
@@ -66,9 +66,9 @@ test.describe('m3 asset library', () => {
     const errors = await boot(page);
     const report = await page.evaluate(() => (window as Api).__gta7.ext.assets.report());
     const failed = [...report.failed].sort();
-    console.log(`[m3-assets] aborted q_hydrant, car_police and ${texture}: failed ${failed.join(', ')}; loaded ${report.loaded} of ${report.manifest}`);
+    console.log(`[m3-assets] aborted street_hydrant, car_police and ${texture}: failed ${failed.join(', ')}; loaded ${report.loaded} of ${report.manifest}`);
     expect(failed).toHaveLength(3);
-    expect(failed).toEqual(expect.arrayContaining(['prop.q.hydrant', 'veh.car.police']));
+    expect(failed).toEqual(expect.arrayContaining(['street.hydrant', 'veh.car.police']));
     expect(failed.filter((id) => id.startsWith('tex.'))).toHaveLength(1);
     expect(report.loaded).toBe(report.manifest - 3);
     for (const id of failed) expect(warnings.filter((w) => w.includes(`GTA7 assets: ${id} failed`)), id).toHaveLength(1);

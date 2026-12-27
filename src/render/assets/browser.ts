@@ -55,6 +55,12 @@ async function decodeTexture(entry: ManifestEntry, data: ArrayBuffer): Promise<T
   return tex;
 }
 
+// The archive also contains older meshes and wall sets for the asset tools.
+// The renderer uses the authored fleet, street props and current scans.
+export function playAsset({ id }: ManifestEntry): boolean {
+  return !/^(?:veh\.k|boat\.k|prop\.[kq]|tex\.facade00[12569]|tex\.asphalt_02)\./.test(id);
+}
+
 // Fill the first eight slots with everyday traffic (the taxi also uses the
 // sedan), followed by the rest of the fleet and the complete storefront kit.
 // Alphabetical manifest order put the sports car behind 17 MB of other art.
@@ -62,8 +68,10 @@ const traffic = new Set(['sedan', 'compact', 'sports', 'police', 'muscle', 'van'
 function priority(id: string): number {
   if (traffic.has(id)) return 0;
   if (id.startsWith('veh.car.')) return 1;
-  if (STREET_TEXTURES.includes(id)) return 2;
-  return id.startsWith('tex.shingles.') ? 3 : 4;
+  if (id === 'tex.concrete_wall_008.albedo') return 2; // Also lights the six landmarks.
+  if (STREET_TEXTURES.includes(id)) return 3;
+  if (id.startsWith('veh.bike.')) return 4;
+  return id.startsWith('tex.shingles.') || id.startsWith('tex.castle_wall_slates.') ? 5 : 6;
 }
 
 export const browserBackend: AssetBackend = {

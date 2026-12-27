@@ -11,7 +11,7 @@ import { netOptionsFromUrl } from './net/url';
 import { runBoot } from './boot';
 import { loadingMarkup, setLoadingNote, setLoadingProgress } from './loadingScreen';
 import { assets, type AssetKind } from './render/assets';
-import { browserBackend } from './render/assets/browser';
+import { browserBackend, playAsset } from './render/assets/browser';
 import { fetchFirstPeople, loadPeople } from './render/assets/people';
 import { fetchSights } from './render/city/sightView';
 import { setStreetPlan, standingPlan } from './world/layout';
@@ -74,7 +74,7 @@ async function boot(): Promise<void> {
           if (info && performance.now() - start > 5000) {
             setLoadingNote(ui, `Models and textures · ${(info.loadedBytes / 1e6).toFixed(1)} / ${(info.totalBytes / 1e6).toFixed(1)} MB`);
           }
-        }, { backend: browserBackend });
+        }, { backend: browserBackend, filter: playAsset });
         await Promise.all([models, fetchFirstPeople(), fetchSights(standingPlan().sights ?? [])]);
         setLoadingNote(ui, '');
       },

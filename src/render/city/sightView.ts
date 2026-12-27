@@ -9,7 +9,7 @@ import { createGltfLoader, parseGlb } from '../assets/gltf';
 import { NIGHT_HASH, patchBuildingFog, type BuildingUniforms } from './facadeShader';
 import type { NightUniforms } from './shared';
 import { assets } from '../assets';
-import { sharedAtlas, streetKitReady } from './streetFacade';
+import { sharedAtlas } from './streetFacade';
 import type { QualityTier } from '../quality';
 
 const URLS = import.meta.glob('../../assets/landmarks/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
@@ -348,7 +348,10 @@ const WASH = { warm: new THREE.Vector3(0.5, 0.4, 0.28), white: new THREE.Vector3
 export function sightMaterial(id: SightId, of: THREE.Object3D, bu: BuildingUniforms, nu: NightUniforms, plain: { value: number } = { value: 1e6 }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial();
   mat.name = 'landmark';
-  const masonry = MASONRY.has(id);
+  // Brick and slate add surface relief. Keep the baked colours, windows
+  // and lighting if the specialized scans arrive too late for this boot.
+  const masonry = MASONRY.has(id) && ['red_brick_03.albedo', 'red_brick_03.normal', 'castle_wall_slates.albedo',
+    'castle_wall_slates.normal', 'shingles.albedo'].every(s => assets.texture(`tex.${s}`));
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uScan: { value: sharedAtlas('tex.concrete_wall_008.albedo', true) }, uNight: nu.night, uOccupancy: nu.occupancy, uTime: nu.time,
@@ -399,7 +402,7 @@ export class SightViews {
 
   constructor(sights: readonly Sight[], bu: BuildingUniforms, nu: NightUniforms, private readonly software: boolean) {
     this.group.name = 'landmarks';
-    const plain = software || !streetKitReady() || !['castle_wall_slates.albedo', 'castle_wall_slates.normal', 'shingles.albedo'].every((s) => assets.texture(`tex.${s}`));
+    const plain = software || !assets.texture('tex.concrete_wall_008.albedo');
     for (const sight of sights) {
       const model = models.get(sight.id);
       if (!model) continue;

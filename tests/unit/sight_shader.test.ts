@@ -17,6 +17,21 @@ describe("the landmarks' shader", () => {
     }
   });
 
+  it('keeps the landmark colour and lighting when stone and tile scans are late', () => {
+    vi.mocked(assets.texture).mockImplementation(id => id === 'tex.concrete_wall_008.albedo' ? new THREE.Texture() : undefined);
+    try {
+      for (const id of ['tower', 'castle'] as const) {
+        const m = material(id);
+        const { fragmentShader } = stagesOf(m);
+        expect(fragmentShader).not.toContain('#define SIGHT_MASONRY');
+        expect(fragmentShader).toContain('totalEmissiveRadiance += sightGlow;');
+        expect(m.customProgramCacheKey()).toBe('landmark');
+      }
+    } finally {
+      vi.mocked(assets.texture).mockImplementation(() => new THREE.Texture());
+    }
+  });
+
   it('finds every place of three\'s program it patches', () => {
     const { fragmentShader: f, vertexShader: v } = stagesOf(material('castle'));
     for (const s of ['uniform sampler2D uBrick;', 'int layer = int', 'sightRough;', 'sightMetal;', 'relief( normal', 'totalEmissiveRadiance += sightGlow;', 'material.specularColor = sightF0;', 'vTint.a, 0.7']) expect(f, s).toContain(s);

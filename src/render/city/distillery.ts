@@ -150,7 +150,7 @@ export function drawShed(h: HouseBuilders, facing: GeoBuilder, b: Building): voi
 }
 
 /** What stands and hangs round the lane, and the chimney; `facing` is the dark brick's batch. All in the block's plan. */
-export function drawDistillery(h: HouseBuilders, facing: GeoBuilder, setts: GeoBuilder, lights: NightLights, d: Distillery): void {
+export function drawDistillery(h: Pick<HouseBuilders, 'trim' | 'iron'>, facing: GeoBuilder, setts: GeoBuilder, lights: NightLights, d: Distillery): void {
   const { x, z } = d.chimney;
   const walls = new Walls(facing, [0.92, 0.9, 0.88], facadeSeed(60, 0.15), CURB_H);
   const round = (r0: number, r1: number, y0: number, y1: number): void => {
@@ -231,9 +231,10 @@ export function drawDistillery(h: HouseBuilders, facing: GeoBuilder, setts: GeoB
   }
 }
 
-/** The cobbles' surface; null where the scan is not loaded. */
+/** Use the average colour of the cobbles if the paving scan is missing. */
 export function settMaterial(bu: BuildingUniforms): THREE.MeshStandardMaterial {
   const m = scanned('brick_pavement_02', 'gta7-setts', bu, 1);
+  if (!m.map) m.color.setRGB(0.13, 0.115, 0.103);
   m.polygonOffset = true;
   m.polygonOffsetFactor = m.polygonOffsetUnits = -2;
   return m;

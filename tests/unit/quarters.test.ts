@@ -1,14 +1,21 @@
 // The Lakefront's rows of narrow brick houses (src/world/gables.ts) and its old distillery (src/world/distillery.ts).
 
-import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
+import { CityView } from '../../src/render/city';
+import { STREET_TEXTURES } from '../../src/render/city/streetFacade';
 import { openEnds } from '../../src/render/city/ghostSigns';
 import { partyWalls } from '../../src/world/backs';
-import { CHIMNEY } from '../../src/world/distillery';
+import { CURB_H } from '../../src/world/constants';
+import { BARREL, CHIMNEY } from '../../src/world/distillery';
 import { toWorld } from '../../src/world/frame';
 import { BOUND_HIGH, gardenOf } from '../../src/world/gables';
 import { missionSpots } from '../../src/sim/missions/spots';
 import { lakePlan } from '../../src/world/lakePlan';
 import { StaticWorld } from '../../src/world/staticWorld';
+
+await vi.hoisted(async () => (await import('../support/canvasStub')).installCanvasStubs());
 
 const W = new StaticWorld(undefined, lakePlan());
 const L = W.layout;
@@ -71,6 +78,27 @@ describe('the narrow houses', () => {
 
 describe('the old distillery', () => {
   const d = L.distillery!;
+
+  it('keeps the solid chimney and barrels visible without the paving texture', async () => {
+    await loadAssetsFromDisk({ filter: e => STREET_TEXTURES.includes(e.id) });
+    try {
+      const city = new CityView(W);
+      const paving = city.group.getObjectByName('setts') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      expect(paving.material.map).toBeNull();
+      const chimney = toWorld(d.frame, d.chimney.x, d.chimney.z);
+      const ray = new THREE.Raycaster(new THREE.Vector3(chimney.x - 4, 15, chimney.z), new THREE.Vector3(1, 0, 0), 1, 4);
+      expect(ray.intersectObject(city.group).length).toBeGreaterThan(0);
+      const [x, z] = d.barrels[0]!;
+      const barrel = toWorld(d.frame, x, z);
+      ray.ray.origin.set(barrel.x, 1.82, barrel.z);
+      ray.ray.direction.set(0, -1, 0);
+      ray.near = 0;
+      const [lid] = ray.intersectObject(city.group);
+      expect(lid!.point.y).toBeCloseTo(CURB_H + BARREL.h - 0.03, 2); // The lid sits inside the top hoop.
+    } finally {
+      unloadAssets();
+    }
+  });
   const free = (x: number, z: number, r: number) => {
     const p = toWorld(d.frame, x, z);
     return W.isFree(p.x, p.z, r);
