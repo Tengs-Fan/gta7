@@ -62,8 +62,7 @@ export const RESPONSE_BASE = 4;
 export const RESPONSE_PER_STAR = 3;
 /**
  * At one and two stars the police are this much as hard on the player as they would be: what their bullets and rams do to
- * him and his car, how soon the next car joins the chase, how long they know where he is and look for him, and how soon
- * an officer at his side has him arrested.
+ * him and his car, how soon the next car joins the chase and how long they know where he is and look for him.
  */
 export const LOW_STARS_FORCE = 0.77;
 export const policeForce = (level: number): number => (level === 1 || level === 2 ? LOW_STARS_FORCE : 1);

@@ -44,6 +44,8 @@ const AIM_THREAT_RANGE = 15;
 const AIM_THREAT_MISS = 1;
 /** The others cover an arrester walking up to a still player this long at most (he may be stuck: then they open fire). */
 const ARREST_PATIENCE = 12;
+/** Once an officer is within reach, cuffing takes the same time regardless of chase or search tuning. */
+const LOW_STARS_ARREST_RATE = 0.85;
 /**
  * The police on the scene (officers on foot within ARREST_RANGE of him, a helicopter whose crew sees him) hold
  * their fire at a player waiting for the arrest without a fight (see pickArrester) this long at most (s), all told,
@@ -1884,7 +1886,7 @@ export class PoliceSystem {
     }
     if (close) this.bustTimer += dt;
     else this.bustTimer = Math.max(0, this.bustTimer - dt * 2);
-    const need = (p.vehicle ? 2.2 : level === 1 ? 1.0 : 1.6) / policeForce(level);
+    const need = (p.vehicle ? 2.2 : level === 1 ? 1.0 : 1.6) / (level <= 2 ? LOW_STARS_ARREST_RATE : 1);
     if (this.bustTimer > need) {
       this.bustTimer = 0;
       sim.bustPlayer(this.cur.slot);
