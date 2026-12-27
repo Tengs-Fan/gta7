@@ -65,8 +65,8 @@ export class LodBatch {
       if (list) list.push(s);
       else chunks.set(key, [s]);
     }
-    const near = this.near.build();
-    const far = this.far.build();
+    const near = this.near.buffers();
+    const far = this.far.buffers();
     const vertices = vertexMap(near, far);
     const out: LodMesh[] = [];
     for (const spans of chunks.values()) if (spans.some((s) => s.near[1] > s.near[0])) out.push(new LodMesh(near, far, spans, material, vertices));

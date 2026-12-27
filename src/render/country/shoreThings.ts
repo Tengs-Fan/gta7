@@ -7,6 +7,7 @@ import { smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { WATER_Y } from '../../world/constants';
 import { OPAL_BASIN } from '../../world/country/crown';
+import { IDENTITY } from '../../world/frame';
 import { rectContains } from '../../world/layout';
 import { PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
 import { boulder } from '../city/coast';
@@ -55,6 +56,8 @@ export function buildShoreThings(view: CountryView, wind: WindUniforms): void {
     const c: RGB = [tone.r, tone.g, tone.b];
     lay(batch.near, shapes[big ? 0 : 1]![r.variant]!, r, c);
     if (big) lay(batch.far, shapes[2]![r.variant]!, r, c);
+    // Rock vertices are already in world space. Pack completed headlands as we go.
+    batch.stand(IDENTITY);
   }
   view.addLod(batch, rockMaterial(view), 'shore-rocks', true);
   const beds = new LodBatch();

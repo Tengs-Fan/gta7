@@ -45,6 +45,8 @@ describe('the cover of a small bed', () => {
     beds.plant(0, 0, 2, PLANTS.white, rng);
     beds.finish();
     const { geometry } = group.children.find((o) => o.name === 'park-flowers') as THREE.Mesh;
+    expect(geometry.hasAttribute('uv')).toBe(false);
+    expect(geometry.getAttribute('color').count).toBe(geometry.getAttribute('position').count);
     const one = 3 * 9;
     const reach = 110;
     const drawn = (x: number) => (beds.update(x, 0, reach), geometry.drawRange.count);

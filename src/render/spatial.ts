@@ -25,36 +25,48 @@ export function spatialGeometry(source: THREE.BufferGeometry, size = STATIC_CHUN
   const index = source.index;
   const count = index?.count ?? position.count;
   const buckets = new Map<string, number[]>();
+  // Successive triangles usually describe the same wall, post or paving slab.
+  let lastX = NaN, lastZ = NaN, bucket: number[] | undefined;
   for (let i = 0; i < count; i += 3) {
     const a = index ? index.getX(i) : i;
     const b = index ? index.getX(i + 1) : i + 1;
     const c = index ? index.getX(i + 2) : i + 2;
-    const key = spatialKey((position.getX(a) + position.getX(b) + position.getX(c)) / 3, (position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3, size);
-    let vertices = buckets.get(key);
-    if (!vertices) buckets.set(key, vertices = []);
-    vertices.push(a, b, c);
+    const x = Math.floor((position.getX(a) + position.getX(b) + position.getX(c)) / 3 / size);
+    const z = Math.floor((position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3 / size);
+    if (!bucket || lastX !== x || lastZ !== z) {
+      const key = `${x},${z}`;
+      bucket = buckets.get(key);
+      if (!bucket) buckets.set(key, bucket = []);
+      lastX = x;
+      lastZ = z;
+    }
+    bucket.push(a, b, c);
   }
   if (buckets.size < 2) return [source];
   const out: THREE.BufferGeometry[] = [];
-  for (const vertices of buckets.values()) {
+  // Reuse one source-to-cell table. Clear only the vertices touched by this
+  // cell so that an edge shared by two cells gets a local copy in both.
+  const remap = new Int32Array(position.count).fill(-1);
+  const original: number[] = [];
+  for (const indices of buckets.values()) {
     const geometry = new THREE.BufferGeometry();
-    const remap = new Map<number, number>();
-    const original: number[] = [];
-    const indices = vertices.map((v) => {
-      let n = remap.get(v);
-      if (n === undefined) {
-        n = original.length;
+    original.length = 0;
+    for (let i = 0; i < indices.length; i++) {
+      const v = indices[i]!;
+      if (remap[v] === -1) {
+        remap[v] = original.length;
         original.push(v);
-        remap.set(v, n);
       }
-      return n;
-    });
+      indices[i] = remap[v]!;
+    }
+    for (const v of original) remap[v] = -1;
     for (const [name, attr] of Object.entries(source.attributes)) {
       // City geometry uses ordinary BufferAttributes, including its per-building aSeed.
       const values = new Float32Array(original.length * attr.itemSize);
-      original.forEach((v, n) => {
+      for (let n = 0; n < original.length; n++) {
+        const v = original[n]!;
         for (let k = 0; k < attr.itemSize; k++) values[n * attr.itemSize + k] = attr.getComponent(v, k);
-      });
+      }
       geometry.setAttribute(name, new THREE.BufferAttribute(values, attr.itemSize));
     }
     geometry.setIndex(indices);

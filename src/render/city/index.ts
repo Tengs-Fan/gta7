@@ -176,11 +176,12 @@ export class CityView {
   }
 
   /** The buildings' trim: far off without its thinnest faces, and in cells of half the side, for it has more triangles than all else. */
-  addTrim(geo: THREE.BufferGeometry, mat: THREE.Material, name: string): THREE.Mesh[] {
+  addTrim(builder: GeoBuilder, mat: THREE.Material, name: string): THREE.Mesh[] {
     if (this.software) {
-      this.add(geo, mat, { shadow: true, name });
+      this.add(builder.build(), mat, { shadow: true, name });
       return [];
     }
+    const geo = builder.buffers();
     const meshes = this.addLodMeshes(thinned(geo, mat, this.chunkSize / 2), name, true);
     geo.dispose();
     return meshes;

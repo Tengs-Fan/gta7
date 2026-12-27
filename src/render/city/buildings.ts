@@ -636,7 +636,7 @@ export function buildBuildings(view: CityView): void {
   const lines = houses ? wedgesOf(layout).courts.filter((c) => c.use === 'lines') : [];
   // A callback made here can keep this entire build's geometry arrays alive with the shader.
   if (lines.length) swingWashing(reliefMat, view, true);
-  const trim = view.addTrim(relief.build(), reliefMat, 'architectural-trim');
+  const trim = view.addTrim(relief, reliefMat, 'architectural-trim');
   // Where washing hangs, its shadow swings with it.
   const swung = swingWashing(new THREE.MeshDepthMaterial(), view);
   for (const m of trim) {

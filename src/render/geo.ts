@@ -33,6 +33,19 @@ export interface BoxOpts {
   sides?: boolean;
 }
 
+// Completed fronts can contain millions of vertices. Once stand() has put
+// them in world space they can use their final precision, even while the rest
+// of the street is still being built in double precision.
+const BLOCK_VERTICES = 32768;
+interface Block {
+  pos: Float32Array;
+  nrm: Float32Array;
+  uv: Float32Array;
+  col: Float32Array;
+  seeds: Float32Array;
+  idx: Uint32Array;
+}
+
 export class GeoBuilder {
   private pos: number[] = [];
   private nrm: number[] = [];
@@ -41,7 +54,9 @@ export class GeoBuilder {
   private seeds: number[] = [];
   private idx: number[] = [];
   private n = 0;
-  /** The first vertex that stand() has not been asked about. */
+  private readonly blocks: Block[] = [];
+  private packedIndices = 0;
+  /** First position component not yet transformed by stand(). */
   private plan = 0;
   /** Written to the per-vertex float attribute `aSeed` of every vertex added while set (seeded builders only). */
   seed = 0;
@@ -60,7 +75,7 @@ export class GeoBuilder {
   }
 
   get indexCount(): number {
-    return this.idx.length;
+    return this.packedIndices + this.idx.length;
   }
 
   /**
@@ -69,7 +84,7 @@ export class GeoBuilder {
    */
   stand(f: Frame): void {
     if (f !== IDENTITY) {
-      for (let i = this.plan * 3; i < this.pos.length; i += 3) {
+      for (let i = this.plan; i < this.pos.length; i += 3) {
         const [x, z, nx, nz] = [this.pos[i]!, this.pos[i + 2]!, this.nrm[i]!, this.nrm[i + 2]!];
         this.pos[i] = worldX(f, x, z);
         this.pos[i + 2] = worldZ(f, x, z);
@@ -77,7 +92,19 @@ export class GeoBuilder {
         this.nrm[i + 2] = f.cos * nz - f.sin * nx;
       }
     }
-    this.plan = this.n;
+    this.plan = this.pos.length;
+    if (this.plan >= 3 * BLOCK_VERTICES) {
+      this.blocks.push({
+        pos: new Float32Array(this.pos), nrm: new Float32Array(this.nrm), uv: new Float32Array(this.uv ?? []),
+        col: new Float32Array(this.col), seeds: new Float32Array(this.seeds), idx: new Uint32Array(this.idx),
+      });
+      this.packedIndices += this.idx.length;
+      this.plan = 0;
+      this.pos.length = this.nrm.length = 0;
+      this.col.length = this.seeds.length = 0;
+      if (this.uv) this.uv.length = 0;
+      this.idx.length = 0;
+    }
   }
 
   /** Adds a quad with vertices a, b, c, d in counter-clockwise order seen from the front. */
@@ -331,14 +358,34 @@ export class GeoBuilder {
     }
   }
 
-  build(): THREE.BufferGeometry {
+  /** For geometry partitioned into new meshes, only the final meshes need bounds. */
+  buffers(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
-    if (this.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    if (this.colored) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    if (this.seeded) g.setAttribute('aSeed', new THREE.Float32BufferAttribute(this.seeds, 1));
-    g.setIndex(this.n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    const attribute = (key: keyof Block, size: number) => {
+      const Attribute = key !== 'idx' ? THREE.Float32BufferAttribute :
+        this.n > 65535 ? THREE.Uint32BufferAttribute : THREE.Uint16BufferAttribute;
+      const tail = this[key]!;
+      if (!this.blocks.length) return new Attribute(tail, size);
+      const result = new Attribute(key === 'idx' ? this.indexCount : this.n * size, size);
+      let offset = 0;
+      for (const block of this.blocks) {
+        result.array.set(block[key], offset);
+        offset += block[key].length;
+      }
+      result.array.set(tail, offset);
+      return result;
+    };
+    g.setAttribute('position', attribute('pos', 3));
+    g.setAttribute('normal', attribute('nrm', 3));
+    if (this.uv) g.setAttribute('uv', attribute('uv', 2));
+    if (this.colored) g.setAttribute('color', attribute('col', 3));
+    if (this.seeded) g.setAttribute('aSeed', attribute('seeds', 1));
+    g.setIndex(attribute('idx', 1));
+    return g;
+  }
+
+  build(): THREE.BufferGeometry {
+    const g = this.buffers();
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

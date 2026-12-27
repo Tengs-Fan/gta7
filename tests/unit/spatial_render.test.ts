@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { frameAt } from '../../src/world/frame';
+import { GeoBuilder } from '../../src/render/geo';
 import { SoftwareMaterials } from '../../src/render/softwareMaterials';
 import { Effects } from '../../src/render/effects';
 import { softwarePixelRatioFor } from '../../src/render/quality';
@@ -35,6 +37,48 @@ describe('spatial city batches', () => {
     }
     expect(source.index!.count).toBe(24);
     expect(spatialKey(-1, -129)).toBe('-1,-2');
+  });
+
+  it('remaps a shared seam vertex independently in each cell and preserves first use order', () => {
+    const source = new THREE.BufferGeometry();
+    const pos = [0, 0, 0, -4, 0, 0, -4, 1, 0, 4, 0, 0, 4, 1, 0];
+    while (pos.length < 36) pos.push(0);
+    source.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    source.setAttribute('aSeed', new THREE.Float32BufferAttribute(Array.from({ length: 12 }, (_, i) => i), 1));
+    source.setIndex([0, 1, 2, 3, 0, 4, 2, 1, 0]);
+    const cells = spatialGeometry(source);
+    expect(cells.map(g => Array.from(g.getAttribute('aSeed').array))).toEqual([[0, 1, 2], [3, 0, 4]]);
+    expect(cells.map(g => Array.from(g.index!.array))).toEqual([[0, 1, 2, 2, 1, 0], [0, 1, 2]]);
+    expect(Array.from(source.index!.array)).toEqual([0, 1, 2, 3, 0, 4, 2, 1, 0]);
+  });
+
+  it('packs finished streets without moving a vertex twice or changing indices at the 16-bit boundary', () => {
+    const parts = new GeoBuilder(true, true);
+    const once = new GeoBuilder(true, true);
+    const frame = frameAt(3102.9, 147, 0.125, -25.5, 0.78);
+    for (let turn = 0; turn < 2; turn++) {
+      for (let i = 0; i < 8192; i++) {
+        const x = 3102.91 + i / 200;
+        for (const g of [parts, once]) {
+          g.seed = turn;
+          g.wall(x, 147, x + 1, 148, turn, turn + 1, { kind: 'world', scale: 3 }, [0.7, 0.2, 0.1]);
+        }
+      }
+      parts.stand(frame);
+      expect(parts.indexCount).toBe(8192 * 6 * (turn + 1));
+      if (!turn) expect(parts.build().index!.array).toBeInstanceOf(Uint16Array);
+    }
+    once.stand(frame);
+    for (const g of [parts, once]) g.tri(0, 1, 0, 1, 2, 3, 2, 1, 0, [0, 0, 1, 0, 1, 1]);
+    const a = parts.build(), b = once.build();
+    expect(a.index!.array).toBeInstanceOf(Uint32Array);
+    expect(a.index!.array.at(-1)).toBe(65538);
+    expect(Buffer.from(a.index!.array.buffer).equals(Buffer.from(b.index!.array.buffer))).toBe(true);
+    for (const name of ['position', 'normal', 'uv', 'color', 'aSeed']) {
+      const left = a.getAttribute(name), right = b.getAttribute(name);
+      expect(left.count).toBe(65539);
+      expect(Buffer.from(left.array.buffer).equals(Buffer.from(right.array.buffer)), name).toBe(true);
+    }
   });
 
   it('culls with real bounds so a long triangle remains visible across cell borders', () => {

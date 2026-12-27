@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
+import { IDENTITY } from '../../world/frame';
 import { WATER_Y } from '../../world/constants';
 import type { CountyLakeland, Reed } from '../../world/country/lakeland';
 import { LodBatch } from '../city/kitLod';
@@ -112,6 +113,7 @@ export function reedClumps(batch: LodBatch, reeds: readonly Reed[], rng: Rng): v
         leaf(far, ...up(0.74), h * 0.3, 0.09, blown, 0.5, 1, [0.4, 0.31, 0.22], [0.5, 0.4, 0.3]);
       }
     }
+    batch.stand(IDENTITY);
   }
 }
 

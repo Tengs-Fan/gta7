@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
+import { IDENTITY } from '../../world/frame';
 import { leaf } from '../country/lakeShore';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { LEAF_TILES } from '../foliage';
@@ -128,7 +129,8 @@ export class FlowerBeds {
   private readonly firstOf = new Map<Plant, number>();
   private readonly near: THREE.InstancedMesh[] = [];
   private readonly plants = new THREE.Group();
-  private g = new GeoBuilder(true);
+  // The distant plant cover is painted. Only the close hedges sample the leaf sheet.
+  private g = new GeoBuilder(true, false, 'no-uv');
   private readonly stretches: Stretch[] = [];
   private readonly mesh: THREE.Mesh;
   private all: ArrayLike<number> = [];
@@ -147,6 +149,7 @@ export class FlowerBeds {
 
   /** What is planted from here on belongs to another stretch of bed, drawn as far as `sight` of the fronts' reach. */
   open(sight = SIGHT): void {
+    this.g.stand(IDENTITY);
     this.stretches.push({ sight, bounds: new THREE.Box3(), whole: false, seen: true, left: false, far: [this.g.indexCount, this.g.indexCount], near: [] });
   }
 
@@ -242,8 +245,7 @@ export class FlowerBeds {
     const { mesh } = this;
     mesh.geometry = this.g.build();
     // Only the packed mesh and its indices are needed when switching between near and far.
-    this.g = new GeoBuilder(true);
-    mesh.geometry.computeBoundingSphere();
+    this.g = new GeoBuilder(true, false, 'no-uv');
     this.all = mesh.geometry.index!.array.slice();
     mesh.name = 'park-flowers';
     mesh.receiveShadow = true;
