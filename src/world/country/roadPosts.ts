@@ -4,6 +4,7 @@ import { CROSSWALK_W } from '../constants';
 import { addProp, rectContains, type CityLayout } from '../layout';
 import type { StaticWorld } from '../staticWorld';
 import { onCountyLand, PASS_Z, plotAt } from './index';
+import { MAST } from './passWatch';
 import { BOARD, wayfinding } from './wayfinding';
 import { crownRoadside } from './crownSafety';
 import { FIRE_ROAD } from './hills';
@@ -58,6 +59,9 @@ export function reflectorPosts(world: StaticWorld): ReflectorPost[] {
           // Gravel Gulch's drive stops short of the kerb, so its mouth is the 2 m before it.
           // Keep the flexible posts clear of the rigid overhead guide boards.
           if (signs.some(({frame}) => Math.abs(frame.x - x) < clearance && Math.abs(frame.z - z) < clearance)) continue;
+          // The maintenance van pulls up under the mast from the east.
+          // Keep the entry taper and its walking approach on the north shoulder open.
+          if (az === PASS_Z && bz === PASS_Z && z < PASS_Z && x > MAST.x - 12 && x < MAST.x + 50) continue;
           if (drives.some((d) => rectContains(d, x, z, 2))) continue;
           out.push({ x, y: world.groundHeight(x, z), z, dx, dz });
         }
