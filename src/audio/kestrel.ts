@@ -115,9 +115,12 @@ export class KestrelSound {
     private readonly amb: AudioNode, private readonly tally: NodeTally,
   ) {}
 
-  update(t: number, dt: number, c: Character, strides: StrideSource, rain: number, scope: boolean, speaking: boolean): void {
+  update(t: number, dt: number, c: Character, strides: StrideSource, rain: number, scope: boolean, speaking: boolean, underRock = false): void {
     const { x, y, z } = c.pos;
-    const { weather, snow } = kestrelBed(x, y, z, rain, scope, this.bed);
+    // Rain still quiets the birds outside while the rock blocks its sound.
+    kestrelBed(x, y, z, rain, scope, this.bed);
+    if (underRock) this.bed.weather = 0;
+    const { weather, snow } = this.bed;
     if (weather > 0.002) {
       if (!this.wet) {
         const src = this.ctx.createBufferSource(), lp = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();

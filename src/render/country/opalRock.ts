@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { lerp, smoothstep, TAU } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { WATER_Y } from '../../world/constants';
+import { GROTTO_MOUTH, grottoRoof } from '../../world/country/grotto';
 import { crownGround } from '../../world/country/crown';
 import { OPAL_FALLS as falls, streamHalfWidth, streamX, streamY } from '../../world/country/opalFalls';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
@@ -52,6 +53,38 @@ const ribs = [
   [17.9, 18.4, 31.2, 47.3, 3.82, 0.85],
 ] as const;
 
+// Continue the granite ribs over the cut in the bottom of the cliff.
+// The first course follows the low ceiling inside the falls. Three broken
+// courses turn out into the spray and the last sinks into the headwall.
+function arch(g: GeoBuilder): void {
+  const rng = new Rng(3945);
+  const { x, z } = GROTTO_MOUTH;
+  const mouth: V[] = [[-2.64, -1.48, z - 0.31], [-2.56, -0.52, z - 0.32]];
+  for (let i = -5; i <= 4; i++) {
+    const u = 0.5 * i;
+    mouth.push([u, grottoRoof(x + u, z - 0.5) + 0.02, z - 0.49]);
+  }
+  mouth.push([2.24, -1.62, z - 0.33]);
+  let prev: V[] = [];
+  for (let j = 0; j <= 5; j++) {
+    const row: V[] = [];
+    for (let i = 0; i < mouth.length; i++) {
+      const [u, h, v] = mouth[i]!;
+      const t = j / 5, a = Math.PI * i / (mouth.length - 1);
+      const dx = lerp(u, -0.35 - 6.63 * Math.cos(a), t) + (j ? rng.range(-0.14, 0.14) : 0);
+      const high = lerp(h, -2.25 + 8.98 * Math.sin(a) + dx * 0.12, t) + (j ? rng.range(-0.18, 0.21) : 0);
+      const relief = [0, 0.12, 0.46, 0.55, 0.27, -0.32][j]! + rng.range(-0.17, 0.14);
+      row.push([x + dx, high, j === 0 ? v : faceZ(x + dx, high) + relief]);
+    }
+    if (j) for (let i = 1; i < row.length; i++) {
+      const a = prev[i - 1]!, b = prev[i]!, c = row[i]!, d = row[i - 1]!;
+      g.tri(...a, ...b, ...d, [0, 0, 0, 0, 0, 0]);
+      g.tri(...d, ...b, ...c, [0, 0, 0, 0, 0, 0]);
+    }
+    prev = row;
+  }
+}
+
 function wall(rng: Rng, tile: number): THREE.BufferGeometry {
   const g = new GeoBuilder();
   for (const [foot, head, base, peak, radius, depth] of ribs) {
@@ -86,6 +119,8 @@ function wall(rng: Rng, tile: number): THREE.BufferGeometry {
       prev = row;
     }
   }
+
+  arch(g);
 
   // The same triplanar projection as the mountain carries mineral seams and
   // moss right across the join. Darken undercuts and the path of the spray.

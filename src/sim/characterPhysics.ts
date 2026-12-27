@@ -4,6 +4,7 @@ import { circleVsObb, makeContact, type Contact, type OBB } from '../core/collis
 import { circleVsBox } from '../world/colliders';
 import { clamp, lerp, moveTowards, wrapAngle } from '../core/math';
 import { GRAVITY, SWIM_DEPTH, WATER_Y } from '../world/constants';
+import { GROTTO_BOX, grottoCeiling } from '../world/country/grotto';
 import { opalCurrent } from '../world/country/opalFalls';
 import type { StaticWorld } from '../world/staticWorld';
 import { STONE_SEATS, type Character, type Vehicle } from './entities';
@@ -115,7 +116,15 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   // Keep drift separate from effort, so the current does not animate a crawl.
   if (c.state === 'swimming' && world.layout.plan.name === 'lakefront') nz += opalCurrent(oldX, oldZ) * dt;
   const gyNew = world.groundHeight(nx, nz, c.pos.y);
-  if (c.state === 'swimming') {
+  // At the sides of the flooded arch the bed meets the ceiling. Don't
+  // climb out through the rock and snap to the stream on the next step.
+  const underFalls = nx <= GROTTO_BOX.maxX && nx >= GROTTO_BOX.minX && nz <= GROTTO_BOX.maxZ &&
+    nz >= GROTTO_BOX.minZ && c.pos.y < 21 && world.layout.plan.name === 'lakefront';
+  const roof = underFalls ? grottoCeiling(nx, nz) : Infinity;
+  if (gyNew < roof && Math.max(gyNew, c.pos.y) + c.height + 0.09 > roof) {
+    nx = oldX;
+    nz = oldZ;
+  } else if (c.state === 'swimming') {
     // Climb out where the shore or a quay is low enough above the water.
     if (gyNew > WATER_Y + 0.05) {
       if (gyNew - WATER_Y < 1.7) {
@@ -152,6 +161,13 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   } else {
     c.vel.y -= GRAVITY * dt;
     c.pos.y += c.vel.y * dt;
+    if (underFalls && c.vel.y > 0) {
+      const top = grottoCeiling(nx, nz);
+      if (gy < top && c.pos.y + c.height + 0.09 >= top) {
+        c.pos.y = top - c.height - 0.09;
+        c.vel.y = 0;
+      }
+    }
     if (c.pos.y <= gy) {
       const fall = -c.vel.y;
       c.pos.y = gy;

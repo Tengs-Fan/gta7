@@ -3,6 +3,7 @@
 
 import { GARAGE_EAVE, GARAGE_ROOF, type StaticWorld } from '../world/staticWorld';
 import { FALLS_BRIDGE, bridgeLevel } from '../world/country/fallsWalk';
+import { GROTTO_BOX, GROTTO_MOUTH } from '../world/country/grotto';
 import { NARROWS, narrowsRise } from '../world/country/narrows';
 import { bridgeHeight, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
 import { HALL, PLATFORMS } from '../world/country/kestrelVenues';
@@ -54,6 +55,9 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL, overhangs?:
     edge(g.frame, { minX: r.minX - GARAGE_EAVE, minZ: r.minZ - GARAGE_EAVE, maxX: r.maxX + GARAGE_EAVE, maxZ: r.maxZ + GARAGE_EAVE }, g.height + GARAGE_ROOF);
   }
   if (L.plan.name === 'lakefront') {
+    // The stream above the grotto remains exposed. Below it, use the rock
+    // as a rain shield without adding flat boxes to camera collision.
+    cover(IDENTITY, { ...GROTTO_BOX, maxZ: GROTTO_MOUTH.z }, 19);
     cover(HALL, { minX: -16, minZ: -9, maxX: 16, maxZ: 9 }, LODGE.y + 8);
     for (const p of PLATFORMS) cover(p.frame, { minX: -7.48, maxX: 7.48, minZ: -5.7, maxZ: 5.7 }, p.y + 8.65);
     for (const b of harbourBuildings) cover(IDENTITY, b, b.h);

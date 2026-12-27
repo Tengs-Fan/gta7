@@ -21,9 +21,11 @@ import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { STREETCAR_DOORS, type VehicleKind, type WeaponId } from '../sim/specs';
 import { attractionOf } from '../world/attractions';
 import { isTrunk } from '../world/colliders';
+import { WATER_Y } from '../world/constants';
 import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
 import { inCrown, OPAL_LAKE } from '../world/country/crown';
+import { atGrottoMouth, grottoDepth } from '../world/country/grotto';
 import { TIDEGLASS } from '../world/country/inlet';
 import { isKestrel, LODGE } from '../world/country/kestrel';
 import { lakeGap } from '../world/country/lakeland';
@@ -395,6 +397,7 @@ export class AudioEngine {
       // The payphone at the end of Hollister Lane, ringing for whoever is within earshot.
       on('payphoneRing', (e) => this.payphoneRing(e.x, e.y, e.z)),
       on('ferrySignal', (e) => this.ferrySignal(e)),
+      on('stillhousePower', e => this.stillhousePower(e)),
       on('generatorCut', (e) => this.generatorCut(e)),
       on('ratchet', (e) => this.ratchet(e)),
       on('coffee', ({ speaker, line }) => {
@@ -980,6 +983,28 @@ export class AudioEngine {
       const click = t + delay;
       this.noiseBurst(out, click, 0.019, 'bandpass', 4530, 1.8, 0.18 * s.gain, 3060);
       this.tone(out, click, 'sine', 2360, 1820, 0.024, 0.033 * s.gain, 0.0006);
+    }
+  }
+
+  private stillhousePower({ wheel, latch, y }: SimEvents['stillhousePower']): void {
+    if (!this.ready()) return;
+    const t = this.ctx!.currentTime;
+    const arm = this.spatial(wheel.x, y, wheel.z, 3, 16);
+    if (arm) {
+      const out = this.out(arm.pan, arm.cutoff);
+      this.noiseBurst(out, t, 0.6, 'bandpass', 780, 2.1, 0.21 * arm.gain, 2600);
+      for (const dt of [0.08, 0.16, 0.23, 0.29, 0.35, 0.42, 0.51, 0.64]) {
+        this.noiseBurst(out, t + dt, 0.043, 'bandpass', 3170, 1.45, 0.19 * arm.gain, 820);
+        this.tone(out, t + dt, 'sine', 740, 550, 0.061, 0.041 * arm.gain);
+      }
+    }
+    // Give away which side of the chamber to check next, even when it is off screen.
+    const lock = this.spatial(latch.x, y, latch.z, 8, 24);
+    if (lock) {
+      const out = this.out(lock.pan, lock.cutoff);
+      this.noiseBurst(out, t + 0.77, 0.073, 'highpass', 2480, 0.8, 0.13 * lock.gain);
+      this.tone(out, t + 0.84, 'sine', 287, 113, 0.24, 0.18 * lock.gain);
+      this.noiseBurst(out, t + 0.84, 0.23, 'bandpass', 1630, 2.4, 0.29 * lock.gain, 705);
     }
   }
 
@@ -1738,28 +1763,36 @@ export class AudioEngine {
     // One waterfowl source at the nearer lake. The campground stays at Lake Collines.
     const fire = world.layout.country.lakeland.camp.fire;
     const collines = lakeGap(L.x, L.z);
-    const opal = world.layout.plan.name === 'lakefront' ? opalGap(L.x, L.y, L.z) : Infinity;
+    const lakefront = world.layout.plan.name === 'lakefront';
+    const opal = lakefront ? opalGap(L.x, L.y, L.z) : Infinity;
     const lake = opal < collines ? OPAL_LAKE : LAKE_CENTRE;
     f.lakeDist = Math.min(collines, opal);
     f.lakePan = bearingPan(lake.x - L.x, lake.z - L.z, rx, rz);
     f.fireDist = Math.hypot(fire.x - L.x, fire.z - L.z);
     f.firePan = bearingPan(fire.x - L.x, fire.z - L.z, rx, rz);
-    if (strides && world.layout.plan.name === 'lakefront' && (isKestrel(p.x, p.z) || inCrown(p.x, p.z))) {
+    // Follow the player through apertures. Orbiting the camera past the
+    // entrance should change the stereo bearing without revealing the room.
+    const grotto = inGame && lakefront ? grottoDepth(p.x, p.y, p.z) : 0;
+    if (strides && lakefront && (isKestrel(p.x, p.z) || inCrown(p.x, p.z))) {
       this.kestrel ??= new KestrelSound(this.ctx!, this.sfx, this.mixer!.ambBus, this.nodes);
-      this.kestrel.update(t, dt, me.character, strides, sim.weather.state.rain, !!sim.interactions.lookout, this.subtitleTimer > 0);
+      // inCrown sees the upper terrain. Keep the rain-on-rock layer off
+      // the water as the lake continues into the narrow mouth below it.
+      const underRock = grotto > 0 || (p.y <= WATER_Y && atGrottoMouth(p.x, p.z));
+      this.kestrel.update(t, dt, me.character, strides, sim.weather.state.rain, !!sim.interactions.lookout, this.subtitleTimer > 0, underRock);
       f.kestrel = this.kestrel.bed;
       f.firePan = bearingPan(LODGE.x - p.x, HEARTH_Z - p.z, rx, rz);
     } else if (this.kestrel) this.leaveKestrel();
-    f.gallery = inGame && !own && world.layout.plan.name === 'lakefront' ? galleryLevel(p.x, p.y, p.z) : 0;
-    if (f.gallery > 0 && audible) {
+    const gallery = inGame && !own && lakefront ? galleryLevel(p.x, p.y, p.z) : 0;
+    f.shelter = gallery || grotto;
+    if (gallery > 0 && audible) {
       this.gallery ??= new InsidePassage(this.ctx!, this.mixer!.ambBus, this.noise, this.nodes);
-      this.gallery.update(t, f.gallery, bearingPan(TIDEGLASS.x - p.x, TIDEGLASS.z - p.z, rx, rz));
+      this.gallery.update(t, gallery, bearingPan(TIDEGLASS.x - p.x, TIDEGLASS.z - p.z, rx, rz));
     } else if (this.gallery) this.leaveGallery();
-    const nearFalls = audible && world.layout.plan.name === 'lakefront' && hearsFalls(L);
+    const nearFalls = audible && lakefront && hearsFalls(L);
     const room = nearFalls && world.places.containing(p.x, p.z);
     if (nearFalls && (!room || p.y >= room.ceiling)) {
       this.falls ??= new FallsVoice(this.ctx!, this.mixer!.ambBus, this.noise, this.nodes);
-      this.falls.update(t, L, rx, rz, f.kestrel?.outside ?? 1);
+      this.falls.update(t, L, rx, rz, f.kestrel?.outside ?? 1, grotto);
     } else if (this.falls) this.leaveFalls();
     this.ambience!.update(dt, t, f);
   }

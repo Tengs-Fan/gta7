@@ -14,6 +14,7 @@ import { CROWN_BOX, OPAL_BASIN } from '../world/country/crown';
 import { OPAL_FALLS } from '../world/country/opalFalls';
 import { CROWN_WEST } from '../world/country/crownSeam';
 import { CAVERN_TUNNEL } from '../world/country/cavern';
+import { GROTTO_BOX, GROTTO_MOUTH } from '../world/country/grotto';
 import { rectCentre, type Frame } from '../world/frame';
 import { rectContains, type Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -1107,15 +1108,68 @@ vec3 seaBank( vec3 p, vec3 r, vec3 sky ) {
 // cavernLip, softening over the short steps in the rock. The grid map has no western strait.
 const SEA_VAULT_GLSL = /* glsl */ `
 float seaRoofAt( vec2 p ) {
-  if ( uSeaShelterBox.x > ${n(CAVERN_TUNNEL.minX)} || abs( p.x + 3192.0 ) > 56.0 || abs( p.y + 182.0 ) > 124.0 ) return 0.0;
+  if ( uSeaShelterBox.x > ${n(CAVERN_TUNNEL.minX)} ) return 0.0;
+  if ( p.x > ${n(GROTTO_BOX.minX)} && p.x < ${n(GROTTO_BOX.maxX)} && p.y > ${n(GROTTO_BOX.minZ)} )
+    return 1.0 - smoothstep( ${n(GROTTO_MOUTH.z - 3)}, ${n(GROTTO_MOUTH.z + 2)}, p.y );
+  if ( abs( p.x + 3192.0 ) > 56.0 || abs( p.y + 182.0 ) > 124.0 ) return 0.0;
   float u = p.x + 3192.0;
   float north = -281.0 + 6.0 * sin( u * 0.09 ) - 0.18 * u;
   float south = -83.0 + 10.0 * cos( u * 0.069 ) - 0.11 * u;
   return smoothstep( -6.0, 16.0, min( p.y - north, south - p.y ) ) * ( 1.0 - smoothstep( 46.0, 56.0, abs( u ) ) );
 }
+// Scattered light in the pool and pinpoints of amber reflected in its ripples.
+vec3 opalPool( vec2 p ) {
+  vec2 q = p - vec2(-2431., -74.);
+  vec2 cove = p - vec2(-2442., -78.);
+  vec2 post = p - vec2(-2438.2, -75.6);
+  float glow = 1.0 / (1. + 0.049 * dot(q,q));
+  float seep = 1. / (1. + 0.21 * dot(cove,cove));
+  // The shore lookup stores the mountain above the water, so approximate the
+  // roll of the submerged shelf separately here. Wrap at whole turns.
+  float shore = 1. - smoothstep(-0.6,4.8,p.y+79.45-0.12*q.x+4.4*(1.-smoothstep(-10.,-1.,q.x)));
+  float t = uQuayPhase;
+  vec2 u = q * vec2(2.94, 3.79);
+  u += 0.7 * sin(0.64 * u.yx + sin(u * 0.82) + vec2(t, -t));
+  float focus = sin(u.x + 0.53 * sin(u.y + t)) + sin(u.y - 0.87 * cos(u.x - t));
+  float caustic = 0.26 * cos(focus*2.) + pow(max(0.,1. - abs(focus)*1.62),3.);
+  float light = 0.2 + glow + 1.43 * seep + 0.49 * shore;
+  float shade = smoothstep(1.58,3.5,length(post*vec2(1.,0.81)));
+  vec3 under = mix(vec3(0.001,0.041,0.058),vec3(0.033,0.136,0.122),shore);
+  return vec3(0.0014,0.006,0.009) + under * light * shade * (1. + (0.21 + shore * 0.42 + seep * 0.56) * caustic);
+}
+float opalReflection( vec3 toLight, vec3 ray ) {
+  float miss = max(1. - dot(normalize(toLight), ray), 0.);
+  return (0.6 / (1. + 120. * miss) + 7. / (1. + 8500. * miss)) / (1. + 0.007 * dot(toLight, toLight));
+}
 // Project the reflection ray onto the nearer arch in its direction. Outside it the
 // sky lookup sees shaded stone. Screen-space reflections still take precedence.
 vec3 seaVault( vec2 p, vec3 ray, float cover, float night, vec3 sky ) {
+  if ( p.x > ${n(GROTTO_BOX.minX)} ) {
+    vec3 q = vec3(p.x + 2430., -1., p.y + 80.);
+    vec3 vault = vec3(0.003,0.019,0.034) * (1.15 - 0.76 * abs(ray.y));
+    if (p.y < -64.) {
+      // Sample the wall around the lagoon in the direction of reflection.
+      // Small changes in ripple angle stretch the calcite into wavering bands.
+      vec2 dir = ray.xz;
+      float b = dot(q.xz,dir);
+      float a = max(dot(dir,dir),0.001);
+      float t = (sqrt(max(0.,b*b + a * (182. - dot(q.xz,q.xz))))-b) / a;
+      vec3 wall = q + ray * min(t, (10.-q.y)/max(ray.y,0.02));
+      float band = sin(1.8*wall.x + wall.z + 2.6*sin(2.8*wall.y + 0.7*wall.z));
+      float glint = smoothstep(0.43,0.97,band) + 0.17;
+      float wet = 1. - smoothstep(-1.,5.,wall.y);
+      vault += vec3(0.012,0.12,0.145) * glint * (0.12 + wet);
+      float amber = opalReflection(vec3(-5.3,1.6,-2.8) - q, ray) +
+          opalReflection(vec3(5.7,2.1,-3.5) - q, ray) +
+          opalReflection(vec3(-0.8,3.8,-6.5) - q, ray);
+      vault += amber * vec3(1.,0.39,0.072);
+    }
+    if ( p.y > -61. && ray.z > 0. ) {
+      vec2 arch = vec2(p.x + 2450., -1.) + ray.xy * max(-49. - p.y, 0.) / ray.z;
+      vault = mix(vault, sky, 1. - smoothstep(2.2, 3.7, length(arch)));
+    }
+    return mix(sky, vault, cover);
+  }
   float t = max( 0.0, ray.z > 0.0 ? -76.0 - p.y : p.y + 280.0 ) / max( abs( ray.z ), 0.015 );
   vec2 q = ( vec2( p.x + 3193.0, 0.0 ) + ray.xy * t ) / vec2( 38.0, 29.0 );
   vec3 stone = vec3( 0.033, 0.052, 0.059 ) * ( 1.0 - night * 0.87 );
@@ -1335,7 +1389,7 @@ ${SEA_TILE_GLSL}`)
 #ifdef SEA_NEAR
   float seaFootprint = length( fwidth( geometryNormal.xy ) ) * float( textureSize( uBankTex, 0 ).y );
 #endif
-  if ( uBankOn > 0.5 ) {
+  if ( uBankOn > 0.5 && (seaRoof < 1.0 || vSeaXZ.x < ${n(GROTTO_BOX.minX)}) ) {
     vec3 seaR = transformDirectionByInverseViewMatrix( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
     vec3 surface = vec3( vSeaXZ.x, ${n(WATER_Y)}, vSeaXZ.y );
     vec3 openSky = seaMirrored;
@@ -1446,11 +1500,17 @@ ${SEA_TILE_GLSL}`)
   vec3 glow = mix( vec3( 0.003, 0.0068, 0.013 ), vec3( 0.010, 0.0063, 0.012 ), uDusk * 0.76 );
   reflectedLight.indirectDiffuse += glow * ( 0.35 + 1.32 * roll ) * ( 1.36 * nightSea );
   if ( seaRoof > 0.0 ) {
+    if ( vSeaXZ.x > ${n(GROTTO_BOX.minX)} ) {
+      reflectedLight.directDiffuse *= 1. - seaRoof;
+      reflectedLight.directSpecular *= 1. - seaRoof;
+      reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, opalPool(vSeaXZ), seaRoof);
+    } else {
     reflectedLight.directDiffuse *= 1.0 - 0.91 * seaRoof;
     reflectedLight.directSpecular *= 1.0 - 0.99 * seaRoof;
     reflectedLight.indirectDiffuse *= 1.0 - 0.48 * seaRoof;
     // Blue light scattered through the cut keeps the hull against the water at short range.
     reflectedLight.indirectDiffuse += vec3( 0.004, 0.018, 0.025 ) * seaRoof * ( 1.0 - 0.91 * uNight ) * ( 1.24 - 0.88 * roll );
+    }
   }
 #include <aomap_fragment>`)
       .replace(
@@ -1463,7 +1523,7 @@ ${SEA_TILE_GLSL}`)
   vec2 seaRippleUv = vNormalMapUv + seaWarp;
   vec2 seaNormalScale = normalScale * mix( 1.0, 0.38, lake ) * mix( 1.0, ${n(STILL_RIPPLES)}, seaStill ) * ( 0.85 + 0.3 * smoothstep( 0.4, 0.6, seaTileNear( vSeaXZ * ${n(RIPPLE_WARP.macro)} + vec2( 0.4, 0.9 ), seaSlowCubic ).x ) )
     * ( ${n(RIPPLE_SEA_BASE)} + ${n(RIPPLE_SEA_GAIN)} * uSeaAmp );
-  seaNormalScale *= 1.0 - 0.56 * seaRoof;
+  seaNormalScale *= 1.0 - (vSeaXZ.x > ${n(GROTTO_BOX.minX)} ? 0.14 : 0.56) * seaRoof;
 #ifdef SEA_NEAR
   // Calmer open water keeps the wind ripples, but breaks up less of a skyline. Storms keep full chop.
   seaNormalScale *= 1.0 - 0.39 * ( 1.0 - seaStill ) * ( 1.0 - lake ) * ( 1.0 - smoothstep( 0.30, 0.97, uSeaAmp ) );
@@ -1592,7 +1652,8 @@ export function softwareSeaMaterial(u: SeaUniforms, extra: Record<string, THREE.
         vec3 glint = uKeyLight * pow(max(dot(reflection, uKeyDir), 0.0), 600.0) * 40.0 * fresnel;
         if (roof > 0.0) {
           sky = seaVault(vWorld.xz, reflection, roof, uNight, sky);
-          sea = mix(sea, sea * 0.28 + vec3(0.004, 0.018, 0.025) * light, roof);
+          vec3 sheltered = vWorld.x > ${n(GROTTO_BOX.minX)} ? opalPool(vWorld.xz) : sea * 0.28 + vec3(0.004, 0.018, 0.025) * light;
+          sea = mix(sea, sheltered, roof);
           foam *= 1.0 - 0.78 * roof;
           glint *= 1.0 - roof;
         }

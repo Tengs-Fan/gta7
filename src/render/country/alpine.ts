@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { clamp } from '../../core/math';
 import { SEABED_Y } from '../../world/constants';
+import { GROTTO_MOUTH } from '../../world/country/grotto';
 import { CAVERN_BOX, cavernGround } from '../../world/country/cavern';
 import { opalTrailEdge } from '../../world/country/opalTrail';
 import { fallsEdge } from '../../world/country/fallsWalk';
@@ -461,6 +462,36 @@ export function distantMountain(near: THREE.BufferGeometry, layout: CityLayout, 
   return far;
 }
 
+/** Cut just the bottom metre out of the four cliff cells behind the falling sheet.
+ * Keep the cap on its original planes, including the attribute interpolation across
+ * each diagonal. The distant survey still spans the opening. */
+export function cutFallsMouth(geo: THREE.BufferGeometry): void {
+  const { x, z, half } = GROTTO_MOUTH;
+  const bounds = geo.boundingBox!;
+  if (x + half <= bounds.min.x || x - half >= bounds.max.x || z < bounds.min.z || z > bounds.max.z) return;
+  const p = geo.getAttribute('position'), source = geo.index!.array;
+  const cuts: [number, number][] = [], faces: number[] = [];
+  const mid = (a: number, b: number) => p.count + cuts.push([a, b]) - 1;
+  for (let k = 0; k < source.length; k += 6) {
+    const a = source[k]!, c = source[k + 1]!, b = source[k + 2]!, d = source[k + 5]!;
+    if (p.getZ(a) === z - 1 && p.getX(a) >= x - half && p.getX(a) < x + half) {
+      const l = mid(a, c), m = mid(c, b), r = mid(b, d);
+      faces.push(a, l, m, a, m, b, b, m, r);
+    } else faces.push(a, c, b, b, c, d);
+  }
+  for (const [key, attr] of Object.entries(geo.attributes)) {
+    const n = attr.itemSize;
+    const out = new Float32Array((p.count + cuts.length) * n);
+    out.set(attr.array);
+    let k = p.count * n;
+    for (const [a, b] of cuts) {
+      for (let i = 0; i < n; i++) out[k++] = (attr.array[a * n + i]! + attr.array[b * n + i]!) / 2;
+    }
+    geo.setAttribute(key, new THREE.BufferAttribute(out, n));
+  }
+  geo.setIndex(faces);
+}
+
 /** Keep the cliff above Cathedral Reach open along the western edge. East
  * of it, tile at most 216 × 256 m per draw, with an 8 m distant lattice. */
 export function buildCrown(view: CountryView): void {
@@ -468,8 +499,9 @@ export function buildCrown(view: CountryView): void {
   const { minX, maxX, minZ, maxZ } = CROWN_BOX;
   const cell = (bounds: Rect) => {
     const geo = mountainMesh(CROWN_STEP, view.city.ground.tile('road'), bounds);
-    const near = new Slope(geo, mat);
     const far = new Slope(distantMountain(geo, view.world.layout, bounds), mat);
+    cutFallsMouth(geo);
+    const near = new Slope(geo, mat);
     near.name = far.name = 'crown-range';
     near.castShadow = true;
     view.addCell(bounds, [near], [far], true);

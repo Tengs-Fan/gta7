@@ -20,6 +20,7 @@ import { jobMarkers, MP_NO_PLACE_JOB, placeJobOpen } from './activities/placeJob
 import { places } from './activities/places';
 import { bankMarkers, bankPrompt, useBank } from './bank';
 import { BOOK_CLUES, readBookClue } from './bookClues';
+import { stillhouseOffer } from './stillhouse';
 import { LastSailing } from './lastSailing';
 import { CedarMarket } from './cedarMarket';
 import { ElmKitchen } from './elmKitchen';
@@ -247,7 +248,7 @@ export class Interactions {
   prompt(slot: PlayerView = this.sim.players[0]!): string | null {
     const sim = this.sim;
     const m = this.current(slot);
-    if (!m) return rescueOffer(sim, slot)?.label ?? this.ferry?.offer(slot)?.label ?? this.streetPrompt(slot)
+    if (!m) return stillhouseOffer(sim, slot)?.label ?? rescueOffer(sim, slot)?.label ?? this.ferry?.offer(slot)?.label ?? this.streetPrompt(slot)
       ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? null;
     if (m.kind === 'mission') {
       if (sim.missions.active) return null;
@@ -364,7 +365,7 @@ export class Interactions {
     if (!m) {
       if (slot.id !== 0) return;
       // A car beside Jo's photo, the cutoff or the old ferry bell takes F.
-      const local = rescueOffer(sim, slot) ?? this.ferry?.offer(slot);
+      const local = stillhouseOffer(sim, slot) ?? rescueOffer(sim, slot) ?? this.ferry?.offer(slot);
       if (local) {
         local.accept?.();
         return;

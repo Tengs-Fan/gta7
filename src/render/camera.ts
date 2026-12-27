@@ -20,13 +20,15 @@ import type { Scene } from '../sim/missions/people';
 import { isGun, weaponKindOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
-import { CURB_H, GRAVITY, WATER_Y } from '../world/constants';
+import { CURB_H, GRAVITY, SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { CREST, SPAN } from '../world/country/narrows';
 import { CAVERN_BOX } from '../world/country/cavern';
 import { CROWN_BOX } from '../world/country/crown';
+import { GROTTO_BOX, grottoRay } from '../world/country/grotto';
 import { BRIDGE_BOX, KESTREL_BOX } from '../world/country/kestrel';
 import { CAR_GAP, CAR_LENGTH, railAt, trainAt } from '../world/monorail';
 import { worldBounds } from '../world/frame';
+import { rectContains } from '../world/layout';
 import { inOrbit, ORBIT_TOP } from '../world/orbit';
 import type { StaticWorld } from '../world/staticWorld';
 import { riseTop } from '../world/terrain';
@@ -279,7 +281,7 @@ const PERCH_GONE = 1.2;
  * view turned, a 0.3 m near plane reaches into it.
  */
 const NEAR = 0.3;
-const PERCH_NEAR_PLANE = 0.06;
+export const PERCH_NEAR_PLANE = 0.06;
 /** From a streetcar's seat the window is 0.3 m away, and he looks a little down on the pavement (rad). */
 const SEAT_NEAR = 0.12;
 const SEAT_PITCH = -0.05;
@@ -573,6 +575,23 @@ function trunkStop(sim: ViewState, from: V3, d: V3, len: number, hugged: Readonl
   return stop;
 }
 
+/** Include an approaching boom at water level. The stream and trail on top stay outdoors. */
+export function nearGrotto(world: StaticWorld, p: V3): boolean {
+  return p.y < 21 && rectContains(GROTTO_BOX, p.x, p.z, SWIM_BOOM_FAR + FOOT_SHOULDER) && world.layout.plan.name === 'lakefront';
+}
+
+/** The crown of the passage curves down on either side. Probe its shoulders as well as the centre
+ * so a turn past a sharp rib keeps the top corners of the lens clear, even with photo lens shift. */
+export function grottoStop(from: V3, d: V3, length: number, gap: number): number {
+  let stop = length + gap;
+  const pad = 0.24 / (Math.hypot(d.x, d.z) || 1);
+  for (const side of [0, pad, -pad]) {
+    const t = grottoRay(from.x + side * d.z, from.y + (side ? 0.16 : 0), from.z - side * d.x, d.x, d.y, d.z, 0, stop);
+    if (t >= 0) stop = t;
+  }
+  return Math.max(0, stop - gap);
+}
+
 /** The lowest the camera may be over (x, z): above the ground, and above the sea, whose surface is invisible from below. */
 export function floorAt(world: StaticWorld, x: number, z: number, subjectY: number): number {
   return Math.max(world.groundHeight(x, z, subjectY), WATER_Y) + 0.35;
@@ -845,6 +864,7 @@ export class CameraController {
   private lenNow = 0;
   /** In a shop or the club, leave room beside the shoulder and ease into a lower perch. */
   private indoor = false;
+  private grotto = false;
   /** On land (not in the water): footStop also stops the boom where its line meets the floor (see floorStop). */
   private onLand = true;
   private readonly eased = { x: 0, v: 0 };
@@ -1415,6 +1435,7 @@ export class CameraController {
       const aim = aiming && !swimming;
       const scope = aim && p.state === 'normal' && p.alive ? WEAPONS[p.inventory.current].scope : undefined;
       if (scope) return this.scopeView(dt, p, scope.zooms[Math.min(scope.zooms.length - 1, Math.max(0, p.scopeLevel))]!, scope.sway, wasScoped);
+      this.grotto = nearGrotto(sim.world, p.pos);
       lookOver = !aim && (swimming || p.pos.y < WATER_Y || !!boat);
       const lying = p.state === 'knocked' || p.state === 'dead';
       // A swimmer rides the drawn swell (CrowdView.swim), the camera eased after him as after a boat.
@@ -1457,7 +1478,9 @@ export class CameraController {
       const wet = this.wet;
       this.lift = damp(this.lift, aim ? FOOT_LIFT_AIM : FOOT_LIFT + (SWIM_LIFT - FOOT_LIFT) * wet, 10, dt);
       const swimBoom = Math.max(this.zoomLevel === 1 ? SWIM_BOOM_FAR : SWIM_BOOM, FOOT_FRAME_BELOW / Math.tan((this.baseFov * Math.PI) / 360));
-      this.restBoom = footBoom(this.baseFov, this.zoomLevel === 1) * (1 - wet) + swimBoom * wet;
+      // Through the tight turns use the shorter pair of walking distances, centred over the swimmer.
+      const extend = this.grotto ? 0 : wet;
+      this.restBoom = footBoom(this.baseFov, this.zoomLevel === 1) * (1 - extend) + swimBoom * extend;
       const serving = aim || this.reducedMotion || this.zoomLevel === 1 ? 0 : counterView(sim, p, this.yaw);
       this.atCounter = damp(this.atCounter, serving, 5, dt);
       this.dist = damp(this.dist, aim ? FOOT_BOOM_AIM : this.restBoom - this.atCounter, 10, dt);
@@ -1476,10 +1499,10 @@ export class CameraController {
       this.indoor = !!inHall || (!!shop && p.pos.y < shop.ceiling);
       // Let the player see the comic past his own head from the middle of the aisle.
       const watching = inHall && p.pos.y < 2.6 && Math.cos(this.yaw - club.rot) < -0.75;
-      const offset = aim ? FOOT_SHOULDER_AIM : watching ? 0.96 : FOOT_SHOULDER + 0.64 * this.atCounter;
+      const offset = aim ? FOOT_SHOULDER_AIM : swimming && this.grotto ? 0 : watching ? 0.96 : FOOT_SHOULDER + 0.64 * this.atCounter;
       this.across = this.freshBoom ? offset : damp(this.across, offset, 10, dt);
       const across = this.across;
-      this.sideTarget = swimming ? this.openSide(sim, across, rx, rz) : 1;
+      this.sideTarget = swimming && !this.grotto ? this.openSide(sim, across, rx, rz) : 1;
       this.shoulderSide = damp(this.shoulderSide, this.sideTarget, SIDE_RATE, dt);
       const shoulder = across * this.shoulderSide;
       this.footView = true;
@@ -1655,7 +1678,7 @@ export class CameraController {
     // beside a ramp's back face, and sinking slowly behind him as he dropped off a ramp's lip it held the camera 2 m
     // over its boom until the boom cut in.)
     if (moved <= 3 && dt > 0 && Number.isFinite(this.floorY) && !(onFoot && !lookOver)) {
-      let ahead = floorOf(this.desired.x + mx * (FLOOR_LEAD / dt), this.desired.z + mz * (FLOOR_LEAD / dt));
+      let ahead = onFoot && this.grotto ? ground : floorOf(this.desired.x + mx * (FLOOR_LEAD / dt), this.desired.z + mz * (FLOOR_LEAD / dt));
       // The swim boom will pull in before reaching a high cliff.
       if (onFoot && !this.crossingBoat) ahead = Math.min(ahead, this.head.y + SIGHT_RISE);
       // A boom stopped against a bridge abutment won't reach the road above it.
@@ -1739,7 +1762,7 @@ export class CameraController {
     // past the jamb. Fit the near plane at this frame's actual position, keeping the view steady.
     // A cliff can clip a strip out of the near plane when looking almost
     // straight down a shortened swim boom. Use the same clearance as a wall.
-    const tight = lookOver ? 1 - smoothstep(0.25, 0.6, this.boom) : perched;
+    const tight = onFoot && this.grotto ? 1 : lookOver ? 1 - smoothstep(0.25, 0.6, this.boom) : perched;
     let near = NEAR + (PERCH_NEAR_PLANE - NEAR) * tight;
     if (onFoot && (reach < len - 1e-3 || this.indoor || roofDip > 0)) {
       const limit = this.nearLimit(sim, this.desired, ZERO, 0, this.dir, near, lens);
@@ -2104,6 +2127,16 @@ export class CameraController {
    * (GLIDE_RATE) over the `dt` s of this frame, and the view tilts down with it, keeping him where he was in the frame.
    */
   private liftSight(sim: ViewState, lookFrom: THREE.Vector3, d: THREE.Vector3, len: number, dt: number): number {
+    // A quay can be looked over. Here the same scan can see the mountaintop through
+    // a rib and lift the camera 58 m in a frame. Rise just over his head at a tight turn.
+    if (this.grotto) {
+      const close = 1 - smoothstep(0.4, 2.4, this.boom * len);
+      this.glideReach = Infinity;
+      this.glideUp = Math.max(0, WATER_Y + 0.5 + 0.68 * close - this.desired.y);
+      this.desired.y += this.glideUp;
+      this.footLift += this.glideUp;
+      return Math.min(0, this.pitch);
+    }
     const world = sim.world;
     const h = this.head;
     const p = this.desired;
@@ -2182,7 +2215,9 @@ export class CameraController {
     // Only depth along the view counts on a boom shorter than the shoulder offset.
     const depth = (h.x - p.x) * Math.sin(this.yaw) + (h.z - p.z) * Math.cos(this.yaw);
     const below = Math.atan2((this.crossingBoat ? h.y : Math.min(h.y, swimmerY)) - p.y, depth);
-    const tilt = this.crossingBoat ? Math.atan2(this.target.y - p.y, depth) - this.pitch : below - originalAngle;
+    let tilt = this.crossingBoat ? Math.atan2(this.target.y - p.y, depth) - this.pitch : below - originalAngle;
+    // Hand the pitch back as he walks up the shallows, before the first dry frame.
+    if (this.grotto) tilt *= smoothstep(0, SWIM_DEPTH, WATER_Y + 1.5 - swimmerY);
     const last = this.glideTilt;
     this.glideTilt = gliding ? clamp(damp(last, tilt, this.crossingBoat ? 24 : TILT_EASE, dt), tilt - TILT_LAG, tilt + TILT_LAG) : tilt;
     if (this.crossingBoat && gliding) this.glideTilt = clamp(this.glideTilt, last - 2.5 * dt, last + 2.5 * dt);
@@ -2476,6 +2511,7 @@ export class CameraController {
     let stop = len;
     if (sim.world.grid.raycast(from.x, from.y, from.z, d.x, d.y, d.z, len, hit, blocksCamera)) stop = Math.max(0, hit.t - WALL_SKIN);
     stop = Math.min(stop, Math.max(0, this.vehicleHit(sim, from, d, len, VEHICLE_PAD, this.crossingBoat) - BODY_SKIN), this.shopDoorStop(sim.world, from, d, len));
+    if (this.grotto) stop = grottoStop(from, d, stop, 0.14);
     if (this.onLand) {
       stop = Math.min(stop, this.floorStop(sim.world, from, d, stop));
       // Raised ground (a ramp, a deck, a quay) between his head and the lens: the boom is drawn in short of it (in the
@@ -2662,7 +2698,7 @@ export class CameraController {
       this.reachVel = 0;
     } else if (dt > 0) {
       // With the shoulder already tight to a shelf, its edge crosses the boom quickly in a turn.
-      const pull = this.indoor ? BOOM_IN + 3 * (1 - this.pivotK) : BOOM_IN;
+      const pull = this.grotto ? 2 * BOOM_IN : this.indoor ? BOOM_IN + 3 * (1 - this.pivotK) : BOOM_IN;
       spring(this.reachNow, this.reachVel, soft, soft < this.reachNow ? pull : BOOM_OUT, dt, this.eased);
       r = this.eased.x;
       this.reachVel = this.eased.v;

@@ -6,7 +6,7 @@ import type { Character } from '../sim/entities';
 import { blocksCamera, makeRayHit } from '../world/colliders';
 import type { ViewState } from '../sim/viewState';
 import { DRIVER_DOWN, DRIVER_PAN, DRIVER_UP } from './driverCamera';
-import { floorAt, type CameraController } from './camera';
+import { floorAt, grottoStop, nearGrotto, PERCH_NEAR_PLANE, type CameraController } from './camera';
 
 export interface PhotoSession {
   lens: PhotoCamera;
@@ -116,6 +116,7 @@ export class PhotoCamera {
     }
     const vehicle = this.ctl.vehicleHit(this.sim, from, d, length + SKIN, 0, this.p.vehicle);
     length = Math.min(length, Math.max(0, vehicle - SKIN));
+    if (nearGrotto(this.sim.world, from)) length = grottoStop(from, d, length, SKIN);
     for (let s = 0; s < length;) {
       const next = Math.min(length, s + 0.1);
       if (from.y + d.y * next < floorAt(this.sim.world, from.x + d.x * next, from.z + d.z * next, this.subject.y)) return s;
@@ -156,7 +157,7 @@ export class PhotoCamera {
       this.hidePlayer = reach < 0.6;
     }
     if (!fromSeat) cam.rotation.set(this.pitch, this.yaw + Math.PI, 0, 'YXZ');
-    if (!this.forward || !this.driver) cam.near = fromSeat ? this.saved.near : 0.1;
+    if (!this.forward || !this.driver) cam.near = fromSeat ? this.saved.near : nearGrotto(this.sim.world, pos) ? PERCH_NEAR_PLANE : 0.1;
     const halfFov = fromSeat ? this.saved.fov / 2 : 29;
     cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(halfFov)) / this.zoom));
     // Lens shift keeps the horizon level and the boom fixed when composing off-centre.

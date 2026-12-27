@@ -7,6 +7,7 @@ import { LAKE_CENTRE } from '../../src/world/country';
 import { cavernAxis, cavernCeiling } from '../../src/world/country/cavern';
 import { CROWN_PEAK, OPAL_LAKE, TALON_PEAK } from '../../src/world/country/crown';
 import { OPAL_LOOKOUT } from '../../src/world/country/crownRoute';
+import { GROTTO_BEND, GROTTO_MOUTH } from '../../src/world/country/grotto';
 import { LODGE } from '../../src/world/country/kestrel';
 import { OPAL_FALLS } from '../../src/world/country/opalFalls';
 import { lakePlan } from '../../src/world/lakePlan';
@@ -116,13 +117,24 @@ describe('western surf and lake calls', () => {
     const param = () => ({ value: 0, setTargetAtTime(v: number) { this.value = v; } });
     const node = () => ({ connect(other: AudioNode) { return other; } });
     const gains: ReturnType<typeof param>[] = [], pans: typeof gains = [], bands: typeof gains = [];
+    const clips: Float32Array[][] = [];
+    const ends = new Map<() => void, number>();
     const ctx = {
       currentTime: 0, sampleRate: 48000,
+      createBuffer(n: number, length: number, hz: number) {
+        const data = Array.from({ length: n }, () => new Float32Array(length));
+        clips.push(data);
+        return { duration: length / hz, getChannelData: (ch: number) => data[ch] };
+      },
       createBufferSource: () => ({
-        ...node(), playbackRate: param(), onended: null as (() => void) | null,
-        start() {}, disconnect() {}, stop(t: number) {
+        ...node(), loop: false, buffer: {} as AudioBuffer, playbackRate: param(), onended: null as (() => void) | null,
+        start(t: number) {
+          if (!this.loop) ends.set(this.onended!, t + this.buffer.duration / this.playbackRate.value);
+        },
+        disconnect() {}, stop(t: number) {
           expect(t - ctx.currentTime).toBeGreaterThan(0.05);
           expect(t - ctx.currentTime).toBeLessThan(0.25);
+          ends.delete(this.onended!);
           this.onended?.();
         },
       }),
@@ -131,14 +143,19 @@ describe('western surf and lake calls', () => {
       createStereoPanner() { const pan = param(); pans.push(pan); return { ...node(), pan }; },
     };
     const mixer = { ambBus: {}, setPaused() {}, setVolumes() {} };
+    const strides = { stridePhaseOf: () => undefined };
     Object.assign(engine, { ctx, mixer, noise: {}, ambience: { update() {} } });
     function at(dx = 0, y = WATER_Y + 2, z: number = impactZ, yaw = 0, inGame = true) {
+      for (const [finish, end] of ends) if (ctx.currentTime >= end) {
+        finish();
+        ends.delete(finish);
+      }
       engine.setListener(x + dx, y, z, yaw);
-      engine['updateAmbience'](1 / 60, scene, inGame, ctx.currentTime);
+      engine['updateAmbience'](1 / 60, scene, inGame, ctx.currentTime, inGame ? strides : undefined);
       ctx.currentTime += 1 / 60;
-      return { level: gains.map(g => g.value), pan: pans.map(p => p.value), hz: bands.map(f => f.value) };
+      return { level: gains.map(g => g.value), pan: pans.map(p => p.value), hz: bands.map(f => f.value), shelter: engine['ambFrame'].shelter! };
     }
-    return { at, engine, scene };
+    return { at, engine, scene, clips };
   }
 
   it('localizes the low roar at the pool, with a wide, bright rush at the lip and a softer tail across the lake', () => {
@@ -178,6 +195,115 @@ describe('western surf and lake calls', () => {
       expect(engine.nodes.total).toBe(3);
       leave();
       expect(engine.nodes.total).toBe(0);
+    }
+  });
+
+  it('follows the swimmer under the rock, keeping the same camera position outdoors and on the ridge free of cave sounds', () => {
+    const open = fallsRig(), swim = fallsRig();
+    const p = swim.scene.player.pos;
+    // The ear can swing inside before we do. Also try directly above the chamber.
+    for (const y of [WATER_Y, 62]) {
+      if (y > 0) Object.assign(p, { x: -2430, y, z: -78 });
+      for (let i = 0; i < 150; i++) {
+        const dry = open.at(20, 1, -78), wet = swim.at(20, 1, -78);
+        if (i % 30 === 0) expect(wet).toEqual(dry);
+      }
+    }
+    expect(swim.clips).toHaveLength(0);
+    expect(swim.engine.nodes.started).toEqual({ opalFalls: 3 });
+
+    const path = [GROTTO_MOUTH, { x: -2450, z: -57 }, { x: -2443, z: -61 }, GROTTO_BEND, { x: -2430, z: -72 }];
+    p.y = WATER_Y;
+    let last = 0, low = 1, high = 1;
+    for (let k = 1; k < path.length; k++) {
+      const a = path[k - 1]!, b = path[k]!;
+      for (let i = 0; i <= 60; i++) {
+        p.x = a.x + (b.x - a.x) * i / 60;
+        p.z = a.z + (b.z - a.z) * i / 60;
+        const dx = p.x - OPAL_FALLS.x;
+        // The same looping noise and distances, with and without the stone.
+        const dry = open.at(dx, 1, p.z), wet = swim.at(dx, 1, p.z);
+        expect(wet.shelter).toBeGreaterThanOrEqual(last);
+        expect(wet.shelter - last).toBeLessThan(0.02);
+        last = wet.shelter;
+        low = wet.level[0]! / dry.level[0]!;
+        high = wet.level[1]! / dry.level[1]!;
+        expect(high).toBeLessThanOrEqual(low + 0.01);
+      }
+    }
+    expect(last).toBe(1);
+    expect(low).toBeGreaterThan(0.32);
+    expect(low).toBeLessThan(0.55);
+    expect(high).toBeLessThan(0.06);
+    // The arch lies south of us. The drips are at a separate, western pool.
+    const east = swim.at(20, 1, -78, Math.PI / 2);
+    expect(east.hz[1]).toBeLessThan(300);
+    expect(east.pan[0]).toBeGreaterThan(0.45);
+    expect(swim.at(20, 1, -78, -Math.PI / 2).pan[0]).toBeCloseTo(-east.pan[0]!);
+    expect(swim.at(20, 1, -78, Math.PI).pan[3]).toBeLessThan(-0.5);
+    expect(swim.at(20, 1, -78, 0).pan[3]).toBeGreaterThan(0.5);
+  });
+
+  it('keeps rain on the ridge instead of starting it overhead when the lake passes under the cliff', () => {
+    const { scene, at, engine } = fallsRig();
+    scene.weather.state.rain = 1;
+    const p = scene.player.pos;
+    for (let z: number = OPAL_FALLS.impactZ; z >= -56; z -= 0.25) {
+      p.z = z;
+      at(0, 1, z);
+    }
+    Object.assign(p, GROTTO_BEND);
+    at(15, 1, -61);
+    const bed = engine['ambFrame'].kestrel!;
+    expect(bed.wildlife).toBe(0);
+    Object.assign(p, { x: -2430, y: 0.74, z: -84 });
+    at(20, 2, -84);
+    expect(bed.weather).toBe(0);
+    expect(engine.nodes.started.mountainWeather).toBeUndefined();
+    p.y = world.baseGround(p.x, p.z, Infinity);
+    at(20, p.y + 2, -84);
+    expect(bed.weather).toBe(1);
+    expect(engine.nodes.live.mountainWeather).toBe(1);
+  });
+
+  it('gives the seep a quiet stereo tail, reuses short samples and fades out on every exit', () => {
+    const { at, scene, clips, engine } = fallsRig();
+    const p = scene.player.pos;
+    const inside = () => at(20, 1, -78);
+    Object.assign(p, { x: -2430, z: -78 });
+    let peakSources = 0;
+    for (let i = 0; i < 60 * 42; i++) {
+      inside();
+      peakSources = Math.max(peakSources, engine.nodes.total);
+    }
+    expect(peakSources).toBe(4);
+    expect(engine.nodes.started.grotto).toBeGreaterThan(6);
+    expect(engine.nodes.started.grotto).toBeLessThan(23);
+    expect(clips.length).toBeGreaterThan(1);
+    expect(clips.length).toBeLessThanOrEqual(3);
+    for (const [left, right] of clips) {
+      const peak = Math.max(...left!.map(Math.abs));
+      expect(peak).toBeGreaterThan(0.008);
+      expect(peak).toBeLessThan(0.07);
+      const late = left!.slice(left!.length * 0.46);
+      const echo = Math.max(...late.map(Math.abs));
+      expect(echo).toBeGreaterThan(0.00005);
+      expect(echo).toBeLessThan(peak * 0.3);
+      expect(left![0]).toBe(0);
+      expect(left!.at(-1)).toBeCloseTo(0, 6);
+      expect(right!.some((sample, i) => Math.abs(sample - left![i]!) > 0.001)).toBe(true);
+    }
+    for (const leave of [
+      () => { Object.assign(p, { x: -2450, z: -42 }); expect(at().shelter).toBe(0); },
+      () => engine.setPaused(true), () => engine.setVolumes(1, 1, 0), () => at(20, WATER_Y - 0.1, -78),
+    ]) {
+      engine.setPaused(false);
+      engine.setVolumes(1, 1, 1);
+      Object.assign(p, { x: -2430, z: -78 });
+      for (let i = 0; i < 360 && !engine.nodes.live.grotto; i++) inside();
+      expect(engine.nodes.live.grotto).toBe(1);
+      leave();
+      expect(engine.nodes.live.grotto).toBe(0);
     }
   });
 });

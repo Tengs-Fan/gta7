@@ -24,6 +24,7 @@ import { buildFallsSigns } from './fallsSigns';
 import { buildFallsBridge } from './fallsBridge';
 import { buildOpalFalls } from './opalFalls';
 import { buildOpalRock } from './opalRock';
+import { buildGrotto } from './grotto';
 import { buildCavern } from './cavern';
 import { buildHighline } from './highline';
 import { buildKestrelTrail } from './kestrelTrail';
@@ -159,6 +160,7 @@ export class CountryView {
       buildAlpine(this);
       buildCrown(this);
       buildOpalRock(this);
+      this.animated.push(buildGrotto(this));
       buildFallsBridge(this);
       this.animated.push(buildFallsSigns(this));
       if (sea) buildOpalFalls(this, sea);

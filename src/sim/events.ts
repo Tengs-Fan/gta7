@@ -58,6 +58,7 @@ export interface SimEvents {
   /** The payphone at the end of Hollister Lane rings once, at (x, y, z) (sim/payphone.ts): every few seconds while it rings. */
   payphoneRing: { x: number; y: number; z: number };
   ferrySignal: { kind: 'bell' | 'horn'; x: number; y: number; z: number };
+  stillhousePower: { wheel: { x: number; z: number }; latch: { x: number; z: number }; y: number };
   generatorCut: { x: number; y: number; z: number };
   ratchet: { x: number; y: number; z: number };
   /** A quiet exchange at the pickup rail, spatial like other bystanders. */

@@ -2,6 +2,7 @@
 import type { ViewState } from '../../sim/viewState';
 import { POSTCARDS } from '../../render/postcards';
 import { CAVERN, cavernCeiling } from '../../world/country/cavern';
+import { GROTTO, grottoDepth } from '../../world/country/grotto';
 import { TIDEGLASS } from '../../world/country/inlet';
 import { mapPlaces } from '../cityMap';
 import { padGlyph, type PadButton } from '../glyphs';
@@ -15,6 +16,7 @@ import './photo.css';
 function location(sim: ViewState, x: number, y: number, z: number): string {
   if (sim.activities.job?.kind === 'skyTram') return 'Kestrel Sky Tram';
   if (sim.world.layout.plan.name === 'lakefront') {
+    if (grottoDepth(x, y, z) > 0.86) return GROTTO;
     const ceiling = cavernCeiling(x, z);
     if (Number.isFinite(ceiling) && y < ceiling) return CAVERN;
   }

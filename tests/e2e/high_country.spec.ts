@@ -257,3 +257,53 @@ test('start Opal Plunge on foot, take the first gate and abandon the run', async
   expect(end).toEqual({ cash: before, state: 'normal', gl: 0 });
   expect(errors).toEqual([]);
 });
+
+test('swim through Opal Falls into the dry room and open the tin just once', async ({ page }) => {
+  test.setTimeout(200_000);
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  const money = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    g.setTime(14);
+    g.setClockRate(0);
+    g.place(-2450, -37, Math.PI);
+    g.game.renderer.cameraCtl.reset(g.sim);
+    g.setCamera(Math.PI, -0.1);
+    return g.sim.progress.money;
+  });
+  await page.waitForFunction(() => (window as Api).__gta7.sim.player.state === 'swimming');
+  // Use the real movement, current, camera and key bindings through both
+  // bends. Cut the corners a little, as a player can in third person.
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('KeyW');
+  for (const [x, z] of [[-2450, -56], [-2448.6, -60.7], [-2435, -61], [-2431, -65], [-2430, -74], [-2430, -82]]) {
+    await page.waitForFunction(([x, z]) => {
+      const g = (window as Api).__gta7, p = g.sim.player.pos;
+      if (p.y > 4) throw new Error('Swimmer on the mountain');
+      g.setCamera(Math.atan2(x - p.x, z - p.z), -0.12);
+      return Math.hypot(x - p.x, z - p.z) < 1.17;
+    }, [x, z], { timeout: 42_000 });
+  }
+  await page.keyboard.up('Shift');
+  const approach = async (x: number, pattern: string) => {
+    await page.waitForFunction(([x, pattern]) => {
+      const g = (window as Api).__gta7, s = g.sim, p = s.player.pos;
+      g.setCamera(Math.atan2(Number(x) - p.x, -85.25 - p.z), -0.21);
+      return s.player.state === 'normal' && s.interactions.prompt()?.includes(pattern);
+    }, [x, pattern], { timeout: 18_000 });
+    await page.keyboard.up('KeyW');
+    await page.keyboard.press('KeyE', { delay: 120 });
+  };
+  await approach(-2434.4, 'red wheel');
+  await page.waitForTimeout(1000);
+  await page.keyboard.down('KeyW');
+  await approach(-2426.55, 'lift the lid');
+  await page.waitForFunction(() => (window as Api).__gta7.sim.interactions.prompt()?.includes('note'));
+  await page.keyboard.press('KeyE', { delay: 120 });
+  const room = await page.evaluate(() => {
+    const g = (window as Api).__gta7;
+    return { money: g.sim.progress.money, state: g.sim.player.state, gl: g.game.renderer.renderer.getContext().getError() };
+  });
+  expect(room).toEqual({ money: money + 640, state: 'normal', gl: 0 });
+  expect(errors).toEqual([]);
+});

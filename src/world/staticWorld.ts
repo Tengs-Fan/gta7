@@ -13,6 +13,7 @@ import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } f
 import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, WORKSHOPS } from './country/inlet';
 import { addLanternColliders } from './country/lanternLane';
 import { addPassWatch } from './country/passWatch';
+import { addStillhouse } from './country/stillhouse';
 import { addSouthCove } from './country/southCove';
 import { addTideglassColliders } from './country/tideglass';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
@@ -20,7 +21,8 @@ import { addWayfindingColliders } from './country/wayfinding';
 import { harbourBuildings, harbourWater, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
 import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
 import { addCavernColliders, CAVERN_BOX, cavernGround, cavernRay, cavernSlide } from './country/cavern';
-import { CROWN, CROWN_BOX, crownGround, crownRay, crownSlide, OPAL_BASIN } from './country/crown';
+import { GROTTO_BOX, grottoGround, grottoRay, grottoSlide } from './country/grotto';
+import { CROWN, CROWN_BOX, crownGround, crownSlide, OPAL_BASIN } from './country/crown';
 import { CROWN_EAST, CROWN_HALF, crownProjection } from './country/crownRoute';
 import { FALLS_BRIDGE, fallsFloor } from './country/fallsWalk';
 import { CROWN_WEST } from './country/crownSeam';
@@ -207,7 +209,10 @@ export class StaticWorld {
     }
     this.carport = addCarport(this.layout, this.grid);
     // Keep all prior prop and collider IDs intact.
-    if (this.layout.plan.name === 'lakefront') addSouthCove(this.grid);
+    if (this.layout.plan.name === 'lakefront') {
+      addSouthCove(this.grid);
+      addStillhouse(this.grid);
+    }
   }
 
   private buildColliders(): void {
@@ -528,6 +533,7 @@ export class StaticWorld {
     if (x < b.landMinX || z < b.landMinZ || z > b.landMaxZ || x > b.beachEndX) {
       if (rectContains(CAVERN_BOX, x, z) && this.layout.plan.name === 'lakefront') return cavernGround(x, z, levelY);
       if (rectContains(CROWN_BOX, x, z) && this.layout.plan.name === 'lakefront') {
+        if (rectContains(GROTTO_BOX, x, z)) return grottoGround(x, z, levelY);
         const y = crownGround(x, z);
         return x < this.layout.country.bounds.minX ? y : Math.max(y, countryGround(this.layout.country, x, z));
       }
@@ -588,6 +594,7 @@ export class StaticWorld {
   slideAt(x: number, z: number, levelY = Infinity): { x: number; z: number; slope: number } | null {
     if (x <= KESTREL_BOX.maxX && z <= KESTREL_BOX.maxZ && this.layout.plan.name === 'lakefront') return kestrelSlide(x, z);
     if (rectContains(CAVERN_BOX, x, z) && this.layout.plan.name === 'lakefront') return cavernSlide(x, z, levelY);
+    if (rectContains(GROTTO_BOX, x, z) && levelY < 21 && this.layout.plan.name === 'lakefront') return grottoSlide(x, z, levelY);
     if (rectContains(CROWN_BOX, x, z) && this.layout.plan.name === 'lakefront' && crownGround(x, z) >= 0) {
       return fallsFloor(x, z, levelY) > -Infinity ? null : crownSlide(x, z);
     }
@@ -772,7 +779,7 @@ export class StaticWorld {
     if (this.layout.plan.name !== 'lakefront') return hit;
     const peak = kestrelRay(ox, oy, oz, dx, dy, dz, t0, hit >= 0 ? hit : t1);
     const first = peak >= 0 ? peak : hit;
-    const range = crownRay(ox, oy, oz, dx, dy, dz, t0, first >= 0 ? first : t1);
+    const range = grottoRay(ox, oy, oz, dx, dy, dz, t0, first >= 0 ? first : t1, true);
     const last = range >= 0 ? range : first;
     const vault = cavernRay(ox, oy, oz, dx, dy, dz, t0, last >= 0 ? last : t1);
     return vault >= 0 ? vault : last;
