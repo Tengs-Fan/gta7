@@ -156,6 +156,9 @@ export const beaconActivity: ActivityDef<BeaconJob> = {
       previousX: boat.pos.x, previousZ: boat.pos.z, hull: boat.health,
     };
     host.job = job;
+    // The harbourmaster clears the race lane. Kittiwake is on the eastern
+    // run and cannot reach Glass Inlet again within the contract time.
+    sim.activities.ferryEpoch = sim.time;
     // The same fade and forward clock change as The Angel's Share. Night starters keep their time.
     if (shiftsTime(sim.clock.hours)) sim.events.emit('fade', { duration: 1.2 });
     sim.controlLock = DISPATCH_TIME;

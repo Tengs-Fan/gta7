@@ -13,6 +13,8 @@ import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } f
 import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, WORKSHOPS } from './country/inlet';
 import { addLanternColliders } from './country/lanternLane';
 import { addPassWatch } from './country/passWatch';
+import { hasSoundline } from './coastalFerry';
+import { addFerryColliders } from './ferryTerminals';
 import { addStillhouse } from './country/stillhouse';
 import { addSouthCove } from './country/southCove';
 import { addTideglassColliders } from './country/tideglass';
@@ -224,6 +226,7 @@ export class StaticWorld {
     if (this.layout.plan.name === 'lakefront') {
       addSouthCove(this.grid);
       addStillhouse(this.grid);
+      if (hasSoundline(this.layout)) addFerryColliders(this.grid);
     }
     if (this.roadPosts) for (let i = this.roadPosts.firstPost; i < this.roadPosts.end; i++) {
       const p = props[i]!;

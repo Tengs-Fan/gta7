@@ -1,5 +1,6 @@
 // Full-screen map.
 
+import { COASTAL_LEGS, crossingAt } from '../../world/coastalFerry';
 import { pocketClues } from '../../sim/bookClues';
 import { CROWN } from '../../world/country/crown';
 import { BRIDGE_BOX, KESTREL, KESTREL_BOX, KESTREL_BRIDGE } from '../../world/country/kestrel';
@@ -43,6 +44,31 @@ const STREET_ZOOM = 4;
 const MAX_ZOOM = STREET_ZOOM + 1.5;
 /** How much more of the map than the screen shows is painted on each side of it (a share of the screen), for a pan to slide over. */
 const SHEET_SPARE = 0.25;
+
+// Follow the hull around the points and through the Narrows. A thin
+// two-colour dash distinguishes a sailing from a drivable GPS route.
+function sailing(ctx: CanvasRenderingContext2D, k: number, leg: number) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.lineCap = 'round';
+  for (const i of [0, 1]) {
+    if (leg >= 0 && leg !== i) continue;
+    const start = crossingAt(i, 0);
+    ctx.moveTo(start.x, start.z);
+    for (let t = 1; t <= COASTAL_LEGS[i]!.duration; t++) {
+      const { x, z } = crossingAt(i, t);
+      ctx.lineTo(x, z);
+    }
+  }
+  ctx.lineWidth = 3.3 / k;
+  ctx.strokeStyle = '#15526a';
+  ctx.stroke();
+  ctx.lineWidth = 1.8 / k;
+  ctx.setLineDash([4 / k, 5 / k]);
+  ctx.strokeStyle = '#c1fff8';
+  ctx.stroke();
+  ctx.restore();
+}
 
 /** Full-screen map; `onClose` runs when it closes (opened from gameplay: resume the game). */
 export function showMap(menus: MenuCtx, onClose?: () => void): void {
@@ -441,12 +467,13 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       tip.innerHTML = [...hits.values()].map((b) => `<div><b>${escapeHtml(blipKind(b.kind).name)}</b>${b.detail ? `<span>${escapeHtml(b.detail)}</span>` : ''}</div>`).join('');
       tip.classList.toggle('hidden', hits.size === 0);
     }
-    if (!at || hits.size === 0) return;
+    if (!at || hits.size === 0) return false;
     // Below right of the point, flipped to the left or above it near the right or bottom edge.
     const w = tip.offsetWidth;
     const th = tip.offsetHeight;
     tip.style.left = `${at.x + 16 + w > vw ? at.x - 16 - w : at.x + 16}px`;
     tip.style.top = `${at.y + 16 + th > vh ? at.y - 16 - th : at.y + 16}px`;
+    return [...hits.values()].some((b) => b.kind === 'coastalFerry');
   };
   // The world keeps moving under an online map. Replan when the player has moved down the street.
   let route: Array<{ x: number; z: number }> = [];
@@ -516,7 +543,11 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     // The paper is drawn at the view's own scale, so it stays sharp at any zoom, and with SHEET_SPARE of it
     // over on every side, so a pan only slides it.
     const turf = !overview && layerOn('turf');
-    const view = [k, bw, bh, overview, fog ? chart.size : 0, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
+    const ferryTip = showTip();
+    const job = sim.activities.job;
+    const service = ferryTip || (r?.kinds.includes('coastalFerry') && layerOn('places')) ? -1
+      : job?.kind === 'coastalFerry' ? Math.min(job.from, job.to) : null;
+    const view = [k, bw, bh, overview, service, fog ? chart.size : 0, JSON.stringify(menus.host.settings().mapLayers), document.fonts?.status].join();
     if (view !== sheetView || Math.abs(cx - sheetX) * k > SHEET_SPARE * vw || Math.abs(cz - sheetZ) * k > SHEET_SPARE * vh) {
       sheetView = view;
       sheetX = cx;
@@ -530,6 +561,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       s.setTransform(kx, 0, 0, kz, sheet.width / 2 - cx * kx, sheet.height / 2 - cz * kz);
       paintMap(s, sim.world, kx);
       if (turf) paintTurf(s, sim.world.layout, kx);
+      if (service !== null) sailing(s, k, service);
       s.setTransform(bw / vw, 0, 0, bh / vh, 0, 0);
       // Reserve the player's initial position as well as the printed icons. Panning never reflows the labels.
       const marks = drawn.filter(({ b }) => b.kind === 'you' || b.kind === 'waypoint' || (b.kind !== 'packageFound' && blipKind(b.kind).category))
@@ -592,7 +624,6 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       drawBlip(ctx, d.b, d.x, d.y, MAP_BLIP);
     }
     drawBearing();
-    showTip();
   };
   /** The cross and clicks use the same visible places as the tooltip. A few pixels at a pier can land in water. */
   const toggleWaypointAt = (x: number, y: number) => {

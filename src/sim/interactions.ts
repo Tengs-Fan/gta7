@@ -6,6 +6,8 @@ import { OPAL_LOOKOUT } from '../world/country/crownRoute';
 import { OPAL_SCOPE } from '../world/country/opalScope';
 import { FIREPLACE, HALL, PLATFORMS } from '../world/country/kestrelVenues';
 import { TRAM_INK, tramPrompt } from './activities/skyTram';
+import { FERRY_INK, ferryPrompt } from './activities/coastalFerry';
+import { COASTAL_LEGS, hasSoundline } from '../world/coastalFerry';
 import { GANGWAY, WESTWIND } from '../world/westwind';
 import { MARKET } from '../world/country/harbour';
 import { WEST_END } from './westEnd';
@@ -44,7 +46,7 @@ import { WEAPON_ORDER, WEAPONS, weaponKindOf, type WeaponId } from './specs';
 import { HELI_SIGHT } from './wanted';
 
 export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'courier' | 'garage' | 'business' | 'customs' | 'streetRun' | 'epitaph' | 'regatta' | 'monorail'
-  | 'westwind' | 'skyTram' | 'lodge' | 'lookout'
+  | 'westwind' | 'coastalFerry' | 'skyTram' | 'lodge' | 'lookout'
   | 'kitchen'
   | 'books'
   | 'hillClimb'
@@ -176,6 +178,10 @@ export class Interactions {
           const { x, z } = boardingPoint(i);
           this.markers.push({ id: 'westwind_' + i, kind: 'westwind', x, z, radius: 1.65, label: '', color: AIR_INK, ref: String(i), blip: 'westwind' });
         });
+        if (hasSoundline(sim.world.layout)) COASTAL_LEGS.forEach(({ board }, i) => {
+          // One chart symbol at the two-gate Les Collines landing.
+          this.markers.push({ id: 'coastalFerry_' + i, kind: 'coastalFerry', ...board, radius: 1.65, label: '', color: FERRY_INK, ref: String(i), blip: i === 3 ? undefined : 'coastalFerry' });
+        });
         PLATFORMS.forEach(({ board }, i) => {
           this.markers.push({ id: 'skyTram_' + i, kind: 'skyTram', ...board, radius: 1.63, label: '', color: TRAM_INK, ref: String(i), blip: 'skyTram' });
         });
@@ -255,6 +261,7 @@ export class Interactions {
       return this.startBlock(slot, false) ?? m.label;
     }
     if (m.kind === 'garage' || m.kind === 'business') return this.propertyPrompt(m.kind);
+    if (m.kind === 'coastalFerry') return ferryPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'skyTram') return tramPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'lookout') {
       if (this.lookout) return 'Press E to leave the telescope';
@@ -455,6 +462,9 @@ export class Interactions {
         break;
       case 'epitaph':
         readEpitaph(sim, slot, Number(m.ref));
+        break;
+      case 'coastalFerry':
+        sim.activities.boardFerry(m.ref);
         break;
       case 'skyTram':
         sim.activities.boardTram(m.ref);

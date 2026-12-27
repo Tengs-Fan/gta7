@@ -5,6 +5,7 @@ import { dist2, formatMoney, formatTime, wrapAngle, type V2 } from '../core/math
 import { KeyLabels } from '../input/input';
 import { getActivity } from '../sim/activities';
 import { tramStatus } from '../sim/activities/skyTram';
+import { ferryStatus } from '../sim/activities/coastalFerry';
 import { flightStatus } from '../sim/activities/westwind';
 import { BEACON_FAST, BEACONS, BERTH, FAST_BONUS } from '../sim/activities/beaconRun';
 import type { DamageKind } from '../sim/combat';
@@ -1338,7 +1339,8 @@ export class Hud {
     const driving = !!v && v.driver === this.me(sim).character;
     const flying = sim.activities.job?.kind === 'westwind';
     const lift = sim.activities.job?.kind === 'skyTram';
-    const riding = flying || lift || !!monorailRide(sim, this.me(sim));
+    const ferry = sim.activities.job?.kind === 'coastalFerry';
+    const riding = ferry || flying || lift || !!monorailRide(sim, this.me(sim));
     const swimming = this.me(sim).character.state === 'swimming';
     const opening = !!sim.missions.opening;
     const scene = !!sim.missions.scene || opening;
@@ -1347,7 +1349,7 @@ export class Hud {
     if (scene && this.bigCur) el.big!.classList.add('aside');
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
     el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding && !scene);
-    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${flying}:${lift}:${scene}:${opening}:${this.keys.keymap.version}`;
+    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${flying}:${lift}:${ferry}:${scene}:${opening}:${this.keys.keymap.version}`;
     // Indoors there is no car to get into, but for one in reach through a doorway.
     const me = this.me(sim).character;
     const indoors = me.onFoot && !!sim.world.places.containing(me.pos.x, me.pos.z) && !findEnterable(sim, me);
@@ -1362,8 +1364,8 @@ export class Hud {
     }
     const line = scene
       ? `${opening ? '' : '<span><kbd>E</kbd> Next line</span>'}<span><kbd>Space</kbd> Skip scene</span>`
-      : flying || lift
-      ? `<span><kbd>V</kbd> Change view</span><span><kbd>F</kbd> Skip ${lift ? 'ride' : 'flight'}</span>`
+      : ferry || flying || lift
+      ? `<span><kbd>V</kbd> Change view</span><span><kbd>F</kbd> Skip ${ferry ? 'crossing' : lift ? 'ride' : 'flight'}</span>`
       : riding
       ? '<span><kbd>F</kbd> Skip ride</span>'
       : driving
@@ -1498,6 +1500,7 @@ export class Hud {
       if (m.timer) return `${m.timer.label} ${formatTime(m.timer.endsAt - sim.time)}`;
       if (m.counter) return m.counter;
     }
+    if (sim.activities.job?.kind === 'coastalFerry') return ferryStatus(sim.activities.job);
     if (sim.activities.job?.kind === 'skyTram') return tramStatus(sim.activities.job);
     if (sim.activities.job?.kind === 'westwind') return flightStatus(sim.activities.job);
     return sim.activities.status() ?? bankStatus(sim) ?? '';
@@ -1514,8 +1517,8 @@ export class Hud {
     const cy = H / 2;
     const p = this.me(sim).pos();
     const v = this.me(sim).character.vehicle;
-    const flight = sim.activities.job;
-    const speed = flight?.kind === 'westwind' ? flight.pose.speed : v ? v.speed : 0;
+    const ride = sim.activities.job;
+    const speed = ride?.kind === 'westwind' || ride?.kind === 'coastalFerry' ? ride.pose.speed : v ? v.speed : 0;
     const zoom = 0.75 - Math.min(0.3, speed / 120); // px per metre; zooms out at speed
     ctx.save();
     ctx.clearRect(0, 0, W, H);

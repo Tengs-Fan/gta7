@@ -47,7 +47,7 @@ export interface PlayerView {
 export type MissionView = Pick<MissionSystem, 'active' | 'defs' | 'offers' | 'retryOffer' | 'retryMenuOffer' | 'retryAfterCops'> &
   /** The scene being played with a contact, and a new game's opening (optional: a multiplayer game has neither). */
   Partial<Pick<MissionSystem, 'scene' | 'opening'>>;
-export type ActivitiesView = Pick<Activities, 'tram' | 'busy' | 'job' | 'objectives' | 'status' | 'streetRunCourses' | 'jobPrompt'>;
+export type ActivitiesView = Pick<Activities, 'ferryEpoch' | 'tram' | 'busy' | 'job' | 'objectives' | 'status' | 'streetRunCourses' | 'jobPrompt'>;
 export type InteractionsView = Pick<Interactions, 'lookout' | 'markers' | 'current' | 'canSave' | 'prompt' | 'priceOf' | 'buy'>
   & { readonly lastSailing?: number; readonly watchingFerry?: boolean; readonly serviceWheel?: number };
 /** Throws in flight and ground fires are optional: a view without them draws none. */

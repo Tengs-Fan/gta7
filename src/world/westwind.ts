@@ -116,7 +116,7 @@ function segment(path: readonly (Waypoint | Height)[], t: number): number {
 }
 
 /** Quintic Hermite interpolation and its two time derivatives. u runs from 0 to 1 over h seconds. */
-function axis(t: number, h: number, p0: number, p1: number, v0: number, v1: number, a0: number, a1: number) {
+export function motionAxis(t: number, h: number, p0: number, p1: number, v0: number, v1: number, a0: number, a1: number) {
   const u = t / h;
   const b = h * v0;
   const c = h * h * a0 / 2;
@@ -145,11 +145,11 @@ export function flightAt(from: number, seconds: number) {
   const i = segment(path, t);
   const p = path[i]!, q = path[i + 1]!;
   const span = q[0] - p[0], elapsed = t - p[0];
-  const [x, vx, ax] = axis(elapsed, span, p[1], q[1], p[3], q[3], p[5], q[5]);
-  const [z, vz, az] = axis(elapsed, span, p[2], q[2], p[4], q[4], p[6], q[6]);
+  const [x, vx, ax] = motionAxis(elapsed, span, p[1], q[1], p[3], q[3], p[5], q[5]);
+  const [z, vz, az] = motionAxis(elapsed, span, p[2], q[2], p[4], q[4], p[6], q[6]);
   const h = segment(altitude, t);
   const a = altitude[h]!, b = altitude[h + 1]!;
-  const [height, vy] = axis(t - a[0], b[0] - a[0], a[1], b[1], a[2], b[2], a[3], b[3]);
+  const [height, vy] = motionAxis(t - a[0], b[0] - a[0], a[1], b[1], a[2], b[2], a[3], b[3]);
 
   const v = Math.hypot(vx, vz);
   // Coordinated turns lean into the lateral acceleration. The water keeps both floats level on the run.

@@ -208,6 +208,24 @@ export const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: numbe
       ctx.closePath();
       for (const x of [-0.26, 0.03]) ctx.rect(x * s, 0.13 * s, 0.23 * s, -0.19 * s);
     }),
+  ferry: (ctx, s) => {
+    whiteShape(ctx, () => {
+      ctx.rect(-0.12 * s, -0.43 * s, 0.24 * s, 0.15 * s);
+      ctx.rect(-0.32 * s, -0.29 * s, 0.64 * s, 0.36 * s);
+      ctx.rect(-0.21 * s, -0.08 * s, 0.42 * s, -0.105 * s);
+    });
+    whiteShape(ctx, () => {
+      ctx.moveTo(0, -0.035 * s);
+      ctx.lineTo(0.44 * s, 0.09 * s);
+      ctx.lineTo(0.27 * s, 0.37 * s);
+      ctx.lineTo(0, 0.43 * s);
+      ctx.lineTo(-0.27 * s, 0.37 * s);
+      ctx.lineTo(-0.44 * s, 0.09 * s);
+      ctx.closePath();
+    });
+    ctx.fillStyle = '#000';
+    ctx.fillRect(-0.04 * s, 0, 0.08 * s, 0.34 * s);
+  },
   plane: (ctx, s) =>
     whiteShape(ctx, () => {
       ctx.moveTo(0, -0.46 * s);

@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { BOARDWALK_W, CURB_H, SIDEWALK_W } from '../../world/constants';
+import { hasSoundline } from '../../world/coastalFerry';
+import { landing } from '../../world/ferryTerminals';
 import { rectContains } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import { assets } from '../assets';
@@ -104,10 +106,13 @@ export function promenadePlan(world: StaticWorld): Plan {
     }
   });
   // The railing runs along the quays of the open shore, off the ring road's pavement.
+  const slip = hasSoundline(L) ? landing(0) : null;
   curves.forEach((c, k) => {
     const { edge } = L.coast[k]!;
     const open = (s: number): P | null => {
       const p = c.at(s, RAIL_IN);
+      // The Seaview jetty has its own rails. Leave its mouth open.
+      if (slip && Math.abs(p.x - slip.x) < slip.half && p.z > slip.z + slip.back && p.z < slip.z) return null;
       const q = c.at(s, RAIL_IN + 1);
       const n = index.near(p.x, p.z);
       if (!n || kerbs[n.curve]!.kind !== 'ring' || n.right < SIDEWALK_W + 6 || !dry(p) || !dry(q) || world.roads.mouths.some((m) => rectContains(m, p.x, p.z))) return null;

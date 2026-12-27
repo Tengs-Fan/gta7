@@ -35,7 +35,7 @@ import { browsingGeometry, READING } from './people/browsing';
 import { onCall, phoneGeometry } from './people/phone';
 import { diveTime, strokeArm, strokePeriod } from './people/swim';
 import { SwimContacts } from './people/swimContacts';
-import { hash, makeAct, type Body, type Mien } from './people/body';
+import { hash, makeAct, type Act, type Body, type Mien } from './people/body';
 import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
@@ -2386,6 +2386,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
 
   /** Those in the streetcars' seats (people/streetcarRiders.ts): never faded in. */
   aboard: ReadonlySet<Character> | null = null;
+  ferryDeck?: Act['steps'];
 
   private poseOnFoot(c: Character, dt: number): void {
     let anim = this.lie.get(c.id);
@@ -2921,7 +2922,15 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       }
     }
     if (reaching) this.handles.posture(a);
-    a.steps = undefined;
+    a.steps = local ? this.ferryDeck : undefined;
+    if (a.steps) {
+      // The moving deck, not the shoreline or seabed, supports both feet.
+      const [port, starboard] = a.steps.soles;
+      a.x = (port.x + starboard.x) / 2;
+      a.y = (port.y + starboard.y) / 2;
+      a.z = (port.z + starboard.z) / 2;
+      a.grounded = false;
+    }
     const leavingBus = local && this.busExit.pose(a);
     const b = this.live = this.avatars.pose(a, this.tall);
 

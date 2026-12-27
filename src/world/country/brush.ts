@@ -5,6 +5,8 @@
 // a bush has no collider): nothing the simulation knows of, so a car goes through them. Where the coast is drawn; none on the
 // straight grid.
 
+import { hasSoundline } from '../coastalFerry';
+import { VALLEY_APPROACH } from '../ferryTerminals';
 import { hashInts, rectContains, type CityLayout, type Rect } from '../layout';
 import { nearestOnLine } from '../outline';
 import { riseAt } from '../terrain';
@@ -65,6 +67,7 @@ function grow(layout: CityLayout): Brush[] {
   const boxes: Array<{ rect: Rect; pad: number }> = [...country.approaches.map((a) => ({ rect: a.rect, pad: a.pad + 4 })), ...country.oddities.pads.map((rect) => ({ rect, pad: 6 })), ...country.lakeland.pads.map((rect) => ({ rect, pad: 5 }))];
   if (layout.plan.name === 'lakefront') for (const rect of COVE_CLEAR) boxes.push({ rect, pad: 2.5 });
   const lanes = [...country.lakeland.lanes.map((l) => ({ pts: l.pts, r: l.width / 2 + 3 })), { pts: fireRoadLine(4).flatMap((p) => [p.x, p.z]), r: FIRE_ROAD_W / 2 + 4 }];
+  if (hasSoundline(layout)) lanes.push({ pts: [...VALLEY_APPROACH], r: 5.2 });
   const free = (x: number, z: number, road: number): boolean =>
     shore.at(x, z) < -9 && shore.sand(x, z) <= 0 && !inLake(x, z) && lakeGap(x, z) > OPEN_LAKE &&
     !country.plots.some((p) => p.kind !== 'wild' && rectContains(p.rect, x, z, 1.5)) &&

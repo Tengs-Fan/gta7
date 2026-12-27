@@ -22,6 +22,8 @@ import { EAST_ELM } from '../world/eastElm';
 import { GANGS } from '../sim/gangs';
 import { BEACH_W, WATER_Y } from '../world/constants';
 import { COUNTY_NAME, LAKE_CENTRE, LAKE_RECTS, VALLEY_NAME } from '../world/country';
+import { hasSoundline } from '../world/coastalFerry';
+import { VALLEY_APPROACH } from '../world/ferryTerminals';
 import { FIRE_ROAD_W, LOOKOUT, fireRoadLine } from '../world/country/hills';
 import { countyPatches, type PatchKind } from '../world/country/patches';
 import { worldX, worldZ, type Frame } from '../world/frame';
@@ -729,6 +731,14 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   ctx.beginPath();
   trace(ctx, fireRoadLine(4).flatMap((p) => [p.x, p.z]), false);
   ctx.stroke();
+
+  // A walk through the fields to the valley's passenger pier.
+  if (hasSoundline(layout)) {
+    ctx.lineWidth = Math.max(4.2, 1.2 / k);
+    ctx.beginPath();
+    trace(ctx, VALLEY_APPROACH, false);
+    ctx.stroke();
+  }
 
   // Piers, the marina and the jetties; bridges are streets and need nothing more.
   ctx.beginPath();

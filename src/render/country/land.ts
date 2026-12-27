@@ -21,6 +21,8 @@ import { PASS_STONE } from './passCut';
 import { WET_DARKEN } from '../wetGround';
 import { Rng } from '../../core/rng';
 import { RAVEN_BOX } from '../../world/country/raven';
+import { hasSoundline } from '../../world/coastalFerry';
+import { VALLEY_APPROACH } from '../../world/ferryTerminals';
 import { WATER_Y } from '../../world/constants';
 import { boulder } from '../city/coast';
 import { FENCE_RUN } from '../../world/country/farms';
@@ -181,6 +183,17 @@ export function landMap(view: CountryView): LandMap {
   const boat = c.lakeland.rowboat;
   P.each(boat.x, boat.z, boat.x, boat.z, 9, G, (x, z) => 0.95 * (1 - smooth(2.5, 9, Math.hypot(x - boat.x, z - boat.z))));
   for (const [x, z] of [[-1862, -266], [-1866, -275]] as const) P.segment(boat.x, boat.z, x, z, 0.8, 1.6, G, 0.85);
+  // A path to the Soundline trestle. Break the stubble rows where
+  // the foot traffic has worn them away, leaving the edges ragged.
+  if (hasSoundline(world.layout)) {
+    const line = VALLEY_APPROACH;
+    const bare = [128, 128, 0, 0];
+    P.each(line[0]!, line[1]!, line.at(-2)!, line.at(-1)!, 6, G, (x, z, offset) => {
+      const { d } = nearestOnLine(line, x, z);
+      if (d < 2.1) rows.set(bare, offset);
+      return 1 - smooth(1.1, 3.1, d);
+    });
+  }
   for (const d of c.valley.drives) {
     // The valley's drives are rectangles from the loop: the end nearest the road (the loop runs along their short side).
     P.each(d.minX, d.minZ, d.maxX, d.maxZ, 4, G, (x, z) => 0.5 * (1 - smooth(1, 4, rectDist(d, x, z))));

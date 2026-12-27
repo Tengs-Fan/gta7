@@ -19,6 +19,8 @@ import { BUSINESS_DAILY, BUSINESS_NAME, BUSINESS_PRICE, GARAGE_PRICE, GARAGE_SLO
 import { HELI_SIGHT } from '../sim/wanted';
 import { CALLER_COLOR, callers } from '../sim/witnesses';
 import { AIR_FARE } from '../sim/activities/westwind';
+import { FERRY_FARE } from '../sim/activities/coastalFerry';
+import { COASTAL_LEGS, COASTAL_STOPS } from '../world/coastalFerry';
 import { WESTWIND } from '../world/westwind';
 import { WATER_Y } from '../world/constants';
 import { cavernCeiling } from '../world/country/cavern';
@@ -30,7 +32,7 @@ import type { StaticWorld } from '../world/staticWorld';
 import { BLIP_ICONS } from './blipIcons';
 import { paintMap, paintTurf, RADAR, turfBlocks } from './cityMap';
 import { highlineStation, kestrelDirections } from './kestrelDirections';
-import { pierDirections, pierHead } from './pierDirections';
+import { ferryHead, pierDirections, pierHead } from './pierDirections';
 import { isTrailRace, TRAIL_RACES, trailGateRadius } from './trailRaces';
 
 export const MAP_SCALE = 1; // pixels per metre in the pre-rendered image
@@ -128,6 +130,7 @@ const KINDS: Record<string, BlipKind> = {
   police: { name: 'Police station', color: '#3a6bff', label: 'P', shape: 'circle', category: 'places' },
   skyTram: { name: 'Kestrel Sky Tram', label: 'cable', color: '#e35621', shape: 'circle', category: 'places', plan: 'lakefront' },
   lodge: { name: 'Kestrel Lodge', label: 'cup', color: '#f5ae32', shape: 'circle', category: 'places', plan: 'lakefront' },
+  coastalFerry: { name: 'Soundline Ferry', label: 'ferry', color: '#41c5d2', shape: 'circle', category: 'places', plan: 'lakefront' },
   westwind: { name: 'Westwind Air', label: 'plane', color: '#ed6b40', shape: 'circle', category: 'places', plan: 'lakefront' },
   cedarLaunch: { name: 'Speedboat', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
   monorail: { name: 'AzurLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
@@ -312,6 +315,11 @@ function markerDetail(sim: ViewState, m: Marker): string | undefined {
   if (m.blip === 'business') return `${formatMoney(BUSINESS_PRICE)} · pays ${formatMoney(BUSINESS_DAILY)} a day`;
   if (m.kind === 'skyTram') return `Sky Tram to ${tramTo(Number(m.ref))} · Free`;
   if (m.kind === 'lodge') return 'Hot chocolate by the fire · Free health refill';
+  if (m.kind === 'coastalFerry') {
+    const { from, to } = COASTAL_LEGS[Number(m.ref)]!;
+    const destination = from === 1 ? `${COASTAL_STOPS[0].name} or ${COASTAL_STOPS[2].name}` : COASTAL_STOPS[to]!.name;
+    return `Ferry to ${destination} · $${FERRY_FARE}`;
+  }
   if (m.kind === 'westwind') return `Flight to ${WESTWIND[1 - Number(m.ref)]!.name} · $${AIR_FARE}`;
   if (m.kind === 'monorail') return `${sim.world.layout.monorail.stations[Number(m.ref)]!.name} station`;
   return undefined;
@@ -692,7 +700,7 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
     if (underVault(pp) || (me.character.state === 'swimming' && highlinePinY(sim.world, me, target) === WATER_Y)) return [from, target];
     // Even a nearby pin can be on the far side of a wall or canal. Beyond that radius the
     // surveyed pier and trail approaches have priority over a walk across open ground.
-    if (near) {
+    if (near || (walking && (ferryHead(tx, tz) || ferryHead(pp.x, pp.z)))) {
       const path = shortWalk(sim, me, from, target);
       if (path) return path;
     }

@@ -6,6 +6,7 @@ import type { Character } from '../sim/entities';
 import { blocksCamera, makeRayHit } from '../world/colliders';
 import type { ViewState } from '../sim/viewState';
 import { DRIVER_DOWN, DRIVER_PAN, DRIVER_UP } from './driverCamera';
+import { ferryElevation } from './ferryCamera';
 import { floorAt, grottoStop, nearGrotto, PERCH_NEAR_PLANE, type CameraController } from './camera';
 
 export interface PhotoSession {
@@ -46,12 +47,13 @@ export class PhotoCamera {
     const dir = this.saved.getWorldDirection(this.direction);
     this.viewYaw = Math.atan2(dir.x, dir.z);
     this.viewPitch = Math.asin(dir.y);
-    this.flying = p.state === 'inFlight' || ctl.lookout.active;
+    const job = sim.activities.job;
+    this.flying = (p.state === 'inFlight' && (job?.kind !== 'coastalFerry' || job.elapsed >= 0)) || ctl.lookout.active;
     if (this.flying) {
-      const seat = sim.activities.job?.kind === 'skyTram' ? ctl.tram : ctl.flight;
+      const seat = job?.kind === 'skyTram' ? ctl.tram : job?.kind === 'coastalFerry' ? ctl.ferry : ctl.flight;
       this.subject.copy(ctl.lookout.active ? camera.position : seat.frame.position);
-      this.subject.y += 2.1;
-      this.range = Math.max(22, this.subject.distanceTo(camera.position));
+      this.subject.y += job?.kind === 'coastalFerry' ? 2.65 : 2.1;
+      this.range = Math.max(job?.kind === 'coastalFerry' ? 28 : 22, this.subject.distanceTo(camera.position));
       this.eye = this.subject.y;
       this.nose = 0;
       this.reset();
@@ -129,10 +131,13 @@ export class PhotoCamera {
     const cam = this.ctl.camera;
     const pos = cam.position.copy(this.subject);
     const d = this.direction;
-    // The outside tram view borrows the same lens as a window seat,
-    // but the passenger is visible behind the glass in this view.
-    const outsideTram = this.sim.activities.job?.kind === 'skyTram' && !this.ctl.tram.cabin;
-    this.hidePlayer = this.forward && !this.driver && !outsideTram;
+    // The outside ride views borrow the same lens as a window seat,
+    // but the passenger is visible from the tracking shot.
+    const job = this.sim.activities.job, trip = job?.kind;
+    const pitch = !this.forward && this.flying && job?.kind === 'coastalFerry'
+      ? Math.min(this.pitch, -ferryElevation(job, this.yaw)) : this.pitch;
+    const outside = (trip === 'skyTram' && !this.ctl.tram.cabin) || (trip === 'coastalFerry' && !this.ctl.ferry.onDeck);
+    this.hidePlayer = this.forward && !this.driver && !outside;
     const fromSeat = this.forward && (this.flying || this.driver);
     if (this.forward && this.driver) {
       this.driver.lens.frame(cam, this.driver.pan + this.yaw - this.viewYaw, this.driver.pitch + this.pitch - this.viewPitch);
@@ -150,13 +155,13 @@ export class PhotoCamera {
         pos.addScaledVector(d, this.reach(pos, d, this.nose));
       }
     } else {
-      const flat = Math.cos(this.pitch);
-      d.set(-Math.sin(this.yaw) * flat, -Math.sin(this.pitch), -Math.cos(this.yaw) * flat);
+      const flat = Math.cos(pitch);
+      d.set(-Math.sin(this.yaw) * flat, -Math.sin(pitch), -Math.cos(this.yaw) * flat);
       const reach = this.reach(pos, d, this.range);
       pos.addScaledVector(d, reach);
       this.hidePlayer = reach < 0.6;
     }
-    if (!fromSeat) cam.rotation.set(this.pitch, this.yaw + Math.PI, 0, 'YXZ');
+    if (!fromSeat) cam.rotation.set(pitch, this.yaw + Math.PI, 0, 'YXZ');
     if (!this.forward || !this.driver) cam.near = fromSeat ? this.saved.near : nearGrotto(this.sim.world, pos) ? PERCH_NEAR_PLANE : 0.1;
     const halfFov = fromSeat ? this.saved.fov / 2 : 29;
     cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(halfFov)) / this.zoom));

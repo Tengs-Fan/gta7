@@ -16,6 +16,8 @@ import {
 } from './constants';
 import { dockFence } from './dockFence';
 import { buildOffshore, type Offshore } from './offshore';
+import { hasSoundline } from './coastalFerry';
+import { addFerryDecks } from './ferryTerminals';
 import { GANGWAY, hasWestwind, WESTWIND } from './westwind';
 import { lakePlan } from './lakePlan';
 import { layRows, sharpestCorner, standOn, type Parcel } from './rows';
@@ -890,6 +892,8 @@ export function generateCity(seed: number = CITY_SEED, plan: StreetPlan = standi
     const rect = mkRect(x - GANGWAY.halfWidth, p.z + GANGWAY.end, x + GANGWAY.halfWidth, p.z + GANGWAY.apron);
     layout.decks.push({ name: p.name, rect, frame: IDENTITY, y: p.deck, bridge: false });
   }
+
+  if (hasSoundline(layout)) addFerryDecks(layout);
 
   // Final sanity: never leave NaN in generated data.
   for (const b of layout.buildings) {

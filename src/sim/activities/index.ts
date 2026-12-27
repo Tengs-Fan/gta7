@@ -6,11 +6,13 @@ import { slotSim } from '../slotView';
 import type { Sim } from '../sim';
 import type { StreetRunCourse } from '../streetRuns';
 import type { Place } from '../../world/shops';
+import { hasSoundline } from '../../world/coastalFerry';
 import { cabActivity } from './cab';
 import { rampageActivity } from './rampage';
 import { regattaActivity } from './regatta';
 import { beaconActivity } from './beaconRun';
 import { scrambleActivity } from './scramble';
+import { coastalFerryActivity } from './coastalFerry';
 import { skyTramActivity } from './skyTram';
 import { tramRunActivity } from './tramRun';
 import { highlineActivity } from './highline';
@@ -89,6 +91,7 @@ registerActivity(beaconActivity);
 registerActivity(monorailActivity);
 registerActivity(westwindActivity);
 registerActivity(skyTramActivity);
+registerActivity(coastalFerryActivity);
 registerActivity(hillClimbActivity);
 registerActivity(scrambleActivity);
 registerActivity(seawallActivity);
@@ -103,6 +106,8 @@ export class Activities {
   job: Job | null = null;
   /** Which rope will next take a cabin uphill, and when the last crossing ends. */
   tram?: { up: number; arrival: number };
+  /** Start of the Soundline timetable, reset by waiting for or skipping a crossing. */
+  ferryEpoch?: number;
   /**
    * Set by the game each frame: the player's last way out of a vehicle may yet be undone. FIXMYRIDE puts him back in
    * the seat its own F got him out of, and that F acts at once (see exitAtStake in game.ts), so a taxi or vigilante job
@@ -115,6 +120,7 @@ export class Activities {
   private readonly others = new Map<number, { host: ActivityHost; job: Job | null }>();
 
   constructor(private readonly sim: Sim) {
+    if (!sim.multiplayer && hasSoundline(sim.world.layout)) this.ferryEpoch = 0;
     const self = this;
     this.host = {
       sim,
@@ -265,6 +271,10 @@ export class Activities {
   /** Only offered at a pier. Each end names the other in its prompt. */
   boardFlight(from: string): boolean {
     return westwindActivity.start(this.host, this.sim.player, null, from);
+  }
+
+  boardFerry(leg: string): boolean {
+    return coastalFerryActivity.start(this.host, this.sim.player, null, leg);
   }
 
   boardTram(from: string): boolean {

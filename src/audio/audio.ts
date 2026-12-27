@@ -56,6 +56,8 @@ import { NodeTally } from './tally';
 import { galleryLevel, InsidePassage } from './tideglass';
 import { SkyTramVoice } from './skyTram';
 import { SwimmerSounds, type Stroke } from './swimmer';
+import { SoundlineVoice } from './soundline';
+import { soundlineAt } from '../world/coastalFerry';
 import { WestwindVoice } from './westwind';
 import { softGroundAt } from '../render/city/verges';
 import { PA_RANGE, TrainVoice, type Hearing } from './trainVoice';
@@ -136,6 +138,7 @@ export class AudioEngine {
   private ambience: Ambience | null = null;
   private falls: FallsVoice | null = null;
   private gallery: InsidePassage | null = null;
+  private ferry: SoundlineVoice | null = null;
   private westwind: WestwindVoice | null = null;
   private skyTram: SkyTramVoice | null = null;
   private kestrel: KestrelSound | null = null;
@@ -1507,7 +1510,8 @@ export class AudioEngine {
     const job = inGame && this.localPlayerId === 0 ? sim.activities.job : null;
     const flight = job?.kind === 'westwind' ? job.pose : null;
     const tram = job?.kind === 'skyTram' ? job : null;
-    this.inVehicle = !!pv || !!flight || !!tram;
+    const aboard = job?.kind === 'coastalFerry';
+    this.inVehicle = !!pv || !!flight || !!tram || aboard;
     const audible = !this.paused && this.volumes.master && this.volumes.sfx;
     const lamp = sim.missions.active?.lamp;
     const nearGenerator = inGame && audible && lamp?.x === MAST.x && lamp.z === MAST.z &&
@@ -1522,6 +1526,15 @@ export class AudioEngine {
       if (inGame && audible) this.swimmers.play(this.me(sim).character.id, this.subtitleTimer > 0);
       else this.swimmers.clear();
     }
+    const epoch = sim.activities.ferryEpoch;
+    const coast = this.listener.z > 140 && this.listener.x < -30;
+    const vessel = inGame && audible && epoch !== undefined && (aboard || coast)
+      ? (aboard ? job : soundlineAt(sim.time - epoch)) : null;
+    const ear = vessel && this.spatial(vessel.pose.x, vessel.pose.y + 2, vessel.pose.z, 20, 158);
+    if (vessel && ear) {
+      this.ferry ??= new SoundlineVoice(this.ctx!, this.vehicleBus, this.noise, this.nodes, vessel);
+      this.ferry.update(t, vessel, ear, aboard, this.subtitleTimer > 0);
+    } else if (this.ferry) this.leaveFerry();
     if (tram && audible) {
       this.skyTram ??= new SkyTramVoice(this.ctx!, this.vehicleBus, this.noise, this.nodes);
       this.skyTram.update(t, tram, this.listener.yaw, this.subtitleTimer > 0);
@@ -1693,6 +1706,7 @@ export class AudioEngine {
     this.leaveFalls();
     this.leaveGallery();
     this.leaveFlight();
+    this.leaveFerry();
     this.leaveTram();
     this.leaveKestrel();
   }
@@ -1701,6 +1715,11 @@ export class AudioEngine {
     this.kestrel?.close();
     this.kestrel = null;
     this.ambFrame.kestrel = undefined;
+  }
+
+  private leaveFerry(): void {
+    this.ferry?.close();
+    this.ferry = null;
   }
 
   private leaveTram(): void {
