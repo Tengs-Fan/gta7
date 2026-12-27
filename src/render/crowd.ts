@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { WeatherState } from '../sim/weather';
 import type { CoverMap } from './rainCover';
+import { PropBatch } from './passRange';
 import { umbrellaGeometry } from './rainUmbrella';
 import { rainOnClothes } from './people/wetClothes';
 import { CUP_GRIP, elmAtWork, ElmHands } from './people/elmHands';
@@ -1502,7 +1503,11 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       const held = (name && PARENTED[name]) || null;
       const parent = held ? ([0, 1, 2].map(() => new Float32Array(count * 4)) as [Float32Array, Float32Array, Float32Array]) : undefined;
       parent?.forEach((rows, k) => geo.setAttribute(`instanceParent${k}`, new THREE.InstancedBufferAttribute(rows, 4).setUsage(THREE.DynamicDrawUsage)));
-      const mesh = new THREE.InstancedMesh(geo, mat(geo.hasAttribute('color'), shaped, paint, held, kinds), count);
+      // A lamp, sun cascade or rear view often misses a whole row of held props.
+      // The umbrella's bounds include both shapes. Keep the shader-posed limbs
+      // and guns out of this test: their geometry can move beyond its bounds.
+      const Batch = name || geo.hasAttribute('aPart') ? THREE.InstancedMesh : PropBatch;
+      const mesh = new Batch(geo, mat(geo.hasAttribute('color'), shaped, paint, held, kinds), count);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.customDepthMaterial = kinds ? depthKinds : shaped ? depthShaped : held ? depthHeld.get(held)! : depth;
       mesh.castShadow = true;

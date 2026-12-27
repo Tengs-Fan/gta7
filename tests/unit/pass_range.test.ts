@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LodBatch, LOD_CELL } from '../../src/render/city/kitLod';
 import { hasPassRange, PropBatch, skipEmptyDraws } from '../../src/render/passRange';
 import { VehiclePartBatches } from '../../src/render/vehicleBatches';
+import { installCanvasStubs } from '../support/canvasStub';
 
 function view(x: number): THREE.Camera {
   const camera = new THREE.OrthographicCamera(-4, 4, 4, -4, 0.1, 10);
@@ -39,6 +40,74 @@ describe('draw ranges for individual cameras', () => {
     expect(draw).toHaveBeenNthCalledWith(1, camera, scene, geometry, material, mesh, group);
     expect(draw).toHaveBeenNthCalledWith(2, camera, scene, geometry, material, batch, group);
     expect(draw.mock.contexts[0]).toBe(renderer);
+  });
+
+  it('keeps held objects in the right views after a turn or a step, including the open canopy', async () => {
+    installCanvasStubs();
+    const { CrowdView } = await import('../../src/render/crowd');
+    const crowd = new CrowdView();
+    const at = (x: number) => new THREE.Matrix4().makeTranslation(x, 0, 0);
+    for (const name of ['carried', 'held-umbrella', 'held-phone', 'held-reading']) {
+      const mesh = crowd.group.getObjectByName(name);
+      if (!(mesh instanceof PropBatch)) throw new Error(name);
+      mesh.count = 2;
+      mesh.setMatrixAt(0, at(0));
+      mesh.setMatrixAt(1, at(40));
+      for (const [x, visible] of [[0, 1], [40, 2], [90, 0]] as const) {
+        expect(mesh.selectRange(view(x))).toBe(visible > 0);
+        expect(mesh.count).toBe(visible);
+        mesh.restoreRange();
+        expect(mesh.count).toBe(2);
+      }
+      mesh.setMatrixAt(1, at(-1));
+      expect(mesh.selectRange(view(0))).toBe(true);
+      expect(mesh.count).toBe(2);
+      mesh.restoreRange();
+    }
+    const canopy = crowd.canopies.geometry;
+    const open = canopy.getAttribute('positionB'), point = new THREE.Vector3();
+    for (let i = 0; i < open.count; i++) {
+      expect(canopy.boundingSphere!.containsPoint(point.fromBufferAttribute(open, i))).toBe(true);
+    }
+    expect(hasPassRange(crowd.group.getObjectByName('character-hand')!)).toBe(false);
+  });
+
+  it('keeps one uniform set per part material until the last shape retires', () => {
+    const parts = new VehiclePartBatches(), identity = new THREE.Matrix4();
+    const source = new THREE.MeshStandardMaterial(), other = source.clone();
+    const tyre = new THREE.BoxGeometry(), light = new THREE.BoxGeometry();
+    const add = (g: THREE.BufferGeometry, m = source) => parts.add(g, m, identity, { tinted: true }, m.color);
+    parts.begin();
+    add(tyre);
+    add(light);
+    add(light, other);
+    parts.add(light, other, identity, { receiveShadow: true });
+    parts.end();
+    const used = () => parts.group.children.filter(m => m.visible) as THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
+    const [a, b, c, d] = used();
+    const shared = a!.material;
+    expect(shared).toBe(b!.material);
+    expect(shared).not.toBe(source);
+    expect(shared).not.toBe(c!.material);
+    expect(c!.material).not.toBe(d!.material);
+    const disposed = vi.fn();
+    shared.addEventListener('dispose', disposed);
+    tyre.dispose();
+    parts.begin();
+    source.roughness = 0.28;
+    for (let i = 0; i < 40; i++) add(light);
+    parts.end();
+    expect(used()[0]!.material).toBe(shared);
+    expect(shared.roughness).toBe(0.28);
+    expect(disposed).not.toHaveBeenCalled();
+    expect(parts.takeRetired()).toHaveLength(0);
+    source.dispose();
+    parts.begin();
+    expect(parts.takeRetired()).toEqual([shared]);
+    parts.dispose();
+    expect(disposed).toHaveBeenCalledTimes(1);
+    light.dispose();
+    other.dispose();
   });
 
   it('drops distant car parts from a short pass and follows moving parts through a resize', () => {

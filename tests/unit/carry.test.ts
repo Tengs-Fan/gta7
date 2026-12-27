@@ -64,7 +64,17 @@ describe('what people carry', () => {
   it('is one small mesh, each vertex of one kind, every kind the size of the thing', () => {
     const g = carriedGeometry();
     const [p, k] = [g.getAttribute('position'), g.getAttribute('aKind')];
-    expect(p.count / 3).toBeLessThan(4500);
+    const index = g.index!;
+    expect(index.count / 3).toBeLessThan(4500);
+    expect(p.count).toBeLessThan(index.count / 2);
+    // Every face must still select exactly one item, including the paper bag's flat faces.
+    const present = new Set<number>();
+    for (let i = 0; i < index.count; i += 3) {
+      const kind = k.getX(index.getX(i));
+      if (k.getX(index.getX(i + 1)) !== kind || k.getX(index.getX(i + 2)) !== kind) throw new Error('mixed load');
+      present.add(kind);
+    }
+    expect(present).toEqual(new Set(Object.values(KIND)));
     const boxes = Object.values(KIND).map(() => new THREE.Box3());
     for (let i = 0; i < p.count; i++) boxes[k.getX(i)]!.expandByPoint(new THREE.Vector3().fromBufferAttribute(p, i));
     const size = boxes.map((b) => b.getSize(new THREE.Vector3()));

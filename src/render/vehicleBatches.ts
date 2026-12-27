@@ -40,7 +40,7 @@ interface Bucket {
   lamps: boolean;
   /** The part geometry the instances draw (the mesh draws it through a geometry of its own, see wrap). */
   geometry: THREE.BufferGeometry;
-  /** The part material the instances draw, and the bucket's own copy of it that the mesh is drawn with. */
+  /** The original part material and the fade-capable copy drawn by the batches. */
   source: THREE.Material;
   material: THREE.Material;
   key: string;
@@ -85,7 +85,7 @@ if ( vInstanceFade < 1.0 && partBayer4( gl_FragCoord.xy ) >= vInstanceFade ) dis
 /** One key for every bucket's copy, so a bucket made mid-game draws with a program its kind already compiled. */
 const PART_PROGRAM_KEY = 'vehicle-part-fade';
 
-/** The bucket's copy of a part material: the same surface, with the per-instance fade. */
+/** The batches' copy of a part material: the same surface, with the per-instance fade. */
 function partMaterial(source: THREE.Material): THREE.Material {
   const m = source.clone();
   const own = source.onBeforeCompile;
@@ -98,7 +98,7 @@ function partMaterial(source: THREE.Material): THREE.Material {
   return m;
 }
 
-/** Keeps a bucket's copy in step with what the views (and local reflections) do to the part material. */
+/** Keeps the copy in step with what the views (and local reflections) do to the part material. */
 function syncMaterial(to: THREE.Material, from: THREE.Material): void {
   to.opacity = from.opacity;
   to.visible = from.visible;
@@ -175,15 +175,19 @@ function release(g: THREE.BufferGeometry, part: THREE.BufferGeometry): void {
   g.dispose();
 }
 
-const styleKey = (s: PartStyle): string => `${s.receiveShadow ? 'r' : ''}${s.castShadow ? 'c' : ''}${s.tinted ? 't' : ''}${s.first ? 'f' : ''}`;
 /** A style as a number (0..15), for finding a bucket without building its key. */
 const styleBits = (s: PartStyle): number => (s.receiveShadow ? 1 : 0) | (s.castShadow ? 2 : 0) | (s.tinted ? 4 : 0) | (s.first ? 8 : 0);
+// A burnt rim and body can have the same source but use different instanced-colour shader variants.
+const materialKey = (m: THREE.Material, s: PartStyle): string => `${m.uuid}:${styleBits(s)}`;
 const NO_STYLE: PartStyle = {};
 
 export class VehiclePartBatches {
   readonly group = new THREE.Group();
   /** Buckets drawing a part's own (shared) material, by geometry, material and style. */
   private readonly shared = new Map<string, Bucket>();
+  /** Different shapes of tyre, rim, distant paint etc. use the same surface.
+   * Give them one material ID so three can keep its uniforms between draws. */
+  private readonly copies = new Map<string, { material: THREE.Material; users: number }>();
   /**
    * The same by the objects themselves (geometry, then material, then style bits), so a frame's thousands of adds find
    * theirs without building a key string from two ids each (22 KB of strings a frame on a street).
@@ -241,7 +245,7 @@ export class VehiclePartBatches {
     let b = byStyle[bits];
     // (A retired bucket is no longer among the shared ones.)
     if (!b || this.shared.get(b.key) !== b) {
-      const key = `${geometry.uuid}:${material.uuid}:${styleKey(style)}`;
+      const key = `${geometry.uuid}:${materialKey(material, style)}`;
       b = this.shared.get(key);
       if (!b) {
         b = this.bucket(geometry, material, style, false, key);
@@ -386,7 +390,6 @@ export class VehiclePartBatches {
     this.shared.delete(b.key);
     this.buckets = null;
     this.free(b);
-    this.retired.push(b.material);
   }
 
   private free(b: Bucket): void {
@@ -395,7 +398,13 @@ export class VehiclePartBatches {
     this.group.remove(b.mesh);
     b.mesh.dispose();
     release(b.mesh.geometry, b.geometry);
-    if (!b.lamps) b.material.dispose();
+    if (b.lamps) return;
+    const key = materialKey(b.source, b.style);
+    if (--this.copies.get(key)!.users === 0) {
+      this.copies.delete(key);
+      b.material.dispose();
+      this.retired.push(b.material);
+    }
   }
 
   /** The per-instance attributes of a bucket. */
@@ -409,7 +418,14 @@ export class VehiclePartBatches {
   }
 
   private bucket(geometry: THREE.BufferGeometry, source: THREE.Material, style: PartStyle, lamps: boolean, key: string): Bucket {
-    const material = lamps ? source : partMaterial(source);
+    let material = source;
+    if (!lamps) {
+      const id = materialKey(source, style);
+      let copy = this.copies.get(id);
+      if (!copy) this.copies.set(id, (copy = { material: partMaterial(source), users: 0 }));
+      copy.users++;
+      material = copy.material;
+    }
     const b: Bucket = { mesh: this.instanced(geometry, material, START_CAPACITY, style, lamps), n: 0, capacity: START_CAPACITY, style, lamps, geometry, source, material, key, onGone: () => {} };
     if (!lamps) {
       b.onGone = () => this.retiring.add(b);

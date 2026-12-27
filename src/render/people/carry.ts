@@ -229,21 +229,27 @@ export function carriedGeometry(): THREE.BufferGeometry {
   add(KIND.bowl, [0.032, 0.223, 0.18], new THREE.CylinderGeometry(0.098, 0.093, 0.012, 12, 1, true).translate(0, 0.022, 0));
   add(KIND.bowl, [0.72, 0.155, 0.03], new THREE.CircleGeometry(0.093, 12).rotateX(-Math.PI / 2).translate(0, 0.043, 0));
 
-  const [pos, normal, colour, kinds]: number[][] = [[], [], [], []];
+  // Retain the parts' indices. Every load draws this whole batch, and the
+  // vertex shader still runs for the kinds it folds away.
+  const pos: number[] = [], normal: number[] = [], colour: number[] = [], kinds: number[] = [], index: number[] = [];
   for (const { g, kind, shade } of parts) {
-    const flat = g.index ? g.toNonIndexed() : g;
-    pos!.push(...flat.getAttribute('position').array);
-    normal!.push(...flat.getAttribute('normal').array);
-    for (let i = 0; i < flat.getAttribute('position').count; i++) {
-      colour!.push(shade.r, shade.g, shade.b);
-      kinds!.push(kind);
+    const first = kinds.length;
+    const p = g.getAttribute('position');
+    pos.push(...p.array);
+    normal.push(...g.getAttribute('normal').array);
+    for (let i = 0; i < p.count; i++) {
+      colour.push(shade.r, shade.g, shade.b);
+      kinds.push(kind);
     }
+    if (g.index) for (const i of g.index.array) index.push(first + i);
+    else for (let i = 0; i < p.count; i++) index.push(first + i);
   }
   const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos!, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(normal!, 3));
-  out.setAttribute('color', new THREE.Float32BufferAttribute(colour!, 3));
-  out.setAttribute('aKind', new THREE.Float32BufferAttribute(kinds!, 1));
+  out.setIndex(index);
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3));
+  out.setAttribute('aKind', new THREE.Float32BufferAttribute(kinds, 1));
   return out;
 }
 
