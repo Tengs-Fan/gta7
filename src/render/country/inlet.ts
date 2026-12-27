@@ -4,9 +4,10 @@ import { Rng } from '../../core/rng';
 import { CURB_H, SEABED_Y, WATER_Y } from '../../world/constants';
 import { PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
 import {
-  INLET_BANK, INLET_BOX, INLET_EDGE, INLET_JUNCTIONS, INLET_LAND, INLET_PROMENADE,
+  INLET_BANK, INLET_BOX, INLET_EDGE, INLET_JUNCTIONS, INLET_LAND, INLET_PROMENADE, INLET_SHORES,
   INLET_SLIPS, inletKerbs, inletLawn, SILOS, TIDEGLASS,
 } from '../../world/country/inlet';
+import { YARD_LINE } from '../../world/country/inletRoads';
 import { reversed } from '../../world/outline';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, type RGB } from '../geo';
@@ -49,12 +50,18 @@ function wall(g: GeoBuilder, points: ArrayLike<number>, low: number): void {
 export function inletSurfaces(): { base: THREE.BufferGeometry; pavement: THREE.BufferGeometry } {
   const base = new GeoBuilder();
   pave(base, INLET_LAND, 0);
-  wall(base, INLET_EDGE, SEABED_Y);
+  for (const shore of INLET_SHORES) wall(base, shore, SEABED_Y);
   const sidewalk = new GeoBuilder();
   const { outer, blocks } = inletKerbs(5);
-  const rim = [-3303, 256, ...reversed(outer), -3313, 256];
-  pave(sidewalk, [...INLET_EDGE, -3268, 256, ...rim, -3658, 256], CURB_H);
-  wall(sidewalk, rim, 0);
+  // Splitting at the four through kerbs keeps both roads open across
+  // the join. The middle strip continues between the two yard streets.
+  const a = outer.indexOf(YARD_LINE.z) + 1, b = outer.lastIndexOf(YARD_LINE.z) - 1;
+  const west = [-3313, 256, ...outer.slice(0, a)], east = [...outer.slice(b), -3303, 256];
+  const middle = outer.slice(a, b);
+  pave(sidewalk, [...INLET_SHORES[0]!, ...reversed(west), -3658, 256], CURB_H);
+  pave(sidewalk, [...INLET_SHORES[1]!, -3268, 256, ...reversed(east)], CURB_H);
+  pave(sidewalk, middle, CURB_H);
+  for (const rim of [west, middle, east]) wall(sidewalk, reversed(rim), 0);
   for (const p of blocks) {
     pave(sidewalk, p, CURB_H);
     wall(sidewalk, [...p, p[0]!, p[1]!], 0);
@@ -100,6 +107,7 @@ function banks(g: GeoBuilder): PassRock[] {
   let along = 0, next = 0;
   for (let i = 2; i < p.length; i += 2) {
     const x = p[i - 2]!, z = p[i - 1]!, bx = p[i]!, bz = p[i + 1]!;
+    if (z === YARD_LINE.z && bz === YARD_LINE.z) continue;
     const len = Math.hypot(bx - x, bz - z);
     const dx = (bx - x) / len, dz = (bz - z) / len;
     const cliff = INLET_BANK[i / 2 - 1] === 'rock';
@@ -119,7 +127,7 @@ function banks(g: GeoBuilder): PassRock[] {
   for (const s of INLET_SLIPS) for (const x of [s.minX + 0.36, s.maxX - 0.36]) {
     for (const z of [s.minZ + 0.45, s.minZ + 8]) mooring(g, x, z);
   }
-  return rocks.filter(p => p.z < 490 || Math.min(Math.abs(p.x + 3564), Math.abs(p.x + 3428)) > 10);
+  return rocks;
 }
 
 export function buildInlet(view: CountryView): void {

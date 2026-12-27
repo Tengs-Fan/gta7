@@ -7,9 +7,8 @@ import { Exploration } from '../../src/ui/exploration';
 import { regionName } from '../../src/ui/hud';
 import { gpsRoute } from '../../src/ui/mapRender';
 import { CURB_H } from '../../src/world/constants';
-import { westBridgeAt, westRise } from '../../src/world/country/westBridges';
 import {
-  SOUTHBANK, WEST_BLOCKS, WEST_BOX, WEST_BRIDGES, WEST_JUNCTIONS, WEST_PARKING, WEST_ROADS, onWestCity, westShore,
+  SOUTHBANK, WEST_BLOCKS, WEST_BOX, YARD_STREETS, WEST_JUNCTIONS, WEST_PARKING, WEST_ROADS, onWestCity, westShore,
 } from '../../src/world/country/westCity';
 import { MARKET } from '../../src/world/country/westPlaza';
 import { onSouthLookout, SEAWALL_LENGTH, SEAWALL_LINE, SEAWALL_WALK } from '../../src/world/country/westSeawall';
@@ -35,14 +34,14 @@ describe('Southbank · both banks of the harbour share one street network', () =
     const out = reach(edges), back = reach(reverse);
     const lanes = roads.lanes.filter(l => rectContains(WEST_BOX, l.sx, l.sz) || rectContains(WEST_BOX, l.ex, l.ez));
     expect(lanes).toHaveLength(WEST_ROADS.reduce((n, r) => n + 2 * r.radii.length, 0));
-    expect(WEST_BLOCKS).toHaveLength(23);
+    expect(WEST_BLOCKS).toHaveLength(31);
     for (const l of lanes) {
       expect(out.has(l.id) && back.has(l.id)).toBe(true);
       expect(l.length).toBeGreaterThan(6);
       for (let s = 0; s <= l.length; s++) {
-        const x = laneX(l, s), z = laneZ(l, s), span = westBridgeAt(x, z);
+        const x = laneX(l, s), z = laneZ(l, s);
         expect(w.isOnRoad(x, z) && w.isFree(x, z, 1.5), [x, z].join()).toBe(true);
-        expect(w.groundHeight(x, z)).toBeCloseTo(span ? westRise(span, z) : 0, 5);
+        expect(w.groundHeight(x, z)).toBeCloseTo(0, 5);
       }
     }
   });
@@ -52,13 +51,13 @@ describe('Southbank · both banks of the harbour share one street network', () =
     const seen = new Set([w.walk.nearestNode(-3315.5, 208.5)]);
     for (const id of seen) for (const edge of nodes[id]!.edges) seen.add(edge.to);
     const crossings = new Set<number>();
-    let bridges = 0;
+    const approaches: number[] = [];
     for (const n of nodes) {
       if (!rectContains(WEST_BOX, n.x, n.z)) continue;
       expect(seen.has(n.id) && n.edges.length >= 2).toBe(true);
       for (const e of n.edges) {
         const q = nodes[e.to]!;
-        if (q.z < WEST_BOX.minZ) bridges++;
+        if (q.z < WEST_BOX.minZ) approaches.push(q.x);
         else if (n.id > q.id) continue;
         if (e.crosswalk) {
           expect(e.length).toBeCloseTo(15);
@@ -69,12 +68,16 @@ describe('Southbank · both banks of the harbour share one street network', () =
         for (let i = 0; i <= e.length; i++) {
           const x = n.x + (q.x - n.x) * i / e.length, z = n.z + (q.z - n.z) * i / e.length;
           expect(w.isFree(x, z, 0.35), [x, z].join()).toBe(true);
-          const span = westBridgeAt(x, z);
-          if (!e.crosswalk) expect(w.groundHeight(x, z)).toBeCloseTo(CURB_H + (span ? westRise(span, z) : 0), 5);
+          if (!e.crosswalk) expect(w.groundHeight(x, z)).toBeCloseTo(CURB_H, 5);
         }
       }
     }
-    expect(bridges).toBe(4);
+    // In order from the western seawall, pass the Kiln Lane pavements,
+    // the two walks under the gantries, Keel St and the eastern seawall.
+    approaches.sort((a, b) => a - b);
+    expect(approaches.slice(1, -1)).toEqual([-3571.5, -3556.5, -3500, -3492, -3435.5, -3420.5]);
+    expect(approaches[0]).toBeLessThan(-3600);
+    expect(approaches.at(-1)).toBeGreaterThan(-3400);
     expect(crossings.size).toBe(WEST_JUNCTIONS.length);
   });
 
@@ -162,7 +165,7 @@ describe('Southbank · both banks of the harbour share one street network', () =
     }
   });
 
-  it('shows the neighbourhood and market only after exploration, with a single label run per continuous bridge route', () => {
+  it('shows the neighbourhood and market only after exploration, with a single label run per through street', () => {
     expect(regionName(SOUTHBANK)).toBe('WEST COAST');
     const chart = new Exploration(w), names = mapPlaces(w), runs = streetRuns(w);
     const market = names.find(n => n.text === 'Southbank Market')!;
@@ -171,16 +174,16 @@ describe('Southbank · both banks of the harbour share one street network', () =
     chart.visit(MARKET.photo);
     expect(chart.known(market)).toBe(true);
     expect(runs.find(r => r.name === 'Southbank Seawall')?.pts).toEqual(Array.from(SEAWALL_WALK));
-    for (const b of WEST_BRIDGES) {
+    for (const b of YARD_STREETS) {
       const matching = runs.filter(r => r.name === b.road.name);
       expect(matching).toHaveLength(1);
       expect(matching[0]!.avenue).toBe(true);
       for (const dir of [1, -1]) {
         const s = new Sim({ world: w, ambient: false, police: false });
-        const x = b.x - dir * 2, approach = b.rect.minZ - 39;
+        const x = b.x - dir * 2, approach = b.z - 29;
         placeInCar(s, s.spawnVehicle('sports', x, dir > 0 ? approach : 808, dir > 0 ? 0 : Math.PI));
         const route = gpsRoute(s, x, dir > 0 ? 808 : approach, 0, true);
-        const middle = (b.rect.minZ + b.rect.maxZ) / 2;
+        const middle = b.crossing[1];
         expect(nearestOnLine(route.flatMap(p => [p.x, p.z]), b.x, middle).d).toBeLessThan(0.1);
         expect(nearestOnLine(matching[0]!.pts, b.x, middle).d).toBeLessThan(0.1);
       }

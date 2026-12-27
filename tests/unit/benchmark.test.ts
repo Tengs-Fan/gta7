@@ -150,7 +150,7 @@ describe('High graphics test', () => {
       expect(labels).toHaveLength(COUNT);
       expect(labels.slice(-9, -5)).toEqual(['driver-east-elm', 'driver-narrows', 'crown-drive', 'opal-lake']);
       expect(labels).toEqual(expect.arrayContaining(['kestrel-drive', 'kestrel-tram', 'kestrel-lodge']));
-      expect(labels.filter(l => l.startsWith('southbank-'))).toEqual(['southbank-bridge', 'southbank-hall', 'southbank-rain', 'southbank-drive']);
+      expect(labels.filter(l => l.startsWith('southbank-'))).toEqual(['southbank-yard', 'southbank-hall', 'southbank-rain', 'southbank-drive']);
       expect(labels.filter(l => l.startsWith('flight-'))).toHaveLength(5);
       expect(sim.activities.busy).toBe(false);
     } finally {

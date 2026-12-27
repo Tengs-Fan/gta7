@@ -35,7 +35,7 @@ const streets: Stop[] = [
   ['tideglass-rain', 'Tideglass in rain', -3282, 308, 1.91, 20, 'rain'],
   ['inside-passage', 'Inside Passage', -3249, 298, Math.PI / 2, 21],
   ['narrows-drive', 'Cedar Narrows drive', -3037, 114, -Math.PI / 2, 18],
-  ['southbank-bridge', 'Southbank · Keel Street', -3429.9, 632, 0, 8, 'clear', 0.095],
+  ['southbank-yard', 'Southbank · Rivet Yard', -3496, 639, 0, 8, 'clear', 0.025],
   ['southbank-hall', 'Southbank · farmers’ market', -3496, 769, 0, 13, 'clear', 0.035],
   ['southbank-rain', 'Southbank · Cordage Avenue', -3398, 843.8, -1.45, 20, 'rain', 0.035],
   ['southbank-drive', 'Southbank · Douglas Avenue', -3446, 943.75, -Math.PI / 2, 16],

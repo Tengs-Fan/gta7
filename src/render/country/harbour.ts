@@ -9,7 +9,7 @@ import type { CountryView } from './index';
 import { buildRavenHead } from './raven';
 import { buildInlet } from './inlet';
 import { buildWestCity } from './westCity';
-import { buildWestBridges } from './westBridges';
+import { buildRivetYard } from './rivetYard';
 import { buildNarrows } from './narrows';
 import { buildCedarGardens } from './cedarGardens';
 import { buildCedarPier } from './cedarPier';
@@ -61,7 +61,7 @@ export function buildHarbour(view: CountryView): void {
   buildRavenHead(view);
   buildInlet(view);
   buildWestCity(view);
-  buildWestBridges(view);
+  buildRivetYard(view);
   buildNarrows(view);
   buildCedarPier(view);
   const walls = buildHarbourTowers(view, harbourBuildings);

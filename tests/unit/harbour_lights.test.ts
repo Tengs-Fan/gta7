@@ -126,6 +126,30 @@ describe('Beacon Run, the Marine Works night shift', () => {
     view.dispose();
   });
 
+  it('keeps a navigable line clear of the Southbank seawall and world edges on either side of the lights', () => {
+    const w = world();
+    const { worldMinX, worldMaxZ } = w.layout.bounds;
+    // A pilot can aim for either buoy, then overshoot by a boat length on the outside of a bend.
+    let depth = Infinity, margin = Infinity;
+    const start = BEACONS.findIndex(g => g.label === 'South cove');
+    const end = BEACONS.findIndex(g => g.label === 'Foundry bend');
+    expect(end).toBeGreaterThan(start);
+    for (let i = start; i < end; i++) {
+      const a = BEACONS[i]!, b = BEACONS[i + 1]!;
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const length = Math.hypot(dx, dz);
+      const side = Math.max(a.radius, b.radius) + 6;
+      for (let d = 0; d <= length; d += 2) for (const off of [-side, 0, side]) {
+        const x = a.x + (dx * d - dz * off) / length;
+        const z = a.z + (dz * d + dx * off) / length;
+        depth = Math.min(depth, w.waterDepth(x, z, WATER_Y));
+        margin = Math.min(margin, x - worldMinX, worldMaxZ - z);
+      }
+    }
+    expect(depth).toBeGreaterThan(4);
+    expect(margin).toBeGreaterThan(10);
+  });
+
   it('ends without paying on a lost boat, exit, overtime or a jump across the route', () => {
     for (const cause of ['lost', 'exit', 'time', 'jump']) {
       const { sim, boat } = atPier();
@@ -167,7 +191,7 @@ describe('Beacon Run, the Marine Works night shift', () => {
     boat.speed = 0;
     sim.activities.update(DT);
     expect(sim.activities.busy).toBe(false);
-    expect(sim.progress.money).toBe(money + 660);
+    expect(sim.progress.money).toBe(money + 900);
     step(sim, DT, input({ enterExit: true }));
     step(sim, 1);
     expect(rectContains(INLET_SLIPS[0]!, sim.player.pos.x, sim.player.pos.z)).toBe(true);
@@ -204,7 +228,7 @@ describe('Beacon Run, the Marine Works night shift', () => {
     expect(boat.health).toBe(boat.spec.health);
     expect(job.elapsed < BEACON_FAST).toBe(limit === 24);
     expect(boat.speed).toBeLessThan(2);
-    expect(pay).toEqual([limit === 24 ? 1100 : 900]);
+    expect(pay).toEqual([limit === 24 ? 1340 : 1140]);
     expect(sim.progress.money).toBe(money + pay[0]!);
     step(sim, 0.5);
     step(sim, DT, input({ enterExit: true }));

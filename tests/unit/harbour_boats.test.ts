@@ -41,7 +41,7 @@ describe('Cedar Harbour speedboat', () => {
     for (const [x, z, name] of [
       [-3771, 100, CEDAR_PIER], [-3708, 70, CEDAR_PIER], [-3792, -307, 'Raven Head'],
       [-3158, 50, 'Cedar Harbour'], [-3158, 116, 'Cedar Narrows Bridge'], [-3152, 153, 'Cedar Harbour'],
-      [-3402, 646, 'Kiln Point'], [-3700, 302, 'Glass Inlet'], [676, 44, 'Saint-Azur Bay'],
+      [-3127, 519, 'Kiln Point'], [-3508, 1116, 'Southbank'], [-3700, 302, 'Glass Inlet'], [676, 44, 'Saint-Azur Bay'],
     ] as const) expect(w.zoneName(x, z), [x, z].join(', ')).toBe(name);
   });
 
@@ -75,15 +75,16 @@ describe('Cedar Harbour speedboat', () => {
     expect(pins(sim)).toHaveLength(1);
   });
 
-  it('rounds Raven Head, sails through the Narrows and past Kiln Point, then docks back where it started', () => {
+  it('rounds Raven Head, sails through the Narrows and around Southbank, then docks back where it started', () => {
     const { sim, boat, boardOrExit } = atPier();
     boardOrExit();
     step(sim, 5, () => behind(sim.player, { throttle: 1 }));
     expect(pins(sim)).toHaveLength(0);
     const course = [
       [-3778, -330], [-3718, -438], [-3618, -476], [-3398, -476], [-3258, -397], [-3208, -278], [-3208, -86],
-      [-3162, 42], [-3134, 192], [-3118, 303], [-3138, 420], [-3185, 567], [-3288, 641], [-3478, 660],
-      [-3698, 578], [-3768, 492], [-3778, 278], [-3778, 184],
+      [-3162, 42], [-3134, 192], [-3118, 303], [-3138, 420], [-3127, 540], [-3031, 625], [-2980, 788],
+      [-2981, 976], [-3052, 1097], [-3215, 1114], [-3536, 1118], [-3700, 1093], [-3782, 984], [-3793, 791],
+      [-3760, 605], [-3768, 492], [-3778, 278], [-3778, 184],
     ] as const;
     const health = boat.health;
     for (const [x, z] of course) {

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
 import {
-  BASIN_WALK, COAST_GARDENS, SEAWALL_ACCESS, SEAWALL_DECK_Y, SEAWALL_LENGTH, SEAWALL_LINE, SOUTH_LOOKOUTS,
+  BASIN_WALK, MILL_WALK, COAST_GARDENS, SEAWALL_ACCESS, SEAWALL_DECK_Y, SEAWALL_LENGTH, SEAWALL_LINE, SOUTH_LOOKOUTS,
 } from '../../world/country/westSeawall';
 import { lineCum, offsetLine } from '../../world/outline';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
@@ -168,13 +168,15 @@ function cycleway(trim: GeoBuilder): THREE.BufferGeometry {
 
 function access(g: GeoBuilder, trim: GeoBuilder, outer: Float64Array, height: number): void {
   const y = CURB_H + 0.009;
-  const path = BASIN_WALK;
-  const l = offsetLine(path, -1.25), r = offsetLine(path, 1.25);
-  const cum = lineCum(path), u = LANE_U * 3.02 / 6.2;
-  for (let i = 2; i < path.length; i += 2) {
-    const a = cum[i / 2 - 1]! / MAX_TILE, b = cum[i / 2]! / MAX_TILE;
-    g.quad(l[i - 2]!, y, l[i - 1]!, r[i - 2]!, y, r[i - 1]!,
-      r[i]!, y, r[i + 1]!, l[i]!, y, l[i + 1]!, [0, a, u, a, u, b, 0, b]);
+  const u = LANE_U * 3.02 / 6.2;
+  for (const path of [BASIN_WALK, MILL_WALK]) {
+    const l = offsetLine(path, -1.25), r = offsetLine(path, 1.25);
+    const cum = lineCum(path);
+    for (let i = 2; i < path.length; i += 2) {
+      const a = cum[i / 2 - 1]! / MAX_TILE, b = cum[i / 2]! / MAX_TILE;
+      g.quad(l[i - 2]!, y, l[i - 1]!, r[i - 2]!, y, r[i - 1]!,
+        r[i]!, y, r[i + 1]!, l[i]!, y, l[i + 1]!, [0, a, u, a, u, b, 0, b]);
+    }
   }
   for (const { ax, az, bx, bz, crossing } of SEAWALL_ACCESS) {
     const d = Math.hypot(bx - ax, bz - az), ux = (bz - az) / d, uz = (ax - bx) / d;

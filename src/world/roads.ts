@@ -10,7 +10,7 @@ import { COUNTRY_SPEED, laneEnd, slotOf, STOP_SIGNS, type CountryGraph, type Cou
 import { DIR_VECTORS, hashInts, mkRect, rectContains, roadFrom, type CityLayout, type Rect, type RoadLine } from './layout';
 import { lineCum, lineLength, nearestOnLine, offsetLine, reversed, simplify, subLine } from './outline';
 import type { Street } from './streets';
-import { WEST_BOX, WEST_BRIDGES, WEST_HALF, onWestStreet } from './country/westCity';
+import { WEST_BOX, onWestStreet } from './country/westCity';
 
 export type Dir = 0 | 1 | 2 | 3; // N E S W
 export type Axis = 'NS' | 'EW';
@@ -866,7 +866,7 @@ export class RoadNetwork {
   private isOnOuterRoad(x: number, z: number): boolean {
     const b = this.layout.bounds;
     if (rectContains(WEST_BOX, x, z) && this.layout.plan.name === 'lakefront') {
-      return onWestStreet(x, z) || WEST_BRIDGES.some(b => z <= b.rect.maxZ && Math.abs(b.x - x) <= WEST_HALF);
+      return onWestStreet(x, z);
     }
     if (x >= b.landMinX && x <= b.beachEndX && z >= b.landMinZ && z <= b.landMaxZ) return this.mouths.some((r) => rectContains(r, x, z));
     const { segs, discs, bounds } = this.outerSurface;

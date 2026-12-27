@@ -1,6 +1,9 @@
-// Leaf survey shared by the two banks. Keep the landing positions out of the layout import cycle.
+// Leaf survey shared by the two banks. Keep the crossing positions out of the layout import cycle.
 import { Centreline } from './centreline';
 import type { CountryRoad } from './index';
+
+// The two waterfront surveys meet here. Only the two endpoints touch water.
+export const YARD_LINE = { west: -3630, east: -3310, z: 550 } as const;
 
 // Keep the long approaches to the signals on the axes, even where the road sweeps
 // around the two ends. The two bends on Foundry Crescent take it out to the bay.

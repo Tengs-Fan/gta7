@@ -1271,7 +1271,7 @@ export class Hud {
     }
     if (shift) {
       if (docking) detail = 'Stop at the first slip';
-      else if (shift.gate === 8 || shift.gate === 17) detail = 'Ease off for the bend';
+      else if (BEACONS[shift.gate]!.bend) detail = 'Ease off for the bend';
       else if (shift.elapsed <= BEACON_FAST) detail = `+${formatMoney(FAST_BONUS)} under ${formatTime(BEACON_FAST)}`;
     }
     if (target.letter) {

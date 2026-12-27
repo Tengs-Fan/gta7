@@ -21,11 +21,11 @@ import { addTideglassColliders } from './country/tideglass';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
 import { harbourBuildings, harbourWater, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
-import { onWestCity, onWestStreet, SOUTHBANK } from './country/westCity';
+import { onWestCity, onWestStreet } from './country/westCity';
 import { addWestBuildings, addWestProps } from './country/westBlocks';
 import { addMailColliders } from './country/mailRound';
 import { addSeawallProps, addSeawallRails } from './country/westSeawall';
-import { addWestBridges, westBridgeAt, westRise, WEST_SLAB } from './country/westBridges';
+import { addRivetYard } from './country/rivetYard';
 import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
 import { addCavernColliders, CAVERN_BOX, cavernGround, cavernRay, cavernSlide } from './country/cavern';
 import { GROTTO_BOX, grottoGround, grottoRay, grottoSlide } from './country/grotto';
@@ -250,7 +250,7 @@ export class StaticWorld {
         addSeawallProps(this.layout);
       }
       for (let i = start; i < props.length; i++) this.propColliders[i] = this.addPropCollider(props[i]!, i);
-      addWestBridges(this.grid);
+      addRivetYard(this.grid);
       addWestBuildings(this.grid);
       addSeawallRails(this.grid);
       addMailColliders(this.grid);
@@ -611,12 +611,6 @@ export class StaticWorld {
         const rise = narrowsRise(x);
         if (x > CHANNEL.minX && x < CHANNEL.maxX && levelY < rise - SLAB) continue;
         h = Math.max(h, d.y + rise);
-      } else if (d.name === SOUTHBANK && d.bridge) {
-        if (!rectContains(d.rect, x, z)) continue;
-        const span = westBridgeAt(x, z)!;
-        const road = westRise(span, z);
-        if (z > span.north && z < span.south && levelY < road - WEST_SLAB) continue;
-        h = Math.max(h, d.y + road);
       } else if (d.name === KESTREL_BRIDGE) {
         if (!rectContains(d.rect, x, z)) continue;
         const road = bridgeHeight(z);

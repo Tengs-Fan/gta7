@@ -1,22 +1,24 @@
 // Southbank on the harbour chart. Inset roofs and print shadows on paper, simple silhouettes
 // for the rotating radar. The streets and crowns are printed by the common road and tree layers.
+import { RIVET_GANTRIES, RIVET_POST_X, RIVET_RUNS, RIVET_X } from '../world/country/rivetYard';
 import { INLET_ROADS } from '../world/country/inlet';
 import { WEST_ALLEYS, WEST_BUILDINGS, type WestBuilding, type WestStyle } from '../world/country/westBlocks';
-import { SOUTHBANK, WEST_BANK, WEST_BLOCKS, WEST_BRIDGES, WEST_EDGE, WEST_LAND, WEST_PARKING, WEST_RIM, WEST_ROADS } from '../world/country/westCity';
+import { SOUTHBANK, WEST_BANK, WEST_KERBS, YARD_STREETS, WEST_EDGE, WEST_PARKING, WEST_RIM, WEST_ROADS, RIVET_AVE } from '../world/country/westCity';
 import { MARKET, MARKET_PARK, MARKET_ROOFS, MARKET_WALKS, PARK_PATHS } from '../world/country/westPlaza';
-import { BASIN_WALK, COAST_GARDENS, SEAWALL_ACCESS, SEAWALL_CYCLE, SEAWALL_WALK, SOUTH_LOOKOUTS } from '../world/country/westSeawall';
+import { BASIN_WALK, MILL_WALK, COAST_GARDENS, SEAWALL_ACCESS, SEAWALL_CYCLE, SEAWALL_WALK, SOUTH_LOOKOUTS } from '../world/country/westSeawall';
 import { insetRect, rectCX, rectCZ, type Rect } from '../world/layout';
 import type { Ctx, NamedRun, PlaceName } from './cityMap';
 import { roof } from './westernRoofs';
 
-// Letter each route continuously across the three surveys. At medium zoom the two bridges
+// Letter each route continuously across the three surveys. At medium zoom the yard streets
 // and the crosstown route stand out. The smaller streets wait until neighbourhood scale.
-const routes: NamedRun[] = WEST_BRIDGES.map(({ road }) => {
+const routes: NamedRun[] = YARD_STREETS.map(({ road }) => {
   const north = INLET_ROADS.find(r => r.name === road.name)!;
   const south = WEST_ROADS.find(r => r.name === road.name && r !== road)!;
   return { name: road.name, width: road.width, avenue: true, from: 0.49,
     pts: [...north.pts, ...road.pts.slice(2), ...south.pts.slice(2)] };
 });
+routes.push({ name: RIVET_AVE.name, width: RIVET_AVE.width, avenue: false, from: 1.04, pts: RIVET_AVE.pts });
 const cross = WEST_ROADS.find(r => r.name === 'Cordage Ave')!;
 routes.push({ name: cross.name, width: cross.width, avenue: true, from: 0.57, pts: cross.pts });
 export const southbankAvenues = new Map(routes.map(r => [r.name, r]));
@@ -25,6 +27,7 @@ export const seawallRun: NamedRun = { name: 'Southbank Seawall', width: 5.9, ave
 export function southbankNames(): PlaceName[] {
   return [
     { text: SOUTHBANK, x: -3390, z: 897, size: 15, kind: 'district', from: 0.38 },
+    { text: 'Rivet Yard', x: RIVET_X, z: 670, size: 13, kind: 'place', from: 0.78 },
     { text: 'Southbank Market', x: MARKET.clock.x, z: MARKET.clock.z, size: 13, kind: 'place', from: 0.93 },
   ];
 }
@@ -134,6 +137,7 @@ function waterfront(c: Ctx, k: number, radar: boolean): void {
   }
   c.beginPath();
   trace(c, BASIN_WALK, false);
+  trace(c, MILL_WALK, false);
   trace(c, SEAWALL_WALK, false);
   for (const { ax, az, bx, bz } of SEAWALL_ACCESS) {
     c.moveTo(ax, az);
@@ -179,35 +183,39 @@ function edges(c: Ctx, k: number): void {
 export function paintSouthbank(c: Ctx, k: number, radar: boolean): void {
   c.save();
   c.beginPath();
-  trace(c, WEST_LAND);
+  trace(c, WEST_EDGE, false);
   c.fillStyle = radar ? '#283d47' : '#dcd2c1';
   c.fill();
   c.strokeStyle = radar ? '#428998' : '#5f7b85';
   c.lineWidth = Math.min(1.2 / k, 2.2);
   c.stroke();
   if (!radar) edges(c, k);
-  waterfront(c, k, radar);
   c.beginPath();
-  for (const b of WEST_BLOCKS) trace(c, b.kerb);
+  for (const kerb of WEST_KERBS) trace(c, kerb);
   c.fillStyle = radar ? '#283843' : '#cfc3b0';
   c.fill();
   if (!radar) {
-    trace(c, WEST_RIM);
+    c.beginPath();
+    trace(c, WEST_RIM, false);
     c.strokeStyle = '#ece2cf';
     c.lineWidth = 4;
     c.stroke();
   }
+  waterfront(c, k, radar);
   for (const a of WEST_ALLEYS) fill(c, a, radar ? '#384e58' : '#bcb3a6');
   plaza(c, k, radar);
   for (const b of WEST_BUILDINGS) building(c, b, k, radar);
-  // The two footways are wide enough to read on the printed chart as well as the radar.
-  for (const { rect, north, south } of WEST_BRIDGES) {
-    fill(c, rect, radar ? '#506174' : '#ddd0ba');
-    for (const x of [rect.minX, rect.maxX]) {
-      c.fillStyle = radar ? '#355563' : '#85857b';
-      c.fillRect(x - 0.72, rect.minZ, 1.44, rect.maxZ - rect.minZ);
-      for (const z of [north, south]) c.fillRect(x - 1.9, z - 2.45, 3.8, 4.9);
+  for (const { minZ, maxZ } of RIVET_RUNS) {
+    c.fillStyle = radar ? '#42515a' : '#c4ada0';
+    c.fillRect(RIVET_X - 6.4, minZ, 12.8, maxZ - minZ);
+    if (!radar) {
+      c.fillStyle = '#887261';
+      for (const off of [-RIVET_POST_X, RIVET_POST_X]) c.fillRect(RIVET_X + off - 0.6, minZ, 1.2, maxZ - minZ);
     }
+  }
+  for (const { z } of RIVET_GANTRIES) {
+    c.fillStyle = radar ? '#805149' : '#ae493a';
+    c.fillRect(RIVET_X - RIVET_POST_X, z - 1.65, RIVET_POST_X * 2, 3.3);
   }
   c.restore();
 }

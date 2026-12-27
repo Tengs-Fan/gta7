@@ -10,8 +10,7 @@ import { CROSSWALK_W, LANE_W } from '../../world/constants';
 import { onCountyLand } from '../../world/country';
 import { CROWN_EAST } from '../../world/country/crownRoute';
 import { narrowsRise, SPAN, SPAN_STEP } from '../../world/country/narrows';
-import { westBridgeAt, westRise, westSections } from '../../world/country/westBridges';
-import { WEST_BOX, WEST_BRIDGES, WEST_ROADS } from '../../world/country/westCity';
+import { WEST_BOX, WEST_ROADS } from '../../world/country/westCity';
 import { mkRect, rectContains } from '../../world/layout';
 import type { RoadNode } from '../../world/roads';
 import { quadLine } from '../city/shared';
@@ -59,7 +58,7 @@ interface Vertex {
 export function buildCountryRoads(view: CountryView): void {
   const roads = view.world.roads;
   const surfaces = view.city.ground;
-  // Keep the extra city blocks and bridge markings out of the draws for the rest of the county.
+  // Keep the extra city blocks and road markings out of the draws for the rest of the county.
   const batch = () => ({ asphalt: new GeoBuilder(false), ranges: [] as GroundRange[], white: new GeoBuilder(false), yellow: new GeoBuilder(false) });
   const county = batch(), southbank = batch();
   const uv = { kind: 'world', scale: surfaces.tile('road') } as const;
@@ -201,8 +200,7 @@ function at(pts: Vertex[], s: number, o: number): { x: number; y: number; z: num
   const t = (s - a.s) / (b.s - a.s);
   const x = a.x + (b.x - a.x) * t + (a.rx + (b.rx - a.rx) * t) * o;
   const z = a.z + (b.z - a.z) * t + (a.rz + (b.rz - a.rz) * t) * o;
-  const deck = westBridgeAt(x, z);
-  return { x, y: deck ? westRise(deck, z) : z >= SPAN.minZ && z <= SPAN.maxZ ? narrowsRise(x) : 0, z, k };
+  return { x, y: z >= SPAN.minZ && z <= SPAN.maxZ ? narrowsRise(x) : 0, z, k };
 }
 
 /**
@@ -218,11 +216,6 @@ function ribbon(g: GeoBuilder, ranges: GroundRange[], pts: Vertex[], s0: number,
     // Pacific Way crosses in a single straight stretch. Follow the curved deck between the two ends.
     if (a.x <= SPAN.minX && b.x >= SPAN.maxX && a.z === b.z && a.z >= SPAN.minZ && a.z <= SPAN.maxZ) {
       for (let x = SPAN.minX; x <= SPAN.maxX; x += SPAN_STEP) cuts.push(a.s + x - a.x);
-    }
-    if (a.x === b.x) for (const span of WEST_BRIDGES) {
-      if (span.x !== a.x || a.z > span.rect.minZ || b.z < span.rect.maxZ) continue;
-      westSections(span, z => cuts.push(a.s + z - a.z));
-      cuts.push(a.s + span.rect.maxZ - a.z);
     }
     for (const [p, q] of [[a.x, b.x], [a.z, b.z]] as const) {
       for (let c = Math.ceil(Math.min(p, q) / COUNTRY_CELL) * COUNTRY_CELL; c < Math.max(p, q); c += COUNTRY_CELL) {

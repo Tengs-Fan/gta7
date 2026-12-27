@@ -28,7 +28,7 @@ export const WEST_ALLEYS: Rect[] = [];
 
 // Seen over the shipyards: low west end, the two spires either side of the
 // Wren Lane view down the market axis, the bank towers, then the old mills.
-// The water side steps down so the clock and the bridges keep their silhouettes.
+// The old yard steps down to the water on either side of the clock axis.
 type Tower = [lot: number, corner: 'NW' | 'NE' | 'SE' | 'SW', height: number, style: 'office' | 'condo', name: string];
 const skyline: Tower[] = [
   [0, 'SE', 56, 'condo', 'BIRCH'],
@@ -54,6 +54,7 @@ const skyline: Tower[] = [
   [20, 'SW', 94, 'condo', 'RIPTIDE'],
   [20, 'NE', 59, 'condo', 'PIPER'],
   [21, 'SE', 48, 'condo', 'THE LANDING'],
+  [26, 'SW', 71, 'office', 'RIVETER'],
 ];
 
 function stepped(r: Rect, h: number, offset: number, side: Side, extra: number): WestRoof {
@@ -80,7 +81,7 @@ for (const { build: r, id: block, role } of WEST_BLOCKS) {
   const rng = new Rng(33241 + block * 173);
   // On deep blocks the shops face the cross street. Opposing doors look
   // onto the same lane, with the odd open court breaking the street wall.
-  const alongX = [3, 5, 6, 11, 12, 14, 17, 19, 21, 22].includes(block);
+  const alongX = [3, 5, 6, 11, 12, 14, 17, 19, 21, 22, 28, 29].includes(block);
   const begin = alongX ? r.minX : r.minZ;
   const end = alongX ? r.maxX : r.maxZ;
   const low = alongX ? r.minZ : r.minX;
@@ -112,7 +113,7 @@ for (const { build: r, id: block, role } of WEST_BLOCKS) {
       const box = near ? rect(u, v, low + setback, back) : rect(u, v, back, high - setback);
       const style: WestStyle = tower?.[3] ?? (block === 7 || block === 16 || block === 0
         ? rng.pick(['cedar', 'cedar', 'apartment', 'masonry'] as const)
-        : [5, 6, 13, 14, 21, 22].includes(block)
+        : [5, 6, 13, 14, 21, 22, 23, 24, 25, 27, 28, 29].includes(block)
           ? rng.pick(['loft', 'loft', 'masonry', 'apartment'] as const)
           : rng.pick(['cedar', 'masonry', 'masonry', 'apartment', 'apartment'] as const));
       const floors = tower ? rng.int(2, 4) : style === 'cedar' ? rng.int(2, 3)
@@ -132,7 +133,7 @@ export const WEST_STREET_TREES: StreetTree[] = [];
 const lights: Array<{ x: number; z: number; heading: number }> = [];
 const furniture: Array<{ x: number; z: number; kind: 'bin' | 'hydrant' }> = [];
 // Lamps and smaller street trees alternate on the road side of each walk.
-// Stay away from junctions, the bridge rails and the ends of service lanes.
+// Leave both ends of the mill court and the service lanes open to vehicles.
 const shade = new Rng(629757);
 for (const { path } of WEST_SIDES) {
   const length = lineLength(path);
@@ -141,7 +142,8 @@ for (const { path } of WEST_SIDES) {
   for (let i = 0; i < count; i++) {
     const { x, z, dx, dz } = at(8 + (length - 16) * i / (count - 1));
     const px = x + dz * 1.42, pz = z - dx * 1.42;
-    if (pz < 745 || westRoadDistance(px, pz) < 5.8) continue;
+    if (pz < 550 || westRoadDistance(px, pz) < 5.8) continue;
+    if (pz < 700 && Math.abs(px + 3496) < 9) continue;
     // At the curved portions of Basin Drive the kerb can be a further
     // 14 m from the end of the building line than it is at a corner.
     if (WEST_ALLEYS.some(a => {

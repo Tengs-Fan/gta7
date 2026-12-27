@@ -6,7 +6,7 @@ import { pocketClues } from '../../sim/bookClues';
 import { CROWN } from '../../world/country/crown';
 import { BRIDGE_BOX, KESTREL, KESTREL_BOX, KESTREL_BRIDGE } from '../../world/country/kestrel';
 import { INLET_BOX } from '../../world/country/inlet';
-import { SOUTHBANK, WEST_BOX, WEST_BRIDGES } from '../../world/country/westCity';
+import { RIVET_Z, SOUTHBANK, WEST_BOX } from '../../world/country/westCity';
 import { RAVEN_BOX } from '../../world/country/raven';
 import { QUAY } from '../../world/country/harbour';
 import { clamp } from '../../core/math';
@@ -338,8 +338,8 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     : atSouthbank ? (WEST_BOX.minX + WEST_BOX.maxX) / 2
     : atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
   const homeZ = atKestrel ? (KESTREL_BOX.minZ + BRIDGE_BOX.maxZ + 70) / 2
-    : atSouthbank ? (WEST_BRIDGES[0]!.rect.minZ + WEST_BOX.maxZ + 70) / 2
-    : atHarbour ? (RAVEN_BOX.minZ + INLET_BOX.maxZ + 70) / 2 : inland ? start.z : cz0;
+    : atSouthbank ? (WEST_BOX.minZ + WEST_BOX.maxZ + 70) / 2
+    : atHarbour ? (RAVEN_BOX.minZ + RIVET_Z + 70) / 2 : inland ? start.z : cz0;
   const fitW = 2 * (b.worldMaxX - cx0);
   const fitH = 2 * (b.worldMaxZ - cz0);
   const county = sim.world.layout.country.bounds;

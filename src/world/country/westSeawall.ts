@@ -1,15 +1,18 @@
 // The waterside path is a pedestrian link and a painted cycleway, never a car lane.
 // There are no new hazards in the channel: all timber lookouts are inset in the quays.
+import { COURT_WALKS } from './rivetYard';
 import type { StaticGrid } from '../colliders';
 import { CURB_H } from '../constants';
 import { frameAt, localX, localZ, worldX, worldZ } from '../frame';
 import { addProp, mkRect, type CityLayout } from '../layout';
 import { closedCurve, lineLength, offsetLine, shoreCurve } from '../outline';
 
-// Paired strips with the pedestrian on the water side. Surveyed clockwise from the
-// Keel Street landing all the way round the southern shore to Kiln Lane.
+// Follow both sides of the old shipyards all the way around Southbank.
+// The walking lane stays on the water side, including around the coves.
+export const YARD_WALK_Z = 546;
 const control: Array<[number, number]> = [
-  [-3412, 739], [-3412, 726], [-3402, 717], [-3380, 715], [-3340, 728.6], [-3316, 727.4],
+  [-3411, YARD_WALK_Z], [-3357, YARD_WALK_Z], [-3336, 554], [-3334, 571], [-3337, 592],
+  [-3336, 611], [-3324, 624], [-3312, 637], [-3313, 656], [-3325, 676], [-3323, 701], [-3316, 722],
   [-3281, 722.6], [-3220, 722.7], [-3208, 724.4], [-3193, 740.3], [-3165, 741.1], [-3148, 731],
   [-3090, 721.3], [-3052, 735], [-3035.2, 773], [-3045.6, 811], [-3034.6, 852], [-3034.6, 873],
   [-3034.6, 900], [-3034.6, 919.5], [-3046.4, 952.2], [-3041, 991.1], [-3055.8, 1037], [-3093, 1056.3],
@@ -18,7 +21,8 @@ const control: Array<[number, number]> = [
   [-3563.2, 1051.8], [-3607, 1054.3],
   [-3658, 1066.7], [-3711, 1047], [-3735.5, 1006.1], [-3730.3, 967], [-3713.8, 926],
   [-3722, 881], [-3737.6, 847], [-3725.7, 790], [-3716.3, 766.5], [-3705.3, 754.1], [-3684.3, 746.2], [-3662, 739.1],
-  [-3626, 725.2], [-3602, 715.9], [-3586, 718], [-3580.6, 730], [-3580, 739],
+  [-3629, 724], [-3617, 705], [-3616, 678], [-3618, 655], [-3626, 644], [-3627, 624], [-3619, 605],
+  [-3618, 568], [-3610, 550], [-3581, YARD_WALK_Z],
 ];
 const route = shoreCurve(control.map(([x, z]) => [x, z, 'quay']), 5);
 export const SEAWALL_LINE = Float64Array.from([...route.pts, ...control.at(-1)!]);
@@ -26,10 +30,13 @@ export const SEAWALL_WALK = offsetLine(SEAWALL_LINE, -1.67);
 export const SEAWALL_LENGTH = lineLength(SEAWALL_LINE);
 
 export const SEAWALL_CYCLE = offsetLine(SEAWALL_LINE, 1.6);
-// A shorter foot promenade into the quiet basin between the abutments.
+// The former rail yard connects to both streets and the market cut-through.
+const [left, right] = COURT_WALKS;
+export const COURT_SOUTH_Z = 726.6;
+export const MILL_WALK = Float64Array.of(-3556.5, YARD_WALK_Z, left, YARD_WALK_Z, right, YARD_WALK_Z, -3435.5, YARD_WALK_Z);
 export const BASIN_WALK = Float64Array.of(
   -3556.5, 744.5, -3548, 744.5, -3546, 725, -3541, 716.5, -3521, 716.5,
-  -3505, 726.6, -3473, 726.6, -3460, 716.5, -3443, 716.5, -3440, 724,
+  -3505, COURT_SOUTH_Z, left, COURT_SOUTH_Z, right, COURT_SOUTH_Z, -3473, COURT_SOUTH_Z, -3460, 716.5, -3443, 716.5, -3440, 724,
   -3441, 744.5, -3435.5, 744.5,
 );
 
@@ -40,24 +47,26 @@ function closest(path: Float64Array, x: number, z: number): number {
   return i;
 }
 
-// Tie each access to a real corner of the outer pavement. The four bridge ends are
-// deliberately level, and no pedestrian has to step into the bridge carriageway.
+// Tie each access to a real corner of the outer pavement. All four corners by
+// the old yards have direct access from the waterside path.
 export const SEAWALL_ACCESS = ([
-  [-3420.5, 744.5], [-3343.5, 738.5], [-3240.5, 738.5], [-3142.5, 748.5],
+  [-3420.5, YARD_WALK_Z], [-3420.5, 616.5, -3324], [-3343.5, 738.5], [-3240.5, 738.5], [-3142.5, 748.5],
   [-3052.5, 852.5], [-3052.5, 940.5], [-3081.5, 1034.5], [-3234.5, 1048.5],
   [-3343.5, 1048.5], [-3420.5, 1038.5], [-3503.5, 1038.5], [-3571.5, 1034.5],
   [-3701.5, 1026.5], [-3701.5, 938.5], [-3713.5, 861.5], [-3698.5, 764.5],
-  [-3571.5, 744.5],
-] as const).map(([ax, az], n, list) => {
+  [-3571.5, 616.5, -3627], [-3571.5, YARD_WALK_Z],
+] as const).map(([ax, az, quay], n, list) => {
   const path = SEAWALL_WALK;
-  let i = closest(path, ax, az);
+  // At the two T-junctions the closest point is around a corner of a mill.
+  // Cross straight down the open apron to the quay instead.
+  let i = quay ? closest(path, quay, 624) : closest(path, ax, az);
   if (n === 0) i = 0;
   if (n === list.length - 1) i = path.length - 2;
   return { ax, az, bx: path[i]!, bz: path[i + 1]!, crossing: n !== 0 && n < list.length - 1 };
 });
 
 export function laySeawall(layout: CityLayout): void {
-  for (const p of [SEAWALL_WALK, BASIN_WALK, ...SOUTH_LOOKOUTS.map(d => d.aisle)]) {
+  for (const p of [SEAWALL_WALK, MILL_WALK, BASIN_WALK, ...SOUTH_LOOKOUTS.map(d => d.aisle)]) {
     for (let i = 2; i < p.length; i += 2) layout.country.walks.push({
       ax: p[i - 2]!, az: p[i - 1]!, bx: p[i]!, bz: p[i + 1]!, spawn: true,
     });
@@ -123,6 +132,10 @@ export const COAST_GARDENS = [
   pocket(-3393, 730, 10.7, 6.1), pocket(-3044.6, 886, 4.25, 18.1), pocket(-3054.6, 1004, 4.6, 10.7),
   pocket(-3487, 1051, 10.4, 5.9), pocket(-3536, 1045, 13.8, 5.2),
   pocket(-3718, 982, 6.5, 14.6), pocket(-3606, 733, 12, 6.6),
+  pocket(-3335, 651, 7.8, 12.4), pocket(-3337, 687, 5.9, 11.7),
+  pocket(-3323, 566, 4.5, 9), pocket(-3392, 716, 12.5, 5.4),
+  pocket(-3518, 727, 6.1, 4.1), pocket(-3467.5, 737, 5.2, 4.8),
+  pocket(-3610, 586, 2.4, 9.2), pocket(-3614, 638, 3, 6.1),
 ];
 
 export function addSeawallProps(layout: CityLayout): void {

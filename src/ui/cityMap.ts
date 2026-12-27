@@ -7,11 +7,11 @@ import { fieldState, type FieldState } from '../world/country/crops';
 import { KESTREL_BOX, kestrelContours } from '../world/country/kestrel';
 import { PAVILION, RAVEN, ravenContours, seawallPoint, SUMMIT_TRAILS, TRAILHEAD } from '../world/country/raven';
 import {
-  GLASS_GAP, GLASS_INLET, INLET_BOX, INLET_EDGE, INLET_LAND, INLET_PROMENADE, inletLawn,
+  GLASS_GAP, GLASS_INLET, INLET_BOX, INLET_SHORES, INLET_LAND, INLET_PROMENADE, inletLawn,
   KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
 } from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
-import { WEST_BOX, WEST_LAND } from '../world/country/westCity';
+import { WEST_BOX, WEST_EDGE } from '../world/country/westCity';
 import { LANE, lanternWalk } from '../world/country/lanternLane';
 import { FERRY_SLIP } from '../world/country/southCove';
 import { countryDetails, paperPatches, plots, woodland } from './countryMap';
@@ -256,7 +256,7 @@ function paintInlet(ctx: Ctx, k: number, radar: boolean): void {
   ctx.fillStyle = block.docks[0];
   ctx.fill();
   ctx.beginPath();
-  trace(ctx, INLET_EDGE, false);
+  for (const shore of INLET_SHORES) trace(ctx, shore, false);
   ctx.lineWidth = Math.min(1.1 / k, 2.2);
   ctx.strokeStyle = ink.shoreLine;
   ctx.stroke();
@@ -438,8 +438,8 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
     if (harbourOnSheet) {
       if (kestrelOnSheet) for (const p of kestrelContours()[0]!) trace(ctx, p, true);
       for (const p of ravenContours()[0]!) trace(ctx, p, true);
-      trace(ctx, INLET_EDGE, false);
-      trace(ctx, WEST_LAND, true);
+      for (const shore of INLET_SHORES) trace(ctx, shore, false);
+      trace(ctx, WEST_EDGE, false);
     }
     for (const r of headlands) ctx.rect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
     ctx.stroke();

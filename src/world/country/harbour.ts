@@ -14,8 +14,7 @@ import { CROWN_BENDS, OPAL_LOOKOUT } from './crownRoute';
 import { isRavenHead, plantRavenHead, RAVEN } from './raven';
 import { isKestrel, KESTREL, KESTREL_BOX } from './kestrel';
 import { layKestrelBridge } from './kestrelBridge';
-import { onWestCity, SOUTHBANK, WEST_BOX, WEST_ROADS } from './westCity';
-import { layWestCity } from './westBridges';
+import { layWestCity, onWestCity, SOUTHBANK, WEST_BOX, WEST_ROADS } from './westCity';
 import { plantKestrel } from './kestrelForest';
 import type { CountryRoad } from './index';
 
@@ -43,7 +42,7 @@ export function harbourZone(layout: CityLayout, x: number, z: number): string | 
 /** The channel, the floatplane berth and the sailing circuit belong to the western waterfront.
  * Only used over open water. Dry land still decides where an autosave should resume. */
 export function harbourWater(x: number, z: number): string | null {
-  if (z > 682 && rectContains(WEST_BOX, x, z, 65)) return SOUTHBANK;
+  if (z >= WEST_BOX.minZ && rectContains(WEST_BOX, x, z, 65)) return SOUTHBANK;
   if (rectContains(KESTREL_BOX, x, z, 18)) return KESTREL;
   if (x > -3098 || x < -3968 || z < -590 || z > 760) return null;
   if (z < -120) return RAVEN;

@@ -104,7 +104,7 @@ describe('Southbank’s street walls', () => {
       const at = pointsOn(path), end = lineLength(path);
       for (let i = 0; i <= end; i += 0.5) {
         const { x, z } = at(i);
-        if (z >= 740) test(x, z, 0.41);
+        test(x, z, 0.41);
       }
     }
     expect(blocked.slice(0, 5)).toEqual([]);

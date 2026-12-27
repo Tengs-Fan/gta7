@@ -1,6 +1,7 @@
 // Marine Works hires the Cedar Pier launch for the evening rounds. The contract pays for
 // lights checked, plus the fast and clean bonuses, only when the boat ties up in Glass Inlet.
 import { formatMoney, formatTime, pointSegDist } from '../../core/math';
+import { boardingTime } from '../../world/coastalFerry';
 import { CAVERN } from '../../world/country/cavern';
 import { CEDAR_LANDING, CEDAR_PIER_HEAD } from '../../world/country/harbour';
 import { INLET_SLIPS, SLIPWAY } from '../../world/country/inlet';
@@ -30,17 +31,17 @@ export interface BeaconJob {
 const DISPATCH_TIME = 1.6;
 const DUSK = 19 + 40 / 60;
 const shiftsTime = (hour: number) => hour > 3 && hour < DUSK;
-export const BEACON_LIMIT = 195;
-export const BEACON_FAST = 130;
+export const BEACON_LIMIT = 270;
+export const BEACON_FAST = 185;
 const PER_LIGHT = 30;
 export const FAST_BONUS = 200;
 const CLEAN_BONUS = 240;
 const slip = INLET_SLIPS[0]!;
 
-const station = (x: number, z: number, radius: number, label: string) => ({ x, z, radius, label });
+const station = (x: number, z: number, radius: number, label: string, bend = false) => ({ x, z, radius, label, bend });
 
-/** Clockwise around the island. Leave a straight line under the Narrows, room to turn
- * on the open coast, then narrow the pair at Glass Gap for a straight approach to the slip. */
+/** Clockwise from Cedar Pier. The run sweeps around Southbank outside its seawall,
+ * then narrows at Glass Gap for a straight approach to the slip. */
 export const BEACONS = [
   station(-3780, -64, 17, 'West beach'),
   station(-3792, -307, 18, 'Raven Head'),
@@ -50,16 +51,24 @@ export const BEACONS = [
   station(-3248, -397, 18, 'East bluff'),
   station(-3190, -242, 17, CAVERN),
   station(-3196, -96, 17, 'South portal'),
-  station(-3158, 50, 19, 'Bridge approach'),
+  station(-3158, 50, 19, 'Bridge approach', true),
   station(-3152, 153, 18, 'The Narrows'),
   station(-3120, 289, 18, 'Tideglass'),
   station(-3153, 394, 19, 'South cove'),
-  station(-3164, 512, 19, 'Kiln Point'),
-  station(-3258, 619, 18, 'Outer shoal'),
-  station(-3402, 646, 18, 'South bank'),
-  station(-3538, 584, 16, 'Inside turn'),
-  station(-3691, 542, 17, 'West bluff'),
-  station(-3775, 455, 19, 'Foundry bend'),
+  station(-3127, 519, 18, 'Kiln Point'),
+  station(-3028, 645, 18, 'Outer shoal'),
+  station(-2981, 793, 17, 'Reef Point'),
+  station(-2978, 940, 17, 'Basin Drive'),
+  station(-3002, 1078, 19, 'South spit', true),
+  station(-3149, 1118, 18, 'Spindrift'),
+  station(-3331, 1106, 18, 'Aster Quay'),
+  station(-3508, 1116, 17, 'Southbank'),
+  station(-3702, 1114, 19, 'Park Point', true),
+  station(-3785, 1016, 19, 'West bend'),
+  station(-3785, 877, 17, 'Alder Way'),
+  station(-3777, 728, 18, 'Market shore'),
+  station(-3752, 579, 18, 'West bluff'),
+  station(-3775, 455, 19, 'Foundry bend', true),
   station(-3771, 357, 19, 'Inlet mouth'),
   station(-3700, 302, 18, 'Glass Inlet'),
   station(-3594, 319, 15, 'Sail Loft'),
@@ -131,7 +140,7 @@ function update(host: ActivityHost, job: BeaconJob, dt: number): void {
   job.gate++;
   sim.events.emit('streetRunCheckpoint', { index: job.gate, total: BEACONS.length, elapsed: job.elapsed });
   if (job.gate === 9) host.say('Straight under the bridge. Keep to the middle.', 3);
-  if (job.gate === 18) host.say('Turn right into Glass Inlet after the next pair.', 4);
+  if (job.gate === BERTH - 4) host.say('Turn right into Glass Inlet after the next pair.', 4);
   if (job.gate === BERTH) host.say('Brake now. Stop at the amber lights on the first slip.', 6);
 }
 
@@ -156,9 +165,9 @@ export const beaconActivity: ActivityDef<BeaconJob> = {
       previousX: boat.pos.x, previousZ: boat.pos.z, hull: boat.health,
     };
     host.job = job;
-    // The harbourmaster clears the race lane. Kittiwake is on the eastern
-    // run and cannot reach Glass Inlet again within the contract time.
-    sim.activities.ferryEpoch = sim.time;
+    // Dispatch Kittiwake east from Les Collines. She must go to Seaview and back
+    // before heading west again, leaving the channel clear for the whole shift.
+    sim.activities.ferryEpoch = sim.time - boardingTime(3);
     // The same fade and forward clock change as The Angel's Share. Night starters keep their time.
     if (shiftsTime(sim.clock.hours)) sim.events.emit('fade', { duration: 1.2 });
     sim.controlLock = DISPATCH_TIME;

@@ -18,7 +18,7 @@ export const CARDS = [
   },
   {
     place: 'Southbank', detail: 'CEDAR HARBOUR', ink: '#ab432d',
-    note: 'There’s a clock in the market you can see from the bridge. I saw it in the paper today. All this time I thought you made that up. Is the bird real too?',
+    note: 'You can see the market clock through the old cranes in Rivet Yard. I saw it in the paper today. All this time I thought you made that up. Is the bird real too?',
   },
   {
     place: 'Mount Kestrel', detail: 'AT THE BRONZE BIRD', ink: '#194874',
