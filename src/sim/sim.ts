@@ -113,6 +113,16 @@ const PHYSICS_STEP = 1 / 120;
  */
 const BIKE_WRECK_DV = 24;
 
+const ROAD_CARS = new Set<VehicleKind>(['compact', 'sedan', 'taxi', 'sports', 'muscle', 'pickup', 'van']);
+
+/** Ordinary crashes and hard landings cost a road car 12% less health. Ease that out between a
+ * 30% and an 80% hit so a catastrophic wreck still burns. The full blow drives dents and effects. */
+function crashDamage(v: Vehicle, damage: number): number {
+  if (!ROAD_CARS.has(v.kind)) return damage;
+  const severity = clamp((damage / v.spec.health - 0.3) / 0.5, 0, 1);
+  return damage * (0.88 + 0.12 * severity);
+}
+
 function isInputMap(input: PlayerInput | ReadonlyMap<number, PlayerInput>): input is ReadonlyMap<number, PlayerInput> {
   return typeof (input as ReadonlyMap<number, PlayerInput>).get === 'function';
 }
@@ -643,7 +653,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     const rammer = other ? this.slotOf(other.driver) : undefined;
     const playerRammed = !!rammer && otherRammed;
     if (deltaV > 2.5) {
-      let dmg = (deltaV - 2.5) * v.spec.health * 0.022 * v.spec.durability;
+      let dmg = crashDamage(v, (deltaV - 2.5) * v.spec.health * 0.022 * v.spec.durability);
       if (other?.driver?.isLaw) dmg *= this.police.carDamage(v);
       // A bike is thrown about where a car crumples: between the car that hit it and the one stopped ahead of it a
       // scooter takes thirty blows, each a full crash to something its weight, and a 29 km/h bump at the tail of a
@@ -683,7 +693,10 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
 
   onVehicleLanded(v: Vehicle, impact: number): void {
     const before = v.health;
-    if (impact > 9) this.combat.damageVehicle(v, (impact - 9) * v.spec.health * 0.03 * v.spec.durability, null, 'impact');
+    if (impact > 9) {
+      const dmg = crashDamage(v, (impact - 9) * v.spec.health * 0.03 * v.spec.durability);
+      this.combat.damageVehicle(v, dmg, null, 'impact');
+    }
     // Whether the landing itself did damage, taken before a car left on its roof catches fire (which zeroes its health
     // however soft the landing was): god mode, which takes no damage, keeps the roof whole too.
     const damaged = v.health < before;

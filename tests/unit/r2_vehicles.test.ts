@@ -151,8 +151,60 @@ describe('vehicle durability and dents (sim)', () => {
     expect(loss('sedan')).toBeLessThanOrEqual(0.38);
     expect(loss('swat')).toBeLessThanOrEqual(0.15);
     expect(loss('bus')).toBeLessThanOrEqual(0.15);
-    // The table is the only difference: the same hit, scaled.
+    // The sports car still takes roughly 30% more damage than the sedan.
     expect(loss('sports') / loss('sedan')).toBeCloseTo(1.3, 1);
+  });
+
+  it('takes six 36 km/h wall hits to ignite a sedan, with full impact strength and dents from the first', () => {
+    const sim = makeSim({ police: false });
+    const w = beachWithWall(sim);
+    const v = sim.spawnVehicle('sedan', w.x, w.z, 0);
+    // The same car and wall each time. At the old 20.74% per hit the fifth started a fire.
+    for (let i = 1; i <= 6; i++) {
+      v.pos.z = w.z;
+      const strength = hitWall(sim, v, 10);
+      expect(strength).toBeCloseTo(11.93, 1);
+      if (i === 1) {
+        expect(1 - v.condition).toBeCloseTo(0.1825, 3);
+        expect(v.dents[0]!.depth).toBeCloseTo(0.011 * strength, 6);
+      }
+      expect(v.burning).toBe(i === 6);
+    }
+  });
+
+  it('halves the benefit on a heavy ram and leaves gunfire at full damage', () => {
+    const sim = makeSim({ police: false, world: world() });
+    const v = sim.spawnVehicle('sedan', 0, 0, 0);
+    const other = sim.spawnVehicle('pickup', 0, 5, Math.PI);
+    sim.onVehicleImpact(v, other, 27.5, 0, v.halfL);
+    expect(1 - v.condition).toBeCloseTo(0.55 * 0.94, 6);
+    const health = v.health;
+    sim.combat.damageVehicle(v, 24, null, 'bullet');
+    expect(v.health).toBe(health - 24);
+  });
+
+  it('still ignites a fresh sedan in one catastrophic head-on crash', () => {
+    const sim = makeSim({ police: false });
+    const w = beachWithWall(sim);
+    const v = sim.spawnVehicle('sedan', w.x, w.z, 0);
+    hitWall(sim, v, 41);
+    expect(v.burning).toBe(true);
+    expect(v.dents[0]!.depth).toBe(0.4);
+  });
+
+  it('cushions landings only for ordinary road cars and still sets an overturned car on fire', () => {
+    const sim = makeSim({ police: false, world: world() });
+    const roadCars: VehicleKind[] = ['compact', 'sedan', 'sports', 'muscle', 'taxi', 'pickup', 'van'];
+    for (const kind of Object.keys(VEHICLE_SPECS) as VehicleKind[]) {
+      const v = sim.spawnVehicle(kind, 0, 0, 0);
+      sim.onVehicleLanded(v, 15);
+      expect(1 - v.condition, kind).toBeCloseTo(0.18 * v.spec.durability * (roadCars.includes(kind) ? 0.88 : 1), 6);
+    }
+    const v = sim.spawnVehicle('sedan', 0, 0, 0);
+    v.flipped = true;
+    sim.onVehicleLanded(v, 15);
+    expect(v.burning).toBe(true);
+    expect(v.dents[0]!.depth).toBeCloseTo(0.315, 6);
   });
 
   it('a sedan driven into a wall at 22 m/s gets a deep dent in its nose', () => {
