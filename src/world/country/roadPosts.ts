@@ -29,7 +29,7 @@ export interface ReflectorPost {
 export function reflectorPosts(world: StaticWorld): ReflectorPost[] {
   const roads = world.roads;
   const country = world.layout.country;
-  const signs = wayfinding(country.roads);
+  const signs = world.layout.plan.name === 'lakefront' ? wayfinding(country.roads) : [];
   const clearance = BOARD.width / 2 + 0.6;
   const junctions = roads.nodes.slice(roads.gridNodeCount).filter((n) => !roads.isBend(n));
   // The fire road's turn-off, and where it crosses the Pass Road.
