@@ -33,7 +33,9 @@ describe('Opal Falls rock and ice', () => {
       if (t < 0 || Math.abs(x - f.x) > f.width / 2 + 1.75 * t) continue;
       gap = Math.min(gap, f.y - drop * t - (f.y - WATER_Y - drop) * t * t - y);
     }
-    for (const side of sides) expect(side.size).toBe(5);
+    // Five ten-metre bands on both exposed spurs, plus the new lower
+    // course which returns below water at both ends of the hidden arch.
+    for (const side of sides) expect(side).toEqual(new Set([-1, 0, 1, 2, 3, 4]));
     expect(gap).toBeGreaterThan(0.8);
     expect(g.getAttribute('aShoulder').count).toBe(p.count);
     expect(g.getAttribute('aCourse').count).toBe(p.count);
