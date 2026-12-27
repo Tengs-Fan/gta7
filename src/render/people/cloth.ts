@@ -95,6 +95,9 @@ export function dye(c: Character, local: boolean, name: string, out: Float32Arra
   });
 }
 
+/** On the player's 1024 px atlas the cuffs end at 440.84 and the sleeves start at 450.71. */
+export const JEANS_EDGE = 445;
+
 /** Colours the cloth in the fragment shader: `vTop` and `vLegs` as dye gives them, the keys as uniforms. */
 export const CLOTH_PARS = `
 uniform vec4 clothKeys[ 2 ];
@@ -128,11 +131,12 @@ vec4 cutAt( vec3 c, vec2 at ) {
 	bool side = at.x < 312.0 || at.x > 712.0;
 	float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 	bool body = at.x > 335.0 && at.x < 700.0 && at.y > 90.0 && at.y < 900.0;
-	bool arm = side && at.y >= 440.0 && at.y < 852.0;
+	bool jeans = side && at.y < ${JEANS_EDGE.toFixed(1)};
+	bool arm = side && !jeans && at.y < 852.0;
 	bool hem = at.x > 278.0 && at.x < 746.0 && at.y > 925.0;
 	// (His shoes lie between: white.)
 	float top = body || arm || hem ? ( at.y > 610.0 ? 1.0 - smoothstep( 0.22, 0.32, l ) : 1.0 ) : 0.0;
-	return vec4( top, l / 0.055, side && at.y < 440.0 ? 1.0 : 0.0, l / 0.16 );
+	return vec4( top, l / 0.055, jeans ? 1.0 : 0.0, l / 0.16 );
 }`;
 // The starter jacket has racing bands round the sleeves and a patch projected on the back in the rest pose.
 // Using the unposed vertices avoids the scan's uneven UV scale across the shoulder blades.

@@ -10,6 +10,7 @@ import { CAST } from '../../src/render/avatars';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { BikeView } from '../../src/render/bikeView';
 import { CrowdView } from '../../src/render/crowd';
+import { JEANS_EDGE } from '../../src/render/people/cloth';
 import type { RawMoves } from '../../src/render/people/motions';
 import { ARMS, FINGERS_AT, HEAD, JAW_AT, LEGS, makeRig, N, PELVIS, PER_HAND, SOFT_AT, type RestBone } from '../../src/render/people/rig';
 import { ShaderQueue } from '../../src/render/shaderQueue';
@@ -65,6 +66,26 @@ function beam(x: number): THREE.Frustum {
 }
 
 describe('crowd submission', () => {
+  it('keeps foot-weighted cuffs on the jeans side of the player atlas in every LOD', async () => {
+    const player = await model(CAST.player[0] + '.glb');
+    for (const mesh of player.listMeshes()) {
+      const part = mesh.listPrimitives()[0]!;
+      const uv = part.getAttribute('TEXCOORD_0')!, bones = part.getAttribute('_BONE')!;
+      const cuff: number[] = [], shoes: number[] = [];
+      for (let i = 0; i < uv.getCount(); i++) {
+        const joint = bones.getElement(i, [])[0]!;
+        if (!LEGS.some(k => joint === k + 2 || joint === k + 3)) continue;
+        // The jeans chart is in the upper half. The sneakers are on either side of the jacket.
+        const v = uv.getElement(i, [])[1]!;
+        (v < 0.5 ? cuff : shoes).push(v * 1024);
+      }
+      expect(cuff.length).toBeGreaterThan(0);
+      expect(shoes.length).toBeGreaterThan(0);
+      expect(Math.max(...cuff)).toBeLessThan(JEANS_EDGE);
+      expect(Math.min(...shoes)).toBeGreaterThan(JEANS_EDGE);
+    }
+  });
+
   it('accounts for every vertex influence, including the finger chains and face', async () => {
     for (const file of readdirSync(root).filter(f => f.endsWith('.glb'))) {
       const body = await model(file);

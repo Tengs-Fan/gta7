@@ -15,7 +15,7 @@ import { trunkOf, type Trunk } from './people/carry';
 import { castFrom, doubleOf, TWINS_WITHIN, type Cast } from './people/casting';
 import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
 import { azurPatch } from './textures/azur';
-import { CLOTH_MAP, CLOTH_PARS, CLOTH_WET, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
+import { CLOTH_MAP, CLOTH_PARS, CLOTH_WET, JEANS_EDGE, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
 import { addLate, decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
@@ -439,6 +439,7 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
     shader.uniforms.clothApart = { value: trousersAt(name) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
+uniform float clothCut;
 flat varying vec4 vTop;
 flat varying vec4 vLegs;
 varying vec3 vCloth;`)
@@ -452,9 +453,11 @@ varying vec3 vCloth;`)
 	vCloth.z = max( soak, max( cuffs, rain * ( 0.27 + 0.62 * shoulder ) ) );
 	vTop = boneTexel( ${DYE_AT} );
 	vLegs = boneTexel( ${DYE_AT + 1} );
-	// Keep the sleeve bands and the jacket dye off the shoes that share their part of the atlas.
+	// Shoes share the sleeve region. On the player the same bones also drive
+	// the cuffs, where suppressing dye cuts whole triangles out of the jeans.
 	int own = int( aBone.x + 0.5 );
-	if ( own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3} ) vTop.a = -1.0;`);
+	bool foot = own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3};
+	if ( foot && ( clothCut < 0.5 || uv.y * 1024.0 >= ${JEANS_EDGE.toFixed(1)} ) ) vTop.a = -1.0;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${CLOTH_PARS}`)
       .replace('#include <map_fragment>', `#include <map_fragment>${CLOTH_MAP}`)
