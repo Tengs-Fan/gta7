@@ -458,7 +458,6 @@ export class Game {
     for (const u of this.unsub) u();
     this.unsub = [];
     this.pendingAutosave = false;
-    this.audio.homeRadio = false;
     this.world.resetBroken();
     this.renderer.props.restoreAll();
     const sim = new Sim({ world: this.world, ambient: true, police: true, startHour: save ? save.hours : NEW_GAME_HOUR, weather: this.weatherMode, serviceVehicles: true, streetCrime: true });
@@ -871,8 +870,8 @@ export class Game {
    */
   private radioKeys(ui: FrameInput['ui']): void {
     const radio = this.audio.radio;
-    if (ui.radioNext) this.hud.showRadio(radio.next());
-    if (ui.radioPrev) this.hud.showRadio(radio.prev());
+    if (radio.inVehicle && ui.radioNext) this.hud.showRadio(radio.next());
+    if (radio.inVehicle && ui.radioPrev) this.hud.showRadio(radio.prev());
     if (radio.songSerial === this.songSerial) return;
     this.songSerial = radio.songSerial;
     if (radio.playing) this.hud.showRadio(radio.stationName, radio.nowPlaying);
@@ -880,16 +879,9 @@ export class Game {
 
   /** The knob of the radio in the player's flat: on, then from station to station, then off. */
   private tuneHomeRadio(): void {
-    const { audio } = this;
-    const on = audio.homeRadio;
-    audio.homeRadio = true;
-    // The car's radio keeps a station when this one is switched off.
-    if (on || !audio.radio.tuned) audio.radio.next();
-    if (on && !audio.radio.tuned) {
-      audio.radio.next();
-      audio.homeRadio = false;
-    }
-    this.hud.showRadio(audio.homeRadio ? audio.radio.stationName : 'RADIO OFF');
+    const { radio } = this.audio;
+    radio.listenAt('home');
+    this.hud.showRadio(radio.next());
   }
 
   /** Builds a slice of the shaders the next picture needs, behind the loading screen. Returns whether any are still missing. */

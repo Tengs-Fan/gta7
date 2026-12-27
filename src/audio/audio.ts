@@ -155,8 +155,6 @@ export class AudioEngine {
   private field: FieldVoices | null = null;
   private readonly ear: Hearing = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0 };
   readonly radio = new Radio();
-  /** Whether the radio in the player's flat is on. */
-  homeRadio = false;
   /** AZUR TALK's newsdesk on the local player's record and the weather: a new one for every game it is attached to. */
   newsroom: Newsroom | null = null;
   /** Sources started by the talk station, the barks and the echoes, and how many still play. */
@@ -300,6 +298,7 @@ export class AudioEngine {
 
   attach(sim: ViewState, localPlayerId = 0): void {
     this.localPlayerId = localPlayerId;
+    this.radio.resetReceivers();
     this.stopLocationVoices();
     for (const u of this.unsub) u();
     this.unsub = [];
@@ -1513,8 +1512,10 @@ export class AudioEngine {
     this.field!.update(lifeSounds, this.ear, t);
     this.radio.setWanted(inGame ? this.me(sim).wanted.level : 0);
     this.radio.setScene(sim.clock.hours, sim.weather.state.kind, !inGame || this.me(sim).down);
-    const at = inGame && !pv && this.homeRadio ? this.me(sim).character.pos : null;
-    this.radio.update(dt, (inGame && !!pv && !pv.destroyed && !rails) || (!!at && !!sim.world.places.home?.contains(at.x, at.z)));
+    const at = inGame && !pv ? this.me(sim).character.pos : null;
+    const receiver = live && !rails ? live.id : at && sim.world.places.home?.contains(at.x, at.z) ? 'home' : null;
+    this.radio.listenAt(receiver);
+    this.radio.update(dt, receiver !== null);
     this.subtitleTimer = Math.max(0, this.subtitleTimer - step);
     this.bigTimer = Math.max(0, this.bigTimer - step);
     this.failTimer = Math.max(0, this.failTimer - step);

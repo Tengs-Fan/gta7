@@ -247,6 +247,7 @@ async function rig() {
       ctx.endSources();
     }
   };
+  radio.next();
   frames(0.1);
   await flush();
   return { ctx, radio, inner: radio as unknown as Inner, frames };

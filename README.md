@@ -64,7 +64,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Shoot from a vehicle (pistol or SMG), or spray the water cannon in the fire truck | Left click | X |
 | Horn, or siren in a police vehicle | E or H | L3 |
 | Headlights on / off (vehicle) | L | B in a vehicle |
-| Radio next / previous (vehicle) | R / Q | D-pad right / left |
+| Radio on, next / previous (vehicle) | R / Q | D-pad right / left |
 | Enter / exit vehicle (also carjacks) | F or Enter | Y |
 | Interact: missions, shop, save, retry, skip dialogue | E | D-pad up |
 | Start / cancel a street run (road car), taxi job (taxi), vigilante job (police vehicle), the Gull Regatta (boat at the Marina), Beacon Run (Muskie at Cedar Pier), the Seawall Sprint (Viper at Raven Head), Highline Downhill (bike at Pacific Way), Opal Plunge (on foot at Opal Lookout), Beat the Tram (car or bike at Kestrel Base), the Coyote Ridge Hill Climb (at the foot of the fire road), or the Gravel Gulch scramble (anything with wheels at its gate) | T | D-pad down |
@@ -405,7 +405,8 @@ To play with friends on your network, run the optional multiplayer server (see [
   The tills give a few hundred dollars each. The vault opens 60 s after its time lock is started, or 30 s after the manager uses his key, and holds ten loads of $1,000, three seconds each.
   The police pull up before the front and wait behind their car doors until the fifth load, call to you by loudhailer and try the door now and then; after that they come in, and soon after close one end of the alley behind, where the EXIT signs lead.
   The bank then stays taped shut for three days. It can only be robbed in single player.
-- **Radio and sound.** In a vehicle, ten stations play endless music generated live, up the dial: NEON DRIVE 88.7 (synthwave), VELVET 89.9 (lounge and bossa nova), DOCKSIDE DUB 92.3 (dub), 月光電台 95.3 (city pop, with a late-night Mandarin DJ), PULSE 96.1 (house), COYOTE 97.7 (outlaw country), WIPEOUT 99.5 (surf rock), BOOM BAP 101.3 (hip-hop), BREAKNECK 102.7 (drum and bass) and PIXEL 103.9 (chiptune), each with its own DJ: Lazer Lacey, Simone Satin, Captain Reverb, 小月 and her producer 阿凱, Kiki and Tom-Tom, Earl Tumbleweed, Tad Tubular, Vinyl Vic, MC Velocity and Player Two.
+- **Radio and sound.** Vehicles start with the radio off. Use R or Q to tune in, then cycle to RADIO OFF to turn it off again. The radio in the flat remembers its own station during play.
+  In a vehicle, ten stations play endless music generated live, up the dial: NEON DRIVE 88.7 (synthwave), VELVET 89.9 (lounge and bossa nova), DOCKSIDE DUB 92.3 (dub), 月光電台 95.3 (city pop, with a late-night Mandarin DJ), PULSE 96.1 (house), COYOTE 97.7 (outlaw country), WIPEOUT 99.5 (surf rock), BOOM BAP 101.3 (hip-hop), BREAKNECK 102.7 (drum and bass) and PIXEL 103.9 (chiptune), each with its own DJ: Lazer Lacey, Simone Satin, Captain Reverb, 小月 and her producer 阿凱, Kiki and Tom-Tom, Earl Tumbleweed, Tad Tubular, Vinyl Vic, MC Velocity and Player Two.
   月光電台 is Moonlight Radio: the HUD shows its name, tag and songs in Traditional Chinese, in a subset of Noto Sans CJK TC that ships with the game, and 小月 keeps the night owls of Saint-Azur company in Mandarin.
   Each station rotates six named hits by its own fictional artists between endless deep cuts, and the HUD names the song on air under the station.
   Over some intros the DJ talks, with the music ducked under the voice: a station ident, banter, a hit announced so the last word lands on the downbeat, the last hit back-announced, or a line for the night, the rain, a chase or the moment you lose the cops.

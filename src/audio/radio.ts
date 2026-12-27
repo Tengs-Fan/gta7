@@ -208,7 +208,9 @@ export class Radio {
   private delay!: DelayNode;
   private echoFeedback!: GainNode;
   private kit!: Kit;
-  private index = 0;
+  private index = STATIONS.length;
+  private homeIndex = STATIONS.length;
+  private receiver: number | 'home' | null = null;
   private active = false;
   private paused = false;
   private nextTime = 0;
@@ -445,6 +447,25 @@ export class Radio {
     this.kit = new Kit(ctx, this.music, noise, echoSend, verbSend);
   }
 
+  /** One audio graph serves both receivers. Leaving a vehicle powers its radio down, even on a
+   * direct swap between vehicles. The dial in the flat stays where the player left it. */
+  listenAt(receiver: number | 'home' | null): void {
+    if (this.receiver === receiver) return;
+    if (this.receiver === 'home') this.homeIndex = this.index;
+    this.receiver = receiver;
+    this.index = receiver === 'home' ? this.homeIndex : STATIONS.length;
+    this.switched(false);
+  }
+
+  resetReceivers(): void {
+    this.listenAt(null);
+    this.homeIndex = STATIONS.length;
+  }
+
+  get inVehicle(): boolean {
+    return typeof this.receiver === 'number';
+  }
+
   next(): string {
     this.index = (this.index + 1) % (STATIONS.length + 1);
     this.switched();
@@ -457,11 +478,11 @@ export class Radio {
     return this.stationName;
   }
 
-  private switched(): void {
+  private switched(byHand = true): void {
     this.song = null;
     this.stopTalk();
     this.stopIdent();
-    this.static();
+    if (byHand) this.static();
   }
 
   setPaused(p: boolean): void {
@@ -630,7 +651,7 @@ export class Radio {
     const step = Math.min(dt, 0.25);
     const up = this.intensityTarget > this.intensityValue;
     this.intensityValue += (this.intensityTarget - this.intensityValue) * (1 - Math.exp(-step / (up ? INTENSITY_RISE : INTENSITY_FALL)));
-    const want = inCar && !this.paused && this.index < STATIONS.length;
+    const want = inCar && !this.paused && this.tuned;
     const t = ctx.currentTime;
     const talk = this.talkTuned;
     if (want !== this.active) {

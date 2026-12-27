@@ -615,6 +615,58 @@ describe('round-2 audio fixes', () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the flat’s dial separate, powers down on exit and starts every vehicle silent', () => {
+    const sim = makeSim({ police: false });
+    const { audio, frames } = rig(sim);
+    const r = audio.radio;
+    const home = sim.world.places.home!.inside;
+    teleport(sim, home.x, home.z);
+    frames(2);
+    expect(r.stationName).toBe('RADIO OFF');
+    r.next();
+    const homeStation = r.next();
+    frames(2);
+    expect(r.playing).toBe(true);
+    const rp = roadPoint(sim);
+    const car = sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading);
+    placeInCar(sim, car);
+    const silent = () => {
+      frames(3);
+      expect(r.stationName).toBe('RADIO OFF');
+      expect(r.playing).toBe(false);
+      expect(r.nowPlaying).toBeNull();
+    };
+    silent();
+    const carStation = r.next();
+    frames(2);
+    expect(carStation).not.toBe(homeStation);
+    expect(r.playing).toBe(true);
+    audio.setPaused(true);
+    frames(2);
+    audio.setPaused(false);
+    frames(2);
+    expect(r.stationName).toBe(carStation);
+    expect(r.playing).toBe(true);
+    sim.unseat(sim.player);
+    silent();
+    placeInCar(sim, car);
+    silent();
+    r.prev();
+    frames(2);
+    expect(r.playing).toBe(true);
+    // A vehicle change can happen between two audio frames.
+    sim.unseat(sim.player);
+    placeInCar(sim, sim.spawnVehicle('muscle', rp.x + 10, rp.z, rp.heading));
+    silent();
+    sim.unseat(sim.player);
+    teleport(sim, home.x, home.z);
+    frames(2);
+    expect(r.stationName).toBe(homeStation);
+    expect(r.playing).toBe(true);
+    audio.attach(sim);
+    silent();
+  });
+
   it('music at 0 or the radio off does not duck the engine; at the default music volume it is the full 7 dB', () => {
     const sim = makeSim({ police: false });
     const rp = roadPoint(sim);
@@ -623,6 +675,12 @@ describe('round-2 audio fixes', () => {
     const { audio, frames } = rig(sim);
     const mixer = audio.mixer!;
     const db = (g: number) => 20 * Math.log10(g);
+    // The engine stays at full level until the player tunes in.
+    frames(30);
+    expect(audio.radio.playing).toBe(false);
+    expect(audio.radio.songSerial).toBe(0);
+    expect(mixer.vehMix.gain.value).toBe(1);
+    audio.radio.next();
     // Default volumes (music 0.6): the radio plays and the engine steps back under it.
     frames(30);
     expect(audio.radio.playing).toBe(true);

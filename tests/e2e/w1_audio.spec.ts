@@ -166,6 +166,32 @@ async function showPiece(page: Page, prefix: string): Promise<Sample[]> {
 }
 
 test.describe('GTA 7 wave-1 audio', () => {
+  test('there is no music at ignition or on returning to a car whose radio was playing', async ({ page }) => {
+    const errors = await boot(page);
+    await newGame(page);
+    await installTaps(page);
+    await quietCar(page);
+    const checkQuiet = async () => {
+      await page.waitForFunction(() => (window as Api).__gta7.game.audio.radio.inVehicle);
+      const samples = await record(page, 'music', 1200);
+      expect(samples.length).toBeGreaterThan(1);
+      expect(Math.max(...samples.map(s => s.db))).toBeLessThan(-80);
+      expect(await page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName)).toBe('RADIO OFF');
+    };
+    await checkQuiet();
+    await page.keyboard.press('KeyR');
+    await expect(page.locator('.radio')).toHaveText(/^NEON DRIVE 88\.7/);
+    expect(meanDb(await record(page, 'music', 2400))).toBeGreaterThan(-65);
+    await page.keyboard.press('KeyF');
+    await page.waitForFunction(() => (window as Api).__gta7.state().player.vehicle === null);
+    await page.waitForTimeout(1500);
+    await page.keyboard.press('KeyF');
+    await checkQuiet();
+    await page.keyboard.press('KeyQ');
+    await expect(page.locator('.radio')).toHaveText(/^STATIC 1260 AM/);
+    expect(errors).toEqual([]);
+  });
+
   test('the opening Citybus idles at the kerb, pulls away and goes quiet on pause', async ({ page }) => {
     const errors = await boot(page, '/', { plan: 'city' });
     // Step the opening by hand and hold the bus at the kerb while the analyser fills.

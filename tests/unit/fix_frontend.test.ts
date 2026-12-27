@@ -3153,6 +3153,7 @@ describe('round 2 audio: mix, voices and ambience', () => {
         'radio',
         () => {
           // The radio's notes and its tuning static.
+          audio.radio.next();
           for (let i = 0; i < 20; i++) {
             ctx.currentTime += 0.05;
             audio.radio.update(0.05, true);
@@ -3285,6 +3286,7 @@ describe('round 2 audio: mix, voices and ambience', () => {
     audio.unlock();
     const ctx = FakeAudioContext.last!;
     const radio = audio.radio as unknown as { delay: { delayTime: FakeParam }; song: { bpm: number } | null; update(dt: number, inCar: boolean): void; next(): string };
+    radio.next();
     radio.update(1 / 60, true);
     expect(radio.song).not.toBe(null);
     const delay = radio.delay.delayTime;
@@ -3304,6 +3306,7 @@ describe('round 2 audio: mix, voices and ambience', () => {
     audio.unlock();
     const ctx = FakeAudioContext.last!;
     const radio = audio.radio as unknown as { update(dt: number, inCar: boolean): void; nextTime: number };
+    audio.radio.next();
     radio.update(1 / 60, true);
     ctx.currentTime += 0.5;
     // The scheduler is 0.15 s behind (it only resyncs when more than 0.2 s late).
@@ -3390,6 +3393,9 @@ describe('round 2 audio: mix, voices and ambience', () => {
     expect(P(m.sfxLowpass.frequency).target).toBe(1800);
     expect(db(P(m.sfxMix.gain).target)).toBeCloseTo(-4, 6);
     expect(P((inner.ambience as unknown as { carFilter: { frequency: unknown } }).carFilter.frequency).target).toBe(900);
+    expect(audio.radio.playing).toBe(false);
+    audio.radio.next();
+    frames(2);
     expect(audio.radio.playing).toBe(true);
     expect(db(P(m.vehMix.gain).target)).toBeCloseTo(-7, 6);
     expect(P(m.vehHighpass.frequency).target).toBe(60);
@@ -3484,7 +3490,7 @@ describe('round 2 audio: mix, voices and ambience', () => {
   it('120 frames of driving create no new nodes after the first, and the engine wave is built once per kind', () => {
     const { sim, audio, ctx, inner, input, frames } = rig();
     const v = seatInCar(sim);
-    audio.radio.prev(); // the radio's notes are one-shots: switch it off
+    expect(audio.radio.tuned).toBe(false);
     frames(10);
     inner.ambience.random = () => 0.999;
     expect(inner.engine.wavesBuilt).toBe(1);

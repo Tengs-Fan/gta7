@@ -466,7 +466,13 @@ test.describe('GTA 7 devices', () => {
     });
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(1500);
-    // Step through the stations: from the first, four presses visit the next four music stations.
+    const before = await page.evaluate(() => {
+      const { radio } = (window as Api).__gta7.game.audio;
+      return [radio.stationName, radio.playing, radio.nowPlaying, radio.songSerial];
+    });
+    expect(before).toEqual(['RADIO OFF', false, null, 0]);
+    await expect(page.locator('.radio')).not.toBeVisible();
+    // The first press turns the radio on. Three more reach Moonlight Radio.
     for (let i = 0; i < 4; i++) {
       await page.keyboard.press('KeyR');
       await page.waitForTimeout(700);
@@ -477,7 +483,7 @@ test.describe('GTA 7 devices', () => {
       return { state: a.ctx?.state ?? 'none', station: a.radio.stationName };
     });
     expect(audio.state).toBe('running');
-    expect(audio.station).not.toBe('');
+    expect(audio.station).toBe('月光電台 95.3');
     await expect(page.locator('.radio')).toBeVisible();
     // Gunfire and an explosion exercise the effect voices.
     await page.evaluate(() => {
@@ -729,7 +735,7 @@ test.describe('GTA 7 menus', () => {
   test('narrow windows: the station name clears a help box of any height', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
-    const DRIVE_HINT = 'Hold <kbd>Space</kbd> for the handbrake. <kbd>R</kbd> changes the radio station.';
+    const DRIVE_HINT = 'Hold <kbd>Space</kbd> for the handbrake. <kbd>R</kbd> turns on the radio and changes stations.';
     for (const [width, height, text] of [
       [1280, 720, DRIVE_HINT],
       [1080, 720, DRIVE_HINT],

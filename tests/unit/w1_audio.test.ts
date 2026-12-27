@@ -311,6 +311,8 @@ describe('talk station', () => {
   it('is on the station list, reached by cycling stations, and RADIO OFF stays last', () => {
     expect(STATIONS.some((s) => s.talk)).toBe(true);
     const r = new Radio();
+    expect(r.stationName).toBe('RADIO OFF');
+    expect(r.next()).toBe(STATIONS[0]!.name);
     const names: string[] = [];
     for (let i = 0; i <= STATIONS.length; i++) names.push(r.next());
     expect(names).toContain('AZUR TALK 104.5');
@@ -550,7 +552,7 @@ describe('talk station', () => {
     const { audio, frames } = rig(sim);
     const radio = audio.radio as unknown as { hiss: FNode | null; talkOut: FNode };
     frames(30);
-    expect(audio.radio.stationName).toBe(STATIONS[0]!.name);
+    expect(audio.radio.stationName).toBe('RADIO OFF');
     // With no talk station tuned the tools act on AZUR TALK's programme, which plays on unheard.
     expect(audio.radio.cueTalk('host')).not.toBeNull();
     frames(60);
@@ -590,6 +592,8 @@ describe('talk station', () => {
     placeInCar(sim, v);
     const { audio, frames } = rig(sim);
     const mixer = audio.mixer!;
+    frames(1);
+    audio.radio.next();
     frames(30);
     const music = { veh: mixer.vehMix.gain.value, hp: mixer.vehHighpass.frequency.value, music: mixer.musicMix.gain.value };
     while (audio.radio.stationName !== 'AZUR TALK 104.5') audio.radio.next();
@@ -1007,7 +1011,9 @@ describe('wanted-adaptive music', () => {
       const sim = makeSim({ police: false });
       const rp = roadPoint(sim);
       placeInCar(sim, sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading));
-      const { ctx, frames } = rig(sim);
+      const { ctx, frames, audio } = rig(sim);
+      frames(1);
+      audio.radio.next();
       sim.wanted.setLevel(level);
       frames(60 * 6);
       const n0 = ctx.nodes.length;
@@ -1025,6 +1031,7 @@ describe('wanted-adaptive music', () => {
     const rp = roadPoint(sim);
     placeInCar(sim, sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading));
     const { audio, frames } = rig(sim);
+    frames(1);
     while (audio.radio.stationName !== 'AZUR TALK 104.5') audio.radio.next();
     frames(30);
     sim.wanted.setLevel(5);
@@ -1126,6 +1133,7 @@ describe('audio stays out of the simulation', () => {
     let frames: (n: number, inp?: ReturnType<typeof input>) => void;
     if (withAudio) {
       const r = rig(sim);
+      r.audio.radio.listenAt(v.id);
       while (r.audio.radio.stationName !== 'AZUR TALK 104.5') r.audio.radio.next();
       frames = r.frames;
     } else {
