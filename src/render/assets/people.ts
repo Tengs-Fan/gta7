@@ -16,7 +16,7 @@ const FIRST = [
 ];
 const PATHS = Object.keys(URLS).sort((a, b) => rank(a) - rank(b));
 const AT_ONCE = 6;
-/** The loading screen waits this long for the first people at most (ms), as it does for the other assets. */
+/** The loading screen waits this long for the first people at most (ms). */
 const FIRST_TIMEOUT_MS = 12_000;
 
 function rank(path: string): number {
@@ -35,7 +35,10 @@ const fetching = new Map<string, Promise<ArrayBuffer | null>>();
 function fetchOne(path: string): Promise<ArrayBuffer | null> {
   let p = fetching.get(path);
   if (!p) {
-    p = fetch(URLS[path]!).then((r) => (r.ok ? r.arrayBuffer() : null), () => null);
+    // Extra crowd bodies can arrive during play. Leave the first connections
+    // for the player, the landmarks and the traffic models fixed at boot.
+    const priority = rank(path) === 0 ? 'auto' : 'low';
+    p = fetch(URLS[path]!, { priority }).then((r) => (r.ok ? r.arrayBuffer() : null), () => null);
     fetching.set(path, p);
   }
   return p;

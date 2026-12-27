@@ -67,7 +67,16 @@ async function boot(): Promise<void> {
       },
       // Never rejects: assets that fail or stall fall back to the procedural models.
       assets: async (onProgress) => {
-        if (useAssets) await Promise.all([assets.preload(onProgress, { backend: browserBackend }), fetchFirstPeople(), fetchSights(standingPlan().sights ?? [])]);
+        if (!useAssets) return;
+        const start = performance.now();
+        const models = assets.preload((f, info) => {
+          onProgress(f);
+          if (info && performance.now() - start > 5000) {
+            setLoadingNote(ui, `Models and textures · ${(info.loadedBytes / 1e6).toFixed(1)} / ${(info.totalBytes / 1e6).toFixed(1)} MB`);
+          }
+        }, { backend: browserBackend });
+        await Promise.all([models, fetchFirstPeople(), fetchSights(standingPlan().sights ?? [])]);
+        setLoadingNote(ui, '');
       },
       onProgress: (f) => setLoadingProgress(ui, f),
       paint,

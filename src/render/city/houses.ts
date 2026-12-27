@@ -413,7 +413,10 @@ export function masonryMaterial(bu: BuildingUniforms): THREE.MeshStandardMateria
 /** A wall or roof in a scan, tinted by its vertices. */
 export function scanned(set: string, key: string, bu: BuildingUniforms, gain: number): THREE.MeshStandardMaterial {
   const tex = (map: string) => {
-    const t = assets.texture(`tex.${set}.${map}`)!.clone();
+    // These scans load independently of the street kit. A late roof map
+    // can still use its vertex tint and whichever channels have arrived.
+    const t = assets.texture(`tex.${set}.${map}`)?.clone();
+    if (!t) return null;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
     t.needsUpdate = true;

@@ -100,10 +100,16 @@ const LOOK: Record<FacadeStyle, StyleLook> = {
   glassTeal: { designs: [CURTAIN_TALL], f0: [0.23, 0.3, 0.3], rooms: [5, 2], roomDepth: 6 },
 };
 
-/** Whether the street kit's textures are loaded: all of them, or the city keeps its painted facades. */
+// The loader needs the same complete set as the renderer. Even one missing
+// channel would switch every street and storefront back to painted facades.
+const wallSets = new Set(Object.values(STREET_WALLS).flatMap((w) => w.map((x) => x.set)));
+export const STREET_TEXTURES = [
+  'tex.window_atlas.albedo', 'tex.window_atlas.normal', 'tex.room_atlas.albedo', 'tex.shop_atlas.albedo',
+  ...[...wallSets].flatMap((s) => [`tex.${s}.albedo`, `tex.${s}.normal`, `tex.${s}.orm`]),
+];
+
 export function streetKitReady(): boolean {
-  const sets = new Set(Object.values(STREET_WALLS).flatMap((w) => w.map((x) => x.set)));
-  return ['tex.window_atlas.albedo', 'tex.window_atlas.normal', 'tex.room_atlas.albedo', 'tex.shop_atlas.albedo', ...[...sets].flatMap((s) => [`tex.${s}.albedo`, `tex.${s}.normal`, `tex.${s}.orm`])].every((id) => !!assets.texture(id));
+  return STREET_TEXTURES.every((id) => !!assets.texture(id));
 }
 
 /** House paints, for boards: whites and creams by far the most, then greys, blues, greens and the odd strong one (linear). */

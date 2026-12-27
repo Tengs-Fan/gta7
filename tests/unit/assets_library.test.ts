@@ -6,6 +6,9 @@ import { AssetLibrary, assets, PRELOAD_TIMEOUT_MS } from '../../src/render/asset
 import type { AssetBackend } from '../../src/render/assets/backend';
 import { diskBackend, loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import type { Manifest, ManifestEntry } from '../../src/render/assets/types';
+import { PLAIN_FOG } from '../../src/render/city/facadeShader';
+import { scanned, shingleMaterial } from '../../src/render/city/houses';
+import { STREET_TEXTURES, streetKitReady } from '../../src/render/city/streetFacade';
 
 const entry = (id: string, bytes = 100): ManifestEntry => ({ id, file: `${id}.glb`, kind: 'prop', bytes, bounds: { min: [0, 0, 0], max: [1, 1, 1] }, license: 'x' });
 
@@ -174,8 +177,57 @@ describe('fallback', () => {
 });
 
 describe('timeout', () => {
-  it('names a timeout of at most 15 s', () => {
+  it('keeps the initial timeout for a stalled connection below 15 s', () => {
     expect(PRELOAD_TIMEOUT_MS).toBeLessThanOrEqual(15_000);
+  });
+
+  it('finishes a progressing download past 12 seconds without swapping models after boot', async () => {
+    vi.useFakeTimers();
+    const lib = new AssetLibrary();
+    const backend = fakeBackend(['veh.car.sports'], { fetch: (e, report) => new Promise(resolve => {
+      setTimeout(() => report(50), 11_000);
+      setTimeout(() => report(80), 13_000);
+      setTimeout(() => resolve(new ArrayBuffer(e.bytes)), 15_000);
+    }) });
+    const done = lib.preload(undefined, { backend });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(lib.ready).toBe(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await done).toMatchObject({ timedOut: false, loaded: 1, failed: [] });
+    expect(lib.has('veh.car.sports')).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops shortly after a transfer stalls even when the backend repeats the same count', async () => {
+    vi.useFakeTimers();
+    const lib = new AssetLibrary();
+    const backend = fakeBackend(['stuck'], { fetch: (_, report) => new Promise(() => {
+      setTimeout(() => report(30), 11_000);
+      setTimeout(() => report(30), 13_000);
+    }) });
+    const done = lib.preload(undefined, { backend });
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(lib.ready).toBe(false);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(lib.ready).toBe(true);
+    expect(await done).toMatchObject({ timedOut: true, loaded: 0, failed: ['stuck'] });
+  });
+
+  it.each([undefined, 5000])('bounds even continually progressing transfers (deadline %s)', async timeoutMs => {
+    vi.useFakeTimers();
+    const lib = new AssetLibrary();
+    const backend = fakeBackend(['trickle'], { fetch: (_, report, signal) => new Promise(() => {
+      let bytes = 0;
+      const stream = setInterval(() => report(++bytes), 1000);
+      signal.addEventListener('abort', () => clearInterval(stream));
+    }) });
+    const done = lib.preload(undefined, { backend, timeoutMs });
+    await vi.advanceTimersByTimeAsync((timeoutMs ?? 30_000) - 1);
+    expect(lib.ready).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lib.ready).toBe(true);
+    expect(await done).toMatchObject({ timedOut: true, loaded: 0, failed: ['trickle'] });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('resolves after the timeout when a request never answers, and keeps what arrived', async () => {
@@ -223,6 +275,20 @@ describe('timeout', () => {
 });
 
 describe('committed assets loaded from disk in Node', () => {
+  it('builds the high-detail street kit with a missing roof scan and partial stone scan', async () => {
+    await loadAssetsFromDisk({ filter: e => STREET_TEXTURES.includes(e.id) || e.id === 'tex.castle_wall_slates.albedo' });
+    expect(streetKitReady()).toBe(true);
+    const roof = shingleMaterial(PLAIN_FOG);
+    expect(roof).toMatchObject({ vertexColors: true, map: null, normalMap: null, roughnessMap: null });
+    const stone = scanned('castle_wall_slates', 'gta7-rubble', PLAIN_FOG, 1);
+    expect(stone.map).toBeInstanceOf(THREE.Texture);
+    expect(stone.normalMap).toBeNull();
+    expect(stone.roughnessMap).toBeNull();
+    stone.map!.dispose();
+    stone.dispose();
+    roof.dispose();
+  });
+
   it('loads every manifest entry through GLTFLoader + meshopt without failures', async () => {
     const lib = new AssetLibrary();
     const seen: number[] = [];

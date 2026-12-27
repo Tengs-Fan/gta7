@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import manifestUrl from '../../assets/manifest.json?url';
+import { STREET_TEXTURES } from '../city/streetFacade';
 import type { AssetBackend, DecodedAsset } from './backend';
 import { createGltfLoader, parseGlb } from './gltf';
 import { parseManifest, type ManifestEntry } from './types';
@@ -54,11 +55,24 @@ async function decodeTexture(entry: ManifestEntry, data: ArrayBuffer): Promise<T
   return tex;
 }
 
+// Fill the first eight slots with everyday traffic (the taxi also uses the
+// sedan), followed by the rest of the fleet and the complete storefront kit.
+// Alphabetical manifest order put the sports car behind 17 MB of other art.
+const traffic = new Set(['sedan', 'compact', 'sports', 'police', 'muscle', 'van', 'pickup', 'bus'].map(kind => 'veh.car.' + kind));
+function priority(id: string): number {
+  if (traffic.has(id)) return 0;
+  if (id.startsWith('veh.car.')) return 1;
+  if (STREET_TEXTURES.includes(id)) return 2;
+  return id.startsWith('tex.shingles.') ? 3 : 4;
+}
+
 export const browserBackend: AssetBackend = {
   async manifest(signal) {
     const res = await fetch(manifestUrl, { signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return parseManifest(await res.json());
+    const manifest = parseManifest(await res.json());
+    manifest.entries.sort((a, b) => priority(a.id) - priority(b.id));
+    return manifest;
   },
 
   async fetch(entry, onBytes, signal) {

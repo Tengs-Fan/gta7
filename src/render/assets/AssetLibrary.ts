@@ -9,8 +9,10 @@ import type { AssetBackend } from './backend';
 import { materialsOf } from './gltf';
 import type { AssetKind, Manifest, ManifestEntry, ModelBounds } from './types';
 
-/** Boot waits at most this long for assets; whatever has not arrived by then uses the procedural fallback. */
+/** A stalled connection still starts with procedural models after 12 s. */
 export const PRELOAD_TIMEOUT_MS = 12_000;
+const ACTIVE_IDLE_MS = 2_500;
+const ACTIVE_LIMIT_MS = 30_000;
 const CONCURRENCY = 8;
 
 export interface ModelTemplate {
@@ -43,6 +45,7 @@ export type ProgressCallback = (fraction: number, info?: PreloadProgress) => voi
 
 export interface PreloadOptions {
   backend: AssetBackend;
+  /** An explicit timeout is a hard deadline, including on an active connection. */
   timeoutMs?: number;
   /** Only these manifest entries are loaded (tests). */
   filter?: (entry: ManifestEntry) => boolean;
@@ -84,7 +87,7 @@ export class AssetLibrary {
     return this.manifestData;
   }
 
-  /** Loads everything the manifest lists. Resolves, never rejects, never takes longer than the timeout. */
+  /** Loads everything the manifest lists. Resolves with the available entries even on failure or timeout. */
   preload(onProgress: ProgressCallback | undefined, opts: PreloadOptions): Promise<PreloadReport> {
     if (this.loading) return this.loading;
     this.loading = this.run(onProgress, opts);
@@ -100,12 +103,22 @@ export class AssetLibrary {
     let decodeMs = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
+    // A cold download can take longer than the stalled-load timeout. Let
+    // actual transfers finish while they make progress, bounded even on
+    // a trickling connection. Only reschedule on expiry, not per chunk.
+    let lastByte = t0;
     const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(() => {
+      const expire = () => {
+        const left = Math.min(lastByte + ACTIVE_IDLE_MS, t0 + ACTIVE_LIMIT_MS) - performance.now();
+        if (opts.timeoutMs === undefined && left > 0) {
+          timer = setTimeout(expire, Math.ceil(left));
+          return;
+        }
         timedOut = true;
         abort.abort();
         resolve();
-      }, opts.timeoutMs ?? PRELOAD_TIMEOUT_MS);
+      };
+      timer = setTimeout(expire, opts.timeoutMs ?? PRELOAD_TIMEOUT_MS);
     });
     const progressed = { last: 0 };
     const emit = (fraction: number, info?: PreloadProgress, force = false): void => {
@@ -148,6 +161,7 @@ export class AssetLibrary {
           try {
             const data = await backend.fetch(entry, (loaded) => {
               if (this.sealed) return;
+              if (loaded > (done.get(entry!.id) ?? 0)) lastByte = performance.now();
               done.set(entry!.id, Math.min(weight, loaded));
               emit(sum() / total, { id: entry!.id, loadedBytes: sum(), totalBytes: total });
             }, abort.signal);

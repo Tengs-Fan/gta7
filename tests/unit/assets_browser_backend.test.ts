@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browserBackend } from '../../src/render/assets/browser';
+import { fetchFirstPeople } from '../../src/render/assets/people';
 import type { ManifestEntry } from '../../src/render/assets/types';
+import { STREET_TEXTURES } from '../../src/render/city/streetFacade';
 
 const manifest = JSON.parse(readFileSync(join(process.cwd(), 'src/assets/manifest.json'), 'utf8')).entries as ManifestEntry[];
 const entry = (id: string) => manifest.find((e) => e.id === id)!;
@@ -13,6 +15,31 @@ const entry = (id: string) => manifest.find((e) => e.id === id)!;
 afterEach(() => vi.unstubAllGlobals());
 
 describe('browser backend', () => {
+  it('keeps the player and motion data ahead of crowd models that can stream in later', async () => {
+    const requests: { url: string; priority?: RequestPriority }[] = [];
+    vi.stubGlobal('fetch', async (url: string, opts?: RequestInit) => {
+      requests.push({ url, priority: opts?.priority });
+      return Response.json({});
+    });
+    await fetchFirstPeople();
+    const primary = requests.filter(r => r.priority !== 'low');
+    expect(primary).toHaveLength(2);
+    expect(primary.some(r => r.url.includes('moves'))).toBe(true);
+    expect(primary.some(r => r.url.includes('male_adult_12'))).toBe(true);
+    expect(requests.length).toBeGreaterThan(primary.length);
+  });
+
+  it('puts the traffic bodies and complete street kit ahead of secondary scenery on a cold boot', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ version: 1, entries: manifest }));
+    const { entries } = await browserBackend.manifest(new AbortController().signal);
+    const ids = entries.map(e => e.id);
+    expect(ids.slice(0, 8).sort()).toEqual(['bus', 'compact', 'muscle', 'pickup', 'police', 'sedan', 'sports', 'van'].map(kind => 'veh.car.' + kind));
+    const cars = manifest.filter(e => e.id.startsWith('veh.car.'));
+    expect(ids.slice(0, cars.length)).toEqual(expect.arrayContaining(cars.map(e => e.id)));
+    expect(ids.slice(cars.length, cars.length + STREET_TEXTURES.length).sort()).toEqual([...STREET_TEXTURES].sort());
+    expect(ids.sort()).toEqual(manifest.map(e => e.id).sort());
+  });
+
   it('requests every file at a URL that is not root-absolute under /assets/', async () => {
     const urls: string[] = [];
     vi.stubGlobal('fetch', async (url: string) => (urls.push(url), new Response(new Uint8Array(4))));
