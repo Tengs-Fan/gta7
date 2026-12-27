@@ -163,12 +163,12 @@ const BACK = 1.2;
 /** The batches of the kit's ground floors. */
 export class ShopKit {
   /** Joinery, boards, awnings, steps: vertex coloured, weathered, two-sided. */
-  readonly trim = new LodBatch();
-  /** Panes: uv in metres in the room (across the front, up from the floor), colour = what lies behind it (shopWindows.ts), seed = hours. */
+  readonly trim = new LodBatch('no-uv');
   /** Mouldings, pulls and lamps too small to miss below High, or far off. */
-  readonly fine = new LodBatch();
+  readonly fine = new LodBatch('no-uv');
   /** Awnings, canopies and sidewalk furniture, the parts that cast shadows. */
-  readonly covers = new LodBatch();
+  readonly covers = new LodBatch('no-uv');
+  /** Panes: uv in metres in the room (across the front, up from the floor), colour = what lies behind it (shopWindows.ts), seed = hours. */
   readonly glass = new GeoBuilder(true, true);
   readonly signs = new GeoBuilder(true, true);
 

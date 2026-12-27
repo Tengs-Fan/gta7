@@ -75,7 +75,7 @@ export class Lanterns {
   /** `glass`: what else shines with them. */
   constructor(view: CityView, glass: GeoBuilder) {
     if (view.software) {
-      const posts = new LodBatch();
+      const posts = new LodBatch('no-uv');
       lanternPosts(view, posts, glass);
       view.addLod(posts, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 'lantern-posts', true);
     }

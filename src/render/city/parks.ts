@@ -316,7 +316,7 @@ export function buildParks(view: CityView, glass: GeoBuilder): Array<{ x: number
   };
   hedges.customProgramCacheKey = () => 'gta7-park-hedges';
   const beds = new FlowerBeds(view.group, leaves, hedges);
-  const things = new LodBatch();
+  const things = new LodBatch('no-uv');
   const placed: Array<{ x: number; z: number; rot: number; hx: number; hz: number; back: boolean }> = [];
   const put = (p: Piece, x: number, z: number, rot: number): boolean => {
     const it = { x, z, rot, hx: p.hx, hz: p.hz, back: false };
@@ -383,7 +383,7 @@ export function buildParks(view: CityView, glass: GeoBuilder): Array<{ x: number
   });
   const painted = new THREE.MeshStandardMaterial({ name: 'park-things', vertexColors: true, roughness: 0.6 });
   // Few and far between: in larger cells than the parks' own.
-  const waterfront = new LodBatch();
+  const waterfront = new LodBatch('no-uv');
   dressPromenade(view, beds, waterfront);
   dressWedges(view.world.layout, beds, waterfront);
   dressYards(view.world, waterfront);

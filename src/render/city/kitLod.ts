@@ -25,10 +25,15 @@ interface Span {
 
 /** One material's fronts, near and far, and which triangles are whose. `far` stays empty for what is not drawn far off. */
 export class LodBatch {
-  readonly near = new GeoBuilder(true);
-  readonly far = new GeoBuilder(true);
+  readonly near: GeoBuilder;
+  readonly far: GeoBuilder;
   private readonly spans: Span[] = [];
   private stood = 0;
+
+  constructor(coordinates?: 'no-uv') {
+    this.near = new GeoBuilder(true, false, coordinates);
+    this.far = new GeoBuilder(true, false, coordinates);
+  }
 
   /** What is built from here on belongs to the front round (x, z). */
   open(x: number, z: number): void {

@@ -110,9 +110,9 @@ function roof(g: GeoBuilder, r: WestRoof, rng: Rng, top: boolean) {
 class Bank {
   readonly glass = new GeoBuilder(true);
   readonly brick = new GeoBuilder(true);
-  readonly body = new GeoBuilder(true);
+  readonly body = new GeoBuilder(true, false, 'no-uv');
   readonly face = new GeoBuilder(true);
-  readonly trim = new LodBatch();
+  readonly trim = new LodBatch('no-uv');
   readonly rooms = new GeoBuilder();
   readonly sheen = new GeoBuilder();
   readonly spill = new GeoBuilder(true);

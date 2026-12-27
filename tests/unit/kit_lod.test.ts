@@ -26,6 +26,27 @@ const drawn = (m: LodMesh): number[] => {
 };
 
 describe('a batch of fronts', () => {
+  it('can omit UVs without changing the coloured faces at either distance', () => {
+    const build = (b: LodBatch) => {
+      b.open(0, 0);
+      b.near.box(0, 0, 0, 1, 2, 3, { uv: { kind: 'world', scale: 2 }, color: [0.2, 0.5, 0.7] });
+      b.far.tri(0, 0, 0, 1, 0, 0, 1, 2, 0, [0, 0, 1, 0, 1, 1], [0.1, 0.5, 0.8]);
+      return b.meshes(new THREE.MeshBasicMaterial())[0]!;
+    };
+    const mapped = build(new LodBatch());
+    const painted = build(new LodBatch('no-uv'));
+    expect(mapped.geometry.getAttribute('uv').count).toBe(mapped.geometry.getAttribute('position').count);
+    expect(painted.geometry.hasAttribute('uv')).toBe(false);
+    for (const attr of ['position', 'normal', 'color']) {
+      expect(painted.geometry.getAttribute(attr).array).toEqual(mapped.geometry.getAttribute(attr).array);
+    }
+    for (const x of [1000, 0]) {
+      for (const m of [mapped, painted]) m.update(x, 0, 50);
+      expect(painted.geometry.drawRange).toEqual(mapped.geometry.drawRange);
+      expect(painted.geometry.index!.array).toEqual(mapped.geometry.index!.array);
+    }
+  });
+
   it('draws the fronts near the camera whole and the others coarse, each once, and changes back', () => {
     const b = new LodBatch();
     for (const x of [10, 10 + 2 * LOD_CELL, 10 + 3 * LOD_CELL]) {
@@ -159,6 +180,19 @@ describe('the city\'s shop fronts', () => {
     });
     return n;
   };
+
+  it('uses world-space paint for the joinery and keeps the panes and sign atlases mapped', () => {
+    for (const name of ['shop-kit', 'shop-awnings', 'shop-fine', 'promenade-things', 'park-things']) {
+      const mesh = view.group.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      expect(mesh.geometry.hasAttribute('uv'), name).toBe(false);
+      expect(mesh.material.map, name).toBeNull();
+      expect(mesh.material.vertexColors, name).toBe(true);
+    }
+    for (const name of ['shop-glass', 'shop-signs', 'architectural-trim']) {
+      const g = (view.group.getObjectByName(name) as THREE.Mesh).geometry;
+      expect(g.getAttribute('uv').count, name).toBe(g.getAttribute('position').count);
+    }
+  });
 
   it('cost a third of their triangles or less from the bank, on every tier below High, and every shop still has a front', () => {
     const bank = world().layout.pois.find((p) => p.id === 'bank')!;

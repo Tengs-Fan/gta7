@@ -40,7 +40,7 @@ export function buildShoreThings(view: CountryView, wind: WindUniforms): void {
   if (!rocks.length) return;
   const shapes = [2, 1, 0].map((detail) => Array.from({ length: PASS_ROCK_VARIANTS }, (_, v) => lump(41 + v, detail)));
   const [pale, dark, tone] = [new THREE.Color(ROCK), new THREE.Color(ROCK_DARK), new THREE.Color()];
-  const batch = new LodBatch();
+  const batch = new LodBatch('no-uv');
   for (const r of [...rocks, ...stones]) {
     const big = r.size >= 0.9;
     batch.open(r.x, r.z);

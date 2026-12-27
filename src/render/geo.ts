@@ -6,6 +6,8 @@ import { IDENTITY, worldX, worldZ, type Frame } from '../world/frame';
 
 export type RGB = readonly [number, number, number];
 
+const UNIT_UV = [0, 0, 1, 0, 1, 1, 0, 1] as const;
+
 export function hexToRgb(hex: number): RGB {
   return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 }
@@ -34,7 +36,7 @@ export interface BoxOpts {
 export class GeoBuilder {
   private pos: number[] = [];
   private nrm: number[] = [];
-  private uv: number[] = [];
+  private readonly uv: number[] | null;
   private col: number[] = [];
   private seeds: number[] = [];
   private idx: number[] = [];
@@ -47,7 +49,11 @@ export class GeoBuilder {
   constructor(
     readonly colored = false,
     readonly seeded = false,
-  ) {}
+    // Vertex paint and world-space scans can skip the UVs all the way through batching and upload.
+    coordinates?: 'no-uv',
+  ) {
+    this.uv = coordinates === 'no-uv' ? null : [];
+  }
 
   get vertexCount(): number {
     return this.n;
@@ -100,7 +106,7 @@ export class GeoBuilder {
     const base = this.n;
     this.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
     for (let i = 0; i < 4; i++) this.nrm.push(nx, ny, nz);
-    this.uv.push(...uvs);
+    this.uv?.push(...uvs);
     if (this.colored) {
       const c = color ?? [1, 1, 1];
       for (let i = 0; i < 4; i++) this.col.push(c[0], c[1], c[2]);
@@ -128,7 +134,7 @@ export class GeoBuilder {
     const base = this.n;
     this.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
     for (let i = 0; i < 3; i++) this.nrm.push(nx, ny, nz);
-    this.uv.push(...uvs);
+    this.uv?.push(...uvs);
     if (this.colored) {
       const c = color ?? [1, 1, 1];
       for (let i = 0; i < 3; i++) this.col.push(c[0], c[1], c[2]);
@@ -174,8 +180,8 @@ export class GeoBuilder {
         const gz = (h(x, z1) - h(x, z0)) / (z1 - z0);
         const l = Math.hypot(gx, 1, gz);
         this.nrm.push(-gx / l, 1 / l, -gz / l);
-        if (uv.kind === 'world') this.uv.push(x * s, -z * s);
-        else this.uv.push((x - minX) / (maxX - minX), (maxZ - z) / (maxZ - minZ));
+        if (uv.kind === 'world') this.uv?.push(x * s, -z * s);
+        else this.uv?.push((x - minX) / (maxX - minX), (maxZ - z) / (maxZ - minZ));
         if (this.colored) {
           const c = color ?? [1, 1, 1];
           this.col.push(c[0], c[1], c[2]);
@@ -223,7 +229,7 @@ export class GeoBuilder {
       const l = Math.hypot(gx, 1, gz);
       this.pos.push(x, h(x, z), z);
       this.nrm.push(-gx / l, 1 / l, -gz / l);
-      this.uv.push(x / scale, -z / scale);
+      this.uv?.push(x / scale, -z / scale);
       if (this.colored) this.col.push(1, 1, 1);
       if (this.seeded) this.seeds.push(this.seed);
       ids.set(key, this.n);
@@ -254,29 +260,28 @@ export class GeoBuilder {
     }
   }
 
-  private planarUv(uv: UvMode, minX: number, minZ: number, maxX: number, maxZ: number): number[] {
-    if (uv.kind === 'world') {
+  private planarUv(uv: UvMode, minX: number, minZ: number, maxX: number, maxZ: number): readonly number[] {
+    if (this.uv && uv.kind === 'world') {
       const s = 1 / uv.scale;
       return [minX * s, -maxZ * s, maxX * s, -maxZ * s, maxX * s, -minZ * s, minX * s, -minZ * s];
     }
-    return [0, 0, 1, 0, 1, 1, 0, 1];
+    return UNIT_UV;
   }
 
   /** Vertical wall quad from (x0,z0) to (x1,z1), between heights y0 and y1, facing to the right of the direction. */
   wall(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, uv: UvMode, color?: RGB, uStart = 0): void {
-    const len = Math.hypot(x1 - x0, z1 - z0);
-    let uvs: number[];
-    if (uv.kind === 'facade') {
+    let uvs: readonly number[] = UNIT_UV;
+    if (this.uv && uv.kind === 'facade') {
+      const len = Math.hypot(x1 - x0, z1 - z0);
       const u0 = uStart / uv.w + uv.offU;
       const u1 = (uStart + len) / uv.w + uv.offU;
       const v0 = (y0 - uv.baseY) / uv.h + uv.offV;
       const v1 = (y1 - uv.baseY) / uv.h + uv.offV;
       uvs = [u0, v0, u1, v0, u1, v1, u0, v1];
-    } else if (uv.kind === 'world') {
+    } else if (this.uv && uv.kind === 'world') {
+      const len = Math.hypot(x1 - x0, z1 - z0);
       const s = 1 / uv.scale;
       uvs = [uStart * s, y0 * s, (uStart + len) * s, y0 * s, (uStart + len) * s, y1 * s, uStart * s, y1 * s];
-    } else {
-      uvs = [0, 0, 1, 0, 1, 1, 0, 1];
     }
     this.quad(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0, uvs, color);
   }
@@ -313,7 +318,7 @@ export class GeoBuilder {
         const l = (Math.hypot(nx, ny, nz) || 1) * side;
         this.pos.push(...p);
         this.nrm.push(nx / l, ny / l, nz / l);
-        this.uv.push(i / (row - 1), 1 - j / (rows.length - 1));
+        this.uv?.push(i / (row - 1), 1 - j / (rows.length - 1));
         if (this.colored) this.col.push(...color);
         if (this.seeded) this.seeds.push(this.seed);
       }));
@@ -330,7 +335,7 @@ export class GeoBuilder {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    if (this.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     if (this.colored) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     if (this.seeded) g.setAttribute('aSeed', new THREE.Float32BufferAttribute(this.seeds, 1));
     g.setIndex(this.n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
