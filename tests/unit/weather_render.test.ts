@@ -3,7 +3,7 @@
 // settings. Headless, with the stub header of light_sprites.test.ts.
 
 import * as THREE from 'three';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameRenderer, lightningFlash } from '../../src/render/renderer';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/settings';
 import { WEATHER_KINDS, WeatherSystem, type WeatherKind, type WeatherState } from '../../src/sim/weather';
@@ -106,12 +106,19 @@ function steady(kind: WeatherKind): WeatherState {
 }
 
 describe('atmosphere in weather', () => {
+  // A change of weather or hour updates the existing sky. Build one city
+  // per case so the sweep also checks transitions between states.
+  let r: GameRenderer;
+  beforeEach(() => {
+    r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: false } });
+  });
+  afterEach(() => r.dispose());
+
   function look(kind: WeatherKind, hours = 12) {
-    const r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: false } });
     const env = r.env;
     env.update(hours, new THREE.Vector3(), r.cameraCtl.camera, 0, r.renderer, steady(kind));
     const u = (env.sky.material as THREE.ShaderMaterial).uniforms;
-    const out = {
+    return {
       cloudT: u.uCloudT!.value as number,
       overcast: u.uOvercast!.value as number,
       sun: env.sun.intensity,
@@ -121,8 +128,6 @@ describe('atmosphere in weather', () => {
       exposure: r.renderer.toneMappingExposure,
       top: (u.uTop!.value as THREE.Color).clone(),
     };
-    r.dispose();
-    return out;
   }
 
   it('clear, cloudy, overcast, rain and storm grow cloud, dim the sun, soften shadows and close the fog in', () => {
@@ -154,13 +159,11 @@ describe('atmosphere in weather', () => {
   });
 
   it('without weather the update is as before (clear)', () => {
-    const r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: false } });
     const cam = r.cameraCtl.camera;
     r.env.update(12, new THREE.Vector3(), cam, 0, r.renderer);
     const a = { sun: r.env.sun.intensity, far: r.env.fog.far, exp: r.renderer.toneMappingExposure };
     r.env.update(12, new THREE.Vector3(), cam, 0, r.renderer, steady('clear'));
     expect({ sun: r.env.sun.intensity, far: r.env.fog.far, exp: r.renderer.toneMappingExposure }).toEqual(a);
-    r.dispose();
   });
 });
 
