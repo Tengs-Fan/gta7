@@ -9,7 +9,7 @@
 
 import { CROSSWALK_W, CURB_H, PROP_INSET, SEABED_Y } from '../constants';
 import { IDENTITY, planRect, type Frame } from '../frame';
-import { addProp, mkRect, PARAPET_T, rectContains, rectsMinus, type CityLayout, type Rect } from '../layout';
+import { addProp, mkRect, PARAPET_T, rectContains, rectsMinus, rectsOverlap, type CityLayout, type Rect } from '../layout';
 import type { Coast } from '../streets';
 import { riseAt, type Rise } from '../terrain';
 import { buildShoreThings, noShoreThings, type ShoreThings } from './shoreThings';
@@ -460,10 +460,11 @@ export function countryFloor(country: Country, x: number, z: number): number {
   if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return country.isles && rectContains(country.isles, x, z) ? country.shore!.floor(x, z) : SEABED_Y;
   const inland = rectContains(country.lake, x, z);
   if (country.shore && !inland) return country.shore.floor(x, z);
-  let d = landGap(COUNTY_LAND, x, z);
+  let d = landGap(inland ? LAKE_BANKS : COUNTY_LAND, x, z);
+  if (d > SEABED_OUT + LAKE_ROUND) return SEABED_Y;
   if (d > 0 && inland) {
     let far = d;
-    for (const [dx, dz] of LAKE_DISC) far = Math.max(far, landGap(COUNTY_LAND, x + dx, z + dz));
+    for (const [dx, dz] of LAKE_DISC) far = Math.max(far, landGap(LAKE_BANKS, x + dx, z + dz));
     d = Math.max(0, far - LAKE_ROUND);
   }
   return beachHeight(d, WATERLINE, SEABED_OUT);
@@ -475,6 +476,7 @@ function landGap(land: readonly Rect[], x: number, z: number): number {
   for (const r of land) {
     const dx = Math.max(r.minX - x, 0, x - r.maxX);
     const dz = Math.max(r.minZ - z, 0, z - r.maxZ);
+    if (dx === 0 && dz === 0) return 0;
     d2 = Math.min(d2, dx * dx + dz * dz);
   }
   return Math.sqrt(d2);
@@ -482,6 +484,9 @@ function landGap(land: readonly Rect[], x: number, z: number): number {
 
 /** The radius (m) the lake's water is opened by, and the points that stand for the disc: a ring of twelve and an inner one of six. */
 const LAKE_ROUND = 10;
+// A sample can be one radius outside the lake box. Past a second radius plus
+// the shelf width, the rounded beach is already at the flat lake bed.
+const LAKE_BANKS = COUNTY_LAND.filter(r => rectsOverlap(r, LAKE, SEABED_OUT + 2 * LAKE_ROUND));
 const LAKE_DISC: ReadonlyArray<readonly [number, number]> = [
   ...Array.from({ length: 12 }, (_, k): [number, number] => [Math.cos((k * Math.PI) / 6) * LAKE_ROUND, Math.sin((k * Math.PI) / 6) * LAKE_ROUND]),
   ...Array.from({ length: 6 }, (_, k): [number, number] => [Math.cos((k * Math.PI) / 3 + 0.3) * (LAKE_ROUND / 2), Math.sin((k * Math.PI) / 3 + 0.3) * (LAKE_ROUND / 2)]),

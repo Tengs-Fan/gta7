@@ -8,7 +8,7 @@
 import { hasSoundline } from '../coastalFerry';
 import { VALLEY_APPROACH } from '../ferryTerminals';
 import { hashInts, rectContains, type CityLayout, type Rect } from '../layout';
-import { nearestOnLine } from '../outline';
+import { nearness, nearestOnLine } from '../outline';
 import { riseAt } from '../terrain';
 import { CROWN_BOX, crownGround } from './crown';
 import { FIRE_ROAD_W, fireRoadLine, LOOKOUT, ridgeRise } from './hills';
@@ -57,7 +57,13 @@ function grow(layout: CityLayout): Brush[] {
   const out: Brush[] = [];
   const cells = new Map<string, Brush[]>();
   const unit = (a: number, b: number) => (hashInts(a, b, 0xb105) >>> 0) / 4294967296;
-  const roadGap = (x: number, z: number) => country.roads.reduce((d, r) => Math.min(d, nearestOnLine(r.pts, x, z).d), Infinity);
+  // Beyond BACK the planting rules are identical. Don't measure along a road that far away.
+  const roads = country.roads.map(({ pts }) => ({ pts, near: nearness(pts) }));
+  const roadGap = (x: number, z: number) => {
+    let best = BACK;
+    for (const road of roads) if (road.near(x, z, best)) best = nearestOnLine(road.pts, x, z).d;
+    return best;
+  };
   const spots: Array<{ x: number; z: number; r: number }> = [
     ...country.oddities.statics.map((s) => ({ x: s.x, z: s.z, r: CLEAR })),
     ...country.oddities.poles.map((p) => ({ x: p.x, z: p.z, r: 4 })),

@@ -3,7 +3,7 @@
 // map screen (ui/cityMap.ts): no crop, no collider, nothing the simulation knows of.
 
 import { hashInts, rectContains, type CityLayout, type Rect } from '../layout';
-import { loopArea2, nearestOnLine, OutlineIndex, simplify, traceField } from '../outline';
+import { loopArea2, nearestOnLine, nearness, OutlineIndex, simplify, traceField } from '../outline';
 import { riseAt } from '../terrain';
 import { inLake } from './index';
 
@@ -79,6 +79,8 @@ function lay(layout: CityLayout): Patch[] {
   const free = new Float32Array(nx * nz);
   const gap = (r: Rect, x: number, z: number) => Math.hypot(Math.max(r.minX - x, 0, x - r.maxX), Math.max(r.minZ - z, 0, z - r.maxZ));
   const boxes = new Map<string, Rect>();
+  // Only the nearest two roads affect a field. Most roads now lie across the Crown Range.
+  const roads = country.roads.map(({ pts }) => ({ pts, near: nearness(pts) }));
   for (let j = 0; j < nz; j++) {
     for (let i = 0; i < nx; i++) {
       const [x, z] = [b.minX + i * STEP, b.minZ + j * STEP];
@@ -88,7 +90,8 @@ function lay(layout: CityLayout): Patch[] {
       let best = Infinity;
       let next = Infinity;
       const k = j * nx + i;
-      country.roads.forEach((road, r) => {
+      roads.forEach((road, r) => {
+        if (r >= 2 && !road.near(x, z, next)) return;
         const q = nearestOnLine(road.pts, x, z);
         if (q.d >= best) next = Math.min(next, q.d);
         else {
