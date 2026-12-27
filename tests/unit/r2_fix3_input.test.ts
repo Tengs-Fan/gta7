@@ -1446,7 +1446,9 @@ describe('QUIT TO TITLE and the frozen game sounds', () => {
     cop.siren = true;
     // The mocked renderer never moves the camera, where the listener is: put it over the car.
     game.renderer.cameraCtl.camera.position.set(v.pos.x, v.pos.y + 3, v.pos.z);
-    frames(40);
+    frames(2);
+    press('KeyR'); // A drive starts silent. Include a live station in the fade test.
+    frames(38);
     type Voices = { sirenNodes: { gain: { gain: FakeParam } }; engine: { levelNodes: Array<{ gain: FakeParam }> }; radio: { out: { gain: FakeParam } }; mixer: { pauseGain: { gain: FakeParam } } };
     const a = game.audio as unknown as Voices;
     const siren = a.sirenNodes.gain.gain;
@@ -1482,7 +1484,9 @@ describe('QUIT TO TITLE and the frozen game sounds', () => {
     const cop = sim.spawnVehicle('police', v.pos.x + Math.cos(v.heading) * 7, v.pos.z - Math.sin(v.heading) * 7, v.heading);
     cop.siren = true;
     game.renderer.cameraCtl.camera.position.set(v.pos.x, v.pos.y + 3, v.pos.z);
-    frames(40);
+    frames(2);
+    press('KeyR'); // A drive starts silent. Include a live station in the fade test.
+    frames(38);
     type Voices = { sirenNodes: { gain: { gain: FakeParam } }; engine: { levelNodes: Array<{ gain: FakeParam }> }; radio: { out: { gain: FakeParam } }; mixer: { pauseGain: { gain: FakeParam } } };
     const a = game.audio as unknown as Voices;
     const siren = a.sirenNodes.gain.gain;
