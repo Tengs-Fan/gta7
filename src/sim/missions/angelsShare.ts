@@ -387,7 +387,8 @@ function* job(m: MissionCtx): Script {
     { gift: 'gun' },
   );
   m.givePlayer('pistol', 60);
-  sim.player.armor = Math.max(sim.player.armor, 50);
+  // The castle option puts him in the open against two waves of gunmen.
+  sim.player.armor = Math.max(sim.player.armor, 60);
   // In his pocket: the way down to the water is Faucons' turf, and they mind a gun in a stranger's hand.
   sim.player.inventory.current = 'fists';
   if (m.resume < DOCK) {
