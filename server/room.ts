@@ -2,7 +2,7 @@
 // snapshot stream (interest-filtered, each entity's groups sent only when they changed since that client last got them).
 
 import {
-  captureCharacter, captureHeli, capturePickup, captureProjectile, captureStatic, captureVehicle, captureClock,
+  brokenProps, captureCharacter, captureHeli, capturePickup, captureProjectile, captureStatic, captureVehicle, captureClock,
   captureWeather, DEFAULT_INTEREST, selectInterest, signalHolds, viewerAt, type InterestOptions, type Viewer,
 } from '../src/sim/snapshot';
 import { Sim, type SimOptions } from '../src/sim/sim';
@@ -83,7 +83,8 @@ export class Member {
   /** The job HUD block last sent (see JobHud), as encoded. */
   job: Uint8Array | null = null;
   holdsKey = '';
-  brokenSent = 0;
+  /** Position in the break log. A full resync needs the current set because fallen cows stand up at dawn. */
+  brokenSent: number | null = null;
   bytesOut = 0;
   snapshots = 0;
   snapshotsSkipped = 0;
@@ -103,7 +104,7 @@ export class Member {
     this.weather = null;
     this.job = null;
     this.holdsKey = '';
-    this.brokenSent = 0;
+    this.brokenSent = null;
   }
 }
 
@@ -429,7 +430,7 @@ export class Room {
         roster: m.rosterVersion !== this.rosterVersion ? roster : null,
         weather: sameBytes(m.weather, weather) ? null : (sim.weather.state),
         signalHolds: m.sentFirst && m.holdsKey === holdsKey ? null : holds,
-        brokenProps: this.brokenLog.slice(m.brokenSent),
+        brokenProps: m.brokenSent === null ? brokenProps(sim) : this.brokenLog.slice(m.brokenSent),
       });
       for (const key of SECTION_ORDER) {
         const sw = this.sectionWriter;

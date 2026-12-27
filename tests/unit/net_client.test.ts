@@ -318,6 +318,10 @@ describe('losing the server and reconnecting (VAL-MPCL-006, unit)', () => {
     sim.clock.set(6.2);
     run(mgr, clock, [b], 0.6);
     check(b, true);
+    // A lost snapshot now calls for a full resend. The cow is standing again.
+    b.command('resync', '');
+    run(mgr, clock, [b], 0.6);
+    check(b, true);
     b.close();
     mgr.closeAll();
   });
