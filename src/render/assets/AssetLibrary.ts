@@ -12,7 +12,9 @@ import type { AssetKind, Manifest, ManifestEntry, ModelBounds } from './types';
 /** A stalled connection still starts with procedural models after 12 s. */
 export const PRELOAD_TIMEOUT_MS = 12_000;
 const ACTIVE_IDLE_MS = 2_500;
+// The game can keep waiting on a slow line when the player can leave the download at any time.
 const ACTIVE_LIMIT_MS = 30_000;
+const SKIPPABLE_LIMIT_MS = 150_000;
 const CONCURRENCY = 8;
 
 export interface ModelTemplate {
@@ -34,6 +36,8 @@ export interface PreloadReport {
   loaded: number;
   failed: string[];
   timedOut: boolean;
+  /** The player chose to start with what had already arrived. */
+  skipped: boolean;
   /** The manifest itself could not be read: the whole game uses procedural models. */
   manifestFailed: boolean;
   bytes: number;
@@ -47,12 +51,14 @@ export interface PreloadOptions {
   backend: AssetBackend;
   /** An explicit timeout is a hard deadline, including on an active connection. */
   timeoutMs?: number;
+  /** Interactive loads can take longer. The player can stop one without losing the models already decoded. */
+  skip?: AbortSignal;
   /** Only these manifest entries are loaded (tests). */
   filter?: (entry: ManifestEntry) => boolean;
   concurrency?: number;
 }
 
-const EMPTY_REPORT = (): PreloadReport => ({ manifest: 0, loaded: 0, failed: [], timedOut: false, manifestFailed: false, bytes: 0, ms: 0, decodeMs: 0 });
+const EMPTY_REPORT = (): PreloadReport => ({ manifest: 0, loaded: 0, failed: [], timedOut: false, skipped: false, manifestFailed: false, bytes: 0, ms: 0, decodeMs: 0 });
 
 function mark(name: string): void {
   if (typeof performance !== 'undefined' && typeof performance.mark === 'function') performance.mark(name);
@@ -102,19 +108,26 @@ export class AssetLibrary {
     const report = EMPTY_REPORT();
     let decodeMs = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let timedOut = false;
+    const limit = opts.skip ? SKIPPABLE_LIMIT_MS : ACTIVE_LIMIT_MS;
     // A cold download can take longer than the stalled-load timeout. Let
     // actual transfers finish while they make progress, bounded even on
     // a trickling connection. Only reschedule on expiry, not per chunk.
     let lastByte = t0;
-    const timeout = new Promise<void>((resolve) => {
+    const stop = new Promise<void>((resolve) => {
+      const skip = () => {
+        report.skipped = true;
+        abort.abort();
+        resolve();
+      };
+      if (opts.skip?.aborted) return skip();
+      opts.skip?.addEventListener('abort', skip, { signal: abort.signal });
       const expire = () => {
-        const left = Math.min(lastByte + ACTIVE_IDLE_MS, t0 + ACTIVE_LIMIT_MS) - performance.now();
+        const left = Math.min(lastByte + ACTIVE_IDLE_MS, t0 + limit) - performance.now();
         if (opts.timeoutMs === undefined && left > 0) {
           timer = setTimeout(expire, Math.ceil(left));
           return;
         }
-        timedOut = true;
+        report.timedOut = true;
         abort.abort();
         resolve();
       };
@@ -134,10 +147,12 @@ export class AssetLibrary {
     emit(0, undefined, true);
 
     const work = (async () => {
+      if (abort.signal.aborted) return;
       let manifest: Manifest;
       try {
         manifest = await backend.manifest(abort.signal);
       } catch (e) {
+        if (report.skipped) return;
         report.manifestFailed = true;
         this.warnOnce('manifest', `GTA7 assets: manifest unavailable (${reasonOf(e)}); using the procedural models`);
         return;
@@ -185,17 +200,16 @@ export class AssetLibrary {
       await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? CONCURRENCY, queue.length) }, worker));
     })();
 
-    await Promise.race([work.catch(() => undefined), timeout]);
+    await Promise.race([work.catch(() => undefined), stop]);
     clearTimeout(timer);
     // From here on nothing is added: a late response is dropped (and aborted when it can be).
     this.sealed = true;
     abort.abort();
-    report.timedOut = timedOut;
     for (const e of this.entries.values()) {
       if (this.models.has(e.id) || this.textures.has(e.id)) continue;
       if (!this.failedIds.has(e.id)) {
         this.failedIds.add(e.id);
-        if (timedOut) this.warnOnce(e.id, `GTA7 assets: ${e.id} timed out; using the procedural model`);
+        if (report.timedOut) this.warnOnce(e.id, `GTA7 assets: ${e.id} timed out; using the procedural model`);
       }
     }
     report.loaded = this.models.size + this.textures.size;

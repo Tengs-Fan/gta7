@@ -64,9 +64,10 @@ export function playAsset({ id }: ManifestEntry): boolean {
 // Fill the first eight slots with everyday traffic (the taxi also uses the
 // sedan), followed by the rest of the fleet and the complete storefront kit.
 // Alphabetical manifest order put the sports car behind 17 MB of other art.
-const traffic = new Set(['sedan', 'compact', 'sports', 'police', 'muscle', 'van', 'pickup', 'bus'].map(kind => 'veh.car.' + kind));
+const traffic = ['sedan', 'sports', 'compact', 'police', 'muscle', 'van', 'pickup', 'bus'].map(kind => 'veh.car.' + kind);
 function priority(id: string): number {
-  if (traffic.has(id)) return 0;
+  const rank = traffic.indexOf(id);
+  if (rank >= 0) return rank - traffic.length;
   if (id.startsWith('veh.car.')) return 1;
   if (id === 'tex.concrete_wall_008.albedo') return 2; // Also lights the six landmarks.
   if (STREET_TEXTURES.includes(id)) return 3;
@@ -84,7 +85,7 @@ export const browserBackend: AssetBackend = {
   },
 
   async fetch(entry, onBytes, signal) {
-    const res = await fetch(urlOf(entry), { signal });
+    const res = await fetch(urlOf(entry), { signal, priority: traffic.includes(entry.id) ? 'high' : 'auto' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return readBody(res, onBytes);
   },

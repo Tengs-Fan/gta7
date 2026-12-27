@@ -51,6 +51,40 @@ test.describe('m3 asset library', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a player on a slow link can leave a download and keep the cars already loaded', async ({ page }) => {
+    // Leave just the sky streaming while the other assets finish.
+    await page.addInitScript(() => {
+      const fetchFile = window.fetch;
+      window.fetch = (input, options) => {
+        if (!String(input).endsWith('.hdr')) return fetchFile(input, options);
+        return Promise.resolve(new Response(new ReadableStream({
+          start(stream) {
+            const pulse = setInterval(() => stream.enqueue(new Uint8Array(100)), 500);
+            options?.signal?.addEventListener('abort', () => {
+              clearInterval(pulse);
+              stream.close();
+            });
+          },
+        })));
+      };
+    });
+    const ready = boot(page);
+    const skip = page.getByRole('button', { name: 'Start with reduced detail' });
+    await expect(skip).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', /^[1-9]\d?$/);
+    await skip.press('Enter');
+    expect(await ready).toEqual([]);
+    const status = await page.evaluate(() => {
+      const lib = (window as Api).__gta7.ext.assets;
+      return { ...lib.report(), cars: lib.ids().filter((id: string) => id.startsWith('veh.car.')).length };
+    });
+    expect(status).toMatchObject({ skipped: true, failed: ['env.sky'], timedOut: false, cars: 15 });
+    await expect(skip).toHaveCount(0);
+    await newGame(page);
+    await page.evaluate(() => (window as Api).__gta7.spawnVehicle('sports', true));
+    expect(await page.evaluate(() => (window as Api).__gta7.state().mode)).toBe('game');
+  });
+
   test('a failed prop model, car model and texture fall back alone, with one warning each', async ({ page }) => {
     let texture = '';
     await page.route(/\/assets\/(street_hydrant|car_police)-[^/]*\.glb$/, (r) => r.abort());

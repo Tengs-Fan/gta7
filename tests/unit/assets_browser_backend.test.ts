@@ -21,7 +21,9 @@ describe('browser backend', () => {
       requests.push({ url, priority: opts?.priority });
       return Response.json({});
     });
-    await fetchFirstPeople();
+    const ready = fetchFirstPeople();
+    expect(requests).toHaveLength(2);
+    await ready;
     const primary = requests.filter(r => r.priority !== 'low');
     expect(primary).toHaveLength(2);
     expect(primary.some(r => r.url.includes('moves'))).toBe(true);
@@ -42,6 +44,7 @@ describe('browser backend', () => {
     vi.stubGlobal('fetch', async () => Response.json({ version: 1, entries: manifest }));
     const { entries } = await browserBackend.manifest(new AbortController().signal);
     const ids = entries.map(e => e.id);
+    expect(ids.slice(0, 2)).toEqual(['veh.car.sedan', 'veh.car.sports']);
     expect(ids.slice(0, 8).sort()).toEqual(['bus', 'compact', 'muscle', 'pickup', 'police', 'sedan', 'sports', 'van'].map(kind => 'veh.car.' + kind));
     const cars = manifest.filter(e => e.id.startsWith('veh.car.'));
     expect(ids.slice(0, cars.length)).toEqual(expect.arrayContaining(cars.map(e => e.id)));
@@ -49,6 +52,18 @@ describe('browser backend', () => {
     const bikes = manifest.filter(e => e.kind === 'bike').map(e => e.id);
     expect(ids.slice(cars.length + STREET_TEXTURES.length, cars.length + STREET_TEXTURES.length + bikes.length)).toEqual(bikes);
     expect(ids.sort()).toEqual(manifest.map(e => e.id).sort());
+  });
+
+  it('gives the first cars priority over queued scenery', async () => {
+    const requests: RequestPriority[] = [];
+    vi.stubGlobal('fetch', async (_: string, opts: RequestInit) => {
+      requests.push(opts.priority!);
+      return new Response(new Uint8Array(4));
+    });
+    for (const id of ['veh.car.sports', 'veh.car.sedan', 'tex.conifer.albedo']) {
+      await browserBackend.fetch(entry(id), () => {}, new AbortController().signal);
+    }
+    expect(requests).toEqual(['high', 'high', 'auto']);
   });
 
   it('requests every file at a URL that is not root-absolute under /assets/', async () => {

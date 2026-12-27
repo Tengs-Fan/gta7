@@ -53,7 +53,11 @@ async function each(paths: readonly string[], run: (path: string) => Promise<unk
 
 /** Downloads the first people; resolves when they are here or the time is up. Never rejects. */
 export async function fetchFirstPeople(): Promise<void> {
-  await Promise.race([Promise.all([fetchMoves(), each(PATHS.filter((p) => FIRST.includes(nameOf(p))), fetchOne)]), new Promise((r) => setTimeout(r, FIRST_TIMEOUT_MS))]);
+  // Firefox can open its entire connection pool before the manifest arrives.
+  // Leave room for the first cars before asking for a dozen extra bodies.
+  const player = Promise.all([fetchMoves(), fetchOne(PATHS[0]!)]);
+  const ready = player.then(() => each(PATHS.slice(1, FIRST.length), fetchOne));
+  await Promise.race([ready, new Promise((r) => setTimeout(r, FIRST_TIMEOUT_MS))]);
 }
 
 /** Puts every body into `crowd`, the first ones first. Never rejects: a body that fails is not used. */

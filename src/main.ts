@@ -2,15 +2,14 @@ import '@fontsource/anton/latin-400.css';
 import '@fontsource/rajdhani/latin-500.css';
 import '@fontsource/rajdhani/latin-600.css';
 import '@fontsource/rajdhani/latin-700.css';
-import './ui/style.css';
 import { highBenchmark } from './benchmark/mode';
 import { Game } from './game';
 import { installCombatDebug } from './combatDebug';
 import { installDebugApi, registerDebug } from './debug';
 import { netOptionsFromUrl } from './net/url';
 import { runBoot } from './boot';
-import { loadingMarkup, setLoadingNote, setLoadingProgress } from './loadingScreen';
-import { assets, type AssetKind } from './render/assets';
+import { setLoadingNote, setLoadingProgress } from './loadingScreen';
+import { assets, PRELOAD_TIMEOUT_MS, type AssetKind } from './render/assets';
 import { browserBackend, playAsset } from './render/assets/browser';
 import { fetchFirstPeople, loadPeople } from './render/assets/people';
 import { fetchSights } from './render/city/sightView';
@@ -49,7 +48,6 @@ async function boot(): Promise<void> {
   try {
     await runBoot({
       showLoading() {
-        ui.innerHTML = loadingMarkup();
         if (webgl2Available()) return true;
         showError(ui, 'WEBGL 2 REQUIRED', 'Your browser or graphics driver does not support WebGL 2. Try a recent Chrome, Edge or Firefox with hardware acceleration enabled.');
         return false;
@@ -68,15 +66,31 @@ async function boot(): Promise<void> {
       // Never rejects: assets that fail or stall fall back to the procedural models.
       assets: async (onProgress) => {
         if (!useAssets) return;
+        const skip = new AbortController();
+        const quick = ui.querySelector<HTMLButtonElement>('[data-quick-start]')!;
+        quick.onclick = () => {
+          quick.hidden = true;
+          skip.abort();
+        };
+        // Most players only see the photo, bar and transfer count. On slow links
+        // let the player decide whether to wait for the rest of the artwork.
+        const offer = setTimeout(() => { quick.hidden = false; }, PRELOAD_TIMEOUT_MS);
         const start = performance.now();
+        setLoadingNote(ui, 'Loading models and textures…');
         const models = assets.preload((f, info) => {
           onProgress(f);
           if (info && performance.now() - start > 5000) {
             setLoadingNote(ui, `Models and textures · ${(info.loadedBytes / 1e6).toFixed(1)} / ${(info.totalBytes / 1e6).toFixed(1)} MB`);
           }
-        }, { backend: browserBackend, filter: playAsset });
-        await Promise.all([models, fetchFirstPeople(), fetchSights(standingPlan().sights ?? [])]);
-        setLoadingNote(ui, '');
+        }, { backend: browserBackend, filter: playAsset, skip: skip.signal });
+        const people = fetchFirstPeople();
+        const sights = fetchSights(standingPlan().sights ?? []);
+        const report = await models;
+        clearTimeout(offer);
+        quick.remove();
+        await Promise.all([people, sights]);
+        setLoadingNote(ui, report.skipped ? 'Starting with reduced detail…' :
+          report.manifestFailed || report.failed.length ? 'Some files were unavailable. Using simpler graphics.' : 'Preparing the graphics…');
       },
       onProgress: (f) => setLoadingProgress(ui, f),
       paint,

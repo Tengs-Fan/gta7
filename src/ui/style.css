@@ -1602,19 +1602,118 @@ body {
   color: #d8dce4;
 }
 
-.loading .note {
-  height: 0;
-  margin-top: 14px;
-  font-family: 'Rajdhani', sans-serif;
-  font-size: 17px;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-
 .loading .bar {
   margin-inline: auto;
   width: 260px;
   margin-top: 16px;
+}
+
+/* A frame from East Elm. Leave the coupe and Orbit's sign clear even at 4:3. */
+.arrival {
+  display: block;
+  text-align: left;
+  color: var(--text);
+  letter-spacing: 0;
+}
+
+.arrival img,
+.arrival::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 65% 60%;
+}
+
+.arrival::before {
+  content: '';
+  z-index: 1;
+  background: linear-gradient(0deg, #03090ed9, transparent 48%),
+    radial-gradient(ellipse 54% 72% at 0% 95%, #061117fa 4%, #061117ab 46%, transparent 88%);
+}
+
+.arrival-copy {
+  position: absolute;
+  z-index: 2;
+  left: 5vw;
+  bottom: max(65px, 10vh);
+  width: clamp(282px, 29vw, 500px);
+  max-width: 90vw;
+  font: 600 clamp(16px, 1.15vw, 20px)/1.2 'Rajdhani', sans-serif;
+}
+
+.arrival-credit {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  letter-spacing: 0.21em;
+  font-weight: 700;
+  font-size: 0.88em;
+  color: var(--accent2);
+}
+
+.arrival-credit b {
+  font: 1.4em 'Anton', Impact, sans-serif;
+  color: var(--accent);
+}
+
+.arrival-title {
+  font: clamp(32px, 3.2vw, 56px)/1.15 'Anton', Impact, sans-serif;
+  margin: 0.2em 0 0.48em;
+}
+
+.arrival .bar {
+  width: 100%;
+  margin: 0 0 0.8em;
+  background: #f6eedb45;
+  overflow: hidden;
+}
+
+.arrival .bar i {
+  width: 0;
+  background: var(--accent);
+}
+
+.arrival .bar:not([aria-valuenow]) i {
+  width: 20%;
+  animation: loading-pulse 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes loading-pulse {
+  to { transform: translateX(400%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrival .bar:not([aria-valuenow]) i { animation: none; }
+}
+
+@media (max-aspect-ratio: 6/5) {
+  .arrival img { object-position: 63% top; height: 84%; }
+  .arrival::before { background: linear-gradient(0deg, #05070c 16%, #05070caa 33%, transparent 56%); }
+}
+
+@media (max-width: 800px) and (orientation: landscape) {
+  .arrival-copy { font-size: 14px; width: 255px; }
+  .arrival-title { font-size: 26px; }
+}
+
+.arrival button {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 12px);
+  background: #071217da;
+  border: 1px solid #f6eedb88;
+  padding: 8px 14px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text);
+}
+
+.arrival button:hover,
+.arrival button:focus-visible {
+  color: #071217;
+  background: var(--text);
 }
 
 .error {

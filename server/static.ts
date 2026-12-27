@@ -20,6 +20,7 @@ export const TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.gif': 'image/gif',
   '.ico': 'image/x-icon',
   '.woff': 'font/woff',
@@ -38,7 +39,7 @@ export const TYPES: Record<string, string> = {
 };
 
 /** Vite's content-hashed file names (`name-AbCd1234.ext`) never change under the same name, so they cache for a year. */
-const HASHED = /[.-][A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|png|svg|webp)$/;
+const HASHED = /[.-][A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|png|svg|webp|avif)$/;
 /** Models, HDRIs, decoders and the asset manifest only count as hashed inside Vite's assets folder, so a long unhashed name stays revalidated. */
 const HASHED_ASSET = /\/assets\/[^/]*-[A-Za-z0-9_-]{8}\.(?:jpe?g|glb|gltf|bin|hdr|ktx2|wasm|json)$/;
 

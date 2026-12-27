@@ -6,12 +6,27 @@
     <meta name="theme-color" content="#0b0f1a" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>GTA 7: Grand Turbo Anarchy</title>
+    <link rel="stylesheet" href="/src/ui/style.css" />
     <meta name="description" content="An original open-world crime sandbox set in the fictional city of Saint-Azur. Runs entirely in your browser." />
   </head>
   <body>
     <canvas id="game" tabindex="0" aria-label="Game view"></canvas>
-    <div id="ui"></div>
-    <noscript>GTA 7 needs JavaScript and WebGL 2 to run.</noscript>
+    <div id="ui">
+      <div class="loading arrival">
+        <img alt="" src="/src/ui/east-elm.avif" fetchpriority="high" />
+        <div class="arrival-copy">
+          <div class="arrival-credit">GRAND TURBO ANARCHY <b>7</b></div>
+          <div class="arrival-title">LOADING SAINT-AZUR</div>
+          <div class="bar" role="progressbar" aria-label="Loading Saint-Azur" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+          <div class="note">Starting the game…</div>
+          <button hidden type="button" data-quick-start>Start with reduced detail</button>
+        </div>
+      </div>
+    </div>
+    <noscript>
+      <style>.arrival { display: none }</style>
+      GTA 7 needs JavaScript and WebGL 2 to run.
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

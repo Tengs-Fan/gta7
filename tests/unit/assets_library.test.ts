@@ -230,6 +230,48 @@ describe('timeout', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('can finish a cold download past 30 seconds when the player has the option to skip', async () => {
+    vi.useFakeTimers();
+    const lib = new AssetLibrary();
+    const choice = new AbortController();
+    const done = lib.preload(undefined, { skip: choice.signal, backend: fakeBackend(['shop'], {
+      fetch: (_, report) => new Promise(resolve => {
+        for (let i = 1; i <= 92; i++) setTimeout(() => report(i), i * 1000);
+        setTimeout(() => resolve(new ArrayBuffer(100)), 93_000);
+      }),
+    }) });
+    await vi.advanceTimersByTimeAsync(93_000);
+    choice.abort();
+    expect(await done).toMatchObject({ loaded: 1, failed: [], skipped: false, timedOut: false });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('starts on request with decoded models, cancels the rest and ignores late responses', async () => {
+    vi.useFakeTimers();
+    const lib = new AssetLibrary();
+    const choice = new AbortController();
+    const cancelled = vi.fn();
+    const done = lib.preload(undefined, { skip: choice.signal, backend: fakeBackend(['sports', 'shop'], {
+      fetch: (e, report, signal) => {
+        if (e.id === 'sports') return Promise.resolve(new ArrayBuffer(100));
+        signal.addEventListener('abort', cancelled);
+        return new Promise(resolve => {
+          setTimeout(() => report(70), 11_000);
+          setTimeout(() => resolve(new ArrayBuffer(100)), 14_000);
+        });
+      },
+    }) });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(lib.ready).toBe(false);
+    choice.abort();
+    expect(await done).toMatchObject({ loaded: 1, failed: ['shop'], skipped: true, timedOut: false });
+    expect(cancelled).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(lib.ids()).toEqual(['sports']);
+    expect(warn).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('resolves after the timeout when a request never answers, and keeps what arrived', async () => {
     vi.useFakeTimers();
     const lib = new AssetLibrary();

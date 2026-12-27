@@ -28,7 +28,7 @@ beforeAll(async () => {
   mkdirSync(join(dist, 'assets'), { recursive: true });
   writeFileSync(join(dist, 'index.html'), '<!doctype html><html><head></head><body></body></html>');
   writeFileSync(join(root, 'package.json'), '{}');
-  for (const f of ['swat-Dk3jL9aX.glb', 'rig-Ab12Cd34.gltf', 'rig-Ab12Cd34.bin', 'albedo-BBUtUThS.webp', 'sky_1k-C35ymwQp.hdr', 'basis-Zx9Yw8Vv.ktx2', 'meshopt-Qq1Ww2Ee.wasm', 'manifest-GbUrXahw.json', 'long-unhashed-name.glb']) {
+  for (const f of ['swat-Dk3jL9aX.glb', 'rig-Ab12Cd34.gltf', 'rig-Ab12Cd34.bin', 'albedo-BBUtUThS.webp', 'east-elm-ZpL36eXi.avif', 'sky_1k-C35ymwQp.hdr', 'basis-Zx9Yw8Vv.ktx2', 'meshopt-Qq1Ww2Ee.wasm', 'manifest-GbUrXahw.json', 'long-unhashed-name.glb']) {
     writeFileSync(join(dist, 'assets', f), 'x');
   }
   writeFileSync(join(dist, 'manifest.json'), '{}');
@@ -57,6 +57,7 @@ describe('content types', () => {
     ['/assets/rig-Ab12Cd34.gltf', 'model/gltf+json'],
     ['/assets/rig-Ab12Cd34.bin', 'application/octet-stream'],
     ['/assets/albedo-BBUtUThS.webp', 'image/webp'],
+    ['/assets/east-elm-ZpL36eXi.avif', 'image/avif'],
     ['/assets/sky_1k-C35ymwQp.hdr', 'image/vnd.radiance'],
     ['/assets/basis-Zx9Yw8Vv.ktx2', 'image/ktx2'],
     ['/assets/meshopt-Qq1Ww2Ee.wasm', 'application/wasm'],
@@ -70,7 +71,7 @@ describe('content types', () => {
 });
 
 describe('caching', () => {
-  it.each(['swat-Dk3jL9aX.glb', 'rig-Ab12Cd34.gltf', 'rig-Ab12Cd34.bin', 'albedo-BBUtUThS.webp', 'sky_1k-C35ymwQp.hdr', 'basis-Zx9Yw8Vv.ktx2', 'meshopt-Qq1Ww2Ee.wasm', 'manifest-GbUrXahw.json'])(
+  it.each(['swat-Dk3jL9aX.glb', 'rig-Ab12Cd34.gltf', 'rig-Ab12Cd34.bin', 'albedo-BBUtUThS.webp', 'east-elm-ZpL36eXi.avif', 'sky_1k-C35ymwQp.hdr', 'basis-Zx9Yw8Vv.ktx2', 'meshopt-Qq1Ww2Ee.wasm', 'manifest-GbUrXahw.json'])(
     'caches the hashed %s for a year',
     async (name) => {
       const cc = String((await head(`/assets/${name}`)).headers['cache-control']);

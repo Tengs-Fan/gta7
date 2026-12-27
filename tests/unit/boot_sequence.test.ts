@@ -1,4 +1,5 @@
 // Boot order and the loading screen's bar: fonts, then the asset preload, then the game.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { ASSETS_SHARE, runBoot, type BootSteps } from '../../src/boot';
 import { loadingMarkup, setLoadingProgress } from '../../src/loadingScreen';
@@ -73,10 +74,15 @@ describe('loading bar', () => {
     return { ui: ui as unknown as ParentNode, fill, attrs, bar };
   }
 
-  it('markup starts at 0% with a progressbar role', () => {
-    expect(loadingMarkup()).toContain('role="progressbar"');
-    expect(loadingMarkup()).toContain('width:0%');
-    expect(loadingMarkup()).toContain('LOADING SAINT-AZUR');
+  it('shows progress even before the game module loads and hides quick start on a quality change', () => {
+    const shell = readFileSync('index.html', 'utf8');
+    expect(shell).toContain('LOADING SAINT-AZUR');
+    expect(shell).toContain('role="progressbar"');
+    expect(shell).toContain('data-quick-start');
+    const shaders = loadingMarkup('PREPARING THE GRAPHICS');
+    expect(shaders).toContain('role="progressbar"');
+    expect(shaders).toContain('width:0%');
+    expect(shaders).not.toContain('data-quick-start');
   });
 
   it('follows the real preload: the fill never decreases and takes several values', async () => {
