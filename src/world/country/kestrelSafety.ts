@@ -133,6 +133,6 @@ export function kestrelRoadside(): Roadside {
   };
 }
 
-export function addKestrelSafetyColliders(grid: StaticGrid): void {
-  addRoadsideColliders(grid, kestrelRoadside());
+export function addKestrelSafetyColliders(grid: StaticGrid, road = kestrelRoadside()): void {
+  addRoadsideColliders(grid, road);
 }

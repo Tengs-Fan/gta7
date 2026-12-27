@@ -59,7 +59,9 @@ export type PropKind =
   // The docks' container yards' fences (world/dockFence.ts): which length one is, in `color`.
   | 'chainlink'
   // The Lakefront's streetcar (world/streetcarStreet.ts): a pole that holds its wires up (one with a stop's sign on it has color 1), and a stop's shelter.
-  | 'wirePole' | 'tramShelter';
+  | 'wirePole' | 'tramShelter'
+  // Single-post signs and freestanding reflectors (world/country/roadPosts.ts).
+  | 'roadSign' | 'delineator';
 /** The `contact...` kinds are mission givers' places: which one a POI is, and how it is built, is the SPECIALS row's business. */
 export type PoiKind = 'safehouse' | 'hospital' | 'police' | 'spray' | 'gunshop' | 'bank' | 'marina' | `contact${string}`;
 export type RoofPropKind = 'ac' | 'tank' | 'antenna' | 'billboard' | 'helipad';

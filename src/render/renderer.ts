@@ -504,7 +504,7 @@ export class GameRenderer {
       this.softwareMaterials?.apply(this.juniper.ship);
     }
     yield 0.2;
-    this.country = new CountryView(world, this.city, this.props.windUniforms, this.software, this.env.sea);
+    this.country = new CountryView(world, this.city, this.props.windUniforms, this.software, this.env.sea, this.props.roadside);
     this.cameraCtl.lookout.head = this.country.moving.getObjectByName('kestrel-scope-head');
     this.cameraCtl.lookout.opalHead = this.country.moving.getObjectByName('opal-scope-head');
     this.cameraCtl.lookout.ram = this.country.cliff?.herd.target;
@@ -1128,7 +1128,7 @@ export class GameRenderer {
       }),
       ev.on('propsRestored', (e) => this.props.restoreProps(e.indices)),
       ev.on('propBroken', (e) => {
-        this.props.breakProp(e.index, e.dirX, e.dirZ);
+        this.props.breakProp(e.index, e.dirX, e.dirZ, sim.vehicles);
         const p = this.world.layout.props[e.index];
         if (p.kind === 'hydrant') fx.hydrantSpray(p.x, p.y, p.z);
         if (p.kind === 'lamp') fx.debris(p.x, p.y + 0.6, p.z);

@@ -92,8 +92,8 @@ export function crownRoadside(): Roadside {
   };
 }
 
-export function addCrownSafetyColliders(grid: StaticGrid): void {
-  addRoadsideColliders(grid, crownRoadside());
+export function addCrownSafetyColliders(grid: StaticGrid, road = crownRoadside()): void {
+  addRoadsideColliders(grid, road);
   addScopeColliders(grid, OPAL_SCOPE);
   addFallsCrossing(grid);
   addFallsSigns(grid);

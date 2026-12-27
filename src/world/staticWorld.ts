@@ -32,6 +32,7 @@ import { addKestrelVenueColliders } from './country/kestrelVenues';
 import { highlineColliders } from './country/highlineSigns';
 import { addCrownSafetyColliders } from './country/crownSafety';
 import { addKestrelSafetyColliders } from './country/kestrelSafety';
+import { roadPosts, type RoadPosts } from './country/roadPosts';
 import { countyCores, LOOKOUT } from './country/hills';
 import { ROADSIDE } from './country/oddities';
 import { marketStalls, STALL } from './quays';
@@ -110,6 +111,9 @@ export class StaticWorld {
   bankLocks: BankLocks | null = null;
   /** Collider id for each prop index (or -1). */
   readonly propColliders: number[] = [];
+  readonly roadPosts?: RoadPosts;
+  /** A glancing strike on the panel brings down the support too, and vice versa. */
+  private readonly signFaces = new Map<number, StaticCollider>();
   /** The cemetery's epitaph stones (prop indices): headstones that stand whatever hits them. */
   private readonly epitaphStones: ReadonlySet<number>;
   private readonly contact = makeContact();
@@ -192,8 +196,16 @@ export class StaticWorld {
       addPassWatch(this);
       addWayfindingColliders(this);
       addKestrelBridgeColliders(this.grid);
-      addKestrelSafetyColliders(this.grid);
-      addCrownSafetyColliders(this.grid);
+      this.roadPosts = roadPosts(this);
+      const from = this.grid.colliders.length;
+      addKestrelSafetyColliders(this.grid, this.roadPosts.kestrel);
+      addCrownSafetyColliders(this.grid, this.roadPosts.crown);
+      for (let i = from; i < this.grid.colliders.length; i++) {
+        const c = this.grid.colliders[i]!;
+        if (c.propIndex < 0) continue;
+        if (c.circle) this.propColliders[c.propIndex] = i;
+        else this.signFaces.set(c.propIndex, c);
+      }
       highlineColliders(this, this.grid);
       addKestrelVenueColliders(this.grid);
     }
@@ -212,6 +224,10 @@ export class StaticWorld {
     if (this.layout.plan.name === 'lakefront') {
       addSouthCove(this.grid);
       addStillhouse(this.grid);
+    }
+    if (this.roadPosts) for (let i = this.roadPosts.firstPost; i < this.roadPosts.end; i++) {
+      const p = props[i]!;
+      this.propColliders[i] = this.grid.addCircle(p.x, p.z, 0.062, p.y - 0.07, p.y + p.h, 'delineator', i, true).id;
     }
   }
 
@@ -741,6 +757,11 @@ export class StaticWorld {
   breakCollider(c: StaticCollider): number {
     if (!c.breakable || c.broken) return -1;
     c.broken = true;
+    const face = this.signFaces.get(c.propIndex);
+    if (face) {
+      face.broken = true;
+      this.grid.colliders[this.propColliders[c.propIndex]!]!.broken = true;
+    }
     return c.propIndex;
   }
 
@@ -755,7 +776,7 @@ export class StaticWorld {
     for (const c of this.grid.colliders) {
       if (!c.broken || c.propIndex < 0 || this.layout.props[c.propIndex]!.kind !== kind) continue;
       c.broken = false;
-      out.push(c.propIndex);
+      if (this.propColliders[c.propIndex] === c.id) out.push(c.propIndex);
     }
     return out.sort((a, b) => a - b);
   }

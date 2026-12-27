@@ -6,7 +6,7 @@ import { frameAt, worldX, worldZ, type Frame } from '../frame';
 import { mkRect } from '../layout';
 
 export type Side = 1 | -1;
-export type RoadPost = V3 & { heading: number };
+export type RoadPost = V3 & { heading: number; prop?: number };
 export interface Guardrail {
   side: Side;
   posts: RoadPost[];
@@ -56,6 +56,7 @@ export const SIGN_SIZES = {
 } as const;
 export type SignFace = keyof typeof SIGN_SIZES;
 export interface RoadSign {
+  prop?: number;
   face: SignFace;
   back?: SignFace;
   frame: Frame;
@@ -75,15 +76,15 @@ export function addRoadsideColliders(grid: StaticGrid, road: Roadside): void {
     const half = Math.hypot(dx, dz) / 2 + 0.03;
     grid.addPlanBox(f, mkRect(-0.17, -half, 0.17, half), Math.min(a.y, b.y) - 0.02, Math.max(a.y, b.y) + RAIL_TOP, 'wall');
   }
-  for (const { face, frame, y } of road.signs) {
+  for (const { face, frame, y, prop = -1 } of road.signs) {
     const { width, bottom, height } = SIGN_SIZES[face];
     const top = y + bottom + height;
     for (const x of signPosts(face)) {
       const px = worldX(frame, x, 0), pz = worldZ(frame, x, 0);
       const ground = road.foot(face, px, pz);
-      grid.addCircle(px, pz, width > 2 ? 0.11 : 0.062, ground - 0.1, top, 'pillar');
+      grid.addCircle(px, pz, width > 2 ? 0.11 : 0.062, ground - 0.1, top, 'pillar', prop, prop >= 0);
     }
-    grid.addPlanBox(frame, mkRect(-width / 2, -0.06, width / 2, 0.12), y + bottom, top, 'wall');
+    grid.addPlanBox(frame, mkRect(-width / 2, -0.06, width / 2, 0.12), y + bottom, top, 'wall', prop, prop >= 0);
   }
   for (const { frame, y } of road.bumpers) {
     grid.addPlanBox(frame, mkRect(-1.12, -0.13, 1.12, 0.13), y - 0.08, y + 0.34, 'wall');

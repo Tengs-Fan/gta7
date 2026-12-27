@@ -811,11 +811,12 @@ function staticHit(c: StaticCollider): void {
       host.onVehicleImpact(v, null, dv, contact.px, contact.pz, false, contact.nx, contact.nz);
       return;
     }
-  } else if (c.breakable && v.speed > 3.5) {
+  } else if (c.breakable && v.speed > (c.tag === 'delineator' ? 1.4 : 3.5)) {
     host.onPropBroken(c, v);
     // Standing corn barely slows a car (at 0.85 ten maze walls would stop it), a bench or a bin a little, a cow a lot,
     // the rest in between.
-    const k = c.tag === 'crop' ? 0.97 : c.tag === 'bench' || c.tag === 'bin' || c.tag === 'hydrant' ? 0.95 : c.tag === 'livestock' ? 0.6 : 0.85;
+    const k = c.tag === 'delineator' ? 0.99 : host.world.layout.props[c.propIndex]?.kind === 'roadSign' ? 0.965 :
+      c.tag === 'crop' ? 0.97 : c.tag === 'bench' || c.tag === 'bin' || c.tag === 'hydrant' ? 0.95 : c.tag === 'livestock' ? 0.6 : 0.85;
     v.vel.x *= k;
     v.vel.z *= k;
     return;

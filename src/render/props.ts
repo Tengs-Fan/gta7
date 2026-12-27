@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { PropBatch } from './passRange';
 import { TideglassTrees } from './country/tideglassLight';
+import { FallingPosts } from './country/fallingPosts';
 import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
 import { busStops } from '../world/busStops';
@@ -11,6 +12,7 @@ import { BusStopSigns } from './busStops';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
+import type { Vehicle } from '../sim/entities';
 import { isTrunk, type StaticCollider } from '../world/colliders';
 import { SEABED_Y } from '../world/constants';
 import { isTurned } from '../world/containers';
@@ -822,7 +824,8 @@ export class PropsView {
   private readonly visibility = new StaticVisibility();
   private readonly countyVisibility = new StaticVisibility();
   private readonly tideglassTrees = new TideglassTrees();
-  private readonly fallingTrees = new Map<number, (time: number) => boolean>();
+  readonly roadside = new FallingPosts();
+  private readonly fallingProps = new Map<number, (time: number) => boolean>();
   /** Crown position at the break and on its first contact with the ground. */
   onTreeContact?: (tree: Prop, crown: THREE.Vector3, dx: number, dz: number, landed: boolean) => void;
   private propTime = 0;
@@ -2335,16 +2338,21 @@ export class PropsView {
       }
       return t >= 1.25;
     };
-    if (speed) this.fallingTrees.set(index, animate);
+    if (speed) this.fallingProps.set(index, animate);
     else animate(start + 2 * duration);
   }
 
   /** Knocks over a breakable prop in the given direction. */
-  breakProp(index: number, dirX: number, dirZ: number): void {
+  breakProp(index: number, dirX: number, dirZ: number, vehicles?: readonly Vehicle[]): void {
+    const p = this.world.layout.props[index]!;
+    if (p.kind === 'roadSign' || p.kind === 'delineator') {
+      const animate = this.roadside.fall(this.world, index, dirX, dirZ, this.propTime, vehicles);
+      if (animate) this.fallingProps.set(index, animate);
+      return;
+    }
     this.busStops.fell(index, true);
     const refs = this.refs.get(index);
     if (!refs) return;
-    const p = this.world.layout.props[index]!;
     const collider = this.world.grid.colliders[this.world.propColliders[index]!];
     if (collider && isTrunk(collider)) return this.fellTree(collider, dirX, dirZ);
     const l = Math.hypot(dirX, dirZ) || 1;
@@ -2436,7 +2444,8 @@ export class PropsView {
   restoreProps(indices: readonly number[]): void {
     const moved = new Set<THREE.InstancedMesh>();
     for (const i of indices) {
-      this.fallingTrees.delete(i);
+      this.fallingProps.delete(i);
+      this.roadside.restore(i);
       for (const r of [...(this.refs.get(i) ?? []), ...(this.shadowRefs.get(i) ?? [])]) {
         r.mesh.setMatrixAt(r.index, r.base);
         moved.add(r.mesh);
@@ -2447,7 +2456,8 @@ export class PropsView {
 
   /** Puts every knocked-over prop back in place (new game). */
   restoreAll(): void {
-    this.fallingTrees.clear();
+    this.fallingProps.clear();
+    this.roadside.restoreAll();
     this.busStops.restoreAll();
     const moved = new Set<THREE.InstancedMesh>();
     for (const refs of [...this.refs.values(), ...this.shadowRefs.values()]) {
@@ -2473,8 +2483,8 @@ export class PropsView {
   update(time: number, night: number, signalTime: number, lamps = night): void {
     this.propTime = signalTime;
     this.tideglassTrees.update(night);
-    if (this.fallingTrees.size) {
-      for (const [i, animate] of this.fallingTrees) if (animate(signalTime)) this.fallingTrees.delete(i);
+    if (this.fallingProps.size) {
+      for (const [i, animate] of this.fallingProps) if (animate(signalTime)) this.fallingProps.delete(i);
     }
     this.windUniforms.uWindTime.value = time;
     // Lamps: the bulb, its halo added on top and the pool under it (see LAMP_HALO).

@@ -10,6 +10,7 @@ import { frameAt, IDENTITY } from '../../world/frame';
 import { GeoBuilder, type RGB } from '../geo';
 import { bakedSheet, canvas, noise } from '../textures/misc';
 import type { CountryView } from './index';
+import type { FallingPosts, PostRange } from './fallingPosts';
 import { face, type V } from './parts';
 import type { ReflectorPost } from './reflectors';
 
@@ -320,7 +321,7 @@ function tab(g: GeoBuilder, film: GeoBuilder, y: number, onRail: boolean): void 
   if (onRail) {
     solid(g, -0.069, y + 0.71, -0.039, 0.069, y + 0.967, 0.039, IRON);
   } else {
-    solid(g, -0.058, y - 0.07, -0.039, 0.058, y + 1.05, 0.039, WHITE, PAINT, false);
+    solid(g, -0.058, y - 0.07, -0.039, 0.058, y + 1.05, 0.039, WHITE);
     solid(g, -0.06, y + 0.66, -0.041, 0.06, y + 0.76, 0.041, IRON);
   }
   for (const dir of [-1, 1]) panel(film, tiles.tab, 0.05, y + 0.82, y + 0.94, dir * 0.042, dir);
@@ -335,7 +336,7 @@ export function roadsideReflectors(road: Roadside): ReflectorPost[] {
   for (const { posts } of road.rails) posts.forEach((p, i) => {
     if (hasTab(i, posts.length)) markers.push(p);
   });
-  return markers.map(({ x, y, z, heading }) => ({ x, y, z, dx: Math.sin(heading), dz: Math.cos(heading) }));
+  return markers.map(({ x, y, z, heading, prop }) => ({ x, y, z, dx: Math.sin(heading), dz: Math.cos(heading), prop }));
 }
 
 // Folded W beam from the lower return to the top lip. Each pair is height above
@@ -346,7 +347,9 @@ const SECTION = [
   [0.622, 0.064], [0.679, 0.163], [0.733, 0.163], [0.799, 0.084], [RAIL_TOP, 0.008],
 ] as const;
 
-function rails(g: GeoBuilder, film: GeoBuilder, road: Roadside): void {
+type Ranges = { hardware: PostRange[]; film: PostRange[] };
+
+function rails(g: GeoBuilder, film: GeoBuilder, road: Roadside, parts: Ranges): void {
   for (const { side, posts } of road.rails) {
     const section = (p: RoadPost) => SECTION.map(([height, offset]): V => [
       p.x + side * Math.cos(p.heading) * offset, p.y + height, p.z - side * Math.sin(p.heading) * offset,
@@ -378,21 +381,27 @@ function rails(g: GeoBuilder, film: GeoBuilder, road: Roadside): void {
       g.stand(f); film.stand(f);
     });
   }
-  for (const { x, y, z, heading } of road.delineators) {
+  for (const { x, y, z, heading, prop } of road.delineators) {
+    const first = g.vertexCount, label = film.vertexCount;
     const f = frameAt(0, 0, x, z, heading);
     tab(g, film, y, false);
     g.stand(f); film.stand(f);
+    if (prop !== undefined) {
+      parts.hardware.push([prop, first, g.vertexCount]);
+      parts.film.push([prop, label, film.vertexCount]);
+    }
   }
 }
 
-function signs(g: GeoBuilder, film: GeoBuilder, road: Roadside): void {
-  for (const { face: sign, back, frame, y } of road.signs) {
+function signs(g: GeoBuilder, film: GeoBuilder, road: Roadside, parts: Ranges): void {
+  for (const { face: sign, back, frame, y, prop } of road.signs) {
+    const first = g.vertexCount, label = film.vertexCount;
     const { width, height, bottom } = SIGN_SIZES[sign];
     const r = width / 2, base = y + bottom, top = base + height;
     const wood = width > 2;
     const leg = wood ? 0.081 : 0.04;
     for (const x of signPosts(sign)) {
-      solid(g, x - leg, y - 0.2, -leg, x + leg, top - 0.11, leg, wood ? CEDAR : ZINC, wood ? GRAIN[1] : PAINT, false);
+      solid(g, x - leg, y - 0.2, -leg, x + leg, top - 0.11, leg, wood ? CEDAR : ZINC, wood ? GRAIN[1] : PAINT, !wood);
     }
     if (wood) {
       for (const v of [base + 0.17, top - 0.17]) solid(g, -r + 0.08, v, -0.034, r - 0.08, v + 0.072, 0.083, IRON);
@@ -417,6 +426,10 @@ function signs(g: GeoBuilder, film: GeoBuilder, road: Roadside): void {
       if (back) panel(film, tiles[back], r, base, top, -0.115, -1);
     }
     g.stand(frame); film.stand(frame);
+    if (prop !== undefined) {
+      parts.hardware.push([prop, first, g.vertexCount]);
+      parts.film.push([prop, label, film.vertexCount]);
+    }
   }
 }
 
@@ -495,14 +508,18 @@ function lookout(g: GeoBuilder): void {
   g.stand(frame);
 }
 
-export function roadsideGeometry(road: Roadside, opal = false): { hardware: THREE.BufferGeometry; film: THREE.BufferGeometry } {
+export function roadsideGeometry(road: Roadside, opal = false, moving?: FallingPosts): { hardware: THREE.BufferGeometry; film: THREE.BufferGeometry } {
   const hardware = new GeoBuilder(true);
   const film = new GeoBuilder();
-  rails(hardware, film, road);
-  signs(hardware, film, road);
+  const parts: Ranges = { hardware: [], film: [] };
+  rails(hardware, film, road, parts);
+  signs(hardware, film, road, parts);
   benches(hardware, film, road);
   if (opal) lookout(hardware);
-  return { hardware: hardware.build(), film: film.build() };
+  const meshes = { hardware: hardware.build(), film: film.build() };
+  moving?.bind(meshes.hardware, parts.hardware, 4.5);
+  moving?.bind(meshes.film, parts.film, 4.5);
+  return meshes;
 }
 
 export function buildMountainSafety(view: CountryView): (night: number) => void {
@@ -511,8 +528,9 @@ export function buildMountainSafety(view: CountryView): (night: number) => void 
   const base = new THREE.MeshStandardMaterial({ map: stock, vertexColors: true, roughness: 0.64, metalness: 0.14 });
   const ink = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, roughness: 0.71 });
   const wet = view.city.wet.patch(base);
-  for (const [name, road] of [['kestrel', kestrelRoadside()], ['crown', crownRoadside()]] as const) {
-    const { hardware, film } = roadsideGeometry(road, name === 'crown');
+  const posts = view.world.roadPosts;
+  for (const [name, road] of [['kestrel', posts?.kestrel ?? kestrelRoadside()], ['crown', posts?.crown ?? crownRoadside()]] as const) {
+    const { hardware, film } = roadsideGeometry(road, name === 'crown', view.roadside);
     view.add(hardware, wet, { name: name + '-roadside', split: false, shadow: true });
     view.add(film, ink, { name: name + '-signs', split: false });
   }

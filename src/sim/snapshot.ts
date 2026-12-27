@@ -362,8 +362,15 @@ export function captureWeather(sim: Sim): WeatherState {
 /** Prop indices of every broken breakable prop, ascending. */
 export function brokenProps(sim: Sim): number[] {
   const out: number[] = [];
-  for (const c of sim.world.grid.colliders) if (c.breakable && c.broken && c.propIndex >= 0) out.push(c.propIndex);
-  return out.sort((a, b) => a - b);
+  const { propColliders, grid } = sim.world;
+  // A sign has both a panel and a support. Send the prop only once.
+  for (let i = 0; i < propColliders.length; i++) {
+    const id = propColliders[i]!;
+    if (id < 0) continue;
+    const c = grid.colliders[id]!;
+    if (c.breakable && c.broken) out.push(i);
+  }
+  return out;
 }
 
 export function signalHolds(sim: Sim): Array<[number, Axis]> {

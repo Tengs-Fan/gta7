@@ -14,6 +14,7 @@ export type ColliderTag =
   | 'bin'
   | 'rock'
   | 'pillar'
+  | 'delineator'
   | 'boat'
   /** The underside of the sloping timber deck. Its running surface is part of groundHeight. */
   | 'planks'

@@ -378,6 +378,17 @@ export class AudioEngine {
       }),
       on('propBroken', (e) => {
         const p = sim.world.layout.props[e.index]!;
+        if (p.kind === 'roadSign' || p.kind === 'delineator') {
+          // The vehicle already supplies the low impact. Add one short, hollow snap
+          // for plastic or a narrower steel rattle. A late join restores silently.
+          if ((!e.dirX && !e.dirZ) || !this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx) return;
+          const s = this.spatial(p.x, p.y + 0.65, p.z, 8, 62);
+          if (!s) return;
+          const out = this.out(s.pan, s.cutoff), t = this.ctx!.currentTime;
+          if (p.kind === 'roadSign') this.noiseBurst(out, t, 0.22, 'bandpass', 1730, 4.8, 0.42 * s.gain, 1350);
+          else this.noiseBurst(out, t, 0.09, 'bandpass', 2200, 1.1, 0.19 * s.gain, 530);
+          return;
+        }
         const collider = sim.world.grid.colliders[sim.world.propColliders[e.index]!];
         if (collider && isTrunk(collider)) {
           // A zero direction restores an already fallen tree for a late joiner.

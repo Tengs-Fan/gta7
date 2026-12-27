@@ -20,6 +20,7 @@ import { spatialGeometry, StaticVisibility, useStaticBounds } from '../spatial';
 import { buildSkyTram } from './skyTram';
 import { buildAlpine, buildCrown } from './alpine';
 import type { SeaUniforms } from '../sea';
+import type { FallingPosts } from './fallingPosts';
 import { buildFallsSigns } from './fallsSigns';
 import { buildFallsBridge } from './fallsBridge';
 import { buildOpalFalls } from './opalFalls';
@@ -147,6 +148,7 @@ export class CountryView {
     /** A software renderer's: no plants round the camera, so the tall crops' blocks are drawn from inside too. */
     readonly software = false,
     sea?: SeaUniforms,
+    readonly roadside?: FallingPosts,
   ) {
     this.group.name = 'country';
     this.moving.name = 'country-moving';
