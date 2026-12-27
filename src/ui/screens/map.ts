@@ -771,6 +771,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       legendCue.classList.toggle('hidden', !(legend.scrollHeight - legend.clientHeight - legend.scrollTop > 2));
     },
     close: onClose,
+    isMap: true,
     pans: true,
   });
 }

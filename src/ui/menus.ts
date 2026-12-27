@@ -111,7 +111,9 @@ export class Menus {
     this.age += dt;
     s.tick?.(dt, ui);
     const step = this.stickStep(ui, dt, s);
-    if (this.age < 0.25) return;
+    // The press opening the map was consumed in play or by its parent menu.
+    // A second tap is a new request to close it, even during a quick glance.
+    if (this.age < 0.25 && !(s.isMap && ui.map)) return;
     s.input(step ? { ...ui, [step]: true } : ui, dt);
   }
 

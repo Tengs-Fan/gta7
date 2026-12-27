@@ -26,7 +26,8 @@ test('Southbank market and Blue Hour are real stops on the same walk', async ({ 
   await expect(page.locator('.map-title')).toHaveText('SOUTHBANK');
   await page.screenshot({ path: 'test-results/southbank-mist.png' });
   await page.keyboard.press('KeyM');
-  await page.waitForFunction(() => (window as Api).__gta7.state().mode === 'game');
+  await expect(page.locator('.map-screen')).toHaveCount(0);
+  await page.waitForFunction(() => !(window as Api).__gta7.game.menus.open);
 
   await visit(SUNWARD, Math.PI);
   await page.waitForFunction(() => (window as Api).__gta7.sim.interactions.prompt()?.includes('Sunward'));

@@ -960,7 +960,7 @@ export class Game {
       // Its key (P, M) closed the pause menu or a map, back to play or to the pause menu under it: a cheat code's letter
       // can do that (MONEYTREE's M), and applyCheat puts the screen back.
       if (shown && this.menus.top !== shown && (fi.ui.pause || fi.ui.map) && this.input.screenKeyPress >= 0) {
-        this.keyClosed = { map: shown.el.classList.contains('map-screen'), under: this.menus.top, press: this.input.screenKeyPress };
+        this.keyClosed = { map: !!shown.isMap, under: this.menus.top, press: this.input.screenKeyPress };
       }
       this.renderer.render(0, false);
       this.scope.update(false);

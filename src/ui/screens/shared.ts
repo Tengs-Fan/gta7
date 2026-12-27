@@ -108,7 +108,9 @@ export interface Screen {
   /** Called when the screen is on top again after the one above it closed. */
   refresh?(): void;
   close?(): void;
-  /** The screen pans with the left stick itself (the map): the stick makes it no up / down / left / right steps. */
+  /** The full-screen map can be dismissed with a second press of its own key. */
+  isMap?: boolean;
+  /** Screens with direct stick controls (map, photo) take no up / down / left / right steps. */
   pans?: boolean;
   /** A full scene change per horizontal step. Wait for the next press before changing again. */
   singleHorizontalStep?: boolean;

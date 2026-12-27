@@ -307,6 +307,16 @@ describe('the full-screen map and a direction held since before it opened (low)'
     return { ...rig, sim, canvas, base, centre, speed, frame, clickAt, viewCentre };
   }
 
+  it('a second tap closes a just-opened map while the other controls are still guarded', () => {
+    const { frame, menus, waypoint } = mapRig();
+    const start = waypoint();
+    frame({ confirm: true });
+    expect(waypoint()).toEqual(start);
+    expect(menus.open).toBe(true);
+    frame({ map: true });
+    expect(menus.open).toBe(false);
+  });
+
   it('W held from driving through the opening and the input guard pans nothing; let go and held again, it pans', () => {
     const { frame, viewCentre, centre, speed } = mapRig();
     // W went down in play before M opened the map, and stays down for a second.
