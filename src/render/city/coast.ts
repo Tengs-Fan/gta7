@@ -6,7 +6,7 @@ import { Rng } from '../../core/rng';
 import { CURB_H, DECK_SLAB, SAND_DROP, SEABED_Y, SIDEWALK_W, WATER_Y } from '../../world/constants';
 import { NARROWS } from '../../world/country/narrows';
 import { KESTREL_BRIDGE } from '../../world/country/kestrelBridge';
-import { frameAt, IDENTITY, inPlanRect, type Frame, localX, localZ, rectCentre, worldBounds, worldX, worldZ } from '../../world/frame';
+import { frameAt, IDENTITY, inPlanRect, type Frame, localX, localZ, rectCentre, toWorld, worldBounds, worldX, worldZ } from '../../world/frame';
 import { PARAPET_H, PARAPET_T, rectContains, type CityLayout, type Rect, type RoadLine } from '../../world/layout';
 import { foreshoreReach, shores, type Shore } from '../../world/shore';
 import { bluffsOf } from '../../world/bluffs';
@@ -75,7 +75,6 @@ export function buildCoast(view: CityView): void {
     return g;
   };
   // On a plan the city's bridges follow their streets; the county's, and all of the grid's, lie along the axes.
-  const spans = layout.shape ? streetSpans(layout) : [];
   const own = (r: Rect) => layout.shape === null || r.minX < layout.bounds.landMinX;
   // Trail decks and the two high road bridges have their own structures.
   const decks = layout.decks.filter((d) => d.bridge && !d.dirt && d.name !== NARROWS && d.name !== KESTREL_BRIDGE && own(worldBounds(d.frame, d.rect)));
@@ -91,10 +90,7 @@ export function buildCoast(view: CityView): void {
     group(d.rect).box(d.rect.minX, d.y - 0.7, d.rect.minZ, d.rect.maxX, d.y > 0 ? d.y : d.y - 0.02, d.rect.maxZ, concrete);
   }
   for (const r of layout.parapets) if (own(worldBounds(r.frame, r))) bridgeParapet(group(r), r, CURB_H);
-  for (const s of spans) {
-    const m = s.at((s.s0 + s.s1) / 2, 0);
-    curvedDeck(cell(groups, s.name, m.x, m.z), s);
-  }
+  const spans = layout.shape ? streetBridges(layout, (name, x, z) => cell(groups, name, x, z)) : [];
   for (const rail of lookoutRails(layout)) bridgeParapet(group(rail), rail, rail.y);
   const bridgeMat = view.surface('concrete', 1, 3);
   bridgeMat.vertexColors = true;
@@ -179,9 +175,23 @@ export function straightSpan(r: Rect, y: number): Span {
   return alongX ? { s0: r.minX, s1: r.maxX, c0: r.minZ, c1: r.maxZ, y, at: (x, z) => ({ x, z }) } : { s0: r.minZ, s1: r.maxZ, c0: r.minX, c1: r.maxX, y, at: (z, x) => ({ x, z }) };
 }
 
-/** On a plan, the stretches of each of the city's lines that decks carry over the water, across the junctions between its streets. */
-function streetSpans(layout: CityLayout): Array<Span & { name: string }> {
-  const out: Array<Span & { name: string }> = [];
+interface EdgeRun {
+  /** Outside edge, signed across the curve. */
+  c: number;
+  from: number;
+  to: number;
+}
+
+interface StreetSpan extends Span {
+  name: string;
+  /** Where a crossing lowers the footway, and where a physical parapet stands. */
+  cuts: EdgeRun[];
+  rails: { c: number; to: number; a: P; b: P }[];
+}
+
+/** Draw each continuous road deck, keeping its side openings, and return the spans for the piers. */
+export function streetBridges(layout: CityLayout, group: (name: string, x: number, z: number) => GeoBuilder): Array<Span & { name: string }> {
+  const out: StreetSpan[] = [];
   // Each line's streets in a row, as one curve to a run without a gap.
   const runs = new Map<RoadLine, Street[][]>();
   for (const s of layout.streets) {
@@ -190,56 +200,102 @@ function streetSpans(layout: CityLayout): Array<Span & { name: string }> {
     if (last) last.push(s);
     else of.push([s]);
   }
-  const roads = layout.decks.filter((d) => d.bridge && d.y === 0).map((d) => ({ name: d.name, half: (d.rect.maxZ - d.rect.minZ) / 2, ...rectCentre(d.frame, d.rect), width: d.rect.maxX - d.rect.minX }));
+  // Carriageways straddle local x = 0. A levelled sidewalk also has y = 0.
+  const roads = layout.decks.filter(d => d.bridge && d.y === 0 && d.rect.minX < 0 && d.rect.maxX > 0).map(({ frame, name, rect }) => ({
+    frame, name, half: (rect.maxZ - rect.minZ) / 2, ...rectCentre(frame, rect), width: rect.maxX - rect.minX,
+  }));
   for (const [line, of] of runs) for (const run of of) {
     const curve = new Curve(Float64Array.from(run.flatMap((s, k) => [...s.pts.slice(k ? 2 : 0)])));
     const over = roads.flatMap((d) => {
       if (Math.abs(d.width - line.width) > 0.01) return [];
       const n = curve.near(d.x, d.z);
-      return Math.abs(n.right) < 0.5 ? [{ name: d.name, from: n.s - d.half, to: n.s + d.half }] : [];
+      return Math.abs(n.right) < 0.5 ? [{ name: d.name, frame: d.frame, s: n.s, from: n.s - d.half, to: n.s + d.half }] : [];
     }).sort((a, b) => a.from - b.from);
     const c = line.width / 2 + SIDEWALK_W;
+    // shapeCity gives a deck, its footways and parapets the same local frame.
+    // Join overlapping pieces on bends without filling the gaps at side streets.
+    let span: StreetSpan | undefined;
     for (const o of over) {
-      const last = out[out.length - 1];
-      if (last && last.at === spanAt.get(curve) && o.from < last.s1 + 1) last.s1 = Math.max(last.s1, o.to);
-      else {
-        const at = spanAt.get(curve) ?? ((s: number, r: number) => curve.at(s, r));
-        spanAt.set(curve, at);
-        out.push({ name: o.name, s0: Math.max(0, o.from), s1: o.to, c0: -c, c1: c, y: CURB_H, at });
+      if (!span || o.from >= span.s1 + 1) {
+        span = { name: o.name, s0: Math.max(0, o.from), s1: o.to, c0: -c, c1: c, y: CURB_H, at: (s, r) => curve.at(s, r), cuts: [], rails: [] };
+        out.push(span);
+      } else span.s1 = Math.max(span.s1, o.to);
+
+      for (const { frame, rect: r, y } of layout.decks) {
+        if (frame !== o.frame || y !== 0 || (r.minX < 0 && r.maxX > 0)) continue;
+        // Local x points left where Curve's positive offset points right.
+        const edge = r.minX < 0 ? c : -c;
+        const from = Math.max(0, o.s + r.minZ), to = o.s + r.maxZ;
+        if (to <= from) continue;
+        const last = span.cuts.find(q => q.c === edge && q.to >= from && q.from <= to);
+        if (last) {
+          last.from = Math.min(last.from, from);
+          last.to = Math.max(last.to, to);
+        } else span.cuts.push({ c: edge, from, to });
+      }
+      for (const r of layout.parapets) if (r.frame === o.frame) {
+        const x = (r.minX + r.maxX) / 2;
+        const rail = { c: -x, to: o.s + r.maxZ, a: toWorld(r.frame, x, r.minZ), b: toWorld(r.frame, x, r.maxZ) };
+        const from = o.s + r.minZ;
+        const prev = span.rails.find(q => q.c === -x && q.to >= from);
+        // Colliders overlap at bends. Split the overlap between the two piers,
+        // and continue a straight run through the joint (including short stubs).
+        if (prev && Math.abs(localX(r.frame, prev.a.x, prev.a.z) - x) < 0.01) {
+          prev.b = rail.b;
+          prev.to = rail.to;
+        } else {
+          if (prev) prev.b = rail.a = { x: (prev.b.x + rail.a.x) / 2, z: (prev.b.z + rail.a.z) / 2 };
+          span.rails.push(rail);
+        }
       }
     }
   }
+  for (const s of out) {
+    const m = s.at((s.s0 + s.s1) / 2, 0);
+    curvedDeck(group(s.name, m.x, m.z), s);
+  }
   return out;
 }
-const spanAt = new WeakMap<Curve, Span['at']>();
 
 /** Metres between the places a bent bridge's deck is laid by. */
 const DECK_STEP = 3;
 
 /** A bridge that follows its street: the slab under the carriageway, the footways over it and a balustrade along each. */
-function curvedDeck(g: GeoBuilder, { s0, s1, c0, c1, y, at }: Span): void {
+function curvedDeck(g: GeoBuilder, { s0, s1, c0, c1, y, at, cuts, rails }: StreetSpan): void {
+  // Give each kerb end its own station so a kerb or sloping triangle can't extend across the road paint.
   const n = Math.max(1, Math.ceil((s1 - s0) / DECK_STEP));
-  const pt = (k: number, c: number, h: number): V => { const p = at(s0 + ((s1 - s0) * k) / n, c); return [p.x, h, p.z]; };
+  // Keep the surveyed endpoints exact when a cut and the deck end together.
+  const steps = Array.from({ length: n }, (_, i) => s0 + ((s1 - s0) * i) / n);
+  const stations = [...new Set([...steps, s1, ...cuts.flatMap(q => [q.from, q.to])])].sort((a, b) => a - b);
+  const pt = (k: number, c: number, h: number): V => { const p = at(stations[k]!, c); return [p.x, h, p.z]; };
   const quad = (a: V, b: V, c: V, d: V, toward: V, uv: number[]) => face(g, a, b, c, d, toward, [1, 1, 1], uv);
-  for (let k = 0; k < n; k++) {
-    const [u0, u1] = [((s1 - s0) * k) / n / 3, ((s1 - s0) * (k + 1)) / n / 3];
+  for (let k = 0; k + 1 < stations.length; k++) {
+    const start = stations[k]!, end = stations[k + 1]!;
+    const [u0, u1] = [(start - s0) / 3, (end - s0) / 3];
     const strip = (p: number, q: number, h: number, up: number) => quad(pt(k, p, h), pt(k + 1, p, h), pt(k + 1, q, h), pt(k, q, h), [0, up, 0], [p / 3, u0, p / 3, u1, q / 3, u1, q / 3, u0]);
-    strip(c0, c0 + SIDEWALK_W, y, 1);
-    strip(c1 - SIDEWALK_W, c1, y, 1);
     strip(c0 + SIDEWALK_W, c1 - SIDEWALK_W, -0.02, 1);
     strip(c0, c1, -0.7, -1);
     const [m, o] = [pt(k, (c0 + c1) / 2, 0), pt(k, c1, 0)];
     const out: V = [o[0] - m[0], 0, o[2] - m[2]];
     const side = (c: number, low: number, high: number, sign: number) => quad(pt(k, c, low), pt(k + 1, c, low), pt(k + 1, c, high), pt(k, c, high), [out[0] * sign, 0, out[2] * sign], [u0, low / 3, u1, low / 3, u1, high / 3, u0, high / 3]);
-    side(c1, -0.7, y, 1);
-    side(c0, -0.7, y, -1);
-    side(c1 - SIDEWALK_W, -0.02, y, -1);
-    side(c0 + SIDEWALK_W, -0.02, y, 1);
+    for (const edge of [c0, c1]) {
+      const sign = Math.sign(edge), inner = edge - sign * SIDEWALK_W;
+      const lowered = cuts.some(q => q.c === edge && q.from < end && q.to > start);
+      const top = lowered ? -0.02 : y;
+      strip(Math.min(inner, edge), Math.max(inner, edge), top, 1);
+      side(edge, -0.7, top, sign);
+      if (lowered) continue;
+      side(inner, -0.02, y, -sign);
+      const cap = (j: number, other: number) => {
+        const a = pt(j, inner, y), b = pt(other, inner, y);
+        quad(a, pt(j, edge, y), pt(j, edge, -0.02), pt(j, inner, -0.02), [a[0] - b[0], 0, a[2] - b[2]], [0, y, 1, y, 1, 0, 0, 0]);
+      };
+      if (cuts.some(q => q.c === edge && q.to === start)) cap(k, k + 1);
+      if (cuts.some(q => q.c === edge && q.from === end)) cap(k + 1, k);
+    }
   }
   g.stand(IDENTITY);
-  const bays = Math.max(1, Math.ceil((s1 - s0) / BALUSTRADE.pierGap));
-  for (const c of [c0 + PARAPET_T / 2, c1 - PARAPET_T / 2]) for (let k = 0; k < bays; k++) {
-    const [a, b] = [at(s0 + ((s1 - s0) * k) / bays, c), at(s0 + ((s1 - s0) * (k + 1)) / bays, c)];
+  for (const { a, b } of rails) {
     const long = Math.hypot(b.x - a.x, b.z - a.z);
     bridgeParapet(g, { minX: 0, minZ: -PARAPET_T / 2, maxX: long, maxZ: PARAPET_T / 2 }, y);
     g.stand(frameAt(0, 0, a.x, a.z, Math.atan2(a.z - b.z, b.x - a.x)));
