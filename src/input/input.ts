@@ -355,8 +355,8 @@ export class Input {
    */
   menuOpen = false;
   /**
-   * A line of dialogue can be skipped (set by the game each frame, see MissionSystem.lineSkippable). In a
-   * vehicle, where E is the horn, a fresh E press then skips the line instead of honking.
+   * The game has an E interaction while driving (a skippable line or a scooter delivery).
+   * A fresh press goes to the interaction. H is always the horn.
    */
   skipLine = false;
   enabled = true;

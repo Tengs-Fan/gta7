@@ -4,6 +4,7 @@
 import type { Place, RoomKind } from '../world/shops';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Marker } from './interactions';
+import { mailEnding } from './letters/state';
 import { nextOutfit, wear, type Outfit } from './outfits';
 import type { Progress } from './progress';
 import { MP_NO_OUTFITS } from './shops';
@@ -56,6 +57,9 @@ const POSTSCRIPTS: ReadonlyArray<readonly [mission: string, text: string]> = [
 
 /** Lou's note, with a line added since the last big job. */
 export function louNote(p: Pick<Progress, 'missionsDone'>): string {
+  const ending = mailEnding(p);
+  if (ending === 'sent') return 'Kai, your truck drawing is staying up here. I put a magnet over the bit where the ink ran. I’ll bring the coffee on Sunday. – Lou';
+  if (ending === 'kept') return 'Kai, there’s a thermos on the counter. We’re going up to get that last postcard on Sunday. I call shotgun. – Lou';
   const ps = POSTSCRIPTS.find(([id]) => p.missionsDone.includes(id));
   return ps ? `${MOVED}. ${ps[1]}` : MOVED;
 }

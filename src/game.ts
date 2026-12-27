@@ -29,6 +29,10 @@ import type { WeatherMode } from './sim/weather';
 import { HintSystem } from './ui/hints';
 import { Hud } from './ui/hud';
 import { FrameMonitor } from './ui/widgets/frameMonitor';
+import { MailScope } from './ui/mailScope';
+import { leaveShot } from './sim/letters/conversation';
+import { trackedMail } from './sim/letters/state';
+import { mailOffer, matchMail, trackMail } from './sim/letters/journey';
 import { LookoutOverlay } from './ui/widgets/lookout';
 import { ScopeOverlay } from './ui/widgets/scope';
 import { MapImage } from './ui/mapRender';
@@ -119,6 +123,7 @@ export class Game {
   readonly hud: Hud;
   readonly scope: ScopeOverlay;
   readonly lookout: LookoutOverlay;
+  readonly mailScope: MailScope;
   readonly menus: Menus;
   readonly audio = new AudioEngine();
   readonly mapImage: MapImage;
@@ -240,6 +245,7 @@ export class Game {
     this.phoneCard = new PhoneWidget(this.hud.messageColumn);
     this.scope = new ScopeOverlay(ui);
     this.lookout = new LookoutOverlay(ui, this.input.labels);
+    this.mailScope = new MailScope(this.lookout.el, this.input.labels, matchMail);
     this.menus = new Menus(ui, this.menuHost(), this.mapImage, this.input.labels);
     this.exportList = new ExportListWidget(ui);
     registerDebug('phone', {
@@ -666,6 +672,7 @@ export class Game {
     // The scope's opaque mask sits above the screens; the next gameplay frame shows it again if still aiming.
     this.scope.update(false);
     this.lookout.hide();
+    this.mailScope.hide();
   }
 
   resume(): void {
@@ -749,6 +756,7 @@ export class Game {
       me: () => this.sim.players[this.localPlayerId]!,
       texts: () => this.phoneLog.entries,
       callContact: this.guard((id: string) => {
+        if (!this.sim.missions.active && this.sim.missions.offers().some(m => m.giver === id)) trackMail(this.sim, false);
         this.contactCall(id);
         this.menus.closeAll();
       }),
@@ -789,7 +797,7 @@ export class Game {
     const me = sim.players[this.localPlayerId]!;
     const inVehicle = !!me.character.vehicle;
     const ringing = this.calls.ringing;
-    const ended = this.calls.update(dt, sim, me, { talking: this.hud.talking, inVehicle });
+    const ended = this.calls.update(dt, sim, me, { talking: this.hud.talking || !!trackedMail(sim), inVehicle });
     if (ended === 'answer') this.answerCall();
     else if (ended === 'missed' && ringing) this.phoneLog.text(sim, ringing.contact.name, `Missed call. ${offerLine(ringing.contact, ringing.mission)}`, ringing.contact.color, 'call');
     this.phoneCard.update(this.calls.ringing, device, this.input.labels, inVehicle);
@@ -939,6 +947,7 @@ export class Game {
       this.renderer.render(dt, false);
       this.scope.update(false);
       this.lookout.hide();
+      this.mailScope.hide();
       this.audio.setListener(cam.camera.position.x, cam.camera.position.y, cam.camera.position.z, cam.listenerYaw);
       this.audio.update(dt, this.sim, false);
       this.countUnmute(dt);
@@ -956,6 +965,7 @@ export class Game {
       this.renderer.render(0, false);
       this.scope.update(false);
       this.lookout.hide();
+      this.mailScope.hide();
       return;
     }
     if (fi.ui.pause) {
@@ -973,6 +983,7 @@ export class Game {
     this.radioKeys(fi.ui);
 
     const sim = this.sim;
+    if (fi.lookBack || Math.abs(fi.lookX) + Math.abs(fi.lookY) > 0.01) leaveShot(sim);
     cam.look(fi.lookX, fi.lookY);
     cam.lookBack = !!fi.lookBack;
     // This frame's look, not the last frame's view: aimRay() only catches up in render().
@@ -1010,7 +1021,10 @@ export class Game {
     this.flushAutosave();
     this.perf.simMs = performance.now() - ts;
     this.input.inVehicle = !!sim.player.vehicle;
-    this.input.skipLine = sim.missions.lineSkippable;
+    // At a delivery slot the scooter gets the same fresh E / D-pad up
+    // press as a dialogue skip. A held horn never posts a letter.
+    this.input.skipLine = sim.missions.lineSkippable || (sim.player.vehicle?.spec.class === 'bike' &&
+      !!mailOffer(sim, sim.players[0]!)?.accept);
     this.input.exitAtStake = exitAtStake(sim);
     // The sim decides whether the player can aim (not while swimming, knocked down or climbing in).
     // Only the aim button zooms the view and steadies the reticle; hip fire keeps both wide.
@@ -1019,6 +1033,7 @@ export class Game {
     this.renderer.render(dt, aiming);
     this.scope.update(cam.scoped);
     this.lookout.update(cam.lookout, fi.device);
+    this.mailScope.update(dt, sim, cam.lookout, fi.device);
     this.perf.renderMs = performance.now() - tr;
     const cp = cam.camera.position;
     this.audio.setListener(cp.x, cp.y, cp.z, cam.listenerYaw);

@@ -45,7 +45,8 @@ describe('Southbank Public Market and the grove', () => {
     }
     for (const path of PARK_PATHS) for (const { x, z } of path) expect(w.isFree(x, z, 1.49)).toBe(true);
     for (const { x, z } of [...MARKET_POSTS, ...MARKET_STALLS, ...PLAZA_TREES]) expect(w.isFree(x, z, 0.25)).toBe(false);
-    expect(w.isFree(MARKET.job.x, MARKET.job.z, 3)).toBe(true);
+    // The old reserved space now hosts the post office. Keep its apron clear.
+    expect(w.isFree(MARKET.job.x, MARKET.job.z, 1.2)).toBe(true);
     const dial = MARKET.clock;
     expect(w.lineOfSight(camera.x, camera.y, camera.z, dial.x, dial.y, dial.z - 0.05)).toBe(true);
   });

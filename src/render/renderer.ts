@@ -14,6 +14,8 @@ import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/
 import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { streetcarFront, VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
+import { conversation } from '../sim/letters/conversation';
+import { mailMarks } from '../sim/letters/trail';
 import { callerMarks } from '../sim/witnesses';
 import { bankSeen } from '../sim/bank';
 import { homeSeen } from '../sim/home';
@@ -365,7 +367,7 @@ export class GameRenderer {
   /** Keeps the last frame for still water to mirror (High and Medium). */
   private waterMirror: WaterMirrorPass | null = null;
   /** The story scene its key light was placed for. */
-  private keyScene: Scene | null = null;
+  private keyScene: Pick<Scene, 'contact' | 'key'> | null = null;
   private readonly gradeNow: Grade = gradeAt(17.5);
   private localReflections: LocalReflections | null = null;
   private readonly reflectionPosition = new THREE.Vector3();
@@ -1556,7 +1558,7 @@ export class GameRenderer {
     const key = this.crowd.sceneKey;
     const { at, light } = key;
     key.scale.value = 1;
-    const scene = sim.missions.scene;
+    const scene = sim.missions.scene ?? conversation(sim);
     if (!scene && setCounterKey(this.cameraCtl.camera.position, sim.world, key, this.renderer.toneMappingExposure, this.env.night)) {
       this.keyScene = null;
       return;
@@ -1822,11 +1824,11 @@ export class GameRenderer {
       // A cow's marker only takes the E beside her, a shelf's before it: they have no beam.
       const busy = !!sim.missions.active || this.me(sim).wanted.level > 0;
       // (Nor does any mark float in a story scene's shots.)
-      const filmed = title || !!photo || !!flight || !!ferry || tram || this.cameraCtl.lookout.active || !!sim.missions.scene || !!sim.missions.opening;
+      const filmed = title || !!photo || !!flight || !!ferry || tram || this.cameraCtl.lookout.active || !!sim.missions.scene || !!sim.missions.opening || !!conversation(sim);
       // A new player's first job has one mark to go to: the safehouse's rings come after it.
       const firstJob = sim.missions.active?.def.id === 'wheels';
       this.markers.syncMarkers(filmed ? [] : sim.interactions.markers.filter((m) => m.kind !== 'cow' && !m.indoors && !(firstJob && (m.kind === 'save' || m.kind === 'garage')) && !(busy && m.kind === 'mission')), this.time, cam, this.me(sim).pos(), aiming, cityReach, this.cameraCtl.markerView() ?? undefined, (x, z) => sim.world.groundHeight(x, z));
-      const objectives = filmed ? [] : [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...callerMarks(sim)];
+      const objectives = filmed ? [] : [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives(), ...mailMarks(sim), ...callerMarks(sim)];
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
       this.regatta.sync(sim, this.time);

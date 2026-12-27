@@ -98,6 +98,12 @@ export class GasGrits {
     return this.sim.vehicles.filter(v => !v.removed && v.speed < 1 && rectContains(SERVICE_PAD, v.pos.x, v.pos.z, 12));
   }
 
+  /** A customer on foot can ask about a lost work order between repairs. */
+  get atCounter(): Character | undefined {
+    if (this.onDuty() && !this.order && gap(this.attendant!.pos, POST) < 1.5) return this.attendant;
+    return undefined;
+  }
+
   private onDuty(): boolean {
     const c = this.attendant;
     return !!c && !c.removed && c.alive && c.state === 'normal' && c.staggerTimer <= 0 && c.brain?.mode === 'browse' && !this.closed();

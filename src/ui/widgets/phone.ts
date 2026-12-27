@@ -9,6 +9,9 @@ import type { MissionDef } from '../../sim/missions/runner';
 import { playerOf, type PlayerView, type ViewState } from '../../sim/viewState';
 import { formatKeys, padGlyph } from '../glyphs';
 import { escapeHtml } from '../hud';
+import { mailState } from '../../sim/letters/state';
+import { MAIL_LEADS, MAIL_TITLE, MAIL_COLOR } from '../../sim/letters/trail';
+import { showLetters } from '../screens/letters';
 import { h, type MenuCtx } from '../screens/shared';
 
 /** The text log keeps this many entries, newest first; older ones drop off. */
@@ -308,6 +311,11 @@ export function showPhone(ctx: MenuCtx, host: PhoneHost, onClose?: () => void): 
         select(0);
       });
       addRow('map', '<b>Map</b><small>Set a waypoint</small>', () => host.openMap());
+      const mail = mailState(v);
+      if (mail) {
+        const [cards, title] = MAIL_LEADS[mail.stage];
+        addRow('letters', `<b>${MAIL_TITLE}</b><small>${cards}/6 · ${title}</small>`, () => showLetters(ctx), MAIL_COLOR);
+      }
     } else {
       title.textContent = 'TEXTS';
       const texts = host.texts();

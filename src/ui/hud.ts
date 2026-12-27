@@ -21,6 +21,10 @@ import type { Character, LampSwitch, Vehicle } from '../sim/entities';
 import type { BigStyle, SimEvents } from '../sim/events';
 import { bankStatus } from '../sim/bank';
 import { findEnterable } from '../sim/entry';
+import { conversation } from '../sim/letters/conversation';
+import { MAIL_COLOR, mailRoute } from '../sim/letters/trail';
+import { trackedMail } from '../sim/letters/state';
+import { EXPRESS } from '../sim/letters/journey';
 import { lampDarkness, lampsLit } from '../sim/lamps';
 import { CONTACTS, contactById, giverPlace } from '../sim/missions/contacts';
 import type { MissionDef } from '../sim/missions/runner';
@@ -147,6 +151,7 @@ interface RouteGoal {
   x: number;
   z: number;
   color: string;
+  letter?: string;
   by?: { x: number; z: number };
 }
 
@@ -1239,11 +1244,11 @@ export class Hud {
     const turn: keyof typeof NAV_PATHS = sprint && sprint.gate === sprint.gates.length - 1 ? 'finish' : !gate ? 'bearing' : instruction === 'Finish' ? 'finish' : instruction === 'Left' ? 'left' : instruction === 'Right' ? 'right' : 'straight';
     const name = sprint ? TRAIL_RACES[sprint.kind].section(sprint.gate)
       : gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead'
-      : this.waypoint ? 'Your waypoint' : objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
+      : this.waypoint ? 'Your waypoint' : target.letter || objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
     const checkpoint = sprint?.gate ?? race?.checkpoint ?? 0;
     const total = sprint?.gates.length ?? race?.course.checkpoints.length;
     const label = shift ? docking ? 'DOCK' : `LIGHT ${shift.gate + 1} / ${BERTH}`
-      : racing ? turn === 'finish' ? 'FINAL GATE' : `GATE ${checkpoint + 1} / ${total}` : this.waypoint ? 'WAYPOINT' : active ? 'MISSION ROUTE' : sim.activities.busy ? 'ACTIVITY ROUTE' : 'NEXT CONTACT';
+      : racing ? turn === 'finish' ? 'FINAL GATE' : `GATE ${checkpoint + 1} / ${total}` : this.waypoint ? 'WAYPOINT' : active ? 'MISSION ROUTE' : sim.activities.busy ? 'ACTIVITY ROUTE' : target.letter ? 'NOT ONE POSTCARD' : 'NEXT CONTACT';
     // The contact who has work is a standing suggestion, not a task: the card says it quietly, and not at all while
     // a new player's next-step line says it across the screen, or while he stands on the contact's marker, whose offer
     // card says it.
@@ -1268,6 +1273,10 @@ export class Hud {
       if (docking) detail = 'Stop at the first slip';
       else if (shift.gate === 8 || shift.gate === 17) detail = 'Ease off for the bend';
       else if (shift.elapsed <= BEACON_FAST) detail = `+${formatMoney(FAST_BONUS)} under ${formatTime(BEACON_FAST)}`;
+    }
+    if (target.letter) {
+      const mail = trackedMail(sim);
+      if (mail?.stage === 'round') detail = mail.seconds < EXPRESS ? `Tip · ${formatTime(EXPRESS - mail.seconds)}` : 'Deliver at your pace';
     }
     const text = `${label}:${name}:${detail}`;
     if (text !== this.navigationText) {
@@ -1344,13 +1353,14 @@ export class Hud {
     const riding = ferry || flying || lift || !!monorailRide(sim, this.me(sim));
     const swimming = this.me(sim).character.state === 'swimming';
     const opening = !!sim.missions.opening;
-    const scene = !!sim.missions.scene || opening;
+    const speaker = conversation(sim);
+    const scene = !!sim.missions.scene || opening || !!speaker;
     this.root.classList.toggle('scene', scene);
     // A card up in a scene stands in its corner, and stays there if the scene ends before it does.
     if (scene && this.bigCur) el.big!.classList.add('aside');
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
     el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding && !scene);
-    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${flying}:${lift}:${ferry}:${scene}:${opening}:${this.keys.keymap.version}`;
+    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${flying}:${lift}:${ferry}:${scene}:${opening}:${speaker?.listening}:${this.keys.keymap.version}`;
     // Indoors there is no car to get into, but for one in reach through a doorway.
     const me = this.me(sim).character;
     const indoors = me.onFoot && !!sim.world.places.containing(me.pos.x, me.pos.z) && !findEnterable(sim, me);
@@ -1363,7 +1373,9 @@ export class Hud {
       this.timers.controls = CONTROLS_SECONDS;
       el.quickControls!.classList.remove('faded');
     }
-    const line = scene
+    const line = speaker
+      ? speaker.listening ? '<span>Stay in cover and listen</span>' : '<span><kbd>E</kbd> Next line</span><span>Move to look away</span>'
+      : scene
       ? `${opening ? '' : '<span><kbd>E</kbd> Next line</span>'}<span><kbd>Space</kbd> Skip scene</span>`
       : ferry || flying || lift
       ? `<span><kbd>V</kbd> Change view</span><span><kbd>F</kbd> Skip ${ferry ? 'crossing' : lift ? 'ride' : 'flight'}</span>`
@@ -1449,7 +1461,7 @@ export class Hud {
 
   private updateNextStep(sim: ViewState): void {
     const o = this.el.objective!;
-    const busy = !!sim.missions.active || sim.activities.busy || !!this.fade;
+    const busy = !!sim.missions.active || sim.activities.busy || !!this.fade || !!trackedMail(sim);
     const retry = this.retryOffered(sim);
     const retained = sim.missions.retryMenuOffer();
     // A mission or job taking over removes the line at once, and so does stepping onto the marker it
@@ -1656,7 +1668,7 @@ export class Hud {
     if (!t) return null;
     const p = this.me(sim).pos();
     const job = this.waypoint ? null : sim.activities.job;
-    const near = job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : isTrailRace(job) ? trailGateRadius(job) : waypointReach(t.x, t.z);
+    const near = t.letter ? 1.9 : job?.kind === 'beaconRun' ? BEACONS[job.gate]!.radius : isTrailRace(job) ? trailGateRadius(job) : waypointReach(t.x, t.z);
     return Math.hypot(t.x - p.x, t.z - p.z) < near ? null : t;
   }
 
@@ -1681,7 +1693,10 @@ export class Hud {
     }
     // The local retry prompt is the next action after a failure. Sending the player
     // back across town at the same time would imply that trip is required to retry.
-    if (sim.missions.active || sim.activities.busy || this.fade || sim.missions.retryMenuOffer()) return null;
+    if (sim.missions.active || sim.activities.busy || this.fade) return null;
+    const letter = mailRoute(sim);
+    if (letter) return { x: letter.x, z: letter.z, color: MAIL_COLOR, letter: letter.label };
+    if (sim.missions.retryMenuOffer()) return null;
     const d = this.routedOffer(sim);
     if (!d) return null;
     const contact = contactById(d.giver);

@@ -23,6 +23,7 @@ import { addWayfindingColliders } from './country/wayfinding';
 import { harbourBuildings, harbourWater, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
 import { onWestCity, onWestStreet, SOUTHBANK } from './country/westCity';
 import { addWestBuildings, addWestProps } from './country/westBlocks';
+import { addMailColliders } from './country/mailRound';
 import { addSeawallProps, addSeawallRails } from './country/westSeawall';
 import { addWestBridges, westBridgeAt, westRise, WEST_SLAB } from './country/westBridges';
 import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
@@ -252,6 +253,7 @@ export class StaticWorld {
       addWestBridges(this.grid);
       addWestBuildings(this.grid);
       addSeawallRails(this.grid);
+      addMailColliders(this.grid);
     }
   }
 

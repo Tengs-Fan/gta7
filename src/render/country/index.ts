@@ -57,6 +57,9 @@ import { setLandTier, shoreStones, type LandMap } from './land';
 import { CountryLife } from './life';
 import { CliffView } from './life/cliff';
 import { PlacesKit } from './kit';
+import { buildMailRound } from './mailRound';
+import { buildCountryLetters } from './letterProps';
+import { buildLakeMail } from './lakeMail';
 import { buildLake } from './lake';
 import { buildOddities } from './oddities';
 import { buildPoles } from './poles';
@@ -160,7 +163,7 @@ export class CountryView {
     if (world.layout.plan.name === 'lakefront') {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
       buildHarbour(this);
-      this.animated.push(buildWestPlaza(this));
+      this.animated.push(buildWestPlaza(this), buildLakeMail(this), buildMailRound(this), buildCountryLetters(this));
       buildAlpine(this);
       buildCrown(this);
       buildOpalRock(this);

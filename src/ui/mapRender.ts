@@ -8,6 +8,10 @@ import { tramTo } from '../sim/activities/skyTram';
 import { blockedWalk, walkAround } from '../sim/shortWalk';
 import { BOARD_REACH } from '../sim/entry';
 import type { Pickup } from '../sim/entities';
+import { letterDirections } from '../sim/letters/directions';
+import { mailPin, MAIL_COLOR, MAIL_TITLE } from '../sim/letters/trail';
+import { trackedMail } from '../sim/letters/state';
+import { salvageTargets } from '../sim/letters/salvage';
 import { GANGS } from '../sim/gangs';
 import { MP_NO_PROPERTY, type Marker } from '../sim/interactions';
 import { CONTACTS, contactById, findContact, giverPlace } from '../sim/missions/contacts';
@@ -25,6 +29,7 @@ import { WESTWIND } from '../world/westwind';
 import { WATER_Y } from '../world/constants';
 import { cavernCeiling } from '../world/country/cavern';
 import { CEDAR_LANDING } from '../world/country/harbour';
+import { mailDirections, mailDrop } from '../world/country/mailRound';
 import { MARKET, MARKET_WALKS, SUNWARD } from '../world/country/westPlaza';
 import { BLUE_HOUR, HARBOUR_POLICE, SOUTH_CLINIC, SUNWARD_REACH } from '../world/country/westServices';
 import { isKestrel } from '../world/country/kestrel';
@@ -146,6 +151,7 @@ const KINDS: Record<string, BlipKind> = {
   customs: { name: 'Azur Customs', color: '#b36bff', label: 'wrench', shape: 'circle', category: 'shops' },
   garage: { name: 'Safehouse garage (for sale)', color: FOR_SALE, label: 'garage', shape: 'circle', category: 'properties' },
   garageOwned: { name: 'Safehouse garage (owned)', color: OWNED, label: 'garage', shape: 'circle', category: 'properties' },
+  letters: { name: MAIL_TITLE, color: MAIL_COLOR, label: 'letter', shape: 'circle', category: 'missions', plan: 'lakefront' },
   truck: { name: 'Your truck', color: '#8fc7c0', label: 'truck', shape: 'circle', category: 'properties' },
   business: { name: `${BUSINESS_NAME} (for sale)`, color: FOR_SALE, label: '$', shape: 'circle', category: 'properties' },
   businessOwned: { name: `${BUSINESS_NAME} (owned)`, color: OWNED, label: '$', shape: 'circle', category: 'properties' },
@@ -355,6 +361,15 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
       const contact = contactById(d.giver);
       const poi = giverPlace(sim.world, d);
       out.push(blipOf(`contact:${contact.id}`, poi.x, poi.z, { sticky: true, detail: `Mission: ${d.title}` }));
+    }
+  }
+  const lead = mailPin(sim);
+  if (lead) {
+    const mail = trackedMail(sim);
+    if (mail && lead.bag !== undefined) {
+      for (const bag of salvageTargets(sim.time, mail.salvage)) out.push(blipOf('letters', bag.x, bag.z, { sticky: bag.id === lead.bag, detail: 'Red dry bag' }));
+    } else {
+      out.push(blipOf('letters', lead.x, lead.z, { sticky: !!mail, detail: lead.label }));
     }
   }
   const objectives: Objective[] = [...(sim.missions.active?.markers ?? []), ...sim.activities.objectives()];
@@ -631,6 +646,7 @@ const ROUTE_ON_ROAD = 12;
 export const ROUTE_NEAR = 20;
 /** Keep the last turn visible at the lodge, tram stations, trail and pier gangways. */
 export function waypointReach(x: number, z: number): number {
+  if (mailDrop(x, z) >= 0) return 1.8;
   if (rectContains(MARKET.rect, x, z) || (Math.abs(x - BLUE_HOUR.x) <= 2 && Math.abs(z - BLUE_HOUR.z) <= 4)) return 3;
   return isKestrel(x, z) || pierHead(x, z) || highlineStation(x, z) !== null ? 6 : ROUTE_NEAR;
 }
@@ -713,18 +729,21 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
       const path = shortWalk(sim, me, from, target);
       if (path) return path;
     }
-    const streets = (a: V2, b: V2, heading?: number) => {
+    const connect = (a: V2, b: V2, heading?: number) => {
       const market = by ? null : marketDirections(sim.world, a, b, (p, q) =>
         (walking ? shortWalk(sim, me, p, q) : null) ?? streetRoute(sim.roads, p, q, p === a ? heading : undefined, bends));
       return market ?? streetRoute(sim.roads, a, b, heading, bends, by);
     };
+    const streets = (a: V2, b: V2, heading?: number) =>
+      (by ? null : mailDirections(a, b, (p, q) => connect(p, q, p === a ? heading : undefined))) ?? connect(a, b, heading);
     const land = (start: V2, end: V2) => {
       const yaw = start === from ? v?.heading : undefined;
       return kestrelDirections(start, end, streets, yaw)
         ?? (walking && !near && start === from && end === target ? shortWalk(sim, me, from, target) : null)
         ?? streets(start, end, yaw);
     };
-    const path = pierDirections(sim.world.layout, from, target, land) ?? land(from, target);
+    const letter = !by && localPlayerId === 0 ? letterDirections(sim, from, target, (p, q) => shortWalk(sim, me, p, q), land) : null;
+    const path = letter ?? pierDirections(sim.world.layout, from, target, land) ?? land(from, target);
     // In a wide crossing (Maple over Cartier Canal), the nearest junction can be behind
     // a pedestrian who's already on the outgoing street, beyond either traffic lane.
     if (!v && !by && bends && path.length > 2 && passedJunction(sim.world, from, path[1]!, path[2]!)) path.splice(1, 1);

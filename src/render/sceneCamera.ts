@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { smoothstep } from '../core/math';
 import type { Character, Vehicle } from '../sim/entities';
 import type { Opening } from '../sim/missions/opening';
-import type { Scene } from '../sim/missions/people';
+import type { SceneFraming } from '../sim/missions/people';
 import { blocksCamera, makeRayHit } from '../world/colliders';
 import type { StaticWorld } from '../world/staticWorld';
 
@@ -31,7 +31,7 @@ const HANDS_OFF = 3.4;
 const FLANK = 1.1;
 const OVER = { ahead: 2.3, across: 1.6, up: 1.45 } as const;
 /** Which way along the flank each scene is seen from (1 or -1; 0 from over the bonnet), settled as it begins. */
-const windows = new WeakMap<Scene, number>();
+const windows = new WeakMap<SceneFraming, number>();
 /** Where the leaf is held (m): out before whoever holds it, to the right of them, and how high. */
 const LEAF_AT = { out: 0.45, right: 0.09, up: 1.12 } as const;
 /** It keeps this far (m) off a wall. */
@@ -64,7 +64,7 @@ function carBetween(cars: readonly Vehicle[], own: Vehicle | null, eye: THREE.Ve
 }
 
 /** Where the scene's shot is taken from at sim time `time`, into `out`; `still` for no creep (reduced motion). */
-export function sceneView(world: StaticWorld, cars: readonly Vehicle[], scene: Scene, player: Character, time: number, still: boolean, out: SceneView): SceneView {
+export function sceneView(world: StaticWorld, cars: readonly Vehicle[], scene: SceneFraming, player: Character, time: number, still: boolean, out: SceneView): SceneView {
   const c = scene.contact;
   const head = (q: Character) => q.pos.y + 1.6 * q.appearance.height;
   const dx = c.pos.x - player.pos.x;

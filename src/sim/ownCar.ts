@@ -47,6 +47,14 @@ interface Own {
   mods: ModLevels;
 }
 const own = new WeakMap<Sim, Own>();
+const waiting = new WeakSet<Vehicle>();
+
+/** Leave the truck where Kai parked it for a return trip on foot or by boat.
+ * Its ordinary persistent flag already excludes it from traffic streaming. */
+export function holdOwnCar(v: Vehicle, hold: boolean): void {
+  if (hold) waiting.add(v);
+  else waiting.delete(v);
+}
 
 function stateOf(sim: Sim): Own {
   let o = own.get(sim);
@@ -151,7 +159,8 @@ registerSystem({
       v.persistent = false;
       return;
     }
-    if (sim.distToPlayer(v.pos.x, v.pos.z) > (sim.missions.active ? LEFT_ON_JOB : LEFT) && !sim.isVisible(v.pos.x, v.pos.y + 0.5, v.pos.z)) sim.removeVehicle(v);
+    if (sim.distToPlayer(v.pos.x, v.pos.z) > (sim.missions.active ? LEFT_ON_JOB : LEFT) &&
+        !waiting.has(v) && !sim.isVisible(v.pos.x, v.pos.y + 0.5, v.pos.z)) sim.removeVehicle(v);
   },
 });
 

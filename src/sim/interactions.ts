@@ -22,6 +22,8 @@ import { jobMarkers, MP_NO_PLACE_JOB, placeJobOpen } from './activities/placeJob
 import { places } from './activities/places';
 import { bankMarkers, bankPrompt, useBank } from './bank';
 import { BOOK_CLUES, readBookClue } from './bookClues';
+import { mailOffer, trackMail } from './letters/journey';
+import { mailState } from './letters/state';
 import { stillhouseOffer } from './stillhouse';
 import { LastSailing } from './lastSailing';
 import { CedarMarket } from './cedarMarket';
@@ -255,7 +257,7 @@ export class Interactions {
   prompt(slot: PlayerView = this.sim.players[0]!): string | null {
     const sim = this.sim;
     const m = this.current(slot);
-    if (!m) return stillhouseOffer(sim, slot)?.label ?? rescueOffer(sim, slot)?.label ?? this.ferry?.offer(slot)?.label ?? this.streetPrompt(slot)
+    if (!m) return mailOffer(sim, slot)?.label ?? stillhouseOffer(sim, slot)?.label ?? rescueOffer(sim, slot)?.label ?? this.ferry?.offer(slot)?.label ?? this.streetPrompt(slot)
       ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? null;
     if (m.kind === 'mission') {
       if (sim.missions.active) return null;
@@ -266,6 +268,7 @@ export class Interactions {
     if (m.kind === 'skyTram') return tramPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'lookout') {
       if (this.lookout) return 'Press E to leave the telescope';
+      if (m.ref === 'opal' && mailState(sim)?.stage === 'scope') return 'Press E to compare the windmills with your postcard';
       return m.ref === 'kestrel' && auroraVisible(sim.clock, sim.weather.state.cloud) ? 'Press E to see the northern lights through the summit telescope' : m.label;
     }
     if (m.kind === 'lodge') return this.lodge?.prompt(m.ref === 'counter') ?? null;
@@ -373,7 +376,7 @@ export class Interactions {
     if (!m) {
       if (slot.id !== 0) return;
       // A car beside Jo's photo, the cutoff or the old ferry bell takes F.
-      const local = stillhouseOffer(sim, slot) ?? rescueOffer(sim, slot) ?? this.ferry?.offer(slot);
+      const local = mailOffer(sim, slot) ?? stillhouseOffer(sim, slot) ?? rescueOffer(sim, slot) ?? this.ferry?.offer(slot);
       if (local) {
         local.accept?.();
         return;
@@ -472,6 +475,7 @@ export class Interactions {
         break;
       case 'lookout':
         this.lookout = this.lookout ? false : m.ref === 'opal' ? 'opal' : 'kestrel';
+        if (this.lookout === 'opal' && mailState(sim)?.stage === 'scope') trackMail(sim, true);
         break;
       case 'lodge':
         this.lodge?.visit(m.ref === 'counter');

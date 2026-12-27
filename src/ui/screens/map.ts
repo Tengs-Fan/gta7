@@ -1,6 +1,7 @@
 // Full-screen map.
 
 import { COASTAL_LEGS, crossingAt } from '../../world/coastalFerry';
+import { MAIL_COLOR, mailRoute } from '../../sim/letters/trail';
 import { pocketClues } from '../../sim/bookClues';
 import { CROWN } from '../../world/country/crown';
 import { BRIDGE_BOX, KESTREL, KESTREL_BOX, KESTREL_BRIDGE } from '../../world/country/kestrel';
@@ -427,6 +428,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   const drawBearing = () => {
     const target = drawn.find((d) => d.b.kind === 'waypoint')
       ?? drawn.find((d) => d.b.kind === 'objective' || d.b.kind === 'target')
+      ?? drawn.find((d) => d.b.kind === 'letters' && d.b.sticky)
       ?? drawn.find((d) => d.b.category === 'missions');
     guide = target?.b ?? null;
     if (!guide || !target || legendOpen || checklistOpen ||
@@ -442,7 +444,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
     // Keep the off-screen pin and the route badge in agreement on either side of a switchback.
     const distance = guide.kind === 'waypoint' && routeDistance ? routeDistance
       : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`;
-    const name = blipKind(guide.kind).name.split(' (')[0]!;
+    const name = guide.kind === 'letters' && guide.detail ? guide.detail : blipKind(guide.kind).name.split(' (')[0]!;
     const text = `${name} · ${distance}`;
     if (destination.textContent !== text) destination.textContent = text;
     bearing.style.left = `${Math.round(vw / 2 + dx * scale)}px`;
@@ -509,11 +511,13 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
       ruler.textContent = metres >= 1000 ? `${metres / 1000} km` : `${metres} m`;
     }
     const level = waypointLevel(wp, p);
-    const pin = wp ? `${wp.x},${wp.z},${level ?? ''}` : '';
+    const lead = !wp && layerOn('missions') ? mailRoute(sim) : null;
+    const dest = wp ?? lead;
+    const pin = dest ? `${dest.x},${dest.z},${level ?? ''},${!!wp}` : '';
     const origin = route[0];
     if (pin !== lastPin || (origin && Math.hypot(p.x - origin.x, p.z - origin.z) > 20)) {
       lastPin = pin;
-      route = wp ? gpsRoute(sim, wp.x, wp.z, localId, true) : [];
+      route = !dest ? [] : gpsRoute(sim, dest.x, dest.z, localId, true);
       const metres = routeMetres(route);
       routeDistance = level ?? (!route.length ? '' : metres < 0.5 ? 'Here' : metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres)} m`);
       routeInfo.textContent = `WAYPOINT${routeDistance ? ' · ' + routeDistance : ''}   ×`;
@@ -585,7 +589,7 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
         s.strokeStyle = '#31174ac0';
         s.lineWidth = width + 2.5;
         s.stroke();
-        s.strokeStyle = blipKind('waypoint').color;
+        s.strokeStyle = lead ? MAIL_COLOR : blipKind('waypoint').color;
         s.lineWidth = width;
         s.stroke();
       }

@@ -8,6 +8,7 @@ import { planRect } from '../../world/frame';
 import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
 import { guideOnFoot, secureCar, TIBURONES } from './helpers';
 import { crashed, hunted, met, near, onTheWay, patrol, pileUp, prowler } from './onTheWay';
+import { inviteMail } from '../letters/journey';
 import { truckInTheYard } from '../ownCar';
 import type { Gift, SceneOpts } from './people';
 import type { MissionCtx, MissionDef, Script, Wait } from './runner';
@@ -216,6 +217,7 @@ const wheels: MissionDef = {
     yield* toLouGarage(m, "Drive it into Lou's garage", { vehicle: 'any', maxSpeed: 5, by: by && { x: by.x, z: by.z } });
     m.unwatch(calls);
     m.complete();
+    inviteMail(m.sim);
     const v = m.playerVehicle();
     if (v) m.vehicles.push(v);
     // (A moment later nobody would know what is under the sheet.)

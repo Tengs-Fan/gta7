@@ -31,6 +31,16 @@ function whiteLines(ctx: CanvasRenderingContext2D, w: number, trace: () => void)
  * letter would mean two things (H, G, C, D) or not much (B), a picture of the place.
  */
 export const BLIP_ICONS: Record<string, (ctx: CanvasRenderingContext2D, s: number, color: string) => void> = {
+  letter: (ctx, s) => {
+    whiteShape(ctx, () => ctx.rect(-0.45 * s, -0.31 * s, 0.9 * s, 0.62 * s));
+    ctx.strokeStyle = '#231818';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-0.43 * s, -0.29 * s);
+    ctx.lineTo(0, 0.03 * s);
+    ctx.lineTo(0.43 * s, -0.29 * s);
+    ctx.stroke();
+  },
   // The safehouse: a house with its door.
   house: (ctx, s, color) => {
     whiteShape(ctx, () => {

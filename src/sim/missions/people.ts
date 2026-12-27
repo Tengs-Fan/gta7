@@ -179,6 +179,9 @@ export interface Scene {
   skipped: boolean;
 }
 
+/** What a shot needs, shared with conversations outside a scripted mission. */
+export type SceneFraming = Pick<Scene, 'contact' | 'shot' | 'shotAt' | 'guests' | 'car' | 'gift' | 'speaker' | 'key'> & { reveal?: Scene['reveal'] };
+
 /** How a scene is played (see MissionCtx.inPerson). */
 export interface SceneOpts {
   /** In the picture of the first shot. */

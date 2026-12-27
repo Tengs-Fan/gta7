@@ -18,6 +18,7 @@ import { FerryCamera } from './ferryCamera';
 import { FlightCamera } from './flightCamera';
 import { passengerEye } from './streetcarSeats';
 import type { Scene } from '../sim/missions/people';
+import { conversation } from '../sim/letters/conversation';
 import { isGun, weaponKindOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
@@ -1232,6 +1233,20 @@ export class CameraController {
     if (scene) return this.sceneShot(scene, sceneView(sim.world, sim.vehicles, scene, me.character, sim.time, this.reducedMotion, this.sceneAt));
     const opening = me.id === 0 ? sim.missions.opening : null;
     if (opening) return this.sceneShot(null, openingView(sim.world, opening, sim.time, this.reducedMotion, this.sceneAt));
+    const speaker = me.id === 0 ? conversation(sim) : undefined;
+    if (speaker) {
+      if (speaker.listening) {
+        // On the headland beside the last row. Looking through the crop
+        // from the player's position completely hides the deputy.
+        const at = speaker.contact.pos, shot = this.sceneAt;
+        const wide = speaker.shot === 'wide';
+        shot.eye.set(at.x + (wide ? 6.7 : 3.6), at.y + 1.65, at.z - (wide ? 3.1 : 3.5));
+        shot.at.set(at.x, at.y + (wide ? 1.05 : 1.44), at.z);
+        shot.fov = wide ? 22 : 15;
+        return this.sceneShot(speaker, shot);
+      }
+      return this.sceneShot(speaker, sceneView(sim.world, sim.vehicles, speaker, me.character, sim.time, this.reducedMotion, this.sceneAt));
+    }
     const car = this.driverChoice;
     if (car) {
       if (car !== me.character.vehicle || car.driver !== me.character || me.character.state !== 'inVehicle' || me.down || car.destroyed) this.driverChoice = null;
@@ -1886,7 +1901,7 @@ export class CameraController {
   }
 
   /** A scene with one of the story's contacts, shot by shot (sceneCamera.ts): the player's own view waits for its end. */
-  private sceneShot(scene: Scene | null, v: SceneView): void {
+  private sceneShot(scene: Pick<Scene, 'contact'> | null, v: SceneView): void {
     this.level();
     const cam = this.camera;
     this.filming = true;

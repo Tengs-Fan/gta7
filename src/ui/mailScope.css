@@ -1,0 +1,79 @@
+.mail-scope { position: absolute; inset: 0; }
+
+/* Clip the graphite to the same glass as the optical instrument. */
+.mail-glass {
+  position: absolute;
+  left: 50%;
+  top: 47.6vh;
+  transform: translate(-50%, -50%);
+  width: min(94vw, 162vh);
+  height: 87vh;
+  border-radius: 25% / 48%;
+  overflow: hidden;
+  color: #fff1c8;
+  opacity: 0;
+  mask-image: linear-gradient(transparent 9%, black 17% 76%, transparent 91%);
+}
+
+.mail-glass.visible { opacity: .65; }
+.mail-glass.aligned { color: #a8f3df; opacity: .91; }
+
+.mail-glass svg {
+  position: absolute;
+  left: calc(50% - 95vh);
+  top: -4.1vh;
+  width: 190vh;
+  height: 100vh;
+}
+
+/* A worn slip held to the foot of the lens. */
+.mail-slip {
+  position: absolute;
+  bottom: 20vh;
+  left: 50%;
+  transform: translateX(-50%) rotate(-1deg);
+  display: flex;
+  align-items: center;
+  gap: .9em;
+  padding: .65em 1.25em .65em .85em;
+  color: #253537;
+  font-size: clamp(14px, 2.18vh, 28px);
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-shadow: none;
+  background:
+    linear-gradient(95deg, transparent 27%, #81674418 30%, #fffdeb77 30.5%, transparent 32%),
+    repeating-linear-gradient(0deg, #a2865c0d 0 1px, transparent 1px 3px),
+    linear-gradient(105deg, #eed7af, #fff1cf 65%, #ebcc9a);
+  border-left: .28em solid #b85a3a;
+  box-shadow: 0 .18em .48em #070b0f87;
+}
+
+.mail-slip svg {
+  width: 7.65em;
+  color: #3f5252;
+  border-right: 1px solid #bfa580;
+  padding-right: .65em;
+}
+
+.mail-slip strong {
+  display: block;
+  margin-top: .36em;
+  height: 1.42em;
+  color: #78361f;
+  font-size: .92em;
+  line-height: 1.32;
+}
+
+.mail-slip i {
+  display: block;
+  height: .15em;
+  transform-origin: left;
+  background: #257362;
+}
+
+@media (max-aspect-ratio: 5/4) {
+  .mail-slip { font-size: clamp(12px, 3vw, 22px); }
+  .mail-slip svg { width: 5.7em; }
+}

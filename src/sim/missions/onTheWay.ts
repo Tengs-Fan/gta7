@@ -3,6 +3,7 @@
 
 import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
+import { trackedMail } from '../letters/state';
 import { lineSeconds } from '../speech';
 import { registerSystem } from '../systems';
 import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../../world/roads';
@@ -248,7 +249,7 @@ registerSystem({
       between.set(sim, (b = fresh));
     }
     const v = sim.player.vehicle;
-    if (sim.missions.active || sim.activities.busy || sim.playerDown || sim.wanted.level > 0 || !v) {
+    if (sim.missions.active || sim.activities.busy || sim.playerDown || sim.wanted.level > 0 || !v || trackedMail(sim)) {
       b.quiet = 0;
       return;
     }

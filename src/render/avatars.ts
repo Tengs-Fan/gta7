@@ -99,6 +99,10 @@ export const CAST = {
 } as const;
 // The same two neighbours come back for the next shift. The technician stays for supper.
 const ELM_STAFF = { cook: ['female_adult_14'], repairer: ['male_adult_14'] } as const;
+// Keep the same face after leaving the trail, even if another actor has been spawned first.
+export const MAIL_CAST: Readonly<Record<string, readonly string[]>> = {
+  mail_vic: ['security_male_01'], mail_nell: ['business_female_01'], mail_deputy: ['police_male_07'],
+};
 const COMIC_CAST = [['male_adult_07'], ['female_party_02'], ['male_adult_13']] as const;
 // Jackets, boots and hoodies outside, knitwear in the lodge. Both station uniforms take the same red dye.
 const MOUNTAIN = {
@@ -490,7 +494,7 @@ varying vec3 vCloth;`)
       list = role === 'barista' ? MOUNTAIN.barista : MOUNTAIN[role === 'host' || role === 'local' ? role : 'trail'][sex];
     } else if (c.role === 'cop' || c.role === 'gang') list = CAST[c.role][sex];
     else if (c.role === 'swat') list = CAST.swat;
-    else if (c.role === 'mission') list = CAST.mission;
+    else if (c.role === 'mission') list = MAIL_CAST[c.missionTag] ?? CAST.mission;
     else if (kind === 'ambulance' && c.seat <= 1) list = CAST.medic;
     else if (kind === 'firetruck') list = CAST.fire;
     else if (c.act === 'work') list = CAST.docker[sex];
