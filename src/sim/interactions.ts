@@ -7,13 +7,14 @@ import { OPAL_SCOPE } from '../world/country/opalScope';
 import { FIREPLACE, HALL, PLATFORMS } from '../world/country/kestrelVenues';
 import { TRAM_INK, tramPrompt } from './activities/skyTram';
 import { MERIDIAN_MARKER, meridianPrompt } from './activities/meridian';
+import { BOX_OFFICE } from '../world/country/inletRow';
 import { atMeridianDoor } from '../world/country/meridian';
 import { FERRY_INK, ferryPrompt, HOP_INK } from './activities/coastalFerry';
 import { COASTAL_LEGS, hasSoundline } from '../world/coastalFerry';
 import { HOP_STOPS } from '../world/harbourHop';
 import { GANGWAY, WESTWIND } from '../world/westwind';
 import { MARKET } from '../world/country/harbour';
-import { WEST_END } from './westEnd';
+import { CAPSTAN_DESK, WEST_END } from './westEnd';
 import { inPlanRect, rectCentre, toWorld } from '../world/frame';
 import type { Poi } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
@@ -51,7 +52,7 @@ import { WEAPON_ORDER, WEAPONS, weaponKindOf, type WeaponId } from './specs';
 import { HELI_SIGHT } from './wanted';
 
 export type MarkerKind = 'mission' | 'gunshop' | 'save' | 'exportBoard' | 'courier' | 'garage' | 'business' | 'customs' | 'streetRun' | 'epitaph' | 'regatta' | 'monorail'
-  | 'westwind' | 'coastalFerry' | 'harbourHop' | 'skyTram' | 'meridian' | 'lodge' | 'lookout'
+  | 'westwind' | 'coastalFerry' | 'harbourHop' | 'skyTram' | 'meridian' | 'mariner' | 'lodge' | 'lookout'
   | 'kitchen'
   | 'books'
   | 'hillClimb'
@@ -178,8 +179,13 @@ export class Interactions {
     this.markers.push({ id: 'courier_office', kind: 'courier', x: at.courier.x + 3.6, z: at.courier.z, radius: 1.5, label: 'Azur Express: stop a car or bike here and press T for a courier run', color: 0xffd23d, ref: 'courier' });
     if (sim.world.layout.plan.name === 'lakefront') {
       if (!sim.multiplayer) {
-        this.markers.push(WEST_END);
+        this.markers.push(WEST_END, CAPSTAN_DESK);
         this.markers.push(MERIDIAN_MARKER);
+        this.markers.push({
+          id: 'mariner', kind: 'mariner', ref: 'mariner', x: BOX_OFFICE.x, z: BOX_OFFICE.z,
+          label: 'Press E for the Mariner double feature • $' + BOX_OFFICE.price,
+          radius: 1.52, indoors: true, color: 0xf5ae65,
+        });
         if (airportOpen(sim)) WESTWIND.forEach((_, i) => {
           const { x, z } = boardingPoint(i);
           this.markers.push({ id: 'westwind_' + i, kind: 'westwind', x, z, radius: 1.65, label: '', color: AIR_INK, ref: String(i), blip: 'westwind' });
@@ -255,6 +261,13 @@ export class Interactions {
     return this.sim.activities.jobOf(slot.id)?.kind;
   }
 
+  private boxOfficeClosed(slot: PlayerView): string | null {
+    if (slot.wanted.level) return 'Lose the police before buying a ticket.';
+    if (this.sim.missions.active || this.jobKind(slot)) return 'Finish your job before the show.';
+    if (slot.progress.money < BOX_OFFICE.price) return 'Mariner • You need $' + BOX_OFFICE.price + ' for a ticket.';
+    return null;
+  }
+
   private streetPrompt(slot: PlayerView): string | null {
     return this.vehiclePrompt(slot) ?? this.retryPrompt(slot) ?? this.sim.peds.gasGrits?.prompt(slot) ?? this.enterPrompt(slot) ?? this.retryNotice(slot);
   }
@@ -276,6 +289,7 @@ export class Interactions {
     if (m.kind === 'coastalFerry' || m.kind === 'harbourHop') return ferryPrompt(sim, slot, Number(m.ref), m.kind === 'harbourHop');
     if (m.kind === 'skyTram') return tramPrompt(sim, slot, Number(m.ref));
     if (m.kind === 'meridian') return meridianPrompt(sim, slot);
+    if (m.kind === 'mariner') return this.boxOfficeClosed(slot) ?? m.label;
     if (m.kind === 'lookout') {
       if (this.lookout) return 'Press E to leave the telescope';
       if (m.ref === 'opal' && mailState(sim)?.stage === 'scope') return 'Press E to compare the windmills with your postcard';
@@ -486,6 +500,12 @@ export class Interactions {
         break;
       case 'meridian':
         sim.activities.boardMeridian();
+        break;
+      case 'mariner':
+        if (this.boxOfficeClosed(slot)) break;
+        slot.progress.spend(BOX_OFFICE.price);
+        sim.events.emit('money', { amount: -BOX_OFFICE.price, ...slot.tag });
+        sim.events.emit('screenOpen', { screen: 'mariner', ...slot.tag });
         break;
       case 'lookout':
         this.lookout = this.lookout ? false : m.ref === 'opal' ? 'opal' : 'kestrel';

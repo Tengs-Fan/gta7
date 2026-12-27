@@ -921,7 +921,30 @@ export class GameRenderer {
       this.waterMirror?.dispose();
       this.waterMirror = null;
     }
-    this.renderer.setEffects([this.contactShadows, this.air, this.waterMirror, this.bloom, this.finish].filter((p) => p !== null));
+    this.renderer.setEffects(this.worldPasses());
+  }
+
+  private worldPasses() {
+    return [this.contactShadows, this.air, this.waterMirror, this.bloom, this.finish].filter(p => p !== null);
+  }
+
+  /** The house plays the print at its own exposure. Keep the HDR depth
+   * buffer but leave the street camera's air, reflections and grade out. */
+  drawScreen(draw: (renderer: THREE.WebGLRenderer) => void): void {
+    const r = this.renderer;
+    const active = this.worldPasses().filter(p => p.enabled);
+    const toneMapping = r.toneMapping, exposure = r.toneMappingExposure;
+    for (const pass of active) pass.enabled = false;
+    r.toneMapping = THREE.LinearToneMapping;
+    r.toneMappingExposure = 1;
+    r.info.reset();
+    try {
+      draw(r);
+    } finally {
+      r.toneMapping = toneMapping;
+      r.toneMappingExposure = exposure;
+      for (const pass of active) pass.enabled = true;
+    }
   }
 
   /** Debug override of FinishPass until the next setQuality. A vignette of null returns it to the time of day. */

@@ -12,6 +12,7 @@ import { GeoBuilder } from '../geo';
 import { canvas, radialTexture } from '../textures/misc';
 import { boulders, rockMaterial } from './hills';
 import type { CountryView } from './index';
+import { INLET_LAWNS } from '../../world/country/inletRow';
 import { swayOnWind } from './lake';
 
 const TAU = 2 * Math.PI;
@@ -37,8 +38,7 @@ function turf(view: CountryView): void {
     }
   }
   // Leave the road through to Raven Head and the approach to the inlet clear.
-  strip(WEST, -3513, -24, 3);
-  strip(-3503, -3271, -24, 3);
+  for (const [minX, maxX, maxZ] of INLET_LAWNS) strip(minX, maxX, -24, maxZ);
   strip(WEST, -3513, 225, 252);
   strip(-3503, -3319, 225, 252);
   strip(-3297, -3271, 225, 252);
@@ -269,11 +269,11 @@ export function buildCedarGardens(view: CountryView): void {
   bed(-3633.0, 127.7, 2.0, 1.58, 3, false);
 
   // Smaller drifts, set back from the two road openings. They leave the lawns between them walkable.
-  bed(-3517.8, -0.8, 3.2, 1.85, 3, false);
-  bed(-3498.2, -1.4, 3.2, 2.1, 5, false);
+  bed(-3517.8, -19.3, 3.2, 1.85, 3, false);
+  bed(-3498.2, -19.8, 3.2, 2.1, 5, false);
   bed(-3324, 229, 3.1, 1.8, 4, false);
   bed(-3292, 229.7, 3.1, 1.9, 6, false);
-  for (const [x, z] of [[-3596, -1], [-3458, -20], [-3410, -2], [-3343, -18], [-3579, 230], [-3526, 246], [-3459, 231], [-3391, 245]]) {
+  for (const [x, z] of [[-3596, -20], [-3458, -20], [-3406, -2], [-3343, -18], [-3579, 230], [-3526, 246], [-3459, 231], [-3391, 245]]) {
     bed(x, z, rng.range(3.8, 5.5), rng.range(1.4, 2.2), rng.int(3, 6), false);
   }
   // Low grass spills out of the shade in short arcs, without a continuous border along the kerb.

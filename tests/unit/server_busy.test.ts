@@ -175,7 +175,8 @@ describe('busy scene budget', () => {
     // 25: Southbank and its bridges replace open water with land, roads and new breakable props.
     // 26: Rivet Yard connects the two banks at grade with new streets, sidewalks and building collisions.
     // 27: Pilot Rock, the anchorage and the new public buildings change the west coast collision map.
-    expect(PROTOCOL_VERSION).toBe(27);
+    // 28: Buildings on the north side of Inlet Street replace open pavement.
+    expect(PROTOCOL_VERSION).toBe(28);
     room.close();
   }, 120_000);
   }

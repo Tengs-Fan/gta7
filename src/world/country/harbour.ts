@@ -18,6 +18,7 @@ import { isKestrel, KESTREL, KESTREL_BOX } from './kestrel';
 import { layKestrelBridge } from './kestrelBridge';
 import { layWestCity, onWestCity, SOUTHBANK, WEST_BOX, WEST_ROADS } from './westCity';
 import { layWindward } from './windward';
+import { INLET_SHOPS, type InletTrade } from './inletRow';
 import { plantKestrel } from './kestrelForest';
 import type { CountryRoad } from './index';
 
@@ -60,6 +61,7 @@ export function harbourWater(x: number, z: number): string | null {
 export interface HarbourBuilding extends Rect {
   h: number;
   kind: 'glass' | 'brick' | 'market';
+  trade?: InletTrade;
   name: string;
 }
 
@@ -104,6 +106,8 @@ for (const [x, z, w, d, h, name] of [
   [-3363, 464, 33, 33, 74, 'FOUNDRY'],
   [-3296, 468, 29, 29, 52, 'STILLWATER'],
 ] as const) harbourBuildings.push({ ...mkRect(x, z, x + w, z + d), h, name, kind: 'glass' });
+
+harbourBuildings.push(...INLET_SHOPS);
 
 // The six island blocks, outside sidewalks and the break between them at the bridge mouth.
 export const pavements = [
@@ -191,7 +195,9 @@ export function layHarbour(layout: CityLayout, region: string): void {
   for (const z of ROWS)
     for (const x of COLUMNS.slice(0, -1)) {
       for (const s of [-1, 1]) {
-        for (const off of [23, 77]) addProp(layout, 'lamp', x + off, z + s * 5.9, s < 0 ? 0 : Math.PI, 1);
+        // Keep the centre of the theatre marquee clear from Cedar Street.
+        const mariner = z === 16 && x === -3508 && s < 0;
+        for (const off of [mariner ? 32.4 : 23, 77]) addProp(layout, 'lamp', x + off, z + s * 5.9, s < 0 ? 0 : Math.PI, 1);
         addProp(layout, 'tree', x + 50, z + s * 6, 0, 0.85);
       }
     }
@@ -203,7 +209,12 @@ export function layHarbour(layout: CityLayout, region: string): void {
   }
   for (let x = -3638; x < -3278; x += 17) {
     const u = x + PACIFIC_OFFSET;
-    for (const z of [-9, 237]) if (Math.abs(x + 3508) > 9 && (z < 0 || Math.abs(x + 3308) > 10)) addProp(layout, 'pine', x, z + 3 * Math.sin(u), u, 0.95 + 0.22 * Math.sin(u));
+    // Keep the south pines and the street openings. On Inlet, the grass
+    // now follows the backs of the old shops, beyond the service walk.
+    for (const z of [-9, 237]) if (Math.abs(x + 3508) > 9 && (z < 0 || Math.abs(x + 3308) > 10)) {
+      const bank = z < 0 && x >= -3601 && x <= -3412 ? -20 + 0.45 * Math.sin(u) : z + 3 * Math.sin(u);
+      addProp(layout, 'pine', x, bank, u, 0.95 + 0.22 * Math.sin(u));
+    }
   }
   plantRavenHead(layout);
   layInlet(layout);

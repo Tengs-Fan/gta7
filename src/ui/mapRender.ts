@@ -327,6 +327,7 @@ function markerDetail(sim: ViewState, m: Marker): string | undefined {
   if (m.id === 'sunward') return `Sunward · Bag of fruit · $${SUNWARD.price}`;
   if (m.id === 'blue_hour:0') return `${BLUE_HOUR.name} · ${m.label}`;
   if (m.id === 'west_end') return 'West End Hotel';
+  if (m.id === 'capstan') return 'Capstan Hotel';
   if (m.blip === 'garage') return `${formatMoney(GARAGE_PRICE)} · stores ${GARAGE_SLOTS} cars`;
   if (m.blip === 'business') return `${formatMoney(BUSINESS_PRICE)} · pays ${formatMoney(BUSINESS_DAILY)} a day`;
   if (m.kind === 'meridian') return 'Meridian Lookout · Free glass elevator';

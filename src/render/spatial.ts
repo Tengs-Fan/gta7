@@ -19,7 +19,7 @@ export function spatialKey(x: number, z: number, size = STATIC_CHUNK_SIZE): stri
  * actual geometry bounds (not cell bounds) keep large triangles visible across those borders.
  * The input remains owned by the caller. Small / single-cell meshes are returned unchanged.
  */
-export function spatialGeometry(source: THREE.BufferGeometry, size = STATIC_CHUNK_SIZE): THREE.BufferGeometry[] {
+export function spatialGeometry(source: THREE.BufferGeometry, size = STATIC_CHUNK_SIZE, originZ = 0): THREE.BufferGeometry[] {
   const position = source.getAttribute('position');
   if (!position || position.count < 12 || !Number.isFinite(size)) return [source];
   const index = source.index;
@@ -32,7 +32,7 @@ export function spatialGeometry(source: THREE.BufferGeometry, size = STATIC_CHUN
     const b = index ? index.getX(i + 1) : i + 1;
     const c = index ? index.getX(i + 2) : i + 2;
     const x = Math.floor((position.getX(a) + position.getX(b) + position.getX(c)) / 3 / size);
-    const z = Math.floor((position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3 / size);
+    const z = Math.floor(((position.getZ(a) + position.getZ(b) + position.getZ(c)) / 3 - originZ) / size);
     if (!bucket || lastX !== x || lastZ !== z) {
       const key = `${x},${z}`;
       bucket = buckets.get(key);

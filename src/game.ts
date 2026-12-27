@@ -962,7 +962,9 @@ export class Game {
       if (shown && this.menus.top !== shown && (fi.ui.pause || fi.ui.map) && this.input.screenKeyPress >= 0) {
         this.keyClosed = { map: !!shown.isMap, under: this.menus.top, press: this.input.screenKeyPress };
       }
-      this.renderer.render(0, false);
+      const screen = this.menus.top;
+      if (screen?.draw) this.renderer.drawScreen(screen.draw);
+      else this.renderer.render(0, false);
       this.scope.update(false);
       this.lookout.hide();
       this.mailScope.hide();

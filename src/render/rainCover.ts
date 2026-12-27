@@ -9,6 +9,7 @@ import { bridgeHeight, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
 import { HALL, PLATFORMS } from '../world/country/kestrelVenues';
 import { LODGE } from '../world/country/kestrelRoute';
 import { WEST_BUILDINGS } from '../world/country/westBlocks';
+import { CAPSTAN, CAPSTAN_WINGS, MARINER } from '../world/country/inletRow';
 import { harbourBuildings } from '../world/country/harbour';
 import { CANOPY, ROOF_Y } from '../world/country/windward';
 import { MERIDIAN } from '../world/country/meridian';
@@ -64,6 +65,8 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL, overhangs?:
     cover(HALL, { minX: -16, minZ: -9, maxX: 16, maxZ: 9 }, LODGE.y + 8);
     for (const p of PLATFORMS) cover(p.frame, { minX: -7.48, maxX: 7.48, minZ: -5.7, maxZ: 5.7 }, p.y + 8.65);
     for (const b of harbourBuildings) cover(IDENTITY, b, b.h);
+    for (const b of CAPSTAN_WINGS) cover(IDENTITY, b, CAPSTAN.h);
+    cover(IDENTITY, MARINER, MARINER.h);
     edge(IDENTITY, CANOPY, ROOF_Y);
     for (const b of WEST_BUILDINGS) {
       cover(IDENTITY, b, b.h);
@@ -81,6 +84,7 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL, overhangs?:
       });
     };
     drum(TIDEGLASS.x, TIDEGLASS.z, TIDEGLASS.r, CURB_H + 9.2);
+    drum(CAPSTAN.x, CAPSTAN.z, CAPSTAN.radius, CAPSTAN.h);
     drum(MERIDIAN.x, MERIDIAN.z, MERIDIAN.eave, MERIDIAN.ceiling + 1.4);
     for (let k = 0; k < SILOS.count; k++) drum(SILOS.x + (2 * k + 1 - SILOS.count) * SILOS.r, SILOS.z, SILOS.r, 32);
   }

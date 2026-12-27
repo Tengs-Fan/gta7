@@ -303,8 +303,8 @@ export class CountryView {
   }
 
   /** A static layer of the county, cut into COUNTRY_CELL cells (unless `split` is false: a few pieces across it). */
-  add(geo: THREE.BufferGeometry, mat: THREE.Material, opts: { shadow?: boolean; receive?: boolean; name?: string; split?: boolean } = {}): void {
-    const parts = spatialGeometry(geo, opts.split === false ? Infinity : COUNTRY_CELL);
+  add(geo: THREE.BufferGeometry, mat: THREE.Material, opts: { shadow?: boolean; receive?: boolean; name?: string; split?: boolean; originZ?: number } = {}): void {
+    const parts = spatialGeometry(geo, opts.split === false ? Infinity : COUNTRY_CELL, opts.originZ);
     for (const part of parts) {
       const m = new THREE.Mesh(part, mat);
       m.castShadow = opts.shadow ?? false;

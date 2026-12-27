@@ -24,6 +24,9 @@ import { finishRegion, GOODS_TALL, goodsRegion, roomRegion, shopSheet, SHOPS, si
 import type { CountryView } from './index';
 import { Atlas, boxC, face, tri, type V } from './parts';
 
+// Start the batches behind Inlet, so the grid boundary at z=0 doesn't
+// slice each new shop into two separate draws for every material.
+const BLOCK_EDGE = -12;
 const GROUND_Y = 0.04;
 /** The shop level's height, how deep its fronts stand behind the piers, and the top of a tower's podium. */
 const SHOP_H = 4.8;
@@ -101,6 +104,16 @@ type Skin = 'brick' | 'seam' | 'slats' | 'stone';
 /** The wall's tint (over the brick sheet) or its material's colour, its trim, and its glass. */
 interface Coat { skin: Skin; wall: RGB; trim: RGB; tint: RGB }
 const brick = (wall: RGB, trim: string): Coat => ({ skin: 'brick', wall, trim: lin(trim), tint: [1, 1, 1] });
+// One-off names with their own brickwork. The shop interiors still draw
+// from the same sheet as the market and the towers on Pacific Way.
+const INLET_BRICK = {
+  outfitter: brick([0.7, 0.53, 0.41], '#edc787'),
+  print: brick([1.37, 1.56, 1.73], '#cbb7a0'),
+  books: brick([1.32, 0.93, 0.67], '#784528'),
+  records: brick([0.64, 0.53, 0.51], '#cfab80'),
+  bakery: brick([1.35, 1.38, 1.06], '#e0c6aa'),
+  vintage: brick([0.97, 0.7, 0.57], '#d7bc95'),
+};
 /** Each heritage block's brick: bare, painted or dark. */
 const COATS: Partial<Record<ShopId, Coat>> = {
   salt: brick([1, 1, 1], '#d9cdb4'), bikes: brick([0.5, 0.52, 0.56], '#aeb4b5'), paper: brick([1.45, 1.36, 1.22], '#39406f'),
@@ -125,7 +138,7 @@ const TENANTS: ReadonlyArray<readonly [ShopId, ShopId]> = [
 ];
 
 /** One bay of a shop front: whose it is, and whether its door is there. */
-interface Bay { shop: ShopId; door: boolean }
+interface Bay { shop: ShopId; door: boolean; sign?: string }
 
 /** Whether side `k` (sides) of a building looks onto a street, not the yard inside its block. */
 function onStreet(b: Rect, k: number): boolean {
@@ -355,7 +368,9 @@ class HarbourKit {
   /** The name boards by name, and the awnings' cloths, each painted once. */
   private readonly names = new Map<string, Band>();
   private readonly cloths = new Map<ShopId, Band>();
-  private readonly atlas = Atlas.growing();
+  // Reserve the current shopfronts up front instead of copying both sheets
+  // ten times during a Lakefront boot. Future boards can still grow them.
+  private readonly atlas = Atlas.growing(5120);
   private readonly blank = this.atlas.band(8, (ctx) => {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, 1024, 8);
@@ -447,10 +462,10 @@ class HarbourKit {
   private cloth(id: ShopId): Band {
     const known = this.cloths.get(id);
     if (known) return known;
-    const [a, b] = this.atlas.band(32, (ctx) => {
+    const [a, b] = this.atlas.band(20, (ctx) => {
       for (let k = 0; k < 16; k++) {
         ctx.fillStyle = SHOPS[id].cloth[k % 2]!;
-        ctx.fillRect(k * 64, 0, 64, 32);
+        ctx.fillRect(k * 64, 0, 64, 20);
       }
     });
     const v: Band = [a + (b - a) * 0.3, b - (b - a) * 0.3];
@@ -1119,7 +1134,10 @@ class HarbourKit {
     for (let j = 0; j <= n; j++) {
       const [u, half] = [u0 + bay * j, j === 0 || j === n ? RECESS / 2 : 0.2];
       const [left, right] = [bays[Math.max(0, j - 1)]!.shop, bays[Math.min(n - 1, j)]!.shop];
-      this.block(s, u - half, u + half, GROUND_Y, 4, -RECESS, -0.02, left === right ? lin(SHOPS[left].paint) : trim, false);
+      const paint = left === right ? lin(SHOPS[left].paint) : trim;
+      // The intermediate uprights meet the window surrounds, name board and pavement.
+      if (j && j < n) this.bar(s, u - half, u + half, GROUND_Y, 4, -RECESS, -0.02, paint);
+      else this.block(s, u - half, u + half, GROUND_Y, 4, -RECESS, -0.02, paint, false);
       this.block(s, u - half, u + half, GROUND_Y, 0.55, -0.1, 0, trim, false);
     }
     for (const [j0, j1] of runs(bays)) {
@@ -1132,7 +1150,7 @@ class HarbourKit {
       const [mid, half] = lift ? [b - bay / 2, bay / 2 - 0.22] : [(a + b) / 2, Math.min((b - a) / 2 - 0.4, 3.4)];
       const high = (half * 2 * 96) / 1024;
       this.block(s, mid - half - 0.05, mid + half + 0.05, 4.37 - high / 2 - 0.035, 4.37 + high / 2 + 0.035, -0.08, -0.035, lin(L.accent));
-      this.board(this.nameBoard(id, L.name || address), s, mid - half, mid + half, 4.37 - high / 2, 4.37 + high / 2, -0.01);
+      this.board(this.nameBoard(id, bays[j0]!.sign ?? (L.name || address)), s, mid - half, mid + half, 4.37 - high / 2, 4.37 + high / 2, -0.01);
       if (L.cover === 'awning') for (let j = j0; j < j1; j++) this.awning(id, s, u0 + bay * j + 0.24, u0 + bay * (j + 1) - 0.24);
       if (L.cover === 'canopy' && !lift) {
         // Over the whole of a short front; over the door and the bays beside it on a long one.
@@ -1165,12 +1183,14 @@ class HarbourKit {
       const bays = Math.max(1, Math.round(s.len / BRICK.bay));
       if (seed & 16) for (let j = 0; j <= bays; j += 2) {
         const u = Math.max(0.3, Math.min(s.len - 0.3, (s.len * j) / bays));
-        this.block(s, u - 0.27, u + 0.27, y0, y1, -0.14, -0.03, clay, false);
+        this.bar(s, u - 0.27, u + 0.27, y0, y1, -0.14, -0.03, clay);
       }
       const corbels = Math.round(s.len / 1.7);
       for (let j = 0; j <= corbels; j++) {
         const u = 0.25 + ((s.len - 0.5) * j) / corbels;
-        this.block(s, u - 0.1, u + 0.1, y1 - 0.28, y1, -0.14, -0.02, trim);
+        // Only the underside and three outer faces of each corbel are exposed.
+        this.bar(s, u - 0.1, u + 0.1, y1 - 0.28, y1, -0.14, -0.02, trim);
+        this.level(this.plain, s, u - 0.1, u + 0.1, y1 - 0.28, -0.02, -0.14, UNIT, false, trim);
       }
       return;
     }
@@ -1211,8 +1231,11 @@ class HarbourKit {
     const tank = b.h > 15;
     const top = tank ? b.h - 3.6 : b.h;
     const y = top - PARAPET;
-    const id = (Object.keys(SHOPS) as ShopId[]).find((q) => SHOPS[q].name.toUpperCase() === b.name.toUpperCase()) ?? 'books';
-    this.masonry(b, top, COATS[id] ?? brick([1, 1, 1], '#d9cdb4'), seed, b.name, (_, n) => Array.from({ length: n }, (_, j): Bay => ({ shop: id, door: j === n >> 1 })));
+    const id = b.trade ?? (Object.keys(SHOPS) as ShopId[]).find((q) => SHOPS[q].name.toUpperCase() === b.name.toUpperCase()) ?? 'books';
+    const coat = b.trade ? INLET_BRICK[b.trade] : COATS[id] ?? brick([1, 1, 1], '#d9cdb4');
+    this.masonry(b, top, coat, seed, b.name, (_, n) => Array.from({ length: n }, (_, j): Bay => ({
+      shop: id, door: j === n >> 1, sign: b.trade ? b.name.toUpperCase() : undefined,
+    })));
     const [cx, cz, w] = [(b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2, b.maxX - b.minX];
     for (const f of [-0.28, 0, 0.28]) {
       const x = cx + w * f;
@@ -1341,8 +1364,8 @@ class HarbourKit {
     // has its own batches and reflection survey, and its own sign lettering.
     const glass = harbourGlass(walls(glassSheet(), 'harbour-glass', 0.1, tiltMap()), nightU, view.city.buildingU);
     const brick = walls(brickSheet(), 'harbour-brick', 0, null);
-    if (this.glass.vertexCount) view.add(harbourFaces(this.glass.build(), this.buildings), glass, { shadow: true, name: 'harbour-glass' });
-    if (this.brick.vertexCount) view.add(this.brick.build(), brick, { shadow: true, name: 'harbour-brick' });
+    if (this.glass.vertexCount) view.add(harbourFaces(this.glass.build(), this.buildings), glass, { shadow: true, name: 'harbour-glass', originZ: BLOCK_EDGE });
+    if (this.brick.vertexCount) view.add(this.brick.build(), brick, { shadow: true, name: 'harbour-brick', originZ: BLOCK_EDGE });
 
     const [plain, painted] = [this.plain.build(), this.painted.build()];
     const white = plain.getAttribute('uv') as THREE.BufferAttribute;
@@ -1355,7 +1378,7 @@ class HarbourKit {
     const trim = new THREE.MeshStandardMaterial({ name: 'harbour-trim', map, emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.35, vertexColors: true, roughness: 0.72 });
     materials.signs.push(trim);
     kitTextures.push(map);
-    view.add(mergeGeometries([plain, painted], false)!, trim, { shadow: true, name: 'harbour-trim' });
+    view.add(mergeGeometries([plain, painted], false)!, trim, { shadow: true, name: 'harbour-trim', originZ: BLOCK_EDGE });
     plain.dispose();
     painted.dispose();
     return { glass, brick, shops: this.finishShops(view) };
@@ -1369,10 +1392,10 @@ class HarbourKit {
     // (White, at the walls' full 1.4, stays under the bloom's threshold: the lamps glow, the pictures keep their colours.)
     const rooms = new THREE.MeshStandardMaterial({ name: 'harbour-shops', map, emissiveMap: map, emissive: new THREE.Color(1.7, 1.55, 1.35), emissiveIntensity: 0, alphaTest: 0.5, roughness: 0.7 });
     materials.facadeWalls.push(rooms);
-    view.add(this.shop.build(), rooms, { name: 'harbour-shops' });
+    view.add(this.shop.build(), rooms, { name: 'harbour-shops', originZ: BLOCK_EDGE });
     if (this.software) return { rooms, sheen: null, light: null };
     const sheen = new THREE.MeshStandardMaterial({ name: 'harbour-panes', map, transparent: true, depthWrite: false, roughness: 0.06 });
-    view.add(this.panes.build(), sheen, { name: 'harbour-panes', receive: false });
+    view.add(this.panes.build(), sheen, { name: 'harbour-panes', receive: false, originZ: BLOCK_EDGE });
     // Unlit, for the light on the pavement is the window's own; by day it fades to nothing.
     const light = new THREE.MeshBasicMaterial({
       name: 'harbour-spill', map, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
@@ -1381,7 +1404,7 @@ class HarbourKit {
     light.onBeforeRender = () => {
       light.opacity = nightU.night.value;
     };
-    if (this.spill.vertexCount) view.add(this.spill.build(), light, { name: 'harbour-spill', receive: false });
+    if (this.spill.vertexCount) view.add(this.spill.build(), light, { name: 'harbour-spill', receive: false, originZ: BLOCK_EDGE });
     return { rooms, sheen, light };
   }
 }

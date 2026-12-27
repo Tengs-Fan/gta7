@@ -134,7 +134,8 @@ describe('Cedar Harbour towers', () => {
   it('reuses the sky probe and the existing window maps, slots and batches in all weather', () => {
     expect(glass).toHaveLength(5);
     expect(trim).toHaveLength(5);
-    expect(trim[0]!.material.map!.image).toMatchObject({ width: 1024, height: 4608 });
+    // The six new lettered fronts fit one more 512 px band without another material.
+    expect(trim[0]!.material.map!.image).toMatchObject({ width: 1024, height: 5120 });
     const towers = [...glass, ...trim];
     expect(towers.every(m => m.castShadow && m.receiveShadow)).toBe(true);
     // The old curtain walls and trim drew this many triangles across the five spatial cells.

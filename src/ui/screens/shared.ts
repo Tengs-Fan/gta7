@@ -1,5 +1,6 @@
 // Pieces every menu screen uses: the stack-facing context a screen talks to, DOM helpers and the button list.
 
+import type { WebGLRenderer } from 'three';
 import type { KeyLabels, UiActions } from '../../input/input';
 import type { TitleTour } from '../../render/titleTour';
 import type { PhotoSession } from '../../render/photo';
@@ -105,6 +106,8 @@ export interface Screen {
    * frame's input, to watch what is held, never to act on: during the guard it may be the key that opened the screen.
    */
   tick?(dt: number, ui: UiActions): void;
+  /** An opaque scene such as the cinema takes the place of the paused world. */
+  draw?(renderer: WebGLRenderer): void;
   /** Called when the screen is on top again after the one above it closed. */
   refresh?(): void;
   close?(): void;

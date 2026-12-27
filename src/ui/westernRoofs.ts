@@ -3,6 +3,7 @@
 import { harbourBlocks, harbourBuildings, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
 import { FREIGHT, INLET_BANK, INLET_EDGE, inletKerbs, SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
 import { LANE, lanternWalk, NOODLES } from '../world/country/lanternLane';
+import { CAPSTAN, MARINER } from '../world/country/inletRow';
 import { MERIDIAN } from '../world/country/meridian';
 import { PAVILION } from '../world/country/raven';
 import { STEAM_CLOCK } from '../world/country/steamClock';
@@ -249,6 +250,26 @@ export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
     }
   }
 
+  const h = CAPSTAN, m = MARINER;
+  roof(ctx, m, k, m.h, '#597771');
+  ctx.fillStyle = '#ddad57';
+  ctx.fillRect(m.minX + 4.5, m.maxZ - 0.45, 15, 2.9);
+  ctx.beginPath();
+  ctx.moveTo(h.minX, h.minZ);
+  ctx.lineTo(h.maxX, h.minZ);
+  ctx.arc(h.x, h.z, h.radius, 0, Math.PI / 2);
+  ctx.lineTo(h.minX, h.maxZ);
+  ctx.closePath();
+  ctx.fillStyle = '#996647';
+  ctx.fill();
+  ctx.strokeStyle = EDGE;
+  ctx.lineWidth = Math.min(1.1, 0.85 / k);
+  ctx.stroke();
+  if (k > 1) {
+    rim(ctx, insetRect(m, 1.5), k, LIGHT);
+    ctx.fillStyle = LIGHT;
+    for (const u of [4, 16]) ctx.fillRect(h.minX + u, h.minZ + 1.6, 3.2, 2.2);
+  }
   lookout(ctx, k);
   if (k > 1.2) {
     const { x, z } = STEAM_CLOCK;

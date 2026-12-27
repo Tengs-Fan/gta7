@@ -83,8 +83,8 @@ export class Atlas {
    * An atlas that is as tall as its bands need, a multiple of GROW_STEP px, up to GROWN_MAX, so that adding a board never
    * overflows it. A band's v is measured against GROWN_MAX, whatever the atlas ends up, and texture() maps it onto the canvas.
    */
-  static growing(): Atlas {
-    return new Atlas(GROW_STEP, GROWN_MAX);
+  static growing(initial = GROW_STEP): Atlas {
+    return new Atlas(initial, GROWN_MAX);
   }
 
   /** A black glow canvas a quarter the size of the canvas. */

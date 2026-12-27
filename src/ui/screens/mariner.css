@@ -1,0 +1,51 @@
+/* The street HUD is a sibling of the menu stack. Other pause screens
+   leave it visible through their translucent backgrounds. */
+#ui:has(.mariner) > .hud { visibility: hidden; }
+
+.mariner-controls {
+  position: absolute;
+  bottom: max(2vh, 12px);
+  max-width: 96vw;
+  color: #fff0ce;
+  background: #161016ed;
+  box-shadow: 0 2px 18px #09010770;
+  transition: opacity .22s ease;
+}
+.mariner-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.mariner-actions button {
+  display: flex;
+  gap: .6em;
+  align-items: center;
+  border: 0;
+  padding: .55em .85em;
+  background: none;
+  color: inherit;
+  font: 700 clamp(12px, 1.25vw, 22px) Rajdhani, sans-serif;
+  cursor: pointer;
+}
+.mariner-actions button:is(:hover, :focus-visible) {
+  background: #ecb763;
+  color: #181113;
+}
+.mariner-progress {
+  height: 3px;
+  background: #59332b;
+}
+.mariner-progress i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: #fac376;
+}
+.mariner-dark { cursor: none; }
+.mariner-dark .mariner-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mariner-controls { transition: none; }
+}

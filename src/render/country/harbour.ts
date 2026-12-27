@@ -15,6 +15,9 @@ import { buildCedarGardens } from './cedarGardens';
 import { buildCedarPier } from './cedarPier';
 import { buildAnchorage } from './anchorage';
 import { buildLanternLane } from './lanternLane';
+import { buildHarbourWalk } from './harbourWalk';
+import { buildCapstan } from './capstan';
+import { buildMariner } from './mariner';
 import { buildSteamClock } from './steamClock';
 import { buildWestSkyline } from './westSkyline';
 import { buildWindward } from './windward';
@@ -67,6 +70,7 @@ export function buildHarbour(view: CountryView): void {
   buildRivetYard(view);
   buildNarrows(view);
   buildCedarPier(view);
+  buildHarbourWalk(view);
   buildAnchorage(view);
   const walls = buildHarbourTowers(view, harbourBuildings);
   if (walls) {
@@ -75,4 +79,6 @@ export function buildHarbour(view: CountryView): void {
   }
   buildLanternLane(view);
   buildSteamClock(view);
+  buildCapstan(view);
+  buildMariner(view);
 }

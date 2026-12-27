@@ -132,7 +132,12 @@ async function quietCar(page: Page): Promise<void> {
     g.sim.policeEnabled = false;
     g.spawnVehicle('sedan', true);
   });
-  await page.waitForFunction(() => (window as Api).__gta7.state().player.vehicle === 'sedan', null, { timeout: 5000 });
+  // Spawning seats the player immediately. Audio attaches the new car on the
+  // next frame and starts it at RADIO OFF, clearing a premature tune.
+  await page.waitForFunction(() => {
+    const g = (window as Api).__gta7;
+    return g.state().player.vehicle === 'sedan' && g.game.audio.radio.inVehicle;
+  }, null, { timeout: 5000 });
 }
 
 /** Presses `key` (R or Q, up or down the dial) until the radio is on `station`, at most once round the dial (15 stops with RADIO OFF). */

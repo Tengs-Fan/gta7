@@ -18,6 +18,7 @@ import { showCredits, showTitle } from './screens/title';
 import { h, showConfirm, type MenuCtx, type MenuHost, type Screen } from './screens/shared';
 import { screenOpener } from './screens/registry';
 import './screens/exportBoard';
+import './screens/mariner';
 import './screens/customs';
 import { showPhone, type PhoneHost } from './widgets/phone';
 

@@ -11,6 +11,7 @@ import {
   KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
 } from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
+import { CAPSTAN, INLET_LAWNS, MARINER } from '../world/country/inletRow';
 import { CANOPY, WINDWARD, WINGS } from '../world/country/windward';
 import { ALDER_TIDE } from '../world/country/alderBeach';
 import { STEAM_CLOCK } from '../world/country/steamClock';
@@ -347,12 +348,15 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean, c
   fillRect(ctx, QUAY, block.downtown[0]);
   fillRect(ctx, { ...QUAY, maxX: -3639 }, ink.wood);
   fillRect(ctx, { ...QUAY, minX: -3639, maxX: -3620 }, block.park[0]);
-  for (const minZ of [-24, 225]) fillRect(ctx, { minX: -3636, maxX: -3271, minZ, maxZ: minZ + 27 }, block.park[0]);
+  fillRect(ctx, { minX: -3636, maxX: -3271, minZ: 225, maxZ: 252 }, block.park[0]);
+  for (const [minX, maxX, maxZ] of INLET_LAWNS) {
+    fillRect(ctx, { minX, maxX, minZ: -24, maxZ }, block.park[0]);
+  }
   for (const lane of YARD_LANES) fillRect(ctx, lane, radar ? '#566879' : '#e4dbcd');
   const { x, z, width, length } = GLASS_GAP;
   fillRect(ctx, { minX: x - width / 2, minZ: z - length / 2, maxX: x + width / 2, maxZ: z + length / 2 }, radar ? '#eea15a' : '#ae6b3b');
   if (radar) {
-    for (const b of harbourBuildings) fillRect(ctx, b, block.downtown[b.h > TALL ? 2 : 1]);
+    for (const b of [...harbourBuildings, CAPSTAN, MARINER]) fillRect(ctx, b, block.downtown[b.h > TALL ? 2 : 1]);
     ctx.fillStyle = '#295957';
     ctx.beginPath();
     for (let i = layout.country.firstProp; i < layout.props.length; i++) {

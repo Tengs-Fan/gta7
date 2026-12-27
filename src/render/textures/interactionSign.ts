@@ -7,7 +7,7 @@ const symbols: Record<MarkerKind, string> = {
   save: 'house', garage: 'garage', business: '$', customs: 'wrench', gunshop: 'G',
   courier: 'truck', exportBoard: '≡', hillClimb: 'peak', regatta: 'sail', streetRun: 'race',
   epitaph: '†', monorail: 'M', westwind: 'plane', coastalFerry: 'ferry', harbourHop: 'ferry', skyTram: 'cable', lodge: 'cup', lookout: 'peak', payphone: 'phone', mission: '!', placeJob: 'job',
-  kitchen: 'cup', books: '?', home: 'house', bank: '$', goods: 'cup', cow: '!', meridian: 'lookoutTower',
+  kitchen: 'cup', books: '?', home: 'house', bank: '$', goods: 'cup', cow: '!', meridian: 'lookoutTower', mariner: '▶',
 };
 
 /** A coloured rim, dark enamel face and a separate pointer over the exact spot. */

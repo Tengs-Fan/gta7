@@ -15,6 +15,8 @@ import { addLanternColliders } from './country/lanternLane';
 import { addPilotRail, PILOT_BOX, pilotGround, pilotRay, pilotSlide, plantPilotRock } from './country/pilotRock';
 import { addPilotStation } from './country/pilotStation';
 import { addAlderColliders, addAlderProps, alderGround, BEACH_NORTH, BEACH_SOUTH } from './country/alderBeach';
+import { addHarbourGuides } from './country/harbourWalk';
+import { addInletRow } from './country/inletRow';
 import { addSteamClock } from './country/steamClock';
 import { addMeridianColliders, MERIDIAN, onMeridianDeck } from './country/meridian';
 import { addPassWatch } from './country/passWatch';
@@ -271,6 +273,8 @@ export class StaticWorld {
       addWindwardColliders(this.grid);
       addAnchorage(this.grid);
       addSteamClock(this.grid);
+      addInletRow(this.grid);
+      addHarbourGuides(this.grid);
       addAlderColliders(this.grid);
       addPilotStation(this.grid);
       addPilotRail(this.grid);
