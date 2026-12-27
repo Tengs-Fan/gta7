@@ -491,6 +491,9 @@ class FNode {
     this.outputs.push(d);
     return d;
   }
+  disconnect(): void {
+    this.outputs.length = 0;
+  }
   start(): void {}
   stop(at = 0): void {
     this.stops.push(at);
