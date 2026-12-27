@@ -20,6 +20,9 @@ export default async function (t) {
   console.table(segments.map(({ label, avgFps, p95ms, p99ms, worstMs, cpuP95ms, overBudget, metres, climbMetres, render }) =>
     ({ label, avgFps, p95ms, p99ms, worstMs, cpuP95ms, overBudget, metres, climbMetres, calls: render.calls, triangles: render.triangles })));
   console.table(segments.filter(s => s.driver).map(({ label, frames, driver }) => ({ label, frames, ...driver })));
+  if (device.assets && (!device.assets.total || device.assets.loaded !== device.assets.total)) {
+    throw new Error(`Reduced detail in ${build} · loaded ${device.assets.loaded} of ${device.assets.total} assets`);
+  }
   const missing = ['kestrel-drive', 'kestrel-tram', 'kestrel-lodge', 'driver-east-elm', 'driver-narrows'].filter(label => !segments.some(s => s.label === label));
   if (missing.length) throw new Error('Missing High scenes in ' + build + ' — ' + missing.join(', '));
   const missed = segments.filter(s => !s.valid).map(s => s.problem ? s.label + ' — ' + s.problem : s.label);

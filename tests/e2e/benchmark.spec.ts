@@ -15,6 +15,10 @@ test('the High test runs as a guest and leaves the player profile untouched on E
   const panel = page.locator('.benchmark');
   await expect(panel).toContainText('31 scenes in about 4 minutes');
   await expect(panel).toContainText('East Elm and Cedar Narrows');
+  const manifest = await page.evaluate(() => (window as Api).__gta7.ext.assets.report().manifest);
+  expect(manifest).toBeGreaterThan(0);
+  await expect(panel.locator('.bench-machine')).toContainText(`${manifest} assets loaded`);
+  await expect(panel.locator('.bench-machine')).not.toContainText('Reduced detail');
   const software = await page.evaluate(() => (window as Api).__gta7.game.renderer.software);
   if (software) {
     await expect(panel).toHaveAttribute('data-state', 'unsupported');

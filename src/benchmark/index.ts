@@ -37,7 +37,10 @@ export function showBenchmark(g: Api): void {
   const machine = panel.querySelector<HTMLElement>('.bench-machine')!;
   const showDevice = () => {
     const d = device(g);
-    machine.textContent = d.buffer.join(' × ') + '  ·  ' + d.gpu;
+    const { loaded, total } = d.assets;
+    const detail = total && loaded === total ? `${total} assets loaded` :
+      total ? `Reduced detail · ${loaded} of ${total} assets loaded` : 'Reduced detail · no asset library';
+    machine.textContent = [d.buffer.join(' × '), d.gpu, detail].join('  ·  ');
   };
   showDevice();
   window.addEventListener('resize', showDevice);
@@ -133,13 +136,13 @@ function results(segments: Segment[]): string {
   return `<section class="bench-results">
     <div class="bench-tag">Graphics test &nbsp; / &nbsp; High</div>
     <h1>${ok} of ${COUNT} at 30+ FPS</h1>
-    <p>Lowest average &nbsp; <b>${lowest.name} · ${lowest.avgFps.toFixed(1)} FPS</b><br>${slow} of ${total} measured frames took over 33 ms.</p>
+    <p>Lowest average &nbsp; <b>${lowest.name} · ${lowest.avgFps.toFixed(1)} FPS</b><br>${slow} of ${total} measured frames took over ${FRAME_BUDGET} ms.</p>
     ${missed.map(s => `<p class="bench-low">${s.name} · ${s.problem ?? 'Traffic or a blocked route cut the scene short.'}</p>`).join('')}
     <div class="bench-machine"></div>
     <nav><a download="gta7-high.json">Download JSON</a>${replay}${play}</nav>
     <p class="bench-info">At 30 FPS each frame has about 33 ms. P95 is the time 95% of frames stayed within. CPU time covers the game’s work in JavaScript.</p>
     <table>
-      <thead><tr><th scope="col">Scene</th><th class="bench-plot" scope="col">Target &nbsp; 30 FPS</th><th>Avg FPS</th><th>P95</th><th>CPU P95</th><th>Over 33 ms</th></tr></thead>
+      <thead><tr><th scope="col">Scene</th><th class="bench-plot" scope="col">Target &nbsp; 30 FPS</th><th>Avg FPS</th><th>P95</th><th>CPU P95</th><th>Over ${FRAME_BUDGET} ms</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
   </section>`;

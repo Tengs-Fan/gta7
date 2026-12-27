@@ -1,4 +1,5 @@
 import { clamp } from '../core/math';
+import { assets } from '../render/assets';
 import type { installDebugApi } from '../debug';
 import type { Vehicle } from '../sim/entities';
 import type { FrameInput } from '../input/input';
@@ -69,6 +70,7 @@ export function device(g: Api) {
     quality: r.currentQuality,
     software: r.software,
     hdr: r.postProcessing,
+    assets: { loaded: assets.report.loaded, total: assets.report.manifest, skipped: assets.report.skipped },
   };
 }
 
