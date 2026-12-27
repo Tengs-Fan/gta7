@@ -30,7 +30,9 @@ function delineators(boards: RoadSign[]): RoadPost[] {
   for (const side of [-1, 1] as const) for (let s = 15; s < CROWN_LENGTH - 67; s += 25) {
     if (spans.some(([bank, a, b]) => side === bank && s >= a - 5 && s <= b + 5)) continue;
     if (side < 0 && opalApron(s) > 0) continue;
-    const p = shoulder(s, side * OFFSET);
+    // The westbound shoulder crosses the Highline Trail at station
+    // 287.5. Set the nearest reflector beyond the turnout, off the gravel.
+    const p = shoulder(side < 0 && s === 290 ? 295 : s, side * OFFSET);
     if (!boards.some(b => (b.frame.x - p.x) ** 2 + (b.frame.z - p.z) ** 2 < 3 ** 2)) posts.push(p);
   }
   return posts;
