@@ -34,6 +34,65 @@ function chase(seed: number, level: number, over: { ambient?: boolean } = {}): {
   };
 }
 
+describe('patrols and coordinated response', () => {
+  it('one solo patrol suffices, and it counts towards a minor incident', () => {
+    const sim = makeSim({ ambient: true, streetCrime: true });
+    step(sim, 14);
+    const patrol = liveUnits(sim);
+    expect(patrol).toHaveLength(1);
+    expect(patrol[0]!.occupants()).toHaveLength(1);
+    sim.wanted.setLevel(1);
+    expect(sim.police.hasRoom(0)).toBe(false);
+    step(sim, 3);
+    expect(liveUnits(sim).map((v) => v.id)).toEqual([patrol[0]!.id]);
+    expect(patrol[0]!.ai?.policy).toBe('chase');
+  });
+
+  it('sends one crew per star at low heat, then the full three-star response', () => {
+    const sim = makeSim({ ambient: true, streetCrime: true });
+    sim.cheats.godMode = true;
+    sim.missions.noBust = true;
+    for (const [level, count] of [[1, 1], [2, 2], [3, 4]] as const) {
+      sim.wanted.setLevel(level);
+      expect(sim.police.hasRoom(0)).toBe(true);
+      step(sim, 6);
+      expect(liveUnits(sim)).toHaveLength(count);
+      expect(sim.characters.filter((c) => c.isLaw && c.alive && !c.removed)).toHaveLength(2 * count);
+      expect(sim.police.hasRoom(0)).toBe(false);
+    }
+  });
+
+  it('after stand-down retains the local patrol and thins the surplus only when distant and unseen', () => {
+    const sim = makeSim({ ambient: true, streetCrime: true });
+    sim.wanted.setLevel(1);
+    // Scripted units can still be present above the dispatch limit.
+    const lane = startLane(sim, 1);
+    const local = sim.police.patrol(lane, 10);
+    const extra = sim.police.patrol(lane, 30);
+    expect(liveUnits(sim)).toHaveLength(2);
+    const p = sim.player.pos;
+    Object.assign(local.pos, p, { z: p.z + 75 });
+    Object.assign(extra.pos, p, { z: p.z - 140 });
+    sim.police.update(1 / 60);
+    expect(extra.ai?.policy).toBe('chase');
+    sim.wanted.clear();
+    // Keep the units and camera still as the cleanup timer ticks.
+    sim.police.update(23);
+    expect(extra.ai?.policy).toBe('traffic');
+    expect(liveUnits(sim)).toHaveLength(2);
+    Object.assign(sim.cam, extra.pos);
+    sim.police.update(5);
+    expect(liveUnits(sim)).toHaveLength(2);
+    Object.assign(sim.cam, p);
+    Object.assign(sim.camDir, { x: 1, y: 0, z: 0 });
+    sim.police.update(4);
+    expect(liveUnits(sim).map((v) => v.id)).toEqual([local.id]);
+    local.pos.z = p.z + 140;
+    sim.police.update(9);
+    expect(liveUnits(sim).map((v) => v.id)).toEqual([local.id]);
+  });
+});
+
 describe('police tactics', () => {
   it('cars after him are in his picture a good part of a three-star chase, and take different parts in it', () => {
     let seen = 0;

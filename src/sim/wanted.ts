@@ -65,7 +65,7 @@ export const RESPONSE_PER_STAR = 3;
  * him and his car, how soon the next car joins the chase, how long they know where he is and look for him, and how soon
  * an officer at his side has him arrested.
  */
-export const LOW_STARS_FORCE = 0.85;
+export const LOW_STARS_FORCE = 0.77;
 export const policeForce = (level: number): number => (level === 1 || level === 2 ? LOW_STARS_FORCE : 1);
 /** Hiding inside the search area clears the stars too, after this many times the evade time. */
 const HIDE_FACTOR = 2.6;
@@ -103,12 +103,8 @@ export const SPOT_SEE = 2 * SPOT_RADIUS;
  * 9 + 5 per star left 1-star escapes sticky (a flee-bot median of 29-30 s over 21 seeds, at the 30 s bound).
  */
 const EVADE_TIME = [0, 10, 16, 20, 32, 46] as const;
-/**
- * ...times this, for chases to last LOW_STARS_FORCE of what they did at one and two stars. A chase at two stars is mostly the
- * next car finding him again, so it takes a shorter search to get there: over 200 flee-bot runs a median of 58 s, not 69 (at
- * 0.85 it stayed at 67).
- */
-const EVADE_EASE = [1, LOW_STARS_FORCE, 0.65, 1, 1, 1] as const;
+/** At two stars another crew can find the player again, so ease the search timer a little further. */
+const EVADE_EASE = [1, LOW_STARS_FORCE, 0.6, 1, 1, 1] as const;
 /**
  * A getaway from GETAWAY_MIN_STARS or more pays GETAWAY_PER_STAR a star when the stars clear (see WantedSystem.update).
  * The flee bot, earning three stars by murders and running in a sports car with arrests on, loses them in 23 of 42 runs

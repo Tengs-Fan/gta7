@@ -413,9 +413,10 @@ export class PoliceSystem {
     const level = this.down ? 0 : this.w.level;
     if (level === 0) return;
     const pp = this.pp();
+    const limit = this.unitLimit(level);
     let n = this.chasingUnits();
     for (const v of sim.vehicles) {
-      if (n >= UNITS_BY_LEVEL[level]!) return;
+      if (n >= limit) return;
       if (v.owner !== 'police' || v.removed || this.mine(v) || !this.isUnit(v) || !v.ai || v.ai.policy !== 'traffic') continue;
       if (sim.time - (this.releasedAt.get(v) ?? -Infinity) < RELEASE_PATROL) continue;
       const owner = sim.players.find((s) => s.id === this.targetSlotOf(v));
@@ -624,18 +625,19 @@ export class PoliceSystem {
     return false;
   }
 
-  /**
-   * Whether player slot `id`'s pursuit has room for one more unit: fewer on duty for it than its level sends
-   * (UNITS_BY_LEVEL), the admission dispatch and patrol claiming use. No room for a player with no stars, down, out of
-   * the world or gone.
-   */
+  /** Coordinated crews can cut off and rejoin the chase. One such crew per star suffices at low heat. */
+  private unitLimit(level: number): number {
+    return this.sim.streetCrime.pursuit && level <= 2 ? level : UNITS_BY_LEVEL[level]!;
+  }
+
+  /** The same admission rule as dispatch and patrol claiming. No room for a player with no stars, down or gone. */
   hasRoom(id: number): boolean {
     const slot = this.sim.players.find((s) => s.id === id);
     if (!slot || slot.parked) return false;
     const level = slot.down ? 0 : slot.wanted.level;
     let n = 0;
     for (const v of this.sim.vehicles) if (this.isUnit(v) && this.targetSlotOf(v) === id) n++;
-    return n < UNITS_BY_LEVEL[level]!;
+    return n < this.unitLimit(level);
   }
 
   /** Takes a unit out of the chase: it drives up to (x, z) and stays there, its lights on. */
@@ -660,7 +662,7 @@ export class PoliceSystem {
     this.dispatchTimer -= dt;
     if (this.dispatchTimer > 0) return;
     this.dispatchTimer = 2.4;
-    if (this.chasingUnits() < UNITS_BY_LEVEL[level]!) this.spawnUnit(level >= 4 && this.sim.rng.chance(0.45) ? 'swat' : 'police', true);
+    if (this.chasingUnits() < this.unitLimit(level)) this.spawnUnit(level >= 4 && this.sim.rng.chance(0.45) ? 'swat' : 'police', true);
   }
 
   /**
@@ -709,10 +711,11 @@ export class PoliceSystem {
       }
     }
     if (!this.tactics.wantsJoin(chase, near, level)) return true;
-    if (n >= UNITS_BY_LEVEL[level]! && !far) return true;
+    const full = n >= this.unitLimit(level);
+    if (full && !far) return true;
     const spot = this.tactics.joinAt(chase, this.cur.slot, level);
     if (!spot) return true;
-    if (n >= UNITS_BY_LEVEL[level]! && far) this.retire(far);
+    if (full && far) this.retire(far);
     const v = this.placeUnit(level >= 4 && sim.rng.chance(0.3) ? 'swat' : 'police', true, false, spot.lane, spot.s);
     v.vel.x = laneDX(spot.lane, spot.s) * spot.speed;
     v.vel.z = laneDZ(spot.lane, spot.s) * spot.speed;
@@ -733,7 +736,7 @@ export class PoliceSystem {
     const pp = this.pp();
     let n = 0;
     for (const v of this.sim.vehicles) if (this.isUnit(v) && Math.hypot(v.pos.x - pp.x, v.pos.z - pp.z) < 300) n++;
-    if (n < 2) this.spawnUnit('police', false);
+    if (n < (this.sim.streetCrime.pursuit ? 1 : 2)) this.spawnUnit('police', false);
   }
 
   /**
@@ -2134,7 +2137,11 @@ export class PoliceSystem {
       const visible = sim.isVisible(v.pos.x, v.pos.y, v.pos.z);
       const lagging = this.lagging(v, d, visible, level, searching) && (!multi || far > RECYCLE_DIST);
       const hopeless = level > 0 && !visible && this.hopeless(v) && (!multi || far > HOPELESS_DIST);
-      if ((far > 290 && !visible) || lagging || hopeless || (v.destroyed && v.wreckTime > 40 && !visible) || (level === 0 && this.calm > 25 && far > 110 && !visible && v.ai?.policy !== 'traffic' && v.ai?.policy !== 'route')) {
+      // Crews return to traffic as soon as the stars clear. Thin them back to a local patrol once out of sight.
+      const quiet = level === 0 && this.calm > 25 && far > 110 && !visible && v.ai?.policy !== 'route';
+      const offDuty = quiet && (v.ai?.policy !== 'traffic' ||
+        (sim.streetCrime.pursuit && sim.ambient && !sim.missions.active && this.chasingUnits() > 1));
+      if ((far > 290 && !visible) || lagging || hopeless || (v.destroyed && v.wreckTime > 40 && !visible) || offDuty) {
         // Remove the crew of an abandoned unit as well.
         this.retire(v);
       }

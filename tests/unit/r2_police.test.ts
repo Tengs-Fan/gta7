@@ -505,7 +505,14 @@ describe('lethal force and arrests', () => {
 // P10: response phase, recycling, cutting off a fast player, helicopter
 
 describe('the police at one and two stars', () => {
-  it('go easier on him: a bullet, a ram and the time to lose them are LOW_STARS_FORCE of what they would be, from three stars all of it', () => {
+  it('give up a little sooner after losing sight at low heat, with full searches from three stars', () => {
+    const { wanted } = makeSim({ streetCrime: true });
+    for (const [level, seconds] of [0, 7.7, 9.6, 20, 32, 46].entries()) {
+      expect(wanted.evadeTime(level)).toBeCloseTo(seconds, 5);
+    }
+  });
+
+  it('scale bullets and rams by LOW_STARS_FORCE, then use all of it from three stars', () => {
     expect([0, 1, 2, 3, 4, 5].map(policeForce)).toEqual([1, LOW_STARS_FORCE, LOW_STARS_FORCE, 1, 1, 1]);
     const hit = (level: number) => {
       const sim = makeSim({ streetCrime: true });
