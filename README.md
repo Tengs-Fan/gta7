@@ -961,8 +961,10 @@ Both Narrows drives start with a gap in the westbound lane and target 90 km/h to
 Traffic continues to spawn and drive during the test.
 The report includes frames at the wheel, frames moving faster than 5 m/s, nearby traffic at the start, completed mirror refreshes and wiper sweeps.
 The test starts a temporary game and leaves your settings, exploration and save alone.
-Check the drawing buffer size and GPU on the report before comparing runs. Average FPS includes long frames. The P95 column shows the time 95% of frames stayed within. The count over 33 ms allows a 30 Hz interval to round to 33.4 ms.
+Check the drawing buffer size, GPU and number of assets loaded before comparing runs. A reduced-detail run can make a slower device look faster. Average FPS includes long frames. The P95 column shows the time 95% of frames stayed within. The count over 33.4 ms allows for timer rounding at 30 Hz.
 Download the JSON report for per-scene frame times, CPU times, rendering counters and distances travelled. To run the same route on a local preview, use `node scripts/playtest.mjs --script scripts/playtests/high-fps.mjs --size 1920x1080 --out /tmp/gta7-high`.
+
+To reproduce a first visit with an empty cache, run `node scripts/playtest.mjs --script scripts/playtests/cold-load.mjs --out /tmp/gta7-cold` against the local preview. It limits Chromium to 12 Mbps and 25 ms of latency, checks the complete asset library, then looks up the car body the renderer used outside Club Orbit. Set `GTA7_COLD_MBPS=2` to test the longer download or pass `--url https://tengs-fan.github.io/gta7/` to check the live release.
 
 ### Earlier measurements
 The upgraded build measured 60 fps at native 1920x1080 High on an RX 6600 XT in the perf playtest's starting street, Downtown, four-star pursuit and beach-at-dusk scenes. These short samples were refresh-capped; their last CPU frames took 5.9–8.3 ms.

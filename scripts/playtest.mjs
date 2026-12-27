@@ -104,12 +104,12 @@ const t = {
     report.segments.push(seg);
     return seg;
   },
-  async boot(params = {}) {
+  async boot(params = {}, timeout = 90_000) {
     const address = new URL(url);
     for (const [key, value] of Object.entries(params)) address.searchParams.set(key, value);
     report.url = address.href;
     await page.goto(address.href, { waitUntil: 'load' });
-    await page.waitForFunction(() => window.__gta7 && window.__gta7.state().frames > 20 && !window.__gta7.state().render.shadersLeft, null, { timeout: 90_000 });
+    await page.waitForFunction(() => window.__gta7 && window.__gta7.state().frames > 20 && !window.__gta7.state().render.shadersLeft, null, { timeout });
   },
   async newGame() {
     await page.click('button[data-id="new"]');
