@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_CORRECTION_STEP } from '../../src/net/predictor';
 import { neutralInput } from '../../src/sim/input';
 import type { Character } from '../../src/sim/entities';
+import { ENERGY_STATIONS } from '../../src/world/energy';
 import { makeClient, run, testManager, VirtualClock } from './net_client_helpers';
 
 const LINK = { latencyMs: 100, jitterMs: 15, loss: 0.02 };
@@ -175,6 +176,41 @@ describe('the local player\'s own shots show at once (flash and bang) and only o
 });
 
 describe('each player\'s own HUD data (VAL-MPCL-001, VAL-MPCL-008)', () => {
+  it('sends one charge to slot 1 and takes the predicted car off reserve after the server confirms it', () => {
+    const clock = new VirtualClock();
+    const mgr = testManager({ sim: { ambient: false, police: false } });
+    const link = { latencyMs: 40, jitterMs: 4, loss: 0 };
+    const clients = [makeClient(mgr, clock, { link, seed: 31 }), makeClient(mgr, clock, { link, seed: 32 })];
+    run(mgr, clock, clients, 1.5);
+    const a = clients.find(c => c.mirror.slot === 0)!;
+    const b = clients.find(c => c.mirror.slot === 1)!;
+    const sim = mgr.room('r')!.sim;
+    const { x, z } = ENERGY_STATIONS.find(s => s.id === 'grits')!;
+    const ev = sim.spawnVehicle('sedan', x, z, 0);
+    ev.isElectric = true;
+    ev.energy = 0;
+    sim.seat(sim.players[1]!.character, ev, 0);
+    sim.players[0]!.progress.money = 847;
+    sim.players[1]!.progress.money = 100;
+    run(mgr, clock, clients, 1, { input: () => neutralInput() });
+    expect(b.mirror.interactions.prompt(b.mirror.me)).toContain('charge');
+    expect(b.predictor.vehicle?.energy).toBe(0);
+    let pressed = false;
+    run(mgr, clock, clients, 1, {
+      input: c => {
+        const inp = neutralInput();
+        if (c === b && !pressed) inp.interact = pressed = true;
+        return inp;
+      },
+    });
+    expect(a.mirror.me.progress.money).toBe(847);
+    expect(b.mirror.me.progress.money).toBe(72);
+    expect(sim.players[1]!.progress.money).toBe(72);
+    expect(ev.energy).toBe(1);
+    expect(b.mirror.me.character.vehicle).toMatchObject({ isElectric: true, energy: 1 });
+    expect(b.predictor.vehicle).toMatchObject({ isElectric: true, energy: 1 });
+  });
+
   it('wanted level, money, weapon and ammo on each client are that client\'s player\'s', () => {
     const clock = new VirtualClock();
     const mgr = testManager({ dev: true });

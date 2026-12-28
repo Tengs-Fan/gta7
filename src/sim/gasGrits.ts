@@ -7,6 +7,7 @@ import { rectContains } from '../world/layout';
 import { randomAppearance } from './appearance';
 import { makeBrain, type PedBrain } from './brains';
 import type { Character, Vehicle } from './entities';
+import { gritsClosed } from './energy';
 import { entryWorld } from './entry';
 import { walkAround } from './shortWalk';
 import type { Sim } from './sim';
@@ -55,8 +56,7 @@ export class GasGrits {
   }
 
   private closed(): boolean {
-    const w = this.sim.world;
-    return w.layout.country.places.town.pumps.some((i) => w.grid.colliders[w.propColliders[i]!]!.broken);
+    return gritsClosed(this.sim.world);
   }
 
   /** One attendant per visit. A blast can close the forecourt for the rest of the game. */
@@ -110,7 +110,7 @@ export class GasGrits {
   }
 
   private blocked(slot: PlayerView, v: Vehicle): string | null {
-    if (!this.onDuty()) return 'Gas & Grits • Service bay closed';
+    if (!this.onDuty()) return 'Repair bay closed';
     if (gap(this.attendant!.pos, POST) > 25) return 'Tess is heading back to the station';
     if (slot.wanted.level > 0) return 'Lose the cops before asking for repairs';
     if (v.burning) return 'Get the burning car away from the pumps!';
@@ -131,7 +131,7 @@ export class GasGrits {
     const car = slot.character.vehicle;
     if (!car || slot.down || slot.character.state !== 'inVehicle' || this.sim.missions.active) return null;
     if (car.driver === slot.character && car.speed <= 0.4 && (car.spec.class !== 'car' || car.spec.police) &&
-        rectContains(SERVICE_PAD, car.pos.x, car.pos.z)) return 'Gas & Grits • Civilian cars only';
+        rectContains(SERVICE_PAD, car.pos.x, car.pos.z)) return 'Repairs • Civilian cars only';
     const v = this.customer(slot);
     if (!v) return null;
     if (!rectContains(SERVICE_PAD, v.pos.x, v.pos.z) && v.health >= v.spec.health && !v.flat.includes(true)) return null;

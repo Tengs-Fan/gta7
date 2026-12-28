@@ -3,8 +3,10 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
-import { WEST_ALLEYS, WEST_BUILDINGS, WEST_STREET_TREES } from '../../world/country/westBlocks';
-import { rectRange, setGroundAttribute } from '../city/surfaces';
+import { IDENTITY, localX, localZ } from '../../world/frame';
+import { LOADING_YARDS } from '../../world/country/southPlaces';
+import { WEST_ALLEYS, WEST_BUILDINGS, WEST_STREET_TREES, westFrontage } from '../../world/country/westBlocks';
+import { rectRange, setGroundAttribute, type GroundRange } from '../city/surfaces';
 import { GeoBuilder, type RGB } from '../geo';
 import { canvas, toTexture } from '../textures/misc';
 import { sides } from './burrardTowers';
@@ -147,6 +149,7 @@ function detail(g: GeoBuilder) {
       x + w, y, z - d - slant, x - w, y, z - d + slant, [u, l, s, l, s, h, u, h]);
   };
   for (const { x, z } of WEST_STREET_TREES) plate(2, 206, x, z, 0.64, 0.64, CURB_H + 0.009);
+  g.stand(IDENTITY);
   for (const [k, r] of WEST_ALLEYS.entries()) {
     const east = r.maxX - r.minX > r.maxZ - r.minZ;
     const long = east ? r.maxX - r.minX : r.maxZ - r.minZ, short = east ? r.maxZ - r.minZ : r.maxX - r.minX;
@@ -169,10 +172,11 @@ function detail(g: GeoBuilder) {
         }
       }
     }
+    g.stand(r.frame);
   }
   // From the market towards Blue Hour. The three long walls separated by
   // the drainpipes turn the view to the mountains, then the docks and sea.
-  const route = WEST_BUILDINGS.filter(b => b.block === 9 && b.front === 'W').slice(0, 3);
+  const route = westFrontage('mural', 'W').slice(0, 3);
   for (const [i, b] of route.entries()) {
     const s = sides(b)[1]!;
     const p = (u: number, y: number): V => {
@@ -209,6 +213,7 @@ function footing(view: CountryView): void {
       };
       face(g, p(0, 0), p(s.len, 0), p(s.len, d), p(0, d), UP, WHITE);
     }
+    g.stand(b.frame);
   }
   const shade = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.53, depthWrite: false, polygonOffset: true,
     polygonOffsetFactor: -1 });
@@ -217,14 +222,23 @@ function footing(view: CountryView): void {
 
 export function buildWestLanes(view: CountryView): void {
   const g = new GeoBuilder(), ground = view.city.ground;
-  const ranges = WEST_ALLEYS.map(r => {
+  const ranges = WEST_ALLEYS.map((r): GroundRange => {
     const east = r.maxX - r.minX > r.maxZ - r.minZ;
     const u = east ? 0 : 1.45, v = east ? 1.45 : 0;
     const rect = [r.minX - u, r.minZ - v, r.maxX + u, r.maxZ + v] as const;
     const start = g.vertexCount;
     g.flat(...rect, TAR, { kind: 'world', scale: ground.tile('lot') });
-    return rectRange(start, g.vertexCount, rect);
+    g.stand(r.frame);
+    const range = rectRange(start, g.vertexCount, rect);
+    if (r.frame === IDENTITY) return range;
+    return { ...range, fill: (x, y, z, out) => range.fill(localX(r.frame, x, z), y, localZ(r.frame, x, z), out) };
   });
+  for (const r of LOADING_YARDS) {
+    const start = g.vertexCount;
+    const rect = [r.minX, r.minZ, r.maxX, r.maxZ] as const;
+    g.flat(...rect, TAR, { kind: 'world', scale: ground.tile('lot') });
+    ranges.push(rectRange(start, g.vertexCount, rect));
+  }
   const wet = view.city.wet;
   const asphalt = ground.patch(wet.patch(ground.material('lot')), 'lot');
   view.add(setGroundAttribute(g.build(), ranges), asphalt, { name: 'southbank-lanes', split: false });

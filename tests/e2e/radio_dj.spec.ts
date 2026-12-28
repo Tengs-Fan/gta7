@@ -14,7 +14,7 @@ async function quietCar(page: Page): Promise<void> {
     g.spawnVehicle('sedan', true);
   });
   await page.waitForFunction(() => (window as Api).__gta7.game.audio.radio.inVehicle, null, { timeout: 5000 });
-  expect(await page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName)).toBe('RADIO OFF');
+  await page.evaluate(() => (window as Api).__gta7.game.audio.radio.tune('RADIO OFF'));
   await page.keyboard.press('KeyR');
   await expect(page.locator('.radio')).toHaveText(/^NEON DRIVE 88\.7/);
 }
@@ -124,7 +124,7 @@ test.describe('GTA 7 radio DJs', () => {
     await tapMusic(page);
     const radio = page.locator('.radio');
     await expect(radio).toHaveText(/^NEON DRIVE 88\.7/);
-    for (const station of [/^VELVET 89\.9/, /^DOCKSIDE DUB 92\.3/, /^月光電台 95\.3/]) {
+    for (const station of [/^VELVET 89\.9/, /^DOCKSIDE DUB 92\.3/, /^BREAKWATER 93\.7/, /^月光電台 95\.3/]) {
       await page.keyboard.press('KeyR');
       await expect(radio).toHaveText(station);
     }
@@ -160,4 +160,93 @@ test.describe('GTA 7 radio DJs', () => {
     expect(linked.at(-1)!.gain).toBeGreaterThan(0.95);
     expect(errors).toEqual([]);
   });
+});
+
+test('the dial previews station details, tunes both new DJs, and lets a driver choose silence', async ({ page }) => {
+  const errors = await boot(page);
+  await newGame(page);
+  await quietCar(page);
+  const tuner = page.locator('.tuner');
+  const selected = () => page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName);
+  await page.keyboard.press('KeyJ');
+  await expect(tuner).toBeVisible();
+  await expect(tuner.locator('.tuner-bank button')).toHaveCount(19);
+  await page.waitForTimeout(300);
+  await page.keyboard.press('ArrowDown');
+  await expect(tuner.locator('.tuner-sign')).toHaveText('VELVET');
+  expect(await selected()).toBe('NEON DRIVE 88.7');
+  await page.keyboard.press('Escape');
+  await expect(tuner).toBeHidden();
+  expect(await selected()).toBe('NEON DRIVE 88.7');
+  for (const [name, language, seed, title, clip] of [
+    ['RIVAGE 98.9', 'fr-CA', 11009, 'La voie de droite', 'dj-rivage-front-0'],
+    ['海風電台 100.7', 'yue-Hant', 12009, '搭錯尾班車', 'dj-sea-front-0'],
+  ] as const) {
+    await page.keyboard.press('KeyJ');
+    const station = tuner.locator('[data-station="' + name + '"]');
+    await expect(station).toHaveAttribute('lang', language);
+    await station.click();
+    await expect(tuner).toBeHidden();
+    await expect.poll(selected).toBe(name);
+    await page.waitForFunction(() => (window as Api).__gta7.game.audio.radio.nowPlaying !== null);
+    const item = await page.evaluate(seed => (window as Api).__gta7.game.audio.radio.cueSong(seed, 'front'), seed);
+    expect(item.clip).toBe(clip);
+    await expect(page.locator('.radio')).toHaveAttribute('lang', language);
+    await expect(page.locator('.radio .track')).toContainText(title);
+    await page.waitForFunction(() => (window as Api).__gta7.game.audio.radio.ident !== null);
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('[data-id="radio"]').click();
+  await tuner.locator('[data-station="RADIO OFF"]').click();
+  await expect(tuner).toBeHidden();
+  await expect.poll(selected).toBe('RADIO OFF');
+  expect(errors).toEqual([]);
+});
+
+test('recorded stations stream only while audible and share the music slider and pause menu', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', r => {
+    if (r.resourceType() === 'media' && r.url().endsWith('.mp3')) requests.push(r.url());
+  });
+  const errors = await boot(page);
+  await newGame(page);
+  expect(requests).toHaveLength(0);
+  await quietCar(page);
+  await tapMusic(page);
+  const setMusic = (level: number) => page.evaluate(n => (window as Api).__gta7.game.audio.setVolumes(0.8, n, 0.85), level);
+  const record = (ms: number) => page.evaluate(t => (window as Api).__dj.record(t), ms) as Promise<Sample[]>;
+  const tune = (name: string) => page.evaluate(n => (window as Api).__gta7.game.audio.radio.tune(n), name);
+  await setMusic(0);
+  const pre = requests.length;
+  await tune('BREAKWATER 93.7');
+  await page.waitForTimeout(950);
+  expect(requests).toHaveLength(pre);
+  await setMusic(0.6);
+  for (const station of ['BREAKWATER 93.7', 'NACRE 101.9']) {
+    await tune(station);
+    await page.waitForFunction(() => {
+      const media = (window as Api).__gta7.game.audio.radio.records?.media;
+      return media && media.readyState >= 3 && !media.paused;
+    }, null, { timeout: 12_000 });
+    await expect(page.locator('.radio')).toContainText(station);
+    const { title, src } = await page.evaluate(() => {
+      const r = (window as Api).__gta7.game.audio.radio;
+      return { title: r.nowPlaying.title, src: r.records.media.currentSrc };
+    });
+    expect(requests).toContain(src);
+    await expect(page.locator('.radio small.track')).toContainText(title);
+    await expect.poll(async () => meanDb(await record(700)), { timeout: 9000 }).toBeGreaterThan(-40);
+    await page.keyboard.press('KeyJ');
+    await expect(page.locator('.tuner')).toBeVisible();
+    // The first quarter-second of a menu ignores the key that opened it.
+    await page.waitForFunction(() => {
+      const game = (window as Api).__gta7.game;
+      return game.audio.radio.records.media.paused && game.menus.age >= 0.25;
+    }, null, { timeout: 6000 });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !(window as Api).__gta7.game.audio.radio.records.media.paused, null, { timeout: 6000 });
+  }
+  await tune('RADIO OFF');
+  expect(await page.evaluate(() => (window as Api).__gta7.game.audio.radio.records.media.hasAttribute('src'))).toBe(false);
+  expect(errors).toEqual([]);
 });

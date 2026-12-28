@@ -17,7 +17,10 @@ import { GeoBuilder, type RGB } from '../geo';
 import { boulders, rockMaterial } from './hills';
 import type { CountryView } from './index';
 import { boxC, face, type V } from './parts';
+import { slab, wall } from './quaySlabs';
+import { POOL_RING } from '../../world/country/westCoast';
 import { buildAlderBeach } from './alderBeach';
+import { buildSouthPlaces } from './southPlaces';
 import { buildWestSeawall } from './westSeawall';
 
 const TILE = { kind: 'world', scale: 4 } as const;
@@ -26,33 +29,14 @@ const HONEY: RGB = [0.88, 0.43, 0.061];
 const BARNACLES: RGB = [0.1, 0.132, 0.104];
 const STONE: RGB = [0.365, 0.341, 0.295];
 
-function slab(g: GeoBuilder, outline: ArrayLike<number>, y: number): void {
-  const points = (p: ArrayLike<number>) => Array.from({ length: p.length / 2 }, (_, i) => new THREE.Vector2(p[2 * i], p[2 * i + 1]));
-  const all = points(outline);
-  // Clockwise from above. Earcut emits the opposite winding in the x,z plane.
-  for (const ids of THREE.ShapeUtils.triangulateShape(all, [])) {
-    const a = all[ids[0]!]!, b = all[ids[2]!]!, c = all[ids[1]!]!;
-    g.tri(a.x, y, a.y, b.x, y, b.y, c.x, y, c.y, [a.x / 4, -a.y / 4, b.x / 4, -b.y / 4, c.x / 4, -c.y / 4]);
-  }
-}
-
-function wall(g: GeoBuilder, p: ArrayLike<number>, y: number, inside = false, closed = true): void {
-  let s = 0;
-  for (let i = 0; i < p.length - (closed ? 0 : 2); i += 2) {
-    const k = inside ? i : p.length - 2 - i;
-    const j = (k + (inside ? 2 : -2) + p.length) % p.length;
-    g.wall(p[k]!, p[k + 1]!, p[j]!, p[j + 1]!, y, CURB_H, TILE, undefined, s);
-    s += Math.hypot(p[k]! - p[j]!, p[k + 1]! - p[j + 1]!);
-  }
-}
-
 export function westSurfaces(): { base: THREE.BufferGeometry; pavement: THREE.BufferGeometry } {
   const base = new GeoBuilder(), walk = new GeoBuilder();
-  slab(base, WEST_EDGE, 0);
+  slab(base, WEST_EDGE, 0, POOL_RING);
+  wall(base, POOL_RING, SEABED_Y, true);
   wall(base, WEST_EDGE, SEABED_Y, false, false);
   // One strip round the perimeter from the east shore to the western
   // end of the yard. There is no kerb across either through street.
-  slab(walk, [...WEST_EDGE, ...reversed(WEST_RIM)], CURB_H);
+  slab(walk, [...WEST_EDGE, ...reversed(WEST_RIM)], CURB_H, POOL_RING);
   wall(walk, WEST_RIM, 0, true, false);
   for (const kerb of WEST_KERBS) {
     slab(walk, kerb, CURB_H);
@@ -131,4 +115,5 @@ export function buildWestCity(view: CountryView): void {
   view.add(boulders(rocks, 1), rockMaterial(view), { name: 'southbank-riprap' });
   buildWestSeawall(view);
   buildAlderBeach(view);
+  buildSouthPlaces(view);
 }

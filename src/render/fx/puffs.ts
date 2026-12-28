@@ -1074,7 +1074,7 @@ export class PuffLayer {
       }
     }
     const throttle = v.controls.throttle;
-    if (this.rate > 0.9 && throttle > 0.3 && speed < 12) {
+    if (!v.isElectric && this.rate > 0.9 && throttle > 0.3 && speed < 12) {
       const st = this.look(0, 1, 0.4);
       st.r1 = st.g1 = st.b1 = 0.62;
       this.c0.setRGB(0.42, 0.42, 0.42);

@@ -9,7 +9,10 @@ import * as THREE from 'three';
 import { CROSSWALK_W, LANE_W } from '../../world/constants';
 import { onCountyLand } from '../../world/country';
 import { CROWN_EAST } from '../../world/country/crownRoute';
+import { CREEK_NORTH, CREEK_SOUTH, CREEK_STEP, CREEK_X, creekRise } from '../../world/country/creekBridges';
 import { narrowsRise, SPAN, SPAN_STEP } from '../../world/country/narrows';
+import { DOWNTOWN_ROADS, onDowntown } from '../../world/country/downtown';
+import { INLET_JUNCTIONS, INLET_ROADS } from '../../world/country/inletRoads';
 import { WEST_BOX, WEST_ROADS } from '../../world/country/westCity';
 import { mkRect, rectContains } from '../../world/layout';
 import type { RoadNode } from '../../world/roads';
@@ -70,7 +73,7 @@ export function buildCountryRoads(view: CountryView): void {
   // A gateway's own box in the city reaches as far west as the avenue it stands on is wide.
   const avenue = view.world.layout.vLines[0]!.width / 2;
   for (const { road, nodes } of roads.outerRoads) {
-    const urban = WEST_ROADS.includes(road);
+    const urban = WEST_ROADS.includes(road) || INLET_ROADS.includes(road) || DOWNTOWN_ROADS.includes(road);
     const { asphalt, ranges, white, yellow } = urban ? southbank : county;
     const half = road.width / 2;
     // The road in runs between its junctions (and gateways), each a chain of straight stretches through bends.
@@ -86,7 +89,8 @@ export function buildCountryRoads(view: CountryView): void {
     }
     for (const r of runs) {
       // Match Southbank's mitred kerbs at every bend. The rural roads have rounded gravel shoulders.
-      const pts = runVertices(r, urban ? [] : road.radii.slice(nodes.indexOf(r[0]!.id)), roads.isBend.bind(roads));
+      const city = urban || (road.name === 'Pacific Way' && r[r.length - 1]!.x <= SPAN.minX);
+      const pts = runVertices(r, city ? [] : road.radii.slice(nodes.indexOf(r[0]!.id)), roads.isBend.bind(roads));
       const first = r[0]!;
       const last = r[r.length - 1]!;
       // Start and end at a junction's box: a county junction's pad, a gateway's own box in the city.
@@ -101,7 +105,7 @@ export function buildCountryRoads(view: CountryView): void {
       const pieces = pass ? [[s0, west], [east, s1]] as const : [[s0, s1]] as const;
       for (const [a, b] of pieces) {
         ribbon(asphalt, ranges, pts, a, b, -half, half, ASPHALT_Y, uv);
-        if (!urban) for (const [o0, o1] of [[-half - SHOULDER_OUT, -half + 0.05], [half - 0.05, half + SHOULDER_OUT]] as const) shoulder(gravel, gravelIn, land, pts, a, b, o0, o1, dirtUv.scale);
+        if (!city) for (const [o0, o1] of [[-half - SHOULDER_OUT, -half + 0.05], [half - 0.05, half + SHOULDER_OUT]] as const) shoulder(gravel, gravelIn, land, pts, a, b, o0, o1, dirtUv.scale);
         for (const o of [-(half - 0.35), half - 0.35]) line(white, pts, a, b, o, 0.1, false);
       }
       const centre = s0 + CROSSWALK_W;
@@ -123,7 +127,7 @@ export function buildCountryRoads(view: CountryView): void {
   // A pad on every county junction.
   for (const n of roads.nodes.slice(roads.gridNodeCount)) {
     if (roads.isBend(n)) continue;
-    const urban = rectContains(WEST_BOX, n.x, n.z);
+    const urban = rectContains(WEST_BOX, n.x, n.z) || onDowntown(n.x, n.z) || INLET_JUNCTIONS.some(p => n.x === p.x && n.z === p.z);
     (urban ? southbank : county).asphalt.flat(n.x - n.halfX, n.z - n.halfZ, n.x + n.halfX, n.z + n.halfZ, ASPHALT_Y, uv);
     if (!urban) padShoulders(gravel, gravelIn, land, n, dirtUv.scale);
   }
@@ -200,7 +204,7 @@ function at(pts: Vertex[], s: number, o: number): { x: number; y: number; z: num
   const t = (s - a.s) / (b.s - a.s);
   const x = a.x + (b.x - a.x) * t + (a.rx + (b.rx - a.rx) * t) * o;
   const z = a.z + (b.z - a.z) * t + (a.rz + (b.rz - a.rz) * t) * o;
-  return { x, y: z >= SPAN.minZ && z <= SPAN.maxZ ? narrowsRise(x) : 0, z, k };
+  return { x, y: z >= SPAN.minZ && z <= SPAN.maxZ ? narrowsRise(x) : creekRise(x, z), z, k };
 }
 
 /**
@@ -216,6 +220,8 @@ function ribbon(g: GeoBuilder, ranges: GroundRange[], pts: Vertex[], s0: number,
     // Pacific Way crosses in a single straight stretch. Follow the curved deck between the two ends.
     if (a.x <= SPAN.minX && b.x >= SPAN.maxX && a.z === b.z && a.z >= SPAN.minZ && a.z <= SPAN.maxZ) {
       for (let x = SPAN.minX; x <= SPAN.maxX; x += SPAN_STEP) cuts.push(a.s + x - a.x);
+    } else if (a.x === b.x && a.z <= CREEK_NORTH && b.z >= CREEK_SOUTH && CREEK_X.some(x => x === a.x)) {
+      for (let z = CREEK_NORTH; z <= CREEK_SOUTH; z += CREEK_STEP) cuts.push(a.s + z - a.z);
     }
     for (const [p, q] of [[a.x, b.x], [a.z, b.z]] as const) {
       for (let c = Math.ceil(Math.min(p, q) / COUNTRY_CELL) * COUNTRY_CELL; c < Math.max(p, q); c += COUNTRY_CELL) {

@@ -121,6 +121,9 @@ describe('Turbine Row', () => {
       ...W.cemeteryWall.map(() => 'wall'),
       ...L.props.slice(L.firstDockFence).map(() => 'bench'),
       'wall', // The back of the safehouse garage.
+      // Valley Cross forecourt, after every pre-existing collider.
+      'wall', 'wall', 'wall', 'wall',
+      ...Array(2).fill(['pillar', 'wall', 'wall', 'pillar', 'pillar']).flat(),
     ]);
     for (const [i, t] of turbines.entries()) {
       const c = rest[i]!;

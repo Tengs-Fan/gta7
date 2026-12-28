@@ -16,6 +16,8 @@ import { buildShoreThings, noShoreThings, type ShoreThings } from './shoreThings
 import { beachHeight, countyCoast, inlandRects, islandCoast, SHELF_RECTS, SHORE_OUT, ShoreField, shelfRects, type CountyCoast } from './coast';
 import { buildFarms, noFarms, type CountyFarms } from './farms';
 import { Centreline } from './centreline';
+import { INLET_BOX } from './inlet';
+import { DOWNTOWN_CORNERS } from './downtown';
 import { harbourRoads, layHarbour, QUAY } from './harbour';
 import { WEST_BOX, WEST_CORNERS, WEST_ROADS } from './westCity';
 import { buildHills } from './hills';
@@ -438,7 +440,7 @@ export function countryGraph(layout: CityLayout, roads: readonly CountryRoad[]):
     return ids;
   });
   for (const v of vertices) {
-    const corner = (v.x <= QUAY.maxX && v.z <= QUAY.maxZ) || WEST_CORNERS.some(([x, z]) => v.x === x && v.z === z);
+    const corner = DOWNTOWN_CORNERS.some(([x, z]) => v.x === x && v.z === z) || WEST_CORNERS.some(([x, z]) => v.x === x && v.z === z);
     if (v.links.length >= 3 || corner) v.half = Math.max(...v.links.map((l) => links[l]!.road.width / 2));
   }
   const junctions = Object.fromEntries(Object.entries(COUNTY_JUNCTIONS).map(([name, [x, z]]) => [name, nodeAt(x, z)])) as Record<CountyJunction, number>;
@@ -653,7 +655,7 @@ function signalHead(layout: CityLayout, node: number, dir: number, x: number, z:
   const tz = dir === 2 ? 1 : dir === 0 ? -1 : 0;
   // On a gateway's sidewalk corner, at the kerb's height; in the county, on its ground.
   const rot = kind === 'lamp' ? Math.atan2(x - px, z - pz) : Math.atan2(-tx, -tz);
-  const rural = px > QUAY.maxX && px < layout.bounds.landMinX && !rectContains(WEST_BOX, px, pz);
+  const rural = px > QUAY.maxX && px < layout.bounds.landMinX && !rectContains(WEST_BOX, px, pz) && !rectContains(INLET_BOX, px, pz);
   const p = addProp(layout, kind, px, pz, rot, 1, rural ? countryGround(layout.country, px, pz) : CURB_H);
   p.node = node;
   p.dir = dir;

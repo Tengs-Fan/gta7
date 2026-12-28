@@ -60,14 +60,14 @@ function fontChars(file: string): Set<number> {
 
 /** Every character beyond ASCII the radio line can show for a station not in English (the Latin fonts draw the rest). */
 function shown(): Set<number> {
-  const texts = STATIONS.filter((s) => s.lang).flatMap((s) => [s.name, s.tag, ...HITS[s.name]!.flatMap((h) => [h.artist, h.title]), ...[...CUTS[s.name]!.artist, ...CUTS[s.name]!.title].flat()]);
+  const texts = STATIONS.filter((s) => s.lang?.endsWith('Hant')).flatMap((s) => [s.name, s.tag, ...HITS[s.name]!.flatMap((h) => [h.artist, h.title]), ...[...CUTS[s.name]!.artist, ...CUTS[s.name]!.title].flat()]);
   return new Set([...texts.join('')].map((c) => c.codePointAt(0)!).filter((c) => c > 0x7f));
 }
 
 describe('the HUD font for Chinese', () => {
-  it('has every character beyond ASCII the radio line can show for a station not in English, and style.css loads it for each of them', () => {
+  it('has every Chinese character the radio line can show, and style.css loads it for each of them', () => {
     const chars = shown();
-    // 月光電台's name, tag, hits and deep cuts.
+    // Both the Mandarin and Cantonese stations, including the deep cuts.
     expect(chars.size).toBeGreaterThan(100);
     const font = fontChars('src/ui/fonts/noto-sans-tc-subset.woff2');
     expect([...chars].filter((c) => !font.has(c)).map((c) => String.fromCodePoint(c))).toEqual([]);
@@ -84,6 +84,6 @@ describe('the HUD font for Chinese', () => {
   it('reads a character map: the font has the Chinese it was cut to and nothing it was not', () => {
     const font = fontChars('src/ui/fonts/noto-sans-tc-subset.woff2');
     for (const c of '月光電台陪你到天亮，（）') expect(font.has(c.codePointAt(0)!), c).toBe(true);
-    for (const c of '日本한국어A') expect(font.has(c.codePointAt(0)!), c).toBe(false);
+    for (const c of 'あア한국어A') expect(font.has(c.codePointAt(0)!), c).toBe(false);
   });
 });

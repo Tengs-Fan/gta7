@@ -11,6 +11,7 @@ export interface UiActions {
   camera: boolean;
   radioNext: boolean;
   radioPrev: boolean;
+  radioDial?: boolean;
   confirm: boolean;
   back: boolean;
   up: boolean;
@@ -680,8 +681,8 @@ export class Input {
       p.firePressed = (this.mouseDown & 1) !== 0;
       p.aim = (this.mouseHeld & 4) !== 0;
       p.enterExit = this.pressed('KeyF', 'Enter');
-      // In a vehicle E is the horn, but a fresh press skips a line of dialogue that can be skipped, and then
-      // honks only once let go and pressed again (H is the horn alone).
+      // In a vehicle a fresh E press can skip a line, post mail or buy fuel.
+      // It cannot turn back into a horn until released. H always honks.
       const e = this.pressed('KeyE');
       // Each fresh press decides anew (it may have been let go and pressed again between two polls).
       if (e) this.eSkipped = this.inVehicle && this.skipLine;
@@ -702,6 +703,7 @@ export class Input {
     }
     ui.pause = this.pressed('Escape', 'KeyP');
     ui.map = this.pressed('KeyM');
+    if (this.inVehicle && this.pressed('KeyJ')) ui.radioDial = true;
     ui.camera = this.pressed('KeyV');
     ui.mapChecklist = this.pressed('KeyC');
     ui.mapFocus = this.pressed('KeyF');
@@ -758,7 +760,7 @@ export class Input {
           p.firePressed = p.firePressed || tap(2);
           // RB is the handbrake here: LB alone steps the weapons, round to the pistol or SMG for a drive-by.
           p.prevWeapon = p.prevWeapon || tap(4);
-          // D-pad up is interact on foot; in a vehicle it skips a line of dialogue (the horn is L3).
+          // D-pad up also takes contextual actions in a vehicle. L3 stays the horn.
           if (this.skipLine) p.interact = p.interact || tap(12);
           ui.radioNext = ui.radioNext || tap(15);
           ui.radioPrev = ui.radioPrev || tap(14);

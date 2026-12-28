@@ -6,6 +6,7 @@ import type { V3 } from '../core/math';
 import type { RoadNetwork } from '../world/roads';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Activities, MonorailJob } from './activities';
+import type { BusSystem } from './buses';
 import type { GameClock } from './clock';
 import type { CombatSystem } from './combat';
 import type { Character, Helicopter, Pickup, Projectile, Vehicle } from './entities';
@@ -73,6 +74,8 @@ export interface ViewState {
   readonly activities: ActivitiesView;
   readonly interactions: InteractionsView;
   readonly combat: CombatView;
+  /** Local bus service. The multiplayer mirror has no Cedar Loop. */
+  readonly buses?: Pick<BusSystem, 'localService'>;
   /** Police spike strips on the road (optional: a view without them draws none). */
   readonly roadblocks?: { readonly strips: readonly SpikeStrip[] };
 }

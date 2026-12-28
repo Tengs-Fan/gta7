@@ -6,6 +6,7 @@ import { isTrunk, obbVsBox, type StaticCollider } from '../world/colliders';
 import { DECK_SLAB, WATER_Y } from '../world/constants';
 import { CAVERN_BOX } from '../world/country/cavern';
 import { CROWN_BOX } from '../world/country/crown';
+import { nearCreekSpan } from '../world/country/creekBridges';
 import { FALLS_BRIDGE, fallsFloor, nearFallsWalk } from '../world/country/fallsWalk';
 import { CROWN_WEST } from '../world/country/crownSeam';
 import { CROWN_HALF, crownProjection } from '../world/country/crownRoute';
@@ -110,10 +111,10 @@ export function slip(vel: { x: number; z: number }, down: { x: number; z: number
   vel.z += down.z * more;
 }
 
-// A car can come down the gorge below Opal Crossing. Sample its own
-// level, allowing for the rise between the rear axle and the leading edge.
+// The ravine below Opal Crossing and the Glass Inlet seawall pass under
+// a road. Probe the vehicle’s own level, including its uphill leading edge.
 function wheelLevel(v: Vehicle): number {
-  return nearFallsWalk(v.pos.x, v.pos.z) ? v.pos.y + MAX_STEP_UP : Infinity;
+  return nearFallsWalk(v.pos.x, v.pos.z) || nearCreekSpan(v.pos.x, v.pos.z) ? v.pos.y + MAX_STEP_UP : Infinity;
 }
 
 /**
@@ -493,7 +494,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     // --- Yaw (kinematic bicycle model limited by tyre grip) ---
     const speedAbs = Math.abs(vF);
     const wheelbase = s.length * 0.6;
-    const maxSteer = steerLimit(s, speedAbs);
+    const maxSteer = steerLimit(v.ai?.steering ?? s, speedAbs);
     const delta = -v.steer * maxSteer;
     let yawTarget = (vF * Math.tan(delta)) / wheelbase + tyres.pull * Math.min(1, speedAbs / 12);
     const gripLimit = ((handbrake ? 2.0 : 1.12) * s.grip * v.tune.grip * tyres.grip * surface) / Math.max(speedAbs, 2.5);
@@ -756,11 +757,16 @@ export function updateDerived(v: Vehicle, dt: number, throttle: number): void {
   v.wheelSpin += (v.forwardSpeed / 0.34) * dt;
   if (v.wheelSpin > 1e6 || v.wheelSpin < -1e6) v.wheelSpin = 0;
   const ratio = clamp(Math.abs(v.forwardSpeed) / v.spec.maxSpeed, 0, 0.999);
-  const gears = 5;
-  v.gear = 1 + Math.floor(ratio * gears);
-  const inGear = ratio * gears - (v.gear - 1);
-  const target = v.driver ? (throttle > 0.05 ? 0.3 + 0.68 * inGear : 0.18 + 0.45 * inGear) : 0;
-  v.rpm = damp(v.rpm, v.airborne && throttle > 0.05 ? 1 : target, 7, dt);
+  if (v.isElectric) {
+    v.gear = 1;
+    v.rpm = ratio;
+  } else {
+    const gears = 5;
+    v.gear = 1 + Math.floor(ratio * gears);
+    const inGear = ratio * gears - (v.gear - 1);
+    const target = v.driver ? (throttle > 0.05 ? 0.3 + 0.68 * inGear : 0.18 + 0.45 * inGear) : 0;
+    v.rpm = damp(v.rpm, v.airborne && throttle > 0.05 ? 1 : target, 7, dt);
+  }
   if (v.impactTimer > 0) v.impactTimer -= dt;
   if (v.loose > 0) v.loose = Math.max(0, v.loose - dt);
   if (v.hornTimer > 0) v.hornTimer -= dt;

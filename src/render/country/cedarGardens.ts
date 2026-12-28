@@ -1,5 +1,5 @@
 // Cedar Harbour. Open grass between the streets, with pockets of coastal planting round the pines.
-// The three breaks across Seawall Drive lead to the boardwalk. Pacific Way's widens at the fishing pier.
+// Three road crossings lead to Kiln Point. The service lane runs on to Glass Gap.
 import * as THREE from 'three';
 import { lerp, smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
@@ -12,6 +12,7 @@ import { GeoBuilder } from '../geo';
 import { canvas, radialTexture } from '../textures/misc';
 import { boulders, rockMaterial } from './hills';
 import type { CountryView } from './index';
+import { STRAND_TURF, SHORE_TREES } from '../../world/country/sunset';
 import { INLET_LAWNS } from '../../world/country/inletRow';
 import { swayOnWind } from './lake';
 
@@ -39,13 +40,24 @@ function turf(view: CountryView): void {
   }
   // Leave the road through to Raven Head and the approach to the inlet clear.
   for (const [minX, maxX, maxZ] of INLET_LAWNS) strip(minX, maxX, -24, maxZ);
-  strip(WEST, -3513, 225, 252);
-  strip(-3503, -3319, 225, 252);
+  strip(WEST, -3619, 225, 252);
+  strip(-3597, -3513, 225, 252);
+  strip(-3503, -3419, 225, 252);
+  strip(-3397, -3319, 225, 252);
   strip(-3297, -3271, 225, 252);
-  strip(WEST, EAST, 3, 13.7);
-  strip(WEST, EAST, 18.3, 117, 18.3, 113);
-  strip(WEST, EAST, 125, 206, 119, 209);
+  strip(WEST, EAST, 132, 206, 132, 209);
   strip(WEST, EAST, 211, 225, 213, 225);
+  for (const rows of STRAND_TURF) {
+    const left = rows.at(-1)![0], right = rows[0][0];
+    const chord = ([x, top, bottom]: readonly [number, number, number]) => {
+      const edge = (z: number) => ({ x, z, a: [x - left, right - x, z - top, bottom - z] });
+      return [edge(top), edge(bottom)] as const;
+    };
+    for (let i = 1; i < rows.length; i++) {
+      const [a, b] = chord(rows[i - 1]!), [c, d] = chord(rows[i]!);
+      grass.face([a, b, d, c], TURF);
+    }
+  }
   const mat = ground.material('grass');
   // Short turf scatters a grazing sun across the blades. Keep the soil's wet response in rain.
   mat.roughnessMap = null;
@@ -262,22 +274,19 @@ export function buildCedarGardens(view: CountryView): void {
     if (p.x === -3628) bed(p.x, p.z, 2.72, rng.range(3.1, 4.1), bloom, true);
     else bed(p.x, p.z, rng.range(3.4, 4.7), rng.range(2.4, 3.5), bloom, true);
   }
-  // Two pairs of perennial beds frame the view along the pier. The stems stay below eye level.
-  bed(-3623.5, 110.6, 2.5, 1.72, 3, false);
-  bed(-3623.5, 123.3, 2.5, 1.66, 4, false);
-  bed(-3632.8, 113.2, 2.2, 1.78, 5, false);
-  bed(-3633.0, 127.7, 2.0, 1.58, 3, false);
-
+  SHORE_TREES.forEach(([x, z], i) => {
+    if (i % 3 === 1) bed(x, z, 2.1, 2.32, 3 + i % 4, true);
+  });
   // Smaller drifts, set back from the two road openings. They leave the lawns between them walkable.
   bed(-3517.8, -19.3, 3.2, 1.85, 3, false);
   bed(-3498.2, -19.8, 3.2, 2.1, 5, false);
   bed(-3324, 229, 3.1, 1.8, 4, false);
   bed(-3292, 229.7, 3.1, 1.9, 6, false);
-  for (const [x, z] of [[-3596, -20], [-3458, -20], [-3406, -2], [-3343, -18], [-3579, 230], [-3526, 246], [-3459, 231], [-3391, 245]]) {
+  for (const [x, z] of [[-3596, -20], [-3458, -20], [-3406, -19.5], [-3343, -18], [-3579, 230], [-3526, 246], [-3459, 231], [-3391, 245]]) {
     bed(x, z, rng.range(3.8, 5.5), rng.range(1.4, 2.2), rng.int(3, 6), false);
   }
   // Low grass spills out of the shade in short arcs, without a continuous border along the kerb.
-  for (const z of [31, 58, 90, 143, 175, 197]) {
+  for (const z of [143, 175, 197]) {
     const x = rng.pick([-3623.5, -3632.5]);
     for (let i = 0; i < 42; i++) {
       const d = rng.range(-3.5, 3.5);
@@ -290,7 +299,7 @@ export function buildCedarGardens(view: CountryView): void {
   // and near-only cells. The lawn under the trees already has contact shade.
   for (const [x, z, rx, rz, bloom] of [
     [-3720, 805, 2.85, 6.6, 5], [-3720.8, 829.7, 2.58, 9.1, 4], [-3706, 960, 1.91, 5.5, 6],
-    [-3718, 982, 3.8, 8.2, 4], [-3713.1, 1006, 4.8, 8.3, 3], [-3706.5, 1021.5, 2.9, 2.4, 5],
+    [-3718, 982, 3.8, 8.2, 4], [-3713.1, 1006, 4.8, 8.3, 3], [-3707.5, 1021.5, 2.9, 2.4, 5],
   ] as const) {
     const phase = rng.range(0, TAU);
     for (let i = 0; i < rx * rz * 6; i++) {

@@ -18,6 +18,7 @@ import { LAMP_IDS } from './vehicleGeometry';
 interface ExteriorUniforms {
   lampState: { value: Float32Array };
   plateGlyph: { value: Float32Array };
+  electricPlate: { value: boolean };
 }
 
 const uniforms = new WeakMap<THREE.Material, ExteriorUniforms>();
@@ -48,7 +49,8 @@ export function plateText(id: number): string {
 
 let font: THREE.Texture | null = null;
 
-/** The glyph atlas: 36 bold characters, white on black, in a 6 x 6 grid (ink is its red channel). */
+/** Red holds the six rows of registration glyphs. The two spare channels
+ * hold the electric registration's enamel and its lettering at full size. */
 function plateFont(): THREE.Texture {
   if (font) return font;
   const size = 384;
@@ -59,11 +61,31 @@ function plateFont(): THREE.Texture {
   if (ctx) {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = '#f00';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 54px monospace';
     for (let i = 0; i < PLATE_GLYPHS.length; i++) ctx.fillText(PLATE_GLYPHS[i]!, (i % 6) * 64 + 32, Math.floor(i / 6) * 64 + 35);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = ctx.strokeStyle = '#0f0';
+    ctx.lineWidth = 11;
+    ctx.strokeRect(6, 6, size - 12, size - 12);
+    ctx.fillRect(0, 0, size, 82);
+    ctx.fillRect(0, 298, size, 86);
+    // The separator is a lightning bolt, leaving every registration unique.
+    ctx.beginPath();
+    ctx.moveTo(198, 125);
+    ctx.lineTo(174, 218);
+    ctx.lineTo(189, 218);
+    ctx.lineTo(184, 269);
+    ctx.lineTo(210, 183);
+    ctx.lineTo(194, 183);
+    ctx.fill();
+    ctx.fillStyle = '#00f';
+    ctx.font = 'bold 53px sans-serif';
+    ctx.fillText('SAINT-AZUR', 192, 47, 294);
+    ctx.font = 'bold 60px sans-serif';
+    ctx.fillText('ELECTRIC', 192, 348, 235);
   }
   font = new THREE.CanvasTexture(c);
   font.anisotropy = 4;
@@ -103,6 +125,7 @@ function patch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUni
   const u = uniformsOf(this);
   shader.uniforms.lampState = u.lampState;
   shader.uniforms.plateGlyph = u.plateGlyph;
+  shader.uniforms.electricPlate = u.electricPlate;
   shader.uniforms.lampDetail = lampDetail;
   shader.uniforms.plateFont = { value: plateFont() };
   shader.vertexShader = shader.vertexShader
@@ -117,6 +140,7 @@ function patch(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUni
 varying vec4 vLamp;
 uniform vec4 lampState[ ${LAMP_IDS} ];
 uniform float plateGlyph[ 7 ];
+uniform bool electricPlate;
 uniform float lampDetail;
 uniform sampler2D plateFont;
 ${DIRT_FRAGMENT}`,
@@ -127,9 +151,15 @@ ${DIRT_FRAGMENT}`,
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
   {
     // The car's own plate characters over the atlas's.
+    if ( electricPlate && vMapUv.x < 0.5 && vMapUv.y > 0.5 ) {
+      vec2 tag = ( vMapUv - vec2( 0.015, 0.515 ) ) / 0.47;
+      vec2 ink = texture2D( plateFont, tag ).gb;
+      vec3 enamel = mix( vec3( 0.79, 0.96, 0.89 ), vec3( 0.006, 0.24, 0.16 ), ink.x );
+      sampledDiffuseColor.rgb = mix( enamel, vec3( 0.96, 1.0, 0.95 ), ink.y );
+    }
     vec2 pc = ( vMapUv - vec2( ${PLATE_BAND[0]}, ${PLATE_BAND[1]} ) ) / vec2( ${PLATE_BAND[2]}, ${PLATE_BAND[3]} );
     if ( plateGlyph[ 0 ] > -1.5 && pc.x >= 0.0 && pc.x < 1.0 && pc.y >= 0.0 && pc.y < 1.0 ) {
-      sampledDiffuseColor.rgb = ${v3(PLATE_BG)};
+      if ( !electricPlate ) sampledDiffuseColor.rgb = ${v3(PLATE_BG)};
       int slot = int( clamp( floor( pc.x * 7.0 ), 0.0, 6.0 ) );
       float g = plateGlyph[ slot ];
       if ( g >= 0.0 ) {
@@ -273,7 +303,7 @@ function uniformsOf(m: THREE.Material): ExteriorUniforms {
   let u = uniforms.get(m);
   if (!u) {
     // (A plate glyph below -1.5 keeps the atlas's own characters.)
-    u = { lampState: { value: new Float32Array(LAMP_IDS * 4) }, plateGlyph: { value: new Float32Array(7).fill(-2) } };
+    u = { lampState: { value: new Float32Array(LAMP_IDS * 4) }, plateGlyph: { value: new Float32Array(7).fill(-2) }, electricPlate: { value: false } };
     uniforms.set(m, u);
   }
   return u;
@@ -329,6 +359,11 @@ export function setLamp(m: THREE.Material, id: number, main: number, second: num
   s[id * 4 + 1] = second;
   s[id * 4 + 2] = indicator;
   s[id * 4 + 3] = broken ? 1 : 0;
+}
+
+/** Change the enamel with the drivetrain while keeping the car's registration. */
+export function setElectricPlate(m: THREE.Material, electric: boolean): void {
+  uniformsOf(m).electricPlate.value = electric;
 }
 
 /** Sets the plate characters of the car drawn with `m`. */

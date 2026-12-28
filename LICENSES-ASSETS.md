@@ -130,13 +130,17 @@ The shops and the bank one walks into, under `src/assets/places/`, are modelled 
 
 The two crowd reactions in `src/audio/orbit/`, `Chuckle.mp3` and `Laugh.mp3`, were generated with Sound for this game.
 
+## Radio recordings
+
+The eight instrumentals under `src/assets/sessions/` were created for this game with Sound. BREAKWATER 93.7 and NACRE 101.9 stream them on demand. Artist credits and station names are fictional.
+
 ## Speech
 
-Every clip under `src/assets/speech/` is rendered by `npm run speech` from original lines (scripts/assets/speech) with the models and voices below.
+The station IDs and DJ links for RIVAGE 98.9 and 海風電台 100.7 were created with Sound from original scripts. These recordings use the prefixes `dj-rivage-`, `ident-rivage-`, `dj-sea-` and `ident-sea-`. The other speech clips use the voices below.
 
 | Model | Author | Source | License | Used by |
 | --- | --- | --- | --- | --- |
-| Kokoro-82M v1.0 and its voices | hexgrad | https://huggingface.co/hexgrad/Kokoro-82M | Apache-2.0 | speech/*.mp3 |
+| Kokoro-82M v1.0 and its voices | hexgrad | https://huggingface.co/hexgrad/Kokoro-82M | Apache-2.0 | Remaining English speech |
 | Kokoro-82M v1.1-zh and its voices zf_044 and zm_029 | hexgrad | https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh | Apache-2.0 | speech/ident-moonlight-95-3-*.mp3, speech/dj-moonlight-95-3-*.mp3 |
 
 ## Fonts

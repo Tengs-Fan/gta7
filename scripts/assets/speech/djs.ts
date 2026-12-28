@@ -45,6 +45,46 @@ const AKAI = 'zm_029';
 
 /** By station name as the radio lists it (src/audio/radio.ts STATIONS). */
 export const DJS: Readonly<Record<string, Dj>> = {
+  'RIVAGE 98.9': {
+    slug: 'rivage',
+    dj: 'Max',
+    voice: 'sound-rivage',
+    links: {
+      ident: ['Ici Rivage, quatre-vingt-dix-huit virgule neuf. Du son pour la route.', 'Vous roulez avec Max, en direct du port, sur Rivage.', 'De la montagne à la mer, c’est Rivage.'],
+      banter: [
+        'Le dernier traversier est parti. On va te tenir compagnie en attendant le premier.',
+        'Tu roules encore pour trouver du stationnement ? Parfait, on a le temps pour une autre toune.',
+        'On nous écrit du marché. Paraît que le café est plus fort que le courant.',
+        'À ceux qui viennent de manquer la sortie, bienvenue au club.',
+      ],
+      night: ['Sur le pont à cette heure-ci, on dirait que la ville flotte.', 'Trois lumières vertes de suite. Ça paraît que la ville dort.'],
+      rain: ['La pluie est de retour. Les essuie-glaces vont suivre le rythme.', 'Le ciel se vide sur le port. On est bien dans le char.'],
+      chase: ['Le concours de sirènes, là, c’est pas nous autres !', 'Hé, c’est quoi le plan ? Ils sont encore derrière toi !'],
+      gotAway: ['Enfin tranquille. Tu peux baisser un peu les épaules.', 'C’est fini, tu peux respirer. On reprend la musique.'],
+    },
+    front: ['On écoute {artist} avec {title}.', 'Sur Rivage, {title}, par {artist}.', 'On retrouve {artist} avec {title}.'],
+    back: ['Vous venez d’entendre {title}, par {artist}.', 'C’était {artist} avec {title}.', 'Voilà, c’était {title}, par {artist}.'],
+  },
+  '海風電台 100.7': {
+    slug: 'sea',
+    dj: '阿晴',
+    voice: 'sound-sea',
+    links: {
+      ident: ['你而家收聽緊嘅係海風電台，一百點七。', '呢度係海風，我係阿晴。陪你兜多個圈。', '海風電台，廣東歌，一路陪住你。'],
+      banter: [
+        '今晚最後一班船開咗喇。唔緊要，仲有我陪你。',
+        '聽眾問我，塞車聽咩好？梗係聽多首歌啦。',
+        '有人話碼頭嗰間茶餐廳，杯奶茶可以飲到天光。',
+        '頭先有朋友打電話嚟，想點首歌，送俾自己。',
+      ],
+      night: ['夜晚條橋咁靚，記住望路呀。', '夜咗喇，仲未瞓嘅朋友，你哋好呀。'],
+      rain: ['等雨停，聽首慢歌，冷靜吓先。', '窗出面落緊雨，我哋就聽歌啦。'],
+      chase: ['後面閃晒燈喎，聽首慢歌，冷靜吓先。', '喂，慢啲呀！邊個追住你呀？'],
+      gotAway: ['好彩趕得切。抖啖氣，聽歌啦。', '好喇，終於靜晒。今晚想聽咩歌呀？'],
+    },
+    front: ['下一首，係{artist}嘅{title}。', '一齊聽吓{artist}嘅{title}。', '送俾你，{title}。', '下一首，{artist}，{title}。', '一齊聽吓{artist}嘅{title}。', '送俾你，{title}。'],
+    back: ['頭先嗰首係{artist}嘅{title}。', '啱啱聽完{title}，{artist}。', '頭先嗰首，{title}。', '頭先嗰首係{artist}嘅{title}。', '啱啱聽完{title}，{artist}。', '啱啱聽完{title}。'],
+  },
   'NEON DRIVE 88.7': {
     dj: 'Lazer Lacey',
     voice: 'af_aoede',

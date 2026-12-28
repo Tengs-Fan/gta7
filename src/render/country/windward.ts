@@ -104,12 +104,12 @@ function galleries(g: GeoBuilder, glass: GeoBuilder, art: GeoBuilder, lamps: Geo
       prism(g, x, z, 0.011, 0.134, 4.416, 4.48, 8, BLUE);
     }
   }
-  const upper = mkRect(-3709, 5, -3679, 59);
+  const upper = mkRect(HALL_X - 15, PASSAGE_Z - 27, HALL_X + 15, PASSAGE_Z + 27);
   for (const [i, s] of sides(upper).entries()) facade(g, glass, s, 5.81, 9.7, i + 8, true);
   slab(g, CANOPY, 9.67, 9.91, BLUE);
   slab(g, CANOPY, 9.91, ROOF_Y, IVORY);
   // The skylight between the rows of masts. Its ends fit under the low ends of the fabric.
-  const skylight = mkRect(HALL_X - 11.5, 8.5, HALL_X + 11.5, 55.5);
+  const skylight = mkRect(HALL_X - 11.5, PASSAGE_Z - 23.5, HALL_X + 11.5, PASSAGE_Z + 23.5);
   slab(g, skylight, ROOF_Y, 11.96, BLUE);
   for (const s of sides(skylight)) {
     beam(g, s, 0, s.len, 11.78, 11.96, 0, 0.2, IVORY);
@@ -142,13 +142,13 @@ function inlay(g: GeoBuilder, lamps: GeoBuilder) {
   const h = y + 0.009;
   for (const s of [-1, 1]) {
     const z = PASSAGE_Z + s * 2.69;
-    g.flat(-3723.5, z - 0.052, -3658, z + 0.052, h, { kind: 'unit' }, BRASS);
-    for (let u = -3722; u < -3658; u += 3) {
+    g.flat(WINDWARD_DECK.minX + 0.5, z - 0.052, WINDWARD_DECK.maxX, z + 0.052, h, { kind: 'unit' }, BRASS);
+    for (let u = WINDWARD_DECK.minX + 2; u < WINDWARD_DECK.maxX; u += 3) {
       g.flat(u - 0.22, z - 0.13, u + 0.22, z + 0.13, h + 0.003, { kind: 'unit' }, BLUE);
       lamps.flat(u - 0.15, z - 0.064, u + 0.15, z + 0.064, h + 0.005, { kind: 'unit' }, WARM);
     }
   }
-  for (const x of [-3716, -3669]) {
+  for (const x of [HALL_X - 22, HALL_X + 25]) {
     const at = (i: number, r: number): V => [x + r * Math.sin(i * Math.PI / 16), h, PASSAGE_Z - r * Math.cos(i * Math.PI / 16)];
     for (let i = 0; i < 32; i++) face(g, at(i, 2.27), at(i, 2.38), at(i + 1, 2.38), at(i + 1, 2.27), up, i % 8 ? IVORY : BRASS);
     for (let i = 0; i < 32; i += 4) {
@@ -161,7 +161,8 @@ function inlay(g: GeoBuilder, lamps: GeoBuilder) {
 
 function lightWalk(view: CountryView) {
   const g = new GeoBuilder(true);
-  for (const x of [-3711, -3706, -3700, -3694, -3688, -3682, -3677]) {
+  for (const d of [-17, -12, -6, 0, 6, 12, 17]) {
+    const x = HALL_X + d;
     for (const z of [PASSAGE_Z - 2.7, PASSAGE_Z + 2.7]) {
       g.flat(x - 5.7, z - 5.7, x + 5.7, z + 5.7, y + 0.018, { kind: 'unit' }, WARM);
     }

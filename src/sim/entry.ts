@@ -54,7 +54,7 @@ export interface EntryPoint { x: number; z: number }
 export interface EntryRoute { side: 1 | -1; points: EntryPoint[]; length: number }
 
 /** The ground a walk to a door crosses. */
-export type EntryWorld = Pick<StaticWorld, 'groundHeight' | 'isFree' | 'waterDepth'>;
+export type EntryWorld = Pick<StaticWorld, 'groundHeight' | 'freeGround'>;
 
 /** What a search for an enterable vehicle looks at: the vehicles about and the world they stand in. */
 export interface EntryHost {
@@ -84,12 +84,12 @@ function entrySegmentClear(world: EntryWorld, p: Character, v: Vehicle, a: Entry
     { minX: -v.halfW - bodyMargin, maxX: v.halfW + bodyMargin, minZ: -v.halfL - bodyMargin, maxZ: v.halfL + bodyMargin })) return false;
   const distance = Math.hypot(b.x - a.x, b.z - a.z);
   const samples = Math.max(1, Math.ceil(distance / 0.2));
-  let ground = world.groundHeight(a.x, a.z);
+  let ground = world.groundHeight(a.x, a.z, p.pos.y);
   for (let i = 1; i <= samples; i++) {
     const x = a.x + (b.x - a.x) * i / samples;
     const z = a.z + (b.z - a.z) * i / samples;
-    const nextGround = world.groundHeight(x, z);
-    if (!world.isFree(x, z, p.radius, true) || world.waterDepth(x, z) > 1 || Math.abs(nextGround - ground) > MAX_STEP) return false;
+    const nextGround = world.freeGround(x, z, p.radius, true, false, ground);
+    if (nextGround === null || WATER_Y - nextGround > 1 || Math.abs(nextGround - ground) > MAX_STEP) return false;
     ground = nextGround;
   }
   return true;

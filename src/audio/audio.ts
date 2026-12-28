@@ -278,6 +278,7 @@ export class AudioEngine {
   private applyVolumes(): void {
     if (!this.mixer) return;
     this.mixer.setVolumes(this.volumes.master, this.volumes.music, this.volumes.sfx);
+    this.radio.setStreamMuted(!this.volumes.master || !this.volumes.music);
     if (!this.volumes.master || !this.volumes.sfx) this.stopLocationVoices();
   }
 
@@ -1591,8 +1592,11 @@ export class AudioEngine {
     this.radio.setWanted(inGame ? this.me(sim).wanted.level : 0);
     this.radio.setScene(sim.clock.hours, sim.weather.state.kind, !inGame || this.me(sim).down);
     const at = inGame && !pv ? this.me(sim).character.pos : null;
-    const receiver = live && !rails ? live.id : at && sim.world.places.home?.contains(at.x, at.z) ? 'home' : null;
-    this.radio.listenAt(receiver);
+    const passenger = live?.cedarLoop && live.passengers[0] === this.me(sim).character;
+    const receiver = live && !rails && !passenger ? live.id : at && sim.world.places.home?.contains(at.x, at.z) ? 'home' : null;
+    const privateCar = live?.spec.class === 'car' && !live.spec.police &&
+      live.kind !== 'bus' && live.kind !== 'ambulance' && live.kind !== 'firetruck';
+    this.radio.listenAt(receiver, privateCar);
     this.radio.update(dt, receiver !== null);
     this.subtitleTimer = Math.max(0, this.subtitleTimer - step);
     this.bigTimer = Math.max(0, this.bigTimer - step);

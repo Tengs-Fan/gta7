@@ -5,6 +5,8 @@ import { drawStamp } from './postmarks';
 const W = 1500, H = 800;
 const INK = '#19343f', SEA = '#27736d', RED = '#bd4737', PAPER = '#fff1d5';
 const number = (id: number) => String(id + 1).padStart(2, '0');
+// Both original tours carried the Saint-Azur imprint.
+const imprint = (id: number) => id < PACIFIC.first ? COAST.print : tourOf(id).print;
 
 type Photo = ImageBitmap | HTMLCanvasElement;
 
@@ -58,7 +60,7 @@ function clue(c: CanvasRenderingContext2D, id: number): void {
   const place = POSTCARDS[id];
   c.fillStyle = RED;
   c.font = 'bold 38px Rajdhani';
-  c.fillText('Nº ' + number(id) + '     /     ' + (tourOf(id) === PACIFIC ? PACIFIC.print : COAST.print), 82, 126);
+  c.fillText('Nº ' + number(id) + '     /     ' + imprint(id), 82, 126);
   c.fillStyle = INK;
   c.font = '84px Anton';
   c.fillText(place.title, 80, 284, 799);
@@ -104,7 +106,7 @@ function print(c: CanvasRenderingContext2D, id: number, photo: Photo, time: stri
   c.fillText(place.title, 34, 756);
   c.fillStyle = SEA;
   c.textAlign = 'right';
-  c.fillText('Nº ' + number(id) + '    /    ' + (tourOf(id) === PACIFIC ? PACIFIC.print : COAST.print), 1210, 756);
+  c.fillText('Nº ' + number(id) + '    /    ' + imprint(id), 1210, 756);
   c.textAlign = 'left';
   drawStamp(c, id, 1246, 50, 216);
   postmark(c, 1383, 346, 150, time);

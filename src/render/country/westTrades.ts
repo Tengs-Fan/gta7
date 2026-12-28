@@ -1,6 +1,7 @@
 // Southbank's shop fascias, hanging signs and awnings. The small subhead
 // on each fascia also helps distinguish two shops with the same window kit.
 import * as THREE from 'three';
+import type { V2 } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { WEST_BUILDINGS } from '../../world/country/westBlocks';
 import { BLUE_HOUR, HARBOUR_POLICE, SOUTH_CLINIC } from '../../world/country/westServices';
@@ -279,16 +280,30 @@ export class WestTrades {
     return i < 0 ? undefined : this.names[merchants.length + lobbies.length + i];
   }
 
-  trade(id: number, name?: string): ShopFront {
+  // Choose the fascia once when the street is built. Corner shops and their
+  // neighbours across a tilted junction can otherwise show the same name.
+  private readonly branches = merchants.map((): V2[] => []);
+
+  trade(id: number, door: V2, name?: string): ShopFront {
     if (name) return this.names.find(t => t.name === name)!;
-    return this.names[(id * 21 + 15) % merchants.length]!;
+    const first = (id * 21 + 15) % merchants.length;
+    let chosen = first, best = -1;
+    for (let i = 0; i < merchants.length; i++) {
+      const index = (first + i) % merchants.length;
+      let d = 110 * 110;
+      for (const p of this.branches[index]!) d = Math.min(d, (p.x - door.x) ** 2 + (p.z - door.z) ** 2);
+      if (d > best) { best = d; chosen = index; }
+      if (d === 110 * 110) break;
+    }
+    this.branches[chosen]!.push(door);
+    return this.names[chosen]!;
   }
 
   finish(view: CountryView): THREE.MeshStandardMaterial {
     const map = this.paint.texture(), emissiveMap = this.paint.texture(true);
     const mat = new THREE.MeshStandardMaterial({ name: 'southbank-lettering', map, emissiveMap, vertexColors: true,
       emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.68 });
-    view.city.kitTextures.push(map);
+    view.city.kitTextures.push(map, emissiveMap);
     view.city.materials.signs.push(mat);
     return mat;
   }

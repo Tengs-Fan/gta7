@@ -7,6 +7,7 @@ import { type InputDevice } from './glyphs';
 import type { MapImage } from './mapRender';
 import { showControls } from './screens/controls';
 import { showMap } from './screens/map';
+import { showDial } from './screens/dial';
 import { showPause } from './screens/pause';
 import { showSettings } from './screens/settings';
 import { showSlots, type SlotPickerMode } from './screens/slots';
@@ -158,6 +159,10 @@ export class Menus {
   /** A real course selection, including the player's saved bests, before entering a car. */
   showStreetRuns(): void {
     showStreetRuns(this.ctx);
+  }
+
+  showDial(): void {
+    showDial(this.ctx, true);
   }
 
   showPause(): void {

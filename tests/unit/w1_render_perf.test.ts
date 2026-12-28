@@ -46,11 +46,13 @@ vi.hoisted(() => {
 
 const CAMERA = new THREE.Layers();
 
-function cars(kind: VehicleKind, n: number): Array<{ v: Vehicle; view: VehicleView }> {
+const FLEETS = ['petrol', 'electric', 'mixed'] as const;
+function cars(kind: VehicleKind, n: number, fleet?: typeof FLEETS[number]): Array<{ v: Vehicle; view: VehicleView }> {
   const sim = makeSim();
   const out: Array<{ v: Vehicle; view: VehicleView }> = [];
   for (let i = 0; i < n; i++) {
     const v = sim.spawnVehicle(kind, i * 8, 0, 0);
+    if (fleet) v.isElectric = fleet === 'electric' || (fleet === 'mixed' && i % 2 === 1);
     const view = new VehicleView(kind);
     view.bind(v);
     view.sync(v, 1 / 60, 0, 0);
@@ -75,25 +77,30 @@ function frames(batches: VehiclePartBatches, list: Array<{ view: VehicleView }>,
 }
 
 describe('vehicle part batches', () => {
-  it('draw every car of a kind with the same few instanced meshes, one slot per live part', () => {
+  it.each(FLEETS)('draw %s sedans with the same few instanced meshes, one slot per live part', fleet => {
     const batches = new VehiclePartBatches();
-    const ten = cars('sedan', 10);
+    const ten = cars('sedan', 10, fleet);
     frame(batches, ten);
     const at10 = batches.counts;
-    const thirty = cars('sedan', 30);
+    const thirty = cars('sedan', 30, fleet);
     frame(batches, thirty);
     const at30 = batches.counts;
-    // Tyres, rims, and every head, tail and reverse lamp in one more draw. Revised (mission 3 cars, VAL-CAR-006):
-    // plus the shade under every car, one more instanced draw for all of them (it does not grow with the cars either).
-    // Revised (round 10): a near car's lenses are faces of its own fittings (vehicleLamps), drawn in the draw it had
-    // anyway; the lens batch draws far cars' lenses.
+    // Tyres, under-car shade, and one draw per rim design. A mixed
+    // fleet uses both designs but still draws every tyre together.
+    const mixed = fleet === 'mixed';
     expect(at30.meshes).toBe(at10.meshes);
-    expect(at30.meshes).toBe(3);
+    expect(at30.meshes).toBe(mixed ? 4 : 3);
+    expect(at30.instances).toBe(30 * 9);
     const s = ten[0]!.view.group;
     const tire = s.getObjectByName('tire') as THREE.Mesh;
     const rim = s.getObjectByName('rim') as THREE.Mesh;
     expect(batches.instancesOf(tire.geometry)).toBe(4 * 30);
-    expect(batches.instancesOf(rim.geometry)).toBe(4 * 30);
+    expect(batches.instancesOf(rim.geometry)).toBe(4 * (mixed ? 15 : 30));
+    if (mixed) {
+      const aero = ten[1]!.view.group.getObjectByName('rim') as THREE.Mesh;
+      expect(aero.geometry).not.toBe(rim.geometry);
+      expect(batches.instancesOf(aero.geometry)).toBe(4 * 15);
+    }
     // Cars removed from the frame hold no slots.
     frame(batches, thirty.slice(0, 3));
     expect(batches.instancesOf(tire.geometry)).toBe(12);
@@ -217,9 +224,9 @@ describe('vehicle part batches', () => {
     batches.dispose();
   });
 
-  it('keep a fixed set of lamp draws as the lights come up through dusk', () => {
+  it.each(FLEETS)('keep a fixed set of %s sedan draws as the lights come up through dusk', fleet => {
     const batches = new VehiclePartBatches();
-    const list = cars('sedan', 8);
+    const list = cars('sedan', 8, fleet);
     const sim = makeSim();
     let most = 0;
     let buckets = 0;
@@ -234,12 +241,10 @@ describe('vehicle part batches', () => {
       most = Math.max(most, batches.counts.meshes);
       buckets = Math.max(buckets, batches.counts.buckets);
     }
-    // Tyres, rims and one draw for every lamp, whatever state each is in. Revised (mission 3 cars): the lamps are lens
-    // shapes in a batch of their own, so the box parts' bucket stays empty on a sedan, and the shade under the cars is
-    // one more shared draw (5 buckets, 4 draws). Revised (round 10): near, the lenses are in each car's own fittings,
-    // lit by its fittings' state, so the lamps add no draw at all (4 buckets, 3 draws).
-    expect(most).toBe(3);
-    expect(buckets).toBe(4);
+    // Near lenses light up within the fittings, adding no draw. The
+    // only extra bucket in a mixed fleet is the second rim design.
+    expect(most).toBe(fleet === 'mixed' ? 4 : 3);
+    expect(buckets).toBe(fleet === 'mixed' ? 5 : 4);
     batches.dispose();
   });
 });
@@ -262,7 +267,7 @@ describe('vehicle draw structure', () => {
   it('far cars draw nothing of their own: bodies, glass and fittings join their kind batches with the paint per car', () => {
     const batches = new VehiclePartBatches();
     for (const kind of ['sedan', 'police', 'taxi', 'bus'] as const) {
-      const list = cars(kind, 3);
+      const list = cars(kind, 3, kind === 'sedan' || kind === 'taxi' ? 'mixed' : 'petrol');
       list.forEach(({ v, view }, i) => {
         v.color = [0xc0392b, 0x2e86c1, 0xf1c40f][i]!;
         view.setDistant(true);

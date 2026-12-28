@@ -63,17 +63,27 @@ function sheet(): THREE.CanvasTexture {
   return t;
 }
 
+type Region = readonly [number, number, number, number];
+export interface StopPrint {
+  atlas: THREE.CanvasTexture;
+  plates: Array<{ flag: Region; map: Region; transfer: { front: Region; back: Region } | null }>;
+}
+
 export class BusStopSigns {
   readonly mesh: THREE.Mesh;
   /** By lamp post: its vertices, and their places while they are gone. */
   private readonly of = new Map<number, { from: number; to: number; gone: Float32Array | null }>();
 
-  constructor(stops: readonly BusStop[]) {
+  constructor(stops: readonly BusStop[], print?: StopPrint) {
+    const map = print?.atlas ?? sheet();
+    const { width, height } = map.image;
+    const metal: Region = print ? [1, 577, 3, 579] : [300, 250, 310, 260];
     const pos: number[] = [];
     const normal: number[] = [];
     const uv: number[] = [];
     const index: number[] = [];
-    for (const s of stops) {
+    for (const [i, s] of stops.entries()) {
+      const art = print?.plates[i];
       const from = pos.length / 3;
       // Out over the pavement, and along the kerb.
       const o = [-Math.sin(s.rot), -Math.cos(s.rot)] as const;
@@ -85,7 +95,7 @@ export class BusStopSigns {
           p.forEach(([du, dv, y], i) => {
             pos.push(s.x + u[0] * du + v[0] * dv, s.y + y, s.z + u[1] * du + v[1] * dv);
             normal.push(...n);
-            uv.push((i === 0 || i === 3 ? x0 : x1) / 640, 1 - (i < 2 ? t1 : t0) / 384);
+            uv.push((i === 0 || i === 3 ? x0 : x1) / width, 1 - (i < 2 ? t1 : t0) / height);
           });
           // Whichever way round faces along `n`.
           const e = (i: number, j: number) => [0, 1, 2].map((k) => pos[(at + i) * 3 + k]! - pos[(at + j) * 3 + k]!);
@@ -99,14 +109,20 @@ export class BusStopSigns {
         const [l, m] = right ? [u0, u1] : [u1, u0];
         quad([[l, v1, y0], [m, v1, y0], [m, v1, y1], [l, v1, y1]], [v[0], 0, v[1]], r);
         quad([[m, v2, y0], [l, v2, y0], [l, v2, y1], [m, v2, y1]], [-v[0], 0, -v[1]], back);
-        const metal = [300, 250, 310, 260] as const;
         quad([[u1, v2, y0], [u1, v1, y0], [u1, v1, y1], [u1, v2, y1]], [u[0], 0, u[1]], metal);
         quad([[u0, v2, y0], [u0, v1, y0], [u0, v1, y1], [u0, v2, y1]], [-u[0], 0, -u[1]], metal);
+        if (art) {
+          quad([[u0, v2, y0], [u1, v2, y0], [u1, v1, y0], [u0, v1, y0]], [0, -1, 0], metal);
+          quad([[u0, v2, y1], [u1, v2, y1], [u1, v1, y1], [u0, v1, y1]], [0, 1, 0], metal);
+        }
       };
       const line = (s.line - 1) % LINES;
-      plate(o, a, POST + FLAG.off, POST + FLAG.off + FLAG.w, 0, 0.012, FLAG.y0, FLAG.y1, [line * 128, 0, line * 128 + 128, 192]);
-      for (const y of [FLAG.y0 + 0.08, FLAG.y1 - 0.12]) plate(o, a, -POST - 0.012, POST + FLAG.off, 0, POST + 0.008, y, y + 0.04, [300, 250, 310, 260]);
-      plate(a, o, -CASE.w / 2, CASE.w / 2, POST + 0.035, 0.03, CASE.y0, CASE.y1, [0, 192, 128, 384], [300, 250, 310, 260]);
+      plate(o, a, POST + FLAG.off, POST + FLAG.off + (art ? 0.64 : FLAG.w), 0, 0.012, FLAG.y0, art ? 3.26 : FLAG.y1, art?.flag ?? [line * 128, 0, line * 128 + 128, 192]);
+      for (const y of [FLAG.y0 + 0.08, FLAG.y1 - 0.12]) plate(o, a, -POST - 0.012, POST + FLAG.off, 0, POST + 0.008, y, y + 0.04, metal);
+      plate(a, o, -CASE.w / 2, CASE.w / 2, POST + 0.035, 0.03, CASE.y0, CASE.y1, art?.map ?? [0, 192, 128, 384], metal);
+      if (art?.transfer) {
+        plate(a, o, -1.05, 1.05, 0, POST + 0.025, 3.48, 4, art.transfer.front, art.transfer.back);
+      }
       this.of.set(s.prop, { from, to: pos.length / 3, gone: null });
     }
     const geo = new THREE.BufferGeometry();
@@ -114,7 +130,7 @@ export class BusStopSigns {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(index);
-    this.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: sheet(), roughness: 0.5, metalness: 0.1 }));
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.5, metalness: 0.1 }));
     this.mesh.name = 'bus-stop-signs';
     this.mesh.receiveShadow = true;
   }

@@ -1,7 +1,8 @@
 // One batch for the weathered ironwork and wayfinding on Cedar Pier.
 import * as THREE from 'three';
 import { WATER_Y } from '../../world/constants';
-import { CEDAR_LANDING, CEDAR_PIER, CEDAR_PIER_HEAD, QUAY } from '../../world/country/harbour';
+import { CEDAR_LANDING, CEDAR_PIER, CEDAR_PIER_HEAD } from '../../world/country/harbour';
+import { HARBOUR_FRONT } from '../../world/country/downtown';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, type RGB } from '../geo';
 import type { CountryView } from './index';
@@ -57,7 +58,7 @@ export function buildCedarPier(view: CountryView): void {
   }
   for (const bx of [edge + 0.32, maxX - 0.32]) for (const bz of [minZ + 0.55, maxZ - 0.55]) bollard(bx, bz);
   // Two sets of marks, one at the market entrance and one at the berth itself.
-  stencil(g, QUAY.minX - 4, y + 0.008, z);
+  stencil(g, HARBOUR_FRONT - 4, y + 0.008, z);
   stencil(g, edge + 3.1, y + 0.008, z);
   for (const s of [-1, 1]) {
     bollard(edge + 0.3, z + s * 3.65);

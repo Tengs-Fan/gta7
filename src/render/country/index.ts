@@ -44,6 +44,7 @@ import { buildKestrelLodge } from './kestrelLodge';
 import { LODGE } from '../../world/country/kestrelRoute';
 import { buildBridge } from './bridge';
 import { buildWestPlaza } from './westPlaza';
+import { buildServiceBays } from './serviceBays';
 import { buildHarbour } from './harbour';
 import { buildMeridian } from './meridian';
 import { buildHall } from './tideglassHall';
@@ -102,7 +103,7 @@ export class CountryView {
   /** What moves or follows the camera (the crops round it, the windpump's wheel): no cells. */
   readonly moving = new THREE.Group();
   /** The reflector posts along the roads, whose glows the renderer asks for each frame. */
-  readonly reflectors: Reflectors;
+  reflectors!: Reflectors;
   private readonly visibility = new StaticVisibility();
   /** The ground's cells, each drawn by its near or its far meshes (addCell). */
   private readonly cells: GroundCell[] = [];
@@ -110,28 +111,28 @@ export class CountryView {
   private readonly flowerCells: Array<{ mesh: THREE.Mesh; bounds: THREE.Box3; kind: FlowerKind }> = [];
   private flowerRing: FlowerRing = FLOWER_RING.high;
   private vergeRing: number = VERGE_RING.high;
-  readonly farms: FarmsView;
-  readonly fields: FieldsView;
+  farms!: FarmsView;
+  fields!: FieldsView;
   /** The crows, the dairy's dog, the crop-duster, the combine and the balloon: the renderer drives it each frame (life/index.ts). */
-  readonly life: CountryLife;
+  life!: CountryLife;
   /** Sunset Vineyard, the Lazy Q Ranch and the ruin on the Willow Knoll (valley.ts). */
-  readonly valley: ValleyView;
+  valley!: ValleyView;
   /** The ranch's horses and sheep (ranch.ts). */
-  readonly ranch: RanchView;
+  ranch!: RanchView;
   /** The wildflowers' material, which the verges' tufts share, and whether High's own layers are built (setTier). */
-  private readonly flowers: THREE.Material;
+  private flowers!: THREE.Material;
   private highBuilt = false;
   /**
    * The lake's stones' material, made with the county though the stones are not: the renderer hands the county's wet
    * materials to the headlights before it chooses a tier.
    */
-  private readonly stone: THREE.Material;
+  private stone!: THREE.Material;
   /** The land's materials (land.ts: the grass and the lake's shore), their detail compiled by tier. */
   readonly land: THREE.Material[] = [];
   /** What grows where (land.ts), from the ground's building. */
   landMap!: LandMap;
   /** The standing grass round the camera, High only. */
-  private readonly meadow: Meadow;
+  private meadow!: Meadow;
   /** The large sheets that first appear together on the western approach. */
   private readonly harbourMaps: THREE.Texture[] = [];
   private harbourIndex = 0;
@@ -141,13 +142,15 @@ export class CountryView {
   /** What the places animate each frame: Moo-Moo's neon cow, the drive-in's screen, the saucer's beacon. */
   private readonly animated: Array<(night: number, time: number, sim: ViewState | null, cam: Camera) => void> = [];
   /** The campground's fire: the renderer lends it the effects (Campfire.sync). */
-  readonly camp: Campfire;
-  readonly lodgeFire?: LodgeFire;
-  readonly tracks?: KestrelTracks;
+  camp!: Campfire;
+  lodgeFire?: LodgeFire;
+  tracks?: KestrelTracks;
   grove?: GroveWindow;
-  readonly cliff?: CliffView;
+  cliff?: CliffView;
   /** The drive-in's cars flash their lights at a horn (driveInShush). */
-  readonly shush: (time: number) => void;
+  shush!: (time: number) => void;
+  /** As for CityView, the renderer can paint progress between the largest batches. */
+  readonly building: Generator<number, void>;
 
   constructor(
     readonly world: StaticWorld,
@@ -159,6 +162,7 @@ export class CountryView {
     readonly software = false,
     sea?: SeaUniforms,
     readonly roadside?: FallingPosts,
+    inSteps = false,
   ) {
     this.group.name = 'country';
     this.moving.name = 'country-moving';
@@ -166,9 +170,17 @@ export class CountryView {
     buildCountryGround(this);
     buildCountryRoads(this);
     buildBridge(this);
+    this.building = this.finish(wind, sea);
+    if (!inSteps) while (!this.building.next().done);
+  }
+
+  private *finish(wind: WindUniforms, sea?: SeaUniforms): Generator<number, void> {
+    const { world, city } = this;
+    yield 0.12;
     if (world.layout.plan.name === 'lakefront') {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
       buildHarbour(this);
+      yield 0.43;
       this.animated.push(buildMeridian(this));
       this.animated.push(buildWestPlaza(this), buildLakeMail(this), buildMailRound(this), buildCountryLetters(this));
       buildPilotRock(this);
@@ -197,6 +209,7 @@ export class CountryView {
       }
     }
     buildHills(this);
+    yield 0.69;
     this.stone = rockMaterial(this);
     this.reflectors = new Reflectors(this);
     buildPoles(this);
@@ -212,6 +225,7 @@ export class CountryView {
     this.valley.lit.push(attractions.material as THREE.MeshStandardMaterial);
     const kit = new PlacesKit();
     this.animated.push(buildTown(this, kit));
+    this.animated.push(buildServiceBays(this));
     const driveIn = buildDriveIn(this, kit);
     this.animated.push(driveIn.update);
     this.shush = driveIn.shush;

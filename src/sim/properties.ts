@@ -11,6 +11,7 @@ import { registerCompletion } from './completion';
 import { registerStatRow } from './statRows';
 import type { Vehicle } from './entities';
 import { applyMods, customsRefusal, MAX_MOD_LEVEL, MOD_CATEGORIES, setMods, type ModLevels } from './mods';
+import { canBeElectric, savedEnergy } from './energy';
 import { isOwnCar } from './ownCar';
 import type { Progress } from './progress';
 import { registerSaveCodec } from './saveExt';
@@ -259,6 +260,8 @@ registerSystem({
 export interface StoredCarRecord extends ModLevels {
   kind: VehicleKind;
   color: number;
+  isElectric: boolean;
+  energy: number;
 }
 
 interface GarageSave {
@@ -294,7 +297,8 @@ export function parseGarage(raw: unknown): GarageSave | undefined {
       const kind = e.kind;
       if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(VEHICLE_SPECS, kind)) continue;
       const color = typeof e.color === 'number' && Number.isInteger(e.color) && e.color >= 0 && e.color <= 0xffffff ? e.color : VEHICLE_SPECS[kind as VehicleKind].colors[0]!;
-      cars.push({ kind: kind as VehicleKind, color, ...savedModLevels(e) });
+      const isElectric = e.isElectric === true && canBeElectric(kind as VehicleKind);
+      cars.push({ kind: kind as VehicleKind, color, isElectric, energy: savedEnergy(e.energy), ...savedModLevels(e) });
       if (cars.length >= GARAGE_SLOTS) break;
     }
   }
@@ -306,7 +310,7 @@ registerSaveCodec<GarageSave>({
   serialize: (sim) => {
     const s = propertyState(sim.progress);
     if (!s.garage) return undefined;
-    return { owned: true, cars: storedCars(sim).map((v) => ({ kind: v.kind, color: v.color, engine: v.mods.engine, brakes: v.mods.brakes, tyres: v.mods.tyres })) };
+    return { owned: true, cars: storedCars(sim).map(v => ({ kind: v.kind, color: v.color, isElectric: v.isElectric, energy: v.energy, ...v.mods })) };
   },
   parse: parseGarage,
   apply: (sim, value) => {
@@ -317,6 +321,8 @@ registerSaveCodec<GarageSave>({
       // The fire engine and buses from older saves extend into the aisle. Keep the nose on the stop line.
       const back = Math.max(0, (VEHICLE_SPECS[c.kind].length - CARPORT.bayLength) / 2);
       const v = sim.spawnVehicle(c.kind, bay.x - Math.sin(bay.heading) * back, bay.z - Math.cos(bay.heading) * back, bay.heading, c.color);
+      v.energy = savedEnergy(c.energy);
+      v.isElectric = c.isElectric === true;
       setMods(v, c);
       applyMods(v);
       store(sim, v);

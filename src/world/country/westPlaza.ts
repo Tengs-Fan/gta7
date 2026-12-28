@@ -3,16 +3,16 @@
 import type { StaticGrid } from '../colliders';
 import { CURB_H } from '../constants';
 import { addProp, mkRect, type CityLayout } from '../layout';
-import { WEST_BLOCKS } from './westCity';
+import { GROVE_RECT, MARKET_RECT } from './southParcels';
 
 const X = -3496, Z = 804;
 export const MARKET = {
-  x: X, z: Z, rect: WEST_BLOCKS[2]!.build,
+  x: X, z: Z, rect: MARKET_RECT,
   clock: { x: X, y: 16.65, z: Z - 22 },
   photo: { x: X, z: 762, heading: 0 },
   job: { x: X - 8, z: 776, heading: 0 },
 } as const;
-export const MARKET_PARK = WEST_BLOCKS[15]!.build;
+export const MARKET_PARK = GROVE_RECT;
 const sides = [-1, 1] as const;
 
 export const MARKET_ROOFS = [

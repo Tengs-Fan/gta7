@@ -128,8 +128,8 @@ describe('the police dispatcher', () => {
     if (w.layout.plan.name !== 'lakefront') return;
     for (const [x, z, name] of [
       [202, -164, 'East Elm'], [-3318, 116, 'Cedar Harbour'], [-3148, 116, 'Cedar Narrows Bridge'],
-      [-3775, 122, 'Cedar Pier'], [-3440, -218, 'Raven Head'], [-3480, 319, 'Glass Inlet'],
-      [-3480, 392, 'Kiln Point'], [-3402, 321, 'Marine Works'],
+      [-3955, 62, 'Cedar Pier'], [-3440, -218, 'Raven Head'], [-3480, 319, 'Glass Inlet'],
+      [-3480, 392, 'Kiln Point'], [-3383, 321, 'Marine Works'],
     ] as const) {
       expect(w.zoneName(x, z)).toBe(name);
       expect(spoken(name)).toBe(phraseWords(name).join(' '));

@@ -10,6 +10,7 @@ import { BRIDGE_BOX, KESTREL, KESTREL_BOX, KESTREL_BRIDGE } from '../../world/co
 import { INLET_BOX } from '../../world/country/inlet';
 import { RIVET_Z, SOUTHBANK, WEST_BOX } from '../../world/country/westCity';
 import { RAVEN_BOX } from '../../world/country/raven';
+import { HARBOUR_FRONT } from '../../world/country/downtown';
 import { QUAY } from '../../world/country/harbour';
 import { clamp } from '../../core/math';
 import { WHEEL_GESTURE_GAP, WHEEL_STEP } from '../../input/input';
@@ -333,17 +334,17 @@ export function showMap(menus: MenuCtx, onClose?: () => void): void {
   // Start close to the explored streets. With mist off, fit the city or the player's western district.
   const cx0 = (b.landMinX + b.beachEndX) / 2;
   const cz0 = (b.landMinZ + b.landMaxZ) / 2;
-  const atHarbour = west && district !== CROWN && start.x <= INLET_BOX.maxX;
+  const atHarbour = west && district !== CROWN && (start.x <= INLET_BOX.maxX || district === SOUTHBANK);
   const atSouthbank = district === SOUTHBANK;
   const atPilot = district === PILOT_ROCK;
   const aboard = sim.activities.job?.kind === 'coastalFerry' && sim.activities.job.hop;
-  const atPier = atHarbour && !atPilot && !atSouthbank && start.x < QUAY.minX && start.z >= 0 && start.z <= QUAY.maxZ;
+  const atPier = atHarbour && !atPilot && !atSouthbank && start.x < HARBOUR_FRONT && start.z >= 0 && start.z <= QUAY.maxZ;
   // The northern edge of Raven Head lies at the same latitude as the bridge landing.
   const atKestrel = district === KESTREL || district === KESTREL_BRIDGE;
   // Show the whole climb and bridge with room below the approach for the controls.
   const homeX = aboard || atPier ? (PILOT_BOX.minX + QUAY.maxX) / 2 : atPilot ? (PILOT_BOX.minX + PILOT_BOX.maxX) / 2 : atKestrel ? (KESTREL_BOX.minX + KESTREL_BOX.maxX) / 2
     : atSouthbank ? (WEST_BOX.minX + WEST_BOX.maxX) / 2
-    : atHarbour ? (QUAY.minX + QUAY.maxX) / 2 : inland ? start.x : cx0;
+    : atHarbour ? (HARBOUR_FRONT + QUAY.maxX) / 2 : inland ? start.x : cx0;
   const homeZ = aboard ? (HOP_STOPS[2].z + HOP_STOPS[0].z) / 2 : atPier ? 212 : atPilot ? (PILOT_BOX.minZ + PILOT_BOX.maxZ) / 2 : atKestrel ? (KESTREL_BOX.minZ + BRIDGE_BOX.maxZ + 70) / 2
     : atSouthbank ? (WEST_BOX.minZ + WEST_BOX.maxZ + 70) / 2
     : atHarbour ? (RAVEN_BOX.minZ + RIVET_Z + 70) / 2 : inland ? start.z : cz0;

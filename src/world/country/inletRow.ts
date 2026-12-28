@@ -5,7 +5,7 @@ import { CURB_H } from '../constants';
 import type { Rect } from '../layout';
 
 // West edge, east edge, south edge. The gap is the Raven Head road.
-export const INLET_LAWNS = [[-3636, -3601, 3], [-3601, -3513, -16], [-3503, -3412, -16], [-3412, -3271, 3]] as const;
+export const INLET_LAWNS = [[-3612, -3601, 2], [-3601, -3513, -16], [-3503, -3420, -16]] as const;
 
 export const MARINER = { minX: -3495, minZ: -12, maxX: -3471, maxZ: 5, h: 15.8 };
 export const BOX_OFFICE = { x: (MARINER.minX + MARINER.maxX) / 2, z: MARINER.maxZ + 1, price: 7 };

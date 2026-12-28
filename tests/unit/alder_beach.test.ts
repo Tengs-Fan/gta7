@@ -7,6 +7,7 @@ import { CURB_H, WATER_Y } from '../../src/world/constants';
 import {
   ALDER_LOGS, ALDER_STANDS, BEACH_MATS, BEACH_SECTIONS, beachSection, onAlderSand,
 } from '../../src/world/country/alderBeach';
+import { ALDER_POOL } from '../../src/world/country/westCoast';
 import { SOUTHBANK } from '../../src/world/country/westCity';
 import { input, step, teleport, world } from './helpers';
 
@@ -66,6 +67,26 @@ describe('Alder Beach', () => {
     expect(sim.player.state).toBe('normal');
     expect(sim.player.pos.y).toBeCloseTo(CURB_H);
     expect(w.zoneName(sim.player.pos.x, sim.player.pos.z)).toBe(SOUTHBANK);
+  });
+
+  it('lets the player swim the full length of Alder Baths and climb onto the far deck', () => {
+    const sim = new Sim({ world: w, seed: 2, ambient: false, police: false });
+    const { minX, maxX, minZ } = ALDER_POOL;
+    const lane = minZ + 2.9 * 2.5;
+    teleport(sim, minX - 1.2, lane);
+    const go = input({ moveZ: 1, cameraYaw: Math.PI / 2 });
+    let first = Infinity, last = -Infinity;
+    for (let k = 0; k < 2400 && sim.player.pos.x < maxX + 0.4; k++) {
+      sim.update(1 / 60, go);
+      if (sim.player.state !== 'swimming') continue;
+      first = Math.min(first, sim.player.pos.x);
+      last = sim.player.pos.x;
+    }
+    expect(first).toBeLessThan(minX + 2);
+    expect(last).toBeGreaterThan(maxX - 0.3);
+    expect(sim.player.state).toBe('normal');
+    expect(sim.player.pos.y).toBeCloseTo(CURB_H);
+    expect(sim.player.pos.z).toBeCloseTo(lane);
   });
 
   it('seats visitors on the outer logs and lets them walk away along the dry sand', () => {

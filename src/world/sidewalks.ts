@@ -9,6 +9,7 @@ import type { CityShape, Face } from './cityShape';
 import { PED_INSET, WATER_Y } from './constants';
 import { INLET_BOX } from './country/inlet';
 import { KESTREL_BOX } from './country/kestrel';
+import { INLET_ROADS } from './country/inletRoads';
 import { QUAY } from './country/harbour';
 import { WEST_BOX, WEST_ROADS } from './country/westCity';
 import { countryGround } from './country';
@@ -275,7 +276,7 @@ export class SidewalkGraph {
     const ground = (x: number, z: number) => x < b.landMinX && (!!headlandAt(layout, x, z) || countryGround(country, x, z) > WATER_Y);
     const ends = new Map<number, number[]>();
     for (const { road, nodes } of roads.outerRoads) {
-      if (road.pts[0]! <= QUAY.maxX || WEST_ROADS.includes(road)) continue; // The harbour has pavements on both sides.
+      if (road.pts[0]! <= QUAY.maxX || WEST_ROADS.includes(road) || INLET_ROADS.includes(road)) continue; // The harbour has pavements on both sides.
       const side = road.width / 2 + VERGE_OUT;
       const pts: Array<{ x: number; z: number; junction: number }> = [];
       for (let k = 0; k < nodes.length; k++) {

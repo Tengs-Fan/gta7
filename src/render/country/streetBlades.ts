@@ -1,7 +1,7 @@
 // Cross-street names on the signal poles, above the near red and below the
 // arm. Use the road graph so the signs agree with both the HUD and the map.
 import * as THREE from 'three';
-import { QUAY } from '../../world/country/harbour';
+import { onDowntown } from '../../world/country/downtown';
 import { INLET_BOX } from '../../world/country/inlet';
 import { WEST_BOX } from '../../world/country/westCity';
 import { rectContains, type Prop } from '../../world/layout';
@@ -11,7 +11,7 @@ import { canvas, toTexture } from '../textures/misc';
 
 export function crossStreet(roads: RoadNetwork, pole: Prop) {
   const { x, z } = roads.nodes[pole.node]!;
-  if (!rectContains(QUAY, x, z) && !rectContains(INLET_BOX, x, z) && !rectContains(WEST_BOX, x, z)) return;
+  if (!onDowntown(x, z) && !rectContains(INLET_BOX, x, z) && !rectContains(WEST_BOX, x, z)) return;
   const street = roads.laneFrom(pole.node, ((pole.dir + 1) % 4) as Dir, 0) ?? roads.laneFrom(pole.node, ((pole.dir + 3) % 4) as Dir, 0);
   if (!street) return;
   return { name: street.line.name, district: z === 16 ? 'inlet' : z >= WEST_BOX.minZ ? 'south' : 'cedar' };

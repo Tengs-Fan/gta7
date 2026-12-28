@@ -2,7 +2,7 @@
 // Western autosaves (for example, a finish at Raven Head) resume here too.
 import { FALLS_BRIDGE } from '../world/country/fallsWalk';
 import { CROWN } from '../world/country/crown';
-import { HARBOUR, harbourZone } from '../world/country/harbour';
+import { HARBOUR, WEST_HOTEL, harbourZone } from '../world/country/harbour';
 import { GLASS_INLET, KILN_POINT } from '../world/country/inlet';
 import { capstanDoor } from '../world/country/inletRow';
 import { RAVEN } from '../world/country/raven';
@@ -13,7 +13,7 @@ import type { Marker } from './interactions';
 import { registerSaveCodec } from './saveExt';
 
 export const WEST_END: Marker = {
-  id: 'west_end', kind: 'save', blip: 'safehouse', ref: 'west_end', x: -3597.3, z: 144.85,
+  id: 'west_end', kind: 'save', blip: 'safehouse', ref: 'west_end', x: WEST_HOTEL.minX - 1.3, z: (WEST_HOTEL.minZ + WEST_HOTEL.maxZ) / 2,
   radius: 1.5, label: 'Press E to save at the West End Hotel', color: 0x55ccff,
 };
 

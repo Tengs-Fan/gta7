@@ -110,6 +110,16 @@ export interface DriveParams extends EngineParams {
   treadLevel: number;
 }
 
+export type MotorKey = VehicleKind | 'electric';
+
+/** One smooth motor whine with a higher inverter overtone. It runs on the
+ * same oscillator as a combustion engine, including in the traffic pool. */
+export function motorWave(kind: MotorKey, harmonics: number, road = true): { real: Float32Array; imag: Float32Array } {
+  if (kind !== 'electric') return engineWave(engineProfile(kind), harmonics, road);
+  const imag = new Float32Array([0, 0.72, 0.26, 0.06, 0.13, 0, 0.045]);
+  return { real: new Float32Array(imag.length), imag };
+}
+
 /** The player's engine, intake and road contact. Reuses the same output as the player switches vehicles. */
 export function driveParams(v: Vehicle, soft: boolean, out?: DriveParams): DriveParams {
   const o = out ?? ({} as DriveParams);
@@ -136,6 +146,17 @@ export function driveParams(v: Vehicle, soft: boolean, out?: DriveParams): Drive
   o.treadLevel = road && !v.airborne ? Math.sqrt(roll) * (soft ? 0.24 : 0.09) : 0;
   o.roar *= v.airborne ? 0 : road ? 0.9 : 1;
   o.wind *= road ? 0.9 : 1;
+  if (v.isElectric) {
+    // A fixed reduction drive follows wheel speed, including in reverse.
+    // Keep tyre and wind sounds, mute the combustion layers even at idle.
+    const speed = Math.min(65, Math.abs(v.forwardSpeed));
+    o.rpm = speed * 195;
+    o.cycleHz = 97 + speed * 16;
+    o.level = smoothstep(0.02, 1.5, speed) * (0.014 + 0.044 * th + 0.009 * roll);
+    o.lowpassHz = Math.min(LOWPASS_MAX_HZ, 580 + 60 * speed);
+    o.firingHz = o.jitterHz = o.wanderHz = o.pressure = 0;
+    o.intakeDepth = o.intakeLevel = o.exhaustLevel = 0;
+  }
   return o;
 }
 

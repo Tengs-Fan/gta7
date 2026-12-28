@@ -33,6 +33,7 @@ import { MailScope } from './ui/mailScope';
 import { leaveShot } from './sim/letters/conversation';
 import { trackedMail } from './sim/letters/state';
 import { mailOffer, matchMail, trackMail } from './sim/letters/journey';
+import { serviceStation } from './sim/energy';
 import { LookoutOverlay } from './ui/widgets/lookout';
 import { ScopeOverlay } from './ui/widgets/scope';
 import { MapImage } from './ui/mapRender';
@@ -192,6 +193,7 @@ export class Game {
   private nextFrameAt = 0;
   /** The radio's song count the HUD last showed. */
   private songSerial = 0;
+  private dialSerial = 0;
   /** The phone's text log, its incoming calls and the HUD card that shows one ringing. */
   readonly phoneLog = new PhoneLog();
   readonly calls = new PhoneCalls();
@@ -209,17 +211,18 @@ export class Game {
    * What takes long to make: the city and its pictures. Yields how much of it is done, 0 to 1, whenever the page may
    * draw; made in one go it kept Firefox from answering for up to a minute.
    */
-  static *makeParts(canvas: HTMLCanvasElement): Generator<number, GameParts> {
+  static *makeParts(canvas: HTMLCanvasElement, preparedWorld?: StaticWorld): Generator<number, GameParts> {
     const settings = loadSettings();
     yield 0;
-    const world = new StaticWorld();
+    const world = preparedWorld ?? new StaticWorld();
     yield 0.05;
     const mapImage = new MapImage(world);
     const gpu = probeGpu();
     const autoTier = pickTier({ renderer: gpu.renderer, ...displayInfo() });
     const quality = settings.quality === 'auto' ? autoTier : settings.quality;
     const renderer = new GameRenderer(canvas, world, { quality, fov: settings.fov, gpu, inSteps: true });
-    for (const done of renderer.building) yield 0.05 + 0.95 * done;
+    // The map and graphics setup have completed by the renderer's first yield.
+    for (const done of renderer.building) yield 0.1 + 0.9 * done;
     return { settings, world, mapImage, autoTier, renderer };
   }
 
@@ -359,6 +362,7 @@ export class Game {
           : 'Start a new game? All three slots hold a save: this game will not autosave until you save it at the safehouse and choose a slot.';
       },
       resume: this.guard(() => this.resume()),
+      carRadio: () => this.audio.radio.inVehicle ? this.audio.radio : undefined,
       photo: () => {
         const session = this.renderer.beginPhoto();
         const visible = this.hud.visible;
@@ -880,9 +884,12 @@ export class Game {
     const radio = this.audio.radio;
     if (radio.inVehicle && ui.radioNext) this.hud.showRadio(radio.next());
     if (radio.inVehicle && ui.radioPrev) this.hud.showRadio(radio.prev());
-    if (radio.songSerial === this.songSerial) return;
+    const entering = this.dialSerial !== radio.dialSerial;
+    this.dialSerial = radio.dialSerial;
+    if (radio.songSerial === this.songSerial && !entering) return;
     this.songSerial = radio.songSerial;
-    if (radio.playing) this.hud.showRadio(radio.stationName, radio.nowPlaying);
+    if (radio.playing || (entering && radio.inVehicle && radio.tuned))
+      this.hud.showRadio(radio.stationName, radio.nowPlaying, entering && radio.inVehicle);
   }
 
   /** The knob of the radio in the player's flat: on, then from station to station, then off. */
@@ -980,6 +987,11 @@ export class Game {
       this.keyScreen = { screen: this.menus.top, press: this.input.screenKeyPress };
       return;
     }
+    if (fi.ui.radioDial && this.audio.radio.inVehicle) {
+      this.suspendPlay();
+      this.menus.showDial();
+      return;
+    }
     if (fi.ui.phone && this.phoneKey()) return;
     if (fi.ui.camera) cam.cameraKey(this.sim);
     this.radioKeys(fi.ui);
@@ -1023,9 +1035,9 @@ export class Game {
     this.flushAutosave();
     this.perf.simMs = performance.now() - ts;
     this.input.inVehicle = !!sim.player.vehicle;
-    // At a delivery slot the scooter gets the same fresh E / D-pad up
-    // press as a dialogue skip. A held horn never posts a letter.
-    this.input.skipLine = sim.missions.lineSkippable || (sim.player.vehicle?.spec.class === 'bike' &&
+    // A fresh E / D-pad up press handles a pump or letter slot. A held
+    // horn never posts a letter or spends the driver's cash.
+    this.input.skipLine = sim.missions.lineSkippable || !!serviceStation(sim.world, sim.players[0]!) || (sim.player.vehicle?.spec.class === 'bike' &&
       !!mailOffer(sim, sim.players[0]!)?.accept);
     this.input.exitAtStake = exitAtStake(sim);
     // The sim decides whether the player can aim (not while swimming, knocked down or climbing in).
@@ -1218,6 +1230,9 @@ export class Game {
     } else if (fi.ui.map) {
       this.openMap();
       this.keyScreen = { screen: this.menus.top, press: this.input.screenKeyPress };
+    } else if (fi.ui.radioDial && this.audio.radio.inVehicle) {
+      this.suspendPlay();
+      this.menus.showDial();
     } else if (fi.ui.phone) {
       // No phone in multiplayer: its key lists the room's players (the screen says the phone is single-player only).
       this.suspendPlay();
@@ -1242,7 +1257,7 @@ export class Game {
     const p = me.character;
     this.input.inVehicle = !!p.vehicle;
     this.input.exitAtStake = false;
-    this.input.skipLine = false;
+    this.input.skipLine = !this.mpOverlay.inRace && !!serviceStation(m.world, me);
     const aiming = p.aimZoom && !p.vehicle;
     const tr = performance.now();
     this.renderer.render(dt, aiming && inp !== null);

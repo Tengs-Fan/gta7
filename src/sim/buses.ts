@@ -12,6 +12,7 @@ import { LANE_W } from '../world/constants';
 import { hashInts } from '../world/layout';
 import { type Lane, laneAlong, laneDX, laneDZ, laneHeading, laneRight, laneX, laneZ } from '../world/roads';
 import { throughAvenues } from './driver';
+import { CedarService } from './cedarLoop';
 import type { Vehicle } from './entities';
 import type { Sim } from './sim';
 import { BUS_DOOR } from './streetLife';
@@ -60,7 +61,9 @@ export class BusSystem implements SimSystem {
   readonly id = 'buses';
   // Before the vehicle AI runs, which drives by what is set here.
   readonly slot = 'afterPlayers' as const;
-  readonly stops: readonly BusStop[];
+  readonly stops: BusStop[];
+  readonly cedar = new CedarService();
+  private readonly cityStops: number;
   readonly calls = new Map<Vehicle, Call>();
   /** The lanes with a stop, and per stop when a bus is next due. */
   private readonly round: ReadonlySet<Lane>;
@@ -71,10 +74,22 @@ export class BusSystem implements SimSystem {
 
   constructor(private readonly sim: Sim) {
     this.stops = busStops(sim.world);
+    this.cityStops = this.stops.length;
     this.round = new Set(this.stops.filter((p) => !p.streetcarOnly).map((p) => p.lane));
   }
 
+  get localService(): boolean {
+    return !this.sim.multiplayer;
+  }
+
+  /** Register the western queues once on first approach. Keep city stop IDs stable. */
+  addStops(stops: readonly BusStop[]): void {
+    this.sim.peds.life.addBusStops(stops, this.stops.length);
+    this.stops.push(...stops);
+  }
+
   reset(): void {
+    this.cedar.reset();
     this.calls.clear();
     this.due.clear();
   }
@@ -98,12 +113,15 @@ export class BusSystem implements SimSystem {
       v.ai.ease = c.ease;
       this.calls.set(v, c);
     }
-    if (sim.traffic.density > 0) this.send(sim);
+    if (sim.traffic.density > 0) {
+      this.send(sim);
+      this.cedar.stream(sim, false);
+    }
   }
 
   /** Sends a bus to a stop some player is by, when one is due there and none is coming. */
   private send(sim: Sim): void {
-    for (let i = 0; i < this.stops.length; i++) {
+    for (let i = 0; i < this.cityStops; i++) {
       const p = this.stops[i]!;
       // (The streetcar's own: sim/streetcars.ts.)
       if (p.streetcarOnly) continue;
@@ -152,7 +170,8 @@ export class BusSystem implements SimSystem {
   private next(sim: Sim, v: Vehicle): Call | null {
     let best: Call | null = null;
     let nearest = LOOK;
-    for (let i = 0; i < this.stops.length; i++) {
+    const end = v.cedarLoop ? this.stops.length : this.cityStops;
+    for (let i = v.cedarLoop ? this.cityStops : 0; i < end; i++) {
       const p = this.stops[i]!;
       if (p.streetcarOnly) continue;
       if (Math.abs(p.x - v.pos.x) > LOOK || Math.abs(p.z - v.pos.z) > LOOK || sim.distToPlayer(p.x, p.z) > NEAR) continue;

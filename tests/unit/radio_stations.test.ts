@@ -1,7 +1,7 @@
 // The radio's stations: the dial, and what each music style plays over whole songs, calm and in a chase.
 
 import { describe, expect, it } from 'vitest';
-import { STATIONS } from '../../src/audio/radio';
+import { ownerPreset, RADIO_OFF, Radio, STATIONS } from '../../src/audio/radio';
 import type { Kit } from '../../src/audio/stations/kit';
 import { deepCut, HITS, hitSong } from '../../src/audio/stations/playlists';
 import { locate, type Beat, type Style } from '../../src/audio/stations/style';
@@ -38,6 +38,37 @@ function voicesPerBar(style: Style, seed: number, k: number): number[] {
 const MUSIC = STATIONS.filter((s) => s.style);
 
 describe('radio stations', () => {
+  it('gives a fleet a reproducible mix of music, talk and silence independent of boarding order', () => {
+    const n = 4000, seed = 12345;
+    const fleet = Array.from({ length: n }, (_, id) => ownerPreset(id, seed));
+    const off = fleet.filter(i => i === STATIONS.length).length;
+    const talk = fleet.filter(i => STATIONS[i]?.talk).length;
+    expect(new Set(fleet).size).toBe(STATIONS.length + 1);
+    expect(off / n).toBeCloseTo(0.18, 1);
+    expect(talk / n).toBeCloseTo(0.12, 1);
+    for (let i = n - 1; i >= 0; i--) expect(ownerPreset(i, seed)).toBe(fleet[i]);
+  });
+
+  it('remembers a touched dial across exits and resets all preferences when attaching to a different game', () => {
+    const r = new Radio();
+    r.listenAt(16);
+    const preset = r.stationName;
+    const picked = r.next();
+    expect(picked).not.toBe(preset);
+    r.listenAt(17);
+    r.tune(RADIO_OFF);
+    r.listenAt(null);
+    r.listenAt(16);
+    expect(r.stationName).toBe(picked);
+    r.listenAt(17);
+    expect(r.stationName).toBe(RADIO_OFF);
+    r.resetReceivers();
+    r.listenAt(16);
+    expect(r.stationName).toBe(preset);
+    r.listenAt(18, false);
+    expect(r.stationName).toBe(RADIO_OFF);
+  });
+
   it('run up the dial in frequency order, FM before AM, the talk stations last, with short tag lines and voiced idents', () => {
     const dial = STATIONS.map((s) => {
       const [, f, am] = /(\d+(?:\.\d+)?)( AM)?$/.exec(s.name)!;
@@ -54,7 +85,7 @@ describe('radio stations', () => {
     for (const s of STATIONS.slice(talk)) expect(s.talk, s.name).toBeDefined();
     // A station on the AM band sounds like one.
     STATIONS.forEach((s, i) => expect(!!s.talk?.am, s.name).toBe(dial[i]!.am));
-    expect(MUSIC.length).toBe(10);
+    expect(MUSIC.length).toBe(12);
     for (const s of STATIONS) expect(s.tag.length, s.name).toBeLessThanOrEqual(25);
     for (const s of MUSIC) expect(SPEECH.idents[s.name]?.length, s.name).toBeGreaterThan(0);
   });
@@ -124,4 +155,26 @@ describe('the hits', () => {
       expect(new Set(looks).size).toBe(6);
     });
   }
+});
+
+describe('music-only stations', () => {
+  it('keeps each album on the receiver clock through tune-outs, including the last track', async () => {
+    const { recordAt } = await import('../../src/audio/sessions');
+    const records = STATIONS.filter(s => s.records);
+    expect(records.map(s => s.name)).toEqual(['BREAKWATER 93.7', 'NACRE 101.9']);
+    for (const station of records) {
+      const cuts = station.records!;
+      expect(new Set(cuts.map(c => c.src)).size).toBe(4);
+      expect(station.talk).toBeUndefined();
+      const loop = cuts.reduce((n, c) => n + c.seconds, 0);
+      let at = 0;
+      for (const cut of cuts) {
+        expect(cut.seconds).toBeGreaterThan(80);
+        expect(recordAt(cuts, at)).toEqual({ cut, offset: 0 });
+        expect(recordAt(cuts, at + loop + 46.5)).toEqual({ cut, offset: 46.5 });
+        at += cut.seconds;
+      }
+      expect(recordAt(cuts, at).cut).toBe(cuts[0]);
+    }
+  });
 });

@@ -24,6 +24,7 @@ import { isGun, weaponKindOf, WEAPONS, type WeaponId } from '../sim/specs';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { blocksCamera, makeRayHit, type StaticCollider } from '../world/colliders';
 import { CURB_H, GRAVITY, SWIM_DEPTH, WATER_Y } from '../world/constants';
+import { CREEK_CREST, CREEK_HALF, CREEK_NORTH, CREEK_SOUTH, CREEK_X } from '../world/country/creekBridges';
 import { CREST, SPAN } from '../world/country/narrows';
 import { CAVERN_BOX } from '../world/country/cavern';
 import { CROWN_BOX } from '../world/country/crown';
@@ -608,6 +609,9 @@ function terrainTop(world: StaticWorld, x0: number, z0: number, x1: number, z1: 
   if (x0 <= KESTREL_BOX.maxX && x1 >= KESTREL_BOX.minX && z0 <= BRIDGE_BOX.maxZ && z1 >= KESTREL_BOX.minZ && world.layout.plan.name === 'lakefront') return Infinity;
   let top = CURB_H + Math.max(riseTop(world.layout.rises, x0, z0, x1, z1), riseTop(world.layout.country.rises, x0, z0, x1, z1));
   if (x0 <= SPAN.maxX && x1 >= SPAN.minX && z0 <= SPAN.maxZ && z1 >= SPAN.minZ) top = Math.max(top, CURB_H + CREST);
+  if (z0 <= CREEK_SOUTH && z1 >= CREEK_NORTH) {
+    for (const x of CREEK_X) if (x0 <= x + CREEK_HALF && x1 >= x - CREEK_HALF) top = Math.max(top, CURB_H + CREEK_CREST);
+  }
   for (const d of world.layout.decks) {
     if (d.y <= top) continue;
     const r = d.frame.rot === 0 ? d.rect : worldBounds(d.frame, d.rect);
@@ -952,7 +956,7 @@ export class CameraController {
   private seatOf(sim: ViewState): ReturnType<typeof passengerEye> {
     const me = this.me(sim);
     const { vehicle, seat, state } = me.character;
-    return vehicle && state === 'inVehicle' && !me.down && !vehicle.destroyed ? passengerEye(vehicle.kind, seat) : null;
+    return vehicle && state === 'inVehicle' && !me.down && !vehicle.destroyed ? passengerEye(vehicle.kind, seat, vehicle.cedarLoop) : null;
   }
 
   /** Mouse / stick look input in pixels (or equivalent). */

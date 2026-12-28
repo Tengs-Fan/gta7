@@ -71,13 +71,16 @@ describe('loose panels', () => {
     expect(panelAt(lines, 0.1, 0.6, 2, true)).toBe(PANEL.body);
   });
 
-  it.each([false, true])('shares exact undamaged meshes across tiers and releases only the crashed copy (close=%s)', (close) => {
+  it.each([false, true].flatMap(close => [false, true].map(electric => ({ close, electric }))))('shares exact undamaged meshes across tiers and releases only the crashed copy (close=$close, electric=$electric)', ({ close, electric }) => {
     setVehicleDetail(false);
-    const plain = view(car());
+    const base = car();
+    base.isElectric = electric;
+    const plain = view(base);
     plain.setClose(close);
     setVehicleDetail(true);
     try {
       const v = car();
+      v.isElectric = electric;
       const high = view(v);
       high.setClose(close);
       expect(part(plain, 'glass')!.geometry.hasAttribute('glassTop')).toBe(false);

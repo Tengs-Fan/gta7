@@ -31,7 +31,7 @@ const north = portal(false), south = portal(true);
 const peaks = [{ name: 'The Crown', ...CROWN_PEAK }, { name: 'Mount Talon', ...TALON_PEAK }];
 
 export function inCrownForest(x: number, z: number): boolean {
-  return (x >= CROWN_WEST && x < CROWN_FOREST_EAST) ||
+  return (x >= CROWN_WEST && x < CROWN_FOREST_EAST && z <= CROWN_BOX.maxZ) ||
     (rectContains(CAVERN_BOX, x, z) && cavernGround(x, z) > ravenGround(x, z));
 }
 

@@ -4,6 +4,7 @@
 // decoded groups back onto entity objects with the apply* helpers.
 
 import type { V3 } from '../core/math';
+import { energyPercent } from './energy';
 import type { Axis } from '../world/roads';
 import type { Appearance, Character, CharacterRole, CharacterAct, CharState, Dent, Helicopter, LampSwitch, Owner, Pickup, PickupKind, Projectile, Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
@@ -47,6 +48,9 @@ export interface VehicleEngine {
 /** Damage and occupancy: changes on events. */
 export interface VehicleStatus {
   health: number;
+  isElectric: boolean;
+  /** Whole percent, zero only on the reserve supply. */
+  energyPercent: number;
   burning: boolean;
   destroyed: boolean;
   flipped: boolean;
@@ -192,6 +196,8 @@ export function captureVehicle(v: Vehicle): CapturedVehicle {
     },
     status: {
       health: v.health,
+      isElectric: v.isElectric,
+      energyPercent: energyPercent(v.energy),
       burning: v.burning,
       destroyed: v.destroyed,
       flipped: v.flipped,
@@ -292,6 +298,8 @@ export function applyVehicleUpdate(v: Vehicle, u: VehicleUpdate, resolve: (id: n
   }
   const s = u.status;
   if (s) {
+    v.isElectric = s.isElectric;
+    v.energy = s.energyPercent / 100;
     v.health = s.health; v.burning = s.burning; v.destroyed = s.destroyed; v.flipped = s.flipped;
     v.airborne = s.airborne; v.inWater = s.inWater; v.doorOpen = s.doorOpen; v.atStop = s.atStop; v.wreckTime = s.wreckTime;
     v.driver = s.driver ? resolve(s.driver) : null;

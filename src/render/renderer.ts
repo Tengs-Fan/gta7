@@ -482,7 +482,8 @@ export class GameRenderer {
   /** The long part of the constructor. Its owner may draw the loading bar between two steps. */
   private *build(canvas: HTMLCanvasElement, world: StaticWorld, settings: RenderSettings, chunk: number, field: WallField | null): Generator<number, void> {
     yield 0;
-    this.city = new CityView(world, chunk, this.software, this.renderer.capabilities.maxTextures);
+    this.city = new CityView(world, chunk, this.software, this.renderer.capabilities.maxTextures, true);
+    for (const done of this.city.building) yield 0.15 * done;
     if (this.canyon) this.city.buildingU.streetMap = { value: this.canyon.map };
     yield 0.15;
     this.cameraCtl.overhangs = this.city.overhangs;
@@ -517,7 +518,8 @@ export class GameRenderer {
       this.softwareMaterials?.apply(this.juniper.ship);
     }
     yield 0.2;
-    this.country = new CountryView(world, this.city, this.props.windUniforms, this.software, this.env.sea, this.props.roadside);
+    this.country = new CountryView(world, this.city, this.props.windUniforms, this.software, this.env.sea, this.props.roadside, true);
+    for (const done of this.country.building) yield 0.2 + 0.08 * done;
     this.cameraCtl.lookout.head = this.country.moving.getObjectByName('kestrel-scope-head');
     this.cameraCtl.lookout.opalHead = this.country.moving.getObjectByName('opal-scope-head');
     this.cameraCtl.lookout.ram = this.country.cliff?.herd.target;
@@ -582,6 +584,10 @@ export class GameRenderer {
     this.env.update(17.5, new THREE.Vector3(), this.cameraCtl.camera, 0, this.renderer);
     yield 0.32;
     this.cameraCtl.toTitle();
+    // Apply the same visibility limits as a draw before choosing the first
+    // shaders. Otherwise even roads far beyond the fog warm up ahead of play.
+    const { x, z } = this.cameraCtl.camera.position;
+    this.country.cull(x, z, this.env.fogReach);
     this.warmup();
     this.warmedUp = true;
     if (!this.inSteps) return;
@@ -762,8 +768,10 @@ export class GameRenderer {
     // What the camera sees comes first, then the rest of the city and every vehicle as it drives, then what is seen seldom.
     for (const o of this.scene.children) if (!probes.has(o)) shaders.add(o);
     if (this.renderer.shadowMap.enabled) shaders.add(shadowScene, true);
-    for (const o of probes) shaders.add(o);
     this.shadersFirst = shaders.seenFirst();
+    // The probes include uncullable meshes. They are never actually drawn,
+    // so keep them behind real objects even when they pass the frustum test.
+    for (const o of probes) shaders.add(o);
     this.shadersRest = shaders.left - this.shadersFirst;
     this.scene.remove(assetProbe, heliProbe, railProbe);
     this.scene.remove(fxProbe);
@@ -1096,6 +1104,7 @@ export class GameRenderer {
     this.autoRounds = 0;
     this.lastAutoRound = -Infinity;
     this.sim = sim;
+    this.props.localBuses = sim.buses?.localService ?? false;
     if (this.westwind) this.westwind.group.visible = sim.interactions.markers.some(m => m.kind === 'westwind');
     const fx = this.effects;
     const ev = sim.events;
@@ -1712,14 +1721,14 @@ export class GameRenderer {
     if (photo) photo.apply();
     else if (sim) this.cameraCtl.update(dt, sim, aiming);
     const hours = sim ? sim.clock.hours : 17.5;
-    // The streetcar hides the rider. A driver keeps his hands and body in the cabin.
+    // Hide the passenger in a window seat. A driver keeps his hands and body in the cabin.
     const inside = sim && (!photo || (photo.forward && this.cameraCtl.atWheel)) ? this.cameraCtl.inside : null;
     const atWheel = inside && this.cameraCtl.atWheel;
     const driving = atWheel ? this.vehicleViews.get(atWheel.id) as VehicleView : undefined;
     if (this.drivingView !== driving) this.drivingView?.setDriverView(false);
     this.drivingView = driving;
     if (this.driverCabin) this.driverCabin.group.visible = !!driving;
-    seated.front = inside ? streetcarFront(inside) : -1;
+    seated.front = inside && !atWheel ? (inside.cedarLoop ? inside.id : streetcarFront(inside)) : -1;
     const flight = sim?.activities.job?.kind === 'westwind' ? sim.activities.job : null;
     const cabin = flight && this.cameraCtl.flight.cabin && (!photo || photo.forward);
     const ferry = sim?.activities.job?.kind === 'coastalFerry' && sim.activities.job.elapsed >= 0 ? sim.activities.job : null;
@@ -1728,7 +1737,7 @@ export class GameRenderer {
     const windowSeat = (lift || (tram && this.cameraCtl.tram.cabin)) && (!photo || photo.forward);
     this.rain.shelter(cabin ? [{ pos: flight.pose, heading: flight.pose.heading, halfL: 2.9 }]
       : windowSeat ? [{ pos: this.me(sim!).pos(), heading: this.me(sim!).character.heading, halfL: 2.12 }]
-      : atWheel ? [atWheel] : inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
+      : atWheel ? [atWheel] : inside?.cedarLoop ? [inside] : inside ? sim!.vehicles.filter((v) => streetcarFront(v) === streetcarFront(inside)) : []);
     const riding = sim ? monorailRide(sim, this.me(sim)) : null;
     // Riding AzurLink he waits out of sight at the far station: the shadows follow the train the camera rides beside.
     const subject = sim && this.cameraCtl.mode === 'play' ? (riding ? this.cameraCtl.occlusionSubject()! : this.me(sim).pos()) : null;

@@ -1,5 +1,5 @@
-// Procedural radio: ten music stations generating endless music with a WebAudio lookahead scheduler, and the talk
-// stations (talk.ts), in dial order. Each music station is a style (stations/): it seeds songs (key, progressions,
+// The dial mixes twelve live Web Audio stations, two sets of original recordings (sessions.ts)
+// and four talk stations (talk.ts). Each live music style seeds songs (key, progressions,
 // motifs, a pattern variant) and plays each sixteenth of a song's form (intro, A, B, A again, outro; some add a
 // breakdown) on a shared instrument kit with a tempo echo and a small reverb. The music follows the wanted level: an
 // intensity value glides toward the level's target, lifts the tempo a little and drives each style's own chase
@@ -23,7 +23,10 @@ import { house } from './stations/house';
 import { Kit } from './stations/kit';
 import { lounge } from './stations/lounge';
 import { deepCut, HITS, hitSong } from './stations/playlists';
+import { BREAKWATER, NACRE, RecordPlayer, recordAt, type RecordCut } from './sessions';
 import { locate, type Beat, type Song, type Style } from './stations/style';
+import { rivage } from './stations/rivage';
+import { seaBreeze } from './stations/seaBreeze';
 import { surf } from './stations/surf';
 import { synthwave } from './stations/synthwave';
 import type { NodeTally } from './tally';
@@ -36,8 +39,9 @@ export interface StationDef {
   tag: string;
   /** The language of the station's name, tag and songs when it is not English (the HUD marks them with it). */
   lang?: string;
-  /** The music; null on a talk station. */
+  /** Procedural station or an uninterrupted set of recorded instrumentals. */
   style: Style | null;
+  records?: readonly RecordCut[];
   /** A talk station's show. */
   talk?: TalkFormat;
 }
@@ -104,6 +108,7 @@ export const STATIONS: readonly StationDef[] = [
     tag: 'Dub from the Docks',
     style: dub,
   },
+  { name: 'BREAKWATER 93.7', genre: 'indie', tag: 'West Coast guitar bands', records: BREAKWATER, style: null },
   {
     name: '月光電台 95.3',
     genre: 'citypop',
@@ -124,10 +129,24 @@ export const STATIONS: readonly StationDef[] = [
     style: country,
   },
   {
+    name: 'RIVAGE 98.9',
+    genre: 'rivage',
+    tag: 'Du son pour la route',
+    lang: 'fr-CA',
+    style: rivage,
+  },
+  {
     name: 'WIPEOUT 99.5',
     genre: 'surf',
     tag: 'Surf rock, Sable Beach',
     style: surf,
+  },
+  {
+    name: '海風電台 100.7',
+    genre: 'cantopop',
+    tag: '廣東歌，一路陪住你',
+    lang: 'yue-Hant',
+    style: seaBreeze,
   },
   {
     name: 'BOOM BAP 101.3',
@@ -135,6 +154,7 @@ export const STATIONS: readonly StationDef[] = [
     tag: 'Golden-era hip hop',
     style: boombap,
   },
+  { name: 'NACRE 101.9', genre: 'jazz', tag: 'Jazz after hours', records: NACRE, style: null },
   {
     name: 'BREAKNECK 102.7',
     genre: 'dnb',
@@ -155,6 +175,15 @@ export const STATIONS: readonly StationDef[] = [
 
 /** AZUR TALK's place on the dial: the talk station the tools act on while no talk station is tuned. */
 const AZUR = STATIONS.findIndex((s) => s.talk === AZURA_FORMAT);
+export const RADIO_OFF = 'RADIO OFF';
+
+/** The previous owner's dial. Draw once per car from a separate seed, so
+ * changing songs or the order of boarding can't change another car's taste. */
+export function ownerPreset(id: number, seed: number): number {
+  const r = new Rng(Math.imul(id, 0x9e3779b1) ^ seed);
+  if (r.chance(0.18)) return STATIONS.length;
+  return r.chance(0.85) ? r.int(0, AZUR - 1) : r.int(AZUR, STATIONS.length - 1);
+}
 
 /** Music intensity for a wanted level (0-5 stars): non-decreasing, 0 at no stars, 1 at five. */
 export function wantedIntensity(level: number): number {
@@ -210,12 +239,19 @@ export class Radio {
   private kit!: Kit;
   private index = STATIONS.length;
   private homeIndex = STATIONS.length;
+  private readonly presets = new Map<number, number>();
+  /** A car whose previous owner listened to talk has no songSerial change to show on the HUD. */
+  dialSerial = 0;
   private receiver: number | 'home' | null = null;
   private active = false;
   private paused = false;
   private nextTime = 0;
   private step = 0;
   private bar = 0;
+  private records?: RecordPlayer;
+  private cut: RecordCut | null = null;
+  private streamAt = 0;
+  private streamMuted = false;
   private song: Song | null = null;
   private style: Style | null = null;
   private rng = new Rng(Date.now() & 0xffff);
@@ -286,7 +322,7 @@ export class Radio {
 
   /** The song on the tuned music station (null off the music stations, and until a tuned station's song starts). */
   get nowPlaying(): NowPlaying | null {
-    return this.song ? this.onAir : null;
+    return this.song || this.cut ? this.onAir : null;
   }
 
   /**
@@ -361,7 +397,7 @@ export class Radio {
   }
 
   get stationName(): string {
-    return this.index < STATIONS.length ? STATIONS[this.index]!.name : 'RADIO OFF';
+    return STATIONS[this.index]?.name ?? RADIO_OFF;
   }
 
   /** A station is chosen: the radio is not switched off. */
@@ -447,42 +483,68 @@ export class Radio {
     this.kit = new Kit(ctx, this.music, noise, echoSend, verbSend);
   }
 
-  /** One audio graph serves both receivers. Leaving a vehicle powers its radio down, even on a
-   * direct swap between vehicles. The dial in the flat stays where the player left it. */
-  listenAt(receiver: number | 'home' | null): void {
+  /** One audio graph, independent dials. A bike or a service vehicle has no previous owner's preset.
+   * An explicit switch to OFF is a preset too. Only retuned cars need an entry in the map. */
+  listenAt(receiver: number | 'home' | null, privateCar = true): void {
     if (this.receiver === receiver) return;
-    if (this.receiver === 'home') this.homeIndex = this.index;
     this.receiver = receiver;
-    this.index = receiver === 'home' ? this.homeIndex : STATIONS.length;
+    if (typeof receiver === 'number') {
+      this.index = this.presets.get(receiver) ?? (privateCar ? ownerPreset(receiver, this.seed) : STATIONS.length);
+      this.dialSerial++;
+    } else this.index = receiver === 'home' ? this.homeIndex : STATIONS.length;
     this.switched(false);
   }
 
   resetReceivers(): void {
     this.listenAt(null);
     this.homeIndex = STATIONS.length;
+    this.presets.clear();
   }
 
   get inVehicle(): boolean {
     return typeof this.receiver === 'number';
   }
 
+  tune(name: string): string {
+    const index = name === RADIO_OFF ? STATIONS.length : STATIONS.findIndex(s => s.name === name);
+    if (index < 0 || index === this.index) return this.stationName;
+    this.dialSerial++;
+    return this.select(index);
+  }
+
   next(): string {
-    this.index = (this.index + 1) % (STATIONS.length + 1);
-    this.switched();
-    return this.stationName;
+    return this.select((this.index + 1) % (STATIONS.length + 1));
   }
 
   prev(): string {
-    this.index = (this.index + STATIONS.length) % (STATIONS.length + 1);
+    return this.select((this.index + STATIONS.length) % (STATIONS.length + 1));
+  }
+
+  private select(index: number): string {
+    this.index = index;
+    if (typeof this.receiver === 'number') this.presets.set(this.receiver, index);
+    else if (this.receiver === 'home') this.homeIndex = index;
     this.switched();
     return this.stationName;
   }
 
   private switched(byHand = true): void {
     this.song = null;
+    this.records?.stop();
+    this.cut = null;
+    // Scrolling past an album on the way to another station costs no download.
+    this.streamAt = (this.ctx?.currentTime ?? 0) + 0.32;
     this.stopTalk();
     this.stopIdent();
     if (byHand) this.static();
+  }
+
+  setStreamMuted(muted: boolean) {
+    this.streamMuted = muted;
+    if (muted) {
+      this.records?.stop();
+      this.cut = null;
+    }
   }
 
   setPaused(p: boolean): void {
@@ -491,7 +553,8 @@ export class Radio {
     if (p) {
       this.stopTalk();
       this.stopIdent();
-    }
+      this.records?.pause();
+    } else if (this.cut) this.updateRecord(this.ctx!.currentTime, true);
   }
 
   private stopIdent(): void {
@@ -645,6 +708,18 @@ export class Radio {
     return song;
   }
 
+  private updateRecord(t: number, resume = false) {
+    if (this.streamMuted || t < this.streamAt) return;
+    const { cut, offset } = recordAt(STATIONS[this.index]!.records!, t - this.epoch + this.seed % 3600);
+    if (cut !== this.cut) {
+      this.cut = cut;
+      this.onAir = { artist: cut.artist, title: cut.title, hit: null };
+      this.songSerial++;
+    } else if (!resume) return;
+    this.records ??= new RecordPlayer(this.ctx!, this.music);
+    this.records.play(cut, offset);
+  }
+
   update(dt: number, inCar: boolean): void {
     const ctx = this.ctx;
     if (!ctx) return;
@@ -659,14 +734,20 @@ export class Radio {
       this.out.gain.setTargetAtTime(want ? RADIO_LEVEL : 0, t, want ? 0.3 : 0.15);
       if (want) {
         this.nextTime = t + 0.08;
-        if (!this.song && !talk) this.startSong();
+        if (!this.song && STATIONS[this.index]!.style) this.startSong();
         this.static();
       } else {
         this.stopTalk();
         this.stopIdent();
+        this.records?.stop();
+        this.cut = null;
       }
     }
     if (!this.active) return;
+    if (STATIONS[this.index]!.records) {
+      this.updateRecord(t);
+      return;
+    }
     if (talk) {
       this.updateTalk(t);
       return;

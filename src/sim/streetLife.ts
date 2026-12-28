@@ -12,10 +12,12 @@
 import { angleDiff, clamp, lerp, moveAngleTowards, pointSegDist, smoothstep } from '../core/math';
 import { Rng } from '../core/rng';
 import { WATER_Y } from '../world/constants';
+import { PENDER_CAFE } from '../world/country/pender';
+import { KILN_COUNTERS } from '../world/country/inlet';
 import { MARKET as CEDAR_MARKET, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
 import { ALDER_LOGS, onAlderSand } from '../world/country/alderBeach';
 import { onSouthLookout } from '../world/country/westSeawall';
-import { busStops } from '../world/busStops';
+import { busStops, type BusStop } from '../world/busStops';
 import { localX, localZ, toWorld, worldHeading } from '../world/frame';
 import { hashInts, type District } from '../world/layout';
 import type { StaticCollider } from '../world/colliders';
@@ -278,6 +280,12 @@ const PICK_UP_COFFEE = 2;
 /** What someone at a bus stop is up to (PedBrain.phase, past those of any post): on his way to the door, or just off the bus. */
 const BOARDS = 10;
 const ALIGHTS = 11;
+
+/** He has left the queue and needs his hands free to climb on board. */
+export function boardingBus(c: Character): boolean {
+  return !c.removed && c.state === 'normal' && c.brain?.mode === 'browse' && c.brain.phase === BOARDS;
+}
+
 /** At a shop's door (PedBrain.phase as well): making for it, going in, coming out. */
 const TO_DOOR = 12;
 const ENTERS = 13;
@@ -610,6 +618,8 @@ export class StreetLife {
     }
     if (world.layout.plan.name === 'lakefront') {
       for (const x of PRODUCE_STANDS) for (const dx of BUYERS.along) add(x + dx, 107.08, Math.PI, true);
+      for (const p of PENDER_CAFE) for (const dx of BUYERS.along) add(p.x + dx, p.z + 2.41, Math.PI, true);
+      for (const p of KILN_COUNTERS) for (const dx of BUYERS.along) add(p.x + dx, p.front - 0.82, 0, true);
     }
     // What the market hall sells lies under its awnings.
     for (const s of squareStops(world.layout)) if (s.act === 'none') add(s.x, s.z, s.yaw, true);
@@ -704,34 +714,40 @@ export class StreetLife {
     }
   }
 
-  /** The walls people lean on (by the corners of the fronts on a pavement) and the places by the bus stops. */
-  private findPosts(): void {
+  private addPost(kind: Post['kind'], x: number, z: number, yaw: number, stop = -1, stall = false, use?: SquareUse) {
     const world = this.sim.world;
-    const add = (kind: Post['kind'], x: number, z: number, yaw: number, stop = -1, stall = false, use?: SquareUse) => {
-      if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
-      const { best, edge, lx, lz } = this.nearestEdge(x, z);
-      // (Clear of those walking by, and not across a yard from them.)
-      if (!edge || best < (use ? 0.55 : 0.95) || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
-      const inside = stall || best > (kind === 'work' ? WORK_LINE : SHOP_LINE) || !this.open(lx, lz, x, z);
-      if (inside && kind !== 'work') return;
-      const district = world.districtAt(x, z);
-      const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], inside, ...(stall && { stall }), ...(use && { use }) };
-      this.posts.push(post);
-      if (stall) this.stalls.push(post);
-      for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
-        const list = this.postsByEdge.get(key);
-        if (list) list.push(post);
-        else this.postsByEdge.set(key, [post]);
-      }
-      return post;
-    };
-    busStops(world).forEach((s, stop) => {
+    if (!world.isFree(x, z, 0.36) || world.isOnRoad(x, z)) return;
+    const { best, edge, lx, lz } = this.nearestEdge(x, z);
+    // (Clear of those walking by, and not across a yard from them.)
+    if (!edge || best < (use ? 0.55 : 0.95) || Math.abs(world.groundHeight(x, z) - world.groundHeight(lx, lz)) > 0.2) return;
+    const inside = stall || best > (kind === 'work' ? WORK_LINE : SHOP_LINE) || !this.open(lx, lz, x, z);
+    if (inside && kind !== 'work') return;
+    const district = world.districtAt(x, z);
+    const post: Post = { kind, stop, x, z, yaw, district: district === 'beach' || district === 'sea' ? 'beachfront' : district, by: null, edgeA: edge[0], edgeB: edge[1], inside, ...(stall && { stall }), ...(use && { use }) };
+    this.posts.push(post);
+    if (stall) this.stalls.push(post);
+    for (const key of [this.edgeKey(edge[0], edge[1]), this.edgeKey(edge[1], edge[0])]) {
+      const list = this.postsByEdge.get(key);
+      if (list) list.push(post);
+      else this.postsByEdge.set(key, [post]);
+    }
+    return post;
+  }
+
+  addBusStops(stops: readonly BusStop[], first: number): void {
+    stops.forEach((s, stop) => {
       const [fx, fz] = [Math.sin(s.rot), Math.cos(s.rot)];
       QUEUE.forEach((q, i) => {
         const out = i === 1 ? -0.1 : 0.12;
-        add('bus', s.x + fz * s.side * q + fx * out, s.z - fx * s.side * q + fz * out, s.rot + (i - 1) * 0.3, stop);
+        this.addPost('bus', s.x + fz * s.side * q + fx * out, s.z - fx * s.side * q + fz * out, s.rot + (i - 1) * 0.3, first + stop);
       });
     });
+  }
+
+  /** The walls people lean on (by the corners of the fronts on a pavement) and the places by the bus stops. */
+  private findPosts(): void {
+    const world = this.sim.world;
+    this.addBusStops(busStops(world), 0);
     for (const bd of world.layout.buildings) {
       const t = bd.tiers[0];
       if (!t || bd.ground === 'none' || bd.ground === 'house') continue;
@@ -741,7 +757,7 @@ export class StreetLife {
           const x = nx ? (nx > 0 ? t.maxX : t.minX) + nx * LEAN_OUT : end ? t.maxX - LEAN_CORNER : t.minX + LEAN_CORNER;
           const z = nz ? (nz > 0 ? t.maxZ : t.minZ) + nz * LEAN_OUT : end ? t.maxZ - LEAN_CORNER : t.minZ + LEAN_CORNER;
           const at = toWorld(bd.frame, x, z);
-          add('wall', at.x, at.z, worldHeading(bd.frame, Math.atan2(nx, nz)));
+          this.addPost('wall', at.x, at.z, worldHeading(bd.frame, Math.atan2(nx, nz)));
         }
       }
     }
@@ -760,7 +776,7 @@ export class StreetLife {
         const across = activity === 'reader' ? 2.04 : side * (width / 2 - 0.62);
         const { x, z } = toWorld(frame, across, activity ? 0.78 : LEAN_OUT);
         const byWall = this.posts.find(p => p.kind === 'wall' && Math.hypot(p.x - x, p.z - z) < 0.95);
-        const post = byWall ?? add('wall', x, z, frame.rot);
+        const post = byWall ?? this.addPost('wall', x, z, frame.rot);
         if (post && !post.elm) {
           post.elm = activity ?? (blade === 'CLUB' ? 'club' : 'wall');
           if (activity) post.yaw = worldHeading(frame, -side * (activity === 'coffee' ? 0.46 : 0.84));
@@ -775,13 +791,15 @@ export class StreetLife {
       const [x, z] = [door.x + door.nx * WORK_OUT, door.z + door.nz * WORK_OUT];
       // (Between two that stand door to door there is room for one.)
       if (this.posts.some((o) => o.kind === 'work' && Math.hypot(o.x - x, o.z - z) < 1.6)) continue;
-      add('work', x, z, Math.atan2(-door.nx, -door.nz));
+      this.addPost('work', x, z, Math.atan2(-door.nx, -door.nz));
     }
-    for (const q of marketStalls(world.layout.plan)) add('work', q.x + Math.sin(q.rot) * SELLER, q.z + Math.cos(q.rot) * SELLER, q.rot, -1, true);
+    for (const q of marketStalls(world.layout.plan)) this.addPost('work', q.x + Math.sin(q.rot) * SELLER, q.z + Math.cos(q.rot) * SELLER, q.rot, -1, true);
     if (world.layout.plan.name === 'lakefront') {
-      for (const x of PRODUCE_STANDS) add('work', x, TRADER_Z, 0, -1, true);
+      for (const x of PRODUCE_STANDS) this.addPost('work', x, TRADER_Z, 0, -1, true);
+      for (const p of KILN_COUNTERS) this.addPost('work', p.x, p.z, Math.PI, -1, true);
+      for (const p of PENDER_CAFE) this.addPost('work', p.x, p.z, 0, -1, true);
     }
-    for (const s of squareStops(world.layout)) if (s.act === 'lean' || s.act === 'film') add(s.act === 'lean' ? 'wall' : 'film', s.x, s.z, s.yaw, -1, false, s.use);
+    for (const s of squareStops(world.layout)) if (s.act === 'lean' || s.act === 'film') this.addPost(s.act === 'lean' ? 'wall' : 'film', s.x, s.z, s.yaw, -1, false, s.use);
   }
 
   /** Where two or three stand and talk on the squares. */
@@ -823,7 +841,10 @@ export class StreetLife {
 
   /** The harbour has no city crowd plan, so tend the stalls as the player arrives from the valley. */
   atCedarMarket(): boolean {
-    return this.sim.distToPlayer(CEDAR_MARKET.x, CEDAR_MARKET.z) < MARKET_FAR + 16;
+    const point = KILN_COUNTERS[2]!;
+    return this.sim.distToPlayer(CEDAR_MARKET.x, CEDAR_MARKET.z) < MARKET_FAR + 16 ||
+      this.sim.distToPlayer(point.x, point.z) < MARKET_FAR + 25 ||
+      this.sim.distToPlayer(PENDER_CAFE[0]!.x, PENDER_CAFE[0]!.z) < MARKET_FAR + 25;
   }
 
   /** How many stand behind a market's stalls now. */
@@ -844,9 +865,9 @@ export class StreetLife {
   }
 
   /** A reserved spot is not enough: serve only once the trader is behind the counter. */
-  marketService(x: number): 'closed' | 'off' | 'away' | 'open' {
+  marketService(x: number, z = TRADER_Z): 'closed' | 'off' | 'away' | 'open' {
     if (!this.marketOpen) return 'closed';
-    const post = this.stalls.find((p) => p.x === x && p.z === TRADER_Z);
+    const post = this.stalls.find((p) => p.x === x && p.z === z);
     if (!post) return 'away';
     if (!this.onShift(post)) return 'off';
     const c = post.by;
@@ -1061,7 +1082,7 @@ export class StreetLife {
       if (v.atStop < 0 || v.removed || v.destroyed) {
         // Off already: who was still on his way to it stays behind.
         if (call.out) sim.removeCharacter(call.out);
-        for (const c of call.on) if (this.boards(c)) this.walkOn(c, c.brain!);
+        for (const c of call.on) if (boardingBus(c)) this.walkOn(c, c.brain!);
         call.out = null;
         call.on = [];
         call.off = call.busy = 0;
@@ -1129,10 +1150,6 @@ export class StreetLife {
         }
       }
     }
-  }
-
-  private boards(c: Character): boolean {
-    return !c.removed && c.state === 'normal' && c.brain?.mode === 'browse' && c.brain.phase === BOARDS;
   }
 
   /** Aboard the bus `v`, a passenger (it has no seat of its own for him: he is gone once he is up the steps). */

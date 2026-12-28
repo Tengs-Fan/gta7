@@ -101,13 +101,14 @@ export function carTyre(radius: number, kind: VehicleKind, far: boolean): THREE.
   return closeSeam(g);
 }
 
-/** computeVertexNormals leaves a seam where a lathe closes: both its sides take one normal. */
-function closeSeam(g: THREE.BufferGeometry): THREE.BufferGeometry {
+/** Average matching normals where a lathe closes, or within one finish on a swept spoke. */
+function closeSeam(g: THREE.BufferGeometry, byFinish = false): THREE.BufferGeometry {
   const p = g.getAttribute('position');
   const n = g.getAttribute('normal');
+  const tone = byFinish ? g.getAttribute('color') : null;
   const at = new Map<string, number[]>();
   for (let i = 0; i < p.count; i++) {
-    const k = `${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}`;
+    const k = `${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}${tone ? ':' + tone.getX(i) : ''}`;
     const l = at.get(k);
     if (l) l.push(i);
     else at.set(k, [i]);
@@ -157,7 +158,7 @@ const tinted = (g: THREE.BufferGeometry, r: number, gg = r, b = r): THREE.Buffer
 };
 
 /** The rim of a `kind` whose tyre is `radius` across, its outer face on +x. `far`: a light one. */
-export function carRim(radius: number, kind: VehicleKind, far: boolean): THREE.BufferGeometry {
+export function carRim(radius: number, kind: VehicleKind, far: boolean, electric = false): THREE.BufferGeometry {
   const truck = TRUCKS[kind];
   if (truck) return truckRim(radius * truck.size, truck, far);
   const st = styleOf(kind);
@@ -187,30 +188,42 @@ export function carRim(radius: number, kind: VehicleKind, far: boolean): THREE.B
   const f = new Facets();
   const r0 = R * 0.16;
   const r1 = R - 0.016;
-  const steps = far ? 1 : 5;
+  // Use a second facet across the broadest blades so they follow the
+  // barrel's curve, trading one radial step for the extra width sample.
+  const broad = electric && !far && st.spokes <= 6;
+  const steps = far ? 1 : broad ? 4 : 5;
   const dish = st.steel ? 0.02 : 0.042;
-  const faceX = (t: number): number => lip - 0.006 - dish * (1 - t) * (1 - t) - (t > 0.9 ? 0 : 0.004);
-  const arms = st.split > 0 ? [-1, 1] : [0];
+  const faceX = (t: number): number => lip - 0.006 - dish * (1 - t) * (1 - t) - (electric ? 0.001 : t > 0.9 ? 0 : 0.004);
+  // Broad swept inserts fill the same barrel on the electric variants.
+  // Keep the model's spoke count and cut a bright bevel into one edge.
+  const sweep = kind === 'sports' ? 0.85 : kind === 'compact' ? 0.25 : 0.58;
+  const width = kind === 'sports' ? 0.56 : kind === 'compact' ? 0.84 : 0.73;
+  const graphite = kind === 'compact' ? 0.24 : kind === 'sports' ? 0.08 : 0.13;
+  const arms = !electric && st.split > 0 ? [-1, 1] : [0];
   for (let k = 0; k < st.spokes; k++) {
     for (const arm of arms) {
       const at = (t: number, s: number, back: number): THREE.Vector3 => {
         const r = r0 + (r1 - r0) * t;
-        const a = (k / st.spokes) * Math.PI * 2 + arm * st.split * t;
-        const half = R * (st.hub + (st.lip - st.hub) * t);
+        const angle = electric ? (sweep * t + s * (0.88 + (width - 0.88) * t)) * Math.PI / st.spokes : arm * st.split * t;
+        const a = (k / st.spokes) * Math.PI * 2 + angle;
+        const half = electric ? 0 : R * (st.hub + (st.lip - st.hub) * t);
         const o = s * half;
         return new THREE.Vector3(faceX(t) - back, r * Math.cos(a) - o * Math.sin(a), r * Math.sin(a) + o * Math.cos(a));
       };
       for (let i = 0; i < steps; i++) {
         const [t0, t1] = [i / steps, (i + 1) / steps];
         if (far) {
-          f.quad(at(t0, -1, 0), at(t1, -1, 0), at(t1, 1, 0), at(t0, 1, 0), st.face);
+          f.quad(at(t0, -1, 0), at(t1, -1, 0), at(t1, 1, 0), at(t0, 1, 0), electric ? 0.32 : st.face);
           continue;
         }
         const E = 0.72;
-        f.quad(at(t0, -E, 0), at(t1, -E, 0), at(t1, E, 0), at(t0, E, 0), st.face);
+        const middle = broad ? 0 : E;
+        f.quad(at(t0, -E, 0), at(t1, -E, 0), at(t1, middle, 0), at(t0, middle, 0), electric ? graphite : st.face);
+        if (broad) f.quad(at(t0, 0, 0), at(t1, 0, 0), at(t1, E, 0), at(t0, E, 0), graphite);
         for (const s of [-1, 1]) {
+          const bevel = electric ? (s > 0 ? 1 : 0.38) : st.face * 0.8;
           const q: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, number]> = [
-            [at(t0, s * E, 0), at(t0, s, 0.006), at(t1, s, 0.006), at(t1, s * E, 0), st.face * 0.8],
+            [at(t0, s * E, 0), at(t0, s, 0.006), at(t1, s, 0.006), at(t1, s * E, 0), bevel],
             [at(t0, s, 0.006), at(t0, s * 0.9, 0.044), at(t1, s * 0.9, 0.044), at(t1, s, 0.006), st.side],
           ];
           for (const [a, b, c, d, tone] of q) {
@@ -221,7 +234,8 @@ export function carRim(radius: number, kind: VehicleKind, far: boolean): THREE.B
       }
     }
   }
-  pieces.push(f.build());
+  const spokes = f.build();
+  pieces.push(electric && !far ? closeSeam(spokes, true) : spokes);
   // The hub, its cap and the nuts.
   const hx = faceX(0) + 0.002;
   pieces.push(turned(far ? [[0.001, hx + 0.006, st.face * 0.6], [R * 0.24, hx, st.face]].reverse() as Array<[number, number, number]> : ([[R * 0.29, hx - 0.05, st.side], [R * 0.28, hx - 0.002, st.face], [R * 0.25, hx + 0.002, st.face], [R * 0.13, hx + 0.002, st.face], [R * 0.125, hx + 0.006, 0.3], [R * 0.1, hx + 0.009, 0.1], [0.001, hx + 0.01, 0.1]] as Array<[number, number, number]>), far ? 10 : 24));

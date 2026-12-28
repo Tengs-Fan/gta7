@@ -68,8 +68,8 @@ export class CityView {
   /** The ground's PBR materials, detail patches and anisotropy (roads, sidewalks, lawns, sand). */
   readonly ground: GroundSurfaces;
   /** The SAINT-AZUR letters and the viewpoints' dressing. */
-  readonly hillSign: HillSign;
-  private readonly lanterns: Lanterns;
+  hillSign!: HillSign;
+  private lanterns!: Lanterns;
   /** Where the parks' playgrounds, picnic and cafe tables stand (parks.ts). */
   readonly parkThings: ReturnType<typeof buildParks> = [];
   /** The fixed night lights' halos and pools (buildings.ts), drawn on High only. */
@@ -78,7 +78,10 @@ export class CityView {
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
 
-  constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false, readonly textureUnits = 16) {
+  /** The renderer can finish the city a layer at a time, painting the loading screen between layers. */
+  readonly building: Generator<number, void>;
+
+  constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false, readonly textureUnits = 16, inSteps = false) {
     this.group.name = 'city';
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;
@@ -90,7 +93,15 @@ export class CityView {
       this.kitTextures.push(this.fourPhotos.map);
       this.group.add(this.fourPhotos.board, this.fourPhotos.photo);
     }
+    this.building = this.finish();
+    if (!inSteps) while (!this.building.next().done);
+  }
+
+  private *finish(): Generator<number, void> {
+    const { world, software } = this;
+    yield 0.45;
     buildGround(this);
+    yield 0.77;
     buildRoads(this);
     buildRails(this);
     buildWires(this);
@@ -101,7 +112,7 @@ export class CityView {
     this.hillSign = new HillSign(this);
     buildAttractionViews(this);
     const glass = new GeoBuilder(true);
-    if (!software) this.parkThings = buildParks(this, glass);
+    if (!software) this.parkThings.push(...buildParks(this, glass));
     this.lanterns = new Lanterns(this, glass);
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh && !(o instanceof CulledStaticMesh)) this.visibility.add(o);
@@ -164,7 +175,7 @@ export class CityView {
   /** The shops one can walk into (city/placeView.ts; hardware tiers only). */
   rooms: PlaceViews | null = null;
   private readonly lods: Array<Pick<LodMesh, 'update'>> = [];
-  private readonly sights: SightViews;
+  private sights!: SightViews;
   private lodReach: number = LOD_REACH.high;
 
   /** The shop fronts' joinery and glass, which Dry Creek's stores share (country/town.ts); none without the street kit. */

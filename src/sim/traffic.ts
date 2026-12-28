@@ -317,6 +317,7 @@ export class TrafficSystem {
         if (Math.hypot(v.pos.x - pp.x, v.pos.z - pp.z) > ARRIVE_FAR) sim.removeVehicle(v);
         else count++;
       }
+      if (count < this.targetCount && sim.buses.cedar.stream(sim, true)) count++;
       for (let tries = this.targetCount * 3; count < this.targetCount && tries > 0; tries--) if (this.trySpawnTraffic(ARRIVE_NEAR, 165)) count++;
       this.streamParked();
     } finally {

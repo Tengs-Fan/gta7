@@ -3,25 +3,30 @@
 import { ALDER_LOGS, ALDER_STANDS, ALDER_TIDE, BEACH_MATS, BEACH_NAME, BEACH_SECTIONS, beachSection } from '../world/country/alderBeach';
 import { RIVET_GANTRIES, RIVET_POST_X, RIVET_RUNS, RIVET_X } from '../world/country/rivetYard';
 import { INLET_ROADS } from '../world/country/inlet';
+import { ALDER_POOL, POOL_LANE, POOL_LANES } from '../world/country/westCoast';
+import { ALDER_BATHS, BATH_HOUSE, BREAKER_POINT, CRANE, EAST_WHARF, FREIGHT, LOADING_YARDS, WHARF_HALLS } from '../world/country/southPlaces';
 import { WEST_ALLEYS, WEST_BUILDINGS, type WestBuilding, type WestStyle } from '../world/country/westBlocks';
-import { SOUTHBANK, WEST_BANK, WEST_KERBS, YARD_STREETS, WEST_EDGE, WEST_PARKING, WEST_RIM, WEST_ROADS, RIVET_AVE } from '../world/country/westCity';
+import { SOUTHBANK, WEST_BANK, WEST_KERBS, YARD_STREETS, WEST_EDGE, WEST_PARKING, WEST_PASSAGES, WEST_RIM, WEST_ROADS, RIVET_AVE } from '../world/country/westCity';
 import { MARKET, MARKET_PARK, MARKET_ROOFS, MARKET_WALKS, PARK_PATHS } from '../world/country/westPlaza';
-import { BASIN_WALK, MILL_WALK, COAST_GARDENS, SEAWALL_ACCESS, SEAWALL_CYCLE, SEAWALL_WALK, SOUTH_LOOKOUTS } from '../world/country/westSeawall';
+import { BASIN_WALK, MILL_WALK, FORGE_WALK, COAST_GARDENS, SEAWALL_ACCESS, SEAWALL_CYCLE, SEAWALL_WALK, SOUTH_LOOKOUTS } from '../world/country/westSeawall';
+import { IDENTITY, type Frame } from '../world/frame';
 import { insetRect, rectCX, rectCZ, type Rect } from '../world/layout';
 import type { Ctx, NamedRun, PlaceName } from './cityMap';
+import { strokeCyclePath } from './westCycleMap';
 import { roof } from './westernRoofs';
 
 // Letter each route continuously across the three surveys. At medium zoom the yard streets
 // and the crosstown route stand out. The smaller streets wait until neighbourhood scale.
 const routes: NamedRun[] = YARD_STREETS.map(({ road }) => {
   const north = INLET_ROADS.find(r => r.name === road.name)!;
-  const south = WEST_ROADS.find(r => r.name === road.name && r !== road)!;
   return { name: road.name, width: road.width, avenue: true, from: 0.49,
-    pts: [...north.pts, ...road.pts.slice(2), ...south.pts.slice(2)] };
+    pts: [...north.pts, ...road.pts.slice(2)] };
 });
 routes.push({ name: RIVET_AVE.name, width: RIVET_AVE.width, avenue: false, from: 1.04, pts: RIVET_AVE.pts });
-const cross = WEST_ROADS.find(r => r.name === 'Cordage Ave')!;
-routes.push({ name: cross.name, width: cross.width, avenue: true, from: 0.57, pts: cross.pts });
+for (const road of WEST_ROADS) {
+  if (road.name !== 'Cordage Ave' && road.name !== 'Main St' && road.name !== 'Kingsway') continue;
+  routes.push({ name: road.name, width: road.width, avenue: true, from: road.name === 'Main St' ? 0.78 : 0.57, pts: road.pts });
+}
 export const southbankAvenues = new Map(routes.map(r => [r.name, r]));
 export const seawallRun: NamedRun = { name: 'Southbank Seawall', width: 5.9, avenue: false, from: 0.94, pts: Array.from(SEAWALL_WALK) };
 
@@ -30,6 +35,9 @@ export function southbankNames(): PlaceName[] {
     { text: SOUTHBANK, x: -3390, z: 897, size: 15, kind: 'district', from: 0.38 },
     { text: 'Rivet Yard', x: RIVET_X, z: 670, size: 13, kind: 'place', from: 0.78 },
     { text: BEACH_NAME, x: -3740, z: 923, size: 12, kind: 'place', from: 0.92 },
+    { text: ALDER_BATHS, x: rectCX(ALDER_POOL), z: rectCZ(ALDER_POOL), size: 12, kind: 'place', from: 1.08 },
+    { text: BREAKER_POINT, x: -2900, z: 785, size: 13, kind: 'place', from: 0.72 },
+    { text: EAST_WHARF.name, x: EAST_WHARF.x, z: EAST_WHARF.z, size: 12, kind: 'place', from: 1.02 },
     { text: 'Southbank Market', x: MARKET.clock.x, z: MARKET.clock.z, size: 13, kind: 'place', from: 0.93 },
   ];
 }
@@ -38,6 +46,11 @@ function trace(c: Ctx, p: ArrayLike<number>, closed = true): void {
   c.moveTo(p[0]!, p[1]!);
   for (let i = 2; i < p.length; i += 2) c.lineTo(p[i]!, p[i + 1]!);
   if (closed) c.closePath();
+}
+
+function orient(c: Ctx, f: Frame): void {
+  c.save();
+  c.transform(f.cos, -f.sin, f.sin, f.cos, f.x, f.z);
 }
 
 function fill(c: Ctx, r: Rect, col: string): void {
@@ -174,6 +187,8 @@ function waterfront(c: Ctx, k: number, radar: boolean): void {
   c.beginPath();
   trace(c, BASIN_WALK, false);
   trace(c, MILL_WALK, false);
+  trace(c, FORGE_WALK, false);
+  for (const p of WEST_PASSAGES) trace(c, p, false);
   trace(c, SEAWALL_WALK, false);
   for (const { ax, az, bx, bz } of SEAWALL_ACCESS) {
     c.moveTo(ax, az);
@@ -184,17 +199,46 @@ function waterfront(c: Ctx, k: number, radar: boolean): void {
   c.stroke();
   c.beginPath();
   trace(c, SEAWALL_CYCLE, false);
-  c.lineWidth = 3.12;
-  c.strokeStyle = radar ? '#3c6667' : '#74918b';
-  c.stroke();
-  if (!radar && k > 1.42) {
-    c.save();
-    c.lineWidth = 0.68;
-    c.setLineDash([1.66, 2.34]);
-    c.strokeStyle = '#ead292';
-    c.stroke();
+  strokeCyclePath(c, k, radar);
+}
+
+function wharves(c: Ctx, k: number, radar: boolean): void {
+  fill(c, insetRect(ALDER_POOL, -1.7), radar ? '#79b5b9' : '#f2efe2');
+  fill(c, ALDER_POOL, radar ? '#397f91' : '#57a7b6');
+  if (!radar) {
+    fill(c, insetRect(ALDER_POOL, 1.2), '#76c6cc');
+    if (k > 0.72) {
+      c.fillStyle = '#ffffddad';
+      for (const z of POOL_LANES) c.fillRect(ALDER_POOL.minX, z + POOL_LANE / 2, ALDER_POOL.maxX - ALDER_POOL.minX, 0.6);
+    }
+    roof(c, BATH_HOUSE, k, BATH_HOUSE.h, '#638ea0');
+  } else fill(c, BATH_HOUSE, '#536779');
+  for (const r of LOADING_YARDS) fill(c, r, radar ? '#384e58' : '#b6a797');
+  for (const r of WHARF_HALLS) {
+    orient(c, r.frame);
+    if (radar) fill(c, r, '#536779');
+    else {
+      roof(c, r, k, r.h, '#7b8583');
+      const step = (r.maxX - r.minX) / r.bays;
+      for (let i = 0; i < r.bays; i++) {
+        const x = r.minX + i * step;
+        c.fillStyle = '#b6b6a9';
+        c.fillRect(x + 0.48, r.minZ + 0.48, step / 2, r.maxZ - r.minZ - 0.96);
+        c.fillStyle = '#ddd8bb';
+        c.fillRect(x + step / 2, r.minZ + 0.48, 0.66, r.maxZ - r.minZ - 0.96);
+      }
+    }
     c.restore();
   }
+  for (const r of FREIGHT) fill(c, r, radar ? '#42515a' : r.count > 1 ? '#a35a44' : '#488785');
+  c.fillStyle = radar ? '#805149' : '#b05a3f';
+  c.fillRect(CRANE.x - 5, CRANE.z - 5, 10, 10);
+  c.save();
+  c.translate(CRANE.x, CRANE.z);
+  c.rotate(-CRANE.boomAngle);
+  c.fillRect(0, -1.21, 26, 2.42);
+  c.restore();
+  c.fillRect(EAST_WHARF.x - 1.2, EAST_WHARF.z - 9, 2.4, 18);
 }
 
 function edges(c: Ctx, k: number): void {
@@ -239,9 +283,18 @@ export function paintSouthbank(c: Ctx, k: number, radar: boolean): void {
     c.stroke();
   }
   waterfront(c, k, radar);
-  for (const a of WEST_ALLEYS) fill(c, a, radar ? '#384e58' : '#bcb3a6');
+  for (const a of WEST_ALLEYS) {
+    if (a.frame !== IDENTITY) orient(c, a.frame);
+    fill(c, a, radar ? '#384e58' : '#bcb3a6');
+    if (a.frame !== IDENTITY) c.restore();
+  }
   plaza(c, k, radar);
-  for (const b of WEST_BUILDINGS) building(c, b, k, radar);
+  wharves(c, k, radar);
+  for (const b of WEST_BUILDINGS) {
+    if (b.frame !== IDENTITY) orient(c, b.frame);
+    building(c, b, k, radar);
+    if (b.frame !== IDENTITY) c.restore();
+  }
   for (const { minZ, maxZ } of RIVET_RUNS) {
     c.fillStyle = radar ? '#42515a' : '#c4ada0';
     c.fillRect(RIVET_X - 6.4, minZ, 12.8, maxZ - minZ);

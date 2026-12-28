@@ -7,13 +7,17 @@ import { fieldState, type FieldState } from '../world/country/crops';
 import { KESTREL_BOX, kestrelContours } from '../world/country/kestrel';
 import { PAVILION, RAVEN, ravenContours, seawallPoint, SUMMIT_TRAILS, TRAILHEAD } from '../world/country/raven';
 import {
-  GLASS_GAP, GLASS_INLET, INLET_BOX, INLET_SHORES, INLET_LAND, INLET_PROMENADE, inletLawn,
-  KILN_POINT, SILOS, TIDEGLASS, WORKSHOPS, YARD_LANES,
+  GLASS_GAP, GLASS_INLET, INLET_BOX, INLET_SHORES,
+  KILN_POINT, SILOS, TIDEGLASS, YARD_LANES,
 } from '../world/country/inlet';
 import { HARBOUR, harbourBuildings, NARROWS, QUAY, SPAN } from '../world/country/harbour';
 import { CAPSTAN, INLET_LAWNS, MARINER } from '../world/country/inletRow';
 import { CANOPY, WINDWARD, WINGS } from '../world/country/windward';
 import { ALDER_TIDE } from '../world/country/alderBeach';
+import { COURT } from '../world/country/pender';
+import { SOUNDING, STRAND_CYCLE, STRAND_TURF } from '../world/country/sunset';
+import { strokeCyclePath } from './westCycleMap';
+import { STRAIT } from '../world/country/straitPark';
 import { STEAM_CLOCK } from '../world/country/steamClock';
 import { WEST_BOX, WEST_EDGE } from '../world/country/westCity';
 import { LANE, lanternWalk } from '../world/country/lanternLane';
@@ -24,7 +28,11 @@ import { crownCoast, crownLinks, crownNames, crownRelief, crownVisible, inCrownF
 import { PILOT_BOX, pilotContours } from '../world/country/pilotRock';
 import { pilotNames, pilotPaths, pilotRelief } from './pilotMap';
 import { kestrelLinks, kestrelNames, kestrelRelief, kestrelRuns, kestrelVisible } from './kestrelMap';
-import { cedarHarbour, kilnPoint, pavilion, windward } from './westernRoofs';
+import { paintGlassInlet, paintCreekSpans } from './glassInletMap';
+import { stationsWithDecks } from '../world/serviceBays';
+import { CANOPY as FUEL_CANOPY } from '../world/energy';
+import { DOWNTOWN_RIM, MOTOR_COURTS } from '../world/country/downtown';
+import { cedarHarbour, pavilion, penderCourt, straitPark, windward } from './westernRoofs';
 import { paintAnchorage } from './anchorage';
 import { paintSouthbank, seawallRun, southbankAvenues, southbankNames } from './southbankMap';
 import { EAST_ELM } from '../world/eastElm';
@@ -253,51 +261,6 @@ const SEAWALL = Float64Array.from(Array.from({ length: 180 }, (_, i) => {
   return [p.x, p.z];
 }).flat());
 
-let inletParks: Float64Array[][] | undefined;
-
-function paintInlet(ctx: Ctx, k: number, radar: boolean): void {
-  const ink = radar ? RADAR : PAPER;
-  const block = radar ? RADAR_BLOCK : BLOCK;
-  ctx.beginPath();
-  trace(ctx, INLET_LAND, true);
-  ctx.fillStyle = block.docks[0];
-  ctx.fill();
-  ctx.beginPath();
-  for (const shore of INLET_SHORES) trace(ctx, shore, false);
-  ctx.lineWidth = Math.min(1.1 / k, 2.2);
-  ctx.strokeStyle = ink.shoreLine;
-  ctx.stroke();
-  const { minX, minZ, maxX, maxZ } = INLET_BOX;
-  inletParks ??= [0, 8].map(d => traceField((x, z) => -inletLawn(x, z) - d, minX, minZ, maxX, maxZ, 4));
-  for (let i = 0; i < inletParks.length; i++) {
-    ctx.beginPath();
-    for (const line of inletParks[i]!) trace(ctx, line, true);
-    ctx.fillStyle = i ? (radar ? RADAR_COUNTY : COUNTY).wild : block.park[0];
-    ctx.fill();
-  }
-  fillRect(ctx, INLET_PROMENADE, ink.wood);
-  if (!radar) {
-    kilnPoint(ctx, k);
-    return;
-  }
-  for (const b of WORKSHOPS) fillRect(ctx, b, block.docks[1]);
-  const disc = (x: number, z: number, r: number, fill: string) => {
-    ctx.beginPath();
-    ctx.arc(x, z, r, 0, 2 * Math.PI);
-    ctx.fillStyle = fill;
-    ctx.fill();
-  };
-  for (let j = 0; j < SILOS.count; j++) {
-    const x = SILOS.x + (2 * j + 1 - SILOS.count) * SILOS.r;
-    disc(x, SILOS.z, SILOS.r, block.docks[2]);
-    if (k > 0.7) disc(x, SILOS.z, SILOS.r - 1.7, block.docks[1]);
-  }
-  disc(TIDEGLASS.x, TIDEGLASS.z, 40, '#264a50');
-  disc(TIDEGLASS.x, TIDEGLASS.z, 37, block.midtown[0]);
-  disc(TIDEGLASS.x, TIDEGLASS.z, TIDEGLASS.r, block.docks[2]);
-  disc(TIDEGLASS.x, TIDEGLASS.z, 20, '#47797a');
-}
-
 function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean, crownOnSheet: boolean): void {
   const ink = radar ? RADAR : PAPER;
   const block = radar ? RADAR_BLOCK : BLOCK;
@@ -342,21 +305,48 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean, c
   ctx.restore();
   ctx.save();
   if (!radar) shorelineDetails(ctx, layout, k, true);
-  paintInlet(ctx, k, radar);
+  paintGlassInlet(ctx, k, radar);
   paintAnchorage(ctx, k, radar);
   paintSouthbank(ctx, k, radar);
-  fillRect(ctx, QUAY, block.downtown[0]);
-  fillRect(ctx, { ...QUAY, maxX: -3639 }, ink.wood);
-  fillRect(ctx, { ...QUAY, minX: -3639, maxX: -3620 }, block.park[0]);
+  ctx.beginPath();
+  trace(ctx, DOWNTOWN_RIM, true);
+  ctx.fillStyle = block.downtown[0];
+  ctx.fill();
+  fillRect(ctx, { minX: -3838, maxX: -3820, minZ: -76, maxZ: 78 }, ink.wood);
+  fillRect(ctx, { ...QUAY, minZ: 132, maxX: -3639 }, ink.wood);
+  fillRect(ctx, { ...QUAY, minZ: 132, minX: -3639, maxX: -3620 }, block.park[0]);
   fillRect(ctx, { minX: -3636, maxX: -3271, minZ: 225, maxZ: 252 }, block.park[0]);
   for (const [minX, maxX, maxZ] of INLET_LAWNS) {
     fillRect(ctx, { minX, maxX, minZ: -24, maxZ }, block.park[0]);
   }
+  ctx.fillStyle = block.park[0];
+  for (const rows of STRAND_TURF) {
+    ctx.beginPath();
+    for (const [x, z] of rows) ctx.lineTo(x, z);
+    for (let i = rows.length - 1; i >= 0; i--) ctx.lineTo(rows[i]![0], rows[i]![2]);
+    ctx.fill();
+  }
+  ctx.beginPath();
+  trace(ctx, STRAND_CYCLE, false);
+  strokeCyclePath(ctx, k, radar);
+  ctx.beginPath();
+  ctx.arc(SOUNDING.x, SOUNDING.z, 9, 0, Math.PI * 2);
+  ctx.fillStyle = radar ? '#507582' : '#83afb1';
+  ctx.fill();
+  for (const r of MOTOR_COURTS) fillRect(ctx, r, radar ? '#566879' : '#b4ac9f');
   for (const lane of YARD_LANES) fillRect(ctx, lane, radar ? '#566879' : '#e4dbcd');
   const { x, z, width, length } = GLASS_GAP;
   fillRect(ctx, { minX: x - width / 2, minZ: z - length / 2, maxX: x + width / 2, maxZ: z + length / 2 }, radar ? '#eea15a' : '#ae6b3b');
   if (radar) {
-    for (const b of [...harbourBuildings, CAPSTAN, MARINER]) fillRect(ctx, b, block.downtown[b.h > TALL ? 2 : 1]);
+    for (const b of harbourBuildings) {
+      ctx.fillStyle = block.downtown[b.h > TALL ? 2 : 1];
+      if (b.frame) {
+        ctx.beginPath();
+        traceRect(ctx, b.frame, b);
+        ctx.fill();
+      } else fillRect(ctx, b, ctx.fillStyle);
+    }
+    for (const b of [CAPSTAN, MARINER]) fillRect(ctx, b, block.downtown[1]);
     ctx.fillStyle = '#295957';
     ctx.beginPath();
     for (let i = layout.country.firstProp; i < layout.props.length; i++) {
@@ -371,6 +361,8 @@ function paintHarbour(ctx: Ctx, layout: CityLayout, k: number, radar: boolean, c
     cedarHarbour(ctx, layout, k);
     woodland(ctx, layout, k, true);
   }
+  straitPark(ctx, k, radar);
+  penderCourt(ctx, k, radar);
   ctx.lineCap = 'round';
   ctx.beginPath();
   for (const trail of SUMMIT_TRAILS) trace(ctx, trail, false);
@@ -451,6 +443,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
       if (pilotOnSheet) for (const p of pilotContours()[0]!) trace(ctx, p, true);
       if (kestrelOnSheet) for (const p of kestrelContours()[0]!) trace(ctx, p, true);
       for (const p of ravenContours()[0]!) trace(ctx, p, true);
+      trace(ctx, DOWNTOWN_RIM, true);
       for (const shore of INLET_SHORES) trace(ctx, shore, false);
       trace(ctx, WEST_EDGE, false);
       trace(ctx, ALDER_TIDE, false);
@@ -727,7 +720,7 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
 
   // Streets: an edge under all of them, then the side streets, then the avenues and the county's highway over them.
   const outer = world.roads.outerRoads.filter(({ road }) => !southbankAvenues.has(road.name)).map(({ road, nodes }) => ({
-    width: road.width, avenue: road.kind === 'highway', pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]),
+    width: road.width, avenue: road.kind === 'highway' || road.name === 'Orca Bridge' || road.name === 'Expo Blvd', pts: nodes.flatMap((id) => [world.roads.nodes[id]!.x, world.roads.nodes[id]!.z]),
   }));
   const streets: Array<{ width: number; avenue: boolean; pts: ArrayLike<number> }> =
     layout.streets.map(s => ({ width: s.width, avenue: s.line.avenue, pts: s.pts }));
@@ -786,6 +779,16 @@ export function paintMap(ctx: Ctx, world: StaticWorld, k: number, mode: 'paper' 
   ctx.strokeStyle = paper.shoreLine;
   ctx.lineWidth = hair(1);
   ctx.stroke();
+  for (const { frame } of stationsWithDecks(layout.plan.name)) {
+    ctx.beginPath();
+    traceRect(ctx, frame, FUEL_CANOPY);
+    ctx.fillStyle = radar ? '#355857' : '#9cbdb4';
+    ctx.fill();
+    ctx.strokeStyle = radar ? '#53858a' : '#49695e';
+    ctx.lineWidth = hair(1.1, 1.6);
+    ctx.stroke();
+  }
+  if (harbourOnSheet) paintCreekSpans(ctx, k, radar);
   paintRail(ctx, layout, canal, k, paper.rail);
 }
 
@@ -928,10 +931,14 @@ export function mapPlaces(world: StaticWorld): PlaceName[] {
         return [];
       }),
       { text: 'South Cove', x: FERRY_SLIP.x, z: FERRY_SLIP.z + 49, size: 13, kind: 'water' as const, from: 0.69 },
-      { text: HARBOUR, x: -3432, z: 166, size: 17, kind: 'region' as const, from: 0 },
-      { text: KILN_POINT, x: -3462, z: 460, size: 15, kind: 'district' as const, from: 0.42 },
+      { text: HARBOUR, x: -3478, z: 166, size: 17, kind: 'region' as const, from: 0 },
+      { text: 'Kiln Point Market', x: -3664, z: 406, size: 12, kind: 'place' as const, from: 1.6 },
+      { text: KILN_POINT, x: -3575, z: 451, size: 15, kind: 'district' as const, from: 0.42 },
       ...southbankNames(),
-      { text: GLASS_INLET, x: -3558, z: 322, size: 13, kind: 'water' as const, from: 0.48 },
+      { text: GLASS_INLET, x: -3558, z: 319, size: 13, kind: 'water' as const, from: 0.48 },
+      { text: COURT.name, x: COURT.x, z: COURT.z, size: 12, kind: 'place' as const, from: 1.32 },
+      { text: SOUNDING.name, x: SOUNDING.x, z: SOUNDING.z, size: 12, kind: 'place' as const, from: 1.6 },
+      { text: STRAIT.name, x: STRAIT.x, z: STRAIT.z + 38.5, size: 12, kind: 'place' as const, from: 1.15 },
       { text: 'Tideglass', x: TIDEGLASS.x, z: TIDEGLASS.z + 39, size: 12, kind: 'place' as const, from: 0.53 },
       { text: GLASS_GAP.gap.name, x: GLASS_GAP.x, z: GLASS_GAP.z - 13, size: 12, kind: 'place' as const, from: 1.13 },
       { text: 'Mural Silos', x: SILOS.x, z: SILOS.z + 13, size: 12, kind: 'place' as const, from: 1.1 },

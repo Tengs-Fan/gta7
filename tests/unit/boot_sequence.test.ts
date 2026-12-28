@@ -1,4 +1,4 @@
-// Boot order and the loading screen's bar: fonts, then the asset preload, then the game.
+// Boot order and the loading screen's bar: fonts and asset transfers together before the game.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { ASSETS_SHARE, runBoot, type BootSteps } from '../../src/boot';
@@ -22,10 +22,23 @@ function steps(log: string[], over: Partial<BootSteps> = {}): BootSteps {
 }
 
 describe('runBoot', () => {
-  it('shows the loading screen, then fonts, then assets, then paints, then builds the game', async () => {
+  it('shows the loading screen, starts both transfers, paints, then builds the game', async () => {
     const log: string[] = [];
     await runBoot(steps(log));
     expect(log).toEqual(['loading', 'fonts', 'assets', `progress ${0.5 * ASSETS_SHARE}`, `progress ${ASSETS_SHARE}`, 'paint', 'game']);
+  });
+
+  it('starts model downloads while sign fonts are in flight, and draws signs once both are ready', async () => {
+    const log: string[] = [];
+    let finish!: () => void;
+    const fonts = new Promise<void>((resolve) => { finish = resolve; });
+    const done = runBoot(steps(log, { fonts: () => fonts }));
+    await Promise.resolve();
+    expect(log).toContain('assets');
+    expect(log).not.toContain('game');
+    finish();
+    await done;
+    expect(log.at(-1)).toBe('game');
   });
 
   it('builds the game only after a slow preload has settled', async () => {

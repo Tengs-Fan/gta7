@@ -4,7 +4,7 @@ import type { V2 } from '../../core/math';
 import type { StaticGrid } from '../colliders';
 import { CURB_H } from '../constants';
 import { frameAt, toWorld } from '../frame';
-import { WEST_BUILDINGS } from './westBlocks';
+import { westFrontage } from './westBlocks';
 import { MARKET } from './westPlaza';
 import { SOUTH_LOOKOUTS } from './westSeawall';
 
@@ -23,8 +23,8 @@ export function addMailColliders(grid: StaticGrid): void {
   grid.addBox(x - half, z + back, x + half, z + front, ceiling, 3.22, 'wall');
 }
 
-const mural = WEST_BUILDINGS[79]!;
-export const GROVE_HOUSE = WEST_BUILDINGS[63]!;
+const mural = westFrontage('mural', 'W')[1]!;
+export const GROVE_HOUSE = westFrontage('grove', 'W').at(-1)!;
 const pier = SOUTH_LOOKOUTS[0]!.f;
 export const MAILBOXES = [
   { label: 'Mural Lane', face: frameAt(0, 0, mural.maxX, mural.maxZ - 1.57, Math.PI / 2) },

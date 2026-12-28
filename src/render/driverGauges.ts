@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { driveParams, type DriveParams } from '../audio/vehicleProfiles';
 import { clamp01 } from '../core/math';
 import type { Vehicle } from '../sim/entities';
+import { fullRange, LOW_ENERGY } from '../sim/energy';
 import { lampsLit } from '../sim/lamps';
 import { engineProfileOf, type VehicleKind } from '../sim/specs';
 import type { TurnSignals } from './vehicleSignals';
@@ -252,12 +253,15 @@ function fascia(c: Paint, f: Finish, kind: VehicleKind, rpm: Dial, speed: Dial) 
   box(c, 17.5, 18, 21, 21, 2, '#0e1215');
   label(c, 'km/h', -12.5, 18, 14, 30, f.ink);
   box(c, 0, 4, 57, 0.75, 0.2, f.accent);
-  if (kind !== 'police' && kind !== 'sports') label(c, f.badge, 0, -58, 9, 61, f.accent);
-  else label(c, f.badge, 0, 61, 9, 59, f.accent);
+  label(c, f.badge, 0, 59, 8, 61, f.accent);
+  // Above the warning lenses, clear of the steering wheel's hub.
+  const y = -RANGE_Y;
+  box(c, 0, y, 60, 15, 3, '#070d10');
+  label(c, 'km', 18, y, 11, 18, f.ink);
   c.restore();
 }
 
-// The numeral cells run 0–9 then R, in exactly that order for the LCD.
+// The numeral cells run 0–9 then R and D, in exactly that order for the LCD.
 const DIGIT_Y = 173;
 const CELL = 24;
 function digits(c: Paint) {
@@ -286,10 +290,11 @@ function digits(c: Paint) {
     }
   }
   label(c, 'R', 10.5 * CELL, DIGIT_Y + 18, 39, 19, '#ffffff', 'Arial, sans-serif');
+  label(c, 'D', 11.5 * CELL, DIGIT_Y + 18, 39, 19, '#ffffff', 'Arial, sans-serif');
 }
 
 // White artwork multiplied by the lens colours on the live mesh.
-const LENS_X = 263;
+const LENS_X = 288;
 function legends(c: Paint) {
   c.save();
   c.translate(LENS_X + 12, DIGIT_Y + 12);
@@ -416,8 +421,10 @@ const AMBER = new THREE.Color(0xffae14);
 // Pointer pair, speed digits, gear, six lamps, then six shift or siren lights.
 const LAMPS = 6;
 const STRIP = LAMPS + 6;
+const RANGE_Y = 60;
 
 class Readout extends THREE.BufferGeometry {
+  readonly range: number;
   private readonly xy: THREE.BufferAttribute;
   private readonly uv: THREE.BufferAttribute;
   private readonly tint: THREE.BufferAttribute;
@@ -425,7 +432,8 @@ class Readout extends THREE.BufferGeometry {
 
   constructor(strip: boolean, lcd: THREE.Color) {
     super();
-    const n = STRIP + (strip ? 6 : 0);
+    this.range = STRIP + (strip ? 6 : 0);
+    const n = this.range + 3;
     this.xy = new THREE.BufferAttribute(new Float32Array(n * 12), 3).setUsage(THREE.DynamicDrawUsage);
     this.uv = new THREE.BufferAttribute(new Float32Array(n * 8), 2).setUsage(THREE.DynamicDrawUsage);
     this.tint = new THREE.BufferAttribute(new Float32Array(n * 12), 3).setUsage(THREE.DynamicDrawUsage);
@@ -445,9 +453,14 @@ class Readout extends THREE.BufferGeometry {
         const x = [-24, 24, 0, -21, 0, 21][slot]!;
         this.quad(i, x, slot < 3 ? 45 : -45, 18, 9, -9);
         this.cell(i, LENS_X + slot * CELL, DIGIT_Y, CELL, CELL);
-      } else {
-        this.quad(i, (i - STRIP - 2.5) * 10, 59, 10, 4.6, -4.6);
+      } else if (i < this.range) {
+        // A bank of three either side of the range window keeps all six
+        // lamps and the entire readout below the instrument hood.
+        const side = i < STRIP + 3 ? -1 : 1;
+        this.quad(i, (i - STRIP - 2.5) * 10 + side * 30, RANGE_Y, 10, 4.6, -4.6);
         this.cell(i, LENS_X + 6 * CELL, DIGIT_Y, CELL, CELL);
+      } else {
+        this.quad(i, -20 + (i - this.range) * 10, RANGE_Y, 9, 7, -7);
       }
     }
     this.setIndex(indices);
@@ -502,6 +515,7 @@ export class DriverGauges {
   private readonly engine = {} as DriveParams;
   private gear = -1;
   private kmh = -1;
+  private range = -1;
 
   constructor(private readonly kind: VehicleKind) {
     const f = trim[kind] ?? sedan;
@@ -538,12 +552,21 @@ export class DriverGauges {
       live.number(4, kmh % 10);
       this.kmh = kmh;
     }
-    const gear = v.reversing || v.forwardSpeed < -0.5 ? 10 : v.gear;
+    const gear = v.reversing || v.forwardSpeed < -0.5 ? 10 : v.isElectric ? 11 : v.gear;
     if (gear !== this.gear) {
       live.number(5, gear);
       live.light(5, gear === 10 ? AMBER : this.lcd);
       this.gear = gear;
     }
+    const range = Math.round(v.energy * fullRange(v) / 1000);
+    if (range !== this.range) {
+      live.number(live.range, Math.floor(range / 100));
+      live.number(live.range + 1, Math.floor(range / 10) % 10);
+      live.number(live.range + 2, range % 10);
+      this.range = range;
+    }
+    const charge = v.energy <= 0 ? RED : v.energy <= LOW_ENERGY ? AMBER : v.isElectric ? GREEN : this.lcd;
+    for (let i = 0; i < 3; i++) live.light(live.range + i, charge);
 
     live.light(LAMPS, signals?.lit(-1, time) ? GREEN : DIM);
     live.light(LAMPS + 1, signals?.lit(1, time) ? GREEN : DIM);

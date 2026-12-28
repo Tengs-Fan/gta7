@@ -22,7 +22,7 @@ import { smoothstep } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import type { VehicleKind } from '../sim/specs';
 import { Glider } from './mixer';
-import { dbToGain, driveParams, ENGINE_HARMONICS, engineProfile, engineWave, launchSlip, squealParams, SQUEAL_OVERTONE, type DriveParams, type SquealParams } from './vehicleProfiles';
+import { dbToGain, driveParams, ENGINE_HARMONICS, motorWave, launchSlip, squealParams, SQUEAL_OVERTONE, type DriveParams, type MotorKey, type SquealParams } from './vehicleProfiles';
 
 /** The upshift dip: -6 dB for about 80 ms. */
 export const SHIFT_DIP = { gain: 0.5, fall: 0.015, hold: 0.05, rise: 0.02 } as const;
@@ -75,11 +75,12 @@ export class EngineVoice {
   private readonly scrubGain: GainNode;
   private readonly sq = {} as SquealParams;
   private readonly glide = new Glider();
-  private readonly waves = new Map<VehicleKind, PeriodicWave>();
+  private readonly waves = new Map<MotorKey, PeriodicWave>();
   private readonly p = {} as DriveParams;
   /** Every level stage, faded out together when the player leaves the car. */
   private readonly levelNodes: readonly GainNode[];
   private kind: VehicleKind | null = null;
+  private motor?: MotorKey;
   private vehicle: Vehicle | null = null;
   private gear = 1;
   private lastDip = -Infinity;
@@ -224,11 +225,11 @@ export class EngineVoice {
     return this.kind;
   }
 
-  private setKind(kind: VehicleKind, road: boolean): void {
-    this.kind = kind;
+  private setMotor(kind: MotorKey, road: boolean): void {
+    this.motor = kind;
     let wave = this.waves.get(kind);
     if (!wave) {
-      const { real, imag } = engineWave(engineProfile(kind), ENGINE_HARMONICS, road);
+      const { real, imag } = motorWave(kind, ENGINE_HARMONICS, road);
       wave = this.ctx.createPeriodicWave(real, imag, { disableNormalization: true });
       this.waves.set(kind, wave);
       this.wavesBuilt++;
@@ -248,7 +249,9 @@ export class EngineVoice {
       return;
     }
     const road = v.spec.class !== 'boat';
-    if (v.kind !== this.kind) this.setKind(v.kind, road);
+    this.kind = v.kind;
+    const motor = v.isElectric ? 'electric' : v.kind;
+    if (motor !== this.motor) this.setMotor(motor, road);
     if (v !== this.vehicle) {
       // A new car starts in whatever gear it is in, without a shift.
       this.vehicle = v;
@@ -293,7 +296,7 @@ export class EngineVoice {
     g.set(this.scrubGain.gain, sq.scrub * (road ? 0.72 : 1), now, 0.04);
     const gear = v.gear;
     // Upshifts under power only; the sim's gear follows speed, so ignore flicker at a boundary.
-    if (gear > this.gear && v.controls.throttle > 0.1 && !v.airborne && now - this.lastDip > 0.4) this.shiftDip(now);
+    if (!v.isElectric && gear > this.gear && v.controls.throttle > 0.1 && !v.airborne && now - this.lastDip > 0.4) this.shiftDip(now);
     this.gear = gear;
   }
 

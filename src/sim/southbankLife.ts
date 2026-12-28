@@ -1,16 +1,20 @@
-// Workers at Southbank Public Market, shoppers doing a circuit of the counters,
-// and joggers in the grove. The surrounding pavements stay on the walk graph.
+// Daily rounds through the market, grove, saltwater baths and working docks.
+// Everyone enters and leaves by the surrounding pavements.
 import { moveAngleTowards, type V2 } from '../core/math';
 import { Rng } from '../core/rng';
+import { WATER_Y } from '../world/constants';
+import { ALDER_POOL, POOL_LANES } from '../world/country/westCoast';
+import { CRANE, DRY_DOCK } from '../world/country/southPlaces';
 import { MARKET, MARKET_PARK, MARKET_STALLS, PARK_PATHS } from '../world/country/westPlaza';
 import { hashInts, rectContains } from '../world/layout';
-import { randomAppearance } from './appearance';
+import { randomAppearance, workwear } from './appearance';
+import { SWIM_FLOAT } from './characterPhysics';
 import { makeBrain, type PedBrain } from './brains';
 import type { Character } from './entities';
 import type { Sim } from './sim';
 
-type Role = 'vendor' | 'shopper' | 'jogger' | 'walker';
-type Stop = V2 & { counter?: number };
+type Role = 'vendor' | 'shopper' | 'jogger' | 'walker' | 'swimmer' | 'dockhand';
+type Stop = V2 & { counter?: number; inspect?: V2 };
 interface Round {
   role: Role;
   route: Stop[];
@@ -80,7 +84,30 @@ for (let i = 0; i < 3; i++) {
   });
 }
 
-const available = (c: Character) => !c.removed && c.alive && c.state === 'normal' &&
+// Stagger the arrivals and the turns. Leave the odd lanes open for the player.
+for (const [i, lane] of [0, 2, 4].entries()) {
+  const z = POOL_LANES[lane]!, { minX, maxX } = ALDER_POOL;
+  rounds.push({
+    role: 'swimmer', start: 6.2 + i * 0.8, end: 19.5 - 0.5 * i, first: i === 1 ? 3 : 1,
+    route: [{ x: minX + 0.9, z }, { x: minX + 16 + i * 9, z }, { x: maxX - 0.9, z }, { x: maxX - 18, z }],
+    door: { x: minX - 4, z }, priority: i / 3, speed: 1.6 + 0.19 * i,
+  });
+}
+
+// One shipwright checks the shutters. Another passes under the crane to the pier head.
+const apron = DRY_DOCK.frame.x - DRY_DOCK.maxZ - 2;
+rounds.push({
+  role: 'dockhand', start: 5.5, end: 17.45, first: 1, speed: 1.21, priority: 0.05, door: { x: -2846.5, z: 747.5 },
+  route: [{ x: apron, z: 742 }, { x: apron, z: 737, inspect: { x: apron + 2, z: 737 } },
+    { x: apron, z: 725, inspect: { x: apron + 2, z: 725 } }, { x: apron - 5, z: 717 }, { x: apron - 5, z: 740 }],
+}, {
+  role: 'dockhand', start: 7.2, end: 20.8, first: 2, speed: 1.38, priority: 0.35, door: { x: -2827, z: CRANE.z },
+  route: [{ x: -2816, z: CRANE.z }, { x: CRANE.x, z: CRANE.z, inspect: { x: CRANE.x, z: CRANE.z - 4 } },
+    { x: -2784, z: CRANE.z, inspect: { x: -2770, z: CRANE.z } }],
+});
+
+const available = (c: Character) => !c.removed && c.alive &&
+  (c.state === 'normal' || (c.state === 'swimming' && c.brain?.southbank?.role === 'swimmer')) &&
   (c.brain?.mode === 'browse' || c.brain?.mode === 'chat') && c.staggerTimer <= 0;
 
 export class SouthbankLife {
@@ -90,7 +117,9 @@ export class SouthbankLife {
 
   stream(player: V2, room: number, arriving: boolean): number {
     const sim = this.sim;
-    if (!rectContains(MARKET.rect, player.x, player.z, 135) && !rectContains(MARKET_PARK, player.x, player.z, 135)) {
+    const { x, z } = player;
+    if (!rectContains(MARKET.rect, x, z, 135) && !rectContains(MARKET_PARK, x, z, 135) &&
+      !rectContains(ALDER_POOL, x, z, 135) && distance(player, DRY_DOCK.frame) > 140 && distance(player, CRANE) > 140) {
       if (this.people.length && this.people.every(c => !c || c.removed || !c.brain?.southbank)) this.people.length = 0;
       return 0;
     }
@@ -128,11 +157,18 @@ export class SouthbankLife {
         sim.vehicles.some(v => !v.removed && distance(v.pos, from) < 2.94)) continue;
       const rng = new Rng(hashInts(sim.seed, 0x51d3, index));
       const look = randomAppearance(rng, 'civilian');
-      if (role === 'vendor') {
+      if (role === 'swimmer') {
+        look.shirt = look.pants = rng.pick([0x1b2837, 0x253644, 0x202229]);
+        look.hat = 0;
+      } else if (role === 'vendor') {
         look.shirt = shirts[MARKET_STALLS[index]!.stock];
         look.hat = rng.chance(0.44) ? look.shirt : 0;
       }
-      const c = this.people[index] = sim.spawnCharacter('civilian', from.x, from.z, look);
+      const c = this.people[index] = sim.spawnCharacter('civilian', from.x, from.z, role === 'dockhand' ? workwear(rng, look) : look);
+      if (role === 'swimmer' && !walkIn) {
+        c.state = 'swimming';
+        c.pos.y = WATER_Y - SWIM_FLOAT;
+      }
       c.owner = 'ped';
       const b = c.brain = makeBrain('browse');
       const next = walkIn ? 0 : first;
@@ -195,6 +231,12 @@ export class SouthbankLife {
       b.waitTimer = Math.max(0, b.waitTimer - dt);
       c.heading = moveAngleTowards(c.heading, facing(c.pos, c.regard?.pos ?? pitch), 3 * dt);
       return true;
+    }
+    if (stop.inspect && !leaving) {
+      c.act = 'wait';
+      c.heading = moveAngleTowards(c.heading, facing(c.pos, stop.inspect), 3 * dt);
+      if ((b.waitTimer += dt) < 4.62) return true;
+      b.waitTimer = 0;
     }
     if (stop.counter !== undefined && !leaving) {
       const trader = this.people[stop.counter];

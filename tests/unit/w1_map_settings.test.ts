@@ -46,10 +46,10 @@ describe('key bindings', () => {
 
   it('a file saved before an action existed keeps every stored key, and the new action takes the first free letter if its default is taken', () => {
     const ijkl = { forward: 'KeyI', back: 'KeyK', left: 'KeyJ', right: 'KeyL' };
-    // A file from before Headlights: no `lights` entry, and L is already the player's move-right key.
-    const { lights: _, ...older } = { ...DEFAULT_BINDINGS, ...ijkl };
+    // A file from before Headlights and the tuner. The driver already uses L and J.
+    const { lights: _, radioDial: _dial, ...older } = { ...DEFAULT_BINDINGS, ...ijkl };
     const parsed = parseBindings(older);
-    expect(parsed).toEqual({ ...DEFAULT_BINDINGS, ...ijkl, lights: 'KeyA' });
+    expect(parsed).toEqual({ ...DEFAULT_BINDINGS, ...ijkl, lights: 'KeyA', radioDial: 'KeyB' });
     expect(new Set(Object.values(parsed)).size).toBe(ACTIONS.length);
     const keys = new Keymap();
     keys.set(parsed);
@@ -59,7 +59,7 @@ describe('key bindings', () => {
     // With L free the action keeps its default key, and a file that has the entry is read as written.
     const { lights: __, ...stock } = DEFAULT_BINDINGS;
     expect(parseBindings(stock)).toEqual(DEFAULT_BINDINGS);
-    expect(parseBindings({ ...older, lights: 'KeyG' })).toEqual({ ...DEFAULT_BINDINGS, ...ijkl, lights: 'KeyG' });
+    expect(parseBindings({ ...older, lights: 'KeyG' })).toEqual({ ...DEFAULT_BINDINGS, ...ijkl, lights: 'KeyG', radioDial: 'KeyA' });
     // A real duplicate among the stored keys still resets every binding, and a typo is not an absent action.
     expect(parseBindings({ ...older, map: 'KeyI' })).toEqual(DEFAULT_BINDINGS);
     expect(parseBindings({ ...older, lights: 'NotAKey' })).toEqual(DEFAULT_BINDINGS);

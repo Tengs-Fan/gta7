@@ -12,6 +12,7 @@ installCanvasStubs();
 
 function dashboard(kind: VehicleKind) {
   const v = new Vehicle(1, kind, 0, 0, 0, 0, 0x112233);
+  v.isElectric = false;
   v.driver = new Character(2, 'player', 0, 0, 0, playerAppearance(0, 'Test'));
   const cluster = new DriverGauges(kind);
   type Mesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -33,6 +34,24 @@ function dashboard(kind: VehicleKind) {
 }
 
 describe('In-car instruments', () => {
+  it('shows D, reverse and electric range without repainting the instrument atlas', () => {
+    const { v, cluster, lcd, map, uv } = dashboard('sedan');
+    v.isElectric = true;
+    v.energy = 0.5;
+    const version = map.version;
+    const range = () => [12, 13, 14].map(i => Math.round(uv.getX(i * 4) * 512 / 24));
+    cluster.sync(v, 0, 0);
+    expect(lcd()).toEqual([0, 0, 0, 11]);
+    expect(range()).toEqual([0, 4, 8]);
+    v.reversing = true;
+    v.energy = 1;
+    cluster.sync(v, 0, 1);
+    expect(lcd()).toEqual([0, 0, 0, 10]);
+    expect(range()).toEqual([0, 9, 6]);
+    expect(map.version).toBe(version);
+    cluster.dispose();
+  });
+
   it('puts the speed and audible engine RPM on the correct scales, including reverse and overrun', () => {
     const { v, cluster, angle, lcd, uv } = dashboard('sports');
     v.speed = v.forwardSpeed = 120 / 3.6;

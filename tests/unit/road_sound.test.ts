@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EngineVoice } from '../../src/audio/engineVoice';
-import { dbToGain, driveParams, engineParams, engineProfile, engineWave } from '../../src/audio/vehicleProfiles';
+import { dbToGain, driveParams, engineParams, engineProfile, engineWave, motorWave } from '../../src/audio/vehicleProfiles';
 import { playerAppearance } from '../../src/sim/appearance';
 import { Character, Vehicle } from '../../src/sim/entities';
 import type { VehicleKind } from '../../src/sim/specs';
@@ -8,6 +8,7 @@ import { updateDerived } from '../../src/sim/vehiclePhysics';
 
 function vehicle(kind: VehicleKind) {
   const v = new Vehicle(1, kind, 0, 0, 0, 0, 0);
+  v.isElectric = false;
   v.driver = new Character(2, 'player', 0, 0, 0, playerAppearance(0, 'driver'));
   return v;
 }
@@ -21,6 +22,26 @@ function run(v: Vehicle, speed: number, throttle: number) {
 }
 
 describe('road engines', () => {
+  it('the electric sedan is silent at rest and follows wheel speed across the combustion gearbox’s shift points', () => {
+    const v = vehicle('sedan');
+    v.isElectric = true;
+    expect(run(v, 0, 0)).toMatchObject({ rpm: 0, level: 0, intakeLevel: 0, exhaustLevel: 0, pressure: 0, jitterHz: 0, wanderHz: 0 });
+    const creep = run(v, 3, 0.15);
+    const cruise = run(v, 17, 0.15);
+    const pulling = run(v, 17, 1);
+    expect(v.gear).toBe(1);
+    expect(creep.cycleHz).toBeGreaterThan(100);
+    expect(cruise.cycleHz).toBeGreaterThan(creep.cycleHz);
+    expect(pulling.cycleHz).toBe(cruise.cycleHz);
+    expect(pulling.level).toBeGreaterThan(cruise.level);
+    expect(cruise.treadLevel).toBeGreaterThan(0);
+    expect(cruise.exhaustLevel).toBe(0);
+    expect(motorWave('electric', 160).imag).not.toEqual(motorWave('sedan', 160).imag);
+    v.isElectric = false;
+    run(v, 0, 0);
+    expect(driveParams(v, false, cruise).exhaustLevel).toBeGreaterThan(0);
+  });
+
   it.each(['sedan', 'sportbike', 'firetruck'] as const)('%s reaches idle, pulls away and takes progressively closer ratios', (kind) => {
     const v = vehicle(kind);
     const idle = run(v, 0, 0);

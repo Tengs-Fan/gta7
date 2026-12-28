@@ -30,15 +30,15 @@ describe('Cedar Harbour', () => {
       expect(w.isFree(x, PASSAGE_Z, 1.4)).toBe(true);
       expect(w.zoneName(x, PASSAGE_Z)).toBe(HARBOUR);
     }
-    for (const z of [15, 49]) expect(w.isFree(HALL_X, z, 0.4)).toBe(false);
+    for (const z of [PASSAGE_Z - 17, PASSAGE_Z + 17]) expect(w.isFree(HALL_X, z, 0.4)).toBe(false);
     expect(w.groundHeight(HALL_X, PASSAGE_Z)).toBe(DECK_Y);
     expect(coverAt(cover, HALL_X, PASSAGE_Z)).toBeCloseTo(ROOF_Y);
-    expect(coverAt(cover, -3717, PASSAGE_Z)).toBeCloseTo(DECK_Y);
-    expect(w.isFree(-3723.5, PASSAGE_Z, 0.35)).toBe(false);
+    expect(coverAt(cover, HALL_X - 23, PASSAGE_Z)).toBeCloseTo(DECK_Y);
+    expect(w.isFree(WINDWARD_DECK.minX + 0.5, PASSAGE_Z, 0.35)).toBe(false);
   });
 
   it('keeps a navigable channel along the north face of Cedar Pier and out to Westwind', () => {
-    for (let x = -3770; x < -3662; x += 2) for (const z of [69, 77, 85]) {
+    for (let x = -3950; x < -3842; x += 2) for (const z of [9, 17, 25]) {
       expect(w.waterDepth(x, z)).toBeGreaterThan(2);
       expect(w.isFree(x, z, 2.5, true)).toBe(true);
     }
@@ -97,8 +97,9 @@ describe('Cedar Harbour', () => {
       return seen;
     };
     const from = reach(start.id);
-    const harbour = lanes.filter((l) => l.sz <= QUAY.maxZ && l.ez <= QUAY.maxZ && (l.sx < QUAY.maxX || l.ex < QUAY.maxX));
-    expect(harbour.length).toBe(36);
+    const harbour = lanes.filter((l) => l.line.name === 'Pender St' ||
+      (l.sz <= QUAY.maxZ && l.ez <= QUAY.maxZ && (l.sx < QUAY.maxX || l.ex < QUAY.maxX)));
+    expect(harbour.length).toBe(274);
     for (const l of harbour) {
       expect(from.has(l.id)).toBe(true);
       expect(reach(l.id).has(start.id)).toBe(true);
@@ -106,7 +107,7 @@ describe('Cedar Harbour', () => {
         const x = l.sx + l.dx * i,
           z = l.sz + l.dz * i;
         expect(w.isFree(x, z, 1.2)).toBe(true);
-        const grade = x > SPAN.maxX ? crownGradeHeight(crownProjection(x, z).s) : narrowsRise(x);
+        const grade = l.line.name !== 'Pacific Way' ? 0 : x > SPAN.maxX ? crownGradeHeight(crownProjection(x, z).s) : narrowsRise(x);
         expect(Math.abs(w.groundHeight(x, z) - grade)).toBeLessThan(0.012);
       }
     }

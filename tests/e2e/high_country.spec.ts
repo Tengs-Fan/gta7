@@ -121,6 +121,9 @@ test('collect the High Country poster through a telescope, from the water and on
   await expect(count).toHaveText('0 / 6');
   await expect(page.locator('.album-actions')).not.toContainText('Save set');
   await action('ArrowRight');
+  await expect(count).toHaveText('0 / 2');
+  await expect(page.locator('.album-actions')).not.toContainText('Save set');
+  await action('ArrowRight');
   await expect(count).toHaveText('0 / 8');
   await expect(page.locator('.album-actions')).not.toContainText('Save set');
   await action('ArrowRight');

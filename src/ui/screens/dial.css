@@ -1,0 +1,133 @@
+.tuner {
+  --dial-gap: clamp(8px, 1.7vw, 23px);
+  --glass: #aee6d2;
+  width: min(920px, 94vw);
+  max-height: 95vh;
+  overflow: auto;
+  padding: clamp(10px, 3vh, 30px) var(--dial-gap) 0;
+  background: linear-gradient(130deg, #1d2a2deF, #10181bf7);
+  color: var(--text);
+  border-top: 3px solid var(--accent);
+  box-shadow: 0 20px 80px #0009;
+  font-family: 'Rajdhani', 'Noto Sans TC Subset', sans-serif;
+  font-weight: 700;
+  user-select: none;
+}
+.tuner-screen, .tuner-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--dial-gap);
+}
+.tuner-screen { padding: 0 8px; }
+.tuner-screen > div:first-child { min-width: 0; }
+.tuner-band, .tuner-legend {
+  letter-spacing: .14em;
+  color: var(--accent2);
+  font-size: clamp(12px, 1.8vh, 16px);
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+.tuner-number, .tuner-sign {
+  font-family: 'Anton', 'Noto Sans TC Subset', Impact, sans-serif;
+  font-weight: 400;
+  line-height: 1.25;
+}
+.tuner-sign {
+  margin: .1em 0;
+  font-size: clamp(24px, min(5vh, 6vw), 58px);
+}
+.tuner-copy {
+  color: var(--glass);
+  font-size: clamp(15px, min(2.45vh, 3vw), 23px);
+  line-height: 1.25;
+}
+.tuner-number { font-size: clamp(33px, min(10vh, 12vw), 99px); color: var(--gold); }
+.tuner-scale {
+  position: relative;
+  margin: clamp(6px, 2vh, 21px) 0 0;
+  height: clamp(9px, 2.6vh, 27px);
+  background: repeating-linear-gradient(90deg, #accabd 0 1px, transparent 1px 5%) bottom / 100% 90% no-repeat,
+              repeating-linear-gradient(90deg, #bac9bda8 0 1px, transparent 1px 1%) bottom / 100% 40% no-repeat;
+  border-bottom: 2px solid #839b90;
+}
+.tuner-needle {
+  position: absolute;
+  width: 4px;
+  top: 0;
+  bottom: -3px;
+  background: var(--accent);
+  box-shadow: 0 0 9px #fb6438b0;
+}
+.tuner-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--dial-gap);
+  margin: clamp(9px, 2vh, 25px) 0;
+}
+.tuner-legend { color: var(--muted); margin-bottom: .38em; }
+.tuner-bank button {
+  display: block;
+  width: 100%;
+  position: relative;
+  text-align: left;
+  border: 0;
+  margin: 0 0 clamp(2px, .5vh, 6px);
+  padding: clamp(4px, .9vh, 11px) 13px;
+  font: inherit;
+  line-height: 1.12;
+  background: #ddefeb0d;
+  color: inherit;
+  cursor: pointer;
+  font-size: clamp(14px, min(2.35vh, 2.2vw), 22px);
+}
+.tuner-bank button[aria-pressed="true"]::after {
+  content: '';
+  display: block;
+  background: var(--accent);
+  width: 4px;
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+.tuner-bank button small {
+  display: block;
+  color: var(--muted);
+  font-size: clamp(12px, min(1.9vh, 1.9vw), 17px);
+  margin-top: .15em;
+}
+.tuner-bank button.sel, .tuner-bank button:focus-visible {
+  background: var(--glass);
+  color: #10272b;
+}
+.tuner-bank button:is(.sel, :focus-visible) small { color: #28545a; }
+.tuner-strip {
+  border-top: 1px solid var(--line);
+  padding-block: clamp(6px, 1.6vh, 16px);
+  font-size: clamp(14px, 2vh, 18px);
+}
+.tuner-strip button {
+  border: 0;
+  font: inherit;
+  padding: 5px 10px;
+  background: var(--text);
+  color: #10272b;
+  cursor: pointer;
+}
+.tuner-strip button:hover { background-color: var(--accent); }
+.tuner-strip kbd { margin-right: .35em; font-weight: 700; }
+.radio small.dial-key { color: var(--accent2); }
+.radio:lang(yue) small.track { font-style: normal; }
+@media (max-width: 640px) {
+  .tuner-bank button { padding-inline: 7px 4px; }
+  .tuner-legend { letter-spacing: .04em; }
+}
+@media (max-height: 520px) {
+  .tuner { padding-top: 5px; }
+  .tuner-scale { display: none; }
+  .tuner-grid { margin-block: 6px; }
+  .tuner-bank button { padding-block: 3px; }
+  .tuner-screen { padding-inline: 0; }
+  .tuner-sign { font-size: 20px; }
+  .tuner-strip { padding-block: 2px; }
+}
+body:has(.tuner) .hud .radio { visibility: hidden; }

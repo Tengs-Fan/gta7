@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { boot, newGame, type Api } from './helpers';
 import { WEST_END } from '../../src/sim/westEnd';
-import { PAVILION } from '../../src/world/country/raven';
+import { HARBOUR_FRONT, QUAY } from '../../src/world/country/downtown';
+import { RIVET_Z } from '../../src/world/country/westCity';
+import { PAVILION, RAVEN_BOX } from '../../src/world/country/raven';
 
 test('save at the hotel, return on foot, then find the entire park with the mist off', async ({ page }) => {
   const errors = await boot(page, '/?intro=0', { plan: 'city' });
@@ -32,14 +34,17 @@ test('save at the hotel, return on foot, then find the entire park with the mist
   await expect(page.locator('.map-mist')).toHaveAttribute('aria-pressed', 'false');
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'test-results/raven-overview.png' });
-  // The saved hotel to the south and the player on the bluff should both be in view.
+  // A harbour overview spans the new pier approach to the head of the
+  // inlet, with 70 m below Rivet Yard for the map controls.
+  const cx = (HARBOUR_FRONT + QUAY.maxX) / 2;
+  const cz = (RAVEN_BOX.minZ + RIVET_Z + 70) / 2;
   for (const [spot, text] of [[PAVILION, 'You'], [WEST_END, 'West End Hotel']] as const) {
-    const pt = await page.evaluate(({ x, z }) => {
+    const pt = await page.evaluate(({ x, z, cx, cz }) => {
       const b = (window as Api).__gta7.sim.world.layout.bounds;
       const k = Math.min(innerWidth / (2 * b.worldMaxX - b.landMinX - b.beachEndX),
         innerHeight / (2 * b.worldMaxZ - b.landMinZ - b.landMaxZ)) * Math.pow(1.5, 1.58);
-      return { x: innerWidth / 2 + (x + 3463) * k, y: innerHeight / 2 + (z - 118) * k };
-    }, spot);
+      return { x: innerWidth / 2 + (x - cx) * k, y: innerHeight / 2 + (z - cz) * k };
+    }, { x: spot.x, z: spot.z, cx, cz });
     await page.mouse.move(pt.x, pt.y);
     await expect(page.locator('.map-tip')).toContainText(text);
   }

@@ -17,6 +17,22 @@ export interface Track {
 
 /** Each music station's hits, by station name as the radio lists it (radio.ts STATIONS). */
 export const HITS: Readonly<Record<string, readonly Track[]>> = {
+  'RIVAGE 98.9': [
+    { artist: 'Les Retours', title: 'La voie de droite', seed: 11009 },
+    { artist: 'Lise du Quai', title: 'Un café de trop', seed: 11020 },
+    { artist: 'Minuit Pile', title: 'Le tunnel', seed: 11035 },
+    { artist: 'Mara Rive', title: 'Au bout du fil', seed: 11064 },
+    { artist: 'Les Veilleurs', title: 'Un dernier tour', seed: 11089 },
+    { artist: 'Les Phares roses', title: 'Dimanche en ville', seed: 11131 },
+  ],
+  '海風電台 100.7': [
+    { artist: '阿藍', title: '搭錯尾班車', seed: 12009 },
+    { artist: '天星巷', title: '等雨停', seed: 12020 },
+    { artist: '路燈樂隊', title: '三點嘅海', seed: 12035 },
+    { artist: '阿朗', title: '落車先講', seed: 12064 },
+    { artist: '珊珊', title: '天光之前', seed: 12089 },
+    { artist: '南岸二人組', title: '過橋之後', seed: 12131 },
+  ],
   'NEON DRIVE 88.7': [
     { artist: 'Midnight Refund', title: 'Tax Season Forever', seed: 1000 },
     { artist: 'Kelly Neon', title: 'Mall Rats in Love', seed: 1006 },
@@ -118,6 +134,27 @@ interface Cuts {
 }
 
 export const CUTS: Readonly<Record<string, Cuts>> = {
+  'RIVAGE 98.9': {
+    artist: [
+      ['Studio', 'Collectif', 'Orchestre', 'Salon', 'Quai', 'Garage'],
+      ['Rose', 'Azur', 'du Nord', 'des Brumes', 'Minuit', 'Saint-Paul', 'des Îles'],
+    ],
+    title: [
+      ['Le détour', 'Dernier bus', 'La radio', 'Le trafic', 'Lundi matin', 'La marée', 'Rendez-vous', 'Un reflet'],
+      ['sans toi', 'sur le pont', 'à vélo', 'sous la pluie', 'à la plage', 'dans le tunnel', 'au marché', 'à Montréal'],
+    ],
+  },
+  '海風電台 100.7': {
+    artist: [
+      ['碼頭', '天橋', '海邊', '西岸', '紅磚', '霧港'],
+      ['大樂隊', '三人組', '小隊', '男孩', '茶記', '唱片行', '女聲'],
+    ],
+    title: [
+      ['星期日', '今晚', '下次', '收工之後', '聽朝', '半夜', '天陰嗰日', '落雨嗰晚'],
+      ['再見', '行吓', '飲杯茶', '返屋企', '去睇海', '搭船', '等你電話', '上山'],
+    ],
+    sep: '',
+  },
   'NEON DRIVE 88.7': {
     artist: [
       ['Kid', 'Lady', 'Johnny', 'Turbo', 'Sister'],

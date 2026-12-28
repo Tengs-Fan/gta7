@@ -4,6 +4,7 @@ import type { Train } from './streetcars';
 import type { V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import type { DriverAI } from './driver';
+import { initialEnergy } from './energy';
 import type { PedBrain } from './brains';
 import type { PickupKind } from './pickups';
 import type { GangId } from '../world/layout';
@@ -308,6 +309,9 @@ export const MAX_DENTS = 8;
 
 export class Vehicle {
   readonly spec: VehicleSpec;
+  /** Fraction of a full tank or battery, retained when another driver takes over. */
+  energy = 1;
+  isElectric = false;
   readonly pos: V3;
   readonly vel = { x: 0, z: 0 };
   vy = 0;
@@ -359,6 +363,8 @@ export class Vehicle {
   cover = 0;
   /** A bus standing at a stop with its doors open: which (its place in world/busStops.ts busStops), else -1. */
   atStop = -1;
+  /** A single-player Route 99 bus from Cedar Harbour. Keeps its paint and boards if taken. */
+  cedarLoop = false;
   /** The streetcar it is a section of (sim/streetcars.ts); null on a multiplayer client, which knows them by their numbers. */
   train: Train | null = null;
   /** Visual / audio helpers. */
@@ -400,6 +406,7 @@ export class Vehicle {
     public color: number,
   ) {
     this.spec = VEHICLE_SPECS[kind];
+    initialEnergy(this);
     this.pos = { x, y, z };
     this.heading = heading;
     this.health = this.spec.health;

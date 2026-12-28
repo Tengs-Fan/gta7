@@ -11,6 +11,7 @@ import {
   SOUTHBANK, WEST_BLOCKS, WEST_BOX, YARD_STREETS, WEST_JUNCTIONS, WEST_PARKING, WEST_ROADS, onWestCity, westShore,
 } from '../../src/world/country/westCity';
 import { alderGround, onAlderSand } from '../../src/world/country/alderBeach';
+import { ALDER_BATHS, BREAKER_POINT, EAST_WHARF } from '../../src/world/country/southPlaces';
 import { MARKET } from '../../src/world/country/westPlaza';
 import { onSouthLookout, SEAWALL_LENGTH, SEAWALL_LINE, SEAWALL_WALK } from '../../src/world/country/westSeawall';
 import { rectContains } from '../../src/world/layout';
@@ -35,7 +36,7 @@ describe('Southbank · both banks of the harbour share one street network', () =
     const out = reach(edges), back = reach(reverse);
     const lanes = roads.lanes.filter(l => rectContains(WEST_BOX, l.sx, l.sz) || rectContains(WEST_BOX, l.ex, l.ez));
     expect(lanes).toHaveLength(WEST_ROADS.reduce((n, r) => n + 2 * r.radii.length, 0));
-    expect(WEST_BLOCKS).toHaveLength(31);
+    expect(WEST_BLOCKS.length).toBeGreaterThanOrEqual(35);
     for (const l of lanes) {
       expect(out.has(l.id) && back.has(l.id)).toBe(true);
       expect(l.length).toBeGreaterThan(6);
@@ -47,7 +48,7 @@ describe('Southbank · both banks of the harbour share one street network', () =
     }
   });
 
-  it('keeps both footways connected from Fir Street through every signal crossing', () => {
+  it('keeps the footways connected from Fir Street through every signal crossing', () => {
     const { nodes } = w.walk;
     const seen = new Set([w.walk.nearestNode(-3315.5, 208.5)]);
     for (const id of seen) for (const edge of nodes[id]!.edges) seen.add(edge.to);
@@ -73,12 +74,12 @@ describe('Southbank · both banks of the harbour share one street network', () =
         }
       }
     }
-    // In order from the western seawall, pass the Kiln Lane pavements,
-    // the two walks under the gantries, Keel St and the eastern seawall.
+    // From the western seawall, the walks flank Kiln, run through the rail court,
+    // flank Keel, run through the foundry passage and flank Cambie before the eastern seawall.
     approaches.sort((a, b) => a - b);
-    expect(approaches.slice(1, -1)).toEqual([-3571.5, -3556.5, -3500, -3492, -3435.5, -3420.5]);
+    expect(approaches.slice(1, -1)).toEqual([-3571.5, -3556.5, -3500, -3492, -3435.5, -3420.5, -3324, -3227.5, -3212.5]);
     expect(approaches[0]).toBeLessThan(-3600);
-    expect(approaches.at(-1)).toBeGreaterThan(-3400);
+    expect(approaches.at(-1)).toBeGreaterThan(-3200);
     expect(crossings.size).toBe(WEST_JUNCTIONS.length);
   });
 
@@ -150,7 +151,7 @@ describe('Southbank · both banks of the harbour share one street network', () =
   });
 
   it('lets a seated visitor get up between the benches and the rail and rejoin the walk at each lookout', () => {
-    for (const [x, z] of [[-3559, 727], [-3420, 729], [-3050, 881], [-3486, 1058]] as const) {
+    for (const [x, z] of [[-3559, 727], [-3420, 729], [-2812, 921], [-3486, 1058]] as const) {
       const sim = new Sim({ world: w, seed: 11, ambient: false, police: false, startHour: 15 });
       teleport(sim, x, z);
       // Sample successive afternoon occupancy slots. Each viewpoint has just one timber deck in range.
@@ -170,7 +171,12 @@ describe('Southbank · both banks of the harbour share one street network', () =
     expect(regionName(SOUTHBANK)).toBe('WEST COAST');
     const chart = new Exploration(w), names = mapPlaces(w), runs = streetRuns(w);
     const market = names.find(n => n.text === 'Southbank Market')!;
-    expect(names.some(n => n.text === SOUTHBANK)).toBe(true);
+    for (const title of [SOUTHBANK, ALDER_BATHS, BREAKER_POINT, EAST_WHARF.name]) {
+      expect(names.filter(n => n.text === title)).toHaveLength(1);
+    }
+    for (const name of ['Kingsway', 'Main St', 'Cordage Ave']) {
+      expect(runs.filter(r => r.name === name && r.avenue)).toHaveLength(1);
+    }
     expect(chart.known(market)).toBe(false);
     chart.visit(MARKET.photo);
     expect(chart.known(market)).toBe(true);

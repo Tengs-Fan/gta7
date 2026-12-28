@@ -176,7 +176,8 @@ describe('busy scene budget', () => {
     // 26: Rivet Yard connects the two banks at grade with new streets, sidewalks and building collisions.
     // 27: Pilot Rock, the anchorage and the new public buildings change the west coast collision map.
     // 28: Buildings on the north side of Inlet Street replace open pavement.
-    expect(PROTOCOL_VERSION).toBe(28);
+    // 29: the western streets changed and vehicles carry fuel or battery status.
+    expect(PROTOCOL_VERSION).toBe(29);
     room.close();
   }, 120_000);
   }

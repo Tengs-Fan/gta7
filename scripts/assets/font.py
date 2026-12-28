@@ -13,7 +13,7 @@ from fontTools import subset
 from fontTools.ttLib import TTCollection, TTFont
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
-SOURCES = ['src/audio/radio.ts', 'src/audio/stations/playlists.ts']
+SOURCES = ['src/audio/radio.ts', 'src/audio/stations/playlists.ts', 'src/world/country/pender.ts', 'src/render/country/penderArt.ts']
 OUT = os.path.join(ROOT, 'src/ui/fonts/noto-sans-tc-subset.woff2')
 
 src = sys.argv[1] if len(sys.argv) > 1 else '/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc'

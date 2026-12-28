@@ -2,12 +2,12 @@
 // two strongest vehicles get their own firing pattern, exhaust and tyre noise.
 import { clamp, smoothstep } from '../core/math';
 import type { Vehicle } from '../sim/entities';
-import { STREETCAR_DOORS, type VehicleKind } from '../sim/specs';
+import { STREETCAR_DOORS } from '../sim/specs';
 import { dopplerFactor } from './doppler';
 import { Glider } from './mixer';
 import type { NodeTally } from './tally';
 import type { Hearing } from './trainVoice';
-import { driveParams, engineProfile, engineWave, type DriveParams } from './vehicleProfiles';
+import { driveParams, motorWave, type DriveParams, type MotorKey } from './vehicleProfiles';
 
 const REACH = 55;
 
@@ -19,7 +19,7 @@ function attenuation(bus: boolean, d: number): number {
 // steering-wheel effects stay on EngineVoice. This goes through the street mix.
 class Motor {
   source: Vehicle | null = null;
-  private kind?: VehicleKind;
+  private kind?: MotorKey;
   quietAt = 0;
   private readonly wander: GainNode;
   private readonly cycle: OscillatorNode;
@@ -31,7 +31,7 @@ class Motor {
   private readonly glide = new Glider();
   private readonly drive = {} as DriveParams;
 
-  constructor(private readonly ctx: BaseAudioContext, out: AudioNode, noise: AudioBuffer, nodes: NodeTally, private readonly waves: Map<VehicleKind, PeriodicWave>) {
+  constructor(private readonly ctx: BaseAudioContext, out: AudioNode, noise: AudioBuffer, nodes: NodeTally, private readonly waves: Map<MotorKey, PeriodicWave>) {
     this.pan = ctx.createStereoPanner?.() ?? null;
     this.pan?.connect(out);
     const path = (type: BiquadFilterType): [BiquadFilterNode, GainNode] => {
@@ -80,15 +80,16 @@ class Motor {
   }
 
   follow(v: Vehicle, ear: Hearing, t: number): void {
-    if (v.kind !== this.kind) {
-      let wave = this.waves.get(v.kind);
+    const motor = v.isElectric ? 'electric' : v.kind;
+    if (motor !== this.kind) {
+      let wave = this.waves.get(motor);
       if (!wave) {
-        const { real, imag } = engineWave(engineProfile(v.kind), 160);
+        const { real, imag } = motorWave(motor, 160);
         wave = this.ctx.createPeriodicWave(real, imag, { disableNormalization: true });
-        this.waves.set(v.kind, wave);
+        this.waves.set(motor, wave);
       }
       this.cycle.setPeriodicWave(wave);
-      this.kind = v.kind;
+      this.kind = motor;
     }
     const bus = v.kind === 'bus';
     // Rear engine bay on the Citybus, under the bonnet on a car.
@@ -123,7 +124,7 @@ class Motor {
 }
 
 export class TrafficEngines {
-  private readonly waves = new Map<VehicleKind, PeriodicWave>();
+  private readonly waves = new Map<MotorKey, PeriodicWave>();
   private readonly motors: Motor[] = [];
   private first: Vehicle | null = null;
   private second: Vehicle | null = null;
@@ -136,6 +137,7 @@ export class TrafficEngines {
    * so two cars at almost the same distance don't trade places every frame. */
   consider(v: Vehicle, d: number): void {
     if (d >= REACH || !v.driver || v.inWater || v.spec.class === 'boat' || STREETCAR_DOORS[v.kind] !== undefined) return;
+    if (v.isElectric && v.speed < 0.1) return;
     const held = this.motors[0]?.source === v || this.motors[1]?.source === v || this.motors[2]?.source === v;
     const score = (held ? 1.35 : 1) * attenuation(v.kind === 'bus', d) *
       (1 + 0.7 * v.controls.throttle + Math.min(v.speed, 22) / 32);

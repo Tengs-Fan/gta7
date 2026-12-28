@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { atlases, SPEC_DIMS } from '../../scripts/assets/catalog.mjs';
 import { bakedMaps } from '../../scripts/assets/street.mjs';
+import { BREAKWATER, NACRE } from '../../src/audio/sessions';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
 import { parseManifest, WHEEL_SOCKETS, type ManifestEntry } from '../../src/render/assets/types';
 
@@ -51,13 +52,19 @@ describe('manifest', () => {
       expect(statSync(join(ROOT, e.file)).size, `${e.id} bytes`).toBe(e.bytes);
     }
     // speech/ is the speech build's, checked by speech.test.ts; people/ is the people build's, checked by people_assets.test.ts.
-    const files = filesUnder(ROOT).filter((f) => !f.startsWith('places/') && !f.startsWith('landmarks/') && f !== 'manifest.json' && !f.startsWith('speech/') && !f.startsWith('people/')).sort();
+    const files = filesUnder(ROOT).filter((f) => !f.startsWith('places/') && !f.startsWith('landmarks/') && f !== 'manifest.json' && !f.startsWith('sessions/') && !f.startsWith('speech/') && !f.startsWith('people/')).sort();
     // places/ is built by scripts/assets/places: its budget.
     expect(filesUnder(ROOT).filter((f) => f.startsWith('places/')).reduce((n, f) => n + statSync(join(ROOT, f)).size, 0)).toBeLessThan(6e6);
     // landmarks/ is built by scripts/assets/landmarks: its budget.
     expect(filesUnder(ROOT).filter((f) => f.startsWith('landmarks/')).reduce((n, f) => n + statSync(join(ROOT, f)).size, 0)).toBeLessThan(3e6);
     expect(files).toEqual(manifest.entries.map((e) => e.file).sort());
     console.log(`manifest check: ${manifest.entries.length} entries, ${files.length} files`);
+  });
+
+  it('ships only the recordings on the two music-only stations outside the startup manifest', () => {
+    const discs = [...BREAKWATER, ...NACRE].map(r => 'sessions/' + r.src.split('/').at(-1)!);
+    expect(filesUnder(join(ROOT, 'sessions')).sort()).toEqual(discs.sort());
+    for (const file of discs) expect(statSync(join(ROOT, file)).size).toBeLessThan(3_000_000);
   });
 
   it('keeps every file under 5 MB and the whole set within the budget', () => {

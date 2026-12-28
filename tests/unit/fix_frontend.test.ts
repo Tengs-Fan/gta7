@@ -5,6 +5,7 @@
 
 import { canvasResult, createImageData } from '../support/canvasStub';
 import { DEFAULT_BINDINGS } from '../../src/input/bindings';
+import { FakeStream } from '../support/fakeStream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AudioEngine } from '../../src/audio/audio';
 import { EXHAUST_MAX_HZ, LOWPASS_FLOOR_HZ, LOWPASS_MAX_HZ } from '../../src/audio/vehicleProfiles';
@@ -101,6 +102,8 @@ class FakeElement extends EventTarget {
   readonly dataset: Record<string, string> = {};
   readonly style: Record<string, string> = Object.defineProperty({}, 'setProperty', { value: () => undefined, writable: true });
   readonly attrs: Record<string, string> = {};
+  ariaLabel = '';
+  ariaValueNow = '';
   disabled = false;
   checked = false;
   selected = false;
@@ -289,6 +292,7 @@ class FakeParam {
 class FakeNode {
   readonly outputs: unknown[] = [];
   constructor(readonly kind = 'node') {}
+  disconnect() { this.outputs.length = 0; }
   connect<T>(d: T): T {
     this.outputs.push(d);
     return d;
@@ -362,6 +366,7 @@ class FakeAudioContext {
     this.nodes.push(n);
     return n;
   }
+  createMediaElementSource() { return this.track(new FakeNode('stream')); }
   createGain(): FakeGain {
     return this.track(new FakeGain());
   }
@@ -457,6 +462,7 @@ beforeEach(() => {
   FakeAudioContext.last = null;
   vi.stubGlobal('document', dom.doc);
   vi.stubGlobal('window', dom.win);
+  vi.stubGlobal('Audio', FakeStream);
   vi.stubGlobal('navigator', { getGamepads: () => [] });
   vi.stubGlobal('requestAnimationFrame', () => 0);
 });
@@ -692,7 +698,8 @@ describe('letter shortcuts on other keyboard layouts', () => {
     const r = press('KeyR', 'p');
     expect(r.player.reload).toBe(true);
     expect(r.ui.pause).toBe(false);
-    expect(press('KeyJ', 'p').ui.pause).toBe(true);
+    expect(press('KeyJ', 'p').ui.pause).toBe(false);
+    expect(press('KeyI', 'p').ui.pause).toBe(true);
   });
 
   it('Colemak: the key printed L presses the headlights in a vehicle while they are on L, and not once they have moved', () => {
@@ -712,12 +719,12 @@ describe('letter shortcuts on other keyboard layouts', () => {
   it('a held alias (horn) is released with its key', () => {
     const { inp } = setup();
     inp.inVehicle = true;
-    dom.win.dispatchEvent(keyEv('keydown', 'KeyJ', 'h'));
+    dom.win.dispatchEvent(keyEv('keydown', 'KeyI', 'h'));
     expect(inp.poll(1 / 60).player.horn).toBe(true);
     inp.endFrame();
     expect(inp.poll(1 / 60).player.horn).toBe(true);
     inp.endFrame();
-    dom.win.dispatchEvent(keyEv('keyup', 'KeyJ', 'h'));
+    dom.win.dispatchEvent(keyEv('keyup', 'KeyI', 'h'));
     expect(inp.poll(1 / 60).player.horn).toBe(false);
   });
 });
@@ -768,6 +775,34 @@ describe('HUD', () => {
     };
     return { hud, el, run };
   }
+
+  it('shows range briefly on entry, then leaves a low battery visible even with the dashboard up', () => {
+    const { hud, el, run } = makeHud();
+    const sim = quickSim();
+    hud.bind(sim);
+    const v = sim.spawnVehicle('sedan', 0, 0, 0);
+    placeInCar(sim, v);
+    v.isElectric = true;
+    v.energy = 0.75;
+    run(sim, 1 / 60);
+    expect(el.energy!.ariaLabel).toBe('Battery');
+    expect(el.energy!.ariaValueNow).toBe('75');
+    expect(el.energyRange!.textContent).toBe('72 km');
+    expect(el.gear!.textContent).toBe('D');
+    sim.time += 7;
+    run(sim, 1 / 60);
+    expect(el.drive!.classList.contains('has-energy')).toBe(false);
+    hud.dashboard = true;
+    v.energy = 0.08;
+    run(sim, 1 / 60);
+    expect(el.drive!.classList.contains('has-energy')).toBe(true);
+    expect(el.energy!.classList.contains('low')).toBe(true);
+    expect(el.toast!.textContent).toContain('Low battery');
+    v.energy = 1;
+    run(sim, 1 / 60);
+    expect(el.toast!.classList.contains('show')).toBe(false);
+    expect(el.energy!.classList.contains('low')).toBe(false);
+  });
 
   it('hides the money delta when gains and losses cancel out', () => {
     const { hud, el, run } = makeHud();
@@ -3061,6 +3096,7 @@ describe('round 2 audio: mix, voices and ambience', () => {
       if (!v) {
         const rp = roadPoint(sim);
         v = sim.spawnVehicle(kind, rp.x, rp.z, rp.heading);
+        v.isElectric = false; // The combustion profile's pulses and exhaust.
         cars.set(kind, v);
       }
       v.rpm = rev;
@@ -3086,6 +3122,7 @@ describe('round 2 audio: mix, voices and ambience', () => {
   function seatInCar(sim: Sim, kind: import('../../src/sim/specs').VehicleKind = 'sedan'): VehicleT {
     const rp = roadPoint(sim);
     const v = sim.spawnVehicle(kind, rp.x, rp.z, rp.heading);
+    v.isElectric = false;
     placeInCar(sim, v);
     return v;
   }
@@ -3236,6 +3273,8 @@ describe('round 2 audio: mix, voices and ambience', () => {
   it('the headlight switch clicks on the UI bus when the car the player is in changes it, higher for lit lamps than dark ones, and not on getting into another', () => {
     const { sim, audio, ctx, inner, input, frames } = rig();
     const car = seatInCar(sim);
+    audio.radio.listenAt(car.id);
+    audio.radio.tune('RADIO OFF');
     frames(5);
     inner.ambience.random = () => 0.999; // no ambience one-shots while counting
     const clicks = () => audio.counters.switchClicks;
@@ -3388,7 +3427,9 @@ describe('round 2 audio: mix, voices and ambience', () => {
     const { sim, audio, inner, frames } = rig();
     frames(2);
     const m = inner.mixer;
-    seatInCar(sim);
+    const car = seatInCar(sim);
+    audio.radio.listenAt(car.id);
+    audio.radio.tune('RADIO OFF');
     frames(2);
     expect(P(m.sfxLowpass.frequency).target).toBe(1800);
     expect(db(P(m.sfxMix.gain).target)).toBeCloseTo(-4, 6);
@@ -3487,9 +3528,27 @@ describe('round 2 audio: mix, voices and ambience', () => {
     expect(kinds.has('birds')).toBe(false);
   });
 
+  it('switches between the same model’s combustion and electric voices without adding audio nodes', () => {
+    const { sim, ctx, inner } = rig();
+    const v = seatInCar(sim);
+    const engine = inner.engine;
+    const nodes = ctx.nodes.length;
+    engine.update(v, 0, false);
+    v.isElectric = true;
+    engine.update(v, 1, false);
+    v.speed = v.forwardSpeed = 23;
+    engine.update(v, 2, false);
+    v.isElectric = false;
+    engine.update(v, 3, false);
+    expect(engine.wavesBuilt).toBe(2);
+    expect(ctx.nodes).toHaveLength(nodes);
+  });
+
   it('120 frames of driving create no new nodes after the first, and the engine wave is built once per kind', () => {
     const { sim, audio, ctx, inner, input, frames } = rig();
     const v = seatInCar(sim);
+    audio.radio.listenAt(v.id);
+    audio.radio.tune('RADIO OFF');
     expect(audio.radio.tuned).toBe(false);
     frames(10);
     inner.ambience.random = () => 0.999;

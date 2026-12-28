@@ -2,6 +2,7 @@
 // and drive-in garages (Spray Shack).
 
 import { KESTREL_SCOPE } from '../world/country/kestrelTrail';
+import { servicePrompt, serviceVehicle } from './energy';
 import { OPAL_LOOKOUT } from '../world/country/crownRoute';
 import { OPAL_SCOPE } from '../world/country/opalScope';
 import { FIREPLACE, HALL, PLATFORMS } from '../world/country/kestrelVenues';
@@ -278,9 +279,18 @@ export class Interactions {
    */
   prompt(slot: PlayerView = this.sim.players[0]!): string | null {
     const sim = this.sim;
+    const v = slot.character.vehicle;
+    if (v?.cedarLoop && v.passengers[0] === slot.character && !slot.down) return sim.buses.cedar.status(sim, v);
+    if (slot.character.vehicle && !sim.missions.lineSkippable) {
+      const fuel = servicePrompt(sim.world, slot);
+      if (fuel) {
+        const repair = sim.peds.gasGrits?.prompt(slot);
+        return repair ? fuel + ' • ' + repair : fuel;
+      }
+    }
     const m = this.current(slot);
-    if (!m) return mailOffer(sim, slot)?.label ?? stillhouseOffer(sim, slot)?.label ?? rescueOffer(sim, slot)?.label ?? this.ferry?.offer(slot)?.label ?? this.streetPrompt(slot)
-      ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? null;
+    if (!m) return mailOffer(sim, slot)?.label ?? stillhouseOffer(sim, slot)?.label ?? rescueOffer(sim, slot)?.label ?? this.ferry?.offer(slot)?.label ?? sim.buses.cedar.offer(sim, slot)?.label ?? this.streetPrompt(slot)
+      ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? sim.buses.cedar.waitHint(slot);
     if (m.kind === 'mission') {
       if (sim.missions.active) return null;
       return this.startBlock(slot, false) ?? m.label;
@@ -396,11 +406,12 @@ export class Interactions {
    */
   interact(slot: PlayerView = this.sim.players[0]!): void {
     const sim = this.sim;
+    if (slot.character.vehicle && (sim.missions.lineSkippable || serviceVehicle(sim, slot))) return;
     const m = this.current(slot);
     if (!m) {
       if (slot.id !== 0) return;
       // A car beside Jo's photo, the cutoff or the old ferry bell takes F.
-      const local = mailOffer(sim, slot) ?? stillhouseOffer(sim, slot) ?? rescueOffer(sim, slot) ?? this.ferry?.offer(slot);
+      const local = mailOffer(sim, slot) ?? stillhouseOffer(sim, slot) ?? rescueOffer(sim, slot) ?? this.ferry?.offer(slot) ?? sim.buses.cedar.offer(sim, slot);
       if (local) {
         local.accept?.();
         return;

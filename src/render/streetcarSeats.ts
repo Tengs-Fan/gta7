@@ -2,6 +2,7 @@
 // seats, in the frame of the section they are in (+x left, +y up from the rails, +z ahead).
 
 import { STREETCAR_DOORS } from '../sim/specs';
+import { CEDAR_SEAT } from '../world/cedarLoop';
 import type { VehicleKind } from '../sim/specs';
 
 /** The low floor over the rails, and somebody's hips over it on a seat (m). */
@@ -43,7 +44,8 @@ const EYE_IN = 0.08;
 const EYE_OUT = 0.6;
 
 /** The eye of whoever rides in seat `seat` of a `kind` section, in its frame, and the way he looks when he sits down; null: no such seat. */
-export function passengerEye(kind: VehicleKind, seat: number): { x: number; y: number; z: number; yaw: number } | null {
+export function passengerEye(kind: VehicleKind, seat: number, cedar = false): { x: number; y: number; z: number; yaw: number } | null {
+  if (cedar && seat === 1) return { x: CEDAR_SEAT.x, y: CEDAR_SEAT.floor + 1.29, z: CEDAR_SEAT.z + EYE_AHEAD, yaw: -1.14 };
   const s = seat > 0 ? seatOf(kind, seat) : null;
   if (!s) return null;
   const out = Math.sign(s.x);

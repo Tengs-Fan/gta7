@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import { boot, newGame, type Api } from './helpers';
 
-test('keep all six Pacific postcards, save the poster and reopen it after returning to the game', async ({ page }) => {
+test('keep six Pacific postcards across a reload, then collect the separate bonus poster', async ({ page }) => {
   const errors = await boot(page, '/?intro=0', { plan: 'city' });
   await newGame(page);
   const mode = page.locator('button[data-id="photo-mode"]');
@@ -11,9 +11,9 @@ test('keep all six Pacific postcards, save the poster and reopen it after return
   const ready = () => page.waitForFunction(() => (window as Api).__gta7.game.menus.age >= 0.28);
   const key = (k: string) => page.keyboard.press(k, { delay: 80 });
   const shots = [
-    { name: 'Windward Hall', x: -3747, z: 120, tx: -3694, ty: 15.6, tz: 32, hour: 17.6, zoom: 2 },
+    { name: 'Windward Hall', x: -3917, z: 61, tx: -3874, ty: 16.3, tz: -28, hour: 18.72, zoom: 3 },
     { name: 'Saltworks', x: -3515.7, z: 36.8, tx: -3517.5, ty: 3.34, tz: 25.5, hour: 18.773, zoom: 1 },
-    { name: 'Meridian', x: -3720, z: 60.8, tx: -3483.85, ty: 113, tz: 95, hour: 18.84, zoom: 3 },
+    { name: 'Meridian', x: -3712, z: 140, tx: -3483.85, ty: 147, tz: 95, hour: 19.46, zoom: 7 },
     { name: 'Alder Beach', x: -3731, z: 810.4, tx: -3744, ty: 2.1, tz: 817, hour: 13.2, zoom: 1 },
     { name: 'Pilot Rock', x: -4013, z: 403, tx: -4005.5, ty: 29.4, tz: 432, hour: 16.5, zoom: 0 },
     { name: 'The Channel', x: -3913.5, z: 293, tx: -3891, ty: -0.2, tz: 316.75, hour: 14.1, zoom: 9 },
@@ -83,9 +83,29 @@ test('keep all six Pacific postcards, save the poster and reopen it after return
   await newGame(page);
   await enter(shots[0]!);
   await expect(count).toHaveText('6 / 6');
-  for (const total of [8, 4, 6]) {
+  for (const total of [2, 8, 4, 6]) {
     await key('ArrowRight');
     await expect(count).toHaveText((total === 6 ? 6 : 0) + ' / ' + total);
   }
+  await resume();
+
+  // The extra diptych has its own poster. Keep the six original prints unlocked.
+  for (const [i, s] of [
+    { name: 'Strait Park', x: -3380, z: 235, tx: -3362, ty: 19, tz: 201, hour: 19.69, zoom: 0 },
+    { name: 'Sounding', x: -3680, z: 97, tx: -3695, ty: 6.75, tz: 122, hour: 18.84, zoom: 2 },
+  ].entries()) {
+    await enter(s);
+    await key('Enter');
+    await expect(count).toHaveText(i + 1 + ' / 2');
+    if (!i) await resume();
+  }
+  const bonusDownload = page.waitForEvent('download');
+  await key('KeyC');
+  const pair = await bonusDownload;
+  expect(pair.suggestedFilename()).toBe('Saint-Azur - Bonus.png');
+  expect(await sharp(await pair.path()).metadata()).toMatchObject({ format: 'png', width: 3168, height: 1142 });
+  await key('ArrowLeft');
+  await expect(count).toHaveText('6 / 6');
+  await expect(page.locator('.album-actions')).toContainText('Save set');
   expect(errors).toEqual([]);
 });

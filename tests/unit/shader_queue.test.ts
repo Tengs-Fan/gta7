@@ -55,6 +55,30 @@ describe('the shader queue', () => {
     expect(b.waited()).toBe(2);
   });
 
+  it('lets a background program link for a frame and finishes the last one before reporting ready', () => {
+    const b = bench(false);
+    b.queue.add(new THREE.Group().add(mesh(), mesh(), mesh()));
+    expect(b.queue.run(1000, 1)).toBe(true);
+    expect(b.waited()).toBe(0);
+    expect(b.queue.run(1000, 1)).toBe(true);
+    expect(b.waited()).toBe(1);
+    expect(b.queue.run(1000, 1)).toBe(false);
+    expect(b.waited()).toBe(3);
+  });
+
+  it('does not query a retired background program or carry it into a new warm-up', () => {
+    const b = bench(false);
+    b.queue.add(new THREE.Group().add(mesh(), mesh(), mesh()));
+    b.queue.run(1000, 1);
+    b.programs.pop();
+    b.queue.run(1000, 1);
+    expect(b.waited()).toBe(0);
+    b.queue.clear();
+    b.queue.add(mesh());
+    expect(b.queue.run(1000, 1)).toBe(false);
+    expect(b.waited()).toBe(1);
+  });
+
   it('compiles what a thing wore when it was noted down', () => {
     const b = bench(true);
     const burnt = new THREE.MeshBasicMaterial();

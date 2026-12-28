@@ -1,5 +1,6 @@
 // Pause menu.
 
+import { energyPercent, rangeLabel, usesEnergy } from '../../sim/energy';
 import { monorailRide } from '../../sim/viewState';
 import { nearestPostcard, POSTCARDS } from '../../render/postcards';
 import { escapeHtml, regionName } from '../hud';
@@ -9,6 +10,7 @@ import { ButtonList, h, localPlayer, showConfirm, type MenuCtx } from './shared'
 import { showControls } from './controls';
 import { showMap } from './map';
 import { showPhoto } from './photo';
+import { showDial } from './dial';
 import { showSettings } from './settings';
 import { showStats } from './stats';
 import { showPlayers, showRaces } from './mpRoom';
@@ -24,7 +26,11 @@ export function showPause(ctx: MenuCtx): void {
   panel.style.width = 'min(520px, 92vw)';
   const zone = sim?.world.zoneName(here.x, here.z) ?? '';
   const heading = h('div', 'pause-heading');
-  heading.append(h('div', 'panel-eyebrow', regionName(zone) + ' / TAKE A BREATHER'), h('h2', '', 'PAUSED'));
+  const car = me?.character.vehicle;
+  const status = car && car.driver === me?.character && usesEnergy(car.kind)
+    ? (car.isElectric ? 'BATTERY ' : 'FUEL ') + energyPercent(car.energy) + '% · ' + rangeLabel(car)
+    : 'TAKE A BREATHER';
+  heading.append(h('div', 'panel-eyebrow', regionName(zone) + ' / ' + status), h('h2', '', 'PAUSED'));
   panel.append(heading);
   const items: Array<{ label: string; action: () => void; id?: string; description?: string; disabled?: boolean }> = [
     { label: 'RESUME', action: () => ctx.host.resume() },
@@ -33,6 +39,8 @@ export function showPause(ctx: MenuCtx): void {
     { label: 'CONTROLS', action: () => showControls(ctx) },
     { label: 'SETTINGS', action: () => showSettings(ctx) },
   ];
+  const radio = ctx.host.carRadio?.();
+  if (radio) items.push({ label: 'CAR RADIO', description: radio.stationName, id: 'radio', action: () => showDial(ctx) });
   // An abandoned mission offers no retry: it starts over from its contact. Once its goal is met (MissionCtx.won) it
   // is passed whatever happens during the closing lines, an abandon included, so there is nothing to abandon. The
   // sim stands still while this menu is open, so that cannot change under it.

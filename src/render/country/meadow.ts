@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { assets } from '../assets';
 import { highlineEdge } from '../../world/country/highline';
+import { PASS_APRON } from '../../world/energy';
 import { RAVEN_BOX, bankEdge, trailEdge } from '../../world/country/raven';
 import { COVE_CLEAR } from '../../world/country/southCove';
 import { onCountyGrass } from '../../world/country';
@@ -80,6 +81,7 @@ export class Meadow {
     const c = view.world.layout.country;
     const L = c.lakeland;
     this.off = [
+      PASS_APRON,
       ...grassDeckBounds(view.world.layout),
       ...(view.world.layout.plan.name === 'lakefront' ? COVE_CLEAR.map(r => insetRect(r, -0.35)) : []),
       ...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard),

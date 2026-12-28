@@ -466,15 +466,11 @@ test.describe('GTA 7 devices', () => {
     });
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(1500);
-    const before = await page.evaluate(() => {
-      const { radio } = (window as Api).__gta7.game.audio;
-      return [radio.stationName, radio.playing, radio.nowPlaying, radio.songSerial];
-    });
-    expect(before).toEqual(['RADIO OFF', false, null, 0]);
-    await expect(page.locator('.radio')).not.toBeVisible();
-    // The first press turns the radio on. Three more reach Moonlight Radio.
-    for (let i = 0; i < 4; i++) {
+    // Use the same starting point, regardless of the previous owner's preset.
+    await page.evaluate(() => (window as Api).__gta7.game.audio.radio.tune('RADIO OFF'));
+    for (const station of ['NEON DRIVE 88.7', 'VELVET 89.9', 'DOCKSIDE DUB 92.3', 'BREAKWATER 93.7', '月光電台 95.3']) {
       await page.keyboard.press('KeyR');
+      await expect.poll(() => page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName)).toBe(station);
       await page.waitForTimeout(700);
     }
     await page.keyboard.up('KeyW');
@@ -735,7 +731,7 @@ test.describe('GTA 7 menus', () => {
   test('narrow windows: the station name clears a help box of any height', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
-    const DRIVE_HINT = 'Hold <kbd>Space</kbd> for the handbrake. <kbd>R</kbd> turns on the radio and changes stations.';
+    const DRIVE_HINT = 'Hold <kbd>Space</kbd> for the handbrake. <kbd>R</kbd> changes the radio station.';
     for (const [width, height, text] of [
       [1280, 720, DRIVE_HINT],
       [1080, 720, DRIVE_HINT],

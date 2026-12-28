@@ -1,10 +1,13 @@
 // The public strip outside Southbank. Warm concrete for walkers, a worn two-way
 // cycle lane, and cedar overlooks inset into the quay between the public slips.
 import * as THREE from 'three';
+import { STRAND } from '../../world/country/sunset';
+import { INLET_CYCLE } from '../../world/country/inletRoads';
+import { WEST_PASSAGES } from '../../world/country/westCity';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
 import {
-  BASIN_WALK, MILL_WALK, COAST_GARDENS, SEAWALL_ACCESS, SEAWALL_DECK_Y, SEAWALL_LENGTH, SEAWALL_LINE, SOUTH_LOOKOUTS,
+  BASIN_WALK, MILL_WALK, FORGE_WALK, COAST_GARDENS, SEAWALL_ACCESS, SEAWALL_DECK_Y, SEAWALL_LENGTH, SEAWALL_LINE, SOUTH_LOOKOUTS,
 } from '../../world/country/westSeawall';
 import { lineCum, offsetLine } from '../../world/outline';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
@@ -141,9 +144,25 @@ function paving(): THREE.Texture {
   return map;
 }
 
-function cycleway(trim: GeoBuilder): THREE.BufferGeometry {
+// The creek carries the seawall past both sides of the bridge underpasses.
+function inletCycleway(): THREE.BufferGeometry {
   const g = new GeoBuilder();
-  const p = SEAWALL_LINE;
+  const u = LANE_U * 3.04 / 6.2;
+  const y = CURB_H + 0.019;
+  for (const p of INLET_CYCLE) {
+    const left = offsetLine(p, -1.55), right = offsetLine(p, 1.55);
+    const cum = lineCum(p);
+    for (let i = 2; i < p.length; i += 2) {
+      const a = cum[i / 2 - 1]! / MAX_TILE, b = cum[i / 2]! / MAX_TILE;
+      g.quad(left[i - 2]!, y, left[i - 1]!, right[i - 2]!, y, right[i - 1]!,
+        right[i]!, y, right[i + 1]!, left[i]!, y, left[i + 1]!, [u, a, LANE_U, a, LANE_U, b, u, b]);
+    }
+  }
+  return g.build();
+}
+
+function pavingStrip(p: Float64Array, trim?: GeoBuilder): THREE.BufferGeometry {
+  const g = new GeoBuilder();
   const left = offsetLine(p, -3), right = offsetLine(p, 3.2);
   const cum = lineCum(p);
   const y = CURB_H + 0.016;
@@ -152,6 +171,7 @@ function cycleway(trim: GeoBuilder): THREE.BufferGeometry {
     g.quad(left[i - 2]!, y, left[i - 1]!, right[i - 2]!, y, right[i - 1]!,
       right[i]!, y, right[i + 1]!, left[i]!, y, left[i + 1]!, [0, a, LANE_U, a, LANE_U, b, 0, b]);
   }
+  if (!trim) return g.build();
   for (const i of [0, p.length - 2]) {
     const sign = i ? -1 : 1;
     const a = p[i + 2 * sign]! - p[i]!, b = p[i + 2 * sign + 1]! - p[i + 1]!, n = Math.hypot(a, b);
@@ -169,7 +189,7 @@ function cycleway(trim: GeoBuilder): THREE.BufferGeometry {
 function access(g: GeoBuilder, trim: GeoBuilder, outer: Float64Array, height: number): void {
   const y = CURB_H + 0.009;
   const u = LANE_U * 3.02 / 6.2;
-  for (const path of [BASIN_WALK, MILL_WALK]) {
+  for (const path of [BASIN_WALK, MILL_WALK, FORGE_WALK, ...WEST_PASSAGES]) {
     const l = offsetLine(path, -1.25), r = offsetLine(path, 1.25);
     const cum = lineCum(path);
     for (let i = 2; i < path.length; i += 2) {
@@ -281,7 +301,9 @@ export function buildWestSeawall(view: CountryView): void {
   timber(trim, wood, shade);
   gardens(view, trim, shade);
   const asphalt = view.city.wet.patch(new THREE.MeshStandardMaterial({ map, roughness: 0.81 }));
-  view.add(cycleway(trim), asphalt, { name: 'southbank-seawall', split: false });
+  view.add(inletCycleway(), asphalt, { name: 'inlet-cycleway', split: false });
+  view.add(pavingStrip(STRAND), asphalt, { name: 'sunset-cycleway', split: false });
+  view.add(pavingStrip(SEAWALL_LINE, trim), asphalt, { name: 'southbank-seawall', split: false });
   const cedar = view.city.surface('wood');
   cedar.vertexColors = true;
   view.add(wood.build(), view.city.wet.patch(cedar), { name: 'southbank-cedar', split: false });

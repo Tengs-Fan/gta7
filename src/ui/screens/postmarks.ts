@@ -1512,6 +1512,118 @@ function theChannel(c: Ctx): void {
 }
 
 // ---------------------------------------------------------------------------
+// Strait Park. The cables frame a moon rising over the roof.
+
+function straitPark(c: Ctx): void {
+  const [INK, GLASS, SEA, MINT, MOON, RED] = ['#14193c', '#26528d', '#078f99', '#8de9da', '#fff5cd', '#ff644a'];
+  sky(c, INK, 176, 107, [[169, '#25225c'], [134, '#3d4090'], [99, '#446ab0'], [68, '#5daac9'], [49, MINT], [36, MOON]]);
+  engrave(c, MINT, fan(176, 107, 52, 65, 0, TAU * 47 / 48, 48, 1.8));
+  stars(c, MOON, [[76, 62, 4], [239, 40, 3], [205, 61, 2], [109, 86, 1.9], [140, 38, 1.9], [98, 30, 1.8]]);
+  fill(c, '#253d70', 'M7,128 L83,100 L104,109 L114,96 L173,138 L210,121 L252,95 L261,109 L308,68 V202 H4 Z');
+  glass(c, 5, 98, 44, 12, SEA, INK);
+  glass(c, 47, 122, 29, 4, GLASS, INK);
+  glass(c, 268, 65, 30, 10, GLASS, INK);
+  box(c, INK, LEFT, 171, WIDE, 162);
+
+  // The broad ellipse of the roof falls away into the bank of glass.
+  oval(c, INK, 160, 156, 140, 37);
+  oval(c, MOON, 160, 159, 137, 36);
+  oval(c, SEA, 160, 152, 77, 12);
+  oval(c, INK, 160, 154, 66, 8);
+  const edge = (a: number): P => [160 + Math.sin(a) * 137, 149 + Math.cos(a) * 26];
+  const heading = (j: number) => j * TAU / 24;
+  for (let k = -6; k < 6; k++) {
+    const a = heading(k), b = heading(k + 1);
+    const [x, y] = edge(a), [u, v] = edge(b);
+    const tail = (t: number) => [160 + Math.sin(t) * 81, 150 + Math.cos(t) * 12];
+    fill(c, k % 2 ? '#78b1cc' : '#c5eee3', `M${x},${y} Q${(x + u) / 2},${y + 18} ${u},${v} L${tail(b)} L${tail(a)} Z`);
+    fill(c, k % 2 ? GLASS : SEA, `M${x},${y} Q${(x + u) / 2},${y + 18} ${u},${v} V259 H${x} Z`);
+    line(c, MOON, 1.9, `M${x},${y} Q${(x + u) / 2},${y + 18} ${u},${v} L${tail(b)}`);
+    for (const t of [0.26, 0.52, 0.78]) {
+      const l = x + (u - x) * t;
+      line(c, INK, 1.7, `M${l},${y + 12} V263`);
+    }
+  }
+  for (let k = -6; k <= 6; k++) {
+    const [x, y] = edge(heading(k)), mast = x + (x - 160) * 0.057;
+    const h = y - 54 - 0.068 * Math.abs(x - 160);
+    for (const d of [-1, 1]) {
+      const [u, v] = edge(heading(k + d));
+      line(c, INK, 3.4, `M${mast},${h} L${u},${v}`);
+      line(c, MINT, 1.55, `M${mast},${h} L${u},${v}`);
+    }
+    line(c, INK, 6.3, `M${mast},${h} L${x},${y} V258`);
+    line(c, MOON, 3.4, `M${mast},${h} L${x},${y} V208`);
+    oval(c, INK, mast, h, 4.2);
+    oval(c, RED, mast, h, 3);
+  }
+  for (const y of [177, 191, 204, 242]) line(c, MINT, 1.8, `M14,${y} Q160,${y + 42} 306,${y}`);
+  const band = 'M15,190 Q160,241 305,190 V224 Q160,281 15,224 Z';
+  keyed(c, INK, 3, [[INK, band]]);
+  line(c, MINT, 3, 'M16,190 Q160,241 304,190 M15,225 Q160,282 305,225');
+  place(c, 160, 222, 0.68, 0, () => letter(c, MOON, 'STRAIT PARK', 0, 0, 246));
+  box(c, INK, LEFT, 258, WIDE, 78);
+  for (let i = 0; i < 13; i++) {
+    const x = 26 + 21 * i, h = Math.abs(i - 6) * 2;
+    box(c, i % 3 ? MINT : RED, x, 260 - h, 13, 17 + h);
+    box(c, INK, x + 5, 261 - h, 2, 16 + h);
+    engrave(c, i % 3 ? SEA : RED, glints(x + 7, 282, 319, 23, 8, 7, 2.6));
+  }
+  engrave(c, GLASS, strew(19, 283, 329, 47, 3.1));
+}
+
+// ---------------------------------------------------------------------------
+// Sounding. The bronze ribs stand against pink clouds and a low island.
+
+function sounding(c: Ctx): void {
+  const [INK, SEA, MINT, GOLD, PINK, SUN] = ['#123841', '#167b76', '#77d7c7', '#efac4f', '#e56954', '#fff2be'];
+  sky(c, '#bb4355', 122, 138, [[186, '#db5153'], [151, PINK], [122, '#ff9362'], [92, '#ffb459'], [65, '#ffdb83'], [51, SUN]]);
+  engrave(c, SUN, fan(122, 138, 67, 88, 0, TAU * 37 / 38, 38, 2.8));
+  engrave(c, '#ffcf87', [[17, 72, 91, 72, 3], [150, 51, 258, 51, 5], [179, 60, 282, 60, 3], [240, 33, 305, 33, 4]]);
+  fill(c, '#983c57', 'M10,184 L39,174 L80,200 L117,196 L156,207 L239,154 L259,162 L309,125 V233 H9 Z');
+  fill(c, '#344962', 'M9,164 L29,177 L46,181 L64,202 L92,203 L150,221 L219,194 L251,185 L272,165 L311,171 V227 H9 Z');
+  for (const [x, h] of [[26, 145], [42, 173], [268, 161], [291, 132], [303, 155]]) fill(c, INK, fir(x, h, 226, 16));
+  box(c, SEA, LEFT, 224, WIDE, 92);
+  engrave(c, MINT, strew(26, 228, 289, 42, 2.7));
+  engrave(c, SUN, glints(120, 225, 284, 116, 47, 14, 4));
+  fill(c, INK, 'M0,272 Q89,286 158,284 Q243,282 321,257 V350 H0 Z');
+  for (const t of [0, 1, 2]) {
+    oval(c, t === 1 ? GOLD : SEA, 161, 307 + 4 * t, 142 - 9 * t, 17 - t);
+    oval(c, INK, 161, 305 + 4 * t, 139 - 9 * t, 16 - t);
+  }
+  box(c, INK, 100, 278, 120, 21);
+  oval(c, GOLD, 160, 294, 61, 8);
+  oval(c, INK, 160, 291, 61, 8);
+  oval(c, SEA, 160, 279, 60, 8);
+  oval(c, INK, 160, 280, 45, 6);
+
+  // Copper plates stretch up from the narrow stem to the fork in the tail.
+  for (const side of [1, -1]) {
+    c.save();
+    c.translate(160, 0);
+    c.scale(side, 1);
+    const tail = 'M0,145 C21,89 61,175 133,84 C123,136 107,169 71,184 C29,201 18,224 27,278 Q16,284 0,281 Z';
+    keyed(c, INK, 3, [[side === 1 ? SEA : '#179693', tail]]);
+    inside(c, tail, () => {
+      fill(c, INK, 'M-6,205 C11,155 73,164 110,126 L146,91 V250 H39 L20,303 H0 Z');
+      fill(c, MINT, 'M2,136 C37,93 74,175 136,83 Q77,158 40,139 L8,148 Z');
+      for (let j = 0; j < 14; j++) {
+        const x = j * 9;
+        engrave(c, j % 3 === 0 ? GOLD : INK, [[x, 108, x + 14, 184, j % 3 === 0 ? 3.5 : 2.4, 3]]);
+      }
+      engrave(c, MINT, [[7, 277, 8, 204, 3, -3], [20, 286, 21, 213, 4, -6], [23, 254, 55, 190, 3.2, -9]]);
+      engrave(c, GOLD, [[2, 153, 2, 280, 3, 9], [11, 279, 27, 179, 3.4, -7], [14, 215, 77, 173, 3.5, -7]]);
+    });
+    line(c, GOLD, 3.4, 'M0,145 C21,89 61,175 133,84');
+    line(c, MINT, 2.4, 'M133,84 C123,136 107,169 71,184 C29,201 18,224 27,278');
+    c.restore();
+  }
+  for (const [x, y, k] of [[84, 65, 0.62], [183, 77, 0.75], [210, 91, 0.41]]) {
+    place(c, x, y, k, 0, () => fill(c, INK, 'M-26,-5 Q-7,-6 0,3 Q11,-7 24,-5 Q8,-1 0,10 Q-12,0 -26,-5 Z'));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // The sheet they all share
 
 const [OVER, UNDER] = ['A5.75,5.75 0 0 1', 'A5.75,5.75 0 0 0'];
@@ -1601,6 +1713,8 @@ const STAMPS: readonly Stamp[] = [
   { name: 'ALDER BEACH', ink: '#aa2b2d', draw: alderBeach },
   { name: 'PILOT ROCK', ink: '#1a375d', draw: pilotRock },
   { name: 'THE CHANNEL', ink: '#0c4d54', draw: theChannel },
+  { name: 'STRAIT PARK', ink: '#222b5d', draw: straitPark },
+  { name: 'SOUNDING', ink: '#17635b', draw: sounding },
 ];
 
 /**

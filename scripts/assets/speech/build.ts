@@ -1,4 +1,4 @@
-// `npm run speech`: renders everything the game says with Kokoro-82M (render.py) and writes src/assets/speech/: one
+// `npm run speech`: combines the Kokoro lines (render.py) and recorded DJ links in src/assets/speech/, with one
 // 32 kbps mono MP3 per clip and speech.json, the index the sim and the audio read (src/sim/speech.ts).
 //
 // Clips: the mission dialogue (dialogue.ts), the police dispatcher's phrases (phrases.ts), the talk station's pieces,
@@ -55,7 +55,8 @@ const hash = (s: string) => createHash('sha1').update(s).digest('hex');
 /** A Mandarin voice: Kokoro-82M v1.1-zh's (render.py reads its takes with that model). */
 const zh = (voice: string) => /^z[fm]_\d{3}/.test(voice);
 /** The text as Kokoro reads it: SAY's respellings are English, so a Mandarin take is read as written. */
-const spoken = (t: Take) => (zh(t.voice) ? t.text : SAY.reduce((s, [re, say]) => s.replace(re, say), t.text));
+const recorded = (t: Take) => t.voice.startsWith('sound-');
+const spoken = (t: Take) => (zh(t.voice) || recorded(t) ? t.text : SAY.reduce((s, [re, say]) => s.replace(re, say), t.text));
 const wavOf = (t: Take) => join(CACHE, `${hash(`${zh(t.voice) ? 'kokoro-82m-v1.1-zh' : 'kokoro-82m-v1.0'}|${t.voice}|${t.speed}|${spoken(t)}`)}.wav`);
 /** A DJ's announce frame filled in with a hit (a title's own closing full stop gives way to the frame's). */
 const announce = (frame: string, hit: Track) => frame.replace('{artist}', hit.artist).replace('{title}', hit.title.replace(/\.$/, ''));
@@ -162,16 +163,23 @@ if (process.env.GTA7_SPEECH_LIST) {
   process.exit(0);
 }
 const since = process.env.GTA7_SPEECH_SINCE ? (JSON.parse(readFileSync(process.env.GTA7_SPEECH_SINCE, 'utf8')) as Record<string, string>) : null;
-const old = since ? (JSON.parse(readFileSync(join(OUT, 'speech.json'), 'utf8')) as SpeechIndex).clips : {};
+// Retain the shipped Sound performances when rebuilding the procedural speech.
+const takes = process.env.GTA7_DJ_TAKES;
+const old = existsSync(join(OUT, 'speech.json')) ? (JSON.parse(readFileSync(join(OUT, 'speech.json'), 'utf8')) as SpeechIndex).clips : {};
 /** Kept as it is on disk. */
-const kept = (c: Clip) => since?.[c.id] === says(c) && c.id in old && existsSync(join(OUT, `${c.id}.mp3`));
+const kept = (c: Clip) => (recorded(c.takes[0]!) ? !takes : since?.[c.id] === says(c)) &&
+  c.id in old && existsSync(join(OUT, `${c.id}.mp3`));
 const made = clips.filter((c) => !kept(c));
 if (since) console.log(`making ${made.length} clips, keeping ${clips.length - made.length}`);
 
 // Render the takes that are not cached yet.
 mkdirSync(CACHE, { recursive: true });
 const todo = new Map<string, Take>();
-for (const c of made) for (const t of c.takes) if (!existsSync(wavOf(t))) todo.set(wavOf(t), t);
+for (const c of made) for (const t of c.takes) {
+  if (recorded(t)) {
+    if (!takes || !existsSync(join(takes, c.id + '.wav'))) throw new Error('Missing DJ recording for ' + c.id);
+  } else if (!existsSync(wavOf(t))) todo.set(wavOf(t), t);
+}
 if (todo.size > 0) {
   console.log(`rendering ${todo.size} lines`);
   const jobs = [...todo].map(([out, t]) => ({ out, voice: t.voice, text: spoken(t), speed: t.speed }));
@@ -283,7 +291,7 @@ for (const c of clips) {
   const parts: Float32Array[] = [];
   c.takes.forEach((t, i) => {
     if (i > 0) parts.push(new Float32Array(Math.round((t.voice === c.takes[i - 1]!.voice ? PAUSE_SAME : PAUSE_TURN) * RATE)));
-    const x = trim(readWav(wavOf(t)));
+    const x = trim(readWav(recorded(t) ? join(takes!, c.id + '.wav') : wavOf(t)));
     if (t.phone === 'headset') {
       // A cabin intercom keeps a little more body and air than a phone.
       biquad(x, 'highpass', 200);

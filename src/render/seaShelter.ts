@@ -9,6 +9,7 @@ import { LAKE_RECTS } from '../world/country';
 import { CROWN_BOX, OPAL_BASIN } from '../world/country/crown';
 import { CEDAR_PIER } from '../world/country/harbour';
 import { CHANNEL, NARROWS } from '../world/country/narrows';
+import { CREEK_BRIDGE, CREEK_CHANNEL } from '../world/country/creekBridges';
 import { BRIDGE_CHANNEL, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
 import { inPlanRect, worldBounds } from '../world/frame';
 import { waterAt } from '../world/layout';
@@ -110,6 +111,7 @@ export function bakeSeaShelter(world: StaticWorld, county: CountyShore): Shelter
       for (let i = i0; i <= i1; i++) {
         const k = j * nx + i;
         if (d.name === NARROWS && minX + i * cell >= CHANNEL.minX && minX + (i + 1) * cell <= CHANNEL.maxX) continue;
+        if (d.name === CREEK_BRIDGE && minZ + j * cell >= CREEK_CHANNEL.minZ && minZ + (j + 1) * cell <= CREEK_CHANNEL.maxZ) continue;
         if (d.name === KESTREL_BRIDGE && minZ + j * cell >= BRIDGE_CHANNEL.minZ && minZ + (j + 1) * cell <= BRIDGE_CHANNEL.maxZ) continue;
         if (d.frame.rot !== 0 && !inPlanRect(d.frame, d.rect, minX + (i + 0.5) * cell, minZ + (j + 0.5) * cell, cell / 2)) continue;
         if (piers ? Math.min(STORM_CREST, SURF_GAMMA * depth[k]!) > clearance : depth[k]! > DECK_WALL_DEPTH) (piers ? deckSeed : seed)[k] = 1;

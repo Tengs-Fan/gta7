@@ -56,7 +56,7 @@ const RULES: readonly Rule[] = [
   },
   {
     id: 'drive',
-    text: 'Hold <kbd>Space</kbd> for the handbrake. <kbd>R</kbd> turns on the radio and changes stations.',
+    text: 'Hold <kbd>Space</kbd> for the handbrake. <kbd>R</kbd> changes the radio station.',
     duration: 7,
     when: (_sim, me) => me.character.vehicle?.driver === me.character && !me.down,
   },

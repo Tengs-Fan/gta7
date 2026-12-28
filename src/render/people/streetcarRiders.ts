@@ -1,6 +1,6 @@
-// The people in a streetcar's seats, as drawn: the simulation has none of its own in there but whoever drives and the
-// players who ride (it takes those who got on away once they are up the step, as in the buses). Near the camera each section
-// has a few, the same ones on every screen, by the section's number; someone who got on walks to a seat and stays in it.
+// The simulation tracks passengers through the door. Up close the streetcar
+// and Route 99 show a few more riders in the saloon, and keep each person
+// who boarded walking down the aisle to a seat.
 
 import { Rng } from '../../core/rng';
 import { clamp, moveTowards, wrapAngle } from '../../core/math';
@@ -8,7 +8,18 @@ import { randomAppearance } from '../../sim/appearance';
 import { Character, type Vehicle } from '../../sim/entities';
 import { STREETCAR_DOORS } from '../../sim/specs';
 import { inStreetcar, nextTo, seatOf, STREETCAR_FLOOR, STREETCAR_SEATS, STREETCAR_SIT, type StreetcarSeat } from '../streetcarSeats';
-import { BENCH_SIT } from '../../sim/streetLife';
+import { BENCH_SIT, BUS_DOOR } from '../../sim/streetLife';
+import { CEDAR_SEAT } from '../../world/cedarLoop';
+
+// Keep the window and the view ahead of the player clear. The front and
+// rear wheel housings rise into the outer seats, so use the aisle there.
+const CEDAR_SEATS: StreetcarSeat[] = [CEDAR_SEAT.z, -1.21, 2.79, -2.01, -4.41].flatMap(z => {
+  const x = Math.abs(z) > 2.5 ? 0.55 : 0.86;
+  return (z >= CEDAR_SEAT.z ? [x] : [-x, x]).map(x => ({ x, z, way: 1 as const }));
+});
+const seatsOf = (v: Vehicle) => v.cedarLoop ? CEDAR_SEATS : STREETCAR_SEATS[v.kind]!;
+const doorOf = (v: Vehicle) => v.cedarLoop ? BUS_DOOR.z : STREETCAR_DOORS[v.kind]!;
+const inService = (v: Vehicle) => v.cedarLoop ? !!v.ai && v.owner === 'traffic' && v.drivable && !v.burning : inStreetcar(v);
 
 /** Drawn within this far of the camera (m), and kept a little further: past it the panes have closed (GLASS_FAR). */
 const NEAR = 36;
@@ -58,7 +69,7 @@ export class StreetcarRiders {
   /** Everyone to draw: `chars` and the riders of the streetcars near (camX, camZ). */
   update(chars: readonly Character[], vehicles: readonly Vehicle[], camX: number, camZ: number, dt: number, tier: 'high' | 'medium' | 'low'): readonly Character[] {
     for (const v of vehicles) {
-      if (!inStreetcar(v)) continue;
+      if (!inService(v)) continue;
       const d = Math.hypot(v.pos.x - camX, v.pos.z - camZ);
       let s = this.sections.get(v.id);
       if (!s && d < NEAR && !v.removed && !v.destroyed) this.sections.set(v.id, (s = this.fill(v, SOME[tier])));
@@ -73,7 +84,7 @@ export class StreetcarRiders {
     }
     for (const s of this.sections.values()) {
       const { v } = s;
-      if (v.removed || v.destroyed || v.burning) {
+      if (v.removed || v.destroyed || v.burning || !inService(v)) {
         this.empty(s);
         continue;
       }
@@ -100,7 +111,7 @@ export class StreetcarRiders {
   private fill(v: Vehicle, most: number): Section {
     const s: Section = { v, riders: [], step: new Map() };
     const rng = new Rng((v.id * 7919 + 17) | 0);
-    const seats = [...STREETCAR_SEATS[v.kind]!];
+    const seats = [...seatsOf(v)];
     const n = Math.min(seats.length, rng.int(Math.ceil(most / 2), most));
     for (let i = 0; i < n; i++) {
       const seat = seats.splice(rng.int(0, seats.length - 1), 1)[0]!;
@@ -115,21 +126,29 @@ export class StreetcarRiders {
     r.c.sit = r.way.length ? 0 : 1;
     r.c.seatLift = STREETCAR_SIT - BENCH_SIT.hipY;
     s.riders.push(r);
+    // update() moves and submits every rider below, including anyone
+    // just added. Submitting here as well draws a new passenger twice.
     this.people.add(r.c);
-    this.move(s.v, r, 0);
   }
 
   private boards(s: Section, c: Character): void {
-    const seat = STREETCAR_SEATS[s.v.kind]!.find((q) => !kept(s.v, q) && !s.riders.some((r) => r.seat === q));
+    const seat = seatsOf(s.v).find((q) => !kept(s.v, q) && !s.riders.some((r) => r.seat === q));
     if (!seat) return;
     // (The same number, so that he is the same man.)
-    const door = STREETCAR_DOORS[s.v.kind]!;
+    const door = doorOf(s.v);
     const r: Rider = { c: new Character(c.id, c.role, 0, 0, 0, c.appearance), seat, x: -0.05, z: door, yaw: Math.PI / 2, way: [[0, seat.z + seat.way * 0.3], [seat.x, seat.z]] };
     this.add(s, r);
   }
 
   private leaves(s: Section): void {
-    const door = STREETCAR_DOORS[s.v.kind]!;
+    if (s.v.cedarLoop && s.v.passengers[0]) {
+      // The person stepping off comes from the simulated queue. Keep the
+      // rider across the aisle, and open a seat behind the player instead.
+      const i = s.riders.findIndex(r => r.z < 0 && !r.way.length);
+      if (i >= 0) this.drop(s, i);
+      return;
+    }
+    const door = doorOf(s.v);
     let best = -1;
     for (let i = 0; i < s.riders.length; i++) if (best < 0 || Math.abs(s.riders[i]!.z - door) < Math.abs(s.riders[best]!.z - door)) best = i;
     if (best >= 0) this.drop(s, best);
@@ -154,7 +173,7 @@ export class StreetcarRiders {
     const [sin, cos] = [Math.sin(v.heading), Math.cos(v.heading)];
     c.pos.x = v.pos.x + r.x * cos + r.z * sin;
     c.pos.z = v.pos.z - r.x * sin + r.z * cos;
-    c.pos.y = v.pos.y + STREETCAR_FLOOR;
+    c.pos.y = v.pos.y + (v.cedarLoop ? CEDAR_SEAT.floor + r.z * Math.sin(v.pitch) + r.x * Math.sin(v.roll) : STREETCAR_FLOOR);
     c.heading = v.heading + r.yaw;
     c.vel.x = vx * cos + vz * sin;
     c.vel.z = -vx * sin + vz * cos;

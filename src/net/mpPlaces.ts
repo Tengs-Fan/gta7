@@ -13,6 +13,7 @@ import { bankMarkers, MP_NO_BANK } from '../sim/bank';
 import { canTakeVehicle, enterPromptFor } from '../sim/entry';
 import type { Vehicle } from '../sim/entities';
 import { gunCounter, monorailMarker, MP_NO_EXPORT, MP_NO_PROPERTY, MP_NO_SAVE, type Marker } from '../sim/interactions';
+import { servicePrompt } from '../sim/energy';
 import { CONTACTS, contactColorNumber, contactUnlocked } from '../sim/missions/contacts';
 import { STORY } from '../sim/missions';
 import { MP_NO_STORY } from '../sim/missions/runner';
@@ -95,6 +96,8 @@ export function multiplayerInteractions(world: StaticWorld, takeable: () => Vehi
     canSave: () => false,
     prompt: (slot) => {
       if (!slot) return null;
+      const energy = servicePrompt(world, slot);
+      if (energy) return energy;
       const m = current(slot);
       return (m?.kind === 'streetRun' ? vehiclePrompt(slot) : null) || m?.label || vehiclePrompt(slot);
     },

@@ -31,8 +31,9 @@ export interface BeaconJob {
 const DISPATCH_TIME = 1.6;
 const DUSK = 19 + 40 / 60;
 const shiftsTime = (hour: number) => hour > 3 && hour < DUSK;
-export const BEACON_LIMIT = 270;
-export const BEACON_FAST = 185;
+// The longer run around Breaker Point adds about 25 seconds at cruising speed.
+export const BEACON_LIMIT = 300;
+export const BEACON_FAST = 210;
 const PER_LIGHT = 30;
 export const FAST_BONUS = 200;
 const CLEAN_BONUS = 240;
@@ -43,7 +44,7 @@ const station = (x: number, z: number, radius: number, label: string, bend = fal
 /** Clockwise from Cedar Pier. The run sweeps around Southbank outside its seawall,
  * then narrows at Glass Gap for a straight approach to the slip. */
 export const BEACONS = [
-  station(-3780, -64, 17, 'West beach'),
+  station(-3976, -73, 17, 'Windward Hall'),
   station(-3792, -307, 18, 'Raven Head'),
   station(-3720, -426, 18, 'Northwest turn'),
   station(-3586, -493, 18, 'North Point'),
@@ -56,12 +57,12 @@ export const BEACONS = [
   station(-3120, 289, 18, 'Tideglass'),
   station(-3153, 394, 19, 'South cove'),
   station(-3127, 519, 18, 'Kiln Point'),
-  station(-3028, 645, 18, 'Outer shoal'),
-  station(-2981, 793, 17, 'Reef Point'),
-  station(-2978, 940, 17, 'Basin Drive'),
-  station(-3002, 1078, 19, 'South spit', true),
-  station(-3149, 1118, 18, 'Spindrift'),
-  station(-3331, 1106, 18, 'Aster Quay'),
+  station(-3010, 620, 18, 'Outer shoal'),
+  station(-2754, 630, 18, 'Breaker Point', true),
+  station(-2728, 870, 17, 'Basin Drive'),
+  station(-2794, 1086, 19, 'South spit', true),
+  station(-3056, 1111, 18, 'Aster Quay'),
+  station(-3331, 1106, 18, 'Spindrift'),
   station(-3508, 1116, 17, 'Southbank'),
   // Round the beach beyond its underwater shelf, inside the two moorings.
   station(-3715, 1114, 19, 'Park Point', true),

@@ -10,11 +10,14 @@ import { CITY_SEED, CURB_H, SAND_DROP, SEABED_Y, SWIM_DEPTH, WATER_Y } from './c
 import { circleVsBox, StaticGrid, makeRayHit, type StaticCollider, type ColliderTag } from './colliders';
 import { addWestSignals, BRIDGE_ARCH, COUNTY_NAME, countryFloor, countryGround, inValley, plotAt, VALLEY_NAME } from './country';
 import { COW_H, COW_R, HEDGE_H, inFarmCover, inTallCrop, PROPANE, STOCK_TANK } from './country/farms';
-import { FREIGHT, GANTRY, inletRoadDistance, onInlet, SILOS, WORKSHOPS } from './country/inlet';
+import { addKilnColliders, FREIGHT, GANTRY, INLET_PARKING, inletPavement, onInlet, SILOS, WORKSHOPS } from './country/inlet';
 import { addLanternColliders } from './country/lanternLane';
 import { addPilotRail, PILOT_BOX, pilotGround, pilotRay, pilotSlide, plantPilotRock } from './country/pilotRock';
 import { addPilotStation } from './country/pilotStation';
 import { addAlderColliders, addAlderProps, alderGround, BEACH_NORTH, BEACH_SOUTH } from './country/alderBeach';
+import { addPender } from './country/pender';
+import { addSounding, addSunsetProps } from './country/sunset';
+import { addStraitPark } from './country/straitPark';
 import { addHarbourGuides } from './country/harbourWalk';
 import { addInletRow } from './country/inletRow';
 import { addSteamClock } from './country/steamClock';
@@ -28,7 +31,9 @@ import { addSouthCove } from './country/southCove';
 import { addTideglassColliders } from './country/tideglass';
 import { PAVILION, RAVEN_BOX, ravenGround } from './country/raven';
 import { addWayfindingColliders } from './country/wayfinding';
-import { harbourBuildings, harbourWater, harbourZone, pavements, PRODUCE_STANDS, QUAY } from './country/harbour';
+import { addEnergyColliders } from './serviceBays';
+import { cityRoadDistance, DOWNTOWN_PARKING, onDowntown } from './country/downtown';
+import { harbourBuildings, harbourWater, harbourZone, PRODUCE_STANDS } from './country/harbour';
 import { onWestCity, onWestStreet } from './country/westCity';
 import { addWestBuildings, addWestProps } from './country/westBlocks';
 import { addMailColliders } from './country/mailRound';
@@ -36,7 +41,7 @@ import { addAnchorage, ANCHORAGE_BOX, shipDeck } from './country/anchorage';
 import { addSeawallProps, addSeawallRails } from './country/westSeawall';
 import { addWindwardColliders, addWindwardProps } from './country/windward';
 import { addRivetYard } from './country/rivetYard';
-import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB } from './country/narrows';
+import { addNarrowsColliders, CHANNEL, NARROWS, narrowsRise, SLAB, SPAN as NARROWS_SPAN } from './country/narrows';
 import { addCavernColliders, CAVERN_BOX, cavernGround, cavernRay, cavernSlide } from './country/cavern';
 import { GROTTO_BOX, grottoGround, grottoRay, grottoSlide } from './country/grotto';
 import { CROWN, CROWN_BOX, crownGround, crownSlide, OPAL_BASIN } from './country/crown';
@@ -44,6 +49,7 @@ import { CROWN_EAST, CROWN_HALF, crownProjection } from './country/crownRoute';
 import { FALLS_BRIDGE, fallsFloor } from './country/fallsWalk';
 import { CROWN_WEST } from './country/crownSeam';
 import { KESTREL_BOX, kestrelGround, kestrelRay, kestrelRoadEdge, kestrelSlide } from './country/kestrel';
+import { addCreekColliders, CREEK_BRIDGE, CREEK_CHANNEL, CREEK_SLAB, creekHeight } from './country/creekBridges';
 import { addKestrelBridgeColliders, BRIDGE_BOX, BRIDGE_CHANNEL, BRIDGE_SLAB, bridgeHeight, KESTREL_BRIDGE, KESTREL_HALF } from './country/kestrelBridge';
 import { addKestrelVenueColliders } from './country/kestrelVenues';
 import { highlineColliders } from './country/highlineSigns';
@@ -198,7 +204,7 @@ export class StaticWorld {
         for (const z of [PAVILION.z - 5, PAVILION.z + 5]) this.grid.addBox(x - 0.36, z - 0.36, x + 0.36, z + 0.36, PAVILION.y, PAVILION.y + 6.4, 'pillar');
       }
       this.grid.addBox(-3496.24, -52, -3495.76, -48, CURB_H, CURB_H + 2.6, 'wall');
-      for (const b of harbourBuildings) this.grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, b.h, 'building');
+      for (const b of harbourBuildings) this.grid.addPlanBox(b.frame ?? IDENTITY, b, 0, b.h, 'building');
       for (const x of PRODUCE_STANDS) this.grid.addBox(x - 1.9, 105, x + 1.9, 106.3, CURB_H, 1.22, 'wall');
       addLanternColliders(this.grid);
       addTideglassColliders(this.grid);
@@ -211,6 +217,8 @@ export class StaticWorld {
       for (const a of [x - half, x + half]) this.grid.addBox(a - post, z - post, a + post, z + post, CURB_H, top, 'pillar');
       this.grid.addBox(x - half, z - post, x + half, z + post, clearance, top, 'wall');
       addNarrowsColliders(this.grid);
+      addCreekColliders(this.grid);
+      addKilnColliders(this.grid);
       addCavernColliders(this.grid);
       addPassWatch(this);
       addWayfindingColliders(this);
@@ -260,8 +268,10 @@ export class StaticWorld {
         firstWestProp.set(this.layout, start);
         addWestSignals(this.layout);
         addWestProps(this.layout);
+        this.layout.parking.push(...INLET_PARKING, ...DOWNTOWN_PARKING);
         addSeawallProps(this.layout);
         addWindwardProps(this.layout);
+        addSunsetProps(this.layout);
         addAlderProps(this.layout);
         plantPilotRock(this.layout);
       }
@@ -275,11 +285,15 @@ export class StaticWorld {
       addSteamClock(this.grid);
       addInletRow(this.grid);
       addHarbourGuides(this.grid);
+      addStraitPark(this.grid);
+      addSounding(this.grid);
+      addPender(this.grid);
       addAlderColliders(this.grid);
       addPilotStation(this.grid);
       addPilotRail(this.grid);
       addMeridianColliders(this.grid);
     }
+    addEnergyColliders(this.grid, this.layout.plan.name);
   }
 
   private buildColliders(): void {
@@ -598,6 +612,9 @@ export class StaticWorld {
       return CURB_H + riseAt(this.layout.rises, x, z);
     }
     if (x < b.landMinX || z < b.landMinZ || z > b.landMaxZ || x > b.beachEndX) {
+      // The cavern grid includes submerged cells behind the northern quay.
+      // The built streets and walks stand on top of that sea floor.
+      if (this.layout.plan.name === 'lakefront' && onDowntown(x, z)) return cityRoadDistance(x, z) < 5 ? 0 : CURB_H;
       if (rectContains(CAVERN_BOX, x, z) && this.layout.plan.name === 'lakefront') return cavernGround(x, z, levelY);
       if (rectContains(CROWN_BOX, x, z) && this.layout.plan.name === 'lakefront') {
         if (rectContains(GROTTO_BOX, x, z)) return grottoGround(x, z, levelY);
@@ -610,8 +627,7 @@ export class StaticWorld {
       if (onWestCity(x, z) && this.layout.plan.name === 'lakefront') return onWestStreet(x, z) ? 0 : CURB_H;
       if (x < -3710 && z > BEACH_NORTH && z < BEACH_SOUTH && this.layout.plan.name === 'lakefront') return alderGround(x, z);
       const h = headlandAt(this.layout, x, z);
-      if (h && x <= QUAY.maxX) return pavements.some(r => rectContains(r, x, z)) ? CURB_H : 0;
-      if (onInlet(x, z) && this.layout.plan.name === 'lakefront') return inletRoadDistance(x, z) < 5 ? 0 : CURB_H;
+      if (onInlet(x, z) && this.layout.plan.name === 'lakefront') return inletPavement(x, z) ? CURB_H : 0;
       return h ? h.y + riseAt(this.layout.rises, x, z) : countryGround(this.layout.country, x, z);
     }
     if (waterAt(this.layout, x, z)) return SEABED_Y;
@@ -643,6 +659,11 @@ export class StaticWorld {
         const rise = narrowsRise(x);
         if (x > CHANNEL.minX && x < CHANNEL.maxX && levelY < rise - SLAB) continue;
         h = Math.max(h, d.y + rise);
+      } else if (d.name === CREEK_BRIDGE) {
+        if (!rectContains(d.rect, x, z)) continue;
+        const road = creekHeight(z);
+        if (z > CREEK_CHANNEL.minZ && z < CREEK_CHANNEL.maxZ && levelY < road - CREEK_SLAB) continue;
+        h = Math.max(h, d.y + road);
       } else if (d.name === KESTREL_BRIDGE) {
         if (!rectContains(d.rect, x, z)) continue;
         const road = bridgeHeight(z);
@@ -672,7 +693,10 @@ export class StaticWorld {
     if (rectContains(CAVERN_BOX, x, z) && this.layout.plan.name === 'lakefront') return cavernSlide(x, z, levelY);
     if (rectContains(GROTTO_BOX, x, z) && levelY < 21 && this.layout.plan.name === 'lakefront') return grottoSlide(x, z, levelY);
     if (rectContains(CROWN_BOX, x, z) && this.layout.plan.name === 'lakefront' && crownGround(x, z) >= 0) {
-      return fallsFloor(x, z, levelY) > -Infinity ? null : crownSlide(x, z);
+      // The east approach crosses a steep bank just under the road. Sample
+      // the slope of the surface we stand on, as on the falls footbridge.
+      if (rectContains(NARROWS_SPAN, x, z) || fallsFloor(x, z, levelY) > -Infinity) return null;
+      return crownSlide(x, z);
     }
     return this.layout.plan.bluffs ? slideAt(this.layout.rises, x, z) : null;
   }
@@ -683,7 +707,7 @@ export class StaticWorld {
   }
 
   isOnRoad(x: number, z: number): boolean {
-    if (x >= CROWN_WEST && x <= CROWN_EAST && this.layout.plan.name === 'lakefront') return crownProjection(x, z).d <= CROWN_HALF;
+    if (x >= CROWN_WEST && x <= CROWN_EAST && z <= CROWN_BOX.maxZ && this.layout.plan.name === 'lakefront') return crownProjection(x, z).d <= CROWN_HALF;
     if (x <= KESTREL_BOX.maxX && z <= BRIDGE_BOX.maxZ && this.layout.plan.name === 'lakefront') {
       if (rectContains(BRIDGE_BOX, x, z)) return Math.abs(x + 3480) <= KESTREL_HALF;
       if (rectContains(KESTREL_BOX, x, z)) return kestrelRoadEdge(x, z) <= 0;
@@ -771,14 +795,14 @@ export class StaticWorld {
     return this.freeGround(x, z, r, allowWater, indoors) !== null;
   }
 
-  /** The ground sampled by isFree, or null for a blocked spot. Reuse it when placing things on the ground. */
-  freeGround(x: number, z: number, r: number, allowWater = false, indoors = false): number | null {
+  /** The ground sampled by isFree, or null for a blocked spot. Pass levelY to stay on the same side of an overhead deck. */
+  freeGround(x: number, z: number, r: number, allowWater = false, indoors = false, levelY = allowWater ? WATER_Y : Infinity): number | null {
     // NaN fails every bounds test below and would come out free.
     if (!Number.isFinite(x + z + r)) return null;
     if (!indoors && this.places.containing(x, z, r)) return null;
     const b = this.layout.bounds;
     if (x < b.worldMinX + 1 || x > b.worldMaxX - 1 || z < b.worldMinZ + 1 || z > b.worldMaxZ - 1) return null;
-    const ground = this.groundHeight(x, z, allowWater ? WATER_Y : Infinity);
+    const ground = this.groundHeight(x, z, levelY);
     const depth = WATER_Y - ground;
     if (!allowWater && depth > 0.3) return null;
     const y = depth > SWIM_DEPTH ? WATER_Y - FLOAT_FEET : ground;

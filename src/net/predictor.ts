@@ -503,6 +503,8 @@ export class Predictor {
         v.rpm = sv.engine.rpm; v.gear = sv.engine.gear; v.skid = sv.engine.skid;
       }
       if (sv.status) {
+        v.energy = sv.status.energyPercent / 100;
+        v.isElectric = sv.status.isElectric;
         v.health = sv.status.health; v.destroyed = sv.status.destroyed; v.flipped = sv.status.flipped;
         v.airborne = sv.status.airborne; v.inWater = sv.status.inWater; v.burning = sv.status.burning;
       }
@@ -543,6 +545,10 @@ export class Predictor {
     for (const mv of mirror.vehicles) {
       if (mv.removed) continue;
       if (own && own.id === mv.id) {
+        // Payment happens on the server. A refill lifts the reserve limit
+        // even when the parked car needs no positional correction.
+        own.energy = mv.energy;
+        own.isElectric = mv.isElectric;
         seen.add(mv.id);
         continue;
       }
@@ -573,6 +579,8 @@ export class Predictor {
       v.speed = Math.hypot(last.vx, last.vz);
       v.forwardSpeed = last.vx * Math.sin(v.heading) + last.vz * Math.cos(v.heading);
       v.health = mv.health;
+      v.energy = mv.energy;
+      v.isElectric = mv.isElectric;
       v.destroyed = mv.destroyed;
       v.flipped = mv.flipped;
       v.airborne = mv.airborne;

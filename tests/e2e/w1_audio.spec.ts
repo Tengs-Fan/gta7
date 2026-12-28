@@ -133,16 +133,17 @@ async function quietCar(page: Page): Promise<void> {
     g.spawnVehicle('sedan', true);
   });
   // Spawning seats the player immediately. Audio attaches the new car on the
-  // next frame and starts it at RADIO OFF, clearing a premature tune.
+  // next frame. Choose silence as the reference before measuring a station.
   await page.waitForFunction(() => {
     const g = (window as Api).__gta7;
     return g.state().player.vehicle === 'sedan' && g.game.audio.radio.inVehicle;
   }, null, { timeout: 5000 });
+  await page.evaluate(() => (window as Api).__gta7.game.audio.radio.tune('RADIO OFF'));
 }
 
-/** Presses `key` (R or Q, up or down the dial) until the radio is on `station`, at most once round the dial (15 stops with RADIO OFF). */
+/** Presses `key` (R or Q, up or down the dial) until the radio is on `station`, at most once round the dial (19 stops with RADIO OFF). */
 async function pressUntil(page: Page, key: string, station: string): Promise<void> {
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 19; i++) {
     if ((await page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName)) === station) break;
     await page.keyboard.press(key);
     await page.waitForTimeout(250);
@@ -171,7 +172,7 @@ async function showPiece(page: Page, prefix: string): Promise<Sample[]> {
 }
 
 test.describe('GTA 7 wave-1 audio', () => {
-  test('there is no music at ignition or on returning to a car whose radio was playing', async ({ page }) => {
+  test('the same car remembers music and silence after the player gets out', async ({ page }) => {
     const errors = await boot(page);
     await newGame(page);
     await installTaps(page);
@@ -183,6 +184,7 @@ test.describe('GTA 7 wave-1 audio', () => {
       expect(Math.max(...samples.map(s => s.db))).toBeLessThan(-80);
       expect(await page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName)).toBe('RADIO OFF');
     };
+    await page.waitForTimeout(2100);
     await checkQuiet();
     await page.keyboard.press('KeyR');
     await expect(page.locator('.radio')).toHaveText(/^NEON DRIVE 88\.7/);
@@ -190,6 +192,15 @@ test.describe('GTA 7 wave-1 audio', () => {
     await page.keyboard.press('KeyF');
     await page.waitForFunction(() => (window as Api).__gta7.state().player.vehicle === null);
     await page.waitForTimeout(1500);
+    await page.keyboard.press('KeyF');
+    await page.waitForFunction(() => (window as Api).__gta7.game.audio.radio.inVehicle);
+    await expect(page.locator('.radio')).toHaveText(/^NEON DRIVE 88\.7/);
+    expect(meanDb(await record(page, 'music', 2100))).toBeGreaterThan(-65);
+    await page.keyboard.press('KeyQ');
+    await expect(page.locator('.radio')).toHaveText('RADIO OFF');
+    await page.keyboard.press('KeyF');
+    await page.waitForFunction(() => (window as Api).__gta7.state().player.vehicle === null);
+    await page.waitForTimeout(1800);
     await page.keyboard.press('KeyF');
     await checkQuiet();
     await page.keyboard.press('KeyQ');

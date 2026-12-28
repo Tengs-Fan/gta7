@@ -5,6 +5,7 @@ import { activityKinds, getActivity, type Objective } from '../sim/activities';
 import { BEACONS } from '../sim/activities/beaconRun';
 import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/regatta';
 import { tramTo } from '../sim/activities/skyTram';
+import { onDowntown } from '../world/country/downtown';
 import { blockedWalk, walkAround } from '../sim/shortWalk';
 import { BOARD_REACH } from '../sim/entry';
 import type { Pickup } from '../sim/entities';
@@ -15,6 +16,8 @@ import { salvageTargets } from '../sim/letters/salvage';
 import { GANGS } from '../sim/gangs';
 import { MP_NO_PROPERTY, type Marker } from '../sim/interactions';
 import { CONTACTS, contactById, findContact, giverPlace } from '../sim/missions/contacts';
+import { energyStationAt, energyStations, ISLAND_X, nearestEnergy, type EnergyStation } from '../world/energy';
+import { gritsClosed, LOW_ENERGY, usesEnergy } from '../sim/energy';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { playerColor } from '../sim/appearance';
 import { packageIndex } from '../sim/pickups';
@@ -147,6 +150,7 @@ const KINDS: Record<string, BlipKind> = {
   pilotLaunch: { name: 'Pilot Rock dinghy', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
   cedarLaunch: { name: 'Speedboat', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
   monorail: { name: 'AzurLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
+  energy: { name: 'Fuel & charging', color: '#13b8a5', label: 'pump', shape: 'circle', category: 'shops' },
   gunshop: { name: 'Gun shop', color: '#ff8a1f', label: 'G', shape: 'circle', category: 'shops' },
   deli: { name: 'Corner shop', color: '#f2c94c', label: 'cup', shape: 'circle', category: 'shops' },
   liquor: { name: 'Liquor store', color: '#d86a7a', label: 'bottle', shape: 'circle', category: 'shops' },
@@ -389,6 +393,16 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
     out.push(blipOf(t ? 'target' : 'objective', x, z, { color: '#' + o.color.toString(16).padStart(6, '0'), sticky: true, detail: o.label || undefined }));
   }
   const me = playerOf(sim, localPlayerId).character;
+  const car = me.vehicle;
+  if (opts.map || (car && usesEnergy(car.kind))) {
+    const plan = sim.world.layout.plan.name, closed = gritsClosed(sim.world);
+    const low = car && car.energy <= LOW_ENERGY && usesEnergy(car.kind);
+    const next = low ? nearestEnergy(car.pos.x, car.pos.z, plan, closed) : null;
+    for (const station of energyStations(plan)) {
+      if (closed && station.id === 'grits') continue;
+      out.push(blipOf('energy', station.x, station.z, { detail: station.name, sticky: station === next && !opts.map }));
+    }
+  }
   // His own truck, wherever he left it.
   const truck = sim.vehicles.find((v) => isOwnCar(v) && !v.removed && v.cover === 0);
   if (truck && me.vehicle !== truck) out.push(blipOf('truck', truck.pos.x, truck.pos.z));
@@ -660,6 +674,7 @@ const ROUTE_ON_ROAD = 12;
 export const ROUTE_NEAR = 20;
 /** Keep the last turn visible at the lodge, tram stations, trail and pier gangways. */
 export function waypointReach(x: number, z: number): number {
+  if (energyStationAt(x, z)) return 4;
   if (mailDrop(x, z) >= 0 || HOP_STOPS.some(s => Math.hypot(s.board.x - x, s.board.z - z) < 1.7)) return 1.8;
   if (rectContains(MARKET.rect, x, z) || (Math.abs(x - BLUE_HOUR.x) <= 2 && Math.abs(z - BLUE_HOUR.z) <= 4)) return 3;
   return onPilotRock(x, z) || isKestrel(x, z) || pierHead(x, z) || highlineStation(x, z) !== null ? 6 : ROUTE_NEAR;
@@ -738,6 +753,14 @@ export function gpsRoute(sim: ViewState, tx: number, tz: number, localPlayerId =
     return [from, target];
   }
   if (near && !walking) return [from, target];
+  const service = v && !by && energyStationAt(tx, tz, sim.world.layout.plan.name);
+  if (service && tx === service.x && tz === service.z) {
+    // Keep the last turn square to the forecourt. The nearest intersection
+    // alone can send the final leg diagonally through the dispenser.
+    const entry = forecourtExit(service, 23);
+    if (distance < 24) return [from, target];
+    return [...streetRoute(sim.roads, from, entry, v.heading, bends), target];
+  }
   if (lake) {
     // A swimmer underneath the ridge cannot enter the trail overhead.
     if (underVault(pp) || (me.character.state === 'swimming' && highlinePinY(sim.world, me, target) === WATER_Y)) return [from, target];
@@ -833,14 +856,36 @@ function laneSpan(out: V2[], lane: Lane, start: number, end: number): void {
   }
 }
 
+/** The outer two pump aisles merge across the apron before the kerb.
+ * The centreline meets the street 23 m out at all six stations. */
+function forecourtExit(s: EnergyStation, metres: number, aisle = 0): V2 {
+  const dx = Math.sin(s.yaw), dz = Math.cos(s.yaw);
+  return { x: s.x - dx * metres + dz * aisle, z: s.z - dz * metres - dx * aisle };
+}
+
 function streetRoute(roads: RoadNetwork, pp: V2, target: V2, heading: number | undefined, bends: boolean, by?: V2): V2[] {
   const lake = roads.layout.plan.name === 'lakefront';
+  const pts = [{ x: pp.x, z: pp.z }];
+  const pump = heading !== undefined && energyStationAt(pp.x, pp.z, roads.layout.plan.name);
+  if (pump) {
+    const side = (pp.x - pump.x) * Math.cos(pump.yaw) - (pp.z - pump.z) * Math.sin(pump.yaw);
+    if (Math.abs(side) > ISLAND_X) pts.push(forecourtExit(pump, 7, Math.sign(side) * 8.75), forecourtExit(pump, 14));
+    pp = forecourtExit(pump, 23);
+    pts.push(pp);
+    // The car's current bearing is across the street. Both exits are open.
+    heading = undefined;
+  }
   const b = roads.nearestNode(target.x, target.z);
-  const start = heading !== undefined || (lake && roads.isOnRoad(pp.x, pp.z)) ? roads.nearestLane(pp.x, pp.z, heading) : null;
+  // Around Marine Parade a bend in Pacific Way is the nearest road node
+  // to the hotel door, but walking toward it cuts through the hotel. Join
+  // via the facing lane, just as we do when arriving at a sidewalk pin.
+  const sidewalk = lake && heading === undefined && onDowntown(pp.x, pp.z) && !roads.isOnRoad(pp.x, pp.z);
+  const start = heading !== undefined || (lake && (sidewalk || roads.isOnRoad(pp.x, pp.z)))
+    ? roads.nearestLane(pp.x, pp.z, heading) : null;
   const on = start && start.dist <= ROUTE_ON_ROAD ? start.lane : null;
   const near = lake && !by ? roads.nearestLane(target.x, target.z) : null;
   const end = near && near.dist <= ROUTE_ON_ROAD && near.s > 0 && near.s < near.lane.length ? near : null;
-  const pts = [{ x: pp.x, z: pp.z }];
+  if (bends && sidewalk && start && on) pts.push({ x: laneX(on, start.s), z: laneZ(on, start.s) });
   const finish = () => {
     // Turn towards a sidewalk pin once abreast of it. An early diagonal crosses trees on the kerb.
     if (bends && end && end.dist > 2) pts.push({ x: laneX(end.lane, end.s), z: laneZ(end.lane, end.s) });

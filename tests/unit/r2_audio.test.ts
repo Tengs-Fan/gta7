@@ -618,7 +618,7 @@ describe('round-2 audio fixes', () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the flat’s dial separate, powers down on exit and starts every vehicle silent', () => {
+  it('keeps separate dials for cars and the flat, including an explicit OFF', () => {
     const sim = makeSim({ police: false });
     const { audio, frames } = rig(sim);
     const r = audio.radio;
@@ -639,8 +639,8 @@ describe('round-2 audio fixes', () => {
       expect(r.playing).toBe(false);
       expect(r.nowPlaying).toBeNull();
     };
-    silent();
-    const carStation = r.next();
+    frames(2);
+    const carStation = r.tune('NEON DRIVE 88.7');
     frames(2);
     expect(carStation).not.toBe(homeStation);
     expect(r.playing).toBe(true);
@@ -653,13 +653,22 @@ describe('round-2 audio fixes', () => {
     sim.unseat(sim.player);
     silent();
     placeInCar(sim, car);
-    silent();
-    r.prev();
     frames(2);
+    expect(r.stationName).toBe(carStation);
     expect(r.playing).toBe(true);
-    // A vehicle change can happen between two audio frames.
+    const muscle = sim.spawnVehicle('muscle', rp.x + 10, rp.z, rp.heading);
     sim.unseat(sim.player);
-    placeInCar(sim, sim.spawnVehicle('muscle', rp.x + 10, rp.z, rp.heading));
+    placeInCar(sim, muscle);
+    frames(2);
+    r.tune('RADIO OFF');
+    silent();
+    // Direct seat swaps skip the on-foot audio frame.
+    sim.unseat(sim.player);
+    placeInCar(sim, car);
+    frames(2);
+    expect(r.stationName).toBe(carStation);
+    sim.unseat(sim.player);
+    placeInCar(sim, muscle);
     silent();
     sim.unseat(sim.player);
     teleport(sim, home.x, home.z);
@@ -678,6 +687,8 @@ describe('round-2 audio fixes', () => {
     const { audio, frames } = rig(sim);
     const mixer = audio.mixer!;
     const db = (g: number) => 20 * Math.log10(g);
+    audio.radio.listenAt(v.id);
+    audio.radio.tune('RADIO OFF');
     // The engine stays at full level until the player tunes in.
     frames(30);
     expect(audio.radio.playing).toBe(false);

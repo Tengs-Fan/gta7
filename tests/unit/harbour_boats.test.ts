@@ -40,7 +40,7 @@ describe('Cedar Harbour speedboat', () => {
     const w = world();
     if (w.layout.plan.name !== 'lakefront') return;
     for (const [x, z, name] of [
-      [-3771, 100, CEDAR_PIER], [-3708, 70, CEDAR_PIER], [-3792, -307, 'Raven Head'],
+      [-3951, 40, CEDAR_PIER], [-3888, 10, CEDAR_PIER], [-3792, -307, 'Raven Head'],
       [-3158, 50, 'Cedar Harbour'], [-3158, 116, 'Cedar Narrows Bridge'], [-3152, 153, 'Cedar Harbour'],
       [-3127, 519, 'Kiln Point'], [-3508, 1116, 'Southbank'], [-3700, 302, 'Glass Inlet'], [676, 44, 'Saint-Azur Bay'],
     ] as const) expect(w.zoneName(x, z), [x, z].join(', ')).toBe(name);
@@ -83,9 +83,9 @@ describe('Cedar Harbour speedboat', () => {
     expect(pins(sim)).toHaveLength(0);
     const course = [
       [-3778, -330], [-3718, -438], [-3618, -476], [-3398, -476], [-3258, -397], [-3208, -278], [-3208, -86],
-      [-3162, 42], [-3134, 192], [-3118, 303], [-3138, 420], [-3127, 540], [-3031, 625], [-2980, 788],
-      [-2981, 976], [-3052, 1097], [-3215, 1114], [-3536, 1118], [-3700, 1093], [-3782, 984], [-3793, 791],
-      [-3760, 605], [-3768, 492], [-3778, 278], [-3778, 184],
+      [-3162, 42], [-3134, 192], [-3118, 303], [-3138, 420], [-3127, 540], [-3015, 623], [-2840, 608], [-2764, 621], [-2696, 672], [-2679, 761],
+      [-2739, 976], [-2812, 1104], [-3052, 1110], [-3215, 1114], [-3536, 1118], [-3700, 1093], [-3782, 984], [-3793, 791],
+      [-3760, 605], [-3768, 492], [-3810, 347], [-3914, 198], [-3939, 121],
     ] as const;
     const health = boat.health;
     for (const [x, z] of course) {
@@ -94,7 +94,7 @@ describe('Cedar Harbour speedboat', () => {
         const turn = wrapAngle(Math.atan2(x - boat.pos.x, z - boat.pos.z) - boat.heading);
         step(sim, DT, behind(sim.player, { throttle: 1, steer: clamp(-turn * 2.3, -1, 1) }));
       }
-      expect(distance()).toBeLessThanOrEqual(24);
+      expect(distance(), `turn to ${x},${z} from ${boat.pos.x},${boat.pos.z}`).toBeLessThanOrEqual(24);
       expect(boat.health).toBe(health);
     }
     // At full speed it takes about 85 m to stop beside the boards.
@@ -112,7 +112,7 @@ describe('Cedar Harbour speedboat', () => {
     // Clear the end of Cedar Pier, turn across the channel and approach
     // bow first between the return dinghy and the passenger landing.
     for (const [x, z, speed, radius] of [
-      [-3781, 106, 7, 4], [-3812, 102, 8, 9], [-3852, 229, 17, 14],
+      [-3961, 46, 7, 4], [-3980, 36, 8, 9], [-3986, 91, 8, 7], [-3908, 134, 14, 13], [-3852, 229, 17, 14],
       [-3868, 277, 12, 6], [-3890, PILOT_LANDING.z, 8, 3], [PILOT_HEAD.maxX + 4.8, PILOT_LANDING.z, 5, 0.33],
     ] as const) {
       const gap = () => Math.hypot(x - boat.pos.x, z - boat.pos.z);

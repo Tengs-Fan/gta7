@@ -149,7 +149,7 @@ describe('route drivers reach their destination', () => {
         s = rng.range(6, lane.length - 12);
         const dl = rng.pick(lanes);
         const ds = rng.range(0, dl.length);
-        dest = { x: dl.sx + dl.dx * ds, z: dl.sz + dl.dz * ds };
+        dest = { x: laneX(dl, ds), z: laneZ(dl, ds) };
         const d = Math.hypot(laneX(lane, s) - dest.x, laneZ(lane, s) - dest.z);
         if (d >= 300 && d <= 900) break;
       }
@@ -158,7 +158,9 @@ describe('route drivers reach their destination', () => {
       car.ai!.setLane(lane, s);
       car.ai!.setDestination(dest.x, dest.z);
       const goal = roads.nearestNode(dest.x, dest.z);
-      const route = roads.findRoute(lane.to, goal.id)!;
+      // The car is already committed to this lane. Budget the trip from its
+      // next legal exit, including the block it has to circle to turn back.
+      const route = roads.findRoute(lane.to, goal.id, lane.from)!;
       let astar = lane.length - s + dist(goal, dest);
       for (let i = 1; i < route.length; i++) astar += dist(roads.nodes[route[i - 1]!]!, roads.nodes[route[i]!]!);
       const signals = route.filter((id) => roads.nodes[id]!.signal).length;

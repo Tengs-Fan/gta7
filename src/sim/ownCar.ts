@@ -5,6 +5,7 @@
 // It takes neither one of sim.newId's nor a draw of sim.rng: a run without him near it goes as it did before there was one.
 
 import { Vehicle } from './entities';
+import { savedEnergy } from './energy';
 import { MAX_MOD_LEVEL, setMods, type ModLevels } from './mods';
 import { registerSaveCodec } from './saveExt';
 import { type Frame, localX, localZ, worldHeading, worldX, worldZ } from '../world/frame';
@@ -44,6 +45,7 @@ interface Own {
   /** The sheet is being pulled off. */
   pulled: boolean;
   color: number;
+  energy: number;
   mods: ModLevels;
 }
 const own = new WeakMap<Sim, Own>();
@@ -58,7 +60,7 @@ export function holdOwnCar(v: Vehicle, hold: boolean): void {
 
 function stateOf(sim: Sim): Own {
   let o = own.get(sim);
-  if (!o) own.set(sim, (o = { car: null, since: sim.time, pulled: false, color: PAINT, mods: { engine: 0, brakes: 0, tyres: 0 } }));
+  if (!o) own.set(sim, (o = { car: null, since: sim.time, pulled: false, color: PAINT, energy: 1, mods: { engine: 0, brakes: 0, tyres: 0 } }));
   return o;
 }
 
@@ -96,6 +98,8 @@ function taken(sim: Sim, at: { x: number; z: number }): boolean {
 function putOut(sim: Sim, o: Own, id: PlaceId): Vehicle {
   const at = spotOf(sim, id);
   const v = new Vehicle(OWN_CAR_ID, KIND, at.x, sim.world.groundHeight(at.x, at.z), at.z, at.heading, o.color);
+  v.isElectric = false;
+  v.energy = o.energy;
   setMods(v, o.mods);
   v.spawnTime = sim.time;
   v.persistent = true;
@@ -151,6 +155,7 @@ registerSystem({
       if (o.pulled) v.cover = Math.max(0, v.cover - dt / PULL);
     } else {
       o.color = v.color;
+      o.energy = v.energy;
       o.mods = { ...v.mods };
     }
     if (v.driver || v.passengers.some(Boolean)) return;
@@ -166,6 +171,7 @@ registerSystem({
 
 interface OwnSave extends ModLevels {
   color: number;
+  energy: number;
 }
 
 const level = (n: unknown): number => (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= MAX_MOD_LEVEL ? n : 0);
@@ -174,16 +180,18 @@ registerSaveCodec<OwnSave>({
   key: OWN_CAR_KEY,
   serialize: (sim) => {
     const o = own.get(sim);
-    if (!o || (o.color === PAINT && !o.mods.engine && !o.mods.brakes && !o.mods.tyres)) return undefined;
-    return { color: o.color, ...o.mods };
+    if (!o) return undefined;
+    const energy = o.car?.energy ?? o.energy;
+    if (energy === 1 && o.color === PAINT && !o.mods.engine && !o.mods.brakes && !o.mods.tyres) return undefined;
+    return { color: o.color, energy, ...o.mods };
   },
   parse: (raw) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
     const e = raw as Record<string, unknown>;
     const color = typeof e.color === 'number' && Number.isInteger(e.color) && e.color >= 0 && e.color <= 0xffffff ? e.color : PAINT;
-    return { color, engine: level(e.engine), brakes: level(e.brakes), tyres: level(e.tyres) };
+    return { color, energy: savedEnergy(e.energy), engine: level(e.engine), brakes: level(e.brakes), tyres: level(e.tyres) };
   },
-  apply: (sim, { color, ...mods }) => {
-    Object.assign(stateOf(sim), { color, mods });
+  apply: (sim, { color, energy, ...mods }) => {
+    Object.assign(stateOf(sim), { color, energy: savedEnergy(energy), mods });
   },
 });

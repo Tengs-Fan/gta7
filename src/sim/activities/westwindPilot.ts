@@ -19,7 +19,7 @@ export const PILOT_LINES = [
   [
     { at: 12, text: "We'll turn inland past the point. Best view's on your right." },
     { at: 40, text: "See that globe on your right? That's Tideglass. Try the door underneath." },
-    { at: 50.5, text: 'On the right, the Crown. My favourite turn.' },
+    { at: 52, text: 'On the right, the Crown. My favourite turn.' },
     { at: 85, text: "There's the city. I always look for the cranes first." },
     { at: 99, text: "Ferris wheel off the right wing. That's where we're headed." },
     { at: 132, text: "Easy does it. I'll bring the left float alongside the pier." },

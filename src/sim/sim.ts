@@ -30,6 +30,7 @@ import { RoadblockSystem } from './roadblocks';
 import { WitnessSystem } from './witnesses';
 import { AngryDriverSystem } from './angryDrivers';
 import { BusSystem } from './buses';
+import { CEDAR_SEAT } from '../world/cedarLoop';
 import { StreetcarSystem } from './streetcars';
 import { CrowdSystem } from './crowd';
 import { ShovedSystem } from './shoved';
@@ -497,7 +498,9 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
       v.controls.steer = 0;
       v.controls.handbrake = true;
     }
-    for (let i = 0; i < v.passengers.length; i++) if (v.passengers[i] === c) v.passengers[i] = null;
+    // Route 99's single passenger seat belongs to the service only.
+    if (v.cedarLoop && v.passengers[0] === c) v.passengers.length = 0;
+    else for (let i = 0; i < v.passengers.length; i++) if (v.passengers[i] === c) v.passengers[i] = null;
     c.vehicle = null;
     if (c.state === 'inVehicle') c.state = 'normal';
   }
@@ -557,6 +560,13 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     const fz = Math.cos(v.heading);
     const sx = Math.cos(v.heading);
     const sz = -Math.sin(v.heading);
+    if (v.cedarLoop && v.passengers[0] === c) {
+      c.pos.x = v.pos.x + sx * CEDAR_SEAT.x + fx * CEDAR_SEAT.z;
+      c.pos.z = v.pos.z + sz * CEDAR_SEAT.x + fz * CEDAR_SEAT.z;
+      c.pos.y = v.pos.y + CEDAR_SEAT.floor;
+      c.heading = v.heading;
+      return;
+    }
     c.pos.x = v.pos.x + sx * side * v.halfW * 0.45 + fx * back;
     c.pos.z = v.pos.z + sz * side * v.halfW * 0.45 + fz * back;
     c.pos.y = v.pos.y + 0.25;

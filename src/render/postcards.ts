@@ -12,6 +12,8 @@ import { ALDER_STANDS } from '../world/country/alderBeach';
 import { HALL_X, PASSAGE_Z } from '../world/country/windward';
 import { MERIDIAN, onMeridianDeck } from '../world/country/meridian';
 import { STEAM_CLOCK } from '../world/country/steamClock';
+import { STRAIT } from '../world/country/straitPark';
+import { SOUNDING } from '../world/country/sunset';
 import { PILOT_LIGHT } from '../world/country/pilotStation';
 import { MARKET } from '../world/country/harbour';
 import { SILOS, TIDEGLASS } from '../world/country/inlet';
@@ -33,20 +35,23 @@ export const POSTCARDS = [
   { id: 'reach', name: 'Cathedral Reach', title: 'Through the mountain', hint: 'Take a boat north from the green bridge into the sea cave. From under the roof, frame the arch at either end with daylight beyond.' },
   { id: 'tram', name: 'Sky Tram', title: 'Above the firs', hint: 'Stand back from the boarding gate at Kestrel Base. Frame the whole orange cabin under its cable, or switch to the outside view on the ride up.' },
   { id: 'aurora', name: 'Polar Night', title: 'The midnight curtain', hint: 'On a clear night at Mount Kestrel, look north above the snowline. Ask June at the lodge about the lights, then try the summit telescope.' },
-  { id: 'sails', name: 'Windward Hall', title: 'Five sails at anchor', hint: 'Walk out along Cedar Pier and turn north. Frame the white peaks of the roof above the marina. The sails turn blue at dusk.' },
+  { id: 'sails', name: 'Windward Hall', title: 'Five sails at anchor', hint: 'Walk towards the end of Cedar Pier and look northeast across the marina. Frame the five white sails. They turn blue at dusk.' },
   { id: 'steam', name: 'Saltworks', title: 'A quarter past', hint: 'Follow Inlet Street east to the brick corner at Cedar Street. Aim at the brass clock. Every quarter hour it lets off steam.' },
-  { id: 'meridian', name: 'Meridian', title: 'A table in the sky', hint: 'From the west side of Windward Hall, face the city. Zoom in on the round lookout above the towers. The elevator is on Pacific Way.' },
+  { id: 'meridian', name: 'Meridian', title: 'A table in the sky', hint: 'Stand by the whale tail on the West End seawall. Face east in forward view. Look up and zoom in on the round lookout.' },
   { id: 'beach', name: 'Alder Beach', title: 'The last patrol', hint: 'Head to the west end of Cordage Avenue in Southbank. Frame either red rescue stand from the beach, with the ships behind it.' },
   { id: 'light', name: 'Pilot Rock', title: 'Two white flashes', hint: 'Take the free Harbour Hop from Cedar Pier. Follow the short trail from the east dock and frame the lighthouse.' },
   { id: 'pod', name: 'The Channel', title: 'Out in the wild', hint: 'Look southeast from the light or the tip of the island dock. Pause when both orcas surface. Use forward view and zoom in on the pair.' },
+  { id: 'strait', name: STRAIT.name, title: 'A crown of cables', hint: 'Find the stadium on Granite Street. Stand among the trees across from Gate 2 and frame the name below the white masts.' },
+  { id: 'sounding', name: SOUNDING.name, title: 'A whale at sunset', hint: 'Follow the seawall south from Cedar Pier to the bronze whale tail. Step inland and frame both flukes against the sky.' },
 ] as const;
 
 // Print IDs are IndexedDB keys. Append new tours after the existing posters.
 export const COAST = { name: 'Coast', first: 0, count: 8, print: 'SAINT-AZUR', subtitle: 'EIGHT POSTCARDS     /     FROM THE PIER TO THE PACIFIC' };
 export const HIGH_COUNTRY = { name: 'High Country', first: 8, count: 4, print: 'HIGH COUNTRY', subtitle: 'FOUR POSTCARDS     /     FROM THE SEA CAVES TO THE SKY' };
 export const PACIFIC = { name: 'Pacific', first: 12, count: 6, print: 'CEDAR HARBOUR', subtitle: 'SIX POSTCARDS     /     FROM INLET STREET TO PILOT ROCK' };
-export const TOURS = [COAST, HIGH_COUNTRY, PACIFIC];
-export const tourOf = (id: number) => id < HIGH_COUNTRY.first ? COAST : id < PACIFIC.first ? HIGH_COUNTRY : PACIFIC;
+export const BONUS = { name: 'Bonus', first: 18, count: 2, print: 'CITY LIGHTS', subtitle: 'TWO POSTCARDS     /     FROM THE STADIUM TO THE SEAWALL' };
+export const TOURS = [COAST, HIGH_COUNTRY, PACIFIC, BONUS];
+export const tourOf = (id: number) => TOURS.find(tour => id < tour.first + tour.count)!;
 
 interface Subject {
   id: number;
@@ -123,6 +128,16 @@ export function subjects(world: StaticWorld, hall?: THREE.Object3D, snapshot?: P
     ...ALDER_STANDS.map(s => frame(15, point(s.x, s.y + 2.55, s.z), point(0, 2.5, 0), 78, 2.25)),
     frame(16, point(PILOT_LIGHT.x, PILOT_LIGHT.y + 13, PILOT_LIGHT.z), point(0, 12.9, 0), 315, PILOT_LIGHT.radius + 0.1),
   );
+  // Each of the four gates has the name above it and a mast on either side.
+  for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    list.push(frame(18, point(STRAIT.x + dx * STRAIT.roof, 21, STRAIT.z + dz * STRAIT.roof), point(0, 15, 0), 100, 1, [dx, dz]));
+  }
+  // The two swept tips sit at different depths, high above the plinth.
+  const tip = (side: number) => {
+    const { x, z, yaw } = SOUNDING, nose = 1.11 + 0.45 * side;
+    return point(x + Math.cos(yaw) * side * 11.45 + Math.sin(yaw) * nose, 9.75, z - Math.sin(yaw) * side * 11.45 + Math.cos(yaw) * nose);
+  };
+  list.push({ id: 19, focus: point(SOUNDING.x, 6.75, SOUNDING.z), edges: [tip(-1), tip(1)], radius: 86, depth: 3 });
   const pod = snapshot?.pod;
   if (pod?.visible) {
     const cow = pod.getObjectByName('pilot-orca-mother'), calf = pod.getObjectByName('pilot-orca-calf');
@@ -180,16 +195,27 @@ const centre = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vecto
 
 export function inFrame(camera: THREE.PerspectiveCamera, world: Pick<StaticWorld, 'grid'> & Partial<Pick<StaticWorld, 'riseRay'>>, list: readonly Subject[]): number | null {
   const eye = camera.position;
-  const blocks = onMeridianDeck(eye.x, eye.z, eye.y) ? throughGallery : blocksCamera;
+  const gallery = onMeridianDeck(eye.x, eye.z, eye.y);
+  const blocks = gallery ? throughGallery : blocksCamera;
+  // A zoomed skyline can show the lookout past the stadium. Of the clear,
+  // fully framed subjects, offer the one closest to the centre of the print.
+  let best: number | null = null;
+  let offset = Infinity;
   for (const s of list) {
     ray.subVectors(s.focus, eye);
     const dist = ray.length();
-    if (dist > s.radius || dist < 0.01 || (s.id >= PACIFIC.first && dist < s.depth)) continue;
+    // The west gallery window gives a telephoto view of the sails beyond
+    // the street-level limit. Keep the same projected size and occlusion checks.
+    if (dist > s.radius && !(gallery && s.id === 12)) continue;
+    if (dist < 0.01 || (s.id >= PACIFIC.first && dist < s.depth)) continue;
     ray.divideScalar(dist);
     if (s.front && s.front[0] * ray.x + s.front[1] * ray.z > -0.27) continue;
     if (s.id === 0 && Math.abs(ray.x) < 0.4) continue;
+    if (s.id === 19 && Math.abs(ray.x * Math.sin(SOUNDING.yaw) + ray.z * Math.cos(SOUNDING.yaw)) < 0.52) continue;
     centre.copy(s.focus).project(camera);
     if (centre.z < -1 || centre.z > 1 || Math.abs(centre.x) > 0.81 || Math.abs(centre.y) > 0.82) continue;
+    const away = (centre.x * camera.aspect) ** 2 + centre.y ** 2;
+    if (away >= offset) continue;
     a.copy(s.edges[0]).project(camera);
     b.copy(s.edges[1]).project(camera);
     if (Math.max(Math.abs(a.x), Math.abs(a.y), Math.abs(b.x), Math.abs(b.y), a.z, b.z) > 1) continue;
@@ -216,7 +242,8 @@ export function inFrame(camera: THREE.PerspectiveCamera, world: Pick<StaticWorld
       // The tank itself is solid. Only a visitor on the inside of the gallery can see through it.
       if (Math.hypot(eye.x - TIDEGLASS.x, eye.z - TIDEGLASS.z) > GALLERY.wall || eye.y > GALLERY.ceiling) continue;
     } else if (dist > s.depth && world.grid.raycast(eye.x, eye.y, eye.z, ray.x, ray.y, ray.z, dist - s.depth, hit, blocks)) continue;
-    return s.id;
+    best = s.id;
+    offset = away;
   }
-  return null;
+  return best;
 }

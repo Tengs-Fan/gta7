@@ -75,6 +75,21 @@ describe('Cedar Narrows Bridge', () => {
     }
   });
 
+  it('carries speed across the steep bank under the east approach, including the centre line', () => {
+    for (let z = SPAN.minZ; z <= SPAN.maxZ; z += 0.5) {
+      for (let x = SPAN.maxX - 14; x <= SPAN.maxX; x += 0.5) {
+        expect(w.slideAt(x, z)).toBeNull();
+      }
+    }
+    const sim = fresh();
+    const car = sim.spawnVehicle('sedan', SPAN.maxX - 28, centre, Math.PI / 2);
+    placeInCar(sim, car);
+    car.vel.x = 23;
+    step(sim, 2, input({ throttle: 0.15 }), 1 / 40);
+    expect(car.pos.x).toBeGreaterThan(SPAN.maxX + 10);
+    expect(car.speed).toBeGreaterThan(20);
+  });
+
   it.each(['speedboat', 'dinghy'] as const)('keeps the %s and the chase camera below the road in either direction', (kind) => {
     for (const dir of [-1, 1]) {
       const sim = fresh();

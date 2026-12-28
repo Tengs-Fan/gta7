@@ -20,7 +20,8 @@ import { isWoman } from '../sim/appearance';
 import { marketCustomer } from '../sim/cedarMarket';
 import { REPAIR_TIME, wrenchTurns } from '../sim/gasGrits';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
-import { SWIM_DEPTH, WATER_Y } from '../world/constants';
+import { CURB_H, SWIM_DEPTH, WATER_Y } from '../world/constants';
+import { CEDAR_SEAT } from '../world/cedarLoop';
 import { fistsUp, SHOVE } from '../sim/combat';
 import { speaksAs } from '../sim/missions/contacts';
 import { cowerHandsUp } from '../sim/peds';
@@ -51,7 +52,7 @@ import {
   swingAnkle, unplant, type Foothold, type GaitStyle, type Ground, type HipFrame,
 } from './gait';
 import { onDrawn, riderMount, type RiderMount } from './riders';
-import { BENCH_SIT, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
+import { BENCH_SIT, boardingBus, LEAN_OUT, makeSitPose, sitPose, SLUMP_FROM, type SitPose } from '../sim/streetLife';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import type { HarbourHopView } from './harbourHop';
 import { inStreetcar, seatOf, STREETCAR_FLOOR, STREETCAR_SIT } from './streetcarSeats';
@@ -3193,8 +3194,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       }
     }
     // A bag can hang from the left hand. A drink, a call or a gesture needs the right one.
-    if (this.weather && (free & 2) && !cup && !c.pack && !c.brain?.kestrel && c.state === 'normal' && !a.panic) {
-      const want = !order && inTheRain(c, a, this.weather.rain, this.rainCover) ? 1 : 0;
+    if (this.weather && (free & 2) && !cup && !c.pack && !c.brain?.kestrel && c.state === 'normal' && !a.panic && !this.aboard?.has(c)) {
+      const want = !order && !boardingBus(c) && inTheRain(c, a, this.weather.rain, this.rainCover) ? 1 : 0;
       load.canopy = moveTowards(load.canopy ?? want, want, this.dt / 0.9);
       if (load.canopy > 0) {
         const clear = roomAbove(c, this.everyone, this.loads);
@@ -5067,9 +5068,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       this.riding(c, v);
       return;
     }
-    if (inStreetcar(v) && c !== v.driver) {
-      const at = seatOf(v.kind, c.seat);
-      if (at && this.avatars.posing) this.poseAvatar(c, { v, x: at.x, z: at.z, vx: 0, vz: 0, y: STREETCAR_FLOOR, yaw: at.way > 0 ? 0 : Math.PI, sits: true });
+    const onLoop = v.cedarLoop && v.passengers[0] === c;
+    if ((onLoop || inStreetcar(v)) && c !== v.driver) {
+      const at = onLoop ? CEDAR_SEAT : seatOf(v.kind, c.seat);
+      if (at && this.avatars.posing) this.poseAvatar(c, { v, x: at.x, z: at.z, vx: 0, vz: 0, y: onLoop ? CEDAR_SEAT.floor : STREETCAR_FLOOR, yaw: at.way > 0 ? 0 : Math.PI, sits: true });
       return;
     }
     if (v.kind === 'bus' && c.seat === 1) {
@@ -5343,7 +5345,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     riderSeat(layout, false, s, c.appearance.hat !== 0, seat, this.seatBody(c));
     const sx = side * seatX(p);
     const u = p.hips;
-    const ground = c.state === 'inVehicle' ? 0 : c.pos.y - v.pos.y;
+    // The sim has already moved a boarding passenger into the bus. At a
+    // Cedar stop the trailing foot is still on the raised pavement.
+    const kerb = passenger && v.cedarLoop && v.atStop >= 0 ? CURB_H : 0;
+    const ground = c.state === 'inVehicle' ? kerb : c.pos.y - v.pos.y;
     const tall = SKELETON.hipY * s * 0.985;
     // (Getting out he ends where the simulation has him.)
     const [x0, z0] = p.dir > 0 ? [way.hips[0]![1], way.hips[0]![3]] : [p.x * side, p.z];
@@ -5352,7 +5357,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     const at = (i: number, a: number): number => {
       if (i >= n) return [1, sx, seat.y, seat.z][a]!;
       if (i <= 0) return [0, x0, ground + tall, z0][a]!;
-      return way.hips[i]![a]! + (a === 2 ? tall : 0);
+      return a === 2 ? Math.max(kerb, way.hips[i]![2]) + tall : way.hips[i]![a]!;
     };
     let i = 0;
     while (i < n - 1 && u > at(i + 1, 0)) i++;

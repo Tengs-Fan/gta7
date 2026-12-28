@@ -1,5 +1,6 @@
-import { GUIDES, HARBOUR_WALK, PIER_WALK } from '../../world/country/harbourWalk';
-import { COLUMNS, harbourBuildings, QUAY, ROWS } from '../../world/country/harbour';
+import { GUIDES, HARBOUR_WALK, LOOP_METRES, PIER_WALK } from '../../world/country/harbourWalk';
+import { CEDAR_PIER_HEAD, DOWNTOWN_SECTIONS, HARBOUR_FRONT, PIER_WAY, DOWNTOWN_RIM } from '../../world/country/downtown';
+import { harbourBuildings } from '../../world/country/harbour';
 import { CAPSTAN, MARINER } from '../../world/country/inletRow';
 import { MERIDIAN } from '../../world/country/meridian';
 import { STEAM_CLOCK } from '../../world/country/steamClock';
@@ -12,8 +13,9 @@ import type { CountryView } from './index';
 import type { V } from './parts';
 
 const WIDTH = 1792, HEIGHT = 1024;
-const xOf = (x: number) => 42 + (x + 3790) * 2.75;
-const zOf = (z: number) => 253 + (z + 23) * 2.75;
+const scale = 1.65;
+const xOf = (x: number) => 42 + (x + 3978) * scale;
+const zOf = (z: number) => 253 + (z + 151) * scale;
 const colours = { paper: '#fbecc8', ink: '#10313c', sea: '#247787', mint: '#75d7c4', gold: '#ffc45e', red: '#cd402c' };
 type Point = readonly [number, number];
 type Route = readonly Point[];
@@ -97,32 +99,38 @@ export function walkSheet() {
   c.clip();
   rect(42, 250, 935, 560, sea);
   for (let i = 0; i < 140; i++) rect(40 + (i * 73) % 908, 264 + (i * 53) % 508, 33, 3, '#358b93');
-  const land = (x: number, z: number, w: number, d: number, color: string) => rect(xOf(x), zOf(z), w * 2.75, d * 2.75, color);
-  land(QUAY.minX, -26, 400, 223, '#e7c591');
-  land(WINDWARD_DECK.minX, 0, 66, 64, '#e7c591');
-  for (const x of COLUMNS) land(x - 4, -26, 8, 201, paper);
-  for (const z of ROWS) land(-3612, z - 4, 329, 8, paper);
-  land(-3776, 109, 16, 27, '#ead3aa');
-  land(-3760, 116, 102, 10, '#ead3aa');
-  for (let i = 0; i < 5; i++) land(-3674 - 18 * i, 90, 4, 26, '#ead3aa');
-  for (const b of [...harbourBuildings, ...WINGS, MARINER, CAPSTAN]) {
-    land(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ, '#aa886b');
+  const land = (x: number, z: number, w: number, d: number, color: string) => rect(xOf(x), zOf(z), w * scale, d * scale, color);
+  const onPlan = (line: Float64Array) => Array.from({ length: line.length / 2 },
+    (_, i): Point => [xOf(line[i * 2]!), zOf(line[i * 2 + 1]!)]);
+  shape(onPlan(DOWNTOWN_RIM), '#e7c591');
+  land(WINDWARD_DECK.minX, WINDWARD_DECK.minZ, 66, 64, '#e7c591');
+  for (const street of DOWNTOWN_SECTIONS) stroke(onPlan(street), 10 * scale, paper);
+  for (const r of [CEDAR_PIER_HEAD, PIER_WAY]) land(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ, '#ead3aa');
+  for (let i = 0; i < 5; i++) land(HARBOUR_FRONT - 16 - 18 * i, 30, 4, 26, '#ead3aa');
+  for (const b of harbourBuildings) {
+    const width = b.maxX - b.minX, depth = b.maxZ - b.minZ;
+    c.save();
+    c.translate(xOf(b.minX + width / 2), zOf(b.minZ + depth / 2));
+    c.rotate(-(b.frame?.rot ?? 0));
+    rect(-width * scale / 2, -depth * scale / 2, width * scale, depth * scale, '#aa886b');
+    c.restore();
   }
+  for (const b of [...WINGS, MARINER, CAPSTAN]) land(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ, '#aa886b');
   c.lineJoin = 'round';
   for (const path of [PIER_WALK, HARBOUR_WALK]) {
     const line = path.map(([x, z]): Point => [xOf(x), zOf(z)]);
     stroke(line, 18, paper);
     stroke(line, 11, red);
   }
-  for (const [x, z, turn] of [[-3650, 82, 0], [-3701, 61, -1], [-3640, 16, 1], [-3540, 23.5, 1], [-3500.5, 56, 2], [-3548, 108.5, -1]]) {
+  for (const [x, z, turn] of [[-3830, 24, 0], [-3881, 1, -1], [-3820, -44, 1], [-3686, -11, 1.28], [-3500.5, 56, 2], [-3631, 108, -0.96], [-3778, 49, -1]]) {
     c.save();
     c.translate(xOf(x), zOf(z));
     c.rotate(turn * Math.PI / 2);
-    shape([[-13, 7], [0, -12], [13, 7]], red);
+    shape([[-12, 7], [0, -11], [12, 7]], red);
     c.restore();
   }
-  label(566, 358, 'INLET ST', 25);
-  label(574, 653, 'PACIFIC WAY', 25);
+  label(562, 415, 'INLET ST', 24, paper);
+  label(550, 735, 'PACIFIC WAY', 24);
   label(83, 728, 'CEDAR PIER', 28, paper);
   label(86, 773, 'Ferry to Pilot Rock', 29, paper);
   label(81, 310, 'N', 29, paper);
@@ -137,7 +145,7 @@ export function walkSheet() {
   }
   rect(17, 836, 1502, 171, ink);
   label(54, 906, 'Follow the brass arrows', 51, gold, 525);
-  label(54, 961, '660 m loop from the pier', 38, paper);
+  label(54, 961, LOOP_METRES.toLocaleString('en-CA') + ' m loop from the pier', 38, paper);
   label(695, 906, 'Free ferry from Cedar Pier', 48, mint, 720);
   label(695, 964, 'Pilot Rock   →   Rivet Yard   →   Cedar Pier', 42, paper, 773);
 

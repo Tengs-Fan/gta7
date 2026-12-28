@@ -3,9 +3,11 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
-import { FREIGHT, GANTRY, GLASS_GAP, TIDEGLASS, WORKSHOPS, YARD_LANES } from '../../world/country/inlet';
+import { FREIGHT, GANTRY, GLASS_GAP, INLET_LOTS, INLET_PARKING, INLET_STREET_TREES, KILN_STALLS, TIDEGLASS, WORKSHOPS, YARD_LANES } from '../../world/country/inlet';
 import { rectRange, setGroundAttribute } from '../city/surfaces';
 import { prism } from '../city/rooftops';
+import { buildKilnMarket } from './kilnMarket';
+import type { CreekSigns } from './creekSigns';
 import { kilnPrints } from './kilnPrints';
 import { tube } from '../city/parks';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
@@ -91,13 +93,19 @@ function paving(view: CountryView, trim: GeoBuilder): void {
   const g = new GeoBuilder();
   const x = GLASS_GAP.x;
   const ground = view.city.ground;
-  const ranges = YARD_LANES.map(({ minX, minZ, maxX, maxZ }) => {
+  const ranges = [...YARD_LANES, ...INLET_LOTS].map(({ minX, minZ, maxX, maxZ }) => {
     const start = g.vertexCount;
     g.flat(minX, minZ, maxX, maxZ, CURB_H + 0.017, { kind: 'world', scale: ground.tile('lot') });
     return rectRange(start, g.vertexCount, [minX, minZ, maxX, maxZ]);
   });
   const surface = ground.patch(view.city.wet.patch(ground.material('lot')), 'lot');
   view.add(setGroundAttribute(g.build(), ranges), surface, { name: 'kiln-alley', split: false });
+  for (const { x, z, heading } of INLET_PARKING) {
+    const end = x + 3.17 * Math.sign(heading);
+    trim.flat(end - 0.09, z - 2, end + 0.09, z + 2, Y, UNIT, OCHRE);
+    trim.flat(x - 3.16, z - 2.04, x + 3.16, z - 1.92, Y, UNIT, WARM);
+    if (z === 533) trim.flat(x - 3.16, z + 1.96, x + 3.16, z + 2.08, Y, UNIT, WARM);
+  }
 
   for (const d of [-1, 1]) {
     const stripe = (a: number, b: number, col: RGB) => {
@@ -240,6 +248,11 @@ function pools(view: CountryView): void {
     }
   }
   for (const z of [426, 437, 444, 462, 472, 480]) blob(GLASS_GAP.x, z, 8.8, 8.6, [0.038, 0.029, 0.018]);
+  for (const stall of KILN_STALLS) {
+    const x = (stall.minX + stall.maxX) / 2;
+    blob(x, stall.minZ - 0.4, 6.4, 5.2, [0.21, 0.127, 0.071]);
+  }
+  for (const z of [367, 374, 381, 387]) blob(-3701, z, 3.6, 6.2, [0.132, 0.082, 0.041]);
   // SoftwareMaterials replaces the wet paving shader, so give the fallback
   // renderer the light in this existing lamp batch all the way round.
   if (view.software) {
@@ -260,15 +273,20 @@ function pools(view: CountryView): void {
   view.add(g.build(), light, { name: 'kiln-light', receive: false, split: false });
 }
 
-export function buildKilnYard(view: CountryView, trim: GeoBuilder): void {
+export function buildKilnYard(view: CountryView, trim: GeoBuilder, art: CreekSigns): void {
   paving(view, trim);
   tracks(trim);
   const yard = new GeoBuilder(true);
   gate(view, yard);
+  buildKilnMarket(view, yard, art);
   timber(yard);
   printWalk(view, yard);
+  for (const [x, z] of INLET_STREET_TREES) {
+    boxC(trim, x - 0.84, CURB_H, z - 0.84, x + 0.84, CURB_H + 0.022, z + 0.84, IRON);
+    boxC(trim, x - 0.69, CURB_H, z - 0.69, x + 0.69, CURB_H + 0.03, z + 0.69, [0.094, 0.062, 0.041]);
+  }
   for (const p of view.world.layout.props) {
-    if (p.kind === 'tree' && p.x < -3268 && Math.abs(Math.abs(p.z - 406) - 9.6) < 0.01) {
+    if (p.kind === 'tree' && p.x < -3150 && Math.abs(Math.abs(p.z - 406) - 9.6) < 0.01) {
       boxC(trim, p.x - 0.82, CURB_H, p.z - 0.82, p.x + 0.82, CURB_H + 0.017, p.z + 0.82, IRON);
     }
   }

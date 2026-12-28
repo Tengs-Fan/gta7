@@ -1,6 +1,10 @@
 // Printed roof plans and short projected shadows. A cap on the projection
 // keeps the narrow streets between Cedar's towers clear even at small scales.
-import { harbourBlocks, harbourBuildings, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
+import { COURT_ROOFS, GATE, PENDER_CAFE, PENDER_SHOPS, shopTop } from '../world/country/pender';
+import { STRAIT, BAY } from '../world/country/straitPark';
+import { DOWNTOWN_BLOCKS } from '../world/country/downtown';
+import { insetLoop } from '../world/outline';
+import { harbourBuildings, PRODUCE_STANDS, QUAY } from '../world/country/harbour';
 import { FREIGHT, INLET_BANK, INLET_EDGE, inletKerbs, SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
 import { LANE, lanternWalk, NOODLES } from '../world/country/lanternLane';
 import { CAPSTAN, MARINER } from '../world/country/inletRow';
@@ -213,12 +217,15 @@ function lookout(ctx: Ctx, k: number): void {
 }
 
 export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
-  for (const b of harbourBlocks) rim(ctx, insetRect(b, 4), k, '#8b775a65');
-  for (const z of [16, 116, 211]) {
-    ctx.fillStyle = '#cec8b7';
-    ctx.fillRect(-3639, z - 3, 25, 6);
+  ctx.strokeStyle = '#8b775a65';
+  ctx.lineWidth = Math.min(1, 0.7 / k);
+  for (const block of DOWNTOWN_BLOCKS) {
+    const kerb = insetLoop(block, 4);
+    ctx.beginPath();
+    for (let i = 0; i < kerb.length; i += 2) ctx.lineTo(kerb[i]!, kerb[i + 1]!);
+    ctx.closePath();
+    ctx.stroke();
   }
-  ctx.fillRect(-3319, 225, 22, 27);
   if (k > 0.85) {
     ctx.beginPath();
     ctx.moveTo(lanternWalk[0]!, lanternWalk[1]!);
@@ -229,6 +236,11 @@ export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
   }
   let n = 0;
   for (const b of harbourBuildings) {
+    if (b.frame) {
+      const { x, z, cos, sin } = b.frame;
+      ctx.save();
+      ctx.transform(cos, -sin, sin, cos, x, z);
+    }
     const { minX: x, minZ: z } = b;
     const w = b.maxX - x;
     if (b.kind === 'glass') {
@@ -248,6 +260,7 @@ export function cedarHarbour(ctx: Ctx, layout: CityLayout, k: number): void {
         if (b.h > 15) tank(ctx, x + w * 0.24, z + 3.6, 1.6, 3.6);
       }
     }
+    if (b.frame) ctx.restore();
   }
 
   const h = CAPSTAN, m = MARINER;
@@ -320,4 +333,54 @@ export function pavilion(ctx: Ctx, k: number): void {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+export function straitPark(ctx: Ctx, k: number, radar: boolean) {
+  const { x, z, roof, bays } = STRAIT;
+  if (radar) {
+    disc(ctx, x, z, roof, '#6d858e');
+    disc(ctx, x, z, 16, '#295957');
+    return;
+  }
+  disc(ctx, x + 3, z + 3, roof + 1, SHADE);
+  disc(ctx, x, z, roof + 1, '#536c72');
+  disc(ctx, x, z, roof, '#f6ebd4');
+  for (let i = 0; i < bays; i++) {
+    const a = (i - 0.5) * BAY;
+    ctx.beginPath();
+    ctx.moveTo(x, z);
+    ctx.arc(x, z, roof, a, a + BAY / 2);
+    ctx.fillStyle = Math.cos(a) + Math.sin(a) > 0 ? '#bec5bf' : '#d2d4c7';
+    ctx.fill();
+    if (k > 0.95) disc(ctx, x + 36 * Math.cos(a), z + 36 * Math.sin(a), 0.8, '#5a6970');
+  }
+  ctx.beginPath();
+  ctx.ellipse(x, z, 13.8, 17.5, 0, 0, 2 * Math.PI);
+  ctx.fillStyle = '#43686b';
+  ctx.fill();
+  ctx.fillStyle = '#85a064';
+  ctx.fillRect(x - 8, z - 12, 16, 24);
+  ctx.strokeStyle = '#fff7d59b';
+  ctx.lineWidth = 0.54;
+  ctx.strokeRect(x - 7, z - 11, 14, 11);
+  ctx.strokeRect(x - 7, z, 14, 11);
+}
+
+export function penderCourt(ctx: Ctx, k: number, radar: boolean) {
+  for (const b of PENDER_SHOPS) {
+    const x = rectCX(b), z = rectCZ(b);
+    if (radar) {
+      ctx.fillStyle = '#685656';
+      ctx.fillRect(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ);
+    } else {
+      roof(ctx, b, k, shopTop(b), ['#a26950', '#946b56', '#b6956e', '#864f46'][b.index % 4]!);
+      ctx.fillStyle = '#dbbc91';
+      ctx.fillRect(x - 2, z - 1.7, 4, 2.8);
+    }
+  }
+  ctx.fillStyle = radar ? '#355d59' : '#5a8c76';
+  for (const r of COURT_ROOFS) ctx.fillRect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
+  ctx.fillStyle = radar ? '#7d5550' : '#bc4b36';
+  for (const { canopy: r } of PENDER_CAFE) ctx.fillRect(r.minX, r.minZ, r.maxX - r.minX, r.maxZ - r.minZ);
+  for (const d of [-1, 1]) ctx.fillRect(GATE.x - 1.2, GATE.z + d * 8.28 - 2.6, 2.4, 5.2);
 }

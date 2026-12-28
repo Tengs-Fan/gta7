@@ -148,6 +148,7 @@ export class HeadToHead {
       c.state = 'normal';
       const at = this.gridSpot(r.grid);
       const car = sim.spawnVehicle('sports', at.x, at.z, at.heading, colorOf(r.slot));
+      car.energy = 1;
       car.usedByPlayer = true;
       sim.seat(c, car, 0);
       c.heading = at.heading;

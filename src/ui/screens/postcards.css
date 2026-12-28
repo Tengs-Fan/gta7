@@ -113,7 +113,8 @@
 .album-index button[hidden] { display: none; }
 
 .album-tours {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   grid-column: 1 / -1;
   gap: 0.28em;
   margin-bottom: 0.48em;
@@ -122,7 +123,6 @@
 .album-tours button {
   justify-content: center;
   width: auto;
-  flex: 1 1 auto;
   font-size: 0.86em;
   background: var(--panel-strong);
   color: var(--muted);

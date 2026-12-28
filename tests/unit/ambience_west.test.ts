@@ -77,7 +77,10 @@ describe('western surf and lake calls', () => {
     }
     const rail = listenerShore(world, -3653, 2, -24.75, { dist: 0, dirX: 0, dirZ: 0 });
     expect(rail.dirZ * rail.dist).toBeCloseTo(-1.25, 1);
-    expect(listen(-3321.5, -25.5, 2, Math.PI / 2).seaPan).toBe(0);
+    // Pender Street occupies the old waterline. From the lane the sound
+    // comes from the north. Out over the channel the surf is centred.
+    expect(listen(-3321.5, -25.5, 2, Math.PI / 2).seaPan).toBeLessThan(-0.7);
+    expect(listen(-3321.5, -61, 2, Math.PI / 2).seaPan).toBe(0);
   });
 
   it('switches a single dawn chorus between lakes and leaves the fire at the campground', () => {

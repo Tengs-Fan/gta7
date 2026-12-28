@@ -23,7 +23,7 @@ import { ProtocolError, Reader, Writer } from './wire';
 export { ProtocolError, Reader, Writer } from './wire';
 
 export const MAGIC = 0x47;
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 export const HEADER_BYTES = 3;
 
 export const MESSAGE_TYPES = ['hello', 'welcome', 'reject', 'input', 'snapshot', 'event', 'cmd', 'ping', 'pong', 'bye'] as const;
@@ -321,7 +321,8 @@ const vehicleEngine: Codec<VehicleEngine> = {
 const vehicleStatus: Codec<VehicleStatus> = {
   w(w, v) {
     w.f32(fin(v.health));
-    flagsOut(w, [v.burning, v.destroyed, v.flipped, v.airborne, v.inWater, v.doorOpen]);
+    flagsOut(w, [v.burning, v.destroyed, v.flipped, v.airborne, v.inWater, v.doorOpen, v.isElectric]);
+    w.u8(clampInt(v.energyPercent, 0, 100));
     w.u8(clampInt(v.wreckTime, 0, 255));
     w.u8(clampInt(v.atStop + 1, 0, 255));
     w.varu(v.driver);
@@ -330,14 +331,15 @@ const vehicleStatus: Codec<VehicleStatus> = {
   },
   r(r) {
     const health = rFinite(r, r.f32);
-    const [burning, destroyed, flipped, airborne, inWater, doorOpen] = flagsIn(r, 6) as [boolean, boolean, boolean, boolean, boolean, boolean];
+    const [burning, destroyed, flipped, airborne, inWater, doorOpen, isElectric] = flagsIn(r, 7) as [boolean, boolean, boolean, boolean, boolean, boolean, boolean];
+    const energyPercent = Math.min(100, r.u8());
     const wreckTime = r.u8();
     const atStop = r.u8() - 1;
     const driver = r.varu();
     const n = r.count(1, 32);
     const passengers: number[] = [];
     for (let i = 0; i < n; i++) passengers.push(r.varu());
-    return { health, burning, destroyed, flipped, airborne, inWater, doorOpen, atStop, wreckTime, driver, passengers };
+    return { health, isElectric, energyPercent, burning, destroyed, flipped, airborne, inWater, doorOpen, atStop, wreckTime, driver, passengers };
   },
 };
 

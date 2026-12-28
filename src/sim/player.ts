@@ -2,10 +2,13 @@
 
 import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, lerp, moveAngleTowards, moveTowards, smoothstep, wrapAngle } from '../core/math';
+import { WATER_Y } from '../world/constants';
 import { throwDamage } from './bikes';
 import { SWIM_SPEED } from './characterPhysics';
 import { BOARD_REACH, BOARD_RISE, boatBoardProgress, entryRoute, entryRouteClear, entryWorld, findEnterable, type EntryPoint } from './entry';
 import type { Character, Vehicle } from './entities';
+import { driveEnergy } from './energy';
+import { BUS_DOOR } from './streetLife';
 import type { PlayerInput } from './input';
 import { lampDarkness, lampsLit, switchFor } from './lamps';
 import type { PlayerSlot } from './playerSlot';
@@ -73,6 +76,10 @@ export class PlayerController {
       if (p.vehicle) this.neutralVehicle(p.vehicle);
       return;
     }
+    if (p.vehicle?.cedarLoop && p.vehicle.passengers[0] === p) {
+      sim.buses.cedar.ride(sim, p.vehicle, input.enterExit, dt);
+      return;
+    }
     if (slot.controlLock > 0) {
       if (p.vehicle) {
         const c = p.vehicle.controls;
@@ -112,7 +119,7 @@ export class PlayerController {
     const pos = this.p.pos();
     const d = Math.hypot(pos.x - this.lastX, pos.z - this.lastZ);
     const flying = p.state === 'inFlight';
-    if (d < 20 && !flying && !this.wasFlying) {
+    if (d < 20 && !flying && !this.wasFlying && !(p.vehicle?.cedarLoop && p.seat === 1)) {
       if (p.vehicle) this.p.progress.stats.distanceDriven += d;
       else this.p.progress.stats.distanceOnFoot += d;
     }
@@ -308,7 +315,7 @@ export class PlayerController {
       if (distance <= walk + 1e-6) this.entryPoints.shift();
       else break;
     }
-    p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z);
+    p.pos.y = sim.world.groundHeight(p.pos.x, p.pos.z, p.pos.y);
     p.heading = moveAngleTowards(p.heading, Math.atan2(v.pos.x - p.pos.x, v.pos.z - p.pos.z), 10 * dt);
     p.animPhase += dt * 8;
 
@@ -323,7 +330,7 @@ export class PlayerController {
       victim.knockTimer = 1.3;
       victim.pos.x = door.x + sx * 0.9;
       victim.pos.z = door.z + sz * 0.9;
-      victim.pos.y = sim.world.groundHeight(victim.pos.x, victim.pos.z) + 0.3;
+      victim.pos.y = sim.world.groundHeight(victim.pos.x, victim.pos.z, v.pos.y) + 0.3;
       victim.vel.x = sx * 3;
       victim.vel.z = sz * 3;
       victim.vel.y = 2;
@@ -362,7 +369,7 @@ export class PlayerController {
       const sz = -Math.sin(v.heading);
       victim.pos.x = v.pos.x - sx * (v.halfW + 0.9);
       victim.pos.z = v.pos.z - sz * (v.halfW + 0.9);
-      victim.pos.y = Math.max(sim.world.groundHeight(victim.pos.x, victim.pos.z), v.pos.y);
+      victim.pos.y = Math.max(sim.world.groundHeight(victim.pos.x, victim.pos.z, v.pos.y), v.pos.y);
       victim.state = 'normal';
       sim.peds.onJacked(victim, this.p.character);
       this.jacked = true;
@@ -457,6 +464,7 @@ export class PlayerController {
     c.brake = clamp(input.brake, 0, 1);
     c.steer = this.steerFor(v, input, dt);
     c.handbrake = input.handbrake;
+    driveEnergy(v, dt, sim, this.p);
 
     if (input.hornPressed) {
       if (v.spec.police) v.siren = !v.siren;
@@ -542,6 +550,7 @@ export class PlayerController {
     const p = this.p.character;
     const v = p.vehicle;
     if (!v) return false;
+    const passenger = v.cedarLoop && v.passengers[0] === p;
     const spot = this.findExitSpot(v) ?? (bail ? this.doorPos(v) : null);
     if (!spot) {
       sim.events.emit('message', { text: 'No room to get out here.', duration: 2, ...this.p.tag });
@@ -569,10 +578,12 @@ export class PlayerController {
       p.vel.y = 2.5;
       sim.combat.damageCharacter(p, 6, null, 'fall', 0, -1, 0);
     }
-    v.controls.throttle = 0;
-    v.controls.brake = 0;
-    v.controls.steer = 0;
-    v.controls.handbrake = !bail;
+    if (!passenger) {
+      v.controls.throttle = 0;
+      v.controls.brake = 0;
+      v.controls.steer = 0;
+      v.controls.handbrake = !bail;
+    }
     sim.events.emit('vehicleExit', { vehicle: v, character: p });
     return true;
   }
@@ -590,6 +601,20 @@ export class PlayerController {
     const fz = Math.cos(v.heading);
     const sx = Math.cos(v.heading);
     const sz = -Math.sin(v.heading);
+    if (v.cedarLoop && v.passengers[0] === this.p.character) {
+      // Prefer the pavement by the open door. If the bus is held up away
+      // from a stop, reach across the rest of the lane to the right kerb.
+      for (const ahead of [BUS_DOOR.z, 3.5, 2, 0, -2, -4, -6]) for (const out of [3, 3.6, 4.2, 5, 6]) {
+        const x = v.pos.x - sx * out + fx * ahead;
+        const z = v.pos.z - sz * out + fz * ahead;
+        if (sim.world.isOnRoad(x, z)) continue;
+        const ground = sim.world.freeGround(x, z, 0.4, false, false, v.pos.y);
+        if (ground === null || Math.abs(ground - v.pos.y) > 1.2 || this.vehicleAt(x, z, v)) continue;
+        if (sim.characters.some(c => c.onFoot && !c.removed && Math.hypot(c.pos.x - x, c.pos.z - z) < 0.8)) continue;
+        return { x, z };
+      }
+      return null;
+    }
     const cands = [
       { x: v.pos.x + sx * (v.halfW + 0.7) + fx * 0.3, z: v.pos.z + sz * (v.halfW + 0.7) + fz * 0.3 },
       { x: v.pos.x - sx * (v.halfW + 0.7) + fx * 0.3, z: v.pos.z - sz * (v.halfW + 0.7) + fz * 0.3 },
@@ -600,10 +625,9 @@ export class PlayerController {
     if (STREETCAR_DOORS[v.kind] !== undefined) cands.splice(0, isTrailer(v) ? 4 : 2, this.doorPos(v));
     for (const dry of [true, false]) {
       for (const s of cands) {
-        // Dry: isFree turns down water deeper than wading depth.
-        if (!sim.world.isFree(s.x, s.z, 0.38, !dry)) continue;
-        const level = Math.abs(sim.world.groundHeight(s.x, s.z) - v.pos.y) <= 1.2;
-        if (!level && (dry || sim.world.waterDepth(s.x, s.z) < 0)) continue;
+        // Use the car's level for both clearance and footing. A road can cross the seawall overhead.
+        const ground = sim.world.freeGround(s.x, s.z, 0.38, !dry, false, v.pos.y);
+        if (ground === null || (Math.abs(ground - v.pos.y) > 1.2 && (dry || ground > WATER_Y))) continue;
         if (!this.vehicleAt(s.x, s.z, v)) return s;
       }
     }
@@ -623,8 +647,9 @@ export class PlayerController {
     let best: { x: number; z: number } | null = null;
     let bd = Infinity;
     const consider = (x: number, z: number, d: number): void => {
-      if (d >= bd || world.waterDepth(x, z, v.pos.y) > 0) return;
-      if (world.groundHeight(x, z) > v.pos.y + BOARD_RISE || !world.isFree(x, z, 0.38) || this.vehicleAt(x, z, v)) return;
+      if (d >= bd) return;
+      const ground = world.freeGround(x, z, 0.38, false, false, v.pos.y);
+      if (ground === null || ground < WATER_Y || ground > v.pos.y + BOARD_RISE || this.vehicleAt(x, z, v)) return;
       bd = d;
       best = { x, z };
     };
@@ -673,7 +698,7 @@ export class PlayerController {
     p.knockTimer = 2.2;
     p.pos.x = spot.x;
     p.pos.z = spot.z;
-    p.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z), v.pos.y) + 0.3;
+    p.pos.y = Math.max(sim.world.groundHeight(spot.x, spot.z, v.pos.y), v.pos.y) + 0.3;
     p.heading = v.heading;
     p.vel.x = vx * 0.5;
     p.vel.z = vz * 0.5;

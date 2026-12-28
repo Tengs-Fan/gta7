@@ -68,3 +68,9 @@ A new mission speaker needs a role in `SPEAKERS` (`script.ts`); a mission templa
 - `news-<hash>`: a newsdesk sentence (`speech.json` keys `news` by its text); `news-m-<mission>` and `news-m-<mission>-later`: a mission's piece and its follow-up.
 - Every clip is levelled to -20 dBFS RMS over its voiced samples, peaks under -1 dBFS.
 - The same input on the same machine gives the same bytes (ffmpeg runs with bitexact flags); Kokoro on another GPU or on a CPU may differ in the last bits.
+
+## Recorded DJs
+
+RIVAGE and 海風電台 use original French and Cantonese lines performed with Sound. The game loads the compressed recordings on demand. The `sound-rivage` and `sound-sea` tags identify recordings in this project, independent of any private voice profiles. A normal speech build retains their MP3s and durations in the index.
+
+To master new performances, prepare the edited 24 kHz mono 16-bit PCM WAVs in a local directory. Each file uses its clip ID as the basename. Supply that directory as `GTA7_DJ_TAKES` with the full set of recorded links. Use `GTA7_SPEECH_SINCE` as described above to preserve the unchanged Kokoro clips. The build checks the inputs, then applies the usual speech trimming, levels and MP3 encoding. Keep private voice profiles and continuation files outside the repository.

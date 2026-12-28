@@ -1,7 +1,8 @@
 // Westwind's piers connect to the streets at a right angle. Walking straight
 // from the last junction to the aircraft would cut across open water.
 import { dist2, type V2 } from '../core/math';
-import { CEDAR_PIER, CEDAR_PIER_HEAD, COLUMNS, QUAY, ROWS } from '../world/country/harbour';
+import { DOWNTOWN_PACIFIC, HARBOUR_FRONT } from '../world/country/downtown';
+import { CEDAR_PIER, CEDAR_PIER_HEAD } from '../world/country/harbour';
 import { rectContains, rectCZ, type CityLayout } from '../world/layout';
 import { lineLength, nearestOnLine, subLine } from '../world/outline';
 import { COASTAL_STOPS, hasSoundline } from '../world/coastalFerry';
@@ -9,17 +10,17 @@ import { VALLEY_APPROACH } from '../world/ferryTerminals';
 import { WESTWIND } from '../world/westwind';
 
 const azur = WESTWIND[0].name;
-const pacific = { x: COLUMNS[0]!, z: ROWS[1]! };
+const pacific = { x: DOWNTOWN_PACIFIC.pts[0]!, z: DOWNTOWN_PACIFIC.pts[1]! };
 const gap = (a: V2, b: V2) => dist2(a.x, a.z, b.x, b.z);
 
 // Each Soundline gate has a surveyed walking line to a real street.
 // Stay between two containers at Seaview, on the long trestle in
-// Les Collines and north of the Tideglass planetarium at Cedar Harbour.
+// Les Collines and on the east side of Expo Boulevard at Tideglass.
 const [east, valley, west] = COASTAL_STOPS;
 const approaches = [
   Float64Array.of(east.x, 526, east.x, east.z - 11),
   Float64Array.of(...VALLEY_APPROACH, valley.x, valley.z - 12),
-  Float64Array.of(-3308, 262, -3196, 262, west.x - 12, west.z),
+  Float64Array.of(-3178, west.z, west.x - 12, west.z),
 ];
 
 function along(line: Float64Array, a: V2, b: V2): V2[] {
@@ -66,7 +67,7 @@ function exits(city: CityLayout, pier: Pier | undefined, p: V2, other: V2): V2[]
   const z = rectCZ(deck.rect);
   const middle = { x: p.x, z };
   if (pier === CEDAR_PIER) {
-    const mouth = { x: QUAY.minX, z };
+    const mouth = { x: HARBOUR_FRONT, z };
     if (other.x <= pacific.x && other.x >= mouth.x && Math.abs(other.z - z) <= 10) return [[p, middle, mouth, other]];
     return [[p, middle, mouth, pacific]];
   }

@@ -17,7 +17,7 @@ async function tuneIn(page: Page): Promise<void> {
     g.spawnVehicle('sedan', true);
   });
   await page.waitForFunction(() => (window as Api).__gta7.state().player.vehicle === 'sedan', null, { timeout: 5000 });
-  for (let i = 0; i < 16 && (await page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName)) !== 'AZUR TALK 104.5'; i++) {
+  for (let i = 0; i < 19 && (await page.evaluate(() => (window as Api).__gta7.game.audio.radio.stationName)) !== 'AZUR TALK 104.5'; i++) {
     await page.keyboard.press('KeyR');
     await page.waitForTimeout(250);
   }

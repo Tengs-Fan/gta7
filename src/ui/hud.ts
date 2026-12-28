@@ -19,6 +19,9 @@ import { CROWN } from '../world/country/crown';
 import { KESTREL, KESTREL_BRIDGE } from '../world/country/kestrel';
 import { RAVEN } from '../world/country/raven';
 import type { Character, LampSwitch, Vehicle } from '../sim/entities';
+import { energyPercent, gritsClosed, LOW_ENERGY, rangeLabel, serviceStation, usesEnergy } from '../sim/energy';
+import { nearestEnergy } from '../world/energy';
+import './energy.css';
 import type { BigStyle, SimEvents } from '../sim/events';
 import { bankStatus } from '../sim/bank';
 import { findEnterable } from '../sim/entry';
@@ -239,6 +242,9 @@ export class Hud {
    * moves, not on getting into another, whose name flashes instead.
    */
   private switchCar = -1;
+  private energyUntil = 0;
+  private lastEnergy = 0;
+  private energyWarning?: string;
   private switchState: LampSwitch = 'auto';
   /** The title card's side padding as last written ('left right', '' for none) and its top ('' for its own; see fitTitle). */
   private titleClear = '';
@@ -356,7 +362,20 @@ export class Hud {
           <strong data-el="speed">000</strong>
           <div class="transmission"><b data-el="gear"></b><span>KM/H</span></div>
         </div>
-        <div class="drive-condition"><span data-el="conditionLabel">CONDITION</span><b data-el="condition"></b></div>
+        <div class="drive-energy" data-el="energy" role="meter" aria-valuemin="0" aria-valuemax="100">
+          <div class="energy-readout">
+            <svg aria-hidden="true" viewBox="0 0 20 20">
+              <path class="pump" d="M2 18h11M4 18V4q0-2 2-2h5q1 0 1 1v15M4 9h8m0 2h1q2 0 2 2v2a1.5 1.5 0 0 0 3 0V7l-3-3m3 5h-2V6"/>
+              <path class="battery" d="M9 2H3v16h6m4-15L8 11h4l-2 6 7-10h-5z"/>
+            </svg>
+            <b data-el="energyPercent"></b><small data-el="energyRange"></small>
+          </div>
+          <div class="energy-track"><i data-el="energyFill"></i></div>
+        </div>
+        <div class="drive-condition">
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M12 2a5 5 0 0 0-3 6l-7 7 3 3 7-7a5 5 0 0 0 6-6l-3 3-3-3 3-3z"/></svg>
+          <span data-el="conditionLabel">CONDITION</span><b data-el="condition"></b>
+        </div>
         <div class="drive-meter"><i data-el="conditionFill"></i></div>
       </div>
       <div class="quick-controls" data-el="quickControls"></div>
@@ -632,6 +651,9 @@ export class Hud {
     this.toasts = [];
     this.renderToasts(false);
     this.switchCar = -1;
+    this.energyWarning = undefined;
+    this.energyUntil = 0;
+    this.lastEnergy = 0;
     this.setTitleClear('');
     this.lastHealth = this.me(sim).character.health;
     this.waypoint = null;
@@ -999,10 +1021,14 @@ export class Hud {
    * The tuned station's name, with its tag line under it ('RADIO OFF' has none) and the song on air under that, marked
    * with the station's language: English, or 月光電台's zh-Hant, so its Han characters take their Traditional forms.
    */
-  showRadio(name: string, track?: { artist: string; title: string } | null): void {
+  showRadio(name: string, track?: { artist: string; title: string } | null, offerDial = false): void {
     const def = STATIONS.find((s) => s.name === name);
     const song = track ? `<small class="track">${escapeHtml(track.artist)} - ${escapeHtml(track.title)}</small>` : '';
     this.el.radio!.innerHTML = `${escapeHtml(name)}${def?.tag ? `<small>${escapeHtml(def.tag)}</small>` : ''}${song}`;
+    if (offerDial) {
+      const shortcut = this.device === 'pad' ? 'Pause · Car radio' : escapeHtml(this.keys.label('KeyJ')) + ' · Stations';
+      this.el.radio!.innerHTML += '<small class="dial-key">' + shortcut + '</small>';
+    }
     this.el.radio!.lang = def?.lang ?? 'en';
     this.el.radio!.classList.add('show');
     this.timers.radio = 2.5;
@@ -1310,10 +1336,52 @@ export class Hud {
    */
   private watchSwitch(sim: ViewState, v: Vehicle | null): void {
     // In another vehicle (got in, seated on a street run's grid or a reseat): its name flashes over the drive panel.
-    if (v && v.id !== this.switchCar) this.flashZone(v.spec.name, '');
+    if (v && v.id !== this.switchCar) this.flashZone(v.spec.name, v.isElectric ? 'ELECTRIC' : '');
     if (v && v.id === this.switchCar && v.lights !== this.switchState) this.toast(lampsLit(v, lampDarkness(sim.clock.hours, sim.weather.state.dim)) ? 'Headlights on' : 'Headlights off');
     this.switchCar = v ? v.id : -1;
     this.switchState = v ? v.lights : 'auto';
+  }
+
+  /** Briefly on entry and after a top-up. At a pump or down to the last
+   * 15%, keep the gauge in view beside the mechanical condition. */
+  private updateEnergy(sim: ViewState, v: Vehicle | null): void {
+    const el = this.el;
+    const me = this.me(sim);
+    const atPump = !!serviceStation(sim.world, me);
+    // Once at a working pump, the local price replaces the low-range prompt.
+    if (this.energyWarning && (atPump || !v || v.id !== this.switchCar || energyPercent(v.energy) > this.lastEnergy)) {
+      this.toasts = this.toasts.filter(t => t.text !== this.energyWarning);
+      this.energyWarning = undefined;
+      this.renderToasts(false);
+    }
+    if (!v || v.driver !== me.character || !usesEnergy(v.kind) || !v.drivable) {
+      el.drive!.classList.remove('has-energy');
+      return;
+    }
+    const fresh = v.id !== this.switchCar;
+    const pct = energyPercent(v.energy);
+    const low = pct <= LOW_ENERGY * 100;
+    if (fresh || pct > this.lastEnergy) this.energyUntil = sim.time + 6;
+    if (low && !atPump && (fresh || this.lastEnergy > LOW_ENERGY * 100 || (!pct && this.lastEnergy > 0))) {
+      const station = nearestEnergy(v.pos.x, v.pos.z, sim.world.layout.plan.name, gritsClosed(sim.world));
+      const warning = !pct ? 'Reserve power' : v.isElectric ? 'Low battery' : 'Low fuel';
+      this.energyWarning = warning + ' • ' + station.name;
+      this.toast(this.energyWarning);
+    }
+    this.lastEnergy = pct;
+    const visible = low || sim.time < this.energyUntil || atPump;
+    el.drive!.classList.toggle('has-energy', visible);
+    if (!visible) return;
+    const text = rangeLabel(v);
+    el.energy!.classList.toggle('electric', v.isElectric);
+    el.energy!.classList.toggle('low', low);
+    if (fresh || el.energyPercent!.textContent !== pct + '%') {
+      el.energyPercent!.textContent = pct + '%';
+      el.energy!.ariaLabel = v.isElectric ? 'Battery' : 'Fuel';
+      el.energy!.ariaValueNow = String(pct);
+      el.energyFill!.style.transform = `scaleX(${pct / 100})`;
+    }
+    if (el.energyRange!.textContent !== text) el.energyRange!.textContent = text;
   }
 
   /** Speed, mechanical condition and a short-lived reminder of the controls for the current device. */
@@ -1321,6 +1389,7 @@ export class Hud {
     const v = this.me(sim).character.vehicle;
     const el = this.el;
     const inVehicle = !!v;
+    this.updateEnergy(sim, v);
     this.watchSwitch(sim, v);
     this.root.classList.toggle('in-vehicle', inVehicle);
     this.root.classList.toggle('dashboard', inVehicle && this.dashboard);
@@ -1330,7 +1399,7 @@ export class Hud {
     if (v) {
       const speed = String(Math.round(v.speed * 3.6)).padStart(3, '0');
       if (el.speed!.textContent !== speed) el.speed!.textContent = speed;
-      const gear = v.reversing || v.forwardSpeed < -0.5 ? 'R' : String(v.gear);
+      const gear = v.reversing || v.forwardSpeed < -0.5 ? 'R' : v.isElectric ? 'D' : String(v.gear);
       if (el.gear!.textContent !== gear) el.gear!.textContent = gear;
       const revs = Math.round(v.rpm * 100);
       el.revs!.style.strokeDashoffset = String(100 - revs);
@@ -1348,6 +1417,7 @@ export class Hud {
     // skips the ride. A swimmer cannot sprint or get into a car (a boat beside him has its own prompt).
     const boat = v?.spec.class === 'boat';
     const driving = !!v && v.driver === this.me(sim).character;
+    const busRide = v?.cedarLoop && !driving;
     const flying = sim.activities.job?.kind === 'westwind';
     const lift = sim.activities.job?.kind === 'skyTram' || sim.activities.job?.kind === 'meridian';
     const ferry = sim.activities.job?.kind === 'coastalFerry';
@@ -1361,7 +1431,7 @@ export class Hud {
     if (scene && this.bigCur) el.big!.classList.add('aside');
     // The line is a reminder for the moment the controls change: it fades once read, except on a train ride, where F is the one thing to do.
     el.quickControls!.classList.toggle('faded', this.timers.controls <= 0 && !riding && !scene);
-    const mode = `${this.device}:${inVehicle}:${driving}:${boat}:${riding}:${flying}:${lift}:${ferry}:${scene}:${opening}:${speaker?.listening}:${this.keys.keymap.version}`;
+    const mode = `${this.device}:${inVehicle}:${driving}:${busRide}:${boat}:${riding}:${flying}:${lift}:${ferry}:${scene}:${opening}:${speaker?.listening}:${this.keys.keymap.version}`;
     // Indoors there is no car to get into, but for one in reach through a doorway.
     const me = this.me(sim).character;
     const indoors = me.onFoot && !!sim.world.places.containing(me.pos.x, me.pos.z) && !findEnterable(sim, me);
@@ -1384,6 +1454,8 @@ export class Hud {
       ? '<span><kbd>F</kbd> Skip ride</span>'
       : driving
       ? `<span>${this.device === 'pad' ? `${padGlyph('rt')} / ${padGlyph('lt')}` : '<kbd>W</kbd><kbd>S</kbd>'} Drive</span>${boat ? '' : '<span><kbd>Space</kbd> Handbrake</span>'}<span class="view-key"><kbd>V</kbd> View</span><span><kbd>F</kbd> Exit</span>`
+      : busRide
+      ? '<span><kbd>V</kbd> Change view</span>' // The live Route 99 prompt already names the current F action.
       : inVehicle
       ? '<span><kbd>F</kbd> Exit</span>'
       : swimming

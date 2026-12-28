@@ -36,7 +36,7 @@ describe('Westwind boarding and travel', () => {
       const menus = new Menus(new FakeElement('div') as unknown as HTMLElement, host, new MapImage(sim.world));
       const frame = (keys = {}) => menus.input(ui(keys), 1 / 60, 'pad');
       const aim = (startX: number, frames: number) => {
-        teleport(sim, startX, 119);
+        teleport(sim, startX, WESTWIND[1].z + 19);
         step(sim, 0.6); // stream the moored speedboat on approach
         menus.showMap();
         for (let i = 0; i < 17; i++) frame();

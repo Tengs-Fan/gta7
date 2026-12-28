@@ -460,6 +460,33 @@ Follow Pacific Way west from the vineyard. At the summit a gravel turnout leads 
 - The Highline Trail joins the east side of Raven Head to Pacific Way near the 287.5 metre mark. Its graded track follows the upper surface across Cathedral Reach. The same 623 metre survey drives the park guide, trail paint, countdown line, gate positions and GPS. Directions use the track when you start or finish there. Other trips continue along roads.
 - To fit the range, the west coast and Mount Kestrel moved 768 metres west. The single-player chart moves existing visits on that side and leaves the new interior for you to explore. The large map and radar conceal unseen landmarks, terrain and road detail. Toggle the mist with V on the large map.
 
+### Downtown Cedar Harbour
+
+The peninsula has ten enclosed blocks and two curved approaches around the point. Inlet Street leads to Pender Gate. Pacific Way bends towards Marine Parade and the public pier. Seawall Drive, Orca Street and Fir Street meet the next district at z = 256.
+
+- `world/country/downtown.ts` supplies the centre lines, crossing approaches, walking routes and survey of the north shore. `blockFaces.ts` follows the kerbs around the closed blocks. The open edges meet the same cuts as the bridge pavement. The shore polygon also defines the chart and the orientation board at the pier.
+- In the northeast, Cathedral Reach extends below the quay. Ground sampling first checks the land inside the seawall so a pavement above the submerged grid stays dry. Boats still use the channel between the east headland and the bridge tower.
+- In `harbour.ts`, lots on a curve carry a local frame. Use it for solids, window faces, rain cover, lighting, and roof plans. The West End Hotel door follows its own lot. The arcade, shop windows and market counters on Pender use the same coordinates as the vendors and their customers.
+- `sunset.ts` gives walkers and cyclists parallel routes through the West End. The cycle lane meets the inlet at the timber quay. The tiled circle beside the water belongs to Sounding. Across the peninsula, the circular upper deck of Strait Park rests on a smaller ground floor so you can walk up to the gates.
+
+### Glass Inlet and Kiln Point
+
+Gull Bridge takes Seawall Drive to Kiln Point Market. Across the inlet, Orca Bridge connects Orca Street to Keel Street. Fir Street follows the head of the creek and Expo Boulevard curves around Tideglass to the Soundline landing. The cycle path runs from Sunset around both banks of the inlet to the Southbank seawall. It passes underneath both ends of each bridge and breaks at the Glass Gap ramp and landing. The five market counters face north along the lane west of Foundry Way. Their traders share Cedar Public Market’s opening hours and rotate days off.
+
+- `world/country/inletRoads.ts` owns the nine streets and the junctions where they meet. The lanes start at the downtown signals on z = 216. The kerbs and footpaths join the downtown survey at z = 256 and the east arm of Expo at x = −3268. Kiln Lane, Keel Street and Cambie Avenue continue into Southbank. Its lane graph starts at the three southern junctions, while the two paving meshes meet at `YARD_LINE` on z = 550.
+- `inlet.ts` traces both banks as one land polygon and omits the shared edge from the waterline. `blockFaces` follows the road tangents through each junction. `inletKerbs` closes the open faces around the abutments, leaving room for level paving underneath. The same outlines drive the collision surface, the triangles in `render/country/inlet.ts` and the printed blocks.
+- Both 140 m decks rise from z = 256 to a 5.94 m crest and return to street level at z = 396. `creekHeight` sets the road at two-metre intervals, the two raised shoulders, the parapets and the lamp slopes. Pass the traveller’s current height to `groundHeight` when crossing below a span. The default selects the upper road. `glassInletMap.ts` draws the shadows before the roads and the parapets afterwards.
+- `tests/unit/inlet.test.ts` checks the surveyed lanes and walk graph, raycasts the paving, drives buses, sports cars and civilian traffic across both bridges, and sends a speedboat and a bike underneath. It also checks alignment at both cycle path joins, vehicle entry and exit on both levels, the Glass Gap landing, parking on return visits and service at all five market stalls. Run it with `tests/unit/yard_streets.test.ts` and `tests/unit/coastal_ferry.test.ts` in Vitest’s `lake` project to verify the connections at both ends.
+
+### Southbank and Breaker Point
+
+South of Rivet Yard, Cordage Avenue links the beach streets to the shops around the public market. At Cambie Avenue the street grid turns southeast. Kingsway cuts across Main Street and ends at the East Wharf sign on Basin Drive. The 2.65 km seawall follows the working piers, turns inland below Douglas Avenue and returns past Alder Beach to the ferry landing.
+
+- `world/country/westCity.ts` builds 21 streets and 42 junctions from the survey. At a junction each road meets the crossing squarely. On the long diagonals, two arcs join those approaches to a straight middle section. `blockFaces` traces the kerbs for the pavement mesh, tyre contact and chart.
+- `southParcels.ts` gives each row of buildings a local frame. The two angled rows use that frame for storefronts, service lanes, collision, rain cover and roof plans. Shops and mailboxes refer to named frontages so adding a block elsewhere leaves delivery addresses intact.
+- `westCoast.ts` cuts the 75 m saltwater pool out of both ground layers. It uses the same sea level, swimming and climb-out rules as the quay. `southPlaces.ts` connects the baths, Cooper walk, cannery mural and pier to real pavement vertices. `sim/southbankLife.ts` returns swimmers and dockhands to the public walks at closing time.
+- Route 99 runs clockwise and counterclockwise over Gull and Orca bridges. Each circuit covers about 2.45 km and calls at Cedar Pier, Inlet, Keel, Public Market, Rivet Yard and Seawall. `world/cedarLoop.ts` follows the lane graph and locates each boarding queue at an existing lamp. `sim/cedarLoop.ts` brings the buses in with single-player traffic. Players can board at the front door with E, switch views with V and request a stop with F. A second F while held up in traffic lets the passenger off early at a clear kerb. F from the street still takes the wheel.
+
 ## Rejected, and why
 
 - **Diagonal or curved roads in the grid.** The grid's lane graph knows four directions, and its lanes, turns, signals, crosswalks, furniture and renderers are built on that.

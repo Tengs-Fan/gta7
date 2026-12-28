@@ -5,17 +5,20 @@ import { CURB_H, SEABED_Y, WATER_Y } from '../../world/constants';
 import { PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
 import {
   INLET_BANK, INLET_BOX, INLET_EDGE, INLET_JUNCTIONS, INLET_LAND, INLET_PROMENADE, INLET_SHORES,
-  INLET_SLIPS, inletKerbs, inletLawn, SILOS, TIDEGLASS,
+  INLET_KERBS, INLET_SLIPS, WORKBOAT_PIER, WORKBOATS, inletRoadDistance, inletLawn, SILOS, TIDEGLASS,
 } from '../../world/country/inlet';
 import { YARD_LINE } from '../../world/country/inletRoads';
-import { reversed } from '../../world/outline';
+import { slab, wall } from './quaySlabs';
+import { tube } from '../city/parks';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, type RGB } from '../geo';
 import { boulders, rockMaterial } from './hills';
 import type { CountryView } from './index';
-import { boxC, face, type V } from './parts';
+import { boxC, face, tri, type V } from './parts';
 import { buildTideglass } from './tideglass';
 import { lightPark, lightPlaza } from './tideglassLight';
+import { buildCreekSpans } from './creekBridges';
+import { creekSigns } from './creekSigns';
 import { buildKilnYard } from './kilnYard';
 import { buildWorkshops } from './workshops';
 import { buildMuralSilos } from './muralSilos';
@@ -28,44 +31,14 @@ const SHELL: RGB = [0.76, 0.69, 0.55];
 const FOAM: RGB = [0.34, 0.58, 0.54];
 const SEA: RGB = [0.06, 0.18, 0.2];
 
-// Earcut returns CCW in x,z. Seen from above in the game, that's the back face.
-function pave(g: GeoBuilder, outline: ArrayLike<number>, y: number): void {
-  const v = Array.from({ length: outline.length / 2 }, (_, i) => new THREE.Vector2(outline[i * 2], outline[2 * i + 1]));
-  for (const ids of THREE.ShapeUtils.triangulateShape(v, [])) {
-    const a = v[ids[0]!]!, b = v[ids[2]!]!, c = v[ids[1]!]!;
-    g.tri(a.x, y, a.y, b.x, y, b.y, c.x, y, c.y, [a.x / 4, -a.y / 4, b.x / 4, -b.y / 4, c.x / 4, -c.y / 4]);
-  }
-}
-
-function wall(g: GeoBuilder, points: ArrayLike<number>, low: number): void {
-  let s = 0;
-  for (let i = 2; i < points.length; i += 2) {
-    const x = points[i - 2]!, z = points[i - 1]!, bx = points[i]!, bz = points[i + 1]!;
-    g.wall(x, z, bx, bz, low, CURB_H, PAVING, undefined, s);
-    s += Math.hypot(bx - x, bz - z);
-  }
-}
-
-/** Low slab under the roads. One raised waterfront either side of Fir Street and three raised city blocks. */
+/** Level paving under both bridges and the raised kerbs of the mill and Expo blocks. */
 export function inletSurfaces(): { base: THREE.BufferGeometry; pavement: THREE.BufferGeometry } {
   const base = new GeoBuilder();
-  pave(base, INLET_LAND, 0);
-  for (const shore of INLET_SHORES) wall(base, shore, SEABED_Y);
+  slab(base, INLET_LAND, 0);
+  for (const shore of INLET_SHORES) wall(base, shore, SEABED_Y, true, false);
   const sidewalk = new GeoBuilder();
-  const { outer, blocks } = inletKerbs(5);
-  // Splitting at the four through kerbs keeps both roads open across
-  // the join. The middle strip continues between the two yard streets.
-  const a = outer.indexOf(YARD_LINE.z) + 1, b = outer.lastIndexOf(YARD_LINE.z) - 1;
-  const west = [-3313, 256, ...outer.slice(0, a)], east = [...outer.slice(b), -3303, 256];
-  const middle = outer.slice(a, b);
-  pave(sidewalk, [...INLET_SHORES[0]!, ...reversed(west), -3658, 256], CURB_H);
-  pave(sidewalk, [...INLET_SHORES[1]!, -3268, 256, ...reversed(east)], CURB_H);
-  pave(sidewalk, middle, CURB_H);
-  for (const rim of [west, middle, east]) wall(sidewalk, reversed(rim), 0);
-  for (const p of blocks) {
-    pave(sidewalk, p, CURB_H);
-    wall(sidewalk, [...p, p[0]!, p[1]!], 0);
-  }
+  for (const p of INLET_KERBS.paving) slab(sidewalk, p, CURB_H);
+  for (const kerb of INLET_KERBS.walls) wall(sidewalk, kerb, 0, false, false);
   return { base: base.build(), pavement: sidewalk.build() };
 }
 
@@ -73,6 +46,26 @@ function mooring(g: GeoBuilder, x: number, z: number): void {
   prism(g, x, z, 0.23, 0.2, CURB_H, CURB_H + 0.08, 8, IRON);
   prism(g, x, z, 0.12, 0.12, CURB_H + 0.08, CURB_H + 0.34, 8, IRON, false);
   prism(g, x, z, 0.17, 0.2, CURB_H + 0.34, CURB_H + 0.43, 8, GOLD);
+}
+
+// The cruisers at the service pontoon have their masts stepped on the
+// cabin roofs. Bow and stern lines run out to the same cleats as the chart.
+function rigging(g: GeoBuilder): void {
+  const pole: RGB = [0.63, 0.72, 0.73];
+  for (const [i, { x, z }] of WORKBOATS.entries()) {
+    const d = i === 0 ? 1 : -1, mast = z + 0.74, top = i === 0 ? 9.42 : 7.61;
+    tube(g, [x, 1.34, mast], [x, top, mast], 0.105, 0.054, 7, pole);
+    tube(g, [x, top - 0.08, mast], [x, 0.72, z - 5.25], 0.028, 0.026, 4, IRON);
+    tube(g, [x, top - 0.15, mast], [x, 0.32, z + 4.35], 0.028, 0.026, 4, IRON);
+    for (const side of [-1, 1]) {
+      tube(g, [x + 0.91 * side, 0.33, z + 2.1], [x, top * 0.73, mast], 0.029, 0.029, 4, IRON);
+      tube(g, [x + 0.92 * d, 0.12, z + side * 4.14], [x + 3.36 * d, 0.47, side > 0 ? 290 : 280], 0.047, 0.047, 5, GOLD);
+      tri(g, [x, top - 1.02, mast], [x, top - 0.12, mast], [x + 0.83, top - 0.64, mast + 1.59],
+        [side, 0, 0], i ? FOAM : [0.84, 0.13, 0.047]);
+    }
+    boxC(g, x - 1.03, top * 0.64, mast - 0.064, x + 1.03, top * 0.64 + 0.08, mast + 0.064, pole, true);
+    for (const a of [-2.5, 0, 2.3]) prism(g, x + d * 1.38, z + a, 0.175, 0.172, -0.71, 0.08, 7, SHELL);
+  }
 }
 
 // A tide clock set in the pavement. Large and small bronze marks spaced in hours
@@ -104,6 +97,7 @@ function banks(g: GeoBuilder): PassRock[] {
   const rng = new Rng(31128);
   const rocks: PassRock[] = [];
   const p = INLET_EDGE;
+  const docks = [...INLET_SLIPS, WORKBOAT_PIER];
   let along = 0, next = 0;
   for (let i = 2; i < p.length; i += 2) {
     const x = p[i - 2]!, z = p[i - 1]!, bx = p[i]!, bz = p[i + 1]!;
@@ -117,15 +111,16 @@ function banks(g: GeoBuilder): PassRock[] {
         rocks.push({ x: xx - dz * 0.68, z: zz + dx * 0.68, y: -0.42, size: rng.range(1.32, 2.35),
           variant: rng.int(0, PASS_ROCK_VARIANTS - 1), yaw: rng.range(0, Math.PI * 2), tint: rng.next() });
       } else {
-        if (INLET_SLIPS.some(s => xx >= s.minX - 0.5 && xx <= s.maxX + 0.5 && zz >= s.minZ && zz <= s.maxZ)) continue;
+        if (docks.some(s => xx >= s.minX - 0.5 && xx <= s.maxX + 0.5 && zz >= s.minZ && zz <= s.maxZ)) continue;
         boxC(g, xx - 0.18, WATER_Y - 0.8, zz - 0.18, xx + 0.18, CURB_H, zz + 0.18, IRON);
         mooring(g, xx + dz * 0.66, zz - dx * 0.66);
       }
     }
     along += len;
   }
-  for (const s of INLET_SLIPS) for (const x of [s.minX + 0.36, s.maxX - 0.36]) {
-    for (const z of [s.minZ + 0.45, s.minZ + 8]) mooring(g, x, z);
+  for (const s of docks) for (const x of [s.minX + 0.36, s.maxX - 0.36]) {
+    const ends = s === WORKBOAT_PIER ? [s.maxZ - 0.45, s.maxZ - 8, s.maxZ - 18] : [s.minZ + 0.45, s.minZ + 8];
+    for (const z of ends) mooring(g, x, z);
   }
   return rocks;
 }
@@ -141,22 +136,28 @@ export function buildInlet(view: CountryView): void {
   view.add(lawn.build(), lightPark(view), { name: 'inlet-park' });
 
   const planks = new GeoBuilder();
-  const board = INLET_PROMENADE;
-  planks.flat(board.minX, board.minZ, board.maxX, board.maxZ, CURB_H + 0.009, { kind: 'world', scale: 3 });
+  for (const board of INLET_PROMENADE) {
+    planks.flat(board.minX, board.minZ, board.maxX, board.maxZ, CURB_H + 0.009, { kind: 'world', scale: 3 });
+  }
   view.add(planks.build(), view.city.wet.patch(view.city.surface('wood')), { name: 'inlet-boardwalk', split: false });
 
   const trim = new GeoBuilder(true);
-  for (const { x, z, north } of INLET_JUNCTIONS) {
+  for (const { x, z } of INLET_JUNCTIONS) for (const side of [-1, 1]) {
+    const a = side < 0 ? -8.5 : 5.5;
+    const east = inletRoadDistance(x + side * 7.5, z) < 0.1;
+    const south = inletRoadDistance(x, z + side * 7.5) < 0.1;
     for (let j = -4.6; j < 4.6; j++) {
-      for (const offset of [-8.5, 5.5]) trim.flat(x + offset, z + j, x + offset + 3, z + j + 0.49, 0.03, PAVING, SHELL);
-      const a = north ? -8.5 : 5.5;
-      trim.flat(x + j, z + a, x + j + 0.49, z + a + 3, 0.03, PAVING, SHELL);
-      if (z > 490) trim.flat(x + j, z + 5.5, x + j + 0.49, z + 8.5, 0.03, PAVING, SHELL);
+      if (east) trim.flat(x + a, z + j, x + a + 3, z + j + 0.49, 0.03, PAVING, SHELL);
+      if (south) trim.flat(x + j, z + a, x + j + 0.49, z + a + 3, 0.03, PAVING, SHELL);
     }
   }
   const rocks = banks(trim);
   tideClock(trim);
-  buildKilnYard(view, trim);
+  rigging(trim);
+  const art = creekSigns(view);
+  buildCreekSpans(view, art);
+  buildKilnYard(view, trim, art);
+  art.finish();
   buildTideglass(view, TIDEGLASS.x, TIDEGLASS.z, CURB_H);
   buildWorkshops(view);
   buildMuralSilos(view, SILOS.x, SILOS.z, CURB_H);

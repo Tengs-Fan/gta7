@@ -3,6 +3,7 @@
 // context (AudioParams keep their last target); levels and spectra are measured in the browser (r2_audio / w1_audio specs).
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { FakeStream } from '../support/fakeStream';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AudioEngine } from '../../src/audio/audio';
@@ -98,6 +99,7 @@ class FContext {
     FContext.last = this;
     this.destination = new FNode(this, 'destination');
   }
+  createMediaElementSource() { return new FNode(this, 'record'); }
   createGain() {
     return new FNode(this, 'gain', { gain: new FParam(1) });
   }
@@ -159,6 +161,7 @@ type Internals = { sfx: unknown; musicBus: unknown; vehicleBus: unknown };
 /** An unlocked engine on a sim, the listener a few metres behind the player; `frames` runs sim and audio together. */
 function rig(sim: Sim = makeSim({ police: false })) {
   vi.stubGlobal('window', { AudioContext: FContext });
+  vi.stubGlobal('Audio', FakeStream);
   vi.stubGlobal('fetch', () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }));
   const audio = new AudioEngine();
   audio.unlock();
@@ -257,11 +260,28 @@ describe('passing vehicles', () => {
     expect(motor.road.gain.value).toBe(0);
   });
 
+  it('a stopped EV leaves room for other traffic and only sounds once rolling', () => {
+    const { sim, x, z, motors, hear } = trafficRig();
+    const ev = sim.spawnVehicle('sedan', x + 4, z, 0);
+    ev.isElectric = true;
+    sim.addDriver(ev, 'civilian', 'traffic');
+    hear();
+    expect(motors).toHaveLength(0);
+    ev.speed = ev.forwardSpeed = 9;
+    hear();
+    expect(motors[0]!.cycle.frequency.value).toBeGreaterThan(200);
+    expect(motors[0]!.level.gain.value).toBeGreaterThan(0);
+    ev.speed = ev.forwardSpeed = 0;
+    hear();
+    expect(motors[0]!.level.gain.value).toBe(0);
+  });
+
   it('fades out a distant bus behind two nearer cars without cutting either engine', () => {
     const { sim, x, z, motors, hear } = trafficRig();
     const bus = sim.spawnVehicle('bus', x + 50, z, 0);
     const near = sim.spawnVehicle('sedan', x + 4, z, 0);
     const arriving = sim.spawnVehicle('sedan', x + 9, z, 0);
+    near.isElectric = arriving.isElectric = false; // Both idle audibly.
     sim.addDriver(bus, 'civilian', 'traffic');
     sim.addDriver(near, 'civilian', 'traffic');
     hear();
@@ -279,6 +299,7 @@ describe('passing vehicles', () => {
     expect(motors).toHaveLength(0);
     const cars = [3, 4, 8, 9].map((d, i) => {
       const v = sim.spawnVehicle(i % 2 ? 'muscle' : 'sedan', x + d, z, 0);
+      v.isElectric = false;
       sim.addDriver(v, 'civilian', 'traffic');
       return v;
     });
@@ -551,6 +572,8 @@ describe('talk station', () => {
     placeInCar(sim, v);
     const { audio, frames } = rig(sim);
     const radio = audio.radio as unknown as { hiss: FNode | null; talkOut: FNode };
+    audio.radio.listenAt(v.id);
+    audio.radio.tune('RADIO OFF');
     frames(30);
     expect(audio.radio.stationName).toBe('RADIO OFF');
     // With no talk station tuned the tools act on AZUR TALK's programme, which plays on unheard.
@@ -593,7 +616,7 @@ describe('talk station', () => {
     const { audio, frames } = rig(sim);
     const mixer = audio.mixer!;
     frames(1);
-    audio.radio.next();
+    audio.radio.tune('NEON DRIVE 88.7');
     frames(30);
     const music = { veh: mixer.vehMix.gain.value, hp: mixer.vehHighpass.frequency.value, music: mixer.musicMix.gain.value };
     while (audio.radio.stationName !== 'AZUR TALK 104.5') audio.radio.next();
@@ -1013,7 +1036,7 @@ describe('wanted-adaptive music', () => {
       placeInCar(sim, sim.spawnVehicle('sedan', rp.x, rp.z, rp.heading));
       const { ctx, frames, audio } = rig(sim);
       frames(1);
-      audio.radio.next();
+      audio.radio.tune('NEON DRIVE 88.7');
       sim.wanted.setLevel(level);
       frames(60 * 6);
       const n0 = ctx.nodes.length;

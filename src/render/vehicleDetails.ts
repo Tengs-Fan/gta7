@@ -388,6 +388,7 @@ export function exteriorGeometry(kind: VehicleKind, p: ExteriorProfile, cell = 0
   /** Box-bodied working vehicles: the vans, the bus, the ambulance and the fire engine. */
   const boxy = commercial || !!s.bodyProfile?.straightSides;
   const pieces: THREE.BufferGeometry[] = [];
+  const pipes: Array<[number, number]> = [];
   const add = (geo: THREE.BufferGeometry, finish: Finish, x = 0, y = 0, z = 0): void => {
     geo.translate(x, y, z);
     const g = geo.index ? geo.toNonIndexed() : geo;
@@ -445,7 +446,9 @@ export function exteriorGeometry(kind: VehicleKind, p: ExteriorProfile, cell = 0
     if (kind !== 'bus' && kind !== 'van' && (side < 0 || kind === 'sports' || kind === 'muscle')) {
       const pipe = new THREE.CylinderGeometry(0.038, 0.038, 0.14, 12, 1, true);
       pipe.rotateX(Math.PI / 2);
+      const from = pieces.reduce((n, g) => n + g.getAttribute('position').count, 0);
       add(pipe, 1, side * s.width * 0.29, bumperY - 0.075, -end + 0.05);
+      pipes.push([from, pieces[pieces.length - 1]!.getAttribute('position').count]);
     }
     const frontDoor = p.cabin[0]![0] - 0.05;
     const rearLimit = Math.max(p.cabin[3]![0] + 0.12, p.wheelRear * L + p.wheelR + 0.13);
@@ -563,7 +566,9 @@ export function exteriorGeometry(kind: VehicleKind, p: ExteriorProfile, cell = 0
     box(0, topAt(p.body, z) + 0.1, z, s.width * 0.3, 0.07, 0.62);
     box(0, topAt(p.body, z) + 0.11, z + 0.3, s.width * 0.26, 0.05, 0.03, 1);
   }
-  return merged(pieces);
+  const exterior = merged(pieces);
+  if (pipes.length) exterior.userData.pipes = pipes;
+  return exterior;
 }
 
 function merged(pieces: THREE.BufferGeometry[]): THREE.BufferGeometry {

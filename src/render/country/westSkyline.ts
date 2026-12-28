@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
+import { toWorld, worldBounds, type Frame } from '../../world/frame';
+import { WEST_BLOCKS } from '../../world/country/southParcels';
 import { GROVE_HOUSE } from '../../world/country/mailRound';
 import { WEST_BUILDINGS, type WestBuilding, type WestRoof } from '../../world/country/westBlocks';
 import type { HarbourBuilding } from '../../world/country/harbour';
@@ -34,9 +36,11 @@ const CHALK: RGB = [0.52, 0.51, 0.48];
 const BRASS: RGB = [0.74, 0.44, 0.18];
 const WHITE: RGB = [1, 1, 1];
 const WOOD: RGB = [0.34, 0.14, 0.064];
-const CLAY: RGB[] = [[0.97, 0.68, 0.54], [1.21, 1.17, 1.03], [0.67, 0.58, 0.52], [1.37, 1.32, 1.21], [1.14, 0.88, 0.74]];
+const CLAY: RGB[] = [[0.91, 0.72, 0.59], [0.87, 1.33, 1.48], [0.48, 0.61, 0.63], [1.2, 1.47, 1.21],
+  [1.14, 0.88, 0.74], [0.58, 0.44, 0.34], [0.55, 0.92, 1.03]];
 const TINTS: RGB[] = [[0.37, 0.66, 0.77], [0.33, 0.66, 0.53], [0.54, 0.77, 0.74], [0.55, 0.63, 0.79], [0.63, 0.51, 0.41], [0.32, 0.41, 0.48]];
 const EDGES: RGB[] = [PAPER, STONE, CHALK, IRON, [0.33, 0.42, 0.43], [0.37, 0.21, 0.14]];
+const BEACH_PAINT: RGB[] = [[0.96, 0.88, 0.64], [0.38, 0.73, 0.79], [0.99, 0.98, 0.9], [0.72, 0.9, 0.78], [0.81, 0.52, 0.46]];
 const TILES: RGB[] = [[0.12, 0.13, 0.11], [0.22, 0.23, 0.21], [0.17, 0.15, 0.14], [0.24, 0.26, 0.25]];
 const UNIT = [0, 0, 1, 0, 1, 1, 0, 1];
 
@@ -63,6 +67,14 @@ function cheek(g: GeoBuilder, s: Side, u: number, y: number, top: number, d: num
   g.quad(...spot(s, u, y, d), ...spot(s, u, y, e), ...spot(s, u, top, e), ...spot(s, u, top, d), uv, c);
 }
 
+// A pilaster trapped between cornices exposes only its front and the two returns.
+// Do not submit three more faces behind the curtain wall and inside the cornices.
+function pilaster(g: GeoBuilder, s: Side, a: number, b: number, low: number, high: number, d: number, c: RGB) {
+  panel(g, s, a, b, low, high, d, UNIT, c);
+  cheek(g, s, a, low, high, 0, d, UNIT, c);
+  cheek(g, s, b, low, high, d, 0, UNIT, c);
+}
+
 function wall(g: GeoBuilder, s: Side, base: number, top: number, floors: number, seed: number, tint: RGB, glass: boolean) {
   const [cols, rows, pitch] = glass ? [GLASS.cols, GLASS.rows, GLASS.panel] : [8, 4, 3];
   const a = (seed % cols) / cols, b = ((seed >>> 7) % rows) / rows;
@@ -73,7 +85,9 @@ function wall(g: GeoBuilder, s: Side, base: number, top: number, floors: number,
 /** Strip of soffit and the three sides of the rail above it. The projecting
  * ends cast real shadows while keeping a whole row in the same two batches. */
 function balcony(solid: GeoBuilder, glass: GeoBuilder, s: Side, a: number, b: number, y: number, out: number, rim: RGB, tint: RGB) {
-  block(solid, s, a, b, y - 0.08, y + 0.16, -0.01, out, rim);
+  pilaster(solid, s, a, b, y - 0.08, y + 0.16, out, rim);
+  lid(solid, s, a, b, y + 0.16, out, 0, UNIT, rim);
+  lid(solid, s, a, b, y - 0.08, 0, out, UNIT, rim);
   const [v0, v1] = GLASS.rail;
   const top = y + 1.15;
   const u = (b - a) / (GLASS.panel * GLASS.cols);
@@ -129,7 +143,7 @@ class Bank {
 
   // The shop windows are shallow rooms. A passer-by sees merchandise move
   // against the back wall, clerestory, ceiling lights and polished floor.
-  private shop(s: Side, trade: ShopFront, seed: number, trim: RGB, service: boolean, turn: -1 | 0 | 1) {
+  private shop(f: Frame, s: Side, trade: ShopFront, seed: number, trim: RGB, service: boolean, turn: -1 | 0 | 1) {
     const { id, boardUV, frame } = trade;
     // At a corner the second window starts beyond the first shop's display case.
     const curb = -0.45, back = -1.68;
@@ -219,7 +233,8 @@ class Bank {
     const blade = letters >= 0 && id !== 'lobby' && (service || seed % 3 === 0);
     const reflect = (u: number, y: number, d: number, size: number, color: RGB) => {
       const [x, z] = s.at(u, d), [outX, outZ] = s.at(u, d + 1);
-      this.view.city.wet.fixtures.push({ x, y, z, nx: outX - x, nz: outZ - z, size, color });
+      const dx = outX - x, dz = outZ - z;
+      this.view.city.wet.fixtures.push({ ...toWorld(f, x, z), y, nx: f.cos * dx + f.sin * dz, nz: f.cos * dz - f.sin * dx, size, color });
     };
     if (!this.view.software) {
       const color = scaleRgb(lin(fill.light), 0.52);
@@ -259,7 +274,7 @@ class Bank {
         lid(this.face, s, a + 0.14, b - 0.14, h - 0.20, 0, d - 0.15, on(this.trades.siding));
       }
       const [x, z] = s.at(a, 0), [x1, z1] = s.at(b, d);
-      this.view.city.overhangs.add(Math.min(x, x1), Math.min(z, z1), Math.max(x, x1), Math.max(z, z1), h - 0.2);
+      this.view.city.overhangs.add(x, z, x1, z1, h - 0.2, f);
     }
     // Hanging blade on a brass arm, equally legible from both directions.
     if (blade) {
@@ -395,6 +410,7 @@ class Bank {
   // floors of a tower. End walls that face an alley still have windows.
   lot(b: WestBuilding) {
     const rng = new Rng(51791 + b.id * 367);
+    const district = WEST_BLOCKS[b.block]!.profile;
     const brick = b.style === 'masonry' || b.style === 'loft';
     const cedar = b.style === 'cedar';
     const apartment = b.style === 'apartment';
@@ -406,19 +422,28 @@ class Bank {
     const street = this.trim.near;
     this.trim.open((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2);
     const service = this.trades.service(b.id);
-    const front = service ?? this.trades.trade(b.id, b.name);
     const around = sides(b);
     for (const [k, s] of around.entries()) {
       const facing = k === side, corner = SIDES[k] === b.corner, rear = k === (side + 2) % 4;
       const seed = rng.int(1, 200000);
       const w = s.len;
       if (facing || corner) {
-        const home = !service && (cedar || apartment) && ((!corner && b.id % 3 !== 0) || (corner && !b.name && b.id % 2 === 1));
+        // Deep residential blocks turn the corner with a full run of doors and bay windows.
+        const home = !service && (cedar || apartment) && (corner ? !b.name && (w > 26 || b.id % 2 === 1) : b.id % 3 !== 0);
         if (b === GROVE_HOUSE && k === 0) this.grove(s);
-        else if (home) this.home(s, seed & 1 ? WHITE : [0.67, 0.76, 0.81], seed);
-        else {
+        else if (home) this.home(s, district === 'beach' ? BEACH_PAINT[b.id % BEACH_PAINT.length]! :
+          seed & 1 ? WHITE : [0.67, 0.76, 0.81], seed);
+        else if (district === 'mill' && b.style === 'loft' && facing && !b.corner && seed % 3) {
+          // The industrial streets still have working loading doors between the conversions.
+          this.lane(s, seed, b.style, color);
+          block(this.body, s, 0.38, w - 0.38, 4.36, 4.56, 0, 1.49, trim);
+          this.view.city.overhangs.add(...s.at(0.38, 0), ...s.at(w - 0.38, 1.49), 4.36, b.frame);
+          for (let u = 1; u < w - 0.6; u += 2.6) block(street, s, u, u + 0.07, 4.2, 4.36, 0, 1.49, IRON);
+        } else {
           const turn = facing ? 0 : k === (side + 1) % 4 ? -1 : 1;
-          this.shop(s, facing ? front : this.trades.trade(b.id + 13), seed, trim, !!service, turn);
+          const door = toWorld(b.frame, ...s.at(w / 2, 0));
+          const trade = service ?? this.trades.trade(facing ? b.id : b.id + 13, door, facing ? b.name : undefined);
+          this.shop(b.frame, s, trade, seed, trim, !!service, turn);
         }
       } else if (rear) this.lane(s, seed, b.style, color);
       else {
@@ -439,7 +464,7 @@ class Bank {
         const count = Math.round(w / 3);
         for (let j = 0; j <= count; j += b.style === 'loft' ? 1 : 2) {
           const u = Math.min(w - 0.23, Math.max(0.23, j * w / count));
-          block(this.body, s, u - 0.21, u + 0.21, SHOPS_H, b.h - 0.11, 0, 0.19, color);
+          pilaster(this.body, s, u - 0.21, u + 0.21, SHOPS_H, b.h - 0.11, 0.17, color);
           block(street, s, u - 0.23, u + 0.23, b.h - 0.78, b.h - 0.21, 0.17, 0.26, trim);
         }
         for (let f = 1; f < floors; f++) {
@@ -461,7 +486,7 @@ class Bank {
         }
         const u = start > w / 5 ? 0.04 : w - 1.38;
         this.board(s, u, u + 1.34, SHOPS_H, b.h, 0.034, this.trades.siding);
-        for (const x of [u, u + 1.31]) block(this.body, s, x, x + 0.09, SHOPS_H, b.h, 0.03, 0.16, trim);
+        for (const x of [u, u + 1.31]) pilaster(this.body, s, x, x + 0.09, SHOPS_H, b.h, 0.16, trim);
       } else {
         const n = Math.round(w / 4.67);
         for (let i = 0; i <= n; i++) {
@@ -492,6 +517,7 @@ class Bank {
       this.tower(b, r, i, y, tint, trim, rng);
       y = r.h;
     }
+    for (const part of [this.body, this.brick, this.glass, this.trim, this.face, this.rooms, this.sheen, this.spill]) part.stand(b.frame);
   }
 
   // Wren and Sounder frame the market spire. One has a fan of white outer
@@ -565,7 +591,7 @@ class Bank {
   finish(m: Materials) {
     const view = this.view;
     const reflect: HarbourBuilding[] = WEST_BUILDINGS.map(b => ({
-      ...b, h: b.tiers.at(-1)?.h ?? b.h, name: b.name ?? '', kind: b.name ? 'glass' : 'brick',
+      ...worldBounds(b.frame, b), h: b.tiers.at(-1)?.h ?? b.h, name: b.name ?? '', kind: b.name ? 'glass' : 'brick',
     }));
     view.add(harbourFaces(this.glass.build(), reflect), m.glass, { name: 'southbank-glass', shadow: true });
     view.add(this.brick.build(), m.brick, { name: 'southbank-brick', shadow: true });

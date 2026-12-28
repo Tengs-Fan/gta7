@@ -13,6 +13,7 @@ interface Entry {
 export class ShaderQueue {
   private entries: Entry[] = [];
   private next = 0;
+  private linking?: THREE.WebGLProgram;
   private target: THREE.WebGLRenderTarget | null = null;
   /** What compile() is given in place of a scene: it walks over the slice's entries. */
   private readonly carrier = new THREE.Object3D();
@@ -39,6 +40,7 @@ export class ShaderQueue {
   clear(): void {
     this.entries = [];
     this.next = 0;
+    this.linking = undefined;
     this.target?.dispose();
     this.target = null;
   }
@@ -76,17 +78,21 @@ export class ShaderQueue {
   /** Works on until `ms` have passed or `programs` new ones are built. Returns whether anything is left. */
   run(ms = Infinity, programs = Infinity): boolean {
     if (this.left === 0) return false;
-    const until = performance.now() + ms;
     const { renderer, scene } = this;
     // Without the extension the page only learns what a program costs by waiting for it; with it, it need not wait.
     const waits = ms !== Infinity && !renderer.extensions.has('KHR_parallel_shader_compile');
     const first = renderer.info.programs?.length ?? 0;
     let built = first;
-    const over = (): boolean => performance.now() >= until || built - first >= programs;
     const fog = scene.fog;
     const bound = renderer.getRenderTarget();
     if (this.hdr) renderer.setRenderTarget((this.target ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })));
     try {
+      // The driver had a frame to link the last background program. Its
+      // material may have been retired in the meantime (e.g. a fading car).
+      if (this.linking && renderer.info.programs?.includes(this.linking)) this.linking.getUniforms();
+      this.linking = undefined;
+      const until = performance.now() + ms;
+      const over = (): boolean => performance.now() >= until || built - first >= programs;
       while (this.left > 0 && !over()) {
         const { shadow } = this.entries[this.next]!;
         if (shadow) scene.fog = null;
@@ -94,7 +100,14 @@ export class ShaderQueue {
           do {
             each(this.entries[this.next++]!.object);
             const now = renderer.info.programs?.length ?? 0;
-            if (waits) for (let i = built; i < now; i++) (renderer.info.programs![i] as unknown as { getUniforms(): unknown }).getUniforms();
+            if (waits) for (let i = built; i < now; i++) {
+              const program = renderer.info.programs![i]!;
+              // Loading slices need the cost now. In play, where the limit
+              // is one program per frame, avoid waiting immediately after
+              // linkProgram. Finish the final one before declaring readiness.
+              if (programs === 1 && i + 1 === now && this.left) this.linking = program;
+              else program.getUniforms();
+            }
             built = now;
           } while (this.left > 0 && !over() && this.entries[this.next]!.shadow === shadow);
         };

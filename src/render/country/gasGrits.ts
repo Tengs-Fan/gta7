@@ -63,7 +63,8 @@ export function serviceMarkings(g: GeoBuilder): void {
 
 /** Soft falloff under the two pairs of fluorescent strips. Multiply the ground's own colour by the extra light,
  * keeping the stencil, shadows and grain on wet nights. One local draw, no light sources or texture samples. */
-export function serviceSpill(view: Pick<CountryView, 'add'>): (night: number, camera: Camera) => void {
+export function serviceSpill(view: Pick<CountryView, 'add'>,
+  origin = { x: CX, z: CZ, yaw: 0, y: DIRT_Y, name: 'dry-creek-spill' }): (night: number, camera: Camera) => void {
   const floor = new THREE.PlaneGeometry(32, 22, 24, 16).rotateX(-Math.PI / 2);
   const pos = floor.getAttribute('position');
   const rgb = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
@@ -74,16 +75,16 @@ export function serviceSpill(view: Pick<CountryView, 'add'>): (night: number, ca
     rgb.setXYZ(i, k, 0.97 * k, 0.82 * k);
   }
   floor.setAttribute('color', rgb);
-  floor.translate(CX, DIRT_Y + 0.022, CZ);
+  floor.rotateY(origin.yaw).translate(origin.x, origin.y + 0.022, origin.z);
   const light = new THREE.MeshBasicMaterial({
     visible: false, vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false,
     blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor,
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
   });
-  view.add(floor, light, { name: 'dry-creek-spill', receive: false, split: false });
+  view.add(floor, light, { name: origin.name, receive: false, split: false });
   return (night, camera) => {
-    const distance2 = (camera.x - CX) ** 2 + (camera.z - CZ) ** 2;
+    const distance2 = (camera.x - origin.x) ** 2 + (camera.z - origin.z) ** 2;
     const k = night * (1 - THREE.MathUtils.smoothstep(distance2, 46 ** 2, 105 ** 2));
     light.visible = k > 0.001;
     light.color.setScalar(2.35 * k);

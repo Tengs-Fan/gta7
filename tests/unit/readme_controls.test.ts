@@ -33,6 +33,7 @@ const ROW_OF: Record<ActionId, string> = {
   lights: 'Headlights',
   reload: 'Reload',
   prevWeapon: 'Choose a weapon',
+  radioDial: 'Choose a radio station',
   job: 'Start / cancel',
   phone: 'Phone',
   map: 'Map',

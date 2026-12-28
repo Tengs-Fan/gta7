@@ -198,6 +198,8 @@ describe('vehicle models', () => {
   it('crumples exterior fittings per car, chars them with a wreck, and restores pooled geometry and finishes', () => {
     const car = new Vehicle(1, 'sedan', 0, 0, 0, 0, 0xb03a2e);
     const fresh = new Vehicle(2, 'sedan', 5, 0, 0, 0, 0x1f618d);
+    // Both cars have the unbound pool's petrol trim for this vertex-by-vertex comparison.
+    car.isElectric = fresh.isElectric = false;
     const v = view('sedan');
     const other = view('sedan');
     const fittings = v.group.getObjectByName('exterior') as THREE.Mesh;

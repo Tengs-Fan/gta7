@@ -7,6 +7,7 @@ import { burntMaterial } from './fx/burnt';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, smoothstep } from '../core/math';
 import type { Vehicle } from '../sim/entities';
+import { canBeElectric } from '../sim/energy';
 import { lampsLit, lampsPowered } from '../sim/lamps';
 import { firingRow, GUN_PORT, SKELETON } from '../sim/pose';
 import { NIGHT_TIDE_RED, SHERIFF_COLOR, streetcarFront, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
@@ -14,7 +15,7 @@ import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
 import { addPanel, addPrism, bendNormals, DentedGeometry, DentedPoints, displace, GeoBuilder, LAMP_ID, leanRoomFor, spanAt, topAt, type DentLike, type Pt } from './vehicleGeometry';
-import { asFittings, keepsPatches, ownFittings, plateText, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
+import { asFittings, keepsPatches, ownFittings, plateText, setElectricPlate, setLamp, setLensDetail, setPlate, shareFittings } from './vehicleLamps';
 import { TurnSignals } from './vehicleSignals';
 import { crackedGlassTexture, exteriorTextures } from './vehicleTextures';
 import { weldPositions } from './weld';
@@ -22,15 +23,17 @@ import { EndRounding, exteriorGeometry, lensGeometry, lugTireGeometry, sculptBod
 import { carModel, LENS_UV, type CarModel, type ModelLamp, type CarParts } from './vehicleModels';
 import { filmPatch } from './carRain';
 import { nightTidePaint } from './kitVan';
+import { cedarPaint } from './cedarBus';
 import { mixedPaint } from './paintColors';
 import { mirrorStreet, PAINT, paintPatch, PAINT_PROGRAM } from './streetMirror';
 import { carRim, carTyre } from './carWheels';
+import { electricRim, withoutExhaust } from './electricTrim';
 import { breakPanes, PANE_FRAGMENT, PANE_PARS, PANE_VERTEX, panesOf } from './carGlass';
 import { markPanels, panelInsides } from './carPanels';
 import { asWornPaint, carWear, dirtTints, setWear, wearOf, wearUniforms, type CarWear, type WearUniforms } from './carWear';
 import { doorKit, dropView, viewOf, without, type DoorKit, type DoorPlace } from './carDoors';
 import { BUS_SLIDE } from './busDoors';
-import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, STREETCAR_SIGN, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
+import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, STREETCAR_SIGN, CEDAR_SIGN, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
 
@@ -1201,6 +1204,7 @@ function withLenses(base: THREE.BufferGeometry, lenses: readonly THREE.BufferGeo
     return g;
   })];
   const out = mergeGeometries(pieces)!;
+  if (base.userData.pipes) out.userData.pipes = base.userData.pipes;
   carBounds(out);
   return out;
 }
@@ -1296,6 +1300,24 @@ function withShadeBand(glass: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 const assets = new Map<string, KindAssets>();
+
+/** Drivetrains share the authored paint, glass, lights and interior. Only
+ * the replaceable fittings and wheel faces need electric variants. */
+const electrics = new WeakMap<KindAssets, KindAssets>();
+function electricAssets(kind: VehicleKind, base: KindAssets): KindAssets {
+  const found = electrics.get(base);
+  if (found) return found;
+  const radius = base.model?.wheelR ?? base.prof.wheelR;
+  const rim = electricRim(base.rim, kind, radius, base.model ? 'near' : 'fallback');
+  const light = base.farWheel;
+  const result: KindAssets = {
+    ...base, rim, rearRim: rim,
+    farWheel: light && { tyre: light.tyre, rim: electricRim(light.rim, kind, radius, 'far') },
+    exterior: withoutExhaust(base.exterior, kind, !!base.model),
+  };
+  electrics.set(base, result);
+  return result;
+}
 
 /** The common cars, which High gives side repeaters. */
 const REPEATERS: ReadonlySet<VehicleKind> = new Set(['sedan', 'taxi', 'police', 'compact', 'muscle', 'sports', 'pickup', 'van']);
@@ -1470,9 +1492,12 @@ function kindAssets(kind: VehicleKind, coarse = false, high = false, close = fal
     // (The rim's face out on the broad tyre's.)
     rearRim = rimFor(kind, rearR, (REAR_TYRE_BROAD - 1) * TYRE_HALF);
   }
-  const farExterior = coarse ? new THREE.BufferGeometry() : round.geometry(exteriorGeometry(kind, { ...prof, paneOut }), false);
+  const trim = coarse ? new THREE.BufferGeometry() : round.geometry(exteriorGeometry(kind, { ...prof, paneOut }), false);
   // (High's fittings carry the interior too.)
-  const exterior = coarse ? farExterior : rich ? richFittings(farExterior, lenses, kind, body, layout ? cabinInterior(prof, kind, layout, true) : null) : withLenses(farExterior, lenses);
+  const exterior = coarse ? trim : rich ? richFittings(trim, lenses, kind, body, layout ? cabinInterior(prof, kind, layout, true) : null) : withLenses(trim, lenses);
+  // Match the authored far shells. Omitting the tubes at this distance
+  // lets both drivetrains use a single fittings batch even without GLBs.
+  const farExterior = canBeElectric(kind) ? withoutExhaust(trim, kind, false) : trim;
   a = { body, cabin: rich ? withShadeBand(cabin) : cabin, exterior, wheel, rim, rearWheel, rearRim, lamp, reverse, prof, round, farBody: body, farCabin: cabin, farExterior, model: null };
   assets.set(key, a);
   return a;
@@ -1504,7 +1529,7 @@ const bodyInverse = new THREE.Matrix4();
 /** How far round its box a camera counts as inside an imported body (m). */
 const INSIDE_MARGIN = 0.1;
 
-/** The front section of the streetcar the player looks out of from a seat (the camera's seatView); -1: none. */
+/** The streetcar's front section or bus the player looks out of from a seat (the camera's seatView). */
 export const seated = { front: -1 };
 
 /**
@@ -2192,6 +2217,7 @@ export class VehicleView {
   }
   private readonly exterior: THREE.Mesh;
   private kindAssets: KindAssets;
+  private electric = false;
   /** Whether the view draws High's near assets, and High's roof gear (ensureDetail). */
   private rich = false;
   /** Whether the car is near enough for its closest level (setClose), and whether that is drawn. */
@@ -2611,8 +2637,14 @@ export class VehicleView {
   bind(v: Vehicle): void {
     // The bus shows its route (the same for a vehicle every run).
     if (this.signs.length > 0) {
-      const mat = routeMaterial(inStreetcar(v) ? STREETCAR_SIGN : routeOf(v.id));
-      for (const m of this.signs) m.material = mat;
+      const mat = routeMaterial(inStreetcar(v) ? STREETCAR_SIGN : v.cedarLoop ? CEDAR_SIGN : routeOf(v.id));
+      for (const m of this.signs) {
+        m.material = mat;
+        if (this.kind === 'bus' && m.position.z < -4) {
+          m.scale.setScalar(v.cedarLoop ? 1.6 : 1);
+          m.updateMatrix();
+        }
+      }
       for (const l of this.livery) if (this.signs.includes(l.mesh)) l.mat = mat;
     }
     this.restoreShape();
@@ -2802,7 +2834,9 @@ export class VehicleView {
     const coarse = this.distant === 'coarse';
     // A dented far car draws its own bent body and fittings (the batches' are undented).
     const bent = this.distant === 'far' && this.dentBody !== null;
-    this.body.visible = near || bent;
+    // Route 99's wrap occupies most of the body. The generic far batch
+    // carries only a tint, so keep that paint while the fittings simplify.
+    this.body.visible = near || bent || (!coarse && !!this.vehicle?.cedarLoop);
     this.body.castShadow = this.distant === 'far';
     this.exterior.visible = near || bent;
     // (A fading view keeps the fade copy it wears.)
@@ -3228,10 +3262,10 @@ export class VehicleView {
     dirtTints(w.dust, w.mud, this.tyreTint, this.rimTint, this.dirtTint);
     this.farDirt = Math.min(0.6, 0.3 * w.dust + 0.45 * w.mud);
     const dust = this.rich ? dustOf(v.id) : 0;
-    const kit = this.kind === 'van' && v.color === NIGHT_TIDE_RED;
+    const kit = v.cedarLoop ? cedarPaint : this.kind === 'van' && v.color === NIGHT_TIDE_RED ? nightTidePaint : null;
     if (kit || w.marked(dust)) {
       const variants = kit ? (this.kitPaint ??= []) : this.wornPaint;
-      const paint = (variants[this.rich ? 1 : 0] ??= kit ? nightTidePaint(ownPaint(this.rich, this.wear)) : ownPaint(this.rich, this.wear));
+      const paint = (variants[this.rich ? 1 : 0] ??= kit ? kit(ownPaint(this.rich, this.wear)) : ownPaint(this.rich, this.wear));
       paint.color.set(mixedPaint(v.color));
       this.body.material = paint;
       if (this.stripe) {
@@ -3310,12 +3344,16 @@ export class VehicleView {
   private ensureDetail(): void {
     const near = this.distant === false;
     const close = near && this.close;
+    const electric = this.vehicle?.isElectric ?? false;
     const rich = richDetail && (near || !hasDetail(this.kind) || carModel(this.kind) !== null);
     const detailed = richDetail && near && hasGearDetail(this.kind);
-    if (this.rich === rich && this.detailed === detailed && this.closeDrawn === close) return;
+    if (this.rich === rich && this.detailed === detailed && this.closeDrawn === close && this.electric === electric) return;
     this.detailed = detailed;
+    this.electric = electric;
+    setElectricPlate(this.fittings, electric);
     for (const [o, detail] of this.tierOf) o.visible = detail === detailed;
-    const a = kindAssets(this.kind, false, rich, close);
+    const base = kindAssets(this.kind, false, rich, close);
+    const a = electric ? electricAssets(this.kind, base) : base;
     this.closeDrawn = close;
     if (this.kindAssets === a) {
       // (The same parts, but the tiers bend them differently.)
@@ -3330,6 +3368,7 @@ export class VehicleView {
     this.body.geometry = a.body;
     this.cabin.geometry = a.cabin;
     this.exterior.geometry = a.exterior;
+    for (const w of this.wheels) w.rim.geometry = w.front ? a.rim : a.rearRim;
     if (WHOLE_GLASS.has(this.cabin.material as THREE.Material)) this.cabin.material = wholeGlass(this.kind, this.rich);
     // The paint again at the next sync (High's carries the dust).
     if (!this.burnt) {
@@ -3341,8 +3380,8 @@ export class VehicleView {
 
   /** `glow`: whether bloom draws halos round bright lights (GameRenderer: on the tiers with bloom), which picks the light bars' colours (SIREN). */
   sync(v: Vehicle, dt: number, time: number, night: number, glow = true): void {
-    this.ensureDetail();
     this.vehicle = v;
+    this.ensureDetail();
     drawing.set(v, this);
     // A car that drowned is destroyed too, but not burnt out; a wreck that is already burnt stays so.
     if (v.destroyed && !v.inWater) this.setBurnt(true);
@@ -3533,9 +3572,10 @@ export class VehicleView {
     if (this.beacon) this.beacon.emissiveIntensity = powered ? 0.4 + 3 * Math.max(0, Math.sin(time * Math.PI * 2)) ** 4 : 0;
     if (this.cabinLight) {
       this.cabinLight.emissiveIntensity = powered ? CABIN_LIGHT * night : 0;
-      // A little light on the entry fittings while the bus stands open. The brighter daytime
-      // saloon is for the view from a seat on the tram.
-      const fill = this.kind === 'bus' ? 0.08 + night * 0.42 : Math.max(night, seated.front === streetcarFront(v) ? SALOON_DAY : 0);
+      // Faint entry lighting from the street. Fill the saloon when sitting in the bus or tram.
+      const bus = this.kind === 'bus';
+      const riding = seated.front === (bus ? v.id : streetcarFront(v));
+      const fill = riding ? Math.max(night, SALOON_DAY) : bus ? 0.08 + night * 0.42 : night;
       setLamp(this.fittings, 0, powered ? (SALOON_LIGHT * fill) / exposure : 0, 0, 0, false);
     }
     this.lit.lights = lightsOn;

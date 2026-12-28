@@ -5,6 +5,7 @@
 // r2_fix3_input.test.ts, whose fakes follow fix_frontend.test.ts), and the WebGL renderer is mocked.
 
 import { createImageData } from '../support/canvasStub';
+import { FakeStream } from '../support/fakeStream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Game } from '../../src/game';
 import { loadSettings } from '../../src/settings';
@@ -281,6 +282,7 @@ class FakeParam {
 class FakeNode {
   readonly outputs: unknown[] = [];
   constructor(readonly kind = 'node') {}
+  disconnect() { this.outputs.length = 0; }
   connect<T>(d: T): T {
     this.outputs.push(d);
     return d;
@@ -334,6 +336,7 @@ class FakeAudioContext {
   constructor() {
     FakeAudioContext.last = this;
   }
+  createMediaElementSource() { return new FakeNode('stream'); }
   createGain(): FakeGain {
     return new FakeGain();
   }
@@ -411,6 +414,7 @@ beforeEach(() => {
   vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
   vi.stubGlobal('document', dom.doc);
   vi.stubGlobal('window', dom.win);
+  vi.stubGlobal('Audio', FakeStream);
   vi.stubGlobal('navigator', { getGamepads: () => [] });
   vi.stubGlobal('location', { search: '', reload: vi.fn() });
   vi.stubGlobal('requestAnimationFrame', (cb: (t: number) => void) => {

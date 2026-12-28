@@ -11,7 +11,7 @@ import {
 } from '../../src/world/coastalFerry';
 import { WATER_Y } from '../../src/world/constants';
 import { countyBrush } from '../../src/world/country/brush';
-import { CEDAR_PIER_HEAD } from '../../src/world/country/harbour';
+import { CEDAR_LANDING, CEDAR_PIER_HEAD } from '../../src/world/country/harbour';
 import { VALLEY_APPROACH } from '../../src/world/ferryTerminals';
 import { toWorld } from '../../src/world/frame';
 import { nearestOnLine } from '../../src/world/outline';
@@ -193,7 +193,7 @@ describe('Soundline passenger service', () => {
     sim.activities.ferryEpoch = -boardingTime(2) - 16;
     const { pose } = soundlineAt(-sim.activities.ferryEpoch);
     expect(pose.x).toBeLessThan(-3100);
-    const boat = sim.spawnVehicle('speedboat', CEDAR_PIER_HEAD.minX - 3, 120, Math.PI);
+    const boat = sim.spawnVehicle('speedboat', CEDAR_PIER_HEAD.minX - 3, CEDAR_LANDING.z, Math.PI);
     sim.seat(sim.player, boat, 0);
     press(sim, 'job');
     expect(sim.activities.job?.kind).toBe('beaconRun');

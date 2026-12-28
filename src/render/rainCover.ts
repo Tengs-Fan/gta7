@@ -2,12 +2,16 @@
 // use a two-metre grid. Awnings need finer edges to shelter someone at a counter while the kerb stays wet.
 
 import { GARAGE_EAVE, GARAGE_ROOF, type StaticWorld } from '../world/staticWorld';
+import { stationsWithDecks } from '../world/serviceBays';
+import { CANOPY as PUMP_ROOF, CANOPY_Y as PUMP_EAVE } from '../world/energy';
 import { FALLS_BRIDGE, bridgeLevel } from '../world/country/fallsWalk';
 import { GROTTO_BOX, GROTTO_MOUTH } from '../world/country/grotto';
 import { NARROWS, narrowsRise } from '../world/country/narrows';
+import { CREEK_BRIDGE, GULL_PORTALS, GULL_X, creekHeight } from '../world/country/creekBridges';
 import { bridgeHeight, KESTREL_BRIDGE } from '../world/country/kestrelBridge';
 import { HALL, PLATFORMS } from '../world/country/kestrelVenues';
 import { LODGE } from '../world/country/kestrelRoute';
+import { BATH_HOUSE, FREIGHT, WHARF_HALLS } from '../world/country/southPlaces';
 import { WEST_BUILDINGS } from '../world/country/westBlocks';
 import { CAPSTAN, CAPSTAN_WINGS, MARINER } from '../world/country/inletRow';
 import { harbourBuildings } from '../world/country/harbour';
@@ -15,10 +19,12 @@ import { CANOPY, ROOF_Y } from '../world/country/windward';
 import { MERIDIAN } from '../world/country/meridian';
 import { LANE, NOODLES } from '../world/country/lanternLane';
 import { FERRY_EAVES } from '../world/country/southCove';
-import { SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
+import { KILN_STALLS, SILOS, TIDEGLASS, WORKSHOPS } from '../world/country/inlet';
 import { CURB_H } from '../world/constants';
 import { IDENTITY, localX, type Frame } from '../world/frame';
 import type { Rect } from '../world/layout';
+import { COURT_ROOFS, GATE, PENDER_CAFE, PENDER_SHOPS, shopTop } from '../world/country/pender';
+import { STRAIT } from '../world/country/straitPark';
 import type { Overhang, Overhangs } from './overhangs';
 import { squaresOfRect } from './planGrid';
 
@@ -58,24 +64,31 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL, overhangs?:
     const r = g.rect;
     edge(g.frame, { minX: r.minX - GARAGE_EAVE, minZ: r.minZ - GARAGE_EAVE, maxX: r.maxX + GARAGE_EAVE, maxZ: r.maxZ + GARAGE_EAVE }, g.height + GARAGE_ROOF);
   }
+  const { canopy, canopyY } = L.country.places.town;
+  if (!overhangs) edge(IDENTITY, canopy, canopyY[0]);
+  for (const { frame, ground } of stationsWithDecks(L.plan.name)) edge(frame, PUMP_ROOF, ground + PUMP_EAVE);
   if (L.plan.name === 'lakefront') {
     // The stream above the grotto remains exposed. Below it, use the rock
     // as a rain shield without adding flat boxes to camera collision.
     cover(IDENTITY, { ...GROTTO_BOX, maxZ: GROTTO_MOUTH.z }, 19);
     cover(HALL, { minX: -16, minZ: -9, maxX: 16, maxZ: 9 }, LODGE.y + 8);
     for (const p of PLATFORMS) cover(p.frame, { minX: -7.48, maxX: 7.48, minZ: -5.7, maxZ: 5.7 }, p.y + 8.65);
-    for (const b of harbourBuildings) cover(IDENTITY, b, b.h);
+    for (const b of harbourBuildings) cover(b.frame ?? IDENTITY, b, b.h);
     for (const b of CAPSTAN_WINGS) cover(IDENTITY, b, CAPSTAN.h);
     cover(IDENTITY, MARINER, MARINER.h);
     edge(IDENTITY, CANOPY, ROOF_Y);
+    for (const r of WHARF_HALLS) cover(r.frame, r, r.h);
+    for (const r of [...FREIGHT, BATH_HOUSE]) cover(IDENTITY, r, r.h);
     for (const b of WEST_BUILDINGS) {
-      cover(IDENTITY, b, b.h);
-      for (const step of b.tiers) cover(IDENTITY, step, step.h);
+      cover(b.frame, b, b.h);
+      for (const step of b.tiers) cover(b.frame, step, step.h);
     }
     edge(IDENTITY, NOODLES.canopy, NOODLES.clearance + 0.55);
     edge(IDENTITY, LANE.loftRoof, CURB_H + 3.37);
     edge(IDENTITY, FERRY_EAVES, 3.65);
     for (const w of WORKSHOPS) cover(IDENTITY, w, w.height);
+    for (const stall of KILN_STALLS) edge(IDENTITY, stall, 3.2);
+    for (const z of GULL_PORTALS) edge(IDENTITY, { minX: GULL_X - 10.9, maxX: GULL_X + 10.9, minZ: z - 1, maxZ: z + 1 }, 15.8);
     const drum = (cx: number, cz: number, r: number, y: number) => {
       squaresOfRect(grid, IDENTITY, { minX: cx - r, minZ: cz - r, maxX: cx + r, maxZ: cz + r }, k => {
         const x = map.minX + (k % width + 0.5) * cell;
@@ -83,17 +96,22 @@ export function buildCoverMap(world: StaticWorld, cell = COVER_CELL, overhangs?:
         if ((x - cx) ** 2 + (z - cz) ** 2 <= r * r) map.data[k] = Math.max(map.data[k]!, y);
       });
     };
+    for (const shop of PENDER_SHOPS) edge(IDENTITY, shop, shopTop(shop));
+    for (const { canopy } of PENDER_CAFE) edge(IDENTITY, canopy, 3.3);
+    for (const roof of COURT_ROOFS) edge(IDENTITY, roof, 5.02);
+    edge(IDENTITY, { minX: GATE.x - 1.83, maxX: GATE.x + 1.83, minZ: GATE.z - 7.1, maxZ: GATE.z + 7.1 }, GATE.clearance);
+    drum(STRAIT.x, STRAIT.z, STRAIT.roof, 24.5);
     drum(TIDEGLASS.x, TIDEGLASS.z, TIDEGLASS.r, CURB_H + 9.2);
     drum(CAPSTAN.x, CAPSTAN.z, CAPSTAN.radius, CAPSTAN.h);
     drum(MERIDIAN.x, MERIDIAN.z, MERIDIAN.eave, MERIDIAN.ceiling + 1.4);
     for (let k = 0; k < SILOS.count; k++) drum(SILOS.x + (2 * k + 1 - SILOS.count) * SILOS.r, SILOS.z, SILOS.r, 32);
   }
   for (const d of L.decks) {
-    if (d.name === NARROWS || d.name === KESTREL_BRIDGE || d.name === FALLS_BRIDGE) {
+    if (d.name === NARROWS || d.name === CREEK_BRIDGE || d.name === KESTREL_BRIDGE || d.name === FALLS_BRIDGE) {
       squaresOfRect(grid, d.frame, d.rect, (k) => {
         const x = map.minX + (k % width + 0.5) * cell, z = map.minZ + (Math.floor(k / width) + 0.5) * cell;
         const y = d.name === FALLS_BRIDGE ? bridgeLevel(localX(d.frame, x, z))
-          : d.y + (d.name === NARROWS ? narrowsRise(x) : bridgeHeight(z));
+          : d.y + (d.name === NARROWS ? narrowsRise(x) : d.name === CREEK_BRIDGE ? creekHeight(z) : bridgeHeight(z));
         map.data[k] = Math.max(map.data[k]!, y);
       });
     } else cover(d.frame, d.rect, d.y);

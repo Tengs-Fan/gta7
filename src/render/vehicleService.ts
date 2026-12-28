@@ -1030,6 +1030,8 @@ export const BUS_ROUTES: readonly (readonly [string, string])[] = [['12', 'HARBO
 /** The streetcar's, after the buses' (it has one line, and goes round it). */
 const STREETCAR_ROUTE: readonly [string, string] = ['8', 'CITY HALL LOOP'];
 export const STREETCAR_SIGN = BUS_ROUTES.length;
+// Outside the pool of random Saint-Azur destination boards.
+export const CEDAR_SIGN = STREETCAR_SIGN + 1;
 
 /** The route a bus shows, from its id (the same every run). */
 export function routeOf(id: number): number {
@@ -1038,7 +1040,7 @@ export function routeOf(id: number): number {
 
 /** A destination sign's texture: the route's number in a box and its destination, as an amber dot-matrix shows them. */
 export function routeTexture(route: number): THREE.Texture {
-  const [num, name] = BUS_ROUTES[route] ?? STREETCAR_ROUTE;
+  const [num, name] = route === CEDAR_SIGN ? ['99', 'CEDAR LOOP'] as const : BUS_ROUTES[route] ?? STREETCAR_ROUTE;
   const [c, ctx] = canvas(512, 56);
   ctx.fillStyle = '#080706';
   ctx.fillRect(0, 0, 512, 56);
@@ -1050,6 +1052,10 @@ export function routeTexture(route: number): THREE.Texture {
   ctx.textAlign = 'center';
   ctx.font = '700 38px Rajdhani, Anton, sans-serif';
   ctx.fillText(num, 44, 30);
+  if (route === CEDAR_SIGN) {
+    ctx.font = 'bold 44px sans-serif';
+    ctx.letterSpacing = '3px';
+  }
   ctx.fillText(name, 296, 30);
   return toTexture(c, true, false);
 }

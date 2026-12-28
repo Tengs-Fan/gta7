@@ -1,0 +1,72 @@
+/* Share the condition strip's footprint so the numbers, district name
+ * and driving controls stay put when the range appears. */
+.drive-energy, .drive-condition svg, .drive-energy .battery, .drive-energy.electric .pump {
+  display: none;
+}
+.drive-panel.has-energy .drive-energy, .drive-panel.has-energy .drive-condition svg,
+.drive-energy.electric .battery {
+  display: block;
+}
+.drive-panel.has-energy .drive-condition {
+  gap: 4px;
+}
+.drive-panel.has-energy .drive-condition span {
+  display: none;
+}
+.drive-panel.has-energy .drive-meter {
+  width: 32%;
+}
+.drive-energy {
+  position: absolute;
+  bottom: 0;
+  right: 38%;
+  width: 62%;
+  font-weight: 700;
+  font-size: 14px;
+  color: #ffe3a4;
+  text-shadow: var(--outline);
+}
+.drive-energy.electric { color: #75efdb; }
+.drive-energy.low, .drive-panel.damaged .drive-condition svg { color: #ff926d; }
+.drive-energy svg, .drive-condition svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 2px #000);
+}
+.energy-readout {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.energy-readout small {
+  color: var(--text);
+  font-size: 13px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.energy-track {
+  height: 3px;
+  margin-top: 3px;
+  background: #0b161fbb;
+  box-shadow: 0 1px 3px #0009;
+}
+.energy-track i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: currentColor;
+}
+@media (min-width: 1000px) and (min-height: 660px) {
+  .hud.dashboard:not(.scene) .drive-panel.intact.has-energy:not(.hidden) { display: block; }
+}
+@media (max-width: 999px), (max-height: 659px) {
+  .energy-readout small { display: none; }
+  .drive-panel.has-energy .drive-meter { width: 42%; }
+  .drive-energy { right: 49%; width: 51%; }
+}

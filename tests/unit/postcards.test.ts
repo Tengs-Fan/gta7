@@ -4,7 +4,8 @@ import { buildOrcas } from '../../src/render/country/tideglassOrcas';
 import { Bighorns } from '../../src/render/country/life/herd';
 import { LookoutCamera } from '../../src/render/lookout';
 import { cabinOrigin } from '../../src/render/tramCamera';
-import { COAST, HIGH_COUNTRY, inFrame, nearestPostcard, PACIFIC, POSTCARDS, subjects, tourOf } from '../../src/render/postcards';
+import { BONUS, COAST, HIGH_COUNTRY, inFrame, nearestPostcard, PACIFIC, POSTCARDS, subjects, tourOf } from '../../src/render/postcards';
+import { Sim } from '../../src/sim/sim';
 import { StaticGrid } from '../../src/world/colliders';
 import { CURB_H } from '../../src/world/constants';
 import { cavernAxis } from '../../src/world/country/cavern';
@@ -12,7 +13,7 @@ import { TRAM_STOPS } from '../../src/world/country/kestrelLift';
 import { KESTREL_SCOPE } from '../../src/world/country/kestrelTrail';
 import { OPAL_SCOPE } from '../../src/world/country/opalScope';
 import { TIDEGLASS } from '../../src/world/country/inlet';
-import { world } from './helpers';
+import { input, teleport, world } from './helpers';
 
 const w = world();
 
@@ -181,22 +182,34 @@ describe('Pacific postcards', () => {
   it('appends six photos without moving a saved print or changing either earlier poster', () => {
     expect(POSTCARDS.filter((_, id) => tourOf(id) === PACIFIC).map(p => p.id)).toEqual(['sails', 'steam', 'meridian', 'beach', 'light', 'pod']);
     expect(PACIFIC.first).toBe(HIGH_COUNTRY.first + HIGH_COUNTRY.count);
-    expect(POSTCARDS.length).toBe(PACIFIC.first + PACIFIC.count);
+    expect(BONUS.first).toBe(PACIFIC.first + PACIFIC.count);
   });
 
   for (const [id, x, z, zoom] of [
-    [12, -3747, 120, 1.3], [13, -3515.7, 36.8, 1.1], [14, -3720, 60.8, 2.6],
+    [12, -3917, 61, 1.78], [13, -3515.7, 36.8, 1.1], [14, -3412, 72, 2.65],
     [15, -3731, 810.4, 1.13], [16, -4013, 403, 1],
   ] as const) it('can frame ' + POSTCARDS[id].name + ' on foot from public space', () => {
     const s = shots.find(p => p.id === id)!;
     const c = camera(x, z, s.focus);
     c.zoom = zoom;
     c.updateProjectionMatrix();
+    if (id === 12 || id === 14) expect(nearestPostcard(w, x, z)).toBe(id);
     expect(w.isFree(x, z, 0.32)).toBe(true);
     expect(inFrame(c, w, shots)).toBe(id);
     c.lookAt(c.position.clone().multiplyScalar(2).sub(s.focus));
     c.updateMatrixWorld();
     expect(inFrame(c, w, shots)).not.toBe(id);
+  });
+
+  it('frames the crown from the West End seawall and rejects the old blocked sight line', () => {
+    const focus = shots.find(s => s.id === 14)!.focus;
+    for (const [x, z, visible] of [[-3712, 140, true], [-3720, 60.8, false]] as const) {
+      const c = camera(x, z, focus);
+      c.zoom = 3.36;
+      c.updateProjectionMatrix();
+      expect(w.isFree(x, z, 0.4)).toBe(true);
+      expect(inFrame(c, w, shots) === 14).toBe(visible);
+    }
   });
 
   it('sees the sails through the gallery window and never awards the lookout from inside its own crown', () => {
@@ -243,5 +256,61 @@ describe('Pacific postcards', () => {
     expect(inFrame(c, w, frame)).toBe(17);
     pod.visible = false;
     expect(inFrame(c, w, picture())).toBeNull();
+  });
+});
+
+it('can walk from public pavements to all four harbour viewpoints', () => {
+  const shots = subjects(w);
+  for (const [id, sx, sz, x, z, zoom] of [
+    [12, -3827, 61, -3917, 61, 1.78], [14, -3715, 145, -3712, 140, 3.36],
+    [18, -3401, 223, -3380, 235, 1], [19, -3690, 95, -3680, 97, 1.5],
+  ] as const) {
+    const sim = new Sim({ world: w, ambient: false, police: false, serviceVehicles: false });
+    const start = w.walk.nodes[w.walk.nearestNode(sx, sz)]!;
+    teleport(sim, start.x, start.z);
+    const walk = input({ moveZ: 1, cameraYaw: Math.atan2(x - start.x, z - start.z) });
+    const p = sim.player.pos;
+    for (let i = 0; i < 1800 && Math.hypot(x - p.x, z - p.z) > 0.1; i++) sim.update(1 / 60, walk);
+    expect(Math.hypot(x - p.x, z - p.z), POSTCARDS[id].name).toBeLessThanOrEqual(0.1);
+    const c = camera(p.x, p.z, shots.find(s => s.id === id)!.focus);
+    c.zoom = zoom;
+    c.updateProjectionMatrix();
+    expect(inFrame(c, w, shots)).toBe(id);
+  }
+});
+
+describe('Bonus postcards', () => {
+  const shots = subjects(w);
+
+  it('keeps all eighteen existing keys and posters separate from the new pair', () => {
+    expect(BONUS.first).toBe(18);
+    expect(POSTCARDS.filter((_, id) => tourOf(id) === BONUS).map(p => p.id)).toEqual(['strait', 'sounding']);
+    expect(POSTCARDS.length).toBe(BONUS.first + BONUS.count);
+  });
+
+  for (const [id, x, z] of [[18, -3380, 235], [19, -3680, 97]] as const) {
+    it('can find ' + POSTCARDS[id].name + ' on foot, frame it and reject a crop', () => {
+      const focus = shots.find(s => s.id === id)!.focus;
+      expect(w.isFree(x, z, 0.4)).toBe(true);
+      expect(nearestPostcard(w, x, z)).toBe(id);
+      const c = camera(x, z, focus);
+      expect(inFrame(c, w, shots)).toBe(id);
+      c.zoom = 5;
+      c.updateProjectionMatrix();
+      expect(inFrame(c, w, shots)).not.toBe(id);
+    });
+  }
+
+  it('rejects the whale tail seen end-on even when the plinth is centred', () => {
+    const tail = shots.find(s => s.id === 19)!;
+    const c = camera(-3675, 134, tail.focus);
+    expect(w.isFree(c.position.x, c.position.z, 0.4)).toBe(true);
+    expect(inFrame(c, w, shots)).not.toBe(19);
+  });
+
+  it('offers the stadium in the centre even when Meridian is in the background', () => {
+    const c = camera(-3362, 257, shots.find(s => s.id === 18)!.focus);
+    expect(inFrame(c, w, shots.filter(s => s.id === 14))).toBe(14);
+    expect(inFrame(c, w, shots)).toBe(18);
   });
 });

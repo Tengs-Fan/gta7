@@ -9,6 +9,7 @@ import { collideCharacters, stepCharacter } from '../../src/sim/characterPhysics
 import { MOST } from '../../src/sim/pavements';
 import { Sim, type SimOptions } from '../../src/sim/sim';
 import { CURB_H } from '../../src/world/constants';
+import { ALDER_POOL, POOL_LANES } from '../../src/world/country/westCoast';
 import {
   MARKET, MARKET_PARK, MARKET_POSTS, MARKET_STALLS, MARKET_WALKS, PARK_PATHS, PLAZA_TREES, SUNWARD,
 } from '../../src/world/country/westPlaza';
@@ -165,6 +166,46 @@ describe('Local life around the counters and on the paths', () => {
       expect(onDuty(sim)).toHaveLength(0);
       for (const c of actors) {
         expect(c.removed).toBe(false);
+        expect(c.brain?.mode).toBe('wander');
+        expect(w.walk.nearestWalk(c.pos.x, c.pos.z, 8)).not.toBeNull();
+      }
+    });
+
+  it.each([['swimmer', -3680, 750, 3], ['dockhand', -2838, 794, 2]] as const)(
+    'keeps the %s routes clear through a full shift and returns everyone to dry pavement',
+    (role, x, z, count) => {
+      const { sim, look } = visit(x, z);
+      step(sim, 0.65, look);
+      const actors = onDuty(sim).filter(c => c.brain!.southbank!.role === role);
+      expect(actors).toHaveLength(count);
+      const stops = actors.map(() => new Set<number>());
+      const circuit = (seconds: number) => {
+        for (let n = 0; n < seconds * 30; n++) {
+          for (const [i, c] of actors.entries()) {
+            const b = c.brain!, duty = b.southbank;
+            if (!duty) continue;
+            stops[i]!.add(duty.next);
+            sim.peds.think(c, b, 1 / 30);
+            stepCharacter(c, 1 / 30, sim);
+          }
+          collideCharacters(actors, w);
+        }
+      };
+      circuit(106);
+      for (const [i, c] of actors.entries()) {
+        expect(stops[i]!.size).toBeGreaterThanOrEqual(role === 'swimmer' ? 4 : 3);
+        expect(w.isFree(c.pos.x, c.pos.z, 0.27, true)).toBe(true);
+        if (role === 'swimmer') {
+          expect(c.state).toBe('swimming');
+          expect(c.pos.z).toBeCloseTo(POOL_LANES[i * 2]!, 2);
+          expect(rectContains(ALDER_POOL, c.pos.x, c.pos.z)).toBe(true);
+        }
+      }
+      sim.clock.set(23);
+      sim.peds.updateStreaming(1);
+      circuit(120);
+      for (const c of actors) {
+        expect(c.state).toBe('normal');
         expect(c.brain?.mode).toBe('wander');
         expect(w.walk.nearestWalk(c.pos.x, c.pos.z, 8)).not.toBeNull();
       }

@@ -308,6 +308,18 @@ describe('dust and tyre smoke', () => {
     expect(offRoad.r).toBeGreaterThan(offRoad.b * 1.5);
   });
 
+  it('only a combustion car emits exhaust when pulling away', () => {
+    const v = makeSim({ world: W }).spawnVehicle('sedan', road.x, road.z, 0);
+    v.controls.throttle = 1;
+    const layer = new PuffLayer(32, 8);
+    v.isElectric = true;
+    layer.driving(v, W, 0.5, 1);
+    expect(layer.active).toBe(0);
+    v.isElectric = false;
+    layer.driving(v, W, 0.5, 1);
+    expect(layer.active).toBeGreaterThan(0);
+  });
+
   it('driving on dirt throws dust up behind the rear wheels, growing with speed; on the road none', () => {
     const run = (p: { x: number; z: number }, speed: number) => {
       const s = makeSim({ world: W });

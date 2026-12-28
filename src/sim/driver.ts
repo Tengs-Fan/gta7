@@ -543,6 +543,8 @@ export class DriverAI {
   private overBody = -Infinity;
   /** A bus's: the lanes with a bus stop, which it takes where it can (sim/buses.ts). */
   round: ReadonlySet<Lane> | null = null;
+  /** Steering lock used both when planning a turn and at the wheel. */
+  steering: VehicleSpec;
   /** Letting trouble go by: no faster than `cap` m/s, `shift` m over to the right of his line. */
   ease: { cap: number; shift: number } | null = null;
   /** A streetcar with open doors ahead of him, and how fast he may still come up to it: he waits in line there, not held up. */
@@ -596,6 +598,7 @@ export class DriverAI {
     rng = host.rng,
   ) {
     this.policy = policy;
+    this.steering = vehicle.spec;
     this.speedMul = 1;
     this.maxSpeed = 1;
     this.obeyLights = true;
@@ -749,7 +752,7 @@ export class DriverAI {
       } else if (last.lane) {
         const turn = this.chooseTurn(last.lane);
         if (!turn) break;
-        this.segs.push(turnSeg(turn, this.cornering, this.obeyLights ? this.vehicle.spec : null));
+        this.segs.push(turnSeg(turn, this.cornering, this.obeyLights ? this.steering : null));
       } else break;
     }
   }
@@ -865,7 +868,7 @@ export class DriverAI {
       if (calling.length > 0) pool = calling;
     }
     // Skip turns tighter than the vehicle can steer (a bus into a side street) when it can go elsewhere.
-    const steerable = pool.filter((t) => t.kind === 'straight' || steerSpeed(this.vehicle.spec, turnRadius(t)) >= CRAWL_SPEED);
+    const steerable = pool.filter((t) => t.kind === 'straight' || steerSpeed(this.steering, turnRadius(t)) >= CRAWL_SPEED);
     return steerable.length > 0 ? steerable : pool;
   }
 
@@ -1526,7 +1529,7 @@ export class DriverAI {
     const L2 = Math.max(1, lx * lx + lz * lz);
     const curvature = (2 * lx) / L2;
     const wheelbase = v.spec.length * 0.6;
-    const maxSteer = steerLimit(v.spec, speed);
+    const maxSteer = steerLimit(this.steering, speed);
     let steer = Math.atan(curvature * wheelbase) / maxSteer;
     if (lz < 0) steer = lx >= 0 ? 1 : -1;
     c.steer = clamp(steer, -1, 1);
@@ -1859,7 +1862,7 @@ export class DriverAI {
           const d = dist + b.s - (lane.length - seg.length);
           if (d < -BEND_STEP) continue;
           if (d > 60) break;
-          const top = Math.min(seg.speed, Math.sqrt(this.cornering * b.r), this.obeyLights ? Math.max(CRAWL_SPEED, steerSpeed(v.spec, b.r)) : Infinity) * this.speedMul;
+          const top = Math.min(seg.speed, Math.sqrt(this.cornering * b.r), this.obeyLights ? Math.max(CRAWL_SPEED, steerSpeed(this.steering, b.r)) : Infinity) * this.speedMul;
           const vs = this.plan(Math.max(0, d), top);
           if (vs < limit) {
             limit = vs;
@@ -2294,7 +2297,7 @@ export class DriverAI {
     const lz = dx * fx + dz * fz;
     if (lz > -1) return 0;
     // Moving backwards, the same wheel angle turns the car's tail towards a point on that side.
-    const maxSteer = steerLimit(v.spec, v.forwardSpeed);
+    const maxSteer = steerLimit(this.steering, v.forwardSpeed);
     return clamp(Math.atan(((2 * lx) / Math.max(1, lx * lx + lz * lz)) * v.spec.length * 0.6) / maxSteer, -1, 1);
   }
 
@@ -2653,7 +2656,7 @@ export class DriverAI {
     // Pure pursuit, as update() steers (> 0 turns right: the heading decreases), within full lock.
     const lx = dx * -fz + dz * fx;
     const lz = dx * fx + dz * fz;
-    const maxCurve = Math.tan(steerLimit(v.spec, v.forwardSpeed)) / (v.spec.length * 0.6);
+    const maxCurve = Math.tan(steerLimit(this.steering, v.forwardSpeed)) / (v.spec.length * 0.6);
     const curve = lz < 0 ? (lx >= 0 ? maxCurve : -maxCurve) : clamp((2 * lx) / Math.max(1, lx * lx + lz * lz), -maxCurve, maxCurve);
     const reach = Math.min(range, 10);
     for (let k = 0; k < 2; k++) {

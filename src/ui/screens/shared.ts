@@ -26,6 +26,7 @@ export interface MenuHost {
   /** Loads a save: slot `slot`, or the current slot when absent. */
   continueGame(slot?: number): void;
   resume(): void;
+  carRadio?(): { readonly stationName: string; readonly nowPlaying: { title: string; artist: string } | null; tune(name: string): string } | undefined;
   photo?(): PhotoSession;
   quitToTitle(): void;
   abandonMission(): void;

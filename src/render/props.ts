@@ -9,6 +9,8 @@ import { mooredCruiser } from './boatBodies';
 import { paletteMaterial } from './shapeKit';
 import { busStops } from '../world/busStops';
 import { BusStopSigns } from './busStops';
+import { cedarLoop, nearCedarLoop } from '../world/cedarLoop';
+import { cedarStopPrint } from './cedarBus';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smoothstep, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
@@ -26,6 +28,7 @@ import { GrassBlades } from './city/grassBlades';
 import type { PlanterSpot } from './city/shared';
 import { streetBlades } from './country/streetBlades';
 import { countyBrush, type Brush } from '../world/country/brush';
+import { CREEK_HALF, CREEK_NORTH, CREEK_SOUTH, CREEK_X, creekHeight, creekRise } from '../world/country/creekBridges';
 import { FENCE_GATE, FENCE_NOTICE } from '../world/dockFence';
 import { inPlanRect, worldBounds, worldX, worldZ } from '../world/frame';
 import { hashInts, rectContains, type Prop, type PropKind, type Rect } from '../world/layout';
@@ -818,6 +821,8 @@ function posterTexture(): THREE.CanvasTexture {
 export class PropsView {
   readonly group = new THREE.Group();
   private readonly busStops: BusStopSigns;
+  localBuses = false;
+  private cedarStops?: BusStopSigns;
   /**
    * The batches holding any of the city's props, and those of Les Collines County's alone (from country.firstProp up to
    * layout.firstQuaySignal, where the city's signals on the drowned cells' corners follow them).
@@ -1013,6 +1018,13 @@ export class PropsView {
    * level sees a tree 80 m off through it as 10 m away.
    */
   cull(x: number, z: number, city: number, county: number, zoom = 1, camera?: THREE.Camera): void {
+    const nearLoop = this.localBuses && nearCedarLoop(x, z);
+    if (nearLoop && !this.cedarStops) {
+      const { stops } = cedarLoop(this.world);
+      this.cedarStops = new BusStopSigns(stops, cedarStopPrint(stops));
+      this.group.add(this.cedarStops.mesh);
+    }
+    if (this.cedarStops) this.cedarStops.mesh.visible = nearLoop;
     this.visibility.update(x, z, city);
     this.countyVisibility.update(x, z, county);
     this.cullSignalQuads();
@@ -1650,6 +1662,13 @@ export class PropsView {
   poolClip(p: { x: number; z: number }): Rect {
     const L = this.world.layout;
     if (L.shape) {
+      // At the inlet the pavement continues beneath the sloping road.
+      // Clip to the actual deck before looking for the more distant shore.
+      if (p.z > CREEK_NORTH && p.z < CREEK_SOUTH) {
+        for (const x of CREEK_X) if (Math.abs(x - p.x) <= CREEK_HALF) {
+          return { minX: x - CREEK_HALF, maxX: x + CREEK_HALF, minZ: CREEK_NORTH, maxZ: CREEK_SOUTH };
+        }
+      }
       // On a plan the shore runs any way: as far along each axis as there is ground (or a bridge) under it.
       const dry = (dx: number, dz: number) => {
         let d = 0;
@@ -1713,7 +1732,8 @@ export class PropsView {
       const r = LAMP_HEAD.reach * p.scale;
       const x = p.x + fx * r;
       const z = p.z + fz * r;
-      const h = (dx: number, dz: number) => riseAt(rises, x + dx, z + dz);
+      const deck = creekRise(p.x, p.z);
+      const h = (dx: number, dz: number) => deck ? creekHeight(z + dz) - deck : riseAt(rises, x + dx, z + dz);
       const slope = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(h(-1, 0) - h(1, 0), 2, h(0, -1) - h(0, 1)).normalize());
       m.compose(new THREE.Vector3(x, p.y + 0.04 + h(0, 0) - riseAt(rises, p.x, p.z), z), slope, new THREE.Vector3(LAMP_POOL, 1, LAMP_POOL));
     }, { shadow: false, color: lampTint });
@@ -2354,6 +2374,7 @@ export class PropsView {
       return;
     }
     this.busStops.fell(index, true);
+    this.cedarStops?.fell(index, true);
     const refs = this.refs.get(index);
     if (!refs) return;
     const collider = this.world.grid.colliders[this.world.propColliders[index]!];
@@ -2462,6 +2483,7 @@ export class PropsView {
     this.fallingProps.clear();
     this.roadside.restoreAll();
     this.busStops.restoreAll();
+    this.cedarStops?.restoreAll();
     const moved = new Set<THREE.InstancedMesh>();
     for (const refs of [...this.refs.values(), ...this.shadowRefs.values()]) {
       for (const r of refs) {

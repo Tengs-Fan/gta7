@@ -43,7 +43,7 @@ const streets: Stop[] = [
   ['southbank-hall', 'Southbank · farmers’ market', -3496, 769, 0, 13, 'clear', 0.035],
   ['southbank-rain', 'Southbank · Cordage Avenue', -3398, 843.8, -1.45, 20, 'rain', 0.035],
   ['southbank-drive', 'Southbank · Douglas Avenue', -3446, 943.75, -Math.PI / 2, 16],
-  ['cedar-reflections', 'Harbour lights', -3708, 70, 1.43, 20],
+  ['cedar-reflections', 'Harbour lights', -3864, 58, 1.43, 20],
   ['sable-reflections', 'Sable Beach lights', 676, 44, -2, 19.5],
   // Park facing the wet junction, then drive into the sunset through both towers.
   ['driver-east-elm', 'Driver’s seat · East Elm', 264, -157.3, -1.34, 20, 'rain', undefined, 'sedan'],
@@ -67,7 +67,7 @@ const pacificStops: Stop[] = [
   ['pacific-drive', 'Pacific Way · market drive', -3340, 113.6, -Math.PI / 2, 17.68],
   ['saltworks', 'Steam clock in rain', -3515.66, 36.2, -2.966, 18.69, 'rain', 0.085],
   ['meridian', 'Meridian · glass lift', MERIDIAN_DOOR.x, MERIDIAN_DOOR.z, Math.PI, 17.4],
-  ['windward', 'Windward Hall at dusk', -3746, 120, Math.atan2(HALL_X + 3746, PASSAGE_Z - 120), 19.75, 'clear', 0.11],
+  ['windward', 'Windward Hall at dusk', HALL_X - 52, PASSAGE_Z + 88, Math.atan2(52, -88), 19.75, 'clear', 0.11],
   ['harbour-hop', 'Harbour Hop · underway', pier.x, pier.z, 0, 17.5],
   ['pilot-rock', 'Pilot Rock · light station', -4013, 403, 0.279, 19.9, 'clear', 0.19],
   ['alder-day', 'Alder Beach · shoreline', -3750, 841, 3.1, 16.5],
@@ -257,8 +257,10 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
         job.elapsed = 3;
       } else if (label === 'harbour-hop' && job?.kind === 'coastalFerry' && job.hop) {
         // Keep the observer's timetable and the passenger on the same boat.
-        sim.activities.hopEpoch! -= 10 - job.elapsed;
-        job.elapsed = 10;
+        // Start after the longer swing clear of the new pier.
+        const underway = 15;
+        sim.activities.hopEpoch! -= underway - job.elapsed;
+        job.elapsed = underway;
       } else throw new Error('The passenger could not board at ' + name + '.');
       await settle(1100);
     } else if (label === 'kestrel-tram') {

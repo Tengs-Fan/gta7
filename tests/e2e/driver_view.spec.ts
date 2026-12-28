@@ -69,7 +69,7 @@ test('the V cycle seats the driver, carries a chase glance, retunes and releases
   await expect(page.locator('.drive-condition b')).toHaveText('80%');
   await expect(page.locator('.drive-condition b')).toBeVisible();
   await expect(speed).toBeVisible({ visible: !enoughPixels });
-  expect(first).toMatchObject({ visible: true, glass: false, station: 'RADIO OFF', tuned: 'RADIO OFF', matching: true, error: 0 });
+  expect(first).toMatchObject({ visible: true, glass: false, station: first.tuned, matching: true, error: 0 });
   await page.keyboard.press('KeyR');
   await expect.poll(async () => (await seat(page)).station).not.toBe(first.station);
   const next = await seat(page);

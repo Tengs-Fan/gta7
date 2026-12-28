@@ -312,6 +312,7 @@
   "dlg-commuter-7de1894039": 2.272,
   "dlg-commuter-4c6ca0eab2": 2.759,
   "dlg-commuter-fee8c5cde5": 2.314,
+  "dlg-commuter-6b6179c2cc": 2.33,
   "dlg-commuter-0d254861a3": 2.323,
   "dlg-commuter-b998579c02": 2.472,
   "dlg-commuter-3d5caa8bf8": 2.334,
@@ -337,7 +338,6 @@
   "dlg-commuter-cbb1c5202a": 2.579,
   "dlg-commuter-26740ada67": 2.151,
   "dlg-commuter-10f10972b9": 2.222,
-  "dlg-commuter-6b6179c2cc": 2.33,
   "dlg-commuter-a4611dec8f": 2.257,
   "dlg-commuter-a48d14abb1": 2.171,
   "dlg-commuter-b5d9a5f5e1": 2.261,
@@ -370,6 +370,7 @@
   "dlg-tourist-116c9b193c": 2.572,
   "dlg-tourist-c84d79add3": 3.035,
   "dlg-tourist-d1fa817937": 2.641,
+  "dlg-tourist-00b8e5d86a": 2.652,
   "dlg-tourist-9d50db6872": 2.684,
   "dlg-tourist-d5d9dd5754": 2.759,
   "dlg-tourist-9fdb769708": 2.662,
@@ -395,7 +396,6 @@
   "dlg-tourist-dcd4235df7": 2.914,
   "dlg-tourist-d4f114ef57": 2.415,
   "dlg-tourist-c2572f2aea": 2.523,
-  "dlg-tourist-00b8e5d86a": 2.652,
   "dlg-tourist-dd406fd96f": 2.551,
   "dlg-tourist-ab5b0e219a": 2.433,
   "dlg-tourist-1d84f59999": 2.637,
@@ -428,6 +428,7 @@
   "dlg-local-9ed0e474af": 2.281,
   "dlg-local-af4c45d671": 2.899,
   "dlg-local-1a373c8d4d": 2.276,
+  "dlg-local-87cb6643d5": 2.353,
   "dlg-local-3b848e3b58": 2.407,
   "dlg-local-beaab3b20c": 2.469,
   "dlg-local-8dc58ddfea": 2.293,
@@ -453,7 +454,6 @@
   "dlg-local-8f93bf3640": 2.656,
   "dlg-local-bde4094292": 2.061,
   "dlg-local-12d0794327": 2.187,
-  "dlg-local-87cb6643d5": 2.353,
   "dlg-local-4f9adc2140": 2.256,
   "dlg-local-01fcce60e8": 2.112,
   "dlg-local-e369dfe50f": 2.365,
@@ -705,6 +705,7 @@
   "dsp-southgate-bridge": 1.24,
   "dsp-cedar-narrows-bridge": 1.574,
   "dsp-cedar-pier": 0.955,
+  "dsp-glass-inlet": 1.044,
   "dsp-marine-works": 1.131,
   "dsp-kestrel-bridge": 1.142,
   "dsp-crown-range": 1.108,
@@ -717,7 +718,6 @@
   "dsp-azur-point": 1.111,
   "dsp-maple-causeway": 1.291,
   "dsp-east-elm": 0.944,
-  "dsp-glass-inlet": 1.044,
   "dsp-kiln-point": 1.021,
   "dsp-southbank": 0.8,
   "dsp-raven-head": 1.038,
@@ -987,6 +987,7 @@
   "news-a55d518133": 1.489,
   "news-7edfcccde4": 1.916,
   "news-5b8b507897": 1.5,
+  "news-b712d273f9": 1.594,
   "news-8299333a53": 1.494,
   "news-bc3b1e3873": 1.694,
   "news-775582da54": 1.52,
@@ -1012,7 +1013,6 @@
   "news-6ae10dcc96": 1.849,
   "news-59b1b0b61d": 1.297,
   "news-5e5bf894e4": 1.437,
-  "news-b712d273f9": 1.594,
   "news-ab3afc54ad": 1.432,
   "news-5e7b91c241": 1.347,
   "news-a91c6b6501": 1.446,
@@ -1043,6 +1043,7 @@
   "news-0251749563": 1.439,
   "news-08e926d43a": 1.849,
   "news-d6225b809b": 1.421,
+  "news-7cb3c8be1f": 1.476,
   "news-15bfa70912": 1.478,
   "news-74e1a1f6f7": 1.574,
   "news-9a9ae30244": 1.454,
@@ -1068,7 +1069,6 @@
   "news-35bd357bbd": 1.824,
   "news-bd0a2de3b4": 1.212,
   "news-ebea86c048": 1.307,
-  "news-7cb3c8be1f": 1.476,
   "news-9190a8743b": 1.337,
   "news-9fae7490fe": 1.267,
   "news-54e9da43e1": 1.41,
@@ -1099,6 +1099,7 @@
   "news-ee84e6b970": 1.513,
   "news-ac2a60548a": 2.024,
   "news-ed23d059c8": 1.446,
+  "news-afea69ebc3": 1.52,
   "news-afa6004d98": 1.57,
   "news-d4c6fa1ce6": 1.66,
   "news-1ea675b555": 1.627,
@@ -1124,7 +1125,6 @@
   "news-1b4cdac965": 1.946,
   "news-61b6030990": 1.299,
   "news-16a980c23b": 1.438,
-  "news-afea69ebc3": 1.52,
   "news-aadbd1e4ad": 1.483,
   "news-36599d5f31": 1.393,
   "news-074e9b1d2c": 1.52,
@@ -1155,6 +1155,7 @@
   "news-b4a8e0cf40": 2.153,
   "news-eaf55d3960": 2.852,
   "news-c503459259": 2.25,
+  "news-d772baabc3": 2.291,
   "news-a1d0a656b0": 2.287,
   "news-b1c6cdeb59": 2.45,
   "news-2714959a3f": 2.252,
@@ -1180,7 +1181,6 @@
   "news-ac64cf5a38": 2.652,
   "news-fd3d8c0c24": 1.963,
   "news-a12d8da44e": 2.038,
-  "news-d772baabc3": 2.291,
   "news-6d229e560b": 2.097,
   "news-a04bc63f08": 2.052,
   "news-b89483ee16": 2.157,
@@ -1211,6 +1211,7 @@
   "news-32886ec7c3": 2.522,
   "news-125706c650": 3.258,
   "news-bee7f6faa1": 2.612,
+  "news-cc763551a9": 2.699,
   "news-cc46ac4dec": 2.599,
   "news-f4a6287136": 2.783,
   "news-26c2fa0f2f": 2.654,
@@ -1236,7 +1237,6 @@
   "news-554d87a4ba": 3.056,
   "news-86c73f56e9": 2.352,
   "news-62f3aa8172": 2.435,
-  "news-cc763551a9": 2.699,
   "news-6251290c9e": 2.451,
   "news-6683614893": 2.445,
   "news-55f3313127": 2.544,
@@ -1357,6 +1357,60 @@
   "news-m-angels_share_castle-later": 7.34,
   "news-m-last_call": 7.256,
   "news-m-last_call-later": 6.024,
+  "ident-rivage-0": 4.724,
+  "ident-rivage-1": 4.304,
+  "ident-rivage-2": 3.563,
+  "dj-rivage-banter-0": 5.364,
+  "dj-rivage-banter-1": 5.573,
+  "dj-rivage-banter-2": 5.75,
+  "dj-rivage-banter-3": 4.562,
+  "dj-rivage-night-0": 4.81,
+  "dj-rivage-night-1": 4.772,
+  "dj-rivage-rain-0": 4.857,
+  "dj-rivage-rain-1": 4.385,
+  "dj-rivage-chase-0": 4.63,
+  "dj-rivage-chase-1": 4.38,
+  "dj-rivage-gotaway-0": 4.63,
+  "dj-rivage-gotaway-1": 4.043,
+  "dj-rivage-front-0": 4.278,
+  "dj-rivage-back-0": 5.328,
+  "dj-rivage-front-1": 4.252,
+  "dj-rivage-back-1": 4.011,
+  "dj-rivage-front-2": 3.751,
+  "dj-rivage-back-2": 3.968,
+  "dj-rivage-front-3": 3.721,
+  "dj-rivage-back-3": 4.872,
+  "dj-rivage-front-4": 4.24,
+  "dj-rivage-back-4": 3.93,
+  "dj-rivage-front-5": 4.882,
+  "dj-rivage-back-5": 4.627,
+  "ident-sea-0": 4.28,
+  "ident-sea-1": 4.327,
+  "ident-sea-2": 3.522,
+  "dj-sea-banter-0": 4.958,
+  "dj-sea-banter-1": 4.945,
+  "dj-sea-banter-2": 4.506,
+  "dj-sea-banter-3": 4.374,
+  "dj-sea-night-0": 3.284,
+  "dj-sea-night-1": 3.935,
+  "dj-sea-rain-0": 3.05,
+  "dj-sea-rain-1": 3.307,
+  "dj-sea-chase-0": 3.515,
+  "dj-sea-chase-1": 3.113,
+  "dj-sea-gotaway-0": 3.211,
+  "dj-sea-gotaway-1": 3.711,
+  "dj-sea-front-0": 3.053,
+  "dj-sea-back-0": 3.265,
+  "dj-sea-front-1": 3.657,
+  "dj-sea-back-1": 3.176,
+  "dj-sea-front-2": 2.009,
+  "dj-sea-back-2": 2.203,
+  "dj-sea-front-3": 3.217,
+  "dj-sea-back-3": 3.136,
+  "dj-sea-front-4": 3.158,
+  "dj-sea-back-4": 3.13,
+  "dj-sea-front-5": 2.229,
+  "dj-sea-back-5": 2.237,
   "ident-neon-drive-88-7-0": 4.489,
   "ident-neon-drive-88-7-1": 3.246,
   "ident-neon-drive-88-7-2": 3.161,
@@ -2473,6 +2527,7 @@
   "Commuter|Lake Collines, and step on it. I'm already late.": "dlg-commuter-7de1894039",
   "Commuter|Cedar Narrows Bridge, and step on it. I'm already late.": "dlg-commuter-4c6ca0eab2",
   "Commuter|Cedar Pier, and step on it. I'm already late.": "dlg-commuter-fee8c5cde5",
+  "Commuter|Glass Inlet, and step on it. I'm already late.": "dlg-commuter-6b6179c2cc",
   "Commuter|Marine Works, and step on it. I'm already late.": "dlg-commuter-0d254861a3",
   "Commuter|Kestrel Bridge, and step on it. I'm already late.": "dlg-commuter-b998579c02",
   "Commuter|Crown Range, and step on it. I'm already late.": "dlg-commuter-3d5caa8bf8",
@@ -2498,7 +2553,6 @@
   "Commuter|Lazy Q Ranch, and step on it. I'm already late.": "dlg-commuter-cbb1c5202a",
   "Commuter|Pinewood, and step on it. I'm already late.": "dlg-commuter-26740ada67",
   "Commuter|East Elm, and step on it. I'm already late.": "dlg-commuter-10f10972b9",
-  "Commuter|Glass Inlet, and step on it. I'm already late.": "dlg-commuter-6b6179c2cc",
   "Commuter|Kiln Point, and step on it. I'm already late.": "dlg-commuter-a4611dec8f",
   "Commuter|Southbank, and step on it. I'm already late.": "dlg-commuter-a48d14abb1",
   "Commuter|Raven Head, and step on it. I'm already late.": "dlg-commuter-b5d9a5f5e1",
@@ -2531,6 +2585,7 @@
   "Tourist|Hello! Could you take me to Lake Collines, please?": "dlg-tourist-116c9b193c",
   "Tourist|Hello! Could you take me to Cedar Narrows Bridge, please?": "dlg-tourist-c84d79add3",
   "Tourist|Hello! Could you take me to Cedar Pier, please?": "dlg-tourist-d1fa817937",
+  "Tourist|Hello! Could you take me to Glass Inlet, please?": "dlg-tourist-00b8e5d86a",
   "Tourist|Hello! Could you take me to Marine Works, please?": "dlg-tourist-9d50db6872",
   "Tourist|Hello! Could you take me to Kestrel Bridge, please?": "dlg-tourist-d5d9dd5754",
   "Tourist|Hello! Could you take me to Crown Range, please?": "dlg-tourist-9fdb769708",
@@ -2556,7 +2611,6 @@
   "Tourist|Hello! Could you take me to Lazy Q Ranch, please?": "dlg-tourist-dcd4235df7",
   "Tourist|Hello! Could you take me to Pinewood, please?": "dlg-tourist-d4f114ef57",
   "Tourist|Hello! Could you take me to East Elm, please?": "dlg-tourist-c2572f2aea",
-  "Tourist|Hello! Could you take me to Glass Inlet, please?": "dlg-tourist-00b8e5d86a",
   "Tourist|Hello! Could you take me to Kiln Point, please?": "dlg-tourist-dd406fd96f",
   "Tourist|Hello! Could you take me to Southbank, please?": "dlg-tourist-ab5b0e219a",
   "Tourist|Hello! Could you take me to Raven Head, please?": "dlg-tourist-1d84f59999",
@@ -2589,6 +2643,7 @@
   "Local|Lake Collines. And skip the scenic route, okay?": "dlg-local-9ed0e474af",
   "Local|Cedar Narrows Bridge. And skip the scenic route, okay?": "dlg-local-af4c45d671",
   "Local|Cedar Pier. And skip the scenic route, okay?": "dlg-local-1a373c8d4d",
+  "Local|Glass Inlet. And skip the scenic route, okay?": "dlg-local-87cb6643d5",
   "Local|Marine Works. And skip the scenic route, okay?": "dlg-local-3b848e3b58",
   "Local|Kestrel Bridge. And skip the scenic route, okay?": "dlg-local-beaab3b20c",
   "Local|Crown Range. And skip the scenic route, okay?": "dlg-local-8dc58ddfea",
@@ -2614,7 +2669,6 @@
   "Local|Lazy Q Ranch. And skip the scenic route, okay?": "dlg-local-8f93bf3640",
   "Local|Pinewood. And skip the scenic route, okay?": "dlg-local-bde4094292",
   "Local|East Elm. And skip the scenic route, okay?": "dlg-local-12d0794327",
-  "Local|Glass Inlet. And skip the scenic route, okay?": "dlg-local-87cb6643d5",
   "Local|Kiln Point. And skip the scenic route, okay?": "dlg-local-4f9adc2140",
   "Local|Southbank. And skip the scenic route, okay?": "dlg-local-01fcce60e8",
   "Local|Raven Head. And skip the scenic route, okay?": "dlg-local-e369dfe50f",
@@ -2868,6 +2922,7 @@
   "southgate bridge": "dsp-southgate-bridge",
   "cedar narrows bridge": "dsp-cedar-narrows-bridge",
   "cedar pier": "dsp-cedar-pier",
+  "glass inlet": "dsp-glass-inlet",
   "marine works": "dsp-marine-works",
   "kestrel bridge": "dsp-kestrel-bridge",
   "crown range": "dsp-crown-range",
@@ -2880,7 +2935,6 @@
   "azur point": "dsp-azur-point",
   "maple causeway": "dsp-maple-causeway",
   "east elm": "dsp-east-elm",
-  "glass inlet": "dsp-glass-inlet",
   "kiln point": "dsp-kiln-point",
   "southbank": "dsp-southbank",
   "raven head": "dsp-raven-head",
@@ -3975,6 +4029,16 @@
   ]
  },
  "idents": {
+  "RIVAGE 98.9": [
+   "ident-rivage-0",
+   "ident-rivage-1",
+   "ident-rivage-2"
+  ],
+  "海風電台 100.7": [
+   "ident-sea-0",
+   "ident-sea-1",
+   "ident-sea-2"
+  ],
   "NEON DRIVE 88.7": [
    "ident-neon-drive-88-7-0",
    "ident-neon-drive-88-7-1",
@@ -4021,6 +4085,54 @@
   ]
  },
  "dj": {
+  "RIVAGE 98.9": {
+   "banter": [
+    "dj-rivage-banter-0",
+    "dj-rivage-banter-1",
+    "dj-rivage-banter-2",
+    "dj-rivage-banter-3"
+   ],
+   "night": [
+    "dj-rivage-night-0",
+    "dj-rivage-night-1"
+   ],
+   "rain": [
+    "dj-rivage-rain-0",
+    "dj-rivage-rain-1"
+   ],
+   "chase": [
+    "dj-rivage-chase-0",
+    "dj-rivage-chase-1"
+   ],
+   "gotAway": [
+    "dj-rivage-gotaway-0",
+    "dj-rivage-gotaway-1"
+   ]
+  },
+  "海風電台 100.7": {
+   "banter": [
+    "dj-sea-banter-0",
+    "dj-sea-banter-1",
+    "dj-sea-banter-2",
+    "dj-sea-banter-3"
+   ],
+   "night": [
+    "dj-sea-night-0",
+    "dj-sea-night-1"
+   ],
+   "rain": [
+    "dj-sea-rain-0",
+    "dj-sea-rain-1"
+   ],
+   "chase": [
+    "dj-sea-chase-0",
+    "dj-sea-chase-1"
+   ],
+   "gotAway": [
+    "dj-sea-gotaway-0",
+    "dj-sea-gotaway-1"
+   ]
+  },
   "NEON DRIVE 88.7": {
    "banter": [
     "dj-neon-drive-88-7-banter-0",
@@ -4263,6 +4375,58 @@
   }
  },
  "tracks": {
+  "RIVAGE 98.9": [
+   {
+    "front": "dj-rivage-front-0",
+    "back": "dj-rivage-back-0"
+   },
+   {
+    "front": "dj-rivage-front-1",
+    "back": "dj-rivage-back-1"
+   },
+   {
+    "front": "dj-rivage-front-2",
+    "back": "dj-rivage-back-2"
+   },
+   {
+    "front": "dj-rivage-front-3",
+    "back": "dj-rivage-back-3"
+   },
+   {
+    "front": "dj-rivage-front-4",
+    "back": "dj-rivage-back-4"
+   },
+   {
+    "front": "dj-rivage-front-5",
+    "back": "dj-rivage-back-5"
+   }
+  ],
+  "海風電台 100.7": [
+   {
+    "front": "dj-sea-front-0",
+    "back": "dj-sea-back-0"
+   },
+   {
+    "front": "dj-sea-front-1",
+    "back": "dj-sea-back-1"
+   },
+   {
+    "front": "dj-sea-front-2",
+    "back": "dj-sea-back-2"
+   },
+   {
+    "front": "dj-sea-front-3",
+    "back": "dj-sea-back-3"
+   },
+   {
+    "front": "dj-sea-front-4",
+    "back": "dj-sea-back-4"
+   },
+   {
+    "front": "dj-sea-front-5",
+    "back": "dj-sea-back-5"
+   }
+  ],
   "NEON DRIVE 88.7": [
    {
     "front": "dj-neon-drive-88-7-front-0",
@@ -4584,6 +4748,7 @@
   "It started at Lake Collines.": "news-a55d518133",
   "It started on the Cedar Narrows Bridge.": "news-7edfcccde4",
   "It started on Cedar Pier.": "news-5b8b507897",
+  "It started in Glass Inlet.": "news-b712d273f9",
   "It started at Marine Works.": "news-8299333a53",
   "It started on Kestrel Bridge.": "news-bc3b1e3873",
   "It started in the Crown Range.": "news-775582da54",
@@ -4609,7 +4774,6 @@
   "It started at the Lazy Q Ranch.": "news-6ae10dcc96",
   "It started in Pinewood.": "news-59b1b0b61d",
   "It started on East Elm.": "news-5e5bf894e4",
-  "It started in Glass Inlet.": "news-b712d273f9",
   "It started at Kiln Point.": "news-ab3afc54ad",
   "It started in Southbank.": "news-5e7b91c241",
   "It started at Raven Head.": "news-a91c6b6501",
@@ -4640,6 +4804,7 @@
   "It ended at Lake Collines.": "news-0251749563",
   "It ended on the Cedar Narrows Bridge.": "news-08e926d43a",
   "It ended on Cedar Pier.": "news-d6225b809b",
+  "It ended in Glass Inlet.": "news-7cb3c8be1f",
   "It ended at Marine Works.": "news-15bfa70912",
   "It ended on Kestrel Bridge.": "news-74e1a1f6f7",
   "It ended in the Crown Range.": "news-9a9ae30244",
@@ -4665,7 +4830,6 @@
   "It ended at the Lazy Q Ranch.": "news-35bd357bbd",
   "It ended in Pinewood.": "news-bd0a2de3b4",
   "It ended on East Elm.": "news-ebea86c048",
-  "It ended in Glass Inlet.": "news-7cb3c8be1f",
   "It ended at Kiln Point.": "news-9190a8743b",
   "It ended in Southbank.": "news-9fae7490fe",
   "It ended at Raven Head.": "news-54e9da43e1",
@@ -4696,6 +4860,7 @@
   "It never left Lake Collines.": "news-ee84e6b970",
   "It never left the Cedar Narrows Bridge.": "news-ac2a60548a",
   "It never left Cedar Pier.": "news-ed23d059c8",
+  "It never left Glass Inlet.": "news-afea69ebc3",
   "It never left Marine Works.": "news-afa6004d98",
   "It never left Kestrel Bridge.": "news-d4c6fa1ce6",
   "It never left the Crown Range.": "news-1ea675b555",
@@ -4721,7 +4886,6 @@
   "It never left the Lazy Q Ranch.": "news-1b4cdac965",
   "It never left Pinewood.": "news-61b6030990",
   "It never left East Elm.": "news-16a980c23b",
-  "It never left Glass Inlet.": "news-afea69ebc3",
   "It never left Kiln Point.": "news-aadbd1e4ad",
   "It never left Southbank.": "news-36599d5f31",
   "It never left Raven Head.": "news-074e9b1d2c",
@@ -4752,6 +4916,7 @@
   "A car went into the water at Lake Collines.": "news-b4a8e0cf40",
   "A car went into the water on the Cedar Narrows Bridge.": "news-eaf55d3960",
   "A car went into the water on Cedar Pier.": "news-c503459259",
+  "A car went into the water in Glass Inlet.": "news-d772baabc3",
   "A car went into the water at Marine Works.": "news-a1d0a656b0",
   "A car went into the water on Kestrel Bridge.": "news-b1c6cdeb59",
   "A car went into the water in the Crown Range.": "news-2714959a3f",
@@ -4777,7 +4942,6 @@
   "A car went into the water at the Lazy Q Ranch.": "news-ac64cf5a38",
   "A car went into the water in Pinewood.": "news-fd3d8c0c24",
   "A car went into the water on East Elm.": "news-a12d8da44e",
-  "A car went into the water in Glass Inlet.": "news-d772baabc3",
   "A car went into the water at Kiln Point.": "news-6d229e560b",
   "A car went into the water in Southbank.": "news-a04bc63f08",
   "A car went into the water at Raven Head.": "news-b89483ee16",
@@ -4808,6 +4972,7 @@
   "Fire crews were called to a blaze at Lake Collines.": "news-32886ec7c3",
   "Fire crews were called to a blaze on the Cedar Narrows Bridge.": "news-125706c650",
   "Fire crews were called to a blaze on Cedar Pier.": "news-bee7f6faa1",
+  "Fire crews were called to a blaze in Glass Inlet.": "news-cc763551a9",
   "Fire crews were called to a blaze at Marine Works.": "news-cc46ac4dec",
   "Fire crews were called to a blaze on Kestrel Bridge.": "news-f4a6287136",
   "Fire crews were called to a blaze in the Crown Range.": "news-26c2fa0f2f",
@@ -4833,7 +4998,6 @@
   "Fire crews were called to a blaze at the Lazy Q Ranch.": "news-554d87a4ba",
   "Fire crews were called to a blaze in Pinewood.": "news-86c73f56e9",
   "Fire crews were called to a blaze on East Elm.": "news-62f3aa8172",
-  "Fire crews were called to a blaze in Glass Inlet.": "news-cc763551a9",
   "Fire crews were called to a blaze at Kiln Point.": "news-6251290c9e",
   "Fire crews were called to a blaze in Southbank.": "news-6683614893",
   "Fire crews were called to a blaze at Raven Head.": "news-55f3313127",

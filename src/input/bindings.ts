@@ -26,6 +26,7 @@ export const ACTIONS = [
   { id: 'lights', label: 'Headlights', key: 'KeyL' },
   { id: 'reload', label: 'Reload / next station', key: 'KeyR' },
   { id: 'prevWeapon', label: 'Previous weapon / station', key: 'KeyQ' },
+  { id: 'radioDial', label: 'Choose radio station', key: 'KeyJ' },
   { id: 'job', label: 'Side job', key: 'KeyT' },
   { id: 'phone', label: 'Phone', key: 'Tab' },
   { id: 'map', label: 'Map', key: 'KeyM' },

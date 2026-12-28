@@ -5,7 +5,11 @@ import { CountryView } from '../../src/render/country';
 import { setTideglassKey, TideglassTrees } from '../../src/render/country/tideglassLight';
 import { bakedSheet } from '../../src/render/textures/misc';
 import { buildCoverMap, COVER_NONE, coverAt } from '../../src/render/rainCover';
+import { IDENTITY, inPlanRect, toWorld } from '../../src/world/frame';
 import { CURB_H } from '../../src/world/constants';
+import { STRAND } from '../../src/world/country/sunset';
+import { onDowntown, cityRoadDistance } from '../../src/world/country/downtown';
+import { LineIndex } from '../../src/world/outline';
 import { harbourBuildings } from '../../src/world/country/harbour';
 import { LANE, NOODLES } from '../../src/world/country/lanternLane';
 import { GALLERY } from '../../src/world/country/tideglass';
@@ -26,13 +30,20 @@ const beds = view.group.children.filter((m): m is THREE.Mesh => m instanceof THR
 describe('Cedar Harbour planting', () => {
   it('keeps the approaches to the pier, Raven Head and the inlet open, including the edges of each fern', () => {
     expect(new Set(beds.map((m) => m.name))).toEqual(new Set(['cedar-bark', 'cedar-plants', 'cedar-stones']));
+    const route = new LineIndex([STRAND], 4);
     const stray = [];
     for (const mesh of beds) {
       const pos = mesh.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i), z = pos.getZ(i);
         const pier = 116 + 5 * smoothstep(0, 16, -3620 - x);
-        if (x < -3636 || x > -3271 || z < -24 || z > 252 ||
+        if (x < -3636 || z < -24) {
+          if (!onDowntown(x, z) || cityRoadDistance(x, z) < 8 || route.dist(x, z) < 3.2) {
+            stray.push({ name: mesh.name, x, z });
+          }
+          continue;
+        }
+        if (x > -3271 || z > 252 ||
             ((z <= 3 || z >= 225) && Math.abs(x + 3508) < 5) || (z >= 225 && Math.abs(x + 3308) < 11) ||
             (z > 3 && z < 225 && (x > -3620 || Math.abs(z - pier) < 2.5))) {
           stray.push({ name: mesh.name, x, z });
@@ -42,12 +53,12 @@ describe('Cedar Harbour planting', () => {
     expect(stray.slice(0, 5)).toEqual([]);
   });
 
-  it('leaves a continuous paved walk from Seawall Drive to the fishing pier', () => {
+  it('leaves a continuous paved walk from Marine Parade to the fishing pier', () => {
     const lawn = view.group.getObjectByName('cedar-lawn')!;
     const ray = new THREE.Raycaster();
     ray.ray.direction.set(0, -1, 0);
-    for (let x = -3617; x >= -3656; x--) {
-      const z = 116 + 5 * smoothstep(0, 16, -3620 - x);
+    for (let x = -3807; x >= -3836; x--) {
+      const z = 56 + 5 * smoothstep(0, 16, -3807 - x);
       expect(w.isFree(x, z, 1)).toBe(true);
       ray.ray.origin.set(x, 2, z);
       expect(ray.intersectObject(lawn)).toHaveLength(0);
@@ -70,7 +81,7 @@ describe('Cedar Harbour towers', () => {
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
         if (y <= aboveBrick) continue;
-        const index = towers.findIndex(b => b.minX <= x && x <= b.maxX && b.minZ <= z && z <= b.maxZ && y <= b.h);
+        const index = towers.findIndex(b => inPlanRect(b.frame ?? IDENTITY, b, x, z, 0.0002) && y <= b.h);
         if (index === -1) stray.push({ x, y, z });
         else peaks[index] = Math.max(peaks[index]!, y);
       }
@@ -89,8 +100,10 @@ describe('Cedar Harbour towers', () => {
     };
     // Look at Salal Court from each side of its stepped corner, crossing each exposed storey group.
     const levels = [18, 42, 62, 74];
-    const east = levels.map(y => hit(-3273, y, 151, -1, 0).distance);
-    const north = levels.map(y => hit(-3342, y, 116, 0, 1).distance);
+    const f = harbourBuildings.find(b => b.name === 'SALAL COURT')!.frame!;
+    const e = toWorld(f, -3642, 78), n = toWorld(f, -3662, 54);
+    const east = levels.map(y => hit(e.x, y, e.z, -f.cos, f.sin).distance);
+    const north = levels.map(y => hit(n.x, y, n.z, f.sin, f.cos).distance);
     for (const steps of [east, north]) {
       for (let i = 1; i < steps.length; i++) expect(steps[i]! - steps[i - 1]!).toBeGreaterThan(2);
     }
@@ -132,14 +145,14 @@ describe('Cedar Harbour towers', () => {
   });
 
   it('reuses the sky probe and the existing window maps, slots and batches in all weather', () => {
-    expect(glass).toHaveLength(5);
-    expect(trim).toHaveLength(5);
-    // The six new lettered fronts fit one more 512 px band without another material.
-    expect(trim[0]!.material.map!.image).toMatchObject({ width: 1024, height: 5120 });
+    expect(glass).toHaveLength(6);
+    expect(trim).toHaveLength(11);
+    // One atlas, including the angled shops on the point and the Expo fronts.
+    expect(trim[0]!.material.map!.image).toMatchObject({ width: 1024, height: 6144 });
     const towers = [...glass, ...trim];
     expect(towers.every(m => m.castShadow && m.receiveShadow)).toBe(true);
-    // The old curtain walls and trim drew this many triangles across the five spatial cells.
-    expect(towers.reduce((n, m) => n + m.geometry.index!.count / 3, 0)).toBeLessThanOrEqual(25_652 + 149_032);
+    // The 29 towers and the low shops share the original two materials across the expanded district.
+    expect(towers.reduce((n, m) => n + m.geometry.index!.count / 3, 0)).toBeLessThanOrEqual(255_000);
     const mat = glass[0]!.material;
     const shader = { ...THREE.ShaderLib.standard, uniforms: {}, defines: {} };
     mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
