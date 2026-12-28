@@ -157,7 +157,7 @@ const PATH_SLABS = 15;
 
 const centreOf = (ring: readonly P[]): [number, number] => [ring.reduce((s, p) => s + p.x, 0) / ring.length, ring.reduce((s, p) => s + p.z, 0) / ring.length];
 
-export function buildGround(view: CityView): void {
+export function buildGround(view: CityView, shore = shoreLand(view.world)): void {
   const layout = view.world.layout;
   const surfaces = view.ground;
   const walk = new Flats(surfaces.tile('kerb'));
@@ -289,7 +289,7 @@ export function buildGround(view: CityView): void {
   const sand = new GeoBuilder(false);
   const slope = (v: P): P => ({ x: (riseAt(rises, v.x + 1, v.z) - riseAt(rises, v.x - 1, v.z)) / 2, z: (riseAt(rises, v.x, v.z + 1) - riseAt(rises, v.x, v.z - 1)) / 2 });
   const face: ShorePoint[][] = [];
-  for (const piece of shoreLand(view.world)) {
+  for (const piece of shore) {
     if (piece.kind === 'bluff') {
       face.push(piece.ring);
       continue;

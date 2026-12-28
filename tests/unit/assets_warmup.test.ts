@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { assets } from '../../src/render/assets';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
-import { GameRenderer } from '../../src/render/renderer';
+import * as coast from '../../src/render/city/shoreLand';
+import { GameRenderer, prepareLand, type EarlyLand } from '../../src/render/renderer';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { world } from './helpers';
 
@@ -141,6 +142,25 @@ describe('asset warm-up', () => {
         expect(probed(), `${q} warm-up`).toBe(true);
         expect(hasProbe(r.scene)).toBe(false);
       }
+    }
+  });
+
+  it('keeps the prepared water and builds the shore once, even when the last file lands between those steps', () => {
+    const shore = vi.spyOn(coast, 'shoreLand');
+    try {
+      for (const finish of ['water', 'all']) {
+        shore.mockClear();
+        const early: EarlyLand = {};
+        for (const _ of prepareLand(W, early)) {
+          if (finish === 'water' && early.water) break;
+        }
+        expect(!!early.shore).toBe(finish === 'all');
+        const r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu: { renderer: '', halfFloat: true }, early });
+        expect(r.env.sea.uSeaShelter.map).toBe(early.water!.shelter);
+        expect(shore).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      shore.mockRestore();
     }
   });
 

@@ -3,7 +3,7 @@ import '@fontsource/rajdhani/latin-500.css';
 import '@fontsource/rajdhani/latin-600.css';
 import '@fontsource/rajdhani/latin-700.css';
 import { highBenchmark } from './benchmark/mode';
-import { Game } from './game';
+import { Game, prepareWorld, type EarlyWorld } from './game';
 import { installCombatDebug } from './combatDebug';
 import { installDebugApi, registerDebug } from './debug';
 import { netOptionsFromUrl } from './net/url';
@@ -36,7 +36,7 @@ function showError(ui: HTMLElement, title: string, text: string): void {
 async function boot(): Promise<void> {
   const ui = document.getElementById('ui')!;
   const canvas = document.getElementById('game') as HTMLCanvasElement;
-  let world: StaticWorld | undefined;
+  let early: EarlyWorld | undefined;
   // ?assets=0 skips the asset preload: every view then builds its procedural model.
   const useAssets = new URLSearchParams(location.search).get('assets') !== '0';
   // The browser tests that name the old straight grid's coordinates stand their page on it (tests/e2e/helpers.ts).
@@ -88,10 +88,15 @@ async function boot(): Promise<void> {
         const people = fetchFirstPeople();
         const sights = fetchSights(standingPlan().sights ?? []);
         // Let a cached load finish first. If files are still coming in after
-        // a second, build the streets and collisions while the browser fetches
-        // the rest. All views still wait for the models and textures.
+        // a second, use the download time to prepare the parts of the world
+        // that don't need the remaining artwork. Yield for decoding and input.
         await Promise.race([models, new Promise((r) => setTimeout(r, 1000))]);
-        if (!assets.ready) world = new StaticWorld();
+        if (!assets.ready) {
+          early = { world: new StaticWorld() };
+          const work = prepareWorld(early);
+          await paint();
+          while (!assets.ready && !work.next().done) await paint();
+        }
         const report = await models;
         clearTimeout(offer);
         quick.remove();
@@ -102,7 +107,7 @@ async function boot(): Promise<void> {
       },
       onProgress: (f) => setLoadingProgress(ui, f),
       paint,
-      startGame: (onProgress) => startGame(ui, canvas, useAssets, onProgress, world),
+      startGame: (onProgress) => startGame(ui, canvas, useAssets, onProgress, early),
     });
   } catch (err) {
     console.error(err);
@@ -116,8 +121,8 @@ const paint = (): Promise<void> => new Promise((r) => (document.hidden ? setTime
 /** Building the game for longer than this, the loading screen says why. */
 const SLOW_BUILD_MS = 9000;
 
-async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: boolean, onProgress: (fraction: number) => void, world?: StaticWorld): Promise<void> {
-  const making = Game.makeParts(canvas, world);
+async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: boolean, onProgress: (fraction: number) => void, early?: EarlyWorld): Promise<void> {
+  const making = Game.makeParts(canvas, early);
   const since = performance.now();
   let made = making.next();
   while (!made.done) {

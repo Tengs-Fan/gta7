@@ -13,7 +13,7 @@ import type { Mirror } from './net/mirror';
 import type { NetSession } from './net/session';
 import type { NetJoinOptions } from './net/url';
 import { pickTier, probeGpu, QUALITY, type QualitySetting, type QualityTier } from './render/quality';
-import { GameRenderer } from './render/renderer';
+import { GameRenderer, prepareLand, type EarlyLand } from './render/renderer';
 import { anySave, currentSlot, deleteGame, deleteSlot, firstEmptySlot, loadGame, loadSettings, MAX_HINTS_SEEN, saveSettings, setCurrentSlot, slotInfos, storeGame, storeSlot, SUBTITLE_SIZES, type Settings } from './settings';
 import type { Vehicle } from './sim/entities';
 import { neutralInput, type PlayerInput } from './sim/input';
@@ -99,6 +99,18 @@ function isLocal(e: { playerId?: number }): boolean {
  * a half minutes of the day's flattest light.
  */
 export const NEW_GAME_HOUR = 17;
+
+/** Parts that can be built before the last model arrives. */
+export interface EarlyWorld extends EarlyLand {
+  world: StaticWorld;
+  mapImage?: MapImage;
+}
+
+export function* prepareWorld(early: EarlyWorld): Generator<void> {
+  early.mapImage = new MapImage(early.world);
+  yield;
+  yield* prepareLand(early.world, early);
+}
 
 /** See Game.makeParts. */
 export interface GameParts {
@@ -212,16 +224,16 @@ export class Game {
    * What takes long to make: the city and its pictures. Yields how much of it is done, 0 to 1, whenever the page may
    * draw; made in one go it kept Firefox from answering for up to a minute.
    */
-  static *makeParts(canvas: HTMLCanvasElement, preparedWorld?: StaticWorld): Generator<number, GameParts> {
+  static *makeParts(canvas: HTMLCanvasElement, early?: EarlyWorld): Generator<number, GameParts> {
     const settings = loadSettings();
     yield 0;
-    const world = preparedWorld ?? new StaticWorld();
+    const world = early?.world ?? new StaticWorld();
     yield 0.05;
-    const mapImage = new MapImage(world);
+    const mapImage = early?.mapImage ?? new MapImage(world);
     const gpu = probeGpu();
     const autoTier = pickTier({ renderer: gpu.renderer, ...displayInfo() });
     const quality = settings.quality === 'auto' ? autoTier : settings.quality;
-    const renderer = new GameRenderer(canvas, world, { quality, fov: settings.fov, gpu, inSteps: true });
+    const renderer = new GameRenderer(canvas, world, { quality, fov: settings.fov, gpu, inSteps: true, early });
     // The map and graphics setup have completed by the renderer's first yield.
     for (const done of renderer.building) yield 0.1 + 0.9 * done;
     return { settings, world, mapImage, autoTier, renderer };

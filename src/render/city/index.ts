@@ -22,6 +22,7 @@ import { buildEastElm } from './eastElm';
 import type { ElmWindows } from './elmWindows';
 import { FourPhotos } from './fourPhotos';
 import { buildGround } from './ground';
+import type { ShorePiece } from './shoreLand';
 import { GeoBuilder } from '../geo';
 import { Lanterns } from './lanterns';
 import { buildParks } from './parks';
@@ -81,7 +82,7 @@ export class CityView {
   /** The renderer can finish the city a layer at a time, painting the loading screen between layers. */
   readonly building: Generator<number, void>;
 
-  constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false, readonly textureUnits = 16, inSteps = false) {
+  constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false, readonly textureUnits = 16, inSteps = false, shore?: ShorePiece[]) {
     this.group.name = 'city';
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;
@@ -93,14 +94,14 @@ export class CityView {
       this.kitTextures.push(this.fourPhotos.map);
       this.group.add(this.fourPhotos.board, this.fourPhotos.photo);
     }
-    this.building = this.finish();
+    this.building = this.finish(shore);
     if (!inSteps) while (!this.building.next().done);
   }
 
-  private *finish(): Generator<number, void> {
+  private *finish(shore?: ShorePiece[]): Generator<number, void> {
     const { world, software } = this;
     yield 0.45;
-    buildGround(this);
+    buildGround(this, shore);
     yield 0.77;
     buildRoads(this);
     buildRails(this);

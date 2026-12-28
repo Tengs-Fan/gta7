@@ -781,6 +781,11 @@ const COUNTRY_NIGHT_SKY = 0.205;
 /** What the walls and streets send back of the sky's light they catch. */
 const SKY_BOUNCE = 0.2;
 
+export function waterMaps(world: StaticWorld) {
+  const county = countyShore(world.layout.country, world);
+  return { county, shelter: bakeSeaShelter(world, county) };
+}
+
 export class Environment {
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
@@ -1181,7 +1186,7 @@ export class Environment {
    * The shoreline's terrain (the layout's land and beach, and Les Collines County's beaches, baked from its ground), the
    * waves' shelter and depth (bakeSeaShelter), and the city's land and centre for its glow on the night sky.
    */
-  setShore(world: StaticWorld): void {
+  setShore(world: StaticWorld, { county, shelter } = waterMaps(world)): void {
     const layout = world.layout;
     const from = layout.plan.mountainsFrom ?? null;
     this.range?.open(from);
@@ -1189,10 +1194,9 @@ export class Environment {
     const b = layout.bounds;
     this.sea.uShore.value.dispose();
     setShore(this.sea, seaShore(layout));
-    const county = countyShore(layout.country, world);
     setCountyShore(this.sea, county);
     this.sea.uSeaShelter.value.dispose();
-    setSeaShelter(this.sea, bakeSeaShelter(world, county));
+    setSeaShelter(this.sea, shelter);
     this.glowLand = cityLand(layout);
     this.cityCentre.set((b.cityMinX + b.cityMaxX) / 2, (b.cityMinZ + b.cityMaxZ) / 2);
     this.cityReach = 0.95 * Math.max(b.cityMaxX - b.cityMinX, b.cityMaxZ - b.cityMinZ);

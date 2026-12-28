@@ -49,13 +49,16 @@ import { StreetLighting } from './streetLighting';
 import { damp } from '../core/math';
 import type { Scene } from '../sim/missions/people';
 import { CityView } from './city';
+import { parkMapData } from './city/parkMap';
+import { shoreLand, type ShorePiece } from './city/shoreLand';
+import { skyNoise, billowCube } from './skyNoise';
 import { ShaderQueue } from './shaderQueue';
 import { CrowdView } from './crowd';
 import { pushOut } from './people/solid';
 import { Effects, flashSize, TYRE_SPRAY_SPEED, WADE_MIN } from './effects';
 import { swimRipples, type SwimContact } from './foamRings';
 import { ThrowView } from './throwView';
-import { Environment } from './environment';
+import { Environment, waterMaps } from './environment';
 import { FinishPass, rushAt } from './finishPass';
 import { Floodlights } from './floodlight';
 import { WaterMirrorPass } from './waterMirror';
@@ -103,7 +106,30 @@ export interface PostState {
   vignette: number;
 }
 
+export interface EarlyLand {
+  water?: ReturnType<typeof waterMaps>;
+  shore?: ShorePiece[];
+}
+
+/** The downloader can stop after any yield. Park, cloud and car data use
+ * their existing caches. Pass the two shoreline surveys directly to the views. */
+export function* prepareLand(world: StaticWorld, early: EarlyLand): Generator<void> {
+  skyNoise();
+  billowCube();
+  yield;
+  parkMapData(world.layout);
+  yield;
+  early.water = waterMaps(world);
+  yield;
+  early.shore = shoreLand(world);
+  yield;
+  for (const kind of Object.keys(VEHICLE_SPECS) as VehicleKind[]) {
+    if (carModel(kind)) yield;
+  }
+}
+
 export interface RenderSettings {
+  early?: EarlyLand;
   quality: Quality;
   fov: number;
   /** The boot-time GPU probe (taken here when absent). */
@@ -465,7 +491,7 @@ export class GameRenderer {
     // Without half-float targets there is no environment map (three's PMREM needs them).
     this.env = new Environment(this.scene, this.renderer, { hdr: this.hdr, software: this.software });
     if (canyon) this.env.setCanyon(canyon);
-    this.env.setShore(world);
+    this.env.setShore(world, settings.early?.water);
     setPilings(this.env.sea, world.layout.decks.filter((d) => !d.bridge && !d.dirt));
     this.effects.foam.bindSea(this.env.sea);
     this.effects.wakes.bindSea(this.env.sea);
@@ -484,7 +510,7 @@ export class GameRenderer {
   /** The long part of the constructor. Its owner may draw the loading bar between two steps. */
   private *build(canvas: HTMLCanvasElement, world: StaticWorld, settings: RenderSettings, chunk: number, field: WallField | null): Generator<number, void> {
     yield 0;
-    this.city = new CityView(world, chunk, this.software, this.renderer.capabilities.maxTextures, true);
+    this.city = new CityView(world, chunk, this.software, this.renderer.capabilities.maxTextures, true, settings.early?.shore);
     for (const done of this.city.building) yield 0.15 * done;
     if (this.canyon) this.city.buildingU.streetMap = { value: this.canyon.map };
     yield 0.15;
