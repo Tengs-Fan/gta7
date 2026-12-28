@@ -49,7 +49,7 @@ test.describe('the HUD in a multiplayer room', () => {
 
   test('the keys line holds its time while the pause menu is open over the running room, and fades after it closes', async ({ page }) => {
     test.setTimeout(120_000);
-    const errors = await boot(page, `/?intro=0&mp=1&server=127.0.0.1:${MP_PORT}&room=e2e-hud&name=Ann`);
+    const errors = await boot(page, `/?intro=0&mp=1&server=127.0.0.1:${MP_PORT}&room=e2e-hud&name=Ann`, { waitForShaders: false });
     await connected(page);
     // The welcome to the room is up first (7 s): the line's time runs only once it has gone.
     await expect(page.locator('.help.show')).toContainText('Multiplayer');

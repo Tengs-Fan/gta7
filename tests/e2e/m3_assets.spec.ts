@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { boot, newGame, type Api } from './helpers';
 
@@ -7,6 +8,10 @@ import { boot, newGame, type Api } from './helpers';
 
 /** The console's own network line for a request the test fails on purpose, and the library's one warning per id. */
 const EXPECTED_FAILURE = /Failed to load resource|GTA7 assets: \S+ failed/;
+
+// The title tour can reach a shop before shader warm-up finishes. Its room loads
+// separately from the manifest. Check the response below in either case.
+const roomFiles = new Set(readdirSync(new URL('../../src/assets/places/', import.meta.url)));
 
 async function play(page: Page): Promise<void> {
   await page.keyboard.down('KeyW');
@@ -21,7 +26,7 @@ async function play(page: Page): Promise<void> {
 test.describe('m3 asset library', () => {
   test('every active asset loads with HTTP 200 from a relative URL', async ({ page }) => {
     const bad: string[] = [];
-    let requests = 0;
+    const files: string[] = [];
     let people = 0;
     let landmarks = 0;
     page.on('response', (r) => {
@@ -31,12 +36,14 @@ test.describe('m3 asset library', () => {
       if (/\/([a-z]+_)?(fe)?male_([a-z]+_)?\d+-[^/]*\.glb$/.test(path)) people++;
       // (The city's landmarks have a loader of their own too: render/city/sightView.ts.)
       else if (/\/(castle|dome|flatiron|hall|market|tower)-[^/]*\.glb$/.test(path)) landmarks++;
-      else requests++;
+      else if (!roomFiles.has(path.split('/').pop()!.replace(/-[\w-]{8}(?=\.)/, ''))) files.push(path);
       if (r.status() !== 200 || !path.startsWith('/assets/')) bad.push(`${r.status()} ${path}`);
     });
     page.on('requestfailed', (r) => bad.push(`failed ${r.url()}`));
     const errors = await boot(page);
     const report = await page.evaluate(() => (window as Api).__gta7.ext.assets.report());
+    const requests = files.length;
+    expect(new Set(files).size).toBe(requests);
     console.log(`[m3-assets] manifest ${report.manifest} loaded ${report.loaded} requests ${requests} bytes ${report.bytes} ms ${Math.round(report.ms)}`);
     expect(report.manifestFailed).toBe(false);
     expect(report.timedOut).toBe(false);
@@ -49,6 +56,41 @@ test.describe('m3 asset library', () => {
     await newGame(page);
     await play(page);
     expect(errors).toEqual([]);
+  });
+
+  test('neighbouring rooms retry a failed download together and share their two textures', async ({ page }) => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let attempts = 0;
+    await page.route(/\/assets\/surfaces-[^/]*\.webp$/, async route => {
+      if (++attempts > 1) return route.continue();
+      await held;
+      await route.abort();
+    });
+    const errors = await boot(page, '/?intro=0', { plan: 'city' });
+    await newGame(page);
+    // Start while the first sheet is still coming in. All three doors are in range of the safehouse.
+    const rooms = ['flat', 'diner', 'deli'];
+    await page.waitForFunction(names => {
+      const { kinds } = (window as Api).__gta7.game.renderer.city.rooms;
+      return names.every(name => kinds.has(name));
+    }, rooms);
+    release();
+    await page.waitForFunction(names => {
+      const { kinds } = (window as Api).__gta7.game.renderer.city.rooms;
+      return names.every(name => kinds.get(name)?.room);
+    }, rooms);
+    const shared = await page.evaluate(names => {
+      const { kinds } = (window as Api).__gta7.game.renderer.city.rooms;
+      const first = kinds.get(names[0]);
+      return !!first.goods && !!first.surfaces && names.every(name => {
+        const room = kinds.get(name);
+        return room.goods === first.goods && room.surfaces === first.surfaces;
+      });
+    }, rooms);
+    expect(attempts).toBe(2);
+    expect(shared).toBe(true);
+    expect(errors.filter(e => !EXPECTED_FAILURE.test(e))).toEqual([]);
   });
 
   test('a player on a slow link can leave a download and keep the cars already loaded', async ({ page }) => {

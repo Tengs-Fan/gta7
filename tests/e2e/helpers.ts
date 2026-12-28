@@ -35,7 +35,7 @@ export function pierSpot(): [number, number] {
  * A single-player page stands on the straight grid whose coordinates the specs name, unless opts.plan is 'city': the
  * player's city, which a multiplayer page, its server and the spec's own StaticWorld always have.
  */
-export async function boot(page: Page, path = '/?intro=0', opts: { weather?: 'clear' | null; plan?: 'grid' | 'city' } = {}): Promise<string[]> {
+export async function boot(page: Page, path = '/?intro=0', opts: { weather?: 'clear' | null; plan?: 'grid' | 'city'; waitForShaders?: boolean } = {}): Promise<string[]> {
   const errors = trackErrors(page);
   // Clear weather unless a spec asks for the real forecast, so pixel checks stay stable when a test advances days.
   await page.addInitScript((set) => {
@@ -49,8 +49,12 @@ export async function boot(page: Page, path = '/?intro=0', opts: { weather?: 'cl
     };
   });
   await page.goto(path);
-  // And the rarer shaders, built while the title runs: a spec that counts programs starts from the full set.
-  await page.waitForFunction(() => { const s = (window as Api).__gta7?.state(); return s?.frames > 20 && !s.render.shadersLeft; }, null, { timeout: 90_000 });
+  // Most specs count on the complete shader set. Timed welcome messages
+  // can expire while the rarer shaders compile in the background.
+  await page.waitForFunction(wait => {
+    const s = (window as Api).__gta7?.state();
+    return wait ? s?.frames > 20 && !s.render.shadersLeft : s?.frames > 0;
+  }, opts.waitForShaders !== false, { timeout: 90_000 });
   return errors;
 }
 

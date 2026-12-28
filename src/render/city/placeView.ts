@@ -188,7 +188,12 @@ void main() {
   #include <fog_fragment>
 }`;
 
-interface Kind {
+interface Sheets {
+  goods: THREE.Texture;
+  surfaces: THREE.DataArrayTexture;
+}
+
+interface Kind extends Sheets {
   room: THREE.BufferGeometry;
   /** Panes within the room (its fridges' doors), if it has any. */
   glass: THREE.BufferGeometry | null;
@@ -431,7 +436,7 @@ function roomBox(p: Place<RoomKind>): { minX: number; minZ: number; maxX: number
 export class PlaceViews {
   private readonly views: View[] = [];
   private readonly kinds = new Map<string, Kind | null>();
-  private sheets: { goods: THREE.Texture; surfaces: THREE.DataArrayTexture } | null = null;
+  private sheets?: Promise<Sheets>;
   private readonly bu: BuildingUniforms;
   private readonly nu: NightUniforms;
   private readonly group: THREE.Group;
@@ -504,17 +509,23 @@ export class PlaceViews {
   private async load(kind: string): Promise<void> {
     this.kinds.set(kind, null);
     try {
-      this.sheets ??= await Promise.all([loadTexture('goods.webp', true), loadSurfaces()]).then(([goods, surfaces]) => {
+      // Several rooms can enter range on one frame. Share the pending work
+      // so they unpack the 13 MiB surface atlas only once.
+      this.sheets ??= Promise.all([loadTexture('goods.webp', true), loadSurfaces()]).then(([goods, surfaces]) => {
         goods.flipY = false;
         goods.needsUpdate = true;
         return { goods, surfaces };
+      }, error => {
+        this.sheets = undefined;
+        throw error;
       });
+      const sheets = await this.sheets;
       const [glb, light] = await Promise.all([fetch(url(`${kind}.glb`)).then((r) => r.arrayBuffer()).then((d) => parseGlb(createGltfLoader(), d)), loadTexture(`${kind}_light.webp`, false)]);
       const of = (name: string) => (glb.scene.getObjectByName(name) as THREE.Mesh | undefined)?.geometry ?? null;
       const [gate, vault, load] = [of('gate'), of('vault'), of('load')];
       const keepsakes: THREE.BufferGeometry[] = [];
       for (let g = of('keepsake0'); g; g = of(`keepsake${keepsakes.length}`)) keepsakes.push(g);
-      this.kinds.set(kind, { room: of('room')!, glass: of('glass'), parts: gate && vault && load ? { gate, vault, load } : null, keepsakes, light });
+      this.kinds.set(kind, { ...sheets, room: of('room')!, glass: of('glass'), parts: gate && vault && load ? { gate, vault, load } : null, keepsakes, light });
     } catch {
       // The painted front stays; the next visit tries again.
       this.kinds.delete(kind);
@@ -532,8 +543,8 @@ export class PlaceViews {
     mat.onBeforeCompile = (shader) => patchBuildingFog(shader, this.bu);
     if (v.u.uBays) mat.defines = { BEACONS, BAYS: (v.u.uBays.value as unknown[]).length };
     mat.customProgramCacheKey = () => 'gta7-shop-room';
-    v.u.uGoods!.value = this.sheets!.goods;
-    v.u.uSurfaces!.value = this.sheets!.surfaces;
+    v.u.uGoods!.value = k.goods;
+    v.u.uSurfaces!.value = k.surfaces;
     v.u.uLight.value = k.light;
     const m = new THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>(k.room, mat);
     if (v.place.spec.kind === 'flat') {
