@@ -1,4 +1,4 @@
-import { STATIONS, RADIO_OFF } from '../../audio/radio';
+import { DIAL, STATIONS, RADIO_OFF } from '../../audio/radio';
 import { padGlyph } from '../glyphs';
 import { h, type MenuCtx } from './shared';
 import './dial.css';
@@ -13,6 +13,8 @@ const GENRE: Record<string, string> = {
 export function showDial(ctx: MenuCtx, shortcut = false): void {
   const radio = ctx.host.carRadio?.();
   if (!radio) return;
+  const receiver = radio.inClub ? 'Club radio' : 'Car radio';
+  const quiet = radio.inClub ? 'Silence the speakers' : 'Keep this car quiet';
   const off = STATIONS.length;
   const music = STATIONS.filter(s => !s.talk).length;
   const rows = Math.ceil(music / 2);
@@ -50,14 +52,13 @@ export function showDial(ctx: MenuCtx, shortcut = false): void {
     buttons[i]!.classList.add('sel');
     const s = STATIONS[i];
     title.lang = copy.lang = s?.lang ?? 'en';
-    const am = !!s?.talk?.am;
-    const value = s ? parseFloat(s.name.match(/[\d.]+(?: AM)?$/)![0]) : 0;
+    const mark = DIAL[i];
     title.textContent = s ? s.name.replace(/ [\d.]+( AM)?$/, '') : RADIO_OFF;
-    band.textContent = muted ? 'Music muted in settings' : !s ? 'Car radio' : (am ? 'AM' : 'FM') + '   /   ' + (s.talk ? 'Talk' : 'Music');
+    band.textContent = muted ? 'Music muted in settings' : !s ? receiver : (mark.am ? 'AM' : 'FM') + '   /   ' + (s.talk ? 'Talk' : 'Music');
     const track = i === tuned && current;
-    copy.textContent = !s ? 'Keep this car quiet' : track ? track.artist + '  /  ' + track.title : s.tag;
-    freq.textContent = s ? String(value) : '—';
-    marker.style.left = (am ? (value - 530) / 1170 : (value - 87.5) / 20.5) * 100 + '%';
+    copy.textContent = !s ? quiet : track ? track.artist + '  /  ' + track.title : s.tag;
+    freq.textContent = mark ? String(mark.value) : '—';
+    if (mark) marker.style.left = mark.fraction * 100 + '%';
     marker.hidden = !s;
   }
 

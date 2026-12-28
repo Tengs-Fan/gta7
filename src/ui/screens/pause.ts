@@ -40,7 +40,7 @@ export function showPause(ctx: MenuCtx): void {
     { label: 'SETTINGS', action: () => showSettings(ctx) },
   ];
   const radio = ctx.host.carRadio?.();
-  if (radio) items.push({ label: 'CAR RADIO', description: radio.stationName, id: 'radio', action: () => showDial(ctx) });
+  if (radio) items.push({ label: radio.inClub ? 'CLUB RADIO' : 'CAR RADIO', description: radio.stationName, id: 'radio', action: () => showDial(ctx) });
   // An abandoned mission offers no retry: it starts over from its contact. Once its goal is met (MissionCtx.won) it
   // is passed whatever happens during the closing lines, an abandon included, so there is nothing to abandon. The
   // sim stands still while this menu is open, so that cannot change under it.

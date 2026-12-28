@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { Radio, RADIO_OFF } from '../../src/audio/radio';
+import { buildClubhouse } from '../../src/render/country/paddlers';
 import { collectBlips, gpsRoute, waypointReach } from '../../src/ui/mapRender';
 import { ENERGY_STATIONS, energyStationAt } from '../../src/world/energy';
 import { buildCoverMap, coverAt } from '../../src/render/rainCover';
 import { DOWNTOWN_BLOCKS, DOWNTOWN_PARKING, DOWNTOWN_SECTIONS, MOTOR_COURTS, PENDER_EDGE, POINT_EDGE, cityRoadDistance } from '../../src/world/country/downtown';
-import { COURT, GATE, PENDER_CAFE, PENDER_SHOPS, shopTop } from '../../src/world/country/pender';
+import { CLUB_FRAME, CLUB_RECEIVER, COURT, GATE, PADDLERS, PENDER_CAFE, PENDER_SHOPS, insideClub, shopTop } from '../../src/world/country/pender';
 import { BAY, STRAIT, parkPoint } from '../../src/world/country/straitPark';
 import { STRAND_CYCLE, STRAND_FOOT, SOUNDING } from '../../src/world/country/sunset';
 import { harbourBuildings, QUAY } from '../../src/world/country/harbour';
@@ -180,7 +183,8 @@ describe('the approach from Cedar Narrows', () => {
 
   it('keeps Pender open under the gate, and shelters the walk-through arcade', () => {
     for (const b of PENDER_SHOPS) {
-      expect(w.isFree(b.minX + 1, b.minZ + 1, 0.35)).toBe(false);
+      const solid = b === PADDLERS ? b.maxZ - 0.5 : b.minZ + 1;
+      expect(w.isFree(b.minX + 1, solid, 0.35)).toBe(false);
       expect(coverAt(cover, b.minX + 1, b.minZ + 1)).toBeCloseTo(shopTop(b), 2);
     }
     for (let z = -15.5; z <= 42.5; z++) expect(w.isFree(COURT.x, z, 1.08)).toBe(true);
@@ -189,6 +193,59 @@ describe('the approach from Cedar Narrows', () => {
     expect(coverAt(cover, GATE.x, GATE.z)).toBeCloseTo(GATE.clearance);
     expect(w.isFree(GATE.x, GATE.z + GATE.main, 0.4)).toBe(false);
     expect(w.isFree(GATE.x, GATE.z, 4.8)).toBe(true);
+  });
+
+  it('walks through the open club bay, around the boat to the stereo and back outside', () => {
+    const sim = makeSim({ world: w, ambient: false, police: false });
+    const p = sim.player.pos;
+    const approach = toWorld(CLUB_FRAME, 1.15, 2);
+    teleport(sim, approach.x, approach.z);
+    expect(insideClub(p)).toBe(false);
+    const go = (yaw: number) => {
+      for (let j = 0; j < 240; j++) sim.update(1 / 60, input({ moveZ: 1, cameraYaw: yaw }));
+    };
+    go(0);
+    expect(insideClub(p)).toBe(true);
+    expect(Math.hypot(p.x - CLUB_RECEIVER.x, p.z - CLUB_RECEIVER.z)).toBeLessThan(2.6);
+    expect(p.z).toBeLessThan(CLUB_RECEIVER.z);
+    expect(coverAt(cover, p.x, p.z)).toBeGreaterThan(10);
+    const hull = toWorld(CLUB_FRAME, -2, -4);
+    expect(w.isFree(hull.x, hull.z, 0.33)).toBe(false);
+    go(Math.PI);
+    expect(insideClub(p)).toBe(false);
+    expect(p.z).toBeLessThan(PADDLERS.minZ);
+  });
+
+  it('hides the listening room at distance and moves its tuning needle in the same mesh', () => {
+    const radio = new Radio(), moving = new THREE.Group();
+    const update = buildClubhouse({ moving, clubTuning: () => radio.clubTuning });
+    expect(moving.children).toHaveLength(1);
+    const gear = moving.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    const pos = gear.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const inside = () => update(0, 0, null, { ...CLUB_RECEIVER, y: 2 });
+    radio.listenAt('club');
+    update(0, 0, null, { x: 12, y: 3, z: -400 });
+    expect(gear.visible).toBe(false);
+    expect(gear.material.map).toBeNull();
+    inside();
+    expect(gear.visible).toBe(true);
+    const version = pos.version, index = pos.updateRanges[0].start / 3;
+    const fm = [pos.getX(index), pos.getY(index), pos.getZ(index)];
+    inside();
+    expect(pos.version).toBe(version);
+    radio.tune('RIVAGE 98.9');
+    inside();
+    expect(pos.getX(index)).toBeLessThan(fm[0]);
+    radio.tune('THE BOWL 1090 AM');
+    inside();
+    expect(pos.getY(index)).toBeLessThan(fm[1]);
+    radio.tune(RADIO_OFF);
+    inside();
+    expect(pos.getZ(index)).toBeLessThan(fm[2]);
+    update(0, 0, null, { x: -3608, y: 3, z: 308 });
+    expect(gear.visible).toBe(false);
+    gear.material.dispose();
+    gear.geometry.dispose();
   });
 
   it('serves the posted prices at both Pender windows on staffed shifts', () => {

@@ -70,6 +70,7 @@ import { WestwindView } from './westwind';
 import { JuniperView } from './country/lastSailing';
 import { OffshoreView } from './offshore';
 import { CountryView } from './country';
+import type { DialMark } from '../audio/radio';
 import { PropsView } from './props';
 import { Rain, SOFTWARE_RAIN_DROPS } from './rain';
 import { RegattaView } from './regatta';
@@ -286,6 +287,7 @@ export class GameRenderer {
   props!: PropsView;
   onSwimContact?: SwimContact;
   radioStation?: () => string;
+  clubTuning?: () => DialMark | undefined;
   onTreeLanding?: (x: number, y: number, z: number, scale: number) => void;
   streetLighting!: StreetLighting;
   readonly crowd = new CrowdView();
@@ -519,6 +521,7 @@ export class GameRenderer {
     }
     yield 0.2;
     this.country = new CountryView(world, this.city, this.props.windUniforms, this.software, this.env.sea, this.props.roadside, true);
+    this.country.clubTuning = () => this.clubTuning?.();
     for (const done of this.country.building) yield 0.2 + 0.08 * done;
     this.cameraCtl.lookout.head = this.country.moving.getObjectByName('kestrel-scope-head');
     this.cameraCtl.lookout.opalHead = this.country.moving.getObjectByName('opal-scope-head');

@@ -3,6 +3,7 @@ import { boot, newGame, type Api } from './helpers';
 import { WEST_END } from '../../src/sim/westEnd';
 import { HARBOUR_FRONT, QUAY } from '../../src/world/country/downtown';
 import { RIVET_Z } from '../../src/world/country/westCity';
+import { CLUB_FRAME, CLUB_RECEIVER, PADDLERS } from '../../src/world/country/pender';
 import { PAVILION, RAVEN_BOX } from '../../src/world/country/raven';
 
 test('save at the hotel, return on foot, then find the entire park with the mist off', async ({ page }) => {
@@ -48,5 +49,36 @@ test('save at the hotel, return on foot, then find the entire park with the mist
     await page.mouse.move(pt.x, pt.y);
     await expect(page.locator('.map-tip')).toContainText(text);
   }
+  expect(errors).toEqual([]);
+});
+
+test('walk into Paddlers Club, change the house station and leave the music inside', async ({ page }, info) => {
+  const errors = await boot(page, '/?intro=0', { plan: 'city' });
+  await newGame(page);
+  await page.evaluate(({ x, z }) => {
+    const g = (window as Api).__gta7;
+    g.sim.ambient = false;
+    g.setTime(17);
+    g.place(x, z, 0);
+    g.game.renderer.cameraCtl.reset(g.sim);
+    g.setCamera(0, -0.07);
+  }, { x: CLUB_FRAME.x - 1.15, z: PADDLERS.minZ - 2.5 });
+  const receiver = () => page.evaluate(() => {
+    const r = (window as Api).__gta7.game.audio.radio;
+    return { playing: r.playing, club: r.inClub, car: r.inVehicle, name: r.stationName };
+  });
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(z => (window as Api).__gta7.sim.player.pos.z > z, CLUB_RECEIVER.z - 1.48);
+  await page.keyboard.up('KeyW');
+  await expect.poll(receiver).toEqual({ playing: true, club: true, car: false, name: '海風電台 100.7' });
+  await expect(page.locator('.hud .prompt')).toContainText('clubhouse radio');
+  await page.screenshot({ path: info.outputPath('club.png') });
+  await page.keyboard.press('KeyE');
+  await page.locator('.tuner [data-station="RIVAGE 98.9"]').click();
+  await expect.poll(receiver).toEqual({ playing: true, club: true, car: false, name: 'RIVAGE 98.9' });
+  await page.keyboard.down('KeyS');
+  await page.waitForFunction(z => (window as Api).__gta7.sim.player.pos.z < z, PADDLERS.minZ - 0.4);
+  await page.keyboard.up('KeyS');
+  await expect.poll(receiver).toEqual({ playing: false, club: false, car: false, name: 'RADIO OFF' });
   expect(errors).toEqual([]);
 });

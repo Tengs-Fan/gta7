@@ -46,6 +46,8 @@ import { buildBridge } from './bridge';
 import { buildWestPlaza } from './westPlaza';
 import { buildServiceBays } from './serviceBays';
 import { buildHarbour } from './harbour';
+import { buildClubhouse } from './paddlers';
+import type { DialMark } from '../../audio/radio';
 import { buildMeridian } from './meridian';
 import { buildHall } from './tideglassHall';
 import { Campfire } from './campfire';
@@ -102,6 +104,7 @@ export class CountryView {
   readonly group = new THREE.Group();
   /** What moves or follows the camera (the crops round it, the windpump's wheel): no cells. */
   readonly moving = new THREE.Group();
+  clubTuning?: () => DialMark | undefined;
   /** The reflector posts along the roads, whose glows the renderer asks for each frame. */
   reflectors!: Reflectors;
   private readonly visibility = new StaticVisibility();
@@ -180,6 +183,7 @@ export class CountryView {
     if (world.layout.plan.name === 'lakefront') {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
       buildHarbour(this);
+      this.animated.push(buildClubhouse(this));
       yield 0.43;
       this.animated.push(buildMeridian(this));
       this.animated.push(buildWestPlaza(this), buildLakeMail(this), buildMailRound(this), buildCountryLetters(this));

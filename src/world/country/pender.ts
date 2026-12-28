@@ -2,6 +2,7 @@
 // share a pedestrian courtyard. The southern portal spans the live road.
 import type { StaticGrid } from '../colliders';
 import { CURB_H } from '../constants';
+import { frameAt, localX, localZ, toWorld } from '../frame';
 import { addProp, type CityLayout, type Rect } from '../layout';
 
 export const GATE = { x: -3286, z: 35, clearance: 6.55, main: 6.25, wing: 10.1 };
@@ -38,6 +39,31 @@ shop(-3296, 12.2, 47.5, -12.5, 3, '日新百貨', 'YAT SUN GOODS');
 shop(-3283.5, 12.4, 47.5, -12.4, 4, '美都照相', 'METRO PHOTO');
 shop(-3270.8, 13, 47.5, -12.25, 3, '龍舟會館', 'PADDLERS CLUB');
 
+// The clubhouse faces north. Use the same local plan as the shop renderer,
+// with the door at z = 0 and the far wall at negative z.
+export const PADDLERS = PENDER_SHOPS[11]!;
+export const CLUB_FRAME = frameAt(0, 0, (PADDLERS.minX + PADDLERS.maxX) / 2, PADDLERS.minZ, Math.PI);
+export const CLUB_BACK = -11.2;
+export const CLUB_TOP = 3.84;
+export const CLUB_DOOR = 3.1;
+const half = (PADDLERS.maxX - PADDLERS.minX) / 2;
+export const CLUB_WALLS: Rect[] = [
+  { minX: -half, minZ: PADDLERS.minZ - PADDLERS.maxZ, maxX: half, maxZ: CLUB_BACK },
+  { minX: -half, minZ: CLUB_BACK, maxX: -6, maxZ: 0 },
+  { minX: 6, minZ: CLUB_BACK, maxX: half, maxZ: 0 },
+  { minX: -6, minZ: -0.47, maxX: -CLUB_DOOR, maxZ: -0.32 },
+  { minX: CLUB_DOOR, minZ: -0.47, maxX: 6, maxZ: -0.32 },
+];
+export const RADIO_DESK = { minX: 0.38, minZ: -9.86, maxX: 4.95, maxZ: -8.81 };
+export const DRAGON_X = -2;
+export const CLUB_RECEIVER = toWorld(CLUB_FRAME, (RADIO_DESK.minX + RADIO_DESK.maxX) / 2, RADIO_DESK.maxZ);
+
+export function insideClub(p: { x: number; y: number; z: number }): boolean {
+  if (p.z < PADDLERS.minZ || p.z > PADDLERS.minZ - CLUB_BACK || p.y >= CLUB_TOP) return false;
+  const z = localZ(CLUB_FRAME, p.x, p.z);
+  return Math.abs(localX(CLUB_FRAME, p.x, p.z)) < (z > -0.47 ? CLUB_DOOR : 6);
+}
+
 export const PENDER_CAFE = [PENDER_SHOPS[0]!, PENDER_SHOPS[3]!].map(b => {
   const x = (b.minX + b.maxX) / 2, z = b.maxZ + 1.05;
   return {
@@ -51,7 +77,17 @@ export const COURT_ROOFS = [-6, 15.5].map(z => ({ minX: COURT.x - 7.35, maxX: CO
 export const shopTop = (b: Shop) => 5.3 + b.floors * 3.12;
 
 export function addPender(grid: StaticGrid) {
-  for (const b of PENDER_SHOPS) grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, 0, shopTop(b), 'building');
+  for (const b of PENDER_SHOPS) {
+    grid.addBox(b.minX, b.minZ, b.maxX, b.maxZ, b === PADDLERS ? CLUB_TOP : 0, shopTop(b), 'building');
+  }
+  for (const wall of CLUB_WALLS) grid.addPlanBox(CLUB_FRAME, wall, 0, CLUB_TOP, 'building');
+  const solid = (minX: number, minZ: number, maxX: number, maxZ: number, h: number) =>
+    grid.addPlanBox(CLUB_FRAME, { minX, minZ, maxX, maxZ }, CURB_H, h, 'wall');
+  grid.addPlanBox(CLUB_FRAME, { minX: -CLUB_DOOR, minZ: -0.45, maxX: CLUB_DOOR, maxZ: 0 }, 3.25, CLUB_TOP, 'wall');
+  solid(DRAGON_X - 0.94, -10.21, DRAGON_X + 0.94, -2.95, 1.32);
+  solid(DRAGON_X - 0.56, -2.95, DRAGON_X + 0.56, -1.45, 2.06);
+  solid(5.34, -7.66, 6, -2.68, 1.03);
+  grid.addPlanBox(CLUB_FRAME, RADIO_DESK, CURB_H, 1.64, 'wall');
   for (const { stand: s, canopy: c } of PENDER_CAFE) {
     grid.addBox(s.minX, s.minZ, s.maxX, s.maxZ, CURB_H, 1.24, 'wall');
     grid.addBox(c.minX, c.minZ, c.maxX, c.maxZ, 3.3, 3.69, 'wall');

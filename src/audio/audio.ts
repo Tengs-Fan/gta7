@@ -26,6 +26,7 @@ import { rectCentre } from '../world/frame';
 import { LAKE_CENTRE } from '../world/country';
 import { inCrown, OPAL_LAKE } from '../world/country/crown';
 import { atGrottoMouth, grottoDepth } from '../world/country/grotto';
+import { insideClub } from '../world/country/pender';
 import { TIDEGLASS } from '../world/country/inlet';
 import { quarterAge, STEAM_CLOCK } from '../world/country/steamClock';
 import { isKestrel, LODGE } from '../world/country/kestrel';
@@ -1593,7 +1594,9 @@ export class AudioEngine {
     this.radio.setScene(sim.clock.hours, sim.weather.state.kind, !inGame || this.me(sim).down);
     const at = inGame && !pv ? this.me(sim).character.pos : null;
     const passenger = live?.cedarLoop && live.passengers[0] === this.me(sim).character;
-    const receiver = live && !rails && !passenger ? live.id : at && sim.world.places.home?.contains(at.x, at.z) ? 'home' : null;
+    const receiver = live && !rails && !passenger ? live.id :
+      at && sim.world.places.home?.contains(at.x, at.z) ? 'home' :
+      at && sim.world.layout.plan.name === 'lakefront' && insideClub(at) ? 'club' : null;
     const privateCar = live?.spec.class === 'car' && !live.spec.police &&
       live.kind !== 'bus' && live.kind !== 'ambulance' && live.kind !== 'firetruck';
     this.radio.listenAt(receiver, privateCar);

@@ -69,6 +69,25 @@ describe('radio stations', () => {
     expect(r.stationName).toBe(RADIO_OFF);
   });
 
+  it('keeps the listening room, the flat and the car on separate presets', () => {
+    const r = new Radio();
+    r.listenAt('club');
+    expect(r.inClub).toBe(true);
+    expect(r.inVehicle).toBe(false);
+    expect(r.stationName).toBe('海風電台 100.7');
+    r.tune('RIVAGE 98.9');
+    r.listenAt('home');
+    expect(r.inClub).toBe(false);
+    expect(r.stationName).toBe(RADIO_OFF);
+    r.listenAt(51);
+    r.tune('月光電台 95.3');
+    r.listenAt('club');
+    expect(r.stationName).toBe('RIVAGE 98.9');
+    r.resetReceivers();
+    r.listenAt('club');
+    expect(r.stationName).toBe('海風電台 100.7');
+  });
+
   it('run up the dial in frequency order, FM before AM, the talk stations last, with short tag lines and voiced idents', () => {
     const dial = STATIONS.map((s) => {
       const [, f, am] = /(\d+(?:\.\d+)?)( AM)?$/.exec(s.name)!;

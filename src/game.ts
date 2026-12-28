@@ -1,6 +1,7 @@
 // Top-level game: owns the world, the current simulation, the renderer, input,
 // HUD, menus and audio, and runs the frame loop.
 
+import { CLUB_RECEIVER } from './world/country/pender';
 import { TitleTour } from './render/titleTour';
 import { beginOpening, openingRings } from './sim/missions/opening';
 import { AudioEngine } from './audio/audio';
@@ -233,6 +234,7 @@ export class Game {
     this.autoTier = parts.autoTier;
     this.renderer = parts.renderer;
     this.renderer.radioStation = () => this.audio.radio.stationName;
+    this.renderer.clubTuning = () => this.audio.radio.clubTuning;
     this.renderer.crowd.boarding.onBusDoor = (v, cue) => this.audio.busEntrance(v, cue);
     this.renderer.crowd.busExit.onStep = (v, cue) => this.audio.busEntrance(v, cue);
     this.renderer.onTreeLanding = (x, y, z, scale) => this.audio.treeLanding(x, y, z, scale);
@@ -362,7 +364,7 @@ export class Game {
           : 'Start a new game? All three slots hold a save: this game will not autosave until you save it at the safehouse and choose a slot.';
       },
       resume: this.guard(() => this.resume()),
-      carRadio: () => this.audio.radio.inVehicle ? this.audio.radio : undefined,
+      carRadio: () => this.audio.radio.inVehicle || this.audio.radio.inClub ? this.audio.radio : undefined,
       photo: () => {
         const session = this.renderer.beginPhoto();
         const visible = this.hud.visible;
@@ -888,8 +890,22 @@ export class Game {
     this.dialSerial = radio.dialSerial;
     if (radio.songSerial === this.songSerial && !entering) return;
     this.songSerial = radio.songSerial;
-    if (radio.playing || (entering && radio.inVehicle && radio.tuned))
-      this.hud.showRadio(radio.stationName, radio.nowPlaying, entering && radio.inVehicle);
+    const showDial = entering && (radio.inVehicle || radio.inClub);
+    if (radio.playing || (showDial && radio.tuned))
+      this.hud.showRadio(radio.stationName, radio.nowPlaying, showDial);
+  }
+
+  // Listening is local to this player, even in a shared room.
+  private atClubReceiver(): boolean {
+    if (!this.audio.radio.inClub) return false;
+    const me = playerOf(this.view, this.localPlayerId);
+    const { x, z } = me.character.pos;
+    return me.character.state === 'normal' && !me.down && !me.controlLock &&
+      Math.hypot(x - CLUB_RECEIVER.x, z - CLUB_RECEIVER.z) < 2.6;
+  }
+
+  private radioDialPressed(fi: FrameInput): boolean {
+    return (!!fi.ui.radioDial && this.audio.radio.inVehicle) || (fi.player.interact && this.atClubReceiver());
   }
 
   /** The knob of the radio in the player's flat: on, then from station to station, then off. */
@@ -987,7 +1003,7 @@ export class Game {
       this.keyScreen = { screen: this.menus.top, press: this.input.screenKeyPress };
       return;
     }
-    if (fi.ui.radioDial && this.audio.radio.inVehicle) {
+    if (this.radioDialPressed(fi)) {
       this.suspendPlay();
       this.menus.showDial();
       return;
@@ -1060,7 +1076,7 @@ export class Game {
     const me = sim.players[this.localPlayerId]!;
     this.hud.device = fi.device;
     this.hud.dashboard = this.renderer.dashboardVisible;
-    this.hud.update(dt, sim, cam.yaw, aiming, sim.interactions.prompt(me), this.renderer.time, sim.activities.jobPrompt(me));
+    this.hud.update(dt, sim, cam.yaw, aiming, this.atClubReceiver() ? 'Press E to tune the clubhouse radio' : sim.interactions.prompt(me), this.renderer.time, sim.activities.jobPrompt(me));
     this.exportList.update(sim, this.localPlayerId);
     this.updateCalls(dt, fi.device);
     const down = sim.deathKind;
@@ -1230,7 +1246,7 @@ export class Game {
     } else if (fi.ui.map) {
       this.openMap();
       this.keyScreen = { screen: this.menus.top, press: this.input.screenKeyPress };
-    } else if (fi.ui.radioDial && this.audio.radio.inVehicle) {
+    } else if (this.radioDialPressed(fi)) {
       this.suspendPlay();
       this.menus.showDial();
     } else if (fi.ui.phone) {
@@ -1270,7 +1286,7 @@ export class Game {
     this.hud.device = fi.device;
     this.hud.dashboard = this.renderer.dashboardVisible;
     this.hud.menuOpen = this.menus.open || this.netStatus.open;
-    this.hud.update(dt, m, cam.yaw, aiming, this.mpOverlay.inRace ? null : m.interactions.prompt(me), this.renderer.time);
+    this.hud.update(dt, m, cam.yaw, aiming, this.mpOverlay.inRace ? null : this.atClubReceiver() ? 'Press E to tune the clubhouse radio' : m.interactions.prompt(me), this.renderer.time);
     this.mpOverlay.update(dt, m, cam.camera, m.tick, this.menus.open || this.netStatus.open);
     const watching = m.slot < 0 && live;
     const followed = watching ? m.players.find((x) => x.slot === 0) : undefined;

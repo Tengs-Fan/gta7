@@ -21,6 +21,7 @@ export const wallPrint = (x0: number, x1: number): Cell =>
 export const GATE_PANEL: Cell = [0, 1088, 512, 160];
 export const ARCADE_SIGN: Cell = [0, 1248, 512, 84];
 export const SIDE_PANEL: Cell = [0, 1332, 512, 136];
+export const RECEIVER_PANEL: Cell = [768, 1203, 256, 92];
 export const BRICK: Cell = [512, 1088, 256, 208];
 export const sash = (i: number): Cell => [768 + i * 64, 1088, 64, 113];
 export const banner = (i: number): Cell => [512 + (i % 8) * 64, 1296, 64, 240];
@@ -193,6 +194,18 @@ function paint(c: CanvasRenderingContext2D, glow: boolean) {
   word('PENDER COURT', 344, 1294, 248, 39, cream);
   word('海 風 電 台', 256, 1377, 430, 56, amber, han);
   word('SEA BREEZE FM    100.7', 256, 1432, 434, 39, cream);
+
+  // A tuning scale below the sash windows, in the same lit sheet.
+  box(768, 1203, 256, 92, glow ? '#112326' : '#09282a');
+  word('FM', 788, 1225, 26, 20, amber);
+  word('AM', 788, 1272, 26, 20, amber);
+  for (const n of [88, 92, 96, 100, 104, 108]) word(String(n), 815 + 188 * (n - 87.5) / 20.5, 1224, 28, 19, cream);
+  for (const n of [530, 800, 1100, 1400, 1700]) word(String(n), 815 + 188 * (n - 530) / 1170, 1275, 32, 19, cream);
+  for (let i = 0; i <= 40; i++) {
+    const h = i % 5 ? 5 : 12;
+    box(815 + 4.7 * i, 1248 - h, 1.4, 2 * h, '#e5c899');
+  }
+  box(812, 1247, 196, 1.6, amber);
   for (const i of [0, 1]) {
     const [x, y, w, h] = menu(i);
     box(x, y, w, h, '#1b3835');
@@ -201,9 +214,10 @@ function paint(c: CanvasRenderingContext2D, glow: boolean) {
 }
 
 export function penderArt() {
-  const [page, c] = canvas(W, H), [lit, l] = canvas(W / 4, H / 4);
+  // Keep the fine type on the dial and the vertical signs readable after dark.
+  const [page, c] = canvas(W, H), [lit, l] = canvas(W / 2, H / 2);
   paint(c, false);
-  l.scale(0.25, 0.25);
+  l.scale(0.5, 0.5);
   paint(l, true);
   return [toTexture(page, true, false), toTexture(lit, true, false)] as const;
 }

@@ -176,6 +176,15 @@ export const STATIONS: readonly StationDef[] = [
 /** AZUR TALK's place on the dial: the talk station the tools act on while no talk station is tuned. */
 const AZUR = STATIONS.findIndex((s) => s.talk === AZURA_FORMAT);
 export const RADIO_OFF = 'RADIO OFF';
+/** The printed FM and AM bands on the dash and the clubhouse receiver. */
+export const DIAL = STATIONS.map(station => {
+  const am = !!station.talk?.am;
+  const value = parseFloat(station.name.match(/[\d.]+(?: AM)?$/)![0]);
+  return { am, value, fraction: am ? (value - 530) / 1170 : (value - 87.5) / 20.5 };
+});
+export type DialMark = typeof DIAL[number];
+const CLUB_STATION = STATIONS.findIndex(station => station.style === seaBreeze);
+type Receiver = number | 'home' | 'club' | null;
 
 /** The previous owner's dial. Draw once per car from a separate seed, so
  * changing songs or the order of boarding can't change another car's taste. */
@@ -239,10 +248,11 @@ export class Radio {
   private kit!: Kit;
   private index = STATIONS.length;
   private homeIndex = STATIONS.length;
+  private clubIndex = CLUB_STATION;
   private readonly presets = new Map<number, number>();
   /** A car whose previous owner listened to talk has no songSerial change to show on the HUD. */
   dialSerial = 0;
-  private receiver: number | 'home' | null = null;
+  private receiver: Receiver = null;
   private active = false;
   private paused = false;
   private nextTime = 0;
@@ -485,11 +495,14 @@ export class Radio {
 
   /** One audio graph, independent dials. A bike or a service vehicle has no previous owner's preset.
    * An explicit switch to OFF is a preset too. Only retuned cars need an entry in the map. */
-  listenAt(receiver: number | 'home' | null, privateCar = true): void {
+  listenAt(receiver: Receiver, privateCar = true): void {
     if (this.receiver === receiver) return;
     this.receiver = receiver;
     if (typeof receiver === 'number') {
       this.index = this.presets.get(receiver) ?? (privateCar ? ownerPreset(receiver, this.seed) : STATIONS.length);
+      this.dialSerial++;
+    } else if (receiver === 'club') {
+      this.index = this.clubIndex;
       this.dialSerial++;
     } else this.index = receiver === 'home' ? this.homeIndex : STATIONS.length;
     this.switched(false);
@@ -498,7 +511,16 @@ export class Radio {
   resetReceivers(): void {
     this.listenAt(null);
     this.homeIndex = STATIONS.length;
+    this.clubIndex = CLUB_STATION;
     this.presets.clear();
+  }
+
+  get clubTuning(): DialMark | undefined {
+    return DIAL[this.clubIndex];
+  }
+
+  get inClub(): boolean {
+    return this.receiver === 'club';
   }
 
   get inVehicle(): boolean {
@@ -524,6 +546,7 @@ export class Radio {
     this.index = index;
     if (typeof this.receiver === 'number') this.presets.set(this.receiver, index);
     else if (this.receiver === 'home') this.homeIndex = index;
+    else if (this.receiver === 'club') this.clubIndex = index;
     this.switched();
     return this.stationName;
   }
@@ -731,7 +754,8 @@ export class Radio {
     const talk = this.talkTuned;
     if (want !== this.active) {
       this.active = want;
-      this.out.gain.setTargetAtTime(want ? RADIO_LEVEL : 0, t, want ? 0.3 : 0.15);
+      const level = this.inClub ? RADIO_LEVEL * 0.65 : RADIO_LEVEL;
+      this.out.gain.setTargetAtTime(want ? level : 0, t, want ? 0.3 : 0.15);
       if (want) {
         this.nextTime = t + 0.08;
         if (!this.song && STATIONS[this.index]!.style) this.startSong();

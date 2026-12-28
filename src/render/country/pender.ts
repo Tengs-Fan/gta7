@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COURT, COURT_ROOFS, GATE, PENDER_CAFE, PENDER_SHOPS, shopTop, type Shop } from '../../world/country/pender';
+import { CLUB_BACK, CLUB_TOP, CLUB_WALLS, COURT, COURT_ROOFS, GATE, PADDLERS, PENDER_CAFE, PENDER_SHOPS, shopTop, type Shop } from '../../world/country/pender';
 import { CURB_H } from '../../world/constants';
 import { frameAt, type Frame } from '../../world/frame';
 import { GeoBuilder, type RGB, scaleRgb } from '../geo';
@@ -8,7 +8,8 @@ import { prism } from '../city/rooftops';
 import { radialTexture } from '../textures/misc';
 import type { CountryView } from './index';
 import { boxC, face, type V } from './parts';
-import { ARCADE_SIGN, BRICK, GATE_PANEL, PENDER_PAINT, SIDE_PANEL, banner, fascia, goods, menu, penderArt, region, sash, wallPrint } from './penderArt';
+import { LAMP_ROWS, LAMP_SPACING } from './paddlers';
+import { ARCADE_SIGN, BRICK, GATE_PANEL, PENDER_PAINT, RECEIVER_PANEL, SIDE_PANEL, banner, fascia, goods, menu, penderArt, region, sash, wallPrint } from './penderArt';
 
 const paper: RGB = [1, 1, 1], amber: RGB = [1, 0.48, 0.08], coral: RGB = [0.91, 0.084, 0.02];
 const vermilion: RGB = [0.46, 0.034, 0.015], green: RGB = [0.018, 0.119, 0.094];
@@ -129,6 +130,38 @@ class Pender {
     this.stand(frameAt(0, 0, GATE.x, GATE.z, -Math.PI / 2));
   }
 
+  // The clubhouse uses the same brick, marquee and lantern batches as the
+  // street. Its hand-painted rear wall is the inside of the regatta mural.
+  clubhouse() {
+    const g = this.shell;
+    for (const wall of CLUB_WALLS) boxC(g, wall.minX, 0, wall.minZ, wall.maxX, CLUB_TOP, wall.maxZ, green);
+    for (const x of [-3.02, 3.02]) {
+      boxC(g, x - 0.12, 0, -0.55, x + 0.12, 3.3, 0.1, vermilion);
+      for (const y of [0.29, 2.89, 3.09]) boxC(g, x - 0.138, y, -0.57, x + 0.138, y + 0.08, 0.12, brass);
+      this.lantern(x * 0.83, 2.99, 0.44, 0.32);
+    }
+    boxC(g, -3.09, 3.25, -0.5, 3.09, 3.33, 0.06, brass, true);
+    this.sign(wallPrint(-3296, -3257.8), -2.83, 1.36, CLUB_BACK + 0.038, 5.9, 1.89);
+    this.sign(SIDE_PANEL, 2.67, 2.04, CLUB_BACK + 0.12, 4.98, 1.31);
+    this.sign(RECEIVER_PANEL, 2.67, 1.245, -8.858, 1.42, 0.47);
+    for (const z of LAMP_ROWS) {
+      for (const x of LAMP_SPACING) {
+        prism(g, x, z, 0.018, 0.018, 3.42, 3.62, 5, charcoal);
+        this.lantern(x, 3.14, z, 0.276);
+        this.pool(x, z, 4.4, 4.8, [0.136, 0.071, 0.017]);
+      }
+    }
+    // Club colours and race pennants above the boat.
+    for (let j = 0; j < 10; j++) {
+      const z = -1.18 - 1.015 * j, u = -5.67;
+      const tint = [amber, paper, coral][j % 3];
+      face(this.print, [u, 1.85, z + 0.374], [u, 1.85, z - 0.374], [u, 2.91, z - 0.374], [u, 2.91, z + 0.374],
+        [1, 0, 0], tint, region(banner(j)));
+      tube(g, [u, 2.944, z - 0.45], [u, 2.944, z + 0.45], 0.027, 0.027, 5, brass);
+    }
+    this.pool(0, -0.9, 6, 4.1, [0.21, 0.118, 0.045]);
+  }
+
   shop(b: Shop) {
     const g = this.shell, w = b.maxX - b.minX, d = b.maxZ - b.minZ, h = shopTop(b);
     const r = w / 2, id = b.index;
@@ -138,12 +171,15 @@ class Pender {
     const windows = w < 9 ? 3 : 4;
     // Keep all ground floor openings behind the piers. Reveal the shelf backs
     // through the front, with a mullion, sill and lintel in front of the glass.
-    boxC(g, -r, 0, -d, r, h - 0.54, -0.41, scaleRgb(stone, 0.64));
+    const club = b === PADDLERS;
+    boxC(g, -r, club ? CLUB_TOP : 0, -d, r, h - 0.54, -0.41, scaleRgb(stone, 0.64), club);
+    if (club) this.clubhouse();
     this.sign(BRICK, 0, 4.72, -0.065, w, h - 4.72, 1, stone);
     for (let j = 0; j <= windows; j++) {
+      if (club && j === 2) continue;
       const x = w * (j / windows - 0.5);
       boxC(g, Math.max(-r, x - 0.095), 0.1, -0.46, Math.min(r, x + 0.095), 3.48, 0, paint);
-      if (j === windows) continue;
+      if (j === windows || (club && j === 1)) continue;
       const u = x + w / windows / 2, span = w / windows - 0.19;
       if (j === 0) {
         boxC(g, u - span / 2, 0, -0.42, u + span / 2, 3.45, -0.15, paint);
@@ -236,7 +272,7 @@ class Pender {
         boxC(g, u - 0.34, 3.13, z - 1.63, u + 0.34, 3.3, z + 1.63, paint, true);
       }
     }
-    if (id === 11) {
+    if (club) {
       boxC(g, -4.91, 7.43, 0.08, 4.91, 10.15, 1.25, charcoal, true);
       this.sign(SIDE_PANEL, 0, 7.53, 1.27, 9.5, 2.52);
     }
