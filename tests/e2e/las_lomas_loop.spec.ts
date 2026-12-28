@@ -1,6 +1,5 @@
-// The Les Collines Loop head to head: two clients join a room by URL, one opens the loop from the pause menu's STREET RUNS,
-// the other joins, both hold W off the grid at GO, west down Maple Ave and through the causeway gate at Harbor Blvd,
-// with Dry Creek's junction held green for them on the server. The server listens on GTA7_MP_PORT (default 4210).
+// Two clients join a room by URL, start a race from the pause menu and drive
+// off the grid with W. Both clients must see the server credit both racers.
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
@@ -10,7 +9,6 @@ import { boot, type Api } from './helpers';
 
 const MP_PORT = Number(process.env.GTA7_MP_PORT ?? 4210);
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../..');
-const ROOM = 'e2e-laslomas';
 let server: ChildProcess | null = null;
 
 test.beforeAll(async () => {
@@ -55,9 +53,12 @@ async function raceMenu(page: Page, id: string): Promise<void> {
 
 const race = (page: Page) => page.evaluate(() => (window as Api).__gta7.net.room().state?.race);
 
-test('races the Les Collines Loop head to head through the causeway gate', async ({ browser, page }) => {
+for (const [id, title, target] of [
+  ['laslomas', 'races the Les Collines Loop head to head through the causeway gate', 2],
+  ['harbour', 'starts Harbour Lights two abreast and drives under Pender Gate', 1],
+] as const) test(title, async ({ browser, page }, info) => {
   test.setTimeout(240_000);
-  const url = (name: string) => `/?intro=0&mp=1&server=127.0.0.1:${MP_PORT}&room=${ROOM}&name=${name}`;
+  const url = (name: string) => `/?intro=0&mp=1&server=127.0.0.1:${MP_PORT}&room=e2e-${id}&name=${name}`;
   const errorsA = await boot(page, url('Ann'));
   const ctx = await browser.newContext();
   const pageB = await ctx.newPage();
@@ -66,24 +67,35 @@ test('races the Les Collines Loop head to head through the causeway gate', async
   await page.waitForFunction(() => (window as Api).__gta7.net.players().length === 2);
 
   // A opens the loop, B joins, A starts it.
-  await raceMenu(page, 'race-open-laslomas');
+  await raceMenu(page, `race-open-${id}`);
   await pageB.waitForFunction(() => (window as Api).__gta7.net.room().state?.race?.stage === 'lobby');
-  expect((await race(pageB)).courseId).toBe('laslomas');
+  expect((await race(pageB)).courseId).toBe(id);
   await raceMenu(pageB, 'race-join');
   await page.waitForFunction(() => (window as Api).__gta7.net.room().state?.race?.entrants.length === 2);
   await raceMenu(page, 'race-start');
   for (const p of [page, pageB]) await p.waitForFunction(() => (window as Api).__gta7.net.room().state?.race?.stage === 'racing', null, { timeout: 15_000 });
 
-  // Both hold W: Maple Ave's last junction, then Harbor Blvd's, where the Maple Causeway leaves for the county.
+  // On the west coast both drivers fit on the eastbound side of the street.
+  if (id === 'harbour') {
+    const read = (p: Page) => p.evaluate(() => (window as Api).__gta7.net.local().vehicle);
+    const [a, b] = await Promise.all([read(page), read(pageB)]);
+    expect(a.x).toBeCloseTo(b.x, 1);
+    expect(a.x).toBeLessThan(-3286);
+    await expect(page.locator('.mp-feed-line.race')).toHaveCount(0);
+    expect(Math.abs(a.z - b.z)).toBeCloseTo(2.5, 1);
+    expect((await race(page)).entrants.every((e: Api) => e.gate === 0)).toBe(true);
+    await page.screenshot({ path: info.outputPath('pender-start.png') });
+  }
+  // Both courses start on a straight, with the first hairpin just beyond Cedar's gate.
   await page.keyboard.down('KeyW');
   await pageB.keyboard.down('KeyW');
   try {
     for (const p of [page, pageB]) {
-      await p.waitForFunction(() => {
+      await p.waitForFunction((count) => {
         const g = (window as Api).__gta7;
         const me = g.net.room().state?.race?.entrants.find((e: Api) => e.playerId === g.net.state().playerId);
-        return (me?.gate ?? 0) >= 2;
-      }, null, { timeout: 60_000 });
+        return (me?.gate ?? 0) >= count;
+      }, target, { timeout: 60_000 });
     }
   } finally {
     await page.keyboard.up('KeyW');
@@ -91,9 +103,10 @@ test('races the Les Collines Loop head to head through the causeway gate', async
   }
   const r = await race(page);
   expect(r.entrants.map((e: Api) => e.status)).toEqual(['racing', 'racing']);
-  for (const e of r.entrants) expect(e.gate).toBeGreaterThanOrEqual(2);
+  for (const e of r.entrants) expect(e.gate).toBeGreaterThanOrEqual(target);
   const car = await page.evaluate(() => (window as Api).__gta7.net.local().vehicle);
-  expect(car.x).toBeLessThan(-440);
+  if (id === 'harbour') expect(car.x).toBeGreaterThan(-3260);
+  else expect(car.x).toBeLessThan(-440);
   expect(appErrors(errorsA)).toEqual([]);
   expect(appErrors(errorsB)).toEqual([]);
   await ctx.close();

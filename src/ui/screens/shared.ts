@@ -22,7 +22,10 @@ export interface MenuHost {
   newGame(): void;
   /** Start the standalone driving challenge from the title screen. */
   startStreetRun?(id?: string): void;
-  streetRunCourses?(): Array<{ id: string; title: string; description: string; best?: number; medals?: StreetRunMedalTimes; distance?: number; reward?: number }>;
+  streetRunCourses?(): Array<{
+    id: string; title: string; description: string; best?: number; medals?: StreetRunMedalTimes; distance?: number; reward?: number;
+    outline?: readonly { x: number; z: number }[]; gates?: number; bonus?: boolean;
+  }>;
   /** Loads a save: slot `slot`, or the current slot when absent. */
   continueGame(slot?: number): void;
   resume(): void;
@@ -144,6 +147,8 @@ export class ButtonList {
   readonly el = h('div', 'menu');
   private buttons: HTMLButtonElement[] = [];
   private sel = 0;
+  /** Keep a preview in sync with pointer, focus and gamepad navigation. */
+  onSelect?: (index: number) => void;
 
   /** `initial`: the item selected at first, or the first enabled one after it (else the first enabled one). */
   /** `detail`: an extra element inside the button (after the label); its text joins the accessible description. */
@@ -184,6 +189,7 @@ export class ButtonList {
     this.sel = i;
     this.buttons.forEach((b, k) => b.classList.toggle('sel', k === i));
     this.buttons[i]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    this.onSelect?.(i);
   }
 
   move(d: number): void {

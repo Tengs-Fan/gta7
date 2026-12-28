@@ -40,7 +40,7 @@ Reduced Motion holds your selected view.
 The tour runs separately from your save and leaves the discovery map untouched.
 
 Choose NEW GAME on the title screen: a bus lets you off outside the safehouse (Space skips it), and Mama Lou calls with your first job: steal a car (walk up to one and press F) and drive it into her garage in the Docks, following the route on the radar.
-Choose STREET RUN for an immediate drive in a Nightjar GT and a choice of three timed courses.
+Choose **Street Run → Harbour Lights** to start in Cedar Harbour at dusk with a full tank or battery. Take the first left hairpin after Pender Gate or press **T** (D-pad down) to leave the run and explore in your Nightjar GT.
 Progress stays in this browser: the game autosaves after every mission passed and street run finished, E at the safehouse saves, and CONTINUE on the title screen picks up from there.
 To play with friends on your network, run the optional multiplayer server (see [Multiplayer](#multiplayer-optional)).
 
@@ -379,7 +379,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   It keeps up with you at any pace, sprinting opens the lens a little, and it has a little weight as you set off, stop and turn, without bob or roll.
   With a wall or a car behind you the camera draws in toward your shoulder at your own pitch and slides along the wall as you turn the view, aiming or not (the crosshair stays where the drawn view points; the sniper scope is still your eye); getting into or out of a vehicle, it swings round to the chase camera and back.
   Swim in deep water: there is no drowning, but no shooting, weapon switching or getting into cars either.
-- **Street runs.** Four repeatable timed courses with a launch countdown, ordered checkpoints, turn directions, bronze/silver/gold medals, cash payouts and saved personal bests. Take the fast avenues of Maple Rush, the long coastal sweep of Coastline Circuit, the tight corners of Dockside Switchback, twice over the canal, or the Les Collines Loop, 3 km out over the causeway, round the county's highway and home over the Southgate Bridge.
+- **Street runs.** Five repeatable timed courses with a launch countdown, ordered checkpoints, turn directions, bronze/silver/gold medals, cash payouts and saved personal bests. Take the fast avenues of Maple Rush, the long coastal sweep of Coastline Circuit, the tight corners of Dockside Switchback, or the Les Collines Loop through farm country. The bonus run, Harbour Lights, crosses Glass Inlet to Southbank.
   On the water, the Gull Regatta runs from the Marina through Turbine Row and round Smuggler's Isle and the lighthouse (see [The Gull Regatta](#the-gull-regatta)).
 - **Combat.** Fists, Pistol, SMG, Shotgun, Assault Rifle and Rocket Launcher, and a Baseball Bat and Combat Knife (combos: the bat floors people, the knife makes them bleed), Grenades and Molotov cocktails (hold right mouse for the throwing arc; grenades bounce and blow 3 s later, molotovs start a spreading fire that sets people and cars alight) and a Sniper Rifle (right mouse for the scope, the wheel zooms), sold at Bang Bang Guns and found around the city.
   Hip fire is quick and loose, while aiming zooms over the shoulder and tightens the spread; hit markers show hits, headshots and kills, and red arcs show where fire is coming from.
@@ -484,7 +484,9 @@ To play with friends on your network, run the optional multiplayer server (see [
 
 ## Street runs
 
-Choose **STREET RUN** on the title screen, select a course (each one lists its gold, silver and bronze times and your best), and launch in a Nightjar GT. Existing saved money, story progress and personal bests carry over.
+Choose **STREET RUN** on the title screen and select a course to launch in a Nightjar GT. The picker shows the route, medal times, prize and your best time. Existing saved money, story progress and personal bests carry over.
+
+**Harbour Lights** starts under the red lanterns in Cedar Harbour. Brake early for the left hairpin, follow Inlet Street past the steam clock and swing around the pier. Cross Orca Bridge to Southbank, then come back along Kingsway past Tideglass. This bonus lap has its own payout and saved time. The four original medals still cover the Street Run checklist.
 During free roam, press **T** (D-pad down) in an ordinary road car to enter the nearest course. Finish any mission and lose the cops first; taxis and police vehicles keep their own jobs.
 
 Follow the GPS route and stop inside the start gate. The car lines up for a three-second countdown; hold W or RT to launch at GO.
@@ -493,10 +495,11 @@ During a run the next two junctions with traffic lights on the course hold green
 
 | Course | Start area | Gold | Silver | Bronze | Gold payout |
 | --- | --- | --- | --- | --- | --- |
-| Maple Rush | Azur Ave / Maple Ave | 0:55 | 1:10 | 1:35 | $1,000 |
-| Coastline Circuit | Sunset Ave / Maple Ave | 1:05 | 1:25 | 1:55 | $1,400 |
-| Dockside Switchback | Bellevue Ave / Southgate Ave | 0:52 | 1:06 | 1:30 | $1,250 |
-| Les Collines Loop | Bellevue Ave / Maple Ave | 2:35 | 3:18 | 4:30 | $2,200 |
+| Maple Rush | Azur Ave / Maple Ave | 1:00 | 1:16 | 1:43 | $1,000 |
+| Coastline Circuit | Sunset Ave / Maple Ave | 1:10 | 1:32 | 2:04 | $1,400 |
+| Dockside Switchback | Bellevue Ave / Southgate Ave | 0:58 | 1:14 | 1:41 | $1,250 |
+| Les Collines Loop | Bellevue Ave / Maple Ave | 2:33 | 3:16 | 4:27 | $2,200 |
+| Harbour Lights (bonus) | Pender St / Fir St | 3:45 | 4:35 | 6:00 | $2,400 |
 
 Silver pays 70% of the gold prize and bronze pays 45%, each medal once per course: a finish pays its medal's prize less the best medal's already paid ("Gold: $1,000" the first time, "Gold again" after, a silver after a bronze the difference), and the start shows what is left to win.
 Every successful finish saves your personal best; slower replays retain your faster record.

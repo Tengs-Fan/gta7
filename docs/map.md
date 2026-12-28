@@ -26,7 +26,7 @@ Most gameplay places are found from the layout rather than written down as coord
 
 - Points of interest (`layout.pois`) carry their own positions; missions, activities, the multiplayer markers and respawns read them.
 - Mission spots (`src/sim/missions/spots.ts`) pick block centres and road nodes by grid index (`blockCenter(bi, bj)`, `roads.node(i, j)`).
-- Street-run courses (`src/sim/streetRuns.ts`) are lists of grid corners, routed along the road lines.
+- Street Run courses (`src/sim/streetRuns.ts`) follow the road graph. Beyond the grid, the course names junctions and specific bends to keep the driving line on the road. The title menu traces the selected lap from its nodes and leaves the discovery map untouched.
 - Gang turfs (`GANG_TURFS`) are ranges of block indices.
 - The courier place sits by the middle dock crane; Azur Customs and the pier arcade are offsets from the hospital and the pier.
 - Zone and district lookups (`zoneName`, `districtAt`) and the map screen's zone labels index blocks by cell.
@@ -467,6 +467,7 @@ The peninsula has ten enclosed blocks and two curved approaches around the point
 - `world/country/downtown.ts` supplies the centre lines, crossing approaches, walking routes and survey of the north shore. `blockFaces.ts` follows the kerbs around the closed blocks. The open edges meet the same cuts as the bridge pavement. The shore polygon also defines the chart and the orientation board at the pier.
 - In the northeast, Cathedral Reach extends below the quay. Ground sampling first checks the land inside the seawall so a pavement above the submerged grid stays dry. Boats still use the channel between the east headland and the bridge tower.
 - In `harbour.ts`, lots on a curve carry a local frame. Use it for solids, window faces, rain cover, lighting, and roof plans. The West End Hotel door follows its own lot. The arcade, shop windows and market counters on Pender use the same coordinates as the vendors and their customers.
+- Harbour Lights leaves Fir Street heading east through Pender Gate. Its 38 checkpoints cover 3.57 km through the West End, Glass Inlet and Southbank. The opening gates trace the hairpin beside the wharf. Multiplayer starts two cars abreast on the eastbound side of Pender Street, clear of the oncoming lane.
 - The Paddlers Club ground floor is open on the south side of the street, under the Sea Breeze sign. Its walls, entrance and furniture use the shop frame in `world/country/pender.ts`. The fittings in `render/country/paddlers.ts` occupy one mesh, with the lantern light baked into its vertex colours. Retuning moves four vertices on the face of the stereo. The receiver belongs to the local player.
 - `sunset.ts` gives walkers and cyclists parallel routes through the West End. The cycle lane meets the inlet at the timber quay. The tiled circle beside the water belongs to Sounding. Across the peninsula, the circular upper deck of Strait Park rests on a smaller ground floor so you can walk up to the gates.
 

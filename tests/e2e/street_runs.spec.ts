@@ -7,7 +7,8 @@ const RUN_TIMEOUT = 60_000;
 async function chooseCourse(page: Page, id = 'magnolia'): Promise<void> {
   await page.locator('button[data-id="street-run"]').click();
   await expect(page.locator('.runs-panel h2')).toHaveText('PICK YOUR RUN.');
-  await expect(page.locator('.course-menu button[data-id^="course-"]')).toHaveCount(4);
+  const west = await page.evaluate(() => (window as Api).__gta7.sim.world.layout.plan.name === 'lakefront');
+  await expect(page.locator('.course-menu button[data-id^="course-"]')).toHaveCount(west ? 5 : 4);
   await page.locator(`button[data-id="course-${id}"]`).click();
   await page.waitForFunction((courseId) => {
     const g = (window as Api).__gta7;
@@ -63,6 +64,47 @@ const toGate = (page: Page, k: number) =>
   }, k) as Promise<number>;
 
 test.describe('street runs: player journeys', () => {
+  test('browse the five routes, launch from Pender Gate and take the Nightjar into free roam', async ({ page }) => {
+    const preview = /\/(magnolia|coastline|dockside|laslomas|harbour)(-[\w-]+)?\.webp/;
+    const fetched: string[] = [];
+    page.on('request', r => { if (preview.test(r.url())) fetched.push(r.url()); });
+    const errors = await boot(page, '/?intro=0', { plan: 'city' });
+    expect(fetched).toEqual([]);
+    await page.locator('[data-id="street-run"]').click();
+    await expect(page.locator('.course-menu button[data-description]')).toHaveCount(5);
+    await expect(page.locator('.run-district')).toContainText('Hillcrest');
+    const first = await page.locator('.lap-map polyline').first().getAttribute('points');
+    await page.locator('[data-id="course-laslomas"]').hover();
+    await expect(page.locator('.run-district')).toContainText('Les Collines');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.run-district')).toContainText('Cedar Harbour');
+    await expect(page.locator('.lap-map polyline').first()).not.toHaveAttribute('points', first!);
+    await expect(page.locator('.run-prize')).toContainText('38 GATES');
+    expect(await page.locator('.runs-panel').evaluate(p => p.scrollWidth <= p.clientWidth && p.scrollHeight <= p.clientHeight)).toBe(true);
+    await expect.poll(() => fetched.some(url => url.includes('harbour'))).toBe(true);
+    expect(fetched.some(url => url.includes('dockside'))).toBe(false);
+    await page.locator('.run-start').click();
+    await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.stage === 'countdown');
+    expect(await page.evaluate(() => {
+      const { player, activities } = (window as Api).__gta7.sim;
+      return [activities.job.course.id, player.vehicle.energy, player.vehicle.kind];
+    })).toEqual(['harbour', 1, 'sports']);
+    await waitForGo(page);
+    await expect(page.locator('.navigation')).toContainText('Left hairpin');
+    await page.keyboard.down('KeyW');
+    try {
+      await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.checkpoint === 1);
+    } finally {
+      await page.keyboard.up('KeyW');
+    }
+    await page.keyboard.press('KeyT', { delay: 75 });
+    await page.waitForFunction(() => !(window as Api).__gta7.sim.activities.busy);
+    const free = await snapshot(page);
+    expect(free.x).toBeGreaterThan(-3260);
+    expect(free.lock).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   test('T on the starting grid cancels the countdown without waiting for GO', async ({ page }) => {
     const errors = await boot(page);
     await chooseCourse(page);

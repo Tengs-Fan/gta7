@@ -120,6 +120,18 @@ export class HeadToHead {
   gridSpot(i: number): { x: number; z: number; heading: number } {
     const roads = this.sim.roads;
     const lanes = roads.lanesBetween(this.course.nodes[0]!, this.course.nodes[1]!);
+    // Pender Street has one 5 m lane in this direction. A single line of
+    // eight would put the last entrant *inside* the first hairpin gate.
+    // Fit two 2 m cars abreast between the centre line and the kerb.
+    if (this.course.id === 'harbour') {
+      const lane = lanes[0]!;
+      // Two rows fit before the arch. Move the front forward by one row
+      // for each extra pair, keeping the back row out of the junction.
+      const extra = Math.max(0, Math.ceil(this.racers.length / 2) - 2);
+      const at = FRONT_ROW + ROW_GAP * (extra - Math.floor(i / 2));
+      const right = i % 2 ? 1.75 : -0.75; // The lane path is 2 m off centre.
+      return { x: laneX(lane, at) - right * lane.dz, z: laneZ(lane, at) + right * lane.dx, heading: lane.heading };
+    }
     const n = Math.max(1, lanes.length);
     const lane = lanes[i % n] ?? lanes[0]!;
     const along = FRONT_ROW - ROW_GAP * Math.floor(i / n);

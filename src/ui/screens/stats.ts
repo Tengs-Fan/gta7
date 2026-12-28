@@ -56,7 +56,7 @@ export function showStats(ctx: MenuCtx): void {
   const panel = h('div', 'panel');
   const runs = sim.activities.streetRunCourses().map((c) => {
     const record = p.streetRuns[c.id];
-    return `<span>${escapeHtml(c.name)}</span><span>${record ? `${formatRunTime(record.bestTime)} · ${record.medal.toUpperCase()} · ${record.finishes} finish${record.finishes === 1 ? '' : 'es'}` : 'NO TIME SET'}</span>`;
+    return `<span>${escapeHtml(c.name)}${c.bonus ? ' · BONUS' : ''}</span><span>${record ? `${formatRunTime(record.bestTime)} · ${record.medal.toUpperCase()} · ${record.finishes} finish${record.finishes === 1 ? '' : 'es'}` : 'NO TIME SET'}</span>`;
   }).join('');
   // The map screen's checklist, row for row (both read the completion registry).
   const checklist = completionRows(sim, me)

@@ -169,7 +169,8 @@ export class MpOverlay {
     for (const f of [...this.feed]) {
       f.age += dt;
       f.el.style.opacity = String(Math.max(0, Math.min(1, (FEED_TIME - f.age) / 0.6)));
-      if (f.age >= FEED_TIME) {
+      // Once the grid locks, invitations still in the feed are out of date.
+      if (f.age >= FEED_TIME || (f.entry.kind === 'race' && this.race?.stage === 'countdown')) {
         f.el.remove();
         this.feed.splice(this.feed.indexOf(f), 1);
       }

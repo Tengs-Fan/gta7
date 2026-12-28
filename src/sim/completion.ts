@@ -173,7 +173,7 @@ registerCompletion({
   equalRows: true,
   rows: (view, me) => {
     const s = me.progress.stats;
-    const courses = view.activities.streetRunCourses();
+    const courses = view.activities.streetRunCourses().filter(c => !c.bonus);
     return [
       { id: 'taxi', group: 'activities', label: `Taxi fares (to ${TAXI_FARES_GOAL})`, done: Math.min(s.taxiFares, TAXI_FARES_GOAL), total: TAXI_FARES_GOAL },
       { id: 'vigilante', group: 'activities', label: `Vigilante level ${VIGILANTE_GOAL} (keep guns)`, done: Math.min(s.vigilanteLevel, VIGILANTE_GOAL), total: VIGILANTE_GOAL },

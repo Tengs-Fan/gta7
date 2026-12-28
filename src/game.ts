@@ -347,7 +347,8 @@ export class Game {
           id: course.id, title: course.name, description: course.description,
           best: records?.[course.id]?.bestTime,
           medals: { gold: course.gold, silver: course.silver, bronze: course.bronze },
-          distance: course.distance, reward: course.reward,
+          distance: course.distance, reward: course.reward, bonus: course.bonus,
+          outline: course.nodes.map(id => this.world.roads.nodes[id]!), gates: course.checkpoints.length,
         }));
       },
       continueGame: this.guard((slot?: number) => this.continueGame(slot)),
@@ -568,10 +569,11 @@ export class Game {
     const course = courses.find((c) => c.id === courseId) ?? courses[0]!;
     const { x, z, heading } = course.start;
     const car = sim.spawnVehicle('sports', x, z, heading, 0xf36c49);
+    car.energy = 1;
     sim.seat(sim.player, car, 0);
     car.usedByPlayer = true;
     sim.player.heading = heading;
-    sim.clock.set(18.1);
+    sim.clock.set(course.id === 'harbour' ? 19.25 : 18.1);
     this.renderer.cameraCtl.reset(sim);
     this.hud.waypoint = null;
     this.hud.help('Street Runs: follow the glowing checkpoints. <kbd>W</kbd> accelerates, <kbd>S</kbd> brakes, <kbd>Space</kbd> handbrakes. Beat the clock and build your best time.', 8);

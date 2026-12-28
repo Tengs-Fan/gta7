@@ -43,7 +43,7 @@ function beginCountdown(host: ActivityHost, j: StreetRunJob): void {
   sim.controlLock = Math.max(sim.controlLock, 3.1);
   holdStart(host, j);
   sim.events.emit('objective', { text: `Get ready · ${j.course.name}` });
-  host.say('Hold W to launch. Space handbrakes through corners.', 4);
+  host.say(j.course.id === 'harbour' ? 'Hold W to launch. Press T to leave the run and explore Cedar Harbour.' : 'Hold W to launch. Space handbrakes through corners.', 4);
   sim.events.emit('streetRunCountdown', { count: 3 });
 }
 
@@ -149,7 +149,7 @@ function finish(host: ActivityHost, j: StreetRunJob): void {
   };
   sim.progress.addMoney(reward);
   // End before emitting the result: a listener cannot collect it twice.
-  host.end('Press T to race again. Find other runs near Shore Drive and the docks.');
+  host.end(j.course.bonus ? 'Press T for another lap or stop by Paddlers Club across the street.' : 'Press T to race again. Find other runs near Shore Drive and the docks.');
   if (reward > 0) sim.events.emit('money', { amount: reward });
   sim.events.emit('big', { text: `${medal.toUpperCase()} FINISH`, sub: `${j.course.name} · ${formatRunTime(j.elapsed)} · ${medalLine(medal, reward, previous?.medal ?? null)}${personalBest ? ' · NEW BEST' : ''}`, style: 'passed', duration: 6 });
   sim.events.emit('streetRunFinished', { id: j.course.id, time: j.elapsed, medal, personalBest, reward });

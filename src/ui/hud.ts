@@ -1268,9 +1268,9 @@ export class Hud {
     const objective = [...(active?.markers ?? []), ...sim.activities.objectives()][0];
     const offer = !active && !sim.activities.busy ? this.routedOffer(sim) : undefined;
     const instruction = gate?.label.split(' · ')[0];
-    const turn: keyof typeof NAV_PATHS = sprint && sprint.gate === sprint.gates.length - 1 ? 'finish' : !gate ? 'bearing' : instruction === 'Finish' ? 'finish' : instruction === 'Left' ? 'left' : instruction === 'Right' ? 'right' : 'straight';
+    const turn: keyof typeof NAV_PATHS = sprint && sprint.gate === sprint.gates.length - 1 ? 'finish' : !gate ? 'bearing' : instruction === 'Finish' ? 'finish' : instruction === 'Left' || instruction === 'Hairpin left' ? 'left' : instruction === 'Right' ? 'right' : 'straight';
     const name = sprint ? TRAIL_RACES[sprint.kind].section(sprint.gate)
-      : gate ? turn === 'finish' ? 'Finish line' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead'
+      : gate ? turn === 'finish' ? 'Finish line' : instruction === 'Hairpin left' ? 'Left hairpin' : turn === 'left' ? 'Turn left' : turn === 'right' ? 'Turn right' : 'Straight ahead'
       : this.waypoint ? 'Your waypoint' : target.letter || objective?.label || (offer ? contactById(offer.giver).name : active?.def.title || 'Objective');
     const checkpoint = sprint?.gate ?? race?.checkpoint ?? 0;
     const total = sprint?.gates.length ?? race?.course.checkpoints.length;

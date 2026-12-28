@@ -88,7 +88,7 @@ export function showRaces(ctx: MenuCtx, onClose?: () => void): boolean {
   if (!mp) return false;
   const el = h('div', 'screen dim');
   const panel = h('div', 'panel runs-panel mp-races');
-  panel.appendChild(h('div', 'panel-eyebrow', 'SAINT-AZUR / HEAD-TO-HEAD'));
+  panel.appendChild(h('div', 'panel-eyebrow', 'MULTIPLAYER / HEAD-TO-HEAD'));
   panel.appendChild(h('h2', '', 'STREET RUNS'));
   const info = h('p', 'runs-intro');
   panel.appendChild(info);
@@ -118,7 +118,7 @@ export function showRaces(ctx: MenuCtx, onClose?: () => void): boolean {
     const left = mp.raceJoinLeft();
     info.innerHTML = race
       ? raceLine(race, left)
-      : 'Open a race for the whole room: everyone who joins within 20 s lines up on the same grid, the same countdown starts you all.<br>You can also drive to a course start and press <kbd>T</kbd>.';
+      : 'Choose a course to open a race for 20 seconds. Everyone who joins starts together.';
     if (k === key) return;
     key = k;
     const items: Array<{ label: string; action: () => void; id: string; description?: string; disabled?: boolean }> = [];

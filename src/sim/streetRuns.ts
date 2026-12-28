@@ -1,10 +1,10 @@
-// Authored time trials resolved onto Saint-Azur's actual road graph. Every gate
-// sits at a connected intersection; there are no straight lines through blocks.
+// Authored time trials resolved onto the road graph. Gates sit at junctions
+// and on the bends the racer must take between them.
 
 import type { CountyJunction } from '../world/country';
 import { type Axis, axisOf, laneHeading, laneX, laneZ, type RoadNetwork } from '../world/roads';
 
-export const STREET_RUN_IDS = ['magnolia', 'coastline', 'dockside', 'laslomas'] as const;
+export const STREET_RUN_IDS = ['magnolia', 'coastline', 'dockside', 'laslomas', 'harbour'] as const;
 export type StreetRunId = typeof STREET_RUN_IDS[number];
 export type StreetRunMedal = 'bronze' | 'silver' | 'gold';
 
@@ -19,6 +19,8 @@ export interface StreetRunCheckpoint {
 export interface StreetRunCourse {
   id: StreetRunId;
   name: string;
+  /** Paid and timed, but outside the original completion checklist. */
+  bonus?: boolean;
   description: string;
   distance: number;
   gold: number;
@@ -33,22 +35,47 @@ export interface StreetRunCourse {
 }
 
 /**
- * Bends of Les Collines County's roads a course may name as corners: the apexes of the Collines Highway's two curves round
+ * Named points outside the street grid. The first two mark the apexes of the Collines Highway's two curves round
  * the west of the county (each curve's middle vertex). Between the Hollister T and the Creek T the highway runs 1.1 km
  * round them, and without a gate there a U-turn back through Dry Creek and down Creek Road (0.8 km), or a line across
  * the fields (0.6 km), would cut it; through gates at both apexes a line across the fields saves only about 45 m on the
  * road's own racing line.
  */
-const COUNTY_BENDS = {
+const ROUTE_MARKS = {
   'northwest curve': [-1277.3, -215.3],
   'southwest curve': [-1294.9, 214.4],
+  // The west coast. On a long curve, give the driver the instruction on
+  // entry, where the two adjacent chords still look almost straight.
+  club: [-3316, 35],
+  hairpin: [-3247, 35, 'Hairpin left'],
+  wharf: [-3218, 6, 'Left'],
+  'north quay': [-3247, -23, 'Straight'],
+  lanterns: [-3380, -34, 'Left'],
+  pender: [-3408, 16],
+  market: [-3608, 16],
+  sails: [-3798, -44],
+  pier: [-3798, 56],
+  lookout: [-3426, 116],
+  bridge: [-3408, 406],
+  keel: [-3428, 854],
+  'cordage west': [-3166, 871],
+  'cordage east': [-3104, 938],
+  main: [-3050, 955],
+  kingsway: [-3050, 847],
+  'diagonal south': [-3110, 822],
+  'diagonal north': [-3160, 741],
+  cambie: [-3220, 716],
+  tideglass: [-3178, 290, 'Left'],
+  expo: [-3222, 216, 'Straight'],
+  stadium: [-3308, 216],
 } as const;
-type CountyBend = keyof typeof COUNTY_BENDS;
+type RouteMark = keyof typeof ROUTE_MARKS;
 
-/** A course's corner: a grid junction (i, j), or one of Les Collines County's junctions or gated bends by name. */
-type Waypoint = readonly [number, number] | CountyJunction | CountyBend;
+/** A course's corner: a grid junction (i, j), or a named junction or bend beyond the grid. */
+type Waypoint = readonly [number, number] | CountyJunction | RouteMark;
 
 interface CourseDesign {
+  bonus?: boolean;
   id: StreetRunId;
   name: string;
   description: string;
@@ -105,6 +132,20 @@ const COUNTY_DESIGNS: readonly CourseDesign[] = [
   },
 ];
 
+// From Fir past the club, then a left hairpin around the east wharf.
+// The keyboard driver took about 3m25s on an empty circuit.
+const HARBOUR_LIGHTS: CourseDesign = {
+  id: 'harbour', name: 'Harbour Lights', bonus: true,
+  description: 'Launch under Pender Gate, brake for the left hairpin, then cross Orca Bridge into Southbank.',
+  corners: [
+    'club', 'hairpin', 'wharf', 'north quay', 'lanterns', 'pender', 'market',
+    'sails', 'pier', 'lookout', 'bridge', 'keel', 'cordage west', 'cordage east',
+    'main', 'kingsway', 'diagonal south', 'diagonal north', 'cambie', 'tideglass',
+    'expo', 'stadium', 'club',
+  ],
+  metres: 3570, gold: 225, silver: 275, bronze: 360, reward: 2400,
+};
+
 /** A compact, stable race clock for both HUD and saved personal bests. */
 export function formatRunTime(seconds: number): string {
   const tenths = Math.max(0, Math.floor(seconds * 10 + 1e-6));
@@ -153,25 +194,34 @@ export function buildCountyRunCourses(roads: RoadNetwork): StreetRunCourse[] {
   return COUNTY_DESIGNS.map((design) => buildCourse(roads, design));
 }
 
-/** Every course: the city's, then the county's. */
+/** The bonus lap needs Cedar Harbour, which only the Lakefront plan has. */
 export function allStreetRunCourses(roads: RoadNetwork): StreetRunCourse[] {
-  return [...buildStreetRunCourses(roads), ...buildCountyRunCourses(roads)];
+  const courses = [...buildStreetRunCourses(roads), ...buildCountyRunCourses(roads)];
+  if (roads.layout.plan.name === 'lakefront') courses.push(buildCourse(roads, HARBOUR_LIGHTS));
+  return courses;
 }
 
 function buildCourse(roads: RoadNetwork, design: CourseDesign): StreetRunCourse {
-  const named = (w: Waypoint): w is CountyBend => typeof w === 'string' && w in COUNTY_BENDS;
-  // A named bend is the county's node nearest its point.
-  const bend = ([x, z]: readonly [number, number]) => roads.nodes.slice(roads.gridNodeCount).reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a)).id;
-  const at = (w: Waypoint) => (named(w) ? bend(COUNTY_BENDS[w]) : typeof w === 'string' ? roads.junction(w).id : roads.id(...w));
-  const gated = new Set(design.corners.filter(named).map(at));
-  const nodes = [at(design.corners[0]!)];
+  const named = (w: Waypoint): w is RouteMark => typeof w === 'string' && w in ROUTE_MARKS;
+  // Locate each mark once. Remember its cue for the gate, even on a bend.
+  const outer = roads.nodes.slice(roads.gridNodeCount);
+  const bend = (x: number, z: number) => outer.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a)).id;
+  const gated = new Map<number, string | undefined>();
+  const ids = design.corners.map(w => {
+    if (!named(w)) return typeof w === 'string' ? roads.junction(w).id : roads.id(...w);
+    const [x, z, cue] = ROUTE_MARKS[w];
+    const id = bend(x, z);
+    gated.set(id, cue);
+    return id;
+  });
+  const nodes = [ids[0]!];
   // Explicit orthogonal segments keep each course's pacing authored rather
   // than allowing a shortest-path tie to move a turn to a different street.
   for (let segment = 1; segment < design.corners.length; segment++) {
     const from = design.corners[segment - 1]!;
     const to = design.corners[segment]!;
     if (typeof from === 'string' || typeof to === 'string') {
-      nodes.push(...roads.findRoute(nodes[nodes.length - 1]!, at(to), nodes[nodes.length - 2] ?? -1)!.slice(1));
+      nodes.push(...roads.findRoute(nodes[nodes.length - 1]!, ids[segment]!, nodes[nodes.length - 2] ?? -1)!.slice(1));
       continue;
     }
     let [i, j] = from;
@@ -195,7 +245,7 @@ function buildCourse(roads: RoadNetwork, design: CourseDesign): StreetRunCourse 
     distance += Math.hypot(node.x - px, node.z - pz);
     px = node.x;
     pz = node.z;
-    // A gate at every junction: a county road's bends have none but those the design names.
+    // A gate at every junction and on the bends the design names.
     if (roads.isBend(node) && !gated.has(node.id)) continue;
     const previous = roads.nodes[nodes[index - 1]!]!;
     const next = roads.nodes[nodes[index + 1] ?? nodes[1]!]!;
@@ -205,7 +255,7 @@ function buildCourse(roads: RoadNetwork, design: CourseDesign): StreetRunCourse 
     const outDir = bent ? laneHeading(outLane, 0) : Math.atan2(next.x - node.x, next.z - node.z);
     const turn = Math.atan2(Math.sin(outDir - inDir), Math.cos(outDir - inDir));
     const road = outLane.line;
-    const instruction = Math.abs(turn) < (bent ? 0.6 : 0.1) ? 'Straight' : turn < 0 ? 'Right' : 'Left';
+    const instruction = gated.get(node.id) ?? (Math.abs(turn) < (bent ? 0.6 : 0.1) ? 'Straight' : turn < 0 ? 'Right' : 'Left');
     // The whole junction box plus 3 m: a tight inside line through a corner passes near the box's corner. At a bend,
     // the road's whole width and 3 m either side.
     checkpoints.push({ x: node.x, z: node.z, radius: (roads.isBend(node) ? road.width / 2 : Math.hypot(node.halfX, node.halfZ)) + 3, label: `${instruction} · ${road.name}`, nodeId: node.id });
