@@ -101,8 +101,12 @@ export function localPlayer(host: MenuHost): PlayerView | null {
   return sim ? playerOf(sim, host.localPlayerId?.() ?? 0) : null;
 }
 
+export type Directions = Pick<UiActions, 'up' | 'down' | 'left' | 'right'>;
+
 export interface Screen {
   el: HTMLElement;
+  /** During the opening guard, a fresh direction may move the preview without accepting or closing it. */
+  browse?(ui: Directions): void;
   /** Called every frame while on top, once the screen's input guard is over (dt: the frame time). */
   input(ui: UiActions, dt: number): void;
   /**
@@ -211,9 +215,13 @@ export class ButtonList {
     if (this.buttons[this.sel]?.disabled) this.move(1);
   }
 
-  input(ui: UiActions): void {
+  readonly browse = (ui: Directions): void => {
     if (ui.up) this.move(-1);
     if (ui.down) this.move(1);
+  };
+
+  input(ui: UiActions): void {
+    this.browse(ui);
     if (ui.confirm) this.buttons[this.sel]?.click();
   }
 }

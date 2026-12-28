@@ -171,10 +171,11 @@ test('the dial previews station details, tunes both new DJs, and lets a driver c
   await page.keyboard.press('KeyJ');
   await expect(tuner).toBeVisible();
   await expect(tuner.locator('.tuner-bank button')).toHaveCount(19);
-  await page.waitForTimeout(300);
+  // Browse immediately. The opening guard only applies to accepting or leaving.
   await page.keyboard.press('ArrowDown');
   await expect(tuner.locator('.tuner-sign')).toHaveText('VELVET');
   expect(await selected()).toBe('NEON DRIVE 88.7');
+  await page.waitForTimeout(300);
   await page.keyboard.press('Escape');
   await expect(tuner).toBeHidden();
   expect(await selected()).toBe('NEON DRIVE 88.7');

@@ -1,6 +1,6 @@
 import { DIAL, STATIONS, RADIO_OFF } from '../../audio/radio';
 import { padGlyph } from '../glyphs';
-import { h, type MenuCtx } from './shared';
+import { h, type Directions, type MenuCtx } from './shared';
 import './dial.css';
 
 const GENRE: Record<string, string> = {
@@ -100,17 +100,21 @@ export function showDial(ctx: MenuCtx, shortcut = false): void {
   el.append(panel);
   focus(tuned);
   hints();
+  const browse = (ui: Directions) => {
+    const col = Math.floor(sel / rows), row = sel % rows;
+    const count = Math.min(rows, off - col * rows + 1);
+    if (ui.left || ui.right) focus(Math.min(off, ((col + (ui.left ? 2 : 1)) % 3) * rows + row));
+    else if (ui.up || ui.down) focus(col * rows + (row + (ui.up ? -1 : 1) + count) % count);
+  };
   let device = ctx.device;
   ctx.push({
     el,
+    browse,
     input(ui) {
       if (device !== ctx.device) { device = ctx.device; hints(); }
       if (ui.back || ui.pause || ui.radioDial) return exit();
       if (ui.confirm) return commit(sel);
-      const col = Math.floor(sel / rows), row = sel % rows;
-      const count = Math.min(rows, off - col * rows + 1);
-      if (ui.left || ui.right) focus(Math.min(off, ((col + (ui.left ? 2 : 1)) % 3) * rows + row));
-      else if (ui.up || ui.down) focus(col * rows + (row + (ui.up ? -1 : 1) + count) % count);
+      browse(ui);
     },
   });
 }

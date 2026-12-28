@@ -42,7 +42,7 @@ function stickAlong(dir: StickDir, x: number, y: number): number {
 export class Menus {
   readonly root: HTMLDivElement;
   private stack: Screen[] = [];
-  /** Seconds since the top screen appeared; input is ignored briefly so the
+  /** Seconds since the top screen appeared. Action keys are ignored briefly so the
    *  key that opened a screen (or exited pointer lock) cannot also close it. */
   private age = 0;
   /** The device of the last input (see input()): the map and shop name its buttons. */
@@ -113,17 +113,21 @@ export class Menus {
     this.age += dt;
     s.tick?.(dt, ui);
     const step = this.stickStep(ui, dt, s);
+    const actions = step ? { ...ui, [step]: true } : ui;
     // The press opening the map was consumed in play or by its parent menu.
     // A second tap is a new request to close it, even during a quick glance.
-    if (this.age < 0.25 && !(s.isMap && ui.map)) return;
-    s.input(step ? { ...ui, [step]: true } : ui, dt);
+    if (this.age < 0.25 && !(s.isMap && ui.map)) {
+      s.browse?.(actions);
+      return;
+    }
+    s.input(actions, dt);
   }
 
   /**
    * This frame's step of the left stick through screen `s`, as a D-pad press: once it is pushed past STICK_PRESS along
    * its main axis (one axis only: a slant does not both pick a settings row and change it), then again while it is held
    * (STICK_REPEAT_*), until it is let go below STICK_RELEASE. None until it has been seen at rest since the screen
-   * appeared (see stick), during the screen's input guard, or on the map, which it pans.
+   * appeared (see stick), during the opening guard except on preview lists, or on the map, which it pans.
    */
   private stickStep(ui: UiActions, dt: number, s: Screen): StickDir | null {
     const st = this.stick;
@@ -132,7 +136,7 @@ export class Menus {
     const y = ui.stickY ?? 0;
     if (st.dir !== null && stickAlong(st.dir, x, y) < STICK_RELEASE) st.dir = null;
     if (Math.max(Math.abs(x), Math.abs(y)) < STICK_RELEASE) st.armed = true;
-    if (!st.armed || s.pans || this.age < 0.25) return null;
+    if (!st.armed || s.pans || (this.age < 0.25 && !s.browse)) return null;
     if (st.dir === null) {
       const dir: StickDir = Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : y > 0 ? 'down' : 'up';
       if (stickAlong(dir, x, y) <= STICK_PRESS) return null;

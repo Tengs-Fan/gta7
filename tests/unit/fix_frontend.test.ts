@@ -5604,6 +5604,36 @@ describe('Saint-Azur driving HUD', () => {
     expect(el.big!.classList.contains('show')).toBe(false);
   });
 
+  it('a fresh direction browses the course picker immediately while confirm and back are guarded', () => {
+    const startStreetRun = vi.fn();
+    const menus = new Menus(new FakeElement('div') as unknown as HTMLElement, stubHost({
+      startStreetRun,
+      streetRunCourses: () => [
+        { id: 'laslomas', title: 'Les Collines Loop', description: 'Highway' },
+        { id: 'harbour', title: 'Harbour Lights', description: 'Pender' },
+      ],
+    }), new MapImage(world()));
+    menus.showStreetRuns();
+    const picker = menus.top!;
+    const selected = () => (picker.el as unknown as FakeElement).all().find(e => e.classList.contains('sel'))?.dataset.id;
+    expect(selected()).toBe('course-laslomas');
+    menus.input({ ...NO_UI, stickY: 1 }, 1 / 60, 'pad');
+    expect(selected()).toBe('course-laslomas'); // A deflection held through opening does nothing.
+    menus.input(NO_UI, 1 / 60, 'pad');
+    menus.input({ ...NO_UI, stickY: 1 }, 1 / 60, 'pad');
+    expect(selected()).toBe('course-harbour');
+    menus.input({ ...NO_UI, up: true }, 1 / 60);
+    expect(selected()).toBe('course-laslomas');
+    menus.input({ ...NO_UI, down: true }, 1 / 60);
+    expect(selected()).toBe('course-harbour');
+    menus.input({ ...NO_UI, confirm: true }, 1 / 60);
+    menus.input({ ...NO_UI, back: true }, 1 / 60);
+    expect(menus.top).toBe(picker);
+    expect(startStreetRun).not.toHaveBeenCalled();
+    menus.input({ ...NO_UI, confirm: true }, 0.3);
+    expect(startStreetRun).toHaveBeenCalledWith('harbour');
+  });
+
   it('the course picker shows saved bests and starts the selected course', () => {
     const startStreetRun = vi.fn();
     const menus = new Menus(new FakeElement('div') as unknown as HTMLElement, stubHost({

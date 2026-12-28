@@ -122,6 +122,7 @@ export function showStreetRuns(ctx: MenuCtx): void {
   if (ctx.host.settings().reducedMotion) panel.classList.add('still');
   ctx.push({
     el,
+    browse: list.browse,
     tick() {
       if (device !== ctx.device) { device = ctx.device; hint(); }
     },

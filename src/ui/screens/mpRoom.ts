@@ -147,6 +147,7 @@ export function showRaces(ctx: MenuCtx, onClose?: () => void): boolean {
       wait = REFRESH;
       build();
     },
+    browse: ui => list?.browse(ui),
     input: (ui) => (ui.back ? back() : list?.input(ui)),
   });
   return true;
