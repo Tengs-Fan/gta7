@@ -194,6 +194,8 @@ test.describe('the map legend and icon names', () => {
     await expect(page.locator('.legend-row.sel')).toHaveText('Mama Lou (missions)');
     await key(page, 'Tab');
     await key(page, 'Tab');
+    await expect(page.locator('.legend-row.sel')).toHaveText('Fuel & charging');
+    await key(page, 'Tab');
     await expect(page.locator('.legend-row.sel')).toHaveText('Gun shop');
     await page.screenshot({ path: 'test-results/map-legend-tab.png' });
     expect(errors).toEqual([]);

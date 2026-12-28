@@ -38,6 +38,7 @@ const PAUSE_MS = 500;
 /** The fastest frame's speed over the median one's: 1.05 to 1.15 in five runs. A jump of 0.35 m in a frame of 17 ms makes it 2. */
 const MAX_RATE_RATIO = 1.6;
 const MAX_ATTEMPTS = 8;
+const MEASURED_STRETCH = 340;
 /** Metres along the lane, from its start, where B stands. */
 const B_ALONG = 215;
 /** Metres to the left of A's lane where B stands: just across the centre line, clear of A's path. */
@@ -87,7 +88,8 @@ const appErrors = (errors: string[]) => errors.filter((e) => !/WebSocket connect
  * (the road is the same lane for its whole length). Only the lane nearest the centre line of each road and direction.
  */
 function straightLanes(): Array<{ lane: Lane; length: number }> {
-  const roads = new StaticWorld().roads;
+  const world = new StaticWorld();
+  const { roads } = world;
   const out: Array<{ lane: Lane; length: number }> = [];
   for (const lane of roads.lanes) {
     if (!lane.line.avenue || lane.lanesInDir < 2 || lane.index !== 0) continue;
@@ -103,7 +105,16 @@ function straightLanes(): Array<{ lane: Lane; length: number }> {
       length += t.length;
       l = t.to;
     }
-    if (length >= 700) out.push({ lane, length });
+    if (length < 700) continue;
+    // 'straight' continues along an avenue even when the avenue curves.
+    // The keyboard bot holds its initial bearing, so check that actual line.
+    // On Bellevue it used to drive into a wall 149 m into the sample.
+    let s = 0;
+    for (; s <= MEASURED_STRETCH; s++) {
+      const x = lane.sx + lane.dx * s, z = lane.sz + lane.dz * s;
+      if (!world.isOnRoad(x, z) || !world.isFree(x, z, 1.15)) break;
+    }
+    if (s > MEASURED_STRETCH) out.push({ lane, length });
   }
   return out.sort((x, y) => y.length - x.length || x.lane.id - y.lane.id);
 }
@@ -282,11 +293,11 @@ test.describe('remote car drawn smoothly', () => {
             why = `left the road (lateral ${lateral.toFixed(1)} m, along ${along.toFixed(0)} m)`;
             break;
           }
-          if (runStart < 0 && along > 340 - (SETTLE_S + WINDOW_S) * BAND_MIN) {
+          if (runStart < 0 && along > MEASURED_STRETCH - (SETTLE_S + WINDOW_S) * BAND_MIN) {
             why = `no room left for ${WINDOW_S} s in the band after ${along.toFixed(0)} m`;
             break;
           }
-          if (along > 340) {
+          if (along > MEASURED_STRETCH) {
             why = `ran past the measured stretch at ${along.toFixed(0)} m`;
             break;
           }

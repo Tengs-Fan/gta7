@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { HARBOUR_FRONT, PIER_Z } from '../../src/world/country/downtown';
 import { boot, newGame, shadersBuilt, type Api } from './helpers';
 
 const WATER_Y = -1;
@@ -62,14 +63,17 @@ test.describe('the sea', () => {
   test('the Cedar Harbour skyline reflects in open water after switching back to High', async ({ page }) => {
     const errors = await boot(page, '/?intro=0', { plan: 'city' });
     await newGame(page);
-    await page.evaluate(() => {
+    // Stay off the West End and south of the pier as the shoreline moves.
+    const bottom = await page.evaluate(({ x, z }) => {
       const g = (window as Api).__gta7;
       g.setClockRate(0);
       g.setTime(20);
-      g.place(-3708, 70, 1.43);
+      g.place(x, z, 1.43);
       g.game.renderer.cameraCtl.reset(g.sim);
       g.setCamera(1.43, -0.08);
-    });
+      return g.sim.world.groundHeight(x, z);
+    }, { x: HARBOUR_FRONT - 50, z: PIER_Z + 44 });
+    expect(bottom).toBeLessThan(WATER_Y);
     for (const quality of ['medium', 'high']) {
       await page.evaluate(quality => {
         const game = (window as Api).__gta7.game;
