@@ -280,17 +280,16 @@ test.describe('multiplayer bystander (VAL-MPX-002)', () => {
     expect(Math.hypot(bSpot.x - B_SPOT.x, bSpot.z - B_SPOT.z), 'B stands where he was put').toBeLessThan(3);
     await debug(A, { godMode: true });
 
-    // A runs the route on foot: W and Shift held throughout. The minute that is measured starts with the first police
-    // round at A (the units take about ten seconds to arrive); B-side checks cover the approach as well.
+    // Wait where the crime was reported. Sprinting out of sight before either
+    // cruiser arrives can lose both stars without exercising the chase.
+    // B's checks cover this approach as well as the full minute on the run.
     await A.page.bringToFront();
-    await startRouteSteering(A);
-    await A.page.keyboard.down('w');
-    await A.page.keyboard.down('Shift');
 
     const samples: Sample[] = [];
     const hudMismatch: string[] = [];
     const SHOT_AT = [1, 15, 30, 45];
     let nextShot = 0;
+    let running = false;
     let engagedAt: number | null = null;
     const t0 = Date.now();
     try {
@@ -308,6 +307,14 @@ test.describe('multiplayer bystander (VAL-MPX-002)', () => {
         const after = await status();
         const a = after.players.Ann!;
         const b = after.players.Bea!;
+        // At two stars a stationary suspect surrenders. Run as the first
+        // officer gets out, and still start the measured minute at the first shot.
+        if (!running && a.police.officers > 0) {
+          running = true;
+          await startRouteSteering(A);
+          await A.page.keyboard.down('w');
+          await A.page.keyboard.down('Shift');
+        }
         if (engagedAt === null && a.police.shotsAt > 0) engagedAt = elapsed;
         const near = (pol: { cars: Array<{ x: number; z: number }>; officers: Array<{ x: number; z: number }> }) =>
           [...pol.cars, ...pol.officers].filter((c) => Math.hypot(c.x - a.x, c.z - a.z) < NEAR_A).length;
