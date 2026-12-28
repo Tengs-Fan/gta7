@@ -218,10 +218,18 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     g.setCamera(heading, pitch);
     sim.populate();
   };
+  const douglas = [-3496, -3564].map(x => sim.roads.nearestNode(x, 946).id);
+  const releaseDouglas = () => douglas.forEach(id => sim.roads.releaseSignal(id));
   for (const [label, name, x, z, heading, hour, weather = 'clear', pitch, seat] of pacific ? pacificStops : streets) {
     progress(name, 0);
     g.setWeather(weather, { instant: true });
     g.setTime(hour);
+    if (label === 'southbank-rain') {
+      // Give cross traffic a block's worth of time to clear Wren and Kiln before
+      // the timed drive. Use the same green lights as a Street Run.
+      for (const id of douglas) sim.roads.holdSignal(id, 'EW');
+      signal.addEventListener('abort', releaseDouglas, { once: true });
+    }
     const drive = label.endsWith('-drive') || label === 'driver-narrows';
     place(x, z, heading, label === 'alder-night' ? 'pickup' : seat ?? (drive ? 'sports' : undefined), pitch);
     if (label === 'pacific-drive' || label === 'narrows-drive' || label === 'driver-narrows' || label === 'crown-drive' || label === 'southbank-drive') {
@@ -277,6 +285,10 @@ export async function driveRoute(g: Api, driver: Driver, progress: Progress, rec
     record(await measure(g, label, name, duration, progress, signal, seat));
     driver.accelerating = false;
     driver.crossing = null;
+    if (label === 'southbank-drive') {
+      signal.removeEventListener('abort', releaseDouglas);
+      releaseDouglas();
+    }
     if (label === 'kestrel-tram' || label === 'meridian' || label === 'harbour-hop') {
       driver.leave = true;
       await settle(500);

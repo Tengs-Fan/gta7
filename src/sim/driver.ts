@@ -1903,7 +1903,8 @@ export class DriverAI {
           } else if (mustStop && i === 0) {
             this.stopLane = seg.lane.id;
           }
-          if (!mustStop && next.turn && next.turn.kind === 'left' && stopDist < 30 && this.oncoming(seg.lane)) {
+          const yieldGap = stopDist - 0.8;
+          if (!mustStop && next.turn && next.turn.kind === 'left' && stopDist < 30 && this.oncoming(seg.lane, yieldGap)) {
             mustStop = true;
             this.limiter = 'yield';
           }
@@ -1913,7 +1914,7 @@ export class DriverAI {
             // harder on its own when we are above the profile. Left turners yield (on their own
             // green, or in the junction after it, with no one crossing in front) with the centre
             // near the lane end.
-            const vs = this.plan(Math.max(0, forSignal ? lineGap : stopDist - 0.8), 0, forSignal && !roads.stopsAt(seg.lane) ? this.temper?.short : 0);
+            const vs = this.plan(Math.max(0, forSignal ? lineGap : yieldGap), 0, forSignal && !roads.stopsAt(seg.lane) ? this.temper?.short : 0);
             if (vs < limit) {
               limit = vs;
               if (this.limiter !== 'yield') this.limiter = 'light';
@@ -2580,7 +2581,7 @@ export class DriverAI {
   }
 
   /** True if oncoming traffic is about to cross a left turn at the end of `lane`. */
-  private oncoming(lane: Lane): boolean {
+  private oncoming(lane: Lane, yieldGap: number): boolean {
     const node = this.host.roads.nodes[lane.to]!;
     const self = this.vehicle;
     for (const o of this.host.vehicles) {
@@ -2598,8 +2599,16 @@ export class DriverAI {
       // Other drivers brake for a turner they meet; the player's car is judged by when it gets here, and on Les Collines
       // County's fast roads every car is, with as long to spare as a turn across them from a stand takes (STOP_GAP).
       const county = lane.line.index < 0;
-      if (d > 38 && (!(o.driver?.isPlayer || county) || d / closing > (county ? STOP_GAP : ONCOMING_TIME))) continue;
-      return true;
+      if (d <= 38) return true;
+      const player = o.driver?.isPlayer;
+      if (!player && !county) continue;
+      const gap = county ? STOP_GAP : ONCOMING_TIME;
+      // For a player launching from a light, allow a second of acceleration then cruise.
+      // If we no longer have room to stop, braking on that prediction strands us across their lane.
+      const canStop = self.forwardSpeed ** 2 < 2 * self.spec.brake * yieldGap;
+      const gain = player && canStop && !o.braking && !o.controls.handbrake
+        ? Math.min(o.controls.throttle * o.spec.accel * o.tune.accel, Math.max(0, o.spec.maxSpeed - o.forwardSpeed)) : 0;
+      if (d <= closing * gap + gain * (gap - 0.5)) return true;
     }
     return false;
   }

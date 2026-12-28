@@ -985,6 +985,7 @@ The game targets 60 fps on desktop hardware.
 It uses High at full scale with the in-game FPS cap off for 31 scenes, including Southbank’s market and a drive west through Coyote Pass, the climb to Opal Lookout, a rainy night on East Elm, three swimming spots, five legs of a Westwind flight, Kestrel Bridge, the passing tram cabins and a snowstorm at the lodge.
 The two driver’s-seat scenes wait for the cabin to load, then stop in traffic on rainy East Elm and drive west across Cedar Narrows at sunset.
 Both Narrows drives start with a gap in the westbound lane and target 90 km/h to pass both towers.
+The Douglas Avenue drive uses the Street Run green lights at Wren and Kiln so the test car can cross on green. Oncoming drivers can still turn left, and the test flags a drive that covers less than 100 m west.
 Traffic continues to spawn and drive during the test.
 The report includes frames at the wheel, frames moving faster than 5 m/s, nearby traffic at the start, completed mirror refreshes and wiper sweeps.
 The test starts a temporary game and leaves your settings, exploration and save alone.

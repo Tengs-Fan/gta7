@@ -99,7 +99,9 @@ describe('High graphics test', () => {
         }
         if (label === 'pilot-rock') expect(sim.world.zoneName(sim.playerPos().x, sim.playerPos().z)).toBe('Pilot Rock');
         if (label === 'alder-night') expect(sim.player.vehicle?.kind).toBe('pickup');
+        if (label === 'cedar-reflections') expect(sim.roads.heldSignals.size).toBe(0);
         if (label === 'southbank-drive') {
+          for (const x of [-3496, -3564]) expect(sim.roads.signalHold(sim.roads.nearestNode(x, 946).id)).toBe('EW');
           expect(segment.westMetres).toBeGreaterThan(105);
           expect(sim.world.zoneName(sim.playerPos().x, sim.playerPos().z)).toBe('Southbank');
         }

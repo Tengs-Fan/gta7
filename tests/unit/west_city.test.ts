@@ -107,6 +107,48 @@ describe('Southbank · both banks of the harbour share one street network', () =
     material.dispose();
   });
 
+  // Douglas at Wren. A sports car starting from rest reaches the crossing in under three seconds.
+  for (const [kind, space, speed, accelerate, first] of [
+    ['taxi', 8, 9, true, 'player'],
+    ['taxi', 8, 9, false, 'turner'],
+    ['van', 2.3, 7.9, true, 'turner'],
+  ] as const) {
+    it(`lets the ${first} through first when the ${kind} is ${space} m from the turn and the player ${accelerate ? 'accelerates' : 'coasts'}`, () => {
+      const sim = new Sim({ world: w, police: false, ambient: false });
+      const roads = sim.roads;
+      const node = roads.nearestNode(-3496, 946);
+      const lane = roads.lanes.find(l => l.to === node.id && l.dx > 0.99)!;
+      const turn = lane.turns.find(t => t.kind === 'left')!;
+      const exit = roads.nodes[turn.to.to]!;
+      roads.holdSignal(node.id, 'EW');
+      const turner = sim.spawnVehicle(kind, lane.ex - space, lane.ez, lane.heading);
+      turner.owner = 'traffic';
+      sim.addDriver(turner, 'civilian', 'route');
+      turner.ai!.speedMul = 1;
+      turner.ai!.dest = { x: exit.x, z: exit.z };
+      turner.ai!.setLane(lane, lane.length - space);
+      turner.vel.x = speed;
+
+      const car = sim.spawnVehicle('sports', node.x + 50, node.z - 2, -Math.PI / 2);
+      placeInCar(sim, car);
+      if (!accelerate) car.vel.x = -5;
+      let through: string | undefined;
+      for (let f = 0; f < 60 * 8; f++) {
+        const inp = input({ throttle: accelerate && car.forwardSpeed < 25 ? 1 : 0 });
+        inp.aimOrigin = { x: car.pos.x + 6, y: 3, z: car.pos.z };
+        sim.update(1 / 60, inp);
+        if (car.pos.x < node.x) through ??= 'player';
+        if (turner.pos.z < node.z - 2) through ??= 'turner';
+      }
+      roads.releaseSignal(node.id);
+      expect(car.health).toBe(car.spec.health);
+      expect(turner.health).toBe(turner.spec.health);
+      expect(through).toBe(first);
+      expect(turner.ai!.currentLane()).toBe(turn.to);
+      if (accelerate) expect(car.pos.x).toBeLessThan(node.x - 90);
+    });
+  }
+
   it('streams road traffic, pedestrians and parked cars on each waterfront', () => {
     for (const { x, z } of WEST_PARKING) for (const dx of [-2.5, 0, 2.5]) {
       expect(w.groundHeight(x + dx, z)).toBe(CURB_H);
