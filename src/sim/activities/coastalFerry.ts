@@ -1,15 +1,16 @@
-// Two independent passenger boats. E at the ticket post waits for the next
-// call. F while aboard skips to the end of this passage only.
+// Two independent passenger boats. E at the ticket post cuts to the next
+// call and sails: nobody stands at a gate for minutes. F while aboard skips to
+// the end of this passage only.
 import { circleVsObb, makeContact, obbVsObb } from '../../core/collision';
 import { formatTime } from '../../core/math';
 import { CURB_H } from '../../world/constants';
 import { toWorld } from '../../world/frame';
 import {
-  boardingTime, COASTAL_LEGS, COASTAL_STOPS, crossingAt, FERRY_BOW, FERRY_DECK, FERRY_DWELL,
-  FERRY_PERIOD, FERRY_RAMP, hasSoundline, soundlineAt, type FerryPose,
+  boardingTime, COASTAL_LEGS, COASTAL_STOPS, crossingAt, FERRY_BOW, FERRY_DECK,
+  hasSoundline, soundlineAt, type FerryPose,
 } from '../../world/coastalFerry';
 import {
-  HOP_HALF_WIDTH, HOP_BOW, HOP_DECK, HOP_DWELL, HOP_LEGS, HOP_HALF_LENGTH, HOP_PERIOD, HOP_STOPS,
+  HOP_HALF_WIDTH, HOP_BOW, HOP_DECK, HOP_LEGS, HOP_HALF_LENGTH, HOP_STOPS,
   hopAt, hopBoarding, hopCrossing,
 } from '../../world/harbourHop';
 import { registerSystem } from '../systems';
@@ -25,12 +26,12 @@ const CUT = 0.45;
 
 const soundline = {
   name: 'Soundline', fare: FERRY_FARE, stops: COASTAL_STOPS, legs: COASTAL_LEGS,
-  bow: FERRY_BOW, deck: FERRY_DECK, dwell: FERRY_DWELL, period: FERRY_PERIOD,
+  bow: FERRY_BOW, deck: FERRY_DECK,
   boarding: boardingTime, crossing: crossingAt, epoch: 'ferryEpoch',
 } as const;
 const hop = {
   name: 'Harbour Hop', fare: 0, stops: HOP_STOPS, legs: HOP_LEGS,
-  bow: HOP_BOW, deck: HOP_DECK, dwell: HOP_DWELL, period: HOP_PERIOD,
+  bow: HOP_BOW, deck: HOP_DECK,
   boarding: hopBoarding, crossing: hopCrossing, epoch: 'hopEpoch',
 } as const;
 const service = (local: boolean) => local ? hop : soundline;
@@ -68,12 +69,10 @@ export function ferryPrompt(sim: Sim, slot: PlayerView, index: number, local = f
   const s = service(local);
   const why = refusal(sim, slot, s);
   if (why) return why;
-  const phase = sim.time - (sim.activities[s.epoch] ?? 0);
-  const wait = (s.boarding(index) + FERRY_RAMP - phase % s.period + s.period) % s.period;
-  const to = s.stops[s.legs[index]!.to]!;
-  const ticket = local ? `free Harbour Hop to ${to.name}` : `${to.name} ferry ($${s.fare})`;
-  return wait <= s.dwell ? `Press E to board the ${ticket}`
-    : `Press E to wait and board the ${ticket} • Departs in ${formatTime(wait)}`;
+  const { to, duration } = s.legs[index]!;
+  const name = s.stops[to]!.name;
+  const ticket = local ? `free Harbour Hop to ${name}` : `${name} ferry ($${s.fare})`;
+  return `Press E to board the ${ticket} • ${formatTime(duration)} crossing`;
 }
 
 export const coastalFerryActivity: ActivityDef<CoastalFerryJob> = {

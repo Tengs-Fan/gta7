@@ -48,7 +48,7 @@ describe('Harbour Hop', () => {
     const sim = atStop(i);
     const leg = HOP_LEGS[i]!, destination = HOP_STOPS[leg.to]!;
     const money = sim.progress.money;
-    expect(sim.interactions.prompt()).toContain('free Harbour Hop to ' + destination.name);
+    expect(sim.interactions.prompt()).toMatch(new RegExp(`^Press E to board the free Harbour Hop to ${destination.name} • \\d:\\d\\d crossing$`));
     const soundline = sim.activities.ferryEpoch;
     step(sim, 1 / 60, input({ interact: true }));
     const job = sim.activities.job;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { circleVsObb, makeContact, obbCorners, obbVsObb } from '../../src/core/collision';
-import { wrapAngle } from '../../src/core/math';
+import { formatTime, wrapAngle } from '../../src/core/math';
 import { BEACON_LIMIT, BEACONS } from '../../src/sim/activities/beaconRun';
 import { FERRY_FARE } from '../../src/sim/activities/coastalFerry';
 import { hullDepth } from '../../src/sim/boatPhysics';
@@ -49,6 +49,10 @@ describe('Soundline passenger service', () => {
     const ticket = sim.interactions.prompt();
     expect(ticket).toContain(COASTAL_STOPS[to]!.name);
     expect(ticket).toContain('$' + FERRY_FARE);
+    // The cut brings the boat to the gate wherever she was: E is the sailing, and what it takes is the crossing.
+    expect(ticket).toBe(`Press E to board the ${COASTAL_STOPS[to]!.name} ferry ($${FERRY_FARE}) • ${formatTime(duration)} crossing`);
+    sim.time += 90;
+    expect(sim.interactions.prompt()).toBe(ticket);
     const initial = sim.progress.money;
     press(sim, 'interact');
     const j = sim.activities.job;
