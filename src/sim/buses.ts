@@ -8,6 +8,7 @@
 
 import { clamp } from '../core/math';
 import { busStops, type BusStop } from '../world/busStops';
+import { LANE_W } from '../world/constants';
 import { hashInts } from '../world/layout';
 import { type Lane, laneAlong, laneDX, laneDZ, laneHeading, laneOffset, laneRight, laneX, laneZ } from '../world/roads';
 import { throughAvenues } from './driver';
@@ -25,9 +26,9 @@ const SHORT = BUS_DOOR.z + 1;
 const BRAKE = 1.8;
 const BRAKE_MOST = 3.2;
 const LOOK = 90;
-/** The room (m) between its side and the kerb, and the stretch (m) over which it draws in. */
-const KERB = 0.25;
-const DRAW_IN = 19;
+/** The room (m) between its side and the kerb, and from where to where (m before its place) it draws in; from a narrow lane it has farther to go, past the cars parked short of the stop, and has to come straight again. */
+const DRAW_IN = { kerb: 0.25, from: 26, to: 0 };
+const DRAW_IN_PARKED = { kerb: 0.35, from: 24, to: 12 };
 /** How long (s) it stands: at least, and at most while somebody is getting on or off. */
 const LEAST = 6;
 const MOST = 12;
@@ -200,7 +201,8 @@ export class BusSystem implements SimSystem {
     if (left === null) return false;
     const there = v.ai!.currentLane() === c.lane;
     // To the kerb from the middle of its lane.
-    c.ease.shift = (there ? clamp(1 - left / DRAW_IN, 0, 1) : 0) * Math.max(0, kerbRoom(c.lane, v) - KERB);
+    const { kerb, from, to } = c.lane.width < LANE_W ? DRAW_IN_PARKED : DRAW_IN;
+    c.ease.shift = (there ? clamp((from - left) / (from - to), 0, 1) : 0) * Math.max(0, kerbRoom(c.lane, v) - kerb);
     c.ease.cap = left < 0.4 ? 0 : Math.sqrt(2 * c.brake * left);
     if (v.atStop < 0) {
       c.coming += dt;
