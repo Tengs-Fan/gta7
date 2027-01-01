@@ -483,7 +483,9 @@ Cedar Harbour, Kiln Point and Southbank are built from Saint-Azur's street mater
 - `scripts/playtests/cedarTraffic.ts` runs the sim without a browser and counts cars, people, stuck cars and impacts at nine places.
   Run it with `npx tsx scripts/playtests/cedarTraffic.ts <minutes> <hour> <name>` after a change to lanes or lights.
 - `streetFurniture.ts` places racks, bins, newspaper boxes, benches, planters, cafe tables and raised beds once every other solid stands.
-  A piece keeps off the roads, the grass, the walking lines, parked cars, stalls, service doors and the signed harbour walks.
+  A square still bare for 6 m round gets a terrace under parasols by the street, or a garden of two beds further in.
+  A piece keeps off the roads, the grass, the walking lines, parked cars, stalls, service doors, service lanes, filling stations, the cycle tracks, the letters' rounds, the postcard spots and the signed harbour walks.
+  A new place that must stay clear goes in `OPEN` or is added as a `line` there.
   Every piece is solid. `tests/unit/cedar_streets.test.ts` checks them all against the walking graph and the markers.
 
 ### Glass Inlet and Kiln Point

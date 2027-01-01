@@ -85,8 +85,17 @@ function planterGeometry(): THREE.BufferGeometry {
 }
 
 /** A round cafe table of zinc on an iron foot, a folding chair at each side with slats of wood. */
-function tableGeometry(): THREE.BufferGeometry {
+function tableGeometry(parasol: boolean): THREE.BufferGeometry {
   const b = new ModelBuilder();
+  if (parasol) {
+    // Eight gores of sun-bleached canvas with a valance, on a pole through the table and a stone foot.
+    b.add('pole', cyl(0.022, 0.022, 2.5, 8, 0, 0.02, 0), 0x8a6a4a);
+    b.add('weight', cyl(0.27, 0.3, 0.09, 14, 0, 0.02, 0), 0x77746d);
+    b.add('canvas', cyl(0.04, 1.42, 0.46, 8, 0, 2.08, 0, true), 0xc4b79c);
+    b.add('lining', cyl(0.03, 1.4, 0.45, 8, 0, 2.07, 0, true).scale(-1, 1, 1), 0x8d8470);
+    b.add('valance', cyl(1.42, 1.4, 0.13, 8, 0, 1.95, 0, true), 0xb4a78d);
+    b.add('cap', cyl(0.02, 0.05, 0.07, 8, 0, 2.53, 0), 0x8a6a4a);
+  }
   b.add('top', cyl(0.34, 0.34, 0.025, 18, 0, 0.72, 0), 0x8f9394);
   b.add('rim', cyl(0.35, 0.35, 0.012, 18, 0, 0.728, 0, true), 0x5b5e60);
   b.add('stem', cyl(0.025, 0.03, 0.7, 8, 0, 0.02, 0), STEEL);
@@ -125,6 +134,8 @@ function bedGeometry(): THREE.BufferGeometry {
   return b.build('raised-bed');
 }
 
+/** What a parasol's canvas was dyed before the sun got at it: left raw, sage or brick. */
+const CANVAS = [new THREE.Color(1, 1, 1), new THREE.Color(0.5, 0.62, 0.52), new THREE.Color(0.72, 0.42, 0.34)];
 /** How far (m) the pieces are drawn on each tier. */
 const REACH = { high: 190, medium: 120, low: 70 } as const;
 
@@ -134,7 +145,8 @@ export function buildStreetPieces(view: CountryView, pieces: readonly Piece[]): 
   // Every third rack stands empty.
   const sorts: Array<[string, THREE.BufferGeometry, (p: Piece) => boolean]> = [
     ['bench', benchGeometry(), (p) => p.kind === 'bench'], ['bin', binGeometry(), (p) => p.kind === 'bin'], ['papers', papersGeometry(), (p) => p.kind === 'papers'],
-    ['planter', planterGeometry(), (p) => p.kind === 'planter'], ['table', tableGeometry(), (p) => p.kind === 'table'], ['bed', bedGeometry(), (p) => p.kind === 'bed'],
+    ['planter', planterGeometry(), (p) => p.kind === 'planter'], ['table', tableGeometry(false), (p) => p.kind === 'table'],
+    ['parasol', tableGeometry(true), (p) => p.kind === 'parasol'], ['bed', bedGeometry(), (p) => p.kind === 'bed'],
     ['bikes', rackGeometry([0x2f4f4a, 0x6b6f72]), (p) => p.kind === 'rack' && p.hash >= 0.55], ['bike', rackGeometry([0x74322a]), (p) => p.kind === 'rack' && p.hash >= 0.3 && p.hash < 0.55],
     ['rack', rackGeometry([]), (p) => p.kind === 'rack' && p.hash < 0.3],
   ];
@@ -150,7 +162,7 @@ export function buildStreetPieces(view: CountryView, pieces: readonly Piece[]): 
     mesh.frustumCulled = false;
     mesh.count = 0;
     const tint = new THREE.Color();
-    const at = list.map((p) => ({ x: p.x, z: p.z, m: new THREE.Matrix4().compose(v(p.x, CURB_H, p.z), turn.setFromAxisAngle(up, p.rot), one), k: 0.82 + 0.3 * p.hash }));
+    const at = list.map((p) => ({ x: p.x, z: p.z, m: new THREE.Matrix4().compose(v(p.x, CURB_H, p.z), turn.setFromAxisAngle(up, p.rot), one), k: 0.82 + 0.3 * p.hash, cloth: p.kind === 'parasol' ? CANVAS[Math.floor(p.hash * CANVAS.length)]! : null }));
     mesh.setColorAt(0, tint.setScalar(1));
     view.group.add(mesh);
     return { mesh, at, tint };
@@ -165,7 +177,7 @@ export function buildStreetPieces(view: CountryView, pieces: readonly Piece[]): 
       for (const p of at) {
         if (Math.abs(p.x - x) > reach || Math.abs(p.z - z) > reach) continue;
         mesh.setMatrixAt(n, p.m);
-        mesh.setColorAt(n++, tint.setScalar(p.k));
+        mesh.setColorAt(n++, p.cloth ?? tint.setScalar(p.k));
       }
       mesh.count = n;
       mesh.visible = n > 0;

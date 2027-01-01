@@ -1,6 +1,6 @@
 // What stands on the pavements of Cedar Harbour, Kiln Point and Southbank besides the lamps and the trees: bicycle racks,
 // bins and newspaper boxes by the kerb, benches and planters along the fronts, cafe tables where the pavement is deep
-// enough, and raised beds with seats round them on the squares. The places are found once the rest of the city stands, so that
+// enough, and raised beds with seats round them and terraces under parasols on the squares. The places are found once the rest of the city stands, so that
 // nothing blocks a door, a crossing, a parked car or the lines people walk. Each piece is solid.
 import { colliderDist } from '../colliders';
 import { CURB_H } from '../constants';
@@ -27,7 +27,7 @@ import { WEST_ALLEYS } from './westBlocks';
 import { BLUE_HOUR, HARBOUR_POLICE, SOUTH_CLINIC } from './westServices';
 import { inSecondCity, onWestCity, WEST_SIDES } from './westCity';
 
-export type PieceKind = 'rack' | 'bin' | 'papers' | 'bench' | 'planter' | 'table' | 'bed';
+export type PieceKind = 'rack' | 'bin' | 'papers' | 'bench' | 'planter' | 'table' | 'parasol' | 'bed';
 /** A piece at (x, z), its front (local +z) turned by `rot` as a prop's. */
 export interface Piece {
   kind: PieceKind;
@@ -45,6 +45,7 @@ export const PIECE: Record<PieceKind, { hx: number; hz: number; h: number }> = {
   bench: { hx: 0.95, hz: 0.33, h: 0.9 },
   planter: { hx: 1.1, hz: 0.38, h: 0.62 },
   table: { hx: 1.05, hz: 0.5, h: 0.78 },
+  parasol: { hx: 1.05, hz: 0.5, h: 0.78 },
   bed: { hx: 2.6, hz: 1.45, h: 0.55 },
 };
 
@@ -57,8 +58,8 @@ const OPEN: readonly Rect[] = [
   mkRect(RIVET_X - 7, 545, RIVET_X + 7, 712),
   mkRect(PUBLIC_MARKET.x - 9, PUBLIC_MARKET.job.z, PUBLIC_MARKET.x + 9, 858),
   ...MAIL_ROUND.map((m, i) => (i === 2 ? mkRect(m.x - 5, m.z - 10, m.x + 5, 758) : mkRect(m.x - 12, m.z - 12, m.x + 14, m.z + 12))),
-  // From where the Crown is photographed across the water.
-  mkRect(-3715, 137, -3709, 143), mkRect(-3722, 58, -3718, 63),
+  // From where the Crown, the market, the Narrows and Kiln Point are photographed for the postcards.
+  ...[[-3712, 140], [-3720, 60.8], [-3578, 126], [-3458, 258], [-3251, 298]].map(([x, z]) => mkRect(x! - 3, z! - 3, x! + 3, z! + 3)),
 ];
 /** The service lanes with their mouths: a car turns in over the pavement at either end. */
 const ALLEYS = WEST_ALLEYS.map((r) => {
@@ -119,7 +120,7 @@ export function streetFurniture(world: StaticWorld): Piece[] {
   for (const x of [-3560.5, -3436]) line(x, -18, x, 12);
   // The signed walks round the harbour, which cut the corners of the pavements.
   for (const path of [PIER_WALK, HARBOUR_WALK]) for (let i = 1; i < path.length; i++) line(path[i - 1]![0], path[i - 1]![1], path[i]![0], path[i]![1]);
-  for (let i = 2; i < lanternWalk.length; i += 2) line(lanternWalk[i - 2]!, lanternWalk[i - 1]!, lanternWalk[i]!, lanternWalk[i + 1]!);
+  for (let i = 2; i < lanternWalk.length; i += 2) line(lanternWalk[i - 2]!, lanternWalk[i - 1]!, lanternWalk[i]!, lanternWalk[i + 1]!, 1.5);
   const offWalk = (x: number, z: number, d: number) => (cells.get(key(x, z)) ?? []).every(([ax, az, bx, bz, wide]) => {
     const [ux, uz] = [bx - ax, bz - az];
     const t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz || 1)));
@@ -153,7 +154,7 @@ export function streetFurniture(world: StaticWorld): Piece[] {
       if (OPEN.some((r) => rectContains(r, px, pz)) || ALLEYS.some((r) => inPlanRect(r.frame, r, px, pz))) return false;
       if (ENERGY_STATIONS.some((q) => Math.hypot(q.x - px, q.z - pz) < 27)) return false;
       if (SERVICES.some((q) => Math.hypot(q.x - px, q.z - pz) < 5.6)) return false;
-      if (near.some((b) => Math.hypot(b.x - px, b.z - pz) < 3.1)) return false;
+      if (near.some((b) => Math.hypot(b.x - px, b.z - pz) < 3.9)) return false;
       if (isOnRoad(px, pz) || Math.abs(world.groundHeight(px, pz) - CURB_H) > 0.02) return false;
       // The edge of a quay, and the road round a corner.
       for (const [ex, ez] of [[EDGE, 0], [-EDGE, 0], [0, EDGE], [0, -EDGE]] as const) {
@@ -207,6 +208,20 @@ export function streetFurniture(world: StaticWorld): Piece[] {
     for (const [dx, dz] of [[0, 0], [2.4, 2.4], [-2.4, 2.4], [2.4, -2.4], [-2.4, -2.4]] as const) {
       if (put('bed', x + dx, z + dz, turn, 2.3, 2.1)) break;
     }
+  }
+  // What is still bare for 6 m round after that, away from the walking lines too: by the street a cafe's terrace under
+  // parasols with a trough at either end, elsewhere a garden of two beds.
+  for (let z = span.minZ; z < span.maxZ; z += 4) for (let x = span.minX; x < span.maxX; x += 4) {
+    if (!inSecondCity(x, z) || offWalk(x, z, 30) || room(x, z, 6) < 6 || isOnRoad(x, z) || green(x, z)) continue;
+    const pick = share(Math.round(x), Math.round(z), 0x7e4);
+    const turn = (pick * 64) % 1 < 0.5 ? 0 : Math.PI / 2;
+    const f = frameAt(0, 0, x, z, turn);
+    const at = (kind: PieceKind, lx: number, lz: number, rot = 0, aside = 1.3) => put(kind, worldX(f, lx, lz), worldZ(f, lx, lz), turn + rot, 0.9, aside);
+    if (pick < 0.42 && !offWalk(x, z, 13)) {
+      let n = 0;
+      for (const lx of [-1.9, 1.9]) for (const lz of [-1.7, 1.7]) if (at('parasol', lx, lz)) n++;
+      if (n > 1) for (const lx of [-4.6, 4.6]) at('planter', lx, 0, Math.PI / 2);
+    } else for (const lz of [-2.6, 2.6]) at('bed', 0, lz, 0, 2.1);
   }
   return out;
 }
