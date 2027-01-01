@@ -297,7 +297,7 @@ describe('Mount Kestrel', () => {
     const scan = vi.spyOn(assets, 'texture').mockReturnValueOnce(new THREE.DataTexture(new Uint8Array(4), 1, 1));
     const meadow = new Meadow({ world: w } as CountryView, map, wind);
     scan.mockRestore();
-    meadow.setEnabled(true);
+    meadow.setTier('high');
     const apron = BRIDGE_BOX.maxZ - 5;
     const heights = vi.spyOn(w, 'groundHeight');
     for (let i = 0; i < 12; i++) meadow.update(centre, apron);

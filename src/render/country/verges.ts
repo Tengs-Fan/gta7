@@ -1,22 +1,24 @@
-// The verges' tall grass on High: tufts of the wildflowers' grass cards (woods.ts's atlas and material, swaying on the
+// The verges' tall grass on High and, in a shorter ring, on Medium: tufts of the wildflowers' grass cards (woods.ts's atlas and material, swaying on the
 // props' wind), with a buttercup or a daisy among them now and then, in the band of rough grass the mower leaves past
 // every county road's shoulder (land.ts paints it on every tier). About two to a metre of verge on either side of the
 // road, laid only on the county's land, off the roads, the yards, the fields and the town; cut into the county's cells
-// and drawn within VERGE_RING of the camera, none on Medium, Low or the software tier.
+// and drawn within VERGE_RING of the camera, none on Low or the software tier. The same tufts as weeds, where nobody
+// mows: against walls, along Dry Creek's boardwalks and lots, round the farms' buildings and on the headlands of the fields.
 
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { onCountyGrass } from '../../world/country';
 import { COVE_GRAVEL } from '../../world/country/southCove';
-import { rectContains } from '../../world/layout';
+import { valueNoise } from '../../world/country/lakeland';
+import { rectContains, type Rect } from '../../world/layout';
 import { flowerColumn, FLOWER_COLUMNS } from './woods';
 import type { CountryView } from './index';
 import { SHOULDER } from './land';
 import { PASS_APRON } from '../../world/energy';
 import { grassDeckBounds } from './meadow';
 
-/** How far from the camera (m) the verges' tufts are drawn, by tier: High only. */
-export const VERGE_RING = { high: 150, medium: 0, low: 0, software: 0 } as const;
+/** How far from the camera (m) the verges' tufts are drawn, by tier. */
+export const VERGE_RING = { high: 150, medium: 40, low: 0, software: 0 } as const;
 /** The tufts stand from just past the gravel shoulder to this much (m) further. */
 const VERGE_OUT = 2.6;
 /** Tufts a metre of verge, each side of the road. */
@@ -37,12 +39,12 @@ export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeo
     ...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard),
     ...c.plots.filter((p) => p.kind === 'town').map((p) => p.rect), ...grassDeckBounds(world.layout),
   ];
-  const tuft = (x: number, z: number) => {
-    if (!onCountyGrass(c, x, z) || world.isOnRoad(x, z) || keepOut.some((r) => rectContains(r, x, z))) return;
+  const tuft = (x: number, z: number, weed = false) => {
+    if (!onCountyGrass(c, x, z) || world.isOnRoad(x, z) || (!weed && keepOut.some((r) => rectContains(r, x, z)))) return;
     const y = world.groundHeight(x, z) - 0.03;
     const flower = rng.next() < 0.08;
     const column = flower ? flowerColumn(rng.next() < 0.5 ? 'buttercup' : 'daisy') : flowerColumn('grass');
-    const w = rng.range(0.45, 0.8);
+    const w = rng.range(0.45, 0.8) * (weed ? rng.range(0.55, 1.05) : 1);
     const h = w * rng.range(0.8, 1.0);
     const turn = rng.range(0, Math.PI);
     const shade = rng.range(0.78, 1.08);
@@ -80,6 +82,28 @@ export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeo
       }
     }
   }
+  // Weeds in clumps of a few metres along a rectangle's sides, `from` to `to` m out of it.
+  const weeds = (r: Rect, from: number, to: number, density: number) => {
+    for (const [ax, az, bx, bz] of [[r.minX, r.maxZ, r.maxX, r.maxZ], [r.maxX, r.maxZ, r.maxX, r.minZ], [r.maxX, r.minZ, r.minX, r.minZ], [r.minX, r.minZ, r.minX, r.maxZ]] as const) {
+      const len = Math.hypot(bx - ax, bz - az);
+      for (let s = 0; s < len; s += rng.range(0.4, 1.6) / density) {
+        const t = s / len;
+        const out = from + (to - from) * rng.next();
+        const x = ax + (bx - ax) * t - ((bz - az) / len) * out;
+        const z = az + (bz - az) * t + ((bx - ax) / len) * out;
+        if (valueNoise(x, z, 4, 811) > 0.42) tuft(x, z, true);
+      }
+    }
+  };
+  const town = c.places.town;
+  for (const s of town.stores) weeds(s.body, 0.12, 0.7, 2.6);
+  for (const r of town.boardwalks) weeds(r, 0.06, 0.45, 2.2);
+  for (const r of town.lots) weeds(r, -0.1, 1.9, 2);
+  for (const f of c.farms.farmsteads) {
+    weeds(f.barn, 0.15, 0.8, 2.4);
+    weeds(f.yard, -0.4, 1.5, 1.6);
+  }
+  for (const f of [...c.farms.fields, ...c.valley.fields]) weeds(f.rect, -0.35, 1.5, 3);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));

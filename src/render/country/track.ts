@@ -8,7 +8,8 @@ import { prism } from '../city/rooftops';
 import { boxC, face, tri, type V } from './parts';
 import type { GeoBuilder, RGB } from '../geo';
 import type { CountryView } from './index';
-import { DIRT_Y, type PlacesKit } from './kit';
+import { strayRange } from './dirt';
+import { DIRT_Y, spillOf, type PlacesKit } from './kit';
 import { SIGN_GLOW } from './town';
 
 /** The berms round the turns: how far out from the track's edge they rise to their crest, its height, and their foot. */
@@ -31,6 +32,7 @@ export function buildTrack(view: CountryView, kit: PlacesKit): void {
   const p = kit.place('gravel-gulch');
   const uv = { kind: 'world', scale: view.city.ground.tile('plain') } as const;
   const half = t.width / 2;
+  const out = spillOf(view);
 
   // The ribbon: a quad between each two points of the centre line, its edges square to the line.
   const right = (i: number) => {
@@ -44,10 +46,13 @@ export function buildTrack(view: CountryView, kit: PlacesKit): void {
     const b = t.line[i + 1]!;
     const ra = right(i);
     const rb = right(i + 1);
-    dirt(kit.dirt, [a.x - ra.x * half, DIRT_Y, a.z - ra.z * half], [a.x + ra.x * half, DIRT_Y, a.z + ra.z * half], [b.x + rb.x * half, DIRT_Y, b.z + rb.z * half], [b.x - rb.x * half, DIRT_Y, b.z - rb.z * half], [0, 1, 0], uv.scale);
+    const start = kit.dirt.vertexCount;
+    const w = half + out;
+    dirt(kit.dirt, [a.x - ra.x * w, DIRT_Y, a.z - ra.z * w], [a.x + ra.x * w, DIRT_Y, a.z + ra.z * w], [b.x + rb.x * w, DIRT_Y, b.z + rb.z * w], [b.x - rb.x * w, DIRT_Y, b.z - rb.z * w], [0, 1, 0], uv.scale);
+    kit.pads.push(strayRange(start, kit.dirt.vertexCount, (x, z) => ((x - a.x) * ra.x + (z - a.z) * ra.z < 0 ? [-out, t.width + out] : [t.width + out, -out])));
   }
   const d = t.drive;
-  kit.dirt.flat(d.minX, d.minZ, d.maxX, d.maxZ, DIRT_Y, uv);
+  kit.pad(view, d, () => DIRT_Y, uv);
 
   // The berms: banked dirt round the outside of each turn, up from its edge to a crest and down again.
   for (const turn of t.turns) {

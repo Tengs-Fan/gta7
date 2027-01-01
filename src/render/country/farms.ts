@@ -13,7 +13,7 @@ import type { V3 } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { HEDGE_H, STOCK_TANK, type FarmId, type Farmstead } from '../../world/country/farms';
 import { makeRayHit, type StaticCollider } from '../../world/colliders';
-import { hashInts, rectCX, rectCZ, type Rect } from '../../world/layout';
+import { hashInts, insetRect, rectCX, rectCZ, type Rect } from '../../world/layout';
 import { GARAGE_EAVE, GARAGE_ROOF } from '../../world/staticWorld';
 import { Atlas, boxC, face, tri, type V } from './parts';
 import { broadleafTexture, LEAF_MASS, LEAF_TILES } from '../foliage';
@@ -26,7 +26,9 @@ import { withGrime } from '../city/shopKit';
 import { streetKitReady } from '../city/streetFacade';
 import type { Overhangs } from '../overhangs';
 import type { CountryView } from './index';
-import { withDirtScan } from './dirt';
+import { NO_EDGE, rectRange, setGroundAttribute, type GroundRange } from '../city/surfaces';
+import { strayRange, withDirtScan } from './dirt';
+import { spillOf } from './kit';
 
 /** Each farm's sign by its drive: lines of [text, px, colour] on its board's colour. */
 const SIGNS: Readonly<Record<FarmId, { lines: ReadonlyArray<readonly [string, number, string]>; bg: string }>> = {
@@ -930,6 +932,9 @@ export class FarmsView {
     // The farmyards' and the drives' dirt, just over the grass; a drive follows the ground out to the road.
     const dirt = new GeoBuilder(false);
     const dirtUv = { kind: 'world', scale: 6 } as const;
+    // Trodden out past its edges into the grass, which the shader frays (dirt.ts).
+    const out = spillOf(view);
+    const pads: GroundRange[] = [];
     const y = (x: number, z: number) => view.world.baseGround(x, z) + 0.008;
     /** A drive's strip, `step` m at a time, each quad at the ground's height. */
     const driveStrip = (drive: readonly [number, number, number, number], step: number): void => {
@@ -937,7 +942,8 @@ export class FarmsView {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const ux = (x1 - x0) / len;
       const uz = (z1 - z0) / len;
-      const half = 2.6;
+      const half = 2.6 + out;
+      const start = dirt.vertexCount;
       for (let s = 0; s < len; s += step) {
         const e = Math.min(len, s + step);
         const ax = x0 + ux * s;
@@ -950,15 +956,21 @@ export class FarmsView {
         const c = [[ax + px, az + pz], [bx + px, bz + pz], [bx - px, bz - pz], [ax - px, az - pz]] as const;
         dirt.quad(c[0][0], y(c[0][0], c[0][1]), c[0][1], c[1][0], y(c[1][0], c[1][1]), c[1][1], c[2][0], y(c[2][0], c[2][1]), c[2][1], c[3][0], y(c[3][0], c[3][1]), c[3][1], c.flatMap(([cx, cz]) => [cx / 6, cz / 6]));
       }
+      pads.push(strayRange(start, dirt.vertexCount, (x, z) => ((z - z0) * ux - (x - x0) * uz > 0 ? [-out, 2 * half - out] : [2 * half - out, -out])));
     };
     for (const f of farms.farmsteads) {
-      dirt.flat(f.yard.minX, f.yard.minZ, f.yard.maxX, f.yard.maxZ, 0.008, dirtUv);
+      const start = dirt.vertexCount;
+      const r = insetRect(f.yard, -out);
+      dirt.flat(r.minX, r.minZ, r.maxX, r.maxZ, 0.008, dirtUv);
+      pads.push(rectRange(start, dirt.vertexCount, [f.yard.minX, f.yard.minZ, f.yard.maxX, f.yard.maxZ]));
       driveStrip(f.drive, 4);
     }
     // The valley's two farmyards and drives (world/country/valley.ts), laid in 2 m squares that follow the ground: the
     // winery's stands on the Vineyard Rise's crest, and its drive climbs it.
     const valley = layout.country.valley;
-    for (const { yard, drive } of [valley.vineyard.winery, valley.ranch]) {
+    for (const { yard: own, drive } of [valley.vineyard.winery, valley.ranch]) {
+      const yard = insetRect(own, -out);
+      const start = dirt.vertexCount;
       for (let x = yard.minX; x < yard.maxX; x += 2) {
         for (let z = yard.minZ; z < yard.maxZ; z += 2) {
           const x1 = Math.min(x + 2, yard.maxX);
@@ -966,9 +978,10 @@ export class FarmsView {
           dirt.quad(x, y(x, z1), z1, x1, y(x1, z1), z1, x1, y(x1, z), z, x, y(x, z), z, [x / 6, z1 / 6, x1 / 6, z1 / 6, x1 / 6, z / 6, x / 6, z / 6]);
         }
       }
+      pads.push(rectRange(start, dirt.vertexCount, [own.minX, own.minZ, own.maxX, own.maxZ]));
       driveStrip(drive, 2);
     }
-    view.add(dirt.build(), withDirtScan(view.city.wet.patch(new THREE.MeshStandardMaterial({ map: groundTexture('dirt'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), true)), { name: 'farm-dirt', split: false });
+    view.add(setGroundAttribute(dirt.build(), pads, NO_EDGE), withDirtScan(view.city.wet.patch(new THREE.MeshStandardMaterial({ map: groundTexture('dirt'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), true), out > 0), { name: 'farm-dirt', split: false });
 
     // The windpumps' wheels (the county's and the ranch's): eighteen sails round a rim, facing +z on its hub over the tower.
     const wg = new GeoBuilder(true);

@@ -1515,7 +1515,15 @@ export class PropsView {
   private buildFarmProps(get: (k: PropKind) => number[]): void {
     const painted = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8 });
     const one = { chunked: true } as const;
-    this.makeInstanced(farmFenceGeometry(), painted, get('fence'), PropsView.standard, one);
+    // Posts heave in the frost: a run leans a few degrees one way or the other, one in six a good deal more.
+    const lean = new THREE.Matrix4();
+    const tip = new THREE.Euler();
+    this.makeInstanced(farmFenceGeometry(), painted, get('fence'), (p, m) => {
+      PropsView.standard(p, m);
+      const h = hashInts(Math.round(p.x * 10), Math.round(p.z * 10), 0xfe);
+      const side = (h & 255) / 127.5 - 1;
+      m.multiply(lean.makeRotationFromEuler(tip.set(side * ((h >>> 8) % 6 === 0 ? 0.17 : 0.055), 0, (((h >>> 16) & 255) / 255 - 0.5) * 0.035)));
+    }, one);
     this.makeInstanced(propaneGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.4, metalness: 0.2 }), get('propane'), PropsView.standard, one);
     this.makeInstanced(scarecrowGeometry(), painted, get('scarecrow'), PropsView.standard, one);
     const bale = new THREE.MeshStandardMaterial({ map: baleTexture(), roughness: 0.95 });

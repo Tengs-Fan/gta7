@@ -110,7 +110,7 @@ function canola(ctx: CanvasRenderingContext2D, rng: Rng): void {
         ctx.save();
         ctx.translate(tx + rng.range(-19, 19), ty + rng.range(-28, 28));
         ctx.rotate(rng.range(-0.7, 0.7));
-        ctx.fillStyle = rng.pick(['#ffdb1b', '#ffea48', '#ffdf24', '#fad111', '#e9bf12']);
+        ctx.fillStyle = rng.pick(['#dcbd3a', '#e6cf5e', '#d2b234', '#c4a42e', '#ad9030']);
         for (let petal = 0; petal < 4; petal++) {
           ctx.beginPath();
           ctx.ellipse(5, 0, 5.5, 4.1, 0, 0, Math.PI * 2);

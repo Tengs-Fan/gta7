@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { assets } from '../assets';
 import { landScan } from './land';
+import type { GroundRange } from '../city/surfaces';
 
 const DIRT = /* glsl */ `
 {
@@ -22,6 +23,19 @@ export const SPILL = 1.3;
 /** The spill's edge: tongues and crumbs past the pad's own edges (aGround), which stays whole. */
 const FRAY = /* glsl */ `
 if ( gRect() < - ${SPILL.toFixed(2)} * smoothstep( 0.28, 0.72, gN( vDirt.xz * 0.19 + 0.4 ) * 0.62 + gN( vDirt.xz * 0.83 + 0.1 ) * 0.38 ) ) discard;`;
+
+/** The fray's reading of the vertices from `start` on: `inside` gives how far in from each of a piece's two long edges one lies. */
+export function strayRange(start: number, end: number, inside: (x: number, z: number) => readonly [number, number]): GroundRange {
+  return {
+    start, end,
+    fill: (x, _y, z, out) => {
+      const [a, b] = inside(x, z);
+      out[0] = a;
+      out[1] = b;
+      out[2] = out[3] = 99;
+    },
+  };
+}
 
 /** Lays the scan over a dirt material's own picture; without the scan the material is left as it was. `spill`: it has pads trodden out past their edges (kit.ts pad: they need the ground's patch and its aGround). `tone`: what its colours are multiplied by, for a dirt that is stone, and how much finer its grain is. */
 export function withDirtScan<T extends THREE.MeshStandardMaterial>(mat: T, spill = false, tone: readonly [number, number, number, number] = [1, 1, 1, 1]): T {

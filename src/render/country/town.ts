@@ -344,6 +344,8 @@ function drawStore(view: CountryView, kit: PlacesKit, p: PlacePieces, facades: M
   } else gb.box(slab.minX, 0, slab.minZ, slab.maxX, s.top, slab.maxZ, { uv, color: wall, top: false });
   gb.seed = facadeSeed(s.eaves, night);
   gb.box(body.minX, 0, body.minZ, body.maxX, s.eaves, body.maxZ, { uv, color: wall, top: false });
+  // The footing it stands on, a hand proud of the boards: splashed with the yard's mud (the places' grime).
+  boxC(p.plain, body.minX - 0.07, 0, body.minZ - 0.07, body.maxX + 0.07, 0.42, body.maxZ + 0.07, [0.3, 0.27, 0.23]);
   // The gable runs back from the false front, low enough to hide behind it.
   const w = body.maxX - body.minX;
   const rise = Math.min(w * 0.18, s.top - s.eaves - 0.35);
@@ -608,11 +610,12 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
     const north = r.maxZ < -268;
     const z = north ? r.maxZ : r.minZ;
     boxC(p.plain, r.minX, 0, z - 0.04, r.maxX, DECK_Y, z + 0.04, WOOD);
+    for (const x of [r.minX, r.maxX]) boxC(p.plain, x - 0.04, 0, r.minZ, x + 0.04, DECK_Y, r.maxZ, WOOD);
   }
   view.add(planks.build(), view.city.wet.patch(view.city.surface('wood')), { split: false, name: 'dry-creek-boardwalks' });
   // Packed dirt on the forecourt and the parking, white lines between the bays, the islands under the pumps.
   const dirtUv = { kind: 'world', scale: view.city.ground.tile('plain') } as const;
-  for (const r of town.lots) kit.dirt.flat(r.minX, r.minZ, r.maxX, r.maxZ, DIRT_Y, dirtUv);
+  for (const r of town.lots) kit.pad(view, r, () => DIRT_Y, dirtUv);
   const bays = L.parking.filter((b) => rectContains(town.lots[1]!, b.x, b.z) || rectContains(town.lots[2]!, b.x, b.z));
   for (const b of bays) for (const dx of [-1.8, 1.8]) boxC(p.plain, b.x + dx - 0.06, 0, b.z - 2.3, b.x + dx + 0.06, DIRT_Y + 0.012, b.z + 2.3, [0.86, 0.86, 0.82]);
   for (const x of [-796, -784]) boxC(p.plain, x - 0.7, 0, -296.6, x + 0.7, 0.16, -283.4, CONCRETE);

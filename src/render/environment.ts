@@ -578,18 +578,18 @@ function stormDarkOf(rain: number, storm: number): number {
 /**
  * The sky's own colours (linear). The moon's light on the clouds at full moon; the afterglow, the pink and red the
  * clouds and the band over the earth's shadow take once the sun is down; the dawn's rose, cooler than the dusk; the
- * horizon away from the sun at dusk (lavender) and at dawn (blue-grey), at the horizon's own luminance; the ground's
+ * horizon away from the sun at dusk (a cool blue) and at dawn (blue-grey), at the horizon's own luminance; the ground's
  * light on the clouds' undersides by day, and the night's; the city's sodium light on them; the night's darkest sky,
  * a deep blue (about sRGB 14, 22, 40 after the tone curve) rather than black; and the thin cloud's 22-degree ring.
  */
-const MOON_ON_CLOUD = new THREE.Color(0.024, 0.035, 0.062);
+const MOON_ON_CLOUD = new THREE.Color(0.013, 0.019, 0.034);
 const AFTERGLOW = new THREE.Color(1.0, 0.36, 0.42);
 const DUSK_GOLD = new THREE.Color(1.0, 0.5, 0.15);
 const DAWN_ROSE = new THREE.Color(1.0, 0.5, 0.62);
-const DUSK_AWAY = new THREE.Color(0.74, 0.6, 0.86);
+const DUSK_AWAY = new THREE.Color(0.46, 0.62, 1.0);
 const DAWN_AWAY = new THREE.Color(0.6, 0.66, 0.9);
 const GROUND_BOUNCE = new THREE.Color(0.34, 0.32, 0.29);
-const NIGHT_UNDERSIDE = new THREE.Color(0.004, 0.0065, 0.016);
+const NIGHT_UNDERSIDE = new THREE.Color(0.0085, 0.0075, 0.0095);
 const NIGHT_DECK = new THREE.Color(0.011, 0.017, 0.036);
 const CITY_UNDERSIDE = new THREE.Color(0.04, 0.024, 0.016);
 const NIGHT_FLOOR = new THREE.Color(0.0042, 0.0072, 0.019);
@@ -1641,8 +1641,8 @@ export class Environment {
     if (!useMoon) {
       cloudSun.lerp(this.tmpNight.copy(dawn ? DAWN_ROSE : AFTERGLOW).multiplyScalar(cuSun), 0.55 * smoothstep(0.05, -0.03, sunY));
     }
-    // The evening's clouds are cream and rose, not sweets: a cloud scatters the blue overhead back with the sun's red.
-    if (!useMoon) cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.14 * evening(sunY));
+    // The evening's clouds are brass where the low sun catches them, not pink.
+    if (!useMoon) cloudSun.lerp(this.tmpNight.copy(DUSK_GOLD).multiplyScalar(luminance(cloudSun) / luminance(DUSK_GOLD)), 0.6 * evening(sunY) * (1 - sunGone(sunY)));
     // Sunlight through a closing sky is white: left warm, the walls of the last gaps look like sandstone.
     cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.8 * cloud);
     const highSun = u.uHighSun!.value as THREE.Color;
@@ -1661,11 +1661,11 @@ export class Environment {
     u.uCityReach!.value = this.cityReach;
 
     // Dusk and dawn: the horizon warm towards the sun, cool away; the earth's shadow and the pink band above it after sunset.
-    u.uDusk!.value = smoothstep(0.32, 0.06, sunY) * smoothstep(-0.55, -0.33, sunY) * (1 - 0.8 * cloud);
+    u.uDusk!.value = smoothstep(0.42, 0.14, sunY) * smoothstep(-0.55, -0.33, sunY) * (1 - 0.8 * cloud);
     const awayCol = u.uHorizonAway!.value as THREE.Color;
     awayCol.copy(s.horizon).lerp(s.top, 0.55);
     const al = luminance(awayCol);
-    awayCol.lerp(this.tmpNight.copy(dawn ? DAWN_AWAY : DUSK_AWAY).multiplyScalar(al / luminance(dawn ? DAWN_AWAY : DUSK_AWAY)), 0.6);
+    awayCol.lerp(this.tmpNight.copy(dawn ? DAWN_AWAY : DUSK_AWAY).multiplyScalar(al / luminance(dawn ? DAWN_AWAY : DUSK_AWAY)), dawn ? 0.6 : 0.85);
     (u.uDuskGlow!.value as THREE.Color).copy(s.sun).lerp(DUSK_GOLD, 0.7 * smoothstep(0.2, 0, sunY));
     // Once the sun is down the side away from it turns blue, and the red of its own side pales.
     const under = sunGone(sunY);

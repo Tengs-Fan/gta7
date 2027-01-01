@@ -20,6 +20,7 @@ import { rectContains, type Rect } from '../world/layout';
 import type { StaticWorld } from '../world/staticWorld';
 import { WATER_TILE, WATER_TILT } from './textures';
 import { AURORA_REFLECTION } from './aurora';
+import { DUSK_SKY_GLSL } from './haze';
 import { DROP_OFF, SHORE_CELL, type SeaShore } from './seaShore';
 import { foamLaceGlsl, foamTexture } from './shoreFoam';
 import { BANK_READ_GLSL, waterMirrorUniforms, type WaterMirrorUniforms } from './waterMirror';
@@ -39,8 +40,8 @@ const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
 // Limestone in suspension scatters light through the full depth of Opal Lake.
 const OPAL_SHALLOW = new THREE.Color(0x46705f);
-const OPAL_FLOUR = new THREE.Color(0x0d3035);
-const OPAL_TROUGH = new THREE.Color(0x081c24);
+const OPAL_FLOUR = new THREE.Color(0x0e2833);
+const OPAL_TROUGH = new THREE.Color(0x07161f);
 const OPAL_PLUME = new THREE.Color(0x5c8580);
 const OPAL_BED = new THREE.Color(0x9d9f87);
 /** The share of the surf bands and the swash taken off inside the lake's box (a lake has ripples at its shore, not breakers). */
@@ -1071,6 +1072,14 @@ vec3 seaCoast( vec3 p, vec3 r, vec3 sky, float footprint ) {
   vec4 origin = uBankView * vec4( p, 1.0 );
   vec4 ray = uBankView * vec4( r, 0.0 );
   if ( ray.w <= 0.23 || origin.w < 0.0 || r.y > 0.8 ) return sky;
+  float lod = clamp( log2( 1.0 + footprint ) * 0.68, 1.12, 2.7 );
+  // The sky with its own clouds, where the last frame shows that much of it: behind a mirrored ridge the plain gradient
+  // stood as a dark sheet, and the ridge ended in it as if cut out.
+  float low = ( 1.0 - smoothstep( 14.0, 32.0, cameraPosition.y ) ) * ( 1.0 - smoothstep( 0.45, 0.8, r.y ) );
+  vec2 above = ray.xy / ray.w * 0.5 + 0.5;
+  vec2 rim = abs( above - 0.5 );
+  vec4 seen = textureLod( uBankTex, above, lod );
+  if ( seen.a > - 10.0 ) sky = mix( sky, seen.rgb, 0.92 * low * ( 1.0 - smoothstep( 0.38, 0.5, max( rim.x, rim.y ) ) ) );
   vec4 probe = origin + ray * 160.0;
   vec2 uv = probe.xy / probe.w * 0.5 + 0.5;
   float metres = textureLod( uBankTex, uv, 0.0 ).a;
@@ -1082,10 +1091,9 @@ vec3 seaCoast( vec3 p, vec3 r, vec3 sky, float footprint ) {
   float confidence = ( 1.0 - smoothstep( 0.435, 0.50, max( edge.x, edge.y ) ) )
     * smoothstep( 5.0, 19.0, land.a - origin.w )
     * ( 1.0 - smoothstep( 0.33, 0.68, abs( land.a - metres ) / max( land.a, metres ) ) )
-    * ( 1.0 - smoothstep( 14.0, 32.0, cameraPosition.y ) ) * ( 1.0 - smoothstep( 0.45, 0.8, r.y ) );
+    * low;
   // Test depths at full resolution, but average the colour over the patch the ripple reflects.
   // A single bright window otherwise skips from crest to crest with every camera movement.
-  float lod = clamp( log2( 1.0 + footprint ) * 0.68, 1.12, 2.7 );
   vec3 reflected = textureLod( uBankTex, st, lod ).rgb;
   return mix( sky, reflected, 0.87 * confidence );
 }
@@ -1181,6 +1189,7 @@ vec3 seaVault( vec2 p, vec3 ray, float cover, float night, vec3 sky ) {
 `;
 
 const SEA_SKY_GLSL = /* glsl */ `
+${DUSK_SKY_GLSL}
 ${AURORA_REFLECTION}
 ${SEA_VAULT_GLSL}
 uniform vec3 uSkyTop;
@@ -1229,8 +1238,8 @@ vec3 seaSkyRadiance( vec3 viewDir, vec3 normal, float roughness ) {
   // up to some 20 degrees: higher, the map has reached its top colour while the dome still holds some of the horizon's,
   // and the ratio of a near-black channel would multiply the clouds and the sun's glow several times over.
   float warm = clamp( 0.5 + 0.5 * dot( bearingDir, normalize( uSkySunDir.xz + vec2( 1e-5 ) ) ), 0.0, 1.0 );
-  vec3 foot = mix( uSkyHorizon, mix( uHorizonSun, uHorizonAway, 1.0 - warm * warm ), uDusk );
-  vec3 dome = mix( mix( foot, uSkyTop, pow( r.y, 0.55 ) ) / max( mix( uMapHorizon, uMapTop, smoothstep( 0.0, 0.6, r.y ) ), vec3( 1e-4 ) ), vec3( 1.0 ), smoothstep( 0.3, 0.5, r.y ) );
+  vec3 clear = mix( mix( uSkyHorizon, uSkyTop, pow( r.y, 0.55 ) ), gta7DuskSky( uHorizonSun, uHorizonAway, uSkyTop, warm, r.y ), uDusk );
+  vec3 dome = mix( clear / max( mix( uMapHorizon, uMapTop, smoothstep( 0.0, 0.6, r.y ) ), vec3( 1e-4 ) ), vec3( 1.0 ), smoothstep( 0.3, 0.5, r.y ) );
   vec3 sky = max( textureCubeUV( envMap, envMapRotation * r, roughness ).rgb - sun, 0.0 ) * dome * envMapIntensity;
 #else
   vec3 sky = mix( uSkyHorizon, uSkyTop, pow( r.y, 0.55 ) ) * uSkyI;

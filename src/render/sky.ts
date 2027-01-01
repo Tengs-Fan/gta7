@@ -7,7 +7,7 @@ import { clamp, smoothstep } from '../core/math';
 import { SKY_GLOW_FALL, SKY_MOON_HALO, SKY_SUN_HALO } from './sea';
 import { COAST_WEIGHT, STRAIT } from './coastalRange';
 import { CLOUD_MAP_READ } from './cloudMap';
-import { HAZE_GLSL, SEA_HAZE_GLSL } from './haze';
+import { DUSK_SKY_GLSL, HAZE_GLSL, SEA_HAZE_GLSL } from './haze';
 import { SKY_NOISE_SIZE } from './skyNoise';
 import { AURORA_SKY } from './aurora';
 
@@ -203,7 +203,7 @@ uniform vec3 uHorizon;
 // The fog's colour (the same object as scene.fog.color): the sky's gradient meets it at the horizon.
 uniform vec3 uFog;
 // ...and the haze's by bearing at dusk and dawn, which it meets then (haze.ts).
-${HAZE_GLSL}
+${HAZE_GLSL}${DUSK_SKY_GLSL}
 ${SEA_HAZE_GLSL}
 uniform vec3 uGlow;
 uniform vec3 uCityGlow;
@@ -365,6 +365,8 @@ vec3 layClouds(vec3 sky, vec3 d, vec3 haze, float pix) {
     a = clamp(a + (a * (1.0 - a)) * 3.2 * (det - 0.45), 0.0, 1.0);
     light *= 0.94 + 0.12 * det;
   }
+  // By night only the thick of a cloud stands out from the sky: its edges go over into it.
+  a *= mix(1.0, 0.45 + 0.4 * a, uNight);
   // Thin edges towards the light glow (the droplets scatter forwards).
   float ahead = max(dot(d, uLightDir), 0.0);
   float ahead2 = ahead * ahead;
@@ -480,13 +482,10 @@ void main() {
   // Towards the sun's bearing (1) or away from it (-1).
   float toSun = dot(hz, normalize(uSunDir.xz + vec2(1e-5)));
   float warm = clamp(0.5 + 0.5 * toSun, 0.0, 1.0);
-  // The sky's gradient. At dusk and dawn the horizon's colour hugs the horizon away from the sun, where it cools, and
-  // climbs towards it.
-  vec3 horizon = mix(uHorizon, mix(uHorizonSun, uHorizonAway, 1.0 - warm * warm), uDusk);
+  // The sky's gradient, and the low sun's (haze.ts).
   float t = pow(clamp(h, 0.0, 1.0), ${f(GRADIENT_POW.low, 2)});
   t = mix(t, pow(hp, ${f(GRADIENT_POW.high, 2)}), smoothstep(0.3, 0.55, hp));
-  t = mix(t, 1.0 - exp(-hp / mix(0.12, 0.2, warm * warm)), uDusk);
-  vec3 col = mix(horizon, uTop, t);
+  vec3 col = mix(mix(uHorizon, uTop, t), gta7DuskSky(uHorizonSun, uHorizonAway, uTop, warm, hp), uDusk);
   // After sunset the earth's shadow rises in the east as a blue-grey band, with the pink of the sunlit air above it.
   if (uEarthShadow > 0.0) {
     float away = (1.0 - warm) * (1.0 - warm);
@@ -508,7 +507,7 @@ void main() {
   float sunUp = smoothstep(SUN_LO, SUN_HI, uSunDir.y);
   col += uSunColor * (pow(sd, ${f(SKY_SUN_HALO.tight.pow)}) * ${f(SKY_SUN_HALO.tight.gain, 2)} + pow(sd, ${f(SKY_SUN_HALO.wide.pow)}) * ${f(SKY_SUN_HALO.wide.gain, 2)}) * sunUp;
   // At dusk and dawn the sky glows along the horizon towards the sun.
-  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.14 * exp(-hp * 7.0) + 0.6 * exp(-hp * 20.0) * warm * warm * warm) * sunk;
+  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 8.0) * (0.16 * exp(-hp * 9.0) + 1.1 * exp(-hp * 28.0) * pow(warm, 6.0)) * sunk;
   // The disc: limb-darkened, larger, flatter and softer low down.
   vec3 sv = d - uSunDir;
   sv.y *= 1.0 + 0.5 * uSunLow;

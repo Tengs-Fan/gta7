@@ -56,8 +56,8 @@ export function cornTexture(): THREE.Texture {
   for (let i = 0; i < 9; i++) {
     const y = 360 - i * 36 + rng.range(-8, 8);
     const side = i % 2 ? 1 : -1;
-    const g = 110 + i * 9;
-    ctx.strokeStyle = `rgb(${70 + i * 6},${g},${40 + i * 3})`;
+    const g = 92 + i * 7;
+    ctx.strokeStyle = `rgb(${70 + i * 7},${g},${44 + i * 3})`;
     ctx.lineWidth = rng.range(7, 10);
     ctx.lineCap = 'round';
     ctx.beginPath();

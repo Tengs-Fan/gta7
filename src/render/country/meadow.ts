@@ -1,5 +1,5 @@
 // The county's grass where it stands: clumps off the scan (tufts.webp) on two crossed cards, in tiles of TILE m round the
-// camera, High only, and among it weeds and flowers in drifts (meadowSheet.ts). Green on the pastures and by the water, straw
+// camera (RING: a short one on Medium), and among it weeds and flowers in drifts (meadowSheet.ts). Green on the pastures and by the water, straw
 // on the wild ground, as the land map has it (land.ts), on the mountains' turf too, thin under the pines and none on dirt, roads, fields and yards. A tile further off draws only the first of its clumps, sorted by
 // a hash, and each shrinks into the ground before its tile drops it.
 
@@ -21,15 +21,15 @@ import { barePassRock, serviceClearing, SERVICE_BOX } from './passCut';
 import { COLUMNS, FLOWERS, meadowSheet, ROWS, WEEDS } from './meadowSheet';
 import { uprightSheet } from './woods';
 import type { WindUniforms } from '../props';
+import type { QualityTier } from '../quality';
 import type { CountryView } from './index';
 
 export const TUFTS_ID = 'tex.tufts.albedo';
 const TILE = 12;
 type Cover = 'wild' | 'mown' | 'windrow' | 'stubble' | 'ploughed';
 type Site = readonly [verge: number, dirt: number, needles: number, lush: number, cover: Cover];
-const REACH = 58;
-/** All of a tile's clumps stand within FULL m, thinning as the square of the distance from there. */
-const FULL = 17;
+/** How far (m) the grass stands by tier; all of a tile's clumps stand within `full` m, thinning as the square of the distance from there, and it shrinks away over the last `fade`. */
+const RING = { high: { reach: 58, full: 17, fade: 16 }, medium: { reach: 30, full: 7.5, fade: 12 } } as const;
 /** One clump to a cell of this side (m). */
 const CELL = 0.5;
 const PER_TILE = (TILE / CELL) ** 2;
@@ -80,7 +80,8 @@ export class Meadow {
   private readonly at = new THREE.Vector2(Infinity, Infinity);
   private readonly off: Rect[];
   private readonly lanes: Array<readonly [number, number, number, number, number]> = [];
-  private enabled = false;
+  private ring: { reach: number; full: number; fade: number } | null = null;
+  private readonly u = { uMeadow: { value: new THREE.Vector3() } };
 
   constructor(private readonly view: CountryView, private readonly map: LandMap, wind: WindUniforms) {
     this.group.name = 'meadow';
@@ -91,10 +92,12 @@ export class Meadow {
       ...grassDeckBounds(view.world.layout),
       ...(view.world.layout.plan.name === 'lakefront' ? COVE_CLEAR.map(r => insetRect(r, -0.35)) : []),
       ...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard),
-      ...c.valley.drives, ...L.pads, ...c.plots.filter((p) => p.kind === 'town' || (p.kind === 'venue' && p.id !== 'lake')).map((p) => p.rect),
+      ...c.valley.drives, ...L.pads, ...c.places.town.boardwalks, ...c.places.town.lots, c.places.driveIn.lot, c.places.driveIn.drive, c.places.track.drive,
     ];
     for (const l of L.lanes) for (let i = 2; i < l.pts.length; i += 2) this.lanes.push([l.pts[i - 2]!, l.pts[i - 1]!, l.pts[i]!, l.pts[i + 1]!, l.width / 2 + 0.15]);
     for (const [ax, az, bx, bz] of [...c.farms.farmsteads.map((f) => f.drive), c.valley.ranch.drive]) this.lanes.push([ax, az, bx, bz, 3]);
+    const { line, width } = c.places.track;
+    for (let i = 1; i < line.length; i++) this.lanes.push([line[i - 1]!.x, line[i - 1]!.z, line[i]!.x, line[i]!.z, width / 2 + 0.5]);
     for (const { road, nodes } of view.world.roads.outerRoads) {
       for (let k = 1; k < nodes.length; k++) {
         const a = view.world.roads.nodes[nodes[k - 1]!]!;
@@ -113,13 +116,14 @@ export class Meadow {
     const prior = mat.onBeforeCompile.bind(mat);
     mat.onBeforeCompile = (shader, renderer) => {
       prior(shader, renderer);
+      Object.assign(shader.uniforms, this.u);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 aTuft;')
+        .replace('#include <common>', '#include <common>\nattribute vec2 aTuft;\nuniform vec3 uMeadow;')
         .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vec2( aTuft.x + clamp( uv.x, 0.01, 0.99 ), aTuft.y + clamp( 1.0 - uv.y, 0.01, 0.99 ) ) / vec2( ${COLUMNS.toFixed(1)}, ${ROWS.toFixed(1)} );`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
 {
   float mDist = distance( cameraPosition.xz, instanceMatrix[ 3 ].xz );
-  float mKeep = min( 1.0, ${(FULL * FULL).toFixed(1)} / max( mDist * mDist, 1.0 ) ) * ( 1.0 - smoothstep( ${(REACH - 16).toFixed(1)}, ${REACH.toFixed(1)}, mDist ) );
+  float mKeep = min( 1.0, uMeadow.x / max( mDist * mDist, 1.0 ) ) * ( 1.0 - smoothstep( uMeadow.y, uMeadow.z, mDist ) );
   float mRank = float( gl_InstanceID ) / ${PER_TILE.toFixed(1)};
   transformed *= smoothstep( mRank - 0.02, mRank + 0.12, mKeep );
 }`);
@@ -131,9 +135,10 @@ export class Meadow {
     this.material = mat;
   }
 
-  setEnabled(on: boolean): void {
-    this.enabled = on && !!this.material;
-    if (this.enabled && !this.pool.length) {
+  setTier(tier: QualityTier | 'software'): void {
+    const r = this.ring = this.material && (tier === 'high' || tier === 'medium') ? RING[tier] : null;
+    if (r) this.u.uMeadow.value.set(r.full * r.full, r.reach - r.fade, r.reach);
+    if (r && !this.pool.length) {
       const geo = clumpGeometry();
       for (let i = 0; i < POOL; i++) {
         const g = geo.clone();
@@ -150,7 +155,8 @@ export class Meadow {
       }
       geo.dispose();
     }
-    this.group.visible = this.enabled;
+    this.group.visible = r !== null;
+    if (!r) for (const s of this.pool) s.mesh.visible = false;
     this.at.set(Infinity, Infinity);
   }
 
@@ -265,7 +271,8 @@ export class Meadow {
 
   /** Each frame: the tiles round the camera at (x, z), at most a few new ones a frame, looked at again once it has moved a metre. */
   update(x: number, z: number): void {
-    if (!this.enabled || Math.hypot(x - this.at.x, z - this.at.y) < 1) return;
+    if (!this.ring || Math.hypot(x - this.at.x, z - this.at.y) < 1) return;
+    const { reach: REACH, full: FULL } = this.ring;
     const { bounds, isles } = this.view.world.layout.country;
     const near = (b: Rect) => x >= b.minX - REACH && x <= b.maxX + REACH && z >= b.minZ - REACH && z <= b.maxZ + REACH;
     if (!near(bounds) && !(isles && near(isles)) && !(this.view.world.layout.plan.name === 'lakefront' && (near(RAVEN_BOX) || MOUNTAINS.some(near)))) {

@@ -300,7 +300,7 @@ export function buildDriveIn(view: CountryView, kit: PlacesKit): { update: (nigh
 
   // The lot and the drive in from Creek Road, packed dirt.
   const dirtUv = { kind: 'world', scale: view.city.ground.tile('plain') } as const;
-  for (const r of [d.lot, d.drive]) kit.dirt.flat(r.minX, r.minZ, r.maxX, r.maxZ, DIRT_Y, dirtUv);
+  for (const r of [d.lot, d.drive]) kit.pad(view, r, () => DIRT_Y, dirtUv);
 
   // The screen's frame: a dark wall on its scaffold, a white border round the picture, and the name on its back to the
   // city across the sound.

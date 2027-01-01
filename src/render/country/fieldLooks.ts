@@ -158,10 +158,10 @@ const PAINT: Readonly<Record<GroundLayer, { seed: number; grain: number; paint: 
     seed: 23,
     grain: 27,
     paint: (ctx, rng) => {
-      fill(ctx, '#d9b723', 0, 0, FIELD_TILE_U, FIELD_TILE_V);
+      fill(ctx, '#a5963c', 0, 0, FIELD_TILE_U, FIELD_TILE_V);
       for (let y = 0; y < FIELD_TILE_V; y += 0.4) fill(ctx, 'rgba(82,112,36,0.45)', 0, y, FIELD_TILE_U, rng.range(0.04, 0.12));
-      speckle(ctx, rng, 2600, 0.14, 0.17, (r) => r.next() < 0.6 ? 'rgba(255,224,35,0.50)' : 'rgba(126,136,38,0.55)');
-      speckle(ctx, rng, 8200, 0.06, 0.09, (r) => r.next() < 0.8 ? rgb(255, 225 + r.int(-8, 16), 54, 0.9) : 'rgba(106,117,24,0.65)');
+      speckle(ctx, rng, 2600, 0.14, 0.17, (r) => r.next() < 0.6 ? 'rgba(196,170,52,0.50)' : 'rgba(98,112,42,0.6)');
+      speckle(ctx, rng, 8200, 0.06, 0.09, (r) => r.next() < 0.8 ? rgb(208 + r.int(-22, 14), 184 + r.int(-14, 14), 66, 0.85) : 'rgba(84,98,34,0.7)');
       tramlines(ctx, rng, 'rgba(83,87,39,0.9)');
     },
   },
@@ -170,7 +170,7 @@ const PAINT: Readonly<Record<GroundLayer, { seed: number; grain: number; paint: 
     seed: 13,
     grain: 24,
     paint: (ctx, rng) => {
-      fill(ctx, '#62833a', 0, 0, FIELD_TILE_U, FIELD_TILE_V);
+      fill(ctx, '#5f7340', 0, 0, FIELD_TILE_U, FIELD_TILE_V);
       for (let y = 0; y < FIELD_TILE_V; y += 0.2) fill(ctx, 'rgba(40,64,26,0.25)', 0, y, FIELD_TILE_U, 0.06);
       speckle(ctx, rng, 8000, 0.05, 0.08, (r) => (r.next() < 0.5 ? rgb(140 + r.int(-10, 10), 170, 90, 0.7) : rgb(48, 72, 30, 0.55)));
       tramlines(ctx, rng, 'rgba(96,78,52,0.9)');
@@ -272,14 +272,14 @@ const PAINT: Readonly<Record<GroundLayer, { seed: number; grain: number; paint: 
     seed: 19,
     grain: 24,
     paint: (ctx, rng) => {
-      fill(ctx, '#4b6b2a', 0, 0, FIELD_TILE_U, FIELD_TILE_V);
+      fill(ctx, '#46562c', 0, 0, FIELD_TILE_U, FIELD_TILE_V);
       for (let j = 0; j < FIELD_TILE_V; j++) fill(ctx, 'rgba(28,40,14,0.55)', 0, j + 0.9, FIELD_TILE_U, 0.2);
       for (let k = 0; k < 5000; k++) {
         const x = rng.range(0, FIELD_TILE_U);
         const y = rng.range(0, FIELD_TILE_V);
         const a = rng.range(0, Math.PI * 2);
         const g = rng.int(90, 160);
-        ctx.strokeStyle = rgb(g * 0.6, g, g * 0.32);
+        ctx.strokeStyle = rgb(g * 0.68, g * 0.84, g * 0.36);
         ctx.lineWidth = 0.03;
         ctx.beginPath();
         ctx.moveTo(x, y);

@@ -75,6 +75,7 @@ import { RanchView } from './ranch';
 import { Reflectors } from './reflectors';
 import { buildCountryRoads } from './roads';
 import { buildTown } from './town';
+import { buildClutter } from './clutter';
 import { buildTrack } from './track';
 import { ValleyView } from './valley';
 import { buildWayfinding } from './wayfinding';
@@ -132,6 +133,7 @@ export class CountryView {
   /** The wildflowers' material, which the verges' tufts share, and whether High's own layers are built (setTier). */
   private flowers!: THREE.Material;
   private highBuilt = false;
+  private vergesBuilt = false;
   /**
    * The lake's stones' material, made with the county though the stones are not: the renderer hands the county's wet
    * materials to the headlights before it chooses a tier.
@@ -242,6 +244,7 @@ export class CountryView {
     this.shush = driveIn.shush;
     buildTrack(this, kit);
     this.animated.push(buildOddities(this, kit));
+    buildClutter(this, kit);
     kit.finish(this);
     // Lake Collines and Pinewood: a kit of their own (their signs and windows need their own atlas), as the farms have.
     const lakeKit = new PlacesKit();
@@ -284,11 +287,13 @@ export class CountryView {
   /** The tier's crops near the camera (quality.ts CROP_RING). */
   setTier(tier: QualityTier | 'software'): void {
     this.resetHarbourMaps();
-    // The verges' tufts and the lake's stones are drawn on High alone: built the first time High is chosen (about 35 ms),
-    // never on a machine that plays on Medium or Low.
+    // The verges' tufts are built the first time a tier shows them (about 35 ms), and the lake's stones the first time High does.
+    if (VERGE_RING[tier] > 0 && !this.vergesBuilt) {
+      this.vergesBuilt = true;
+      this.addFlowers(vergeGeometry(this), this.flowers, 'verge');
+    }
     if (tier === 'high' && !this.highBuilt) {
       this.highBuilt = true;
-      this.addFlowers(vergeGeometry(this), this.flowers, 'verge');
       this.addFlowers(shoreStones(this), this.stone, 'verge', 'shore-stones', true);
     }
     this.fields.setTier(CROP_RING[tier], tier);
@@ -299,7 +304,7 @@ export class CountryView {
     }
     setLandTier(this.land, tier === 'high');
     this.life.setTier(tier);
-    this.meadow.setEnabled(tier === 'high');
+    this.meadow.setTier(tier);
     this.flowerRing = FLOWER_RING[tier];
     this.vergeRing = VERGE_RING[tier];
     this.cragRing = CRAG_RING[tier];

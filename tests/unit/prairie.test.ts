@@ -82,7 +82,7 @@ describe('The strips between the Lakefront farms', () => {
     const scan = vi.spyOn(assets, 'texture').mockReturnValueOnce(new THREE.DataTexture(new Uint8Array(4), 1, 1));
     const meadow = new Meadow(view, map, wind);
     scan.mockRestore();
-    meadow.setEnabled(true);
+    meadow.setTier('high');
     let hay = 0, cut = 0, straw = 0;
     for (const [cx, cz] of [[-1268, -271], [-1320, 237], [-1373, 280]] as const) {
       for (let n = 0; n < 9; n++) meadow.update(cx, cz);

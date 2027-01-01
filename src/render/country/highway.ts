@@ -63,6 +63,35 @@ const HIGHWAY = /* glsl */ `
     float tar = max( on1 * ( 1.0 - smoothstep( w, w + aa, d1 ) ), max( on2 * ( 1.0 - smoothstep( w, w + aa, d2 ) ), on3 * ( 1.0 - smoothstep( w, w + aa, d3 ) ) ) ) * clamp( 0.022 / gpx, 0.0, 1.0 ) * ( 1.0 - fresh ) * 0.8;
     road = mix( road, vec3( 0.045, 0.044, 0.043 ), tar );
     gRough -= 0.42 * tar;
+    // Square repairs cut into one lane, each with its bead of tar round it; the older ones greyed again.
+    float pc = floor( run / 17.0 ) + 0.37 * side;
+    float ph = gHash( vec2( pc, 61.0 ) );
+    vec2 mend = vec2( 0.55 + 0.75 * gHash( vec2( pc, 62.0 ) ), 0.7 + 1.9 * gHash( vec2( pc, 63.0 ) ) );
+    vec2 pd = abs( vec2( a - 1.75 - 0.5 * ( gHash( vec2( pc, 64.0 ) ) - 0.5 ), run - ( floor( run / 17.0 ) + 0.25 + 0.5 * gHash( vec2( pc, 65.0 ) ) ) * 17.0 ) ) - mend + 0.05 * ( fine2 - 0.5 );
+    float inside = max( pd.x, pd.y );
+    if ( ph < 0.3 ) {
+      road = mix( road, mix( vec3( 0.07, 0.069, 0.068 ), road * 0.8, ph * 2.6 ) * mix( 1.0, 0.7 + 0.6 * chip, near ), 1.0 - smoothstep( -0.01, 0.01 + gpx, inside ) );
+      float bead = ( 1.0 - smoothstep( 0.022, 0.032 + gpx, abs( inside ) ) ) * clamp( 0.045 / gpx, 0.0, 1.0 );
+      road = mix( road, vec3( 0.04 ), bead * 0.8 );
+      gRough -= 0.3 * bead;
+    }
+    // Where the bed under a wheel track has given way the surface is broken into scales, and here and there some are gone.
+    float weak = smoothstep( 0.56, 0.7, gN( vec2( run * 0.021, side * 0.37 + 0.17 ) ) * 0.75 + gN( gp * 0.11 ) * 0.25 ) * clamp( track * 1.3, 0.0, 1.0 ) * ( 1.0 - fresh );
+    if ( weak > 0.01 && gpx < 0.05 ) {
+      vec2 sp = gp * 3.6 + 1.3 * vec2( gN( gp * 0.63 ), gN( gp.yx * 0.63 + 0.5 ) );
+      vec2 sc = floor( sp );
+      float d1st = 9.0, d2nd = 9.0;
+      for ( int i = - 1; i <= 1; i ++ ) for ( int j = - 1; j <= 1; j ++ ) {
+        vec2 c0 = sc + vec2( float( i ), float( j ) );
+        vec2 m0 = mod( c0, 251.0 );
+        float dd = length( c0 + vec2( gHash( m0 ), gHash( m0.yx + 7.0 ) ) - sp );
+        if ( dd < d1st ) { d2nd = d1st; d1st = dd; } else d2nd = min( d2nd, dd );
+      }
+      float split = ( 1.0 - smoothstep( 0.03, 0.09 + gpx * 5.0, d2nd - d1st ) ) * ( 1.0 - smoothstep( 0.02, 0.05, gpx ) );
+      road = mix( road, vec3( 0.05, 0.047, 0.043 ), split * weak * 0.85 );
+      float hole = smoothstep( 0.93, 1.0, weak ) * smoothstep( 0.6, 0.66, gN( gp * 0.47 + 0.2 ) );
+      road = mix( road, vec3( 0.13, 0.115, 0.095 ) * ( 0.5 + 0.9 * chip ), hole );
+    }
     // The edge breaks up into the shoulder, and the gravel is thrown over it.
     float bite = vGround.w - a - 0.5 * gN( vec2( run * 0.071, side + 0.3 ) ) + 0.12;
     float spill = 1.0 - smoothstep( 0.0, 0.16, bite - 0.12 * chip );

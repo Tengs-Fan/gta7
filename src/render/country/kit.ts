@@ -18,6 +18,9 @@ import { SPILL, withDirtScan } from './dirt';
 /** The height of the places' dirt over the flush ground. */
 export const DIRT_Y = 0.035;
 
+/** How far (m) past its own edges frayed dirt is laid: not at all without the scans. */
+export const spillOf = (view: CountryView): number => (view.city.software || !assets.texture('tex.land.orm') ? 0 : SPILL);
+
 export interface PlacePieces {
   /** Vertex-coloured geometry (its uvs are set to the atlas's white band). */
   plain: GeoBuilder;
@@ -30,7 +33,8 @@ export class PlacesKit {
   readonly atlas = Atlas.growing();
   /** Packed dirt on the flush ground (lots, drives, the dirt track), all the places' in one draw of the city's dirt. */
   readonly dirt = new GeoBuilder(false);
-  private readonly pads: GroundRange[] = [];
+  /** Where the dirt frays past its edges (pad; the track's ribbon). */
+  readonly pads: GroundRange[] = [];
   private readonly blank: [number, number];
   private readonly places: Array<PlacePieces & { name: string }> = [];
 
@@ -57,7 +61,7 @@ export class PlacesKit {
 
   /** A pad of dirt over the ground `h`, trodden out past its edges into the grass (dirt.ts); without the scans it keeps to them. */
   pad(view: CountryView, r: Rect, h: (x: number, z: number) => number, uv: UvMode): void {
-    const out = view.city.software || !assets.texture('tex.land.orm') ? 0 : SPILL;
+    const out = spillOf(view);
     const start = this.dirt.vertexCount;
     this.dirt.heightGrid(r.minX - out, r.minZ - out, r.maxX + out, r.maxZ + out, 4, h, uv);
     this.pads.push(rectRange(start, this.dirt.vertexCount, [r.minX, r.minZ, r.maxX, r.maxZ]));

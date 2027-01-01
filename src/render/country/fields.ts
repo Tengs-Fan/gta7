@@ -21,7 +21,7 @@
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import type { PlayerView } from '../../sim/viewState';
-import { hashInts } from '../../world/layout';
+import { hashInts, insetRect } from '../../world/layout';
 import { fieldBales, fieldFrame, fieldState, TRAMLINE, type FieldState } from '../../world/country/crops';
 import { TALL_CROPS, type Crop, type Field } from '../../world/country/farms';
 import { valueNoise } from '../../world/country/lakeland';
@@ -33,6 +33,7 @@ import { CROP_RING, type CropRing, type QualityTier } from '../quality';
 import { canvas, toTexture } from '../textures/misc';
 import { fieldGroundTexture, fieldWallTexture, FIELD_TILE_U, FIELD_TILE_V, TUFT_TILE_U, floorLayer, groundLayer, standing, wallLayer, type GroundLayer, type WallLayer } from './fieldLooks';
 import type { CountryView } from './index';
+import { landScan, RELIEF_GLSL } from './land';
 import { tuftCard } from './tufts';
 
 /** The pools are refilled when the camera crosses into another cell of this side (m). */
@@ -109,6 +110,53 @@ float cropWave( vec2 p ) {
   return sin( along * 0.21 - uWindTime * 1.7 ) * 0.6 + sin( along * 0.47 + dot( p, vec2( - uWindDir.y, uWindDir.x ) ) * 0.13 - uWindTime * 2.6 ) * 0.4;
 }`;
 
+/** How far (m) a field's soil is torn out past its edge, and as far in. */
+const FIELD_SPILL = 1.1;
+
+/**
+ * What the painted layers are too small for, in world metres: soil that crumbles (land.ts landScan) and is ridged by the
+ * plough with the light on one side of each ridge, edges torn into the grass with weeds in the headland, and crops that
+ * stand thin in some places and thick in others, their tops uneven.
+ */
+const FIELD_LAND = /* glsl */ `
+#ifdef FIELD_SCAN
+{
+  float layer = floor( vField.x + 0.5 );
+  float broad = texture2D( uGroundNoise, vFieldXZ * 0.0113 + 0.2 ).r;
+  float mid = texture2D( uGroundNoise, vFieldXZ * 0.047 + 0.3 ).r;
+  float fine = texture2D( uGroundNoise, vFieldXZ * 0.31 ).r;
+  float px = length( fwidth( vFieldXZ ) );
+  if ( vField.w < 0.5 ) {
+    float torn = smoothstep( 0.3, 0.7, fine * 0.55 + mid * 0.45 );
+    if ( vFieldEdge < ${FIELD_SPILL.toFixed(1)} * ( 1.0 - 2.0 * torn ) ) discard;
+    vec3 grit = texture2D( uLandScan, vFieldXZ / 1.9 ).rgb;
+    float crumb = grit.r * 2.0 * mix( 1.0, texture2D( uLandScan, vFieldXZ.yx / 7.3 ).r * 2.0, 0.5 );
+    fieldRelief = 0.05 * crumb * ( 1.0 - smoothstep( 0.02, 0.1, px ) );
+    if ( layer == ${groundLayer('ploughed').toFixed(1)} ) {
+      // Slices 0.8 m apart: steep on one side and laid over on the other, damp in the trough, dried pale on the back.
+      float across = vFieldUv.y * ${(FIELD_TILE_V / 0.8).toFixed(1)} + ( mid - 0.5 ) * 0.9 + ( fine - 0.5 ) * 0.35;
+      float s = fract( across );
+      float back = smoothstep( 0.0, 0.3, s ) * ( 1.0 - smoothstep( 0.42, 1.0, s ) );
+      float seen = 1.0 - smoothstep( 0.18, 0.5, px / 0.8 );
+      float ridge = mix( 0.45, clamp( back * 1.25 + ( crumb - 1.0 ) * 0.45, 0.0, 1.2 ), seen );
+      // Each pass of the plough lies a little differently.
+      float pass = 0.9 + 0.2 * step( 0.5, fract( vFieldUv.y * 1.5 ) );
+      diffuseColor.rgb = mix( vec3( 0.07, 0.049, 0.034 ), vec3( 0.235, 0.175, 0.12 ), ridge ) * pass * mix( 0.72, 1.22, broad ) * mix( 0.85, 1.12, mid ) * vColor.rgb * mix( 1.0, crumb, 0.5 );
+      fieldRelief = 0.2 * back * seen + 0.07 * crumb * ( 1.0 - smoothstep( 0.03, 0.14, px ) );
+    } else diffuseColor.rgb *= mix( 1.0, crumb, 0.7 ) * mix( 0.72, 1.2, broad ) * mix( 0.82, 1.14, mid );
+    float headland = 1.0 - smoothstep( 0.0, 2.2, vFieldEdge + ( fine - 0.5 ) * 4.0 );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.105, 0.108, 0.047 ) * mix( 1.0, crumb, 0.6 ), headland * 0.75 );
+  } else {
+    float thin = smoothstep( 0.44, 0.66, broad * 0.45 + mid * 0.4 + fine * 0.15 );
+    vec3 crop = diffuseColor.rgb;
+    vec3 poor = layer == ${groundLayer('canola-top').toFixed(1)} ? vec3( 0.13, 0.15, 0.05 ) : layer == ${groundLayer('corn-top').toFixed(1)} ? crop * vec3( 1.7, 1.28, 0.85 ) : crop * vec3( 0.66, 0.68, 0.62 );
+    crop = mix( crop, poor, thin * 0.62 );
+    diffuseColor.rgb = crop * mix( 0.72, 1.2, fine ) * mix( 0.84, 1.12, broad );
+    fieldRelief = 0.55 * fine * ( 1.0 - smoothstep( 0.4, 1.4, px ) );
+  }
+}
+#endif`;
+
 /**
  * The fields' ground and canopies (FieldsView.buildGround), on top of a MeshStandardMaterial: each fragment takes its
  * layer of the array, a canopy keeps out of the ring round the camera (its plants are there) and out of the crop circle,
@@ -119,8 +167,8 @@ function fieldGround(mat: THREE.MeshStandardMaterial, u: FieldUniforms, wind: Wi
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, wind, u);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aField;\nattribute vec2 aFieldUv;\nvarying vec4 vField;\nvarying vec2 vFieldUv;\nvarying vec2 vFieldXZ;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvFieldXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;\nvField = aField;\nvFieldUv = aFieldUv;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aField;\nattribute vec2 aFieldUv;\nvarying vec4 vField;\nvarying vec2 vFieldUv;\nvarying vec2 vFieldXZ;\n#ifdef FIELD_SCAN\nattribute float aFieldEdge;\nvarying float vFieldEdge;\n#endif')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFieldXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;\nvField = aField;\nvFieldUv = aFieldUv;\n#ifdef FIELD_SCAN\nvFieldEdge = aFieldEdge;\n#endif');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -138,8 +186,12 @@ uniform vec3 uCropFootprint;
 uniform float uWindTime;
 uniform float uWindAmp;
 uniform vec2 uWindDir;
-#ifdef FIELD_DETAIL
+#ifdef FIELD_SCAN
 uniform sampler2D uGroundNoise;
+uniform sampler2D uLandScan;
+varying float vFieldEdge;
+float fieldRelief = 0.0;
+${RELIEF_GLSL}
 #endif
 ${BAYER_GLSL}
 ${RING_GLSL}
@@ -164,6 +216,7 @@ if ( vField.w > 1.5 ) {
       .replace(
         '#include <map_fragment>',
         `diffuseColor *= texture( uFieldTex, vec3( vFieldUv, floor( vField.x + 0.5 ) ) );
+${FIELD_LAND}
 if ( vField.z > 0.0 ) {
   float wave = cropWave( vFieldXZ );
   float k = 0.05 + 0.9 * uWindAmp;
@@ -176,7 +229,7 @@ if ( vField.z > 0.0 ) {
   diffuseColor.rgb *= 1.0 + wave * k * vField.z;
 }`,
       )
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif ( vField.w > 0.5 ) nonPerturbedNormal = normalize( mix( nonPerturbedNormal, vec3( 0.0, 0.0, 1.0 ), 0.8 ) );');
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif ( vField.w > 0.5 ) nonPerturbedNormal = normalize( mix( nonPerturbedNormal, vec3( 0.0, 0.0, 1.0 ), 0.8 ) );\n#ifdef FIELD_SCAN\nnormal = landRelief( normal, - vViewPosition, fieldRelief, faceDirection );\n#endif');
   };
   mat.customProgramCacheKey = () => 'gta7-field-ground';
 }
@@ -230,6 +283,7 @@ interface FieldUniforms {
   uCropBody: { value: THREE.Vector4 };
   uCropFootprint: { value: THREE.Vector3 };
   uGroundNoise: { value: THREE.Texture };
+  uLandScan: { value: THREE.Texture };
 }
 
 // A coarse grid inland, with closer samples on the outline and at each wheel mark.
@@ -245,6 +299,8 @@ class FieldBuilder {
   readonly field: number[] = [];
   readonly col: number[] = [];
   readonly indices: number[] = [];
+  /** How far in from its field's own edge each vertex of the ground lies (m), past it less than nought. */
+  readonly edge: number[] = [];
 
   /** Drier bands ripen earlier, growing a little shorter and paler. The
    * stalk wall and the ears over it meet at the same (x, z) samples. */
@@ -337,6 +393,7 @@ class FieldBuilder {
     g.setAttribute('aFieldUv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('aField', new THREE.Float32BufferAttribute(this.field, 4));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    if (this.edge.length) g.setAttribute('aFieldEdge', new THREE.Float32BufferAttribute(this.edge, 1));
     return g;
   }
 }
@@ -769,6 +826,7 @@ export class FieldsView {
       uCropBody: { value: new THREE.Vector4() },
       uCropFootprint: { value: new THREE.Vector3() },
       uGroundNoise: view.city.ground.uniforms.uGroundNoise,
+      uLandScan: { value: landScan() },
     };
     this.circleTex = this.u.uCircleTex;
     this.circleBox = this.u.uCircleBox;
@@ -794,11 +852,13 @@ export class FieldsView {
     const b = new FieldBuilder();
     const surface = (f: Field, y: number, field: [number, number, number, number], tint: THREE.Color, outline?: FieldEdge[], under = false) => {
       const { ux, uz, vx, vz } = fieldFrame(f);
-      const { minX, minZ, maxX, maxZ } = f.rect;
+      // The worked soil runs out past the field's edge, where the shader tears it.
+      const { minX, minZ, maxX, maxZ } = y > SLAB_Y || view.software ? f.rect : insetRect(f.rect, -FIELD_SPILL);
       const vertex = (x: number, z: number, rise = 1, light = 1) => {
         b.harvest(x, y, z, tint, rise, light);
         b.uv.push((x * ux + z * uz) / FIELD_TILE_U, (x * vx + z * vz) / FIELD_TILE_V);
         b.field.push(...field);
+        b.edge.push(y > SLAB_Y ? FIELD_SPILL : Math.min(x - f.rect.minX, f.rect.maxX - x, z - f.rect.minZ, f.rect.maxZ - z));
       };
       // Keep the soil rectangular. On a standing crop, leave the outside
       // course of cells for the more closely sampled edge.
@@ -849,6 +909,7 @@ export class FieldsView {
     geo.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: view.software ? THREE.DoubleSide : THREE.FrontSide });
     mat.name = 'field-ground';
+    if (!view.software) mat.defines = { FIELD_SCAN: '' };
     fieldGround(mat, this.u, wind);
     this.ground.push(mat);
     view.add(geo, mat, { name: 'field-ground', split: false });
@@ -1086,7 +1147,7 @@ vec3 sunTurn( vec3 v ) {
     this.cellX = NaN;
     const detail = tier === 'high';
     if ((this.groundMat.defines?.FIELD_DETAIL !== undefined) !== detail) {
-      this.groundMat.defines = detail ? { FIELD_DETAIL: '' } : {};
+      this.groundMat.defines = { ...(tier === 'software' ? {} : { FIELD_SCAN: '' }), ...(detail ? { FIELD_DETAIL: '' } : {}) };
       this.groundMat.needsUpdate = true;
     }
   }
@@ -1150,9 +1211,11 @@ vec3 sunTurn( vec3 v ) {
       this.m.compose(this.p.set(o.x, 0, o.z), this.q, this.s.set(o.s, o.s * o.h * tall, o.s));
       mesh.setMatrixAt(n, this.m);
       const t = o.tint / 255;
-      if (pool.crop === 'corn') this.c.setRGB(0.9 + t * 0.08, 0.93 + t * 0.05, 0.86);
+      // Thin and yellow in places, thick and dark in others, as the canopies are (FIELD_LAND).
+      const poor = valueNoise(o.x, o.z, 17, 731);
+      if (pool.crop === 'corn') this.c.setRGB(0.7 + 0.32 * poor + t * 0.08, 0.76 + 0.13 * poor + t * 0.05, 0.62);
       else if (pool.crop === 'wheat') this.c.setRGB(0.79 + t * 0.24, 0.72 + t * 0.26, 0.62 + t * 0.24);
-      else if (pool.crop === 'canola') this.c.setRGB(0.65 + t * 0.35, 0.78 + t * 0.22, 0.57 + t * 0.23);
+      else if (pool.crop === 'canola') this.c.setRGB(0.6 + t * 0.28 - 0.16 * poor, 0.68 + t * 0.2 - 0.1 * poor, 0.52 + t * 0.2);
       else this.c.setRGB(0.9 + t * 0.1, 0.9 + t * 0.1, 0.9);
       if (o.green) this.c.multiply(GREEN_TINT);
       mesh.setColorAt(n, this.c);

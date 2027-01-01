@@ -29,14 +29,32 @@ export const HAZE_BELOW = 0.55;
 /** The haze's colour along a unit ray `d`, where the plain fog's is `plain`. */
 export const HAZE_GLSL = /* glsl */ `
 uniform vec4 gta7Haze[ 4 ];
+// How far a bearing (warm: 1 towards the low sun, 0 away from it) has the sun's side of the evening sky: a third of the round.
+float gta7Sunside( float warm ) {
+  float w = warm * warm;
+  return w * w;
+}
 vec3 gta7Air( vec3 plain, vec3 d ) {
   float warm = clamp( 0.5 + 0.5 * dot( d.xz, gta7Haze[ 3 ].xy ) / max( length( d.xz ), 1e-4 ), 0.0, 1.0 );
-  vec3 c = mix( gta7Haze[ 1 ].rgb, gta7Haze[ 0 ].rgb, warm * warm );
+  vec3 c = mix( gta7Haze[ 1 ].rgb, gta7Haze[ 0 ].rgb, gta7Sunside( warm ) );
   c = mix( gta7Haze[ 2 ].rgb, c, exp( - 6.0 * max( d.y, 0.0 ) ) );
   return mix( plain, c, gta7Haze[ 0 ].w );
 }
 vec3 gta7LowerHaze( vec3 air, float elevation ) {
   return air * ( 1.0 - ${(1 - HAZE_BELOW).toFixed(2)} * gta7Haze[ 1 ].w * clamp( - 4.0 * elevation, 0.0, 1.0 ) );
+}`;
+
+/**
+ * The clear sky while the sun is low, which the dome draws and the sea mirrors: at the horizon the colours of the sun's
+ * side and of the side away from it, over the sun gold before it is blue (straight from red to blue it was pink all the
+ * way up), and the blue overhead from some fifteen degrees. `up` is the sine of the elevation. Needs HAZE_GLSL.
+ */
+export const DUSK_SKY_GLSL = /* glsl */ `
+vec3 gta7DuskSky( vec3 west, vec3 east, vec3 top, float warm, float up ) {
+  float side = gta7Sunside( warm );
+  vec3 gold = dot( west, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 2.1, 1.25, 0.56 );
+  vec3 foot = mix( east, mix( west, gold, 0.85 * smoothstep( 0.01, 0.1, up ) ), side );
+  return mix( foot, top, 1.0 - exp( - up / mix( 0.13, 0.17, side ) ) );
 }`;
 
 // From above, the sky fills a strip between the horizon and the sea's far clip.

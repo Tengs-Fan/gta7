@@ -180,6 +180,13 @@ export function landMap(view: CountryView): LandMap {
     P.each(ax, az, ax, az, 9, G, (x, z) => 0.9 * (1 - smooth(3, 9, Math.hypot(x - ax, z - az))));
     P.segment(ax, az, ax + ((bx - ax) / len) * 14, az + ((bz - az) / len) * 14, 3.5, 1.5, G, 0.55);
   }
+  // Dry Creek's ground is trodden bare round its buildings, along its boardwalks and out past its lots.
+  const town = c.places.town;
+  for (const [r, bare, out] of [
+    ...town.stores.map((s) => [s.body, 1.1, 4.2] as const), ...town.boardwalks.map((r) => [r, 1.2, 3.6] as const), ...town.lots.map((r) => [r, 0.5, 5] as const),
+    ...town.elevator.silos.map((q) => [{ minX: q.x - 3.3, minZ: q.z - 3.3, maxX: q.x + 3.3, maxZ: q.z + 3.3 }, 1.5, 7] as const),
+  ]) P.each(r.minX, r.minZ, r.maxX, r.maxZ, out, G, (x, z) => 0.95 * (1 - smooth(bare, out, rectDist(r, x, z))));
+  for (const [q, r] of [[town.tower, 5], [town.cob, 3]] as const) P.each(q.x, q.z, q.x, q.z, r + 4, G, (x, z) => 0.85 * (1 - smooth(r, r + 4, Math.hypot(x - q.x, z - q.z))));
   // Dust and tyre tracks round the pumps at Valley Cross.
   P.each(PASS_APRON.minX, PASS_APRON.minZ, PASS_APRON.maxX, PASS_APRON.maxZ, 6, G, (x, z) => 0.95 * (1 - smooth(1, 6, rectDist(PASS_APRON, x, z))));
   // Where boats are pulled up by the lake's dock, and the ways trodden there from the pull-out and along the water.
@@ -227,6 +234,15 @@ export function landTexture(map: LandMap): THREE.DataTexture {
   t.needsUpdate = true;
   return t;
 }
+
+/** Tilts a normal by a height (m) given per pixel, as three's bump map does: furrows and crumbs that the sun lights from its side. */
+export const RELIEF_GLSL = /* glsl */ `
+vec3 landRelief( vec3 n, vec3 at, float h, float face ) {
+  vec3 sx = dFdx( at ), sy = dFdy( at );
+  vec3 r1 = cross( sy, n ), r2 = cross( n, sx );
+  float det = dot( sx, r1 ) * face;
+  return normalize( abs( det ) * n - sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 ) );
+}`;
 
 /** The land shading's uniforms: the map, the box it covers (minX, minZ, 1 / width, 1 / depth), the noise. */
 export interface LandUniforms {
@@ -277,6 +293,8 @@ uniform sampler2D uShoreMap;
 uniform vec4 uShoreBox;
 varying vec3 vLandPos;
 float landWet = 0.0;
+float landFurrow = 0.0;
+${RELIEF_GLSL}
 float lN( vec2 p ) { return texture2D( uGroundNoise, p ).r; }`;
 
 /**
@@ -361,7 +379,11 @@ const LAND_GRASS = /* glsl */ `
     float swath = sin( at * 6.2832 / 6.0 );
     swath = clamp( swath * 2.5, -1.0, 1.0 ) * ( 1.0 - smoothstep( 0.25, 0.6, px / 6.0 ) );
     vec3 field = mix( col, vec3( 0.29, 0.232, 0.115 ) * mix( 0.8, 1.15, fray ) * mix( 1.0, blade, 0.6 ), straw * 0.7 );
-    field *= 1.0 + furrow * ( 0.1 + 0.24 * plough + 0.12 * straw ) + swath * ( 0.12 - 0.05 * plough );
+    // Ploughed: clods on the backs of the slices, damp between them.
+    float back = clamp( 0.5 + 0.55 * furrow + ( scan.r - 0.5 ) * 1.1, 0.0, 1.0 );
+    field = mix( field, mix( vec3( 0.075, 0.053, 0.037 ), vec3( 0.23, 0.172, 0.118 ), back ) * mix( 0.78, 1.18, mid ) * mix( 1.0, scan2.r * 2.0, 0.5 ), plough );
+    landFurrow = worked * plough * ( 0.13 * furrow + 0.06 * scan.r * ( 1.0 - smoothstep( 0.03, 0.14, px ) ) );
+    field *= 1.0 + furrow * ( 0.1 + 0.12 * straw ) * ( 1.0 - plough ) + swath * ( 0.12 - 0.05 * plough );
     // The cut lies in lines to dry.
     float line = smoothstep( 0.93, 0.99, cos( at * 6.2832 / 6.0 ) + ( fray - 0.5 ) * 0.12 ) * ( 1.0 - smoothstep( 0.3, 1.2, px ) );
     field = mix( field, vec3( 0.3, 0.262, 0.13 ) * mix( 0.75, 1.2, clump ), line * ( 1.0 - plough ) * ( 1.0 - straw ) * 0.75 );
@@ -453,6 +475,7 @@ export function landPatch(mat: THREE.MeshStandardMaterial, u: LandUniforms, soft
       .replace('#include <common>', `#include <common>\n${LAND_PARS}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${LAND_GRASS}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = landRelief( normal, - vViewPosition, landFurrow, faceDirection );
         if ( passExposure > 0.0 ) normal = normalize( mix( normal, nonPerturbedNormal - passGrain, passExposure ) );`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix( roughnessFactor, mix( 0.96, 0.6, uPassWet ), passExposure );
