@@ -119,7 +119,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   Point at an icon, or bring it under the cross with the keys or a pad, to see its name and more: the place's own name, found or owned, a property's price, a job's progress and best time, the mission a contact has for you.
   Point at a legend row, or pick one with Tab (Shift+Tab steps back), to light up its icons on the map and fade the rest; a category picked with a pad's Y lights up all of its icons.
   Esc, Backspace or B first lets go of a picked row, then closes the map.
-  Mist clears as you travel, even with the map closed. Click **Mist**, press V or click the right stick to toggle it. Single-player exploration stays in this browser across reloads and new games. The chart carries over your visits to Cedar Harbour and Mount Kestrel. The new mountain pass starts unexplored.
+  Mist clears as you travel, even with the map closed. Click **Mist**, press V or click the right stick to toggle it. Single-player exploration stays in this browser across reloads and new games. The chart carries over your visits to Cedar Harbour and Mount Kestrel. The new mountain pass starts unexplored. A save from before the mist keeps the roads it knew.
   Focus **Hidden package clues** or **Collectibles** in the legend for counts by neighbourhood and gold rings around past finds. Undiscovered packages stay hidden even with mist off.
   The game is paused while the map is open.
 - Gamepads: the first pad the browser reports with the standard mapping is used.
@@ -401,11 +401,13 @@ To play with friends on your network, run the optional multiplayer server (see [
   Losing three stars or more pays $500 a star ("You lost the cops. Getaway: $1,500."), for stars your own crimes earned outside a mission: not for a chase a mission ran during or pinned stars on, not for one COPMAGNET or the debug tools began or raised, and not for a respray, a bust or a death.
   In Hollister Farm's corn maze, and in the corn and the sunflowers of Les Collines County's farms, officers spot you only within 10 m and the helicopter only from almost overhead, and in a farm's barn it can't see you at all; a car drags through the tall crops, and a cow you hit slows it hard.
   BUSTED costs bail ($100 plus $150 a star) and, from two stars, your guns (unless you have vigilante level 5); WASTED costs a hospital bill ($100 plus $100 a star) and your armor.
+  From the Crown Range west you come back in Southbank, at its clinic or the Harbour Police.
   A first-time hint says why the first star came (an officer saw it, a witness phoned it in, or it is a crime always reported), and another at two stars that officers now shoot and a bust costs your guns (not shown once vigilante level 5 keeps them).
 - **Story.** You are Kai Navarro, just out after six years inside, and a new game opens with the bus that brings you back and a call from Mama Lou (11 seconds; Space, E, F or a click ends it at once).
   The first car worth stealing comes to you: Walt pulls up at the kerb, turns his back to ring a bell, runs after his car when you take it, and then rings it three times about the birthday cake on the back seat (any other car does too, without him). For it Mama Lou gives you the keys of your own old truck, six years under a sheet beside her garage: from then on it stands by the safehouse, keeps its paint and mods, and is back there when you leave it far behind or wreck it.
   **Not One Postcard** starts after Wheels. When Lou calls about a book on East Elm, follow the orange envelope west through Les Collines, the Crown Range and Cedar Harbour to Mount Kestrel.
   On foot, open the phone with Tab or D-pad right and pick **Not One Postcard** to read what you found, pause directions or pick up the trail on an older save.
+  Contacts go on phoning meanwhile: pick up, or ring them yourself, and the trail waits while the route leads to their job.
   Use left and right to browse, then Enter or A to turn a card over. Each find is saved. Taking a job puts the trail on hold until you finish.
   On Nell’s round, stop at the slot on foot or on a bike and press E or D-pad up. The three letters pay $300, with another $200 for finishing in 100 seconds. Take as long as you like.
   This story runs alongside the jobs below. It leaves your completion percentage alone.

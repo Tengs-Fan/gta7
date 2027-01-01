@@ -32,7 +32,6 @@ import { Hud } from './ui/hud';
 import { FrameMonitor } from './ui/widgets/frameMonitor';
 import { MailScope } from './ui/mailScope';
 import { leaveShot } from './sim/letters/conversation';
-import { trackedMail } from './sim/letters/state';
 import { mailOffer, matchMail, trackMail } from './sim/letters/journey';
 import { serviceStation } from './sim/energy';
 import { LookoutOverlay } from './ui/widgets/lookout';
@@ -776,8 +775,7 @@ export class Game {
       me: () => this.sim.players[this.localPlayerId]!,
       texts: () => this.phoneLog.entries,
       callContact: this.guard((id: string) => {
-        if (!this.sim.missions.active && this.sim.missions.offers().some(m => m.giver === id)) trackMail(this.sim, false);
-        this.contactCall(id);
+        this.takeCall(id);
         this.menus.closeAll();
       }),
       callCab: this.guard(() => {
@@ -806,9 +804,18 @@ export class Game {
     }
   }
 
-  private answerCall(): void {
+  /** Taken hands-free at the wheel, a call only says what there is: the route stays on the postcards he follows. */
+  private answerCall(handsFree = false): void {
     const r = this.calls.answer();
-    if (r) this.contactCall(r.contact.id);
+    if (!r) return;
+    if (handsFree) this.contactCall(r.contact.id);
+    else this.takeCall(r.contact.id);
+  }
+
+  /** He picked up, or rang them: work on offer puts the postcards on hold, as the route can only lead to one of them. */
+  private takeCall(id: string): void {
+    if (!this.sim.missions.active && this.sim.missions.offers().some((m) => m.giver === id)) trackMail(this.sim, false);
+    this.contactCall(id);
   }
 
   /** Incoming calls ring, end unanswered or are taken hands-free; the card on the HUD follows. */
@@ -817,8 +824,8 @@ export class Game {
     const me = sim.players[this.localPlayerId]!;
     const inVehicle = !!me.character.vehicle;
     const ringing = this.calls.ringing;
-    const ended = this.calls.update(dt, sim, me, { talking: this.hud.talking || !!trackedMail(sim), inVehicle });
-    if (ended === 'answer') this.answerCall();
+    const ended = this.calls.update(dt, sim, me, { talking: this.hud.talking, inVehicle });
+    if (ended === 'answer') this.answerCall(true);
     else if (ended === 'missed' && ringing) this.phoneLog.text(sim, ringing.contact.name, `Missed call. ${offerLine(ringing.contact, ringing.mission)}`, ringing.contact.color, 'call');
     this.phoneCard.update(this.calls.ringing, device, this.input.labels, inVehicle);
   }

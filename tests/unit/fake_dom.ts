@@ -74,6 +74,9 @@ export class FakeElement extends EventTarget {
     super();
     this.tagName = tag.toUpperCase();
   }
+  setAttribute(name: string, value: string): void {
+    this.attrs[name] = value;
+  }
   get className(): string {
     return this.classList.value;
   }
