@@ -1,5 +1,5 @@
 // The streets', the parks' and the farms' broad-leaved trees: three individuals, each grown from a trunk into limbs, the limbs into branches,
-// and the branches into masses of sprays (scripts/assets/bake/sprays.py), with daylight between one mass and the next.
+// and the branches into masses of sprays (scripts/assets/bake/sprays.py), and every gap between them filled.
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { TreeBuilder, tileOf, type P3, type Tile } from './build';
@@ -9,7 +9,9 @@ export type BroadleafTree = (typeof BROADLEAF_KINDS)[number];
 
 /** The sheet's rows: three open sprays, foot down, and a close one across itself from all round. */
 const row = (j: number): readonly Tile[] => [0, 1, 2, 3].map((i) => tileOf(2048, 1536, i * 512, j * 512, 512, 512));
-const BARK = [0.51, 0.99] as const;
+const BARK = [0.502, 0.998] as const;
+/** How far the trunk goes on under its foot, for the slope it stands on (m). */
+const SUNK = 0.45;
 
 interface Habit {
   readonly seed: number;
@@ -27,6 +29,8 @@ interface Habit {
   readonly mass: readonly [number, number];
   readonly sprays: number;
   readonly spray: number;
+  /** Masses set where the limbs' own leave the crown open, its inside among them. */
+  readonly fill: number;
   /** The share of a mass's sprays that are close ones. */
   readonly close: number;
   readonly tiles: readonly Tile[];
@@ -36,17 +40,17 @@ const HABITS: Readonly<Record<BroadleafTree, Habit>> = {
   // A maple with room round it: as broad as it is high, its lowest boughs reaching out over the pavement.
   maple: {
     seed: 19, height: 10.4, foot: 3.1, reach: (t) => 4.3 * Math.sqrt(Math.max(0, 1 - ((t - 0.36) / 0.72) ** 2)),
-    limbs: 9, fork: [2.5, 5.8], steep: [0.42, 1.15], masses: 5, mass: [1.2, 0.8], sprays: 9, spray: 0.68, close: 0.45, tiles: row(0),
+    limbs: 9, fork: [2.5, 5.8], steep: [0.42, 1.15], masses: 4, mass: [1.35, 0.95], sprays: 9, spray: 0.72, fill: 34, close: 0.45, tiles: row(0),
   },
   // The narrow one of a close street: limbs that climb beside the trunk.
   elm: {
     seed: 31, height: 11.2, foot: 3.2, reach: (t) => 2.6 * Math.sqrt(Math.max(0, 1 - ((t - 0.45) / 0.64) ** 2)),
-    limbs: 8, fork: [2.5, 6.6], steep: [0.95, 1.3], masses: 5, mass: [0.9, 0.85], sprays: 8, spray: 0.62, close: 0.5, tiles: row(1),
+    limbs: 8, fork: [2.5, 6.6], steep: [0.95, 1.3], masses: 4, mass: [1.0, 1.0], sprays: 9, spray: 0.66, fill: 21, close: 0.5, tiles: row(1),
   },
   // A honey locust: few limbs, flat airy layers of fine leaves, more sky than tree.
   locust: {
     seed: 47, height: 9.8, foot: 3.4, reach: (t) => 4.0 * Math.sqrt(Math.max(0, 1 - ((t - 0.58) / 0.8) ** 2)),
-    limbs: 7, fork: [2.4, 4.8], steep: [0.55, 1.15], masses: 5, mass: [1.25, 0.42], sprays: 8, spray: 0.74, close: 0.25, tiles: row(2),
+    limbs: 7, fork: [2.4, 4.8], steep: [0.55, 1.15], masses: 4, mass: [1.35, 0.62], sprays: 9, spray: 0.78, fill: 28, close: 0.3, tiles: row(2),
   },
 };
 
@@ -54,7 +58,7 @@ const HABITS: Readonly<Record<BroadleafTree, Habit>> = {
 const TRUNK = 0.2;
 
 /**
- * `mid`: the model for the middle distance, each mass of leaves a few large close sprays. userData.masses: the balls that hold the masses' leaves;
+ * `mid`: the model for the middle distance, each mass of leaves four large sprays. userData.masses: the balls that hold the masses' leaves;
  * userData.leaves: its first leaf's vertex, all after it being leaves.
  */
 export function broadleafTreeGeometry(kind: BroadleafTree, mid = false): THREE.BufferGeometry {
@@ -65,14 +69,16 @@ export function broadleafTreeGeometry(kind: BroadleafTree, mid = false): THREE.B
   const end = h.height * 0.8;
   const axis = (y: number) => new THREE.Vector3(bow.x * Math.sin(y * 0.55), y, bow.z * Math.sin(y * 0.7 + 0.6) - bow.z * Math.sin(0.6));
   const thick = (y: number) => TRUNK * (1 - 0.82 * Math.min(1, y / end) ** 0.9);
-  b.tube([0, 0.2, 0.45, 0.7, 1].map((t) => axis(t * end).toArray() as [number, number, number]), mid ? [0, 0.06, 0.5, 1] : [0, 0.012, 0.035, 0.1, 0.26, 0.45, 0.7, 1], mid ? 6 : 10, (t, a) => {
-    const y = t * end;
+  b.tube([0, 0.2, 0.45, 0.7, 1].map((t) => axis(t * (end + SUNK) - SUNK).toArray() as [number, number, number]), mid ? [0, 0.1, 0.5, 1] : [0, 0.05, 0.065, 0.09, 0.15, 0.3, 0.5, 0.72, 1], mid ? 6 : 10, (t, a) => {
+    const y = Math.max(0, t * (end + SUNK) - SUNK);
     return thick(y) * (1 + 0.46 * Math.exp(-y / 0.2) * (0.72 + 0.28 * Math.cos(5 * a + h.seed)));
   }, BARK, 1.5, (_t, p) => (p.y < 0.05 ? 0.6 : 0.95 - 0.3 * Math.min(1, p.y / h.height)));
 
   const middle = h.foot + (h.height - h.foot) * 0.42;
   interface Mass { at: THREE.Vector3; from: THREE.Vector3; size: number }
   const masses: Mass[] = [];
+  /** Points of the wood a twig can start from. */
+  const wood: THREE.Vector3[] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((f) => axis(end * f));
   const along = (p: readonly THREE.Vector3[], f: number) => new THREE.CatmullRomCurve3([...p], false, 'centripetal').getPointAt(f);
   for (let k = 0; k < h.limbs; k++) {
     const u = k / (h.limbs - 1);
@@ -93,6 +99,7 @@ export function broadleafTreeGeometry(kind: BroadleafTree, mid = false): THREE.B
     const r0 = thick(y) * 0.62;
     b.tube(limb.map((p) => p.toArray() as [number, number, number]), mid ? [0, 1] : [0, 0.25, 0.55, 1], mid ? 4 : 6, (t) => r0 * (1 - 0.78 * t), BARK, 1.5, () => 0.78);
     masses.push({ at: tip, from: along(limb, 0.72), size: rng.range(0.85, 1.1) });
+    for (let f = 0.3; f < 1; f += 0.1) wood.push(along(limb, f));
     // Its branches, left and right by turns, each to a mass of its own.
     for (let q = 1; q < h.masses; q++) {
       const f = 0.36 + 0.5 * (q / h.masses);
@@ -112,6 +119,24 @@ export function broadleafTreeGeometry(kind: BroadleafTree, mid = false): THREE.B
   }
   // The trunk's own end.
   masses.push({ at: axis(h.height - h.mass[1] * 1.15), from: axis(end), size: 1 });
+  // The rest of the crown: of many places in it always the one farthest from any leaves, on a twig from the nearest wood under it.
+  const places = Array.from({ length: 500 }, () => {
+    const t = rng.range(0.04, 0.95), a = rng.range(0, Math.PI * 2);
+    const r = Math.sqrt(rng.next()) * Math.max(0.2, h.reach(t) - h.mass[0] * 0.4);
+    return new THREE.Vector3(Math.cos(a) * r, h.foot + h.mass[1] * 0.5 + t * (h.height - h.foot - h.mass[1]), Math.sin(a) * r);
+  });
+  // Nearer counts in height than across, as a mass is flatter than it is broad.
+  const flat = h.mass[0] / h.mass[1];
+  const apart = (p: THREE.Vector3, q: THREE.Vector3) => Math.hypot(p.x - q.x, (p.y - q.y) * flat, p.z - q.z);
+  const gap = places.map((p) => Math.min(...masses.map((m) => apart(p, m.at))));
+  for (let k = 0; k < h.fill; k++) {
+    const best = gap.indexOf(Math.max(...gap));
+    const at = places[best]!;
+    const from = wood.reduce((a, b) => (b.distanceTo(at) + Math.max(0, b.y - at.y) < a.distanceTo(at) + Math.max(0, a.y - at.y) ? b : a));
+    if (!mid) b.tube([from.toArray(), at.toArray()], [0, 1], 3, (s) => 0.028 * (1 - 0.7 * s), BARK, 1.5, () => 0.7);
+    masses.push({ at, from: from.clone().lerp(at, 0.3), size: rng.range(0.75, 1.15) });
+    places.forEach((p, i) => (gap[i] = Math.min(gap[i]!, apart(p, at))));
+  }
 
   const d = new THREE.Vector3(), whole = new THREE.Vector3();
   const centre = new THREE.Vector3(0, middle, 0);
@@ -125,28 +150,29 @@ export function broadleafTreeGeometry(kind: BroadleafTree, mid = false): THREE.B
       const lobe = Math.min(1, n.length());
       whole.subVectors(p, centre);
       const depth = Math.min(1, whole.length() / (Math.max(h.reach(0.4), 3) * 0.95));
-      // Each mass is dark below, where it shades itself, and the crown in its middle.
-      const s = own * (0.5 + 0.5 * depth) * (0.78 + 0.22 * Math.min(1, Math.max(-1, n.y))) * (0.82 + 0.2 * lobe);
-      n.normalize().multiplyScalar(0.5).addScaledVector(whole.normalize(), 0.5).addScaledVector(face, 0.35);
+      // The crown is dark in its middle, and each mass a little below, where it shades itself.
+      const s = own * (0.42 + 0.6 * depth) * (0.86 + 0.14 * Math.min(1, Math.max(-1, n.y))) * (0.92 + 0.1 * lobe);
+      n.normalize().multiplyScalar(0.3).addScaledVector(whole.normalize(), 0.7).addScaledVector(face, 0.35);
       n.y += 0.18;
       return { n, c: [s, s, s] };
     };
     const count = mid ? 4 : Math.round(h.sprays * m.size);
     for (let i = 0; i < count; i++) {
-      // All round the mass, the most of them above and outside it.
+      // All through the mass and past its edge, so that one runs into the next and none has an outline.
       const a = i * 2.39996 + rng.range(-0.5, 0.5);
       const lift = mid ? rng.range(-0.2, 0.7) : 1 - (2 * (i + 0.5)) / count * 0.78 + rng.range(-0.2, 0.2);
       const level = Math.sqrt(Math.max(0, 1 - lift * lift));
       d.set(Math.cos(a) * level, lift, Math.sin(a) * level);
-      const close = mid || rng.next() < h.close;
-      const half = h.spray * (mid ? 1.5 : close ? 1.12 : 1) * rng.range(0.82, 1.14);
-      const at = new THREE.Vector3(m.at.x + d.x * wide * 0.55, m.at.y + d.y * high * 0.6, m.at.z + d.z * wide * 0.55);
+      const close = mid ? i % 2 === 0 : rng.next() < h.close;
+      const half = h.spray * (mid ? 1.3 : close ? 1.12 : 1) * rng.range(0.82, 1.14);
+      const way = mid ? 0.55 : rng.range(0.25, 1);
+      const at = new THREE.Vector3(m.at.x + d.x * wide * way, m.at.y + d.y * high * way, m.at.z + d.z * wide * way);
       // It grows out from its branch, the leaves' faces to the sky as far as that lets them.
-      const grow = at.clone().sub(m.from).normalize().multiplyScalar(0.75).addScaledVector(d, 0.6).add(new THREE.Vector3(rng.range(-0.3, 0.3), rng.range(-0.25, 0.25), rng.range(-0.3, 0.3))).normalize();
+      const grow = at.clone().sub(m.from).normalize().multiplyScalar(0.75).addScaledVector(d, 0.6).add(new THREE.Vector3(rng.range(-0.4, 0.4), rng.range(-0.55, 0.25) - 0.3 * Math.max(0, -lift), rng.range(-0.4, 0.4))).normalize();
       const sky = new THREE.Vector3(d.x * 0.75 + rng.range(-0.5, 0.5), 0.55 + 0.35 * lift + rng.range(-0.3, 0.3), d.z * 0.75 + rng.range(-0.5, 0.5));
       const face = sky.addScaledVector(grow, -sky.dot(grow)).normalize();
       const across = new THREE.Vector3().crossVectors(grow, face).multiplyScalar(half);
-      const own = rng.range(0.84, 1.14);
+      const own = mid ? rng.range(0.74, 1.14) : rng.range(0.84, 1.14);
       const tile = h.tiles[close ? 3 : rng.int(0, 2)]!;
       const foot = at.clone().addScaledVector(grow, -half * (close ? 1 : 0.85));
       // Bent down over its length, so that no side of it is a line.

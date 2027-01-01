@@ -15,8 +15,8 @@ export const OCCLUDER_CAPSULE_FULL = 2 * OCCLUDER_CAPSULE_R;
 export const OCCLUDER_LENS_NEAR = 1;
 export const OCCLUDER_LENS_FAR = 1.6;
 
-/** How far (m) a pine's skirts stand off its axis where the camera looks through them: the capsule alone would miss them. */
-export const PINE_REACH = 1.3;
+/** How far (m) a conifer's boughs stand off its axis where the camera looks through them: the capsule alone would miss them. */
+export const PINE_REACH = 1.8;
 
 export type OccluderKind = 'lamp' | 'signal' | 'tree' | 'palm' | 'pine';
 

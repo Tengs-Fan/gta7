@@ -1404,8 +1404,8 @@ export class PropsView {
     }
     if (cells.size === 0) return;
     const near = broadleafGeometry('brush');
-    const far = partOf(near, farVertices('brush'));
-    const least = partOf(near, farVertices('brush', true));
+    const far = partOf(near, farVertices());
+    const least = partOf(near, farVertices(true));
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     const up = new THREE.Vector3(0, 1, 0);
@@ -1427,7 +1427,7 @@ export class PropsView {
       });
       mesh.computeBoundingSphere();
       this.group.add(mesh);
-      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least, brushBelow: partOf(near, farVertices('brush', 'core')), gone: BRUSH_GONE });
+      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least, brushBelow: partOf(near, farVertices('core')), gone: BRUSH_GONE });
     }
   }
 

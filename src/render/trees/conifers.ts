@@ -21,7 +21,9 @@ const DEAD: readonly Tile[] = [px(0, 1792, 1024, 256), px(1024, 1792, 1024, 256)
 /** Where on the side's picture the rib is, v up. */
 const RIB = 1 - 0.28 / 1.35;
 /** The conifers' half of the bark sheet. */
-const BARK = [0.01, 0.49] as const;
+const BARK = [0.002, 0.498] as const;
+/** How far the trunk goes on under its foot, for the slope it stands on (m). */
+const SUNK = 0.45;
 
 interface Habit {
   readonly seed: number;
@@ -53,19 +55,19 @@ interface Habit {
 const HABITS: Readonly<Record<ConiferKind, Habit>> = {
   // Tall and close, narrowing evenly to a spire, its side branches hanging like curtains.
   spruce: {
-    seed: 51, height: 13.4, base: 1.5, dead: 9, trunk: 0.21, boughs: ['spruce', 'spruce', 'old'],
+    seed: 51, height: 13.4, base: 1.5, dead: 18, trunk: 0.21, boughs: ['spruce', 'spruce', 'old'],
     reach: (t) => 2.6 * (1 - t) ** 0.8 * (0.82 + 0.18 * Math.min(1, t * 6)) + 0.18, rise: (t) => -0.28 + 1.0 * t ** 1.3, sag: 0.34, lift: 0.22,
     step: [0.5, 0.27], ring: [7, 5], gaps: 0.08, broad: 1.25, lop: 0.16, lean: 0.15,
   },
   // An old Douglas fir: a long bare trunk with the stubs of its lower boughs, then great uneven ones with daylight between them, and a blunt top.
   fir: {
-    seed: 62, height: 14.2, base: 4.3, dead: 15, trunk: 0.235, boughs: ['fir', 'fir', 'old'],
+    seed: 62, height: 14.2, base: 4.3, dead: 28, trunk: 0.235, boughs: ['fir', 'fir', 'old'],
     reach: (t) => 2.75 * (t < 0.3 ? 0.62 + 1.27 * t : 1 - ((t - 0.3) / 0.7) ** 1.7 * 0.8), rise: (t) => -0.16 + 0.75 * t, sag: 0.3, lift: 0.12,
     step: [0.52, 0.3], ring: [6, 6], gaps: 0.18, broad: 1.45, lop: 0.3, lean: -0.25,
   },
   // One that stands in the wind: its boughs swept to one side, thin, with its dead wood showing.
   wind: {
-    seed: 73, height: 11.0, base: 2.5, dead: 13, trunk: 0.2, boughs: ['old', 'old', 'fir'],
+    seed: 73, height: 11.0, base: 2.5, dead: 22, trunk: 0.2, boughs: ['old', 'old', 'fir'],
     reach: (t) => 2.5 * (1 - t) ** 0.7 * (0.75 + 0.25 * Math.min(1, t * 4)) + 0.25, rise: (t) => -0.12 + 0.55 * t, sag: 0.28, lift: 0.2,
     step: [0.5, 0.3], ring: [6, 5], gaps: 0.18, broad: 1.4, lop: 0.6, lean: 0.75,
   },
@@ -87,11 +89,11 @@ export function coniferGeometry(kind: ConiferKind, mid = false): THREE.BufferGeo
   // The trunk runs straight but for a slow bend; where it stands at a height:
   const axis = (y: number) => new THREE.Vector3(h.lean * (y / h.height) ** 2, y, 0.06 * Math.sin(y * 0.5 + h.seed));
   const thick = (y: number) => h.trunk * (1 - 0.9 * Math.min(1, y / h.height) ** 0.85);
-  const ys = mid ? [0, 0.3, 1] : [0, 0.025, 0.07, 0.2, 0.42, 0.68, 1];
-  const points = [0, 0.25, 0.5, 0.75, 1].map((t) => axis(t * h.height * 0.97).toArray() as [number, number, number]);
+  const ys = mid ? [0, 0.3, 1] : [0, 0.033, 0.055, 0.1, 0.22, 0.44, 0.7, 1];
+  const points = [0, 0.25, 0.5, 0.75, 1].map((t) => axis(t * (h.height * 0.97 + SUNK) - SUNK).toArray() as [number, number, number]);
   const crownAt = (y: number) => Math.max(0, (y - h.base) / (h.height - h.base));
   b.tube(points, ys, mid ? 6 : 10, (t, a) => {
-    const y = t * h.height * 0.97;
+    const y = Math.max(0, t * (h.height * 0.97 + SUNK) - SUNK);
     return thick(y) * (1 + 0.3 * Math.exp(-y / 0.28) * (0.75 + 0.25 * Math.cos(a * 4 + 1)));
   }, BARK, 1.5, (_t, p) => (p.y < 0.05 ? 0.6 : 0.95 - 0.55 * Math.min(1, Math.max(0, (p.y - h.base + 1) / 2.5))));
 
@@ -189,9 +191,9 @@ export function coniferGeometry(kind: ConiferKind, mid = false): THREE.BufferGeo
     const roll = rng.range(-1.2, 1.2);
     if (mid && k % 3) continue;
     const out = new THREE.Vector3(Math.cos(a), rng.range(-0.3, 0.1), Math.sin(a));
-    const across = new THREE.Vector3(-Math.sin(a) * Math.sin(roll), Math.cos(roll), Math.cos(a) * Math.sin(roll)).multiplyScalar(len * 0.14);
+    const across = new THREE.Vector3(-Math.sin(a) * Math.sin(roll), Math.cos(roll), Math.cos(a) * Math.sin(roll)).multiplyScalar(len * 0.2);
     const foot = axis(y);
-    b.strip([foot, foot.clone().addScaledVector(out, len)], [0, 1], [[across.clone().negate(), across], [across.clone().negate(), across]], DEAD[k % 2]!, 0, 1, false, () => ({ n: new THREE.Vector3(out.x, 0.8, out.z), c: [0.9, 0.9, 0.9] }));
+    b.strip([foot, foot.clone().addScaledVector(out, len)], [0, 1], [[across.clone().negate(), across], [across.clone().negate(), across]], DEAD[k % 2]!, 0, 1, false, () => ({ n: new THREE.Vector3(out.x, 0.8, out.z), c: [0.7, 0.66, 0.62] }));
   }
   return b.build(`conifer-${kind}${mid ? '-mid' : ''}`);
 }

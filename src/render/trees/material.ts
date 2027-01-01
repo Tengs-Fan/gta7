@@ -1,6 +1,6 @@
 // One material draws a tree at every distance: barked wood and sprays of leaves near and in the middle, and flat pictures of the whole tree
-// (pictures.ts) far off. What a vertex is stands in aPart (build.ts). Between two distances a tree is both, each on the pixels the other
-// leaves out, so nothing pops.
+// (pictures.ts) far off. What a vertex is stands in aPart (build.ts). Between two distances a tree is both: the next model comes in over the last
+// one, which goes only when it stands, so nothing pops and nothing is seen through.
 import * as THREE from 'three';
 import { OCCLUDER_GLSL, type OCCLUDER_AXIS } from '../occluderFade';
 import { WIND_GLSL } from '../wind';
@@ -20,6 +20,8 @@ export interface TreeLook {
   readonly pictures: TreePictures;
   /** The light leaves let through, on their own colour. */
   readonly through: THREE.Color;
+  /** The share of the sun that a far tree's own boughs let on to it, where it is turned from the sun, and how much more where it faces it. */
+  readonly own: THREE.Vector2;
   /** The axis the camera looks through, how far off it the whole tree dissolves with it, and whether its leaves do. */
   readonly axis: (typeof OCCLUDER_AXIS)['tree'];
   readonly reach: number;
@@ -46,20 +48,22 @@ uniform vec3 uTreeEye;
 uniform vec4 uTreeLod;
 uniform vec3 uTreeBox[ 4 ];
 uniform float uTreeRows;
-// The part, the share of the pixels this model has (from, to), and how far between two pictures the eye stands.
-varying vec4 vTree;
+// The part, how much of this model shows, and how far between two pictures the eye stands.
+varying vec3 vTree;
 varying vec4 vTreePic;
 vec3 treeUp, treeRight;
 vec3 treeShape( mat4 frame, vec3 p, vec3 toEye ) {
   float away = distance( uTreeEye, frame[ 3 ].xyz );
-  float n = smoothstep( uTreeLod.x, uTreeLod.y, away ), m = smoothstep( uTreeLod.z, uTreeLod.w, away );
+  float n = ( away - uTreeLod.x ) / ( uTreeLod.y - uTreeLod.x ), m = ( away - uTreeLod.z ) / ( uTreeLod.w - uTreeLod.z );
   #ifdef TREE_SHADOW
   // The middle distance casts the pictures' shadows.
-  m = n = step( 0.5 * ( uTreeLod.x + uTreeLod.y ), away );
+  float shown = ( aPart < 1.5 ) == ( n < 0.5 ) ? 1.0 : 0.0;
+  #else
+  float shown = aPart < 1.5 ? 1.0 - smoothstep( 0.5, 1.0, n ) : aPart < 2.5 ? smoothstep( 0.0, 0.5, m ) : smoothstep( 0.0, 0.5, n ) * ( 1.0 - smoothstep( 0.5, 1.0, m ) );
   #endif
-  vTree = vec4( aPart, aPart < 1.5 ? vec2( 0.0, 1.0 - n ) : aPart < 2.5 ? vec2( 1.0 - m, 1.0 ) : vec2( 1.0 - n, 1.0 - m ), 0.0 );
+  vTree = vec3( aPart, shown, 0.0 );
   vTreePic = vec4( 0.0 );
-  if ( vTree.y >= vTree.z ) return vec3( 0.0 );
+  if ( shown <= 0.0 ) return vec3( 0.0 );
   if ( aPart < 1.5 || aPart > 2.5 ) return p;
   // A picture stands on the tree's own axis and turns to the eye.
   vec3 box = uTreeBox[ int( aKind + 0.5 ) ];
@@ -76,7 +80,7 @@ vec3 treeShape( mat4 frame, vec3 p, vec3 toEye ) {
   float row = aKind * 2.0 + step( ${TILT.toFixed(3)} * ( 0.35 + 0.3 * fract( frame[ 3 ].x * 0.37 + frame[ 3 ].z * 0.71 ) ), tilt );
   vec2 q = p.xy * 0.5 + 0.5;
   vTreePic = vec4( ( floor( at ) + q.x ) / ${AZIMUTHS.toFixed(1)}, ( row + q.y ) / uTreeRows, ( mod( floor( at ) + 1.0, ${AZIMUTHS.toFixed(1)} ) + q.x ) / ${AZIMUTHS.toFixed(1)}, ( row + q.y ) / uTreeRows );
-  vTree.w = fract( at );
+  vTree.z = fract( at );
   treeRight = vec3( cos( a ), 0.0, - sin( a ) );
   treeUp = vec3( - sin( a ) * sin( tilt ), cos( tilt ), - cos( a ) * sin( tilt ) );
   vec3 at3 = middle + treeRight * p.x * box.x + treeUp * p.y * ( tall * cos( tilt ) + box.x * sin( tilt ) );
@@ -102,7 +106,7 @@ export function treeMaterial(look: TreeLook, reach: { value: TreeReach }, wind: 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, treeView, wind, occ, {
       uTreeLod: reach, uTreeBox: { value: look.pictures.boxes }, uTreeRows: { value: look.pictures.rows }, uTreeBark: { value: look.bark },
-      uTreePic: look.pictures.albedo, uTreePicNormal: look.pictures.normal, uTreeThrough: { value: look.through },
+      uTreePic: look.pictures.albedo, uTreePicNormal: look.pictures.normal, uTreeThrough: { value: look.through }, uTreeOwn: { value: look.own },
       uOccSpan: { value: new THREE.Vector2(look.axis.from, look.axis.to) },
       uTreeHabit: { value: new THREE.Vector3(look.reach, look.leavesDissolve ? 1 : 0, look.sway) },
     });
@@ -160,7 +164,7 @@ worldPosition.xyz -= treeAsk;
 #endif`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec4 vTree;
+varying vec3 vTree;
 varying vec4 vTreePic;
 varying vec3 vTreeRight;
 varying vec3 vTreeWorld;
@@ -169,6 +173,7 @@ uniform sampler2D uTreeBark;
 uniform sampler2D uTreePic;
 uniform sampler2D uTreePicNormal;
 uniform vec3 uTreeThrough;
+uniform vec2 uTreeOwn;
 ${BAYER}
 bool treeWood, treePic;`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
@@ -176,7 +181,11 @@ treePic = abs( vTree.x - 2.0 ) < 0.5;
 treeWood = vTree.x < 0.5 || abs( vTree.x - 3.0 ) < 0.5;
 {
   float b = treeBayer( gl_FragCoord.xy );
-  if ( b < vTree.y || b >= vTree.z || b >= vTreeKeep ) discard;
+  #ifdef ALPHA_TO_COVERAGE
+  if ( b >= vTreeKeep ) discard;
+  #else
+  if ( b >= min( vTree.y, vTreeKeep ) ) discard;
+  #endif
   float d = distance( vTreeWorld, cameraPosition );
   if ( ! treeWood && d < ${look.fadeNear[1].toFixed(2)} && b >= smoothstep( ${look.fadeNear[0].toFixed(2)}, ${look.fadeNear[1].toFixed(2)}, d ) ) discard;
 }`)
@@ -184,14 +193,20 @@ treeWood = vTree.x < 0.5 || abs( vTree.x - 3.0 ) < 0.5;
 if ( treeWood ) diffuseColor.rgb *= texture2D( uTreeBark, vMapUv ).rgb;
 else if ( treePic ) {
   // Weighted by its alpha, and stored as its root.
-  vec4 pic = mix( texture2D( uTreePic, vTreePic.xy ), texture2D( uTreePic, vTreePic.zw ), vTree.w );
+  vec4 pic = mix( texture2D( uTreePic, vTreePic.xy ), texture2D( uTreePic, vTreePic.zw ), vTree.z );
   pic.rgb /= max( pic.a, 0.02 );
   diffuseColor *= vec4( pic.rgb * pic.rgb, pic.a );
-} else diffuseColor *= texture2D( map, vMapUv );`)
+} else {
+  diffuseColor *= texture2D( map, vMapUv );
+  // A card seen along its own plane is a smear of needles on a sheet of paper.
+  vec3 plane = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+  diffuseColor.a *= smoothstep( 0.06, 0.3, abs( dot( plane, normalize( vViewPosition ) ) ) );
+}`)
       .replace('#include <alphatest_fragment>', `
 #ifdef ALPHA_TO_COVERAGE
 // Near, an edge a pixel wide; far, as much of the pixel as leaves cover.
 if ( ! treeWood ) diffuseColor.a = treePic ? min( 1.0, diffuseColor.a * 1.35 ) : saturate( ( diffuseColor.a - alphaTest ) / max( fwidth( diffuseColor.a ), 0.0001 ) + 0.5 );
+diffuseColor.a *= vTree.y;
 if ( diffuseColor.a < 0.05 ) discard;
 #else
 if ( diffuseColor.a < alphaTest ) discard;
@@ -200,7 +215,7 @@ if ( diffuseColor.a < alphaTest ) discard;
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
 normal = normalize( vNormal );
 if ( treePic ) {
-  vec4 pn = texture2D( uTreePicNormal, vTree.w < 0.5 ? vTreePic.xy : vTreePic.zw );
+  vec4 pn = texture2D( uTreePicNormal, vTree.z < 0.5 ? vTreePic.xy : vTreePic.zw );
   vec3 n = pn.xyz / max( pn.a, 0.02 ) * 2.0 - 1.0;
   normal = normalize( vTreeRight * n.x + normal * n.y + cross( vTreeRight, normal ) * n.z );
 }
@@ -215,7 +230,7 @@ if ( ! treeWood ) { material.specularF90 = 0.15; material.specularColorBlended *
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
 #undef RE_Direct
 // What a crown's own boughs keep off it, where no shadow of theirs is drawn.
-#define TREE_OWN ( 0.25 + 0.45 * saturate( dot( geometryNormal, light.direction ) ) )
+#define TREE_OWN ( uTreeOwn.x + uTreeOwn.y * saturate( dot( geometryNormal, light.direction ) ) )
 #define RE_Direct( lit, position, normal, viewDir, clearcoatNormal, material, reflected ) { IncidentLight light = lit; if ( vTree.x > 1.5 ) light.color *= TREE_OWN; RE_Direct_Physical( light, position, normal, viewDir, clearcoatNormal, material, reflected ); if ( ! treeWood ) reflected.directDiffuse += light.color * BRDF_Lambert( material.diffuseColor ) * uTreeThrough * ( 0.45 * saturate( 0.45 - dot( normal, light.direction ) ) + 0.8 * pow( saturate( - dot( viewDir, light.direction ) ), 3.0 ) ); }`);
   };
   mat.customProgramCacheKey = () => 'gta7-tree';
@@ -234,9 +249,9 @@ export function treeDepthMaterial(look: TreeLook, reach: { value: TreeReach }): 
   transformed = treeShape( treeFrame, position, vec3( viewMatrix[ 0 ][ 2 ], viewMatrix[ 1 ][ 2 ], viewMatrix[ 2 ][ 2 ] ) );
 }`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vTree;\nvarying vec4 vTreePic;\nuniform sampler2D uTreePic;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTree;\nvarying vec4 vTreePic;\nuniform sampler2D uTreePic;')
       .replace('#include <map_fragment>', `
-if ( abs( vTree.x - 2.0 ) < 0.5 ) diffuseColor.a = texture2D( uTreePic, vTree.w < 0.5 ? vTreePic.xy : vTreePic.zw ).a;
+if ( abs( vTree.x - 2.0 ) < 0.5 ) diffuseColor.a = texture2D( uTreePic, vTree.z < 0.5 ? vTreePic.xy : vTreePic.zw ).a;
 else if ( vTree.x > 0.5 && vTree.x < 1.5 ) diffuseColor.a = texture2D( map, vMapUv ).a;`);
   };
   mat.customProgramCacheKey = () => 'gta7-tree-depth';

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { localX, localZ, worldBounds } from '../../world/frame';
 import { hashInts, type Building, type CityLayout, type Prop } from '../../world/layout';
 import { assets } from '../assets';
-import { broadleafTexture } from '../foliage';
+import { broadleafTexture, leafMargin } from '../foliage';
 import { OCCLUDER_AXIS, PINE_REACH } from '../occluderFade';
 import { barkTextures } from '../textures';
 import type { OccluderUniforms, WindUniforms } from '../props';
@@ -50,7 +50,7 @@ const statureOf = (q: Prop): Stature => measured.get(q) ?? broadleafStature(q);
 let models: THREE.BufferGeometry[] | null = null;
 const broadleaves = (): THREE.BufferGeometry[] => (models ??= BROADLEAF_KINDS.map((k) => broadleafTreeGeometry(k)));
 
-/** A tree's crown as the camera keeps clear of it: balls that hold its leaves, and the leaves' own corners and middles, from its foot. */
+/** A tree's crown as the camera keeps clear of it: balls that hold its leaves in any storm, and the leaves' own corners and middles, from its foot. */
 export function crownOf(q: Prop): { balls: Array<{ at: readonly [number, number, number]; r: number }>; points: number[] } {
   const { kind, wide, tall } = statureOf(q);
   const g = broadleaves()[kind]!;
@@ -65,7 +65,7 @@ export function crownOf(q: Prop): { balls: Array<{ at: readonly [number, number,
     points.push(((p.getX(a) + p.getX(b) + p.getX(c)) / 3) * wide, ((p.getY(a) + p.getY(b) + p.getY(c)) / 3) * tall, ((p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3) * wide);
   }
   const k = Math.max(wide, tall);
-  return { balls: (g.userData.masses as Array<{ at: [number, number, number]; r: number }>).map(({ at, r }) => ({ at: [at[0] * wide, at[1] * tall, at[2] * wide] as const, r: r * k })), points };
+  return { balls: (g.userData.masses as Array<{ at: [number, number, number]; r: number }>).map(({ at, r }) => ({ at: [at[0] * wide, at[1] * tall, at[2] * wide] as const, r: r * k + leafMargin(at[1] * tall + r * k) })), points };
 }
 
 /** The way (m) from a point to the nearest wall that stands as high as a crown, up to `most`. */
@@ -132,14 +132,14 @@ export class Forest {
     const room = roomsOf(layout);
     this.stands = [
       stand('conifers', standing(pines, coniferStature, coniferTint), CONIFER_KINDS.map((k) => coniferGeometry(k)), CONIFER_KINDS.map((k) => coniferGeometry(k, true)), [128, 256], {
-        sprays: sheet('tex.conifer.albedo') ?? broadleafTexture(), through: new THREE.Color(0.5, 0.5, 0.2), axis: OCCLUDER_AXIS.pine, reach: PINE_REACH, leavesDissolve: true, sway: 13,
+        sprays: sheet('tex.conifer.albedo') ?? broadleafTexture(), through: new THREE.Color(0.5, 0.5, 0.2), own: new THREE.Vector2(0.25, 0.45), axis: OCCLUDER_AXIS.pine, reach: PINE_REACH, leavesDissolve: true, sway: 13,
       }),
       stand('trees', standing(trees, (q) => {
         const s = broadleafStature(q, room(q));
         measured.set(q, s);
         return s;
       }, broadleafTint), broadleaves(), BROADLEAF_KINDS.map((k) => broadleafTreeGeometry(k, true)), [192, 192], {
-        sprays: sheet('tex.tree_leaves.albedo') ?? broadleafTexture(), through: new THREE.Color(1.5, 1.5, 0.5), axis: OCCLUDER_AXIS.tree, reach: 0, leavesDissolve: false, sway: 0,
+        sprays: sheet('tex.tree_leaves.albedo') ?? broadleafTexture(), through: new THREE.Color(1.5, 1.5, 0.5), own: new THREE.Vector2(0.1, 0.5), axis: OCCLUDER_AXIS.tree, reach: 0, leavesDissolve: false, sway: 0,
       }),
     ].filter((s) => s.cells.length > 0);
     this.setTier('high', false);
@@ -174,9 +174,9 @@ function coniferTint(q: Prop): THREE.Color {
   return new THREE.Color((0.84 + 0.34 * u) * k, (0.96 + 0.1 * v) * k, (1.18 - 0.4 * u) * k);
 }
 
-/** The green of late summer, each tree its own, a few on the turn. */
+/** The green of late summer, each tree its own, one in a hundred on the turn. */
 function broadleafTint(q: Prop, kind: number): THREE.Color {
   const [u, v, w] = [draw(q, 5), draw(q, 6), draw(q, 7)];
-  if (kind !== ELM && w < (q.maple ? 0.07 : 0.03)) return new THREE.Color(1.7 + 0.3 * u, 1.15 - 0.2 * u, 0.5);
+  if (kind !== ELM && w < (q.maple ? 0.03 : 0.01)) return new THREE.Color(1.7 + 0.3 * u, 1.15 - 0.2 * u, 0.5);
   return new THREE.Color(0.88 + 0.36 * u, 0.98 + 0.2 * v, 0.78 + 0.34 * u);
 }

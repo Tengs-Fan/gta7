@@ -102,12 +102,16 @@ export class TreePictures {
     const mesh = new THREE.Mesh(this.models[0], mat);
     mesh.frustumCulled = false;
     scene.add(mesh);
-    const was = { target: renderer.getRenderTarget(), clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha(), auto: renderer.autoClear };
-    renderer.autoClear = false;
-    renderer.setClearColor(0x000000, 0);
-    target.scissorTest = false;
-    renderer.setRenderTarget(target);
-    renderer.clear();
+    // The renderer clears to an opaque black: behind each tree first a sheet of nothing.
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+      vertexShader: 'in vec3 position;\nvoid main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+      fragmentShader: 'precision highp float;\nlayout( location = 0 ) out vec4 colour;\nlayout( location = 1 ) out vec4 normal;\nvoid main() { colour = normal = vec4( 0.0 ); }',
+    }));
+    under.frustumCulled = false;
+    under.renderOrder = -1;
+    scene.add(under);
+    const was = { target: renderer.getRenderTarget(), auto: renderer.autoClear };
     const last = this.rows * AZIMUTHS - 1;
     this.models.forEach((model, k) => {
       mesh.geometry = model;
@@ -128,13 +132,15 @@ export class TreePictures {
         const at = k * 2 * AZIMUTHS + i;
         for (const t of target.textures) t.generateMipmaps = at === last;
         renderer.setRenderTarget(target);
+        renderer.autoClear = at === 0;
         renderer.render(scene, camera);
       }
     });
     renderer.setRenderTarget(was.target);
-    renderer.setClearColor(was.clear, was.alpha);
     renderer.autoClear = was.auto;
     mat.dispose();
+    under.material.dispose();
+    under.geometry.dispose();
     [this.albedo.value, this.normal.value] = target.textures as [THREE.Texture, THREE.Texture];
   }
 

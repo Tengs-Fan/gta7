@@ -55,12 +55,11 @@ parts = [(512 * i, 512 * j, t) for j, k in enumerate(('maple', 'elm', 'locust'))
 sheet(2048, 1536, parts, 'tree_leaves')
 sheet(1024, 1024, [(512 * (i % 2), 512 * (i // 2), t) for i, t in enumerate(row('leaf'))], 'leaves_small')
 
-# The barks: each the middle half of its scan, twice up the sheet; round a trunk it is laid there and back, so it has no seam.
-def bark(name, kind, x0):
-    im = Image.open(f'{SRC}/polyhaven/{name}/{kind}_1k.jpg').convert('RGB').resize((1024, 1024))
-    return np.asarray(im).astype(float)[:, x0:x0 + 512] / 255
-c, b = bark('pine_bark', 'diff', 128), bark('tree_bark_03', 'diff', 300)
+# The barks: each scan whole, for both close on themselves, in half the width; a trunk has it once round.
+def bark(name, kind):
+    return np.asarray(Image.open(f'{SRC}/polyhaven/{name}/{kind}_1k.jpg').convert('RGB').resize((512, 1024), Image.LANCZOS)).astype(float) / 255
+c, b = bark('pine_bark', 'diff'), bark('tree_bark_03', 'diff')
 mix = lambda a, grey, tint: (a * (1 - grey) + (a @ [.3, .59, .11])[..., None] * grey) * tint
 al = np.hstack([mix(c, .45, (.86, .84, .8)), mix(b, .7, (.66, .63, .58))])
 Image.fromarray((al.clip(0, 1) * 255).astype('uint8')).save(f'{OUT}/tree_bark.png')
-Image.fromarray((np.hstack([bark('pine_bark', 'nor_gl', 128), bark('tree_bark_03', 'nor_gl', 300)]) * 255).astype('uint8')).save(f'{OUT}/tree_bark_nor.png')
+Image.fromarray((np.hstack([bark('pine_bark', 'nor_gl'), bark('tree_bark_03', 'nor_gl')]) * 255).astype('uint8')).save(f'{OUT}/tree_bark_nor.png')

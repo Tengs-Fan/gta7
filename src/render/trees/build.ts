@@ -69,8 +69,8 @@ export class TreeBuilder {
   }
 
   /**
-   * A barked tube through `path`, its radius `r(share along, angle)`, `sides` round. The bark is laid round it there and back, so it has no
-   * seam, over `bark` (u from, u to) of the sheet, one height of the sheet to `metres` of trunk.
+   * A barked tube through `path`, its radius `r(share along, angle)`, `sides` round. The bark, a tile that closes on itself, goes
+   * once round it, over `bark` (u from, u to) of the sheet, one height of the sheet to `metres` of trunk.
    */
   tube(path: readonly P3[], stations: readonly number[], sides: number, r: (t: number, a: number) => number, bark: readonly [number, number], metres: number, shade: (t: number, p: THREE.Vector3) => number): void {
     const curve = path.length > 2 ? new THREE.CatmullRomCurve3(path.map(v), false, 'centripetal') : new THREE.LineCurve3(v(path[0]!), v(path[1]!));
@@ -88,9 +88,8 @@ export class TreeBuilder {
       for (let j = 0; j <= sides; j++) {
         const a = (j / sides) * Math.PI * 2;
         const n = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(bin, Math.sin(a));
-        const f = j / sides;
         const q = p.clone().addScaledVector(n, r(t, a));
-        next.push(this.vertex(q, n, bark[0] + (bark[1] - bark[0]) * (f < 0.5 ? f * 2 : 2 - f * 2), (t * long + path[0]![1]) / metres, [k, k, k], false));
+        next.push(this.vertex(q, n, bark[0] + ((bark[1] - bark[0]) * j) / sides, (t * long + path[0]![1]) / metres, [k, k, k], false));
       }
       if (ring) for (let j = 0; j < sides; j++) this.idx.push(ring[j]!, ring[j + 1]!, next[j]!, ring[j + 1]!, next[j + 1]!, next[j]!);
       ring = next;
