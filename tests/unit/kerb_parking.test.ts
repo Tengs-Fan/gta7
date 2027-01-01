@@ -3,15 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { obbVsObb, makeContact } from '../../src/core/collision';
 import type { Vehicle } from '../../src/sim/entities';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
+import { chapter2Spots } from '../../src/sim/missions/spots';
 import { KERB_NEAR } from '../../src/sim/traffic';
 import { busStops } from '../../src/world/busStops';
 import { cedarLoop } from '../../src/world/cedarLoop';
 import { energyStations } from '../../src/world/energy';
+import { toWorld } from '../../src/world/frame';
 import { kerbParking, KERB_PLACE, type KerbCar } from '../../src/world/kerbParking';
 import { laneAlong, laneHeading, laneRight, type Lane } from '../../src/world/roads';
 import { StaticWorld } from '../../src/world/staticWorld';
 import { GRID_PLAN } from '../../src/world/streets';
-import { input, makeSim, teleport } from './helpers';
+import { input, makeSim, placeInCar, teleport } from './helpers';
 
 const W = new StaticWorld();
 const { cars, runs } = kerbParking(W);
@@ -81,6 +83,16 @@ describe('where cars park along the kerbs', () => {
     }
   });
 
+  it('leaves alleys, the places the stories use and the street before the safehouse free', () => {
+    const { frame, tiers } = W.layout.buildings.find((b) => b.id === W.places.bank!.spec.building)!;
+    // The alley the getaway comes out of, at the kerb of the street it opens on.
+    const mouth = toWorld(frame, tiers[0]!.maxX + 1.5, tiers[0]!.minZ - 15);
+    expect(around(mouth.x, mouth.z, 4)).toBe(0);
+    for (const s of chapter2Spots(W).pickupStops) expect(around(s.x, s.z, 7)).toBe(0);
+    const home = W.layout.pois.find((p) => p.kind === 'safehouse')!;
+    for (const s of busStops(W)) expect(Math.hypot(s.x - home.x, s.z - home.z)).toBeGreaterThan(45);
+  });
+
   it('fills the streets of every quarter in rows with gaps, and none of the bridges or the country roads', () => {
     for (const [x, z, least] of [[START.x, START.z, 25], [3, -184, 30], [120, -60, 30], [-3600, 100, 25], [-3317, 398, 20], [-3324, 860, 20]] as const) expect(around(x, z, 80), `${x},${z}`).toBeGreaterThan(least);
     const places = runs.reduce((n, r) => n + r.places, 0);
@@ -132,6 +144,44 @@ describe('the cars parked at the kerbs in the world', () => {
     teleport(sim, START.x, START.z);
     sim.traffic['streamKerbs']();
     expect(sim.traffic.kerbCars.has(i)).toBe(true);
+  });
+
+  it('leave the way a mission drives until it lets go', () => {
+    const sim = makeSim({ world: W, ambient: true, police: false });
+    teleport(sim, START.x, START.z);
+    sim.update(1 / 60, input());
+    const near = () => sim.vehicles.filter((v) => v.kerb && !v.removed && Math.hypot(v.pos.x - START.x, v.pos.z - START.z) < 40).length;
+    expect(near()).toBeGreaterThan(4);
+    const done = sim.traffic.clearWay(START, { x: 120, z: -60 });
+    expect(near()).toBe(0);
+    const away = () => {
+      teleport(sim, -3600, 100);
+      for (let i = 0; i < 60; i++) sim.update(1 / 60, input());
+      teleport(sim, START.x, START.z);
+      for (let i = 0; i < 60; i++) sim.update(1 / 60, input());
+    };
+    away();
+    expect(near()).toBe(0);
+    done();
+    away();
+    expect(near()).toBeGreaterThan(4);
+  });
+
+  it('give way to a car that pushes them, and stand still until one does', () => {
+    const sim = makeSim({ world: W, ambient: true, police: false });
+    teleport(sim, START.x, START.z);
+    sim.update(1 / 60, input());
+    const v = sim.vehicles.find((o) => o.kerb && !sim.vehicles.some((q) => q !== o && q.kerb && Math.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z) < 9)) ?? sim.vehicles.find((o) => o.kerb)!;
+    const was = { x: v.pos.x, z: v.pos.z };
+    const [fx, fz] = [Math.sin(v.heading), Math.cos(v.heading)];
+    for (let i = 0; i < 60; i++) sim.update(1 / 60, input());
+    expect(v.rests).toBe(true);
+    expect([v.pos.x, v.pos.z]).toEqual([was.x, was.z]);
+    const back = v.halfL + 2.5;
+    const mine = sim.spawnVehicle('sedan', v.pos.x - fx * back, v.pos.z - fz * back, v.heading);
+    placeInCar(sim, mine);
+    for (let i = 0; i < 150; i++) sim.update(1 / 60, input({ throttle: 1 }));
+    expect((v.pos.x - was.x) * fx + (v.pos.z - was.z) * fz).toBeGreaterThan(2);
   });
 
   it('give their place to what is put there, and are towed when shoved into the road unseen', () => {

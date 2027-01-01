@@ -3,10 +3,12 @@
 // hashes, so the sim (sim/traffic.ts) and the paint on the road (render/city/roads.ts) agree, and no stream of random numbers moves.
 
 import { places } from '../sim/activities/places';
+import { chapter2Spots, harbourSpots, missionSpots } from '../sim/missions/spots';
 import { PARKED_MIX, parkedBike, VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { allStreetRunCourses } from '../sim/streetRuns';
 import { busStops } from './busStops';
 import { cedarLoop } from './cedarLoop';
+import { makeRayHit, type StaticCollider } from './colliders';
 import { WATER_Y } from './constants';
 import { MARKET, PRODUCE_STANDS } from './country/harbour';
 import { energyStations } from './energy';
@@ -36,9 +38,16 @@ const ROUND_HYDRANT = 2.9;
 const ROUND_DOOR = 6;
 const ROUND_DEPOT = 9;
 const ROUND_STAND = 7;
+const ROUND_SPOT = 8;
 const ROUND_STATION = 24;
 /** Wide enough (m) for a car to come out of a lot. */
 const MOUTH = 5.5;
+/** An alley: from one of these depths (m) in from the kerb on, and ALLEY_ON farther, walls no farther off than this to either side. */
+const ALLEY_IN = [7, 10, 13, 16] as const;
+const ALLEY_ON = 3;
+/** A car comes out of one on an arc: no place this near (m) its middle. */
+const ALLEY_TURN = 2;
+const ALLEY_HALF = 4.5;
 /** A kerb that turns more than this (rad) over a place's length is too tight to park along. */
 const BEND = 0.12;
 /** Side (m) of the squares the things to keep clear of are looked up by. */
@@ -134,6 +143,14 @@ function keptClear(world: StaticWorld): Clear {
   for (const { frame, stands } of world.eastElm.values()) for (const [, x] of stands) clear.add(toWorld(frame, x, 1.45), ROUND_STAND);
   clear.add(MARKET, ROUND_DEPOT);
   for (const x of PRODUCE_STANDS) clear.add({ x, z: MARKET.z }, ROUND_STAND);
+  // Where the stories' cars stand and stop, and people wait to be picked up.
+  const told = (o: unknown): void => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) return o.forEach(told);
+    const p = o as { x?: unknown; z?: unknown };
+    if (typeof p.x === 'number' && typeof p.z === 'number') clear.add({ x: p.x, z: p.z }, ROUND_SPOT);
+  };
+  for (const spots of [missionSpots(world), chapter2Spots(world), harbourSpots(world)]) Object.values(spots).forEach(told);
   for (const s of energyStations(layout.plan.name)) clear.add(s, ROUND_STATION);
   for (const c of allStreetRunCourses(world.roads)) clear.add(c.start, 8);
   for (const r of layout.ramps) clear.add(r, r.length / 2 + 14);
@@ -169,6 +186,14 @@ function layOut(world: StaticWorld): KerbParking {
   const local = cedarLoop(world);
   const stops = [...busStops(world), ...local.stops];
   const buses = new Set([...local.ways[0], ...local.ways[1]]);
+  const hit = makeRayHit();
+  const wall = (c: StaticCollider) => c.tag === 'building';
+  /** Whether an alley between two houses comes out at the kerb beside p, (dx, dz) being the way along it. */
+  const alley = (at: (d: number) => { x: number; z: number }, dx: number, dz: number): boolean =>
+    ALLEY_IN.some((from) => [from, from + ALLEY_ON].every((d) => {
+      const { x, z } = at(d);
+      return world.isFree(x, z, 1.2) && [1, -1].every((side) => world.grid.raycast(x, 1.5, z, dx * side, 0, dz * side, ALLEY_HALF, hit, wall));
+    }));
   for (const lane of lanes) {
     const kerb = lane.line.width / 2 - laneOffset(lane);
     const at = (s: number, right: number) => ({ x: laneX(lane, s) - laneDZ(lane, s) * right, z: laneZ(lane, s) + laneDX(lane, s) * right });
@@ -176,6 +201,8 @@ function layOut(world: StaticWorld): KerbParking {
     const before = roads.lanesBetween(roads.nodes[lane.from]!.neighbors.find((n) => n >= 0 && n !== lane.to) ?? -1, lane.from).at(-1);
     const from = roads.isBend(roads.nodes[lane.from]!) ? offBend(before, lane, buses.has(lane)) : buses.has(lane) ? AFTER_BUS_TURN : AFTER_JUNCTION;
     const to = lane.length - (roads.isBend(roads.nodes[lane.to]!) ? offBend(lane, lane.turns[0]?.to, buses.has(lane)) : BEFORE_JUNCTION);
+    const alleys: number[] = [];
+    for (let s = 0; s < lane.length; s += 0.8) if (alley((d) => at(s, kerb + d), laneDX(lane, s), laneDZ(lane, s))) alleys.push(s);
     const fits = (s: number): boolean => {
       if (calls.some((b) => s + KERB_PLACE > b.s - (b.streetcarOnly ? TRAM_BEFORE : STOP_BEFORE) && s < b.s + (b.streetcarOnly ? TRAM_AFTER : STOP_AFTER))) return false;
       const turn = laneHeading(lane, s + KERB_PLACE) - laneHeading(lane, s);
@@ -187,7 +214,7 @@ function layOut(world: StaticWorld): KerbParking {
         const side = at(s + d, kerb + 6);
         if (world.baseGround(side.x, side.z) < WATER_Y) return false;
       }
-      return true;
+      return !alleys.some((a) => a > s - ALLEY_TURN && a < s + KERB_PLACE + ALLEY_TURN);
     };
     let run: KerbRun | null = null;
     for (let s = from; s + KERB_PLACE <= to; ) {

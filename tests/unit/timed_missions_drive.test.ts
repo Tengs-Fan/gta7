@@ -68,7 +68,8 @@ function stepUntil(sim: Sim, pred: () => boolean, max: number, inp = input()): v
 }
 
 function getIn(sim: Sim, v: Vehicle): void {
-  teleport(sim, v.pos.x + Math.cos(v.heading) * (v.halfW + 0.8), v.pos.z - Math.sin(v.heading) * (v.halfW + 0.8));
+  // (From the kerb: the traffic goes by close on the other side.)
+  teleport(sim, v.pos.x - Math.cos(v.heading) * (v.halfW + 0.8), v.pos.z + Math.sin(v.heading) * (v.halfW + 0.8));
   sim.update(DT, input({ enterExit: true }));
   stepUntil(sim, () => sim.player.vehicle === v, 3);
 }

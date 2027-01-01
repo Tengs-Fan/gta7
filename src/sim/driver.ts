@@ -2538,7 +2538,9 @@ export class DriverAI {
     const v = this.vehicle;
     const mine = this.laneIntrusion();
     const theirs = ai ? ai.laneIntrusion() : -Infinity;
-    const outOfLane = (a: number, b: number, first: boolean) => a > 0.3 && (a > b + 0.2 || (a > b - 0.2 && first));
+    // (Where the lanes are narrow two that stand nose to nose need be no farther out than this.)
+    const out = this.laneW < LANE_W ? 0 : 0.3;
+    const outOfLane = (a: number, b: number, first: boolean) => a > out && (a > b + 0.2 || (a > b - 0.2 && first));
     let plan: FacePlan | null = null;
     if (outOfLane(mine, theirs, v.id < o.id)) plan = this.facePlan(this, ai, o);
     else if (ai && outOfLane(theirs, mine, o.id < v.id)) plan = this.facePlan(ai, this, v);

@@ -201,6 +201,8 @@ export class TrafficSystem {
   readonly kerbCars = new Map<number, Vehicle>();
   /** The places there whose car has been taken or removed: they stay empty until the players have left the quarter. */
   readonly kerbGone = new Set<number>();
+  /** Those of them that stay away while a mission drives there (see clearWay). */
+  private readonly kerbHeld = new Set<number>();
   /** Since when each vehicle nobody is in has held up traffic in a junction, and when it last did (see TOW_BLOCK). */
   private readonly blockTime = new Map<Vehicle, { since: number; last: number }>();
   /** Multiplier for traffic density (settings / tests). */
@@ -947,6 +949,7 @@ export class TrafficSystem {
     }
     for (const i of kerbGone) {
       const c = cars[i]!;
+      if (this.kerbHeld.has(i)) continue;
       if (sim.distToPlayer(c.x, c.z) > KERB_REFILL && clearOfVehicles(sim, c.kind, c.x, c.z, c.heading)) kerbGone.delete(i);
     }
     for (const slot of sim.activePlayers()) {
@@ -974,6 +977,27 @@ export class TrafficSystem {
       this.kerbCars.delete(i);
       this.kerbGone.add(i);
     });
+  }
+
+  /** No car stands at the kerbs of the streets from `from` to `to` by the shortest way, until the mission that drives there lets go. */
+  clearWay(from: { x: number; z: number }, to: { x: number; z: number }): () => void {
+    const { world, roads } = this.sim;
+    const { near } = kerbParking(world);
+    const route = roads.findRoute(roads.nearestNode(from.x, from.z).id, roads.nearestNode(to.x, to.z).id) ?? [];
+    const free = (x: number, z: number, r: number) =>
+      near(x, z, r, (i) => {
+        const c = this.kerbCars.get(i);
+        if (c) this.sim.removeVehicle(c);
+        this.kerbCars.delete(i);
+        this.kerbGone.add(i);
+        this.kerbHeld.add(i);
+      });
+    free(from.x, from.z, 45);
+    for (let k = 1; k < route.length; k++) {
+      const lane = roads.lanesBetween(route[k - 1]!, route[k]!)[0]!;
+      for (let s = 0; s < lane.length + 6; s += 6) free(laneX(lane, s), laneZ(lane, s), 11);
+    }
+    return () => this.kerbHeld.clear();
   }
 
   private streamParked(): void {

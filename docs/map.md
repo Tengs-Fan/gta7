@@ -522,6 +522,8 @@ The bridges, the causeways and the country roads keep lanes of 4 m and take no c
 
 `src/world/kerbParking.ts` sets the places out once for each world: 6.2 m each, in runs along the lane by the kerb, each car on its own side of the road and facing the way that side drives.
 - They keep clear of junctions (9 m short of one, 8 m past it), crosswalks, hydrants, garages and the mouths of lots, doors somebody has business at, petrol stations, stunt ramps, the starts of street runs and the bridges over the water.
+- Nor do they stand across the mouth of an alley, by the stands people eat at, or where the stories put a car or somebody who waits (`missionSpots`, `chapter2Spots`, `harbourSpots`).
+- No bus stops within 45 m of the safehouse, so that cars stand along the street the game starts in.
 - At a bus stop they leave 21 m before the sign and 12 m past it, and by a stop only the streetcar calls at, a way to the pavement.
 - On Route 99's round (`world/cedarLoop.ts`) they stand farther back from corners and bends, which an 11.5 m bus cuts.
 - How many are taken goes by the quarter (`TAKEN`), and swings from one stretch of five places to the next, so that rows have gaps.
@@ -531,6 +533,9 @@ The bridges, the causeways and the country roads keep lanes of 4 m and take no c
 `TrafficSystem.streamKerbs` keeps those within 110 m of a player in the sim, where they are parked cars like those in the lots; `render/kerbCars.ts` draws the others itself, as instances of each kind's far version, out to the distance the graphics tier sets (`QUALITY.kerbCars`).
 A place whose car was taken stays empty until the players are 260 m away.
 A vehicle put where one is parked (a roadblock's cruiser) has the place, and one shoved into the road by a chase is towed once nobody sees it.
+`TrafficSystem.clearWay` keeps the kerbs of a route free while a mission drives it: the Big Score's getaway does.
+One nobody has touched rests (`Vehicle.rests`): the physics leave it out until something meets it.
+It is held more lightly than a car in a lot (`KERB_HOLD`), so that a car pressed against it pushes it along.
 
 Drivers go by a car at its place without slowing where their lane clears it (`DriverAI.passesKerb`), buses draw in behind the row and stand straight at their stops, and a pursuer held up by one pushes it aside.
 `tests/unit/kerb_parking.test.ts` checks the places, the streaming and a minute and a half of traffic in four quarters.

@@ -31,7 +31,7 @@ const MANAGER_NEAR = 4;
 const AT_THE_FRONT = 4;
 const WAVE = 6;
 /** Out of the alley before they know: nobody new comes for this long (s). */
-const HEAD_START = 30;
+const HEAD_START = 40;
 
 const INSIDE: Line = [DEX_PHONE, 'Marble. Real marble. Stand there as if you had savings, and then show them the gun.'];
 const TELLER: Line = [DEX_PHONE, 'One of the tellers is going to be brave. There is always one. Point it at that one.'];
@@ -285,6 +285,7 @@ export const bigScore: MissionDef = {
     const taken = takeBank(sim, resumed ? { guard: false, tellers: 0, customers: 0, manager: false, vaultOpen: true } : { tellers: 3, customers: 4 });
     if (!taken) throw new Error('The Big Score needs the bank');
     const hold = taken;
+    let way = () => {};
     try {
       if (!resumed) {
         yield* m.meet([
@@ -315,6 +316,8 @@ export const bigScore: MissionDef = {
         pinWanted(sim, 3);
         sim.police.shutUntil = sim.time + HEAD_START;
       }
+      // (He is still in the vault: nobody sees the cars go from the kerbs he is about to race along.)
+      way = sim.traffic.clearWay(hold.backDoor, missionSpots(sim.world).marina);
       m.call(...MANNERS);
       yield* theBack(m);
       m.complete();
@@ -322,6 +325,7 @@ export const bigScore: MissionDef = {
       sim.wanted.clear();
     } finally {
       sim.police.shutUntil = -Infinity;
+      way();
       hold.give();
     }
     yield* theDeck(m);

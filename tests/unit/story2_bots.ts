@@ -4,9 +4,9 @@
 import { DriverAI } from '../../src/sim/driver';
 import type { Vehicle } from '../../src/sim/entities';
 import { Sim } from '../../src/sim/sim';
-import { type Lane, laneDX, laneDZ, type Turn } from '../../src/world/roads';
+import { laneOffset, type Lane, laneDX, laneDZ, type Turn } from '../../src/world/roads';
 import { freshWorld, input, teleport } from './helpers';
-import { LANE_W } from '../../src/world/constants';
+import { KERB_LANE_W, LANE_W } from '../../src/world/constants';
 import { chaseCamera } from './r2_police_helpers';
 import { roadView } from './road_view';
 
@@ -101,8 +101,16 @@ export function routeBot(sim: Sim, car: Vehicle, goal: () => { x: number; z: num
       return;
     }
     const road = roadView(lane, car.pos);
-    const centre = (lane.index + 0.5) * LANE_W;
-    const half = lane.line.width / 2;
+    const centre = laneOffset(lane);
+    // (Between parked cars the lanes are narrow, and he goes by others closer.)
+    const berth = lane.width < LANE_W ? 0.55 : 1;
+    // ... and keeps out of the strip they stand in, and off the pavement behind it.
+    const parked = lane.width < LANE_W && sim.vehicles.some((o) => {
+      const seen = o.atKerb && road.of(o.pos, 40);
+      return !!seen && seen.a > -6 && seen.a < 40;
+    });
+    const half = lane.line.width / 2 - (parked ? KERB_LANE_W - 0.3 : 0);
+    const over = parked ? 0 : KERB_OUT;
     const roadLeft = centre + half - car.halfW - 0.4;
     const roadRight = half - centre - car.halfW - 0.4;
     const speed = Math.max(car.speed, 8);
@@ -127,7 +135,7 @@ export function routeBot(sim: Sim, car: Vehicle, goal: () => { x: number; z: num
       const extSide = Math.abs(ofx * lx + ofz * lz) * o.halfL + Math.abs(dot) * o.halfW;
       const gap = a - car.halfL - extAlong;
       if (gap < -2 * car.halfL - 1) continue;
-      obs.push({ lat, side: extSide + 1, gap, v });
+      obs.push({ lat, side: extSide + berth, gap, v });
     }
     for (const c of sim.characters) {
       if (c.removed || c.state === 'inVehicle' || c.state === 'dead') continue;
@@ -161,8 +169,8 @@ export function routeBot(sim: Sim, car: Vehicle, goal: () => { x: number; z: num
       return v;
     };
     const options: number[] = [0];
-    for (let o = 1; o <= roadLeft + KERB_OUT; o += 1) options.push(o);
-    for (let o = -1; o >= -(roadRight + KERB_OUT); o -= 1) options.push(o);
+    for (let o = 1; o <= roadLeft + over; o += 1) options.push(o);
+    for (let o = -1; o >= -(roadRight + over); o -= 1) options.push(o);
     // Over the kerb costs most: only for a clear gain.
     const cost = (o: number) => Math.abs(o) * (o > centre - car.halfW ? 0.6 : 0.3) + Math.abs(o - offset) * 0.2 + (o > roadLeft || o < -roadRight ? 4 : 0);
     const now = value(target);

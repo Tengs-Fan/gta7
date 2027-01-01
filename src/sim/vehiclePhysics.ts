@@ -20,6 +20,10 @@ import type { Vehicle } from './entities';
 import { STREETCAR_DOORS, streetcarFront, type VehicleSpec } from './specs';
 
 export const VEHICLE_GRAVITY = 17;
+/** What holds (m/s²) a car parked at the kerb: little enough for a car pressed against it to push it out of the way. */
+const KERB_HOLD = 2;
+/** ... and how much of its grip it keeps sideways. */
+const KERB_GRIP = 0.35;
 /**
  * The handbrake drift (AI and police drivers only hold the handbrake once they are all but stopped, so it is the
  * player's): above DRIFT_MIN_SPEED a car on the handbrake gets DRIFT_YAW_ASSIST times its yaw target, fading out as the slip angle
@@ -564,7 +568,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
 
     let friction = 0.35 + 0.012 * Math.abs(vF);
     if (throttle < 0.01 && brake < 0.01) friction += ENGINE_BRAKE;
-    if (!hasDriver) friction += 5.5; // parked: handbrake on
+    if (!hasDriver) friction += v.kerb ? KERB_HOLD : 5.5; // parked: handbrake on
     if (handbrake) friction += drift ? DRIFT_FRICTION : 7.5;
     if (v.destroyed || v.flipped || v.toppled) friction += 9;
     if (loose) friction *= JOLT_DRAG;
@@ -574,7 +578,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     vF = moveTowards(vF, 0, friction * dt);
 
     // --- Lateral grip ---
-    const grip = v.tune.grip * (drift ? s.grip * DRIFT_GRIP : handbrake ? s.grip * 0.3 : v.destroyed || v.flipped || v.toppled ? s.grip * 1.5 : s.grip * tyres.grip) * (1 - 0.4 * wade) * (loose ? JOLT_GRIP : 1) * surface;
+    const grip = (!hasDriver && v.kerb ? KERB_GRIP : 1) * v.tune.grip * (drift ? s.grip * DRIFT_GRIP : handbrake ? s.grip * 0.3 : v.destroyed || v.flipped || v.toppled ? s.grip * 1.5 : s.grip * tyres.grip) * (1 - 0.4 * wade) * (loose ? JOLT_GRIP : 1) * surface;
     const skidLat = Math.abs(vR);
     const vR0 = vR;
     // A tyre pulls sideways only as it slips: with a player at the wheel a car up to speed runs up to SLIP_PEAK off its
