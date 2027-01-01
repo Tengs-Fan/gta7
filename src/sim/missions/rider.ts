@@ -7,6 +7,7 @@ import type { Appearance, Character, Vehicle } from '../entities';
 import { seatExit } from '../combat';
 import type { Sim } from '../sim';
 import { registerSystem } from '../systems';
+import { standsIn } from '../vehicleRoom';
 import type { Line } from './onTheWay';
 import type { MissionCtx } from './runner';
 
@@ -28,11 +29,12 @@ export function rider(m: MissionCtx, v: Vehicle, who: string, look: Appearance, 
 /** Whether `c` rides along with the player's job. */
 export const ridesAlong = (sim: Sim, c: Character) => riders.get(sim)?.has(c) ?? false;
 
-/** Stands him by his door. */
+/** Stands him by his door, or on the other side where a car is parked against it. */
 export function letOut(sim: Sim, c: Character): void {
   const v = c.vehicle;
   if (!v) return;
-  const door = seatExit(v, c.seat, v.halfW + 0.7);
+  const sides = [1, -1].map((s) => seatExit(v, c.seat, s * (v.halfW + 0.7)));
+  const door = sides.find((d) => !standsIn(sim, d.x, d.z, 0.3, v)) ?? sides[0]!;
   sim.unseat(c);
   const at = sim.world.findFreeSpot(door.x, door.z, 0.4, 6) ?? door;
   c.pos.x = at.x;

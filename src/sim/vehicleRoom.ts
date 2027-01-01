@@ -103,3 +103,8 @@ export function findVehicleRoom(sim: Sim, kind: VehicleKind, x: number, z: numbe
   }
   return null;
 }
+
+/** Whether somebody `r` m wide either way at (x, z) would stand in a vehicle other than `but`. */
+export function standsIn(sim: Sim, x: number, z: number, r: number, but: Vehicle): boolean {
+  return sim.vehicles.some((v) => v !== but && !v.removed && Math.hypot(v.pos.x - x, v.pos.z - z) < r + Math.hypot(v.halfW, v.halfL) && circleVsObb(x, z, r, vehicleObb(v, other), contact));
+}
