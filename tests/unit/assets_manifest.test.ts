@@ -93,7 +93,7 @@ describe('GLB files', () => {
     for (const e of glbEntries) {
       const { json, bin } = readGlb(e.file);
       // The street kit's props come finished from Blender, small enough to go uncompressed.
-      if (e.id.startsWith('street.')) expect(e.bytes, e.id).toBeLessThan(250_000);
+      if (e.id.startsWith('street.')) expect(e.bytes, e.id).toBeLessThan(e.id === 'street.crags' ? 300_000 : 250_000);
       else expect(json.extensionsUsed, e.id).toContain('EXT_meshopt_compression');
       for (const img of json.images ?? []) {
         images++;
@@ -109,7 +109,7 @@ describe('GLB files', () => {
     expect(images).toBeGreaterThan(20);
   });
 
-  it('standalone textures are WebP, at most 1024 px (the street kit\'s atlases 2048), with the size the manifest records', async () => {
+  it('standalone textures are WebP, at most 1024 px (the street kit\'s atlases 2048, the mountains\' seven layers 1024 each), with the size the manifest records', async () => {
     const textures = manifest.entries.filter((e) => e.kind === 'texture');
     expect(textures.length).toBeGreaterThan(30);
     for (const e of textures) {
@@ -117,7 +117,7 @@ describe('GLB files', () => {
       const meta = await sharp(join(ROOT, e.file)).metadata();
       expect(meta.format, e.id).toBe('webp');
       expect(meta.width!, e.id).toBeLessThanOrEqual(e.set === 'ranges' ? 4096 : baked.has(e.set!) ? 2048 : 1024);
-      expect(meta.height!, e.id).toBeLessThanOrEqual(e.set === 'shop_atlas' ? 4096 : baked.has(e.set!) ? 2048 : 1024);
+      expect(meta.height!, e.id).toBeLessThanOrEqual(e.set === 'alpine' ? 7168 : e.set === 'shop_atlas' ? 4096 : baked.has(e.set!) ? 2048 : 1024);
       expect([meta.width, meta.height], e.id).toEqual([dims(e).width, dims(e).height]);
     }
   });

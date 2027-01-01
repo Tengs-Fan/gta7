@@ -7,21 +7,23 @@ import { GROTTO_MOUTH } from '../../world/country/grotto';
 import { CAVERN_BOX, cavernGround } from '../../world/country/cavern';
 import { opalTrailEdge } from '../../world/country/opalTrail';
 import { fallsEdge } from '../../world/country/fallsWalk';
-import { HIGHLINE_HALF, HIGHLINE_LENGTH, highlineProjection } from '../../world/country/highline';
-import { CROWN_BOX, CROWN_STEP, crownGround } from '../../world/country/crown';
+import { HIGHLINE_HALF, HIGHLINE_LENGTH, highlineEdge, highlineProjection } from '../../world/country/highline';
+import { CROWN_BOX, CROWN_STEP, crownGround, RAM_LEDGE } from '../../world/country/crown';
 import { CROWN_WEST } from '../../world/country/crownSeam';
 import { CROWN_EAST, CROWN_HALF, crownProjection, opalApron } from '../../world/country/crownRoute';
 import { KESTREL_BOX, KESTREL_STEP, kestrelGround } from '../../world/country/kestrel';
 import { BRIDGE_BOX, KESTREL_HALF } from '../../world/country/kestrelBridge';
-import { TRAM_STOPS } from '../../world/country/kestrelLift';
+import { OPAL_FALLS } from '../../world/country/opalFalls';
+import { TRAM_STOPS, TRAM_TOWERS, tramPoint } from '../../world/country/kestrelLift';
 import { LIFT_ANGLE, POSTS } from '../../world/country/kestrelVenues';
 import { KESTREL_LENGTH, LODGE, LODGE_PAD, TRAM_PADS, TRAM_RACE, kestrelProjection, kestrelRoadEdge, kestrelTrailEdge } from '../../world/country/kestrelRoute';
-import type { CityLayout, Rect } from '../../world/layout';
-import { assets } from '../assets';
+import { rectContains, type CityLayout, type Rect } from '../../world/layout';
 import { withTerrainFog } from '../city/facadeShader';
-import { ROCK_ID } from '../city/rockScan';
 import type { CountryView } from './index';
-import { landScan } from './land';
+import { buildCrags } from './crags';
+import { onSummit, summitGround, SUMMITS } from './summits';
+import { GeoBuilder } from '../geo';
+import { STRATA, STRATA_GLSL, strata } from './strata';
 import { Slope } from './slope';
 
 const apron = (r: Rect, x: number, z: number) => Math.max(r.minX - x, x - r.maxX, r.minZ - z, z - r.maxZ);
@@ -135,10 +137,13 @@ varying vec3 vAlpineNormal;
 
 // The narrow paint and the seams between pavers retain their area even in a grazing view.
 const PARS = /* glsl */ `
-uniform sampler2D uOutcrop;
-uniform sampler2D uTalus;
+${STRATA_GLSL}
 float stripe(float d, float w, float px) {
   return clamp((w + 0.5 * px - abs(d)) / px, 0.0, min(1.0, 2.0 * w / px));
+}
+// Which of two grounds lies on top: the mask says where, their heights which stones come through first.
+float settle(float mask, float over, float under) {
+  return clamp((mask - 0.5) * 2.1 + (over - under) * 0.9 + 0.5, 0.0, 1.0) * step(0.004, mask);
 }
 `;
 
@@ -147,21 +152,126 @@ float alpPaved;
 float alpFrost;
 float alpRoad;
 float alpRelief;
+float alpDamp = 0.0;
 float alpSpill = 0.0;
+vec3 alpNormal;
 {
   vec3 p = vWetPos.xyz;
   vec3 n = normalize(vAlpineNormal);
+  vec3 dpx = dFdx(p), dpy = dFdy(p);
+  float away = length(vViewPosition);
   vec2 q = p.xz;
   vec2 slope = q + p.y * vec2(0.41, -0.82);
+  vec2 slopeX = dpx.xz + dpx.y * vec2(0.41, -0.82), slopeY = dpy.xz + dpy.y * vec2(0.41, -0.82);
   // The wet layer already binds the same repeating cloud noise as the ground detail.
   float wide = texture2D(uPuddleTex, slope * 0.009).r;
+  float patchy = texture2D(uPuddleTex, slope * 0.031 + 0.31).r;
   float grain = texture2D(uPuddleTex, slope * 0.154 + 0.68).r;
   vec2 swept = mat2(0.84, -0.54, 0.54, 0.84) * slope;
-  // A second, more distant pass covers the boundaries of the near pine-needle scan.
-  vec3 grit = texture2D(uTalus, slope / 3.45).rgb;
-  vec3 bed = texture2D(uTalus, swept * 0.067 + (wide - 0.5) * 0.048).rgb;
-  grit = mix(grit, bed, 0.39);
-  float edge = 0.26 * (grain - 0.5) + 0.19 * (grit.r - 0.5);
+
+  // The stone. Three scales of two scanned walls: blocks a metre or two across, the slab they
+  // break out of, and the same jointing again over sixty metres, which carries a face seen from
+  // the valley. The beds dip, and the seams wander, so no tile lines up with its neighbour.
+  vec3 sides = strataSides(n);
+  float warp = textureLod(uPuddleTex, slope * 0.0062, 4.0).r - 0.5;
+  vec3 st = p;
+  st.y += dot(p.xz, vec2(0.18, 0.31)) + warp * 9.0;
+  vec3 stX = dpx, stY = dpy;
+  stX.y += dot(dpx.xz, vec2(0.18, 0.31));
+  stY.y += dot(dpy.xz, vec2(0.18, 0.31));
+  vec4 reliefA, reliefB, reliefC = vec4(0.0, 0.0, 0.0, 0.5);
+  vec3 stone = strataWall(st, stX, stY, sides, n, 23.0, ${STRATA.slab}.0, reliefA);
+  vec3 broad = strataWall(st.zyx * vec3(1.0, 0.83, 1.0) + 17.0, stX.zyx * vec3(1.0, 0.83, 1.0), stY.zyx * vec3(1.0, 0.83, 1.0), sides.zyx, n.zyx, 71.0, ${STRATA.blocks}.0, reliefB);
+  reliefB.xz = reliefB.zx;
+  float close = 1.0 - smoothstep(150.0, 320.0, away);
+  if (close > 0.0) {
+    vec3 cut = strataWall(st, stX, stY, sides, n, 8.7, ${STRATA.blocks}.0, reliefC);
+    stone = mix(stone * broad, stone * 0.45 + cut * 0.62, close * 0.78);
+    reliefC.w = mix(0.5, reliefC.w, close);
+  } else stone *= broad;
+  stone *= mix(vec3(1.0), broad, 0.35);
+  // The scans are of a brown hill. Ours is granite: most of their hue goes, their light stays.
+  stone = mix(vec3(dot(stone, vec3(0.2126, 0.7152, 0.0722))), stone, 0.35);
+  vec3 tilt = reliefA.xyz * 0.75 + reliefB.xyz * 0.9 + reliefC.xyz * 1.15 * close;
+  vec3 face = normalize(n + tilt);
+  float stoneH = 0.5 * reliefC.w + 0.28 * reliefA.w + 0.22 * reliefB.w;
+
+  // Cool granite, a warmer bed here and there, rust where iron weeps out of a seam, and the
+  // dark streaks water leaves down a wall.
+#ifdef CROWN_RANGE
+  vec3 granite = mix(vec3(0.142,0.150,0.160), vec3(0.212,0.209,0.201), smoothstep(0.25, 0.75, wide));
+#else
+  vec3 granite = mix(vec3(0.146,0.146,0.146), vec3(0.218,0.207,0.191), smoothstep(0.25, 0.75, wide));
+#endif
+  float fault = p.y + 0.23 * p.x - 0.135 * p.z + 24.0 * warp;
+  float stratum = texture2D(uPuddleTex, vec2(0.0041 * (p.x - p.z), 0.071 * fault)).r;
+  granite *= mix(vec3(0.76,0.79,0.84), vec3(1.10,1.08,1.05), smoothstep(0.3, 0.68, stratum));
+  granite = mix(granite, granite * vec3(1.24,0.95,0.74), 0.6 * smoothstep(0.58, 0.78, stratum * 0.5 + patchy * 0.5));
+  float weep = texture2D(uPuddleTex, vec2((p.x + p.z) * 0.047 + warp, (p.y + p.x * 0.3) * 0.0047)).r;
+  float upright = 1.0 - smoothstep(0.35, 0.7, n.y);
+  granite *= 1.0 - 0.34 * upright * smoothstep(0.5, 0.78, weep);
+  granite *= stone * mix(0.5, 1.12, smoothstep(0.12, 0.62, stoneH));
+  // Lichen and moss keep to what looks up.
+  float flatness = mix(n.y, face.y, 0.42);
+  granite = mix(granite, granite * vec3(0.72,0.84,0.48), 0.55 * smoothstep(0.42, 0.72, face.y) * smoothstep(0.38, 0.62, patchy) * smoothstep(1.0, 9.0, p.y) * (1.0 - smoothstep(95.0, 130.0, p.y)));
+
+  // Loose ground: scree under the walls, then turf and the pines' litter.
+  vec3 t;
+  vec2 gu = slope / 2.9;
+  vec3 rubble = strataAt(gu, slopeX / 2.9, slopeY / 2.9, ${STRATA.scree}.0, t);
+  vec3 screeT = t;
+  rubble = mix(vec3(dot(rubble, vec3(0.2126, 0.7152, 0.0722))), rubble, 0.45);
+  vec3 screeC = mix(vec3(0.186,0.180,0.171), vec3(0.136,0.131,0.126), wide) * rubble;
+  float turfAt = flatness + 0.20 * (grain - 0.5) + 0.16 * (patchy - 0.5);
+  float loose = smoothstep(0.60, 0.70, turfAt + 0.07 * (wide - 0.5));
+  float turf = smoothstep(0.715, 0.80, turfAt + 0.10 * (wide - 0.5)) * smoothstep(0.45, 5.0, p.y) * (1.0 - smoothstep(88.0, 132.0, p.y + 30.0 * (wide - 0.5)));
+  vec3 base = granite;
+  vec3 away3 = tilt;
+  float baseH = stoneH;
+  float k = settle(loose, screeT.z, stoneH);
+  base = mix(base, screeC, k);
+  vec3 groundTilt = vec3(screeT.x, 0.0, -screeT.y);
+  away3 = mix(away3, groundTilt * 0.9, k);
+  baseH = mix(baseH, screeT.z, k);
+  vec3 moss = screeC;
+  if (turf > 0.0 || vShoulder.x > 11.0) {
+    vec3 blades = strataAt(slope / 2.3, slopeX / 2.3, slopeY / 2.3, ${STRATA.grass}.0, t);
+    vec3 grassT = t;
+    // Broad sweeps of green and straw, tufts of each in the other, bare earth between them.
+    float sun = smoothstep(0.38, 0.80, wide * 0.55 + patchy * 0.35 + grain * 0.22 - 0.03 + 0.0012 * p.y);
+    vec3 green = mix(vec3(0.036,0.058,0.022), vec3(0.076,0.094,0.036), patchy);
+    vec3 straw = mix(vec3(0.104,0.101,0.052), vec3(0.160,0.145,0.086), grain);
+    moss = mix(green, straw, sun) * mix(vec3(1.0), blades, 0.9);
+    float floorK = smoothstep(0.47, 0.64, patchy * 0.55 + wide * 0.45 + (grain - 0.5) * 0.35);
+    vec3 litter = strataAt(swept / 3.2, mat2(0.84, -0.54, 0.54, 0.84) * slopeX / 3.2, mat2(0.84, -0.54, 0.54, 0.84) * slopeY / 3.2, ${STRATA.needles}.0, t);
+    vec3 earth = mix(vec3(0.066,0.053,0.040), vec3(0.099,0.084,0.066), wide) * mix(vec3(1.0), litter, 0.8);
+    float bareK = settle(floorK, t.z, grassT.z);
+    moss = mix(moss, earth, bareK);
+    vec3 turfTilt = mix(vec3(grassT.x, 0.0, -grassT.y), vec3(t.x, 0.0, -t.y), bareK);
+    k = settle(turf, mix(grassT.z, t.z, bareK), baseH);
+    base = mix(base, moss, k);
+    away3 = mix(away3, turfTilt * 0.85, k);
+    baseH = mix(baseH, 0.5, k);
+  }
+  float edge = 0.26 * (grain - 0.5) + 0.19 * (screeT.z - 0.5);
+
+  // The waterline: a black, slick band the swell keeps wet, weed under it, bleached salt above,
+  // and shingle where the shore is level enough to hold it.
+  float tide = p.y + 0.9 * (patchy - 0.5) + 0.5 * (grain - 0.5) + 0.5 * (stoneH - 0.5);
+  if (tide < 4.5) {
+    float level = smoothstep(0.72, 0.86, turfAt) * (1.0 - smoothstep(1.4, 2.8, tide));
+    if (level > 0.0) {
+      vec3 pebbles = strataAt(q / 2.1, dpx.xz / 2.1, dpy.xz / 2.1, ${STRATA.shingle}.0, t);
+      k = settle(level, t.z, baseH);
+      base = mix(base, pebbles * vec3(0.205,0.198,0.186), k);
+      away3 = mix(away3, vec3(t.x, 0.0, -t.y), k);
+    }
+    base = mix(base, base * vec3(1.22,1.20,1.14) + 0.012, (1.0 - smoothstep(1.6, 3.6, tide)) * 0.7);
+    float weed = 1.0 - smoothstep(-0.9, 0.05, tide);
+    alpDamp = 1.0 - smoothstep(0.1, 1.1, tide);
+    base *= mix(vec3(1.0), vec3(0.34,0.35,0.34), alpDamp);
+    base = mix(base, base * vec3(0.75,0.95,0.42) + vec3(0.004,0.008,0.001), weed * smoothstep(0.35, 0.6, grain));
+  }
 
   // Graded road, paths, two gravel viewpoints and the level station forecourts.
   float dist = vCourse.z;
@@ -170,46 +280,8 @@ float alpSpill = 0.0;
   alpPaved = max(paving, road);
   alpRoad = road;
   float path = min(dist - 1.05, min(vShoulder.x - 0.15, vCourse.w));
-  float gravel = 1.0 - smoothstep(-0.22, 0.7, path + edge * 4.0);
-
-  // The rock has a grain across its bedding planes. It follows the cliff, including vertical
-  // faces, instead of projecting a flat scan straight down the wall.
-  vec3 weights = n * n;
-  weights *= weights;
-  weights /= max(0.01, weights.x + weights.y + weights.z);
-  vec3 st = p / 5.8;
-  st.y += dot(st.xz, vec2(0.18, 0.31)) + (wide - 0.5) * 0.24;
-  st.xz += vec2(wide, grain) * 0.093;
-  vec3 chip = weights.x * texture2D(uOutcrop, st.zy).rgb
-            + weights.y * texture2D(uOutcrop, st.xz).rgb
-            + weights.z * texture2D(uOutcrop, st.xy).rgb;
-  float cut = texture2D(uPuddleTex, vec2(p.x + p.z, st.y * 18.0) * 0.027 + grain * 0.025).r;
-  float crack = smoothstep(0.19, 0.41, cut + edge);
-  float luma = dot(chip, vec3(0.245, 0.68, 0.075));
-  vec3 granite = mix(vec3(0.071,0.085,0.099), vec3(0.225,0.201,0.172), wide);
-  granite *= mix(0.48, 1.0, crack) * clamp(0.12 + 5.45 * luma, 0.23, 2.55);
-  granite *= 0.56 + 0.88 * bed.g;
-  // Shallow iron seams exposed where the cut crosses the bedding.
-  float rust = smoothstep(0.61, 0.75, cut + 0.26 * (bed.r - 0.5));
-#ifdef CROWN_RANGE
-  // The dipping beds cut across the gullies at an angle. Narrow shale
-  // seams darken the lee side while limestone catches light on the lip.
-  float fault = p.y + 0.23 * p.x - 0.135 * p.z + 7.8 * wide + 0.85 * cut;
-  float stratum = texture2D(uPuddleTex, vec2(0.0051 * (p.x - p.z), 0.183 * fault)).r;
-  float seam = smoothstep(0.35, 0.625, 0.7 * stratum + 0.3 * cut);
-  granite *= mix(vec3(0.56,0.63,0.7),vec3(1.04,1.09,1.13),seam);
-  granite *= mix(vec3(1.), vec3(1.15,0.94,0.74), rust);
-#else
-  granite *= mix(vec3(1.), vec3(1.23,0.94,0.79), rust);
-#endif
-  float grass = smoothstep(0.62, 0.92, n.y + 0.28 * (grain - 0.5) + edge);
-  grass *= smoothstep(0.45, 7.0, p.y) * (1.0 - smoothstep(91.0,137.0,p.y + 26.0*(wide-0.5)));
-  vec3 moss = mix(vec3(0.028,0.053,0.026), vec3(0.105,0.127,0.045), smoothstep(0.23,0.72, wide * 0.74 + grain * 0.26));
-  float needles = smoothstep(0.49, 0.72, bed.b * 0.28 + wide * 0.47 + cut * 0.25);
-  moss = mix(moss, vec3(0.135,0.082,0.043), needles * 0.92);
-  moss *= (0.14 + 1.72 * grit.b) * mix(0.76, 1.06, cut);
-  vec3 base = mix(granite, moss, grass);
-  vec3 scree = mix(vec3(0.22,0.19,0.154), vec3(0.136,0.125,0.117), wide);
+  float gravel = 1.0 - smoothstep(-0.35, 1.35, path + edge * 5.5 + (patchy - 0.5) * 1.5);
+  vec3 scree = mix(vec3(0.205,0.178,0.146), vec3(0.142,0.130,0.118), wide);
 #ifdef CROWN_RANGE
   // Pale crushed rock, twin ruts and a thin strip of moss between them.
   float verge = abs(vShoulder.x - 16.0 + 0.12 * (wide - 0.5) + 0.08 * edge);
@@ -219,40 +291,45 @@ float alpSpill = 0.0;
   vec3 track = mix(vec3(0.32,0.245,0.166), vec3(0.155,0.118,0.081), trailRut);
   scree = mix(scree, mix(track, moss, clover * 0.63), bedK);
 #endif
-  base = mix(base, scree * (0.19 + 1.62 * grit.r), gravel);
+  k = settle(gravel, screeT.z, baseH);
+  base = mix(base, scree * rubble, k);
+  away3 = mix(away3, groundTilt, k);
 
   // Snow settles in lee gullies and on upward faces. The service crew clears the
-  // hard surfaces, leaving the path and the verge with windblown drifts.
+  // hard surfaces, leaving the path and the verge with windblown drifts. On the walls
+  // it lies on the ledges alone, and the cliffs between them stay bare.
   float depth = (p.y - 117.0) * 0.037 + wide * 0.68 + grain * 0.24 + edge;
-  depth += (n.y - 0.90) * 1.65 - n.z * 0.52;
-  depth -= gravel * 0.74 + (1.0 - grit.r) * 0.25;
+  depth += (n.y - 0.90) * 1.65;
+  depth -= gravel * 0.74 + (1.0 - screeT.z) * 0.25;
+  float lying = mix(n.y, face.y, 0.6);
 #ifdef CROWN_RANGE
-  // A cap persists over the high ridge. On steep walls the underlying
-  // bedding remains visible as exposed ribs between the snow chutes.
-  depth += 0.23 + 0.38 * (0.64 - n.y) + 0.52 * (stratum - 0.4);
-  float shelter = n.y + edge + (seam - 0.6) * 0.16 + (wide - 0.5) * 0.36;
-  float frost = smoothstep(0.12,0.65,depth) * smoothstep(0.21,0.63,shelter);
+  // The wind strips the ridges and the northern faces bare, and fills the gullies and what lies in their lee.
+  float lee = n.z * 0.55 + 2.6 * (0.80 - vShoulder.y) + 3.4 * warp;
+  depth += 0.05 + 0.3 * (stratum - 0.4) + clamp(lee, -0.9, 0.8);
+  float frost = smoothstep(0.05, 0.50, depth) * smoothstep(0.50, 0.66, lying + 0.10 * (patchy - 0.5) + 0.11 * clamp(depth, 0.0, 2.2));
 #else
-  float frost = smoothstep(0.36, 0.74, depth) * smoothstep(0.45, 0.86, n.y + edge);
+  depth -= n.z * 0.52;
+  float frost = smoothstep(0.36, 0.74, depth) * smoothstep(0.50, 0.74, lying + edge);
 #endif
   alpFrost = frost * (1.0 - alpPaved);
   // Long, wind-polished ribs run obliquely over the summit. Cold blue in the
   // troughs and a brighter lip on the leeward side keep relief in a whiteout.
-  float rib = texture2D(uPuddleTex, swept * vec2(0.029, 0.116) + vec2(wide, grain) * 0.026).r;
-  float drift = smoothstep(0.28, 0.74, rib + 0.41 * (wide - 0.5) + 0.25 * (grain - 0.5));
-  float loose = smoothstep(0.35, 1.48, depth) * (1.0 - 0.46 * gravel);
-  vec3 snow = mix(vec3(0.34,0.425,0.535), vec3(0.83,0.87,0.9), 0.66 * loose + 0.34 * drift);
-  snow *= 0.785 + 0.29 * grit.b + 0.14 * bed.r;
-  base = mix(base, snow, frost);
-  // Heights in metres, for the lighting normal. The road keeps its own normal map.
-  float rockH = 0.064 * luma + 0.036 * crack + 0.017 * bed.g;
-  float soilH = mix(0.016 * grit.b, 0.018 * grit.r, gravel);
-#ifdef CROWN_RANGE
-  soilH -= 0.032 * trailRut * bedK;
-#endif
-  float iceH = mix(0.026, 0.062, loose) * drift + 0.009 * grain + 0.006 * grit.g;
-  alpRelief = mix(mix(rockH, soilH, max(grass, gravel)), iceH, frost);
-  base *= mix(0.47, 1.0, smoothstep(-0.2, 0.95, p.y + edge));
+  if (frost > 0.0) {
+    float rib = texture2D(uPuddleTex, swept * vec2(0.029, 0.116) + vec2(wide, grain) * 0.026).r;
+    float drift = smoothstep(0.28, 0.74, rib + 0.41 * (wide - 0.5) + 0.25 * (grain - 0.5));
+    float deep = smoothstep(0.35, 1.48, depth) * (1.0 - 0.46 * gravel);
+    vec3 powder = strataAt(swept / 4.1, mat2(0.84, -0.54, 0.54, 0.84) * slopeX / 4.1, mat2(0.84, -0.54, 0.54, 0.84) * slopeY / 4.1, ${STRATA.snow}.0, t);
+    vec3 snow = mix(vec3(0.46,0.53,0.62), vec3(0.83,0.86,0.89), 0.6 * deep + 0.4 * drift);
+    snow *= 0.35 + 0.65 * powder;
+    float lie = settle(frost, 0.62, stoneH);
+    base = mix(base, snow, lie);
+    away3 = mix(away3, vec3(t.x, 0.0, -t.y) * 0.7 + 0.12 * tilt, lie);
+  }
+  alpNormal = normalize(n + away3);
+  // What the scans' own cracks keep from the sky, on top of the hollows of the mesh.
+  base *= mix(0.72, 1.0, smoothstep(-0.25, 0.5, dot(alpNormal, n) - 0.35));
+
+  alpRelief = 0.0;
 
   vec2 block = (q + vec2(0.04,0.13)) * vec2(1.0, 2.0);
   block.x += 0.5 * mod(floor(block.y), 2.0);
@@ -260,8 +337,8 @@ float alpSpill = 0.0;
   vec2 footprint = max(vec2(0.002), fwidth(q) * vec2(1.0,2.0));
   float groove = max(stripe(joint.x, 0.008, footprint.x), stripe(joint.y, 0.016, footprint.y));
   float tile = wetHash(floor(block)).x;
-  vec3 paved = vec3(0.25,0.219,0.196) * (0.57 + 0.83 * grit.r) * (1.0 - 0.64 * groove) * (0.89 + 0.21 * tile);
-  alpRelief = mix(alpRelief, 0.004 * (grit.r - groove), paving);
+  vec3 paved = vec3(0.25,0.219,0.196) * (0.57 + 0.43 * rubble.r) * (1.0 - 0.64 * groove) * (0.89 + 0.21 * tile);
+  alpRelief = 0.004 * (screeT.z - groove);
   base = mix(base, paved, paving);
 
 #ifndef CROWN_RANGE
@@ -308,7 +385,7 @@ float alpSpill = 0.0;
   macadam = mix(macadam, scree, 0.62 * smoothstep(-0.51,0.12,dist + edge));
   float line = stripe(lane - 0.138, 0.063, px);
   float shoulder = stripe(lane - stripeOffset, 0.066, px);
-  float paint = smoothstep(0.14,0.53,grit.r + 0.16) * 0.86;
+  float paint = smoothstep(0.14,0.53,0.5 * rubble.r + 0.16) * 0.86;
   #ifndef CROWN_RANGE
   paint *= 1.0 - smoothstep(${(KESTREL_LENGTH - 18).toFixed(3)}, ${(KESTREL_LENGTH - 16).toFixed(3)}, s);
   paint *= smoothstep(-0.2, 0.0, s) * smoothstep(-0.18, 0.04, ${BRIDGE_BOX.minZ.toFixed(1)} - p.z);
@@ -336,16 +413,19 @@ float alpSpill = 0.0;
 
 const RELIEF = /* glsl */ `
 {
-  // Differentiate the final mixed surface, so snow, grit and cut stone need
-  // neither separate normal maps nor a second set of texture reads.
-  vec3 dx = -dFdx(vViewPosition), dy = -dFdy(vViewPosition);
-  vec3 across = cross(dy, nonPerturbedNormal);
-  vec3 along = cross(nonPerturbedNormal, dx);
-  float area = dot(dx, across);
-  vec3 slope = (dFdx(alpRelief) * across + dFdy(alpRelief) * along) * sign(area) / max(abs(area), 1e-10);
-  slope *= inversesqrt(1.0 + 3.0 * dot(slope, slope));
-  vec3 roughNormal = normalize(nonPerturbedNormal - slope);
-  normal = normalize(mix(roughNormal, normal, alpRoad));
+  // The scans' own relief, in the world's axes. The pavers' comes from their height.
+  vec3 rough = normalize((viewMatrix * vec4(alpNormal, 0.0)).xyz);
+  float flags = max(0.0, alpPaved - alpRoad);
+  if (flags > 0.0) {
+    vec3 dx = -dFdx(vViewPosition), dy = -dFdy(vViewPosition);
+    vec3 across = cross(dy, nonPerturbedNormal);
+    vec3 along = cross(nonPerturbedNormal, dx);
+    float area = dot(dx, across);
+    vec3 slope = (dFdx(alpRelief) * across + dFdy(alpRelief) * along) * sign(area) / max(abs(area), 1e-10);
+    slope *= inversesqrt(1.0 + 3.0 * dot(slope, slope));
+    rough = normalize(mix(rough, normalize(nonPerturbedNormal - slope), flags));
+  }
+  normal = normalize(mix(rough, normal, alpRoad));
 }
 `;
 
@@ -356,13 +436,11 @@ export function mountainMaterial(view: CountryView, crown = false): THREE.Materi
   mat.aoMap = null;
   if (crown) mat.defines = { ...mat.defines, CROWN_RANGE: 1 };
   const before = mat.onBeforeCompile.bind(mat);
-  const stone = assets.texture(ROCK_ID);
-  if (stone) stone.wrapS = stone.wrapT = THREE.RepeatWrapping;
-  const soil = landScan();
+  const { colour, relief } = strata();
   mat.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
-    shader.uniforms.uOutcrop = { value: stone ?? soil };
-    shader.uniforms.uTalus = { value: soil };
+    shader.uniforms.uStrata = { value: colour };
+    shader.uniforms.uStrataRelief = { value: relief };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec4 aCourse;
@@ -381,7 +459,7 @@ vAlpineNormal = normal;`);
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance += diffuseColor.rgb * alpSpill * uWetNight * vec3(1.,0.64,0.29);`)
       .replace('#include <lights_fragment_begin>', `
-material.roughness = max(material.roughness, (1.0 - alpPaved) * 0.76);
+material.roughness = max(material.roughness, (1.0 - alpPaved) * mix(0.8, 0.34, alpDamp));
 #include <lights_fragment_begin>`);
   };
   mat.customProgramCacheKey = () => crown ? 'crown-alpine' : 'kestrel-alpine';
@@ -492,6 +570,50 @@ export function cutFallsMouth(geo: THREE.BufferGeometry): void {
   geo.setIndex(faces);
 }
 
+/** The crests over a summit (summits.ts): where they end they run on a little way under the survey's ground. */
+function summitMesh({ minX, minZ, maxX, maxZ }: Rect, step: number): THREE.BufferGeometry {
+  const geo = new GeoBuilder();
+  geo.heightGridWhere(minX, minZ, maxX, maxZ, step, (x, z) => summitGround(x, z) - (onSummit(x, z) ? 0 : 3), (x, z) => onSummit(x, z) ? 1 : 0, 1);
+  const g = geo.build();
+  const at = g.getAttribute('position');
+  const course = new Float32Array(at.count * 4), land = new Float32Array(at.count * 2);
+  for (let i = 0; i < at.count; i++) {
+    course[i * 4 + 2] = 12;
+    course[i * 4 + 3] = 8;
+    land[i * 2] = 10;
+    land[i * 2 + 1] = mountainShelter(at.getX(i), at.getY(i), at.getZ(i), summitGround);
+  }
+  g.setAttribute('aCourse', new THREE.BufferAttribute(course, 4));
+  g.setAttribute('aShoulder', new THREE.BufferAttribute(land, 2));
+  return g;
+}
+
+/** Farther than this from a path nobody comes. */
+const FREE = 99;
+/** A path's projection gives its own reach beyond it. */
+const walkRoom = (d: number, reach: number): number => d > reach ? FREE : d;
+const tramX = (z: number): number => {
+  const [a, b] = TRAM_STOPS;
+  return tramPoint((z - a.z) / (b.z - a.z)).x;
+};
+
+/** How steep (m a metre) the ground is where turf grows on the two mountains, off every road, path and platform; null elsewhere. */
+export function mountainTurf(x: number, z: number): number | null {
+  const crown = rectContains(CROWN_BOX, x, z);
+  if (!crown && !rectContains(KESTREL_BOX, x, z)) return null;
+  const ground = crown ? crownSurface : kestrelGround;
+  const y = ground(x, z);
+  if (y < 1 || y > 104) return null;
+  let room;
+  if (crown) {
+    const { d, s, side } = crownProjection(x, z);
+    room = Math.min(d - CROWN_HALF - 1.7 - (side < 0 ? opalApron(s) : 0), fallsEdge(x, z) - 0.6, opalTrailEdge(x, z) - 0.6, highlineEdge(x, z) - 0.6);
+  } else room = Math.min(kestrelRoadEdge(x, z) - 1.7, kestrelTrailEdge(x, z) - 0.6, ...[LODGE_PAD, ...TRAM_PADS].map((p) => apron(p, x, z) - 0.6));
+  if (room < 0) return null;
+  const slope = Math.hypot(ground(x + 1, z) - ground(x - 1, z), ground(x, z + 1) - ground(x, z - 1)) / 2;
+  return slope < 0.7 ? slope : null;
+}
+
 /** Keep the cliff above Cathedral Reach open along the western edge. East
  * of it, tile at most 216 × 256 m per draw, with an 8 m distant lattice. */
 export function buildCrown(view: CountryView): void {
@@ -511,6 +633,23 @@ export function buildCrown(view: CountryView): void {
   for (let x = CROWN_WEST; x < maxX; x += 216) for (let z = minZ; z < maxZ; z += 256) {
     cell({ minX: x, maxX: Math.min(maxX, x + 216), minZ: z, maxZ: z + 256 });
   }
+  // In the cells of the range, so that nothing new is lit from afar.
+  for (const box of SUMMITS) {
+    const near = new THREE.Mesh(summitMesh(box, CROWN_STEP), mat), far = new THREE.Mesh(summitMesh(box, CROWN_STEP * 2), mat);
+    near.name = far.name = 'summit';
+    near.castShadow = true;
+    view.addCell(box, [near], [far], true);
+  }
+  buildCrags(view, {
+    box: { minX: CROWN_WEST, minZ, maxX, maxZ }, ground: summitGround, seed: 90417,
+    clear(x, z) {
+      // The carved falls have a wall of their own (opalRock.ts).
+      if (Math.abs(x - OPAL_FALLS.x) < 27 && z > OPAL_FALLS.z - 46 && z < OPAL_FALLS.impactZ + 8) return 0;
+      const { d, s, side } = crownProjection(x, z);
+      return Math.min(d >= 48 ? FREE : d - 8 - (side < 0 ? opalApron(s) : 0), walkRoom(highlineProjection(x, z).d - HIGHLINE_HALF, 14), walkRoom(fallsEdge(x, z), 6.3), walkRoom(opalTrailEdge(x, z), 6.3), Math.hypot(x - RAM_LEDGE.x, z - RAM_LEDGE.z) - 12);
+    },
+    shade: (x, y, z) => mountainShelter(x, y, z, crownSurface),
+  }, mat);
 }
 
 export function buildAlpine(view: CountryView): void {
@@ -521,4 +660,15 @@ export function buildAlpine(view: CountryView): void {
   near.name = far.name = 'kestrel-mountainside';
   near.castShadow = true;
   view.addCell(KESTREL_BOX, [near], [far], true);
+  const pads = [LODGE_PAD, ...TRAM_PADS];
+  buildCrags(view, {
+    box: KESTREL_BOX, ground: kestrelGround, seed: 51203,
+    clear(x, z) {
+      let room = Math.min(walkRoom(kestrelRoadEdge(x, z) - 2, 20), walkRoom(kestrelTrailEdge(x, z) - 1, 11), BRIDGE_BOX.minZ - z);
+      for (const pad of pads) room = Math.min(room, apron(pad, x, z) - 2);
+      for (const t of TRAM_TOWERS) room = Math.min(room, Math.hypot(x - tramX(t.z), z - t.z) - 9);
+      return room;
+    },
+    shade: (x, y, z) => mountainShelter(x, y, z, kestrelGround),
+  }, mat);
 }

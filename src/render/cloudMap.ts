@@ -209,8 +209,10 @@ void main() {
     // Fine steps through the cloud's skin, longer ones once little of what lies behind shows.
     float step = max(14.0, t * uTexel * 0.8) * (1.0 + 3.0 * (1.0 - through));
     if (s > 0.0) {
-      float dens = smoothstep(0.0, 80.0, s);
-      float a = 1.0 - exp(-dens * step * 0.03);
+      // Vapour thins out towards its skin over a good hundred metres, and thinner still in rags: an edge one can see through.
+      float dens = smoothstep(0.0, mix(210.0, 90.0, uFlat), s);
+      dens *= mix(0.35 + 0.65 * smoothstep(0.34, 0.6, crumble), 1.0, max(uFlat, dens));
+      float a = 1.0 - exp(-dens * step * 0.021);
       // Towards the light: the cloud the light has crossed to get here.
       float tau = dens * 20.0;
       float reach = 0.0;

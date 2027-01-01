@@ -110,8 +110,8 @@ export function buildServiceBays(view: CountryView) {
     const roof = y + CANOPY_Y;
     const deck = y + 0.029;
     pools.push(serviceSpill(view, { ...station, y: deck, name: 'fuel-canopy-spill' }));
-    road.flat(-13.4, -11.3, 13.4, 11.3, deck, padUV);
-    if (station.id === 'pass') road.flat(-12, -17.7, 12, -11.3, deck, padUV);
+    // Valley Cross stands on the county's own asphalt (roads.ts).
+    if (station.id !== 'pass') road.flat(-13.4, -11.3, 13.4, 11.3, deck, padUV);
 
     boxC(g, CANOPY.minX, roof, CANOPY.minZ, CANOPY.maxX, roof + 0.79, CANOPY.maxZ, NIGHT, true);
     boxC(g, -11.63, roof + 0.79, -6.83, 11.63, roof + 0.94, 6.83, PAINT);

@@ -43,9 +43,9 @@ const KEYS: Key[] = [
   { h: 8.5, top: 0x3d7bd0, horizon: 0xd6dde6, sun: 0xffe2bc, hemiI: 0.74, exposure: 1.0 },
   { h: 12, top: 0x2b6cd4, horizon: 0xaed0f2, sun: 0xfff6e8, hemiI: 0.8, exposure: 1.0 },
   { h: 16.5, top: 0x3a78c8, horizon: 0xc6d8e8, sun: 0xffe2b0, hemiI: 0.74, exposure: 1.0 },
-  { h: 17.4, top: 0x3c72b8, horizon: 0xe0cdb4, sun: 0xffba80, hemiI: 0.68, exposure: 1.03 },
-  { h: 18.4, top: 0x3a5a94, horizon: 0xff9a58, sun: 0xff8040, hemiI: 0.6, exposure: 1.08 },
-  { h: 19.4, top: 0x161e44, horizon: 0xb44a3e, sun: 0xff5a30, hemiI: 0.36, exposure: 1.05 },
+  { h: 17.4, top: 0x2f66b4, horizon: 0xd2a06c, sun: 0xffb070, hemiI: 0.66, exposure: 0.96 },
+  { h: 18.4, top: 0x2a4a8c, horizon: 0xdc6c36, sun: 0xff7434, hemiI: 0.56, exposure: 0.88 },
+  { h: 19.4, top: 0x161e44, horizon: 0xb44a3e, sun: 0xff5a30, hemiI: 0.36, exposure: 0.95 },
   // (An hour after sunset the sky's foot is dusky violet: halfway to the night from 19:24 by the straight way it was red still,
   // and every tower a kilometre off with it.)
   { h: 20, top: 0x0d1432, horizon: 0x463a68, sun: 0xb07890, hemiI: 0.3, exposure: 1.02 },
@@ -582,7 +582,7 @@ function stormDarkOf(rain: number, storm: number): number {
  * light on the clouds' undersides by day, and the night's; the city's sodium light on them; the night's darkest sky,
  * a deep blue (about sRGB 14, 22, 40 after the tone curve) rather than black; and the thin cloud's 22-degree ring.
  */
-const MOON_ON_CLOUD = new THREE.Color(0.036, 0.054, 0.1);
+const MOON_ON_CLOUD = new THREE.Color(0.024, 0.035, 0.062);
 const AFTERGLOW = new THREE.Color(1.0, 0.36, 0.42);
 const DUSK_GOLD = new THREE.Color(1.0, 0.5, 0.15);
 const DAWN_ROSE = new THREE.Color(1.0, 0.5, 0.62);
@@ -1554,6 +1554,7 @@ export class Environment {
     HAZE_SKY[12] = this.sunDir.x / flat;
     HAZE_SKY[13] = this.sunDir.z / flat;
     HAZE_SKY[14] = LIGHT_THROUGH * night;
+    HAZE_SKY[15] = this.software ? 0 : 1;
   }
 
   /** How far off the ground is lost in the haze (m): the fog's far end, further from high up, where the haze is thin. */
@@ -1641,7 +1642,7 @@ export class Environment {
       cloudSun.lerp(this.tmpNight.copy(dawn ? DAWN_ROSE : AFTERGLOW).multiplyScalar(cuSun), 0.55 * smoothstep(0.05, -0.03, sunY));
     }
     // The evening's clouds are cream and rose, not sweets: a cloud scatters the blue overhead back with the sun's red.
-    if (!useMoon) cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.38 * evening(sunY));
+    if (!useMoon) cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.14 * evening(sunY));
     // Sunlight through a closing sky is white: left warm, the walls of the last gaps look like sandstone.
     cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.8 * cloud);
     const highSun = u.uHighSun!.value as THREE.Color;

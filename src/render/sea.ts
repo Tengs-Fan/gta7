@@ -29,19 +29,19 @@ import {
 } from './waves';
 
 /** The light scattered back by shallow water, and the wet sand seen through it (sRGB). */
-const SHALLOW = 0x3f8c9a;
+const SHALLOW = 0x3d6f68;
 const SAND_TINT = 0x8b7a62;
 /** How fast the sand's colour is lost in the water, red, green and blue (1 / m of depth, there and back). */
-export const BED_EXTINCTION = [2.1, 0.75, 0.62] as const;
+export const BED_EXTINCTION = [1.15, 0.5, 0.46] as const;
 /** Fresh water inside Lake Collines's box: its shallows, the muddy bed seen through the thinnest water, and the body's colour (sRGB). */
 const LAKE_SHALLOW = new THREE.Color(0x4f7d57);
 const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
 // Limestone in suspension scatters light through the full depth of Opal Lake.
-const OPAL_SHALLOW = new THREE.Color(0x7ac2ad);
-const OPAL_FLOUR = new THREE.Color(0x238b92);
-const OPAL_TROUGH = new THREE.Color(0x135966);
-const OPAL_PLUME = new THREE.Color(0x72ccc7);
+const OPAL_SHALLOW = new THREE.Color(0x46705f);
+const OPAL_FLOUR = new THREE.Color(0x0d3035);
+const OPAL_TROUGH = new THREE.Color(0x081c24);
+const OPAL_PLUME = new THREE.Color(0x5c8580);
 const OPAL_BED = new THREE.Color(0x9d9f87);
 /** The share of the surf bands and the swash taken off inside the lake's box (a lake has ripples at its shore, not breakers). */
 const LAKE_SURF = 0.85;
@@ -50,9 +50,9 @@ const LAKE_SURF = 0.85;
  * scattered back up out of the water body, dark and greyed, so that most of what open water shows is the sky's
  * reflection (seaShallows).
  */
-export const SEA_MID = 0x0e4656;
-const DEEP = 0x0a2c40;
-const ABYSS = 0x061a29;
+export const SEA_MID = 0x12424a;
+const DEEP = 0x0c2b38;
+const ABYSS = 0x071923;
 /** Water's reflectance looking straight down (Schlick's F0 for an index of 1.33). */
 export const SEA_F0 = 0.02;
 /**
@@ -93,7 +93,7 @@ export const SKY_SUN_GLOW = { pow: 24, gain: 2.5, taken: 0.7 } as const;
  * angle from it, a tight and a wide part, as the sun shows (sunVisibility). The sea mirrors it, so the water round the
  * sun's glitter is lit as the sky round the sun is.
  */
-export const SKY_SUN_HALO = { tight: { pow: 12, gain: 0.35 }, wide: { pow: 3, gain: 0.15 } } as const;
+export const SKY_SUN_HALO = { tight: { pow: 26, gain: 0.36 }, wide: { pow: 4, gain: 0.11 } } as const;
 /**
  * The sky dome's glows (Environment's sky) fall off with the sine of the elevation at these rates: the night's glow
  * all round the horizon, and the city's light over it (half strength about 6 degrees up). The environment map holds
@@ -950,7 +950,10 @@ float seaFoam(vec2 p, vec4 shore, float depth, float open, vec4 sh, vec3 b, floa
     // foam at the waterline stays a band that hugs it.
     float surf = seaSurfFoam(b, e, depth, noise, cyc) * shelve * smoothstep(${n(SURF_BAND_FADE[0])}, ${n(SURF_BAND_FADE[1])}, depth);
     float reach = mix(0.2, 1.0, open);
-    float wash = (1.0 - shelve) * (1.0 - smoothstep(0.05 * reach, (0.4 + 0.3 * sea) * reach, depth)) * (0.35 + 0.5 * surge);
+    // Against the western cliffs the swell breaks wider, and hangs there torn.
+    float cliff = seaPacific(p);
+    float band = (0.4 + 0.3 * sea) * mix(reach, (0.9 + 2.9 * smoothstep(0.35, 0.65, noise)) * (0.75 + 0.5 * surge), cliff);
+    float wash = (1.0 - shelve) * (1.0 - smoothstep(0.05 * reach, band, depth)) * (0.35 + 0.5 * surge);
     // The swash surges up the sand and draws back with the breakers: seaward of the waterline its threads thin out as the
     // sand's do behind the front (surfaces.ts FS_SAND, the same cover at depth 0), so no line shows where the two meet.
     float swash = swashCover(0.7 + 2.4 * seaSwash(uSurfPhase, p.y) + depth * ${n(BEACH_W / SAND_DROP)}) * (1.0 - smoothstep(0.0, (0.1 + 0.1 * sea) * (0.65 + 0.6 * surge), depth));
@@ -1437,6 +1440,9 @@ ${SEA_TILE_GLSL}`)
   // turns into the open sea, whatever its shelter.
   float seaStill = ( 1.0 - smoothstep( ${n(STILL_SHELTER[0])}, ${n(STILL_SHELTER[1])}, seaSh.x ) ) * ( 1.0 - lake ) * ( 1.0 - smoothstep( ${n(STILL_OUT[0])}, ${n(STILL_OUT[1])}, seaShore.y ) )
     * ( 1.0 - max( seaShore.w, seaInCounty( vSeaXZ ) * ( 1.0 - smoothstep( ${n(STILL_SHOAL[0])}, ${n(STILL_SHOAL[1])}, seaDepth ) ) ) );
+  // The reaches among the western cliffs lie as still, dark over their stones and clear at the edge.
+  float seaReach = seaPacific( vSeaXZ ) * ( 1.0 - seaOpal( vSeaXZ ) ) * ( 1.0 - smoothstep( ${n(STILL_SHELTER[0])}, ${n(STILL_SHELTER[1])}, seaSh.x ) );
+  seaStill = max( seaStill, 0.85 * seaReach );
   vec3 seaBrk = vec3( 0.0 );
   if ( seaW.deep < 0.5 ) seaBrk = seaSurfAt( seaW.surf, vSeaXZ.y, seaSh.x );
   // How much of a breaker one pixel spans.
@@ -1461,7 +1467,7 @@ ${SEA_TILE_GLSL}`)
   // A breaker's face darkens as it rears up before it breaks.
   float seaFace = 0.0;
   if ( seaW.deep < 0.5 ) seaFace = ${n(SURF_FACE)} * seaSurfFace( seaBrk, seaW.surfDepth, seaCyc ) * seaSurfShelve( seaSh ) * seaOnBeach( vSeaXZ, seaShore );
-  vec3 seaBody = mix( seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ, seaShore ) * ( 1.0 - seaFace ), vec3( ${STILL_BODY.map(n).join(', ')} ), seaStill * mix( ${n(STILL_OPEN)}, 1.0, max( - seaShore.w, 0.0 ) ) );
+  vec3 seaBody = mix( seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ, seaShore ) * ( 1.0 - seaFace ), vec3( ${STILL_BODY.map(n).join(', ')} ), max( seaStill * mix( ${n(STILL_OPEN)}, 1.0, max( - seaShore.w, 0.0 ) ), seaReach * smoothstep( 0.2, 2.4, seaDepth ) ) );
 #if defined( USE_NORMALMAP ) && defined( SEA_NEAR )
   {
     // On High the bed shows through the shallows (SEA_BED): the surface's ripples focus the sun into a net of bright

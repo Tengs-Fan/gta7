@@ -27,6 +27,7 @@ import { WATER_Y } from '../../world/constants';
 import { boulder } from '../city/coast';
 import { FENCE_RUN } from '../../world/country/farms';
 import { countyPatches } from '../../world/country/patches';
+import { PASS_APRON } from '../../world/energy';
 import type { Rect } from '../../world/layout';
 import { nearestOnLine } from '../../world/outline';
 import type { CountryView } from './index';
@@ -179,6 +180,8 @@ export function landMap(view: CountryView): LandMap {
     P.each(ax, az, ax, az, 9, G, (x, z) => 0.9 * (1 - smooth(3, 9, Math.hypot(x - ax, z - az))));
     P.segment(ax, az, ax + ((bx - ax) / len) * 14, az + ((bz - az) / len) * 14, 3.5, 1.5, G, 0.55);
   }
+  // Dust and tyre tracks round the pumps at Valley Cross.
+  P.each(PASS_APRON.minX, PASS_APRON.minZ, PASS_APRON.maxX, PASS_APRON.maxZ, 6, G, (x, z) => 0.95 * (1 - smooth(1, 6, rectDist(PASS_APRON, x, z))));
   // Where boats are pulled up by the lake's dock, and the ways trodden there from the pull-out and along the water.
   const boat = c.lakeland.rowboat;
   P.each(boat.x, boat.z, boat.x, boat.z, 9, G, (x, z) => 0.95 * (1 - smooth(2.5, 9, Math.hypot(x - boat.x, z - boat.z))));
@@ -453,7 +456,10 @@ export function landPatch(mat: THREE.MeshStandardMaterial, u: LandUniforms, soft
         if ( passExposure > 0.0 ) normal = normalize( mix( normal, nonPerturbedNormal - passGrain, passExposure ) );`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix( roughnessFactor, mix( 0.96, 0.6, uPassWet ), passExposure );
-        roughnessFactor = mix( roughnessFactor, 0.3, landWet );`);
+        roughnessFactor = mix( roughnessFactor, 0.3, landWet );`)
+      // Blades and crumbs shade each other from a low sun: dry ground does not shine at a glance as a board would.
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        material.specularF90 *= mix( 0.25, 1.0, max( landWet, step( material.roughness, 0.6 ) ) );`);
   };
   mat.customProgramCacheKey = () => `${priorKey ? priorKey() : ''}|gta7-land-grass`;
   // The city's wall and bounce maps end before the county. With both bound this shader

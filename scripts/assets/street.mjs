@@ -35,6 +35,9 @@ export const bakedMaps = [
   { set: 'ranges', map: 'albedo', src: 'baked/ranges_diff.png', quality: 80, license: 'bake-ranges' },
   // The county's bare ground: dirt, rock and the pines' floor, a channel each.
   { set: 'land', map: 'orm', src: 'baked/land.png', quality: 80, license: 'bake-land' },
+  // The mountains' ground (bake/alpine.py): seven scans on top of one another, their colour and their relief.
+  { set: 'alpine', map: 'albedo', src: 'baked/alpine_diff.png', quality: 80, license: 'bake-alpine' },
+  { set: 'alpine', map: 'normal', src: 'baked/alpine_relief.png', quality: 84, license: 'bake-alpine' },
   { set: 'rock_face_03', map: 'albedo', src: 'polyhaven/rock_face_03/diff_1k.jpg', size: 1024, quality: 82, license: 'ph-rock_face_03' },
   { set: 'shop_atlas', map: 'albedo', src: 'baked/shop_windows.png', quality: 80, license: 'bake-shops' },
 ];
@@ -43,4 +46,6 @@ export const streetModels = [
   { id: 'street.hydrant', src: 'baked/hydrant.glb', license: 'bake-hydrant' },
   // Past the distance level and below High: the same hydrant in 260 triangles (its own texture is not used).
   { id: 'street.hydrant_far', src: 'baked/hydrant_far.glb', license: 'bake-hydrant' },
+  // Scanned cliffs cut down to sheets, and loose blocks (bake/crags.py).
+  { id: 'street.crags', src: 'baked/crags.glb', license: 'bake-crags' },
 ];

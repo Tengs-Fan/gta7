@@ -116,13 +116,16 @@ void main() {
     // Broken stands of fir, with patches of granite at the waterline.
     vec2 forest = vec2( vQ.x * 4.1 + high * 0.00018, high * 0.00035 - vQ.x * 6.2 + vQ.y * 0.23 );
     float canopy = texture2D( uGround, 0.02 + 0.96 * abs( fract( forest ) * 2.0 - 1.0 ) ).r;
-    vec3 fir = mix( vec3( 0.013, 0.043, 0.032 ), vec3( 0.026, 0.077, 0.053 ), smoothstep( 0.115, 0.260, canopy ) );
+    // Crowns and the gaps between them, a hundred metres across: without them the near hills were felt.
+    float crowns = texture2D( uGround, 0.02 + 0.96 * abs( fract( forest * vec2( 7.3, 9.1 ) + 0.37 ) * 2.0 - 1.0 ) ).r;
+    crowns = mix( 0.55 + 2.6 * crowns, 1.0, smoothstep( 4200.0, 7600.0, dist ) );
+    vec3 fir = mix( vec3( 0.014, 0.034, 0.025 ), vec3( 0.033, 0.061, 0.036 ), smoothstep( 0.115, 0.260, canopy ) ) * crowns;
     vec3 slate = mix( vec3( 0.235, 0.235, 0.245 ), vec3( 0.063, 0.087, 0.119 ), hollow );
     float bare = smoothstep( 670.0, 1080.0, high + 960.0 * ledge - 175.0 * hollow );
     bare = max( bare, smoothstep( 0.25, 0.30, canopy ) * ( 1.0 - smoothstep( 4.0, 55.0, high ) ) );
     vec3 rock = mix( fir * ( 1.0 - 0.64 * grain ), slate * ( 1.0 - grain ), bare );
     // A canopy of upright firs softens the relief of the lower hills.
-    n = normalize( mix( n, vec3( 0.0, 1.0, 0.0 ), 0.57 * ( 1.0 - bare ) * west ) );
+    n = normalize( mix( n, vec3( 0.0, 1.0, 0.0 ), 0.34 * ( 1.0 - bare ) * west ) );
     // Snow lingers on the northern faces, fills the drainage cuts and slips off steep outcrops.
     float winter = high - n.z * 180.0 + 265.0 * hollow - 880.0 * ledge;
     float snow = smoothstep( 1070.0, 1200.0, winter ) * smoothstep( 0.42, 0.77, 1.0 - ledge );
@@ -136,7 +139,7 @@ void main() {
   // Haze: thickest over the water, thinner with height, thicker in bad weather and by night.
   float air = ( dist - 1500.0 ) / 1000.0 * ( 0.1 + 0.16 * exp( - high / 140.0 ) ) * ( 1.0 + 3.0 * uOvercast + 0.8 * uNight );
   if ( west > 0.0 ) {
-    float inlet = 0.016 + 0.000064 * ( dist - 3000.0 ) + 0.06 * exp( - high / 155.0 );
+    float inlet = 0.05 + 0.000092 * ( dist - 3000.0 ) + 0.10 * exp( - high / 155.0 );
     inlet += 0.22 * smoothstep( 0.28, 0.56, vQ.y ) * ( 1.0 - smoothstep( 300.0, 1020.0, high ) );
     air = mix( air, inlet * ( 1.0 + 3.0 * uOvercast + 0.8 * uNight ), west * ( 1.0 - uOvercast * uOvercast ) );
   }

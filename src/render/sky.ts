@@ -508,7 +508,7 @@ void main() {
   float sunUp = smoothstep(SUN_LO, SUN_HI, uSunDir.y);
   col += uSunColor * (pow(sd, ${f(SKY_SUN_HALO.tight.pow)}) * ${f(SKY_SUN_HALO.tight.gain, 2)} + pow(sd, ${f(SKY_SUN_HALO.wide.pow)}) * ${f(SKY_SUN_HALO.wide.gain, 2)}) * sunUp;
   // At dusk and dawn the sky glows along the horizon towards the sun.
-  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.3 * exp(-hp * 7.0) + 0.55 * exp(-hp * 22.0) * warm) * sunk;
+  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.14 * exp(-hp * 7.0) + 0.6 * exp(-hp * 20.0) * warm * warm * warm) * sunk;
   // The disc: limb-darkened, larger, flatter and softer low down.
   vec3 sv = d - uSunDir;
   sv.y *= 1.0 + 0.5 * uSunLow;
@@ -620,7 +620,8 @@ void main() {
 #endif
   if (uBoltGlow > 0.004) col += bolts(d, hz, pix);
   // The painted sky at noon, for an eye stopped down to the sunlit ground; the horizon stays the fog's.
-  col *= 1.0 + uNoon * smoothstep(0.0, 0.2, d.y);
+  // At dusk the sky overhead is darker than its foot, where the last light is: as bright all over it was one pale pink.
+  col *= (1.0 + uNoon * smoothstep(0.0, 0.2, d.y)) * (1.0 - 0.44 * uDusk * smoothstep(0.03, 0.35, d.y));
   gl_FragColor = vec4(col, 1.0);
   // No-ops when three draws into its HDR target (its output pass tone-maps); else this is the output.
   #include <tonemapping_fragment>

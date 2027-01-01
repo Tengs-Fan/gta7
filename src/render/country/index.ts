@@ -78,6 +78,7 @@ import { buildTown } from './town';
 import { buildTrack } from './track';
 import { ValleyView } from './valley';
 import { buildWayfinding } from './wayfinding';
+import { CRAG_RING } from './crags';
 import { vergeGeometry, VERGE_RING } from './verges';
 import { buildWoods } from './woods';
 import { Meadow } from './meadow';
@@ -98,6 +99,11 @@ export interface GroundCell {
   far: THREE.Mesh[];
   silhouette: boolean;
   distant: boolean;
+  /**
+   * Rock sheets (crags.ts): their near meshes are drawn within the tier's CRAG_RING, not COUNTRY_NEAR, and made by this the
+   * first time, one cell a frame.
+   */
+  crags?: (() => void) | 'made';
 }
 
 export class CountryView {
@@ -114,6 +120,7 @@ export class CountryView {
   private readonly flowerCells: Array<{ mesh: THREE.Mesh; bounds: THREE.Box3; kind: FlowerKind }> = [];
   private flowerRing: FlowerRing = FLOWER_RING.high;
   private vergeRing: number = VERGE_RING.high;
+  private cragRing: number = CRAG_RING.high;
   farms!: FarmsView;
   fields!: FieldsView;
   /** The crows, the dairy's dog, the crop-duster, the combine and the balloon: the renderer drives it each frame (life/index.ts). */
@@ -295,6 +302,7 @@ export class CountryView {
     this.meadow.setEnabled(tier === 'high');
     this.flowerRing = FLOWER_RING[tier];
     this.vergeRing = VERGE_RING[tier];
+    this.cragRing = CRAG_RING[tier];
   }
 
   /**
@@ -362,7 +370,7 @@ export class CountryView {
       this.group.add(m);
       if (!this.software) useStaticBounds(m);
     }
-    const cell = { bounds, near, far, silhouette, distant: true };
+    const cell: GroundCell = { bounds, near, far, silhouette, distant: true };
     this.cells.push(cell);
     return cell;
   }
@@ -379,10 +387,19 @@ export class CountryView {
       mesh.visible = mesh.visible && ring > 0 && d <= ring;
     }
     const outline = this.city.buildingU.skyline.value > 0.5;
+    let made = false;
     for (const c of this.cells) {
       const b = c.bounds;
       const d = Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
-      const near = d < COUNTRY_NEAR;
+      let near = d < (c.crags ? this.cragRing : COUNTRY_NEAR);
+      if (near && typeof c.crags === 'function') {
+        if (made) near = false;
+        else {
+          c.crags();
+          c.crags = 'made';
+          made = true;
+        }
+      }
       c.distant = !near && (d <= reach || (c.silhouette && outline));
       for (const m of c.near) m.visible = near && d <= reach;
       for (const m of c.far) m.visible = c.distant;

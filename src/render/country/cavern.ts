@@ -4,14 +4,18 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lerp, smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
-import { SEABED_Y } from '../../world/constants';
+import { SEABED_Y, WATER_Y } from '../../world/constants';
 import {
-  CAVERN_BOX, CAVERN_TUNNEL, CAVERN_STEP as STEP, cavernBank, cavernCrest, cavernEdge, cavernLip, cavernSoffit,
+  CAVERN_BOX, CAVERN_TUNNEL, CAVERN_STEP as STEP, cavernBank, cavernCrest, cavernEdge, cavernLip, cavernGround, cavernSoffit,
 } from '../../world/country/cavern';
+import { PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
+import { highlineEdge } from '../../world/country/highline';
 import type { CityLayout } from '../../world/layout';
 import { GeoBuilder } from '../geo';
 import type { Overhangs } from '../overhangs';
+import { buildCrags } from './crags';
 import { crownSurface, distantMountain, mountainMaterial, mountainShelter, paintHighline } from './alpine';
+import { boulders, rockMaterial } from './hills';
 import type { CountryView } from './index';
 import { Slope } from './slope';
 
@@ -277,7 +281,25 @@ if (worn > 0.0) {
 }
 `;
 
+/** Broken stone along the foot of the promenade across the reach, in the water off its wall. */
+function promenadeStones(view: CountryView): void {
+  const rng = new Rng(6173), rocks: PassRock[] = [];
+  const ground = (x: number, z: number) => view.world.baseGround(x, z);
+  for (let x = -3330; x < -3090; x += rng.range(0.7, 1.5)) {
+    for (let z = -62; z < 60; z += 0.5) {
+      if (ground(x, z) < -0.3 || ground(x, z) > 0.6 || ground(x, z - 1.5) > -2.5) continue;
+      for (const out of [rng.range(0.1, 0.9), rng.range(1.4, 3.2)]) {
+        const size = out < 1 ? rng.range(0.7, 1.3) : rng.range(0.5, 1.1);
+        rocks.push({ x, z: z - out - 0.3 * size, y: WATER_Y + (out < 1 ? 0.1 : -0.35) + rng.range(-0.12, 0.12), size, yaw: rng.range(0, 6.28), variant: rng.int(0, PASS_ROCK_VARIANTS - 1), tint: rng.range(0.5, 1) });
+      }
+      break;
+    }
+  }
+  if (rocks.length) view.add(boulders(rocks, 1), rockMaterial(view), { name: 'reach-riprap' });
+}
+
 export function buildCavern(view: CountryView): void {
+  promenadeStones(view);
   cavernCover(view.city.overhangs);
   const mat = mountainMaterial(view, true);
   const before = mat.onBeforeCompile.bind(mat);
@@ -306,4 +328,14 @@ outgoingLight = mix(outgoingLight, outgoingLight * 0.58 + 0.9 * bounce + 0.09 * 
   near.name = far.name = 'cathedral-reach';
   near.castShadow = true;
   view.addCell(CAVERN_BOX, [near], [far], true);
+  buildCrags(view, {
+    box: CAVERN_BOX, ground: cavernGround, seed: 73009,
+    clear(x, z) {
+      // The two mouths keep their own lips.
+      const mouth = x > passage.minX - 8 && x < passage.maxX + 8 ? Math.abs(cavernEdge(x, z)) - 9 : 99;
+      const road = highlineEdge(x, z);
+      return Math.min(mouth, road > 14 ? 99 : road);
+    },
+    shade: (x, y, z) => mountainShelter(x, y, z, crownSurface),
+  }, mat);
 }
