@@ -3,9 +3,8 @@ import * as THREE from 'three';
 import { CURB_H, SEABED_Y } from '../../world/constants';
 import { frameAt } from '../../world/frame';
 import { harbourBuildings } from '../../world/country/harbour';
-import { DOWNTOWN_PARKING, MOTOR_COURTS, DOWNTOWN_BLOCKS, DOWNTOWN_JUNCTIONS, DOWNTOWN_RIM, QUAY, margins, cityRoadDistance, onDowntown } from '../../world/country/downtown';
+import { DOWNTOWN_PARKING, MOTOR_COURTS, DOWNTOWN_BLOCKS, DOWNTOWN_JUNCTIONS, DOWNTOWN_RIM, QUAY, margins, cityRoadDistance } from '../../world/country/downtown';
 import { slab, wall } from './quaySlabs';
-import { boxC } from './parts';
 import { buildCedarStalls } from './cedarStalls';
 import { rectRange, setGroundAttribute, type GroundSurfaces } from '../city/surfaces';
 import { addPavement, FIRST, kerbFaces, pave } from './westPaving';
@@ -25,6 +24,7 @@ import { buildHarbourWalk } from './harbourWalk';
 import { buildCapstan } from './capstan';
 import { buildMariner } from './mariner';
 import { buildSteamClock } from './steamClock';
+import { buildPavementIron } from './streetPieces';
 import { buildWestSkyline } from './westSkyline';
 import { buildWindward } from './windward';
 import { buildPender } from './pender';
@@ -114,14 +114,7 @@ export function buildHarbour(view: CountryView): void {
   buildSounding(view);
   buildPender(view);
   buildCedarStalls(view);
-  const wells = new GeoBuilder(true);
-  for (const p of view.world.layout.props)
-    if (p.kind === 'tree' && onDowntown(p.x, p.z)) {
-      boxC(wells, p.x - 0.74, CURB_H, p.z - 0.74, p.x + 0.74, CURB_H + 0.018, p.z + 0.74, [0.087, 0.057, 0.038]);
-    }
-  view.add(wells.build(), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }), {
-    name: 'cedar-tree-wells',
-  });
+  buildPavementIron(view);
   buildRavenHead(view);
   buildInlet(view);
   buildWestCity(view);

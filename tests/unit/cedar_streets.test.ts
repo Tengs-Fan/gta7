@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { Sim } from '../../src/sim/sim';
 import { pavementCells } from '../../src/sim/pavements';
+import { frameAt, localX, localZ, worldX, worldZ } from '../../src/world/frame';
+import { PIECE } from '../../src/world/country/streetFurniture';
 import { CURB_H } from '../../src/world/constants';
 import { cityRoadDistance, onDowntown, DOWNTOWN_RIM } from '../../src/world/country/downtown';
 import { inSecondCity } from '../../src/world/country/westCity';
@@ -63,5 +65,43 @@ describe('the second city', () => {
     }
     expect(n).toBeGreaterThan(2000);
     tops.dispose();
+  });
+
+  it('furnishes the pavements without standing in a road, a walking line, a door, a stall or another thing', () => {
+    const pieces = w.streetFurniture;
+    expect(pieces.length).toBeGreaterThan(1200);
+    expect(pieces.length).toBeLessThan(3500);
+    const sim = new Sim({ world: w, seed: 7, police: false });
+    const markers = sim.interactions.markers.filter((m) => inSecondCity(m.x, m.z));
+    expect(markers.length).toBeGreaterThan(3);
+    for (const p of pieces) {
+      const { hx, hz } = PIECE[p.kind];
+      const f = frameAt(0, 0, p.x, p.z, p.rot);
+      const at = `${p.kind} ${p.x.toFixed(1)},${p.z.toFixed(1)}`;
+      for (const [u, v] of [[0, 0], [hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]] as const) {
+        const [x, z] = [worldX(f, u, v), worldZ(f, u, v)];
+        expect(w.isOnRoad(x, z), at).toBe(false);
+        expect(w.waterDepth(x, z), at).toBeLessThan(0);
+        expect(w.groundHeight(x, z), at).toBeCloseTo(CURB_H, 1);
+        for (const m of markers) expect(Math.hypot(m.x - x, m.z - z), at).toBeGreaterThan(1.9);
+      }
+    }
+    // A person fits past each: nobody's line of walking runs through one.
+    const hit: string[] = [];
+    for (const n of w.walk.nodes) for (const e of n.edges) {
+      const m = w.walk.nodes[e.to]!;
+      if (e.to < n.id || !inSecondCity(n.x, n.z)) continue;
+      const l = Math.hypot(m.x - n.x, m.z - n.z);
+      for (let d = 0; d <= l; d += 0.5) {
+        const [x, z] = [n.x + ((m.x - n.x) * d) / l, n.z + ((m.z - n.z) * d) / l];
+        for (const p of pieces) {
+          if (Math.abs(p.x - x) > 4 || Math.abs(p.z - z) > 4) continue;
+          const g = frameAt(0, 0, p.x, p.z, p.rot);
+          const { hx, hz } = PIECE[p.kind];
+          if (Math.hypot(Math.max(0, Math.abs(localX(g, x, z)) - hx), Math.max(0, Math.abs(localZ(g, x, z)) - hz)) < 0.7) hit.push(`${p.kind} ${p.x},${p.z}`);
+        }
+      }
+    }
+    expect([...new Set(hit)]).toEqual([]);
   });
 });

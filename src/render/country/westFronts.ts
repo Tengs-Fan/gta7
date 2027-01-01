@@ -144,6 +144,7 @@ export class StreetKit {
     const { shopMaterials } = view.city;
     for (const [kind, g] of this.walls) view.add(g.build(), wallMaterial(view.city, kind), { shadow: true, name: `${name}-${kind}` });
     const { trim, glass, signs } = shopMaterials!;
+    if (!this.shops.trim.near.vertexCount) return;
     view.addLod(this.shops.trim, trim, `${name}-fronts`);
     view.addLod(this.shops.fine, trim, `${name}-fittings`);
     view.addLod(this.shops.covers, trim, `${name}-awnings`, true);

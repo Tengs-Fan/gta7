@@ -9,6 +9,9 @@ import { radialTexture } from '../textures/misc';
 import type { CountryView } from './index';
 import { boxC, face, type V } from './parts';
 import { LAMP_ROWS, LAMP_SPACING } from './paddlers';
+import { withGrime } from '../city/shopKit';
+import { hashInts } from '../../world/layout';
+import { brickOf, StreetKit, weathered } from './westFronts';
 import { ARCADE_SIGN, BRICK, GATE_PANEL, PENDER_PAINT, RECEIVER_PANEL, SIDE_PANEL, banner, fascia, goods, menu, penderArt, region, sash, wallPrint } from './penderArt';
 
 const paper: RGB = [1, 1, 1], amber: RGB = [1, 0.48, 0.08], coral: RGB = [0.91, 0.084, 0.02];
@@ -17,6 +20,10 @@ const brass: RGB = [0.78, 0.42, 0.074], cream: RGB = [0.74, 0.63, 0.46], granite
 const charcoal: RGB = [0.041, 0.038, 0.035], up: V = [0, 1, 0];
 const coats: RGB[] = [[0.52, 0.25, 0.18], [0.75, 0.60, 0.37], [0.31, 0.13, 0.1], [0.17, 0.33, 0.29], [0.7, 0.52, 0.36]];
 type Panel = ReturnType<typeof fascia>;
+/** What the street kit puts in each shop's window (westFronts.ts WINDOW), by the order of PENDER_SHOPS. */
+const TRADES = ['bakery', 'records', 'plants', 'coffee', 'market', 'noodles', 'books', 'vintage', 'optical', 'market', 'print', ''];
+/** The top of the shop fronts and the foot of the brickwork over them (m), and how far back the kit's doorways reach. */
+const FRONT_TOP = 4.72, WALL_FOOT = 4.86, DOORWAY = 1.6;
 
 class Pender {
   readonly shell = new GeoBuilder(true, false, 'no-uv');
@@ -24,8 +31,52 @@ class Pender {
   readonly silk = new GeoBuilder(true, false, 'no-uv');
   readonly light = new GeoBuilder(true);
 
+  constructor(private readonly kit: StreetKit | null) {}
+
   stand(f: Frame) {
     for (const g of [this.shell, this.print, this.silk, this.light]) g.stand(f);
+    this.kit?.stand(f);
+  }
+
+  /** The brick of a shop-house on its four sides, its real shop front and its name on a painted board (with the kit). */
+  house(b: Shop, r: number, d: number, h: number, paint: RGB) {
+    const kit = this.kit!, id = b.index, club = b === PADDLERS, g = this.shell;
+    const { kind, color } = brickOf([[1.05, 0.72, 0.6], [1.35, 1.25, 1.05], [0.7, 0.5, 0.42], [1, 0.9, 0.85], [1.3, 1.1, 0.9]][id % 5] as unknown as RGB);
+    const seed = hashInts(id, 0x9e4d), top = h - 0.55;
+    kit.wall(kind, [-r, -0.02], [r, -0.02], WALL_FOOT, top, seed, color, b.floors);
+    if (id < 9) kit.wall(kind, [r, -d], [-r, -d], WALL_FOOT, top, seed ^ 0x51, color, b.floors);
+    else kit.wall(kind, [r, -d], [-r, -d], 12.03, top, seed ^ 0x51, color);
+    const [west, east] = [[0, 3, 5, 7, 9].includes(id), [2, 4, 6, 8, 11].includes(id)];
+    for (const s of [-1, 1]) {
+      const x = s * r;
+      const [p, q]: [readonly [number, number], readonly [number, number]] = s > 0 ? [[x, -0.02], [x, -d]] : [[x, -d], [x, -0.02]];
+      if (s === -b.side ? west : east) kit.wall(kind, p, q, WALL_FOOT, top, seed ^ (s + 9), color, b.floors);
+      else kit.blank(kind, p, q, WALL_FOOT, top, color);
+      if (!club && !this.arcade(id, s, b)) kit.blank(kind, p, q, 0, WALL_FOOT, color);
+      if (this.arcade(id, s, b)) {
+        // Both walls of the walk-through are shops from end to end.
+        const n = 3, run = (d - 0.5) / n;
+        for (let k = 0; k < n; k++) {
+          const at = (t: number) => (s > 0 ? -0.25 - t : -d + 0.25 + t);
+          const u = x - s * 0.16;
+          kit.shop({ ax: u, az: at(run * k + 0.1), bx: u, bz: at(run * (k + 1) - 0.1), y0: CURB_H, y1: 4.1, gap: 1, seed: hashInts(seed, s, k) }, null, seed + s, k, false);
+        }
+        for (let k = 0; k <= n; k++) boxC(g, x - s * 0.13 - 0.15, 0, -d + 0.25 + run * k - 0.13, x - s * 0.13 + 0.15, 4.2, -d + 0.25 + run * k + 0.13, paint);
+        boxC(g, x - 0.28, 4.1, -d, x + 0.06, WALL_FOOT, -0.02, paint, true);
+      }
+    }
+    if (club) return;
+    kit.shop({ ax: -r + 0.3, az: -0.16, bx: r - 0.3, bz: -0.16, y0: CURB_H, y1: FRONT_TOP, gap: 1, seed }, TRADES[id]!, seed, 0, id % 3 !== 1 && id !== 0 && id !== 3);
+    for (const s of [-1, 1]) boxC(g, s * (r - 0.15) - 0.15, 0, -DOORWAY, s * (r - 0.15) + 0.15, WALL_FOOT, 0.02, paint);
+    boxC(g, -r, FRONT_TOP, -0.5, r, WALL_FOOT, 0.06, paint, true);
+    const half = Math.min(2.9, r - 0.45), high = (half * 2 * 112) / 512;
+    boxC(g, -half - 0.06, 4.1 - high / 2 - 0.05, -0.1, half + 0.06, 4.1 + high / 2 + 0.05, 0.09, scaleRgb(paint, 0.6), true);
+    this.sign(fascia(id), 0, 4.1 - high / 2, 0.1, half * 2, high);
+  }
+
+  /** Whether a shop's side (1 its own right) opens on the arcade. */
+  arcade(id: number, s: number, b: Shop): boolean {
+    return (s === -b.side ? [3, 7] : [2, 6]).includes(id);
   }
 
   // Local +z is the outward normal of the shop. Signs are readable from either side.
@@ -166,16 +217,27 @@ class Pender {
     const g = this.shell, w = b.maxX - b.minX, d = b.maxZ - b.minZ, h = shopTop(b);
     const r = w / 2, id = b.index;
     const color = new THREE.Color(PENDER_PAINT[id]!);
-    const paint: RGB = [color.r, color.g, color.b];
-    const stone = coats[id % coats.length]!, trim = id % 3 === 1 ? green : cream;
+    const kit = this.kit;
+    const worn = (c: RGB) => (kit ? weathered(c, 0.78) : c);
+    const paint = worn([color.r, color.g, color.b]);
+    const stone = coats[id % coats.length]!, trim = worn(id % 3 === 1 ? green : cream);
     const windows = w < 9 ? 3 : 4;
     // Keep all ground floor openings behind the piers. Reveal the shelf backs
     // through the front, with a mullion, sill and lintel in front of the glass.
     const club = b === PADDLERS;
-    boxC(g, -r, club ? CLUB_TOP : 0, -d, r, h - 0.54, -0.41, scaleRgb(stone, 0.64), club);
+    if (kit) {
+      // A dark core behind the brick: the sun must not shine through the rooms, and a doorway must have a back.
+      const [l, e] = [-1, 1].map((s) => s * (this.arcade(id, s, b) ? r - DOORWAY : r - 0.05));
+      if (!club) boxC(g, l!, 0, -d + 0.05, e!, WALL_FOOT, -DOORWAY, charcoal);
+      boxC(g, -r + 0.05, club ? CLUB_TOP : 4.2, -d + 0.05, r - 0.05, h - 0.54, -0.07, charcoal, true);
+      this.house(b, r, d, h, paint);
+    } else {
+      boxC(g, -r, club ? CLUB_TOP : 0, -d, r, h - 0.54, -0.41, scaleRgb(stone, 0.64), club);
+      this.sign(BRICK, 0, 4.72, -0.065, w, h - 4.72, 1, stone);
+    }
     if (club) this.clubhouse();
-    this.sign(BRICK, 0, 4.72, -0.065, w, h - 4.72, 1, stone);
     for (let j = 0; j <= windows; j++) {
+      if (kit && !club) break;
       if (club && j === 2) continue;
       const x = w * (j / windows - 0.5);
       boxC(g, Math.max(-r, x - 0.095), 0.1, -0.46, Math.min(r, x + 0.095), 3.48, 0, paint);
@@ -193,12 +255,14 @@ class Pender {
       }
       boxC(this.silk, u - span / 2 + 0.13, 3.17, -0.15, u + span / 2 - 0.13, 3.26, -0.013, amber);
     }
-    boxC(g, -r, 3.32, -0.43, r, 4.86, 0.083, paint, true);
-    this.sign(fascia(id), 0, 3.38, 0.092, Math.min(7.8, w - 0.25), 1.41);
+    if (!kit || club) {
+      boxC(g, -r, 3.32, -0.43, r, 4.86, 0.083, paint, true);
+      this.sign(fascia(id), 0, 3.38, 0.092, Math.min(7.8, w - 0.25), 1.41);
+    }
     for (let j = 0; j < b.floors; j++) {
       const y = 5.33 + 3.12 * j;
       boxC(g, -r, y - 0.39, -0.48, r, y - 0.18, 0.13, trim, true);
-      for (let i = 0; i < windows; i++) {
+      for (let i = 0; i < windows && !kit; i++) {
         const x = w * ((i + 0.5) / windows - 0.5), lit = (i * 3 + j * 5 + id * 7) % 11;
         boxC(g, x - 0.72, y + 0.1, -0.12, x + 0.72, y + 2.35, 0.025, trim);
         this.sign(sash(lit % 4), x, y + 0.16, 0.035, 1.24, 2.11);
@@ -236,7 +300,7 @@ class Pender {
     // Dress the street corners and both walls of the walk-through arcade.
     for (const s of [-1, 1]) {
       const x = s * (r + 0.008);
-      for (let j = 0; j < b.floors; j++) {
+      for (let j = 0; j < b.floors && !kit; j++) {
         const bottom = 4.95 + j * 3.12;
         for (let k = 0; k < 3; k++) {
           const a = -d * k / 3, z = -d * (k + 1) / 3;
@@ -247,7 +311,7 @@ class Pender {
       if (!(west ? [0, 3, 5, 7, 9] : [2, 4, 6, 8, 11]).includes(id)) continue;
       const u = x + s * 0.015;
       // Side windows, sill stones and downpipes facing the lane or the water.
-      for (let j = 0; j < b.floors; j++) {
+      for (let j = 0; j < b.floors && !kit; j++) {
         const y = 5.46 + 3.12 * j;
         for (let k = 1; k < 4; k++) {
           const z = -d * k / 4;
@@ -264,6 +328,7 @@ class Pender {
         for (const k of [0.31, 0.41, 0.51, 0.61]) boxC(g, u - 0.052, 1.8, -d * k - 0.32, u + 0.052, 2.15, -d * k + 0.32, charcoal);
         continue;
       }
+      if (kit) continue;
       for (let k = 0; k < 4; k++) {
         const z = -d * (k + 0.5) / 4, u = x + 0.02 * s;
         face(this.print, [u, 0.74, z + 1.51 * s], [u, 0.74, z - 1.51 * s],
@@ -280,7 +345,7 @@ class Pender {
       this.sign(wallPrint(b.minX, b.maxX), 0, 0.75, -d - 0.026, w, 11.1, -1);
       boxC(g, -r, 0.14, -d - 0.12, r, 0.79, -d, granite);
       boxC(g, -r, 11.82, -d - 0.15, r, 12.03, -d + 0.12, cream, true);
-      if (id === 10) for (let j = 0; j < 4; j++) this.sign(sash(j), j * 2.5 - 3.75, 13.11, -d - 0.018, 1.26, 2.05, -1);
+      if (id === 10 && !kit) for (let j = 0; j < 4; j++) this.sign(sash(j), j * 2.5 - 3.75, 13.11, -d - 0.018, 1.26, 2.05, -1);
       for (const side of [-1, 1]) {
         const x = side * w * 0.34;
         boxC(g, x - 0.11, 11.93, -d - 0.61, x + 0.11, 12.03, -d, charcoal, true);
@@ -368,13 +433,18 @@ class Pender {
 }
 
 export function buildPender(view: CountryView) {
-  const p = new Pender();
+  const kit = StreetKit.of(view);
+  const p = new Pender(kit);
   p.gate();
   for (const shop of PENDER_SHOPS) p.shop(shop);
   p.court();
   for (let i = 0; i < PENDER_CAFE.length; i++) p.cafe(i);
-  view.add(p.shell.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.79 }),
+  const shell = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.79 });
+  // Lacquer and enamel that have stood by the sea: blotched, streaked and dirty at the foot.
+  if (kit) withGrime(shell, 'grime');
+  view.add(p.shell.build(), shell,
     { name: 'pender', split: false, shadow: true });
+  kit?.finish(view, 'pender');
   const [map, emissiveMap] = penderArt(), glow = radialTexture(r => (1 - r * r) ** 3, 64);
   view.city.kitTextures.push(map, emissiveMap, glow);
   const signs = new THREE.MeshStandardMaterial({ map, emissiveMap, vertexColors: true, emissive: 0xfff8ef, emissiveIntensity: 0 });

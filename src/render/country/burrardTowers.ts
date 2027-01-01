@@ -3,7 +3,8 @@
 // the ground is inside its footprint, from GROUND_Y to the building's own height: tower bodies are set back for their
 // balconies, shop fronts behind their piers. Only awnings, canopies and hanging signs reach over the pavement, 2.7 m up or
 // more, and collide with nothing. A shop's window is a shallow room: its far wall, its goods, its boards and ceiling.
-// Six materials in all: the glass and the brick, whose windows light up with the city's (CityMaterials.facadeWalls), as do
+// On hardware the walls and the shop fronts come from Saint-Azur's street kit instead (westFronts.ts).
+// Without it, six materials in all: the glass and the brick, whose windows light up with the city's (CityMaterials.facadeWalls), as do
 // the shops' rooms and hanging signs (harbourWindows.ts); an atlas of name boards and a white band for the vertex-coloured
 // trim, lit with the city's signs; and, on hardware, the shop panes' sheen and the light they throw on the pavement.
 
@@ -140,7 +141,7 @@ const COATS: Partial<Record<ShopId, Coat>> = {
 /** The podiums' skins in turn, each in three tones. */
 const SKINS: ReadonlyArray<{ skin: Skin; walls: readonly [RGB, RGB, RGB]; trim: RGB }> = [
   { skin: 'seam', walls: [lin('#3f5a60'), lin('#8a4f38'), lin('#4a4d52')], trim: lin('#2c3236') },
-  { skin: 'slats', walls: [lin('#b0713f'), lin('#8f5a35'), lin('#c08a55')], trim: lin('#30343a') },
+  { skin: 'slats', walls: [lin('#8a6a4e'), lin('#735641'), lin('#94785c')], trim: lin('#30343a') },
   { skin: 'stone', walls: [lin('#cfc8b8'), lin('#a9aeac'), lin('#c9b494')], trim: lin('#e4e1d6') },
   { skin: 'brick', walls: [[0.72, 0.66, 0.68], [1.25, 1.1, 0.94], [0.95, 0.75, 0.66]], trim: lin('#c9c2b2') },
 ];

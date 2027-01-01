@@ -1,6 +1,7 @@
 // Southbank. Three timber spans under standing-seam copper and a four-faced harbour clock.
 // A single sheet for both the building and its merchants. The hall and counter lights use
 // the same vertex lighting as Lantern Lane, with no individual WebGL lights.
+import { weathered } from './westFronts';
 import * as THREE from 'three';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
@@ -21,9 +22,10 @@ const PAVE = CURB_H + 0.014;
 const white: RGB = [1, 1, 1];
 const iron: RGB = [0.029, 0.056, 0.058], zinc: RGB = [0.24, 0.27, 0.27];
 const gold: RGB = [0.68, 0.39, 0.105], straw: RGB = [0.92, 0.75, 0.46];
-const red: RGB = [0.67, 0.087, 0.04], pine: RGB = [0.024, 0.16, 0.14];
-const jade: RGB = [0.115, 0.395, 0.317], teal: RGB = [0.052, 0.252, 0.204];
-const cedar: RGB = [0.54, 0.265, 0.117], oak: RGB = [0.287, 0.156, 0.086];
+const red = weathered([0.67, 0.087, 0.04], 0.75), pine = weathered([0.024, 0.16, 0.14]);
+// The roofs' copper has gone dull and the posts' cedar silver.
+const jade = weathered([0.095, 0.25, 0.2], 0.55), teal = weathered([0.052, 0.19, 0.155], 0.6);
+const cedar = weathered([0.36, 0.2, 0.11], 0.62), oak = weathered([0.287, 0.156, 0.086], 0.75);
 const bone: RGB = [0.88, 0.81, 0.615], lamp: RGB = [1, 0.74, 0.39];
 type Tile = readonly [x: number, y: number, width: number, height: number];
 const W = 2048, H = 1024;
@@ -704,7 +706,7 @@ function square(g: GeoBuilder): void {
     const x = minX + w * i, z = minZ + h * j;
     const rim = i === 0 || j === 0 || i === 29 || j === 19;
     const aisle = i === 14 || i === 15 || j === 9 || j === 10;
-    const color: RGB = rim ? [0.68, 0.51, 0.47] : aisle ? [1.03, 1.08, 1.06] : [0.8, 0.84, 0.84];
+    const color: RGB = rim ? [0.6, 0.51, 0.47] : aisle ? [1.03, 1.08, 1.06] : [0.8, 0.84, 0.84];
     face(g, [x, PAVE, z], [x + w, PAVE, z], [x + w, PAVE, z + h], [x, PAVE, z + h],
       over, scaleRgb(color, rng.range(0.96, 1.03)), paving);
   }
