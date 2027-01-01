@@ -18,21 +18,17 @@ import { bikeTouchdown, stepBike } from './bikePhysics';
 import { stepBoat } from './boatPhysics';
 import type { Vehicle } from './entities';
 import { STREETCAR_DOORS, streetcarFront, type VehicleSpec } from './specs';
+import { handlingOf, stepTyres, type TyreInput } from './tyres';
 
 export const VEHICLE_GRAVITY = 17;
-/**
- * The handbrake drift (AI and police drivers only hold the handbrake once they are all but stopped, so it is the
- * player's): above DRIFT_MIN_SPEED a car on the handbrake gets DRIFT_YAW_ASSIST times its yaw target, fading out as the slip angle
- * passes DRIFT_SLIP (over DRIFT_SLIP_SOFT more), lateral grip DRIFT_GRIP of its own, DRIFT_FRICTION of drag instead
- * of the locked-wheel stop, and DRIFT_CARRY of the sideways speed it scrubs off back as forward speed.
- */
+/** AI and police drivers only hold the handbrake once they are slower than this (m/s): above it, it is a player's slide (tyres.ts). */
 export const DRIFT_MIN_SPEED = 8;
-export const DRIFT_YAW_ASSIST = 1.35;
-export const DRIFT_SLIP = 0.4;
-export const DRIFT_SLIP_SOFT = 0.25;
-export const DRIFT_GRIP = 0.8;
-export const DRIFT_FRICTION = 3;
-export const DRIFT_CARRY = 0.35;
+/** The drag (m/s^2) of the handbrake at a crawl, and of the two locked rear wheels at speed, when the car slides on. */
+const HANDBRAKE = 7.5;
+const HANDBRAKE_SLIDE = 3.5;
+/** What a soaked road takes off a player's grip and brakes. */
+const WET_GRIP = 0.14;
+const WET_BRAKE = 0.1;
 
 /** The speed (m/s) at which a car's steering limit has halved (see steerLimit). */
 export const STEER_FADE = 15;
@@ -63,6 +59,8 @@ const AIR_DRAG_SPEED = 35;
 export interface VehiclePhysicsHost {
   world: StaticWorld;
   vehicles: Vehicle[];
+  /** How wet the roads are (0..1). */
+  readonly wet?: number;
   /**
    * `otherRammed`: `other` was closing in faster than `v`, i.e. it drove into `v` (not the other way round).
    * (nx, nz): the contact normal pushing `v` out of the contact, i.e. into its body (absent for ledge hits).
@@ -77,6 +75,8 @@ export interface VehiclePhysicsHost {
 
 /** Sliding speed along a contact (m/s) above which a vehicle scrapes (sparks). */
 export const SCRAPE_SPEED = 4;
+
+const tyreIn: TyreInput = { forward: 0, left: 0, yaw: 0, steer: 0, grip: 0, throttle: 0, brake: 0, handbrake: false };
 
 const contact: Contact = makeContact();
 const obbA: OBB = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
@@ -423,11 +423,13 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
   const throttle = canDrive ? clamp(c.throttle, 0, 1) : 0;
   const brake = canDrive ? clamp(c.brake, 0, 1) : 0;
   const handbrake = canDrive ? c.handbrake : false;
+  // A person at the wheel of a car: its tyres slip and slide (tyres.ts). The AI drivers' aim is set on the plainer model below.
+  const byHand = canDrive && !v.ai && s.class === 'car' && !v.toppled;
 
   // Steering wheel position follows input; returns to centre faster than it turns.
   const steerIn = canDrive ? clamp(c.steer, -1, 1) : 0;
   const steerRate = Math.abs(steerIn) > Math.abs(v.steer) && Math.sign(steerIn) === Math.sign(v.steer || steerIn) ? 4.2 : 7.5;
-  v.steer = moveTowards(v.steer, steerIn, steerRate * dt);
+  v.steer = moveTowards(v.steer, steerIn, steerRate * (byHand ? handlingOf(s).wheel : 1) * dt);
 
   const oldX = v.pos.x;
   const oldZ = v.pos.z;
@@ -467,9 +469,6 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
   let fx = Math.sin(v.heading);
   let fz = Math.cos(v.heading);
   let vF = v.vel.x * fx + v.vel.z * fz;
-  // The handbrake drift (a car at speed, on the ground): see DRIFT_*.
-  const drift = handbrake && !v.airborne && s.class === 'car' && Math.abs(vF) > DRIFT_MIN_SPEED;
-  const slipNow = drift ? Math.atan2(v.vel.x * -fz + v.vel.z * fx, Math.abs(vF)) : 0;
   const tyres = flatTyreEffect(v);
   const loose = v.loose > 0;
   // Wet needles and scree take grip away progressively beyond the alpine roads.
@@ -490,6 +489,31 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     }
   }
 
+  // --- Slip (a player's car at speed: the share of the plain model below that it takes over) ---
+  let sliding = 0;
+  let slipLeft = 0;
+  let slipForward = 0;
+  let slipOver = 0;
+  const wetness = byHand ? (host.wet ?? 0) : 0;
+  if (byHand && !v.airborne) {
+    const wade = clamp((WATER_Y - v.pos.y) / SINK_DEPTH, 0, 1);
+    const i = tyreIn;
+    i.forward = vF;
+    i.left = v.vel.x * fz - v.vel.z * fx;
+    i.yaw = v.angVel;
+    i.steer = -v.steer * steerLimit(s, Math.abs(vF));
+    i.grip = s.grip * v.tune.grip * tyres.grip * surface * (1 - 0.4 * wade) * (loose ? JOLT_GRIP : 1) * (1 - WET_GRIP * wetness);
+    i.throttle = throttle;
+    i.brake = vF > 0.5 ? brake : 0;
+    i.handbrake = handbrake;
+    const t = stepTyres(s, i);
+    sliding = t.share;
+    slipLeft = t.left;
+    slipForward = t.forward;
+    slipOver = t.slip;
+    if (sliding > 0) v.angVel += (t.yaw + tyres.pull) * sliding * dt;
+  }
+
   if (!v.airborne) {
     // --- Yaw (kinematic bicycle model limited by tyre grip) ---
     const speedAbs = Math.abs(vF);
@@ -499,16 +523,9 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     let yawTarget = (vF * Math.tan(delta)) / wheelbase + tyres.pull * Math.min(1, speedAbs / 12);
     const gripLimit = ((handbrake ? 2.0 : 1.12) * s.grip * v.tune.grip * tyres.grip * surface) / Math.max(speedAbs, 2.5);
     yawTarget = clamp(yawTarget, -gripLimit, gripLimit);
-    if (drift) {
-      // Yaw assist into the slide, easing off as the slip angle passes DRIFT_SLIP so the tail does not swing all the
-      // way round (slip and yaw share a sign: turning left, heading gains on the velocity, which falls to its right).
-      yawTarget *= DRIFT_YAW_ASSIST;
-      const over = clamp((Math.abs(slipNow) - DRIFT_SLIP) / DRIFT_SLIP_SOFT, 0, 1);
-      if (Math.sign(yawTarget) === Math.sign(slipNow)) yawTarget *= 1 - over;
-    }
     if (v.destroyed || v.flipped || v.toppled) yawTarget = 0;
     const resp = (handbrake ? 5.5 : 9) * (loose ? JOLT_YAW : 1);
-    v.angVel += (yawTarget - v.angVel) * Math.min(1, resp * dt);
+    v.angVel += (yawTarget - v.angVel) * Math.min(1, resp * dt) * (1 - sliding);
   } else {
     v.angVel *= Math.exp(-0.4 * dt);
   }
@@ -546,7 +563,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     }
     if (brake > 0.01) {
       if (vF > 0.5) {
-        accel -= brake * s.brake * v.tune.brake;
+        accel -= brake * s.brake * v.tune.brake * (1 - WET_BRAKE * wetness);
         v.braking = true;
       } else {
         accel -= brake * s.accel * v.tune.accel * engine * 0.65 * Math.max(0, 1 - (-vF / s.reverseSpeed) ** 2);
@@ -564,7 +581,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     let friction = 0.35 + 0.012 * Math.abs(vF);
     if (throttle < 0.01 && brake < 0.01) friction += ENGINE_BRAKE;
     if (!hasDriver) friction += 5.5; // parked: handbrake on
-    if (handbrake) friction += drift ? DRIFT_FRICTION : 7.5;
+    if (handbrake) friction += HANDBRAKE + (HANDBRAKE_SLIDE - HANDBRAKE) * sliding;
     if (v.destroyed || v.flipped || v.toppled) friction += 9;
     if (loose) friction *= JOLT_DRAG;
     friction += tyres.drag;
@@ -573,17 +590,21 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     vF = moveTowards(vF, 0, friction * dt);
 
     // --- Lateral grip ---
-    const grip = v.tune.grip * (drift ? s.grip * DRIFT_GRIP : handbrake ? s.grip * 0.3 : v.destroyed || v.flipped || v.toppled ? s.grip * 1.5 : s.grip * tyres.grip) * (1 - 0.4 * wade) * (loose ? JOLT_GRIP : 1) * surface;
+    const grip = v.tune.grip * (handbrake ? s.grip * 0.3 : v.destroyed || v.flipped || v.toppled ? s.grip * 1.5 : s.grip * tyres.grip) * (1 - 0.4 * wade) * (loose ? JOLT_GRIP : 1) * surface;
     const skidLat = Math.abs(vR);
-    const vR0 = vR;
-    // A tyre pulls sideways only as it slips: with a player at the wheel a car up to speed runs up to SLIP_PEAK off its
-    // nose before the tyres give all they have (everyone else's keeps to its line: the drivers' aim is set on it).
-    const slips = !drift && !handbrake && s.class === 'car' && !!v.driver?.isPlayer ? clamp((Math.abs(vF) - SLIP_FROM) / SLIP_FROM, 0, 1) : 0;
-    const hold = slips > 0 ? 1 - slips * (1 - Math.min(1, Math.abs(vR) / (Math.abs(vF) * SLIP_PEAK))) : 1;
-    vR = moveTowards(vR, 0, grip * hold * dt);
-    // Drifting, the sliding rear wheels turn part of the sideways speed they scrub off into forward speed.
-    if (drift) vF += Math.sign(vF) * Math.abs(vR0 - vR) * DRIFT_CARRY;
-    const skidTarget = clamp((skidLat - 2.2) / 6, 0, 1) + (handbrake && Math.abs(vF) > 5 ? 0.6 : 0) + (v.braking && Math.abs(vF) > 12 && brake > 0.8 ? 0.35 : 0);
+    vR = moveTowards(vR, 0, grip * (1 - sliding) * dt);
+    if (sliding > 0) {
+      vR -= slipLeft * sliding * dt;
+      if (Math.abs(vF) > 1) vF += slipForward * sliding * dt;
+    }
+    let skidTarget = clamp((skidLat - 2.2) / 6, 0, 1) + (handbrake && Math.abs(vF) > 5 ? 0.6 : 0);
+    if (byHand) {
+      // The rubber sings as an axle comes up to its best and smokes well past it; so does a strong engine's, pulling away.
+      const spin = throttle > 0.9 && vF >= 0 ? handlingOf(s).power * 2.2 * (1 - smoothstep(3, 11, vF)) : 0;
+      skidTarget = Math.max((0.3 * smoothstep(0.85, 1.25, slipOver) + 0.7 * smoothstep(1.3, 3.2, slipOver)) * sliding, skidTarget * (1 - sliding), spin);
+      if (handbrake && v.speed > 5) skidTarget = Math.max(skidTarget, 0.6);
+    }
+    if (v.braking && Math.abs(vF) > 12 && brake > 0.8) skidTarget += 0.35;
     // Tyres sliding under water neither squeal nor smoke nor leave marks (all three follow v.skid).
     v.skid = damp(v.skid, clamp(skidTarget, 0, 1) * clamp(1 - wade * 10, 0, 1), 10, dt);
   } else {
@@ -678,8 +699,11 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     }
     // Visual pitch from the terrain slope (ramps), settle roll/pitch otherwise.
     if (!v.flipped) {
-      const hf = world.groundHeight(v.pos.x + fx * v.halfL * 0.8, v.pos.z + fz * v.halfL * 0.8, level);
-      const hb = world.groundHeight(v.pos.x - fx * v.halfL * 0.8, v.pos.z - fz * v.halfL * 0.8, level);
+      let hf = world.groundHeight(v.pos.x + fx * v.halfL * 0.8, v.pos.z + fz * v.halfL * 0.8, level);
+      let hb = world.groundHeight(v.pos.x - fx * v.halfL * 0.8, v.pos.z - fz * v.halfL * 0.8, level);
+      // Out over the end of a ramp the nose carries on the way the rest of it climbs, instead of bowing into the drop first.
+      if (hf < v.pos.y - 0.4 && hb > v.pos.y - 0.9) hf = 2 * v.pos.y - Math.min(hb, v.pos.y);
+      else if (hb < v.pos.y - 0.9 && hf > v.pos.y - 0.4) hb = 2 * v.pos.y - Math.min(hf, v.pos.y);
       const slope = Math.atan2(hf - hb, v.halfL * 1.6);
       v.pitch = dampAngle(v.pitch, clamp(slope, -0.6, 0.6), 12, dt);
       v.roll = dampAngle(v.roll, 0, 8, dt);
@@ -860,10 +884,6 @@ function jolt(v: Vehicle, dv: number): void {
   if (dv > JOLT_FROM && v.spec.class === 'car') v.loose = Math.max(v.loose, Math.min(JOLT_MAX, (dv - JOLT_FROM) * 0.13));
 }
 
-/** From SLIP_FROM m/s, in full at twice that, a player's car slips up to this far off its nose (rad, as a tangent) before its tyres are at their limit. */
-const SLIP_FROM = 8;
-const SLIP_PEAK = 0.085;
-
 function resolveStatic(v: Vehicle, ct: Contact, host: VehiclePhysicsHost): void {
   v.pos.x += ct.nx * (ct.depth + 0.001);
   v.pos.z += ct.nz * (ct.depth + 0.001);
@@ -901,6 +921,59 @@ function resolveStatic(v: Vehicle, ct: Contact, host: VehiclePhysicsHost): void 
   if (dv > 1.5) host.onVehicleImpact(v, null, dv, ct.px, ct.pz, false, ct.nx, ct.nz);
 }
 
+/** Two faces this much out of true (m, over an end or a side) meet at a corner; squarer ones along more of their overlap. */
+const SQUARE = 0.35;
+/** A car's corners are round: two that overlap by less than this (m) along their faces glance off, the more the less they do, by up to GLANCE rad. */
+const ROUND = 0.8;
+const GLANCE = 1.25;
+const edgeA = { lo: 0, hi: 0 };
+const edgeB = { lo: 0, hi: 0 };
+
+/** The stretch along the tangent (-nz, nx) of the end or side of `o` that faces (nx, nz): a point for a corner, all of it for a square face. */
+function facingEdge(o: OBB, nx: number, nz: number, out: { lo: number; hi: number }): void {
+  const fx = Math.sin(o.h);
+  const fz = Math.cos(o.h);
+  // Along the box and across it: how far each reaches towards the normal, and along the tangent.
+  const fn = fx * nx + fz * nz;
+  const sn = fz * nx - fx * nz;
+  const ft = -fx * nz + fz * nx;
+  const st = -fz * nz - fx * nx;
+  const sf = fn >= 0 ? o.hl : -o.hl;
+  const ss = sn >= 0 ? o.hw : -o.hw;
+  const t = o.z * nx - o.x * nz;
+  const corner = t + sf * ft + ss * st;
+  // The other end of the face that looks along the normal the most.
+  const end = Math.abs(fn) * o.hl <= Math.abs(sn) * o.hw ? { back: 2 * o.hl * Math.abs(fn), to: -2 * sf * ft } : { back: 2 * o.hw * Math.abs(sn), to: -2 * ss * st };
+  const far = corner + end.to * Math.max(0, 1 - end.back / SQUARE);
+  out.lo = Math.min(corner, far);
+  out.hi = Math.max(corner, far);
+}
+
+/**
+ * Moves the contact of `a` and `b` along their touching faces to the middle of the stretch they share: a car that catches
+ * half of another's nose is hit there, not in the middle of its own, and both are turned by it.
+ */
+function centreContact(a: OBB, b: OBB, ct: Contact): void {
+  facingEdge(a, -ct.nx, -ct.nz, edgeA);
+  facingEdge(b, ct.nx, ct.nz, edgeB);
+  // (Both tangents the same way: a's was taken for the opposite normal.)
+  const lo = Math.max(-edgeA.hi, edgeB.lo);
+  const hi = Math.min(-edgeA.lo, edgeB.hi);
+  const n = ct.px * ct.nx + ct.pz * ct.nz;
+  const t = (lo + hi) / 2;
+  ct.px = ct.nx * n - ct.nz * t;
+  ct.pz = ct.nz * n + ct.nx * t;
+  const shared = hi - lo;
+  if (shared <= 0 || shared >= ROUND || Math.min(edgeA.hi - edgeA.lo, edgeB.hi - edgeB.lo) < ROUND) return;
+  const turn = (1 - shared / ROUND) * GLANCE;
+  const c = Math.cos(turn);
+  const sn = Math.sin(turn) * (edgeB.lo + edgeB.hi + edgeA.lo + edgeA.hi > 0 ? -1 : 1);
+  const nx = ct.nx * c - ct.nz * sn;
+  ct.nz = ct.nz * c + ct.nx * sn;
+  ct.nx = nx;
+  ct.depth = Math.min(ct.depth / c, shared / Math.max(1e-3, Math.abs(sn)));
+}
+
 /** Each vehicle's bounding radius for the current collideVehicles call, by index (reused between calls). */
 let pairRadius = new Float64Array(64);
 
@@ -935,6 +1008,7 @@ export function collideVehicles(vehicles: Vehicle[], host: VehiclePhysicsHost): 
       vehicleObb(a, obbA);
       vehicleObb(b, obbB);
       if (!obbVsObb(obbA, obbB, contact)) continue;
+      centreContact(obbA, obbB, contact);
       resolvePair(a, b, contact, host);
     }
   }
@@ -996,7 +1070,8 @@ function resolvePair(a: Vehicle, b: Vehicle, ct: Contact, host: VehiclePhysicsHo
   // Who drove into whom: each car's own speed towards the other (the normal points from b to a).
   const closingA = -(a.vel.x * ct.nx + a.vel.z * ct.nz);
   const closingB = b.vel.x * ct.nx + b.vel.z * ct.nz;
-  const e = 0.25;
+  // Bumpers spring back from a nudge; metal that folds does not.
+  const e = clamp(0.3 + 0.013 * vn, 0.15, 0.28);
   const rna = paz * ct.nx - pax * ct.nz;
   const rnb = pbz * ct.nx - pbx * ct.nz;
   const j = (-(1 + e) * vn) / (wa + wb + (rna * rna) / ia + (rnb * rnb) / ib);

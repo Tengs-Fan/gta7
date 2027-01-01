@@ -5103,7 +5103,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     // Leaning back against the seat, head tipped forward to look ahead.
     // (Ducking he goes down beside the wheel, over towards the seat next to him, his chin on his chest.)
     const duck = smoothstep(0, 1, low) * (1 - up);
-    S.body.copy(vrot).multiply(S.rot2.makeRotationZ(side * (0.8 * duck * (layout.seatX === 0 ? 0 : 1) - 0.35 * up))).multiply(S.rot2.makeRotationX(lerp(-seat.recline * (1 - up), 0.85, duck)));
+    // (Thrown forward into his belt as it brakes or hits, and outward in a turn.)
+    const drawn = drawnView(v);
+    const thrown = (1 - up) * (1 - duck);
+    S.body.copy(vrot).multiply(S.rot2.makeRotationZ(side * (0.8 * duck * (layout.seatX === 0 ? 0 : 1) - 0.35 * up) + (drawn?.throwZ ?? 0) * thrown)).multiply(S.rot2.makeRotationX(lerp(-seat.recline * (1 - up), 0.85, duck) + (drawn?.throwX ?? 0) * thrown));
     this.torso(c, P, lerp(seat.recline * 0.8 * (1 - up), 0.45, duck));
     this.shoulders(c, P);
     // Thighs along the seat, under the waistline; shins and shoes are down in the footwell, out of sight.

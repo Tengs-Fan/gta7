@@ -789,7 +789,7 @@ describe('drivers and passengers', () => {
     const after = seatedPoints(cv, view);
     // Instance matrices are float32 and the car is ~600 m from the origin: equal to a millimetre.
     for (let i = 0; i < after.length; i++) expect(after[i]!.distanceTo(before[i]!)).toBeLessThan(1e-3);
-    // Braking hard dips the body on its springs: the riders go with it, keeping their place in the cabin.
+    // Braking hard dips the body on its springs: the riders go with it, thrown a few centimetres forward in their seats.
     v.forwardSpeed = 20;
     view.sync(v, 1 / 60, 0, 0);
     for (let i = 0; i < 40; i++) {
@@ -799,7 +799,11 @@ describe('drivers and passengers', () => {
     expect(Math.abs(view.group.rotation.x + v.pitch)).toBeGreaterThan(0.01);
     cv.sync([driver, passenger], v.pos.x + 8, v.pos.z, 1 / 60);
     const leaned = seatedPoints(cv, view);
-    for (let i = 0; i < leaned.length; i++) expect(leaned[i]!.distanceTo(before[i]!)).toBeLessThan(1e-3);
+    for (let i = 0; i < leaned.length; i++) {
+      expect(leaned[i]!.distanceTo(before[i]!)).toBeLessThan(0.12);
+      expect(leaned[i]!.z).toBeGreaterThan(before[i]!.z - 1e-3);
+      expect(box.containsPoint(leaned[i]!)).toBe(true);
+    }
   });
 
   // Cars: bikes and boats have no roof (their riders: w1_vehicle_views.test.ts).
