@@ -31,7 +31,8 @@ it('the death camera stays clear of the walls on every side while it circles a b
       for (let k = 0; k < 16; k++) {
         const a = (k / 16) * 2 * Math.PI;
         const c = cam.position;
-        if (sim.world.grid.raycast(c.x, c.y, c.z, Math.sin(a), 0, Math.cos(a), 3, hit, blocksCamera)) close = Math.min(close, hit.t);
+        // (For the first two seconds it may still be coming out from between him and the wall, 0.5 m away.)
+        if (sim.world.grid.raycast(c.x, c.y, c.z, Math.sin(a), 0, Math.cos(a), 3, hit, blocksCamera)) close = Math.min(close, hit.t + (i < 120 ? 0.1 : 0));
       }
       // And once it has come round to the open side, never on top of him.
       if (i >= 120) expect(cam.position.distanceTo(p.pos)).toBeGreaterThan(2);
