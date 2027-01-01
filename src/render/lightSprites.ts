@@ -617,6 +617,8 @@ export class LightSprites {
         if (field) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', '#define GTA7_NO_SPOTS\n#include <lights_fragment_begin>');
         else if (pale) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', paleLights(pale));
       };
+      // (One may have been handed to the driver already: see GameRenderer.surveyTitle.)
+      mat.needsUpdate = true;
       mat.customProgramCacheKey = () => `${prevKey()}|gta7-headlights${field ? '-field' : pale ? `-pale${pale.day}-${pale.lamps}` : ''}`;
     }
   }

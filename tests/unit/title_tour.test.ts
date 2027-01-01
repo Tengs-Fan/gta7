@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { TitleTour, VIEWS, SHOT_SECONDS } from '../../src/render/titleTour';
+import { FADE_SECONDS, TitleTour, VIEWS, SHOT_SECONDS } from '../../src/render/titleTour';
 import { Sim } from '../../src/sim/sim';
 
 describe('the title tour', () => {
@@ -18,6 +18,17 @@ describe('the title tour', () => {
     tour.change(1);
     expect(tour.index).toBe(1);
     expect(tour.elapsed).toBe(0);
+  });
+
+  it('waits before the end of a shot, not yet fading, while shaders are being built', () => {
+    const tour = new TitleTour();
+    tour.stay = true;
+    for (let i = 0; i < 60 * 30; i++) tour.tick(1 / 60);
+    expect(tour.index).toBe(0);
+    expect(SHOT_SECONDS - tour.elapsed).toBeGreaterThanOrEqual(FADE_SECONDS);
+    tour.stay = false;
+    for (let i = 0; i < 60; i++) tour.tick(1 / 60);
+    expect(tour.index).toBe(1);
   });
 
   it('keeps each dolly clear of the ground and the first few metres of the view clear of walls', () => {

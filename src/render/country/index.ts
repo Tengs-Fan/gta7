@@ -170,40 +170,49 @@ export class CountryView {
     this.group.name = 'country';
     this.moving.name = 'country-moving';
     this.group.add(this.moving);
-    buildCountryGround(this);
-    buildCountryRoads(this);
-    buildBridge(this);
     this.building = this.finish(wind, sea);
     if (!inSteps) while (!this.building.next().done);
   }
 
   private *finish(wind: WindUniforms, sea?: SeaUniforms): Generator<number, void> {
     const { world, city } = this;
+    yield 0;
+    buildCountryGround(this);
+    yield 0.07;
+    buildCountryRoads(this);
+    buildBridge(this);
     yield 0.12;
     if (world.layout.plan.name === 'lakefront') {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
-      buildHarbour(this);
+      for (const _ of buildHarbour(this)) yield 0.22;
+      yield 0.33;
       this.animated.push(buildClubhouse(this));
       yield 0.43;
       this.animated.push(buildMeridian(this));
       this.animated.push(buildWestPlaza(this), buildLakeMail(this), buildMailRound(this), buildCountryLetters(this));
+      yield 0.47;
       buildPilotRock(this);
       this.animated.push(buildPilotLight(this));
       if (sea) this.animated.push(buildPilotOrcas(this, sea));
+      yield 0.5;
       buildAlpine(this);
       buildCrown(this);
+      yield 0.56;
       buildOpalRock(this);
       this.animated.push(buildGrotto(this));
       buildFallsBridge(this);
       this.animated.push(buildFallsSigns(this));
       if (sea) buildOpalFalls(this, sea);
+      yield 0.6;
       buildCavern(this);
       this.animated.push(buildHighline(this), buildKestrelTrail(this), buildKestrelDeck(this), buildMountainSafety(this), buildKestrelLodge(this, LODGE.x, LODGE.z, LODGE.y));
+      yield 0.63;
       this.lodgeFire = new LodgeFire(this);
       this.cliff = new CliffView(wind);
       this.moving.add(this.cliff.group);
       this.tracks = new KestrelTracks();
       this.moving.add(this.tracks.mesh);
+      yield 0.66;
       this.animated.push(buildKestrelCounter(this), buildSkyTram(this), buildKestrelPoster(this, POSTER_FRAME, TRAM_STOPS[0].y), buildHall(this));
       this.animated.push(buildPassWatch(this));
       const maps = city.materials.facadeWalls.slice(wall).flatMap(facadeTexturesOf);
@@ -217,9 +226,11 @@ export class CountryView {
     this.stone = rockMaterial(this);
     this.reflectors = new Reflectors(this);
     buildPoles(this);
+    yield 0.72;
     this.farms = new FarmsView(this);
     this.fields = new FieldsView(this, wind);
     this.life = new CountryLife(this);
+    yield 0.78;
     this.valley = new ValleyView(this, wind);
     this.ranch = new RanchView(this);
     this.valley.lit.push(this.farms.material);
@@ -227,6 +238,7 @@ export class CountryView {
     // as the county's porches do: its deck and step are ground a car comes up to.
     const attractions = city.group.getObjectByName('attractions') as THREE.Mesh;
     this.valley.lit.push(attractions.material as THREE.MeshStandardMaterial);
+    yield 0.82;
     const kit = new PlacesKit();
     this.animated.push(buildTown(this, kit));
     this.animated.push(buildServiceBays(this));
@@ -237,10 +249,12 @@ export class CountryView {
     this.animated.push(buildOddities(this, kit));
     kit.finish(this);
     // Lake Collines and Pinewood: a kit of their own (their signs and windows need their own atlas), as the farms have.
+    yield 0.87;
     const lakeKit = new PlacesKit();
     this.animated.push(buildLake(this, lakeKit, wind));
     // The verges' tufts share the wildflowers' cards; upright and pale by the roads, they take the headlights by the
     // crops' rule, wildflowers and all (lightSprites.ts lightGround).
+    yield 0.91;
     this.flowers = buildWoods(this, lakeKit, wind);
     this.fields.crops.push(this.flowers as THREE.MeshStandardMaterial);
     if (world.layout.plan.name === 'lakefront') {
@@ -251,8 +265,10 @@ export class CountryView {
     const lakeMaterial = lakeKit.finish(this);
     this.valley.lit.push(lakeMaterial);
     if (world.layout.plan.name === 'lakefront') this.animated.push(hangJuniperBell(this, lakeKit, lakeMaterial));
+    yield 0.95;
     buildShoreThings(this, wind);
     this.camp = new Campfire(this);
+    yield 0.98;
     this.meadow = new Meadow(this, this.landMap, wind);
     this.moving.add(this.meadow.group);
     if (this.meadow.material) this.fields.crops.push(this.meadow.material);

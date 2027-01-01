@@ -53,6 +53,7 @@ import { parkMapData } from './city/parkMap';
 import { shoreLand, type ShorePiece } from './city/shoreLand';
 import { skyNoise, billowCube } from './skyNoise';
 import { ShaderQueue } from './shaderQueue';
+import { TitleTour } from './titleTour';
 import { ViewSurvey } from './viewSurvey';
 import { CrowdView } from './crowd';
 import { pushOut } from './people/solid';
@@ -147,11 +148,11 @@ export interface RenderSettings {
 const ROOM_EYE = 3;
 /**
  * Compiling ahead: how long the loading bar stands still at a time and how many programs the driver is given to work at
- * meanwhile, a few, so that it is never idle and nothing else asked of it waits long; and how long a frame of the running
- * game may take over it.
+ * meanwhile, a few, so that it is never idle and nothing else asked of it waits long (more while the page is busy with
+ * the country for a second at a time); and how long a frame of the running game may take over it.
  */
 const SHADER_SLICE_MS = 30;
-const SHADERS_AHEAD = { parallel: 32, serial: 4 };
+const SHADERS_AHEAD = { parallel: 32, serial: 4, building: 12 };
 const SHADERS_IN_PLAY = { parallel: 4, serial: 1 };
 const SHADER_FRAME_MS = 2;
 const SMOKE_CONDITION = 0.45;
@@ -503,15 +504,6 @@ export class GameRenderer {
     // Without half-float targets there is no environment map (three's PMREM needs them).
     this.env = new Environment(this.scene, this.renderer, { hdr: this.hdr, software: this.software });
     if (canyon) this.env.setCanyon(canyon);
-    this.env.setShore(world, settings.early?.water);
-    setPilings(this.env.sea, world.layout.decks.filter((d) => !d.bridge && !d.dirt));
-    this.effects.foam.bindSea(this.env.sea);
-    this.effects.wakes.bindSea(this.env.sea);
-    this.pool.bindSea(this.env.sea);
-    this.cameraCtl.bindSea(this.env.sea);
-    this.crowd.bindSea(this.env.sea);
-    this.crowd.bindGround((x, z) => world.groundHeight(x, z), pushOut(world));
-    this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.shaders = new ShaderQueue(this.renderer, this.scene, this.cameraCtl.camera, this.hdr);
     this.survey = new ViewSurvey(this.renderer, this.scene, this.cameraCtl.camera, this.shaders);
@@ -525,6 +517,16 @@ export class GameRenderer {
   /** The long part of the constructor. Its owner may draw the loading bar between two steps. */
   private *build(canvas: HTMLCanvasElement, world: StaticWorld, settings: RenderSettings, chunk: number, field: WallField | null): Generator<number, void> {
     yield 0;
+    this.env.setShore(world, settings.early?.water);
+    setPilings(this.env.sea, world.layout.decks.filter((d) => !d.bridge && !d.dirt));
+    this.effects.foam.bindSea(this.env.sea);
+    this.effects.wakes.bindSea(this.env.sea);
+    this.pool.bindSea(this.env.sea);
+    this.cameraCtl.bindSea(this.env.sea);
+    this.crowd.bindSea(this.env.sea);
+    this.crowd.bindGround((x, z) => world.groundHeight(x, z), pushOut(world));
+    this.pool.bindGround(world);
+    yield 0;
     this.city = new CityView(world, chunk, this.software, this.renderer.capabilities.maxTextures, true, settings.early?.shore);
     for (const done of this.city.building) yield 0.15 * done;
     if (this.canyon) this.city.buildingU.streetMap = { value: this.canyon.map };
@@ -536,10 +538,12 @@ export class GameRenderer {
       if (landed) this.onTreeLanding?.(crown.x, crown.y, crown.z, tree.scale);
     };
     this.city.wind = this.props.windUniforms;
+    yield 0.152;
     this.streetLighting = new StreetLighting(world);
     this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
     this.sites = new SiteView(world, this.city.overhangs);
     if (this.wallField && field) shadePavement(this.wallField, field, this.city.overhangs, world.eastElm.values());
+    yield 0.154;
     this.turbines = new TurbineView(world);
     this.turbines.foam.bindSea(this.env.sea);
     this.offshore = new OffshoreView(world);
@@ -560,27 +564,20 @@ export class GameRenderer {
       this.scene.add(this.juniper.ship);
       this.softwareMaterials?.apply(this.juniper.ship);
     }
-    yield 0.2;
-    this.country = new CountryView(world, this.city, this.props.windUniforms, this.software, this.env.sea, this.props.roadside, true);
-    this.country.clubTuning = () => this.clubTuning?.();
-    for (const done of this.country.building) yield 0.2 + 0.08 * done;
-    this.cameraCtl.lookout.head = this.country.moving.getObjectByName('kestrel-scope-head');
-    this.cameraCtl.lookout.opalHead = this.country.moving.getObjectByName('opal-scope-head');
-    this.cameraCtl.lookout.ram = this.country.cliff?.herd.target;
-    yield 0.28;
+    yield 0.156;
     // Auto-updating an identity root forces every static child to multiply its world
     // matrix again on every draw. Moving children still update their own matrices.
-    for (const root of [this.scene, this.city.group, this.country.group, this.props.group]) root.matrixAutoUpdate = false;
-    this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.country.group, this.carSheet.mesh);
+    for (const root of [this.scene, this.city.group, this.props.group]) root.matrixAutoUpdate = false;
+    this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.carSheet.mesh);
     // The headlights light the ground in its own shading: every road, pavement, lawn, beach and track, and the crop fields and their plants held under a limit (the software tier paints them).
     // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.
+    const fronts = this.city.materials.storefront;
+    const paved = new Set([...this.city.wet.materials, ...this.city.ground.materials, ...(fronts ? [fronts] : []), ...this.city.lit.things]);
+    const leaves = [...this.city.lit.leaves];
     if (!this.software) {
-      const fronts = this.city.materials.storefront;
-      this.lightSprites.lightGround(new Set([...this.city.wet.materials, ...this.city.ground.materials, ...(fronts ? [fronts] : []), ...this.city.lit.things]));
-      this.lightSprites.lightGround([...this.country.fields.ground, ...this.country.fields.crops, ...this.city.lit.leaves], true);
-      this.lightSprites.lightGround(this.country.valley.lit);
+      this.lightSprites.lightGround(paved);
+      this.lightSprites.lightGround(leaves, true);
     }
-    this.softwareMaterials?.apply(this.country.group);
     this.softwareMaterials?.apply(this.monorail.group);
     this.softwareMaterials?.apply(this.sites.group);
     this.softwareMaterials?.apply(this.turbines.group);
@@ -595,12 +592,7 @@ export class GameRenderer {
     this.softwareMaterials?.apply(this.props.group);
     this.softwareMaterials?.apply(this.crowd.group);
     this.softwareMaterials?.apply(this.throwView.group);
-    this.cover = buildCoverMap(world, COVER_CELL, this.city.overhangs);
-    this.crowd.rainCover = this.cover;
-    this.rain = new Rain(this.cover, this.lightSprites.headlights);
-    if (world.eastElm.size) this.runoff = new ElmRunoff(world.eastElm.values(), this.city.overhangs, this.rain);
-    this.scene.add(this.rain.mesh);
-    this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
+    // (Before any of its programs is built: they take these uniforms over.)
     this.city.wet.mirror(this.lightSprites.wetLights, this.env.sea);
 
     // After the sun (added by Environment), so three orders the cascade second among the shadowed directional lights.
@@ -622,14 +614,59 @@ export class GameRenderer {
     canvas.addEventListener('webglcontextlost', this.onContextLost);
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
+    yield 0.157;
     this.setQuality(settings.quality);
     this.resize();
+    yield 0.158;
     // Bake the environment map first, so the warm-up compiles the env-mapped variants that are drawn.
     this.env.update(17.5, new THREE.Vector3(), this.cameraCtl.camera, 0, this.renderer);
+    yield 0.159;
+    this.surveyTitle();
+    yield 0.16;
+    this.country = new CountryView(world, this.city, this.props.windUniforms, this.software, this.env.sea, this.props.roadside, true);
+    this.country.clubTuning = () => this.clubTuning?.();
+    for (const done of this.country.building) {
+      if (this.survey.done()) this.shaders.run(SHADER_SLICE_MS, SHADERS_AHEAD.building, true);
+      yield 0.16 + 0.14 * done;
+    }
+    this.cameraCtl.lookout.head = this.country.moving.getObjectByName('kestrel-scope-head');
+    this.cameraCtl.lookout.opalHead = this.country.moving.getObjectByName('opal-scope-head');
+    this.cameraCtl.lookout.ram = this.country.cliff?.herd.target;
+    this.country.group.matrixAutoUpdate = false;
+    this.scene.add(this.country.group);
+    if (!this.software) {
+      const { wet, ground, lit } = this.city;
+      this.lightSprites.lightGround(new Set([...wet.materials, ...ground.materials, ...lit.things].filter((m) => !paved.has(m))));
+      this.lightSprites.lightGround([...this.country.fields.ground, ...this.country.fields.crops, ...[...lit.leaves].filter((m) => !leaves.includes(m))], true);
+      this.lightSprites.lightGround(this.country.valley.lit);
+    }
+    this.softwareMaterials?.apply(this.country.group);
+    this.cover = buildCoverMap(world, COVER_CELL, this.city.overhangs);
+    this.crowd.rainCover = this.cover;
+    this.rain = new Rain(this.cover, this.lightSprites.headlights);
+    if (world.eastElm.size) this.runoff = new ElmRunoff(world.eastElm.values(), this.city.overhangs, this.rain);
+    this.scene.add(this.rain.mesh);
+    this.city.wet.setCover(this.rain.cover, this.rain.coverRect);
+
+    // Once more, for what the country brought.
+    this.setQuality(settings.quality);
     yield 0.32;
     this.cameraCtl.toTitle();
     this.warmup();
     this.warmedUp = true;
+  }
+
+  /**
+   * The city stands and the country is still to be built, which takes seconds: meanwhile the driver can build what the title
+   * shows of the city. It is asked for again, with its people and cars, before the title is drawn (prepare).
+   */
+  private surveyTitle(): void {
+    if (!this.inSteps || this.world.layout.plan.name !== 'lakefront') return;
+    for (const o of this.scene.children) this.shaders.add(o);
+    new TitleTour().frame(this.cameraCtl.camera);
+    this.cameraCtl.camera.updateMatrixWorld();
+    this.scene.updateMatrixWorld();
+    this.survey.start();
   }
 
   /** How much of what the next picture needs is there, 0 to 1. Below 1 (a new place, a change of quality) nothing is drawn: see prepare. */
@@ -692,7 +729,7 @@ export class GameRenderer {
    * triangles a frame at night, about as many as everything else, for shadows of kerbside things the occlusion grounds.
    */
   private withoutStatics(draw: () => void): void {
-    const statics = [this.city.group, this.props.group, this.country.group, this.sites.group, this.turbines.group, this.offshore.group, this.monorail.group];
+    const statics = [this.city.group, this.props.group, this.sites.group, this.turbines.group, this.offshore.group, this.monorail.group, ...(this.country ? [this.country.group] : [])];
     const shown = statics.map((g) => g.visible);
     for (const g of statics) g.visible = false;
     try {
@@ -901,7 +938,7 @@ export class GameRenderer {
     this.props.setWindEnabled(!this.software && q !== 'low');
     this.props.setDetail(!this.software && q === 'high');
     setVehicleDetail(!this.software && q === 'high');
-    this.country.setTier(this.software ? 'software' : q);
+    this.country?.setTier(this.software ? 'software' : q);
     // Dynamic lights: on 'few' the sources stay hidden and feed the pool (see syncLightPool).
     // The number of visible lights only changes here, so shaders are not rebuilt during play.
     this.collectPointSources();
@@ -913,7 +950,7 @@ export class GameRenderer {
     this.headlight.visible = t.headlight;
     this.floods.light.visible = !this.software && t.pointLights === 'few';
     this.monorail.setGlow(t.railGlow);
-    this.rain.setCount(this.software ? SOFTWARE_RAIN_DROPS : t.rainDrops);
+    this.rain?.setCount(this.software ? SOFTWARE_RAIN_DROPS : t.rainDrops);
     this.city.wet.setMode(t.wetGround);
     this.lightSprites.wetLimit = t.pointLights === 'all' ? WET_LIGHTS : t.pointLights === 'few' ? 10 : 8;
     this.city.wet.uniforms.uWetReads.value = t.pointLights === 'all' ? STREET_READS : 2;
@@ -2078,6 +2115,7 @@ export class GameRenderer {
    */
   private readonly onContextRestored = (): void => {
     this.contextLost = false;
+    this.shaders.contextRestored();
     this.hookShadowMap();
     this.clearLocalReflections();
     this.env.contextRestored();

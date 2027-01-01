@@ -86,13 +86,19 @@ export class ShaderQueue {
     return this.wanted.size;
   }
 
+  /** Nothing waits any more. What the driver is at stays noted: what is added next may share its programs. */
   clear(): void {
     this.waiting.clear();
     this.wanted.clear();
-    this.sent = [];
-    this.finished = [];
     this.target?.dispose();
     this.target = null;
+  }
+
+  /** What the lost context was at is gone with it. */
+  contextRestored(): void {
+    this.clear();
+    this.sent = [];
+    this.finished = [];
   }
 
   /** Notes down everything drawn under `root` in the materials it wears now; what it wears later does not matter. */
@@ -220,7 +226,7 @@ export class ShaderQueue {
   private settle(): void {
     while (this.sent.length > 0 && this.done(this.sent[0]!)) {
       const { entry, programs } = this.sent.shift()!;
-      this.waiting.delete(entry.key);
+      if (this.waiting.get(entry.key) === entry) this.waiting.delete(entry.key);
       this.wanted.delete(entry);
       this.finished.push(...programs);
     }

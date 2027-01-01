@@ -157,7 +157,7 @@ const PATH_SLABS = 15;
 
 const centreOf = (ring: readonly P[]): [number, number] => [ring.reduce((s, p) => s + p.x, 0) / ring.length, ring.reduce((s, p) => s + p.z, 0) / ring.length];
 
-export function buildGround(view: CityView, shore = shoreLand(view.world)): void {
+export function* buildGround(view: CityView, shore = shoreLand(view.world)): Generator<void> {
   const layout = view.world.layout;
   const surfaces = view.ground;
   const walk = new Flats(surfaces.tile('kerb'));
@@ -232,6 +232,7 @@ export function buildGround(view: CityView, shore = shoreLand(view.world)): void
     paved.polygonOffsetUnits = -1;
     view.add(dock.build(), paved, { name: 'ground-docks' });
   }
+  yield;
   for (const blk of layout.blocks) {
     const line = kerbOf(blk);
     paveKerb(walk, line, y, true, blk.id);
@@ -243,6 +244,7 @@ export function buildGround(view: CityView, shore = shoreLand(view.world)): void
       if (!waterAt(layout, out.x, out.z)) kerbFace(curbs, line.at(s0), line.at(s1), s0, s1, y);
     }
   }
+  yield;
   for (const w of wedgesOf(layout)) {
     const tex = GROUND_TEX[w.kind];
     // The cemetery's lawn outside its wall is laid as the one inside.
@@ -275,12 +277,14 @@ export function buildGround(view: CityView, shore = shoreLand(view.world)): void
     }
   }
 
+  yield;
   // The kerbs of no block (the ring road's outer one, those along the bays and docks) and their pavements.
   outerKerbs(layout).kerbs.forEach(({ line, kind }, k) => {
     if (kind === 'bank') return;
     paveKerb(walk, line, y, false, layout.blocks.length + k);
     for (let i = 0; i + 1 < line.s.length; i++) kerbFace(curbs, line.at(line.s[i]!), line.at(line.s[i + 1]!), line.s[i]!, line.s[i + 1]!, y);
   });
+  yield;
   // What lies between them and the water: the promenade, the boardwalk, and lawns towards the rocks.
   const plaza = patch('plaza');
   const prom = new Flats(surfaces.tile(DETAIL.plaza), [['aGround', 4], ['aStrip', 4]]);

@@ -231,7 +231,11 @@ export function buildingTextures(view: CityView): THREE.Texture[] {
   return [...out];
 }
 
-export function buildBuildings(view: CityView): void {
+/** How many buildings are drawn before the page may draw itself. */
+const BUILDINGS_AT_ONCE = 120;
+
+/** Yields now and then: the whole takes a second or two. */
+export function* buildBuildings(view: CityView): Generator<void> {
   const layout = view.world.layout;
   const builders = new Map<FacadeStyle, GeoBuilder>();
   for (const s of STYLES) builders.set(s, new GeoBuilder(true, true));
@@ -292,7 +296,9 @@ export function buildBuildings(view: CityView): void {
     standSpots(view.planters, from.planters, f);
   };
 
+  let drawn = 0;
   for (const b of layout.buildings) {
+    if (++drawn % BUILDINGS_AT_ONCE === 0) yield;
     // The county's other buildings are drawn by its own code (Dry Creek's stores: town.ts; the valley's winery and ranch house: valley.ts).
     if (b.district === 'country' && !farmhouses.has(b.id)) continue;
     // The Azur Bowl is drawn as a stadium, its name on its cornice (setPieces.ts), over the box the sim makes of it.
@@ -529,6 +535,7 @@ export function buildBuildings(view: CityView): void {
     lights.pools.push({ cls: 'lamp', x, y: view.world.groundHeight(worldX(g.frame, x + n[0] * 2, z + n[1] * 2), worldZ(g.frame, x + n[0] * 2, z + n[1] * 2)) + 0.03, z, nx: n[0], nz: n[1], w: w + 2, reach: 6, seed: 0, color: [0.22, 0.23, 0.25] });
     standing(g.frame, from);
   }
+  yield;
   const nu = view.nightU;
   const bu = view.buildingU;
   addEastElmLighting(view, lights.halos, lights.pools);

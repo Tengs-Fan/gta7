@@ -5,10 +5,13 @@
 import * as THREE from 'three';
 import type { Entry, ShaderQueue } from './shaderQueue';
 
+/** How far outside its box the wind or a step may take a thing, in metres. */
+const SWAY = 0.5;
+
 /** The size of the picture asked about: what fills none of its pixels can come a moment later. */
 const WIDTH = 640;
 
-/** A vertex shader that puts a thing somewhere else than three would: the plain material would draw it in the wrong place. */
+/** A vertex shader that puts a thing somewhere else than three would: the plain material would draw it in the wrong place, so its box is asked about. */
 const MOVES = /\b(?:transformed|mvPosition|gl_Position)\b(?:\.\w+)?\s*[-+*/]?=(?!=)/;
 
 const LIB = (m: THREE.Material): { vertexShader: string; fragmentShader: string } | null =>
@@ -18,6 +21,10 @@ export class ViewSurvey {
   private readonly plain = new THREE.MeshBasicMaterial({ colorWrite: false, fog: false });
   /** The materials whose things the plain one draws where they stand. */
   private readonly still = new WeakMap<THREE.Material, boolean>();
+  private readonly box = new THREE.Mesh(new THREE.BoxGeometry(), this.plain);
+  private readonly bounds = new THREE.Box3();
+  private readonly eye = new THREE.Vector3();
+  private readonly inverse = new THREE.Matrix4();
   private target: THREE.WebGLRenderTarget | null = null;
   private asked = new Map<Entry, WebGLQuery[]>();
   /** 'depth': the solid things are drawn. 'ask': what waits is asked about. */
@@ -82,6 +89,7 @@ export class ViewSurvey {
 
   /** Whether all is answered; what is in sight is then wanted of the queue. */
   done(): boolean {
+    if (this.asked.size === 0) return true;
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     for (const [entry, queries] of this.asked) {
       while (queries.length > 0) {
@@ -106,6 +114,7 @@ export class ViewSurvey {
     this.drop();
     this.target?.dispose();
     this.plain.dispose();
+    this.box.geometry.dispose();
   }
 
   private drop(): void {
@@ -121,24 +130,47 @@ export class ViewSurvey {
     const { plain } = this;
     const entry = this.queue.entry(object, material);
     const moves = !this.still.get(material);
-    plain.side = material.side;
+    plain.side = moves ? THREE.DoubleSide : material.side;
     plain.depthTest = material.depthTest;
     if (this.pass === 'depth') {
       if (!moves && !material.transparent && material.depthWrite && !material.alphaTest && !material.alphaHash) this.draw(camera, scene, geometry, plain, object, group as never);
       return;
     }
-    if (!entry) return;
-    if (moves) {
+    if (!entry || geometry.drawRange.count === 0 || (object as THREE.InstancedMesh).count === 0) return;
+    if (moves && !this.boxOf(object, geometry, camera)) {
       this.queue.want(entry);
       return;
     }
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     const q = gl.createQuery()!;
     gl.beginQuery(gl.ANY_SAMPLES_PASSED, q);
-    this.draw(camera, scene, geometry, plain, object, group as never);
+    if (moves) this.draw(camera, scene, this.box.geometry, plain, this.box, null as never);
+    else this.draw(camera, scene, geometry, plain, object, group as never);
     gl.endQuery(gl.ANY_SAMPLES_PASSED);
     const list = this.asked.get(entry);
     if (list) list.push(q);
     else this.asked.set(entry, [q]);
+  }
+
+  /** Lays the box round `object`, if it has one that is trusted to hold it and the camera stands outside. */
+  private boxOf(object: THREE.Object3D, geometry: THREE.BufferGeometry, camera: THREE.Camera): boolean {
+    if (!object.frustumCulled || !(object instanceof THREE.Mesh) || object.material instanceof THREE.ShaderMaterial) return false;
+    const { bounds, box, eye } = this;
+    if (object instanceof THREE.InstancedMesh) {
+      // (Anew: its instances may have moved.)
+      object.computeBoundingBox();
+      bounds.copy(object.boundingBox!);
+    } else {
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      bounds.copy(geometry.boundingBox!);
+    }
+    eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(this.inverse.copy(object.matrixWorld).invert());
+    if (bounds.isEmpty() || bounds.expandByScalar(SWAY).containsPoint(eye)) return false;
+    bounds.getCenter(box.position);
+    bounds.getSize(box.scale);
+    box.updateMatrix();
+    box.matrixWorld.multiplyMatrices(object.matrixWorld, box.matrix);
+    box.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, box.matrixWorld);
+    return true;
   }
 }

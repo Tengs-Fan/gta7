@@ -52,7 +52,7 @@ function parking(view: CountryView, paint: GeoBuilder): void {
   }
 }
 
-export function buildHarbour(view: CountryView): void {
+export function* buildHarbour(view: CountryView): Generator<void> {
   const land = new GeoBuilder(false);
   slab(land, DOWNTOWN_RIM, 0);
   wall(land, DOWNTOWN_RIM, SEABED_Y);
@@ -94,11 +94,13 @@ export function buildHarbour(view: CountryView): void {
   planks.flat(-3838, -76, -3820, 78, CURB_H + 0.004, { kind: 'world', scale: 3 });
   planks.flat(QUAY.minX, 132, -3639, QUAY.maxZ, CURB_H + 0.004, { kind: 'world', scale: 3 });
   view.add(planks.build(), view.city.wet.patch(view.city.surface('wood')), { name: 'cedar-boardwalk', split: false });
+  yield;
   buildCedarGardens(view);
   buildStraitPark(view);
   buildSounding(view);
   buildPender(view);
   buildCedarStalls(view);
+  yield;
   const wells = new GeoBuilder(true);
   for (const p of view.world.layout.props)
     if (p.kind === 'tree' && onDowntown(p.x, p.z)) {
@@ -111,15 +113,18 @@ export function buildHarbour(view: CountryView): void {
   buildInlet(view);
   buildWestCity(view);
   buildRivetYard(view);
+  yield;
   buildNarrows(view);
   buildCedarPier(view);
   buildHarbourWalk(view);
   buildAnchorage(view);
+  yield;
   const walls = buildHarbourTowers(view, harbourBuildings);
   if (walls) {
     buildWestSkyline(view, walls);
     buildWindward(view, walls.glass);
   }
+  yield;
   buildLanternLane(view);
   buildSteamClock(view);
   buildCapstan(view);

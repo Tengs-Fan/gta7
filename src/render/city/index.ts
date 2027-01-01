@@ -46,7 +46,7 @@ export class CityView {
   readonly group = new THREE.Group();
   orbit?: THREE.Group;
   elmWindows?: ElmWindows;
-  readonly fourPhotos?: FourPhotos;
+  fourPhotos?: FourPhotos;
   readonly materials: CityMaterials = { facades: new Map(), facadeWalls: [], signs: [], prints: null, storefront: null, decor: null };
   /** The drawn main door of every building with one, by building id (a special's stands in front of its POI marker). */
   readonly entrances = new Map<number, Entrance>();
@@ -86,7 +86,15 @@ export class CityView {
     this.group.name = 'city';
     this.ground = new GroundSurfaces(software);
     if (software) this.buildingU.skyline.value = 0;
-    buildBuildings(this);
+    this.building = this.finish(shore);
+    if (!inSteps) while (!this.building.next().done);
+  }
+
+  private *finish(shore?: ShorePiece[]): Generator<number, void> {
+    const { world, software } = this;
+    yield 0;
+    for (const _ of buildBuildings(this)) yield 0.2;
+    yield 0.38;
     buildEastElm(this);
     const kitchen = world.eastElm.get('358:N:1');
     if (kitchen) {
@@ -94,21 +102,17 @@ export class CityView {
       this.kitTextures.push(this.fourPhotos.map);
       this.group.add(this.fourPhotos.board, this.fourPhotos.photo);
     }
-    this.building = this.finish(shore);
-    if (!inSteps) while (!this.building.next().done);
-  }
-
-  private *finish(shore?: ShorePiece[]): Generator<number, void> {
-    const { world, software } = this;
     yield 0.45;
-    buildGround(this, shore);
+    for (const _ of buildGround(this, shore)) yield 0.6;
     yield 0.77;
     buildRoads(this);
     buildRails(this);
     buildWires(this);
+    yield 0.83;
     buildCoast(this);
     buildQuays(this);
     buildStructures(this);
+    yield 0.9;
     buildSigns(this);
     this.hillSign = new HillSign(this);
     buildAttractionViews(this);

@@ -106,11 +106,29 @@ describe('the shader queue', () => {
     b.queue.run(1000, 1);
     expect(b.asked()).toBe(0);
     b.queue.clear();
+    b.queue.contextRestored();
     b.queue.add(mesh());
     b.queue.run(1000, 1);
     b.finish();
     expect(b.queue.run(1000, 1)).toBe(false);
     expect(b.asked()).toBe(1);
+  });
+
+  it.each([true, false])('noted down anew while the driver is at it, a material waits for the program it has already (beside the page: %s)', (parallel) => {
+    const b = bench(parallel);
+    const m = mesh();
+    b.queue.add(m);
+    b.queue.run(1000, 1);
+    b.queue.clear();
+    b.queue.add(m);
+    expect(b.queue.run(1000, 1)).toBe(true);
+    b.draw(m);
+    expect(b.drawn).toEqual([]);
+    b.finish();
+    expect(b.queue.run(1000, 1)).toBe(false);
+    expect(b.programs).toHaveLength(1);
+    b.draw(m);
+    expect(b.drawn).toEqual([m.material]);
   });
 
   it('compiles what a thing wore when it was noted down', () => {

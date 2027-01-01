@@ -118,6 +118,9 @@ async function boot(): Promise<void> {
 /** Resolves once the page has drawn. In a hidden tab, which draws nothing, soon after. */
 const paint = (): Promise<void> => new Promise((r) => (document.hidden ? setTimeout(r, 0) : requestAnimationFrame(() => setTimeout(r, 0))));
 
+/** How long the loading bar may stand still while the game is built, where its steps allow it. */
+const PAINT_EVERY_MS = 100;
+
 /** Building the game for longer than this, the loading screen says why. */
 const SLOW_BUILD_MS = 9000;
 /** A driver that has not seen the shaders takes its time over them, and Firefox builds them one after the other. */
@@ -129,10 +132,17 @@ async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: 
   const making = Game.makeParts(canvas, early);
   const since = performance.now();
   let made = making.next();
+  let painted = since;
   while (!made.done) {
+    // (Many steps are short: a picture after each would cost more than the steps.)
+    if (performance.now() - painted < PAINT_EVERY_MS) {
+      made = making.next();
+      continue;
+    }
     onProgress(made.value);
     if (performance.now() - since > SLOW_BUILD_MS) setLoadingNote(ui, SLOW_NOTE);
     await paint();
+    painted = performance.now();
     made = making.next();
   }
   const loading = ui.querySelector('.loading');
