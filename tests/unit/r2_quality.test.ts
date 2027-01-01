@@ -868,6 +868,8 @@ describe('WebGL context loss (renderer side)', () => {
     const refresh = vi.spyOn(Environment.prototype as unknown as { refreshEnv: () => void }, 'refreshEnv');
     r.render(DT, false);
     expect(refresh).not.toHaveBeenCalled(); // steady state: no re-bake
+    const contextRestored = vi.fn();
+    r.city.rooms = { contextRestored, update: () => {}, dispose: () => {} } as unknown as typeof r.city.rooms;
     const compiles = f.compiles;
 
     canvas.dispatchEvent(new Event('webglcontextlost'));
@@ -880,6 +882,7 @@ describe('WebGL context loss (renderer side)', () => {
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     expect(r.isContextLost).toBe(false);
     expect(f.compiles).toBe(compiles + 1);
+    expect(contextRestored).toHaveBeenCalledTimes(1); // the shops' looking glasses, drawn once each (room_reflection.test.ts)
     // The effects chain survives: three rebuilds its programs and targets on first use.
     expect(f.effects.map((e) => (e as object).constructor.name)).toEqual(['ContactShadows', 'AirPass', 'WaterMirrorPass', 'UnrealBloomPass', 'FinishPass']);
     r.render(DT, false);

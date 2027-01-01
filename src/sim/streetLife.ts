@@ -695,6 +695,7 @@ export class StreetLife {
     const [x, z] = [b.spotX + ix * inside, b.spotZ + iz * inside];
     const d = Math.hypot(x - c.pos.x, z - c.pos.z);
     b.modeTimer -= dt;
+    if (b.modeTimer > 0 && this.onWay(c, b, dt)) return;
     if (d > 0.2 && b.modeTimer > 0) {
       this.steer(c, x, z, Math.min(1.45 * b.speedMul, b.phase === TO_DOOR ? d2speed(d, 1.45) : 1.3), dt);
       return;
@@ -953,6 +954,7 @@ export class StreetLife {
         b.spotZ = d.z + d.nz * DOOR_OUT;
         b.spotYaw = Math.atan2(-d.nx, -d.nz);
         b.phase = TO_DOOR;
+        this.findWay(c, b);
         b.modeTimer = this.walkTime(c, b, b.spotX, b.spotZ) + 12;
         return true;
       }
@@ -961,6 +963,7 @@ export class StreetLife {
       if (p.kind === 'work' || !this.wanted(p) || hash01(sim.seed, SALT_POST, c.id, Math.round(p.x * 10), slot) >= POST_TAKE) continue;
       if (p.elm === 'coffee' && !c.appearance.wear && streetLoad(c.id, isWoman(c)).held === 'cup') continue;
       this.startPost(c, b, p);
+      this.findWay(c, b);
       b.waitTimer = -this.walkTime(c, b, p.x, p.z);
       return true;
     }
@@ -976,8 +979,26 @@ export class StreetLife {
     b.spotAct = 'none';
     b.phase = 0;
     b.modeTimer = lerp(SHOP_MIN, SHOP_MAX, hash01(this.sim.seed, SALT_SHOP, c.id, 1)) * (s.stall ? BUY_LONG : 1);
+    this.findWay(c, b);
     b.waitTimer = -this.walkTime(c, b, s.x, s.z);
     return true;
+  }
+
+  /** A bench, a bin or a garden wall on the straight way to his spot would stop him: along the pavement until he is level with it. */
+  private findWay(c: Character, b: PedBrain): void {
+    b.way = undefined;
+    if (this.open(c.pos.x, c.pos.z, b.spotX, b.spotZ)) return;
+    const { nodes } = this.sim.world.walk;
+    const [from, to] = [nodes[b.fromNode]!, nodes[b.toNode]!];
+    const [ex, ez] = [to.x - from.x, to.z - from.z];
+    const t = clamp(((b.spotX - from.x) * ex + (b.spotZ - from.z) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+    b.way = { x: from.x + ex * t, z: from.z + ez * t };
+  }
+
+  /** True while he is still on his way along the pavement to where he turns off for his spot. */
+  private onWay(c: Character, b: PedBrain, dt: number): boolean {
+    if (b.way && this.steer(c, b.way.x, b.way.z, 1.45 * b.speedMul, dt) < 0.6) b.way = undefined;
+    return !!b.way;
   }
 
   // ---------------------------------------------------------------------------
@@ -1039,6 +1060,7 @@ export class StreetLife {
 
   /** Whatever has taken someone from where he stood (a fright, a blow, his time being up), he is not leaning there any more. */
   leavePost(c: Character, b: PedBrain): void {
+    if (b.mode !== 'browse') b.way = undefined;
     if (b.elm && (b.mode !== 'browse' || c.state !== 'normal')) {
       this.sim.peds.elm?.endCoffee(b);
       b.elm = undefined;
@@ -1735,7 +1757,7 @@ export class StreetLife {
     if (b.phase === 0) {
       b.waitTimer += dt;
       if (d > 0.25) {
-        this.steer(c, b.spotX, b.spotZ, d2speed(d, 1.45 * b.speedMul), dt);
+        if (!this.onWay(c, b, dt)) this.steer(c, b.spotX, b.spotZ, d2speed(d, 1.45 * b.speedMul), dt);
         if (b.waitTimer > LATE) this.walkOn(c, b);
         return;
       }
