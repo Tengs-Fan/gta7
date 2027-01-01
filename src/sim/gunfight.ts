@@ -90,6 +90,11 @@ const BADLY_HURT = 0.4;
 const REACH = 13;
 /** Nobody takes a spot this near (m) to another man's. */
 const ELBOW = 1.15;
+/** How far (rad) to either side of his line a friend may not be when his aim has not settled, and when he only fires to keep a head down. */
+const WIDE_AIMED = 0.09;
+const WIDE_BLIND = 0.14;
+/** What a place costs (m of running) from which a friend stands in the line of fire, or which is in a friend's. */
+const IN_LINE = 9;
 /** A man not driven for this long (s) has left the fight. */
 const FORGET = 1.5;
 /** Running between covers (m/s), and the step out from one. */
@@ -351,6 +356,13 @@ export class Gunfight {
     if (Math.abs(wrapAngle(yaw - c.heading)) > 0.3) return true;
     const friend = (o: Character) => c.isLaw || peds.allied(c, o);
     if (combat.inLineOfFire(c, foe, friend) || (c.isLaw && combat.bystanderInFire(c, foe))) return false;
+    // A round fired wide needs more room than one that is aimed.
+    const wide = f.aimed ? WIDE_AIMED * (1 - f.focus) : WIDE_BLIND;
+    const d = Math.hypot(foe.pos.x - c.pos.x, foe.pos.z - c.pos.z);
+    for (const [o] of this.crewOf(c, f)) {
+      const od = Math.hypot(o.pos.x - c.pos.x, o.pos.z - c.pos.z);
+      if (od < d + 8 && Math.abs(wrapAngle(Math.atan2(o.pos.x - c.pos.x, o.pos.z - c.pos.z) - yaw)) < wide + 0.4 / Math.max(od, 0.5)) return false;
+    }
     const before = c.inventory.slot().clip;
     combat.npcFire(c, foe, f.aimed ? orders.accuracy * (WILD + (1 - WILD) * f.focus) : -0.25);
     if (c.inventory.slot().clip < before && --f.rounds <= 0 && f.phase === 'open') f.until = this.sim.time + this.rng.range(0.5, 1.3);
@@ -434,6 +446,14 @@ export class Gunfight {
       // Round the side of him, or at least not all on one line.
       const off = crew.length ? ((s.x - eye.x) * bx + (s.z - eye.z) * bz) / (sd || 1) / bl : 0;
       k += f.flank ? Math.max(0, off) * 14 : Math.max(0, off - 0.94) * 30;
+      for (const [o, g] of crew) {
+        const at = g.spot ?? o.pos;
+        const od = Math.hypot(at.x - eye.x, at.z - eye.z);
+        // How far the nearer of the two stands off the other's line.
+        const far = Math.max(od, sd) || 1;
+        const off = Math.abs((at.x - eye.x) * (s.z - eye.z) - (at.z - eye.z) * (s.x - eye.x)) / far;
+        if (Math.abs(od - sd) > 1 && off < 1.1 && (at.x - eye.x) * (s.x - eye.x) + (at.z - eye.z) * (s.z - eye.z) > 0) k += IN_LINE;
+      }
       // Not past his man.
       if (!back && ((s.x - c.pos.x) * (eye.x - c.pos.x) + (s.z - c.pos.z) * (eye.z - c.pos.z)) / (d || 1) > d - 2) continue;
       if (k < score) {
