@@ -95,7 +95,12 @@ const HIGHWAY = /* glsl */ `
     // The edge breaks up into the shoulder, and the gravel is thrown over it.
     float bite = vGround.w - a - 0.5 * gN( vec2( run * 0.071, side + 0.3 ) ) + 0.12;
     float spill = 1.0 - smoothstep( 0.0, 0.16, bite - 0.12 * chip );
-    road = mix( road, vec3( 0.245, 0.225, 0.195 ) * ( 0.6 + 0.8 * chip ), spill );
+    // Out to its end it is the shoulder's own dust, and some of that lies in over the line, so the asphalt stops nowhere in particular.
+    float lip = vGround.w - a;
+    float dusty = gN( vec2( run * 0.19, side * 0.5 + lip * 0.35 ) );
+    vec3 dust = vec3( 0.235, 0.193, 0.15 ) * ( 0.62 + 0.76 * chip ) * ( 0.8 + 0.4 * gN( gp * 0.23 ) );
+    road = mix( road, mix( vec3( 0.245, 0.225, 0.195 ) * ( 0.6 + 0.8 * chip ), dust, 1.0 - smoothstep( 0.02, 0.42, lip ) ), spill );
+    road = mix( road, dust, 0.6 * smoothstep( 0.35, 0.75, dusty ) * ( 1.0 - smoothstep( 0.1, 1.3, lip ) ) * ( 1.0 - spill ) );
     gRough += 0.15 * spill;
   }
   diffuseColor.rgb = road * mix( 1.0, clamp( under, 0.25, 1.7 ), 0.6 );

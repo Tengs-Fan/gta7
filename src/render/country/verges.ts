@@ -24,6 +24,13 @@ const VERGE_OUT = 2.6;
 /** Tufts a metre of verge, each side of the road. */
 const DENSITY = 2;
 
+/** How far (x, z) is from the segment a to b. */
+function offSegment(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+  const [dx, dz] = [bx - ax, bz - az];
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(x - ax - t * dx, z - az - t * dz);
+}
+
 /** The verges' tufts: two crossed cards each, 0.4 to 0.75 m tall, their foot on the ground. */
 export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeometry {
   const world = view.world;
@@ -39,6 +46,8 @@ export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeo
     ...c.farms.fields.map((f) => f.rect), ...c.valley.fields.map((f) => f.rect), ...c.farms.farmsteads.map((f) => f.yard),
     ...c.plots.filter((p) => p.kind === 'town').map((p) => p.rect), ...grassDeckBounds(world.layout),
   ];
+  // Wheels keep the farms' drives bare.
+  const drives = [...c.farms.farmsteads, c.valley.vineyard.winery, c.valley.ranch].map((f) => f.drive);
   const tuft = (x: number, z: number, weed = false) => {
     if (!onCountyGrass(c, x, z) || world.isOnRoad(x, z) || (!weed && keepOut.some((r) => rectContains(r, x, z)))) return;
     const y = world.groundHeight(x, z) - 0.03;
@@ -52,6 +61,7 @@ export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeo
     const green = weed && valueNoise(x, z, 5, 307) > 0.4;
     // Skip after the rolls so the rest of the seeded verge stays put.
     if (rectContains(PASS_APRON, x, z)) return;
+    if (drives.some(([ax, az, bx, bz]) => offSegment(x, z, ax, az, bx, bz) < 3)) return;
     if (z > 471 && world.layout.plan.name === 'lakefront' && COVE_GRAVEL.some(r => rectContains(r, x, z, 0.4))) return;
     for (const t of [turn, turn + Math.PI / 2]) {
       const dx = Math.cos(t) * (w / 2);
