@@ -409,25 +409,19 @@ ${poolShapeGlsl()}`,
 /** A surface's albedo by day, and what the headlights find it to be. */
 export interface HeadAlbedo { day: number; lamps: number }
 
-/** The heads of three's loops over the sun's lights and over the spot lights in `lights_fragment_begin`. */
-const SUN_LOOP = '#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )';
-const SPOT_LOOP = '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )';
-
 /**
  * three's lights with the spots' (the player's own head lamps' among them) and the pools' light falling on `headAlbedo`,
  * the surface's own albedo brought down so that `day` becomes `lamps`, what is darker by less, so its seams and wheel paths
- * stay in sight: a road paler than asphalt is grey in the lamps, not white, and by day as pale as it is.
+ * stay in sight: a road paler than asphalt is grey in the lamps, not white, and by day as pale as it is (lightLoop.ts).
  */
-const paleLights = ({ day, lamps }: HeadAlbedo): string => THREE.ShaderChunk.lights_fragment_begin
-  .replace(SPOT_LOOP, `vec3 headAlbedo = material.diffuseColor;
+const paleLights = ({ day, lamps }: HeadAlbedo): string => /* glsl */ `vec3 headAlbedo = material.diffuseColor;
 {
   float pale = max( dot( headAlbedo, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.001 ) / ${day.toFixed(3)};
   headAlbedo *= min( 1.0, ${(lamps / day).toFixed(4)} * pow( pale, -0.45 ) );
 }
-vec3 dayAlbedo = material.diffuseContribution;
-material.diffuseContribution = headAlbedo;
-${SPOT_LOOP}`)
-  .replace(SUN_LOOP, `material.diffuseContribution = dayAlbedo;\n${SUN_LOOP}`);
+vec3 gta7Diffuse = material.diffuseContribution;
+#define GTA7_SPOT_ALBEDO headAlbedo
+#include <lights_fragment_begin>`;
 
 const STREAK_FS = /* glsl */ `
 varying vec2 vUv;
@@ -620,7 +614,7 @@ export class LightSprites {
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', `#include <common>${glsl.fragmentPars}`)
           .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${glsl.fragment}`);
-        if (field) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(SPOT_LOOP, '#if 0'));
+        if (field) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', '#define GTA7_NO_SPOTS\n#include <lights_fragment_begin>');
         else if (pale) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', paleLights(pale));
       };
       mat.customProgramCacheKey = () => `${prevKey()}|gta7-headlights${field ? '-field' : pale ? `-pale${pale.day}-${pale.lamps}` : ''}`;

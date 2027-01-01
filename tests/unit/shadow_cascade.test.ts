@@ -8,7 +8,8 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BLOOM_CEIL, bloomShare, GameRenderer } from '../../src/render/renderer';
 import { BLOOM_THRESHOLD } from '../../src/render/lightSprites';
-import { cascadeChunks, cascadeInstalled, installCascadeShadows, LAMP_SHADOWS, LampShadows, FAR_AHEAD, FAR_EDGES, NEAR_AHEAD, NEAR_SIZE, NEAR_SPAN, NearCascade, SHADOW_DEPTH, snapToTexels } from '../../src/render/shadowCascade';
+import { oneLightLoop } from '../../src/render/lightLoop';
+import { cascadeInstalled, cascadePars, installCascadeShadows, LAMP_SHADOWS, LampShadows, FAR_AHEAD, FAR_EDGES, NEAR_AHEAD, NEAR_SIZE, NEAR_SPAN, NearCascade, SHADOW_DEPTH, snapToTexels } from '../../src/render/shadowCascade';
 import type { Sim } from '../../src/sim/sim';
 import { makeSim, world } from './helpers';
 
@@ -288,41 +289,39 @@ describe('the near shadow cascade (High)', () => {
   });
 });
 
-describe('the cascade chunk patch', () => {
+describe('the cascade chunk patch and the one loop over the lights', () => {
+  const loop = oneLightLoop(THREE.ShaderChunk.lights_fragment_begin);
   installCascadeShadows();
   const pars = THREE.ShaderChunk.shadowmap_pars_fragment;
-  const begin = THREE.ShaderChunk.lights_fragment_begin;
 
   it("is in three's chunks once, and patching again changes nothing", () => {
     expect(pars.split('float gta7CascadeShadow(').length - 1).toBe(1);
-    expect(begin.split('gta7CascadeShadow(').length - 1).toBe(1);
-    expect(cascadeChunks(pars, begin)).toEqual({ pars, begin });
+    expect(cascadePars(pars)).toBe(pars);
+    expect(oneLightLoop(loop)).toBe(loop);
   });
 
-  it('shades the sun (light 0) by the blend and skips the cascade light (light 1) in the directional loop only', () => {
-    const dir = begin.slice(begin.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'));
-    const loop = dir.slice(0, dir.indexOf('#pragma unroll_loop_end'));
-    expect(loop).toContain('UNROLLED_LOOP_INDEX == 0');
-    expect(loop).toContain('gta7CascadeShadow( directionalLightShadow.shadowIntensity, gta7Past )');
-    expect(loop).toMatch(/#if !\( .*UNROLLED_LOOP_INDEX == 1 \)\s*RE_Direct\(/);
-    // The other loops (point, spot) keep three's own.
-    const spot = begin.slice(begin.indexOf('#if ( NUM_SPOT_LIGHTS > 0 )'), begin.indexOf('#if ( NUM_SUN_LIGHTS > 0 )'));
-    expect(spot).not.toContain('gta7');
+  it('works the surface out at one place for the lights of every kind, and leaves the cascade light (light 1) out', () => {
+    expect(loop.split(/\bRE_Direct\(/).length - 1).toBe(1);
+    expect(loop.split('gta7CascadeShadow(').length - 1).toBe(1);
+    expect(loop).toContain('gta7CascadeShadow( directionalLightShadows[ 0 ].shadowIntensity, gta7Past )');
+    expect(loop).not.toContain('directionalLights[ 1 ]');
+    // three's order, so that its sums come out the same.
+    const at = ['pointLights[ i ]', 'spotLights[ k ]', 'directLight = gta7Sun', 'RE_Direct( '].map((t) => loop.indexOf(t));
+    expect(at).toEqual([...at].sort((x, y) => x - y));
+    expect(at[0]).toBeGreaterThan(0);
   });
 
   it('a far edge lets no light past what stands nearer than its own blocker: one filter, over all that is past half the least far distance', () => {
-    const far = pars.slice(pars.indexOf('vec2 gta7Far('), pars.indexOf('float gta7Shadow('));
     // A filter lifted past 14 m where a tap met a roof 30 m off let the sun through a house 10 m off, dot by dot.
-    const filters = [...far.matchAll(/gta7Lit\( directionalShadowMap\[ 0 \], c, dz, r, ([\d.]+), \d+/g)];
+    const filters = [...pars.matchAll(/else if \( of == 2 \) \{\s*r = [^;]+;\s*lift = ([\d.]+);/g)];
     expect(filters.length).toBe(1);
-    expect(far.match(/gta7Lit\(/g)!.length).toBe(1);
     const least = Math.min(...FAR_EDGES.map((e) => e[0]));
     expect(Number(filters[0]![1]) * SHADOW_DEPTH).toBeCloseTo(least / 2, 2);
   });
 
   it("throws when three's chunks no longer have the lines it patches", () => {
-    const fresh = (s: string) => s.replace(/\n#if defined\( USE_SHADOWMAP \) && defined\( SHADOWMAP_TYPE_PCF \) && NUM_DIR_LIGHT_SHADOWS > 1\n\/\/ gta7-cascade[\s\S]*$/, '');
-    expect(() => cascadeChunks(fresh(pars), 'nothing to patch')).toThrow(/lights_fragment_begin/);
+    expect(() => oneLightLoop('nothing to patch')).toThrow(/lights_fragment_begin/);
+    expect(() => cascadePars('nothing to patch')).toThrow(/shadowmap_pars_fragment/);
   });
 });
 

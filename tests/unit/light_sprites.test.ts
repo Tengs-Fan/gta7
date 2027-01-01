@@ -513,12 +513,11 @@ describe("a headlight pool's light", () => {
     ls.lightGround([mat]);
     const { fragmentShader: fs } = compiled(mat);
     expect(fs).toContain('vec3 headLit = BRDF_Lambert( headAlbedo )');
-    const [dim, spot, back, sun] = ['material.diffuseContribution = headAlbedo;', '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )', 'material.diffuseContribution = dayAlbedo;', '#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )'].map((s) => fs.indexOf(s));
-    expect(dim).toBeGreaterThan(fs.indexOf('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )'));
-    expect(spot).toBeGreaterThan(dim!);
-    expect(back).toBeGreaterThan(spot!);
-    expect(sun).toBeGreaterThan(back!);
-    expect(fs.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )')).toBeGreaterThan(sun!);
+    // (lightLoop.ts shades the spots at GTA7_SPOT_ALBEDO and the others at gta7Diffuse.)
+    const [day, spots, lights] = ['vec3 gta7Diffuse = material.diffuseContribution;', '#define GTA7_SPOT_ALBEDO headAlbedo', '#include <lights_fragment_begin>'].map((s) => fs.indexOf(s));
+    expect(day).toBeGreaterThan(fs.indexOf('vec3 headAlbedo = material.diffuseColor;'));
+    expect(spots).toBeGreaterThan(day!);
+    expect(lights).toBeGreaterThan(spots!);
     ls.dispose();
   });
 
@@ -560,11 +559,8 @@ describe("a headlight pool's light", () => {
       expect(fs.split('float headE').length - 1, mat.name).toBe(1);
       expect(fs, mat.name).toContain(`float headY = dot( headLit, vec3( 0.2126, 0.7152, 0.0722 ) ) / ${FIELD_LIGHT_MAX.toFixed(3)};`);
       expect(fs, mat.name).toContain('headLit *= inversesqrt( 1.0 + headY * headY );');
-      // The loop over the spot lights is cut out of the direct lights (the player's is the only spot within reach of a field), which stay otherwise: the sun's and the point lights'.
-      expect(fs, mat.name).not.toContain('#include <lights_fragment_begin>');
-      expect(fs.split('#if 0').length - 1, mat.name).toBe(1);
-      expect(fs, mat.name).toContain('getPointLightInfo');
-      expect(fs, mat.name).toContain('getDirectionalLightInfo');
+      // The spot lights are left out of the direct lights (the player's is the only spot within reach of a field), which stay otherwise: the sun's and the point lights'.
+      expect(fs, mat.name).toContain('#define GTA7_NO_SPOTS\n#include <lights_fragment_begin>');
       // An instanced plant's world position carries its instance's matrix: the light follows each plant, not the mesh's origin.
       expect(vs, mat.name).toContain('headWorld = instanceMatrix * headWorld;');
     }

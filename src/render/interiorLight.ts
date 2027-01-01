@@ -18,6 +18,7 @@ import type { CityLayout, Garage, Rect } from '../world/layout';
 import { PAVEMENT_SHADE } from './streetShade';
 import { turned } from './placed';
 import { CANYON_APPLY, CANYON_PARS } from './canyonLight';
+import { oneLightLoop } from './lightLoop';
 
 /**
  * Garages the shader can hold (the city has five: Lou's, three spray shacks and Hollister Farm's barn). Each has its own
@@ -215,7 +216,6 @@ ${IDS.map((i) => `  if ( gta7InteriorCount > ${i} ) k = max( k, gta7InsideOne( p
 `;
 
 const VIEW_DIR = 'vec3 geometryViewDir = ( isOrthographic ) ? vec3( 0, 0, 1 ) : normalize( vViewPosition );';
-const DIR_INFO = 'getDirectionalLightInfo( directionalLight, directLight );';
 const MARK = '// gta7-interior';
 /** From this roughness on a surface is matt (mattReflection). */
 const MATT = 0.75;
@@ -231,45 +231,6 @@ function patchChunk(name: keyof typeof THREE.ShaderChunk, find: string, add: str
   if (src.includes(add)) return;
   if (!src.includes(find)) throw new Error(`interiorLight: three's ${name} chunk changed; the garage darkening patch no longer applies`);
   chunks[name] = src.replace(find, `${find}\n${MARK}\n${add}`);
-}
-
-/**
- * three shades every point and spot light of the scene at every pixel, those that are out or do not reach it too: the lamp
- * and headlight pool stands at nought all day (their number is fixed, or every program would be built again). A light that
- * is out is passed over, and one that does not reach the pixel is not shaded; the picture is the same. So with the sun:
- * a surface turned from it takes no shadow taps, and one in full shade no surface maths. Not under a clear coat (whose
- * normal is another), nor where a material counts light from any side (GTA7_ALL_SIDES: people at night, the sea's crests).
- * And a disc behind cloud is mirrored by nothing (GTA7_VEIL, canyonLight.ts): no glitter on a sea in the rain.
- */
-export function skipUnlit(begin: string): string {
-  const re = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
-  let out = begin;
-  for (const [name, count] of [['point', 'POINT'], ['spot', 'SPOT']] as const) {
-    const at = out.indexOf(`#if ( NUM_${count}_LIGHTS > 0 ) && defined( RE_Direct )`);
-    const end = at < 0 ? -1 : out.indexOf('#pragma unroll_loop_end', at);
-    const block = end < 0 ? '' : out.slice(at, end);
-    const take = `${name}Light = ${name}Lights[ i ];`;
-    if (!block.includes(take) || !block.includes(re)) throw new Error("interiorLight: three's point and spot light loops changed; the skip of unlit lights no longer applies");
-    out = out.slice(0, at) + block.replace(take, `${take}\n\t\tif ( ${name}Light.color != vec3( 0.0 ) ) {`).replace(re, `if ( directLight.visible ) ${re}\n\t\t}`) + out.slice(end);
-  }
-  const at = out.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
-  const end = at < 0 ? -1 : out.indexOf('#pragma unroll_loop_end', at);
-  const block = end < 0 ? '' : out.slice(at, end);
-  if (!block.includes(re) || !block.includes(DIR_INFO)) throw new Error("interiorLight: three's directional light loop changed; the skip of the sun behind a surface no longer applies");
-  return out.slice(0, at) + block
-    .replace(DIR_INFO, `${DIR_INFO}
-    #if !defined( USE_CLEARCOAT ) && !defined( GTA7_ALL_SIDES )
-      directLight.visible = dot( geometryNormal, directLight.direction ) > 0.0;
-    #endif`)
-    .replace(re, `if ( directLight.visible && directLight.color != vec3( 0.0 ) ) {
-    #if defined( USE_LIGHT_PROBES ) && defined( STANDARD )
-      vec3 gta7Mirrored = reflectedLight.directSpecular;
-    #endif
-    ${re}
-    #if defined( USE_LIGHT_PROBES ) && defined( STANDARD )
-      reflectedLight.directSpecular = mix( reflectedLight.directSpecular, gta7Mirrored, GTA7_VEIL );
-    #endif
-    }`) + out.slice(end);
 }
 
 const IBL_RADIANCE = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );';
@@ -314,20 +275,11 @@ export function installInteriorLight(list: readonly Interior[], field: { texture
     const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
     if (!chunks.lights_pars_begin!.includes('vec3 gta7Interior(')) chunks.lights_pars_begin = `${PARS}${chunks.lights_pars_begin}\n${CANYON_PARS}`;
     patchChunk('lights_fragment_begin', VIEW_DIR, 'vec3 gta7In = gta7Interior( geometryPosition );\nvec3 gta7P = ( ( vec4( geometryPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;\nfloat gta7Past = 1.0;\n#if defined( USE_LIGHT_PROBES )\nfloat gta7Shop = gta7InRoom( gta7P );\ngta7In.y *= 1.0 - gta7Shop;\n#endif');
-    // The city's baked shade (canyonLight.ts): what the cascade fades to at its map's edge, and on the tiers without it the
-    // sun's shade from GTA7_MODE.y m out (Low has no shadow map, and takes it from the lens on).
-    patchChunk('lights_fragment_begin', DIR_INFO, `directLight.color *= gta7In.y;
-#if defined( USE_LIGHT_PROBES ) && UNROLLED_LOOP_INDEX == 0
-    if ( directLight.visible && GTA7_MODE.x > 0.5 && length( geometryPosition ) > max( GTA7_MODE.y, GTA7_CASCADE_EDGE ) ) {
-      gta7Past = gta7CitySun( gta7P, transformNormalByInverseViewMatrix( geometryNormal, viewMatrix ) );
-      if ( GTA7_MODE.y >= 0.0 ) directLight.color *= mix( 1.0, gta7Past, smoothstep( GTA7_MODE.y, GTA7_MODE.y + 12.0, length( geometryPosition ) ) );
-    }
-#endif`);
     // three's light probe uniform carries the frame's light for the city's volume (canyonLight.ts), not a probe.
     const probe = 'irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );';
     if (!chunks.lights_fragment_begin!.includes(probe)) throw new Error("interiorLight: three's light probe line changed; the canyon light patch no longer applies");
     chunks.lights_fragment_begin = chunks.lights_fragment_begin!.replace(probe, '');
-    chunks.lights_fragment_begin = skipUnlit(chunks.lights_fragment_begin!);
+    chunks.lights_fragment_begin = oneLightLoop(chunks.lights_fragment_begin!);
     chunks.lights_fragment_maps = mattReflection(chunks.lights_fragment_maps!);
     const end = chunks.lights_fragment_end!;
     if (!end.includes(MARK)) {

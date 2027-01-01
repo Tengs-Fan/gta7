@@ -1,6 +1,6 @@
 // A strong lamp far off that throws a hard-edged circle on the city: the police helicopter's searchlight, and whatever
 // else is offered here (a mast on the docks, a stage). It is one of three's own spot lights, so the ground, people, cars
-// and walls take it as they take a street lamp, and the shared loop passes over it while it is dark (skipUnlit).
+// and walls take it as they take a street lamp, and the shared loop passes over it while it is dark (lightLoop.ts).
 // High has no light of its own for it: it borrows the first of the street lamps' lights that cast shadows (LampShadows),
 // so that it needs no shadow map or texture unit more. Medium has one light that casts none; Low has no spot lights and
 // keeps the painted pool (markers.ts).

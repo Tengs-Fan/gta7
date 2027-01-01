@@ -174,7 +174,7 @@ describe('garage interiors', () => {
       expect(def, id).toBeGreaterThan(0);
       expect(call, id).toBeGreaterThan(def);
       expect(use, id).toBeGreaterThan(call);
-      expect(fs.includes('directLight.color *= gta7In.y;'), id).toBe(true);
+      expect(fs.includes('gta7Sun.color *= gta7In.y;'), id).toBe(true);
       const u = THREE.ShaderLib[id].uniforms as Record<string, THREE.IUniform>;
       // Every garage of the city fits the shader's per-garage uniforms (vectors, not arrays: three re-sends arrays on
       // every material switch); Les Collines County's barns, after them, are left out, their roofs' shadows on their floors.
