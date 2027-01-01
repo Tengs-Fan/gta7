@@ -121,7 +121,7 @@ const SAMPLES: { [K in MessageType]: Array<MessageOf<K>> } = {
 // --- tolerance-aware comparison -------------------------------------------------
 
 const POS_KEYS = new Set(['x', 'y', 'z', 'spotX', 'spotZ', 'lx', 'ly', 'lz']);
-const ANGLE_KEYS = new Set(['heading', 'rotor', 'animPhase', 'cameraYaw', 'pitch', 'roll', 'aimPitch', 'aimYaw']);
+const ANGLE_KEYS = new Set(['heading', 'rotor', 'animPhase', 'cameraYaw', 'pitch', 'roll', 'aimPitch', 'aimYaw', 'coverYaw', 'rollYaw']);
 const VEL_KEYS = new Set(['vx', 'vy', 'vz']);
 /** Derived on decoding from the quantized velocity and heading. */
 const DERIVED_KEYS = new Set(['speed', 'forwardSpeed']);

@@ -8,6 +8,7 @@ import { harbourPolice } from '../../src/sim/harbourPolice';
 import { SearchParty } from '../../src/sim/searchParty';
 import { OUTFITS, wear } from '../../src/sim/outfits';
 import { input, makeSim, placeInCar, roadPoint, step, teleport, world } from './helpers';
+import { toWorld } from '../../src/world/frame';
 import { officer } from './r2_police_helpers';
 
 /** The player at a road point, seen at two stars and then lost, with an officer `off` m from him who stands still. */
@@ -72,11 +73,11 @@ describe('whom they look for', () => {
 describe('what hides him from above', () => {
   it('sees him on a roof, and not under one', () => {
     const sim = makeSim();
-    const b = world().layout.buildings.find((q) => q.h > 8 && q.h < 30)!;
-    const roof = b.h;
-    const h = new Helicopter(sim.newId(), b.x + 20, roof + 40, b.z + 10);
-    expect(sim.wanted.heliSees(h, b.x, b.z, roof + 0.1)).toBe(true);
-    expect(sim.wanted.heliSees(h, b.x, b.z)).toBe(false);
+    const b = world().layout.buildings.find((q) => q.height > 8 && q.height < 30 && q.tiers.length === 1)!;
+    const at = toWorld(b.frame, (b.rect.minX + b.rect.maxX) / 2, (b.rect.minZ + b.rect.maxZ) / 2);
+    const h = new Helicopter(sim.newId(), at.x + 6, b.height + 45, at.z + 4);
+    expect(sim.wanted.heliSees(h, at.x, at.z, b.height + 0.5)).toBe(true);
+    expect(sim.wanted.heliSees(h, at.x, at.z, 0)).toBe(false);
   });
 });
 

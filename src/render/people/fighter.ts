@@ -76,7 +76,7 @@ export function tumble(c: Character, b: Body): (() => void) | null {
     low = Math.min(low, at.y);
   }
   // On the ground all the way round: on his feet as far up as they were, over his back and shoulders by what flesh there is.
-  const over = Math.sin(angle / 2) ** 2;
+  const over = Math.sin(angle / 2) ** 6;
   const lift = THREE.MathUtils.lerp(stood, c.pos.y + SKIN, over) - low;
   for (let i = 0; i < n; i++) b.p[i]!.y += lift;
   return () => {

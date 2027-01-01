@@ -81,7 +81,17 @@ class HarbourPolice {
         sim.bustPlayer(slot);
       }
     }
-    for (let i = this.launches.length - 1; i >= 0; i--) if (this.launches[i]!.boat.removed) this.launches.splice(i, 1);
+    for (let i = this.launches.length - 1; i >= 0; i--) {
+      const { boat, slot } = this.launches[i]!;
+      // (A player who left the game takes his launches with him.)
+      if (!sim.players.includes(slot)) this.recall(boat);
+      if (boat.removed) this.launches.splice(i, 1);
+    }
+  }
+
+  private recall(boat: Vehicle): void {
+    for (const c of boat.occupants()) if (c.isLaw) this.sim.removeCharacter(c);
+    this.sim.removeVehicle(boat);
   }
 
   private send(slot: PlayerSlot): boolean {
@@ -131,8 +141,7 @@ class HarbourPolice {
     boat.siren = !over && !done;
     if (over || l.stuck > STUCK || (done && d > GONE)) {
       if (d > 60 && !sim.isVisible(boat.pos.x, 1, boat.pos.z, 200)) {
-        for (const c of crew) sim.removeCharacter(c);
-        sim.removeVehicle(boat);
+        this.recall(boat);
         return false;
       }
       if (over) return false;
@@ -169,7 +178,12 @@ class HarbourPolice {
     boat.controls.throttle = boat.speed < pace ? 1 : 0;
     boat.controls.brake = boat.speed > pace + 1 ? 0.6 : 0;
     boat.controls.handbrake = false;
-    l.stuck = boat.speed < 0.8 && pace > 3 ? l.stuck + dt : way === null ? l.stuck + dt : 0;
+    l.stuck = (boat.speed < 0.8 && pace > 3) || way === null ? l.stuck + dt : Math.max(0, l.stuck - dt);
+    // Nose to the shore: back off it.
+    if (l.stuck > 1.5) {
+      boat.controls.throttle = 0;
+      boat.controls.brake = 1;
+    }
 
     if (done || lost || !u.alive) return false;
     const armed = !his && isGun(u.inventory.current);
