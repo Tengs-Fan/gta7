@@ -1,4 +1,5 @@
-# python pack.py <rooms dir> <out dir>: the homes' and offices' rooms (rooms.png) and the shops' atlas (shop_windows.png): ten rooms, then
+# python pack.py <rooms dir> <out dir>: the homes' and offices' rooms (rooms.png: eight pictures in two rows, then in four rows of
+# half the height each room's left and right side wall, as src/render/city/streetFacade.ts reads them) and the shops' atlas (shop_windows.png): ten rooms, then
 # the sixteen side walls, then what stands behind the glass and hangs on it. src/render/city/shopWindows.ts holds the same places.
 import json, sys
 import numpy as np
@@ -11,8 +12,13 @@ NEON=['nOpen','nBeer','nCross','nPizza','nInk','nEat']; PAPER=['sale','slice','g
 ROOM_H, WALL_H, THING = 448, 320, (128, 192)
 def open_(n): return Image.open(f'{D}/{n}.png')
 try:
-    a=Image.new('RGB',(2048,1024))
+    a=Image.new('RGB',(2048,2048))
     for k,n in enumerate(R): a.paste(open_(n).convert('RGB').resize((512,512),3),((k%4)*512,(k//4)*512))
+    # (Each wall's plaster brought to the colour that it has in its room's picture.)
+    for k in range(16):
+        w=np.asarray(open_(R[k//2].replace('openoffice','open')+'_'+'lr'[k%2]).convert('RGB').resize((512,256),3)).astype(float); x,y=(k//2%4)*512,(k//8)*512
+        tone=lambda p: np.median(p.reshape(-1,3),0); f=np.asarray(a.crop((x+(20 if k%2==0 else 442),y+150,x+(70 if k%2==0 else 492),y+230)))
+        a.paste(Image.fromarray(np.clip(w*(tone(f)/tone(w[12:40])),0,255).astype('uint8')),((k%4)*512,1024+(k//4)*256))
     a.save(OUT+'/rooms.png')
 except FileNotFoundError as e: print('homes left as they are:', e)
 b=Image.new('RGBA',(2048,4096),(0,0,0,255))
