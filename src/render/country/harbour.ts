@@ -7,7 +7,9 @@ import { DOWNTOWN_PARKING, MOTOR_COURTS, DOWNTOWN_BLOCKS, DOWNTOWN_JUNCTIONS, DO
 import { slab, wall } from './quaySlabs';
 import { boxC } from './parts';
 import { buildCedarStalls } from './cedarStalls';
-import { rectRange, setGroundAttribute } from '../city/surfaces';
+import { rectRange, setGroundAttribute, type GroundSurfaces } from '../city/surfaces';
+import { addPavement, FIRST, kerbFaces, pave } from './westPaving';
+import { INLET_JUNCTIONS, INLET_KERBS, inletRoadDistance } from '../../world/country/inlet';
 import { GeoBuilder } from '../geo';
 import type { CountryView } from './index';
 import { buildRavenHead } from './raven';
@@ -52,40 +54,53 @@ function parking(view: CountryView, paint: GeoBuilder): void {
   }
 }
 
+/** Downtown's outer pavements, each from its kerb round to the sea or to the next district. */
+const MARGINS = margins.map((kerb) => ({
+  kerb,
+  // Walk the outer kerb until a bridge cut, then close along the sea.
+  ends: kerb[1] === 111 ? DOWNTOWN_RIM.subarray(0, -2) : kerb[0] === -3303 ? [-3268, 256] : [],
+}));
+
+export function downtownPavement(ground?: GroundSurfaces) {
+  return {
+    tops: pave([...DOWNTOWN_BLOCKS.map((outline) => ({ outline })), ...MARGINS.map(({ kerb, ends }) => ({ outline: [...kerb, ...ends] }))], INLET_KERBS.paving, FIRST.cedar, ground?.tile('kerb')),
+    kerbs: kerbFaces([
+      ...DOWNTOWN_BLOCKS.map((line) => ({ line })),
+      ...MARGINS.flatMap(({ kerb, ends }) => [{ line: kerb, closed: false }, ...(ends.length ? [{ line: [...kerb.slice(-2), ...ends, kerb[0]!, kerb[1]!], closed: false }] : [])]),
+    ], ground?.tile('curb')),
+  };
+}
+
+/** The crossings, in the roads' own worn white paint. */
+export function downtownPaint(g: GeoBuilder): void {
+  for (const [x, z] of DOWNTOWN_JUNCTIONS) crossings(g, x, z, cityRoadDistance);
+  for (const { x, z } of INLET_JUNCTIONS) crossings(g, x, z, inletRoadDistance);
+}
+
+function crossings(g: GeoBuilder, x: number, z: number, far: (x: number, z: number) => number): void {
+  const uv = { kind: 'world', scale: 4 } as const;
+  for (const dir of [-1, 1]) {
+    const a = dir === 1 ? 5.5 : -8.5;
+    const [east, south] = [far(x + dir * 7.5, z) < 0.1, far(x, z + dir * 7.5) < 0.1];
+    for (let j = -4.6; j < 4.6; j += 1) {
+      if (east) g.flat(x + a, z + j, x + a + 3, z + j + 0.49, 0.024, uv);
+      if (south) g.flat(x + j, z + a, x + j + 0.49, z + a + 3, 0.024, uv);
+    }
+  }
+}
+
 export function buildHarbour(view: CountryView): void {
   const land = new GeoBuilder(false);
   slab(land, DOWNTOWN_RIM, 0);
   wall(land, DOWNTOWN_RIM, SEABED_Y);
   view.add(land.build(), view.city.wet.patch(view.city.surface('concrete')), { name: 'cedar-seawall', split: false });
-  const pavement = new GeoBuilder(false);
-  for (const kerb of DOWNTOWN_BLOCKS) {
-    slab(pavement, kerb, CURB_H);
-    wall(pavement, kerb, 0);
-  }
-  for (const kerb of margins) {
-    // Walk the outer kerb until a bridge cut, then close along the sea.
-    const ends = kerb[1] === 111 ? DOWNTOWN_RIM.subarray(0, -2)
-      : kerb[0] === -3303 ? [-3268, 256] : [];
-    slab(pavement, [...kerb, ...ends], CURB_H);
-    wall(pavement, kerb, 0, false, false);
-    if (ends.length) wall(pavement, [...kerb.slice(-2), ...ends, kerb[0]!, kerb[1]!], 0, false, false);
-  }
-  view.add(pavement.build(), view.city.wet.patch(view.city.surface('sidewalk')), { name: 'cedar-pavements' });
+  const { tops, kerbs } = downtownPavement(view.city.ground);
+  addPavement(view, 'cedar-pavements', tops, kerbs, undefined, true);
 
   const paint = new GeoBuilder(false);
   parking(view, paint);
-  const uv = { kind: 'unit' } as const;
-  for (const [x, z] of DOWNTOWN_JUNCTIONS) {
-      for (const dir of [-1, 1]) {
-        for (let j = -4.6; j < 4.6; j += 1) {
-          const a = dir === 1 ? 5.5 : -8.5;
-          if (cityRoadDistance(x + dir * 7.5, z) < 0.1) paint.flat(x + a, z + j, x + a + 3, z + j + 0.49, 0.03, uv);
-          if (cityRoadDistance(x, z + dir * 7.5) < 0.1) paint.flat(x + j, z + a, x + j + 0.49, z + a + 3, 0.03, uv);
-        }
-      }
-    }
   view.add(paint.build(), new THREE.MeshStandardMaterial({ color: 0xdedccc, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), {
-    name: 'cedar-crosswalks',
+    name: 'cedar-bays',
   });
 
   // The seawall walk changes to timber along the water's edge. Its opening between
