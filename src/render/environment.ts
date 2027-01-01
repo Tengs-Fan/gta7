@@ -43,8 +43,8 @@ const KEYS: Key[] = [
   { h: 8.5, top: 0x3d7bd0, horizon: 0xd6dde6, sun: 0xffe2bc, hemiI: 0.74, exposure: 1.0 },
   { h: 12, top: 0x2b6cd4, horizon: 0xaed0f2, sun: 0xfff6e8, hemiI: 0.8, exposure: 1.0 },
   { h: 16.5, top: 0x3a78c8, horizon: 0xc6d8e8, sun: 0xffe2b0, hemiI: 0.74, exposure: 1.0 },
-  { h: 17.4, top: 0x2f66b4, horizon: 0xdcb48c, sun: 0xffb070, hemiI: 0.66, exposure: 0.96 },
-  { h: 18.4, top: 0x2a4a8c, horizon: 0xf0824a, sun: 0xff7434, hemiI: 0.56, exposure: 0.88 },
+  { h: 17.4, top: 0x2f66b4, horizon: 0xd2a06c, sun: 0xffb070, hemiI: 0.66, exposure: 0.96 },
+  { h: 18.4, top: 0x2a4a8c, horizon: 0xdc6c36, sun: 0xff7434, hemiI: 0.56, exposure: 0.88 },
   { h: 19.4, top: 0x161e44, horizon: 0xb44a3e, sun: 0xff5a30, hemiI: 0.36, exposure: 0.95 },
   // (An hour after sunset the sky's foot is dusky violet: halfway to the night from 19:24 by the straight way it was red still,
   // and every tower a kilometre off with it.)

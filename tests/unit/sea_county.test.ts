@@ -184,7 +184,7 @@ describe('the city\'s sea is main\'s', () => {
 });
 
 describe('the county\'s beaches as the sea draws them', () => {
-  it('the shallows read turquoise from the wet sand out to 20 m off the county\'s land, where main drew the deep', () => {
+  it('the shallows read green, over the sand that shows through them, from the wet sand out to 20 m off the county\'s land, where main drew the deep', () => {
     const u = seaUniforms();
     // The sea material's own colour (Environment's water), linear.
     const mid = new THREE.Color(SEA_MID);
@@ -195,19 +195,19 @@ describe('the county\'s beaches as the sea draws them', () => {
     for (let z = box.minZ; z <= box.maxZ; z += 2.5) {
       for (let x = box.minX; x <= box.maxX; x += 2.5) {
         const depth = seaDepthCpu(shore, x, z, county);
-        // Past where the sand shows through the water and pulls its hue to green (BED_EXTINCTION) and no further than 20 m off the land; Lake Collines has no shelf, as deep as the sim makes it.
+        // Past where the sand itself is most of what shows (BED_EXTINCTION) and no further than 20 m off the land; Lake Collines has no shelf, as deep as the sim makes it.
         if (!(depth > 0.8) || outsideCounty(county, x, z) > 20 || rectContains(LAKE, x, z)) continue;
         n++;
         const h = hue(depth, seaDrawnDepth(shore, x, z, county));
-        expect(h, `${x}, ${z}`).toBeGreaterThan(160);
+        expect(h, `${x}, ${z}`).toBeGreaterThan(70);
         expect(h, `${x}, ${z}`).toBeLessThan(190);
         // main drew the deep (past the material's own colour, towards the deep blue) here.
-        expect(hue(mainDepth(b, x, z), mainDrawn(b, x, z))).toBeGreaterThan(195);
+        expect(hue(mainDepth(b, x, z), mainDrawn(b, x, z))).toBeGreaterThan(190);
       }
     }
     expect(n).toBeGreaterThan(5000);
     // Further out the colour deepens as on the city's coasts: Collines Sound's middle is past the material's colour.
-    expect(hue(seaDepthCpu(shore, -606, 0, county), seaDrawnDepth(shore, -606, 0, county))).toBeGreaterThan(195);
+    expect(hue(seaDepthCpu(shore, -606, 0, county), seaDrawnDepth(shore, -606, 0, county))).toBeGreaterThan(190);
   });
 
   it('the surf bands and the swash run round the county, and no quay foam: its beaches are far from the city\'s quay walls', () => {
@@ -314,8 +314,8 @@ describe('Lake Collines\'s water is fresh', () => {
   const hsl = { h: 0, s: 0, l: 0 };
   const hue = (depth: number, lake: boolean) => seaShallowsCpu(u, mid, depth, depth, new THREE.Color(), lake).convertLinearToSRGB().getHSL(hsl).h * 360;
 
-  it('its shallows are green where the sea\'s are turquoise, its thinnest water muddy where the sea\'s is sand-tinted, and its body darker', () => {
-    expect(hue(1, false)).toBeGreaterThan(160);
+  it('its shallows are greener than the sea\'s, its thinnest water muddy where the sea\'s is sand-tinted, and its body darker', () => {
+    expect(hue(1, false)).toBeGreaterThan(hue(1, true));
     expect(hue(1, false)).toBeLessThan(190);
     expect(hue(1, true)).toBeGreaterThan(90);
     expect(hue(1, true)).toBeLessThan(150);

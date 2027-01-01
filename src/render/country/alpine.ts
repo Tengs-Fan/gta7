@@ -7,7 +7,7 @@ import { GROTTO_MOUTH } from '../../world/country/grotto';
 import { CAVERN_BOX, cavernGround } from '../../world/country/cavern';
 import { opalTrailEdge } from '../../world/country/opalTrail';
 import { fallsEdge } from '../../world/country/fallsWalk';
-import { HIGHLINE_HALF, HIGHLINE_LENGTH, highlineProjection } from '../../world/country/highline';
+import { HIGHLINE_HALF, HIGHLINE_LENGTH, highlineEdge, highlineProjection } from '../../world/country/highline';
 import { CROWN_BOX, CROWN_STEP, crownGround, RAM_LEDGE } from '../../world/country/crown';
 import { CROWN_WEST } from '../../world/country/crownSeam';
 import { CROWN_EAST, CROWN_HALF, crownProjection, opalApron } from '../../world/country/crownRoute';
@@ -17,10 +17,12 @@ import { OPAL_FALLS } from '../../world/country/opalFalls';
 import { TRAM_STOPS, TRAM_TOWERS, tramPoint } from '../../world/country/kestrelLift';
 import { LIFT_ANGLE, POSTS } from '../../world/country/kestrelVenues';
 import { KESTREL_LENGTH, LODGE, LODGE_PAD, TRAM_PADS, TRAM_RACE, kestrelProjection, kestrelRoadEdge, kestrelTrailEdge } from '../../world/country/kestrelRoute';
-import type { CityLayout, Rect } from '../../world/layout';
+import { rectContains, type CityLayout, type Rect } from '../../world/layout';
 import { withTerrainFog } from '../city/facadeShader';
 import type { CountryView } from './index';
 import { buildCrags } from './crags';
+import { onSummit, summitGround, SUMMITS } from './summits';
+import { GeoBuilder } from '../geo';
 import { STRATA, STRATA_GLSL, strata } from './strata';
 import { Slope } from './slope';
 
@@ -238,11 +240,11 @@ vec3 alpNormal;
     // Broad sweeps of green and straw, tufts of each in the other, bare earth between them.
     float sun = smoothstep(0.38, 0.80, wide * 0.55 + patchy * 0.35 + grain * 0.22 - 0.03 + 0.0012 * p.y);
     vec3 green = mix(vec3(0.036,0.058,0.022), vec3(0.076,0.094,0.036), patchy);
-    vec3 straw = mix(vec3(0.118,0.108,0.052), vec3(0.176,0.154,0.084), grain);
+    vec3 straw = mix(vec3(0.104,0.101,0.052), vec3(0.160,0.145,0.086), grain);
     moss = mix(green, straw, sun) * mix(vec3(1.0), blades, 0.9);
     float floorK = smoothstep(0.47, 0.64, patchy * 0.55 + wide * 0.45 + (grain - 0.5) * 0.35);
     vec3 litter = strataAt(swept / 3.2, mat2(0.84, -0.54, 0.54, 0.84) * slopeX / 3.2, mat2(0.84, -0.54, 0.54, 0.84) * slopeY / 3.2, ${STRATA.needles}.0, t);
-    vec3 earth = mix(vec3(0.078,0.056,0.038), vec3(0.108,0.087,0.064), wide) * mix(vec3(1.0), litter, 0.8);
+    vec3 earth = mix(vec3(0.066,0.053,0.040), vec3(0.099,0.084,0.066), wide) * mix(vec3(1.0), litter, 0.8);
     float bareK = settle(floorK, t.z, grassT.z);
     moss = mix(moss, earth, bareK);
     vec3 turfTilt = mix(vec3(grassT.x, 0.0, -grassT.y), vec3(t.x, 0.0, -t.y), bareK);
@@ -297,13 +299,16 @@ vec3 alpNormal;
   // hard surfaces, leaving the path and the verge with windblown drifts. On the walls
   // it lies on the ledges alone, and the cliffs between them stay bare.
   float depth = (p.y - 117.0) * 0.037 + wide * 0.68 + grain * 0.24 + edge;
-  depth += (n.y - 0.90) * 1.65 - n.z * 0.52;
+  depth += (n.y - 0.90) * 1.65;
   depth -= gravel * 0.74 + (1.0 - screeT.z) * 0.25;
   float lying = mix(n.y, face.y, 0.6);
 #ifdef CROWN_RANGE
-  depth += 0.10 + 0.52 * (stratum - 0.4);
-  float frost = smoothstep(0.05, 0.50, depth) * smoothstep(0.50, 0.70, lying + 0.16 * (patchy - 0.5) + 0.05 * clamp(depth, 0.0, 2.0));
+  // The wind strips the ridges and the northern faces bare, and fills the gullies and what lies in their lee.
+  float lee = n.z * 0.55 + 2.6 * (0.80 - vShoulder.y) + 3.4 * warp;
+  depth += 0.05 + 0.3 * (stratum - 0.4) + clamp(lee, -0.9, 0.8);
+  float frost = smoothstep(0.05, 0.50, depth) * smoothstep(0.50, 0.66, lying + 0.10 * (patchy - 0.5) + 0.11 * clamp(depth, 0.0, 2.2));
 #else
+  depth -= n.z * 0.52;
   float frost = smoothstep(0.36, 0.74, depth) * smoothstep(0.50, 0.74, lying + edge);
 #endif
   alpFrost = frost * (1.0 - alpPaved);
@@ -565,6 +570,24 @@ export function cutFallsMouth(geo: THREE.BufferGeometry): void {
   geo.setIndex(faces);
 }
 
+/** The crests over a summit (summits.ts): where they end they run on a little way under the survey's ground. */
+function summitMesh({ minX, minZ, maxX, maxZ }: Rect, step: number): THREE.BufferGeometry {
+  const geo = new GeoBuilder();
+  geo.heightGridWhere(minX, minZ, maxX, maxZ, step, (x, z) => summitGround(x, z) - (onSummit(x, z) ? 0 : 3), (x, z) => onSummit(x, z) ? 1 : 0, 1);
+  const g = geo.build();
+  const at = g.getAttribute('position');
+  const course = new Float32Array(at.count * 4), land = new Float32Array(at.count * 2);
+  for (let i = 0; i < at.count; i++) {
+    course[i * 4 + 2] = 12;
+    course[i * 4 + 3] = 8;
+    land[i * 2] = 10;
+    land[i * 2 + 1] = mountainShelter(at.getX(i), at.getY(i), at.getZ(i), summitGround);
+  }
+  g.setAttribute('aCourse', new THREE.BufferAttribute(course, 4));
+  g.setAttribute('aShoulder', new THREE.BufferAttribute(land, 2));
+  return g;
+}
+
 /** Farther than this from a path nobody comes. */
 const FREE = 99;
 /** A path's projection gives its own reach beyond it. */
@@ -573,6 +596,23 @@ const tramX = (z: number): number => {
   const [a, b] = TRAM_STOPS;
   return tramPoint((z - a.z) / (b.z - a.z)).x;
 };
+
+/** How steep (m a metre) the ground is where turf grows on the two mountains, off every road, path and platform; null elsewhere. */
+export function mountainTurf(x: number, z: number): number | null {
+  const crown = rectContains(CROWN_BOX, x, z);
+  if (!crown && !rectContains(KESTREL_BOX, x, z)) return null;
+  const ground = crown ? crownSurface : kestrelGround;
+  const y = ground(x, z);
+  if (y < 1 || y > 104) return null;
+  let room;
+  if (crown) {
+    const { d, s, side } = crownProjection(x, z);
+    room = Math.min(d - CROWN_HALF - 1.7 - (side < 0 ? opalApron(s) : 0), fallsEdge(x, z) - 0.6, opalTrailEdge(x, z) - 0.6, highlineEdge(x, z) - 0.6);
+  } else room = Math.min(kestrelRoadEdge(x, z) - 1.7, kestrelTrailEdge(x, z) - 0.6, ...[LODGE_PAD, ...TRAM_PADS].map((p) => apron(p, x, z) - 0.6));
+  if (room < 0) return null;
+  const slope = Math.hypot(ground(x + 1, z) - ground(x - 1, z), ground(x, z + 1) - ground(x, z - 1)) / 2;
+  return slope < 0.7 ? slope : null;
+}
 
 /** Keep the cliff above Cathedral Reach open along the western edge. East
  * of it, tile at most 216 × 256 m per draw, with an 8 m distant lattice. */
@@ -593,8 +633,15 @@ export function buildCrown(view: CountryView): void {
   for (let x = CROWN_WEST; x < maxX; x += 216) for (let z = minZ; z < maxZ; z += 256) {
     cell({ minX: x, maxX: Math.min(maxX, x + 216), minZ: z, maxZ: z + 256 });
   }
+  // In the cells of the range, so that nothing new is lit from afar.
+  for (const box of SUMMITS) {
+    const near = new THREE.Mesh(summitMesh(box, CROWN_STEP), mat), far = new THREE.Mesh(summitMesh(box, CROWN_STEP * 2), mat);
+    near.name = far.name = 'summit';
+    near.castShadow = true;
+    view.addCell(box, [near], [far], true);
+  }
   buildCrags(view, {
-    box: { minX: CROWN_WEST, minZ, maxX, maxZ }, ground: crownGround, seed: 90417,
+    box: { minX: CROWN_WEST, minZ, maxX, maxZ }, ground: summitGround, seed: 90417,
     clear(x, z) {
       // The carved falls have a wall of their own (opalRock.ts).
       if (Math.abs(x - OPAL_FALLS.x) < 27 && z > OPAL_FALLS.z - 46 && z < OPAL_FALLS.impactZ + 8) return 0;

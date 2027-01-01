@@ -346,7 +346,7 @@ function passApron(asphalt: GeoBuilder, g: GeoBuilder, inside: number[], k: numb
   // The gravel under it, out past its edge as the roads' shoulders go; the road's own lies along the fourth side.
   const [r, w] = [0.8, SHOULDER_OUT];
   const band = (minX: number, minZ: number, maxX: number, maxZ: number, out: readonly number[]) => {
-    const gy = 0.024;
+    const gy = 0.019;
     g.quad(minX, gy, maxZ, maxX, gy, maxZ, maxX, gy, minZ, minX, gy, minZ, [minX * kg, -maxZ * kg, maxX * kg, -maxZ * kg, maxX * kg, -minZ * kg, minX * kg, -minZ * kg]);
     inside.push(...out.map((v) => (v ? SHOULDER : -SPILL)));
   };

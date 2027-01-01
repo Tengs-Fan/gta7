@@ -1,6 +1,6 @@
 // The county's grass where it stands: clumps off the scan (tufts.webp) on two crossed cards, in tiles of TILE m round the
 // camera, High only, and among it weeds and flowers in drifts (meadowSheet.ts). Green on the pastures and by the water, straw
-// on the wild ground, as the land map has it (land.ts), thin under the pines and none on dirt, roads, fields and yards. A tile further off draws only the first of its clumps, sorted by
+// on the wild ground, as the land map has it (land.ts), on the mountains' turf too, thin under the pines and none on dirt, roads, fields and yards. A tile further off draws only the first of its clumps, sorted by
 // a hash, and each shrinks into the ground before its tile drops it.
 
 import * as THREE from 'three';
@@ -10,8 +10,11 @@ import { PASS_APRON } from '../../world/energy';
 import { RAVEN_BOX, bankEdge, trailEdge } from '../../world/country/raven';
 import { COVE_CLEAR } from '../../world/country/southCove';
 import { onCountyGrass } from '../../world/country';
+import { CROWN_BOX } from '../../world/country/crown';
+import { KESTREL_BOX } from '../../world/country/kestrel';
 import { worldBounds } from '../../world/frame';
 import { hashInts, insetRect, rectContains, type CityLayout, type Rect } from '../../world/layout';
+import { mountainTurf } from './alpine';
 import { swayOnWind } from './lake';
 import { LAND_STEP, ROW_KIND, SHOULDER, type LandMap } from './land';
 import { barePassRock, serviceClearing, SERVICE_BOX } from './passCut';
@@ -36,6 +39,9 @@ const POOL = 100;
 export function grassDeckBounds(layout: CityLayout): Rect[] {
   return layout.decks.filter((d) => d.frame.rot === 0).map((d) => insetRect(worldBounds(d.frame, d.rect), -0.4));
 }
+
+/** Turf stands on their gentler ground (alpine.ts mountainTurf). */
+const MOUNTAINS = [CROWN_BOX, KESTREL_BOX];
 
 const unit = (a: number, b: number, c: number) => hashInts(a, b, c) / 4294967296;
 
@@ -174,8 +180,9 @@ export class Meadow {
     const tile = { minX: ti * TILE, minZ: tj * TILE, maxX: (ti + 1) * TILE, maxZ: (tj + 1) * TILE };
     const touches = (r: Rect) => r.maxX > tile.minX && r.minX < tile.maxX && r.maxZ > tile.minZ && r.minZ < tile.maxZ;
     const park = world.layout.plan.name === 'lakefront' && touches(RAVEN_BOX);
+    const mountain = world.layout.plan.name === 'lakefront' && MOUNTAINS.some(touches);
     const service = world.layout.plan.name === 'lakefront' && touches(SERVICE_BOX);
-    const ground = park || country.land.some(touches) || (country.shore !== null && country.shore.at((ti + 0.5) * TILE, (tj + 0.5) * TILE) < TILE);
+    const ground = park || mountain || country.land.some(touches) || (country.shore !== null && country.shore.at((ti + 0.5) * TILE, (tj + 0.5) * TILE) < TILE);
     const off = this.off.filter(touches);
     const lanes = this.lanes.filter(([ax, az, bx, bz, w]) => touches({ minX: Math.min(ax, bx) - w, minZ: Math.min(az, bz) - w, maxX: Math.max(ax, bx) + w, maxZ: Math.max(az, bz) + w }));
     const clumps: Array<{ x: number; y: number; z: number; rank: number; land: Site; i: number; j: number }> = [];
@@ -184,6 +191,14 @@ export class Meadow {
       for (let j = tj * n; j < (tj + 1) * n; j++) {
         const x = (i + unit(i, j, 21)) * CELL;
         const z = (j + unit(i, j, 22)) * CELL;
+        const slope = mountain ? mountainTurf(x, z) : null;
+        if (slope !== null) {
+          const y = world.freeGround(x, z, 0.2);
+          // Thinner as the ground steepens, and in drifts as the turf's own patches are.
+          const drift = 0.5 + 0.5 * Math.sin(x * 0.21 + 1.7 * Math.sin(z * 0.17)) * Math.sin(z * 0.19 + 1.3 * Math.sin(x * 0.13));
+          if (y !== null && unit(i, j, 23) > 0.08 + 0.45 * slope + 0.28 * drift) clumps.push({ x, y, z, rank: unit(i, j, 24), land: [0.15, 0, 0, 0.45 + 0.4 * drift, 'wild'], i, j });
+          continue;
+        }
         if (park) {
           if (!rectContains(RAVEN_BOX, x, z) || bankEdge(x, z) <= 0 || trailEdge(x, z) < 0.32 || highlineEdge(x, z) < 0.52) continue;
         } else if (!onCountyGrass(country, x, z) || barePassRock(country, x, z)) continue;
@@ -253,7 +268,7 @@ export class Meadow {
     if (!this.enabled || Math.hypot(x - this.at.x, z - this.at.y) < 1) return;
     const { bounds, isles } = this.view.world.layout.country;
     const near = (b: Rect) => x >= b.minX - REACH && x <= b.maxX + REACH && z >= b.minZ - REACH && z <= b.maxZ + REACH;
-    if (!near(bounds) && !(isles && near(isles)) && !(this.view.world.layout.plan.name === 'lakefront' && near(RAVEN_BOX))) {
+    if (!near(bounds) && !(isles && near(isles)) && !(this.view.world.layout.plan.name === 'lakefront' && (near(RAVEN_BOX) || MOUNTAINS.some(near)))) {
       for (const s of this.pool) s.mesh.visible = false;
       this.at.set(x, z);
       return;

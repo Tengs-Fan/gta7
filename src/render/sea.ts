@@ -38,10 +38,10 @@ const LAKE_SHALLOW = new THREE.Color(0x4f7d57);
 const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
 // Limestone in suspension scatters light through the full depth of Opal Lake.
-const OPAL_SHALLOW = new THREE.Color(0x4f8272);
-const OPAL_FLOUR = new THREE.Color(0x154d53);
-const OPAL_TROUGH = new THREE.Color(0x0b2d37);
-const OPAL_PLUME = new THREE.Color(0x6a9a93);
+const OPAL_SHALLOW = new THREE.Color(0x46705f);
+const OPAL_FLOUR = new THREE.Color(0x0e3034);
+const OPAL_TROUGH = new THREE.Color(0x081c24);
+const OPAL_PLUME = new THREE.Color(0x5c8580);
 const OPAL_BED = new THREE.Color(0x9d9f87);
 /** The share of the surf bands and the swash taken off inside the lake's box (a lake has ripples at its shore, not breakers). */
 const LAKE_SURF = 0.85;
@@ -50,9 +50,9 @@ const LAKE_SURF = 0.85;
  * scattered back up out of the water body, dark and greyed, so that most of what open water shows is the sky's
  * reflection (seaShallows).
  */
-export const SEA_MID = 0x0e4656;
-const DEEP = 0x0a2c40;
-const ABYSS = 0x061a29;
+export const SEA_MID = 0x12424a;
+const DEEP = 0x0c2b38;
+const ABYSS = 0x071923;
 /** Water's reflectance looking straight down (Schlick's F0 for an index of 1.33). */
 export const SEA_F0 = 0.02;
 /**
@@ -1440,6 +1440,9 @@ ${SEA_TILE_GLSL}`)
   // turns into the open sea, whatever its shelter.
   float seaStill = ( 1.0 - smoothstep( ${n(STILL_SHELTER[0])}, ${n(STILL_SHELTER[1])}, seaSh.x ) ) * ( 1.0 - lake ) * ( 1.0 - smoothstep( ${n(STILL_OUT[0])}, ${n(STILL_OUT[1])}, seaShore.y ) )
     * ( 1.0 - max( seaShore.w, seaInCounty( vSeaXZ ) * ( 1.0 - smoothstep( ${n(STILL_SHOAL[0])}, ${n(STILL_SHOAL[1])}, seaDepth ) ) ) );
+  // The reaches among the western cliffs lie as still, dark over their stones and clear at the edge.
+  float seaReach = seaPacific( vSeaXZ ) * ( 1.0 - seaOpal( vSeaXZ ) ) * ( 1.0 - smoothstep( ${n(STILL_SHELTER[0])}, ${n(STILL_SHELTER[1])}, seaSh.x ) );
+  seaStill = max( seaStill, 0.85 * seaReach );
   vec3 seaBrk = vec3( 0.0 );
   if ( seaW.deep < 0.5 ) seaBrk = seaSurfAt( seaW.surf, vSeaXZ.y, seaSh.x );
   // How much of a breaker one pixel spans.
@@ -1464,7 +1467,7 @@ ${SEA_TILE_GLSL}`)
   // A breaker's face darkens as it rears up before it breaks.
   float seaFace = 0.0;
   if ( seaW.deep < 0.5 ) seaFace = ${n(SURF_FACE)} * seaSurfFace( seaBrk, seaW.surfDepth, seaCyc ) * seaSurfShelve( seaSh ) * seaOnBeach( vSeaXZ, seaShore );
-  vec3 seaBody = mix( seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ, seaShore ) * ( 1.0 - seaFace ), vec3( ${STILL_BODY.map(n).join(', ')} ), seaStill * mix( ${n(STILL_OPEN)}, 1.0, max( - seaShore.w, 0.0 ) ) );
+  vec3 seaBody = mix( seaShallows( diffuseColor.rgb, seaDepth, vSeaXZ, seaShore ) * ( 1.0 - seaFace ), vec3( ${STILL_BODY.map(n).join(', ')} ), max( seaStill * mix( ${n(STILL_OPEN)}, 1.0, max( - seaShore.w, 0.0 ) ), seaReach * smoothstep( 0.2, 2.4, seaDepth ) ) );
 #if defined( USE_NORMALMAP ) && defined( SEA_NEAR )
   {
     // On High the bed shows through the shallows (SEA_BED): the surface's ripples focus the sun into a net of bright

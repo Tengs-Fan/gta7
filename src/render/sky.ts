@@ -620,7 +620,8 @@ void main() {
 #endif
   if (uBoltGlow > 0.004) col += bolts(d, hz, pix);
   // The painted sky at noon, for an eye stopped down to the sunlit ground; the horizon stays the fog's.
-  col *= 1.0 + uNoon * smoothstep(0.0, 0.2, d.y);
+  // At dusk the sky overhead is darker than its foot, where the last light is: as bright all over it was one pale pink.
+  col *= (1.0 + uNoon * smoothstep(0.0, 0.2, d.y)) * (1.0 - 0.44 * uDusk * smoothstep(0.03, 0.35, d.y));
   gl_FragColor = vec4(col, 1.0);
   // No-ops when three draws into its HDR target (its output pass tone-maps); else this is the output.
   #include <tonemapping_fragment>
