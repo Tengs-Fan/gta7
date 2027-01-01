@@ -53,6 +53,7 @@ import { parkMapData } from './city/parkMap';
 import { shoreLand, type ShorePiece } from './city/shoreLand';
 import { skyNoise, billowCube } from './skyNoise';
 import { ShaderQueue } from './shaderQueue';
+import { ViewSurvey } from './viewSurvey';
 import { CrowdView } from './crowd';
 import { pushOut } from './people/solid';
 import { Effects, flashSize, TYRE_SPRAY_SPEED, WADE_MIN } from './effects';
@@ -144,8 +145,14 @@ export interface RenderSettings {
 /** Vehicles below this condition smoke (as in vehicleEffects). */
 /** How far the eye opens in a shop's room by day: its lamps are well under the sun outside (city/placeView.ts). */
 const ROOM_EYE = 3;
-/** Compiling ahead: how long the loading bar stands still at a time, and how long a frame of the running game may take over it. */
-const SHADER_SLICE_MS = 60;
+/**
+ * Compiling ahead: how long the loading bar stands still at a time and how many programs the driver is given to work at
+ * meanwhile, a few, so that it is never idle and nothing else asked of it waits long; and how long a frame of the running
+ * game may take over it.
+ */
+const SHADER_SLICE_MS = 30;
+const SHADERS_AHEAD = { parallel: 32, serial: 4 };
+const SHADERS_IN_PLAY = { parallel: 4, serial: 1 };
 const SHADER_FRAME_MS = 2;
 const SMOKE_CONDITION = 0.45;
 /** A helicopter (1600 HP whole) trails smoke below this health. */
@@ -434,10 +441,15 @@ export class GameRenderer {
   private warmedUp = false;
   /** Everything the game draws, to be compiled ahead of its first use. */
   private readonly shaders: ShaderQueue;
-  /** How many of its entries the first pictures need. */
-  private shadersFirst = 0;
-  /** How many are left once those are built. */
-  private shadersRest = 0;
+  /** Finds out which of them a new place needs. */
+  private readonly survey: ViewSurvey;
+  /**
+   * 'due': the next render() shows somewhere else, and asks what that takes before it draws. 'asked': the answer is on its
+   * way. 'building': it is known, and not all there yet.
+   */
+  private sight: 'due' | 'asked' | 'building' | 'there' = 'there';
+  /** How many shaders the place needed when that was found out. */
+  private needed = 0;
   private readonly inSteps: boolean;
   /** The rest of the constructor's work with `inSteps`: run it to its end before anything else. Yields how much is done, 0 to 1. */
   readonly building: Generator<number, void>;
@@ -502,6 +514,9 @@ export class GameRenderer {
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.shaders = new ShaderQueue(this.renderer, this.scene, this.cameraCtl.camera, this.hdr);
+    this.survey = new ViewSurvey(this.renderer, this.scene, this.cameraCtl.camera, this.shaders);
+    this.shaders.install();
+    this.survey.install();
     this.inSteps = settings.inSteps ?? false;
     this.building = this.build(canvas, world, settings, chunk, field);
     if (!this.inSteps) while (!this.building.next().done);
@@ -613,26 +628,35 @@ export class GameRenderer {
     this.env.update(17.5, new THREE.Vector3(), this.cameraCtl.camera, 0, this.renderer);
     yield 0.32;
     this.cameraCtl.toTitle();
-    // Apply the same visibility limits as a draw before choosing the first
-    // shaders. Otherwise even roads far beyond the fog warm up ahead of play.
-    const { x, z } = this.cameraCtl.camera.position;
-    this.country.cull(x, z, this.env.fogReach);
     this.warmup();
     this.warmedUp = true;
-    if (!this.inSteps) return;
-    // Until everything the first pictures need is compiled; the rest follows while the game runs (see render).
-    for (let done = this.prepared; done < 1; done = this.prepare()) yield 0.4 + 0.6 * done;
   }
 
-  /** How much of what the camera sees has its shaders, 0 to 1. Below 1 (after a change of quality) nothing is drawn: see prepare. */
+  /** How much of what the next picture needs is there, 0 to 1. Below 1 (a new place, a change of quality) nothing is drawn: see prepare. */
   get prepared(): number {
-    const open = this.shaders.left - this.shadersRest;
-    return open > 0 ? 1 - open / this.shadersFirst : 1;
+    return this.sight === 'there' ? 1 : this.sight === 'building' ? 1 - this.shaders.wants / (this.needed + 1) : 0;
   }
 
-  /** Builds a slice of what the next picture needs, short enough for the page to stay alive. Returns `prepared`. */
+  /** Shaders are still being built behind the running game. */
+  get warming(): boolean {
+    return this.shaders.left > 0;
+  }
+
+  /** The next render() does not draw: it only finds out what its picture needs. */
+  get surveyDue(): boolean {
+    return this.sight === 'due';
+  }
+
+  /** Builds more of what the next picture needs, in a slice short enough for the page to stay alive. Returns `prepared`. */
   prepare(): number {
-    this.shaders.run(SHADER_SLICE_MS);
+    if (this.sight === 'asked' && this.survey.done()) {
+      this.sight = 'building';
+      this.needed = this.shaders.wants;
+    }
+    if (this.sight === 'building') {
+      this.shaders.run(SHADER_SLICE_MS, SHADERS_AHEAD[this.shaders.parallel ? 'parallel' : 'serial'], true);
+      if (this.shaders.wants === 0) this.sight = 'there';
+    }
     return this.prepared;
   }
 
@@ -794,14 +818,10 @@ export class GameRenderer {
     this.driverProbe ??= new DriverCabin('sedan');
     if (!this.driverProbe.group.parent) this.driverProbe.group.visible = false;
     probes.add(this.driverProbe.group);
-    // What the camera sees comes first, then the rest of the city and every vehicle as it drives, then what is seen seldom.
+    // First the city and every vehicle as it drives, then what is seen seldom. What the camera sees comes before either (see prepare).
     for (const o of this.scene.children) if (!probes.has(o)) shaders.add(o);
     if (this.renderer.shadowMap.enabled) shaders.add(shadowScene, true);
-    this.shadersFirst = shaders.seenFirst();
-    // The probes include uncullable meshes. They are never actually drawn,
-    // so keep them behind real objects even when they pass the frustum test.
     for (const o of probes) shaders.add(o);
-    this.shadersRest = shaders.left - this.shadersFirst;
     this.scene.remove(assetProbe, heliProbe, railProbe);
     this.scene.remove(fxProbe);
     this.scene.remove(depthProbe);
@@ -819,6 +839,12 @@ export class GameRenderer {
     this.vehicleParts.begin();
     this.vehicleParts.end();
     if (!this.inSteps) shaders.run();
+    this.newSight();
+  }
+
+  /** The next picture is of somewhere else: what it needs is to be there before it is drawn. */
+  private newSight(): void {
+    this.sight = this.shaders.left > 0 ? 'due' : 'there';
   }
 
   /**
@@ -1099,6 +1125,7 @@ export class GameRenderer {
   }
 
   cut(): void {
+    this.newSight();
     this.env.resetExposure();
     this.waterMirror?.invalidate();
   }
@@ -1737,7 +1764,7 @@ export class GameRenderer {
 
   /** Mirrors the sim (if any) and renders one frame. */
   render(dt: number, aiming: boolean): void {
-    if (this.contextLost || this.prepared < 1) return;
+    if (this.contextLost || (this.prepared < 1 && !this.surveyDue)) return;
     this.hookShadowMap();
     const map = this.crowd.avatars.nextSkin() ?? this.country.nextHarbourMap(this.cameraCtl.camera.position.x, this.time);
     if (map) this.renderer.initTexture(map);
@@ -1978,6 +2005,11 @@ export class GameRenderer {
     for (const view of this.vehicleViews.values()) view.hideParts(true);
     for (const e of this.fadingViews) e.view.hideParts(true);
     try {
+      if (this.surveyDue) {
+        this.survey.start();
+        this.sight = 'asked';
+        return;
+      }
       this.renderer.render(this.scene, cam);
       // The main frustum's batches omit most of the cars behind the driver.
       // Refill them after the last use of the forward view this frame.
@@ -2008,8 +2040,8 @@ export class GameRenderer {
     // Far chase precedes the seat on V. Form the trim there, so the seat cut
     // doesn't have to build the cabin and upload its textures on the same frame.
     if (car && this.cameraCtl.zoomLevel === 1 && this.cameraCtl.mode === 'play' && !photo && hasDriverView(car.kind)) this.cabinFor(car.kind);
-    // What is not compiled yet, one program a frame: waited for all at once, a change of quality would freeze the game.
-    this.shaders.run(SHADER_FRAME_MS, 1);
+    // What is not built yet, a little at a time.
+    if (this.warming) this.shaders.run(SHADER_FRAME_MS, SHADERS_IN_PLAY[this.shaders.parallel ? 'parallel' : 'serial']);
   }
 
   private clearLocalReflections(): void {
@@ -2055,6 +2087,7 @@ export class GameRenderer {
   };
 
   dispose(): void {
+    this.survey.dispose();
     this.releaseCabin();
     this.driverProbe?.dispose();
     this.clearLocalReflections();

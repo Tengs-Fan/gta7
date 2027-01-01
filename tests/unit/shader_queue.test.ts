@@ -1,23 +1,35 @@
-// The shader programs are built in slices (Firefox builds each while the page waits), in what everything wore when it
-// was noted down, and with the scene's fog and render target left as they were.
+// The shader programs are built a few at a time without the page waiting for any, in what everything wore when it was noted
+// down, and with the scene's fog and render target left as they were. What has no program yet is not drawn, and comes first.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ShaderQueue } from '../../src/render/shaderQueue';
 
 function bench(parallel: boolean) {
   const seen: Array<{ material: unknown; fog: boolean; target: boolean }> = [];
+  const drawn: unknown[] = [];
   let target: unknown = null;
-  let waited = 0;
-  const programs: Array<{ getUniforms(): void }> = [];
+  let asked = 0;
+  // What the driver has built: in order, without extension as its fences say.
+  let built = 0;
+  let fences = 0;
+  const programs: Array<{ getUniforms(): void; isReady(): boolean }> = [];
+  const gl = {
+    SYNC_STATUS: 1, SIGNALED: 2, SYNC_GPU_COMMANDS_COMPLETE: 3,
+    fenceSync: () => ({ at: ++fences && programs.length }), flush() {}, deleteSync() {},
+    getSyncParameter: (f: { at: number }) => (built >= f.at ? 2 : 0),
+  };
   const renderer = {
     extensions: { has: () => parallel },
     info: { programs },
+    getContext: () => gl,
     getRenderTarget: () => target,
     setRenderTarget: (t: unknown) => (target = t),
+    renderBufferDirect: (...[, , , material]: unknown[]) => void drawn.push(material),
     compile(o: THREE.Object3D, _camera: THREE.Camera, scene: THREE.Scene) {
       o.traverse((x) => {
         const { material } = x as THREE.Mesh;
-        if (!seen.some((s) => s.material === material)) programs.push({ getUniforms: () => void waited++ });
+        const at = programs.length + 1;
+        if (!seen.some((s) => s.material === material)) programs.push({ getUniforms: () => void asked++, isReady: () => built >= at });
         seen.push({ material, fog: scene.fog !== null, target: target !== null });
       });
     },
@@ -25,58 +37,80 @@ function bench(parallel: boolean) {
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xffffff);
   const queue = new ShaderQueue(renderer as unknown as THREE.WebGLRenderer, scene, new THREE.PerspectiveCamera(), true);
-  return { renderer, queue, seen, scene, programs, waited: () => waited, target: () => target };
+  queue.install();
+  const draw = (m: THREE.Mesh, into = scene) => renderer.renderBufferDirect(null, into, m.geometry, m.material, m, null);
+  return { renderer, queue, seen, drawn, draw, scene, programs, finish: (n = Infinity) => (built = Math.min(programs.length, built + n)), asked: () => asked, fences: () => fences, target: () => target };
 }
 
-const mesh = (m = new THREE.MeshBasicMaterial()) => new THREE.Mesh(new THREE.BoxGeometry(), m);
+const mesh = (m: THREE.Material = new THREE.MeshBasicMaterial()) => new THREE.Mesh(new THREE.BoxGeometry(), m);
 
 describe('the shader queue', () => {
-  it('compiles a few programs at a time, in order, and says how far it is', () => {
-    const b = bench(true);
-    const group = new THREE.Group();
+  it.each([true, false])('has a few programs built at a time, in order, and never waits for one (beside the page: %s)', (parallel) => {
+    const b = bench(parallel);
     const meshes = [mesh(), mesh(), mesh(), mesh()];
-    group.add(...meshes);
-    b.queue.add(group);
+    b.queue.add(new THREE.Group().add(...meshes));
     expect(b.queue.left).toBe(4);
     expect(b.queue.run(1000, 1)).toBe(true);
-    expect(b.programs).toHaveLength(1);
-    expect(b.queue.done).toBe(0.25);
+    expect(b.queue.run(1000, 1)).toBe(true);
+    expect(b.programs, 'one at a time').toHaveLength(1);
+    expect(b.asked()).toBe(0);
+    b.finish();
     expect(b.queue.run(1000, 2)).toBe(true);
-    expect(b.queue.run()).toBe(false);
-    expect(b.seen.map((s) => s.material)).toEqual(meshes.map((m) => m.material));
-    expect(b.waited(), 'no waiting where the browser builds them beside the page').toBe(0);
-    expect(b.queue.done).toBe(1);
-  });
-
-  it('waits for each program in a slice where the browser cannot build them beside the page, so that the slice ends in time', () => {
-    const b = bench(false);
-    b.queue.add(new THREE.Group().add(mesh(), mesh(), mesh()));
+    expect(b.queue.left).toBe(3);
+    expect(b.programs).toHaveLength(3);
+    b.finish();
     b.queue.run(1000, 2);
-    expect(b.waited()).toBe(2);
+    b.finish();
+    expect(b.queue.run(1000, 2)).toBe(false);
+    expect(b.seen.map((s) => s.material)).toEqual(meshes.map((m) => m.material));
+    expect(b.asked(), 'each asked for its uniforms once it is there').toBe(4);
+    expect(b.fences()).toBe(parallel ? 0 : 4);
   });
 
-  it('lets a background program link for a frame and finishes the last one before reporting ready', () => {
+  it('leaves out of the picture what has no program yet, and builds that first', () => {
     const b = bench(false);
-    b.queue.add(new THREE.Group().add(mesh(), mesh(), mesh()));
-    expect(b.queue.run(1000, 1)).toBe(true);
-    expect(b.waited()).toBe(0);
-    expect(b.queue.run(1000, 1)).toBe(true);
-    expect(b.waited()).toBe(1);
-    expect(b.queue.run(1000, 1)).toBe(false);
-    expect(b.waited()).toBe(3);
+    const [first, second, third] = [mesh(), mesh(), mesh()];
+    b.queue.add(new THREE.Group().add(first, second, third));
+    b.draw(third);
+    expect(b.drawn).toEqual([]);
+    expect(b.queue.wants).toBe(1);
+    b.queue.run(1000, 1);
+    expect(b.seen.map((s) => s.material)).toEqual([third.material]);
+    b.draw(third);
+    expect(b.drawn).toEqual([]);
+    b.finish();
+    b.queue.run(1000, 1, true);
+    b.draw(third);
+    expect(b.drawn).toEqual([third.material]);
+    expect(b.programs, 'nothing else was wanted').toHaveLength(1);
+    // What was never noted down and what is drawn in a scene of its own is none of the queue's business.
+    const stranger = mesh();
+    b.draw(stranger);
+    b.draw(first, new THREE.Scene());
+    expect(b.drawn).toEqual([third.material, stranger.material, first.material]);
   });
 
-  it('does not query a retired background program or carry it into a new warm-up', () => {
+  it('notes a material down once for each kind of object that wears it', () => {
+    const b = bench(true);
+    const m = new THREE.MeshBasicMaterial();
+    b.queue.add(new THREE.Group().add(mesh(m), mesh(m), new THREE.InstancedMesh(new THREE.BoxGeometry(), m, 2)));
+    expect(b.queue.left).toBe(2);
+  });
+
+  it('does not query a retired program or carry it into a new warm-up', () => {
     const b = bench(false);
     b.queue.add(new THREE.Group().add(mesh(), mesh(), mesh()));
     b.queue.run(1000, 1);
+    b.finish();
     b.programs.pop();
     b.queue.run(1000, 1);
-    expect(b.waited()).toBe(0);
+    expect(b.asked()).toBe(0);
     b.queue.clear();
     b.queue.add(mesh());
+    b.queue.run(1000, 1);
+    b.finish();
     expect(b.queue.run(1000, 1)).toBe(false);
-    expect(b.waited()).toBe(1);
+    expect(b.asked()).toBe(1);
   });
 
   it('compiles what a thing wore when it was noted down', () => {

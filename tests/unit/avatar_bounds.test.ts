@@ -13,7 +13,6 @@ import { CrowdView } from '../../src/render/crowd';
 import { JEANS_EDGE } from '../../src/render/people/cloth';
 import type { RawMoves } from '../../src/render/people/motions';
 import { ARMS, FINGERS_AT, HEAD, JAW_AT, LEGS, makeRig, N, PELVIS, PER_HAND, SOFT_AT, type RestBone } from '../../src/render/people/rig';
-import { ShaderQueue } from '../../src/render/shaderQueue';
 import { playerAppearance } from '../../src/sim/appearance';
 import { SWIM_FLOAT, SWIM_SPEED } from '../../src/sim/characterPhysics';
 import { Character, Vehicle } from '../../src/sim/entities';
@@ -132,17 +131,6 @@ describe('crowd submission', () => {
     cv.sync([b], 80, 59, dt);
     expect(drawn.intersectsFrustum(beam(73))).toBe(false);
     expect(drawn.intersectsFrustum(beam(87))).toBe(true);
-  });
-
-  it('prepares the person in view before resuming play after a graphics switch', async () => {
-    const cv = await dressed();
-    cv.view(camera, 1080, 0);
-    cv.sync([actor()], 80, 59, dt);
-    const scene = new THREE.Scene().add(cv.group);
-    const queue = new ShaderQueue({} as THREE.WebGLRenderer, scene, camera, true);
-    queue.add(cv.avatars.group);
-    // The camera at x=80 sees the posed person and misses the origin.
-    expect(queue.seenFirst()).toBe(1);
   });
 
   it.each([30, 60, 120])('keeps the 15 Hz wing mirror stride and gaze in time at %i Hz without posing between captures', async fps => {

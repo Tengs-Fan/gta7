@@ -568,13 +568,16 @@ describe('GameRenderer quality tiers', () => {
     expect(fakeOf(plain).compileTargets).toEqual([null]);
   });
 
-  it('built in steps, a tier switch draws nothing until what the camera sees has its shaders', () => {
+  it('built in steps, a tier switch finds out what the camera sees and draws nothing until that has its shaders', () => {
     const r = newRenderer(eventCanvas(), W, { quality: 'high', fov: 68, gpu: HDR, inSteps: true });
     while (!r.building.next().done);
     const f = fakeOf(r);
-    expect(r.prepared).toBe(1);
+    attachPlay(r, makeSim({ world: W }));
     r.setQuality('medium');
     expect(r.prepared).toBeLessThan(1);
+    expect(r.surveyDue).toBe(true);
+    r.render(DT, false);
+    expect(r.surveyDue).toBe(false);
     const draws = f.draws;
     r.render(DT, false);
     expect(f.draws).toBe(draws);

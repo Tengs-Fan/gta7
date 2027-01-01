@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ClassViewPool } from '../../src/render/classViews';
 import { GameRenderer } from '../../src/render/renderer';
+import { ShaderQueue } from '../../src/render/shaderQueue';
 import { Vehicle } from '../../src/sim/entities';
 import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 import type { StaticWorld } from '../../src/world/staticWorld';
@@ -82,24 +83,33 @@ vi.mock('three', async (importOriginal) => {
 
 const canvas = (): HTMLCanvasElement => document.createElement('canvas') as unknown as HTMLCanvasElement;
 const CARS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car');
+/** What the warm-up noted down, piece by piece: each material is compiled once, whoever wears it. */
+const noted: Array<{ name: string; material: THREE.Material }> = [];
+
 let W: StaticWorld;
 beforeAll(() => {
   W = world();
+  const add = ShaderQueue.prototype.add;
+  vi.spyOn(ShaderQueue.prototype, 'add').mockImplementation(function (this: ShaderQueue, root, shadow) {
+    root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (m) for (const material of Array.isArray(m) ? m : [m]) noted.push({ name: o.name, material });
+    });
+    add.call(this, root, shadow);
+  });
 });
 afterEach(() => {
-  compiled.length = 0;
+  compiled.length = noted.length = 0;
 });
 
-/** How many car bodies and fittings each compile saw drawn whole (no hashed alpha) and fading (hashed alpha). */
+/** How many car bodies and fittings the warm-up noted down whole (no hashed alpha) and fading (hashed alpha). */
 function census(): { body: [number, number]; exterior: [number, number] } {
   const body: [number, number] = [0, 0];
   const exterior: [number, number] = [0, 0];
-  for (const c of compiled) {
-    for (const { name, material } of c) {
-      const k = material.alphaHash ? 1 : 0;
-      if (name === 'body') body[k]++;
-      if (name === 'exterior') exterior[k]++;
-    }
+  for (const { name, material } of noted) {
+    const k = material.alphaHash ? 1 : 0;
+    if (name === 'body') body[k]++;
+    if (name === 'exterior') exterior[k]++;
   }
   return { body, exterior };
 }
@@ -107,7 +117,7 @@ function census(): { body: [number, number]; exterior: [number, number] } {
 describe('VAL-CAR-008 the warm-up covers a car drawn whole and fading', () => {
   it('compiles each car kind whole and as a fade copy, on every tier and after a context restore', () => {
     for (const gpu of [{ renderer: '', halfFloat: true }, { renderer: 'SwiftShader', halfFloat: false }]) {
-      compiled.length = 0;
+      compiled.length = noted.length = 0;
       const r = new GameRenderer(canvas(), W, { quality: 'high', fov: 68, gpu });
       const check = (label: string): void => {
         const c = census();
@@ -115,6 +125,8 @@ describe('VAL-CAR-008 the warm-up covers a car drawn whole and fading', () => {
         expect(r.scene.getObjectByName('body'), label).toBeUndefined();
         // What stands in the scene, then (after the shadows) the rarer variants: a whole and a fading view of each kind.
         expect(compiled.length, label).toBeLessThanOrEqual(2);
+        const built = new Set(compiled.flat().map((x) => x.material));
+        expect(noted.filter((x) => (x.name === 'body' || x.name === 'exterior') && !built.has(x.material)), label).toEqual([]);
         for (const [what, [whole, fading]] of Object.entries(c)) {
           expect(whole, `${label} ${what} whole`).toBeGreaterThanOrEqual(CARS.length);
           expect(fading, `${label} ${what} fading`).toBeGreaterThanOrEqual(CARS.length);
@@ -122,11 +134,11 @@ describe('VAL-CAR-008 the warm-up covers a car drawn whole and fading', () => {
       };
       check(`${gpu.renderer || 'hardware'} boot`);
       for (const q of ['medium', 'low', 'high'] as const) {
-        compiled.length = 0;
+        compiled.length = noted.length = 0;
         r.setQuality(q);
         check(`${gpu.renderer || 'hardware'} ${q}`);
       }
-      compiled.length = 0;
+      compiled.length = noted.length = 0;
       (r as unknown as { onContextRestored(): void }).onContextRestored();
       check(`${gpu.renderer || 'hardware'} restore`);
       const pool = (r as unknown as { pool: ClassViewPool }).pool;

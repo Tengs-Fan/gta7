@@ -929,21 +929,25 @@ export class Game {
     this.hud.showRadio(radio.next());
   }
 
-  /** Builds a slice of the shaders the next picture needs, behind the loading screen. Returns whether any are still missing. */
+  /**
+   * Builds more of the shaders the next picture needs, behind the loading screen (on the title, whose menu goes on, behind
+   * the last one drawn). Returns whether the game must stand still: not in the one frame that finds out what is needed.
+   */
   private prepareGraphics(): boolean {
-    const missing = this.renderer.prepared < 1 && this.renderer.prepare() < 1;
-    if (missing) {
+    const { renderer } = this;
+    const missing = renderer.prepared < 1 && renderer.prepare() < 1;
+    if (missing && this.mode !== 'title') {
       if (!this.preparing) {
         this.preparing = document.createElement('div');
         this.preparing.innerHTML = loadingMarkup('PREPARING THE GRAPHICS');
         this.ui.appendChild(this.preparing);
       }
-      setLoadingProgress(this.preparing, this.renderer.prepared);
+      setLoadingProgress(this.preparing, renderer.prepared);
     } else if (this.preparing) {
       this.preparing.remove();
       this.preparing = null;
     }
-    return missing;
+    return missing && !renderer.surveyDue;
   }
 
   /** One frame of game logic + rendering (also driven directly by tests). */
@@ -956,8 +960,10 @@ export class Game {
       if (this.gfxFailed && fi.ui.confirm) location.reload();
       return;
     }
-    // After a change of quality the game stands still until what the camera sees has its shaders; a shared one runs on, undrawn.
-    if (this.prepareGraphics() && !this.net) return;
+    // At a new place, or after a change of quality, the game stands still until what the camera sees has its shaders. A
+    // shared one runs on, undrawn, and so does the title's menu.
+    const waits = this.prepareGraphics();
+    if (waits && !this.net && this.mode !== 'title') return;
     // Every frame, also while a screen is open: a code's first letters can open the map or the pause menu.
     // Cheats are single player only.
     for (const typed of this.input.takeCheats()) {
@@ -971,9 +977,11 @@ export class Game {
       return;
     }
     if (this.mode === 'title') {
+      if (cam.titleTour) cam.titleTour.stay = this.renderer.warming;
       if (this.netStatus.open) this.netStatus.input(fi.ui);
-      else this.menus.input(fi.ui, dt, fi.device);
+      else this.menus.input(fi.ui, waits ? 0 : dt, fi.device);
       this.net?.client.frame(dt, null);
+      if (waits) return;
       // A menu selection may have started a game. Never move the new player.
       if (this.mode === 'title' && cam.titleTour?.prepare(this.sim)) this.renderer.cut();
       const inp = neutralInput();

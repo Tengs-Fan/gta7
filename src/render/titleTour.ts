@@ -61,10 +61,14 @@ export const VIEWS: readonly Location[] = [
 ];
 
 export const SHOT_SECONDS = 11;
+/** Each shot fades in and out over this long. */
+export const FADE_SECONDS = 0.35;
 
 export class TitleTour {
   index = 0;
   elapsed = 0;
+  /** Shaders are still being built: the tour does not move on by itself, for each new place would have to wait for its own. */
+  stay = false;
   private placed?: Location;
   get view(): Location { return VIEWS[this.index]!; }
 
@@ -74,6 +78,7 @@ export class TitleTour {
   }
 
   tick(dt: number): void {
+    if (this.stay && this.elapsed + dt > SHOT_SECONDS - FADE_SECONDS) return;
     this.elapsed += dt;
     if (this.elapsed >= SHOT_SECONDS) this.change(1);
   }

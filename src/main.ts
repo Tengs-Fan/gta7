@@ -120,6 +120,10 @@ const paint = (): Promise<void> => new Promise((r) => (document.hidden ? setTime
 
 /** Building the game for longer than this, the loading screen says why. */
 const SLOW_BUILD_MS = 9000;
+/** A driver that has not seen the shaders takes its time over them, and Firefox builds them one after the other. */
+const SLOW_NOTE = 'Preparing the graphics. This takes longest on the first visit.';
+/** How much of the building is done once the game stands; the rest is the shaders of its first picture. */
+const BUILT = 0.4;
 
 async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: boolean, onProgress: (fraction: number) => void, early?: EarlyWorld): Promise<void> {
   const making = Game.makeParts(canvas, early);
@@ -127,13 +131,10 @@ async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: 
   let made = making.next();
   while (!made.done) {
     onProgress(made.value);
-    // A driver that has not seen the shaders takes its time over them, and Firefox builds them one after the other.
-    if (performance.now() - since > SLOW_BUILD_MS) setLoadingNote(ui, 'Preparing the graphics. This takes longest on the first visit.');
+    if (performance.now() - since > SLOW_BUILD_MS) setLoadingNote(ui, SLOW_NOTE);
     await paint();
     made = making.next();
   }
-  onProgress(1);
-  await paint();
   const loading = ui.querySelector('.loading');
   const game = new Game(canvas, ui, made.value);
   if (useAssets && !game.renderer.software) void loadPeople(game.renderer.crowd.avatars);
@@ -153,8 +154,17 @@ async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: 
     const { showBenchmark } = await import('./benchmark');
     showBenchmark(api);
   } else game.start();
-  // The loading screen stays until the game has drawn its first picture under it: the page was black in between.
-  void paint().then(paint).then(() => loading?.remove());
+  // The loading screen stays until the first picture has its shaders and is drawn under it.
+  void (async () => {
+    for (let done = 0; done < 1; done = game.renderer.prepared) {
+      onProgress(BUILT + (1 - BUILT) * done);
+      if (performance.now() - since > SLOW_BUILD_MS) setLoadingNote(ui, SLOW_NOTE);
+      await paint();
+    }
+    await paint();
+    await paint();
+    loading?.remove();
+  })();
   // ?mp=1 joins a multiplayer room straight away (no WebSocket is opened otherwise).
   if (highBenchmark) return;
   const mp = netOptionsFromUrl(location.search, location, !!document.querySelector('meta[name="gta7-server"]'));

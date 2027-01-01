@@ -1,6 +1,6 @@
 // Title screen and credits.
 
-import { SHOT_SECONDS, VIEWS } from '../../render/titleTour';
+import { FADE_SECONDS, SHOT_SECONDS, VIEWS } from '../../render/titleTour';
 import { escapeHtml } from '../hud';
 import { ButtonList, h, pushScrolling, showConfirm, type MenuCtx } from './shared';
 import { showControls } from './controls';
@@ -106,7 +106,7 @@ export function showTitle(ctx: MenuCtx, notice?: string): void {
       paint();
       // A short fade between locations. The menu remains live through the cut.
       const edge = Math.min(SHOT_SECONDS - tour.elapsed, tour.elapsed);
-      if (!still && edge < 0.35) el.style.setProperty('--cut', String(1 - edge / 0.35));
+      if (!still && edge < FADE_SECONDS) el.style.setProperty('--cut', String(1 - edge / FADE_SECONDS));
       else if (el.style.getPropertyValue('--cut')) el.style.removeProperty('--cut');
     },
     input: (ui) => {
