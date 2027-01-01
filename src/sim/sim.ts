@@ -660,6 +660,10 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   // ---------------------------------------------------------------------------
   // Physics host callbacks
 
+  get wet(): number {
+    return this.weather.state.wet;
+  }
+
   onVehicleImpact(v: Vehicle, other: Vehicle | null, deltaV: number, x: number, z: number, otherRammed = false, nx?: number, nz?: number): void {
     // Only the player driving into a car is his doing: a police car ramming him is not.
     const rammer = other ? this.slotOf(other.driver) : undefined;

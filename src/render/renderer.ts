@@ -166,6 +166,10 @@ const SIREN_DAY = 25;
 const SIREN_NIGHT = 25;
 const SIREN_RANGE = 12;
 const SIREN_DECAY = 2;
+/** The names of a vehicle's skid marks: rear left and right, front left and right. */
+const SKID_KEYS = ['l', 'r', 'fl', 'fr'] as const;
+/** How uneven unpaved ground is under the wheels (m, see suspension.ts). */
+const RUTS = 0.04;
 /** Tyre spray needs a road at least this wet, and a car within this range (m) of the camera. */
 const TYRE_SPRAY_WET = 0.3;
 const TYRE_SPRAY_RANGE = 60;
@@ -499,7 +503,11 @@ export class GameRenderer {
     this.cameraCtl.bindSea(this.env.sea);
     this.crowd.bindSea(this.env.sea);
     this.crowd.bindGround((x, z) => world.groundHeight(x, z), pushOut(world));
-    this.pool.bindGround(world);
+    this.pool.bindGround({
+      groundHeight: (x, z) => world.groundHeight(x, z),
+      rough: (x, z, y) => (this.effects.bareGround(x, z, y) ? RUTS : 0),
+    });
+    this.cameraCtl.unpaved = (x, z, y) => this.effects.bareGround(x, z, y);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.shaders = new ShaderQueue(this.renderer, this.scene, this.cameraCtl.camera, this.hdr);
     this.inSteps = settings.inSteps ?? false;
@@ -1142,6 +1150,8 @@ export class GameRenderer {
     fx.bindWorld(sim.world);
     fx.trackMuzzles((c) => this.crowd.muzzleOf(c));
     fx.trackGuns((c) => this.crowd.gunFrameOf(c));
+    // God mode keeps the player's car whole, so nothing comes off it.
+    const kept = (v: Vehicle): boolean => v.driver !== null && sim.players.some((p) => p.cheats.godMode && p.character === v.driver);
     this.unsub.push(
       ev.on('vehicleDestroyed', (e) => {
         if (!e.vehicle.inWater) fx.vehicleExploded(e.vehicle);
@@ -1195,7 +1205,9 @@ export class GameRenderer {
       ev.on('firework', (e) => fx.firework(e)),
       ev.on('cash', (e) => fx.cash(e.x, e.y, e.z, e.notes)),
       ev.on('impact', (e) => {
-        if (e.strength > 7) fx.debris(e.x, e.y, e.z);
+        // (A car kept whole by god mode only raises dust.)
+        if (e.vehicle && !kept(e.vehicle)) fx.crash(e.vehicle, e.x, e.y, e.z, e.strength);
+        else if (e.strength > 7) fx.debris(e.x, e.y, e.z);
         if (e.vehicle && e.vehicle.driver === this.me(sim).character) {
           this.cameraCtl.addKick(e.x - e.vehicle.pos.x, e.z - e.vehicle.pos.z, e.strength);
           // A real crash rattles on after the jolt.
@@ -1220,8 +1232,6 @@ export class GameRenderer {
     );
     // Crash feedback: sparks where a vehicle grinds along something, glass and body parts flying off hard hits.
     const ground = (x: number, z: number): number => sim.world.groundHeight(x, z);
-    // God mode keeps the player's car whole, so nothing comes off it.
-    const kept = (v: Vehicle): boolean => v.driver !== null && sim.players.some((p) => p.cheats.godMode && p.character === v.driver);
     this.unsub.push(
       ev.on('scrape', (e) => {
         fx.scrapeSparks(e.vehicle, e.x, e.y, e.z, e.speed);
@@ -1231,8 +1241,9 @@ export class GameRenderer {
         const v = e.vehicle;
         if (v && kept(v)) return;
         // (A burnt-out wreck has no glass left.)
-        if (e.strength > 15 && !v?.destroyed) fx.glassShards(e.x, e.y, e.z);
-        if (e.strength > 20 && v) fx.shedParts(v, e.x, e.y, e.z, e.strength, ground, !carModel(v.kind)?.panels);
+        // A lamp at first, then the windows with it.
+        if (e.strength > 8 && !v?.destroyed) fx.glassShards(e.x, e.y, e.z, Math.round(Math.min(44, 6 + (e.strength - 8) * 2.4)), (v?.vel.x ?? 0) * 0.5, (v?.vel.z ?? 0) * 0.5);
+        if (e.strength > 16 && v) fx.shedParts(v, e.x, e.y, e.z, e.strength, ground, !carModel(v.kind)?.panels);
       }),
     );
   }
@@ -1525,17 +1536,22 @@ export class GameRenderer {
         const sx = Math.cos(v.heading);
         const sz = -Math.sin(v.heading);
         const earth = fx.bareGround(v.pos.x, v.pos.z, v.pos.y);
-        const rx = v.pos.x - fxh * v.halfL * 0.62;
-        const rz = v.pos.z - fzh * v.halfL * 0.62;
-        for (const [side, key] of [[1, 'l'], [-1, 'r']] as const) {
-          const wx = rx + sx * side * (v.halfW - 0.18);
-          const wz = rz + sz * side * (v.halfW - 0.18);
-          fx.skids.add(`${v.id}:${key}`, wx, v.pos.y, wz, this.time, 0.3 + 0.45 * Math.min(1, v.skid), earth);
-          if (tireSmoke && v.skid > 0.55 && d2 < 90 * 90) fx.tireSmoke(wx, v.pos.y, wz);
+        const hard = Math.min(1, v.skid);
+        // The rear tyres mark the road on the power and the handbrake; the front ones too under the brakes and in a wide slide.
+        const aside = Math.abs(v.vel.x * fzh - v.vel.z * fxh);
+        const ends = v.spec.class === 'car' && !v.controls.handbrake && (v.braking || aside > 0.3 * v.speed) ? 2 : 1;
+        // No smoke off a wet road: the water takes the heat (tyreSpray draws what it throws up).
+        const smoke = tireSmoke && hard > 0.45 && d2 < 90 * 90 ? ((hard - 0.45) / 0.55) * (earth ? 1 : 1 - Math.min(1, this.wet * 1.6)) : 0;
+        for (let i = 0; i < ends * 2; i++) {
+          const side = i % 2 ? -1 : 1;
+          const end = (i < 2 ? -0.62 : 0.62) * v.halfL;
+          const wx = v.pos.x + fxh * end + sx * side * (v.halfW - 0.18);
+          const wz = v.pos.z + fzh * end + sz * side * (v.halfW - 0.18);
+          fx.skids.add(`${v.id}:${SKID_KEYS[i]}`, wx, v.pos.y, wz, this.time, (0.3 + 0.45 * hard) * (i < 2 ? 1 : 0.8), earth);
+          if (smoke > 0.05) fx.tireSmoke(wx, v.pos.y, wz, smoke * (i < 2 ? 1 : 0.6), v.vel.x, v.vel.z);
         }
       } else if (v.airborne) {
-        fx.skids.break(`${v.id}:l`);
-        fx.skids.break(`${v.id}:r`);
+        for (const key of SKID_KEYS) fx.skids.break(`${v.id}:${key}`);
       }
     }
   }

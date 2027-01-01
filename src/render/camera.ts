@@ -385,7 +385,7 @@ export const CHASE_TARGET_Y = 0.75;
  * Where the chase camera settles relative to its look point (CHASE_TARGET_Y up the vehicle) for a vehicle of this
  * length and height: `back` m behind it along the view's heading, `up` m above it, looking down by -`pitch`. At rest it
  * stands close and low enough that a car fills about a seventh of the frame's width. `k` sells the speed (0 at rest .. 1
- * from 55 m/s): the boom drops by a quarter and draws back a little (CHASE_PULL) as the lens widens (chaseFov), so the
+ * from 48 m/s): the boom drops by a quarter and draws back a little (CHASE_PULL) as the lens widens (chaseFov), so the
  * road rushes under a car that runs away from the camera; it draws back no further than that, as the wider lens alone
  * makes the car a quarter smaller. `far` is the far zoom and `orbitPitch` the player's look up or down. VehicleView cuts
  * its roofs back from this, so the player shows in his car.
@@ -412,12 +412,12 @@ export function chaseOffset(
 /**
  * The chase camera's field of view (degrees) for the player's `base` setting at `speed` m/s: CHASE_FOV_REST under the
  * setting at rest (a longer lens than on foot: the car and the street ahead are what the frame is for), opening by
- * CHASE_FOV_SPEED towards 58 m/s.
+ * CHASE_FOV_SPEED towards 50 m/s.
  */
 export const CHASE_FOV_REST = -10;
-export const CHASE_FOV_SPEED = 15;
+export const CHASE_FOV_SPEED = 16;
 export function chaseFov(base: number, speed: number): number {
-  return base + CHASE_FOV_REST + CHASE_FOV_SPEED * smoothstep(8, 58, speed);
+  return base + CHASE_FOV_REST + CHASE_FOV_SPEED * smoothstep(6, 50, speed);
 }
 /** The chase camera looks at the road this far (m) ahead of the car at rest and this much further at full speed, so the car sits in the frame's lower third. */
 const CHASE_LEAD = 9;
@@ -434,6 +434,22 @@ const CHASE_LAG_OUT = 0.9;
 const CHASE_LAG_IN = 1.1;
 const CHASE_LAG_RATE = 5;
 const CHASE_LAG_SETTLE = 0.9;
+/** A crash stops the car but not the camera: this much (m/s) of the speed it takes in one frame throws the camera on towards it. */
+const CHASE_BLOW = 1.6;
+/**
+ * Up and down the camera goes after the car on a spring of its own (rad/s, critically damped), moving with the road's rise
+ * as it has got used to it (CHASE_CLIMB, 1/s): the car bobs over kerbs and ruts in a steady frame, and stays in it up a hill.
+ * It never falls further behind than CHASE_BOB (m).
+ */
+const CHASE_HEAVE = 9;
+const CHASE_CLIMB = 5;
+const CHASE_BOB = 0.7;
+/** Unpaved ground shakes the camera by this much (m) from ROUGH_FROM, in full from ROUGH_FULL (m/s). */
+const ROUGH_SHAKE = 0.03;
+const ROUGH_FROM = 5;
+const ROUGH_FULL = 24;
+/** A blow tips the view by this much (rad) for each metre it knocks the camera aside. */
+const KICK_TIP = 0.14;
 const CHASE_ROLL = 0.0035;
 const CHASE_ROLL_MAX = 0.045;
 /**
@@ -460,7 +476,9 @@ const SLIP_MAX = { car: 0.9, bike: 0.6, boat: 0.3 } as const;
 const SPIN_FULL = 1.2;
 const SPIN_GONE = 2.3;
 /** With the camera hung back in a turn the view looks this share of the angle into it: the road the car is turning onto opens up. */
-const SWING_LOOK = 0.55;
+const SWING_LOOK = 0.68;
+/** ... but never further round than this (rad): in a wide slide the car would leave the frame. */
+const SWING_LOOK_MAX = 0.24;
 /**
  * The player's own look in a vehicle is his for LOOK_HOLD s after he last touched it, and for as long as the vehicle
  * stands; then the view swings back behind on a spring of LOOK_BACK rad/s, starting gently.
@@ -741,6 +759,11 @@ export class CameraController {
   private serviceClose = 0;
   /** The car's height last frame and the time since the last kerb (see KERB_MIN). */
   private chaseY = 0;
+  /** The road's rise as the camera has got used to it, and its spring's speed (m/s, see CHASE_HEAVE). */
+  private chaseClimb = 0;
+  private chaseHeaveVel = 0;
+  /** Whether the ground at a place is unpaved (see ROUGH_SHAKE). */
+  unpaved?: (x: number, z: number, y: number) => boolean;
   private kerbT = 1;
   /** The chase boom's reach (m) and how far it dips under what hangs over it (m), with their springs' velocities (see CHASE_SKIN). */
   private chaseReach = Infinity;
@@ -1415,13 +1438,13 @@ export class CameraController {
       const yaw = rear ? v.heading + Math.PI : this.vehYaw + this.orbitYaw;
       this.yaw = wrapAngle(yaw);
       const s = v.spec;
-      // Selling the speed: from 15 m/s the camera drops and draws back as the lens widens (see chaseOffset and chaseFov),
+      // Selling the speed: from 10 m/s the camera drops and draws back as the lens widens (see chaseOffset and chaseFov),
       // by the absolute speed rather than the fraction of each car's top speed.
-      const k = calm ? 0 : smoothstep(15, 55, speed);
+      const k = calm ? 0 : smoothstep(10, 48, speed);
       const boom = chaseOffset(s, k, this.zoomLevel === 1, rear ? 0 : this.orbitPitch, this.chase);
       // Its weight: behind a car pulling away, up on one braking, leaning into the turn.
       const same = this.chaseCar === v;
-      const gained = dt > 0 && same && !calm ? clamp((v.forwardSpeed - this.chaseSpeed) / dt, -25, 25) : 0;
+      const gained = dt > 0 && same && !calm ? clamp(v.forwardSpeed - this.chaseSpeed, -Math.max(25 * dt, CHASE_BLOW), 25 * dt) / dt : 0;
       this.chaseCar = v;
       this.chaseSpeed = v.forwardSpeed;
       this.chaseAccel = damp(this.chaseAccel, gained, 8, dt);
@@ -1434,6 +1457,8 @@ export class CameraController {
         this.kerbT = 0;
         this.addKick(0, 0, 60 * (KERB_KICK + 0.0007 * Math.min(40, speed)));
       }
+      const rise = same && dt > 0 && Math.abs(v.pos.y - this.chaseY) < 1 ? clamp((v.pos.y - this.chaseY) / dt, -15, 15) : 0;
+      this.chaseClimb = same ? damp(this.chaseClimb, rise, CHASE_CLIMB, dt) : 0;
       this.chaseY = v.pos.y;
       const lean = this.shakeOn && !calm && !rear && !v.airborne && s.class !== 'boat' ? clamp(-v.angVel * v.forwardSpeed * CHASE_ROLL, -CHASE_ROLL_MAX, CHASE_ROLL_MAX) : 0;
       this.roll = damp(this.roll, lean, 5, dt);
@@ -1447,12 +1472,19 @@ export class CameraController {
       // steady speed while still easing out a jolt.
       const ease = 1 - Math.exp(-18 * dt);
       const ahead = ease > 1e-6 ? (dt * (1 - ease)) / ease : 0;
-      this.target.lerp(new THREE.Vector3(v.pos.x + v.vel.x * ahead, v.pos.y + s.height * CHASE_TARGET_Y + this.seaLift, v.pos.z + v.vel.z * ahead), ease);
+      const aimY = v.pos.y + s.height * CHASE_TARGET_Y + this.seaLift;
+      const bob = this.target.y + this.chaseClimb * dt - aimY;
+      this.target.lerp(new THREE.Vector3(v.pos.x + v.vel.x * ahead, aimY, v.pos.z + v.vel.z * ahead), ease);
+      if (same && dt > 0 && cls !== 'boat' && Math.abs(bob) < 2) {
+        spring(bob, this.chaseHeaveVel, 0, CHASE_HEAVE, dt, this.eased);
+        this.chaseHeaveVel = this.eased.v;
+        this.target.y = aimY + clamp(this.eased.x, -CHASE_BOB, CHASE_BOB);
+      } else this.chaseHeaveVel = 0;
       this.desired.set(this.target.x - Math.sin(yaw) * back, this.target.y + boom.up + (0.81 - boom.up) * close, this.target.z - Math.cos(yaw) * back);
       this.dipUnder(v, dt);
       const lead = CHASE_LEAD + CHASE_LEAD_SPEED * k;
       // Hung back in a turn, it looks some way into it (not while the player looks elsewhere).
-      const into = rear ? yaw : yaw - wrapAngle(this.vehYaw - v.heading) * SWING_LOOK * Math.max(0, Math.cos(this.orbitYaw)) * (v.forwardSpeed > 0 ? smoothstep(SWING_SLOW, SWING_FAST, speed) : 0);
+      const into = rear ? yaw : yaw - clamp(wrapAngle(this.vehYaw - v.heading) * SWING_LOOK, -SWING_LOOK_MAX, SWING_LOOK_MAX) * Math.max(0, Math.cos(this.orbitYaw)) * (v.forwardSpeed > 0 ? smoothstep(SWING_SLOW, SWING_FAST, speed) : 0);
       // The player's look up or down moves the look point by half the angle (the boom's own rise and fall, see
       // chaseOffset, does the rest): at the upper limit the car is still in the bottom of the frame.
       this.chaseLook.set(this.target.x + Math.sin(into) * lead, this.target.y + 0.3 + Math.tan(rear ? 0 : this.orbitPitch * 0.5) * (boom.back + lead), this.target.z + Math.cos(into) * lead);
@@ -1468,6 +1500,9 @@ export class CameraController {
       lookFrom = this.target.clone();
       fovTarget = chaseFov(this.baseFov, calm ? 0 : speed) * (1 - 0.15 * close);
       this.rumbleAmt = this.shakeOn && !calm ? 0.035 * smoothstep(24, 58, speed) : 0;
+      if (this.shakeOn && !calm && cls !== 'boat' && !v.airborne && speed > ROUGH_FROM && this.unpaved?.(v.pos.x, v.pos.z, v.pos.y)) {
+        this.rumbleAmt += ROUGH_SHAKE * smoothstep(ROUGH_FROM, ROUGH_FULL, speed);
+      }
       this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
     } else {
       this.deathT = 0;
@@ -1833,7 +1868,9 @@ export class CameraController {
       this.dip = this.dipVel = 0;
     }
     const flat = Math.hypot(this.dir.x, this.dir.z);
-    if (Math.abs(this.roll) > 1e-4 && flat > 1e-3) cam.up.set((-this.dir.z / flat) * Math.sin(this.roll), Math.cos(this.roll), (this.dir.x / flat) * Math.sin(this.roll));
+    // A blow from the side tips the view with the knock.
+    const tip = this.roll + (v && !this.reducedMotion && flat > 1e-3 ? (KICK_TIP * (this.kickPos.z * this.dir.x - this.kickPos.x * this.dir.z)) / flat : 0);
+    if (Math.abs(tip) > 1e-4 && flat > 1e-3) cam.up.set((-this.dir.z / flat) * Math.sin(tip), Math.cos(tip), (this.dir.x / flat) * Math.sin(tip));
     else cam.up.set(0, 1, 0);
     cam.lookAt(cam.position.x + this.dir.x, cam.position.y + this.dir.y, cam.position.z + this.dir.z);
     this.subject.copy(this.footView ? this.head : this.target);
