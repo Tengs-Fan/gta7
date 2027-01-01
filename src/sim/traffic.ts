@@ -14,7 +14,7 @@ import type { Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
 import { countryKind, PARKED_MIX, parkedBike, TRAFFIC_MIX, trafficBike, VEHICLE_SPECS, type VehicleKind } from './specs';
-import { clearOfVehicles } from './vehicleRoom';
+import { bodiesMeet, clearOfVehicles } from './vehicleRoom';
 
 /**
  * Out on Les Collines County's roads, oncoming traffic for a fast player comes from the oncoming lanes along his road this
@@ -102,6 +102,7 @@ const BAY_SPACING = 3.5;
 /** Cars parked at a kerb stand in the world from this near a player, until they are this far (m) off; a place somebody emptied is taken again when everybody is this far away. */
 export const KERB_NEAR = 110;
 const KERB_KEEP = 140;
+const KERB_TOWED = 45;
 const KERB_REFILL = 260;
 /** The share (%) of the drive-in's bays a show fills. */
 const DRIVE_IN_FILL = 90;
@@ -937,9 +938,17 @@ export class TrafficSystem {
       } else if (d > KERB_KEEP) {
         sim.removeVehicle(v);
         kerbCars.delete(i);
+      } else if (!v.atKerb && d > KERB_TOWED && !sim.isVisible(v.pos.x, v.pos.y + 0.5, v.pos.z)) {
+        // Shoved out into the road by a chase: towed once nobody sees it, or the street would stay half shut.
+        sim.removeVehicle(v);
+        kerbCars.delete(i);
+        kerbGone.add(i);
       }
     }
-    for (const i of kerbGone) if (sim.distToPlayer(cars[i]!.x, cars[i]!.z) > KERB_REFILL) kerbGone.delete(i);
+    for (const i of kerbGone) {
+      const c = cars[i]!;
+      if (sim.distToPlayer(c.x, c.z) > KERB_REFILL && clearOfVehicles(sim, c.kind, c.x, c.z, c.heading)) kerbGone.delete(i);
+    }
     for (const slot of sim.activePlayers()) {
       const p = slot.character.vehicle?.pos ?? slot.character.pos;
       near(p.x, p.z, KERB_NEAR, (i) => {
@@ -950,8 +959,21 @@ export class TrafficSystem {
         v.owner = 'parked';
         v.kerb = { x: c.x, z: c.z };
         kerbCars.set(i, v);
+        kerbGone.delete(i);
       });
     }
+  }
+
+  /** A vehicle put where a car is parked at the kerb (a roadblock's cruiser, a mission's van) has the place: that car is gone. */
+  makeRoom(v: Vehicle): void {
+    const { cars, near } = kerbParking(this.sim.world);
+    near(v.pos.x, v.pos.z, 9, (i) => {
+      if (!bodiesMeet(v, cars[i]!)) return;
+      const c = this.kerbCars.get(i);
+      if (c && c !== v) this.sim.removeVehicle(c);
+      this.kerbCars.delete(i);
+      this.kerbGone.add(i);
+    });
   }
 
   private streamParked(): void {

@@ -6,7 +6,7 @@ import { pointSegDist } from '../core/math';
 import { busStops, type BusStop } from './busStops';
 import { makeRayHit, type StaticCollider } from './colliders';
 import { CURB_H } from './constants';
-import { laneAlong, laneDX, laneDZ, laneRight, laneX, laneZ, type Lane } from './roads';
+import { laneAlong, laneDX, laneDZ, laneOffset, laneRight, laneX, laneZ, type Lane } from './roads';
 import type { StaticWorld } from './staticWorld';
 import { streetcarLine, trackAt, trackNear, WIRE_Y, type StreetcarTrack } from './streetcar';
 
@@ -47,8 +47,6 @@ const REACH = 17;
 const HANGER = 0.22;
 /** The lamp posts stand this far (m) behind the kerb, and so do the poles. */
 export const POST_IN = 0.9;
-/** From the first track's middle to the kerb on its right, and to that on its left (m). */
-const KERB = [6, 10] as const;
 /** A pole keeps this far (m) from whatever else stands there, from a crossing's ends, and from where a car's doors open at a stop: three, so far behind its sign. */
 const CLEAR = 0.55;
 const CROSSING = 3;
@@ -77,6 +75,9 @@ export function streetcarStreet(world: StaticWorld, put: PutProp): StreetcarWire
   const line = streetcarLine(world.roads);
   if (!line) return null;
   const [a, b] = line;
+  // From the first track's middle to the kerb on its right, and to that on its left (m).
+  const own = a.pieces.find((p) => p.lane)!.lane!;
+  const KERB = [own.line.width / 2 - laneOffset(own), own.line.width / 2 + laneOffset(own)] as const;
   const poles: Anchor[] = [];
   const crossings = world.walk.nodes.filter((n) => n.edges.some((e) => e.crosswalk));
   /** Nothing stands within r of (x, z), which is pavement at the kerb's height for as far. */
@@ -211,7 +212,7 @@ function kerbLane(world: StaticWorld, lane: Lane): Lane {
 
 /** Where a shelter stands for a sign `s` m down a lane by the kerb, and which way it faces; null where there is no room. */
 function shelterAt(lane: Lane, s: number, free: (x: number, z: number, r: number) => boolean): { x: number; z: number; rot: number } | null {
-  const out = lane.line.width / 2 - (lane.index + 0.5) * 4 + SHELTER_IN;
+  const out = lane.line.width / 2 - laneOffset(lane) + SHELTER_IN;
   for (const back of SHELTER_AT) {
     const m = s - back;
     if (m - SHELTER.half < 6) continue;

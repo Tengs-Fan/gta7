@@ -453,6 +453,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     const v = new Vehicle(this.newId(), kind, x, y, z, heading, color ?? this.rng.pick(spec.colors));
     v.spawnTime = this.time;
     this.vehicles.push(v);
+    this.traffic.makeRoom(v);
     return v;
   }
 

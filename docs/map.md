@@ -513,6 +513,28 @@ The cove, the basin and the canal count as shore for the surf in the ambience (`
 
 More sea cells (a west inlet, a south bay, an extended cove) were tried and set aside for now: each one re-rolls every block generated after it, which moved 20 to 48 of the unit tests' scenarios and recorded hashes at once.
 
+## Cars parked along the kerbs
+
+On the Lakefront (the plan's `kerbside`) and on the streets of Cedar Harbour, Kiln Point and Southbank (`parksAtKerb` in `world/country/harbour.ts`) a strip of 2.2 m along each kerb (`KERB_LANE_W`) belongs to parked cars.
+The roads and pavements keep their widths, and the lanes share what the strips leave: two of 2.8 m on a 10 m street, four of 2.9 m on a 16 m avenue, where the grid and the Bend have lanes of 4 m.
+Ask a lane for its own `width` and `laneOffset` instead of reckoning with `LANE_W`.
+The bridges, the causeways and the country roads keep lanes of 4 m and take no cars.
+
+`src/world/kerbParking.ts` sets the places out once for each world: 6.2 m each, in runs along the lane by the kerb, each car on its own side of the road and facing the way that side drives.
+- They keep clear of junctions (9 m short of one, 8 m past it), crosswalks, hydrants, garages and the mouths of lots, doors somebody has business at, petrol stations, stunt ramps, the starts of street runs and the bridges over the water.
+- At a bus stop they leave 21 m before the sign and 12 m past it, and by a stop only the streetcar calls at, a way to the pavement.
+- On Route 99's round (`world/cedarLoop.ts`) they stand farther back from corners and bends, which an 11.5 m bus cuts.
+- How many are taken goes by the quarter (`TAKEN`), and swings from one stretch of five places to the next, so that rows have gaps.
+  A hash of the place picks its car, colour and crookedness: nothing here draws from the sim's random stream.
+- Downtown, Midtown, the beachfront and the west coast's quarters have their places marked out on the road; along the houses there are none.
+
+`TrafficSystem.streamKerbs` keeps those within 110 m of a player in the sim, where they are parked cars like those in the lots; `render/kerbCars.ts` draws the others itself, as instances of each kind's far version, out to the distance the graphics tier sets (`QUALITY.kerbCars`).
+A place whose car was taken stays empty until the players are 260 m away.
+A vehicle put where one is parked (a roadblock's cruiser) has the place, and one shoved into the road by a chase is towed once nobody sees it.
+
+Drivers go by a car at its place without slowing where their lane clears it (`DriverAI.passesKerb`), buses draw in behind the row and stand straight at their stops, and a pursuer held up by one pushes it aside.
+`tests/unit/kerb_parking.test.ts` checks the places, the streaming and a minute and a half of traffic in four quarters.
+
 ## The streetcar
 
 Only the Lakefront has one: `streetcarLine` (`src/world/streetcar.ts`) finds no line on the grid or the Bend, and nothing below is built there.

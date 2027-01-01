@@ -61,6 +61,14 @@ export function clearOfVehicles(sim: Sim, kind: VehicleKind, x: number, z: numbe
   return !scanVehicles(sim, kind, x, z, heading);
 }
 
+/** Whether `v` stands on the spot of a `kind` at (x, z) facing `heading`. */
+export function bodiesMeet(v: Vehicle, at: { kind: VehicleKind; x: number; z: number; heading: number }): boolean {
+  const b = footprint(at.kind, at.x, at.z, at.heading);
+  b.hw -= ROOM_GAP;
+  b.hl -= ROOM_GAP;
+  return v.pos.y < 2 && obbVsObb(b, vehicleObb(v, other), contact);
+}
+
 /** Someone on foot (the player too) or a body lies where a `kind` at (x, z) facing `heading` would stand. */
 function peopleInTheWay(sim: Sim, kind: VehicleKind, x: number, z: number, heading: number): boolean {
   const b = footprint(kind, x, z, heading);

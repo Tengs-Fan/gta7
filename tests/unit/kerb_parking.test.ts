@@ -89,6 +89,11 @@ describe('where cars park along the kerbs', () => {
     expect(runs.some((r) => /Bridge|Hwy|Coyote/.test(r.lane.line.name))).toBe(false);
   });
 
+  it('leaves the streetcar its stops, shelters and wires', () => {
+    expect(busStops(W).some((b) => b.streetcarOnly)).toBe(true);
+    expect(W.layout.props.filter((p) => p.kind === 'tramShelter').length).toBeGreaterThan(9);
+  });
+
   it('is the same on every machine, and leaves the straight city alone', () => {
     expect(kerbParking(new StaticWorld()).cars).toEqual(cars);
     const grid = new StaticWorld(undefined, GRID_PLAN);
@@ -127,6 +132,26 @@ describe('the cars parked at the kerbs in the world', () => {
     teleport(sim, START.x, START.z);
     sim.traffic['streamKerbs']();
     expect(sim.traffic.kerbCars.has(i)).toBe(true);
+  });
+
+  it('give their place to what is put there, and are towed when shoved into the road unseen', () => {
+    const sim = makeSim({ ambient: true });
+    teleport(sim, START.x, START.z);
+    sim.traffic['streamKerbs']();
+    const [[i, v], [k, o]] = [...sim.traffic.kerbCars].filter(([, c]) => sim.distToPlayer(c.pos.x, c.pos.z) > 60) as [[number, Vehicle], [number, Vehicle]];
+    const cruiser = sim.spawnVehicle('police', v.pos.x, v.pos.z, v.heading + Math.PI / 2);
+    expect(v.removed).toBe(true);
+    expect(cruiser.removed).toBe(false);
+    expect(sim.traffic.kerbGone.has(i)).toBe(true);
+    o.pos.x += Math.cos(o.heading) * 2;
+    o.pos.z -= Math.sin(o.heading) * 2;
+    sim.isVisible = () => true;
+    sim.traffic['streamKerbs']();
+    expect(o.removed).toBe(false);
+    sim.isVisible = () => false;
+    sim.traffic['streamKerbs']();
+    expect(o.removed).toBe(true);
+    expect(sim.traffic.kerbGone.has(k)).toBe(true);
   });
 
   it.each([['the start', START.x, START.z], ['the avenue', 3, -184], ['Cedar Harbour', -3600, 100], ['Kiln Point', -3317, 398]] as const)('let the traffic by at %s', (_, x, z) => {

@@ -113,6 +113,8 @@ const DETOUR_EXIT = 12;
 /** How far along its way ahead (m) a driver looks for a vehicle nobody drives to plan round, and how long (s) it backs out of a junction to do so. */
 const DETOUR_LOOK = 40;
 const DETOUR_BACK = 2.5;
+/** A pursuer a parked car has stopped shoves it aside for this long (s). */
+const SHOVES = 2.5;
 /** A car parked at the kerb is no obstacle to one whose lane goes by it with this much (m) to spare. */
 const KERB_PASS = 0.05;
 /** Room (m) a detour leaves between the side of the vehicle and the body of the one it goes round. */
@@ -543,6 +545,8 @@ export class DriverAI {
   /** How long (s) he has stood behind a body in the road, and until when he then drives on over it. */
   private bodyWait = 0;
   private overBody = -Infinity;
+  /** Until when a pursuer (or whoever runs from one) pushes the cars parked at the kerb out of his way instead of waiting behind them. */
+  private shoving = -Infinity;
   /** A bus's: the lanes with a bus stop, which it takes where it can (sim/buses.ts). */
   round: ReadonlySet<Lane> | null = null;
   /** Steering lock used both when planning a turn and at the wheel. */
@@ -1595,6 +1599,8 @@ export class DriverAI {
 
     // Stuck handling (also for a pursuer that the sea ahead holds back, see above).
     const wantsToMove = Math.max(targetSpeed, intent) > 2;
+    const inFront = this.blocker as Vehicle | Character | null;
+    if ((this.policy === 'chase' || this.policy === 'flee') && Math.abs(speed) < 1.5 && inFront && 'kind' in inFront && inFront.kerb && !inFront.driver) this.shoving = this.host.time + SHOVES;
     if (wantsToMove && Math.abs(speed) < 0.7) this.stuck += dt;
     else this.stuck = Math.max(0, this.stuck - dt * 2);
     if (blocked && !waiting && Math.abs(speed) < 0.5) {
@@ -2828,6 +2834,7 @@ export class DriverAI {
       const lat = Math.abs(ox * rx + oz * rz);
       const margin = o.speed < 0.5 ? standingMargin : carMargin;
       if (lat > v.halfW + extSide + margin) continue;
+      if (o.kerb && !o.driver && this.host.time < this.shoving) continue;
       if (o.atKerb && hx * fx + hz * fz > 0 && this.passesKerb(o, range + 6)) continue;
       if (onPath && ofx * hx + ofz * hz < -0.7 && this.pathClearOf(o, v.halfW + this.oncomingRoom, range + 6)) continue;
       // The vehicle a detour goes round sits ahead of a straight look at the start of the turn that passes it.
@@ -2862,7 +2869,7 @@ export class DriverAI {
       const same = ofx * at.tx + ofz * at.tz;
       const across = Math.abs(ofx * at.tz - ofz * at.tx);
       if (at.off > v.halfW + across * o.halfL + Math.abs(same) * o.halfW + carMargin) continue;
-      if (this.passesKerb(o, reach)) continue;
+      if ((o.kerb && !o.driver && this.host.time < this.shoving) || this.passesKerb(o, reach)) continue;
       if (same < -0.7 && this.pathClearOf(o, v.halfW + this.oncomingRoom, reach)) continue;
       if (o === this.avoid && this.avoiding() && o.speed < 0.5 && this.pathClearOf(o, v.halfW + DETOUR_MARGIN, reach, true)) continue;
       const gap = at.along - v.halfL - Math.abs(same) * o.halfL - across * o.halfW;
