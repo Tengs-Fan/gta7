@@ -56,7 +56,7 @@ describe('Opal Lake and the western sea', () => {
       seaShallowsCpu(uniforms, new Color(SEA_MID), depth, 30, new Color(), lake);
     const deep = colour(7, 'opal');
     expect(deep.b).toBeGreaterThan(deep.g);
-    expect(deep.g).toBeGreaterThan(deep.r * 4);
+    expect(deep.g).toBeGreaterThan(deep.r * 1.6);
     const trough = colour(31, 'opal');
     expect(trough.g).toBeLessThan(deep.g * 0.4);
     expect(trough.b).toBeGreaterThan(trough.g);

@@ -505,7 +505,7 @@ void main() {
   vec3 hazeCol = mix(col, air, 0.35);
   float sd = max(dot(d, uSunDir), 0.0);
   float sunUp = smoothstep(SUN_LO, SUN_HI, uSunDir.y);
-  col += uSunColor * (pow(sd, ${f(SKY_SUN_HALO.tight.pow)}) * ${f(SKY_SUN_HALO.tight.gain, 2)} + pow(sd, ${f(SKY_SUN_HALO.wide.pow)}) * ${f(SKY_SUN_HALO.wide.gain, 2)}) * sunUp;
+  col += uSunColor * (pow(sd, ${f(SKY_SUN_HALO.tight.pow)}) * ${f(SKY_SUN_HALO.tight.gain, 2)} + pow(sd, ${f(SKY_SUN_HALO.wide.pow)}) * ${f(SKY_SUN_HALO.wide.gain, 2)} * (1.0 - 0.75 * uDusk)) * sunUp;
   // At dusk and dawn the sky glows along the horizon towards the sun.
   col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 8.0) * (0.16 * exp(-hp * 9.0) + 1.1 * exp(-hp * 28.0) * pow(warm, 6.0)) * sunk;
   // The disc: limb-darkened, larger, flatter and softer low down.

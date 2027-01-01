@@ -145,6 +145,8 @@ export function landMap(view: CountryView): LandMap {
       const a = world.roads.nodes[nodes[k - 1]!]!;
       const b = world.roads.nodes[nodes[k]!]!;
       P.segment(a.x, a.z, b.x, b.z, edge + VERGE, VERGE_FADE, R, 1, edge - 0.3);
+      // What runs off the road stands in the ditch along it, green when the rest has dried.
+      P.segment(a.x, a.z, b.x, b.z, edge + 2.6, 1.2, A, 0.92, edge + 0.9);
     }
   }
   // Along the fences, round the hedges' feet and the poles, round every field.

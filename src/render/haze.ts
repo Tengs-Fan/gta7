@@ -46,15 +46,19 @@ vec3 gta7LowerHaze( vec3 air, float elevation ) {
 
 /**
  * The clear sky while the sun is low, which the dome draws and the sea mirrors: at the horizon the colours of the sun's
- * side and of the side away from it, over the sun gold before it is blue (straight from red to blue it was pink all the
- * way up), and the blue overhead from some fifteen degrees. `up` is the sine of the elevation. Needs HAZE_GLSL.
+ * side and of the side away from it, over the sun gold and then a pale straw before it is blue (straight from red to blue
+ * it was pink all the way up), and the blue overhead. `up` is the sine of the elevation. Needs HAZE_GLSL.
  */
 export const DUSK_SKY_GLSL = /* glsl */ `
 vec3 gta7DuskSky( vec3 west, vec3 east, vec3 top, float warm, float up ) {
   float side = gta7Sunside( warm );
-  vec3 gold = dot( west, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 2.1, 1.25, 0.56 );
-  vec3 foot = mix( east, mix( west, gold, 0.85 * smoothstep( 0.01, 0.1, up ) ), side );
-  return mix( foot, top, 1.0 - exp( - up / mix( 0.13, 0.17, side ) ) );
+  float lit = dot( west, vec3( 0.2126, 0.7152, 0.0722 ) );
+  vec3 blue = top * vec3( 1.5, 1.22, 0.84 );
+  // The red keeps to the sun's own bearing and the lowest degrees.
+  vec3 fire = mix( lit * vec3( 1.85, 0.94, 0.36 ), west, 0.8 * smoothstep( 0.4, 1.0, side ) * ( 1.0 - smoothstep( 0.01, 0.08, up ) ) );
+  fire = mix( fire, lit * vec3( 1.04, 1.02, 0.84 ), smoothstep( 0.05, 0.25, up ) );
+  fire = mix( fire, blue, smoothstep( 0.12, 0.6, up ) );
+  return mix( mix( east, blue, 1.0 - exp( - up / 0.13 ) ), fire, side );
 }`;
 
 // From above, the sky fills a strip between the horizon and the sea's far clip.

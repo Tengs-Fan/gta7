@@ -44,10 +44,12 @@ export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeo
     const y = world.groundHeight(x, z) - 0.03;
     const flower = rng.next() < 0.08;
     const column = flower ? flowerColumn(rng.next() < 0.5 ? 'buttercup' : 'daisy') : flowerColumn('grass');
-    const w = rng.range(0.45, 0.8) * (weed ? rng.range(0.55, 1.05) : 1);
+    const w = rng.range(0.45, 0.8) * (weed ? (0.32 + 0.85 * rng.next() ** 1.7) : 1);
     const h = w * rng.range(0.8, 1.0);
     const turn = rng.range(0, Math.PI);
-    const shade = rng.range(0.78, 1.08);
+    const shade = rng.range(0.78, 1.08) * (weed ? 0.74 : 1);
+    // By a wall it is green where the eaves drip and dry between.
+    const green = weed && valueNoise(x, z, 5, 307) > 0.4;
     // Skip after the rolls so the rest of the seeded verge stays put.
     if (rectContains(PASS_APRON, x, z)) return;
     if (z > 471 && world.layout.plan.name === 'lakefront' && COVE_GRAVEL.some(r => rectContains(r, x, z, 0.4))) return;
@@ -58,7 +60,8 @@ export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeo
       pos.push(x - dx, y, z - dz, x + dx, y, z + dz, x + dx, y + h, z + dz, x - dx, y + h, z - dz);
       for (let i = 0; i < 4; i++) {
         nrm.push(0, 1, 0);
-        col.push(shade, shade * 1.02, shade * 0.9);
+        if (green) col.push(shade * 0.56, shade * 0.78, shade * 0.34);
+        else col.push(shade, shade * 1.02, shade * 0.9);
       }
       uv.push(column / FLOWER_COLUMNS, 0, (column + 1) / FLOWER_COLUMNS, 0, (column + 1) / FLOWER_COLUMNS, 1, column / FLOWER_COLUMNS, 1);
       sway.push(0, 0, 1, 1);
@@ -86,12 +89,12 @@ export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeo
   const weeds = (r: Rect, from: number, to: number, density: number) => {
     for (const [ax, az, bx, bz] of [[r.minX, r.maxZ, r.maxX, r.maxZ], [r.maxX, r.maxZ, r.maxX, r.minZ], [r.maxX, r.minZ, r.minX, r.minZ], [r.minX, r.minZ, r.minX, r.maxZ]] as const) {
       const len = Math.hypot(bx - ax, bz - az);
-      for (let s = 0; s < len; s += rng.range(0.4, 1.6) / density) {
+      for (let s = 0; s < len; s += rng.range(0.15, 1.1) / density) {
         const t = s / len;
         const out = from + (to - from) * rng.next();
         const x = ax + (bx - ax) * t - ((bz - az) / len) * out;
         const z = az + (bz - az) * t + ((bx - ax) / len) * out;
-        if (valueNoise(x, z, 4, 811) > 0.42) tuft(x, z, true);
+        if (valueNoise(x, z, 3.1, 811) > 0.55) tuft(x, z, true);
       }
     }
   };

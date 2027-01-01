@@ -773,7 +773,9 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     // The three shaders' own gradients from the horizon colour to the top colour, run as written.
     const domeT = /float t = (pow\(clamp\(h, 0\.0, 1\.0\), [0-9.]+\));/.exec((r.env.sky.material as THREE.ShaderMaterial).fragmentShader)![1]!;
     const mapC = /vec3 c = (mix\(uHorizon, uTop, [^;]+\));/.exec(env.envMat.fragmentShader)![1]!;
-    const regrade = /vec3 dome = ([^;]+);/.exec(fs)![1]!.replaceAll('r.y', 'h').replaceAll('vec3( 1.0 )', '1.0').replaceAll('vec3( 1e-4 )', '0.0001');
+    // By day the dome's plain gradient; towards dusk both take the same evening sky (haze.ts gta7DuskSky).
+    const clear = /vec3 clear = mix\( (mix\( uSkyHorizon, uSkyTop, pow\( r\.y, 0\.55 \) \)), gta7DuskSky/.exec(fs)![1]!;
+    const regrade = /vec3 dome = ([^;]+);/.exec(fs)![1]!.replace('clear', clear).replaceAll('r.y', 'h').replaceAll('vec3( 1.0 )', '1.0').replaceAll('vec3( 1e-4 )', '0.0001');
     // The HDRI's gains blend from the horizon's to the top's as the map's own gradient does, so the regrade fits them too.
     expect(env.envMat.fragmentShader).toContain('vec3 gain = mix(uHdriGainH, uHdriGain, smoothstep(0.0, 0.6, h));');
     expect(mapC).toContain('smoothstep(0.0, 0.6, h)');

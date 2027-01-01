@@ -40,8 +40,8 @@ const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
 // Limestone in suspension scatters light through the full depth of Opal Lake.
 const OPAL_SHALLOW = new THREE.Color(0x46705f);
-const OPAL_FLOUR = new THREE.Color(0x0e2833);
-const OPAL_TROUGH = new THREE.Color(0x07161f);
+const OPAL_FLOUR = new THREE.Color(0x26363b);
+const OPAL_TROUGH = new THREE.Color(0x122028);
 const OPAL_PLUME = new THREE.Color(0x5c8580);
 const OPAL_BED = new THREE.Color(0x9d9f87);
 /** The share of the surf bands and the swash taken off inside the lake's box (a lake has ripples at its shore, not breakers). */
@@ -1226,7 +1226,7 @@ vec3 seaSkyRadiance( vec3 viewDir, vec3 normal, float roughness ) {
   vec3 glow = uSkyGlow * ${n(SEA_NIGHT_GLOW.horizon)} * exp( - r.y * ${n(SKY_GLOW_FALL.horizon)} )
     + uCityGlow * ${n(SEA_NIGHT_GLOW.city)} * toCity * toCity * toCity * pow( lights, ${n(CITY_STREAKS.power)} ) * ${n(CITY_STREAKS.gain)} * exp( - r.y * ${n(SKY_GLOW_FALL.city)} )
     + vec3( ${SKY_MOON_HALO.color.map(n).join(', ')} ) * ( ${n(SKY_MOON_HALO.tight.gain)} * exp( - moon * ${n(SKY_MOON_HALO.tight.fall)} ) + ${n(SKY_MOON_HALO.wide.gain)} * exp( - moon * ${n(SKY_MOON_HALO.wide.fall)} ) ) * ${n(SEA_MOON_PATH.gain)} * uMoon
-    + uSkySunHalo * ( ${n(SKY_SUN_HALO.tight.gain)} * pow( toSun, ${n(SKY_SUN_HALO.tight.pow)} ) + ${n(SKY_SUN_HALO.wide.gain)} * pow( toSun, ${n(SKY_SUN_HALO.wide.pow)} ) );
+    + uSkySunHalo * ( ${n(SKY_SUN_HALO.tight.gain)} * pow( toSun, ${n(SKY_SUN_HALO.tight.pow)} ) + ${n(SKY_SUN_HALO.wide.gain)} * ( 1.0 - 0.75 * uDusk ) * pow( toSun, ${n(SKY_SUN_HALO.wide.pow)} ) );
 #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
   // The map's sun glow as the lookup blurs it: a Gaussian lobe of variance 1 / pow per axis, widened by the GGX lobe's
   // 2 alpha^2 and dimmed to keep its light.

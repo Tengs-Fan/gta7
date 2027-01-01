@@ -431,7 +431,7 @@ export function skyPath(hours: number, sunDir: THREE.Vector3, moonDir: THREE.Vec
 /** Night colours: a moonlit blue sky light, sodium-lit streets bouncing up, and the city's warm glow on the horizon. */
 const NIGHT_SKY_LIGHT = new THREE.Color(0.36, 0.46, 0.8);
 const NIGHT_GROUND_LIGHT = new THREE.Color(0.35, 0.27, 0.18);
-const NIGHT_HORIZON_GLOW = new THREE.Color(0.14, 0.10, 0.12);
+const NIGHT_HORIZON_GLOW = new THREE.Color(0.122, 0.108, 0.092);
 /** The hemisphere fill's floor at full night: the city's light scattered back down from the sky and the facades. */
 const NIGHT_FILL = 1;
 /** How much of that glow the night sky takes on at the horizon. */
@@ -541,7 +541,7 @@ const CLOUD_SHADOW = 0.4;
  */
 const SUNSET = [0.04, 0.19] as const;
 const EVENING_AIR = 0.62;
-const EVENING_SUN = 0.6;
+const EVENING_SUN = 0.75;
 /** ...and where its haze starts, on the tiers without the air pass: under a low sun the air close by is as clear as at noon. */
 const FOG_NEAR_EVENING = 30;
 export function evening(sunY: number): number {
@@ -1537,7 +1537,7 @@ export class Environment {
     const under = sunGone(this.sunDir.y);
     const [west, east] = [u.uHorizonSun!.value as THREE.Color, u.uHorizonAway!.value as THREE.Color];
     // Lit by the sky alone once the sun is down, it is darker than the sky it stands before.
-    const sun = this.tmpHaze.lerpColors(west, east, 0.3).multiplyScalar(lerp(1, 0.7, under));
+    const sun = this.tmpHaze.copy(DUSK_GOLD).multiplyScalar(luminance(west) / luminance(DUSK_GOLD)).lerp(west, 0.4).lerp(east, 0.2).multiplyScalar(lerp(1, 0.7, under));
     sun.lerp(cA.setScalar(luminance(sun)), 0.35 * under);
     // As the red leaves it the city's own light shows in it, as in the night's fog.
     const own = this.tmpGrad.copy(NIGHT_HORIZON_GLOW).multiplyScalar(FOG_GLOW_STRENGTH * smoothstep(-0.12, -0.3, this.sunDir.y));
@@ -1642,7 +1642,7 @@ export class Environment {
       cloudSun.lerp(this.tmpNight.copy(dawn ? DAWN_ROSE : AFTERGLOW).multiplyScalar(cuSun), 0.55 * smoothstep(0.05, -0.03, sunY));
     }
     // The evening's clouds are brass where the low sun catches them, not pink.
-    if (!useMoon) cloudSun.lerp(this.tmpNight.copy(DUSK_GOLD).multiplyScalar(luminance(cloudSun) / luminance(DUSK_GOLD)), 0.6 * evening(sunY) * (1 - sunGone(sunY)));
+    if (!useMoon) cloudSun.lerp(this.tmpNight.copy(DUSK_GOLD).multiplyScalar(luminance(cloudSun) / luminance(DUSK_GOLD)), 0.85 * evening(sunY) * (1 - sunGone(sunY)));
     // Sunlight through a closing sky is white: left warm, the walls of the last gaps look like sandstone.
     cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.8 * cloud);
     const highSun = u.uHighSun!.value as THREE.Color;
@@ -1651,6 +1651,8 @@ export class Environment {
     // From above the sky's light; from below the ground's by day and the night's blue.
     const amb = u.uCloudAmb!.value as THREE.Color;
     amb.copy(s.top).lerp(s.horizon, lerp(0.45, 0.2, evening(sunY)) * (1 - 0.8 * sunGone(sunY))).multiplyScalar(0.85).addScalar(0.1 * dayK * (1 - 0.4 * cloud)).multiplyScalar(darken * (1 + 0.25 * storm));
+    // ...and grey under a low sun: the sky's own blue with the gold on it made every cloud mauve.
+    amb.lerp(this.tmpNight.setRGB(0.9, 1, 1.16).multiplyScalar(luminance(amb)), 0.8 * evening(sunY) * (1 - night));
     const bounce = u.uCloudBounce!.value as THREE.Color;
     bounce.copy(GROUND_BOUNCE).multiplyScalar((0.06 + 0.32 * dayK) * darken * (1 - 0.7 * cloud)).add(this.tmpNight.copy(NIGHT_UNDERSIDE).multiplyScalar(night));
     // Rain clouds at night keep a moonlit blue: lit by nothing but the city they turned muddy after the tone curve.

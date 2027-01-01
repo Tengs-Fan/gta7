@@ -134,15 +134,16 @@ const FIELD_LAND = /* glsl */ `
     fieldRelief = 0.05 * crumb * ( 1.0 - smoothstep( 0.02, 0.1, px ) );
     if ( layer == ${groundLayer('ploughed').toFixed(1)} ) {
       // Slices 0.8 m apart: steep on one side and laid over on the other, damp in the trough, dried pale on the back.
-      float across = vFieldUv.y * ${(FIELD_TILE_V / 0.8).toFixed(1)} + ( mid - 0.5 ) * 0.9 + ( fine - 0.5 ) * 0.35;
+      float across = vFieldUv.y * ${(FIELD_TILE_V / 0.8).toFixed(1)} + ( mid - 0.5 ) * 0.25 + ( fine - 0.5 ) * 0.16;
+      float clod = smoothstep( 0.42, 0.72, texture2D( uGroundNoise, vFieldXZ * 1.17 ).r ) * ( 1.0 - smoothstep( 0.03, 0.12, px ) );
       float s = fract( across );
       float back = smoothstep( 0.0, 0.3, s ) * ( 1.0 - smoothstep( 0.42, 1.0, s ) );
       float seen = 1.0 - smoothstep( 0.18, 0.5, px / 0.8 );
-      float ridge = mix( 0.45, clamp( back * 1.25 + ( crumb - 1.0 ) * 0.45, 0.0, 1.2 ), seen );
+      float ridge = mix( 0.45, clamp( back * 1.25 + ( crumb - 1.0 ) * 0.45 + ( clod - 0.4 ) * 0.5, 0.0, 1.2 ), seen );
       // Each pass of the plough lies a little differently.
       float pass = 0.9 + 0.2 * step( 0.5, fract( vFieldUv.y * 1.5 ) );
-      diffuseColor.rgb = mix( vec3( 0.07, 0.049, 0.034 ), vec3( 0.235, 0.175, 0.12 ), ridge ) * pass * mix( 0.72, 1.22, broad ) * mix( 0.85, 1.12, mid ) * vColor.rgb * mix( 1.0, crumb, 0.5 );
-      fieldRelief = 0.2 * back * seen + 0.07 * crumb * ( 1.0 - smoothstep( 0.03, 0.14, px ) );
+      diffuseColor.rgb = mix( vec3( 0.046, 0.034, 0.025 ), vec3( 0.168, 0.13, 0.093 ), ridge ) * pass * mix( 0.72, 1.22, broad ) * mix( 0.85, 1.12, mid ) * vColor.rgb * mix( 1.0, crumb, 0.5 );
+      fieldRelief = 0.17 * back * seen + 0.06 * clod + 0.07 * crumb * ( 1.0 - smoothstep( 0.03, 0.14, px ) );
     } else diffuseColor.rgb *= mix( 1.0, crumb, 0.7 ) * mix( 0.72, 1.2, broad ) * mix( 0.82, 1.14, mid );
     float headland = 1.0 - smoothstep( 0.0, 2.2, vFieldEdge + ( fine - 0.5 ) * 4.0 );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.105, 0.108, 0.047 ) * mix( 1.0, crumb, 0.6 ), headland * 0.75 );

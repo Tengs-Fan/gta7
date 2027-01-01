@@ -21,6 +21,7 @@ import type { Camera, CountryView } from './index';
 import { beam, TIN_TILE, tinBand } from './farms';
 import { gasGrits, serviceSpill } from './gasGrits';
 import { grainBands, grainElevator, waterTower } from './grain';
+import { withDustyBoards } from './dirt';
 import { DIRT_Y, type PlacePieces, type PlacesKit } from './kit';
 
 /** The shop windows' band, from the boardwalk up; the porch roofs over the boardwalks, from the fronts out. */
@@ -549,7 +550,8 @@ function porchRoof(p: PlacePieces, tin: [number, number], slab: { minX: number; 
     if (aged >= 0) {
       // Turned posts: square at the foot and the head, a slender shaft with its collars between.
       boxC(p.plain, x - 0.075, DECK_Y, pz - 0.075, x + 0.075, 1.0, pz + 0.075, trim);
-      for (const y of [1.0, 2.2]) prism(p.plain, x, pz, 0.1, 0.1, y, y + 0.07, 10, trim);
+      prism(p.plain, x, pz, 0.1, 0.1, 1.0, 1.07, 10, trim);
+      boxC(p.plain, x - 0.095, 2.2, pz - 0.095, x + 0.095, 2.27, pz + 0.095, trim, true);
       prism(p.plain, x, pz, 0.068, 0.05, 1.07, 2.2, 10, trim, false);
       boxC(p.plain, x - 0.075, 2.27, pz - 0.075, x + 0.075, ph.low - 0.26, pz + 0.075, trim);
     } else boxC(p.plain, x - ph.post / 2, DECK_Y, pz - ph.post / 2, x + ph.post / 2, ph.low - 0.26, pz + ph.post / 2, trim);
@@ -612,7 +614,7 @@ export function buildTown(view: CountryView, kit: PlacesKit): (night: number, ti
     boxC(p.plain, r.minX, 0, z - 0.04, r.maxX, DECK_Y, z + 0.04, WOOD);
     for (const x of [r.minX, r.maxX]) boxC(p.plain, x - 0.04, 0, r.minZ, x + 0.04, DECK_Y, r.maxZ, WOOD);
   }
-  view.add(planks.build(), view.city.wet.patch(view.city.surface('wood')), { split: false, name: 'dry-creek-boardwalks' });
+  view.add(planks.build(), withDustyBoards(view.city.wet.patch(view.city.surface('wood'))), { split: false, name: 'dry-creek-boardwalks' });
   // Packed dirt on the forecourt and the parking, white lines between the bays, the islands under the pumps.
   const dirtUv = { kind: 'world', scale: view.city.ground.tile('plain') } as const;
   for (const r of town.lots) kit.pad(view, r, () => DIRT_Y, dirtUv);

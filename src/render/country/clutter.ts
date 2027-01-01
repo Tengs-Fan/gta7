@@ -66,10 +66,10 @@ class Spot {
   }
 
   /** A round log from (a0, y, o0) to (a1, y, o1). */
-  log(a0: number, o0: number, a1: number, o1: number, y: number, r: number, color: RGB): void {
+  log(a0: number, o0: number, a1: number, o1: number, y: number, r: number, color: RGB, cut: RGB = CUT, ends: 1 | 2 = 2): void {
     const len = Math.hypot(a1 - a0, o1 - o0);
     const [ax, ox] = [(a1 - a0) / len, (o1 - o0) / len];
-    const n = 6;
+    const n = 8;
     const ring = (a: number, o: number, t: number): V => this.p(a - ox * Math.cos(t) * r, y + Math.sin(t) * r, o + ax * Math.cos(t) * r);
     const at0 = this.p(0, 0, 0);
     const out = (a: number, h: number, o: number): V => {
@@ -80,7 +80,12 @@ class Spot {
       const [t0, t1] = [(k / n) * Math.PI * 2, ((k + 1) / n) * Math.PI * 2];
       const tm = (t0 + t1) / 2;
       face(this.g, ring(a0, o0, t0), ring(a1, o1, t0), ring(a1, o1, t1), ring(a0, o0, t1), out(-ox * Math.cos(tm), Math.sin(tm), ax * Math.cos(tm)), color);
-      for (const [a, o, w] of [[a0, o0, -1], [a1, o1, 1]] as const) face(this.g, this.p(a, y, o), ring(a, o, t0), ring(a, o, t1), this.p(a, y, o), out(ax * w, 0, ox * w), CUT);
+      // The saw's face inside a rim of bark.
+      const rim = (a: number, o: number, t: number): V => this.p(a - ox * Math.cos(t) * r * 0.86, y + Math.sin(t) * r * 0.86, o + ax * Math.cos(t) * r * 0.86);
+      for (const [a, o, w] of ([[a1, o1, 1], [a0, o0, -1]] as const).slice(0, ends)) {
+        face(this.g, this.p(a, y, o), rim(a, o, t0), rim(a, o, t1), this.p(a, y, o), out(ax * w, 0, ox * w), scaled(cut, k % 3 ? 1 : 0.88));
+        face(this.g, rim(a, o, t0), ring(a, o, t0), ring(a, o, t1), rim(a, o, t1), out(ax * w, 0, ox * w), scaled(color, 0.6));
+      }
     }
   }
 }
@@ -136,7 +141,7 @@ function crates(s: Spot): void {
 function firewood(s: Spot): void {
   for (let r = 0; r < 5; r++) for (let k = 0; k < 13 - (r > 3 ? 4 : 0); k++) {
     const u = s.u(r * 20 + k);
-    s.log(-1.15 + k * 0.18 + (r % 2) * 0.09, 0.05 + 0.04 * u, -1.15 + k * 0.18 + (r % 2) * 0.09, 0.47 + 0.05 * u, 0.09 + r * 0.155, 0.078 + 0.014 * u, scaled(LOG, 0.8 + 0.5 * u));
+    s.log(-1.15 + k * 0.18 + (r % 2) * 0.09, 0.05 + 0.04 * u, -1.15 + k * 0.18 + (r % 2) * 0.09, 0.44 + 0.16 * s.u(r * 20 + k + 101), 0.09 + r * 0.155, 0.066 + 0.03 * u, scaled(LOG, 0.6 + 0.5 * u), scaled(s.u(r * 20 + k + 202) < 0.35 ? [0.3, 0.27, 0.23] : CUT, 0.55 + 0.5 * s.u(r * 20 + k + 303)), 1);
   }
 }
 

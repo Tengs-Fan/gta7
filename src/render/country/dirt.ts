@@ -37,6 +37,33 @@ export function strayRange(start: number, end: number, inside: (x: number, z: nu
   };
 }
 
+/** Boards out in the weather: silvered, worn along the middle, with the street's dust lying on them in drifts and in their joints. */
+export function withDustyBoards<T extends THREE.MeshStandardMaterial>(mat: T): T {
+  if (!assets.texture('tex.land.orm')) return mat;
+  const prior = mat.onBeforeCompile.bind(mat);
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    prior(shader, renderer);
+    shader.uniforms.uLandScan = { value: landScan() };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDirt;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvDirt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uLandScan;\nvarying vec3 vDirt;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+{
+  float grit = texture2D( uLandScan, vDirt.xz / 2.3 ).r * 2.0;
+  float broad = texture2D( uLandScan, vDirt.xz / 11.0 + 0.3 ).r * 0.6 + texture2D( uLandScan, vDirt.zx / 4.7 ).b * 0.4;
+  float board = dot( diffuseColor.rgb, vec3( 0.333 ) );
+  vec3 grey = mix( diffuseColor.rgb, vec3( 1.12, 1.03, 0.92 ) * board, 0.62 );
+  float dust = smoothstep( 0.36, 0.66, broad + 0.16 * ( grit - 1.0 ) );
+  diffuseColor.rgb = mix( grey * mix( 0.78, 1.16, broad ), vec3( 0.235, 0.19, 0.138 ) * mix( 0.7, 1.2, grit * 0.5 ), dust * 0.62 );
+}`);
+  };
+  mat.customProgramCacheKey = () => `${key()}|gta7-dusty-boards`;
+  return mat;
+}
+
 /** Lays the scan over a dirt material's own picture; without the scan the material is left as it was. `spill`: it has pads trodden out past their edges (kit.ts pad: they need the ground's patch and its aGround). `tone`: what its colours are multiplied by, for a dirt that is stone, and how much finer its grain is. */
 export function withDirtScan<T extends THREE.MeshStandardMaterial>(mat: T, spill = false, tone: readonly [number, number, number, number] = [1, 1, 1, 1]): T {
   if (!assets.texture('tex.land.orm')) return mat;
