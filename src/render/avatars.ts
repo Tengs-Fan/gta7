@@ -15,9 +15,12 @@ import { trunkOf, type Trunk } from './people/carry';
 import { castFrom, doubleOf, TWINS_WITHIN, type Cast } from './people/casting';
 import { Body, hash, makeAct, STILL, type Act, type Mien } from './people/body';
 import { azurPatch } from './textures/azur';
-import { CLOTH_MAP, CLOTH_PARS, CLOTH_WET, JEANS_EDGE, clothKeys, cutOut, dye, trousersAt } from './people/cloth';
+import { CLOTH_MAP, CLOTH_PARS, CLOTH_WET, JEANS_EDGE, clothKeys, cutOut, dye, DYES } from './people/cloth';
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
 import { addLate, decodeMoves, type MotionSet, type RawMoves } from './people/motions';
+import { KAI, mannerOf, shapesOf, type Manner } from './people/manner';
+import { BATHERS, ELDERS, PEOPLE_AT, type PlaceName } from './people/places';
+import { headwearOf, onHead, skullOf, type Headwear, type Skull } from './people/headwear';
 import type { Solid } from './people/ragdoll';
 import { skinShader } from './people/skin';
 import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, JAW_AT, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SOFT, SOFT_AT, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
@@ -29,15 +32,24 @@ const LOD_PIXELS = [170, 60, 0] as const;
 const NEAR_PIXELS = 60;
 const MAX = 240;
 const MAX_EACH = 64;
-/** A person's row: his bones, his eyes', lids' and jaw's, a texel for how far each of the soft ones is shifted, one for each hand (its pose, the one it leaves, how far, whose hands), and the colours of his clothes (cloth.ts). */
+/** A person's row: his bones, his eyes', lids' and jaw's, a texel for how far each of the soft ones is shifted, one for each hand (its pose, the one it leaves, how far, whose hands), and the colours of his clothes, skin and hair (cloth.ts). */
 const SHIFTS_AT = SOFT_AT * 3;
 const HANDS_AT = SHIFTS_AT + SOFT.length;
 const DYE_AT = HANDS_AT + 2;
-const TEXELS = DYE_AT + 2;
+const TEXELS = DYE_AT + DYES;
 const PER_ROW = 8;
 const WIDTH = TEXELS * PER_ROW;
-/** Bodies the table of hand poses has room for. */
+/**
+ * Bodies kept at a time: each is some 13 MB of skin on the graphics card. Over KEPT the ones nobody here has are
+ * dropped, and the table of hand poses has room for MAX_PEOPLE.
+ */
 const MAX_PEOPLE = 64;
+const KEPT = 46;
+/** Who is wanted here is looked over this often (s), for those this near (m). */
+const WANT_EVERY = 0.5;
+const WANT_WITHIN = 220;
+/** A list so long need not be whole for somebody to be cast from it for good. */
+const ENOUGH = 8;
 /** Wrist to the middle of the palm (m), for a hand CrowdView puts that holds nothing. */
 const PALM = 0.085;
 /** An eyelid closes by this much (rad), the lower one and the jaw by these. */
@@ -52,11 +64,15 @@ interface Person {
   name: string;
   woman: boolean;
   rig: Rig;
+  skins: THREE.Texture[];
+  /** When somebody was last drawn as him. */
+  used: number;
   /** Its row in the table of hand poses. */
   at: number;
   lods: Batch[];
-  /** Where straps lie on him (carry.ts). */
+  /** Where straps lie on him (carry.ts), and hats (headwear.ts). */
   trunk: Trunk;
+  skull: Skull;
 }
 
 interface Batch {
@@ -74,6 +90,10 @@ interface State {
   cast: Cast<Person>;
   body: Body;
   dye: Float32Array;
+  /** How his build stretches each bone's flesh (manner.ts), and where his straps then lie. */
+  shapes: ReturnType<typeof shapesOf>;
+  trunk: Trunk;
+  headwear: Headwear;
   wet: WetClothes;
   frame: number;
   time: number;
@@ -84,18 +104,16 @@ interface State {
 export const CAST = {
   player: ['male_adult_12'],
   guest: ['male_adult_13', 'male_adult_18', 'male_adult_06', 'male_adult_08', 'male_adult_14', 'business_male_06'],
-  cop: { m: ['security_male_01', 'police_male_07', 'police_male_06'], f: ['security_female_01'] },
+  cop: { m: ['security_male_01', 'police_male_07', 'police_male_06', 'police_male_03'], f: ['security_female_01'] },
   swat: ['police_male_02'],
-  medic: ['medical_male_02'],
+  medic: { m: ['medical_male_02'], f: ['medical_female_03'] },
   fire: ['fire_male_06'],
   /** Whoever works at the docks' containers: in rough clothes, not in a suit or a skirt. */
-  docker: { m: ['wood_male_01', 'delivery_male_01', 'male_adult_18', 'male_adult_17'], f: ['female_adult_04', 'female_adult_13'] },
+  docker: { m: ['construction_male_01', 'construction_male_03', 'construction_male_04', 'construction_male_07', 'construction_male_08', 'wood_male_01', 'delivery_male_01'], f: ['construction_female_01', 'female_adult_04'] },
   gang: { m: ['male_adult_10', 'male_adult_18', 'male_adult_07', 'male_adult_08', 'male_adult_09'], f: ['female_adult_13', 'female_adult_02'] },
   mission: ['male_adult_03', 'male_adult_06', 'business_male_02', 'male_adult_11', 'male_adult_13', 'wood_male_01'],
-  civilian: {
-    m: ['male_adult_01', 'male_adult_02', 'male_adult_03', 'male_adult_04', 'male_adult_05', 'male_adult_06', 'male_adult_07', 'male_adult_08', 'male_adult_09', 'male_adult_11', 'male_adult_13', 'male_adult_14', 'male_adult_16', 'male_adult_17', 'male_adult_20', 'business_male_02', 'business_male_06', 'delivery_male_01', 'wood_male_01'],
-    f: ['female_adult_01', 'female_adult_02', 'female_adult_03', 'female_adult_04', 'female_adult_05', 'female_adult_07', 'female_adult_08', 'female_adult_09', 'female_adult_11', 'female_adult_12', 'female_adult_13', 'female_adult_14', 'female_adult_15', 'female_adult_17', 'business_female_01', 'female_party_02', 'sports_female_02'],
-  },
+  /** (Elsewhere than in a town's street: PEOPLE_AT.) */
+  civilian: PEOPLE_AT.street,
 } as const;
 // The same two neighbours come back for the next shift. The technician stays for supper.
 const ELM_STAFF = { cook: ['female_adult_14'], repairer: ['male_adult_14'] } as const;
@@ -113,7 +131,7 @@ const MOUNTAIN = {
 } as const;
 const CLUB_GUESTS = {
   m: CAST.civilian.m.filter(n => n !== 'male_adult_07' && n !== 'male_adult_13'),
-  f: CAST.civilian.f.filter(n => n !== 'female_party_02'),
+  f: CAST.civilian.f.filter(n => n !== 'female_party_02' && n !== 'medical_female_01'),
 };
 /** Who looks the part of what someone wears for work (Appearance.wear, the bank's people): men, and women where there are any. */
 export const WORK_CAST: Readonly<Record<NonNullable<Appearance['wear']>, { m: readonly string[]; f: readonly string[] }>> = {
@@ -124,6 +142,11 @@ export const WORK_CAST: Readonly<Record<NonNullable<Appearance['wear']>, { m: re
 };
 /** The story's contacts (sim/missions/people.ts), whom nobody else looks like. */
 export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'], teo: ['male_adult_16'], marisol: ['female_adult_11'], pepe: ['male_adult_05'], walt: ['male_adult_03'], kit: ['female_adult_02'] };
+
+/** Whoever must be there at once when he is called. */
+const ALWAYS: readonly string[] = [...CAST.player, ...CAST.cop.m, ...CAST.cop.f, ...CAST.swat, ...CAST.medic.m, ...CAST.medic.f, ...CAST.fire];
+/** Faces of their own: nobody in the crowd stands in with them. */
+const KNOWN: ReadonlySet<string> = new Set([...CAST.player, ...CAST.swat, ...CAST.fire, 'business_female_02', 'business_male_05', 'business_female_04']);
 
 const X = new THREE.Vector3(1, 0, 0);
 const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;
@@ -142,6 +165,7 @@ const MOUTH_UV = [[0, 480, 84.5, 768], [0, 560, 107.5, 688], [97, 633, 151, 768]
 
 /** The hair's cards are drawn from this far along the atlas on (scripts/assets/people/export.py, CELL). */
 const CARDS_U = 0.875;
+const CARDS_V = 0.75;
 /** Hair cutouts use the same threshold in colour, sun shadows and contact shadows. */
 const HAIR_ALPHA_TEST = 0.4;
 
@@ -155,7 +179,7 @@ function brushed(g: THREE.BufferGeometry, rig: Rig): void {
   const c = rig.restP[HEAD]!;
   const n = new THREE.Vector3();
   for (let i = 0; i < uv.count; i++) {
-    if (uv.getX(i) <= CARDS_U || uv.getY(i) >= 1) continue;
+    if (uv.getX(i) <= CARDS_U || uv.getY(i) <= CARDS_V || uv.getY(i) >= 1) continue;
     // (Hair hanging past the jaw faces out, not down.)
     n.set(pos.getX(i) - c.x, Math.max(0, pos.getY(i) - c.y - 0.06), pos.getZ(i) - c.z - 0.01).normalize();
     nor.setXYZ(i, n.x, n.y, n.z);
@@ -207,6 +231,14 @@ export class AvatarCrowd {
   private readonly act: Act = makeAct();
   /** Skins not on the graphics card yet, the first people's last. */
   private skins: THREE.Texture[] = [];
+  /** Fetches a body (assets/people.ts), which then comes with add(); the ones asked for, and the row of the hands' table each has. */
+  fetch: ((name: string) => void) | null = null;
+  private readonly asked = new Set<string>();
+  private readonly rowsFree = Array.from({ length: MAX_PEOPLE }, (_, i) => MAX_PEOPLE - 1 - i);
+  private wantAt = 0;
+  /** What sort of place (x, z) is, and whether it is a warm dry day (CrowdView). */
+  placeAt: (x: number, z: number) => PlaceName = () => 'street';
+  warm = false;
   /** What falling bodies land on and lean against (CrowdView.bindGround). */
   solid: Solid | null = null;
 
@@ -236,7 +268,7 @@ export class AvatarCrowd {
 
   /** The graphics card lost them all: once more. */
   reupload(): void {
-    this.skins = [...this.people.values()].flatMap((p) => skinsOf(p.lods[0]!.mesh.material as THREE.MeshStandardMaterial)).reverse();
+    this.skins = [...this.people.values()].flatMap((p) => p.skins).reverse();
   }
 
   get drawn(): number {
@@ -297,7 +329,7 @@ export class AvatarCrowd {
           this.mouth(shader, rig);
           // (Hair is near black, and what the sky and the sun lay on it showed each lit card as a grey patch on the shaded ones.)
           shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-	if ( vMapUv.x > ${CARDS_U} ) {
+	if ( vMapUv.x > ${CARDS_U} && vMapUv.y > ${CARDS_V} ) {
 		material.specularColor *= 0.3;
 		material.specularColorBlended *= 0.3;
 		material.specularF90 *= 0.3;
@@ -327,12 +359,55 @@ export class AvatarCrowd {
       this.group.add(mesh);
       lods.push({ mesh, geometry, bounds, row, fade, n: 0 });
     }
-    if (!lods.length || this.people.size >= MAX_PEOPLE || !this.motions) return;
-    const at = this.people.size;
+    const at = this.rowsFree.pop();
+    if (!lods.length || at === undefined || !this.motions) return;
     writeHandPoses(rig, this.motions.hands, this.fingers.image.data as Float32Array, at * HAND_TEXELS * 4);
     this.fingers.needsUpdate = true;
-    this.people.set(name, { name, woman: name.includes('female'), rig, at, lods, trunk: trunkOf(lods[lods.length - 1]!.geometry, rig) });
-    this.skins.unshift(...skinsOf(material!));
+    const skins = skinsOf(material!);
+    this.asked.add(name);
+    this.people.set(name, { name, woman: name.includes('female'), rig, at, lods, skins, used: this.time, trunk: trunkOf(lods[lods.length - 1]!.geometry, rig), skull: skullOf(lods[0]!.geometry, rig) });
+    this.skins.unshift(...skins);
+  }
+
+  /** Forgets a body nobody here has: it is fetched again when somebody does. */
+  private drop(p: Person): void {
+    for (const b of p.lods) {
+      this.group.remove(b.mesh);
+      b.geometry.dispose();
+      (b.mesh.customDepthMaterial as THREE.Material).dispose();
+    }
+    (p.lods[0]!.mesh.material as THREE.Material).dispose();
+    for (const t of p.skins) {
+      t.dispose();
+      (t.image as Partial<ImageBitmap>).close?.();
+    }
+    this.skins = this.skins.filter((t) => !p.skins.includes(t));
+    this.rowsFree.push(p.at);
+    this.people.delete(p.name);
+    this.asked.delete(p.name);
+  }
+
+  /** Has the bodies of this place fetched, and of whoever is near and has no body yet; drops one nobody has where there are too many. */
+  private want(everyone: readonly Character[], x: number, z: number): void {
+    if (!this.fetch || this.time < this.wantAt) return;
+    this.wantAt = this.time + WANT_EVERY;
+    const here = PEOPLE_AT[this.placeAt(x, z)];
+    const names = new Set<string>([...ALWAYS, ...here.m, ...here.f]);
+    for (const c of everyone) {
+      if (c.removed || this.cast.has(c) || Math.hypot(c.pos.x - x, c.pos.z - z) > WANT_WITHIN) continue;
+      const list = this.listOf(c, false);
+      names.add(list[Math.floor(hash(c.id, 7) * list.length)]!);
+    }
+    for (const n of names) {
+      if (this.asked.has(n)) continue;
+      this.asked.add(n);
+      this.fetch(n);
+    }
+    if (this.people.size <= KEPT) return;
+    const taken = new Set([...this.cast.values(), ...this.states.values()].map((s) => s.person));
+    let old: Person | null = null;
+    for (const p of this.people.values()) if (!taken.has(p) && !names.has(p.name) && p.used < (old?.used ?? Infinity)) old = p;
+    if (old) this.drop(old);
   }
 
   private skin(shader: THREE.WebGLProgramParametersWithUniforms, lit: boolean): void {
@@ -440,12 +515,13 @@ objectNormal = normalize( vec3( dot( bone0.xyz, objectNormal ), dot( bone1.xyz, 
   private dress(shader: THREE.WebGLProgramParametersWithUniforms, name: string): void {
     shader.uniforms.clothKeys = { value: clothKeys(name) };
     shader.uniforms.clothCut = { value: cutOut(name) };
-    shader.uniforms.clothApart = { value: trousersAt(name) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 uniform float clothCut;
 flat varying vec4 vTop;
 flat varying vec4 vLegs;
+flat varying vec4 vSkin;
+flat varying vec4 vHair;
 varying vec3 vCloth;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 	vCloth.xy = vec2( -position.x, position.y - 1.29 ) / 0.37 + 0.5;
@@ -457,25 +533,21 @@ varying vec3 vCloth;`)
 	vCloth.z = max( soak, max( cuffs, rain * ( 0.27 + 0.62 * shoulder ) ) );
 	vTop = boneTexel( ${DYE_AT} );
 	vLegs = boneTexel( ${DYE_AT + 1} );
-	// Shoes share the sleeve region. On the player the same bones also drive
-	// the cuffs, where suppressing dye cuts whole triangles out of the jeans.
+	vSkin = boneTexel( ${DYE_AT + 2} );
+	vHair = boneTexel( ${DYE_AT + 3} );
+	// The player's shoes share the sleeves' part of the atlas, and the cuffs of his jeans move with the same bones:
+	// suppressing the dye by them alone cuts whole triangles out of the jeans.
 	int own = int( aBone.x + 0.5 );
 	bool foot = own == ${LEGS[0] + 2} || own == ${LEGS[0] + 3} || own == ${LEGS[1] + 2} || own == ${LEGS[1] + 3};
-	if ( foot && ( clothCut < 0.5 || uv.y * 1024.0 >= ${JEANS_EDGE.toFixed(1)} ) ) vTop.a = -1.0;`);
+	if ( foot && clothCut > 0.5 && uv.y * 1024.0 >= ${JEANS_EDGE.toFixed(1)} ) vTop.a = -1.0;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${CLOTH_PARS}`)
       .replace('#include <map_fragment>', `#include <map_fragment>${CLOTH_MAP}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${CLOTH_WET}`);
   }
 
-  /**
-   * Who `c` is drawn as, his for as long as he is in the world: by role, and of those the one whose nearest
-   * double is farthest off (then by id). Null until a body for him is loaded.
-   */
-  private castOf(c: Character, local: boolean): Cast<Person> | null {
-    const had = this.cast.get(c);
-    // (One who comes back into view, never seen but from afar, may be another now if his double is about.)
-    if (had && (had.seen >= NEAR_PIXELS || doubleOf(this.cast, c, had.person).far >= TWINS_WITHIN)) return had;
+  /** The bodies `c` may have. */
+  private listOf(c: Character, local: boolean): readonly string[] {
     let list: readonly string[];
     const sex = isWoman(c) ? 'f' : 'm';
     // The crew of an ambulance or a fire engine: whoever sits in one but the player.
@@ -495,18 +567,41 @@ varying vec3 vCloth;`)
     } else if (c.role === 'cop' || c.role === 'gang') list = CAST[c.role][sex];
     else if (c.role === 'swat') list = CAST.swat;
     else if (c.role === 'mission') list = MAIL_CAST[c.missionTag] ?? CAST.mission;
-    else if (kind === 'ambulance' && c.seat <= 1) list = CAST.medic;
+    else if (kind === 'ambulance' && c.seat <= 1) list = CAST.medic[sex];
     else if (kind === 'firetruck') list = CAST.fire;
     else if (c.act === 'work') list = CAST.docker[sex];
-    else list = c.sit && c.brain?.indoors ? CLUB_GUESTS[sex] : CAST.civilian[sex];
-    const at = Math.floor(hash(c.id, 7) * list.length);
-    const person = castFrom(list.flatMap((n) => this.people.get(n) ?? []), at, this.cast, c);
+    else if (c.sit && c.brain?.indoors) list = CLUB_GUESTS[sex];
+    else {
+      const place = this.placeAt(c.pos.x, c.pos.z);
+      list = PEOPLE_AT[place][sex];
+      if (place === 'shore' && this.warm && hash(c.id, 8) < 0.16) list = BATHERS[sex];
+    }
+    return list;
+  }
+
+  /**
+   * Who `c` is drawn as, his for as long as he is in the world: by role and place, and of those the one whose nearest
+   * double is farthest off (then by id). Null until a body for him is loaded.
+   */
+  private castOf(c: Character, local: boolean): Cast<Person> | null {
+    const had = this.cast.get(c);
+    // (One who comes back into view, never seen but from afar, may be another now if his double is about.)
+    if (had && (had.seen >= NEAR_PIXELS || doubleOf(this.cast, c, had.person).far >= TWINS_WITHIN)) return had;
+    const list = this.listOf(c, local);
+    const loaded = list.flatMap((n) => this.people.get(n) ?? []);
+    const sure = loaded.length >= Math.min(list.length, ENOUGH);
+    // (Till his own is here another of the crowd stands in for him.)
+    const some = loaded.length || local ? loaded : [...this.people.values()].filter((p) => p.woman === isWoman(c) && !KNOWN.has(p.name));
+    // (First those whose skins are on the graphics card: to send one there as it is drawn is a hitch.)
+    const lit = some.filter((p) => !p.skins.some((t) => this.skins.includes(t)));
+    const from = lit.length ? lit : some;
+    const person = castFrom(from, Math.floor(hash(c.id, 7) * from.length), this.cast, c);
     if (!person) return null;
-    const cast: Cast<Person> = { person, seen: 0, dye: new Float32Array(8) };
+    const cast: Cast<Person> = { person, seen: 0, dye: new Float32Array(DYES * 4) };
     // (In other clothes than his double's, where he has one.)
     dye(c, local, person.name, cast.dye, doubleOf(this.cast, c, person).by?.dye);
     // (While others are still on their way he is not his for good.)
-    if (list.every((n) => this.people.has(n))) this.cast.set(c, cast);
+    if (sure) this.cast.set(c, cast);
     return cast;
   }
 
@@ -528,7 +623,11 @@ varying vec3 vCloth;`)
       const cast = this.castOf(c, local);
       if (!cast) return false;
       const person = cast.person;
-      s = { person, cast, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height), dye: cast.dye, wet: new WetClothes(), frame: -10, time: 0, hold: 0 };
+      const manner = this.mannerOf(c, local, person);
+      s = {
+        person, cast, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height, manner), dye: cast.dye,
+        shapes: shapesOf(person.rig, manner.weight), trunk: trunkFor(person.trunk, manner.weight), headwear: headwearOf(c.id, person.name, person.woman, this.placeAt(c.pos.x, c.pos.z)), wet: new WetClothes(), frame: -10, time: 0, hold: 0,
+      };
       this.states.set(c, s);
     }
     // A pose held in a mirror skips frames on purpose. Advance by the time since that pose, including
@@ -548,6 +647,13 @@ varying vec3 vCloth;`)
     for (const l of this.limbs) l.on = false;
     for (const h of this.holds) h.on = false;
     return true;
+  }
+
+  private mannerOf(c: Character, local: boolean, p: Person): Manner {
+    if (local) return KAI;
+    // (Whom the story names is as he was photographed.)
+    const named = c.contact || c.role === 'mission' || c.comic !== undefined;
+    return mannerOf(c.id, p.woman, ELDERS.has(p.name), named ? 0 : 1, named ? 0 : p.woman || c.role !== 'civilian' ? 0.75 : 1);
   }
 
   get posing(): boolean {
@@ -570,7 +676,17 @@ varying vec3 vCloth;`)
 
   /** The trunk of the character begun, for straps. */
   get trunk(): Trunk {
-    return this.now!.person.trunk;
+    return this.now!.trunk;
+  }
+
+  headwear(c: Character): Headwear {
+    return this.states.get(c)!.headwear;
+  }
+
+  /** Where a hat or the like of `kind` is on the character being posed (headwear.ts). */
+  onHead(kind: number, out: THREE.Matrix4): THREE.Matrix4 {
+    const s = this.now!;
+    return onHead(s.person.skull, kind, s.body.p[HEAD]!, s.body.headTurn(T.q), s.body.k, out);
   }
 
   /** The same gait phase the animation used, only for a body drawn this frame. */
@@ -688,6 +804,7 @@ varying vec3 vCloth;`)
     }
     this.now = null;
     const P = s.person;
+    P.used = this.time;
     const row = this.rows++;
     s.body.p[HEAD]!.toArray(this.heads, row * 3);
     let level = 0;
@@ -703,7 +820,9 @@ varying vec3 vCloth;`)
     b.n++;
   }
 
-  end(everyone: readonly Character[]): void {
+  /** After everybody is posed; (x, z) is where the camera is. */
+  end(everyone: readonly Character[], x = 0, z = 0): void {
+    this.want(everyone, x, z);
     for (const p of this.people.values()) {
       for (const b of p.lods) {
         b.mesh.visible = b.n > 0;
@@ -744,7 +863,7 @@ varying vec3 vCloth;`)
     const { q, p, k, eyes, hands } = s.body;
     let o = row * TEXELS * 4;
     const start = o;
-    for (let b = 0; b < N; b++) o = this.bone(T.q.copy(q[b]!).multiply(rig.restInv[b]!), rig.restP[b]!, p[b]!, k, o);
+    for (let b = 0; b < N; b++) o = this.bone(T.q.copy(q[b]!).multiply(rig.restInv[b]!), rig.restP[b]!, p[b]!, k, o, s.shapes[b]);
     const d = this.data;
     if (level === 0) {
       const head = s.body.headTurn(T.head);
@@ -784,14 +903,21 @@ varying vec3 vCloth;`)
     d.set(s.dye, o);
   }
 
-  /** The matrix that turns by `turn` about `pivot` and puts that at `to`, at height `k`, as three rows from float `o` on. */
-  private bone(turn: THREE.Quaternion, pivot: THREE.Vector3, to: THREE.Vector3, k: number, o: number): number {
+  /** The matrix that turns by `turn` about `pivot` and puts that at `to`, at height `k`, as three rows from float `o` on; `shape` stretches what it carries first. */
+  private bone(turn: THREE.Quaternion, pivot: THREE.Vector3, to: THREE.Vector3, k: number, o: number, shape: THREE.Matrix3 | null = null): number {
     const d = this.data;
     const e = T.m.makeRotationFromQuaternion(turn).elements;
+    const g = shape?.elements;
     for (let i = 0; i < 3; i++) {
-      const x = e[i]! * k;
-      const y = e[4 + i]! * k;
-      const z = e[8 + i]! * k;
+      let x = e[i]! * k;
+      let y = e[4 + i]! * k;
+      let z = e[8 + i]! * k;
+      if (g) {
+        const [a, b, c] = [x, y, z];
+        x = a * g[0]! + b * g[1]! + c * g[2]!;
+        y = a * g[3]! + b * g[4]! + c * g[5]!;
+        z = a * g[6]! + b * g[7]! + c * g[8]!;
+      }
       d[o++] = x;
       d[o++] = y;
       d[o++] = z;
@@ -841,6 +967,12 @@ varying vec3 vCloth;`)
       q[root + 3]!.copy(l.q).multiply(rig.restQ[root + 3]!);
     });
   }
+}
+
+/** Where straps lie on somebody of `weight` (manner.ts, shapesOf: as his chest is stretched). */
+function trunkFor(t: Trunk, weight: number): Trunk {
+  const w = weight > 0 ? weight : weight * 0.38;
+  return { ...t, back: t.back * (1 + 0.18 * w), front: t.front * (1 + 0.18 * w), side: t.side * (1 + 0.12 * w) };
 }
 
 /** How far an upper lid is turned down (rad): shut by `blink`, and with the eye as it looks down. */

@@ -214,10 +214,13 @@ describe('crowd submission', () => {
       for (let i = 0; i < 1.28 * fps; i++) {
         frame();
         const pose = cv.avatars.jointsOf(c)!;
-        const ankle = pose[LEGS[0] + 2]!;
-        const toe = pose[LEGS[0] + 3]!;
-        if (toe.x >= -1.26) overFloor = Math.min(overFloor, toe.y);
-        if (ankle.x < -1.28 && ankle.x > -1.49 && Math.abs(ankle.y - 0.34) < 0.03) onTread = true;
+        // (Either foot may go first.)
+        for (const l of LEGS) {
+          const ankle = pose[l + 2]!;
+          const toe = pose[l + 3]!;
+          if (toe.x >= -1.26) overFloor = Math.min(overFloor, toe.y);
+          if (ankle.x < -1.28 && ankle.x > -1.49 && Math.abs(ankle.y - 0.34) < 0.03) onTread = true;
+        }
       }
       // 44 cm floor and 25 cm tread. The toe is at the sole and the ankle about 9 cm above.
       expect(overFloor).toBeGreaterThan(0.41);

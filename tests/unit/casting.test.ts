@@ -2,12 +2,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Character } from '../../src/sim/entities';
 import { castFrom, doubleOf, SAME_WITHIN, type Cast } from '../../src/render/people/casting';
-import { dye } from '../../src/render/people/cloth';
+import { dye, DYES } from '../../src/render/people/cloth';
 import { Rng } from '../../src/core/rng';
 
 const at = (x: number, z: number, state = 'normal') => ({ pos: { x, z }, state, removed: false });
 type Man = ReturnType<typeof at>;
-const as = (person: string): Cast<string> => ({ person, seen: 0, dye: new Float32Array(8) });
+const as = (person: string): Cast<string> => ({ person, seen: 0, dye: new Float32Array(DYES * 4) });
 
 describe('casting', () => {
   it('takes the first body nobody near has, and else the one whose double is farthest away', () => {
@@ -42,7 +42,7 @@ describe('casting', () => {
   it('keeps the repairer in his work shirt at the supper table and through a fresh visit', () => {
     const shirt = (id: number, elmJob: string) => {
       const p = { id, role: 'civilian', brain: { elmJob }, appearance: { shirt: 0x1d6c80, pants: 0x333344 } } as Character;
-      const out = new Float32Array(8);
+      const out = new Float32Array(DYES * 4);
       dye(p, false, 'male_adult_14', out);
       return out.slice(0, 4);
     };
@@ -53,12 +53,31 @@ describe('casting', () => {
     expect(shirt(450, 'diner')).toEqual(blue);
   });
 
+  it('gives neighbours of one face another shade of skin and hair, and a named man his own', () => {
+    const of = (o: object) => {
+      const out = new Float32Array(DYES * 4);
+      dye({ role: 'civilian', appearance: {}, contact: '', ...o } as unknown as Character, false, 'male_adult_08', out);
+      return out;
+    };
+    const tones = Array.from({ length: 200 }, (_, i) => of({ id: i + 1 })[8]!);
+    expect(Math.min(...tones)).toBeLessThan(0.7);
+    expect(Math.max(...tones)).toBeLessThanOrEqual(1.4);
+    // (Darker skin keeps its red longest.)
+    for (let i = 0; i < 200; i++) {
+      const d = of({ id: i + 1 });
+      if (d[8]! < 1) expect(d[10]!).toBeLessThan(d[8]!);
+    }
+    expect(new Set(tones.map((t) => t.toFixed(2))).size).toBeGreaterThan(20);
+    const lou = of({ id: 3, contact: 'walt' });
+    expect([lou[8], lou[15]]).toEqual([1, 0]);
+  });
+
   it('dresses doubles in clothes told from each other, and a street mostly in dark, grey and beige', () => {
     const person = (id: number) => ({ id, role: 'civilian', appearance: {}, contact: '' }) as unknown as Character;
     const light = (d: Float32Array, i: number) => Math.cbrt(0.2126 * d[i * 4]! + 0.7152 * d[i * 4 + 1]! + 0.0722 * d[i * 4 + 2]!);
     let strong = 0;
     for (let id = 1; id <= 300; id++) {
-      const [a, b] = [new Float32Array(8), new Float32Array(8)];
+      const [a, b] = [new Float32Array(DYES * 4), new Float32Array(DYES * 4)];
       dye(person(id), false, 'male_adult_13', a);
       dye(person(id + 1000), false, 'male_adult_13', b, a);
       for (const i of [0, 1]) {

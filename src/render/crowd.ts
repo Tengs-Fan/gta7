@@ -42,6 +42,7 @@ import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, CHEST, HEAD, LEGS, PELVIS, UP } from './people/rig';
+import { headwearGeometry } from './people/headwear';
 import { carriedGeometry, CUP, KIND, RATCHET, loadOf, onlyItsKind, PACK_LOW, PACK_MIDDLE, SHOPPING_LOW, SHOPPING_MIDDLE, STRAP_HELD, STRAPS_FLAT, wornAt, type Kind, type Load } from './people/carry';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
@@ -1170,6 +1171,8 @@ const WALL_AT = -LEAN_OUT;
 const UPRIGHT = new THREE.Vector3(0, 1, 0);
 /** What people carry is drawn on whoever is this tall on the screen (pixels). */
 const CARRY_PIXELS = 26;
+/** ...and a hat when he is this tall. */
+const HAT_PIXELS = 16;
 /** How the left hand has the cords of a shopping bag, and the right a cup. */
 const BAG_GRIP = gripAt(0, new THREE.Vector3(), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), HAND.grip);
 const RATCHET_GRIP = gripAt(1, new THREE.Vector3(), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), HAND.grip);
@@ -1314,6 +1317,7 @@ export class CrowdView {
   private readonly weapons = new Map<WeaponId, Part>();
   /** Backpacks, handbags, shopping bags and cups (people/carry.ts), what each is out with, and those let fall. */
   private readonly things: Part;
+  private readonly hats: Part;
   private readonly umbrellas: Part;
   get canopies(): THREE.InstancedMesh {
     return this.umbrellas.mesh;
@@ -1562,6 +1566,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     Object.assign(this.glasses.mesh.material, { transparent: true, roughness: 0.08 });
     this.things = make(carriedGeometry(), MAX);
     this.things.mesh.name = 'carried';
+    this.hats = make(headwearGeometry(), MAX);
+    this.hats.mesh.name = 'headwear';
     this.umbrellas = make(umbrellaGeometry(), MAX);
     this.umbrellas.mesh.name = 'held-umbrella';
     (this.umbrellas.mesh.material as THREE.MeshStandardMaterial).roughness = 0.42;
@@ -1597,7 +1603,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
 
   /** Warm the three shadow variants even on an empty street, including the folding canopy. */
   addHeldShadowProbes(group: THREE.Group): void {
-    for (const { mesh } of [this.phone, this.things, this.umbrellas]) {
+    for (const { mesh } of [this.phone, this.things, this.hats, this.umbrellas]) {
       const depth = characterDepthMaterial(mesh.geometry.hasAttribute('positionB'), null, mesh.geometry.hasAttribute('aKind'));
       depth.side = THREE.BackSide;
       const probe = new THREE.InstancedMesh(mesh.geometry, depth, 1);
@@ -2195,7 +2201,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     this.camZ = camZ;
     for (const p of this.weapons.values()) p.n = 0;
     this.phone.n = this.envelope.n = this.leaf.n = this.note.n = this.cake.n = this.keys.n = this.money.n = 0;
-    this.browsing.n = this.cigarette.n = this.glasses.n = this.things.n = this.umbrellas.n = 0;
+    this.browsing.n = this.cigarette.n = this.glasses.n = this.things.n = this.hats.n = this.umbrellas.n = 0;
     this.frame++;
     this.time += dt;
     this.player = null;
@@ -2313,7 +2319,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       this.endFar();
     }
     this.drawFade = 1;
-    this.avatars.end(chars);
+    this.avatars.warm = this.night < 0.25 && !((this.weather?.rain ?? 0) > 0);
+    this.avatars.end(chars, camX, camZ);
     for (const [id, a] of this.lie) if (a.frame !== this.frame) this.lie.delete(id);
     for (const [id, s] of this.guns) {
       if (s.frame === this.frame) continue;
@@ -2356,6 +2363,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     finish(this.glasses);
     this.drops(dt);
     finish(this.things);
+    finish(this.hats);
     finish(this.umbrellas);
     const far = this.far;
     far.geometry.instanceCount = far.n;
@@ -3153,9 +3161,26 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     // Someone leaving the bus is already on the pavement in the simulation. No umbrella
     // opens in the aisle and the hands stay free for the grab pole.
     if (walk?.v.kind !== 'bus') free &= ~this.carrying(c, b, s, free);
+    this.headwear(c, b);
     if (free & 1) b.fingers(0, HAND.relaxed);
     if (free & 2) b.fingers(1, HAND.relaxed);
     this.live = null;
+  }
+
+  /** What a passer-by has on his head; sunglasses come off after dark and in the rain. */
+  private headwear(c: Character, b: Body): void {
+    if (c.role !== 'civilian' || c.isPlayer || c.contact || c.talk || c.appearance.wear || c.brain?.elmJob || c.brain?.indoors || c.comic !== undefined || !(this.tall > HAT_PIXELS)) return;
+    const on = this.avatars.headwear(c);
+    const put = (kind: number, colour: number) => {
+      this.drawShape = kind;
+      this.put(this.hats, this.avatars.onHead(kind, S.worn), colour);
+      this.drawShape = 0;
+    };
+    const fade = this.drawFade;
+    this.drawFade *= smoothstep(HAT_PIXELS, HAT_PIXELS + 14, this.tall);
+    if (on.kind >= 0 && !(on.kind === 2 && b.phone > 0)) put(on.kind, on.colour);
+    if (on.shades && this.avatars.warm && this.tall > 60) put(3, 0x14151a);
+    this.drawFade = fade;
   }
 
   /** What `c` is out with, on him; `free` are the hands that have nothing else to do. Returns those it takes. */

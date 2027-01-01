@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import MOVES from '../../src/assets/people/moves.json';
 import { CAST, CONTACT_CAST } from '../../src/render/avatars';
+import { BATHERS, PEOPLE_AT } from '../../src/render/people/places';
 import type { RawMoves } from '../../src/render/people/motions';
 import { BONES, FACE, FINGERS, SOFT } from '../../src/render/people/rig';
 
@@ -12,7 +13,7 @@ const ALL = [...BONES, ...FACE, ...SOFT, ...FINGERS];
 
 const ROOT = join(process.cwd(), 'src/assets/people');
 const files = readdirSync(ROOT).filter((f) => f.endsWith('.glb'));
-const cast = new Set([...Object.values(CAST).flatMap((v) => ('m' in v ? [...v.m, ...v.f] : [...v])), ...Object.values(CONTACT_CAST).flat()]);
+const cast = new Set([...Object.values(CAST).flatMap((v) => ('m' in v ? [...v.m, ...v.f] : [...v])), ...Object.values(CONTACT_CAST).flat(), ...[...Object.values(PEOPLE_AT), BATHERS].flatMap((v) => [...v.m, ...v.f])]);
 
 function header(file: string) {
   const buf = readFileSync(join(ROOT, file));
@@ -25,14 +26,18 @@ describe('people assets', () => {
     for (const name of cast) expect(existsSync(join(ROOT, `${name}.glb`)), name).toBe(true);
   });
 
-  it('keeps each body under 650 KB and the whole cast under 21 MB', () => {
+  it('ships nobody the cast does not name', () => {
+    for (const f of files) expect(cast.has(f.replace('.glb', '')), f).toBe(true);
+  });
+
+  it('keeps each body under 650 KB and the whole cast under 22.5 MB', () => {
     let total = 0;
     for (const f of files) {
       const size = statSync(join(ROOT, f)).size;
       expect(size, f).toBeLessThan(650_000);
       total += size;
     }
-    expect(total).toBeLessThan(21_000_000);
+    expect(total).toBeLessThan(22_500_000);
   });
 
   it('gives each body three levels of detail and the skeleton in its order, parents first', () => {

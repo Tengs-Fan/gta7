@@ -117,7 +117,7 @@ function pouch(w: number, h: number, d: number, at: P3, square: number, n = 8): 
 }
 
 /** A strap along `path`, `wide` across (towards `side`) and `thick`. */
-function strap(path: readonly P3[], side: P3, wide: number, thick: number, n = 14): THREE.BufferGeometry {
+export function strap(path: readonly P3[], side: P3, wide: number, thick: number, n = 14): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(path.map((q) => new THREE.Vector3(...q)));
   const across = new THREE.Vector3(...side).normalize();
   const [pos, index]: [number[], number[]] = [[], []];
@@ -229,6 +229,11 @@ export function carriedGeometry(): THREE.BufferGeometry {
   add(KIND.bowl, [0.032, 0.223, 0.18], new THREE.CylinderGeometry(0.098, 0.093, 0.012, 12, 1, true).translate(0, 0.022, 0));
   add(KIND.bowl, [0.72, 0.155, 0.03], new THREE.CircleGeometry(0.093, 12).rotateX(-Math.PI / 2).translate(0, 0.043, 0));
 
+  return gathered(parts);
+}
+
+/** The parts as one mesh, each vertex with its kind (`aKind`) and shade. */
+export function gathered(parts: ReadonlyArray<{ g: THREE.BufferGeometry; kind: number; shade: THREE.Color }>): THREE.BufferGeometry {
   // Retain the parts' indices. Every load draws this whole batch, and the
   // vertex shader still runs for the kinds it folds away.
   const pos: number[] = [], normal: number[] = [], colour: number[] = [], kinds: number[] = [], index: number[] = [];

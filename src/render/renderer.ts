@@ -54,6 +54,8 @@ import { shoreLand, type ShorePiece } from './city/shoreLand';
 import { skyNoise, billowCube } from './skyNoise';
 import { ShaderQueue } from './shaderQueue';
 import { CrowdView } from './crowd';
+import { placeOf } from './people/places';
+import { COUNTY_ZONES } from '../sim/dispatch';
 import { pushOut } from './people/solid';
 import { Effects, flashSize, TYRE_SPRAY_SPEED, WADE_MIN } from './effects';
 import { swimRipples, type SwimContact } from './foamRings';
@@ -499,6 +501,10 @@ export class GameRenderer {
     this.cameraCtl.bindSea(this.env.sea);
     this.crowd.bindSea(this.env.sea);
     this.crowd.bindGround((x, z) => world.groundHeight(x, z), pushOut(world));
+    this.crowd.avatars.placeAt = (x, z) => {
+      const zone = world.zoneName(x, z);
+      return placeOf(zone, COUNTY_ZONES.has(zone));
+    };
     this.pool.bindGround(world);
     const chunk = this.software ? STATIC_CHUNK_SIZE : HARDWARE_CHUNK_SIZE;
     this.shaders = new ShaderQueue(this.renderer, this.scene, this.cameraCtl.camera, this.hdr);

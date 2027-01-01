@@ -1,7 +1,7 @@
 // node scripts/assets/people/build.mjs <raw dir from export.py> : packs the people and their motions into
 // src/assets/people/. A person is a GLB of one mesh a level of detail ("lod0".."lod2"), one atlas (colour with the hair
 // cards' alpha, normals at half size), bone ids and weights as _BONE and _WEIGHT, and the bones' rest places in the
-// scene's extras. The motions are one JSON of base64 int16.
+// scene's extras. The motions are one JSON of base64 int16. With a second directory, pictures of what masks.mjs took for what.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { Document } from '@gltf-transform/core';
 import { EXTTextureWebP } from '@gltf-transform/extensions';
@@ -10,6 +10,7 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { io } from '../pipeline.mjs';
 import { paintLips } from './lips.mjs';
+import { mask, shown } from './masks.mjs';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 
 const raw = process.argv[2];
@@ -20,6 +21,10 @@ io.registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
 const files = readdirSync(raw);
 const f32 = (f) => { const b = readFileSync(`${raw}/${f}`); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 const round = (a, k = 1e5) => a.map((v) => Math.round(v * k) / k);
+
+/** What of whose clothes is dyed (masks.mjs). */
+const DRESS = JSON.parse(readFileSync(new URL('./dress.json', import.meta.url), 'utf8'));
+const cloth = JSON.parse(readFileSync(`${out}cloth.json`, 'utf8'));
 
 const SIZES = [3, 3, 2, 4, 4];
 /** One vertex for every distinct corner, in the order the triangles use them once those are ordered for the GPU's cache. */
@@ -50,11 +55,15 @@ async function person(name) {
   const [w, h] = info.atlas;
   const file = `${out}${name.toLowerCase()}.glb`;
   let color, normal;
-  if (files.includes(`${name}.color.rgba`)) {
-    const image = (px) => sharp(px, { raw: { width: w, height: h, channels: 4 } });
-    const bytes = (kind) => readFileSync(`${raw}/${name}.${kind}.rgba`);
-    color = await image(await paintLips(name, bytes('color'), w, h)).webp({ quality: 80, alphaQuality: 80, effort: 6 }).toBuffer();
-    normal = await image(bytes('normal')).removeAlpha().resize(w / 2, h / 2).webp({ quality: 78, effort: 6 }).toBuffer();
+  const at = (kind) => (files.includes(`${name}.${kind}.png`) ? sharp(`${raw}/${name}.${kind}.png`).ensureAlpha() : files.includes(`${name}.${kind}.rgba`) ? sharp(readFileSync(`${raw}/${name}.${kind}.rgba`), { raw: { width: w, height: h, channels: 4 } }) : null);
+  if (at('color')) {
+    const px = Buffer.from(await paintLips(name, await at('color').raw().toBuffer(), w, h));
+    const id = name.toLowerCase();
+    cloth[id] = mask(px, f32(`${name}.0.f32`), info.lods[0], DRESS[id] ?? {});
+    if (DRESS[id]?.suit) cloth[id].suit = 1;
+    if (process.argv[3]) await sharp(shown(px), { raw: { width: w, height: h, channels: 3 } }).resize(w / 2).jpeg({ quality: 85 }).toFile(`${process.argv[3]}/${id}.jpg`);
+    color = await sharp(px, { raw: { width: w, height: h, channels: 4 } }).webp({ quality: 80, alphaQuality: 90, effort: 6 }).toBuffer();
+    normal = await at('normal').removeAlpha().resize(w / 2, h / 2).webp({ quality: 78, effort: 6 }).toBuffer();
   } else {
     // Exported without its textures: the atlas it already has.
     const had = (await io.readBinary(readFileSync(file))).getRoot().listMaterials()[0];
@@ -85,6 +94,7 @@ const names = files.filter((f) => f.endsWith('.0.f32')).map((f) => f.replace('.0
 let total = 0;
 for (let i = 0; i < names.length; i += 4) for (const r of await Promise.all(names.slice(i, i + 4).map(person))) { total += r[1]; if (i === 0) console.log(...r); }
 console.log(names.length, 'people', total, 'KB');
+writeFileSync(`${out}cloth.json`, `${JSON.stringify(Object.fromEntries(Object.entries(cloth).sort(([a], [b]) => a.localeCompare(b))))}\n`);
 
 /**
  * The motions the game plays (src/render/people/motions.ts): `fps` to keep of the 30 recorded (a step needs them all, someone
@@ -106,6 +116,14 @@ const CLIPS = {
   walk_slow_01: { fps: 30, late: true }, walk_neutral_03: { fps: 30, late: true }, 'walk_self-assured': { fps: 30, late: true }, walk_stroll_02: { fps: 15, late: true },
   idle_neutral_04: { fps: 10, max: 14, late: true }, idle_neutral_06: { fps: 10, max: 14, late: true }, idle_waiting_02: { fps: 10, max: 14, late: true },
   idle_shake_leg_01: { fps: 10, late: true }, idle_touch_face_01: { fps: 10, late: true }, idle_touch_hair_01: { fps: 10, late: true }, idle_dust_01: { fps: 10, late: true },
+  walk_cool_02: { fps: 30, late: true }, walk_fast_02: { fps: 30, late: true }, walk_neutral_04: { fps: 30, late: true }, walk_slow_02: { fps: 30, late: true },
+  run_neutral_02: { fps: 30, late: true }, run_slow_01: { fps: 30, late: true }, run_slow_02: { fps: 30, late: true }, run_fast_02: { fps: 30, late: true },
+  idle_neutral_03: { fps: 10, max: 14, late: true }, idle_neutral_05: { fps: 10, max: 14, late: true }, idle_neutral_07: { fps: 10, max: 16, late: true }, idle_neutral_08: { fps: 10, max: 16, late: true },
+  idle_nervous_01: { fps: 10, max: 14, late: true }, idle_look_around_02: { fps: 10, late: true }, idle_look_around_03: { fps: 10, late: true },
+  idle_scratch_head_01: { fps: 10, late: true }, idle_yawn_01: { fps: 10, late: true }, idle_cough_01: { fps: 15, late: true }, idle_roll_head_01: { fps: 10, late: true }, idle_shake_arms_01: { fps: 15, late: true },
+  gestic_talk_relaxed_02: { fps: 10, max: 18, late: true }, gestic_talk_neutral_02: { fps: 10, max: 18, late: true }, gestic_talk_neutral_03: { fps: 10, max: 18, late: true }, gestic_talk_cool: { fps: 10, max: 16, late: true }, gestic_talk_excited_01: { fps: 15, max: 14, late: true },
+  gestic_laugh_low: { fps: 10, late: true }, gestic_laugh_loud: { fps: 15, late: true }, gestic_shrug_01: { fps: 15, late: true },
+  gestic_listen_neutral_02: { fps: 10, max: 14, late: true }, gestic_listen_neutral_03: { fps: 10, max: 14, late: true }, gestic_listen_accept_01: { fps: 15, late: true }, gestic_listen_deny_01: { fps: 15, late: true }, gestic_thoughtful_01: { fps: 10, late: true },
   work_mid: { fps: 10, max: 11, late: true }, documents_check: { fps: 10, late: true }, idle_stretch_arms_01: { fps: 10, late: true }, try_door_outwards: { fps: 15, late: true },
 };
 /** Whose fingers are kept, half way through: how a hand hangs, and how it holds a phone. */

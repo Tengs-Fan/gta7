@@ -33,7 +33,7 @@ describe('Not One Postcard • paper trail', () => {
       const crowd = new AvatarCrowd(() => {}, () => {});
       // The actual face picker and dye pass only need the loaded scans’ names.
       const names = [...CAST.mission, ...Object.values(MAIL_CAST).flat()];
-      Object.assign(crowd, { people: new Map(names.map(name => [name, { name }])) });
+      Object.assign(crowd, { people: new Map(names.map(name => [name, { name, skins: [] }])) });
       for (let i = 0; i < extras; i++) sim.spawnCharacter('civilian', 0, 0);
       const ordinary = sim.spawnCharacter('mission', 0, 0);
       expect(CAST.mission).toContain(crowd['castOf'](ordinary, false)!.person.name);

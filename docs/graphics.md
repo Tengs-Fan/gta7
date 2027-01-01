@@ -181,7 +181,39 @@ The game builds the `veh.car.*` bodies from its own designs in `scripts/assets/c
 
 ## Characters
 
-People are chunky toy figures built in code (`src/render/characterGeometry.ts`): rounded segment parts (torso, hips, head with a face, hair and an optional sweep, caps, glasses, neck, upper arms, forearms, hands, thighs, shins and shoes, a collar, an untucked hem, a hoodie's hood, a skirt, a backpack or bag, and the police badge and duty belt) hinged on the game's own skeleton (`SKELETON` and the procedural pose in `src/sim/pose.ts`), with the feet planted by the gait (`src/render/gait.ts`).
+Everybody on foot, in a car or in a room is a scanned body (Microsoft Rocketbox, MIT), drawn by `AvatarCrowd` (`src/render/avatars.ts`): 71 bodies in `src/assets/people`, packed by `scripts/assets/people` with three levels of detail each (10k, 2.8k and 0.7k triangles, changing at 170 and 60 pixels of height).
+A body is one batch a level, skinned in the vertex shader from a float texture of bone matrices, a row an instance; fingers come from a table of poses worked out once a body, so a hand costs nothing a frame.
+
+**Who is where.** `src/render/people/places.ts` lists the bodies of a place: office people downtown, hard hats at the docks, sports clothes by the lake (bathers on a warm dry day), jackets and boots in the mountains, farm hands in the county.
+The loading screen waits for a dozen bodies; the others are fetched as the crowd asks for them (`AvatarCrowd.want`): those of the place the camera is in, and of whoever within 220 m has none yet.
+A skin takes some 13 MB on the graphics card, so beyond 46 bodies the one unused for longest is dropped and fetched again when needed.
+Until somebody's own body is here another of the crowd stands in for him.
+
+**Nobody beside his double.** `castFrom` picks the body whose nearest double is farthest away, and everything else comes from the character's id, so it is the same on every client of a multiplayer room:
+
+- The alpha of a body's atlas says what each texel is: skin, hair, top, trousers, or nothing that changes (`scripts/assets/people/masks.mjs`, with `dress.json` for what of whose clothes is dyed; the hair's cards, in the atlas's last corner, keep their cutout). Its codes are all above the alpha test.
+- `dye` (`people/cloth.ts`) gives a top, trousers or a whole suit another colour, hair another (darker, fairer or grey) and skin another shade; each texel keeps its light against the mean of its kind (`cloth.json`), so folds, seams and patterns stay and skin is never tinted by a shirt.
+- `mannerOf` (`people/manner.ts`) gives a build and a way of walking: weight stretches the flesh round each bone (`shapesOf`, one 3 x 3 matrix a bone multiplied into its matrix on the CPU, nothing for the shader), and stride, toes out, feet apart, stoop and the roll of the hips differ, slower and more bent for the elderly.
+- Hats, headphones and sunglasses (`people/headwear.ts`) are one more instanced mesh, stretched to each head as measured on its mesh; bags, cups and umbrellas another (`people/carry.ts`).
+
+People the story names, gangs, other players and whoever is dressed for work keep the looks that say who they are.
+
+**How they move.** `Body` (`people/body.ts`) blends motion capture (`moves.json` at the start, `moods.json` after it: 146 clips) by pace, and lays over it what the game needs: aim, blows, feet on the ground under them, gaze, speech.
+
+- Walks, strolls and runs of one pace are different clips, one of each a person. The stride scales with him, and the feet reach as far as he goes.
+- The ball of a foot is held where it came down until it lifts, whatever his pace does meanwhile (`pin`); what the stride has gone on by is made up in the air.
+- Standing, he shifts to another way of standing every ten to twenty seconds, and looks about, scratches, yawns or stretches between. Who listens nods, thinks it over or laughs.
+- Turning on the spot his head goes first, then the shoulders, and his hips come after with the feet stepping round under them.
+- Off the ground (`flight`, `aloft`) his legs tuck or spread as he goes up, reach for the ground as he comes down, and a landing goes into his knees by how fast he fell.
+
+**Skin, eyes and hair** are lit in the people's own shader (`people/skin.ts`): light reaches a little past the edge of shade, red farthest; eyes are wet; the hair's cards take their normals from the head under them.
+
+### The built-in figure
+
+The software tier, far figures and whoever is drawn before the first body has arrived use toy figures built in code.
+What follows is about them, and the simulation's pose they share with riders and swimmers.
+
+They are chunky (`src/render/characterGeometry.ts`): rounded segment parts (torso, hips, head with a face, hair and an optional sweep, caps, glasses, neck, upper arms, forearms, hands, thighs, shins and shoes, a collar, an untucked hem, a hoodie's hood, a skirt, a backpack or bag, and the police badge and duty belt) hinged on the game's own skeleton (`SKELETON` and the procedural pose in `src/sim/pose.ts`), with the feet planted by the gait (`src/render/gait.ts`).
 Each planted foot is held where it came down, rolling on its own edges, for as long as its stance lasts (`Foothold` in `gait.ts`, kept in `CrowdView`'s per-person state): a change of pace moves the gait's stance under the hips within a frame, and the difference is carried into the next swing and blended out by the time the foot lands.
 A foot the leg can no longer reach, even risen onto its toes, takes a new step instead of stretching; standing, a foot more than 7 cm or 26 degrees from its place steps there, one foot at a time; turned further than 52 degrees from the hips it pivots on its ball.
 A foot in the air keeps its sole clear of the other's, moved out to its own side, so turning on the spot the feet never pass through each other.

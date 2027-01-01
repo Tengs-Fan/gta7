@@ -27,6 +27,10 @@ ATLAS = (2048, 1024)
 # Where each of an avatar's textures goes in the atlas: x, y (from the bottom), size.
 # (Glasses, which few wear, lie above the head, clear of the hair's cards.)
 CELL = {'body': (0, 0, 1024), 'head': (1024, 0, 768), 'opacity': (1792, 0, 256), 'glasses_opacity': (1024, 768, 256)}
+# ...and where what else he wears goes, each with a texture of its own: a helmet, a cap, a belt of tools, a stethoscope.
+MORE = [(1280, 768, 256), (1536, 768, 256), (1792, 768, 256), (1792, 512, 256), (1792, 256, 256), (1024, 768, 256)]
+# What a policeman's model has in its hands or on its back: the game's own guns are drawn there.
+LEFT_OUT = ('machinegun', 'shotgun', 'combat_knife')
 
 
 def load(path):
@@ -86,20 +90,26 @@ def person(name):
     files = {os.path.basename(p).lower(): p for p in glob.glob(f'{d}/Textures/*.tga')}
     # (Some name the colour of the clothes after it: m154_body_color_blue.tga.)
     find = lambda k: next((p for f, p in sorted(files.items()) if (f.endswith(k + '.tga') or f'{k}_' in f) and ('glasses' in k) == ('glasses' in f)), None)
+    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
+    what = lambda m: m.material.name.lower().split('_', 1)[-1].replace('equpiment', 'equipment')
+    cell = dict(CELL)
+    spare = iter(MORE)
+    for m in sorted({what(m) for o in meshes for m in o.material_slots if m.material}):
+        if 'head' not in m and 'opacity' not in m and m not in cell and m not in LEFT_OUT:
+            cell[m] = next(spare)
     # (With no textures downloaded build.mjs keeps the atlas the person already has.)
     for kind in ('color', 'normal') if files else ():
         atlas = np.zeros((ATLAS[1], ATLAS[0], 4), np.float32)
         atlas[..., :] = (0.5, 0.5, 1, 1) if kind == 'normal' else (0, 0, 0, 1)
-        for cell, (x, y, s) in CELL.items():
-            p = find(f'{cell}_{kind}')
+        for at, (x, y, s) in cell.items():
+            p = find(f'{at}_{kind}')
             if not p:
                 continue
             a = pixels(p, s)
-            if 'opacity' not in cell or kind == 'normal':
+            if 'opacity' not in at or kind == 'normal':
                 a[..., 3] = 1
             atlas[y:y + s, x:x + s] = a
         (atlas[::-1] * 255 + 0.5).astype(np.uint8).tofile(f'{out}/{name}.{kind}.rgba')
-    meshes = [o for o in bpy.data.objects if o.type == 'MESH']
     lods = []
     for level, ratio in enumerate(LODS):
         P, N, U, J, Wt = [], [], [], [], []
@@ -128,8 +138,10 @@ def person(name):
             at = [place(o.matrix_world @ v.co) for v in me.vertices]
             uv = me.uv_layers[0].data
             for t in me.polygons:
-                mat = (o.material_slots[t.material_index].material.name if o.material_slots else '').lower()
-                x, y, s = CELL['head' if 'head' in mat else 'glasses_opacity' if 'glasses' in mat else 'opacity' if 'opacity' in mat else 'body']
+                mat = what(o.material_slots[t.material_index]) if o.material_slots else 'body'
+                if mat in LEFT_OUT:
+                    continue
+                x, y, s = cell['head' if 'head' in mat else 'glasses_opacity' if 'glasses' in mat else 'opacity' if 'opacity' in mat else mat]
                 for i in t.loop_indices:
                     v = me.loops[i].vertex_index
                     P += at[v]

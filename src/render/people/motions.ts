@@ -64,6 +64,13 @@ export const GESTURES: Readonly<Record<'m' | 'f', Readonly<Record<Temper, readon
   },
 };
 
+/** ...and in the calm ones that come later (addLate, LATER), which go on from those. */
+const LATER = ['gestic_talk_relaxed_02', 'gestic_talk_neutral_02', 'gestic_talk_neutral_03', 'gestic_talk_cool', 'gestic_talk_excited_01'] as const;
+const LATER_GESTURES: Readonly<Record<'m' | 'f', readonly Gesture[]>> = {
+  m: [[2, 7.2, 14.6], [2, 3.1, 5.4], [3, 4.7, 9], [3, 11, 13.8], [4, 5.1, 9.6], [4, 1.9, 4.4], [5, 2.3, 5.9], [5, 9.4, 14.4], [6, 1.2, 7]],
+  f: [[2, 7.1, 15.6], [2, 1.9, 6.1], [3, 3.8, 12.8], [4, 1.3, 10.7], [5, 3.5, 13.2], [6, 0.3, 6]],
+};
+
 /** What the angry and the nervous do while they are talked to: smaller ones, out of the same clips and the one of listening after them. */
 export const HEARS: typeof GESTURES = {
   m: {
@@ -85,6 +92,10 @@ export interface Moves {
   /** The walks of about the same pace, and the strolls: everybody has one of each for his own. (More come with addLate.) */
   walks: Clip[];
   strolls: Clip[];
+  /** The runs of about the same pace: one for each, too. */
+  runs: Clip[];
+  /** The player's own walk. */
+  swagger: Clip;
   panic: Clip;
   stand: Clip[];
   look: Clip;
@@ -97,7 +108,11 @@ export interface Moves {
   /** GESTURES and HEARS of his or her sex. */
   gestures: Readonly<Record<Temper, readonly Gesture[]>>;
   hears: Readonly<Record<Temper, readonly Gesture[]>>;
-  listen: Clip;
+  /** One for each, too. */
+  listens: Clip[];
+  /** What who listens does now and then: nods, thinks it over. And a laugh. None until addLate. */
+  nods: Clip[];
+  laughs: Clip[];
   phone: Clip;
   text: Clip;
   wave: Clip;
@@ -121,10 +136,18 @@ export function addLate(set: MotionSet, raw: Pick<RawMoves, 'clips'>): void {
     const M = set[sex];
     M.talk.angry = [c('gestic_talk_angry_01'), c('gestic_talk_angry_02'), c('gestic_listen_angry_01')];
     M.talk.nervous = [c('gestic_talk_nervous_01'), c('gestic_listen_nervous_01')];
-    M.walks.push(c('walk_neutral_03'), ...(sex === 'f' ? [c('walk_self-assured')] : []));
-    M.strolls.push(c('walk_slow_01'), c('walk_stroll_02'));
-    M.stand.push(c('idle_neutral_04'), c('idle_neutral_06'), ...(sex === 'm' ? [c('idle_waiting_02')] : []));
-    M.fidgets.push(c('idle_shake_leg_01'), c(sex === 'm' ? 'idle_touch_face_01' : 'idle_touch_hair_01'), ...(sex === 'm' ? [c('idle_dust_01')] : []));
+    const more = (to: Clip[], ...names: string[]) => to.push(...names.filter((n) => raw.clips[`${sex}_${n}`]).map(c));
+    more(M.talk.calm, ...LATER);
+    M.gestures = { ...M.gestures, calm: [...M.gestures.calm, ...LATER_GESTURES[sex]] };
+    more(M.walks, 'walk_neutral_03', 'walk_neutral_04', sex === 'f' ? 'walk_self-assured' : 'walk_cool_02');
+    more(M.strolls, 'walk_slow_01', 'walk_slow_02', 'walk_stroll_02', ...(sex === 'f' ? ['walk_cool_02'] : []));
+    more(M.runs, 'run_neutral_02', 'run_slow_01', 'run_slow_02');
+    more(M.stand, 'idle_neutral_03', 'idle_neutral_04', 'idle_neutral_05', 'idle_neutral_06', 'idle_neutral_07', 'idle_neutral_08', ...(sex === 'm' ? ['idle_waiting_02'] : []));
+    more(M.fidgets, 'idle_shake_leg_01', 'idle_look_around_02', 'idle_look_around_03', 'idle_scratch_head_01', 'idle_yawn_01', 'idle_roll_head_01', 'idle_shake_arms_01', 'gestic_thoughtful_01',
+      ...(sex === 'm' ? ['idle_touch_face_01', 'idle_dust_01'] : ['idle_touch_hair_01']));
+    more(M.listens, 'gestic_listen_neutral_02', 'gestic_listen_neutral_03');
+    more(M.nods, 'gestic_listen_accept_01', 'gestic_listen_accept_01', 'gestic_thoughtful_01');
+    more(M.laughs, 'gestic_laugh_low', 'gestic_laugh_loud');
     M.work.push(c('work_mid'), c('documents_check'), c('idle_stretch_arms_01'), c('try_door_outwards'));
   }
 }
@@ -132,10 +155,13 @@ export function addLate(set: MotionSet, raw: Pick<RawMoves, 'clips'>): void {
 export function decodeMoves(raw: RawMoves): MotionSet {
   const of = (sex: 'm' | 'f'): Moves => {
     const c = (name: string) => decode(raw.clips[`${sex}_${name}`]!);
+    const swagger = c('walk_cool_01');
     return {
       gaits: [c('walk_stroll_01'), c('walk_neutral_01'), c('walk_fast_01'), c('run_neutral_01'), c('run_fast_01')],
-      walks: [c('walk_neutral_01'), c('walk_neutral_02'), c('walk_cool_01')],
+      walks: [c('walk_neutral_01'), c('walk_neutral_02'), swagger],
+      swagger,
       strolls: [c('walk_stroll_01')],
+      runs: [c('run_neutral_01')],
       panic: sex === 'f' ? c('run_extremefemale') : c('run_neutral_01'),
       stand: [c('idle_neutral_01'), c('idle_neutral_02'), c('idle_waiting_01')],
       look: c('idle_look_around_01'),
@@ -148,7 +174,9 @@ export function decodeMoves(raw: RawMoves): MotionSet {
       },
       gestures: GESTURES[sex],
       hears: HEARS[sex],
-      listen: c('gestic_listen_neutral_01'),
+      listens: [c('gestic_listen_neutral_01')],
+      nods: [],
+      laughs: [],
       phone: c('cell_phone_talk_01'),
       text: c('cell_phone_textmessage'),
       wave: c('wave_01'),

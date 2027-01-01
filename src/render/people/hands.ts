@@ -19,6 +19,8 @@ interface Shape {
 }
 const all = (a: number, b: number, c: number) => [[a, b, c], [a + 2, b, c], [a + 4, b, c], [a + 5, b - 4, c]] as const;
 const SHAPES: Partial<Record<keyof typeof HAND, Shape>> = {
+  // Hanging: each finger a little more bent than the one before it, the thumb beside the first. (The motion capture's gloves splayed them.)
+  relaxed: { bend: [[13, 24, 14], [18, 30, 18], [23, 34, 20], [28, 36, 22]], thumb: [[0.74, 0.52, 0.34], [0.89, 0.3, 0.3], [0.94, 0.12, 0.26]] },
   open: { bend: [[-4, 6, 4], [-2, 6, 4], [0, 8, 5], [2, 10, 6]], thumb: [[0.55, 0.75, 0.25], [0.7, 0.68, 0.15], [0.8, 0.6, 0.1]] },
   grip: { bend: all(52, 72, 42), thumb: [[0.7, 0.42, 0.58], [0.8, 0, 0.62], [0.72, -0.38, 0.5]] },
   trigger: { bend: [[22, 42, 26], [54, 74, 42], [58, 74, 42], [60, 70, 42]], thumb: [[0.72, 0.5, 0.5], [0.95, 0.12, 0.34], [0.97, -0.02, 0.18]] },

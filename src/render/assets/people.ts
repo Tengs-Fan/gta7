@@ -1,6 +1,6 @@
 // Fetches the scanned people (scripts/assets/people) for the crowd. The loading screen waits for the player's body and a
-// first dozen others and the motions they move by (fetchFirstPeople); the rest arrive behind the title screen. Someone whose body is not here yet is
-// drawn as CrowdView's own figure until it is.
+// first dozen others and the motions they move by (fetchFirstPeople); the rest arrive as the crowd asks for them, by where
+// the player is (AvatarCrowd.want).
 import type { AvatarCrowd } from '../avatars';
 import { createGltfLoader, parseGlb } from './gltf';
 import MOODS_URL from '../../assets/people/moods.json?url';
@@ -60,7 +60,7 @@ export async function fetchFirstPeople(): Promise<void> {
   await Promise.race([ready, new Promise((r) => setTimeout(r, FIRST_TIMEOUT_MS))]);
 }
 
-/** Puts every body into `crowd`, the first ones first. Never rejects: a body that fails is not used. */
+/** Puts the first bodies into `crowd`, and the others as it asks for them. Never rejects: a body that fails is not used. */
 export async function loadPeople(crowd: AvatarCrowd): Promise<void> {
   const motions = await fetchMoves();
   if (!motions) {
@@ -69,14 +69,31 @@ export async function loadPeople(crowd: AvatarCrowd): Promise<void> {
   }
   crowd.setMotions(motions);
   const loader = createGltfLoader();
-  await each(PATHS, async (path) => {
+  const load = async (path: string) => {
     try {
       const data = await fetchOne(path);
       if (data) crowd.add(nameOf(path), (await parseGlb(loader, data.slice(0))).scene);
     } catch (e) {
       console.warn(`person ${path} not loaded`, e);
     }
-  });
+  };
+  await each(PATHS.slice(0, FIRST.length), load);
+  // A few at a time, in the order they are asked for: one who steps into view before his body is here borrows another's.
+  const asked: string[] = [];
+  let busy = 0;
+  const next = (): void => {
+    if (busy >= AT_ONCE || !asked.length) return;
+    busy++;
+    void load(asked.shift()!).then(() => {
+      busy--;
+      next();
+    });
+  };
+  crowd.fetch = (name) => {
+    const path = PATHS.find((p) => nameOf(p) === name);
+    if (path) asked.push(path);
+    next();
+  };
   // Last, how they talk in anger and in fear: till then they do it calmly.
   try {
     const r = await fetch(MOODS_URL);
