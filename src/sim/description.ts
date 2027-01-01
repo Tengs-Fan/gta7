@@ -22,7 +22,7 @@ const FORGETS = 0.22;
 const clothesOf = (c: Character): string => `${c.appearance.shirt}|${c.appearance.pants}|${c.appearance.hat}`;
 const carOf = (v: Vehicle): string => `${v.kind}|${v.color}`;
 
-/** How far officers looking for him make out somebody who goes about like that, of how far they otherwise would. */
+/** How far officers looking for him make out somebody on foot who goes about like that, of how far they otherwise would. */
 export const CALM_SIGHT = 0.65;
 
 /** Going about like anybody: not running, no gun in hand, no faster than the traffic. */

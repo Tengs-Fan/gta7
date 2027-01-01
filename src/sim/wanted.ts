@@ -417,7 +417,7 @@ export class WantedSystem {
         const changed = fights && this.searching && this.description.changed(c);
         if (changed && !this.unlike && this.floor === 0) sim.events.emit('message', { text: `They are still looking for ${this.description.text}. Stay calm and keep your distance.`, duration: 5, ...this.slot.tag });
         this.unlike = changed;
-        const sight = this.searching ? SEARCH_SIGHT * (fights && calmly(c) ? CALM_SIGHT : 1) : COP_SIGHT;
+        const sight = this.searching ? SEARCH_SIGHT * (fights && !c.vehicle && calmly(c) ? CALM_SIGHT : 1) : COP_SIGHT;
         if (changed ? this.lookTwice(c, pp.x, pp.z, 0.3) : this.copWitness(pp.x, pp.z, sight, 0, fights ? pp.y : undefined)) this.see(pp.x, pp.z);
       }
     }
