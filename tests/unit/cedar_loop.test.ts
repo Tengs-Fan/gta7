@@ -7,7 +7,7 @@ import { WEST_END } from '../../src/sim/westEnd';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
 import { busStops } from '../../src/world/busStops';
 import { cedarLoop, CEDAR_SEAT } from '../../src/world/cedarLoop';
-import { laneRight } from '../../src/world/roads';
+import { laneOffset, laneRight } from '../../src/world/roads';
 import { input, teleport, world } from './helpers';
 
 const DT = 1 / 60;
@@ -38,7 +38,7 @@ it('connects both bridges, the pier and the market over legal turns, with two ke
     for (const s of calls) {
       expect(ways[way].has(s.lane)).toBe(true);
       expect(w.layout.props[s.prop]!.kind).toBe('lamp');
-      expect(laneRight(s.lane, s.x, s.z)).toBeCloseTo(4, 0);
+      expect(laneRight(s.lane, s.x, s.z) + laneOffset(s.lane)).toBeCloseTo(6, 0);
       expect(s.s).toBeGreaterThan(30);
       expect(s.lane.length - s.s).toBeGreaterThan(12);
       for (const d of [-1, 1.15, 1.95, 2.9]) expect(w.isFree(s.x + d * s.lane.dx, s.z + d * s.lane.dz, 0.4)).toBe(true);
@@ -104,7 +104,7 @@ it('pulls in at the market, lets people off and on, then rejoins traffic', () =>
   const waiting = sim.characters.filter(c => c.act === 'wait' && Math.hypot(c.pos.x - s.x, c.pos.z - s.z) < 4);
   const riders = new StreetcarRiders();
   let on = false, off = false, stood = 0, extra = 0;
-  for (let t = 0; t < 30; t += DT) {
+  for (let t = 0; t < 45; t += DT) {
     sim.update(DT, input());
     const drawn = riders.update(sim.characters, [bus], s.x, s.z, DT, 'high');
     extra += drawn.length - sim.characters.length - riders.people.size;

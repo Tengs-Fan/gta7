@@ -36,7 +36,7 @@ const SPEED = 8;
 const GIVE_IT = 20;
 /** How hard (m/s²) he brakes for his place, over how many metres he draws in to the kerb, and how near it. */
 const BRAKE = 2.2;
-const DRAW_IN = 16;
+const DRAW_IN = 26;
 const KERB = 0.3;
 /** He runs after it for this long (s), at this pace (m/s), and is out of breath at the end of it. */
 const RUNS_FOR = 6.5;
@@ -83,7 +83,7 @@ function placeAhead(sim: Sim): Place | null {
   for (let back = BEHIND.from; back >= BEHIND.to; back -= 4) {
     const from = s - back;
     const [x, z] = [laneX(lane, from), laneZ(lane, from)];
-    if (from >= 3 && !sim.isVisible(x, 1, z) && sim.traffic.isClear(x, z, 8)) return { lane, s: at, from, open: !sim.vehicles.some((v) => !v.removed && v.atKerb && Math.abs(laneAlong(lane, v.pos.x, v.pos.z) - at + 5) < 14 && laneRight(lane, v.pos.x, v.pos.z) < 5) };
+    if (from >= 3 && !sim.isVisible(x, 1, z) && sim.traffic.isClear(x, z, 8)) return { lane, s: at, from, open: !sim.vehicles.some((v) => !v.removed && v.atKerb && Math.abs(laneAlong(lane, v.pos.x, v.pos.z) - at + 7) < 17 && laneRight(lane, v.pos.x, v.pos.z) < 5) };
   }
   return null;
 }

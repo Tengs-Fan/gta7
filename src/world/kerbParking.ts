@@ -6,6 +6,7 @@ import { places } from '../sim/activities/places';
 import { PARKED_MIX, parkedBike, VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { allStreetRunCourses } from '../sim/streetRuns';
 import { busStops } from './busStops';
+import { cedarLoop } from './cedarLoop';
 import { WATER_Y } from './constants';
 import { energyStations } from './energy';
 import { rectCentre } from './frame';
@@ -21,10 +22,10 @@ const OFF_KERB = 0.1;
 const BEFORE_JUNCTION = 9;
 const AFTER_JUNCTION = 8;
 /** ... and on the west coast's narrow streets a bus (sim/cedarLoop.ts) swings wide as it comes out of its turn. */
-const AFTER_BUS_TURN = 15;
+const AFTER_BUS_TURN = 13.5;
 /** A bus draws in to its stop over this stretch before the sign, and pulls out past it (m). */
-const STOP_BEFORE = 26;
-const STOP_AFTER = 14;
+const STOP_BEFORE = 21;
+const STOP_AFTER = 12;
 /** Where only the streetcar calls, in the middle of the road, its riders need a way to the pavement. */
 const TRAM_BEFORE = 15;
 const TRAM_AFTER = 3;
@@ -68,15 +69,15 @@ export interface KerbParking {
 
 /** How many of a quarter's places are taken, of 100, and whether they are marked out. */
 const TAKEN: Readonly<Record<District, readonly [number, boolean]>> = {
-  downtown: [80, true],
-  midtown: [78, true],
-  beachfront: [76, true],
-  westside: [68, false],
-  southgate: [66, false],
-  hillcrest: [50, false],
-  docks: [46, false],
-  park: [62, true],
-  country: [66, true],
+  downtown: [92, true],
+  midtown: [92, true],
+  beachfront: [88, true],
+  westside: [82, false],
+  southgate: [82, false],
+  hillcrest: [60, false],
+  docks: [60, false],
+  park: [78, true],
+  country: [82, true],
 };
 
 /** What stands at the kerbs of the docks and the works besides the usual. */
@@ -125,7 +126,8 @@ function keptClear(world: StaticWorld): Clear {
   }
   for (const g of layout.garages) clear.add(rectCentre(g.frame, g.rect), ROUND_DOOR);
   const { depots, hospitalDrop, courier, exportBoard, garageMarker, customsBay } = places(world);
-  for (const p of [...depots, hospitalDrop, courier, exportBoard, garageMarker, rectCentre(customsBay.frame, customsBay)]) clear.add(p, ROUND_DEPOT);
+  for (const p of [...depots, hospitalDrop, courier, exportBoard, rectCentre(customsBay.frame, customsBay)]) clear.add(p, ROUND_DEPOT);
+  clear.add(garageMarker, ROUND_DOOR);
   for (const s of energyStations(layout.plan.name)) clear.add(s, ROUND_STATION);
   for (const c of allStreetRunCourses(world.roads)) clear.add(c.start, 8);
   for (const r of layout.ramps) clear.add(r, r.length / 2 + 14);
@@ -140,6 +142,12 @@ function keptClear(world: StaticWorld): Clear {
   return clear;
 }
 
+/** How far (m) from a bend between two straight lanes of a road the places keep: farther where a bus cuts the corner. */
+function offBend(a: Lane | undefined, b: Lane | undefined, bus: boolean): number {
+  const turn = a && b ? b.heading - a.heading : 0;
+  return 0.5 + Math.min(bus ? 12 : 4, 40 * Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))));
+}
+
 /** Whether cars park along this lane: the one at the kerb, of a road that leaves them the strip. */
 function takesCars(lane: Lane): boolean {
   return lane.index === lane.lanesInDir - 1 && laneOffset(lane) + lane.width / 2 < lane.line.width / 2 - 1;
@@ -152,13 +160,16 @@ function layOut(world: StaticWorld): KerbParking {
   const lanes = roads.lanes.filter(takesCars);
   if (!lanes.length) return { runs, cars, near: () => {} };
   const clear = keptClear(world);
-  const stops = busStops(world);
+  const local = cedarLoop(world);
+  const stops = [...busStops(world), ...local.stops];
+  const buses = new Set([...local.ways[0], ...local.ways[1]]);
   for (const lane of lanes) {
     const kerb = lane.line.width / 2 - laneOffset(lane);
     const at = (s: number, right: number) => ({ x: laneX(lane, s) - laneDZ(lane, s) * right, z: laneZ(lane, s) + laneDX(lane, s) * right });
     const calls = stops.filter((b) => b.lane.from === lane.from && b.lane.to === lane.to);
-    const from = roads.isBend(roads.nodes[lane.from]!) ? 0.5 : lane.line.index < 0 ? AFTER_BUS_TURN : AFTER_JUNCTION;
-    const to = lane.length - (roads.isBend(roads.nodes[lane.to]!) ? 0.5 : BEFORE_JUNCTION);
+    const before = roads.lanesBetween(roads.nodes[lane.from]!.neighbors.find((n) => n >= 0 && n !== lane.to) ?? -1, lane.from).at(-1);
+    const from = roads.isBend(roads.nodes[lane.from]!) ? offBend(before, lane, buses.has(lane)) : buses.has(lane) ? AFTER_BUS_TURN : AFTER_JUNCTION;
+    const to = lane.length - (roads.isBend(roads.nodes[lane.to]!) ? offBend(lane, lane.turns[0]?.to, buses.has(lane)) : BEFORE_JUNCTION);
     const fits = (s: number): boolean => {
       if (calls.some((b) => s + KERB_PLACE > b.s - (b.streetcarOnly ? TRAM_BEFORE : STOP_BEFORE) && s < b.s + (b.streetcarOnly ? TRAM_AFTER : STOP_AFTER))) return false;
       const turn = laneHeading(lane, s + KERB_PLACE) - laneHeading(lane, s);
@@ -184,9 +195,9 @@ function layOut(world: StaticWorld): KerbParking {
       const [taken, marked] = TAKEN[district === 'sea' || district === 'beach' ? 'beachfront' : district];
       if (!run) runs.push((run = { lane, s, places: 0, marked }));
       const k = run.places++;
-      const h = hashInts(layout.seed, 0x9a4c, lane.id, Math.round(run.s), k) >>> 0;
+      const h = hashInts(layout.seed, 0x9a54, lane.id, Math.round(run.s), k) >>> 0;
       // Cars come in rows with gaps: the share taken swings from one stretch of five places to the next.
-      const swing = ((hashInts(layout.seed, 0x51d3, lane.id, Math.floor((k + (lane.id % 5)) / 5)) >>> 0) % 56) - 28;
+      const swing = ((hashInts(layout.seed, 0x51d3, lane.id, Math.floor((k + (lane.id % 5)) / 5)) >>> 0) % 56) - 32;
       if (h % 100 < taken + swing) cars.push(car(lane, s, kerb, h, district === 'docks'));
       s += KERB_PLACE;
     }
@@ -214,7 +225,9 @@ function finder(cars: readonly KerbCar[]): KerbParking['near'] {
 /** What stands at the place from `s` along a lane whose kerb is `kerb` m to its right. */
 function car(lane: Lane, s: number, kerb: number, h: number, works: boolean): KerbCar {
   const pick = hashInts(h, 1) >>> 0;
-  const kind = parkedBike(works && pick % 3 > 0 ? WORKADAY[(pick >>> 8) % WORKADAY.length]! : MIX[(pick >>> 8) % MIX.length]!, pick >>> 4);
+  const usual = works && pick % 3 > 0 ? WORKADAY[(pick >>> 8) % WORKADAY.length]! : MIX[(pick >>> 8) % MIX.length]!;
+  // (Now and then a motorbike: far fewer than stand in the lots.)
+  const kind = pick % 5 === 0 ? parkedBike(usual, pick >>> 4) : usual;
   const spec = VEHICLE_SPECS[kind];
   const part = (k: number) => ((hashInts(h, k) >>> 0) % 1000) / 1000 - 0.5;
   const along = s + KERB_PLACE / 2 + part(2) * Math.max(0, KERB_PLACE - spec.length - 0.7);

@@ -1,7 +1,7 @@
 // Route 99 uses the two inlet bridges as a loop. Each direction has its own
 // boarding kerbs. The survey is built only on the first visit to the harbour.
 import type { BusStop } from './busStops';
-import { laneAlong, laneRight, type Lane } from './roads';
+import { laneAlong, laneOffset, laneRight, type Lane } from './roads';
 import type { StaticWorld } from './staticWorld';
 
 /** The right window just behind the front wheel, in the Citybus frame. */
@@ -64,7 +64,7 @@ export function cedarLoop(world: StaticWorld): CedarLoop {
     const { x, y, z } = layout.props[prop]!;
     for (const lane of loop.ways[way]) {
       const s = laneAlong(lane, x, z);
-      if (s < 25 || s > lane.length - 12 || Math.abs(laneRight(lane, x, z) - 4) > 0.25) continue;
+      if (s < 25 || s > lane.length - 12 || Math.abs(laneRight(lane, x, z) + laneOffset(lane) - lane.line.width / 2 - 1) > 0.25) continue;
       loop.stops.push({ prop, x, y, z, rot: Math.atan2(lane.dz, -lane.dx), side: -1, lane, s, line: 99, name, way });
       break;
     }

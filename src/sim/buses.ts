@@ -27,7 +27,7 @@ const BRAKE_MOST = 3.2;
 const LOOK = 90;
 /** The room (m) between its side and the kerb, and the stretch (m) over which it draws in. */
 const KERB = 0.25;
-const DRAW_IN = 26;
+const DRAW_IN = 19;
 /** How long (s) it stands: at least, and at most while somebody is getting on or off. */
 const LEAST = 6;
 const MOST = 12;
@@ -186,7 +186,7 @@ export class BusSystem implements SimSystem {
   /** Something stands at the stop already. */
   private taken(sim: Sim, v: Vehicle, lane: Lane, at: number): boolean {
     return sim.vehicles.some((o) => {
-      if (o === v || o.removed || o.speed > 1 || (o.driver && !o.driver.isPlayer)) return false;
+      if (o === v || o.removed || o.atKerb || o.speed > 1 || (o.driver && !o.driver.isPlayer)) return false;
       const along = laneAlong(lane, o.pos.x, o.pos.z) - at;
       const right = laneRight(lane, o.pos.x, o.pos.z);
       return along > -22 && along < 10 && Math.abs(right) < 3;

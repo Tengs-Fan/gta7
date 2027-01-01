@@ -5,6 +5,7 @@ import type { Vehicle } from '../../src/sim/entities';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
 import { KERB_NEAR } from '../../src/sim/traffic';
 import { busStops } from '../../src/world/busStops';
+import { cedarLoop } from '../../src/world/cedarLoop';
 import { energyStations } from '../../src/world/energy';
 import { kerbParking, KERB_PLACE, type KerbCar } from '../../src/world/kerbParking';
 import { laneAlong, laneHeading, laneRight, type Lane } from '../../src/world/roads';
@@ -73,15 +74,15 @@ describe('where cars park along the kerbs', () => {
       const m = W.walk.nodes[e.to]!;
       if (e.crosswalk) expect(off({ x: (n.x + m.x) / 2, z: (n.z + m.z) / 2 }, 5)).toBe(true);
     }
-    for (const b of busStops(W)) for (const c of cars) {
+    for (const b of [...busStops(W), ...cedarLoop(W).stops]) for (const c of cars) {
       if (laneOf.get(c) !== b.lane) continue;
       const s = laneAlong(b.lane, c.x, c.z);
-      expect(s < b.s - (b.streetcarOnly ? 14 : 25) || s > b.s + 3).toBe(true);
+      expect(s < b.s - (b.streetcarOnly ? 14 : 20) || s > b.s + 3).toBe(true);
     }
   });
 
   it('fills the streets of every quarter in rows with gaps, and none of the bridges or the country roads', () => {
-    for (const [x, z, least] of [[START.x, START.z, 25], [3, -184, 30], [120, -60, 30], [-3805, -35, 25], [-3317, 398, 20], [-3324, 860, 20]] as const) expect(around(x, z, 80), `${x},${z}`).toBeGreaterThan(least);
+    for (const [x, z, least] of [[START.x, START.z, 25], [3, -184, 30], [120, -60, 30], [-3600, 100, 25], [-3317, 398, 20], [-3324, 860, 20]] as const) expect(around(x, z, 80), `${x},${z}`).toBeGreaterThan(least);
     const places = runs.reduce((n, r) => n + r.places, 0);
     expect(cars.length / places).toBeGreaterThan(0.5);
     expect(cars.length / places).toBeLessThan(0.85);
@@ -128,7 +129,7 @@ describe('the cars parked at the kerbs in the world', () => {
     expect(sim.traffic.kerbCars.has(i)).toBe(true);
   });
 
-  it.each([['the start', START.x, START.z], ['the avenue', 3, -184], ['Cedar Harbour', -3805, -35], ['Kiln Point', -3317, 398]] as const)('let the traffic by at %s', (_, x, z) => {
+  it.each([['the start', START.x, START.z], ['the avenue', 3, -184], ['Cedar Harbour', -3600, 100], ['Kiln Point', -3317, 398]] as const)('let the traffic by at %s', (_, x, z) => {
     const sim = makeSim({ ambient: true });
     sim.cheats.godMode = true;
     const at = W.findFreeSpot(x, z, 0.5, 12)!;

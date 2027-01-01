@@ -741,15 +741,14 @@ export class DriverAI {
     return seg ? (seg.lane ?? seg.turn!.to).width : LANE_W;
   }
 
-  /** How far (m) left of his line something as wide as a bus keeps, in a narrow lane beside cars parked at the kerb. */
-  private get keepOff(): number {
-    const w = this.laneW;
-    return w < LANE_W ? clamp(this.vehicle.halfW - w / 2 + 0.4, 0, 0.3) : 0;
+  /** How far (m) what comes the other way has to keep off his way to be no obstacle: less where the lanes are narrow. */
+  private get oncomingRoom(): number {
+    return this.laneW < LANE_W ? 0.15 : 0.8;
   }
 
   /** Whether he goes by `o`, parked at the kerb, without touching it on his way along the lanes. */
   private passesKerb(o: Vehicle, ahead: number): boolean {
-    return o.atKerb && !this.direct && this.segs.length > 0 && this.pathOffset < 4 && this.pathClearOf(o, this.vehicle.halfW + KERB_PASS - this.keepOff, ahead, true);
+    return o.atKerb && !this.direct && this.segs.length > 0 && this.pathOffset < 4 && this.pathClearOf(o, this.vehicle.halfW + KERB_PASS, ahead, true);
   }
 
   currentLane(): Lane | null {
@@ -1366,14 +1365,13 @@ export class DriverAI {
       // Backed off from the cars he was wedged with: they go first.
       if (this.host.time < this.asideUntil && this.obeyLights) targetSpeed = 0;
       const ease = this.ease;
-      const shift = ease ? ease.shift : this.overtake > 0 ? 0 : -this.keepOff;
-      if (shift !== 0) {
+      if (ease) {
         const q = this.pointAhead(look + 2);
         const tl = Math.hypot(q.x - p.x, q.z - p.z) || 1;
-        steerX -= ((q.z - p.z) / tl) * shift;
-        steerZ += ((q.x - p.x) / tl) * shift;
+        steerX -= ((q.z - p.z) / tl) * ease.shift;
+        steerZ += ((q.x - p.x) / tl) * ease.shift;
+        targetSpeed = Math.min(targetSpeed, ease.cap);
       }
-      if (ease) targetSpeed = Math.min(targetSpeed, ease.cap);
       if (this.behind && this.behind.cap <= targetSpeed) {
         targetSpeed = this.behind.cap;
         this.limiter = 'light';
@@ -2831,7 +2829,7 @@ export class DriverAI {
       const margin = o.speed < 0.5 ? standingMargin : carMargin;
       if (lat > v.halfW + extSide + margin) continue;
       if (o.atKerb && hx * fx + hz * fz > 0 && this.passesKerb(o, range + 6)) continue;
-      if (onPath && ofx * hx + ofz * hz < -0.7 && this.pathClearOf(o, v.halfW + 0.8, range + 6)) continue;
+      if (onPath && ofx * hx + ofz * hz < -0.7 && this.pathClearOf(o, v.halfW + this.oncomingRoom, range + 6)) continue;
       // The vehicle a detour goes round sits ahead of a straight look at the start of the turn that passes it.
       if (onPath && o === this.avoid && this.avoiding() && o.speed < 0.5 && this.pathClearOf(o, v.halfW + DETOUR_MARGIN, range + 6, true)) continue;
       const gap = along - v.halfL - extAlong;
@@ -2865,7 +2863,7 @@ export class DriverAI {
       const across = Math.abs(ofx * at.tz - ofz * at.tx);
       if (at.off > v.halfW + across * o.halfL + Math.abs(same) * o.halfW + carMargin) continue;
       if (this.passesKerb(o, reach)) continue;
-      if (same < -0.7 && this.pathClearOf(o, v.halfW + 0.8, reach)) continue;
+      if (same < -0.7 && this.pathClearOf(o, v.halfW + this.oncomingRoom, reach)) continue;
       if (o === this.avoid && this.avoiding() && o.speed < 0.5 && this.pathClearOf(o, v.halfW + DETOUR_MARGIN, reach, true)) continue;
       const gap = at.along - v.halfL - Math.abs(same) * o.halfL - across * o.halfW;
       if (gap < best) {
