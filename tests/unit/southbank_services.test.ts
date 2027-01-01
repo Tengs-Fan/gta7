@@ -170,6 +170,18 @@ describe('Southbank services', () => {
     expect(sim.progress.money).toBe(300);
   });
 
+  it.each([['Cedar Pier', -3900, 53], ['the lodge', -3388, -881], ['Tideglass', -3260, 298], ['Opal Lookout', -2455, 120]])(
+    'takes a player down at %s to the coast\'s own clinic and police', (_, x, z) => {
+      const sim = game();
+      for (const [busted, at] of [[false, SOUTH_CLINIC], [true, HARBOUR_POLICE]] as const) {
+        teleport(sim, x, z);
+        if (busted) sim.bustPlayer();
+        else sim.playerDied(sim.players[0]!);
+        sim.finishRespawn();
+        expect(Math.hypot(sim.player.pos.x - at.x, sim.player.pos.z - at.z)).toBeLessThan(3);
+      }
+    });
+
   it('predicts the same offers in multiplayer, charging only the customer and keeping team colours', () => {
     const sim = game(true);
     const guest = sim.addPlayer(SUNWARD.x, SUNWARD.z);

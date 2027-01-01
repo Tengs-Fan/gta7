@@ -6,7 +6,7 @@ import { clamp, formatMoney, type V3 } from '../core/math';
 import { Rng } from '../core/rng';
 import { isTrunk, type StaticCollider } from '../world/colliders';
 import { WATER_Y } from '../world/constants';
-import { onWestCity } from '../world/country/westCity';
+import { CROWN_EAST } from '../world/country/crownRoute';
 import { HARBOUR_POLICE, SOUTH_CLINIC } from '../world/country/westServices';
 import { bustStation } from '../world/country/places';
 import type { RoadNetwork } from '../world/roads';
@@ -1079,9 +1079,9 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     if (!slot.deathKind) return;
     const busted = slot.deathKind === 'busted';
     const p = slot.character;
-    // Southbank has its own clinic and precinct. Keep the existing sheriff's catchment across the pass.
+    // The coast has its own clinic and precinct, in Southbank, for everything from the Crown Range west: Saint-Azur is 4 km off.
     const { layout } = this.world;
-    const poi = layout.plan.name === 'lakefront' && onWestCity(p.pos.x, p.pos.z)
+    const poi = layout.plan.name === 'lakefront' && p.pos.x < CROWN_EAST
       ? (busted ? HARBOUR_POLICE : SOUTH_CLINIC)
       : busted ? bustStation(layout, p.pos.x, p.pos.z) : layout.pois.find((q) => q.id === 'hospital')!;
     if (p.vehicle) this.unseat(p);
