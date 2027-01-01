@@ -39,7 +39,7 @@ const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
 // Limestone in suspension scatters light through the full depth of Opal Lake.
 const OPAL_SHALLOW = new THREE.Color(0x46705f);
-const OPAL_FLOUR = new THREE.Color(0x0e3034);
+const OPAL_FLOUR = new THREE.Color(0x0d3035);
 const OPAL_TROUGH = new THREE.Color(0x081c24);
 const OPAL_PLUME = new THREE.Color(0x5c8580);
 const OPAL_BED = new THREE.Color(0x9d9f87);
