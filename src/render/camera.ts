@@ -497,6 +497,9 @@ const SCENE_ASIDE = 0.6;
 const DEATH_ARC = 1.6;
 /** Room (m) the death camera keeps to either side: the kit's shop fronts stand up to 0.4 m out of their walls. */
 const DEATH_SIDE = 1;
+/** How fast it comes round him (rad/s) and draws back (m/s) from over his shoulder at a wall. */
+const DEATH_TURN = 1.2;
+const DEATH_OUT = 4;
 
 /** The foliage of a prop near a reset: its bounding spheres, to skip it cheaply, and points on its faces (see props.ts). */
 interface Leaves {
@@ -804,6 +807,9 @@ export class CameraController {
   private deathT = 0;
   /** Where the orbit over him starts (clearDeathYaw). */
   private deathYaw = 0;
+  /** The yaw it comes round to, and how far it has drawn back so far. */
+  private deathGoal = 0;
+  private deathBoom = Infinity;
   private wasInVehicle = false;
   private initialized = false;
   /** Where the player (or his vehicle) was last frame, for TELEPORT. */
@@ -1342,7 +1348,13 @@ export class CameraController {
         this.perchHeld.copy(cam.position);
         cam.getWorldDirection(this.perchHeldDir);
       }
-      if (this.deathT === 0) this.deathYaw = this.clearDeathYaw(sim, p.pos);
+      if (this.deathT === 0) {
+        this.deathGoal = this.clearDeathYaw(sim, p.pos);
+        // With his back to a wall it glides round to the open side; anywhere else the cut to the body is a cut.
+        this.deathYaw = this.perch > 0 ? this.yaw : this.deathGoal;
+        this.deathBoom = this.perch > 0 ? cam.position.distanceTo(this.target) : Infinity;
+      }
+      this.deathYaw += clamp(wrapAngle(this.deathGoal - this.deathYaw), -DEATH_TURN * dt, DEATH_TURN * dt);
       this.deathT += dt;
       const tx = p.pos.x;
       const tz = p.pos.z;
@@ -1667,7 +1679,10 @@ export class CameraController {
         reach = Math.min(reach, this.trunkReach);
       } else if (v) {
         reach = this.chaseStop(sim, v, lookFrom, d, len, dt);
-      } else reach = this.deathReach(sim, lookFrom, d, len);
+      } else {
+        reach = Math.min(this.deathReach(sim, lookFrom, d, len), this.deathBoom + DEATH_OUT * dt);
+        if (this.deathBoom < len) this.deathBoom = reach;
+      }
       if (reach < len) this.desired.copy(lookFrom).addScaledVector(d, reach);
       // Drawn in, the chase camera looks down on the car, or its roof would fill the frame.
       if (v && reach < len) {

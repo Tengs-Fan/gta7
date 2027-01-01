@@ -33,8 +33,8 @@ it('the death camera stays clear of the walls on every side while it circles a b
         const c = cam.position;
         if (sim.world.grid.raycast(c.x, c.y, c.z, Math.sin(a), 0, Math.cos(a), 3, hit, blocksCamera)) close = Math.min(close, hit.t);
       }
-      // Never on top of him either, when there is a street to stand in.
-      expect(cam.position.distanceTo(p.pos)).toBeGreaterThan(2);
+      // And once it has come round to the open side, never on top of him.
+      if (i >= 120) expect(cam.position.distanceTo(p.pos)).toBeGreaterThan(2);
     }
     expect(close, `from yaw ${yaw.toFixed(1)}`).toBeGreaterThan(0.4);
   }
