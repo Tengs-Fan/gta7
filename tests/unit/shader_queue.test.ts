@@ -24,21 +24,23 @@ function bench(parallel: boolean) {
     getContext: () => gl,
     getRenderTarget: () => target,
     setRenderTarget: (t: unknown) => (target = t),
+    render() {},
     renderBufferDirect: (...[, , , material]: unknown[]) => void drawn.push(material),
-    compile(o: THREE.Object3D, _camera: THREE.Camera, scene: THREE.Scene) {
+    compile(o: THREE.Object3D, _camera: THREE.Camera, scene = o as THREE.Scene) {
       o.traverse((x) => {
         const { material } = x as THREE.Mesh;
         const at = programs.length + 1;
         if (!seen.some((s) => s.material === material)) programs.push({ getUniforms: () => void asked++, isReady: () => built >= at });
-        seen.push({ material, fog: scene.fog !== null, target: target !== null });
+        seen.push({ material, fog: !!scene.fog, target: target !== null });
       });
     },
   };
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xffffff);
-  const queue = new ShaderQueue(renderer as unknown as THREE.WebGLRenderer, scene, new THREE.PerspectiveCamera(), true);
+  const camera = new THREE.PerspectiveCamera();
+  const queue = new ShaderQueue(renderer as unknown as THREE.WebGLRenderer, scene, camera, true);
   queue.install();
-  const draw = (m: THREE.Mesh, into = scene) => renderer.renderBufferDirect(null, into, m.geometry, m.material, m, null);
+  const draw = (m: THREE.Mesh, into = scene) => renderer.renderBufferDirect(camera, into, m.geometry, m.material, m, null);
   return { renderer, queue, seen, drawn, draw, scene, programs, finish: (n = Infinity) => (built = Math.min(programs.length, built + n)), asked: () => asked, fences: () => fences, target: () => target };
 }
 
@@ -65,6 +67,27 @@ describe('the shader queue', () => {
     expect(b.seen.map((s) => s.material)).toEqual(meshes.map((m) => m.material));
     expect(b.asked(), 'each asked for its uniforms once it is there').toBe(4);
     expect(b.fences()).toBe(parallel ? 0 : 4);
+  });
+
+  it('goes through the passes over the picture without drawing, and builds their shaders for what they draw into', () => {
+    const b = bench(false);
+    const [thing, pass, last] = [mesh(), mesh(), mesh()];
+    b.queue.add(thing);
+    const half = {};
+    b.renderer.render = () => {
+      b.renderer.setRenderTarget(half);
+      b.draw(pass, pass as never);
+      b.renderer.setRenderTarget(null);
+      b.draw(last, last as never);
+    };
+    b.queue.rehearse();
+    expect(b.drawn).toEqual([]);
+    b.queue.forget();
+    expect(b.queue.wants, 'wherever the camera goes').toBe(2);
+    while (b.queue.run(1000, 1)) b.finish();
+    expect(b.seen.map((s) => [s.material, s.target])).toEqual([[pass.material, true], [last.material, false], [thing.material, true]]);
+    b.draw(pass, pass as never);
+    expect(b.drawn).toEqual([pass.material]);
   });
 
   it('leaves out of the picture what has no program yet, and builds that first', () => {

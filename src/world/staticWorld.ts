@@ -124,6 +124,11 @@ function cityOf(seed: number, plan: StreetPlan = standingPlan()): CityLayout {
   return city;
 }
 
+/** Lays the game's own city out ahead of its first world, for a page that wants to paint in between. */
+export function layOut(): void {
+  cityOf(CITY_SEED);
+}
+
 export class StaticWorld {
   readonly layout: CityLayout;
   readonly roads: RoadNetwork;

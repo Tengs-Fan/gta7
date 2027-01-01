@@ -5,15 +5,18 @@
 //
 // The page never waits for a program. Where the browser cannot say that one is done, a fence behind it can: Firefox runs
 // what WebGL is told in a process of its own, in order. Until a material's program is there, what wears it is left out of the
-// picture (holds), so nothing that comes into view stops the game; what a new place needs is asked for first (want) and
+// picture, so nothing that comes into view stops the game; what a new place needs is asked for first (want) and
 // waited for behind the loading screen (Renderer.prepare).
 import * as THREE from 'three';
 
 export interface Entry {
   key: string;
+  nr: number;
   object: THREE.Object3D;
   /** Drawn into a shadow map: compiled without the scene's fog, as the shadow pass draws. */
   shadow: boolean;
+  /** A pass over the whole picture, which is a scene of its own, and what it draws into. */
+  into?: THREE.WebGLRenderTarget | null;
   /** With the driver. */
   sent?: boolean;
 }
@@ -40,6 +43,8 @@ const keyOf = (material: THREE.Material, kind: string, shadow: boolean): string 
 export class ShaderQueue {
   /** What is not built yet, in the order it is to be built. */
   private readonly waiting = new Map<string, Entry>();
+  /** The ids of their materials, for a quick no to all the rest. */
+  private readonly waits = new Set<number>();
   /** What the next picture needs. */
   private readonly wanted = new Set<Entry>();
   private sent: Sent[] = [];
@@ -48,9 +53,14 @@ export class ShaderQueue {
   /** What compile() is given in place of a scene: it walks over what it is to build. */
   private readonly carrier = new THREE.Object3D();
   private sole: readonly THREE.Object3D[] = [];
+  private readonly nothing = new THREE.Scene();
+  private rehearsing = false;
+  private noted = 0;
 
   /** Told of every material noted down, before it has a program. */
   onNote?: (material: THREE.Material) => void;
+  /** Told of everything the camera's picture leaves out, and to ask for it if it would be seen. Without it all of it is asked for. */
+  onHeld?: (entry: Entry, geometry: THREE.BufferGeometry, object: THREE.Object3D, group: THREE.GeometryGroup | null) => void;
 
   /**
    * `hdr`: the scene is drawn into a half-float target, with tone mapping off and a linear colour space. Compiling for the
@@ -66,7 +76,15 @@ export class ShaderQueue {
   install(): void {
     const draw = this.renderer.renderBufferDirect;
     this.renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
-      if (scene === this.scene && this.holds(object, material)) return;
+      if (this.rehearsing) this.notePass(object, material);
+      if (this.rehearsing) return;
+      const entry = scene === this.scene && this.entry(object, material);
+      if (entry) {
+        if (camera !== this.camera || entry.sent || this.wanted.has(entry)) return;
+        if (this.onHeld) this.onHeld(entry, geometry, object, group as unknown as THREE.GeometryGroup | null);
+        else this.wanted.add(entry);
+        return;
+      }
       draw.call(this.renderer, camera, scene, geometry, material, object, group);
     };
   }
@@ -89,6 +107,7 @@ export class ShaderQueue {
   /** Nothing waits any more. What the driver is at stays noted: what is added next may share its programs. */
   clear(): void {
     this.waiting.clear();
+    this.waits.clear();
     this.wanted.clear();
     this.target?.dispose();
     this.target = null;
@@ -103,30 +122,69 @@ export class ShaderQueue {
 
   /** Notes down everything drawn under `root` in the materials it wears now; what it wears later does not matter. */
   add(root: THREE.Object3D, shadow = false): void {
+    root.traverse((o) => this.note(o, shadow));
+  }
+
+  private note(o: THREE.Object3D, shadow: boolean): void {
+    const { material } = o as THREE.Mesh;
+    if (!material) return;
+    const kind = kindOf(o);
+    for (const m of Array.isArray(material) ? material : [material]) {
+      const key = keyOf(m, kind, shadow);
+      if (this.waiting.has(key)) continue;
+      this.onNote?.(m);
+      this.waits.add((m as THREE.Material & { id: number }).id);
+      this.waiting.set(key, { key, nr: this.noted++, object: Object.create(o, { material: { value: m } }) as THREE.Object3D, shadow });
+    }
+  }
+
+  /** And what came into the scene after everything was noted down, as it is about to be seen. */
+  addLate(object: THREE.Object3D, material: THREE.Material): void {
+    if (!(this.renderer.properties.get(material) as { currentProgram?: unknown }).currentProgram) this.note(object, false);
+  }
+
+  /** Notes down what `root` casts its shadows in: one thing for each program, as three's shadow pass would have it. */
+  addShadows(root: THREE.Object3D): void {
+    const known = new Set<string>();
     root.traverse((o) => {
-      const { material } = o as THREE.Mesh;
-      if (!material) return;
-      const kind = kindOf(o);
-      for (const m of Array.isArray(material) ? material : [material]) {
-        const key = keyOf(m, kind, shadow);
-        if (this.waiting.has(key)) continue;
-        this.onNote?.(m);
-        this.waiting.set(key, { key, object: Object.create(o, { material: { value: m } }) as THREE.Object3D, shadow });
+      const { material, castShadow, customDepthMaterial: own } = o as THREE.Mesh;
+      if (!material || !castShadow) return;
+      const m = Array.isArray(material) ? material[0]! : material;
+      const { map = null, alphaMap = null } = m as THREE.MeshStandardMaterial;
+      const side = m.shadowSide ?? [THREE.BackSide, THREE.FrontSide, THREE.DoubleSide][m.side]!;
+      const key = [own?.customProgramCacheKey(), side, !!map, !!alphaMap, m.alphaTest > 0, kindOf(o)].join();
+      if (known.has(key)) return;
+      known.add(key);
+      const depth = own?.clone() ?? new THREE.MeshDepthMaterial();
+      if (own) {
+        depth.onBeforeCompile = own.onBeforeCompile;
+        depth.customProgramCacheKey = own.customProgramCacheKey;
       }
+      Object.assign(depth, { side, map, alphaMap, alphaTest: m.alphaTest });
+      this.note(Object.create(o, { material: { value: depth } }) as THREE.Object3D, true);
     });
+  }
+
+  /** Runs the passes over the picture without drawing, and asks for their shaders. */
+  rehearse(): void {
+    this.rehearsing = true;
+    try {
+      this.renderer.render(this.nothing, this.camera);
+    } finally {
+      this.rehearsing = false;
+    }
+  }
+
+  private notePass(object: THREE.Object3D, material: THREE.Material): void {
+    const key = keyOf(material, kindOf(object), false);
+    let entry = this.waiting.get(key);
+    if (!entry) this.waiting.set(key, entry = { key, nr: this.noted++, object: Object.create(object, { material: { value: material } }) as THREE.Object3D, shadow: false, into: this.renderer.getRenderTarget() });
+    this.wanted.add(entry);
   }
 
   /** What there is still to build before `object` can be drawn in `material`, if anything. */
   entry(object: THREE.Object3D, material: THREE.Material): Entry | undefined {
-    return this.waiting.size === 0 ? undefined : this.waiting.get(keyOf(material, kindOf(object), false));
-  }
-
-  /** Whether `object` must wait; it is then built before what nobody has asked for. */
-  private holds(object: THREE.Object3D, material: THREE.Material): boolean {
-    const entry = this.entry(object, material);
-    if (!entry) return false;
-    this.wanted.add(entry);
-    return true;
+    return !this.waits.has((material as THREE.Material & { id: number }).id) ? undefined : this.waiting.get(keyOf(material, kindOf(object), false));
   }
 
   /** Has `entry` built before what nobody has asked for. */
@@ -134,10 +192,10 @@ export class ShaderQueue {
     if (this.waiting.has(entry.key)) this.wanted.add(entry);
   }
 
-  /** The camera has gone elsewhere: nothing seen is asked for any more, only the few small programs of the shadow maps. */
+  /** The camera has gone elsewhere: nothing seen is asked for any more, only the few small programs of the shadow maps and the passes. */
   forget(): void {
     this.wanted.clear();
-    for (const entry of this.waiting.values()) if (entry.shadow) this.wanted.add(entry);
+    for (const entry of this.waiting.values()) if (entry.shadow || entry.into !== undefined) this.wanted.add(entry);
   }
 
   /**
@@ -152,7 +210,7 @@ export class ShaderQueue {
         const open = [...this.waiting.values()].filter((e) => !e.sent);
         // (Those that cast a shadow and those that are seen go apart.)
         for (let from = 0, to = 0; from < open.length; from = to) {
-          while (to < open.length && open[to]!.shadow === open[from]!.shadow) to++;
+          do to++; while (to < open.length && open[to]!.into === undefined && open[from]!.into === undefined && open[to]!.shadow === open[from]!.shadow);
           this.compile(open.slice(from, to));
         }
         this.clear();
@@ -194,10 +252,20 @@ export class ShaderQueue {
     const before = renderer.info.programs?.length ?? 0;
     const fog = scene.fog;
     const bound = renderer.getRenderTarget();
+    const { object, into, shadow } = entries[0]!;
+    if (into !== undefined) {
+      renderer.setRenderTarget(into);
+      try {
+        renderer.compile(object, this.camera);
+      } finally {
+        renderer.setRenderTarget(bound);
+      }
+      return renderer.info.programs?.slice(before) ?? [];
+    }
     if (this.hdr) renderer.setRenderTarget((this.target ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })));
     this.sole = entries.map((e) => e.object);
     try {
-      if (entries[0]!.shadow) scene.fog = null;
+      if (shadow) scene.fog = null;
       renderer.compile(this.carrier, this.camera, scene);
     } finally {
       scene.fog = fog;

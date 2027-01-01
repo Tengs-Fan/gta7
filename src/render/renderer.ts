@@ -155,6 +155,8 @@ const SHADER_SLICE_MS = 30;
 const SHADERS_AHEAD = { parallel: 32, serial: 4, building: 12 };
 const SHADERS_IN_PLAY = { parallel: 4, serial: 1 };
 const SHADER_FRAME_MS = 2;
+/** How long (s) he stands still in play for each shader that nothing in view needs, where they are built one after the other. */
+const SHADER_REST_S = 0.6;
 const SMOKE_CONDITION = 0.45;
 /** A helicopter (1600 HP whole) trails smoke below this health. */
 const HELI_SMOKES = 700;
@@ -451,6 +453,11 @@ export class GameRenderer {
   private sight: 'due' | 'asked' | 'building' | 'there' = 'there';
   /** How many shaders the place needed when that was found out. */
   private needed = 0;
+  /** The passes over the picture are to be gone through as well: after a warm-up they may all be new. */
+  private passesDue = false;
+  private readonly lastEye = new THREE.Vector3();
+  private readonly lastLook = new THREE.Quaternion();
+  private stillFor = 0;
   private readonly inSteps: boolean;
   /** The rest of the constructor's work with `inSteps`: run it to its end before anything else. Yields how much is done, 0 to 1. */
   readonly building: Generator<number, void>;
@@ -651,6 +658,11 @@ export class GameRenderer {
 
     // Once more, for what the country brought.
     this.setQuality(settings.quality);
+    // The warm-up takes one of every vehicle: their shapes are made here, between paints.
+    for (const kind of Object.keys(VEHICLE_SPECS) as VehicleKind[]) {
+      yield 0.31;
+      this.pool.release(this.pool.acquire(kind));
+    }
     yield 0.32;
     this.cameraCtl.toTitle();
     this.warmup();
@@ -667,6 +679,7 @@ export class GameRenderer {
     new TitleTour().frame(this.cameraCtl.camera);
     this.cameraCtl.camera.updateMatrixWorld();
     this.scene.updateMatrixWorld();
+    this.shaders.rehearse();
     this.survey.start();
   }
 
@@ -858,7 +871,10 @@ export class GameRenderer {
     probes.add(this.driverProbe.group);
     // First the city and every vehicle as it drives, then what is seen seldom. What the camera sees comes before either (see prepare).
     for (const o of this.scene.children) if (!probes.has(o)) shaders.add(o);
-    if (this.renderer.shadowMap.enabled) shaders.add(shadowScene, true);
+    if (this.renderer.shadowMap.enabled) {
+      shaders.add(shadowScene, true);
+      shaders.addShadows(this.scene);
+    }
     for (const o of probes) shaders.add(o);
     this.scene.remove(assetProbe, heliProbe, railProbe);
     this.scene.remove(fxProbe);
@@ -878,6 +894,7 @@ export class GameRenderer {
     this.vehicleParts.end();
     if (!this.inSteps) shaders.run();
     this.newSight();
+    this.passesDue = this.surveyDue;
   }
 
   /** The next picture is of somewhere else: what it needs is to be there before it is drawn. */
@@ -2023,6 +2040,8 @@ export class GameRenderer {
       const rush = car && !inside && this.quality !== 'low' && this.cameraCtl.mode === 'play' && this.cameraCtl.shakeEnabled && !this.cameraCtl.reducedMotion ? rushAt(car.speed) : 0;
       this.finish.rush = dt > 0 ? damp(this.finish.rush, rush, 4, dt) : this.finish.rush;
     }
+    // The first time shows the passes what they draw into; once they have its depth there are more of them.
+    if (this.passesDue) this.shaders.rehearse();
     if (this.air) {
       this.air.prepare();
       const ao = this.contactShadows;
@@ -2044,7 +2063,10 @@ export class GameRenderer {
     for (const e of this.fadingViews) e.view.hideParts(true);
     try {
       if (this.surveyDue) {
-        this.survey.start();
+        if (this.passesDue) this.shaders.rehearse();
+        this.passesDue = false;
+        // (In play he looks about: what is behind him is built with the rest, and not as he turns round.)
+        this.survey.start(this.cameraCtl.mode === 'play');
         this.sight = 'asked';
         return;
       }
@@ -2079,7 +2101,20 @@ export class GameRenderer {
     // doesn't have to build the cabin and upload its textures on the same frame.
     if (car && this.cameraCtl.zoomLevel === 1 && this.cameraCtl.mode === 'play' && !photo && hasDriverView(car.kind)) this.cabinFor(car.kind);
     // What is not built yet, a little at a time.
-    if (this.warming) this.shaders.run(SHADER_FRAME_MS, SHADERS_IN_PLAY[this.shaders.parallel ? 'parallel' : 'serial']);
+    if (this.warming) {
+      // Built one after the other, each holds the picture up for a tenth of a second: in play only what comes into view is
+      // worth it. The rest waits for the title, a menu, or for him to stand still, and then comes at intervals.
+      this.survey.done();
+      const { parallel } = this.shaders;
+      const plays = !parallel && dt > 0 && this.cameraCtl.mode === 'play';
+      const still = !this.cameraCtl.filming && this.lastEye.equals(cam.position) && this.lastLook.equals(cam.quaternion);
+      this.lastEye.copy(cam.position);
+      this.lastLook.copy(cam.quaternion);
+      this.stillFor = still ? this.stillFor + dt : 0;
+      const more = !plays || this.stillFor > SHADER_REST_S;
+      if (more) this.stillFor = 0;
+      this.shaders.run(SHADER_FRAME_MS, SHADERS_IN_PLAY[parallel ? 'parallel' : 'serial'], !more);
+    }
   }
 
   private clearLocalReflections(): void {

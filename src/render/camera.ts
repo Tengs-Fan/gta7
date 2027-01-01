@@ -707,7 +707,7 @@ export class CameraController {
   private airborne: FlightCamera | TramCamera | FerryCamera | MeridianCamera = this.flight;
   private flying = false;
   /** The last frame was a story scene's (see sceneShot). */
-  private filming = false;
+  filming = false;
   /** ...and whom it was with (null: nobody). */
   private filmed: Character | null = null;
   private readonly sceneAt: SceneView = { eye: new THREE.Vector3(), at: new THREE.Vector3(), fov: 40 };

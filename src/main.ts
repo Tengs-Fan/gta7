@@ -15,7 +15,7 @@ import { fetchFirstPeople, loadFirstPeople, loadOtherPeople } from './render/ass
 import { fetchSights } from './render/city/sightView';
 import { setStreetPlan, standingPlan } from './world/layout';
 import { planByName } from './world/plans';
-import { StaticWorld } from './world/staticWorld';
+import { layOut, StaticWorld } from './world/staticWorld';
 
 function webgl2Available(): boolean {
   try {
@@ -92,6 +92,8 @@ async function boot(): Promise<void> {
         // that don't need the remaining artwork. Yield for decoding and input.
         await Promise.race([models, new Promise((r) => setTimeout(r, 1000))]);
         if (!assets.ready) {
+          layOut();
+          await paint();
           early = { world: new StaticWorld() };
           const work = prepareWorld(early);
           await paint();

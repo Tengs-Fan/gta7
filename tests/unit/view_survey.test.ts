@@ -21,7 +21,7 @@ function bench() {
   };
   const near = (o: THREE.Object3D) => new THREE.Box3().setFromBufferAttribute((o as THREE.Mesh).geometry.attributes.position as THREE.BufferAttribute).applyMatrix4(o.matrixWorld);
   const renderer = {
-    extensions: { has: () => true }, info: { programs: [] }, shadowMap: { autoUpdate: true }, autoClear: true,
+    extensions: { has: () => true }, info: { programs: [], render: { frame: 0 } }, properties: { get: (m: THREE.Material) => ({ currentProgram: m.name === 'late' ? undefined : {} }) }, shadowMap: { autoUpdate: true }, autoClear: true,
     getContext: () => gl, getRenderTarget: () => null, setRenderTarget() {},
     renderBufferDirect(_camera: THREE.Camera, _scene: THREE.Scene, _geometry: THREE.BufferGeometry, material: THREE.Material, of: THREE.Object3D) {
       drawn.push({ of, material, asked: query !== null });
@@ -31,9 +31,13 @@ function bench() {
     },
     render(s: THREE.Scene, c: THREE.Camera) {
       s.updateMatrixWorld();
-      s.traverse((o) => {
-        if (o instanceof THREE.Mesh) this.renderBufferDirect(c, s, o.geometry, (s.overrideMaterial ?? o.material) as THREE.Material, o);
-      });
+      this.info.render.frame++;
+      const things: THREE.Mesh[] = [];
+      s.traverse((o) => void (o instanceof THREE.Mesh && things.push(o)));
+      for (const o of things.sort((a, b) => a.renderOrder - b.renderOrder)) {
+        o.onBeforeRender(gpu, s, c, o.geometry, o.material as THREE.Material, null as never);
+        if (o.name !== 'last-solid') this.renderBufferDirect(c, s, o.geometry, (s.overrideMaterial ?? o.material) as THREE.Material, o);
+      }
     },
   };
   const gpu = renderer as unknown as THREE.WebGLRenderer;
@@ -47,7 +51,7 @@ function bench() {
     scene.add(m);
     return m;
   };
-  return { scene, queue, survey, put, drawn, answer: () => (ready = true) };
+  return { scene, camera, renderer, queue, survey, put, drawn, answer: () => (ready = true), forgetWall: () => (wall = Infinity) };
 }
 
 const swaying = () => {
@@ -66,7 +70,7 @@ describe('the survey of a new place', () => {
     b.put(-20, new THREE.MeshStandardMaterial());
     b.put(-20, swaying());
     b.queue.add(b.scene);
-    expect(b.queue.left).toBe(4);
+    expect(b.queue.left, 'with the one that marks the end of the solid things').toBe(5);
     b.survey.start();
     expect(b.survey.done(), 'the driver has not answered').toBe(false);
     b.answer();
@@ -96,5 +100,42 @@ describe('the survey of a new place', () => {
     b.answer();
     b.survey.done();
     expect(b.queue.wants).toBe(3);
+  });
+
+  it('asks the running picture too: what it leaves out is built only once it would be seen', () => {
+    const b = bench();
+    const hidden = b.put(-20, new THREE.MeshStandardMaterial());
+    b.queue.add(hidden);
+    const wall = b.put(-5, new THREE.MeshStandardMaterial(), 50);
+    b.renderer.render(b.scene, b.camera);
+    b.renderer.render(b.scene, b.camera);
+    expect(b.drawn.filter((d) => d.asked), 'asked about once, after the wall').toHaveLength(1);
+    expect(b.drawn.some((d) => d.of === hidden && d.material === hidden.material)).toBe(false);
+    b.answer();
+    expect(b.survey.done()).toBe(true);
+    expect(b.queue.wants).toBe(0);
+    b.forgetWall();
+    wall.removeFromParent();
+    for (let i = 0; i < 16; i++) b.renderer.render(b.scene, b.camera);
+    b.survey.done();
+    expect(b.queue.wants, 'asked again in its turn').toBe(1);
+  });
+
+  it('looks about in play and leaves the camera as it was, and notes down what came in since the warm-up', () => {
+    const b = bench();
+    b.put(-5, new THREE.MeshStandardMaterial({ name: 'late' }));
+    const looks: number[] = [];
+    const { render } = b.renderer;
+    b.renderer.render = function (s: THREE.Scene, c: THREE.Camera) {
+      looks.push(Math.round(c.getWorldDirection(new THREE.Vector3()).x), Math.round(c.getWorldDirection(new THREE.Vector3()).z));
+      render.call(this, s, c);
+    };
+    b.survey.start(true);
+    expect(looks).toEqual([0, -1, 0, -1, -1, 0, -1, 0, 0, 1, 0, 1, 1, 0, 1, 0].map((v) => expect.closeTo(v, 5)));
+    expect(b.camera.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+    expect(b.queue.left).toBe(1);
+    b.answer();
+    expect(b.survey.done()).toBe(true);
+    expect(b.queue.wants).toBe(1);
   });
 });
