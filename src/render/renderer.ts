@@ -520,6 +520,7 @@ export class GameRenderer {
       this.effects.treeContact(tree, crown, dx, dz, landed);
       if (landed) this.onTreeLanding?.(crown.x, crown.y, crown.z, tree.scale);
     };
+    this.props.forest.drawPictures(this.renderer);
     this.city.wind = this.props.windUniforms;
     this.streetLighting = new StreetLighting(world);
     this.lampShadows = new LampShadows(this.streetLighting.group.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight));
@@ -874,6 +875,7 @@ export class GameRenderer {
     this.props.setGlow(this.bloom !== null);
     this.props.setWindEnabled(!this.software && q !== 'low');
     this.props.setDetail(!this.software && q === 'high');
+    this.props.forest.setTier(this.software ? 'software' : q, t.msaa && this.msaa);
     setVehicleDetail(!this.software && q === 'high');
     this.country.setTier(this.software ? 'software' : q);
     // Dynamic lights: on 'few' the sources stay hidden and feed the pool (see syncLightPool).
@@ -2051,6 +2053,7 @@ export class GameRenderer {
     this.env.contextRestored();
     this.crowd.avatars.reupload();
     this.country.resetHarbourMaps();
+    this.props.forest.drawPictures(this.renderer);
     this.warmup();
   };
 

@@ -26,8 +26,11 @@ export const bakedMaps = [
   { set: 'palm_frond', map: 'albedo', src: 'baked/palm_frond.png', quality: 84, license: 'bake-palmfrond' },
   { set: 'palm_bark', map: 'albedo', src: 'polyhaven/palm_bark/diff_1k.jpg', size: 512, quality: 84, license: 'ph-palm_bark' },
   { set: 'palm_bark', map: 'normal', src: 'polyhaven/palm_bark/nor_gl_1k.jpg', size: 512, quality: 86, license: 'ph-palm_bark' },
-  { set: 'conifer', map: 'albedo', src: 'baked/conifer.png', quality: 84, license: 'bake-conifer' },
-  { set: 'pine_bark', map: 'albedo', src: 'polyhaven/pine_bark/diff_1k.jpg', size: 512, quality: 82, license: 'ph-pine_bark' },
+  // The trees (bake/sprays.py, then bake/packsprays.py): the conifers' boughs, the broadleaves' sprays, and a bark for each side by side.
+  { set: 'conifer', map: 'albedo', src: 'baked/conifer_boughs.png', quality: 78, license: 'bake-conifer' },
+  { set: 'tree_leaves', map: 'albedo', src: 'baked/tree_leaves.png', quality: 82, license: 'bake-treeleaves' },
+  { set: 'tree_bark', map: 'albedo', src: 'baked/tree_bark.png', quality: 82, license: 'bake-treebark' },
+  { set: 'tree_bark', map: 'normal', src: 'baked/tree_bark_nor.png', quality: 84, license: 'bake-treebark' },
   { set: 'tufts', map: 'albedo', src: 'baked/tufts.png', quality: 84, license: 'bake-tufts' },
   // The mountains across the bay (bake/ranges.py): slope, height, and the colour of the ground.
   { set: 'ranges', map: 'normal', src: 'baked/ranges_slope.png', quality: 80, license: 'bake-ranges' },

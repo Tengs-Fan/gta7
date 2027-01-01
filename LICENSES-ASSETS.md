@@ -86,7 +86,7 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | bake-foam | Sea foam drawn by scripts/assets/bake/foam.py | this project | scripts/assets/bake/foam.py | CC0 |  | tex.shore_foam.orm |
 | bake-rooms | Rooms and shops rendered with scripts/assets/bake/rooms.py from the Poly Haven furniture and floors listed here | this project, from Poly Haven models | https://polyhaven.com/models | CC0 |  | tex.room_atlas.albedo |
 | bake-shops | Shops, their walls and their windows, rendered with scripts/assets/bake/rooms.py and shopwalls.py from the Poly Haven furniture listed here, mid_century_lounge_chair (Kuutti Siitonen) and wall_clock (PierreB3D), with goods, posters and signs drawn by places/goods.py and bake/shopart.py | this project, from Poly Haven models | https://polyhaven.com/models | CC0 |  | tex.shop_atlas.albedo |
-| bake-leaves | Leaf sprays laid out with scripts/assets/bake/leafatlas.py from the leaves of LeafSet024 | this project, from an ambientCG scan | https://ambientcg.com/a/LeafSet024 | CC0 |  | tex.leaf_atlas.albedo |
+| bake-leaves | Leaf sprays modelled and laid out with scripts/assets/bake/sprays.py and packsprays.py from the leaves of LeafSet024 | this project, from an ambientCG scan | https://ambientcg.com/a/LeafSet024 | CC0 |  | tex.leaf_atlas.albedo |
 | bake-hydrant | fire_hydrant (Poly Haven model, 1K), reduced with scripts/assets/bake/hydrant.py | this project, from a Poly Haven model | https://polyhaven.com/a/fire_hydrant | CC0 |  | street.hydrant, street.hydrant_far |
 | own-cars | The cars, modelled by scripts/assets/cars (bodies.py) in Blender's Python | this project | scripts/assets/cars/bodies.py | CC0 |  | veh.car.ambulance, veh.car.bus, veh.car.compact, veh.car.firetruck, veh.car.muscle, veh.car.pickup, veh.car.police, veh.car.sedan, veh.car.sports, veh.car.streetcar, veh.car.streetcarmid, veh.car.streetcarrear, veh.car.swat, veh.car.tractor, veh.car.van |
 | acg-Bricks105 | Bricks105 (ambientCG, 1K) | ambientCG | https://ambientcg.com/a/Bricks105 | CC0 |  | tex.bricks105.albedo, tex.bricks105.normal, tex.bricks105.orm |
@@ -102,17 +102,23 @@ The assets are used under CC0 (no attribution required, credited here anyway) or
 | own-bikes | The motorbikes, modelled by scripts/assets/bikes (sport.py, scooter.py) in Blender's Python | this project | scripts/assets/bikes/sport.py | CC0 |  | veh.bike.scooter, veh.bike.sportbike |
 | own-boats | The boats, modelled by scripts/assets/boats (boatkit.py) in Blender's Python | this project | scripts/assets/boats/boatkit.py | CC0 |  | veh.boat.cruiser, veh.boat.dinghy, veh.boat.speedboat |
 | own-helicopter | The police helicopter, modelled by scripts/assets/heli (heli.py) in Blender's Python | this project | scripts/assets/heli/heli.py | CC0 |  | air.helicopter |
-| ph-pine_bark | pine_bark (Poly Haven texture, 1K) | Dimitrios Savva | https://polyhaven.com/a/pine_bark | CC0 |  | tex.pine_bark.albedo |
+| ph-pine_bark | pine_bark (Poly Haven texture, 1K) | Dimitrios Savva | https://polyhaven.com/a/pine_bark | CC0 |  |  |
 | ph-rock_face_03 | rock_face_03 (Poly Haven texture, 1K) | Dario Barresi, Rico Cilliers | https://polyhaven.com/a/rock_face_03 | CC0 |  | tex.rock_face_03.albedo |
 | ph-dry_ground_rocks | dry_ground_rocks (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/dry_ground_rocks | CC0 |  |  |
 | ph-forrest_ground_03 | forrest_ground_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/forrest_ground_03 | CC0 |  |  |
-| ph-fir_tree_01 | fir_tree_01 (Poly Haven model, its leaf textures, 1K) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fir_tree_01 | CC0 |  |  |
+| ph-fir_tree_01 | fir_tree_01 (Poly Haven model, 2K) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fir_tree_01 | CC0 |  |  |
 | ph-grass_medium_01 | grass_medium_01 (Poly Haven model, its leaf textures, 1K) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/grass_medium_01 | CC0 |  |  |
-| bake-conifer | Conifer boughs laid out with scripts/assets/bake/conifer.py from the twigs of fir_tree_01 | this project, from a Poly Haven model | https://polyhaven.com/a/fir_tree_01 | CC0 |  | tex.conifer.albedo |
+| bake-conifer | Conifer boughs modelled and laid out with scripts/assets/bake/sprays.py and packsprays.py from the twigs of fir_tree_01 | this project, from a Poly Haven model | https://polyhaven.com/a/fir_tree_01 | CC0 |  | tex.conifer.albedo |
 | bake-tufts | Grass clumps cut with scripts/assets/bake/tufts.py from grass_medium_01 | this project, from a Poly Haven model | https://polyhaven.com/a/grass_medium_01 | CC0 |  | tex.tufts.albedo |
 | bake-land | Dirt, rock and needle floor packed with scripts/assets/bake/land.py from dry_ground_rocks, rock_face_03 and forrest_ground_03 | this project, from Poly Haven textures | https://polyhaven.com/a/dry_ground_rocks | CC0 |  | tex.land.orm |
 | bake-ranges | Mountains worn by simulated rain with scripts/assets/bake/ranges.py | this project | scripts/assets/bake/ranges.py | CC0 |  | tex.ranges.albedo, tex.ranges.normal, tex.ranges.orm |
 | ph-castle_wall_slates | castle_wall_slates (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/castle_wall_slates | CC0 |  | tex.castle_wall_slates.albedo, tex.castle_wall_slates.normal, tex.castle_wall_slates.orm |
+| ph-jacaranda_tree | jacaranda_tree (Poly Haven model, 2K) | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/jacaranda_tree | CC0 |  |  |
+| ph-tree_bark_03 | tree_bark_03 (Poly Haven texture, 1K) | Rob Tuytel | https://polyhaven.com/a/tree_bark_03 | CC0 |  |  |
+| acg-LeafSet010 | LeafSet010 (ambientCG leaf atlas, 1K) | ambientCG | https://ambientcg.com/a/LeafSet010 | CC0 |  |  |
+| acg-LeafSet014 | LeafSet014 (ambientCG leaf atlas, 1K) | ambientCG | https://ambientcg.com/a/LeafSet014 | CC0 |  |  |
+| bake-treeleaves | Maple, hornbeam and jacaranda sprays modelled and laid out with scripts/assets/bake/sprays.py and packsprays.py from LeafSet010, LeafSet014 and jacaranda_tree | this project, from ambientCG scans and a Poly Haven model | https://polyhaven.com/a/jacaranda_tree | CC0 |  | tex.tree_leaves.albedo |
+| bake-treebark | Two barks laid side by side with scripts/assets/bake/packsprays.py from pine_bark and tree_bark_03 | this project, from Poly Haven textures | https://polyhaven.com/a/tree_bark_03 | CC0 |  | tex.tree_bark.albedo, tex.tree_bark.normal |
 
 ## People
 
