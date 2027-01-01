@@ -341,6 +341,7 @@ The second city runs on the programs and textures of Saint-Azur, and adds no dow
 - `render/country/westFronts.ts` (`StreetKit`) gives its builders the street's scanned walls and furnished shop fronts.
   Red, dark and buff brick and limestone are the street facades with their baked window joinery and rooms.
   The apartment towers' clear, silver, slate and bronze glass is the same program with other uniforms.
+  Most of it is cool and mirrors a quarter to a half of the sky head on (`COATING`); one tower in seven is bronze (`TOWER_GLASS`).
   `burrardTowers.ts`, `westSkyline.ts`, `pender.ts` and `workshops.ts` use it, and keep their painted sheets for the software tier and `?assets=0`.
 - `weathered` takes a good third of the colour out of a paint and no paint is whiter than chalk.
   Every trim also carries the shop kit's grime (`withGrime`), blotched, streaked and dirty at the foot.

@@ -24,7 +24,7 @@ import { canvas, toTexture } from '../textures/misc';
 import { GLASS, harbourFaces, harbourGlass } from './harbourGlass';
 import { HarbourTerraces, type Side } from './harbourTerraces';
 import { withGrime } from '../city/shopKit';
-import { brickOf, CONDOS, StreetKit, weathered, type WallKind } from './westFronts';
+import { brickOf, CONDOS, StreetKit, TOWER_GLASS, weathered } from './westFronts';
 import { finishRegion, GOODS_TALL, goodsRegion, roomRegion, shopSheet, SHOPS, signRegion, signShape, type Region, type ShopId } from './harbourWindows';
 import type { CountryView } from './index';
 import { Atlas, boxC, face, tri, type V } from './parts';
@@ -412,14 +412,14 @@ class HarbourKit {
 
   private frame: Frame = IDENTITY;
   /** The glass of the building being drawn. */
-  private pane: WallKind = 'clear';
+  private pane: (typeof CONDOS)[number] = 'clear';
   /** How a shop's paint comes: as the sheet has it, or weathered beside the scanned walls. */
   private coat(css: string): RGB {
     return this.kit ? weathered(lin(css)) : lin(css);
   }
   place(b: HarbourBuilding, index: number): void {
     this.frame = b.frame ?? IDENTITY;
-    this.pane = b.kind === 'glass' ? CONDOS[(index + (index >> 2)) % CONDOS.length]! : 'clear';
+    this.pane = b.kind === 'glass' ? TOWER_GLASS[index % TOWER_GLASS.length]! : 'clear';
     if (b.kind === 'glass') this.tower(b, index);
     else if (b.kind === 'brick') this.heritage(b, index);
     else this.market(b);
@@ -1008,7 +1008,7 @@ class HarbourKit {
     const seed = hashInts(i, Math.round(b.minX), Math.round(b.minZ));
     const garden = new Rng(seed);
     const style = i % 4;
-    const tint: RGB = i === SALAL ? [0.55, 0.69, 0.75] : i === TIDEWATER ? [0.56, 0.60, 0.63] : TINTS[(i + (i >> 2)) % TINTS.length]!;
+    const tint: RGB = i === SALAL ? [0.55, 0.69, 0.75] : i === TIDEWATER ? [0.56, 0.60, 0.63] : TINTS[CONDOS.indexOf(this.pane)]!;
     const loggias = i === HEMLOCK || i === TIDEWATER;
     const { skin, walls, trim } = SKINS[(i + (i >> 2)) % SKINS.length]!;
     const [corner, other] = TENANTS[i % TENANTS.length]!;

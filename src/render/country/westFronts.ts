@@ -18,6 +18,8 @@ import type { CountryView } from './index';
 /** Saint-Azur's three bricks and its cut limestone, and the glass of the apartment towers: clear, silver, slate and bronze. */
 export type WallKind = 'red' | 'dark' | 'buff' | 'lime' | 'clear' | 'silver' | 'slate' | 'bronze';
 export const CONDOS = ['clear', 'silver', 'slate', 'bronze'] as const satisfies readonly WallKind[];
+/** What a row of towers wears in turn: mostly the cool glass that mirrors sea and sky, and bronze for the odd one. */
+export const TOWER_GLASS = ['clear', 'silver', 'slate', 'clear', 'bronze', 'silver', 'slate'] as const satisfies readonly WallKind[];
 /** An apartment tower's storey and its bay (m). */
 const STOREY = 3.15;
 const BAY = 3.2;
@@ -27,9 +29,9 @@ const CELL: Record<WallKind, { w: number; h: number }> = {
 };
 /** Each tower glass: how much it mirrors head on, and the panel over and under it (linear). */
 const COATING: Record<(typeof CONDOS)[number], { f0: RGB; panel: RGB }> = {
-  clear: { f0: [0.15, 0.165, 0.17], panel: [1.5, 1.5, 1.72] },
-  silver: { f0: [0.33, 0.35, 0.36], panel: [0.72, 0.75, 0.88] },
-  slate: { f0: [0.19, 0.235, 0.285], panel: [0.2, 0.22, 0.27] },
+  clear: { f0: [0.25, 0.345, 0.36], panel: [1.25, 1.42, 1.6] },
+  silver: { f0: [0.42, 0.48, 0.53], panel: [0.66, 0.76, 0.92] },
+  slate: { f0: [0.25, 0.35, 0.47], panel: [0.17, 0.22, 0.3] },
   bronze: { f0: [0.24, 0.195, 0.15], panel: [0.3, 0.22, 0.17] },
 };
 /** Past this v a wall has no windows (streetFacade.ts). */

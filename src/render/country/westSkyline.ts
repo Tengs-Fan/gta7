@@ -24,7 +24,7 @@ import { boxC, face, type V } from './parts';
 import { WestTrades, tubeColor, type ShopFront } from './westTrades';
 import { GROVE_GLASS } from './groveHouse';
 import { withGrime } from '../city/shopKit';
-import { brickOf, CONDOS, StreetKit, weathered, type WallKind } from './westFronts';
+import { brickOf, StreetKit, TOWER_GLASS, weathered, type WallKind } from './westFronts';
 
 type Materials = NonNullable<ReturnType<typeof buildHarbourTowers>>;
 const SIDES: Direction[] = ['S', 'E', 'N', 'W'];
@@ -483,7 +483,7 @@ class Bank {
     const cedar = b.style === 'cedar';
     const apartment = b.style === 'apartment';
     const trim = this.worn(brick ? rng.pick([PAPER, STONE, CHALK]) : rng.pick(EDGES), 0.7);
-    this.pane = CONDOS[hashInts(b.id, 0xc0d) % CONDOS.length]!;
+    this.pane = TOWER_GLASS[hashInts(b.id, 0xc0d) % TOWER_GLASS.length]!;
     const tint = rng.pick(TINTS), clay = rng.pick(CLAY);
     const color = brick ? scaleRgb(clay, 0.24) : cedar ? WOOD : scaleRgb(trim, 0.67);
     const floors = Math.round((b.h - SHOPS_H) / (b.style === 'loft' ? 3.9 : 3.22));
