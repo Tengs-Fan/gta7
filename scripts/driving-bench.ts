@@ -227,7 +227,8 @@ function hit(a: VehicleKind, b: VehicleKind, va: number, place: (v: Vehicle, b: 
   A.health = B.health = 1e6;
   place(A, B);
   sim.seat(sim.player, A, 0);
-  A.vel.z = va;
+  A.vel.x = Math.sin(A.heading) * va;
+  A.vel.z = Math.cos(A.heading) * va;
   B.vel.x = Math.sin(B.heading) * vb;
   B.vel.z = Math.cos(B.heading) * vb;
   if (vb) sim.seat(sim.spawnCharacter('civilian', B.pos.x, B.pos.z), B, 0);
@@ -244,7 +245,7 @@ function hit(a: VehicleKind, b: VehicleKind, va: number, place: (v: Vehicle, b: 
     was = A.vel.z;
     const bvz = bz;
     sim.update(DT, { ...neutralInput(), throttle: first < 0 ? 0.3 : 0 });
-    if (first < 0 && Math.hypot(A.vel.z - was, 0) > 0.8) {
+    if (first < 0 && (Math.abs(A.vel.z - was) > 0.8 || Math.abs(B.angVel) > 0.3)) {
       first = i;
       r.lost = was;
       at = { ax: A.pos.x, az: A.pos.z, bx: B.pos.x, bz: B.pos.z };
@@ -285,7 +286,7 @@ const side = (along: number) => (A: Vehicle, B: Vehicle) => {
 for (const v of [8, 15, 25]) rows.push(hitRow(`into the middle of a parked sedan's side, ${v} m/s`, hit('sedan', 'sedan', v, side(0))));
 for (const v of [8, 15, 25]) rows.push(hitRow(`into its rear wheel, ${v} m/s`, hit('sedan', 'sedan', v, side(-1.5))));
 rows.push(hitRow('clipping a corner (0.3 m), 20 m/s', hit('sedan', 'sedan', 20, ahead(1.6))));
-rows.push(hitRow('a PIT: 20 m/s into the rear quarter of one at 18 m/s', hit('sedan', 'sedan', 20, (A, B) => ((B.pos.x = 1.75), (B.pos.z = 4.2), (A.heading = 0.12)), 18)));
+rows.push(hitRow('a PIT: 20 m/s into the rear quarter of one at 18 m/s', hit('sedan', 'sedan', 20, (A, B) => ((B.pos.x = 2), (B.pos.z = 3.6), (A.heading = 0.2)), 18)));
 rows.push(hitRow('bus into a parked compact\'s side, 15 m/s', hit('bus', 'compact', 15, side(0.8))));
 rows.push(hitRow('compact into a parked bus\'s side, 15 m/s', hit('compact', 'bus', 15, side(2))));
 rows.push(hitRow('pickup into a parked sedan\'s side, 15 m/s', hit('pickup', 'sedan', 15, side(1))));

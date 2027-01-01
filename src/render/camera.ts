@@ -435,7 +435,7 @@ const CHASE_LAG_IN = 1.1;
 const CHASE_LAG_RATE = 5;
 const CHASE_LAG_SETTLE = 0.9;
 /** A crash stops the car but not the camera: this much (m/s) of the speed it takes in one frame throws the camera on towards it. */
-const CHASE_BLOW = 3.5;
+const CHASE_BLOW = 1.6;
 /**
  * Up and down the camera goes after the car on a spring of its own (rad/s, critically damped), moving with the road's rise
  * as it has got used to it (CHASE_CLIMB, 1/s): the car bobs over kerbs and ruts in a steady frame, and stays in it up a hill.
@@ -477,6 +477,8 @@ const SPIN_FULL = 1.2;
 const SPIN_GONE = 2.3;
 /** With the camera hung back in a turn the view looks this share of the angle into it: the road the car is turning onto opens up. */
 const SWING_LOOK = 0.68;
+/** ... but never further round than this (rad): in a wide slide the car would leave the frame. */
+const SWING_LOOK_MAX = 0.24;
 /**
  * The player's own look in a vehicle is his for LOOK_HOLD s after he last touched it, and for as long as the vehicle
  * stands; then the view swings back behind on a spring of LOOK_BACK rad/s, starting gently.
@@ -1468,7 +1470,7 @@ export class CameraController {
       this.dipUnder(v, dt);
       const lead = CHASE_LEAD + CHASE_LEAD_SPEED * k;
       // Hung back in a turn, it looks some way into it (not while the player looks elsewhere).
-      const into = rear ? yaw : yaw - wrapAngle(this.vehYaw - v.heading) * SWING_LOOK * Math.max(0, Math.cos(this.orbitYaw)) * (v.forwardSpeed > 0 ? smoothstep(SWING_SLOW, SWING_FAST, speed) : 0);
+      const into = rear ? yaw : yaw - clamp(wrapAngle(this.vehYaw - v.heading) * SWING_LOOK, -SWING_LOOK_MAX, SWING_LOOK_MAX) * Math.max(0, Math.cos(this.orbitYaw)) * (v.forwardSpeed > 0 ? smoothstep(SWING_SLOW, SWING_FAST, speed) : 0);
       // The player's look up or down moves the look point by half the angle (the boom's own rise and fall, see
       // chaseOffset, does the rest): at the upper limit the car is still in the bottom of the frame.
       this.chaseLook.set(this.target.x + Math.sin(into) * lead, this.target.y + 0.3 + Math.tan(rear ? 0 : this.orbitPitch * 0.5) * (boom.back + lead), this.target.z + Math.cos(into) * lead);
@@ -1852,7 +1854,7 @@ export class CameraController {
     }
     const flat = Math.hypot(this.dir.x, this.dir.z);
     // A blow from the side tips the view with the knock.
-    const tip = this.roll + (v && flat > 1e-3 ? (KICK_TIP * (this.kickPos.z * this.dir.x - this.kickPos.x * this.dir.z)) / flat : 0);
+    const tip = this.roll + (v && !this.reducedMotion && flat > 1e-3 ? (KICK_TIP * (this.kickPos.z * this.dir.x - this.kickPos.x * this.dir.z)) / flat : 0);
     if (Math.abs(tip) > 1e-4 && flat > 1e-3) cam.up.set((-this.dir.z / flat) * Math.sin(tip), Math.cos(tip), (this.dir.x / flat) * Math.sin(tip));
     else cam.up.set(0, 1, 0);
     cam.lookAt(cam.position.x + this.dir.x, cam.position.y + this.dir.y, cam.position.z + this.dir.z);

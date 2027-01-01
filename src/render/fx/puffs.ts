@@ -1033,16 +1033,16 @@ export class PuffLayer {
    */
   tyre(x: number, y: number, z: number, world: object | null, hard = 0.5, vx = 0, vz = 0): void {
     // Every other call (the renderer calls each wheel 20 times a second): the puffs are big and live long.
-    if (this.h() > (0.25 + 0.6 * hard) * Math.max(0.6, this.rate)) return;
+    if (this.h() > (0.2 + 0.75 * hard) * Math.max(0.6, this.rate)) return;
     const dusty = dustAt(world, x, z, this.c0, y);
-    if (!dusty) this.c0.setRGB(0.6, 0.6, 0.6);
+    if (!dusty) this.c0.setRGB(0.7, 0.7, 0.71);
     const st = this.look(0, 0.8, 0.5);
     st.ay = 0.6;
     st.r1 = Math.min(1, this.c0.r * 1.25);
     st.g1 = Math.min(1, this.c0.g * 1.25);
     st.b1 = Math.min(1, this.c0.b * 1.25);
     const v = this.vary(0.4);
-    this.emit(dusty ? PuffKind.Dust : PuffKind.Smoke, x + this.range(-0.2, 0.2), y + 0.25, z + this.range(-0.2, 0.2), vx * 0.22 + this.range(-0.6, 0.6), this.range(0.2, 0.5), vz * 0.22 + this.range(-0.6, 0.6), this.range(1.5, 2.2) * (0.8 + 0.4 * hard), 0.7 * v, (1.6 + 2.8 * hard) * v, 0, 0, (dusty ? 0.5 : 0.42) * (0.55 + 0.9 * hard), this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 1.3, 0.04, y, st);
+    this.emit(dusty ? PuffKind.Dust : PuffKind.Smoke, x + this.range(-0.2, 0.2), y + 0.25, z + this.range(-0.2, 0.2), vx * 0.5 + this.range(-0.6, 0.6), this.range(0.3, 0.7), vz * 0.5 + this.range(-0.6, 0.6), this.range(1.5, 2.2) * (0.8 + 0.4 * hard), (0.5 + 0.4 * hard) * v, (1.6 + 3.2 * hard) * v, 0, 0, 0.25 + 0.5 * hard, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 1.3, 0.04, y, st);
   }
 
   /**
