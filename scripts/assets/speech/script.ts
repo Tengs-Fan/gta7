@@ -688,6 +688,18 @@ export const BARKS: Readonly<Record<BarkKind, BarkSet>> = {
   arrest: { voices: COPS, lines: ["You're under arrest.", 'Hands behind your back.', 'You have the right to remain silent. Use it.'] },
   /** Gang members starting a fight on their turf. */
   turf: { voices: GANG, lines: ['This is our turf!', 'Wrong neighborhood!', 'You picked the wrong street!', 'Get him!'] },
+  /** In a gunfight (sim/gunfight.ts): off to the next cover, out of rounds, hit, and going round his side; and when they have lost him. */
+  copMove: { voices: COPS, lines: ['Moving up!', 'Cover me!', "I'm moving!"] },
+  copReload: { voices: COPS, lines: ['Reloading!', 'Changing mags!'] },
+  copHit: { voices: COPS, lines: ["I'm hit!", "I'm hit! Falling back!", 'I need cover here!'] },
+  copFlank: { voices: COPS, lines: ['Go around him!', "I'll take his side!", 'Keep him pinned!'] },
+  copLost: { voices: COPS, lines: ["I've lost him!", 'Where did he go?', 'Check the alley!', 'Spread out! Find him!'] },
+  copDoubt: { voices: COPS, lines: ['Hey, you! Hold on a second.', 'Excuse me. Do I know you?', 'Hang on. Is that him?'] },
+  /** The same of a gang, or a job's gunmen. */
+  gangMove: { voices: GANG, lines: ['Cover me!', "I'm going in!", 'Move up!'] },
+  gangReload: { voices: GANG, lines: ["I'm out!", 'Reloading!'] },
+  gangHit: { voices: GANG, lines: ['He got me!', "I'm hit, man!"] },
+  gangFlank: { voices: GANG, lines: ['Get around him!', "I'll come at him from the side!"] },
   /** Waving down a taxi the player drives. */
   hail: { voices: FARE_VOICES, lines: ['Taxi!', 'Hey! Taxi!', 'Cab! Over here!', "Taxi! I'm running late!"] },
   /** Left standing by the taxi. */

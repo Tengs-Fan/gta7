@@ -77,13 +77,15 @@ export interface Act extends Mien {
   /** Leaning back on a wall behind him, a foot up against it (0..1): `wall` is how far (m) behind where he stands it is. */
   back: number;
   wall: number;
+  /** Into what he does in a fifth of a second (a roll), not eased. */
+  quick: boolean;
   /** Near enough for feet on kerbs and eyes that move, and for the rest of a face. */
   near: boolean;
   close: boolean;
 }
 
 export function makeAct(): Act {
-  return { mode: 'move', task: 0, taskFor: 0, beat: 0, pleads: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
+  return { mode: 'move', task: 0, taskFor: 0, beat: 0, pleads: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, quick: false, near: true, close: true, ...STILL };
 }
 
 interface Foot {
@@ -201,7 +203,7 @@ export class Body {
   private lookTilt = 0;
 
   /** A blow: how far he is bent by it (x, z of the way it pushes him, rad) and turned, and how fast. */
-  private readonly bent = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0, head: 1, spring: 16 };
+  private readonly bent = { x: 0, z: 0, vx: 0, vz: 0, turn: 0, vt: 0, head: 1, spring: 16, knee: 0 };
   readonly blow = { x: 0, z: 0, force: 0, zone: 'body', kind: '', time: -1 };
   /** Since when, hands up, he has had one of them on its way down to a button; -1: he has not. */
   pressing = -1;
@@ -261,7 +263,9 @@ export class Body {
     b.vx += x * v;
     b.vz += z * v;
     b.head = zone === 'head' ? 1.8 : 1.15;
-    b.vt += (hash(this.id, Math.round(this.age * 60)) < 0.5 ? -1 : 1) * v * 0.75;
+    // In the arm it turns him round, in the leg the knee goes.
+    b.vt += (hash(this.id, Math.round(this.age * 60)) < 0.5 ? -1 : 1) * v * (zone === 'arm' ? 1.9 : 0.75);
+    b.knee = zone === 'leg' ? 1 : 0;
     this.eyes.blink = 1;
   }
 
@@ -354,7 +358,7 @@ export class Body {
       for (let b = 0; b < N; b++) this.off[b]!.multiply(T.q.copy(q[b]!).invert());
       this.offP.sub(p[PELVIS]!);
       this.offAge = 0;
-      this.offTime = EASE[mode] ?? (was === 'crouch' || was === 'sit' || (was === 'joints' && !ashore) ? 0.45 : EASE_ELSE);
+      this.offTime = act.quick ? 0.16 : EASE[mode] ?? (was === 'crouch' || was === 'sit' || (was === 'joints' && !ashore) ? 0.45 : EASE_ELSE);
       // (Set down somewhere else altogether he is there at once: he does not glide over.)
       if (this.offP.lengthSq() > 2.25) this.offAge = this.offTime;
     } else if (this.offAge < this.offTime) this.offAge += dt;
@@ -669,6 +673,10 @@ export class Body {
       root.x += b.x * 0.16 * k;
       root.z += b.z * 0.16 * k;
       root.y -= Math.min(0.06, (Math.abs(b.x) + Math.abs(b.z)) * 0.1) * k;
+      moved = true;
+    }
+    if (b.knee > 0 && this.blow.time < 0.7) {
+      root.y -= 0.17 * Math.sin((Math.PI * this.blow.time) / 0.7) * k;
       moved = true;
     }
     const back = upright ? this.back * (1 - this.walk) : 0;

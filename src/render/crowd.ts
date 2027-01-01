@@ -10,6 +10,7 @@ import { PropBatch } from './passRange';
 import { umbrellaGeometry } from './rainUmbrella';
 import { rainOnClothes } from './people/wetClothes';
 import { CUP_GRIP, elmAtWork, ElmHands } from './people/elmHands';
+import { coverLook, fightingAct } from './people/fighter';
 import { HandleMotion } from './people/handleMotion';
 import { BusExit } from './people/busExit';
 import { canopyColour, holdUmbrella, inTheRain, roomAbove } from './people/umbrella';
@@ -2907,6 +2908,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       a.sight.set(0, SIGHT_UP, p.stock.z + 0.13).applyMatrix4(this.gunBasis(w, S.weapon));
     }
     this.lookFor(c, local, aim);
+    coverLook(c, a, aim);
+    fightingAct(c, a, aim);
     if (job === 'tech' || (job === 'cook' && !c.regard && !c.shopAct)) {
       const fixing = job === 'tech';
       const heading = c.heading + (fixing ? 0.14 : 0.53);
@@ -2970,7 +2973,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     } else if (works) {
       free = this.working(c, b, s, works);
     } else if (down || a.mode === 'crouch' || ran > 0.5) {
-      if (!down) {
+      if (c.rollTimer > 0) free = 0;
+      else if (!down) {
         // Hands clasped over the back of the head.
         const turn = b.headTurn(S.q);
         for (const side of [0, 1] as const) {
@@ -3652,7 +3656,9 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     const grips = gunGrips(gun);
     const m = S.weapon;
     const low = !aim && w.mode === 'lowered' && !(c.shotTimer > 0) && !(st.age < RECOIL_TRUNK_TIME);
-    if (low && gun === 'pistol') b.carried(1, grips.right, m);
+    // (In cover it is held up before him, ready: pose.ts.)
+    const hangs = low && gun === 'pistol' && !c.cover;
+    if (hangs) b.carried(1, grips.right, m);
     else {
       this.gunBasis(w, m);
       if (low) {
@@ -3680,7 +3686,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       const k = plateau(st.age, BOLT_TIMES[0] - 0.12, BOLT_TIMES[0], BOLT_TIMES[2], BOLT_TIMES[2] + 0.12);
       if (k > 0) right.wrist.add(S.pa.set(-0.05 - pts.grip.x, -0.006 + act.up - pts.grip.y, 0.02 - act.back - pts.grip.z).multiplyScalar(k));
     }
-    if (!(low && gun === 'pistol') || st.ease < st.easeTime) {
+    if (!hangs || st.ease < st.easeTime) {
       pole.copy(up).negate().addScaledVector(left, low ? -0.5 : -0.75).addScaledVector(fwd, low ? -0.7 : -0.15);
       b.hold(1, m, right, pole);
     } else b.fingers(1, right.pose);

@@ -3,6 +3,7 @@
 
 import { clamp, formatMoney } from '../core/math';
 import { darkness } from './clock';
+import { CALM_SIGHT, calmly, Description, DOUBT_RANGE_CAR } from './description';
 import type { Character, Helicopter } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
@@ -122,6 +123,13 @@ export class WantedSystem {
   /** True while the police have lost sight of the player (stars flash). */
   searching = false;
   private sightTimer = 0;
+  /** How he moved when they last had him in sight (m/s): a search goes on that way. */
+  lastVX = 0;
+  lastVZ = 0;
+  /** What they look for (with streetCrime.gunfights). */
+  readonly description = new Description();
+  /** They look for him and he no longer looks as they have him. */
+  private unlike = false;
   /** Missions can pin a minimum wanted level (e.g. during a heist). */
   floor = 0;
   /** Seconds spent unseen outside the search area. */
@@ -252,6 +260,7 @@ export class WantedSystem {
       this.lastRiseAt = sim.time;
       this.responseUntil = sim.time + (RESPONSE_BASE + RESPONSE_PER_STAR * level) * policeForce(level);
     } else if (level === 0) {
+      this.description.forget();
       this.responseUntil = -Infinity;
       this.lastCrime = null;
       this.starCause = null;
@@ -272,6 +281,37 @@ export class WantedSystem {
     this.lastSeenZ = z;
     this.searching = false;
     this.evadeClock = 0;
+    if (!this.sim.streetCrime.gunfights) return;
+    const c = this.slot.character;
+    const v = c.vehicle ?? c;
+    this.lastVX = v.vel.x;
+    this.lastVZ = v.vel.z;
+    this.description.seen(c);
+    this.unlike = false;
+  }
+
+  /**
+   * He no longer looks as they have him (sim/description.ts): the officer nearest to him with a clear view looks twice, and
+   * is sure after a while. The helicopter's crew see a figure or a car that is not the one they look for.
+   */
+  private lookTwice(c: Character, x: number, z: number, dt: number): boolean {
+    const { world, characters } = this.sim;
+    const gy = world.groundHeight(x, z) + 1.2;
+    let best: Character | null = null;
+    let near = Infinity;
+    for (const o of characters) {
+      if (o.removed || !o.isLaw || !o.alive) continue;
+      const p = o.vehicle ? o.vehicle.pos : o.pos;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < near && d < DOUBT_RANGE_CAR && world.lineOfSight(p.x, p.y + 1.6, p.z, x, gy, z)) {
+        near = d;
+        best = o;
+      }
+    }
+    const before = this.description.doubt;
+    const sure = this.description.look(c, near, dt);
+    if (best && !best.vehicle && before < 0.3 && this.description.doubt >= 0.3) this.sim.events.emit('callOut', { speaker: best, line: 'doubt' });
+    return sure;
   }
 
   /** Radius of the police search area around the last sighting. */
@@ -313,11 +353,12 @@ export class WantedSystem {
   /**
    * Any police officer, patrol car or helicopter that can see (x, z)? Officers within `range` (in cover within
    * COVER_COP_SIGHT), the helicopter as heliSees. Officers within `near` notice what happens there through a wall too
-   * (they hear a crime that close).
+   * (they hear a crime that close). `y`: how high what they look for stands, where that is not the ground (on a roof, under
+   * a bridge).
    */
-  copWitness(x: number, z: number, range = 48, near = 8): boolean {
+  copWitness(x: number, z: number, range = 48, near = 8, y?: number): boolean {
     const sim = this.sim;
-    const gy = sim.world.groundHeight(x, z) + 1.2;
+    const gy = (y ?? sim.world.groundHeight(x, z)) + 1.2;
     if (sim.world.coverAt(x, z)) range = Math.min(range, COVER_COP_SIGHT);
     for (const c of sim.characters) {
       if (c.removed || !c.isLaw || !c.alive) continue;
@@ -326,7 +367,7 @@ export class WantedSystem {
       if (d > range) continue;
       if (d < near || sim.world.lineOfSight(p.x, p.y + 1.6, p.z, x, gy, z)) return true;
     }
-    for (const h of sim.helis) if (this.heliSees(h, x, z)) return true;
+    for (const h of sim.helis) if (this.heliSees(h, x, z, y)) return true;
     return false;
   }
 
@@ -335,11 +376,11 @@ export class WantedSystem {
    * sight; at night (from SPOTLIGHT_DARK, while the beam is drawn) only in the spotlight (within SPOT_SEE of its
    * centre) or close below (HELI_NIGHT_SIGHT). In cover only within COVER_HELI_SIGHT.
    */
-  heliSees(h: Helicopter, x: number, z: number): boolean {
+  heliSees(h: Helicopter, x: number, z: number, y?: number): boolean {
     const sim = this.sim;
     const ground = Math.hypot(h.pos.x - x, h.pos.z - z);
     if (h.removed || h.destroyed || ground > HELI_SIGHT || (ground > COVER_HELI_SIGHT && sim.world.coverAt(x, z))) return false;
-    const gy = sim.world.groundHeight(x, z) + 1.2;
+    const gy = (y ?? sim.world.groundHeight(x, z)) + 1.2;
     if (darkness(sim.clock.hours) > SPOTLIGHT_DARK && Math.hypot(h.spotlight.x - x, h.spotlight.z - z) > SPOT_SEE && Math.hypot(h.pos.x - x, h.pos.y - gy, h.pos.z - z) > HELI_NIGHT_SIGHT) return false;
     return sim.world.lineOfSight(h.pos.x, h.pos.y - 1.5, h.pos.z, x, gy, z);
   }
@@ -372,7 +413,12 @@ export class WantedSystem {
         this.sightTimer = 0.3;
         // Only in sight: an officer on the far side of a wall, however near, does not see where the player hides (one
         // holding off from an armed player there kept the stars up for ever, never flashing, see PoliceSystem STANDOFF).
-        if (this.copWitness(pp.x, pp.z, this.searching ? SEARCH_SIGHT : COP_SIGHT, 0)) this.see(pp.x, pp.z);
+        const fights = sim.streetCrime.gunfights;
+        const changed = fights && this.searching && this.description.changed(c);
+        if (changed && !this.unlike && this.floor === 0) sim.events.emit('message', { text: `They are still looking for ${this.description.text}. Stay calm and keep your distance.`, duration: 5, ...this.slot.tag });
+        this.unlike = changed;
+        const sight = this.searching ? SEARCH_SIGHT * (fights && !c.vehicle && calmly(c) ? CALM_SIGHT : 1) : COP_SIGHT;
+        if (changed ? this.lookTwice(c, pp.x, pp.z, 0.3) : this.copWitness(pp.x, pp.z, sight, 0, fights ? pp.y : undefined)) this.see(pp.x, pp.z);
       }
     }
     this.searching = sim.time - this.lastSeen > 2.5;
@@ -380,7 +426,8 @@ export class WantedSystem {
     if (!this.searching && this.level >= RISE_CAP_ABOVE && this.heatLevel() > this.level && sim.time - this.lastRiseAt >= RISE_GAP) this.apply(this.level + 1);
     // The evasion clock only counts once the player has left the search area
     // around their last known position (or after a long time hiding).
-    if (this.outside) this.evadeClock += dt;
+    // Looking like somebody else he need not leave it.
+    if (this.outside || this.unlike) this.evadeClock += dt;
     if (this.evadeRatio() >= 1 && this.floor === 0) {
       const pay = this.getawayPay();
       this.heat = 0;

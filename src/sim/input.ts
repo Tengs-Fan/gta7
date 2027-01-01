@@ -20,6 +20,8 @@ export interface PlayerInput {
   /** Down: he crouches, until he sprints or jumps. (The key turns it on and off: Input.poll.) */
   crouch: boolean;
   jump: boolean;
+  /** Take cover, or leave it (pressed). */
+  cover: boolean;
   fire: boolean;
   firePressed: boolean;
   aim: boolean;
@@ -60,6 +62,7 @@ export function neutralInput(): PlayerInput {
     walk: false,
     crouch: false,
     jump: false,
+    cover: false,
     fire: false,
     firePressed: false,
     aim: false,

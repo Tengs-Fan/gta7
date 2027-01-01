@@ -1161,10 +1161,10 @@ export class GameRenderer {
         const p = this.drawnShot(e.shooter, this.shotFrom.set(e.x, e.y, e.z));
         fx.muzzleFlash(p.x, p.y, p.z, flashSize(e.weapon), e);
         if (e.weapon === 'rocket') fx.rocketLaunched(p.x, p.y, p.z);
-        if (e.shooter && e.shooter === this.me(sim).character) this.cameraCtl.addRecoil(e.weapon);
+        if (e.shooter && e.shooter === this.me(sim).character) this.cameraCtl.addRecoil(e.weapon, 1, e.shooter);
       }),
       ev.on('subtitle', (e) => this.crowd.noteSaid(e.speaker, e.text, e.duration)),
-      ev.on('damage', (e) => this.crowd.noteHit(e.victim, e.dirX, e.dirZ, e.healthLoss + e.armourLoss, e.zone, e.kind)),
+      ev.on('damage', (e) => this.crowd.noteHit(e.victim, e.dirX, e.dirZ, e.healthLoss + e.armourLoss, e.part ?? e.zone, e.kind)),
       // Every bullet or pellet: its tracer and its impact.
       ev.on('shot', (e) => {
         if (e.shooter) this.crowd.noteShot(e.shooter.id);
