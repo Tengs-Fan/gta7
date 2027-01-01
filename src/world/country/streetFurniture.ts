@@ -60,11 +60,11 @@ const OPEN: readonly Rect[] = [
   // From where the Crown is photographed across the water.
   mkRect(-3715, 137, -3709, 143), mkRect(-3722, 58, -3718, 63),
 ];
-/** A service lane with its mouths: a car turns in over the pavement at either end. */
-function alley(r: Rect): Rect {
+/** The service lanes with their mouths: a car turns in over the pavement at either end. */
+const ALLEYS = WEST_ALLEYS.map((r) => {
   const [u, v] = r.maxX - r.minX > r.maxZ - r.minZ ? [13, 1] : [1, 13];
-  return mkRect(r.minX - u, r.minZ - v, r.maxX + u, r.maxZ + v);
-}
+  return { ...mkRect(r.minX - u, r.minZ - v, r.maxX + u, r.maxZ + v), frame: r.frame };
+});
 /** The doors one is served at. */
 const SERVICES = [BLUE_HOUR, SOUTH_CLINIC, HARBOUR_POLICE, BOX_OFFICE, PUBLIC_MARKET.job];
 /** Kept between a piece and the water (m). */
@@ -105,7 +105,6 @@ export function streetFurniture(world: StaticWorld): Piece[] {
     const m = walk.nodes[e.to]!;
     if (e.to > n.id && inSecondCity(n.x, n.z)) line(n.x, n.z, m.x, m.z);
   }
-  // The signed walks round the harbour, which cut the corners of the pavements.
   // The cycle tracks and the seawall beside them, and the ways through the market, a little past its ends.
   const along = (path: ArrayLike<number>, wide: number) => {
     for (let i = 2; i < path.length; i += 2) line(path[i - 2]!, path[i - 1]!, path[i]!, path[i + 1]!, wide);
@@ -118,6 +117,7 @@ export function streetFurniture(world: StaticWorld): Piece[] {
   }
   // The cuts through to the Narrows' side of Inlet Street.
   for (const x of [-3560.5, -3436]) line(x, -18, x, 12);
+  // The signed walks round the harbour, which cut the corners of the pavements.
   for (const path of [PIER_WALK, HARBOUR_WALK]) for (let i = 1; i < path.length; i++) line(path[i - 1]![0], path[i - 1]![1], path[i]![0], path[i]![1]);
   for (let i = 2; i < lanternWalk.length; i += 2) line(lanternWalk[i - 2]!, lanternWalk[i - 1]!, lanternWalk[i]!, lanternWalk[i + 1]!);
   const offWalk = (x: number, z: number, d: number) => (cells.get(key(x, z)) ?? []).every(([ax, az, bx, bz, wide]) => {
@@ -139,18 +139,22 @@ export function streetFurniture(world: StaticWorld): Piece[] {
 
   /** Puts a piece down if `gap` m round it are free of solids, and it keeps off the roads, the grass and the walking lines. */
   function put(kind: PieceKind, x: number, z: number, rot: number, gap: number, aside = 1.05): boolean {
+    // (Most places fail at the middle, and this is the cheapest test.)
+    if (!offWalk(x, z, aside) || room(x, z, gap) < gap) return false;
     const { hx, hz, h } = PIECE[kind];
+    const near = bays.filter((b) => Math.abs(b.x - x) < 7 && Math.abs(b.z - z) < 7);
     const f = frameAt(0, 0, x, z, rot);
     const nx = Math.max(1, Math.ceil(hx));
     const nz = Math.max(1, Math.ceil(hz));
     for (let i = -nx; i <= nx; i++) for (let j = -nz; j <= nz; j++) {
       const [lx, lz] = [(i / nx) * hx, (j / nz) * hz];
       const [px, pz] = [worldX(f, lx, lz), worldZ(f, lx, lz)];
-      if (!inSecondCity(px, pz) || isOnRoad(px, pz) || Math.abs(world.groundHeight(px, pz) - CURB_H) > 0.02 || green(px, pz) || !offWalk(px, pz, aside) || room(px, pz, gap) < gap) return false;
-      if (OPEN.some((r) => rectContains(r, px, pz)) || WEST_ALLEYS.some((r) => inPlanRect(r.frame, alley(r), px, pz))) return false;
+      if (!inSecondCity(px, pz) || !offWalk(px, pz, aside) || room(px, pz, gap) < gap || green(px, pz)) return false;
+      if (OPEN.some((r) => rectContains(r, px, pz)) || ALLEYS.some((r) => inPlanRect(r.frame, r, px, pz))) return false;
       if (ENERGY_STATIONS.some((q) => Math.hypot(q.x - px, q.z - pz) < 27)) return false;
       if (SERVICES.some((q) => Math.hypot(q.x - px, q.z - pz) < 5.6)) return false;
-      if (bays.some((b) => Math.hypot(b.x - px, b.z - pz) < 3.1)) return false;
+      if (near.some((b) => Math.hypot(b.x - px, b.z - pz) < 3.1)) return false;
+      if (isOnRoad(px, pz) || Math.abs(world.groundHeight(px, pz) - CURB_H) > 0.02) return false;
       // The edge of a quay, and the road round a corner.
       for (const [ex, ez] of [[EDGE, 0], [-EDGE, 0], [0, EDGE], [0, -EDGE]] as const) {
         if (kind !== 'rack' && kind !== 'bin' && kind !== 'papers' && isOnRoad(px + ex * 0.6, pz + ez * 0.6)) return false;
