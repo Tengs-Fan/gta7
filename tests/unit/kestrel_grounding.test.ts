@@ -2,20 +2,24 @@ import type * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { boulder } from '../../src/render/city/coast';
 import { distantMountain, mountainMesh } from '../../src/render/country/alpine';
-import { coniferGeometry, pineGeometry } from '../../src/render/country/pineModels';
-import { treeTrunkFarGeometry, treeTrunkGeometry } from '../../src/render/foliage';
+import { BROADLEAF_KINDS, broadleafTreeGeometry } from '../../src/render/trees/broadleaves';
+import { PART } from '../../src/render/trees/build';
+import { CONIFER_KINDS, coniferGeometry } from '../../src/render/trees/conifers';
+import { broadleafStature, coniferStature } from '../../src/render/trees/forest';
 import { SEABED_Y } from '../../src/world/constants';
 import { PASS_ROCK_VARIANTS } from '../../src/world/country/hills';
 import { KESTREL_BOX, KESTREL_STEP, kestrelGround } from '../../src/world/country/kestrel';
 import { rectContains } from '../../src/world/layout';
 import { world } from './helpers';
 
+/** The end of a trunk, which goes on under its foot for the slope it stands on. */
 function roots(g: THREE.BufferGeometry) {
-  const pos = g.getAttribute('position'), pine = g.getAttribute('aPine');
+  const pos = g.getAttribute('position'), part = g.getAttribute('aPart');
+  const wood = Array.from({ length: pos.count }, (_, k) => k).filter((k) => part.getX(k) === PART.bark || part.getX(k) === PART.midBark);
+  let low = Infinity;
+  for (const k of wood) low = Math.min(low, pos.getY(k));
   const out: [number, number, number][] = [];
-  for (let k = 0; k < pos.count; k++) {
-    if (pos.getY(k) < 0.04 && (!pine || pine.getX(k) === 0)) out.push([pos.getX(k), pos.getY(k), pos.getZ(k)]);
-  }
+  for (const k of wood) if (pos.getY(k) < low + 0.06) out.push([pos.getX(k), pos.getY(k), pos.getZ(k)]);
   return out;
 }
 
@@ -76,18 +80,19 @@ describe('Mount Kestrel across the terrain detail switch', () => {
         support(r.x + x * co + z * si, r.z - x * si + z * co);
       }
     }
-    const pine = [coniferGeometry(), coniferGeometry(true), pineGeometry()].flatMap(roots);
-    const tree = [treeTrunkGeometry(), treeTrunkFarGeometry()].flatMap(roots);
+    const pine = CONIFER_KINDS.map((k) => [coniferGeometry(k), coniferGeometry(k, true)].flatMap(roots));
+    const tree = BROADLEAF_KINDS.map((k) => [broadleafTreeGeometry(k), broadleafTreeGeometry(k, true)].flatMap(roots));
     let highest = -Infinity, checked = 0;
     for (const prop of layout.props.filter(inside)) {
       if (prop.kind !== 'pine' && prop.kind !== 'tree' && prop.kind !== 'bush') continue;
       support(prop.x, prop.z);
       if (prop.kind === 'bush') continue;
-      const co = prop.scale * Math.cos(prop.rot), si = prop.scale * Math.sin(prop.rot);
-      for (const [x, y, z] of prop.kind === 'pine' ? pine : tree) {
+      const { kind, wide, tall } = (prop.kind === 'pine' ? coniferStature : broadleafStature)(prop);
+      const co = prop.scale * wide * Math.cos(prop.rot), si = prop.scale * wide * Math.sin(prop.rot);
+      for (const [x, y, z] of (prop.kind === 'pine' ? pine : tree)[kind]!) {
         const X = prop.x + x * co + z * si, Z = prop.z - x * si + z * co;
         support(X, Z);
-        highest = Math.max(highest, prop.y + y * prop.scale - kestrelGround(X, Z));
+        highest = Math.max(highest, prop.y + y * prop.scale * tall - kestrelGround(X, Z));
         checked++;
       }
     }

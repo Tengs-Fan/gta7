@@ -19,6 +19,7 @@ import { LIFT_ANGLE, POSTS } from '../../world/country/kestrelVenues';
 import { KESTREL_LENGTH, LODGE, LODGE_PAD, TRAM_PADS, TRAM_RACE, kestrelProjection, kestrelRoadEdge, kestrelTrailEdge } from '../../world/country/kestrelRoute';
 import { rectContains, type CityLayout, type Rect } from '../../world/layout';
 import { withTerrainFog } from '../city/facadeShader';
+import { trunkFoot } from '../trees/forest';
 import type { CountryView } from './index';
 import { buildCrags } from './crags';
 import { onSummit, summitGround, SUMMITS } from './summits';
@@ -494,7 +495,7 @@ export function distantMountain(near: THREE.BufferGeometry, layout: CityLayout, 
       }
     }
   };
-  for (const p of layout.props) support(p.x, p.z, p.scale * (p.kind === 'bush' ? 0.5 : 0.32));
+  for (const p of layout.props) support(p.x, p.z, p.scale * (p.kind === 'bush' ? 0.5 : p.kind === 'pine' || p.kind === 'tree' ? trunkFoot(p) : 0.32));
   const { rocks, stones } = layout.country.shoreThings;
   for (const rock of rocks) support(rock.x, rock.z, 1.2 * rock.size);
   for (const stone of stones) support(stone.x, stone.z, 0);

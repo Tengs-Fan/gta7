@@ -26,9 +26,9 @@ export function dissolves(view: PropsView, index: number, camera: V3, subject: V
     item.mesh.updateWorldMatrix(true, false);
     frame.premultiply(item.mesh.matrixWorld);
     const span = u.uOccSpan.value as THREE.Vector2;
-    const axis = occluderAxisPoints({ from: span.x, to: span.y }, u.uOccBend!.value);
+    const axis = occluderAxisPoints({ from: span.x, to: span.y }, (u.uOccBend?.value as number | undefined) ?? 0);
     const path = axis.map(([x, y, z]) => new THREE.Vector3(x, y, z).applyMatrix4(frame));
-    return occluderOpacityPath(u.uOccCam!.value, u.uOccSubject!.value, path, u.uOccReach!.value) < 1;
+    return occluderOpacityPath(u.uOccCam!.value, u.uOccSubject!.value, path, (u.uOccReach?.value as number | undefined) ?? (u.uTreeHabit!.value as THREE.Vector3).x) < 1;
   }
   throw new Error(`Prop ${index} has no dissolving instance`);
 }

@@ -891,8 +891,10 @@ describe('Les Collines County at night', () => {
     r.attach(sim);
     r.cameraCtl.mode = 'play';
     const meshes: THREE.Mesh[] = [];
+    // (The trees round the camera go with it.)
+    const pools = new Set<THREE.Object3D>(r.props.forest.stands.flatMap((s) => s.pools.map((p) => p.mesh)));
     r.props.group.traverse((o) => {
-      if (o instanceof THREE.Mesh && o.name !== 'lighthouseBeam' && o.parent?.name !== 'grass-blades' && o.parent?.name !== 'beach-litter') meshes.push(o);
+      if (o instanceof THREE.Mesh && o.name !== 'lighthouseBeam' && o.parent?.name !== 'grass-blades' && o.parent?.name !== 'beach-litter' && !pools.has(o)) meshes.push(o);
     });
     // A batch of the county's own props alone (from country.firstProp up to the city's signals on the drowned cells'
     // corners, layout.firstQuaySignal on); a batch that mixes them with the city's is the city's.
