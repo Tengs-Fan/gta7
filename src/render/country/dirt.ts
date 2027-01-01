@@ -55,9 +55,9 @@ export function withDustyBoards<T extends THREE.MeshStandardMaterial>(mat: T): T
   float grit = texture2D( uLandScan, vDirt.xz / 2.3 ).r * 2.0;
   float broad = texture2D( uLandScan, vDirt.xz / 11.0 + 0.3 ).r * 0.6 + texture2D( uLandScan, vDirt.zx / 4.7 ).b * 0.4;
   float board = dot( diffuseColor.rgb, vec3( 0.333 ) );
-  vec3 grey = mix( diffuseColor.rgb, vec3( 1.12, 1.03, 0.92 ) * board, 0.62 );
+  vec3 grey = mix( diffuseColor.rgb, vec3( 1.5, 1.32, 1.1 ) * board, 0.5 );
   float dust = smoothstep( 0.36, 0.66, broad + 0.16 * ( grit - 1.0 ) );
-  diffuseColor.rgb = mix( grey * mix( 0.78, 1.16, broad ), vec3( 0.235, 0.19, 0.138 ) * mix( 0.7, 1.2, grit * 0.5 ), dust * 0.62 );
+  diffuseColor.rgb = mix( grey * mix( 0.78, 1.16, broad ), vec3( 0.235, 0.19, 0.138 ) * mix( 0.7, 1.2, grit * 0.5 ), dust * 0.5 );
 }`);
   };
   mat.customProgramCacheKey = () => `${key()}|gta7-dusty-boards`;

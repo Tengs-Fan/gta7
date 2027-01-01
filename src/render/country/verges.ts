@@ -70,7 +70,7 @@ export function vergeGeometry(view: Pick<CountryView, 'world'>): THREE.BufferGeo
       pos.push(x - dx, y, z - dz, x + dx, y, z + dz, x + dx, y + h, z + dz, x - dx, y + h, z - dz);
       for (let i = 0; i < 4; i++) {
         nrm.push(0, 1, 0);
-        if (green) col.push(shade * 0.56, shade * 0.78, shade * 0.34);
+        if (green) col.push(shade * 0.52, shade * 0.63, shade * 0.34);
         else col.push(shade, shade * 1.02, shade * 0.9);
       }
       uv.push(column / FLOWER_COLUMNS, 0, (column + 1) / FLOWER_COLUMNS, 0, (column + 1) / FLOWER_COLUMNS, 1, column / FLOWER_COLUMNS, 1);
