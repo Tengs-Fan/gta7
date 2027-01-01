@@ -134,7 +134,7 @@ describe('Local life around the counters and on the paths', () => {
       step(sim, 0.6, look);
       const actors = onDuty(sim);
       expect(actors).toHaveLength(n);
-      expect(sim.characters.filter(c => !c.removed && c.owner === 'ped').length).toBeLessThanOrEqual(sim.peds.targetCount);
+      expect(sim.characters.filter(c => !c.removed && c.owner === 'ped').length).toBeLessThanOrEqual(MOST);
       const steps = actors.map(() => new Set<number>());
       const sales = new Set<number>();
       // Exercise actual steering, acceleration and collision for each route.

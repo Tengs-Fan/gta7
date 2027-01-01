@@ -5,6 +5,7 @@ import { lerp, smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { CURB_H } from '../../world/constants';
 import { PILOT_TRAILS, pilotCover, pilotGround, pilotSlope } from '../../world/country/pilotRock';
+import { frameAt, worldX, worldZ } from '../../world/frame';
 import { lineLength, pointsOn } from '../../world/outline';
 import { PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
 import { Flats } from '../city/flats';
@@ -181,7 +182,7 @@ export function buildCedarGardens(view: CountryView): void {
   const rng = new Rng(0x64ca);
   // The three gardens share one wind-driven leaf atlas. Keep separate cells
   // so an island plant is never submitted for a view of the city beds.
-  const harbour = new GeoBuilder(true), beach = new GeoBuilder(true), island = new GeoBuilder(true);
+  const harbour = new GeoBuilder(true), beach = new GeoBuilder(true), island = new GeoBuilder(true), troughs = new GeoBuilder(true);
   let plants = harbour;
   const mulch = new Flats(1.8, [['color', 3]]);
   const shade = new Flats(1, [['color', 4]]);
@@ -294,6 +295,20 @@ export function buildCedarGardens(view: CountryView): void {
     }
   }
 
+  // What grows in the troughs and the raised beds on the pavements (streetFurniture.ts): fescue, with one flower to each.
+  plants = troughs;
+  for (const p of view.world.streetFurniture) {
+    if (p.kind !== 'planter' && p.kind !== 'bed') continue;
+    const [hx, hz, n, y] = p.kind === 'bed' ? [2.2, 0.66, 20, CURB_H + 0.45] : [0.92, 0.2, 7, CURB_H + 0.48];
+    const f = frameAt(0, 0, p.x, p.z, p.rot);
+    const bloom = 3 + Math.floor(p.hash * 4);
+    for (let i = 0; i < n; i++) {
+      const u = (((i + 0.5) / n) * 2 - 1) * hx, w = rng.range(-hz, hz);
+      const k = i % 3 === 1 ? bloom : rng.chance(0.3) ? 2 : 1;
+      tuft(worldX(f, u, w), worldZ(f, u, w), rng.range(0.34, 0.58) * (p.kind === 'bed' ? 1.25 : 1), k, y, false);
+    }
+  }
+
   plants = beach;
   // Perennial drifts at the foot of the beach palms use the same leaf sheet
   // and near-only cells. The lawn under the trees already has contact shade.
@@ -347,7 +362,7 @@ export function buildCedarGardens(view: CountryView): void {
   view.city.kitTextures.push(map);
   const mat = new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.4 });
   swayOnWind(mat, view.city.wind, 1.4);
-  for (const [builder, name] of [[harbour, 'cedar-plants'], [beach, 'alder-plants'], [island, 'pilot-plants']] as const) {
+  for (const [builder, name] of [[harbour, 'cedar-plants'], [beach, 'alder-plants'], [island, 'pilot-plants'], [troughs, 'street-plants']] as const) {
     const geometry = builder.build();
     const pos = geometry.getAttribute('position'), normal = geometry.getAttribute('normal'), color = geometry.getAttribute('color');
     const sway = new Float32Array(pos.count);
@@ -355,7 +370,7 @@ export function buildCedarGardens(view: CountryView): void {
       const nx = normal.getX(i) * 0.56, nz = normal.getZ(i) * 0.56;
       const y = 1 / Math.hypot(nx, 1, nz);
       normal.setXYZ(i, nx * y, y, nz * y);
-      const floor = builder === island ? pilotGround(pos.getX(i), pos.getZ(i)) : builder === beach ? TURF + 0.012 : TURF;
+      const floor = builder === island ? pilotGround(pos.getX(i), pos.getZ(i)) : builder === beach ? TURF + 0.012 : builder === troughs ? CURB_H + 0.46 : TURF;
       const tone = color.getX(i) * (0.74 + 0.26 * smoothstep(floor, floor + 0.35, pos.getY(i)));
       color.setXYZ(i, tone, tone, tone);
       sway[i] = Math.max(0, pos.getY(i) - floor);

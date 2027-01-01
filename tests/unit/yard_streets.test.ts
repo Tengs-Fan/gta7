@@ -53,7 +53,7 @@ describe('Rivet Yard · one continuous city south of Kiln Point', () => {
   it('joins every kerb beside the through roads without closing either carriageway or crossing', () => {
     const surfaces = [inletSurfaces(), westSurfaces()];
     const paint = new THREE.MeshBasicMaterial();
-    const ground = surfaces.flatMap(({ base, pavement }) => [new THREE.Mesh(base, paint), new THREE.Mesh(pavement, paint)]);
+    const ground = surfaces.flatMap(({ base, pavement, kerbs }) => [base, pavement, kerbs].map((g) => new THREE.Mesh(g, paint)));
     function hit(x: number, z: number, dx: number, dz: number, reach: number) {
       const ray = new THREE.Raycaster(new THREE.Vector3(x, CURB_H / 2, z), new THREE.Vector3(dx, 0, dz), 0, reach);
       return ray.intersectObjects(ground)[0]?.distance;

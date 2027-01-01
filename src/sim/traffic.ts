@@ -4,7 +4,7 @@ import { axisOf, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneRight, la
 import { Rng } from '../core/rng';
 import { WATER_Y } from '../world/constants';
 import { CROWN_BOX } from '../world/country/crown';
-import { WEST_BOX } from '../world/country/westCity';
+import { inSecondCity } from '../world/country/westCity';
 import { COUNTY_BOUNDS } from '../world/country';
 import { hashInts, rectContains } from '../world/layout';
 import { showtime } from './driveIn';
@@ -61,6 +61,12 @@ const LINK_SALT = 0x11a5;
  * one within as far as it covers in STOP_GAP s at its speed limit, through the bends before it (see spawnClearance).
  */
 const JUNCTION_CLEAR = 50;
+/**
+ * In the second city (westCity.ts) every corner has a light and the blocks are 100 m long: those 50 m would leave a sixth of
+ * its streets to start a car on, and the same few stretches would fill up. There a car starts as near as this (m) to the
+ * light, the slower the nearer, and on the short chords of a bend as on any other lane.
+ */
+const SIGNAL_CLEAR = 15;
 /**
  * Les Collines County's traffic is this share of the city's, while the player is there: the 10 cars at noon it had when
  * the city had 26 (0.4 of them), which its stop signs and its one set of lights are tuned for.
@@ -202,6 +208,8 @@ export class TrafficSystem {
   private readonly linkRng: Rng;
   /** How far short of each lane's end (m) no car is spawned at speed, by lane id (see spawnClearance). */
   private readonly clearance: readonly number[];
+  /** From the end of each lane to the junction past the bends it leads through (m). */
+  private readonly toJunction: readonly number[];
 
   constructor(private readonly sim: Sim) {
     this.anchor = sim.players[0]!;
@@ -209,7 +217,9 @@ export class TrafficSystem {
     const roads = sim.roads;
     this.linkLanes = roads.lanes.filter((l) => l.to < roads.gridNodeCount && l.from >= roads.gridNodeCount);
     this.linkRng = new Rng(hashInts(sim.seed, LINK_SALT));
-    this.clearance = roads.lanes.map((lane) => spawnClearance(roads, lane));
+    const spans = roads.lanes.map((lane) => spawnClearance(roads, lane));
+    this.clearance = spans.map((c) => c.clear);
+    this.toJunction = spans.map((c) => c.past);
   }
 
   private get nearLanes(): Lane[] { return this.ring.nearLanes; }
@@ -590,10 +600,10 @@ export class TrafficSystem {
     // Off the city's land, Les Collines County's lanes too: on it the grid's alone, as they ever were.
     const roads = this.sim.roads;
     const pool = pp.x < this.sim.world.bounds.landMinX ? roads.lanes : roads.gridLanes;
-    // The short chords of Cedar's S-bends cannot take a car. Keep them out of the weighted street draw.
-    const island = rectContains(WEST_BOX, pp.x, pp.z);
-    this.nearLanes = pool.filter((l) => (!island || l.length >= 16) && laneDist(l, pp.x, pp.z) < 235);
-    this.nearCum = runningWeights(this.nearLanes.map((l) => l.lanesInDir));
+    this.nearLanes = pool.filter((l) => laneDist(l, pp.x, pp.z) < 235);
+    // The second city's streets curve in chords of a few metres: each counts for its length, or they would take every draw.
+    const metres = inSecondCity(pp.x, pp.z);
+    this.nearCum = runningWeights(this.nearLanes.map((l) => l.lanesInDir * (metres ? l.length : 1)));
   }
 
   private playerVel(slot: PlayerSlot = this.anchor): { x: number; z: number } {
@@ -750,6 +760,13 @@ export class TrafficSystem {
     }
   }
 
+  /** Whether the junction `lane` leads to, through any bends, has a light. */
+  private signalAhead(lane: Lane): boolean {
+    const { nodes } = this.sim.roads;
+    while (this.sim.roads.isBend(nodes[lane.to]!)) lane = lane.turns[0]!.to;
+    return !!nodes[lane.to]!.signal;
+  }
+
   /** Whether the light for `lane` at its junction shows green at some point in the next `secs` seconds. */
   private greenWithin(nodeId: number, lane: Lane, secs: number): boolean {
     const t = this.sim.time;
@@ -808,14 +825,14 @@ export class TrafficSystem {
         open = span.open === true && maxDist === undefined;
       } else {
         lane = pickWeighted(sim.rng, this.nearLanes, this.nearCum);
-        if (lane.length < 16) continue;
-        s = sim.rng.range(6, lane.length - 6);
+        const urban = inSecondCity(lane.sx, lane.sz);
+        if (lane.length < 16 && !urban) continue;
+        s = lane.length < 16 ? sim.rng.next() * lane.length : sim.rng.range(6, lane.length - 6);
         // Not at speed just short of a county junction, where it would meet whoever is crossing it with no time to stop.
         if (lane.length - s < this.clearance[lane.id]!) {
-          // A short signal block barely fits the county's cruising-speed margin. Start slower,
-          // leaving a full STOP_GAP for a driver already committed to a turn across this street.
-          if (lane.length - s < 15 || !sim.roads.nodes[lane.to]!.signal || !rectContains(WEST_BOX, lane.sx, lane.sz)) continue;
-          approach = lane.length - s;
+          // Before a light start slower, leaving a full STOP_GAP for a driver already committed to a turn across this street.
+          approach = lane.length - s + this.toJunction[lane.id]!;
+          if (!urban || approach < SIGNAL_CLEAR || !this.signalAhead(lane)) continue;
         }
       }
       let x = laneX(lane, s);
@@ -958,10 +975,10 @@ export class TrafficSystem {
  * in STOP_GAP s at its speed limit, the time the turn across it takes from a stand: a turner that judged its gap before
  * such a car was spawned would be hit by it (99 m on the highway; the Coyote T's turners were, by cars spawned 60-105 m
  * up it). The lanes through the bends before such a lane keep what is left of that, so none comes out of the bend before
- * the Coyote T's 21.5 m approach at speed either. Nothing on the city's lanes (0).
+ * the Coyote T's 21.5 m approach at speed either. Nothing on the city's lanes (0). `past`: the way through those bends.
  */
-function spawnClearance(roads: RoadNetwork, lane: Lane): number {
-  if (lane.line.index >= 0) return 0;
+function spawnClearance(roads: RoadNetwork, lane: Lane): { clear: number; past: number } {
+  if (lane.line.index >= 0) return { clear: 0, past: 0 };
   let into = lane;
   let past = 0;
   while (roads.isBend(roads.nodes[into.to]!)) {
@@ -969,8 +986,8 @@ function spawnClearance(roads: RoadNetwork, lane: Lane): number {
     into = turn.to;
     past += turn.length + into.length;
   }
-  if (roads.nodes[into.to]!.i < 0 && !roads.stopsAt(into)) return Math.max(JUNCTION_CLEAR, STOP_GAP * into.speedLimit) - past;
-  return into === lane ? JUNCTION_CLEAR : 0;
+  if (roads.nodes[into.to]!.i < 0 && !roads.stopsAt(into)) return { clear: Math.max(JUNCTION_CLEAR, STOP_GAP * into.speedLimit) - past, past };
+  return { clear: into === lane ? JUNCTION_CLEAR : 0, past };
 }
 
 /** Whether the car is moving towards (p). */

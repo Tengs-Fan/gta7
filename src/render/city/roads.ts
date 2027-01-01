@@ -172,7 +172,7 @@ export interface TreeGrate extends P {
 }
 
 /** A flat rectangle about (x, z) turned to run along `dir`: from a0 to a1 along it and c0 to c1 to its right. */
-function plate(g: GeoBuilder, o: P, dir: P, a0: number, a1: number, c0: number, c1: number, y: number, color: RGB): void {
+export function plate(g: GeoBuilder, o: P, dir: P, a0: number, a1: number, c0: number, c1: number, y: number, color: RGB): void {
   const at = (a: number, c: number): [number, number, number] => [o.x + dir.x * a - dir.z * c, y, o.z + dir.z * a + dir.x * c];
   g.quad(...at(a0, c1), ...at(a1, c1), ...at(a1, c0), ...at(a0, c0), [0, 0, 1, 0, 1, 1, 0, 1], color);
 }
@@ -197,7 +197,7 @@ export function treeGrate(g: GeoBuilder, t: TreeGrate, y: number): void {
 }
 
 /** A storm drain's grate, its bars across the kerb that runs along `dir`. */
-function stormDrain(g: GeoBuilder, d: P & { dir: P }): void {
+export function stormDrain(g: GeoBuilder, d: P & { dir: P }): void {
   plate(g, d, d.dir, -DRAIN_HALF_LONG, DRAIN_HALF_LONG, -DRAIN_HALF_SHORT, DRAIN_HALF_SHORT, 0.009, [0.03, 0.032, 0.034]);
   for (let k = -3; k <= 3; k++) plate(g, d, d.dir, k * 0.12 - 0.024, k * 0.12 + 0.024, -DRAIN_HALF_SHORT, DRAIN_HALF_SHORT, 0.013, [0.07, 0.07, 0.068]);
 }

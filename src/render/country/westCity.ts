@@ -17,7 +17,10 @@ import { GeoBuilder, type RGB } from '../geo';
 import { boulders, rockMaterial } from './hills';
 import type { CountryView } from './index';
 import { boxC, face, type V } from './parts';
+import { INLET_KERBS } from '../../world/country/inlet';
+import type { GroundSurfaces } from '../city/surfaces';
 import { slab, wall } from './quaySlabs';
+import { addPavement, FIRST, kerbFaces, pave } from './westPaving';
 import { POOL_RING } from '../../world/country/westCoast';
 import { buildAlderBeach } from './alderBeach';
 import { buildSouthPlaces } from './southPlaces';
@@ -29,20 +32,19 @@ const HONEY: RGB = [0.88, 0.43, 0.061];
 const BARNACLES: RGB = [0.1, 0.132, 0.104];
 const STONE: RGB = [0.365, 0.341, 0.295];
 
-export function westSurfaces(): { base: THREE.BufferGeometry; pavement: THREE.BufferGeometry } {
-  const base = new GeoBuilder(), walk = new GeoBuilder();
+export function westSurfaces(ground?: GroundSurfaces): { base: THREE.BufferGeometry; pavement: THREE.BufferGeometry; kerbs: THREE.BufferGeometry } {
+  const base = new GeoBuilder();
   slab(base, WEST_EDGE, 0, POOL_RING);
   wall(base, POOL_RING, SEABED_Y, true);
   wall(base, WEST_EDGE, SEABED_Y, false, false);
   // One strip round the perimeter from the east shore to the western
   // end of the yard. There is no kerb across either through street.
-  slab(walk, [...WEST_EDGE, ...reversed(WEST_RIM)], CURB_H, POOL_RING);
-  wall(walk, WEST_RIM, 0, true, false);
-  for (const kerb of WEST_KERBS) {
-    slab(walk, kerb, CURB_H);
-    wall(walk, kerb, 0, false, kerb[1] !== YARD_LINE.z);
-  }
-  return { base: base.build(), pavement: walk.build() };
+  const rim = { outline: [...WEST_EDGE, ...reversed(WEST_RIM)], hole: POOL_RING };
+  return {
+    base: base.build(),
+    pavement: pave([rim, ...WEST_KERBS.map((outline) => ({ outline }))], INLET_KERBS.paving, FIRST.southbank, ground?.tile('kerb')),
+    kerbs: kerbFaces([{ line: WEST_RIM, inside: true, closed: false }, ...WEST_KERBS.map((line) => ({ line, closed: line[1] !== YARD_LINE.z }))], ground?.tile('curb')),
+  };
 }
 
 // Draw into the roads' existing white paint layer to share its wear, wet sheen and culling.
@@ -106,9 +108,9 @@ function wharf(g: GeoBuilder): PassRock[] {
 }
 
 export function buildWestCity(view: CountryView): void {
-  const { base, pavement } = westSurfaces();
+  const { base, pavement, kerbs } = westSurfaces(view.city.ground);
   view.add(base, view.city.wet.patch(view.city.surface('concrete')), { name: 'southbank-base', split: false });
-  view.add(pavement, view.city.wet.patch(view.city.surface('sidewalk')), { name: 'southbank-pavements', split: false });
+  addPavement(view, 'southbank-pavements', pavement, kerbs);
   const trim = new GeoBuilder(true);
   const rocks = wharf(trim);
   view.add(trim.build(), view.city.wet.patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.81 })), { name: 'southbank-wharves' });

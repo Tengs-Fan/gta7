@@ -16,6 +16,8 @@ import { PRODUCE_STANDS } from '../../world/country/harbour';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { block, face, strut, texel, type V } from '../setPieceModels';
 import { canvas, toTexture } from '../textures/misc';
+import { withGrime } from '../city/shopKit';
+import { streetKitReady } from '../city/streetFacade';
 import type { CountryView } from './index';
 
 /** The stalls' z in the world, and the headroom under all that hangs over the pavement (m). */
@@ -1143,6 +1145,8 @@ export function stallMaterial(view: CountryView, name: string, map: THREE.Textur
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb * vGlow;');
   };
   mat.customProgramCacheKey = () => 'gta7-cedar-stalls';
+  // Timber, enamel and canvas out in the weather, with the splashed foot of everything that stands on a pavement.
+  if (!view.software && streetKitReady()) withGrime(mat, 'grime', 0.35);
   view.city.materials.facadeWalls.push(mat);
   view.city.kitTextures.push(map);
   return mat;

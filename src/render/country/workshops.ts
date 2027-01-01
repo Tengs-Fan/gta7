@@ -11,6 +11,8 @@ import { canvas, noise, toTexture } from '../textures/misc';
 import type { CountryView } from './index';
 import { workshopSheet } from './workshopWindows';
 import { Atlas, boxC, face, tri, type V } from './parts';
+import { withGrime } from '../city/shopKit';
+import { brickOf, StreetKit, weathered } from './westFronts';
 
 const FRAME: RGB = [0.042, 0.072, 0.081];
 const ZINC: RGB = [0.23, 0.27, 0.26];
@@ -115,6 +117,7 @@ function rollingDoor(atlas: Atlas): Band {
 export function buildWorkshops(view: CountryView): void {
   const stone = new GeoBuilder(true), metal = new GeoBuilder(true), glass = new GeoBuilder(true);
   const displays = new GeoBuilder();
+  const kit = StreetKit.of(view);
   const sheet = workshopSheet(view.software);
   const atlas = new Atlas(3072);
   const sky = roofGlass(atlas);
@@ -146,7 +149,7 @@ export function buildWorkshops(view: CountryView): void {
   WORKSHOPS.forEach((b, id) => {
     const { minX: l, maxX: r, minZ: n, maxZ: s, height: h, bays } = b;
     const pitch = (r - l) / bays;
-    const paint = ENAMEL[id % ENAMEL.length]!;
+    const paint = kit ? weathered(ENAMEL[id % ENAMEL.length]!, 0.72) : ENAMEL[id % ENAMEL.length]!;
     const brick = BRICK[id % BRICK.length]!;
     const top = h + 2;
     const sign = b.south ? 1 : -1;
@@ -154,7 +157,10 @@ export function buildWorkshops(view: CountryView): void {
     const shopStart = Math.floor((bays - 1) / 2) + 1;
     const rng = new Rng(7911 + id);
     // Weathered brick shell and cast stone water table.
-    stone.box(l, 0, n, r, h, s, { top: false, color: brick, uv: { kind: 'world', scale: 4 } });
+    if (kit) {
+      const { kind, color } = brickOf([brick[0] * 1.5, brick[1] * 1.5, brick[2] * 1.5]);
+      for (const [a, b] of [[[l, s], [r, s]], [[r, s], [r, n]], [[r, n], [l, n]], [[l, n], [l, s]]] as const) kit.blank(kind, a, b, 0, h, color);
+    } else stone.box(l, 0, n, r, h, s, { top: false, color: brick, uv: { kind: 'world', scale: 4 } });
     boxC(metal, l - 0.09, 0, n - 0.09, r + 0.09, 0.57, s + 0.09, ZINC);
     steel(l - 0.24, h - 0.32, n - 0.24, r + 0.24, h + 0.04, s + 0.24, FRAME);
     const pitchColour = scaleRgb(ZINC, rng.range(0.54, 1.08));
@@ -284,7 +290,9 @@ export function buildWorkshops(view: CountryView): void {
   view.add(displays.build(), interiors, { name: 'kiln-displays', split: false });
   const windowsMat = new THREE.MeshStandardMaterial({ map: panelsMap, emissiveMap: glow, emissive: 0xffedce, vertexColors: true, roughness: 0.48, emissiveIntensity: 0 });
   view.city.materials.facadeWalls.push(windowsMat);
-  view.add(stone.build(), new THREE.MeshStandardMaterial({ map: brick, vertexColors: true, roughness: 0.91 }), { name: 'kiln-brick', split: false, shadow: true });
-  view.add(metal.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.67, metalness: 0.28 }), { name: 'kiln-iron', shadow: true });
+  if (!kit) view.add(stone.build(), new THREE.MeshStandardMaterial({ map: brick, vertexColors: true, roughness: 0.91 }), { name: 'kiln-brick', split: false, shadow: true });
+  const iron = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.67, metalness: 0.28 });
+  if (kit) withGrime(iron, 'grime');
+  view.add(metal.build(), iron, { name: 'kiln-iron', shadow: true });
   view.add(glass.build(), windowsMat, { name: 'kiln-windows', split: false });
 }

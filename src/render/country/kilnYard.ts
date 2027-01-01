@@ -12,12 +12,13 @@ import { kilnPrints } from './kilnPrints';
 import { tube } from '../city/parks';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { radialTexture } from '../textures/misc';
+import { weathered } from './westFronts';
 import type { CountryView } from './index';
 import { Atlas, boxC, face, type V } from './parts';
 
 const IRON: RGB = [0.045, 0.084, 0.087];
-const MINT: RGB = [0.062, 0.35, 0.335];
-const OCHRE: RGB = [0.97, 0.36, 0.046];
+const MINT = weathered([0.062, 0.35, 0.335]);
+const OCHRE = weathered([0.97, 0.36, 0.046]);
 const WARM: RGB = [0.87, 0.76, 0.52];
 const WHITE: RGB = [1, 1, 1];
 const UNIT = { kind: 'unit' } as const;

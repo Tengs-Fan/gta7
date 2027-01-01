@@ -334,6 +334,23 @@ Each yard has one lamp (`courtLamp`), hung as the distillery's are, from the fen
 
 **The brick's blotches** are the wall's own scan read 7 and 23 times too large. At mip 3 that scan still shows its bricks, which drew a plaid on dark walls; a plan with quarters reads mip 6 (`BuildingUniforms.blotch`), the older plans keep theirs.
 
+### Cedar Harbour, Kiln Point and Southbank
+
+The second city runs on the programs and textures of Saint-Azur, and adds no download.
+
+- `render/country/westFronts.ts` (`StreetKit`) gives its builders the street's scanned walls and furnished shop fronts.
+  Red, dark and buff brick and limestone are the street facades with their baked window joinery and rooms.
+  The apartment towers' clear, silver, slate and bronze glass is the same program with other uniforms.
+  Most of it is cool and mirrors a quarter to a half of the sky head on (`COATING`); one tower in seven is bronze (`TOWER_GLASS`).
+  `burrardTowers.ts`, `westSkyline.ts`, `pender.ts` and `workshops.ts` use it, and keep their painted sheets for the software tier and `?assets=0`.
+- `weathered` takes a good third of the colour out of a paint and no paint is whiter than chalk.
+  Every trim also carries the shop kit's grime (`withGrime`), blotched, streaked and dirty at the foot.
+- `westPaving.ts` lays the pavements: a granite kerb, one row of slabs along it and square slabs behind, in the ground shader's worn concrete.
+  The crossings use the roads' worn white paint.
+- `streetPieces.ts` draws the street furniture of `world/country/streetFurniture.ts`.
+  There is one instanced batch a kind, which holds only the pieces near the camera: 190 m on High, 120 m on Medium and 70 m on Low.
+  Tree grates, gullies and lids are one static mesh. The plants in the troughs and beds are `cedarGardens.ts`'s.
+
 ### Buildings at night
 
 Which windows are lit is decided in the facade shader per window (its cell on the building) and per building (its night seed), against the time of day's occupancy (`occupancy` in `buildings.ts`), by the rule `windowLight` mirrors in JavaScript for the tests.

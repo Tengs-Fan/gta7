@@ -5,7 +5,11 @@
 // it, and puts new ones round the corner from where they are wanted, walking that way: nobody appears before his eyes.
 
 import { clamp } from '../core/math';
-import { inPlanRect } from '../world/frame';
+import { harbourBuildings } from '../world/country/harbour';
+import { WEST_BUILDINGS } from '../world/country/westBlocks';
+import { isRavenHead } from '../world/country/raven';
+import { inSecondCity } from '../world/country/westCity';
+import { IDENTITY, inPlanRect } from '../world/frame';
 import type { Building } from '../world/layout';
 import { nearestOnLine, OutlineIndex } from '../world/outline';
 import type { SquareUse } from '../world/squares';
@@ -105,7 +109,7 @@ function built(among: readonly Building[], x: number, z: number): Building | und
 
 const cache = new WeakMap<StaticWorld, Cell[]>();
 
-/** The city's pavements in stretches (Les Collines County's footpaths are not among them). */
+/** Both cities' pavements in stretches (Les Collines County's footpaths are not among them). */
 export function pavementCells(world: StaticWorld): Cell[] {
   let cells = cache.get(world);
   if (cells) return cells;
@@ -153,7 +157,36 @@ export function pavementCells(world: StaticWorld): Cell[] {
       cells.push({ a, b, x, z, length: l / n, kind, full });
     }
   }
+  if (layout.plan.name === 'lakefront') secondCity(world, cells);
   return cells;
+}
+
+/** Where its two markets draw people from all over (the public market and Kiln Point's hall, and Southbank's round the clock), and how near (m). */
+const WEST_MARKETS = [{ x: -3578, z: 85, near: 34 }, { x: -3496, z: 803, near: 72 }] as const;
+/** A pavement this far (m) or nearer from a wall runs along it. */
+const FRONTAGE = [5, 9, 13];
+
+/** Cedar Harbour's, Kiln Point's and Southbank's: shops where a building stands by the pavement, a promenade where none does. */
+function secondCity(world: StaticWorld, cells: Cell[]): void {
+  const { nodes, westWalkEdges, countyWalkEdges } = world.walk;
+  const towers = harbourBuildings.map((b) => ({ frame: b.frame ?? IDENTITY, rect: b }));
+  const lots = WEST_BUILDINGS.map((b) => ({ frame: b.frame, rect: b }));
+  for (const [a, b] of [...countyWalkEdges, ...westWalkEdges]) {
+    const [p, q] = [nodes[a]!, nodes[b]!];
+    const l = Math.hypot(q.x - p.x, q.z - p.z);
+    const [mx, mz] = [(p.x + q.x) / 2, (p.z + q.z) / 2];
+    if (l < 1 || !inSecondCity(mx, mz) || isRavenHead(mx, mz)) continue;
+    const [ux, uz] = [(q.x - p.x) / l, (q.z - p.z) / l];
+    const n = Math.max(1, Math.round(l / CELL));
+    for (let k = 0; k < n; k++) {
+      const x = p.x + ux * l * ((k + 0.5) / n);
+      const z = p.z + uz * l * ((k + 0.5) / n);
+      const fronts = FRONTAGE.some((d) => [d, -d].some((o) => [...towers, ...lots].some((w) => inPlanRect(w.frame, w.rect, x - uz * o, z + ux * o))));
+      const market = WEST_MARKETS.some((m) => Math.hypot(x - m.x, z - m.z) < m.near);
+      const [kind, full]: [PavementKind, number] = market ? ['market', 0.28] : fronts ? ['shops', x > -3230 && z > 550 ? 0.12 : 0.22] : ['coast', 0.14];
+      cells.push({ a, b, x, z, length: l / n, kind, full });
+    }
+  }
 }
 
 /**

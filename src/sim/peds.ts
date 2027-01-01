@@ -4,6 +4,7 @@ import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { onPilotRock } from '../world/country/pilotRock';
+import { inSecondCity } from '../world/country/westCity';
 import { isRavenHead } from '../world/country/raven';
 import { isKestrel } from '../world/country/kestrel';
 import { hashInts } from '../world/layout';
@@ -380,12 +381,12 @@ export class PedSystem {
     }
   }
 
-  /** Whether the crowd round `me` follows the pavements' plan (pavements.ts): alone in the city, and not on a clock. */
+  /** Whether the crowd round `me` follows the pavements' plan (pavements.ts): alone in either city, and not on a clock. */
   private planned(me: PlayerSlot): boolean {
     const sim = this.sim;
     if (!sim.streetCrime.pavements || sim.multiplayer || sim.players.length > 1 || sim.traffic.onTheClock) return false;
     const p = me.pos();
-    return p.x > sim.world.layout.bounds.landMinX;
+    return p.x > sim.world.layout.bounds.landMinX || (sim.world.layout.plan.name === 'lakefront' && inSecondCity(p.x, p.z) && !isRavenHead(p.x, p.z));
   }
 
   /** The stretches round `me` (ahead of him as he drives) and how many each should have. */

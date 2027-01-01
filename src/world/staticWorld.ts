@@ -35,6 +35,7 @@ import { addEnergyColliders } from './serviceBays';
 import { cityRoadDistance, DOWNTOWN_PARKING, onDowntown } from './country/downtown';
 import { harbourBuildings, harbourWater, harbourZone, PRODUCE_STANDS } from './country/harbour';
 import { onWestCity, onWestStreet } from './country/westCity';
+import { streetFurniture, type Piece } from './country/streetFurniture';
 import { addWestBuildings, addWestProps } from './country/westBlocks';
 import { addMailColliders } from './country/mailRound';
 import { addAnchorage, ANCHORAGE_BOX, shipDeck } from './country/anchorage';
@@ -129,6 +130,8 @@ export class StaticWorld {
   readonly roads: RoadNetwork;
   readonly walk: SidewalkGraph;
   readonly grid: StaticGrid;
+  /** The racks, benches, planters and cafe tables of the second city's pavements, solid and drawn (render/country/streetPieces.ts). */
+  readonly streetFurniture: readonly Piece[];
   /** The shops with a room to walk into (world/shops.ts). */
   readonly places: Places;
   /** The bank's doors that shut (world/shops.ts), where there is a bank with a room. */
@@ -294,6 +297,7 @@ export class StaticWorld {
       addMeridianColliders(this.grid);
     }
     addEnergyColliders(this.grid, this.layout.plan.name);
+    this.streetFurniture = this.layout.plan.name === 'lakefront' ? streetFurniture(this) : [];
   }
 
   private buildColliders(): void {

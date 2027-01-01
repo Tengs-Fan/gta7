@@ -591,7 +591,7 @@ export function buildBuildings(view: CityView): void {
     const trimMat = shopTrimMaterial(bu);
     const glassMat = shopGlassMaterial(bu, nu);
     const signMat = shopSignMaterial(bu, nu);
-    view.shopMaterials = { trim: trimMat, glass: glassMat };
+    view.shopMaterials = { trim: trimMat, glass: glassMat, signs: signMat };
     view.addLod(shops.trim, trimMat, 'shop-kit');
     const fineMat = shopTrimMaterial(bu);
     outline(shops.backs.build());
