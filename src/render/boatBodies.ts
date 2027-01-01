@@ -1,12 +1,12 @@
 // The boats built by scripts/assets/boats (veh.boat.*): two levels, near and far, of the paint, of everything in the
-// palette's finishes, and of the speedboat's windscreen. BoatView draws the speedboat and the dinghy with them on the
-// hulls, seats and lamps of boatModels.ts, whose own procedural bodies stand in when a file is not loaded; the cabin
-// cruiser's are the Marina's moored boats.
+// palette's finishes, and of their windscreens and windows. BoatView draws the boats with them on the hulls, seats and lamps of
+// boatModels.ts, whose own procedural bodies stand in when a file is not loaded.
 
 import * as THREE from 'three';
 import { assets } from './assets';
-import { mooredBoat, mooredPaint } from './boatModels';
+import { boatModel } from './boatModels';
 import { gather } from './paletteModel';
+import { paintMaterial, paletteMaterial } from './shapeKit';
 
 export interface BoatLevel {
   paint: THREE.BufferGeometry;
@@ -34,32 +34,24 @@ export function boatBody(kind: string): [BoatLevel, BoatLevel] | null {
   return b;
 }
 
-/** From this far (m) a moored cruiser is drawn from its far version. */
-const CRUISER_FAR = 60;
+/** From this far (m) the wreck is drawn from its far version. */
+const WRECK_FAR = 60;
 
-/** From the hull's frame (bow +z, centred) into the prop's (bow +x, the hull from x -5 to 7). */
-const TO_PROP = new THREE.Matrix4().makeTranslation(1, 0, 0).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2));
-
-/**
- * A moored cabin cruiser in its prop frame (bow +x, the waterline at y 0), two draws at either distance; the procedural
- * one (boatModels.ts) when its file is not loaded.
- */
-export function mooredCruiser(color: number, palette: THREE.Material): THREE.Object3D {
-  const b = boatBody('cruiser');
-  if (!b) return mooredBoat(color, palette);
+/** The cabin cruiser wrecked on Smuggler's Isle, in `color` (bow +z), two draws at either distance. */
+export function wreckedCruiser(color: number): THREE.Object3D {
+  const m = boatModel('cruiser');
+  const b = boatBody('cruiser') ?? [{ paint: m.painted, fittings: m.fittings }];
   const lod = new THREE.LOD();
-  lod.name = 'mooredBoat';
   b.forEach((level, l) => {
     const g = new THREE.Group();
-    for (const [geo, mat, name] of [[level.paint, mooredPaint(color), 'hull'], [level.fittings, palette, 'fittings']] as const) {
-      const m = new THREE.Mesh(geo, mat);
-      m.name = name;
-      m.castShadow = m.receiveShadow = true;
-      m.matrix.copy(TO_PROP);
-      m.matrix.decompose(m.position, m.quaternion, m.scale);
-      g.add(m);
+    g.position.z = 1;
+    for (const [geo, mat, name] of [[level.paint, paintMaterial(color), 'hull'], [level.fittings, paletteMaterial(), 'fittings']] as const) {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = name;
+      mesh.castShadow = mesh.receiveShadow = true;
+      g.add(mesh);
     }
-    lod.addLevel(g, l * CRUISER_FAR, 0.05);
+    lod.addLevel(g, l * WRECK_FAR, 0.05);
   });
   return lod;
 }

@@ -1,5 +1,5 @@
 // Weather: a pure schedule per world seed (eight three-hour slots a day), debug and cheat overrides, and lightning in
-// storms. Visual only: nothing in the simulation reads it. It never draws from sim.rng, so every seeded behaviour stays
+// storms. Of the simulation only a sailing boat reads it, its wind (sim/boatPhysics.ts). It never draws from sim.rng, so every seeded behaviour stays
 // as it was; the schedule is a stateless hash of (seed, day, slot), so a save (which keeps day and hour) restores it.
 
 import type { Emitter } from '../core/emitter';

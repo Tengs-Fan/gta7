@@ -17,7 +17,7 @@ describe('Marina boats in multiplayer (VAL-MPX-004)', () => {
     place(sim, sim.players[0]!, home.x, home.z);
     expect(Math.hypot(home.x - poi.x, home.z - poi.z)).toBeGreaterThan(400);
     stepSlots(sim, 1.5);
-    const boats = mooredBoats(sim).filter((v): v is Vehicle => !!v);
+    const boats = mooredBoats(sim).filter((v): v is Vehicle => !!v && (v.kind === 'dinghy' || v.kind === 'speedboat'));
     expect(boats.map((v) => v.kind).sort()).toEqual(['dinghy', 'speedboat']);
     for (const v of boats) expect(Math.hypot(v.pos.x - b.pos().x, v.pos.z - b.pos().z)).toBeLessThan(60);
   });

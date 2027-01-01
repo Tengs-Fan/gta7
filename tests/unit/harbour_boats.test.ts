@@ -33,7 +33,7 @@ function atPier() {
   return { sim, boat, boardOrExit };
 }
 
-const pins = (sim: ViewState, id = 0) => collectBlips(sim, 0, id, { map: true }).filter((b) => b.kind === 'cedarLaunch');
+const pins = (sim: ViewState, id = 0) => collectBlips(sim, 0, id, { map: true }).filter((b) => b.kind === 'berths' && Math.hypot(b.x - CEDAR_LANDING.x, b.z - CEDAR_LANDING.z) < 1);
 
 describe('Cedar Harbour speedboat', () => {
   it('names the bay by the coast the swimmer or pilot is on, including the approaches to the bridge', () => {

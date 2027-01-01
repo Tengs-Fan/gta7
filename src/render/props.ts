@@ -5,8 +5,6 @@ import * as THREE from 'three';
 import { PropBatch } from './passRange';
 import { TideglassTrees } from './country/tideglassLight';
 import { FallingPosts } from './country/fallingPosts';
-import { mooredCruiser } from './boatBodies';
-import { paletteMaterial } from './shapeKit';
 import { busStops } from '../world/busStops';
 import { BusStopSigns } from './busStops';
 import { cedarLoop, nearCedarLoop } from '../world/cedarLoop';
@@ -980,7 +978,6 @@ export class PropsView {
     for (const i of get('fountain')) this.buildFountain(world.layout.props[i]!);
     for (const i of get('lighthouse')) this.buildLighthouse(world.layout.props[i]!);
     for (const i of get('ferris')) this.buildFerris(world.layout.props[i]!);
-    for (const i of get('boat')) this.buildBoat(world.layout.props[i]!);
     // Les Collines County's billboards carry its own ads (render/country/town.ts).
     get('billboard').filter((i) => world.layout.props[i]!.x >= world.layout.bounds.landMinX).forEach((i, k) => this.addBillboard(world.layout.props[i]!, k));
     this.makeInstanced(pumpGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.2 }), get('pump'), PropsView.standard);
@@ -2040,14 +2037,6 @@ export class PropsView {
     gondolas.geometry.computeBoundingSphere();
     gondolas.boundingSphere = new THREE.Sphere(new THREE.Vector3(p.x, hubY, p.z), FERRIS_R + gondolas.geometry.boundingSphere!.center.length() + gondolas.geometry.boundingSphere!.radius);
     this.ferris = { wheel, gondolas, lights, halos, x: p.x, y: hubY, z: p.z, rot: p.rot };
-  }
-
-  /** A moored cabin cruiser on the hull and cabin the sim's colliders use (boatBodies.ts). */
-  private buildBoat(p: Prop): void {
-    const g = mooredCruiser(p.color, paletteMaterial());
-    g.position.set(p.x, p.y, p.z);
-    g.rotation.y = p.rot + Math.PI / 2;
-    this.group.add(g);
   }
 
   /** The big billboards' printed faces and their steel (rims and legs), each kept in the world until buildBoards. */

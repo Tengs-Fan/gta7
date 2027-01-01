@@ -53,6 +53,8 @@ const BASE_ENGINES: Record<string, object> = {
 
 /** The vehicle kinds wave 1 added (track C), with their classes. */
 const WAVE1_VEHICLES = ['sportbike', 'scooter', 'speedboat', 'dinghy'];
+/** And the boats that used to be scenery at the moorings. */
+const FLEET = ['cruiser', 'sloop', 'lobster', 'jetski', 'rowboat', 'policeboat'];
 const WAVE1_CLASSES: Record<string, string> = { sportbike: 'bike', scooter: 'bike', speedboat: 'boat', dinghy: 'boat' };
 
 const BASE_FLASH: Record<string, number> = { fists: 0, pistol: 0.3, smg: 0.32, rifle: 0.4, shotgun: 0.55, rocket: 0.6 };
@@ -122,7 +124,7 @@ describe('exhaustive kind maps outside the specs are gone', () => {
     // Wave 1 added the ambulance and the fire truck (their view is drawn from spec data), two motorbikes and two boats
     // as spec rows only; Les Collines County the Haymaker tractor (drawn from spec data too),
     // the Lakefront its streetcar in three sections.
-    expect(Object.keys(VEHICLE_SPECS).sort()).toEqual([...vehicleKinds, 'ambulance', 'firetruck', ...WAVE1_VEHICLES, 'tractor', 'streetcar', 'streetcarmid', 'streetcarrear'].sort());
+    expect(Object.keys(VEHICLE_SPECS).sort()).toEqual([...vehicleKinds, 'ambulance', 'firetruck', ...WAVE1_VEHICLES, ...FLEET, 'tractor', 'streetcar', 'streetcarmid', 'streetcarrear'].sort());
     expect(Object.keys(WEAPONS).sort()).toEqual([...weaponIds, ...WAVE1_WEAPONS].sort());
     expect(Object.keys(PICKUP_SPECS).sort()).toEqual(Object.keys(BASE_PICKUP_COLOR).sort());
     expect([...WEAPON_ORDER].slice(0, 6)).toEqual(['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'rocket']);

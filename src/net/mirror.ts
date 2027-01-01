@@ -221,7 +221,7 @@ export class Mirror implements ViewState {
     this.interactions = multiplayerInteractions(opts.world, () => {
       const v = this.takeable?.();
       return v ? this.vehicle(v.id) : null;
-    });
+    }, () => this.vehicles);
     this.tickRate = opts.tickRate ?? 60;
     this.renderClock = new RenderClock(this.tickRate, opts.delayTicks ?? 7);
     this.predictionWorld = opts.predictionWorld;

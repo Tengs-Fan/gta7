@@ -7,7 +7,7 @@ import { REGATTA_GATE_R, REGATTA_GATES, REGATTA_START } from '../sim/activities/
 import { tramTo } from '../sim/activities/skyTram';
 import { onDowntown } from '../world/country/downtown';
 import { blockedWalk, walkAround } from '../sim/shortWalk';
-import { BOARD_REACH } from '../sim/entry';
+import { berths, boatsAt } from '../sim/boats';
 import type { Pickup } from '../sim/entities';
 import { letterDirections } from '../sim/letters/directions';
 import { mailPin, MAIL_COLOR, MAIL_TITLE } from '../sim/letters/trail';
@@ -16,7 +16,7 @@ import { salvageTargets } from '../sim/letters/salvage';
 import { GANGS } from '../sim/gangs';
 import { MP_NO_PROPERTY, type Marker } from '../sim/interactions';
 import { CONTACTS, contactById, findContact, giverPlace } from '../sim/missions/contacts';
-import { energyStationAt, energyStations, ISLAND_X, nearestEnergy, type EnergyStation } from '../world/energy';
+import { energyStationAt, energyStations, ISLAND_X, marineStations, nearestEnergy, type EnergyStation } from '../world/energy';
 import { gritsClosed, LOW_ENERGY, usesEnergy } from '../sim/energy';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import { playerColor } from '../sim/appearance';
@@ -32,11 +32,10 @@ import { HOP_LEGS, HOP_STOPS } from '../world/harbourHop';
 import { WESTWIND } from '../world/westwind';
 import { WATER_Y } from '../world/constants';
 import { cavernCeiling } from '../world/country/cavern';
-import { CEDAR_LANDING } from '../world/country/harbour';
 import { mailDirections, mailDrop } from '../world/country/mailRound';
 import { MARKET, MARKET_WALKS, SUNWARD } from '../world/country/westPlaza';
 import { BLUE_HOUR, HARBOUR_POLICE, SOUTH_CLINIC, SUNWARD_REACH } from '../world/country/westServices';
-import { onPilotRock, PILOT_DINGHY, PILOT_LANDING } from '../world/country/pilotRock';
+import { onPilotRock, PILOT_LANDING } from '../world/country/pilotRock';
 import { isKestrel } from '../world/country/kestrel';
 import { rectContains, standingPlan } from '../world/layout';
 import { laneAlong, laneX, laneZ, type Lane, type RoadNetwork } from '../world/roads';
@@ -147,8 +146,7 @@ const KINDS: Record<string, BlipKind> = {
   harbourHop: { name: 'Harbour Hop', label: 'ferry', color: '#f18c47', shape: 'circle', category: 'places', plan: 'lakefront' },
   coastalFerry: { name: 'Soundline Ferry', label: 'ferry', color: '#41c5d2', shape: 'circle', category: 'places', plan: 'lakefront' },
   westwind: { name: 'Westwind Air', label: 'plane', color: '#ed6b40', shape: 'circle', category: 'places', plan: 'lakefront' },
-  pilotLaunch: { name: 'Pilot Rock dinghy', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
-  cedarLaunch: { name: 'Speedboat', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places', plan: 'lakefront' },
+  berths: { name: 'Boats', label: 'anchor', color: '#138bb4', shape: 'circle', category: 'places' },
   monorail: { name: 'AzurLink station', color: '#0aa5ad', label: 'M', shape: 'circle', category: 'places' },
   energy: { name: 'Fuel & charging', color: '#13b8a5', label: 'pump', shape: 'circle', category: 'shops' },
   gunshop: { name: 'Gun shop', color: '#ff8a1f', label: 'G', shape: 'circle', category: 'shops' },
@@ -396,9 +394,10 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
   const car = me.vehicle;
   if (opts.map || (car && usesEnergy(car.kind))) {
     const plan = sim.world.layout.plan.name, closed = gritsClosed(sim.world);
+    const afloat = car?.spec.class === 'boat';
     const low = car && car.energy <= LOW_ENERGY && usesEnergy(car.kind);
-    const next = low ? nearestEnergy(car.pos.x, car.pos.z, plan, closed) : null;
-    for (const station of energyStations(plan)) {
+    const next = low ? nearestEnergy(car.pos.x, car.pos.z, plan, closed, afloat) : null;
+    for (const station of opts.map ? [...energyStations(plan), ...marineStations(plan)] : afloat ? marineStations(plan) : energyStations(plan)) {
       if (closed && station.id === 'grits') continue;
       out.push(blipOf('energy', station.x, station.z, { detail: station.name, sticky: station === next && !opts.map }));
     }
@@ -406,17 +405,8 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
   // His own truck, wherever he left it.
   const truck = sim.vehicles.find((v) => isOwnCar(v) && !v.removed && v.cover === 0);
   if (truck && me.vehicle !== truck) out.push(blipOf('truck', truck.pos.x, truck.pos.z));
-  // Only advertise a boat one can board from the pier. A refill behind a departing driver is for other players.
-  if (sim.world.layout.plan.name === 'lakefront' && me.vehicle?.spec.class !== 'boat') {
-    const boat = sim.vehicles.find((v) => v.kind === 'speedboat' && !v.removed && !v.driver && v.drivable && v.speed <= 3 &&
-      Math.hypot(v.pos.x - CEDAR_LANDING.x, v.pos.z - CEDAR_LANDING.z) <= BOARD_REACH + v.halfW);
-    if (boat) out.push(blipOf('cedarLaunch', CEDAR_LANDING.x, CEDAR_LANDING.z, { detail: `${boat.spec.name} · Cedar Harbour west pier` }));
-  }
-  if (me.vehicle?.spec.class !== 'boat' && onPilotRock(me.pos.x, me.pos.z)) {
-    const boat = sim.vehicles.find(v => v.kind === 'dinghy' && !v.removed && !v.driver && v.drivable && v.speed <= 3 &&
-      Math.hypot(v.pos.x - PILOT_DINGHY.x, v.pos.z - PILOT_DINGHY.z) <= BOARD_REACH + v.halfW);
-    if (boat) out.push(blipOf('pilotLaunch', PILOT_DINGHY.x, PILOT_DINGHY.z, { detail: boat.spec.name + ' · East dock' }));
-  }
+  // One mark for each place with boats to take.
+  if (me.vehicle?.spec.class !== 'boat') for (const b of berths(sim.world)) if (boatsAt(b, sim.vehicles, me.pos)) out.push(blipOf('berths', b.x, b.z, { detail: b.detail }));
   // Pedestrians waving down the taxi you drive, small.
   if (me.vehicle?.kind === 'taxi' && me.vehicle.driver === me) {
     for (const c of sim.characters) if (c.hailTimer > 0 && c.owner === 'ped' && c.alive && !c.removed) out.push(blipOf('fare', c.pos.x, c.pos.z));

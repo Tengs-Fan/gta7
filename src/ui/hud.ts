@@ -1363,7 +1363,7 @@ export class Hud {
     const low = pct <= LOW_ENERGY * 100;
     if (fresh || pct > this.lastEnergy) this.energyUntil = sim.time + 6;
     if (low && !atPump && (fresh || this.lastEnergy > LOW_ENERGY * 100 || (!pct && this.lastEnergy > 0))) {
-      const station = nearestEnergy(v.pos.x, v.pos.z, sim.world.layout.plan.name, gritsClosed(sim.world));
+      const station = nearestEnergy(v.pos.x, v.pos.z, sim.world.layout.plan.name, gritsClosed(sim.world), v.spec.class === 'boat');
       const warning = !pct ? 'Reserve power' : v.isElectric ? 'Low battery' : 'Low fuel';
       this.energyWarning = warning + ' • ' + station.name;
       this.toast(this.energyWarning);

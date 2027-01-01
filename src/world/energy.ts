@@ -35,6 +35,25 @@ export function energyStations(planName = 'lakefront'): readonly EnergyStation[]
   return planName === 'lakefront' ? ENERGY_STATIONS : LEGACY_STATIONS;
 }
 
+/** Where boats fuel: a pump on a pier (its place, `yaw` its face, the water at its back) with room to lie alongside. Lakefront only. */
+export const MARINE_STATIONS: readonly EnergyStation[] = [
+  { id: 'marinaDock', name: 'Marina fuel dock', x: 628.2, z: 446, yaw: -Math.PI / 2 },
+  { id: 'cedarDock', name: 'Cedar Pier fuel dock', x: -3932, z: 64.8, yaw: Math.PI },
+  { id: 'jettyDock', name: 'Harbourfront fuel dock', x: 18, z: 675.2, yaw: 0 },
+  { id: 'lakeDock', name: 'Lake Collines fuel dock', x: -1897, z: -265.2, yaw: Math.PI },
+];
+/** The hose reaches a hull this near the pump (m). */
+const HOSE = 5.5;
+
+export function marineStations(planName = 'lakefront'): readonly EnergyStation[] {
+  return planName === 'lakefront' ? MARINE_STATIONS : [];
+}
+
+/** The fuel dock a boat at (x, z), `halfW` to its side, lies at. */
+export function marineStationAt(x: number, z: number, halfW: number, planName = 'lakefront'): EnergyStation | undefined {
+  return marineStations(planName).find((s) => Math.hypot(x - s.x, z - s.z) < HOSE + halfW);
+}
+
 export function energyStationAt(x: number, z: number, planName = 'lakefront'): EnergyStation | undefined {
   for (const s of energyStations(planName)) {
     const dx = x - s.x, dz = z - s.z;
@@ -45,9 +64,10 @@ export function energyStationAt(x: number, z: number, planName = 'lakefront'): E
   return undefined;
 }
 
-export function nearestEnergy(x: number, z: number, planName = 'lakefront', gritsClosed = false): EnergyStation {
-  let closest = GRITS, best = Infinity;
-  for (const s of energyStations(planName)) {
+export function nearestEnergy(x: number, z: number, planName = 'lakefront', gritsClosed = false, afloat = false): EnergyStation {
+  const list = afloat ? marineStations(planName) : energyStations(planName);
+  let closest = list[0] ?? GRITS, best = Infinity;
+  for (const s of list) {
     if (gritsClosed && s === GRITS) continue;
     const d = (x - s.x) ** 2 + (z - s.z) ** 2;
     if (d < best) {

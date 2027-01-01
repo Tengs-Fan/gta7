@@ -1,6 +1,6 @@
-// The boats' hulls, seats, helms, lamps and waterlines, which BoatView draws by, and procedural bodies for them and for the
-// Marina's cabin cruisers, drawn when the authored ones (boatBodies.ts) are not loaded: planing hulls
-// (hullGeometry.ts) with their fittings. The Kenney watercraft in the asset sources fit the specs badly (1.3-2.6 times
+// The boats' hulls, seats, helms, lamps and waterlines, which BoatView draws by, and procedural bodies for the
+// speedboat and the dinghy, drawn when the authored ones (boatBodies.ts) are not loaded: planing hulls
+// (hullGeometry.ts) with their fittings (the larger boats are boatFleet.ts). The Kenney watercraft in the asset sources fit the specs badly (1.3-2.6 times
 // too wide or tall at the spec length) and are a few hundred triangles of boxes, so none is imported.
 //
 // Speedboat: a runabout with a foredeck, a wraparound glass windscreen, helm and passenger seats behind it, the helm
@@ -12,11 +12,13 @@
 import * as THREE from 'three';
 import type { VehicleKind } from '../sim/specs';
 import { VEHICLE_SPECS } from '../sim/specs';
+import { fleetModel, isFleet } from './boatFleet';
 import { bandStations, cockpitGeometry, foredeckGeometry, hullSection, hullSkin, skinBand, type BandRow, soundNormals, stations, waterline, type HullSpec } from './hullGeometry';
 import type { RiderSeatLayout } from './riders';
-import { assemble, assemblePainted, assembleShape, block, gridSurface, lathe, loft, mirrorX, rod, sheet, sweep, V, type PartList, type Section } from './shapeKit';
+import { assemble, assemblePainted, assembleShape, block, gridSurface, lathe, loft, mirrorX, rod, sheet, sweep, V, type PartList } from './shapeKit';
 
-export type BoatStyle = 'speedboat' | 'dinghy';
+/** 'fleet': one of boatFleet.ts. */
+export type BoatStyle = 'speedboat' | 'dinghy' | 'fleet';
 
 export interface BoatLamp {
   at: THREE.Vector3;
@@ -49,6 +51,14 @@ export interface BoatModel {
   helm: { points: THREE.Vector3[]; hands: number[] };
   /** The driver's seat top. */
   seatTop: number;
+  /** A fleet boat's: where its gunwale is climbed over (half breadth, height, how far along). */
+  board?: { x: number; y: number; z: number };
+  /** The police launch's blue lights. */
+  beacons?: THREE.Vector3[];
+  /** A light over the deck or at the masthead, lit at night at the mooring too. */
+  deckLamp?: BoatLamp;
+  /** Shares of a speedboat's lift at the bow and of its lean out of a turn. */
+  trim?: { lift: number; lean: number };
   /** The outboard's own parts (for tests: a cowling, a leg and a propeller). */
   outboard: string[];
 }
@@ -485,153 +495,8 @@ const built = new Map<VehicleKind, BoatModel>();
 export function boatModel(kind: VehicleKind): BoatModel {
   let m = built.get(kind);
   if (!m) {
-    m = (STYLES[kind] ?? 'speedboat') === 'dinghy' ? dinghy(kind) : speedboat(kind);
+    m = isFleet(kind) ? fleetModel(kind) : (STYLES[kind] ?? 'speedboat') === 'dinghy' ? dinghy(kind) : speedboat(kind);
     built.set(kind, m);
   }
   return m;
-}
-
-// ---------------------------------------------------------------------------
-// The Marina's moored cabin cruisers (props.ts buildBoat): 12 m on the hull and cabin footprints the sim's colliders
-// use (world/staticWorld.ts BOAT_HULL, BOAT_CABIN: bow at +x, deck 1.2 m and cabin roof 2.5 m above the prop's y).
-
-let cruiser: { painted: THREE.BufferGeometry; fittings: THREE.BufferGeometry } | null = null;
-
-function cruiserGeometry(): { painted: THREE.BufferGeometry; fittings: THREE.BufferGeometry } {
-  if (cruiser) return cruiser;
-  const L = 12;
-  const hull: HullSpec = { length: L, beam: 2.56, draft: 0.75, deadrise: (16 * Math.PI) / 180, sheerAft: 1.0, sheerBow: 1.2, chine: 0.86, shoulder: 0.5, entry: 1.7, keelRise: 0.62, transom: 0.92 };
-  const ts = stations(28);
-  const skin = hullSkin(hull, ts);
-  const floor = 0.55;
-  const deckT = 0.2;
-  const cockpit = cockpitGeometry(hull, { floor, wall: 0.07, from: 0, to: deckT }, 6);
-  const fore = foredeckGeometry(hull, deckT, floor, 0.08, 16);
-  const parts: PartList = [];
-  parts.push(['bottom', skin.bottom, 'antifoul']);
-  parts.push(['gunwaleCap', cockpit.cap, 'gelcoat']);
-  parts.push(['liner', cockpit.liner, 'gelcoat']);
-  parts.push(['sole', cockpit.sole, 'teak']);
-  parts.push(['transomInner', cockpit.transomInner, 'gelcoat']);
-  parts.push(['deck', fore.deck, 'gelcoat']);
-  parts.push(['cockpitBulkhead', fore.bulkhead, 'gelcoat']);
-  // Swim platform off the transom.
-  parts.push(['swimPlatform', block(2.2, 0.08, 0.5, 0, 0.32, -L / 2 - 0.22, 6, 10), 'teak']);
-  // Its brackets back to the transom and a boarding ladder, so it is fixed to the boat.
-  for (const x of [0.75, -0.75]) parts.push([`platformBracket${x > 0 ? 'L' : 'R'}`, block(0.08, 0.2, 0.46, x, 0.2, -L / 2 - 0.2, 4, 8), 'gelcoat']);
-  for (const x of [0.62, 0.38]) parts.push([`ladderRail${x}`, rod(V(x, 0.36, -L / 2 - 0.4), V(x, -0.35, -L / 2 - 0.44), 0.012, 5), 'steel']);
-  for (const y of [0.1, -0.15]) parts.push([`ladderStep${y}`, rod(V(0.62, y, -L / 2 - 0.415 - (0.36 - y) * 0.05), V(0.38, y, -L / 2 - 0.415 - (0.36 - y) * 0.05), 0.012, 5), 'steel']);
-  // The cabin (its x -2.2..1.2 in the prop's frame is z -3.2..0.2 here, the hull's centre at prop x 1): a white
-  // superstructure with a raked front, a dark window band and a flat roof.
-  const z0 = -3.2;
-  const z1 = 0.2;
-  const deckY = (z: number) => hullSection(hull, (z + L / 2) / L).sheerY;
-  const cabinRows: Section[] = [
-    { z: z0, y: deckY(z0) + 0.62, w: 0.93, up: 0.66, down: 0.62, n: 6 },
-    { z: z0 + 1.6, y: deckY(z0 + 1.6) + 0.6, w: 0.96, up: 0.66, down: 0.6, n: 6 },
-    { z: z1 - 0.7, y: deckY(z1 - 0.7) + 0.5, w: 0.92, up: 0.58, down: 0.5, n: 5 },
-    { z: z1, y: deckY(z1) + 0.3, w: 0.82, up: 0.32, down: 0.3, n: 4 },
-  ];
-  parts.push(['cabin', loft(cabinRows, 20), 'gelcoat']);
-  // The windows laid 6 mm proud of the cabin's own surface (a loft of its own poked through it as black shards): a band
-  // down each side and the raked windscreen across the front.
-  const cabinAt = (z: number): Section => {
-    let i = 0;
-    while (i < cabinRows.length - 2 && cabinRows[i + 1]!.z < z) i++;
-    const a = cabinRows[i]!;
-    const b = cabinRows[i + 1]!;
-    const f = Math.min(1, Math.max(0, (z - a.z) / (b.z - a.z)));
-    const mix = (p: number, q: number) => p + (q - p) * f;
-    return { z, y: mix(a.y, b.y), w: mix(a.w, b.w), up: mix(a.up, b.up), down: mix(a.down, b.down), n: mix(a.n ?? 6, b.n ?? 6) };
-  };
-  /** The cabin's surface at (z, height dy over its section's centre) on the left, and at (z, across x) on its top. */
-  const sideX = (q: Section, dy: number) => q.w * Math.max(0, 1 - Math.abs(dy / q.up) ** q.n!) ** (1 / q.n!);
-  const topY = (q: Section, x: number) => q.y + q.up * Math.max(0, 1 - Math.abs(x / q.w) ** q.n!) ** (1 / q.n!);
-  const side: THREE.Vector3[][] = [];
-  for (let k = 0; k <= 8; k++) {
-    const z = z0 + 0.35 + ((z1 - 1.0 - z0 - 0.35) * k) / 8;
-    const q = cabinAt(z);
-    side.push([V(sideX(q, 0.12) + 0.006, q.y + 0.12, z), V(sideX(q, 0.42) + 0.006, q.y + 0.42, z)]);
-  }
-  const sideL = gridSurface(side, V(1, 0, 0));
-  parts.push(['windows', sideL, 'window']);
-  parts.push(['windowsR', mirrorX(sideL.index ? sideL.toNonIndexed() : sideL), 'window']);
-  const screen: THREE.Vector3[][] = [];
-  for (let k = 0; k <= 3; k++) {
-    const z = z1 - 0.62 + 0.4 * (k / 3);
-    const q = cabinAt(z);
-    const row: THREE.Vector3[] = [];
-    for (let j = 0; j <= 6; j++) {
-      const x = q.w * 0.78 * (1 - (2 * j) / 6);
-      row.push(V(x, topY(q, x) + 0.006, z));
-    }
-    screen.push(row);
-  }
-  parts.push(['windscreen', gridSurface(screen, V(0, 1, 1)), 'window']);
-  parts.push(['roof', block(1.7, 0.06, 2.9, 0, 2.44, -1.75, 8, 12), 'gelcoat']);
-  // Rails round the foredeck and along the side decks, cleats, the rub rail.
-  for (const side of [1, -1]) {
-    const pts = [0.3, 0.42, 0.54, 0.66, 0.76, 0.85, 0.92, 0.97].map((t) => {
-      const q = hullSection(hull, t);
-      return V(side * Math.max(0.04, q.sheerX - 0.09), q.sheerY + 0.05, q.z);
-    });
-    pts.push(V(0, hullSection(hull, 0.99).sheerY + 0.03, hullSection(hull, 0.99).z));
-    rail(parts, `rail${side > 0 ? 'L' : 'R'}`, pts, 0.55, 2, 0.018);
-    for (const t of [0.04, 0.5, 0.9]) {
-      const q = hullSection(hull, t);
-      parts.push([`cleat${side > 0 ? 'L' : 'R'}${t}`, block(0.05, 0.04, 0.2, side * (q.sheerX - 0.06), q.sheerY + 0.02, q.z, 4, 8), 'steel']);
-    }
-    const pts2 = stations(16).map((t) => {
-      const r = hullSection(hull, Math.min(t, 0.985));
-      return V(side * (r.sheerX + 0.006), r.sheerY - 0.05, r.z);
-    });
-    parts.push([`rubRail${side > 0 ? 'L' : 'R'}`, sweep(pts2, 0.035, 6, { segments: 36, flat: 0.6 }), 'steel']);
-  }
-  // A dark stripe under the sheer and the boot stripe, as the speedboat's.
-  const sheerAt = (t: number) => hullSection(hull, Math.min(t, 0.99)).sheerY;
-  parts.push(['sheerStripe', hullStripe(hull, ts, (t) => sheerAt(t) - 0.24, (t) => sheerAt(t) - 0.14), 'window']);
-  parts.push(['bootStripe', hullStripe(hull, ts, () => 0.06, () => 0.14), 'antifoul']);
-  // Turn it from the hull frame (bow +z, centred) into the prop's (bow +x, the hull from x -5 to 7).
-  const toProp = new THREE.Matrix4().makeTranslation(1, 0, 0).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2));
-  const painted = soundNormals(assemblePainted([['topsides', skin.topsides, 0xffffff], ['transom', skin.transom, 0xffffff]])).applyMatrix4(toProp);
-  const fittings = soundNormals(assemble(parts)).applyMatrix4(toProp);
-  cruiser = { painted, fittings };
-  return cruiser;
-}
-
-const cruiserPaints = new Map<number, THREE.MeshStandardMaterial>();
-
-/** The moored boats' hull paint in `color`, shared by those of one colour. */
-export function mooredPaint(color: number): THREE.MeshStandardMaterial {
-  let paint = cruiserPaints.get(color);
-  if (!paint) {
-    paint = new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.1, vertexColors: true });
-    paint.name = 'moored-hull';
-    cruiserPaints.set(color, paint);
-  }
-  return paint;
-}
-
-/**
- * A moored cabin cruiser in its prop frame (bow +x, the waterline at y 0): its painted hull and its fittings, two draws
- * that cast and take the sun's shadow.
- */
-export function mooredBoat(color: number, palette: THREE.Material): THREE.Group {
-  const g = cruiserGeometry();
-  const paint = mooredPaint(color);
-  const group = new THREE.Group();
-  group.name = 'mooredBoat';
-  for (const [geo, mat, name] of [[g.painted, paint, 'hull'], [g.fittings, palette, 'fittings']] as const) {
-    const m = new THREE.Mesh(geo, mat);
-    m.name = name;
-    m.castShadow = true;
-    m.receiveShadow = true;
-    group.add(m);
-  }
-  return group;
-}
-
-/** The moored cruiser's geometry (for tests). */
-export function mooredBoatGeometry(): { painted: THREE.BufferGeometry; fittings: THREE.BufferGeometry } {
-  return cruiserGeometry();
 }

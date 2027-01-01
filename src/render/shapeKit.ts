@@ -53,6 +53,11 @@ const FINISHES = {
   amber: { color: 0xd98a1c, roughness: 0.25, metalness: 0.1 },
   navy: { color: 0x1d3a72, roughness: 0.28, metalness: 0.15 },
   exhaust: { color: 0x5b4636, roughness: 0.38, metalness: 0.9 },
+  sail: { color: 0xece9df, roughness: 0.85, metalness: 0 },
+  net: { color: 0x2c6b5e, roughness: 0.9, metalness: 0 },
+  buoy: { color: 0xd2521d, roughness: 0.5, metalness: 0 },
+  wood: { color: 0x7d4a26, roughness: 0.42, metalness: 0 },
+  blue: { color: 0x123fa8, roughness: 0.2, metalness: 0.1 },
 } as const satisfies Record<string, Finish>;
 
 export type FinishName = keyof typeof FINISHES;

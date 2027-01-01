@@ -6,12 +6,11 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BikeView, bikeKinds } from '../../src/render/bikeView';
 import { bikeModel, headFrame, TREAD } from '../../src/render/bikeModels';
-import { boatModel, mooredBoat, mooredBoatGeometry } from '../../src/render/boatModels';
+import { boatModel } from '../../src/render/boatModels';
 import { BoatView, boatKinds, FOAM_LIFT, foamMaterial } from '../../src/render/boatView';
 import { seaHeightAt, seaUniforms, updateSea } from '../../src/render/sea';
 import { HEAD_OFF, vehicleGlass } from '../../src/render/vehicleView';
 import { WATER_Y } from '../../src/world/constants';
-import { BOAT_CABIN, BOAT_DECK, BOAT_HULL, BOAT_ROOF } from '../../src/world/staticWorld';
 import { CrowdView } from '../../src/render/crowd';
 import { riderMount } from '../../src/render/riders';
 import { partGeometry, partsOf, triangles } from '../../src/render/shapeKit';
@@ -355,27 +354,6 @@ describe('boat hulls (VAL-BKB-002)', () => {
     expect(c.casters.length).toBeLessThanOrEqual(2);
   });
 
-  it('the Marina\'s moored cruisers are the new hull inside the sim\'s hull and cabin boxes', () => {
-    const g = mooredBoatGeometry();
-    const b = bbox(g.painted).union(bbox(g.fittings));
-    log(`moored cruiser: ${triangles(g.painted) + triangles(g.fittings)} triangles, x ${b.min.x.toFixed(2)}..${b.max.x.toFixed(2)}, z ${b.min.z.toFixed(2)}..${b.max.z.toFixed(2)}, y ${b.min.y.toFixed(2)}..${b.max.y.toFixed(2)}`);
-    expect(b.min.x).toBeGreaterThanOrEqual(BOAT_HULL.x0 - 0.75);
-    expect(b.max.x).toBeLessThanOrEqual(BOAT_HULL.x1 + 0.05);
-    expect(b.min.z).toBeGreaterThanOrEqual(BOAT_HULL.z0 - 0.05);
-    expect(b.max.z).toBeLessThanOrEqual(BOAT_HULL.z1 + 0.05);
-    expect(b.max.y).toBeLessThanOrEqual(BOAT_ROOF);
-    // The hull itself stays inside the hull box; above the deck only the cabin (and the thin rails) stand.
-    const hull = bbox(g.painted);
-    expect(hull.min.x).toBeGreaterThanOrEqual(BOAT_HULL.x0 - 1e-3);
-    expect(hull.max.x).toBeLessThanOrEqual(BOAT_HULL.x1 + 1e-3);
-    expect(hull.max.y).toBeLessThanOrEqual(BOAT_DECK + 1e-3);
-    const cabin = bbox(partGeometry(g.fittings, 'cabin')!);
-    expect(cabin.min.x).toBeGreaterThanOrEqual(BOAT_CABIN.x0 - 1e-3);
-    expect(cabin.max.x).toBeLessThanOrEqual(BOAT_CABIN.x1 + 1e-3);
-    expect(Math.max(-cabin.min.z, cabin.max.z)).toBeLessThanOrEqual(BOAT_CABIN.z1 + 1e-3);
-    const group = mooredBoat(0x1f4e79, new THREE.MeshStandardMaterial());
-    expect(group.children.length).toBe(2);
-  });
 });
 
 describe('the waterline foam (VAL-BKB-003)', () => {

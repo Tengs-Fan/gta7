@@ -1,7 +1,7 @@
 // Petrol and battery range are measured in real road metres, independent of
 // the city clock. An ordinary commute barely moves the gauge.
 import { Rng } from '../core/rng';
-import { energyStationAt, type EnergyStation } from '../world/energy';
+import { energyStationAt, marineStationAt, type EnergyStation } from '../world/energy';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Vehicle } from './entities';
 import type { Sim } from './sim';
@@ -16,7 +16,7 @@ export const LOW_ENERGY = 0.15;
 export const SERVICE_SPEED = 0.45;
 
 export function usesEnergy(kind: VehicleKind): boolean {
-  return VEHICLE_SPECS[kind].class !== 'boat' && STREETCAR_DOORS[kind] === undefined;
+  return !VEHICLE_SPECS[kind].boat?.oars && STREETCAR_DOORS[kind] === undefined;
 }
 
 export function canBeElectric(kind: VehicleKind): boolean {
@@ -25,6 +25,7 @@ export function canBeElectric(kind: VehicleKind): boolean {
 
 /** Repainting and garage upgrades do not change the tank or battery. */
 export function fullRange(v: Vehicle): number {
+  if (v.spec.class === 'boat') return v.spec.boat?.sails ? 90_000 : 45_000;
   if (v.spec.class === 'bike') return 78_000;
   if (v.kind === 'compact') return v.isElectric ? 93_000 : 101_000;
   if (v.kind === 'sports') return v.isElectric ? 85_000 : 80_000;
@@ -61,13 +62,17 @@ export function savedEnergy(raw: unknown): number {
   return typeof raw === 'number' && raw >= 0 && raw <= 1 ? raw : 1;
 }
 
+/** What the reserve supply still does (m/s): a boat creeps home on it. */
+const RESERVE = 12;
+const RESERVE_AFLOAT = 4;
+
 /** Released throttle at 12 m/s on the reserve supply. The driver keeps the
  * brakes and reverse, can climb away from a stop, and can coast downhill. */
 export function driveEnergy(v: Vehicle, dt: number, sim: Sim, slot: PlayerView): void {
   if (v.driver !== slot.character || !usesEnergy(v.kind) || !v.drivable) return;
   if (v.speed > 0.1 && !v.airborne) v.energy = Math.max(0, v.energy - v.speed * dt / fullRange(v));
   if (v.energy > 0 || sim.missions.active || sim.activities.jobOf(slot.id)) return;
-  if (v.forwardSpeed >= 0) v.controls.throttle *= Math.max(0, Math.min(0.6, (12 - v.forwardSpeed) / 5));
+  if (v.forwardSpeed >= 0) v.controls.throttle *= Math.max(0, Math.min(0.6, ((v.spec.class === 'boat' ? RESERVE_AFLOAT : RESERVE) - v.forwardSpeed) / 5));
 }
 
 export function gritsClosed(world: StaticWorld): boolean {
@@ -80,7 +85,7 @@ export function serviceStation(world: StaticWorld, slot: PlayerView): EnergyStat
   const v = p.vehicle;
   if (!v || p.state !== 'inVehicle' || v.driver !== p || slot.down || slot.controlLock > 0 ||
       !v.drivable || !usesEnergy(v.kind) || v.removed || v.burning || v.airborne || v.speed > SERVICE_SPEED) return;
-  const station = energyStationAt(v.pos.x, v.pos.z, world.layout.plan.name);
+  const station = v.spec.class === 'boat' ? marineStationAt(v.pos.x, v.pos.z, v.halfW, world.layout.plan.name) : energyStationAt(v.pos.x, v.pos.z, world.layout.plan.name);
   return station?.id === 'grits' && gritsClosed(world) ? undefined : station;
 }
 
@@ -89,7 +94,7 @@ export function serviceStation(world: StaticWorld, slot: PlayerView): EnergyStat
 export function energyOffer(v: Vehicle, money: number): { price: number; level: number; label: string } {
   const percent = energyPercent(v.energy);
   if (percent >= 100) return { price: 0, level: v.energy, label: v.isElectric ? 'Battery full' : 'Tank full' };
-  const cost = v.isElectric ? 28 : v.spec.class === 'bike' ? 18 : v.spec.mass >= 1800 ? 72 : 52;
+  const cost = v.isElectric ? 28 : v.spec.class === 'bike' || v.kind === 'jetski' ? 18 : v.spec.mass >= 1800 ? 72 : 52;
   const full = Math.ceil((100 - percent) * cost / 100);
   const price = Math.min(full, money);
   if (price === 0) {

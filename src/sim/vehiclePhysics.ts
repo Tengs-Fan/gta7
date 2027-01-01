@@ -62,6 +62,8 @@ const AIR_DRAG_SPEED = 35;
 
 export interface VehiclePhysicsHost {
   world: StaticWorld;
+  /** The wind (m/s, the way it blows), for the sails; none where left out. */
+  readonly wind?: { x: number; z: number };
   vehicles: Vehicle[];
   /**
    * `otherRammed`: `other` was closing in faster than `v`, i.e. it drove into `v` (not the other way round).

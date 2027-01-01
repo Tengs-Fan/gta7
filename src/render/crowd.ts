@@ -5462,6 +5462,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       vrot.multiply(S.rot.makeRotationY(climb.yaw));
       S.vleft.setFromMatrixColumn(vrot, 0);
       S.vfwd.setFromMatrixColumn(vrot, 2);
+    } else if (seat.yaw) {
+      vrot.multiply(S.rot.makeRotationY(seat.yaw));
+      S.vleft.setFromMatrixColumn(vrot, 0);
+      S.vfwd.setFromMatrixColumn(vrot, 2);
     }
     const rider = climb ?? seat;
     const P = S.pelvis.copy(rider.hip).applyMatrix4(frame);

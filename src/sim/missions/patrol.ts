@@ -27,7 +27,7 @@ const LOOKS_WITHIN = 80;
 /** How far the light carries (m). */
 const LAMP_REACH = 105;
 /** Over the water (m). */
-const LAMP_Y = 3.4;
+const LAMP_Y = 2.7;
 /** Lit for so long (s), and they have him. */
 const TO_SEE = 0.5;
 /** Then he has this long (s) to be out of their sight for HIDDEN_FOR s. */
@@ -74,7 +74,7 @@ export function harbourPatrol(m: MissionCtx, course: ReadonlyArray<readonly [num
   let dir: 1 | -1 = 1;
   const [x, z] = course[leg]!;
   const next = (leg + 1) % n;
-  const boat = m.spawnVehicle('speedboat', x, z, Math.atan2(course[next]![0] - x, course[next]![1] - z), 0xf2f4f6);
+  const boat = m.spawnVehicle('policeboat', x, z, Math.atan2(course[next]![0] - x, course[next]![1] - z));
   boat.pos.y = WATER_Y;
   m.addDriver(boat, 'mission', 'traffic');
   boat.ai = null;
@@ -114,6 +114,7 @@ export function harbourPatrol(m: MissionCtx, course: ReadonlyArray<readonly [num
       return;
     }
     t += dt;
+    boat.siren = st.sees !== null;
     // Round and round; or along its round to where he is, or was heard.
     const after = st.sees !== null || st.hears;
     const way = after ? towards(sound.x, sound.z) : 1;

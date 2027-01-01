@@ -394,14 +394,16 @@ export const CHASE_TARGET_Y = 0.75;
 const CHASE_PULL = 0.07;
 const CHASE_DROP = 0.25;
 export function chaseOffset(
-  spec: { readonly length: number; readonly height: number },
+  spec: { readonly length: number; readonly height: number; readonly boat?: { readonly sails?: number } },
   k: number,
   far: boolean,
   orbitPitch = 0,
   out = { back: 0, up: 0, pitch: 0 },
 ): { back: number; up: number; pitch: number } {
-  const dist = (3.7 + spec.length * 0.62) * (far ? 1.5 : 1) * (1 + CHASE_PULL * k);
-  const height = (1.0 + spec.height * 0.58) * (far ? 1.25 : 1) * (1 - CHASE_DROP * k);
+  // (Back and up from under the sails.)
+  const rig = spec.boat?.sails ? 1 : 0;
+  const dist = (3.7 + spec.length * 0.62 + 4 * rig) * (far ? 1.5 : 1) * (1 + CHASE_PULL * k);
+  const height = (1.0 + spec.height * 0.58 + 1.6 * rig) * (far ? 1.25 : 1) * (1 - CHASE_DROP * k);
   out.pitch = -0.08 + orbitPitch;
   out.back = Math.cos(out.pitch) * dist;
   // The longer boom gives back some height through its pitch.

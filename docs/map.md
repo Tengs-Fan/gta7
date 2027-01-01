@@ -67,7 +67,7 @@ The cells were picked where nothing else depends on the closed streets: no stree
 
 - **Hillcrest Cove** takes the north-west corner: two cells become sea, and the coast road turns round the water behind a sidewalk-wide quay.
   The Hillcrest Spray Shack moved one block east, out of the drowned cell.
-- **Port Basin** cuts into the docks from the south: two cells become a harbour basin, with a 20 m wharf along the docks' last street where the three cranes now stand, and four boats moored in it.
+- **Port Basin** cuts into the docks from the south: two cells become a harbour basin, with a 20 m wharf along the docks' last street where the three cranes now stand, and four boats at anchor in it.
 - **Cartier Canal** replaces Cartier St, running from the north coast to the south coast between Westside and Downtown.
   Every street crosses it on a bridge: the junction's box is the carriageway (a deck at road height, no signal), with a footway deck either side and a parapet along each footway's outer edge; each promenade has a footbridge along its seaward edge.
   Columns 2 and 3 give 11 m each to it, so every other road line stays where it was.
@@ -312,7 +312,10 @@ The HUD and the scanner name the plot you are in, or Les Collines County.
 Everything it places keeps 6 to 12 m off every road edge (`roadGap`), out of the vineyard's and the ranch's plots and north of z 80; its lanes begin on a road's edge and run clear of the carriageway from their third point, and no prop stands in water or on the beach.
 - **The dock** is two piers on the lake, drawn by the city's pier code with their pilings and counted among `layout.decks` (name `Lake Collines`, so the HUD names the dock as it names the water): a 34 m walkway out from the east shore of the bay along z -275, and a 6 by 22 m T-head across its end, both at the Marina's deck height (0.45 m, a metre and a half over the water), 17 m past the waterline where the lake is 3 to 5 m deep.
   Boats are stopped by a deck as they are at the Marina's piers, and the shelter bake leaves the dock as calm as the lake.
-  Two dinghies (the Puffin: one orange, one red) lie along the T-head's west side a metre off it, bow to the north (`lakeMoorings`, the Marina's streaming `MARINA_SYSTEM` fills them within 180 m of the player, as it fills the Marina's two); F on the head boards one.
+  Two dinghies (the Puffin: one orange, one red) lie along the T-head's west side a metre off it, bow to the north (`lakeMoorings`, the Marina's streaming `MARINA_SYSTEM` fills them within 180 m of the player, as it fills every mooring); F on the head boards one.
+  Every mooring of the map is listed by `moorings` in `src/sim/boats.ts`: a layout's 'boat' props say where the larger boats lie, drawn in alongside their piers, and the piers' free sides take the small ones.
+  Past 180 m `src/render/mooredFleet.ts` draws the far body of each, so a harbour across the bay is not empty.
+  Cartier Canal's bridges are decks about a metre over the water, too low for any boat, and raising them would mean ramps on every street that crosses it; only Cedar Narrows Bridge lets boats through.
   A dinghy cannot leave the lake: the lake is a hole in the land the sea never reaches, and its shore and the dock stop the hull as a beach stops a boat.
 - **The shore.** A gravel pull-out of 32 by 20 m by the dock's root with a 6 m lane to the loop's east side (dirt, drawn only), a 4 m lane along the cabins and another to the camp, picnic tables, the sign LAKE COLLINES: NO SWIMMING (WE MEAN IT) by the dock's root, an overturned rowboat on the beach, bollards, crates and fishing rods in holders on the dock, a swim ladder down its head's far end and a life ring on a post, and four log cabins on the north-east shore along a lane (`buildings` of district `country`, solid, each with a porch, a stone chimney and a lantern by its door).
   Reeds stand in the shallows in nine beds round the shore (about 600 clumps drawn as blades and cattails, swaying on the props' wind), and ducks and loons swim on the water (drawn only; the loons dive when the camera comes within 26 m).

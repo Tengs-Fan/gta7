@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Packs the boats built by build.py into src/assets and lists them in the manifest and LICENSES-ASSETS.md:
-//   blender -b --factory-startup -P scripts/assets/boats/build.py -- <raw dir> speedboat,dinghy,cruiser
-//   node scripts/assets/boats/add.mjs <raw dir> speedboat,dinghy,cruiser
+//   blender -b --factory-startup -P scripts/assets/boats/build.py -- <raw dir> speedboat,dinghy,cruiser,sloop,lobster,jetski,rowboat,policeboat
+//   node scripts/assets/boats/add.mjs <raw dir> speedboat,dinghy,cruiser,sloop,lobster,jetski,rowboat,policeboat
 // Two levels, near and far, each of a left half (the game mirrors it) and what stands across the middle, one primitive a
 // finish; the first texture coordinate is how open the point is to the sky (build.py's shade), the second unused.
 import fs from 'node:fs';
@@ -14,7 +14,8 @@ import { compact, faced, join, quantized, skinLevel, weld } from '../cars/pack.m
 import { OUT_DIR, ROOT, readSources } from '../lib.mjs';
 import { writeLicenses } from '../licenses.mjs';
 
-const SPAN = 8;
+/** Positions are stored as shares of this (m): a sailing boat's mast reaches past the others'. */
+const SPANS = { sloop: 16 };
 /** Per level: how far the simplified skin may lie from the built one (m), its normals' weight, the pieces it has. */
 const LEVELS = [
   { error: 0.0022, normal: 0.03, open: 0.012, lod: 0, merge: {} },
@@ -35,6 +36,7 @@ for (const kind of kinds.split(',')) {
     const [at, len, type] = head.arrays[n];
     return new (type === 'f' ? Float32Array : Uint32Array)(bin, at, len);
   };
+  const SPAN = SPANS[kind] ?? 8;
   const doc = new Document();
   doc.createExtension(KHRMeshQuantization).setRequired(true);
   const buffer = doc.createBuffer();

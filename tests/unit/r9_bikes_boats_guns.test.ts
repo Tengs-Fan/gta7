@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { bikeModel, headFrame, TREAD } from '../../src/render/bikeModels';
-import { boatModel, mooredBoatGeometry } from '../../src/render/boatModels';
+import { boatModel } from '../../src/render/boatModels';
 import { makeTwoBone, solveTwoBone } from '../../src/render/gait';
 import { partsOf, triangles } from '../../src/render/shapeKit';
 import { ThrowView } from '../../src/render/throwView';
@@ -804,8 +804,8 @@ describe('boats: hull, waterline, seats and helm where they were', () => {
     near(v(m.sternLamp.at), p.stern, tol, `${kind} stern lamp`);
   });
 
-  /** Each boat's triangles now (the pass took the speedboat from 5,575 to 5,967 and the moored cruiser from 3,147 to 3,447; the boot stripe's rows through the chine added 100 and 142). */
-  const NOW: Record<string, number> = { speedboat: 6067, dinghy: 5831, cruiser: 3589 };
+  /** Each boat's triangles now (the pass took the speedboat from 5,575 to 5,967; the boot stripe's rows through the chine added 100). */
+  const NOW: Record<string, number> = { speedboat: 6067, dinghy: 5831 };
 
   it.each(Object.keys(PINS))('the %s: within 2%% of the triangles it has now', (kind) => {
     const m = boatModel(kind as VehicleKind);
@@ -815,13 +815,6 @@ describe('boats: hull, waterline, seats and helm where they were', () => {
     expect(total).toBeGreaterThanOrEqual(Math.floor(NOW[kind]! * 0.9));
   });
 
-  it('the moored cruiser: within 2% of the triangles it has now', () => {
-    const g = mooredBoatGeometry();
-    const total = triangles(g.painted) + triangles(g.fittings);
-    console.log(`[r9] moored cruiser: 3147 -> ${total} triangles`);
-    expect(total).toBeLessThanOrEqual(Math.floor(NOW.cruiser! * 1.02));
-    expect(total).toBeGreaterThanOrEqual(Math.floor(NOW.cruiser! * 0.9));
-  });
 });
 
 describe('boats: the stripes stand proud of the skin they are laid on', () => {
@@ -862,17 +855,6 @@ describe('boats: the stripes stand proud of the skin they are laid on', () => {
     }
   });
 
-  it('the moored cruiser: the same', () => {
-    const c = mooredBoatGeometry();
-    const skin = [...tris(c.painted), ...tris(c.fittings, 'bottom')];
-    for (const name of ['sheerStripe', 'bootStripe']) {
-      const r = leastProud(tris(c.fittings, name), skin);
-      expect(r.samples, name).toBeGreaterThan(500);
-      expect(r.least, `${name} least height off the skin, ${(r.least * 1000).toFixed(1)} mm`).toBeGreaterThanOrEqual(0.0005);
-      expect(r.most, `${name} most height off the skin, ${(r.most * 1000).toFixed(1)} mm`).toBeLessThanOrEqual(0.015);
-    }
-  });
-
   /** Vertices lying within 2 mm of the inside of a triangle's edge they are not on: where two runs of quads meet with a gap. */
   const crackVertices = (g: THREE.BufferGeometry, name: string): string[] => {
     const all = tris(g, name);
@@ -898,10 +880,7 @@ describe('boats: the stripes stand proud of the skin they are laid on', () => {
 
   it('the stripes have no cracks: no vertex lies within 2 mm of the inside of another triangle\'s edge', () => {
     const m = boatModel('speedboat');
-    const c = mooredBoatGeometry();
-    for (const [g, name] of [[m.fittings, 'bootStripe'], [c.fittings, 'bootStripe'], [m.fittings, 'sheerStripe'], [c.fittings, 'sheerStripe']] as const) {
-      expect(crackVertices(g, name), name).toEqual([]);
-    }
+    for (const name of ['bootStripe', 'sheerStripe']) expect(crackVertices(m.fittings, name), name).toEqual([]);
   });
 });
 
@@ -928,11 +907,8 @@ describe('every new mesh has sound normals', () => {
     for (const [name, g] of Object.entries({ painted: m.painted, frame: m.frame, steer: m.steer, tyre: m.tyre, frontRim: m.frontRim, rearRim: m.rearRim, shadow: m.shadow })) expect(badNormals(g), name).toBe(0);
   });
 
-  it.each(['speedboat', 'dinghy'] as const)('the %s and the moored cruiser', (kind) => {
+  it.each(['speedboat', 'dinghy'] as const)('the %s', (kind) => {
     const m = boatModel(kind);
     for (const [name, g] of Object.entries({ painted: m.painted, fittings: m.fittings, glass: m.glass, shadow: m.shadow })) if (g) expect(badNormals(g), name).toBe(0);
-    const c = mooredBoatGeometry();
-    expect(badNormals(c.painted)).toBe(0);
-    expect(badNormals(c.fittings)).toBe(0);
   });
 });

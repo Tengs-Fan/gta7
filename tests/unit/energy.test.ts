@@ -89,8 +89,8 @@ describe('road range', () => {
     expect(v.controls.throttle).toBe(1);
   });
 
-  it('leaves boats and streetcars alone', () => {
-    for (const kind of ['speedboat', 'dinghy', 'streetcar', 'streetcarmid', 'streetcarrear'] as const) expect(usesEnergy(kind)).toBe(false);
+  it('leaves rowing boats and streetcars alone', () => {
+    for (const kind of ['rowboat', 'streetcar', 'streetcarmid', 'streetcarrear'] as const) expect(usesEnergy(kind)).toBe(false);
   });
 });
 

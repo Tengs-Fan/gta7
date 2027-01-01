@@ -5,7 +5,7 @@ import { clamp, lerp, moveAngleTowards, moveTowards, smoothstep, wrapAngle } fro
 import { WATER_Y } from '../world/constants';
 import { throwDamage } from './bikes';
 import { SWIM_SPEED } from './characterPhysics';
-import { BOARD_REACH, BOARD_RISE, boatBoardProgress, entryRoute, entryRouteClear, entryWorld, findEnterable, type EntryPoint } from './entry';
+import { BOARD_REACH, BOARD_RISE, boatBoardProgress, entryRoute, entryRouteClear, entryWorld, findEnterable, stepAcross, stolenBoat, type EntryPoint } from './entry';
 import type { Character, Vehicle } from './entities';
 import { driveEnergy } from './energy';
 import { BUS_DOOR } from './streetLife';
@@ -416,11 +416,13 @@ export class PlayerController {
       // The car is the player's now: police, traffic and parking systems let go of it.
       // Only taking a cruiser from the police is a theft, not getting back into it later.
       const fromPolice = v.owner === 'police';
+      const stolen = stolenBoat(v);
       if (v.owner !== 'mission') v.owner = 'none';
       v.controls.handbrake = false;
       if (!v.usedByPlayer) this.p.progress.stats.carsStolen++;
       v.usedByPlayer = true;
-      if (fromPolice) this.p.wanted.crime('stealPoliceCar', v.pos.x, v.pos.z, this.p);
+      if (fromPolice || (stolen && v.spec.police)) this.p.wanted.crime('stealPoliceCar', v.pos.x, v.pos.z, this.p);
+      else if (stolen) this.p.wanted.crime('boatTheft', v.pos.x, v.pos.z, this.p);
       this.lastVehicle = v;
       this.exitPending = false;
       p.enterTarget = null;
@@ -552,6 +554,20 @@ export class PlayerController {
     if (!v) return false;
     const passenger = v.cedarLoop && v.passengers[0] === p;
     const spot = this.findExitSpot(v) ?? (bail ? this.doorPos(v) : null);
+    // Out on the water with another boat alongside: across to that one rather than over the side.
+    const next = bail ? null : stepAcross(sim.world, sim.vehicles, v);
+    if (next) {
+      sim.unseat(p);
+      p.pos.x = next.x;
+      p.pos.z = next.z;
+      p.pos.y = v.pos.y + 0.6;
+      p.heading = v.heading;
+      v.controls.throttle = v.controls.brake = v.controls.steer = 0;
+      this.exitPending = false;
+      sim.events.emit('vehicleExit', { vehicle: v, character: p });
+      this.beginEnter(p, next.boat);
+      return true;
+    }
     if (!spot) {
       sim.events.emit('message', { text: 'No room to get out here.', duration: 2, ...this.p.tag });
       this.exitPending = false;

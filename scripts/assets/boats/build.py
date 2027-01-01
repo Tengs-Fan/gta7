@@ -102,4 +102,6 @@ for kind in args[1].split(','):
         json.dump(head, f)
     with open(os.path.join(out, f'{kind}.bin'), 'wb') as f:
         f.write(b''.join(blob))
+    if getattr(b, 'line', None) is not None:       # for render/boatModels.ts: the skin's half breadth on the water, stern to stem
+        print(kind, 'waterline', ' '.join(f'[{z:.2f}, {x:.3f}],' for z, x in b.line))
     print(kind, f'done {time.time() - t0:.1f} s', flush=True)

@@ -14,14 +14,10 @@ import { GameRenderer } from '../../src/render/renderer';
 import type { VehicleViewPool } from '../../src/render/vehicleView';
 import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 import type { Sim } from '../../src/sim/sim';
-import { makeContact, obbVsAabb, type OBB } from '../../src/core/collision';
-import { vehicleObb } from '../../src/sim/vehiclePhysics';
 import { WATER_Y } from '../../src/world/constants';
-import type { StaticCollider } from '../../src/world/colliders';
-import { FLOAT_FEET, type StaticWorld } from '../../src/world/staticWorld';
+import type { StaticWorld } from '../../src/world/staticWorld';
 import { riseAt } from '../../src/world/terrain';
-import { SWIM_FLOAT } from '../../src/sim/characterPhysics';
-import { input, makeSim, placeInCar, step, teleport, world } from './helpers';
+import { makeSim, world } from './helpers';
 
 vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
@@ -333,73 +329,6 @@ describe('effects', () => {
     // A wheel's next point starts a new mark instead of joining the old session's.
     R.effects.skids.add('1:l', p.x + 3.2, p.y, p.z + 4, R.time);
     expect(Array.from(fx.skids.birth).filter((t) => t > R.time - 40).length).toBe(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// The moored marina boats are solid
-
-describe('marina boats', () => {
-  const boats = () => world().layout.props.map((p, i) => ({ p, i })).filter(({ p }) => p.kind === 'boat');
-  const boatBoxes = (): StaticCollider[] => world().grid.colliders.filter((c) => c.tag === 'boat');
-
-  it('every boat has a hull and a cabin box where the boat is drawn, and they block sight', () => {
-    const W = world();
-    // The Marina's three and Port Basin's four.
-    expect(boats().length).toBe(7);
-    for (const { p, i } of boats()) {
-      expect(W.propColliders[i]).toBeGreaterThanOrEqual(0);
-      const mine = boatBoxes().filter((c) => c.cx > p.x - 8 && c.cx < p.x + 8 && c.cz > p.z - 8 && c.cz < p.z + 8);
-      expect(mine.length).toBe(2);
-      const [hull, cabin] = mine[0]!.y1 < mine[1]!.y1 ? [mine[0]!, mine[1]!] : [mine[1]!, mine[0]!];
-      // The hull drawn by PropsView.buildBoat: 2.6 m wide, 12 m long, its bow to the north; deck at p.y + 1.2.
-      expect(hull.minX).toBeCloseTo(p.x - 1.3, 6);
-      expect(hull.maxX).toBeCloseTo(p.x + 1.3, 6);
-      expect(hull.minZ).toBeCloseTo(p.z - 7, 6);
-      expect(hull.maxZ).toBeCloseTo(p.z + 5, 6);
-      expect(hull.y0).toBeLessThan(WATER_Y - 1.3); // a swimmer's whole band
-      expect(hull.y1).toBeCloseTo(p.y + 1.2, 6);
-      expect(cabin.maxX - cabin.minX).toBeCloseTo(2, 6);
-      expect(cabin.maxZ - cabin.minZ).toBeCloseTo(3.4, 6);
-      expect(cabin.y1).toBeCloseTo(p.y + 2.5, 6);
-      // Shots, the camera and line of sight stop at the hull and at the cabin.
-      expect(W.lineOfSight(p.x - 4, p.y + 0.6, p.z + 3, p.x + 4, p.y + 0.6, p.z + 3)).toBe(false);
-      expect(W.lineOfSight(p.x - 4, p.y + 2, p.z, p.x + 4, p.y + 2, p.z)).toBe(false);
-      // Nobody is put inside one (getting out of a car into the water, respawns, spawns), over shallow
-      // or deep water: a body there floats at the swimming height.
-      expect(W.isFree(p.x, p.z, 0.4, true)).toBe(false);
-      expect(W.isFree(p.x + 1.8, p.z, 0.4, true)).toBe(true);
-    }
-    expect(FLOAT_FEET).toBe(SWIM_FLOAT);
-  });
-
-  it('a swimmer pushing against a hull stops at its side', () => {
-    const sim = makeSim({ world: world() });
-    const boat = boats()[0]!.p;
-    teleport(sim, boat.x - 2.7, boat.z);
-    step(sim, 0.5);
-    expect(sim.player.state).toBe('swimming');
-    step(sim, 4, input({ moveZ: 1, cameraYaw: Math.PI / 2 }));
-    expect(sim.player.pos.x + sim.player.radius).toBeLessThan(boat.x - 1.3 + 0.05);
-    expect(Math.abs(sim.player.pos.z - boat.z)).toBeLessThan(1);
-  });
-
-  it('a car driven off the finger pier into the hull does not sink through it', () => {
-    const sim = makeSim({ world: world() });
-    const boat = boats()[0]!.p;
-    const v = sim.spawnVehicle('sedan', boat.x - 6.5, boat.z, Math.PI / 2);
-    placeInCar(sim, v);
-    // The hull as drawn (see the first test), from the waterline up to the deck.
-    const hull = { minX: boat.x - 1.3, maxX: boat.x + 1.3, minZ: boat.z - 7, maxZ: boat.z + 5, y0: WATER_Y, y1: boat.y + 1.2 };
-    const obb: OBB = { x: 0, z: 0, hw: 0, hl: 0, h: 0 };
-    const ct = makeContact();
-    let worst = 0;
-    for (let f = 0; f < 240; f++) {
-      step(sim, 1 / 60, input({ throttle: f < 27 ? 1 : 0 }));
-      if (v.pos.y + 0.25 > hull.y1 || v.pos.y + v.spec.height < hull.y0) continue;
-      if (obbVsAabb(vehicleObb(v, obb), hull, ct)) worst = Math.max(worst, ct.depth);
-    }
-    expect(worst, 'deepest overlap of the car and the hull (m)').toBeLessThan(0.15);
   });
 });
 

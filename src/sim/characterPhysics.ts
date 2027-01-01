@@ -274,7 +274,7 @@ export function collideCharactersVehicles(chars: Character[], vehicles: Vehicle[
       const approach = vpx * contact.nx + vpz * contact.nz;
       const vn = c.vel.x * contact.nx + c.vel.z * contact.nz;
       const rel = approach - vn;
-      if (approach > 4.5 && rel > 4.5 && (c.state === 'normal' || boarding)) {
+      if (approach > 4.5 && rel > 4.5 && (c.state === 'normal' || boarding || c.state === 'swimming')) {
         host.onCharacterHitByVehicle(c, v, rel, contact.nx, contact.nz);
       } else if (c.state === 'knocked' && approach > 6 && rel > 6) {
         host.onCharacterHitByVehicle(c, v, rel, contact.nx, contact.nz);

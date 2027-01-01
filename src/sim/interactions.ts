@@ -37,7 +37,7 @@ import { rescueOffer } from './missions/fourOClock';
 import { LodgeService } from './kestrelLodge';
 import { auroraVisible } from './clock';
 import { Orbit } from './orbit';
-import { canTakeVehicle, enterPromptFor } from './entry';
+import { acrossPrompt, canTakeVehicle, enterPromptFor } from './entry';
 import { epitaphMarkers, readEpitaph } from './epitaphs';
 import { cowMarkers, cowPrompt, tipCow } from './farms';
 import { homeMarkers, homePrompt, useHome, type HomeSpot } from './home';
@@ -371,7 +371,7 @@ export class Interactions {
   private enterPrompt(slot: PlayerView): string | null {
     const p = slot.character;
     // The controller ignores every key while control is locked (a ride on AzurLink, a countdown).
-    if (!canTakeVehicle(slot)) return null;
+    if (!canTakeVehicle(slot)) return acrossPrompt(this.sim.world, this.sim.vehicles, slot);
     const cab = cabTakesEnter(this.sim, slot);
     if (cab) return `Press F to get in the ${cab.spec.name}`;
     const v = this.sim.resolveSlot(slot.id)!.ctl.findEnterable(p, p.state === 'swimming');

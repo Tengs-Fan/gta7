@@ -16,6 +16,7 @@ export const DISPATCH_MAX_WAIT = 4;
 export const CRIME_PHRASES: Readonly<Record<CrimeType, string>> = {
   carjack: 'a carjacking',
   stealPoliceCar: 'a stolen police cruiser',
+  boatTheft: 'a stolen boat',
   hitPed: 'a hit-and-run',
   assault: 'an assault',
   assaultCop: 'an assault on an officer',

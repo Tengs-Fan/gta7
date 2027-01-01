@@ -1,9 +1,9 @@
 // Boats (class 'boat'): they float at WATER_Y, push with a propeller and steer with a rudder that needs way on, and
 // run aground where the water gets shallower than their draft (beaches, quays, the piers, which are decks over the
 // water). The sim's sea is flat: the waves drawn on it are presentation only (render/boatView.ts bobs the hull on
-// them), so a boat's simulated height never depends on the sea state.
+// them), so a boat's simulated height never depends on the sea state. Under sail it takes the wind from sim/weather.ts.
 
-import { clamp, moveTowards, wrapAngle } from '../core/math';
+import { clamp, moveTowards, smoothstep, wrapAngle } from '../core/math';
 import { WATER_Y } from '../world/constants';
 import type { StaticWorld } from '../world/staticWorld';
 import type { Vehicle } from './entities';
@@ -25,6 +25,29 @@ const BEACHED = 0.5;
 /** A boat that is fast works itself off at this speed (m/s), towards the deepest water this far (m) off. */
 const OFF_SPEED = 0.8;
 const OFF_LOOK = 0.7;
+
+/** What its sails are set for (m/s): a wind of this much drives a sailing boat with all its `sails`, up to this speed on top of its engine's. */
+const FRESH = 6;
+const SAIL_SPEED = 5;
+
+/**
+ * What the wind (m/s, the way it blows) does for a sailing boat heading along (fx, fz), 0..1: nothing within some 40 degrees of its eye, most
+ * across it, less right before it. To whole metres a second, so a client whose weather came over the wire feels the same.
+ */
+export function sailDrive(wind: { x: number; z: number }, fx: number, fz: number): number {
+  const wx = Math.round(wind.x);
+  const wz = Math.round(wind.z);
+  const w = Math.hypot(wx, wz);
+  if (w < 1) return 0;
+  const along = (fx * wx + fz * wz) / w;
+  return Math.min(1, w / FRESH) * smoothstep(-0.85, -0.4, along) * (1 - 0.35 * smoothstep(0.55, 1, along));
+}
+
+/** Whether its mast would meet a bridge at (x, z): the deck is under its head. */
+function mastBlocked(v: Vehicle, world: StaticWorld, x: number, z: number): boolean {
+  const mast = v.spec.boat?.mast;
+  return mast !== undefined && world.waterDepth(x, z, WATER_Y + mast) < 0;
+}
 
 /** Points of the hull checked for depth, in half lengths along and half widths across: bow, stern, corners, sides. */
 const ALONG = [1, 0.7, 0.7, -1, -1, 0, 0, 0];
@@ -66,6 +89,13 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
   const oldX = v.pos.x;
   const oldZ = v.pos.z;
   const oldH = v.heading;
+  if (!v.driver && v.vel.x === 0 && v.vel.z === 0 && v.angVel === 0 && v.pos.y === WATER_Y && throttle < 0.01 && brake < 0.01) {
+    // Lying at its mooring: nothing moves it until something does.
+    v.pitch = 0;
+    v.roll = 0;
+    updateDerived(v, dt, 0);
+    return;
+  }
   if (!afloatAt(v, world, oldX, oldZ)) {
     // On land (placed there, or a beach): it sits where it is.
     v.vel.x = 0;
@@ -86,7 +116,7 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
   // thrust still swings the boat a little.
   const way = clamp(Math.abs(vF) / STEERAGE, 0, 1);
   const turnRate = s.boat?.turnRate ?? 0.8;
-  const yawTarget = -v.steer * turnRate * (way * Math.sign(vF || 1) + (1 - way) * PIVOT * Math.max(throttle, brake));
+  const yawTarget = -v.steer * turnRate * (way * Math.sign(vF || 1) + (1 - way) * PIVOT * (s.boat?.oars ? 1.6 : Math.max(throttle, brake)));
   v.angVel += (yawTarget - v.angVel) * Math.min(1, 2.5 * dt);
   v.heading = wrapAngle(v.heading + v.angVel * dt);
   if (hullBlocked(v, world, oldX, oldZ, oldH, oldX, oldZ, v.heading, draft)) {
@@ -113,6 +143,10 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
     }
   }
   if (v.burning) accel *= 0.7;
+  if (s.boat?.sails && host.wind && throttle > 0.01) {
+    const most = s.maxSpeed + SAIL_SPEED;
+    accel += throttle * s.boat.sails * sailDrive(host.wind, fx, fz) * Math.max(0, 1 - (Math.max(0, vF) / most) ** 2);
+  }
   vF += accel * dt;
   // Shallowing water drags at a hull heading into it (not at one backing out of it).
   const here = hullDepth(v, world, v.pos.x, v.pos.z, v.heading);
@@ -129,7 +163,7 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
 
   let nx = v.pos.x + v.vel.x * dt;
   let nz = v.pos.z + v.vel.z * dt;
-  if (hullBlocked(v, world, oldX, oldZ, v.heading, nx, nz, v.heading, draft)) {
+  if (hullBlocked(v, world, oldX, oldZ, v.heading, nx, nz, v.heading, draft) || mastBlocked(v, world, nx, nz)) {
     // Aground, or against a quay or a pier: it stops there, and can back off into deeper water.
     const sp = Math.hypot(v.vel.x, v.vel.z);
     if (sp > 4) host.onVehicleImpact(v, null, sp * 0.5, oldX + (v.vel.x / sp) * v.halfL, oldZ + (v.vel.z / sp) * v.halfL);

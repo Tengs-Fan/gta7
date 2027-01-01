@@ -10,7 +10,7 @@ import { places } from '../sim/activities/places';
 import { MP_NO_REGATTA } from '../sim/activities/regatta';
 import { streetRunCourses } from '../sim/activities/streetRun';
 import { bankMarkers, MP_NO_BANK } from '../sim/bank';
-import { canTakeVehicle, enterPromptFor } from '../sim/entry';
+import { acrossPrompt, canTakeVehicle, enterPromptFor } from '../sim/entry';
 import type { Vehicle } from '../sim/entities';
 import { gunCounter, monorailMarker, MP_NO_EXPORT, MP_NO_PROPERTY, MP_NO_SAVE, type Marker } from '../sim/interactions';
 import { servicePrompt } from '../sim/energy';
@@ -71,7 +71,7 @@ function markersOf(world: StaticWorld): Marker[] {
  * predicts it (`Mirror.takeable`), and the prompt words it as the single-player game does. A marker's reason comes
  * first, except a race start's on foot: F beside a vehicle is offered before T (which opens the race from on foot too).
  */
-export function multiplayerInteractions(world: StaticWorld, takeable: () => Vehicle | null): InteractionsView {
+export function multiplayerInteractions(world: StaticWorld, takeable: () => Vehicle | null, vehicles: () => readonly Vehicle[] = () => []): InteractionsView {
   const markers = markersOf(world);
   const current = (slot: PlayerView): Marker | null => {
     const p = slot.character;
@@ -86,7 +86,8 @@ export function multiplayerInteractions(world: StaticWorld, takeable: () => Vehi
   };
   const vehiclePrompt = (slot: PlayerView): string | null => {
     // A watcher has no controls to press F with.
-    if (!canTakeVehicle(slot) || (slot.slot ?? 0) < 0) return null;
+    if ((slot.slot ?? 0) < 0) return null;
+    if (!canTakeVehicle(slot)) return acrossPrompt(world, vehicles(), slot);
     const v = takeable();
     return v ? enterPromptFor(v) : null;
   };

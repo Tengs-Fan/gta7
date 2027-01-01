@@ -84,15 +84,6 @@ import { sightFloor } from './sights';
 export const GARAGE_ROOF = 0.4;
 export const GARAGE_EAVE = 0.3;
 
-/**
- * A moored boat as render/props.ts buildBoat draws it, in its own frame (x along the hull, bow at +x;
- * the boat is turned rot + PI/2 about Y): the hull's and the cabin's footprints, and the deck and cabin
- * roof heights above the prop's y.
- */
-export const BOAT_HULL = { x0: -5, x1: 7, z0: -1.3, z1: 1.3 };
-export const BOAT_CABIN = { x0: -2.2, x1: 1.2, z0: -1, z1: 1 };
-export const BOAT_DECK = 1.2;
-export const BOAT_ROOF = 2.5;
 /** How far under the surface a body floats in deep water: its feet (sim/characterPhysics SWIM_FLOAT). */
 export const FLOAT_FEET = 1.3;
 /**
@@ -505,13 +496,9 @@ export class StaticWorld {
         g.addCircle(p.x - ox, p.z - oz, 0.35, p.y, p.y + 9, 'pillar');
         return g.addCircle(p.x + ox, p.z + oz, 0.35, p.y, p.y + 9, 'pillar').id;
       }
-      case 'boat': {
-        // The hull up to its deck, from below the swimmers' collision band, and the cabin on top: two
-        // boxes rather than one up to the cabin roof, which would stand an invisible wall over the low
-        // deck. Both are solid for sight, so shots, the camera and line of sight stop at a moored boat.
-        this.addBoatBox(p, BOAT_HULL, WATER_Y - 1.5, p.y + BOAT_DECK);
-        return this.addBoatBox(p, BOAT_CABIN, p.y + BOAT_DECK, p.y + BOAT_ROOF).id;
-      }
+      case 'boat':
+        // A mooring: the boat in it is a vehicle (sim/boats.ts).
+        return -1;
       case 'corn':
         // Not solid for sight (isSolidForSight): the police lose a target in the rows by the cover rule (coverAt).
         return this.addPropBox(p, p.w / 2, p.d / 2, p.y + p.h, 'crop', i, true);
@@ -564,33 +551,6 @@ export class StaticWorld {
       default:
         return -1;
     }
-  }
-
-  /**
-   * A box of a moored boat (`r` in the boat's own frame, as render/props.ts buildBoat draws it) between
-   * heights y0 and y1: turned by rot + PI/2 about Y; on the grid, where every boat lies along Z, the world-axis
-   * box that makes.
-   */
-  private addBoatBox(p: Prop, r: { x0: number; x1: number; z0: number; z1: number }, y0: number, y1: number): StaticCollider {
-    const a = p.rot + Math.PI / 2;
-    if (this.layout.shape) return this.grid.addPlanBox(frameAt(0, 0, p.x, p.z, a), mkRect(r.x0, r.z0, r.x1, r.z1), y0, y1, 'boat');
-    const cos = Math.cos(a);
-    const sin = Math.sin(a);
-    let minX = Infinity;
-    let minZ = Infinity;
-    let maxX = -Infinity;
-    let maxZ = -Infinity;
-    for (const lx of [r.x0, r.x1]) {
-      for (const lz of [r.z0, r.z1]) {
-        const x = p.x + lx * cos + lz * sin;
-        const z = p.z - lx * sin + lz * cos;
-        minX = Math.min(minX, x);
-        maxX = Math.max(maxX, x);
-        minZ = Math.min(minZ, z);
-        maxZ = Math.max(maxZ, z);
-      }
-    }
-    return this.grid.addBox(minX, minZ, maxX, maxZ, y0, y1, 'boat');
   }
 
   get bounds() {

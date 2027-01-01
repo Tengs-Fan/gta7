@@ -10,6 +10,8 @@ import type { Sim } from './sim';
 export type CrimeType =
   | 'carjack'
   | 'stealPoliceCar'
+  /** Somebody's own boat, taken from its mooring. */
+  | 'boatTheft'
   | 'hitPed'
   | 'assault'
   | 'assaultCop'
@@ -34,6 +36,7 @@ interface CrimeDef {
 export const CRIMES: Readonly<Record<CrimeType, CrimeDef>> = {
   carjack: { heat: 70, witness: 'cop', minLevel: 1 },
   stealPoliceCar: { heat: 300, witness: 'none', minLevel: 2 },
+  boatTheft: { heat: 50, witness: 'cop', minLevel: 1 },
   hitPed: { heat: 50, witness: 'cop', minLevel: 1 },
   assault: { heat: 40, witness: 'cop', minLevel: 1 },
   assaultCop: { heat: 70, witness: 'none', minLevel: 1 },

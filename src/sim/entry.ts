@@ -148,8 +148,10 @@ export function findEnterable(host: EntryHost, p: Character, swimming = false): 
       if (d > 12 || Math.abs(v.pos.y - p.pos.y) > BOARD_RISE) continue;
       vehicleObb(v, obb);
       if (!circleVsObb(p.pos.x, p.pos.z, BOARD_REACH, obb, contact)) continue;
-      if (d < bd) {
-        bd = d;
+      // (By how near its side is, as a short hull can lie beside the middle of a long one.)
+      const near = v.halfW + BOARD_REACH - contact.depth;
+      if (near < bd) {
+        bd = near;
         best = v;
       }
       continue;
@@ -170,6 +172,52 @@ export function findEnterable(host: EntryHost, p: Character, swimming = false): 
   return best;
 }
 
+/** How far apart (m) two hulls may lie for a step from one to the other. */
+const STEP_ACROSS = 1.8;
+const ALONG = [1, 0.6, 0.2, -0.2, -0.6, -1];
+
+/**
+ * The free boat lying alongside boat `v`, which whoever drives it can step across to, and where on his own gunwale he stands
+ * for it; null where there is none within STEP_ACROSS.
+ */
+export function boatAlongside(vehicles: readonly Vehicle[], v: Vehicle): { boat: Vehicle; x: number; z: number } | null {
+  let best: { boat: Vehicle; x: number; z: number } | null = null;
+  let deepest = 0;
+  const fx = Math.sin(v.heading);
+  const fz = Math.cos(v.heading);
+  for (const o of vehicles) {
+    if (o === v || o.spec.class !== 'boat' || o.removed || !o.drivable || o.driver || o.speed > 1.5) continue;
+    if (Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z) > v.halfL + o.halfL + STEP_ACROSS) continue;
+    vehicleObb(o, obb);
+    for (const a of ALONG) for (const side of [1, -1]) {
+      const x = v.pos.x + fx * a * v.halfL + fz * side * v.halfW;
+      const z = v.pos.z + fz * a * v.halfL - fx * side * v.halfW;
+      if (!circleVsObb(x, z, STEP_ACROSS, obb, contact) || contact.depth <= deepest) continue;
+      deepest = contact.depth;
+      best = { boat: o, x, z };
+    }
+  }
+  return best;
+}
+
+/** The boat F takes whoever drives `v` across to, out on the water: one alongside, with no pier or beach beside him to step onto instead. */
+export function stepAcross(world: EntryWorld, vehicles: readonly Vehicle[], v: Vehicle): ReturnType<typeof boatAlongside> {
+  if (v.spec.class !== 'boat' || v.speed >= 1.5) return null;
+  for (const side of [1, -1]) {
+    const edge = entryWorld(v, { x: side * (v.halfW + 0.9), z: 0 });
+    if (world.groundHeight(edge.x, edge.z, v.pos.y) >= WATER_Y) return null;
+  }
+  return boatAlongside(vehicles, v);
+}
+
+/** What F does in the boat he drives, where it is not simply getting off. */
+export function acrossPrompt(world: EntryWorld, vehicles: readonly Vehicle[], slot: PlayerView): string | null {
+  const v = slot.character.vehicle;
+  if (!v || v.driver !== slot.character || slot.down || slot.controlLock > 0) return null;
+  const next = stepAcross(world, vehicles, v)?.boat;
+  return next ? `Press F to ${stolenBoat(next) ? 'steal' : 'step across to'} the ${next.spec.name}` : null;
+}
+
 /** The rear sections of a streetcar are for riding: while it stands, somebody drives it and there is a seat. */
 function rideable(host: EntryHost, v: Vehicle): boolean {
   const front = streetcarFront(v);
@@ -181,6 +229,11 @@ export function canTakeVehicle(slot: PlayerView): boolean {
   return slot.character.onFoot && !slot.down && slot.controlLock <= 0;
 }
 
+/** Whether taking `v` from its mooring is a theft: somebody's own, or the police's. The boats for hire are free to take. */
+export function stolenBoat(v: Vehicle): boolean {
+  return v.owner === 'moored' && !v.driver && (v.spec.police || v.spec.boat?.owned === true);
+}
+
 /**
  * What F does on foot beside `v`, which findEnterable picked: one with someone at the wheel is a carjacking, an empty
  * police vehicle a theft.
@@ -190,7 +243,7 @@ export function enterPromptFor(v: Vehicle): string {
   const name = v.spec.name;
   if (isTrailer(v)) return `Press F to ride the ${name}`;
   if (v.driver) return `Press F to carjack the ${name}`;
-  if (v.spec.class === 'boat') return `Press F to board the ${name}`;
+  if (v.spec.class === 'boat') return `Press F to ${stolenBoat(v) ? 'steal' : 'board'} the ${name}`;
   if (v.spec.class === 'bike') return `Press F to get on the ${name}`;
   // The controller's own test for the theft: a cruiser the police still own (one left at a roadblock), not one he has taken and left.
   if (v.owner === 'police') return `Press F to steal the ${name}`;

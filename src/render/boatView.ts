@@ -11,11 +11,12 @@
 import * as THREE from 'three';
 import { damp, smoothstep } from '../core/math';
 import type { Vehicle } from '../sim/entities';
-import { lampsLit } from '../sim/lamps';
+import { LAMPS_DARK, lampsLit } from '../sim/lamps';
 import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { WATER_Y } from '../world/constants';
 import { boatBody, type BoatLevel } from './boatBodies';
 import { boatModel, type BoatLamp, type BoatModel } from './boatModels';
+import { Oars, SailRig } from './boatRig';
 import { HEAD_COOL, type LampGlow } from './lightSprites';
 import { setRiderMount, type RiderMount } from './riders';
 import { seaSurface, seaWaveUniforms, type SeaWaveUniforms } from './sea';
@@ -32,6 +33,12 @@ const GENTLE_PITCH = 0.012;
 /** Bow lift (rad) at full planing speed, and lean (rad) per rad/s of yaw rate. */
 const PLANE_PITCH = 0.07;
 const TURN_LEAN = 0.06;
+const LEAN_MAX = 0.12;
+/** The blue lights' flashes (each side in turn), lit and dark (linear RGB, as the cruisers' light bars). */
+const BEACON_LIT: Record<'glow' | 'flat', readonly [number, number, number]> = { glow: [0.1, 1.6, 26], flat: [0.015, 0.075, 1.2] };
+const BEACON = { x: 0.52, y: 0.1, z: 0.19 };
+/** Without the wave grid a hull longer than this (m) bobs the less for it. */
+const LIVELY = 7;
 /** The foam ring floats this far over the drawn sea (m), from FOAM_IN to FOAM_OUT outside the waterline. */
 export const FOAM_LIFT = 0.03;
 export const FOAM_IN = 0.02;
@@ -238,7 +245,7 @@ export function boatSwell(v: Vehicle, sea: SeaWaveUniforms | null, time: number,
   } else {
     // No wave grid: a gentle bob that grows a little with the sea state, out of step from boat to boat.
     const amp = sea ? Math.max(CALM_SEA, sea.uSeaAmp.value) : CALM_SEA;
-    const k = 0.6 + 0.4 * amp;
+    const k = (0.6 + 0.4 * amp) * Math.min(1, LIVELY / (2 * v.halfL));
     const t = time + (v.id % 17) * 0.37;
     out.heave = GENTLE_BOB * k * Math.sin(t * 1.3);
     out.pitch = GENTLE_PITCH * k * Math.sin(t * 1.1 + 0.7);
@@ -297,6 +304,12 @@ export class BoatView {
   private readonly sternMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.2, roughness: 0.3 });
   private readonly bowLamp: THREE.Mesh;
   private readonly sternLamp: THREE.Mesh;
+  private readonly deckLamp: THREE.Mesh | null = null;
+  private readonly deckMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4de, emissiveIntensity: 0.2, roughness: 0.3 });
+  private readonly beacons: { at: THREE.Matrix4; mat: THREE.MeshStandardMaterial }[] = [];
+  private beacon = -1;
+  private readonly sails: SailRig | null = null;
+  private readonly oars: Oars | null = null;
   private readonly model: BoatModel;
   /** What it draws near and far (the procedural body has no far version). */
   private readonly levels: readonly [BoatLevel, BoatLevel];
@@ -311,6 +324,7 @@ export class BoatView {
   /** How hard (m/s) the hull last slammed into the water, for the renderer's spray; it clears it once used. */
   slam = 0;
   private readonly tmp = new THREE.Vector3();
+  private readonly partAt = new THREE.Matrix4();
   /** The hull as the sim poses it (flat on WATER_Y), and from it to the hull as drawn: the rider mount's simToDrawn. */
   private readonly simPose = new THREE.Matrix4();
   private readonly simToDrawn = new THREE.Matrix4();
@@ -318,6 +332,7 @@ export class BoatView {
   private lean = 0;
   private burnt = false;
   private lit = false;
+  private deckLit = false;
   private color = -1;
   private sea: SeaWaveUniforms | null = null;
   private readonly fade = new GroupFade();
@@ -346,6 +361,11 @@ export class BoatView {
     this.bowLamp = lampMesh(m.bowLamp, this.lampMat);
     this.sternLamp = lampMesh(m.sternLamp, this.sternMat);
     this.body.add(this.bowLamp, this.sternLamp);
+    if (m.deckLamp) this.body.add((this.deckLamp = lampMesh(m.deckLamp, this.deckMat)));
+    for (const at of m.beacons ?? []) this.beacons.push({ at: new THREE.Matrix4().makeTranslation(at), mat: new THREE.MeshStandardMaterial({ color: 0x000040, emissive: 0x000000, roughness: 0.3 }) });
+    const spec = VEHICLE_SPECS[kind].boat;
+    if (spec?.sails) this.body.add((this.sails = new SailRig()).group);
+    if (spec?.oars) this.body.add((this.oars = new Oars(m.seats[0]!)).group);
     // The foam ring rides the sea, not the hull: in the outer group, laid on the drawn surface each sync. Until the
     // first sync every vertex sits at the boat's origin (drawing nothing and adding nothing to its bounds).
     const ring = foamRing(m);
@@ -357,7 +377,7 @@ export class BoatView {
     this.foam.renderOrder = 1;
     this.group.add(this.foam);
     const fade = this.fade;
-    this.mount = { frame: this.body, seats: m.seats, simToDrawn: this.simToDrawn, get level() { return fade.level; } };
+    this.mount = { frame: this.body, seats: this.oars ? [this.oars.seat, ...m.seats.slice(1)] : m.seats, simToDrawn: this.simToDrawn, get level() { return fade.level; } };
   }
 
   private own(geo: THREE.BufferGeometry, mat: THREE.Material, name: string): THREE.Mesh {
@@ -381,6 +401,8 @@ export class BoatView {
     this.lean = 0;
     this.riding = false;
     this.slam = 0;
+    this.sails?.reset();
+    this.oars?.reset();
     this.setBurnt(false);
     this.group.visible = true;
   }
@@ -408,11 +430,13 @@ export class BoatView {
   drawParts(batches: VehiclePartBatches): void {
     if (!this.vehicle) this.group.updateMatrixWorld(true);
     const f = this.fade.level;
-    for (const l of [this.bowLamp, this.sternLamp]) batches.addShaped(LAMP_LENS, this.burnt ? burntMat : (l.material as THREE.Material), l.matrixWorld, f);
+    for (const l of [this.bowLamp, this.sternLamp, this.deckLamp]) if (l) batches.addShaped(LAMP_LENS, this.burnt ? burntMat : (l.material as THREE.Material), l.matrixWorld, f);
+    if (!this.burnt) for (const b of this.beacons) batches.addBox(b.mat, this.partAt.multiplyMatrices(this.body.matrixWorld, b.at), BEACON.x, BEACON.y, BEACON.z, f);
   }
 
   hideParts(hidden: boolean): void {
     this.bowLamp.visible = this.sternLamp.visible = !hidden;
+    if (this.deckLamp) this.deckLamp.visible = !hidden;
   }
 
   get fading(): boolean {
@@ -457,7 +481,7 @@ export class BoatView {
     }
   }
 
-  sync(v: Vehicle, dt: number, time: number, night: number, _glow = true): void {
+  sync(v: Vehicle, dt: number, time: number, night: number, glow = true): void {
     this.vehicle = v;
     if (v.destroyed) this.setBurnt(true);
     else if (!this.burnt && this.color !== v.color) {
@@ -483,16 +507,23 @@ export class BoatView {
     const pitch = Math.atan2(this.bow.y - this.stern.y, 2 * a);
     // Planing lifts the bow with speed (a speedboat more than a dinghy); turning leans it out of the turn.
     const speed01 = Math.min(1, Math.max(0, v.forwardSpeed) / v.spec.maxSpeed);
-    this.plane = damp(this.plane, PLANE_PITCH * Math.sin(Math.PI * Math.min(1, speed01 * 1.6)) * (this.model.gunwale > 0.6 ? 1 : 0.5), 2.5, dt);
-    this.lean = damp(this.lean, Math.max(-0.12, Math.min(0.12, v.angVel * TURN_LEAN * speed01)), 3, dt);
+    this.plane = damp(this.plane, PLANE_PITCH * Math.sin(Math.PI * Math.min(1, speed01 * 1.6)) * (this.model.trim?.lift ?? (this.model.gunwale > 0.6 ? 1 : 0.5)), 2.5, dt);
+    const turn = this.model.trim?.lean ?? 1;
+    this.lean = damp(this.lean, Math.max(-LEAN_MAX, Math.min(LEAN_MAX, v.angVel * TURN_LEAN * speed01)) * turn, 3, dt);
+    this.sails?.sync(v, dt, time);
+    this.oars?.sync(v, dt);
     this.group.position.set(v.pos.x, v.pos.y + (afloat ? heave : 0), v.pos.z);
     this.group.rotation.set(-v.pitch, v.heading, v.roll);
-    this.body.rotation.set(afloat ? -(pitch + this.plane) : 0, 0, afloat ? sw.roll - this.lean : 0);
+    this.body.rotation.set(afloat ? -(pitch + this.plane) : 0, 0, afloat ? sw.roll - this.lean - (this.sails?.heel ?? 0) : 0);
     // No ring of foam round a hull in the air.
     this.layFoam(v, afloat && !v.destroyed && heave - sw.heave < 0.25, dt);
     this.lit = lampsLit(v, night);
     this.lampMat.emissiveIntensity = this.lit ? 0.6 + night * 4 : 0.2;
     this.sternMat.emissiveIntensity = this.lit ? 1.2 : 0.2;
+    this.deckLit = !this.burnt && (this.lit || (v.owner === 'moored' && night > LAMPS_DARK));
+    this.deckMat.emissiveIntensity = this.deckLit ? 1.6 : 0.2;
+    this.beacon = v.siren && !v.destroyed ? Math.floor(time * 7) % 2 : -1;
+    this.beacons.forEach((b, i) => (i === this.beacon ? b.mat.emissive.setRGB(...BEACON_LIT[glow ? 'glow' : 'flat']) : b.mat.emissive.setRGB(0, 0.005, 0.1)));
     this.group.updateMatrixWorld(true);
     // The sim's pose is the group's without the heave, and the body's without its drawn pitch and roll.
     this.simPose.makeRotationFromEuler(this.group.rotation).setPosition(v.pos.x, v.pos.y, v.pos.z);
@@ -553,11 +584,11 @@ export class BoatView {
 
   lampWorldPositions(out: LampGlow[], n = 0): number {
     const v = this.vehicle;
-    if (!v || v.destroyed || !this.lit) return n;
+    if (!v || v.destroyed || !(this.lit || this.deckLit || this.beacon >= 0)) return n;
     const e = this.body.matrixWorld.elements;
     const fl = Math.hypot(e[8]!, e[10]!) || 1;
-    const add = (lamp: THREE.Mesh, kind: LampGlow['kind'], dir: number): void => {
-      const p = lamp.getWorldPosition(this.tmp);
+    const add = (lamp: THREE.Mesh, kind: LampGlow['kind'], dir: number): void => glow(lamp.getWorldPosition(this.tmp), kind, dir);
+    const glow = (p: THREE.Vector3, kind: LampGlow['kind'], dir: number): void => {
       const g = out[n] ?? (out[n] = { kind, x: 0, y: 0, z: 0, fx: 0, fz: 0 });
       g.kind = kind;
       g.x = p.x;
@@ -567,6 +598,9 @@ export class BoatView {
       g.fz = (e[10]! / fl) * dir;
       n++;
     };
+    if (this.beacon >= 0) glow(this.tmp.setFromMatrixPosition(this.beacons[this.beacon]!.at).applyMatrix4(this.body.matrixWorld), 'sirenBlue', 0);
+    if (this.deckLit && this.deckLamp) add(this.deckLamp, 'reverse', -1);
+    if (!this.lit) return n;
     // A speedboat's bow lamp lights the water like a head lamp; a dinghy's is a running light, white like the stern's.
     add(this.bowLamp, this.model.headLamp ? 'head' : 'reverse', 1);
     const bow = out[n - 1]!;

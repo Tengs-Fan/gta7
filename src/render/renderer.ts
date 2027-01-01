@@ -76,6 +76,7 @@ import { CountryView } from './country';
 import type { DialMark } from '../audio/radio';
 import { PropsView } from './props';
 import { Rain, SOFTWARE_RAIN_DROPS } from './rain';
+import { MooredFleet } from './mooredFleet';
 import { RegattaView } from './regatta';
 import { CarSheet } from './carSheet';
 import { isOwnCar } from '../sim/ownCar';
@@ -89,6 +90,7 @@ import { SoftwareMaterials } from './softwareMaterials';
 import { TurbineView } from './turbines';
 import { ClassViewPool, type AnyVehicleView } from './classViews';
 import { BikeView } from './bikeView';
+import { seaWind } from './boatRig';
 import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
 import { PANEL } from './carPanels';
@@ -334,6 +336,7 @@ export class GameRenderer {
   country!: CountryView;
   /** The Gull Regatta's buoys while one runs. */
   readonly regatta = new RegattaView();
+  private fleet!: MooredFleet;
   private readonly carSheet = new CarSheet();
   /** AzurLink: the beam, the stations and the train. */
   monorail!: MonorailView;
@@ -526,6 +529,7 @@ export class GameRenderer {
     this.sites = new SiteView(world, this.city.overhangs);
     if (this.wallField && field) shadePavement(this.wallField, field, this.city.overhangs, world.eastElm.values());
     this.turbines = new TurbineView(world);
+    this.fleet = new MooredFleet(world);
     this.turbines.foam.bindSea(this.env.sea);
     this.offshore = new OffshoreView(world);
     this.regatta.bindSea(this.env.sea);
@@ -556,7 +560,7 @@ export class GameRenderer {
     // Auto-updating an identity root forces every static child to multiply its world
     // matrix again on every draw. Moving children still update their own matrices.
     for (const root of [this.scene, this.city.group, this.country.group, this.props.group]) root.matrixAutoUpdate = false;
-    this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.monorail.group, this.country.group, this.carSheet.mesh);
+    this.scene.add(this.activityFx.group, this.sites.group, this.turbines.group, this.turbines.foam.mesh, this.offshore.group, this.regatta.mesh, this.fleet.group, this.monorail.group, this.country.group, this.carSheet.mesh);
     // The headlights light the ground in its own shading: every road, pavement, lawn, beach and track, and the crop fields and their plants held under a limit (the software tier paints them).
     // The shop, lobby and house fronts take them too, for their doorways' floors, which were dark rectangles in a pool on the pavement.
     if (!this.software) {
@@ -1837,6 +1841,7 @@ export class GameRenderer {
     // Signals run on the sim clock, the one drivers and pedestrians obey.
     this.props.update(this.time, night, sim ? sim.time : this.time, this.env.lamps);
     this.props.setWind(weather?.wind ?? NO_WIND);
+    Object.assign(seaWind, weather?.wind ?? NO_WIND);
     this.turbines.update(dt, this.time, night, weather?.wind ?? NO_WIND, this.env.smokeLight);
     const subjectInView = photo?.subject ?? (sim ? this.cameraCtl.occlusionSubject() : null);
     this.props.setOccluderView(cam.position, subjectInView);
@@ -1906,6 +1911,7 @@ export class GameRenderer {
       // One out on the sea (a regatta gate) stands on its surface, not the seabed.
       this.markers.syncObjectives(objectives, (x, z) => Math.max(WATER_Y + seaHeightAt(this.env.sea, x, z), sim.world.groundHeight(x, z)), this.time);
       this.regatta.sync(sim, this.time);
+      this.fleet.update(this.time, cam.position, sim.vehicles, (id) => this.vehicleViews.has(id));
       this.markers.syncPickups(photo || title ? [] : sim.pickups, this.time, cam.position.x, cam.position.z, cam, this.me(sim).pos());
       const floods = !this.software && this.quality !== 'low' ? this.floods : null;
       floods?.begin(cam.position);

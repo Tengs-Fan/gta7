@@ -137,6 +137,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   readonly rng: Rng;
   readonly clock: GameClock;
   readonly weather: WeatherSystem;
+  /** Another sim's wind in place of this one's own weather (a client's prediction sails in the server's). */
+  windFrom: { x: number; z: number } | null = null;
   time = 0;
   frame = 0;
   private nextId = 1;

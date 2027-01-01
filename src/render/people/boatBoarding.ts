@@ -6,7 +6,7 @@ import type { Character, Vehicle } from '../../sim/entities';
 import { boatBoardProgress, boardsFromWater } from '../../sim/entry';
 import { SKELETON, SWIM_TREAD_LEAN } from '../../sim/pose';
 import { WATER_Y } from '../../world/constants';
-import { boatModel } from '../boatModels';
+import { boatModel, type BoatModel } from '../boatModels';
 import { hullSection } from '../hullGeometry';
 import type { RiderSeatLayout } from '../riders';
 
@@ -17,6 +17,11 @@ export interface BoatExit {
   readonly yaw: number;
   readonly duration: number;
   t: number;
+}
+
+/** The gunwale he climbs over, `z` along the boat. */
+function railAt(boat: BoatModel, z: number): { sheerX: number; sheerY: number } {
+  return boat.board ? { sheerX: boat.board.x, sheerY: boat.board.y } : hullSection(boat.hull, 0.5 + z / boat.length);
 }
 
 export class BoatBoarding {
@@ -43,8 +48,8 @@ export class BoatBoarding {
     const boat = boatModel(v.kind);
     const tube = boat.style === 'dinghy';
     const side = yaw < 0 ? -1 : 1;
-    const z = tube ? -0.28 : -0.51;
-    const rail = hullSection(boat.hull, 0.5 + z / boat.length);
+    const z = boat.board?.z ?? (tube ? -0.28 : -0.51);
+    const rail = railAt(boat, z);
     const rim = this.edge.set(side * rail.sheerX, tube ? 0.51 : rail.sheerY + 0.09, z);
     const rise = smoothstep(0, wet ? 0.32 : 0.47, t);
     const over = smoothstep(0.04, wet ? 0.82 : 0.94, t);
@@ -56,7 +61,8 @@ export class BoatBoarding {
       lerp(lerp(seat.hip.y, peak, rise), end.y, land) + leap,
       lerp(seat.hip.z, end.z, over) - (tube ? 0.09 : 0.19) * Math.sin(Math.PI * over),
     );
-    const out = yaw * smoothstep(0.04, 0.5, t);
+    const face = side * (seat.yaw ?? 0);
+    const out = face + (yaw - face) * smoothstep(0.04, 0.5, t);
     this.yaw = out + wrapAngle(c.heading - v.heading - out) * smoothstep(0.54, 1, t);
     this.pitch = lerp(lerp(-seat.recline, 0.51, smoothstep(0, 0.24, t)), wet ? SWIM_TREAD_LEAN : 0, smoothstep(0.31, 0.95, t));
     this.head = -0.85 * this.pitch;
@@ -104,8 +110,8 @@ export class BoatBoarding {
     const x = (c.pos.x - v.pos.x) * Math.cos(v.heading) - (c.pos.z - v.pos.z) * Math.sin(v.heading);
     const side = x < -0.035 ? -1 : 1;
     // Step behind the console. The windscreen and wheel occupy the forward half of the cockpit.
-    const z = clamp(p.z, seat.hip.z - (tube ? 0.35 : 0.65), tube ? -0.28 : -0.48);
-    const rail = hullSection(boat.hull, 0.5 + z / boat.length);
+    const z = boat.board ? clamp(p.z, boat.board.z - 0.35, boat.board.z + 0.35) : clamp(p.z, seat.hip.z - (tube ? 0.35 : 0.65), tube ? -0.28 : -0.48);
+    const rail = railAt(boat, z);
     // The grab rail stands 9 cm high. On the Puffin the tube itself takes the weight.
     const rim = this.edge.set(side * (rail.sheerX + (tube ? 0.02 : -0.035)), tube ? 0.51 : rail.sheerY + 0.09, z);
     const turn = -side * Math.PI / 2;
@@ -129,7 +135,7 @@ export class BoatBoarding {
       lerp(lerp(p.z, z, along), seat.hip.z, swing),
     );
     // Unwind the shoulders from a side-on pull to facing forward at the wheel.
-    this.yaw = (turn + wrapAngle(yaw - turn) * (1 - smoothstep(0, 0.28, t))) * (1 - aboard);
+    this.yaw = lerp(turn + wrapAngle(yaw - turn) * (1 - smoothstep(0, 0.28, t)), side * Math.abs(seat.yaw ?? 0) * -1, aboard);
     const lean = wet ? lerp(0.35, 1.34, crawl * this.stroke) : 0.16;
     this.pitch = lerp(lerp(lean, wet ? 1.04 : 0.58, brace), -seat.recline, smoothstep(0.49, 0.95, t));
     this.head = -this.pitch * 0.85 + 0.31 * this.stroke * crawl;

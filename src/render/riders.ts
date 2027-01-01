@@ -15,6 +15,8 @@ export interface RiderSeatLayout {
   readonly recline: number;
   /** Where the hands hold on (left, then right): handlebar grips, a wheel, a tiller, a rail. */
   readonly hands: readonly [P3, P3];
+  /** Which way he faces (rad, positive to the boat's left): ahead where left out; a rower sits with his back to the bow. */
+  readonly yaw?: number;
   /** Where the soles rest (left, then right): foot pegs, a floorboard, the deck. */
   readonly feet: readonly [P3, P3];
 }

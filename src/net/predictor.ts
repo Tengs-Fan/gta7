@@ -252,6 +252,7 @@ export class Predictor {
 
   private simulate(t: number, input: PlayerInput, mirror: Mirror): void {
     this.refreshProxies(t, mirror);
+    this.sim.windFrom = mirror.weather.state.wind;
     this.sim.update(1 / 60, input);
     const v = this.char.vehicle;
     for (const [id, at] of this.released) {

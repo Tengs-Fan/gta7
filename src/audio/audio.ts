@@ -1359,9 +1359,9 @@ export class AudioEngine {
   }
 
   private boardSound(v: Vehicle, entering: boolean): void {
-    if (v.kind !== 'dinghy' && v.kind !== 'speedboat') return this.doorThunk(v);
+    if (v.spec.class !== 'boat') return this.doorThunk(v);
     if (!this.ready() || this.paused || !this.volumes.master || !this.volumes.sfx || v.destroyed) return;
-    this.swimmerSounds().board(v.kind, v.pos.x, v.pos.y + 0.5, v.pos.z, entering);
+    this.swimmerSounds().board(v.kind === 'dinghy' ? 'dinghy' : 'speedboat', v.pos.x, v.pos.y + 0.5, v.pos.z, entering);
   }
 
   /** A bus exhales at the front entrance, then the rubber seals meet with a double knock. */
@@ -1577,7 +1577,7 @@ export class AudioEngine {
     // (A streetcar has motors, which are the streetcar's own voice, and no radio.)
     const rails = live !== null && STREETCAR_DOORS[live.kind] !== undefined;
     if (rails || sim.vehicles.some((v) => v.kind === 'streetcar')) this.streetcar ??= new StreetcarVoice(this.ctx!, this.sfx, this.noise, this.glide);
-    this.engine!.update(rails ? null : live, t, live ? this.softGround(sim.world, live.pos.x, live.pos.z) : false, this.subtitleTimer > 0);
+    this.engine!.update(rails || live?.spec.boat?.oars ? null : live, t, live ? this.softGround(sim.world, live.pos.x, live.pos.z) : false, this.subtitleTimer > 0);
     this.updateHorn(rails ? null : live, t);
     if (live?.kind === 'streetcar' && live.horn && t - this.gongAt > 0.55) {
       this.gongAt = t;
