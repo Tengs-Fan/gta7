@@ -13,6 +13,7 @@
 import { kerbRoom } from './buses';
 import { clamp } from '../core/math';
 import { Rng } from '../core/rng';
+import { LANE_W } from '../world/constants';
 import { type Lane, laneDist, laneDX, laneDZ, laneX, laneZ } from '../world/roads';
 import type { Vehicle } from './entities';
 import { Manoeuvre, spinSide } from './panicDriving';
@@ -390,7 +391,9 @@ export class Tactics {
       }
       // Out of the middle lanes there is nowhere to pull over to: slower, and to the side of the lane.
       const outer = lane.index === lane.lanesInDir - 1;
-      ai.ease = { cap: outer ? 3 : 6, shift: outer ? Math.max(0, kerbRoom(lane, v) - 0.15) : 0.5 };
+      // (Where cars park along the kerb, to the outer lane's edge beside them.)
+      const room = lane.width < LANE_W ? lane.width / 2 - v.halfW : kerbRoom(lane, v) - 0.15;
+      ai.ease = { cap: outer ? 3 : 6, shift: outer ? Math.max(0, room) : 0.5 };
     }
   }
 }

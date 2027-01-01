@@ -3,6 +3,7 @@
 import { axisOf, laneAlong, laneDist, laneDX, laneDZ, laneHeading, laneRight, laneX, laneZ, SIGNAL_CYCLE, SIGNAL_GREEN, type Lane, type RoadNetwork, type Turn } from '../world/roads';
 import { Rng } from '../core/rng';
 import { WATER_Y } from '../world/constants';
+import { kerbParking } from '../world/kerbParking';
 import { CROWN_BOX } from '../world/country/crown';
 import { WEST_BOX } from '../world/country/westCity';
 import { COUNTY_BOUNDS } from '../world/country';
@@ -98,6 +99,10 @@ const CROSS_LEAD = 3;
  * different heights do not collide (see collideVehicles).
  */
 const BAY_SPACING = 3.5;
+/** Cars parked at a kerb stand in the world from this near a player, until they are this far (m) off; a place somebody emptied is taken again when everybody is this far away. */
+export const KERB_NEAR = 110;
+const KERB_KEEP = 140;
+const KERB_REFILL = 260;
 /** The share (%) of the drive-in's bays a show fills. */
 const DRIVE_IN_FILL = 90;
 /**
@@ -191,6 +196,10 @@ export class TrafficSystem {
   /** Turns through a group's players for its spawns (multiplayer). */
   private turn = 0;
   readonly parkedBySpot = new Map<number, Vehicle>();
+  /** The cars standing at the kerbs, by their place in kerbParking(world).cars. */
+  readonly kerbCars = new Map<number, Vehicle>();
+  /** The places there whose car has been taken or removed: they stay empty until the players have left the quarter. */
+  readonly kerbGone = new Set<number>();
   /** Since when each vehicle nobody is in has held up traffic in a junction, and when it last did (see TOW_BLOCK). */
   private readonly blockTime = new Map<Vehicle, { since: number; last: number }>();
   /** Multiplier for traffic density (settings / tests). */
@@ -900,9 +909,10 @@ export class TrafficSystem {
     return true;
   }
 
+  /** Nothing within r m: nobody on foot, and no vehicle but those parked at a kerb, beside the lanes. */
   isClear(x: number, z: number, r: number): boolean {
     for (const v of this.sim.vehicles) {
-      if (!v.removed && Math.hypot(v.pos.x - x, v.pos.z - z) < r) return false;
+      if (!v.removed && !v.atKerb && Math.hypot(v.pos.x - x, v.pos.z - z) < r) return false;
     }
     for (const c of this.sim.characters) {
       if (!c.removed && c.state !== 'inVehicle' && Math.hypot(c.pos.x - x, c.pos.z - z) < 3) return false;
@@ -910,7 +920,42 @@ export class TrafficSystem {
     return true;
   }
 
+  /**
+   * The cars parked along the kerbs round the players. In sight too: the renderer draws those farther off than KERB_NEAR
+   * itself (render/kerbCars.ts), so one that comes to life here was seen standing there all along.
+   */
+  private streamKerbs(): void {
+    const { sim, kerbCars, kerbGone } = this;
+    const { cars, near } = kerbParking(sim.world);
+    if (!cars.length) return;
+    for (const [i, v] of kerbCars) {
+      const d = sim.distToPlayer(v.pos.x, v.pos.z);
+      if (v.removed || v.usedByPlayer || v.driver || v.owner !== 'parked') {
+        kerbCars.delete(i);
+        kerbGone.add(i);
+        if (!v.removed && v.owner === 'parked') v.owner = 'none';
+      } else if (d > KERB_KEEP) {
+        sim.removeVehicle(v);
+        kerbCars.delete(i);
+      }
+    }
+    for (const i of kerbGone) if (sim.distToPlayer(cars[i]!.x, cars[i]!.z) > KERB_REFILL) kerbGone.delete(i);
+    for (const slot of sim.activePlayers()) {
+      const p = slot.character.vehicle?.pos ?? slot.character.pos;
+      near(p.x, p.z, KERB_NEAR, (i) => {
+        if (kerbCars.has(i) || kerbGone.has(i)) return;
+        const c = cars[i]!;
+        if (!clearOfVehicles(sim, c.kind, c.x, c.z, c.heading)) return;
+        const v = sim.spawnVehicle(c.kind, c.x, c.z, c.heading, c.color);
+        v.owner = 'parked';
+        v.kerb = { x: c.x, z: c.z };
+        kerbCars.set(i, v);
+      });
+    }
+  }
+
   private streamParked(): void {
+    this.streamKerbs();
     const sim = this.sim;
     const pp = sim.playerPos();
     // With several players a bay streams by its distance to the nearest of them.

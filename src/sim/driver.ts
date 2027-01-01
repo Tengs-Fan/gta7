@@ -113,6 +113,8 @@ const DETOUR_EXIT = 12;
 /** How far along its way ahead (m) a driver looks for a vehicle nobody drives to plan round, and how long (s) it backs out of a junction to do so. */
 const DETOUR_LOOK = 40;
 const DETOUR_BACK = 2.5;
+/** A car parked at the kerb is no obstacle to one whose lane goes by it with this much (m) to spare. */
+const KERB_PASS = 0.05;
 /** Room (m) a detour leaves between the side of the vehicle and the body of the one it goes round. */
 const DETOUR_MARGIN = 0.4;
 /** A vehicle in the way short of this far (m) before the end of the lane stands on it, not in the junction after it. */
@@ -733,6 +735,12 @@ export class DriverAI {
     return null;
   }
 
+  /** How wide (m) the lanes are where he drives. */
+  private get laneW(): number {
+    const seg = this.segs[0];
+    return seg ? (seg.lane ?? seg.turn!.to).width : LANE_W;
+  }
+
   currentLane(): Lane | null {
     return this.segs[0]?.lane ?? null;
   }
@@ -1202,7 +1210,7 @@ export class DriverAI {
       // Pulling in: once the nose points in far enough to drive past what stands in the way (see
       // clearAhead), or as far in as it sensibly goes, drive in; also before the tail swings out past
       // the far curb of a street.
-      if (this.reverseKind === 'pullIn' && ((this.noseIn() && (this.clearAhead(this.yielded) || this.noseInBy() > 1)) || this.tailOut() > STREET_W / 2 + LANE_W / 2)) this.reverseTimer = 0;
+      if (this.reverseKind === 'pullIn' && ((this.noseIn() && (this.clearAhead(this.yielded) || this.noseInBy() > 1)) || this.tailOut() > STREET_W / 2 + this.laneW / 2)) this.reverseTimer = 0;
       // ...and before the body, swinging round on full lock, closes in on the car it makes way for: a long one's tail
       // swings out across that car's lane.
       if (this.reverseKind === 'pullIn' && this.yielded && !this.yielded.removed) {
@@ -2018,13 +2026,13 @@ export class DriverAI {
     const clear = this.squeeze ? SQUEEZE_PULL_IN : 1;
     const notPassed = (o: Vehicle | Character, half: number) => along(o) + half > -v.halfL - clear;
     const ps = side(p);
-    if (Math.abs(ps) > 2 * LANE_W) return false;
+    if (Math.abs(ps) > 2 * this.laneW) return false;
     if (!('kind' in p)) return notPassed(p, 0.4);
     if (p.vel.x * fx + p.vel.z * fz > 3) return false;
     if (notPassed(p, p.halfL)) return true;
     // Cars queued in its lane up to 6 m past our front are overtaken in the same go.
     for (const o of this.host.vehicles) {
-      if (o === v || o === p || o.removed || Math.abs(side(o) - ps) > 2.5) continue;
+      if (o === v || o === p || o.removed || o.atKerb || Math.abs(side(o) - ps) > 2.5) continue;
       if (notPassed(o, o.halfL) && along(o) - o.halfL < v.halfL + 6) return true;
     }
     return false;
@@ -2037,7 +2045,8 @@ export class DriverAI {
   private swingOut(): number {
     const p = this.passing;
     this.squeeze = false;
-    if (!this.obeyLights || !p || p.removed) return 4.2;
+    const most = this.laneW + 0.2;
+    if (!this.obeyLights || !p || p.removed) return most;
     const v = this.vehicle;
     const f = this.laneFrame();
     const left = (p.pos.x - f.x) * f.tz - (p.pos.z - f.z) * f.tx;
@@ -2051,19 +2060,19 @@ export class DriverAI {
     for (const o of this.host.vehicles) {
       if (o === v || o === p || o.removed || o.speed > 0.5) continue;
       const ol = (o.pos.x - f.x) * f.tz - (o.pos.z - f.z) * f.tx;
-      if (ol < LANE_W / 2 - 0.2 || ol > 1.5 * LANE_W + 0.3) continue;
+      if (ol < this.laneW / 2 - 0.2 || ol > 1.5 * this.laneW + 0.3) continue;
       const oa = (o.pos.x - v.pos.x) * f.tx + (o.pos.z - v.pos.z) * f.tz;
       const oe = halfExtent(o, f.tx, f.tz);
       if (oa + oe < pa - pe - 1 || oa - oe > end + SQUEEZE_RANGE) continue;
       this.squeeze = true;
-      const off = Math.min(4.2, left + across + v.halfW + SQUEEZE_CLEARANCE);
+      const off = Math.min(most, left + across + v.halfW + SQUEEZE_CLEARANCE);
       // Out further than that already (an overtake taken up again while pulling in after the last
       // one): no turning back in towards what we pass before drawing level with it.
       if (!this.behindPassing()) return off;
       const out = (v.pos.x - f.x) * f.tz - (v.pos.z - f.z) * f.tx;
-      return clamp(out, off, 4.2);
+      return clamp(out, off, most);
     }
-    return 4.2;
+    return most;
   }
 
   /** Our front is still short of what we pass (along the lane). */
@@ -2112,7 +2121,7 @@ export class DriverAI {
     const pLeft = (p.pos.x - f.x) * f.tz - (p.pos.z - f.z) * f.tx + ('kind' in p ? halfExtent(p, nx, nz) : 0.4);
     const oRight = (o.pos.x - f.x) * f.tz - (o.pos.z - f.z) * f.tx - halfExtent(o, nx, nz);
     // How far the car must pull back in, once past `p`, to clear `o`.
-    const shift = Math.min(4.2, pLeft + v.halfW + SQUEEZE_CLEARANCE) + v.halfW + SQUEEZE_MARGIN - oRight;
+    const shift = Math.min(this.laneW + 0.2, pLeft + v.halfW + SQUEEZE_CLEARANCE) + v.halfW + SQUEEZE_MARGIN - oRight;
     if (shift <= 0) return false;
     const oNear = (o.pos.x - v.pos.x) * f.tx + (o.pos.z - v.pos.z) * f.tz - halfExtent(o, f.tx, f.tz);
     return oNear - this.queueFront(p) < 2 * v.halfL + SQUEEZE_PULL_IN + Math.min(4, 1.5 + 2 * shift);
@@ -2133,7 +2142,7 @@ export class DriverAI {
     for (let k = 0; k < 6; k++) {
       let next = -Infinity;
       for (const o of this.host.vehicles) {
-        if (o === v || o === p || o.removed || o.speed > 3 || Math.abs(side(o) - ps) > 2.5) continue;
+        if (o === v || o === p || o.removed || o.atKerb || o.speed > 3 || Math.abs(side(o) - ps) > 2.5) continue;
         const ext = halfExtent(o, f.tx, f.tz);
         const rear = along(o) - ext;
         if (rear > front - 0.5 && rear < front + 2 * v.halfL + 7) next = Math.max(next, along(o) + ext);
@@ -2183,11 +2192,11 @@ export class DriverAI {
       const left = (o.pos.x - f.x) * f.tz - (o.pos.z - f.z) * f.tx;
       // A car overtaking towards us, in either lane: the first one to start goes first.
       const claim = this.claimed(o, f.tx, f.tz);
-      if (claim !== null && left > -LANE_W / 2 && left < 1.5 * LANE_W + 0.3) {
+      if (claim !== null && left > -this.laneW / 2 && left < 1.5 * this.laneW + 0.3) {
         if (claim && gap < CLAIM_RANGE) return true;
         continue;
       }
-      if (left > LANE_W / 2 - 0.2 && left < 1.5 * LANE_W + 0.3) {
+      if (left > this.laneW / 2 - 0.2 && left < 1.5 * this.laneW + 0.3) {
         if (coming > 1 ? gap < range(coming) : gap < stretch && this.inTheWay(except, o)) return true;
       } else if (pass && o.ai && o.driver?.alive && !o.driver.isPlayer && o.ai.entering(pass) && gap < range(Math.max(coming, o.speed, 6))) {
         return true;
@@ -2211,7 +2220,7 @@ export class DriverAI {
       if (o === v || o.removed || Math.sin(o.heading) * f.tx + Math.cos(o.heading) * f.tz > -0.7) continue;
       const along = (o.pos.x - v.pos.x) * f.tx + (o.pos.z - v.pos.z) * f.tz;
       const left = (o.pos.x - f.x) * f.tz - (o.pos.z - f.z) * f.tx;
-      if (along <= 0 || left < LANE_W / 2 - 0.2 || left > 1.5 * LANE_W + 0.3) continue;
+      if (along <= 0 || left < this.laneW / 2 - 0.2 || left > 1.5 * this.laneW + 0.3) continue;
       const coming = -(o.vel.x * f.tx + o.vel.z * f.tz);
       if (coming < 1) continue;
       const gap = along - o.halfL - v.halfL - coming;
@@ -2260,7 +2269,7 @@ export class DriverAI {
     const fx = Math.sin(v.heading);
     const fz = Math.cos(v.heading);
     const across = Math.abs(fx * f.tz - fz * f.tx) * v.halfL + Math.abs(fx * f.tx + fz * f.tz) * v.halfW;
-    return left + across - LANE_W / 2;
+    return left + across - this.laneW / 2;
   }
 
   /** Back in our lane and lined up with it (ends a reverse into the lane). */
@@ -2316,7 +2325,7 @@ export class DriverAI {
       const a = (o.pos.x - v.pos.x) * f.tx + (o.pos.z - v.pos.z) * f.tz;
       const l = (o.pos.x - f.x) * f.tz - (o.pos.z - f.z) * f.tx;
       const ea = halfExtent(o, f.tx, f.tz);
-      if (Math.abs(l) > LANE_W / 2 + 0.5 || a - ea > v.halfL + 0.5 || a + ea < -60) continue;
+      if (Math.abs(l) > this.laneW / 2 + 0.5 || a - ea > v.halfL + 0.5 || a + ea < -60) continue;
       cars.push({ rear: a - ea, front: a + ea, left: l + halfExtent(o, -f.tz, f.tx) });
     }
     cars.sort((p, q) => q.front - p.front);
@@ -2331,7 +2340,7 @@ export class DriverAI {
     if (rear === Infinity) return false;
     // (The frame point stays at the start of the planned path when the car is behind it.)
     const at = (v.pos.x - f.x) * f.tx + (v.pos.z - f.z) * f.tz + rear;
-    this.retreatTo = { x: f.x + f.tx * at, z: f.z + f.tz * at, off: Math.min(clear, LANE_W) };
+    this.retreatTo = { x: f.x + f.tx * at, z: f.z + f.tz * at, off: Math.min(clear, this.laneW) };
     return true;
   }
 
@@ -2350,7 +2359,7 @@ export class DriverAI {
     // 6 m back from the car's own place along the lane (the frame point stays at the start of the
     // planned path when the car is behind it), no nearer the lane than the car already is.
     const back = (v.pos.x - f.x) * f.tx + (v.pos.z - f.z) * f.tz - 6;
-    const off = clamp((v.pos.x - f.x) * f.tz - (v.pos.z - f.z) * f.tx, r.off, LANE_W);
+    const off = clamp((v.pos.x - f.x) * f.tz - (v.pos.z - f.z) * f.tx, r.off, this.laneW);
     return { x: f.x + f.tx * back + f.tz * off, z: f.z + f.tz * back - f.tx * off };
   }
 
@@ -2419,7 +2428,7 @@ export class DriverAI {
 
   /**
    * How far left of our lane's centre line the left rear corner of the body is (STREET_W / 2 +
-   * LANE_W / 2 is the far curb of a one-lane street).
+   * half a lane is the far curb of a one-lane street).
    */
   private tailOut(): number {
     const v = this.vehicle;
@@ -2471,7 +2480,7 @@ export class DriverAI {
       const a = (o.pos.x - v.pos.x) * f.tx + (o.pos.z - v.pos.z) * f.tz;
       const l = (o.pos.x - f.x) * f.tz - (o.pos.z - f.z) * f.tx;
       const ea = halfExtent(o, f.tx, f.tz);
-      if (Math.abs(l) < LANE_W / 2 + 0.5 && a + ea > -v.halfL - 1 && a - ea < v.halfL + 4) return false;
+      if (Math.abs(l) < this.laneW / 2 + 0.5 && a + ea > -v.halfL - 1 && a - ea < v.halfL + 4) return false;
     }
     return true;
   }
@@ -2809,6 +2818,7 @@ export class DriverAI {
       const lat = Math.abs(ox * rx + oz * rz);
       const margin = o.speed < 0.5 ? standingMargin : carMargin;
       if (lat > v.halfW + extSide + margin) continue;
+      if (onPath && o.atKerb && this.pathClearOf(o, v.halfW + KERB_PASS, range + 6, true)) continue;
       if (onPath && ofx * hx + ofz * hz < -0.7 && this.pathClearOf(o, v.halfW + 0.8, range + 6)) continue;
       // The vehicle a detour goes round sits ahead of a straight look at the start of the turn that passes it.
       if (onPath && o === this.avoid && this.avoiding() && o.speed < 0.5 && this.pathClearOf(o, v.halfW + DETOUR_MARGIN, range + 6, true)) continue;
@@ -2842,6 +2852,7 @@ export class DriverAI {
       const same = ofx * at.tx + ofz * at.tz;
       const across = Math.abs(ofx * at.tz - ofz * at.tx);
       if (at.off > v.halfW + across * o.halfL + Math.abs(same) * o.halfW + carMargin) continue;
+      if (o.atKerb && this.pathClearOf(o, v.halfW + KERB_PASS, reach, true)) continue;
       if (same < -0.7 && this.pathClearOf(o, v.halfW + 0.8, reach)) continue;
       if (o === this.avoid && this.avoiding() && o.speed < 0.5 && this.pathClearOf(o, v.halfW + DETOUR_MARGIN, reach, true)) continue;
       const gap = at.along - v.halfL - Math.abs(same) * o.halfL - across * o.halfW;

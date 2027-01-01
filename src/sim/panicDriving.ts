@@ -10,7 +10,7 @@ import { lightProp, obbVsBox, type StaticCollider } from '../world/colliders';
 import { clamp, wrapAngle } from '../core/math';
 import { bodyGapAt, type DriverHost } from './driver';
 import { LANE_W } from '../world/constants';
-import { type Lane, laneDX, laneDZ, laneHeading, laneRight } from '../world/roads';
+import { type Lane, laneDX, laneDZ, laneHeading, laneOffset, laneRight } from '../world/roads';
 import type { Vehicle } from './entities';
 import { steerLimit } from './vehiclePhysics';
 
@@ -134,7 +134,7 @@ function pedals(v: Vehicle, target: number): void {
 export type ManoeuvreKind = 'stop' | 'reverse' | 'turn' | 'spin' | 'swerve' | 'aside';
 /** How far (m) to the left of the middle of `lane`'s road (x, z) is, going its way; on a country road too, whose line has no `pos`. */
 export function leftOfMiddle(lane: Lane, x: number, z: number): number {
-  return -laneRight(lane, x, z) - LANE_W * (lane.index + 0.5);
+  return -laneRight(lane, x, z) - laneOffset(lane);
 }
 
 export type ManoeuvreResult = 'running' | 'done' | 'failed';
@@ -242,7 +242,7 @@ export class Manoeuvre {
     if (!this.started) {
       this.started = true;
       const half = lane.line.width / 2 - v.halfW - 0.5;
-      this.room = this.kind === 'aside' ? -half : this.swerveTo(lane, at.s, mid, half);
+      this.room = this.kind === 'aside' ? this.besides(lane, at.s, half) : this.swerveTo(lane, at.s, mid, half);
     }
     const to = this.room;
     const err = wrapAngle(this.streetWay(at) + clamp((to - mid) * 0.16, -0.34, 0.34) - v.heading);
@@ -259,23 +259,30 @@ export class Manoeuvre {
     if (this.t > 9) this.result = 'done';
   }
 
+  /** The line he draws over to at the side of the road: the kerb, or the outer lane's edge where cars stand parked there. */
+  private besides(lane: Lane, s: number, half: number): number {
+    return lane.width < LANE_W && this.roomOn(lane, s, -half) < 30 ? -(laneOffset(lane) + lane.width / 2 - this.v.halfW) : -half;
+  }
+
+  /** How far (m, 60 at most) the line `to` m left of the middle of the road is clear of cars. */
+  private roomOn(lane: Lane, s: number, to: number): number {
+    const [dx, dz] = [laneDX(lane, s), laneDZ(lane, s)];
+    let gap = 60;
+    for (const o of this.host.vehicles) {
+      if (o === this.v || o.removed || o.driver?.isPlayer) continue;
+      const along = (o.pos.x - this.v.pos.x) * dx + (o.pos.z - this.v.pos.z) * dz;
+      const across = leftOfMiddle(lane, o.pos.x, o.pos.z);
+      if (Math.abs(across - to) < o.halfW + this.v.halfW + 0.4 && along > -8 && along < gap) gap = Math.max(0, along);
+    }
+    return gap;
+  }
+
   /** The line (m to the left of the middle of the road) `v` swings over to: a lane's width to the side with more room. */
   private swerveTo(lane: Lane, s: number, mid: number, half: number): number {
-    const [dx, dz] = [laneDX(lane, s), laneDZ(lane, s)];
-    const free = (to: number) => {
-      if (Math.abs(to) > half) return -1;
-      let gap = 60;
-      for (const o of this.host.vehicles) {
-        if (o === this.v || o.removed || o.driver?.isPlayer) continue;
-        const along = (o.pos.x - this.v.pos.x) * dx + (o.pos.z - this.v.pos.z) * dz;
-        const across = leftOfMiddle(lane, o.pos.x, o.pos.z);
-        if (Math.abs(across - to) < o.halfW + this.v.halfW + 0.4 && along > -8 && along < gap) gap = Math.max(0, along);
-      }
-      return gap;
-    };
+    const free = (to: number) => (Math.abs(to) > half ? -1 : this.roomOn(lane, s, to));
     const left = free(mid + 3.2);
     const right = free(mid - 3.2);
-    return Math.max(left, right) < 15 ? -half : left > right + 10 ? mid + 3.2 : right >= 0 ? mid - 3.2 : mid + 3.2;
+    return Math.max(left, right) < 15 ? this.besides(lane, s, half) : left > right + 10 ? mid + 3.2 : right >= 0 ? mid - 3.2 : mid + 3.2;
   }
 
   /** Round at speed on the handbrake to face the other way: a police driver's, as the car he is after goes past. */

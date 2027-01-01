@@ -3,8 +3,7 @@
 // included, by the speed it lets the car hold over the next LOOK seconds: a slower car holds it to that car's speed,
 // one that stands to a standstill, and one coming the other way rules a line out within ONCOMING seconds.
 
-import { LANE_W } from '../world/constants';
-import { type Lane, laneAlong, laneDX, laneDZ, laneRight } from '../world/roads';
+import { type Lane, laneAlong, laneDX, laneDZ, laneOffset, laneRight } from '../world/roads';
 import type { Character, Vehicle } from './entities';
 
 const LOOK = 4.5;
@@ -53,7 +52,7 @@ export class Weave {
     const fz = laneDZ(lane, at);
     const lx = fz;
     const lz = -fx;
-    const centre = (lane.index + 0.5) * LANE_W;
+    const centre = laneOffset(lane);
     const half = lane.line.width / 2;
     const maxLeft = centre + half - car.halfW - 0.4;
     const maxRight = half - centre - car.halfW - 0.4;
@@ -78,7 +77,7 @@ export class Weave {
       const across = Math.abs(ofx * lx + ofz * lz);
       const gap = a - car.halfL - (dot * o.halfL + across * o.halfW);
       if (gap < -2 * car.halfL - 1) continue;
-      obs.push({ lat, side: across * o.halfL + dot * o.halfW + 0.7, gap, v: o.vel.x * fx + o.vel.z * fz });
+      obs.push({ lat, side: across * o.halfL + dot * o.halfW + (o.atKerb ? 0.25 : 0.7), gap, v: o.vel.x * fx + o.vel.z * fz });
     }
     for (const c of characters) {
       if (c.removed || c.state === 'inVehicle' || c.state === 'dead') continue;

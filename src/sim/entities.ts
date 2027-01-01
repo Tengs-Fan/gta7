@@ -383,6 +383,8 @@ export class Vehicle {
   /** Crash damage the renderer shows as dents (at most MAX_DENTS); dentVersion changes with every change to it. */
   readonly dents: Dent[] = [];
   dentVersion = 0;
+  /** Parked at a kerb (world/kerbParking.ts): where it was put there. */
+  kerb: { x: number; z: number } | null = null;
   /** Ever driven by the player (no longer counts as a parked car). */
   usedByPlayer = false;
   /** Azur Customs upgrade levels (0 = stock) and the multipliers on this car's spec they give (sim/mods.ts). */
@@ -425,6 +427,12 @@ export class Vehicle {
   get inertia(): number {
     const s = this.spec;
     return (s.mass * (s.length * s.length + s.width * s.width)) / 12;
+  }
+
+  /** Still stands in its place at the kerb, beside the lanes: traffic goes by it, and nobody has to go round it. */
+  get atKerb(): boolean {
+    const k = this.kerb;
+    return k !== null && this.driver === null && !this.destroyed && (this.pos.x - k.x) ** 2 + (this.pos.z - k.z) ** 2 < 0.06;
   }
 
   get drivable(): boolean {

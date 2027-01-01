@@ -8,7 +8,7 @@ import type { Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
 import { formatRunTime, greenWave, runMedal, type StreetRunCourse, type StreetRunMedal } from './streetRuns';
-import { laneHeading, laneX, laneZ } from '../world/roads';
+import { laneHeading, laneOffset, laneX, laneZ } from '../world/roads';
 
 /** Seconds from the start of the countdown to GO. */
 export const RACE_COUNTDOWN = 3;
@@ -129,7 +129,7 @@ export class HeadToHead {
       // for each extra pair, keeping the back row out of the junction.
       const extra = Math.max(0, Math.ceil(this.racers.length / 2) - 2);
       const at = FRONT_ROW + ROW_GAP * (extra - Math.floor(i / 2));
-      const right = i % 2 ? 1.75 : -0.75; // The lane path is 2 m off centre.
+      const right = (i % 2 ? 3.75 : 1.25) - laneOffset(lane);
       return { x: laneX(lane, at) - right * lane.dz, z: laneZ(lane, at) + right * lane.dx, heading: lane.heading };
     }
     const n = Math.max(1, lanes.length);

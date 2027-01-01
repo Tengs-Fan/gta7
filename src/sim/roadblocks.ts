@@ -5,8 +5,7 @@
 
 import { circleVsObb, makeContact, type OBB } from '../core/collision';
 import { Rng } from '../core/rng';
-import { LANE_W } from '../world/constants';
-import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ } from '../world/roads';
+import { type Lane, laneDX, laneDZ, laneHeading, laneOffset, laneX, laneZ } from '../world/roads';
 import { DriverAI } from './driver';
 import type { Character, Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
@@ -275,7 +274,7 @@ export class RoadblockSystem implements SimSystem {
       // The road's centre line through this point (a county lane's or one that may bend, its own offset back to its left), and the way across it.
       const [dx, dz] = [laneDX(lane, sp.s), laneDZ(lane, sp.s)];
       const along = Math.abs(dx) > 0.5;
-      const off = LANE_W * (lane.index + 0.5);
+      const off = laneOffset(lane);
       const outer = lane.line.index < 0 || !!sim.world.layout.shape;
       const cx = outer ? lx + dz * off : along ? lx : lane.line.pos;
       const cz = outer ? lz - dx * off : along ? lane.line.pos : lz;

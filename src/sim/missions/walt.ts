@@ -69,6 +69,8 @@ interface Place {
   s: number;
   /** Where it sets out from. */
   from: number;
+  /** Nothing is parked at the kerb there: he draws in to it. */
+  open: boolean;
 }
 
 /** A place at the kerb a little ahead of the player with a clear, unseen stretch of the same lane behind him, or null. */
@@ -81,7 +83,7 @@ function placeAhead(sim: Sim): Place | null {
   for (let back = BEHIND.from; back >= BEHIND.to; back -= 4) {
     const from = s - back;
     const [x, z] = [laneX(lane, from), laneZ(lane, from)];
-    if (from >= 3 && !sim.isVisible(x, 1, z) && sim.traffic.isClear(x, z, 8)) return { lane, s: at, from };
+    if (from >= 3 && !sim.isVisible(x, 1, z) && sim.traffic.isClear(x, z, 8)) return { lane, s: at, from, open: !sim.vehicles.some((v) => !v.removed && v.atKerb && Math.abs(laneAlong(lane, v.pos.x, v.pos.z) - at + 5) < 14 && laneRight(lane, v.pos.x, v.pos.z) < 5) };
   }
   return null;
 }
@@ -142,7 +144,7 @@ export function waltsCar(m: MissionCtx, to: { x: number; z: number }): Walts {
 
   const drawUp = (v: Vehicle, c: Character, p: Place): void => {
     const left = v.ai?.currentLane() === p.lane ? (v.ai.wayTo(p.lane, p.s) ?? 0) : 0;
-    if (v.ai) v.ai.ease = { cap: left < 0.4 ? 0 : Math.sqrt(2 * BRAKE * left), shift: Math.min(1, Math.max(0, 1 - left / DRAW_IN)) * Math.max(0, kerbRoom(p.lane, v) - KERB) };
+    if (v.ai) v.ai.ease = { cap: left < 0.4 ? 0 : Math.sqrt(2 * BRAKE * left), shift: Math.min(1, Math.max(0, 1 - left / DRAW_IN)) * Math.max(0, p.open ? kerbRoom(p.lane, v) - KERB : p.lane.width / 2 - v.halfW) };
     // (Out at once with a hand on the door: nobody is pulled from his seat.)
     if (!(left < 0.8 && v.speed < 0.2) && sim.player.enterTarget !== v) return;
     v.ai = null;

@@ -131,6 +131,15 @@ lot(-3755, -79, 22, 34, 44, 'glass', 'BLUE HERON', 6);
 
 harbourBuildings.push(...INLET_TOWERS, ...INLET_BRICKS, ...INLET_SHOPS);
 
+/** Roads of the western city whose kerbs take no cars: the two bridges over the inlet. */
+const OPEN_ROADS = ['Gull Bridge', 'Orca Bridge'];
+
+/** Whether cars park along a road of Cedar Harbour, Kiln Point or Southbank between `a` and `b`: Pacific Way goes on out of town as a country road. */
+export function parksAtKerb(road: CountryRoad, a: { x: number; z: number }, b: { x: number; z: number }): boolean {
+  if (road.name === DOWNTOWN_PACIFIC.name) return Math.max(a.x, b.x) <= DOWNTOWN_PACIFIC.pts.at(-2)!;
+  return (DOWNTOWN_ROADS.includes(road) || INLET_ROADS.includes(road) || WEST_ROADS.includes(road)) && !OPEN_ROADS.includes(road.name);
+}
+
 export function harbourRoads(roads: readonly CountryRoad[]): CountryRoad[] {
   const out = roads.slice();
   const index = roads.findIndex((r) => r.name === 'Valley Loop');

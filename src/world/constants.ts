@@ -6,6 +6,8 @@ export const GRID_N = 10;
 export const LANE_W = 4;
 export const AVENUE_W = 16; // 2 lanes per direction
 export const STREET_W = 10; // 1 lane per direction + 1 m shoulders
+/** The strip along either kerb where cars park, on a plan whose streets have one (StreetPlan.kerbside): the lanes share what it leaves. */
+export const KERB_LANE_W = 2.2;
 export const SIDEWALK_W = 4;
 export const CROSSWALK_W = 4;
 export const CURB_H = 0.15;

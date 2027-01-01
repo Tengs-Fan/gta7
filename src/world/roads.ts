@@ -5,11 +5,12 @@
 
 import { pointSegDist } from '../core/math';
 import { Rng } from '../core/rng';
-import { CROSSWALK_W, LANE_W } from './constants';
+import { CROSSWALK_W, KERB_LANE_W, LANE_W } from './constants';
 import { COUNTRY_SPEED, laneEnd, slotOf, STOP_SIGNS, type CountryGraph, type CountryRoad, type CountyJunction } from './country';
 import { DIR_VECTORS, hashInts, mkRect, rectContains, roadFrom, type CityLayout, type Rect, type RoadLine } from './layout';
 import { lineCum, lineLength, nearestOnLine, offsetLine, reversed, simplify, subLine } from './outline';
 import type { Street } from './streets';
+import { parksAtKerb } from './country/harbour';
 import { WEST_BOX, onWestStreet } from './country/westCity';
 
 export type Dir = 0 | 1 | 2 | 3; // N E S W
@@ -79,6 +80,8 @@ export interface Lane {
   index: number;
   lanesInDir: number;
   line: RoadLine;
+  /** How wide (m) each lane of its road is (see laneW). */
+  width: number;
   sx: number;
   sz: number;
   ex: number;
@@ -93,6 +96,16 @@ export interface Lane {
   cum: Float64Array | null;
   turns: Turn[];
   speedLimit: number;
+}
+
+/** How wide the lanes of a road are: LANE_W, or where cars park along its kerbs what those leave of it, shared out. */
+export function laneW(road: { readonly width: number; readonly lanes: number }, kerbside = false): number {
+  return kerbside ? (road.width / 2 - KERB_LANE_W) / road.lanes : LANE_W;
+}
+
+/** How far (m) from the middle of its road a lane's own middle runs. */
+export function laneOffset(l: Lane): number {
+  return l.width * (l.index + 0.5);
 }
 
 /** Which piece of a lane that bends holds the point s metres along it: the index of its first point. */
@@ -284,6 +297,7 @@ export class RoadNetwork {
             index: k,
             lanesInDir: line.lanes,
             line,
+            width: LANE_W,
             sx,
             sz,
             ex,
@@ -351,6 +365,7 @@ export class RoadNetwork {
   private addOuter(graph: CountryGraph): void {
     const rng = new Rng(hashInts(this.layout.seed, OUTER_SALT));
     const stopped = new Set(STOP_SIGNS.map((name) => graph.junctions[name]));
+    const { kerbside } = this.layout.plan;
     for (const v of graph.vertices) {
       const degree = v.links.length;
       this.nodes.push({ id: v.id, i: -1, j: -1, x: v.x, z: v.z, halfX: v.half, halfZ: v.half, neighbors: [-1, -1, -1, -1], degree, signal: degree >= 3 && !stopped.has(v.id), offset: rng.range(0, SIGNAL_CYCLE), stops: 0 });
@@ -382,9 +397,10 @@ export class RoadNetwork {
         const endA = this.laneEndAt(a, dir);
         const endB = this.laneEndAt(b, reverseDir(dir));
         const line = lines.get(link.road)!;
+        const wide = laneW(line, kerbside && parksAtKerb(link.road, a, b));
         const list: Lane[] = [];
         for (let k = 0; k < line.lanes; k++) {
-          const off = LANE_W * (k + 0.5);
+          const off = wide * (k + 0.5);
           const sx = a.x + ux * endA - uz * off;
           const sz = a.z + uz * endA + ux * off;
           const ex = b.x - ux * endB - uz * off;
@@ -397,6 +413,7 @@ export class RoadNetwork {
             index: k,
             lanesInDir: line.lanes,
             line,
+            width: wide,
             sx,
             sz,
             ex,
@@ -502,10 +519,11 @@ export class RoadNetwork {
         }
         const [t0, t1] = away ? [s.trimA, s.trimB] : [s.trimB, s.trimA];
         const way = away ? s.pts : reversed(s.pts);
+        const wide = laneW(line, this.layout.plan.kerbside);
         const mid = Float64Array.from(subLine(way, t0 + CROSSWALK_W, lineLength(way) - t1 - CROSSWALK_W));
         const list: Lane[] = [];
         for (let k = 0; k < line.lanes; k++) {
-          const pts = Float64Array.from(simplify(offsetLine(mid, LANE_W * (k + 0.5)), 0.01));
+          const pts = Float64Array.from(simplify(offsetLine(mid, wide * (k + 0.5)), 0.01));
           const [sx, sz, ex, ez] = [pts[0]!, pts[1]!, pts[pts.length - 2]!, pts[pts.length - 1]!];
           const chord = Math.hypot(ex - sx, ez - sz);
           const [dx, dz] = [(ex - sx) / chord, (ez - sz) / chord];
@@ -518,6 +536,7 @@ export class RoadNetwork {
             index: k,
             lanesInDir: line.lanes,
             line,
+            width: wide,
             sx,
             sz,
             ex,

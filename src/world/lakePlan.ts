@@ -97,6 +97,7 @@ export const LAKEFRONT: Drawing = {
   south,
   extras: {
     north: true,
+    kerbside: true,
     // Broad and high enough for the castle on its top: 32% at its steepest.
     hill: { rx: 74, rz: 100, plateau: 25, height: 10 },
     bluffs: {

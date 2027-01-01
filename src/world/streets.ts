@@ -122,6 +122,8 @@ export interface StreetPlan {
   jetties?: ReadonlyArray<{ rect: Rect; boat: 'dinghy' | 'speedboat' }>;
   /** The streetcar's loop by its corners, junctions (i, j) joined along the grid's lines, anticlockwise on the map; every street of it an avenue. */
   streetcar?: ReadonlyArray<readonly [number, number]>;
+  /** Cars park along the kerbs: the lanes are as narrow as a city's, and KERB_LANE_W of the carriageway is left on either side (kerbParking.ts). */
+  kerbside?: boolean;
   /** Whether the city lies too far north for palms. */
   north?: boolean;
   /** Quays of the harbour with a use of their own (world/quays.ts), each a rectangle over its lawn. */
