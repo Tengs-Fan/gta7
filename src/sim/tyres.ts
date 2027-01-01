@@ -69,6 +69,16 @@ const SCRUB = 0.5;
 const SPUN = 0.4;
 /** The air and the springs take this much of a turn's rate off in a second. */
 const YAW_DRAG = 0.5;
+/**
+ * ... and this much more of one that carries a slide on from WIDE_FROM to WIDE_FULL (rad), in full from WIDE_FAST (m/s) and
+ * none under WIDE_SLOW: the handbrake held too long at speed swings the car round less and less, and the other key still
+ * catches it, while a slow car spins right round on it.
+ */
+const WIDE_DRAG = 9;
+const WIDE_SLOW = 10;
+const WIDE_FAST = 22;
+const WIDE_FROM = 0.5;
+const WIDE_FULL = 1;
 
 /** The pull of an axle at `s` times its best slip angle, 0..1, with `tail` of it left far past. */
 function pull(s: number, tail: number): number {
@@ -128,7 +138,7 @@ export function stepTyres(s: VehicleSpec, i: TyreInput): typeof tyres {
   const ff = -Math.sign(front) * gf;
   const fr = -Math.sign(rear) * gr;
   const spin = (s.length * s.length + s.width * s.width) / 12;
-  out.yaw = (arm * (ff * Math.cos(steer) - fr)) / spin - YAW_DRAG * i.yaw;
+  out.yaw = (arm * (ff * Math.cos(steer) - fr)) / spin - (YAW_DRAG + (i.yaw * slide < 0 ? WIDE_DRAG * smoothstep(WIDE_FROM, WIDE_FULL, wide) * smoothstep(WIDE_SLOW, WIDE_FAST, speed) : 0)) * i.yaw;
   out.left = ff * Math.cos(steer) + fr;
   out.forward = -ff * Math.sin(steer) * SCRUB * Math.sign(i.forward) - (i.forward > 0 ? s.accel * engine * SPUN * sliding : 0);
   out.slip = Math.max(sf, sr);

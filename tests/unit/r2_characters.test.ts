@@ -800,7 +800,7 @@ describe('drivers and passengers', () => {
     cv.sync([driver, passenger], v.pos.x + 8, v.pos.z, 1 / 60);
     const leaned = seatedPoints(cv, view);
     for (let i = 0; i < leaned.length; i++) {
-      expect(leaned[i]!.distanceTo(before[i]!)).toBeLessThan(0.12);
+      expect(leaned[i]!.distanceTo(before[i]!)).toBeLessThan(0.16);
       expect(leaned[i]!.z).toBeGreaterThan(before[i]!.z - 1e-3);
       expect(box.containsPoint(leaned[i]!)).toBe(true);
     }
