@@ -1,5 +1,6 @@
-import type { DamageKind, HitZone } from './combat';
+import type { DamageKind, HitPart, HitZone } from './combat';
 import type { Character, PickupKind, Vehicle } from './entities';
+import type { CallOut } from './gunfight';
 import type { WeaponId } from './specs';
 import type { GangId } from '../world/layout';
 import type { StreetRunId, StreetRunMedal } from './streetRuns';
@@ -35,7 +36,7 @@ export interface SimEvents {
   /** Exactly one per trigger pull of a gun (player, NPC, rocket launch) from the muzzle along the aim before spread. Not for melee or helicopter rounds. */
   weaponFired: { shooter: Character | null; weapon: WeaponId; x: number; y: number; z: number; dx: number; dy: number; dz: number; pellets: number } & PlayerScoped;
   /** Every hit CombatSystem.damageCharacter applies, also one the armour absorbed completely; (dirX, dirZ) is the normalised hit direction, 0 when it has none. */
-  damage: { victim: Character; attacker: Character | null; healthLoss: number; armourLoss: number; kind: DamageKind; zone: HitZone; killed: boolean; dirX: number; dirZ: number } & PlayerScoped & UnresolvedIds;
+  damage: { victim: Character; attacker: Character | null; healthLoss: number; armourLoss: number; kind: DamageKind; zone: HitZone; part?: HitPart; killed: boolean; dirX: number; dirZ: number } & PlayerScoped & UnresolvedIds;
   explosion: { x: number; y: number; z: number; radius: number };
   /** A firework leaves (x, y, z) and bursts at (tx, ty, tz) `flight` s later; `size` 1 is a big one. For show only (missions/fireworks.ts). */
   firework: { x: number; y: number; z: number; tx: number; ty: number; tz: number; flight: number; color: number; size: number };
@@ -107,6 +108,8 @@ export interface SimEvents {
   /** Emitted after cash and records are committed, so autosave sees the result. */
   streetRunFinished: { id: StreetRunId; time: number; medal: StreetRunMedal; personalBest: boolean; reward: number } & PlayerScoped;
   reload: { character: Character };
+  /** One of a crew in a gunfight shouts to the others (gunfight.ts). */
+  callOut: { speaker: Character; line: CallOut };
   /** A grenade or molotov leaves the hand of `by` at (x, y, z). */
   thrown: { by: Character; weapon: WeaponId; x: number; y: number; z: number };
   /** A molotov's bottle breaks. */

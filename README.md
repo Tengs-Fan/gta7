@@ -53,7 +53,8 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Sprint (on foot) | Shift | A |
 | Walk (on foot, hold) | Z | left stick |
 | Crouch (on foot) | C | L3 |
-| Jump (on foot) | Space | X |
+| Take cover behind a wall, a crate or a parked car, or leave it (on foot); aim to lean out, shoot without aiming to fire blind | X | D-pad left |
+| Jump, or roll while aiming (on foot) | Space | X |
 | Shoot / punch / throw (on foot) | Left click | RT |
 | Aim, or the throwing arc for grenades and molotovs, or the sniper scope (on foot) | Right click | LT |
 | Scope zoom (sniper rifle, while aiming) | Mouse wheel (Q zooms back out) | LB / RB |
@@ -676,7 +677,7 @@ All of these are minor; the most noticeable come first.
 - Story missions, cheats, saving and shops are single player only; properties, Lou's export board and the phone's cab are single-player features too.
 - In Les Collines County, tipping cows, the scarecrows' set and the payphone are single player only: in multiplayer E beside a cow does nothing, a knocked-down scarecrow counts for nobody (a cow a car hits still goes over and gets up at dawn), and the payphone never rings.
 - Your own movement and driving are predicted on your machine. On a slow or lossy link (a few hundred milliseconds of lag, or lost packets) the server's answer can differ from the prediction, and your character or car is eased back, or jumps when it is more than 3 m off; other players and the traffic are drawn about 0.1 s behind the server and can stutter when snapshots are lost. Play on a LAN or a nearby server.
-- If you host a room, rebuild the server and refresh the clients together for protocol 29. Both ends need the new streets, collision map, drivetrain and fuel values.
+- If you host a room, rebuild the server and refresh the clients together for protocol 30. Both ends need the new streets, collision map, drivetrain and fuel values.
 - A page that the game server did not serve (`npm run dev`, `npm run preview`, the GitHub Pages build) looks for the server on its own host at port 4210 with `?mp=1`, and the MULTIPLAYER screen suggests `ws://localhost:4210`; for any other server, type its address or add `&server=<host>:<port>`.
 - An `https://` page (such as the GitHub Pages build) can only reach a `wss://` server or `ws://localhost`; playing over the internet needs your own hosting behind a TLS proxy (see [docs/multiplayer.md](docs/multiplayer.md)).
 - The Docker image has not been built or run (Docker was not available where it was written).

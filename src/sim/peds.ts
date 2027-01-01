@@ -62,6 +62,8 @@ const FIGHTS_BACK = 0.25;
 const COWERS = 0.45;
 /** Those who hit back run once they are down to this share of their health. */
 const HAD_ENOUGH = 0.45;
+/** How many of a gang, or of a job's gunmen, take aim at the same man at once (gunfight.ts). */
+const GUNMEN_AIMING = 3;
 /** Someone just struck runs no faster than this (m/s) until he has got his wind back (Character.meleeComboTimer). */
 const HURT_RUN = 4.6;
 
@@ -1467,6 +1469,11 @@ export class PedSystem {
     }
   }
 
+  private readonly runs = (c: Character, x: number, z: number, speed: number, dt: number): void => {
+    this.steer(c, x, z, speed, dt);
+    this.unstick(c, c.brain!, dt);
+  };
+
   private doFight(c: Character, b: PedBrain, dt: number): void {
     const sim = this.sim;
     const t = b.target;
@@ -1493,6 +1500,10 @@ export class PedSystem {
     const armed = isGun(c.inventory.current);
     c.aiming = false;
     c.crouching = false;
+    if (armed && sim.gunfight.on && (!t.vehicle || t.vehicle.speed < 2) && !b.indoors) {
+      sim.gunfight.drive(c, t, { accuracy: b.accuracy, shooters: GUNMEN_AIMING, near: 7, range: 14, press: true, run: this.runs }, dt);
+      return;
+    }
     if (armed) {
       const canSee = d < 38 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.5, c.pos.z, tp.x, tp.y + 1.2 - (t.vehicle ? 0 : crouchDrop(t)), tp.z);
       if (canSee && d < 30) {

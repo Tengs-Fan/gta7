@@ -208,6 +208,12 @@ function valleyWayIn(l: Lane): boolean {
   return !(inValley(l.sx, l.sz) || inValley(l.ex, l.ez)) || (l.line.name === 'Coyote Pass Road' && l.dx < 0);
 }
 
+/** Officers nearer than this (m) to a man who fights them fight back from cover (gunfight.ts); how close they go, and how many of them take aim at once. */
+const FIGHT_RANGE = 58;
+const COP_ORDERS = { near: 9, range: 16 } as const;
+const SWAT_ORDERS = { near: 6, range: 13 } as const;
+const AIMING_BY_LEVEL = [0, 1, 2, 3, 4, 5] as const;
+
 /** See PoliceSystem.carDamage. */
 const LIGHT_DAMAGE = 0.33;
 
@@ -1372,6 +1378,12 @@ export class PoliceSystem {
         this.stage(c, party.indexOf(c), dt);
         continue;
       }
+      // He fights: so do they, from one piece of cover to the next and in turns (gunfight.ts). A car on the move they shoot
+      // at from where they stand, and one on a pier they go after by its end, as below.
+      if (sim.gunfight.on && fireAtWill && !holdFire && !calm && !this.down && c !== arrester && d < FIGHT_RANGE && (!pv || pv.speed < 2) && c.state === 'normal' && p.state !== 'swimming' && (canSee || !this.deckWayOn(c, pp.x, pp.z))) {
+        sim.gunfight.drive(c, p, { ...(c.role === 'swat' ? SWAT_ORDERS : COP_ORDERS), accuracy: b.accuracy, shooters: AIMING_BY_LEVEL[level]!, press: level >= 3 || !canSee, run: this.runs }, dt);
+        continue;
+      }
       const shoot = fireAtWill && canSee && d < 32 && !this.down && c !== arrester && !(calm && pv);
       const yaw = Math.atan2(pp.x - c.pos.x, pp.z - c.pos.z);
       if (shoot) {
@@ -1607,6 +1619,8 @@ export class PoliceSystem {
     const via = this.deckWayOn(c, b.searchX, b.searchZ);
     this.runTo(c, via ? via.x : b.searchX, via ? via.z : b.searchZ, via || d > 12 ? 6 : 3, dt);
   }
+
+  private readonly runs = (c: Character, x: number, z: number, speed: number, dt: number): void => this.runTo(c, x, z, speed, dt);
 
   private runTo(c: Character, x: number, z: number, speed: number, dt: number): void {
     // Into and out of a shop's room by its door (world/shops.ts), and to the bank while it is robbed not through the alley.

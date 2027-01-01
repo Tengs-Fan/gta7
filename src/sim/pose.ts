@@ -487,6 +487,10 @@ export const WEAPON_POINTS: { readonly [K in Gun]: WeaponPoints } = Object.fromE
     .map((w) => [w.id, weaponPointsOf(w.id)]),
 ) as { readonly [K in Gun]: WeaponPoints };
 
+/** Fired blind (Character.blind), the muzzle is this high over the ground, or the gun this far out to the side (m). */
+const BLIND_TOP = 1.56;
+const BLIND_SIDE = 0.62;
+
 export type HoldMode = 'raised' | 'lowered' | 'reload';
 
 export interface WeaponPose {
@@ -635,6 +639,16 @@ export function weaponPoseInto(c: Character, out: WeaponPose, trunk?: Trunk): We
       const iy = sh.y - sl * 0.05 + 0.02;
       const iz = sh.z - sy * 0.1 + cl * cy * 0.05;
       anchor(out, pts.stock, ix, iy, iz);
+    }
+    if (c.blind > 0) {
+      // Held out over his cover, or round the end of it, and fired without looking.
+      if (c.cover === 1) {
+        weaponPoint(out, pts.tip, out.tip);
+        out.origin.y += Math.max(0, c.pos.y + BLIND_TOP - out.tip.y) * c.blind;
+      } else {
+        out.origin.x += Math.cos(c.coverYaw) * c.coverSide * BLIND_SIDE * c.blind;
+        out.origin.z -= Math.sin(c.coverYaw) * c.coverSide * BLIND_SIDE * c.blind;
+      }
     }
   } else if (out.mode === 'reload') {
     // Brought in front of the chest, muzzle dipped about half a radian and rolled to show the magazine.

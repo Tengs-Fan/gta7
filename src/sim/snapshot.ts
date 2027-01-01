@@ -107,6 +107,12 @@ export interface CharacterStatus {
   shopAct: Character['shopAct'];
   /** How far down he crouches (Character.crouch, in 255ths on the wire). */
   crouch: number;
+  /** In cover or rolling (Character.cover, coverSide, blind, rollTimer), and the way his cover faces or he rolls. */
+  cover: Character['cover'];
+  coverSide: Character['coverSide'];
+  coverYaw: number;
+  blind: number;
+  rollTimer: number;
 }
 
 export interface CharacterCombat {
@@ -237,6 +243,7 @@ export function captureCharacter(c: Character): CapturedCharacter {
       act: c.act,
       shopAct: c.shopAct,
       crouch: c.crouch,
+      cover: c.cover, coverSide: c.coverSide, coverYaw: c.rollTimer > 0 ? c.rollYaw : c.cover ? c.coverYaw : 0, blind: c.cover ? c.blind : 0, rollTimer: Math.max(0, c.rollTimer),
     },
     combat: {
       weapon: c.inventory.current,
@@ -329,6 +336,7 @@ export function applyCharacterUpdate(c: Character, u: CharacterUpdate, resolve: 
     c.state = s.state;
     c.vehicle = s.vehicle ? resolve(s.vehicle) : null;
     c.seat = s.seat; c.health = s.health; c.armor = s.armor; c.sit = s.sit; c.crouch = s.crouch;
+    c.cover = s.cover; c.coverSide = s.coverSide; c.coverYaw = c.rollYaw = s.coverYaw; c.blind = s.blind; c.rollTimer = s.rollTimer;
     // How long his call has left is the server's to know: over 0 is on the phone (witnesses.ts callers, and the pose).
     c.phoneTimer = s.phoning ? 1 : 0;
     c.act = s.act;
