@@ -143,8 +143,8 @@ export function fleetMoorings(world: StaticWorld): Mooring[] {
   if (open[0]) {
     west('jetski', open[0], 9, 'Marina', 0);
     west('jetski', open[0], 14, 'Marina', 0);
+    west('policeboat', open[0], 23, 'Marina', 0);
   }
-  if (open[1]) west('policeboat', open[1], 15, 'Marina', 0);
   // Cedar's fingers run north from the walkway: the small boats lie by it.
   if (fingers[0]) east('policeboat', fingers[0], 13, 'Cedar Pier', Math.PI);
   if (fingers[1]) east('rowboat', fingers[1], 20, 'Cedar Pier', Math.PI);
@@ -152,7 +152,7 @@ export function fleetMoorings(world: StaticWorld): Mooring[] {
   const { head } = layout.country.lakeland.dock;
   if (head.maxX > head.minX) {
     east('rowboat', head, 6, 'Lake Collines', Math.PI);
-    east('jetski', head, 15, 'Lake Collines', Math.PI);
+    east('jetski', head, 16, 'Lake Collines', 0);
   }
   // The long jetty's other side.
   const jetty = layout.plan.jetties?.find((j) => j.rect.maxZ - j.rect.minZ > 40);

@@ -26,6 +26,12 @@ const BEACHED = 0.5;
 const OFF_SPEED = 0.8;
 const OFF_LOOK = 0.7;
 
+/** Against a pier or a quay the hull glances off along it: turned by the least of these (rad) that is clear, its bow brought round at this rate (rad/s per rad). */
+const GLANCE = [0.35, -0.35, 0.8, -0.8, 1.2, -1.2, 1.5, -1.5];
+const GLANCE_TURN = 1.2;
+/** Lying alongside, it is fended off at up to this speed (m/s) as it turns. */
+const FEND = 0.7;
+
 /** What its sails are set for (m/s): a wind of this much drives a sailing boat with all its `sails`, up to this speed on top of its engine's. */
 const FRESH = 6;
 const SAIL_SPEED = 5;
@@ -70,6 +76,10 @@ export function hullDepth(v: Vehicle, world: StaticWorld, x: number, z: number, 
 export function afloatAt(v: Vehicle, world: StaticWorld, x: number, z: number): boolean {
   return world.waterDepth(x, z, WATER_Y) >= (v.spec.boat?.draft ?? 0) * BEACHED;
 }
+
+/** The part of velocity `v` that carries on turned by `a` (rad, to its left), along x and along z. */
+const turnedX = (v: { x: number; z: number }, a: number): number => (v.x * Math.cos(a) + v.z * Math.sin(a)) * Math.cos(a);
+const turnedZ = (v: { x: number; z: number }, a: number): number => (v.z * Math.cos(a) - v.x * Math.sin(a)) * Math.cos(a);
 
 export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throttle: number, brake: number): void {
   const s = v.spec;
@@ -120,8 +130,15 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
   v.angVel += (yawTarget - v.angVel) * Math.min(1, 2.5 * dt);
   v.heading = wrapAngle(v.heading + v.angVel * dt);
   if (hullBlocked(v, world, oldX, oldZ, oldH, oldX, oldZ, v.heading, draft)) {
-    v.heading = oldH;
-    v.angVel = 0;
+    // Its stern or bow swings against the pier: whoever drives it fends off to the free side.
+    const side = v.driver ? [1, -1].find((k) => !hullBlocked(v, world, oldX, oldZ, oldH, oldX - fz * k * FEND * dt, oldZ + fx * k * FEND * dt, v.heading, draft)) : undefined;
+    if (side === undefined) {
+      v.heading = oldH;
+      v.angVel = 0;
+    } else {
+      v.pos.x -= fz * side * FEND * dt;
+      v.pos.z += fx * side * FEND * dt;
+    }
   }
 
   fx = Math.sin(v.heading);
@@ -163,14 +180,27 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
 
   let nx = v.pos.x + v.vel.x * dt;
   let nz = v.pos.z + v.vel.z * dt;
-  if (hullBlocked(v, world, oldX, oldZ, v.heading, nx, nz, v.heading, draft) || mastBlocked(v, world, nx, nz)) {
-    // Aground, or against a quay or a pier: it stops there, and can back off into deeper water.
+  const meets = (x: number, z: number): boolean => hullBlocked(v, world, v.pos.x, v.pos.z, v.heading, x, z, v.heading, draft) || mastBlocked(v, world, x, z);
+  if (meets(nx, nz)) {
+    // Aground, or against a quay or a pier: it slides along it where it can, or stops there and can back off into deeper water.
     const sp = Math.hypot(v.vel.x, v.vel.z);
-    if (sp > 4) host.onVehicleImpact(v, null, sp * 0.5, oldX + (v.vel.x / sp) * v.halfL, oldZ + (v.vel.z / sp) * v.halfL);
-    nx = oldX;
-    nz = oldZ;
-    v.vel.x *= -0.1;
-    v.vel.z *= -0.1;
+    const turn = GLANCE.find((a) => !meets(v.pos.x + turnedX(v.vel, a) * dt, v.pos.z + turnedZ(v.vel, a) * dt));
+    const into = turn === undefined ? sp : sp * Math.abs(Math.sin(turn));
+    if (into > 4) host.onVehicleImpact(v, null, into * 0.5, oldX + (v.vel.x / sp) * v.halfL, oldZ + (v.vel.z / sp) * v.halfL);
+    if (turn === undefined) {
+      nx = v.pos.x;
+      nz = v.pos.z;
+      v.vel.x *= -0.1;
+      v.vel.z *= -0.1;
+    } else {
+      const [vx, vz] = [turnedX(v.vel, turn), turnedZ(v.vel, turn)];
+      nx = v.pos.x + vx * dt;
+      nz = v.pos.z + vz * dt;
+      v.vel.x = vx;
+      v.vel.z = vz;
+      const h = wrapAngle(v.heading + turn * Math.sign(vF || 1) * GLANCE_TURN * dt);
+      if (!hullBlocked(v, world, v.pos.x, v.pos.z, v.heading, nx, nz, h, draft)) v.heading = h;
+    }
   }
   if (vF === 0 && (throttle > 0.01 || brake > 0.01)) {
     // Fast along a beach or across a narrow channel, where the shallows hold it whichever way the engine pushes: the sea

@@ -57,21 +57,22 @@ def build():
     b.add(s)
     # ---- the wheelhouse: two sides with a window and an opening each, a raked front of three panes, a roof that runs aft ------------------
     gx = lambda z: float(h.sx(z)) - WALL + 0.02
-    xw = 1.50
+    xw = 1.42
     wh = Part('white')
     gl = Part('glass')
     # (Each side is built of posts and panels, so one sees through it.)
     sill = 1.72
-    for z0, z1 in ((BACK, NOSE),):
-        wh.box((xw - 0.05, 0.70, z0), (xw + 0.02, sill, z1), 0.018)
-    for z, d in ((BACK + 0.07, 0.07), (0.72, 0.045), (NOSE - 0.10, 0.07)):
-        wh.box((xw - 0.05, sill - 0.02, z - d), (xw + 0.02, EAVE, z + d), 0.016)
+    low = lambda z: float(h.sy(z)) - 0.05
+    b.add(pane('white', (xw - 0.015, low(BACK), BACK + 0.01), (xw - 0.015, low(NOSE), NOSE - 0.01), (xw - 0.015, sill, NOSE - 0.01), (xw - 0.015, sill, BACK + 0.01), 0.033))
+    wh.box((xw - 0.053, sill - 0.03, BACK), (xw + 0.026, sill + 0.012, NOSE - 0.02), 0.012)
+    for z, d, y in ((BACK + 0.07, 0.07, low(BACK + 0.14)), (0.72, 0.045, sill - 0.02), (NOSE - 0.10, 0.07, sill - 0.02)):
+        wh.box((xw - 0.05, y, z - d), (xw + 0.02, EAVE, z + d), 0.016)
     wh.box((xw - 0.053, 2.52, BACK - 0.003), (xw + 0.023, EAVE + 0.02, NOSE - 0.02), 0.016)
     gl2 = pane('glass', (xw - 0.014, sill, 0.765), (xw - 0.014, sill, NOSE - 0.17), (xw - 0.014, 2.53, NOSE - 0.17), (xw - 0.014, 2.53, 0.765), 0.004)
     b.add(gl2)
     # The front, raked forward at the top as on the coast's boats.
     fz = lambda y: NOSE - 0.03 + 0.16 * (y - sill)
-    wh.box((-0.05, 0.9, NOSE - 0.06), (xw + 0.01, sill + 0.02, NOSE + 0.02), 0.016)
+    wh.box((-0.05, float(h.sy(NOSE)) - 0.03, NOSE - 0.06), (xw + 0.01, sill + 0.02, NOSE + 0.02), 0.016)
     for x0, x1 in ((0.385, 0.455), (xw - 0.09, xw + 0.015)):
         wh.oval([((x0 + x1) / 2, sill - 0.02, fz(sill)), ((x0 + x1) / 2, EAVE, fz(EAVE))], (x1 - x0) / 2, 0.035, 8, 5, up=(0, 0, 1))
     wh.oval([(-0.02, 2.57, fz(2.57)), (xw, 2.57, fz(2.57))], 0.035, 0.06, 8, 5)
@@ -86,7 +87,7 @@ def build():
     # ---- inside: the dash right across, the helm at its left end, a door down to the cuddy, a seat's locker, a chart, two screens --------
     d = Part('white')
     d.box((0.30, FLOOR, 1.52), (h.half(NOSE, FLOOR) - 0.06, 1.22, NOSE - 0.05), 0.02)
-    d.box((0.30, 0.80, 1.52), (min(xw, float(h.sx(NOSE))) - 0.08, 1.22, NOSE - 0.05), 0.02)
+    d.box((0.30, 1.04, 1.52), (min(xw, float(h.sx(NOSE))) - 0.08, 1.22, NOSE - 0.05), 0.02)
     b.add(d)
     d = Part('teak')
     d.box((-0.02, 1.20, 1.42), (xw - 0.045, 1.255, NOSE - 0.05), 0.012)
@@ -178,7 +179,7 @@ def build():
     b.add(e)
     o = Part('buoy')
     o.whole = True
-    o.tube([(xw + 0.05, 1.28 + 0.27 * math.sin(a), 0.1 + 0.27 * math.cos(a)) for a in np.arange(20) * 2 * math.pi / 20], 0.045, 8, closed=True)
+    o.tube([(xw + 0.055, 1.44 + 0.25 * math.sin(a), 0.1 + 0.25 * math.cos(a)) for a in np.arange(20) * 2 * math.pi / 20], 0.045, 8, closed=True)
     b.add(o)
     # ---- rails, cleats, the anchor, tyres for fenders, the name -------------------------------------------------------------------------------
     r = Part('satin')

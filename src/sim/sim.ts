@@ -240,6 +240,10 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   }
 
   /** Slot 0's character, controller, wanted record and the like: the single-player names for players[0]. */
+  get wind(): { x: number; z: number } {
+    return this.windFrom ?? this.weather.state.wind;
+  }
+
   get player(): Character {
     return this.players[0]!.character;
   }

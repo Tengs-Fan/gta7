@@ -46,8 +46,10 @@ function wayOut(w: StaticWorld, boat: Vehicle, others: readonly Vehicle[], far: 
     const room = boat.halfW + (Math.hypot(i, j) * CELL < boat.halfL + 6 ? 0.35 : 1.6);
     for (let k = 0; k < 8; k++) {
       const a = (k * Math.PI) / 4;
-      if (w.waterDepth(px + Math.sin(a) * room, pz + Math.cos(a) * room) < boat.spec.boat!.draft + 0.15) return false;
+      if (w.waterDepth(px + Math.sin(a) * room, pz + Math.cos(a) * room, WATER_Y) < boat.spec.boat!.draft + 0.15) return false;
     }
+    const { mast } = boat.spec.boat!;
+    if (mast && w.waterDepth(px, pz, WATER_Y + mast) < 0) return false;
     return !others.some((o) => o !== boat && !o.removed && o.spec.class === 'boat' && Math.abs(o.pos.x - px) < o.halfW + room && Math.abs(o.pos.z - pz) < o.halfL + room);
   };
   const from = new Map<number, number>([[key(0, 0), -1]]);
@@ -81,8 +83,9 @@ function follow(sim: Sim, boat: Vehicle, path: readonly { x: number; z: number }
   const gap = () => Math.hypot(end.x - boat.pos.x, end.z - boat.pos.z);
   let best = gap();
   for (let t = 0; t < seconds && !(gap() < 1.2); t += DT) {
-    while (at < path.length - 1 && Math.hypot(path[at]!.x - boat.pos.x, path[at]!.z - boat.pos.z) < Math.max(5, boat.halfL * 1.1)) at++;
-    const aim = path[at]!;
+    // The point of the path a length and a half ahead of the one he is nearest to.
+    for (let k = at; k < Math.min(path.length, at + 8); k++) if (Math.hypot(path[k]!.x - boat.pos.x, path[k]!.z - boat.pos.z) < Math.hypot(path[at]!.x - boat.pos.x, path[at]!.z - boat.pos.z)) at = k;
+    const aim = path[Math.min(path.length - 1, at + Math.ceil((boat.halfL * 1.5) / CELL) + 1)]!;
     const turn = wrapAngle(Math.atan2(aim.x - boat.pos.x, aim.z - boat.pos.z) - boat.heading);
     const target = Math.min(pace, Math.abs(turn) > 0.5 ? 2 : pace, 0.8 + gap() * 0.35);
     step(sim, DT, input({ steer: clamp(0.5 * boat.angVel - 2.2 * turn, -1, 1), throttle: clamp((target - boat.forwardSpeed) * 0.8, 0, 1), brake: clamp((boat.forwardSpeed - target - 0.3) * 0.8, 0, 1) }), DT);
@@ -133,10 +136,12 @@ describe('the moored boats', () => {
     press(sim);
     expect(sim.player.vehicle).toBe(taken);
     const health = taken.health;
-    const path = wayOut(w, taken, sim.vehicles, 100);
-    expect(path.length, 'a way out').toBeGreaterThan(20);
+    // (The Marine Works' basin is shut in by the inlet's two low bridges.)
+    const far = m.place === 'Marine Works' ? 42 : 100;
+    const path = wayOut(w, taken, sim.vehicles, far);
+    expect(path.length, 'a way out').toBeGreaterThan(far / CELL / 2);
     follow(sim, taken, path, 7, 90);
-    expect(Math.hypot(taken.pos.x - m.x, taken.pos.z - m.z), 'out').toBeGreaterThan(90);
+    expect(Math.hypot(taken.pos.x - m.x, taken.pos.z - m.z), 'out').toBeGreaterThan(far - 10);
     // Back the way he came, to a boat's width off where it lay.
     expect(follow(sim, taken, [...path].reverse(), 6, 150), 'back').toBeLessThan(5);
     expect(taken.health).toBeGreaterThan(health * 0.9);
@@ -149,8 +154,8 @@ describe('the moored boats', () => {
 /** Two boats side by side on the open water off the Marina, the player at the wheel of the first. */
 function rafted(kind: Vehicle['kind'], other: Vehicle['kind'], police = false) {
   const sim = new Sim({ world: world(), ambient: false, police, seed: 3 });
-  const a = sim.spawnVehicle(kind, 760, 420, 0);
-  const b = sim.spawnVehicle(other, 760 + a.halfW + VEHICLE_SPECS[other].width / 2 + 0.6, 420, 0);
+  const a = sim.spawnVehicle(kind, 735, 420, 0);
+  const b = sim.spawnVehicle(other, 735 + a.halfW + VEHICLE_SPECS[other].width / 2 + 0.6, 420, 0);
   for (const v of [a, b]) v.pos.y = WATER_Y;
   placeInCar(sim, a);
   return { sim, a, b };
@@ -223,7 +228,7 @@ describe('boats on the open water', () => {
     expect(serviceStation(sim.world, sim.players[0]!)).toBe(s);
     sim.interactions.interact();
     expect(a.energy).toBe(1);
-    const loon = sim.spawnVehicle('rowboat', 800, 420, 0);
+    const loon = sim.spawnVehicle('rowboat', 735, 420, 0);
     placeInCar(sim, loon);
     loon.energy = 0.5;
     loon.speed = 3;
@@ -233,14 +238,14 @@ describe('boats on the open water', () => {
 
   it('sends the harbour police after whoever takes to the water with stars', () => {
     const sim = new Sim({ world: world(), ambient: true, police: true, seed: 3 });
-    const a = sim.spawnVehicle('dinghy', 780, 420, 0);
+    const a = sim.spawnVehicle('dinghy', 735, 440, 0);
     a.pos.y = WATER_Y;
     placeInCar(sim, a);
     sim.players[0]!.wanted.setLevel(1);
     step(sim, 12, input(), DT);
     const launch = sim.vehicles.find((v) => v.kind === 'policeboat' && v.driver?.isLaw);
     expect(launch?.siren).toBe(true);
-    step(sim, 40, input(), DT);
+    for (let t = 0; t < 40 && !sim.players[0]!.deathKind; t++) step(sim, 1, input(), DT);
     expect(sim.players[0]!.deathKind).toBe('busted');
   });
 });

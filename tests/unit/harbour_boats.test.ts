@@ -33,7 +33,11 @@ function atPier() {
   return { sim, boat, boardOrExit };
 }
 
+/** The pier head's anchor on the map, once no boat but the head's own is left at its berths. */
 const pins = (sim: ViewState, id = 0) => collectBlips(sim, 0, id, { map: true }).filter((b) => b.kind === 'berths' && Math.hypot(b.x - CEDAR_LANDING.x, b.z - CEDAR_LANDING.z) < 1);
+const clearOthers = (sim: Sim) => {
+  for (const v of sim.vehicles) if (v.spec.class === 'boat' && v.owner === 'moored' && Math.hypot(v.pos.x - CEDAR_LANDING.x, v.pos.z - CEDAR_LANDING.z) > 8) sim.removeVehicle(v);
+};
 
 describe('Cedar Harbour speedboat', () => {
   it('names the bay by the coast the swimmer or pilot is on, including the approaches to the bridge', () => {
@@ -65,8 +69,10 @@ describe('Cedar Harbour speedboat', () => {
 
   it('only refills a vacated berth out of sight, and only once', () => {
     const { sim, boat } = atPier();
+    clearOthers(sim);
+    expect(pins(sim)).toHaveLength(1);
     sim.removeVehicle(boat);
-    step(sim, 1, behind(sim.player, {}, -Math.PI / 2));
+    step(sim, 0.1, behind(sim.player, {}, -Math.PI / 2));
     expect(pins(sim)).toHaveLength(0);
     teleport(sim, CEDAR_PIER_HEAD.maxX + 5, CEDAR_LANDING.z);
     step(sim, 2, behind(sim.player, {}, Math.PI / 2));

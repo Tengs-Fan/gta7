@@ -5,7 +5,7 @@ import { clamp, lerp, moveAngleTowards, moveTowards, smoothstep, wrapAngle } fro
 import { WATER_Y } from '../world/constants';
 import { throwDamage } from './bikes';
 import { SWIM_SPEED } from './characterPhysics';
-import { BOARD_REACH, BOARD_RISE, boatBoardProgress, entryRoute, entryRouteClear, entryWorld, findEnterable, stepAcross, stolenBoat, type EntryPoint } from './entry';
+import { BOARD_REACH, boatBoardProgress, boatLanding, entryRoute, entryRouteClear, entryWorld, findEnterable, stepAcross, stolenBoat, vehicleAt, type EntryPoint } from './entry';
 import type { Character, Vehicle } from './entities';
 import { driveEnergy } from './energy';
 import { BUS_DOOR } from './streetLife';
@@ -409,6 +409,7 @@ export class PlayerController {
           sim.peds.onJacked(o, this.p.character);
         }
       }
+      const stolen = stolenBoat(v);
       sim.seat(p, v, 0);
       v.ai = null;
       // Getting on a bike that lies on its side stands it up.
@@ -416,7 +417,6 @@ export class PlayerController {
       // The car is the player's now: police, traffic and parking systems let go of it.
       // Only taking a cruiser from the police is a theft, not getting back into it later.
       const fromPolice = v.owner === 'police';
-      const stolen = stolenBoat(v);
       if (v.owner !== 'mission') v.owner = 'none';
       v.controls.handbrake = false;
       if (!v.usedByPlayer) this.p.progress.stats.carsStolen++;
@@ -656,29 +656,10 @@ export class PlayerController {
    */
   boatExitSpot(v: Vehicle): { x: number; z: number } | null {
     const world = this.sim.world;
-    const fx = Math.sin(v.heading);
-    const fz = Math.cos(v.heading);
+    const dry = boatLanding(world, this.sim.vehicles, v);
+    if (dry) return dry;
     const sx = Math.cos(v.heading);
     const sz = -Math.sin(v.heading);
-    let best: { x: number; z: number } | null = null;
-    let bd = Infinity;
-    const consider = (x: number, z: number, d: number): void => {
-      if (d >= bd) return;
-      const ground = world.freeGround(x, z, 0.38, false, false, v.pos.y);
-      if (ground === null || ground < WATER_Y || ground > v.pos.y + BOARD_RISE || this.vehicleAt(x, z, v)) return;
-      bd = d;
-      best = { x, z };
-    };
-    for (let out = 0.6; out <= BOARD_REACH + 0.01; out += 0.4) {
-      for (const along of [0, 0.35, -0.35, 0.7, -0.7]) {
-        for (const side of [1, -1]) {
-          const r = v.halfW + out;
-          consider(v.pos.x + sx * side * r + fx * along * v.halfL, v.pos.z + sz * side * r + fz * along * v.halfL, out + Math.abs(along) * 0.5);
-        }
-      }
-      for (const end of [1, -1]) consider(v.pos.x + fx * end * (v.halfL + out), v.pos.z + fz * end * (v.halfL + out), out + 0.3);
-    }
-    if (best) return best;
     for (const side of [1, -1]) {
       const x = v.pos.x + sx * side * (v.halfW + 0.9);
       const z = v.pos.z + sz * side * (v.halfW + 0.9);
@@ -689,14 +670,7 @@ export class PlayerController {
 
   /** Another vehicle than `v` covers (x, z), give or take a person's width. */
   private vehicleAt(x: number, z: number, v: Vehicle): boolean {
-    for (const o of this.sim.vehicles) {
-      if (o === v || o.removed) continue;
-      if (o.pos.y > v.pos.y + 2 || o.pos.y + o.spec.height < v.pos.y) continue;
-      if (Math.hypot(o.pos.x - x, o.pos.z - z) > 8) continue;
-      vehicleObb(o, obb);
-      if (circleVsObb(x, z, 0.45, obb, contact)) return true;
-    }
-    return false;
+    return vehicleAt(this.sim.vehicles, x, z, v);
   }
 
   /**

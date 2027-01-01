@@ -200,14 +200,48 @@ export function boatAlongside(vehicles: readonly Vehicle[], v: Vehicle): { boat:
   return best;
 }
 
+/** Another vehicle than `v` covers (x, z), give or take a person's width. */
+export function vehicleAt(vehicles: readonly Vehicle[], x: number, z: number, v: Vehicle): boolean {
+  for (const o of vehicles) {
+    if (o === v || o.removed) continue;
+    if (o.pos.y > v.pos.y + 2 || o.pos.y + o.spec.height < v.pos.y) continue;
+    if (Math.hypot(o.pos.x - x, o.pos.z - z) > 8) continue;
+    vehicleObb(o, obb);
+    if (circleVsObb(x, z, 0.45, obb, contact)) return true;
+  }
+  return false;
+}
+
+/** The nearest dry footing within BOARD_REACH of boat `v`'s hull that he can climb up to: a pier, the Marina deck, a quay, the beach. */
+export function boatLanding(world: EntryWorld, vehicles: readonly Vehicle[], v: Vehicle): EntryPoint | null {
+  const fx = Math.sin(v.heading);
+  const fz = Math.cos(v.heading);
+  let best: EntryPoint | null = null;
+  let bd = Infinity;
+  const consider = (x: number, z: number, d: number): void => {
+    if (d >= bd) return;
+    const ground = world.freeGround(x, z, 0.38, false, false, v.pos.y);
+    if (ground === null || ground < WATER_Y || ground > v.pos.y + BOARD_RISE || vehicleAt(vehicles, x, z, v)) return;
+    bd = d;
+    best = { x, z };
+  };
+  for (let out = 0.6; out <= BOARD_REACH + 0.01; out += 0.4) {
+    for (const along of [0, 0.35, -0.35, 0.7, -0.7]) {
+      for (const side of [1, -1]) {
+        const r = v.halfW + out;
+        consider(v.pos.x + fz * side * r + fx * along * v.halfL, v.pos.z - fx * side * r + fz * along * v.halfL, out + Math.abs(along) * 0.5);
+      }
+    }
+    for (const end of [1, -1]) consider(v.pos.x + fx * end * (v.halfL + out), v.pos.z + fz * end * (v.halfL + out), out + 0.3);
+  }
+  return best;
+}
+
 /** The boat F takes whoever drives `v` across to, out on the water: one alongside, with no pier or beach beside him to step onto instead. */
 export function stepAcross(world: EntryWorld, vehicles: readonly Vehicle[], v: Vehicle): ReturnType<typeof boatAlongside> {
   if (v.spec.class !== 'boat' || v.speed >= 1.5) return null;
-  for (const side of [1, -1]) {
-    const edge = entryWorld(v, { x: side * (v.halfW + 0.9), z: 0 });
-    if (world.groundHeight(edge.x, edge.z, v.pos.y) >= WATER_Y) return null;
-  }
-  return boatAlongside(vehicles, v);
+  const next = boatAlongside(vehicles, v);
+  return next && !boatLanding(world, vehicles, v) ? next : null;
 }
 
 /** What F does in the boat he drives, where it is not simply getting off. */

@@ -1,6 +1,7 @@
 // Wanted level: crimes generate heat, heat maps to stars, and breaking line of
 // sight with the police for long enough clears it.
 
+import { WATER_Y } from '../world/constants';
 import { clamp, formatMoney } from '../core/math';
 import { darkness } from './clock';
 import type { Character, Helicopter } from './entities';
@@ -320,7 +321,7 @@ export class WantedSystem {
    */
   copWitness(x: number, z: number, range = 48, near = 8): boolean {
     const sim = this.sim;
-    const gy = sim.world.groundHeight(x, z) + 1.2;
+    const gy = Math.max(sim.world.groundHeight(x, z), WATER_Y) + 1.2;
     if (sim.world.coverAt(x, z)) range = Math.min(range, COVER_COP_SIGHT);
     for (const c of sim.characters) {
       if (c.removed || !c.isLaw || !c.alive) continue;

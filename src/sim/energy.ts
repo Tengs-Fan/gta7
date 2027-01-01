@@ -39,7 +39,8 @@ export function initialEnergy(v: Vehicle): void {
   if (!usesEnergy(v.kind)) return;
   const rng = new Rng(Math.imul(v.id, 0x9e3779b1) ^ 0x6d4f01);
   v.isElectric = rng.chance(ELECTRIC_SHARE[v.kind] ?? 0);
-  v.energy = rng.chance(0.06) ? rng.range(6500 / fullRange(v), 0.14) : rng.range(0.5, 0.95);
+  // (A boat at a berth has been filled at the dock.)
+  v.energy = rng.chance(0.06) && v.spec.class !== 'boat' ? rng.range(6500 / fullRange(v), 0.14) : rng.range(0.5, 0.95);
 }
 
 /** A single percentage point is the smallest unit the gauge and checkout
