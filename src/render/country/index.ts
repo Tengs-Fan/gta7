@@ -192,10 +192,8 @@ export class CountryView {
     if (world.layout.plan.name === 'lakefront') {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
       buildHarbour(this);
-      if (!this.software) {
-        const pieces = buildStreetPieces(this, world.streetFurniture);
-        this.animated.push((_night, _time, _sim, cam) => pieces(cam.x, cam.z, this.tier));
-      }
+      const pieces = buildStreetPieces(this, world.streetFurniture);
+      this.animated.push((_night, _time, _sim, cam) => pieces(cam.x, cam.z, this.software ? 'software' : this.tier));
       this.animated.push(buildClubhouse(this));
       yield 0.43;
       this.animated.push(buildMeridian(this));

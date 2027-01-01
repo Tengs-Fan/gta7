@@ -137,7 +137,7 @@ function bedGeometry(): THREE.BufferGeometry {
 /** What a parasol's canvas was dyed before the sun got at it: left raw, sage or brick. */
 const CANVAS = [new THREE.Color(1, 1, 1), new THREE.Color(0.5, 0.62, 0.52), new THREE.Color(0.72, 0.42, 0.34)];
 /** How far (m) the pieces are drawn on each tier. */
-const REACH = { high: 190, medium: 120, low: 70 } as const;
+const REACH = { high: 190, medium: 120, low: 70, software: 40 } as const;
 
 /** Instanced batches of `pieces` that hold those within reach of the camera, taken up again as it moves on. */
 export function buildStreetPieces(view: CountryView, pieces: readonly Piece[]): (x: number, z: number, tier: keyof typeof REACH) => void {

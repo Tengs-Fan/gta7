@@ -66,6 +66,21 @@ describe('Cedar Harbour planting', () => {
   });
 });
 
+describe('the furniture of its pavements', () => {
+  it('is drawn for the software renderer too: one walks into every piece', () => {
+    const soft = new CountryView(w, city, city.wind, true);
+    soft.setTier('software');
+    const bench = w.streetFurniture.find((p) => p.kind === 'bench')!;
+    soft.update(bench.x + 4, 2, bench.z, 0, 0, 12, { x: 0, z: 0 }, null);
+    const near = (kind: string) => w.streetFurniture.filter((p) => p.kind === kind && Math.max(Math.abs(p.x - bench.x - 4), Math.abs(p.z - bench.z)) < 25).length;
+    for (const kind of ['bench', 'planter', 'bin', 'papers', 'table', 'bed', 'parasol']) {
+      const mesh = soft.group.getObjectByName(`west-${kind}`) as THREE.InstancedMesh | undefined;
+      expect(mesh?.count ?? 0, kind).toBeGreaterThanOrEqual(near(kind));
+    }
+    expect((soft.group.getObjectByName('west-bench') as THREE.InstancedMesh).count).toBeGreaterThan(0);
+  });
+});
+
 describe('Cedar Harbour towers', () => {
   const batches = (name: string) => view.group.children.filter((m): m is THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> => m instanceof THREE.Mesh && m.name === name);
   const glass = batches('harbour-glass');
