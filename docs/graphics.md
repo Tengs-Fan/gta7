@@ -631,7 +631,7 @@ Where a tree stands, its collider and its scale are the layout's (prop kinds `tr
 
 - The broad-leaved ones (`broadleaves.ts`) are a broad maple, an upright elm for narrow streets and an airy locust.
   A trunk splits into 7 to 9 limbs, every limb into twigs, and every twig end carries a mass of 8 or 9 sprays of leaves.
-  The limbs' own masses leave the crown open, so 20 to 35 more are set one by one where the crown is farthest from any leaves, each on a twig from the nearest wood: the crown closes to one outline with small gaps, and no mass reads as a ball.
+  The limbs' own masses leave the crown open, so 21 to 34 more are set one by one where the crown is farthest from any leaves, each on a twig from the nearest wood: the crown closes to one outline with small gaps, and no mass reads as a ball.
   A tree with less than 4 m to the nearest wall is an elm, and one that would still reach the wall is drawn narrower (`broadleafStature`); the county's maples are mostly maples.
 - The conifers (`conifers.ts`) are a tall spruce, an old Douglas fir, one shaped by the wind and a young one.
   Their boughs stand in uneven whorls, each a folded card of needle sprays with others hanging under it, over a barked trunk with dead twigs below the crown.
@@ -645,10 +645,11 @@ The packer prints what share of each spray is left at every mip level; it stays 
 
 - Every tree stands in the batch of its cell (128 m on the hardware tiers) as a picture of itself, two triangles turned to the camera.
   The pictures (`pictures.ts`) are drawn once at start-up from the near models, from eight sides and two heights, in colour and normal, so the far trees take the sun, the lamps and the fog as the near ones do; the two nearest sides are mixed.
-- The trees round the camera are drawn by their models too, from batches refilled whenever the camera has gone 3 m: the near model (2,000 to 4,500 triangles) and a middle one (300 to 900).
+- The trees round the camera are drawn by their models too, from batches refilled whenever the camera has gone 3 m: the near model (2,800 to 3,600 triangles for the broad-leaved, 1,100 to 1,700 for the conifers) and a middle one (350 to 680).
   `LEVELS` in `forest.ts` has how far each reaches: 34 and 110 m on High, 17 and 52 on Medium, 10 and 34 on Low, and no near ones on the software tier.
   At most 200 near models and 700 middle ones are drawn; in a thicker wood they reach less far.
   A scope's zoom counts the distance shorter.
+  On High at 1600x900 and 13:00 the street, park and mountain views have 4 to 21% fewer triangles than with the trees before (close beside a conifer 1% more) and 2% fewer to 11% more draw calls; in the thickest park a tree's leaves cover a pixel eight times over where there are any, hidden ones counted.
 - From one to the next a tree is both for a few metres: the new one comes in over the old, which goes only once the new one stands.
   Under MSAA this is alpha to coverage, so no dither shows; without it, a dither.
 - A tree that falls moves in its cell's batch, and its model follows (`update` looks at the batches' versions).

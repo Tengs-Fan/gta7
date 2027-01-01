@@ -20,6 +20,7 @@ import type { CityLayout, Rect } from '../../world/layout';
 import { assets } from '../assets';
 import { withTerrainFog } from '../city/facadeShader';
 import { ROCK_ID } from '../city/rockScan';
+import { trunkFoot } from '../trees/forest';
 import type { CountryView } from './index';
 import { landScan } from './land';
 import { Slope } from './slope';
@@ -416,7 +417,7 @@ export function distantMountain(near: THREE.BufferGeometry, layout: CityLayout, 
       }
     }
   };
-  for (const p of layout.props) support(p.x, p.z, p.scale * (p.kind === 'bush' ? 0.5 : 0.32));
+  for (const p of layout.props) support(p.x, p.z, p.scale * (p.kind === 'bush' ? 0.5 : p.kind === 'pine' || p.kind === 'tree' ? trunkFoot(p) : 0.32));
   const { rocks, stones } = layout.country.shoreThings;
   for (const rock of rocks) support(rock.x, rock.z, 1.2 * rock.size);
   for (const stone of stones) support(stone.x, stone.z, 0);

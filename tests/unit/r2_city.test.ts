@@ -781,7 +781,7 @@ const DT = 1 / 60;
 const sightHit = makeRayHit();
 
 /** A foliage material: fadeNearCamera's shader (its varying), or a program that wraps it: the leaves', with each tree's own boughs, and the pines'. */
-const fades = (mat: THREE.Material): boolean => mat.onBeforeCompile.toString().includes('vFadeWorld') || /^gta7-(pine|foliage)/.test(mat.customProgramCacheKey());
+const fades = (mat: THREE.Material): boolean => mat.onBeforeCompile.toString().includes('vFadeWorld') || /^gta7-foliage/.test(mat.customProgramCacheKey());
 
 /** Share of a frame's pixels (rays through a grid) whose nearest visible leaf is inside the dissolve band. */
 function dissolving(props: PropsView, sim: Sim, cam: THREE.PerspectiveCamera, cols: number, rows: number): number {
@@ -789,6 +789,13 @@ function dissolving(props: PropsView, sim: Sim, cam: THREE.PerspectiveCamera, co
   props.group.traverse((o) => {
     if (o instanceof THREE.InstancedMesh && fades(o.material as THREE.Material)) foliage.push(o);
   });
+  // The trees by the models round the camera.
+  props.forest.update(cam.position, 1);
+  for (const { mesh } of props.forest.stands.flatMap((s) => s.pools)) {
+    if (mesh.count === 0) continue;
+    mesh.computeBoundingSphere();
+    foliage.push(mesh);
+  }
   const rc = new THREE.Raycaster();
   cam.updateMatrixWorld(true);
   let n = 0;
@@ -864,7 +871,8 @@ describe('round 2 fix: the camera and street trees', () => {
       if (o instanceof THREE.InstancedMesh && fades(o.material as THREE.Material)) meshes.push(o);
     });
     let checked = 0;
-    for (const kind of ['tree', 'bush'] as const) {
+    // (The trees': trees.test.ts.)
+    for (const kind of ['bush'] as const) {
       const instances = meshes.flatMap((mesh) => ((mesh.userData.propIndices as number[] | undefined) ?? []).map((pi, k) => ({ mesh, k, q: world().layout.props[pi]! }))).filter(({ q }) => q.kind === kind);
       const m = new THREE.Matrix4();
       const v = new THREE.Vector3();
@@ -886,7 +894,7 @@ describe('round 2 fix: the camera and street trees', () => {
         checked++;
       }
     }
-    expect(checked).toBe(8);
+    expect(checked).toBe(4);
   });
 
   it('the boom stops in front of a trunk it would only have grazed', () => {

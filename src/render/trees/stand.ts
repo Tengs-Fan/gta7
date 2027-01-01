@@ -78,6 +78,7 @@ export class TreeStand {
       mesh.setColorAt(0, new THREE.Color(1, 1, 1));
       mesh.name = geo.name;
       mesh.count = 0;
+      mesh.visible = false;
       mesh.frustumCulled = false;
       mesh.castShadow = casts;
       mesh.receiveShadow = true;
@@ -141,6 +142,7 @@ export class TreeStand {
     }
     for (const { mesh, of } of this.pools) {
       mesh.count = Math.min(of.length, mesh.instanceMatrix.count);
+      mesh.visible = mesh.count > 0;
       if (mesh.count === 0) continue;
       const [m, c] = [mesh.instanceMatrix, mesh.instanceColor!];
       for (let n = 0; n < mesh.count; n++) {

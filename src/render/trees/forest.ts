@@ -43,6 +43,9 @@ export function coniferStature(q: Prop): Stature {
   return { kind: u < 0.4 ? 0 : u < 0.64 ? 1 : u < 0.78 ? 2 : 3, wide: 0.9 + 0.24 * draw(q, 25), tall: 0.86 + 0.28 * draw(q, 26) };
 }
 
+/** How far a trunk's foot reaches from its middle, in the ground it stands on (m, before its scale). */
+export const trunkFoot = (q: Prop): number => 0.35 * (q.kind === 'pine' ? coniferStature(q) : broadleafStature(q)).wide;
+
 /** The stature the trees are drawn in, once the view has measured their room. */
 const measured = new WeakMap<Prop, Stature>();
 const statureOf = (q: Prop): Stature => measured.get(q) ?? broadleafStature(q);
