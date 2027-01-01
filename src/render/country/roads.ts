@@ -17,6 +17,8 @@ import { WEST_BOX, WEST_ROADS } from '../../world/country/westCity';
 import { mkRect, rectContains } from '../../world/layout';
 import type { RoadNode } from '../../world/roads';
 import { quadLine } from '../city/shared';
+import { Rng } from '../../core/rng';
+import { PASS_STATION } from '../../world/energy';
 import { setGroundAttribute, type GroundRange } from '../city/surfaces';
 import { GeoBuilder } from '../geo';
 import { COUNTRY_CELL } from '../quality';
@@ -131,6 +133,7 @@ export function buildCountryRoads(view: CountryView): void {
     (urban ? southbank : county).asphalt.flat(n.x - n.halfX, n.z - n.halfZ, n.x + n.halfX, n.z + n.halfZ, ASPHALT_Y, uv);
     if (!urban) padShoulders(gravel, gravelIn, land, n, dirtUv.scale);
   }
+  passApron(county.asphalt, gravel, gravelIn, 1 / uv.scale, 1 / dirtUv.scale);
   const roadMat = withHighway(surfaces.patch(view.city.wet.patch(surfaces.material('road')), 'road'));
   roadMat.polygonOffset = true;
   roadMat.polygonOffsetFactor = -1;
@@ -314,6 +317,42 @@ function padShoulders(g: GeoBuilder, inside: number[], land: (x: number, z: numb
     const out = [[1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1], [1, 0, 0, 1]][slot]!;
     inside.push(...out.map((inner) => (inner ? SHOULDER : -SPILL)));
   });
+}
+
+/** Valley Cross's apron: asphalt with a crumbled edge, and the gravel it has shed trodden out over the grass. */
+function passApron(asphalt: GeoBuilder, g: GeoBuilder, inside: number[], k: number, kg: number): void {
+  const [x0, z0, x1, z1] = [PASS_STATION.x - 11.3, PASS_STATION.z - 13.2, PASS_STATION.x + 18, PASS_STATION.z + 13.2];
+  const rng = new Rng(4471);
+  const rim: Array<[number, number]> = [];
+  const side = (ax: number, az: number, bx: number, bz: number) => {
+    const l = Math.hypot(bx - ax, bz - az), n = Math.round(l / 0.45);
+    for (let i = 0; i < n; i++) {
+      // Out by a wandering hand's breadth, with a bite out of it here and there.
+      const t = i / n, s = t * l;
+      const out = 0.16 * Math.sin(s * 0.83) + 0.1 * Math.sin(s * 2.3 + ax) + rng.range(-0.09, 0.09) - (rng.chance(0.07) ? 0.32 : 0);
+      rim.push([ax + (bx - ax) * t + ((bz - az) / l) * out, az + (bz - az) * t - ((bx - ax) / l) * out]);
+    }
+  };
+  side(x0, z0, x1, z0);
+  side(x1, z0, x1, z1);
+  side(x1, z1, x0, z1);
+  side(x0, z1, x0, z0);
+  const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+  const y = 0.029;
+  rim.forEach(([ax, az], i) => {
+    const [bx, bz] = rim[(i + 1) % rim.length]!;
+    asphalt.quad(cx, y, cz, bx, y, bz, ax, y, az, ax, y, az, [cx * k, -cz * k, bx * k, -bz * k, ax * k, -az * k, ax * k, -az * k]);
+  });
+  // The gravel under it, out past its edge as the roads' shoulders go; the road's own lies along the fourth side.
+  const [r, w] = [0.8, SHOULDER_OUT];
+  const band = (minX: number, minZ: number, maxX: number, maxZ: number, out: readonly number[]) => {
+    const gy = 0.024;
+    g.quad(minX, gy, maxZ, maxX, gy, maxZ, maxX, gy, minZ, minX, gy, minZ, [minX * kg, -maxZ * kg, maxX * kg, -maxZ * kg, maxX * kg, -minZ * kg, minX * kg, -minZ * kg]);
+    inside.push(...out.map((v) => (v ? SHOULDER : -SPILL)));
+  };
+  band(x0 - w, z0 - w, x1, z0 + r, [1, 1, 0, 0]);
+  band(x0 - w, z1 - r, x1, z1 + w, [0, 0, 1, 1]);
+  band(x0 - w, z0 + r, x0 + r, z1 - r, [0, 1, 1, 0]);
 }
 
 /**

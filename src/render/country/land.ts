@@ -27,6 +27,7 @@ import { WATER_Y } from '../../world/constants';
 import { boulder } from '../city/coast';
 import { FENCE_RUN } from '../../world/country/farms';
 import { countyPatches } from '../../world/country/patches';
+import { PASS_APRON } from '../../world/energy';
 import type { Rect } from '../../world/layout';
 import { nearestOnLine } from '../../world/outline';
 import type { CountryView } from './index';
@@ -179,6 +180,8 @@ export function landMap(view: CountryView): LandMap {
     P.each(ax, az, ax, az, 9, G, (x, z) => 0.9 * (1 - smooth(3, 9, Math.hypot(x - ax, z - az))));
     P.segment(ax, az, ax + ((bx - ax) / len) * 14, az + ((bz - az) / len) * 14, 3.5, 1.5, G, 0.55);
   }
+  // Dust and tyre tracks round the pumps at Valley Cross.
+  P.each(PASS_APRON.minX, PASS_APRON.minZ, PASS_APRON.maxX, PASS_APRON.maxZ, 6, G, (x, z) => 0.95 * (1 - smooth(1, 6, rectDist(PASS_APRON, x, z))));
   // Where boats are pulled up by the lake's dock, and the ways trodden there from the pull-out and along the water.
   const boat = c.lakeland.rowboat;
   P.each(boat.x, boat.z, boat.x, boat.z, 9, G, (x, z) => 0.95 * (1 - smooth(2.5, 9, Math.hypot(x - boat.x, z - boat.z))));

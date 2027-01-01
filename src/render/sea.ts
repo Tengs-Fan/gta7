@@ -29,19 +29,19 @@ import {
 } from './waves';
 
 /** The light scattered back by shallow water, and the wet sand seen through it (sRGB). */
-const SHALLOW = 0x3f8c9a;
+const SHALLOW = 0x3d6f68;
 const SAND_TINT = 0x8b7a62;
 /** How fast the sand's colour is lost in the water, red, green and blue (1 / m of depth, there and back). */
-export const BED_EXTINCTION = [2.1, 0.75, 0.62] as const;
+export const BED_EXTINCTION = [1.15, 0.5, 0.46] as const;
 /** Fresh water inside Lake Collines's box: its shallows, the muddy bed seen through the thinnest water, and the body's colour (sRGB). */
 const LAKE_SHALLOW = new THREE.Color(0x4f7d57);
 const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
 // Limestone in suspension scatters light through the full depth of Opal Lake.
-const OPAL_SHALLOW = new THREE.Color(0x7ac2ad);
-const OPAL_FLOUR = new THREE.Color(0x238b92);
-const OPAL_TROUGH = new THREE.Color(0x135966);
-const OPAL_PLUME = new THREE.Color(0x72ccc7);
+const OPAL_SHALLOW = new THREE.Color(0x669a87);
+const OPAL_FLOUR = new THREE.Color(0x1f6b70);
+const OPAL_TROUGH = new THREE.Color(0x11424d);
+const OPAL_PLUME = new THREE.Color(0x86b4ac);
 const OPAL_BED = new THREE.Color(0x9d9f87);
 /** The share of the surf bands and the swash taken off inside the lake's box (a lake has ripples at its shore, not breakers). */
 const LAKE_SURF = 0.85;
@@ -93,7 +93,7 @@ export const SKY_SUN_GLOW = { pow: 24, gain: 2.5, taken: 0.7 } as const;
  * angle from it, a tight and a wide part, as the sun shows (sunVisibility). The sea mirrors it, so the water round the
  * sun's glitter is lit as the sky round the sun is.
  */
-export const SKY_SUN_HALO = { tight: { pow: 12, gain: 0.35 }, wide: { pow: 3, gain: 0.15 } } as const;
+export const SKY_SUN_HALO = { tight: { pow: 26, gain: 0.36 }, wide: { pow: 4, gain: 0.11 } } as const;
 /**
  * The sky dome's glows (Environment's sky) fall off with the sine of the elevation at these rates: the night's glow
  * all round the horizon, and the city's light over it (half strength about 6 degrees up). The environment map holds

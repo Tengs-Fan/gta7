@@ -16,6 +16,7 @@ import type { StaticWorld } from '../../world/staticWorld';
 import type { Street } from '../../world/streets';
 import { PropBatch } from '../passRange';
 import { spatialKey } from '../spatial';
+import { assets } from '../assets';
 import { GeoBuilder, type RGB } from '../geo';
 import { pilingCentres, PILING_RADIUS } from '../sea';
 import { face, type V } from '../setPieceModels';
@@ -507,14 +508,34 @@ function quayWalls(world: StaticWorld, shore: Shore[], walls: GeoBuilder): void 
  * The rocky foreshore's boulders: per metre of shore, from `out` m off the wall across the band foreshoreReach gives,
  * their size (m), and the icosahedron detail of their shape. Bigger and higher round a headland.
  */
-const RIPRAP = { perMetre: 1, out: 0.3, size: [0.9, 2.4], rise: 0, climb: 0, detail: 0 } as const;
+const RIPRAP = { perMetre: 1, out: 0.3, size: [0.9, 2.4], rise: 0, climb: 0, detail: 1 } as const;
 /** Round a headland the heap also climbs `climb` m against the cliff for every metre the cliff stands over the curb. */
 const HEADLAND_RIPRAP = { perMetre: 1.4, out: 0.2, size: [1.4, 3.6], rise: 0.5, climb: 0.15, detail: 1 } as const;
 /** Before the sign that forbids to dive off the Bend's spur the water is free of them this far (m) to either side. */
 const DIVE_CLEAR = 7;
 
-/** A lumpy boulder: an icosahedron pushed in and out by a few seeded bumps, flat-shaded (Coyote Pass's walls take them too). */
+/**
+ * A scanned stone (scripts/assets/bake/crags.py), about a metre to each side and settled as `boulder` is; `fine` has 560 triangles,
+ * the other 150. Undefined without the models.
+ */
+function scannedStone(seed: number, fine: boolean): THREE.BufferGeometry | undefined {
+  const from = (assets.model('street.crags')?.scene.getObjectByName(`stone${seed % 4}_${fine ? 0 : 1}`) as THREE.Mesh | undefined)?.geometry;
+  if (!from) return undefined;
+  const pos = from.getAttribute('position');
+  const at = new Float32Array(pos.count * 3);
+  const [c, n] = [Math.cos(seed * 1.9), Math.sin(seed * 1.9)];
+  for (let i = 0; i < pos.count; i++) at.set([c * pos.getX(i) + n * pos.getZ(i), pos.getY(i), c * pos.getZ(i) - n * pos.getX(i)], i * 3);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(at, 3));
+  g.setIndex(Array.from(from.index!.array));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A lumpy boulder: a scanned stone from detail 1 up, or else an icosahedron pushed in and out by a few seeded bumps, flat-shaded (Coyote Pass's walls take them too). */
 export function boulder(seed: number, detail: number): THREE.BufferGeometry {
+  const stone = detail > 0 ? scannedStone(seed, detail > 1) : undefined;
+  if (stone) return stone;
   const rng = new Rng(seed);
   const bumps = Array.from({ length: 5 }, () => new THREE.Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize().multiplyScalar(rng.range(0.15, 0.35)));
   const g = new THREE.IcosahedronGeometry(1, detail);

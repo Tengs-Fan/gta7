@@ -13,7 +13,8 @@ import * as THREE from 'three';
  * 0 the haze towards the sun, and how much of the haze is by bearing at all (0: the plain fog, all of it);
  * 1 the haze away from the sun, and how much it darkens downwards;
  * 2 the haze overhead, and one over the height (1/m) in which it thins to 1/e;
- * 3 the sun's bearing (unit xz), how much of the haze a light brighter than it cuts through, and nothing.
+ * 3 the sun's bearing (unit xz), how much of the haze a light brighter than it cuts through, and whether the heights keep
+ *   their outline in it (1; 0 for the software renderer).
  */
 export const HAZE_SKY = new Float32Array(16);
 const uniform = { value: HAZE_SKY };
@@ -80,7 +81,16 @@ const FRAG_PARS = /* glsl */ `
 #endif`;
 
 const MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
-const FRAG_MIX = /* glsl */ `vec3 gta7Fog = gta7FogColor();
+const FRAG_MIX = /* glsl */ `#ifndef FOG_EXP2
+    // What stands on a mountain keeps as much of itself as the mountain does (TERRAIN_FOG, city/facadeShader.ts): the far
+    // woods stood on green slopes as rows of pale teeth.
+    if ( gta7Haze[ 3 ].w > 0.5 ) {
+      float gta7Cap = mix( 0.97, 0.45, smoothstep( 350.0, 760.0, fogFar ) );
+      gta7Cap += ( 1.0 - gta7Cap ) * 0.5 * smoothstep( fogFar, fogFar * 3.2, vFogDepth );
+      fogFactor = mix( fogFactor, min( fogFactor, gta7Cap ), smoothstep( 8.0, 20.0, cameraPosition.y + vFogWay.y ) );
+    }
+  #endif
+  vec3 gta7Fog = gta7FogColor();
   // By night a lit street carries further than a dark one. (The floor is a dry night's haze: rain's is a third as bright, and
   // pale steel and wave crests passed for lights in it.)
   vec3 gta7Lit = gl_FragColor.rgb / ( max( max( gta7Fog.r, 0.06 ), max( gta7Fog.g, gta7Fog.b ) ) + 0.01 );
