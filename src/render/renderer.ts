@@ -2050,6 +2050,7 @@ export class GameRenderer {
     this.clearLocalReflections();
     this.env.contextRestored();
     this.crowd.avatars.reupload();
+    this.city.rooms?.contextRestored();
     this.country.resetHarbourMaps();
     this.warmup();
   };
