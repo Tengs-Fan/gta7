@@ -387,12 +387,19 @@ To play with friends on your network, run the optional multiplayer server (see [
   With fists, a bat or a knife you step in on whoever is within three metres ahead of you, and a blow sends them reeling for over half a second, so the next one lands too; a press during a blow is the next blow.
   Two or three blows in a row floor someone, fewer with a run behind the first.
   Some people push and hit back, some cower, and most run once they have their feet under them; hold aim with your fists to block what comes from ahead.
-  In a gunfight the police and the gangs crouch now and then, and to reload.
+  In a gunfight the police and the gangs work from cover: behind parked cars, their own cruisers and the corners of buildings, a few of them taking aim while the others fire over the top, move up, go round your side, reload or fall back hurt, and they call out to each other as they do.
+  Their aim settles on you while you stand still in the open, and running, rolling, cover and a hit throw it off.
+  **Take cover** with X beside a wall or a car: aim to lean out or come up, fire without aiming to shoot blind over the top or round the end, and press X again, sprint or walk away to leave.
+  Jump while you aim and move to **roll**.
+  A hit shows where it landed: a shot arm drops, a shot leg gives way and limps for a while, a shotgun up close throws a man down.
   Body armor, jab-jab-hook punch combos, drive-bys with the pistol or SMG, and explosions that throw people and cars and set off damaged or light cars nearby.
   The dead drop their cash, and the police helicopter can be shot down.
 - **Wanted level.** Five stars.
   Crimes like carjacking, assault and gunfire count only when the police see them, and so does killing a gang member or an armed mission guard, while murdering anyone else, attacks on the police and explosions are always reported.
-  Patrol cars, pursuit units that from two stars cut you off from ahead and shoot from their windows, SWAT Riot Vans from four stars, and a helicopter from three that loses you behind buildings and at night sees little beyond its spotlight.
+  Patrol cars, pursuit units that from two stars cut you off from ahead and shoot from their windows, SWAT Riot Vans from four stars, and a helicopter from three that loses you behind buildings, under bridges and roofs, and at night sees little beyond its spotlight.
+  From three stars the harbour police come after you on the water.
+  When they lose you, officers on foot search in pairs from where you were last seen, alleys and corners first; the search area is on the radar.
+  They look for the clothes and the car they saw: in others, an officer has to come close and look twice, and longer if you walk on calmly with empty hands or drive like everybody else.
   On the city's bent streets a unit is sent by the drive it has before it, not by the straight distance: out of your sight, usually 170 to 280 m by road, so the first officer is with you after about 12 seconds in the median.
   Officers arrest you when they reach you on foot while you are not running, or beside your car once it has stopped, and from two stars they shoot on sight (at any level once you attack one of them); a DISPATCH line on the HUD narrates the chase.
   Stop the car and keep your gun down, and they hold their fire: two come up to its doors, the rest cover them from behind their own, and a few seconds later you are BUSTED.

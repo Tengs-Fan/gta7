@@ -52,6 +52,7 @@ import './vehicleSystems';
 import './farm';
 import './farms';
 import './dryCreek';
+import './harbourPolice';
 import './payphone';
 import './ownCar';
 import './shops';

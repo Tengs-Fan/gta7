@@ -48,6 +48,14 @@ const PASS_TIME = 4;
 /** In front of him: this far (m), for this long (s) between one stamp on the brakes and the next. */
 const LEAD_GAP = 14;
 const LEAD_FOR = 7;
+/**
+ * From BOX_LEVEL stars (with streetCrime.gunfights), one in front, one beside and one behind him close him in together every
+ * BOX_EVERY s: for BOX_TIME s they hold their places and the one in front brakes the lot of them down. A hard turn or the
+ * brakes get him out of it, and then they let go.
+ */
+const BOX_LEVEL = 4;
+const BOX_TIME = 5;
+const BOX_EVERY = 17;
 /** Looking for a place to join in front of him this long (s) before one behind him will do. */
 const AHEAD_TRIES = 2.5;
 /** One coming towards him pulls the handbrake this long (s) before they meet. */
@@ -93,6 +101,9 @@ export class Chase {
   since = 0;
   /** Seconds the helicopter has been on the scene. */
   heliOn = 0;
+  /** Until when they box him in, and the speed they bring him down to by now. */
+  boxUntil = -Infinity;
+  boxSpeed = 0;
 }
 
 export interface Spot {
@@ -146,6 +157,16 @@ export class Tactics {
     const beside = where.some((w) => w.d < 12 && Math.abs(w.along) < 6);
     const taken = new Set<number>();
     let tail = false;
+    const ring = where.filter((w) => w.d < 24 && w.facing > 0.6);
+    const shut = ring.some((w) => w.along > 5 && Math.abs(w.side) < 5) && ring.some((w) => Math.abs(w.along) < 6) && ring.some((w) => w.along < -5);
+    if (level >= BOX_LEVEL && this.sim.streetCrime.gunfights && now > chase.boxUntil + BOX_EVERY && shut && pv.speed > 9) {
+      chase.boxUntil = now + BOX_TIME;
+      chase.boxSpeed = pv.speed;
+    }
+    const box = now < chase.boxUntil && ring.length > 0;
+    // He got out of it: they let go and start over.
+    if (now < chase.boxUntil && !ring.some((w) => w.along > 2)) chase.boxUntil = now;
+    if (box) chase.boxSpeed = Math.max(3, chase.boxSpeed - 5 * dt);
     let k = 0;
     for (const w of where) {
       const { v } = w;
@@ -198,9 +219,14 @@ export class Tactics {
         // he lets him come.
         const check = (now - u.leadAt) % LEAD_FOR > LEAD_FOR - 1.2 && w.along < 25 && !beside;
         ai.station = { ahead: w.along + 14, side: w.along < 9 ? w.side : 0 };
-        want = check ? speed - 12 : w.along < 45 ? speed + clamp((LEAD_GAP - w.along) * 0.6, -7, 5) : speed * 0.35;
+        want = box ? chase.boxSpeed : check ? speed - 12 : w.along < 45 ? speed + clamp((LEAD_GAP - w.along) * 0.6, -7, 5) : speed * 0.35;
       } else if (u.role === 'flank') {
-        if (u.pitUntil > now) {
+        if (box && w.d < 24) {
+          // Shoulder to shoulder with him, so that he cannot pull out.
+          u.beside = 0;
+          ai.station = { ahead: 1, side: 2.5 * (w.side >= 0 ? 1 : -1) };
+          want = speed + clamp((1 - w.along) * 1.4, -4, 6);
+        } else if (u.pitUntil > now) {
           // Leans in on his rear wheel.
           ai.station = { ahead: -1.4, side: 0 };
           want = speed + 3;
@@ -221,7 +247,7 @@ export class Tactics {
       } else {
         // On his tail a car length or two off, closing up to nudge him now and then; the others strung out behind.
         const nudge = u.role === 'tail' && level >= 2 && (now + (v.id % 7)) % 9 < 1.3;
-        const gap = u.role === 'tail' ? (nudge ? 3 : 10) : 16 + 8 * k++;
+        const gap = u.role === 'tail' ? (nudge || box ? 3 : 10) : 16 + 8 * k++;
         want = speed + clamp((w.d - gap) * 0.7, -5, 15);
       }
       ai.maxSpeed = clamp(want, u.role === 'lead' ? 4 : u.role === 'side' ? 2 : 9, top);

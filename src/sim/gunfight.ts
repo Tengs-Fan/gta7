@@ -31,7 +31,7 @@ export interface FightOrders {
 }
 
 /** What one shouts to the others, for whoever gives him a voice. */
-export type CallOut = 'moving' | 'covering' | 'reloading' | 'hit' | 'flanking' | 'contact';
+export type CallOut = 'moving' | 'reloading' | 'hit' | 'flanking' | 'contact' | 'lost' | 'doubt';
 
 type Phase =
   /** Nothing to get behind: he fights where he stands. */

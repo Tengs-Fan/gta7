@@ -24,6 +24,7 @@ import { HELI_ROOF_BLAST, heliCrashHit } from './heliCrash';
 import type { PlayerSlot } from './playerSlot';
 import { crouchDrop } from './pose';
 import type { Sim } from './sim';
+import { SearchParty } from './searchParty';
 import { Chase, HELI_AWAY, HELI_SHIFT, Tactics } from './tactics';
 import { SHERIFF_COLOR } from './specs';
 import { vehicleObb } from './vehiclePhysics';
@@ -268,7 +269,12 @@ export class PoliceSystem {
   /** Units whose pursuit was called off in someone's sight (see dismiss): when, as they patrol a while before joining another. */
   private readonly releasedAt = new WeakMap<Vehicle, number>();
 
+  /** Officers on foot who look for somebody they lost, and the sighting each pursuit's officers last called out as lost. */
+  private readonly party: SearchParty;
+  private readonly lostAt = new WeakMap<WantedSystem, number>();
+
   constructor(private readonly sim: Sim) {
+    this.party = new SearchParty(sim, 0);
     this.cur = new Pursuit(sim, sim.players[0]!);
     this.tactics = new Tactics(sim);
     this.pursuits.push(this.cur);
@@ -1350,7 +1356,15 @@ export class PoliceSystem {
         }
       }
       if (searching) {
-        this.searchOnFoot(c, b, dt);
+        if (sim.streetCrime.gunfights && !this.deckWayOn(c, this.w.lastSeenX, this.w.lastSeenZ)) {
+          const w = this.w;
+          // The first to lose him says so.
+          if (w.lastSeen !== this.lostAt.get(w)) {
+            this.lostAt.set(w, w.lastSeen);
+            sim.events.emit('callOut', { speaker: c, line: 'lost' });
+          }
+          this.party.step(c, { x: w.lastSeenX, z: w.lastSeenZ, at: w.lastSeen, vx: w.lastVX, vz: w.lastVZ }, this.footCops(), dt, this.runs);
+        } else this.searchOnFoot(c, b, dt);
         continue;
       }
       // He is robbing the bank: they stand round its front with their guns on the door, until he comes out or it goes on too long.
@@ -1597,7 +1611,7 @@ export class PoliceSystem {
     for (const c of sim.characters) {
       if (!c.removed && c.isLaw && c.alive && (c.state === 'normal' || c.state === 'swimming') && Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < ARREST_RANGE && this.mine(c)) return true;
     }
-    return sim.helis.some((h) => this.mine(h) && this.w.heliSees(h, p.x, p.z));
+    return sim.helis.some((h) => this.mine(h) && this.w.heliSees(h, p.x, p.z, sim.streetCrime.gunfights ? this.p.pos.y : undefined));
   }
 
   /** An officer who lost the player runs to where he was last seen, then checks the sidewalks around it. */
@@ -1618,6 +1632,11 @@ export class PoliceSystem {
     const d = Math.hypot(b.searchX - c.pos.x, b.searchZ - c.pos.z);
     const via = this.deckWayOn(c, b.searchX, b.searchZ);
     this.runTo(c, via ? via.x : b.searchX, via ? via.z : b.searchZ, via || d > 12 ? 6 : 3, dt);
+  }
+
+  /** This pursuit's officers on foot. */
+  private footCops(): Character[] {
+    return this.sim.characters.filter((o) => !o.removed && o.isLaw && o.alive && !o.vehicle && o.state === 'normal' && this.mine(o));
   }
 
   private readonly runs = (c: Character, x: number, z: number, speed: number, dt: number): void => this.runTo(c, x, z, speed, dt);

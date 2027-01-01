@@ -614,7 +614,7 @@ export function weaponPoseInto(c: Character, out: WeaponPose, trunk?: Trunk): We
 
   const pitch = clamp(c.aimPitch, -1.4, 1.4);
   const yaw = t.armYaw;
-  out.twoHands = weapon !== 'pistol' || out.mode !== 'lowered';
+  out.twoHands = weapon !== 'pistol' || out.mode !== 'lowered' || c.cover > 0;
   if (weapon === 'rocket') {
     // The tube rests on the right shoulder: raised to the aim, tilted up when carried, dipped to reload.
     const p = out.mode === 'raised' ? pitch : out.mode === 'reload' ? -0.25 : 0.45;
@@ -657,6 +657,13 @@ export function weaponPoseInto(c: Character, out: WeaponPose, trunk?: Trunk): We
     const reach = (weapon === 'pistol' ? 0.36 : 0.3) * s;
     const drop = (weapon === 'pistol' ? 0.12 : 0.2) * s;
     anchor(out, pts.grip, mx - cy * 0.08 + cl * sy * reach, my - drop - sl * reach, mz + sy * 0.08 + cl * cy * reach);
+  } else if (c.cover > 0) {
+    // Held up before his chest, ready: the muzzle up with his back to a wall, ahead when he is down behind something low.
+    aimFrame(out, yaw, c.cover === 2 ? 1.15 : 0.35, 0.1);
+    const gx = weapon === 'pistol' ? -0.05 : -0.12;
+    const up = (weapon === 'pistol' ? 0.36 : 0.26) * s;
+    const fwd = 0.27 * s;
+    anchor(out, pts.grip, hx + cy * gx + sl * sy * up + cl * sy * fwd, hy + cl * up - sl * fwd, hz - sy * gx + sl * cy * up + cl * cy * fwd);
   } else if (weapon === 'pistol') {
     // Hanging at the right side, pointing at the ground ahead, swinging a little with the stride.
     aimFrame(out, yaw, -1.15, 0.15);

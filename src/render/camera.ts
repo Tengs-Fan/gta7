@@ -11,6 +11,7 @@ import { boatBoardProgress, boardsFromWater } from '../sim/entry';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
 import { ferryPose } from '../sim/lastSailing';
 import { FERRY_SLIP } from '../world/country/southCove';
+import { AimClimb } from './aimClimb';
 import { LookoutCamera } from './lookout';
 import { TramCamera } from './tramCamera';
 import { MeridianCamera } from './meridianCamera';
@@ -93,6 +94,8 @@ export const FOOT_BOOM_AIM = 2.4;
 export const FOOT_SHOULDER = 0.42;
 export const FOOT_SHOULDER_AIM = 0.62;
 const RESET_PITCH = -0.12;
+/** Down behind a car or a low wall, the camera comes down with him only by this much of it: it looks over what he hides behind. */
+const COVER_SINK = 0.1;
 /**
  * The camera stands this far (m) above the line back from his head along the view, so the crosshair passes this high
  * over his head's centre where he stands. At 0.18 on the closer boom his crown met the frame's middle and his soles came
@@ -703,6 +706,8 @@ export class CameraController {
   readonly tram = new TramCamera();
   readonly meridian = new MeridianCamera();
   readonly lookout = new LookoutCamera();
+  /** What his own fire does to his aim on foot. */
+  private readonly climb = new AimClimb();
   private watchingFerry = false;
   private airborne: FlightCamera | TramCamera | FerryCamera | MeridianCamera = this.flight;
   private flying = false;
@@ -987,6 +992,7 @@ export class CameraController {
       this.yaw = wrapAngle(this.yaw - dx * k);
       // Steep enough to aim at the police helicopter orbiting overhead (about 1 rad up).
       this.pitch = clamp(this.pitch - dy * ky, PITCH_MIN, PITCH_MAX);
+      this.climb.looked(-dy * ky);
     }
     // Any look input counts: a gentle stick pan at a high frame rate is well under a pixel per frame.
     if (dx !== 0 || dy !== 0) {
@@ -1054,7 +1060,8 @@ export class CameraController {
    * SMG or the rifle held down sways 2.5 to 3.5 cm back, a single shotgun blast swings 7 cm. Melee and thrown weapons, a scope's view
    * and the Camera shake setting off take none.
    */
-  addRecoil(weapon: WeaponId, scale = 1): void {
+  addRecoil(weapon: WeaponId, scale = 1, by: Character | null = null): void {
+    if (by && !by.vehicle) this.climb.fired(weapon, by.aimZoom, by.crouch);
     if (!this.shakeOn || this.scoped || !isGun(weapon) || !(scale > 0)) return;
     const w = WEAPONS[weapon];
     const k = Math.min(1, Math.sqrt((w.damage * w.pellets) / RECOIL_REF)) * scale;
@@ -1463,6 +1470,11 @@ export class CameraController {
       // The camera cannot dip under the sea surface, so looking up from the water would lose the swimmer;
       // swimmers cannot aim either, so they keep the wider camera.
       if (swimming && this.pitch > 0.3) this.pitch = 0.3;
+      if (dt > 0) {
+        this.climb.update(dt);
+        this.yaw = wrapAngle(this.yaw + this.climb.step.yaw);
+        this.pitch = clamp(this.pitch + this.climb.step.pitch, PITCH_MIN, PITCH_MAX);
+      }
       const aim = aiming && !swimming;
       const scope = aim && p.state === 'normal' && p.alive ? WEAPONS[p.inventory.current].scope : undefined;
       if (scope) return this.scopeView(dt, p, scope.zooms[Math.min(scope.zooms.length - 1, Math.max(0, p.scopeLevel))]!, scope.sway, wasScoped);
@@ -1471,7 +1483,7 @@ export class CameraController {
       const lying = p.state === 'knocked' || p.state === 'dead';
       // A swimmer rides the drawn swell (CrowdView.swim), the camera eased after him as after a boat.
       this.seaLift = damp(this.seaLift, swimming ? seaHeightAt(this.sea, p.pos.x, p.pos.z) : 0, 3, dt);
-      const headY = swimming ? 1.6 + this.seaLift : lying ? 0.7 : 1.58 * p.appearance.height - crouchDrop(p) * 0.85;
+      const headY = swimming ? 1.6 + this.seaLift : lying ? 0.7 : 1.58 * p.appearance.height - crouchDrop(p) * (p.cover === 1 ? COVER_SINK : 0.85);
       // The follow point eases after him (a step up a kerb, a landing), aiming as far ahead of him as that easing alone
       // would leave it behind, so at a steady pace it keeps up (it trailed a sprinter by 0.34 m, a tenth of the boom).
       const ease = 1 - Math.exp(-22 * dt);
@@ -1533,7 +1545,7 @@ export class CameraController {
       const offset = aim ? FOOT_SHOULDER_AIM : swimming && this.grotto ? 0 : watching ? 0.96 : FOOT_SHOULDER + 0.64 * this.atCounter;
       this.across = this.freshBoom ? offset : damp(this.across, offset, 10, dt);
       const across = this.across;
-      this.sideTarget = swimming && !this.grotto ? this.openSide(sim, across, rx, rz) : 1;
+      this.sideTarget = swimming && !this.grotto ? this.openSide(sim, across, rx, rz) : p.cover && p.coverSide < 0 ? -1 : 1;
       this.shoulderSide = damp(this.shoulderSide, this.sideTarget, SIDE_RATE, dt);
       const shoulder = across * this.shoulderSide;
       this.footView = true;
@@ -2879,6 +2891,7 @@ export class CameraController {
     this.orbitYaw = 0;
     this.orbitPitch = 0;
     this.pitch = RESET_PITCH;
+    this.climb.reset();
     this.shakeAmt = 0;
     this.rumbleAmt = 0;
     this.kickPos.set(0, 0, 0);

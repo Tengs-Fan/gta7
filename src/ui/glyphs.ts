@@ -27,6 +27,7 @@ const PAD: Record<string, [onFoot: PadButton, inVehicle: PadButton]> = {
   M: ['back', 'back'], // map
   V: ['r3', 'r3'], // camera distance
   C: ['r3', 'r3'], // look back (in a vehicle)
+  X: ['left', 'left'], // take cover (on foot)
   P: ['start', 'start'], // pause
   Esc: ['start', 'start'],
   Tab: ['right', 'right'], // phone (on foot)
