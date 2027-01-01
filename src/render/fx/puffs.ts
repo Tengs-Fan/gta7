@@ -76,12 +76,13 @@ void main() {
     float wy = iPos.y + r.x * viewMatrix[1][0] + r.y * viewMatrix[1][1];
     vAbove = (wy - iTint.w) / max(size * 0.3, 0.05);
     vNear = -mvPosition.z / max(size, 0.05);
-    // Smoke in the way from the eye to the car he drives (uCar, w 1 while he does) thins out to a haze.
+    // Smoke in the way from the eye to the car he drives (uCar, w 1 while he does) thins out to a haze; what lies low,
+    // off his tyres or a crash, does not hide the road ahead and stays.
     vec3 way = uCar.xyz - cameraPosition;
     float far = max(length(way), 0.01);
     float along = clamp(dot(iPos.xyz - cameraPosition, way) / (far * far), 0.0, 1.0);
     float off = length(iPos.xyz - cameraPosition - way * along);
-    float in_ = uCar.w * (1.0 - smoothstep(1.4 + size * 0.5, 2.4 + size, off)) * (1.0 - vFlame);
+    float in_ = uCar.w * (1.0 - smoothstep(1.4 + size * 0.5, 2.4 + size, off)) * (1.0 - vFlame) * smoothstep(-0.35, 0.6, iPos.y - uCar.y);
     vParam.z *= 1.0 - 0.6 * in_;
   }
   vBasis = vec4(right, up);
@@ -1035,7 +1036,7 @@ export class PuffLayer {
     // Every other call (the renderer calls each wheel 20 times a second): the puffs are big and live long.
     if (this.h() > (0.2 + 0.75 * hard) * Math.max(0.6, this.rate)) return;
     const dusty = dustAt(world, x, z, this.c0, y);
-    if (!dusty) this.c0.setRGB(0.7, 0.7, 0.71);
+    if (!dusty) this.c0.setRGB(0.7, 0.7, 0.7);
     const st = this.look(0, 0.8, 0.5);
     st.ay = 0.6;
     st.r1 = Math.min(1, this.c0.r * 1.25);

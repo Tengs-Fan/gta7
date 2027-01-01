@@ -6,7 +6,7 @@ import { clamp } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 
 /** Lean (rad) the springs give for 1 m/s^2 along the car and across it, for gains of 1 (VehicleSpec.pitchGain, rollGain). */
-const PITCH_PER = 0.0034;
+const PITCH_PER = 0.0043;
 const ROLL_PER = 0.0049;
 /** A sedan's springs: how fast they swing (rad/s) and how soon they settle (1: no swing past). */
 const SWING = 10.5;

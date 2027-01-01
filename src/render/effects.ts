@@ -1783,11 +1783,11 @@ export class Effects {
     const ox = d > 0.3 ? dx / d : 0;
     const oz = d > 0.3 ? dz / d : 0;
     const on = strength * 0.28;
-    for (let i = Math.round(5 + 26 * hard); i > 0; i--) {
+    for (let i = Math.round(8 + 34 * hard); i > 0; i--) {
       const paint = this.r(0, 1) < 0.45;
       const k = this.r(-0.5, 1);
       const color = paint ? v.color : 0x1b1c1e;
-      const size = this.r(0.03, 0.1);
+      const size = this.r(0.05, 0.15);
       this.smoke.emit(x + this.r(-0.3, 0.3), y + this.r(-0.2, 0.35), z + this.r(-0.3, 0.3), v.vel.x * 0.5 + ox * on * k + this.r(-2.5, 2.5), this.r(1.5, 3.5 + 3 * hard), v.vel.z * 0.5 + oz * on * k + this.r(-2.5, 2.5), this.r(0.6, 1.1), size, size, color, color, 1, 11, 0.4, this.r(-14, 14));
     }
     if (strength > 7) this.sparks(x, y - 0.1, z, Math.round(22 * hard), v.vel.x * 0.5 + ox * 2, v.vel.z * 0.5 + oz * 2);
