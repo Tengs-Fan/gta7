@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTACTS, contactById, contactColorNumber } from '../../src/sim/missions/contacts';
 import { STORY } from '../../src/sim/missions/index';
+import { WHITLOCK_MISSIONS } from '../../src/sim/missions/whitlock';
 import { VERA_MISSIONS } from '../../src/sim/missions/vera';
 import { activityRecords } from '../../src/sim/activities/records';
 import { applySave, parseSave, serialize } from '../../src/sim/progress';
@@ -48,10 +49,10 @@ describe('chapter 2 in the registry', () => {
   it('is one contact row, one missions file and one index line: 12 missions, the first 6 unchanged, and the one of the Lakefront after them', () => {
     const vera = contactById('vera');
     expect(vera).toEqual({ id: 'vera', name: 'Vera Salgado', phoneName: 'Vera Salgado (phone)', color: '#b8e62e', cssClass: 'vera', poiId: 'vera', mapLabel: 'V' });
-    expect(CONTACTS.map((c) => c.id)).toEqual(['lou', 'dex', 'vera']);
+    expect(CONTACTS.map((c) => c.id)).toEqual(['lou', 'dex', 'vera', 'whitlock']);
     const table = STORY.map((d) => ({ id: d.id, giver: d.giver, requires: d.requires }));
     console.log(table.map((r) => `${r.id.padEnd(13)} ${r.giver.padEnd(5)} requires ${r.requires.join(',') || '-'}`).join('\n'));
-    expect(STORY.map((d) => d.id)).toEqual([...CHAPTER1, ...CHAPTER2, 'angels_share']);
+    expect(STORY.map((d) => d.id)).toEqual([...CHAPTER1, ...CHAPTER2, 'angels_share', ...WHITLOCK_MISSIONS.map((d) => d.id)]);
     expect(STORY.slice(6, 12)).toEqual(VERA_MISSIONS);
     expect(VERA_MISSIONS.every((d) => d.giver === 'vera')).toBe(true);
     // A chain: The Big Score first, then each one the one before (and The Big Score still).

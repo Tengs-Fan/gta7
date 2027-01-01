@@ -1,6 +1,7 @@
 // A single aircraft serves both coasts. Only the two stop signs stay behind.
 import * as THREE from 'three';
 import type { WestwindJob } from '../sim/activities/westwind';
+import type { MissionCtx } from '../sim/missions/runner';
 import { WATER_Y } from '../world/constants';
 import { GANGWAY, WESTWIND, flightAt } from '../world/westwind';
 import type { Effects } from './effects';
@@ -91,7 +92,8 @@ export class WestwindView {
     this.group.visible = false;
   }
 
-  sync(job: WestwindJob | null, ctl: FlightCamera, camera: THREE.Vector3, night: number, sea: SeaWaveUniforms, fx: Effects, spray: boolean, dt: number): void {
+  /** `lent`: where a job of the story has the plane, away from its berths. */
+  sync(job: WestwindJob | null, lent: MissionCtx['plane'], ctl: FlightCamera, camera: THREE.Vector3, night: number, sea: SeaWaveUniforms, fx: Effects, spray: boolean, dt: number): void {
     if (!this.group.visible) return;
     let nearest = 0;
     let range = Infinity;
@@ -104,9 +106,10 @@ export class WestwindView {
     const plane = this.model.group;
     if (!job) {
       this.aloft = false;
-      plane.visible = range < 700 * 700;
+      const berth = this.berths[nearest]!;
+      plane.visible = range < 700 * 700 || (!!lent && Math.hypot(lent.x - camera.x, lent.z - camera.z) < 700);
       if (!plane.visible) return;
-      airframe(plane, this.berths[nearest]!, sea);
+      airframe(plane, lent ? { ...berth, ...lent } : berth, sea);
       this.model.update(0, 0, night);
       return;
     }

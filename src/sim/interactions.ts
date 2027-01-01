@@ -288,6 +288,8 @@ export class Interactions {
         return repair ? fuel + ' • ' + repair : fuel;
       }
     }
+    const own = slot.id === 0 ? sim.missions.active?.offered(slot.character.pos.x, slot.character.pos.z) : null;
+    if (own) return own.label;
     const m = this.current(slot);
     if (!m) return mailOffer(sim, slot)?.label ?? stillhouseOffer(sim, slot)?.label ?? rescueOffer(sim, slot)?.label ?? this.ferry?.offer(slot)?.label ?? sim.buses.cedar.offer(sim, slot)?.label ?? this.streetPrompt(slot)
       ?? this.orbit?.offer(slot)?.label ?? this.market?.offer(slot)?.label ?? sim.buses.cedar.waitHint(slot);
@@ -407,6 +409,8 @@ export class Interactions {
   interact(slot: PlayerView = this.sim.players[0]!): void {
     const sim = this.sim;
     if (slot.character.vehicle && (sim.missions.lineSkippable || serviceVehicle(sim, slot))) return;
+    const own = slot.id === 0 ? sim.missions.active?.offered(slot.character.pos.x, slot.character.pos.z) : null;
+    if (own) return own.accept();
     const m = this.current(slot);
     if (!m) {
       if (slot.id !== 0) return;

@@ -59,6 +59,8 @@ export interface MissionDef {
   needs?: SightId;
   /** Where its giver waits with it, away from their own place. */
   at?(world: StaticWorld): GiverPlace;
+  /** Its giver is not where the player finds it: nobody stands there. */
+  absent?: boolean;
   /** Where a retry from checkpoint `resume` puts the player (undefined or absent: the giver's marker). */
   retryAt?(world: StaticWorld, resume: number): { x: number; z: number; heading?: number } | undefined;
   /** A title card shown after MISSION PASSED (The Big Score's CHAPTER 1 COMPLETE). */
@@ -86,6 +88,12 @@ export class MissionCtx {
   counter: string | null = null;
   /** A searchlight and the centre of its pool. The harbour patrol aims at the water by default. */
   lamp: { x: number; y: number; z: number; atX: number; atZ: number; atY?: number } | null = null;
+  /** What the interact key does at a place of the job's own (the prompt there, see Interactions), or null. */
+  offer: { label: string; x: number; z: number; r: number; accept: () => void } | null = null;
+  /** Where the job has the floatplane, away from its berths and its timetable (render/westwind.ts), or null. */
+  plane: { x: number; y: number; z: number; heading: number } | null = null;
+  /** The job has the Sky Tram: the player rides it with somebody, and it stands still on the rope where the job says so. */
+  tram: 'rides' | 'stands' | null = null;
   /** Contacts who are not at their places now: the job has them somewhere else. */
   readonly away = new Set<ContactId>();
   private fails: FailCheck[] = [];
@@ -255,6 +263,12 @@ export class MissionCtx {
     return this.line !== null && this.time - this.line.start >= SKIP_AFTER;
   }
 
+  /** What the interact key does at (x, z), if the job has a use for it there. */
+  offered(x: number, z: number): { label: string; accept: () => void } | null {
+    const o = this.offer;
+    return o && Math.hypot(x - o.x, z - o.z) < o.r ? o : null;
+  }
+
   /** The opening dialogue, skipped entirely on a retry. */
   *intro(lines: ReadonlyArray<readonly [speaker: string, text: string]>): Script {
     if (this.retrying) return;
@@ -289,7 +303,7 @@ export class MissionCtx {
   }
 
   /** The opening dialogue as a scene (see inPerson), skipped entirely on a retry. */
-  *meet(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: Pick<SceneOpts, 'gift' | 'insert'> = {}): Script {
+  *meet(lines: ReadonlyArray<readonly [speaker: string, text: string]>, opts: Pick<SceneOpts, 'gift' | 'insert' | 'max'> = {}): Script {
     if (!this.retrying) yield* this.inPerson(lines, opts);
   }
 

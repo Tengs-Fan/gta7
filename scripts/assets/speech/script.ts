@@ -52,6 +52,13 @@ export const CAST = {
   benny: 'am_eric,am_puck',
   // The Angel's Share's man at the dock (missions/angelsShare.ts).
   lookout: 'am_onyx,am_puck',
+  // Cedar Harbour's weighmaster, the lady with the air, and who works for her (missions/whitlock.ts).
+  whitlock: 'bm_fable,bm_lewis',
+  finch: 'af_nicole,bf_isabella',
+  courier: 'af_kore,bf_alice',
+  gatekeeper: 'am_santa,am_onyx',
+  foreman: 'am_onyx,am_michael',
+  deckhand: 'am_adam,am_echo',
   // Rush Hour's runners (missions/runners.ts).
   teo: 'am_puck,am_liam',
   marisol: 'af_bella,af_river',
@@ -126,6 +133,12 @@ export const SPEAKERS: Readonly<Record<string, Role>> = {
   'The Owner': 'owner',
   'The Sergeant': 'sergeant',
   'Benny Two-Tone': 'benny',
+  'Ansel Whitlock': 'whitlock',
+  'Isolde Finch': 'finch',
+  Courier: 'courier',
+  Gatekeeper: 'gatekeeper',
+  Foreman: 'foreman',
+  Deckhand: 'deckhand',
   Teo: 'teo',
   Marisol: 'marisol',
   Pepe: 'pepe',

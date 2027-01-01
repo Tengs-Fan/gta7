@@ -57,6 +57,35 @@ export const MISSION_NEWS: Readonly<Record<string, { breaking: readonly string[]
     breaking: ['Harbour police spent the night chasing something small around the islands.', 'They report one hole in the sand, and a smell that made two officers ask for the morning off.'],
     followUp: ['A light has been seen in the lane of the old distillery, years after it closed.', 'Neighbours say there was singing, by one woman, all of the parts.'],
   },
+  light_goods: {
+    breaking: ['A scooter chase has ended in Cedar Harbour, at slightly above the speed limit.', 'Witnesses say one rider took a silver case from the other, by hand, and that both of them indicated.'],
+    followUp: ['Finch Mountain Air has denied that anything was stolen from it in Cedar Harbour.', 'The company says a can of its air is, quote, mostly a state of mind.'],
+  },
+  gross_weight: {
+    breaking: ['A white van has left Kiln Point in a hurry, followed by several other white vans.', 'Police say it was either a robbery, or a very tense delivery.'],
+    followUp: ['Finch Mountain Air says the van that left Kiln Point was empty.', 'Residents say it took the speed bumps like a piano.'],
+  },
+  counterweight: {
+    breaking: ['The Kestrel Sky Tram stopped halfway up the mountain yesterday, for three minutes.', 'The operator blames the wind. There was no wind.'],
+    followUp: ['The lodge on Mount Kestrel has repainted its front wall.', 'A spokesman said the holes were, quote, ventilation.'],
+  },
+  dead_weight: {
+    breaking: ['Shots and a splash were heard aboard the Salt Finch, a yacht of eleven thousand tonnes lying off Cedar Harbour.', 'The harbour patrol says it saw nothing, clockwise.'],
+    followUp: ['Customs in Cedar Harbour are missing a speedboat.', 'It was returned with a full tank and a note of its exact weight.'],
+  },
+  pound_for_pound: {
+    breaking: ['A gun battle in the old rivet yard in Southbank has left a number of white vans beyond repair.', 'Nobody in the area saw anything, and several of them described it in detail.'],
+    followUp: ['The steam clock in Cedar Harbour is keeping the right time again, after running three minutes slow since March.', 'The city council has taken credit.'],
+  },
+  thin_air: {
+    breaking: ['Isolde Finch, the founder of Finch Mountain Air, has been handed to customs on a dock at Lake Collines.', 'The harbour weighmaster produced two hundred and eleven slips of paper, in order, and a pen.'],
+    followUp: ['A court in Saint-Azur has corrected a six-year-old record about a stolen van.', 'The van, it turns out, was not empty. The court regrets the rounding.'],
+  },
+  // Isolde Finch given to Vera Salgado instead (missions/thinAir.ts).
+  thin_air_vera: {
+    breaking: ['Isolde Finch, the founder of Finch Mountain Air, has retired from business, quite suddenly.', 'Friends say she is staying at a hotel in Saint-Azur, and that she is not taking calls.'],
+    followUp: ['Finch Mountain Air has a new owner, who wishes to remain in the hotel trade.', 'The price of a can has gone up. So, customers report, has the weight.'],
+  },
   // The cask gone to the collector instead (missions/angelsShare.ts).
   angels_share_castle: {
     breaking: ['Shots were fired at the gate of Wrenfield Castle, in what the owner calls a disagreement about a drink.', 'He would not say which drink, but he was holding it with both hands.'],

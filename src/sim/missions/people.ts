@@ -17,11 +17,13 @@ import { isGun } from '../specs';
 import { lineSeconds } from '../speech';
 import { registerSystem } from '../systems';
 import { angelsShare, type Share } from './angelsShare';
-import { contactById, CONTACTS, giverPlace, type ContactId, type GiverPlace } from './contacts';
+import { scales } from './cedar';
+import { contactById, contactPlace, CONTACTS, giverPlace, type ContactId, type GiverPlace } from './contacts';
 
 const MAMA_LOU = 'Mama Lou';
 const DEX_NAME = 'Dex Moreau';
 const VERA = 'Vera Salgado';
+const WHITLOCK = 'Ansel Whitlock';
 
 type Line = readonly [speaker: string, text: string];
 
@@ -70,12 +72,28 @@ const PEOPLE: Readonly<Record<ContactId, PersonDef>> = {
     bumped: [VERA, 'The door is wide enough for both of us, Kai.'],
     idle: [VERA, 'No work tonight. The bar is open.'],
   },
+  whitlock: {
+    id: 900004,
+    woman: false,
+    look: { skin: 0xe8c4a2, shirt: 0x6b6f5a, pants: 0x3b3a36, hair: 0xa9a59c, hat: 0, height: 0.99, build: 0.97 },
+    aimed: [WHITLOCK, 'That is about a kilo, loaded. Do put it down, you will strain something.'],
+    hurt: [WHITLOCK, 'I shall have to fill in a form about that!'],
+    bumped: [WHITLOCK, 'Keep to the right, please. There is a line.'],
+    idle: [WHITLOCK, 'Nothing to weigh today. I find it very restful.'],
+  },
+};
+
+/** What he says with nothing left to do, by who was given Isolde Finch. */
+const WEIGHED: Readonly<Record<'vera' | 'whitlock', Line>> = {
+  vera: [WHITLOCK, 'I work for Miss Salgado now, it seems. Her ships weigh what she says they weigh. I have started a second clock.'],
+  whitlock: [WHITLOCK, 'A ship came in this morning, and it weighed what it weighed. I had to sit down.'],
 };
 
 /** What a contact says to a player still at their door when they have another job for him, by that job. */
 const ONE_MORE: Readonly<Record<string, Line>> = {
   delivery: [MAMA_LOU, 'You still here? Good. I have a package that cannot wait, and nobody else who can drive.'],
   showroom: [VERA, 'Do not go yet. That buyer has already told me what he wants.'],
+  gross_weight: [WHITLOCK, 'One moment. I have stopped being angry. It was nineteen minutes.'],
   off_the_road: [VERA, 'One more thing, Kai. It is about our friend the sergeant.'],
 };
 
@@ -269,7 +287,8 @@ export class ContactPeople {
     const { world, missions } = this.sim;
     if (missions.active?.away.has(id)) return undefined;
     const def = missions.active ? missions.active.def : missions.offers().find((d) => d.giver === id);
-    return def?.giver === id ? giverPlace(world, def) : world.layout.pois.find((p) => p.id === contactById(id).poiId);
+    if (def?.absent) return undefined;
+    return def?.giver === id ? giverPlace(world, def) : contactPlace(world, id);
   }
 
   /** The contact, while they stand at their place. */
@@ -445,7 +464,8 @@ export class ContactPeople {
     } else if (d < 3 && !o.greeted && !p.vehicle && p.speed < 0.5 && !sim.missions.active && sim.wanted.level === 0 && !sim.missions.offers().some((m) => m.giver === c.contact)) {
       o.greeted = true;
       const share = c.contact === 'lou' ? angelsShare(sim) : null;
-      this.remark(o, share ? LOU_AFTER[share] : o.def.idle);
+      const finch = c.contact === 'whitlock' ? scales(sim).finch : undefined;
+      this.remark(o, share ? LOU_AFTER[share] : finch ? WEIGHED[finch] : o.def.idle);
     }
   }
 

@@ -41,7 +41,7 @@ export class TramCamera {
     this.pitch = clamp(this.pitch - dy, -0.85, 0.6);
   }
 
-  update(camera: THREE.PerspectiveCamera, job: Pick<SkyTramJob, 'from' | 't'>, reduced: boolean, up = 1): void {
+  update(camera: THREE.PerspectiveCamera, job: Pick<SkyTramJob, 'from' | 't'>, reduced: boolean, up = 1, company = false): void {
     const { frame, target } = this;
     const side = job.from ? -up : up;
     const u = job.from ? 1 - job.t : job.t;
@@ -58,7 +58,8 @@ export class TramCamera {
       const tilt = valley ? -0.135 - 0.155 * lift : 0.13 + 0.16 * lift;
       const yaw = this.yaw + (valley ? 0 : Math.PI);
       const pitch = clamp(tilt + this.pitch, -1.22, 1.18);
-      camera.position.set(side * 0.47, 1.77, valley ? 1.06 : -1.06);
+      // With somebody along the player stands at the back, and looks out past them.
+      camera.position.set(side * 0.47, 1.77, valley && !company ? 1.06 : -1.06);
       target.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).add(camera.position);
     } else {
       const sweep = reduced ? 0 : 0.6 * Math.sin(job.t * Math.PI * 2);

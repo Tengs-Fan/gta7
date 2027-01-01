@@ -1870,7 +1870,7 @@ export class GameRenderer {
         this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
       this.coastalFerry?.sync(sim.time, sim.activities.ferryEpoch, ferry?.hop ? null : ferry, this.cameraCtl.ferry, cam.position, lights, this.env.sea,
         this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
-      this.westwind?.sync(flight, this.cameraCtl.flight, cam.position, lights, this.env.sea, this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
+      this.westwind?.sync(flight, sim.missions.active?.plane ?? null, this.cameraCtl.flight, cam.position, lights, this.env.sea, this.effects, QUALITY[this.software ? 'low' : this.quality].tyreSpray, dt);
       this.activityFx.sync(sim, dt, this.effects, this.time);
       this.monorail.update(sim.time, lights);
       // Scoped, in a streetcar's seat, or riding AzurLink (he waits out of sight at the far station), the player is not drawn.

@@ -12,6 +12,8 @@ import type { MissionCtx } from './runner';
 
 const LOU_PHONE = 'Mama Lou (phone)';
 const DEX_PHONE = 'Dex Moreau (phone)';
+const VERA_PHONE = 'Vera Salgado (phone)';
+const WHITLOCK_PHONE = 'Ansel Whitlock (phone)';
 
 export type Line = readonly [speaker: string, text: string];
 
@@ -228,6 +230,9 @@ const BETWEEN_JOBS: Readonly<Record<string, Line>> = {
   delivery: [LOU_PHONE, 'The other one can wait, baby, but not for long. My coffee is getting cold and so is this job.'],
   repo: [LOU_PHONE, 'Buyer called. He says you drive like the devil owes you money. Come home, I have something bigger.'],
   loose_lips: [DEX_PHONE, 'Kai, is it? Lou speaks well of you, and Lou speaks well of nobody. Do not park on my flowers.'],
+  light_goods: [VERA_PHONE, 'There is another page in that ledger, Kai. Cedar Harbour paid the sergeant too, every month, for six years. Six. A man called Whitlock wants to see you about it. He stands under a clock.'],
+  counterweight: [WHITLOCK_PHONE, 'The tram at the foot of Mount Kestrel, Mr Navarro. Round Raven Head and over the red bridge. I have bought no tickets. It is free. I checked.'],
+  thin_air: [WHITLOCK_PHONE, 'I am at the clock. It is right again. I keep looking at it. Come when you can, she will not stay long.'],
 };
 const BETWEEN = 25;
 

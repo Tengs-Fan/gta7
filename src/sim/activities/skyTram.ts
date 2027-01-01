@@ -53,7 +53,7 @@ function refusal(sim: Sim, slot: PlayerView): string | null {
   if (sim.activities.tram && sim.time < sim.activities.tram.arrival) return 'Sky Tram arriving • wait for the doors.';
   if (sim.multiplayer || sim.world.layout.plan.name !== 'lakefront' || slot.id !== 0) return 'Kestrel Sky Tram is single-player only.';
   if (slot.wanted.level) return 'Lose the cops before boarding.';
-  if (sim.missions.active || sim.activities.busy) return 'Finish your job before boarding.';
+  if ((sim.missions.active && !sim.missions.active.tram) || sim.activities.busy) return 'Finish your job before boarding.';
   return null;
 }
 
@@ -82,7 +82,7 @@ export const skyTramActivity: ActivityDef<SkyTramJob> = {
     p.crouching = p.wantJump = false;
     p.crouch = p.moveSpeed = 0;
     slot.controlLock = JOURNEY + 1;
-    const guide = new RideGuide(sim.events, OPERATOR, TRAM_LINES[from]!);
+    const guide = new RideGuide(sim.events, OPERATOR, sim.missions.active ? [] : TRAM_LINES[from]!);
     const j: SkyTramJob = { kind: 'skyTram', from, elapsed: 0, t: 0, guide };
     host.job = j;
     host.say(`Kestrel Sky Tram • Next stop, ${tramTo(from)}`, 4);
@@ -90,8 +90,14 @@ export const skyTramActivity: ActivityDef<SkyTramJob> = {
   },
   update(host, j, dt) {
     const { slot } = host;
+    const { active } = host.sim.missions;
+    if (active?.tram === 'stands') {
+      // (The hands stay off the door until it goes again.)
+      slot.controlLock = JOURNEY - j.elapsed + 1;
+      return;
+    }
     j.elapsed += dt;
-    if (j.elapsed >= JOURNEY || slot.input.enterExit || slot.wanted.level) {
+    if (j.elapsed >= JOURNEY || (slot.input.enterExit && !active?.tram) || slot.wanted.level) {
       host.end(`Kestrel Sky Tram • ${tramTo(j.from)}`);
       return;
     }

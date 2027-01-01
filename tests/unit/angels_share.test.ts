@@ -58,7 +58,7 @@ describe("The Angel's Share", () => {
 
     expect(gameSim('loose_lips', 1).missions.offers().map((d) => d.id)).not.toContain('angels_share');
     expect(storyOn(planByName('lake'))).toEqual(STORY);
-    expect(storyOn(planByName('bend')).map((d) => d.id)).toEqual(STORY.map((d) => d.id).filter((id) => id !== 'angels_share'));
+    expect(storyOn(planByName('bend')).map((d) => d.id)).toEqual(STORY.filter((d) => !d.needs).map((d) => d.id));
   });
 
   it('stays out of a multiplayer room, as all of the story does', () => {

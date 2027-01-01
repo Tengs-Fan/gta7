@@ -1198,7 +1198,7 @@ export class CameraController {
       this.flying = true;
       if (job.kind === 'skyTram') {
         this.airborne = this.tram;
-        this.tram.update(this.camera, job, this.reducedMotion, sim.activities.tram?.up);
+        this.tram.update(this.camera, job, this.reducedMotion, sim.activities.tram?.up, !!sim.missions.active?.tram);
       } else if (job.kind === 'meridian') {
         this.airborne = this.meridian;
         this.meridian.update(this.camera, job, this.reducedMotion);

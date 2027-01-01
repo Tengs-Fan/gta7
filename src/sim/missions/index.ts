@@ -7,8 +7,9 @@ import { DEX } from './dex';
 import { LOU } from './lou';
 import type { MissionDef } from './runner';
 import { VERA_MISSIONS } from './vera';
+import { WHITLOCK_MISSIONS } from './whitlock';
 
-const story: MissionDef[] = [...LOU, ...DEX, ...VERA_MISSIONS, ANGELS_SHARE];
+const story: MissionDef[] = [...LOU, ...DEX, ...VERA_MISSIONS, ANGELS_SHARE, ...WHITLOCK_MISSIONS];
 
 /** Every mission, a contact's after another's. The array itself is shared (MissionSystem.defs), so registrations show up in it. */
 export const STORY: readonly MissionDef[] = story;

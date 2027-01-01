@@ -5,6 +5,7 @@
 import type { Poi } from '../../world/layout';
 import type { StaticWorld } from '../../world/staticWorld';
 import type { Progress } from '../progress';
+import { weighmaster } from './cedarSpots';
 import type { MissionDef } from './runner';
 
 /** A row of CONTACTS (checked at registration, and by contactById). */
@@ -20,8 +21,10 @@ export interface ContactDef {
   color: string;
   /** Class the HUD puts on the offer card (the stylesheet decides what it looks like). */
   cssClass: string;
-  /** Id of the layout POI where this contact waits with the next mission. */
+  /** Id of the layout POI where this contact waits with the next mission (none for one who has a place of their own, `at`). */
   poiId: string;
+  /** Where one without a POI waits. Only in a city that has the place. */
+  at?(world: StaticWorld): GiverPlace | undefined;
   /** Letter on the map blip and in "on your radar". */
   mapLabel: string;
 }
@@ -30,10 +33,11 @@ export const CONTACTS: ContactDef[] = [
   { id: 'lou', name: 'Mama Lou', phoneName: 'Mama Lou (phone)', color: '#ff4fa3', cssClass: 'lou', poiId: 'lou', mapLabel: 'L' },
   { id: 'dex', name: 'Dex Moreau', phoneName: 'Dex Moreau (phone)', color: '#38e1d2', cssClass: 'dex', poiId: 'dex', mapLabel: 'D' },
   { id: 'vera', name: 'Vera Salgado', phoneName: 'Vera Salgado (phone)', color: '#b8e62e', cssClass: 'vera', poiId: 'vera', mapLabel: 'V' },
+  { id: 'whitlock', name: 'Ansel Whitlock', phoneName: 'Ansel Whitlock (phone)', color: '#9db4ff', cssClass: 'whitlock', poiId: '', mapLabel: 'W', at: weighmaster },
 ];
 
 /** Others of a job's own who have a face and a voice (Character.contact), and the name on their lines. */
-const COMPANY: Readonly<Record<string, string>> = { owner: 'The Owner', sergeant: 'The Sergeant', walt: 'Walt', kit: 'Kit' };
+const COMPANY: Readonly<Record<string, string>> = { owner: 'The Owner', sergeant: 'The Sergeant', walt: 'Walt', kit: 'Kit', finch: 'Isolde Finch', courier: 'Courier', gate: 'Gatekeeper', pilot: 'Pilot' };
 
 /** The name `c`'s lines go by when he says them in person, or null for someone without one. */
 export function speaksAs(c: { readonly contact: string }): string | null {
@@ -61,9 +65,15 @@ export function contactById(id: ContactId): ContactDef {
 /** Where a contact waits with a job. */
 export type GiverPlace = Pick<Poi, 'x' | 'z' | 'heading'> & Partial<Pick<Poi, 'bay' | 'frame'>>;
 
+/** Where a contact is to be found in this city, if they are in it at all. */
+export function contactPlace(world: StaticWorld, id: ContactId): GiverPlace | undefined {
+  const c = contactById(id);
+  return c.at ? c.at(world) : world.layout.pois.find((p) => p.id === c.poiId);
+}
+
 /** Where the giver of `def` waits with it. */
 export function giverPlace(world: StaticWorld, def: MissionDef): GiverPlace {
-  return def.at?.(world) ?? world.layout.pois.find((p) => p.id === contactById(def.giver).poiId)!;
+  return def.at?.(world) ?? contactPlace(world, def.giver)!;
 }
 
 /** A contact's CSS colour as the 0xRRGGBB number a marker takes. */
@@ -85,11 +95,11 @@ export function unregisterContact(id: ContactId): void {
  * Whether a contact is revealed to the player (phone, map legend, checklist). A contact is listed once nothing locks it: no story finale (a mission with an
  * outro title card, The Big Score's CHAPTER 1 COMPLETE) stands undone among what its first mission requires, directly or through
  * the missions before it. Lou and Dex are in a new game's phone; a chapter 2 contact comes in after The Big Score. A
- * contact with no missions at all is listed.
+ * contact with no missions at all is listed, unless their own place is in another city than this one.
  */
 export function contactUnlocked(defs: readonly MissionDef[], progress: Pick<Progress, 'hasDone'>, id: string): boolean {
   const first = defs.find((d) => d.giver === id);
-  if (!first) return true;
+  if (!first) return !findContact(id)?.at;
   const seen = new Set<string>();
   const todo = [...first.requires];
   while (todo.length > 0) {

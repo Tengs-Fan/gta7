@@ -4,7 +4,7 @@
 
 import './phone.css';
 import { formatMoney } from '../../core/math';
-import { CONTACTS, contactById, contactUnlocked, type ContactDef } from '../../sim/missions/contacts';
+import { CONTACTS, contactById, contactPlace, contactUnlocked, type ContactDef } from '../../sim/missions/contacts';
 import type { MissionDef } from '../../sim/missions/runner';
 import { playerOf, type PlayerView, type ViewState } from '../../sim/viewState';
 import { formatKeys, padGlyph } from '../glyphs';
@@ -216,7 +216,10 @@ export class PhoneCalls {
       return null;
     }
     const { x, z } = me.pos();
-    const near = (c: ContactDef) => view.world.layout.pois.some((p) => p.id === c.poiId && Math.hypot(p.x - x, p.z - z) < CALL_BEYOND);
+    const near = (c: ContactDef) => {
+      const p = contactPlace(view.world, c.id);
+      return !!p && Math.hypot(p.x - x, p.z - z) < CALL_BEYOND;
+    };
     this.queue = this.queue.filter((q) => view.missions.offers().includes(q.mission));
     // (Rung once he has gone from their door without the job.)
     const at = this.queue.findIndex((q) => !near(q.contact));

@@ -556,6 +556,10 @@ body {
   --card: #b8e62e;
 }
 
+.prompt.whitlock {
+  --card: #9db4ff;
+}
+
 .prompt .card-head {
   display: flex;
   justify-content: space-between;

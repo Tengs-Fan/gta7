@@ -50,6 +50,7 @@ export function homeSeen(p: Pick<Progress, 'missionsDone'>, place: Place<RoomKin
 
 const MOVED = 'Kai, moved the tires. Most of them. The milk is old. So are you. Eat something. Lou';
 const POSTSCRIPTS: ReadonlyArray<readonly [mission: string, text: string]> = [
+  ['thin_air', 'P.S. You smell of pine trees and aeroplane. Wash the jacket.'],
   ['last_call', 'P.S. The whole street has read that paper. Do not let it go to your head.'],
   ['big_score', 'P.S. That bag is not furniture. Put it somewhere.'],
   ['repo', 'P.S. The plate on the wall is a present, not evidence.'],
