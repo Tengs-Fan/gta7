@@ -18,7 +18,7 @@ interface Strata {
 }
 let made: Strata | undefined;
 
-/** The picture's layers as an array. The library's pictures stand on their heads, so the last layer comes first. */
+/** The picture's layers as an array. The bake stacks them upwards and the library's pictures stand on their heads, so the first comes first. */
 function layered(id: string, srgb: boolean): THREE.DataArrayTexture {
   const image = assets.texture(id)?.image as ImageBitmap | undefined;
   let size = 1;
@@ -31,7 +31,7 @@ function layered(id: string, srgb: boolean): THREE.DataArrayTexture {
     const c = canvas.getContext('2d', { willReadFrequently: true })!;
     c.drawImage(image, 0, 0);
     data = new Uint8Array(size * size * LAYERS * 4);
-    for (let k = 0; k < LAYERS; k++) data.set(c.getImageData(0, (LAYERS - 1 - k) * size, size, size).data, k * size * size * 4);
+    for (let k = 0; k < LAYERS; k++) data.set(c.getImageData(0, k * size, size, size).data, k * size * size * 4);
   } else {
     data = new Uint8Array(LAYERS * 4).fill(srgb ? 124 : 128);
   }

@@ -38,10 +38,10 @@ const LAKE_SHALLOW = new THREE.Color(0x4f7d57);
 const LAKE_MUD = new THREE.Color(0x6b6a47);
 const LAKE_MID = new THREE.Color(0x143f3c);
 // Limestone in suspension scatters light through the full depth of Opal Lake.
-const OPAL_SHALLOW = new THREE.Color(0x669a87);
-const OPAL_FLOUR = new THREE.Color(0x1f6b70);
-const OPAL_TROUGH = new THREE.Color(0x11424d);
-const OPAL_PLUME = new THREE.Color(0x86b4ac);
+const OPAL_SHALLOW = new THREE.Color(0x4f8272);
+const OPAL_FLOUR = new THREE.Color(0x154d53);
+const OPAL_TROUGH = new THREE.Color(0x0b2d37);
+const OPAL_PLUME = new THREE.Color(0x6a9a93);
 const OPAL_BED = new THREE.Color(0x9d9f87);
 /** The share of the surf bands and the swash taken off inside the lake's box (a lake has ripples at its shore, not breakers). */
 const LAKE_SURF = 0.85;
@@ -950,7 +950,10 @@ float seaFoam(vec2 p, vec4 shore, float depth, float open, vec4 sh, vec3 b, floa
     // foam at the waterline stays a band that hugs it.
     float surf = seaSurfFoam(b, e, depth, noise, cyc) * shelve * smoothstep(${n(SURF_BAND_FADE[0])}, ${n(SURF_BAND_FADE[1])}, depth);
     float reach = mix(0.2, 1.0, open);
-    float wash = (1.0 - shelve) * (1.0 - smoothstep(0.05 * reach, (0.4 + 0.3 * sea) * reach, depth)) * (0.35 + 0.5 * surge);
+    // Against the western cliffs the swell breaks wider, and hangs there torn.
+    float cliff = seaPacific(p);
+    float band = (0.4 + 0.3 * sea) * mix(reach, (0.9 + 2.9 * smoothstep(0.35, 0.65, noise)) * (0.75 + 0.5 * surge), cliff);
+    float wash = (1.0 - shelve) * (1.0 - smoothstep(0.05 * reach, band, depth)) * (0.35 + 0.5 * surge);
     // The swash surges up the sand and draws back with the breakers: seaward of the waterline its threads thin out as the
     // sand's do behind the front (surfaces.ts FS_SAND, the same cover at depth 0), so no line shows where the two meet.
     float swash = swashCover(0.7 + 2.4 * seaSwash(uSurfPhase, p.y) + depth * ${n(BEACH_W / SAND_DROP)}) * (1.0 - smoothstep(0.0, (0.1 + 0.1 * sea) * (0.65 + 0.6 * surge), depth));

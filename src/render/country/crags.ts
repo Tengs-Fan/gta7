@@ -9,6 +9,7 @@ import { Rng } from '../../core/rng';
 import { WATER_Y } from '../../world/constants';
 import type { Rect } from '../../world/layout';
 import { assets } from '../assets';
+import { useStaticBounds } from '../spatial';
 import type { CountryView } from './index';
 
 type Ground = (x: number, z: number) => number;
@@ -42,6 +43,8 @@ interface Scan {
 const KINDS: Record<string, readonly [min: number, max: number, share: number]> = {
   blocks: [1.1, 3.1, 1], coast: [0.9, 1.9, 0.9], slate: [1.3, 3.3, 0.9], boulders: [1.3, 3.2, 0.45], ledges: [2.4, 5.6, 0.7], face: [4, 8.5, 0.6],
 };
+/** Within this far (m) of the camera a cell of them is drawn whole, past it in a quarter of the triangles. */
+export const CRAG_RING = { high: 300, medium: 90, low: 0, software: 0 } as const;
 /** The side (m) of the cells the sheets are drawn in. */
 const CELL = 128;
 /** Ground as steep as the first begins to carry rock, and from the second all of it (m a metre). It slides from 0.8. */
@@ -173,15 +176,17 @@ function bend(site: CragSite, laid: readonly Laid[], fine: boolean): THREE.Buffe
       }
       const x = P.x + out.x * t, z = P.z + out.z * t;
       const [gx, gz] = grade(ground, x, z, 2);
-      const y = P.y + out.y * t;
+      // Past a ridge or a brink it never meets the ground: there it is let down into it.
+      const floor = ground(x, z), lost = Math.abs(P.y + out.y * t - floor) > 0.6;
+      const y = lost ? floor : P.y + out.y * t;
       // It stands out as far as the ground is steep, by how far off the nearest foot can come, and little at the water's edge.
       const room = clear(x, z);
       let stand = edge[i]! * smoothstep(STEEP[0], STEEP[1], Math.hypot(gx, gz)) * smoothstep(1.5, 9, room);
       const most = Math.min(0.5 + 0.3 * Math.max(0, room - 3), 0.7 + 1.2 * Math.max(0, y - WATER_Y - 1));
       const lift = Math.min(c + 0.16 * size, most);
-      if (Math.abs(P.y + out.y * t - ground(x, z)) > 1.5) stand = 0;
+      if (lost) stand = 0;
       const d = lift * stand - (1 - stand) * 0.55 * Math.min(1.6, size);
-      position.set([x + out.x * d, y + out.y * d, z + out.z * d], v * 3);
+      position.set(lost ? [x, y - 0.7, z] : [x + out.x * d, y + out.y * d, z + out.z * d], v * 3);
       const u = Math.max(0, Math.min(1.999, a / (w * 1.2) + 1)), q = Math.max(0, Math.min(1.999, b / (h * 1.2) + 1));
       const [iu, iq] = [Math.floor(u), Math.floor(q)];
       const s = (r: number) => shades[r * 3 + iu]! * (1 - u + iu) + shades[r * 3 + iu + 1]! * (u - iu);
@@ -223,11 +228,15 @@ export function buildCrags(view: CountryView, site: CragSite, mat: THREE.Materia
     cells.get(key)!.push(l);
   }
   for (const laid of cells.values()) {
-    const near = new THREE.Mesh(bend(site, laid, true), mat);
-    const far = new THREE.Mesh(bend(site, laid, false), mat);
+    const far = new THREE.Mesh(bend(site, laid, false), mat), near = new THREE.Mesh(far.geometry, mat);
     near.name = far.name = 'crags';
     near.castShadow = true;
-    const { min, max } = near.geometry.boundingBox!;
-    view.addCell({ minX: min.x, minZ: min.z, maxX: max.x, maxZ: max.z }, [near], [far], true);
+    const { min, max } = far.geometry.boundingBox!;
+    const cell = view.addCell({ minX: min.x, minZ: min.z, maxX: max.x, maxZ: max.z }, [near], [far], true);
+    // The whole sheets of a mountain take a second to bend: each cell's when the camera first comes near it.
+    cell.crags = () => {
+      near.geometry = bend(site, laid, true);
+      useStaticBounds(near);
+    };
   }
 }

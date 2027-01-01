@@ -6,11 +6,13 @@ import { lerp, smoothstep } from '../../core/math';
 import { Rng } from '../../core/rng';
 import { SEABED_Y } from '../../world/constants';
 import {
-  CAVERN_BOX, CAVERN_TUNNEL, CAVERN_STEP as STEP, cavernBank, cavernCrest, cavernEdge, cavernLip, cavernSoffit,
+  CAVERN_BOX, CAVERN_TUNNEL, CAVERN_STEP as STEP, cavernBank, cavernCrest, cavernEdge, cavernLip, cavernGround, cavernSoffit,
 } from '../../world/country/cavern';
+import { highlineEdge } from '../../world/country/highline';
 import type { CityLayout } from '../../world/layout';
 import { GeoBuilder } from '../geo';
 import type { Overhangs } from '../overhangs';
+import { buildCrags } from './crags';
 import { crownSurface, distantMountain, mountainMaterial, mountainShelter, paintHighline } from './alpine';
 import type { CountryView } from './index';
 import { Slope } from './slope';
@@ -306,4 +308,14 @@ outgoingLight = mix(outgoingLight, outgoingLight * 0.58 + 0.9 * bounce + 0.09 * 
   near.name = far.name = 'cathedral-reach';
   near.castShadow = true;
   view.addCell(CAVERN_BOX, [near], [far], true);
+  buildCrags(view, {
+    box: CAVERN_BOX, ground: cavernGround, seed: 73009,
+    clear(x, z) {
+      // The two mouths keep their own lips.
+      const mouth = x > passage.minX - 8 && x < passage.maxX + 8 ? Math.abs(cavernEdge(x, z)) - 9 : 99;
+      const road = highlineEdge(x, z);
+      return Math.min(mouth, road > 14 ? 99 : road);
+    },
+    shade: (x, y, z) => mountainShelter(x, y, z, crownSurface),
+  }, mat);
 }

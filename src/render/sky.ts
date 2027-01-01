@@ -508,7 +508,7 @@ void main() {
   float sunUp = smoothstep(SUN_LO, SUN_HI, uSunDir.y);
   col += uSunColor * (pow(sd, ${f(SKY_SUN_HALO.tight.pow)}) * ${f(SKY_SUN_HALO.tight.gain, 2)} + pow(sd, ${f(SKY_SUN_HALO.wide.pow)}) * ${f(SKY_SUN_HALO.wide.gain, 2)}) * sunUp;
   // At dusk and dawn the sky glows along the horizon towards the sun.
-  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.3 * exp(-hp * 7.0) + 0.55 * exp(-hp * 22.0) * warm) * sunk;
+  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 5.0) * (0.14 * exp(-hp * 7.0) + 0.6 * exp(-hp * 20.0) * warm * warm * warm) * sunk;
   // The disc: limb-darkened, larger, flatter and softer low down.
   vec3 sv = d - uSunDir;
   sv.y *= 1.0 + 0.5 * uSunLow;

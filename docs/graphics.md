@@ -602,6 +602,16 @@ A grid of 1152 by 44 in nine sectors, of which only those in view are drawn, is 
 At night a few towns show at its feet and the masts on its crests blink red.
 Without its maps (the software tier) the dome's painted hills stay (`FAR_RANGE`).
 
+**The rock.**
+Mount Kestrel, the Crown Range and the ridge over Cathedral Reach wear seven scans as two texture arrays (`src/render/country/strata.ts`): a slab, a broken wall, scree, grass, the pines' floor, snow and shingle.
+An array takes one texture unit whatever it holds, so the seven cost the mountain's material the two units its two pictures had.
+`scripts/assets/bake/alpine.py` evens them to one mean light, and the shader (`CLIMB` in `country/alpine.ts`) gives each its colour.
+The stone is laid from the three axes in world metres at three scales: blocks over 8.7 m near the camera, the slab over 23 m, and the broken wall again over 71 m, which carries a face seen from the valley.
+Slope, height and the scans' own relief choose the ground: rock where it is steep, scree under it, turf and needle litter on the level, snow on the ledges above 117 m, and a wet dark band with shingle at the waterline.
+Over the survey's smooth two metre faces lie sheets of scanned cliff (`country/crags.ts`, baked by `crags.py`): each is bent to the ground under it, its edge sunk, and stands out as far as that ground is steep.
+They are drawn only, so they keep to ground of more than 1.02 m a metre, where nobody can stand (people slide from 0.8), and flatten towards roads, paths, platforms and the water.
+A cell of them is drawn whole within `CRAG_RING` (300 m on High, 90 m on Medium, never on Low) and in a fifth of the triangles past it.
+
 ### Shadows
 
 The sun (or the moon) casts its shadow from one 150 m map (`Environment.sun`, 2048 texels on High, 1024 on Medium), centred `FAR_AHEAD` (45 m) ahead of the camera along the view and at the player's height, so it covers from 26 m behind the lens to 116 m ahead; centred between the camera and the player it spent half its texels behind the camera and ended 75 m ahead.

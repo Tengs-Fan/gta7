@@ -141,7 +141,7 @@ float stripe(float d, float w, float px) {
 }
 // Which of two grounds lies on top: the mask says where, their heights which stones come through first.
 float settle(float mask, float over, float under) {
-  return clamp((mask - 0.5) * 3.2 + (over - under) * 1.1 + 0.5, 0.0, 1.0) * step(0.004, mask);
+  return clamp((mask - 0.5) * 2.1 + (over - under) * 0.9 + 0.5, 0.0, 1.0) * step(0.004, mask);
 }
 `;
 
@@ -171,9 +171,9 @@ vec3 alpNormal;
   // break out of, and the same jointing again over sixty metres, which carries a face seen from
   // the valley. The beds dip, and the seams wander, so no tile lines up with its neighbour.
   vec3 sides = strataSides(n);
+  float warp = textureLod(uPuddleTex, slope * 0.0062, 4.0).r - 0.5;
   vec3 st = p;
-  st.y += dot(p.xz, vec2(0.18, 0.31)) + (wide - 0.5) * 1.1;
-  st.xz += vec2(patchy, wide) * 0.45;
+  st.y += dot(p.xz, vec2(0.18, 0.31)) + warp * 9.0;
   vec3 stX = dpx, stY = dpy;
   stX.y += dot(dpx.xz, vec2(0.18, 0.31));
   stY.y += dot(dpy.xz, vec2(0.18, 0.31));
@@ -188,6 +188,8 @@ vec3 alpNormal;
     reliefC.w = mix(0.5, reliefC.w, close);
   } else stone *= broad;
   stone *= mix(vec3(1.0), broad, 0.35);
+  // The scans are of a brown hill. Ours is granite: most of their hue goes, their light stays.
+  stone = mix(vec3(dot(stone, vec3(0.2126, 0.7152, 0.0722))), stone, 0.35);
   vec3 tilt = reliefA.xyz * 0.75 + reliefB.xyz * 0.9 + reliefC.xyz * 1.15 * close;
   vec3 face = normalize(n + tilt);
   float stoneH = 0.5 * reliefC.w + 0.28 * reliefA.w + 0.22 * reliefB.w;
@@ -195,17 +197,17 @@ vec3 alpNormal;
   // Cool granite, a warmer bed here and there, rust where iron weeps out of a seam, and the
   // dark streaks water leaves down a wall.
 #ifdef CROWN_RANGE
-  vec3 granite = mix(vec3(0.142,0.150,0.160), vec3(0.214,0.206,0.192), smoothstep(0.25, 0.75, wide));
+  vec3 granite = mix(vec3(0.142,0.150,0.160), vec3(0.212,0.209,0.201), smoothstep(0.25, 0.75, wide));
 #else
-  vec3 granite = mix(vec3(0.146,0.146,0.146), vec3(0.226,0.207,0.182), smoothstep(0.25, 0.75, wide));
+  vec3 granite = mix(vec3(0.146,0.146,0.146), vec3(0.218,0.207,0.191), smoothstep(0.25, 0.75, wide));
 #endif
-  float fault = p.y + 0.23 * p.x - 0.135 * p.z + 9.0 * wide;
+  float fault = p.y + 0.23 * p.x - 0.135 * p.z + 24.0 * warp;
   float stratum = texture2D(uPuddleTex, vec2(0.0041 * (p.x - p.z), 0.071 * fault)).r;
-  granite *= mix(vec3(0.62,0.66,0.72), vec3(1.16,1.12,1.06), smoothstep(0.3, 0.68, stratum));
+  granite *= mix(vec3(0.76,0.79,0.84), vec3(1.10,1.08,1.05), smoothstep(0.3, 0.68, stratum));
   granite = mix(granite, granite * vec3(1.24,0.95,0.74), 0.6 * smoothstep(0.58, 0.78, stratum * 0.5 + patchy * 0.5));
-  float weep = texture2D(uPuddleTex, vec2((p.x + p.z) * 0.083 + wide * 0.3, (p.y + p.x * 0.3) * 0.006)).r;
+  float weep = texture2D(uPuddleTex, vec2((p.x + p.z) * 0.047 + warp, (p.y + p.x * 0.3) * 0.0047)).r;
   float upright = 1.0 - smoothstep(0.35, 0.7, n.y);
-  granite *= 1.0 - 0.5 * upright * smoothstep(0.52, 0.72, weep);
+  granite *= 1.0 - 0.34 * upright * smoothstep(0.5, 0.78, weep);
   granite *= stone * mix(0.5, 1.12, smoothstep(0.12, 0.62, stoneH));
   // Lichen and moss keep to what looks up.
   float flatness = mix(n.y, face.y, 0.42);
@@ -216,7 +218,8 @@ vec3 alpNormal;
   vec2 gu = slope / 2.9;
   vec3 rubble = strataAt(gu, slopeX / 2.9, slopeY / 2.9, ${STRATA.scree}.0, t);
   vec3 screeT = t;
-  vec3 screeC = mix(vec3(0.208,0.196,0.182), vec3(0.150,0.143,0.138), wide) * rubble;
+  rubble = mix(vec3(dot(rubble, vec3(0.2126, 0.7152, 0.0722))), rubble, 0.45);
+  vec3 screeC = mix(vec3(0.186,0.180,0.171), vec3(0.136,0.131,0.126), wide) * rubble;
   float turfAt = flatness + 0.20 * (grain - 0.5) + 0.16 * (patchy - 0.5);
   float loose = smoothstep(0.60, 0.70, turfAt + 0.07 * (wide - 0.5));
   float turf = smoothstep(0.715, 0.80, turfAt + 0.10 * (wide - 0.5)) * smoothstep(0.45, 5.0, p.y) * (1.0 - smoothstep(88.0, 132.0, p.y + 30.0 * (wide - 0.5)));
@@ -596,7 +599,7 @@ export function buildCrown(view: CountryView): void {
       // The carved falls have a wall of their own (opalRock.ts).
       if (Math.abs(x - OPAL_FALLS.x) < 27 && z > OPAL_FALLS.z - 46 && z < OPAL_FALLS.impactZ + 8) return 0;
       const { d, s, side } = crownProjection(x, z);
-      return Math.min(d >= 48 ? FREE : d - 8 - (side < 0 ? opalApron(s) : 0), walkRoom(highlineProjection(x, z).d - HIGHLINE_HALF, 6), walkRoom(fallsEdge(x, z), 6.3), walkRoom(opalTrailEdge(x, z), 6.3), Math.hypot(x - RAM_LEDGE.x, z - RAM_LEDGE.z) - 12);
+      return Math.min(d >= 48 ? FREE : d - 8 - (side < 0 ? opalApron(s) : 0), walkRoom(highlineProjection(x, z).d - HIGHLINE_HALF, 14), walkRoom(fallsEdge(x, z), 6.3), walkRoom(opalTrailEdge(x, z), 6.3), Math.hypot(x - RAM_LEDGE.x, z - RAM_LEDGE.z) - 12);
     },
     shade: (x, y, z) => mountainShelter(x, y, z, crownSurface),
   }, mat);
