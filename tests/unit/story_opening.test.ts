@@ -171,12 +171,13 @@ describe('the first car of the game', () => {
         .filter((v) => !v.removed && v.drivable && v.speed < 1.5 && v.spec.class === 'car' && !v.spec.police)
         .map((v) => ({ v, d: Math.hypot(v.pos.x - p.pos.x, v.pos.z - p.pos.z) }))
         .sort((a, b) => a.d - b.d);
-      const { v, d } = near.find((n) => !n.v.driver)!;
+      // (The cars parked along the kerb behind him are no nearer to hand: he looks down the street.)
+      const ahead = (v: (typeof near)[number]['v']) => (v.pos.x - p.pos.x) * Math.sin(p.heading) + (v.pos.z - p.pos.z) * Math.cos(p.heading);
+      const { v, d } = near.find((n) => !n.v.driver && ahead(n.v) > 0)!;
       expect(d, `seed ${seed}`).toBeLessThan(25);
       const seen = sim.world.lineOfSight(p.pos.x, p.pos.y + 1.7, p.pos.z, v.pos.x, v.pos.y + 1, v.pos.z);
       console.log(`[opening] seed ${seed}: ${v.kind} at ${d.toFixed(0)} m${v === sim.missions.active!.markers[0]?.vehicle ? ', Walt\'s' : ''}, seen ${seen}, somebody\'s car at ${near.find((n) => n.v.driver)?.d.toFixed(0) ?? '-'} m`);
       expect(seen, `seed ${seed}`).toBe(true);
-      expect((v.pos.x - p.pos.x) * Math.sin(p.heading) + (v.pos.z - p.pos.z) * Math.cos(p.heading), `seed ${seed}`).toBeGreaterThan(0);
       expect(near.filter((n) => n.v.driver && n.d < d).length, `seed ${seed}: somebody's car stands nearer`).toBe(0);
     }
   }, 400_000);

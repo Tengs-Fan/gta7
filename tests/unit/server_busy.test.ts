@@ -177,7 +177,8 @@ describe('busy scene budget', () => {
     // 27: Pilot Rock, the anchorage and the new public buildings change the west coast collision map.
     // 28: Buildings on the north side of Inlet Street replace open pavement.
     // 29: the western streets changed and vehicles carry fuel or battery status.
-    expect(PROTOCOL_VERSION).toBe(29);
+    // 30: cars park along the kerbs, the lanes beside them are narrower, and the streetcar's poles stand elsewhere for it.
+    expect(PROTOCOL_VERSION).toBe(30);
     room.close();
   }, 120_000);
   }

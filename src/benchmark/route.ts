@@ -42,7 +42,7 @@ const streets: Stop[] = [
   ['southbank-yard', 'Southbank · Rivet Yard', -3496, 639, 0, 8, 'clear', 0.025],
   ['southbank-hall', 'Southbank · farmers’ market', -3496, 769, 0, 13, 'clear', 0.035],
   ['southbank-rain', 'Southbank · Cordage Avenue', -3398, 843.8, -1.45, 20, 'rain', 0.035],
-  ['southbank-drive', 'Southbank · Douglas Avenue', -3446, 943.75, -Math.PI / 2, 16],
+  ['southbank-drive', 'Southbank · Douglas Avenue', -3446, 944.6, -Math.PI / 2, 16],
   ['cedar-reflections', 'Harbour lights', -3864, 58, 1.43, 20],
   ['sable-reflections', 'Sable Beach lights', 676, 44, -2, 19.5],
   // Park facing the wet junction, then drive into the sunset through both towers.
@@ -64,7 +64,7 @@ export const COUNT = streets.length + flight.length;
 // the original route so reports from that route stay directly comparable.
 const pier = HOP_STOPS[0].board;
 const pacificStops: Stop[] = [
-  ['pacific-drive', 'Pacific Way · market drive', -3340, 113.6, -Math.PI / 2, 17.68],
+  ['pacific-drive', 'Pacific Way · market drive', -3340, 114.6, -Math.PI / 2, 17.68],
   ['saltworks', 'Steam clock in rain', -3515.66, 36.2, -2.966, 18.69, 'rain', 0.085],
   ['meridian', 'Meridian · glass lift', MERIDIAN_DOOR.x, MERIDIAN_DOOR.z, Math.PI, 17.4],
   ['windward', 'Windward Hall at dusk', HALL_X - 52, PASSAGE_Z + 88, Math.atan2(52, -88), 19.75, 'clear', 0.11],

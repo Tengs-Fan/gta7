@@ -407,6 +407,7 @@ export function stepVehicles(dt: number, host: VehiclePhysicsHost): void {
   let lowestRoof = Infinity;
   for (const v of host.vehicles) lowestRoof = Math.min(lowestRoof, roofTop(v));
   for (const v of host.vehicles) {
+    if (v.rests) continue;
     stepVehicle(v, dt, host, lowestRoof);
     lowestRoof = Math.min(lowestRoof, roofTop(v));
   }
@@ -832,7 +833,7 @@ function staticHit(c: StaticCollider): void {
 
 /** Resolves overlap with static colliders; returns true if any contact happened. */
 export function collideVehicleStatic(v: Vehicle, host: VehiclePhysicsHost): boolean {
-  if (v.removed || v.train?.rails) return false;
+  if (v.removed || v.train?.rails || v.rests) return false;
   vehicleObb(v, obbA);
   obbBounds(obbA, bounds);
   const st = staticState;
@@ -903,6 +904,7 @@ function resolveStatic(v: Vehicle, ct: Contact, host: VehiclePhysicsHost): void 
 
 /** Each vehicle's bounding radius for the current collideVehicles call, by index (reused between calls). */
 let pairRadius = new Float64Array(64);
+let awakeVehicles = new Int32Array(0);
 
 /**
  * Pairwise vehicle collisions (brute force with a cheap radius test).
@@ -913,15 +915,24 @@ export function collideVehicles(vehicles: Vehicle[], host: VehiclePhysicsHost): 
   const n = vehicles.length;
   if (pairRadius.length < n) pairRadius = new Float64Array(Math.max(n, pairRadius.length * 2));
   const radius = pairRadius;
+  if (awakeVehicles.length < n) awakeVehicles = new Int32Array(pairRadius.length);
+  const awake = awakeVehicles;
+  let moving = 0;
   for (let i = 0; i < n; i++) {
     const v = vehicles[i]!;
     radius[i] = Math.hypot(v.halfW, v.halfL);
+    if (!v.rests) awake[moving++] = i;
   }
+  let next = 0;
   for (let i = 0; i < n; i++) {
     const a = vehicles[i]!;
     if (a.removed) continue;
     const ra = radius[i]!;
-    for (let j = i + 1; j < n; j++) {
+    // (One at rest meets only those that move, and every pair comes up in the order it always did.)
+    const all = !a.rests;
+    while (next < moving && awake[next]! <= i) next++;
+    for (let k = all ? i + 1 : next; k < (all ? n : moving); k++) {
+      const j = all ? k : awake[k]!;
       const b = vehicles[j]!;
       if (b.removed) continue;
       const rb = radius[j]!;

@@ -39,6 +39,8 @@ const KERB = 5;
 /** Round a bend to the left the way in to the kerb leads out over it: no stop where the lane turns more than this (rad) over a bus's way in. */
 const OUTSIDE = 0.3;
 const WAY_IN = 24;
+/** No stop nearer than this (m) to the safehouse on a plan whose kerbs take cars: they stand along its street. */
+const HOME = 45;
 
 /** How far (rad) the lane turns to the left over a bus's way in to s and its length past it. */
 function leftOver(lane: Lane, s: number): number {
@@ -63,10 +65,11 @@ function laneAt(roads: RoadNetwork, x: number, z: number): { lane: Lane; s: numb
 function stopsAtLamps(world: StaticWorld): BusStop[] {
   const { layout } = world;
   const lamps: Array<{ p: Prop; i: number; h: number }> = [];
+  const home = layout.plan.kerbside ? layout.pois.find((p) => p.kind === 'safehouse') : undefined;
   layout.props.forEach((p, i) => {
     if (p.kind !== 'lamp') return;
     const on = layout.shape ? layout.cells[layout.shape.cellAt(p.x, p.z)] : layout.blocks.find((b) => p.x > b.rect.minX && p.x < b.rect.maxX && p.z > b.rect.minZ && p.z < b.rect.maxZ);
-    if (!on || on.district === 'park') return;
+    if (!on || on.district === 'park' || (home && Math.hypot(p.x - home.x, p.z - home.z) < HOME)) return;
     // (A few face a lane that is closed or a square.)
     if (![2, 4].every((d) => [-3, 0, 3].every((a) => world.isOnRoad(p.x + Math.sin(p.rot) * d + Math.cos(p.rot) * a, p.z + Math.cos(p.rot) * d - Math.sin(p.rot) * a)))) return;
     lamps.push({ p, i, h: hashInts(layout.seed, 0xb05, i) >>> 0 });

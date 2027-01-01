@@ -8,8 +8,9 @@ import { allStreetRunCourses } from '../sim/streetRuns';
 import { busStops } from './busStops';
 import { cedarLoop } from './cedarLoop';
 import { WATER_Y } from './constants';
+import { MARKET, PRODUCE_STANDS } from './country/harbour';
 import { energyStations } from './energy';
-import { rectCentre } from './frame';
+import { rectCentre, toWorld } from './frame';
 import { hashInts, type District } from './layout';
 import { laneDX, laneDZ, laneHeading, laneOffset, laneX, laneZ, type Lane } from './roads';
 import type { StaticWorld } from './staticWorld';
@@ -34,6 +35,7 @@ const ROUND_CROSSING = 6;
 const ROUND_HYDRANT = 2.9;
 const ROUND_DOOR = 6;
 const ROUND_DEPOT = 9;
+const ROUND_STAND = 7;
 const ROUND_STATION = 24;
 /** Wide enough (m) for a car to come out of a lot. */
 const MOUTH = 5.5;
@@ -128,6 +130,10 @@ function keptClear(world: StaticWorld): Clear {
   const { depots, hospitalDrop, courier, exportBoard, garageMarker, customsBay } = places(world);
   for (const p of [...depots, hospitalDrop, courier, exportBoard, rectCentre(customsBay.frame, customsBay)]) clear.add(p, ROUND_DEPOT);
   clear.add(garageMarker, ROUND_DOOR);
+  // Who eats at a stand on the pavement steps back into the road, and a market run starts from a car at the kerb.
+  for (const { frame, stands } of world.eastElm.values()) for (const [, x] of stands) clear.add(toWorld(frame, x, 1.45), ROUND_STAND);
+  clear.add(MARKET, ROUND_DEPOT);
+  for (const x of PRODUCE_STANDS) clear.add({ x, z: MARKET.z }, ROUND_STAND);
   for (const s of energyStations(layout.plan.name)) clear.add(s, ROUND_STATION);
   for (const c of allStreetRunCourses(world.roads)) clear.add(c.start, 8);
   for (const r of layout.ramps) clear.add(r, r.length / 2 + 14);

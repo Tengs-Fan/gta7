@@ -4,7 +4,7 @@ import { DriverAI } from '../../src/sim/driver';
 import type { Character, Vehicle } from '../../src/sim/entities';
 import type { PlayerInput } from '../../src/sim/input';
 import type { Sim } from '../../src/sim/sim';
-import { type Lane, laneDX, laneDZ, laneHeading, laneX, laneZ, type Turn } from '../../src/world/roads';
+import { type Lane, laneDX, laneDZ, laneHeading, laneOffset, laneX, laneZ, type Turn } from '../../src/world/roads';
 import { LANE_W } from '../../src/world/constants';
 import { input, makeSim, placeInCar, step } from './helpers';
 import { roadView } from './road_view';
@@ -171,7 +171,9 @@ export function fleeBot(sim: Sim, car: Vehicle, maxSpeed = Infinity, county = fa
     }
     const road = roadView(lane, car.pos);
     // Room across the road, from the lane centre: to the near curb, and over the oncoming lanes to the far one.
-    const centre = (lane.index + 0.5) * LANE_W;
+    const centre = laneOffset(lane);
+    // (Between parked cars the lanes are narrow, and he goes by others closer.)
+    const berth = lane.width < LANE_W ? 0.55 : 1;
     const half = lane.line.width / 2;
     const maxLeft = centre + half - car.halfW - 0.4;
     const maxRight = half - centre - car.halfW - 0.4;
@@ -197,7 +199,7 @@ export function fleeBot(sim: Sim, car: Vehicle, maxSpeed = Infinity, county = fa
       const extSide = Math.abs(ofx * lx + ofz * lz) * o.halfL + Math.abs(dot) * o.halfW;
       const gap = a - car.halfL - extAlong;
       if (gap < -2 * car.halfL - 1) continue;
-      obs.push({ lat, side: extSide + 1, gap, v });
+      obs.push({ lat, side: extSide + berth, gap, v });
     }
     for (const c of sim.characters) {
       if (c.removed || c.state === 'inVehicle' || c.state === 'dead') continue;

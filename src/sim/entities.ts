@@ -435,6 +435,12 @@ export class Vehicle {
     return k !== null && this.driver === null && !this.destroyed && (this.pos.x - k.x) ** 2 + (this.pos.z - k.z) ** 2 < 1;
   }
 
+  /** A parked car at the kerb that nothing has moved: the physics leave it out until something runs into it. */
+  get rests(): boolean {
+    return this.kerb !== null && this.driver === null && this.vel.x === 0 && this.vel.z === 0 && this.angVel === 0 && this.speed === 0 && this.pitch === 0 && this.roll === 0 && this.steer === 0 &&
+      this.impactTimer <= 0 && this.hornTimer <= 0 && !this.airborne && !this.inWater && !this.destroyed && this.spec.class === 'car';
+  }
+
   get drivable(): boolean {
     return !this.destroyed && !this.inWater && !this.flipped;
   }

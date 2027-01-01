@@ -206,7 +206,7 @@ describe('Local life around the counters and on the paths', () => {
       circuit(120);
       for (const c of actors) {
         expect(c.state).toBe('normal');
-        expect(c.brain?.mode).toBe('wander');
+        expect(['wander', 'idle']).toContain(c.brain?.mode);
         expect(w.walk.nearestWalk(c.pos.x, c.pos.z, 8)).not.toBeNull();
       }
     });

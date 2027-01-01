@@ -13,7 +13,7 @@ import type { Vehicle } from '../../src/sim/entities';
 import { dinerStop } from '../../src/sim/missions/runners';
 import { missionSpots } from '../../src/sim/missions/spots';
 import type { Sim } from '../../src/sim/sim';
-import { type Lane, laneHeading, laneX, laneZ, type Turn } from '../../src/world/roads';
+import { type Lane, laneAlong, laneHeading, laneX, laneZ, type Turn } from '../../src/world/roads';
 import { input, makeSim, step, teleport } from './helpers';
 import { fleeBot } from './r2_police_helpers';
 import { helpTeo, payForThePie, rushStops, stopTheBus } from './rush_hour_bot';
@@ -114,7 +114,12 @@ describe('a mission against the clock leaves room on the fuller streets', () => 
       getIn(sim, car);
       // The buyer stands on a lawn 38 m off the road: the drive ends on the road abreast of him, the clock then has
       // to cover those 38 m (eight seconds over the grass, or a sprint).
-      const end = sim.roads.nearestLane(spots.packageDrop.x, spots.packageDrop.z);
+      // (Midway between two streets, to within a metre: the drive is by Sunset Avenue, the clear run.)
+      const off = (at: { lane: Lane; s: number }) => Math.hypot(laneX(at.lane, at.s) - spots.packageDrop.x, laneZ(at.lane, at.s) - spots.packageDrop.z);
+      const end = sim.roads.lanes
+        .filter((l) => l.line.name === 'Sunset Ave')
+        .map((lane) => ({ lane, s: Math.min(lane.length, Math.max(0, laneAlong(lane, spots.packageDrop.x, spots.packageDrop.z))) }))
+        .reduce((a, b) => (off(b) < off(a) ? b : a));
       const abreast = { x: laneX(end.lane, end.s), z: laneZ(end.lane, end.s), heading: laneHeading(end.lane, end.s) };
       const drive = driver(sim, car, () => abreast, 9);
       // (From either side of his street: he gets out and crosses it.)
