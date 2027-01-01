@@ -124,7 +124,7 @@
   {"id":"tex.red_brick_03.normal","file":"textures/red_brick_03/normal.webp","kind":"texture","set":"red_brick_03","map":"normal","bytes":322728,"bounds":{"width":1024,"height":1024},"license":"ph-red_brick_03"},
   {"id":"tex.red_brick_03.orm","file":"textures/red_brick_03/orm.webp","kind":"texture","set":"red_brick_03","map":"orm","bytes":66826,"bounds":{"width":1024,"height":1024},"license":"ph-red_brick_03"},
   {"id":"tex.rock_face_03.albedo","file":"textures/rock_face_03/albedo.webp","kind":"texture","set":"rock_face_03","map":"albedo","bytes":212774,"bounds":{"width":1024,"height":1024},"license":"ph-rock_face_03"},
-  {"id":"tex.room_atlas.albedo","file":"textures/room_atlas/albedo.webp","kind":"texture","set":"room_atlas","map":"albedo","bytes":73358,"bounds":{"width":2048,"height":1024},"license":"bake-rooms"},
+  {"id":"tex.room_atlas.albedo","file":"textures/room_atlas/albedo.webp","kind":"texture","set":"room_atlas","map":"albedo","bytes":144128,"bounds":{"width":2048,"height":2048},"license":"bake-rooms"},
   {"id":"tex.sand_ripples.normal","file":"textures/sand_ripples/normal.webp","kind":"texture","set":"sand_ripples","map":"normal","bytes":56324,"bounds":{"width":512,"height":512},"license":"acg-Ground055S"},
   {"id":"tex.shingles.albedo","file":"textures/shingles/albedo.webp","kind":"texture","set":"shingles","map":"albedo","bytes":78292,"bounds":{"width":1024,"height":1024},"license":"bake-shingles"},
   {"id":"tex.shingles.normal","file":"textures/shingles/normal.webp","kind":"texture","set":"shingles","map":"normal","bytes":151248,"bounds":{"width":1024,"height":1024},"license":"bake-shingles"},

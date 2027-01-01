@@ -301,25 +301,29 @@ float fBox(float x, float a, float b, float h) {
   return smoothstep(a - h, a + h, x) * (1.0 - smoothstep(b - h, b + h, x));
 }
 float fLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-// The room one bay wide behind a pane (as roomAt below has it), and where in it the eye's ray ends (at, 0..1). From the
-// pavement that is nearly always a side wall, bare plaster in the picture: there the furnished wall at the picture's back
-// (its middle half) stands instead, the more square to the eye the flatter it looks along the front.
-vec3 cellRoom(sampler2D tex, vec3 p, vec3 d, vec3 box, vec2 cell, float flip, vec2 gx, vec2 gy, out vec3 at) {
+// The room one bay wide behind a pane (as roomAt above has it), and where in it the eye's ray ends (at, 0..1). n is its
+// number on the atlas: four pictures across and two down, and under them, half as tall, each room's left and right side wall
+// seen straight on (scripts/assets/bake/roomwalls.py). From the pavement a side wall is nearly all one sees; the room's own
+// picture has hardly a texel of it. A flipped room is its mirror image, so its walls change sides.
+vec3 cellRoom(sampler2D tex, vec3 p, vec3 d, vec3 box, float n, float flip, vec2 gx, vec2 gy, out vec3 at) {
   vec3 q = p / box;
   vec3 e = d / box;
   e = mix(e, vec3(1e-4), vec3(lessThan(abs(e), vec3(1e-4))));
   vec2 s = (step(vec2(0.0), e.xy) - q.xy) / e.xy;
   float back = 1.0 / max(e.z, 1e-3);
   at = clamp(q + e * max(min(min(s.x, s.y), back), 0.0), 0.0, 1.0);
+  if (s.x < min(s.y, back)) {
+    float hand = abs(step(0.0, e.x) - flip);
+    vec2 uv = clamp(vec2(hand > 0.5 ? 1.0 - at.z : at.z, at.y), 0.006, 0.994);
+    float k = n * 2.0 + hand;
+    vec2 along = vec2(min(abs(e.z / e.x), 1.0), 1.0);
+    const vec2 g = vec2(4.0, 8.0);
+    return textureGrad(tex, (vec2(mod(k, 4.0), 3.0 - floor(k / 4.0)) + uv) / g, gx * along / g, gy * along / g).rgb;
+  }
   float k = 1.0 / (1.0 + at.z);
   vec2 uv = clamp(0.5 + (at.xy - 0.5) * k, 0.004, 0.996);
-  if (s.x < min(s.y, back)) {
-    k = 0.5;
-    uv = vec2(0.255 + 0.49 * fract(at.z * box.z / box.x), 0.25 + 0.5 * at.y);
-    if (e.x < 0.0) uv.x = 1.0 - uv.x;
-  }
   if (flip > 0.5) uv.x = 1.0 - uv.x;
-  return textureGrad(tex, (cell + uv) / vec2(4.0, 2.0), gx * k / vec2(4.0, 2.0), gy * k / vec2(4.0, 2.0)).rgb;
+  return textureGrad(tex, (vec2(mod(n, 4.0), 3.0 - floor(n / 4.0)) + uv) / 4.0, gx * k / 4.0, gy * k / 4.0).rgb;
 }`;
 const MAIN = /* glsl */ `
 vec3 fAlb;
@@ -540,12 +544,13 @@ ${GLASS_VARS}
     float gl = 0.0;
     vec3 em = vec3(0.0);
     if (kind > 0.5) {
-      a = (uDeco.x > 3.5 ? vec3(0.1) : wall) * mix(0.95, 0.5, hd / max(uWinShape.x, 1e-3));
+      // (A boarded house's openings are lined with painted wood, not with its boards.)
+      a = (uDeco.x > 3.5 ? vec3(0.1) : uWinShape.w > 1.5 ? vec3(0.62, 0.6, 0.56) : wall) * mix(0.95, 0.5, hd / max(uWinShape.x, 1e-3));
       // A head sees the street before it as well as under it: facing straight down it was black at night, a row of dots
       // where it is thinner than a pixel. And a lit room lights its own reveal, most at the glass.
       n = kind > 1.5 && Vt.y > 0.0 ? normalize(revN + 0.7 * N) : revN;
       r = wallRough;
-      em = a * mix(0.6, 1.1, clamp(hd / d, 0.0, 1.0));
+      em = a * mix(0.3, 0.7, clamp(hd / d, 0.0, 1.0));
     } else {
       // Behind the glass: the room, a blind let down in front of it or curtains drawn in.
       vec2 pane = clamp((hit - m0) / max(size, vec2(1e-3)), 0.0, 1.0);
@@ -576,7 +581,7 @@ ${GLASS_VARS}
         vec3 rp = vec3(clamp(ribbon ? mod(hit.x, uCellM.x) : hit.x, 0.02, uCellM.x - 0.02), clamp(hit.y - shiftM, 0.05, uCellM.y - 0.1), 0.0);
         vec3 box = vec3(uCellM.x, uCellM.y - 0.2, uRoom.z);
         vec3 end;
-        rm = cellRoom(uRooms, rp, Vt, box, vec2(mod(room, 4.0), 1.0 - floor(room / 4.0)), step(0.5, fract(fHW * 19.0)), gx / uCellM, gy / uCellM, end);
+        rm = cellRoom(uRooms, rp, Vt, box, room, step(0.5, fract(fHW * 19.0)), gx / uCellM, gy / uCellM, end);
         deep = end.z;
         bool low = fract(fHW * 53.0) < 0.33;
         vec3 off = (end - (low ? vec3(fract(fHW * 67.0) < 0.5 ? 0.2 : 0.8, 0.34, 0.6) : vec3(0.5, 0.86, 0.42))) * box;
@@ -670,7 +675,7 @@ export function createStreetFacade(style: FacadeStyle, wallIx: number, night: Fa
     uDesign: { value: design },
     uDesigns: { value: look.designs.length },
     uWinRect: { value: new THREE.Vector4(win.x0, win.y0, win.x1, win.y1) },
-    uWinShape: { value: new THREE.Vector4(style === 'glassBlue' || style === 'glassTeal' ? 0.1 : style === 'office' ? 0.18 : 0.2, wall.grey ? 1 : 0, win.ribbon ? 1 : 0, win.skip) },
+    uWinShape: { value: new THREE.Vector4(style === 'glassBlue' || style === 'glassTeal' ? 0.1 : style === 'office' ? 0.18 : style === 'house' ? 0.08 : 0.2, wall.grey ? 1 : 0, win.ribbon ? 1 : 0, win.skip) },
     uCellM: { value: new THREE.Vector2(cell.w, cell.h) },
     uWallS: { value: new THREE.Vector4(wall.tile, wall.luma, wall.joint[0], wall.joint[1]) },
     uWallTint: { value: new THREE.Vector3(...wall.tint) },
