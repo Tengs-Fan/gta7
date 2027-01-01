@@ -376,6 +376,8 @@ vec3 layClouds(vec3 sky, vec3 d, vec3 haze, float pix) {
   vec3 c = uCloudSun * sun + uCloudAmb * light.g + (uCloudBounce + uCityUnder * overCity) * light.b;
   float west = clamp(0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), normalize(uSunDir.xz + vec2(1e-5))), 0.0, 1.0);
   c += uCloudWarm * light.b * west * west * west * west;
+  // Against a low sun their bodies are dark and only the edges burn.
+  c *= 1.0 - 0.55 * uDusk * (1.0 - uOvercast) * west * west * west * west * west * west * smoothstep(0.45, 1.0, a);
   // Lightning lights the clouds from inside, most round the strike.
   float near = max(dot(d, uBoltTop), 0.0);
   c += vec3(0.5, 0.55, 0.72) * uFlash * (0.2 + 0.9 * near * near * near * near) * (0.2 + 1.0 * light.g);
@@ -507,7 +509,7 @@ void main() {
   float sunUp = smoothstep(SUN_LO, SUN_HI, uSunDir.y);
   col += uSunColor * (pow(sd, ${f(SKY_SUN_HALO.tight.pow)}) * ${f(SKY_SUN_HALO.tight.gain, 2)} + pow(sd, ${f(SKY_SUN_HALO.wide.pow)}) * ${f(SKY_SUN_HALO.wide.gain, 2)} * (1.0 - 0.75 * uDusk)) * sunUp;
   // At dusk and dawn the sky glows along the horizon towards the sun.
-  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 8.0) * (0.16 * exp(-hp * 9.0) + 1.1 * exp(-hp * 28.0) * pow(warm, 6.0)) * sunk;
+  col += uDuskGlow * uDusk * (1.0 - uOvercast) * pow(warm, 8.0) * (0.16 * exp(-hp * 9.0) + 1.7 * exp(-hp * 24.0) * pow(warm, 10.0)) * sunk;
   // The disc: limb-darkened, larger, flatter and softer low down.
   vec3 sv = d - uSunDir;
   sv.y *= 1.0 + 0.5 * uSunLow;

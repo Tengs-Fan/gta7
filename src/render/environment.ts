@@ -106,7 +106,7 @@ export function cityGlow(hours: number): number {
 }
 
 /** The city glow's colour on the sky at the horizon (linear), at full strength; it fades upwards over SKY_GLOW_FALL.city. */
-const CITY_GLOW = new THREE.Color(0.1, 0.045, 0.006);
+const CITY_GLOW = new THREE.Color(0.078, 0.053, 0.022);
 /**
  * Off the city's land the glow gathers over the city's own horizon: uCityAway runs from 0 on the land (the beach and
  * the city's headlands included) to 1 CITY_AWAY_RANGE m off it, and as it does the glow narrows to the cube of the cosine of the bearing off
@@ -586,6 +586,8 @@ const MOON_ON_CLOUD = new THREE.Color(0.013, 0.019, 0.034);
 const AFTERGLOW = new THREE.Color(1.0, 0.36, 0.42);
 const DUSK_GOLD = new THREE.Color(1.0, 0.5, 0.15);
 const DAWN_ROSE = new THREE.Color(1.0, 0.5, 0.62);
+/** What the same sun puts on a cloud: yellower, for the blue air before it turns orange to pink. */
+const CLOUD_GOLD = new THREE.Color(1.0, 0.75, 0.27);
 const DUSK_AWAY = new THREE.Color(0.46, 0.62, 1.0);
 const DAWN_AWAY = new THREE.Color(0.6, 0.66, 0.9);
 const GROUND_BOUNCE = new THREE.Color(0.34, 0.32, 0.29);
@@ -1642,7 +1644,7 @@ export class Environment {
       cloudSun.lerp(this.tmpNight.copy(dawn ? DAWN_ROSE : AFTERGLOW).multiplyScalar(cuSun), 0.55 * smoothstep(0.05, -0.03, sunY));
     }
     // The evening's clouds are brass where the low sun catches them, not pink.
-    if (!useMoon) cloudSun.lerp(this.tmpNight.copy(DUSK_GOLD).multiplyScalar(luminance(cloudSun) / luminance(DUSK_GOLD)), 0.85 * evening(sunY) * (1 - sunGone(sunY)));
+    if (!useMoon) cloudSun.lerp(this.tmpNight.copy(CLOUD_GOLD).multiplyScalar(luminance(cloudSun) / luminance(CLOUD_GOLD)), 0.9 * evening(sunY) * (1 - sunGone(sunY)));
     // Sunlight through a closing sky is white: left warm, the walls of the last gaps look like sandstone.
     cloudSun.lerp(this.tmpNight.setScalar(luminance(cloudSun)), 0.8 * cloud);
     const highSun = u.uHighSun!.value as THREE.Color;
@@ -1652,7 +1654,7 @@ export class Environment {
     const amb = u.uCloudAmb!.value as THREE.Color;
     amb.copy(s.top).lerp(s.horizon, lerp(0.45, 0.2, evening(sunY)) * (1 - 0.8 * sunGone(sunY))).multiplyScalar(0.85).addScalar(0.1 * dayK * (1 - 0.4 * cloud)).multiplyScalar(darken * (1 + 0.25 * storm));
     // ...and grey under a low sun: the sky's own blue with the gold on it made every cloud mauve.
-    amb.lerp(this.tmpNight.setRGB(0.9, 1, 1.16).multiplyScalar(luminance(amb)), 0.8 * evening(sunY) * (1 - night));
+    amb.lerp(this.tmpNight.setRGB(0.76, 1.06, 1.07).multiplyScalar(luminance(amb)), 0.8 * evening(sunY) * (1 - night));
     const bounce = u.uCloudBounce!.value as THREE.Color;
     bounce.copy(GROUND_BOUNCE).multiplyScalar((0.06 + 0.32 * dayK) * darken * (1 - 0.7 * cloud)).add(this.tmpNight.copy(NIGHT_UNDERSIDE).multiplyScalar(night));
     // Rain clouds at night keep a moonlit blue: lit by nothing but the city they turned muddy after the tone curve.

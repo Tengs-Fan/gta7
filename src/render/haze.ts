@@ -55,10 +55,13 @@ vec3 gta7DuskSky( vec3 west, vec3 east, vec3 top, float warm, float up ) {
   float lit = dot( west, vec3( 0.2126, 0.7152, 0.0722 ) );
   vec3 blue = top * vec3( 1.5, 1.22, 0.84 );
   // The red keeps to the sun's own bearing and the lowest degrees.
-  vec3 fire = mix( lit * vec3( 1.85, 0.94, 0.36 ), west, 0.8 * smoothstep( 0.4, 1.0, side ) * ( 1.0 - smoothstep( 0.01, 0.08, up ) ) );
-  fire = mix( fire, lit * vec3( 1.04, 1.02, 0.84 ), smoothstep( 0.05, 0.25, up ) );
-  fire = mix( fire, blue, smoothstep( 0.12, 0.6, up ) );
-  return mix( mix( east, blue, 1.0 - exp( - up / 0.13 ) ), fire, side );
+  vec3 fire = mix( lit * vec3( 2.2, 0.84, 0.14 ), west, 0.8 * smoothstep( 0.4, 1.0, side ) * ( 1.0 - smoothstep( 0.01, 0.08, up ) ) );
+  fire = mix( fire, lit * vec3( 1.28, 0.93, 0.48 ), smoothstep( 0.04, 0.2, up ) );
+  float over = smoothstep( 0.1, 0.5, up );
+  fire = mix( fire, blue, over );
+  // Where two of these colours meet, up the sky and round it, the air is a pale green and not the mauve of their mean.
+  vec3 pale = lit * vec3( - 0.22, 0.2, - 0.04 );
+  return max( mix( mix( east, blue, 1.0 - exp( - up / 0.13 ) ), fire + pale * 2.0 * over * ( 1.0 - over ), side ) + pale * 1.6 * side * ( 1.0 - side ) * ( 1.0 - over ), vec3( 0.0 ) );
 }`;
 
 // From above, the sky fills a strip between the horizon and the sea's far clip.

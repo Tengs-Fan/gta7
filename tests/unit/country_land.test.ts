@@ -125,14 +125,15 @@ describe('the land\'s shading', () => {
 });
 
 describe('the verges\' tall grass', () => {
-  it('stands in the band past every road\'s shoulder, on the land and off the roads, the fields and the yards, drawn on High only', async () => {
+  it('stands in the band past every road\'s shoulder, on the land and off the roads, the fields and the yards or as weeds on bare ground, drawn near the camera on Medium and never below', async () => {
     const { VERGE_RING } = await import('../../src/render/country/verges');
     const view = new CountryView(W, new CityView(W), wind);
     expect(VERGE_RING.high).toBeGreaterThan(0);
-    expect([VERGE_RING.medium, VERGE_RING.low, VERGE_RING.software]).toEqual([0, 0, 0]);
-    // Built the first time High is chosen, and only then.
+    expect(VERGE_RING.medium).toBeLessThan(VERGE_RING.high / 3);
+    expect([VERGE_RING.low, VERGE_RING.software]).toEqual([0, 0]);
+    // Built the first time a tier that draws it is chosen, and only then.
     expect(view.group.children.some((o) => o.name === 'verge-grass')).toBe(false);
-    view.setTier('medium');
+    view.setTier('low');
     expect(view.group.children.some((o) => o.name === 'verge-grass')).toBe(false);
     view.setTier('high');
     const cells = view.group.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh && o.name === 'verge-grass');
@@ -149,16 +150,19 @@ describe('the verges\' tall grass', () => {
         tufts++;
         expect(W.isOnRoad(x, z), `road ${x},${z}`).toBe(false);
         expect(c.land.some((r) => r.minX <= x && x <= r.maxX && r.minZ <= z && z <= r.maxZ), `land ${x},${z}`).toBe(true);
-        expect(at(x, z, 0), `verge ${x},${z}`).toBeGreaterThan(0.15);
+        // (About the barns the yard's own dirt lies over the map.)
+        if (!c.farms.farmsteads.some(({ yard: r }) => r.minX <= x && x <= r.maxX && r.minZ <= z && z <= r.maxZ)) expect(Math.max(at(x, z, 0), at(x, z, 1)), `verge ${x},${z}`).toBeGreaterThan(0.15);
       }
     }
     expect(tufts).toBeGreaterThan(10000);
-    view.setTier('medium');
-    view.cull(-840, 0, 800);
-    expect(cells.every((m) => !m.visible)).toBe(true);
-    view.setTier('high');
-    view.cull(-840, 0, 800);
-    expect(cells.some((m) => m.visible)).toBe(true);
+    const drawn = (tier: 'low' | 'medium' | 'high') => {
+      view.setTier(tier);
+      view.cull(-840, 0, 800);
+      return cells.filter((m) => m.visible).length;
+    };
+    expect(drawn('low')).toBe(0);
+    expect(drawn('medium')).toBeGreaterThan(0);
+    expect(drawn('high')).toBeGreaterThan(drawn('medium'));
   });
 });
 

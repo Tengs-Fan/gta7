@@ -542,8 +542,8 @@ describe('Les Collines County: drawing the fields', () => {
     for (const tier of ['medium', 'low'] as const) {
       const t = fs(tier);
       expect(t.detail, tier).toBe(false);
-      // Outside #ifdef FIELD_DETAIL: one sample of the field's layers, and the crop circle's mask on its canopy alone.
-      const plain = t.fs.replace(/#ifdef FIELD_DETAIL[\s\S]*?#endif/g, '');
+      // Outside FIELD_DETAIL and the scanned soil (FIELD_SCAN, which goes with the scans, not the tier): one sample of the field's layers, and the crop circle's mask on its canopy alone.
+      const plain = t.fs.replace(/#ifdef FIELD_SCAN[\s\S]*?#endif/g, '').replace(/#ifdef FIELD_DETAIL[\s\S]*?#endif/g, '');
       expect(plain.match(/texture\( uFieldTex/g)?.length, tier).toBe(1);
       expect(plain, tier).not.toContain('uGroundNoise');
     }

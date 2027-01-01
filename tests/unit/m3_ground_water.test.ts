@@ -697,7 +697,7 @@ describe('sea depth gradient, ripples and foam (VAL-GND-007, 008, 009)', () => {
     // The dome's glow, as the dome draws it and as the sea mirrors it.
     const { tight, wide } = SKY_SUN_HALO;
     expect((r.env.sky.material as THREE.ShaderMaterial).fragmentShader).toContain(`pow(sd, ${tight.pow}.0) * ${tight.gain} + pow(sd, ${wide.pow}.0) * ${wide.gain}`);
-    expect(fs).toContain(`uSkySunHalo * ( ${tight.gain} * pow( toSun, ${tight.pow}.0 ) + ${wide.gain} * pow( toSun, ${wide.pow}.0 ) )`);
+    expect(fs).toContain(`uSkySunHalo * ( ${tight.gain} * pow( toSun, ${tight.pow}.0 ) + ${wide.gain} * ( 1.0 - 0.75 * uDusk ) * pow( toSun, ${wide.pow}.0 ) )`);
     // In the sun's colour while it shows, none at night or under a full cloud deck.
     const cam = new THREE.PerspectiveCamera();
     const halo = (hours: number, cloud = 0) => {

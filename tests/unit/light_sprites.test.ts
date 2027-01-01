@@ -591,6 +591,8 @@ describe("a headlight pool's light", () => {
     const dark: Record<string, string> = {
       'ground-decor': 'the street decor (planters, steps, porches), in the buildings\' fog program, a few square metres at each shop',
       'ramp-sides': 'the stunt ramps\' frames, beams under the deck and its rims: wheels and feet are on the deck',
+      'dry-creek': 'the stores\' plinths and steps, a ledge along each wall, in the places\' program',
+      'dry-creek-clutter': 'the pallets, crates and planks against the stores\' walls, in the same program',
       'oddity-models': 'the roadside oddities\' roofs, decks and floors (a flatbed\'s, the bus\'s, the stand\'s), standing in fields where no car drives or person walks',
     };
     const ground = new Map<string, THREE.Material>();

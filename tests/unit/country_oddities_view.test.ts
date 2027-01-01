@@ -134,8 +134,8 @@ describe("the places' atlas", () => {
         lowest = Math.min(lowest, v);
       }
     });
-    // The town, the drive-in, Gravel Gulch and the oddities, and none of the last 512 px is bare.
-    expect(places).toBe(4);
+    // The town, the drive-in, Gravel Gulch and the oddities, what stands about the town and the four farms, and none of the last 512 px is bare.
+    expect(places).toBe(9);
     expect(lowest * height).toBeLessThan(512);
   });
 });
