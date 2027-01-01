@@ -281,7 +281,6 @@ export function buildWorkshops(view: CountryView): void {
     }
   });
 
-  kit?.finish(view, 'kiln');
   const brick = brickSheet();
   const panelsMap = atlas.texture(), glow = atlas.texture(true);
   panelsMap.wrapS = glow.wrapS = THREE.RepeatWrapping;

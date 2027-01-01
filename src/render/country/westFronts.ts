@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { hashInts } from '../../world/layout';
 import { SHOP_KINDS } from '../../world/shopFronts';
-import type { Frame } from '../../world/frame';
+import { IDENTITY, type Frame } from '../../world/frame';
 import type { CityView } from '../city';
 import { FACADE_STYLE_NIGHT } from '../city/facadeShader';
 import { ShopKit, type FrontFrame } from '../city/shopKit';
@@ -82,13 +82,26 @@ const shopIndex = (name: string) => SHOP_KINDS.findIndex((k) => k.name === name)
 
 export type Point = readonly [x: number, z: number];
 
+const open = new WeakMap<CountryView, StreetKit>();
+
 export class StreetKit {
   readonly shops = new ShopKit();
   private readonly walls = new Map<WallKind, GeoBuilder>();
 
-  /** Null where the scans are not there to build it from. */
+  /** One for the whole city, so that a block of any builder's costs no draw of its own. Null where the scans are not there to build it from. */
   static of(view: CountryView): StreetKit | null {
-    return view.city.shopMaterials && !view.city.software ? new StreetKit() : null;
+    if (!view.city.shopMaterials || view.city.software) return null;
+    let kit = open.get(view);
+    if (!kit) open.set(view, (kit = new StreetKit()));
+    // (What the last builder left where it stands must not turn with this one's first house.)
+    kit.stand(IDENTITY);
+    return kit;
+  }
+
+  /** Once every builder is through (buildHarbour). */
+  static finish(view: CountryView): void {
+    open.get(view)?.finish(view, 'west');
+    open.delete(view);
   }
 
   private builder(kind: WallKind): GeoBuilder {
@@ -140,11 +153,10 @@ export class StreetKit {
     this.shops.stand(f);
   }
 
-  finish(view: CountryView, name: string): void {
+  private finish(view: CountryView, name: string): void {
     const { shopMaterials } = view.city;
     for (const [kind, g] of this.walls) view.add(g.build(), wallMaterial(view.city, kind), { shadow: true, name: `${name}-${kind}` });
     const { trim, glass, signs } = shopMaterials!;
-    if (!this.shops.trim.near.vertexCount) return;
     view.addLod(this.shops.trim, trim, `${name}-fronts`);
     view.addLod(this.shops.fine, trim, `${name}-fittings`);
     view.addLod(this.shops.covers, trim, `${name}-awnings`, true);

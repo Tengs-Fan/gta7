@@ -444,7 +444,6 @@ export function buildPender(view: CountryView) {
   if (kit) withGrime(shell, 'grime');
   view.add(p.shell.build(), shell,
     { name: 'pender', split: false, shadow: true });
-  kit?.finish(view, 'pender');
   const [map, emissiveMap] = penderArt(), glow = radialTexture(r => (1 - r * r) ** 3, 64);
   view.city.kitTextures.push(map, emissiveMap, glow);
   const signs = new THREE.MeshStandardMaterial({ map, emissiveMap, vertexColors: true, emissive: 0xfff8ef, emissiveIntensity: 0 });

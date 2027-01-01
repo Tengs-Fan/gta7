@@ -25,6 +25,7 @@ import { buildCapstan } from './capstan';
 import { buildMariner } from './mariner';
 import { buildSteamClock } from './steamClock';
 import { buildPavementIron } from './streetPieces';
+import { StreetKit } from './westFronts';
 import { buildWestSkyline } from './westSkyline';
 import { buildWindward } from './windward';
 import { buildPender } from './pender';
@@ -132,4 +133,5 @@ export function buildHarbour(view: CountryView): void {
   buildSteamClock(view);
   buildCapstan(view);
   buildMariner(view);
+  StreetKit.finish(view);
 }

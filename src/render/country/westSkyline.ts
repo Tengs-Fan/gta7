@@ -669,7 +669,6 @@ class Bank {
     if (this.brick.vertexCount) view.add(this.brick.build(), m.brick, { name: 'southbank-brick', shadow: true });
     const stone = new THREE.MeshStandardMaterial({ name: 'southbank-stone', vertexColors: true, roughness: 0.72 });
     if (this.kit) withGrime(stone, 'grime');
-    this.kit?.finish(view, 'southbank');
     view.add(this.body.build(), stone, { name: 'southbank-frames', shadow: true });
     view.addLod(this.trim, stone, 'southbank-details');
     view.add(this.face.build(), this.trades.finish(view), { name: 'southbank-signs', shadow: true });

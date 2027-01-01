@@ -13,7 +13,6 @@ import { on, sides } from './burrardTowers';
 import { GLASS, harbourFaces } from './harbourGlass';
 import type { Side } from './harbourTerraces';
 import { withGrime } from '../city/shopKit';
-import { StreetKit } from './westFronts';
 import type { CountryView } from './index';
 import { boxC, face, tri, type V } from './parts';
 import { GUIDE, NORTH, POSTER, SOUTH, TITLE, windwardArt } from './windwardArt';
@@ -225,7 +224,7 @@ export function buildWindward(view: CountryView, glassMat: THREE.MeshStandardMat
   inlay(g, lamps);
   lightWalk(view);
   const hall = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 });
-  if (StreetKit.of(view)) withGrime(hall, 'grime');
+  if (view.city.shopMaterials && !view.city.software) withGrime(hall, 'grime');
   view.add(g.build(), hall, { name: 'windward-hall', split: false, shadow: true });
   view.add(harbourFaces(glass.build(), harbourBuildings), glassMat, { name: 'windward-glass', split: false, shadow: true });
   const map = windwardArt();

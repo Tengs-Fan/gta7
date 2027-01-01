@@ -1545,7 +1545,6 @@ class HarbourKit {
     if (this.glass.vertexCount) view.add(harbourFaces(this.glass.build(), this.buildings), glass, { shadow: true, name: 'harbour-glass', originZ: BLOCK_EDGE });
     if (this.brick.vertexCount) view.add(this.brick.build(), brick, { shadow: true, name: 'harbour-brick', originZ: BLOCK_EDGE });
 
-    this.kit?.finish(view, 'harbour');
     const [plain, painted] = [this.plain.build(), this.painted.build()];
     const white = plain.getAttribute('uv') as THREE.BufferAttribute;
     for (let i = 0; i < white.count; i++) white.setXY(i, 0.5, (this.blank[0] + this.blank[1]) / 2);
