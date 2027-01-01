@@ -182,6 +182,22 @@ describe('Westwind boarding and travel', () => {
     expect(sim.progress.money).toBe(money - AIR_FARE);
   });
 
+  it('sets him down on the pier after a blast beside the plane, and does not throw him up off it', () => {
+    const sim = atGate(0);
+    press(sim, 'interact');
+    step(sim, 1);
+    const { x, y, z } = sim.player.pos;
+    sim.combat.explosion(x + 3, y, z, 7, 40, null, null);
+    step(sim, 1);
+    expect(sim.player.state).toBe('inFlight');
+    press(sim, 'enterExit');
+    const pier = boardingPoint(1).y;
+    for (let i = 0; i < 60; i++) {
+      step(sim, 1 / 60);
+      expect(sim.player.pos.y).toBeCloseTo(pier, 2);
+    }
+  });
+
   it('follows the full route without damage or counting it as distance on foot', () => {
     const sim = atGate(0);
     const { distanceOnFoot, distanceDriven } = sim.progress.stats;

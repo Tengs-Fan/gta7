@@ -1654,10 +1654,13 @@ export class CombatSystem {
       const e = this.exposure(c, x, y, z);
       const f = (1 - d / radius) * e;
       const hl = Math.hypot(dx, dz) || 1;
-      c.vel.x = (dx / hl) * 13 * f;
-      c.vel.z = (dz / hl) * 13 * f;
-      c.vel.y = (3 + 6 * (1 - d / radius)) * e;
-      c.onGround = false;
+      // (The ferry, the plane or the lift keeps whoever rides it: thrown, he would fly off as he gets out.)
+      if (c.state !== 'inFlight') {
+        c.vel.x = (dx / hl) * 13 * f;
+        c.vel.z = (dz / hl) * 13 * f;
+        c.vel.y = (3 + 6 * (1 - d / radius)) * e;
+        c.onGround = false;
+      }
       if ((c.state === 'normal' || c.state === 'swimming') && e >= 0.5) {
         c.state = 'knocked';
         c.knockTimer = 1.8 + (1 - d / radius);
