@@ -199,8 +199,8 @@ export class ShopKit {
     return w;
   }
 
-  /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. With `place`, the front of its room: glass and door where the room has them. `flush`: its door is not set back, as a room lies behind that wall. */
-  shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'>, flip = false, place?: Place, flush = false): KitDoorway {
+  /** A shop's front, its door the other way round when `flip`; returns its doorway for the lamps. With `place`, the front of its room: glass and door where the room has them. `flush`: its door is not set back, as a room lies behind that wall. `plan.lettered`: the caller hangs its own name on the board. */
+  shop(f: FrontFrame, plan: Pick<ShopFrontage, 'shop' | 'awning' | 'color' | 'building' | 'index' | 'side' | 'seed'> & { lettered?: boolean }, flip = false, place?: Place, flush = false): KitDoorway {
     const w = this.front(f, !!place);
     const own: PlaceFront | null = place ? { place, far: new GeoBuilder(true, true), near: new GeoBuilder(true, true), doors: [] } : null;
     const r = (k: number) => hashInts(f.seed, k, plan.building, 0x5c0b) / 4294967296;
@@ -279,9 +279,9 @@ export class ShopKit {
     w.box(m + 0.05, w.len - m - 0.05, -0.02, thick - 0.004, s0, s1 - 0.02, board === 1 ? lin(0x6f7172) : mul(frame, 0.8), 't');
     w.box(m - 0.02, w.len - m + 0.02, -0.02, 0.17, s1 - 0.02, s1 + 0.05, mul(frame, 1.08));
     this.signs.seed = hours;
-    w.quad([[m + 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s1 - 0.05], [m + 0.08, thick, s1 - 0.05]], signUv(plan.shop, board, (w.len - 2 * m - 0.16) / (s1 - s0 - 0.08)), [board === 2 ? 2 : board === 1 ? 1 : 0.16, r(8), 0], this.signs);
+    if (!plan.lettered) w.quad([[m + 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s0 + 0.03], [w.len - m - 0.08, thick, s1 - 0.05], [m + 0.08, thick, s1 - 0.05]], signUv(plan.shop, board, (w.len - 2 * m - 0.16) / (s1 - s0 - 0.08)), [board === 2 ? 2 : board === 1 ? 1 : 0.16, r(8), 0], this.signs);
     // The pier is clear of the canopy on both sides. Keep the two arms on this storey.
-    if (SHOPS[plan.shop]!.blade && r(17) < 0.55 && band >= 3.8) {
+    if (!plan.lettered && SHOPS[plan.shop]!.blade && r(17) < 0.55 && band >= 3.8) {
       const steel = w.on(this.covers);
       const y = Math.max(2.85, band - 1.75);
       const end = y + 3.15;

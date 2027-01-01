@@ -22,6 +22,8 @@ import type { Overhangs } from '../overhangs';
 import { canvas, toTexture } from '../textures/misc';
 import { GLASS, harbourFaces, harbourGlass } from './harbourGlass';
 import { HarbourTerraces, type Side } from './harbourTerraces';
+import { withGrime } from '../city/shopKit';
+import { brickOf, CONDOS, StreetKit, weathered, type WallKind } from './westFronts';
 import { finishRegion, GOODS_TALL, goodsRegion, roomRegion, shopSheet, SHOPS, signRegion, signShape, type Region, type ShopId } from './harbourWindows';
 import type { CountryView } from './index';
 import { Atlas, boxC, face, tri, type V } from './parts';
@@ -48,6 +50,8 @@ const AWNING = 1.15;
 const CANOPY = 1.4;
 const HUNG = 1.4;
 const HUNG_T = 0.045;
+/** How far out of a wall's plane the street kit's fronts stand, between its piers. */
+const FRONT_AT = -0.16;
 /** A wall this close to a street's middle line looks onto it. */
 const ON_STREET = 14;
 /** How far a parapet stands over its roof, and how far a tower's body stands behind its footprint (its balconies' depth). */
@@ -77,19 +81,19 @@ const luminance = (css: string): number => {
 };
 const inset = (r: Rect, d: number): Rect => ({ minX: r.minX + d, minZ: r.minZ + d, maxX: r.maxX - d, maxZ: r.maxZ - d });
 
-/** Mineral green, steel blue, sea glass, clear silver and smoke bronze. The sky itself provides most of the colour. */
-const TINTS: readonly RGB[] = [[0.36, 0.78, 0.77], [0.39, 0.58, 0.82], [0.44, 0.77, 0.64], [0.62, 0.71, 0.79], [0.73, 0.57, 0.43]];
+/** The balustrades' glass and the crowns', by the tower's own (westFronts.ts CONDOS): clear, silver, slate, bronze. The sky itself provides the colour. */
+const TINTS: readonly RGB[] = [[0.60, 0.69, 0.70], [0.68, 0.73, 0.76], [0.46, 0.55, 0.65], [0.69, 0.60, 0.51]];
 // The pair either side of the bridge mouth, the bakery and bookshop across Cedar Street, and the hotel block.
 const addressOf = (b: HarbourBuilding, tower: number) => b.name || ADDRESSES[tower % ADDRESSES.length]!;
 const SALAL = 11, HEMLOCK = 5, TIDEWATER = 1, ORCA = 2, NORTHLIGHT = 7;
-const FRAME = lin('#f1e5d1');
+const FRAME = lin('#cfc8ba');
 const BRONZE = lin('#563b30');
 const CHARCOAL = lin('#373c40');
 const RED_CEDAR: RGB = [0.87, 0.61, 0.58];
 const FIR: RGB = [1.12, 1.06, 0.91];
 const SHADE: readonly RGB[] = [RED_CEDAR, [0.44, 0.38, 0.37], [0.81, 0.74, 0.66]];
-const SLAB = lin('#dce0dc');
-const COPPER = lin('#b7764c');
+const SLAB = lin('#bfc0ba');
+const COPPER = lin('#8f6a50');
 const SOFFIT = lin('#a8a297');
 const ROOF = lin('#8b8d89');
 const STEEL = lin('#59646a');
@@ -406,18 +410,26 @@ class HarbourKit {
   private readonly terraces = new HarbourTerraces(this.atlas, this.painted);
 
   private frame: Frame = IDENTITY;
+  /** The glass of the building being drawn. */
+  private pane: WallKind = 'clear';
+  /** How a shop's paint comes: as the sheet has it, or weathered beside the scanned walls. */
+  private coat(css: string): RGB {
+    return this.kit ? weathered(lin(css)) : lin(css);
+  }
   place(b: HarbourBuilding, index: number): void {
     this.frame = b.frame ?? IDENTITY;
+    this.pane = b.kind === 'glass' ? CONDOS[(index + (index >> 2)) % CONDOS.length]! : 'clear';
     if (b.kind === 'glass') this.tower(b, index);
     else if (b.kind === 'brick') this.heritage(b, index);
     else this.market(b);
     for (const g of [this.glass, this.brick, this.plain, this.painted, this.shop, this.panes, this.spill]) g.stand(this.frame);
+    this.kit?.stand(this.frame);
   }
 
   // A residential entrance gets a 3.4 m brass plaque, half the width of a
   // shop fascia. Paint these in pairs at the same texels/metre as the shops.
   private readonly plaques = new Map<string, Region>();
-  constructor(private readonly overhangs: Overhangs, private readonly software: boolean, private readonly buildings: readonly HarbourBuilding[]) {
+  constructor(private readonly overhangs: Overhangs, private readonly software: boolean, private readonly buildings: readonly HarbourBuilding[], private readonly kit: StreetKit | null) {
     const addresses: string[] = [];
     let tower = 0;
     for (const b of buildings) if (b.kind === 'glass') {
@@ -559,7 +571,7 @@ class HarbourKit {
     for (const [j0, j1] of runs(bays)) {
       const id = bays[j0]!.shop;
       const L = SHOPS[id];
-      const paint = lin(L.paint);
+      const paint = this.coat(L.paint);
       const [a, b] = [from(u0 + bay * j0, rim), to(u0 + bay * j1, rim)];
       this.block(s, a, b, HEAD, top, glass - 0.1, glass + 0.06, paint);
       if (j0 > 0 || !open[0]) this.cross(this.shop, s, a, glass, glass - ROOM, CURB_H, HEAD, cheek);
@@ -617,7 +629,7 @@ class HarbourKit {
   }
 
   private canopy(id: ShopId, s: Side, a: number, b: number): void {
-    this.block(s, a, b, 3.58, 3.74, -0.1, CANOPY, lin(SHOPS[id].cloth[0]));
+    this.block(s, a, b, 3.58, 3.74, -0.1, CANOPY, this.coat(SHOPS[id].cloth[0]));
     this.board(this.warm, s, a + 0.06, b - 0.06, 3.63, 3.69, CANOPY + 0.012);
     const [[ax, az], [bx, bz]] = [s.at(a, 0), s.at(b, CANOPY)];
     this.overhangs.add(ax, az, bx, bz, 3.58, this.frame);
@@ -630,7 +642,7 @@ class HarbourKit {
     const uv = on(signRegion(id));
     this.cross(this.shop, s, u - HUNG_T, d0, d0 + size, y0, y0 + size, uv);
     this.cross(this.shop, s, u + HUNG_T, d0 + size, d0, y0, y0 + size, uv);
-    const rim = lin(SHOPS[id].accent);
+    const rim = this.coat(SHOPS[id].accent);
     const [o, p] = [s.at(0, 0), s.at(0, 1)];
     const at = (side: number, [x, y]: P2): V => {
       const [wx, wz] = s.at(u + side * HUNG_T, d0 + x * size);
@@ -688,6 +700,12 @@ class HarbourKit {
 
   /** A wall of whole panels or bays: `rows` floors of the sheet from its cell (ou, ov), as many across as fit the wall best. */
   private wall(kind: 'glass' | 'brick', s: Side, margin: number, y0: number, y1: number, rows: number, seed: number, c: RGB): void {
+    if (this.kit) {
+      const [a, b] = [s.at(margin, -margin), s.at(s.len - margin, -margin)];
+      const { kind: wall, color } = kind === 'brick' ? brickOf(c) : { kind: this.pane, color: [1, 1, 1] as RGB };
+      this.kit.wall(wall, a, b, y0, y1, seed, color, rows);
+      return;
+    }
     const S = kind === 'glass' ? GLASS : BRICK;
     const wide = kind === 'glass' ? GLASS.panel : BRICK.bay;
     const [ou, ov] = [(seed % S.cols) / S.cols, ((seed >>> 8) % S.rows) / S.rows];
@@ -952,9 +970,15 @@ class HarbourKit {
     });
     const center: V = [(r.minX + r.maxX) * 0.5, roof + 0.14, (r.minZ + r.maxZ) * 0.5];
     const inner = ring(0), floors = Math.round((roof - base) / 3.15);
-    let column = 0;
+    let column = 0, along = 0;
     for (let i = 0; i < inner.length; i++) {
       const [x, z] = inner[i]!, [a, b] = inner[(i + 1) % inner.length]!;
+      if (this.kit) {
+        this.kit.wall(this.pane, [x, z], [a, b], base, roof, 0x4b1, [1, 1, 1], floors, undefined, along);
+        along += Math.hypot(a - x, b - z);
+        this.plain.tri(x, center[1], z, a, center[1], b, ...center, TRI, ROOF);
+        continue;
+      }
       const l = column / GLASS.cols;
       column += Math.max(1, Math.round(Math.hypot(a - x, b - z) / GLASS.panel));
       const u = column / GLASS.cols, v = floors / GLASS.rows;
@@ -983,7 +1007,7 @@ class HarbourKit {
     const seed = hashInts(i, Math.round(b.minX), Math.round(b.minZ));
     const garden = new Rng(seed);
     const style = i % 4;
-    const tint: RGB = i === SALAL ? [0.55, 0.69, 0.75] : i === TIDEWATER ? [0.56, 0.60, 0.63] : TINTS[i % TINTS.length]!;
+    const tint: RGB = i === SALAL ? [0.55, 0.69, 0.75] : i === TIDEWATER ? [0.56, 0.60, 0.63] : TINTS[(i + (i >> 2)) % TINTS.length]!;
     const loggias = i === HEMLOCK || i === TIDEWATER;
     const { skin, walls, trim } = SKINS[(i + (i >> 2)) % SKINS.length]!;
     const [corner, other] = TENANTS[i % TENANTS.length]!;
@@ -1160,7 +1184,8 @@ class HarbourKit {
    * back wall on its yard; over them the coat's own upper floors, and a cornice. `address` is what a lobby's board says.
    */
   private masonry(b: HarbourBuilding, top: number, coat: Coat, seed: number, address: string, plan: (k: number, n: number) => Bay[]): void {
-    const { skin, wall, trim } = coat;
+    const { skin, wall } = coat;
+    const trim = this.kit ? weathered(coat.trim, 0.45) : coat.trim;
     const wallTop = top - 1;
     const street = [0, 1, 2, 3].map((k) => onStreet(b, k));
     const coping: RGB = skin === 'brick' ? [MASON[0] * wall[0], MASON[1] * wall[1], MASON[2] * wall[2]] : wall;
@@ -1168,7 +1193,8 @@ class HarbourKit {
       const n = Math.max(5, Math.round((s.len - RECESS) / 4.6));
       const bay = (s.len - RECESS) / n;
       const pick = hashInts(seed, k, 0x5409);
-      if (street[k]) this.shopfronts(s, k, bay, plan(k, n), [street[(k + 3) % 4]!, street[(k + 1) % 4]!], trim, address);
+      if (street[k] && this.kit) this.fronts(s, hashInts(seed, k), bay, plan(k, n), coat, address);
+      else if (street[k]) this.shopfronts(s, k, bay, plan(k, n), [street[(k + 3) % 4]!, street[(k + 1) % 4]!], trim, address);
       else {
         this.wall('brick', s, 0.12, GROUND_Y, SHOP_H, 1, pick, skin === 'brick' ? wall : [0.86, 0.84, 0.86]);
         this.block(s, s.len * 0.3 - 0.55, s.len * 0.3 + 0.55, GROUND_Y, 2.35, -0.14, -0.06, STEEL, false);
@@ -1178,6 +1204,7 @@ class HarbourKit {
       this.upper(s, coat, wallTop, seed, pick, n, bay);
       this.course(s, wallTop, wallTop + 0.3, 0.4, trim);
       this.block(s, 0.1, s.len - 0.1, wallTop + 0.3, top - 0.14, -0.4, -0.1, coping, false);
+      if (this.kit && skin === 'brick') this.masonryBar(s, 0.1, s.len - 0.1, wallTop + 0.3, top - 0.14, -0.3, -0.085, wall);
       this.course(s, top - 0.14, top, 0.46, trim);
     });
     // Behind the shops' rooms, whose pictures cast no shadow: without it the sun would shine through the ground floor.
@@ -1194,7 +1221,7 @@ class HarbourKit {
     for (let j = 0; j <= n; j++) {
       const [u, half] = [u0 + bay * j, j === 0 || j === n ? RECESS / 2 : 0.2];
       const [left, right] = [bays[Math.max(0, j - 1)]!.shop, bays[Math.min(n - 1, j)]!.shop];
-      const paint = left === right ? lin(SHOPS[left].paint) : trim;
+      const paint = left === right ? this.coat(SHOPS[left].paint) : trim;
       // The intermediate uprights meet the window surrounds, name board and pavement.
       if (j && j < n) this.bar(s, u - half, u + half, GROUND_Y, 4, -RECESS, -0.02, paint);
       else this.block(s, u - half, u + half, GROUND_Y, 4, -RECESS, -0.02, paint, false);
@@ -1204,7 +1231,7 @@ class HarbourKit {
       const id = bays[j0]!.shop;
       const L = SHOPS[id];
       const [a, b] = [j0 ? u0 + bay * j0 : 0.08, j1 < n ? u0 + bay * j1 : s.len - 0.08];
-      this.block(s, a, b, 4, SHOP_H, -RECESS, -0.08, lin(L.paint));
+      this.block(s, a, b, 4, SHOP_H, -RECESS, -0.08, this.coat(L.paint));
       // Orca House keeps the right-hand bay of the lobby beside the panorama lift.
       const lift = id === 'lobby' && address === ADDRESSES[ORCA];
       const plaque = id === 'lobby' ? this.plaques.get(address) : undefined;
@@ -1232,9 +1259,86 @@ class HarbourKit {
     }
   }
 
+  /**
+   * The same side in the street kit's joinery: each tenant's stretch cut into fronts of a real shop's width between piers of
+   * the building's own stuff, its name over the middle one and other trades to either side of it.
+   */
+  private fronts(s: Side, seed: number, bay: number, bays: readonly Bay[], coat: Coat, address: string): void {
+    const [n, u0] = [bays.length, RECESS / 2];
+    for (const [j0, j1] of runs(bays)) {
+      const id = bays[j0]!.shop;
+      const L = SHOPS[id];
+      const [a, e] = [j0 ? u0 + bay * j0 : 0.5, j1 < n ? u0 + bay * j1 : s.len - 0.5];
+      const units = Math.max(1, Math.round((e - a) / 6.6));
+      const w = (e - a) / units;
+      this.pier(s, j0 ? a - 0.24 : 0, j0 ? a + 0.24 : 0.5, coat);
+      if (j1 === n) this.pier(s, e, s.len, coat);
+      if (!this.software) this.level(this.spill, s, a, e, CURB_H + 0.006, 4, FRONT_AT + 0.06, on(finishRegion('spill')), true, scaleRgb(lin(L.light), 0.4));
+      for (let q = 0; q < units; q++) {
+        if (q) this.pier(s, a + w * q - 0.24, a + w * q + 0.24, coat);
+        const [l, r] = [a + w * q + (q || j0 ? 0.24 : 0), a + w * (q + 1) - (q < units - 1 || j1 < n ? 0.24 : 0)];
+        const own = q === units >> 1;
+        this.front1(s, l, r, hashInts(seed, j0, q), id, own ? (bays[j0]!.sign ?? (L.name || address)) : null, address);
+      }
+    }
+    for (const end of [false, true]) {
+      const id = bays[end ? n - 1 : 0]!.shop;
+      const u = end ? s.len - 0.25 : 0.25;
+      if (id === 'hotel') this.blade(s, u);
+      else if (end || bays[n - 1]!.shop !== id) this.hang(id, s, u, 3.55, 0.92, 0.2);
+    }
+  }
+
+  /** One front of the street kit from l to r of a wall. `name`: what its owner has on the board, or null for a shop under a sign of its own. */
+  private front1(s: Side, l: number, r: number, seed: number, id: ShopId, name: string | null, address: string, y1 = SHOP_H - 0.1, at = FRONT_AT): void {
+    const kit = this.kit!;
+    const [[ax, az], [bx, bz]] = [s.at(l, at), s.at(r, at)];
+    const f = { ax, az, bx, bz, y0: CURB_H, y1, gap: 1, seed };
+    const L = SHOPS[id];
+    const wide = r - l;
+    if (id === 'lobby') {
+      kit.shops.lobby(f, name === null ? null : wide / 2, 0, seed);
+      if (name !== null) this.canopy(id, s, l + wide / 2 - 1.8, l + wide / 2 + 1.8);
+    } else {
+      const awning = L.cover !== 'none' && seed % 5 > 0;
+      kit.shop(f, name === null ? null : id, seed, 0, awning);
+      if (awning) {
+        const [[px, pz], [qx, qz]] = [s.at(l, at), s.at(r, at + 1.3)];
+        this.overhangs.add(px, pz, qx, qz, 2.6, this.frame);
+      }
+    }
+    if (name === null) return;
+    const plaque = id === 'lobby' ? this.plaques.get(address) : undefined;
+    const half = Math.min(wide / 2 - 0.35, plaque ? 1.5 : 2.7);
+    const high = (half * 2 * 96) / (plaque ? 512 : 1024);
+    const [mid, y] = [(l + r) / 2, y1 - (id === 'lobby' ? 0.36 : 0.62)];
+    const d = at + 0.215;
+    this.block(s, mid - half - 0.04, mid + half + 0.04, y - high / 2 - 0.03, y + high / 2 + 0.03, at, d, weathered(lin(L.accent), 0.4));
+    if (plaque) this.panel(this.painted, s, mid - half, mid + half, y - high / 2, y + high / 2, d + 0.012, on(plaque));
+    else this.board(this.nameBoard(id, name), s, mid - half, mid + half, y - high / 2, y + high / 2, d + 0.012);
+  }
+
+  /** A pier between two fronts, in the wall's own brick or stone; cased in metal under a podium of panels or slats. */
+  private pier(s: Side, a: number, b: number, { skin, wall, trim }: Coat): void {
+    const [lo, hi, out, back] = [GROUND_Y, SHOP_H - 0.1, -0.03, -1];
+    if (skin === 'seam' || skin === 'slats') return this.bar(s, a, b, lo, hi, back, out, weathered(trim));
+    this.masonryBar(s, a, b, lo, hi, back, out, skin === 'brick' ? wall : null);
+    this.block(s, a - 0.02, b + 0.02, lo, 0.62, out, out + 0.05, lin('#6f6a62'), false);
+  }
+
+  /** An upright bar as `bar`, in the scanned brick nearest to `tint`, or in limestone. */
+  private masonryBar(s: Side, a: number, b: number, lo: number, hi: number, back: number, out: number, tint: RGB | null): void {
+    const { kind, color } = tint ? brickOf(tint) : { kind: 'lime' as const, color: [1, 1, 1] as RGB };
+    const kit = this.kit!;
+    kit.blank(kind, s.at(a, out), s.at(b, out), lo, hi, color, a);
+    kit.blank(kind, s.at(a, back), s.at(a, out), lo, hi, color);
+    kit.blank(kind, s.at(b, out), s.at(b, back), lo, hi, color);
+  }
+
   /** A masonry building's walls over its shops, from SHOP_H to `y1`. */
-  private upper(s: Side, { skin, wall, trim, tint }: Coat, y1: number, seed: number, pick: number, n: number, bay: number): void {
+  private upper(s: Side, { skin, wall, trim: paint, tint }: Coat, y1: number, seed: number, pick: number, n: number, bay: number): void {
     const y0 = SHOP_H;
+    const trim = this.kit ? weathered(paint, 0.45) : paint;
     if (skin === 'brick') {
       const clay: RGB = [MASON[0] * wall[0], MASON[1] * wall[1], MASON[2] * wall[2]];
       const floors = Math.max(1, Math.round((y1 - y0) / 3.6));
@@ -1246,7 +1350,8 @@ class HarbourKit {
       const bays = Math.max(1, Math.round(s.len / BRICK.bay));
       if (seed & 16) for (let j = 0; j <= bays; j += 2) {
         const u = Math.max(0.3, Math.min(s.len - 0.3, (s.len * j) / bays));
-        this.bar(s, u - 0.27, u + 0.27, y0, y1, -0.14, -0.03, clay);
+        if (this.kit) this.masonryBar(s, u - 0.27, u + 0.27, y0, y1, -0.14, -0.03, wall);
+        else this.bar(s, u - 0.27, u + 0.27, y0, y1, -0.14, -0.03, clay);
       }
       const corbels = Math.round(s.len / 1.7);
       for (let j = 0; j <= corbels; j++) {
@@ -1255,6 +1360,10 @@ class HarbourKit {
         this.bar(s, u - 0.1, u + 0.1, y1 - 0.28, y1, -0.14, -0.02, trim);
         this.level(this.plain, s, u - 0.1, u + 0.1, y1 - 0.28, -0.02, -0.14, UNIT, false, trim);
       }
+      return;
+    }
+    if (this.kit && skin === 'stone') {
+      this.kit.wall('lime', s.at(0.1, -0.1), s.at(s.len - 0.1, -0.1), y0, y1, pick, [1, 1, 1], 1);
       return;
     }
     // The rest stand before a floor of glass, 0.3 m behind the wall's plane.
@@ -1357,7 +1466,11 @@ class HarbourKit {
       // A row of independent counters either side of the entrance, in the same order as the street stalls.
       const counters: ShopId[] = ['plants', 'salt', 'bakery', 'market', 'market', 'nori', 'coffee', 'gelato'];
       const bays = Array.from({ length: n }, (_, j): Bay => ({ shop: counters[j % counters.length]!, door: j === n >> 1 }));
-      this.front({ s, u0: 0, bay: s.len / n, bays, glass: 0, top: 4.1, open: [true, true], odd: k % 2 === 1, street: onStreet(b, k) });
+      if (this.kit) bays.forEach(({ shop }, j) => {
+        const w = s.len / n;
+        this.front1(s, w * j + 0.16, w * (j + 1) - 0.16, hashInts(k, j, 0x3a7), shop, SHOPS[shop].name, b.name, 4.1, 0);
+      });
+      else this.front({ s, u0: 0, bay: s.len / n, bays, glass: 0, top: 4.1, open: [true, true], odd: k % 2 === 1, street: onStreet(b, k) });
       for (let j = 0; j < n; j++) {
         const [u0, u1] = [(s.len * j) / n, (s.len * (j + 1)) / n];
         this.block(s, u0 - 0.16, u0 + 0.16, GROUND_Y, 4.1, 0, 0.12, cream, false);
@@ -1431,6 +1544,7 @@ class HarbourKit {
     if (this.glass.vertexCount) view.add(harbourFaces(this.glass.build(), this.buildings), glass, { shadow: true, name: 'harbour-glass', originZ: BLOCK_EDGE });
     if (this.brick.vertexCount) view.add(this.brick.build(), brick, { shadow: true, name: 'harbour-brick', originZ: BLOCK_EDGE });
 
+    this.kit?.finish(view, 'harbour');
     const [plain, painted] = [this.plain.build(), this.painted.build()];
     const white = plain.getAttribute('uv') as THREE.BufferAttribute;
     for (let i = 0; i < white.count; i++) white.setXY(i, 0.5, (this.blank[0] + this.blank[1]) / 2);
@@ -1440,6 +1554,7 @@ class HarbourKit {
     // The market's metal roofs run on along u; every band spans the atlas.
     map.wrapS = emissiveMap.wrapS = THREE.RepeatWrapping;
     const trim = new THREE.MeshStandardMaterial({ name: 'harbour-trim', map, emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.35, vertexColors: true, roughness: 0.72 });
+    if (this.kit) withGrime(trim, 'grime');
     materials.signs.push(trim);
     kitTextures.push(map);
     view.add(mergeGeometries([plain, painted], false)!, trim, { shadow: true, name: 'harbour-trim', originZ: BLOCK_EDGE });
@@ -1476,7 +1591,7 @@ class HarbourKit {
 /** Builds Cedar Harbour's towers, heritage blocks and market: six materials (four on software), each drawn once per county cell. */
 export function buildHarbourTowers(view: CountryView, buildings: readonly HarbourBuilding[]) {
   if (buildings.length === 0) return;
-  const kit = new HarbourKit(view.city.overhangs, view.city.software, buildings);
+  const kit = new HarbourKit(view.city.overhangs, view.city.software, buildings, StreetKit.of(view));
   let [towers, blocks] = [0, 0];
   for (const b of buildings) {
     kit.place(b, b.kind === 'glass' ? towers++ : b.kind === 'brick' ? blocks++ : 0);
