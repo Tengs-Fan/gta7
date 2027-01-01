@@ -495,6 +495,8 @@ const SCENE_ASIDE = 0.6;
 
 /** The orbit over the dead player turns through about this much (rad) before the screen goes. */
 const DEATH_ARC = 1.6;
+/** Room (m) the death camera keeps to either side: the kit's shop fronts stand up to 0.4 m out of their walls. */
+const DEATH_SIDE = 1;
 
 /** The foliage of a prop near a reset: its bounding spheres, to skip it cheaply, and points on its faces (see props.ts). */
 interface Leaves {
@@ -1665,9 +1667,7 @@ export class CameraController {
         reach = Math.min(reach, this.trunkReach);
       } else if (v) {
         reach = this.chaseStop(sim, v, lookFrom, d, len, dt);
-      } else if (sim.world.grid.raycast(lookFrom.x, lookFrom.y, lookFrom.z, d.x, d.y, d.z, len, hit, blocksCamera)) {
-        reach = Math.max(0.35, hit.t - 0.3);
-      }
+      } else reach = this.deathReach(sim, lookFrom, d, len);
       if (reach < len) this.desired.copy(lookFrom).addScaledVector(d, reach);
       // Drawn in, the chase camera looks down on the car, or its roof would fill the frame.
       if (v && reach < len) {
@@ -2806,19 +2806,42 @@ export class CameraController {
   }
 
   /**
+   * How far along d (len at most) the death camera may stand from the body: its orbit runs along walls, and one ray down the
+   * middle let it slide into a shop's front, so two more go to either side of where the lens would be.
+   */
+  private deathReach(sim: ViewState, from: V3, d: V3, len: number): number {
+    const flat = Math.hypot(d.x, d.z) || 1;
+    let share = 1;
+    for (const side of [0, DEATH_SIDE, -DEATH_SIDE]) {
+      const x = d.x * len - (d.z / flat) * side;
+      const y = d.y * len;
+      const z = d.z * len + (d.x / flat) * side;
+      const l = Math.hypot(x, y, z);
+      if (sim.world.grid.raycast(from.x, from.y, from.z, x / l, y / l, z / l, l, hit, blocksCamera)) share = Math.min(share, (hit.t - 0.5) / l);
+    }
+    return Math.max(0.35, share * len);
+  }
+
+  /**
    * Where the orbit over a dead player at `at` starts: the yaw nearest the view's own from which the camera, over its
    * first DEATH_ARC rad, keeps the most trees out of its way to him.
    */
   private clearDeathYaw(sim: ViewState, at: V3): number {
+    const from = { x: at.x, y: at.y + 0.5, z: at.z };
+    const ray = new THREE.Vector3();
     const trees = sim.world.layout.props.filter((q) => (q.kind === 'tree' || q.kind === 'palm' || q.kind === 'pine') && Math.hypot(q.x - at.x, q.z - at.z) < 12);
     let best = this.yaw;
     let least = Infinity;
-    for (let k = 0; k < 24 && least > 0 && trees.length > 0; k++) {
+    for (let k = 0; k < 24 && least > 0; k++) {
       const yaw = this.yaw + (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12);
       let met = 0;
       for (let s = 0; s <= DEATH_ARC; s += 0.2) {
         const r = 6 + (s / 0.35) * 0.6;
         const [dx, dz] = [-Math.sin(yaw + s), -Math.cos(yaw + s)];
+        // A wall close behind the lens pulls it down onto the body: worse the closer it is.
+        ray.set(dx * r, 2.5 + (s / 0.35) * 0.8, dz * r);
+        const len = ray.length();
+        met += Math.max(0, 0.8 - this.deathReach(sim, from, ray.divideScalar(len), len) / len);
         for (const q of trees) {
           const along = Math.min(r, Math.max(0, (q.x - at.x) * dx + (q.z - at.z) * dz));
           // Its canopy hangs over the last of the way; by the body only the trunk is in it.
