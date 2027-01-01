@@ -16,17 +16,23 @@ import type { StaticWorld } from './staticWorld';
 /** How long (m) a place is along the kerb. */
 export const KERB_PLACE = 6.2;
 /** How far (m) a parked car's side stands off the kerb. */
-const OFF_KERB = 0.14;
+const OFF_KERB = 0.1;
 /** No place nearer than this (m) to the end of a lane, where its traffic stops for a junction or a crosswalk, nor to its start. */
 const BEFORE_JUNCTION = 9;
-const AFTER_JUNCTION = 6;
+const AFTER_JUNCTION = 8;
+/** ... and on the west coast's narrow streets a bus (sim/cedarLoop.ts) swings wide as it comes out of its turn. */
+const AFTER_BUS_TURN = 15;
 /** A bus draws in to its stop over this stretch before the sign, and pulls out past it (m). */
 const STOP_BEFORE = 26;
 const STOP_AFTER = 14;
+/** Where only the streetcar calls, in the middle of the road, its riders need a way to the pavement. */
+const TRAM_BEFORE = 15;
+const TRAM_AFTER = 3;
 /** Free of cars round a crosswalk's ends, a hydrant and a door that somebody has business at (m). */
 const ROUND_CROSSING = 6;
 const ROUND_HYDRANT = 2.9;
-const ROUND_DOOR = 9;
+const ROUND_DOOR = 6;
+const ROUND_DEPOT = 9;
 const ROUND_STATION = 24;
 /** Wide enough (m) for a car to come out of a lot. */
 const MOUTH = 5.5;
@@ -118,11 +124,12 @@ function keptClear(world: StaticWorld): Clear {
     if (p.bay) clear.add(rectCentre(p.frame, p.bay), ROUND_DOOR);
   }
   for (const g of layout.garages) clear.add(rectCentre(g.frame, g.rect), ROUND_DOOR);
-  const { depots, hospitalDrop, courier, exportBoard, garageBays, garageMarker, customsBay } = places(world);
-  for (const p of [...depots, hospitalDrop, courier, exportBoard, ...garageBays, garageMarker, rectCentre(customsBay.frame, customsBay)]) clear.add(p, ROUND_DOOR);
+  const { depots, hospitalDrop, courier, exportBoard, garageMarker, customsBay } = places(world);
+  for (const p of [...depots, hospitalDrop, courier, exportBoard, garageMarker, rectCentre(customsBay.frame, customsBay)]) clear.add(p, ROUND_DEPOT);
   for (const s of energyStations(layout.plan.name)) clear.add(s, ROUND_STATION);
-  for (const c of allStreetRunCourses(world.roads)) clear.add(c.start, 16);
+  for (const c of allStreetRunCourses(world.roads)) clear.add(c.start, 8);
   for (const r of layout.ramps) clear.add(r, r.length / 2 + 14);
+  for (const p of layout.parking) clear.add(p, 4.5);
   // A lot is left by the middle of each side of it, and a bay at the street straight ahead.
   for (const g of layout.ground) {
     if (g.kind !== 'parking') continue;
@@ -150,10 +157,10 @@ function layOut(world: StaticWorld): KerbParking {
     const kerb = lane.line.width / 2 - laneOffset(lane);
     const at = (s: number, right: number) => ({ x: laneX(lane, s) - laneDZ(lane, s) * right, z: laneZ(lane, s) + laneDX(lane, s) * right });
     const calls = stops.filter((b) => b.lane.from === lane.from && b.lane.to === lane.to);
-    const from = roads.isBend(roads.nodes[lane.from]!) ? 0.5 : AFTER_JUNCTION;
+    const from = roads.isBend(roads.nodes[lane.from]!) ? 0.5 : lane.line.index < 0 ? AFTER_BUS_TURN : AFTER_JUNCTION;
     const to = lane.length - (roads.isBend(roads.nodes[lane.to]!) ? 0.5 : BEFORE_JUNCTION);
     const fits = (s: number): boolean => {
-      if (calls.some((b) => s + KERB_PLACE > b.s - STOP_BEFORE && s < b.s + STOP_AFTER)) return false;
+      if (calls.some((b) => s + KERB_PLACE > b.s - (b.streetcarOnly ? TRAM_BEFORE : STOP_BEFORE) && s < b.s + (b.streetcarOnly ? TRAM_AFTER : STOP_AFTER))) return false;
       const turn = laneHeading(lane, s + KERB_PLACE) - laneHeading(lane, s);
       if (Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > BEND) return false;
       for (const d of [0.4, KERB_PLACE / 2, KERB_PLACE - 0.4]) {
@@ -179,7 +186,7 @@ function layOut(world: StaticWorld): KerbParking {
       const k = run.places++;
       const h = hashInts(layout.seed, 0x9a4c, lane.id, Math.round(run.s), k) >>> 0;
       // Cars come in rows with gaps: the share taken swings from one stretch of five places to the next.
-      const swing = ((hashInts(layout.seed, 0x51d3, lane.id, Math.floor((k + (lane.id % 5)) / 5)) >>> 0) % 56) - 32;
+      const swing = ((hashInts(layout.seed, 0x51d3, lane.id, Math.floor((k + (lane.id % 5)) / 5)) >>> 0) % 56) - 28;
       if (h % 100 < taken + swing) cars.push(car(lane, s, kerb, h, district === 'docks'));
       s += KERB_PLACE;
     }

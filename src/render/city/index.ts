@@ -2,7 +2,8 @@
 // coast, piers, ramps, garages, signs and the hill sign. Spatial batches retain material sharing and culling.
 
 import * as THREE from 'three';
-import { BOARDWALK_W } from '../../world/constants';
+import { AVENUE_W, BOARDWALK_W } from '../../world/constants';
+import { laneW } from '../../world/roads';
 import type { StaticWorld } from '../../world/staticWorld';
 import { cityCells, CulledStaticMesh, StaticVisibility, useStaticBounds } from '../spatial';
 import { seaShore } from '../seaShore';
@@ -84,7 +85,7 @@ export class CityView {
 
   constructor(readonly world: StaticWorld, readonly chunkSize = Infinity, readonly software = false, readonly textureUnits = 16, inSteps = false, shore?: ShorePiece[]) {
     this.group.name = 'city';
-    this.ground = new GroundSurfaces(software);
+    this.ground = new GroundSurfaces(software, laneW({ width: AVENUE_W, lanes: 2 }, world.layout.plan.kerbside));
     if (software) this.buildingU.skyline.value = 0;
     buildBuildings(this);
     buildEastElm(this);

@@ -286,7 +286,7 @@ describe('PBR ground with the asset library (VAL-GND-001, 003, 004)', () => {
 
 describe('manholes and tyre marks (VAL-GND-002)', () => {
   const roads = () => world().roads;
-  const allManholes = () => world().layout.streets.flatMap(manholesOf);
+  const allManholes = () => world().layout.streets.flatMap((st) => manholesOf(st));
   const allMarks = () => roads().nodes.flatMap((_, i) => tyreMarksOf(world().layout, roads(), i));
 
   it('at least one cover per 80 m of road centreline, and tyre marks at half the signalised junctions or more', () => {

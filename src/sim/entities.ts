@@ -429,10 +429,10 @@ export class Vehicle {
     return (s.mass * (s.length * s.length + s.width * s.width)) / 12;
   }
 
-  /** Still stands in its place at the kerb, beside the lanes: traffic goes by it, and nobody has to go round it. */
+  /** Still stands in its place at the kerb, beside the lanes, or knocked no farther than a metre from it. */
   get atKerb(): boolean {
     const k = this.kerb;
-    return k !== null && this.driver === null && !this.destroyed && (this.pos.x - k.x) ** 2 + (this.pos.z - k.z) ** 2 < 0.06;
+    return k !== null && this.driver === null && !this.destroyed && (this.pos.x - k.x) ** 2 + (this.pos.z - k.z) ** 2 < 1;
   }
 
   get drivable(): boolean {

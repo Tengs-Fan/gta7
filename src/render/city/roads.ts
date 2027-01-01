@@ -1,9 +1,10 @@
 // Roads: asphalt, gutters, ironwork, lane markings, crosswalks, and tyre marks at the junctions.
 
 import * as THREE from 'three';
-import { CROSSWALK_W, CURB_H, LANE_W, SIDEWALK_W } from '../../world/constants';
+import { CROSSWALK_W, CURB_H, KERB_LANE_W, SIDEWALK_W } from '../../world/constants';
 import { hashInts, type CityLayout } from '../../world/layout';
-import type { RoadNetwork } from '../../world/roads';
+import { laneDX, laneDZ, laneOffset, laneW, laneX, laneZ, type RoadNetwork } from '../../world/roads';
+import { KERB_PLACE, kerbParking, type KerbRun } from '../../world/kerbParking';
 import { streetcarLine, trackNear } from '../../world/streetcar';
 import type { Street } from '../../world/streets';
 import { GeoBuilder, type RGB } from '../geo';
@@ -59,7 +60,7 @@ export function drainsOf(st: Street): Array<P & { dir: P }> {
 }
 
 /** Where along a street (from its first crosswalk band to its last) and in which lane the covers go. */
-export function manholesOf(st: Street): Manhole[] {
+export function manholesOf(st: Street, kerbside = false): Manhole[] {
   const a0 = streetFrom(st) + CROSSWALK_W;
   const a1 = streetTo(st) - CROSSWALK_W;
   const len = a1 - a0;
@@ -73,7 +74,7 @@ export function manholesOf(st: Street): Manhole[] {
     const s = Math.min(a1 - 3, Math.max(a0 + 3, a0 + t * len));
     const lane = st.line.lanes === 2 ? ((h >> 10) & 1) : 0;
     const side = (h >> 11) & 1 ? 1 : -1;
-    out.push({ ...streetAt(st, s, side * LANE_W * (lane + 0.5)), segment: st.id });
+    out.push({ ...streetAt(st, s, side * laneW(st.line, kerbside) * (lane + 0.5)), segment: st.id });
   }
   return out;
 }
@@ -96,7 +97,7 @@ export function tyreMarksOf(layout: CityLayout, roads: RoadNetwork, nodeId: numb
     if (h % 3 === 0) return;
     // The lanes that arrive along an arm are on the half its stop line covers (see buildRoads).
     const lane = arm.street.line.lanes === 2 ? (h >> 8) & 1 : 0;
-    const centre = inHalf(d) * LANE_W * (lane + 0.5);
+    const centre = inHalf(d) * laneW(arm.street.line, layout.plan.kerbside) * (lane + 0.5);
     const stop = arm.trim + CROSSWALK_W + 0.9;
     const length = 5 + ((h >>> 4) % 9);
     const wobble = (((h >>> 12) % 100) / 100 - 0.5) * 0.5;
@@ -218,6 +219,29 @@ function paintAlong(f: Flats, st: Street, s0: number, s1: number, across: number
   const v = (s: number, side: number) => ({ ...streetAt(st, s, across + (side * width) / 2), a: [across + (side * width) / 2, st.width / 2, side, PAINT_LANE] });
   const line = streetCurve(st).stations(s0, s1);
   for (let k = 0; k + 1 < line.length; k++) f.face([v(line[k]!, -1), v(line[k + 1]!, -1), v(line[k + 1]!, 1), v(line[k]!, 1)], y);
+}
+
+/** How long a T's bar is along the lane, how far its stem reaches towards the kerb, and how wide both are painted (m). */
+const MARK_BAR = 0.9;
+const MARK_STEM = 1.1;
+const MARK_W = 0.1;
+
+/**
+ * The marks between the places of a stretch of kerb that has them marked out: a T at the edge of the lane between two
+ * places, its stem towards the kerb, and an L at either end. `across`: how far from the middle of the road.
+ */
+export function kerbMarks({ lane, s, places, marked }: KerbRun): Array<{ a: P; b: P; width: number; across: number }> {
+  if (!marked) return [];
+  const edge = lane.line.width / 2 - KERB_LANE_W - laneOffset(lane);
+  const at = (d: number, right: number): P => ({ x: laneX(lane, d) - laneDZ(lane, d) * right, z: laneZ(lane, d) + laneDX(lane, d) * right });
+  const out: ReturnType<typeof kerbMarks> = [];
+  for (let k = 0; k <= places; k++) {
+    const d = s + k * KERB_PLACE;
+    const [from, to] = [k === 0 ? 0 : -MARK_BAR / 2, k === places ? 0 : MARK_BAR / 2];
+    out.push({ a: at(d + from, edge), b: at(d + to, edge), width: MARK_W, across: edge + laneOffset(lane) });
+    out.push({ a: at(d, edge + MARK_W / 2), b: at(d, edge + MARK_STEM), width: MARK_W, across: edge + laneOffset(lane) + MARK_STEM / 2 });
+  }
+  return out;
 }
 
 /** A strip of quads along a polyline (y up), fading in and out at its ends through vertex alpha. */
@@ -374,7 +398,7 @@ export function buildRoads(view: CityView): void {
     const a0 = from + CROSSWALK_W;
     const a1 = to - CROSSWALK_W;
     for (const d of drainsOf(st)) stormDrain(ironwork, d);
-    for (const m of manholesOf(st)) {
+    for (const m of manholesOf(st, layout.plan.kerbside)) {
       // (The streetcar's bed has none.)
       if (rails?.some((t) => trackNear(t, m.x, m.z).d < 1.9)) continue;
       manhole(ironwork, m.x, m.z);
@@ -384,10 +408,16 @@ export function buildRoads(view: CityView): void {
     if (st.line.lanes === 2) {
       for (const o of [-0.16, 0.16]) paintAlong(yellow, st, a0, a1, o, 0.12, yM);
       // Dashed lane dividers.
-      for (const o of [-LANE_W, LANE_W]) for (let a = a0 + 2; a + 3 <= a1; a += 9) paintAlong(white, st, a, a + 3, o, 0.12, yM);
+      const lane = laneW(st.line, layout.plan.kerbside);
+      for (const o of [-lane, lane]) for (let a = a0 + 2; a + 3 <= a1; a += 9) paintAlong(white, st, a, a + 3, o, 0.12, yM);
     } else for (let a = a0 + 1; a + 4 <= a1; a += 7) paintAlong(yellow, st, a, a + 4, 0, 0.13, yM);
-    // Edge lines.
-    for (const o of [-(hw - 0.35), hw - 0.35]) paintAlong(white, st, a0, a1, o, 0.1, yM);
+    // Edge lines, but where cars park along the kerbs.
+    if (!layout.plan.kerbside) for (const o of [-(hw - 0.35), hw - 0.35]) paintAlong(white, st, a0, a1, o, 0.1, yM);
+  }
+  for (const run of kerbParking(view.world).runs) {
+    if (run.lane.line.index < 0) continue;
+    const half = run.lane.line.width / 2;
+    for (const m of kerbMarks(run)) paintLine(white, m.a, m.b, m.width, yM, m.across, m.across, half, PAINT_LANE);
   }
   // Stop lines and zebra crossings (Les Collines County's junctions draw their own, render/country/roads.ts).
   const marks: TyreMark[] = [];

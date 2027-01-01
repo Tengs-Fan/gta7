@@ -88,6 +88,7 @@ vGround = aGround;`;
 const FS_PARS = /* glsl */ `
 uniform sampler2D uGroundNoise;
 uniform vec3 uGroundSurf;
+uniform float uLaneW;
 ${SURF_SWASH_GLSL}
 varying vec4 vGround;
 varying vec3 vGroundPos;
@@ -179,8 +180,8 @@ ${lanes ? `  if ( road.w > 0.5 ) {
     // Lane wear: polished wheel paths either side of each lane's centre, and a dark oil strip mid-lane, heaviest near the junctions.
     float a = abs( road.x );
     float lanes = road.w > 6.5 ? 2.0 : 1.0;
-    float k = min( floor( a / ${n(LANE_W)} ), lanes - 1.0 );
-    float off = a - ${n(LANE_W)} * ( k + 0.5 );
+    float k = min( floor( a / gLane ), lanes - 1.0 );
+    float off = a - gLane * ( k + 0.5 );
     float track = exp( - pow( ( abs( off ) - 0.85 ) / 0.3, 2.0 ) ) * smoothstep( 0.3, 0.7, br + 0.25 );
     float nearJ = 1.0 - smoothstep( 6.0, 30.0, min( road.y, road.z ) );
     float oil = exp( - pow( off / 0.38, 2.0 ) ) * ( 0.35 + 0.65 * nearJ ) * smoothstep( 0.35, 0.65, oilN );
@@ -454,6 +455,8 @@ const FALLBACK: Record<GroundDetail, { tex: GroundTex; tile: number }> = {
 };
 
 export interface GroundUniforms {
+  /** How wide (m) a lane of the city's streets is, for the wear its wheels leave. */
+  uLaneW: { value: number };
   uGroundNoise: { value: THREE.Texture };
   /** The breakers' phases (sea.ts surfPhases), for the swash's lace. */
   uGroundSurf: { value: THREE.Vector3 };
@@ -510,8 +513,8 @@ export class GroundSurfaces {
   /** Every material patch() or paint() touched: recompiled when the tier crosses High. */
   private readonly patched: THREE.Material[] = [];
 
-  constructor(readonly software: boolean) {
-    this.uniforms = { uGroundNoise: { value: cloudNoiseTexture() }, uGroundSurf: { value: new THREE.Vector3() }, uFoamTex: { value: foamTexture() }, uSandRipples: { value: sandRipplesTexture().texture }, uGroundBeach: { value: new THREE.Vector4() }, uGroundPits: { value: GroundSurfaces.noPits() }, uGroundPitRect: { value: new THREE.Vector4(0, 0, 1, 1) } };
+  constructor(readonly software: boolean, laneWidth = LANE_W) {
+    this.uniforms = { uLaneW: { value: laneWidth }, uGroundNoise: { value: cloudNoiseTexture() }, uGroundSurf: { value: new THREE.Vector3() }, uFoamTex: { value: foamTexture() }, uSandRipples: { value: sandRipplesTexture().texture }, uGroundBeach: { value: new THREE.Vector4() }, uGroundPits: { value: GroundSurfaces.noPits() }, uGroundPitRect: { value: new THREE.Vector4(0, 0, 1, 1) } };
   }
 
   private static noPits(): THREE.DataTexture {

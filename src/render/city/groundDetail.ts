@@ -62,7 +62,7 @@ export const CELL_CRACK = 7;
 export function crackGlsl(lanes: boolean, high: boolean): string {
   const seg = lanes ? 'step( 0.5, road.w )' : '0.0';
   return /* glsl */ `
-${lanes ? '' : 'vec4 road = vec4( 0.0 );\n  float roadId = 0.0;'}
+${lanes ? '' : 'vec4 road = vec4( 0.0 );\n  float roadId = 0.0;\n  float gLane = 1.0;'}
   float crk = 0.0;
   float seal = 0.0;
   {
@@ -91,7 +91,7 @@ ${lanes ? '' : 'vec4 road = vec4( 0.0 );\n  float roadId = 0.0;'}
       // Long cracks along the joints.
       float j0 = abs( aw - 0.5 );
       float j1 = abs( aw - ( chw - 0.85 ) );
-      float j2 = clanes > 1.5 ? abs( aw - ${n(LANE_W + 0.35)} ) : 1e3;
+      float j2 = clanes > 1.5 ? abs( aw - ( gLane + 0.35 ) ) : 1e3;
       jd = min( j0, min( j1, j2 ) );
       jid = jd == j0 ? 0.0 : ( jd == j1 ? 1.0 : 2.0 );
       onL = step( gH( vec3( lcell, jid + 3.0 * cside, cseed ) ), 0.3 + 0.45 * worn );
@@ -122,7 +122,7 @@ ${high ? /* glsl */ `
     float bcell = floor( cs / 2.5 );
     float bh = gH( vec3( bcell, 61.0 + jid + 3.0 * cside, cseed ) );
     float bh2 = gH( vec3( bcell, 67.0, cseed ) );
-    float jpos = jid == 0.0 ? 0.5 : ( jid == 1.0 ? chw - 0.85 : ${n(LANE_W + 0.35)} );
+    float jpos = jid == 0.0 ? 0.5 : ( jid == 1.0 ? chw - 0.85 : ( gLane + 0.35 ) );
     vec2 bq = vec2( cs - ( bcell + 0.2 + 0.6 * bh2 ) * 2.5, aw - jpos );
     vec2 bdir = normalize( vec2( bh2 > 0.5 ? 1.0 : - 1.0, ( bh > 0.16 ? 1.0 : - 1.0 ) * ( 0.8 + bh2 ) ) );
     float bal = dot( bq, bdir );
@@ -131,7 +131,7 @@ ${high ? /* glsl */ `
     crk = max( crk, segK * branch );
     // Alligator cracking: where a worn zone meets a wheel path (or anywhere worn on boxes and lots), a net of cells
     // about 0.3 m across, faded out from 5 to 2.5 pixels a cell; worn patches are where the repairs' noise (br) runs high.
-    float soff = ca - ${n(LANE_W)} * ( min( floor( ca / ${n(LANE_W)} ), clanes - 1.0 ) + 0.5 );
+    float soff = ca - gLane * ( min( floor( ca / gLane ), clanes - 1.0 ) + 0.5 );
     float tq = ( abs( soff ) - 0.85 ) / 0.45;
     float apath = mix( 0.6, exp( - tq * tq ), segK );
     float allig = smoothstep( 0.58, 0.66, macro ) * apath * smoothstep( 0.5, 0.62, br ) * ( 1.0 - smoothstep( 0.06, 0.12, gpx ) );
@@ -207,7 +207,9 @@ export const ROAD_DECODE_GLSL = /* glsl */ `
     boxTone = floor( road.z / ${n(ROAD_ID)} );
     road.z = floor( ( road.z - ${n(ROAD_ID)} * boxTone ) * 2.0 + 0.5 ) * 0.5;
     boxTone /= 1024.0;
-  }`.trimStart();
+  }
+  // The lanes of the county's roads, which have no number, are as wide as ever.
+  float gLane = roadId > 0.5 || road.w < - 0.5 ? uLaneW : ${n(LANE_W)};`.trimStart();
 
 export interface StopOil {
   /** At the segment's start (its min x or z) or its end. */
@@ -230,7 +232,7 @@ export const OIL_FRAY = 0.225;
  * The oil blots before a segment's stop lines, the CPU mirror of cityRoadGlsl: in each lane coming in at either end
  * (across * side < 0 at the start, > 0 at the end: `side` is the segment's aRoadSide), up to STOP_OIL_SLOTS cars' worth.
  */
-export function stopOils(seed: number, halfWidth: number, side: number): StopOil[] {
+export function stopOils(seed: number, halfWidth: number, side: number, laneWidth = LANE_W): StopOil[] {
   const lanes = halfWidth > 6.5 ? 2 : 1;
   const out: StopOil[] = [];
   for (const atStart of [true, false]) {
@@ -242,7 +244,7 @@ export function stopOils(seed: number, halfWidth: number, side: number): StopOil
         const oh = groundHash(seed, lid, slot);
         const oh2 = groundHash(seed, lid + 8, slot);
         if (oh > 0.85) continue;
-        out.push({ atStart, lane, slot, e: STOP_OIL_FIRST + slot * STOP_OIL_GAP + (oh2 - 0.5) * 1.2, across: sign * LANE_W * (lane + 0.5) + (oh - 0.5) * 0.5, re: 0.7 + 0.5 * oh, ra: 0.4 + 0.2 * oh2 });
+        out.push({ atStart, lane, slot, e: STOP_OIL_FIRST + slot * STOP_OIL_GAP + (oh2 - 0.5) * 1.2, across: sign * laneWidth * (lane + 0.5) + (oh - 0.5) * 0.5, re: 0.7 + 0.5 * oh, ra: 0.4 + 0.2 * oh2 });
       }
     }
   }
@@ -265,7 +267,7 @@ export function cityRoadGlsl(): string {
     float cside = step( 0.0, road.x );
     float rhw = max( road.w, 0.5 );
     float rlanes = rhw > 6.5 ? 2.0 : 1.0;
-    float rk = min( floor( ra / ${n(LANE_W)} ), rlanes - 1.0 );
+    float rk = min( floor( ra / gLane ), rlanes - 1.0 );
     float rseed = roadId - ${n(ROAD_SEED_LIFT)} + ${n(SEED_VERTICAL)} * step( vRoadSide, - 0.5 );
     // Oil where cars wait: up to three cars' engines in each lane coming in, the nearest the darkest.
     float atStart = step( road.y, road.z );
@@ -275,7 +277,7 @@ export function cityRoadGlsl(): string {
     float lid = rk + 2.0 * cside + 4.0 * atStart;
     float oh = gH( vec3( rseed, lid, slot ) );
     float oh2 = gH( vec3( rseed, lid + 8.0, slot ) );
-    vec2 oc = vec2( ${n(STOP_OIL_FIRST)} + slot * ${n(STOP_OIL_GAP)} + ( oh2 - 0.5 ) * 1.2, sign( road.x ) * ${n(LANE_W)} * ( rk + 0.5 ) + ( oh - 0.5 ) * 0.5 );
+    vec2 oc = vec2( ${n(STOP_OIL_FIRST)} + slot * ${n(STOP_OIL_GAP)} + ( oh2 - 0.5 ) * 1.2, sign( road.x ) * gLane * ( rk + 0.5 ) + ( oh - 0.5 ) * 0.5 );
     vec2 orr = vec2( 0.7 + 0.5 * oh, 0.4 + 0.2 * oh2 );
     float od = length( ( vec2( e, road.x ) - oc ) / orr ) + 0.45 * ( oilEdge - 0.5 );
     float ostr = segK * inc * step( oh, 0.85 ) * ( 1.0 - 0.3 * slot );
@@ -302,7 +304,7 @@ export function cityRoadGlsl(): string {
     float bhz = - road.w;
     vec2 bl = vec2( bhz > 6.5 ? 2.0 : 1.0, bhx > 6.5 ? 2.0 : 1.0 );
     vec2 ba = abs( bp.yx );
-    vec2 boff = ba - ${n(LANE_W)} * ( min( floor( ba / ${n(LANE_W)} ), bl - 1.0 ) + 0.5 );
+    vec2 boff = ba - gLane * ( min( floor( ba / gLane ), bl - 1.0 ) + 0.5 );
     vec2 btq = ( abs( boff ) - 0.85 ) / 0.34;
     vec2 bwheel = exp( - btq * btq );
     vec2 bmq = boff / 0.65;
@@ -327,7 +329,7 @@ export const ROAD_HIGH_GLSL = /* glsl */ `
     float segK = step( 0.5, road.w );
     float sa = abs( road.x );
     float slanes = road.w > 6.5 ? 2.0 : 1.0;
-    float soff = sa - ${n(LANE_W)} * ( min( floor( sa / ${n(LANE_W)} ), slanes - 1.0 ) + 0.5 );
+    float soff = sa - gLane * ( min( floor( sa / gLane ), slanes - 1.0 ) + 0.5 );
     float tq = ( abs( soff ) - 0.85 ) / 0.34;
     float wheel = exp( - tq * tq );
     float mq = soff / 0.65;
@@ -739,7 +741,8 @@ export const PAINT_HIGH_GLSL = /* glsl */ `
   float pa = abs( vGround.x );
   float phw = vGround.y;
   float planes = phw > 6.5 ? 2.0 : 1.0;
-  float poff = pa - ${n(LANE_W)} * ( min( floor( pa / ${n(LANE_W)} ), planes - 1.0 ) + 0.5 );
+  float gLane = uLaneW;
+  float poff = pa - gLane * ( min( floor( pa / gLane ), planes - 1.0 ) + 0.5 );
   float ptq = ( abs( poff ) - 0.85 ) / 0.4;
   float wheel = exp( - ptq * ptq ) * step( 0.5, phw );
   float kind = vGround.w;

@@ -15,7 +15,9 @@ import { DOWNTOWN_ROADS, onDowntown } from '../../world/country/downtown';
 import { INLET_JUNCTIONS, INLET_ROADS } from '../../world/country/inletRoads';
 import { WEST_BOX, WEST_ROADS } from '../../world/country/westCity';
 import { mkRect, rectContains } from '../../world/layout';
+import { kerbParking } from '../../world/kerbParking';
 import type { RoadNode } from '../../world/roads';
+import { kerbMarks } from '../city/roads';
 import { quadLine } from '../city/shared';
 import { setGroundAttribute, type GroundRange } from '../city/surfaces';
 import { GeoBuilder } from '../geo';
@@ -61,6 +63,7 @@ interface Vertex {
 export function buildCountryRoads(view: CountryView): void {
   const roads = view.world.roads;
   const surfaces = view.city.ground;
+  const { kerbside } = view.world.layout.plan;
   // Keep the extra city blocks and road markings out of the draws for the rest of the county.
   const batch = () => ({ asphalt: new GeoBuilder(false), ranges: [] as GroundRange[], white: new GeoBuilder(false), yellow: new GeoBuilder(false) });
   const county = batch(), southbank = batch();
@@ -106,7 +109,7 @@ export function buildCountryRoads(view: CountryView): void {
       for (const [a, b] of pieces) {
         ribbon(asphalt, ranges, pts, a, b, -half, half, ASPHALT_Y, uv);
         if (!city) for (const [o0, o1] of [[-half - SHOULDER_OUT, -half + 0.05], [half - 0.05, half + SHOULDER_OUT]] as const) shoulder(gravel, gravelIn, land, pts, a, b, o0, o1, dirtUv.scale);
-        for (const o of [-(half - 0.35), half - 0.35]) line(white, pts, a, b, o, 0.1, false);
+        if (!urban || !kerbside) for (const o of [-(half - 0.35), half - 0.35]) line(white, pts, a, b, o, 0.1, false);
       }
       const centre = s0 + CROSSWALK_W;
       const stop = s1 - CROSSWALK_W;
@@ -144,6 +147,14 @@ export function buildCountryRoads(view: CountryView): void {
   const whiteMat = paint(0xe6e6e0), yellowMat = paint(0xe8b923);
   serviceMarkings(county.yellow);
   southbankPaint(southbank.white);
+  for (const run of kerbParking(view.world).runs) {
+    if (run.lane.line.index >= 0) continue;
+    for (const { a, b, width } of kerbMarks(run)) {
+      const l = Math.hypot(b.x - a.x, b.z - a.z);
+      const [nx, nz] = [((a.z - b.z) / l) * (width / 2), ((b.x - a.x) / l) * (width / 2)];
+      southbank.white.quad(a.x - nx, PAINT_Y, a.z - nz, a.x + nx, PAINT_Y, a.z + nz, b.x + nx, PAINT_Y, b.z + nz, b.x - nx, PAINT_Y, b.z - nz, [0, 0, 1, 0, 1, 1, 0, 1]);
+    }
+  }
   for (const [key, { asphalt, ranges, white, yellow }] of [['country', county], ['southbank', southbank]] as const) {
     view.add(setGroundAttribute(asphalt.build(), ranges), roadMat, { name: key + '-roads', split: false });
     view.add(white.build(), whiteMat, { name: key + '-markings-white', split: false });

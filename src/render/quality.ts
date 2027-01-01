@@ -40,6 +40,8 @@ export interface TierSpec {
   railGlow: boolean;
   /** Ambient (traffic and parked) cars farther than this from the camera are not drawn. */
   vehicleDistance: number;
+  /** Cars parked along the kerbs are drawn this far (m), past where the sim keeps them (kerbCars.ts). */
+  kerbCars: number;
   /**
    * The share of the sim's traffic and of its crowd this tier runs (TrafficSystem.density, PedSystem.density). Medium
    * and Low took 90% and 75% of both until round 8 filled the lone player's streets; of those fuller streets they take
@@ -127,11 +129,11 @@ export const FEW_POINT_LIGHTS = 2;
 
 /** High is the original look; Medium and Low trade it away step by step for integrated GPUs and HiDPI laptops. */
 export const QUALITY: Readonly<Record<QualityTier, Readonly<TierSpec>>> = {
-  high: { dprCap: 1.5, renderScale: 1, msaa: true, aa: 'msaa', grade: true, shadows: true, shadowSize: 2048, bloom: true, pointLights: 'all', headlight: true, rainDrops: 6000, wetGround: 'full', tyreSpray: true, waterGrid: true, waterRings: 'fine', railGlow: true, vehicleDistance: Infinity, trafficDensity: 1, pedDensity: 1 },
-  medium: { dprCap: 1, renderScale: 0.85, msaa: true, aa: 'msaa', grade: true, shadows: true, shadowSize: 1024, bloom: true, pointLights: 'few', headlight: true, rainDrops: 3500, wetGround: 'full', tyreSpray: true, waterGrid: true, waterRings: 'coarse', railGlow: true, vehicleDistance: Infinity, trafficDensity: 0.8, pedDensity: 0.7 },
+  high: { dprCap: 1.5, renderScale: 1, msaa: true, aa: 'msaa', grade: true, shadows: true, shadowSize: 2048, bloom: true, pointLights: 'all', headlight: true, rainDrops: 6000, wetGround: 'full', tyreSpray: true, waterGrid: true, waterRings: 'fine', railGlow: true, vehicleDistance: Infinity, kerbCars: 420, trafficDensity: 1, pedDensity: 1 },
+  medium: { dprCap: 1, renderScale: 0.85, msaa: true, aa: 'msaa', grade: true, shadows: true, shadowSize: 1024, bloom: true, pointLights: 'few', headlight: true, rainDrops: 3500, wetGround: 'full', tyreSpray: true, waterGrid: true, waterRings: 'coarse', railGlow: true, vehicleDistance: Infinity, kerbCars: 300, trafficDensity: 0.8, pedDensity: 0.7 },
   // Tone mapping and the output colour space are untouched, so Low keeps the same colours.
   // Low keeps the feature cuts, but retains enough source pixels for a clean 720p image.
-  low: { dprCap: 1, renderScale: 0.75, msaa: false, aa: 'fxaa', grade: true, shadows: false, shadowSize: 1024, bloom: false, pointLights: 'none', headlight: false, rainDrops: 1500, wetGround: 'simple', tyreSpray: false, waterGrid: false, waterRings: 'coarse', railGlow: false, vehicleDistance: 150, trafficDensity: 0.65, pedDensity: 0.55 },
+  low: { dprCap: 1, renderScale: 0.75, msaa: false, aa: 'fxaa', grade: true, shadows: false, shadowSize: 1024, bloom: false, pointLights: 'none', headlight: false, rainDrops: 1500, wetGround: 'simple', tyreSpray: false, waterGrid: false, waterRings: 'coarse', railGlow: false, vehicleDistance: 150, kerbCars: 150, trafficDensity: 0.65, pedDensity: 0.55 },
 };
 
 /**

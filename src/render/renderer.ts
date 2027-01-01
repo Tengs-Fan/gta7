@@ -88,6 +88,7 @@ import { HARDWARE_CHUNK_SIZE, STATIC_CHUNK_SIZE } from './spatial';
 import { SoftwareMaterials } from './softwareMaterials';
 import { TurbineView } from './turbines';
 import { ClassViewPool, type AnyVehicleView } from './classViews';
+import { KerbCars } from './kerbCars';
 import { BikeView } from './bikeView';
 import { BoatView, SLAM_SPEED } from './boatView';
 import { SHADOW_LAYER, VehiclePartBatches } from './vehicleBatches';
@@ -367,6 +368,7 @@ export class GameRenderer {
   private preparedCar?: Vehicle;
   /** Views by the vehicle's class (cars, bikes, boats): see classViews.ts. */
   private readonly pool = new ClassViewPool();
+  private readonly kerbCars = new KerbCars(this.pool);
   /** Tyres, rims, lamps and roof gear of every detailed car, drawn instanced. */
   readonly vehicleParts = new VehiclePartBatches();
   private readonly frustum = new THREE.Frustum();
@@ -1436,6 +1438,7 @@ export class GameRenderer {
     parts.begin(camera.position);
     for (const view of this.vehicleViews.values()) this.drawPartsInView(view);
     for (const e of this.fadingViews) this.drawPartsInView(e.view);
+    if (this.sim && !this.software) this.kerbCars.draw(this.sim, parts, this.frustum, camera.position, this.me(this.sim).character.pos, QUALITY[this.quality].kerbCars);
     parts.end();
     if (parts.takeChanged()) this.softwareMaterials?.apply(parts.group);
     const retired = parts.takeRetired();
