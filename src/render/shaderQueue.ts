@@ -209,9 +209,8 @@ export class ShaderQueue {
   private fence(): WebGLSync | null {
     if (this.parallel) return null;
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
-    return fence;
+    // (No flush: what was asked goes out at the end of the task by itself, and flush() makes Firefox wait for an answer.)
+    return gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
 
   private done({ programs, fence }: Sent): boolean {

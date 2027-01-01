@@ -509,6 +509,7 @@ export class GameRenderer {
     this.survey = new ViewSurvey(this.renderer, this.scene, this.cameraCtl.camera, this.shaders);
     this.shaders.install();
     this.survey.install();
+    this.crowd.avatars.onBody = (mesh) => this.shaders.add(mesh);
     this.inSteps = settings.inSteps ?? false;
     this.building = this.build(canvas, world, settings, chunk, field);
     if (!this.inSteps) while (!this.building.next().done);

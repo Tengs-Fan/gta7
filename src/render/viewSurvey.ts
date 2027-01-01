@@ -136,7 +136,7 @@ export class ViewSurvey {
       if (!moves && !material.transparent && material.depthWrite && !material.alphaTest && !material.alphaHash) this.draw(camera, scene, geometry, plain, object, group as never);
       return;
     }
-    if (!entry || geometry.drawRange.count === 0 || (object as THREE.InstancedMesh).count === 0) return;
+    if (!entry || geometry.drawRange.count === 0 || (object as THREE.InstancedMesh).count === 0 || (geometry as THREE.InstancedBufferGeometry).instanceCount === 0) return;
     if (moves && !this.boxOf(object, geometry, camera)) {
       this.queue.want(entry);
       return;
@@ -154,7 +154,7 @@ export class ViewSurvey {
 
   /** Lays the box round `object`, if it has one that is trusted to hold it and the camera stands outside. */
   private boxOf(object: THREE.Object3D, geometry: THREE.BufferGeometry, camera: THREE.Camera): boolean {
-    if (!object.frustumCulled || !(object instanceof THREE.Mesh) || object.material instanceof THREE.ShaderMaterial) return false;
+    if (!object.frustumCulled || !(object instanceof THREE.Mesh) || object.material instanceof THREE.ShaderMaterial || geometry instanceof THREE.InstancedBufferGeometry) return false;
     const { bounds, box, eye } = this;
     if (object instanceof THREE.InstancedMesh) {
       // (Anew: its instances may have moved.)

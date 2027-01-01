@@ -941,11 +941,14 @@ export class Game {
         this.preparing = document.createElement('div');
         this.preparing.innerHTML = loadingMarkup('PREPARING THE GRAPHICS');
         this.ui.appendChild(this.preparing);
+        // (As in main.ts: a page painted with the canvas in it waits for the driver.)
+        this.canvas.style.visibility = 'hidden';
       }
       setLoadingProgress(this.preparing, renderer.prepared);
     } else if (this.preparing) {
       this.preparing.remove();
       this.preparing = null;
+      this.canvas.style.visibility = '';
     }
     return missing && !renderer.surveyDue;
   }

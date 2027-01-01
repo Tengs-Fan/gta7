@@ -11,7 +11,7 @@ import { runBoot } from './boot';
 import { setLoadingNote, setLoadingProgress } from './loadingScreen';
 import { assets, PRELOAD_TIMEOUT_MS, type AssetKind } from './render/assets';
 import { browserBackend, playAsset } from './render/assets/browser';
-import { fetchFirstPeople, loadPeople } from './render/assets/people';
+import { fetchFirstPeople, loadFirstPeople, loadOtherPeople } from './render/assets/people';
 import { fetchSights } from './render/city/sightView';
 import { setStreetPlan, standingPlan } from './world/layout';
 import { planByName } from './world/plans';
@@ -129,6 +129,8 @@ const SLOW_NOTE = 'Preparing the graphics. This takes longest on the first visit
 const BUILT = 0.4;
 
 async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: boolean, onProgress: (fraction: number) => void, early?: EarlyWorld): Promise<void> {
+  // Unseen till there is a picture: to paint the page with the canvas in it, Firefox waits for all the driver was given.
+  canvas.style.visibility = 'hidden';
   const making = Game.makeParts(canvas, early);
   const since = performance.now();
   let made = making.next();
@@ -146,8 +148,10 @@ async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: 
     made = making.next();
   }
   const loading = ui.querySelector('.loading');
+  const { renderer } = made.value;
+  if (useAssets && !renderer.software) await loadFirstPeople(renderer.crowd.avatars);
   const game = new Game(canvas, ui, made.value);
-  if (useAssets && !game.renderer.software) void loadPeople(game.renderer.crowd.avatars);
+  if (useAssets && !renderer.software) void loadOtherPeople(renderer.crowd.avatars);
   const api = installDebugApi(game);
   installCombatDebug(game);
   // Errors outside the frame loop (DOM handlers, promises) never stop the game: they are logged, and the
@@ -171,6 +175,7 @@ async function startGame(ui: HTMLElement, canvas: HTMLCanvasElement, useAssets: 
       if (performance.now() - since > SLOW_BUILD_MS) setLoadingNote(ui, SLOW_NOTE);
       await paint();
     }
+    canvas.style.visibility = '';
     await paint();
     await paint();
     loading?.remove();

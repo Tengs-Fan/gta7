@@ -15,7 +15,7 @@ function bench(parallel: boolean) {
   const programs: Array<{ getUniforms(): void; isReady(): boolean }> = [];
   const gl = {
     SYNC_STATUS: 1, SIGNALED: 2, SYNC_GPU_COMMANDS_COMPLETE: 3,
-    fenceSync: () => ({ at: ++fences && programs.length }), flush() {}, deleteSync() {},
+    fenceSync: () => ({ at: ++fences && programs.length }), deleteSync() {},
     getSyncParameter: (f: { at: number }) => (built >= f.at ? 2 : 0),
   };
   const renderer = {

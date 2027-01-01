@@ -225,6 +225,9 @@ export class AvatarCrowd {
     this.fingers = texture(new Float32Array(HAND_TEXELS * MAX_PEOPLE * 4), HAND_TEXELS, MAX_PEOPLE);
   }
 
+  /** Told of each body's meshes as it arrives, for their shader programs. */
+  onBody?: (mesh: THREE.Mesh) => void;
+
   get ready(): boolean {
     return this.people.size > 0;
   }
@@ -325,6 +328,7 @@ export class AvatarCrowd {
       mesh.intersectsFrustum = (frustum) => frustum.intersectsBox(bounds);
       mesh.visible = false;
       this.group.add(mesh);
+      this.onBody?.(mesh);
       lods.push({ mesh, geometry, bounds, row, fade, n: 0 });
     }
     if (!lods.length || this.people.size >= MAX_PEOPLE || !this.motions) return;
