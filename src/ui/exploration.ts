@@ -2,6 +2,7 @@
 // appearance of the mist and the size of the revealed neighbourhood can change independently.
 
 import { highBenchmark } from '../benchmark/mode';
+import { CROWN_EAST } from '../world/country/crownRoute';
 import { clamp, lerp, smoothstep, type V2 } from '../core/math';
 import { skyNoise, SKY_NOISE_SIZE } from '../render/skyNoise';
 import type { PlayerView, ViewState } from '../sim/viewState';
@@ -66,6 +67,27 @@ export class Exploration {
 
   visit(p: V2): void {
     if (this.record(p.x, p.z)) this.store();
+  }
+
+  /**
+   * A player from before the mist knew the whole map, and his chart starts empty. Someone who has driven a car into Lou's
+   * garage and has no trace of it on the chart is one: his roads are drawn in, up to the range that was built later.
+   */
+  recall(sim: ViewState, me: PlayerView): void {
+    const lou = sim.world.layout.pois.find((p) => p.id === 'lou');
+    if (!me.progress.missionsDone.includes('wheels') || !lou || this.known(lou)) return;
+    for (const lane of sim.roads.lanes) {
+      const pts = lane.pts ?? [lane.sx, lane.sz, lane.sx + lane.dx * lane.length, lane.sz + lane.dz * lane.length];
+      for (let i = 2; i < pts.length; i += 2) {
+        const [ax, az, bx, bz] = [pts[i - 2]!, pts[i - 1]!, pts[i]!, pts[i + 1]!];
+        const n = Math.ceil(Math.hypot(bx - ax, bz - az) / STEP);
+        for (let k = 0; k <= n; k++) {
+          const x = lerp(ax, bx, k / n);
+          if (x > CROWN_EAST) this.record(x, lerp(az, bz, k / n));
+        }
+      }
+    }
+    this.store();
   }
 
   private store(): void {
@@ -134,6 +156,7 @@ export function exploration(sim: ViewState, me: PlayerView): Exploration {
     const { plan } = sim.world.layout;
     const key = plan.name === 'lakefront' ? LAKEFRONT_CHART : `gta7.chart.v1.${plan.name}`;
     chart = new Exploration(sim.world, !highBenchmark && me.slot === undefined ? key : undefined);
+    if (me.slot === undefined) chart.recall(sim, me);
     charts.set(sim, chart);
   }
   return chart;

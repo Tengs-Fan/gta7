@@ -58,6 +58,32 @@ describe('full map exploration', () => {
     expect(again.distanceToTrail(-3584, 96)).toBe(0);
   });
 
+  it('gives a player from before the mist the roads he knew, and the range and the coast still to find', () => {
+    const lake = new StaticWorld(undefined, lakePlan());
+    const values = new Map<string, string>();
+    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v) } });
+    const open = (done: string[]) => {
+      const sim = new Sim({ world: lake, ambient: false, police: false });
+      for (const id of done) sim.progress.markDone(id);
+      return exploration(sim, sim.players[0]!);
+    };
+    const lou = lake.layout.pois.find((p) => p.id === 'lou')!;
+    expect(open([]).size).toBe(0);
+    // He has opened the game since and stood by the safehouse, so there is a chart, but without the garage of his first job.
+    const home = lake.layout.pois.find((p) => p.id === 'safehouse')!;
+    open([]).visit(home);
+    const back = open(['wheels']);
+    for (const p of lake.layout.pois.filter((q) => q.x > -2000)) expect(back.known(p), p.id).toBe(true);
+    expect(back.known(lou)).toBe(true);
+    expect(back.known({ x: -2455, z: 50 })).toBe(false);
+    expect(back.known({ x: -3800, z: 100 })).toBe(false);
+    // Kept, and not done twice; a player whose chart has the garage keeps his mist.
+    expect(open([]).size).toBe(back.size);
+    values.clear();
+    open([]).visit(lou);
+    expect(open(['wheels']).size).toBe(1);
+  });
+
   it('prints opaque blank paper beyond the discovered trail, independent of the underlying terrain', () => {
     const terrain = vi.spyOn(world(), 'baseGround');
     const trip = new Exploration(world());
