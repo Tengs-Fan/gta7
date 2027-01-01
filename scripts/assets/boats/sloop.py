@@ -102,7 +102,6 @@ def build():
     zz = np.linspace(-3.9, FORE + 0.25, 12)
     zz0 = zz[0]
     c.grid(np.array([[(bx(z) - 0.005, float(h.sy(z)) - 0.02, z), (bx(z) + 0.015, float(h.sy(z)) + 0.19, z), (bx(z) + 0.06, float(h.sy(z)) + 0.215, z), (bx(z) + 0.15, float(h.sy(z)) + 0.195, z), (bx(z) + 0.24, float(h.sy(z)) - 0.01, z)] for z in zz]), flip=False)
-    c.grid(np.array([[(bx(z) - 0.005, float(h.sy(z)) - 0.02, z), (bx(z) + 0.015, float(h.sy(z)) + 0.19, z), (bx(z) + 0.06, float(h.sy(z)) + 0.215, z), (bx(z) + 0.15, float(h.sy(z)) + 0.195, z), (bx(z) + 0.24, float(h.sy(z)) - 0.01, z)] for z in zz]), flip=True)
     b.add(c)
     w = Part('chrome')
     for z, k in ((-2.45, 1.0),):
@@ -148,8 +147,8 @@ def build():
     for z, y_, x_ in ((-1.78, 2.14, 0.84), (-1.45, 2.16, 0.84), (-1.10, 2.06, 0.82), (-0.80, 1.86, 0.78), (-0.58, 1.60, 0.74)):
         a_ = np.linspace(0, math.pi / 2, 9)
         H.append([(x_ * math.sin(q) ** 0.55 if q > 0 else 0.0, 1.50 + (y_ - 1.50) * math.cos(q) ** 0.5, z) for q in a_])
-    hood.grid(np.array(H), flip=True)
-    hood.grid(np.array(H) * [0.985, 1, 1] - [0, 0.008, 0])
+    hood.grid(np.array(H))
+    hood.grid(np.array(H) * [0.985, 1, 1] - [0, 0.008, 0], flip=True)
     b.add(middle(hood))
     # ---- the helm: a pedestal, its wheel, a compass; a seat across the stern; the table's leaf -------------------------------------------------
     p = Part('white')

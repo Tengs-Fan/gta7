@@ -24,6 +24,9 @@ def build():
         G.append([(w(-0.004), sy - 0.03, z), (w(0.006), sy - 0.005, z), (w(0.03), sy + 0.004, z), (w(0.07), sy, z), (w(0.095), (sy * 2 + fl) / 3, z), (w(0.115), fl + 0.01, z), (w(0.13), fl, z)])
         F.append([(w(0.13) * q, fl, z) for q in (1, 0.8, 0.6, 0.4, 0.2, 0)])
     b.add(Part('white').grid(np.array(G), flip=True))
+    lip = Part('black')
+    lip.box((-0.02, 0.20, -L + 0.002), (float(h.sx(-L)) - 0.05, float(h.sy(-L)) + 0.002, -L + 0.022), 0.006)
+    b.add(lip)
     n = int(np.searchsorted(zs, 0.52))
     b.add(middle(Part('hypalon').grid(np.array(F)[:n + 1], flip=True)), middle(Part('white').grid(np.array(F)[n:], flip=True)))
     # The body from the seat's base forward over the engine to the nose.

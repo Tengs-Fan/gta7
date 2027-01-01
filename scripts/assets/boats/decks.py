@@ -50,7 +50,7 @@ def cockpit(b, h, aft, fore, floor, wall, deck='white', sole='nonSkid', lip=0.0,
             row = [(x_, y0 + (y_ - y0) * k if y_ > y0 else y_) for x_, y_ in row]
         G.append([(x_, y_, z) for x_, y_ in row])
         F.append([((fx - 0.05) * q, floor, z) for q in (1, 0.75, 0.5, 0.25, 0)])
-    b.add(Part(deck).grid(np.array(G), flip=True), middle(Part(sole).grid(np.array(F)[5:], flip=True)))
+    b.add(Part(deck).grid(np.array(G), flip=True), middle(Part(sole).grid(np.array(F)[4:], flip=True)))
     return lambda z: min(float(h.sx(z)) - wall, h.half(z, floor) - 0.08) - 0.05
 
 

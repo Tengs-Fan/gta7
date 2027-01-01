@@ -126,12 +126,14 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
   // thrust still swings the boat a little.
   const way = clamp(Math.abs(vF) / STEERAGE, 0, 1);
   const turnRate = s.boat?.turnRate ?? 0.8;
-  const yawTarget = -v.steer * turnRate * (way * Math.sign(vF || 1) + (1 - way) * PIVOT * (s.boat?.oars ? 1.6 : Math.max(throttle, brake)));
+  const yawTarget = -v.steer * turnRate * (way * Math.sign(vF || 1) + (1 - way) * (s.boat?.oars ? 0.48 : (s.boat?.pivot ?? PIVOT) * Math.max(throttle, brake)));
   v.angVel += (yawTarget - v.angVel) * Math.min(1, 2.5 * dt);
+  // (Under power only: brought in to a pier with the engine off, it stays where it touches.)
+  const pushing = throttle > 0.01 || (brake > 0.01 && vF < 0.1);
   v.heading = wrapAngle(v.heading + v.angVel * dt);
   if (hullBlocked(v, world, oldX, oldZ, oldH, oldX, oldZ, v.heading, draft)) {
     // Its stern or bow swings against the pier: whoever drives it fends off to the free side.
-    const side = v.driver ? [1, -1].find((k) => !hullBlocked(v, world, oldX, oldZ, oldH, oldX - fz * k * FEND * dt, oldZ + fx * k * FEND * dt, v.heading, draft)) : undefined;
+    const side = pushing ? [1, -1].find((k) => !hullBlocked(v, world, oldX, oldZ, oldH, oldX - fz * k * FEND * dt, oldZ + fx * k * FEND * dt, v.heading, draft)) : undefined;
     if (side === undefined) {
       v.heading = oldH;
       v.angVel = 0;
@@ -184,7 +186,7 @@ export function stepBoat(v: Vehicle, dt: number, host: VehiclePhysicsHost, throt
   if (meets(nx, nz)) {
     // Aground, or against a quay or a pier: it slides along it where it can, or stops there and can back off into deeper water.
     const sp = Math.hypot(v.vel.x, v.vel.z);
-    const turn = GLANCE.find((a) => !meets(v.pos.x + turnedX(v.vel, a) * dt, v.pos.z + turnedZ(v.vel, a) * dt));
+    const turn = !pushing ? undefined : GLANCE.find((a) => !meets(v.pos.x + turnedX(v.vel, a) * dt, v.pos.z + turnedZ(v.vel, a) * dt));
     const into = turn === undefined ? sp : sp * Math.abs(Math.sin(turn));
     if (into > 4) host.onVehicleImpact(v, null, into * 0.5, oldX + (v.vel.x / sp) * v.halfL, oldZ + (v.vel.z / sp) * v.halfL);
     if (turn === undefined) {

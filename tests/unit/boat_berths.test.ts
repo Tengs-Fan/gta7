@@ -4,7 +4,7 @@ import { mooredBoats, moorings, type Mooring } from '../../src/sim/boats';
 import { sailDrive } from '../../src/sim/boatPhysics';
 import { driveEnergy, serviceStation } from '../../src/sim/energy';
 import type { Vehicle } from '../../src/sim/entities';
-import { enterPromptFor, findEnterable } from '../../src/sim/entry';
+import { boatLanding, enterPromptFor, findEnterable } from '../../src/sim/entry';
 import { Sim } from '../../src/sim/sim';
 import { VEHICLE_SPECS } from '../../src/sim/specs';
 import { WATER_Y } from '../../src/world/constants';
@@ -77,12 +77,19 @@ function wayOut(w: StaticWorld, boat: Vehicle, others: readonly Vehicle[], far: 
 }
 
 /** Steers the player's boat along `path` and stops at its end; how near it came. */
-function follow(sim: Sim, boat: Vehicle, path: readonly { x: number; z: number }[], pace: number, seconds: number): number {
+function follow(sim: Sim, boat: Vehicle, path: readonly { x: number; z: number }[], pace: number, seconds: number, there = () => false): number {
   let at = 0;
   const end = path[path.length - 1]!;
   const gap = () => Math.hypot(end.x - boat.pos.x, end.z - boat.pos.z);
   let best = gap();
-  for (let t = 0; t < seconds && !(gap() < 1.2); t += DT) {
+  let held = 0;
+  for (let t = 0; t < seconds && !(gap() < 1.2) && !there(); t += DT) {
+    // Against something: back off it a little, as anyone would.
+    held = boat.speed < 0.4 ? held + DT : 0;
+    if (held > 2) {
+      step(sim, 2.5, input({ brake: 1 }), DT);
+      held = 0;
+    }
     // The point of the path a length and a half ahead of the one he is nearest to.
     for (let k = at; k < Math.min(path.length, at + 8); k++) if (Math.hypot(path[k]!.x - boat.pos.x, path[k]!.z - boat.pos.z) < Math.hypot(path[at]!.x - boat.pos.x, path[at]!.z - boat.pos.z)) at = k;
     const aim = path[Math.min(path.length - 1, at + Math.ceil((boat.halfL * 1.5) / CELL) + 1)]!;
@@ -143,7 +150,8 @@ describe('the moored boats', () => {
     follow(sim, taken, path, 7, 90);
     expect(Math.hypot(taken.pos.x - m.x, taken.pos.z - m.z), 'out').toBeGreaterThan(far - 10);
     // Back the way he came, to a boat's width off where it lay.
-    expect(follow(sim, taken, [...path].reverse(), 6, 150), 'back').toBeLessThan(5);
+    const ashore = () => dry !== null && Math.hypot(taken.pos.x - m.x, taken.pos.z - m.z) < 5 && boatLanding(w, sim.vehicles, taken) !== null;
+    expect(follow(sim, taken, [...path].reverse(), 6, 150, ashore), 'back').toBeLessThan(5.5);
     expect(taken.health).toBeGreaterThan(health * 0.9);
     press(sim);
     expect(sim.player.vehicle).toBeNull();

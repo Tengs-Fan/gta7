@@ -18,7 +18,7 @@ def build():
     b = Boat()
     h = Hull(8.4, 2.60, 0.55, (0.86, 1.28), math.radians(20), chine=0.84, transom=0.95, full=(2.3, 0.74), stem=0.95, rise=(0.45, 2.2, 0.85), rail=0.08)
     boot = lambda z: share(h, z, 0.10)
-    skin(b, h, [('black', 0, boot, 3), ('white', boot, 0.40, 4), ('navy', 0.40, 0.72, 5), ('white', 0.72, 1, 4)], bottom='black', stern=('white', 0))
+    skin(b, h, [('black', 0, boot, 3), ('paint', boot, 0.40, 4), ('navy', 0.40, 0.72, 5), ('paint', 0.72, 1, 4)], bottom='black', stern=('paint', 0))
     cockpit(b, h, AFT, FORE, FLOOR, WALL, n=22)
     deck = foredeck(b, h, FORE, 0.06, grip=(1.9, 3.5, lambda z: 0.03))
     # A bulkhead under the foredeck's edge, the consoles inside the house.

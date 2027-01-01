@@ -72,8 +72,9 @@ describe('Cedar Harbour speedboat', () => {
     clearOthers(sim);
     expect(pins(sim)).toHaveLength(1);
     sim.removeVehicle(boat);
-    step(sim, 0.1, behind(sim.player, {}, -Math.PI / 2));
     expect(pins(sim)).toHaveLength(0);
+    step(sim, 1, behind(sim.player, {}, -Math.PI / 2));
+    expect(sim.vehicles.filter((v) => v.kind === 'speedboat' && !v.removed)).toHaveLength(0);
     teleport(sim, CEDAR_PIER_HEAD.maxX + 5, CEDAR_LANDING.z);
     step(sim, 2, behind(sim.player, {}, Math.PI / 2));
     const boats = sim.vehicles.filter((v) => v.kind === 'speedboat' && !v.removed);
@@ -188,7 +189,7 @@ describe('Cedar Harbour speedboat', () => {
       expect(pins(mirror, slot.id)).toHaveLength(1);
       run(true);
       expect(slot.character.vehicle?.id).toBe(boat.id);
-      expect(pins(mirror, slot.id)).toHaveLength(0);
+      expect(mirror.vehicles.find((v) => v.id === boat.id)?.owner).toBe('none');
       run(true);
       expect(slot.character.state).toBe('normal');
       expect(pins(mirror, slot.id)).toHaveLength(1);

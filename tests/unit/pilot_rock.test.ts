@@ -104,12 +104,12 @@ describe('Pilot Rock', () => {
 
   it('lets a visitor board and leave the return dinghy on the timber without a stale anchor', () => {
     const sim = new Sim({ world: w, ambient: true, police: false, seed: 18 });
-    const anchor = () => collectBlips(sim, 0, 0, { map: true }).find(b => b.kind === 'pilotLaunch');
+    const anchor = () => collectBlips(sim, 0, 0, { map: true }).find(b => b.kind === 'berths' && Math.hypot(b.x - PILOT_DINGHY.x, b.z - PILOT_DINGHY.z) < 1);
     teleport(sim, PILOT_DINGHY.x, PILOT_DINGHY.z);
     step(sim, 1);
     const boat = mooredBoats(sim).find(v => v?.kind === 'dinghy' && v.pos.x < -3900);
     expect(boat?.owner).toBe('moored');
-    expect(anchor()).toMatchObject(PILOT_DINGHY);
+    expect(anchor()).toBeDefined();
     const swap = () => { step(sim, 1 / 60, input({ enterExit: true })); step(sim, 1.2); };
     swap();
     expect(sim.player.vehicle).toBe(boat);

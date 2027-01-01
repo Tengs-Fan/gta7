@@ -87,6 +87,8 @@ def build():
     # ---- inside: the dash right across, the helm at its left end, a door down to the cuddy, a seat's locker, a chart, two screens --------
     d = Part('white')
     d.box((0.30, FLOOR, 1.52), (h.half(NOSE, FLOOR) - 0.06, 1.22, NOSE - 0.05), 0.02)
+    d.box((0.24, FLOOR - 0.02, FORE - 0.03), (h.half(FORE, FLOOR) - 0.05, 0.90, FORE), 0.004)
+    d.box((0.24, 0.86, FORE - 0.03), (h.half(FORE, 0.86) - 0.04, 1.30, FORE), 0.004)
     d.box((0.30, 1.04, 1.52), (min(xw, float(h.sx(NOSE))) - 0.08, 1.22, NOSE - 0.05), 0.02)
     b.add(d)
     d = Part('teak')

@@ -8,8 +8,8 @@ import type { Objective } from '../activities';
 import type { Vehicle } from '../entities';
 import type { MissionCtx } from './runner';
 
-/** How far (m) a running engine is heard over their own: the Puffin's is not. */
-const HEARD: Readonly<Record<string, number>> = { speedboat: 180, dinghy: 0 };
+/** How far (m) a running engine is heard over their own: the Puffin's is not, nor oars. */
+const HEARD: Readonly<Record<string, number>> = { speedboat: 180, dinghy: 0, rowboat: 0, sloop: 60 };
 const HEARD_ELSE = 120;
 /** A boat under way so near (m) they make out without the light; one that lies still they do not. */
 const WAKE_SEEN = 22;
