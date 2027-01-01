@@ -2,7 +2,7 @@
 // deformation that crumples a door also carries its seams, handle, trim and mirror with it.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
+import { likeOf, VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { type Pt, topAt } from './vehicleGeometry';
 
 /** Atlas cells: rubber, satin metal, enamel registration plate, mirror. */
@@ -37,7 +37,7 @@ export function cabinSideX(x: number, y: number, height: number, halfWidth: numb
 }
 
 export function taperCabin(g: THREE.BufferGeometry, kind: VehicleKind): void {
-  if (kind === 'bus' || kind === 'van' || kind === 'swat') return;
+  if (kind === 'bus' || likeOf(kind) === 'van' || kind === 'swat') return;
   const s = VEHICLE_SPECS[kind];
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) p.setX(i, cabinSideX(p.getX(i), p.getY(i), s.height, s.width / 2));
@@ -49,7 +49,7 @@ export function taperCabin(g: THREE.BufferGeometry, kind: VehicleKind): void {
 export function sculptBody(g: THREE.BufferGeometry, kind: VehicleKind, profile: ExteriorProfile): THREE.BufferGeometry {
   const s = VEHICLE_SPECS[kind];
   // Tall commercial vehicles have vertical load-bearing sides; cars get a pressed sill and subtle beltline crown.
-  if (kind !== 'bus' && kind !== 'van' && kind !== 'swat' && kind !== 'pickup' && !s.bodyProfile?.straightSides) {
+  if (kind !== 'bus' && likeOf(kind) !== 'van' && kind !== 'swat' && likeOf(kind) !== 'pickup' && !s.bodyProfile?.straightSides) {
     const p = g.getAttribute('position');
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i);

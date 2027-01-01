@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DriverRadio } from './driverRadio';
-import type { VehicleKind } from '../sim/specs';
+import { likeOf, type VehicleKind } from '../sim/specs';
 import type { CabinLayout } from './vehicleView';
 import { carModel } from './vehicleModels';
 import { driverSeats } from './driverSeats';
@@ -11,7 +11,7 @@ const TYRE = 0x111216, EBONY = 0x1c1e23, SATIN = 0x656870;
 const BEZEL = 0x303139, CHROME = 0xabafb2;
 
 function cabinTrim(kind: VehicleKind) {
-  switch (kind) {
+  switch (likeOf(kind)) {
     case 'muscle': return { top: 0x2d2826, line: 0x8d5034, base: 0x452f27, rail: VENEER, lamp: 0xff8537 };
     case 'sports': return { top: 0x26272c, line: 0x353841, base: 0x202126, rail: CARBON, lamp: 0xed4935 };
     case 'taxi': return { top: 0x242629, line: 0x5b5447, base: 0x383530, rail: STEEL, lamp: 0xf3bf3f };
@@ -183,7 +183,8 @@ function rearTrim(g: Trim, trim: Finish, half: number, belt: number, floor: numb
 /** From a seat a few centimetres away the coarse outline of the exterior
  * blocks the bend. Pad the actual opening, with a lip under the header
  * and the door seals following the rake of the glass. */
-function pillars(g: Trim, layout: CabinLayout, trim: Finish, half: number, belt: number, kind: VehicleKind): void {
+function pillars(g: Trim, layout: CabinLayout, trim: Finish, half: number, belt: number, car: VehicleKind): void {
+  const kind = likeOf(car);
   const liner = kind === 'sports' || kind === 'police' ? 0x39393e : kind === 'compact' || kind === 'pickup' ? 0xa59887 : 0x837b71;
   const top = layout.glass[1]![0];
   const roof = layout.roof;
@@ -233,12 +234,13 @@ export class DriverDash {
     driverSeats(g, kind, layout, half, belt, trim.base);
     pillars(g, layout, trim, half, belt, kind);
     const rear = layout.glass[3]![0] - 0.04;
-    const floor = kind === 'sports' ? 0.105 : kind === 'muscle' ? 0.16 : kind === 'pickup' || kind === 'police' ? 0.3 : 0.2;
+    const look = likeOf(kind);
+    const floor = look === 'sports' ? 0.105 : look === 'muscle' ? 0.16 : look === 'pickup' || look === 'police' ? 0.3 : 0.2;
     const step = layout.frontZ + 0.36;
     g.box(0, floor - 0.045, (rear + foot) * 0.5, half * 2, 0.09, foot - rear + 0.22, TYRE);
     g.box(0, (layout.footwell + floor) / 2 - 0.021, (step + foot) / 2, half * 2, layout.footwell - floor, foot - step, EBONY, 0.035);
-    doors(g, trim, half, belt, floor, rear, foot - 0.071, kind === 'muscle');
-    rearTrim(g, trim, half, belt, floor, layout, kind === 'pickup');
+    doors(g, trim, half, belt, floor, rear, foot - 0.071, look === 'muscle');
+    rearTrim(g, trim, half, belt, floor, layout, look === 'pickup');
     const top = Math.max(w.y + 0.048, belt + 0.033);
     const z = at.z + 0.032;
     const edge = z - 0.112;

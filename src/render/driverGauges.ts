@@ -6,7 +6,7 @@ import { clamp01 } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { fullRange, LOW_ENERGY } from '../sim/energy';
 import { lampsLit } from '../sim/lamps';
-import { engineProfileOf, type VehicleKind } from '../sim/specs';
+import { likeOf, VEHICLE_SPECS, engineProfileOf, type VehicleKind } from '../sim/specs';
 import type { TurnSignals } from './vehicleSignals';
 
 interface Finish {
@@ -26,6 +26,9 @@ const sedan: Finish = {
   scale: 180, tach: 54, speed: 55, sweep: 124, ink: '#fff6dc', metal: '#d6c598',
   accent: '#e6c381', lcd: '#afffdb', pointer: '#ff6739', badge: 'V E L O R A',
 };
+/** The name on a car's dials. */
+const engraved = (car: VehicleKind): string => VEHICLE_SPECS[car].name.toUpperCase();
+
 const trim: Partial<Record<VehicleKind, Finish>> = {
   sedan,
   taxi: {
@@ -517,9 +520,14 @@ export class DriverGauges {
   private kmh = -1;
   private range = -1;
 
-  constructor(private readonly kind: VehicleKind) {
-    const f = trim[kind] ?? sedan;
-    const redline = engineProfileOf(kind).redlineRpm / 1000;
+  /** The kind whose dials it has (likeOf). */
+  private readonly kind: VehicleKind;
+
+  constructor(car: VehicleKind) {
+    const kind = this.kind = likeOf(car);
+    const own = trim[kind] ?? sedan;
+    const f = car === kind ? own : { ...own, badge: [...engraved(car)].join(' ') };
+    const redline = engineProfileOf(car).redlineRpm / 1000;
     const sweep = THREE.MathUtils.degToRad(f.sweep);
     this.rpm = { x: -43 - f.tach, y: -14, r: f.tach, sweep, max: Math.floor(redline) + 1, redline };
     this.speed = { x: 43 + f.speed, y: -14, r: f.speed, sweep, max: f.scale, redline: 0 };

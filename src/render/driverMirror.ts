@@ -1,7 +1,7 @@
 // Both door mirrors share one view. The face that is in sight gets the live image,
 // the other catches the sky until the driver turns to look at it.
 import * as THREE from 'three';
-import type { VehicleKind } from '../sim/specs';
+import { likeOf, type VehicleKind } from '../sim/specs';
 import { keepLights } from './localReflections';
 import { FINISH_UV } from './vehicleTextures';
 import type { VehicleView } from './vehicleView';
@@ -151,7 +151,7 @@ export class DriverMirror {
   private side = 0;
 
   constructor(kind: VehicleKind) {
-    const aspect = kind === 'pickup' ? 1.45 : 2;
+    const aspect = likeOf(kind) === 'pickup' ? 1.45 : 2;
     this.camera = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(0.6 / aspect)), aspect, 0.18, 135);
     for (const wing of this.wings) this.group.add(wing.mesh);
   }

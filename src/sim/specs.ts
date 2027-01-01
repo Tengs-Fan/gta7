@@ -32,7 +32,8 @@ export const DEFAULT_HORN: readonly [number, number] = [392, 494];
 export const GUN_PORT = { z0: -0.24, z1: -0.07, y0: 0.6, y1: 0.8 } as const;
 
 export type VehicleKind = 'compact' | 'sedan' | 'taxi' | 'sports' | 'muscle' | 'pickup' | 'van' | 'bus' | 'police' | 'swat' | 'ambulance' | 'firetruck' | 'sportbike' | 'scooter' | 'speedboat' | 'dinghy'
-  | 'tractor' | 'streetcar' | 'streetcarmid' | 'streetcarrear';
+  | 'tractor' | 'streetcar' | 'streetcarmid' | 'streetcarrear'
+  | 'classic' | 'hatch' | 'suv' | 'offroader' | 'landyacht' | 'electric' | 'supercar' | 'wagon' | 'boxtruck' | 'camper' | 'oldpickup';
 
 /**
  * The side profile of a kind whose view is drawn from data (render/vehicleView.ts profile()): points along the length
@@ -139,6 +140,8 @@ export interface VehicleSpec {
   boat?: BoatSpec;
   /** The share of its top speed it cruises at in traffic (0.6 for a kind without one). */
   cruise?: number;
+  /** An older kind whose cockpit, fittings and crash behaviour this one shares where it has none of its own (see likeOf). */
+  like?: VehicleKind;
 }
 
 /** `share` times each colour: one is picked at random, so a list's repeats are its weights. */
@@ -148,6 +151,10 @@ const STREET_COLORS = [...often(10, 0xeeeeee), ...often(8, 0x1c1c1c), ...often(6
 const CIVIL_COLORS = [0xb03a2e, 0x1f618d, 0x117a65, 0xd4ac0d, 0x6c3483, 0xca6f1e, 0x2e4053, 0x922b21, 0xa9cce3, 0x186a3b, ...STREET_COLORS];
 /** Small cars come in yellow more than others do (one is on the docks' export list). */
 const COMPACT_COLORS = [0xb03a2e, 0x1f618d, 0x117a65, ...often(3, 0xd4ac0d), 0x2e4053, 0x922b21, 0xa9cce3, 0x186a3b, ...STREET_COLORS];
+/** Sixties and seventies enamel. */
+const CLASSIC_COLORS = [0x8e2019, 0x1d3f63, 0x23512f, 0xe7dfc8, 0x1c1c1c, 0xc9761e, 0x6fa6a8, 0xb9a26b];
+const YACHT_COLORS = [0x6d2a2c, 0xd8cba6, 0x24331f, 0x1c1c1c, 0x7d5a36, 0xcfd5d6, 0x33506b];
+const WORK_COLORS = [...often(6, 0xf2f3f4), ...often(2, 0xd5d8dc), 0x2f5f8c, 0xc7a13a];
 
 export const VEHICLE_SPECS: Readonly<Record<VehicleKind, VehicleSpec>> = {
   compact: { kind: 'compact', name: 'Pipsqueak', length: 3.8, width: 1.75, height: 1.45, mass: 950, accel: 9.5, maxSpeed: 37, reverseSpeed: 9, brake: 17, grip: 21, steer: 0.62, health: 700, seats: 2, colors: COMPACT_COLORS, police: false, value: 9000, durability: 1.1, rollGain: 1, pitchGain: 1, class: 'car', engine: { cylinders: 3, idleRpm: 900, redlineRpm: 6500, brightness: 0.65, roughness: 0.35, loudness: -3, horn: [466, 587] } },
@@ -156,6 +163,17 @@ export const VEHICLE_SPECS: Readonly<Record<VehicleKind, VehicleSpec>> = {
   sports: { kind: 'sports', name: 'Nightjar GT', length: 4.5, width: 2.0, height: 1.18, mass: 1300, accel: 15.5, maxSpeed: 60, reverseSpeed: 11, brake: 21, grip: 27, steer: 0.56, health: 800, seats: 2, colors: [0xc0392b, 0xf1c40f, 0x1c1c1c, 0xffffff, 0x2874a6, 0x27ae60, 0xe67e22], police: false, value: 140000, durability: 1.3, rollGain: 0.6, pitchGain: 0.6, class: 'car', engine: { cylinders: 6, idleRpm: 900, redlineRpm: 8500, brightness: 0.85, roughness: 0.08, loudness: 0, horn: [440, 554] } },
   muscle: { kind: 'muscle', name: 'Thunderhoof', length: 4.9, width: 2.0, height: 1.35, mass: 1650, accel: 13.5, maxSpeed: 54, reverseSpeed: 11, brake: 18, grip: 20, steer: 0.58, health: 1000, seats: 2, colors: [0x922b21, 0x1a5276, 0x1c1c1c, 0xd35400, 0xf7f9f9, 0x145a32], police: false, value: 45000, durability: 0.95, rollGain: 0.9, pitchGain: 0.9, class: 'car', engine: { cylinders: 8, idleRpm: 700, redlineRpm: 6000, brightness: 0.55, roughness: 0.3, loudness: 1, horn: [349, 440], uneven: true } },
   pickup: { kind: 'pickup', name: 'Dustrunner', length: 5.3, width: 2.1, height: 1.85, mass: 2100, accel: 9.5, maxSpeed: 40, reverseSpeed: 9, brake: 16, grip: 20, steer: 0.58, health: 1300, seats: 2, colors: CIVIL_COLORS, police: false, value: 26000, durability: 0.75, rollGain: 1.6, pitchGain: 1.3, class: 'car', engine: { cylinders: 8, idleRpm: 650, redlineRpm: 5200, brightness: 0.4, roughness: 0.22, loudness: 0.5, horn: [330, 415] } },
+  classic: { kind: 'classic', name: 'Ironwood', length: 4.8, width: 1.9, height: 1.32, mass: 1480, accel: 13, maxSpeed: 52, reverseSpeed: 10, brake: 15, grip: 18, steer: 0.58, health: 1050, seats: 2, colors: CLASSIC_COLORS, police: false, value: 68000, durability: 0.9, rollGain: 1.35, pitchGain: 1.3, class: 'car', like: 'muscle', engine: { cylinders: 8, idleRpm: 680, redlineRpm: 5600, brightness: 0.48, roughness: 0.4, loudness: 1.5, horn: [330, 415], uneven: true } },
+  hatch: { kind: 'hatch', name: 'Frelon RS', length: 4.1, width: 1.84, height: 1.37, mass: 1180, accel: 12.5, maxSpeed: 49, reverseSpeed: 10, brake: 19, grip: 25, steer: 0.62, health: 780, seats: 2, colors: [0xeeeeee, 0x1c1c1c, 0x2b6cb0, 0xc0392b, 0xe0a526, 0x4f9d5b, 0x8d9499, 0x6c3483], police: false, value: 31000, durability: 1.1, rollGain: 0.6, pitchGain: 0.7, class: 'car', like: 'compact', engine: { cylinders: 4, idleRpm: 950, redlineRpm: 7400, brightness: 0.8, roughness: 0.22, loudness: 0, horn: [440, 554] } },
+  suv: { kind: 'suv', name: 'Boréal', length: 5.1, width: 2.05, height: 1.83, mass: 2250, accel: 10.5, maxSpeed: 44, reverseSpeed: 9, brake: 17, grip: 20, steer: 0.58, health: 1250, seats: 4, colors: STREET_COLORS.concat([0x1f3a5f, 0x5b2327, 0x39493d]), police: false, value: 52000, durability: 0.8, rollGain: 1.5, pitchGain: 1.25, class: 'car', like: 'sedan', engine: { cylinders: 6, idleRpm: 700, redlineRpm: 6000, brightness: 0.42, roughness: 0.1, loudness: -0.5, horn: [349, 440] }, firingRows: [0.02, -0.16] },
+  offroader: { kind: 'offroader', name: 'Caribou', length: 4.3, width: 1.95, height: 1.96, mass: 2050, accel: 9.5, maxSpeed: 39, reverseSpeed: 9, brake: 16, grip: 22, steer: 0.62, health: 1400, seats: 4, colors: [0x5a6344, 0xc2b280, 0x2f3b40, 0xeeeeee, 0x8b4a2b, 0x1c1c1c, 0x35566b], police: false, value: 39000, durability: 0.65, rollGain: 1.7, pitchGain: 1.4, class: 'car', like: 'pickup', engine: { cylinders: 6, idleRpm: 650, redlineRpm: 4600, brightness: 0.38, roughness: 0.3, loudness: 0.5, horn: [330, 415], diesel: true }, firingRows: [0.02, -0.16] },
+  landyacht: { kind: 'landyacht', name: 'Châtelaine', length: 5.75, width: 2.04, height: 1.42, mass: 2150, accel: 8.5, maxSpeed: 42, reverseSpeed: 9, brake: 13, grip: 16, steer: 0.56, health: 1300, seats: 4, colors: YACHT_COLORS, police: false, value: 34000, durability: 0.7, rollGain: 2, pitchGain: 1.9, class: 'car', like: 'sedan', cruise: 0.5, engine: { cylinders: 8, idleRpm: 560, redlineRpm: 4600, brightness: 0.3, roughness: 0.2, loudness: 0, horn: [277, 349], uneven: true }, firingRows: [0.01, -0.15] },
+  electric: { kind: 'electric', name: 'Voltaire', length: 4.85, width: 1.93, height: 1.43, mass: 1980, accel: 15, maxSpeed: 53, reverseSpeed: 10, brake: 19, grip: 23, steer: 0.6, health: 950, seats: 4, colors: [...often(4, 0xeeeeee), ...often(3, 0x24282c), ...often(2, 0x9aa1a6), 0x274b75, 0x8f1f24, 0x3c5a50], police: false, value: 61000, durability: 1, rollGain: 0.7, pitchGain: 0.8, class: 'car', like: 'sedan', engine: { cylinders: 4, idleRpm: 800, redlineRpm: 6500, brightness: 0.5, roughness: 0.1, loudness: -3, horn: [415, 523] }, firingRows: [0.02, -0.135] },
+  supercar: { kind: 'supercar', name: 'Foudre', length: 4.55, width: 2.06, height: 1.13, mass: 1380, accel: 18, maxSpeed: 66, reverseSpeed: 11, brake: 24, grip: 30, steer: 0.55, health: 820, seats: 2, colors: [0xd35400, 0x9acd32, 0xf1c40f, 0xeeeeee, 0x1c1c1c, 0x1f6fb2, 0xb01e28], police: false, value: 320000, durability: 1.35, rollGain: 0.45, pitchGain: 0.45, class: 'car', like: 'sports', engine: { cylinders: 10, idleRpm: 1000, redlineRpm: 8900, brightness: 0.95, roughness: 0.06, loudness: 1, horn: [466, 587] } },
+  wagon: { kind: 'wagon', name: 'Laurentide', length: 4.95, width: 1.9, height: 1.47, mass: 1560, accel: 10, maxSpeed: 43, reverseSpeed: 10, brake: 17, grip: 21, steer: 0.6, health: 950, seats: 4, colors: [...STREET_COLORS, 0x1f4a6d, 0x1f4a6d, 0x3a4d3c, 0x6b1f24, 0x8a7350], police: false, value: 24000, durability: 0.95, rollGain: 1.1, pitchGain: 1.1, class: 'car', like: 'sedan', engine: { cylinders: 5, idleRpm: 760, redlineRpm: 6200, brightness: 0.45, roughness: 0.18, loudness: -1, horn: [370, 466] }, firingRows: [0.02, -0.135] },
+  boxtruck: { kind: 'boxtruck', name: 'Portage', length: 6.6, width: 2.3, height: 3.0, mass: 4600, accel: 7, maxSpeed: 31, reverseSpeed: 7, brake: 13, grip: 17, steer: 0.56, health: 2000, seats: 2, colors: WORK_COLORS, police: false, value: 38000, durability: 0.55, rollGain: 1.7, pitchGain: 1.4, class: 'car', like: 'van', engine: { cylinders: 6, idleRpm: 580, redlineRpm: 3000, brightness: 0.32, roughness: 0.3, loudness: 1, horn: [262, 330], diesel: true }, firingRows: [0.283, 0.283] },
+  camper: { kind: 'camper', name: 'Vagabond', length: 5.1, width: 2.1, height: 2.76, mass: 2900, accel: 7.5, maxSpeed: 33, reverseSpeed: 8, brake: 14, grip: 17, steer: 0.58, health: 1400, seats: 2, colors: [0xf2efe6, 0xf2efe6, 0xe5d9b8, 0x9db6bd, 0xd5d8dc], police: false, value: 47000, durability: 0.8, rollGain: 1.9, pitchGain: 1.5, class: 'car', like: 'van', cruise: 0.52, engine: { cylinders: 4, idleRpm: 620, redlineRpm: 3600, brightness: 0.35, roughness: 0.32, loudness: -0.5, horn: [330, 392], diesel: true }, firingRows: [0.24, 0.24] },
+  oldpickup: { kind: 'oldpickup', name: 'Habitant', length: 4.95, width: 1.95, height: 1.78, mass: 1700, accel: 8.5, maxSpeed: 36, reverseSpeed: 8, brake: 13, grip: 18, steer: 0.58, health: 1250, seats: 2, colors: [0x6f8f86, 0x8a2f25, 0xd9ceb0, 0x2f4d3a, 0x45617c, 0xb5813a], police: false, value: 28000, durability: 0.7, rollGain: 1.8, pitchGain: 1.5, class: 'car', like: 'pickup', cruise: 0.52, engine: { cylinders: 6, idleRpm: 600, redlineRpm: 4200, brightness: 0.34, roughness: 0.42, loudness: 0.5, horn: [294, 370] } },
   // Les Collines County's farm tractor: slow, heavy and sure-footed, a narrow hood and cab between big rear wheels.
   tractor: {
     kind: 'tractor', name: 'Haymaker', length: 4.2, width: 2.3, height: 2.9, mass: 4200, accel: 5, maxSpeed: 12, reverseSpeed: 4, brake: 12, grip: 26, steer: 0.62, health: 2200, seats: 1, colors: [0xa4473b, 0x4f86c6, 0xc4762e], police: false, value: 32000, durability: 0.5, rollGain: 0.4, pitchGain: 0.8, class: 'car', cruise: 0.9,
@@ -255,6 +273,11 @@ function vehicleSpecOf(kind: VehicleKind): VehicleSpec | undefined {
   return (VEHICLE_SPECS as Readonly<Partial<Record<VehicleKind, VehicleSpec>>>)[kind];
 }
 
+/** The older kind `kind` is treated as where it has no look or behaviour of its own (VehicleSpec.like); mostly itself. */
+export function likeOf(kind: VehicleKind): VehicleKind {
+  return vehicleSpecOf(kind)?.like ?? kind;
+}
+
 /** The engine voice of a vehicle kind (DEFAULT_ENGINE_PROFILE if its spec has none). */
 export function engineProfileOf(kind: VehicleKind): EngineProfile {
   return vehicleSpecOf(kind)?.engine ?? DEFAULT_ENGINE_PROFILE;
@@ -322,6 +345,63 @@ export function countryKind(kind: VehicleKind, x: number, z: number): VehicleKin
 }
 
 const COUNTRY_SALT = 0x1a5c;
+
+/** Where and when a car turns up, for streetKind. */
+export interface StreetScene {
+  /** The world's district there ('beach' and 'sea' too). */
+  district: string;
+  hours: number;
+  day: number;
+}
+
+/** Every seventh day on the sim's calendar, which starts on a Monday. */
+export const isSunday = (day: number): boolean => day % 7 === 0;
+
+/**
+ * What else a car drawn from the mixes may come as: kinds and their share (in 1000) on a plain street at noon, and by how
+ * much a place or an hour multiplies it. The rest stay the kind drawn.
+ */
+const STAND_INS: Readonly<Partial<Record<VehicleKind, ReadonlyArray<readonly [VehicleKind, number, (s: StreetScene, county: boolean) => number]>>>> = {
+  sedan: [
+    ['suv', 170, (s) => (s.district === 'hillcrest' ? 1.7 : s.district === 'docks' ? 0.6 : 1)],
+    ['wagon', 110, (s, county) => (county || s.district === 'hillcrest' || s.district === 'westside' ? 1.5 : s.district === 'downtown' ? 0.6 : 1)],
+    ['electric', 110, (s, county) => (county || s.district === 'docks' || s.district === 'southgate' ? 0.4 : s.district === 'downtown' && office(s) ? 2.2 : 1)],
+    ['landyacht', 30, (s) => (isSunday(s.day) ? 4 : s.district === 'southgate' || s.district === 'westside' ? 2 : 1)],
+  ],
+  compact: [['hatch', 300, (s) => (s.hours >= 20 || s.hours < 4 ? 1.5 : s.district === 'downtown' && office(s) ? 0.7 : 1)]],
+  muscle: [['classic', 330, (s) => (isSunday(s.day) ? 2.3 : 1)]],
+  sports: [['supercar', 260, (s) => (s.district === 'downtown' || s.district === 'beachfront' || s.district === 'hillcrest' ? 1.6 : s.district === 'docks' ? 0 : 1)]],
+  pickup: [
+    ['offroader', 230, (s, county) => (county ? 1.9 : s.district === 'beachfront' ? 1.6 : s.district === 'docks' ? 0.5 : 1)],
+    ['oldpickup', 90, (s, county) => (county ? 2.6 : isSunday(s.day) ? 2 : 1)],
+  ],
+  van: [
+    ['boxtruck', 300, (s, county) => (isSunday(s.day) || s.hours < 5 || s.hours >= 21 ? 0.4 : county ? 0.5 : s.district === 'docks' || s.district === 'southgate' ? 2 : 1)],
+    ['camper', 90, (s, county) => (county || s.district === 'beachfront' ? 3.2 : isSunday(s.day) ? 2 : s.district === 'docks' ? 0 : 1)],
+  ],
+};
+
+/** Office hours on a working day. */
+const office = (s: StreetScene): boolean => !isSunday(s.day) && s.hours >= 7.5 && s.hours < 18.5;
+const STREET_SALT = 0x5ca1;
+
+/**
+ * The kind a traffic spawn or a parked car of `kind` at (x, z) takes in this district at this hour (STAND_INS): electric
+ * saloons downtown in office hours, box trucks at the docks, off-roaders and campers in the county, old cars on Sundays.
+ * Picked by a hash of the place, like trafficBike, so the sim's random stream stays as it was.
+ */
+export function streetKind(kind: VehicleKind, x: number, z: number, scene: StreetScene): VehicleKind {
+  const list = STAND_INS[kind];
+  if (!list) return kind;
+  const county = rectContains(COUNTY_BOUNDS, x, z);
+  let r = mix32(((Math.imul(Math.round(x * 8) | 0, 0x9e3779b1) + Math.imul(Math.round(z * 8) | 0, 0x85ebca77)) | 0) ^ STREET_SALT) % 1000;
+  for (const [k, share, times] of list) {
+    const w = share * times(scene, county);
+    if (r < w) return k;
+    r -= w;
+  }
+  return kind;
+}
 
 export const PARKED_MIX: ReadonlyArray<readonly [VehicleKind, number]> = [
   ['sedan', 30],

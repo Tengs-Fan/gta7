@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GUN_PORT, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
+import { likeOf, GUN_PORT, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
 import { canvas, toTexture } from './textures/misc';
 import { alloyGeometry, TYRE_CAP } from './vehicleDetails';
 import { addPanel, type GeoBuilder, type Pt, topAt } from './vehicleGeometry';
@@ -25,7 +25,7 @@ import { addPanel, type GeoBuilder, type Pt, topAt } from './vehicleGeometry';
 export type RimKind = 'alloy' | 'twin' | 'mag' | 'hubcap' | 'steel' | 'tractor';
 
 export function rimKindOf(kind: VehicleKind): RimKind {
-  switch (kind) {
+  switch (likeOf(kind)) {
     case 'sports':
       return 'twin';
     case 'muscle':
@@ -57,7 +57,7 @@ export function paintedRim(kind: VehicleKind): boolean {
 }
 
 /** The kinds whose rear wheels are twinned (duals) on High: the heavy vehicles. */
-export const DUAL_REAR: ReadonlySet<VehicleKind> = new Set(['bus', 'firetruck', 'ambulance', 'swat']);
+export const DUAL_REAR: ReadonlySet<VehicleKind> = new Set(['bus', 'firetruck', 'ambulance', 'swat', 'boxtruck']);
 /** How far inboard of the outer rear tyre a dual's inner one turns (m): a tyre's breadth and a 3 cm gap. */
 export const DUAL_OFFSET = 0.26;
 

@@ -345,6 +345,7 @@ If a later round finds them wanting, emptying `STOP_SIGNS` gives every junction 
 
 **The county's traffic.**
 In the county (`COUNTY_BOUNDS`) the traffic is 0.4 of the city's, and `countryKind` turns half the sedans into pickups, the taxis into Haymaker tractors, the buses into pickups and the sports cars into muscle cars, by a hash of the place after the draw, as `trafficBike` does, so the sim's random stream and every city kind stay as they were; parked bays take the same remap by place.
+After that, `streetKind` swaps some of each kind for one of the added cars by the place, the district, the hour and the day, in the county as in the city, without a draw: electric saloons downtown in office hours, box trucks at the docks and hardly any at night or on a Sunday, off-roaders, campers and old pickups in the county, hatchbacks late in the evening, and sixties coupés and land yachts on Sundays (every seventh day).
 A tractor cruises at 0.9 of its 12 m/s, and the traffic behind it queues and honks, since a driver overtakes only what holds it under 3 m/s.
 The open fields hide little, so for a fast player on a county road the spawner adds spans on the oncoming lanes along his road: 120-220 m ahead, which spawn only where something hides them, and 330-420 m ahead, beyond the 320 m the never-pop-in rule looks.
 At most two cars come his way from them at a time, and a car coming his way on a county lane is kept within 520 m whether he sees it or not.

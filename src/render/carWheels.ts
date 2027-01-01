@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TYRE_SIDEWALL, TYRE_TREAD } from './vehicleDetails';
-import type { VehicleKind } from '../sim/specs';
+import { likeOf, type VehicleKind } from '../sim/specs';
 
 /** A rim's look: how many spokes, how wide at the hub and the lip (share of the rim's radius), split in pairs or not. */
 interface RimStyle {
@@ -24,6 +24,8 @@ interface RimStyle {
   readonly caliper?: readonly [number, number, number];
   /** Pressed steel with a cap in place of cast spokes. */
   readonly steel?: boolean;
+  /** A white band round the tyre's wall. */
+  readonly whitewall?: boolean;
 }
 
 const STYLES: Readonly<Partial<Record<VehicleKind, RimStyle>>> = {
@@ -35,6 +37,37 @@ const STYLES: Readonly<Partial<Record<VehicleKind, RimStyle>>> = {
   muscle: { spokes: 5, hub: 0.17, lip: 0.15, split: 0, face: 0.32, side: 0.1, edge: 0.9, size: 0.73, caliper: [0.62, 0.03, 0.02] },
   pickup: { spokes: 6, hub: 0.13, lip: 0.17, split: 0, face: 0.8, side: 0.2, size: 0.62 },
   van: { spokes: 12, hub: 0.07, lip: 0.08, split: 0, face: 0.5, side: 0.2, size: 0.64, steel: true },
+  classic: { spokes: 5, hub: 0.2, lip: 0.12, split: 0, face: 0.3, side: 0.12, edge: 1, size: 0.64 },
+  hatch: { spokes: 10, hub: 0.075, lip: 0.045, split: 0, face: 0.2, side: 0.07, edge: 0.55, size: 0.77, caliper: [0.62, 0.03, 0.02] },
+  suv: { spokes: 6, hub: 0.08, lip: 0.065, split: 0.13, face: 0.9, side: 0.2, size: 0.71 },
+  offroader: { spokes: 8, hub: 0.12, lip: 0.17, split: 0, face: 0.16, side: 0.06, edge: 0.24, size: 0.55, steel: true },
+  landyacht: { spokes: 30, hub: 0.03, lip: 0.035, split: 0, face: 1, side: 0.3, size: 0.62, steel: true, whitewall: true },
+  electric: { spokes: 5, hub: 0.13, lip: 0.3, split: 0, face: 0.5, side: 0.12, edge: 0.85, size: 0.75 },
+  supercar: { spokes: 5, hub: 0.07, lip: 0.045, split: 0.21, face: 0.14, side: 0.05, edge: 0.28, size: 0.79, caliper: [0.75, 0.42, 0.02] },
+  wagon: { spokes: 7, hub: 0.1, lip: 0.11, split: 0, face: 0.85, side: 0.2, size: 0.69 },
+  camper: { spokes: 12, hub: 0.07, lip: 0.08, split: 0, face: 0.75, side: 0.2, size: 0.64, steel: true },
+  oldpickup: { spokes: 16, hub: 0.06, lip: 0.05, split: 0, face: 0.85, side: 0.3, size: 0.6, steel: true, whitewall: true },
+};
+
+/** The other wheels a kind comes with (carTrim.ts trimOf picks one): the first choice is its STYLES entry. */
+const CHOICES: Readonly<Partial<Record<VehicleKind, readonly RimStyle[]>>> = {
+  sedan: [
+    { spokes: 10, hub: 0.075, lip: 0.06, split: 0, face: 0.34, side: 0.1, edge: 0.8, size: 0.71 },
+    { spokes: 14, hub: 0.07, lip: 0.085, split: 0, face: 0.66, side: 0.26, size: 0.64, steel: true },
+  ],
+  compact: [
+    { spokes: 8, hub: 0.09, lip: 0.08, split: 0, face: 0.32, side: 0.1, edge: 0.6, size: 0.7 },
+    { spokes: 11, hub: 0.08, lip: 0.1, split: 0, face: 0.6, side: 0.26, size: 0.63, steel: true },
+  ],
+  hatch: [{ spokes: 7, hub: 0.11, lip: 0.07, split: 0, face: 0.95, side: 0.25, size: 0.76, caliper: [0.05, 0.16, 0.5] }],
+  suv: [{ spokes: 10, hub: 0.07, lip: 0.07, split: 0, face: 0.2, side: 0.07, edge: 0.3, size: 0.73 }],
+  wagon: [{ spokes: 5, hub: 0.12, lip: 0.15, split: 0, face: 0.45, side: 0.14, edge: 0.75, size: 0.68 }],
+  taxi: [{ spokes: 16, hub: 0.06, lip: 0.055, split: 0, face: 0.1, side: 0.05, edge: 0.16, size: 0.6, steel: true }],
+  muscle: [{ spokes: 10, hub: 0.07, lip: 0.05, split: 0, face: 0.9, side: 0.2, size: 0.74, caliper: [0.05, 0.05, 0.05] }],
+  sports: [{ spokes: 10, hub: 0.06, lip: 0.045, split: 0, face: 0.85, side: 0.2, size: 0.77, caliper: [0.75, 0.42, 0.02] }],
+  supercar: [{ spokes: 10, hub: 0.055, lip: 0.035, split: 0.07, face: 0.5, side: 0.12, edge: 0.7, size: 0.79, caliper: [0.05, 0.05, 0.05] }],
+  classic: [{ spokes: 24, hub: 0.035, lip: 0.035, split: 0, face: 0.9, side: 0.3, size: 0.62, steel: true, whitewall: true }],
+  pickup: [{ spokes: 8, hub: 0.12, lip: 0.14, split: 0, face: 0.16, side: 0.06, edge: 0.22, size: 0.58, steel: true }],
 };
 
 /** A lorry's wheel: a disc set deep in the rim, hand holes through its cone, a ring of nuts round the hub that stands out of it. */
@@ -52,12 +85,16 @@ const TRUCKS: Readonly<Partial<Record<VehicleKind, TruckStyle>>> = {
   bus: { nuts: 10, holes: 10, face: 0.72, metal: 0.9, size: 0.57 },
   firetruck: { nuts: 10, holes: 10, face: 0.95, metal: 1, size: 0.57 },
   ambulance: { nuts: 8, holes: 8, face: 0.85, metal: 0.6, size: 0.57 },
+  boxtruck: { nuts: 6, holes: 6, face: 0.9, metal: 0.55, size: 0.57 },
   swat: { nuts: 8, holes: 8, face: 0.1, metal: 0.22, size: 0.54 },
 };
 
 const PLAIN: RimStyle = { spokes: 10, hub: 0.08, lip: 0.09, split: 0, face: 0.55, side: 0.2, size: 0.62, steel: true };
 
-const styleOf = (kind: VehicleKind): RimStyle => STYLES[kind] ?? PLAIN;
+const styleOf = (kind: VehicleKind, choice = 0): RimStyle => (choice > 0 ? CHOICES[kind]?.[choice - 1] : undefined) ?? STYLES[kind] ?? PLAIN;
+
+/** How many wheels a kind can come with. */
+export const wheelChoices = (kind: VehicleKind): number => 1 + (CHOICES[kind]?.length ?? 0);
 
 /** How far in from the wheel's middle the brake disc stands (m): seen between the spokes, it is what gives a rim its depth. */
 const DEEP = 0.03;
@@ -80,17 +117,20 @@ function turned(section: ReadonlyArray<readonly [number, number, number]>, segme
 }
 
 /** A tyre `radius` across its tread for a kind's rim: open in the middle. `far`: a light one. */
-export function carTyre(radius: number, kind: VehicleKind, far: boolean): THREE.BufferGeometry {
+export function carTyre(radius: number, kind: VehicleKind, far: boolean, choice = 0): THREE.BufferGeometry {
   const w = CAR_TYRE_HALF;
-  const rim = radius * (TRUCKS[kind] ?? styleOf(kind)).size;
+  const style = TRUCKS[kind] ?? styleOf(kind, choice);
+  const rim = radius * style.size;
+  const white = 'whitewall' in style && style.whitewall === true;
   const T = TYRE_TREAD;
   const S = WALL;
   const h = radius - rim;
+  const band = (s: number): Array<[number, number, number]> => [[rim + h * 0.18, s * (w - 0.002), S], [rim + h * 0.185, s * (w - 0.002), 0.72], [rim + h * 0.42, s * w, 0.72], [rim + h * 0.425, s * w, S]];
   const wall = (s: number): Array<[number, number, number]> =>
     far
-      ? [[rim - 0.004, s * (w - 0.014), S], [rim + h * 0.5, s * w, S], [radius - 0.012, s * (w - 0.016), T]]
+      ? [[rim - 0.004, s * (w - 0.014), S], ...(white ? band(s) : []), [rim + h * 0.5, s * w, S], [radius - 0.012, s * (w - 0.016), T]]
       : [
-          [rim - 0.006, s * (w - 0.03), S], [rim - 0.002, s * (w - 0.012), S * 0.7], [rim + h * 0.12, s * (w - 0.007), S * 0.8], [rim + h * 0.16, s * (w - 0.003), S], [rim + h * 0.45, s * w, S],
+          [rim - 0.006, s * (w - 0.03), S], [rim - 0.002, s * (w - 0.012), S * 0.7], [rim + h * 0.12, s * (w - 0.007), S * 0.8], [rim + h * 0.16, s * (w - 0.003), S], ...(white ? band(s) : []), [rim + h * 0.45, s * w, S],
           [rim + h * 0.62, s * (w - 0.001), S * 1.15], [rim + h * 0.66, s * (w - 0.004), S * 0.8], [rim + h * 0.84, s * (w - 0.009), T * 1.6], [radius - 0.006, s * (w - 0.022), T],
         ];
   const groove = (x: number): Array<[number, number, number]> => [[radius, x - 0.007, T], [radius - 0.007, x - 0.005, T * 0.3], [radius - 0.007, x + 0.005, T * 0.3], [radius, x + 0.007, T]];
@@ -158,10 +198,10 @@ const tinted = (g: THREE.BufferGeometry, r: number, gg = r, b = r): THREE.Buffer
 };
 
 /** The rim of a `kind` whose tyre is `radius` across, its outer face on +x. `far`: a light one. */
-export function carRim(radius: number, kind: VehicleKind, far: boolean, electric = false): THREE.BufferGeometry {
+export function carRim(radius: number, kind: VehicleKind, far: boolean, electric = false, choice = 0): THREE.BufferGeometry {
   const truck = TRUCKS[kind];
   if (truck) return truckRim(radius * truck.size, truck, far);
-  const st = styleOf(kind);
+  const st = styleOf(kind, choice);
   const R = radius * st.size;
   const w = CAR_TYRE_HALF;
   const seg = far ? 16 : 40;
@@ -196,9 +236,10 @@ export function carRim(radius: number, kind: VehicleKind, far: boolean, electric
   const faceX = (t: number): number => lip - 0.006 - dish * (1 - t) * (1 - t) - (electric ? 0.001 : t > 0.9 ? 0 : 0.004);
   // Broad swept inserts fill the same barrel on the electric variants.
   // Keep the model's spoke count and cut a bright bevel into one edge.
-  const sweep = kind === 'sports' ? 0.85 : kind === 'compact' ? 0.25 : 0.58;
-  const width = kind === 'sports' ? 0.56 : kind === 'compact' ? 0.84 : 0.73;
-  const graphite = kind === 'compact' ? 0.24 : kind === 'sports' ? 0.08 : 0.13;
+  const look = likeOf(kind);
+  const sweep = look === 'sports' ? 0.85 : look === 'compact' ? 0.25 : 0.58;
+  const width = look === 'sports' ? 0.56 : look === 'compact' ? 0.84 : 0.73;
+  const graphite = look === 'compact' ? 0.24 : look === 'sports' ? 0.08 : 0.13;
   const arms = !electric && st.split > 0 ? [-1, 1] : [0];
   for (let k = 0; k < st.spokes; k++) {
     for (const arm of arms) {

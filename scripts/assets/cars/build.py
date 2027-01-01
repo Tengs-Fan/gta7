@@ -8,11 +8,13 @@ import numpy as np
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bodies  # noqa: E402
+import more  # noqa: E402
+import trucks  # noqa: E402
 import service  # noqa: E402
 import streetcar  # noqa: E402
 from carkit import smooth_line  # noqa: E402
 
-KINDS = {**bodies.KINDS, **service.KINDS, **streetcar.KINDS}
+KINDS = {**bodies.KINDS, **service.KINDS, **streetcar.KINDS, **more.KINDS, **trucks.KINDS}
 
 args = sys.argv[sys.argv.index('--') + 1:]
 out, kinds = args[0], args[1].split(',')
@@ -70,6 +72,8 @@ def panels(c):
         side = thin(np.array(smooth_line(c.boot_side)))[::-1]
         out['boot'] = {'side': places(side), 'edge': places([(0, c.boot_foot)]), 'hinge': places([float(c.top(side[-1][1])), side[-1][1]])}
     for name, line, end in (('front', c.bumper_f, 1), ('rear', c.bumper_r, -1)):
+        if not line:
+            continue
         line = [*(nose_line(c, line[0][0]) if end > 0 else []), *thin(np.array(smooth_line(line)))]
         pts = [c.end_at(end, a, b) for a, b in line]
         out[name] = places([p for p in pts if np.isfinite(p).all()])

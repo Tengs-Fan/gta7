@@ -1,4 +1,4 @@
-// Car export: Lou's board at her garage lists EXPORT_LIST, eight cars (a kind, some in a stated colour). Taking the
+// Car export: Lou's board at her garage lists EXPORT_LIST, ten cars (a kind, some in a stated colour). Taking the
 // list (E at the board) starts the job; a listed car driven into the drop-off under the docks crane is shipped: it pays
 // its reward, is taken away and its entry is ticked. Any other car is turned away. The ticks persist (save ext
 // EXPORT_KEY); delivering the last pays EXPORT_LIST_BONUS and starts a fresh list.
@@ -32,6 +32,8 @@ export const EXPORT_LIST: readonly ExportEntry[] = [
   { id: 'sedan-black', kind: 'sedan', color: 0x1c1c1c, colorName: 'black', reward: 1800 },
   { id: 'taxi', kind: 'taxi', reward: 1500 },
   { id: 'bus', kind: 'bus', reward: 3000 },
+  { id: 'offroader', kind: 'offroader', reward: 2200 },
+  { id: 'classic', kind: 'classic', reward: 3500 },
 ];
 
 export const EXPORT_LIST_BONUS = 5000;

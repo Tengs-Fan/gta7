@@ -1,7 +1,7 @@
 // The wheel in the driver's view. Draw in millimetres on the face of the wheel,
 // +x to the driver's right, +h towards them. Convert once to the car's left/up/ahead frame.
 import * as THREE from 'three';
-import type { VehicleKind } from '../sim/specs';
+import { likeOf, type VehicleKind } from '../sim/specs';
 import type { SteeringWheel } from './vehicleView';
 
 type Point = readonly [number, number];
@@ -483,7 +483,8 @@ export class DriverWheel {
   private readonly map = details();
   private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
-  constructor(kind: VehicleKind, wheel: SteeringWheel) {
+  constructor(car: VehicleKind, wheel: SteeringWheel) {
+    const kind = likeOf(car);
     const palette = trim(kind);
     const g = new WheelMesh(wheel.radius / 160);
     rim(g, kind, palette.leather, palette.thread);

@@ -11,6 +11,7 @@ import type { PlayerView } from './viewState';
 /** The same model can have a combustion or battery drivetrain. */
 const ELECTRIC_SHARE: Partial<Record<VehicleKind, number>> = {
   compact: 0.32, sedan: 0.2, taxi: 0.15, sports: 0.14, pickup: 0.07, van: 0.08,
+  electric: 1, suv: 0.16, boxtruck: 0.08,
 };
 export const LOW_ENERGY = 0.15;
 export const SERVICE_SPEED = 0.45;
@@ -26,6 +27,7 @@ export function canBeElectric(kind: VehicleKind): boolean {
 /** Repainting and garage upgrades do not change the tank or battery. */
 export function fullRange(v: Vehicle): number {
   if (v.spec.class === 'bike') return 78_000;
+  if (v.kind === 'electric') return 110_000;
   if (v.kind === 'compact') return v.isElectric ? 93_000 : 101_000;
   if (v.kind === 'sports') return v.isElectric ? 85_000 : 80_000;
   if (v.spec.mass >= 1800) return v.isElectric ? 81_000 : 86_000;

@@ -81,10 +81,11 @@ vec3 streetSeen( const in vec3 level, const in vec3 normal, const in vec3 viewDi
   vec2 grid = vec2( along / 1.9, up / 3.1 );
   // (Round a corner of the body the whole street is squeezed into a hand's breadth: a comb, not windows.)
   vec2 crowd = fwidth( vec2( along, up ) ) / vec2( 1.9, 3.1 );
-  sharp *= 1.0 - smoothstep( 0.08, 0.25, max( crowd.x, crowd.y ) );
+  sharp *= 1.0 - smoothstep( 0.05, 0.16, max( crowd.x, crowd.y ) );
   vec2 pane = abs( fract( grid ) - 0.5 );
-  float panes = smoothstep( 0.29, 0.21, pane.x ) * smoothstep( 0.33, 0.25, pane.y ) * sharp;
-  front *= 1.0 - 0.42 * panes;
+  // (Soft at their edges: the finest steps of a flat tailgate's normals cut a crisp edge into stairs.)
+  float panes = smoothstep( 0.35, 0.13, pane.x ) * smoothstep( 0.39, 0.17, pane.y ) * sharp;
+  front *= 1.0 - 0.36 * panes;
   #if defined( GTA7_LAMPS )
   if ( GTA7_LAMPS.x > 0.0 ) {
     // After dark: some of the windows, and the lamps along the kerb, drawn over the car as it passes under them.

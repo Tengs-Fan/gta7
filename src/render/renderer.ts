@@ -13,7 +13,7 @@ import type { Beacon } from './city/placeView';
 import { monorailRide, playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 import type { Character, Vehicle } from '../sim/entities';
 import { lampDarkness, lampsLit } from '../sim/lamps';
-import { streetcarFront, VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
+import { likeOf, streetcarFront, VEHICLE_SPECS, WEAPONS, type VehicleKind } from '../sim/specs';
 import { conversation } from '../sim/letters/conversation';
 import { mailMarks } from '../sim/letters/trail';
 import { callerMarks } from '../sim/witnesses';
@@ -694,7 +694,8 @@ export class GameRenderer {
     const reflections = this.hdr && !this.software && this.quality === 'high';
     const shiny: AnyVehicleView[] = [];
     for (const kind of Object.keys(VEHICLE_SPECS) as VehicleKind[]) {
-      for (const list of reflections ? [tmp, whole, shiny] : [tmp, whole]) {
+      // (A kind that is like an older one draws with its programs: one view, for its parts.)
+      for (const list of likeOf(kind) !== kind ? [tmp] : reflections ? [tmp, whole, shiny] : [tmp, whole]) {
         const v = this.pool.acquire(kind);
         v.group.position.set(0, -50, 0);
         this.scene.add(v.group);
@@ -715,6 +716,7 @@ export class GameRenderer {
     // And a burnt-out wreck of each car kind, near and far (the burnt material on its own meshes and in the part batches).
     const burnt: VehicleView[] = [];
     for (const kind of Object.keys(VEHICLE_SPECS) as VehicleKind[]) {
+      if (likeOf(kind) !== kind) continue;
       const v = this.pool.acquire(kind);
       if (!(v instanceof VehicleView)) {
         this.pool.release(v);
@@ -1549,6 +1551,8 @@ export class GameRenderer {
     for (const id of w.takeShed()) {
       const lines = carModel(v.kind)?.panels;
       const lid = id === PANEL.bonnet ? lines?.bonnet : id === PANEL.boot ? lines?.boot : null;
+      // (A truck's bumper beams are bolted to its frame, no panels.)
+      if (lines && ((id === PANEL.front && !lines.front) || (id === PANEL.rear && !lines.rear))) continue;
       const size = lid ? ([2 * Math.max(...lid.side.map((p) => p[0])), Math.abs(lid.side[0]![1] - lid.hinge[1])] as const) : null;
       fx.shedPanel(v, size, id === PANEL.bonnet || id === PANEL.front ? 1 : -1, ground);
     }

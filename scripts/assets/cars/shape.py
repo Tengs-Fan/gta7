@@ -9,6 +9,8 @@ class Shape:
     L = 4.7
     WIDTH = 1.9        # the sim's width
     HW = 0.92          # half width of the body at its widest
+    well = 0.45        # how deep the wheel wells go in from the flank
+    span = None        # the same with wings that stand out from it
     H = 1.45
     R = 0.335          # wheel radius
     ARCH = 0.05       # gap between tyre and arch
@@ -30,10 +32,12 @@ class Shape:
     back_bow = 0.09
 
     side_lines, gate, panels, side_panels = (), (), (), ()
+    padded = None      # a finish over part of the roof: its name and the region's field
+    frames = ()        # panels of the nose that lie under its lamps and grille: (finish, outline)
     hinged = 3         # how many of the shut lines in `doors` (front to back) are hinged doors' edges
     seat_x = 0.45      # the front seats, of the half width out from the middle; 0 is one seat in the middle
     hinges = None      # the hinged doors' edges themselves, where they are not shut lines
-    plate_z = None     # the front plate stands upright here (on a bumper of its own)
+    plate_z = plate_zr = None  # the front and rear plates stand upright here (on a bumper of their own)
     livery, bed, clad, boot_side, shelf = 0, None, None, None, None
     bars, bar_step = 'plastic', 0.034
     mirror_size, mirror_tall, mirror_cap = 1.0, 1.0, True

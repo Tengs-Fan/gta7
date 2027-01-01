@@ -1,7 +1,7 @@
 // Close upholstery in the moving cabin. Width runs across the seat,
 // s up the back or aft along the cushion, and d out towards the rider.
 import * as THREE from 'three';
-import type { VehicleKind } from '../sim/specs';
+import { likeOf, type VehicleKind } from '../sim/specs';
 import { cabinCeiling, riderSeat, type CabinLayout } from './vehicleView';
 import { GRAIN, SOFT, STEEL, Trim } from './driverTrim';
 
@@ -10,7 +10,7 @@ type Frame = (x: number, s: number, d: number) => THREE.Vector3;
 type Row = [s: number, width: number, face: number, bolster: number, round?: number];
 
 function covers(kind: VehicleKind, base: number) {
-  switch (kind) {
+  switch (likeOf(kind)) {
     case 'sports': return { leather: 0x92251e, face: 0x37383d, thread: 0xffac90 };
     case 'muscle': return { leather: base, face: 0x88452b, thread: 0xf3b47b };
     case 'pickup': return { leather: base, face: 0xaa714e, thread: 0xffdfa5 };
@@ -162,10 +162,11 @@ function receiver(g: Trim, x: number, y: number, z: number): void {
  * the camera at full pan, and sits behind it at rest. */
 export function driverSeats(g: Trim, kind: VehicleKind, layout: CabinLayout, half: number, belt: number, base: number): void {
   const cloth = covers(kind, base);
-  const sport = kind === 'sports', pickup = kind === 'pickup';
+  const look = likeOf(kind);
+  const sport = look === 'sports', pickup = look === 'pickup';
   const room = half - layout.seatX - 0.084;
-  const tucks = kind === 'muscle' ? 5 : pickup || sport ? 3 : 2;
-  const rise = sport ? 0.104 : kind === 'muscle' ? 0.067 : pickup ? 0.038 : 0.056;
+  const tucks = look === 'muscle' ? 5 : pickup || sport ? 3 : 2;
+  const rise = sport ? 0.104 : look === 'muscle' ? 0.067 : pickup ? 0.038 : 0.056;
   for (const rear of [false, true]) {
     if (rear && layout.rearZ === null) break;
     const hip = riderSeat(layout, rear, 1, false, { y: 0, z: 0, recline: 0 }, 'man');

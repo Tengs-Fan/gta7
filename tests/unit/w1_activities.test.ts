@@ -461,11 +461,11 @@ describe('car export', () => {
     return v;
   }
 
-  it('is taken at Lou\'s board and lists eight cars', () => {
+  it('is taken at Lou\'s board and lists ten cars', () => {
     const sim = exportSim();
     expect(sim.activities.job?.kind).toBe('carExport');
-    expect(EXPORT_LIST).toHaveLength(8);
-    expect(new Set(EXPORT_LIST.map((e) => e.id)).size).toBe(8);
+    expect(EXPORT_LIST).toHaveLength(10);
+    expect(new Set(EXPORT_LIST.map((e) => e.id)).size).toBe(10);
     for (const e of EXPORT_LIST) expect(VEHICLE_SPECS[e.kind]).toBeDefined();
   });
 
@@ -495,16 +495,16 @@ describe('car export', () => {
     expect(exportDone(sim.progress).size).toBe(1);
   });
 
-  it('pays the list bonus for the eighth car and records it', () => {
+  it('pays the list bonus for the last car and records it', () => {
     const sim = exportSim();
     const money = sim.progress.money;
     for (const e of EXPORT_LIST) deliver(sim, e.kind, e.color ?? VEHICLE_SPECS[e.kind].colors[0]);
     const total = EXPORT_LIST.reduce((s, e) => s + e.reward, 0);
     expect(sim.progress.money - money).toBe(total + EXPORT_LIST_BONUS);
-    expect(activityRecords(sim.progress).exportCars).toBe(8);
+    expect(activityRecords(sim.progress).exportCars).toBe(10);
     expect(activityRecords(sim.progress).exportLists).toBe(1);
     expect(sim.activities.job).toBeNull();
-    console.log(`export: 8 cars $${total} + bonus $${EXPORT_LIST_BONUS}`);
+    console.log(`export: 10 cars $${total} + bonus $${EXPORT_LIST_BONUS}`);
   });
 });
 
@@ -618,7 +618,7 @@ describe('export list save extension', () => {
     applySave(b.progress, parsed);
     applyExt(b, parsed.ext);
     expect([...exportDone(b.progress)].sort()).toEqual(['muscle', 'taxi']);
-    expect(EXPORT_LIST.filter((e) => !exportDone(b.progress).has(e.id))).toHaveLength(6);
+    expect(EXPORT_LIST.filter((e) => !exportDone(b.progress).has(e.id))).toHaveLength(8);
     console.log('save ext excerpt', JSON.stringify(raw.ext));
   });
 

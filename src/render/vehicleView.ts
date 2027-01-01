@@ -10,7 +10,7 @@ import type { Vehicle } from '../sim/entities';
 import { canBeElectric } from '../sim/energy';
 import { lampsLit, lampsPowered } from '../sim/lamps';
 import { firingRow, GUN_PORT, SKELETON } from '../sim/pose';
-import { NIGHT_TIDE_RED, SHERIFF_COLOR, streetcarFront, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
+import { likeOf, NIGHT_TIDE_RED, SHERIFF_COLOR, streetcarFront, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
 import { chaseOffset, CHASE_TARGET_Y } from './camera';
 import { HEAD_COOL, HEAD_WARM, type LampGlow } from './lightSprites';
 import { taxiSignTexture } from './textures';
@@ -27,6 +27,7 @@ import { cedarPaint } from './cedarBus';
 import { mixedPaint } from './paintColors';
 import { mirrorStreet, PAINT, paintPatch, PAINT_PROGRAM } from './streetMirror';
 import { carRim, carTyre } from './carWheels';
+import { trimGeometry, trimMaterial, trimOf } from './carTrim';
 import { electricRim, withoutExhaust } from './electricTrim';
 import { breakPanes, PANE_FRAGMENT, PANE_PARS, PANE_VERTEX, panesOf } from './carGlass';
 import { markPanels, panelInsides } from './carPanels';
@@ -120,7 +121,7 @@ export function headGlow(v: Vehicle, night: number): number {
 type Rgb = readonly [number, number, number];
 
 /** The kinds with halogen head lamps, a warm white; the others' are LED or xenon, a cool one. */
-const HALOGEN: ReadonlySet<VehicleKind> = new Set(['taxi', 'compact', 'muscle', 'pickup', 'van', 'bus', 'ambulance', 'firetruck', 'tractor']);
+const HALOGEN: ReadonlySet<VehicleKind> = new Set(['taxi', 'compact', 'muscle', 'pickup', 'van', 'bus', 'ambulance', 'firetruck', 'tractor', 'classic', 'offroader', 'landyacht', 'boxtruck', 'camper', 'oldpickup']);
 /**
  * A light bar's lit red and blue lenses (linear RGB; unlit they fall to a tenth of plain red and blue). AgX tone-maps a
  * lamp far above 1 to a near-white core, so with bloom each one's luminance stays above the bloom threshold (2.6) and
@@ -419,7 +420,7 @@ export function cabinLayout(kind: VehicleKind): CabinLayout | null {
 }
 
 /** How far ahead of the middle (m) the driver of an authored cab-forward vehicle sits (its seats: scripts/assets/cars, `rows`). */
-const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, ambulance: 0.72, swat: 1.0, bus: 4.25, streetcar: 2.42 };
+const CAB_SEAT: Readonly<Partial<Record<VehicleKind, number>>> = { van: 0.72, camper: 0.72, boxtruck: 2.12, ambulance: 0.72, swat: 1.0, bus: 4.25, streetcar: 2.42 };
 
 /**
  * The driver's seat of the authored vehicles climbed into, high over a floor of their own (their drawn seats: scripts/assets/cars):
@@ -592,7 +593,7 @@ function fitProfile(kind: VehicleKind, p: Profile): Profile {
     // cabin keeps the headroom and floor pan its riders are seated by.
     // The low sports car keeps a little more of its height: lower still and a hard corner rolls a tyre into its wheel
     // arch, or a tall rider's shoulders under the waistline.
-    drop = Math.max(0, Math.max(...cabin.map((q) => q[1])) + ROOF_STACK - s.height * (kind === 'sports' ? 1.028 : ROOF_FIT));
+    drop = Math.max(0, Math.max(...cabin.map((q) => q[1])) + ROOF_STACK - s.height * (likeOf(kind) === 'sports' ? 1.028 : ROOF_FIT));
     cabin = cabin.map(([z, y]) => [z, y - drop]);
     body = body.map(([z, y]) => [z, y - drop]);
   }
@@ -637,7 +638,7 @@ function baseProfile(kind: VehicleKind, over?: VehicleBodyProfile): Profile {
   const base = { panes: [] as Pane[], ports: [] as Pt[][], rearSeats: false, drop: 0 };
   const data = over ?? (kind === 'firetruck' ? FIRE_ENGINE : s.bodyProfile);
   if (data) return { ...base, rearSeats: !!data.rearSeats, body: P(data.body.map(([x, y]) => [x, y])), cabin: P(data.cabin.map(([x, y]) => [x, y])), cabinInset: data.cabinInset, wheelR: data.wheelR, wheelFront: data.wheelFront, wheelRear: data.wheelRear, lightY: data.lightY, rearR: data.rearWheelR, bodyW: data.bodyWidth };
-  switch (kind) {
+  switch (likeOf(kind)) {
     case 'compact':
       return { ...base, body: P([[-0.5, 0.22], [0.49, 0.22], [0.5, 0.4], [0.47, 0.56], [0.24, 0.62], [-0.46, 0.63], [-0.5, 0.5]]), cabin: P([[0.25, 0.61], [0.07, 0.98], [-0.39, 0.98], [-0.47, 0.62]]), cabinInset: 0.1, wheelR: 0.31, wheelFront: 0.33, wheelRear: -0.32, lightY: 0.45 };
     case 'sports':
@@ -1319,6 +1320,16 @@ function electricAssets(kind: VehicleKind, base: KindAssets): KindAssets {
   return result;
 }
 
+/** A kind's parts on another of its wheels (carTrim.ts). */
+const reshod = new WeakMap<KindAssets, KindAssets[]>();
+function wheelAssets(kind: VehicleKind, base: KindAssets, choice: number): KindAssets {
+  if (!choice || !base.model || base.model.rearR) return base;
+  let list = reshod.get(base);
+  if (!list) reshod.set(base, (list = []));
+  const near = ownWheel(kind, base.model.wheelR, false, choice);
+  return (list[choice] ??= { ...base, wheel: near.tyre, rim: near.rim, rearWheel: near.tyre, rearRim: near.rim, farWheel: ownWheel(kind, base.model.wheelR, true, choice) });
+}
+
 /** The common cars, which High gives side repeaters. */
 const REPEATERS: ReadonlySet<VehicleKind> = new Set(['sedan', 'taxi', 'police', 'compact', 'muscle', 'sports', 'pickup', 'van']);
 
@@ -1567,10 +1578,10 @@ function shaded(g: THREE.BufferGeometry, shade: number): THREE.BufferGeometry {
 
 /** An authored car's wheel (carWheels), near or light, shared by all of a kind's versions. */
 const ownWheels = new Map<string, { tyre: THREE.BufferGeometry; rim: THREE.BufferGeometry }>();
-function ownWheel(kind: VehicleKind, radius: number, far: boolean): { tyre: THREE.BufferGeometry; rim: THREE.BufferGeometry } {
-  const key = `${kind}:${radius}:${far}`;
+function ownWheel(kind: VehicleKind, radius: number, far: boolean, choice = 0): { tyre: THREE.BufferGeometry; rim: THREE.BufferGeometry } {
+  const key = `${kind}:${radius}:${far}:${choice}`;
   let w = ownWheels.get(key);
-  if (!w) ownWheels.set(key, (w = { tyre: carTyre(radius, kind, far), rim: carRim(radius, kind, far) }));
+  if (!w) ownWheels.set(key, (w = { tyre: carTyre(radius, kind, far, choice), rim: carRim(radius, kind, far, false, choice) }));
   return w;
 }
 
@@ -2290,6 +2301,10 @@ export class VehicleView {
   private dentInside: DentedGeometry | null = null;
   /** The CarWear.version shown (-1: to be shown afresh), and whether a panel stands out of its place. */
   private wearShown = -1;
+  /** Which of its kind's wheels it stands on, and what it carries (carTrim.ts), by the `look` they were picked for. */
+  private wheelChoice = 0;
+  private look = -1;
+  private kit: THREE.BufferGeometry | null = null;
   private posed = false;
   /** The dirt on its wheels, and on its body far away. */
   private readonly tyreTint = new THREE.Color(1, 1, 1);
@@ -3060,6 +3075,7 @@ export class VehicleView {
       }
       if (this.stripe && !this.stripe.mesh.visible) batches.add(stripeGeometry(this.kind), this.stripe.mesh.material as THREE.Material, m, PLAIN, undefined, fade);
     }
+    if (this.kit) batches.add(this.kit, this.burnt ? burntMat : trimMaterial(), m, FAR_FITTINGS, undefined, fade);
     for (const p of this.boxParts) {
       if (!p.visible) continue;
       const g = (p.geometry as THREE.BoxGeometry).parameters;
@@ -3347,13 +3363,21 @@ export class VehicleView {
     const electric = this.vehicle?.isElectric ?? false;
     const rich = richDetail && (near || !hasDetail(this.kind) || carModel(this.kind) !== null);
     const detailed = richDetail && near && hasGearDetail(this.kind);
-    if (this.rich === rich && this.detailed === detailed && this.closeDrawn === close && this.electric === electric) return;
+    const look = this.vehicle?.look ?? 0;
+    if (this.rich === rich && this.detailed === detailed && this.closeDrawn === close && this.electric === electric && this.look === look) return;
+    if (this.look !== look) {
+      const model = carModel(this.kind);
+      const trim = trimOf(this.kind, look);
+      this.look = look;
+      this.wheelChoice = trim.wheel;
+      this.kit = model && trim.kit ? trimGeometry(this.kind, trim.kit, model) : null;
+    }
     this.detailed = detailed;
     this.electric = electric;
     setElectricPlate(this.fittings, electric);
     for (const [o, detail] of this.tierOf) o.visible = detail === detailed;
     const base = kindAssets(this.kind, false, rich, close);
-    const a = electric ? electricAssets(this.kind, base) : base;
+    const a = electric ? electricAssets(this.kind, base) : wheelAssets(this.kind, base, this.wheelChoice);
     this.closeDrawn = close;
     if (this.kindAssets === a) {
       // (The same parts, but the tiers bend them differently.)
@@ -3368,7 +3392,10 @@ export class VehicleView {
     this.body.geometry = a.body;
     this.cabin.geometry = a.cabin;
     this.exterior.geometry = a.exterior;
-    for (const w of this.wheels) w.rim.geometry = w.front ? a.rim : a.rearRim;
+    for (const w of this.wheels) {
+      w.tire.geometry = w.front ? a.wheel : a.rearWheel;
+      w.rim.geometry = w.front ? a.rim : a.rearRim;
+    }
     if (WHOLE_GLASS.has(this.cabin.material as THREE.Material)) this.cabin.material = wholeGlass(this.kind, this.rich);
     // The paint again at the next sync (High's carries the dust).
     if (!this.burnt) {

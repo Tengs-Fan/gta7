@@ -116,13 +116,14 @@ describe('exhaustive kind maps outside the specs are gone', () => {
   const weaponIds = Object.keys(BASE_FLASH) as WeaponId[];
 
   // Wave 1 (w1-weapons) added five weapons through their spec entries alone; the baseline ones are unchanged.
+  const STREET_VEHICLES = ['classic', 'hatch', 'suv', 'offroader', 'landyacht', 'electric', 'supercar', 'wagon', 'boxtruck', 'camper', 'oldpickup'];
   const WAVE1_WEAPONS = ['bat', 'knife', 'grenade', 'molotov', 'sniper'];
 
   it('the spec tables still hold the baseline kinds, plus the wave-1 vehicles and weapons', () => {
     // Wave 1 added the ambulance and the fire truck (their view is drawn from spec data), two motorbikes and two boats
     // as spec rows only; Les Collines County the Haymaker tractor (drawn from spec data too),
-    // the Lakefront its streetcar in three sections.
-    expect(Object.keys(VEHICLE_SPECS).sort()).toEqual([...vehicleKinds, 'ambulance', 'firetruck', ...WAVE1_VEHICLES, 'tractor', 'streetcar', 'streetcarmid', 'streetcarrear'].sort());
+    // the Lakefront its streetcar in three sections; the street's variety eleven cars that take after older ones.
+    expect(Object.keys(VEHICLE_SPECS).sort()).toEqual([...vehicleKinds, 'ambulance', 'firetruck', ...WAVE1_VEHICLES, 'tractor', 'streetcar', 'streetcarmid', 'streetcarrear', ...STREET_VEHICLES].sort());
     expect(Object.keys(WEAPONS).sort()).toEqual([...weaponIds, ...WAVE1_WEAPONS].sort());
     expect(Object.keys(PICKUP_SPECS).sort()).toEqual(Object.keys(BASE_PICKUP_COLOR).sort());
     expect([...WEAPON_ORDER].slice(0, 6)).toEqual(['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'rocket']);

@@ -3,10 +3,10 @@
 import * as THREE from 'three';
 import { clamp, damp, smoothstep } from '../core/math';
 import type { Vehicle } from '../sim/entities';
-import type { VehicleKind } from '../sim/specs';
+import { likeOf, type VehicleKind } from '../sim/specs';
 import type { SteeringWheel } from './vehicleView';
 
-export const ROAD_CABS = ['compact', 'sedan', 'taxi', 'police', 'sports', 'muscle', 'pickup'] as const;
+export const ROAD_CABS = ['compact', 'sedan', 'taxi', 'police', 'sports', 'muscle', 'pickup', 'classic', 'hatch', 'suv', 'offroader', 'landyacht', 'electric', 'supercar', 'wagon', 'oldpickup'] as const;
 export const hasDriverView = (kind: VehicleKind): boolean => (ROAD_CABS as readonly VehicleKind[]).includes(kind);
 
 export interface DriverMount {
@@ -37,7 +37,7 @@ export class DriverCamera {
     }
     this.lean = damp(this.lean, bend, 5.4, dt);
     this.forward = damp(this.forward, calm ? 0 : car.controls.brake * smoothstep(1, 5, car.forwardSpeed), 7, dt);
-    const height = car.kind === 'pickup' ? 0.28 : 0.235;
+    const height = likeOf(car.kind) === 'pickup' ? 0.28 : 0.235;
     const offset = this.forward * 0.027;
     this.anchor.set(wheel.x - 0.04 + this.lean * 0.018, wheel.y + height - offset * 0.21, wheel.z - 0.4 + offset).applyMatrix4(mount.frame);
     this.body.setFromRotationMatrix(mount.frame);

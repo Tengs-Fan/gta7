@@ -27,7 +27,7 @@ type Span = [first: number, count: number];
 /** The authored GLBs group fittings by finish. The exhaust in bodies.py
  * consists of a chrome tube and a dark disc centred at y=235 mm. The
  * millimetre of clearance here covers the GLBs' position quantisation. */
-const PIPE_X: Partial<Record<VehicleKind, number>> = { sedan: 0.56, taxi: 0.56, sports: 0.16, compact: 0.48 };
+const PIPE_X: Partial<Record<VehicleKind, number>> = { sedan: 0.56, taxi: 0.56, sports: 0.16, compact: 0.48, suv: 0.62 };
 const [chromeU, chromeV] = FINISH_UV.chrome!.map(Math.fround);
 const [discU, discV] = FINISH_UV.under!.map(Math.fround);
 function authoredPipes(g: THREE.BufferGeometry, kind: VehicleKind): Span[] {

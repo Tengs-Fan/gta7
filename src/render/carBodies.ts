@@ -3,7 +3,7 @@
 // both halves, split small enough for dents to bend, each finish in its colour of the fittings atlas.
 
 import * as THREE from 'three';
-import { VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
+import { likeOf, VEHICLE_SPECS, type VehicleKind } from '../sim/specs';
 import { assets } from './assets';
 import type { DoorLines } from './carDoors';
 import { markPanes } from './carGlass';
@@ -31,6 +31,17 @@ const FILES: Readonly<Partial<Record<VehicleKind, string>>> = {
   streetcar: 'veh.car.streetcar',
   streetcarmid: 'veh.car.streetcarmid',
   streetcarrear: 'veh.car.streetcarrear',
+  classic: 'veh.car.classic',
+  hatch: 'veh.car.hatch',
+  suv: 'veh.car.suv',
+  offroader: 'veh.car.offroader',
+  landyacht: 'veh.car.landyacht',
+  electric: 'veh.car.electric',
+  supercar: 'veh.car.supercar',
+  wagon: 'veh.car.wagon',
+  boxtruck: 'veh.car.boxtruck',
+  camper: 'veh.car.camper',
+  oldpickup: 'veh.car.oldpickup',
 };
 
 export function carFile(kind: VehicleKind): string | null {
@@ -183,9 +194,7 @@ function widthAt(soups: readonly Soup[], z: number, y: number): number {
 }
 
 /** The parts of one level. */
-function parts(by: ReadonlyMap<string, Soup>, near: boolean, length: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null, falling: boolean): CarParts {
-  // (A dent on a big vehicle is a broad one.)
-  const spread = length > 9 ? 2.2 : length > 5.35 ? 1.4 : 1;
+function parts(by: ReadonlyMap<string, Soup>, near: boolean, spread: number, lamps: { head: Triple; tail: Triple }, beltY: number, walls: Bulkheads | null, falling: boolean): CarParts {
   const get = (n: string): Soup => {
     const s = by.get(n) ?? { p: [], n: [], t: [] };
     return near && !INSIDE.has(n) ? split(s, n === 'plate' ? 0.09 : (COARSE.has(n) || n === 'seam' ? 0.7 : n in TONES || n === 'livery' || (falling && (GLASS as readonly string[]).includes(n)) ? MAX_EDGE : 0.45) * spread) : s;
@@ -255,7 +264,7 @@ function parts(by: ReadonlyMap<string, Soup>, near: boolean, length: number, lam
   for (const name of by.keys()) {
     if (name in TONES || name === 'livery' || name === 'head' || name === 'tail' || (GLASS as readonly string[]).includes(name)) continue;
     const s = get(name);
-    if (name === 'black' || name === 'gap') line(s);
+    if (name === 'black' || name === 'gap' || name === 'leather') line(s);
     const uv = FINISH_UV[name] ?? FINISH_UV.plastic!;
     const to = INSIDE.has(name) ? interior : trim;
     for (const x of s.p) to.p.push(x);
@@ -378,12 +387,14 @@ function build(kind: VehicleKind, id: string, key: string, scene: THREE.Object3D
   const rb: Pt = rear?.foot ?? [z0, beltY];
   const walls = kind === 'bus' || kind === 'tractor' || kind.startsWith('streetcar') ? null : { front: front.foot[0] - 0.12, rear: rb[0] + (rear ? 0.3 : 0.02), half: cabinHalf - 0.02, y0: 0.3, frontTop: Math.max(beltY, front.low) - 0.02, rearTop: Math.max(beltY, rear?.low ?? 0) - 0.02 };
   // (The van's goes up to its roof: past the driver one looked through the hold and out at the back.)
-  if (walls && kind === 'van') Object.assign(walls, { rear: z0 - 0.12, half: cabinHalf + 0.01, rearTop: roof + 0.05 });
+  if (walls && kind !== 'boxtruck' && likeOf(kind) === 'van') Object.assign(walls, { rear: z0 - 0.12, half: cabinHalf + 0.01, rearTop: roof + 0.05 });
   // (Glass is split finer for the teeth a broken pane leaves in its frame; the riot van's is armoured, and never falls out.)
   const falling = kind !== 'swat';
-  const fine = parts(level(scene, 0), true, s.length, lampSizes, beltY, walls, falling);
-  const near = parts(mid, true, s.length, lampSizes, beltY, walls, falling);
-  const far = parts(level(scene, 2), false, s.length, lampSizes, beltY, walls, falling);
+  // (A dent on a big vehicle is a broad one.)
+  const spread = s.length > 9 || kind === 'boxtruck' ? 2.2 : s.length > 5.35 ? 1.4 : 1;
+  const fine = parts(level(scene, 0), true, spread, lampSizes, beltY, walls, falling);
+  const near = parts(mid, true, spread, lampSizes, beltY, walls, falling);
+  const far = parts(level(scene, 2), false, spread, lampSizes, beltY, walls, falling);
   const box = new THREE.Box3().copy(near.paint.boundingBox!);
   let roofTopY = roof;
   const pp = near.paint.getAttribute('position');

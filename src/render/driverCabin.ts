@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../sim/entities';
-import type { VehicleKind } from '../sim/specs';
+import { likeOf, type VehicleKind } from '../sim/specs';
 import type { DriverMount } from './driverCamera';
 import { cabinLayout, type VehicleView } from './vehicleView';
 import { DriverWheel } from './driverWheel';
@@ -41,7 +41,7 @@ export class DriverCabin implements DriverMount {
     this.mirror = new DriverMirror(kind);
     this.rim = new DriverWheel(kind, w);
     this.gauges = new DriverGauges(kind);
-    this.gauges.group.position.set(w.x, w.y + (kind === 'pickup' ? -0.008 : 0.007), w.z + 0.245);
+    this.gauges.group.position.set(w.x, w.y + (likeOf(kind) === 'pickup' ? -0.008 : 0.007), w.z + 0.245);
     this.gauges.group.rotation.x = 0.17;
     this.dash = new DriverDash(kind, layout, this.gauges.group.position);
     this.glass = new DriverWindscreen(kind, layout);

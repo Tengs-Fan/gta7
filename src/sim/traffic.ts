@@ -12,7 +12,7 @@ import { STOP_GAP, STOP_MARGIN, throughAvenues } from './driver';
 import type { Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
-import { countryKind, PARKED_MIX, parkedBike, TRAFFIC_MIX, trafficBike, VEHICLE_SPECS, type VehicleKind } from './specs';
+import { countryKind, PARKED_MIX, parkedBike, streetKind, TRAFFIC_MIX, trafficBike, VEHICLE_SPECS, type VehicleKind } from './specs';
 import { clearOfVehicles } from './vehicleRoom';
 
 /**
@@ -458,7 +458,7 @@ export class TrafficSystem {
     const z = laneZ(lane, s);
     const d = Math.hypot(x - pp.x, z - pp.z);
     if (d > LINK_FAR || sim.roadVisible(x, z, LINK_FAR) || !this.isClear(x, z, 11)) return;
-    const k = countryKind(trafficBike(rng.weighted(TRAFFIC_MIX), x, z), x, z);
+    const k = this.kindHere(countryKind(trafficBike(rng.weighted(TRAFFIC_MIX), x, z), x, z), x, z);
     if (k === 'bus' && !this.hasBusGap(lane, x, z)) return;
     const v = sim.spawnVehicle(k, x, z, laneHeading(lane, s), rng.pick(VEHICLE_SPECS[k].colors));
     v.owner = 'traffic';
@@ -835,7 +835,7 @@ export class TrafficSystem {
       // hits a rising bridge deck and hides even a lane in plain sight.
       if (!this.arriving && sim.roadVisible(x, z, open ? ROAD_AHEAD[0] - 12 : undefined)) continue;
       if (!this.isClear(x, z, 11)) continue;
-      let k = kind ?? countryKind(trafficBike(sim.rng.weighted(TRAFFIC_MIX), x, z), x, z);
+      let k = kind ?? this.kindHere(countryKind(trafficBike(sim.rng.weighted(TRAFFIC_MIX), x, z), x, z), x, z);
       if (k === 'bus' && !throughAvenues(sim.roads).has(lane)) k = 'sedan';
       // Queued at a light that is not green, the front bumper waits STOP_MARGIN short of the line (see DriverAI). A bus
       // queued nearer than that would already be in the junction for its driver and pull out against the light: it
@@ -888,6 +888,12 @@ export class TrafficSystem {
       }
     }
     return null;
+  }
+
+  /** What a car of `kind` from the mixes comes as at (x, z) now (see streetKind). */
+  private kindHere(kind: VehicleKind, x: number, z: number): VehicleKind {
+    const { world, clock } = this.sim;
+    return streetKind(kind, x, z, { district: world.districtAt(x, z), hours: clock.hours, day: clock.day });
   }
 
   /** Check after the kind is drawn and the position adjusted for a red light. */
@@ -943,7 +949,7 @@ export class TrafficSystem {
         if (sim.isVisible(s.x, y + 0.5, s.z) || (multi && sim.isVisible(s.x, y + 1, s.z))) continue;
       }
       if (!this.isClear(s.x, s.z, BAY_SPACING)) continue;
-      const kind = countryKind(parkedBike(PARKED_MIX[hash(i * 7 + 3) % PARKED_MIX.length]![0], i), s.x, s.z);
+      const kind = this.kindHere(countryKind(parkedBike(PARKED_MIX[hash(i * 7 + 3) % PARKED_MIX.length]![0], i), s.x, s.z), s.x, s.z);
       if (!clearOfVehicles(sim, kind, s.x, s.z, s.heading)) continue;
       const v = sim.spawnVehicle(kind, s.x, s.z, s.heading);
       v.owner = 'parked';

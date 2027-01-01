@@ -312,6 +312,8 @@ export class Vehicle {
   /** Fraction of a full tank or battery, retained when another driver takes over. */
   energy = 1;
   isElectric = false;
+  /** Picks its wheels and trim (render/carTrim.ts); a garaged car keeps its own. */
+  look: number;
   readonly pos: V3;
   readonly vel = { x: 0, z: 0 };
   vy = 0;
@@ -406,6 +408,7 @@ export class Vehicle {
     public color: number,
   ) {
     this.spec = VEHICLE_SPECS[kind];
+    this.look = id;
     initialEnergy(this);
     this.pos = { x, y, z };
     this.heading = heading;

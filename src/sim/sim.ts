@@ -42,7 +42,7 @@ import type { PlayerController } from './player';
 import { PlayerSlot, type PlayerCheats } from './playerSlot';
 import { PoliceSystem } from './police';
 import { Progress } from './progress';
-import { VEHICLE_SPECS, type VehicleKind } from './specs';
+import { likeOf, VEHICLE_SPECS, type VehicleKind } from './specs';
 import { TrafficSystem } from './traffic';
 import { registeredSystems, SystemSlots, type SimSystem, type SystemSlot } from './systems';
 import { abandonSinkingCar } from './sinking';
@@ -121,7 +121,7 @@ const ROAD_CARS = new Set<VehicleKind>(['compact', 'sedan', 'taxi', 'sports', 'm
 /** Ordinary crashes and hard landings cost a road car 12% less health. Ease that out between a
  * 30% and an 80% hit so a catastrophic wreck still burns. The full blow drives dents and effects. */
 function crashDamage(v: Vehicle, damage: number): number {
-  if (!ROAD_CARS.has(v.kind)) return damage;
+  if (!ROAD_CARS.has(likeOf(v.kind))) return damage;
   const severity = clamp((damage / v.spec.health - 0.3) / 0.5, 0, 1);
   return damage * (0.88 + 0.12 * severity);
 }
