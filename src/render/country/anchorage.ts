@@ -57,6 +57,16 @@ function drawShip(g: GeoBuilder, ship: Freighter, paint: ShipPaint, plates: Retu
     }
   }
 
+  // The Salt Finch keeps her pilot ladder over the side away from town, with a lamp over it: wooden steps on two ropes.
+  if (near && !bulk) {
+    const [x, z] = [-39, -side - 0.16];
+    for (const s of [-0.24, 0.24]) {
+      rod([x + s, WATER_Y - 0.4, z], [x + s, deck + 0.2, z], 0.045, [0.42, 0.33, 0.2]);
+      rod([x + s, deck + 0.2, z], [x + s, deck + 0.97, -side + 0.35], 0.045, [0.42, 0.33, 0.2]);
+    }
+    for (let y = WATER_Y + 0.05, i = 0; y < deck + 0.2; y += 0.34, i++) box(x, y, z, i % 7 === 4 ? 1.5 : 0.52, 0.045, 0.13, i % 7 === 4 ? RESCUE : [0.72, 0.53, 0.27]);
+    lamp(x + 1.1, deck + 1.1, -side + 0.1, 1, 0.24);
+  }
   // The forecastle and stern anchor lights. One hawse leads down to the chain, the other still holds its anchor.
   const fore = half * 0.86;
   box(fore, deck + 0.8, 0, 3, 1.45, 6, SLATE);

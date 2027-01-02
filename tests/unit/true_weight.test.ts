@@ -218,7 +218,7 @@ describe('Thin Air', () => {
     it(`follows her to the lake and gives her to ${to}`, () => {
       const { sim, m } = passes('thin_air', { to });
       expect(m.reward).toBe(to === 'vera' ? 30000 : 15000);
-      expect(m.news).toBe(to === 'vera' ? 'thin_air_vera' : null);
+      expect(m.news).toBe(to === 'vera' ? 'thin_air_vera' : undefined);
       expect(scales(sim).finch).toBe(to);
     });
   }

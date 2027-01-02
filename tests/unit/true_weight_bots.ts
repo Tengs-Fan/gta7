@@ -102,7 +102,7 @@ export function hands(sim: Sim): Hands {
   // (Nobody climbs on to the dock at the lake from the beach beside it, and nobody walks along its edge.)
   const level = (x: number, z: number) => {
     const y = w.groundHeight(x, z);
-    return w.groundHeight(x, z + 0.8) > y - 0.9 && w.groundHeight(x, z - 0.8) > y - 0.9 && w.groundHeight(x, z + 0.8) < y + 0.9 && w.groundHeight(x, z - 0.8) < y + 0.9;
+    return w.groundHeight(x, z + 0.8) > y - 0.55 && w.groundHeight(x, z - 0.8) > y - 0.55 && w.groundHeight(x, z + 0.8) < y + 0.55 && w.groundHeight(x, z - 0.8) < y + 0.55;
   };
   let shot: { at: Character | null; health: number; t: number } = { at: null, health: 0, t: 0 };
   let bot: ReturnType<typeof routeBot> | null = null;

@@ -36,6 +36,9 @@ const EARSHOT = 17;
 
 /** The rider: his pace (m/s), how near (m) and how long (s) beside him it takes to have the case, and when he is gone. */
 const RIDES = 16.5;
+/** For this long (s) he rides as he was told to, and that is faster. */
+const FRESH = 22;
+const FLEES = 21;
 /** From this far (m) ahead on he looks round for the player, and goes no faster than this (m/s). */
 const LOOKS_ROUND = 65;
 const EASES = 11;
@@ -68,7 +71,7 @@ function* theWalk(m: MissionCtx, courier: Character): Generator<(dt: number) => 
   let quiet = 0;
   let there = false;
   const dist = () => sim.distToPlayer(courier.pos.x, courier.pos.z);
-  m.failIf(() => !courier.alive || courier.removed || courier.state === 'knocked', 'You were to follow her, not to knock her down.');
+  const struck = m.failIf(() => !courier.alive || courier.removed || courier.state === 'knocked', 'You were to follow her, not to knock her down.');
   const spotted = m.failIf(() => notice >= 1, 'The courier saw you.');
   const gone = m.failIf((dt) => {
     const d = dist();
@@ -125,7 +128,7 @@ function* theWalk(m: MissionCtx, courier: Character): Generator<(dt: number) => 
     ],
   });
   yield m.until(() => there);
-  for (const id of [spotted, gone, w, calls]) m.unwatch(id);
+  for (const id of [struck, spotted, gone, w, calls]) m.unwatch(id);
   m.unmark(mk);
   m.counter = null;
   return most;
@@ -171,6 +174,7 @@ function* theRide(m: MissionCtx, bike: Vehicle, rider: Character, own: Vehicle):
   m.objective('Take the scooter, and get the case back');
   m.call(...RUN);
   let arm = 0;
+  let ridden = 0;
   let far = 0;
   const off = () => rider.vehicle !== bike || !rider.alive || bike.destroyed || bike.removed;
   const gone = m.failIf((dt) => {
@@ -191,7 +195,8 @@ function* theRide(m: MissionCtx, bike: Vehicle, rider: Character, own: Vehicle):
     const v = sim.player.vehicle;
     if (v) m.unmark(mine);
     const d = sim.distToPlayer(bike.pos.x, bike.pos.z);
-    ai.maxSpeed = d > LOOKS_ROUND ? EASES : RIDES;
+    if (v) ridden += dt;
+    ai.maxSpeed = d > LOOKS_ROUND ? EASES : ridden < FRESH ? FLEES : RIDES;
     arm = v && d < ARM + v.halfW ? arm + dt : Math.max(0, arm - dt * 0.6);
     m.counter = arm > 0 ? `REACHING FOR THE CASE ${Math.min(100, Math.round((arm / GRAB) * 100))}%` : `RIDER ${Math.round(d)} m`;
     if (v && m.objectiveText.startsWith('Take')) m.objective('Ride beside him and take the case');
