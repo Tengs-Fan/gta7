@@ -1453,7 +1453,7 @@ export class Hud {
       : riding
       ? '<span><kbd>F</kbd> Skip ride</span>'
       : driving
-      ? `<span>${this.device === 'pad' ? `${padGlyph('rt')} / ${padGlyph('lt')}` : '<kbd>W</kbd><kbd>S</kbd>'} Drive</span>${boat ? '' : '<span><kbd>Space</kbd> Handbrake</span>'}<span class="view-key"><kbd>V</kbd> View</span><span><kbd>F</kbd> Exit</span>`
+      ? `<span>${this.device === 'pad' ? `${padGlyph('rt')} / ${padGlyph('lt')}` : '<kbd>W</kbd><kbd>S</kbd>'} Drive</span>${this.device === 'pad' ? '' : '<span><kbd>Shift</kbd> Full power</span>'}${boat ? '' : '<span><kbd>Space</kbd> Handbrake</span>'}<span class="view-key"><kbd>V</kbd> View</span><span><kbd>F</kbd> Exit</span>`
       : busRide
       ? '<span><kbd>V</kbd> Change view</span>' // The live Route 99 prompt already names the current F action.
       : inVehicle

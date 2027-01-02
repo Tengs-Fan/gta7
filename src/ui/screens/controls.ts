@@ -12,7 +12,7 @@ export function showControls(ctx: MenuCtx): void {
   const kb: Array<[string, string]> = [
     ['Move / Drive', ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map(k).join(' ')],
     ['Look / Aim', 'Mouse'],
-    ['Sprint', k('ShiftLeft')],
+    ['Sprint / Full power (driving)', k('ShiftLeft')],
     ['Walk (hold)', k('KeyZ')],
     ['Crouch', k('KeyC')],
     ['Jump / Handbrake', k('Space')],

@@ -87,7 +87,9 @@ for (const [id, title, target] of [
     await page.screenshot({ path: info.outputPath('pender-start.png') });
   }
   // Both courses start on a straight, with the first hairpin just beyond Cedar's gate.
+  await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
+  await pageB.keyboard.down('ShiftLeft');
   await pageB.keyboard.down('KeyW');
   try {
     for (const p of [page, pageB]) {
@@ -99,7 +101,9 @@ for (const [id, title, target] of [
     }
   } finally {
     await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
     await pageB.keyboard.up('KeyW');
+    await pageB.keyboard.up('ShiftLeft');
   }
   const r = await race(page);
   expect(r.entrants.map((e: Api) => e.status)).toEqual(['racing', 'racing']);

@@ -91,11 +91,13 @@ test.describe('street runs: player journeys', () => {
     })).toEqual(['harbour', 1, 'sports']);
     await waitForGo(page);
     await expect(page.locator('.navigation')).toContainText('Left hairpin');
+    await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
     try {
       await page.waitForFunction(() => (window as Api).__gta7.sim.activities.job?.checkpoint === 1);
     } finally {
       await page.keyboard.up('KeyW');
+      await page.keyboard.up('ShiftLeft');
     }
     await page.keyboard.press('KeyT', { delay: 75 });
     await page.waitForFunction(() => !(window as Api).__gta7.sim.activities.busy);
@@ -131,6 +133,7 @@ test.describe('street runs: player journeys', () => {
     expect((await state(page)).player.vehicle).toBe('sports');
     await expect(page.locator('[data-el="objective"]')).toContainText('Get ready');
 
+    await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
     try {
       await page.waitForFunction((countdown) => {
@@ -154,6 +157,7 @@ test.describe('street runs: player journeys', () => {
       }, null, { timeout: RUN_TIMEOUT });
     } finally {
       await page.keyboard.up('KeyW');
+      await page.keyboard.up('ShiftLeft');
     }
     const driven = await snapshot(page);
     expect(driven.checkpoint).toBeGreaterThanOrEqual(1);
@@ -169,6 +173,7 @@ test.describe('street runs: player journeys', () => {
     await chooseCourse(page, 'laslomas');
     await waitForGo(page);
     const start = await snapshot(page);
+    await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
     try {
       // The first two gates are Maple Ave's last junction and Harbor Blvd's, where the Maple Causeway leaves for Las
@@ -179,6 +184,7 @@ test.describe('street runs: player journeys', () => {
       }, null, { timeout: RUN_TIMEOUT });
     } finally {
       await page.keyboard.up('KeyW');
+      await page.keyboard.up('ShiftLeft');
     }
     const driven = await snapshot(page);
     // Harbor Blvd's gate is the whole junction and 3 m more round it.

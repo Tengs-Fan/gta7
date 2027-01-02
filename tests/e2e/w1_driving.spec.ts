@@ -60,9 +60,11 @@ test.describe('wave 1 driving', () => {
       tick();
     });
     await page.locator('canvas').first().focus();
+    await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
     await page.waitForFunction(() => (window as Api).__drift.toEnd < 16, undefined, { timeout: 10_000 });
     await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
     await page.keyboard.down('KeyD');
     await page.keyboard.down('Space');
     const marks: number[] = [];
@@ -79,9 +81,11 @@ test.describe('wave 1 driving', () => {
     // Through the junction and out onto the avenue: contacts up to here count.
     await page.waitForTimeout(300);
     const turnImpacts = await page.evaluate(() => (window as Api).__drift.impacts as number);
+    await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(700);
     await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
     const r = await page.evaluate(() => {
       const d = (window as Api).__drift;
       return { trace: d.trace as number[], impacts: d.impacts as number, speed: d.speed as number, hits: d.hits as string[] };
@@ -143,12 +147,14 @@ test.describe('wave 1 driving', () => {
     expect(found).toBe(true);
     await page.waitForTimeout(800);
     await page.locator('canvas').first().focus();
+    await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
     for (let i = 0; i < 4; i++) {
       await page.waitForTimeout(i === 0 ? 650 : 180);
       await shot(page, `curb-pitch-${i + 1}`);
     }
     await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
     await page.keyboard.down('KeyS');
     await page.waitForTimeout(1200);
     await page.keyboard.up('KeyS');
@@ -179,9 +185,11 @@ test.describe('wave 1 driving', () => {
       v.vel.x = 12;
     });
     await page.locator('canvas').first().focus();
+    await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
     await page.waitForFunction(() => (window as Api).__sunk.inWater, undefined, { timeout: 10_000 });
     await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
     await page.waitForTimeout(2500);
     const r = await page.evaluate(() => {
       const g = (window as Api).__gta7;

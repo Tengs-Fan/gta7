@@ -60,6 +60,7 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Reload (on foot) | R | B |
 | Choose a weapon | 1–9, mouse wheel, Q (previous) | LB / RB on foot, LB in a vehicle |
 | Accelerate / brake and reverse (vehicle) | W or Up / S or Down | RT / LT |
+| Full power (vehicle, with W or Up) | Shift (without it W pulls away gently and holds about 80 km/h, less in a slow vehicle) | RT all the way |
 | Handbrake (vehicle) | Space | RB or A |
 | Shoot from a vehicle (pistol or SMG), or spray the water cannon in the fire truck | Left click | X |
 | Horn, or siren in a police vehicle | E or H | L3 |

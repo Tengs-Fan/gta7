@@ -36,12 +36,14 @@ test.describe('GTA 7 driving (round 2)', () => {
         w.__steer.max = Math.max(w.__steer.max, v.controls.steer);
       };
     });
+    await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
     await page.keyboard.down('KeyD');
     await page.waitForTimeout(150);
     await page.keyboard.up('KeyD');
     await page.waitForTimeout(300);
     await page.keyboard.up('KeyW');
+    await page.keyboard.up('ShiftLeft');
     const s = await page.evaluate(() => (window as unknown as { __steer: { held: number; max: number; frames: number } }).__steer);
     expect(s.frames).toBeGreaterThan(0);
     expect(s.max).toBeGreaterThan(0);

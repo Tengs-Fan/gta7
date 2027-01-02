@@ -66,6 +66,8 @@ async function setKeys(page: Page, held: BotKeys, want: BotKeys): Promise<void> 
     if (want[k] === held[k]) continue;
     if (want[k]) await page.keyboard.down(k);
     else await page.keyboard.up(k);
+    // The bot drives with the whole engine.
+    if (k === 'KeyW') await (want[k] ? page.keyboard.down('ShiftLeft') : page.keyboard.up('ShiftLeft'));
     held[k] = want[k];
   }
 }

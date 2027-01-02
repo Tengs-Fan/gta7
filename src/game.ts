@@ -1065,6 +1065,8 @@ export class Game {
     this.flushAutosave();
     this.perf.simMs = performance.now() - ts;
     this.input.inVehicle = !!sim.player.vehicle;
+    this.input.driveSpeed = sim.player.vehicle?.forwardSpeed ?? 0;
+    this.input.driveMax = sim.player.vehicle?.spec.maxSpeed ?? 0;
     // A fresh E / D-pad up press handles a pump or letter slot. A held
     // horn never posts a letter or spends the driver's cash.
     this.input.skipLine = sim.missions.lineSkippable || !!serviceStation(sim.world, sim.players[0]!) || (sim.player.vehicle?.spec.class === 'bike' &&
@@ -1286,6 +1288,8 @@ export class Game {
     this.perf.simMs = performance.now() - ts;
     const p = me.character;
     this.input.inVehicle = !!p.vehicle;
+    this.input.driveSpeed = p.vehicle?.forwardSpeed ?? 0;
+    this.input.driveMax = p.vehicle?.spec.maxSpeed ?? 0;
     this.input.exitAtStake = false;
     this.input.skipLine = !this.mpOverlay.inRace && !!serviceStation(m.world, me);
     const aiming = p.aimZoom && !p.vehicle;

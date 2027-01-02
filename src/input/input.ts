@@ -132,6 +132,19 @@ const MOVE_RUN_MS = 150;
 /** Keys that ask for the map or the pause menu, and keys that get in or out of a vehicle. */
 const SCREEN_KEYS = new Set(['KeyM', 'KeyP', 'Escape']);
 const EXIT_KEYS = new Set(['KeyF', 'Enter']);
+/** Without Shift the keyboard drives with this share of the engine at most... */
+const CRUISE_THROTTLE = 0.55;
+/** ...up to this speed (m/s, 80 km/h), or this share of a slower vehicle's top speed. */
+const CRUISE_SPEED = 22;
+const CRUISE_SHARE = 0.65;
+
+/** The throttle of W held without Shift at `speed` in a vehicle that can do `max` (m/s): gentle, then just enough to hold the cruising speed. */
+export function cruiseThrottle(speed: number, max: number): number {
+  // Rolling backwards it brakes, as hard as ever.
+  if (speed < -0.5) return 1;
+  return Math.max(0, Math.min(CRUISE_THROTTLE, (Math.min(CRUISE_SPEED, max * CRUISE_SHARE) - speed) * 0.5));
+}
+
 /** KeyboardEvent.key of the modifier keys: pressed between the letters of a code typed in capitals, they type nothing. */
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'Fn', 'FnLock', 'Hyper', 'Super', 'Symbol', 'SymbolLock', 'NumLock', 'ScrollLock', 'OS']);
 
@@ -344,6 +357,9 @@ export class Input {
   /** The physical key (KeyboardEvent.code) that typed each letter of `typed`. */
   private typedKeys: string[] = [];
   inVehicle = false;
+  /** The vehicle's forward speed and its top speed (m/s), set by the game each frame: what W holds without Shift (cruiseThrottle). */
+  driveSpeed = 0;
+  driveMax = 0;
   /**
    * Getting out of the vehicle now could not be undone (set by the game each frame): a bail would kill. FIXMYRIDE's F
    * gets the player out, so an F press then waits for the next key (heldKey).
@@ -668,7 +684,8 @@ export class Input {
       const right = this.key('KeyD', 'ArrowRight') ? 1 : 0;
       p.moveZ = fwd - back;
       p.moveX = right - left;
-      p.throttle = fwd;
+      // W alone pulls away gently and holds a cruising speed; with Shift it is the whole engine.
+      p.throttle = fwd && this.inVehicle && !this.key('ShiftLeft', 'ShiftRight') ? cruiseThrottle(this.driveSpeed, this.driveMax) : fwd;
       p.brake = back;
       p.steer = right - left;
       p.steerDigital = left + right > 0;

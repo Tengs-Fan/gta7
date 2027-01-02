@@ -206,7 +206,9 @@ test.describe('GTA 7 side content', () => {
       g.game.renderer.cameraCtl.reset(g.sim);
       return g.sim.progress.money;
     });
+    await page.keyboard.down('ShiftLeft');
     await holdKey(page, 'KeyW', 5500);
+    await page.keyboard.up('ShiftLeft');
     await expect(page.locator('.big')).toContainText('STUNT BONUS', { timeout: 6000 });
     expect((await state(page)).money).toBeGreaterThan(money0);
     expect(errors).toEqual([]);
