@@ -364,8 +364,9 @@ To play with friends on your network, run the optional multiplayer server (see [
   Above 90 km/h the edges of the frame streak (not on Low, nor with Camera shake off).
   Your car's tyres let go a little at a time: it runs wide when you turn in too hard, the handbrake or a strong engine swings the tail out, full throttle with the key held in holds the slide and the other key catches it; rain takes about a seventh of the grip.
   The body dives, squats and rolls on its springs, is squashed by a landing and rocks over curbs and rough ground, and your passengers are thrown about with it.
-  A crash throws and spins both cars by where they met, and sends off chips of paint, sparks, glass and dust by how hard it was; all four tyres mark the road and smoke as they slide.
-  Cars dent, lose their lamps, crack and drop their glass pane by pane, hang and shed bumpers, bonnets and boot lids, are scraped to the metal along walls they spark on, gather dust and mud off the roads until rain or a respray cleans them, catch fire when they land on their roof and blow up, and you can see who is inside through the glass.
+  A crash throws and spins both cars by where they met, and sends off chips of paint, sparks, glass and dust by how hard it was; all four tyres mark the road and smoke as they slide, and the driven ones as you floor it from a standstill.
+  A crushed front corner bends its wheel, and the car then pulls to that side; a broken radiator steams; and what came off lies on the road for a minute, where wheels throw it about.
+  Cars dent, lose their lamps, crack and drop their glass pane by pane, hang and shed bumpers, bonnets, boot lids, front doors and mirrors, are scraped to the metal along walls they spark on, gather dust and mud off the roads until rain or a respray cleans them, catch fire when they land on their roof and blow up, and you can see who is inside through the glass.
   A bike you run into is knocked about and may lose its rider, but a bump at town speeds no longer sets it alight (a scooter at the tail of a queue used to burn from a 29 km/h bump and blow up under your bonnet); it takes a blow of well over 60 km/h to finish one off.
   Headlights come on by themselves in the dark (and under dark skies), and L, or B on a gamepad, switches a vehicle's lamps on or off: on by day they show as running lights, and each vehicle keeps its switch when you get out and back in.
   At night headlights light the road ahead the way a lamp does, adding the same light to a dark county road and to lamp-lit asphalt, so a car's beam under a street lamp reads as lit road, not as a light shining at you.
@@ -610,6 +611,7 @@ The map's legend toggles are remembered with the settings.
 | Subtitle size | Small, Normal, Large | Normal |
 | Camera shake (off: also no speed rumble, no kerb knocks, no shake on rough ground, no lean in turns and no speed blur) | On / Off | On |
 | Reduced motion (the driving camera stays close behind: no swing in turns, no surge, no widening lens; in-person scenes hold still) | On / Off | the system's setting |
+| Gamepad rumble (your crashes, scrapes, sliding tyres, rough ground, gunfire and blasts; never while Reduced motion is on) | On / Off | On |
 | Key bindings | rebind any keyboard action (a key another action uses is refused, naming it; arrows, Esc, Enter, Backspace, right Shift, number keys and +/- keep their jobs); RESET TO DEFAULTS | |
 | DELETE SAVE | deletes one slot, asks first | |
 

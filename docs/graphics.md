@@ -72,7 +72,7 @@ A reflection probe sees the bare blue sky without the haze and cloud of the scen
 
 #### Crashes, scrapes and dirt
 
-All of it is drawing: `carWear.ts` keeps one `CarWear` per vehicle on this machine, fed by the dents, the condition and the `scrape` event the simulation already sends, and nothing goes back.
+All of it is drawing but the dents' depth and the wheel they bend (`sim/crash.ts`: `dentDepth`, and `wheelBend`, which steers the car to that side and which the renderer also tilts the wheel by): `carWear.ts` keeps one `CarWear` per vehicle on this machine, fed by the dents, the condition and the `scrape` event the simulation already sends, and nothing goes back.
 In multiplayer each player's machine works it out from the same dents and events, so dents, loose panels and broken glass agree (`carWear.ts` rounds the dents and the health as they are sent, so that no machine's own finer numbers tip a panel over); scrapes and dirt from before a player joined are not sent to them.
 
 - Dents (`blowOf` and `move` in `vehicleGeometry.ts`): a knock bows the panel in softly; from a depth of 10 cm it is beaten in, a hollow of uneven outline with steep walls and a raised lip, a few long curved creases standing out of it, and before a car's end the lid buckles up across. The metal moves 0.6 of the depth the simulation gives, 11 cm for a crash at 60 km/h.
@@ -80,7 +80,10 @@ In multiplayer each player's machine works it out from the same dents and events
   Medium and Low keep the dents from before (`foldedBlowOf`, `moveFolded`; `FOLDED` in `carDents.ts`): flat facets that meet in creases, without the noise. It is a paint program of its own (`vehicle-paint-worn-folded`), so Medium's holds none of High's code; three wrecks close by cost about 8 ms more with it on the integrated card. A change of quality bends the dented parts again.
   (The first dents, a bowl 0.6 m wide and more, turned the skin by some 10 degrees and could not be seen from the side.)
 - Loose panels (`carPanels.ts`): `build.py` writes the lines a model's bonnet, boot lid and bumpers were cut along into its glTF extras, every triangle of the body and fittings gets the panel it lies on (`aPanel`), and the materials place each panel by a matrix, so a shaking lid uploads no vertices.
-  The worst dent at an end, a share of the others there and a little for the condition decide: a bumper hangs by the end that was not hit, then falls; a lid springs ajar and shakes with the speed, then flies off. What came off lies on the road (`Effects.shedPanel`).
+  The worst dent at an end, a share of the others there and a little for the condition decide: a bumper hangs by the end that was not hit, then falls; a lid springs ajar and shakes with the speed, then flies off.
+  A front door and a mirror go by the dents beside them: a sprung door swings on its hinges with the braking and the turns, a mirror hangs by its wire. Their triangles are found and marked (`markDoors`, by the door kits of `carDoors.ts`) when the first one of a kind comes loose.
+  What came off is the car's own panel, cut out of the view as it is bent (`VehicleView.shedPiece`) and thrown with the explosions' pieces (`Debris.throwOwn`): a draw each in their program, at most 14 at once. It lies there for a minute, and wheels and noses that meet it throw it on (`Debris.rollOver`). Far cars throw a generic piece (`Effects.shedPanel`).
+- A nose dented by 13 cm or more has lost its radiator: it steams (`PuffLayer.steam`) while someone drives it or it rolls, not an electric car's.
   What a loose panel uncovers (the lid's inside, a tub with a plain engine or an empty boot, the crash beam behind a bumper) is one more draw, there only while a panel is loose and the car is near.
 - Scrapes: 24 cells along each face remember how long it ground on something, from the contact back along the slide; the paint goes to primer, then bare metal, in streaks along the way it slid.
 - Glass (`carGlass.ts`): each pane is known by itself (`aPane`: its number and the distance to its frame). A dent near a pane cracks it from where the blow landed; tempered glass crazes and then drops out but for its teeth, the windscreen cracks and only gives way last.
@@ -993,6 +996,8 @@ At speed a moving source's puffs live shorter and are drawn out along the way, s
 A burning car or wreck gives upright flame tongues whose noise climbs so they lick up and now and then break off, brightest at the base, embers rising, its light, and a dense dark plume rising past 8 m within 3 s and widening with height; a wreck's fire thins over the burn's last 10 s, and once the sim's burn ends (25 s) it smoulders for `WRECK_SMOULDER` (40 s) with a few glowing embers and a thin smoke, then is cold.
 Molotov fires, people on fire and the campfire give flames, embers, the light pool and a smaller plume, never a fireball, and scorch the ground under them.
 Tyre smoke is low, wide and hangs, pale rubber smoke on paving and the ground's dust off it; it thickens with how hard the tyre slides, a wet road gives none, and the front tyres mark the road and smoke too under the brakes and in a wide slide.
+It hangs for three to five seconds and drifts with the wind, takes light from the street lamps round it, and thins out where it meets the car the player drives (two boxes in the puffs' shader, `softBy`: there is no depth texture to read below High).
+Pale grey puffs take only part of the sun's colour, so that the smoke stays white-grey in the late afternoon.
 A car driving off the paved roads (the county off its roads, the beach, the city's dirt yards: `dustAt`) throws dust in that ground's colour up behind its rear wheels, growing with speed, and on High a car pulling away under throttle a faint exhaust puff.
 A hard crash into a wall knocks up a puff of grit and dust; a rocket's trail is long puffs laid along its flight.
 There is no heat shimmer: it needs a refraction pass over the frame.
