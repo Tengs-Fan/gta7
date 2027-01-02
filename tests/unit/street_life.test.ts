@@ -661,6 +661,31 @@ describe('waiting to cross', () => {
     expect(c.brain!.mode).toBe('wander');
   });
 
+  it('of those with the same place at the kerb one has it and the others wait beside him, and do not walk on the spot till the signal', () => {
+    const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
+    const { nodes } = sim.world.walk;
+    const red = nodes.flatMap((n) => n.edges.filter((q) => q.crosswalk && q.roadNode >= 0 && sim.roads.nodes[q.roadNode]!.signal && q.length > 12 && [1, 4, 7, 10].every((t) => !sim.roads.pedCanCross(q.roadNode, q.axis!, sim.time + t))).map((e) => ({ n, e })));
+    const { n, e } = red[0]!;
+    // (Of three, two wait in the same row.)
+    const all = [0, 1, 2].map((k) => {
+      const c = walker(sim, n.id, e.to);
+      c.pos.x += k * 0.8;
+      c.pos.z += k * 0.8;
+      c.brain!.mode = 'cross';
+      c.brain!.phase = -1;
+      c.brain!.lateral = 0;
+      return c;
+    });
+    step(sim, 7);
+    for (const c of all) {
+      expect(c.brain!.mode).toBe('cross');
+      expect(c.moveSpeed).toBe(0);
+      expect(sim.world.isOnRoad(c.pos.x, c.pos.z)).toBe(false);
+    }
+    // Up at the kerb all the same.
+    for (const c of all) expect(Math.hypot(c.pos.x - all[0]!.pos.x, c.pos.z - all[0]!.pos.z)).toBeLessThan(2);
+  });
+
   it('someone still on a crossing as the walk signal runs out goes at a jog to be over before the traffic gets its green', () => {
     const sim = makeSim({ world: world(), ambient: false, police: false, startHour: 12 });
     const walk = sim.world.walk;

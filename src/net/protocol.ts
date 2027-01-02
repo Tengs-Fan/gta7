@@ -23,7 +23,7 @@ import { ProtocolError, Reader, Writer } from './wire';
 export { ProtocolError, Reader, Writer } from './wire';
 
 export const MAGIC = 0x47;
-export const PROTOCOL_VERSION = 29;
+export const PROTOCOL_VERSION = 30;
 export const HEADER_BYTES = 3;
 
 export const MESSAGE_TYPES = ['hello', 'welcome', 'reject', 'input', 'snapshot', 'event', 'cmd', 'ping', 'pong', 'bye'] as const;
@@ -223,7 +223,7 @@ const AXES = ['NS', 'EW'] as const;
 // ---------------------------------------------------------------------------
 // PlayerInput (input message)
 
-const INPUT_FLAGS = ['sprint', 'jump', 'fire', 'firePressed', 'aim', 'enterExit', 'interact', 'reload', 'nextWeapon', 'prevWeapon', 'steerDigital', 'handbrake', 'horn', 'hornPressed', 'lightsPressed', 'job', 'walk', 'crouch'] as const;
+const INPUT_FLAGS = ['sprint', 'jump', 'fire', 'firePressed', 'aim', 'enterExit', 'interact', 'reload', 'nextWeapon', 'prevWeapon', 'steerDigital', 'handbrake', 'horn', 'hornPressed', 'lightsPressed', 'job', 'walk', 'crouch', 'cover'] as const;
 export type InputFlag = (typeof INPUT_FLAGS)[number];
 export const INPUT_FLAG_NAMES: readonly InputFlag[] = INPUT_FLAGS;
 
@@ -406,9 +406,19 @@ const characterStatus: Codec<CharacterStatus> = {
     wEnum(w, CHARACTER_ACTS, c.act);
     w.u8(clampInt(c.shopAct, 0, 3));
     w.u8(clampInt(fin(c.crouch) * 255, 0, 255));
+    // In cover, and where, in a byte; the angle only then, or for a roll.
+    w.u8(c.cover | ((c.coverSide + 1) << 2) | (c.rollTimer > 0 ? 16 : 0));
+    if (c.cover || c.rollTimer > 0) wSAngle(w, c.coverYaw);
+    if (c.cover) w.u8(clampInt(fin(c.blind) * 255, 0, 255));
+    if (c.rollTimer > 0) wTimer(w, c.rollTimer);
   },
   r(r) {
-    return { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255, phoning: rBool(r), act: rEnum(r, CHARACTER_ACTS) as CharacterAct, shopAct: Math.min(r.u8(), 3) as CharacterStatus['shopAct'], crouch: r.u8() / 255 };
+    const head = { state: rEnum(r, CHAR_STATES) as CharState, vehicle: r.varu(), seat: r.u8(), health: rFinite(r, r.f32), armor: rFinite(r, r.f32), cower: rBool(r), sit: r.u8() / 255, phoning: rBool(r), act: rEnum(r, CHARACTER_ACTS) as CharacterAct, shopAct: Math.min(r.u8(), 3) as CharacterStatus['shopAct'], crouch: r.u8() / 255 };
+    const bits = r.u8();
+    const cover = Math.min(bits & 3, 2) as CharacterStatus['cover'];
+    const rolls = (bits & 16) !== 0;
+    const coverYaw = cover || rolls ? rSAngle(r) : 0;
+    return { ...head, cover, coverSide: (Math.min((bits >> 2) & 3, 2) - 1) as CharacterStatus['coverSide'], coverYaw, blind: cover ? r.u8() / 255 : 0, rollTimer: rolls ? rTimer(r) : 0 };
   },
 };
 
@@ -555,6 +565,7 @@ export const EVENT_SCHEMAS: readonly EventSchema[] = [
   { type: 'scream', fields: [...XYZ] },
   { type: 'pedDodge', fields: [...XYZ, ['who', 'u']] },
   { type: 'reload', fields: [['character', 'r']] },
+  { type: 'callOut', fields: [['speaker', 'r'], ['line', 's']] },
 ];
 const GENERIC_EVENT = 255;
 

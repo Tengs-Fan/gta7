@@ -4,11 +4,15 @@ import { Rng } from '../../core/rng';
 import { CURB_H, SEABED_Y, WATER_Y } from '../../world/constants';
 import { PASS_ROCK_VARIANTS, type PassRock } from '../../world/country/hills';
 import {
-  INLET_BANK, INLET_BOX, INLET_EDGE, INLET_JUNCTIONS, INLET_LAND, INLET_PROMENADE, INLET_SHORES,
-  INLET_KERBS, INLET_SLIPS, WORKBOAT_PIER, WORKBOATS, inletRoadDistance, inletLawn, SILOS, TIDEGLASS,
+  INLET_BANK, INLET_BOX, INLET_EDGE, INLET_LAND, INLET_PROMENADE, INLET_SHORES,
+  INLET_KERBS, INLET_SLIPS, WORKBOAT_PIER, WORKBOATS, inletLawn, SILOS, TIDEGLASS,
 } from '../../world/country/inlet';
 import { YARD_LINE } from '../../world/country/inletRoads';
+import { margins } from '../../world/country/downtown';
+import { WEST_KERBS } from '../../world/country/westCity';
+import type { GroundSurfaces } from '../city/surfaces';
 import { slab, wall } from './quaySlabs';
+import { addPavement, FIRST, kerbFaces, pave } from './westPaving';
 import { tube } from '../city/parks';
 import { prism } from '../city/rooftops';
 import { GeoBuilder, type RGB } from '../geo';
@@ -23,7 +27,6 @@ import { buildKilnYard } from './kilnYard';
 import { buildWorkshops } from './workshops';
 import { buildMuralSilos } from './muralSilos';
 
-const PAVING = { kind: 'world', scale: 4 } as const;
 const UP = [0, 1, 0] as const;
 const IRON: RGB = [0.07, 0.09, 0.086];
 const GOLD: RGB = [0.83, 0.39, 0.059];
@@ -32,14 +35,15 @@ const FOAM: RGB = [0.34, 0.58, 0.54];
 const SEA: RGB = [0.06, 0.18, 0.2];
 
 /** Level paving under both bridges and the raised kerbs of the mill and Expo blocks. */
-export function inletSurfaces(): { base: THREE.BufferGeometry; pavement: THREE.BufferGeometry } {
+export function inletSurfaces(ground?: GroundSurfaces): { base: THREE.BufferGeometry; pavement: THREE.BufferGeometry; kerbs: THREE.BufferGeometry } {
   const base = new GeoBuilder();
   slab(base, INLET_LAND, 0);
   for (const shore of INLET_SHORES) wall(base, shore, SEABED_Y, true, false);
-  const sidewalk = new GeoBuilder();
-  for (const p of INLET_KERBS.paving) slab(sidewalk, p, CURB_H);
-  for (const kerb of INLET_KERBS.walls) wall(sidewalk, kerb, 0, false, false);
-  return { base: base.build(), pavement: sidewalk.build() };
+  return {
+    base: base.build(),
+    pavement: pave(INLET_KERBS.paving.map((outline) => ({ outline })), [...margins, ...WEST_KERBS], FIRST.inlet, ground?.tile('kerb')),
+    kerbs: kerbFaces(INLET_KERBS.walls.map((line) => ({ line, closed: false })), ground?.tile('curb')),
+  };
 }
 
 function mooring(g: GeoBuilder, x: number, z: number): void {
@@ -126,9 +130,9 @@ function banks(g: GeoBuilder): PassRock[] {
 }
 
 export function buildInlet(view: CountryView): void {
-  const { base, pavement } = inletSurfaces();
+  const { base, pavement, kerbs } = inletSurfaces(view.city.ground);
   view.add(base, view.city.wet.patch(view.city.surface('concrete')), { name: 'inlet-base', split: false });
-  view.add(pavement, lightPlaza(view.city.wet.patch(view.city.surface('sidewalk'))), { name: 'inlet-pavements', split: false });
+  addPavement(view, 'inlet-pavements', pavement, kerbs, lightPlaza);
 
   const lawn = new GeoBuilder();
   const { minX, minZ, maxX, maxZ } = INLET_BOX;
@@ -142,15 +146,6 @@ export function buildInlet(view: CountryView): void {
   view.add(planks.build(), view.city.wet.patch(view.city.surface('wood')), { name: 'inlet-boardwalk', split: false });
 
   const trim = new GeoBuilder(true);
-  for (const { x, z } of INLET_JUNCTIONS) for (const side of [-1, 1]) {
-    const a = side < 0 ? -8.5 : 5.5;
-    const east = inletRoadDistance(x + side * 7.5, z) < 0.1;
-    const south = inletRoadDistance(x, z + side * 7.5) < 0.1;
-    for (let j = -4.6; j < 4.6; j++) {
-      if (east) trim.flat(x + a, z + j, x + a + 3, z + j + 0.49, 0.03, PAVING, SHELL);
-      if (south) trim.flat(x + j, z + a, x + j + 0.49, z + a + 3, 0.03, PAVING, SHELL);
-    }
-  }
   const rocks = banks(trim);
   tideClock(trim);
   rigging(trim);

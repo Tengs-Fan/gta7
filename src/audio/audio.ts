@@ -53,6 +53,7 @@ import { PoliceScanner } from './scanner';
 import { playClip, SpeechBank } from './speech';
 import { voiceLoader } from './voiceFiles';
 import { inOrbit } from '../world/orbit';
+import type { CallOut } from '../sim/gunfight';
 import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
 import { galleryLevel, InsidePassage } from './tideglass';
@@ -92,6 +93,11 @@ function finite(...xs: number[]): boolean {
 /** Peak gain of the player's held horn. */
 /** How often someone who has jumped out of the player's way shouts at him (the 'dodge' barks). */
 const DODGE_SHOUT = 0.6;
+/** What a crew's call-outs (sim/gunfight.ts) are said with. */
+const CALL_OUTS: Readonly<Record<'cop' | 'gang', Partial<Record<CallOut, BarkKind>>>> = {
+  cop: { contact: 'shots', moving: 'copMove', reloading: 'copReload', hit: 'copHit', flanking: 'copFlank', lost: 'copLost', doubt: 'copDoubt' },
+  gang: { contact: 'turf', moving: 'gangMove', reloading: 'gangReload', hit: 'gangHit', flanking: 'gangFlank' },
+};
 const HORN_LEVEL = 0.15;
 /** Peak gain of the nearest police siren (a square wave: about as loud as the old triangle at 0.4). */
 const SIREN_LEVEL = 0.25;
@@ -515,6 +521,11 @@ export class AudioEngine {
       }),
       on('vehicleExit', (e) => {
         if (e.character === this.me(sim).character) this.boardSound(e.vehicle, false);
+      }),
+      on('callOut', (e) => {
+        const c = e.speaker;
+        const kind = CALL_OUTS[c.isLaw ? 'cop' : 'gang'][e.line];
+        if (kind && c.alive) this.bark(kind, c.id, c.pos.x, c.pos.y + 1.5, c.pos.z, isWoman(c));
       }),
       on('witnessCall', (e) => {
         if (e.started) this.shout('witness', e.caller);

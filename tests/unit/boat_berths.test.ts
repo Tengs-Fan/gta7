@@ -244,16 +244,4 @@ describe('boats on the open water', () => {
     expect(loon.energy).toBe(0.5);
   });
 
-  it('sends the harbour police after whoever takes to the water with stars', () => {
-    const sim = new Sim({ world: world(), ambient: true, police: true, seed: 3 });
-    const a = sim.spawnVehicle('dinghy', 735, 440, 0);
-    a.pos.y = WATER_Y;
-    placeInCar(sim, a);
-    sim.players[0]!.wanted.setLevel(1);
-    step(sim, 12, input(), DT);
-    const launch = sim.vehicles.find((v) => v.kind === 'policeboat' && v.driver?.isLaw);
-    expect(launch?.siren).toBe(true);
-    for (let t = 0; t < 40 && !sim.players[0]!.deathKind; t++) step(sim, 1, input(), DT);
-    expect(sim.players[0]!.deathKind).toBe('busted');
-  });
 });

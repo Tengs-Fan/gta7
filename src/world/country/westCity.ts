@@ -16,6 +16,10 @@ export { WEST_EDGE, WEST_BANK } from './westCoast';
 export const SOUTHBANK = 'Southbank';
 export const RIVET_Z = 624;
 export const WEST_BOX = mkRect(-3764, YARD_LINE.z, -2770, 1086);
+/** The streets of Cedar Harbour, the West End, Glass Inlet and Kiln Point: a city's blocks with a light on every corner. */
+const PORT_BOX = mkRect(-3850, -155, -3150, YARD_LINE.z);
+/** Whether (x, z) is in the second city, Southbank included, whose traffic and crowd are a city's and not the county's. */
+export const inSecondCity = (x: number, z: number) => rectContains(PORT_BOX, x, z) || rectContains(WEST_BOX, x, z);
 const ground = new OutlineIndex([WEST_EDGE, POOL_RING], true);
 export const onWestCity = (x: number, z: number) => rectContains(WEST_BOX, x, z) && ground.contains(x, z);
 export const westShore = new LineIndex([WEST_EDGE], 45);

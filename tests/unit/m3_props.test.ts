@@ -14,7 +14,7 @@ import { attractionOf } from '../../src/world/attractions';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
 import { DRESSING_SIZE, DressingRules, dressingItems, footprint, GARAGE_ITEM_HEIGHT, garageSpecs, houseLots, type DressingItem } from '../../src/render/dressing';
 import {
-  broadleafBoughs, broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, leafMargin, LOBE_SIZE, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, TREE_FORKS, TREE_LIMBS, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown,
+  broadleafBoughs, broadleafClusters, broadleafGeometry, broadleafTexture, BROADLEAF_SCALE, cypressTrunkGeometry, LEAF_ATLAS_ID, LEAF_CARDS, LEAF_CARDS_FAR, LEAF_TILES, leafMargin, LOBE_SIZE, PALM_RING, palmCurve, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown,
 } from '../../src/render/foliage';
 import { BENCH_SEAT, benchGeometry, binGeometry, bollardGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, mailboxGeometry, planterGeometry, lampHeadGeometry, lampLensGeometry, lampPoleGeometry, lampShadowGeometry, lensAt, railGeometry, signalGeometry, signalLayout, triangles, umbrellaGeometry } from '../../src/render/furniture';
 import { CityView } from '../../src/render/city';
@@ -227,9 +227,9 @@ describe('VAL-PRP-002 lamp heads, halos and signal lenses keep their positions',
   });
 });
 
-describe('VAL-PRP-003 trees have branches and leaf cards', () => {
+describe('VAL-PRP-003 bushes and cypresses have leaf cards (the trees: trees.test.ts)', () => {
   it('at least 60 alpha-tested cards per canopy, textured from the leaf atlas tiles', () => {
-    for (const kind of ['tree', 'bush'] as const) {
+    for (const kind of ['cypress', 'bush'] as const) {
       const g = broadleafGeometry(kind);
       expect(g.userData.leafCards, kind).toBe(LEAF_CARDS[kind]);
       expect(LEAF_CARDS[kind]).toBeGreaterThanOrEqual(60);
@@ -244,7 +244,7 @@ describe('VAL-PRP-003 trees have branches and leaf cards', () => {
   });
 
   it('a bough made shorter or flatter by its tree, or left out, stays in the envelopes the camera keeps clear of', () => {
-    for (const kind of ['tree', 'bush'] as const) {
+    for (const kind of ['cypress', 'bush'] as const) {
       const g = broadleafGeometry(kind);
       const clusters = broadleafClusters(kind);
       const boughs = broadleafBoughs(kind);
@@ -298,28 +298,6 @@ describe('VAL-PRP-003 trees have branches and leaf cards', () => {
     }
   });
 
-  it('the trunk splits into at least 3 branches below the canopy: the drawn geometry leaves the trunk in three directions under the lowest cluster, near and far', () => {
-    const lowest = Math.min(...broadleafClusters('tree').map(({ at, scale }) => at[1] - scale[1]));
-    expect(lowest).toBeGreaterThan(2.5);
-    for (const [name, g] of [['near', treeTrunkGeometry()], ['far', treeTrunkFarGeometry()]] as const) {
-      const pos = g.getAttribute('position');
-      // What the trunk cannot reach (0.13 m round at 2.5 m, less above) is a branch: its direction, how far it runs out and the lowest it leaves the trunk.
-      const reaches: Array<{ angle: number; out: number; y: number }> = [];
-      for (let i = 0; i < pos.count; i++) {
-        const out = Math.hypot(pos.getX(i), pos.getZ(i));
-        if (pos.getY(i) > 2 && out > 0.2) reaches.push({ angle: Math.atan2(pos.getZ(i), pos.getX(i)), out, y: pos.getY(i) });
-      }
-      const sectors = new Map<number, { out: number; low: number }>();
-      for (const r of reaches) {
-        const k = Math.floor(((r.angle + Math.PI) / (2 * Math.PI)) * 6);
-        const e = sectors.get(k) ?? { out: 0, low: Infinity };
-        sectors.set(k, { out: Math.max(e.out, r.out), low: Math.min(e.low, r.y) });
-      }
-      // (The far trunk's limbs are straight tubes with a ring at each end: their foot is inside the trunk, so only the near one says where it leaves.)
-      const branches = [...sectors.values()].filter((e) => e.out > 0.5 && (name === 'far' || e.low < lowest));
-      expect(branches.length, `${name} branches under ${lowest.toFixed(2)} m`).toBeGreaterThanOrEqual(3);
-    }
-  });
 });
 
 describe('VAL-PRP-004 foliage moves in the wind', () => {
@@ -332,9 +310,7 @@ describe('VAL-PRP-004 foliage moves in the wind', () => {
 
   it('2 to 15 cm at the canopy edge in clear weather, at most 40 cm in a storm, 1.5 times more or better', () => {
     const tree = W.layout.props.find((p) => p.kind === 'tree')!;
-    const g = broadleafGeometry('tree');
-    g.computeBoundingBox();
-    const top = g.boundingBox!.max.y * tree.scale;
+    const top = Math.max(...foliageSpheres(tree).map((s) => s.y + s.r)) - tree.y;
     const clear = peak(tree.x, tree.y + top, tree.z, top, 2);
     const storm = peak(tree.x, tree.y + top, tree.z, top, 12);
     console.log(`[props] wind at the canopy edge (${top.toFixed(2)} m): clear ${(clear * 100).toFixed(1)} cm, storm ${(storm * 100).toFixed(1)} cm`);
@@ -634,18 +610,15 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
   const D98 = {
     props: '11af2cf05655a86dea112bcdd2610f8ace65ded15f1106ea687803b7b81a3d20',
     colliders: '5ed5caaa80bb9c3578619adb9a4cac099a57abf450a660b98980f901a08bfa37',
-    envelopes: '617d3ad929bc71eba8d54b557bd107b41d4918fad0777da6ea9f3c012e47e567',
   };
 
   /** A container's `rot` turns its w x d box; when these were recorded it said which way it lay, as w and d do. */
   const rotOf = (p: { kind: string; rot: number; w: number; d: number }) => (p.kind === 'container' && p.w > p.d ? p.rot + Math.PI / 2 : p.rot);
 
-  // The envelopes are the full street crown's (foliage.ts TREE), the bushes' let down onto the ground as they are drawn (props.ts letDown); placements and colliders are d98da7b's.
-  it('prop placements and world colliders hash as at d98da7b, and the envelopes as the crowns have them', () => {
+  it('prop placements and world colliders hash as at d98da7b', () => {
     const props = W.layout.props.slice(0, FENCES).map((p) => [p.kind, r6(p.x), r6(p.y), r6(p.z), r6(rotOf(p)), r6(p.scale)]);
     const colliders = OLDER.map((c) => [c.circle, r6(c.minX), r6(c.minZ), r6(c.maxX), r6(c.maxZ), r6(c.r), r6(c.y0), r6(c.y1), c.tag, c.breakable, c.propIndex]);
-    const env = W.layout.props.filter((p) => p.kind === 'tree' || p.kind === 'bush').map((p) => foliageSpheres(p).map((s) => [r6(s.x), r6(s.y), r6(s.z), r6(s.r)]));
-    expect({ props: sha(props), colliders: sha(colliders), envelopes: sha(env) }).toEqual(D98);
+    expect({ props: sha(props), colliders: sha(colliders) }).toEqual(D98);
   });
 
   /** The colliders of the eleven buildings with a shop's room in their ground floor, by index: their base is 3.35 m, over it. */
@@ -689,19 +662,19 @@ describe('VAL-PRP-008 placements, colliders and foliage envelopes are as at d98d
     });
   });
 
-  it('every leaf-card vertex, pushed as far as a storm can, stays inside an envelope, for every tree and bush', () => {
+  it('every leaf-card vertex, pushed as far as a storm can, stays inside an envelope, for every bush', () => {
     let outside = 0;
     let checked = 0;
     const m = new THREE.Matrix4();
     const p3 = new THREE.Vector3();
-    const geo = { tree: broadleafGeometry('tree'), bush: broadleafGeometry('bush') };
+    const geo = broadleafGeometry('bush');
     for (const q of W.layout.props) {
-      if (q.kind !== 'tree' && q.kind !== 'bush') continue;
+      if (q.kind !== 'bush') continue;
       expect(q.scale).toBeGreaterThanOrEqual(BROADLEAF_SCALE.min);
       expect(q.scale).toBeLessThanOrEqual(BROADLEAF_SCALE.max);
       const spheres = foliageSpheres(q);
       m.compose(new THREE.Vector3(q.x, q.y - letDown(q) * q.scale, q.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), q.rot), new THREE.Vector3(q.scale, q.scale, q.scale));
-      const pos = geo[q.kind].getAttribute('position');
+      const pos = geo.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         p3.fromBufferAttribute(pos, i).applyMatrix4(m);
         const push = windMaxDisplacement(p3.y - q.y, WIND_AMP_MAX);
@@ -856,9 +829,8 @@ describe('VAL-PRP-010 props stay instanced within budget', () => {
 describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind', () => {
   it('each kind keeps within its triangles: a tree or lamp is drawn hundreds of times in every street view (the near model; past LOD_FAR its far one)', () => {
     const budget: Array<[string, number, number]> = [
-      ['tree trunk', triangles(treeTrunkGeometry()), 250],
+      ['orchard trunk', triangles(treeTrunkGeometry()), 250],
       ['cypress trunk', triangles(cypressTrunkGeometry()), 60],
-      ['tree canopy', triangles(broadleafGeometry('tree')), 720],
       ['palm', triangles(palmTrunkGeometry()) + triangles(palmFrondsGeometry()), 2300],
       ['lamp', triangles(lampPoleGeometry(LAMP_HEAD)) + triangles(lampHeadGeometry(LAMP_HEAD)) + triangles(lampLensGeometry(LAMP_HEAD)), 720],
     ];
@@ -866,7 +838,7 @@ describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind
     for (const [k, n, max] of budget) expect(n, k).toBeLessThanOrEqual(max);
   });
 
-  it('the trunk flares at its foot inside the 0.32 m collider, is barked (uv), and every fork ends inside the canopy', () => {
+  it('the trunk flares at its foot inside the 0.32 m collider, is barked (uv), the orchards\' and the cypresses\'', () => {
     const g = treeTrunkGeometry();
     const pos = g.getAttribute('position');
     let foot = 0;
@@ -875,22 +847,19 @@ describe('VAL-PRP-011 street trees and lamps: shape and triangle budget per kind
     expect(foot).toBeLessThan(0.32);
     expect(g.getAttribute('uv')).toBeTruthy();
     expect(cypressTrunkGeometry().getAttribute('uv')).toBeTruthy();
-    const clusters = broadleafClusters('tree');
-    expect(TREE_FORKS.length).toBe(TREE_LIMBS.length);
-    for (const [x, y, z] of TREE_FORKS.flat()) expect(clusters.some(({ at, scale }) => Math.hypot(x - at[0], y - at[1], z - at[2]) < Math.max(...scale))).toBe(true);
-    // Every trunk batch, of the broadleafs and the cypresses, is barked (uv, albedo and normal map), and no leaf batch is.
+    // Every trunk batch, of the orchards and the cypresses, is barked (uv, albedo and normal map), and no leaf batch is.
     const props = new PropsView(W);
     const refs = (props as unknown as { refs: Map<number, Array<{ mesh: THREE.InstancedMesh }>> }).refs;
     const barked = (m: THREE.InstancedMesh) => !!m.geometry.getAttribute('uv') && !!(m.material as THREE.MeshStandardMaterial).normalMap && !!(m.material as THREE.MeshStandardMaterial).map;
     const trunks = new Set<THREE.InstancedMesh>();
     W.layout.props.forEach((p, i) => {
-      if (p.kind !== 'tree' && p.kind !== 'cypress') return;
+      if (p.kind !== 'cypress') return;
       const meshes = refs.get(i)!.map((r) => r.mesh);
       expect(meshes.filter(barked).length, `${p.kind} ${i}'s barked batches`).toBe(1);
       for (const m of meshes) if (barked(m)) trunks.add(m);
       for (const m of meshes.filter((o) => !barked(o))) expect((m.material as THREE.Material).name, `${p.kind} ${i}'s other batch`).toBe('broadleaf-canopy');
     });
-    expect(trunks.size).toBeGreaterThan(20);
+    expect(trunks.size).toBeGreaterThan(0);
   });
 
   it('the luminaire covers its lens from above, and the lens stays at the head point', () => {
@@ -1245,7 +1214,7 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     const models: Record<string, THREE.BufferGeometry> = {
       lampPole: lampPoleGeometry(LAMP_HEAD), lampHead: lampHeadGeometry(LAMP_HEAD), lampPoleFar: lampPoleGeometry(LAMP_HEAD, true), lampHeadFar: lampHeadGeometry(LAMP_HEAD, true),
       lampLens: lampLensGeometry(LAMP_HEAD), lampShadow: lampShadowGeometry(LAMP_HEAD), trunk: treeTrunkGeometry(), trunkFar: treeTrunkFarGeometry(), cypress: cypressTrunkGeometry(),
-      canopy: broadleafGeometry('tree'), bush: broadleafGeometry('bush'), yardShrub: broadleafGeometry('bush').scale(0.55, 0.75, 0.55), palmTrunk: palmTrunkGeometry(), palmFronds: palmFrondsGeometry(),
+      canopy: broadleafGeometry('cypress'), bush: broadleafGeometry('bush'), yardShrub: broadleafGeometry('bush').scale(0.55, 0.75, 0.55), palmTrunk: palmTrunkGeometry(), palmFronds: palmFrondsGeometry(),
       bench: benchGeometry(), bin: binGeometry(), hydrant: hydrantGeometry(), fence: fenceGeometry(), mailbox: mailboxGeometry(), planter: planterGeometry(), rail: railGeometry(), bollard: bollardGeometry(),
     };
     for (const [name, g] of Object.entries(models)) {
@@ -1349,17 +1318,16 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     expect(beach('towel')).toEqual(near.towel);
   });
 
-  it('a tree or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away, and its near one again inside LOD_NEAR', () => {
+  it('a bush or lamp batch draws its far model, the same batch, once every instance is more than LOD_FAR m away, and its near one again inside LOD_NEAR', () => {
     expect(LOD_NEAR).toBeLessThan(LOD_FAR);
     const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
     // The standing grass and the beach's litter round the camera (High) are pools of their own.
     const count = () => { let n = 0; props.group.traverse((o) => { if (o instanceof THREE.Mesh && !['grass-blades', 'beach-litter'].includes(o.parent?.name ?? '')) n++; }); return n; };
     const before = count();
-    const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
     const bush = W.layout.props.findIndex((p) => p.kind === 'bush');
     const lamp = W.layout.props.findIndex((p) => p.kind === 'lamp');
-    // Every part is asked on its own: a tree's trunk and crown are two batches, and a lamp's pole and head two more.
-    const parts: Array<[string, number, 'far' | 'near' | undefined]> = [['tree trunk', tree, 'far'], ['tree crown', tree, CROWNS_BELOW_HIGH], ['shrub', bush, CROWNS_BELOW_HIGH], ['lamp', lamp, undefined]];
+    // Every part is asked on its own: a lamp's pole and head are two batches.
+    const parts: Array<[string, number, 'far' | 'near' | undefined]> = [['shrub', bush, CROWNS_BELOW_HIGH], ['lamp', lamp, undefined]];
     for (const [name, i, part] of parts) {
       const box = props.lodBox(i, part)!;
       expect(box, name).toBeTruthy();
@@ -1394,7 +1362,7 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     }
     // A camera shaking about the edge flips nothing: 3 m either side of LOD_FAR, 400 frames, one switch at most per batch.
     {
-      const box = props.lodBox(tree, 'far')!;
+      const box = props.lodBox(bush, CROWNS_BELOW_HIGH)!;
       const meshes: THREE.Mesh[] = [];
       props.group.traverse((o) => { if (o instanceof THREE.Mesh && o.userData.propIndices) meshes.push(o); });
       props.cull((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, Infinity, Infinity);
@@ -1422,9 +1390,11 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     bad.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
     bad.setAttribute('aClip', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
     const make = (props as unknown as { makeInstanced: (g: THREE.BufferGeometry, m: THREE.Material, p: number[], f: (p: Prop, m: THREE.Matrix4) => void, o: { far: THREE.BufferGeometry }) => unknown }).makeInstanced.bind(props);
-    expect(() => make(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), [tree], () => {}, { far: bad })).toThrow(/far model.*instanced attributes/);
+    expect(() => make(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), [bush], () => {}, { far: bad })).toThrow(/far model.*instanced attributes/);
     // A far model draws with the near model's attributes (the shader reads the same ones) and carries no instanced
     // attribute of its own: a batch split into cells gives each cell its own copy of the near geometry's, not of the far.
+    const tree = W.layout.props.find((p) => p.kind === 'tree')!;
+    props.cull(tree.x, tree.z, Infinity, Infinity);
     const near = new Map<THREE.Mesh, THREE.BufferGeometry>();
     props.group.traverse((o) => { if (o instanceof THREE.Mesh) near.set(o, o.geometry); });
     props.cull(1e6, 1e6, Infinity, Infinity);
@@ -1442,17 +1412,13 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     }
     expect(swapped).toBeGreaterThan(0);
     props.cull(0, 0, Infinity, Infinity);
-    // Below High every trunk draws its far model, near ones too; the leaves draw the model
+    // Below High the leaves draw the model
     // CROWNS_BELOW_HIGH says; the lamps keep the distance rule.
     const at = (i: number, d = 0) => props.cull(W.layout.props[i]!.x + d, W.layout.props[i]!.z + d, Infinity, Infinity);
     for (const [high, far] of [[false, 5000], [false, 0], [true, 5000], [true, 0]] as const) {
       props.setDetail(high);
-      for (const i of [tree, bush]) {
-        at(i, far);
-        const what = `${high ? 'High' : 'below High'}, ${far} m`;
-        expect(props.drawnFar(i, CROWNS_BELOW_HIGH), `${W.layout.props[i]!.kind} leaves ${what}`).toBe(high ? far > 0 : CROWNS_BELOW_HIGH === 'far');
-        expect(props.drawnFar(i, 'far'), `${W.layout.props[i]!.kind} trunk ${what}`).toBe((i === tree || CROWNS_BELOW_HIGH === 'far') && (!high || far > 0));
-      }
+      at(bush, far);
+      expect(props.drawnFar(bush, CROWNS_BELOW_HIGH), `bush leaves ${high ? 'High' : 'below High'}, ${far} m`).toBe(high ? far > 0 : CROWNS_BELOW_HIGH === 'far');
       at(lamp, far);
       expect(props.drawnFar(lamp), `lamp ${high ? 'High' : 'below High'}, ${far} m`).toBe(far > 0);
     }
@@ -1461,7 +1427,7 @@ describe('VAL-PRP-012 normals, the bench seat, and the distance level', () => {
     // The far models are cheaper, the canopy's its first cards.
     expect(triangles(treeTrunkFarGeometry())).toBeLessThan(triangles(treeTrunkGeometry()) / 3);
     expect(triangles(lampPoleGeometry(LAMP_HEAD, true)) + triangles(lampHeadGeometry(LAMP_HEAD, true))).toBeLessThan(120);
-    expect(LEAF_CARDS_FAR.tree).toBeLessThan(LEAF_CARDS.tree);
+    expect(LEAF_CARDS_FAR.cypress).toBeLessThan(LEAF_CARDS.cypress);
     expect(LEAF_CARDS_FAR.bush).toBeLessThan(LEAF_CARDS.bush);
   });
 });

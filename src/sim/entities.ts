@@ -176,6 +176,24 @@ export class Character {
   /** How far down he crouches (0 upright, 1 low; stepCharacter moves it), and whether he means to: the trunk, the gun and what of him can be hit follow it (pose.ts crouchDrop). */
   crouch = 0;
   crouching = false;
+  /**
+   * In cover (gunfight.ts, playerCover.ts): 1 down behind something low, 2 with his back to something tall, 0 not; which way
+   * what he leans on faces, and the side he looks and leans out to (1 his left with his back to it, -1 his right, 0 over it).
+   */
+  cover: 0 | 1 | 2 = 0;
+  coverYaw = 0;
+  coverSide: -1 | 0 | 1 = 0;
+  /** Firing over or round his cover without looking: seconds he still holds the gun out there, and how far it is out (0..1; the gun and its muzzle follow it, pose.ts). */
+  blindTimer = 0;
+  blind = 0;
+  /** Seconds left of a roll (playerCover.ts), and the way he goes. */
+  rollTimer = 0;
+  rollYaw = 0;
+  /** Seconds until he may roll again, and for how long he has held the stick away from his cover. */
+  rollWait = 0;
+  coverAway = 0;
+  /** Shot in the leg: seconds he still limps. */
+  limp = 0;
   /** He carries something of a job's in a pack on his back. */
   pack = false;
   shotTimer = 0;

@@ -20,6 +20,7 @@ import { Oars, SailRig } from './boatRig';
 import { HEAD_COOL, type LampGlow } from './lightSprites';
 import { setRiderMount, type RiderMount } from './riders';
 import { seaSurface, seaWaveUniforms, type SeaWaveUniforms } from './sea';
+import { poolTexture } from './markers';
 import { paintMaterial, paletteMaterial } from './shapeKit';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
 import { LAMP_LENS, vehicleGlass } from './vehicleView';
@@ -34,9 +35,17 @@ const GENTLE_PITCH = 0.012;
 const PLANE_PITCH = 0.07;
 const TURN_LEAN = 0.06;
 const LEAN_MAX = 0.12;
-/** The blue lights' flashes (each side in turn), lit and dark (linear RGB, as the cruisers' light bars). */
-const BEACON_LIT: Record<'glow' | 'flat', readonly [number, number, number]> = { glow: [0.1, 1.6, 26], flat: [0.015, 0.075, 1.2] };
-const BEACON = { x: 0.52, y: 0.1, z: 0.19 };
+/** The light bar: blue on the left, red on the right, each lit in turn (linear RGB, as the cruisers' light bars), and its lenses' size (m). */
+const BEACONS = [
+  { color: 0x0a2a9a, dark: [0, 0.005, 0.1], glow: [0.1, 1.6, 26], flat: [0.015, 0.075, 1.2], sprite: 'sirenBlue', wash: 0x2f62ff },
+  { color: 0x9a100c, dark: [0.1, 0, 0], glow: [24, 0.5, 0.2], flat: [1.2, 0.03, 0.015], sprite: 'sirenRed', wash: 0xff2a18 },
+] as const;
+const BEACON = { x: 0.51, y: 0.085, z: 0.18 };
+/** What they throw on the water round the hull: a pool so wide (m), at its brightest by night. */
+const WASH = 11;
+const WASH_LIGHT = 0.5;
+let washMaps: THREE.Texture | null = null;
+const washMaterial = (): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({ map: (washMaps ??= poolTexture()), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 /** Without the wave grid a hull longer than this (m) bobs the less for it. */
 const LIVELY = 7;
 /** The foam ring floats this far over the drawn sea (m), from FOAM_IN to FOAM_OUT outside the waterline. */
@@ -308,6 +317,7 @@ export class BoatView {
   private readonly deckMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4de, emissiveIntensity: 0.2, roughness: 0.3 });
   private readonly beacons: { at: THREE.Matrix4; mat: THREE.MeshStandardMaterial }[] = [];
   private beacon = -1;
+  private readonly wash: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null;
   private readonly sails: SailRig | null = null;
   private readonly oars: Oars | null = null;
   private readonly model: BoatModel;
@@ -362,7 +372,14 @@ export class BoatView {
     this.sternLamp = lampMesh(m.sternLamp, this.sternMat);
     this.body.add(this.bowLamp, this.sternLamp);
     if (m.deckLamp) this.body.add((this.deckLamp = lampMesh(m.deckLamp, this.deckMat)));
-    for (const at of m.beacons ?? []) this.beacons.push({ at: new THREE.Matrix4().makeTranslation(at), mat: new THREE.MeshStandardMaterial({ color: 0x000040, emissive: 0x000000, roughness: 0.3 }) });
+    (m.beacons ?? []).forEach((at, i) => this.beacons.push({ at: new THREE.Matrix4().makeTranslation(at), mat: new THREE.MeshStandardMaterial({ color: BEACONS[i]!.color, emissive: 0x000000, roughness: 0.3 }) }));
+    if (m.beacons) {
+      this.wash = new THREE.Mesh(new THREE.CircleGeometry(WASH, 32).rotateX(-Math.PI / 2), washMaterial());
+      this.wash.name = 'wash';
+      this.wash.visible = false;
+      this.wash.renderOrder = 2;
+      this.group.add(this.wash);
+    }
     const spec = VEHICLE_SPECS[kind].boat;
     if (spec?.sails) this.body.add((this.sails = new SailRig()).group);
     if (spec?.oars) this.body.add((this.oars = new Oars(m.seats[0]!)).group);
@@ -523,7 +540,15 @@ export class BoatView {
     this.deckLit = !this.burnt && (this.lit || (v.owner === 'moored' && night > LAMPS_DARK));
     this.deckMat.emissiveIntensity = this.deckLit ? 1.6 : 0.2;
     this.beacon = v.siren && !v.destroyed ? Math.floor(time * 7) % 2 : -1;
-    this.beacons.forEach((b, i) => (i === this.beacon ? b.mat.emissive.setRGB(...BEACON_LIT[glow ? 'glow' : 'flat']) : b.mat.emissive.setRGB(0, 0.005, 0.1)));
+    this.beacons.forEach((b, i) => b.mat.emissive.setRGB(...((i === this.beacon ? BEACONS[i]![glow ? 'glow' : 'flat'] : BEACONS[i]!.dark) as readonly [number, number, number])));
+    if (this.wash) {
+      this.wash.visible = this.beacon >= 0 && night > 0.05;
+      if (this.wash.visible) {
+        this.wash.material.color.set(BEACONS[this.beacon]!.wash);
+        this.wash.material.opacity = WASH_LIGHT * night;
+        this.wash.position.set((this.beacon ? -1 : 1) * 1.5, WATER_Y + 0.3 - this.group.position.y, 0);
+      }
+    }
     this.group.updateMatrixWorld(true);
     // The sim's pose is the group's without the heave, and the body's without its drawn pitch and roll.
     this.simPose.makeRotationFromEuler(this.group.rotation).setPosition(v.pos.x, v.pos.y, v.pos.z);
@@ -598,7 +623,7 @@ export class BoatView {
       g.fz = (e[10]! / fl) * dir;
       n++;
     };
-    if (this.beacon >= 0) glow(this.tmp.setFromMatrixPosition(this.beacons[this.beacon]!.at).applyMatrix4(this.body.matrixWorld), 'sirenBlue', 0);
+    if (this.beacon >= 0) glow(this.tmp.setFromMatrixPosition(this.beacons[this.beacon]!.at).applyMatrix4(this.body.matrixWorld), BEACONS[this.beacon]!.sprite, 0);
     if (this.deckLit && this.deckLamp) add(this.deckLamp, 'reverse', -1);
     if (!this.lit) return n;
     // A speedboat's bow lamp lights the water like a head lamp; a dinghy's is a running light, white like the stern's.

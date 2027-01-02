@@ -426,17 +426,16 @@ describe('the valley\'s farms, drawn', () => {
     expect(meshes.every((mesh) => mesh.boundingSphere!.radius < 160)).toBe(true);
   });
 
-  it('draws the valley\'s oaks and bushes as one batch each, not one per cell', () => {
+  it('draws the valley\'s bushes as one batch, not one per cell', () => {
     const props = new PropsView(W, HARDWARE_CHUNK_SIZE);
     const batches = new Map<string, number>();
     props.group.traverse((o) => {
       if (!(o instanceof THREE.InstancedMesh)) return;
       const idx = o.userData.propIndices as number[] | undefined;
       const kind = idx ? L.props[idx[0]!]?.kind : null;
-      if (idx && idx.every((i) => i >= v.firstProp && i < v.endProp) && (kind === 'tree' || kind === 'bush')) batches.set(o.geometry.name || o.geometry.uuid, (batches.get(o.geometry.name || o.geometry.uuid) ?? 0) + 1);
+      if (idx && idx.every((i) => i >= v.firstProp && i < v.endProp) && kind === 'bush') batches.set(o.geometry.name || o.geometry.uuid, (batches.get(o.geometry.name || o.geometry.uuid) ?? 0) + 1);
     });
     expect(mine.filter((p) => p.kind === 'tree' || p.kind === 'bush').length).toBeGreaterThan(150);
-    // The trunk, the canopy and the shrubs: three, each in one piece.
-    expect([...batches.values()]).toEqual([1, 1, 1]);
+    expect([...batches.values()]).toEqual([1]);
   });
 });

@@ -336,16 +336,16 @@ describe('poles stay non-solid for the camera', () => {
 
 type Priv = { refs: Map<number, Array<{ mesh: THREE.InstancedMesh }>>; occUniforms: { uOccCam: { value: THREE.Vector3 }; uOccSubject: { value: THREE.Vector3 }; uOccFade: { value: THREE.Vector4 } } };
 
-describe('a pine dissolves by where its skirts are, not only its axis', () => {
+describe('a pine dissolves by where its boughs are, not only its axis', () => {
   const axis = [v(0, 0.5, -2), v(0, 5, -2)];
-  it('with a reach of 1.3 m a sight line passing 1 m off the axis dissolves it, and the axis alone would not', () => {
+  it('with the boughs\' reach a sight line passing 1 m off the axis dissolves it, and the axis alone would not', () => {
     const cam = v(1, 3, -6);
     const subject = v(1, 1.6, 2);
     expect(occluderOpacityPath(cam, subject, axis)).toBe(1);
     expect(occluderOpacityPath(cam, subject, axis, PINE_REACH)).toBe(0);
   });
-  it('draws a pine in full once the line is 2 m (reach plus the capsule\'s full distance) off its axis', () => {
-    expect(occluderOpacityPath(v(2.1, 3, -6), v(2.1, 1.6, 2), axis, PINE_REACH)).toBe(1);
+  it('draws a pine in full once the line is 2.5 m (reach plus the capsule\'s full distance) off its axis', () => {
+    expect(occluderOpacityPath(v(2.6, 3, -6), v(2.6, 1.6, 2), axis, PINE_REACH)).toBe(1);
   });
 });
 
@@ -356,9 +356,9 @@ describe('the props view dissolves poles and trunks through uniforms only', () =
   const meshesOf = (index: number) => [...new Set((priv.refs.get(index) ?? []).map((r) => r.mesh))];
   const first = (kind: string) => W.layout.props.findIndex((q) => q.kind === kind);
 
-  it('patches the lamp pole, head and lens and both trunks with one program key, and the signal\'s pole and lit parts with their own', () => {
+  it('patches the lamp pole, head and lens and the palm\'s trunk with one program key, and the signal\'s pole and lit parts with their own', () => {
     const names = new Set<string>();
-    for (const kind of ['lamp', 'signal', 'tree', 'palm']) {
+    for (const kind of ['lamp', 'signal', 'palm']) {
       const i = first(kind);
       expect(i, kind).toBeGreaterThanOrEqual(0);
       for (const m of meshesOf(i)) {
@@ -366,7 +366,7 @@ describe('the props view dissolves poles and trunks through uniforms only', () =
         if (mat.customProgramCacheKey() === 'gta7-occluder') names.add(`${kind}:${m.geometry.name || m.geometry.type}`);
       }
     }
-    // The lamp's three parts and each trunk (the canopies keep their own near fade).
+    // The lamp's three parts and the palm's trunk (the trees dissolve in their own program: trees.test.ts).
     expect([...names].filter((n) => n.startsWith('lamp:')).sort()).toEqual(['lamp:lamp-head', 'lamp:lamp-lens', 'lamp:lamp-pole']);
     // The signal's pole dissolves too, in a program of its own: it also collapses a T junction's spare walk head.
     expect([...names].filter((n) => n.startsWith('signal:'))).toEqual([]);
@@ -383,7 +383,6 @@ describe('the props view dissolves poles and trunks through uniforms only', () =
     expect(shader.vertexShader).toContain('transformed = vec3( q.x * cos( aQuad.w )');
     expect(shader.fragmentShader).toContain('occBayer4( gl_FragCoord.xy ) >= vOccKeep ) discard;');
     expect(shader.uniforms.uOccCam).toBe(priv.occUniforms.uOccCam);
-    expect([...names].filter((n) => n.startsWith('tree:')).length).toBe(1);
     expect([...names].filter((n) => n.startsWith('palm:')).length).toBe(1);
   });
 

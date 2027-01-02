@@ -2126,6 +2126,105 @@
   "bark-turf-af-alloy-1": 1.251,
   "bark-turf-af-alloy-2": 1.606,
   "bark-turf-af-alloy-3": 0.801,
+  "bark-copmove-am-michael-0": 0.755,
+  "bark-copmove-am-michael-1": 0.737,
+  "bark-copmove-am-michael-2": 0.783,
+  "bark-copmove-am-onyx-0": 0.783,
+  "bark-copmove-am-onyx-1": 0.727,
+  "bark-copmove-am-onyx-2": 0.794,
+  "bark-copmove-bm-daniel-0": 0.961,
+  "bark-copmove-bm-daniel-1": 0.891,
+  "bark-copmove-bm-daniel-2": 0.973,
+  "bark-copmove-af-aoede-0": 0.693,
+  "bark-copmove-af-aoede-1": 0.717,
+  "bark-copmove-af-aoede-2": 0.78,
+  "bark-copreload-am-michael-0": 0.7,
+  "bark-copreload-am-michael-1": 1.072,
+  "bark-copreload-am-onyx-0": 0.781,
+  "bark-copreload-am-onyx-1": 0.98,
+  "bark-copreload-bm-daniel-0": 0.972,
+  "bark-copreload-bm-daniel-1": 1.286,
+  "bark-copreload-af-aoede-0": 0.687,
+  "bark-copreload-af-aoede-1": 0.932,
+  "bark-cophit-am-michael-0": 0.744,
+  "bark-cophit-am-michael-1": 1.262,
+  "bark-cophit-am-michael-2": 1.148,
+  "bark-cophit-am-onyx-0": 0.59,
+  "bark-cophit-am-onyx-1": 1.356,
+  "bark-cophit-am-onyx-2": 1.276,
+  "bark-cophit-bm-daniel-0": 0.871,
+  "bark-cophit-bm-daniel-1": 1.519,
+  "bark-cophit-bm-daniel-2": 1.468,
+  "bark-cophit-af-aoede-0": 0.624,
+  "bark-cophit-af-aoede-1": 1.138,
+  "bark-cophit-af-aoede-2": 1.104,
+  "bark-copflank-am-michael-0": 0.965,
+  "bark-copflank-am-michael-1": 1.067,
+  "bark-copflank-am-michael-2": 0.966,
+  "bark-copflank-am-onyx-0": 1.02,
+  "bark-copflank-am-onyx-1": 1.219,
+  "bark-copflank-am-onyx-2": 0.986,
+  "bark-copflank-bm-daniel-0": 1.186,
+  "bark-copflank-bm-daniel-1": 1.329,
+  "bark-copflank-bm-daniel-2": 1.181,
+  "bark-copflank-af-aoede-0": 0.838,
+  "bark-copflank-af-aoede-1": 1.003,
+  "bark-copflank-af-aoede-2": 0.886,
+  "bark-coplost-am-michael-0": 0.881,
+  "bark-coplost-am-michael-1": 0.929,
+  "bark-coplost-am-michael-2": 0.929,
+  "bark-coplost-am-michael-3": 1.274,
+  "bark-coplost-am-onyx-0": 0.94,
+  "bark-coplost-am-onyx-1": 0.878,
+  "bark-coplost-am-onyx-2": 1.044,
+  "bark-coplost-am-onyx-3": 1.444,
+  "bark-coplost-bm-daniel-0": 1.092,
+  "bark-coplost-bm-daniel-1": 1.052,
+  "bark-coplost-bm-daniel-2": 1.166,
+  "bark-coplost-bm-daniel-3": 1.432,
+  "bark-coplost-af-aoede-0": 0.831,
+  "bark-coplost-af-aoede-1": 0.791,
+  "bark-coplost-af-aoede-2": 0.862,
+  "bark-coplost-af-aoede-3": 1.07,
+  "bark-copdoubt-am-michael-0": 1.582,
+  "bark-copdoubt-am-michael-1": 1.595,
+  "bark-copdoubt-am-michael-2": 1.337,
+  "bark-copdoubt-am-onyx-0": 1.684,
+  "bark-copdoubt-am-onyx-1": 1.616,
+  "bark-copdoubt-am-onyx-2": 1.404,
+  "bark-copdoubt-bm-daniel-0": 1.732,
+  "bark-copdoubt-bm-daniel-1": 1.707,
+  "bark-copdoubt-bm-daniel-2": 1.519,
+  "bark-copdoubt-af-aoede-0": 1.375,
+  "bark-copdoubt-af-aoede-1": 1.395,
+  "bark-copdoubt-af-aoede-2": 1.188,
+  "bark-gangmove-am-echo-0": 0.853,
+  "bark-gangmove-am-echo-1": 1.173,
+  "bark-gangmove-am-echo-2": 0.778,
+  "bark-gangmove-am-onyx-0": 0.727,
+  "bark-gangmove-am-onyx-1": 0.895,
+  "bark-gangmove-am-onyx-2": 0.693,
+  "bark-gangmove-af-alloy-0": 0.897,
+  "bark-gangmove-af-alloy-1": 1.081,
+  "bark-gangmove-af-alloy-2": 0.835,
+  "bark-gangreload-am-echo-0": 0.776,
+  "bark-gangreload-am-echo-1": 0.836,
+  "bark-gangreload-am-onyx-0": 0.58,
+  "bark-gangreload-am-onyx-1": 0.781,
+  "bark-gangreload-af-alloy-0": 0.865,
+  "bark-gangreload-af-alloy-1": 0.942,
+  "bark-ganghit-am-echo-0": 0.985,
+  "bark-ganghit-am-echo-1": 1.199,
+  "bark-ganghit-am-onyx-0": 0.799,
+  "bark-ganghit-am-onyx-1": 0.967,
+  "bark-ganghit-af-alloy-0": 1.051,
+  "bark-ganghit-af-alloy-1": 1.125,
+  "bark-gangflank-am-echo-0": 1.093,
+  "bark-gangflank-am-echo-1": 1.745,
+  "bark-gangflank-am-onyx-0": 0.944,
+  "bark-gangflank-am-onyx-1": 1.642,
+  "bark-gangflank-af-alloy-0": 0.996,
+  "bark-gangflank-af-alloy-1": 1.725,
   "bark-hail-am-eric-0": 0.694,
   "bark-hail-am-eric-1": 0.94,
   "bark-hail-am-eric-2": 1.06,
@@ -3882,6 +3981,197 @@
     "bark-turf-af-alloy-1",
     "bark-turf-af-alloy-2",
     "bark-turf-af-alloy-3"
+   ]
+  ],
+  "copMove": [
+   [
+    "bark-copmove-am-michael-0",
+    "bark-copmove-am-michael-1",
+    "bark-copmove-am-michael-2"
+   ],
+   [
+    "bark-copmove-am-onyx-0",
+    "bark-copmove-am-onyx-1",
+    "bark-copmove-am-onyx-2"
+   ],
+   [
+    "bark-copmove-bm-daniel-0",
+    "bark-copmove-bm-daniel-1",
+    "bark-copmove-bm-daniel-2"
+   ],
+   [
+    "bark-copmove-af-aoede-0",
+    "bark-copmove-af-aoede-1",
+    "bark-copmove-af-aoede-2"
+   ]
+  ],
+  "copReload": [
+   [
+    "bark-copreload-am-michael-0",
+    "bark-copreload-am-michael-1"
+   ],
+   [
+    "bark-copreload-am-onyx-0",
+    "bark-copreload-am-onyx-1"
+   ],
+   [
+    "bark-copreload-bm-daniel-0",
+    "bark-copreload-bm-daniel-1"
+   ],
+   [
+    "bark-copreload-af-aoede-0",
+    "bark-copreload-af-aoede-1"
+   ]
+  ],
+  "copHit": [
+   [
+    "bark-cophit-am-michael-0",
+    "bark-cophit-am-michael-1",
+    "bark-cophit-am-michael-2"
+   ],
+   [
+    "bark-cophit-am-onyx-0",
+    "bark-cophit-am-onyx-1",
+    "bark-cophit-am-onyx-2"
+   ],
+   [
+    "bark-cophit-bm-daniel-0",
+    "bark-cophit-bm-daniel-1",
+    "bark-cophit-bm-daniel-2"
+   ],
+   [
+    "bark-cophit-af-aoede-0",
+    "bark-cophit-af-aoede-1",
+    "bark-cophit-af-aoede-2"
+   ]
+  ],
+  "copFlank": [
+   [
+    "bark-copflank-am-michael-0",
+    "bark-copflank-am-michael-1",
+    "bark-copflank-am-michael-2"
+   ],
+   [
+    "bark-copflank-am-onyx-0",
+    "bark-copflank-am-onyx-1",
+    "bark-copflank-am-onyx-2"
+   ],
+   [
+    "bark-copflank-bm-daniel-0",
+    "bark-copflank-bm-daniel-1",
+    "bark-copflank-bm-daniel-2"
+   ],
+   [
+    "bark-copflank-af-aoede-0",
+    "bark-copflank-af-aoede-1",
+    "bark-copflank-af-aoede-2"
+   ]
+  ],
+  "copLost": [
+   [
+    "bark-coplost-am-michael-0",
+    "bark-coplost-am-michael-1",
+    "bark-coplost-am-michael-2",
+    "bark-coplost-am-michael-3"
+   ],
+   [
+    "bark-coplost-am-onyx-0",
+    "bark-coplost-am-onyx-1",
+    "bark-coplost-am-onyx-2",
+    "bark-coplost-am-onyx-3"
+   ],
+   [
+    "bark-coplost-bm-daniel-0",
+    "bark-coplost-bm-daniel-1",
+    "bark-coplost-bm-daniel-2",
+    "bark-coplost-bm-daniel-3"
+   ],
+   [
+    "bark-coplost-af-aoede-0",
+    "bark-coplost-af-aoede-1",
+    "bark-coplost-af-aoede-2",
+    "bark-coplost-af-aoede-3"
+   ]
+  ],
+  "copDoubt": [
+   [
+    "bark-copdoubt-am-michael-0",
+    "bark-copdoubt-am-michael-1",
+    "bark-copdoubt-am-michael-2"
+   ],
+   [
+    "bark-copdoubt-am-onyx-0",
+    "bark-copdoubt-am-onyx-1",
+    "bark-copdoubt-am-onyx-2"
+   ],
+   [
+    "bark-copdoubt-bm-daniel-0",
+    "bark-copdoubt-bm-daniel-1",
+    "bark-copdoubt-bm-daniel-2"
+   ],
+   [
+    "bark-copdoubt-af-aoede-0",
+    "bark-copdoubt-af-aoede-1",
+    "bark-copdoubt-af-aoede-2"
+   ]
+  ],
+  "gangMove": [
+   [
+    "bark-gangmove-am-echo-0",
+    "bark-gangmove-am-echo-1",
+    "bark-gangmove-am-echo-2"
+   ],
+   [
+    "bark-gangmove-am-onyx-0",
+    "bark-gangmove-am-onyx-1",
+    "bark-gangmove-am-onyx-2"
+   ],
+   [
+    "bark-gangmove-af-alloy-0",
+    "bark-gangmove-af-alloy-1",
+    "bark-gangmove-af-alloy-2"
+   ]
+  ],
+  "gangReload": [
+   [
+    "bark-gangreload-am-echo-0",
+    "bark-gangreload-am-echo-1"
+   ],
+   [
+    "bark-gangreload-am-onyx-0",
+    "bark-gangreload-am-onyx-1"
+   ],
+   [
+    "bark-gangreload-af-alloy-0",
+    "bark-gangreload-af-alloy-1"
+   ]
+  ],
+  "gangHit": [
+   [
+    "bark-ganghit-am-echo-0",
+    "bark-ganghit-am-echo-1"
+   ],
+   [
+    "bark-ganghit-am-onyx-0",
+    "bark-ganghit-am-onyx-1"
+   ],
+   [
+    "bark-ganghit-af-alloy-0",
+    "bark-ganghit-af-alloy-1"
+   ]
+  ],
+  "gangFlank": [
+   [
+    "bark-gangflank-am-echo-0",
+    "bark-gangflank-am-echo-1"
+   ],
+   [
+    "bark-gangflank-am-onyx-0",
+    "bark-gangflank-am-onyx-1"
+   ],
+   [
+    "bark-gangflank-af-alloy-0",
+    "bark-gangflank-af-alloy-1"
    ]
   ],
   "hail": [

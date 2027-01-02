@@ -1,171 +1,221 @@
-// The police on the water: whoever takes to it with stars is after a few seconds met by a Patrol Launch (two from three
-// stars), its blue lights going. It comes at him round the land and the piers, its second officer shoots from three stars
-// as the officers in cars do, and lying alongside a boat that has stopped they arrest him. While they see him he is seen
-// (WantedSystem.copWitness counts its crew). Its dice are its own. Never during a mission, which has its own patrol.
+// The harbour police (with sim.streetCrime.gunfights): from three stars a launch with two officers comes after a player who
+// takes to the water, whether in a boat or swimming, two of them from four. It keeps to water deep enough for it, comes up
+// beside him and holds there, one officer shooting from the back; he who stops and keeps his hands empty is taken aboard
+// under arrest. On land he is rid of them: they wait off the shore for a while and go home. Not during a job, whose own
+// boats are out. Draws from its own generator.
 
 import { clamp, wrapAngle } from '../core/math';
 import { Rng } from '../core/rng';
-import { WATER_Y } from '../world/constants';
-import type { StaticWorld } from '../world/staticWorld';
-import { randomAppearance } from './appearance';
 import type { Vehicle } from './entities';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
-import type { SimSystem } from './systems';
+import { isGun } from './specs';
+import { registerSystem } from './systems';
 
-/** So long (s) on the water with stars before the first launch is sent, and between two. */
-const SENT_AFTER = 7;
-const AGAIN_AFTER = 14;
-/** From how far (m) a launch comes, farthest first. */
-const FROM = [170, 130, 95];
-/** A launch this far (m) from everyone, or out of sight with no one to chase, is done. */
-const GONE = 330;
-/** Alongside (m between the hulls) a boat slower than SLOW (m/s) for ARREST_TIME (s) they have him. */
-const ALONGSIDE = 7;
-const SLOW = 2;
-const ARREST_TIME = 3;
-/** The water a launch wants ahead of it (m deep), looked at these distances (m) on. */
-const DEEP = 0.9;
-const LOOK = [6, 13, 22, 34];
-const WAYS = [0, 0.3, -0.3, 0.65, -0.65, 1.05, -1.05, 1.6, -1.6, 2.3, -2.3];
-/** The officer's gun reaches so far (m), and hits this well from a boat on the water. */
-const GUN = 42;
-const ACCURACY = 0.16;
+/** From this many stars, and how many launches by level. */
+const LAUNCHES = [0, 0, 0, 1, 2, 2] as const;
+/** He is on the water this long (s) before the first is out, and so long between two. */
+const FIRST = 9;
+const GAP = 16;
+/** They put out so far (m) from him, out of sight. */
+const OUT_MIN = 130;
+const OUT_MAX = 240;
+/** Water this deep (m) carries them. */
+const DEEP = 1.1;
+/** How far ahead (m) the helmsman looks for it, by speed (s) and at least. */
+const LOOK_S = 1.9;
+const LOOK_MIN = 14;
+/** The headings he tries, off the one he wants. */
+const TRIES = [0, 0.3, -0.3, 0.6, -0.6, 1, -1, 1.5, -1.5, 2.1, -2.1, 2.8] as const;
+/** The officer in the back shoots from within this (m), and this well. */
+const FIRE_RANGE = 42;
+const AIM = [0, 0, 0, 0.16, 0.22, 0.28] as const;
+/** Alongside a boat that lies still or a swimmer, for so long (s), they have him. */
+const ALONGSIDE = 6.5;
+const TAKEN = 2.6;
+/** They turn for home so long (s) after he has left the water, and are gone this far (m) off. */
+const WAITS = 14;
+const GONE = 190;
+/** Aground or held up so long (s) out of his sight they give up. */
+const STUCK = 7;
 
 interface Launch {
   boat: Vehicle;
   slot: PlayerSlot;
-  /** Seconds it has lain alongside him, stopped. */
-  held: number;
+  stuck: number;
 }
 
-interface State {
-  launches: Launch[];
-  /** By player: seconds afloat with stars, and when the next launch may come. */
-  afloat: Map<number, { since: number; next: number }>;
+interface Water {
+  afloat: number;
+  ashore: number;
+  sentAt: number;
+  beside: number;
 }
 
-const states = new WeakMap<Sim, State>();
+class HarbourPolice {
+  readonly launches: Launch[] = [];
+  private readonly water = new Map<PlayerSlot, Water>();
+  private readonly rng: Rng;
 
-const open = (world: StaticWorld, x: number, z: number, heading: number): boolean => LOOK.every((d) => world.waterDepth(x + Math.sin(heading) * d, z + Math.cos(heading) * d) > DEEP);
+  constructor(private readonly sim: Sim) {
+    this.rng = new Rng(((sim.seed * 2654435789) ^ 0x68617262) >>> 0);
+  }
 
-function send(sim: Sim, st: State, slot: PlayerSlot): boolean {
-  const rng = new Rng(Math.imul(sim.frame + 1, 0x9e3779b1) ^ 0x51ab7);
-  const p = slot.pos();
-  const turn = rng.range(0, Math.PI * 2);
-  for (const d of FROM) {
-    for (let i = 0; i < 14; i++) {
-      const a = turn + (i * Math.PI) / 7;
-      const x = p.x + Math.sin(a) * d;
-      const z = p.z + Math.cos(a) * d;
-      const heading = wrapAngle(a + Math.PI);
-      if (sim.world.waterDepth(x, z) < 2 || !open(sim.world, x, z, heading) || sim.isVisible(x, WATER_Y + 1, z, 400) || sim.vehicles.some((v) => !v.removed && Math.hypot(v.pos.x - x, v.pos.z - z) < 12)) continue;
-      const boat = sim.spawnVehicle('policeboat', x, z, heading);
-      boat.pos.y = WATER_Y;
-      boat.owner = 'mission';
-      boat.siren = true;
-      const driver = sim.addDriver(boat, 'cop', 'traffic', rng);
-      boat.ai = null;
-      const gunner = sim.spawnCharacter('cop', x, z, randomAppearance(rng, 'cop'));
-      sim.seat(gunner, boat, 1);
-      for (const c of [driver, gunner]) {
-        c.owner = 'mission';
-        c.inventory.infinite = true;
-        c.inventory.give('pistol', 999);
+  update(dt: number): void {
+    const { sim } = this;
+    for (const slot of sim.players) {
+      let w = this.water.get(slot);
+      if (!w) this.water.set(slot, (w = { afloat: 0, ashore: Infinity, sentAt: -Infinity, beside: 0 }));
+      const c = slot.character;
+      const on = c.alive && (c.state === 'swimming' || c.vehicle?.spec.class === 'boat');
+      w.afloat = on ? w.afloat + dt : 0;
+      w.ashore = on ? 0 : w.ashore + dt;
+      const level = slot.down || sim.missions.active ? 0 : slot.wanted.level;
+      const mine = this.launches.filter((l) => l.slot === slot && l.boat.drivable && !!l.boat.driver?.alive).length;
+      if (sim.policeEnabled && w.afloat > FIRST && mine < LAUNCHES[level]! && sim.time - w.sentAt > GAP && this.send(slot)) w.sentAt = sim.time;
+      let near = false;
+      for (const l of this.launches) if (l.slot === slot) near = this.sail(l, level, w, dt) || near;
+      w.beside = near ? w.beside + dt : Math.max(0, w.beside - 2 * dt);
+      if (w.beside > TAKEN) {
+        w.beside = 0;
+        sim.bustPlayer(slot);
       }
-      st.launches.push({ boat, slot, held: 0 });
-      return true;
+    }
+    for (let i = this.launches.length - 1; i >= 0; i--) {
+      const { boat, slot } = this.launches[i]!;
+      // (A player who left the game takes his launches with him.)
+      if (!sim.players.includes(slot)) this.recall(boat);
+      if (boat.removed) this.launches.splice(i, 1);
     }
   }
-  return false;
-}
 
-/** Steers `boat` for (x, z), round what is in the way, at up to `pace` m/s. */
-function make(sim: Sim, boat: Vehicle, x: number, z: number, pace: number): void {
-  const want = Math.atan2(x - boat.pos.x, z - boat.pos.z);
-  const way = WAYS.find((a) => open(sim.world, boat.pos.x, boat.pos.z, want + a));
-  const c = boat.controls;
-  c.handbrake = false;
-  if (way === undefined) {
-    // Nowhere ahead: astern, turning.
-    c.throttle = 0;
-    c.brake = 0.7;
-    c.steer = 1;
-    return;
+  private recall(boat: Vehicle): void {
+    for (const c of boat.occupants()) if (c.isLaw) this.sim.removeCharacter(c);
+    this.sim.removeVehicle(boat);
   }
-  const off = wrapAngle(want + way - boat.heading);
-  c.steer = clamp(-2.2 * off, -1, 1);
-  const fast = Math.abs(off) > 1 ? Math.min(pace, 6) : Math.abs(off) > 0.4 ? Math.min(pace, 14) : pace;
-  c.throttle = boat.forwardSpeed < fast ? 1 : 0;
-  c.brake = boat.forwardSpeed > fast + 2 ? 0.6 : 0;
+
+  private send(slot: PlayerSlot): boolean {
+    const { sim, rng } = this;
+    const p = slot.pos();
+    for (let k = 0; k < 10; k++) {
+      const a = rng.range(-Math.PI, Math.PI);
+      const r = rng.range(OUT_MIN, OUT_MAX);
+      const x = p.x + Math.sin(a) * r;
+      const z = p.z + Math.cos(a) * r;
+      if (!this.clear(x, z, wrapAngle(a + Math.PI), 30) || sim.isVisible(x, 1, z, 200)) continue;
+      const boat = sim.spawnVehicle('policeboat', x, z, wrapAngle(a + Math.PI));
+      boat.owner = 'mission';
+      boat.persistent = true;
+      for (let seat = 0; seat < 2; seat++) {
+        const c = sim.spawnCharacter('cop', x, z);
+        sim.police.equipOfficer(c, null, slot.id);
+        c.persistent = true;
+        sim.seat(c, boat, seat === 0 ? 0 : 2);
+      }
+      this.launches.push({ boat, slot, stuck: 0 });
+      return true;
+    }
+    return false;
+  }
+
+  /** Deep water from (x, z) for `far` m along `heading`. */
+  private clear(x: number, z: number, heading: number, far: number): boolean {
+    const sx = Math.sin(heading);
+    const sz = Math.cos(heading);
+    for (let d = 0; d <= far; d += 5) if (this.sim.world.waterDepth(x + sx * d, z + sz * d) < DEEP) return false;
+    return true;
+  }
+
+  /** One launch's helm and guns for a frame. True while it lies beside a man who gives himself up. */
+  private sail(l: Launch, level: number, w: Water, dt: number): boolean {
+    const { sim } = this;
+    const { boat, slot } = l;
+    if (boat.removed) return false;
+    const crew = boat.occupants().filter((c) => c.alive && c.isLaw);
+    const p = slot.pos();
+    const dx = p.x - boat.pos.x;
+    const dz = p.z - boat.pos.z;
+    const d = Math.hypot(dx, dz);
+    const done = LAUNCHES[level]! === 0 || w.ashore > WAITS;
+    const over = !boat.drivable || !boat.driver?.alive || !crew.length;
+    boat.siren = !over && !done;
+    if (over || l.stuck > STUCK || (done && d > GONE)) {
+      if (d > 60 && !sim.isVisible(boat.pos.x, 1, boat.pos.z, 200)) {
+        this.recall(boat);
+        return false;
+      }
+      if (over) return false;
+    }
+    const u = slot.character;
+    const his = u.vehicle;
+    const lost = slot.wanted.searching;
+    // To where he will be by the time they are there; to where he was seen last, if they have lost him; or home.
+    const ahead = lost ? 0 : clamp(d / 24, 0, 3);
+    const v = his ?? u;
+    let gx = lost ? slot.wanted.lastSeenX : p.x + v.vel.x * ahead;
+    let gz = lost ? slot.wanted.lastSeenZ : p.z + v.vel.z * ahead;
+    if (done) {
+      gx = boat.pos.x - dx;
+      gz = boat.pos.z - dz;
+    }
+    const gd = Math.hypot(gx - boat.pos.x, gz - boat.pos.z);
+    const want = Math.atan2(gx - boat.pos.x, gz - boat.pos.z);
+    const look = Math.max(LOOK_MIN, boat.speed * LOOK_S);
+    // The clear way nearest the one he wants.
+    let way: number | null = null;
+    for (const t of TRIES) {
+      if (this.clear(boat.pos.x, boat.pos.z, want + t, Math.min(look, Math.max(LOOK_MIN, gd)))) {
+        way = want + t;
+        break;
+      }
+    }
+    const off = wrapAngle((way ?? want) - boat.heading);
+    const hisSpeed = Math.hypot(v.vel.x, v.vel.z);
+    // Beside him they go as fast as he does; a swimmer they come up to slowly.
+    const close = done ? 24 : clamp(hisSpeed + (d - (hisSpeed < 2 ? 4.5 : 9)) * 0.55, 0, u.state === 'swimming' && d < 30 ? 6 : 30);
+    const pace = way === null ? 0 : Math.abs(off) > 1.1 ? 5 : Math.abs(off) > 0.5 ? Math.min(close, 12) : close;
+    boat.controls.steer = clamp(-2.2 * off, -1, 1);
+    boat.controls.throttle = boat.speed < pace ? 1 : 0;
+    boat.controls.brake = boat.speed > pace + 1 ? 0.6 : 0;
+    boat.controls.handbrake = false;
+    l.stuck = (boat.speed < 0.8 && pace > 3) || way === null ? l.stuck + dt : Math.max(0, l.stuck - dt);
+    // Nose to the shore: back off it.
+    if (l.stuck > 1.5) {
+      boat.controls.throttle = 0;
+      boat.controls.brake = 1;
+    }
+
+    if (done || lost || !u.alive) return false;
+    const armed = !his && isGun(u.inventory.current);
+    // A man who lies still with empty hands is not shot at; he is taken in.
+    const yields = hisSpeed < 2.5 && !armed && sim.time - slot.wanted.lastCopAssaultAt > 8;
+    if (!yields && d < FIRE_RANGE) {
+      for (const c of boat.passengers) {
+        if (!c?.alive || !c.isLaw) continue;
+        const m = sim.combat.muzzle(c, true);
+        // In bursts, with time between them to get out of the way.
+        if ((sim.time + boat.id * 1.7) % 4.4 < 1.8 && sim.world.lineOfSight(m.x, m.y, m.z, p.x, p.y + 0.8, p.z) && !sim.combat.bystanderInFire(c, u)) sim.combat.npcFire(c, u, AIM[level]!, true);
+      }
+    }
+    return yields && d < ALONGSIDE && w.ashore === 0;
+  }
 }
 
-export const HARBOUR_POLICE: SimSystem = {
+const crews = new WeakMap<Sim, HarbourPolice>();
+/** The harbour police of `sim`. */
+export function harbourPolice(sim: Sim): HarbourPolice {
+  let h = crews.get(sim);
+  if (!h) crews.set(sim, (h = new HarbourPolice(sim)));
+  return h;
+}
+
+registerSystem({
   id: 'harbourPolice',
   slot: 'afterTraffic',
   update(sim, dt) {
-    let st = states.get(sim);
-    if (!sim.policeEnabled || !sim.ambient) return;
-    if (!st) states.set(sim, (st = { launches: [], afloat: new Map() }));
-    for (const slot of sim.activePlayers()) {
-      const c = slot.character;
-      const on = slot.wanted.level > 0 && !slot.down && c.alive && (c.state === 'swimming' || c.vehicle?.spec.class === 'boat') && !(slot.id === 0 && sim.missions.active);
-      if (!on) {
-        st.afloat.delete(slot.id);
-        continue;
-      }
-      let a = st.afloat.get(slot.id);
-      if (!a) st.afloat.set(slot.id, (a = { since: 0, next: SENT_AFTER }));
-      a.since += dt;
-      const sent = st.launches.filter((l) => l.slot === slot && l.boat.driver?.alive && l.boat.drivable).length;
-      if (a.since >= a.next && sent < (slot.wanted.level >= 3 ? 2 : 1)) a.next = a.since + (send(sim, st, slot) ? AGAIN_AFTER : 2);
-    }
-    for (const l of st.launches) {
-      const { boat, slot } = l;
-      const driver = boat.driver;
-      const far = sim.distToPlayer(boat.pos.x, boat.pos.z);
-      const a = st.afloat.get(slot.id);
-      if (boat.removed || sim.slotOf(driver)) continue;
-      if (far > GONE || (!a && far > 60 && !sim.isVisible(boat.pos.x, WATER_Y + 1, boat.pos.z))) {
-        sim.removeVehicle(boat);
-        continue;
-      }
-      if (!driver?.alive || !boat.drivable) continue;
-      boat.siren = slot.wanted.level > 0;
-      const c = slot.character;
-      const p = slot.pos();
-      if (!a || slot.down) {
-        // Lost him, or he is ashore: they look at the shore a while from where they are, or go home.
-        boat.controls.throttle = slot.wanted.level > 0 ? 0 : 0.3;
-        boat.controls.brake = boat.forwardSpeed > 5 ? 0.5 : 0;
-        boat.controls.steer = 0;
-        continue;
-      }
-      const his = c.vehicle;
-      const searching = slot.wanted.searching;
-      const to = searching ? slot.wanted.searchCenter : p;
-      const d = Math.hypot(to.x - boat.pos.x, to.z - boat.pos.z);
-      const gap = d - boat.halfW - (his ? his.halfW : 0.4);
-      const speed = his ? his.speed : 1;
-      // Ahead of where he is now by how long it takes to reach him.
-      const lead = searching ? 0 : Math.min(2.5, d / 25);
-      const vx = his ? his.vel.x * lead : 0;
-      const vz = his ? his.vel.z * lead : 0;
-      make(sim, boat, to.x + vx, to.z + vz, gap > 30 ? boat.spec.maxSpeed : gap > ALONGSIDE ? speed + 5 : Math.max(0, speed - 1));
-      l.held = gap < ALONGSIDE && speed < SLOW && !searching ? l.held + dt : Math.max(0, l.held - dt);
-      if (l.held > ARREST_TIME) {
-        sim.bustPlayer(slot);
-        continue;
-      }
-      const gunner = boat.passengers[0];
-      if (gunner?.alive && slot.wanted.level >= 3 && !searching && speed > SLOW && d < GUN && c.alive) {
-        const m = sim.combat.muzzle(gunner, true);
-        if (sim.world.lineOfSight(m.x, m.y, m.z, p.x, p.y + 1, p.z) && !sim.combat.inLineOfFire(gunner, c, () => true) && !sim.combat.bystanderInFire(gunner, c)) sim.combat.npcFire(gunner, c, ACCURACY, true);
-      }
-    }
-    st.launches = st.launches.filter((l) => !l.boat.removed && !sim.slotOf(l.boat.driver));
+    if (sim.streetCrime.gunfights) harbourPolice(sim).update(dt);
   },
   reset(sim) {
-    states.delete(sim);
+    crews.delete(sim);
   },
-};
+});

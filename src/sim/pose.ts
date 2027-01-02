@@ -487,6 +487,10 @@ export const WEAPON_POINTS: { readonly [K in Gun]: WeaponPoints } = Object.fromE
     .map((w) => [w.id, weaponPointsOf(w.id)]),
 ) as { readonly [K in Gun]: WeaponPoints };
 
+/** Fired blind (Character.blind), the muzzle is this high over the ground, or the gun this far out to the side (m). */
+const BLIND_TOP = 1.56;
+const BLIND_SIDE = 0.62;
+
 export type HoldMode = 'raised' | 'lowered' | 'reload';
 
 export interface WeaponPose {
@@ -610,7 +614,7 @@ export function weaponPoseInto(c: Character, out: WeaponPose, trunk?: Trunk): We
 
   const pitch = clamp(c.aimPitch, -1.4, 1.4);
   const yaw = t.armYaw;
-  out.twoHands = weapon !== 'pistol' || out.mode !== 'lowered';
+  out.twoHands = weapon !== 'pistol' || out.mode !== 'lowered' || c.cover > 0;
   if (weapon === 'rocket') {
     // The tube rests on the right shoulder: raised to the aim, tilted up when carried, dipped to reload.
     const p = out.mode === 'raised' ? pitch : out.mode === 'reload' ? -0.25 : 0.45;
@@ -636,6 +640,16 @@ export function weaponPoseInto(c: Character, out: WeaponPose, trunk?: Trunk): We
       const iz = sh.z - sy * 0.1 + cl * cy * 0.05;
       anchor(out, pts.stock, ix, iy, iz);
     }
+    if (c.blind > 0) {
+      // Held out over his cover, or round the end of it, and fired without looking.
+      if (c.cover === 1) {
+        weaponPoint(out, pts.tip, out.tip);
+        out.origin.y += Math.max(0, c.pos.y + BLIND_TOP - out.tip.y) * c.blind;
+      } else {
+        out.origin.x += Math.cos(c.coverYaw) * c.coverSide * BLIND_SIDE * c.blind;
+        out.origin.z -= Math.sin(c.coverYaw) * c.coverSide * BLIND_SIDE * c.blind;
+      }
+    }
   } else if (out.mode === 'reload') {
     // Brought in front of the chest, muzzle dipped about half a radian and rolled to show the magazine.
     const base = aimed(c) ? pitch : 0;
@@ -643,6 +657,13 @@ export function weaponPoseInto(c: Character, out: WeaponPose, trunk?: Trunk): We
     const reach = (weapon === 'pistol' ? 0.36 : 0.3) * s;
     const drop = (weapon === 'pistol' ? 0.12 : 0.2) * s;
     anchor(out, pts.grip, mx - cy * 0.08 + cl * sy * reach, my - drop - sl * reach, mz + sy * 0.08 + cl * cy * reach);
+  } else if (c.cover > 0) {
+    // Held up before his chest, ready: the muzzle up with his back to a wall, ahead when he is down behind something low.
+    aimFrame(out, yaw, c.cover === 2 ? 1.15 : 0.35, 0.1);
+    const gx = weapon === 'pistol' ? -0.05 : -0.12;
+    const up = (weapon === 'pistol' ? 0.36 : 0.26) * s;
+    const fwd = 0.27 * s;
+    anchor(out, pts.grip, hx + cy * gx + sl * sy * up + cl * sy * fwd, hy + cl * up - sl * fwd, hz - sy * gx + sl * cy * up + cl * cy * fwd);
   } else if (weapon === 'pistol') {
     // Hanging at the right side, pointing at the ground ahead, swinging a little with the stride.
     aimFrame(out, yaw, -1.15, 0.15);

@@ -156,7 +156,7 @@ const smooth = (a: number, b: number, x: number) => {
  * pool does, at SPOT_CORE of the texture's white in the middle. (It was a dim disc inside a bright ring, which read as
  * a ring drawn on the road.)
  */
-function poolTexture(ground = false): THREE.DataTexture {
+export function poolTexture(ground = false): THREE.DataTexture {
   const S = 64;
   const data = new Uint8Array(S * S * 4);
   for (let j = 0; j < S; j++) {
@@ -779,7 +779,7 @@ export class MarkerView {
   private boatLamp: { cone: THREE.Mesh; pool: THREE.Mesh; road: THREE.MeshBasicMaterial } | null = null;
 
   /**
-   * The patrol boat and Coyote Pass share one searchlight. The warm pool in the cut
+   * The patrol boat, the harbour police's launch and Coyote Pass share one searchlight. The warm pool in the cut
    * shows exactly how far the sweep reaches, including in daylight and on Low.
    */
   syncLamp(lamp: MissionCtx['lamp'], night: number, floods: Floodlights | null, air: number): void {

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { BikeView, bikeKinds } from '../../src/render/bikeView';
 import { bikeModel, headFrame, TREAD } from '../../src/render/bikeModels';
+import { isFleet } from '../../src/render/boatFleet';
 import { boatModel } from '../../src/render/boatModels';
 import { BoatView, boatKinds, FOAM_LIFT, foamMaterial } from '../../src/render/boatView';
 import { seaHeightAt, seaUniforms, updateSea } from '../../src/render/sea';
@@ -279,8 +280,11 @@ function parkedBoat(kind: VehicleKind, seated = true): { sim: Sim; v: Vehicle; c
   return { sim, v, c };
 }
 
+/** The two whose parts are still built by name (the others are one authored mesh: boat_bodies.test.ts). */
+const builtKinds = () => boatKinds().filter((k) => !isFleet(k));
+
 describe('boat hulls (VAL-BKB-002)', () => {
-  it.each(boatKinds())('the %s hull has a vee bottom, a bow drawn to a stem, rails along both gunwales and seats', (kind) => {
+  it.each(builtKinds())('the %s hull has a vee bottom, a bow drawn to a stem, rails along both gunwales and seats', (kind) => {
     const m = boatModel(kind);
     const L = m.hull.length;
     // Vee: the bottom's section nearest mid-length, keel on the centreline, deadrise keel to chine.
@@ -350,8 +354,10 @@ describe('boat hulls (VAL-BKB-002)', () => {
   it.each(boatKinds())('the detailed %s draws at most 6 meshes of its own and casts its shadow with at most 2', (kind) => {
     const c = drawCensus(new BoatView(kind).group);
     log(`${kind}: ${c.main.length} main-pass meshes (${c.main.map((m) => m.name).join(', ')}), ${c.casters.length} shadow caster(s), ${c.batched.length} batched parts`);
-    expect(c.main.length).toBeLessThanOrEqual(6);
-    expect(c.casters.length).toBeLessThanOrEqual(2);
+    // (A sailing boat's sails and boom are hers, a rower's oars his.)
+    const { sails, oars } = VEHICLE_SPECS[kind].boat!;
+    expect(c.main.length).toBeLessThanOrEqual(sails ? 9 : 6);
+    expect(c.casters.length).toBeLessThanOrEqual(oars || sails ? 4 : 2);
   });
 
 });
@@ -444,8 +450,10 @@ describe('the waterline foam (VAL-BKB-003)', () => {
 });
 
 describe('boat drivers (VAL-BKB-004)', () => {
-  it.each(boatKinds())('the %s driver holds the wheel or tiller and sits on his seat', (kind) => {
+  // (A rower's hands follow the oars.)
+  it.each(boatKinds().filter((k) => !VEHICLE_SPECS[k].boat!.oars))('the %s driver holds the wheel or tiller and sits on his seat, or stands at it', (kind) => {
     const m = boatModel(kind);
+    const stands = m.seats[0]!.hip.y - m.seats[0]!.feet[0].y > 0.8;
     const rows: string[] = [];
     for (const height of [0.9, 1, 1.07]) {
       const { v, c } = parkedBoat(kind);
@@ -463,8 +471,9 @@ describe('boat drivers (VAL-BKB-004)', () => {
         const above = j('pelvis').y - m.seatTop;
         rows.push(`${label} h${height}: hands ${d.map((x) => (x * 100).toFixed(1)).join('/')} cm from the ${m.style === 'dinghy' ? 'tiller' : 'wheel'}, pelvis ${(above * 100).toFixed(1)} cm over the seat`);
         for (const x of d) expect(x, `${kind} ${label} h${height}`).toBeLessThanOrEqual(0.05);
+        if (stands) return;
         expect(above).toBeGreaterThanOrEqual(0);
-        expect(above).toBeLessThanOrEqual(0.03);
+        expect(above).toBeLessThanOrEqual(isFleet(kind) ? 0.06 : 0.03);
       };
       check('segments', segmentJoints(seg, c));
     }
@@ -500,7 +509,8 @@ describe('boat fades (VAL-BKB-005)', () => {
         const a = mesh.geometry.getAttribute('instanceFade');
         for (let i = 0; i < mesh.count; i++, n++) expect(a.getX(i)).toBeCloseTo(f, 6);
       }
-      expect(n).toBe(2);
+      const m = boatModel(kind);
+      expect(n).toBe(2 + (m.deckLamp ? 1 : 0) + (m.beacons?.length ?? 0));
       batches.dispose();
     }
     for (const m of view.endFade()) m.dispose();

@@ -43,7 +43,7 @@ def build():
         c.rod((x, 1.18, 0.94), (x, 1.36, 0.86), 0.009, 7)
         c.turn((x - 0.018, 1.37, 0.857), (x + 1, 1.37, 0.857), [(0, 0), (0, 0.017), (0.036, 0.017), (0.036, 0)], 9)
     b.add(c)
-    chair(b, 0.52, 0.98, 0.12, FLOOR, 0.24, 0.60, False, name='cushionDark', dark='black', d=0.23)
+    chair(b, 0.52, 0.98, 0.36, FLOOR, 0.24, 0.60, False, name='cushionDark', dark='black', d=0.23)
     # ---- the house: posts, sills and panes, a raked front, a roof aft over the helm ----------------------------------------------------------
     w = Part('white')
     sill = 1.48
@@ -66,7 +66,7 @@ def build():
     b.add(pane('glass', (XW - 0.01, sill, BACK + 0.11), (XW - 0.01, sill, 0.39), (XW - 0.01, 2.29, 0.39), (XW - 0.01, 2.29, BACK + 0.11), 0.004))
     roof = Slab([(NOSE - 0.22, EAVE - 0.02, 0.03), (NOSE - 0.34, EAVE + 0.07, 0.05), (0.2, EAVE + 0.11, 0.7), (-1.05, EAVE + 0.06, 0.04), (-1.12, EAVE, 0.02), (-1.04, EAVE - 0.03, 0.02), (NOSE - 0.34, EAVE - 0.035, 0.02)], lambda z, y_: 1.22 - 0.06 * np.clip((z - 0.5) / 0.6, 0, 1) ** 2, 0.035, p=2.6, step=0.01)
     b.add(Solid(roof, (0, EAVE - 0.1, -1.18), (1.28, EAVE + 0.17, NOSE - 0.12), 0.018, 'white'))
-    # ---- the mast: blue lights on a bar, a radar, a searchlight, an aerial, a horn ---------------------------------------------------------------
+    # ---- the mast: the bar its lights stand on (boatView.ts draws them, blue and red), a radar, a searchlight, an aerial, a horn ---------------------------------------------------------------
     t = EAVE + 0.09
     p = Part('white')
     p.oval([(0.50, t - 0.02, -0.80), (0.42, t + 0.52, -0.92), (0.36, t + 0.60, -0.94), (-0.01, t + 0.60, -0.94)], 0.030, 0.045, 9, 3)
@@ -78,9 +78,6 @@ def build():
     b.add(p)
     l = Part('black')
     l.box((-0.01, t + 0.01, -0.06), (0.66, t + 0.055, 0.14), 0.01)
-    b.add(l)
-    l = Part('blue')
-    l.box((0.13, t + 0.05, -0.05), (0.64, t + 0.135, 0.13), 0.025)
     b.add(l)
     l = Part('satin')
     l.whole = True

@@ -37,9 +37,9 @@ import { riseAt } from '../world/terrain';
 import { adsTexture, adUv, barkTextures, groundTexture, radialTexture, signalAtlas, signalGlowTexture, SIGNAL_TILE_RECTS } from './textures';
 import { DARK_SIGNAL, hasOpposite, LIT, LIT_COLORS, quadLit, showKey, showScratch, signalQuads, signalShow, signalStyle, walkAxes, type QuadRole, type SignalShow } from './signalHeads';
 import { spatialKey, STATIC_CHUNK_SIZE, StaticVisibility } from './spatial';
-import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_SEGMENTS, PINE_REACH, occluderAxisPoints } from './occluderFade';
+import { OCCLUDER_AXIS, OCCLUDER_FADE_EDGES, OCCLUDER_GLSL, OCCLUDER_SEGMENTS, occluderAxisPoints } from './occluderFade';
 import { assets } from './assets';
-import { farVertices, MAPLE_TRUNK, type BroadleafKind, broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, LOBE_GLSL, PALM_CROWN, scaledLeaves, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, PALM_BARK_ID, PALM_FROND_ID, palmBarkTrunkGeometry, palmCrownGeometry, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown } from './foliage';
+import { farVertices, broadleafClusters, broadleafGeometry, broadleafSamples, broadleafTexture, PALM_BEND, CARD_VERTICES, LOBE_GLSL, PALM_CROWN, scaledLeaves, PALM_TOP, cypressTrunkGeometry, LEAF_CARDS_FAR, PALM_BARK_ID, PALM_FROND_ID, palmBarkTrunkGeometry, palmCrownGeometry, palmFrondsGeometry, palmTrunkGeometry, treeTrunkFarGeometry, treeTrunkGeometry, wholeCrown } from './foliage';
 import {
   benchGeometry, binGeometry, bollardGeometry, drumGeometry, fenceFarGeometry, fenceGeometry, hydrantGeometry, jackGeometry, lampHeadGeometry, lampHousingGeometry, lampLensGeometry, lampShadowGeometry,
   lampPoleGeometry, lampTubeGeometry, lifeguardGeometry, loungerGeometry, mailboxGeometry, planterGeometry, posterGeometry, railGeometry, shelvingGeometry, shrubGeometry,
@@ -58,7 +58,7 @@ import { EPITAPHS } from '../sim/epitaphs';
 import { speakerGeometry } from './country/driveIn';
 import { applesGeometry, baleTexture, COW_NECK, cowGeometry, cowTexture, farmFenceGeometry, propaneGeometry, scarecrowGeometry } from './country/farmModels';
 import { roadsideAtlas, roadsideGeometry } from './country/roadside';
-import { PINE_H, CONIFER_ID, coniferGeometry, patchPine, PINE_BARK_ID, pineDepthMaterial, pineGeometry } from './country/pineModels';
+import { crownOf, Forest } from './trees/forest';
 import { stopSignGeometry } from './country/stopSign';
 import { shelterGeometry, shelterGlassGeometry, wirePoleGeometry } from './streetcarModels';
 import { pumpGeometry } from './country/town';
@@ -160,15 +160,6 @@ export function foliageKept(d: number): number {
   return smoothstep(FADE_NEAR, FOLIAGE_FADE_FAR, d);
 }
 
-/** Which leaves a prop bears, if a tree's or a bush's. */
-const leavesOf = (q: Prop): BroadleafKind | null => (q.kind === 'tree' ? (q.maple ? 'maple' : 'tree') : q.kind === 'bush' ? 'bush' : null);
-
-/** Shared envelopes for the actual smooth, irregular canopy geometry. */
-function foliageParts(q: Prop) {
-  const kind = leavesOf(q);
-  return kind ? broadleafClusters(kind) : [];
-}
-
 /** PropsView.standard's placement of a point given in a prop's frame: turned by rot about Y, scaled, at the prop. */
 export function placed(q: Prop, x: number, y: number, z: number): [number, number, number] {
   const cos = Math.cos(q.rot);
@@ -184,7 +175,11 @@ export const letDown = (q: Prop): number => (q.kind === 'bush' ? BUSH_DROP : 0);
 
 /** Spheres round the foliage of a tree or bush (none for other props), in world space: every leaf lies inside one. */
 export function foliageSpheres(q: Prop): Array<{ x: number; y: number; z: number; r: number }> {
-  return foliageParts(q).map(({ scale, at }) => {
+  if (q.kind === 'tree') return crownOf(q).balls.map(({ at, r }) => {
+    const [x, y, z] = placed(q, at[0], at[1], at[2]);
+    return { x, y, z, r: r * q.scale };
+  });
+  return (q.kind === 'bush' ? broadleafClusters('bush') : []).map(({ scale, at }) => {
     const [x, y, z] = placed(q, at[0], at[1] - letDown(q), at[2]);
     return { x, y, z, r: Math.max(...scale) * q.scale };
   });
@@ -192,9 +187,8 @@ export function foliageSpheres(q: Prop): Array<{ x: number; y: number; z: number
 
 /** Actual foliage corners and densely sampled faces, placed in world space for camera clearance. */
 export function foliagePoints(q: Prop): number[] {
-  const kind = leavesOf(q);
-  if (!kind) return [];
-  const points = broadleafSamples(kind);
+  if (q.kind !== 'tree' && q.kind !== 'bush') return [];
+  const points = q.kind === 'tree' ? crownOf(q).points : broadleafSamples('bush');
   const out: number[] = [];
   for (let k = 0; k < points.length; k += 3) out.push(...placed(q, points[k]!, points[k + 1]! - letDown(q), points[k + 2]!));
   return out;
@@ -306,7 +300,7 @@ ${WIND_GLSL}`)
 }
 
 /** The camera and the subject it frames, and the fade edges (OCCLUDER_FADE_EDGES; all negative: no dissolve). */
-interface OccluderUniforms {
+export interface OccluderUniforms {
   uOccCam: { value: THREE.Vector3 };
   uOccSubject: { value: THREE.Vector3 };
   uOccFade: { value: THREE.Vector4 };
@@ -904,6 +898,9 @@ export class PropsView {
   private readonly lods: Array<{ mesh: THREE.InstancedMesh; near: THREE.BufferGeometry; far: THREE.BufferGeometry; box: [number, number, number, number]; below: 'far' | 'near' | null; beyond: boolean; gone?: number; least?: THREE.BufferGeometry; brushBelow?: THREE.BufferGeometry }> = [];
   /** Full detail (High): see setDetail. */
   private detail = true;
+  /** The streets', the parks' and the country's trees. */
+  readonly forest: Forest;
+  private readonly eye = new THREE.Vector3();
   /** Shared by every foliage material (windVertex; the county's crops too, render/country/fields.ts); setWind and setWindEnabled drive it. */
   readonly windUniforms: WindUniforms = { uWindTime: { value: 0 }, uWindAmp: { value: windAmplitude(0) }, uWindDir: { value: new THREE.Vector2(1, 0) } };
   private windOn = true;
@@ -946,9 +943,7 @@ export class PropsView {
     const ofValley = (list: number[], mine: boolean) => list.filter((i) => (i >= firstProp && i < endProp) === mine);
     const dressItems = dressingItems(world);
     this.assignPlanters(planters, ofValley(get('bush'), false), dressItems);
-    const maple = (i: number) => world.layout.props[i]!.maple === true;
-    const street = (list: number[]) => list.filter((i) => !maple(i));
-    this.buildTrees(street(ofValley(get('tree'), false)), ofValley(get('bush'), false), get('cypress'), get('orchardTree'), street(ofValley(get('tree'), true)), ofValley(get('bush'), true), ofValley(get('tree').filter(maple), false), ofValley(get('tree').filter(maple), true));
+    this.buildTrees(ofValley(get('bush'), false), get('cypress'), get('orchardTree'), ofValley(get('bush'), true));
     this.buildPalms(get('palm'));
     this.buildLamps(get('lamp'));
     this.buildSignals(get('signal'));
@@ -982,7 +977,15 @@ export class PropsView {
     get('billboard').filter((i) => world.layout.props[i]!.x >= world.layout.bounds.landMinX).forEach((i, k) => this.addBillboard(world.layout.props[i]!, k));
     this.makeInstanced(pumpGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.2 }), get('pump'), PropsView.standard);
     this.makeInstanced(speakerGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.3 }), get('speaker'), PropsView.standard, { chunked: true });
-    this.buildPines(get('pine'));
+    this.forest = new Forest(world.layout, get('pine'), get('tree'), PropsView.standard, chunk / 2, this.windUniforms, this.occUniforms, [FADE_NEAR, FOLIAGE_FADE_FAR]);
+    for (const { cells } of this.forest.stands) for (const { mesh } of cells) {
+      (mesh.userData.propIndices as number[]).forEach((pi, index) => {
+        const base = new THREE.Matrix4();
+        mesh.getMatrixAt(index, base);
+        this.refs.set(pi, [{ mesh, index, base }]);
+      });
+      this.group.add(mesh);
+    }
     this.buildRoofProps();
     this.buildBoards();
     this.buildDressing(dressItems);
@@ -997,6 +1000,8 @@ export class PropsView {
       const county = (o.userData.propIndices as number[] | undefined)?.every((i) => i >= first && i < end) ?? o.name === 'county-brush';
       (county ? this.countyVisibility : this.visibility).add(o, 8);
     });
+    // The models round the camera go with it: never culled by where they stand.
+    for (const { pools } of this.forest.stands) for (const { mesh } of pools) this.group.add(mesh);
     // Nothing in the view is moved through its own matrix but the Ferris wheel's turn and the lighthouse beam's (a knocked-over
     // prop is drawn through its instance matrix), so three's matrix walk need not recompose the rest every frame: 675 meshes.
     const moving = new Set<THREE.Object3D>();
@@ -1026,6 +1031,7 @@ export class PropsView {
     this.countyVisibility.update(x, z, county);
     this.cullSignalQuads();
     this.pickLods(x, z, zoom);
+    this.forest.update(camera ? this.eye.setFromMatrixPosition(camera.matrixWorld) : this.eye.set(x, this.world.groundHeight(x, z) + 2, z), zoom);
     this.pickPlanters(x, z, zoom);
     this.grass.update(x, z, camera);
     this.litter.update(x, z);
@@ -1279,16 +1285,15 @@ export class PropsView {
     this.makeInstanced(geo, mat, props, PropsView.standard);
   }
 
-  private buildTrees(trees: number[], bushes: number[], cypresses: number[], orchard: number[], valleyTrees: number[], valleyBushes: number[], maples: number[], valleyMaples: number[]): void {
+  /** The bushes, the cypresses and the orchard: card crowns in the shared envelopes (foliage.ts). The trees are trees/forest.ts. */
+  private buildTrees(bushes: number[], cypresses: number[], orchard: number[], valleyBushes: number[]): void {
     const rng = new Rng(77);
     // Grey-brown bark (textures/misc.ts barkTextures), its plates and furrows in the normal map, on every broadleaf trunk.
     const { map, normalMap } = barkTextures();
     const trunk = new THREE.MeshStandardMaterial({ color: 0xffffff, map, normalMap, vertexColors: true, roughness: 0.94 });
     dissolveOccluder(trunk, OCCLUDER_AXIS.tree, this.occUniforms);
-    // Far batches (pickLods) draw a 54-triangle trunk and the canopies' first cards.
-    const trunkGeo = treeTrunkGeometry();
-    const trunkFar = boundedAs(treeTrunkFarGeometry(), trunkGeo);
-    this.makeInstanced(trunkGeo, trunk, trees, PropsView.standard, { far: trunkFar, below: 'far' });
+    // Far batches (pickLods) draw a 54-triangle trunk and the crowns' first cards.
+    const trunkFar = boundedAs(treeTrunkFarGeometry(), treeTrunkGeometry());
     this.makeInstanced(cypressTrunkGeometry(), trunk, cypresses, (p, m) => {
       PropsView.standard(p, m);
       m.multiply(this.tmpM.makeScale(0.6, 0.4, 0.6));
@@ -1316,15 +1321,7 @@ export class PropsView {
       return m;
     };
     const tint = new THREE.Color();
-    const canopy = broadleafGeometry('tree');
-    const canopyFar = firstOf(canopy, LEAF_CARDS_FAR.tree * CARD_VERTICES);
     const canopyMat = leafMaterial('broadleaf-canopy');
-    this.makeInstanced(canopy, canopyMat, trees, PropsView.standard, {
-      depth,
-      far: canopyFar,
-      below: CROWNS_BELOW_HIGH,
-      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.04, 0.04), rng.range(0.4, 0.55), rng.range(0.4, 0.5)), 0.5),
-    });
     const shrub = broadleafGeometry('bush');
     const shrubFar = firstOf(shrub, LEAF_CARDS_FAR.bush * CARD_VERTICES);
     const shrubMat = leafMaterial('broadleaf-shrub');
@@ -1371,15 +1368,6 @@ export class PropsView {
     this.makeInstanced(apples, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45 }), orchard, apple, {
       shadow: false, chunked: true, far: boundedAs(applesGeometry(appleCrown, CARD_VERTICES, LEAF_CARDS_FAR.bush, crownFit, true), apples),
     });
-    // The valley's farms' oaks and bushes: the same trunk and leaves, drawn after everything above so no older tree's tint moves.
-    this.makeInstanced(treeTrunkGeometry(), trunk, valleyTrees, PropsView.standard, { chunked: true, far: trunkFar, below: 'far' });
-    this.makeInstanced(canopy, canopyMat, valleyTrees, PropsView.standard, {
-      depth,
-      color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.26 + rng.range(-0.04, 0.04), rng.range(0.4, 0.55), rng.range(0.4, 0.5)), 0.5),
-      chunked: true,
-      far: canopyFar,
-      below: CROWNS_BELOW_HIGH,
-    });
     this.makeInstanced(shrub, shrubMat, valleyBushes, onGround, {
       color: (_p, c) => c.setRGB(1, 1, 1).lerp(tint.setHSL(0.27 + rng.range(-0.03, 0.03), 0.43, rng.range(0.4, 0.5)), 0.5),
       shadow: false,
@@ -1387,24 +1375,13 @@ export class PropsView {
       far: shrubFar,
       below: CROWNS_BELOW_HIGH,
     });
-    // The county's maples: the street tree's trunk grown, under a crown of their own. Their tints come from where they stand,
-    // most of them the green of late summer, a few on the turn.
+    // The brush's tints come from where it stands, most of it the green of late summer, some on the turn.
     const at = (x: number, z: number, salt: number) => (hashInts(Math.round(x * 8), Math.round(z * 8), salt) >>> 0) / 4294967296;
     const green = (x: number, z: number, c: THREE.Color, turned: number): THREE.Color => {
       const [u, v] = [at(x, z, 5), at(x, z, 6)];
       if (at(x, z, 7) < turned) return c.setRGB(1.4 + 0.25 * u, 1.12 - 0.2 * u, 0.5);
       return c.setRGB(0.92 + 0.34 * u, 1.04 + 0.2 * v, 0.8 + 0.3 * u);
     };
-    const crown = broadleafGeometry('maple');
-    const [crownFar, crownLeast] = [false, true].map((least) => partOf(crown, farVertices('maple', least)));
-    // The valley's farms' are one batch, as its oaks are: they are few, and a cell of them each is a draw and a shadow's draw more.
-    for (const [list, chunked] of [[maples, false], [valleyMaples, true]] as const) {
-      this.makeInstanced(treeTrunkGeometry(), trunk, list, (p, m) => {
-        PropsView.standard(p, m);
-        m.multiply(this.tmpM.makeScale(MAPLE_TRUNK, MAPLE_TRUNK, MAPLE_TRUNK));
-      }, { far: trunkFar, below: 'far', chunked });
-      this.makeInstanced(crown, canopyMat, list, PropsView.standard, { depth, far: crownFar, least: crownLeast, below: CROWNS_BELOW_HIGH, color: (p, c) => green(p.x, p.z, c, 0.07), chunked });
-    }
     this.buildBrush(shrubMat, (b, c) => {
       // A stretch of one kind, then of another: grey dogwood, hawthorn's dark green, and here and there sumac on the turn.
       green(b.x, b.z, c, b.kind > 0.72 ? 0.16 : 0.01);
@@ -1424,8 +1401,8 @@ export class PropsView {
     }
     if (cells.size === 0) return;
     const near = broadleafGeometry('brush');
-    const far = partOf(near, farVertices('brush'));
-    const least = partOf(near, farVertices('brush', true));
+    const far = partOf(near, farVertices());
+    const least = partOf(near, farVertices(true));
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     const up = new THREE.Vector3(0, 1, 0);
@@ -1447,59 +1424,7 @@ export class PropsView {
       });
       mesh.computeBoundingSphere();
       this.group.add(mesh);
-      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least, brushBelow: partOf(near, farVertices('brush', 'core')), gone: BRUSH_GONE });
-    }
-  }
-
-  /**
-   * Pinewood's pines and the valley's (world/country/lakeland.ts): one model each (trunk and seven skirts of needles, one
-   * material, one instanced draw per cell), the tint of each its own, its top swaying in the wind (its foot does not) and
-   * dissolving, like every foliage, within a couple of metres of the camera. The skirts are single cones, so both faces draw.
-   */
-  private buildPines(pines: number[]): void {
-    const rng = new Rng(78);
-    const boughs = assets.texture(CONIFER_ID) ?? null;
-    const bark = boughs ? (assets.texture(PINE_BARK_ID) ?? null) : null;
-    if (boughs && bark) {
-      boughs.wrapS = boughs.wrapT = THREE.ClampToEdgeWrapping;
-      boughs.anisotropy = 4;
-    }
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, ...(bark ? { map: boughs, alphaTest: 0.4 } : {}) });
-    fadeNearCamera(mat, { shared: this.windUniforms, pivot: new THREE.Vector4(0, 0, 0, PINE_H) }, !!bark);
-    // A pine between the camera and what it frames dissolves whole (its skirts reach about 1.3 m past its axis where the camera looks through them).
-    const fade = mat.onBeforeCompile;
-    dissolveOccluder(mat, OCCLUDER_AXIS.pine, this.occUniforms, 0, PINE_REACH);
-    const occ = mat.onBeforeCompile;
-    mat.onBeforeCompile = (shader, renderer) => {
-      fade.call(mat, shader, renderer);
-      occ.call(mat, shader, renderer);
-    };
-    mat.customProgramCacheKey = () => 'gta7-pine';
-    patchPine(mat, bark);
-    const depth = bark ? pineDepthMaterial(boughs, bark) : pineDepthMaterial();
-    const tint = new THREE.Color();
-    // In cells of half the usual side: a batch is drawn whole (the camera's frustum and the sun's shadow take the batch or leave
-    // it) and a pine is a hundred triangles, so the forest's batches are kept to a few hundred pines.
-    const cells = new Map<string, number[]>();
-    for (const i of pines) {
-      const p = this.world.layout.props[i]!;
-      const key = spatialKey(p.x, p.z, this.chunk / 2);
-      let cell = cells.get(key);
-      if (!cell) cells.set(key, (cell = []));
-      cell.push(i);
-    }
-    const geo = bark ? coniferGeometry() : pineGeometry();
-    const far = bark ? boundedAs(coniferGeometry(true), geo) : undefined;
-    for (const cell of cells.values()) {
-      this.makeInstanced(geo, mat, cell, PropsView.standard, {
-        color: (_p, c) => {
-          c.setRGB(1, 1, 1).lerp(tint.setHSL(0.37 + rng.range(-0.04, 0.03), rng.range(0.3, 0.5), rng.range(0.4, 0.52)), 0.3);
-          if (bark) c.multiplyScalar(1.3).multiply(tint.setRGB(1, 1, 0.88));
-        },
-        chunked: true,
-        depth,
-        ...(far ? { far, below: 'far' as const } : {}),
-      });
+      this.lods.push({ mesh, near, far, box, below: CROWNS_BELOW_HIGH, beyond: false, least, brushBelow: partOf(near, farVertices('core')), gone: BRUSH_GONE });
     }
   }
 
@@ -2322,7 +2247,7 @@ export class PropsView {
     const pivot = new THREE.Matrix4();
     const turn = new THREE.Matrix4();
     const point = new THREE.Vector3();
-    const height = p.maple ? 7.1 : p.kind === 'pine' ? 7.5 : p.kind === 'orchardTree' ? 2.8 : p.kind === 'cypress' ? 4.2 : 5.8;
+    const height = p.kind === 'pine' ? 7.5 : p.kind === 'orchardTree' ? 2.8 : p.kind === 'cypress' ? 4.2 : 6.8;
     const crown = p.kind === 'palm' ? new THREE.Vector3().copy(palmAxis(p).at(-1)!) : new THREE.Vector3(p.x, p.y + height * p.scale, p.z);
     let airborne = speed > 0;
     if (airborne) this.onTreeContact?.(p, crown, dx, dz, false);

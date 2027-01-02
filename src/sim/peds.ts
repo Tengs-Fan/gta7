@@ -4,6 +4,7 @@ import { circleVsObb, makeContact } from '../core/collision';
 import { clamp, moveAngleTowards } from '../core/math';
 import { SWIM_DEPTH, WATER_Y } from '../world/constants';
 import { onPilotRock } from '../world/country/pilotRock';
+import { inSecondCity } from '../world/country/westCity';
 import { isRavenHead } from '../world/country/raven';
 import { isKestrel } from '../world/country/kestrel';
 import { hashInts } from '../world/layout';
@@ -62,6 +63,8 @@ const FIGHTS_BACK = 0.25;
 const COWERS = 0.45;
 /** Those who hit back run once they are down to this share of their health. */
 const HAD_ENOUGH = 0.45;
+/** How many of a gang, or of a job's gunmen, take aim at the same man at once (gunfight.ts). */
+const GUNMEN_AIMING = 3;
 /** Someone just struck runs no faster than this (m/s) until he has got his wind back (Character.meleeComboTimer). */
 const HURT_RUN = 4.6;
 
@@ -380,12 +383,12 @@ export class PedSystem {
     }
   }
 
-  /** Whether the crowd round `me` follows the pavements' plan (pavements.ts): alone in the city, and not on a clock. */
+  /** Whether the crowd round `me` follows the pavements' plan (pavements.ts): alone in either city, and not on a clock. */
   private planned(me: PlayerSlot): boolean {
     const sim = this.sim;
     if (!sim.streetCrime.pavements || sim.multiplayer || sim.players.length > 1 || sim.traffic.onTheClock) return false;
     const p = me.pos();
-    return p.x > sim.world.layout.bounds.landMinX;
+    return p.x > sim.world.layout.bounds.landMinX || (sim.world.layout.plan.name === 'lakefront' && inSecondCity(p.x, p.z) && !isRavenHead(p.x, p.z));
   }
 
   /** The stretches round `me` (ahead of him as he drives) and how many each should have. */
@@ -1311,8 +1314,11 @@ export class PedSystem {
       b.phase = 0;
     }
     const d = Math.hypot(b.spotX - c.pos.x, b.spotZ - c.pos.z);
-    if (d > 0.25 && b.phase === 0) this.steer(c, b.spotX, b.spotZ, Math.max(0.5, Math.min(1.2 * b.speedMul, d * 1.6)), dt);
-    else c.heading = moveAngleTowards(c.heading, b.spotYaw, 4 * dt);
+    if (d > 0.25 && b.phase === 0) {
+      this.steer(c, b.spotX, b.spotZ, Math.max(0.5, Math.min(1.2 * b.speedMul, d * 1.6)), dt);
+      // Somebody stands in his place, or as good as: he waits beside him.
+      if (this.held(c, b, dt)) [b.spotX, b.spotZ] = [c.pos.x, c.pos.z];
+    } else c.heading = moveAngleTowards(c.heading, b.spotYaw, 4 * dt);
   }
 
   /**
@@ -1467,6 +1473,11 @@ export class PedSystem {
     }
   }
 
+  private readonly runs = (c: Character, x: number, z: number, speed: number, dt: number): void => {
+    this.steer(c, x, z, speed, dt);
+    this.unstick(c, c.brain!, dt);
+  };
+
   private doFight(c: Character, b: PedBrain, dt: number): void {
     const sim = this.sim;
     const t = b.target;
@@ -1493,6 +1504,10 @@ export class PedSystem {
     const armed = isGun(c.inventory.current);
     c.aiming = false;
     c.crouching = false;
+    if (armed && sim.gunfight.on && (!t.vehicle || t.vehicle.speed < 2) && !b.indoors) {
+      sim.gunfight.drive(c, t, { accuracy: b.accuracy, shooters: GUNMEN_AIMING, near: 7, range: 14, press: true, run: this.runs }, dt);
+      return;
+    }
     if (armed) {
       const canSee = d < 38 && sim.world.lineOfSight(c.pos.x, c.pos.y + 1.5, c.pos.z, tp.x, tp.y + 1.2 - (t.vehicle ? 0 : crouchDrop(t)), tp.z);
       if (canSee && d < 30) {
@@ -1609,15 +1624,21 @@ export class PedSystem {
     }
   }
 
-  /** Detects a ped pushing against a wall and nudges its path sideways. */
-  private unstick(c: Character, b: PedBrain, dt: number): void {
+  /** True once a ped has been pushing against something for a while without getting on. */
+  private held(c: Character, b: PedBrain, dt: number): boolean {
     const moved = Math.hypot(c.pos.x - b.lastX, c.pos.z - b.lastZ);
     b.lastX = c.pos.x;
     b.lastZ = c.pos.z;
-    if (c.moveSpeed > 0.5 && moved < c.moveSpeed * dt * 0.25) b.stuckTimer += dt;
+    if (c.moveSpeed >= 0.5 && moved < c.moveSpeed * dt * 0.25) b.stuckTimer += dt;
     else b.stuckTimer = Math.max(0, b.stuckTimer - dt);
-    if (b.stuckTimer > 0.8) {
-      b.stuckTimer = 0;
+    if (b.stuckTimer <= 0.8) return false;
+    b.stuckTimer = 0;
+    return true;
+  }
+
+  /** Detects a ped pushing against a wall and nudges its path sideways. */
+  private unstick(c: Character, b: PedBrain, dt: number): void {
+    if (this.held(c, b, dt)) {
       b.lateral = clamp(-b.lateral + (this.sim.rng.next() - 0.5) * 2, -1.5, 1.5);
       if (b.mode === 'wander') {
         // Give up on this edge.

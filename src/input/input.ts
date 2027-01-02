@@ -676,6 +676,7 @@ export class Input {
       p.walk = this.key('KeyZ');
       if (this.pressed('KeyC')) this.crouching = !this.crouching;
       p.jump = this.pressed('Space');
+      p.cover = !this.inVehicle && this.pressed('KeyX');
       p.handbrake = this.key('Space');
       p.fire = (this.mouseHeld & 1) !== 0;
       p.firePressed = (this.mouseDown & 1) !== 0;
@@ -769,6 +770,7 @@ export class Input {
           p.firePressed = p.firePressed || (this.rtDown && !rtWas);
           p.aim = p.aim || bv(6) > 0.4;
           p.jump = p.jump || tap(2);
+          p.cover = p.cover || tap(14);
           if (tap(10)) this.crouching = !this.crouching;
           p.reload = p.reload || tap(1);
           p.prevWeapon = p.prevWeapon || tap(4);

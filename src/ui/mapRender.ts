@@ -415,7 +415,7 @@ export function collectBlips(sim: ViewState, time: number, localPlayerId = 0, op
   out.push(...otherPlayerBlips(sim, localPlayerId));
   if (playerOf(sim, localPlayerId).wanted.level > 0) {
     const blink = Math.floor(time * 4) % 2 === 0;
-    for (const v of sim.vehicles) if (v.owner === 'police' && !v.removed && !v.destroyed) out.push(blipOf('policeUnit', v.pos.x, v.pos.z, { color: blink ? '#ff3030' : '#3060ff' }));
+    for (const v of sim.vehicles) if ((v.owner === 'police' || (v.siren && v.spec.class === 'boat')) && !v.removed && !v.destroyed) out.push(blipOf('policeUnit', v.pos.x, v.pos.z, { color: blink ? '#ff3030' : '#3060ff' }));
     // Every officer on foot too, smaller.
     for (const c of sim.characters) if (c.isLaw && c.alive && !c.removed && c.state !== 'inVehicle') out.push(blipOf('officer', c.pos.x, c.pos.z, { color: blink ? '#ff3030' : '#3060ff' }));
     for (const h of sim.helis) if (!h.removed) out.push(blipOf('heli', h.pos.x, h.pos.z, { color: blink ? '#3060ff' : '#ff3030' }));

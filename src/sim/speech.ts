@@ -11,6 +11,8 @@ export type ShowId = 'azura' | 'bowl' | 'sapr' | 'static';
 export type BarkKind =
   | 'coffee' | 'thanks'
   | 'greet' | 'hurt' | 'jacked' | 'panic' | 'rammed' | 'witness' | 'freeze' | 'shots' | 'officerDown' | 'pullOver' | 'arrest' | 'turf'
+  // Crews in a gunfight (sim/gunfight.ts), and officers who have lost their man or are not sure of him.
+  | 'copMove' | 'copReload' | 'copHit' | 'copFlank' | 'copLost' | 'copDoubt' | 'gangMove' | 'gangReload' | 'gangHit' | 'gangFlank'
   // Someone jumping out of the way of the player's car.
   | 'dodge'
   // People waving down a taxi the player drives, and a cabbie pulled out of his cab.

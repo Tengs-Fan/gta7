@@ -475,6 +475,23 @@ The peninsula has ten enclosed blocks and two curved approaches around the point
 - The Paddlers Club ground floor is open on the south side of the street, under the Sea Breeze sign. Its walls, entrance and furniture use the shop frame in `world/country/pender.ts`. The fittings in `render/country/paddlers.ts` occupy one mesh, with the lantern light baked into its vertex colours. Retuning moves four vertices on the face of the stereo. The receiver belongs to the local player.
 - `sunset.ts` gives walkers and cyclists parallel routes through the West End. The cycle lane meets the inlet at the timber quay. The tiled circle beside the water belongs to Sounding. Across the peninsula, the circular upper deck of Strait Park rests on a smaller ground floor so you can walk up to the gates.
 
+### Streets of the second city
+
+Cedar Harbour, Kiln Point and Southbank are built from Saint-Azur's street materials and filled by the same traffic and crowd rules.
+
+- `inSecondCity` in `westCity.ts` bounds the three districts.
+  Inside it `sim/traffic.ts` weights lanes by their length, uses the short chords of a bend, and lets a car appear 15 m or more before a light, as its blocks are only 100 m long.
+  The 50 m rule of the county roads left 3 of its 19 km of lanes to spawn on.
+- `secondCity` in `sim/pavements.ts` gives its walks a use: the two markets draw most people, then the shops, then the water.
+  Raven Head keeps the sparse rule of the mountain trails.
+- `scripts/playtests/cedarTraffic.ts` runs the sim without a browser and counts cars, people, stuck cars and impacts at nine places.
+  Run it with `npx tsx scripts/playtests/cedarTraffic.ts <minutes> <hour> <name>` after a change to lanes or lights.
+- `streetFurniture.ts` places racks, bins, newspaper boxes, benches, planters, cafe tables and raised beds once every other solid stands.
+  A square still bare for 6 m round gets a terrace under parasols by the street, or a garden of two beds further in.
+  A piece keeps off the roads, the grass, the walking lines, parked cars, stalls, service doors, service lanes, filling stations, the cycle tracks, the letters' rounds, the postcard spots and the signed harbour walks.
+  A new place that must stay clear goes in `OPEN` or is added as a `line` there.
+  Every piece is solid. `tests/unit/cedar_streets.test.ts` checks them all against the walking graph and the markers.
+
 ### Glass Inlet and Kiln Point
 
 Gull Bridge takes Seawall Drive to Kiln Point Market. Across the inlet, Orca Bridge connects Orca Street to Keel Street. Fir Street follows the head of the creek and Expo Boulevard curves around Tideglass to the Soundline landing. The cycle path runs from Sunset around both banks of the inlet to the Southbank seawall. It passes underneath both ends of each bridge and breaks at the Glass Gap ramp and landing. The five market counters face north along the lane west of Foundry Way. Their traders share Cedar Public Market’s opening hours and rotate days off.

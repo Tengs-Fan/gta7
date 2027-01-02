@@ -15,7 +15,7 @@ export { cleanName, defaultServerAddress, netOptionsFromUrl, socketUrl, type Net
 /** World and sea events the debug log keeps (what a player sees or hears of the others). */
 const LOGGED: ReadonlyArray<keyof SimEvents> = [
   'shot', 'weaponFired', 'impact', 'horn', 'explosion', 'damage', 'vehicleEnter', 'vehicleExit', 'vehicleDestroyed', 'characterKilled',
-  'scrape', 'propBroken', 'splash', 'melee', 'reload', 'wanted', 'money', 'wasted', 'busted', 'respawn',
+  'scrape', 'propBroken', 'splash', 'melee', 'reload', 'callOut', 'wanted', 'money', 'wasted', 'busted', 'respawn',
 ];
 
 export interface LoggedEvent {

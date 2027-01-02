@@ -76,12 +76,13 @@ void main() {
     float wy = iPos.y + r.x * viewMatrix[1][0] + r.y * viewMatrix[1][1];
     vAbove = (wy - iTint.w) / max(size * 0.3, 0.05);
     vNear = -mvPosition.z / max(size, 0.05);
-    // Smoke in the way from the eye to the car he drives (uCar, w 1 while he does) thins out to a haze.
+    // Smoke in the way from the eye to the car he drives (uCar, w 1 while he does) thins out to a haze; what lies low,
+    // off his tyres or a crash, does not hide the road ahead and stays.
     vec3 way = uCar.xyz - cameraPosition;
     float far = max(length(way), 0.01);
     float along = clamp(dot(iPos.xyz - cameraPosition, way) / (far * far), 0.0, 1.0);
     float off = length(iPos.xyz - cameraPosition - way * along);
-    float in_ = uCar.w * (1.0 - smoothstep(1.4 + size * 0.5, 2.4 + size, off)) * (1.0 - vFlame);
+    float in_ = uCar.w * (1.0 - smoothstep(1.4 + size * 0.5, 2.4 + size, off)) * (1.0 - vFlame) * smoothstep(-0.35, 0.6, iPos.y - uCar.y);
     vParam.z *= 1.0 - 0.6 * in_;
   }
   vBasis = vec4(right, up);
@@ -1028,20 +1029,21 @@ export class PuffLayer {
 
   /**
    * Tyre smoke off a wheel spinning or sliding at (x, y, z) (y its contact): low and wide, hugging the ground and hanging
-   * there, pale rubber smoke on paving, the ground's own dust off it (dustAt).
+   * there, pale rubber smoke on paving, the ground's own dust off it (dustAt). It thickens with `hard`, how hard the tyre
+   * slides (0..1), and is dragged along a little by a wheel moving at (vx, vz).
    */
-  tyre(x: number, y: number, z: number, world: object | null): void {
+  tyre(x: number, y: number, z: number, world: object | null, hard = 0.5, vx = 0, vz = 0): void {
     // Every other call (the renderer calls each wheel 20 times a second): the puffs are big and live long.
-    if (this.h() > 0.55 * Math.max(0.6, this.rate)) return;
+    if (this.h() > (0.2 + 0.75 * hard) * Math.max(0.6, this.rate)) return;
     const dusty = dustAt(world, x, z, this.c0, y);
-    if (!dusty) this.c0.setRGB(0.6, 0.6, 0.6);
+    if (!dusty) this.c0.setRGB(0.7, 0.7, 0.7);
     const st = this.look(0, 0.8, 0.5);
     st.ay = 0.6;
     st.r1 = Math.min(1, this.c0.r * 1.25);
     st.g1 = Math.min(1, this.c0.g * 1.25);
     st.b1 = Math.min(1, this.c0.b * 1.25);
     const v = this.vary(0.4);
-    this.emit(dusty ? PuffKind.Dust : PuffKind.Smoke, x + this.range(-0.2, 0.2), y + 0.25, z + this.range(-0.2, 0.2), this.range(-0.6, 0.6), this.range(0.2, 0.5), this.range(-0.6, 0.6), this.range(1.8, 2.6), 0.7 * v, 3 * v, 0, 0, dusty ? 0.5 : 0.42, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 1.3, 0.04, y, st);
+    this.emit(dusty ? PuffKind.Dust : PuffKind.Smoke, x + this.range(-0.2, 0.2), y + 0.25, z + this.range(-0.2, 0.2), vx * 0.5 + this.range(-0.6, 0.6), this.range(0.3, 0.7), vz * 0.5 + this.range(-0.6, 0.6), this.range(1.5, 2.2) * (0.8 + 0.4 * hard), (0.5 + 0.4 * hard) * v, (1.6 + 3.2 * hard) * v, 0, 0, 0.25 + 0.5 * hard, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 1.3, 0.04, y, st);
   }
 
   /**

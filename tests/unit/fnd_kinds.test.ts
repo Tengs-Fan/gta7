@@ -232,7 +232,7 @@ describe('a kind added to the specs alone', () => {
 describe('VehicleSpec.class', () => {
   it('is present on every spec and is "car" for all current vehicles', () => {
     // The baseline kinds are cars; wave 1's motorbikes and boats are classed as such.
-    for (const spec of Object.values(VEHICLE_SPECS)) expect(spec.class, spec.kind).toBe(WAVE1_CLASSES[spec.kind] ?? 'car');
+    for (const spec of Object.values(VEHICLE_SPECS)) expect(spec.class, spec.kind).toBe(FLEET.includes(spec.kind) ? 'boat' : (WAVE1_CLASSES[spec.kind] ?? 'car'));
     for (const k of Object.keys(BASE_FIRING_ROWS)) expect(VEHICLE_SPECS[k as VehicleKind].class, k).toBe('car');
   });
 });

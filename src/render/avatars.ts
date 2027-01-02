@@ -19,6 +19,7 @@ import { CLOTH_MAP, CLOTH_PARS, CLOTH_WET, JEANS_EDGE, clothKeys, cutOut, dye, t
 import { HAND, HAND_TEXELS, writeHandPoses, type Grip } from './people/hands';
 import { addLate, decodeMoves, type MotionSet, type RawMoves } from './people/motions';
 import type { Solid } from './people/ragdoll';
+import { tumble } from './people/fighter';
 import { skinShader } from './people/skin';
 import { ARMS, CHEST, chain, CLAVICLES, FACE_AT, FINGERS, FINGERS_AT, HEAD, JAW_AT, LEGS, limbFrame, makeRig, middle, N, NECK, PELVIS, Q, SOFT, SOFT_AT, SPINE, SPINE1, V, type RestBone, type Rig } from './people/rig';
 
@@ -693,7 +694,9 @@ varying vec3 vCloth;`)
     let level = 0;
     while (level < P.lods.length - 1 && tall < LOD_PIXELS[level]!) level++;
     s.wet.step(c, this.poseDt, shower);
+    const upright = tumble(c, s.body);
     this.write(s, row, level);
+    upright?.();
     const b = P.lods[level]!;
     if (b.n >= MAX_EACH) return;
     if (!b.n) b.bounds.makeEmpty();
