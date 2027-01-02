@@ -148,7 +148,7 @@
   {"id":"veh.boat.dinghy","file":"models/vehicles/dinghy.glb","kind":"boat","bytes":107204,"bounds":{"min":[-0.846,-0.3,-2.303],"max":[0.846,0.857,1.891]},"triangles":11786,"license":"own-boats","scale":1},
   {"id":"veh.boat.jetski","file":"models/vehicles/jetski.glb","kind":"boat","bytes":58440,"bounds":{"min":[-0.602,-0.28,-1.66],"max":[0.602,1.055,1.554]},"triangles":5906,"license":"own-boats","scale":1},
   {"id":"veh.boat.lobster","file":"models/vehicles/lobster.glb","kind":"boat","bytes":238004,"bounds":{"min":[-2.112,-0.85,-5.206],"max":[1.784,5.45,5.299]},"triangles":22713,"license":"own-boats","scale":1},
-  {"id":"veh.boat.policeboat","file":"models/vehicles/policeboat.glb","kind":"boat","bytes":147556,"bounds":{"min":[-1.365,-0.622,-4.827],"max":[1.365,4.809,4.229]},"triangles":18552,"license":"own-boats","scale":1},
+  {"id":"veh.boat.policeboat","file":"models/vehicles/policeboat.glb","kind":"boat","bytes":147364,"bounds":{"min":[-1.365,-0.622,-4.827],"max":[1.365,4.809,4.229]},"triangles":18550,"license":"own-boats","scale":1},
   {"id":"veh.boat.rowboat","file":"models/vehicles/rowboat.glb","kind":"boat","bytes":66468,"bounds":{"min":[-0.758,-0.214,-2.11],"max":[0.758,0.714,2.144]},"triangles":10762,"license":"own-boats","scale":1},
   {"id":"veh.boat.sloop","file":"models/vehicles/sloop.glb","kind":"boat","bytes":153020,"bounds":{"min":[-1.585,-1.946,-5.156],"max":[1.585,13.15,5.364]},"triangles":16794,"license":"own-boats","scale":1},
   {"id":"veh.boat.speedboat","file":"models/vehicles/speedboat.glb","kind":"boat","bytes":172988,"bounds":{"min":[-1.151,-0.47,-3.86],"max":[1.151,1.324,3.268]},"triangles":21621,"license":"own-boats","scale":1},

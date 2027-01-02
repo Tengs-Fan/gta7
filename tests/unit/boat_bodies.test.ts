@@ -41,10 +41,11 @@ describe('the authored boats', () => {
       for (const a of (g.getAttribute('uv').array as Float32Array)) expect(a).toBeGreaterThanOrEqual(0);
     }
     // Both levels fill the same space, so the change from one to the other shows no jump.
-    // (Down to the water: far off a keel's bulb is left out.)
+    // (From the water to the masthead: far off a keel's bulb and a whip aerial are left out.)
     const box = (l: BoatLevel) => {
       const b = new THREE.Box3().setFromBufferAttribute(l.fittings.getAttribute('position') as THREE.BufferAttribute);
       b.min.y = Math.max(b.min.y, -0.3);
+      b.max.y = Math.min(b.max.y, 12.6);
       return b;
     };
     expect(box(near).min.distanceTo(box(far).min)).toBeLessThan(0.06);

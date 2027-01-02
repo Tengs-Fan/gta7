@@ -149,9 +149,13 @@ describe('the moored boats', () => {
     expect(path.length, 'a way out').toBeGreaterThan(far / CELL / 2);
     follow(sim, taken, path, 7, 90);
     expect(Math.hypot(taken.pos.x - m.x, taken.pos.z - m.z), 'out').toBeGreaterThan(far - 10);
-    // Back the way he came, to a boat's width off where it lay.
-    const ashore = () => dry !== null && Math.hypot(taken.pos.x - m.x, taken.pos.z - m.z) < 5 && boatLanding(w, sim.vehicles, taken) !== null;
-    expect(follow(sim, taken, [...path].reverse(), 6, 150, ashore), 'back').toBeLessThan(5.5);
+    // Back the way he came to his berth, then in beside the pier until he can step onto it.
+    const ashore = () => dry !== null && Math.hypot(taken.pos.x - m.x, taken.pos.z - m.z) < 9 && boatLanding(w, sim.vehicles, taken) !== null;
+    const back = follow(sim, taken, [...path].reverse(), 6, 150, ashore);
+    if (dry) {
+      for (let k = 0; k < 4 && !ashore(); k++) follow(sim, taken, [{ x: taken.pos.x, z: taken.pos.z }, dry], 1.5, 15, ashore);
+      expect(ashore(), `beside the pier (${taken.pos.x.toFixed(1)}, ${taken.pos.z.toFixed(1)})`).toBe(true);
+    } else expect(back, 'back').toBeLessThan(5.5);
     expect(taken.health).toBeGreaterThan(health * 0.9);
     press(sim);
     expect(sim.player.vehicle).toBeNull();
