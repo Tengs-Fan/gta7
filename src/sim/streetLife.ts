@@ -821,7 +821,7 @@ export class StreetLife {
   }
 
   /** Whether someone can walk straight from (x0, z0) to (x1, z1): clear of everything solid, the road and the sea. */
-  private open(x0: number, z0: number, x1: number, z1: number): boolean {
+  open(x0: number, z0: number, x1: number, z1: number): boolean {
     const world = this.sim.world;
     const d = Math.hypot(x1 - x0, z1 - z0);
     // From the far end, where a spot has its bench or its wall and most ways that are blocked are.

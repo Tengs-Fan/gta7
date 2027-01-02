@@ -161,6 +161,8 @@ const LINE_OFF = 0.7;
 const LINE_STEPS = 1.6;
 /** How far (m) from him the pavement he joins may lie. */
 const JOIN = 12;
+/** How far off (m) someone looks for a way round what stands between him and his pavement. */
+const ROUND = [1.5, 3, 6, 12, 20] as const;
 const LET_GO = 5;
 const COME_NEAR = 18;
 const BOUND = 45;
@@ -1163,6 +1165,13 @@ export class PedSystem {
     }
     if (b.mate !== 0 && this.along(c, b, dt)) return;
     const crowd = sim.crowd.on;
+    if (b.round) {
+      const left = this.steerRound(c, b, b.round.x, b.round.z, this.pace(c, b), dt);
+      if (left > 0.5 && sim.time < b.round.until && !(!b.waits && this.held(c, b, dt))) return;
+      // Onto the pavement nearest to him there.
+      b.round = undefined;
+      b.fromNode = b.toNode;
+    }
     if (crowd && b.toNode === b.fromNode) {
       // From a door, a bench or a flight he has a corner to make for and no pavement yet. Straight to the corner he would
       // walk into the houses and what stands by them: onto the pavement he is on, first.
@@ -1185,7 +1194,7 @@ export class PedSystem {
       const aim = this.onLine(c, b, t);
       this.steerRound(c, b, aim.x, aim.z, this.pace(c, b), dt);
     } else this.steer(c, t.x, t.z, this.pace(c, b), dt);
-    if (!b.waits) this.unstick(c, b, dt);
+    if (!b.waits) this.unstick(c, b, dt, crowd);
     // (Someone standing on the very corner he makes for: past him is there.)
     if (d < 0.8 || (d < 2.2 && b.asideTo !== 0 && b.kestrel !== 'hiker')) {
       b.hurry = false;
@@ -1625,9 +1634,45 @@ export class PedSystem {
     return true;
   }
 
-  /** Detects a ped pushing against a wall and nudges its path sideways. */
-  private unstick(c: Character, b: PedBrain, dt: number): void {
+  /**
+   * The nearest point from which the way back onto a pavement is clear, and the way there. Someone who ran from a shot or
+   * comes from a door can have a bench, a railing or a house between him and his line, and is held by it whichever way along it he goes.
+   */
+  private wayRound(c: Character): { x: number; z: number } | null {
+    const { world } = this.sim;
+    const { nodes } = world.walk;
+    const { x: x0, z: z0 } = c.pos;
+    for (const r of ROUND) for (let k = 0; k < 16; k++) {
+      const x = x0 + Math.sin((k * Math.PI) / 8) * r;
+      const z = z0 + Math.cos((k * Math.PI) / 8) * r;
+      if (!world.isFree(x, z, 0.36) || !this.life.open(x0, z0, x, z)) continue;
+      const walkway = world.walk.nearestWalk(x, z, JOIN);
+      if (!walkway) continue;
+      const [a, q] = [nodes[walkway[0]]!, nodes[walkway[1]]!];
+      const [ex, ez] = [q.x - a.x, q.z - a.z];
+      const t = clamp(((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+      if (this.life.open(x, z, a.x + ex * t, a.z + ez * t)) return { x, z };
+    }
+    return null;
+  }
+
+  /** Whether he is LINE_OFF m or more off the line he walks by, or has none. */
+  private offLine(c: Character, b: PedBrain): boolean {
+    const { nodes } = this.sim.world.walk;
+    const [from, to] = [nodes[b.fromNode], nodes[b.toNode]];
+    if (!from || !to || from === to) return true;
+    const el = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+    return Math.abs(((c.pos.z - from.z) * (to.x - from.x) - (c.pos.x - from.x) * (to.z - from.z)) / el - b.lateral) >= LINE_OFF;
+  }
+
+  /** Detects a ped pushing against a wall and nudges its path sideways; `round`: off his pavement, he goes round it. */
+  private unstick(c: Character, b: PedBrain, dt: number, round = false): void {
     if (this.held(c, b, dt)) {
+      const by = round && b.mode === 'wander' && this.offLine(c, b) ? this.wayRound(c) : null;
+      if (by) {
+        b.round = { ...by, until: this.sim.time + Math.hypot(by.x - c.pos.x, by.z - c.pos.z) + 3 };
+        return;
+      }
       b.lateral = clamp(-b.lateral + (this.sim.rng.next() - 0.5) * 2, -1.5, 1.5);
       if (b.mode === 'wander') {
         // Give up on this edge.

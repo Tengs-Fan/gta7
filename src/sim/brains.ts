@@ -89,6 +89,8 @@ export interface PedBrain {
   spotAct: CharacterAct;
   /** Along the pavement to here first, where something stands on the straight way to the spot. */
   way?: { x: number; z: number };
+  /** Out walking, round what stands between him and his pavement, by here first (PedSystem.wayRound); given up at `until`. */
+  round?: { x: number; z: number; until: number };
   /** A particular street stop in East Elm, while browsing. */
   elm?: 'reader' | 'coffee' | 'vinyl' | 'club' | 'wall';
   /** Shared by Jo and the customer while the cup passes between them. */
