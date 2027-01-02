@@ -138,6 +138,7 @@ function* theDeck(m: MissionCtx, crew: Character[], van: Vehicle): Generator<(dt
   say();
   const unseen = !eyes.seen;
   eyes.stop();
+  (up as (() => void) | null)?.();
   return unseen;
 }
 
@@ -168,16 +169,17 @@ function* away(m: MissionCtx, crew: Character[]): Script {
   const calls = onTheWay(m, {
     when: [
       [() => m.time > 1, [FINCH, 'This is the captain\'s microphone, Mr Navarro, and this is Isolde. That slip is mine. So was the van. So, in a way, were the six years.']],
-      [() => boats.some((b) => near(sim, b, 60)), [WHITLOCK_PHONE, 'Two boats behind you. I am by the landing with a lantern. It is a very small lantern.']],
+      [() => boats.some(({ v }) => near(sim, v, 60)), [WHITLOCK_PHONE, 'Two boats behind you. I am by the landing with a lantern. It is a very small lantern.']],
     ],
   });
-  const close = () => boats.some((b) => near(sim, b, 36) && b.drivable && !!b.driver?.alive);
+  const close = () => boats.some(({ v }) => near(sim, v, 36) && v.drivable && !!v.driver?.alive);
   const aim = m.watch(() => {
     m.counter = close() ? 'LOSE THEM' : null;
   });
   yield* m.goTo(lighthouse.x, lighthouse.z, { radius: 16, label: 'Pilot Rock', maxSpeed: 9 });
   say();
   for (const id of [aim, calls]) m.unwatch(id);
+  for (const b of boats) b.stop();
   m.counter = null;
 }
 const JUMP = [WHITLOCK_PHONE, 'I can hear that from here. Do not go back to the ladder. There is a speedboat under the rail, on the side towards the town. I borrowed it from the customs. Jump.'] as const;
@@ -185,7 +187,7 @@ const JUMP = [WHITLOCK_PHONE, 'I can hear that from here. Do not go back to the 
 const near = (sim: Sim, v: Vehicle, r: number) => !v.removed && sim.distToPlayer(v.pos.x, v.pos.z) < r;
 
 /** A boat of hers, after the player's: it keeps off the land, and somebody in it shoots. */
-function chaser(m: MissionCtx, x: number, z: number, side: number): Vehicle {
+function chaser(m: MissionCtx, x: number, z: number, side: number): { v: Vehicle; stop(): void } {
   const { sim } = m;
   const { lighthouse } = cedarSpots(sim.world);
   const p0 = sim.playerPos();
@@ -196,8 +198,7 @@ function chaser(m: MissionCtx, x: number, z: number, side: number): Vehicle {
   const gun = m.spawnCharacter('gang', x, z, 'stand', 'smg');
   sim.seat(gun, v, 1);
   const mk = m.markEnemy(v, "Finch's boat");
-  m.watch((dt) => {
-    void dt;
+  const id = m.watch(() => {
     const c = v.controls;
     if (v.removed || !v.drivable || !driver.alive || v.driver !== driver) {
       m.unmark(mk);
@@ -229,7 +230,15 @@ function chaser(m: MissionCtx, x: number, z: number, side: number): Vehicle {
       if (sim.world.lineOfSight(from.x, from.y, from.z, p.x, p.y + 0.8, p.z)) sim.combat.npcFire(gun, sim.player, 0.1, true);
     }
   });
-  return v;
+  return {
+    v,
+    stop() {
+      m.unwatch(id);
+      m.unmark(mk);
+      v.controls.throttle = 0;
+      v.controls.brake = 1;
+    },
+  };
 }
 
 export const deadWeight: MissionDef = {

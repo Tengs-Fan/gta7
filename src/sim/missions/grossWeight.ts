@@ -207,6 +207,11 @@ function* toTheScales(m: MissionCtx, van: Vehicle, pallets: number, known: boole
   let sent = 0;
   m.watch((dt) => {
     t += dt;
+    // Left standing while he sees to them, it takes no more than it can.
+    if (sim.player.vehicle !== van && !van.destroyed) {
+      van.health = Math.max(van.health, van.spec.health * 0.2);
+      van.burning = false;
+    }
     // At once where they know, and a little later where they have to count first; one more when he thinks it is over.
     if (sent < 2 && t > (known ? 2 : 9) + sent * 4 && chase.send(sent ? 'sedan' : 'muscle')) sent++;
     if (sent === 2 && t > 45 && chase.left() < 2 && chase.send('pickup')) sent++;

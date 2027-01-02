@@ -36,6 +36,9 @@ const EARSHOT = 17;
 
 /** The rider: his pace (m/s), how near (m) and how long (s) beside him it takes to have the case, and when he is gone. */
 const RIDES = 16.5;
+/** From this far (m) ahead on he looks round for the player, and goes no faster than this (m/s). */
+const LOOKS_ROUND = 65;
+const EASES = 11;
 const ARM = 4.2;
 const GRAB = 1.8;
 const GONE_AT = 170;
@@ -142,12 +145,13 @@ function* handedOver(m: MissionCtx, courier: Character, rider: Character): Scrip
   const hands = m.watch((dt) => {
     t += dt;
     turn();
-    courier.talk = { speaks: t > 0.3 && t < 4, to: rider, gives: t > 2.6 && t < 4.2 ? 'envelope' : null };
+    courier.talk = { speaks: t > 0.3 && t < 4, to: rider, gives: null };
   });
   yield* m.say(COURIER, 'Straight to the yard. And do not breathe on it.');
   yield* m.wait(1.2);
   m.unwatch(hands);
   courier.talk = null;
+  courier.hasCase = false;
   if (scene) sim.missions.people.end(scene);
 }
 
@@ -187,6 +191,7 @@ function* theRide(m: MissionCtx, bike: Vehicle, rider: Character, own: Vehicle):
     const v = sim.player.vehicle;
     if (v) m.unmark(mine);
     const d = sim.distToPlayer(bike.pos.x, bike.pos.z);
+    ai.maxSpeed = d > LOOKS_ROUND ? EASES : RIDES;
     arm = v && d < ARM + v.halfW ? arm + dt : Math.max(0, arm - dt * 0.6);
     m.counter = arm > 0 ? `REACHING FOR THE CASE ${Math.min(100, Math.round((arm / GRAB) * 100))}%` : `RIDER ${Math.round(d)} m`;
     if (v && m.objectiveText.startsWith('Take')) m.objective('Ride beside him and take the case');
@@ -228,6 +233,7 @@ export const lightGoods: MissionDef = {
     const walkers = () => {
       const from = m.resume < HANDED ? spots.walk[0]! : spots.walk.at(-1)!;
       const c = putSomebody(m, 'courier', { ...COAT }, { x: from.x, z: from.z, heading: Math.PI }, true);
+      c.hasCase = m.resume < HANDED;
       const bike = m.spawnVehicle('scooter', spots.rider.x, spots.rider.z, spots.rider.heading, 0x1c1c1c);
       const r = m.addDriver(bike, 'mission', 'route');
       bike.ai!.setLane(spots.rider.lane, spots.rider.s);

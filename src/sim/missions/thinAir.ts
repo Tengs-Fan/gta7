@@ -3,6 +3,7 @@
 // it turns out that a plane needs papers too. And then there is one woman on a dock, and two people who would like to have her.
 
 import type { Character, Vehicle } from '../entities';
+import type { Sim } from '../sim';
 import { laneX, laneZ } from '../../world/roads';
 import { WATER_Y } from '../../world/constants';
 import { aims, behindBlack, foes, rouse, standHim, standing, warden, weigh, WHITE } from './cedar';
@@ -150,13 +151,31 @@ function* theChase(m: MissionCtx): Generator<(dt: number) => boolean, Flight, un
   return her;
 }
 
+/** The boards from the beach to the head of the dock: where they start and end. */
+const BOARDS = { z: -275, shore: -1870, head: -1895 };
+/** She walks along the boards and not through the lake, and is back on them if somebody has pushed her in. */
+function byTheDock(sim: Sim, finch: Character, x: number, z: number, speed: number): void {
+  const { pos } = finch;
+  if (finch.state === 'swimming') {
+    [pos.x, pos.z] = [Math.max(BOARDS.head, Math.min(BOARDS.shore, pos.x)), BOARDS.z];
+    pos.y = sim.world.groundHeight(pos.x, pos.z);
+    finch.state = 'normal';
+  }
+  const zone = (at: number) => (at < BOARDS.head + 2 ? -1 : at > BOARDS.shore ? 1 : 0);
+  const [from, to] = [zone(pos.x), zone(x)];
+  if (from === to && from !== 0) walkTo(sim, finch, x, z, speed);
+  // On to the boards where they begin, and along them.
+  else if (from !== 0 && Math.abs(pos.z - BOARDS.z) > 0.9) walkTo(sim, finch, from < 0 ? BOARDS.head : BOARDS.shore + 0.5, BOARDS.z, speed);
+  else walkTo(sim, finch, x, BOARDS.z, speed);
+}
+
 /** On the shore: the last of her people, and then nobody but her. */
 function* theDock(m: MissionCtx, finch: Character): Script {
   const { sim } = m;
   const { lake } = cedarSpots(sim.world);
   const people = ([[-1872, -281], [-1866, -268], [-1878, -272.5]] as const).map(([x, z], i) => warden(m, x, z, Math.PI / 2, i === 2 ? 'smg' : 'pistol'));
   const clear = foes(m, people);
-  walkTo(sim, finch, lake.finch.x, lake.finch.z, 4);
+  const walks = m.watch(() => byTheDock(sim, finch, lake.finch.x, lake.finch.z, 4));
   const arrives = m.watch(() => {
     if (sim.distToPlayer(lake.dock.x, lake.dock.z) < 48) rouse(m, people);
   });
@@ -169,7 +188,7 @@ function* theDock(m: MissionCtx, finch: Character): Script {
     ],
   });
   yield m.until(() => standing(people).length === 0 && !sim.player.vehicle && sim.distToPlayer(finch.pos.x, finch.pos.z) < 4.5);
-  for (const id of [arrives, calls]) m.unwatch(id);
+  for (const id of [arrives, calls, walks]) m.unwatch(id);
   say();
   clear();
   m.unmark(mk);
@@ -195,7 +214,7 @@ function* whoseIsShe(m: MissionCtx, finch: Character, vera: Character, whitlock:
   const follows = m.watch(() => {
     const d = sim.distToPlayer(finch.pos.x, finch.pos.z);
     const p = sim.player;
-    if (d > 2) walkTo(sim, finch, p.pos.x - Math.sin(p.heading) * 1.3, p.pos.z - Math.cos(p.heading) * 1.3, d > 7 ? 4.4 : 2.4);
+    if (d > 2) byTheDock(sim, finch, p.pos.x - Math.sin(p.heading) * 1.3, p.pos.z - Math.cos(p.heading) * 1.3, d > 7 ? 4.4 : 2.4);
     else stopWalk(sim, finch);
   });
   const calls = onTheWay(m, {

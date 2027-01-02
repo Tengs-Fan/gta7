@@ -6,13 +6,13 @@ import type { Appearance } from '../../sim/entities';
 import { appearanceHash as hash, streetLoad } from '../../sim/appearance';
 import { ARMS, CHEST, CLAVICLES, NECK, SPINE, SPINE1, V, type Rig } from './rig';
 
-export const KIND = { backpack: 0, handbag: 1, shopping: 2, cup: 3, driver: 4, spoon: 5, bowl: 6, ladle: 7, ratchet: 8 } as const;
+export const KIND = { backpack: 0, handbag: 1, shopping: 2, cup: 3, driver: 4, spoon: 5, bowl: 6, ladle: 7, ratchet: 8, briefcase: 9 } as const;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 
 /** What somebody is out with: on his back or shoulder, and in a hand. */
 export interface Load {
   worn: typeof KIND.backpack | typeof KIND.handbag | null;
-  held: typeof KIND.shopping | typeof KIND.cup | null;
+  held: typeof KIND.shopping | typeof KIND.briefcase | typeof KIND.cup | null;
   wornColour: number;
   heldColour: number;
   /** Time to take the first sip with the right hand. A bag stays in the left. */
@@ -205,6 +205,13 @@ export function carriedGeometry(): THREE.BufferGeometry {
   add(KIND.shopping, 0.3, new THREE.BoxGeometry(0.108, 0.002, 0.21).translate(0, -0.1185, 0));
   add(KIND.shopping, 0.86, new THREE.BoxGeometry(0.122, 0.03, 0.272).translate(0, -0.136, 0));
   for (const s of [1, -1]) add(KIND.shopping, 0.7, strap([[0.061 * s, -0.15, -0.06], [0.035 * s, -0.05, -0.045], [0.006 * s, 0, -0.02], [0.006 * s, 0, 0.02], [0.035 * s, -0.05, 0.045], [0.061 * s, -0.15, 0.06]], [1, 0, 0], 0.006, 0.006, 12));
+  // A case of ribbed metal, as long as a bag is high: corners, a seam round it, two catches and its handle on top.
+  add(KIND.briefcase, 1, new THREE.BoxGeometry(0.115, 0.3, 0.43).translate(0, -0.215, 0));
+  for (const x of [-0.028, 0.028]) for (const y of [-0.3, -0.245, -0.19, -0.135]) add(KIND.briefcase, 0.72, new THREE.BoxGeometry(0.066, 0.007, 0.41).translate(x, y, 0));
+  add(KIND.briefcase, 0.22, new THREE.BoxGeometry(0.008, 0.306, 0.436).translate(0, -0.215, 0));
+  for (const y of [-0.075, -0.355]) for (const z of [-0.2, 0.2]) add(KIND.briefcase, 0.4, new THREE.BoxGeometry(0.123, 0.034, 0.042).translate(0, y, z));
+  for (const z of [-0.12, 0.12]) add(KIND.briefcase, 0.3, new THREE.BoxGeometry(0.03, 0.03, 0.035).translate(0, -0.058, z));
+  add(KIND.briefcase, 0.08, strap([[0, -0.064, -0.075], [0, -0.012, -0.062], [0, 0, 0], [0, -0.012, 0.062], [0, -0.064, 0.075]], [1, 0, 0], 0.026, 0.016, 10));
   // The cup: white, a sleeve of brown card, a black lid with a rim.
   const y = -CUP.held;
   add(KIND.cup, 0.86, new THREE.CylinderGeometry(0.041, 0.03, 0.105, 16).translate(0, y + 0.0525, 0));

@@ -2434,7 +2434,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       this.turnAndFall(c, anim, dt);
       return this.poseAvatar(c);
     }
-    if (c.sit > 0 && (c.state === 'normal' || (c.state === 'dead' && c.sit > SLUMP_FROM))) return this.onBench(c, anim, dt);
+    if (c.sit > 0 && (c.state === 'normal' || c.state === 'inFlight' || (c.state === 'dead' && c.sit > SLUMP_FROM))) return this.onBench(c, anim, dt);
     this.pose(c, anim, dt);
   }
 
@@ -2839,7 +2839,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       a.z += Math.cos(c.heading) * anim.kneel;
     }
     a.panic = mode === 'flee';
-    a.sit = walk?.sits ? 1 : c.state === 'normal' ? c.sit : 0;
+    a.sit = walk?.sits ? 1 : c.state === 'normal' || c.state === 'inFlight' ? c.sit : 0;
     a.seatY = walk?.sits ? STREETCAR_SIT : BENCH_SIT.hipY + c.seatLift;
     a.phone = phone ? 1 : 0;
     if (phone && local) {
@@ -3161,9 +3161,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
   /** What `c` is out with, on him; `free` are the hands that have nothing else to do. Returns those it takes. */
   private carrying(c: Character, b: Body, s: number, free: number): number {
     if (c.brain?.elmJob || c.brain?.mechanic) return 0;
-    if ((!c.pack && (c.role !== 'civilian' || c.isPlayer)) || c.contact || (c.talk && !c.pack) || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
+    const works = c.pack || c.hasCase;
+    if ((!works && (c.role !== 'civilian' || c.isPlayer || c.contact || c.talk)) || c.state === 'inVehicle' || !(this.tall > CARRY_PIXELS)) return 0;
     let load = this.loads.get(c);
-    if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work', c.brain?.kestrel)));
+    if (!load) this.loads.set(c, (load = c.pack ? { worn: KIND.backpack, held: null, wornColour: CASK_PACK, heldColour: 0xffffff } : c.hasCase ? { worn: null, held: KIND.briefcase, wornColour: 0, heldColour: 0xc9cdd2 } : loadOf(c.id, isWoman(c), c.appearance.wear, c.act === 'work', c.brain?.kestrel)));
     const order = c.brain?.coffee;
     if (c.brain?.takeaway) load.takeaway ??= this.time + 3.7;
     const cup = load.takeaway !== undefined || (load.held === KIND.cup && c.brain?.elm !== 'coffee');
@@ -3194,7 +3195,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       }
     }
     // A bag can hang from the left hand. A drink, a call or a gesture needs the right one.
-    if (this.weather && (free & 2) && !cup && !c.pack && !c.brain?.kestrel && c.state === 'normal' && !a.panic && !this.aboard?.has(c)) {
+    if (this.weather && (free & 2) && !cup && !works && !c.brain?.kestrel && c.state === 'normal' && !a.panic && !this.aboard?.has(c)) {
       const want = !order && !boardingBus(c) && inTheRain(c, a, this.weather.rain, this.rainCover) ? 1 : 0;
       load.canopy = moveTowards(load.canopy ?? want, want, this.dt / 0.9);
       if (load.canopy > 0) {
@@ -3209,7 +3210,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
         took |= 2;
       }
     }
-    if (!cup && load.held !== KIND.shopping && !order) return took;
+    const bag = load.held === KIND.shopping || load.held === KIND.briefcase ? load.held : null;
+    if (!cup && bag === null && !order) return took;
     // Running from something, on the ground or with his hands up he lets it go; a hand that is busy only for a moment has it all the same.
     if (a.panic || a.mode === 'fall' || a.mode === 'crouch' || c.state === 'dead') {
       const drop = (side: 0 | 1, kind: Kind, colour: number) => {
@@ -3217,15 +3219,15 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
         this.fallen.push({ kind, colour, m: S.worn.clone(), v: new THREE.Vector3(c.vel.x * 0.6, 0.6, c.vel.z * 0.6), tip: 0, at: this.time });
         if (this.fallen.length > FALLEN_MOST) this.fallen.shift();
       };
-      if (load.held === KIND.shopping) drop(0, KIND.shopping, load.heldColour);
+      if (bag !== null) drop(0, bag, load.heldColour);
       if (cup) drop(1, KIND.cup, load.takeaway ? 0xffffff : load.heldColour);
       load.held = null;
       load.takeaway = undefined;
       return took;
     }
-    if (load.held === KIND.shopping && load.down === 1) {
-      put(load.held, this.setDown(b, S.worn.identity(), SHOPPING_MIDDLE, SHOPPING_LOW, 1, 1), load.heldColour);
-    } else if (load.held === KIND.shopping && (free & 1)) {
+    if (bag !== null && load.down === 1) {
+      put(bag, this.setDown(b, S.worn.identity(), SHOPPING_MIDDLE, SHOPPING_LOW, 1, 1), load.heldColour);
+    } else if (bag !== null && (free & 1)) {
       const [sin, cos] = [Math.sin(a.yaw), Math.cos(a.yaw)];
       // Down his side by its weight: the arm swings a third as far as an empty one.
       const wrist = b.p[ARMS[0] + 2]!;
@@ -3239,7 +3241,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       const at = S.d1.setFromMatrixPosition(b.carried(0, BAG_GRIP, S.inst));
       S.worn.makeRotationFromEuler(S.e.set(clamp(-swing * 1.4, -0.2, 0.2), a.yaw, 0, 'YXZ')).setPosition(at);
       if (load.down > 0) this.setDown(b, S.worn, SHOPPING_MIDDLE, SHOPPING_LOW, 1, load.down);
-      put(load.held, S.worn, load.heldColour);
+      put(bag, S.worn, load.heldColour);
       took |= 1;
     }
     if (!(free & 2) || (!cup && !order)) return took;
@@ -4216,13 +4218,14 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     // and lifts with the gait; a foot in the air comes down where the gait has it. Near the camera each stands on the
     // ground under it (a kerb, a slope); further off on the ground under him.
     // (In the air his height is not the ground's: measured from there, the ground pulled the tucked legs straight down.)
-    const ground = this.ground && c.onGround && (c.pos.x - this.camX) ** 2 + (c.pos.z - this.camZ) ** 2 < FEET_NEAR * FEET_NEAR ? this.ground : null;
+    // (On a bench in a cabin that hangs from a rope the ground is a long way down, and his feet go with the floor.)
+    const ground = this.ground && c.onGround && c.state !== 'inFlight' && (c.pos.x - this.camX) ** 2 + (c.pos.z - this.camZ) ** 2 < FEET_NEAR * FEET_NEAR ? this.ground : null;
     HF.x = c.pos.x;
     HF.y = c.pos.y;
     HF.z = c.pos.z;
     HF.c = hc;
     HF.s = hs;
-    let reset = fresh || entering;
+    let reset = fresh || entering || c.state === 'inFlight';
     for (let i = 0; i < 2 && !reset; i++) {
       const hold = feet[i]!;
       if (hold.down && (hold.x - c.pos.x) ** 2 + (hold.z - c.pos.z) ** 2 > HOLD_FAR * HOLD_FAR) reset = true;

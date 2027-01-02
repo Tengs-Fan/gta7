@@ -1067,7 +1067,7 @@ export class Game {
     this.input.inVehicle = !!sim.player.vehicle;
     // A fresh E / D-pad up press handles a pump or letter slot. A held
     // horn never posts a letter or spends the driver's cash.
-    this.input.skipLine = sim.missions.lineSkippable || !!serviceStation(sim.world, sim.players[0]!) || (sim.player.vehicle?.spec.class === 'bike' &&
+    this.input.skipLine = sim.missions.lineSkippable || !!sim.missions.active?.offered(sim.player.pos.x, sim.player.pos.z) || !!serviceStation(sim.world, sim.players[0]!) || (sim.player.vehicle?.spec.class === 'bike' &&
       !!mailOffer(sim, sim.players[0]!)?.accept);
     this.input.exitAtStake = exitAtStake(sim);
     // The sim decides whether the player can aim (not while swimming, knocked down or climbing in).

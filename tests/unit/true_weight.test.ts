@@ -4,8 +4,6 @@
 import { describe, expect, it } from 'vitest';
 import { scales, weigh } from '../../src/sim/missions/cedar';
 import { cedarSpots } from '../../src/sim/missions/cedarSpots';
-import { KESTREL_LENGTH } from '../../src/world/country/kestrelRoute';
-import { upTheRoad } from '../../src/sim/missions/hunt';
 import { STORY } from '../../src/sim/missions';
 import type { MissionCtx } from '../../src/sim/missions/runner';
 import { WHITLOCK_MISSIONS } from '../../src/sim/missions/whitlock';
@@ -75,10 +73,13 @@ describe('True Weight, the third chapter', () => {
     expect(WHITLOCK_MISSIONS.map((d) => d.id)).toEqual([...CHAPTER3]);
     expect(WHITLOCK_MISSIONS.map((d) => d.requires)).toEqual([['last_call'], ...CHAPTER3.slice(0, 5).map((id) => [id])]);
     for (const id of CHAPTER3) expect(westSim(w, id).missions.offers().filter((d) => d.giver === 'whitlock').map((d) => d.id)).toEqual([id]);
-    const sim = westSim(w, 'light_goods');
-    expect(sim.missions.people.person('whitlock')).toBeTruthy();
     // He is gone from under his clock when Finch has him.
-    expect(westSim(w, 'pound_for_pound').missions.people.person('whitlock')).toBeFalsy();
+    for (const [id, there] of [['light_goods', true], ['pound_for_pound', false]] as const) {
+      const sim = westSim(w, id);
+      teleport(sim, spots.clock.x + 4, spots.clock.z);
+      step(sim, 1);
+      expect(!!sim.missions.people.person('whitlock'), id).toBe(there);
+    }
   });
 
   it('keeps what was decided in a saved game, and takes a save from before the chapter as it is', () => {
@@ -143,7 +144,9 @@ describe('Gross Weight', () => {
     const van = m.vehicles.find((v) => v.kind === 'van')!;
     sim.seat(sim.player, van, 0);
     step(sim, 0.5);
-    expect(failure(sim, () => void (van.health = -2000), 20)).toContain('wrecked');
+    van.burning = true;
+    van.burnTimer = 4;
+    expect(failure(sim, () => {}, 20)).toContain('wrecked');
   });
 });
 
@@ -161,7 +164,7 @@ describe('Counterweight', () => {
   it('starts again at the lodge when he is shot there', () => {
     const sim = westSim(w, 'counterweight');
     const m = from(sim, begin(sim, 'counterweight'), 1);
-    expect(upTheRoad(sim.player.pos.x, sim.player.pos.z)).toBeGreaterThan(KESTREL_LENGTH - 80);
+    expect(sim.distToPlayer(spots.exit.x, spots.exit.z)).toBeLessThan(3);
     sim.cheats.godMode = false;
     sim.player.armor = 0;
     sim.player.health = 1;

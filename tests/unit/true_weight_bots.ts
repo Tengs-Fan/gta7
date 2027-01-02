@@ -53,6 +53,8 @@ export interface Hands {
   walk(to: P, sprint?: boolean): PlayerInput;
   /** At the wheel to `to`; within `stop` m of it he brakes. */
   drive(to: P, stop?: number, most?: number): PlayerInput;
+  /** After somebody on the road, as fast as it will go. */
+  chase(v: Vehicle): PlayerInput;
   /** At the helm to `to`. */
   sail(to: P, shun?: P | null): PlayerInput;
   /** Shoots at the nearest of `at` in sight; goes after them where none is. Null with nobody left. */
@@ -97,6 +99,12 @@ export function hands(sim: Sim): Hands {
       const [a, b] = [dx * Math.sin(v.heading) + dz * Math.cos(v.heading), dx * Math.cos(v.heading) - dz * Math.sin(v.heading)];
       return Math.abs(a) < v.halfL + r && Math.abs(b) < v.halfW + r;
     });
+  // (Nobody climbs on to the dock at the lake from the beach beside it, and nobody walks along its edge.)
+  const level = (x: number, z: number) => {
+    const y = w.groundHeight(x, z);
+    return w.groundHeight(x, z + 0.8) > y - 0.9 && w.groundHeight(x, z - 0.8) > y - 0.9 && w.groundHeight(x, z + 0.8) < y + 0.9 && w.groundHeight(x, z - 0.8) < y + 0.9;
+  };
+  let shot: { at: Character | null; health: number; t: number } = { at: null, health: 0, t: 0 };
   let bot: ReturnType<typeof routeBot> | null = null;
   let botOf: Vehicle | null = null;
   let roadTo: P = { x: 0, z: 0 };
@@ -112,7 +120,7 @@ export function hands(sim: Sim): Hands {
         if (gap(was, p.pos) < 0.6) goal = null;
         was = { x: p.pos.x, z: p.pos.z, t: sim.time };
       }
-      const q = along('walk', to, (x, z) => w.waterDepth(x, z) < 0 && w.isFree(x, z, 0.45) && !cars(x, z, 0.5, null), 1, 1, 6);
+      const q = along('walk', to, (x, z) => w.waterDepth(x, z) < 0 && w.isFree(x, z, 0.45) && level(x, z) && !cars(x, z, 0.5, null), 1, 1, 6);
       const d = gap(q, p.pos);
       return input({ moveZ: gap(to, p.pos) < 0.5 ? 0 : 1, cameraYaw: Math.atan2(q.x - p.pos.x, q.z - p.pos.z), sprint: sprint && (d > 2 || gap(to, p.pos) > 5) });
     },
@@ -144,6 +152,14 @@ export function hands(sim: Sim): Hands {
       const pace = Math.min(most, bend > 0.8 ? 4.5 : bend > 0.35 ? 7 : 13, 2.5 + d * 0.5);
       if (Math.abs(off) > 2.2 && d < 14) return input({ brake: 1 });
       return input({ throttle: v.speed < pace ? 0.8 : 0, brake: v.speed > pace + 2 ? 0.8 : 0, steer: clamp(-off * 2.2, -1, 1) });
+    },
+    chase(target) {
+      const v = p.vehicle!;
+      if (botOf !== v) [bot, botOf] = [routeBot(sim, v, () => roadTo), v];
+      roadTo = target.pos;
+      kind = '';
+      bot!.ai.maxSpeed = v.spec.maxSpeed;
+      return bot!();
     },
     sail(to, shun = null) {
       f++;
@@ -183,6 +199,9 @@ export function hands(sim: Sim): Hands {
         if (!closes) return input();
         return self.walk(next.pos);
       }
+      // (Nothing hit for a while: there is something between them, and he goes closer.)
+      if (shot.at !== best || best.health < shot.health) shot = { at: best, health: best.health, t: sim.time };
+      if (sim.time - shot.t > 5 && far > 4) return sim.time - shot.t > 8 ? ((shot.t = sim.time), input()) : self.walk(best.pos);
       p.inventory.current = 'smg';
       const go = f % 40 < 22;
       return aimAt(sim, { x: best.pos.x, y: best.pos.y + 1.15, z: best.pos.z }, { aim: true, fire: go, firePressed: go && f % 40 === 0, reload: false });
@@ -223,7 +242,7 @@ export function player(sim: Sim, m: MissionCtx, how: Way = {}): () => PlayerInpu
   const known = (id: string) => sim.characters.find((c) => c.contact === id && !c.removed);
   const marker = (re: RegExp) => m.markers.find((k) => re.test(k.label ?? ''));
   /** Whoever is in a car close by, where there is no driving on before they are dealt with. */
-  const carCrew = () => gangs().filter((c) => c.vehicle && gap(c.pos, p.pos) < 50 && Math.abs(c.pos.y - p.pos.y) < 5);
+  const carCrew = () => gangs().filter((c) => gap(c.pos, p.pos) < 45 && Math.abs(c.pos.y - p.pos.y) < 5);
   const E = () => input({ interact: h.tap() });
   /** To a place by car, and the last of it on foot. */
   const gets = (to: P, near: number): PlayerInput => {
@@ -247,7 +266,17 @@ export function player(sim: Sim, m: MissionCtx, how: Way = {}): () => PlayerInpu
       if (!p.vehicle) return h.board(mine('scooter') ?? p.vehicle ?? m.vehicles[1]!);
       if (!bike) return h.halt();
       const d = gap(bike.pos, p.pos);
-      if (d > 26) return h.drive(bike.pos, 1);
+      // By the way he came, as one follows anybody.
+      if (crumbs.length === 0 || gap(crumbs.at(-1)!, bike.pos) > 3) crumbs.push({ x: bike.pos.x, z: bike.pos.z });
+      if (d > 14) {
+        const me = p.vehicle;
+        let at = 0;
+        for (let i = 0; i < crumbs.length; i++) if (gap(crumbs[i]!, me.pos) <= gap(crumbs[at]!, me.pos)) at = i;
+        const aim = crumbs[Math.min(crumbs.length - 1, at + 2 + Math.round(me.speed * 0.2))]!;
+        const turn = wrapAngle(Math.atan2(aim.x - me.pos.x, aim.z - me.pos.z) - me.heading);
+        const ok = Math.abs(turn) > 0.5 ? 9 : 24;
+        return input({ throttle: me.speed < ok ? 1 : 0, brake: me.speed > ok + 2 ? 0.7 : 0, steer: clamp(-turn * 2, -1, 1) });
+      }
       const v = p.vehicle;
       const k = d < 9 ? 1.6 : 0;
       const ahead = { x: bike.pos.x + Math.sin(bike.heading) * 4 - Math.cos(bike.heading) * k, z: bike.pos.z + Math.cos(bike.heading) * 4 + Math.sin(bike.heading) * k };
@@ -265,8 +294,11 @@ export function player(sim: Sim, m: MissionCtx, how: Way = {}): () => PlayerInpu
 
   const grossWeight = (): PlayerInput => {
     const { kiln, scales } = spots;
+    const crew = carCrew();
+    const air = () => m.vehicles.filter((v) => v.kind === 'van' && !v.removed).sort((a, b) => gap(a.pos, p.pos) - gap(b.pos, p.pos))[0]!;
+    if (!p.vehicle && m.checkpointReached >= 2 && crew.length > 0) return h.fight(crew)!;
     if (says(/Take the delivery van/)) return h.board(how.by === 'water' ? mine('dinghy')! : mine('van')!);
-    if (says(/Get in the (delivery )?van|Get back in the (delivery )?van/)) return p.vehicle ? out() : h.board(mine('van')!);
+    if (says(/Get in the (delivery )?van|Get back in the (delivery )?van/)) return p.vehicle ? out() : h.board(air());
     if (says(/to the gate on Kiln/)) return h.drive(kiln.gate, 3);
     if (says(/Stop at the doors/)) return h.drive(kiln.doors, 2.5);
     if (says(/Wait while|Wait for more/)) {
@@ -276,7 +308,7 @@ export function player(sim: Sim, m: MissionCtx, how: Way = {}): () => PlayerInpu
     if (says(/out of the gate/)) return h.drive({ x: kiln.gate.x + 9, z: kiln.gate.z }, 1);
     if (says(/Land on Kiln/)) return p.vehicle ? (gap(p.pos, kiln.landing) < 20 && p.vehicle.speed < 2 ? out() : h.sail({ x: kiln.landing.x - 14, z: kiln.landing.z })) : p.state === 'swimming' ? input({ moveZ: 1, sprint: true, jump: h.tap(), cameraYaw: Math.atan2(kiln.landing.x - p.pos.x, kiln.landing.z - p.pos.z) }) : h.walk(kiln.landing);
     if (says(/Get to the loaded van unseen|They have seen you/)) {
-      const van = mine('van')!;
+      const van = air();
       if (says(/They have seen/)) {
         const near = gangs().filter((c) => gap(c.pos, p.pos) < 24);
         return h.fight(near, false) && near.length ? h.fight(near)! : h.board(van);
@@ -287,16 +319,24 @@ export function player(sim: Sim, m: MissionCtx, how: Way = {}): () => PlayerInpu
     }
     if (says(/Shake off|weighbridge/)) {
       if (gap(p.pos, scales) < 20 && carCrew().length > 0) return p.vehicle ? out() : h.fight(carCrew())!;
-      return p.vehicle ? h.drive(scales, 3) : h.board(mine('van')!);
+      return p.vehicle ? h.drive(scales, 3) : h.board(air());
     }
     return h.halt();
   };
 
+  let back = 0;
+  let still = 0;
+  let lean = 0.6;
   const downhill = (): PlayerInput => {
     const v = p.vehicle!;
     const s = upTheRoad(v.pos.x, v.pos.z);
-    if (s < 12) return h.drive(spots.top.over, 4, 14);
-    const at = kestrelPoint(s - 6 - v.speed * 0.55);
+    // (Over the bridge it is straight on.)
+    const { over } = spots.top;
+    if (s < 12 && gap(v.pos, over) < 7) return h.halt();
+    if ((back -= DT) > 0) return input({ brake: 1, steer: lean });
+    still = v.speed < 0.6 ? still + DT : 0;
+    if (still > 1.8) [still, back, lean] = [0, 1.5, -lean];
+    const at = s < 12 ? { x: over.x, z: Math.min(over.z, v.pos.z + 14), heading: Math.PI } : kestrelPoint(s - 6 - v.speed * 0.55);
     const van = s > 395 && s < 480;
     const side = van ? -2.1 : 1.3;
     const off = wrapAngle(Math.atan2(at.x + Math.cos(at.heading) * side - v.pos.x, at.z - Math.sin(at.heading) * side - v.pos.z) - v.heading);
@@ -320,7 +360,7 @@ export function player(sim: Sim, m: MissionCtx, how: Way = {}): () => PlayerInpu
   const downTop = (): PlayerInput => {
     const s = upTheRoad(p.pos.x, p.pos.z);
     const on = kestrelPoint(s);
-    return gap(on, p.pos) > 7 ? h.drive(kestrelPoint(s - 14), 1, 7) : downhill();
+    return p.pos.z < -600 && p.pos.z < -640 + 15 && gap(on, p.pos) > 7 ? h.drive(kestrelPoint(s - 14), 1, 7) : downhill();
   };
 
   const deadWeight = (): PlayerInput => {
@@ -372,7 +412,7 @@ export function player(sim: Sim, m: MissionCtx, how: Way = {}): () => PlayerInpu
     const finch = known('finch');
     const her = finch?.vehicle;
     if (says(/Get in the Nightjar|Get a car/)) return h.board(mine('sports') ?? sim.nearestVehicle(p.pos.x, p.pos.z, 80, (v) => v.drivable && !v.driver)!);
-    if (says(/Stay with|escort/) && her) return gap(her.pos, lake.dock) < 60 && gap(p.pos, lake.dock) < 90 ? h.drive({ x: lake.dock.x + 44, z: lake.dock.z }, 6) : h.drive(her.pos, 14);
+    if (says(/Stay with|escort/) && her) return gap(her.pos, lake.dock) < 60 && gap(p.pos, lake.dock) < 90 ? h.drive({ x: lake.dock.x + 44, z: lake.dock.z }, 6) : gap(her.pos, p.pos) > 20 ? h.chase(her) : h.halt();
     if (says(/last of her people|Walk out/)) {
       if (p.vehicle) return out();
       const near = gangs().filter((c) => !c.vehicle);

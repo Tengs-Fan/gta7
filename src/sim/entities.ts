@@ -178,6 +178,8 @@ export class Character {
   crouching = false;
   /** He carries something of a job's in a pack on his back. */
   pack = false;
+  /** He has something of a job's in his left hand: a flat silver case. */
+  hasCase = false;
   shotTimer = 0;
   /** Seconds to keep the aiming pose after the last shot. */
   aimHold = 0;

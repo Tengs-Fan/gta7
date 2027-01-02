@@ -41,7 +41,7 @@ const PACE_NOTES: readonly Line[] = [
   [WHITLOCK, 'Last hairpin, to the left. Then the bridge. Brake now. Now would be the time.'],
 ];
 
-/** In the cabin with him: Whitlock at the lower window, looking out. Stays there while the tram runs. */
+/** In the cabin with him: Whitlock on the bench by the lower window, his back to the view. Stays there while the tram runs. */
 function aboard(m: MissionCtx, who: Character): number {
   const { sim } = m;
   const [s, c] = [Math.sin(LIFT_ANGLE), Math.cos(LIFT_ANGLE)];
@@ -50,14 +50,15 @@ function aboard(m: MissionCtx, who: Character): number {
     if (job?.kind !== 'skyTram') return;
     const side = sim.activities.tram?.up ?? 1;
     const p = tramPoint(job.t, side * TRACK);
-    const [lx, lz] = [-0.55 * side, 0.95];
+    const [lx, lz] = [-1.14 * side, 1.13];
     who.state = 'inFlight';
+    who.onGround = true;
+    who.sit = 1;
     who.pos.x = p.x + lx * c + lz * s;
     who.pos.y = p.y - 7 + 0.22;
     who.pos.z = p.z - lx * s + lz * c;
     who.vel.x = who.vel.y = who.vel.z = 0;
-    // He faces the valley, and the player when he speaks to him.
-    who.heading = LIFT_ANGLE + (m.speaking === WHITLOCK ? 2.5 * side : 0.3 * side);
+    who.heading = LIFT_ANGLE + (Math.PI / 2) * side;
   });
 }
 
@@ -107,6 +108,7 @@ function ashore(sim: Sim, who: Character): void {
   const { exit } = cedarSpots(sim.world);
   const at = sim.world.findFreeSpot(exit.x + 2.6, exit.z + 1.2, 0.4, 4) ?? exit;
   who.state = 'normal';
+  who.sit = 0;
   who.onGround = true;
   who.pos.x = at.x;
   who.pos.z = at.z;
