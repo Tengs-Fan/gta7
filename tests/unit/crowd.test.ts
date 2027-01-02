@@ -192,6 +192,29 @@ describe('people near trouble', () => {
     expect(people.every((c) => c.act === 'none')).toBe(true);
   });
 
+  it('between two burning cars he stands, and does not change his mind sixty times a second nor walk into one', () => {
+    const { sim, a, b, at } = street();
+    put(sim, at(2));
+    for (const s of [13, 37]) {
+      const [x, z] = at(s);
+      const car = sim.spawnVehicle('sedan', x, z, 0);
+      car.health = 0;
+      car.destroyed = true;
+    }
+    const c = walker(sim, ...at(25), a, b);
+    let turns = 0;
+    let near = Infinity;
+    let to = b;
+    for (let t = 0; t < 12; t += DT) {
+      sim.update(DT, input());
+      if (c.brain!.toNode !== to) turns++;
+      to = c.brain!.toNode;
+      for (const v of sim.vehicles) near = Math.min(near, Math.hypot(c.pos.x - v.pos.x, c.pos.z - v.pos.z));
+    }
+    expect(turns).toBeLessThan(8);
+    expect(near).toBeGreaterThan(8);
+  });
+
   it('off with its switch: they run at once, all of them, as before', () => {
     const { sim, people, at } = crowd(10);
     sim.streetCrime.crowd = false;

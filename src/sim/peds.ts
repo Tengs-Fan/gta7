@@ -161,6 +161,8 @@ const LINE_OFF = 0.7;
 const LINE_STEPS = 1.6;
 /** How far (m) from him the pavement he joins may lie. */
 const JOIN = 12;
+/** How long (s) someone stands who finds trouble both ways along his pavement. */
+const BARRED = 3;
 /** How far off (m) someone looks for a way round what stands between him and his pavement. */
 const ROUND = [1.5, 3, 6, 12, 20] as const;
 const LET_GO = 5;
@@ -1187,6 +1189,13 @@ export class PedSystem {
       const back = b.fromNode;
       b.fromNode = b.toNode;
       b.toNode = back;
+      // That way is barred too, or he is at the corner already and may find another from there: he stands a while first.
+      const home = this.nodeTarget(b);
+      if (Math.hypot(home.x - c.pos.x, home.z - c.pos.z) < 0.8 || sim.crowd.bars(c, home.x, home.z)) {
+        b.mode = 'idle';
+        b.modeTimer = BARRED;
+        c.moveSpeed = 0;
+      }
       return;
     }
     const d = Math.hypot(t.x - c.pos.x, t.z - c.pos.z);
