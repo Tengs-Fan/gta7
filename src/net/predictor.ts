@@ -151,6 +151,9 @@ export class Predictor {
   /** Trigger pulls of ticks simulated for the first time since the last drain (replays after a correction add none). */
   readonly fired: PredictedShot[] = [];
   private recording = false;
+  /** The props the prediction ran down that the server has not reported broken, each with the tick it broke at. */
+  private readonly broke = new Map<number, number>();
+  private simulated = 0;
 
   constructor(world: StaticWorld = new StaticWorld()) {
     this.sim = new Sim({ world, ambient: false, police: false, weather: 'clear', seed: 1 });
@@ -174,6 +177,7 @@ export class Predictor {
       if (!this.recording || e.shooter !== this.char) return;
       this.fired.push({ tick: this.tick, weapon: e.weapon, x: e.x, y: e.y, z: e.z, dx: e.dx, dy: e.dy, dz: e.dz, pellets: e.pellets });
     });
+    sim.events.on('propBroken', (e) => this.broke.set(e.index, this.simulated));
     for (const w of Object.keys(WEAPONS) as WeaponId[]) if (w !== 'fists') this.char.inventory.give(w, 9999);
     this.char.inventory.current = 'fists';
   }
@@ -252,6 +256,7 @@ export class Predictor {
 
   private simulate(t: number, input: PlayerInput, mirror: Mirror): void {
     this.refreshProxies(t, mirror);
+    this.simulated = t;
     this.sim.update(1 / 60, input);
     const v = this.char.vehicle;
     for (const [id, at] of this.released) {
@@ -268,6 +273,8 @@ export class Predictor {
    * prediction if they differ. Returns the position error (m), or -1 when that tick is no longer (or not yet) predicted.
    */
   reconcile(s: ServerOwnState, mirror: Mirror): number {
+    // A lamp the prediction ran down stands on the server at that tick: here again too, or the player would drive through it from now on.
+    this.mend(mirror, s.tick);
     const h = this.hist.get(s.tick);
     if (!h || s.tick >= this.tick) return -1;
     const serverVeh = s.status.state === 'inVehicle' && s.status.seat === 0 && s.vehicle ? s.vehicle : null;
@@ -307,6 +314,8 @@ export class Predictor {
     this.applyServer(s, hard);
     this.sim.time = h.time;
     this.sim.frame = h.frame;
+    // (What he ran down after it he runs down again, or passes.)
+    this.mend(mirror, Infinity);
     this.record(s.tick);
     const end = this.tick;
     for (let t = s.tick + 1; t < end; t++) {
@@ -343,6 +352,16 @@ export class Predictor {
       }
     }
     return err;
+  }
+
+  /** Stands up again what the prediction ran down by `tick` and the server has standing. */
+  private mend(mirror: Mirror, tick: number): void {
+    for (const [i, at] of this.broke) {
+      const broken = mirror.isBroken(i);
+      if (!broken && at > tick) continue;
+      if (!broken) this.sim.world.mendProp(i);
+      this.broke.delete(i);
+    }
   }
 
   /** The rendered pose this frame: between the last two ticks (alpha 0..1), plus the fading correction. */

@@ -292,6 +292,26 @@ describe('joining a room whose slot is taken, and taking it over', () => {
 });
 
 describe('losing the server and reconnecting (VAL-MPCL-006, unit)', () => {
+  it('stands a lamp up again that only the prediction ran down, and leaves one down that the server ran down too', () => {
+    const clock = new VirtualClock();
+    const mgr = testManager({ sim: { ambient: false, startHour: 5 } });
+    const a = makeClient(mgr, clock);
+    run(mgr, clock, [a], 0.5);
+    const sim = mgr.room('r')!.sim;
+    const own = a.predictor.sim;
+    const collider = (w: StaticWorld, i: number) => w.grid.colliders[w.propColliders[i]!]!;
+    const [mine, both] = sim.world.layout.props.flatMap((p, i) => (p.kind === 'lamp' ? [i] : []));
+    const car = own.spawnVehicle('sedan', 0, 0, 0);
+    for (const i of [mine!, both!]) own.onPropBroken(collider(own.world, i), car);
+    own.removeVehicle(car);
+    sim.onPropBroken(collider(sim.world, both!), sim.spawnVehicle('sedan', 0, 0, 0));
+    expect(collider(own.world, mine!).broken).toBe(true);
+    run(mgr, clock, [a], 1);
+    expect([sim.world, a.mirror.world, own.world].map((w) => [collider(w, mine!).broken, collider(w, both!).broken])).toEqual([[false, true], [false, true], [false, true]]);
+    a.close();
+    mgr.closeAll();
+  });
+
   it('keeps a fallen lamp out of the predicted path on impact and after reconnecting', () => {
     const clock = new VirtualClock();
     const mgr = testManager({ sim: { ambient: false, startHour: 5 } });

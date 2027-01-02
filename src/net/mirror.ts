@@ -639,6 +639,11 @@ export class Mirror implements ViewState {
     if (up.length > 0) this.emit('propsRestored', { indices: up });
   }
 
+  /** Whether the server has reported prop `i` broken. */
+  isBroken(i: number): boolean {
+    return this.broken.has(i);
+  }
+
   private breakLocal(i: number): void {
     this.broken.add(i);
     this.breakProp(this.world, i);

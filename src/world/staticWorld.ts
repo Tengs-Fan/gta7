@@ -853,6 +853,11 @@ export class StaticWorld {
     return c.propIndex;
   }
 
+  /** Stands prop `i` up again: undoes its breakCollider. */
+  mendProp(i: number): void {
+    for (const c of [this.grid.colliders[this.propColliders[i]!], this.signFaces.get(i)]) if (c) c.broken = false;
+  }
+
   /** Restores every broken prop, and opens the shops (new game). */
   resetBroken(): void {
     for (const c of this.grid.colliders) c.broken = c.tag === 'door';
