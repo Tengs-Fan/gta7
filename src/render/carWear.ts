@@ -513,8 +513,7 @@ export class CarWear {
     if (id === leaf && this.pulled[id]! > 0) {
       this.ajar[id] = this.pulled[id]!;
       this.pulled[id] = 0;
-    }
-    else if (id === leaf && dt > 0) {
+    } else if (id === leaf && dt > 0) {
       const rest = (0.1 + 0.42 * this.give[leaf]!) * (1 - 0.65 * wind);
       const slowing = clamp01((this.pace - v.forwardSpeed) / dt / 12);
       const aside = side * v.angVel * v.forwardSpeed * 0.16;

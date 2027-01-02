@@ -1,8 +1,8 @@
 // The gamepad's rumble: the player's crashes, his car grinding along something, its tyres sliding, rough ground, his own
 // gunfire and blasts near him. It only reads the simulation.
 
-import { clamp, smoothstep } from '../core/math';
 import * as THREE from 'three';
+import { clamp, smoothstep } from '../core/math';
 import { dustAt } from '../render/fx/puffs';
 import { playerOf, type PlayerView, type ViewState } from '../sim/viewState';
 

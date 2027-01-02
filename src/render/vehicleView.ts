@@ -31,7 +31,7 @@ import { carRim, carTyre } from './carWheels';
 import { electricRim, withoutExhaust } from './electricTrim';
 import { breakPanes, PANE_FRAGMENT, PANE_PARS, PANE_VERTEX, panesOf } from './carGlass';
 import { markDoors, markPanels, PANEL, panelInsides, shedsDoors } from './carPanels';
-import { asWornPaint, carWear, dirtTints, setWear, wearOf, wearUniforms, type CarWear, type WearUniforms, LOOSE } from './carWear';
+import { asWornPaint, carWear, dirtTints, LOOSE, setWear, wearOf, wearUniforms, type CarWear, type WearUniforms } from './carWear';
 import { doorKit, dropView, viewOf, without, type DoorKit, type DoorPlace } from './carDoors';
 import { BUS_SLIDE } from './busDoors';
 import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, STREETCAR_SIGN, CEDAR_SIGN, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';

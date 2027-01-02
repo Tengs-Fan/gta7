@@ -1,5 +1,6 @@
 // A crashed car's loose panels: the bonnet and the boot lid ajar and shaking, a bumper hanging by one end, a front door
-// swinging on its hinges, a mirror folded down on its wire, and each of them gone. Every triangle of a car's body and fittings carries the panel it belongs to (`aPanel`), told from the lines the
+// swinging on its hinges, a mirror folded down on its wire, and each of them gone.
+// Every triangle of a car's body and fittings carries the panel it belongs to (`aPanel`), told from the lines the
 // model was cut along (PanelLines), and the materials place each panel by a matrix of the car's own (PANEL_VERTEX), so a
 // panel shakes without a vertex being uploaded. What an open panel shows (the lid's inside, the engine or the boot, the beam
 // behind a bumper) is one more geometry, drawn with the fittings' material and only while a panel is loose.
