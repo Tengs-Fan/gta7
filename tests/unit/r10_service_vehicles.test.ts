@@ -28,7 +28,7 @@ import { alloyGeometry, TYRE_CAP } from '../../src/render/vehicleDetails';
 import { BUS_ROUTES, DUAL_REAR, hasDetail, rimGeometry, rimKindOf, routeOf } from '../../src/render/vehicleService';
 import { cabinLayout, LAMP_LENS, setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
-import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
+import { likeOf, VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 
 const KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car');
 const DETAILED: VehicleKind[] = ['bus', 'firetruck', 'ambulance', 'swat', 'tractor'];
@@ -401,7 +401,7 @@ describe('wheel rims', () => {
   it('each vehicle wears its kind of rim, no more triangles than the alloy it replaces', () => {
     const want: Partial<Record<VehicleKind, string>> = { sedan: 'alloy', compact: 'alloy', sports: 'twin', muscle: 'mag', taxi: 'hubcap', police: 'hubcap', pickup: 'steel', van: 'steel', bus: 'steel', swat: 'steel', ambulance: 'steel', firetruck: 'steel', tractor: 'tractor', streetcar: 'steel', streetcarmid: 'steel', streetcarrear: 'steel' };
     for (const kind of KINDS) {
-      expect(rimKindOf(kind), kind).toBe(want[kind]);
+      expect(rimKindOf(kind), kind).toBe(want[likeOf(kind)]);
       expect(tris(rimGeometry(0.4, kind)), kind).toBeLessThanOrEqual(tris(alloyGeometry(0.4, kind)));
     }
     // Two sporty cars side by side differ.

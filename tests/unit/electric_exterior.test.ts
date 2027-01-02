@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
+import { trimOf } from '../../src/render/carTrim';
 import { VehiclePartBatches } from '../../src/render/vehicleBatches';
 import { TYRE_CAP } from '../../src/render/vehicleDetails';
 import { VehicleView } from '../../src/render/vehicleView';
@@ -41,6 +42,9 @@ describe('authored electric exteriors', () => {
 
   it('batches all electric rims together at both wheel distances', () => {
     const cars = [1, 2, 3].map(id => new Vehicle(id, 'sedan', id * 5, 0, 0, 0, 0x557788));
+    // (On the kind's first wheels, which its electric version's discs replace.)
+    const look = Array.from({ length: 50 }, (_, i) => i).find(i => trimOf('sedan', i).wheel === 0)!;
+    for (const v of cars) v.look = look;
     const views = cars.map(v => new VehicleView(v.kind));
     const batches = new VehiclePartBatches();
     for (const far of [false, true]) {

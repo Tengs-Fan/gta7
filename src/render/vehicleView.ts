@@ -3362,7 +3362,7 @@ export class VehicleView {
     const close = near && this.close;
     const electric = this.vehicle?.isElectric ?? false;
     const rich = richDetail && (near || !hasDetail(this.kind) || carModel(this.kind) !== null);
-    const detailed = richDetail && near && hasGearDetail(this.kind);
+    const detailed = richDetail && near && (hasGearDetail(this.kind) || DUAL_REAR.has(this.kind));
     const look = this.vehicle?.look ?? 0;
     if (this.rich === rich && this.detailed === detailed && this.closeDrawn === close && this.electric === electric && this.look === look) return;
     if (this.look !== look) {

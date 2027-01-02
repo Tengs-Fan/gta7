@@ -138,7 +138,7 @@ class Camper(Van):
         l.mirrored = False
         l.whole = True
         w = Patch('plastic', 2)
-        w.lathe([(-2.50, 0.345), (-2.60, 0.35), (-2.622, 0.325), (-2.626, 0.0005)], 24, (-0.54, 0.98, 0), 2, flip=True)
+        w.lathe([(-2.50, 0.345), (-2.59, 0.35), (-2.608, 0.325), (-2.611, 0.0005)], 24, (-0.54, 0.98, 0), 2, flip=True)
         w.whole = True
         # Windows high in the moulded roof.
         v = Patch('black', 1)

@@ -116,6 +116,8 @@ class Inside {
   tri(a: readonly number[], b: readonly number[], c: readonly number[], finish: string, id: number): void {
     const u = new THREE.Vector3(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!);
     const n = u.cross(new THREE.Vector3(c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!)).normalize();
+    // (One pressed flat into a line by the tub's lean has no face.)
+    if (n.lengthSq() === 0) return;
     const uv = FINISH_UV[finish]!;
     for (const v of [a, b, c]) {
       this.p.push(v[0]!, v[1]!, v[2]!);

@@ -29,7 +29,7 @@ import { GeoBuilder } from '../../src/render/geo';
 import { AXLE, cabinCeiling, cabinLayout, endRounding, GLASS_OPACITY, LAMP_LENS, riderSeat, UNDER_GEOMETRY, UNDER_REACH, underShadeMat, VehicleView, vehicleGlass } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
 import { SKELETON } from '../../src/sim/pose';
-import { STREETCAR_DOORS, VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
+import { likeOf, STREETCAR_DOORS, VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 
 /** (The streetcar's sections are drawn as their model alone: tests/unit/streetcar_model.test.ts.) */
 const KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car' && STREETCAR_DOORS[k] === undefined);
@@ -459,7 +459,8 @@ describe('VAL-CAR-003 rebuilt bodies', () => {
   };
 
   it('every kind keeps its length at the middle and draws its corners back in plan (a rounded nose and tail)', () => {
-    for (const kind of KINDS) {
+    // (The kinds that take after an older one have bodies of their own only as models: these stand in until they load.)
+    for (const kind of KINDS.filter((k) => likeOf(k) === k)) {
       const s = VEHICLE_SPECS[kind];
       const g = mesh(view(kind), 'body').geometry;
       const front = endReach(g, true, s.width / 2);
@@ -478,7 +479,7 @@ describe('VAL-CAR-003 rebuilt bodies', () => {
 
   it('the wheel arches carry moulded lips standing proud of the flank, which dent with the body', () => {
     // (The tractor's wheels stand outside its body, under no arch.)
-    for (const kind of KINDS.filter((k) => VEHICLE_SPECS[k].bodyProfile?.bodyWidth === undefined)) {
+    for (const kind of KINDS.filter((k) => likeOf(k) === k && VEHICLE_SPECS[k].bodyProfile?.bodyWidth === undefined)) {
       const s = VEHICLE_SPECS[kind];
       const v = view(kind);
       const p = mesh(v, 'body').geometry.getAttribute('position');

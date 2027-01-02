@@ -12,10 +12,12 @@ import { bendNormals, DentedGeometry, displace, triangulateCDT, type Pt } from '
 import { cabinLayout, endRounding, leanRoom, setVehicleDetail, VehicleView, VehicleViewPool, vehicleGlass } from '../../src/render/vehicleView';
 import { MAX_DENTS, type Dent, type Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
-import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
+import { likeOf, VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
 
 /** The kinds VehicleView draws: bikes and boats have views of their own (w1_vehicle_views.test.ts). */
 const CAR_KINDS = (Object.keys(VEHICLE_SPECS) as VehicleKind[]).filter((k) => VEHICLE_SPECS[k].class === 'car');
+/** Those with a procedural body of their own: a newer kind has its older relation's stretched to its size, until its model has loaded. */
+const OWN_BODY = CAR_KINDS.filter((k) => likeOf(k) === k);
 import { rectCX, rectCZ } from '../../src/world/layout';
 import type { StaticWorld } from '../../src/world/staticWorld';
 import { displayAtNight } from './display';
@@ -198,7 +200,7 @@ describe('vehicle durability and dents (sim)', () => {
     for (const kind of Object.keys(VEHICLE_SPECS) as VehicleKind[]) {
       const v = sim.spawnVehicle(kind, 0, 0, 0);
       sim.onVehicleLanded(v, 15);
-      expect(1 - v.condition, kind).toBeCloseTo(0.18 * v.spec.durability * (roadCars.includes(kind) ? 0.88 : 1), 6);
+      expect(1 - v.condition, kind).toBeCloseTo(0.18 * v.spec.durability * (roadCars.includes(likeOf(kind)) ? 0.88 : 1), 6);
     }
     const v = sim.spawnVehicle('sedan', 0, 0, 0);
     v.flipped = true;
@@ -509,7 +511,7 @@ describe('cap triangulation', () => {
   });
 
   it('every vehicle flank is watertight: its boundary is exactly the side walls\' outline, with no T-junctions', () => {
-    for (const kind of CAR_KINDS) {
+    for (const kind of OWN_BODY) {
       for (const mesh of ['body', 'glass'] as const) {
         const g = meshNamed(new VehicleView(kind), mesh).geometry;
         const pos = g.getAttribute('position');
@@ -1590,7 +1592,7 @@ describe('round-2 fixes 2: each class leans on its own suspension', () => {
   // The tractor's front tyres stand in the open beside its narrow hood: all 27 points of each (54) show, standing and
   // braking. In the corner, at 20 m/s beyond its top speed, 5 points of a rear tyre's edge show too (59). Any more is a
   // rear tyre come up through its mudguard.
-  it.each(CAR_KINDS)('no %s tyre comes up through the bodywork, standing, braking hard, cornering hard or both', (kind) => {
+  it.each(OWN_BODY)('no %s tyre comes up through the bodywork, standing, braking hard, cornering hard or both', (kind) => {
     const [open, cornering] = kind === 'tractor' ? [54, 59] : [0, 0];
     const { v, view } = car(kind);
     expect(tyrePointsThroughBody(view), 'standing').toBe(open);

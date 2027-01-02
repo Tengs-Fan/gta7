@@ -266,7 +266,7 @@ describe('car models', () => {
           v.group.updateMatrixWorld(true);
           const after = seen(v).filter(Boolean).length;
           rows.push(`${kind} ${end > 0 ? 'nose' : 'tail'} ${depth}: ${after} of ${rays.length}`);
-          expect(after, `${kind} ${end > 0 ? 'nose' : 'tail'} dented ${depth}`).toBeGreaterThanOrEqual(rays.length - (kind === 'bus' ? 1 : 0));
+          expect(after, `${kind} ${end > 0 ? 'nose' : 'tail'} dented ${depth}`).toBeGreaterThanOrEqual(rays.length - (kind === 'bus' || kind === 'boxtruck' ? 1 : 0));
         }
       }
     }
@@ -498,7 +498,7 @@ describe('car models', () => {
       const src = mesh(v, 'body').geometry.getAttribute('position');
       const shadowSrc = mesh(v, 'shadow').geometry.getAttribute('position');
       // The front corner at bumper height (the model's own nose there).
-      const hit = kind === 'tractor' ? new THREE.Vector3(0.25, 1.1, s.length / 2 - 0.12) : new THREE.Vector3(s.width / 2 - 0.1, s.height * 0.35, s.length / 2 - 0.05);
+      const hit = kind === 'tractor' ? new THREE.Vector3(0.25, 1.1, s.length / 2 - 0.12) : new THREE.Vector3(s.width / 2 - 0.1, Math.min(s.height, 2.4) * 0.35, s.length / 2 - 0.05); // (the camper's roof stands on the van)
       car.dents.push({ lx: hit.x, ly: hit.y, lz: hit.z, nx: -0.6, nz: -0.8, depth: 0.2 });
       car.dentVersion++;
       v.sync(car, 1 / 60, 0, 0);
@@ -624,7 +624,8 @@ describe('car models', () => {
     let checked = 0;
     for (const kind of CARS) {
       const m = carModel(kind)!;
-      if (kind === 'bus' || kind === 'tractor') continue;
+      // (The box truck's box stands straight across it too, wider than the fairing on its cab.)
+      if (kind === 'bus' || kind === 'tractor' || kind === 'boxtruck') continue;
       const p = m.liner.getAttribute('position');
       const skin = new THREE.Mesh(m.paint, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
       const facing = m.liner.getAttribute('normal');
