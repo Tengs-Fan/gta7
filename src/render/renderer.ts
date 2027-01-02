@@ -187,6 +187,8 @@ const MEDIUM_SHADOW_BIAS = -0.06 / SHADOW_DEPTH;
 const MEDIUM_NORMAL_BIAS = 0.08;
 /** A street lamp's wet-road streak against its halo's colour: the lamp's own light pool already brightens the road. */
 const LAMP_STREAK = 0.3;
+/** How far (m) a street lamp lights the smoke under it. */
+const LAMP_REACH = 13;
 /** A lit shop front in the wet ground: its colour (linear), how wide its glow is (m) and how far off it still shows (m). */
 const SHOP_STREAK = [0.4, 0.33, 0.24] as const;
 const SHOP_STREAK_SIZE = 1.5;
@@ -322,6 +324,8 @@ export class GameRenderer {
   streetLighting!: StreetLighting;
   readonly crowd = new CrowdView();
   readonly effects = new Effects();
+  /** Called as a part knocked off a car meets the road or a wheel at `speed` m/s (`sheet`: thin metal): its sound. */
+  onPartKnock: ((x: number, y: number, z: number, speed: number, sheet: boolean) => void) | null = null;
   readonly markers = new MarkerView();
   readonly lightSprites: LightSprites;
   /** Contact shadows under the people near the camera (every tier). */
@@ -1232,6 +1236,7 @@ export class GameRenderer {
     );
     // Crash feedback: sparks where a vehicle grinds along something, glass and body parts flying off hard hits.
     const ground = (x: number, z: number): number => sim.world.groundHeight(x, z);
+    fx.onKnock = (x, y, z, speed, sheet) => this.onPartKnock?.(x, y, z, speed, sheet);
     this.unsub.push(
       ev.on('scrape', (e) => {
         fx.scrapeSparks(e.vehicle, e.x, e.y, e.z, e.speed);
@@ -1493,6 +1498,8 @@ export class GameRenderer {
     if (tireSmoke) this.smokeTimer = 0;
     const cam = this.cameraCtl.camera.position;
     const own = this.me(sim).character.vehicle;
+    fx.rollOver(sim.vehicles);
+    fx.softBy(own && own.spec.class === 'car' ? own : null);
     for (const v of sim.vehicles) {
       if (v.removed) continue;
       const d2 = (v.pos.x - cam.x) ** 2 + (v.pos.z - cam.z) ** 2;
@@ -1532,28 +1539,45 @@ export class GameRenderer {
       else if (spray && d2 < TYRE_SPRAY_RANGE * TYRE_SPRAY_RANGE && !v.airborne && !v.inWater && v.speed > TYRE_SPRAY_SPEED && coverAt(this.cover, v.pos.x, v.pos.z) < v.pos.y + 0.3) {
         fx.tyreSpray(v, this.wet, dt);
       }
-      if (v.skid > 0.25 && !v.airborne && !v.inWater && v.speed > 2) {
+      // (Wheels spinning at a standstill smoke where they stand.)
+      const spinning = v.controls.throttle > 0.9 && v.speed < 11 && v.spec.class === 'car';
+      if (v.skid > 0.25 && !v.airborne && !v.inWater && (v.speed > 2 || spinning)) {
         const sx = Math.cos(v.heading);
         const sz = -Math.sin(v.heading);
         const earth = fx.bareGround(v.pos.x, v.pos.z, v.pos.y);
         const hard = Math.min(1, v.skid);
         // The rear tyres mark the road on the power and the handbrake; the front ones too under the brakes and in a wide slide.
         const aside = Math.abs(v.vel.x * fzh - v.vel.z * fxh);
-        const ends = v.spec.class === 'car' && !v.controls.handbrake && (v.braking || aside > 0.3 * v.speed) ? 2 : 1;
+        const ends = v.spec.class === 'car' && !spinning && !v.controls.handbrake && (v.braking || aside > 0.3 * v.speed) ? 2 : 1;
         // No smoke off a wet road: the water takes the heat (tyreSpray draws what it throws up).
-        const smoke = tireSmoke && hard > 0.45 && d2 < 90 * 90 ? ((hard - 0.45) / 0.55) * (earth ? 1 : 1 - Math.min(1, this.wet * 1.6)) : 0;
+        const smoke = tireSmoke && hard > 0.3 && d2 < 110 * 110 ? Math.sqrt((hard - 0.3) / 0.7) * (earth ? 1 : 1 - Math.min(1, this.wet * 1.6)) : 0;
         for (let i = 0; i < ends * 2; i++) {
           const side = i % 2 ? -1 : 1;
           const end = (i < 2 ? -0.62 : 0.62) * v.halfL;
           const wx = v.pos.x + fxh * end + sx * side * (v.halfW - 0.18);
           const wz = v.pos.z + fzh * end + sz * side * (v.halfW - 0.18);
           fx.skids.add(`${v.id}:${SKID_KEYS[i]}`, wx, v.pos.y, wz, this.time, (0.3 + 0.45 * hard) * (i < 2 ? 1 : 0.8), earth);
-          if (smoke > 0.05) fx.tireSmoke(wx, v.pos.y, wz, smoke * (i < 2 ? 1 : 0.6), v.vel.x, v.vel.z);
+          if (smoke > 0.05) fx.tireSmoke(wx, v.pos.y, wz, smoke * (i < 2 ? 1 : 0.6), v.vel.x - (spinning ? fxh * 3 : 0), v.vel.z - (spinning ? fzh * 3 : 0), this.streetLight(wx, wz));
         }
       } else if (v.airborne) {
         for (const key of SKID_KEYS) fx.skids.break(`${v.id}:${key}`);
       }
     }
+  }
+
+  /** How brightly the street lamps light smoke at (x, z), 0..1. */
+  private streetLight(x: number, z: number): number {
+    const lamps = this.props.lampLights;
+    if (!lamps) return 0;
+    const lum = Math.min(1, (lamps.color.r + lamps.color.g + lamps.color.b) / 3);
+    if (lum < 0.02) return 0;
+    let k = 0;
+    for (let i = 0; i < lamps.positions.length; i += 3) {
+      if (lamps.on[i]! <= 0) continue;
+      const d2 = (lamps.positions[i]! - x) ** 2 + (lamps.positions[i + 2]! - z) ** 2;
+      if (d2 < LAMP_REACH * LAMP_REACH) k += 1 - d2 / (LAMP_REACH * LAMP_REACH);
+    }
+    return lum * Math.min(1, k);
   }
 
   /** Dirt on and rain off a car, and what came off it since the last frame: a panel left on the road, a pane's crumbs. */
@@ -1564,11 +1588,23 @@ export class GameRenderer {
     w.water.advance(dt, rain, v.speed);
     if (!v.airborne && (v.speed > 2 || rain > 0 || v.inWater)) w.soil(dt, v.speed, v.speed > 2 && fx.bareGround(v.pos.x, v.pos.z, v.pos.y), this.wet, rain, v.inWater);
     const ground = (x: number, z: number): number => this.world.groundHeight(x, z);
+    const view = this.vehicleViews.get(v.id);
     for (const id of w.takeShed()) {
+      const piece = view instanceof VehicleView ? view.shedPiece(id) : null;
+      if (piece) {
+        fx.throwPiece(v, id, piece, view!.group, ground);
+        continue;
+      }
+      if (id > PANEL.rear) continue;
       const lines = carModel(v.kind)?.panels;
       const lid = id === PANEL.bonnet ? lines?.bonnet : id === PANEL.boot ? lines?.boot : null;
       const size = lid ? ([2 * Math.max(...lid.side.map((p) => p[0])), Math.abs(lid.side[0]![1] - lid.hinge[1])] as const) : null;
       fx.shedPanel(v, size, id === PANEL.bonnet || id === PANEL.front ? 1 : -1, ground);
+    }
+    // (It boils while the engine turns, and for as long as it is hot after.)
+    if (w.boil > 0 && !v.destroyed && !v.inWater && !v.burning && (v.driver || v.speed > 1)) {
+      const at = v.halfL * 0.8;
+      fx.steam(v.pos.x + Math.sin(v.heading) * at, v.pos.y + v.spec.height * 0.5, v.pos.z + Math.cos(v.heading) * at, w.boil, v.vel.x, v.vel.z, dt, v.pos.y);
     }
     for (let n = Math.min(3, w.takeFallen()); n > 0; n--) fx.glassShards(v.pos.x, v.pos.y + v.spec.height * 0.7, v.pos.z);
   }

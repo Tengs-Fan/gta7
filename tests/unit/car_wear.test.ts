@@ -21,11 +21,12 @@ vi.hoisted(() => {
 });
 
 import { loadAssetsFromDisk, unloadAssets } from '../../src/render/assets/testing';
-import { PANEL, panelAt } from '../../src/render/carPanels';
+import { PANEL, panelAt, PANELS } from '../../src/render/carPanels';
 import { carWear, LOOSE, wearOf } from '../../src/render/carWear';
 import { carModel } from '../../src/render/vehicleModels';
 import { setVehicleDetail, VehicleView } from '../../src/render/vehicleView';
 import { Vehicle } from '../../src/sim/entities';
+import { dentDepth } from '../../src/sim/crash';
 import type { VehicleKind } from '../../src/sim/specs';
 
 beforeAll(async () => {
@@ -40,7 +41,7 @@ function car(kind: VehicleKind = 'sedan'): Vehicle {
 }
 /** A blow on the front (or rear) at `lx`, as deep as the simulation makes one at `speed` m/s. */
 function hit(v: Vehicle, end: 1 | -1, lx: number, speed: number): void {
-  v.dents.push({ lx, ly: 0.7, lz: end * v.halfL, nx: 0, nz: -end, depth: Math.min(0.4, 0.011 * speed * v.spec.durability) });
+  v.dents.push({ lx, ly: 0.7, lz: end * v.halfL, nx: 0, nz: -end, depth: dentDepth(speed, v.spec.durability) });
   v.dentVersion++;
   v.health -= v.spec.health * 0.08;
 }
@@ -53,6 +54,31 @@ function view(v: Vehicle): VehicleView {
 const part = (w: VehicleView, name: string): THREE.Mesh | undefined => w.group.children.find((o) => o.name === name) as THREE.Mesh | undefined;
 
 describe('loose panels', () => {
+  it('a side hit springs that side\'s door and mirror, a hard one tears them off; the piece is the car\'s own', () => {
+    const v = car();
+    const w = view(v);
+    const side = (depth: number): void => {
+      v.dents.push({ lx: v.halfW, ly: 0.6, lz: 0.2, nx: -1, nz: 0, depth });
+      v.dentVersion++;
+      w.sync(v, DT, 0, 0);
+    };
+    side(0.24);
+    const wear = carWear(v);
+    expect(wear.panel[PANEL.doorL]).toBe(LOOSE.loose);
+    expect([PANEL.doorR, PANEL.mirrorR].map((id) => wear.panel[id])).toEqual([LOOSE.fast, LOOSE.fast]);
+    side(0.4);
+    expect([PANEL.doorL, PANEL.mirrorL].map((id) => wear.panel[id])).toEqual([LOOSE.gone, LOOSE.gone]);
+    expect(wear.takeShed()).toEqual(expect.arrayContaining([PANEL.doorL, PANEL.mirrorL]));
+    const door = w.shedPiece(PANEL.doorL)!;
+    const size = door.geometry.boundingBox!.getSize(new THREE.Vector3());
+    expect(door.at.x).toBeGreaterThan(0.5);
+    expect(size.z).toBeGreaterThan(0.8);
+    expect(size.z).toBeLessThan(1.9);
+    expect(size.y).toBeGreaterThan(0.5);
+    const mirror = w.shedPiece(PANEL.mirrorL)!.geometry.boundingBox!.getSize(new THREE.Vector3());
+    expect(Math.max(mirror.x, mirror.y, mirror.z)).toBeLessThan(0.5);
+  });
+
   it('reads a tapered lid in either direction and keeps its seam and grille on the body', () => {
     const lines = {
       bonnet: { side: [[0.5, 2], [1, 1]], edge: [[0, 1], [1, 0.5]], hinge: [1, 1] },
@@ -127,7 +153,7 @@ describe('loose panels', () => {
       expect(lines, kind).not.toBeNull();
       // (Some bumpers are bare plastic or a steel step: the fittings'.)
       const shown = view(car(kind));
-      const count = [0, 0, 0, 0, 0];
+      const count = new Array<number>(PANELS).fill(0);
       for (const name of ['body', 'exterior']) {
         const ids = part(shown, name)!.geometry.getAttribute('aPanel');
         for (let i = 0; i < ids.count; i += 3) count[ids.getX(i)]!++;

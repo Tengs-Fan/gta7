@@ -10,6 +10,7 @@ import { Effects } from '../../src/render/effects';
 import { GameRenderer, HEADLIGHT_INTENSITY } from '../../src/render/renderer';
 import { bendNormals, DentedGeometry, displace, triangulateCDT, type Pt } from '../../src/render/vehicleGeometry';
 import { cabinLayout, endRounding, leanRoom, setVehicleDetail, VehicleView, VehicleViewPool, vehicleGlass } from '../../src/render/vehicleView';
+import { dentDepth } from '../../src/sim/crash';
 import { MAX_DENTS, type Dent, type Vehicle } from '../../src/sim/entities';
 import type { Sim } from '../../src/sim/sim';
 import { VEHICLE_SPECS, type VehicleKind } from '../../src/sim/specs';
@@ -166,7 +167,7 @@ describe('vehicle durability and dents (sim)', () => {
       expect(strength).toBeCloseTo(11.93, 1);
       if (i === 1) {
         expect(1 - v.condition).toBeCloseTo(0.1825, 3);
-        expect(v.dents[0]!.depth).toBeCloseTo(0.011 * strength, 6);
+        expect(v.dents[0]!.depth).toBeCloseTo(dentDepth(strength, 1), 6);
       }
       expect(v.burning).toBe(i === 6);
     }

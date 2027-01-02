@@ -8,6 +8,7 @@ import { AudioEngine } from './audio/audio';
 import { registerDebug } from './debug';
 import type { TypedCheat } from './input/cheats';
 import { Input, type FrameInput } from './input/input';
+import { Rumble } from './input/rumble';
 import type { NetClient, NetFailure, NetState } from './net/client';
 import type { Mirror } from './net/mirror';
 import type { NetSession } from './net/session';
@@ -139,6 +140,7 @@ export class Game {
   readonly mailScope: MailScope;
   readonly menus: Menus;
   readonly audio = new AudioEngine();
+  private readonly rumble = new Rumble();
   readonly mapImage: MapImage;
   private readonly exportList: ExportListWidget;
   sim: Sim;
@@ -278,6 +280,7 @@ export class Game {
     this.mpOverlay = new MpOverlay(ui);
     this.applySettings(this.settings, false);
     this.sim = this.makeTitleSim();
+    this.renderer.onPartKnock = (x, y, z, speed, sheet) => this.audio.partKnock(x, y, z, speed, sheet);
     this.renderer.attach(this.sim, this.localPlayerId);
     this.renderer.cameraCtl.mode = 'title';
     this.menus.showTitle();
@@ -428,6 +431,7 @@ export class Game {
     this.renderer.cameraCtl.invertY = s.invertY;
     this.renderer.cameraCtl.shakeEnabled = s.cameraShake;
     this.renderer.cameraCtl.reducedMotion = s.reducedMotion;
+    this.rumble.enabled = s.rumble && !s.reducedMotion;
     this.renderer.resolutionScale = s.resolutionScale;
     this.input.keymap.set(s.bindings);
     this.hud.mapMist = s.mapLayers.mist !== false;
@@ -502,6 +506,7 @@ export class Game {
     this.renderer.attach(sim, this.localPlayerId);
     this.hud.bind(sim, this.localPlayerId);
     this.audio.attach(sim, this.localPlayerId);
+    this.rumble.attach(sim, this.localPlayerId);
     const ev = sim.events;
     this.unsub.push(
       ev.on('shopOpen', (e) => {
@@ -1090,6 +1095,7 @@ export class Game {
     this.audio.setListener(cp.x, cp.y, cp.z, cam.listenerYaw);
     this.audio.updateCabin(this.renderer.cabinSound);
     this.audio.update(dt, sim, true, this.renderer.crowd.avatars);
+    this.rumble.update(dt, fi.device === 'pad' ? this.input.standardPad() : null);
     this.countUnmute(dt);
     this.updateIntro(dt);
     this.hints.update(dt, sim, { device: fi.device, mouseFree: !this.input.pointerLocked && this.input.lockAvailable });
@@ -1220,6 +1226,7 @@ export class Game {
     this.renderer.attach(m, id);
     this.hud.bind(m, id);
     this.audio.attach(m, id);
+    this.rumble.attach(m, id);
     this.mpOverlay.bind(m, id);
     m.replayBroken();
     this.unsub.push(m.events.on('respawn', (e) => e.playerId === id && this.renderer.cameraCtl.reset(m)));
@@ -1303,6 +1310,7 @@ export class Game {
     this.audio.setListener(cp.x, cp.y, cp.z, cam.listenerYaw);
     this.audio.updateCabin(this.renderer.cabinSound);
     this.audio.update(dt, m, true);
+    this.rumble.update(dt, fi.device === 'pad' ? this.input.standardPad() : null);
     this.countUnmute(dt);
     this.hud.device = fi.device;
     this.hud.dashboard = this.renderer.dashboardVisible;

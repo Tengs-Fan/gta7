@@ -2,7 +2,8 @@
 // ramp) or smoke (a dark-to-pale albedo lit as a ball: by the sun on one side by day, by the fire under it at night).
 // One instanced draw carries every fireball lobe, flame tongue, smoke and dust puff, ember, the fires' light pools on the
 // ground and the blasts' flashes, drawn back to front with premultiplied alpha: smoke occludes, hot cores glow, and an
-// instance with no cover (alpha 0) adds light. Puffs fade where they meet the ground and when the eye is inside them.
+// instance with no cover (alpha 0) adds light. Puffs fade where they meet the ground, the car the player drives (softBy) and
+// when the eye is inside them.
 //
 // The emitters (vehicle, fire, groundFire, tyre, driving, blastDust, trail, debrisTrail, burst) decide what a fire, a
 // damaged car or a skid gives off; each puff's turn, size and timing comes from a hash of its serial, never Math.random.
@@ -33,6 +34,7 @@ varying vec3 vUpV;
 varying float vAbove;
 varying float vNear;
 varying float vFlame;
+varying vec3 vAt;
 #include <fog_pars_vertex>
 void main() {
   vUv = uv;
@@ -48,6 +50,7 @@ void main() {
   vec2 up = vec2(-s, c);
   // A flame: hot and stretched upright.
   vFlame = step(0.02, iParam.y) * step(1.2, iAxis.y);
+  vAt = iPos.xyz;
   if (iLook.z > 1.5) {
     // A pool of light lying on the ground, turned by rot. The quad's up runs towards -z, so that it faces up: towards
     // +z it faced the ground and was culled from above.
@@ -70,6 +73,7 @@ void main() {
     }
     vec2 r = right * q.x + up * q.y * stretch;
     mvPosition.xy += r;
+    vAt += r.x * vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) + r.y * vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
     // A glow can be pulled towards the eye (a fire's light over the near side of its car).
     mvPosition.z += iLook.w;
     // World height of this corner: the quad lies in the view plane (camera right and up are viewMatrix rows).
@@ -108,7 +112,14 @@ varying vec3 vUpV;
 varying float vAbove;
 varying float vNear;
 varying float vFlame;
+varying vec3 vAt;
+uniform vec4 uBody;
+uniform vec4 uBodyAt;
 #include <fog_pars_fragment>
+// How far \`q\` lies outside a box of half sizes \`b\`.
+float outside(vec3 q, vec3 b) {
+  return length(max(abs(q) - b, 0.0));
+}
 vec3 fireRamp(float t) {
   vec3 c = mix(vec3(0.0), vec3(0.55, 0.06, 0.01), smoothstep(0.0, 0.3, t));
   c = mix(c, vec3(1.0, 0.3, 0.035), smoothstep(0.25, 0.55, t));
@@ -164,6 +175,15 @@ void main() {
   float deep = mix(smoothstep(0.05, 0.8, shape), 1.0, flame);
   dens *= mix(0.45, 1.0, deep);
   float cover = dens * vParam.z * clamp(vAbove, 0.0, 1.0) * smoothstep(0.15, 0.6, vNear);
+  if (uBody.w > 0.0) {
+    // Thins to nothing where it meets the player's car (its body and its cabin as boxes), not cut off along its panels.
+    vec3 w = vAt - uBodyAt.xyz;
+    float s = sin(uBodyAt.w);
+    float c = cos(uBodyAt.w);
+    vec3 q = vec3(w.x * c - w.z * s, w.y, w.x * s + w.z * c);
+    float gap = min(outside(q - vec3(0.0, uBody.y * 0.3, 0.0), vec3(uBody.x, uBody.y * 0.32, uBody.z)), outside(q - vec3(0.0, uBody.y * 0.5, -uBody.z * 0.1), vec3(uBody.x * 0.72, uBody.y * 0.48, uBody.z * 0.45)));
+    cover *= mix(1.0, smoothstep(0.0, 0.55, gap), 1.0 - flame);
+  }
   if (cover < 0.003) discard;
   // A ball's normal in view space, bumped by the noise.
   vec2 sp = p.x * vBasis.xy + p.y * vBasis.zw;
@@ -172,7 +192,10 @@ void main() {
   // The sun lights one side and leaves the other in the puff's own shade; the sky lights it from above.
   float sunSide = mix(0.86, mix(0.58, 1.2, clamp(dot(nrm, vSunV) * 0.5 + 0.5, 0.0, 1.0)), uSun);
   float sky = 0.82 + 0.18 * dot(nrm, vUpV);
-  vec3 smoke = vTint * sunSide * sky * (0.86 + 0.28 * n) * mix(1.2, 0.62, deep) * uLight;
+  // Pale grey smoke reads white even in a low sun's warm light, as the eye takes that light for white.
+  float most = max(vTint.r, max(vTint.g, vTint.b));
+  float pale = 0.65 * smoothstep(0.35, 0.6, most) * (1.0 - smoothstep(0.03, 0.12, 1.0 - min(vTint.r, min(vTint.g, vTint.b)) / max(most, 0.01)));
+  vec3 smoke = vTint * sunSide * sky * (0.86 + 0.28 * n) * mix(1.2, 0.62, deep) * mix(uLight, vec3(dot(uLight, vec3(0.3, 0.59, 0.11))), pale);
   // The fire under it lights its underside: plain by night, swamped by daylight.
   float under = clamp(0.35 - dot(nrm, vUpV) * 0.8, 0.0, 1.0);
   float dark = 1.0 / (1.0 + 3.0 * dot(uLight, vec3(0.3, 0.59, 0.11)));
@@ -327,6 +350,8 @@ export class PuffLayer {
   private readonly sunAmt: { value: number };
   private readonly time: { value: number };
   private readonly car: THREE.Vector4;
+  private readonly body: THREE.Vector4;
+  private readonly bodyAt: THREE.Vector4;
   private readonly geo: THREE.InstancedBufferGeometry;
   private readonly iPos: Float32Array;
   private readonly iParam: Float32Array;
@@ -416,7 +441,7 @@ export class PuffLayer {
       fragmentShader: FS,
       uniforms: THREE.UniformsUtils.merge([
         THREE.UniformsLib.fog,
-        { uNoise: { value: null }, uLight: { value: new THREE.Color(1, 1, 1) }, uFire: { value: 1 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: 0 }, uTime: { value: 0 }, uCar: { value: new THREE.Vector4() } },
+        { uNoise: { value: null }, uLight: { value: new THREE.Color(1, 1, 1) }, uFire: { value: 1 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: 0 }, uTime: { value: 0 }, uCar: { value: new THREE.Vector4() }, uBody: { value: new THREE.Vector4() }, uBodyAt: { value: new THREE.Vector4() } },
       ]),
       transparent: true,
       depthWrite: false,
@@ -434,6 +459,8 @@ export class PuffLayer {
     this.sunAmt = mat.uniforms.uSun as { value: number };
     this.time = mat.uniforms.uTime as { value: number };
     this.car = mat.uniforms.uCar!.value as THREE.Vector4;
+    this.body = mat.uniforms.uBody!.value as THREE.Vector4;
+    this.bodyAt = mat.uniforms.uBodyAt!.value as THREE.Vector4;
     this.mesh = new THREE.Mesh(this.geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 4;
@@ -516,6 +543,14 @@ export class PuffLayer {
   seeThrough(car: { x: number; y: number; z: number } | null): void {
     if (car) this.car.set(car.x, car.y + 0.7, car.z, 1);
     else this.car.w = 0;
+  }
+
+  /** The smoke fades out where it meets `car` (null: none). */
+  softBy(car: Vehicle | null): void {
+    if (car) {
+      this.body.set(car.halfW, car.spec.height, car.halfL, 1);
+      this.bodyAt.set(car.pos.x, car.pos.y, car.pos.z, car.heading);
+    } else this.body.w = 0;
   }
 
   /** A fresh copy-on-write style for the next emits (the layer's own; never allocated per puff). */
@@ -1032,18 +1067,32 @@ export class PuffLayer {
    * there, pale rubber smoke on paving, the ground's own dust off it (dustAt). It thickens with `hard`, how hard the tyre
    * slides (0..1), and is dragged along a little by a wheel moving at (vx, vz).
    */
-  tyre(x: number, y: number, z: number, world: object | null, hard = 0.5, vx = 0, vz = 0): void {
-    // Every other call (the renderer calls each wheel 20 times a second): the puffs are big and live long.
-    if (this.h() > (0.2 + 0.75 * hard) * Math.max(0.6, this.rate)) return;
+  tyre(x: number, y: number, z: number, world: object | null, hard = 0.5, vx = 0, vz = 0, lit = 0): void {
+    // (The renderer calls each wheel 20 times a second: the puffs are big and live long.)
+    if (this.h() > (0.25 + 0.65 * hard) * Math.max(0.6, this.rate)) return;
     const dusty = dustAt(world, x, z, this.c0, y);
-    if (!dusty) this.c0.setRGB(0.7, 0.7, 0.7);
-    const st = this.look(0, 0.8, 0.5);
-    st.ay = 0.6;
-    st.r1 = Math.min(1, this.c0.r * 1.25);
-    st.g1 = Math.min(1, this.c0.g * 1.25);
-    st.b1 = Math.min(1, this.c0.b * 1.25);
-    const v = this.vary(0.4);
-    this.emit(dusty ? PuffKind.Dust : PuffKind.Smoke, x + this.range(-0.2, 0.2), y + 0.25, z + this.range(-0.2, 0.2), vx * 0.5 + this.range(-0.6, 0.6), this.range(0.3, 0.7), vz * 0.5 + this.range(-0.6, 0.6), this.range(1.5, 2.2) * (0.8 + 0.4 * hard), (0.5 + 0.4 * hard) * v, (1.6 + 3.2 * hard) * v, 0, 0, 0.25 + 0.5 * hard, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.3, 0.3), 1.3, 0.04, y, st);
+    if (!dusty) this.c0.setRGB(0.78, 0.78, 0.79);
+    // (A street lamp over it, warm.)
+    this.c0.setRGB(this.c0.r * (1 + 1.3 * lit), this.c0.g * (1 + 1.05 * lit), this.c0.b * (1 + 0.75 * lit));
+    const st = this.look(0, 1, 0.7);
+    st.r1 = this.c0.r * 1.15;
+    st.g1 = this.c0.g * 1.15;
+    st.b1 = this.c0.b * 1.15;
+    const v = this.vary(0.5);
+    // It keeps less of the car's speed than it did of the tyre's, and hangs where the slide was for a few seconds.
+    this.emit(dusty ? PuffKind.Dust : PuffKind.Smoke, x + this.range(-0.25, 0.25), y + 0.3, z + this.range(-0.25, 0.25), vx * 0.3 + this.range(-0.8, 0.8), this.range(0.35, 0.9), vz * 0.3 + this.range(-0.8, 0.8), this.range(2.8, 4.6) * (0.65 + 0.35 * hard), (0.6 + 0.4 * hard) * v, (2.6 + 3.2 * hard) * v, 0, 0, 0.16 + 0.34 * hard, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.25, 0.25), 1.5, -0.03, y, st);
+  }
+
+  /** Steam boiling off a broken radiator, `hard` 0..1, and carried back as the car goes (vx, vz). */
+  steam(x: number, y: number, z: number, hard: number, vx: number, vz: number, dt: number, ground: number): void {
+    const st = this.look(0, 1, 0.9);
+    st.r1 = st.g1 = st.b1 = 0.95;
+    this.c0.setRGB(0.88, 0.89, 0.9);
+    for (let i = this.count((8 + 22 * hard) * this.rate, dt); i > 0; i--) {
+      const lag = this.range(0, dt);
+      const s = this.vary(0.4);
+      this.emit(PuffKind.Smoke, x - vx * lag + this.range(-0.35, 0.35), y, z - vz * lag + this.range(-0.35, 0.35), vx * 0.55 + this.range(-0.3, 0.3), this.range(1.1, 2.1), vz * 0.55 + this.range(-0.3, 0.3), this.range(1.3, 2.4), 0.28 * s, (1.3 + 0.9 * hard) * s, 0, 0, 0.2 + 0.25 * hard, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.5, 0.5), 1, -0.15, ground, st);
+    }
   }
 
   /**

@@ -181,6 +181,8 @@ float paneWhite = 0.0;
 {
   vec4 hit = paneHit[ clamp( int( vPane.x + 0.5 ), 0, ${PANES} ) ];
   float bad = abs( hit.w );
+  // (Out to the frame: its door hangs open or is gone.)
+  if ( bad > 1.5 ) discard;
   if ( bad > 0.0 ) {
     vec3 off = vPaneAt - hit.xyz;
     // Project along the rake of the screen. Using the signed distance from the impact

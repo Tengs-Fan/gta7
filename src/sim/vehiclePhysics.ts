@@ -18,6 +18,7 @@ import { bikeTouchdown, stepBike } from './bikePhysics';
 import { stepBoat } from './boatPhysics';
 import type { Vehicle } from './entities';
 import { STREETCAR_DOORS, streetcarFront, type VehicleSpec } from './specs';
+import { wheelBend } from './crash';
 import { handlingOf, stepTyres, type TyreInput } from './tyres';
 
 export const VEHICLE_GRAVITY = 17;
@@ -355,6 +356,11 @@ function roofUnder(v: Vehicle, vehicles: readonly Vehicle[], y: number, lowestRo
   return roofHit;
 }
 
+/** How far (rad) a bent front wheel (wheelBend) steers a car to its side. */
+const BENT_STEER = 0.02;
+/** How hard any car's driven wheels spin, flooring it from a standstill (on top of its power's share). */
+const SPIN_START = 0.3;
+
 const NO_FLATS = { grip: 1, speed: 1, drag: 0, pull: 0 };
 const FLATS = { grip: 1, speed: 1, drag: 0, pull: 0 };
 
@@ -494,6 +500,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
   let slipLeft = 0;
   let slipForward = 0;
   let slipOver = 0;
+  let bentPull = 0;
   const wetness = byHand ? (host.wet ?? 0) : 0;
   if (byHand && !v.airborne) {
     const wade = clamp((WATER_Y - v.pos.y) / SINK_DEPTH, 0, 1);
@@ -501,7 +508,8 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     i.forward = vF;
     i.left = v.vel.x * fz - v.vel.z * fx;
     i.yaw = v.angVel;
-    i.steer = -v.steer * steerLimit(s, Math.abs(vF));
+    const bent = wheelBend(v);
+    i.steer = -v.steer * steerLimit(s, Math.abs(vF)) + BENT_STEER * bent;
     i.grip = s.grip * v.tune.grip * tyres.grip * surface * (1 - 0.4 * wade) * (loose ? JOLT_GRIP : 1) * (1 - WET_GRIP * wetness);
     i.throttle = throttle;
     i.brake = vF > 0.5 ? brake : 0;
@@ -512,6 +520,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     slipForward = t.forward;
     slipOver = t.slip;
     if (sliding > 0) v.angVel += (t.yaw + tyres.pull) * sliding * dt;
+    bentPull = BENT_STEER * bent;
   }
 
   if (!v.airborne) {
@@ -519,7 +528,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     const speedAbs = Math.abs(vF);
     const wheelbase = s.length * 0.6;
     const maxSteer = steerLimit(v.ai?.steering ?? s, speedAbs);
-    const delta = -v.steer * maxSteer;
+    const delta = -v.steer * maxSteer + bentPull;
     let yawTarget = (vF * Math.tan(delta)) / wheelbase + tyres.pull * Math.min(1, speedAbs / 12);
     const gripLimit = ((handbrake ? 2.0 : 1.12) * s.grip * v.tune.grip * tyres.grip * surface) / Math.max(speedAbs, 2.5);
     yawTarget = clamp(yawTarget, -gripLimit, gripLimit);
@@ -600,7 +609,7 @@ export function stepVehicle(v: Vehicle, dt: number, host: VehiclePhysicsHost, lo
     let skidTarget = clamp((skidLat - 2.2) / 6, 0, 1) + (handbrake && Math.abs(vF) > 5 ? 0.6 : 0);
     if (byHand) {
       // The rubber sings as an axle comes up to its best and smokes well past it; so does a strong engine's, pulling away.
-      const spin = throttle > 0.9 && vF >= 0 ? handlingOf(s).power * 2.2 * (1 - smoothstep(3, 11, vF)) : 0;
+      const spin = throttle > 0.9 && vF >= 0 ? (handbrake ? 0.9 : SPIN_START + handlingOf(s).power * 1.5) * (1 - smoothstep(3, 11, vF)) : 0;
       skidTarget = Math.max((0.3 * smoothstep(0.85, 1.25, slipOver) + 0.7 * smoothstep(1.3, 3.2, slipOver)) * sliding, skidTarget * (1 - sliding), spin);
       if (handbrake && v.speed > 5) skidTarget = Math.max(skidTarget, 0.6);
     }
@@ -878,10 +887,10 @@ const JOLT_FROM = 4;
 const JOLT_MAX = 1.2;
 const JOLT_GRIP = 0.3;
 const JOLT_DRAG = 0.45;
-const JOLT_YAW = 0.25;
+const JOLT_YAW = 0.12;
 
-function jolt(v: Vehicle, dv: number): void {
-  if (dv > JOLT_FROM && v.spec.class === 'car') v.loose = Math.max(v.loose, Math.min(JOLT_MAX, (dv - JOLT_FROM) * 0.13));
+function jolt(v: Vehicle, dv: number, longer = 1): void {
+  if (dv > JOLT_FROM && v.spec.class === 'car') v.loose = Math.max(v.loose, longer * Math.min(JOLT_MAX, (dv - JOLT_FROM) * 0.13));
 }
 
 function resolveStatic(v: Vehicle, ct: Contact, host: VehiclePhysicsHost): void {
@@ -1014,6 +1023,13 @@ export function collideVehicles(vehicles: Vehicle[], host: VehiclePhysicsHost): 
   }
 }
 
+/** A car struck from behind has the blow's push along it and its weight behind it: its tyres stay loose this many times longer, and it turns on. */
+const TAIL_LOOSE = 1.5;
+
+function tailLoose(v: Vehicle, nx: number, nz: number): number {
+  return 1 + (TAIL_LOOSE - 1) * smoothstep(0.7, 0.95, nx * Math.sin(v.heading) + nz * Math.cos(v.heading));
+}
+
 function resolvePair(a: Vehicle, b: Vehicle, ct: Contact, host: VehiclePhysicsHost): void {
   // (A streetcar's section has all of the car behind it, and on the rails nothing pushes it out of its place.)
   const ma = a.train?.mass ?? a.spec.mass;
@@ -1098,8 +1114,8 @@ function resolvePair(a: Vehicle, b: Vehicle, ct: Contact, host: VehiclePhysicsHo
 
   const dva = j * wa;
   const dvb = j * wb;
-  jolt(a, dva);
-  jolt(b, dvb);
+  jolt(a, dva, tailLoose(a, ct.nx, ct.nz));
+  jolt(b, dvb, tailLoose(b, -ct.nx, -ct.nz));
   if (dva > 1.5) host.onVehicleImpact(a, b, dva, ct.px, ct.pz, closingB > closingA, ct.nx, ct.nz);
   if (dvb > 1.5) host.onVehicleImpact(b, a, dvb, ct.px, ct.pz, closingA > closingB, -ct.nx, -ct.nz);
 }

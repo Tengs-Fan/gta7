@@ -36,6 +36,8 @@ export interface Settings {
   cameraShake: boolean;
   /** The chase camera keeps close behind (no swing, surge, lean or widening lens) and scenes hold still. Starts as the system's own setting says. */
   reducedMotion: boolean;
+  /** The gamepad rumbles (never under reducedMotion). */
+  rumble: boolean;
   /** Map legend categories switched off or on by the player (absent: on). */
   mapLayers: Readonly<Record<string, boolean>>;
 }
@@ -65,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   subtitleSize: 'normal',
   cameraShake: true,
   reducedMotion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+  rumble: true,
   mapLayers: {},
 };
 
@@ -150,6 +153,7 @@ export function loadSettings(): Settings {
       subtitleSize: SUBTITLE_SIZES.includes(raw.subtitleSize as SubtitleSize) ? (raw.subtitleSize as SubtitleSize) : DEFAULT_SETTINGS.subtitleSize,
       cameraShake: typeof raw.cameraShake === 'boolean' ? raw.cameraShake : DEFAULT_SETTINGS.cameraShake,
       reducedMotion: typeof raw.reducedMotion === 'boolean' ? raw.reducedMotion : DEFAULT_SETTINGS.reducedMotion,
+      rumble: typeof raw.rumble === 'boolean' ? raw.rumble : DEFAULT_SETTINGS.rumble,
       mapLayers: mapLayers(raw.mapLayers),
     };
   } catch {

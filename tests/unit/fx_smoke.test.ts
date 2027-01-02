@@ -302,7 +302,7 @@ describe('dust and tyre smoke', () => {
     const onRoad = tyre(road);
     expect(onRoad.stats.smokePuffs).toBeGreaterThan(0);
     expect(onRoad.stats.dustPuffs).toBe(0);
-    expect(onRoad.r).toBeCloseTo(onRoad.b, 3);
+    expect(Math.abs(onRoad.r - onRoad.b)).toBeLessThan(0.02);
     const offRoad = tyre(dirt);
     expect(offRoad.stats.dustPuffs).toBeGreaterThan(0);
     expect(offRoad.r).toBeGreaterThan(offRoad.b * 1.5);

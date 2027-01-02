@@ -156,7 +156,7 @@ describe('doors', () => {
 
   it('a dented door opens with its dents, and a new dent, a far view and the pool shut it', () => {
     const { v, view: w } = view('sedan');
-    v.dents.push({ lx: 0.9, ly: 0.6, lz: 0.4, nx: -1, nz: 0, depth: 0.2 } as Vehicle['dents'][number]);
+    v.dents.push({ lx: 0.9, ly: 0.6, lz: 0.4, nx: -1, nz: 0, depth: 0.12 } as Vehicle['dents'][number]);
     v.dentVersion++;
     w.sync(v, DT, 0, 0);
     const bent = own(w)[0]!.geometry;

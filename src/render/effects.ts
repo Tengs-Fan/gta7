@@ -16,6 +16,7 @@ import { FoamRings } from './foamRings';
 import { ARMS, LEGS, PELVIS } from './people/rig';
 import { seaHeightAt, type SeaWaveUniforms } from './sea';
 import { burntMaterial } from './fx/burnt';
+import { PANEL } from './carPanels';
 import { FX_BUDGETS, FX_POOL_SIZES, type FxBudget, type FxTier } from './fx/budget';
 import { Debris, type DebrisShape, type DebrisWorld } from './fx/debris';
 import { Banknotes } from './fx/banknotes';
@@ -1843,6 +1844,44 @@ export class Effects {
       v.vel.z * keep - fx * side, spin, scale, this.tmpColor.set(v.destroyed ? BURNT_COLOR : mixedPaint(v.color)), PART_LIFE, PART_FADE, this.world ?? ground);
   }
 
+  /**
+   * The panel `id` of `v` came off as `piece` (VehicleView.shedPiece): from where it sat, a lid up over the car, a door and a
+   * mirror out to their side, a bumper down under the nose.
+   */
+  throwPiece(v: Vehicle, id: number, piece: { geometry: THREE.BufferGeometry; at: THREE.Vector3 }, body: THREE.Object3D, ground: (x: number, z: number) => number): void {
+    const at = body.localToWorld(piece.at);
+    const lx = Math.cos(v.heading);
+    const lz = -Math.sin(v.heading);
+    const side = id === PANEL.doorL || id === PANEL.mirrorL ? 1 : id === PANEL.doorR || id === PANEL.mirrorR ? -1 : 0;
+    const lid = id === PANEL.bonnet || id === PANEL.boot;
+    const out = side * this.r(1.8, 3.4) + (side ? 0 : this.r(-1.4, 1.4));
+    const keep = lid ? this.r(0.35, 0.6) : side ? this.r(0.55, 0.8) : this.r(0.5, 0.8);
+    const up = lid ? this.r(3, 5) : side ? this.r(1.2, 2.4) : this.r(0.4, 1.3);
+    const spin = new THREE.Vector3(this.r(-4, 4), this.r(-4, 4), side ? side * this.r(-6, -2) : this.r(-3, 3));
+    this.parts.throwOwn(piece.geometry, body.getWorldQuaternion(new THREE.Quaternion()), at.x, at.y, at.z, v.vel.x * keep + lx * out, up, v.vel.z * keep + lz * out, spin,
+      this.tmpColor.set(v.destroyed ? BURNT_COLOR : mixedPaint(v.color)), lid || id === PANEL.doorL || id === PANEL.doorR, PART_LIFE, PART_FADE, this.world ?? ground);
+  }
+
+  /** See PuffLayer.softBy. */
+  softBy(car: Vehicle | null): void {
+    this.puffs.softBy(car);
+  }
+
+  /** Vehicles run over what lies on the road. */
+  rollOver(cars: readonly Vehicle[]): void {
+    this.parts.rollOver(cars);
+  }
+
+  /** Called as a part knocked off a car meets the road or a wheel. */
+  set onKnock(f: (x: number, y: number, z: number, speed: number, sheet: boolean) => void) {
+    this.parts.onKnock = f;
+  }
+
+  /** Steam from a broken radiator at (x, y, z), `hard` 0..1, carried on at (vx, vz). */
+  steam(x: number, y: number, z: number, hard: number, vx: number, vz: number, dt: number, ground: number): void {
+    this.puffs.steam(x, y, z, hard, vx, vz, dt, ground);
+  }
+
   get partCount(): number {
     return this.parts.active;
   }
@@ -1858,8 +1897,8 @@ export class Effects {
     }
   }
 
-  tireSmoke(x: number, y: number, z: number, hard = 0.5, vx = 0, vz = 0): void {
-    this.puffs.tyre(x, y, z, this.world, hard, vx, vz);
+  tireSmoke(x: number, y: number, z: number, hard = 0.5, vx = 0, vz = 0, lit = 0): void {
+    this.puffs.tyre(x, y, z, this.world, hard, vx, vz, lit);
   }
 
   /** The lit end of a cigarette for this frame, brighter as he draws on it (0..1). */

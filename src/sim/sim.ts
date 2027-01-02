@@ -20,6 +20,7 @@ import {
 import { GameClock } from './clock';
 import { CombatSystem, GET_UP_GRACE } from './combat';
 import { DriverAI, type DriverHost, type DriverPolicy } from './driver';
+import { dentDepth } from './crash';
 import { Character, Helicopter, MAX_DENTS, Pickup, Projectile, Vehicle, type Appearance, type CharacterRole, type Dent } from './entities';
 import type { SimEvents } from './events';
 import type { ViewState } from './viewState';
@@ -680,7 +681,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
       // Ramming someone else's car makes the player responsible for its destruction.
       this.combat.damageVehicle(v, dmg, playerRammed ? rammer!.character : null, 'impact');
       // A hit that did damage leaves a dent (the player's car in god mode keeps its shape).
-      if (deltaV > 3 && v.health < before) this.dentAt(v, x, z, nx, nz, Math.min(0.4, 0.011 * deltaV * v.spec.durability));
+      if (deltaV > 3 && v.health < before) this.dentAt(v, x, z, nx, nz, dentDepth(deltaV, v.spec.durability));
     }
     if (v.impactTimer <= 0 && deltaV > 2) {
       v.impactTimer = 0.25;

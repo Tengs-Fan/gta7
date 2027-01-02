@@ -183,6 +183,10 @@ const SHAPE_PATCH = {
 
 interface Piece {
   shape: number;
+  /** A part of its own shape, a car's real panel, drawn by its own mesh (see throwOwn). */
+  own: OwnPart | null;
+  /** Seconds until a wheel can throw it again. */
+  struck: number;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   quat: THREE.Quaternion;
@@ -201,6 +205,27 @@ interface Piece {
   world: DebrisWorld | null;
 }
 
+interface OwnPart {
+  readonly mesh: THREE.InstancedMesh;
+  readonly info: ShapeInfo;
+}
+
+/** A vehicle the pieces on the road can be run over by. */
+export interface RollsOver {
+  readonly pos: { readonly x: number; readonly y: number; readonly z: number };
+  readonly vel: { readonly x: number; readonly z: number };
+  readonly heading: number;
+  readonly halfW: number;
+  readonly halfL: number;
+  readonly speed: number;
+  readonly airborne: boolean;
+}
+
+/** Real panels lying about at once; an older one shrinks away for a new one. */
+const OWN_MAX = 14;
+/** The lowest point of a panel is found among this many of its corners. */
+const OWN_CORNERS = 90;
+
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 
@@ -218,6 +243,8 @@ export class Debris {
   private readonly s = new THREE.Vector3();
   private readonly e = new THREE.Vector3();
   private cap: number;
+  /** A piece met the road or a wheel at `speed` m/s: `sheet` metal or plastic (for its sound). */
+  onKnock: ((x: number, y: number, z: number, speed: number, sheet: boolean) => void) | null = null;
 
   constructor(readonly max: number) {
     const { geometry, info } = debrisGeometry();
@@ -244,13 +271,13 @@ export class Debris {
     this.mesh.name = 'fx-debris';
     this.cap = max;
     for (let i = 0; i < max; i++) {
-      this.free.push({ shape: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), spin: new THREE.Vector3(), scale: 1, color: new THREE.Color(), age: 0, life: 0, fade: 1, resting: false, trail: 0, smokes: false, ground: () => 0, world: null });
+      this.free.push({ shape: 0, own: null, struck: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), spin: new THREE.Vector3(), scale: 1, color: new THREE.Color(), age: 0, life: 0, fade: 1, resting: false, trail: 0, smokes: false, ground: () => 0, world: null });
     }
   }
 
   setCap(cap: number, shadows: boolean): void {
     this.cap = Math.max(1, Math.min(this.max, cap));
-    while (this.pieces.length > this.cap) this.free.push(this.pieces.shift()!);
+    while (this.pieces.length > this.cap) this.letGo(this.pieces.shift()!);
     this.mesh.castShadow = shadows;
   }
 
@@ -275,7 +302,7 @@ export class Debris {
    * recycles its oldest piece.
    */
   spawn(shape: DebrisShape, x: number, y: number, z: number, vx: number, vy: number, vz: number, spin: THREE.Vector3, scale: number, color: THREE.Color, life: number, fade: number, world: DebrisWorld | ((x: number, z: number) => number), smokes = false): void {
-    const p = this.pieces.length >= this.cap ? this.pieces.shift()! : this.free.pop() ?? this.pieces.shift()!;
+    const p = this.fresh();
     p.shape = DEBRIS_SHAPES.indexOf(shape);
     p.pos.set(x, y, z);
     p.vel.set(vx, vy, vz);
@@ -304,11 +331,88 @@ export class Debris {
     this.pieces.push(p);
   }
 
+  private fresh(): Piece {
+    if (this.pieces.length >= this.cap || !this.free.length) this.letGo(this.pieces.shift()!);
+    return this.free.pop()!;
+  }
+
+  private letGo(p: Piece): void {
+    if (p.own) {
+      this.mesh.remove(p.own.mesh);
+      p.own.mesh.geometry.dispose();
+      p.own.mesh.dispose();
+      p.own = null;
+    }
+    this.free.push(p);
+  }
+
+  /**
+   * As spawn, for a part of its own shape `geometry` (position, normal and colour; the piece disposes of it), turned `quat` to
+   * begin with. `sheet`: thin metal, which rings. Drawn with the pieces' material and program.
+   */
+  throwOwn(geometry: THREE.BufferGeometry, quat: THREE.Quaternion, x: number, y: number, z: number, vx: number, vy: number, vz: number, spin: THREE.Vector3, color: THREE.Color, sheet: boolean, life: number, fade: number, world: DebrisWorld | ((x: number, z: number) => number)): void {
+    const mine = this.pieces.filter((p) => p.own && p.age < p.life);
+    if (mine.length >= OWN_MAX) mine[0]!.age = mine[0]!.life;
+    this.spawn(sheet ? 'panel' : 'bumper', x, y, z, vx, vy, vz, spin, 1, color, life, fade, world);
+    const p = this.pieces[this.pieces.length - 1]!;
+    p.quat.copy(quat);
+    const at = geometry.getAttribute('position');
+    geometry.setAttribute('aShape', new THREE.BufferAttribute(new Float32Array(at.count), 1));
+    geometry.setAttribute('iShape', new THREE.InstancedBufferAttribute(new Float32Array(1), 1));
+    geometry.computeBoundingBox();
+    const verts: number[] = [];
+    const step = Math.max(1, Math.floor(at.count / OWN_CORNERS));
+    for (let i = 0; i < at.count; i += step) verts.push(at.getX(i), at.getY(i), at.getZ(i));
+    const half = geometry.boundingBox!.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const mesh = new THREE.InstancedMesh(geometry, this.mesh.material, 1);
+    mesh.customDepthMaterial = this.depth;
+    mesh.castShadow = this.mesh.castShadow;
+    mesh.receiveShadow = this.mesh.receiveShadow;
+    mesh.frustumCulled = false;
+    mesh.name = 'fx-panel';
+    mesh.setColorAt(0, color);
+    p.own = { mesh, info: { verts: Float32Array.from(verts), half } };
+    this.mesh.add(mesh);
+  }
+
+  /**
+   * Wheels and bumpers meet the pieces that lie in their way: a wheel flicks one up and back, a nose at speed shoves it along.
+   */
+  rollOver(cars: readonly RollsOver[]): void {
+    for (const p of this.pieces) {
+      if (!p.resting || p.struck > 0) continue;
+      const half = this.infoOf(p).half;
+      if (Math.max(half.x, half.z) * p.scale < 0.2) continue;
+      for (const v of cars) {
+        if (v.airborne || v.speed < 2 || Math.abs(v.pos.y - p.pos.y) > 0.7) continue;
+        const dx = p.pos.x - v.pos.x;
+        const dz = p.pos.z - v.pos.z;
+        const s = Math.sin(v.heading);
+        const c = Math.cos(v.heading);
+        const along = dx * s + dz * c;
+        const across = dx * c - dz * s;
+        if (Math.abs(across) > v.halfW + 0.2 || Math.abs(along) > v.halfL) continue;
+        const wheel = Math.abs(across) > v.halfW * 0.45;
+        const k = wheel ? 0.18 : 0.5;
+        p.resting = false;
+        p.struck = 0.7;
+        p.vel.set(v.vel.x * k + c * Math.sign(across) * 0.9, Math.min(2.6, 0.6 + 0.09 * v.speed), v.vel.z * k - s * Math.sign(across) * 0.9);
+        p.spin.set(c * v.speed * 0.25, across * 1.5, -s * v.speed * 0.25);
+        this.onKnock?.(p.pos.x, p.pos.y, p.pos.z, Math.min(9, 2 + v.speed * 0.3), p.shape !== 1);
+        break;
+      }
+    }
+  }
+
+  private infoOf(p: { shape: number; own?: OwnPart | null }): ShapeInfo {
+    return p.own?.info ?? this.info[p.shape]!;
+  }
+
   /** How far the lowest vertex of a piece is below its centre, as it is turned and scaled now. */
-  lowest(p: { shape: number; quat: THREE.Quaternion; scale: number }): number {
+  lowest(p: { shape: number; own?: OwnPart | null; quat: THREE.Quaternion; scale: number }): number {
     this.m.makeRotationFromQuaternion(p.quat);
     const e = this.m.elements;
-    const v = this.info[p.shape]!.verts;
+    const v = this.infoOf(p).verts;
     let min = Infinity;
     for (let i = 0; i < v.length; i += 3) {
       const y = e[1]! * v[i]! + e[5]! * v[i + 1]! + e[9]! * v[i + 2]!;
@@ -319,7 +423,8 @@ export class Debris {
 
   /** The ground under a piece: the highest of its centre and four points round it (it rests on a kerb's lip, not in it). */
   private floorUnder(p: Piece): number {
-    const r = Math.max(this.info[p.shape]!.half.x, this.info[p.shape]!.half.z) * p.scale * 0.7;
+    const h = this.infoOf(p).half;
+    const r = Math.max(h.x, h.z) * p.scale * 0.7;
     const { x, z } = p.pos;
     return Math.max(p.ground(x, z), p.ground(x + r, z), p.ground(x - r, z), p.ground(x, z + r), p.ground(x, z - r));
   }
@@ -328,7 +433,7 @@ export class Debris {
   private flatten(p: Piece): THREE.Quaternion {
     this.m.makeRotationFromQuaternion(p.quat);
     const e = this.m.elements;
-    const h = this.info[p.shape]!.half;
+    const h = this.infoOf(p).half;
     const size = [h.x, h.y, h.z];
     let k = 0;
     for (let i = 1; i < 3; i++) if (size[i]! < size[k]!) k = i;
@@ -341,9 +446,10 @@ export class Debris {
     for (let i = this.pieces.length - 1; i >= 0; i--) {
       const p = this.pieces[i]!;
       p.age += dt;
+      p.struck = Math.max(0, p.struck - dt);
       if (p.age >= p.life + p.fade) {
-        this.free.push(p);
         this.pieces.splice(i, 1);
+        this.letGo(p);
         continue;
       }
       if (dt <= 0) continue;
@@ -382,6 +488,7 @@ export class Debris {
       if (p.pos.y < floor || p.resting) {
         p.pos.y = floor;
         if (!p.resting) {
+          if (p.vel.y < -1.5 && p.own) this.onKnock?.(p.pos.x, p.pos.y, p.pos.z, -p.vel.y, p.shape !== 1);
           if (p.vel.y < 0) p.vel.y = -p.vel.y * 0.3;
           p.vel.x *= 0.6;
           p.vel.z *= 0.6;
@@ -401,6 +508,11 @@ export class Debris {
       this.m.compose(p.pos, p.quat, this.s.set(sc, sc, sc));
       // A shrinking resting piece keeps its lowest point on the ground.
       if (k < 1 && p.resting) this.m.elements[13] = p.pos.y - this.lowest(p) * (1 - k);
+      if (p.own) {
+        p.own.mesh.setMatrixAt(0, this.m);
+        p.own.mesh.instanceMatrix.needsUpdate = true;
+        continue;
+      }
       this.mesh.setMatrixAt(n, this.m);
       this.mesh.setColorAt(n, p.color);
       this.iShape.setX(n, p.shape);
@@ -421,7 +533,7 @@ export class Debris {
   }
 
   clear(): void {
-    while (this.pieces.length) this.free.push(this.pieces.pop()!);
+    while (this.pieces.length) this.letGo(this.pieces.pop()!);
     this.mesh.count = 0;
   }
 

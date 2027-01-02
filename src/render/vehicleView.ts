@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp, smoothstep } from '../core/math';
 import type { Vehicle } from '../sim/entities';
 import { canBeElectric } from '../sim/energy';
+import { wheelBend } from '../sim/crash';
 import { lampsLit, lampsPowered } from '../sim/lamps';
 import { firingRow, GUN_PORT, SKELETON } from '../sim/pose';
 import { NIGHT_TIDE_RED, SHERIFF_COLOR, streetcarFront, VEHICLE_SPECS, type VehicleBodyProfile, type VehicleKind } from '../sim/specs';
@@ -29,8 +30,8 @@ import { mirrorStreet, PAINT, paintPatch, PAINT_PROGRAM } from './streetMirror';
 import { carRim, carTyre } from './carWheels';
 import { electricRim, withoutExhaust } from './electricTrim';
 import { breakPanes, PANE_FRAGMENT, PANE_PARS, PANE_VERTEX, panesOf } from './carGlass';
-import { markPanels, panelInsides } from './carPanels';
-import { asWornPaint, carWear, dirtTints, setWear, wearOf, wearUniforms, type CarWear, type WearUniforms } from './carWear';
+import { markDoors, markPanels, PANEL, panelInsides, shedsDoors } from './carPanels';
+import { asWornPaint, carWear, dirtTints, setWear, wearOf, wearUniforms, type CarWear, type WearUniforms, LOOSE } from './carWear';
 import { doorKit, dropView, viewOf, without, type DoorKit, type DoorPlace } from './carDoors';
 import { BUS_SLIDE } from './busDoors';
 import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, STREETCAR_SIGN, CEDAR_SIGN, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
@@ -64,6 +65,8 @@ const NOSE_DROP = 0.15;
 /** Wrecks settle this much lower, tilted by WRECK_ROLL to one side. */
 const WRECK_SAG = 0.12;
 const WRECK_ROLL = 0.05;
+/** How a wheel bent by a crash stands. */
+const BENT = new THREE.Euler();
 /** Lamps closer than this to a deep dent are smashed; shallower dents reach less far (see lampBreakRadius). */
 const LAMP_BREAK_DIST = 0.8;
 /**
@@ -2110,7 +2113,7 @@ function insidesOf(kind: VehicleKind): THREE.BufferGeometry | null {
   const model = carModel(kind);
   if (!model) return null;
   let g = insides.get(model.key);
-  if (g === undefined) insides.set(model.key, (g = panelInsides(kindAssets(kind).body, model.panels)));
+  if (g === undefined) insides.set(model.key, (g = panelInsides(kindAssets(kind).body, model.panels, model)));
   return g;
 }
 
@@ -2894,6 +2897,14 @@ export class VehicleView {
       this.doorsWanted = list.length > 0;
       return;
     }
+    if (this.vehicle && list.some((d) => d.k === 0)) {
+      // A door knocked loose is pulled open as it hangs; one that is gone leaves its hole.
+      const w = wearFor(this.vehicle);
+      if (w.sidesOpen) {
+        for (const d of list) if (d.k === 0) w.pulled[d.side > 0 ? PANEL.doorL : PANEL.doorR] = d.angle;
+        list = list.filter((d) => d.k !== 0 || w.panel[d.side > 0 ? PANEL.doorL : PANEL.doorR] === LOOSE.fast);
+      }
+    }
     let key = '';
     for (const d of list) key += `${d.k}${d.side}`;
     if (this.open && this.open.key !== key) this.shutDoors();
@@ -3282,6 +3293,18 @@ export class VehicleView {
     const out = panes.length ? breakPanes(v, panes, this.wear.paneHit.value) : -1;
     w.lose(out);
     if (panes.length) this.cabin.material = out < 0 ? wholeGlass(this.kind, this.rich) : (this.brokenGlass[this.rich ? 1 : 0] ??= ownGlass(this.rich, this.wear));
+    if (w.sidesOpen && shedsDoors(this.kindAssets.model)) {
+      const model = this.kindAssets.model;
+      markDoors(this.body.geometry, model, 'skin');
+      markDoors(this.exterior.geometry, model, 'fittings');
+      if (this.stripe) markDoors(this.stripe.geo, model, 'skin');
+      // (A door that hangs open or is gone has lost its window.)
+      for (const [id, side] of [[PANEL.doorL, 1], [PANEL.doorR, -1]] as const) {
+        const door = w.panel[id] === LOOSE.fast ? null : this.doorPlace(0);
+        if (door) panes.forEach((p, i) => !p.front && p.at.x * side > p.half.x && p.at.z < door.hingeZ + 0.2 && p.at.z > door.rearZ - 0.05 && (this.wear.paneHit.value[i + 1]!.w = 2));
+      }
+      if (panes.length) this.cabin.material = this.brokenGlass[this.rich ? 1 : 0] ??= ownGlass(this.rich, this.wear);
+    }
     const inside = w.open ? insidesOf(this.kind) : null;
     if (inside && !this.inside) {
       this.dentInside = new DentedGeometry(inside);
@@ -3292,6 +3315,44 @@ export class VehicleView {
     }
     this.dentInside?.update(v.dents, this.rich);
     if (this.inside) this.inside.visible = this.distant === false;
+  }
+
+  /**
+   * Panel `id` as it came off: its skin, fittings and inside as the crash bent them, about their middle, in white where the
+   * paint shows; and where that middle is in the car. Null for a car too far to have its panels drawn.
+   */
+  shedPiece(id: number): { geometry: THREE.BufferGeometry; at: THREE.Vector3 } | null {
+    if (this.distant !== false || this.burnt) return null;
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const col: number[] = [];
+    const take = (g: THREE.BufferGeometry, tone: (i: number) => number): void => {
+      const ids = g.getAttribute('aPanel');
+      if (!ids) return;
+      const p = g.getAttribute('position').array;
+      const n = g.getAttribute('normal').array;
+      for (let i = 0; i < ids.count; i++) {
+        if (ids.getX(i) !== id) continue;
+        pos.push(p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!);
+        nor.push(n[i * 3]!, n[i * 3 + 1]!, n[i * 3 + 2]!);
+        const c = tone(i);
+        col.push(c, c, c);
+      }
+    };
+    take(this.body.geometry, () => 1);
+    if (this.stripe?.mesh.visible) take(this.stripe.geo, () => 1);
+    const uv = this.exterior.geometry.getAttribute('uv');
+    take(this.exterior.geometry, (i) => (uv.getX(i) < 0.5 && uv.getY(i) > 0.5 ? 0.7 : uv.getX(i) > 0.9 && uv.getY(i) > 0.4 ? 0.6 : 0.025));
+    if (this.dentInside) take(this.dentInside.geometry, () => 0.03);
+    if (pos.length < 9) return null;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geometry.computeBoundingBox();
+    const at = geometry.boundingBox!.getCenter(new THREE.Vector3());
+    geometry.translate(-at.x, -at.y, -at.z);
+    return { geometry, at };
   }
 
   /** The renderer's warm-up draws one view worn and broken (their programs); a bound view never calls this. */
@@ -3522,12 +3583,21 @@ export class VehicleView {
     // larger so it reads at speed and capped at 85% of full lock; they spin by this kind's own wheel radius.
     const steerAngle = -v.steer * Math.min(s.steer * 0.85, (s.steer / (1 + Math.abs(v.forwardSpeed) / 15)) * 1.3);
     this.spin += (v.forwardSpeed / this.kindAssets.prof.wheelR) * dt;
+    const bent = s.class === 'car' && v.dents.length > 0 ? wheelBend(v) : 0;
     if (Math.abs(this.spin) > 1e4) this.spin %= Math.PI * 2;
     for (const w of this.wheels) {
       w.pivot.position.copy(w.base).sub(lean).applyQuaternion(undo).add(lean);
       w.pivot.position.y += Math.min(this.suspension?.wheels[w.flat] ?? 0, this.bodyUp + this.room) - this.bodyUp;
       w.pivot.quaternion.copy(undo);
-      if (w.front) w.pivot.quaternion.multiply(this.qSteer.setFromAxisAngle(this.yAxis, steerAngle));
+      if (w.front) {
+        w.pivot.quaternion.multiply(this.qSteer.setFromAxisAngle(this.yAxis, steerAngle));
+        // A bent one is pushed back and leans in at the top, toed out.
+        const mine = bent * (w.base.x > 0 ? 1 : -1);
+        if (mine > 0) {
+          w.pivot.position.z -= 0.07 * mine;
+          w.pivot.quaternion.multiply(this.qSteer.setFromEuler(BENT.set(0, 0.16 * bent, 0.2 * bent)));
+        }
+      }
       const spin = (this.spin * this.kindAssets.prof.wheelR) / w.r;
       w.tire.rotation.x = spin;
       w.rim.rotation.x = spin;

@@ -193,6 +193,8 @@ export class AudioEngine {
    * The strongest of the player's hits this frame (kill over headshot over hit), played once by update():
    * one blast that drops six people is one kill confirmation, not six identical thumps in phase.
    */
+  /** When the last partKnock sounded. */
+  private partAt = 0;
   private confirm: HitConfirm | null = null;
   /** Frame of the player's last shot per weapon: one trigger pull plays one gunshot. */
   private playerShotFrame = new Map<WeaponId, number>();
@@ -349,11 +351,11 @@ export class AudioEngine {
       on('firework', (e) => this.firework(e)),
       // The player's own crashes (his car hitting something, landing, running someone over) sound inside the car,
       // not through the in-car muffling of the world outside.
-      on('impact', (e) => this.impact(e.x, e.y, e.z, e.strength, !!e.vehicle && e.vehicle === this.me(sim).character.vehicle)),
+      on('impact', (e) => this.impact(e.x, e.y, e.z, e.strength, !!e.vehicle && e.vehicle === this.me(sim).character.vehicle, !e.vehicle || sim.vehicles.some((v) => v !== e.vehicle && !v.removed && Math.hypot(v.pos.x - e.x, v.pos.z - e.z) < v.halfL + 0.6))),
       // His car grinding along something, or a faster car grinding along his (reported as that car's scrape, his as `other`).
       on('scrape', (e) => {
         const own = this.me(sim).character.vehicle;
-        this.scrape(e.x, e.y, e.z, e.speed, !!own && (e.vehicle === own || e.other === own));
+        this.scrape(e.x, e.y, e.z, e.speed, !!own && (e.vehicle === own || e.other === own), !!e.other);
       }),
       on('melee', (e) => this.punch(e.x, e.y, e.z, e.hit)),
       on('horn', (e) => {
@@ -851,8 +853,11 @@ export class AudioEngine {
     for (let i = 0; i < 10; i++) this.noiseBurst(out, b + 0.55 + Math.random() * 0.75, 0.018, 'highpass', 2600 + Math.random() * 2600, 0.8, 0.22 * k);
   }
 
-  /** A collision at (x, y, z); `own` is one of the player's car, which plays on the vehicle bus. */
-  impact(x: number, y: number, z: number, strength: number, own = false): void {
+  /**
+   * A collision at (x, y, z); `own` is one of the player's car, which plays on the vehicle bus; `metal`: with another
+   * vehicle, else with stone or a building, which does not ring.
+   */
+  impact(x: number, y: number, z: number, strength: number, own = false, metal = true): void {
     if (!this.ready() || strength < 2.2) return;
     const s = this.spatial(x, y, z, 12, 160);
     if (!s) return;
@@ -875,23 +880,60 @@ export class AudioEngine {
       this.noiseBurst(out, t + 0.02, 0.3 + 0.25 * big, 'lowpass', 900, 0.7, 0.6 * big, 140);
       for (let i = 0; i < 5; i++) this.noiseBurst(out, t + 0.06 + Math.random() * 0.4, 0.04 + Math.random() * 0.08, 'bandpass', 300 + Math.random() * 1400, 2, 0.4 * big);
     }
-    if (strength > 8) {
+    if (!metal) {
+      // Stone: a dry crack and a dull slap, and grit falling.
+      this.noiseBurst(out, t, 0.045, 'highpass', 1500, 0.7, 0.7 * k2);
+      this.noiseBurst(out, t, 0.16, 'lowpass', 520, 0.8, 0.9 * k2, 160);
+      for (let i = Math.round(5 * k); i > 0; i--) this.noiseBurst(out, t + 0.08 + Math.random() * 0.45, 0.015 + Math.random() * 0.02, 'bandpass', 1400 + Math.random() * 1800, 1.5, 0.16 * k2);
+    }
+    if (strength > 4.5) {
+      // Bumpers and lamp housings: hard plastic cracks in a few dry snaps, hollower than metal.
+      const snaps = 1 + Math.round(3 * clamp((strength - 4.5) / 9, 0, 1));
+      for (let i = 0; i < snaps; i++) {
+        const at = t + 0.004 + Math.random() * 0.09;
+        this.noiseBurst(out, at, 0.012 + Math.random() * 0.012, 'bandpass', 1500 + Math.random() * 1400, 1.1, 0.55 * k);
+        this.tone(out, at, 'triangle', 310 + Math.random() * 190, 150, 0.035, 0.16 * k, 0.001);
+      }
+    }
+    if (strength > 8 && metal) {
       // A panel rings at a few inharmonic modes (a struck plate, not a note).
       const f = 380 + Math.random() * 260;
       for (const [m, a] of PANEL_MODES) this.noiseBurst(out, t, 0.25 + 0.2 * k, 'bandpass', f * m, 28, a * k);
     }
-    // A hard hit breaks glass: sparse bright tinkles over a quarter of a second.
-    if (strength > 11 && Math.random() < 0.5) {
-      for (let i = 0; i < 7; i++) this.noiseBurst(out, t + 0.01 + Math.random() * 0.25, 0.01 + Math.random() * 0.025, 'bandpass', 3000 + Math.random() * 4500, 5, 0.3 * k);
+    // A hard hit breaks glass: a bright burst as the pane goes, then crumbs tinkling down on the road, more of them the harder.
+    if (strength > 9) {
+      const pane = clamp((strength - 9) / 8, 0.2, 1) * s.gain;
+      this.noiseBurst(out, t + 0.015, 0.09 + 0.08 * pane, 'highpass', 4200, 0.7, 0.45 * pane, 6500);
+      for (let n = 5 + Math.round(11 * pane); n > 0; n--) {
+        const late = Math.random();
+        this.noiseBurst(out, t + 0.03 + 0.75 * late * late, 0.008 + Math.random() * 0.022, 'bandpass', 3200 + Math.random() * 5200, 9, 0.32 * pane * (1 - 0.6 * late));
+      }
     }
+  }
+
+  /** A part knocked off a car meets the road, or a wheel meets it, at `speed` m/s: `sheet` metal clangs, a bumper clatters. */
+  partKnock(x: number, y: number, z: number, speed: number, sheet: boolean): void {
+    if (!this.ready() || this.ctx!.currentTime - this.partAt < 0.05) return;
+    const s = this.spatial(x, y, z, 7, 70);
+    if (!s) return;
+    this.partAt = this.ctx!.currentTime;
+    const out = this.out(s.pan, s.cutoff);
+    const t = this.partAt + 0.003;
+    const k = clamp(speed / 8, 0.12, 1) * s.gain;
+    this.noiseBurst(out, t, 0.03, 'bandpass', sheet ? 1900 : 1100, 1, 0.5 * k, 500);
+    if (sheet) {
+      const f = 300 + Math.random() * 180;
+      for (const [m, a] of PANEL_MODES) this.noiseBurst(out, t, 0.18 + 0.2 * k, 'bandpass', f * m, 26, 0.8 * a * k);
+    } else this.tone(out, t, 'triangle', 260 + Math.random() * 120, 120, 0.05, 0.25 * k, 0.001);
   }
 
   /**
    * Metal grinding along a wall or another car at (x, y, z), sliding at `speed` (m/s): a short band-passed noise burst
    * whose loudness and pitch rise with the speed, and a faint metallic ring over it. The sim reports a grinding vehicle
-   * up to 15 times a second, so a long scrape is a run of overlapping bursts. `own`: the player's car (vehicle bus).
+   * up to 15 times a second, so a long scrape is a run of overlapping bursts. `own`: the player's car (vehicle bus); `metal`:
+   * along another vehicle, which squeals; stone grates.
    */
-  scrape(x: number, y: number, z: number, speed: number, own = false): void {
+  scrape(x: number, y: number, z: number, speed: number, own = false, metal = false): void {
     if (!this.ready() || !(speed > 0)) return;
     const s = this.spatial(x, y, z, 10, 120);
     if (!s) return;
@@ -902,7 +944,8 @@ export class AudioEngine {
     const hz = 800 + 85 * Math.min(speed, 36);
     this.noiseBurst(out, t, 0.11, 'bandpass', hz * (0.9 + Math.random() * 0.2), 3, 0.55 * k, hz * 0.75);
     // The metal rings in a narrow band that lands somewhere new every burst, so a long grind never repeats a chirp.
-    this.noiseBurst(out, t, 0.1, 'bandpass', hz * (1.8 + Math.random() * 1.2), 20, 0.3 * k);
+    this.noiseBurst(out, t, 0.1, 'bandpass', hz * (1.8 + Math.random() * 1.2), 20, (metal ? 0.42 : 0.16) * k);
+    if (!metal) this.noiseBurst(out, t, 0.12, 'bandpass', 420 + Math.random() * 260, 0.8, 0.4 * k);
     this.counters.scrapes++;
   }
 

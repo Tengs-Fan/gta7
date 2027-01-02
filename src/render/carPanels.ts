@@ -1,10 +1,12 @@
-// A crashed car's loose panels: the bonnet and the boot lid ajar and shaking, a bumper hanging by one end, and each of them
-// gone. Every triangle of a car's body and fittings carries the panel it belongs to (`aPanel`), told from the lines the
+// A crashed car's loose panels: the bonnet and the boot lid ajar and shaking, a bumper hanging by one end, a front door
+// swinging on its hinges, a mirror folded down on its wire, and each of them gone. Every triangle of a car's body and fittings carries the panel it belongs to (`aPanel`), told from the lines the
 // model was cut along (PanelLines), and the materials place each panel by a matrix of the car's own (PANEL_VERTEX), so a
 // panel shakes without a vertex being uploaded. What an open panel shows (the lid's inside, the engine or the boot, the beam
 // behind a bumper) is one more geometry, drawn with the fittings' material and only while a panel is loose.
 
 import * as THREE from 'three';
+import { doorKit } from './carDoors';
+import type { CarModel } from './vehicleModels';
 import { FINISH_UV } from './vehicleTextures';
 
 /** Where the panels part from the body (scripts/assets/cars/build.py panels): the left half, in the car's frame (m). */
@@ -26,8 +28,8 @@ interface LidLines {
   readonly hinge: readonly [y: number, z: number];
 }
 
-export const PANEL = { body: 0, bonnet: 1, boot: 2, front: 3, rear: 4 } as const;
-export const PANELS = 5;
+export const PANEL = { body: 0, bonnet: 1, boot: 2, front: 3, rear: 4, doorL: 5, doorR: 6, mirrorL: 7, mirrorR: 8 } as const;
+export const PANELS = 9;
 const ENDS = [1, -1] as const;
 
 // Read an edge as y(x), or a side as x(z). Traverse from the lower end on either axis
@@ -99,6 +101,41 @@ export function markPanels(g: THREE.BufferGeometry, lines: PanelLines | null, en
   g.setAttribute('aPanel', new THREE.BufferAttribute(id, 1));
 }
 
+/** Which cars lose a front door: not those with leaves, a cab to climb into or armour. */
+export function shedsDoors(m: CarModel | null): m is CarModel {
+  return !!m?.doors && m.kind !== 'bus' && m.kind !== 'tractor' && m.kind !== 'firetruck' && m.kind !== 'swat' && !m.kind.startsWith('streetcar');
+}
+
+const doored = new WeakSet<THREE.BufferGeometry>();
+
+/**
+ * Gives the triangles of `m`'s front doors and mirrors in `g` (marked by markPanels, or the livery) their panels. Done when
+ * the first one of a kind comes loose: it is a search through the whole body.
+ */
+export function markDoors(g: THREE.BufferGeometry, m: CarModel, role: 'skin' | 'fittings'): void {
+  if (doored.has(g)) return;
+  doored.add(g);
+  const p = g.getAttribute('position');
+  let ids = g.getAttribute('aPanel') as THREE.BufferAttribute | undefined;
+  if (!ids) g.setAttribute('aPanel', (ids = new THREE.BufferAttribute(new Uint8Array(p.count), 1)));
+  for (const side of [1, -1] as const) {
+    const kit = doorKit(m, 0, side);
+    if (!kit) continue;
+    const out = m.cabinHalf + 0.015;
+    const cut = kit.cut(g, role);
+    for (let i = 0; i < cut.door.count; i += 3) {
+      const v = cut.door.getX(i);
+      const x = ((p.getX(v) + p.getX(v + 1) + p.getX(v + 2)) / 3) * side;
+      const y = (p.getY(v) + p.getY(v + 1) + p.getY(v + 2)) / 3;
+      // (Above the waistline nothing else of a door stands out past the cabin.)
+      const mirror = x > kit.place.outX + 0.01 || (x > out && y > m.beltY + 0.015);
+      const id = side > 0 ? (mirror ? PANEL.mirrorL : PANEL.doorL) : mirror ? PANEL.mirrorR : PANEL.doorR;
+      for (let k = v; k < v + 3; k++) ids.setX(k, id);
+    }
+  }
+  ids.needsUpdate = true;
+}
+
 /** The vertex shader's part: the declarations, and the panel's place put on the normal and the position. */
 export const PANEL_VERTEX = {
   pars: `attribute float aPanel;\nuniform mat4 panelPose[ ${PANELS} ];`,
@@ -150,7 +187,7 @@ const TUB_LEAN = 0.08;
 const SHEET = 0.012;
 
 /** What a loose panel of the body `paint` (with its `aPanel`) lets one see, or null for a car with no panels. */
-export function panelInsides(paint: THREE.BufferGeometry, lines: PanelLines | null): THREE.BufferGeometry | null {
+export function panelInsides(paint: THREE.BufferGeometry, lines: PanelLines | null, model: CarModel | null = null): THREE.BufferGeometry | null {
   const ids = paint.getAttribute('aPanel') as THREE.BufferAttribute | undefined;
   if (!lines || !ids) return null;
   const p = paint.getAttribute('position').array;
@@ -198,6 +235,17 @@ export function panelInsides(paint: THREE.BufferGeometry, lines: PanelLines | nu
     if (id === PANEL.bonnet) engine(out, box, floor);
   }
   for (const [id, end] of [[PANEL.front, 1], [PANEL.rear, -1]] as const) bumperBack(out, p, ids, id, end);
+  if (shedsDoors(model)) {
+    // A door's edges and its inside go with it; the frame it leaves stays.
+    for (const [id, side] of [[PANEL.doorL, 1], [PANEL.doorR, -1]] as const) {
+      const kit = doorKit(model, 0, side);
+      if (!kit) continue;
+      for (const [g, to, finish] of [[kit.rim, id, 'plastic'], [kit.frame, PANEL.body, 'cloth']] as const) {
+        const q = g.getAttribute('position').array;
+        for (let i = 0; i < q.length; i += 9) out.tri([q[i]!, q[i + 1]!, q[i + 2]!], [q[i + 3]!, q[i + 4]!, q[i + 5]!], [q[i + 6]!, q[i + 7]!, q[i + 8]!], finish, to);
+      }
+    }
+  }
   return out.p.length ? out.geometry() : null;
 }
 

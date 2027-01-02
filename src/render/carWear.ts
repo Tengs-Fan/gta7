@@ -8,9 +8,11 @@ import * as THREE from 'three';
 import type { Vehicle } from '../sim/entities';
 import { BEATEN, DENT_VERTEX, dentUniforms, FOLDED, setDents, type DentUniforms } from './carDents';
 import { PANES } from './carGlass';
-import { PANEL, PANEL_VERTEX, PANELS, type PanelLines } from './carPanels';
+import { PANEL, PANEL_VERTEX, PANELS, shedsDoors, type PanelLines } from './carPanels';
 import { CarRain, filmPatch } from './carRain';
+import { doorKit } from './carDoors';
 import { paintPatch } from './streetMirror';
+import { carModel } from './vehicleModels';
 
 /** Scrapes are kept in this many places along each side and across each end (a vec4 each: left, right, front, rear). */
 export const WEAR_CELLS = 24;
@@ -181,6 +183,13 @@ const HANGS = 0.19;
 const FALLS = 0.42;
 const SPRINGS = 0.23;
 const FLIES = 0.5;
+/** ... and a front door and a mirror, by how deep their side is dented beside them. */
+const SWINGS = 0.15;
+const TORN = 0.33;
+const SNAPS = 0.1;
+/** A blow this bad on the nose breaks the radiator; it boils its worst at BOILS. */
+const LEAKS = 0.13;
+const BOILS = 0.33;
 /** A dent this shallow (m) is a parking knock: it scuffs nothing. */
 const SCUFF = 0.05;
 
@@ -246,6 +255,12 @@ export class CarWear {
     return this.panel.some((p) => p !== LOOSE.fast);
   }
 
+  /** Whether a front door or a mirror is. */
+  get sidesOpen(): boolean {
+    for (let id: number = PANEL.doorL; id < PANELS; id++) if (this.panel[id] !== LOOSE.fast) return true;
+    return false;
+  }
+
   /** Follows the vehicle's dents, condition and colour (once a frame while it is drawn). */
   follow(): void {
     const v = this.v;
@@ -305,8 +320,38 @@ export class CarWear {
       // The end that was hit comes away; the other holds.
       this.held[bumper] = lean[e]! > 0 ? -1 : 1;
     }
+    this.boil = v.isElectric ? 0 : clamp01((ends[0]! - LEAKS) / (BOILS - LEAKS));
+    this.sides();
     this.hurt = this.open || v.dents.length > 0 || this.cells.some((c) => c > 0.01);
     this.version++;
+  }
+
+  /** How hard the broken radiator steams, 0..1. */
+  boil = 0;
+
+  /** The front doors and the mirrors, by the dents beside them and the scrapes along them. */
+  private sides(): void {
+    const v = this.v;
+    const model = carModel(v.kind);
+    const door = shedsDoors(model) ? doorKit(model, 0, 1)?.place : null;
+    if (!door) return;
+    for (const [side, id, mirror] of [[1, PANEL.doorL, PANEL.mirrorL], [-1, PANEL.doorR, PANEL.mirrorR]] as const) {
+      let bad = 0;
+      let knock = 0;
+      for (const d of v.dents) {
+        if (d.lx * side < v.halfW * 0.4) continue;
+        const gap = Math.max(0, d.lz - door.hingeZ, door.rearZ - d.lz);
+        // (A blow on the nose's corner springs the door behind it too, by less.)
+        bad = Math.max(bad, d.depth * Math.max(0, 1 - gap / 1.3) * (Math.abs(d.nx) > Math.abs(d.nz) ? 1 : 1.2));
+        knock = Math.max(knock, Math.abs(d.lz - door.hingeZ) < 0.9 ? d.depth : 0);
+      }
+      const at = Math.floor(((door.hingeZ / v.halfL + 1) / 2) * WEAR_CELLS);
+      knock += 0.16 * this.scraped[at * 4 + (side > 0 ? 0 : 1)]!;
+      this.place(id, bad / (0.9 + 0.2 * own(v.id, id)), SWINGS, TORN);
+      const k = knock / (0.85 + 0.3 * own(v.id, mirror));
+      // (It goes with its door.)
+      this.place(mirror, this.panel[id] === LOOSE.gone ? SNAPS * 2 : k, SNAPS, SNAPS * 1.5);
+    }
   }
 
   private place(id: number, bad: number, loose: number, gone: number): void {
@@ -362,6 +407,7 @@ export class CarWear {
       this.scraped[o] = Math.min(1, this.scraped[o]! + by * k);
       if (this.scraped[o]! > this.cells[o]!) this.cells[o] = this.scraped[o]!;
     }
+    this.sides();
     this.hurt = true;
     this.version++;
   }
@@ -401,10 +447,12 @@ export class CarWear {
     const hw = this.v.halfW;
     const wind = Math.min(1, Math.abs(speed) / 28);
     const t = time + (this.v.id % 7);
+    const dt = Math.min(0.1, Math.max(0, time - this.posedAt));
+    this.posedAt = time;
     for (let id = 1; id < PANELS; id++) {
       const m = u.panelPose.value[id]!;
       const state = this.panel[id];
-      if (state === LOOSE.fast) {
+      if (state === LOOSE.fast && !(id >= PANEL.mirrorL && this.panel[id - 2] === LOOSE.loose)) {
         m.identity();
         continue;
       }
@@ -420,8 +468,13 @@ export class CarWear {
         const lid = id === PANEL.bonnet ? lines.bonnet : lines.boot;
         if (!lid) continue;
         const end = id === PANEL.bonnet ? -1 : 1;
-        const lift = 0.055 + 0.13 * give + (id === PANEL.bonnet ? 0.05 * wind * (0.4 + give) : 0) + 0.014 * (0.5 + give) * shake;
+        // (The wind gets under a badly sprung bonnet and throws it up against the windscreen.)
+        const up = id === PANEL.bonnet && give > 0.55 ? 0.95 * clamp01((speed - 14) / 9) : 0;
+        this.blown[id] = this.blown[id]! + (up - this.blown[id]!) * (1 - Math.exp(-dt * (up > this.blown[id]! ? 7 : 2)));
+        const lift = 0.055 + 0.13 * give + this.blown[id]! + (id === PANEL.bonnet ? 0.05 * wind * (0.4 + give) : 0) + 0.014 * (0.5 + give) * shake;
         about(m, 0, lid.hinge[0], lid.hinge[1], E.set(end * Math.max(0.02, lift), 0, 0.03 * give * (own(this.v.id, id) - 0.5) + 0.004 * shake));
+      } else if (id >= PANEL.doorL) {
+        this.swing(m, id, give, shake, wind, dt);
       } else {
         const line = id === PANEL.front ? lines.front : lines.rear;
         if (!line?.length) continue;
@@ -434,6 +487,47 @@ export class CarWear {
         about(m, held * last[0], last[1], last[2], E.set(0, held * end * (0.025 + 0.05 * give + 0.006 * shake), held * drop));
       }
     }
+    this.pace = speed;
+  }
+
+  private posedAt = 0;
+  /** How far the wind has a lid up, and how far a door stands open and how fast it swings (rad). */
+  private readonly blown = new Float32Array(PANELS);
+  private readonly ajar = new Float32Array(PANELS);
+  private readonly swinging = new Float32Array(PANELS);
+  private pace = 0;
+  /** How far someone getting in or out holds a loose door open (rad; 0: nobody does). */
+  readonly pulled = new Float32Array(PANELS);
+
+  /**
+   * A loose door on its hinges (they are at its front): the wind pushes it to, the brakes and a turn the other way throw it
+   * open, and it droops by its bent hinge. A loose mirror hangs down by its wire.
+   */
+  private swing(m: THREE.Matrix4, id: number, give: number, shake: number, wind: number, dt: number): void {
+    const v = this.v;
+    const model = carModel(v.kind)!;
+    const side = id === PANEL.doorL || id === PANEL.mirrorL ? 1 : -1;
+    const door = doorKit(model, 0, side)!.place;
+    const leaf = side > 0 ? PANEL.doorL : PANEL.doorR;
+    const loose = this.panel[leaf] === LOOSE.loose;
+    if (id === leaf && this.pulled[id]! > 0) {
+      this.ajar[id] = this.pulled[id]!;
+      this.pulled[id] = 0;
+    }
+    else if (id === leaf && dt > 0) {
+      const rest = (0.1 + 0.42 * this.give[leaf]!) * (1 - 0.65 * wind);
+      const slowing = clamp01((this.pace - v.forwardSpeed) / dt / 12);
+      const aside = side * v.angVel * v.forwardSpeed * 0.16;
+      this.swinging[id] = (this.swinging[id]! + (26 * (rest - this.ajar[id]!) + 14 * slowing - aside) * dt) * Math.exp(-3.2 * dt);
+      this.ajar[id] = Math.min(1.05, Math.max(0.05, this.ajar[id]! + this.swinging[id]! * dt));
+      if (this.ajar[id] === Math.fround(0.05) || this.ajar[id] === Math.fround(1.05)) this.swinging[id] = -0.3 * this.swinging[id]!;
+    }
+    if (loose) about(m, side * door.hingeX, door.sillY, door.hingeZ, E.set(-0.012 - 0.05 * this.give[leaf]!, -side * (this.ajar[leaf]! + 0.01 * shake), 0));
+    else m.identity();
+    if (id === leaf || this.panel[id] !== LOOSE.loose) return;
+    // (Turned down about its foot, on the door as it stands.)
+    about(HANG, side * (door.outX - 0.02), v.spec.height * 0.68, door.hingeZ - 0.15, E.set(0.25 + 0.1 * shake, side * 0.5, -side * (0.9 + 0.3 * give + 0.12 * shake)));
+    m.multiply(HANG);
   }
 }
 
@@ -450,6 +544,7 @@ const MUD = new THREE.Color(0.105, 0.07, 0.042);
 const NONE: readonly number[] = [];
 const E = new THREE.Euler();
 const Q = new THREE.Matrix4();
+const HANG = new THREE.Matrix4();
 
 /** `m`: turned by `e` about the point (x, y, z). */
 function about(m: THREE.Matrix4, x: number, y: number, z: number, e: THREE.Euler): void {
