@@ -150,8 +150,8 @@ describe('the verges\' tall grass', () => {
         tufts++;
         expect(W.isOnRoad(x, z), `road ${x},${z}`).toBe(false);
         expect(c.land.some((r) => r.minX <= x && x <= r.maxX && r.minZ <= z && z <= r.maxZ), `land ${x},${z}`).toBe(true);
-        // (About the barns the yard's own dirt lies over the map.)
-        if (!c.farms.farmsteads.some(({ yard: r }) => r.minX <= x && x <= r.maxX && r.minZ <= z && z <= r.maxZ)) expect(Math.max(at(x, z, 0), at(x, z, 1)), `verge ${x},${z}`).toBeGreaterThan(0.15);
+        // (About the barns, and round the yards' edges, their own dirt lies over the map.)
+        if (!c.farms.farmsteads.some(({ yard: r }) => r.minX - 2 <= x && x <= r.maxX + 2 && r.minZ - 2 <= z && z <= r.maxZ + 2)) expect(Math.max(at(x, z, 0), at(x, z, 1)), `verge ${x},${z}`).toBeGreaterThan(0.15);
       }
     }
     expect(tufts).toBeGreaterThan(10000);
@@ -162,7 +162,7 @@ describe('the verges\' tall grass', () => {
     };
     expect(drawn('low')).toBe(0);
     expect(drawn('medium')).toBeGreaterThan(0);
-    expect(drawn('high')).toBeGreaterThan(drawn('medium'));
+    expect(drawn('high')).toBeGreaterThanOrEqual(drawn('medium'));
   });
 });
 

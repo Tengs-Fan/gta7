@@ -58,7 +58,7 @@ vec3 gta7DuskSky( vec3 west, vec3 east, vec3 top, float warm, float up ) {
   vec3 fire = mix( lit * vec3( 2.2, 0.84, 0.14 ), west, 0.8 * smoothstep( 0.4, 1.0, side ) * ( 1.0 - smoothstep( 0.01, 0.08, up ) ) );
   fire = mix( fire, lit * vec3( 1.28, 0.93, 0.48 ), smoothstep( 0.04, 0.2, up ) );
   float over = smoothstep( 0.1, 0.5, up );
-  fire = mix( fire, blue, over );
+  fire = mix( fire, blue * vec3( 0.75, 1.3, 0.92 ), over );
   // Where two of these colours meet, up the sky and round it, the air is a pale green and not the mauve of their mean.
   vec3 pale = lit * vec3( - 0.22, 0.2, - 0.04 );
   return max( mix( mix( east, blue, 1.0 - exp( - up / 0.13 ) ), fire + pale * 2.0 * over * ( 1.0 - over ), side ) + pale * 1.6 * side * ( 1.0 - side ) * ( 1.0 - over ), vec3( 0.0 ) );
