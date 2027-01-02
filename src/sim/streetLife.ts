@@ -1661,6 +1661,8 @@ export class StreetLife {
       }
     }
     const members = [c, ...others.slice(0, at.length - 1).map((e) => e.o)];
+    // Nobody has a railing or a bench between him and his place.
+    if (members.some((m, i) => !this.open(m.pos.x, m.pos.z, at[i]!.x, at[i]!.z))) return false;
     const cx = at.reduce((s, p) => s + p.x, 0) / at.length;
     const cz = at.reduce((s, p) => s + p.z, 0) / at.length;
     const g: Group = { id: this.nextGroup++, members, until: sim.time + lerp(CHAT_MIN, CHAT_MAX, hash01(sim.seed, SALT_CHAT, c.id, 4)), gather: sim.time + 12 };
