@@ -144,9 +144,12 @@ export const WORK_CAST: Readonly<Record<NonNullable<Appearance['wear']>, { m: re
 export const CONTACT_CAST: Readonly<Record<string, readonly string[]>> = { lou: ['business_female_02'], dex: ['business_male_05'], vera: ['business_female_04'], owner: ['business_male_06'], sergeant: ['police_male_07'], teo: ['male_adult_16'], marisol: ['female_adult_11'], pepe: ['male_adult_05'], walt: ['male_adult_03'], kit: ['female_adult_02'] };
 
 /** Whoever must be there at once when he is called. */
-const ALWAYS: readonly string[] = [...CAST.player, ...CAST.cop.m, ...CAST.cop.f, ...CAST.swat, ...CAST.medic.m, ...CAST.medic.f, ...CAST.fire];
+const ALWAYS: readonly string[] = [...CAST.player, ...CAST.cop.m, ...CAST.cop.f, ...CAST.swat, ...CAST.medic.m, ...CAST.medic.f, ...CAST.fire, ...CONTACT_CAST.lou!, ...CONTACT_CAST.dex!, ...CONTACT_CAST.vera!];
 /** Faces of their own: nobody in the crowd stands in with them. */
 const KNOWN: ReadonlySet<string> = new Set([...CAST.player, ...CAST.swat, ...CAST.fire, 'business_female_02', 'business_male_05', 'business_female_04']);
+
+/** Whom the story names. */
+const isNamed = (c: Character): boolean => !!c.contact || c.role === 'mission' || c.comic !== undefined;
 
 const X = new THREE.Vector3(1, 0, 0);
 const LIDS = [[0, 1], [1, 1], [0, -1], [1, -1]] as const;
@@ -619,6 +622,7 @@ varying vec3 vCloth;`)
     this.now = null;
     if (!this.motions || !this.people.size || this.rows >= MAX) return false;
     let s = this.states.get(c);
+    if (s && this.standsIn(c, s)) s = undefined;
     if (!s) {
       const cast = this.castOf(c, local);
       if (!cast) return false;
@@ -649,10 +653,17 @@ varying vec3 vCloth;`)
     return true;
   }
 
+  /** Somebody else is drawn for one the story names, and his own body is here by now. (A passer-by keeps his stand-in till nobody looks.) */
+  private standsIn(c: Character, s: State): boolean {
+    if (!isNamed(c) || this.cast.has(c) || s.body.doll) return false;
+    const list = this.listOf(c, false);
+    return !list.includes(s.person.name) && list.some((n) => this.people.has(n));
+  }
+
   private mannerOf(c: Character, local: boolean, p: Person): Manner {
     if (local) return KAI;
     // (Whom the story names is as he was photographed.)
-    const named = c.contact || c.role === 'mission' || c.comic !== undefined;
+    const named = isNamed(c);
     return mannerOf(c.id, p.woman, ELDERS.has(p.name), named ? 0 : 1, named ? 0 : p.woman || c.role !== 'civilian' ? 0.75 : 1);
   }
 

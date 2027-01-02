@@ -98,8 +98,8 @@ export interface Headwear {
 
 /** Who has something over his ears or on his nose already, or is at a work that has him hear and be known. */
 const COVERED = /^(construction|police|security|fire|female_adult_06|male_adult_15|male_adult_18|female_party_02|male_adult_04)/;
-/** Whose own glasses leave no room for others. */
-const GLASSES = new Set(['business_female_02', 'construction_male_01']);
+/** Whose own glasses, goggles or visor leave no room for others. */
+const GLASSES = new Set(['business_female_02', 'construction_male_01', 'fire_male_06', 'police_male_02']);
 
 /** What a civilian of this id has over his ears, drawn as `body`, and whether he wears sunglasses by day. */
 export function headwearOf(id: number, body: string, place: PlaceName): Headwear {

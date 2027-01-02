@@ -188,6 +188,7 @@ A body is one batch a level, skinned in the vertex shader from a float texture o
 The loading screen waits for a dozen bodies; the others are fetched as the crowd asks for them (`AvatarCrowd.want`): those of the place the camera is in, and of whoever within 220 m has none yet.
 A skin takes some 13 MB on the graphics card, so beyond 46 bodies the one unused for longest is dropped and fetched again when needed.
 Until somebody's own body is here another of the crowd stands in for him.
+A passer-by keeps his stand-in until nobody looks; one the story names changes as soon as his own is here, and Lou, Dex and Vera are never dropped.
 
 **Nobody beside his double.** `castFrom` picks the body whose nearest double is farthest away, and everything else comes from the character's id, so it is the same on every client of a multiplayer room:
 
