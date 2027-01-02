@@ -47,3 +47,29 @@ it('whoever goes over to a shop window on the Lakefront is never held up on the 
   }
   expect(held).toEqual([]);
 });
+
+it('whoever comes round the corner wide of his pavement goes back onto it on the way to a door, and not along it into a bench', () => {
+  const w = world();
+  const sim = makeSim({ world: w, startHour: 11 });
+  const life = sim.peds.life as unknown as { findWay(c: Character, b: PedBrain): void };
+  [sim.player.pos.x, sim.player.pos.z] = [0, -40];
+  const c = sim.spawnCharacter('civilian', 23.6, -101.5);
+  c.owner = 'ped';
+  const b = (c.brain = makeBrain('browse'));
+  b.fromNode = w.walk.nearestNode(22, -103);
+  b.toNode = w.walk.nearestNode(19, -8);
+  // In at the door (TO_DOOR) at the far end of that pavement, past the benches.
+  [b.spotX, b.spotZ, b.phase, b.modeTimer] = [20.3, -13.2, 12, 90];
+  life.findWay(c, b);
+  let still = 0;
+  let most = 0;
+  const left = () => Math.hypot(c.pos.x - b.spotX, c.pos.z - b.spotZ);
+  for (let i = 0; i < 60 * 90 && left() > 1; i++) {
+    const [x, z] = [c.pos.x, c.pos.z];
+    step(sim, 1 / 60);
+    still = Math.hypot(c.pos.x - x, c.pos.z - z) < c.moveSpeed / 240 ? still + 1 / 60 : 0;
+    most = Math.max(most, still);
+  }
+  expect(most, `held at ${c.pos.x.toFixed(1)},${c.pos.z.toFixed(1)}`).toBeLessThan(1);
+  expect(left()).toBeLessThan(1);
+});

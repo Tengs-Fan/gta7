@@ -229,6 +229,8 @@ const BENCH_NEAR = 3;
  * of the stretch, and with a flat 30 s two in five of those making for a window turned away on the way).
  */
 const LATE = 12;
+/** He makes for the pavement's line this far (m) ahead of him. */
+const ON_LINE = 2.5;
 /** Rain heavier than this sends people from the benches and keeps them off. */
 const RAIN = 0.2;
 /** The seated people put on the benches as the streets fill round an arriving player: out to this far (m) from him. */
@@ -995,9 +997,15 @@ export class StreetLife {
     b.way = { x: from.x + ex * t, z: from.z + ez * t };
   }
 
-  /** True while he is still on his way along the pavement to where he turns off for his spot. */
+  /** True while he is still on his way along the pavement to where he turns off for his spot: back onto its line first, as the corner he comes round may have left him by the benches. */
   private onWay(c: Character, b: PedBrain, dt: number): boolean {
-    if (b.way && this.steer(c, b.way.x, b.way.z, 1.45 * b.speedMul, dt) < 0.6) b.way = undefined;
+    if (!b.way) return false;
+    const from = this.sim.world.walk.nodes[b.fromNode]!;
+    const [ex, ez] = [b.way.x - from.x, b.way.z - from.z];
+    const l = Math.hypot(ex, ez) || 1;
+    const s = Math.min(l, ((c.pos.x - from.x) * ex + (c.pos.z - from.z) * ez) / l + ON_LINE);
+    this.steer(c, from.x + (ex * s) / l, from.z + (ez * s) / l, 1.45 * b.speedMul, dt);
+    if (Math.hypot(b.way.x - c.pos.x, b.way.z - c.pos.z) < 0.6) b.way = undefined;
     return !!b.way;
   }
 
