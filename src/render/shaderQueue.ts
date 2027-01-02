@@ -205,6 +205,17 @@ export class ShaderQueue {
    */
   run(ms = Infinity, programs = Infinity, wanted = false): boolean {
     if (this.left === 0) return false;
+    const { scene } = this;
+    // three looks the whole scene through for its lights at every compile, which takes longer than a material whose program
+    // is there already: once will do.
+    let lights: THREE.Object3D[] | null = null;
+    scene.traverseVisible = (each) => {
+      if (!lights) {
+        const found: THREE.Object3D[] = lights = [];
+        THREE.Object3D.prototype.traverseVisible.call(scene, (o) => void ((o as THREE.Light).isLight && found.push(o)));
+      }
+      lights.forEach(each);
+    };
     try {
       if (ms === Infinity) {
         const open = [...this.waiting.values()].filter((e) => !e.sent);
@@ -233,6 +244,8 @@ export class ShaderQueue {
     } catch {
       // Compiling ahead is an optimisation only: what is missing is built when it is first drawn.
       this.clear();
+    } finally {
+      delete (scene as Partial<THREE.Scene>).traverseVisible;
     }
     if (this.left > 0) return true;
     this.clear();
