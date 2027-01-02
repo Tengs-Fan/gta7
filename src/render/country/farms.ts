@@ -700,10 +700,14 @@ function ladder(g: GeoBuilder, x: number, z: number, rot: number): void {
 const HEDGE_PROFILE: ReadonlyArray<readonly [number, number]> = [[-0.9, -0.05], [-1, 0.5], [-0.55, 0.97], [0.55, 0.97], [1, 0.5], [0.9, -0.05]];
 
 /** How dark a hedgerow is inside, where leaf shades leaf. */
-const HEDGE_CORE: RGB = [0.46, 0.48, 0.42];
+const HEDGE_CORE: RGB = [0.4, 0.46, 0.34];
 /** Sprays of leaves to a metre of hedgerow, and half the side of one (m), least and most. */
-const HEDGE_SPRAYS = 30;
-const HEDGE_SPRAY: readonly [number, number] = [0.3, 0.46];
+const HEDGE_SPRAYS = 52;
+const HEDGE_SPRAY: readonly [number, number] = [0.22, 0.36];
+/** Shoots to a metre that have grown over the top since it was last cut, half the height of one (m), and how far over HEDGE_H they end. */
+const HEDGE_SHOOTS = 2.4;
+const HEDGE_SHOOT: readonly [number, number] = [0.2, 0.42];
+export const HEDGE_SHOT = 0.6;
 
 /**
  * A hedgerow along `h`: a dark core of closed pillows 1.6 to 3.2 m long, each overlapping the last by a third (`g`), and
@@ -724,9 +728,10 @@ function hedgeRun(g: GeoBuilder, rng: Rng, h: Rect): void {
     const q = rng.int(0, 3);
     return [0, 1, 2, 3].flatMap((k) => [mu + mr * 0.8 * ((k + q) % 4 === 0 || (k + q) % 4 === 3 ? -1 : 1), mv + mr * 0.8 * ((k + q) % 4 < 2 ? -1 : 1)]);
   };
-  for (let a = -0.1; a < len - 0.3; ) {
-    const l = Math.min(len + 0.1 - a, rng.range(1.6, 3.2));
-    const [t, top, lean] = [half * rng.range(0.68, 0.8), HEDGE_H - 0.3 + rng.range(-0.16, 0.12), rng.range(-0.08, 0.08)];
+  // Short of both ends, whose own leaves hide it.
+  for (let a = 0.25; a < len - 0.6; ) {
+    const l = Math.min(len - 0.25 - a, rng.range(1.6, 3.2));
+    const [t, top, lean] = [half * rng.range(0.56, 0.8), HEDGE_H - 0.4 + rng.range(-0.14, 0.14), rng.range(-0.12, 0.12)];
     // Three rings along the pillow: its ends at 80 % of its middle's size.
     const ring = (along: number, f: number): V[] => HEDGE_PROFILE.map(([u, v]) => P(along, u * t * f + lean * v, v * top * (0.86 + 0.14 * f)));
     const rings = [ring(a, 0.8), ring(a + l / 2, 1), ring(a + l, 0.8)];
@@ -756,7 +761,7 @@ const HEDGE_OUT = 0.2;
 /**
  * The leaves of the hedgerows `rects`: sprays off the leaf scan, facing out of the hedge and up, light at its top and in the
  * dark at its foot, in stretches of one green and another as what was planted there is hawthorn, dogwood or maple. Their top
- * rolls by a third of a metre. No leaf is farther out than a hedge's collider allows (HEDGE_OUT past its side).
+ * rolls by two thirds of a metre, and single shoots stand over it. No leaf is farther out than a hedge's collider allows (HEDGE_OUT past its side).
  * Every other spray comes first, for the tiers below High to draw those alone (index.ts setTier).
  */
 function hedgeSprays(rng: Rng, rects: readonly Rect[]): THREE.BufferGeometry {
@@ -767,19 +772,57 @@ function hedgeSprays(rng: Rng, rects: readonly Rect[]): THREE.BufferGeometry {
     const [start, len] = alongX ? [h.minX, h.maxX - h.minX] : [h.minZ, h.maxZ - h.minZ];
     const [mid, half] = alongX ? [(h.minZ + h.maxZ) / 2, (h.maxZ - h.minZ) / 2] : [(h.minX + h.maxX) / 2, (h.maxX - h.minX) / 2];
     const phase = rng.range(0, 40);
+    const topAt = (a: number) => HEDGE_H - 0.2 + 0.2 * Math.sin(a * 0.7 + phase) + 0.13 * Math.sin(a * 2.3 + phase * 2);
+    for (let i = 0, shoots = Math.round(len * HEDGE_SHOOTS); i < shoots; i++) {
+      const s = rng.range(...HEDGE_SHOOT);
+      const a = Math.min(Math.max(((i + rng.next()) / shoots) * len, s), len - s);
+      const foot = topAt(a) - rng.range(0.3, 0.55), out = rng.range(-0.6, 0.6) * half;
+      const turn = rng.range(0, Math.PI), [dx, dz] = [Math.cos(turn) * s, Math.min(Math.sin(turn) * s, half * 0.5)], lean = rng.range(-0.2, 0.2);
+      const head = Math.min(foot + 2.4 * s, HEDGE_H + HEDGE_SHOT);
+      const [u0, v0, u1, v1] = LEAF_TILES[rng.int(0, 2)]!;
+      const k = pos.length / 3;
+      const light = rng.range(0.62, 0.9);
+      for (const [x, y, z, u, v] of [[-dx, foot, -dz, u0, v0], [dx, foot, dz, u1, v0], [dx + lean, head, dz, u1, v1], [-dx + lean, head, -dz, u0, v1]] as const) {
+        pos.push(...(alongX ? [start + a + x, y, mid + out + z] : [mid + out + z, y, start + a + x]));
+        nrm.push(...(alongX ? [0.35, 0.6, Math.sign(out) * 0.72] : [Math.sign(out) * 0.72, 0.6, 0.35]));
+        uv.push(u, v);
+        col.push(light, light, light * 0.85);
+      }
+      more.push(k, k + 1, k + 2, k, k + 2, k + 3, k, k + 2, k + 1, k, k + 3, k + 2);
+    }
+    // Its two ends, closed by leaves that face along it.
+    for (const end of [-1, 1]) for (let i = 0, want = Math.round(half * 2 * 22); i < want; i++) {
+      const s = rng.range(...HEDGE_SPRAY);
+      const y = s + ((i + rng.next()) / want) * (topAt(end < 0 ? 0 : len) - 1.6 * s), across = rng.range(-1, 1) * Math.max(0, half + HEDGE_OUT - s * 1.4);
+      n.set(end, rng.range(0, 0.45), rng.range(-0.35, 0.35)).normalize();
+      up.set(0, 1, 0).addScaledVector(n, -n.y).normalize().applyAxisAngle(n, rng.range(-3, 3));
+      right.crossVectors(up, n);
+      const [u0, v0, u1, v1] = LEAF_TILES[rng.chance(0.7) ? 3 : rng.int(0, 2)]!;
+      const k = pos.length / 3;
+      const light = (0.45 + 0.5 * Math.sqrt(Math.min(1, y / HEDGE_H))) * rng.range(0.7, 1.1);
+      for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        c.set(0, y, across).addScaledVector(right, p * s).addScaledVector(up, q * s);
+        const x = (end < 0 ? 0 : len) + Math.max(-0.2, Math.min(0.2, c.x));
+        pos.push(...(alongX ? [start + x, c.y, mid + c.z] : [mid + c.z, c.y, start + x]));
+        nrm.push(...(alongX ? [end * 0.8, 0.6, 0] : [0, 0.6, end * 0.8]));
+        uv.push(p < 0 ? u0 : u1, q < 0 ? v0 : v1);
+        col.push(light, light, light * 0.85);
+      }
+      (i % 2 ? idx : more).push(k, k + 1, k + 2, k, k + 2, k + 3, k, k + 2, k + 1, k, k + 3, k + 2);
+    }
     let set = 0;
     for (let tries = 0, want = Math.round(len * HEDGE_SPRAYS); set < want && tries < want * 12; tries++) {
       // Down the run in order, so that no metre goes without.
       const s = rng.range(...HEDGE_SPRAY);
       const a = Math.min(Math.max(((set + rng.next()) / want) * len, s * 1.3 - 0.15), len - s * 1.3 + 0.15);
-      const top = HEDGE_H - 0.06 + 0.17 * Math.sin(a * 0.9 + phase) + 0.1 * Math.sin(a * 2.3 + phase * 2);
+      const top = topAt(a);
       const over = rng.chance(0.34);
       const side = rng.chance(0.5) ? 1 : -1;
       const v = over ? 1 : rng.range(0.08, 0.95);
       // In a frame of its own: along the run, up, and out to `side`.
       const [y, out] = over ? [top - rng.range(0.2, 0.42), rng.range(0, half * 0.85)] : [v * (top - 0.25), half * rng.range(0.78, 1.05) - 0.25 * v * v];
-      n.set(rng.range(-0.55, 0.55), over ? rng.range(0.5, 1.1) : rng.range(-0.1, 0.6), over ? rng.range(-0.1, 1) : 1).normalize();
-      up.set(0, over ? 0.2 : 1, over ? 1 : 0).addScaledVector(n, -n.y * (over ? 0.2 : 1) - (over ? n.z : 0)).normalize().applyAxisAngle(n, rng.range(-1.3, 1.3));
+      n.set(rng.range(-0.55, 0.55), over ? rng.range(0.35, 0.8) : rng.range(-0.1, 0.6), over ? rng.range(0.3, 1) : 1).normalize();
+      up.set(0, over ? 0.2 : 1, over ? 1 : 0).addScaledVector(n, -n.y * (over ? 0.2 : 1) - (over ? n.z : 0)).normalize().applyAxisAngle(n, rng.range(-3, 3));
       right.crossVectors(up, n);
       const at: number[] = [];
       let fits = true;
@@ -790,10 +833,10 @@ function hedgeSprays(rng: Rng, rects: readonly Rect[]): THREE.BufferGeometry {
       }
       if (!fits) continue;
       set++;
-      const [u0, v0, u1, v1] = LEAF_TILES[rng.chance(0.45) ? 3 : rng.int(0, 2)]!;
+      const [u0, v0, u1, v1] = LEAF_TILES[rng.chance(0.7) ? 3 : rng.int(0, 2)]!;
       const uvs = [u0, v0, u1, v0, u1, v1, u0, v1];
       const kind = 0.5 + 0.5 * Math.sin(a * 0.31 + phase * 3) * Math.sin(a * 0.13 + phase);
-      const light = (0.5 + 0.5 * Math.sqrt(Math.min(1, y / HEDGE_H))) * rng.range(0.82, 1.16);
+      const light = (0.5 + 0.5 * Math.sqrt(Math.min(1, y / HEDGE_H))) * rng.range(0.7, 1.18);
       const k = pos.length / 3;
       for (let q = 0; q < 4; q++) {
         const [x, py, z] = [at[q * 3]!, at[q * 3 + 1]!, at[q * 3 + 2]! * side];

@@ -19,6 +19,7 @@ import {
 } from './characterPhysics';
 import { GameClock } from './clock';
 import { CombatSystem, GET_UP_GRACE } from './combat';
+import { Cover } from './cover';
 import { DriverAI, type DriverHost, type DriverPolicy } from './driver';
 import { Character, Helicopter, MAX_DENTS, Pickup, Projectile, Vehicle, type Appearance, type CharacterRole, type Dent } from './entities';
 import type { SimEvents } from './events';
@@ -33,6 +34,7 @@ import { BusSystem } from './buses';
 import { CEDAR_SEAT } from '../world/cedarLoop';
 import { StreetcarSystem } from './streetcars';
 import { CrowdSystem } from './crowd';
+import { Gunfight } from './gunfight';
 import { ShovedSystem } from './shoved';
 import { PanicSystem } from './panic';
 import { MissionSystem } from './missions/runner';
@@ -50,6 +52,7 @@ import './vehicleSystems';
 import './farm';
 import './farms';
 import './dryCreek';
+import './harbourPolice';
 import './payphone';
 import './ownCar';
 import './shops';
@@ -107,6 +110,8 @@ export interface StreetCrime {
   tempers: boolean;
   /** The pavements fill by what stands on them, the hour and the weather, and by where the player looks (sim/pavements.ts). */
   pavements: boolean;
+  /** Gunmen and officers fight from cover and in turns, players take cover and roll, hits show where they land (sim/gunfight.ts). */
+  gunfights: boolean;
 }
 
 const PHYSICS_STEP = 1 / 120;
@@ -149,6 +154,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
   /** The human players' seats; players[0] is the single-player one, which sim.player, sim.wanted etc. alias. */
   readonly players: PlayerSlot[] = [];
   readonly combat: CombatSystem;
+  readonly cover: Cover;
+  readonly gunfight: Gunfight;
   readonly police: PoliceSystem;
   readonly traffic: TrafficSystem;
   readonly peds: PedSystem;
@@ -194,7 +201,7 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.policeEnabled = opts.police ?? true;
     this.serviceVehicles = opts.serviceVehicles ?? false;
     const extras = opts.streetCrime ?? false;
-    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras, buses: extras, tempers: extras, pavements: extras };
+    this.streetCrime = { gangs: extras, roadblocks: extras, witnesses: extras, angryDrivers: extras, pickups: extras, panic: extras, pursuit: extras, crowd: extras, buses: extras, tempers: extras, pavements: extras, gunfights: extras };
     this.multiplayer = opts.multiplayer ?? false;
 
     // Start on the sidewalk a few steps from the safehouse door, facing the street.
@@ -208,6 +215,8 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
     this.players.push(new PlayerSlot(this, 0, hero));
 
     this.combat = new CombatSystem(this);
+    this.cover = new Cover(this);
+    this.gunfight = new Gunfight(this);
     this.police = new PoliceSystem(this);
     this.traffic = new TrafficSystem(this);
     this.peds = new PedSystem(this);
@@ -659,6 +668,10 @@ export class Sim implements VehiclePhysicsHost, CharacterPhysicsHost, DriverHost
 
   // ---------------------------------------------------------------------------
   // Physics host callbacks
+
+  get wet(): number {
+    return this.weather.state.wet;
+  }
 
   onVehicleImpact(v: Vehicle, other: Vehicle | null, deltaV: number, x: number, z: number, otherRammed = false, nx?: number, nz?: number): void {
     // Only the player driving into a car is his doing: a police car ramming him is not.

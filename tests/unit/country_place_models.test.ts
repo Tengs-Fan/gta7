@@ -11,7 +11,7 @@ import { CityView } from '../../src/render/city';
 import { HOLLISTER_PORCH } from '../../src/render/city/attractions';
 import { CountryView } from '../../src/render/country';
 import { farmFenceGeometry } from '../../src/render/country/farmModels';
-import { pineGeometry } from '../../src/render/country/pineModels';
+import { coniferGeometry } from '../../src/render/trees/conifers';
 import { FACADE_CELL, FACADE_ROWS, FACADE_TOP_SCALE, facadeWindowFit } from '../../src/render/textures';
 import { attractionOf } from '../../src/world/attractions';
 import { rectContains, type FacadeStyle } from '../../src/world/layout';
@@ -135,7 +135,7 @@ describe('the redrawn meshes', () => {
     const geos: Array<[string, THREE.BufferGeometry]> = [
       ...(['dry-creek', 'moonbeam-drive-in', 'farmsteads', 'lazy-q-ranch', 'lake-lomas', 'hedgerows'] as const).map((n): [string, THREE.BufferGeometry] => [n, mesh(view.group, n).geometry]),
       ['attractions', mesh(city.group, 'attractions').geometry],
-      ['pine', pineGeometry()],
+      ['conifer', coniferGeometry('spruce')],
       ['farm-fence', farmFenceGeometry()],
     ];
     for (const [name, g] of geos) {

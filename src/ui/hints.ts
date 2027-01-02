@@ -46,6 +46,9 @@ interface Rule {
   when(sim: ViewState, me: PlayerView, hints: HintSystem): boolean;
 }
 
+/** Hit a moment ago, on his feet with a gun in his hand. */
+const underFire = (me: PlayerView): boolean => me.character.state === 'normal' && me.character.hurtTimer > 0 && isGun(me.character.inventory.current) && !me.down;
+
 const RULES: readonly Rule[] = [
   // The rules that bite, each told once when it first matters (and, like the others, never over dialogue), none on a clock.
   {
@@ -121,6 +124,18 @@ const RULES: readonly Rule[] = [
     text: 'Right-click to aim, left-click to shoot. <kbd>R</kbd> reloads.',
     duration: 7,
     when: (_sim, me) => me.character.state === 'normal' && isGun(me.character.inventory.current) && !me.down,
+  },
+  {
+    id: 'cover',
+    text: 'Under fire, press <kbd>X</kbd> by a wall or a parked car to take cover. Right-click leans out to aim, left-click alone fires blind.',
+    duration: 8,
+    when: (_sim, me) => underFire(me) && !me.character.cover,
+  },
+  {
+    id: 'roll',
+    text: 'Move and press <kbd>Space</kbd> while aiming to roll: it throws off their aim.',
+    duration: 7,
+    when: (_sim, me) => underFire(me) && me.character.aimZoom,
   },
   {
     id: 'loan',

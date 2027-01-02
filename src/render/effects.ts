@@ -1761,11 +1761,37 @@ export class Effects {
     }
   }
 
-  /** A burst of light blue glass fragments from a smashed window. */
-  glassShards(x: number, y: number, z: number): void {
-    for (let i = 0; i < 16; i++) {
-      this.smoke.emit(x + this.r(-0.35, 0.35), y + this.r(0, 0.45), z + this.r(-0.35, 0.35), this.r(-3, 3), this.r(1.5, 4.5), this.r(-3, 3), this.r(0.5, 0.95), this.r(0.05, 0.09), 0.04, 0xe4f4ff, 0x9fc8e6, 0.95, 9, 0.6, this.r(-9, 9));
+  /** A burst of `n` light blue glass fragments from a smashed window or lamp, thrown on at (vx, vz). */
+  glassShards(x: number, y: number, z: number, n = 16, vx = 0, vz = 0): void {
+    for (let i = 0; i < n; i++) {
+      const on = this.r(0.4, 1.1);
+      this.smoke.emit(x + this.r(-0.35, 0.35), y + this.r(0, 0.45), z + this.r(-0.35, 0.35), vx * on + this.r(-3, 3), this.r(1.5, 4.5), vz * on + this.r(-3, 3), this.r(0.5, 0.95), this.r(0.03, 0.08), 0.03, 0xe4f4ff, 0x9fc8e6, 0.95, 9, 0.6, this.r(-9, 9));
     }
+  }
+
+  /**
+   * A vehicle's blow of `strength` m/s at (x, y, z): chips of its paint and broken trim fly on the way it was going, a flash
+   * of sparks where metal met metal, and dust knocked off both; as many as the blow was hard.
+   */
+  crash(v: Vehicle, x: number, y: number, z: number, strength: number): void {
+    const hard = Math.min(1, (strength - 4) / 20);
+    if (hard <= 0) return;
+    // (The sim has already taken the speed: what flies goes the way the car pushed, out past the contact.)
+    const dx = x - v.pos.x;
+    const dz = z - v.pos.z;
+    const d = Math.hypot(dx, dz);
+    const ox = d > 0.3 ? dx / d : 0;
+    const oz = d > 0.3 ? dz / d : 0;
+    const on = strength * 0.28;
+    for (let i = Math.round(8 + 34 * hard); i > 0; i--) {
+      const paint = this.r(0, 1) < 0.45;
+      const k = this.r(-0.5, 1);
+      const color = paint ? v.color : 0x1b1c1e;
+      const size = this.r(0.05, 0.15);
+      this.smoke.emit(x + this.r(-0.3, 0.3), y + this.r(-0.2, 0.35), z + this.r(-0.3, 0.3), v.vel.x * 0.5 + ox * on * k + this.r(-2.5, 2.5), this.r(1.5, 3.5 + 3 * hard), v.vel.z * 0.5 + oz * on * k + this.r(-2.5, 2.5), this.r(0.6, 1.1), size, size, color, color, 1, 11, 0.4, this.r(-14, 14));
+    }
+    if (strength > 7) this.sparks(x, y - 0.1, z, Math.round(22 * hard), v.vel.x * 0.5 + ox * 2, v.vel.z * 0.5 + oz * 2);
+    this.puffs.burst(x, y, z, this.groundAt(x, y, z));
   }
 
   /**
@@ -1774,7 +1800,7 @@ export class Effects {
    * and back towards the car (never into the obstacle) on top of the car's own velocity, then bounce and settle.
    */
   shedParts(v: Vehicle, x: number, y: number, z: number, strength: number, ground: (x: number, z: number) => number, panels = true): void {
-    const n = Math.max(1, Math.min(3, 1 + Math.floor((strength - 20) / 8)));
+    const n = Math.max(1, Math.min(3, 1 + Math.floor((strength - 16) / 7)));
     const fx = Math.sin(v.heading);
     const fz = Math.cos(v.heading);
     const dx = x - v.pos.x;
@@ -1832,8 +1858,8 @@ export class Effects {
     }
   }
 
-  tireSmoke(x: number, y: number, z: number): void {
-    this.puffs.tyre(x, y, z, this.world);
+  tireSmoke(x: number, y: number, z: number, hard = 0.5, vx = 0, vz = 0): void {
+    this.puffs.tyre(x, y, z, this.world, hard, vx, vz);
   }
 
   /** The lit end of a cigarette for this frame, brighter as he draws on it (0..1). */

@@ -46,6 +46,7 @@ import { buildBridge } from './bridge';
 import { buildWestPlaza } from './westPlaza';
 import { buildServiceBays } from './serviceBays';
 import { buildHarbour } from './harbour';
+import { buildStreetPieces } from './streetPieces';
 import { buildClubhouse } from './paddlers';
 import type { DialMark } from '../../audio/radio';
 import { buildMeridian } from './meridian';
@@ -122,6 +123,7 @@ export class CountryView {
   private flowerRing: FlowerRing = FLOWER_RING.high;
   private vergeRing: number = VERGE_RING.high;
   private cragRing: number = CRAG_RING.high;
+  private tier: QualityTier = 'high';
   farms!: FarmsView;
   fields!: FieldsView;
   /** The crows, the dairy's dog, the crop-duster, the combine and the balloon: the renderer drives it each frame (life/index.ts). */
@@ -192,6 +194,10 @@ export class CountryView {
     if (world.layout.plan.name === 'lakefront') {
       const wall = city.materials.facadeWalls.length, sheet = city.kitTextures.length;
       buildHarbour(this);
+      if (!this.software) {
+        const pieces = buildStreetPieces(this, world.streetFurniture);
+        this.animated.push((_night, _time, _sim, cam) => pieces(cam.x, cam.z, this.tier));
+      }
       this.animated.push(buildClubhouse(this));
       yield 0.43;
       this.animated.push(buildMeridian(this));
@@ -305,6 +311,7 @@ export class CountryView {
     setLandTier(this.land, tier === 'high');
     this.life.setTier(tier);
     this.meadow.setTier(tier);
+    this.tier = tier === 'software' ? 'low' : tier;
     this.flowerRing = FLOWER_RING[tier];
     this.vergeRing = VERGE_RING[tier];
     this.cragRing = CRAG_RING[tier];

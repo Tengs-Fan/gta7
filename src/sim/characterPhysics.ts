@@ -45,6 +45,10 @@ export interface CharacterPhysicsHost {
 export const NPC_PUSH = 30;
 /** What stops someone reeling back from a blow: a step or so of it. */
 export const STAGGER_PUSH = 6;
+/** Shot in the leg he goes at this share of his pace. */
+const LIMP = 0.55;
+/** The gun up over his cover, or round it, in a seventh of a second. */
+const BLIND_RATE = 7;
 /** Down into a crouch, and up out of it, in a fifth of a second. */
 const CROUCH_RATE = 5;
 /** Stepping in to strike (Character.strikeTimer). */
@@ -72,6 +76,8 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   if (c.removed) return;
   if (c.state === 'inVehicle' || c.state === 'inFlight' || c.state === 'entering') {
     c.crouch = 0;
+    c.cover = 0;
+    c.blind = 0;
     return;
   }
   const world = host.world;
@@ -81,8 +87,9 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
 
   if (controllable) {
     const top = c.staggerTimer > 0 && !c.isPlayer ? 0 : c.state === 'swimming' ? Math.min(c.moveSpeed, c.isPlayer ? SWIM_SPEED : NPC_SWIM_SPEED) : c.moveSpeed;
-    const tx = c.moveX * top;
-    const tz = c.moveZ * top;
+    const gait = c.limp > 0 ? LIMP : 1;
+    const tx = c.moveX * top * gait;
+    const tz = c.moveZ * top * gait;
     const accel = c.state === 'swimming' ? 7 : !c.onGround ? 7 : c.role === 'player' ? playerPush(c, tx, tz) : c.staggerTimer > 0 ? STAGGER_PUSH : NPC_PUSH;
     const dvx = tx - c.vel.x;
     const dvz = tz - c.vel.z;
@@ -108,6 +115,10 @@ export function stepCharacter(c: Character, dt: number, host: CharacterPhysicsHo
   if (down) slip(c.vel, down, slid, dt);
   c.wantJump = false;
   c.crouch = moveTowards(c.crouch, c.crouching && c.state === 'normal' && c.onGround ? 1 : 0, CROUCH_RATE * dt);
+
+  if (c.blindTimer > 0) c.blindTimer -= dt;
+  if (c.limp > 0) c.limp -= dt;
+  c.blind = moveTowards(c.blind, c.cover && c.blindTimer > 0 && c.state === 'normal' ? 1 : 0, BLIND_RATE * dt);
 
   const oldX = c.pos.x;
   const oldZ = c.pos.z;

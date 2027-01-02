@@ -53,7 +53,8 @@ To play with friends on your network, run the optional multiplayer server (see [
 | Sprint (on foot) | Shift | A |
 | Walk (on foot, hold) | Z | left stick |
 | Crouch (on foot) | C | L3 |
-| Jump (on foot) | Space | X |
+| Take cover behind a wall, a crate or a parked car, or leave it (on foot); aim to lean out, shoot without aiming to fire blind | X | D-pad left |
+| Jump, or roll while aiming (on foot) | Space | X |
 | Shoot / punch / throw (on foot) | Left click | RT |
 | Aim, or the throwing arc for grenades and molotovs, or the sniper scope (on foot) | Right click | LT |
 | Scope zoom (sniper rifle, while aiming) | Mouse wheel (Q zooms back out) | LB / RB |
@@ -162,6 +163,7 @@ To play with friends on your network, run the optional multiplayer server (see [
   For **Opal Plunge**, stand by the diving emblem in the parking bay and press T in single player. Run north across the bridge, jump off the falls, swim between both pairs of red-and-white buoys and climb back to the start. Finish in 3:00 for bronze, 2:20 for silver or 2:00 for gold. Improving your medal pays the difference up to $1,500. The course appears on your radar during the run. Pause with Esc and choose Stats to see your personal best.
   For the High Country set, photograph the ram, either end of Cathedral Reach from inside the sea cave, the Kestrel Sky Tram and the northern lights. On the tram, V gives a view from outside the cabin. For the lights, try the summit telescope on a clear night after talking to June at the lodge.
 - **Cedar Harbour.** Take Maple Causeway or Southgate Bridge west out of Saint-Azur and follow the green Cedar Harbour signs. Take Coyote Pass Road through the ridge and follow Valley Loop around the vineyard to its west side. Turn west on Pacific Way, follow the six bends over the Crown Range and cross the green suspension bridge into town. The public market is on the right just before Seawall Drive. Stop a car or bike by the truck sign and press T to deliver produce to Les Collines Valley, Dry Creek and East Elm Kitchen. The deliveries count toward the Azur Express courier run.
+  The streets are as busy as Saint-Azur's by day: shops and cafe tables along Cedar, Inlet and Pender streets, most people at the two markets and along the water, and a thin crowd late at night.
   Save by the West End Hotel doors on Marine Parade across from the boardwalk. Autosaves from the harbour and Raven Head also put you here when you continue.
   At Cedar Pier, walk out to the anchor at the far end. Press F to board the Muskie speedboat. The anchor on the map disappears while the berth is empty.
   Cars park beside the hotel, south of Fir Street Fuel and in the two alleys off Cedar Street just north of the old quays.
@@ -361,7 +363,10 @@ To play with friends on your network, run the optional multiplayer server (see [
   With speed it drops, draws back and its lens opens; it falls behind as you pull away, closes up as you brake, knocks over kerbs and in crashes, and passes under shop awnings instead of through them.
   Look round with the mouse or stick and the view is yours for two seconds after you let go, or for as long as you stand still, before it swings back behind.
   Above 90 km/h the edges of the frame streak (not on Low, nor with Camera shake off).
-  Arcade handling with handbrake drifts, a slip of a few degrees in fast corners and crashes that throw and spin what they hit, skid marks and tire smoke, and the body rocks on its springs over curbs and bumps and rolls with the slope on Hillcrest Green's hill; cars dent, lose their lamps, crack and drop their glass pane by pane, hang and shed bumpers, bonnets and boot lids, are scraped to the metal along walls they spark on, gather dust and mud off the roads until rain or a respray cleans them, catch fire when they land on their roof and blow up, and you can see who is inside through the glass.
+  Your car's tyres let go a little at a time: it runs wide when you turn in too hard, the handbrake or a strong engine swings the tail out, full throttle with the key held in holds the slide and the other key catches it; rain takes about a seventh of the grip.
+  The body dives, squats and rolls on its springs, is squashed by a landing and rocks over curbs and rough ground, and your passengers are thrown about with it.
+  A crash throws and spins both cars by where they met, and sends off chips of paint, sparks, glass and dust by how hard it was; all four tyres mark the road and smoke as they slide.
+  Cars dent, lose their lamps, crack and drop their glass pane by pane, hang and shed bumpers, bonnets and boot lids, are scraped to the metal along walls they spark on, gather dust and mud off the roads until rain or a respray cleans them, catch fire when they land on their roof and blow up, and you can see who is inside through the glass.
   A bike you run into is knocked about and may lose its rider, but a bump at town speeds no longer sets it alight (a scooter at the tail of a queue used to burn from a 29 km/h bump and blow up under your bonnet); it takes a blow of well over 60 km/h to finish one off.
   Headlights come on by themselves in the dark (and under dark skies), and L, or B on a gamepad, switches a vehicle's lamps on or off: on by day they show as running lights, and each vehicle keeps its switch when you get out and back in.
   At night headlights light the road ahead the way a lamp does, adding the same light to a dark county road and to lamp-lit asphalt, so a car's beam under a street lamp reads as lit road, not as a light shining at you.
@@ -386,12 +391,19 @@ To play with friends on your network, run the optional multiplayer server (see [
   With fists, a bat or a knife you step in on whoever is within three metres ahead of you, and a blow sends them reeling for over half a second, so the next one lands too; a press during a blow is the next blow.
   Two or three blows in a row floor someone, fewer with a run behind the first.
   Some people push and hit back, some cower, and most run once they have their feet under them; hold aim with your fists to block what comes from ahead.
-  In a gunfight the police and the gangs crouch now and then, and to reload.
+  In a gunfight the police and the gangs work from cover: behind parked cars, their own cruisers and the corners of buildings, a few of them taking aim while the others fire over the top, move up, go round your side, reload or fall back hurt, and they call out to each other as they do.
+  Their aim settles on you while you stand still in the open, and running, rolling, cover and a hit throw it off.
+  **Take cover** with X beside a wall or a car: aim to lean out or come up, fire without aiming to shoot blind over the top or round the end, and press X again, sprint or walk away to leave.
+  Jump while you aim and move to **roll**.
+  A hit shows where it landed: a shot arm drops, a shot leg gives way and limps for a while, a shotgun up close throws a man down.
   Body armor, jab-jab-hook punch combos, drive-bys with the pistol or SMG, and explosions that throw people and cars and set off damaged or light cars nearby.
   The dead drop their cash, and the police helicopter can be shot down.
 - **Wanted level.** Five stars.
   Crimes like carjacking, assault and gunfire count only when the police see them, and so does killing a gang member or an armed mission guard, while murdering anyone else, attacks on the police and explosions are always reported.
-  Patrol cars, pursuit units that from two stars cut you off from ahead and shoot from their windows, SWAT Riot Vans from four stars, and a helicopter from three that loses you behind buildings and at night sees little beyond its spotlight.
+  Patrol cars, pursuit units that from two stars cut you off from ahead and shoot from their windows, SWAT Riot Vans from four stars, and a helicopter from three that loses you behind buildings, under bridges and roofs, and at night sees little beyond its spotlight.
+  From three stars the harbour police come after you on the water.
+  When they lose you, officers on foot search in pairs from where you were last seen, alleys and corners first; the search area is on the radar.
+  They look for the clothes and the car they saw: in others, an officer has to come close and look twice, and longer if you walk on calmly with empty hands or drive like everybody else.
   On the city's bent streets a unit is sent by the drive it has before it, not by the straight distance: out of your sight, usually 170 to 280 m by road, so the first officer is with you after about 12 seconds in the median.
   Officers arrest you when they reach you on foot while you are not running, or beside your car once it has stopped, and from two stars they shoot on sight (at any level once you attack one of them); a DISPATCH line on the HUD narrates the chase.
   Stop the car and keep your gun down, and they hold their fire: two come up to its doors, the rest cover them from behind their own, and a few seconds later you are BUSTED.
@@ -604,7 +616,7 @@ The map's legend toggles are remembered with the settings.
 | FPS cap | 30, 60, Unlimited | Unlimited |
 | FPS monitor (average delivered FPS and 95th percentile frame time over two seconds of play) | On / Off | Off |
 | Subtitle size | Small, Normal, Large | Normal |
-| Camera shake (off: also no speed rumble, no kerb knocks, no lean in turns and no speed blur) | On / Off | On |
+| Camera shake (off: also no speed rumble, no kerb knocks, no shake on rough ground, no lean in turns and no speed blur) | On / Off | On |
 | Reduced motion (the driving camera stays close behind: no swing in turns, no surge, no widening lens; in-person scenes hold still) | On / Off | the system's setting |
 | Key bindings | rebind any keyboard action (a key another action uses is refused, naming it; arrows, Esc, Enter, Backspace, right Shift, number keys and +/- keep their jobs); RESET TO DEFAULTS | |
 | DELETE SAVE | deletes one slot, asks first | |
@@ -678,7 +690,7 @@ All of these are minor; the most noticeable come first.
 - Story missions, cheats, saving and shops are single player only; properties, Lou's export board and the phone's cab are single-player features too.
 - In Les Collines County, tipping cows, the scarecrows' set and the payphone are single player only: in multiplayer E beside a cow does nothing, a knocked-down scarecrow counts for nobody (a cow a car hits still goes over and gets up at dawn), and the payphone never rings.
 - Your own movement and driving are predicted on your machine. On a slow or lossy link (a few hundred milliseconds of lag, or lost packets) the server's answer can differ from the prediction, and your character or car is eased back, or jumps when it is more than 3 m off; other players and the traffic are drawn about 0.1 s behind the server and can stutter when snapshots are lost. Play on a LAN or a nearby server.
-- If you host a room, rebuild the server and refresh the clients together for protocol 29. Both ends need the new streets, collision map, drivetrain and fuel values.
+- If you host a room, rebuild the server and refresh the clients together for protocol 30. Both ends need the new streets, collision map, drivetrain and fuel values.
 - A page that the game server did not serve (`npm run dev`, `npm run preview`, the GitHub Pages build) looks for the server on its own host at port 4210 with `?mp=1`, and the MULTIPLAYER screen suggests `ws://localhost:4210`; for any other server, type its address or add `&server=<host>:<port>`.
 - An `https://` page (such as the GitHub Pages build) can only reach a `wss://` server or `ws://localhost`; playing over the internet needs your own hosting behind a TLS proxy (see [docs/multiplayer.md](docs/multiplayer.md)).
 - The Docker image has not been built or run (Docker was not available where it was written).

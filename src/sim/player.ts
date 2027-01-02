@@ -11,6 +11,7 @@ import { driveEnergy } from './energy';
 import { BUS_DOOR } from './streetLife';
 import type { PlayerInput } from './input';
 import { lampDarkness, lampsLit, switchFor } from './lamps';
+import { PlayerCover } from './playerCover';
 import type { PlayerSlot } from './playerSlot';
 import type { Sim } from './sim';
 import { isGun, isTrailer, STREETCAR_DOORS, WEAPONS, weaponForKey } from './specs';
@@ -49,6 +50,8 @@ export class PlayerController {
   private wasFlying = false;
   /** Current point-blank aim convergence: how far (rad) the aim is turned from the camera ray's yaw. */
   private converge = 0;
+  /** His cover and his roll (playerCover.ts). */
+  readonly cover: PlayerCover;
   /** Last vehicle the player entered (for mission checks). */
   lastVehicle: Vehicle | null = null;
   /** Keyboard steering wheel position before the high-speed authority cut (see steerFor). */
@@ -60,6 +63,7 @@ export class PlayerController {
   constructor(private readonly sim: Sim, readonly p: PlayerSlot) {
     this.lastX = p.character.pos.x;
     this.lastZ = p.character.pos.z;
+    this.cover = new PlayerCover(sim);
   }
 
   update(dt: number, input: PlayerInput): void {
@@ -175,7 +179,11 @@ export class PlayerController {
     p.aimYaw = aimYaw;
     p.aimPitch = Math.asin(clamp(input.aimDir.y, -1, 1));
     const foe = swimming ? null : sim.combat.foe(p);
-    if (foe) {
+    const rolls = this.cover.roll(p, input, dx, dz, m, dt);
+    // (In cover playerCover.ts moves him and turns him.)
+    if (rolls || this.cover.update(p, input, dx, dz, m, dt)) {
+      if (input.jump) input = { ...input, jump: false };
+    } else if (foe) {
       p.heading = moveAngleTowards(p.heading, Math.atan2(foe.pos.x - p.pos.x, foe.pos.z - p.pos.z), 20 * dt);
       sim.combat.stepIn(p, foe, dt);
     } else if (p.aiming || p.punchTimer > 0) p.heading = moveAngleTowards(p.heading, aimYaw, 16 * dt);
@@ -196,7 +204,8 @@ export class PlayerController {
         if (input.prevWeapon) p.inventory.cycle(-1);
       }
       if (input.reload) sim.combat.startReload(p);
-      if (firing) sim.combat.playerFire(p, input, false);
+      // (Blind, once the gun is out over his cover.)
+      if (firing && !rolls && (!p.cover || p.aimZoom || p.blind > 0.9 || !gun)) sim.combat.playerFire(p, input, false);
     }
 
     // Swimming, he can only climb into a boat.

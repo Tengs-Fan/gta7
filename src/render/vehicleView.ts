@@ -34,6 +34,7 @@ import { asWornPaint, carWear, dirtTints, setWear, wearOf, wearUniforms, type Ca
 import { doorKit, dropView, viewOf, without, type DoorKit, type DoorPlace } from './carDoors';
 import { BUS_SLIDE } from './busDoors';
 import { DUAL_OFFSET, DUAL_REAR, gearPieces, gearReplaced, hasDetail, hasGearDetail, ownGear, paintedRim, rimGeometry, routeOf, STREETCAR_SIGN, CEDAR_SIGN, routeTexture, SWAT_BAR, serviceBody, serviceGlass, serviceKit, serviceProfile, type GearPiece, type GearRole } from './vehicleService';
+import { BodyLean, type LeanLimits } from './bodyLean';
 import type { Suspension } from './suspension';
 import { PART_LAYER, SHADOW_LAYER, type VehiclePartBatches } from './vehicleBatches';
 
@@ -2335,9 +2336,9 @@ export class VehicleView {
   private readonly qPlanted = new THREE.Quaternion();
   private readonly qSteer = new THREE.Quaternion();
   private readonly yAxis = new THREE.Vector3(0, 1, 0);
-  private leanX = 0;
-  private leanZ = 0;
-  private lastSpeed = 0;
+  /** The body on its springs under acceleration, braking, turns and blows (bodyLean.ts). */
+  private readonly lean = new BodyLean();
+  private readonly leanLimits: LeanLimits;
   private burnt = false;
   /** Wheel rotation, accumulated from this view's own wheel radius. */
   private spin = 0;
@@ -2419,6 +2420,7 @@ export class VehicleView {
     this.track = wheelTrack(kind);
     this.room = leanRoom(kind);
     this.noseRoom = Math.max(NOSE_DROP, a.prof.body[0]![1] - BEVEL - NOSE_CLEAR) / (s.length / 2);
+    this.leanLimits = { axle: this.axle, track: this.track, room: this.room, nose: this.noseRoom };
     this.leanAxis = new THREE.Vector3(0, 2 * a.prof.wheelR, 0);
     // The lamp lenses' places (the near version draws them in its fittings; these meshes stand for them in the part
     // batches, in the light glows and in tests). Each has a material of its own: its colour, glow and finish go into the
@@ -2650,10 +2652,9 @@ export class VehicleView {
     this.restoreShape();
     this.setBurnt(false);
     this.color = -1;
-    this.leanX = 0;
-    this.leanZ = 0;
+    this.lean.reset(v);
     this.suspension?.reset();
-    this.lastSpeed = v.forwardSpeed;
+    this.susX = this.susZ = this.susUp = 0;
     this.spin = 0;
     this.wreckRoll = (Math.imul(v.id, 0x9e3779b1) >>> 16) & 1 ? WRECK_ROLL : -WRECK_ROLL;
     this.vehicle = v;
@@ -3447,7 +3448,7 @@ export class VehicleView {
    * Places the body where the vehicle is (heading, pitch, roll, a wreck's sag) with its lean on its springs as it is, and
    * the shade under it.
    */
-  private place(v: Vehicle, sus: { rotX: number; rotZ: number } | null): void {
+  private place(v: Vehicle, sus: { rotX: number; rotZ: number; heave: number } | null): void {
     const onGround = !v.airborne && !v.inWater;
     const upright = this.burnt ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
     const bodyRoll = v.roll + this.wreckRoll * upright;
@@ -3463,18 +3464,36 @@ export class VehicleView {
     if (sus) {
       this.susX = sus.rotX;
       this.susZ = sus.rotZ;
+      this.susUp = sus.heave;
     }
-    rot.set(-v.pitch + this.leanX + this.susX, v.heading, bodyRoll + this.leanZ + this.susZ);
+    const springs = this.lean;
+    rot.set(-v.pitch + springs.x + this.susX, v.heading, bodyRoll + springs.z + this.susZ);
     this.qBody.setFromEuler(rot);
     const lean = this.leanAxis;
     const a = this.centre.copy(lean).applyQuaternion(this.qPlanted);
     const b = this.leanTmp.copy(lean).applyQuaternion(this.qBody);
-    this.group.position.set(px + a.x - b.x, py + a.y - b.y, pz + a.z - b.z);
+    // Up and down on its springs, no further down onto its tyres than what its lean leaves of their room.
+    const drop = this.axle * Math.abs(springs.x) + this.track * Math.abs(springs.z);
+    this.bodyUp = Math.max(springs.lift + this.susUp, drop - this.room);
+    this.group.position.set(px + a.x - b.x, py + a.y - b.y + this.bodyUp, pz + a.z - b.z);
     this.group.updateMatrix();
+  }
+  private bodyUp = 0;
+  /** How its riders are thrown about by what it does (rad, as the body's own lean): forward under the brakes, outward in a turn. */
+  get throwX(): number {
+    return clamp(this.lean.x * 2.2, -0.12, 0.3);
+  }
+  get throwZ(): number {
+    return clamp(this.lean.z * 1.5, -0.2, 0.2);
+  }
+  /** How far the body stands over its place on level springs (m). */
+  get bodyRise(): number {
+    return this.bodyUp;
   }
   /** The springs' last turn of the body (suspension.ts), kept for the frames place() runs without them. */
   private susX = 0;
   private susZ = 0;
+  private susUp = 0;
 
   /** Lean, springs, wheels and lamps: what a car in view or near shows of its motion and its lamps. */
   private animate(v: Vehicle, dt: number, time: number, night: number, glow: boolean): void {
@@ -3485,28 +3504,8 @@ export class VehicleView {
       w.pose(this.wear, model.panels, time, v.forwardSpeed, model.bottom);
       this.posed = w.open;
     }
-    // Body lean from acceleration and cornering, scaled per vehicle class, and never so far that a wheel arch comes
-    // down onto a tyre (long and tall vehicles reach that sooner).
-    const acc = dt > 0 ? (v.forwardSpeed - this.lastSpeed) / dt : 0;
-    this.lastSpeed = v.forwardSpeed;
-    const lat = v.angVel * v.forwardSpeed;
+    this.lean.update(v, dt, this.leanLimits);
     const onGround = !v.airborne && !v.inWater;
-    const pg = s.pitchGain;
-    const rg = s.rollGain;
-    // +rotation.x dips the nose (local +Z) and +rotation.z lifts local +X, the left side:
-    // squat under acceleration, dive under braking, roll away from the turn centre.
-    let pitch = clamp(-acc * 0.006 * pg, -0.07 * pg, 0.07 * pg);
-    let roll = clamp(lat * 0.006 * rg, -0.09 * rg, 0.09 * rg);
-    // Diving and rolling both bring a corner's wheel arch down onto its tyre: together they share the class's room.
-    const drop = this.axle * Math.abs(pitch) + this.track * Math.abs(roll);
-    if (drop > this.room) {
-      pitch *= this.room / drop;
-      roll *= this.room / drop;
-    }
-    // A long overhang (the bus's, ahead of its axle) keeps its nose and tail off the road as the body pitches.
-    pitch = clamp(pitch, -this.noseRoom, this.noseRoom);
-    this.leanX = damp(this.leanX, onGround ? pitch : 0, 8, dt);
-    this.leanZ = damp(this.leanZ, onGround ? roll : 0, 8, dt);
     // The shade under the car lies on the road, square to the ground it stands on, and goes as it lifts off or rolls over.
     const flat = onGround ? Math.max(0, Math.cos(v.roll)) * Math.max(0, Math.cos(v.pitch)) : 0;
     this.underLevel = this.underLevel < 0 ? flat : damp(this.underLevel, flat, 10, dt);
@@ -3526,6 +3525,7 @@ export class VehicleView {
     if (Math.abs(this.spin) > 1e4) this.spin %= Math.PI * 2;
     for (const w of this.wheels) {
       w.pivot.position.copy(w.base).sub(lean).applyQuaternion(undo).add(lean);
+      w.pivot.position.y += Math.min(this.suspension?.wheels[w.flat] ?? 0, this.bodyUp + this.room) - this.bodyUp;
       w.pivot.quaternion.copy(undo);
       if (w.front) w.pivot.quaternion.multiply(this.qSteer.setFromAxisAngle(this.yAxis, steerAngle));
       const spin = (this.spin * this.kindAssets.prof.wheelR) / w.r;
@@ -3616,7 +3616,7 @@ interface OpenDoors {
 }
 
 /** A body with no springs to turn it (tests, without a world to read). */
-const NO_SPRINGS = { rotX: 0, rotZ: 0 } as const;
+const NO_SPRINGS = { rotX: 0, rotZ: 0, heave: 0 } as const;
 
 /** Whether a dent reaches into a geometry's bounding box. */
 function reaches(d: DentLike, g: THREE.BufferGeometry): boolean {

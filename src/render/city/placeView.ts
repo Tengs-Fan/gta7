@@ -654,7 +654,7 @@ export class PlaceViews {
 
   /** The room as its own gloss sees it: six small pictures, once (larger where a looking glass hangs). */
   private reflect(v: View, renderer: THREE.WebGLRenderer): void {
-    const target = new THREE.WebGLCubeRenderTarget(v.place.spec.kind === 'clothes' ? 512 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    const target = this.cubes.get(v) ?? new THREE.WebGLCubeRenderTarget(v.place.spec.kind === 'clothes' ? 512 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const cam = new THREE.CubeCamera(0.05, 30, target);
     cam.position.copy(v.eye);
     const scene = new THREE.Scene();
@@ -748,6 +748,15 @@ export class PlaceViews {
         if (b.w > 0) frame.roomLight.x += c.r * b.w * 0.05, frame.roomLight.y += c.g * b.w * 0.05, frame.roomLight.z += c.b * b.w * 0.05;
       });
     } else frame.roomLight.set(0, 0, 0);
+  }
+
+  /** The graphics card lost the rooms' pictures, which are drawn only once: each again when next near. */
+  contextRestored(): void {
+    for (const v of this.views) {
+      v.u.uMirror.value = 0;
+      // (A picture cannot be read while it is drawn.)
+      v.u.uRoomCube.value = null;
+    }
   }
 
   dispose(): void {

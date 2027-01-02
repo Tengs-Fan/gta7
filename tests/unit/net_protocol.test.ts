@@ -37,7 +37,7 @@ function character(id: number): CharacterUpdate {
   return {
     id,
     motion: { x: MAXPOS, y: 0, z: -0.01, vx: -3.3, vy: -59.5, vz: 7.4, heading: 6.28, speed: Math.hypot(-3.3, 7.4), animPhase: 3.14, onGround: false },
-    status: { state: 'swimming', vehicle: 0, seat: 3, health: 99.5, armor: 37.25, cower: true, sit: 51 / 255, phoning: true, act: 'film', shopAct: 2, crouch: 102 / 255 },
+    status: { state: 'swimming', vehicle: 0, seat: 3, health: 99.5, armor: 37.25, cower: true, sit: 51 / 255, phoning: true, act: 'film', shopAct: 2, crouch: 102 / 255, cover: 2, coverSide: -1, coverYaw: 0.3, blind: 51 / 255, rollTimer: 0 },
     combat: { weapon: 'rocket', reloadWeapon: null, aiming: true, aimZoom: false, aimPitch: -1.2, aimYaw: 0.3, punchTimer: 0.38, shotTimer: 65.535, reloadTimer: 0, meleeCombo: 2 },
     rare: { role: 'swat', appearance: { skin: 0xf1c27d, shirt: 0, pants: 0x1a1a1a, hair: 0xffffff, hat: 0, height: 1.0625, build: 0.88 }, maxHealth: 150 },
   };
@@ -121,7 +121,7 @@ const SAMPLES: { [K in MessageType]: Array<MessageOf<K>> } = {
 // --- tolerance-aware comparison -------------------------------------------------
 
 const POS_KEYS = new Set(['x', 'y', 'z', 'spotX', 'spotZ', 'lx', 'ly', 'lz']);
-const ANGLE_KEYS = new Set(['heading', 'rotor', 'animPhase', 'cameraYaw', 'pitch', 'roll', 'aimPitch', 'aimYaw']);
+const ANGLE_KEYS = new Set(['heading', 'rotor', 'animPhase', 'cameraYaw', 'pitch', 'roll', 'aimPitch', 'aimYaw', 'coverYaw', 'rollYaw']);
 const VEL_KEYS = new Set(['vx', 'vy', 'vz']);
 /** Derived on decoding from the quantized velocity and heading. */
 const DERIVED_KEYS = new Set(['speed', 'forwardSpeed']);

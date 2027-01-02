@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CityView } from '../../src/render/city';
 import { CountryView } from '../../src/render/country';
-import { farmhouseFront, porchRect } from '../../src/render/country/farms';
+import { farmhouseFront, HEDGE_SHOT, porchRect } from '../../src/render/country/farms';
 import { dogRun } from '../../src/render/country/life/dog';
 import { crowSites } from '../../src/render/country/life/flocks';
 import { HEDGE_H } from '../../src/world/country/farms';
@@ -116,7 +116,7 @@ describe('the hedgerows, drawn', () => {
     for (const pos of [...meshes('hedgerows'), ...meshes('hedge-leaves')].map((m) => m.geometry.getAttribute('position'))) for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      expect(pos.getY(i)).toBeLessThanOrEqual(HEDGE_H + 0.25);
+      expect(pos.getY(i)).toBeLessThanOrEqual(HEDGE_H + HEDGE_SHOT);
       // Up to a tenth thicker than the collider, a fifth of a metre past its ends.
       const near = rects.some((h) => {
         const alongX = h.maxX - h.minX > h.maxZ - h.minZ;

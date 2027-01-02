@@ -246,9 +246,8 @@ describe('Tideglass courtyard lighting', () => {
     expect(grass).not.toBe(view.land[0]);
     expect(grass.defines).toHaveProperty('GTA7_OPEN_COUNTRY');
     expect(samplers(grass)).toEqual(samplers(view.land[0]!));
-    for (const name of ['inlet-pavements', 'inlet-trim']) {
-      expect(samplers(mat(name))).toEqual(samplers(mat('inlet-base')));
-    }
+    expect(samplers(mat('inlet-trim'))).toEqual(samplers(mat('inlet-base')));
+    expect(samplers(mat('inlet-pavements'))).toEqual(samplers(mat('cedar-pavements')));
   });
 });
 

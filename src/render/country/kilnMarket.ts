@@ -9,14 +9,15 @@ import { prism } from '../city/rooftops';
 import { GeoBuilder, scaleRgb, type RGB } from '../geo';
 import { block, strut, texel } from '../setPieceModels';
 import type { CreekSigns } from './creekSigns';
+import { weathered } from './westFronts';
 import type { CountryView } from './index';
 import { boxC, face, tri, type V } from './parts';
 
 const WHITE: RGB = [1, 1, 1];
 const CREAM: RGB = [0.95, 0.832, 0.611];
 const IRON: RGB = [0.041, 0.074, 0.079];
-const RED: RGB = [0.62, 0.083, 0.027];
-const CEDAR: RGB = [0.408, 0.223, 0.112];
+const RED = weathered([0.62, 0.083, 0.027], 0.75);
+const CEDAR: RGB = [0.3, 0.19, 0.115];
 const CHAR: RGB = [0.17, 0.082, 0.031];
 const UP: V = [0, 1, 0];
 const UV = texel(0, 0);

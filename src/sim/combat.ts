@@ -7,6 +7,7 @@ import { WATER_Y } from '../world/constants';
 import { hashInts } from '../world/layout';
 import { riseAt } from '../world/terrain';
 import { makeBrain } from './brains';
+import { rayVehicle } from './carShape';
 import type { CharState, Character, Vehicle } from './entities';
 import { Projectile } from './entities';
 import type { HitKind } from './events';
@@ -28,6 +29,8 @@ export type DamageKind = 'bullet' | 'melee' | 'explosion' | 'vehicle' | 'fall' |
  * torso (see LIE_HIP); everyone else is all body.
  */
 export type HitZone = 'head' | 'body';
+/** Where on him a round hit, for how he takes it. */
+export type HitPart = 'head' | 'torso' | 'arm' | 'leg';
 
 const hit = makeRayHit();
 /** Scratch hit of the muzzle wall check (muzzleWall); read by the trigger pull that asked. */
@@ -115,6 +118,18 @@ const SIT_TOP = 0.83;
 const SIT_FWD = 0.07;
 const SIT_R = 0.2;
 /** Rocket launch speed (m/s); a rocket self-destructs once it has flown the launcher's range. */
+/** How far off (rad) a round fired blind over cover goes, besides what the gun does. */
+const BLIND_SPREAD = 0.05;
+/**
+ * What a round does to a man on his feet besides the harm (with sim.streetCrime.gunfights): he reels for so long (s) by where it
+ * hit him, not again before FLINCH_GAP is over; one in the leg makes him limp; a blast that takes this share of him at once
+ * knocks him down.
+ */
+const FLINCH: Readonly<Record<HitPart, number>> = { head: 0.5, torso: 0.28, arm: 0.4, leg: 0.6 };
+const FLINCH_GAP = 1.3;
+const LIMPS = 7;
+const FLOORED = 0.42;
+
 const ROCKET_SPEED = 58;
 const ROCKET_LIFE = WEAPONS.rocket.range / ROCKET_SPEED;
 const ROCKET_BLAST = 8;
@@ -316,6 +331,14 @@ interface AimPoint extends V3 {
   zone: HitZone;
 }
 
+/** What of a standing or crouching man a round at (x, y, z) going (dx, dz) hit, his head aside. */
+function partAt(c: Character, x: number, y: number, z: number, dx: number, dz: number): HitPart {
+  if (!onFeet(c)) return 'torso';
+  if ((y - c.pos.y) / (c.height - crouchDrop(c)) < 0.47) return 'leg';
+  const l = Math.hypot(dx, dz) || 1;
+  return Math.abs((x - c.pos.x) * dz - (z - c.pos.z) * dx) / l > 0.21 ? 'arm' : 'torso';
+}
+
 export class CombatSystem {
   /**
    * Vehicle -> who answers for it (crimes, stats and kills when it burns or blows up): who last damaged it, but once it
@@ -356,6 +379,9 @@ export class CombatSystem {
   readonly throws: ThrowSystem;
   /** Ground fires (molotovs). */
   readonly fire: FireSystem;
+
+  /** When each man last reeled from a round, and what the blast he is in the middle of has done to him so far. */
+  private readonly flinches = new WeakMap<Character, { at: number; loss: number; next: number }>();
 
   constructor(private readonly sim: Sim) {
     this.throws = new ThrowSystem(sim);
@@ -506,9 +532,11 @@ export class CombatSystem {
     dz /= l;
     // Hip fire is looser than aiming, and so is shooting on the move: together at most twice the spread.
     const spreadMul = fromVehicle ? 1.6 : Math.min(2, (p.speed > 3 ? 1.5 : 1) * (p.aimZoom ? 1 : 1.5)) * lerp(1, CROUCH_STEADY, p.crouch);
+    // Over his cover or round it he fires without looking: wide, and never into what he hides behind.
+    const blind = p.cover > 0 && !p.aimZoom && !fromVehicle;
     this.aimed = target.character ? { character: target.character, zone: target.zone } : null;
     try {
-      this.discharge(p, w, from, dx, dy, dz, w.spread * spreadMul, fromVehicle && p.vehicle ? null : this.muzzleWall(p, from));
+      this.discharge(p, w, from, dx, dy, dz, blind ? w.spread * 2 + BLIND_SPREAD : w.spread * spreadMul, blind || (fromVehicle && p.vehicle) ? null : this.muzzleWall(p, from));
     } finally {
       this.aimed = null;
     }
@@ -644,7 +672,7 @@ export class CombatSystem {
       vehicleObb(v, obb);
       obb.hw += pad;
       obb.hl += pad;
-      const t = rayObb3(m.x, m.y, m.z, dx / l, dy / l, dz / l, obb, v.pos.y, v.pos.y + v.spec.height + pad, l);
+      const t = sim.streetCrime.gunfights ? rayVehicle(v, m.x, m.y, m.z, dx / l, dy / l, dz / l, l, pad) : rayObb3(m.x, m.y, m.z, dx / l, dy / l, dz / l, obb, v.pos.y, v.pos.y + v.spec.height + pad, l);
       if (t >= 0 && t < l - BODY_R) return v;
     }
     return null;
@@ -985,7 +1013,7 @@ export class CombatSystem {
       const along = cx * dx + cz * dz;
       if (along < -6 || along > res.t + 6) continue;
       vehicleObb(v, obb);
-      const t = rayObb3(ox, oy, oz, dx, dy, dz, obb, v.pos.y + 0.15, v.pos.y + v.spec.height, res.t);
+      const t = sim.streetCrime.gunfights ? rayVehicle(v, ox, oy, oz, dx, dy, dz, res.t) : rayObb3(ox, oy, oz, dx, dy, dz, obb, v.pos.y + 0.15, v.pos.y + v.spec.height, res.t);
       if (t >= minT && t < res.t) {
         res.t = t;
         res.kind = 'vehicle';
@@ -1100,7 +1128,7 @@ export class CombatSystem {
       if (w.id === 'shotgun' && r.t < 8) dmg *= 1.3;
       if (!shooter.isPlayer && c.isPlayer) dmg *= NPC_ON_PLAYER * (shooter.isLaw ? policeForce(this.slotFor(c).wanted.level) : 1);
       // A hit that does no damage (god mode, the player while down) draws no blood.
-      if (this.damageCharacter(c, dmg, shooter, 'bullet', dx, dy, dz, zone)) sim.events.emit('blood', { x: tx, y: ty, z: tz, dx, dy, dz });
+      if (this.damageCharacter(c, dmg, shooter, 'bullet', dx, dy, dz, zone, null, zone === 'head' ? 'head' : partAt(c, tx, ty, tz, dx, dz))) sim.events.emit('blood', { x: tx, y: ty, z: tz, dx, dy, dz });
     } else if (r.vehicle) {
       const mult = shooter.isPlayer ? 1.4 : 0.8;
       this.damageVehicle(r.vehicle, w.damage * mult * (shooter?.isLaw ? this.sim.police.carDamage(r.vehicle) : 1), shooter, 'bullet');
@@ -1396,7 +1424,7 @@ export class CombatSystem {
    * flames of a car someone set alight): it counts for the kill only, not for the hit or the victim's reaction to it.
    * Returns whether the hit was applied.
    */
-  damageCharacter(c: Character, amount: number, attacker: Character | null, kind: DamageKind, dx: number, _dy: number, dz: number, zone: HitZone = 'body', credit: Character | null = null): boolean {
+  damageCharacter(c: Character, amount: number, attacker: Character | null, kind: DamageKind, dx: number, _dy: number, dz: number, zone: HitZone = 'body', credit: Character | null = null, part: HitPart = zone === 'head' ? 'head' : 'torso'): boolean {
     const sim = this.sim;
     if (c.removed || !c.alive || !(amount > 0)) return false;
     // The story needs them: no harm comes to a contact, but they mind (missions/people.ts).
@@ -1430,11 +1458,12 @@ export class CombatSystem {
     const dir = hl > 1e-9;
     const dirX = dir ? dx / hl : 0;
     const dirZ = dir ? dz / hl : 0;
-    sim.events.emit('damage', { victim: c, attacker, healthLoss, armourLoss, kind, zone, killed, dirX, dirZ, ...this.tagOf(attacker) });
+    sim.events.emit('damage', { victim: c, attacker, healthLoss, armourLoss, kind, zone, killed, dirX, dirZ, ...(sim.streetCrime.gunfights ? { part } : null), ...this.tagOf(attacker) });
     if (killed) {
       this.kill(c, attacker ?? credit, kind, dx, dz);
       return true;
     }
+    if (kind === 'bullet') this.flinch(c, part, healthLoss, dirX, dirZ);
     if (attacker && attacker.isPlayer && !c.isPlayer && !this.isOutlaw(c)) {
       if (c.isLaw) this.reportAttack(c, 'assaultCop', c.pos.x, c.pos.z, attacker);
       else if (kind === 'melee' || kind === 'bullet') this.reportAttack(c, 'assault', c.pos.x, c.pos.z, attacker);
@@ -1444,6 +1473,33 @@ export class CombatSystem {
       else sim.peds.onAttacked(c, attacker);
     }
     return true;
+  }
+
+  /** How a man on his feet who is not a player takes a round that did not kill him. */
+  private flinch(c: Character, part: HitPart, loss: number, dirX: number, dirZ: number): void {
+    const { time } = this.sim;
+    if (!this.sim.streetCrime.gunfights || c.isPlayer || c.state !== 'normal') return;
+    if (part === 'leg') c.limp = LIMPS;
+    // The pellets of one blast come one by one in the same step.
+    let f = this.flinches.get(c);
+    if (!f) this.flinches.set(c, (f = { at: time, loss: 0, next: -Infinity }));
+    f.loss = f.at === time ? f.loss + loss : loss;
+    f.at = time;
+    if (f.loss > c.maxHealth * FLOORED) {
+      c.state = 'knocked';
+      c.knockTimer = 1.5;
+      c.vel.x = dirX * 3.2;
+      c.vel.z = dirZ * 3.2;
+      c.vel.y = 1.2;
+      c.onGround = false;
+      f.loss = 0;
+      return;
+    }
+    if (time < f.next) return;
+    f.next = time + FLINCH_GAP;
+    c.staggerTimer = Math.max(c.staggerTimer, FLINCH[part]);
+    c.vel.x += dirX * 1.6;
+    c.vel.z += dirZ * 1.6;
   }
 
   /**

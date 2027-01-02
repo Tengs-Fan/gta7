@@ -277,18 +277,17 @@ describe('the Ferris wheel as drawn', () => {
 
 describe('the renderer drives the props view\'s distance level', () => {
   const W = world();
-  const tree = W.layout.props.findIndex((p) => p.kind === 'tree');
+  const bush = W.layout.props.findIndex((p) => p.kind === 'bush');
 
-  it('every tier but High, and the software tier, draws every trunk with its far model and every crown with its near one (setDetail)', () => {
+  it('every tier but High, and the software tier, draws the bushes\' crowns by CROWNS_BELOW_HIGH (setDetail)', () => {
     for (const [gpu, tiers] of [[{ renderer: '', halfFloat: true }, ['high', 'medium', 'low', 'high']], [{ renderer: 'Google SwiftShader', halfFloat: true }, ['low']]] as const) {
       const r = new GameRenderer(document.createElement('canvas') as unknown as HTMLCanvasElement, W, { quality: 'high', fov: 68, gpu });
       for (const tier of tiers) {
         r.setQuality(tier);
         const full = !r.software && tier === 'high';
         for (const d of [0, 5000]) {
-          r.props.cull(W.layout.props[tree]!.x + d, W.layout.props[tree]!.z, Infinity, Infinity);
-          expect(r.props.drawnFar(tree, 'far'), `${gpu.renderer || 'GPU'} ${tier} trunk at ${d} m`).toBe(!full || d > 0);
-          expect(r.props.drawnFar(tree, CROWNS_BELOW_HIGH), `${gpu.renderer || 'GPU'} ${tier} crown at ${d} m`).toBe(full ? d > 0 : CROWNS_BELOW_HIGH === 'far');
+          r.props.cull(W.layout.props[bush]!.x + d, W.layout.props[bush]!.z, Infinity, Infinity);
+          expect(r.props.drawnFar(bush, CROWNS_BELOW_HIGH), `${gpu.renderer || 'GPU'} ${tier} crown at ${d} m`).toBe(full ? d > 0 : CROWNS_BELOW_HIGH === 'far');
         }
       }
       r.dispose();

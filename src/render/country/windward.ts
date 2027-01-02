@@ -12,6 +12,7 @@ import { radialTexture } from '../textures/misc';
 import { on, sides } from './burrardTowers';
 import { GLASS, harbourFaces } from './harbourGlass';
 import type { Side } from './harbourTerraces';
+import { withGrime } from '../city/shopKit';
 import type { CountryView } from './index';
 import { boxC, face, tri, type V } from './parts';
 import { GUIDE, NORTH, POSTER, SOUTH, TITLE, windwardArt } from './windwardArt';
@@ -19,9 +20,9 @@ import { buildSails } from './windwardSails';
 
 const IVORY: RGB = [0.79, 0.79, 0.73];
 const BLUE: RGB = [0.024, 0.067, 0.089];
-const WOOD: RGB = [0.48, 0.186, 0.072];
+const WOOD: RGB = [0.29, 0.165, 0.095];
 const STEEL: RGB = [0.205, 0.274, 0.289];
-const GLASS_TINT: RGB = [0.44, 0.74, 0.81];
+const GLASS_TINT: RGB = [0.62, 0.72, 0.75];
 const BRASS: RGB = [0.68, 0.38, 0.126];
 const WARM: RGB = [1.28, 0.78, 0.36];
 const WHITE: RGB = [1, 1, 1];
@@ -51,7 +52,7 @@ function facade(g: GeoBuilder, glass: GeoBuilder, s: Side, h: number, top: numbe
   const count = Math.round(s.len / GLASS.panel);
   const a = (n % 11) / GLASS.cols, b = n % 15 / GLASS.rows;
   const u = a + count / GLASS.cols, v = b + 1 / GLASS.rows;
-  panel(glass, s, 0, s.len, h, top, 0, [a, b, u, b, u, v, a, v], upper ? GLASS_TINT : [0.58, 0.82, 0.83]);
+  panel(glass, s, 0, s.len, h, top, 0, [a, b, u, b, u, v, a, v], upper ? GLASS_TINT : [0.68, 0.78, 0.79]);
   beam(g, s, 0, s.len, h, h + 0.14, -0.04, 0.1, BLUE);
   beam(g, s, 0, s.len, top - 1.47, top - 1.39, 0, 0.14, STEEL);
   for (let i = 0; i <= count; i++) {
@@ -222,7 +223,9 @@ export function buildWindward(view: CountryView, glassMat: THREE.MeshStandardMat
   promenade(g, art, lamps);
   inlay(g, lamps);
   lightWalk(view);
-  view.add(g.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 }), { name: 'windward-hall', split: false, shadow: true });
+  const hall = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 });
+  if (view.city.shopMaterials && !view.city.software) withGrime(hall, 'grime');
+  view.add(g.build(), hall, { name: 'windward-hall', split: false, shadow: true });
   view.add(harbourFaces(glass.build(), harbourBuildings), glassMat, { name: 'windward-glass', split: false, shadow: true });
   const map = windwardArt();
   const signs = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0 });

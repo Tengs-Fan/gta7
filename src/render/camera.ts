@@ -11,6 +11,7 @@ import { boatBoardProgress, boardsFromWater } from '../sim/entry';
 import { SWIM_FLOAT } from '../sim/characterPhysics';
 import { ferryPose } from '../sim/lastSailing';
 import { FERRY_SLIP } from '../world/country/southCove';
+import { AimClimb } from './aimClimb';
 import { LookoutCamera } from './lookout';
 import { TramCamera } from './tramCamera';
 import { MeridianCamera } from './meridianCamera';
@@ -93,6 +94,8 @@ export const FOOT_BOOM_AIM = 2.4;
 export const FOOT_SHOULDER = 0.42;
 export const FOOT_SHOULDER_AIM = 0.62;
 const RESET_PITCH = -0.12;
+/** Down behind a car or a low wall, the camera comes down with him only by this much of it: it looks over what he hides behind. */
+const COVER_SINK = 0.1;
 /**
  * The camera stands this far (m) above the line back from his head along the view, so the crosshair passes this high
  * over his head's centre where he stands. At 0.18 on the closer boom his crown met the frame's middle and his soles came
@@ -385,7 +388,7 @@ export const CHASE_TARGET_Y = 0.75;
  * Where the chase camera settles relative to its look point (CHASE_TARGET_Y up the vehicle) for a vehicle of this
  * length and height: `back` m behind it along the view's heading, `up` m above it, looking down by -`pitch`. At rest it
  * stands close and low enough that a car fills about a seventh of the frame's width. `k` sells the speed (0 at rest .. 1
- * from 55 m/s): the boom drops by a quarter and draws back a little (CHASE_PULL) as the lens widens (chaseFov), so the
+ * from 48 m/s): the boom drops by a quarter and draws back a little (CHASE_PULL) as the lens widens (chaseFov), so the
  * road rushes under a car that runs away from the camera; it draws back no further than that, as the wider lens alone
  * makes the car a quarter smaller. `far` is the far zoom and `orbitPitch` the player's look up or down. VehicleView cuts
  * its roofs back from this, so the player shows in his car.
@@ -412,12 +415,12 @@ export function chaseOffset(
 /**
  * The chase camera's field of view (degrees) for the player's `base` setting at `speed` m/s: CHASE_FOV_REST under the
  * setting at rest (a longer lens than on foot: the car and the street ahead are what the frame is for), opening by
- * CHASE_FOV_SPEED towards 58 m/s.
+ * CHASE_FOV_SPEED towards 50 m/s.
  */
 export const CHASE_FOV_REST = -10;
-export const CHASE_FOV_SPEED = 15;
+export const CHASE_FOV_SPEED = 16;
 export function chaseFov(base: number, speed: number): number {
-  return base + CHASE_FOV_REST + CHASE_FOV_SPEED * smoothstep(8, 58, speed);
+  return base + CHASE_FOV_REST + CHASE_FOV_SPEED * smoothstep(6, 50, speed);
 }
 /** The chase camera looks at the road this far (m) ahead of the car at rest and this much further at full speed, so the car sits in the frame's lower third. */
 const CHASE_LEAD = 9;
@@ -434,6 +437,22 @@ const CHASE_LAG_OUT = 0.9;
 const CHASE_LAG_IN = 1.1;
 const CHASE_LAG_RATE = 5;
 const CHASE_LAG_SETTLE = 0.9;
+/** A crash stops the car but not the camera: this much (m/s) of the speed it takes in one frame throws the camera on towards it. */
+const CHASE_BLOW = 1.6;
+/**
+ * Up and down the camera goes after the car on a spring of its own (rad/s, critically damped), moving with the road's rise
+ * as it has got used to it (CHASE_CLIMB, 1/s): the car bobs over kerbs and ruts in a steady frame, and stays in it up a hill.
+ * It never falls further behind than CHASE_BOB (m).
+ */
+const CHASE_HEAVE = 9;
+const CHASE_CLIMB = 5;
+const CHASE_BOB = 0.7;
+/** Unpaved ground shakes the camera by this much (m) from ROUGH_FROM, in full from ROUGH_FULL (m/s). */
+const ROUGH_SHAKE = 0.03;
+const ROUGH_FROM = 5;
+const ROUGH_FULL = 24;
+/** A blow tips the view by this much (rad) for each metre it knocks the camera aside. */
+const KICK_TIP = 0.14;
 const CHASE_ROLL = 0.0035;
 const CHASE_ROLL_MAX = 0.045;
 /**
@@ -460,7 +479,9 @@ const SLIP_MAX = { car: 0.9, bike: 0.6, boat: 0.3 } as const;
 const SPIN_FULL = 1.2;
 const SPIN_GONE = 2.3;
 /** With the camera hung back in a turn the view looks this share of the angle into it: the road the car is turning onto opens up. */
-const SWING_LOOK = 0.55;
+const SWING_LOOK = 0.68;
+/** ... but never further round than this (rad): in a wide slide the car would leave the frame. */
+const SWING_LOOK_MAX = 0.24;
 /**
  * The player's own look in a vehicle is his for LOOK_HOLD s after he last touched it, and for as long as the vehicle
  * stands; then the view swings back behind on a spring of LOOK_BACK rad/s, starting gently.
@@ -495,6 +516,11 @@ const SCENE_ASIDE = 0.6;
 
 /** The orbit over the dead player turns through about this much (rad) before the screen goes. */
 const DEATH_ARC = 1.6;
+/** Room (m) the death camera keeps to either side: the kit's shop fronts stand up to 0.4 m out of their walls. */
+const DEATH_SIDE = 1;
+/** How fast it comes round him (rad/s) and draws back (m/s) from over his shoulder at a wall. */
+const DEATH_TURN = 1.2;
+const DEATH_OUT = 4;
 
 /** The foliage of a prop near a reset: its bounding spheres, to skip it cheaply, and points on its faces (see props.ts). */
 interface Leaves {
@@ -703,6 +729,8 @@ export class CameraController {
   readonly tram = new TramCamera();
   readonly meridian = new MeridianCamera();
   readonly lookout = new LookoutCamera();
+  /** What his own fire does to his aim on foot. */
+  private readonly climb = new AimClimb();
   private watchingFerry = false;
   private airborne: FlightCamera | TramCamera | FerryCamera | MeridianCamera = this.flight;
   private flying = false;
@@ -736,6 +764,11 @@ export class CameraController {
   private serviceClose = 0;
   /** The car's height last frame and the time since the last kerb (see KERB_MIN). */
   private chaseY = 0;
+  /** The road's rise as the camera has got used to it, and its spring's speed (m/s, see CHASE_HEAVE). */
+  private chaseClimb = 0;
+  private chaseHeaveVel = 0;
+  /** Whether the ground at a place is unpaved (see ROUGH_SHAKE). */
+  unpaved?: (x: number, z: number, y: number) => boolean;
   private kerbT = 1;
   /** The chase boom's reach (m) and how far it dips under what hangs over it (m), with their springs' velocities (see CHASE_SKIN). */
   private chaseReach = Infinity;
@@ -802,6 +835,9 @@ export class CameraController {
   private deathT = 0;
   /** Where the orbit over him starts (clearDeathYaw). */
   private deathYaw = 0;
+  /** The yaw it comes round to, and how far it has drawn back so far. */
+  private deathGoal = 0;
+  private deathBoom = Infinity;
   private wasInVehicle = false;
   private initialized = false;
   /** Where the player (or his vehicle) was last frame, for TELEPORT. */
@@ -987,6 +1023,7 @@ export class CameraController {
       this.yaw = wrapAngle(this.yaw - dx * k);
       // Steep enough to aim at the police helicopter orbiting overhead (about 1 rad up).
       this.pitch = clamp(this.pitch - dy * ky, PITCH_MIN, PITCH_MAX);
+      this.climb.looked(-dy * ky);
     }
     // Any look input counts: a gentle stick pan at a high frame rate is well under a pixel per frame.
     if (dx !== 0 || dy !== 0) {
@@ -1054,7 +1091,8 @@ export class CameraController {
    * SMG or the rifle held down sways 2.5 to 3.5 cm back, a single shotgun blast swings 7 cm. Melee and thrown weapons, a scope's view
    * and the Camera shake setting off take none.
    */
-  addRecoil(weapon: WeaponId, scale = 1): void {
+  addRecoil(weapon: WeaponId, scale = 1, by: Character | null = null): void {
+    if (by && !by.vehicle) this.climb.fired(weapon, by.aimZoom, by.crouch);
     if (!this.shakeOn || this.scoped || !isGun(weapon) || !(scale > 0)) return;
     const w = WEAPONS[weapon];
     const k = Math.min(1, Math.sqrt((w.damage * w.pellets) / RECOIL_REF)) * scale;
@@ -1340,7 +1378,13 @@ export class CameraController {
         this.perchHeld.copy(cam.position);
         cam.getWorldDirection(this.perchHeldDir);
       }
-      if (this.deathT === 0) this.deathYaw = this.clearDeathYaw(sim, p.pos);
+      if (this.deathT === 0) {
+        this.deathGoal = this.clearDeathYaw(sim, p.pos);
+        // With his back to a wall it glides round to the open side; anywhere else the cut to the body is a cut.
+        this.deathYaw = this.perch > 0 ? this.yaw : this.deathGoal;
+        this.deathBoom = this.perch > 0 ? cam.position.distanceTo(this.target) : Infinity;
+      }
+      this.deathYaw += clamp(wrapAngle(this.deathGoal - this.deathYaw), -DEATH_TURN * dt, DEATH_TURN * dt);
       this.deathT += dt;
       const tx = p.pos.x;
       const tz = p.pos.z;
@@ -1401,13 +1445,13 @@ export class CameraController {
       const yaw = rear ? v.heading + Math.PI : this.vehYaw + this.orbitYaw;
       this.yaw = wrapAngle(yaw);
       const s = v.spec;
-      // Selling the speed: from 15 m/s the camera drops and draws back as the lens widens (see chaseOffset and chaseFov),
+      // Selling the speed: from 10 m/s the camera drops and draws back as the lens widens (see chaseOffset and chaseFov),
       // by the absolute speed rather than the fraction of each car's top speed.
-      const k = calm ? 0 : smoothstep(15, 55, speed);
+      const k = calm ? 0 : smoothstep(10, 48, speed);
       const boom = chaseOffset(s, k, this.zoomLevel === 1, rear ? 0 : this.orbitPitch, this.chase);
       // Its weight: behind a car pulling away, up on one braking, leaning into the turn.
       const same = this.chaseCar === v;
-      const gained = dt > 0 && same && !calm ? clamp((v.forwardSpeed - this.chaseSpeed) / dt, -25, 25) : 0;
+      const gained = dt > 0 && same && !calm ? clamp(v.forwardSpeed - this.chaseSpeed, -Math.max(25 * dt, CHASE_BLOW), 25 * dt) / dt : 0;
       this.chaseCar = v;
       this.chaseSpeed = v.forwardSpeed;
       this.chaseAccel = damp(this.chaseAccel, gained, 8, dt);
@@ -1420,6 +1464,8 @@ export class CameraController {
         this.kerbT = 0;
         this.addKick(0, 0, 60 * (KERB_KICK + 0.0007 * Math.min(40, speed)));
       }
+      const rise = same && dt > 0 && Math.abs(v.pos.y - this.chaseY) < 1 ? clamp((v.pos.y - this.chaseY) / dt, -15, 15) : 0;
+      this.chaseClimb = same ? damp(this.chaseClimb, rise, CHASE_CLIMB, dt) : 0;
       this.chaseY = v.pos.y;
       const lean = this.shakeOn && !calm && !rear && !v.airborne && s.class !== 'boat' ? clamp(-v.angVel * v.forwardSpeed * CHASE_ROLL, -CHASE_ROLL_MAX, CHASE_ROLL_MAX) : 0;
       this.roll = damp(this.roll, lean, 5, dt);
@@ -1433,12 +1479,19 @@ export class CameraController {
       // steady speed while still easing out a jolt.
       const ease = 1 - Math.exp(-18 * dt);
       const ahead = ease > 1e-6 ? (dt * (1 - ease)) / ease : 0;
-      this.target.lerp(new THREE.Vector3(v.pos.x + v.vel.x * ahead, v.pos.y + s.height * CHASE_TARGET_Y + this.seaLift, v.pos.z + v.vel.z * ahead), ease);
+      const aimY = v.pos.y + s.height * CHASE_TARGET_Y + this.seaLift;
+      const bob = this.target.y + this.chaseClimb * dt - aimY;
+      this.target.lerp(new THREE.Vector3(v.pos.x + v.vel.x * ahead, aimY, v.pos.z + v.vel.z * ahead), ease);
+      if (same && dt > 0 && cls !== 'boat' && Math.abs(bob) < 2) {
+        spring(bob, this.chaseHeaveVel, 0, CHASE_HEAVE, dt, this.eased);
+        this.chaseHeaveVel = this.eased.v;
+        this.target.y = aimY + clamp(this.eased.x, -CHASE_BOB, CHASE_BOB);
+      } else this.chaseHeaveVel = 0;
       this.desired.set(this.target.x - Math.sin(yaw) * back, this.target.y + boom.up + (0.81 - boom.up) * close, this.target.z - Math.cos(yaw) * back);
       this.dipUnder(v, dt);
       const lead = CHASE_LEAD + CHASE_LEAD_SPEED * k;
       // Hung back in a turn, it looks some way into it (not while the player looks elsewhere).
-      const into = rear ? yaw : yaw - wrapAngle(this.vehYaw - v.heading) * SWING_LOOK * Math.max(0, Math.cos(this.orbitYaw)) * (v.forwardSpeed > 0 ? smoothstep(SWING_SLOW, SWING_FAST, speed) : 0);
+      const into = rear ? yaw : yaw - clamp(wrapAngle(this.vehYaw - v.heading) * SWING_LOOK, -SWING_LOOK_MAX, SWING_LOOK_MAX) * Math.max(0, Math.cos(this.orbitYaw)) * (v.forwardSpeed > 0 ? smoothstep(SWING_SLOW, SWING_FAST, speed) : 0);
       // The player's look up or down moves the look point by half the angle (the boom's own rise and fall, see
       // chaseOffset, does the rest): at the upper limit the car is still in the bottom of the frame.
       this.chaseLook.set(this.target.x + Math.sin(into) * lead, this.target.y + 0.3 + Math.tan(rear ? 0 : this.orbitPitch * 0.5) * (boom.back + lead), this.target.z + Math.cos(into) * lead);
@@ -1454,6 +1507,9 @@ export class CameraController {
       lookFrom = this.target.clone();
       fovTarget = chaseFov(this.baseFov, calm ? 0 : speed) * (1 - 0.15 * close);
       this.rumbleAmt = this.shakeOn && !calm ? 0.035 * smoothstep(24, 58, speed) : 0;
+      if (this.shakeOn && !calm && cls !== 'boat' && !v.airborne && speed > ROUGH_FROM && this.unpaved?.(v.pos.x, v.pos.z, v.pos.y)) {
+        this.rumbleAmt += ROUGH_SHAKE * smoothstep(ROUGH_FROM, ROUGH_FULL, speed);
+      }
       this.pitch = Math.asin(clamp(this.dir.y, -1, 1));
     } else {
       this.deathT = 0;
@@ -1463,6 +1519,11 @@ export class CameraController {
       // The camera cannot dip under the sea surface, so looking up from the water would lose the swimmer;
       // swimmers cannot aim either, so they keep the wider camera.
       if (swimming && this.pitch > 0.3) this.pitch = 0.3;
+      if (dt > 0) {
+        this.climb.update(dt);
+        this.yaw = wrapAngle(this.yaw + this.climb.step.yaw);
+        this.pitch = clamp(this.pitch + this.climb.step.pitch, PITCH_MIN, PITCH_MAX);
+      }
       const aim = aiming && !swimming;
       const scope = aim && p.state === 'normal' && p.alive ? WEAPONS[p.inventory.current].scope : undefined;
       if (scope) return this.scopeView(dt, p, scope.zooms[Math.min(scope.zooms.length - 1, Math.max(0, p.scopeLevel))]!, scope.sway, wasScoped);
@@ -1471,7 +1532,7 @@ export class CameraController {
       const lying = p.state === 'knocked' || p.state === 'dead';
       // A swimmer rides the drawn swell (CrowdView.swim), the camera eased after him as after a boat.
       this.seaLift = damp(this.seaLift, swimming ? seaHeightAt(this.sea, p.pos.x, p.pos.z) : 0, 3, dt);
-      const headY = swimming ? 1.6 + this.seaLift : lying ? 0.7 : 1.58 * p.appearance.height - crouchDrop(p) * 0.85;
+      const headY = swimming ? 1.6 + this.seaLift : lying ? 0.7 : 1.58 * p.appearance.height - crouchDrop(p) * (p.cover === 1 ? COVER_SINK : 0.85);
       // The follow point eases after him (a step up a kerb, a landing), aiming as far ahead of him as that easing alone
       // would leave it behind, so at a steady pace it keeps up (it trailed a sprinter by 0.34 m, a tenth of the boom).
       const ease = 1 - Math.exp(-22 * dt);
@@ -1533,7 +1594,7 @@ export class CameraController {
       const offset = aim ? FOOT_SHOULDER_AIM : swimming && this.grotto ? 0 : watching ? 0.96 : FOOT_SHOULDER + 0.64 * this.atCounter;
       this.across = this.freshBoom ? offset : damp(this.across, offset, 10, dt);
       const across = this.across;
-      this.sideTarget = swimming && !this.grotto ? this.openSide(sim, across, rx, rz) : 1;
+      this.sideTarget = swimming && !this.grotto ? this.openSide(sim, across, rx, rz) : p.cover && p.coverSide < 0 ? -1 : 1;
       this.shoulderSide = damp(this.shoulderSide, this.sideTarget, SIDE_RATE, dt);
       const shoulder = across * this.shoulderSide;
       this.footView = true;
@@ -1665,8 +1726,9 @@ export class CameraController {
         reach = Math.min(reach, this.trunkReach);
       } else if (v) {
         reach = this.chaseStop(sim, v, lookFrom, d, len, dt);
-      } else if (sim.world.grid.raycast(lookFrom.x, lookFrom.y, lookFrom.z, d.x, d.y, d.z, len, hit, blocksCamera)) {
-        reach = Math.max(0.35, hit.t - 0.3);
+      } else {
+        reach = Math.min(this.deathReach(sim, lookFrom, d, len), this.deathBoom + DEATH_OUT * dt);
+        if (this.deathBoom < len) this.deathBoom = reach;
       }
       if (reach < len) this.desired.copy(lookFrom).addScaledVector(d, reach);
       // Drawn in, the chase camera looks down on the car, or its roof would fill the frame.
@@ -1818,7 +1880,9 @@ export class CameraController {
       this.dip = this.dipVel = 0;
     }
     const flat = Math.hypot(this.dir.x, this.dir.z);
-    if (Math.abs(this.roll) > 1e-4 && flat > 1e-3) cam.up.set((-this.dir.z / flat) * Math.sin(this.roll), Math.cos(this.roll), (this.dir.x / flat) * Math.sin(this.roll));
+    // A blow from the side tips the view with the knock.
+    const tip = this.roll + (v && !this.reducedMotion && flat > 1e-3 ? (KICK_TIP * (this.kickPos.z * this.dir.x - this.kickPos.x * this.dir.z)) / flat : 0);
+    if (Math.abs(tip) > 1e-4 && flat > 1e-3) cam.up.set((-this.dir.z / flat) * Math.sin(tip), Math.cos(tip), (this.dir.x / flat) * Math.sin(tip));
     else cam.up.set(0, 1, 0);
     cam.lookAt(cam.position.x + this.dir.x, cam.position.y + this.dir.y, cam.position.z + this.dir.z);
     this.subject.copy(this.footView ? this.head : this.target);
@@ -2806,19 +2870,42 @@ export class CameraController {
   }
 
   /**
+   * How far along d (len at most) the death camera may stand from the body: its orbit runs along walls, and one ray down the
+   * middle let it slide into a shop's front, so two more go to either side of where the lens would be.
+   */
+  private deathReach(sim: ViewState, from: V3, d: V3, len: number): number {
+    const flat = Math.hypot(d.x, d.z) || 1;
+    let share = 1;
+    for (const side of [0, DEATH_SIDE, -DEATH_SIDE]) {
+      const x = d.x * len - (d.z / flat) * side;
+      const y = d.y * len;
+      const z = d.z * len + (d.x / flat) * side;
+      const l = Math.hypot(x, y, z);
+      if (sim.world.grid.raycast(from.x, from.y, from.z, x / l, y / l, z / l, l, hit, blocksCamera)) share = Math.min(share, (hit.t - 0.5) / l);
+    }
+    return Math.max(0.35, share * len);
+  }
+
+  /**
    * Where the orbit over a dead player at `at` starts: the yaw nearest the view's own from which the camera, over its
    * first DEATH_ARC rad, keeps the most trees out of its way to him.
    */
   private clearDeathYaw(sim: ViewState, at: V3): number {
+    const from = { x: at.x, y: at.y + 0.5, z: at.z };
+    const ray = new THREE.Vector3();
     const trees = sim.world.layout.props.filter((q) => (q.kind === 'tree' || q.kind === 'palm' || q.kind === 'pine') && Math.hypot(q.x - at.x, q.z - at.z) < 12);
     let best = this.yaw;
     let least = Infinity;
-    for (let k = 0; k < 24 && least > 0 && trees.length > 0; k++) {
+    for (let k = 0; k < 24 && least > 0; k++) {
       const yaw = this.yaw + (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12);
       let met = 0;
       for (let s = 0; s <= DEATH_ARC; s += 0.2) {
         const r = 6 + (s / 0.35) * 0.6;
         const [dx, dz] = [-Math.sin(yaw + s), -Math.cos(yaw + s)];
+        // A wall close behind the lens pulls it down onto the body: worse the closer it is.
+        ray.set(dx * r, 2.5 + (s / 0.35) * 0.8, dz * r);
+        const len = ray.length();
+        met += Math.max(0, 0.8 - this.deathReach(sim, from, ray.divideScalar(len), len) / len);
         for (const q of trees) {
           const along = Math.min(r, Math.max(0, (q.x - at.x) * dx + (q.z - at.z) * dz));
           // Its canopy hangs over the last of the way; by the body only the trunk is in it.
@@ -2879,6 +2966,7 @@ export class CameraController {
     this.orbitYaw = 0;
     this.orbitPitch = 0;
     this.pitch = RESET_PITCH;
+    this.climb.reset();
     this.shakeAmt = 0;
     this.rumbleAmt = 0;
     this.kickPos.set(0, 0, 0);

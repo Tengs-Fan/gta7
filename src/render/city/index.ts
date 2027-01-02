@@ -180,7 +180,7 @@ export class CityView {
   private lodReach: number = LOD_REACH.high;
 
   /** The shop fronts' joinery and glass, which Dry Creek's stores share (country/town.ts); none without the street kit. */
-  shopMaterials: { trim: THREE.Material; glass: THREE.Material } | null = null;
+  shopMaterials: { trim: THREE.Material; glass: THREE.Material; signs: THREE.Material } | null = null;
 
   /** The kit's fronts, drawn whole near the camera and coarse beyond (city/kitLod.ts; hardware tiers only). */
   addLod(batch: LodBatch, mat: THREE.Material, name: string, shadow = false, size = this.chunkSize): THREE.Mesh[] {

@@ -1,7 +1,7 @@
 // Pinewood and the valley's north (world/country/woods.ts): the dirt lanes and the gravel pads of the lake and the wood (draped
 // on the ground, one draw with the places' dirt), the fire lookout tower on Pine Rise with its cab's windows lit at night, the
 // boulders (the pass's own shapes and rock) and the wildflowers: tufts on crossed cards, swaying on the props' wind.
-// The pines are PropsView's (render/country/pineModels.ts).
+// The pines are PropsView's (render/trees/conifers.ts).
 
 import * as THREE from 'three';
 import { assets } from '../assets';

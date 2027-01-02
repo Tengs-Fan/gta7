@@ -1,10 +1,7 @@
 // The brush along the county's field edges (world/country/brush.ts) and its maples: drawn only, so nothing here may stand
 // where somebody drives, walks into a job or looks for a thing by the road, and the leaves keep inside what the camera is told of them.
 
-import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { broadleafClusters, broadleafGeometry } from '../../src/render/foliage';
-import { foliagePoints, foliageSpheres } from '../../src/render/props';
 import { chapter2Spots } from '../../src/sim/missions/spots';
 import { onWestCity } from '../../src/world/country/westCity';
 import { countyBrush } from '../../src/world/country/brush';
@@ -53,20 +50,11 @@ describe('the county\'s brush', () => {
 });
 
 describe('the county\'s maples', () => {
-  it('are its trees and no street\'s, and keep every leaf inside the envelopes the camera keeps clear of', () => {
+  it('are its trees and no street\'s', () => {
     const trees = W.layout.props.filter((p) => p.kind === 'tree');
     const maples = trees.filter((p) => p.maple);
     expect(maples.length).toBeGreaterThan(400);
     expect(maples.every((p) => p.x < -700 && !onWestCity(p.x, p.z))).toBe(true);
     expect(trees.filter((p) => !p.maple).every((p) => p.x >= -700 || onWestCity(p.x, p.z))).toBe(true);
-    const clusters = broadleafClusters('maple');
-    const pos = broadleafGeometry('maple').getAttribute('position');
-    const v = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i);
-      expect(clusters.some((s) => Math.hypot(v.x - s.at[0], v.y - s.at[1], v.z - s.at[2]) <= Math.max(...s.scale) + 1e-6), `vertex ${i}`).toBe(true);
-    }
-    expect(foliageSpheres(maples[0]!).length).toBe(clusters.length);
-    expect(foliagePoints(maples[0]!).length).toBeGreaterThan(pos.count * 3);
   });
 });

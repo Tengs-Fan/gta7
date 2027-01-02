@@ -85,6 +85,18 @@ export interface BoatSpec {
   turnRate: number;
 }
 
+/** How a car holds the road with a person at the wheel (sim/tyres.ts); what a kind leaves out is worked out from its weight, grip and power. */
+export interface HandlingSpec {
+  /** The slip angle (rad) at which its tyres pull hardest: small for a taut car, large for one that leans on tall soft tyres. */
+  slip?: number;
+  /** The rear tyres' grip over the front ones': above 1 it runs wide at the limit, below 1 its tail steps out. */
+  tail?: number;
+  /** The share of the rear tyres' sideways grip full throttle takes at low speed: how readily the power breaks the tail loose. */
+  power?: number;
+  /** How quickly its steering wheel turns, over a sedan's. */
+  wheel?: number;
+}
+
 export interface VehicleSpec {
   kind: VehicleKind;
   name: string;
@@ -118,6 +130,8 @@ export interface VehicleSpec {
   /** Visual body roll and pitch (lean) multipliers: tall, soft vehicles lean more. */
   rollGain: number;
   pitchGain: number;
+  /** How it corners and slides in a player's hands (see HandlingSpec). */
+  handling?: HandlingSpec;
   /** What the vehicle is; systems that treat cars, bikes and boats differently branch on this, not on the kind. */
   class: 'car' | 'bike' | 'boat';
   /** Engine voice and horn (audio); a kind without one sounds like DEFAULT_ENGINE_PROFILE. */
@@ -150,11 +164,11 @@ const CIVIL_COLORS = [0xb03a2e, 0x1f618d, 0x117a65, 0xd4ac0d, 0x6c3483, 0xca6f1e
 const COMPACT_COLORS = [0xb03a2e, 0x1f618d, 0x117a65, ...often(3, 0xd4ac0d), 0x2e4053, 0x922b21, 0xa9cce3, 0x186a3b, ...STREET_COLORS];
 
 export const VEHICLE_SPECS: Readonly<Record<VehicleKind, VehicleSpec>> = {
-  compact: { kind: 'compact', name: 'Pipsqueak', length: 3.8, width: 1.75, height: 1.45, mass: 950, accel: 9.5, maxSpeed: 37, reverseSpeed: 9, brake: 17, grip: 21, steer: 0.62, health: 700, seats: 2, colors: COMPACT_COLORS, police: false, value: 9000, durability: 1.1, rollGain: 1, pitchGain: 1, class: 'car', engine: { cylinders: 3, idleRpm: 900, redlineRpm: 6500, brightness: 0.65, roughness: 0.35, loudness: -3, horn: [466, 587] } },
+  compact: { kind: 'compact', name: 'Pipsqueak', length: 3.8, width: 1.75, height: 1.45, mass: 950, accel: 9.5, maxSpeed: 37, reverseSpeed: 9, brake: 17, grip: 21, steer: 0.62, health: 700, seats: 2, colors: COMPACT_COLORS, police: false, value: 9000, durability: 1.1, rollGain: 1, pitchGain: 1, handling: { tail: 1.03, wheel: 1.1 }, class: 'car', engine: { cylinders: 3, idleRpm: 900, redlineRpm: 6500, brightness: 0.65, roughness: 0.35, loudness: -3, horn: [466, 587] } },
   sedan: { kind: 'sedan', name: 'Velora', length: 4.7, width: 1.9, height: 1.45, mass: 1400, accel: 10.5, maxSpeed: 42, reverseSpeed: 10, brake: 17, grip: 21, steer: 0.6, health: 900, seats: 4, colors: CIVIL_COLORS, police: false, value: 18000, durability: 1, rollGain: 1, pitchGain: 1, class: 'car', engine: { cylinders: 4, idleRpm: 800, redlineRpm: 6500, brightness: 0.5, roughness: 0.12, loudness: -1.5, horn: DEFAULT_HORN }, firingRows: [0, -0.135] },
   taxi: { kind: 'taxi', name: 'Azur Cab', length: 4.7, width: 1.9, height: 1.45, mass: 1450, accel: 10.5, maxSpeed: 42, reverseSpeed: 10, brake: 17, grip: 21, steer: 0.6, health: 950, seats: 4, colors: [0xf4c20d], police: false, value: 16000, durability: 1, rollGain: 1, pitchGain: 1, class: 'car', engine: { cylinders: 4, idleRpm: 800, redlineRpm: 6500, brightness: 0.5, roughness: 0.15, loudness: -1.5, horn: DEFAULT_HORN }, firingRows: [0, -0.135] },
-  sports: { kind: 'sports', name: 'Nightjar GT', length: 4.5, width: 2.0, height: 1.18, mass: 1300, accel: 15.5, maxSpeed: 60, reverseSpeed: 11, brake: 21, grip: 27, steer: 0.56, health: 800, seats: 2, colors: [0xc0392b, 0xf1c40f, 0x1c1c1c, 0xffffff, 0x2874a6, 0x27ae60, 0xe67e22], police: false, value: 140000, durability: 1.3, rollGain: 0.6, pitchGain: 0.6, class: 'car', engine: { cylinders: 6, idleRpm: 900, redlineRpm: 8500, brightness: 0.85, roughness: 0.08, loudness: 0, horn: [440, 554] } },
-  muscle: { kind: 'muscle', name: 'Thunderhoof', length: 4.9, width: 2.0, height: 1.35, mass: 1650, accel: 13.5, maxSpeed: 54, reverseSpeed: 11, brake: 18, grip: 20, steer: 0.58, health: 1000, seats: 2, colors: [0x922b21, 0x1a5276, 0x1c1c1c, 0xd35400, 0xf7f9f9, 0x145a32], police: false, value: 45000, durability: 0.95, rollGain: 0.9, pitchGain: 0.9, class: 'car', engine: { cylinders: 8, idleRpm: 700, redlineRpm: 6000, brightness: 0.55, roughness: 0.3, loudness: 1, horn: [349, 440], uneven: true } },
+  sports: { kind: 'sports', name: 'Nightjar GT', length: 4.5, width: 2.0, height: 1.18, mass: 1300, accel: 15.5, maxSpeed: 60, reverseSpeed: 11, brake: 21, grip: 27, steer: 0.56, health: 800, seats: 2, colors: [0xc0392b, 0xf1c40f, 0x1c1c1c, 0xffffff, 0x2874a6, 0x27ae60, 0xe67e22], police: false, value: 140000, durability: 1.3, rollGain: 0.6, pitchGain: 0.6, handling: { tail: 1, power: 0.24, wheel: 1.15 }, class: 'car', engine: { cylinders: 6, idleRpm: 900, redlineRpm: 8500, brightness: 0.85, roughness: 0.08, loudness: 0, horn: [440, 554] } },
+  muscle: { kind: 'muscle', name: 'Thunderhoof', length: 4.9, width: 2.0, height: 1.35, mass: 1650, accel: 13.5, maxSpeed: 54, reverseSpeed: 11, brake: 18, grip: 20, steer: 0.58, health: 1000, seats: 2, colors: [0x922b21, 0x1a5276, 0x1c1c1c, 0xd35400, 0xf7f9f9, 0x145a32], police: false, value: 45000, durability: 0.95, rollGain: 0.9, pitchGain: 0.9, handling: { tail: 0.97, power: 0.34 }, class: 'car', engine: { cylinders: 8, idleRpm: 700, redlineRpm: 6000, brightness: 0.55, roughness: 0.3, loudness: 1, horn: [349, 440], uneven: true } },
   pickup: { kind: 'pickup', name: 'Dustrunner', length: 5.3, width: 2.1, height: 1.85, mass: 2100, accel: 9.5, maxSpeed: 40, reverseSpeed: 9, brake: 16, grip: 20, steer: 0.58, health: 1300, seats: 2, colors: CIVIL_COLORS, police: false, value: 26000, durability: 0.75, rollGain: 1.6, pitchGain: 1.3, class: 'car', engine: { cylinders: 8, idleRpm: 650, redlineRpm: 5200, brightness: 0.4, roughness: 0.22, loudness: 0.5, horn: [330, 415] } },
   // Les Collines County's farm tractor: slow, heavy and sure-footed, a narrow hood and cab between big rear wheels.
   tractor: {
@@ -174,7 +188,7 @@ export const VEHICLE_SPECS: Readonly<Record<VehicleKind, VehicleSpec>> = {
   streetcar: { kind: 'streetcar', name: 'Streetcar', length: 7.8, width: 2.5, height: 3.3, mass: 14000, accel: 3.4, maxSpeed: 19, reverseSpeed: 4, brake: 8, grip: 12, steer: 0.42, health: 5000, seats: 1, colors: [0x8e1218], police: false, value: 400000, durability: 0.25, rollGain: 0.5, pitchGain: 0.5, class: 'car', engine: { cylinders: 6, idleRpm: 500, redlineRpm: 2400, brightness: 0.2, roughness: 0.05, loudness: 0, horn: [784, 1175] } },
   streetcarmid: { kind: 'streetcarmid', name: 'Streetcar', length: 5.2, width: 2.5, height: 3.3, mass: 10000, accel: 0, maxSpeed: 19, reverseSpeed: 4, brake: 8, grip: 12, steer: 0, health: 5000, seats: 5, colors: [0x8e1218], police: false, value: 400000, durability: 0.25, rollGain: 0, pitchGain: 0, class: 'car' },
   streetcarrear: { kind: 'streetcarrear', name: 'Streetcar', length: 7.8, width: 2.5, height: 3.3, mass: 14000, accel: 0, maxSpeed: 19, reverseSpeed: 4, brake: 8, grip: 12, steer: 0, health: 5000, seats: 5, colors: [0x8e1218], police: false, value: 400000, durability: 0.25, rollGain: 0, pitchGain: 0, class: 'car' },
-  police: { kind: 'police', name: 'Patrol Cruiser', length: 4.9, width: 2.0, height: 1.5, mass: 1650, accel: 14, maxSpeed: 52, reverseSpeed: 11, brake: 20, grip: 24, steer: 0.6, health: 1300, seats: 2, colors: [0x101820], police: true, value: 40000, durability: 0.7, rollGain: 0.9, pitchGain: 0.9, class: 'car', engine: { cylinders: 8, idleRpm: 750, redlineRpm: 6500, brightness: 0.6, roughness: 0.12, loudness: 0.5, horn: DEFAULT_HORN }, firingRows: [0, -0.138] },
+  police: { kind: 'police', name: 'Patrol Cruiser', length: 4.9, width: 2.0, height: 1.5, mass: 1650, accel: 14, maxSpeed: 52, reverseSpeed: 11, brake: 20, grip: 24, steer: 0.6, health: 1300, seats: 2, colors: [0x101820], police: true, value: 40000, durability: 0.7, rollGain: 0.9, pitchGain: 0.9, handling: { power: 0.22 }, class: 'car', engine: { cylinders: 8, idleRpm: 750, redlineRpm: 6500, brightness: 0.6, roughness: 0.12, loudness: 0.5, horn: DEFAULT_HORN }, firingRows: [0, -0.138] },
   // Motorbikes: a short wheelbase and a full lock that fades quickly with speed (steerFade): as nimble as a car at
   // walking pace, and short of the grip limit, where they lean furthest, until well over 10 m/s.
   sportbike: { kind: 'sportbike', name: 'Viper 600', length: 2.1, width: 0.8, height: 1.15, mass: 210, accel: 12, maxSpeed: 52, reverseSpeed: 2.5, brake: 16, grip: 18, steer: 0.55, steerFade: 6, health: 450, seats: 2, colors: [0xc0392b, 0x1c1c1c, 0xf1c40f, 0x2874a6, 0xeeeeee, 0x27ae60], police: false, value: 16000, durability: 1.4, rollGain: 0, pitchGain: 0, class: 'bike', engine: { cylinders: 4, idleRpm: 1400, redlineRpm: 13000, brightness: 0.95, roughness: 0.1, loudness: -2, horn: [523, 659] }, bike: { leanCap: 0.75, wheelie: { pitch: 0.32, speed: 12 }, throwSpeed: 11 } },

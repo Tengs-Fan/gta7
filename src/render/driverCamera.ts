@@ -19,12 +19,17 @@ const local = new THREE.Vector3();
 const look = new THREE.Euler();
 export const DRIVER_PAN = 1.82, DRIVER_DOWN = -0.59, DRIVER_UP = 0.62;
 
-/** A modest shift under braking or cornering. A long look is available at rest. */
+/** The head on its neck (rad/s, and how soon it settles); how far one blow throws it, per m/s it takes from the car. */
+const NECK = 9, NECK_SETTLE = 0.55, WHIP = 2.6, WHIP_MAX = 9;
+
+/** A modest shift under braking or cornering, and a nod in a crash. A long look is available at rest. */
 export class DriverCamera {
   private readonly body = new THREE.Quaternion();
   private readonly anchor = new THREE.Vector3();
   private lean = 0;
   private forward = 0;
+  private forwardVel = 0;
+  private speed = 0;
   vehicle: Vehicle | null = null;
 
   apply(camera: THREE.PerspectiveCamera, mount: DriverMount, car: Vehicle, dt: number, baseFov: number, calm: boolean, pan: number, pitch: number): void {
@@ -33,10 +38,24 @@ export class DriverCamera {
     const bend = calm ? 0 : car.steer * smoothstep(2, 11, speed);
     if (this.vehicle !== car) {
       this.vehicle = car;
-      this.lean = this.forward = 0;
+      this.lean = this.forward = this.forwardVel = 0;
+      this.speed = car.forwardSpeed;
     }
     this.lean = damp(this.lean, bend, 5.4, dt);
-    this.forward = damp(this.forward, calm ? 0 : car.controls.brake * smoothstep(1, 5, car.forwardSpeed), 7, dt);
+    if (calm) this.forward = this.forwardVel = 0;
+    else if (dt > 0) {
+      // Pressed back as it pulls away, forward under the brakes, and thrown on by a blow.
+      const lost = this.speed - car.forwardSpeed;
+      if (Math.abs(lost) > 2) this.forwardVel += clamp(lost, -WHIP_MAX, WHIP_MAX) * WHIP;
+      const to = Math.abs(lost) > 2 ? 0 : clamp(lost / dt / 17, -0.6, 1);
+      const n = Math.max(1, Math.ceil(dt * 120 - 1e-6));
+      for (let i = 0; i < n; i++) {
+        this.forwardVel += (NECK * NECK * (to - this.forward) - 2 * NECK_SETTLE * NECK * this.forwardVel) * (dt / n);
+        this.forward += this.forwardVel * (dt / n);
+      }
+      this.forward = clamp(this.forward, -2.5, 2.5);
+    }
+    if (dt > 0) this.speed = car.forwardSpeed;
     const height = car.kind === 'pickup' ? 0.28 : 0.235;
     const offset = this.forward * 0.027;
     this.anchor.set(wheel.x - 0.04 + this.lean * 0.018, wheel.y + height - offset * 0.21, wheel.z - 0.4 + offset).applyMatrix4(mount.frame);

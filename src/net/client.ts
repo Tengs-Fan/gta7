@@ -51,7 +51,7 @@ const MAX_TICKS_PER_FRAME = 8;
 const PING_EVERY_MS = 1000;
 const RESYNC_GAP_MS = 1000;
 
-const EDGES = ['firePressed', 'jump', 'enterExit', 'interact', 'job', 'hornPressed', 'lightsPressed', 'reload', 'nextWeapon', 'prevWeapon'] as const;
+const EDGES = ['firePressed', 'jump', 'cover', 'enterExit', 'interact', 'job', 'hornPressed', 'lightsPressed', 'reload', 'nextWeapon', 'prevWeapon'] as const;
 
 export interface NetDebug {
   state: NetState;
@@ -452,7 +452,7 @@ export class NetClient {
       return held;
     }
     return quantizeInput({
-      moveX: 0, moveZ: 0, cameraYaw: 0, aimOrigin: { x: 0, y: 0, z: 0 }, aimDir: { x: 0, y: 0, z: 1 }, sprint: false, walk: false, crouch: false, jump: false, fire: false,
+      moveX: 0, moveZ: 0, cameraYaw: 0, aimOrigin: { x: 0, y: 0, z: 0 }, aimDir: { x: 0, y: 0, z: 1 }, sprint: false, walk: false, crouch: false, cover: false, jump: false, fire: false,
       firePressed: false, aim: false, enterExit: false, interact: false, reload: false, nextWeapon: false, prevWeapon: false, selectSlot: -1,
       throttle: 0, brake: 0, steer: 0, steerDigital: false, handbrake: false, horn: false, hornPressed: false, lightsPressed: false, job: false,
     });

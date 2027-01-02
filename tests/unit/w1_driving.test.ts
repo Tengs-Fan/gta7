@@ -250,8 +250,9 @@ describe('VAL-DRIVE-003: the drawn body pitches and rolls over bumps and curbs',
       v.vel.x = Math.sin(rp.heading) * 8;
       v.vel.z = Math.cos(rp.heading) * 8;
     }, 120);
-    const p = flat.pitch.slice(30);
-    const q = flat.roll.slice(30);
+    // (Set going at 8 m/s in one frame, it rocks on its springs for the first second.)
+    const p = flat.pitch.slice(80);
+    const q = flat.roll.slice(80);
     const spread = (a: number[]) => Math.max(...a) - Math.min(...a);
     console.log(`[drive] flat road: pitch spread ${(spread(p) * DEG).toFixed(3)}deg, roll spread ${(spread(q) * DEG).toFixed(3)}deg`);
     expect(spread(p)).toBeLessThan(0.2 / DEG);

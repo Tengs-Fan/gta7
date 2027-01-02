@@ -28,6 +28,7 @@ import { serviceMarkings } from './gasGrits';
 import { withHighway, withWornPaint } from './highway';
 import { spillOf } from './kit';
 import { SHOULDER } from './land';
+import { downtownPaint } from './harbour';
 import { southbankPaint } from './westCity';
 
 /** Heights (m) of the asphalt and the paint over the flush ground. */
@@ -153,6 +154,7 @@ export function buildCountryRoads(view: CountryView): void {
   const whiteMat = paint(0xe6e6e0), yellowMat = paint(0xe8b923);
   serviceMarkings(county.yellow);
   southbankPaint(southbank.white);
+  if (view.world.layout.plan.name === 'lakefront') downtownPaint(county.white);
   for (const [key, { asphalt, ranges, white, yellow }] of [['country', county], ['southbank', southbank]] as const) {
     view.add(setGroundAttribute(asphalt.build(), ranges), roadMat, { name: key + '-roads', split: false });
     view.add(white.build(), whiteMat, { name: key + '-markings-white', split: false });
