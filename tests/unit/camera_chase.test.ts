@@ -7,6 +7,9 @@ import type { Vehicle } from '../../src/sim/entities';
 import { neutralInput } from '../../src/sim/input';
 import { Sim } from '../../src/sim/sim';
 import type { VehicleKind } from '../../src/sim/specs';
+import { blocksCamera, makeRayHit } from '../../src/world/colliders';
+import { PASS_STATION } from '../../src/world/energy';
+import { frameAt, toWorld } from '../../src/world/frame';
 import { StaticWorld } from '../../src/world/staticWorld';
 
 let W: StaticWorld;
@@ -310,6 +313,32 @@ describe('the camera over a dead player', () => {
       const [dx, dz] = [p.pos.x - c.x, p.pos.z - c.z];
       const t = Math.min(1, Math.max(0, ((tree.x - c.x) * dx + (tree.z - c.z) * dz) / (dx * dx + dz * dz)));
       expect(Math.hypot(c.x + dx * t - tree.x, c.z + dz * t - tree.z), `at ${a}`).toBeGreaterThan(1.5);
+    }
+  });
+});
+
+describe('at the pumps', () => {
+  // Nose-on to one island, the lens used to stand over the pump of the other, whose orange top hid the car.
+  it.each([1, -1])('shows the whole tail of a car stopped across the bays, facing %i', (side) => {
+    const sim = new Sim({ world: W, ambient: false, police: false });
+    const f = frameAt(0, 0, PASS_STATION.x, PASS_STATION.z, PASS_STATION.yaw);
+    for (const kind of ['sedan', 'sports', 'pickup'] as const) {
+      const at = toWorld(f, 0, -2.5);
+      const v = sim.spawnVehicle(kind, at.x, at.z, PASS_STATION.yaw + (side * Math.PI) / 2);
+      sim.seat(sim.player, v, 0);
+      const cam = new CameraController(16 / 9);
+      cam.mode = 'play';
+      cam.reset(sim);
+      for (let i = 0; i < 120; i++) cam.update(DT, sim, false);
+      const tail = { x: v.pos.x - Math.sin(v.heading) * (v.halfL + 0.05), y: v.pos.y + v.spec.height / 2, z: v.pos.z - Math.cos(v.heading) * (v.halfL + 0.05) };
+      const to = cam.camera.position.clone().sub(new THREE.Vector3(tail.x, tail.y, tail.z));
+      const far = to.length();
+      to.divideScalar(far);
+      expect(W.grid.raycast(tail.x, tail.y, tail.z, to.x, to.y, to.z, far, makeRayHit(), blocksCamera), kind).toBe(false);
+      const roof = onScreen(cam, { x: v.pos.x, y: v.pos.y + v.spec.height, z: v.pos.z });
+      expect(roof.y, kind).toBeGreaterThan(-0.9);
+      sim.playerCtl.ejectPlayer(true);
+      v.removed = true;
     }
   });
 });

@@ -325,6 +325,25 @@ describe('the controls line and what stands round it', () => {
     expect(el.quickControls!.classList.contains('faded')).toBe(false);
   });
 
+  it("a street run's line breaks between its parts, never inside 'GOLD 3:45.0'", () => {
+    const { hud, el } = makeHud();
+    let html = '';
+    Object.defineProperty(el.status!, 'innerHTML', { set: (v: string) => void (html = v), get: () => html });
+    const sim = makeSim({ police: false });
+    hud.bind(sim);
+    vi.spyOn(sim.activities, 'status').mockReturnValue('GATE 9/38 · 0:52.2 · GOLD 3:45.0');
+    hud.update(1 / 60, sim, 0, false, null, sim.time);
+    expect(html).toBe('<span>GATE 9/38</span> <span>0:52.2</span> <span>GOLD 3:45.0</span>');
+    const css = readFileSync(new URL('../../src/ui/style.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\n\.status \{[^}]*flex-wrap: wrap;/);
+  });
+
+  it('the phone takes the place of the keys line, and the gauges over a drawn dashboard stand on a panel', () => {
+    const read = (f: string) => readFileSync(new URL('../../src/ui/' + f, import.meta.url), 'utf8');
+    expect(read('widgets/phone.css')).toMatch(/#ui:has\(\.phone-screen\) \.hud \.quick-controls \{ visibility: hidden; \}/);
+    expect(read('style.css')).toMatch(/\n  \.hud\.dashboard \.drive-panel \{[^}]*background: var\(--panel\);/);
+  });
+
   it("a mission's clock stays on one line, also in the narrow cluster", () => {
     const css = readFileSync(new URL('../../src/ui/style.css', import.meta.url), 'utf8');
     expect(css).toMatch(/\n\.status\.timer \{[^}]*white-space: nowrap;/);

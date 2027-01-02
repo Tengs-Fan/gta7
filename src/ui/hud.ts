@@ -1199,7 +1199,10 @@ export class Hud {
     const status = this.statusText(sim);
     if (status !== this.shown.status) {
       this.shown.status = status;
-      el.status!.textContent = status;
+      // Too long for the cluster, it breaks between its parts only: 'GOLD' above '3:45.0' reads as two things.
+      const parts = status.split(/\s*·\s*/);
+      if (parts.length > 1) el.status!.innerHTML = parts.map((s) => `<span>${escapeHtml(s)}</span>`).join(' ');
+      else el.status!.textContent = status;
       el.status!.classList.toggle('hidden', !status);
       // A mission's clock is what the player is racing: it reads as large as the money.
       el.status!.classList.toggle('timer', !!sim.missions.active?.timer);

@@ -485,6 +485,8 @@ const CHASE_MIN = 0.35;
 const CHASE_LEAD_IN = 0.3;
 const CHASE_IN = 14;
 const CHASE_OUT = 3.5;
+/** Under this speed (m/s) the boom also stops short of what would hide the car from below its line (see chaseStop). */
+const CHASE_PARKED = 4;
 const CHASE_RISE = 1.7;
 const CEILING_GAP = 0.35;
 const CEILING_SIDE = 0.9;
@@ -2404,6 +2406,19 @@ export class CameraController {
     }
     const other = this.vehicleHit(sim, from, d, len, 0.1, v);
     if (other < len) soft = Math.min(soft, Math.max(v.halfL, other - CHASE_SKIN));
+    if (v.speed < CHASE_PARKED && soft === len) {
+      // Parked, the boom may pass just over a thing taller than the car (a fuel pump) whose top then fills the frame
+      // under the lens: the near end of the car, half way up, is to be seen too.
+      const flat = Math.hypot(d.x, d.z);
+      const out = Math.min(v.halfL, len * flat * 0.5);
+      const root = this.leadFrom.set(from.x + (d.x / flat) * out, v.pos.y + v.spec.height / 2, from.z + (d.z / flat) * out);
+      const sight = this.leadDir.set(from.x + d.x * len, from.y + d.y * len, from.z + d.z * len).sub(root);
+      const far = sight.length();
+      sight.divideScalar(far);
+      if (flat > 0.1 && grid.raycast(root.x, root.y, root.z, sight.x, sight.y, sight.z, far, hit, blocksCamera) && hit.collider!.y1 > v.pos.y + v.spec.height) {
+        soft = Math.max(v.halfL, (out + hit.t * Math.hypot(sight.x, sight.z)) / flat - CHASE_SKIN);
+      }
+    }
     let r = hard;
     if (this.chaseReach === Infinity) {
       r = soft;

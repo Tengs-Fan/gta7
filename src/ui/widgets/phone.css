@@ -133,3 +133,5 @@
   from { box-shadow: 0 0 0 0 transparent; }
   to { box-shadow: 0 0 18px 0 var(--who, var(--accent)); }
 }
+/* The handset stands where the keys line is, whose keys do nothing while it is up. */
+#ui:has(.phone-screen) .hud .quick-controls { visibility: hidden; }

@@ -275,6 +275,11 @@ body {
 }
 
 .status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 12px;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   font-size: 14px;
   line-height: 1.35;
@@ -2392,6 +2397,15 @@ body {
   .hud.dashboard .drive-panel.intact,
   .hud.dashboard .drive-speed,
   .hud.dashboard .rev-sweep { display: none; }
+  /* What is left of the panel lies over the drawn car radio: its own backing, as the keys line below it has. */
+  .hud.dashboard .drive-panel {
+    box-sizing: border-box;
+    width: 210px;
+    padding: 6px 10px;
+    background: var(--panel);
+  }
+  .hud.dashboard .drive-panel::before { display: none; }
+  .hud.dashboard .drive-energy { bottom: 6px; width: 54%; }
 }
 
 @media (max-width: 999px), (max-height: 659px) {
