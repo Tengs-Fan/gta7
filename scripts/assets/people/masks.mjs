@@ -51,8 +51,8 @@ function soften(m, r) {
  * Writes the classes of `name`'s atlas (RGBA bytes) into its alpha and returns his colours for the game: the means of skin,
  * hair, top and trousers. `how` says what of his clothes is dyed (dress.json): `top` and `legs` a colour and how far off it a texel may be, or only how far
  * off the garment's commonest, or 'all' of it (its pattern kept in tones of the new colour), or none; `bare` with 0 for
- * what is covered of him; `hair` 0 for none that shows; `hat` for one that is not
- * to be taken for hair.
+ * what is covered of him; `hair` 0 for none that shows, 'own' for hair that is never dyed; `hat` for one that is not
+ * to be taken for hair; `beard` with 1 for whoever has one.
  */
 export function mask(rgba, raw, n, how) {
   const f = (o, size) => raw.subarray(o * n, (o + size) * n);
@@ -74,20 +74,22 @@ export function mask(rgba, raw, n, how) {
   const pieces = new Map();
   for (let t = 0; t < n; t += 3) {
     const k = partAt(t);
-    if (k !== TOP && k !== LEGS && k !== HIPS) continue;
+    if (k !== TOP && k !== LEGS && k !== HIPS && k !== FOOT) continue;
     const u = (i) => uv[(t + i) * 2];
     const v = (i) => uv[(t + i) * 2 + 1];
     const area = Math.abs((u(1) - u(0)) * (v(2) - v(0)) - (u(2) - u(0)) * (v(1) - v(0)));
-    const sum = pieces.get(root(t)) ?? pieces.set(root(t), [0, 0]).get(root(t));
+    const sum = pieces.get(root(t)) ?? pieces.set(root(t), [0, 0, 0]).get(root(t));
     if (k === TOP) sum[0] += area;
     else if (k === LEGS) sum[1] += area;
+    else if (k === FOOT) sum[2] += area;
   }
-  const pieceOf = (t) => { const sum = pieces.get(root(t)); return !sum || sum[0] + sum[1] === 0 ? 0 : sum[0] > 0.35 * (sum[0] + sum[1]) ? TOP : LEGS; };
+  const pieceOf = (t) => { const sum = pieces.get(root(t)); return !sum || sum[2] >= sum[0] + sum[1] ? 0 : sum[0] > 0.35 * (sum[0] + sum[1]) ? TOP : LEGS; };
   for (let t = 0; t < n; t += 3) {
     const p = [0, 1, 2].map((i) => [uv[(t + i) * 2] * W, uv[(t + i) * 2 + 1] * H]);
     const parts = [0, 1, 2].map((i) => partAt(t + i));
     let kind = parts[1] === parts[2] ? parts[1] : parts[0];
-    if (kind === TOP || kind === LEGS || kind === HIPS) kind = pieceOf(t) || kind;
+    // (The foot of a trouser leg goes with the foot.)
+    if (kind === TOP || kind === LEGS || kind === HIPS || kind === FOOT) kind = pieceOf(t) || kind;
     for (let i = 0; i < 3; i++) if (parts[i] === EYES) eyes[main(t + i) - 22].push(pos[(t + i) * 3 + 1]);
     const [x0, x1] = [Math.min(...p.map((q) => q[0])), Math.max(...p.map((q) => q[0]))].map(Math.floor);
     const [y0, y1] = [Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[1]))].map(Math.floor);
@@ -144,7 +146,8 @@ export function mask(rgba, raw, n, how) {
       const own0 = hairy ? 0 : up > 0.075 ? 0.4 : ahead[o] < 0.01 && up > -0.06 ? 0.16 : -0.2;
       if (how.hair === 0) { if (piece[o] === facePiece && like < 0.3) skin[o] = 1; continue; }
       if (piece[o] !== facePiece) { if (!how.hat && off(c, scalp) < 0.35) hair[o] = 1; continue; }
-      const grows = !hairy ? up > -0.06 : up > 0.045 || ahead[o] < 0.03 || (up > 0.008 && up < 0.045) || up < -0.045;
+      const jaw = (up < 0 && ahead[o] > 0.03) || (up < -0.05 && ahead[o] > -0.04 && aside[o] < 0.05) || up < -0.15; // (Under a shaven chin is shade.)
+      const grows = jaw ? how.beard && up < -0.045 : !hairy ? up > -0.06 : up > 0.045 || ahead[o] < 0.03 || (up > 0.008 && up < 0.045);
       if (grows && own - own0 < skinly && (dark < 0.85 || !hairy)) hair[o] = 1;
       else if (like < 0.3 && Math.abs(up) > 0.006) skin[o] = 1;
       else if (like < 0.14) skin[o] = 1;
@@ -156,6 +159,10 @@ export function mask(rgba, raw, n, how) {
       if (bare && skinOf(c, key)) skin[o] = 1;
     }
   }
+  // (A bare leg is so up to where it goes under the skirt, in the shade there too.)
+  const shares = new Map();
+  for (let o = 0; o < W * H; o++) if (piece[o] && inBody(o % W)) { const s = shares.get(piece[o]) ?? shares.set(piece[o], [0, 0]).get(piece[o]); s[0]++; s[1] += skin[o]; }
+  for (let o = 0; o < W * H; o++) if (piece[o] && inBody(o % W)) { const s = shares.get(piece[o]); if (s[1] > (part[o] === LEGS ? 0.6 : 0.85) * s[0]) skin[o] = 1; }
   soften(skin, 2);
   soften(hair, 2);
   // The clothes by what hangs on the trunk and the legs; round the hips by which of the two they are like.
@@ -182,7 +189,11 @@ export function mask(rgba, raw, n, how) {
     if (kind === HAND) kind = TOP;
     if (kind === HIPS) kind = off(c, whole.top) + 0.2 * Math.abs(Math.log((lum(c) + 0.01) / (lum(whole.top) + 0.01))) < off(c, whole.legs) + 0.2 * Math.abs(Math.log((lum(c) + 0.01) / (lum(whole.legs) + 0.01))) ? TOP : LEGS;
     if (kind === TOP) top[o] = is('top', c);
-    else if (kind === LEGS) legs[o] = is('legs', c);
+    else if (kind === LEGS) {
+      legs[o] = is('legs', c);
+      // (A belt or a bow of the top's own cloth hangs on the thighs.)
+      if (!legs[o] && how.top && off(c, whole.top) < 0.12 && off(c, whole.legs) > 0.25) top[o] = 1;
+    }
   }
   soften(top, 1);
   soften(legs, 1);
@@ -204,6 +215,8 @@ export function mask(rgba, raw, n, how) {
   for (let o = 0; o < W * H; o++) {
     const [x, y] = [o % W, Math.floor(o / W)];
     if (x >= 1792 && y >= 768) continue;
+    // (Spectacles are clear.)
+    if (part[o] && x >= 1024 && rgba[o * 4 + 3] < 90) continue;
     const kind = ['', 'skin', 'top', 'legs', 'hair', ''][kinds[o]];
     const code = kind ? CODE[kind] : CODE.other;
     if (kind && part[o] && o % 11 === 0) sums[kind].push(at(o));
@@ -211,7 +224,32 @@ export function mask(rgba, raw, n, how) {
   }
   const out = {};
   for (const [k, list] of Object.entries(sums)) if (list.length > 200) out[k] = mean(list).map((v) => Math.round(v * 1e4) / 1e4);
+  if (how.hair === 'own') delete out.hair;
   return out;
+}
+
+/** Gives what is cut out of the hair's cards (and a shawl's fringe) the colour of what is beside it: the texture is read between texels, and black there makes a dark edge. */
+export function bleed(rgba) {
+  const [X, Y, w, h] = [1792, 768, 256, 256];
+  const o = (x, y) => ((Y + y) * W + X + x) * 4;
+  const known = Uint8Array.from({ length: w * h }, (_, i) => (rgba[o(i % w, Math.floor(i / w)) + 3] >= 90 ? 1 : 0));
+  for (let r = 0; r < 24; r++) {
+    const had = known.slice();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (had[y * w + x]) continue;
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const [a, b] = [x + dx, y + dy];
+        if (a < 0 || b < 0 || a >= w || b >= h || !had[b * w + a]) continue;
+        for (let k = 0; k < 3; k++) sum[k] += rgba[o(a, b) + k];
+        n++;
+      }
+      if (!n) continue;
+      for (let k = 0; k < 3; k++) rgba[o(x, y) + k] = sum[k] / n;
+      known[y * w + x] = 1;
+    }
+  }
 }
 
 /** A picture of the classes over the colours, for looking them over. */

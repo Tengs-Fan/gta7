@@ -16,14 +16,14 @@ const cloth = CLOTH as Record<string, { top?: Mean; legs?: Mean; skin?: Mean; ha
  * five times as much blue as red in it is royal blue.)
  */
 const TOPS: ReadonlyArray<readonly [number, number]> = [
-  [0x202124, 18], [0x2b2f38, 13], [0x3a3c40, 9], [0x6c6f74, 9], [0x98999b, 7], [0xcfccc4, 11], [0x7a828e, 6], [0x8b8069, 5], [0xa89c86, 5], [0x4a4438, 4],
+  [0x202124, 18], [0x2a2d33, 13], [0x3a3c40, 9], [0x6c6f74, 9], [0x98999b, 7], [0xcfccc4, 11], [0x7a828e, 6], [0x8b8069, 5], [0xa89c86, 5], [0x4a4438, 4],
   [0x44483c, 4], [0x4b2a2d, 3.5], [0x33494a, 3], [0x8a5a44, 2], [0xa38c5c, 2.5], [0x4d6076, 5], [0xa9bccb, 4], [0x6e3a34, 2], [0x9a8a93, 2], [0xa8812f, 1.5],
 ];
-const LEGS: ReadonlyArray<readonly [number, number]> = [[0x1f2023, 24], [0x2d323d, 20], [0x434c5b, 16], [0x5f6a79, 9], [0x3a3936, 10], [0x645d50, 8], [0x857b68, 7], [0x484a3e, 4]];
+const LEGS: ReadonlyArray<readonly [number, number]> = [[0x1f2023, 24], [0x2d3139, 20], [0x434c5b, 16], [0x5f6a79, 9], [0x3a3936, 10], [0x645d50, 8], [0x857b68, 7], [0x484a3e, 4]];
 /** Jacket and trousers of one cloth. */
-const SUITS: ReadonlyArray<readonly [number, number]> = [[0x1c1d20, 20], [0x262b38, 24], [0x3b3e44, 20], [0x5b5f66, 10], [0x4a4138, 8], [0x8a8172, 4]];
+const SUITS: ReadonlyArray<readonly [number, number]> = [[0x1c1d20, 20], [0x25282f, 24], [0x3b3e44, 20], [0x5b5f66, 10], [0x4a4138, 8], [0x8a8172, 4]];
 /** Hair, and how often: dark mostly. */
-const HAIRS: ReadonlyArray<readonly [number, number]> = [[0x17130f, 26], [0x2a1e16, 24], [0x46301f, 18], [0x6b4a2c, 9], [0x9a7748, 7], [0x5d2f1b, 3], [0x77736d, 7], [0xa9a59d, 3]];
+const HAIRS: ReadonlyArray<readonly [number, number]> = [[0x17130f, 26], [0x2a1e16, 24], [0x46301f, 18], [0x634830, 9], [0x8c7350, 6], [0x55301f, 2], [0x6f6b66, 5]];
 const linear = (list: ReadonlyArray<readonly [number, number]>) => list.map(([h, often]) => ({ as: new THREE.Color(h), often }));
 const tops = linear(TOPS);
 const legs = linear(LEGS);
@@ -64,7 +64,7 @@ const washed = (hex: number): THREE.Color => {
 /** Texels dye fills: the top, the trousers (linear colour, how much of it), the skin (what it is multiplied by) and the hair (as the clothes). */
 export const DYES = 4;
 /** Hair may be dyed this many times as light as it was photographed: lighter shows what the camera did not. */
-const LIGHTER = 3.2;
+const LIGHTER = 1.9;
 
 /** Skin and hair of somebody in the crowd: the same face a shade lighter or darker, its hair black, brown, fair or grey. */
 function complexion(id: number, name: string, out: Float32Array): void {
@@ -160,7 +160,7 @@ float foldsOf( float k, vec4 key ) {
 float weaveAt( vec2 px, float per ) {
 	float twill = sin( ( px.x + px.y ) * 2.0944 ) * ( 1.0 - smoothstep( 0.6, 1.4, per ) );
 	vec2 yarn = fract( sin( floor( px / vec2( 2.0, 4.0 ) ) * vec2( 12.9898, 78.233 ) ) * 43758.5453 ) - 0.5;
-	return 1.0 + 0.1 * twill + 0.09 * ( yarn.x + yarn.y ) * ( 1.0 - smoothstep( 1.2, 3.0, per ) );
+	return 1.0 + 0.035 * twill + 0.07 * ( yarn.x + yarn.y ) * ( 1.0 - smoothstep( 1.2, 3.0, per ) );
 }
 float hairGrain( vec2 p ) {
 	vec2 i = floor( p );
@@ -193,8 +193,8 @@ export const CLOTH_MAP = `
 	float legsHere = onBody ? 1.0 - smoothstep( 0.54, 0.59, code ) : 0.0;
 	hairHere = onBody ? 0.0 : topHere;
 	topHere -= hairHere;
-	// (The studio's lamps made every dye stronger than it is in the street.)
-	if ( onBody ) diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, LUMA ) ), 0.2 * ( 1.0 - skinHere ) );
+	// (The studio's lamps made every dye, and red hair, stronger than it is in the street.)
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, LUMA ) ), onBody ? 0.2 * ( 1.0 - skinHere ) : 0.28 * hairHere );
 	diffuseColor.rgb *= mix( vec3( 1.0 ), vSkin.rgb, skinHere );
 	if ( hairHere * vHair.a * clothKeys[ 2 ].a > 0.0 ) diffuseColor.rgb = mix( diffuseColor.rgb, vHair.rgb * clamp( litAs( diffuseColor.rgb, clothKeys[ 2 ] ), 0.12, 3.0 ), hairHere * vHair.a );
 	vec2 clothPx = vMapUv * vec2( 2048.0, 1024.0 );

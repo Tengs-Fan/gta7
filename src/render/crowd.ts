@@ -42,7 +42,7 @@ import { moodOf, quietMood, sentenceAt } from './people/moods';
 import { ANKLE, footDown, makeRidePose, ridePose, STILL, stepsUp, swingAt, swungFoot, waist, type RidePose, type Swing } from './people/riding';
 import { BAR_GRIP, CIGARETTE, CIGARETTE_LONG, GRASP, gripAt, gunGrips, HAND, LAP_GRIP, WAIST_GRIP, WHEEL_GRIP, type Grip } from './people/hands';
 import { ARMS, CHEST, HEAD, LEGS, PELVIS, UP } from './people/rig';
-import { headwearGeometry } from './people/headwear';
+import { headwearGeometry, WEAR } from './people/headwear';
 import { carriedGeometry, CUP, KIND, RATCHET, loadOf, onlyItsKind, PACK_LOW, PACK_MIDDLE, SHOPPING_LOW, SHOPPING_MIDDLE, STRAP_HELD, STRAPS_FLAT, wornAt, type Kind, type Load } from './people/carry';
 import type { Solid } from './people/ragdoll';
 import type { QualityTier } from './quality';
@@ -2823,6 +2823,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     a.vx = entering ? Math.sin(c.heading) * 1.8 : c.vel.x;
     a.vz = entering ? Math.cos(c.heading) * 1.8 : c.vel.z;
     a.grounded = c.onGround || entering;
+    a.aboard = false;
     a.ashore = anim?.water?.frame === this.frame - 1 && c.state === 'normal' && c.onGround && c.pos.y < WATER_Y;
     // The first wading tick can still carry the deeper float height. The
     // shallows start at SWIM_DEPTH, even under a bridge or a rock arch.
@@ -2839,7 +2840,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
       a.vz = -walk.vx * sin + walk.vz * cos;
       // Inside the bus the animation is on its floor. The terrain IK would plant both
       // shoes on the road below it.
-      a.grounded = v.kind !== 'bus' || walk.y === 0;
+      a.aboard = v.kind === 'bus' && walk.y !== 0;
+      a.grounded = !a.aboard;
     }
     if (anim) {
       anim.kneel = moveTowards(anim.kneel, helps ? KNEELS_IN * s : 0, this.dt * 0.7);
@@ -3167,7 +3169,7 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     this.live = null;
   }
 
-  /** What a passer-by has on his head; sunglasses come off after dark and in the rain. */
+  /** What a passer-by has over his ears and on his nose; sunglasses come off after dark and in the rain. */
   private headwear(c: Character, b: Body): void {
     if (c.role !== 'civilian' || c.isPlayer || c.contact || c.talk || c.appearance.wear || c.brain?.elmJob || c.brain?.indoors || c.comic !== undefined || !(this.tall > HAT_PIXELS)) return;
     const on = this.avatars.headwear(c);
@@ -3178,8 +3180,8 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     };
     const fade = this.drawFade;
     this.drawFade *= smoothstep(HAT_PIXELS, HAT_PIXELS + 14, this.tall);
-    if (on.kind >= 0 && !(on.kind === 2 && b.phone > 0)) put(on.kind, on.colour);
-    if (on.shades && this.avatars.warm && this.tall > 60) put(3, 0x14151a);
+    if (on.kind >= 0 && !(on.kind === WEAR.headphones && b.phone > 0)) put(on.kind, on.colour);
+    if (on.shades && this.avatars.warm && this.tall > 60) put(WEAR.sunglasses, 0x17181c);
     this.drawFade = fade;
   }
 

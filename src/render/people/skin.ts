@@ -12,8 +12,10 @@ const SPREAD = [0.86, 0.83, 0.82] as const;
 const ROUGH = 0.52;
 /** An eye is wet: the sky and the lamps stand in it as points. */
 const EYE = 0.14;
-/** Pale skin is darkened by this much and made warmer (a photograph's pale skin has the studio's light in it). */
-const PALE = [0.77, 0.69, 0.63] as const;
+/** The library's skin is orange: green is half its red and blue a quarter, where skin measures two thirds and a half. */
+const MEASURED = [0.76, 0.84, 0.96] as const;
+/** Pale skin is darkened by this much (a photograph's pale skin has the studio's light in it). */
+const PALE = 0.72;
 
 const vec = (v: readonly number[]) => `vec3( ${v.map((x) => x.toFixed(3)).join(', ')} )`;
 
@@ -35,7 +37,7 @@ export function skinShader(shader: { vertexShader: string; fragmentShader: strin
 varying float vEye;`)
     .replace('#include <map_fragment>', '#include <map_fragment>\n	diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.36, 0.32, 0.29 ), vEye );')
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-	diffuseColor.rgb *= mix( vec3( 1.0 ), ${vec(PALE)}, skinHere * smoothstep( 0.1, 0.32, dot( diffuseColor.rgb, LUMA ) ) );
+	diffuseColor.rgb *= mix( vec3( 1.0 ), ${vec(MEASURED)} * mix( 1.0, ${PALE.toFixed(2)}, smoothstep( 0.1, 0.32, dot( diffuseColor.rgb, LUMA ) ) ), skinHere );
 	// No skin is one colour: blood shows through it in patches, and it shines where it is oily.
 	if ( skinHere > 0.0 ) {
 		vec2 at = vMapUv * vec2( 2048.0, 1024.0 );

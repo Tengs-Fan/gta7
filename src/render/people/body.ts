@@ -47,6 +47,8 @@ export interface Act extends Mien {
   vx: number;
   vz: number;
   grounded: boolean;
+  /** On a floor that is not the ground's: a bus's. */
+  aboard: boolean;
   /** His first step out of a swim onto the shallows. */
   ashore?: boolean;
   /** Explicit support for each sole when descending steps above the ground. */
@@ -84,7 +86,7 @@ export interface Act extends Mien {
 }
 
 export function makeAct(): Act {
-  return { mode: 'move', task: 0, taskFor: 0, beat: 0, pleads: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
+  return { mode: 'move', task: 0, taskFor: 0, beat: 0, pleads: false, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, grounded: true, aboard: false, panic: false, sit: 0, seatY: 0.5, aim: 0, chest: Q(), gaze: 0, look: V().set(0, 0, 1), brace: 0, shoulder: V(), cheek: 0, sight: V(), stance: 0, lunge: 0, crouch: 0, phone: 0, reads: 0, back: 0, wall: 0.4, near: true, close: true, ...STILL };
 }
 
 interface Foot {
@@ -1036,7 +1038,7 @@ export class Body {
   /** Whether he is off the ground, by what his height does; coming down he sinks into his knees, the further the harder. */
   private flight(act: Act, dt: number, fresh: boolean): void {
     const g = this.sunk;
-    const off = !act.grounded && !act.steps && act.mode === 'move' && act.sit <= 0;
+    const off = !act.grounded && !act.aboard && !act.steps && act.mode === 'move' && act.sit <= 0;
     if (fresh || this.moved || dt <= 0) {
       this.air = off && fresh ? 1 : this.moved ? 0 : this.air;
       this.vy = this.flew = g.at = g.v = 0;

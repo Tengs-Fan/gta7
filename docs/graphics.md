@@ -192,9 +192,9 @@ Until somebody's own body is here another of the crowd stands in for him.
 **Nobody beside his double.** `castFrom` picks the body whose nearest double is farthest away, and everything else comes from the character's id, so it is the same on every client of a multiplayer room:
 
 - The alpha of a body's atlas says what each texel is: skin, hair, top, trousers, or nothing that changes (`scripts/assets/people/masks.mjs`, with `dress.json` for what of whose clothes is dyed; the hair's cards, in the atlas's last corner, keep their cutout). Its codes are all above the alpha test.
-- `dye` (`people/cloth.ts`) gives a top, trousers or a whole suit another colour, hair another (darker, fairer or grey) and skin another shade; each texel keeps its light against the mean of its kind (`cloth.json`), so folds, seams and patterns stay and skin is never tinted by a shirt.
+- `dye` (`people/cloth.ts`) gives a top, trousers or a whole suit another colour, hair another (darker, a little fairer or grey; white hair keeps its own) and skin another shade; each texel keeps its light against the mean of its kind (`cloth.json`), so folds, seams and patterns stay and skin is never tinted by a shirt.
 - `mannerOf` (`people/manner.ts`) gives a build and a way of walking: weight stretches the flesh round each bone (`shapesOf`, one 3 x 3 matrix a bone multiplied into its matrix on the CPU, nothing for the shader), and stride, toes out, feet apart, stoop and the roll of the hips differ, slower and more bent for the elderly.
-- Hats, headphones and sunglasses (`people/headwear.ts`) are one more instanced mesh, stretched to each head as measured on its mesh; bags, cups and umbrellas another (`people/carry.ts`).
+- Headphones and sunglasses (`people/headwear.ts`) are one more instanced mesh, stretched to each head as measured on its mesh (hats are the scans' own); bags, cups and umbrellas another (`people/carry.ts`).
 
 People the story names, gangs, other players and whoever is dressed for work keep the looks that say who they are.
 
@@ -206,7 +206,7 @@ People the story names, gangs, other players and whoever is dressed for work kee
 - Turning on the spot his head goes first, then the shoulders, and his hips come after with the feet stepping round under them.
 - Off the ground (`flight`, `aloft`) his legs tuck or spread as he goes up, reach for the ground as he comes down, and a landing goes into his knees by how fast he fell.
 
-**Skin, eyes and hair** are lit in the people's own shader (`people/skin.ts`): light reaches a little past the edge of shade, red farthest; eyes are wet; the hair's cards take their normals from the head under them.
+**Skin, eyes and hair** are lit in the people's own shader (`people/skin.ts`): light reaches a little past the edge of shade, red farthest; the library's orange is taken back to measured skin; eyes are wet; the hair's cards take their normals from the head under them.
 
 ### The built-in figure
 

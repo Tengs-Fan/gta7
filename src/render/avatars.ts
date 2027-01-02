@@ -626,7 +626,7 @@ varying vec3 vCloth;`)
       const manner = this.mannerOf(c, local, person);
       s = {
         person, cast, body: new Body(person.rig, person.woman ? this.motions.f : this.motions.m, c.id, c.appearance.height, manner), dye: cast.dye,
-        shapes: shapesOf(person.rig, manner.weight), trunk: trunkFor(person.trunk, manner.weight), headwear: headwearOf(c.id, person.name, person.woman, this.placeAt(c.pos.x, c.pos.z)), wet: new WetClothes(), frame: -10, time: 0, hold: 0,
+        shapes: shapesOf(person.rig, manner.weight), trunk: trunkFor(person.trunk, manner.weight), headwear: headwearOf(c.id, person.name, this.placeAt(c.pos.x, c.pos.z)), wet: new WetClothes(), frame: -10, time: 0, hold: 0,
       };
       this.states.set(c, s);
     }

@@ -10,7 +10,7 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { io } from '../pipeline.mjs';
 import { paintLips } from './lips.mjs';
-import { mask, shown } from './masks.mjs';
+import { bleed, mask, shown } from './masks.mjs';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 
 const raw = process.argv[2];
@@ -60,9 +60,10 @@ async function person(name) {
     const px = Buffer.from(await paintLips(name, await at('color').raw().toBuffer(), w, h));
     const id = name.toLowerCase();
     cloth[id] = mask(px, f32(`${name}.0.f32`), info.lods[0], DRESS[id] ?? {});
+    bleed(px);
     if (DRESS[id]?.suit) cloth[id].suit = 1;
     if (process.argv[3]) await sharp(shown(px), { raw: { width: w, height: h, channels: 3 } }).resize(w / 2).jpeg({ quality: 85 }).toFile(`${process.argv[3]}/${id}.jpg`);
-    color = await sharp(px, { raw: { width: w, height: h, channels: 4 } }).webp({ quality: 80, alphaQuality: 90, effort: 6 }).toBuffer();
+    color = await sharp(px, { raw: { width: w, height: h, channels: 4 } }).webp({ quality: 80, alphaQuality: 90, exact: true, effort: 6 }).toBuffer();
     normal = await at('normal').removeAlpha().resize(w / 2, h / 2).webp({ quality: 78, effort: 6 }).toBuffer();
   } else {
     // Exported without its textures: the atlas it already has.
