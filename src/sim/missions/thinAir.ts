@@ -6,7 +6,7 @@ import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
 import { laneX, laneZ } from '../../world/roads';
 import { WATER_Y } from '../../world/constants';
-import { aims, behindBlack, foes, rouse, standHim, standing, warden, weigh, WHITE } from './cedar';
+import { aims, behindBlack, foes, rouse, standHim, standing, sturdy, warden, weigh, WHITE } from './cedar';
 import { cedarSpots } from './cedarSpots';
 import { clearLeftovers } from './helpers';
 import { hunt } from './hunt';
@@ -260,6 +260,7 @@ export const thinAir: MissionDef = {
     const { lake } = spots;
     clearLeftovers(m);
     clearPlaced(m);
+    sturdy(m);
     yield* m.meet([
       [WHITLOCK, 'She settled her hotel bill at ten, in cash, and asked for a receipt. Nobody guilty asks for a receipt. She is frightened.'],
       [WHITLOCK, 'There is a floatplane on Lake Collines at noon. She will go by road, over the Narrows and the Crown Range. I shall go by air, and bring a form.'],

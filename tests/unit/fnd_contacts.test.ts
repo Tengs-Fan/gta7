@@ -23,15 +23,16 @@ const summary = (d: MissionDef) => ({ id: d.id, title: d.title, giver: d.giver, 
 
 describe('contact table', () => {
   it('has Lou and Dex with the colours, labels and names they always had', () => {
-    // Vera Salgado (chapter 2) comes after them.
-    expect(CONTACTS.map((c) => c.id)).toEqual(['lou', 'dex', 'vera']);
+    // Vera Salgado (chapter 2) and Ansel Whitlock (chapter 3) come after them.
+    expect(CONTACTS.map((c) => c.id)).toEqual(['lou', 'dex', 'vera', 'whitlock']);
     const lou = contactById('lou');
     expect(lou).toMatchObject({ name: 'Mama Lou', phoneName: 'Mama Lou (phone)', color: '#ff4fa3', cssClass: 'lou', poiId: 'lou', mapLabel: 'L' });
     expect(contactColorNumber(lou)).toBe(0xff4fa3);
     const dex = contactById('dex');
     expect(dex).toMatchObject({ name: 'Dex Moreau', color: '#38e1d2', cssClass: 'dex', poiId: 'dex', mapLabel: 'D' });
     expect(contactColorNumber(dex)).toBe(0x38e1d2);
-    for (const c of CONTACTS) for (const k of ['id', 'name', 'phoneName', 'color', 'cssClass', 'poiId', 'mapLabel'] as const) expect(c[k], `${c.id}.${k}`).toBeTruthy();
+    // (Whitlock's place is on the west coast, which has no points of interest in the plan.)
+    for (const c of CONTACTS) for (const k of ['id', 'name', 'phoneName', 'color', 'cssClass', 'poiId', 'mapLabel'] as const) if (c.id !== 'whitlock' || k !== 'poiId') expect(c[k], `${c.id}.${k}`).toBeTruthy();
   });
 
   it('rejects an unknown or duplicate contact', () => {

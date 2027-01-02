@@ -8,7 +8,7 @@ import { KESTREL_LENGTH, kestrelPoint } from '../../world/country/kestrelRoute';
 import { tramPoint } from '../../world/country/kestrelLift';
 import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
-import { aims, atHour, behindBlack, bonus, foes, rouse, standHim, standing, uniform, warden, weigh, WHITE } from './cedar';
+import { aims, atHour, behindBlack, bonus, foes, rouse, standHim, standing, sturdy, uniform, warden, weigh, WHITE } from './cedar';
 import { cedarSpots, tramBase } from './cedarSpots';
 import { clearLeftovers } from './helpers';
 import { downTheRoad, gunner, HAIRPINS, hunt, upTheRoad, type Hunt } from './hunt';
@@ -289,6 +289,7 @@ export const counterweight: MissionDef = {
     const spots = cedarSpots(sim.world);
     clearLeftovers(m);
     clearPlaced(m);
+    sturdy(m);
     yield* atHour(m, 16.5, 18.2, 17.2);
     yield* m.meet([
       [WHITLOCK, 'Punctual. Good. The lodge up there sells her air over the counter, and a counter has a drawer, and a drawer has delivery notes.'],

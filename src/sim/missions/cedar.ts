@@ -113,6 +113,19 @@ export function* atHour(m: MissionCtx, from: number, until: number, to: number):
   else yield* behindBlack(m, () => m.sim.clock.set(to));
 }
 
+/** What he sits in takes this much of what hits it: two cars with a gun each had a van on fire in nine seconds. */
+const TAKES = 0.22;
+export function sturdy(m: MissionCtx): void {
+  let v: Vehicle | null = null;
+  let health = 0;
+  m.watch(() => {
+    const now = m.sim.player.vehicle;
+    if (now && now === v && now.health < health) now.health = health - (health - now.health) * TAKES;
+    v = now;
+    health = now?.health ?? 0;
+  });
+}
+
 /** What he did better than he had to is paid for on top. */
 export function bonus(m: MissionCtx, name: string, amount: number): void {
   m.reward += amount;

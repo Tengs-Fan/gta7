@@ -618,8 +618,8 @@ describe('6. Last Call (finale)', () => {
     console.log(`Last Call wanted timeline:\n${timeline.join('\n')}`);
     expect(timeline.some((l) => /: [345]★/.test(l))).toBe(true);
     expectPassed(sim, 'last_call', money, reward('last_call'), saves);
-    // (The Lakefront's own job waits for as long as he likes.)
-    expect(sim.missions.offers().map((d) => d.id).filter((id) => id !== 'angels_share')).toEqual([]);
+    // (The Lakefront's own job waits for as long as he likes, and the third chapter begins.)
+    expect(sim.missions.offers().map((d) => d.id).filter((id) => id !== 'angels_share' && id !== 'light_goods')).toEqual([]);
   });
 
   it('the sheriff closes the pass ahead of him, and the roadblock stands until he gets there', () => {

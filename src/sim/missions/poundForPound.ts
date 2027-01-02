@@ -3,7 +3,7 @@
 // more of them come in by the lanes on either side, and the van for him has its engine on.
 
 import type { Character, Vehicle } from '../entities';
-import { aims, atHour, behindBlack, bonus, foes, rouse, scales, standHim, standing, warden, WHITE } from './cedar';
+import { aims, atHour, behindBlack, bonus, foes, rouse, scales, standHim, standing, sturdy, warden, WHITE } from './cedar';
 import { cedarSpots } from './cedarSpots';
 import { clearLeftovers } from './helpers';
 import { hunt } from './hunt';
@@ -192,6 +192,7 @@ export const poundForPound: MissionDef = {
     const { yard, clock, hunter } = cedarSpots(sim.world);
     clearLeftovers(m);
     clearPlaced(m);
+    sturdy(m);
     yield* atHour(m, 17, 18.6, 17.7);
     yield* m.intro([
       [FINCH_PHONE, 'Mr Navarro. You are looking at the clock. It is three minutes slow. Ansel would never allow that, so now you know that he is with me.'],

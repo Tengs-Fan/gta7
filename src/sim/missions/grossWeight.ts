@@ -5,7 +5,7 @@
 import { rectContains } from '../../world/layout';
 import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
-import { aims, atHour, behindBlack, bonus, foes, rouse, standHim, warden, WHITE } from './cedar';
+import { aims, atHour, behindBlack, bonus, foes, rouse, standHim, sturdy, warden, WHITE } from './cedar';
 import { cedarSpots } from './cedarSpots';
 import { keepWatch, type Watcher } from './eyes';
 import { clearLeftovers } from './helpers';
@@ -244,7 +244,7 @@ function* toTheScales(m: MissionCtx, van: Vehicle, pallets: number, known: boole
   m.counter = null;
   m.unwatch(calls);
   chase.stop();
-  if (van.condition > whole - 0.15) bonus(m, 'handled with care', 1500);
+  if (van.condition > whole - 0.08) bonus(m, 'handled with care', 1500);
   m.reward += Math.max(0, pallets - ENOUGH) * EACH;
 }
 
@@ -262,6 +262,7 @@ export const grossWeight: MissionDef = {
     const { kiln, scales } = cedarSpots(sim.world);
     clearLeftovers(m);
     clearPlaced(m);
+    sturdy(m);
     yield* m.meet([
       [WHITLOCK, 'Twelve cans prove a joke. A van proves a business. She loads at Hull Number Six, on Kiln Point, from nine in the evening.'],
       [WHITLOCK, 'You may drive in at the gate in a white van. I have filled in the papers, and they are in perfect order. That is the worst thing I have ever done.'],

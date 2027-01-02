@@ -5,7 +5,7 @@
 import { WATER_Y } from '../../world/constants';
 import type { Character, Vehicle } from '../entities';
 import type { Sim } from '../sim';
-import { aims, atHour, behindBlack, bonus, foes, rouse, scales, standHim, warden, WHITE } from './cedar';
+import { aims, atHour, behindBlack, bonus, foes, rouse, scales, standHim, sturdy, warden, WHITE } from './cedar';
 import { cedarSpots } from './cedarSpots';
 import { keepWatch } from './eyes';
 import { clearLeftovers } from './helpers';
@@ -255,6 +255,7 @@ export const deadWeight: MissionDef = {
     const { ship, lighthouse } = cedarSpots(sim.world);
     clearLeftovers(m);
     clearPlaced(m);
+    sturdy(m);
     yield* atHour(m, 21, 4, 22);
     if (!m.retrying) {
       if (scales(sim).down === 'with') yield* m.meet(WITH, { max: 26 });
