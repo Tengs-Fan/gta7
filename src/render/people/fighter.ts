@@ -13,6 +13,7 @@ const axis = new THREE.Vector3();
 const turn = new THREE.Quaternion();
 const pivot = new THREE.Vector3();
 const at = new THREE.Vector3();
+const over = new THREE.Matrix4();
 
 /** How high (m, at unit height) the middle of a man rolled up is, about which he turns over, and how near the ground his back comes. */
 const TUCKED = 0.52;
@@ -53,32 +54,37 @@ function rolled(c: Character): number {
 const wasP = Array.from({ length: 64 }, () => new THREE.Vector3());
 const wasQ = Array.from({ length: 64 }, () => new THREE.Quaternion());
 
-/**
- * Turns the posed body of someone who rolls over, head first the way he goes, close to the ground; `done` puts it back
- * as it was for the next frame's motion.
- */
-export function tumble(c: Character, b: Body): (() => void) | null {
-  if (c.rollTimer <= 0 || c.state !== 'normal') return null;
+/** How the posed body `b` of someone who rolls is turned over, head first the way he goes, close to the ground: into `out`. */
+export function rolling(c: Character, b: Body, out: THREE.Matrix4): THREE.Matrix4 {
   const angle = rolled(c);
-  const n = b.p.length;
   axis.set(Math.cos(c.rollYaw), 0, -Math.sin(c.rollYaw));
   turn.setFromAxisAngle(axis, angle);
   pivot.set(c.pos.x, c.pos.y + TUCKED * c.appearance.height, c.pos.z);
   let low = Infinity;
   let stood = Infinity;
+  for (const p of b.p) {
+    stood = Math.min(stood, p.y);
+    low = Math.min(low, at.subVectors(p, pivot).applyQuaternion(turn).y + pivot.y);
+  }
+  // On the ground all the way round: on his feet as far up as they were, over his back and shoulders by what flesh there is.
+  const back = Math.sin(angle / 2) ** 6;
+  const lift = THREE.MathUtils.lerp(stood, c.pos.y + SKIN, back) - low;
+  out.makeRotationFromQuaternion(turn);
+  at.copy(pivot).negate().applyQuaternion(turn).add(pivot);
+  return out.setPosition(at.x, at.y + lift, at.z);
+}
+
+/** Turns the posed body of someone who rolls over (`rolling`); `done` puts it back as it was for the next frame's motion. */
+export function tumble(c: Character, b: Body): (() => void) | null {
+  if (c.rollTimer <= 0 || c.state !== 'normal') return null;
+  rolling(c, b, over);
+  const n = b.p.length;
   for (let i = 0; i < n; i++) {
     wasP[i]!.copy(b.p[i]!);
     wasQ[i]!.copy(b.q[i]!);
-    stood = Math.min(stood, b.p[i]!.y);
-    at.subVectors(b.p[i]!, pivot).applyQuaternion(turn).add(pivot);
-    b.p[i]!.copy(at);
+    b.p[i]!.applyMatrix4(over);
     b.q[i]!.premultiply(turn);
-    low = Math.min(low, at.y);
   }
-  // On the ground all the way round: on his feet as far up as they were, over his back and shoulders by what flesh there is.
-  const over = Math.sin(angle / 2) ** 6;
-  const lift = THREE.MathUtils.lerp(stood, c.pos.y + SKIN, over) - low;
-  for (let i = 0; i < n; i++) b.p[i]!.y += lift;
   return () => {
     for (let i = 0; i < n; i++) {
       b.p[i]!.copy(wasP[i]!);

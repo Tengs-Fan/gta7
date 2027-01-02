@@ -1,6 +1,7 @@
 // Police roadblocks and spike strips (3 stars and up): two cruisers parked across the road ahead of the player on the
-// way he is driving, out of his sight, their officers posted beside them, and a spike strip across the road short of
-// them that bursts the tyres that cross it. Removed once well behind him, and all cleared when the stars drop below 3.
+// way he is driving, out of his sight, where the road is narrow and he comes on them down a straight stretch of it, their
+// officers posted behind them, and a spike strip short of them that bursts the tyres that cross it. The strip lies over the
+// lane the cruisers leave open and stops short of one kerb: round its end and back into the opening is the way through. Removed once well behind him, and all cleared when the stars drop below 3.
 // Runs only while sim.streetCrime.roadblocks is on, from its own random generator.
 
 import { circleVsObb, makeContact, type OBB } from '../core/collision';
@@ -31,9 +32,15 @@ const ROADBLOCK_RETRY = 1.5;
 const ROADBLOCK_GAP = 60;
 /** The same per level with sim.streetCrime.pursuit: at four and five stars they come one after another. */
 const GAP_BY_LEVEL = [60, 60, 60, 55, 30, 20] as const;
-/** The strip lies this far (m) short of the cruisers, across the whole road, ROADBLOCK_STRIP_DEPTH m deep. */
-export const STRIP_SHORT = 16;
+/** The strip lies this far (m) short of the cruisers, STRIP_DEPTH m deep, and leaves STRIP_GAP m of the road free at one kerb. */
+export const STRIP_SHORT = 20;
 export const STRIP_DEPTH = 0.9;
+export const STRIP_GAP = 3.6;
+/** He should have it before him for this long (m) down the road; a place round a bend counts as SEEN_COST samples further off. */
+const SEEN_FROM = 90;
+const SEEN_COST = 12;
+/** ...and one on a road wider than two lanes as this many more per lane. */
+const WIDE_COST = 2;
 /** A strip is picked up after this long (s) even if its roadblock still stands. */
 export const STRIP_LIFE = 90;
 /** Posted officers stay at the cruisers until the player comes this close (m), or for at most POST_MAX s. */
@@ -42,6 +49,8 @@ const POST_MAX = 45;
 /** The opening a roadblock leaves on the player's lane (m), and half a cruiser's length. */
 export const LANE_OPENING = 4;
 const CRUISER_HALF_LENGTH = 2.45;
+/** An officer stands this far (m) from the side of the cruiser he is behind. */
+const BEHIND_CAR = 0.65;
 /** The player counts as through a roadblock this far (m) past its cruisers along the road. */
 const PASSED = 30;
 const PASSED_FAR = 90;
@@ -67,6 +76,14 @@ export interface SpikeStrip {
   bursts: number;
   /** The player slot whose roadblock laid it (absent: slot 0). */
   slot?: number;
+}
+
+/** A place down the player's way, `ahead` m from him; `from`: the one SEEN_FROM m before it, where it is near enough to tell. */
+interface RouteSpot {
+  lane: Lane;
+  s: number;
+  ahead: number;
+  from?: RouteSpot;
 }
 
 /** Each player's roadblock timing: every wanted player gets his own roadblocks. */
@@ -218,7 +235,7 @@ export class RoadblockSystem implements SimSystem {
     this.makeWay(dt);
     for (const s of this.strips) if (!s.removed && sim.time - s.createdAt > STRIP_LIFE) s.removed = true;
     this.compact();
-    if (this.mine().length >= 1 || sim.time - this.lastPlaced < (sim.streetCrime.pursuit ? GAP_BY_LEVEL[level]! : ROADBLOCK_GAP)) return;
+    if (this.mine().length >= 1 || sim.police.boxing(slot.id) || sim.time - this.lastPlaced < (sim.streetCrime.pursuit ? GAP_BY_LEVEL[level]! : ROADBLOCK_GAP)) return;
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = ROADBLOCK_RETRY;
@@ -229,22 +246,26 @@ export class RoadblockSystem implements SimSystem {
    * The way the player is driving: his lane, then straight on through the junctions (or the one turn there is), as
    * (lane, s, distance ahead) samples every 10 m from ROADBLOCK_AHEAD_MIN to ROADBLOCK_AHEAD_MAX m.
    */
-  private route(): Array<{ lane: Lane; s: number; ahead: number }> {
+  private route(): RouteSpot[] {
     const sim = this.sim;
     const pv = this.cur.character.vehicle;
     if (!pv) return [];
     const start = sim.roads.nearestLane(pv.pos.x, pv.pos.z, pv.heading);
     if (start.dist > 8) return [];
-    const out: Array<{ lane: Lane; s: number; ahead: number }> = [];
+    const out: RouteSpot[] = [];
+    const way: RouteSpot[] = [];
     let lane: Lane | null = start.lane;
     let s = start.s;
     let ahead = 0;
-    let next = ROADBLOCK_AHEAD_MIN;
+    let next = 0;
     for (let hops = 0; lane && hops < 8 && next <= ROADBLOCK_AHEAD_MAX; ) {
       // A county road's bends are no junctions: they do not count.
       if (!sim.roads.isBend(sim.roads.nodes[lane.to]!)) hops++;
       while (next <= ROADBLOCK_AHEAD_MAX && next - ahead <= lane.length - s) {
-        out.push({ lane, s: s + (next - ahead), ahead: next });
+        const sp: RouteSpot = { lane, s: s + (next - ahead), ahead: next };
+        sp.from = way[way.length - SEEN_FROM / 10];
+        way.push(sp);
+        if (next >= ROADBLOCK_AHEAD_MIN) out.push(sp);
         next += 10;
       }
       ahead += lane.length - s;
@@ -260,12 +281,13 @@ export class RoadblockSystem implements SimSystem {
    * of him to stay): mid-block (16 m clear of either junction), at least ROADBLOCK_MIN_AHEAD m from him and out of his
    * view, the two cruisers clear of buildings, other vehicles and him. Returns it, or null.
    */
-  place(level = this.cur.wanted.level, spots = this.route()): Roadblock | null {
+  place(level = this.cur.wanted.level, spots: RouteSpot[] = this.route()): Roadblock | null {
     const sim = this.sim;
     const pp = this.cur.pos();
     const slotId = this.cur.id;
-    // Nearer spots first, a little shuffled so they do not always stand at the same distance.
-    const order = spots.map((sp, i) => ({ sp, k: i + this.rng.range(0, 3) })).sort((a, b) => a.k - b.k);
+    // Nearer spots first, a little shuffled so they do not always stand at the same distance; rather on a narrow road than
+    // on a wide one, and where he has them before him in time.
+    const order = spots.map((sp, i) => ({ sp, k: i + this.rng.range(0, 3) + Math.max(0, sp.lane.line.width / LANE_W - 2) * WIDE_COST + (sp.from && !this.seenFrom(sp) ? SEEN_COST : 0) })).sort((a, b) => a.k - b.k);
     for (const { sp } of order) {
       const { lane } = sp;
       if (sp.s < 16 || sp.s > lane.length - 16) continue;
@@ -293,33 +315,38 @@ export class RoadblockSystem implements SimSystem {
       const ux = -dx;
       const uz = -dz;
       const way = laneHeading(lane, sp.s);
-      const carSpots = cruiserLayout(half, Math.abs(laneOff)).map((c) => ({ x: cx + ax * c.off - ux * c.back, z: cz + az * c.off - uz * c.back, heading: c.cross ? way + Math.PI / 2 : way }));
+      const carSpots = cruiserLayout(half, Math.abs(laneOff)).map((c) => ({ x: cx + ax * c.off - ux * c.back, z: cz + az * c.off - uz * c.back, heading: c.cross ? way + Math.PI / 2 : way, cross: c.cross }));
       const heads = carSpots.map((c) => c.heading);
       if (!carSpots.every((c) => sim.traffic.isClear(c.x, c.z, 6.5) && Math.hypot(c.x - pp.x, c.z - pp.z) > 30 && this.bodyClear(c.x, c.z, c.heading))) continue;
       // Nor on top of another player.
       if (sim.players.length > 1 && carSpots.some((c) => sim.distToPlayer(c.x, c.z) <= 30)) continue;
       const rb: Roadblock = { id: ++this.ids, x: cx, z: cz, ux, uz, cars: [], officers: [], strip: null, createdAt: sim.time, level, ahead: sp.ahead, visibleAtSpawn: sim.roadVisible(cx, cz), removedAt: -1, behindFor: 0, blockedFor: 0, blocked: null, slot: slotId };
+      const man = (i: number, x: number, z: number) => {
+        const spot = sim.world.findFreeSpot(x, z, 0.4, 4) ?? { x, z };
+        const o = sim.spawnCharacter(rb.cars[i]!.kind === 'swat' ? 'swat' : 'cop', spot.x, spot.z);
+        sim.police.equipOfficer(o, null, slotId);
+        o.heading = Math.atan2(rb.ux, rb.uz);
+        rb.officers.push(o);
+        this.posted.set(o, sim.time + POST_MAX);
+      };
       carSpots.forEach((c, i) => {
         const v = sim.spawnVehicle(level >= 5 && i === 0 ? 'swat' : 'police', c.x, c.z, heads[i]!);
         v.owner = 'police';
         v.siren = true;
         this.parked.add(v);
         rb.cars.push(v);
-        // His officer stands at the cruiser's end away from the player's side.
-        const ox = c.x - rb.ux * 2.6;
-        const oz = c.z - rb.uz * 2.6;
-        const spot = sim.world.findFreeSpot(ox, oz, 0.4, 4) ?? { x: ox, z: oz };
-        const o = sim.spawnCharacter(v.kind === 'swat' ? 'swat' : 'cop', spot.x, spot.z);
-        sim.police.equipOfficer(o, null, slotId);
         if (slotId !== 0) sim.police.assign(v, slotId);
-        o.heading = Math.atan2(rb.ux, rb.uz);
-        rb.officers.push(o);
-        this.posted.set(o, sim.time + POST_MAX);
+        // His officer stands behind the cruiser, at its bonnet, off the opening.
+        const behind = (c.cross ? 1 : 2.6) + BEHIND_CAR;
+        man(i, c.x - rb.ux * behind - ax * (c.cross ? 1.3 : 0), c.z - rb.uz * behind - az * (c.cross ? 1.3 : 0));
       });
-      // The strip across the whole road, STRIP_SHORT m on the player's side of the cruisers.
-      const sx = cx + rb.ux * STRIP_SHORT;
-      const sz = cz + rb.uz * STRIP_SHORT;
-      const strip: SpikeStrip = { id: rb.id, x: sx, y: sim.world.groundHeight(sx, sz), z: sz, ux: rb.ux, uz: rb.uz, halfLen: half, createdAt: sim.time, removed: false, bursts: 0 };
+      // The strip STRIP_SHORT m on the player's side of the cruisers, from one kerb over the lane they leave open. Its end is
+      // on the far side of the road where that leaves room for a car, else (a wide road) at either kerb.
+      const gapAt = half < 7 || this.rng.chance(0.5) ? -1 : 1;
+      const mid = -gapAt * (STRIP_GAP / 2);
+      const sx = cx + rb.ux * STRIP_SHORT + ax * mid;
+      const sz = cz + rb.uz * STRIP_SHORT + az * mid;
+      const strip: SpikeStrip = { id: rb.id, x: sx, y: sim.world.groundHeight(sx, sz), z: sz, ux: rb.ux, uz: rb.uz, halfLen: half - STRIP_GAP / 2, createdAt: sim.time, removed: false, bursts: 0 };
       if (slotId !== 0) strip.slot = slotId;
       rb.strip = strip;
       this.strips.push(strip);
@@ -330,6 +357,15 @@ export class RoadblockSystem implements SimSystem {
       return rb;
     }
     return null;
+  }
+
+  /** Whether he has a roadblock at `sp` before him from SEEN_FROM m down the road. */
+  private seenFrom(sp: RouteSpot): boolean {
+    const [a, b] = [sp.from!, sp];
+    const [ax, az] = [laneX(a.lane, a.s), laneZ(a.lane, a.s)];
+    const [bx, bz] = [laneX(b.lane, b.s), laneZ(b.lane, b.s)];
+    const w = this.sim.world;
+    return w.lineOfSight(ax, w.groundHeight(ax, az) + 1.5, az, bx, w.groundHeight(bx, bz) + 1.3, bz);
   }
 
   /**

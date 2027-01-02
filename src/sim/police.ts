@@ -660,6 +660,11 @@ export class PoliceSystem {
     this.stood.set(v, { x, z });
   }
 
+  /** Whether they are closing player `id` in with their cars, or about to. */
+  boxing(id: number): boolean {
+    return this.pursuits.find((pu) => pu.slot.id === id)?.chase.boxing ?? false;
+  }
+
   /** The units after the player, those that stood down aside. */
   chasers(): Vehicle[] {
     return this.sim.vehicles.filter((v) => !this.stood.has(v) && this.isUnit(v) && this.mine(v));
@@ -725,6 +730,7 @@ export class PoliceSystem {
         far = v;
       }
     }
+    if (this.sendAbreast(level)) return true;
     if (!this.tactics.wantsJoin(chase, near, level)) return true;
     const full = n >= this.unitLimit(level);
     if (full && !far) return true;
@@ -734,6 +740,28 @@ export class PoliceSystem {
     const v = this.placeUnit(level >= 4 && sim.rng.chance(0.3) ? 'swat' : 'police', true, false, spot.lane, spot.s);
     v.vel.x = laneDX(spot.lane, spot.s) * spot.speed;
     v.vel.z = laneDZ(spot.lane, spot.s) * spot.speed;
+    return true;
+  }
+
+  /** Two cars ahead of him side by side, to close him in with those on his tail (Tactics.abreast), in place of two out of touch with him. */
+  private sendAbreast(level: number): boolean {
+    const sim = this.sim;
+    const { chase, slot } = this.cur;
+    const spots = this.tactics.abreast(chase, slot, level);
+    if (!spots) return false;
+    const pp = this.pp();
+    const off = (v: Vehicle) => (this.multi ? sim.distToPlayer(v.pos.x, v.pos.z) : Math.hypot(v.pos.x - pp.x, v.pos.z - pp.z));
+    const units = this.chasers().filter((v) => !sim.roadblocks.isParked(v));
+    const idle = units.filter((v) => off(v) > 75 && !sim.isVisible(v.pos.x, v.pos.y, v.pos.z)).sort((a, b) => off(b) - off(a) || a.id - b.id);
+    const over = units.length + spots.length - this.unitLimit(level);
+    if (over > idle.length) return false;
+    for (let i = 0; i < over; i++) this.retire(idle[i]!);
+    this.tactics.sent(chase, spots.map((spot) => {
+      const v = this.placeUnit('police', true, false, spot.lane, spot.s);
+      v.vel.x = laneDX(spot.lane, spot.s) * spot.speed;
+      v.vel.z = laneDZ(spot.lane, spot.s) * spot.speed;
+      return v;
+    }));
     return true;
   }
 
@@ -1074,6 +1102,7 @@ export class PoliceSystem {
         ai.hold = boarding || this.holdForCrew(v, dt, level);
         continue;
       }
+      if (running && this.tactics.goAhead(this.cur.chase, v, pv)) continue;
       const d = Math.hypot(v.pos.x - pp.x, v.pos.z - pp.z);
       if (d < CONTACT) this.contactAt = sim.time;
       // Pull up behind a player car that is stopped (or being shoved without power) instead of

@@ -14,6 +14,7 @@ import { kerbRoom } from './buses';
 import { clamp } from '../core/math';
 import { Rng } from '../core/rng';
 import { type Lane, laneDist, laneDX, laneDZ, laneX, laneZ } from '../world/roads';
+import type { DriverAI } from './driver';
 import type { Vehicle } from './entities';
 import { Manoeuvre, spinSide } from './panicDriving';
 import type { PlayerSlot } from './playerSlot';
@@ -49,13 +50,35 @@ const PASS_TIME = 4;
 const LEAD_GAP = 14;
 const LEAD_FOR = 7;
 /**
- * From BOX_LEVEL stars (with streetCrime.gunfights), one in front and two about him close him in together every
- * BOX_EVERY s: for BOX_TIME s they hold their places and the one in front brakes the lot of them down. A hard turn or the
- * brakes get him out of it, and then they let go.
+ * From BOX_LEVEL stars (with streetCrime.gunfights) they close him in together on a road wide enough for it: BOX_FIRST s after
+ * he got there, and again BOX_EVERY s after the last. Those behind him seldom get past him through the traffic, so two come out
+ * ahead of him, side by side down his road and slower than he is (abreast), and let him run up to them while the others keep
+ * on his tail. Three or four near him then take a place each, in front, at either side and behind (boxIn), for FORM_TIME s at
+ * most; once it is shut the one in front brakes the lot of them down for BOX_TIME s.
+ * The way out: they keep to the pace he had a moment ago (PACE_LAG), so the brakes put those beside him past him; the one at
+ * his shoulder can be shoved off; and when nothing of it holds for BOX_LOOSE s, or the time is up, they let go.
  */
 const BOX_LEVEL = 4;
-const BOX_TIME = 5;
-const BOX_EVERY = 17;
+const BOX_FIRST = 9;
+const BOX_EVERY = 15;
+const FORM_TIME = 11;
+const BOX_TIME = 6.5;
+const BOX_LOOSE = 1.3;
+/** Driving at least this fast (m/s), on a road at least this wide (m), with this many of them within BOX_REACH m. */
+const BOX_PACE = 8;
+const BOX_ROAD = 11;
+const BOX_CARS = 3;
+const BOX_REACH = 60;
+/** The two ahead: at least and at most this far (m) off when they come out, at this pace (m/s), until he is this near (m); they wait for him AHEAD_FOR s at most, and the next two come AHEAD_AGAIN s after them. */
+const AHEAD_MIN = 95;
+const AHEAD_MAX = 340;
+const AHEAD_PACE = 11;
+const AHEAD_MET = 48;
+const AHEAD_FOR = 24;
+const AHEAD_AGAIN = 30;
+/** How fast (m/s^2) those round him take up a change of his pace, and how hard the one in front brakes. */
+const PACE_LAG = 7;
+const BOX_BRAKE = 4.5;
 /** Looking for a place to join in front of him this long (s) before one behind him will do. */
 const AHEAD_TRIES = 2.5;
 /** One coming towards him pulls the handbrake this long (s) before they meet. */
@@ -68,7 +91,10 @@ export const HELI_AWAY = 55;
 const STREET = 3;
 const CORNER = 17;
 
-export type Role = 'tail' | 'flank' | 'lead' | 'side' | 'oncoming' | 'back';
+export type Role = 'tail' | 'flank' | 'lead' | 'side' | 'oncoming' | 'back' | 'box';
+
+/** A place round him when they close him in. */
+export type BoxPlace = 'front' | 'left' | 'right' | 'rear';
 
 /** What one car after him is up to. */
 interface Unit {
@@ -101,9 +127,38 @@ export class Chase {
   since = 0;
   /** Seconds the helicopter has been on the scene. */
   heliOn = 0;
-  /** Until when they box him in, and the speed they bring him down to by now. */
+  /**
+   * Closing him in: taking their places, or shut round him; until when, when they next try, who has which place, the speed
+   * they bring him down to by now, his pace as they have it, and for how long it has not held.
+   */
+  box: 'off' | 'forming' | 'shut' = 'off';
   boxUntil = -Infinity;
+  boxAt = Infinity;
+  readonly places = new Map<Vehicle, BoxPlace>();
   boxSpeed = 0;
+  pace = 0;
+  loose = 0;
+  /** The two sent out ahead of him, side by side, until when they wait for him, when the next two may go, and where down his road they make for. */
+  readonly ahead = new Map<Vehicle, { x: number; z: number }>();
+  aheadUntil = -Infinity;
+  aheadAt = -Infinity;
+  goal = { x: 0, z: 0 };
+  /** Times it was shut round him. */
+  boxes = 0;
+
+  /** They are closing him in, or about to: no roadblock across that road now. */
+  get boxing(): boolean {
+    return this.box !== 'off' || this.ahead.size > 0;
+  }
+}
+
+/** One of those after him as he sees it: how far off, how far along his way and to his left, and how much it goes his way. */
+interface Seen {
+  v: Vehicle;
+  d: number;
+  along: number;
+  side: number;
+  facing: number;
 }
 
 export interface Spot {
@@ -144,7 +199,7 @@ export class Tactics {
     const speed = Math.max(pv.speed, 0.1);
     const fx = pv.speed > 3 ? pv.vel.x / speed : Math.sin(pv.heading);
     const fz = pv.speed > 3 ? pv.vel.z / speed : Math.cos(pv.heading);
-    const where = cars.map((v) => {
+    const where: Seen[] = cars.map((v) => {
       const dx = v.pos.x - pv.pos.x;
       const dz = v.pos.z - pv.pos.z;
       return { v, d: Math.hypot(dx, dz), along: dx * fx + dz * fz, side: dx * fz - dz * fx, facing: Math.sin(v.heading) * fx + Math.cos(v.heading) * fz };
@@ -157,16 +212,7 @@ export class Tactics {
     const beside = where.some((w) => w.d < 12 && Math.abs(w.along) < 6);
     const taken = new Set<number>();
     let tail = false;
-    const ring = where.filter((w) => w.d < 30 && w.facing > 0.6);
-    const shut = ring.some((w) => w.along > 4 && Math.abs(w.side) < 6.5) && ring.filter((w) => w.along <= 4).length >= 2 && ring.some((w) => Math.abs(w.along) < 9);
-    if (level >= BOX_LEVEL && this.sim.streetCrime.gunfights && now > chase.boxUntil + BOX_EVERY && shut && pv.speed > 7) {
-      chase.boxUntil = now + BOX_TIME;
-      chase.boxSpeed = pv.speed;
-    }
-    const box = now < chase.boxUntil && ring.length > 0;
-    // He got out of it: they let go and start over.
-    if (now < chase.boxUntil && !ring.some((w) => w.along > 2)) chase.boxUntil = now;
-    if (box) chase.boxSpeed = Math.max(3, chase.boxSpeed - 5 * dt);
+    this.boxIn(chase, where, pv, fx, fz, level, dt);
     let k = 0;
     for (const w of where) {
       const { v } = w;
@@ -181,6 +227,16 @@ export class Tactics {
         chase.shaken++;
       }
       if (ai.manoeuvre) continue;
+      const place = chase.places.get(v);
+      if (place) {
+        u.role = 'box';
+        u.beside = 0;
+        u.pitUntil = u.restUntil = -1;
+        this.takePlace(chase, w, place);
+        this.tune(ai, v, w.d < 40 ? 45 : 26);
+        ai.slip = false;
+        continue;
+      }
       // Down a side street in front of him, making for his road.
       const across = Math.sin(v.heading) * fz - Math.cos(v.heading) * fx;
       if (w.along > 12 && Math.abs(w.side) > 7 && across * w.side < 0 && Math.abs(w.facing) < 0.6) u.role = 'side';
@@ -199,6 +255,7 @@ export class Tactics {
       const top = v.spec.maxSpeed * 0.96;
       let want: number;
       ai.station = null;
+      ai.team = null;
       if (u.role === 'oncoming') {
         const meet = w.along / Math.max(1, speed - v.speed * w.facing);
         if (w.along < 0 ? w.d < 60 : meet < SPIN_LEAD && w.d < 45) {
@@ -219,14 +276,9 @@ export class Tactics {
         // he lets him come.
         const check = (now - u.leadAt) % LEAD_FOR > LEAD_FOR - 1.2 && w.along < 25 && !beside;
         ai.station = { ahead: w.along + 14, side: w.along < 9 ? w.side : 0 };
-        want = box ? chase.boxSpeed : check ? speed - 12 : w.along < 45 ? speed + clamp((LEAD_GAP - w.along) * 0.6, -7, 5) : speed * 0.35;
+        want = check ? speed - 12 : w.along < 45 ? speed + clamp((LEAD_GAP - w.along) * 0.6, -7, 5) : speed * 0.35;
       } else if (u.role === 'flank') {
-        if (box && w.d < 30) {
-          // Shoulder to shoulder with him, so that he cannot pull out.
-          u.beside = 0;
-          ai.station = { ahead: 1, side: 2.5 * (w.side >= 0 ? 1 : -1) };
-          want = speed + clamp((1 - w.along) * 1.4, -4, 6);
-        } else if (u.pitUntil > now) {
+        if (u.pitUntil > now) {
           // Leans in on his rear wheel.
           ai.station = { ahead: -1.4, side: 0 };
           want = speed + 3;
@@ -247,25 +299,188 @@ export class Tactics {
       } else {
         // On his tail a car length or two off, closing up to nudge him now and then; the others strung out behind.
         const nudge = u.role === 'tail' && level >= 2 && (now + (v.id % 7)) % 9 < 1.3;
-        const gap = u.role === 'tail' ? (nudge || box ? 3 : 10) : 16 + 8 * k++;
+        const gap = u.role === 'tail' ? (nudge ? 3 : 10) : 16 + 8 * k++;
         want = speed + clamp((w.d - gap) * 0.7, -5, 15);
       }
       ai.maxSpeed = clamp(want, u.role === 'lead' ? 4 : u.role === 'side' ? 2 : 9, top);
-      // Down a street as fast as he needs, and round a corner on what the tyres hold (CORNER m/s^2), not beyond it.
-      if (ai.speedMul !== STREET || ai.cornering !== CORNER / (STREET * STREET)) {
-        ai.speedMul = STREET;
-        ai.cornering = CORNER / (STREET * STREET);
-        ai.weave = new Weave();
-        ai.replan();
-      }
       // Straight at him only from close up: further back the road is full of cars, and the way is round them.
-      ai.directFrom = u.role === 'lead' || u.role === 'side' ? 45 : u.role === 'oncoming' ? 40 : 26;
+      this.tune(ai, v, u.role === 'lead' || u.role === 'side' ? 45 : u.role === 'oncoming' ? 40 : 26);
       if (now >= u.slipAt && v.speed > 14) {
         u.slipUntil = now + 1.6;
         u.slipAt = now + this.rng.range(9, 24);
       }
       ai.slip = now < u.slipUntil;
     }
+  }
+
+  /** Down a street as fast as he needs, and round a corner on what the tyres hold (CORNER m/s^2), not beyond it; straight at him from `direct` m. */
+  private tune(ai: DriverAI, v: Vehicle, direct: number): void {
+    if (v.ai === ai && (ai.speedMul !== STREET || ai.cornering !== CORNER / (STREET * STREET))) {
+      ai.speedMul = STREET;
+      ai.cornering = CORNER / (STREET * STREET);
+      ai.weave = new Weave();
+      ai.replan();
+    }
+    ai.directFrom = direct;
+  }
+
+  /** Runs the box round him: when they set about it, who takes which place, when it is shut and when they let go. */
+  private boxIn(chase: Chase, where: readonly Seen[], pv: Vehicle, fx: number, fz: number, level: number, dt: number): void {
+    const now = this.sim.time;
+    if (level < BOX_LEVEL || !this.sim.streetCrime.gunfights) {
+      chase.box = 'off';
+      chase.boxAt = Infinity;
+      chase.places.clear();
+      chase.ahead.clear();
+      return;
+    }
+    if (chase.boxAt === Infinity) chase.boxAt = now + BOX_FIRST;
+    chase.pace += clamp(pv.speed - chase.pace, -PACE_LAG * dt, PACE_LAG * 1.5 * dt);
+    const fit = (w: Seen) => !w.v.ai!.manoeuvre && !w.v.destroyed && w.facing > 0.5 && w.d < BOX_REACH;
+    if (chase.box === 'off') {
+      if (now < chase.boxAt || pv.speed < BOX_PACE || !this.roomToBox(pv, fx, fz) || where.filter(fit).length < BOX_CARS) return;
+      chase.box = 'forming';
+      chase.boxUntil = now + FORM_TIME;
+      chase.pace = pv.speed;
+      chase.loose = 0;
+    }
+    for (const [v] of chase.places) if (!where.some((w) => w.v === v && fit(w))) chase.places.delete(v);
+    // The one furthest up takes the front, the next ones the sides they are on, the last one his tail.
+    const open = where.filter((w) => fit(w) && !chase.places.has(w.v));
+    const has = (p: BoxPlace) => [...chase.places.values()].includes(p);
+    const take = (p: BoxPlace, cost: (w: Seen) => number) => {
+      if (has(p) || !open.length) return;
+      let best = 0;
+      for (let i = 1; i < open.length; i++) if (cost(open[i]!) < cost(open[best]!)) best = i;
+      chase.places.set(open.splice(best, 1)[0]!.v, p);
+    };
+    take('front', (w) => Math.abs(w.along - 9) + Math.abs(w.side) * 0.5);
+    take('left', (w) => Math.abs(w.along) + Math.abs(w.side - 2.7));
+    take('right', (w) => Math.abs(w.along) + Math.abs(w.side + 2.7));
+    take('rear', (w) => w.d);
+    const at = (p: BoxPlace) => where.find((w) => chase.places.get(w.v) === p);
+    const [front, left, right, rear] = [at('front'), at('left'), at('right'), at('rear')];
+    const before = !!front && front.along > 3.5 && front.along < 15 && Math.abs(front.side) < 3.2;
+    const by = (w: Seen | undefined) => !!w && Math.abs(w.along) < 5.5 && Math.abs(w.side) < 4.6;
+    const behind = !!rear && rear.along < 0 && rear.d < 14;
+    const holds = before && ((by(left) && by(right)) || ((by(left) || by(right)) && behind));
+    if (chase.box === 'forming' && holds) {
+      chase.box = 'shut';
+      chase.boxes++;
+      chase.boxUntil = now + BOX_TIME;
+      chase.boxSpeed = pv.speed;
+      chase.loose = 0;
+      const caller = front!.v.driver;
+      if (caller) this.sim.events.emit('callOut', { speaker: caller, line: 'boxed' });
+    }
+    if (chase.box === 'shut') {
+      chase.boxSpeed = Math.max(2, Math.min(chase.boxSpeed, pv.speed + 3) - BOX_BRAKE * dt);
+      chase.loose = holds ? 0 : chase.loose + dt;
+    }
+    if (now < chase.boxUntil && chase.loose < BOX_LOOSE) return;
+    chase.box = 'off';
+    chase.boxAt = now + BOX_EVERY;
+    chase.places.clear();
+  }
+
+  /** Whether the road he is on is wide enough to close him in on, and leads on the way he goes. */
+  private roomToBox(pv: Vehicle, fx: number, fz: number): boolean {
+    const { lane, s, dist } = this.sim.roads.nearestLane(pv.pos.x, pv.pos.z, Math.atan2(fx, fz));
+    return dist < 9 && lane.line.width >= BOX_ROAD && laneDX(lane, s) * fx + laneDZ(lane, s) * fz > 0.85;
+  }
+
+  /**
+   * Two places side by side on his road ahead, out of his sight, for two that go the way he does until he comes up to them;
+   * null while it is not time for it, or there is no such road.
+   */
+  abreast(chase: Chase, slot: PlayerSlot, level: number): [Spot, Spot] | null {
+    const { sim } = this;
+    const pv = slot.character.vehicle;
+    if (level < BOX_LEVEL || !sim.streetCrime.gunfights || !pv || pv.speed < BOX_PACE || chase.boxing || sim.time < chase.boxAt || sim.time < chase.aheadAt) return null;
+    // Not with a roadblock across the same road.
+    const fx = pv.vel.x / pv.speed;
+    const fz = pv.vel.z / pv.speed;
+    if (!this.roomToBox(pv, fx, fz) || sim.roadblocks.roadblocks.some((rb) => rb.slot === slot.id && (rb.x - pv.pos.x) * fx + (rb.z - pv.pos.z) * fz > 0)) return null;
+    for (const { lane, s } of this.onwards(pv, AHEAD_MIN, AHEAD_MAX)) {
+      if (lane.lanesInDir < 2 || lane.line.width < BOX_ROAD || s < 8 || s > lane.length - 8) continue;
+      const pair = sim.roads.lanesBetween(lane.from, lane.to).filter((l) => l.index < 2);
+      if (pair.length < 2) continue;
+      if (!pair.every((l) => this.free(slot, laneX(l, s), laneZ(l, s), AHEAD_MIN))) continue;
+      const end = pair[0]!;
+      const on = this.onwards(pv, AHEAD_MAX + 260, AHEAD_MAX + 260)[0] ?? { lane: end, s: end.length };
+      chase.goal = { x: laneX(on.lane, on.s), z: laneZ(on.lane, on.s) };
+      return [{ lane: pair[0]!, s, speed: AHEAD_PACE }, { lane: pair[1]!, s, speed: AHEAD_PACE }];
+    }
+    return null;
+  }
+
+  /** The two are out: they go on ahead of him until he is up with them. */
+  sent(chase: Chase, cars: readonly Vehicle[]): void {
+    chase.aheadUntil = this.sim.time + AHEAD_FOR;
+    chase.aheadAt = this.sim.time + AHEAD_AGAIN;
+    for (const v of cars) chase.ahead.set(v, chase.goal);
+  }
+
+  /** Drives one of the two ahead of him, if `v` is one: true while it is to keep on down the road. */
+  goAhead(chase: Chase, v: Vehicle, pv: Vehicle | null): boolean {
+    const goal = chase.ahead.get(v);
+    if (!goal) return false;
+    const ai = v.ai!;
+    const d = pv ? Math.hypot(v.pos.x - pv.pos.x, v.pos.z - pv.pos.z) : 0;
+    const before = pv ? (v.pos.x - pv.pos.x) * pv.vel.x + (v.pos.z - pv.pos.z) * pv.vel.z > 0 : false;
+    if (!pv || d < AHEAD_MET || (!before && pv.speed > 4) || this.sim.time > chase.aheadUntil) {
+      chase.ahead.delete(v);
+      return false;
+    }
+    ai.target = null;
+    ai.dest = goal;
+    ai.station = null;
+    ai.maxSpeed = AHEAD_PACE;
+    ai.hold = false;
+    return true;
+  }
+
+  /** Places down the road the player drives, straight on (or by the one turn there is), every 15 m from `from` to `to` m ahead of him. */
+  private onwards(pv: Vehicle, from: number, to: number): Array<{ lane: Lane; s: number }> {
+    const { roads } = this.sim;
+    const on = roads.nearestLane(pv.pos.x, pv.pos.z, Math.atan2(pv.vel.x, pv.vel.z));
+    const out: Array<{ lane: Lane; s: number }> = [];
+    let lane: Lane | null = on.lane;
+    let gone = -on.s;
+    let next = from;
+    for (let n = 0; lane && n < 14 && next <= to; n++) {
+      for (; next <= to && next - gone <= lane.length; next += 15) out.push({ lane, s: next - gone });
+      gone += lane.length;
+      const turns: Lane['turns'] = lane.turns;
+      lane = (turns.find((t) => t.kind === 'straight') ?? (turns.length === 1 ? turns[0] : undefined))?.to ?? null;
+    }
+    return out;
+  }
+
+  /** Where one of those closing him in goes, and how fast: at his place by the pace the player had a moment ago. */
+  private takePlace(chase: Chase, w: Seen, place: BoxPlace): void {
+    const ai = w.v.ai!;
+    const shut = chase.box === 'shut';
+    const top = w.v.spec.maxSpeed * 0.96;
+    const keep = (along: number, hard: number) => chase.pace + clamp((along - w.along) * hard, -7, along - w.along > 12 ? 20 : 11);
+    let want: number;
+    if (place === 'front') {
+      // Past him with room to spare, then into his line, and then down to a crawl.
+      const past = w.along < 7;
+      ai.station = { ahead: Math.max(w.along, 0) + 13, side: past ? (w.side >= 0 ? 3.4 : -3.4) : 0 };
+      want = shut ? (w.along > 9 ? Math.min(chase.boxSpeed, chase.pace - 4) : chase.boxSpeed) : keep(9, 1.2);
+    } else if (place === 'rear') {
+      ai.station = { ahead: -7, side: 0 };
+      want = keep(shut ? -6.5 : -9, 0.9);
+    } else {
+      // Beside him, a little back while they close up and shoulder to shoulder once it is shut.
+      const sg = place === 'left' ? 1 : -1;
+      const crossing = w.side * sg < 0.5 && w.along > -6;
+      ai.station = { ahead: crossing ? -9 : 1.5, side: (shut ? 2.5 : 3.1) * sg };
+      want = keep(crossing ? -9 : 0.5, 1.5);
+    }
+    ai.maxSpeed = clamp(want, 2, top);
+    ai.team = chase.places;
   }
 
   /** Whether another car should join now, for a player driving away with `near` of them within NEAR m. */

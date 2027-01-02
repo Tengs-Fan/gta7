@@ -551,6 +551,8 @@ export class DriverAI {
   behind: { cap: number; train: Train } | null = null;
   /** Going straight at a quarry on wheels: the place beside, ahead of or behind him to make for (m, along his way and to his left). */
   station: { ahead: number; side: number } | null = null;
+  /** Those closing a quarry in with him (sim/tactics.ts): as long as they keep up they are not in his way, each has his own place. */
+  team: ReadonlyMap<Vehicle, unknown> | null = null;
   /** Through the traffic by the best line across the road, in place of waiting behind it to overtake. */
   weave: Weave | null = null;
   /** Straight at a quarry in sight from this near (m). */
@@ -636,6 +638,7 @@ export class DriverAI {
     this.weave = null;
     this.directFrom = 55;
     this.station = null;
+    this.team = null;
   }
 
   /**
@@ -2798,6 +2801,7 @@ export class DriverAI {
     for (const o of this.host.vehicles) {
       if (o === v || o.removed) continue;
       if (ignore && (o === ignore || ('kind' in ignore ? false : o === ignore.vehicle))) continue;
+      if (this.team?.has(o) && o.speed > v.speed - 4) continue;
       const ox = o.pos.x - v.pos.x;
       const oz = o.pos.z - v.pos.z;
       const along = ox * fx + oz * fz;
@@ -2835,6 +2839,7 @@ export class DriverAI {
     for (const o of this.host.vehicles) {
       if (o === v || o.removed || Math.abs(o.pos.x - v.pos.x) > reach || Math.abs(o.pos.z - v.pos.z) > reach) continue;
       if (ignore && (o === ignore || ('kind' in ignore ? false : o === ignore.vehicle))) continue;
+      if (this.team?.has(o) && o.speed > v.speed - 4) continue;
       const at = this.wayAt(o.pos.x, o.pos.z, reach, v.halfW + o.halfL + carMargin);
       if (!at) continue;
       const ofx = Math.sin(o.heading);

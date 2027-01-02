@@ -1,7 +1,8 @@
 // Measures gunfights and chases with the police, without a browser, in the city the game is played in:
 //   npx tsx scripts/police-bench.ts <out.json> [scene,scene] [level,level] [place,place] [seeds]
-// Scenes: stand, move and cover (on foot, a gun in hand, never firing back), duel (firing back), run (away along the
-// pavements), drive (a getaway car driven flat out). Every row is one run; the table printed at the end averages them by
+// Scenes: stand, move and cover (on foot, a gun in hand, never firing back), duel (firing back), keys (firing back from behind
+// a parked car, with the cover key and aiming out of it in turns), run (away along the pavements), drive (a getaway car
+// driven flat out). Long chases and hiding are scripts/chase-bench.ts's. Every row is one run; the table printed at the end averages them by
 // scene, place and stars.
 
 import { writeFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ const PLACES: Record<string, Array<[number, number]>> = {
 const DT = 1 / 60;
 const [, , out, sceneArg, levelArg, placeArg, seedArg] = process.argv;
 if (!out) throw new Error('usage: tsx scripts/police-bench.ts <out.json> [scenes] [levels] [places] [seeds]');
-const scenes = (sceneArg || 'stand,move,cover,duel,run,drive').split(',');
+const scenes = (sceneArg || 'stand,move,cover,duel,keys,run,drive').split(',');
 const levels = (levelArg || '1,2,3,4,5').split(',').map(Number);
 const places = (placeArg || 'city,county,cedar').split(',');
 const seeds = Number(seedArg || 2);
@@ -141,7 +142,7 @@ function run(scene: string, place: string, level: number, seed: number): Row {
     p.inventory.give('rifle', 400);
     p.inventory.current = 'rifle';
   }
-  if (scene === 'cover') {
+  if (scene === 'cover' || scene === 'keys') {
     // A parked car between him and the road: he sits behind it, low, the whole time.
     const car = sim.spawnVehicle('sedan', laneX(lane, s) - Math.cos(h) * 2.6, laneZ(lane, s) + Math.sin(h) * 2.6, h);
     car.owner = 'parked';
@@ -167,7 +168,7 @@ function run(scene: string, place: string, level: number, seed: number): Row {
     if (bot) inp = bot(DT);
     else if (scene === 'move') inp = input({ ...camera, moveX: Math.floor(t / 1.6) % 2 ? 1 : -1, moveZ: 0 });
     else if (scene === 'cover') inp = input({ ...camera, crouch: true });
-    else if (scene === 'duel') {
+    else if (scene === 'duel' || scene === 'keys') {
       // A fair shot: he turns on the nearest officer he can see, fires in bursts with pauses, and strafes between them.
       let foe: Character | null = null;
       let fd = 45;
@@ -181,7 +182,15 @@ function run(scene: string, place: string, level: number, seed: number): Row {
       }
       burst = (burst + DT) % 1.5;
       const wob = 0.35 * Math.sin(t * 5.1) + 0.2 * Math.sin(t * 11.3);
-      inp = foe
+      if (scene === 'keys') {
+        // Down behind it for a while, then out of it to fire; on his feet again when he has lost it.
+        const out = t % 4 > 1.9;
+        const yaw = foe ? Math.atan2(foe.pos.x - pos.x, foe.pos.z - pos.z) : camYaw;
+        const shut = p.inventory.slot().clip === 0 || p.reloadTimer > 0;
+        if (!p.cover && (!out || shut)) inp = input({ ...camera, cameraYaw: yaw, aimOrigin: { x: pos.x - Math.sin(yaw) * 5, y: pos.y + 2.2, z: pos.z - Math.cos(yaw) * 5 }, aimDir: { x: Math.sin(yaw), y: -0.1, z: Math.cos(yaw) }, cover: sim.frame % 20 === 0, reload: shut });
+        else if (foe && out && !shut) inp = aimAt(sim, { x: foe.pos.x + wob, y: foe.pos.y + 1.15 + wob * 0.4, z: foe.pos.z - wob }, { aim: true, fire: t % 4 > 2.5 && burst < 0.5 });
+        else inp = input({ ...camera, cameraYaw: yaw, reload: shut });
+      } else inp = foe
         ? aimAt(sim, { x: foe.pos.x + wob, y: foe.pos.y + 1.15 + wob * 0.4, z: foe.pos.z - wob }, { aim: true, fire: burst < 0.5, reload: p.inventory.slot().clip === 0, moveX: Math.floor(t / 1.5) % 2 ? 0.7 : -0.7 })
         : input({ ...camera });
     } else if (scene === 'run') {

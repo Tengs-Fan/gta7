@@ -10,7 +10,7 @@ import { PropBatch } from './passRange';
 import { umbrellaGeometry } from './rainUmbrella';
 import { rainOnClothes } from './people/wetClothes';
 import { CUP_GRIP, elmAtWork, ElmHands } from './people/elmHands';
-import { coverLook, fightingAct } from './people/fighter';
+import { coverLook, fightingAct, rolling } from './people/fighter';
 import { HandleMotion } from './people/handleMotion';
 import { BusExit } from './people/busExit';
 import { canopyColour, holdUmbrella, inTheRain, roomAbove } from './people/umbrella';
@@ -2973,7 +2973,10 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     } else if (works) {
       free = this.working(c, b, s, works);
     } else if (down || a.mode === 'crouch' || ran > 0.5) {
-      if (c.rollTimer > 0) free = 0;
+      if (c.rollTimer > 0) {
+        if (armed) this.rollingGun(c, b, weapon as Gun);
+        free = 0;
+      }
       else if (!down) {
         // Hands clasped over the back of the head.
         const turn = b.headTurn(S.q);
@@ -3698,6 +3701,28 @@ if ( vInstanceFade > ${(AT_WHEEL - 0.5).toFixed(1)} && abs(vCloth.x - .5) < .44 
     pole.copy(up).negate().addScaledVector(left, 0.55).addScaledVector(fwd, -0.1);
     b.hold(0, m, l, pole);
     return true;
+  }
+
+  /** A gun held to the chest in a roll, both hands on it, and turned over with the body that hugs it. */
+  private rollingGun(c: Character, b: Body, gun: Gun): void {
+    const { left, up, fwd, pole } = S;
+    const s = c.appearance.height;
+    const grips = gunGrips(gun);
+    const { grip } = WEAPON_POINTS[gun as GunId];
+    const long = gun !== 'pistol';
+    // Across him, the muzzle past his left shoulder; a pistol upright under his chin.
+    const z = S.bz.copy(up).multiplyScalar(long ? 0.72 : 0.9).addScaledVector(left, long ? 0.66 : 0.3).addScaledVector(fwd, long ? 0.12 : 0.28).normalize();
+    const x = S.bx.copy(fwd).multiplyScalar(long ? 0.75 : 0.2).addScaledVector(left, long ? -0.3 : 1).addScaledVector(z, -0.1);
+    const y = S.by.crossVectors(z, x).normalize();
+    x.crossVectors(y, z).normalize();
+    const at = S.pa.copy(S.shL).add(S.shR).multiplyScalar(0.5).addScaledVector(fwd, (long ? 0.2 : 0.25) * s).addScaledVector(up, (long ? -0.3 : -0.16) * s).addScaledVector(left, (long ? -0.13 : -0.02) * s);
+    at.addScaledVector(x, -grip.x).addScaledVector(y, -grip.y).addScaledVector(z, -grip.z);
+    const m = S.weapon.makeBasis(x, y, z).setPosition(at);
+    pole.copy(up).negate().addScaledVector(left, -0.6);
+    b.hold(1, m, grips.right, pole);
+    pole.copy(up).negate().addScaledVector(left, 0.6);
+    b.hold(0, m, grips.left, pole);
+    this.putGun(gun, m.premultiply(rolling(c, b, S.carry)), null, null, this.guns.get(c.id));
   }
 
   /** Fists up before the chin, and the blow `u` (0..1, -1 for none) of a combo: a right cross, a left jab, a right hook. */

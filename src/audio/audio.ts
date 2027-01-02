@@ -39,6 +39,7 @@ import { Dialogue } from './dialogue';
 import { dopplerFactor } from './doppler';
 import { DriverCabinSound, type CabinSample } from './driverCabin';
 import { EchoBank } from './echo';
+import { burstRing, type GunVoice, gunVoice, shotAt } from './gunVoice';
 import { EngineVoice } from './engineVoice';
 import { TrafficEngines } from './trafficEngines';
 import { FieldVoices } from './fieldVoices';
@@ -58,6 +59,7 @@ import { SPEECH, type BarkKind } from '../sim/speech';
 import { NodeTally } from './tally';
 import { galleryLevel, InsidePassage } from './tideglass';
 import { SkyTramVoice } from './skyTram';
+import { Surroundings } from './surroundings';
 import { SwimmerSounds, type Stroke } from './swimmer';
 import { SoundlineVoice } from './soundline';
 import { soundlineAt } from '../world/coastalFerry';
@@ -90,14 +92,16 @@ function finite(...xs: number[]): boolean {
   return true;
 }
 
-/** Peak gain of the player's held horn. */
 /** How often someone who has jumped out of the player's way shouts at him (the 'dodge' barks). */
 const DODGE_SHOUT = 0.6;
 /** What a crew's call-outs (sim/gunfight.ts) are said with. */
 const CALL_OUTS: Readonly<Record<'cop' | 'gang', Partial<Record<CallOut, BarkKind>>>> = {
-  cop: { contact: 'shots', moving: 'copMove', reloading: 'copReload', hit: 'copHit', flanking: 'copFlank', lost: 'copLost', doubt: 'copDoubt' },
+  cop: { contact: 'shots', moving: 'copMove', reloading: 'copReload', hit: 'copHit', flanking: 'copFlank', lost: 'copLost', doubt: 'copDoubt', boxed: 'copFlank' },
   gang: { contact: 'turf', moving: 'gangMove', reloading: 'gangReload', hit: 'gangHit', flanking: 'gangFlank' },
 };
+/** A gun's works and the brass it throws are heard from this near (m). */
+const WORKS_HEARD = 14;
+/** Peak gain of the player's held horn. */
 const HORN_LEVEL = 0.15;
 /** Peak gain of the nearest police siren (a square wave: about as loud as the old triangle at 0.4). */
 const SIREN_LEVEL = 0.25;
@@ -195,6 +199,7 @@ export class AudioEngine {
   }
   private volumes = { master: 0.8, music: 0.6, sfx: 0.85 };
   private lastShot = new Map<WeaponId, number>();
+  private lastCasing = -Infinity;
   /**
    * The strongest of the player's hits this frame (kill over headshot over hit), played once by update():
    * one blast that drops six people is one kill confirmation, not six identical thumps in phase.
@@ -329,11 +334,12 @@ export class AudioEngine {
     // Sound handlers run inside sim.update(): isolate them from it.
     const on = <K extends keyof SimEvents>(type: K, fn: (e: SimEvents[K]) => void) => sim.events.on(type, (e) => this.safely(() => fn(e)));
     this.confirm = null;
+    const around = new Surroundings(sim.world);
     this.unsub.push(
       // One bang per trigger pull; helicopter rounds come only as 'shot' events.
-      on('weaponFired', (e) => this.gunshot(e.weapon, e.x, e.y, e.z, !!e.shooter && e.shooter === this.me(sim).character, sim.world.districtAt(e.x, e.z, e.y))),
+      on('weaponFired', (e) => this.gunshot(e.weapon, e.x, e.y, e.z, !!e.shooter && e.shooter === this.me(sim).character, around.at(e.x, e.y, e.z))),
       on('shot', (e) => {
-        if (!e.shooter) this.gunshot(e.weapon, e.fx, e.fy, e.fz, false, sim.world.districtAt(e.fx, e.fz, e.fy));
+        if (!e.shooter) this.gunshot(e.weapon, e.fx, e.fy, e.fz, false, around.at(e.fx, e.fy, e.fz));
       }),
       on('dispatch', (e) => {
         if (!this.mine(e)) return;
@@ -749,10 +755,11 @@ export class AudioEngine {
   }
 
   /**
-   * A gunshot at (x, y, z). `district` (where the shooter stands) picks the echo: a downtown canyon rings on, the open
-   * beach hardly at all; without it the shot is dry.
+   * A gunshot at (x, y, z). `where` (the space or the district the shooter stands in) picks the echo: a downtown canyon
+   * rings on, the open beach hardly at all; without it the shot is dry. Far off it comes late, with its edge gone and its
+   * thump and echo left.
    */
-  gunshot(w: WeaponId, x: number, y: number, z: number, player: boolean, district?: string): void {
+  gunshot(w: WeaponId, x: number, y: number, z: number, player: boolean, where?: string): void {
     if (!this.ready()) return;
     const ctx = this.ctx!;
     const now = ctx.currentTime;
@@ -764,52 +771,51 @@ export class AudioEngine {
       // Rate-limit overlapping shots of the same weapon (SMG crowds, NPC shotgun pellets).
       return;
     }
+    const since = now - (this.lastShot.get(w) ?? -Infinity);
     this.lastShot.set(w, now);
     const s = this.spatial(x, y, z, 14, 260);
     if (!s) return;
+    const voice = gunVoice(w);
+    const { delay, air, edge, weight } = shotAt(player ? 0 : s.dist);
     // The player's own shots from a car ring inside it, not through the in-car muffling.
-    const dry = this.out(s.pan, s.cutoff, player && this.inVehicle ? this.vehicleBus : this.sfx);
+    const dry = this.out(s.pan, Math.min(s.cutoff, air), player && this.inVehicle ? this.vehicleBus : this.sfx);
     const out = ctx.createGain();
     out.connect(dry);
     const g = s.gain * (player ? 1 : 0.8);
     // Far shots are mostly echo: the send rises as the direct sound falls with distance.
-    if (district !== undefined && this.echo?.send(out, district, clamp(1 / Math.sqrt(Math.max(0.05, s.gain)), 1, 2.5))) this.counters.echoes++;
-    const t = now + 0.005;
+    if (where !== undefined && this.echo?.send(out, where, clamp(1 / Math.sqrt(Math.max(0.05, s.gain)), 1, 2.5) * voice.ring * burstRing(since))) this.counters.echoes++;
+    // No two rounds of a burst quite alike.
+    const t = now + 0.005 + delay;
+    const level = g * (0.92 + Math.random() * 0.16);
+    const pitch = 0.965 + Math.random() * 0.07;
     this.counters.gunshots++;
-    switch (w) {
-      // Every report opens with the muzzle blast's crack: a few milliseconds of bright noise.
-      case 'pistol':
-        this.noiseBurst(out, t, 0.16, 'lowpass', 4200, 0.7, 0.9 * g, 900);
-        this.noiseBurst(out, t, 0.025, 'highpass', 2400, 0.7, 0.5 * g);
-        this.tone(out, t, 'sine', 160, 50, 0.12, 0.5 * g);
-        break;
-      case 'smg':
-        this.noiseBurst(out, t, 0.09, 'lowpass', 5200, 0.6, 0.75 * g, 1200);
-        this.noiseBurst(out, t, 0.018, 'highpass', 2800, 0.7, 0.4 * g);
-        this.tone(out, t, 'sine', 180, 60, 0.07, 0.35 * g);
-        break;
-      case 'shotgun':
-        this.noiseBurst(out, t, 0.42, 'lowpass', 2600, 0.6, 1.1 * g, 300);
-        this.noiseBurst(out, t, 0.035, 'highpass', 1800, 0.7, 0.6 * g);
-        this.tone(out, t, 'sine', 110, 38, 0.3, 0.8 * g);
-        break;
-      case 'sniper':
-        // A heavier crack than the rifle's, with a longer, deeper boom under it.
-        this.noiseBurst(out, t, 0.24, 'lowpass', 5600, 0.6, 1.05 * g, 900);
-        this.noiseBurst(out, t, 0.04, 'highpass', 3400, 0.7, 0.6 * g);
-        this.tone(out, t, 'sine', 125, 36, 0.2, 0.75 * g);
-        break;
-      case 'rocket':
-        this.noiseBurst(out, t, 0.9, 'bandpass', 600, 1.2, 0.8 * g, 2400);
-        this.tone(out, t, 'sine', 90, 40, 0.25, 0.7 * g);
-        break;
-      case 'rifle':
-      default:
-        // Also the report of any gun without its own, so a fired gun is never silent.
-        this.noiseBurst(out, t, 0.14, 'lowpass', 6000, 0.6, 0.85 * g, 1400);
-        this.noiseBurst(out, t, 0.03, 'highpass', 3000, 0.7, 0.4 * g);
-        this.tone(out, t, 'sine', 150, 45, 0.1, 0.5 * g);
-        break;
+    for (const b of voice.blast) this.noiseBurst(out, t + (b.at ?? 0), b.dur, b.type, b.freq * pitch, b.q, b.gain * level * (b.type === 'highpass' ? edge : 1), b.to);
+    for (const o of voice.thump) this.tone(out, t, o.type ?? 'sine', o.from * pitch, o.to, o.dur, o.gain * level * weight);
+    // A round faster than sound cracks as it goes by, ahead of the bang.
+    if (voice.crack && delay > 0.06) this.noiseBurst(dry, now + 0.005 + delay * 0.45, 0.018, 'highpass', 2600, 0.8, 0.22 * g);
+    if (s.dist > WORKS_HEARD) return;
+    for (const b of voice.works) this.noiseBurst(dry, t + (b.at ?? 0), b.dur, b.type, b.freq * pitch, b.q, b.gain * g);
+    if (voice.casing && !(player && this.inVehicle)) this.casing(voice.casing, dry, t, g, where);
+  }
+
+  /** The brass of a shot, or a shell's plastic hull, on the ground: a bounce, a smaller one and a roll; next to nothing on grass. */
+  private casing(c: NonNullable<GunVoice['casing']>, dest: AudioNode, t: number, g: number, where?: string): void {
+    const now = this.ctx!.currentTime;
+    // In a long burst not every one of them is heard.
+    if (now - this.lastCasing < 0.09) return;
+    this.lastCasing = now;
+    const soft = where === 'open' || where === 'valley' || where === 'suburb' || where === 'shore' ? 0.3 : 1;
+    const pitch = c.pitch * (0.9 + Math.random() * 0.2);
+    let at = t + c.at * (0.9 + Math.random() * 0.2);
+    let gain = 0.05 * g * soft;
+    for (let i = 0; i < 3; i++) {
+      if (c.plastic) this.noiseBurst(dest, at, 0.03, 'bandpass', pitch * (1 + i * 0.12), 4, gain * 2.6);
+      else {
+        this.tone(dest, at, 'sine', pitch * (1 + i * 0.03), pitch * 0.985, 0.07, gain, 0.001);
+        this.tone(dest, at, 'sine', pitch * 1.83, pitch * 1.8, 0.035, gain * 0.5, 0.001);
+      }
+      at += 0.11 / (i + 1) + Math.random() * 0.03;
+      gain *= 0.5;
     }
   }
 

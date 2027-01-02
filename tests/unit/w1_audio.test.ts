@@ -11,6 +11,7 @@ import { generatorCycle } from '../../src/audio/passGenerator';
 import { Barks } from '../../src/audio/barks';
 import { DOPPLER_RANGE, dopplerFactor } from '../../src/audio/doppler';
 import { decayTime, echoImpulse, gunEcho } from '../../src/audio/echo';
+import { measureSpace } from '../../src/audio/surroundings';
 import { mixTargets, type MixInput } from '../../src/audio/mixer';
 import { BOWL_FORMAT, INTENSITY_FALL, Radio, SAPR_FORMAT, STATIC_FORMAT, STATIONS, wantedIntensity } from '../../src/audio/radio';
 import { BARK_MIN_GAP, BARK_WAIT, barkLength, PoliceScanner, RADIO_BAND } from '../../src/audio/scanner';
@@ -1096,23 +1097,24 @@ describe('gunfire echo by district', () => {
     expect(dl.every(Number.isFinite)).toBe(true);
   });
 
-  it("a shot sends into the echo of the district at the shooter, and every echo returns into the effects bus", () => {
+  it('a shot sends into the echo of what stands round the shooter, and every echo returns into the effects bus', () => {
     const sim = makeSim({ police: false });
     const { audio, ctx, inner, frames } = rig(sim);
     const shot = vi.spyOn(audio, 'gunshot');
     const p = sim.playerPos();
     sim.events.emit('weaponFired', { shooter: sim.player, weapon: 'pistol', x: p.x, y: p.y + 1.4, z: p.z, dx: 1, dy: 0, dz: 0, pellets: 1 });
-    expect(shot.mock.calls[0]![5]).toBe(sim.world.districtAt(p.x, p.z));
+    const space = measureSpace(sim.world, p.x, p.y + 1.4, p.z);
+    expect(shot.mock.calls[0]![5]).toBe(space);
     expect(audio.counters.echoes).toBe(1);
     const conv = ctx.nodes.filter((n) => n.kind === 'convolver');
     expect(conv.length).toBe(1);
     expect(conv[0]!.outputs).toContain(inner.sfx);
     // A second shot in the same space reuses its convolver; one on the beach builds the beach's.
     frames(10);
-    audio.gunshot('pistol', p.x, p.y + 1.4, p.z, true, sim.world.districtAt(p.x, p.z));
+    audio.gunshot('pistol', p.x, p.y + 1.4, p.z, true, space);
     frames(10);
     audio.gunshot('pistol', p.x, p.y + 1.4, p.z, true, 'beach');
-    expect(ctx.nodes.filter((n) => n.kind === 'convolver').length).toBe(sim.world.districtAt(p.x, p.z) === 'beach' ? 1 : 2);
+    expect(ctx.nodes.filter((n) => n.kind === 'convolver').length).toBe(space === 'open' ? 1 : 2);
     // Without a district the shot is dry.
     const e0 = audio.counters.echoes;
     frames(10);

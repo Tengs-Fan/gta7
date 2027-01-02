@@ -31,7 +31,7 @@ export interface FightOrders {
 }
 
 /** What one shouts to the others, for whoever gives him a voice. */
-export type CallOut = 'moving' | 'reloading' | 'hit' | 'flanking' | 'contact' | 'lost' | 'doubt';
+export type CallOut = 'moving' | 'reloading' | 'hit' | 'flanking' | 'contact' | 'lost' | 'doubt' | 'boxed';
 
 type Phase =
   /** Nothing to get behind: he fights where he stands. */
@@ -67,6 +67,9 @@ interface Fighter {
   blind: number;
   health: number;
   clip: number;
+  /** Seconds a friend has been in his line of fire, and when he last moved for it. */
+  shut: number;
+  moved: number;
 }
 
 /** Seconds a good shot's aim takes to settle on a man who stands still, and to be lost when he is out of sight. */
@@ -94,7 +97,12 @@ const ELBOW = 1.15;
 const WIDE_AIMED = 0.09;
 const WIDE_BLIND = 0.14;
 /** What a place costs (m of running) from which a friend stands in the line of fire, or which is in a friend's. */
-const IN_LINE = 9;
+const IN_LINE = 20;
+/** Somebody in his line of fire this long (s), he goes for another place; and no sooner again than this. */
+const SHUT_OUT = 0.7;
+const SHUT_AGAIN = 3;
+/** In the open they stand no nearer to each other than this (m). */
+const APART = 2.6;
 /** A man not driven for this long (s) has left the fight. */
 const FORGET = 1.5;
 /** Running between covers (m/s), and the step out from one. */
@@ -136,7 +144,7 @@ export class Gunfight {
     let f = this.men.get(c);
     if (!f || f.foe !== foe) {
       const { time } = this.sim;
-      f = { foe, at: time, phase: 'open', spot: null, since: time, until: 0, look: time + this.rng.range(0, 0.5), focus: 0, rounds: 0, aimed: false, behind: 0, hurt: -Infinity, fled: false, flank: false, blind: 0, health: c.health, clip: 0 };
+      f = { foe, at: time, phase: 'open', spot: null, since: time, until: 0, look: time + this.rng.range(0, 0.5), focus: 0, rounds: 0, aimed: false, behind: 0, hurt: -Infinity, fled: false, flank: false, blind: 0, health: c.health, clip: 0, shut: 0, moved: -Infinity };
       this.men.set(c, f);
       this.say(c, 'contact');
     }
@@ -347,7 +355,40 @@ export class Gunfight {
       if (sim.time - f.since > 1.4) f.until = sim.time;
       return;
     }
-    this.fire(c, f, foe, orders, yaw);
+    if (this.fire(c, f, foe, orders, yaw)) f.shut = 0;
+    else if ((f.shut += dt) > SHUT_OUT) this.elsewhere(c, f, { x: foe.pos.x, y: foe.pos.y + 1.5 - crouchDrop(foe), z: foe.pos.z }, orders);
+  }
+
+  /** A friend stays in his line of fire: another place, if there is one, else down and a turn later. */
+  private elsewhere(c: Character, f: Fighter, eye: { x: number; y: number; z: number }, orders: FightOrders): boolean {
+    f.shut = 0;
+    if (this.sim.time - f.moved > SHUT_AGAIN) {
+      f.moved = this.sim.time;
+      if (this.choose(c, f, eye, orders, false, true)) return true;
+    }
+    if (f.spot) this.enter(f, 'back', 1.2);
+    return false;
+  }
+
+  /**
+   * Which way he steps (1: to his left, -1: to his right) to get out from behind a friend in his line of fire, or away from
+   * one at his elbow; 0 when neither.
+   */
+  private aside(c: Character, f: Fighter, foe: Character): -1 | 0 | 1 {
+    const dx = foe.pos.x - c.pos.x;
+    const dz = foe.pos.z - c.pos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    let push = 0;
+    for (const [o] of this.crewOf(c, f)) {
+      const ox = o.pos.x - c.pos.x;
+      const oz = o.pos.z - c.pos.z;
+      const along = (ox * dx + oz * dz) / d;
+      // (Positive: to his left.)
+      const left = (ox * dz - oz * dx) / d;
+      const room = along > 0 && along < d ? 1.1 + along * 0.08 : Math.abs(along) < APART ? APART : 0;
+      if (Math.abs(left) < room) push -= (left === 0 ? (c.id < o.id ? 1 : -1) : Math.sign(left)) * (room - Math.abs(left));
+    }
+    return Math.abs(push) < 0.15 ? 0 : push > 0 ? 1 : -1;
   }
 
   /** A round at him, unless somebody is in the way. Returns whether it was clear. */
@@ -391,16 +432,20 @@ export class Gunfight {
       f.rounds = c.inventory.spec().auto ? this.rng.int(3, 7) : this.rng.int(2, 4);
       f.until = sim.time + 2.2;
     }
-    if (f.rounds > 0 && sim.time - f.since > BRING_UP && !this.fire(c, f, foe, orders, yaw)) {
-      // Somebody in the way: a step aside, the way his number says.
-      const side = c.id % 2 ? 1 : -1;
+    const shut = f.rounds > 0 && sim.time - f.since > BRING_UP && !this.fire(c, f, foe, orders, yaw);
+    f.shut = shut ? f.shut + dt : 0;
+    if (f.shut > SHUT_OUT && this.elsewhere(c, f, eye, orders)) return;
+    // Out from behind his friends, and not shoulder to shoulder with them: a step aside while he fires, a quicker one when he cannot.
+    const side = this.aside(c, f, foe) || (shut ? (c.id % 2 ? 1 : -1) : 0);
+    if (side) {
       for (const k of [side, -side]) {
-        const sx = -Math.cos(yaw) * k;
-        const sz = Math.sin(yaw) * k;
+        if (k !== side && !shut) break;
+        const sx = Math.cos(yaw) * k;
+        const sz = -Math.sin(yaw) * k;
         if (!sim.world.isFree(c.pos.x + sx, c.pos.z + sz, 0.4, false, true) || Math.abs(sim.world.groundHeight(c.pos.x + sx, c.pos.z + sz, c.pos.y) - c.pos.y) > 0.4) continue;
         c.moveX = sx;
         c.moveZ = sz;
-        c.moveSpeed = 2.5;
+        c.moveSpeed = shut ? 3.4 : 1.8;
         break;
       }
     }
@@ -417,8 +462,11 @@ export class Gunfight {
     return out;
   }
 
-  /** Picks the cover he goes to next (`back`: one further off, for a man who has had enough) and sends him there. */
-  private choose(c: Character, f: Fighter, eye: { x: number; y: number; z: number }, orders: FightOrders, back: boolean): boolean {
+  /**
+   * Picks the cover he goes to next (`back`: one further off, for a man who has had enough; `aside`: one no nearer will do,
+   * as long as nobody is in his line of fire from there) and sends him there.
+   */
+  private choose(c: Character, f: Fighter, eye: { x: number; y: number; z: number }, orders: FightOrders, back: boolean, aside = false): boolean {
     const { sim } = this;
     if (!isGun(c.inventory.current)) return false;
     const d = Math.hypot(eye.x - c.pos.x, eye.z - c.pos.z);
@@ -438,7 +486,7 @@ export class Gunfight {
       const run = Math.hypot(s.x - c.pos.x, s.z - c.pos.z);
       const sd = Math.hypot(s.x - eye.x, s.z - eye.z);
       if (sd < orders.near * 0.7 || (back ? sd < d + 2 : sd > d + 7)) continue;
-      if (f.spot && !back && (run < 1.5 || sd > d - 1.5 && !f.flank)) continue;
+      if (f.spot && !back && (run < 1.5 || sd > d - 1.5 && !f.flank && !aside)) continue;
       if (crew.some(([, o]) => o.spot && Math.hypot(o.spot.x - s.x, o.spot.z - s.z) < ELBOW)) continue;
       const w = sim.cover.way(c.pos.x, c.pos.z, s.x, s.z, c.pos.y);
       const round = w.x === s.x && w.z === s.z ? 0 : Math.hypot(w.x - c.pos.x, w.z - c.pos.z) + Math.hypot(w.x - s.x, w.z - s.z) - run + 0.5;
@@ -449,11 +497,12 @@ export class Gunfight {
       for (const [o, g] of crew) {
         const at = g.spot ?? o.pos;
         const od = Math.hypot(at.x - eye.x, at.z - eye.z);
-        // How far the nearer of the two stands off the other's line.
+        // How far the nearer of the two stands off the other's line, which widens from his muzzle on (combat.ts inLineOfFire).
         const far = Math.max(od, sd) || 1;
         const off = Math.abs((at.x - eye.x) * (s.z - eye.z) - (at.z - eye.z) * (s.x - eye.x)) / far;
-        if (Math.abs(od - sd) > 1 && off < 1.1 && (at.x - eye.x) * (s.x - eye.x) + (at.z - eye.z) * (s.z - eye.z) > 0) k += IN_LINE;
+        if (Math.abs(od - sd) > 0.6 && off < 1 + Math.abs(od - sd) * 0.08 && (at.x - eye.x) * (s.x - eye.x) + (at.z - eye.z) * (s.z - eye.z) > 0) k += IN_LINE;
       }
+      if (aside && k > IN_LINE) continue;
       // Not past his man.
       if (!back && ((s.x - c.pos.x) * (eye.x - c.pos.x) + (s.z - c.pos.z) * (eye.z - c.pos.z)) / (d || 1) > d - 2) continue;
       if (k < score) {
