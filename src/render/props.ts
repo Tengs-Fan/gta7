@@ -1005,6 +1005,7 @@ export class PropsView {
     });
     // The models round the camera go with it: never culled by where they stand.
     for (const { pools } of this.forest.stands) for (const { mesh } of pools) this.group.add(mesh);
+    this.forest.layFirst();
     // Nothing in the view is moved through its own matrix but the Ferris wheel's turn and the lighthouse beam's (a knocked-over
     // prop is drawn through its instance matrix), so three's matrix walk need not recompose the rest every frame: 675 meshes.
     const moving = new Set<THREE.Object3D>();

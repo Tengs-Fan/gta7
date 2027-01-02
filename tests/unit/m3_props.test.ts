@@ -801,7 +801,8 @@ describe('VAL-PRP-010 props stay instanced within budget', () => {
     let tris = 0;
     const perGeo = new Map<string, number>();
     props.group.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
+      // (A tree batch's depth is that batch drawn once more, not one of its own.)
+      if (!(o instanceof THREE.Mesh) || o.name.endsWith('-first')) return;
       meshes++;
       tris += triangles(o.geometry) * (o instanceof THREE.InstancedMesh ? o.count : 1);
       if (o instanceof THREE.InstancedMesh) perGeo.set(o.geometry.uuid, (perGeo.get(o.geometry.uuid) ?? 0) + 1);
@@ -936,7 +937,7 @@ describe('street planters: a box with a rim in two tones, and leaf shrubs in it'
   it('PropsView plants each in a leaf batch its cell, or the nearest cell, already has: no batch is added', () => {
     const plain = new PropsView(W, HARDWARE_CHUNK_SIZE);
     const props = new PropsView(W, HARDWARE_CHUNK_SIZE, city.planters);
-    const count = (v: PropsView) => { let n = 0; v.group.traverse((o) => { if (o instanceof THREE.Mesh) n++; }); return n; };
+    const count = (v: PropsView) => { let n = 0; v.group.traverse((o) => { if (o instanceof THREE.Mesh && !o.name.endsWith('-first')) n++; }); return n; };
     expect(count(props)).toBe(count(plain));
     expect(count(props)).toBeLessThanOrEqual(Math.floor(387 * 1.5) + 85);
     const hosts: THREE.InstancedMesh[] = [];

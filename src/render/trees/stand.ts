@@ -32,12 +32,25 @@ interface Cell {
   readonly box: readonly [number, number, number, number];
 }
 
+/** Draws a batch's depth before anything else is lit (treeFirstMaterial): the same instances, none of its own. */
+function first(mesh: THREE.InstancedMesh, twin: THREE.InstancedMesh): THREE.InstancedMesh {
+  twin.name = `${mesh.name}-first`;
+  twin.instanceMatrix = mesh.instanceMatrix;
+  twin.count = mesh.count;
+  twin.boundingSphere = mesh.boundingSphere;
+  twin.frustumCulled = mesh.frustumCulled;
+  twin.renderOrder = -2;
+  return twin;
+}
+
 interface Pool { readonly mesh: THREE.InstancedMesh; readonly of: Array<{ cell: Cell; i: number; d: number }> }
 
 export class TreeStand {
   readonly cells: Cell[] = [];
   /** The models' batches: each individual's near one, then its middle one. */
   readonly pools: Pool[];
+  /** The depth of each batch, hung on it once the scene has it (layFirst). */
+  private firsts: THREE.InstancedMesh[] = [];
   private readonly at = new THREE.Vector3(Infinity, 0, 0);
   private levels: TreeLevels = { near: 0, mid: 0 };
   private versions = -1;
@@ -87,6 +100,24 @@ export class TreeStand {
     };
     // Beyond the near models the pictures cast the shadows.
     this.pools = [...near.map((g) => pool(g, MOST_NEAR, true)), ...mid.map((g) => pool(g, MOST_MID, false))];
+  }
+
+  /** Hangs on every batch the one that draws its depth first. */
+  layFirst(material: THREE.Material): void {
+    this.firsts = [...this.cells, ...this.pools].map(({ mesh }) => {
+      const twin = first(mesh, mesh instanceof PropBatch ? new PropBatch(mesh.geometry, material, mesh.count) : new THREE.InstancedMesh(mesh.geometry, material, 0));
+      mesh.add(twin);
+      return twin;
+    });
+  }
+
+  /** Whether the depth goes first: without it the picture is the same, and dearer. */
+  setFirst(on: boolean): void {
+    for (const m of this.firsts) m.visible = on;
+  }
+
+  setLevels2(l: TreeLevels): void {
+    if (l.near !== this.levels.near) this.setLevels(l);
   }
 
   setLevels(levels: TreeLevels): void {
@@ -143,6 +174,7 @@ export class TreeStand {
     for (const { mesh, of } of this.pools) {
       mesh.count = Math.min(of.length, mesh.instanceMatrix.count);
       mesh.visible = mesh.count > 0;
+      for (const twin of mesh.children) (twin as THREE.InstancedMesh).count = mesh.count;
       if (mesh.count === 0) continue;
       const [m, c] = [mesh.instanceMatrix, mesh.instanceColor!];
       for (let n = 0; n < mesh.count; n++) {

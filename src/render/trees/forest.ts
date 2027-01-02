@@ -10,7 +10,7 @@ import { barkTextures } from '../textures';
 import type { OccluderUniforms, WindUniforms } from '../props';
 import { BROADLEAF_KINDS, broadleafTreeGeometry } from './broadleaves';
 import { CONIFER_KINDS, coniferGeometry } from './conifers';
-import { treeDepthMaterial, treeMaterial, treeView, type TreeLook } from './material';
+import { treeDepthMaterial, treeFirstMaterial, treeMaterial, treeView, type TreeLook } from './material';
 import { TreePictures } from './pictures';
 import { TreeStand, type StandingTree, type TreeLevels } from './stand';
 
@@ -102,7 +102,8 @@ function roomsOf(layout: CityLayout): (q: Prop) => number {
 export class Forest {
   readonly stands: readonly TreeStand[];
   private readonly pictures: TreePictures[] = [];
-  private readonly materials: THREE.MeshStandardMaterial[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly firsts = new Map<TreeStand, THREE.Material>();
 
   /** `place`: a prop's own matrix (props.ts). `cell`: the side of a batch of trees (m). */
   constructor(layout: CityLayout, pines: readonly number[], trees: readonly number[], place: (q: Prop, m: THREE.Matrix4) => void, cell: number, wind: WindUniforms, occ: OccluderUniforms, fadeNear: readonly [number, number]) {
@@ -130,7 +131,11 @@ export class Forest {
       const material = treeMaterial(whole, reach, wind, occ);
       this.pictures.push(pictures);
       this.materials.push(material);
-      return new TreeStand(name, of, near, mid, pictures, material, treeDepthMaterial(whole, reach), reach, cell);
+      const made = new TreeStand(name, of, near, mid, pictures, material, treeDepthMaterial(whole, reach), reach, cell);
+      const depthFirst = treeFirstMaterial(whole, reach, wind, occ);
+      this.materials.push(depthFirst);
+      this.firsts.set(made, depthFirst);
+      return made;
     };
     const room = roomsOf(layout);
     this.stands = [
@@ -148,9 +153,17 @@ export class Forest {
     this.setTier('high', false);
   }
 
+  /** Once every batch is in the scene and its visibility known: their depth goes with them. */
+  layFirst(): void {
+    for (const s of this.stands) s.layFirst(this.firsts.get(s)!);
+  }
+
   /** `smooth`: the picture is multisampled, so the leaves' edges can be too. */
   setTier(tier: keyof typeof LEVELS, smooth: boolean): void {
-    for (const s of this.stands) s.setLevels(LEVELS[tier]);
+    for (const s of this.stands) {
+      s.setLevels(LEVELS[tier]);
+      s.setFirst(tier !== 'software');
+    }
     for (const m of this.materials) {
       if (m.alphaToCoverage === smooth) continue;
       m.alphaToCoverage = smooth;
@@ -166,6 +179,25 @@ export class Forest {
   update(eye: THREE.Vector3, zoom: number): void {
     treeView.uTreeEye.value.copy(eye);
     for (const s of this.stands) s.update(eye, zoom);
+    // DIAGNOSTIC, never committed
+    const W = globalThis as unknown as { __gta7?: { teleport: (...a: unknown[]) => unknown }; __mode?: number; __abl?: boolean };
+    if (W.__gta7 && !W.__abl) {
+      W.__abl = true;
+      const go = W.__gta7.teleport.bind(W.__gta7);
+      let n = 0;
+      W.__gta7.teleport = (...a) => { W.__mode = Math.floor(n++ / 5); return go(...a); };
+    }
+    const mode = W.__mode ?? 0;
+    for (const s of this.stands) {
+      for (const { mesh } of [...s.cells, ...s.pools]) {
+        const pool = s.pools.some((p) => p.mesh === mesh);
+        mesh.castShadow = mode !== 2 && mode !== 1 && (!pool || s.pools.findIndex((p) => p.mesh === mesh) < s.pools.length / 2);
+        mesh.layers.mask = mode === 1 ? 0 : 1;
+        (mesh.material as THREE.Material).depthFunc = mode === 4 ? THREE.NeverDepth : THREE.LessEqualDepth;
+      }
+      s.setFirst(false);
+      s.setLevels2(mode === 3 ? { near: 0, mid: 0 } : LEVELS.medium);
+    }
   }
 }
 
