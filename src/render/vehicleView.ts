@@ -3342,8 +3342,8 @@ export class VehicleView {
     take(this.body.geometry, () => 1);
     if (this.stripe?.mesh.visible) take(this.stripe.geo, () => 1);
     const uv = this.exterior.geometry.getAttribute('uv');
-    take(this.exterior.geometry, (i) => (uv.getX(i) < 0.5 && uv.getY(i) > 0.5 ? 0.7 : uv.getX(i) > 0.9 && uv.getY(i) > 0.4 ? 0.6 : 0.025));
-    if (this.dentInside) take(this.dentInside.geometry, () => 0.03);
+    take(this.exterior.geometry, (i) => (uv.getX(i) < 0.5 && uv.getY(i) > 0.5 ? 0.7 : uv.getX(i) > 0.9 && uv.getY(i) > 0.4 ? 0.6 : 0.045));
+    if (this.dentInside) take(this.dentInside.geometry, () => 0.085);
     if (pos.length < 9) return null;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

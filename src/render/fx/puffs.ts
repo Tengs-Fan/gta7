@@ -182,7 +182,7 @@ void main() {
     float c = cos(uBodyAt.w);
     vec3 q = vec3(w.x * c - w.z * s, w.y, w.x * s + w.z * c);
     float gap = min(outside(q - vec3(0.0, uBody.y * 0.3, 0.0), vec3(uBody.x, uBody.y * 0.32, uBody.z)), outside(q - vec3(0.0, uBody.y * 0.5, -uBody.z * 0.1), vec3(uBody.x * 0.72, uBody.y * 0.48, uBody.z * 0.45)));
-    cover *= mix(1.0, smoothstep(0.0, 0.55, gap), 1.0 - flame);
+    cover *= mix(1.0, smoothstep(0.0, 0.4, gap), 1.0 - flame);
   }
   if (cover < 0.003) discard;
   // A ball's normal in view space, bumped by the noise.
@@ -194,8 +194,8 @@ void main() {
   float sky = 0.82 + 0.18 * dot(nrm, vUpV);
   // Pale grey smoke reads white even in a low sun's warm light, as the eye takes that light for white.
   float most = max(vTint.r, max(vTint.g, vTint.b));
-  float pale = 0.65 * smoothstep(0.35, 0.6, most) * (1.0 - smoothstep(0.03, 0.12, 1.0 - min(vTint.r, min(vTint.g, vTint.b)) / max(most, 0.01)));
-  vec3 smoke = vTint * sunSide * sky * (0.86 + 0.28 * n) * mix(1.2, 0.62, deep) * mix(uLight, vec3(dot(uLight, vec3(0.3, 0.59, 0.11))), pale);
+  float pale = 0.9 * smoothstep(0.35, 0.6, most) * (1.0 - smoothstep(0.03, 0.12, 1.0 - min(vTint.r, min(vTint.g, vTint.b)) / max(most, 0.01)));
+  vec3 smoke = vTint * sunSide * sky * (0.86 + 0.28 * n) * mix(1.2, mix(0.62, 0.95, pale), deep) * mix(uLight, vec3(dot(uLight, vec3(0.3, 0.59, 0.11))), pale);
   // The fire under it lights its underside: plain by night, swamped by daylight.
   float under = clamp(0.35 - dot(nrm, vUpV) * 0.8, 0.0, 1.0);
   float dark = 1.0 / (1.0 + 3.0 * dot(uLight, vec3(0.3, 0.59, 0.11)));
@@ -1067,7 +1067,7 @@ export class PuffLayer {
    * there, pale rubber smoke on paving, the ground's own dust off it (dustAt). It thickens with `hard`, how hard the tyre
    * slides (0..1), and is dragged along a little by a wheel moving at (vx, vz).
    */
-  tyre(x: number, y: number, z: number, world: object | null, hard = 0.5, vx = 0, vz = 0, lit = 0): void {
+  tyre(x: number, y: number, z: number, world: object | null, hard = 0.5, vx = 0, vz = 0, lit = 0, tail = 0): void {
     // (The renderer calls each wheel 20 times a second: the puffs are big and live long.)
     if (this.h() > (0.25 + 0.65 * hard) * Math.max(0.6, this.rate)) return;
     const dusty = dustAt(world, x, z, this.c0, y);
@@ -1078,6 +1078,8 @@ export class PuffLayer {
     st.r1 = this.c0.r * 1.15;
     st.g1 = this.c0.g * 1.15;
     st.b1 = this.c0.b * 1.15;
+    // (The tail lamps shine into it as it leaves them.)
+    this.c0.r += tail;
     const v = this.vary(0.5);
     // It keeps less of the car's speed than it did of the tyre's, and hangs where the slide was for a few seconds.
     this.emit(dusty ? PuffKind.Dust : PuffKind.Smoke, x + this.range(-0.25, 0.25), y + 0.3, z + this.range(-0.25, 0.25), vx * 0.3 + this.range(-0.8, 0.8), this.range(0.35, 0.9), vz * 0.3 + this.range(-0.8, 0.8), this.range(2.8, 4.6) * (0.65 + 0.35 * hard), (0.6 + 0.4 * hard) * v, (2.6 + 3.2 * hard) * v, 0, 0, 0.16 + 0.34 * hard, this.c0, hash01(this.serial * 7 + 1), this.turn(), this.range(-0.25, 0.25), 1.5, -0.03, y, st);

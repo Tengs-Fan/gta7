@@ -1551,13 +1551,15 @@ export class GameRenderer {
         const ends = v.spec.class === 'car' && !spinning && !v.controls.handbrake && (v.braking || aside > 0.3 * v.speed) ? 2 : 1;
         // No smoke off a wet road: the water takes the heat (tyreSpray draws what it throws up).
         const smoke = tireSmoke && hard > 0.3 && d2 < 110 * 110 ? Math.sqrt((hard - 0.3) / 0.7) * (earth ? 1 : 1 - Math.min(1, this.wet * 1.6)) : 0;
+        const tail = view instanceof VehicleView && view.lightsOn ? (v.braking ? 2.4 : 1) * THREE.MathUtils.smoothstep(this.env.night, 0.3, 0.8) : 0;
         for (let i = 0; i < ends * 2; i++) {
           const side = i % 2 ? -1 : 1;
           const end = (i < 2 ? -0.62 : 0.62) * v.halfL;
           const wx = v.pos.x + fxh * end + sx * side * (v.halfW - 0.18);
           const wz = v.pos.z + fzh * end + sz * side * (v.halfW - 0.18);
           fx.skids.add(`${v.id}:${SKID_KEYS[i]}`, wx, v.pos.y, wz, this.time, (0.3 + 0.45 * hard) * (i < 2 ? 1 : 0.8), earth);
-          if (smoke > 0.05) fx.tireSmoke(wx, v.pos.y, wz, smoke * (i < 2 ? 1 : 0.6), v.vel.x - (spinning ? fxh * 3 : 0), v.vel.z - (spinning ? fzh * 3 : 0), this.streetLight(wx, wz));
+          // (A standing start burns rubber where it stands: twice the smoke of a slide, which spreads its own along the road.)
+          for (let n = smoke > 0.05 ? (spinning ? 2 : 1) : 0; n > 0; n--) fx.tireSmoke(wx, v.pos.y, wz, smoke * (i < 2 ? 1 : 0.6), v.vel.x - (spinning ? fxh * 3 : 0), v.vel.z - (spinning ? fzh * 3 : 0), this.streetLight(wx, wz), i < 2 ? tail : 0);
         }
       } else if (v.airborne) {
         for (const key of SKID_KEYS) fx.skids.break(`${v.id}:${key}`);

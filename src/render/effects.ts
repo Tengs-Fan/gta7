@@ -162,6 +162,7 @@ const SPLASH: Readonly<Record<SplashSize, { k: number; drops: number; mist: numb
 };
 const DROPLET_STYLE: EmitStyle = { align: true };
 const LEAF_STYLE: EmitStyle = { leaf: true, instant: true };
+const CHIP_STYLE: EmitStyle = { chip: true, instant: true };
 
 const PARTICLE_VS = /* glsl */ `
 attribute vec3 iPos;
@@ -186,9 +187,9 @@ void main() {
   float len = iSizeRot.x;
   #ifdef ALIGN
   #ifdef LIT
-  vLeaf = step(1.5, iVel.w);
+  vLeaf = step(1.5, iVel.w) + step(2.5, iVel.w);
   if (vLeaf > 0.5) {
-    // A tumbling leaf flashes brighter and thinner as it twists edge-on.
+    // A tumbling leaf or chip flashes brighter and thinner as it twists edge-on.
     float face = abs(cos(rot * 1.65));
     width *= 0.17 + 0.83 * face;
     vColor.rgb *= 1.26 - 0.62 * face;
@@ -233,6 +234,8 @@ void main() {
     vec2 p = vUv * 2.0 - 1.0;
     float rib = p.y + 0.16 * (1.0 - p.x * p.x);
     a = 1.0 - smoothstep(0.72, 1.0, p.x * p.x + 1.23 * abs(rib));
+    // A chip or a crumb of glass: a hard-edged lopsided splinter.
+    if (vLeaf > 1.5) a = 1.0 - smoothstep(0.72, 0.84, max(max(p.x * 0.9 + p.y * 0.55, -p.y * 1.25 + p.x * 0.2), -p.x * 1.05 + p.y * 0.35));
   }
   #endif
   gl_FragColor = vec4(vColor.rgb, vColor.a * a);
@@ -251,6 +254,8 @@ void main() {
 interface EmitStyle {
   /** Tapered and turning edge-on in free fall. */
   leaf?: boolean;
+  /** A hard-edged splinter tumbling as a leaf does. */
+  chip?: boolean;
   /** Streak along the way it moves on screen (on a layer made `aligned`); emit's `stretch` sets its length:width. */
   align?: boolean;
   /** Scale the starting and the final colour, which may so go past 1 (HDR, to bloom). */
@@ -266,7 +271,7 @@ class ParticleLayer {
   private readonly iPos: Float32Array;
   private readonly iColor: Float32Array;
   private readonly iSizeRot: Float32Array;
-  /** Velocity and sprite style (1 = streak, 2 = leaf) on an aligned layer. */
+  /** Velocity and sprite style (1 = streak, 2 = leaf, 3 = chip) on an aligned layer. */
   private readonly iVel: Float32Array | null;
   // Simulation state.
   private readonly px: Float32Array;
@@ -388,7 +393,7 @@ class ParticleLayer {
     this.rot[i] = rot;
     this.spin[i] = spin;
     this.stretch[i] = Math.max(1, stretch);
-    this.align[i] = style?.leaf ? 2 : style?.align && this.iVel ? 1 : 0;
+    this.align[i] = style?.chip ? 3 : style?.leaf ? 2 : style?.align && this.iVel ? 1 : 0;
     this.instant[i] = style?.instant ? 1 : 0;
     this.fresh[i] = 1;
     return i;
@@ -1766,7 +1771,7 @@ export class Effects {
   glassShards(x: number, y: number, z: number, n = 16, vx = 0, vz = 0): void {
     for (let i = 0; i < n; i++) {
       const on = this.r(0.4, 1.1);
-      this.smoke.emit(x + this.r(-0.35, 0.35), y + this.r(0, 0.45), z + this.r(-0.35, 0.35), vx * on + this.r(-3, 3), this.r(1.5, 4.5), vz * on + this.r(-3, 3), this.r(0.5, 0.95), this.r(0.03, 0.08), 0.03, 0xe4f4ff, 0x9fc8e6, 0.95, 9, 0.6, this.r(-9, 9));
+      this.smoke.emit(x + this.r(-0.35, 0.35), y + this.r(0, 0.45), z + this.r(-0.35, 0.35), vx * on + this.r(-3, 3), this.r(1.5, 4.5), vz * on + this.r(-3, 3), this.r(0.5, 0.95), this.r(0.03, 0.08), 0.03, 0xe4f4ff, 0x9fc8e6, 0.95, 9, 0.6, this.r(-9, 9), this.r(1, 2), undefined, CHIP_STYLE);
     }
   }
 
@@ -1789,7 +1794,7 @@ export class Effects {
       const k = this.r(-0.5, 1);
       const color = paint ? v.color : 0x1b1c1e;
       const size = this.r(0.05, 0.15);
-      this.smoke.emit(x + this.r(-0.3, 0.3), y + this.r(-0.2, 0.35), z + this.r(-0.3, 0.3), v.vel.x * 0.5 + ox * on * k + this.r(-2.5, 2.5), this.r(1.5, 3.5 + 3 * hard), v.vel.z * 0.5 + oz * on * k + this.r(-2.5, 2.5), this.r(0.6, 1.1), size, size, color, color, 1, 11, 0.4, this.r(-14, 14));
+      this.smoke.emit(x + this.r(-0.3, 0.3), y + this.r(-0.2, 0.35), z + this.r(-0.3, 0.3), v.vel.x * 0.5 + ox * on * k + this.r(-2.5, 2.5), this.r(1.5, 3.5 + 3 * hard), v.vel.z * 0.5 + oz * on * k + this.r(-2.5, 2.5), this.r(0.6, 1.1), size, size, color, color, 1, 11, 0.4, this.r(-14, 14), this.r(1, 2), undefined, CHIP_STYLE);
     }
     if (strength > 7) this.sparks(x, y - 0.1, z, Math.round(22 * hard), v.vel.x * 0.5 + ox * 2, v.vel.z * 0.5 + oz * 2);
     this.puffs.burst(x, y, z, this.groundAt(x, y, z));
@@ -1897,8 +1902,8 @@ export class Effects {
     }
   }
 
-  tireSmoke(x: number, y: number, z: number, hard = 0.5, vx = 0, vz = 0, lit = 0): void {
-    this.puffs.tyre(x, y, z, this.world, hard, vx, vz, lit);
+  tireSmoke(x: number, y: number, z: number, hard = 0.5, vx = 0, vz = 0, lit = 0, tail = 0): void {
+    this.puffs.tyre(x, y, z, this.world, hard, vx, vz, lit, tail);
   }
 
   /** The lit end of a cigarette for this frame, brighter as he draws on it (0..1). */
