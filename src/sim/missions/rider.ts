@@ -29,11 +29,12 @@ export function rider(m: MissionCtx, v: Vehicle, who: string, look: Appearance, 
 /** Whether `c` rides along with the player's job. */
 export const ridesAlong = (sim: Sim, c: Character) => riders.get(sim)?.has(c) ?? false;
 
-/** Stands him by his door, or on the other side where a car is parked against it. */
-export function letOut(sim: Sim, c: Character): void {
+/** Stands him by his door, or on the other side where a car is parked against it or `to`, whom he wants, is over there. */
+export function letOut(sim: Sim, c: Character, to?: { x: number; z: number }): void {
   const v = c.vehicle;
   if (!v) return;
   const sides = [1, -1].map((s) => seatExit(v, c.seat, s * (v.halfW + 0.7)));
+  if (to) sides.sort((a, b) => Math.hypot(a.x - to.x, a.z - to.z) - Math.hypot(b.x - to.x, b.z - to.z));
   const door = sides.find((d) => !standsIn(sim, d.x, d.z, 0.3, v)) ?? sides[0]!;
   sim.unseat(c);
   const at = sim.world.findFreeSpot(door.x, door.z, 0.4, 6) ?? door;

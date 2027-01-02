@@ -87,7 +87,7 @@ function* handOver(m: MissionCtx, c: Character, line: Line): Script {
       best = off;
       held = 0;
       say(`Wait for ${name}`);
-    } else if ((held += dt) > HEDGED && off > LONG_ARM) say(`Go to ${name}`);
+    } else if ((held += dt) > HEDGED && flat(c.pos, p) >= LONG_ARM) say(`Go to ${name}`);
     if ((v?.speed ?? 0) >= 2) return false;
     tried = flat(c.pos, p) < LONG_ARM ? tried + dt : 0;
     return flat(c.pos, to) < (v ? 0.7 : 1.25) || tried > TRIED;
@@ -238,8 +238,11 @@ export function* pepesBus(m: MissionCtx, from: LaneSpot, to: LaneSpot): Script {
   });
   yield m.until(() => bus.destroyed || bus.speed < 0.8);
   m.unmark(mk);
-  letOut(sim, pepe);
+  // (Between his bus and a row of parked cars he would not get round to him.)
+  letOut(sim, pepe, sim.playerPos());
   yield* handOver(m, pepe, [PEPE, 'I have seen the end of the line twice today. There is nothing there.']);
   m.unwatch(pull);
+  // (At the end of its line too: it would fill the lane for good.)
+  bus.ai?.setPolicy('traffic');
   if (bus.ai) bus.ai.hold = false;
 }

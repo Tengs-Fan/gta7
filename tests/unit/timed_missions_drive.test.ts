@@ -74,6 +74,9 @@ function getIn(sim: Sim, v: Vehicle): void {
   stepUntil(sim, () => sim.player.vehicle === v, 3);
 }
 
+/** How long (s) he stands before he backs off: longer than most queues at a light. */
+const NOSE_TO_NOSE = 8;
+
 /** A bot at the wheel of `car` that makes for the lane `at` lies on and drives down it, slowing to `near` m/s within 45 m of it. */
 function driver(sim: Sim, car: Vehicle, at: () => { x: number; z: number; heading?: number }, near: number) {
   const bot = fleeBot(sim, car, CRUISE);
@@ -87,10 +90,21 @@ function driver(sim: Sim, car: Vehicle, at: () => { x: number; z: number; headin
     return next ?? lane.turns.find((t) => t.kind === 'straight') ?? lane.turns[0] ?? null;
   };
   bot.ai.resetPath();
+  let stood = 0;
+  let lock = 1;
   return (dt: number) => {
     const p = at();
     bot.ai.maxSpeed = Math.hypot(car.pos.x - p.x, car.pos.z - p.z) < 45 ? near : CRUISE;
-    return bot(dt);
+    const cmd = bot(dt);
+    // Nose to nose with somebody between two rows of parked cars: he backs off after a while, wheels turned, and tries again.
+    stood = car.speed < 1 || stood > NOSE_TO_NOSE ? stood + dt : 0;
+    if (stood < NOSE_TO_NOSE) return cmd;
+    if (stood > NOSE_TO_NOSE + 1.5) {
+      stood = 0;
+      lock = -lock;
+      bot.ai.resetPath();
+    }
+    return { ...cmd, throttle: 0, brake: 1, steer: lock * 0.5, handbrake: false };
   };
 }
 
