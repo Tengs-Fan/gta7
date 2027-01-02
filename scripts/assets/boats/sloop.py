@@ -169,14 +169,14 @@ def build():
         cushion(p, mat((0.665, FLOOR + 0.392, z)), 0.235, 0.41, 0.06, 9, 11, 1, across=True, e=10)
     b.add(p)
     # ---- the mast with two pairs of spreaders, its wires, the rolled sail on the forestay ----------------------------------------------------------
-    m = Part('satin')
+    m = Part('white')
     m.whole = True
     yb = 1.5
     m.oval([(0, yb, MAST), (0, 7, MAST), (0, TOP - 1.0, MAST), (0, TOP, MAST - 0.02)], [0.062, 0.062, 0.06, 0.04], [0.095, 0.095, 0.09, 0.055], 14, 2.4, up=(0, 0, 1))
     m.box((-0.03, TOP, MAST - 0.12), (0.03, TOP + 0.03, MAST + 0.12), 0.006)
     m.rod((0, TOP, MAST - 0.05), (0, TOP + 0.55, MAST - 0.05), 0.006, 5)
     b.add(m)
-    m = Part('satin')
+    m = Part('white')
     SP = ((4.9, 0.86), (8.4, 0.62))
     for y_, x_ in SP:
         m.oval([(0.04, y_, MAST), (x_, y_ + 0.07, MAST - 0.12)], [0.045, 0.025], 0.014, 8, 3)

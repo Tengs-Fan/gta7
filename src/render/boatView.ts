@@ -42,8 +42,8 @@ const BEACONS = [
 ] as const;
 const BEACON = { x: 0.51, y: 0.085, z: 0.18 };
 /** What they throw on the water round the hull: a pool so wide (m), at its brightest by night. */
-const WASH = 11;
-const WASH_LIGHT = 0.5;
+const WASH = 13;
+const WASH_LIGHT = 0.13;
 let washMaps: THREE.Texture | null = null;
 const washMaterial = (): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({ map: (washMaps ??= poolTexture()), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 /** Without the wave grid a hull longer than this (m) bobs the less for it. */

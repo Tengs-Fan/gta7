@@ -47,7 +47,11 @@ def build():
     # ---- the house: posts, sills and panes, a raked front, a roof aft over the helm ----------------------------------------------------------
     w = Part('white')
     sill = 1.48
-    w.box((XW - 0.04, 0.62, BACK), (XW + 0.02, sill, NOSE), 0.016)
+    # (Forward its foot rises with the hull's narrowing, so that it nowhere stands out through the topsides.)
+    zs = np.linspace(BACK, NOSE, 10)
+    for z0, z1 in zip(zs, zs[1:]):
+        foot = next((y_ for y_ in np.arange(0.62, sill, 0.02) if h.half(z1, y_) > XW + 0.05), None) or float(h.sy(z1)) - 0.02
+        w.box((XW - 0.04, min(foot, float(h.sy(z1)) - 0.02), z0 - 0.004), (XW + 0.02, sill, z1), 0.002)
     for z, e in ((BACK + 0.06, 0.06), (0.42, 0.04)):
         w.box((XW - 0.04, sill - 0.02, z - e), (XW + 0.02, EAVE, z + e), 0.014)
     w.box((XW - 0.043, 2.28, BACK - 0.003), (XW + 0.023, EAVE + 0.02, NOSE - 0.34), 0.014)

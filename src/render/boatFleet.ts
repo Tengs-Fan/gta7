@@ -349,16 +349,17 @@ export function sailParts(): SailParts {
 
 /** The mainsail flaked along the boom under its canvas: a long bundle, highest by the mast. */
 function stowed(): THREE.BufferGeometry {
-  const rings = 9;
-  const n = 10;
+  const rings = 18;
+  const n = 14;
   const pos: number[] = [];
   const idx: number[] = [];
   for (let j = 0; j <= rings; j++) {
     const t = j / rings;
-    const r = j === 0 || j === rings ? 0.03 : 0.15 - 0.05 * t + 0.012 * Math.sin(j * 2.4);
+    // (Drawn in where its ties go round it.)
+    const r = j === 0 || j === rings ? 0.03 : 0.2 - 0.1 * t - (j % 4 === 0 ? 0.018 : 0);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
-      pos.push(Math.cos(a) * r * 0.75, 0.1 + 0.07 * (1 - t) + Math.sin(a) * r * 1.25, -0.02 - t * (BOOM - 0.25));
+      pos.push(Math.cos(a) * r * 0.72, 0.09 + 0.1 * (1 - t) + Math.sin(a) * r * (Math.sin(a) > 0 ? 1.45 : 0.95), -0.02 - t * (BOOM - 0.25));
     }
   }
   for (let j = 0; j < rings; j++) {

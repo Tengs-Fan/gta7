@@ -1597,7 +1597,11 @@ export class GameRenderer {
     }
     for (const h of sim.helis) helicopterGlows(h, this.time, strength > 0.5, (g) => ls.addGlow(g));
     const lamp = sim.missions.active?.lamp ?? launchLamp(sim, cam.position.x, cam.position.z, lights, this.time);
-    if (lamp && strength > 0) ls.addGlow({ kind: 'searchlight', x: lamp.x, y: lamp.y, z: lamp.z, fx: 0, fz: 0 });
+    if (lamp && strength > 0) {
+      // (Seen from ahead of it; from behind a lamp's back is dark.)
+      const d = Math.hypot(lamp.atX - lamp.x, lamp.atZ - lamp.z) || 1;
+      ls.addGlow({ kind: 'searchlight', x: lamp.x, y: lamp.y, z: lamp.z, fx: (lamp.atX - lamp.x) / d, fz: (lamp.atZ - lamp.z) / d });
+    }
     // Les Collines County's reflector posts shine back at the player's own lit car.
     this.country.reflectors.glow(ls, playerCar && this.vehicleViews.get(playerCar.id)?.lightsOn ? playerCar : null, strength);
     if (this.wet > 0.01) {
